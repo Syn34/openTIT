@@ -657,6 +657,9 @@ public:
     // Fills the screen with a textured quad of `material` tinted `color`, if
     // field_1068 is set (behind everything else: depth 0.9999).
     void DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* material, const uint8_t color[4]);
+    // Updates the HUD counter of a picked up item (pickup type hash and
+    // amount from the item's definition, +0x1AC / +0x1B0) for `player`.
+    void ShowPickup(uint32_t player, uint32_t pickupType, float amount);
     // Lays the split screen views out for 2-4 players (1 switches it off).
     void SetSplitScreen(uint32_t views);
 

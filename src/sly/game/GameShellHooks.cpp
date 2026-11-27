@@ -22,4 +22,7 @@ void HudFrameBegin(float) {}
 void SetEngineUpdateMasks(uint8_t) {}
 void HudFrameEnd(float) {}
 
+int32_t CharacterPower(const entity::Entity*) { return 0; }
+int32_t CharacterPowerMax(const entity::Entity*) { return 0; }
+
 } // namespace sly
