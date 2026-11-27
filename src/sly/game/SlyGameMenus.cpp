@@ -1,6 +1,7 @@
 // openTIT - Game world: level requests, pause menu gate, yes/no prompts and
 // the small player block helpers of the game shell (0x004674C4-0x0048EE44).
 #include "sly/game/SlyGame.h"
+#include "sly/SlyApp.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/level/ApeGui.h"
@@ -1604,13 +1605,70 @@ ape::ApeGuiFile* LoadGuiFile(const char* name, const char* path)
     return file;
 }
 
-// TODO(0x0048AFC4 GamePadFilter): the game's GUI pad filter (it also drops
-// the pads while a transition runs, the hideout menu is busy or a front end
-// prompt is up, and records the input for the menus); until it is ported
-// the players' filter is used.
+} // namespace
+
+uint32_t g_guiPadMask = 3;
+
+namespace {
+
+// NOTE: a byte flag (0x00F9D1C4) that, when 1, keeps the pad input from the
+// menus' copy; its writer is outside the ported code.
+uint8_t g_menuInputBlocked = 0;
+
+// The game's GUI pad filter: hands the GUI the input of the local pads in
+// the GUI pad mask, unless a main state transition runs (without a time
+// source), the hideout menu is busy, the game holds the frame, the start-up
+// screens or the save prompt pages are up. The input is also recorded for
+// the menus (cleared buttons when menu input is blocked).
+// @func 0x0048AFC4 GamePadFilter
 bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
 {
-    return GuiPadFilterForPlayers(pad, input);
+    SlyGame* game = static_cast<SlyGame*>(input->userData);
+    if (pad >= uint32_t(kLocalPlayerCount) || !(g_guiPadMask & (1u << pad)))
+        return false;
+    if (game->transition != 0 && game->timeSource == nullptr)
+        return false;
+
+    // The hideout menu takes no pad input while it opens, closes or runs a
+    // script.
+    if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200())) {
+        const bool enabled = (menu->menuFlags & hud::HudHideoutMenu::kM_Enabled) != 0;
+        const bool open = (menu->animState >> 1) == hud::HudHideoutMenu::kMenu_Open;
+        if (!(enabled && open)) {
+            if (!enabled || menu->shutdownScript == nullptr || menu->shutdownScript->currentStep ||
+                menu->shutdownScript->actions)
+                return false;
+        }
+    }
+
+    // NOTE: states 0x18/0x19 of layer 1 with layer 0 at 0 are the front end
+    // start-up screens (layer 2 counts their steps).
+    if (g_game->HoldsFrame())
+        return false;
+    if (g_game->GetState(0) == 0 && (g_game->GetState(1) == 0x18 || g_game->GetState(1) == 0x19) &&
+        g_game->GetState(2) > 0)
+        return false;
+    if (g_game->menu == 0x0F || (g_game->menu == 0x0E && g_game->field_20 != 0))
+        return false;
+
+    const AppPlayer& player = GetAppRuntime().players[pad];
+    input->buttons = player.inputFlags;
+    input->edges = player.inputMask;
+    input->flags = player.analogMask;
+    input->cursor[0] = player.field_D0[0];
+    input->cursor[1] = player.field_D0[1];
+    if (player.field_B5 & 0x80)
+        input->flags |= ape::kGuiPadInput_Cursor;
+
+    const bool blocked = g_menuInputBlocked == 1 || g_game->field_1054[2] == 1 ||
+                         (g_systemEventFlags & kSysFlag_Suspend100);
+    if (blocked) {
+        input->buttons = 0;
+        input->edges = 0;
+    } else {
+        game->menuInput = *input;
+    }
+    return true;
 }
 } // namespace
 

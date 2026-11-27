@@ -450,6 +450,35 @@ void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4
     list.EndPrimitive();
 }
 
+// @func 0x004578F8 SlyGame::DrawScreenQuad
+void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* material, const uint8_t color[4])
+{
+    // NOTE: the console also un-projects four (uninitialised) corners through
+    // the view's inverse view-projection; the result is never used.
+    if (view == nullptr || field_1068 == 0)
+        return;
+    constexpr float kFarZ = 0.9999f;
+    agl::AglDrawList& list = agl::GetDrawList();
+    list.SetMaterial(material, 0);
+    list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
+    agl::AglDrawPrimitive primitive;
+    list.AllocPrimitive(&primitive, static_cast<uint8_t>(agl::gpu::PrimitiveType::TriangleFan), 4, 0);
+    const struct {
+        float x, y, u, v;
+    } corners[4] = {{-1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, -1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f, 0.0f}};
+    for (int i = 0; i < 4; ++i) {
+        agl::AglDrawVertex& vertex = primitive.vertices[i];
+        vertex.position[0] = corners[i].x;
+        vertex.position[1] = corners[i].y;
+        vertex.position[2] = kFarZ;
+        for (int c = 0; c < 4; ++c)
+            vertex.color[c] = color[c];
+        vertex.uv[0] = corners[i].u;
+        vertex.uv[1] = corners[i].v;
+    }
+    list.EndPrimitive();
+}
+
 // @func 0x00457328 SlyGame::SetSplitScreen
 void SlyGame::SetSplitScreen(uint32_t views)
 {
