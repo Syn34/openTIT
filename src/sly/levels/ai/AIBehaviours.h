@@ -470,12 +470,19 @@ public:
     void StartPatrolInteraction(AIController* other, uint32_t clip);
 
     void ExitState() override;
+    // Script commands: "Idle", "follow" (an entity), "gotopos", walk a
+    // proxy point patrol, "anim", "Turn", "Attack", guard, "return", and
+    // forced states (stunned, knocked down, dead...) (0x00032A78).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
 
+    Entity* followEntity = nullptr;   // +0x138 entity a script told the enemy to follow
     uint32_t field_13C = 0;           // +0x13C cleared when the call for help ends
+    float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
+    uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive

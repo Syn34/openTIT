@@ -11,6 +11,7 @@
 #include "ape/sys/ApeGeometry.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/EntityHooks.h"
+#include "ape/world/ApeInstances.h"
 
 #include <algorithm>
 #include <cmath>
@@ -435,6 +436,142 @@ void EnemyAI::OnNavStep()
     facing = {turn.xAxis.x * f.x + turn.yAxis.x * f.y + turn.zAxis.x * f.z,
               turn.xAxis.y * f.x + turn.yAxis.y * f.y + turn.zAxis.y * f.z,
               turn.xAxis.z * f.x + turn.yAxis.z * f.y + turn.zAxis.z * f.z, 0.0f};
+}
+
+namespace {
+constexpr uint32_t kCmd_Idle = 0x002237D4u;            // "Idle"
+constexpr uint32_t kCmd_Follow = 0x7BF02FB1u;          // "follow"
+constexpr uint32_t kCmd_GotoPos = 0x376E1DF1u;         // "gotopos"
+constexpr uint32_t kCmd_GotoPos2 = 0x04102685u;        // NOTE: name unknown, same as "gotopos"
+constexpr uint32_t kCmd_Patrol = 0xA4244B56u;          // NOTE: name unknown
+constexpr uint32_t kCmd_Anim = 0x9EA78345u;            // NOTE: name unknown
+constexpr uint32_t kCmd_Turn = 0x0027787Du;            // "Turn"
+constexpr uint32_t kCmd_Attack = 0x73B1E248u;          // "Attack"
+constexpr uint32_t kCmd_Guard = 0x942B64F0u;           // NOTE: name unknown
+constexpr uint32_t kCmd_Return = 0x8FE13130u;          // "return"
+constexpr uint32_t kCmd_Die = 0x146D7244u;             // NOTE: name unknown
+constexpr uint32_t kCmd_State33 = 0x04B536B7u;         // NOTE: the forced-state commands' names are unknown
+constexpr uint32_t kCmd_State39 = 0xFB74B593u;
+constexpr uint32_t kCmd_State37 = 0xF80F8020u;
+constexpr uint32_t kCmd_State2A = 0xE0F679CCu;
+constexpr uint32_t kCmd_State31 = 0xBACEBA73u;
+constexpr uint32_t kClip_Walk = 0x002889C9u;           // "Walk"
+constexpr uint32_t kScript_DieHeavy = 0xB5F5BC55u;     // NOTE: script names unknown
+constexpr uint32_t kScript_Die = 0xB63000A4u;
+constexpr uint64_t kClass_Targeted = 0x8000000u;       // NOTE: class bit 27 of a character an enemy attacks
+} // namespace
+
+// @func 0x00032A78 EnemyAI::OnScriptCommand
+void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
+{
+    entity->SetActive(false);
+    // The entity's own frame becomes where the enemy stands now.
+    auto anchorHere = [this]() { entity->objectRestoreTransform = transform; };
+    switch (command) {
+    case kCmd_State33:
+        SetState(0x33);
+        break;
+    case kCmd_Turn:
+        // Turn on the spot by `value` degrees with a clip scaled to it.
+        SetState(0x1E);
+        character->rootMotionScale = {1.0f, 1.0f, 1.0f, 0.0f};
+        character->flags2 |= entity::kEnt2_RootMotionDamped;
+        character->rootMotionWeight = std::fabs(value) / 120.0f;
+        PlayClip(arg1);
+        break;
+    case kCmd_Idle:
+        Teleport(transform, false);
+        proxyClip = arg1 ? arg1 : PropHash(settings, AIProp::Enemy_IdleAnimClip);
+        field_1C = 0;
+        SetState(0);
+        break;
+    case kCmd_Follow:
+        if (arg2 == 0)
+            break;
+        followEntity = entity::FindEntity(arg2);
+        if (value > 0.0f)
+            followDistance = value;
+        moveClip = arg1 ? arg1 : kClip_Walk;
+        field_1C = 0x0C;
+        SetState(0x0C);
+        break;
+    case kCmd_Attack:
+        if (Entity* victim = entity::FindEntity(arg2)) {
+            Engage(victim);
+            flags1 |= kF1_Bit1;
+            if (enemyFlagsB & kEB_Bit1)
+                anchorHere();
+            if (victim->typeBits[0] & 0x10u)
+                victim->SetClassBits(kClass_Targeted, true, false);
+        }
+        if (target) {
+            field_1C = 0x13;
+            SetState(0x13);
+        }
+        break;
+    case kCmd_GotoPos:
+    case kCmd_GotoPos2:
+        if (arg2 != 0)
+            if (auto* point = ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(arg2))
+                Teleport(point->GetLocal(), false);
+        field_1C = 0;
+        moveClip = arg1 ? arg1 : kClip_Walk;
+        SetState(1);
+        break;
+    case kCmd_Die:
+        if (state == 0x3A)
+            break;
+        Kill();
+        StartOneShotScript(PropBool(settings, AIProp::Enemy_Heavy) ? kScript_DieHeavy : kScript_Die);
+        SetState(0x3A);
+        break;
+    case kCmd_Patrol: {
+        moveClip = arg1 ? arg1 : kClip_Walk;
+        AIProxyPointTable* points = GetAIProxyPointTable();
+        proxyPoint = points ? points->Find(arg2) : nullptr;
+        if (proxyPoint) {
+            field_1C = 0x0C;
+            SetState(0x0C);
+        }
+        break;
+    }
+    case kCmd_Anim:
+        proxyClip = arg1 ? arg1 : PropHash(settings, AIProp::Enemy_IdleAnimClip);
+        field_1C = 0x1D;
+        SetState(0x1D);
+        break;
+    case kCmd_Guard: {
+        Entity* victim = entity::FindEntity(arg2);
+        if (!victim)
+            break;
+        Engage(victim);
+        flags1 |= kF1_Bit1;
+        anchorHere();
+        field_1C = 2;
+        enemyFlagsB |= kEB_Bit1;
+        SetState(3);
+        break;
+    }
+    case kCmd_Return:
+        CharacterStopClip(characterComp);
+        SetState(field_1C);
+        break;
+    case kCmd_State39:
+        if (state != 0x39)
+            SetState(0x39);
+        break;
+    case kCmd_State37:
+        SetState(0x37);
+        break;
+    case kCmd_State2A:
+        SetState(0x2A);
+        break;
+    case kCmd_State31:
+        SetState(0x31);
+        break;
+    default:
+        break;
+    }
 }
 
 // @func 0x00038BD0 EnemyAI::ExitState

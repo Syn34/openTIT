@@ -58,6 +58,11 @@ public:
         auto found = m_byKey.find(key);
         return found != m_byKey.end() ? &m_points[found->second] : nullptr;
     }
+    AIProxyPoint* Find(uint32_t key)
+    {
+        auto found = m_byKey.find(key);
+        return found != m_byKey.end() ? &m_points[found->second] : nullptr;
+    }
     // Links every point's child points into its patrol chain (0x000190B4).
     void BuildChains();
     // Forgets every point (level shutdown).
