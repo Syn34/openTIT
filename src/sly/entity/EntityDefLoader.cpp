@@ -10,6 +10,7 @@
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/gameplay/DragonSequence.h"
+#include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHooks.h"
@@ -118,7 +119,7 @@ const DefClass kDefClasses[] = {
     {0xA5900924u, objects::CreateUpdateEnableTriggerDef},
     {0xA273E6E4u, nullptr},                              // 0x00245A30
     {0xA0C4F7BCu, objects::CreateDeathTriggerDef},
-    {0xB266AD6Cu, nullptr},                              // 0x00307A78
+    {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
     {0xAEF4C388u, nullptr},                              // "BreakableChain" 0x001A5AD8
     {0xA8F71270u, nullptr},                              // 0x0023FA28

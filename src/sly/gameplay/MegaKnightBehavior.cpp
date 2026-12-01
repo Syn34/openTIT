@@ -7,6 +7,7 @@
 #include "platform/Platform.h"
 
 #include <cstring>
+#include <new>
 
 namespace sly {
 namespace gameplay {
@@ -225,6 +226,77 @@ MegaKnightDef::~MegaKnightDef()
         set = nullptr;
     }
     stampSets.Clear();
+}
+
+} // namespace gameplay
+} // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+namespace {
+
+constexpr uint32_t kElem_Camera = 0x6155B001u;     // NOTE: name unknown (camera records)
+constexpr uint32_t kElem_Behavior = 0x88B4A252u;   // NOTE: name unknown
+constexpr uint32_t kElem_StampSet = 0xD9ABF25Du;   // NOTE: name unknown
+constexpr uint32_t kAttr_Name = 0x0024728Bu;       // "name"
+// The camera record's values (MegaKnightCameraDef::values / easeTime).
+constexpr uint32_t kAttr_CameraValues[3] = {0x2A786531u, 0x99F2F517u, 0xABB0AF23u};   // NOTE: names unknown
+constexpr uint32_t kAttr_CameraEaseTime = 0xEE3F6AE0u;                                // NOTE: name unknown
+
+// The mega knight's description: the actor's.
+struct MegaKnightDefDesc : entity::ActorDefDesc {
+    explicit MegaKnightDefDesc(const entity::EntityDefDesc& loader) : ActorDefDesc(loader) {}
+    // NOTE: the console warns (with the document path) when the parent is
+    // not a mega knight definition.
+    // @func 0x003078D8 MegaKnightDefDesc::Parse
+    void Parse(XmlElement* root, XmlElement* elem, const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+    {
+        ActorDefDesc::Parse(root, elem, loader, parent);
+    }
+};
+
+} // namespace
+
+// @func 0x0030743C MegaKnightDef::LoadLists
+void MegaKnightDef::LoadLists(XmlElement* element)
+{
+    for (XmlElement* child = element->FirstChildElement(kElem_Camera); child;
+         child = child->NextSiblingElement(kElem_Camera)) {
+        // Camera records are plain blocks freed with MemFree.
+        auto* camera = new (ape::MemAlloc(sizeof(MegaKnightCameraDef))) MegaKnightCameraDef();
+        if (const char* text = child->GetString(kAttr_Name))
+            std::strcpy(camera->nameText, text);
+        child->GetHash(kAttr_Name, &camera->name, camera->name);
+        for (int i = 0; i < 3; ++i)
+            child->GetFloat(kAttr_CameraValues[i], &camera->values[i], camera->values[i]);
+        child->GetFloat(kAttr_CameraEaseTime, &camera->easeTime, camera->easeTime);
+        cameras.PushBack(camera);
+    }
+    for (XmlElement* child = element->FirstChildElement(kElem_Behavior); child;
+         child = child->NextSiblingElement(kElem_Behavior)) {
+        auto* behavior = new MegaKnightBehavior();
+        behavior->Parse(child);
+        behaviors.PushBack(behavior);
+    }
+    for (XmlElement* child = element->FirstChildElement(kElem_StampSet); child;
+         child = child->NextSiblingElement(kElem_StampSet)) {
+        auto* set = new MegaKnightStampSet();
+        set->Parse(child);
+        stampSets.PushBack(set);
+    }
+}
+
+// @func 0x00307A78 CreateMegaKnightDef
+entity::EntityDef* CreateMegaKnightDef(XmlElement* root, XmlElement* elem, const entity::EntityDefDesc& loader,
+                                       const entity::EntityDef* parent)
+{
+    MegaKnightDefDesc desc(loader);
+    desc.Parse(root, elem, loader, parent);
+    auto* def = new MegaKnightDef(desc);
+    def->LoadLists(elem);
+    delete desc.parts;
+    return def;
 }
 
 } // namespace gameplay
