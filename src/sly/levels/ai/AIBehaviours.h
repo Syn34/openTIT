@@ -315,6 +315,9 @@ public:
 
     void OnProxyPointReached() override;
     void OnNavGoalChanged() override;
+    // Slot 63: walks to the nearest point of the link's landing edge (its
+    // start edge when crossed in reverse) (0x0003B984).
+    void OnPlatformLink(const NavJumpLink* link, bool reversed) override;
 
     // Lets go of the target and any claim when engaged (0x0002EC04).
     void Disengage();

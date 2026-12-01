@@ -116,6 +116,10 @@ float CharacterLayerSpeed(EntityComponent*, uint32_t) { return 1.0f; }
 bool CharacterHasClip(EntityComponent*, uint32_t) { return false; }
 float CharacterHealth(const Entity*) { return 0.0f; }
 
+void NavLinkEdges(void*, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2])
+{
+    startEdge[0] = startEdge[1] = endEdge[0] = endEdge[1] = ape::Vec3{};
+}
 bool NavPointIsValid(void* point) { return point != nullptr; }
 void NavPointRelease(void*) {}
 void* NavCreatePoint(const ape::Vec3&, const NavQuery&) { return nullptr; }
