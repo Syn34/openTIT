@@ -311,6 +311,12 @@ public:
 class SplineCameraMode : public CameraMode {
 public:
     explicit SplineCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // A camera moving along `positionSpline` and looking along
+    // `targetSpline` (or at the target alone without one); the
+    // Camera.Spline.* tuning values can be overridden by the position
+    // spline's tag set 0x922D3BD1 (0x00108AF8).
+    SplineCameraMode(GameCamera* owner, Entity* targetEntity, ape::world::ApeObj* positionSpline,
+                     ape::world::ApeObj* targetSpline);
     ~SplineCameraMode() override;
     // @func 0x00749714 SplineCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Spline; }
@@ -338,7 +344,19 @@ public:
     Entity* lookAt = nullptr;                          // 0x10
     ape::world::ApeObj* positionSpline = nullptr;      // 0x14
     ape::world::ApeObj* targetSpline = nullptr;        // 0x18
-    float targetBlend = 0.0f;                          // 0x40 between the target spline and the target
+    // 0x1C..0x3C: Camera.Spline.* tuning (tags 0xAF9EDBBD, 0x216839FB,
+    // 0x000110AD, 0x216C76DA, 0x216C76E8, 0x66BCC076, 0x6A96433A, 0x492B3B23,
+    // 0x492B3B31 of the position spline override them).
+    float speedMax = 0.0f;                             // 0x1C
+    float speedInterp = 0.0f;                          // 0x20
+    float splineFov = 0.0f;                            // 0x24
+    float panAngleMaxH = 0.0f;                         // 0x28
+    float panAngleMaxV = 0.0f;                         // 0x2C
+    float panResistance = 0.0f;                        // 0x30
+    float panSpeedMax = 0.0f;                          // 0x34
+    float panDampingH = 0.0f;                          // 0x38
+    float panDampingV = 0.0f;                          // 0x3C
+    float targetBlend = 0.0f;                          // 0x40 between the target spline and the target (tag 0x9A056C52)
     // 0x44/0x48 blend times into and out of the mode (from the splines'
     // tags; used by camera triggers without their own ease times).
     float easeIn = 0.0f;
@@ -350,8 +368,21 @@ public:
     float stickPitch = 0.0f;                           // 0xA0 degrees, from the right stick
     float stickYaw = 0.0f;                             // 0xA4 degrees
     // 0xB0: bit 31 stick panning locked, bit 30/28 stick panning allowed,
-    // bit 29 placed.
+    // bit 29 placed. Tags 0x9C5022BE, 0x6199CD19 and 0x791455E7 set bits
+    // 28, 27 and 26.
     uint32_t splineFlags = 0;
+    ape::Vec3 field_70{};                              // 0x70 starts as the x axis
+    float field_80 = 0.0f;                             // 0x80
+    ape::Vec3 tagOffset{};                             // 0xC0 tags 0x2F3F8EDB/DC/DD
+    ape::Vec3 field_D0{};                              // 0xD0 starts as the z axis
+    ape::Matrix34 frame{};                             // 0xE0 starts as the identity
+    float viewFov = 55.0f;                             // 0x120
+    float focusDistance = 7.5f;                        // 0x124
+    bool field_128 = false;                            // 0x128
+    uint32_t field_12C[3] = {};                        // 0x12C
+    bool field_138 = false;                            // 0x138
+    uint32_t field_13C = 0;                            // 0x13C
+    uint8_t color[4] = {};                             // 0x140 (default colour 0x01164CA8)
 };
 
 // "Binocucom" (type 6, vtable 0x00B13DA0, 0x2B0 bytes): Bentley's binocucom
