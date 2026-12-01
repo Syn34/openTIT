@@ -229,9 +229,28 @@ public:
     void UpdateMovement(float dt) override;
     // racerFlags (+0x164).
     enum RacerFlags : uint32_t {
-        kRacer_Bit29 = 1u << 29,
+        // A bounce is pending: `bounceNormal` holds the normal of the contact
+        // and the next steering update turns away from it.
+        kRacer_Bounce = 1u << 29,
         kRacer_Bit30 = 1u << 30,
-        kRacer_Racing = 1u << 31,   // the entity is a racer with a vehicle (+0x1FC)
+        kRacer_Racing = 1u << 31,   // the entity is a racer with a turret model (+0x1FC)
+    };
+    // Racer states (hash ids; NOTE: the names are descriptions of what the
+    // states do, the strings are not known).
+    enum RacerState : uint32_t {
+        kRacerState_Wander     = 0x82EC0A56u,   // random throttle, reflects off walls, shoots
+        kRacerState_Meander    = 0x809A1AA0u,   // heading drifts randomly
+        kRacerState_Strafe     = 0xD865EA8Au,   // keeps its distance from the nearest player, shoots
+        kRacerState_WaitPlayer = 0xC66F66EFu,   // races once the player is level with it
+        kRacerState_Mounted    = 0x9B04E5C6u,   // turret follows the body
+        kRacerState_Flee       = 0x04861257u,   // weaves away from the nearest player
+        kRacerState_Race       = 0x04102685u,   // follows the spawner's race track
+        kRacerState_AlignMove  = 0x026F1EA5u,
+        kRacerState_Chase      = 0x7BF02FB1u,   // weaves towards the nearest player, aims the turret
+        kRacerState_Orbit      = 0x3F5F1D81u,   // circles the nearest player
+        kRacerState_Rank       = 0x001FF464u,
+        kRacerState_Stack      = 0x0001223Fu,
+        kRacerState_241C53     = 0x00241C53u,
     };
 
     ~RacerAI() override;
@@ -244,6 +263,8 @@ public:
     bool IsCharacterDead() override;
     void ChooseState() override;
     bool Think(float dt) override;
+    void EnterState() override;
+    void UpdateState(float dt) override;
     void ExitState() override;
     // Slot 75: place in the race (0 = first).
     virtual void SetRacePosition(float position);
@@ -251,23 +272,45 @@ public:
     // the direction of its z axis (0x0002D8C8).
     void AlignMoveHeading();
 
-    float progress = 0.0f;            // +0x14C position along the race track
-    uint32_t field_138 = 0;           // +0x138
+    // State handlers (called from UpdateState).
+    void UpdateOrbit(float dt);      // 0x0002C518
+    void UpdateMeander();            // 0x0002C9A8
+    void Shoot();                    // 0x0002CC64
+    void UpdateWander(float dt);     // 0x0002CEB0
+    void UpdateStrafe(float dt);     // 0x0002D130
+    void UpdateFlee(float dt);       // 0x0002D618
+    void UpdateRace();               // 0x0002D9B8
+    void UpdateTurretAim();          // 0x0002DC20
+    void UpdateChase(float dt);      // 0x0002DE70
+
+    float fleeTime = 0.0f;            // +0x134 (the base's settings word; racers keep a timer there)
+    float chaseTime = 0.0f;           // +0x138 weave phase while chasing
     float racePosition = 0.0f;        // +0x13C place in the race
-    ape::Vec3 field_150{};            // +0x150
+    float orbitRadius = 0.0f;         // +0x140 wanted distance from the player
+    float orbitAngle = 0.0f;          // +0x144 angle around the player (strafe: side)
+    float actionTime = 0.0f;          // +0x148 shot timer / sway phase
+    float progress = 0.0f;            // +0x14C position along the race track
+    ape::Vec3 bounceNormal{};         // +0x150 see kRacer_Bounce
     hud::HudObject* hud = nullptr;    // +0x160 HUD element 0x2508CAD1
     uint32_t racerFlags = 0;          // +0x164
 };
 
-// Race state of a spawner (spawner +0x50, 0x3C bytes).
+// Race state of a spawner (spawner +0x50, 0x10 bytes).
 class RaceTracker {
 public:
+    // Takes the first level spline whose origin lies within the spawner's
+    // radius as the race track (0x0002B870).
+    explicit RaceTracker(SpawnerRef* spawner);
     // Re-ranks the racers of `spawner` by their progress along the track and
     // tells each its place (0x0002B618).
     void UpdateRanking(SpawnerRef* spawner);
 
     uint32_t field_00 = 0;
     ape::world::ApeSplineInstance* track = nullptr;   // +0x04
+    // +0x08: racers keep to a band of the track around `bandCentre`
+    // (NOTE: set outside the racer code).
+    bool useBand = false;
+    float bandCentre = 0.0f;                          // +0x0C
 };
 
 // Standard enemy (vtable 0x00B0E5B8, 0x1E0 bytes): patrol, cover, turret and

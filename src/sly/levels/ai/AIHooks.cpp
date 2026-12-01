@@ -11,6 +11,8 @@
 #include "sly/levels/ai/AIController.h"
 #include "ape/anim/ApeAnimClip.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/PropEntities.h"
 
 namespace sly {
 namespace levels {
@@ -34,6 +36,16 @@ int SpawnerLiveCount(const SpawnerRef*) { return 0; }
 Entity* SpawnerLive(const SpawnerRef*, int) { return nullptr; }
 void SpawnerSwapLive(SpawnerRef*, int, int) {}
 RaceTracker* SpawnerRaceTracker(const SpawnerRef*) { return nullptr; }
+void SpawnerSetRaceTracker(SpawnerRef*, RaceTracker*) {}
+bool SpawnerArea(const SpawnerRef*, ape::Vec3&, float&) { return false; }
+ape::world::ApeSplineInstance* NextLevelSplineInstance(ape::world::ApeSplineInstance*) { return nullptr; }
+uint32_t RacerCollisionGroup()
+{
+    static uint32_t s_group = 0;
+    if (!s_group)
+        s_group = entity::PhysicsWorldNewCollisionGroup();
+    return s_group;
+}
 void AddToListenerGroup(Entity* entity, uint32_t group, bool isEntity)
 {
     RegisterListener(entity, group, isEntity);
@@ -110,7 +122,10 @@ void BroadcastInRange(Entity* sender, float range, uint32_t group, uint32_t even
 
 void EntitySetScriptState(Entity*, uint32_t) {}
 bool EntityHoldsAttention(const Entity*) { return false; }
-bool RacerHasVehicle(const Entity*) { return false; }
+bool RacerHasVehicle(const Entity* racer)
+{
+    return racer && racer->HasTypeBit(9) && static_cast<const entity::TargetableB*>(racer)->turretModel != 0;
+}
 void CharacterSetEventListener(EntityComponent*, AIController*) {}
 bool AttackerComponentFlag(Entity*, bool* hasComponent)
 {

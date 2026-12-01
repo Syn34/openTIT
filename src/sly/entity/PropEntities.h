@@ -604,7 +604,18 @@ public:
     void UpdateTurret();
     ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
     float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
+    // Steering set by the racer AI (sly/levels/ai/AIRacer.cpp): heading to
+    // drive towards (radians about the up axis) and throttle (0..1).
+    float wantedHeading = 0.0f;              // 0x1E4
+    float throttle = 0.0f;                   // 0x224
+    float aimRange = 0.0f;                   // 0x1F4 the turret aims at players closer than this
+    uint32_t turretModel = 0;                // 0x1FC model name of the turret object (0: none)
+    uint32_t shotDefName = 0;                // 0x200 definition spawned for each shot
+    float fireRate = 0.0f;                   // 0x204 shots per second (0: never)
+    float turretHeadingOffset = 0.0f;        // 0x290 added to the body heading by mounted racers
     bool turretFiring = false;               // 0x250
+    bool field_29D = false;                  // 0x29D NOTE: cleared by racer state 0x00241C53
+    bool field_29E = false;                  // 0x29E NOTE: set by racer state 0x00241C53
     void* bodyAction = nullptr;              // 0x188
     uint8_t stateHistory[4] = {};            // 0x1B8 indexed by historyIndex
     uint32_t historyIndex = 0;               // 0x1BC

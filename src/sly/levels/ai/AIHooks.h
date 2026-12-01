@@ -256,6 +256,15 @@ void SpawnerSwapLive(SpawnerRef* spawner, int a, int b);
 // null.
 class RaceTracker;
 RaceTracker* SpawnerRaceTracker(const SpawnerRef* spawner);
+void SpawnerSetRaceTracker(SpawnerRef* spawner, RaceTracker* tracker);
+// Centre (spawner object +0x3C, its local translation +0x40) and radius
+// (+0xFC) of the area a spawner covers. False without a spawner object.
+bool SpawnerArea(const SpawnerRef* spawner, ape::Vec3& centre, float& radius);
+// The level's spline instances in list order (the instance free list of
+// 0x00F8F158): the first with null, else the one after `after`.
+ape::world::ApeSplineInstance* NextLevelSplineInstance(ape::world::ApeSplineInstance* after);
+// Collision group shared by all racers, made on first use (0x003DD238).
+uint32_t RacerCollisionGroup();
 // 0x0048FA54: registers the entity in an event listener group.
 void AddToListenerGroup(Entity* entity, uint32_t group, bool add);
 
