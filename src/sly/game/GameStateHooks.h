@@ -1,0 +1,168 @@
+// openTIT - Calls of the game world's state machine (SlyGame::OnMessage and
+// its helpers) into modules that are not ported yet. Each declaration names
+// the console function it stands for; the bodies in GameStateHooks.cpp are
+// safe defaults until those modules land.
+#pragma once
+
+#include <cstdint>
+
+namespace agl { class AglRenderTarget; }
+namespace ape { class ApeGuiObject; }
+
+namespace sly {
+
+class SlyGame;
+namespace entity { class Entity; class EntityComponent; class GameCamera; }
+namespace gameplay { class Minigame; }
+
+// -- per-frame systems -----------------------------------------------------------
+// The binocucom gadgets' idle update while no gadget pauses the game
+// (0x002A3EBC; pause count 0x010592E8).
+void UpdateGadgetsIdle(float dt);
+// While a gadget view holds the world (world flag 2) only the gadgets'
+// entities update (0x002AA8A0) and post-update (0x002AA938).
+void UpdateGadgetViewEntities(float dt);
+void PostUpdateGadgetViewEntities(float dt);
+// The character's own step before the entity updates (0x0012D3B0).
+void CharacterPreUpdate(entity::Entity* character);
+// The economy timers (0x004AE498; records of 0x80 bytes at 0x010C2480).
+void UpdateEconomyTimers(float dt);
+// The level's track player (game world +0x1281F8): update 0x00320E68,
+// level start 0x003200B4, reset 0x0031F968.
+void TrackPlayerUpdate(void* player, float dt);
+void TrackPlayerLevelStart(void* player);
+void TrackPlayerResetAll(void* player);
+// The job manager's goal update (0x002E4040), goal HUD markers
+// (0x002E4AAC) and the end-of-job check (0x002E4750).
+void JobManagerUpdateGoals(float dt);
+void JobManagerUpdateGoalHud();
+void JobManagerCheckJobEnd();
+// The goals' level start (0x002DF198).
+void JobManagerStartLevelGoals();
+// The animation streamer (game world +0x1281D4): update 0x00345EB8, end of
+// frame 0x0034688C, its two statistics 0x00346AF8 / 0x00346B84.
+void AnimStreamerUpdate(void* streamer, float dt);
+void AnimStreamerEndFrame(void* streamer);
+uint32_t AnimStreamerBytesQueued(void* streamer);
+uint32_t AnimStreamerField118(void* streamer);
+// Pose blending pass of the animation module after the entities
+// (0x0034F3A0).
+void AnimFinishPoses();
+// The effect manager's update (0x002EED60).
+void FxManagerUpdate(float dt);
+// Waits until the background physics step is done (0x00286300: spins on
+// 0x0105CB80).
+void WaitForPhysicsStep();
+// Resets the entity module for a level (0x000CE110; `unload` also drops
+// the level's entities).
+void ResetEntities(bool unload);
+// The binocucom gadgets' level set-up (0x002AAC48) and reset of their
+// display flag (0x002AAEA8).
+void GadgetsLevelSetup();
+void GadgetsResetDisplay();
+
+// The item wheel element (type 0x400) is still locked (+0xD8 bit 24,
+// 0x00787604). NOTE: the wheel element class is not ported.
+bool HudWheelLocked(const void* wheel);
+
+// -- player characters -----------------------------------------------------------
+// The character may open its item wheel now (0x0012B650).
+bool CharacterCanOpenWheel(entity::Entity* character);
+// The character is back from a cutscene (0x0012C250).
+void CharacterResumeFromCutscene(entity::Entity* character);
+// Gadget component queries: the gadget's view is up (0x002A6044), the
+// gadget may be put away (0x0029A40C), it goes into the cutscene state
+// (0x002ABE5C).
+bool GadgetViewActive(entity::EntityComponent* gadget);
+bool GadgetCanStop(entity::EntityComponent* gadget);
+void GadgetCheckCutscene(entity::EntityComponent* gadget);
+// The gadget's selection byte (component +0xF4 bits 20-27).
+uint32_t GadgetSelection(entity::EntityComponent* gadget);
+// The gadget kind (component +0x04).
+uint32_t GadgetKind(entity::EntityComponent* gadget);
+// Component 0x24's busy count (+0x180 bits 15-22).
+uint32_t Component24Busy(entity::EntityComponent* component);
+// The targeting component's "carrying a treasure" flag (0x0029D838), its
+// byte +0x923 bit 7 and slot 12 (enable with a flag).
+void TargetingSetCarrying(entity::EntityComponent* targeting, bool on);
+void TargetingSetFlag923(entity::EntityComponent* targeting, bool on);
+void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag);
+// A body component (object of slot 16 of an entity) on or off (0x00260C14).
+void BodySetEnabled(void* body, bool enabled);
+// The control component of a character (entity +0x17C): slot 11 enables
+// it; its state block (slot 3) answers whether the item wheel button is
+// enabled (bit 15 of the two-bit table, 0x0074BFB0).
+void ControlSetEnabled(entity::Entity* character, bool on);
+bool ControlWheelButtonEnabled(entity::Entity* character);
+// Upgrade slot `index` of a character: owned (byte +0x290 + index bit 7,
+// not bit 6 "locked") (0x0074BB98) and known (bit 6) (0x00787E50).
+bool CharacterUpgradeReady(const entity::Entity* character, uint32_t index);
+bool CharacterUpgradeLocked(const entity::Entity* character, uint32_t index);
+// The definition's ability bit `bit` (definition +0x14 bitset, 0x00787674).
+bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit);
+// The definition's character name hash (+0xC0).
+uint32_t CharacterDefName(const entity::Entity* character);
+// The entity's state machine layer (virtual slot 8).
+int EntityStateOf(entity::Entity* entity, uint32_t layer);
+// Shows or hides an entity (virtual slot 22).
+void EntitySetVisible(entity::Entity* entity, bool visible);
+
+// -- level --------------------------------------------------------------------------
+// Constructors of the level game modes picked by the level parameters
+// (+0x1544: 2 the 0x980-byte mode 0x00787E74, 3 the scripted UI minigame
+// 0x003DCCB4, 4 the minigame 0x003F02B8).
+gameplay::Minigame* CreateLevelMode2(SlyGame& game);
+gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params);
+gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params);
+// The game camera of the level ("Camera_Default" on the main view; the
+// description 0x00788078 and constructor 0x000F9854).
+entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
+// The level's entities are spawned (0x000D4D30).
+void SpawnLevelEntitiesNow();
+// The setting manager's level hook (0x004F4490, empty).
+void SettingManagerLevelReload();
+// The hub level name of the running episode (0x00787534).
+uint32_t CurrentHubLevel();
+// The ideal level state flag 0x010BB7FD (cleared on unload) and the
+// script start counter 0x010BB750.
+void ClearLevelFlagBB7FD();
+void ClearScriptStartCount();
+
+// -- front end ------------------------------------------------------------------------
+// GUI movies (Bink through the GUI): created from a path with the voice
+// over language and volume (0x004D245C), destroyed (0x004D22B0), placed
+// (0x004D21B4) and scaled (+0x118/+0x11C); their size (+0x120/+0x124),
+// frame number (0x004D2268: player +0x110 -> +0x0C) and end (+0x114).
+void* GuiMovieCreate(const char* path, int32_t voLanguage, int32_t volume);
+void GuiMovieDestroy(void* movie);
+void GuiMovieSetPosition(void* movie, int32_t x, int32_t y);
+void GuiMovieSetScale(void* movie, float scale);
+void GuiMovieSize(void* movie, uint32_t* width, uint32_t* height);
+uint32_t GuiMovieFrame(void* movie);
+bool GuiMovieFinished(void* movie);
+// The movie memory (linear allocator 0x01163FC8) is emptied.
+void ResetMovieMemory();
+// Movie system flags (0x01163F80..0x01163F82): a movie is being set up or
+// torn down (either of the last two), and the "released" flag set when the
+// last movie stops; 0x005319CC reports the renderer let go of the frames.
+bool MovieSystemBusy();
+bool MovieFramesReleased();
+void SetMovieReleased(bool released);
+// The system message dialog is taken down (0x00ABDAE4).
+void AbortSystemDialog();
+// Error code of the last save operation (0x00F9D1BC); the PC save layer
+// keeps none.
+int32_t SaveErrorCode();
+// The "loading" flag of the app (+0x5E40 bit 7, 0x00787DB0).
+void SetAppLoading(bool on);
+// Display frame interval (0x010F0E68: 2 runs at 30 Hz) and its default
+// (0x010B7850).
+void SetFrameInterval(uint32_t interval);
+uint32_t DefaultFrameInterval();
+// An object of the HUD module is told whether the gadget view is up
+// (0x0106BD1C, slot 3 with the inverse). NOTE: its class is unknown.
+void NotifyGadgetView(bool viewUp);
+// Debug override of the frame interval (0x010C5A42).
+bool DebugForce30Hz();
+
+} // namespace sly

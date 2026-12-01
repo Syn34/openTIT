@@ -76,7 +76,7 @@ struct GamePlayer {
     uint8_t flags = 0;                      // +0x03
     uint32_t jobStateBits = 0;              // +0x04 bits 20-31 are per-job state, cleared with the goals
     entity::Entity* character = nullptr;    // +0x08 the controlled player character
-    uint32_t field_0C = 0;                  // +0x0C
+    uint32_t characterDef = 0;              // +0x0C definition of the character to spawn
     ape::Matrix34 spawnTransform;           // +0x10 NOTE: where the player was placed last
     ape::ApeTArray<goals::Goal*> goals;     // +0x50 the running job's goals
     // The player's power ("Game.Player.Power.Max" / ".Recharge").

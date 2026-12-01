@@ -589,3 +589,50 @@ void SlyGame::SetSplitScreen(uint32_t views)
 }
 
 } // namespace sly
+
+namespace sly {
+
+// @func 0x0078749C ScreenFade::Stop
+void ScreenFade::Stop()
+{
+    active = false;
+    if (g_fadeObject)
+        g_fadeObject->SetVisible(false);
+}
+
+// @func 0x00787BAC DesaturationQueue::Set
+int DesaturationQueue::Set(float amountFrom, float amountTo, float duration, ape::xml::Color8 colorFrom,
+                           ape::xml::Color8 colorTo, uint8_t modeB, uint8_t modeA, bool removeWhenDone, int slot)
+{
+    if (slot < 0)
+        slot = int(count++);
+    DesaturationFade& fade = fades[slot];
+    fade.blendModeB = modeB & 0xF;
+    fade.blendModeA = modeA & 0xF;
+    fade.removeWhenDone = removeWhenDone;
+    // NOTE: the console writes the colours from +0x02 and +0x06: their red,
+    // green and blue land in channels 1-3, the alphas are not kept.
+    fade.colorFrom[1] = colorFrom.r;
+    fade.colorFrom[2] = colorFrom.g;
+    fade.colorFrom[3] = colorFrom.b;
+    fade.colorTo[1] = colorTo.r;
+    fade.colorTo[2] = colorTo.g;
+    fade.colorTo[3] = colorTo.b;
+    fade.amountFrom = amountFrom;
+    fade.amountTo = amountTo;
+    fade.duration = duration;
+    fade.elapsed = 0.0f;
+    return slot;
+}
+
+// @func 0x00787DC8 DesaturationQueue::Reset
+void DesaturationQueue::Reset()
+{
+    for (DesaturationFade& fade : fades)
+        fade = DesaturationFade{};
+    count = 1;
+    fades[0].removeWhenDone = true;
+    Update(0.0f);
+}
+
+} // namespace sly
