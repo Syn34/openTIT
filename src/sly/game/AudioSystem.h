@@ -674,6 +674,7 @@ void StartStream(const uint32_t* stream, uint32_t arg);
 bool IsStreamPlaying(SoundHandle h);
 // Allocation hook used by the bank loader; tracks the audio memory total.
 void* AudioAlloc(uint32_t size);
+void AudioFree(void* data);
 uint32_t AudioMemoryUsed();
 
 // File callbacks of the sound library (AudioFileCallbacks.cpp): 0 on
