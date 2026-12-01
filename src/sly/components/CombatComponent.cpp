@@ -10,16 +10,7 @@ namespace sly {
 namespace components {
 
 namespace {
-// Mode switches named in modeMask wait for the component sync list
-// (0x0105BC20). NOTE: its writer is not identified; off until then.
-bool s_deferModeSwitches = false;
 constexpr uint32_t kCharacterTypeBit = 0x8u;
-
-void MakeOpaque(entity::Entity* owner)
-{
-    if (owner && (owner->typeBits[0] & kCharacterTypeBit))
-        static_cast<entity::Character*>(owner)->SetForceOpaque(true);
-}
 } // namespace
 
 // @func 0x0025FE94 CombatComponent::CombatComponent
@@ -53,30 +44,6 @@ uint8_t CombatComponent::AttackSlot(uint32_t kind) const
 }
 
 
-// @func 0x00276558 CombatComponent::SetMode
-void CombatComponent::SetMode(uint32_t mode)
-{
-    const uint32_t old = state;
-    state = (state & ~(0x1Fu << 20)) | ((mode & 0x1F) << 20);
-    if (!(old & kState_Pending)) {
-        const uint32_t current = (old >> 25) & 0x1F;
-        const bool deferred = s_deferModeSwitches &&
-                              ((modeMask & (1u << current)) || (modeMask & (1u << (mode & 0x1F))));
-        if (deferred) {
-            entity::AddToComponentSyncList(this);
-            state |= kState_Pending;
-        } else {
-            ApplyMode();
-        }
-    }
-    if (CurrentMode() == 4)
-        MakeOpaque(owner);
-    const uint32_t requested = RequestedMode();
-    if (requested == 2 || requested == 4)
-        MakeOpaque(owner);
-}
-
-void CombatComponent::ApplyMode() {}
 
 // @func 0x00274AC0 CombatComponent::~CombatComponent
 // @func 0x00274C94 CombatComponent::~CombatComponent (deleting)

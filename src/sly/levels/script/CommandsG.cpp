@@ -3,6 +3,10 @@
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/Entity.h"
+#include "sly/game/FxEffects.h"
+#include "sly/game/ObjectHelpers.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
@@ -94,44 +98,28 @@ public:
     FxObjShakeCommand();
     explicit FxObjShakeCommand(XmlElement* element);
     ~FxObjShakeCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    uint32_t m_object = 0;               // +0x0C "object"
+    uint32_t m_object = 0;               // +0x0C "object" (object variable)
     uint32_t m_entity = 0;               // +0x10 "Entity"
     uint32_t m_child = 0;                // +0x14 "Child"
     uint32_t m_objectInst = 0;           // +0x18 "ObjectInst"
     uint32_t m_durationVar = 0;          // +0x1C "DurationVar"
-    float m_field20 = 318958.03f;        // +0x20 NOTE: runtime, initialised to 0x489EBD81
-    float m_field24 = 1.0f;              // +0x24 NOTE: runtime
-    float m_field28 = 0.0f;              // +0x28 NOTE: runtime
-    uint32_t m_part = 0;                 // +0x2C "part"
-    float m_duration = 1.0f;             // +0x30 "duration"
-    float m_magnitude = 1.0f;            // +0x34 "Magnitude"
-    float m_startMagnitude = 0.0f;       // +0x38 "StartMagnitude"
-    uint32_t m_falloffMode = 0x85D98325u;// +0x3C "FalloffMode"
-    float m_falloffStartTime = 0.0f;     // +0x40 "FalloffStartTime"
-    float m_pitch = 1.0f;                // +0x44 "Pitch"
-    float m_yaw = 0.0f;                  // +0x48 "Yaw"
-    float m_roll = 1.0f;                 // +0x4C "Roll"
-    float m_pitchFrequency = 4.0f;       // +0x50 "PitchFrequency"
-    float m_yawFrequency = 6.5f;         // +0x54 "YawFrequency"
-    float m_rollFrequency = 2.5f;        // +0x58 "RollFrequency"
-    float m_xOffset = 0.0f;              // +0x5C "XOffset"
-    float m_yOffset = 0.0f;              // +0x60 "YOffset"
-    float m_zOffset = 0.0f;              // +0x64 "ZOffset"
-    // +0x68..+0x88: further floats; +0x74 is "LineDimension".
-    float m_floats[8] = {};
-    float m_field88 = 0.0f;              // +0x88 attribute 0xE00D8E2C
-    float m_cullDist = -1.0f;            // +0x8C "CullDist"
-    bool m_flags[4] = {};                // +0x90..+0x93
+    // +0x20 the effect description handed to the FX manager; Execute fills
+    // in the target object and its time scale.
+    game::FxObjShakeDesc m_shake;
 };
 
 // @func 0x00078E0C FxObjShakeCommand::FxObjShakeCommand
-FxObjShakeCommand::FxObjShakeCommand() = default;
+FxObjShakeCommand::FxObjShakeCommand()
+{
+    m_shake.kind = game::kFx_ObjShake;
+}
 
 // @func 0x00078F04 FxObjShakeCommand::FxObjShakeCommand
-FxObjShakeCommand::FxObjShakeCommand(XmlElement* element)
+FxObjShakeCommand::FxObjShakeCommand(XmlElement* element) : FxObjShakeCommand()
 {
     // The target is the first of Entity, ObjectInst and object given.
     if (element->GetHash(kAttrEntity, &m_entity, 0) != ape::xml::kQuery_Ok &&
@@ -140,30 +128,30 @@ FxObjShakeCommand::FxObjShakeCommand(XmlElement* element)
         return;
     }
     element->GetHash(kAttrChild, &m_child, m_child);
-    element->GetHash(kAttrPart, &m_part, m_part);
-    element->GetFloat(kAttrDuration, &m_duration, m_duration);
+    element->GetHash(kAttrPart, &m_shake.bone, m_shake.bone);
+    element->GetFloat(kAttrDuration, &m_shake.duration, m_shake.duration);
     element->GetHash(kAttrDurationVar, &m_durationVar, m_durationVar);
-    element->GetFloat(kAttrMagnitude, &m_magnitude, m_magnitude);
-    element->GetFloat(kAttrStartMagnitude, &m_startMagnitude, m_startMagnitude);
-    element->GetHash(kAttrFalloffMode, &m_falloffMode, m_falloffMode);
-    element->GetFloat(kAttrFalloffStartTime, &m_falloffStartTime, m_falloffStartTime);
-    element->GetFloat(kAttrPitch, &m_pitch, m_pitch);
-    element->GetFloat(kAttrYaw, &m_yaw, m_yaw);
-    element->GetFloat(kAttrRoll, &m_roll, m_roll);
-    element->GetFloat(kAttrPitchFrequency, &m_pitchFrequency, m_pitchFrequency);
-    element->GetFloat(kAttrYawFrequency, &m_yawFrequency, m_yawFrequency);
-    element->GetFloat(kAttrRollFrequency, &m_rollFrequency, m_rollFrequency);
-    element->GetFloat(kAttrXOffset, &m_xOffset, m_xOffset);
-    element->GetFloat(kAttrYOffset, &m_yOffset, m_yOffset);
-    element->GetFloat(kAttrZOffset, &m_zOffset, m_zOffset);
+    element->GetFloat(kAttrMagnitude, &m_shake.magnitude, m_shake.magnitude);
+    element->GetFloat(kAttrStartMagnitude, &m_shake.startMagnitude, m_shake.startMagnitude);
+    element->GetHash(kAttrFalloffMode, &m_shake.falloffMode, m_shake.falloffMode);
+    element->GetFloat(kAttrFalloffStartTime, &m_shake.falloffStartTime, m_shake.falloffStartTime);
+    element->GetFloat(kAttrPitch, &m_shake.angles[0], m_shake.angles[0]);
+    element->GetFloat(kAttrYaw, &m_shake.angles[1], m_shake.angles[1]);
+    element->GetFloat(kAttrRoll, &m_shake.angles[2], m_shake.angles[2]);
+    element->GetFloat(kAttrPitchFrequency, &m_shake.frequencies[0], m_shake.frequencies[0]);
+    element->GetFloat(kAttrYawFrequency, &m_shake.frequencies[1], m_shake.frequencies[1]);
+    element->GetFloat(kAttrRollFrequency, &m_shake.frequencies[2], m_shake.frequencies[2]);
+    element->GetFloat(kAttrXOffset, &m_shake.offsets[0], m_shake.offsets[0]);
+    element->GetFloat(kAttrYOffset, &m_shake.offsets[1], m_shake.offsets[1]);
+    element->GetFloat(kAttrZOffset, &m_shake.offsets[2], m_shake.offsets[2]);
     for (int i = 0; i < 8; ++i) {
         const uint32_t attr = (i == 3) ? kAttrLineDimension : kShakeFloatAttrs[i];
-        element->GetFloat(attr, &m_floats[i], m_floats[i]);
+        element->GetFloat(attr, &m_shake.extra[i], m_shake.extra[i]);
     }
-    element->GetFloat(kAttrShake88, &m_field88, m_field88);
-    element->GetFloat(kAttrCullDist, &m_cullDist, m_cullDist);
+    element->GetFloat(kAttrShake88, &m_shake.field_68, m_shake.field_68);
+    element->GetFloat(kAttrCullDist, &m_shake.cullDistance, m_shake.cullDistance);
     for (int i = 0; i < 4; ++i)
-        element->GetBool(kShakeFlagAttrs[i], &m_flags[i], m_flags[i]);
+        element->GetBool(kShakeFlagAttrs[i], &m_shake.flags[i], m_shake.flags[i]);
 }
 
 // @func 0x00079494 FxObjShakeCommand::~FxObjShakeCommand
@@ -176,7 +164,28 @@ ApeAnimScriptCommand* FxObjShakeCommand::Create(XmlElement* element) const
     return new FxObjShakeCommand(element);
 }
 
-// TODO(0x0007958C FxObjShakeCommand::Execute)
+// @func 0x0007958C FxObjShakeCommand::Execute
+// Resolves the target (the entity of the object variable or the named
+// entity, optionally one of its children, else a named world instance),
+// picks up the duration variable and starts the shake. The target stays in
+// the description, so a later run whose lookup fails reuses it.
+void FxObjShakeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    WorldObject* entity = ResolveEntity(instance, m_object, m_entity);
+    if (entity != nullptr && m_child != 0)
+        entity = EntityFindChild(entity, m_child);
+    if (entity != nullptr) {
+        m_shake.object = EntitySceneObject(entity);
+        m_shake.timeScale = EntityTimeScale(entity);
+    }
+    if (m_shake.object == nullptr && m_objectInst != 0)
+        m_shake.object = ape::world::FindInstance(m_objectInst, 0);
+    m_shake.duration = ResolveFloat(instance, m_durationVar, m_shake.duration);
+    if (m_shake.object != nullptr) {
+        uint32_t handle = 0;
+        game::GetFxManager()->Play(m_shake, &handle);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // FxTrail: a ribbon between two bones of an object.
@@ -186,71 +195,64 @@ public:
     FxTrailCommand();
     explicit FxTrailCommand(XmlElement* element);
     ~FxTrailCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    uint32_t m_object = 0;                              // +0x0C "object"
-    uint32_t m_part = 0;                                // +0x10 "part"
-    uint32_t m_field20 = 0xEB2F2138u;                   // +0x20 NOTE: hash, never read from data
-    float m_field24 = 1.0f;                             // +0x24 NOTE: never read from data
-    float m_field28 = 0.0f;                             // +0x28 NOTE: never read from data
-    float m_length = 0.5f;                              // +0x2C "Length"
-    float m_lifetime = 1.0f;                            // +0x30 "lifetime"
-    uint32_t m_texture = 0;                             // +0x34 "Texture"
-    float m_wrap = 1.0f;                                // +0x38 "Wrap"
-    Color8 m_color = kWhite;                            // +0x3C "color"
-    uint32_t m_blendMode = 2;                           // +0x40 "blendmode" (index into kTrailBlendModes)
-    uint32_t m_bone1 = 0;                               // +0x44 "Bone1"
-    uint32_t m_bone2 = 0;                               // +0x48 "Bone2"
-    ape::Vec3 m_offset1 = {0.0f, 0.0f, 0.0f, 0.0f};     // +0x50 "Offset1"
-    ape::Vec3 m_offset2 = {0.0f, 0.0f, 0.0f, 0.0f};     // +0x60 "Offset2"
-    ape::Vec3 m_pivot1 = {0.0f, 0.0f, 0.0f, 0.0f};      // +0x70 "Pivot1"
-    ape::Vec3 m_pivot2 = {0.0f, 0.0f, 0.0f, 0.0f};      // +0x80 "Pivot2"
-    ape::Vec3 m_hint1 = {0.0f, 0.0f, 0.0f, 0.0f};       // +0x90 "Hint1"
-    ape::Vec3 m_hint2 = {0.0f, 0.0f, 0.0f, 0.0f};       // +0xA0 "Hint2"
-    float m_alphaSpeed = 75.0f;                         // +0xB0 "AlphaSpeed"
-    float m_fieldB4 = -1.0f;                            // +0xB4 attribute 0xC1C61801
-    float m_fadeTime = 0.05f;                           // +0xB8 "FadeTime"
-    float m_frameRate = -1.0f;                          // +0xBC "FrameRate"
-    bool m_objSpace = false;                            // +0xC0 "ObjSpace"
-    bool m_flagC1 = false;                              // +0xC1 attribute 0xCD7B5B32
-    bool m_flagC2 = false;                              // +0xC2 attribute 0x50D7CE24
-    int32_t m_fieldC4 = 1;                              // +0xC4 attribute 0x31781726
+    uint32_t m_object = 0;                              // +0x0C "object" (object variable)
+    uint32_t m_part = 0;                                // +0x10 "part" (object in its hierarchy)
+    // +0x20 the trail description handed to the FX manager; Execute fills in
+    // the target object and its time scale.
+    game::FxTrailDesc m_trail;
 };
 
 // @func 0x000797A4 FxTrailCommand::FxTrailCommand
-FxTrailCommand::FxTrailCommand() = default;
+FxTrailCommand::FxTrailCommand()
+{
+    m_trail.kind = game::kFx_Trail;
+    // NOTE: the console's default colour is the global at 0x01164CA0, assumed white.
+    m_trail.color[0] = kWhite.r;
+    m_trail.color[1] = kWhite.g;
+    m_trail.color[2] = kWhite.b;
+    m_trail.color[3] = kWhite.a;
+}
 
 // @func 0x00079938 FxTrailCommand::FxTrailCommand
-FxTrailCommand::FxTrailCommand(XmlElement* element)
+FxTrailCommand::FxTrailCommand(XmlElement* element) : FxTrailCommand()
 {
     if (element->GetHash(kAttrObject, &m_object, 0) != ape::xml::kQuery_Ok)
         return;
+    game::FxTrailDesc& t = m_trail;
     element->GetHash(kAttrPart, &m_part, m_part);
-    element->GetFloat(kAttrLength, &m_length, m_length);
-    element->GetFloat(kAttrLifetime, &m_lifetime, m_lifetime);
-    element->GetHash(kAttrTexture, &m_texture, m_texture);
-    element->GetColor(kAttrColor, &m_color, &m_color);
-    element->GetEnum(kAttrBlendMode, &m_blendMode, kTrailBlendModes, 5, m_blendMode);
-    element->GetHash(kAttrBone1, &m_bone1, m_bone1);
-    element->GetHash(kAttrBone2, &m_bone2, m_bone2);
-    element->GetVec3(kAttrOffset1, &m_offset1.x, &m_offset1.x);
-    element->GetVec3(kAttrOffset2, &m_offset2.x, &m_offset2.x);
-    element->GetVec3(kAttrPivot1, &m_pivot1.x, &m_pivot1.x);
-    element->GetVec3(kAttrPivot2, &m_pivot2.x, &m_pivot2.x);
-    element->GetFloat(kAttrAlphaSpeed, &m_alphaSpeed, m_alphaSpeed);
-    element->GetFloat(kAttrFadeTime, &m_fadeTime, m_fadeTime);
-    element->GetFloat(kAttrTrailB4, &m_fieldB4, m_fieldB4);
-    element->GetBool(kAttrObjSpace, &m_objSpace, m_objSpace);
-    element->GetBool(kAttrTrailC1, &m_flagC1, m_flagC1);
-    element->GetBool(kAttrTrailC2, &m_flagC2, m_flagC2);
-    element->GetFloat(kAttrWrap, &m_wrap, m_wrap);
-    element->GetFloat(kAttrFrameRate, &m_frameRate, m_frameRate);
-    element->GetInt(kAttrTrailC4, &m_fieldC4, m_fieldC4);
-    element->GetVec3(kAttrHint1, &m_hint1.x, &m_hint1.x);
-    element->GetVec3(kAttrHint2, &m_hint2.x, &m_hint2.x);
+    element->GetFloat(kAttrLength, &t.length, t.length);
+    element->GetFloat(kAttrLifetime, &t.lifetime, t.lifetime);
+    element->GetHash(kAttrTexture, &t.texture, t.texture);
+    Color8 color{t.color[0], t.color[1], t.color[2], t.color[3]};
+    element->GetColor(kAttrColor, &color, &color);
+    t.color[0] = color.r;
+    t.color[1] = color.g;
+    t.color[2] = color.b;
+    t.color[3] = color.a;
+    element->GetEnum(kAttrBlendMode, &t.blendMode, kTrailBlendModes, 5, t.blendMode);
+    element->GetHash(kAttrBone1, &t.bones[0], t.bones[0]);
+    element->GetHash(kAttrBone2, &t.bones[1], t.bones[1]);
+    element->GetVec3(kAttrOffset1, &t.offsets[0].x, &t.offsets[0].x);
+    element->GetVec3(kAttrOffset2, &t.offsets[1].x, &t.offsets[1].x);
+    element->GetVec3(kAttrPivot1, &t.pivots[0].x, &t.pivots[0].x);
+    element->GetVec3(kAttrPivot2, &t.pivots[1].x, &t.pivots[1].x);
+    element->GetFloat(kAttrAlphaSpeed, &t.alphaSpeed, t.alphaSpeed);
+    element->GetFloat(kAttrFadeTime, &t.fadeTime, t.fadeTime);
+    element->GetFloat(kAttrTrailB4, &t.field_94, t.field_94);
+    element->GetBool(kAttrObjSpace, &t.objectSpace, t.objectSpace);
+    element->GetBool(kAttrTrailC1, &t.autoDetach, t.autoDetach);
+    element->GetBool(kAttrTrailC2, &t.field_A2, t.field_A2);
+    element->GetFloat(kAttrWrap, &t.wrap, t.wrap);
+    element->GetFloat(kAttrFrameRate, &t.frameRate, t.frameRate);
+    element->GetInt(kAttrTrailC4, &t.field_A4, t.field_A4);
+    element->GetVec3(kAttrHint1, &t.hints[0].x, &t.hints[0].x);
+    element->GetVec3(kAttrHint2, &t.hints[1].x, &t.hints[1].x);
 
-    if (m_flagC1 && m_lifetime < 0.0f) {
+    if (t.autoDetach && t.lifetime < 0.0f) {
         // NOTE: the compiled data carries no line numbers; the console prints
         // the element row + 1, which is 0 for compiled documents.
         ape::TempFormat("%s(%ld): FX trail with infinite life and no auto-detach on object "
@@ -269,7 +271,25 @@ ApeAnimScriptCommand* FxTrailCommand::Create(XmlElement* element) const
     return new FxTrailCommand(element);
 }
 
-// TODO(0x00079F7C FxTrailCommand::Execute)
+// @func 0x00079F7C FxTrailCommand::Execute
+// The trail is drawn on the world object of the object variable (or the
+// object named "part" in its hierarchy) and runs at the time scale of the
+// entity owning that object.
+void FxTrailCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object);
+    if (var == nullptr)
+        return;
+    m_trail.object = var->GetSceneObject();
+    if (m_part != 0)
+        m_trail.object = sly::FindInHierarchy(m_trail.object, m_part);
+    if (m_trail.object == nullptr)
+        return;
+    if (entity::Entity* owner = entity::EntityFromWorldObject(m_trail.object, false, false))
+        m_trail.timeScale = owner->cullDistance;   // NOTE: the entity's time scale
+    uint32_t handle = 0;
+    game::GetFxManager()->Play(m_trail, &handle);
+}
 
 // ---------------------------------------------------------------------------
 // Gadget: sets the gadget state of an entity.

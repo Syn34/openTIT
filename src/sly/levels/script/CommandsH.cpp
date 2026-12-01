@@ -5,7 +5,9 @@
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "ape/core/ApeString.h"
+#include "sly/entity/Entity.h"
 #include "sly/levels/GameServices.h"
+#include "sly/objects/HoverVehicle.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/trophy/TrophyManager.h"
 
@@ -96,6 +98,7 @@ class VehicleInputCommand : public ApeAnimScriptCommand {
 public:
     VehicleInputCommand();
     ~VehicleInputCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
@@ -103,8 +106,8 @@ private:
     uint32_t m_vehicleEntity = 0;                     // +0x10 "VehicleEntity"
     uint32_t m_refObject = 0;                         // +0x14 "RefObject"
     uint32_t m_refEntity = 0;                         // +0x18 "RefEntity"
-    uint32_t m_field1C = 0;                           // +0x1C attribute 0xB61AB1C6
-    uint32_t m_field20 = 0;                           // +0x20 attribute 0x8A7E47A4
+    uint32_t m_field1C = 0;                           // +0x1C attribute 0xB61AB1C6 (hash variable naming the reference entity)
+    uint32_t m_field20 = 0;                           // +0x20 attribute 0x8A7E47A4 (Vec3 variable replacing InputDir)
     ape::Vec3 m_inputDir = {0.0f, 0.0f, 0.0f, 0.0f};  // +0x30 "InputDir"
 };
 
@@ -130,7 +133,43 @@ ApeAnimScriptCommand* VehicleInputCommand::Create(XmlElement* element) const
     return command;
 }
 
-// TODO(0x0007CBD4 VehicleInputCommand::Execute)
+// @func 0x0007CBD4 VehicleInputCommand::Execute
+// Queues a steering direction on a hover vehicle. The direction (InputDir
+// or a Vec3 variable) is given in the space of the reference entity when one
+// is named (object variable, else the entity named by a hash variable or by
+// RefEntity), in world space otherwise.
+void VehicleInputCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    WorldObject* vehicle = ResolveEntity(instance, m_vehicleObject, m_vehicleEntity);
+    WorldObject* reference = EntityFromVar(instance, m_refObject);
+    if (reference == nullptr) {
+        uint32_t refName = m_refEntity;
+        if (ApeAnimScriptVar* var = instance->FindVar(m_field1C)) {
+            if (var->GetType() == AnimScriptVarType::Hash && var->GetHash() != 0)
+                refName = var->GetHash();
+        }
+        reference = FindEntity(refName);
+    }
+    if (vehicle == nullptr)
+        return;
+
+    ape::Vec3 dir = m_inputDir;
+    if (m_field20 != 0) {
+        ApeAnimScriptVar* var = instance->FindVar(m_field20);
+        if (var != nullptr && var->GetType() == AnimScriptVarType::Vec3)
+            dir = static_cast<ape::ApeAnimScriptVec3Var*>(var)->GetVec3();
+    }
+    if (reference != nullptr) {
+        const ape::Matrix34& m = reinterpret_cast<entity::Entity*>(reference)->transform;
+        const ape::Vec3 local = dir;
+        dir.x = m.xAxis.x * local.x + m.yAxis.x * local.y + m.zAxis.x * local.z;
+        dir.y = m.xAxis.y * local.x + m.yAxis.y * local.y + m.zAxis.y * local.z;
+        dir.z = m.xAxis.z * local.x + m.yAxis.z * local.y + m.zAxis.z * local.z;
+    }
+    // NOTE: the console assumes a hover vehicle without checking the type.
+    auto* hover = static_cast<objects::HoverVehicle*>(reinterpret_cast<entity::Entity*>(vehicle));
+    hover->QueueScriptedInput(dir);
+}
 
 // ---------------------------------------------------------------------------
 // "HudHealthMeter" (hash 0xD22F2156; NOTE: name from a hash match)

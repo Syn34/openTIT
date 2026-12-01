@@ -4,6 +4,8 @@
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/IKSolverDefs.h"
 #include "sly/components/InventoryDescs.h"
+#include "sly/game/GameMath.h"
+#include "sly/components/ComponentTuning.h"
 
 #include "ape/world/ApeObj.h"
 
@@ -291,6 +293,99 @@ InventoryComponent::~InventoryComponent()
         delete entry;
     }
     entries.Clear();
+}
+
+// @func 0x00267CCC InventoryComponent::SetVisible
+void InventoryComponent::SetVisible(bool visible, bool immediate)
+{
+    for (InventoryEntry* entry : entries) {
+        const int current = entry->CurrentIndex();
+        for (uint16_t i = 0; i < entry->held.Count(); ++i) {
+            if (entity::Entity* held = entry->held[i].entity)
+                held->SetVisible(current == i, immediate, true, true);
+        }
+        if (entry->entity == nullptr)
+            continue;
+        // The slot on show (or the last one) can hide the item itself.
+        const int shown = entry->noCurrent ? entry->held.Count() - 1 : current;
+        bool show = false;
+        if (visible) {
+            if (shown < 0) {
+                show = true;
+            } else {
+                const InventorySlotDesc* slot = entry->slots[shown].slot;
+                show = slot != nullptr && !slot->flag3C;
+            }
+        }
+        entry->entity->SetVisible(show, immediate, true, true);
+    }
+}
+
+// @func 0x00267968 InventoryComponent::PostUpdate
+void InventoryComponent::PostUpdate(float dt)
+{
+    static const ape::Vec3 kUnitScale = {1.0f, 1.0f, 1.0f, 0.0f};   // 0x01164B30
+    const uint8_t ownerByte = entity::EntityGeomByteA8(owner);
+    // NOTE: the console scales the byte by 255 again before passing it on.
+    const uint8_t alpha = static_cast<uint8_t>(static_cast<int>(float(ownerByte) * 255.0f));
+    const float endScale = g_inventoryEndScale.Get();
+    const float rate = g_inventoryScaleInterpRate.Get();
+
+    for (uint16_t i = 0; i < entries.Count(); ++i) {
+        InventoryEntry* entry = entries[i];
+        if (entry->entity && entity::EntityGeomByteA8(entry->entity) != ownerByte)
+            entry->entity->SetAlpha(alpha, true, true, false);
+        if (entry->noCurrent)
+            continue;
+        const uint32_t slotIndex = (i == selectedEntry) ? entry->current : 0;
+        InventoryHeldItem& held = entry->held[entry->current];
+        if (held.entity == nullptr)
+            continue;
+        if (entity::EntityGeomByteA8(held.entity) != ownerByte)
+            held.entity->SetAlpha(alpha, true, true, false);
+        if (held.scale != endScale) {
+            entity::Entity* holder = held.entity->attachParent;
+            held.scale = ApproachExp(held.scale, endScale, rate, dt);
+            if (held.scale > endScale) {
+                // Full size: from now on the entity follows the holder's scale.
+                held.scale = endScale;
+                holder->FindChildLink(held.entity)->flags &= ~entity::kChild_KeepScale;
+            }
+            const ape::Vec3& base =
+                held.entity->attachParent->object ? held.entity->attachParent->object->GetScale() : kUnitScale;
+            const ape::Vec3 scale = {base.x * held.scale, base.y * held.scale, base.z * held.scale, 0.0f};
+            held.entity->SetScale(scale, false);
+        }
+        const InventorySlotDesc* slot = entry->slots[slotIndex].slot;
+        if (slot != nullptr && slot->flag3C && entry->entity != nullptr)
+            entry->entity->SetVisible(false, true, true, true);
+    }
+}
+
+// @func 0x00267E90 InventoryComponent::SetAlpha
+void InventoryComponent::SetAlpha(uint8_t alpha, bool children)
+{
+    for (InventoryEntry* entry : entries) {
+        if (entry->entity)
+            entry->entity->SetAlpha(alpha, children, true, false);
+        for (InventoryHeldItem& item : entry->held) {
+            if (item.entity)
+                item.entity->SetAlpha(alpha, children, true, false);
+        }
+    }
+}
+
+// @func 0x00267FE0 InventoryComponent::OnTimeScale
+void InventoryComponent::OnTimeScale(uint32_t value, bool children)
+{
+    for (InventoryEntry* entry : entries) {
+        if (entry->entity)
+            entry->entity->SetTimeScale(value, children);
+        for (InventoryHeldItem& item : entry->held) {
+            if (item.entity)
+                item.entity->SetTimeScale(value, children);
+        }
+    }
 }
 
 } // namespace components

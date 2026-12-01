@@ -64,23 +64,30 @@ public:
 // keeps using the element count from before the loop.
 void RemoveFromPointerArray(std::vector<void*>& array, void* value);
 
-// Global wind parameters block (0x010C1F00...). NOTE: field meanings unknown.
-struct WindParams {
-    ape::Vec3 direction{};      // +0x00 copied from the global default
-    float field_10 = 0.0f;
-    float field_14 = 0.0f;
-    float field_18 = 0.0f;
-    float field_1C = 0.0f;
-    float field_20 = 0.0f;
-    float field_24 = 0.0f;
-    float scale = 1.0f;         // +0x28
-    bool enabled = true;        // +0x2C
-    bool field_2D = false;
-    bool field_2E = false;
-    bool field_2F = false;
+// A request to throw collectibles (coins and the like) out of an entity, as
+// the loot of a broken object or the "SpawnRequest" script command makes
+// it. NOTE: it was first taken for wind parameters, hence its place here.
+struct ThrowCollectibleParams {
+    // +0x00 offset of the throw origin from the spawner
+    // (Game.Economy.ThrowCollectible.FromSpawnerOffset).
+    ape::Vec3 offset{};
+    WorldObject* spawner = nullptr;   // +0x10 entity the collectibles come out of
+    int32_t playerIndex = 0;          // +0x14 player who receives them
+    uint32_t locator = 0;             // +0x18 locator of the spawner's object to throw from
+    // +0x1C name whose count range replaces minCount/maxCount (0x000F816C).
+    uint32_t countSource = 0;
+    int32_t minCount = 0;             // +0x20
+    int32_t maxCount = 0;             // +0x24
+    float scale = 1.0f;               // +0x28 NOTE: scales the count range
+    bool flag2C = true;               // +0x2C NOTE: meaning unknown
+    bool flag2D = false;              // +0x2D NOTE: meaning unknown
+    bool flag2E = false;              // +0x2E NOTE: meaning unknown
+    bool flag2F = false;              // +0x2F NOTE: meaning unknown
 };
 
-void InitWindParams(WindParams& params);
+void InitThrowCollectibleParams(ThrowCollectibleParams& params);
+// Throws the collectibles of a request (0x004AED50, TODO).
+void ThrowCollectibles(const ThrowCollectibleParams& params);
 void SetDefaultWindDirection(const ape::Vec3& direction);
 // Current global wind strength (0x010C2478).
 float GlobalWindStrength();

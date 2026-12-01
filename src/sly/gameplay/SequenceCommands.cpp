@@ -466,7 +466,7 @@ bool SeqFocusPullCommand::Update(float /*dt*/)
 // ---------------------------------------------------------------------------
 
 // @func 0x0042F854 SeqCameraEffectCommand::SeqCameraEffectCommand
-SeqCameraEffectCommand::SeqCameraEffectCommand(const CameraEffectParams& params, bool blocking)
+SeqCameraEffectCommand::SeqCameraEffectCommand(const game::FxObjShakeDesc& params, bool blocking)
     : SequenceCommand(blocking), m_params(params), m_handle(0)
 {
 }
@@ -478,15 +478,17 @@ SeqCameraEffectCommand::~SeqCameraEffectCommand() = default;
 // @func 0x0042F92C SeqCameraEffectCommand::Execute
 void SeqCameraEffectCommand::Execute()
 {
-    if (m_params.words[2] != 0)
-        m_handle = StartCameraEffect(m_params);
+    if (m_params.object != nullptr)
+        game::GetFxManager()->Play(m_params, &m_handle);
     MarkStarted();
 }
 
 // @func 0x0042F990 SeqCameraEffectCommand::Update
 bool SeqCameraEffectCommand::Update(float /*dt*/)
 {
-    return !CameraEffectActive(m_handle);
+    // Finished once the handle no longer names a live effect.
+    game::FxEffect** effect = game::GetFxManager()->effects.Get(m_handle);
+    return effect == nullptr || *effect == nullptr;
 }
 
 // ---------------------------------------------------------------------------
