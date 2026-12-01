@@ -1,5 +1,6 @@
 // openTIT - Vehicle hooks (TODO stubs, see VehicleHooks.h).
 #include "sly/components/AnimComponent.h"
+#include "sly/components/TargetingComponent.h"
 #include "sly/objects/VehicleHooks.h"
 
 namespace sly {
@@ -27,9 +28,8 @@ void SkinSetFiring(entity::EntityComponent* skin, bool firing) { (void)skin; (vo
 void SkinSetTarget(entity::EntityComponent* skin, entity::Entity* target) { (void)skin; (void)target; }
 entity::Entity* Component01Next(entity::EntityComponent* component, entity::Entity* previous)
 {
-    (void)component;
-    (void)previous;
-    return nullptr;
+    // The vehicles walk the targets of interaction kind 0.
+    return static_cast<components::TargetingComponent*>(component)->NextTarget(0, previous);
 }
 
 void ObjectSetTechniqueConstant(ape::world::ApeObj* object, uint32_t technique, int constant, uint32_t value)
