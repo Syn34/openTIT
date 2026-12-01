@@ -616,6 +616,8 @@ public:
     void EndDialog(bool toFrontEnd);
     // The screen shows a held picture instead of the running game.
     bool HoldsFrame();
+    // 0x00458D6C: the object behind the held frame (null when none).
+    void* HeldFrameObject();
     // Option menu pages: the labels and sliders of a page's "Menu" object
     // show the current settings (SlyGameOptionPages.cpp).
     void RefreshControlsPage(ape::ApeGuiObject* screen);
