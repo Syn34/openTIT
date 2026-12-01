@@ -128,9 +128,11 @@ public:
     virtual void OnContact(const void* event);
     void OnStep(const void* event) override { OnContact(event); }
 
-    // Who drives the vehicle: a script through the external controller
-    // (0x00246D50) or the player's pad again (0x0024DDBC).
+    // Who drives the vehicle: a script through the external controller or
+    // the player's pad again.
+    // @func 0x00246D50 SimpleWheeledVehicle::GiveControlToScript
     void GiveControlToScript() { controller = extController; }
+    // @func 0x0024DDBC SimpleWheeledVehicle::GiveControlToPlayer
     void GiveControlToPlayer() { controller = padController; }
 
     const SimpleWheeledVehicleDef* WheeledDef() const { return static_cast<const SimpleWheeledVehicleDef*>(def); }

@@ -16,10 +16,15 @@
 #include <cstdint>
 
 namespace sly {
+namespace entity { class Entity; }
 namespace objects {
 
 // A rigid body of the physics world (hkpRigidBody on the console).
 struct PhysicsBody;
+// A raycast vehicle of the vehicle kit (hkpVehicleInstance, 0xD8 bytes, on
+// the console): the chassis body plus wheel, suspension, engine and
+// transmission components.
+struct RaycastVehicle;
 
 // How a body moves (hkpMotion::MotionType values the game tells apart).
 enum class BodyMotion : uint8_t {
@@ -122,6 +127,49 @@ void ContactDisable(const void* event);
 // setInvMassScalingForContact 0x00907A18): xyz scale the inverse inertia,
 // w the inverse mass.
 void ContactScaleResponse(const void* event, PhysicsBody* body, const ape::Vec4& factor);
+
+// -- contact points added / removed ------------------------------------------------
+// The contact listener's "point added" event (hkpContactPointAddedEvent):
+// the rigid body owning the root collidable of side `index` (0/1; null when
+// it is not a rigid body), that collidable's collision layer (filter info
+// bits 0-4), the contact point (position, normal from side 0 to side 1),
+// the projected velocity along the normal (negative while approaching), the
+// word +0x08 of the event (NOTE: meaning unknown; only such points are
+// counted) and rejecting the point (status +0x20 = reject).
+PhysicsBody* AddedContactBody(const void* event, int index);
+uint32_t AddedContactLayer(const void* event, int index);
+ape::Vec3 AddedContactPosition(const void* event);
+ape::Vec3 AddedContactNormal(const void* event);
+float AddedContactProjectedVelocity(const void* event);
+bool AddedContactWord08(const void* event);
+void AddedContactReject(const void* event);
+// The "point removed" event: the normal of the point that went away,
+// pointing away from `from`; false for a point the event does not name
+// (contact id -1) or that the contact manager no longer knows.
+bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal);
+// The entity a body belongs to ("OwnerType" = "Entity" with "OwnerPtr");
+// null for level geometry.
+entity::Entity* BodyOwnerEntity(const PhysicsBody* body);
+// Freezes a body (hkpRigidBody::setMotionType fixed, 0x0091D470).
+void BodySetFixed(PhysicsBody* body);
+
+// -- constraints ---------------------------------------------------------------------
+// Takes a constraint out of the world when both its bodies are in one
+// (hkpWorld::removeConstraint 0x009334A0) and drops the reference.
+void ReleaseConstraint(void* constraint);
+
+// -- raycast vehicles ----------------------------------------------------------------
+// The chassis body (hkpUnaryAction::m_entity, +0x18).
+PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle);
+// Zero steering and throttle, handbrake and reverse released (the analog
+// driver input status, vehicle +0x9C).
+void VehicleClearDriverInput(RaycastVehicle* vehicle);
+// Byte +0xB0 of the vehicle instance. NOTE: meaning unknown; contacts are
+// only dropped while it is clear unless the definition says always.
+bool VehicleFlagB0(const RaycastVehicle* vehicle);
+// Takes the vehicle out of the world (its virtual slot 11) and drops the
+// reference.
+void ReleaseVehicle(RaycastVehicle* vehicle);
 
 } // namespace objects
 } // namespace sly

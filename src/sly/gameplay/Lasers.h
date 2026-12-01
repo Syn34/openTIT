@@ -232,7 +232,8 @@ public:
 
     // 0x003A0380: starts every group and field.
     void StartLevel();
-    // 0x003A037C: nothing to do when the level start is finished.
+    // Nothing to do when the level start is finished.
+    // @func 0x003A037C LaserManager::LevelStarted
     void LevelStarted() {}
     // 0x003A0470: groups follow their triggers and the view, fields their
     // triggers; the lasers update and the visible beams are placed.
