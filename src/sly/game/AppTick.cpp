@@ -289,7 +289,7 @@ int32_t AppTick(SlyApp& app)
     }
     if (g_appState != kAppState_Suspended)
         ape::UpdateGui(dt);
-    audio::UpdateAudio(dt, game.field_128230);
+    audio::UpdateAudio(dt, game.listener);
     SubmitFrame(game);
     ape::EngineUpdate();
 
