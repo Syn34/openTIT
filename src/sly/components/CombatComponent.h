@@ -41,7 +41,7 @@ public:
     uint32_t field_28 = 0x10000;          // 0x28
     uint32_t field_2C[5] = {};            // 0x2C
     float value44 = 1.0f;                 // 0x44 CombatComponentDesc::value2C
-    void* attacks[kAttackCount] = {};     // 0x48 attack records (registry 0x0105752C)
+    CombatAttack* attacks[kAttackCount] = {};   // 0x48 attack records (registry 0x0105752C)
     uint32_t field_60[4] = {};            // 0x60
     ape::ApeTSortedMap<CombatReaction*> reactions{0x10};   // 0x70 reaction type -> reaction
     uint32_t field_88[6] = {};            // 0x88
