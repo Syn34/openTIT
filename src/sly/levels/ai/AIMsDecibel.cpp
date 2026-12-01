@@ -4,6 +4,8 @@
 #include "ape/world/ApeInstances.h"
 
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
 #include "ape/core/ApeString.h"
 #include "sly/levels/ai/AITuning.h"
 #include "sly/game/hud/HudManager.h"
@@ -94,6 +96,37 @@ void MsDecibelAI::CheckCounterAttack()
     if (counterAttacks > 0)
         --counterAttacks;
     SetState(9);
+}
+
+// @func 0x00054110 MsDecibelAI::SyncPhaseWithGoal
+void MsDecibelAI::SyncPhaseWithGoal()
+{
+    const game::Goal* goal = game::GetJobManager()->trackedGoal;
+    if (!goal)
+        return;
+    // NOTE: the goal names are not in the binary.
+    int target = phase;
+    switch (goal->nameHash) {
+    case 0x28BD7B54u: target = 0; break;
+    case 0x61EE7D6Eu: target = 1; break;
+    case 0x9A087C42u: target = 2; break;
+    case 0x85800157u: target = 3; break;
+    case 0x9A087C43u: target = 4; break;
+    case 0x3ECD0DB6u: target = 5; break;
+    case 0xDBE13084u: target = 6; break;
+    case 0x9A087C44u: target = 7; break;
+    case 0x2A8029BBu: target = 8; break;
+    case 0x9FBBC0E8u: target = 9; break;
+    case 0xE7A66BC9u:
+        if (state != 0x19)
+            SetState(0x19);
+        target = phase;
+        break;
+    default:
+        break;
+    }
+    if (phase < target)
+        SetPhase(target);
 }
 
 // @func 0x000575F0 MsDecibelAI::OnDamaged

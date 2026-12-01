@@ -695,6 +695,10 @@ public:
     void SetSplineStretch(uint32_t from, uint32_t to);
     // Switches the fight phase. TODO(0x00053A80): not ported.
     void SetPhase(int phase);
+    // Catches the fight up with the tracked goal of the job manager: each of
+    // the fight's goals stands for a phase (and one for state 25)
+    // (0x00054110).
+    void SyncPhaseWithGoal();
     // A player that comes within Entity.MsDecibel.Platform.CounterAttackDist
     // (on the ground plane) while Ms Decibel is not in states 5, 9, 11 or 12
     // triggers the counter attack (state 9), using up one of the counted
