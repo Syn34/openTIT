@@ -125,14 +125,32 @@ private:
     WorldObject* m_entity = nullptr;      // +0x1C
 };
 
-// Entity placement (vtable 0x00B21328, constructor 0x00439224): done as
-// soon as it ran.
+// Entity placement (vtable 0x00B21328), queued by the "SetPosition" script
+// command: puts an entity at an offset (position and Euler rotation) from a
+// point instance, or from another sequence entity (or one of its parts).
+// Done as soon as it ran.
 class SeqPlacementCommand : public SequenceCommand {
 public:
-    using SequenceCommand::SequenceCommand;
+    SeqPlacementCommand(uint32_t entityHash, WorldObject* point, uint32_t targetHash, uint32_t targetPart,
+                        const ape::Vec3& position, const ape::Vec3& rotation, bool flag31, bool flag30,
+                        bool flag29);
     ~SeqPlacementCommand() override;
     // TODO(0x00439348 SeqPlacementCommand::Execute)
     bool Update(float dt) override;
+
+private:
+    ape::Vec3 m_position{};             // +0x10 offset from the reference
+    ape::Vec3 m_rotation{};             // +0x20 Euler angles (radians)
+    WorldObject* m_entity = nullptr;    // +0x30 resolved at Execute
+    uint32_t m_entityHash = 0;          // +0x34
+    WorldObject* m_point = nullptr;     // +0x38 reference point instance
+    WorldObject* m_target = nullptr;    // +0x3C resolved at Execute
+    uint32_t m_targetHash = 0;          // +0x40 reference entity of the sequence
+    uint32_t m_targetPart = 0;          // +0x44 part of the reference entity
+    bool m_flag31 = false;              // +0x48 bit 31 NOTE: meaning unknown
+    // +0x48 bit 30: a character leaves its current state first.
+    bool m_resetCharacter = false;
+    bool m_flag29 = false;              // +0x48 bit 29 NOTE: applied to the character after placing
 };
 
 // Entity spawn (vtable 0x00B21388, constructor 0x00439E4C): done as soon

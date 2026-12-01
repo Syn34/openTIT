@@ -304,20 +304,17 @@ uint8_t GoalOwnerState(const WorldObject*) { return 0; }
 void EntityMarkForRemoval(WorldObject*) {}
 void ListenerLeaveAllGroups(void*) {}
 uint32_t PlaySound2D(audio::SoundName*, const audio::SoundParams&) { return 0; }
-uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&,
-                         audio::AudioBus*)
+uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&, uint32_t)
 {
     return 0;
 }
 void PrepareSoundRequest() {}
 uint32_t PlaySoundRequest(audio::SoundRequest*, const audio::SoundParams&) { return 0; }
 uint32_t EntityPlaySoundRequest(WorldObject*, audio::SoundRequest*, const audio::SoundParams&,
-                                audio::AudioBus*)
+                                uint32_t)
 {
     return 0;
 }
-void EmitterStart(uint32_t) {}
-bool EmitterPlaying(uint32_t) { return false; }
 bool SubtitlesEnabled() { return false; }
 void ShowSubtitle(const char* textKey, uint32_t param, audio::SoundRequest* request)
 {

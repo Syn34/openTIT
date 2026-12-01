@@ -3,10 +3,12 @@
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "ape/core/ApeString.h"
+#include "sly/entity/SoundEntity.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/ScriptServices.h"
 #include "sly/gameplay/SequenceCommands.h"
+#include "sly/gameplay/SequenceCommands2.h"
 #include "sly/gameplay/Sequencer.h"
 #include "sly/gameplay/SequenceUiCommands.h"
 
@@ -250,6 +252,7 @@ public:
     explicit SeqPlaySoundCommand(XmlElement* element);
     ~SeqPlaySoundCommand() override;
     void Link() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
@@ -260,8 +263,8 @@ private:
     uint32_t m_bank = 0;                  // +0x14 "Bank"
     audio::SoundName* m_sound = nullptr;  // +0x18
     float m_volume = 1.0f;                // +0x1C "volume"
-    uint32_t m_soundInst = 0;             // +0x20 "SoundInst"
-    uint32_t m_hash24 = 0;                // +0x24 attribute 0x9A0F95CA
+    uint32_t m_soundInst = 0;             // +0x20 "SoundInst" (level sound emitter to play instead)
+    uint32_t m_hash24 = 0;                // +0x24 attribute 0x9A0F95CA: sound category; skipped while it plays
     bool m_wait = true;                   // +0x28 attribute 0x8488565B
     bool m_flag29 = false;                // +0x29 attribute 0x6D18DE7D
     uint32_t m_entity = 0;                // +0x2C "Entity"
@@ -328,8 +331,38 @@ ApeAnimScriptCommand* SeqPlaySoundCommand::Create(XmlElement* element) const
     return new SeqPlaySoundCommand(element);
 }
 
-// TODO(0x000A28C8 SeqPlaySoundCommand::Execute) resolves the sound (variable or name) and
-// builds the sequence sound command (0x004342DC).
+// @func 0x000A28C8 SeqPlaySoundCommand::Execute
+// Queues the sound on the sequence unless its category is already playing.
+// "SoundNameVar" (an int variable holding a sound name) replaces the sound;
+// a level sound emitter ("SoundInst") is played instead when one exists,
+// otherwise a silent sound is not queued at all.
+void SeqPlaySoundCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (m_hash24 != 0 && audio::IsCategoryPlayingByHash(m_hash24))
+        return;
+    if (m_soundNameVar != 0) {
+        const uint32_t name = static_cast<uint32_t>(ResolveInt(instance, m_soundNameVar, 0));
+        if (name != 0) {
+            // NOTE: the console overwrites the previous reference without releasing it.
+            audio::SoundNameRelease(m_sound);
+            m_sound = FindSoundName(name, m_bank);
+            if (!audio::SoundNameHasDef(m_sound)) {
+                (void)ape::TempHexString(name);     // compiled-out warning
+                (void)ape::TempHexString(m_bank);
+            }
+        }
+    }
+    if (m_soundName != 0 && !audio::SoundNameHasDef(m_sound)) {
+        (void)ape::TempHexString(m_soundName);      // compiled-out warning
+        (void)ape::TempHexString(m_bank);
+    }
+    entity::SoundEntity* emitter = entity::FindSoundEntity(m_soundInst);
+    if (emitter == nullptr && !(m_volume > 0.0f))
+        return;
+    gameplay::AddSequenceCommand(new gameplay::SeqPlaySoundCommand(
+        m_volume, m_sound, emitter, m_subtitle, m_subtitleType, m_entity, m_attachType, m_wait, m_flag29,
+        m_attachTypePlayer, m_exclusivityGroup, static_cast<uint32_t>(m_exclusivityPriority)));
+}
 
 // ---------------------------------------------------------------------------
 // "SeqQTE" (NOTE: name from a hash match): waits for a button press.

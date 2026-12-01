@@ -486,20 +486,17 @@ void ListenerLeaveAllGroups(void* listener);
 // The VoiceId results are audio::VoiceId values.
 uint32_t PlaySound2D(audio::SoundName* sound, const audio::SoundParams& params);   // 0x0044A374
 uint32_t EntityPlaySound(WorldObject* entity, audio::SoundName* sound,
-                         const audio::SoundParams& params, audio::AudioBus* bus);  // 0x000DB348
+                         const audio::SoundParams& params, uint32_t attachType);  // 0x000DB348
 void PrepareSoundRequest();                                                        // 0x004440F4
 uint32_t PlaySoundRequest(audio::SoundRequest* request,
                           const audio::SoundParams& params);                       // 0x00443EC0
 uint32_t EntityPlaySoundRequest(WorldObject* entity, audio::SoundRequest* request,
                                 const audio::SoundParams& params,
-                                audio::AudioBus* bus);                             // 0x000DBA84
-// Sound emitters placed in the level (0x000F5FFC start, 0x000F60DC busy).
-void EmitterStart(uint32_t emitter);
-bool EmitterPlaying(uint32_t emitter);
+                                uint32_t attachType);                              // 0x000DBA84
 // Subtitles option (game world +0x1030 bit 27) and display (0x004A8CD0).
 bool SubtitlesEnabled();
 void ShowSubtitle(const char* textKey, uint32_t param, audio::SoundRequest* request);
-// Entity field_B8 bit 0: sounds of this entity use the alternative bus.
+// Entity field_B8 bit 0: sounds of this entity use the player attach type.
 bool EntityUsesAltSoundBus(const WorldObject* entity);
 // State byte (+0x12) of the level object that owns a goal.
 uint8_t GoalOwnerState(const WorldObject* owner);
