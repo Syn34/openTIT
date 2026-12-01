@@ -159,6 +159,11 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   and the slow-time trails (`game::PlaySlowTimeTrails`, TODO 0x002F429C). The glow record
   (+0x88) is now separate from the five power effects.
 * ControlPlayerComponent::SetInputEnabled (0x0027C98C, byte +0x58).
-* Radar component (type 0x18, ctor 0x0025AAE0, methods 0x00299F74-0x0029FA28) is the waypoint /
-  objective radar (navigation path lines, HUD markers, job triggers); not ported (many hooks).
+* Radar component (type 0x18, ctor 0x0025AAE0, methods 0x00299F74-0x0029FA28; RadarComponent.h) is
+  the waypoint / objective radar. Ported: construction, scripted markers (16 GoalMarker records,
+  AddMarker/RemoveMarker), marker collection, path pruning, activation script, PostUpdate, HUD
+  counter hide/suppress. TODO: Update 0x0029A978, guide flight 0x0029A598/0x0029B5F0, path
+  building/drawing 0x0029D2A8/0x0029D8B0/0x0029DFC0, marker sources 0x0029E820/0x0029E958.
+  The old targeting hooks (TargetingAddMarker, JobOwner*Target, MK*TargetMarker) still need the
+  job class / marker values before they can call it.
 * Wheelchair constructor 0x00254CA0 ends in a keyframed Havok sphere body (bad instruction data).

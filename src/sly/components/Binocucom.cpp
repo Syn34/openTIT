@@ -436,6 +436,9 @@ BinocucomComponent::~BinocucomComponent()
     modelSlots[0].Clear();
 }
 
+// @func 0x0029A40C BinocucomComponent::IsPutAway
+bool BinocucomComponent::IsPutAway() const { return Mode() == 0; }
+
 // @func 0x002A6044 BinocucomComponent::IsVisible
 bool BinocucomComponent::IsVisible() const
 {

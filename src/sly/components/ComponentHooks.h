@@ -198,9 +198,16 @@ bool ProjectileFinished(const entity::Entity* projectile);
 bool BinocucomHasInFullView(const entity::Entity* entity);
 // The game camera entity (game world +0x1281E0), may be null.
 entity::Entity* GameCameraEntity();
-// Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as
-// "refresh the targets".
+// Radar component (type 0x18): lets its paths show again
+// (RadarComponent::pathsVisible, byte +0x922 bit 6).
 void RadarRequestRefresh(entity::EntityComponent* radar);
+// The guide entity of a radar path is reset when the radar hides (its
+// virtual slots 71 with (0, 0) and 32 with (0x8B3BD7A1, true)). NOTE: the
+// guide's class is not identified.
+void RadarGuideHide(entity::Entity* guide);
+// Byte 0x0106C3B4 of the HUD module: the radar leaves the coin counter
+// alone while it is set. NOTE: meaning unknown.
+bool HudCoinCounterLocked();
 // The binocucom's subtitle text object (GUI type 100): counted hold of its
 // reveal (+0x10C).
 void SubtitleTextHold(ape::ApeGuiObject* text, bool hold);
