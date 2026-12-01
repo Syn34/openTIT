@@ -824,13 +824,6 @@ float g_listenerHeading = 0.0f;          // 0x00F65B84
 // Listener position of the "listener still" test (0x010B1600, set once).
 ape::Vec3 g_stillListener = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-// TODO(0x0044A970 UpdateMusic): the multistate music update (state
-// registers, pending music start 0x0044A3D4) is not ported.
-void UpdateMusic(float dt)
-{
-    (void)dt;
-}
-
 bool InSlots(const SoundZone* zone)
 {
     for (const ReverbSlot& slot : g_reverb)

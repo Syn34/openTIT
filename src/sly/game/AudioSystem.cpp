@@ -510,8 +510,8 @@ void SetMusicVoice(VoiceId id, SoundName* name)
 
 namespace {
 SoundName* g_pendingMusic = nullptr;    // 0x00F65B74
-bool g_pendingMusicFlagA = false;       // 0x010AFEA8
-bool g_pendingMusicFlagB = false;       // 0x010AFEA9
+bool g_pendingMusicFlagA = false;       // 0x010AFEA8 stop the current music with its release
+bool g_pendingMusicFlagB = false;       // 0x010AFEA9 restart even if it is the same sound
 } // namespace
 
 // The lock is the "Audio.Optimization.DisableMusic" tuning (0x010B0998).
@@ -536,6 +536,30 @@ void SetPendingMusic(SoundName* name, bool flagA, bool flagB)
     g_pendingMusicFlagB = flagB;
     if (name)
         SoundNameAddRef(name);
+}
+
+SoundName* PendingMusic() { return g_pendingMusic; }
+bool PendingMusicReleasesCurrent() { return g_pendingMusicFlagA; }
+bool PendingMusicRestarts() { return g_pendingMusicFlagB; }
+
+SoundName* TakePendingMusic()
+{
+    SoundName* name = g_pendingMusic;
+    g_pendingMusic = nullptr;
+    return name;
+}
+
+void DropPendingMusic()
+{
+    SoundNameRelease(g_pendingMusic);
+    g_pendingMusic = nullptr;
+}
+
+SoundName* MusicName() { return g_musicName; }
+
+void ClearTrackedVoices()
+{
+    g_trackedVoices.clear();
 }
 
 // @func 0x00449950 StopAllSounds
@@ -649,6 +673,11 @@ void ApplyMix(float dt)
 void SetBaseMix(const MixState* base)
 {
     g_baseMix = base;
+}
+
+void ClearMixStates()
+{
+    g_mixStackCount = 0;
 }
 
 float MixParamValue(int index)

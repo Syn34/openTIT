@@ -59,6 +59,8 @@ public:
     virtual bool IsGroupActive(uint32_t group) { (void)group; return false; }
     // A library voice has started playing (its stream is buffered).
     virtual bool SubVoiceStarted(uint32_t subVoice) { (void)subVoice; return true; }
+    // Streams a library voice is currently reading.
+    virtual int SubVoiceStreams(uint32_t subVoice) { (void)subVoice; return 0; }
     // Length of a library voice's sound in seconds.
     virtual float SubVoiceDuration(uint32_t subVoice) { (void)subVoice; return 0.0f; }
     // Starts sound 'soundIndex' of a loaded library bank; returns the voice
@@ -419,6 +421,15 @@ void PauseGroups(uint32_t mask);
 void ResumeGroups(uint32_t mask);
 // Number of output channels of the speaker layout (2, 6 or 8).
 int OutputChannelCount();
+// The three multistate music registers (current value moving to target at
+// rate per second; 0x010AF09C / 0x010AF0A8 / 0x010AF0B4). FadeBusVolume
+// moves one of them. NOTE: its index check allows a fourth entry.
+struct MusicRegister {
+    float current = 1.0f;
+    float target = 1.0f;
+    float rate = 0.0f;
+};
+MusicRegister* MusicRegisters();
 // Starts fading bus 'bus' (0..3) to 'volume' over 'seconds' (at once for 0).
 void FadeBusVolume(uint32_t bus, float volume, float seconds);
 
@@ -428,6 +439,14 @@ void FadeBusVolume(uint32_t bus, float volume, float seconds);
 // meaning is unknown.
 void SetPendingMusic(SoundName* name, bool flagA, bool flagB);
 void SetMusicLocked(bool locked);
+SoundName* PendingMusic();
+bool PendingMusicReleasesCurrent();
+bool PendingMusicRestarts();
+// Hands the queued music (and its reference) over / releases it.
+SoundName* TakePendingMusic();
+void DropPendingMusic();
+SoundName* MusicName();
+void ClearTrackedVoices();
 
 // Stops every voice at once and forgets the tracked voices.
 void StopAllSounds();
@@ -525,6 +544,8 @@ void RemoveMixState(const MixState* state, float blendTime);
 bool IsMixStateActive(const MixState* state);
 // Recomputes the target mix; blends towards it over 'blendTime' seconds.
 void RecomputeMix(float blendTime);
+// Drops every pushed mix state (the base mix stays).
+void ClearMixStates();
 float MixParamValue(int index);
 
 // ---------------------------------------------------------------------------

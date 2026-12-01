@@ -38,6 +38,8 @@ void SetSoundZoneWeight(SoundZone* zone, float weight);
 // Most recently activated zone (0x00F65B64) and the dirty flag (0x00F65B68).
 SoundZone* ActiveSoundZones();
 bool SoundZonesDirty();
+// Marks every active zone inactive and empties the list (level reset).
+void ClearActiveSoundZones();
 void ClearSoundZonesDirty();
 
 // Name registries (0x010AFEC8 zones, 0x010AFEE0 mix states), filled by the

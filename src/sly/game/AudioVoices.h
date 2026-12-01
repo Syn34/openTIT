@@ -67,6 +67,12 @@ void UpdateReverbZones(float dt);
 // Per-frame audio update: request queue, mix, reverb, listener, voice
 // clean-up and the positional voices of this frame's update group.
 void UpdateAudio(float dt, const ape::Matrix34& camera);
+// Multistate music (AudioMusic.cpp).
+void StartPendingMusic();
+void UpdateMusic(float dt);
+// Level transitions: reset (0x0044A0C0) and unload (0x004495D8).
+void ResetLevelAudio();
+void ShutdownLevelAudio();
 // Heading of the listener in degrees (0x00F65B84).
 float ListenerHeading();
 // Sends the wanted mix of a voice to the library when it changed.

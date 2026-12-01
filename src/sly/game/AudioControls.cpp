@@ -30,12 +30,7 @@ bool g_pauseChanged = false;    // 0x00F65B88 set by SetPauseAll, cleared by the
 // them to the music voice as registers 0..2, so they look like the music
 // state registers rather than bus volumes.
 constexpr uint32_t kBusCount = 4;
-struct BusFade {
-    float current = 1.0f;
-    float target = 1.0f;
-    float rate = 0.0f;
-};
-BusFade g_busFades[kBusCount];
+MusicRegister g_busFades[kBusCount];
 
 // Sends the difference between the wanted and the applied pause mask.
 void ApplyPauseMask()
@@ -243,12 +238,17 @@ int OutputChannelCount()
     }
 }
 
+MusicRegister* MusicRegisters()
+{
+    return g_busFades;
+}
+
 // @func 0x0044A8A8 FadeBusVolume
 void FadeBusVolume(uint32_t bus, float volume, float seconds)
 {
     if (bus >= kBusCount)
         return;
-    BusFade& fade = g_busFades[bus];
+    MusicRegister& fade = g_busFades[bus];
     fade.target = volume;
     if (std::fabs(seconds) < 1e-5f || seconds <= 0.0f) {
         fade.current = volume;

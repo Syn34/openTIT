@@ -60,6 +60,14 @@ SoundZone* ActiveSoundZones()
     return s_activeZones;
 }
 
+void ClearActiveSoundZones()
+{
+    for (SoundZone* zone = s_activeZones; zone; zone = zone->older)
+        zone->active = false;
+    s_activeZones = nullptr;
+    s_zonesDirty = true;
+}
+
 bool SoundZonesDirty()
 {
     return s_zonesDirty;
