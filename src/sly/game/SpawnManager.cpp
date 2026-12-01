@@ -5,6 +5,7 @@
 #include "ape/math/ApeMath.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GameEvent.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/tuning/AiSpawnTuning.h"
 
@@ -292,6 +293,47 @@ void Spawner::OnMessage(uint32_t messageHash, uint32_t messageArg)
 {
     if (messageHash == kMsg_StopSpawner && messageArg == triggerHash)
         Deactivate(false);
+}
+
+// @func 0x00455F54 Spawner::OnSpawnedRemoved
+void Spawner::OnSpawnedRemoved(WorldObject* object)
+{
+    if (WorldObjectNameHash(object) == triggerHash) {
+        Deactivate(false);
+        return;
+    }
+    if (settings->trackSpawned) {
+        auto it = std::find(spawned.begin(), spawned.end(), object);
+        if (it != spawned.end()) {
+            // The first free slot after being full restarts the respawn delay.
+            if (int32_t(spawned.size()) == maxAlive)
+                respawnTimer = settings->respawnDelay;
+            *it = spawned.back();
+            spawned.pop_back();
+        }
+        if (spawned.empty() && totalSpawned == spawnLimit) {
+            GameEvent event;
+            InitEvent11(event, *this);
+            g_game->RecordEvent(0, event);
+        }
+    }
+    if (SpawnGroup* owner = group) {
+        if (owner->onRelease)
+            owner->onRelease(this, indexInGroup, owner->onReleaseData);
+        --owner->aliveCount;
+        if (IsCharacterSpawner()) {
+            const int kind = CharacterSpawnerEnemyKind(this);
+            if (kind == 1)
+                --owner->field_14;
+            else if (kind == 2)
+                --owner->field_18;
+        }
+        if (owner->aliveCount == 0 && owner->totalSpawned == owner->field_0C) {
+            GameEvent event;
+            InitEvent12(event, *owner);
+            g_game->RecordEvent(0, event);
+        }
+    }
 }
 
 // @func 0x00456258 Spawner::NotifyOwner

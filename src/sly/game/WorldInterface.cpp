@@ -10,6 +10,7 @@ uint32_t WorldObjectKey(const WorldObject* object) { (void)object; return 0; }
 WorldObject* WorldObjectParent(const WorldObject* object) { (void)object; return nullptr; }
 bool WorldObjectIsGroup(const WorldObject* object) { (void)object; return false; }
 
+uint32_t WorldObjectNameHash(const WorldObject* object) { (void)object; return 0; }
 ape::Vec3 InstancePosition(const WorldObject* instance) { (void)instance; return ape::Vec3{}; }
 ape::Vec3 CharacterPosition(const WorldObject* character) { (void)character; return ape::Vec3{}; }
 

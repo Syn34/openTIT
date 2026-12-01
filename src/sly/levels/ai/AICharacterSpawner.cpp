@@ -119,4 +119,17 @@ void LoadCharacterSpawnerSetting(const AISpawnerSettings* settings, const char* 
 
 } // namespace ai
 } // namespace levels
+
+// NOTE: the AI setting's class type and flag 0x00F94B84 are
+// not modelled; character spawners report no enemy kind.
+int CharacterSpawnerEnemyKind(const Spawner* spawner)
+{
+    (void)spawner;
+    return 0;
+}
+
+namespace levels {
+namespace ai {
+} // namespace ai
+} // namespace levels
 } // namespace sly
