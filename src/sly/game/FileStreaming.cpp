@@ -910,7 +910,7 @@ void AudioStreamFile::Start()
             soundRequest = audio::Requests().FindPlaying(&sound);
             if (!soundRequest) {
                 audio::SoundParams params;
-                soundRequest = audio::Requests().Request(nullptr, sound, &params, true);
+                soundRequest = audio::Requests().Request(0, sound, &params, true);
             } else {
                 ++soundRequest->refCount;
             }

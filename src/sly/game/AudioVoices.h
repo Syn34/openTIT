@@ -51,10 +51,14 @@ bool SetVoiceHeld(VoiceId id, bool held);
 // group for held voices). False without such a voice.
 bool UpdateVoiceParams(VoiceId id, const SoundParams* params);
 // Hands a request's voice over to the caller: the voice takes 'params'
-// (defaults when null) and joins its exclusivity group; while audio is
-// being paused the hand-over is only recorded. Returns the voice, 0
+// (defaults when null) and joins its exclusivity group. Right after a pause
+// change or in the update that started the voice the hand-over is only
+// recorded (the queue update retries it). Returns the voice, 0
 // without one.
 VoiceId ReleaseRequestVoice(SoundRequest* request, const SoundParams* params);
+// Stops every request and voice whose sound is not from the level's default
+// bank (before the other banks are unloaded).
+void StopForeignSounds();
 // Sends the wanted mix of a voice to the library when it changed.
 void ApplyVoiceMix(Voice& voice);
 // Restarts a persistent voice that was silenced out of range.

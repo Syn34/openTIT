@@ -194,6 +194,7 @@ void UnregisterSoundBank(uint32_t bankHash);
 // again in the remaining banks. False when the bank is not loaded.
 bool UnloadSoundBank(uint32_t bankHash);
 void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank);
+const SoundBankDefs* DefaultSoundBank();
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank);
 // Looks a sound up in bank *bankHash, then the default bank, then the global
 // banks; *bankHash is updated to the bank that had it. Null when audio is
@@ -475,17 +476,17 @@ struct SoundRequest {
     SoundName* name = nullptr;  // +0x00
     VoiceId voice = 0;          // +0x04
     SoundParams params;         // +0x10
-    int32_t field_48 = 0;
     bool immediate = false;     // +0x60 goes straight to the playing list
     bool hasVoice = false;      // +0x61
     bool detached = false;      // +0x62
     bool queued = false;        // +0x63 linked into one of the lists
     bool field_64 = false;      // +0x64 hand-over asked for while it could not happen
     bool field_65 = false;
-    bool field_66 = false;      // +0x66 NOTE: blocks the hand-over (writer not identified)
-    void* owner = nullptr;      // +0x68
+    bool startedThisUpdate = false; // +0x66 its voice was started by this queue update
+    bool startable = false;     // +0x67 picked to start by the queue update
+    VoiceId resumeVoice = 0;    // +0x68 culled voice to restart instead of a new one
     int32_t refCount = 0;       // +0x6C
-    int32_t field_70 = 0;
+    float elapsed = 0.0f;       // +0x70 seconds since its voice started
     SoundRequest* prev = nullptr; // +0x74
     SoundRequest* next = nullptr; // +0x78
 };
@@ -495,17 +496,27 @@ public:
     static constexpr int kRequestCount = 64;
     SoundQueue();
 
-    // Takes a free record and queues 'name' with 'params'.
-    SoundRequest* Request(void* owner, SoundName* name, const SoundParams* params, bool immediate);
+    // Takes a free record and queues 'name' with 'params' (or the restart
+    // of the culled voice 'resumeVoice').
+    SoundRequest* Request(VoiceId resumeVoice, SoundName* name, const SoundParams* params, bool immediate);
     SoundRequest* RequestImmediate(SoundName* name, const SoundParams* params);
     void Release(SoundRequest* request);
     SoundRequest* FindPlaying(SoundName* const* name) const;
     // Owner of a voice, searching the playing then the waiting list.
     SoundRequest* FindByVoice(VoiceId id) const;
-    // Advances the queue. TODO(0x00445A40).
+    // Advances the queue: retires finished requests, shares the stream
+    // budget out by priority and starts the requests that fit.
     void Update(float dt);
+    // Stops and retires every request whose sound is not from the level's
+    // default bank.
+    void RetireForeignRequests();
 
 private:
+    void UpdateList(float dt, SoundRequest* head, int* streamBudget);
+    bool StartRequest(SoundRequest* request);
+    // Takes a request out of its list; it is recycled, or parked in the
+    // pending list while references remain.
+    void Retire(SoundRequest* request);
     void Recycle(SoundRequest* request);
     void Insert(SoundRequest* request);
     void Unlink(SoundRequest* request);

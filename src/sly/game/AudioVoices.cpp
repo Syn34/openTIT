@@ -523,7 +523,7 @@ VoiceId ReleaseRequestVoice(SoundRequest* request, const SoundParams* params)
     const SoundParams defaults;
     if (!params)
         params = &defaults;
-    if (!PauseJustChanged() && !request->field_66) {
+    if (!PauseJustChanged() && !request->startedThisUpdate) {
         UpdateVoiceParams(request->voice, params);
         SetVoiceHeld(request->voice, false);
         request->detached = true;
@@ -531,6 +531,18 @@ VoiceId ReleaseRequestVoice(SoundRequest* request, const SoundParams* params)
         request->field_64 = true;
     }
     return request->voice;
+}
+
+// @func 0x00449478 StopForeignSounds
+void StopForeignSounds()
+{
+    Requests().RetireForeignRequests();
+    const SoundBankDefs* keep = DefaultSoundBank();
+    for (VoiceId id : Voices().Ids()) {
+        const Voice* voice = Voices().Find(id);
+        if (voice && voice->def && voice->def->bank != keep)
+            StopVoice(id, false);
+    }
 }
 
 // @func 0x00442250 ApplyVoiceMix
@@ -572,6 +584,173 @@ bool ResumeCulledVoice(VoiceId id)
         return false;
     voice->culled = false;
     return true;
+}
+
+} // namespace audio
+} // namespace sly
+
+// ---------------------------------------------------------------------------
+// Sound request queue update
+// ---------------------------------------------------------------------------
+namespace sly {
+namespace audio {
+
+namespace {
+// Streams the queue may keep buffered at once, and the most held
+// (immediate) requests among them.
+constexpr int kStreamBudget = 18;
+constexpr int kMaxHeldStreams = 4;
+
+Voice* PlayingVoice(VoiceId id)
+{
+    Voice* voice = AudioEnabled() ? Voices().Find(id) : nullptr;
+    return (voice && Backend().IsPlaying(voice->handle)) ? voice : nullptr;
+}
+} // namespace
+
+void SoundQueue::Retire(SoundRequest* request)
+{
+    Unlink(request);
+    request->hasVoice = false;
+    request->queued = false;
+    if (request->refCount == 0) {
+        Recycle(request);
+        return;
+    }
+    request->next = m_pending;
+    if (m_pending)
+        m_pending->prev = request;
+    request->prev = nullptr;
+    m_pending = request;
+}
+
+// @func 0x004451EC SoundQueue::StartRequest
+// Held (immediate) requests start their voice with kPlay_Hold and keep it;
+// the voices of waiting requests are detached once started.
+bool SoundQueue::StartRequest(SoundRequest* request)
+{
+    if (request->resumeVoice == 0) {
+        if (request->immediate)
+            request->params.flags |= kPlay_Hold;
+        else
+            request->params.flags &= ~kPlay_Hold;
+        request->voice = StartVoice(request->name ? request->name->def : nullptr, &request->params);
+        request->startedThisUpdate = true;
+        if (PlayingVoice(request->voice)) {
+            request->detached = !request->immediate;
+            request->hasVoice = true;
+            return true;
+        }
+    } else if (ResumeCulledVoice(request->resumeVoice)) {
+        request->voice = request->resumeVoice;
+        request->detached = true;
+        request->hasVoice = true;
+        return true;
+    }
+    return false;
+}
+
+// @func 0x004454B4 SoundQueue::UpdateList
+// Walks one list in priority order. Each request uses up its sound's stream
+// count from the budget whether or not it gets to play: requests without a
+// voice are marked to start if they fit, playing ones that no longer fit
+// lose their voice (persistent sounds are only silenced). Requests whose
+// sound or voice has gone are retired.
+void SoundQueue::UpdateList(float dt, SoundRequest* head, int* streamBudget)
+{
+    int heldStreams = 0;
+    SoundRequest* next = nullptr;
+    for (SoundRequest* request = head; request; request = next) {
+        next = request->next;
+        int cost = 0;
+        request->startedThisUpdate = false;
+        if (request->hasVoice)
+            request->elapsed += dt;
+
+        const SoundDef* def = SoundNameDef(request->name);
+        if (!def) {
+            StopVoice(request->voice, false);
+            Retire(request);
+        } else if (!request->hasVoice) {
+            cost = def->variantCount;
+            request->startable = false;
+            if (!request->immediate || heldStreams < kMaxHeldStreams) {
+                if (cost < *streamBudget) {
+                    request->startable = true;
+                    if (request->immediate)
+                        ++heldStreams;
+                }
+            } else {
+                cost = 0;
+            }
+        } else {
+            cost = def->variantCount;
+            request->startable = false;
+            if (Voice* voice = PlayingVoice(request->voice)) {
+                if (*streamBudget < cost) {
+                    // NOTE: the console formats a warning here for held
+                    // requests ("Stopping buffered queued sound ...").
+                    if (!def->persistent) {
+                        StopVoice(request->voice, false);
+                    } else {
+                        if (voice->def->persistent)
+                            voice->culled = true;
+                        Backend().Stop(voice->handle, true);
+                    }
+                    Retire(request);
+                } else {
+                    if (request->immediate)
+                        ++heldStreams;
+                    if (request->field_64) {
+                        ReleaseRequestVoice(request, nullptr);
+                        request->field_64 = PauseJustChanged();
+                    }
+                }
+            } else {
+                // NOTE: a voice lost while still held makes the console format
+                // a warning ("Buffered stream got stolen ...").
+                Retire(request);
+            }
+        }
+        *streamBudget -= cost;
+    }
+}
+
+// @func 0x00445C94 SoundQueue::RetireForeignRequests
+void SoundQueue::RetireForeignRequests()
+{
+    const SoundBankDefs* keep = DefaultSoundBank();
+    auto retireForeign = [this, keep](SoundRequest* head) {
+        SoundRequest* next = nullptr;
+        for (SoundRequest* request = head; request; request = next) {
+            next = request->next;
+            const SoundDef* def = SoundNameDef(request->name);
+            if (def && def->bank == keep)
+                continue;
+            StopVoice(request->voice, false);
+            Retire(request);
+        }
+    };
+    retireForeign(m_playingHead);
+    retireForeign(m_waiting);
+}
+
+// @func 0x00445A40 SoundQueue::Update
+void SoundQueue::Update(float dt)
+{
+    int streamBudget = kStreamBudget;
+    UpdateList(dt, m_playingHead, &streamBudget);
+    UpdateList(dt, m_waiting, &streamBudget);
+    auto startMarked = [this](SoundRequest* head) {
+        SoundRequest* next = nullptr;
+        for (SoundRequest* request = head; request; request = next) {
+            next = request->next;
+            if (request->startable && !StartRequest(request))
+                Retire(request);
+        }
+    };
+    startMarked(m_playingHead);
+    startMarked(m_waiting);
 }
 
 } // namespace audio
