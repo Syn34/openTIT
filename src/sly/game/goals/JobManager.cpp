@@ -78,7 +78,6 @@ entity::Entity* PlayerEntityOf(int player) { return g_game ? g_game->PlayerChara
 // driver components live in sly/components.
 bool GadgetAllowsStop(entity::EntityComponent*) { return true; }
 void TargetingClearTargets(entity::EntityComponent*) {}
-void AnimDriverStopScript(entity::EntityComponent*) {}
 uint8_t& ProfilePendingCount(uint8_t profile)
 {
     static uint8_t counts[8] = {};
@@ -1207,8 +1206,8 @@ void JobManager::OnGoalFailed(Goal* goal, uint8_t player)
             }
             for (entity::EntityComponent* driver = playerEntity->GetComponent(0x17, nullptr); driver;
                  driver = playerEntity->GetComponent(0x17, driver)) {
-                if (entity::AnimDriverState(driver) == 7)
-                    AnimDriverStopScript(driver);
+                if (entity::FxCurrentMode(driver) == 7)
+                    entity::FxSetMode(driver, 0);  // end slow time
             }
         }
     } else if (GameWorldState(0) == 1 && GameWorldState(1) != kState_FailScreen) {

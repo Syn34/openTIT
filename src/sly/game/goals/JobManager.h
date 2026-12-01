@@ -692,8 +692,6 @@ entity::Entity* PlayerEntityOf(int player);
 bool GadgetAllowsStop(entity::EntityComponent* gadget);
 // Drops every target of a targeting component (0x0029F26C).
 void TargetingClearTargets(entity::EntityComponent* targeting);
-// Stops the script a type-0x17 component is playing (0x00276558).
-void AnimDriverStopScript(entity::EntityComponent* driver);
 // Per-profile values the game world keeps for the profile record: a
 // pending count (+0x1028 + profile) and a pair of flags (+0x1029 +
 // profile * 2).

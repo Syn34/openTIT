@@ -127,3 +127,22 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   offset; the constructor 0x00256FD0 builds Havok objects and is not ported, so the factory
   still returns null for the type.
 * `InteractionComponent::Stop` (0x002B7704): user at +0x40.
+
+## agent3, seventh pass
+* `FxComponent.*` (type 0x17, vtable 0x00B1C788): the "mode" functions first put on the
+  combat component (0x00276558 SetMode, 0x00275110 ApplyMode) belong to this class. Modes:
+  0 none, 1 cloak, 2-5 electricity/fire/poison/ice, 6 glow, 7 slow time, 8 own geometry.
+  The old "animation driver" hooks are now `entity::FxCurrentMode` / `entity::FxSetMode`.
+  ApplyMode 0x00275110 is still TODO.
+* `TargetingComponent.*` (type 1): target list, players/pending candidates, aim frame,
+  range and next-target cycling. Update 0x00271530 is TODO beyond the simple mode.
+* `CombatDefs.*`: `CombatAttack` (<Attack> parser 0x00273088, ctor 0x00271DA8), upgrade
+  resolution and the hit volume test.
+* `WheelchairComponent.*` (type 0x24): arm users/values and modes; the constructor
+  0x00254CA0 is TODO, so the factory does not build it.
+* Inventory: held items/slots, visibility/alpha/time scale passed to the held entities,
+  pickpocket records.
+* Not started: weapon/skin component (type 0x13, ctor 0x0025DE10, 0x520 bytes; hooks in
+  VehicleHooks.h), the targeting gadget (0x0029F5D8-0x0029F760, script stubs
+  GadgetSetActiveDuration/RefreshDuration), the class at 0x002A6000-0x002ACAB8 (global
+  0x00F64A58).

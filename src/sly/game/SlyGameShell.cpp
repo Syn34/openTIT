@@ -463,7 +463,7 @@ bool PlayerPlayingScript()
         return false;
     for (entity::EntityComponent* c = character->GetComponent(entity::kComp_17); c;
          c = character->GetComponent(entity::kComp_17, c)) {
-        if (entity::AnimDriverState(c) == 7)
+        if (entity::FxCurrentMode(c) == 7)
             return true;
     }
     return false;

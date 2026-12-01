@@ -92,8 +92,8 @@ bool Character::IsVariant04318BE6() const
 void Character::StopScriptedAnimation()
 {
     EntityComponent* driver = GetComponent(kComp_17);
-    if (driver && AnimDriverState(driver) == 7)
-        AnimDriverStop(driver, false);
+    if (driver && FxCurrentMode(driver) == 7)
+        FxSetMode(driver, 0);
 }
 
 // @func 0x0012BD5C Character::SetComponent0EMode

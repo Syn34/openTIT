@@ -3,6 +3,7 @@
 #include "sly/entity/GameEntityHooks.h"
 
 #include "sly/components/DeferredReleases.h"
+#include "sly/components/FxComponent.h"
 
 #include "sly/game/SlyGame.h"
 #include "sly/objects/Trigger.h"
@@ -23,8 +24,14 @@ bool MinigameFlag30()
 }
 GameCamera* MainGameCamera() { return nullptr; }
 uint32_t CharacterDefWord3D4(const EntityDef* def) { (void)def; return 0; }
-uint32_t AnimDriverState(EntityComponent* driver) { (void)driver; return 0; }
-void AnimDriverStop(EntityComponent* driver, bool flag) { (void)driver; (void)flag; }
+uint32_t FxCurrentMode(EntityComponent* fx)
+{
+    return static_cast<components::FxComponent*>(fx)->CurrentMode();
+}
+void FxSetMode(EntityComponent* fx, uint32_t mode)
+{
+    static_cast<components::FxComponent*>(fx)->SetMode(mode);
+}
 void SetComponentWord1C(EntityComponent* component, uint32_t value) { (void)component; (void)value; }
 // The attached entities are trigger volumes (TriggerBase slot 76 / the
 // occupant list).

@@ -891,8 +891,8 @@ namespace {
 // Class bit of an entity under cutscene control (classBits bit 8).
 constexpr uint64_t kClass_InCutscene = 0x100;
 // Component types touched by the cutscene mode.
-constexpr uint32_t kComp_AnimDriver = 0x17;
-constexpr int kAnimDriver_PlayingScript = 7;
+constexpr uint32_t kComp_Fx = 0x17;
+constexpr uint32_t kFxMode_SlowTime = 7;
 } // namespace
 
 // @func 0x0048B330 SlyGame::SetCutsceneMode
@@ -923,10 +923,10 @@ void SlyGame::SetCutsceneMode(bool on)
         if (entity::EntityComponent* component = player->GetComponent(kComp_24))
             Component24Restart(component, false);
         if (on) {
-            for (entity::EntityComponent* c = player->GetComponent(kComp_AnimDriver); c;
-                 c = player->GetComponent(kComp_AnimDriver, c)) {
-                if (entity::AnimDriverState(c) == kAnimDriver_PlayingScript)
-                    game::AnimDriverStopScript(c);
+            for (entity::EntityComponent* c = player->GetComponent(kComp_Fx); c;
+                 c = player->GetComponent(kComp_Fx, c)) {
+                if (entity::FxCurrentMode(c) == kFxMode_SlowTime)
+                    entity::FxSetMode(c, 0);
             }
         }
     }

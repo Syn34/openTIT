@@ -250,7 +250,7 @@ void SoundActor::PlaySlot(int index, bool force)
     if (Entity* player = PlayerEntity(0)) {
         for (EntityComponent* driver = player->GetComponent(kComp_17); driver;
              driver = player->GetComponent(kComp_17, driver)) {
-            if (AnimDriverState(driver) == 7) {
+            if (FxCurrentMode(driver) == 7) {
                 sequenceFlags |= kSeq_Scaled;
                 break;
             }
@@ -1499,12 +1499,12 @@ bool InteractivePropA::CanInteractWith(Entity* other, int kind, float* priority)
         EntityComponent* interaction = EntityInteraction(this);
         const auto* d = static_cast<const InteractivePropAUseDef*>(def);
         if (interaction && InteractionUsers(interaction) < 2 && d->sharedUse == 0) {
-            bool idleDriver = false;
+            bool cloaked = false;
             if (other->typeBits[0] & 0x08) {
                 EntityComponent* driver = other->GetComponent(kComp_17);
-                idleDriver = driver && AnimDriverState(driver) == 1;
+                cloaked = driver && FxCurrentMode(driver) == 1;
             }
-            if (PlayerBlockBusyTime(other->PlayerSlot() & 0xFF) <= 0.0f || idleDriver)
+            if (PlayerBlockBusyTime(other->PlayerSlot() & 0xFF) <= 0.0f || cloaked)
                 return false;
         }
     }
@@ -1517,8 +1517,8 @@ bool InteractivePropA::InteractionBegin(Entity* user)
     const auto* d = static_cast<const InteractivePropAUseDef*>(def);
     if (d->sharedUse == 0 && user && (user->typeBits[0] & 0x08)) {
         EntityComponent* driver = user->GetComponent(kComp_17);
-        if (driver && AnimDriverState(driver) != 1)
-            AnimDriverStop(driver, true);
+        if (driver && FxCurrentMode(driver) != 1)
+            FxSetMode(driver, 1);  // cloak
     }
     return true;
 }

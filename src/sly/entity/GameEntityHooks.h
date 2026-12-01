@@ -60,10 +60,11 @@ void InteractionSetActive(EntityComponent* interaction, bool active);
 void InteractionSetAlwaysHideContextual(EntityComponent* interaction, bool hide);
 // Word +0x3D4 of a character definition (not modelled yet).
 uint32_t CharacterDefWord3D4(const EntityDef* def);
-// Animation driver component (type 0x17): state (bits 25-29 of +0x18) and
-// stop (0x00276558).
-uint32_t AnimDriverState(EntityComponent* driver);
-void AnimDriverStop(EntityComponent* driver, bool flag);
+// FX component (type 0x17, components::FxComponent): current mode (bits
+// 25-29 of +0x18; 1 cloak, 6 glow, 7 slow time, ...) and a mode request
+// (0x00276558).
+uint32_t FxCurrentMode(EntityComponent* fx);
+void FxSetMode(EntityComponent* fx, uint32_t mode);
 // Word +0x1C of a component of type 0x0E.
 void SetComponentWord1C(EntityComponent* component, uint32_t value);
 // Entity virtual slot 8 (+0x20): script state of a layer.
