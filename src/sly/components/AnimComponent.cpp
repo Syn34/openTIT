@@ -1,6 +1,9 @@
 // openTIT - <Anim> component (type 2, vtable 0x00B1C880).
 #include "sly/components/AnimComponent.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "sly/anim/AnimController.h"
 #include "sly/anim/AnimLayer.h"
 #include "sly/components/ComponentDescs.h"
@@ -21,12 +24,16 @@ namespace {
 // The clip named `clip` in `set` or the nearest parent that has one
 // (the console recurses through the parents).
 // @func 0x00760C54 FindClipInSet
-const ape::anim::AnimClipDef* FindClipInSet(const ape::anim::AnimSet* set, uint32_t clip)
+const ape::anim::AnimClipDef* FindClipInSet(const ape::anim::AnimSet* set, uint32_t clip,
+                                            const ape::anim::AnimSet** foundIn = nullptr)
 {
     for (; set; set = set->parent) {
         if (set->clips) {
-            if (const ape::anim::AnimClipDef* found = *set->clips->Find(clip))
+            if (const ape::anim::AnimClipDef* found = *set->clips->Find(clip)) {
+                if (foundIn)
+                    *foundIn = set;
                 return found;
+            }
         }
     }
     return nullptr;
@@ -350,13 +357,10 @@ void AnimComponent::RunEventResult(const ape::anim::AnimSetSlot& setSlot, const 
 }
 
 template <class Pred>
-void AnimComponent::RunClipEvents(const LayerSlot& slot, Pred matches)
+void AnimComponent::RunClipEvents(const LayerSlot& slot, const ape::anim::AnimSetSlot* setSlot, Pred matches)
 {
     const ape::anim::AnimClipDef* clip = slot.clip;
-    if (!clip)
-        return;
-    const ape::anim::AnimSetSlot* setSlot = SetSlot(currentSlot);
-    if (!setSlot)
+    if (!clip || !setSlot)
         return;
     for (uint32_t i = 0; i < clip->eventCount; ++i) {
         ape::anim::AnimClipEvent* event = ape::anim::GetClipEvent(clip, int(i), setSlot->set->pool);
@@ -383,7 +387,7 @@ void AnimComponent::RunStartEvents(uint32_t anim)
     const LayerSlot* slot = FindSlot(anim);
     if (!slot)
         return;
-    RunClipEvents(*slot, [slot](const ape::anim::AnimClipEvent& event) {
+    RunClipEvents(*slot, SetSlot(currentSlot), [slot](const ape::anim::AnimClipEvent& event) {
         return event.animHash == slot->playAnimHash && event.trigger == ape::anim::AnimClipEvent::kTrigger_Int &&
                event.intValue < 1;
     });
@@ -395,7 +399,7 @@ void AnimComponent::RunEndEvents(uint32_t anim)
     const LayerSlot* slot = FindSlot(anim);
     if (!slot)
         return;
-    RunClipEvents(*slot, [slot](const ape::anim::AnimClipEvent& event) {
+    RunClipEvents(*slot, SetSlot(currentSlot), [slot](const ape::anim::AnimClipEvent& event) {
         return event.trigger == ape::anim::AnimClipEvent::kTrigger_Bool &&
                (event.animHash == 0 || event.animHash == slot->playAnimHash);
     });
@@ -418,7 +422,7 @@ void AnimComponent::StopLayer(uint32_t anim)
     RunEndEvents(anim);
     if (LayerSlot* slot = FindSlot(anim)) {
         slot->clip = nullptr;
-        slot->field_1C = 0;
+        slot->clipSet = nullptr;
     }
 }
 
@@ -474,14 +478,16 @@ bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlVal
     ape::anim::AnimPlayDesc desc{};
     ape::anim::AnimPlayContext ctx{};
     const ape::anim::AnimSetSlot* setSlot = SetSlot(currentSlot);
-    const ape::anim::AnimClipDef* clipDef = setSlot && setSlot->set ? FindClipInSet(setSlot->set, clip) : nullptr;
+    const ape::anim::AnimSet* clipSet = nullptr;
+    const ape::anim::AnimClipDef* clipDef =
+        setSlot && setSlot->set ? FindClipInSet(setSlot->set, clip, &clipSet) : nullptr;
     if (!controller)
         return false;
 
     if (!slot || !clipDef) {
         if (slot) {
             slot->clip = nullptr;
-            slot->field_1C = 0;
+            slot->clipSet = nullptr;
         }
         return PlayClip(speedScale, 0.0f, blendTime, duration, clip, animName, loop, uint32_t(listener));
     }
@@ -506,7 +512,7 @@ bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlVal
         return false;
 
     slot->clip = desc.clip;
-    slot->field_1C = 0;
+    slot->clipSet = clipSet;
     slot->time = 0.0f;
     if (desc.animCount < 1 || desc.animCount > 2)
         return false;
@@ -542,6 +548,101 @@ bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlVal
         owner->flags2 &= ~uint16_t(entity::kEnt2_RootMotionObjectScale);
     RunStartEvents(animName);
     return true;
+}
+
+// @func 0x00299050 AnimComponent::RunLayerTimedEvents
+void AnimComponent::RunLayerTimedEvents(uint32_t anim)
+{
+    LayerSlot* slot = FindSlot(anim);
+    if (!slot || slot->done)
+        return;
+    anim::AnimLayer* layer = Layer(anim);
+    const float now = layer ? layer->LocalTime() : 0.0f;
+    slot->eventTime = now;
+    const ape::anim::AnimClipDef* clip = slot->clip;
+    if (!clip || clip->eventCount == 0)
+        return;
+    const ape::anim::AnimSetSlot* setSlot =
+        slot->clipSet ? SetSlot(SlotHandleForSet(slot->clipSet->nameHash)) : nullptr;
+    const float before = slot->time;
+    const float length = layer ? layer->Duration() : 0.0f;
+    const int loops = layer ? int(layer->OverflowCount()) : 0;
+    const int newLoops = loops - int(slot->loops);
+    if (now == before)
+        return;
+
+    // The local time windows passed since the last refresh: one window
+    // within the same loop, or the rest of the old loop plus the start of
+    // the new one (the other way round when playing backwards). Float
+    // triggers compare against the absolute time over all loops.
+    const float loopStart = float(loops) * length;
+    float firstLo, firstHi, secondLo = 0.0f, secondHi = 0.0f, absLo, absHi;
+    if (newLoops == 0) {
+        if (std::fabs(now - before) < 1e-5f)
+            return;
+        firstLo = std::min(before, now);
+        firstHi = std::max(before, now);
+        absLo = loopStart + firstLo;
+        absHi = loopStart + firstHi;
+    } else {
+        const float loopEnd = float(newLoops) * length + loopStart;
+        if (newLoops > 0) {
+            firstLo = before;
+            firstHi = length;
+            secondLo = 0.0f;
+            secondHi = now;
+            absLo = loopStart + before;
+            absHi = loopEnd + now;
+        } else {
+            firstLo = 0.0f;
+            firstHi = before;
+            secondLo = now;
+            secondHi = length;
+            absLo = loopEnd + now;
+            absHi = loopStart + before;
+        }
+    }
+
+    auto eventTimeOf = [length](const ape::anim::AnimClipEvent& event) {
+        const float t = event.trigger == ape::anim::AnimClipEvent::kTrigger_Time ? event.time
+                                                                                 : length * event.percentage * 0.01f;
+        return t < 0.0f ? 0.0f : t;
+    };
+    const bool clipLoops = (clip->flags & ape::anim::kClip_Loop) != 0;
+    RunClipEvents(*slot, setSlot, [&](const ape::anim::AnimClipEvent& event) {
+        if (event.animHash != 0 && event.animHash != slot->playAnimHash)
+            return false;
+        switch (event.trigger) {
+        case ape::anim::AnimClipEvent::kTrigger_Int:
+            return newLoops != 0 && event.intValue == loops + newLoops;
+        case ape::anim::AnimClipEvent::kTrigger_Time:
+        case ape::anim::AnimClipEvent::kTrigger_Percentage: {
+            const float t = eventTimeOf(event);
+            if (t >= firstLo && (t < firstHi || firstHi >= length))
+                return true;
+            return newLoops != 0 && clipLoops && t >= secondLo && (t < secondHi || length <= secondHi);
+        }
+        case ape::anim::AnimClipEvent::kTrigger_Float:
+            return event.floatValue >= absLo && event.floatValue < absHi;
+        default:
+            return false;
+        }
+    });
+}
+
+// @func 0x00299674 AnimComponent::RunTimedEvents
+void AnimComponent::RunTimedEvents()
+{
+    const ape::anim::AnimSetSlot* slot = SetSlot(currentSlot);
+    if (!slot || !slot->set || !controller)
+        return;
+    // NOTE: class bits 28-29 of the owner are cleared first; events set
+    // them again (meaning unknown).
+    owner->classBits &= ~uint64_t(0x30000000u);
+    if (!controller->layers)
+        return;
+    for (uint32_t i = 0; i < controller->layers->Count() && i < uint32_t(kMaxLayers); ++i)
+        RunLayerTimedEvents((*controller->layers)[i]->anim);
 }
 
 // @func 0x0029817C AnimComponent::PlayAnimByName

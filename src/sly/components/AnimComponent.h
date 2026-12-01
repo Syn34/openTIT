@@ -31,12 +31,12 @@ public:
     struct LayerSlot {
         uint32_t anim = 0;            // +0x00 layer (clip) name hash
         const ape::anim::AnimClipDef* clip = nullptr; // +0x04
-        uint32_t field_08 = 0;
+        float eventTime = 0.0f;       // +0x08 local time the events were last run for
         float time = 0.0f;            // +0x0C local time at the last refresh
         const char* playAnimName = nullptr;   // +0x10 animation the clip resolved to
         uint32_t playAnimHash = 0;    // +0x14
         float controlValue = 0.0f;    // +0x18 control value of a blend clip
-        uint32_t field_1C = 0;        // +0x1C NOTE: cleared on every play, never set
+        const ape::anim::AnimSet* clipSet = nullptr;   // +0x1C set (or parent) the clip was found in
         bool done = false;            // +0x20 finished at the last refresh
         uint32_t loops = 0;           // +0x24 completed loops at the last refresh
     };
@@ -123,6 +123,13 @@ public:
                    uint32_t clipB, uint32_t animA, uint32_t animB, bool loop, uint32_t listenerA,
                    uint32_t listenerB);
 
+    // 0x00299674: runs the timed events of the clips playing on the
+    // controller's first eight layers.
+    void RunTimedEvents();
+    // 0x00299050: the events of the clip on layer `anim` whose time (or
+    // percentage, loop count or float value) was passed since the last call.
+    void RunLayerTimedEvents(uint32_t anim);
+
     // TODO(0x00298C10 AnimComponent::AttachSound): plays a sound at the
     // owner (sound parameter block positions are not modelled yet) and keeps
     // the voice in `sounds`.
@@ -150,7 +157,8 @@ private:
     void RunEndEvents(uint32_t anim);
     // Walks the events of the clip on `slot`, looking each one up through
     // the set and its parents.
-    template <class Pred> void RunClipEvents(const LayerSlot& slot, Pred matches);
+    template <class Pred>
+    void RunClipEvents(const LayerSlot& slot, const ape::anim::AnimSetSlot* setSlot, Pred matches);
     // 0x00254210: runs the knowledge result an anim event refers to.
     static void RunEventResult(const ape::anim::AnimSetSlot& setSlot, const ape::anim::AnimClipEvent& event);
     void StopAllSounds();
