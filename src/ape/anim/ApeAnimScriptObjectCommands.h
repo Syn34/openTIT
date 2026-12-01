@@ -387,8 +387,8 @@ public:
 private:
     // The effect-specific parts of Execute.
     void ApplyBloom(ApeAnimScriptInstance* instance);          // TODO(0x004CEB10)
-    void ApplyRadialBlur(ApeAnimScriptInstance* instance);     // TODO(0x004CE360)
-    void ApplyDesaturation(ApeAnimScriptInstance* instance);   // TODO(0x004CE630)
+    void ApplyRadialBlur(ApeAnimScriptInstance* instance);
+    void ApplyDesaturation(ApeAnimScriptInstance* instance);
     void ApplyScreenWarp(ApeAnimScriptInstance* instance);     // TODO(0x004CDD30)
     // Value of a time function variable, or `value` itself.
     float Resolve(ApeAnimScriptInstance* instance, uint32_t var, float& value) const;

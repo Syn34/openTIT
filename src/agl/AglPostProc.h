@@ -228,6 +228,11 @@ class AglRadialBlurBase : public AglPostProcEffect {     // vtable 0x00B23590
 public:
     using AglPostProcEffect::AglPostProcEffect;
     ~AglRadialBlurBase() override;
+
+    // Settings written by the anim script command SetPostProc.
+    uint8_t times = 0;             // 0x14 NOTE: number of blur steps
+    float uvIncrement = 0.0f;      // 0x18 0..1
+    float alphaStart = 0.0f;       // 0x1C 0..1
 };
 class AglDesaturationBase : public AglPostProcEffect {   // vtable 0x00B2353C
 public:

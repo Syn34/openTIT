@@ -1182,8 +1182,66 @@ void ApeAnimScriptSetPostProcCommand::Execute(ApeAnimScriptInstance* instance, A
 }
 
 void ApeAnimScriptSetPostProcCommand::ApplyBloom(ApeAnimScriptInstance*) {}
-void ApeAnimScriptSetPostProcCommand::ApplyRadialBlur(ApeAnimScriptInstance*) {}
-void ApeAnimScriptSetPostProcCommand::ApplyDesaturation(ApeAnimScriptInstance*) {}
+// @func 0x004CE360 ApeAnimScriptSetPostProcCommand::ApplyRadialBlur
+void ApeAnimScriptSetPostProcCommand::ApplyRadialBlur(ApeAnimScriptInstance* instance)
+{
+    auto* blur = static_cast<agl::AglRadialBlurBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kRadialBlur]);
+    if (m_timesVar != 0) {
+        ApeAnimScriptVar* var = instance->FindVar(m_timesVar);
+        if (var && var->GetType() == AnimScriptVarType::TimeFunction)
+            m_times = int32_t(var->GetFloat());
+    }
+    Resolve(instance, m_uvIncrementVar, m_uvIncrement);
+    Resolve(instance, m_alphaStartVar, m_alphaStart);
+    if (m_times != 0xFF)
+        blur->times = uint8_t(m_times);
+    if (m_uvIncrement != 0.0f)
+        blur->uvIncrement = std::min(std::max(m_uvIncrement, 0.0f), 1.0f);
+    if (m_alphaStart != -1.0f)
+        blur->alphaStart = std::min(std::max(m_alphaStart, 0.0f), 1.0f);
+    blur->SetEnabled(m_enable);
+}
+
+// @func 0x004CE630 ApeAnimScriptSetPostProcCommand::ApplyDesaturation
+void ApeAnimScriptSetPostProcCommand::ApplyDesaturation(ApeAnimScriptInstance* instance)
+{
+    auto* desat = static_cast<agl::AglDesaturationBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kDesaturation]);
+    const float intensity = Resolve(instance, m_intensityVar, m_intensity);
+    if (intensity != -1.0f)
+        desat->amount = std::min(std::max(intensity, 0.0f), 1.0f);
+    if (m_desatType != 4)
+        desat->blendModeA = m_desatType;
+    if (m_blendMode != 4)
+        desat->blendModeB = uint32_t(m_blendMode);
+
+    // The tint: the "tint" colour when it is not black, else the channels
+    // given as numbers (on top of the engine default colour, 0x01164CA8,
+    // NOTE: assumed white).
+    for (int i = 0; i < 4; ++i)
+        Resolve(instance, m_tintVar[i], m_tint[i]);
+    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    bool setColor = false;
+    if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
+        rgb[0] = m_tintColor.r;
+        rgb[1] = m_tintColor.g;
+        rgb[2] = m_tintColor.b;
+        setColor = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_tint[i] != -1.0f) {
+                rgb[i] = uint8_t(int(m_tint[i] * 255.0f));
+                setColor = true;
+            }
+        }
+    }
+    if (setColor) {
+        for (int i = 0; i < 3; ++i)
+            desat->color[i] = float(rgb[i]);
+    }
+    desat->SetEnabled(m_enable);
+}
 void ApeAnimScriptSetPostProcCommand::ApplyScreenWarp(ApeAnimScriptInstance*) {}
 
 } // namespace ape
