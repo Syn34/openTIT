@@ -5,6 +5,8 @@
 #include "ape/math/ApeMath.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
+#include "sly/game/GameEvent.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/tuning/AiSpawnTuning.h"
 
@@ -294,6 +296,47 @@ void Spawner::OnMessage(uint32_t messageHash, uint32_t messageArg)
         Deactivate(false);
 }
 
+// @func 0x00455F54 Spawner::OnSpawnedRemoved
+void Spawner::OnSpawnedRemoved(WorldObject* object)
+{
+    if (WorldObjectNameHash(object) == triggerHash) {
+        Deactivate(false);
+        return;
+    }
+    if (settings->trackSpawned) {
+        auto it = std::find(spawned.begin(), spawned.end(), object);
+        if (it != spawned.end()) {
+            // The first free slot after being full restarts the respawn delay.
+            if (int32_t(spawned.size()) == maxAlive)
+                respawnTimer = settings->respawnDelay;
+            *it = spawned.back();
+            spawned.pop_back();
+        }
+        if (spawned.empty() && totalSpawned == spawnLimit) {
+            GameEvent event;
+            InitEvent11(event, *this);
+            g_game->RecordEvent(0, event);
+        }
+    }
+    if (SpawnGroup* owner = group) {
+        if (owner->onRelease)
+            owner->onRelease(this, indexInGroup, owner->onReleaseData);
+        --owner->aliveCount;
+        if (IsCharacterSpawner()) {
+            const int kind = CharacterSpawnerEnemyKind(this);
+            if (kind == 1)
+                --owner->field_14;
+            else if (kind == 2)
+                --owner->field_18;
+        }
+        if (owner->aliveCount == 0 && owner->totalSpawned == owner->field_0C) {
+            GameEvent event;
+            InitEvent12(event, *owner);
+            g_game->RecordEvent(0, event);
+        }
+    }
+}
+
 // @func 0x00456258 Spawner::NotifyOwner
 void Spawner::NotifyOwner()
 {
@@ -334,11 +377,82 @@ void SpawnGroup::AddSpawner(Spawner* spawner)
     ++spawnerCount;
 }
 
-// TODO(0x00453A68 SpawnGroup::PickSpawner): weighted/random choice of the
-// next spawner according to 'selection'.
+namespace {
+
+// A character spawner may fire while the group's enemy counts allow its
+// kind (an enemy kind that is full blocks it; when both are full the
+// console lets it fire anyway).
+bool EnemyLimitsAllow(const SpawnGroup& group, const Spawner* spawner)
+{
+    const bool roomFlagged = group.field_14 < group.settings->maxEnemiesFlagged;
+    const bool roomOther = group.field_18 < group.settings->maxEnemiesOther;
+    if (roomFlagged && roomOther)
+        return true;
+    const int kind = CharacterSpawnerEnemyKind(spawner);
+    if (kind == 0)
+        return true;
+    if (roomFlagged)
+        return kind == 1;
+    if (!roomOther)
+        return true;
+    return kind == 2;
+}
+
+} // namespace
+
+// @func 0x00453A68 SpawnGroup::PickSpawner
 Spawner* SpawnGroup::PickSpawner(bool initial)
 {
-    (void)initial;
+    if (spawnerCount == 0)
+        return nullptr;
+    const int32_t start = ape::RandomInt(ape::g_gameRandom, 0, spawnerCount - 1);
+
+    // Distances are measured from the player, else from the main camera.
+    ape::Vec3 viewer{};
+    if (entity::Entity* player = g_game->players[0].character)
+        viewer = CharacterPosition(reinterpret_cast<const WorldObject*>(player));
+    else if (g_game->mainView)
+        viewer = g_game->mainView->camera.translation;
+    float minDistanceSq = settings->minPlayerDistance;
+    if (minDistanceSq > 0.0f)
+        minDistanceSq *= minDistanceSq;
+
+    // Spawners from the random start to the end, then from the first one
+    // up to the start.
+    int32_t index = 0;
+    bool wrapped = false;
+    for (Spawner* s = firstSpawner; s;) {
+        if ((index >= start) == wrapped) {
+            if (wrapped)
+                return nullptr;
+        } else if (s->flags & Spawner::kFlag_Active) {
+            bool usable = true;
+            if (int32_t(s->spawned.size()) >= s->maxAlive && s->settings->trackSpawned)
+                usable = false;
+            else if (s->spawnLimit != 0 && s->totalSpawned >= s->spawnLimit)
+                usable = false;
+            else if ((s->flags & Spawner::kFlag_OffscreenOnly) && !g_spawnManager->busy &&
+                     !IsPointInCameraView(InstancePosition(s->spawnPoint)))
+                usable = false;   // NOTE: the console tests two view planes with a margin
+            else if (!SpawnGateAllows())
+                usable = false;
+            else if (minDistanceSq > 0.0f && !initial) {
+                const ape::Vec3 p = InstancePosition(s->spawnPoint);
+                const float dx = viewer.x - p.x, dy = viewer.y - p.y, dz = viewer.z - p.z;
+                if (dx * dx + dy * dy + dz * dz < minDistanceSq)
+                    usable = false;
+            }
+            if (usable && (!s->IsCharacterSpawner() || EnemyLimitsAllow(*this, s)))
+                return s;
+        }
+        s = s->nextInGroup;
+        ++index;
+        if (!s) {
+            index = 0;
+            wrapped = true;
+            s = firstSpawner;
+        }
+    }
     return nullptr;
 }
 
@@ -669,8 +783,8 @@ Spawner* SpawnManager::FindSpawner(uint32_t key) const
 // Level loaders
 // ---------------------------------------------------------------------------
 
-// TODO(0x00455038 LoadCharacterSpawnerSetting): same as LoadSpawnerSetting
-// but constructs the character spawner subclass (constructor at 0x00061810).
+// The AI spawner variant (character spawners) is
+// levels::ai::LoadCharacterSpawnerSetting.
 
 // @func 0x00455468 LoadSpawnerSetting
 void LoadSpawnerSetting(const SpawnerSettings* settings, const char* settingName,

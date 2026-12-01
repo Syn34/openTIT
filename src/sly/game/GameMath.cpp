@@ -349,4 +349,93 @@ ape::world::ApeSplineInstance* FindSplineInHierarchy(ape::world::ApeObj* first, 
     return nullptr;
 }
 
+// @func 0x004A8778 ApproachWithProfile
+// Works backwards from the arrival: the distance left decides how long the
+// rest of the move takes, dt is taken off that time and the distance left
+// at the new time is the result.
+float ApproachWithProfile(float value, float target, float dt, const ApproachProfile& profile,
+                          float* velocity)
+{
+    const float vmax = profile.maxSpeed;
+    if (vmax == 0.0f) {
+        if (velocity)
+            *velocity = 0.0f;
+        return value;
+    }
+    const bool below = value - target < 0.0f;
+    float distance = std::fabs(value - target);
+    const float v0 = profile.arrivalSpeed;
+    const float ramp = profile.rampTime;
+
+    float left = 0.0f;
+    float speed = v0;
+    const float rampDistance = (v0 + vmax) * ramp * 0.5f;
+    bool cruising = false;
+    if (distance >= rampDistance) {
+        const float cruiseTime = (distance - rampDistance) / vmax;
+        if (dt <= cruiseTime) {
+            left = distance - vmax * dt;
+            speed = vmax;
+            cruising = true;
+        } else {
+            dt -= cruiseTime;
+            distance = rampDistance;
+        }
+    }
+    if (!cruising) {
+        // Time t before arrival with v0*t + k*t^2 = distance, k = (vmax - v0) / (2 ramp).
+        const float k = (vmax - v0) / (ramp * 2.0f);
+        const float disc = v0 * v0 - k * 4.0f * -distance;
+        float timeLeft = 0.0f;   // NOTE: uninitialised on the console without a root
+        if (disc >= 0.0f) {
+            const float half = std::sqrt(disc) / (k * 2.0f);
+            const float centre = v0 / (k * 2.0f);
+            if (std::fabs(half) < 1e-4f)
+                timeLeft = -centre;
+            else
+                timeLeft = std::max(half - centre, -centre - half);
+        }
+        const float remaining = timeLeft - dt;
+        if (remaining > 0.0f) {
+            const float gained = (vmax - v0) * remaining;
+            left = v0 * remaining + (gained * remaining) / (ramp * 2.0f);
+            speed = v0 + gained / ramp;
+        }
+    }
+    if (below) {
+        if (velocity)
+            *velocity = speed;
+        return target - left;
+    }
+    if (velocity)
+        *velocity = -speed;
+    return target + left;
+}
+
+// @func 0x004A8950 ApproachWithProfile3
+void ApproachWithProfile3(float dt, ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to,
+                          const ApproachProfile& profile, ape::Vec3* velocity)
+{
+    const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (distance > 1e-5f) {
+        float speed = 0.0f;
+        const float covered = ApproachWithProfile(0.0f, distance, dt, profile, &speed);
+        if (velocity) {
+            const float s = speed / distance;
+            *velocity = {dx * s, dy * s, dz * s, velocity->pad};
+        }
+        const float f = covered / distance;
+        out.x = dx * f + from.x;
+        out.y = dy * f + from.y;
+        out.z = dz * f + from.z;
+    } else {
+        if (velocity)
+            *velocity = {0.0f, 0.0f, 0.0f, velocity->pad};
+        out.x = to.x;
+        out.y = to.y;
+        out.z = to.z;
+    }
+}
+
 } // namespace sly

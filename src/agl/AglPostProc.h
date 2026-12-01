@@ -123,9 +123,8 @@ public:
     uint8_t rows = 8;                        // 0x1652
     uint16_t indexCount = 0;                 // 0x1654
     uint8_t field_1650 = 0;
-    uint32_t field_1658 = 0;
-    uint32_t field_165C = 0;
-    float strength[2] = { 1.0f, 1.0f };      // 0x1660
+    float amplitude[2] = {};                 // 0x1658 warp amplitude (x, y)
+    float strength[2] = { 1.0f, 1.0f };      // 0x1660 NOTE: set from the script's "frequency"
     uint8_t color[4] = {};                   // 0x1668
     uint8_t field_166C = 1;
     uint32_t field_1670 = 0;
@@ -228,6 +227,11 @@ class AglRadialBlurBase : public AglPostProcEffect {     // vtable 0x00B23590
 public:
     using AglPostProcEffect::AglPostProcEffect;
     ~AglRadialBlurBase() override;
+
+    // Settings written by the anim script command SetPostProc.
+    uint8_t times = 0;             // 0x14 NOTE: number of blur steps
+    float uvIncrement = 0.0f;      // 0x18 0..1
+    float alphaStart = 0.0f;       // 0x1C 0..1
 };
 class AglDesaturationBase : public AglPostProcEffect {   // vtable 0x00B2353C
 public:
@@ -250,9 +254,9 @@ public:
     // Takes over the enable flag and the bloom parameters of `other`.
     virtual void CopyBloomSettings(const AglBloomBase& other);
 
-    float field_20[3] = {};        // 0x20 NOTE: bloom parameters, meanings unknown
-    float field_30 = 0.0f;         // 0x30
-    uint8_t field_34 = 0;          // 0x34
+    float threshold[3] = {};       // 0x20 colour threshold, 0..1 per channel
+    float intensity = 0.0f;        // 0x30
+    uint8_t passes = 0;            // 0x34
 };
 // Bloom noise (vtable 0x00B235DC): copies its settings from another chain's.
 class AglBloomNoiseBase : public AglPostProcEffect {

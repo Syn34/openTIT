@@ -16,6 +16,8 @@ class WorldObject;
 
 // Name of a level object (virtual slot 3 of the level-object classes).
 const char* WorldObjectName(const WorldObject* object);
+// Name hash of an entity (+0xA8).
+uint32_t WorldObjectNameHash(const WorldObject* object);
 // Name hash used to register an object in its owner (object->field_CC).
 uint32_t WorldObjectKey(const WorldObject* object);
 

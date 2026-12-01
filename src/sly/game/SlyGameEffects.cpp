@@ -341,10 +341,10 @@ void NoisePulse::FadeIn(float time)
     duration = time;
     elapsed = 0.0f;
     // The noise takes over the bloom's look.
-    noise->field_A0 = bloomEffect->field_30;
-    noise->field_90 = bloomEffect->field_20[0];
-    noise->field_94 = bloomEffect->field_20[1];
-    noise->field_98 = bloomEffect->field_20[2];
+    noise->field_A0 = bloomEffect->intensity;
+    noise->field_90 = bloomEffect->threshold[0];
+    noise->field_94 = bloomEffect->threshold[1];
+    noise->field_98 = bloomEffect->threshold[2];
     step = 0;
     Update(0.0f);
 }

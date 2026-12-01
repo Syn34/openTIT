@@ -1,5 +1,6 @@
 // openTIT - Streamed file groups (0x002E80C0-0x002EC2F8). See FileStreaming.h.
 #include "sly/game/FileStreaming.h"
+#include "sly/game/AudioSystem.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/file/AsyncFile.h"
@@ -898,6 +899,66 @@ void QueueCharacterPackPrefetch()
         return;
     for (const char* pack : kCharacterPacks)
         s_streaming.prefetchQueue.push_back(std::string(kStreamFolder) + "/" + pack + kPackExtension);
+}
+
+// @func 0x00446A68 AudioStreamFile::Start
+void AudioStreamFile::Start()
+{
+    if (id != 0) {
+        audio::SoundName* sound = audio::CreateSoundName(id, 0);
+        if (sound) {
+            soundRequest = audio::Requests().FindPlaying(&sound);
+            if (!soundRequest) {
+                audio::SoundParams params;
+                soundRequest = audio::Requests().Request(nullptr, sound, &params, true);
+            } else {
+                ++soundRequest->refCount;
+            }
+            audio::SoundNameRelease(sound);
+        }
+    }
+    waiting = false;
+    started = true;
+}
+
+// @func 0x00446590 AudioStreamFile::Update
+int AudioStreamFile::Update(bool wait)
+{
+    if (wait)
+        audio::Requests().Update(0.0f);
+    if (!soundRequest)
+        return kStreamFile_Failed;
+    if (soundRequest->hasVoice && audio::IsRequestReady(soundRequest))
+        return kStreamFile_Loaded;
+    if (!soundRequest->hasVoice) {
+        if (wait) {
+            audio::Requests().Release(soundRequest);
+            soundRequest = nullptr;
+            return kStreamFile_Failed;
+        }
+        return kStreamFile_Pending;
+    }
+    // Buffering: give up after five seconds.
+    if (!waiting) {
+        waitStart = plat::GetTimeBase();
+        waiting = true;
+    }
+    const double seconds =
+        double(plat::GetTimeBase() - waitStart) / double(plat::GetTimeBaseFrequency());
+    if (seconds > 5.0) {
+        ape::TempFormat("Bailing on wait for Async File group stream %s, which has buffered for more than %f seconds",
+                        audio::SoundRequestDebugString(soundRequest), 5.0);
+        return kStreamFile_Failed;
+    }
+    return kStreamFile_Pending;
+}
+
+// @func 0x00446D50 AudioStreamFile::Cancel
+void AudioStreamFile::Cancel()
+{
+    audio::Requests().Release(soundRequest);
+    soundRequest = nullptr;
+    started = false;
 }
 
 // @func 0x00788734 AudioStreamFile::Create

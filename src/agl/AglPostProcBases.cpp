@@ -51,9 +51,9 @@ void AglBloomBase::CopyBloomSettings(const AglBloomBase& other)
 {
     enabled = other.enabled;
     for (int i = 0; i < 3; ++i)
-        field_20[i] = other.field_20[i];
-    field_30 = other.field_30;
-    field_34 = other.field_34;
+        threshold[i] = other.threshold[i];
+    intensity = other.intensity;
+    passes = other.passes;
 }
 
 // @func 0x007A189C AglBloomNoiseBase::~AglBloomNoiseBase

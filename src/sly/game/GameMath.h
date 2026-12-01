@@ -37,6 +37,24 @@ void ApproachExp3(ape::Vec3& out, float rate, float dt, const ape::Vec3& from, c
 // Blend that keeps (1 - damped) of the way: from + (to - from) * (1 - DampFactor(keep, dt)).
 float BlendKeep(float from, float to, float keep, float dt);
 
+// Speed profile of a damped approach: top speed, speed on arrival and the
+// time spent changing between them.
+struct ApproachProfile {
+    float maxSpeed = 0.0f;      // +0x00 0: no movement
+    float arrivalSpeed = 0.0f;  // +0x04
+    float rampTime = 0.0f;      // +0x08
+};
+// Moves `value` towards `target` for dt seconds: at top speed while far,
+// then slowing down linearly to the arrival speed over the last rampTime
+// seconds. Returns the new value; `velocity` (optional) gets the speed with
+// its sign.
+float ApproachWithProfile(float value, float target, float dt, const ApproachProfile& profile,
+                          float* velocity);
+// The same along the straight line from `from` to `to` (velocity is a
+// vector, zero when there).
+void ApproachWithProfile3(float dt, ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to,
+                          const ApproachProfile& profile, ape::Vec3* velocity);
+
 // Point where the segment a-b crosses the plane (n.p + w = 0); false when the
 // segment is parallel to the plane.
 bool SegmentPlaneIntersection(const ape::Vec4& plane, const ape::Vec3& a, const ape::Vec3& b, ape::Vec3& out);
