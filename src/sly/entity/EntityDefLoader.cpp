@@ -9,6 +9,7 @@
 // definition. Factories not ported yet are listed with their console address
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
+#include "sly/gameplay/DragonSequence.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHooks.h"
@@ -137,7 +138,7 @@ const DefClass kDefClasses[] = {
     {0xDF511592u, CreateSoundActorB16678Def},
     {0x00227313u, nullptr},                              // "Item" 0x001F9BA0
     {0xFDC69C0Fu, nullptr},                              // 0x002183FC
-    {0xF8ADA400u, nullptr},                              // 0x002F8EE0
+    {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, nullptr},                              // 0x0001BFE0
     {0x03D1DEA1u, CreateChainDef},                       // "Chain"
     {0x0353CB09u, nullptr},                              // "Character" 0x0011E2B8

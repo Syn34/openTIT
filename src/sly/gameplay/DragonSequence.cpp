@@ -1058,3 +1058,62 @@ void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, voi
 
 } // namespace gameplay
 } // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+namespace {
+
+constexpr uint32_t kElem_Phase = 0x88B4A252u;   // NOTE: name unknown (the phase element)
+
+// The description of the dragon definition: the actor's, nothing more.
+struct DragonBossDefDesc : entity::ActorDefDesc {
+    explicit DragonBossDefDesc(const entity::EntityDefDesc& loader) : ActorDefDesc(loader) {}
+    // The actor attributes. NOTE: the console also builds and frees an
+    // empty array here, and warns (with the document path) when the parent
+    // is not a dragon definition.
+    // @func 0x002F8CF0 DragonBossDefDesc::Parse
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const entity::EntityDefDesc& loader,
+               const entity::EntityDef* parent)
+    {
+        ActorDefDesc::Parse(root, elem, loader, parent);
+    }
+};
+
+} // namespace
+
+// @func 0x002F6218 DragonBossDef::~DragonBossDef
+// @func 0x002F62E4 DragonBossDef::~DragonBossDef (deleting)
+DragonBossDef::~DragonBossDef()
+{
+    for (DragonPhase* phase : phases) {
+        if (phase) {
+            phase->Destroy();
+            delete phase;
+        }
+    }
+}
+
+// @func 0x002F8EE0 CreateDragonBossDef
+entity::EntityDef* CreateDragonBossDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                       const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    DragonBossDefDesc desc(loader);
+    desc.Parse(root, elem, loader, parent);
+    // The phases are read first and handed over to the new definition.
+    ape::ApeTArray<DragonPhase*> phases;
+    for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Phase); child;
+         child = child->NextSiblingElement(kElem_Phase)) {
+        auto* phase = new DragonPhase();
+        phase->Parse(child);
+        phases.PushBack(phase);
+    }
+    auto* def = new DragonBossDef(desc);
+    for (DragonPhase* phase : phases)
+        def->phases.PushBack(phase);
+    delete desc.parts;
+    return def;
+}
+
+} // namespace gameplay
+} // namespace sly
