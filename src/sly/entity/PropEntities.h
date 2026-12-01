@@ -16,7 +16,7 @@
 namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
-namespace sly::objects { struct RigidPropInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -238,27 +238,73 @@ public:
     ape::Vec3 field_1A0{};               // 0x1A0 returned by slot 72
 };
 
-// Definition of AlterEgoEntity (vtable 0x00B14918).
+// Description of AlterEgoDef (scripted description + 0x64 bytes; class
+// defaults of the inline constructor 0x0074DC64).
+struct AlterEgoDefDesc : ScriptedEntityDefDesc {
+    AlterEgoDefDesc(uint32_t bits, const EntityDefDesc& loader);
+    // The scripted attributes, then the alter ego's own; another alter ego
+    // definition as `parent` supplies the defaults (0x001763F0).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    const char* bodyName = "";        // +0x7C "colObjName"
+    float mass = -1.0f;               // +0x80 attribute 0x0023FEF4 (0 or less: fixed)
+    float friction = -1.0f;           // +0x84 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0x88 attribute 0x5AF2884A
+    float linearDamping = -1.0f;      // +0x8C attribute 0xA1FDE21D
+    float angularDamping = -1.0f;     // +0x90 attribute 0x8933D0E0
+    float field_94 = 1.0f;            // +0x94 attribute 0xCEDD379A
+    float field_98 = -1.0f;           // +0x98 attribute 0x43B894DB
+    PropDamageSettings damage;        // +0x9C attributes 0x824F3B6F .. 0x86D97BF8
+    float field_C4 = 0.0f;            // +0xC4 attribute 0x07EC64FF
+    uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xC8 "targetingFlags"
+    // +0xCC bits 10-15: flags 0xBA6158CD, 0xB0D191A7, 0x7A3FBFFB, 0xAB0BE3ED,
+    // 0xB5D9033C, 0x9EB9A73D (AlterEgoDef::deathFlags bits 26-31).
+    uint32_t flagBits = 0;
+    uint32_t scriptB = 0;             // +0xD0 attribute 0xDD79D113 (script of +0x1A4)
+    uint32_t scriptA = 0;             // +0xD4 attribute 0x8D14DBDF (script of +0x1A0)
+    float angleMin = -45.0f;          // +0xD8 attribute 0x28672FC6, radians (degrees in the file)
+    float angleMax = 45.0f;           // +0xDC attribute 0xBBC90058, radians (degrees in the file)
+};
+
+// Definition of AlterEgoEntity (vtable 0x00B14918, 0x120 bytes, class bit 0x800).
 class AlterEgoDef : public ScriptedEntityDef {
 public:
+    // Copies the description and clones the level body it names as the
+    // template of its entities' bodies (0x00175DB0).
+    explicit AlterEgoDef(const AlterEgoDefDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
+    // Slot 7 (0x00177AD0).
+    Entity* Spawn(EntityPlacement* placement) override;
     ~AlterEgoDef() override;
+    float field_C0 = 1.0f;             // 0xC0
     float field_C4 = 0.0f;             // 0xC4 NOTE: positive values refuse interactions of kind 4
     PropDamageSettings damage;         // 0xC8
+    float field_F0 = 0.0f;             // 0xF0
     uint8_t targetingFlags[6] = {};    // 0xF4
     void* collisionShape = nullptr;    // 0xFC
     // Bit 29: dies landing hard on static geometry; bit 30: dies touching a
     // player-side entity (type bits 3 or 74); bit 31: cannot be picked up.
     uint32_t deathFlags = 0;           // 0x100
+    uint32_t scriptB = 0;              // 0x104 played into +0x1A4 when an entity is built
+    uint32_t scriptA = 0;              // 0x108 played into +0x1A0
+    float angleMin = 0.0f;             // 0x10C radians
+    float angleMax = 0.0f;             // 0x110 radians
 };
+// Definition factory of the alter egos (0x00176CC0).
+EntityDef* CreateAlterEgoDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                             const EntityDef* parent);
 
 // Entity of AlterEgoDef (vtable 0x00B14968 + 0x00B14B00/0x00B14B28, 0x1C0 bytes;
 // constructor 0x001774D8). Registered in entity list B while alive.
 // NOTE: named after the "AlterEgoBit"/"AlterEgoMegabit" names its methods use.
 class AlterEgoEntity : public RigidBodyEntity {
 public:
+    // 0x001774D8: the body is cloned from the definition's template; a
+    // placement mass makes it dynamic (positive) or fixed (zero) and a
+    // placement gravity factor below the float maximum applies.
+    explicit AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc);
     // Slot 37: a contact on the entity's own body names its object (no bone).
     ape::world::ApeObj* ObjectForCollidable(const void* collidable, int32_t* bone) override;
     ~AlterEgoEntity() override;
@@ -301,8 +347,11 @@ public:
     float flashTime = 0.0f;              // 0x190
     Entity* refusedPartner = nullptr;    // 0x194 NOTE: refused for interactions of kind 0
     uint32_t collisionGroup = 0;         // 0x198
+    uint32_t field_19C = 0;              // 0x19C bit 31 cleared by the constructor
     void* animScript1A0 = nullptr;       // 0x1A0
     void* animScript1A4 = nullptr;       // 0x1A4
+    uint32_t field_1A8 = 0;              // 0x1A8 description +0x100
+    uint32_t field_1AC = 0;              // 0x1AC description +0x104
     bool flashVisible = false;           // 0x1B0 object visibility before the flash pass
     bool flashing = false;               // 0x1B1
     uint8_t flashFade[4] = {};           // 0x1B2 fade record

@@ -549,6 +549,49 @@ void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, f
     return body;
 }
 
+void* AlterEgoDefCreateBody(const char* bodyName, float mass)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* body = nullptr;
+    if (source) {
+        body = CloneNamed(*source, source->Name());
+        constexpr uint32_t kProp_2CC3F147 = 0x2CC3F147u;   // NOTE: property name unknown
+        if (source->HasProperty(kProp_2CC3F147))
+            body->SetProperty(kProp_2CC3F147, source->GetProperty(kProp_2CC3F147));
+    } else if (bodyName && bodyName[0]) {
+        // NOTE: no level physics data on the PC; a stand-in shape.
+        physics::BodyInfo info;
+        info.shape = physics::Shape::MakeSphere(kFallbackRadius);
+        body = new physics::Body(info);
+        body->SetName(bodyName);
+    } else {
+        return nullptr;
+    }
+    if (body->IsDynamic()) {
+        if (mass > 0.0f) {
+            body->SetMass(mass);
+        } else {
+            body->SetMotionType(physics::MotionType::Fixed);
+            body->SetQualityType(0);
+        }
+    }
+    body->SetFilterInfo(9);
+    return body;
+}
+
+void RigidBodySetMass(void* body, float mass)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetMass(mass);
+}
+
+void RigidBodySetQualityType(void* body, uint8_t quality)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetQualityType(quality);
+}
+
 void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 {
     if (physics::Body* b = ToBody(body))

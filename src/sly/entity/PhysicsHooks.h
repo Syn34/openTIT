@@ -51,6 +51,16 @@ void* RigidBodyClone(void* templateBody, const char* name);
 // for keyframed, 4 for other bodies; speed limits 100 (linear) and 5
 // (angular).
 void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, float restitution);
+// The template body of an alter ego definition (inline in 0x00175DB0): a
+// clone of the named body of the level's physics data carrying its name and
+// its property 0x2CC3F147; a positive mass is applied to dynamic bodies,
+// otherwise they are made fixed (collidable quality byte +0x2A cleared);
+// collision filter word 9. Null when the level has no such body.
+void* AlterEgoDefCreateBody(const char* bodyName, float mass);
+// hkpRigidBody::setMass (0x0091D618).
+void RigidBodySetMass(void* body, float mass);
+// Quality type byte of the body's collidable (+0x24 +0x06).
+void RigidBodySetQualityType(void* body, uint8_t quality);
 // hkpWorldObject::setProperty (0x0093FE00).
 void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value);
 // One of the two body actions of physical entities (0x1C bytes, 0x008FFEA0

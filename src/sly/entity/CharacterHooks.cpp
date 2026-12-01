@@ -13,6 +13,7 @@
 
 #include "sly/entity/EntityHits.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/entity/PhysicsHooks.h"
 
 namespace sly {
 namespace entity {
@@ -36,11 +37,19 @@ void CharacterCompResetPose(EntityComponent* component)
 void CharacterCompSetAnimController(EntityComponent* component, void* controller) { (void)component; (void)controller; }
 uint32_t PhysicsCompCollisionGroup(EntityComponent* component) { (void)component; return 0; }
 void* PhysicsCompRigidBody(EntityComponent* component) { (void)component; return nullptr; }
-void RigidBodySetCollisionGroup(void* body, uint32_t group) { (void)body; (void)group; }
+void RigidBodySetCollisionGroup(void* body, uint32_t group) { RigidBodySetFilterGroup(body, group); }
 ape::Vec3 CharacterCompVelocity(EntityComponent* component) { (void)component; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
 float CharacterCompTurnRate(EntityComponent* component) { (void)component; return 0.0f; }
-float RigidBodyGravityFactor(void* body) { (void)body; return 0.0f; }
-void RigidBodySetGravityFactor(void* body, float factor) { (void)body; (void)factor; }
+float RigidBodyGravityFactor(void* body)
+{
+    physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr;
+    return b ? b->GravityFactor() : 0.0f;
+}
+void RigidBodySetGravityFactor(void* body, float factor)
+{
+    if (physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr)
+        b->SetGravityFactor(factor);
+}
 
 void PhysicsCompReset(EntityComponent* component) { (void)component; }
 void PhysicsCompResetAfterSwap(EntityComponent* component) { (void)component; }
@@ -65,9 +74,13 @@ void MinigameTrackRewound() {}
 Entity* HitSourceOwner(Entity* source, HitOwnerKind kind) { (void)source; (void)kind; return nullptr; }
 bool ThrownBySelf(Entity* thrown, Entity* entity) { (void)thrown; (void)entity; return false; }
 void* HitOtherBody(const EntityHitRecord& hit) { (void)hit; return nullptr; }
-bool RigidBodyIsKeyframed(void* body) { (void)body; return false; }
+bool RigidBodyIsKeyframed(void* body) { return RigidBodyMotionType(body) == kMotionType_Keyframed; }
 uint32_t HitOtherCollisionLayer(const EntityHitRecord& hit) { (void)hit; return 0; }
-float RigidBodyMass(void* body) { (void)body; return 0.0f; }
+float RigidBodyMass(void* body)
+{
+    physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr;
+    return b ? b->Mass() : 0.0f;
+}
 // @func 0x000B2AE0 RecordMeleeHit
 // Hits a player lands on an entity with a listener (an AI) count towards a
 // trophy: either of the two damage bits awards it. NOTE: the trophy's name
