@@ -225,8 +225,9 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * AI: Bismarque phases (`BismarquePhase` really starts at pattern +0x58; health scale, QTE lists,
   step lists, phase spline), script commands, QTE helpers, playfield clamp; El Jefe arena stages
   (hard-coded world boxes cleared through `physics::QueryAabbEntities`), tower check, lightning,
-  OnDamaged/Think; Ms Decibel goal phase sync, platform keeper, shock wave; Paradox phase three
-  and clash pairs; EnemyAI::OnPlatformLink.
+  OnDamaged/Think; Ms Decibel goal phase sync, platform keeper, shock wave; Paradox phases two/three,
+  clash pairs, state choice, camera freeze and cut scene finish; EnemyAI::OnPlatformLink;
+  player turret weapon shot callback; TweenActor rope/interaction helpers.
 * Findings: Entity slot 32 (port name SetTimeScale) hands a script state to the entity, its
   children and components; ScriptedEntity stateFlags bit 16 marks entities collected by El Jefe.
   Tuning values sit at object +0x48 (a1tools/tun.py maps value addresses to tuning names).
