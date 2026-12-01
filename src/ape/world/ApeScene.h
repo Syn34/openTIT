@@ -20,6 +20,8 @@ class ApeStringPool;
 
 namespace ape::world {
 
+class ApeObj;
+
 // An object a scene owns: everything created while its files were loaded
 // (definitions, instances, textures, materials). The console keeps plain
 // pointers to objects with a common base whose virtual slot 2 releases
@@ -67,6 +69,10 @@ protected:
     friend bool LoadSceneFile(ApeScene* scene, const char* path, bool flag);
     friend void FinishSceneLoad(ApeScene* scene);
     friend void DestroyScene(ApeScene* scene);
+// Adds `object`, its following siblings and all their descendants to the
+// scene's object list (each holding a reference) and marks them with the
+// scene's slot.
+void AddHierarchyToScene(ApeScene* scene, ApeObj* object);
 
     char m_name[32] = {};               // 0x04 file the scene was loaded from
     ApeTArray<ApeSceneObject> m_objects; // 0x24 (capacity 0x4000)

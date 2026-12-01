@@ -312,4 +312,15 @@ void DestroyScene(ApeScene* scene)
     (void)s_sceneDestroying;
 }
 
+// @func 0x0058E990 AddHierarchyToScene
+void AddHierarchyToScene(ApeScene* scene, ApeObj* object)
+{
+    for (; object; object = object->GetFirstChild()) {
+        object->AddRef();
+        scene->Objects().PushBack(ApeSceneObject{object, &ReleaseBaseObject});
+        object->SetSceneSlot(scene->GetSlot());
+        AddHierarchyToScene(scene, object->GetNextSibling());
+    }
+}
+
 } // namespace ape::world
