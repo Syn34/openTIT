@@ -9,6 +9,8 @@
 #include "sly/levels/nav/NavGraph.h"
 #include "ape/sys/ApeFrameClock.h"
 #include "ape/sys/ApeGeometry.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "sly/entity/EntityHooks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -433,6 +435,84 @@ void EnemyAI::OnNavStep()
     facing = {turn.xAxis.x * f.x + turn.yAxis.x * f.y + turn.zAxis.x * f.z,
               turn.xAxis.y * f.x + turn.yAxis.y * f.y + turn.zAxis.y * f.z,
               turn.xAxis.z * f.x + turn.yAxis.z * f.y + turn.zAxis.z * f.z, 0.0f};
+}
+
+// @func 0x00038BD0 EnemyAI::ExitState
+void EnemyAI::ExitState()
+{
+    stateAfterTurn = -1;
+    // The state script ends with the state that started it.
+    auto endStateScript = [this]() {
+        if (stateScript) {
+            stateScript->SetRemoveWhenFinished(true);
+            stateScript = nullptr;
+        }
+    };
+    // Component 0x14 comes back unless the enemy is kept hidden.
+    auto showComponent14 = [this]() {
+        if (EntityComponent* comp = character->GetComponent(0x14))
+            if (!(enemyFlagsB & kEB_Bit1))
+                comp->SetVisible(true, true);
+    };
+    switch (state) {
+    case 1: case 6: case 8: case 0x0C: case 0x13: case 0x27: case 0x3B:
+        flags0 &= static_cast<uint8_t>(~(kF0_Leashed | kF0_NavMoving));
+        break;
+    case kState_PatrolInteraction:
+        if (proxyClip == kClip_PatrolInteraction)
+            proxyClip = PropHash(settings, AIProp::Enemy_IdleAnimClip);
+        break;
+    case 0x11:
+        CallForHelp();
+        field_13C = 0;
+        break;
+    case kState_TurnInPlace: {
+        // Finish the turn: face along the facing direction at once.
+        const ape::Vec3 y = transform.yAxis;
+        const ape::Vec3 z = facing;
+        transform.zAxis = z;
+        transform.xAxis = {y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x, 0.0f};
+        break;
+    }
+    case 0x24:
+        EntitySetScriptState(entity, 0xFC1CFB1Au);
+        break;
+    case 0x28: case 0x2A: case 0x2E:
+        enemyFlagsA &= static_cast<uint8_t>(~0x04u);
+        showComponent14();
+        if (EntityComponent* pieces = character->GetComponent(0x12))
+            Component12Reset(pieces, true);
+        break;
+    case 0x31:
+        endStateScript();
+        enemyFlagsA &= static_cast<uint8_t>(~0x30u);
+        showComponent14();
+        break;
+    case 0x33:
+        endStateScript();
+        break;
+    case 0x35:
+        // Knocked out: wakes up fighting the player unless it died meanwhile.
+        if (!AITargetingSuppressed() && CharacterHealth(character) > 0.0f) {
+            Entity* player = entity::PlayerEntity(0);
+            Engage(player && player->HasTypeBit(1) ? player : nullptr);
+        }
+        EntitySetScriptState(entity, 0xB39ED94Du);
+        if (CharacterIsDead(character)) {
+            StartOneShotScript(0x3FB4CAA3u);
+            Kill();
+            entity->SetBusyFlag(true);
+            entity->flags2 |= entity::kEnt2_NoUpdate;
+        }
+        break;
+    case 0x38:
+        Kill();
+        break;
+    default:
+        break;
+    }
+    enemyFlagsB &= static_cast<uint8_t>(~0x3Cu);
+    EntityClearAnimLookTarget(entity);
 }
 
 // @func 0x00039470 EnemyAI::TryPatrolInteraction

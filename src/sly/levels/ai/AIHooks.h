@@ -401,6 +401,14 @@ float CharacterClipProgress(EntityComponent* character);
 bool CharacterHasClip(EntityComponent* character, uint32_t clipHash);
 // Character entity +0x15C: health.
 float CharacterHealth(const Entity* character);
+// Scripted entity virtual slot 80 (IsDead) of the character.
+bool CharacterIsDead(Entity* character);
+// 0x0026924C(component, on) on component 0x12 of an enemy's character
+// when it leaves its knocked-down states. NOTE: meaning unknown.
+void Component12Reset(EntityComponent* component, bool on);
+// Animation controller (+0xA4) record +0x74, word +0xAC cleared on every
+// enemy state exit. NOTE: read as the look-at target of the head.
+void EntityClearAnimLookTarget(Entity* entity);
 
 // -- NavPower ------------------------------------------------------------------------
 // Point handles (0x0062E164 valid, 0x0062E094 release) and agents

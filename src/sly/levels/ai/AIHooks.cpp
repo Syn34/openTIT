@@ -4,6 +4,7 @@
 #include "sly/game/hud/HudManager.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/ScriptedEntity.h"
 #include "ape/world/ApeInstances.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/goals/JobManager.h"
@@ -197,7 +198,19 @@ bool CharacterHasClip(EntityComponent* character, uint32_t clipHash)
 {
     return character && AnimOf(character)->HasClip(clipHash);
 }
-float CharacterHealth(const Entity*) { return 0.0f; }
+float CharacterHealth(const Entity* character)
+{
+    // Characters are scripted entities (type bit 1): health at +0x15C.
+    if (character && character->HasTypeBit(1))
+        return static_cast<const entity::ScriptedEntity*>(character)->health;
+    return 0.0f;
+}
+bool CharacterIsDead(Entity* character)
+{
+    return character && character->HasTypeBit(1) && static_cast<entity::ScriptedEntity*>(character)->IsDead();
+}
+void Component12Reset(EntityComponent*, bool) {}
+void EntityClearAnimLookTarget(Entity*) {}
 
 void NavLinkEdges(void*, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2])
 {

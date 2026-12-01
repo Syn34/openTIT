@@ -469,6 +469,9 @@ public:
     // in place when it is more than 45 degrees off (0x00039178).
     void StartPatrolInteraction(AIController* other, uint32_t clip);
 
+    void ExitState() override;
+
+    uint32_t field_13C = 0;           // +0x13C cleared when the call for help ends
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
