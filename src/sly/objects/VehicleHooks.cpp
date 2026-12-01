@@ -1,4 +1,5 @@
 // openTIT - Vehicle hooks (TODO stubs, see VehicleHooks.h).
+#include "sly/components/AnimComponent.h"
 #include "sly/objects/VehicleHooks.h"
 
 namespace sly {
@@ -15,7 +16,10 @@ void PlayerSetPower(uint32_t player, float power) { (void)player; (void)power; }
 void PlayerSetPowerCapacity(uint32_t player, float capacity) { (void)player; (void)capacity; }
 void PlayerMarkPowerUsed(uint32_t player) { (void)player; }
 void PlayerResetPower(uint32_t player) { (void)player; }
-void CharacterPauseLayer(entity::EntityComponent* character, uint32_t layer) { (void)character; (void)layer; }
+void CharacterPauseLayer(entity::EntityComponent* character, uint32_t layer)
+{
+    static_cast<components::AnimComponent*>(character)->StopLayer(layer);
+}
 
 void AnimDriverRequestState(entity::EntityComponent* driver, uint32_t state) { (void)driver; (void)state; }
 void SkinSetValue4D8(entity::EntityComponent* skin, uint32_t value) { (void)skin; (void)value; }
