@@ -35,11 +35,13 @@ bool IsZero(const ape::Vec3& v) { return v.x == 0.0f && v.y == 0.0f && v.z == 0.
 // NOTE: a stand-in; the console's bodies come from the level's Havok packfile.
 constexpr float kFallbackRadius = 0.5f;
 
-// The entity interfaces at +0x17C / +0x180 receive the world's callbacks.
+// The entity interfaces at +0x17C / +0x180 receive the world's callbacks:
+// contacts go to slot 0 of the +0x17C interface (the slot layout is that of
+// hkpContactListener, whose slot 0 is contactPointCallback).
 class EntityContactAdapter : public physics::ContactListener {
 public:
     explicit EntityContactAdapter(EntityInterface17C* target) : m_target(target) {}
-    void ContactPointAdded(physics::ContactPointEvent& event) override { m_target->Interface17CSlot5(&event); }
+    void ContactPointAdded(physics::ContactPointEvent& event) override { m_target->OnStep(&event); }
 
 private:
     EntityInterface17C* m_target;

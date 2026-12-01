@@ -90,7 +90,8 @@ audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* positio
 // phase-0 callback list again (0x0046B7A4).
 void DequeueEntityTransformCallback(Entity* entity);
 
-// Frees storage obtained from the Havok heap allocator (0x011DF31C, slot 5).
+// Storage of the Havok heap allocator (0x011DF31C, slots 4/5).
+void* HavokAlloc(uint32_t bytes);
 void HavokFree(void* data, uint32_t bytes);
 
 // Havok's growable pointer array (data, size, capacity with the
@@ -101,6 +102,24 @@ struct HkArray {
     T* data = nullptr;
     int32_t size = 0;
     uint32_t capacityAndFlags = kDontFree;
+
+    int32_t Capacity() const { return int32_t(capacityAndFlags & 0x3FFFFFFFu); }
+    // Appends, doubling the storage when it is full (hkArrayUtil::reserveMore
+    // 0x007CCD60 on the Havok heap).
+    void PushBack(const T& value)
+    {
+        if (size == Capacity()) {
+            const int32_t capacity = size ? size * 2 : 1;
+            T* grown = static_cast<T*>(HavokAlloc(uint32_t(capacity) * uint32_t(sizeof(T))));
+            for (int32_t i = 0; i < size; ++i)
+                grown[i] = data[i];
+            if (!(capacityAndFlags & kDontFree))
+                HavokFree(data, uint32_t(Capacity()) * uint32_t(sizeof(T)));
+            data = grown;
+            capacityAndFlags = uint32_t(capacity);
+        }
+        data[size++] = value;
+    }
 
     ~HkArray()
     {
