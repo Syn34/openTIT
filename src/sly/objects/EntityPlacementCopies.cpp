@@ -62,7 +62,7 @@ void PhysicalEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) con
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
     auto& desc = static_cast<PhysicalInstanceDesc&>(baseDesc);
     CopyPhysical(desc.settings, settings);
-    desc.field_F4 = field_114;
+    desc.owner = owner;
 }
 
 // @func 0x00168114 RigidPropPlacement::FillInstanceDesc
