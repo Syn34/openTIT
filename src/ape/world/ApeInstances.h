@@ -222,7 +222,7 @@ public:
     Vec3 m_color = {1.0f, 1.0f, 1.0f, 0.0f}; // 0x160
     // The scene set-up treats 0 as ambient, 1 as directional and 2 as the
     // lights that span the light grid (local lights); 3 without definition.
-    int32_t m_lightType = 0;              // 0x170
+    int32_t m_lightType = 3;              // 0x170
     uint32_t m_lightModel = 1;            // 0x174
     float m_intensity = 1.0f;             // 0x178 (the definition's value squared)
     uint8_t m_priority = 0x7F;            // 0x17C
@@ -349,6 +349,7 @@ ApeGeomInstance* CreateGeomInstance(ApeDef* def, bool cloneDef);
 ApeCameraInstance* CreateCameraInstance(ApeDef* def);
 ApePointInstance* CreatePointInstance(ApeDef* def);
 ApeSplineInstance* CreateSplineInstance(ApeDef* def);
+ApeLightInstance* CreateLightInstance(ApeDef* def);
 // Registers the procedural animations of a root object's hierarchy.
 void RegisterProcAnims(ApeObj* root);
 

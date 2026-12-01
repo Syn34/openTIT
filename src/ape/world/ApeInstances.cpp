@@ -482,6 +482,19 @@ ApePointInstance* CreatePointInstance(ApeDef* def)
     return obj;
 }
 
+// @func 0x005A2BA8 CreateLightInstance
+ApeLightInstance* CreateLightInstance(ApeDef* def)
+{
+    ApeLightInstance* obj = ApeTInstanceList<ApeLightInstance>::Create();
+    obj->SetDef(def);
+    NameAfterDef(*obj, def);
+    obj->m_lightGroupMask = def->field_68;
+    if (obj->m_lightLink)
+        InvalidateLightLink(obj->m_lightLink);
+    EnsureLightLink(*obj);
+    return obj;
+}
+
 // @func 0x005A7CB4 CreateSplineInstance
 ApeSplineInstance* CreateSplineInstance(ApeDef* def)
 {
