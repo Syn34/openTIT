@@ -69,6 +69,27 @@ void ResetMovieMemory() {}
 bool MovieSystemBusy() { return false; }
 bool MovieFramesReleased() { return false; }
 void SetMovieReleased(bool) {}
+void* ActiveBinocucom() { return nullptr; }
+bool GadgetViewOpen(void*) { return false; }
+const GadgetCamera* GadgetViewCamera(void*, uint32_t) { return nullptr; }
+void GadgetViewGradient(void*, uint32_t, uint8_t top[4], uint8_t bottom[4])
+{
+    for (int i = 0; i < 4; ++i)
+        top[i] = bottom[i] = 0;
+}
+entity::Entity* GadgetViewEntity(void*, uint32_t) { return nullptr; }
+agl::AglMaterial* GadgetViewMaterial(void*, uint32_t) { return nullptr; }
+bool GadgetsActive() { return false; }
+void GadgetsDraw() {}
+void AiNotifyMainView(agl::AglRenderTarget*) {}
+void WorldPrepareView(agl::AglRenderTarget*) {}
+void WorldObjectDrawCallback(void*, bool) {}
+void HudDrawWorldElements() {}
+void TimeSourceDraw(void*) {}
+void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
+void MinigameEndFrame(void*) {}
+void ARDrawTargets() {}
+void WaterDraw(agl::AglRenderTarget*, bool, bool) {}
 void AbortSystemDialog() {}
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
 int32_t SaveErrorCode() { return 0; }

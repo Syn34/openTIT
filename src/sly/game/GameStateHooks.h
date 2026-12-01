@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace agl { class AglRenderTarget; }
+namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace ape { class ApeGuiObject; class ApeAnimScriptVar; }
 
 namespace sly {
@@ -136,6 +136,40 @@ void ClearLevelFlagBB7FD();
 // The object a script variable holds (+0x1C) is given a distance (its
 // virtual slot 16). NOTE: the object class is not identified.
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar* var, float distance);
+
+// -- frame submission ----------------------------------------------------------
+struct GadgetCamera;
+// The binocucom gadget in use (list 0x00F64A58), its views being open
+// (0x002A6044 and +0xF4 bits 28-31), the camera of view `index`
+// (0x002AB9F0), the view's background gradient (0x002ABA10 / 0x002ABAB8),
+// the entity it shows (0x002AB9B0) and its screen material (0x002AB9D0).
+void* ActiveBinocucom();
+bool GadgetViewOpen(void* gadget);
+const GadgetCamera* GadgetViewCamera(void* gadget, uint32_t index);
+void GadgetViewGradient(void* gadget, uint32_t index, uint8_t top[4], uint8_t bottom[4]);
+entity::Entity* GadgetViewEntity(void* gadget, uint32_t index);
+agl::AglMaterial* GadgetViewMaterial(void* gadget, uint32_t index);
+// The binocucom gadgets exist and draw their own parts (0x002AC808).
+bool GadgetsActive();
+void GadgetsDraw();
+// The level AI is told the main view (0x0001BEE8 on 0x00F557F0).
+void AiNotifyMainView(agl::AglRenderTarget* view);
+// The world prepares the main view (0x005AC280).
+void WorldPrepareView(agl::AglRenderTarget* view);
+// World object draw records of the open pass (0x004A6DF0, called for each
+// object of the world pass).
+void WorldObjectDrawCallback(void* object, bool children);
+// The HUD's world-space elements (0x00365A50).
+void HudDrawWorldElements();
+// The time source draws (its slot 11).
+void TimeSourceDraw(void* timeSource);
+// The minigame's own view (0x003DD2A0) and its end of frame (0x003DDA50).
+void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
+void MinigameEndFrame(void* minigame);
+// The AR server's target images (0x000AB7B0).
+void ARDrawTargets();
+// The water and ripples of the main view (0x00429950).
+void WaterDraw(agl::AglRenderTarget* view, bool a, bool b);
 
 // -- front end ------------------------------------------------------------------------
 // GUI movies (Bink through the GUI): created from a path with the voice

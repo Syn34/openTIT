@@ -48,6 +48,8 @@ public:
     // Runs every recorded call; with `reset` the buffer is emptied and the
     // frame counter advances.
     void Execute(bool reset);
+    // Empties the buffer without running the calls (next frame).
+    void Rewind();
 
     uint32_t Count() const { return m_count; }
     uint32_t Frame() const { return m_frame; }

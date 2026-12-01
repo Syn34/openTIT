@@ -103,4 +103,14 @@ void ApeCallBuffer::Execute(bool reset)
     }
 }
 
+void ApeCallBuffer::Rewind()
+{
+    m_write = reinterpret_cast<DeferredCall*>(m_base);
+    m_data = m_top;
+    m_count = 0;
+    m_used = 0;
+    ++m_frame;
+    m_flags &= (uint8_t)~(kFlag_InBlock | kFlag_BlockDone);
+}
+
 } // namespace ape

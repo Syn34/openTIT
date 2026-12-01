@@ -37,7 +37,8 @@ extern uint32_t g_guiPadMask;
 namespace ape { struct ApeLevelWorld; class ApeGuiFile; }
 namespace ape::world { class ApeScene; }
 namespace ape { struct GuiEvent; class ApeLevelDef; class StringTable; class ApeAnimScriptInstance; class ApeAnimScript; class ApeGuiObject; }
-namespace agl { class AglRenderTarget; class AglMaterial; class AglTexture; }
+namespace agl { class AglRenderTarget; class AglMaterial; class AglTexture; class AglDrawList; }
+namespace sly { struct FrameBufferPair; }
 
 namespace sly {
 
@@ -765,7 +766,7 @@ public:
     agl::AglRenderTarget* hud3dView = nullptr;      // +0x12816C "HUD_3D"
     agl::AglRenderTarget* postHud3dView = nullptr;  // +0x128170 "PostHUD_3D"
     agl::AglRenderTarget* postHud2dView = nullptr;  // +0x128174 "PostHUD_2D"
-    uint32_t field_128178[2] = {};              // +0x128178
+    agl::AglRenderTarget* gadgetViews[2] = {};  // +0x128178 the binocucom's two views
     agl::AglRenderTarget* splitViews[kSplitViews] = {}; // +0x128184 "SplitRender%d"
     uint32_t field_128194[3] = {};              // +0x128194
     uint32_t splitScreenCount = 0;              // +0x1281A4 views of the split screen (0: off)
@@ -856,7 +857,19 @@ public:
     uint8_t moviesPage = 0;                     // +0x1285C8 movies page: page of eight movies
     uint8_t field_1285C9 = 0;                   // +0x1285C9
     ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
-    void* field_1285E4 = nullptr;               // +0x1285E4
+    // +0x1285E4: the three draw lists the frames rotate through (the
+    // current one records the frame's views); +0x1285E8: the call buffers
+    // while a render pass is open. NOTE: nothing creates the ring yet (the
+    // constructor is not ported).
+    struct FrameRing {
+        agl::AglDrawList* lists[3] = {};
+        agl::AglDrawList* current = nullptr;    // +0x0C
+        agl::AglDrawList* previous = nullptr;   // +0x10
+        uint8_t field_14 = 0;
+        uint8_t index = 0;                      // +0x15
+    };
+    FrameRing* frameRing = nullptr;
+    FrameBufferPair* openPassBuffers = nullptr;
     audio::SoundName* menuOpenSound = nullptr;  // +0x1285EC a front end menu page opens (with +0x1285FC)
     audio::SoundName* pauseSound = nullptr;     // +0x1285F0
     audio::SoundName* resumeSound = nullptr;    // +0x1285F4
