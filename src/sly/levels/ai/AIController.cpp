@@ -987,10 +987,10 @@ void AIController::UpdateNavigation()
 // @func 0x00014D0C AIController::PushState
 void AIController::PushState(int newState)
 {
-    if (stateDepth + 1 < 4) {
+    // A full stack replaces its top state.
+    if (stateDepth + 1 < 4)
         ++stateDepth;
-        SetState(newState);
-    }
+    SetState(newState);
 }
 
 // @func 0x00014D74 AIController::IsBodyKeyframed

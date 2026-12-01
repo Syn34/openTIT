@@ -10,6 +10,8 @@
 #include "sly/entity/Entity.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "sly/components/Components.h"
 
 namespace sly {
 namespace components {
@@ -18,8 +20,13 @@ namespace components {
 void* LevelPhysicsWorld() { return nullptr; }
 
 
-// TODO(0x000250A0): the AI brain lives in sly/levels/ai.
-void AIBrainFillInput(void* brain, void* input) { (void)brain; (void)input; }
+// The ControlAI component of a buddy is fed by its PlayerAI (0x000250A0).
+void AIBrainFillInput(void* brain, void* input)
+{
+    auto* listener = static_cast<entity::EntityListener*>(brain);
+    if (auto* buddy = dynamic_cast<levels::ai::PlayerAI*>(listener))
+        buddy->FillControlInput(*static_cast<ControlComponent::Input*>(input));
+}
 void* FindAnimTree(uint32_t nameHash) { return anim::FindAnimTree(nameHash); }
 ape::anim::AnimClipManager* GameAnimClipManager() { return ape::anim::g_animClipManager; }
 void AnimControllerBuildLayers(anim::AnimController* controller, void* tree)

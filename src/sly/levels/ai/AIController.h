@@ -545,7 +545,9 @@ public:
     float timeSinceSeen = 0.0f;                        // +0x2C
     ape::Vec3 lastPlayerPosition{};                    // +0x30
     float field_40 = 1.0f;                             // +0x40 NOTE: meaning unknown
-    uint32_t field_44 = 0;                             // +0x44 NOTE: cleared by Init
+    // +0x44 threat timer: counts down every tick; positive while the player
+    // is threatened. NOTE: its writer is not found.
+    float field_44 = 0.0f;
     uint32_t field_48 = 0;                             // +0x48 NOTE: cleared by Init
     Record50 records50[kRecord50Count];                // +0x50 (0x40 bytes apart)
     AIController* controllers[kMaxControllers] = {};   // +0x250
