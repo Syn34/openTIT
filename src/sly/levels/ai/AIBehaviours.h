@@ -786,6 +786,14 @@ public:
     // 0xC09669B6; null when missing) become the phase objects, and the
     // controller returns to state 0 (0x0005E470).
     void StartPhaseOne();
+    // Phase 3: the player's body stops, the level spline 0x829A7FC5 becomes
+    // the only phase object, Paradox's health drops to a third and state 4
+    // begins (0x0005DBA0).
+    void StartPhaseThree();
+    // The next of the four clash animation pairs (one to three steps on,
+    // drawn at random): the player plays its half, Paradox the other
+    // (0x0005BFD0).
+    void PlayClashPair();
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138
@@ -804,7 +812,7 @@ public:
     uint32_t field_1D4 = 1;       // +0x1D4
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
-    uint32_t field_1E4 = 0;       // +0x1E4
+    int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD

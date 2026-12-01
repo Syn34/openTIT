@@ -9,6 +9,10 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/levels/ai/AITuning.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/levels/ai/AIHooks.h"
+#include "sly/entity/ScriptedEntity.h"
+#include <cmath>
 
 namespace sly {
 namespace levels {
@@ -149,7 +153,7 @@ void ParadoxAI::Attach(Entity* attached)
     field_1E0 = -1;
     phase = 0;
     field_200 = field_1FD = field_1FE = false;
-    field_1E4 = 0;
+    clashPair = 0;
     field_1FF = false;
     field_1C8 = 1.0f;
     field_1CC = 5.0f;
@@ -163,6 +167,36 @@ void ParadoxAI::Attach(Entity* attached)
         bars[i] = hud::CloneElement(hud::Find(kBars[i]), 0x821DC31Fu);
     state = 0;
     EnterState();
+}
+
+// @func 0x0005DBA0 ParadoxAI::StartPhaseThree
+void ParadoxAI::StartPhaseThree()
+{
+    phase = 3;
+    Entity* player = PlayerCharacter();
+    BodySync(player->GetComponent00());
+    phaseObjectCount = 0;
+    phaseObjects[0] = static_cast<ape::ApeRefCounted*>(FindSplineDefByName(0x829A7FC5u));
+    if (phaseObjects[0])
+        phaseObjectCount = 1;
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * 0.333f;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+    SetState(4);
+}
+
+// @func 0x0005BFD0 ParadoxAI::PlayClashPair
+void ParadoxAI::PlayClashPair()
+{
+    // NOTE: the clip names are not in the binary.
+    static const uint32_t kPlayerClips[4] = { 0xC7C116DAu, 0xC7C116DBu, 0xC7C116DCu, 0xC7C116DDu };
+    static const uint32_t kParadoxClips[4] = { 0xACDA2FD8u, 0xACDA2FD9u, 0xACDA2FDAu, 0xACDA2FDBu };
+    clashPair = (clashPair + ape::RandomInt(ape::g_gameRandom, 0, 2) + 1) % 4;
+    Entity* player = PlayerCharacter();
+    CharacterPlayClip(player->GetCharacterComponent(), kPlayerClips[clashPair]);
+    const uint32_t clip = kParadoxClips[clashPair];
+    if (CharacterPlayClip(characterComp, clip))
+        currentClip = clip;
 }
 
 } // namespace ai
