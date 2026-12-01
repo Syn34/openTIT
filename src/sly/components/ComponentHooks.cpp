@@ -1,6 +1,7 @@
 // openTIT - Component hooks (stubs).
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
@@ -100,7 +101,7 @@ entity::ComponentDesc* ParseBossGrizzComponentDescHook(ape::xml::XmlElement* roo
 // TODO(0x00250F40 / 0x000EDE30): weapon muzzle and projectile spawning live
 // with the skin component and the entity module.
 void SkinWeaponMuzzle(entity::EntityComponent*, ape::Matrix34&, uint32_t) {}
-uint32_t SkinActiveWeaponSlot(entity::EntityComponent*) { return 0; }
+uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin) { return skin ? static_cast<WeaponComponent*>(skin)->nextWeapon : 0; }
 entity::Entity* SpawnWeaponProjectile(float, entity::EntityDef*, entity::Entity*, const ape::Matrix34&,
                                       const ape::Vec3&, const ape::Matrix34&)
 {
@@ -166,6 +167,8 @@ void RadarRequestRefresh(entity::EntityComponent*) {}
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+// TODO(projectile entity word +0x190)
+bool ProjectileFinished(const entity::Entity*) { return false; }
 // TODO(component 0x25 state machine)
 int PlayerComponent25State(entity::Entity*) { return -1; }
 // TODO(entity class with type bit 45, word +0x1D4)

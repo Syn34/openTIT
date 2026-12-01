@@ -189,6 +189,8 @@ int PlayerComponent25State(entity::Entity* player);
 // Owners with entity type bit 45 keep the number of steps of their damage
 // sequence (+0x1D4).
 void OwnerSetStepCount(entity::Entity* owner, int32_t count);
+// A projectile entity is done (state word +0x190 == 2).
+bool ProjectileFinished(const entity::Entity* projectile);
 // -- binocucom -------------------------------------------------------------------------
 // The binocucom's target list (object 0x00F64C20 +0x48, its slot 15 fills
 // an array of 0x80-byte records: entity +0x08, "fully in view" +0x74) has

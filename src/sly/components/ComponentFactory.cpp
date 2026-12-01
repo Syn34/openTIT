@@ -2,6 +2,7 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/BallRoll.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/ComponentDescs2.h"
@@ -121,6 +122,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new SpeedBoostComponent(static_cast<SpeedBoostComponentDesc*>(desc));
     case kCompDesc_MonsterCloset:
         return new MonsterClosetComponent(static_cast<MonsterClosetComponentDesc*>(desc));
+    case kCompDesc_Weapon:
+        return new WeaponComponent(static_cast<WeaponComponentDesc*>(desc));
     case kCompDesc_Binocucom:
         return new BinocucomComponent(static_cast<BinocucomComponentDesc*>(desc));
     case kCompDesc_BallRoll:
