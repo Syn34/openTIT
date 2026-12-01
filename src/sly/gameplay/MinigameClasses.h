@@ -127,7 +127,10 @@ public:
     ape::ApeTArray<void*> field_E8;    // +0xE8
 };
 
-// The penguin montage (vtable 0x00B20C30, constructor 0x0041F1FC).
+class PenguinMinigame;
+
+// The penguin montage (vtable 0x00B20C30, constructor 0x0041F1FC): runs
+// rounds of the penguin games one after another.
 class PenguinMontageMinigame : public Minigame {
 public:
     // The montage's description; it starts with the director script name.
@@ -140,15 +143,27 @@ public:
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
     void SetHudHidden(bool hidden) override;
+    // Slot 21 (0x0041FB9C): gives the player back, ends and deletes every
+    // round's games and brings the second health meter back.
+    void Slot21() override;
+
+    // One round (0x34 bytes): its candidate entries and the games built for it.
+    struct Round {
+        ape::ApeTArray<uint32_t> entries;          // +0x00 NOTE: element type not decoded
+        ape::ApeTArray<PenguinMinigame*> games;    // +0x14
+    };
+
     const Desc* desc = nullptr;        // +0x38
     uint32_t field_3C = 0;             // +0x3C
     bool field_40 = false;             // +0x40 top bit of a flag word
     uint8_t field_41 = 0;              // +0x41
     uint8_t field_42 = 0;              // +0x42
     uint32_t field_44 = 0;             // +0x44
-    ape::ApeTArray<void*> field_48;    // +0x48
-    uint32_t field_60 = 0;             // +0x60
-    uint32_t field_64 = 0;             // +0x64
+    ape::ApeTArray<Round*> rounds;     // +0x48
+    hud::HudObject* lifePopup = nullptr;   // +0x5C
+    PenguinMinigame* current = nullptr;    // +0x60 game being played (owned by its round)
+    // +0x64: a game the montage owns. NOTE: when it is built is not known.
+    PenguinMinigame* field_64 = nullptr;
     uint32_t field_70 = 0;             // +0x70
 };
 

@@ -722,3 +722,50 @@ void PenguinSlingshotMinigame::Slot21()
 
 } // namespace gameplay
 } // namespace sly
+
+#include "sly/game/hud/HudMeter.h"
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x0041FB9C PenguinMontageMinigame::Slot21
+void PenguinMontageMinigame::Slot21()
+{
+    if (entity::Entity* player = GetGame()->PlayerCharacter()) {
+        player->SetVisible(true, true, true, true);
+        SetTargeting(player, true);
+        player->SetActive(false);
+        player->Release(false);
+        SetBody(player, true);
+        SetTargeting(player, true);
+    }
+    auto* meter = static_cast<hud::HudMeter*>(hud::Hud().meterB);
+    if (meter) {
+        meter->SetEnabled(true, false);
+        meter->SetActive(true);
+        meter->Refresh();
+        meter->Show();
+    }
+    for (Round* round : rounds) {
+        while (round->games.Count() != 0) {
+            PenguinMinigame* game = round->games[0];
+            game->Slot21();
+            delete game;
+            round->games.RemoveAt(0);
+        }
+        delete round;
+    }
+    if (current)
+        current->Slot21();
+    delete field_64;
+    field_64 = nullptr;
+    current = nullptr;
+    rounds.Clear();
+    if (lifePopup)
+        lifePopup->SetEnabled(false, false);
+    if (meter)
+        meter->Show();
+}
+
+} // namespace gameplay
+} // namespace sly
