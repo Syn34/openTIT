@@ -5,6 +5,9 @@
 #include "ape/core/ApeString.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/game/WorldInterface.h"
+#include "sly/entity/Entity.h"
 
 #include <cmath>
 
@@ -141,6 +144,70 @@ void SentryAI::OnProxyPointReached()
         PlayClip(ape::HashNameNoCase(anim));
     }
     AIController::OnProxyPointReached();
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x0003C650 SentryAI::OnScriptCommand
+void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
+{
+    (void)value;
+    constexpr uint32_t kCmd_Alert = 0x7BF02FB1u;
+    constexpr uint32_t kCmd_PlayClip = 0x2D1F6F46u;
+    constexpr uint32_t kCmd_IdleA = 0x002237D4u;
+    constexpr uint32_t kCmd_IdleB = 0x9EA78345u;
+    constexpr uint32_t kCmd_GoToPoint = 0xA4244B56u;
+    constexpr uint32_t kCmd_Stop = 0x8FE13130u;
+    constexpr uint32_t kEvent_Alerted = 0xD3BF0271u;   // NOTE: name unknown
+
+    entity->SetActive(false);
+    switch (command) {
+    case kCmd_Alert:
+        if (arg1)
+            field_144 = arg1;
+        alertReceiver = entity::FindEntity(arg2);
+        SendGameEvent(entity, alertReceiver, kEvent_Alerted, 0, true);
+        field_1C = 2;
+        SetState(2);
+        break;
+    case kCmd_PlayClip:
+        SetState(0);
+        if (CharacterPlayClip(characterComp, arg1))
+            currentClip = arg1;
+        break;
+    case kCmd_IdleA:
+    case kCmd_IdleB:
+        if (arg1)
+            idleClip = arg1;
+        field_1C = 0;
+        SetState(0);
+        break;
+    case kCmd_GoToPoint: {
+        if (arg1)
+            field_144 = arg1;
+        const AIProxyPointTable* points = GetAIProxyPointTable();
+        const AIProxyPoint* point = points ? points->Find(arg2) : nullptr;
+        flags0 &= static_cast<uint8_t>(~0x14u);
+        field_1C = 1;
+        if (point)
+            homePosition = InstancePosition(point->object);
+        proxyPoint = const_cast<AIProxyPoint*>(point);
+        SetState(1);
+        break;
+    }
+    case kCmd_Stop:
+        CharacterPauseAnimLayer(entity->GetCharacterComponent(), 0);
+        ChooseState();
+        break;
+    default:
+        break;
+    }
 }
 
 } // namespace ai

@@ -396,6 +396,12 @@ public:
     void ExitState() override;
     void OnProxyPointReached() override;
     void UpdateMovement(float dt) override;
+    // Slot 41: the entity is woken (slot 44 with false) and the command
+    // picks the state: 0x7BF02FB1 alert `arg2`'s entity (state 2),
+    // 0x2D1F6F46 play clip `arg1` in state 0, 0x002237D4/0x9EA78345 idle
+    // (state 0, clip `arg1`), 0xA4244B56 go to proxy point `arg2` (state 1),
+    // 0x8FE13130 stop the animation and choose a state (0x0003C650).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
 
     Entity* alertReceiver = nullptr;  // +0x138 told when the sentry is hit
     uint8_t settled = 0;              // +0x13C
