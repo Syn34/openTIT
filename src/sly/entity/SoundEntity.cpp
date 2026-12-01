@@ -1,5 +1,6 @@
 // openTIT - Placed sound emitters (see SoundEntity.h).
 #include "sly/entity/SoundEntity.h"
+#include "sly/game/AudioVoices.h"
 
 #include "sly/entity/GameEntityHooks.h"
 
@@ -18,7 +19,7 @@ SoundEntity::~SoundEntity()
 audio::VoiceId SoundEntity::Play()
 {
     audio::StopVoice(voice, true);
-    voice = PlayEntitySound(sound, attached ? nullptr : &transform.translation, attached ? &attachment : nullptr);
+    voice = PlayEntitySound(sound, nonPositional ? nullptr : &transform.translation, nonPositional ? &volume : nullptr);
     return voice;
 }
 
@@ -34,17 +35,17 @@ bool SoundEntity::OnStateEvent(EntityStateEvent& event)
     switch (event.state) {
     case 0:
         if (autoPlay && audio::SoundNameHasDef(sound))
-            voice = PlayEntitySound(sound, attached ? nullptr : &transform.translation,
-                                    attached ? &attachment : nullptr);
+            voice = PlayEntitySound(sound, nonPositional ? nullptr : &transform.translation,
+                                    nonPositional ? &volume : nullptr);
         break;
     case 1:
         if (event.arg == 0 && EntityGetState(this, 0) == 0)
-            ReleaseVoiceLoop(voice);
+            audio::SetVoiceHeld(voice, true);
         break;
     case 2:
         if (EntityGetState(this, 0) == 0 && audio::IsVoiceValid(voice)) {
             audio::SoundParams params;
-            if (!GetVoiceParams(voice, params))
+            if (!audio::UpdateVoiceParams(voice, &params))
                 event.finished = true;
             audio::SetRequestBusA(params, nullptr);
             audio::SetRequestBusB(params, nullptr);

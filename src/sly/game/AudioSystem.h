@@ -17,6 +17,10 @@ namespace audio {
 // Backend abstraction (989snd / MultiStream / cellAudio on PS3)
 // ---------------------------------------------------------------------------
 using SoundHandle = uint32_t;   // library voice handle, 0 = none
+struct LibraryVoiceParams;
+// Entity a sound is bound to (sound volume triggers and attenuators; ref
+// counted through the entity's use count +0xB2 and Release, slot 10).
+class AudioBus;
 
 class AudioBackend {
 public:
@@ -57,6 +61,67 @@ public:
     virtual bool SubVoiceStarted(uint32_t subVoice) { (void)subVoice; return true; }
     // Length of a library voice's sound in seconds.
     virtual float SubVoiceDuration(uint32_t subVoice) { (void)subVoice; return 0.0f; }
+    // Starts sound 'soundIndex' of a loaded library bank; returns the voice
+    // handle, 0 when nothing could be played.
+    virtual SoundHandle PlaySound(uint32_t bank, int soundIndex, const LibraryVoiceParams& params)
+    {
+        (void)bank; (void)soundIndex; (void)params;
+        return 0;
+    }
+    // Applies the changed values of 'params' to a playing voice.
+    virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
+    // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
+    virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
+};
+
+// Playback parameters handed to the sound library when a voice starts or
+// changes (a 0xDC-byte block on the console; its first word holds the size).
+// Only the values whose bit is set in 'changed' (and, for the filters and
+// sends, in 'mixChanged') are applied.
+enum LibraryParamBits : uint32_t {
+    kLib_Pitch      = 0x00000001,
+    kLib_Volume     = 0x00000004,
+    kLib_Azimuth    = 0x00000008,
+    kLib_Spread     = 0x00000010,
+    kLib_Mix        = 0x00000020,   // see mixChanged
+    kLib_Register0  = 0x00010000,   // << n for register n (0..3)
+    kLib_Options    = 0x00100000,
+};
+constexpr uint32_t kLibOption_Hold = 0x2;
+enum LibraryMixBits : uint32_t {
+    kLibMix_Filter0    = 0x002,     // the distance / zone low-pass
+    kLibMix_Filter1    = 0x004,
+    kLibMix_Filter2    = 0x008,
+    kLibMix_SendLevels = 0x020,
+    kLibMix_SendBuses  = 0x040,
+    kLibMix_DryA       = 0x080,
+    kLibMix_DryB       = 0x200,
+};
+enum LibraryFilterType : int32_t {
+    kLibFilter_None     = 0,
+    kLibFilter_LowPass  = 1,
+    kLibFilter_HighPass = 2,
+};
+struct LibraryFilter {
+    int32_t type = kLibFilter_None;
+    float mix = 0.0f;           // NOTE: 1.0 for the speaker filters, left 0 for filter 0
+    float cutoff = 0.0f;        // Hz
+    float resonance = 0.0f;
+};
+struct LibraryVoiceParams {
+    uint32_t changed = 0;       // +0x04 LibraryParamBits
+    uint32_t options = 0;       // +0x08 kLibOption_Hold for held voices
+    float volume = 0.0f;        // +0x10
+    float azimuth = 0.0f;       // +0x14 degrees around the listener
+    float spread = 0.0f;        // +0x18 degrees (360: all around)
+    float pitch = 0.0f;         // +0x1C
+    int8_t registers[4] = {};   // +0x24 sound script registers
+    uint32_t mixChanged = 0;    // +0x28 LibraryMixBits
+    LibraryFilter filters[3];   // +0x3C
+    float sendLevel[3] = {};    // +0x78 reverb send levels
+    int32_t sendBus[3] = {};    // +0x84
+    float dryLevelA = 0.0f;     // +0x90
+    float dryLevelB = 0.0f;     // +0xA4
 };
 
 AudioBackend& Backend();
@@ -77,11 +142,28 @@ SoundCategory CategoryFromHash(uint32_t nameHash);
 
 // A sound as described by the loaded sound banks. Only the fields used by
 // the front end are modelled.
+struct SoundBankDefs;
 struct SoundDef {
     uint32_t nameHash = 0;      // +0x00
-    int32_t variantCount = 0;   // +0x58 > 0 for multi-part (queued) sounds
+    const SoundBankDefs* bank = nullptr; // +0x04 bank holding the sound
+    // Distance model: full volume up to minDistance, silent at maxDistance;
+    // the curves are 1 - t^exponent over the normalised distance t.
+    float minDistance = 0.0f;   // +0x08
+    float maxDistance = 1.0f;   // +0x0C
+    float dryExponent = 1.0f;   // +0x10
+    float wetRange = 1.0f;      // +0x14 part of the range over which the reverb send fades
+    float wetExponent = 1.0f;   // +0x18
+    float minLowPass = 23999.0f; // +0x1C low-pass cut-off at maxDistance (Hz)
+    float lowPassExponent = 1.0f; // +0x20
+    float distanceStep = 0.0f;  // +0x24 > 0: register 1 follows distance / distanceStep
+    float cullDistance = 0.0f;  // +0x28 beyond it the voice is not played / stopped
+    bool zoned = false;         // +0x50 volume scaled by the sound volume it sits in
+    int16_t soundIndex = 0;     // +0x54 index in the library bank
+    int32_t variantCount = 0;   // +0x58 > 0 for multi-part (queued) sounds. NOTE: also
+                                // raised to the library's stream count by the audio update
     int32_t priority = 0;       // +0x5C
-    SoundCategory category = kCategory_Sfx; // +0x64
+    bool persistent = false;    // +0x60 kept (silenced) out of range instead of culled
+    SoundCategory category = kCategory_Sfx; // +0x64 voice group (0..2, 0x1E speaker)
 };
 
 // Reference-counted handle to a SoundDef (0x18-byte bucket objects kept in a
@@ -134,20 +216,50 @@ bool SoundNameHasVariants(SoundName* const* name);
 // ---------------------------------------------------------------------------
 using VoiceId = uint32_t;
 
+// Mix of a voice as computed by the front end (0x39 bytes on the console).
+// Each voice keeps the values last sent to the library and the wanted ones.
+struct VoiceMix {
+    float volume = 1.0f;        // [0] requestedVolume * emitterVolume * zoneVolume
+    float requestedVolume = 1.0f; // [1]
+    float emitterVolume = 1.0f; // [2] weight of the sound volume the sound sits in
+    float zoneVolume = 1.0f;    // [3] occlusion by the listener's sound zone
+    float dryGain = 1.0f;       // [4] distance falloff of the direct sound
+    float wetGain = 1.0f;       // [5] distance falloff of the reverb sends
+    float lowPass = 23999.0f;   // [6] min(distanceLowPass, zoneLowPass)
+    float distanceLowPass = 23999.0f; // [7]
+    float zoneLowPass = 23999.0f; // [8]
+    float dopplerPitch = 0.0f;  // [9]
+    float distance = 0.0f;      // [10] to the listener
+    float azimuth = 0.0f;       // [11] whole degrees, 0..359
+    float elevation = 0.0f;     // [12] whole degrees, -90..90
+    float spread = 0.0f;        // [13] used when spreadOverride is set
+    bool spreadOverride = false; // [14]
+};
+
 struct Voice {
+    // Back to the state of a free pool record.
+    void Reset();
+
     SoundHandle handle = 0;     // +0x10 library handle
     SoundDef* def = nullptr;    // +0x14
-    bool countedInCategory = false; // +0x1C
-    float volume = 1.0f;        // +0x5C effective volume (requested * def * scale)
-    float requestedVolume = 1.0f; // +0x60
-    float defVolume = 1.0f;     // +0x64 NOTE: set when the voice starts (0x00444610, not ported)
-    float volumeScale = 1.0f;   // +0x68 NOTE: idem
-    uint32_t field_90 = 0;      // NOTE: passed with the position, meaning unknown
-    bool positional = false;    // +0x94 the voice follows a world position
+    AudioBus* emitter = nullptr; // +0x18 sound volume scaling it (not referenced)
+    bool countedInCategory = false; // +0x1C 3D voice, counted in its update group
+    bool culled = false;        // +0x1D persistent voice silenced out of range
+    bool doppler = false;       // +0x1E
+    VoiceMix sent;              // +0x20 mix last given to the library
+    VoiceMix wanted;            // +0x5C
+    AudioBus* attenuator = nullptr; // +0x98 (not referenced)
+    float zoneVolume[2] = { 1.0f, 1.0f };        // +0x9C NOTE: smoothed zone values
+    float zoneLowPass[2] = { 23999.0f, 23999.0f }; // +0xA4 (current, target)
+    uint32_t trackKey = 0;      // +0xAC key in the tracked-voice map (0 = none)
+    int32_t trackPriority = 0;  // +0xB0
+    int32_t counterIndex = 0;   // +0xB4 update group (index into the group counters)
+    SoundCategory group = kCategory_Sfx; // +0xB8
+    bool held = false;          // +0xBC kept out of its exclusivity group (see kPlay_Hold)
     float position[3] = {};     // +0xC0
     bool positionDirty = false; // +0xD0 the position changed since the last update
-    uint32_t trackKey = 0;      // +0xAC key in the tracked-voice map (0 = none)
-    int32_t counterIndex = 0;   // +0xB4 index into the per-category counters
+    float velocity[3] = {};     // +0xE0
+    bool velocityDirty = false; // +0xF0
 };
 
 class VoicePool {
@@ -155,6 +267,7 @@ public:
     explicit VoicePool(int capacity = 0) { Resize(capacity); }
     void Resize(int capacity);
     VoiceId Add(const Voice& voice);
+    bool Full() const;
     void Remove(VoiceId id);
     Voice* Find(VoiceId id);
     // Iteration in insertion order.
@@ -191,8 +304,9 @@ void StopTrackedVoice(uint32_t key);
 // Sound script registers of a voice / of the library.
 void SetVoiceRegister(VoiceId id, int reg, int8_t value);
 void SetGlobalRegister(int reg, int8_t value);
-// Moves a positional voice and sets its volume. False when audio is off.
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, uint32_t field_90);
+// Moves a positional voice and sets its volume and spread angle (degrees).
+// False when audio is off.
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread);
 // Highest output level of the library voices of a sound (0 if none).
 float VoiceLevel(VoiceId id);
 
@@ -220,6 +334,9 @@ const char* SoundRequestDebugString(const SoundRequest* request);
 // Pausing: everything (e.g. the pause menu) and individual pause groups.
 void SetPauseAll(bool paused);
 bool IsPauseAll();
+// SetPauseAll was called since the last audio update (0x00F65B88).
+bool PauseJustChanged();
+void ClearPauseChanged();
 void PauseGroups(uint32_t mask);
 void ResumeGroups(uint32_t mask);
 // Number of output channels of the speaker layout (2, 6 or 8).
@@ -248,7 +365,14 @@ void StopMusic(bool release);
 
 // Per-category live voice counters (0x010B00E0).
 int32_t CategoryVoiceCount(int index);
-void TrackVoice(uint32_t key, VoiceId id);
+// Tracked voices: the voice of each exclusivity group (0x010AFEF8).
+void TrackVoice(uint32_t key, VoiceId id, int32_t priority = 0);
+bool FindTrackedVoice(uint32_t key, VoiceId* id, int32_t* priority);
+void ForgetTrackedVoice(uint32_t key, VoiceId id);
+// Update groups of the 3D voices (their parameters are refreshed one group
+// per frame): joins the least busy of the first 'groups' counters.
+int JoinLeastBusyCounter(int groups);
+void LeaveCounter(int index);
 // Voice registered under 'key' (0 when none).
 VoiceId TrackedVoiceId(uint32_t key);
 
@@ -320,25 +444,31 @@ float MixParamValue(int index);
 // Sound requests: queued sounds waiting for a voice (priority ordered) and
 // sounds currently playing. 64 request records are pooled.
 // ---------------------------------------------------------------------------
-class AudioBus;   // engine object referenced by requests (ref counted)
+// Playback flags of SoundParams::flags.
+enum SoundPlayFlags : uint32_t {
+    // The voice stays out of its exclusivity group and carries library option
+    // 2 until released (SetVoiceHeld). NOTE: the meaning of the library
+    // option is not known; entity sound emitters set it to let a loop end.
+    kPlay_Hold       = 0x00000001,
+    kPlay_Positional = 0x00000002,  // 3D sound at 'position'
+    kPlay_Volume     = 0x00000004,  // 'volume' is set
+    kPlay_Doppler    = 0x00000008,  // pitch follows 'velocity'
+    kPlay_Register0  = 0x00010000,  // << n: registers[n] is set
+};
 
 // Playback parameters copied into a request (0x44 bytes on the console).
 struct SoundParams {
-    uint32_t field_00 = 0;
-    uint32_t field_04 = 0;
-    uint32_t field_08 = 0;
-    uint32_t field_10 = 0;
-    uint32_t field_14 = 0;
-    uint32_t field_18 = 0;
-    uint32_t field_20 = 0;
-    uint32_t field_24 = 0;
-    uint32_t field_28 = 0;
-    uint8_t field_2C[4] = {};
-    uint32_t field_30 = 0;
-    uint32_t field_34 = 0;
-    uint32_t field_38 = 0;
-    AudioBus* busA = nullptr;   // +0x3C
-    AudioBus* busB = nullptr;   // +0x40
+    float position[3] = {};     // +0x00
+    float velocity[3] = {};     // +0x10
+    float volume = 1.0f;        // +0x20
+    uint32_t field_24 = 0;      // +0x24 NOTE: non-zero keeps a positional sound 2D
+    float pitch = 0.0f;         // +0x28 overrides the doppler pitch when non-zero
+    int8_t registers[4] = {};   // +0x2C
+    uint32_t exclusiveGroup = 0; // +0x30 one voice per group (tracked-voice key)
+    int32_t exclusivePriority = 0; // +0x34
+    uint32_t flags = 0;         // +0x38 SoundPlayFlags
+    AudioBus* busA = nullptr;   // +0x3C sound volume (polled sound zone trigger)
+    AudioBus* busB = nullptr;   // +0x40 attenuator (entity with its own falloff)
 };
 
 struct SoundRequest {
@@ -350,8 +480,9 @@ struct SoundRequest {
     bool hasVoice = false;      // +0x61
     bool detached = false;      // +0x62
     bool queued = false;        // +0x63 linked into one of the lists
-    bool field_64 = false;
+    bool field_64 = false;      // +0x64 hand-over asked for while it could not happen
     bool field_65 = false;
+    bool field_66 = false;      // +0x66 NOTE: blocks the hand-over (writer not identified)
     void* owner = nullptr;      // +0x68
     int32_t refCount = 0;       // +0x6C
     int32_t field_70 = 0;
