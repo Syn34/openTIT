@@ -14,6 +14,7 @@
 #include "sly/entity/Entity.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeMem.h"
@@ -331,14 +332,12 @@ void InteractionComponent::SetContextualMarker(ape::world::ApeObj* templateObjec
     if (!owner)
         return;
     ape::ApeAnimScriptInstance* ownerScript = OwnerScript(owner);
-    ape::ApeAnimScriptVar* markerVar = nullptr;
+    ape::ApeAnimScriptObjectVar* markerVar = nullptr;
     if (ownerScript) {
         ape::ApeAnimScriptVar* var = ownerScript->FindVar(kVar_ContextualMarker);
         if (var && var->GetType() == ape::AnimScriptVarType::Object) {
-            if (ape::world::ApeObj* held = components::ScriptObjectVarSceneObject(var))
-                held->Release();
-            components::ScriptObjectVarSetSceneObject(var, nullptr);
-            markerVar = var;
+            markerVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
+            markerVar->SetSceneObject(nullptr);
         }
     }
 
@@ -366,9 +365,7 @@ void InteractionComponent::SetContextualMarker(ape::world::ApeObj* templateObjec
     }
 
     if (markerVar && ownerScript) {
-        if (marker)
-            marker->AddRef();
-        components::ScriptObjectVarSetSceneObject(markerVar, marker);
+        markerVar->SetSceneObject(marker);
         ForceScriptState(ownerScript, kState_MarkerReady);
     }
 }
@@ -379,12 +376,10 @@ void InteractionComponent::SetMarkerVisible(bool visible)
     ape::ApeAnimScriptInstance* ownerScript = OwnerScript(owner);
     if (!ownerScript)
         return;
-    // NOTE: the console resolves the variable to a scene object and calls its
-    // SetVisible (virtual slot 10); see ScriptObjectVarSceneObject.
     ape::ApeAnimScriptVar* var = ownerScript->FindVar(kVar_ContextualMarker);
     if (!var || var->GetType() != ape::AnimScriptVarType::Object)
         return;
-    if (ape::world::ApeObj* object = components::ScriptObjectVarSceneObject(var))
+    if (ape::world::ApeObj* object = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject())
         object->SetVisible(visible && !(interactFlags & kFlag_MarkerHidden), true);
 }
 

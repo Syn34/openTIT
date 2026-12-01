@@ -9,6 +9,8 @@
 // definition. Factories not ported yet are listed with their console address
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
+#include "sly/gameplay/DragonSequence.h"
+#include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHooks.h"
@@ -117,7 +119,7 @@ const DefClass kDefClasses[] = {
     {0xA5900924u, objects::CreateUpdateEnableTriggerDef},
     {0xA273E6E4u, nullptr},                              // 0x00245A30
     {0xA0C4F7BCu, objects::CreateDeathTriggerDef},
-    {0xB266AD6Cu, nullptr},                              // 0x00307A78
+    {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
     {0xAEF4C388u, nullptr},                              // "BreakableChain" 0x001A5AD8
     {0xA8F71270u, nullptr},                              // 0x0023FA28
@@ -137,7 +139,7 @@ const DefClass kDefClasses[] = {
     {0xDF511592u, CreateSoundActorB16678Def},
     {0x00227313u, nullptr},                              // "Item" 0x001F9BA0
     {0xFDC69C0Fu, nullptr},                              // 0x002183FC
-    {0xF8ADA400u, nullptr},                              // 0x002F8EE0
+    {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, nullptr},                              // 0x0001BFE0
     {0x03D1DEA1u, CreateChainDef},                       // "Chain"
     {0x0353CB09u, nullptr},                              // "Character" 0x0011E2B8

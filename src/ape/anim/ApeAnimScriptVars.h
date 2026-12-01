@@ -9,6 +9,8 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
 
+namespace ape::world { class ApeObj; }
+
 namespace ape::input { class ApeInputDevice; }
 
 namespace ape {
@@ -118,6 +120,12 @@ public:
     uint32_t GetDefHash() const { return m_defHash; }
     ApeRefCounted* GetObject() const { return m_object; }
     void SetObject(ApeRefCounted* object) { AssignRef(m_object, object); }
+    // The scene object (world object) the variable refers to. NOTE: on the
+    // console both kinds of object share the one pointer (+0x1C); the port
+    // keeps world objects (ape::world::ApeObj, counted through their own
+    // AddRef/Release) beside the engine reference.
+    world::ApeObj* GetSceneObject() const { return m_sceneObject; }
+    void SetSceneObject(world::ApeObj* object);
     // Takes over the referenced object and its names from `other`.
     void CopyReference(const ApeAnimScriptObjectVar& other);
     void SetNotifyObject(bool notify) { m_notifyObject = notify; }
@@ -128,6 +136,7 @@ private:
     uint32_t m_objectName = 0;      // "val" (hash) or int 0x38939B8F
     uint32_t m_defHash = 0;         // "def" (hash) or "defHash" (int)
     ApeRefCounted* m_object = nullptr;
+    world::ApeObj* m_sceneObject = nullptr;   // counted reference
     // NOTE: attribute 0x80B914A7 (default true). When set, the object is told
     // when the owning instance dies.
     bool m_notifyObject = true;

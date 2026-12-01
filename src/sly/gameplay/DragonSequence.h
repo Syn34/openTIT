@@ -67,7 +67,6 @@ public:
     // Primary slot 98 / +0x17C slot 5: contacts are ignored.
     void Interface17CSlot5(const void* event) override;
 
-    void* worldObject = nullptr;              // +0xA0 the entity's world object
     int32_t mode = 0;                         // +0x1B0 (1: the head models get states too)
     DragonPhase* currentPhase = nullptr;      // +0x1BC
     entity::EntityDef* projectileDef = nullptr;     // +0x1CC "ProjectilePhase%i_NumHeads%i"
@@ -414,10 +413,22 @@ public:
 };
 
 // The dragon definition (vtable 0x00B1D5C8); only the phases are modelled.
+// The dragon boss definition (vtable 0x00B1D5C8, 0x150 bytes; element
+// 0xF8ADA400): the actor definition plus the fight's phases (<Phase>
+// children, element 0x88B4A252).
 class DragonBossDef : public entity::ActorDef {
 public:
-    ape::ApeTArray<DragonPhase*> phases;   // +0x130
+    explicit DragonBossDef(const entity::ActorDefDesc& desc) : ActorDef(desc) {}
+    // Frees the phases.
+    ~DragonBossDef() override;
+    // TODO(0x002F7BC4 DragonBossDef::Spawn): needs the boss constructor 0x002F6578.
+
+    ape::ApeTArray<DragonPhase*> phases{0x20};   // +0x130
 };
+
+// Loader of the definition element (0x002F8EE0).
+entity::EntityDef* CreateDragonBossDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                       const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 // Hooks into the (unported) dragon entity / projectile code.
 // Head target entity: active flag (+0x1BC bit 31) and, when `placement` is
@@ -428,7 +439,7 @@ void DragonBodyDisable(void* body);
 // Head model virtual slot 32 (+0x80): plays a state.
 void DragonModelSetState(void* model, uint32_t state);
 // Sets an object variable of a script instance (reference counted).
-void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, void* object);
+void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object);
 
 } // namespace gameplay
 } // namespace sly
