@@ -149,7 +149,7 @@ const DefClass kDefClasses[] = {
     {0x002678F2u, nullptr},                              // 0x001BB6C4
     {0x109C1EFAu, CreateProjectileBDef},
     {0x0E5B671Du, nullptr},                              // 0x00203BE4
-    {0x04B6FABDu, nullptr},                              // 0x00167080
+    {0x04B6FABDu, CreateRigidPropDef},
     {0x044344C9u, CreateInteractivePropAUseDef},
     {0x2190D8D7u, CreateSoundActorB16B48Def},
     {0x201FA54Fu, CreateActorGroupDef},

@@ -149,7 +149,10 @@ struct ContactPointEvent {
     Body* bodies[2] = { nullptr, nullptr };
     ape::Vec3 position{ 0.0f, 0.0f, 0.0f, 0.0f };
     ape::Vec3 normal{ 0.0f, 1.0f, 0.0f, 0.0f };   // from body 1 towards body 0
-    float separatingVelocity = 0.0f;
+    float separatingVelocity = 0.0f;   // relative velocity along the normal (negative: approaching)
+    // The two bodies were not touching in the previous step
+    // (hkpContactPointAddedEvent on the console).
+    bool firstContact = false;
     // A listener disabled the contact: the bodies are not pushed apart.
     bool disabled = false;
 };
@@ -234,6 +237,11 @@ public:
     void SetGravityFactor(float value) { m_gravityFactor = value; }
     uint8_t QualityType() const { return m_qualityType; }
     void SetQualityType(uint8_t value) { m_qualityType = value; }
+    // Speed limits applied every step (hkpMotion's hkUFloat8 limits).
+    float MaxLinearVelocity() const { return m_maxLinearVelocity; }
+    void SetMaxLinearVelocity(float value) { m_maxLinearVelocity = value; }
+    float MaxAngularVelocity() const { return m_maxAngularVelocity; }
+    void SetMaxAngularVelocity(float value) { m_maxAngularVelocity = value; }
 
     // Centre of mass in world space (the shape centre).
     ape::Vec3 CenterOfMass() const;
@@ -248,9 +256,8 @@ public:
     void RemoveEntityListener(const void* key);
     void FireContact(ContactPointEvent& event);
 
-    // Opaque per-body words the game sets but this world does not use
-    // (Havok fields +0x19A and +0xA6 of hkpRigidBody).
-    float field_19A = 0.0f;
+    // Opaque per-body word the game sets but this world does not use
+    // (Havok field +0xA6 of hkpRigidBody).
     uint16_t field_A6 = 0;
 
 private:
@@ -261,6 +268,8 @@ private:
     MotionType m_motionType;
     float m_mass, m_friction, m_restitution, m_linearDamping, m_angularDamping, m_gravityFactor;
     uint8_t m_qualityType;
+    float m_maxLinearVelocity = 200.0f;
+    float m_maxAngularVelocity = 200.0f;
     bool m_active = true;
     float m_sleepTime = 0.0f;
     std::vector<std::pair<const void*, std::unique_ptr<ContactListener>>> m_contactListeners;
@@ -385,12 +394,14 @@ public:
 
 private:
     friend class Phantom;
-    void ResolveContact(Body& a, Body& b);
+    // Returns true when the bodies touch.
+    bool ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching);
 
     std::vector<Body*> m_bodies;
     std::vector<Phantom*> m_phantoms;
     std::vector<std::unique_ptr<Action>> m_actions;
     std::vector<Body*> m_namedBodies;
+    std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
     float m_gravity = -9.81f;
     uint32_t m_lastGroup = 0;
     uint32_t m_layerMask[32];

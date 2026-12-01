@@ -41,7 +41,14 @@ constexpr float kFallbackRadius = 0.5f;
 class EntityContactAdapter : public physics::ContactListener {
 public:
     explicit EntityContactAdapter(EntityInterface17C* target) : m_target(target) {}
-    void ContactPointAdded(physics::ContactPointEvent& event) override { m_target->OnStep(&event); }
+    void ContactPointAdded(physics::ContactPointEvent& event) override
+    {
+        // A new contact first goes to slot 5 (contactPointAddedCallback).
+        if (event.firstContact)
+            m_target->Interface17CSlot5(&event);
+        if (!event.disabled)
+            m_target->OnStep(&event);
+    }
 
 private:
     EntityInterface17C* m_target;
@@ -433,6 +440,18 @@ void* ContactEventBody(const void* event, int index)
     return e && (index == 0 || index == 1) ? e->bodies[index] : nullptr;
 }
 
+ape::Vec3 ContactEventNormal(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e ? e->normal : ape::Vec3{ 0.0f, 1.0f, 0.0f, 0.0f };
+}
+
+float ContactEventProjectedVelocity(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e ? e->separatingVelocity : 0.0f;
+}
+
 void ContactEventDisable(const void* event)
 {
     if (event)
@@ -488,6 +507,48 @@ void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const ch
     return body;
 }
 
+void* RigidBodyClone(void* templateBody, const char* name)
+{
+    physics::Body* source = ToBody(templateBody);
+    return source ? CloneNamed(*source, name) : nullptr;
+}
+
+void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, float restitution)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* body = world.FindNamedBody(bodyName);
+    if (body) {
+        if (body->GetWorld())
+            body->GetWorld()->Remove(body);
+        body->AddReference();
+    } else {
+        // NOTE: no level physics data on the PC; a stand-in shape.
+        physics::BodyInfo info;
+        info.shape = physics::Shape::MakeSphere(kFallbackRadius);
+        body = new physics::Body(info);
+        body->SetName(bodyName);
+    }
+    if (mass >= 0.0f && body->IsDynamic()) {
+        if (mass == 0.0f)
+            body->SetMotionType(physics::MotionType::Fixed);
+        else
+            body->SetMass(mass);
+    }
+    if (friction >= 0.0f)
+        body->SetFriction(friction);
+    if (restitution >= 0.0f)
+        body->SetRestitution(restitution);
+    uint32_t layer = 4;
+    if (body->IsStatic())
+        layer = 2;
+    else if (body->IsKeyframed())
+        layer = 3;
+    body->SetMaxAngularVelocity(5.0f);
+    body->SetMaxLinearVelocity(100.0f);
+    body->SetFilterInfo(layer);
+    return body;
+}
+
 void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 {
     if (physics::Body* b = ToBody(body))
@@ -497,7 +558,7 @@ void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 void RigidBodySetHalf19A(void* body, float value)
 {
     if (physics::Body* b = ToBody(body))
-        b->field_19A = value;
+        b->SetMaxLinearVelocity(value);
 }
 
 void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value)

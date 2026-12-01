@@ -35,9 +35,22 @@ void* PhysicalEntityCreateBody(void* templateBody, const char* name);
 void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const char* name);
 // hkpRigidBody::setAngularVelocity (motion slot 0x48 after activation 0x0091A4C8).
 void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity);
-// The hkHalf at +0x19A of a rigid body (0x007EE08C). NOTE: its meaning is
-// not known; physical definitions with a non-negative field_E0 set it.
+// The hkUFloat8 at +0x19A of a rigid body (0x007EE08C): its maximum linear
+// velocity (+0x19B is the maximum angular velocity); physical definitions
+// with a non-negative field_E0 set it.
 void RigidBodySetHalf19A(void* body, float value);
+// A new body with the construction info of `templateBody` (hkpRigidBody::
+// getCinfo 0x0091D208, hkpRigidBody 0x0091E100 on the Havok heap) named
+// `name` (0x007CE950); not in a world.
+void* RigidBodyClone(void* templateBody, const char* name);
+// The template body of a rigid prop definition (inline in 0x001664C8): the
+// named body of the level's physics data (0x0034654C), taken out of the
+// world; a non-negative mass is applied to dynamic bodies (0 makes them
+// fixed, 0x0091D470 / 0x0091D618), non-negative friction (+0x8C) and
+// restitution (+0x90) replace the body's; collision layer 2 for fixed, 3
+// for keyframed, 4 for other bodies; speed limits 100 (linear) and 5
+// (angular).
+void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, float restitution);
 // hkpWorldObject::setProperty (0x0093FE00).
 void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value);
 // One of the two body actions of physical entities (0x1C bytes, 0x008FFEA0
@@ -180,6 +193,11 @@ void* CollidableOwnerBody(const void* collidable);
 // 0x009155FC when +0x20 is not set) and disabling the contact (flag 8 in
 // byte +0x0F of the contact properties at +0x18).
 void* ContactEventBody(const void* event, int index);
+// Contact normal (pointing from body 1 to body 0; hkContactPoint normal at
+// +0x10 of the point) and the bodies' relative velocity along it (negative
+// while they approach; hkpContactPointAddedEvent +0x1C).
+ape::Vec3 ContactEventNormal(const void* event);
+float ContactEventProjectedVelocity(const void* event);
 void ContactEventDisable(const void* event);
 // Game user properties of a body (hkpProperty list +0x7C/+0x80): the owner
 // type ("OwnerType", 0xA734004D; "Entity" = 0x7A30D7E3) and the owner
@@ -187,6 +205,8 @@ void ContactEventDisable(const void* event);
 uint32_t RigidBodyOwnerType(void* body);
 void* RigidBodyOwner(void* body);
 constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;
+constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
+constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
 // hkReferencedObject::removeReference (0x007D4EA8).
 void HavokRelease(void* object);
 
