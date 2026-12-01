@@ -50,9 +50,11 @@ struct EntityHitRecord {
         uint32_t field_4C;
     };
     struct Collision {                   // category 0
-        uint32_t field_20;
+        // +0x20 contact normal, pointing from the receiver's body to the other one.
+        float normalX;
         float normalUp;                  // +0x24 up component of the contact normal
-        uint32_t field_28[2];
+        float normalZ;                   // +0x28
+        uint32_t field_2C;
         float speed;                     // +0x30 compared with the actor's threshold
         const void* otherCollidable;     // +0x34 Havok collidable of the other body
     };

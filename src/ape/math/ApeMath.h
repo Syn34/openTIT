@@ -48,6 +48,9 @@ float FastSin(float radians);
 
 // -- Vec3 ------------------------------------------------------------------
 void  Vec3Copy(Vec3& out, const Vec3& v);
+void  Vec3Assign(Vec3& out, const Vec3& v);
+// x, y, z of v with the fourth lane cleared.
+void  Vec3AssignClearW(Vec3& out, const Vec3& v);
 void  Vec3Add(Vec3& out, const Vec3& a, const Vec3& b);
 void  Vec3Sub(Vec3& out, const Vec3& a, const Vec3& b);
 void  Vec3Scale(Vec3& out, const Vec3& v, float s);

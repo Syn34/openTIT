@@ -7,6 +7,11 @@
 #include "sly/objects/ObjectsHooks.h"
 #include "sly/objects/Trigger.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeObj.h"
 
 #include <cstring>
 
@@ -16,11 +21,91 @@ namespace entity {
 namespace {
 
 constexpr uint32_t kDefFlag_Disabled = 0x80000000u;   // EntityDef::flags bit 31: never spawned
+constexpr uint32_t kUserTag_Entity = 0x02235C33u;      // HashNameNoCase("pEntity")
 
-// Entities for the geometry instances that name a definition (0x000D46F8).
-// TODO(0x000D46F8 / 0x000D4270): the per-instance spawn builds its placement
-// with an inlined constructor not decoded yet; nothing is spawned.
-void SpawnGeometryEntities() {}
+// Spawns the entity `def` describes for a placed level object (0x000D4270).
+// An object whose geometry is the "STATIC_" variant of its name (the name
+// after its five-character prefix) is only hidden, unless the definition
+// asks for entities anyway (kDefFlag_Desc2); an object that already belongs
+// to an entity is left alone. Otherwise the object is placed with its
+// normalised world transform and its scale, through the level's placement
+// of the same name when there is one.
+// @func 0x000D4270 SpawnObjectEntity
+void SpawnObjectEntity(ape::world::ApeObj* object, EntityDef* def)
+{
+    const char* objectName = object->GetName();
+    const char* baseName = std::strlen(objectName) >= 5 ? objectName + 5 : "";
+    const uint32_t staticName = ape::HashNameNoCase(ape::TempFormat("STATIC_%s", baseName));
+    if (object->GetDef()->GetNameHash() == staticName && !def->HasFlag(EntityDef::kDefFlag_Desc2)) {
+        object->SetVisible(false, true);
+        return;
+    }
+    if (reinterpret_cast<uintptr_t>(object->field_114) == kUserTag_Entity && object->field_118)
+        return;   // NOTE: the console only asks for the object's name here when the entity is not attached
+
+    ape::Matrix34 transform;
+    ape::Matrix34NormalizeAxes(transform, object->GetWorld());
+    EntityPlacement fresh(object->GetName(), def, object, transform, object->GetScale(), true, false, 0);
+    EntityPlacement* placement = &fresh;
+    if (EntityPlacement* registered = FindEntityPlacement(object->GetNameHash())) {
+        registered->sourceObject = object;
+        registered->transform = transform;
+        registered->field_60 = object->GetScale();
+        registered->def = def;
+        placement = registered;
+    }
+    def->Spawn(placement);
+}
+
+// Definition objects that place entities: placed copies of the definition's
+// geometry (or spline) whose name differs from the definition's own, unless
+// the definition spawns from the master too (kDefFlag_Desc2).
+bool ObjectSpawnsEntity(const ape::world::ApeObj* object, const ape::world::ApeDef* key, const EntityDef* def)
+{
+    return object->GetDef() == key &&
+           (key->GetNameHash() != object->GetNameHash() || def->HasFlag(EntityDef::kDefFlag_Desc2));
+}
+
+// Entities for the level objects that carry a definition (0x000D46F8):
+// definitions modelled on a spline spawn from their template object, then
+// every geometry instance spawns the first definition of its geometry.
+// @func 0x000D46F8 SpawnGeometryEntities
+void SpawnGeometryEntities()
+{
+    const std::vector<EntityDef*> defs = SortedEntityDefs();
+    // The geometry (or spline) that identifies a definition's objects.
+    auto keyOf = [](const EntityDef* def, bool splinesOnly) -> ape::world::ApeDef* {
+        if (def->geomDef)
+            return def->geomDef;
+        if (!def->templateObject)
+            return nullptr;
+        ape::world::ApeDef* templateDef = def->templateObject->GetDef();
+        if (templateDef && splinesOnly && templateDef->GetType() != ape::world::kObjType_SplineDef)
+            return nullptr;
+        return templateDef;
+    };
+    for (EntityDef* def : defs) {
+        if (!def || (def->flags & kDefFlag_Disabled))
+            continue;
+        ape::world::ApeDef* key = keyOf(def, true);
+        if (key && def->templateObject && ObjectSpawnsEntity(def->templateObject, key, def))
+            SpawnObjectEntity(def->templateObject, def);
+    }
+
+    auto& geoms = ape::ApeTListAllocator<ape::world::ApeGeomInstance>::GetAllocator();
+    for (ape::ApeFreeList::Node* node = geoms.First(); node; node = node->next) {
+        auto* geom = static_cast<ape::world::ApeGeomInstance*>(ape::ApeFreeList::NodeData(node));
+        for (EntityDef* def : defs) {
+            if (!def || (def->flags & kDefFlag_Disabled))
+                continue;
+            ape::world::ApeDef* key = keyOf(def, false);
+            if (key && ObjectSpawnsEntity(geom, key, def)) {
+                SpawnObjectEntity(geom, def);
+                break;
+            }
+        }
+    }
+}
 
 // Rope entities for the "Rope_" splines (0x000D06B0).
 // TODO(0x000D06B0 SpawnRopes)

@@ -104,8 +104,18 @@ public:
     ape::Vec3 RandomWanderPoint();
     bool FindPerch();
 
+    // Slot 6: the transform goes to the entity only while the critter
+    // moved within the last second; avoidance first (when the settings ask
+    // for it), and a rigid body that is not driven by the body component
+    // is moved along (0x00023B00).
+    void ApplyTransform(float dt) override;
+    // Slot 65: keeps out of the way of the nearest controller: a player
+    // that comes too close makes it flee; others are kept at twice the
+    // avoidance radius, the facing turned to pass them (0x00023420).
+    void OnNavStep() override;
+
     float idleDelay = 0.0f;           // +0x138
-    uint32_t field_13C = 0;           // +0x13C
+    float movedTime = 0.0f;           // +0x13C counts down from 1 s after every move
     float quickTurnDelay = 0.0f;      // +0x140
     float wanderMargin = 0.0f;        // +0x144 kept from the edge of the wander area
     float poiDelay = 0.0f;            // +0x148 time until the next point of interest
@@ -390,7 +400,8 @@ public:
     int Slot46() override;
     // Byte +0x1D0.
     enum EnemyFlagsA : uint8_t {
-        kEA_Bit1  = 0x02,   // movement held (no root motion)
+        kEA_Bit0  = 0x01,   // cleared when pushed
+        kEA_Bit1  = 0x02,   // movement held (no root motion); set while pushed
         kEA_Bit3  = 0x08,   // kept when activated
         kEA_Taunt = 0x40,   // wants to taunt
         kEA_Bit7  = 0x80,   // set by event 0
@@ -402,6 +413,7 @@ public:
     };
     // Byte +0x1D2.
     enum EnemyFlagsC : uint8_t {
+        kEC_Dead = 0x10,        // Kill() ran
         kEC_Bit5 = 0x20,        // set by slot 29. NOTE: meaning unknown
     };
 
@@ -444,6 +456,19 @@ public:
     void LockEntityAnimation();
     // Calls nearby enemies for help (0x00035D44).
     void CallForHelp();
+    // Death (once): components and the game are told, the controller leaves
+    // combat and the manager, the character's pieces (component 0x12) and
+    // component 0x14 are hidden and the body switched off (0x00030AD0).
+    void Kill();
+    // Slot 51: turns its back, plays the stagger event and lets the body fly
+    // with `velocity` for a frame (0x00033A40).
+    void ApplyPush(const ape::Vec3& velocity) override;
+    // Slot 65: while walking close past the nearest other controller, the
+    // facing is turned to pass it 45 degrees off (0x0003BC40).
+    void OnNavStep() override;
+    // Starts the patrol interaction `clip` with the nearest enemy when the
+    // two face each other and both may (0x00039470).
+    void TryPatrolInteraction(uint32_t clip);
 
     // Two patrolling enemies may play an interaction clip with each other:
     // `other` is close enough (between PatrolInteractionMinDist and MaxDist),
@@ -454,19 +479,50 @@ public:
     // in place when it is more than 45 degrees off (0x00039178).
     void StartPatrolInteraction(AIController* other, uint32_t clip);
 
+    void ExitState() override;
+    // Script commands: "Idle", "follow" (an entity), "gotopos", walk a
+    // proxy point patrol, "anim", "Turn", "Attack", guard, "return", and
+    // forced states (stunned, knocked down, dead...) (0x00032A78).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+
+    // Slot 5: shrink timer (scale), timers, facing (a watched entity, the
+    // target or straight ahead), taunts and the player-down reaction, a
+    // target check, and the claim of a surround record around the player
+    // (giving up and raising the alarm after 8 s without one); then the
+    // base update (0x0002F9C0).
+    void Update(float dt) override;
+    // Slot 49: hits while not dead, not locked out and not blinking: the
+    // hit direction by category, stun / shrink / scare / confuse reactions,
+    // otherwise damage to the character, and the attacker becomes the
+    // target (0x00031E58).
+    void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
+    // Claims the best free surround record around the player (part of Update).
+    void ClaimSurroundRecord(float dt);
+
+    Entity* followEntity = nullptr;   // +0x138 entity a script told the enemy to follow
+    Entity* faceEntity = nullptr;     // +0x13C entity the enemy keeps facing (cleared when the call for help ends)
+    float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
+    uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
+    uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
+    ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
+    float lastDt = 0.0f;              // +0x18C frame time of the last update
+    float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
+    float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
     // last patrol interaction).
     float patrolInteractionTime = 0.0f;
-    uint32_t field_1B8 = 0;           // +0x1B8
+    float field_1B8 = 0.0f;           // +0x1B8 time engaged without a surround record
     ape::Vec3 field_1BC{};            // +0x1BC
-    float field_1A8 = 0.0f;           // +0x1A8 NOTE: slot 46 reports it being positive
+    // +0x1A8 shrink time left (AI.ShrinkTime when shrunk): the scale eases
+    // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
+    float shrinkTimer = 0.0f;
     uint32_t field_1C8 = 0;           // +0x1C8
     uint8_t enemyFlagsA = 0;          // +0x1D0
     uint8_t enemyFlagsB = 0;          // +0x1D1

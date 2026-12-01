@@ -104,6 +104,7 @@ public:
         kDefFlag_FullNavMask    = 1u << 24,  // obstacles block every agent (mask 0xFFFF)
         kDefFlag_Field26        = 1u << 26,  // new actors refuse interactions (ActorEntity::kActorFlag_NoInteraction)
         kDefFlag_KeepListeners  = 1u << 27,  // NOTE: deleted bodies keep the actor as contact listener
+        kDefFlag_HitByCharacters = 1u << 28, // contacts with characters count as hits
     };
     ~ActorDef() override;
 
@@ -368,8 +369,15 @@ public:
     // Primary slot 102 / +0x180 slot 6: stops listening to the contacts of a
     // body being deleted, unless the definition keeps its listeners (flag 27).
     void Interface180Slot6(void* body) override;
-    // @func 0x00747CD0 ActorEntity::ActorSlot103
-    virtual void ActorSlot103() {}
+    // Slot 103: a part body touches `otherBody` (before the hit goes to
+    // slot 83); nothing by default.
+    // @func 0x00747CD0 ActorEntity::OnPartContact
+    virtual void OnPartContact(void* otherBody) { (void)otherBody; }
+    // Primary slot 97 / +0x17C slot 0: contact of a part body. Contacts on
+    // layer 5 are ignored; an entity that is hit gets a physics impact hit
+    // (its share of the speed by mass), and so does the actor; a fatal hit
+    // disables the contact. Without parts the contact is disabled.
+    void OnStep(const void* contactEvent) override;
     // Slot 36: the body of a single-part actor, null otherwise. NOTE: see
     // NOTES on slot 36.
     ape::world::ApeObj* GetRenderObject() override;
@@ -1108,8 +1116,32 @@ public:
     // up axis and position (0x001D09B8).
     ape::Matrix34 LinkedFrame(const ape::Matrix34& aim, const ape::Matrix34& offset) const;
 
+    // Poses the light's moving parts at the aim frame (looking at
+    // aimTarget): placed objects directly, skeleton bones later in the
+    // frame through a world callback (0x001D0E58).
+    void PoseLight();
+    // The bone form, run from the world callback (0x001D3810, callback
+    // 0x001D3944).
+    void PoseLightBones();
+    static void PoseLightBonesCallback(void* owner, Entity* light);
+    // Moves a placed object so that its world transform is `world` (its
+    // local transform taken relative to the parent) (0x001D0640).
+    static void PlaceObjectAt(ape::world::ApeObj* object, const ape::Matrix34& world);
+    // The same for a skeleton bone of the light's object: model matrix
+    // relative to the object, local matrix relative to `parent` (0x001D3520).
+    void PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::world::ApeSkeletonBone* parent,
+                    const ape::Matrix34& world) const;
+
     ape::ApeTArray<PatrolPoint> patrol{16, nullptr, true};   // 0x22C
     ape::Matrix34 aimFrame{};                 // 0x280
+    ape::Matrix34 linkOffset{};               // 0x2D0 frame of the second part (LinkedFrame)
+    ape::world::ApeObj* linkObject = nullptr; // 0x310 placed object of the second part
+    ape::world::ApeSkeletonBone* linkParentBone = nullptr;   // 0x314
+    ape::world::ApeSkeletonBone* linkBone = nullptr;         // 0x318 bone of the second part
+    ape::world::ApeObj* aimObject = nullptr;  // 0x31C placed object that aims
+    ape::world::ApeSkeletonBone* aimParentBone = nullptr;    // 0x320
+    ape::world::ApeSkeletonBone* aimBone = nullptr;          // 0x324 bone that aims
+    ape::Vec3 aimTarget{};                    // 0x390 point the light looks at
     ape::Vec3 lockedTarget{};                 // 0x350 aimed at instead while targetLocked
     uint32_t targetLocked = 0;                // 0x374
     uint32_t patrolIndex = 0;                 // 0x37C current stop

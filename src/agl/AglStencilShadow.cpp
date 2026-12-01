@@ -127,4 +127,9 @@ void CallRenderHook()
         g_renderHook->OnFrame();
 }
 
+bool IsRenderHookEnabled()
+{
+    return g_renderHookEnabled;
+}
+
 } // namespace agl

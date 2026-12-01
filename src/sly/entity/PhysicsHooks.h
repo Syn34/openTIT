@@ -208,6 +208,9 @@ void* ContactEventBody(const void* event, int index);
 // while they approach; hkpContactPointAddedEvent +0x1C).
 ape::Vec3 ContactEventNormal(const void* event);
 float ContactEventProjectedVelocity(const void* event);
+// World position of the contact point (hkContactPoint position, +0x00 of
+// the point).
+ape::Vec3 ContactEventPosition(const void* event);
 void ContactEventDisable(const void* event);
 // Game user properties of a body (hkpProperty list +0x7C/+0x80): the owner
 // type ("OwnerType", 0xA734004D; "Entity" = 0x7A30D7E3) and the owner

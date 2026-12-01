@@ -1,6 +1,7 @@
 // openTIT - Small math helpers of the game layer.
 #include "sly/game/GameMath.h"
 
+#include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
@@ -88,6 +89,58 @@ bool LaunchAtAngle(const LaunchAtAngleQuery& query, ape::Vec3& direction, float&
         aimPoint.y = 0.0f;
     }
     return true;
+}
+
+// @func 0x00106770 ClampHeadingToward
+ape::Vec3 ClampHeadingToward(float maxAngle, const ape::Vec3& reference, const ape::Vec3& wanted)
+{
+    auto lengthSq = [](const ape::Vec3& v) { return v.z * v.z + v.x * v.x + v.y * v.y; };
+    auto scaled = [](const ape::Vec3& v, float s) { return ape::Vec3{v.x * s, v.y * s, v.z * s, 0.0f}; };
+    const float refLenSq = lengthSq(reference);
+    const float wantLenSq = lengthSq(wanted);
+    if (std::fabs(refLenSq) < 1e-05f) {
+        if (std::fabs(wantLenSq) < 1e-05f)
+            return {0.0f, 0.0f, 1.0f, 0.0f};
+        return scaled(wanted, 1.0f / std::sqrt(wantLenSq));
+    }
+    const ape::Vec3 ref = scaled(reference, 1.0f / std::sqrt(refLenSq));
+    if (std::fabs(wantLenSq) < 1e-05f)
+        return ref;
+    const float angle = std::max(std::min(maxAngle, 3.1415927f), 0.0f);
+    const ape::Vec3 want = scaled(wanted, 1.0f / std::sqrt(wantLenSq));
+
+    // Headings (horizontal unit directions).
+    const float refFlatSq = ref.z * ref.z + ref.x * ref.x;
+    if (std::fabs(refFlatSq) < 1e-05f)
+        return want;
+    const float refFlatInv = 1.0f / std::sqrt(refFlatSq);
+    const ape::Vec3 refHeading{ref.x * refFlatInv, 0.0f, ref.z * refFlatInv, 0.0f};
+    const float wantFlatSq = want.z * want.z + want.x * want.x;
+    if (std::fabs(wantFlatSq) < 1e-05f)
+        return want;
+    const float wantFlatInv = 1.0f / std::sqrt(wantFlatSq);
+    const ape::Vec3 wantHeading{want.x * wantFlatInv, 0.0f, want.z * wantFlatInv, 0.0f};
+
+    // The wanted direction with the reference heading.
+    const float flatLength = std::sqrt(want.x * want.x + want.z * want.z);
+    const ape::Vec3 onReference{refHeading.x * flatLength, want.y, refHeading.z * flatLength, 0.0f};
+    if (std::fabs(angle) < 1e-05f)
+        return onReference;
+    const float cosHeading =
+        refHeading.z * wantHeading.z + refHeading.x * wantHeading.x + refHeading.y * wantHeading.y;
+    if (cosHeading >= ape::FastCos(angle) || angle >= 3.1415927f)
+        return want;
+    // Turn the reference heading by the largest angle allowed, towards the wanted one.
+    ape::Vec3 axis{refHeading.y * wantHeading.z - refHeading.z * wantHeading.y,
+                   refHeading.z * wantHeading.x - refHeading.x * wantHeading.z,
+                   refHeading.x * wantHeading.y - refHeading.y * wantHeading.x, 0.0f};
+    axis = scaled(axis, 1.0f / std::sqrt(lengthSq(axis)));
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(angle, turn, axis);
+    const ape::Vec3& v = onReference;
+    return {turn.xAxis.x * v.x + turn.yAxis.x * v.y + turn.zAxis.x * v.z,
+            turn.xAxis.y * v.x + turn.yAxis.y * v.y + turn.zAxis.y * v.z,
+            turn.xAxis.z * v.x + turn.yAxis.z * v.y + turn.zAxis.z * v.z, 0.0f};
 }
 
 // @func 0x004A57E8 RampedMoveFraction

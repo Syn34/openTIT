@@ -282,4 +282,10 @@ bool GuiPadFilterForPlayers(uint32_t pad, ape::GuiPadInput* input)
     return true;
 }
 
+// @func 0x0077B170 AppPlayer::SetMenuHold
+void AppPlayer::SetMenuHold(bool held)
+{
+    padFlags = uint16_t((padFlags & ~0x8000u) | (held ? 0x8000u : 0u));
+}
+
 } // namespace sly

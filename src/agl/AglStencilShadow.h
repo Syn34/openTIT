@@ -61,6 +61,7 @@ public:
 };
 void SetRenderHook(AglRenderHook* hook);
 void SetRenderHookEnabled(bool enabled);
+bool IsRenderHookEnabled();
 void CallRenderHook();
 
 } // namespace agl

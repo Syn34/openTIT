@@ -32,6 +32,8 @@ int PollSystemMessage();
 // Save space check: the space the save data needs and the free disk space
 // (kilobytes).
 bool QuerySaveSpace(int64_t* required, int64_t* freeKB);
+// Takes the dialog down without waiting for an answer.
+void CloseSystemMessage();
 // Answer callback of the dialogs.
 void OnSystemMessageAnswer(int result, void* userdata);
 

@@ -1,6 +1,10 @@
 // openTIT - Sentry light (SoundActorB174C0): patrol stops and aim frames
 // (0x001D0450-0x001D2D50; see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "sly/entity/CharacterHooks.h"
+#include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeObj.h"
+#include "ape/math/ApeMatrixOps.h"
 
 #include "ape/spline/ApeSpline.h"
 #include "ape/world/ApeDefTypes.h"
@@ -139,6 +143,92 @@ ape::Matrix34 SoundActorB174C0::LinkedFrame(const ape::Matrix34& aim, const ape:
     frame.xAxis = Normalized(Cross(frame.yAxis, frame.zAxis));
     frame.translation = offset.translation;
     return frame;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+namespace {
+// `world` expressed in the frame `parent` (inverse of a rigid transform).
+ape::Matrix34 RelativeTo(const ape::Matrix34& parent, const ape::Matrix34& world)
+{
+    ape::Matrix34 out;
+    ape::Matrix34InvRotateVector(out.xAxis, world.xAxis, parent);
+    ape::Matrix34InvRotateVector(out.yAxis, world.yAxis, parent);
+    ape::Matrix34InvRotateVector(out.zAxis, world.zAxis, parent);
+    ape::Matrix34InvTransformPoint(out.translation, world.translation, parent);
+    return out;
+}
+} // namespace
+
+// @func 0x001D0640 SoundActorB174C0::PlaceObjectAt
+void SoundActorB174C0::PlaceObjectAt(ape::world::ApeObj* object, const ape::Matrix34& world)
+{
+    if (!object)
+        return;
+    object->m_world = world;
+    object->m_flags &= static_cast<uint16_t>(~ape::world::kObjFlag_Dirty);
+    if (ape::world::ApeObj* parent = object->GetParent())
+        object->m_local = RelativeTo(parent->GetWorld(), world);
+    else
+        object->m_local = world;
+    object->MarkDirty();
+}
+
+// @func 0x001D3520 SoundActorB174C0::PoseBoneAt
+void SoundActorB174C0::PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::world::ApeSkeletonBone* parent,
+                                   const ape::Matrix34& world) const
+{
+    if (!bone)
+        return;
+    *bone->model = RelativeTo(object->GetWorld(), world);
+    *bone->local = *bone->model;
+    if (parent)
+        *bone->local = RelativeTo(*parent->model, *bone->local);
+}
+
+// @func 0x001D0E58 SoundActorB174C0::PoseLight
+void SoundActorB174C0::PoseLight()
+{
+    if (aimBone || linkBone) {
+        GameWorldQueueCallback(1, &SoundActorB174C0::PoseLightBonesCallback, this, this);
+        return;
+    }
+    if (!aimObject && !linkObject)
+        return;
+    const ape::Matrix34 aim = AimAt(aimTarget);
+    PlaceObjectAt(aimObject, aim);
+    if (linkObject)
+        PlaceObjectAt(linkObject, LinkedFrame(aim, linkOffset));
+    object->MarkDirty();
+    object->UpdateWorld(false, false);
+}
+
+// @func 0x001D3810 SoundActorB174C0::PoseLightBones
+void SoundActorB174C0::PoseLightBones()
+{
+    if (!aimBone && !linkBone)
+        return;
+    const ape::Matrix34 aim = AimAt(aimTarget);
+    PoseBoneAt(aimBone, aimParentBone, aim);
+    if (linkBone)
+        PoseBoneAt(linkBone, linkParentBone, LinkedFrame(aim, linkOffset));
+    if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton()) {
+        skeleton->flags |= ape::world::kSkelFlag_Dirty;
+        skeleton->UpdateModel();
+    }
+    object->MarkDirty();
+    object->UpdateWorld(false, false);
+}
+
+// @func 0x001D3944 SoundActorB174C0::PoseLightBonesCallback
+void SoundActorB174C0::PoseLightBonesCallback(void* owner, Entity* light)
+{
+    (void)owner;
+    static_cast<SoundActorB174C0*>(light)->PoseLightBones();
 }
 
 } // namespace entity

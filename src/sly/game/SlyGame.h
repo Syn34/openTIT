@@ -37,7 +37,8 @@ extern uint32_t g_guiPadMask;
 namespace ape { struct ApeLevelWorld; class ApeGuiFile; }
 namespace ape::world { class ApeScene; }
 namespace ape { struct GuiEvent; class ApeLevelDef; class StringTable; class ApeAnimScriptInstance; class ApeAnimScript; class ApeGuiObject; }
-namespace agl { class AglRenderTarget; class AglMaterial; }
+namespace agl { class AglRenderTarget; class AglMaterial; class AglTexture; class AglDrawList; }
+namespace sly { struct FrameBufferPair; }
 
 namespace sly {
 
@@ -287,9 +288,10 @@ public:
     bool OnMessage(const Message& message) override;
 
     // -- state machine helpers ------------------------------------------------------
-    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578).
+    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578;
+    // nothing when leaving the movie states 2 and 3).
     void EnterMainState();
-    void LeaveMainState();
+    void LeaveMainState(int oldState);
     // Play logic of level sub state 2 (0x0048FCC0).
     void UpdatePlay(float dt);
     // Level update gate: false ends the frame (0x0048CF08).
@@ -299,8 +301,14 @@ public:
     bool UpdateSpeakerDialog(float dt);
     // Starts the modal box's current movie page (0x0048E6F0).
     void StartModalPage();
-    // Spawns the local players' characters at level start (0x00486854).
+    // Spawns the playable companions of the tracked goal (as paused
+    // entities) and places the local players' characters at level start
+    // (0x00486854).
     void SpawnPlayers();
+    // Readies the paused companion `slot` for the AI: its controller per the
+    // level's player record, targeting and component 0x01 switched to
+    // `enable` (0x004865EC).
+    void ConfigureCompanion(int slot, bool enable);
     // Level start of the entities the game world tracks (0x0046B9F8).
     void StartLevelEntities();
 
@@ -747,10 +755,12 @@ public:
     GameSettings settings;                      // +0x1030 the options block
     uint8_t field_1054[4] = {};                 // +0x1054
     uint8_t field_1058 = 0;                     // +0x1058
-    uint32_t field_105C = 0;                    // +0x105C
-    uint32_t field_1060 = 0;                    // +0x1060
-    uint8_t field_1064 = 0;                     // +0x1064
-    uint32_t field_1068 = 0;                    // +0x1068
+    // The front end's Sony logo: its texture, the screen shown (-1 before the
+    // first), the alpha it is drawn with and the material that draws it.
+    agl::AglTexture* logoTextures[1] = {};      // +0x105C
+    int32_t logoIndex = -1;                     // +0x1060
+    uint8_t logoAlpha = 0;                      // +0x1064
+    agl::AglMaterial* logoMaterial = nullptr;   // +0x1068
     GamePlayer players[kMaxPlayers];            // +0x1070
     entity::Entity* pausedEntities[kMaxPlayers] = {}; // +0x1280F0 NOTE: reactivated after cutscenes
     uint32_t pendingLevelHash = 0;              // +0x128114
@@ -763,7 +773,7 @@ public:
     agl::AglRenderTarget* hud3dView = nullptr;      // +0x12816C "HUD_3D"
     agl::AglRenderTarget* postHud3dView = nullptr;  // +0x128170 "PostHUD_3D"
     agl::AglRenderTarget* postHud2dView = nullptr;  // +0x128174 "PostHUD_2D"
-    uint32_t field_128178[2] = {};              // +0x128178
+    agl::AglRenderTarget* gadgetViews[2] = {};  // +0x128178 the binocucom's two views
     agl::AglRenderTarget* splitViews[kSplitViews] = {}; // +0x128184 "SplitRender%d"
     uint32_t field_128194[3] = {};              // +0x128194
     uint32_t splitScreenCount = 0;              // +0x1281A4 views of the split screen (0: off)
@@ -854,10 +864,25 @@ public:
     uint8_t moviesPage = 0;                     // +0x1285C8 movies page: page of eight movies
     uint8_t field_1285C9 = 0;                   // +0x1285C9
     ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
-    void* field_1285E4 = nullptr;               // +0x1285E4
-    uint32_t field_1285EC = 0;                  // +0x1285EC
-    uint32_t pauseSound = 0;                    // +0x1285F0
-    uint32_t resumeSound = 0;                   // +0x1285F4
+    // +0x1285E4: the three draw lists the frames rotate through (the
+    // current one records the frame's views); +0x1285E8: the call buffers
+    // while a render pass is open. NOTE: nothing creates the ring yet (the
+    // constructor is not ported).
+    struct FrameRing {
+        agl::AglDrawList* lists[3] = {};
+        agl::AglDrawList* current = nullptr;    // +0x0C
+        agl::AglDrawList* previous = nullptr;   // +0x10
+        uint8_t field_14 = 0;
+        uint8_t index = 0;                      // +0x15
+    };
+    FrameRing* frameRing = nullptr;
+    FrameBufferPair* openPassBuffers = nullptr;
+    audio::SoundName* menuOpenSound = nullptr;  // +0x1285EC a front end menu page opens (with +0x1285FC)
+    audio::SoundName* pauseSound = nullptr;     // +0x1285F0
+    audio::SoundName* resumeSound = nullptr;    // +0x1285F4
+    audio::SoundName* field_1285F8 = nullptr;   // +0x1285F8 NOTE: a sound of the menus, use unknown
+    audio::SoundName* menuPageSound = nullptr;  // +0x1285FC
+    audio::SoundName* field_128600 = nullptr;   // +0x128600 NOTE: a sound of the menus, use unknown
     audio::SoundName* toggleSound = nullptr;    // +0x128604 menu option toggle sound
     audio::SoundName* sliderSound = nullptr;    // +0x128608 a slider moved
     audio::SoundName* sliderStopSound = nullptr; // +0x12860C a slider is already at its end
@@ -920,6 +945,8 @@ void RunGlobalScript(uint32_t scriptHash);
 // name, "Game.Contextual.<name>"); Sly's for any other.
 uint32_t ContextualMarkerFor(uint32_t characterHash);
 
+// The system's sign-in state changed (-1 signed out, 3 signed in) (0x0049AF38).
+void OnSignInStateChanged(int state);
 // Shows a time source's camera in the main view (0x00468760).
 void ApplyTimeSourceView(SlyGame::TimeSource& source);
 // 1 - t^power with the console's power approximation (0x00787408).
