@@ -15,6 +15,8 @@
 // these same classes.
 #pragma once
 
+#include <vector>
+
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
@@ -339,6 +341,14 @@ constexpr uint8_t kLoadScopeNew = 0xFE;
 uint8_t LoadEntityDocument(ape::xml::XmlElement* root, const char* path, uint8_t scope);
 uint8_t LoadEntityFile(const char* path, uint8_t scope);
 uint8_t LoadEntityFileFromStream(ape::file::File& file, uint8_t scope);
+
+// The registered definitions in name-hash order (the registry 0x01013B04,
+// sorted first when it is out of order).
+std::vector<EntityDef*> SortedEntityDefs();
+// Spawns the entities a loaded level implies (0x000D4D30): trigger volumes
+// for the level's phantoms, entities for definition-carrying geometry, the
+// "Sound_" points and "Rope_" splines, then runs the deferred events.
+void SpawnLevelEntities();
 
 // Spawns through the definition's slot 7 (0x000D6CC0); null without one.
 Entity* SpawnFromDef(EntityDef* def, EntityPlacement& placement);
