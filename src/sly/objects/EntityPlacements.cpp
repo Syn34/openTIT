@@ -5,6 +5,7 @@
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/ActorDefs.h"
+#include "sly/entity/PhysicsHooks.h"
 #include "ape/xml/ApeXml.h"
 
 #include <algorithm>
@@ -1226,6 +1227,39 @@ ScriptedInstanceDesc::ScriptedInstanceDesc(const char* instanceName, EntityDef* 
                            ape::world::kWorldUnitScale, false, false, true, false, false, true, false, false, 0,
                            0xFF, 0)
 {
+}
+
+// @func 0x0017EAD4 TargetableAInstanceDesc::TargetableAInstanceDesc
+TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, EntityDef* ownerDef,
+                                                 ape::world::ApeObj* source, const ape::Matrix34& initialTransform,
+                                                 const ape::Vec3& initialScale, const ape::Vec3& settings0,
+                                                 const ape::Vec3& rotation, float settings20, float f4, float f8,
+                                                 float fc, float f100, float f104, uint32_t v108, float f10c,
+                                                 bool b110, uint32_t v114, uint32_t v118, bool b11c, int32_t group,
+                                                 uint32_t vC8, bool startVisible, bool bit12, bool notListed,
+                                                 uint32_t field80, uint8_t player)
+    : ScriptedInstanceDesc(5, 0x20, instanceName, ownerDef, source, "", initialTransform, initialScale, false,
+                           false, source != nullptr, startVisible, bit12, true, false, notListed, field80, player, 0)
+{
+    field_C8 = vC8;
+    settings.field_00 = settings0;
+    settings.rotation = rotation;
+    settings.field_20 = settings20;
+    field_F4 = f4;
+    field_F8 = f8;
+    field_FC = fc;
+    field_100 = f100;
+    field_104 = f104;
+    field_108 = v108;
+    field_10C = f10c;
+    field_110 = b110;
+    field_114 = v114;
+    field_118 = v118;
+    field_11C = b11c;
+    field_120 = uint32_t(group);
+    typeBits[0] |= 1u << 8;   // entity type bit 8: TargetableA
+    if (group == 0 || group == -1)
+        field_120 = entity::PhysicsWorldNewCollisionGroup();
 }
 
 // @func 0x000E40E0 ActorInstanceDesc::ActorInstanceDesc

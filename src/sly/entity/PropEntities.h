@@ -221,6 +221,14 @@ public:
     ~AlterEgoEntity() override;
     // Sends an event to both anim scripts (0x0017A178).
     void SendScriptEvent(uint32_t event);
+    // Replace the anim script in +0x1A0 / +0x1A4 with the director script
+    // `scriptName` of the default library (none when it does not exist); the
+    // scripts stay when they finish (0x00177078 / 0x001771DC).
+    void PlayScript1A0(uint32_t scriptName);
+    void PlayScript1A4(uint32_t scriptName);
+    // Whether the script of the running instance `script` handles the
+    // event `eventName` (0x0017A2C8).
+    bool ScriptHasEvent(uint32_t eventName, const void* script) const;
     bool Release(bool kill) override;                 // slot 10
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
     // Slot 99: 1 puts the body into the world, 4 takes it out (0x0017734C).
