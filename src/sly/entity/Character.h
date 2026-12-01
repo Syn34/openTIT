@@ -90,6 +90,10 @@ public:
 class Character : public ScriptedEntity {
 public:
     ~Character() override;
+    // Takes `transform` (unless it is already the entity's, within 1e-5) and
+    // hands it to the physics component and the AI controller (0x001280F8).
+    // NOTE: name descriptive; the player AI calls it.
+    void SetTransformAll(const ape::Matrix34& transform);
     void ApplyVisibility(bool visible) override;
     // Characters never ask anything of an interaction partner.
     // @func 0x00127ECC Character::InteractionNeeds

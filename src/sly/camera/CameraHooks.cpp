@@ -9,6 +9,7 @@
 #include "sly/entity/ActorEntities.h"
 
 #include "sly/game/GameMath.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace camera {
@@ -55,7 +56,12 @@ void DestroyHavokEntity(void* entity) { (void)entity; }
 void AddHavokEntityToWorld(void* entity) { (void)entity; }
 void StopHavokEntity(void* entity) { (void)entity; }
 void RemoveHavokEntityFromWorld(void* entity) { (void)entity; }
-void HavokRemoveReference(void* object) { (void)object; }
+// Havok objects are objects of the PC physics world.
+void HavokRemoveReference(void* object)
+{
+    if (object)
+        static_cast<physics::WorldObject*>(object)->RemoveReference();
+}
 bool EntityCollisionFilter(entity::Entity* entity, uint32_t& filter) { (void)entity; (void)filter; return false; }
 void SetEntityCollisionFilter(void* entity, uint32_t filter) { (void)entity; (void)filter; }
 void SetPhantomCollisionFilter(void* phantom, uint32_t filter) { (void)phantom; (void)filter; }

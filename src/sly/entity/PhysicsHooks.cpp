@@ -41,7 +41,14 @@ constexpr float kFallbackRadius = 0.5f;
 class EntityContactAdapter : public physics::ContactListener {
 public:
     explicit EntityContactAdapter(EntityInterface17C* target) : m_target(target) {}
-    void ContactPointAdded(physics::ContactPointEvent& event) override { m_target->OnStep(&event); }
+    void ContactPointAdded(physics::ContactPointEvent& event) override
+    {
+        // A new contact first goes to slot 5 (contactPointAddedCallback).
+        if (event.firstContact)
+            m_target->Interface17CSlot5(&event);
+        if (!event.disabled)
+            m_target->OnStep(&event);
+    }
 
 private:
     EntityInterface17C* m_target;
@@ -433,6 +440,22 @@ void* ContactEventBody(const void* event, int index)
     return e && (index == 0 || index == 1) ? e->bodies[index] : nullptr;
 }
 
+// Havok's contact normal points from body 0 to body 1; the PC world's event
+// keeps the opposite direction.
+ape::Vec3 ContactEventNormal(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    if (!e)
+        return { 0.0f, -1.0f, 0.0f, 0.0f };
+    return { -e->normal.x, -e->normal.y, -e->normal.z, 0.0f };
+}
+
+float ContactEventProjectedVelocity(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e ? e->separatingVelocity : 0.0f;
+}
+
 void ContactEventDisable(const void* event)
 {
     if (event)
@@ -488,6 +511,91 @@ void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const ch
     return body;
 }
 
+void* RigidBodyClone(void* templateBody, const char* name)
+{
+    physics::Body* source = ToBody(templateBody);
+    return source ? CloneNamed(*source, name) : nullptr;
+}
+
+void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, float restitution)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* body = world.FindNamedBody(bodyName);
+    if (body) {
+        if (body->GetWorld())
+            body->GetWorld()->Remove(body);
+        body->AddReference();
+    } else {
+        // NOTE: no level physics data on the PC; a stand-in shape.
+        physics::BodyInfo info;
+        info.shape = physics::Shape::MakeSphere(kFallbackRadius);
+        body = new physics::Body(info);
+        body->SetName(bodyName);
+    }
+    if (mass >= 0.0f && body->IsDynamic()) {
+        if (mass == 0.0f)
+            body->SetMotionType(physics::MotionType::Fixed);
+        else
+            body->SetMass(mass);
+    }
+    if (friction >= 0.0f)
+        body->SetFriction(friction);
+    if (restitution >= 0.0f)
+        body->SetRestitution(restitution);
+    uint32_t layer = 4;
+    if (body->IsStatic())
+        layer = 2;
+    else if (body->IsKeyframed())
+        layer = 3;
+    body->SetMaxAngularVelocity(5.0f);
+    body->SetMaxLinearVelocity(100.0f);
+    body->SetFilterInfo(layer);
+    return body;
+}
+
+void* AlterEgoDefCreateBody(const char* bodyName, float mass)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* body = nullptr;
+    if (source) {
+        body = CloneNamed(*source, source->Name());
+        constexpr uint32_t kProp_2CC3F147 = 0x2CC3F147u;   // NOTE: property name unknown
+        if (source->HasProperty(kProp_2CC3F147))
+            body->SetProperty(kProp_2CC3F147, source->GetProperty(kProp_2CC3F147));
+    } else if (bodyName && bodyName[0]) {
+        // NOTE: no level physics data on the PC; a stand-in shape.
+        physics::BodyInfo info;
+        info.shape = physics::Shape::MakeSphere(kFallbackRadius);
+        body = new physics::Body(info);
+        body->SetName(bodyName);
+    } else {
+        return nullptr;
+    }
+    if (body->IsDynamic()) {
+        if (mass > 0.0f) {
+            body->SetMass(mass);
+        } else {
+            body->SetMotionType(physics::MotionType::Fixed);
+            body->SetQualityType(0);
+        }
+    }
+    body->SetFilterInfo(9);
+    return body;
+}
+
+void RigidBodySetMass(void* body, float mass)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetMass(mass);
+}
+
+void RigidBodySetQualityType(void* body, uint8_t quality)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetQualityType(quality);
+}
+
 void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 {
     if (physics::Body* b = ToBody(body))
@@ -497,7 +605,7 @@ void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 void RigidBodySetHalf19A(void* body, float value)
 {
     if (physics::Body* b = ToBody(body))
-        b->field_19A = value;
+        b->SetMaxLinearVelocity(value);
 }
 
 void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value)

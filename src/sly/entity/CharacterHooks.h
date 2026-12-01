@@ -168,6 +168,11 @@ void EntitySetFadeAlpha(Entity* entity, bool flag, uint8_t alpha, bool immediate
 void EntityApplyFadeBuffer(Entity* entity);
 // Listener (+0xF4) slot 52 (+0xD0): a contact point of the entity's body.
 void ListenerOnContact(class EntityListener* listener, const void* event);
+// The AI controller listening to an entity takes a new transform
+// (AIController::SetTransform 0x00012DE0).
+void ListenerSetTransform(class EntityListener* listener, const ape::Matrix34& transform);
+// Physics component (entity slot 16) placed at a transform (0x00261304).
+void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& transform);
 // Listener slot 37 (+0x94): the entity is heavy to carry; slot 51 (+0xCC):
 // it was dropped, with the carrier's drop settings.
 bool ListenerIsHeavy(EntityListener* listener);

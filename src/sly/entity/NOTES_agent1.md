@@ -272,3 +272,34 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   wired to the EntityMessage command), SoundEntity constructor from the object's sound tag set
   0x04B6D0EF (ApeTagData lookup) and the "Sound_" point spawner (0x000D3BB4/0x000D3EF0).
 * Trigger phantoms by definition name (0x000D49BC) and the entity job driver 0x000D4D30 remain.
+
+## Ninth pass (agent1)
+* `sly/physics/PhysicsWorld.*` + `PhysicsShapes.cpp`: a small PC physics world standing in for
+  Havok (bodies: sphere/box shapes with an optional offset, motion types, velocities, material,
+  gravity factor, speed limits, filter word with Havok group-filter semantics, user properties,
+  contact/entity listeners; phantoms: AABB or shape, overlap reports; ray casts, box queries,
+  linear sweeps; actions). Created on first use (`EnsureWorld`), stepped by `World::Step`
+  (nothing calls it yet: the frame loop 0x0045B858/0x00491710 is not ported). Level template
+  bodies are looked up by name (`RegisterNamedBody`/`FindNamedBody`); without level physics data
+  the definition body builders fall back to a 0.5 m sphere (NOTE in PhysicsHooks.cpp).
+* The hook layers run on it: `sly/entity/PhysicsHooks.cpp` (all of it), `sly/physics/PhysicsQuery`,
+  the volume functions of `sly/objects/ObjectsHooks.cpp` (TriggerVolume is the opaque handle of a
+  `physics::WorldObject`, `VolumeObject`/`VolumeHandle`), `ActorHooks` trigger volume creation,
+  `AIHooks::PhysicsRayCastStatic`, `LevelServices` body lookup, `CharacterHooks` gravity factor /
+  mass / world-present, `EntityHooks::PhysicsStepInProgress`, `VehiclePhysics.cpp`,
+  `camera::HavokRemoveReference`, `GameEntityHooks` HavokAlloc/HavokFree (+ `HkArray::PushBack`).
+* Contacts: Interface17C slot 0 is hkpContactListener::contactPointCallback (every step while in
+  contact); slot 5 contactPointAddedCallback (first contact only). Havok's contact normal points
+  from body 0 to body 1 (`ContactEventNormal`); projected velocity is negative while approaching.
+* Rigid body +0x19A/+0x19B are hkUFloat8 max linear/angular velocity (the "half 19A" hook);
+  collidable byte +0x2A is the quality type (0 fixed, 4 moving).
+* Done: RacerAI state machine (racers drive TargetableB entities: +0x1E4 wanted heading, +0x224
+  throttle, +0x1F4 aim range, +0x1FC turret model, +0x200 shot def, +0x204 fire rate), SentryAI
+  OnMessage/ChooseState/EnterState/UpdateState (formation with the alert receiver), RigidProp and
+  AlterEgo definition families (parse/ctor/factory/spawn/entity ctor; both factories are in the
+  loader table now), CompoundEntity::OnStep, RigidProp::Interface17CSlot5, spline camera
+  constructor (tag set 0x922D3BD1), level spawn driver 0x000D4D30 + trigger volumes 0x000D49BC.
+* Not done (looked at): PropObject def/entity ctor (0x000C6648 has undecoded cinfo edits),
+  0x000D46F8/0x000D4270 geometry entity spawn (inline placement ctor), 0x000D06B0 ropes, Safe
+  dial 0x001E9228 and spawn placement 0x000F6A68 (almost all AltiVec), sentry light bone posing
+  (0x001D3520/0x001D0640 AltiVec), 0x00108480 (camera settings copy, class not identified).

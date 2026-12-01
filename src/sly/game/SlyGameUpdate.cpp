@@ -33,6 +33,7 @@
 
 #include <cmath>
 #include <cstring>
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 
@@ -574,6 +575,11 @@ bool SlyGame::Update(float dt)
     if (advanced) {
         if (!gameplay::StateMachine::Update(step))
             return false;
+        // NOTE: PC addition: the PC physics world (sly/physics) advances with
+        // the game step; on the console the level's Havok world is stepped by
+        // code that is not ported yet.
+        if (physics::World* world = physics::CurrentWorld())
+            world->Step(step);
         autoSaveTimer += step;
     } else {
         UpdateSystemNotices();

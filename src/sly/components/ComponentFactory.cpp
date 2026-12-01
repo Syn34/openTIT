@@ -1,5 +1,6 @@
 // openTIT - Component factory: builds a component from its description.
 #include "sly/components/AnimComponent.h"
+#include "sly/components/BallRoll.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/ComponentDescs2.h"
@@ -119,6 +120,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new SpeedBoostComponent(static_cast<SpeedBoostComponentDesc*>(desc));
     case kCompDesc_MonsterCloset:
         return new MonsterClosetComponent(static_cast<MonsterClosetComponentDesc*>(desc));
+    case kCompDesc_BallRoll:
+        return new BallRollComponent(static_cast<BallRollComponentDesc*>(desc));
     case kCompDesc_DamageSequence:
         return new DamageSequenceComponent(static_cast<DamageSequenceComponentDesc*>(desc));
     default:
