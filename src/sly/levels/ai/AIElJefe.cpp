@@ -6,6 +6,12 @@
 #include "sly/game/WorldInterface.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/ai/AITuning.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "ape/world/ApeObj.h"
+
+#include <cmath>
 
 namespace sly {
 namespace levels {
@@ -14,7 +20,147 @@ namespace ai {
 namespace {
 // Entity type bit of the trigger volumes.
 constexpr uint32_t kTypeBit_Trigger = 22;
+// Entity type bit of the scripted entities the arena boxes clear.
+constexpr uint32_t kTypeBit_Scripted = 5;
+
+// Arena objects of the level, by name. NOTE: the names are not in the binary.
+constexpr uint32_t kTrigger_F6CB1B5C = 0xF6CB1B5Cu;
+constexpr uint32_t kTrigger_Arena1A  = 0x09E8933Bu;
+constexpr uint32_t kTrigger_Arena1B  = 0xA8F58862u;
+constexpr uint32_t kTrigger_Arena1C  = 0x3211271Cu;
+constexpr uint32_t kTrigger_Arena2A  = 0x5A9A051Bu;
+constexpr uint32_t kTrigger_Arena2B  = 0x7C90A6D8u;
+constexpr uint32_t kProp_19F541C3    = 0x19F541C3u;
+constexpr uint32_t kProp_19F541C4    = 0x19F541C4u;
+constexpr uint32_t kProp_8BD1C3E8    = 0x8BD1C3E8u;
+constexpr uint32_t kClip_8BD1C3E8    = 0xF6531EE1u;   // played by that prop when stage 1 starts
+
+// Script states sent to the cleared entities (through entity slot 32).
+constexpr uint32_t kState_Destroy = 0x879F2BDAu;      // "Destroy"
+constexpr uint32_t kState_806E6EA2 = 0x806E6EA2u;     // NOTE: sent to immortal entities instead
+
+void SetTriggerEnabled(entity::Entity* trigger, bool enabled)
+{
+    if (trigger)
+        entity::TriggerSetEnabled(trigger, enabled);
+}
+
+// The named trigger volume, if it exists and is a trigger.
+void SetNamedTriggerEnabled(uint32_t name, bool enabled)
+{
+    entity::Entity* trigger = entity::FindEntity(name);
+    if (trigger && trigger->HasTypeBit(kTypeBit_Trigger))
+        entity::TriggerSetEnabled(trigger, enabled);
+}
+
+void SetNamedVisible(uint32_t name, bool visible)
+{
+    if (entity::Entity* prop = entity::FindEntity(name))
+        prop->SetVisible(visible, true, true, true);
+}
+
+// The prop 0x8BD1C3E8 gets a bounding radius of 40 and is shown.
+void ShowLargeProp()
+{
+    if (entity::Entity* prop = entity::FindEntity(kProp_8BD1C3E8)) {
+        prop->object->SetBoundingRadius(40.0f);
+        prop->SetVisible(true, true, true, true);
+    }
+}
 } // namespace
+
+// @func 0x00049060 ElJefeAI::ClearArenaBox
+void ElJefeAI::ClearArenaBox(const ape::Vec3& min, const ape::Vec3& max, bool keep)
+{
+    entity::Entity* found[0x100];
+    const int count = physics::QueryAabbEntities(min, max, found, 0x100);
+    for (int i = 0; i < count; ++i) {
+        entity::Entity* candidate = found[i];
+        if (!candidate || !candidate->HasTypeBit(kTypeBit_Scripted))
+            continue;
+        auto* scripted = static_cast<entity::ScriptedEntity*>(candidate);
+        scripted->script = nullptr;
+        if (!keep) {
+            // NOTE: entity slot 32 (named SetTimeScale in the port) hands a
+            // script state to the entity, its children and components.
+            if (scripted->stateFlags & entity::ScriptedEntity::kState_Immortal) {
+                scripted->SetTimeScale(kState_806E6EA2, true);
+            } else {
+                scripted->SetTimeScale(kState_Destroy, true);
+                scripted->flags2 |= entity::kEnt2_NoUpdate;   // removed at the end of the frame
+            }
+            continue;
+        }
+        if (scripted->IsInvulnerable() || (scripted->stateFlags & 0x00010000u) || spawnedCount + 1 >= kMaxSpawned)
+            continue;
+        spawned[spawnedCount] = scripted;
+        scripted->AddRef();
+        scripted->stateFlags |= 0x00010000u;   // collected
+        ++spawnedCount;
+    }
+}
+
+// @func 0x0004979C ElJefeAI::EnterStage1Arena
+void ElJefeAI::EnterStage1Arena()
+{
+    SetNamedTriggerEnabled(kTrigger_Arena1A, false);
+    SetNamedTriggerEnabled(kTrigger_Arena1B, false);
+    SetNamedTriggerEnabled(kTrigger_Arena1C, false);
+    stage1Arena = true;
+    SetNamedVisible(kProp_19F541C3, false);
+    SetNamedVisible(kProp_8BD1C3E8, false);
+    SetTriggerEnabled(stageTriggers[0], true);
+    ClearArenaBox({ -65.0f, 250.0f, -80.0f, 0.0f }, { 65.0f, 326.0f, -20.0f, 0.0f }, false);
+}
+
+// @func 0x000499F8 ElJefeAI::EnterStage1
+void ElJefeAI::EnterStage1()
+{
+    EnterStage1Arena();
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * g_elJefeTower1Threshold;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+    ClearArenaBox({ -65.0f, 326.0f, -80.0f, 0.0f }, { 65.0f, 340.0f, -20.0f, 0.0f }, false);
+    SetTriggerEnabled(stageTriggers[0], false);
+    ShowLargeProp();
+    SetNamedVisible(kProp_19F541C3, true);
+    if (entity::Entity* prop = entity::FindEntity(kProp_8BD1C3E8))
+        prop->PlayClipByHash(1.0f, 0.25f, 0.0f, kClip_8BD1C3E8, 0, true);
+}
+
+// @func 0x00049C58 ElJefeAI::EnterStage2
+void ElJefeAI::EnterStage2()
+{
+    EnterStage1();
+    const ape::Vec3 boxAMin = { -85.0f, 250.0f, -16.0f, 0.0f }, boxAMax = { -30.0f, 340.0f, 50.0f, 0.0f };
+    const ape::Vec3 boxBMin = { -90.0f, 250.0f, 50.0f, 0.0f }, boxBMax = { -30.0f, 318.0f, 90.0f, 0.0f };
+    ClearArenaBox(boxAMin, boxAMax, false);
+    ClearArenaBox(boxBMin, boxBMax, false);
+    stage2Cleared = true;
+    SetNamedTriggerEnabled(kTrigger_Arena2A, false);
+    SetNamedTriggerEnabled(kTrigger_Arena2B, false);
+    stage2Reached = true;
+    SetTriggerEnabled(stageTriggers[1], true);
+    SetNamedVisible(kProp_19F541C4, false);
+}
+
+// @func 0x0004941C ElJefeAI::EnterStage3
+void ElJefeAI::EnterStage3()
+{
+    SetNamedTriggerEnabled(kTrigger_F6CB1B5C, true);
+    SetTriggerEnabled(stageTriggers[1], false);
+    SetNamedVisible(kProp_19F541C4, true);
+    ClearArenaBox({ 22.0f, 250.0f, 50.0f, 0.0f }, { 60.0f, 330.0f, 90.0f, 0.0f }, false);
+    stage3Reached = true;
+}
+
+// @func 0x000495A0 ElJefeAI::ShowStage1Props
+void ElJefeAI::ShowStage1Props()
+{
+    SetTriggerEnabled(stageTriggers[0], false);
+    ShowLargeProp();
+    SetNamedVisible(kProp_19F541C3, true);
+}
 
 // @func 0x000496CC ElJefeDisableArenaTriggers
 // Switches off the two trigger volumes 0x09E8933B and 0xA8F58862 of the

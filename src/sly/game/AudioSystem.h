@@ -100,11 +100,17 @@ struct SoundName {
 // Sound definitions of one loaded bank, by sound name hash.
 struct SoundBankDefs {
     std::map<uint32_t, SoundDef*> defs;
+    uint32_t libraryBank = 0;   // +0x00 the sound library's bank id
+    bool loaded = false;        // +0x38
 };
-// Bank registry (0x010AFEB0), the level's default bank (0x00F65B60, name
+// Bank registry (0x010AFEB0; it owns the registered banks, which are
+// allocated with new), the level's default bank (0x00F65B60, name
 // 0x010B00D8) and the always searched banks (0x010AFEB8).
 void RegisterSoundBank(uint32_t bankHash, SoundBankDefs* bank);
 void UnregisterSoundBank(uint32_t bankHash);
+// Unloads a loaded bank: sound names that used its sounds look them up
+// again in the remaining banks. False when the bank is not loaded.
+bool UnloadSoundBank(uint32_t bankHash);
 void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank);
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank);
 // Looks a sound up in bank *bankHash, then the default bank, then the global

@@ -315,6 +315,9 @@ public:
 
     void OnProxyPointReached() override;
     void OnNavGoalChanged() override;
+    // Slot 63: walks to the nearest point of the link's landing edge (its
+    // start edge when crossed in reverse) (0x0003B984).
+    void OnPlatformLink(const NavJumpLink* link, bool reversed) override;
 
     // Lets go of the target and any claim when engaged (0x0002EC04).
     void Disengage();
@@ -412,7 +415,13 @@ public:
 // normal one and two alternatives picked by the controller's mode bits).
 struct BismarqueStep {          // 0x2C bytes
     int32_t kind = 0;           // +0x00 0-12, see BismarqueAI::EnterStepState
-    uint8_t field_04[0x28] = {};
+    // +0x04 animation choices: each entry names up to three clips (picked by
+    // the caller), `entryCount` of them are used.
+    struct ClipSet {
+        uint32_t clips[3];
+    };
+    ClipSet entries[3] = {};
+    uint32_t entryCount = 0;    // +0x28
 };
 struct BismarqueStepList {
     const BismarqueStep* steps = nullptr;   // +0x00
@@ -421,16 +430,24 @@ struct BismarqueStepList {
     uint16_t field_0A = 0;
 };
 struct BismarquePhase {         // 0x74 bytes
-    BismarqueStepList normal;   // +0x00
-    uint8_t field_0C[0x1C];
-    BismarqueStepList modeB;    // +0x28 controller mode bit 31
-    uint8_t field_34[0x08];
-    BismarqueStepList modeC;    // +0x3C controller mode bit 30 (wins over bit 31)
-    uint8_t field_48[0x2C];
+    float healthScale = 1.0f;   // +0x00 Bismarque's health in this phase (times Entity.Bismarque.Health)
+    void* const* field_04 = nullptr;   // +0x04 NOTE: QTE pattern lists (count at +0x0C)
+    uint32_t field_08 = 0;
+    uint16_t field_0C = 0;      // +0x0C
+    uint16_t field_0E = 0;
+    uint8_t field_10[8];
+    BismarqueStepList normal;   // +0x18
+    uint8_t field_24[0x1C];
+    BismarqueStepList modeB;    // +0x40 controller mode bit 31
+    uint8_t field_4C[0x08];
+    BismarqueStepList modeC;    // +0x54 controller mode bit 30 (wins over bit 31)
+    uint8_t field_60[0x0C];
+    uint32_t splineName = 0;    // +0x6C level spline of the phase (when it has normal steps)
+    float field_70 = 0.0f;      // +0x70 scaled by Entity.Bismarque.Health into BismarqueAI +0x2FC
 };
 struct BismarquePattern {       // NOTE: only the phase table is known
-    uint8_t header[0x70];
-    BismarquePhase phases[1];   // +0x70, one per fight phase
+    uint8_t header[0x58];
+    BismarquePhase phases[1];   // +0x58, one per fight phase
 };
 
 class BismarqueAI : public AIController {
@@ -508,8 +525,19 @@ public:
     // (0x8C3F8D2E) or shown (0x28298107) state (0x00041A08).
     void SetFightVisualsHidden(bool hidden);
     ape::ApeTArray<Record<4>> list148{0x40, nullptr, true};   // +0x148
-    ape::ApeTArray<Record<4>> list15C{0x40, nullptr, true};   // +0x15C
-    ape::ApeTArray<Record<0x30>> list170{0x40, nullptr, true}; // +0x170
+    ape::ApeTArray<uint32_t> freeIds{0x40, nullptr, true};    // +0x15C ids returned by ClearAttackRecords
+    // +0x170 records of what the attack spawned. NOTE: only the fields
+    // ClearAttackRecords reads are named.
+    struct AttackRecord {
+        uint8_t field_00[0x10];
+        uint32_t field_10;
+        uint32_t field_14;                    // +0x14 non-zero: the id is not recycled
+        Entity* entity;                       // +0x18
+        uint32_t field_1C;
+        uint32_t id;                          // +0x20
+        uint8_t field_24[0x0C];
+    };
+    ape::ApeTArray<AttackRecord> attackRecords{0x40, nullptr, true}; // +0x170
     // +0x184 the points Bismarque retreats to (each a world object and a
     // word not read here).
     struct RetreatPoint {
@@ -541,6 +569,31 @@ public:
     // delayed by Entity.Bismarque.IceBarrier.ThrowOffsetTimemax, and clears
     // the player character's +0x1AC reference (0x00040208).
     void ThrowBarriers();
+    // Releases a QTE button's object and ends its script (0x0003F444).
+    void ReleaseQteButton(QteButton& button);
+    // Switches the two QTE trigger volumes on or off (0x00043B20).
+    void SetQteTriggersEnabled(bool first, bool second);
+    // Keeps `pos` inside the playfield circle around the centre object,
+    // `margin` (plus `ring` times twice the margin) inside its bound
+    // radius (0x00040E90).
+    void ClampToPlayfield(float margin, ape::Vec3& pos, uint32_t ring) const;
+    // Enters the current phase: health, phase timer, spline and the effect
+    // script's phase states (0x0003E280).
+    void StartPhase();
+    // Plays clip `which` of the current step's current entry (0x000446A0).
+    void PlayStepClip(int which);
+    // Kills the entities of the attack records and recycles their ids (0x0004038C).
+    void ClearAttackRecords();
+    // Slot 41: script commands switch states or phases (0x000400D4).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+    // Slot 19: distance the current clip's root motion still covers (0x00048F48).
+    float FacingLockRadius() override;
+    Entity* qteTriggers[2] = {};           // +0x2BC
+    ape::world::ApeObj* playfieldCentre = nullptr;   // +0x25C
+    int32_t clipEntry = 0;                 // +0x258 entry of the current step's clip sets
+    ape::ApeAnimScriptInstance* effectScript = nullptr;   // +0x270
+    void* phaseSpline = nullptr;           // +0x2D4
+    float phaseTimer = 0.0f;               // +0x2FC
     ape::Vec3 field_210{};                 // +0x210
     uint16_t field_220 = 0, field_222 = 0; // +0x220
     uint16_t field_224 = 0, field_226 = 0; // +0x224
@@ -571,6 +624,21 @@ public:
     Stage stages[kMaxStages];           // +0x19C
     uint32_t field_41C = 0;             // +0x41C
     int32_t stageIndex = 0;             // +0x704
+    // Stage set-ups of the arena (NOTE: names from their effects: the
+    // trigger volumes, props and tower health thresholds they switch).
+    // Kills (or, with `keep`, collects into `spawned`) the scripted entities
+    // in the world box [min, max] (0x00049060).
+    void ClearArenaBox(const ape::Vec3& min, const ape::Vec3& max, bool keep);
+    void EnterStage1Arena();    // 0x0004979C
+    void EnterStage1();         // 0x000499F8
+    void EnterStage2();         // 0x00049C58
+    void EnterStage3();         // 0x0004941C
+    void ShowStage1Props();     // 0x000495A0
+    Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
+    bool stage1Arena = false;           // +0x70C
+    bool stage2Reached = false;         // +0x70D
+    bool stage2Cleared = false;         // +0x70F
+    bool stage3Reached = false;         // +0x710
     uint8_t field_713 = 0;              // +0x713
     int32_t spawnedCount = 0;           // +0x718
     Entity* spawned[kMaxSpawned] = {};  // +0x71C entities the fight spawned

@@ -346,6 +346,8 @@ bool AttackerComponentFlag(Entity* attacker, bool* hasComponent);
 // -- character component (entity virtual slot 15) ------------------------------------
 // 0x002775A8: plays a clip (blend 1.0, 0.25 s). False if it is not available.
 bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash);
+// 0x00276AD8: playback speed of animation layer `layer`.
+float CharacterLayerSpeed(EntityComponent* character, uint32_t layer);
 // 0x0029879C(component, 0, 1): true when the current clip is done.
 bool CharacterClipFinished(EntityComponent* character);
 // 0x00298948 (layer 0): playback position of the current clip, 0..1.
@@ -402,6 +404,9 @@ ape::Vec3 NavAgentGoal(NavAgent* agent);
 void NavAgentSetPosition(NavAgent* agent, const ape::Vec3& position);
 // The agent's current nav point handle (0x006C1E14).
 void* NavAgentCurrentPoint(NavAgent* agent);
+// The two edges of a NavPower jump link (0x0062DB80, link handle passed by
+// address): where it starts and where it lands, two points each.
+void NavLinkEdges(void* navLink, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2]);
 // The path step `lookahead` metres ahead of the agent (0x006C174C): a point,
 // or (`onLink`) the off-mesh jump link the path crosses with the ends of the
 // link's edge in walking order (0x0062DEAC, 0x0062DB80).

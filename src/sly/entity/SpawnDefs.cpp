@@ -6,6 +6,7 @@
 #include "sly/entity/EntityTuning.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/xml/ApeXml.h"
 
@@ -64,6 +65,16 @@ constexpr uint32_t kShapeNames[4] = {
 const ape::Vec3 kZero = { 0.0f, 0.0f, 0.0f, 0.0f };          // console global 0x01164B40
 const ape::Vec4 kIdentityQuat = { 0.0f, 0.0f, 0.0f, 1.0f };  // console global 0x01164C90
 const ape::Vec3 kForward = { 0.0f, 0.0f, 1.0f, 0.0f };       // console global 0x01164B70 (assumed +Z)
+
+ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p)
+{
+    ape::Vec3 out;
+    out.x = p.x * m.xAxis.x + p.y * m.yAxis.x + p.z * m.zAxis.x + m.translation.x;
+    out.y = p.x * m.xAxis.y + p.y * m.yAxis.y + p.z * m.zAxis.y + m.translation.y;
+    out.z = p.x * m.xAxis.z + p.y * m.yAxis.z + p.z * m.zAxis.z + m.translation.z;
+    out.pad = 0.0f;
+    return out;
+}
 
 void ScaleVec3(ape::Vec3& v, float s)
 {
@@ -237,6 +248,24 @@ void SpawnVolumeDef::ParseBase(ape::xml::XmlElement* elem)
     flag_7C = flag;
 }
 
+ape::Vec3 SpawnVolumeDef::RandomVelocity(const ape::Vec3& direction) const
+{
+    (void)direction;
+    return kZero;
+}
+
+// @func 0x000F64C8 SpawnVolumeDefA::RandomVelocity
+ape::Vec3 SpawnVolumeDefA::RandomVelocity(const ape::Vec3& direction) const
+{
+    (void)direction;
+    ape::Vec3 out;
+    out.x = field_80.x + ape::RandomRange(-field_90.x, field_90.x, ape::g_gameRandom);
+    out.y = field_80.y + ape::RandomRange(-field_90.y, field_90.y, ape::g_gameRandom);
+    out.z = field_80.z + ape::RandomRange(-field_90.z, field_90.z, ape::g_gameRandom);
+    out.pad = 0.0f;
+    return out;
+}
+
 SpawnVolumeDefA::SpawnVolumeDefA() : field_80(kZero), field_90(kZero)
 {
     kind = kSpawnVolume_Placed;
@@ -270,6 +299,30 @@ void SpawnVolumeDefB::Parse(ape::xml::XmlElement* elem)
     elem->GetFloat(kAttr_BRangeMax, &value, rangeMin);
     if (value >= rangeMin)
         rangeMax = value;
+}
+
+// @func 0x000F6630 SpawnVolumeDefB::RandomVelocity
+ape::Vec3 SpawnVolumeDefB::RandomVelocity(const ape::Vec3& direction) const
+{
+    const ape::Vec3 across = { -direction.z, 0.0f, direction.x, 0.0f };
+    const ape::Vec3 up = { 0.0f, 1.0f, 0.0f, 0.0f };   // console global 0x01164B60
+    ape::Matrix34 pitch, yaw, roll;
+    const float angleX = angleRangeA.x + ape::RandomRange(-angleRangeB.x, angleRangeB.x, ape::g_gameRandom);
+    ape::MatrixAxisAngle(angleX, pitch, across);
+    const float angleY = angleRangeA.y + ape::RandomRange(-angleRangeB.y, angleRangeB.y, ape::g_gameRandom);
+    ape::MatrixAxisAngle(angleY, yaw, up);
+    const float angleZ = angleRangeA.z + ape::RandomRange(-angleRangeB.z, angleRangeB.z, ape::g_gameRandom);
+    ape::MatrixAxisAngle(angleZ, roll, direction);
+    pitch.translation = yaw.translation = roll.translation = kZero;
+
+    ape::Vec3 out = TransformPoint(pitch, direction);
+    out = TransformPoint(yaw, out);
+    out = TransformPoint(roll, out);
+    const float speed = ape::RandomRange(rangeMin, rangeMax, ape::g_gameRandom);
+    out.x *= speed;
+    out.y *= speed;
+    out.z *= speed;
+    return out;
 }
 
 // @func 0x000D5C00 LoadSpawnDefs

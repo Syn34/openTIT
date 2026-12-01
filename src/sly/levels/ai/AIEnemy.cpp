@@ -6,6 +6,7 @@
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/nav/NavGraph.h"
 
 #include <algorithm>
 #include <cmath>
@@ -252,6 +253,16 @@ void EnemyAI::OnTurnInPlace()
 {
     if (state != 0x27)
         SetState(kState_TurnInPlace);
+}
+
+// @func 0x0003B984 EnemyAI::OnPlatformLink
+void EnemyAI::OnPlatformLink(const NavJumpLink* link, bool reversed)
+{
+    ape::Vec3 startEdge[2], endEdge[2];
+    NavLinkEdges(link->link, startEdge, endEdge);
+    const ape::Vec3* edge = reversed ? startEdge : endEdge;
+    navGoal = ClosestPointOnSegment(edge[0], edge[1], transform.translation);
+    OnNavGoalChanged();
 }
 
 // @func 0x0003B7F8 EnemyAI::OnNavGoalChanged

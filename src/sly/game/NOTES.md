@@ -267,3 +267,29 @@
   are agent2's `UpgradeStateOf` (sly/game/Upgrades.*, kUpgrade_Bought / kUpgrade_New);
   purchase/afford (0x0049E0DC/0x0049E268) and the coin count (game world +0x70) are HudHooks stubs.
 * Penguin minigame base: Reset 0x003F61DC, Slot21 0x003F606C (slot 9 0x003F63D8 is TODO).
+
+## agent2: pass 6 (sequence commands, app input, anim script, world)
+* Sequence commands (gameplay/SequenceCommands3.*): LookAt (0x0042FF28..0x004302C0), MoveCamera
+  (former "CameraOrbit", 0x00430A64..0x00431030; the script's attribute 0xC8FDDD9E is the look
+  point, so `SequenceAddMoveCamera` gained it), HudType (binocucom conversation screen,
+  0x00437F24..0x004382D8), dialog stream Execute/Update (0x00432AB4/0x00432E08). New gameplay
+  hooks: EntityTransform, camera manager transform/fov, binocucom portrait/visibility/speaker.
+  Still open: ArcQte/ActorQte (camera mode stack, root motion), SetPosition 0x00439348 and
+  SpawnEntity 0x00439FD0 (vector placement code).
+* AppPlayer::UpdateInput 0x0045B1E8 (stick as d-pad in menus with UI.KeyRepeat.Mode0..6, motion
+  history, GUI pointer from the pad pointer or the stick), PadMotionHistory::Collect 0x0046426C
+  (the history lives at app player +0x50; 360 samples written twice). `field_D0` is the GUI
+  pointer (floats). PollSystemState's out-of-line copy is 0x0045C6AC.
+* SlyGame: SetSplitScreen 0x00457328, DrawScreenQuad 0x004578F8, ShowPickup 0x004836E0 (pickup
+  types Health/coins/Time/mask/Bomb/POW; the caller 0x00202180 passes definition +0x1AC/+0x1B0),
+  GamePadFilter 0x0048AFC4 (GUI pad mask 0x010B7830 = `g_guiPadMask`, set by the unported game
+  update; 0x00F9D1C4 = `g_menuInputBlocked`, writer unknown). `menuInput` (+0x1285CC) is the
+  GuiPadInput copy.
+* Spawners: OnSpawnedRemoved 0x00455F54 (slot 8), SpawnGroup::PickSpawner 0x00453A68, AI
+  spawner loader 0x00455038 (levels/ai). `CharacterSpawnerEnemyKind` (AI setting class
+  0x9F641DC8 and its flag 0x00F94B84) is a stub returning 0. SpawnOne 0x00452058 is still open
+  (Ghidra truncates it; 4.8 KB).
+* File streaming: AudioStreamFile Start/Update/Cancel (0x00446A68/0x00446590/0x00446D50).
+* Not ported, depends on the voice start 0x00444610 (3 KB, positional/emitter set-up, library
+  params 0xDC bytes): PlaySound2D 0x0044A374, 0x0044C474, 0x00443EC0, SoundQueue::Update
+  0x00445A40 (+0x004454B4, 0x004451EC), bank filter 0x00445C94 (SoundDef +4 is its bank).

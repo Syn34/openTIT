@@ -147,3 +147,14 @@
   fits before the count at 0x01194FA0) with its per-frame view banks (0x01194FB0), cleared by
   0x005AC64C; ForEachPassView 0x005AC470; the camera instance list (0x01193088) cleared by
   0x005A5864. The pass creator 0x005A9DB0 ("Reflection"/"TextureWarp") is not ported.
+
+## agent2: pass 6
+* Emitter definition destructor 0x0059D360/0x0059D4DC (render hooks releaseParticleDef /
+  releaseParticleBuffer; `AglEmitProperties::Release` 0x005003F4 and its full destructor
+  0x004FFA98 in agl).
+* Spline instances: constructor 0x005A74A8 takes a property record (ApeSplineProperty is now
+  laid out: world transform, bounds, spline, points, owner, count, kind, flags), destructor
+  0x005A7680/0x005A77A4, SyncProperty 0x005A782C, OnBoundsChanged 0x005A79A4, SetKind
+  0x005A7B38, CreateSplineInstance 0x005A7CB4, Clone 0x005A7E80, ApeSplineDef::Clone 0x0059F248
+  (ApeSpline::CopyFrom). CreateLightInstance 0x005A2BA8 (light clone 0x005A2E50 still needs the
+  light set-up 0x005A2528). AddHierarchyToScene 0x0058E990.

@@ -55,6 +55,10 @@ struct SpawnGroupSettings {
     int32_t maxActive = 0;              // 0x010ABD80 spawners firing at once, 0 = all
     int32_t maxTotal = 0;               // 0x010ABD68 total spawns, 0 = unlimited
     uint32_t placementHash = 0;         // 0x010ABD50
+    // NOTE: names inferred from PickSpawner.
+    int32_t maxEnemiesFlagged = 0;      // 0x010ABD88 live enemies whose AI setting has the flag
+    int32_t maxEnemiesOther = 0;        // 0x010ABDA0 live enemies without it
+    float minPlayerDistance = 0.0f;     // 0x010ABDB8 0 = no limit
 };
 
 // Called when a spawned object goes away; installed by the group owner.
@@ -82,6 +86,11 @@ public:
     virtual bool IsCharacterSpawner() const;    // slot 5 NOTE: guessed meaning
     virtual bool Activate();                    // slot 6
     virtual void Deactivate(bool immediate);    // slot 7
+    // Slot 8: an object this spawner created went away. Removing the object
+    // named like the trigger stops the spawner; otherwise the live list,
+    // the respawn delay, the group counters and the "spawner exhausted" /
+    // "group exhausted" game events are updated.
+    virtual void OnSpawnedRemoved(WorldObject* object);
     // Slot 10: name of the entity definition to spawn (the setting's
     // EntityDefName).
     // @func 0x004562B8 Spawner::SpawnDefName
@@ -157,7 +166,8 @@ public:
     void SetSpawnerValues(uint32_t a, uint32_t b);
     // Adds a spawner at the head of the list.
     void AddSpawner(Spawner* spawner);
-    // Chooses the next spawner to fire. TODO(0x00453A68).
+    // Chooses the next spawner to fire: the first usable one from a random
+    // start, wrapping around once. Null when none can spawn.
     Spawner* PickSpawner(bool initial);
 
     const SpawnGroupSettings* settings = nullptr; // +0x00
@@ -165,8 +175,10 @@ public:
     int32_t totalSpawned = 0;                   // +0x08
     int32_t field_0C = 0;                       // +0x0C NOTE: compared with totalSpawned
     int32_t aliveCount = 0;                     // +0x10
-    int32_t field_14 = 0;                       // +0x14
-    int32_t field_18 = 0;                       // +0x18
+    // Live enemies of the group's character spawners, split by a flag of
+    // their AI setting (see CharacterSpawnerEnemyKind).
+    int32_t field_14 = 0;                       // +0x14 flag set
+    int32_t field_18 = 0;                       // +0x18 flag clear
     bool active = true;                         // +0x1C
     Spawner* firstSpawner = nullptr;            // +0x20
     int32_t spawnerCount = 0;                   // +0x24
@@ -179,6 +191,11 @@ public:
     SpawnCallback onSpawn = nullptr;            // +0x38 NOTE: called by Spawner::NotifyOwner
     void* onSpawnData = nullptr;                // +0x3C
 };
+
+// Kind of AI setting a character spawner spawns: 0 not an enemy setting
+// (class type 0x9F641DC8), 1 an enemy whose setting flag 0x00F94B84 is set,
+// 2 an enemy without it. Provided by the AI module.
+int CharacterSpawnerEnemyKind(const Spawner* spawner);
 
 class SpawnManager {
 public:

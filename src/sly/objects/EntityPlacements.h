@@ -567,6 +567,11 @@ public:
     using ActorPlacement::ActorPlacement;
     ~ActorB17990Placement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001D80C4
+    // The actor attributes, the vectors and values, the kind (bits 30-31)
+    // and the control block from the last control child element; unlike the
+    // definition the third mode keeps its flag bits unless the file names
+    // them (0x001D7470).
+    void Parse(ape::xml::XmlElement* elem);
     ape::Vec3 field_F0{};               // +0xF0
     ape::Vec3 field_100{};              // +0x100
     float field_110[4] = {};            // +0x110..+0x11C (ActorB17990Def +0x190..+0x19C)
@@ -887,6 +892,8 @@ EntityPlacement* ParseSoundActorB17270Placement(ape::xml::XmlElement* root, ape:
                                                 const char* name, EntityDef* def);
 // Door sound actor and interactive prop placement loaders (0x001D4328,
 // 0x001DE9D8).
+EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                           const char* name, EntityDef* def);
 EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
 EntityPlacement* ParseInteractivePropAPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,

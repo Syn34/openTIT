@@ -1,5 +1,7 @@
 // openTIT - Projectiles (see Projectiles.h).
 #include "sly/entity/Projectiles.h"
+
+#include <algorithm>
 #include "sly/entity/EntityHits.h"
 
 #include "ape/sys/ApeGeometry.h"
@@ -36,6 +38,21 @@ Projectile::~Projectile() = default;
 // @func 0x000F3FE0 ProjectileB::~ProjectileB (thunk, +0x180)
 // @func 0x000F4028 ProjectileB::~ProjectileB (thunk, +0x17C)
 ProjectileB::~ProjectileB() = default;
+
+// @func 0x000F4200 ProjectileB::Update
+bool ProjectileB::Update(float dt)
+{
+    if (owner && !owner->IsAlive()) {
+        owner->Release(false);
+        owner = nullptr;
+    }
+    if (!ScriptedEntity::Update(dt))
+        return false;
+    boostTime = std::min(boostTime + dt, boostDuration);
+    const float boostLeft = boostDuration != 0.0f ? 1.0f - boostTime / boostDuration : 0.0f;
+    field_290 = std::min(field_290 + dt + dt * boostScale * boostLeft, field_2A0);
+    return true;
+}
 
 // @func 0x000F43DC ProjectileB::PostUpdate
 bool ProjectileB::PostUpdate(float dt)

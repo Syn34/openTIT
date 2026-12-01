@@ -131,6 +131,35 @@ void UnregisterSoundBank(uint32_t bankHash)
     g_soundBanks.erase(bankHash);
 }
 
+// @func 0x0044BDE4 UnloadSoundBank
+bool UnloadSoundBank(uint32_t bankHash)
+{
+    auto it = g_soundBanks.find(bankHash);
+    if (it == g_soundBanks.end() || !it->second || !it->second->loaded)
+        return false;
+    SoundBankDefs* bank = it->second;
+
+    // Names lose the bank's definitions first.
+    for (SoundName* name = g_soundNames; name; name = name->next) {
+        if (!name->def)
+            continue;
+        for (const auto& entry : bank->defs) {
+            if (entry.second == name->def) {
+                name->def = nullptr;
+                break;
+            }
+        }
+    }
+    Backend().UnloadBank(bank->libraryBank);
+    // NOTE: the console also frees the bank's per-sound tables and its file
+    // image (from the audio heap); the port's bank owns no such memory.
+    bank->loaded = false;
+    delete bank;
+    g_soundBanks.erase(it);
+    ResolveSoundNames();
+    return true;
+}
+
 void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank)
 {
     g_defaultSoundBankHash = bankHash;

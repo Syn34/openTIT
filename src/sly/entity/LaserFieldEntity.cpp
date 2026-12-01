@@ -49,6 +49,21 @@ void LaserFieldEntity::Interface17CSlot5(const void* event)
         EntitySetState(this, 0, 2);
 }
 
+// @func 0x000C19C8 LaserFieldEntity::Release
+bool LaserFieldEntity::Release(bool kill)
+{
+    if (kill && body) {
+        if (RigidBodyInWorld(body))
+            RigidBodyRemoveFromWorld(body);
+        // NOTE: the console drops one reference of every constraint of the body.
+        for (int i = 0; i < RigidBodyConstraintCount(body); ++i)
+            HavokRelease(RigidBodyConstraint(body, i));
+        RigidBodyClearUserProperties(body);
+        HavokRelease(body);
+    }
+    return ScriptedEntity::Release(kill);
+}
+
 // @func 0x007444AC LaserFieldEntity::GetRenderObject
 ape::world::ApeObj* LaserFieldEntity::GetRenderObject() { return static_cast<ape::world::ApeObj*>(body); }
 

@@ -791,6 +791,134 @@ EntityPlacement* ParseSoundActorB17270Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
+// @func 0x001D7D98 ParseActorB17990Placement
+EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                           const char* name, EntityDef* def)
+{
+    (void)root;
+    auto* placement = new ActorB17990Placement(name, def);
+    placement->field_EC = 0;
+    placement->flags |= EntityPlacement::kPlace_Actor;
+    const auto* moverDef = static_cast<const entity::ActorB17990Def*>(def);
+    if (moverDef) {
+        placement->field_F0 = {moverDef->field_170.x, moverDef->field_170.y, moverDef->field_170.z,
+                               placement->field_F0.pad};
+        placement->field_100 = {moverDef->field_180.x, moverDef->field_180.y, moverDef->field_180.z,
+                                placement->field_100.pad};
+        placement->field_110[0] = moverDef->field_190;
+        placement->field_110[1] = moverDef->field_194;
+        placement->field_110[2] = moverDef->field_198;
+        placement->field_110[3] = moverDef->field_19C;
+        placement->block = moverDef->control;
+        placement->flags_164 = (placement->flags_164 & 0x3FFFFFFFu) | (((moverDef->moverFlags >> 27) & 3u) << 30);
+    } else {
+        placement->field_110[0] = 50.0f;
+        placement->field_110[1] = 0.5f;
+        placement->field_110[2] = 0.5f;
+        placement->field_110[3] = 0.5f;
+        placement->block = entity::InputMoverControl();
+        placement->flags_164 &= 0x3FFFFFFFu;
+    }
+    placement->typeBits |= 0x1;
+    placement->Parse(elem);
+    return placement;
+}
+
+// @func 0x001D7470 ActorB17990Placement::Parse
+void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
+{
+    ActorPlacement::Parse(elem);
+    auto setBit = [](uint32_t& word, uint32_t bit, bool on) { word = on ? (word | bit) : (word & ~bit); };
+    elem->GetVec3(0xA21F9D02u, &field_F0.x, &field_F0.x);
+    static constexpr uint32_t kValueAttrs[4] = {0x760CBA9Eu, 0x176EDFCFu, 0x440242A6u, 0x7D51873Bu};
+    for (int i = 0; i < 4; ++i)
+        elem->GetFloat(kValueAttrs[i], &field_110[i], field_110[i]);
+    uint32_t kind = 0;
+    if (elem->GetHash(0xA50A23DFu, &kind, 0) == ape::xml::kQuery_Ok) {
+        const uint32_t value = kind == 0x03FCEF54u ? 1u : kind == 0xFF4019A3u ? 2u : 0u;   // 0x8CD18EE1 is 0 too
+        flags_164 = (flags_164 & 0x3FFFFFFFu) | (value << 30);
+    }
+    if (elem->GetVec3(0x760CE7A8u, &field_100.x, &field_100.x) == ape::xml::kQuery_Ok) {
+        field_100.x *= kDegToRad;
+        field_100.y *= kDegToRad;
+        field_100.z *= kDegToRad;
+    }
+    elem->GetFloat(0x11AA6429u, &block.field_00, block.field_00);
+    elem->GetFloat(0x26A56A39u, &block.field_04, block.field_04);
+    elem->GetFloat(0xCB13F34Du, &block.field_08, block.field_08);
+    block.field_08 = std::max(block.field_08, 0.0f);
+
+    for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        switch (child->GetNameHash()) {
+        case 0x3257217Bu: {   // buttons
+            uint32_t button = 0;
+            if (child->GetHash(0x3257B96Cu, &button, 0) == ape::xml::kQuery_Ok)
+                block.press.buttons = entity::InputButtonMask(button);
+            block.mode = entity::InputMoverControl::kMode_Buttons;
+            child->GetFloat(0xE1555935u, &block.press.field_14, block.press.field_14);
+            child->GetFloat(0x636A522Bu, &block.press.field_18, block.press.field_18);
+            child->GetFloat(0xE18D39E5u, &block.press.field_1C, block.press.field_1C);
+            child->GetFloat(0x0C28FD40u, &block.press.field_20, block.press.field_20);
+            bool flag = false;
+            child->GetBool(0x0E0CA78Cu, &flag, (block.press.flags24 & 0x80000000u) != 0);
+            setBit(block.press.flags24, 0x80000000u, flag);
+            block.press.field_18 = std::max(block.press.field_18, 0.0f);
+            break;
+        }
+        case 0x89F23F47u: {   // the third mode
+            block.mode = entity::InputMoverControl::kMode_Mode3;
+            float range = 0.0f;
+            child->GetFloat(0x82E789DBu, &range, 0.0f);
+            block.mode3.rangeSq = range * range;
+            child->GetFloat(0x02D738DFu, &block.mode3.field_14, block.mode3.field_14);
+            uint32_t value = 0;
+            if (child->GetHash(0x04B8E870u, &value, 0) == ape::xml::kQuery_Ok) {
+                if (value == 0x04A5C9FCu)
+                    block.mode3.flags18 |= 0x80000000u;
+                else if (value == 0x00239807u)
+                    block.mode3.flags18 &= ~0x80000000u;
+            }
+            if (child->GetHash(0x906DDB56u, &value, 0) == ape::xml::kQuery_Ok) {
+                if (value == 0x00000874u)
+                    block.mode3.flags18 |= 0x40000000u;
+                else if (value == 0x000103F7u)
+                    block.mode3.flags18 &= ~0x40000000u;
+            }
+            break;
+        }
+        case 0x89F1FF19u: {   // stick
+            uint32_t stickName = 0;
+            if (child->GetHash(0xB456B7AAu, &stickName, 0) == ape::xml::kQuery_Ok) {
+                switch (stickName) {
+                case 0x46BDBD35u: block.stick.stick = 1; break;
+                case 0x842320BBu: block.stick.stick = 3; break;
+                case 0x842320BAu: block.stick.stick = 2; break;
+                default:          block.stick.stick = 0; break;   // 0x46BDBD34 and unknown names
+                }
+            }
+            block.mode = entity::InputMoverControl::kMode_Stick;
+            static constexpr uint32_t kStickAttrs[11] = {0x82E789DBu, 0x0BF5ADB7u, 0x96CB0082u, 0x3CE11DA0u,
+                                                         0x46FFF512u, 0x31D7B193u, 0x036A8EAFu, 0x4C005DE1u,
+                                                         0xA4D3EB03u, 0x57557B45u, 0x8C06F037u};
+            for (int i = 0; i < 11; ++i)
+                child->GetFloat(kStickAttrs[i], &block.stick.values[i], block.stick.values[i]);
+            static constexpr uint32_t kFlagAttrs[3] = {0xF6866423u, 0x2443C7A5u, 0x153912A7u};
+            for (int i = 0; i < 3; ++i) {
+                const uint32_t bit = 0x80000000u >> i;
+                bool flag = false;
+                child->GetBool(kFlagAttrs[i], &flag, (block.stick.flags40 & bit) != 0);
+                setBit(block.stick.flags40, bit, flag);
+            }
+            block.stick.values[0] = std::max(block.stick.values[0], 0.0f);
+            block.stick.values[1] = std::max(block.stick.values[1], 0.0f);
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
 // @func 0x001D4328 ParseSoundActorB17728Placement
 EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)

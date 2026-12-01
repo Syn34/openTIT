@@ -7,6 +7,10 @@
 #include "sly/game/SlyGame.h"
 #include "sly/entity/Character.h"
 #include "sly/levels/ai/AITuning.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/game/hud/HudManager.h"
+#include "ape/core/ApeString.h"
 
 #include <cmath>
 
@@ -260,6 +264,132 @@ void BismarqueAI::RestartQteButtons(int skip)
             button.script->SetStateAndUpdate(0x9020A4D6u);
         ++placed;
     }
+}
+
+// @func 0x0003F444 BismarqueAI::ReleaseQteButton
+void BismarqueAI::ReleaseQteButton(QteButton& button)
+{
+    if (button.object) {
+        button.object->Release();
+        button.object = nullptr;
+    }
+    if (button.script) {
+        button.script->SetStateAndUpdate(0x00010CBBu);   // "End"
+        button.script->SetRemoveWhenFinished(true);
+        button.script = nullptr;
+    }
+}
+
+// @func 0x00043B20 BismarqueAI::SetQteTriggersEnabled
+void BismarqueAI::SetQteTriggersEnabled(bool first, bool second)
+{
+    if (qteTriggers[0])
+        entity::TriggerSetEnabled(qteTriggers[0], first);
+    if (qteTriggers[1])
+        entity::TriggerSetEnabled(qteTriggers[1], second);
+}
+
+// @func 0x00040E90 BismarqueAI::ClampToPlayfield
+void BismarqueAI::ClampToPlayfield(float margin, ape::Vec3& pos, uint32_t ring) const
+{
+    // NOTE: the console reads the centre object even when there is none.
+    const ape::Vec3 centre = playfieldCentre ? playfieldCentre->GetWorld().translation : ape::Vec3{};
+    float dx = pos.x - centre.x;
+    float dy = 0.0f;
+    float dz = pos.z - centre.z;
+    float distance = dx * dx + dz * dz;
+    if (distance > 1e-05f) {
+        distance = std::sqrt(distance);
+        const float inv = 1.0f / distance;
+        dx *= inv;
+        dy *= inv;
+        dz *= inv;
+    }
+    const float limit = g_bismarquePlayfieldBoundRadius - margin;
+    if (!(limit < distance))
+        return;
+    const float inset = float(ring) * 2.0f * margin;
+    pos.x = centre.x + dx * limit - dx * inset;
+    pos.y = centre.y + dy * limit - dy * inset;
+    pos.z = centre.z + dz * limit - dz * inset;
+}
+
+// @func 0x0003E280 BismarqueAI::StartPhase
+void BismarqueAI::StartPhase()
+{
+    const BismarquePhase& current = pattern->phases[phase];
+    if (character) {
+        auto* body = static_cast<entity::ScriptedEntity*>(character);
+        const float cap = phase == 0 ? float(g_bismarqueHealth) : g_bismarqueHealth * current.healthScale;
+        body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+        hud::SnapMeterA();
+    }
+    phaseTimer = g_bismarqueHealth * current.field_70;
+    if (current.normal.count != 0) {
+        phaseSpline = FindSplineDefByName(current.splineName);
+        if (!phaseSpline)
+            (void)ape::TempHexString(current.splineName);   // the release build's warning prints nothing
+    }
+    if (!effectScript)
+        return;
+    effectScript->SetStateAndUpdate(0xB454D2CAu);
+    static const uint32_t kPhaseStates[3] = { 0x1C75088Du, 0x1E29E12Cu, 0x1FDEB9CBu };
+    if (phase >= 0 && phase < 3)
+        effectScript->SetStateAndUpdate(kPhaseStates[phase]);
+}
+
+// @func 0x000400D4 BismarqueAI::OnScriptCommand
+void BismarqueAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
+{
+    (void)arg1; (void)arg2; (void)value;
+    // NOTE: the command names are not in the binary.
+    switch (command) {
+    case 0x2DAE1199u: SetState(0x1B); break;
+    case 0xF3626E10u: SetState(0x19); break;
+    case 0xDE321069u: SetState(0x1D); break;
+    case 0xB9EDFAB5u: phase = 2; StartPhase(); break;
+    case 0xB9EDFAB4u: phase = 1; StartPhase(); break;
+    case 0xB9EDFAB3u: phase = 0; StartPhase(); break;
+    default: break;
+    }
+}
+
+// @func 0x000446A0 BismarqueAI::PlayStepClip
+void BismarqueAI::PlayStepClip(int which)
+{
+    const BismarqueStep& step = CurrentSteps().steps[stepIndex];
+    if (uint32_t(clipEntry) >= step.entryCount)
+        return;
+    const uint32_t clip = step.entries[clipEntry].clips[which];
+    if (CharacterPlayClip(characterComp, clip))
+        currentClip = clip;
+}
+
+// @func 0x0004038C BismarqueAI::ClearAttackRecords
+void BismarqueAI::ClearAttackRecords()
+{
+    for (AttackRecord& record : attackRecords) {
+        if (!record.field_14 && !record.field_10)
+            continue;
+        if (record.entity) {
+            record.entity->Release(true);
+            record.entity = nullptr;
+        }
+        if (!record.field_14)
+            freeIds.PushBack(record.id);
+    }
+    attackRecords.Clear();
+}
+
+// @func 0x00048F48 BismarqueAI::FacingLockRadius
+// NOTE: +0x4C ("turnRate" on the controller) scales the speed here.
+float BismarqueAI::FacingLockRadius()
+{
+    const float remaining = (1.0f - entity->GetAnimProgress(0)) * entity->GetAnimDuration(0);
+    ape::Matrix34 rest;
+    entity->RootMotionDelta(rest, false, 0, remaining);
+    const float speed = remaining > 0.0f ? rest.translation.z / remaining : 0.0f;
+    return speed * CharacterLayerSpeed(characterComp, 0) * turnRate;
 }
 
 } // namespace ai
