@@ -634,6 +634,20 @@ public:
     void EnterStage2();         // 0x00049C58
     void EnterStage3();         // 0x0004941C
     void ShowStage1Props();     // 0x000495A0
+    // The player is alive, El Jefe is not in state 16, his current stage is
+    // the one of `field_6DC` and the tower `towerName` names has been reached
+    // (0x0004B200). NOTE: name from the checks.
+    bool TowerReady() const;
+    // Knocks the first collected entity out (a plain hit from El Jefe) and
+    // lets go of it; the last one takes its place (0x0004B33C).
+    void KnockOutSpawned();
+    // Counts the lightning timer down; when it runs out a random one of the
+    // ten lightning scripts plays and the timer is re-armed (0x0004B4A8).
+    void UpdateLightning(float dt);
+    uint32_t field_6DC = 0;             // +0x6DC compared with the current stage's word +0x0C
+    float lightningTimer = 0.0f;        // +0x700
+    uint32_t towerName = 0;             // +0x708 0x93D8EE68 / 69 / 6A: towers 1-3
+    bool stage3Arena = false;           // +0x70E
     Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
     bool stage1Arena = false;           // +0x70C
     bool stage2Reached = false;         // +0x70D

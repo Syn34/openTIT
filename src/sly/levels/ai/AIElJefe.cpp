@@ -9,6 +9,9 @@
 #include "sly/levels/ai/AITuning.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/EntityHooks.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "ape/world/ApeObj.h"
 
 #include <cmath>
@@ -152,6 +155,61 @@ void ElJefeAI::EnterStage3()
     SetNamedVisible(kProp_19F541C4, true);
     ClearArenaBox({ 22.0f, 250.0f, 50.0f, 0.0f }, { 60.0f, 330.0f, 90.0f, 0.0f }, false);
     stage3Reached = true;
+}
+
+// @func 0x0004B200 ElJefeAI::TowerReady
+bool ElJefeAI::TowerReady() const
+{
+    entity::Entity* player = entity::PlayerEntity(0);
+    if (!player || !player->HasTypeBit(1))
+        return false;
+    if (static_cast<entity::ScriptedEntity*>(player)->IsDead() || state == 0x10)
+        return false;
+    if (stages[stageIndex].field_08[1] != field_6DC)
+        return false;
+    switch (towerName) {
+    case 0x93D8EE68u: return stage1Arena;
+    case 0x93D8EE69u: return stage2Reached;
+    case 0x93D8EE6Au: return stage3Arena;
+    default:          return false;
+    }
+}
+
+// @func 0x0004B33C ElJefeAI::KnockOutSpawned
+void ElJefeAI::KnockOutSpawned()
+{
+    if (spawnedCount <= 0)
+        return;
+    entity::EntityHitRecord hit;
+    hit.source = entity;
+    hit.reaction = 0x0020EE36u;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (entity && (entity->classBits & 1))
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = { 0.0f, 1.0f, 0.0f, 0.0f };   // console global 0x01164B60
+    hit.data.knock.amount = 100.0f;
+    hit.data.knock.knockback = 0.0f;
+    --spawnedCount;
+    static_cast<entity::ScriptedEntity*>(spawned[0])->OnHitCategory3(hit);
+    spawned[0]->Release(false);
+    spawned[0] = spawned[spawnedCount];
+    spawned[spawnedCount] = nullptr;
+}
+
+// @func 0x0004B4A8 ElJefeAI::UpdateLightning
+void ElJefeAI::UpdateLightning(float dt)
+{
+    lightningTimer -= dt;
+    if (lightningTimer >= 0.0f)
+        return;
+    lightningTimer = ape::RandomRange(g_elJefeLightningMinTime, g_elJefeLightningMaxTime, ape::g_gameRandom);
+    const uint32_t scriptName = 0x1149F2C6u + uint32_t(ape::RandomInt(ape::g_gameRandom, 0, 9));
+    if (ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(scriptName, 0, true)) {
+        auto* instance = new ape::ApeAnimScriptInstance(script);
+        instance->SetRemoveWhenFinished(true);
+        ape::ApeAnimScriptInstance::Register(instance);
+    }
 }
 
 // @func 0x000495A0 ElJefeAI::ShowStage1Props
