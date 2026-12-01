@@ -456,6 +456,12 @@ float ContactEventProjectedVelocity(const void* event)
     return e ? e->separatingVelocity : 0.0f;
 }
 
+ape::Vec3 ContactEventPosition(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e ? e->position : Zero();
+}
+
 void ContactEventDisable(const void* event)
 {
     if (event)

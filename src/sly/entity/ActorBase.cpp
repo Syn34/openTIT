@@ -18,6 +18,7 @@
 #include "ape/world/ApeSkeleton.h"
 
 #include <cmath>
+#include "sly/entity/EntityHits.h"
 
 namespace sly {
 namespace entity {
@@ -776,6 +777,90 @@ PlainActor::~PlainActor() = default;
 // @func 0x00757110 Safe::~Safe (thunk, +0x180)
 // @func 0x00756EE0 Safe::~Safe (deleting thunk, +0x180)
 Safe::~Safe() = default;
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+// @func 0x000E8880 ActorEntity::OnStep
+// @func 0x000E8DA4 ActorEntity::OnStep (thunk, +0x17C)
+void ActorEntity::OnStep(const void* contactEvent)
+{
+    if (!parts || parts->Count() == 0) {
+        ContactEventDisable(contactEvent);
+        return;
+    }
+    // NOTE: the console takes the negated separating velocity when the
+    // event has one, else it works out the projected velocity.
+    const float speed = -ContactEventProjectedVelocity(contactEvent);
+    void* bodyA = ContactEventBody(contactEvent, 0);
+    void* bodyB = ContactEventBody(contactEvent, 1);
+    void* mine = nullptr;
+    void* other = nullptr;
+    ape::Vec3 normal = ContactEventNormal(contactEvent);   // from body A to body B
+    for (const Part& part : *parts) {
+        if (part.body == bodyA) {
+            mine = bodyA;
+            other = bodyB;
+            break;
+        }
+        if (part.body == bodyB) {
+            mine = bodyB;
+            other = bodyA;
+            normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+            break;
+        }
+    }
+    if (!mine)
+        return;   // NOTE: the console assumes one of the bodies is a part
+    constexpr uint32_t kLayer_Ignored = 5;
+    if ((RigidBodyFilterInfo(mine) & 0x1Fu) == kLayer_Ignored || (RigidBodyFilterInfo(other) & 0x1Fu) == kLayer_Ignored)
+        return;
+
+    EntityHitRecord hit;
+    hit.source = nullptr;
+    hit.reaction = 0;
+    hit.damageBits = 0;
+    hit.flags = EntityHitRecord::kHit_Deferrable;   // category 0: physics impact
+    hit.vec10 = ContactEventPosition(contactEvent);
+    hit.data.collision.normalX = normal.x;
+    hit.data.collision.normalUp = normal.y;
+    hit.data.collision.normalZ = normal.z;
+    hit.data.collision.speed = speed;
+    hit.data.collision.otherCollidable = other;   // collidables are the bodies here
+
+    auto* owner = static_cast<Entity*>(RigidBodyOwner(other));
+    if (owner && owner->HasTypeBit(72))
+        return;
+    if (RigidBodyOwnerType(other) == kBodyOwner_Entity && owner && owner->HasTypeBit(1)) {
+        const auto* def = static_cast<const ActorDef*>(this->def);
+        if (!(def->defFlags & ActorDef::kDefFlag_HitByCharacters) && owner->HasTypeBit(3))
+            return;
+        // Each side gets the share of the speed the other side's mass gives it.
+        const float myMass = RigidBodyMass(mine);
+        const float totalMass = myMass + RigidBodyMass(other);
+        EntityHitRecord theirs = hit;
+        theirs.source = this;
+        theirs.data.collision.otherCollidable = mine;
+        const ape::Vec3 reversed{-normal.x, -normal.y, -normal.z, 0.0f};
+        theirs.data.collision.normalX = reversed.x;
+        theirs.data.collision.normalUp = reversed.y;
+        theirs.data.collision.normalZ = reversed.z;
+        theirs.data.collision.speed = std::fabs(totalMass > 0.0f ? speed * myMass / totalMass : speed);
+        static_cast<ScriptedEntity*>(owner)->OnHitCategory0(theirs);
+        if (theirs.flags & EntityHitRecord::kHit_Fatal)
+            ContactEventDisable(contactEvent);
+        hit.source = owner;
+        hit.data.collision.speed =
+            std::fabs(totalMass > 0.0f ? speed * RigidBodyMass(other) / totalMass : speed);
+    }
+    OnPartContact(other);
+    OnHitCategory0(hit);
+    if (hit.flags & EntityHitRecord::kHit_Fatal)
+        ContactEventDisable(contactEvent);
+}
 
 } // namespace entity
 } // namespace sly

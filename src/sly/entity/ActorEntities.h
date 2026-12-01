@@ -104,6 +104,7 @@ public:
         kDefFlag_FullNavMask    = 1u << 24,  // obstacles block every agent (mask 0xFFFF)
         kDefFlag_Field26        = 1u << 26,  // new actors refuse interactions (ActorEntity::kActorFlag_NoInteraction)
         kDefFlag_KeepListeners  = 1u << 27,  // NOTE: deleted bodies keep the actor as contact listener
+        kDefFlag_HitByCharacters = 1u << 28, // contacts with characters count as hits
     };
     ~ActorDef() override;
 
@@ -368,8 +369,15 @@ public:
     // Primary slot 102 / +0x180 slot 6: stops listening to the contacts of a
     // body being deleted, unless the definition keeps its listeners (flag 27).
     void Interface180Slot6(void* body) override;
-    // @func 0x00747CD0 ActorEntity::ActorSlot103
-    virtual void ActorSlot103() {}
+    // Slot 103: a part body touches `otherBody` (before the hit goes to
+    // slot 83); nothing by default.
+    // @func 0x00747CD0 ActorEntity::OnPartContact
+    virtual void OnPartContact(void* otherBody) { (void)otherBody; }
+    // Primary slot 97 / +0x17C slot 0: contact of a part body. Contacts on
+    // layer 5 are ignored; an entity that is hit gets a physics impact hit
+    // (its share of the speed by mass), and so does the actor; a fatal hit
+    // disables the contact. Without parts the contact is disabled.
+    void OnStep(const void* contactEvent) override;
     // Slot 36: the body of a single-part actor, null otherwise. NOTE: see
     // NOTES on slot 36.
     ape::world::ApeObj* GetRenderObject() override;
