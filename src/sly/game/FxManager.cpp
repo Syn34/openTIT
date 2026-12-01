@@ -165,5 +165,11 @@ void FxManager::AddCameraShake(const CameraShake& shake)
     shakes.PushBack(shake);
 }
 
+void PlaySlowTimeTrails(ape::world::ApeObj* object, float length, float lifetime, float alphaSpeed, float timeScale,
+                        const ape::xml::Color8& color)
+{
+    (void)object; (void)length; (void)lifetime; (void)alphaSpeed; (void)timeScale; (void)color;
+}
+
 } // namespace game
 } // namespace sly

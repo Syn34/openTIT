@@ -122,7 +122,9 @@ public:
     ape::world::ApeObj* object = nullptr;     // +0x04
     HkaAnimatedSkeleton* rig = nullptr;       // +0x08 the object's animated skeleton (holds a reference)
     HkaPose* pose = nullptr;                  // +0x0C
-    uint32_t field_10 = 0;
+    // +0x10 Havok bone of each geometry bone (the entity definition's map,
+    // or the FX component's while the owner wears an effect geometry).
+    const uint16_t* boneMap = nullptr;
     void* boneBuffer = nullptr;               // +0x14 (size +0x20)
     ape::world::ApeObj** boneObjects = nullptr;   // +0x18 one per bone (size +0x24)
     uint32_t field_1C = 0;
