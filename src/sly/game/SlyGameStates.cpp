@@ -571,7 +571,7 @@ void UpdateLevelStart(SlyGame& game)
     jobs->SpawnCollectibles();
     if (params && (params->flags & 0x08000000u) && !game.returnTreasure)
         game.returnTreasure = new gameplay::ReturnTreasureMicrogame();
-    game.StartLevelEntities();
+    game.SetUpWindowSilhouettes();
     g_spawnManager->Update(0.0f);
     game.RefreshContextualMarker(0);
 

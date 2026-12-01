@@ -904,7 +904,5 @@ void SlyGame::EnterMainState() {}
 bool SlyGame::UpdateLevelGate(float dt) { (void)dt; return true; }
 // TODO(0x0048A6B0 SlyGame::UpdateSpeakerDialog)
 bool SlyGame::UpdateSpeakerDialog(float dt) { (void)dt; return true; }
-// TODO(0x0046B9F8 SlyGame::StartLevelEntities)
-void SlyGame::StartLevelEntities() {}
 
 } // namespace sly
