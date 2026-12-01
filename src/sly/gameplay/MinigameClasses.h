@@ -12,10 +12,15 @@
 #include "sly/entity/EntityInterfaces.h"
 
 #include <array>
+#include <cstring>
 
 #include <vector>
 
+namespace ape { class ApeGuiFile; }
+
 namespace sly {
+namespace camera { class FixedCameraMode; }
+namespace hud { class HudObject; }
 namespace gameplay {
 
 // Game-side event listener base (vtable 0x00B21A30, destructor 0x0048F6B0):
@@ -146,35 +151,61 @@ public:
 };
 
 // Base of the six penguin minigames ("Getting Stronger", vtable
-// 0x00B207A8): slots 22-34 with defaults. NOTE: names unknown; slots
-// 22 and 25-27 report four per-game flags, 29/30 the byte +0x36.
+// 0x00B207A8): slots 22-34 with defaults. Slot 9 hands every message to
+// slot 34 until a result is pending (slots 26/27 report a win or a loss),
+// then posts the result event. NOTE: names of slots 22-25 and 31-33 are
+// unknown; slots 22 and 25-27 report four per-game flags, 29/30 the byte
+// +0x36.
 class PenguinMinigame : public Minigame {
 public:
+    PenguinMinigame() = default;
+    // The base members are set up inline by every game's constructor.
+    PenguinMinigame(SlyGame* game, uint32_t scriptLibrary, uint32_t scriptName, void* owner)
+        : Minigame(game, scriptLibrary, scriptName, owner) {}
     ~PenguinMinigame() override;
+    // Slot 9 (0x003F63D8): keeps the second health meter off; while a result
+    // is pending (and no cutscene or sequence runs) the player is shown
+    // again and the won/lost game event is recorded, otherwise the message
+    // goes to slot 34. During a cutscene the minigame's HUD is put away and
+    // the player hidden.
+    bool OnMessage(const Message& message) override;
     // Slot 20 (0x003F61DC): the three interactable penguin stands of the
     // level that this game uses are switched off while it runs, and the
     // player's held animation is dropped.
     void Reset() override;
-    // Slot 21 (0x003F606C): the stands are switched back on and (unless the
-    // game keeps it hidden) the second health meter comes back.
+    // Slot 21 (0x003F606C): the stands are switched back on and (outside
+    // the montage) the second health meter comes back.
     void Slot21() override;
     virtual bool Slot22();
+    // Slots 23/24: a montage round starts / ends (the montage keeps the
+    // game set up between rounds).
     virtual void Slot23();
     virtual void Slot24();
     virtual bool Slot25();
+    // Slots 26/27: the game was won / lost.
     virtual bool Slot26();
     virtual bool Slot27();
-    virtual void Slot28();
+    // Slot 28: one frame of the game while the montage runs it.
+    virtual void Slot28(float dt);
     virtual bool Slot29();
     virtual void Slot30(bool value);
     virtual void Slot31();
     virtual void Slot32();
     virtual void Slot33();
-    virtual bool Slot34();
+    // Slot 34: the game's own handling of a state machine message.
+    virtual bool HandleGameMessage(const Message& message);
 
-    bool keepMeterHidden = false;      // +0x35 NOTE: name from slot 21
+    // +0x35: the game runs inside the penguin montage (it then plays with a
+    // stand-in of the player and leaves the meter alone).
+    bool inMontage = false;
+    camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C
+    bool running = false;              // +0x44 between Reset and Slot21
+    float field_48 = 1.0f;             // +0x48 NOTE: never read by the ported code
+    uint32_t field_4C = 0;             // +0x4C
+    uint8_t field_50 = 0;              // +0x50
     bool standDisabled[3] = {};        // +0x51 stands this game switched off
-    bool usesStand[3] = {};            // +0x54 stands the game takes over
+    bool usesStand[3] = {true, true, true};   // +0x54 stands the game takes over
+    bool resultPending = false;        // +0x57 slot 9 reports the result next
 };
 
 // Penguin balance (vtable 0x00B20850, constructor 0x003F834C).
@@ -190,19 +221,91 @@ public:
     uint8_t flags[4] = {};             // +0x168
 };
 
-// Penguin dodge (vtable 0x00B208F8, constructor 0x004015D0).
+// Configuration of the dodge game (goal configuration words 0-18).
+struct PenguinDodgeConfig {
+    uint32_t playerStart = 0;          // +0x00 point the player stands on (XML 0xA2A0911A)
+    uint32_t laneStart[4] = {};        // +0x04 points the penguins jump from, per lane
+    uint32_t laneEnd[4] = {};          // +0x14 points they land on
+    uint32_t cameraName = 0;           // +0x24 camera definition of the game's view
+    float cameraFov = 0.0f;            // +0x28 (-1: the camera's own)
+    float cameraBlend = 0.0f;          // +0x2C
+    float field_30 = 0.0f;             // +0x30 XML 0x33BEF09B NOTE: not read by the game
+    int32_t field_34 = 0;              // +0x34 never read from the XML
+    int32_t penguinCount = 0;          // +0x38 penguins thrown in total
+    int32_t dodgesNeeded = 0;          // +0x3C dodged penguins that win the game
+    int32_t field_40 = 0;              // +0x40 XML 0xF2813FD9 NOTE: not read by the game
+    int32_t lives = 3;                 // +0x44 hits that lose the game
+    uint32_t scriptName = 0;           // +0x48 director script
+};
+
+// Penguin dodge (vtable 0x00B208F8, constructor 0x004015D0, 0x100 bytes):
+// penguins jump at the player along four lanes; the stick picks the lane
+// the player ducks into. Every penguin in the ducked lane flies past; the
+// others knock the player and cost a life.
 class PenguinDodgeMinigame : public PenguinMinigame {
 public:
+    // 0x004015D0. `config` is the goal's configuration (MinigameConfig words).
+    PenguinDodgeMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinDodgeMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
     void SetHudHidden(bool hidden) override;
+    // Slot 20 (0x00401760): takes over the player (or spawns the montage's
+    // stand-in), opens the game camera and HUD and clears the penguins.
+    void Reset() override;
+    // Slot 21 (0x00402218): gives the player back.
+    void Slot21() override;
     bool Slot22() override;
+    void Slot23() override;   // 0x004051E0
+    void Slot24() override;   // 0x00405358
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
-    ape::ApeTArray<void*> field_68;    // +0x68
-    uint8_t flags[4] = {};             // +0xEC
+    void Slot28(float dt) override;   // 0x00404450
+    bool HandleGameMessage(const Message& message) override;   // 0x004034F0
+
+    // Callback list entry removed by slot 24 (0x00405490, empty).
+    static void FrameCallback(void* owner, void* context);
+
+    // Points the game camera mode at the configured camera (0x00402810).
+    void RefreshCamera();
+    // Stick input: ducks into a lane (0x00402970).
+    void UpdateDodgeInput();
+    // Throws, moves and retires the penguins (0x00403270).
+    void UpdatePenguins(float dt);
+    // Throws one penguin along a random lane (0x00402FE0).
+    PenguinDodgeRecord* ThrowPenguin();
+
+    // The stand-in plays its idle clip again once a dodge clip ended.
+    void ReturnToIdle();
+    // Moves the stand-in to the configured start point.
+    void PlaceStandIn();
+
+    PenguinDodgeConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
+    entity::Entity* standIn = nullptr; // +0x5C the player, or the montage's copy of it
+    bool goalFailed = false;           // +0x60 bit 31: the goal reported a failure
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64 delay before the game starts
+    ape::ApeTArray<PenguinDodgeRecord*> penguins;   // +0x68
+    ape::Matrix34 standInStart{};      // +0x80
+    ape::ApeGuiFile* gui = nullptr;    // +0xC0 "GettingStronger" HUD
+    int32_t hits = 0;                  // +0xC4
+    int32_t thrown = 0;                // +0xC8
+    int32_t dodged = 0;                // +0xCC
+    float throwInterval = 0.0f;        // +0xD0
+    float throwTimer = 0.0f;           // +0xD4
+    int32_t duckLane = -1;             // +0xD8 lane the player ducks into (-1: none)
+    int32_t deflectLane = -1;          // +0xDC NOTE: lanes 4-7 are deflected when equal; never set
+    int32_t heldLane = -1;             // +0xE0 lane of the stick (kept until it is released)
+    bool introDone = false;            // +0xE4
+    bool startClipDone = false;        // +0xE5
+    hud::HudObject* startText = nullptr;   // +0xE8 the "start" text element
+    // +0xEC: flags[0] finished, [1] won, [2] lost, [3] a third / two thirds
+    // of the penguins were thrown.
+    uint8_t flags[4] = {};
+    bool cheered = false;              // +0xF0 the stand-in cheered after the last dodge
+    hud::HudObject* lifePopup = nullptr;   // +0xF4 popup showing the hits taken
+    bool placePending = false;         // +0xF8 the stand-in still has to be placed
 };
 
 // Penguin punch (vtable 0x00B209A0, constructor 0x0040773C).

@@ -9,6 +9,9 @@
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
+#include "sly/game/GameEvent.h"
+#include "sly/gameplay/Sequencer.h"
+#include "sly/levels/ai/AIHooks.h"
 
 namespace sly {
 namespace gameplay {
@@ -144,13 +147,66 @@ void PenguinMinigame::Slot21()
         if (entity::Entity* stand = entity::FindEntity(kPenguinStands[i]))
             goals::HintInteractableSetEnabled(stand, true);
     }
-    if (keepMeterHidden)
+    if (inMontage)
         return;
     if (auto* meter = static_cast<hud::HudMeter*>(hud::Hud().meterB)) {
         meter->SetActive(true);
         meter->Refresh();
         meter->Show();
     }
+}
+
+namespace {
+// HUD and scripts put away when a cutscene interrupts a penguin game.
+constexpr uint32_t kHud_PenguinPanelA = 0x811E9BA0u;
+constexpr uint32_t kHud_PenguinPanelB = 0x569F957Fu;
+constexpr uint32_t kHud_PenguinStart  = 0xF6B16611u;
+constexpr uint32_t kScript_PenguinInterrupted = 0x93330CE9u;
+} // namespace
+
+// @func 0x003F63D8 PenguinMinigame::OnMessage
+bool PenguinMinigame::OnMessage(const Message& message)
+{
+    SlyGame* world = GetGame();
+    if (hud::HudObject* meter = hud::Hud().meterB) {
+        meter->SetEnabled(false, false);
+        meter->SetActive(false);
+    }
+    if (!resultPending)
+        return HandleGameMessage(message);
+
+    entity::Entity* player = world->PlayerCharacter();
+    if (world->cutsceneQueue.Count() == 0 && !AnySequenceRunning()) {
+        if (player)
+            player->SetVisible(true, true, true, true);
+        if (Slot26() || Slot27()) {
+            const bool won = Slot26();
+            resultPending = false;
+            GameEvent event;
+            if (won)
+                InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+            else
+                InitEvent0E(event, reinterpret_cast<uintptr_t>(this));
+            GetGame()->RecordEvent(0, event);
+            return HandleGameMessage(message);
+        }
+    } else {
+        hud::ShowByName(kHud_PenguinPanelA, false, true, false);
+        RunGlobalScript(kScript_PenguinInterrupted);
+        hud::ShowByName(kHud_PenguinPanelB, false, true, false);
+        hud::ShowType4000ByName(kHud_PenguinStart, false, true, false);
+        if (hud::HudObject* start = hud::FindType4000(kHud_PenguinStart))
+            start->Refresh();
+        if (player) {
+            player->SetVisible(false, true, true, true);
+            if (entity::EntityComponent* targeting = entity::EntityTargeting(player))
+                targeting->SetOption(false);
+            player->SetActive(true);
+            if (entity::EntityComponent* body = player->GetComponent00())
+                levels::ai::BodySetEnabled(body, false);
+        }
+    }
+    return true;
 }
 
 // @func 0x0077EE98 PenguinMinigame::Slot22
@@ -166,7 +222,7 @@ bool PenguinMinigame::Slot26() { return false; }
 // @func 0x0077EEB8 PenguinMinigame::Slot27
 bool PenguinMinigame::Slot27() { return false; }
 // @func 0x0077EEC0 PenguinMinigame::Slot28
-void PenguinMinigame::Slot28() {}
+void PenguinMinigame::Slot28(float) {}
 // @func 0x0077EEC4 PenguinMinigame::Slot29
 bool PenguinMinigame::Slot29() { return field_36 != 0; }
 // @func 0x0077EECC PenguinMinigame::Slot30
@@ -177,8 +233,8 @@ void PenguinMinigame::Slot31() {}
 void PenguinMinigame::Slot32() {}
 // @func 0x0077EEDC PenguinMinigame::Slot33
 void PenguinMinigame::Slot33() {}
-// @func 0x0077EEE0 PenguinMinigame::Slot34
-bool PenguinMinigame::Slot34() { return true; }
+// @func 0x0077EEE0 PenguinMinigame::HandleGameMessage
+bool PenguinMinigame::HandleGameMessage(const Message&) { return true; }
 
 // @func 0x0077D250 PenguinBalanceMinigame::~PenguinBalanceMinigame
 // @func 0x0077F044 PenguinBalanceMinigame::~PenguinBalanceMinigame (deleting)
