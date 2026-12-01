@@ -669,8 +669,8 @@ Spawner* SpawnManager::FindSpawner(uint32_t key) const
 // Level loaders
 // ---------------------------------------------------------------------------
 
-// TODO(0x00455038 LoadCharacterSpawnerSetting): same as LoadSpawnerSetting
-// but constructs the character spawner subclass (constructor at 0x00061810).
+// The AI spawner variant (character spawners) is
+// levels::ai::LoadCharacterSpawnerSetting.
 
 // @func 0x00455468 LoadSpawnerSetting
 void LoadSpawnerSetting(const SpawnerSettings* settings, const char* settingName,

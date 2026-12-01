@@ -4,6 +4,7 @@
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "sly/game/WorldInterface.h"
+#include "sly/game/SpawnManager.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 
@@ -95,6 +96,25 @@ const char* CharacterSpawner::SpawnDefName() const
 const char* CharacterSpawner::SpawnObjectName() const
 {
     return aiSettings()->spawnObjName;
+}
+
+// @func 0x00455038 LoadCharacterSpawnerSetting
+void LoadCharacterSpawnerSetting(const AISpawnerSettings* settings, const char* settingName,
+                                 const char* spawnPointName)
+{
+    if (!spawnPointName || !g_spawnManager)
+        return;
+    WorldObject* point = FindLevelInstance(ape::HashNameNoCase(spawnPointName));
+    if (!point) {
+        ape::TempFormat("Cannot find the spawn point object instance (%s) to associate with "
+                        "Spawner Setting (%s)",
+                        spawnPointName, settingName);
+        return;
+    }
+    auto* spawner = new CharacterSpawner(point, settings);
+    // NOTE: the console leaks the spawner when the manager is full.
+    if (!g_spawnManager->AddSpawner(spawner))
+        delete spawner;
 }
 
 } // namespace ai
