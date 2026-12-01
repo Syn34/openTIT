@@ -29,6 +29,7 @@ ape::TuningInt g_audioGroupVolumeLoadBalanceFactor("Audio.Optimization.GroupVolu
 ape::TuningInt g_audioSoundParamsLoadBalanceFactor("Audio.Optimization.SoundParamsLoadBalanceFactor", 2);
 ape::TuningBool g_audioLoadBalanceReverbGains("Audio.Optimization.LoadBalanceReverbGains", true);
 ape::TuningBool g_audioEnabledTuning("Audio.Enabled", true);
+ape::TuningString g_audioPersistMusicBank("Audio.PersistMusicBank", "Audio\\Global\\MUS_Global.sbnk");
 ape::TuningFloat g_audioCullDistScalar("Audio.Optimization.CullDistScalar", 1.0f);
 
 } // namespace audio
