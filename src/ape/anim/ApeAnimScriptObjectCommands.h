@@ -270,6 +270,9 @@ private:
 class ApeAnimScriptCreateProcAnimCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptCreateProcAnimCommand() override;
+    // Rebuilds the procedural animations of the object's hierarchy and sets
+    // their paused flag to the command's flag.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 

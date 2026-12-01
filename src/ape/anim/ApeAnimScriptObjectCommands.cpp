@@ -12,6 +12,7 @@
 #include "agl/AglParticleProps.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeRenderNode.h"
+#include "ape/world/ApeInstances.h"
 
 #include <cmath>
 
@@ -797,7 +798,36 @@ ApeAnimScriptCommand* ApeAnimScriptCreateProcAnimCommand::Create(xml::XmlElement
     return command;
 }
 
-// TODO(0x004CC1BC ApeAnimScriptCreateProcAnimCommand::Execute)
+namespace {
+
+// Hierarchy visitor: sets the procedural animation paused flag of every
+// object with a render node to *arg.
+// @func 0x004CC25C SetProcAnimPausedVisitor
+bool SetProcAnimPausedVisitor(world::ApeObj* object, void* arg)
+{
+    if (world::ApeRenderNode* node = object->GetRenderNode()) {
+        const bool paused = *static_cast<const bool*>(arg);
+        world::ApeRenderNodeBounds* bounds = world::GetRenderNodeBounds(node);
+        bounds->flags1C = static_cast<uint8_t>((bounds->flags1C & ~world::kRenderNodeBounds_ProcAnimOff) |
+                                               (paused ? world::kRenderNodeBounds_ProcAnimOff : 0));
+    }
+    return true;
+}
+
+} // namespace
+
+// @func 0x004CC1BC ApeAnimScriptCreateProcAnimCommand::Execute
+void ApeAnimScriptCreateProcAnimCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    world::ApeObj* object = WorldObjectOf(instance->ResolveObject(m_object, false));
+    if (!object)
+        return;
+    world::ApeObj* root = object->GetRoot();
+    root->ReleaseRenderNodes();
+    world::RegisterProcAnims(root);
+    bool paused = m_flag71B29C0F;
+    object->ForEachInHierarchy(&SetProcAnimPausedVisitor, &paused, true);
+}
 
 // @func 0x004CC254 ApeAnimScriptCreateProcAnimCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptCreateProcAnimCommand::CreateDebugElement() const
