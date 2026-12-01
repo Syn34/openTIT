@@ -28,11 +28,7 @@ constexpr uint32_t kElem_Attachments = 0xCDA892E2u;
 constexpr uint32_t kElem_Bindings  = 0xC3B709C0u;
 
 // Placement loaders not ported yet.
-// TODO(0x001D7D98 ParseActorB17990Placement)
-EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement*, ape::xml::XmlElement*, const char*, EntityDef*)
-{
-    return nullptr;
-}
+// ParseActorB17990Placement (0x001D7D98) lives in EntityPlacements.cpp.
 
 // Inline in the loader (element 0xEBE54755).
 EntityPlacement* ParsePlacementB138E8(ape::xml::XmlElement* elem, const char* name, EntityDef* def)
