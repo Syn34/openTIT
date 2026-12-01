@@ -168,6 +168,11 @@ void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank)
     g_defaultSoundBank = bank;
 }
 
+const SoundBankDefs* DefaultSoundBank()
+{
+    return g_defaultSoundBank;
+}
+
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank)
 {
     g_globalSoundBanks.emplace_back(bankHash, bank);
@@ -571,6 +576,17 @@ uint32_t g_audioFrame = 0;                          // 0x010B00DC
 constexpr uint32_t kSfxBuses = 0x9FFFFFF9u;
 constexpr uint32_t kMusicBuses = 0x60000004u;
 constexpr uint32_t kDialogBuses = 0x00000002u;
+} // namespace
+
+uint32_t AudioFrame()
+{
+    return g_audioFrame;
+}
+
+void AdvanceAudioFrame()
+{
+    ++g_audioFrame;
+}
 
 // @func 0x00447860 ApplyMix
 // Advances the blend towards the target mix, then turns the mix into bus
@@ -613,8 +629,6 @@ void ApplyMix(float dt)
         out.master = master;
     }
 }
-
-} // namespace
 
 void SetBaseMix(const MixState* base)
 {
@@ -761,7 +775,7 @@ void SoundQueue::Recycle(SoundRequest* request)
     SoundNameRelease(request->name);
     SetRequestBusA(request->params, nullptr);
     SetRequestBusB(request->params, nullptr);
-    request->field_48 = 0;
+    request->params.flags = 0;
     request->next = m_free;
     m_free = request;
 }
@@ -796,7 +810,7 @@ void SoundQueue::Insert(SoundRequest* request)
     request->queued = true;
     request->detached = false;
     request->hasVoice = false;
-    request->field_70 = 0;
+    request->elapsed = 0.0f;
     request->refCount = 1;
 
     if (request->immediate) {
@@ -833,15 +847,8 @@ void SoundQueue::Insert(SoundRequest* request)
     }
 }
 
-// TODO(0x00445A40 SoundQueue::Update): starts waiting requests when voices
-// are free and retires finished ones.
-void SoundQueue::Update(float dt)
-{
-    (void)dt;
-}
-
 // @func 0x00446198 SoundQueue::Request
-SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParams* params,
+SoundRequest* SoundQueue::Request(VoiceId resumeVoice, SoundName* name, const SoundParams* params,
                                   bool immediate)
 {
     if (!name || !params)
@@ -855,15 +862,15 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
     request->voice = 0;
     SetRequestBusA(request->params, nullptr);
     SetRequestBusB(request->params, nullptr);
-    request->field_48 = 0;
+    request->params.flags = 0;
     request->immediate = false;
     request->hasVoice = false;
     request->detached = false;
     request->queued = false;
     request->field_64 = false;
     request->field_65 = false;
-    request->field_70 = 0;
-    request->owner = nullptr;
+    request->elapsed = 0.0f;
+    request->resumeVoice = 0;
     request->prev = nullptr;
     request->next = nullptr;
 
@@ -871,7 +878,7 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
     request->name = name;
     request->immediate = immediate;
     CopySoundParams(request->params, *params);
-    request->owner = owner;
+    request->resumeVoice = resumeVoice;
     Insert(request);
     Update(0.0f);
     return request;
@@ -880,7 +887,7 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
 // @func 0x00446348 SoundQueue::RequestImmediate
 SoundRequest* SoundQueue::RequestImmediate(SoundName* name, const SoundParams* params)
 {
-    return Request(nullptr, name, params, true);
+    return Request(0, name, params, true);
 }
 
 void SoundQueue::Unlink(SoundRequest* request)

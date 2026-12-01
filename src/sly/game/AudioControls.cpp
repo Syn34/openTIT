@@ -24,7 +24,10 @@ bool g_pauseChanged = false;    // 0x00F65B88 set by SetPauseAll, cleared by the
 
 // Bus volume fades: current, target and change per second (0x010AF09C,
 // 0x010AF0A8, 0x010AF0B4). NOTE: the start values (1.0) are assumed; the
-// console arrays are set up outside the ported code.
+// console arrays are set up outside the ported code. NOTE: the music start
+// (0x0044A3D4) resets three of these from the music state table and hands
+// them to the music voice as registers 0..2, so they look like the music
+// state registers rather than bus volumes.
 constexpr uint32_t kBusCount = 4;
 struct BusFade {
     float current = 1.0f;
@@ -83,7 +86,7 @@ void SetGlobalRegister(int reg, int8_t value)
 }
 
 // @func 0x0044C758 SetVoicePosition
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread)
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread)
 {
     if (!AudioEnabled())
         return false;
