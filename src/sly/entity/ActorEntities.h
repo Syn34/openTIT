@@ -10,7 +10,7 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/Tween.h"
 
-namespace ape::world { class ApeObj; struct ApeSkeletonBone; }
+namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 namespace ape::setting { class Setting; }
 namespace sly::camera { class CameraMode; }
 namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
@@ -1064,7 +1064,46 @@ public:
         lightFlags = (lightFlags & 0x3FFFFFFFu) | (wasReversed ? 0u : 0xC0000000u);
     }
 
-    ape::ApeTArray<void*> field_22C;          // 0x22C
+    // One stop of the patrol along the spline (0x1C bytes).
+    struct PatrolPoint {
+        uint32_t id = 0;            // +0x00
+        uint32_t index = 0;         // +0x04 spline point (zero-based)
+        float param = 0.0f;         // +0x08 spline parameter of the point
+        float field_0C = 0.0f;      // +0x0C
+        float field_10 = 0.0f;      // +0x10
+        float waitForward = 0.0f;   // +0x14 pause there going forward
+        float waitBackward = 0.0f;  // +0x18 pause there going backward
+    };
+    // Appends the stop at point `pointNumber` (one-based) of `spline` with
+    // the absolute values of the four floats; false when there is no list,
+    // no spline or no such point (0x001D2D50).
+    static bool AddPatrolPoint(ape::ApeTArray<PatrolPoint>* list, ape::world::ApeSplineInstance* spline, uint32_t id,
+                               int pointNumber, float v0C, float v10, float waitFwd, float waitBack);
+    // Moves on to the next stop (bouncing at the ends, or with mode 1
+    // stopping there): the time to wait (unless `noWait`), the parameter to
+    // head for and the direction of travel along the spline. True when the
+    // patrol stopped at an end (0x001D0450).
+    bool AdvancePatrol(bool noWait);
+    // The light's aim frame turned to look at `target` (or at the locked
+    // target point): kept level and on the same side as before; it becomes
+    // the new aim frame (0x001D0B40).
+    ape::Matrix34 AimAt(const ape::Vec3& target);
+    // Frame of a part that takes the aim's heading and `offset`'s pitch,
+    // up axis and position (0x001D09B8).
+    ape::Matrix34 LinkedFrame(const ape::Matrix34& aim, const ape::Matrix34& offset) const;
+
+    ape::ApeTArray<PatrolPoint> patrol{16, nullptr, true};   // 0x22C
+    ape::Matrix34 aimFrame{};                 // 0x280
+    ape::Vec3 lockedTarget{};                 // 0x350 aimed at instead while targetLocked
+    uint32_t targetLocked = 0;                // 0x374
+    uint32_t patrolIndex = 0;                 // 0x37C current stop
+    float patrolWait = 0.0f;                  // 0x380 pause at the stop
+    float waitParam = 0.0f;                   // 0x384 parameter where the pause happens
+    float targetParam = 0.0f;                 // 0x388 parameter heading for
+    float patrolDirection = 1.0f;             // 0x3B0 +1/-1 along the spline, 0 when staying
+    float waitOverrideForward = 0.0f;         // 0x3BC used instead of the stop's when positive
+    float waitOverrideBackward = 0.0f;        // 0x3C0
+    int32_t patrolMode = 0;                   // 0x3C4 0 bounce at the ends, 1 stop there
     // Bit 26 locked, bit 27 on, bit 29 NOTE: unknown, bits 30-31 patrol direction.
     uint32_t lightFlags = 0;                  // 0x3CC
 };
