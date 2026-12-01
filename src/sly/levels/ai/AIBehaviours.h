@@ -704,6 +704,11 @@ public:
     // dodges to next is drawn at random unless the attack says.
     void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
 
+    // Slot 3: the script gets state 0xB39ED94D; the stage objects and the
+    // fight's spawned entities are released, the player loses flag 6 of
+    // byte +0x2C6, the fight camera goes, the manager's word +0x24 is
+    // cleared, then the base (0x000530B8).
+    void Detach() override;
     // Starts the fight (called by a level script command) (0x0005BB08).
     void Start();
     // The stretch of the fight spline between the point instances `from`
@@ -732,6 +737,20 @@ public:
     void UpdateShockWave(float dt);
     float shockWaveRadius = 0.0f;   // +0x183C
     bool shockWaveActive = false;   // +0x1840
+    // +0x6DC entities the fight spawned (released, killing them, on detach).
+    static constexpr int kMaxSpawned = 256;
+    Entity* spawned[kMaxSpawned] = {};
+    // +0x13DC / +0x13F0 two sets of five stage objects (counted references).
+    // NOTE: their roles are not known.
+    ape::world::ApeObj* stageObjectsA[5] = {};
+    ape::world::ApeObj* stageObjectsB[5] = {};
+    // +0x1418 entities released without killing on detach (count +0x1818).
+    static constexpr int kMaxReleased = 256;
+    Entity* releasedOnDetach[kMaxReleased] = {};
+    int32_t releasedCount = 0;      // +0x1818
+    AICameraMode* fightCamera = nullptr;   // +0x1848
+    Entity* field_1854 = nullptr;   // +0x1854 released (killed) on detach when still alive
+    uint32_t field_1880 = 0;        // +0x1880
 
     int32_t phase = 0;         // +0x134
     int32_t counterAttacks = 0;   // +0x138 NOTE: counted down by CheckCounterAttack, never below 0
