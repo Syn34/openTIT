@@ -19,6 +19,7 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/SoundZones.h"
+#include "sly/game/SunAnimation.h"
 #include "sly/game/EconomyTuning.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/SystemMessages.h"
