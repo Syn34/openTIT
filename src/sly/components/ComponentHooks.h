@@ -184,6 +184,10 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
 
 // -- binocucom -------------------------------------------------------------------------
+// The binocucom's target list (object 0x00F64C20 +0x48, its slot 15 fills
+// an array of 0x80-byte records: entity +0x08, "fully in view" +0x74) has
+// `entity` fully in view.
+bool BinocucomHasInFullView(const entity::Entity* entity);
 // The game camera entity (game world +0x1281E0), may be null.
 entity::Entity* GameCameraEntity();
 // Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as

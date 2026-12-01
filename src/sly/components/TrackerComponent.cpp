@@ -3,6 +3,11 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/components/ComponentHooks.h"
+#include "sly/entity/EntityHooks.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/math/ApeMath.h"
+
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -79,6 +84,55 @@ void TrackerComponent::SetOption(bool on)
         script->SetStateAndUpdate(on ? kEnableStates[mode] : kDisableStates[mode]);
     EntitySetBusy(owner, on);
     enabled = on;
+}
+
+// @func 0x002CC018 TrackerComponent::Update
+void TrackerComponent::Update(float dt)
+{
+    (void)dt;
+    if (!player)
+        player = entity::PlayerEntity(0);
+    if (!player)
+        return;
+    const int32_t previous = mode;
+    mode = kMode_None;
+    if (EntityComponent* gadget = entity::EntityGadget(player)) {
+        if (gadget->enabled) {
+            const uint32_t gadgetMode = GadgetMode(gadget);
+            if (gadgetMode >= 6 && gadgetMode <= 9)
+                mode = kMode_Binocucom;
+            else if (gadgetMode != 0)
+                mode = kMode_Gadget;
+        }
+    }
+    if (previous != mode && script) {
+        if (previous >= 0 && previous <= 2)
+            script->SetStateAndUpdate(kDisableStates[previous]);
+        if (mode >= 0 && mode <= 2)
+            script->SetStateAndUpdate(kEnableStates[mode]);
+    }
+
+    float value = 0.0f;
+    if (mode == kMode_None) {
+        const ape::Vec3& a = player->Position();
+        const ape::Vec3& b = owner->Position();
+        const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        value = ape::Clamp((distance - minRange) / (maxRange - minRange), 0.0f, 1.0f);
+    } else if (mode == kMode_Gadget) {
+        if (entity::Entity* camera = GameCameraEntity()) {
+            const ape::Vec3& a = owner->Position();
+            const ape::Vec3& b = camera->Position();
+            ape::Vec3 toOwner = {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f};
+            ape::Vec3Normalize(toOwner);
+            const float angle = ape::AngleFromCosine(ape::Vec3Dot(toOwner, camera->transform.zAxis));
+            value = ape::Clamp((angle - minAngle) / (maxAngle - minAngle), 0.0f, 1.0f);
+            if (BinocucomHasInFullView(owner))
+                value = 1.0f;
+        }
+    }
+    if (valueVar)
+        static_cast<ape::ApeAnimScriptFloatVar*>(valueVar)->SetFloat(value);
 }
 
 } // namespace components

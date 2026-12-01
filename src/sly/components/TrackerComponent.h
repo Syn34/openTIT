@@ -14,8 +14,12 @@ class TrackerComponent : public EntityComponent {
 public:
     explicit TrackerComponent(const TrackerComponentDesc* desc);
     ~TrackerComponent() override;
-    // TODO(0x002CC018 TrackerComponent::Update): feeds the range/angle to the
-    // script.
+    // Slot 6: follows the player's gadget mode (script states) and feeds the
+    // script's value: the player's distance between minRange and maxRange
+    // without a gadget, the camera's angle off the owner between minAngle
+    // and maxAngle with one (1 when the binocucom has the owner in view), 0
+    // in the camera modes.
+    void Update(float dt) override;
     void SetOption(bool enabled) override;
 
     // Gadget mode classes the script states are chosen by.

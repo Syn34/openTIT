@@ -1,5 +1,6 @@
 // openTIT - Component hooks (stubs).
 #include "sly/components/ComponentHooks.h"
+#include "sly/components/Binocucom.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
@@ -62,7 +63,10 @@ ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAn
 void EntitySetBusy(entity::Entity*, bool) {}
 // NOTE: world objects and script object references are separate classes in the port.
 ape::ApeRefCounted* EntityScriptObject(entity::Entity*) { return nullptr; }
-uint32_t GadgetMode(entity::EntityComponent*) { return 0; }
+uint32_t GadgetMode(entity::EntityComponent* gadget)
+{
+    return gadget ? static_cast<BinocucomComponent*>(gadget)->Mode() : 0;
+}
 
 // TODO(0x0048FA54 / 0x0048F298 listener groups, render object +0x2C)
 void ListenerJoinGroup(GameEventListener* listener, uint32_t group)
@@ -155,6 +159,8 @@ void RadarRequestRefresh(entity::EntityComponent*) {}
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+// TODO(0x00F64C20 target list)
+bool BinocucomHasInFullView(const entity::Entity*) { return false; }
 entity::Entity* GameCameraEntity()
 {
     return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;
