@@ -123,5 +123,18 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj*) {}
 // TODO(entity class with type bit 2, word +0x18C)
 void EntityTypeBit2MarkFloating(entity::Entity*) {}
 
+// TODO(0x00261878.. physics component, type 0): not ported.
+uint32_t PhysicsComponentFilterInfo(entity::EntityComponent*) { return 0; }
+ape::Vec3 PhysicsComponentPosition(entity::EntityComponent* physics)
+{
+    if (physics && physics->owner)
+        return physics->owner->Position();
+    return {0.0f, 0.0f, 0.0f, 0.0f};
+}
+bool PhysicsComponentHasSupport(entity::EntityComponent*) { return false; }
+ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
+// TODO(0x0026A42C)
+ape::Vec3 PhysicsComponentUp(entity::EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
+
 } // namespace components
 } // namespace sly

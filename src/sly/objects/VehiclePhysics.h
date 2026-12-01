@@ -143,6 +143,8 @@ ape::Vec3 AddedContactNormal(const void* event);
 float AddedContactProjectedVelocity(const void* event);
 bool AddedContactWord08(const void* event);
 void AddedContactReject(const void* event);
+// The point has been rejected (status +0x20 = reject).
+bool AddedContactRejected(const void* event);
 // The "point removed" event: the normal of the point that went away,
 // pointing away from `from`; false for a point the event does not name
 // (contact id -1) or that the contact manager no longer knows.
@@ -176,6 +178,37 @@ bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index);
 // Takes the vehicle out of the world (its virtual slot 11) and drops the
 // reference.
 void ReleaseVehicle(RaycastVehicle* vehicle);
+
+// -- simple bodies of components ------------------------------------------------------
+// Construction values of a sphere body built from scratch (default
+// hkpRigidBodyCinfo 0x0091FB50 with an identity inertia tensor, a
+// hkpSphereShape 0x0089FE70 and a new hkpRigidBody 0x0091E100).
+struct SphereBodyInfo {
+    float radius = 0.5f;
+    float mass = 1.0f;
+    float gravityFactor = 1.0f;
+    float friction = 0.5f;
+    float restitution = 0.4f;
+    float maxAngularSpeed = 200.0f;   // radians per second
+};
+// A new body (not in a world) named `name` (0x007CE950); null without a
+// physics layer.
+PhysicsBody* CreateSphereBody(const char* name, const SphereBodyInfo& info);
+// Replaces the collision filter word of a body (+0x2C).
+void BodySetCollisionFilterInfo(PhysicsBody* body, uint32_t filterInfo);
+// Wakes the body and applies a torque for `dt` seconds (motion slot 26,
+// hkpMotion::applyTorque).
+void BodyApplyTorque(PhysicsBody* body, float dt, const ape::Vec3& torque);
+// Angular damping of the motion (hkHalf +0x196).
+void BodySetAngularDamping(PhysicsBody* body, float damping);
+// Speed limit of the motion (hkHalf +0x19A, 0x007EE08C).
+void BodySetMaxLinearSpeed(PhysicsBody* body, float speed);
+// Drops the references a body hands out by index (0x0091A2CC count,
+// 0x0091A7D8 element, each released with 0x007D4EA8). NOTE: the list is not
+// identified (actions or constraints of the entity).
+void BodyReleaseAttached(PhysicsBody* body);
+// The surface material user property of a body (0x2CC3F147); 0 without one.
+uint8_t BodySurfaceMaterial(const PhysicsBody* body);
 
 } // namespace objects
 } // namespace sly

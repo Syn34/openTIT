@@ -158,5 +158,19 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
 // +0x18C set when a buoyancy component takes them over.
 void EntityTypeBit2MarkFloating(entity::Entity* entity);
 
+// -- character physics component (type 0, vtable 0x00B1BF48, not ported) ---------------
+// Collision filter word of the character's body (+0x1AC).
+uint32_t PhysicsComponentFilterInfo(entity::EntityComponent* physics);
+// Position of the character's body (+0x1E0).
+ape::Vec3 PhysicsComponentPosition(entity::EntityComponent* physics);
+// The character stands on something (+0x20 names the support).
+bool PhysicsComponentHasSupport(entity::EntityComponent* physics);
+// Offset of the body from its support point (+0x210).
+ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
+// The component's up direction for its current mode (0x0026A42C: mode
+// constants for modes 4 and 5, the wall climb component's normal in mode
+// 6, else the vector +0x1B0).
+ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
+
 } // namespace components
 } // namespace sly
