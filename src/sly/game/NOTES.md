@@ -293,3 +293,33 @@
 * Not ported, depends on the voice start 0x00444610 (3 KB, positional/emitter set-up, library
   params 0xDC bytes): PlaySound2D 0x0044A374, 0x0044C474, 0x00443EC0, SoundQueue::Update
   0x00445A40 (+0x004454B4, 0x004451EC), bank filter 0x00445C94 (SoundDef +4 is its bank).
+
+## agent2: audio voices, queue, banks (pass 7)
+* `AudioVoices.*`: voice start 0x00444610 (exclusivity groups = tracked voices with priority,
+  distance model of `SoundDef` +0x08..+0x28, zone occlusion through the listener's sound zone
+  trigger, doppler, the 0xDC-byte library block = `LibraryVoiceParams`), mix compute 0x00442478,
+  library block build 0x00441D68, PlaySound 0x0044C474 / PlaySoundWithParams 0x0044A374, voice
+  hold 0x00443A78, UpdateVoiceParams 0x00443CE0 (was misread as "GetVoiceParams"), request hand-over
+  0x00443EC0, SoundQueue::Update 0x00445A40 (+0x004454B4, 0x004451EC, 0x00445C94), per-frame
+  `UpdateAudio` 0x0044B310, reverb zones 0x004473C0, positional update 0x00442C10.
+  Azimuth/elevation/spread/doppler pitch are integers on the console (raw int stores).
+  Nothing calls `UpdateAudio` yet (the game update is not ported).
+* `SoundParams` fields are named now: +0x30/+0x34 exclusivity group/priority, +0x38 flags
+  (`kPlay_*`), +0x3C sound volume entity (polled sound zone trigger, weight +0x1E4), +0x40
+  attenuator (AmbientSoundTrigger, slot 80 0x00211DF0 returns its falloff). `SoundRequest`
+  +0x68 is a VoiceId to resume (was "owner"), +0x48 is params.flags.
+* `SoundEntity` +0x160 is a float volume (2D emitters), not an attachment.
+* `AudioBanks.cpp`: SBKF..SVOD chunks, sound parameter records (field names from the IFF
+  reader's debug strings), music state tables, `LoadSoundBankFile` 0x00446EE4, `FreeSoundBank`
+  0x00449244. The "global banks" list was the registry itself. `AudioTuning.*`: "Audio.*" tunings.
+* The "bus fades" of AudioControls (0x010AF09C..) are really the three multistate music
+  registers (music start 0x0044A3D4 resets them from the music state table). Still TODO: music
+  update 0x0044A970, music start 0x0044A3D4, level audio resets 0x004495D8/0x0044A0C0, audio
+  system start-up 0x00448C10, 0x0044C888/0x0044C9D0 (library sub-voice queries, caller 0x003D75A8).
+* Spawner::SpawnOne 0x00452058 is still open (4.8 KB, setting reads through property
+  descriptors). Descriptor map (value pointer = base + 0x10, stride 0x18, order of
+  SpawnerSettingDef::InitParams): SpawnObjName 0x010AAFF8 .. IsSpawnField 0x010AB0E8,
+  ForceUseSpawnerNameAsObjName 0x010AB190, LockToWorldY 0x010AB2C8, EntityDefName 0x010AB310,
+  SettingName/Alt1/Alt2 0x010AB328/340/358. `Spawner::RandomSpawnPoint` 0x00451E80 = random point in
+  the spawn field object's local bounds (ApeObj +0xD0 -> +0x10/+0x20), flattened with
+  UseSpawnFieldCenterPlane, transformed by the object matrix (+0x50).
