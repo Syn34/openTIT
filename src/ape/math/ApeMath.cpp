@@ -138,6 +138,29 @@ void Vec3Copy(Vec3& out, const Vec3& v)
     out.z = v.z;
 }
 
+// Out-of-line copies of a header helper in the game modules, compiled with
+// 64-bit address arithmetic (NOTE: a different source helper than Vec3Copy
+// may be behind them; the behaviour is the same).
+// @func 0x0010ED00 Vec3Assign (copy, camera module)
+// @func 0x001379D8 Vec3Assign (copy, character module)
+// @func 0x00173310 Vec3Assign (copy, character states)
+void Vec3Assign(Vec3& out, const Vec3& v)
+{
+    out.x = v.x;
+    out.y = v.y;
+    out.z = v.z;
+}
+
+// The vector form of the same helper: x, y, z with the fourth lane cleared.
+// @func 0x0010ED70 Vec3AssignClearW (copy, camera module)
+// @func 0x00137980 Vec3AssignClearW (copy, character module)
+// @func 0x00170E10 Vec3AssignClearW (copy, character states)
+// @func 0x001F0840 Vec3AssignClearW (copy, objects module)
+void Vec3AssignClearW(Vec3& out, const Vec3& v)
+{
+    out = {v.x, v.y, v.z, 0.0f};
+}
+
 // @func 0x00734E94 Vec3Add
 void Vec3Add(Vec3& out, const Vec3& a, const Vec3& b)
 {

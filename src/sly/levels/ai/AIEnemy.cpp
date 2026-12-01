@@ -7,6 +7,8 @@
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/nav/NavGraph.h"
+#include "ape/sys/ApeFrameClock.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +29,10 @@ constexpr uint32_t kEvent_CallForHelp = 0x752CA457u;
 constexpr int kState_Alarmed = 0x12;
 constexpr int kState_Dodge = 0x1A;
 constexpr int kState_TurnInPlace = 0x22;
+constexpr int kState_DeathA = 0x2C;   // NOTE: one of the death states
+constexpr uint32_t kMsg_Kill = 0x03DE9A54u;
+constexpr uint32_t kEvent_Pushed = 0xE0F679CCu;   // NOTE: name unknown
+const ape::Vec3 kUpAxis = {0.0f, 1.0f, 0.0f, 0.0f};
 
 bool Chance(float probability)
 {
@@ -361,6 +367,98 @@ void EnemyAI::StartPatrolInteraction(AIController* other, uint32_t clip)
         stateAfterTurn = kState_PatrolInteraction;
     } else {
         SetState(kState_PatrolInteraction);
+    }
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x00030AD0 EnemyAI::Kill
+void EnemyAI::Kill()
+{
+    if (enemyFlagsC & kEC_Dead)
+        return;
+    enemyFlagsC |= kEC_Dead;
+    entity->SetTimeScale(kMsg_Kill, false);   // slot 32 hands the hash to the components
+    GameEvent killed;
+    InitEvent01(killed, AsWorldObject(character), 0, 0, 0, 0, 0);
+    GameWorldPostEvent(0xFF, killed);
+    Disengage();
+    if (AIManager* manager = GetAIManager())
+        manager->Unregister(this);
+    if (EntityComponent* pieces = character->GetComponent(0x12)) {
+        Component12Release(pieces, state == kState_DeathA);
+        pieces->SetVisible(false, true);
+    }
+    if (body)
+        BodySetEnabled(body, false);
+    enemyFlagsA &= static_cast<uint8_t>(~kEA_Bit1);
+    if (EntityComponent* comp = character->GetComponent(0x14))
+        comp->SetVisible(false, true);
+}
+
+// @func 0x00033A40 EnemyAI::ApplyPush
+void EnemyAI::ApplyPush(const ape::Vec3& velocity)
+{
+    flags1 |= kF1_Bit3;
+    enemyFlagsA = static_cast<uint8_t>((enemyFlagsA | kEA_Bit1) & ~kEA_Bit0);
+    const ape::Vec3& forward = transform.zAxis;
+    FaceDirection({-forward.x, -forward.y, -forward.z, 0.0f});
+    SendGameEvent(entity, entity, kEvent_Pushed, 0, true);
+    const float frameTime = ape::GetFrameClock().deltaTime;
+    BodySetVelocity(body, velocity, frameTime);
+    UpdateMovement(frameTime);
+}
+
+// @func 0x0003BC40 EnemyAI::OnNavStep
+void EnemyAI::OnNavStep()
+{
+    if (!partner || !(partnerDistSq < 9.0f) || partner->WritesEntityTransform())
+        return;
+    const ape::Vec3& other = partner->transform.translation;
+    ape::Vec3 toPartner{other.x - transform.translation.x, 0.0f, other.z - transform.translation.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(toPartner.z * toPartner.z + toPartner.x * toPartner.x);
+    toPartner = {toPartner.x * inv, 0.0f, toPartner.z * inv, 0.0f};
+    const float angle = SignedAngle(toPartner, facing);
+    if (std::fabs(angle) >= 0.7853982f)
+        return;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(0.7853982f - angle, turn, kUpAxis);
+    const ape::Vec3 f = facing;
+    facing = {turn.xAxis.x * f.x + turn.yAxis.x * f.y + turn.zAxis.x * f.z,
+              turn.xAxis.y * f.x + turn.yAxis.y * f.y + turn.zAxis.y * f.z,
+              turn.xAxis.z * f.x + turn.yAxis.z * f.y + turn.zAxis.z * f.z, 0.0f};
+}
+
+// @func 0x00039470 EnemyAI::TryPatrolInteraction
+void EnemyAI::TryPatrolInteraction(uint32_t clip)
+{
+    if (!partner || !partner->IsListedActive())
+        return;
+    const float maxDist = PropFloat(settings, AIProp::Enemy_PatrolInteractionMaxDist);
+    if (!(partnerDistSq < maxDist * maxDist) || PatrolInteractionsBlocked())
+        return;
+    auto* other = dynamic_cast<EnemyAI*>(partner);
+    if (!other)
+        return;
+    // Both have to face each other.
+    const ape::Vec3 d{other->transform.translation.x - transform.translation.x,
+                      other->transform.translation.y - transform.translation.y,
+                      other->transform.translation.z - transform.translation.z, 0.0f};
+    const ape::Vec3& mine = transform.zAxis;
+    const ape::Vec3& theirs = other->transform.zAxis;
+    if (!(d.z * mine.z + d.x * mine.x + d.y * mine.y > 0.0f))
+        return;
+    if (!(d.z * theirs.z + d.x * theirs.x + d.y * theirs.y < 0.0f))
+        return;
+    if (CanStartPatrolInteraction(other, clip) && other->CanStartPatrolInteraction(this, clip)) {
+        StartPatrolInteraction(other, clip);
+        other->StartPatrolInteraction(this, clip);
     }
 }
 

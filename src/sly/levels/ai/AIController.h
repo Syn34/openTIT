@@ -276,8 +276,10 @@ public:
     virtual int Slot46() { return 0; }
     // @func 0x00738718 AIController::Slot50
     virtual void Slot50() {}
-    // @func 0x0073871C AIController::Slot51
-    virtual void Slot51() {}
+    // Slot 51 (+0xCC): pushed by `velocity` (the standard enemy staggers
+    // backwards). NOTE: name from the enemy override.
+    // @func 0x0073871C AIController::ApplyPush
+    virtual void ApplyPush(const ape::Vec3& velocity) { (void)velocity; }
     // @func 0x00738720 AIController::Slot52
     virtual void Slot52() {}
     // Slot 63 (+0xFC): the path crosses platform jump link `link` (in its

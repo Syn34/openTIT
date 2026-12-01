@@ -390,7 +390,8 @@ public:
     int Slot46() override;
     // Byte +0x1D0.
     enum EnemyFlagsA : uint8_t {
-        kEA_Bit1  = 0x02,   // movement held (no root motion)
+        kEA_Bit0  = 0x01,   // cleared when pushed
+        kEA_Bit1  = 0x02,   // movement held (no root motion); set while pushed
         kEA_Bit3  = 0x08,   // kept when activated
         kEA_Taunt = 0x40,   // wants to taunt
         kEA_Bit7  = 0x80,   // set by event 0
@@ -402,6 +403,7 @@ public:
     };
     // Byte +0x1D2.
     enum EnemyFlagsC : uint8_t {
+        kEC_Dead = 0x10,        // Kill() ran
         kEC_Bit5 = 0x20,        // set by slot 29. NOTE: meaning unknown
     };
 
@@ -444,6 +446,19 @@ public:
     void LockEntityAnimation();
     // Calls nearby enemies for help (0x00035D44).
     void CallForHelp();
+    // Death (once): components and the game are told, the controller leaves
+    // combat and the manager, the character's pieces (component 0x12) and
+    // component 0x14 are hidden and the body switched off (0x00030AD0).
+    void Kill();
+    // Slot 51: turns its back, plays the stagger event and lets the body fly
+    // with `velocity` for a frame (0x00033A40).
+    void ApplyPush(const ape::Vec3& velocity) override;
+    // Slot 65: while walking close past the nearest other controller, the
+    // facing is turned to pass it 45 degrees off (0x0003BC40).
+    void OnNavStep() override;
+    // Starts the patrol interaction `clip` with the nearest enemy when the
+    // two face each other and both may (0x00039470).
+    void TryPatrolInteraction(uint32_t clip);
 
     // Two patrolling enemies may play an interaction clip with each other:
     // `other` is close enough (between PatrolInteractionMinDist and MaxDist),

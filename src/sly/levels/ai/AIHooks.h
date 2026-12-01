@@ -341,6 +341,13 @@ void EntityDamage(Entity* entity, float amount, Entity* source, int type);
 // 0x00254040(component, 0) on component type 0x24. NOTE: purpose unknown;
 // the buddy calls it when it leaves its idle and dead states.
 void Component24Reset(EntityComponent* component);
+// Component 0x12 of a dying enemy's character (0x00268CC8): its remaining
+// pieces are let go (`fromDeathState` when the enemy died in state 0x2C).
+// NOTE: the component class is not identified.
+void Component12Release(EntityComponent* component, bool fromDeathState);
+// Game world halfword +0x128214: non-zero while enemies may not start
+// patrol interactions. NOTE: meaning unknown.
+bool PatrolInteractionsBlocked();
 // Physics body request (slot 2) flag word +0xA8: clears bit 31.
 void BodyClearRequestBit31(EntityComponent* body);
 // Sets bits of the same request flag word (bit 31: the body follows the
