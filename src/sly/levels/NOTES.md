@@ -118,7 +118,7 @@ destructors, Link, debug elements and most Execute functions), priority targets
 ## Not done in the range
 * Execute functions marked `TODO(...)` in the command files (entity/physics/sequence
   builders with large argument lists).
-* Commands not ported at all (TODO comments): #152 SetPos (0x0008DE44..), #160
+* Commands not ported at all (TODO comments): #160
   SetSoundRegister (0x00091178 parser), #227 dialogue line parser (0x000A0558), #230 text
   panel (0x000A116C..), #232 (0x000A1CEC..), #238 (0x000A3108), #240 (0x000A3688..),
   #260 SeqSpawnEntity, #265 SyncSequence; light setting helpers 0x00090C00/0x00090D00;
@@ -215,7 +215,9 @@ destructors, Link, debug elements and most Execute functions), priority targets
 * New services: AudioSetVoiceRegister/AudioSetGlobalRegister/AudioMusicVoice,
   SequenceAddActorQte (0x0043554C), SequenceAddSpawnEntity (0x00439E4C) — stubs until the
   audio/sequencer ports provide them.
-* Still TODO: SetPos (#152, Euler/quaternion parser and two 2.6 KB Executes), SeqEnablePart /
+* SetPos (#152) is ported; the spawn-field point (0x00451E80) and the character facing
+  write of its placement are hooks (LevelServices EntityPlace / SpawnerRandomFieldPoint).
+* Still TODO: SeqEnablePart /
   SeqMoveTo Execute (the sequencer port takes a WorldObject*/uint32 where the console passes
   an ape world object / point instance pointer), the AR debug server (0x000A85C0..0x000ABAD4,
   vtable 0x00B11D80, render target "RenderTarget_SlyAR"), BossGrizz (0x00060100..0x00064B8C).

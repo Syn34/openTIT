@@ -96,6 +96,12 @@ bool BvpBattle::OnMessage(const Message& message)
     }
 }
 
+// @func 0x003B3118 BvpBattle::SetHudHidden
+void BvpBattle::SetHudHidden(bool hidden)
+{
+    Minigame::SetHudHidden(hidden);
+}
+
 // @func 0x003B0784 BvpBattle::Reset
 void BvpBattle::Reset()
 {

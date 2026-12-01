@@ -6,6 +6,8 @@
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
 
+#include "ape/math/ApeMatrixOps.h"
+
 namespace sly {
 namespace levels {
 
@@ -97,8 +99,338 @@ void PlayerAbilityCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
         ProfileSetAbilityEnabled(m_playerIdx, ability, m_enable);
 }
 
-// TODO(0x0008DE44 SetPosCommand::SetPosCommand) "SetPos" (#152): 0xF0-byte command with a
-// transform built from Euler angles; see NOTES.md.
+// ---------------------------------------------------------------------------
+// "SetPos" (#152): moves an entity. The new transform is, in order of
+// precedence: the transform of a reference entity (or one of its bones or
+// sub-objects) with an offset and a rotation; a named point instance (or a
+// random point of a spawner's spawn field); else the entity's own transform
+// with the position, rotation and/or matrix of the command applied, either
+// replacing it or, with "local", on top of it.
+
+class SetPosCommand : public ApeAnimScriptCommand {
+public:
+    SetPosCommand();
+    explicit SetPosCommand(XmlElement* element);
+    ~SetPosCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
+    ApeAnimScriptCommand* Create(XmlElement* element) const override;
+
+private:
+    void Init();
+    // Applies the command's own position/rotation/matrix to `transform`.
+    // NOTE: values taken from variables are cached in the command, as on the
+    // console.
+    void ApplyOwnTransform(ApeAnimScriptInstance* instance, ape::Matrix34& transform);
+
+    uint32_t m_entity = 0;            // +0x0C "entity"
+    uint32_t m_object = 0;            // +0x10 "Object"
+    uint32_t m_point = 0;             // +0x14 "PtName"
+    uint32_t m_pointVar = 0;          // +0x18 "PtVar" (int variable holding the point name)
+    // Rotation (axes) and position (translation) the command sets (+0x20).
+    ape::Matrix34 m_local;
+    ape::Vec3 m_refRotation;          // +0x60 attribute 0x73C52BD3, radians (degrees in data)
+    ape::Vec3 m_refOffset;            // +0x70 attribute 0x486464F7
+    uint32_t m_refObject = 0;         // +0x80 attribute 0x73C53923
+    uint32_t m_refEntity = 0;         // +0x84 attribute 0x4BA42764
+    uint32_t m_refPart = 0;           // +0x88 attribute 0x04DF3157 (bone or sub-object)
+    bool m_relative = false;            // +0x8C "local"
+    bool m_hasPosition = false;       // +0x8D
+    bool m_hasRotation = false;       // +0x8E
+    bool m_hasScale = false;          // +0x8F
+    uint32_t m_matrixVar = 0;         // +0x90 "matrix" (matrix variable)
+    uint32_t m_positionVars[3] = {};  // +0x94 "VarPosX/Y/Z" (float variables)
+    uint32_t m_rotationVars[3] = {};  // +0xA0 "VarRotX/Y/Z" (float variables, degrees)
+    bool m_hasMatrixVar = false;      // +0xAC
+    ape::Vec3 m_rotation;             // +0xB0 "RotX/Y/Z", degrees
+    ape::Vec3 m_position;             // +0xC0 "PosX/Y/Z"
+    ape::Vec3 m_scale;                // +0xD0 "ScaleX/Y/Z"
+    bool m_refreshCamera = false;     // +0xE0 attribute 0x850EFA8B
+    bool m_isSpawnField = false;      // +0xE1 "IsSpawnField"
+};
+
+namespace {
+constexpr uint32_t kAttrSetPosEntity = AnimHash("entity");
+constexpr uint32_t kAttrPtName = AnimHash("PtName");
+constexpr uint32_t kAttrPtVar = AnimHash("PtVar");
+constexpr uint32_t kAttrIsSpawnField = AnimHash("IsSpawnField");
+constexpr uint32_t kAttrMatrix = AnimHash("matrix");
+constexpr uint32_t kAttrLocal = AnimHash("local");
+constexpr uint32_t kAttrPos[3] = {AnimHash("PosX"), AnimHash("PosY"), AnimHash("PosZ")};
+constexpr uint32_t kAttrScale[3] = {AnimHash("ScaleX"), AnimHash("ScaleY"), AnimHash("ScaleZ")};
+constexpr uint32_t kAttrRot[3] = {AnimHash("RotX"), AnimHash("RotY"), AnimHash("RotZ")};
+constexpr uint32_t kAttrVarPos[3] = {AnimHash("VarPosX"), AnimHash("VarPosY"), AnimHash("VarPosZ")};
+constexpr uint32_t kAttrVarRot[3] = {AnimHash("VarRotX"), AnimHash("VarRotY"), AnimHash("VarRotZ")};
+constexpr uint32_t kAttrRefRotation = 0x73C52BD3u;  // NOTE: name unknown
+constexpr uint32_t kAttrRefOffset = 0x486464F7u;    // NOTE: name unknown
+constexpr uint32_t kAttrSetPosRefObject = 0x73C53923u;  // NOTE: name unknown
+constexpr uint32_t kAttrRefEntity = 0x4BA42764u;    // NOTE: name unknown
+constexpr uint32_t kAttrRefPart = 0x04DF3157u;      // NOTE: name unknown
+constexpr uint32_t kAttrRefreshCamera = 0x850EFA8Bu;  // NOTE: name unknown
+
+constexpr float kSetPosDegToRad = 0.0174532924f;
+
+ape::Quat AxisQuat(int axis, float halfAngle)
+{
+    ape::Quat q = {0.0f, 0.0f, 0.0f, ape::FastCos(halfAngle)};
+    (&q.x)[axis] = ape::FastSin(halfAngle);
+    return q;
+}
+
+// Rotation of the command's own angles (degrees): X, then Y, then Z
+// quaternion factors.
+void RotationFromDegrees(ape::Matrix34& out, const ape::Vec3& degrees)
+{
+    ape::Quat xy, q;
+    ape::QuatMul(xy, AxisQuat(0, degrees.x * kSetPosDegToRad * 0.5f), AxisQuat(1, degrees.y * kSetPosDegToRad * 0.5f));
+    ape::QuatMul(q, xy, AxisQuat(2, degrees.z * kSetPosDegToRad * 0.5f));
+    ape::Matrix34 m;
+    ape::Matrix34FromQuat(m, q, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+    out.xAxis = m.xAxis;
+    out.yAxis = m.yAxis;
+    out.zAxis = m.zAxis;
+}
+
+// Rotation of the reference angles (radians), in the closed form the
+// console inlines (Y, Z, X factor order).
+ape::Quat QuatFromRadiansYZX(const ape::Vec3& radians)
+{
+    const float cx = ape::FastCos(radians.x * 0.5f), sx = ape::FastSin(radians.x * 0.5f);
+    const float cy = ape::FastCos(radians.y * 0.5f), sy = ape::FastSin(radians.y * 0.5f);
+    const float cz = ape::FastCos(radians.z * 0.5f), sz = ape::FastSin(radians.z * 0.5f);
+    return ape::Quat{sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx,
+                     cy * sz * cx - cz * sy * sx, cy * cz * cx - sy * sz * sx};
+}
+
+float FloatVarOr(ApeAnimScriptInstance* instance, uint32_t varHash, float fallback)
+{
+    ApeAnimScriptVar* var = instance->FindVar(varHash);
+    if (var && var->GetType() == AnimScriptVarType::Float)
+        return var->GetFloat();
+    return fallback;
+}
+
+ape::Matrix34 MatrixVarOrIdentity(ApeAnimScriptInstance* instance, uint32_t varHash)
+{
+    ApeAnimScriptVar* var = instance->FindVar(varHash);
+    if (var && var->GetType() == AnimScriptVarType::Matrix)
+        return static_cast<ape::ApeAnimScriptMatrixVar*>(var)->GetMatrix();
+    return IdentityTransform();
+}
+} // namespace
+
+// @func 0x0008DD48 SetPosCommand::Init
+void SetPosCommand::Init()
+{
+    m_local = IdentityTransform();
+    m_entity = 0;
+    m_object = 0;
+    m_point = 0;
+    m_pointVar = 0;
+    m_matrixVar = 0;
+    for (int i = 0; i < 3; ++i) {
+        m_positionVars[i] = 0;
+        m_rotationVars[i] = 0;
+    }
+    m_refRotation = {0.0f, 0.0f, 0.0f, 0.0f};
+    m_refOffset = {0.0f, 0.0f, 0.0f, 0.0f};
+    m_refObject = 0;
+    m_refEntity = 0;
+    m_refPart = 0;
+    m_hasPosition = false;
+    m_hasRotation = false;
+    m_hasScale = false;
+    m_hasMatrixVar = false;
+    m_relative = false;
+    m_refreshCamera = false;
+    m_isSpawnField = false;
+}
+
+// @func 0x0008DE44 SetPosCommand::SetPosCommand
+SetPosCommand::SetPosCommand()
+{
+    Init();
+}
+
+// @func 0x0008DE98 SetPosCommand::SetPosCommand(element)
+SetPosCommand::SetPosCommand(XmlElement* element)
+{
+    Init();
+    element->GetHash(kAttrSetPosEntity, &m_entity, m_entity);
+    element->GetHash(kAttrObject, &m_object, m_object);
+    element->GetHash(kAttrPtName, &m_point, m_point);
+    element->GetHash(kAttrPtVar, &m_pointVar, m_pointVar);
+    element->GetBool(kAttrIsSpawnField, &m_isSpawnField, m_isSpawnField);
+    if (element->GetHash(kAttrMatrix, &m_matrixVar, 0) == ape::xml::kQuery_Ok)
+        m_hasMatrixVar = true;
+    element->GetBool(kAttrLocal, &m_relative, m_relative);
+
+    float position[3] = {}, scale[3] = {}, rotation[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        if (element->GetFloat(kAttrPos[i], &position[i], 0.0f) == ape::xml::kQuery_Ok)
+            m_hasPosition = true;
+    }
+    m_position = {position[0], position[1], position[2], 0.0f};
+    for (int i = 0; i < 3; ++i) {
+        if (element->GetFloat(kAttrScale[i], &scale[i], 0.0f) == ape::xml::kQuery_Ok)
+            m_hasScale = true;
+    }
+    m_scale = {scale[0], scale[1], scale[2], 0.0f};
+    for (int i = 0; i < 3; ++i) {
+        if (element->GetFloat(kAttrRot[i], &rotation[i], 0.0f) == ape::xml::kQuery_Ok)
+            m_hasRotation = true;
+    }
+    m_rotation = {rotation[0], rotation[1], rotation[2], 0.0f};
+
+    m_local.translation = m_position;
+    RotationFromDegrees(m_local, m_rotation);
+
+    // NOTE: any of the six variable names (rotation ones included) counts
+    // as a position.
+    for (int i = 0; i < 3; ++i) {
+        if (element->GetHash(kAttrVarPos[i], &m_positionVars[i], 0) == ape::xml::kQuery_Ok)
+            m_hasPosition = true;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (element->GetHash(kAttrVarRot[i], &m_rotationVars[i], 0) == ape::xml::kQuery_Ok)
+            m_hasPosition = true;
+    }
+
+    if (element->GetVec3(kAttrRefRotation, &m_refRotation.x, &m_refRotation.x) == ape::xml::kQuery_Ok) {
+        m_refRotation.x *= kSetPosDegToRad;
+        m_refRotation.y *= kSetPosDegToRad;
+        m_refRotation.z *= kSetPosDegToRad;
+    }
+    element->GetVec3(kAttrRefOffset, &m_refOffset.x, &m_refOffset.x);
+    element->GetHash(kAttrSetPosRefObject, &m_refObject, m_refObject);
+    element->GetHash(kAttrRefEntity, &m_refEntity, m_refEntity);
+    element->GetHash(kAttrRefPart, &m_refPart, m_refPart);
+    element->GetBool(kAttrRefreshCamera, &m_refreshCamera, m_refreshCamera);
+}
+
+// @func 0x0073F110 SetPosCommand::~SetPosCommand
+// @func 0x0073F140 SetPosCommand::~SetPosCommand (deleting)
+SetPosCommand::~SetPosCommand() = default;
+
+// @func 0x0008E614 SetPosCommand::Create
+ApeAnimScriptCommand* SetPosCommand::Create(XmlElement* element) const
+{
+    return new SetPosCommand(element);
+}
+
+// @func 0x0008E690 SetPosCommand::ApplyOwnTransform
+void SetPosCommand::ApplyOwnTransform(ApeAnimScriptInstance* instance, ape::Matrix34& transform)
+{
+    if (m_positionVars[0] || m_positionVars[1] || m_positionVars[2]) {
+        m_local.translation.x = FloatVarOr(instance, m_positionVars[0], m_position.x);
+        m_local.translation.y = FloatVarOr(instance, m_positionVars[1], m_position.y);
+        m_local.translation.z = FloatVarOr(instance, m_positionVars[2], m_position.z);
+    }
+    if (m_rotationVars[0] || m_rotationVars[1] || m_rotationVars[2]) {
+        const ape::Vec3 degrees = {FloatVarOr(instance, m_rotationVars[0], m_rotation.x),
+                                   FloatVarOr(instance, m_rotationVars[1], m_rotation.y),
+                                   FloatVarOr(instance, m_rotationVars[2], m_rotation.z), 0.0f};
+        RotationFromDegrees(m_local, degrees);
+        m_hasRotation = true;
+    }
+
+    if (m_relative) {
+        // Relative to the current transform.
+        ape::Matrix34 local = IdentityTransform();
+        if (m_hasPosition)
+            local.translation = m_local.translation;
+        if (m_hasRotation) {
+            local.xAxis = m_local.xAxis;
+            local.yAxis = m_local.yAxis;
+            local.zAxis = m_local.zAxis;
+        }
+        if (m_hasMatrixVar)
+            local = MatrixVarOrIdentity(instance, m_matrixVar);
+        ape::Matrix34PreMultiply(transform, local);
+        return;
+    }
+
+    if (m_hasPosition) {
+        transform.translation.x = m_local.translation.x;
+        transform.translation.y = m_local.translation.y;
+        transform.translation.z = m_local.translation.z;
+    }
+    if (m_hasRotation) {
+        transform.xAxis = {m_local.xAxis.x, m_local.xAxis.y, m_local.xAxis.z, transform.xAxis.pad};
+        transform.yAxis = {m_local.yAxis.x, m_local.yAxis.y, m_local.yAxis.z, transform.yAxis.pad};
+        transform.zAxis = {m_local.zAxis.x, m_local.zAxis.y, m_local.zAxis.z, transform.zAxis.pad};
+    }
+    if (m_hasMatrixVar) {
+        // A matrix variable replaces everything; its axes are normalised.
+        transform = MatrixVarOrIdentity(instance, m_matrixVar);
+        if (ape::Matrix34HasScale(1e-5f, transform)) {
+            ape::Vec3 scale;
+            ape::Matrix34GetScale(transform, scale);
+            ape::Vec3* axes[3] = {&transform.xAxis, &transform.yAxis, &transform.zAxis};
+            const float lengths[3] = {scale.x, scale.y, scale.z};
+            for (int i = 0; i < 3; ++i) {
+                axes[i]->x /= lengths[i];
+                axes[i]->y /= lengths[i];
+                axes[i]->z /= lengths[i];
+            }
+        }
+    }
+}
+
+// @func 0x0008F0F0 SetPosCommand::Execute
+void SetPosCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    // The entity name comes first here, then the object.
+    WorldObject* entity = m_entity ? FindEntity(m_entity) : nullptr;
+    if (!entity && m_object)
+        entity = EntityFromObject(instance->ResolveObject(m_object, false));
+    if (!entity)
+        return;
+
+    uint32_t point = m_point;
+    if (m_pointVar) {
+        ApeAnimScriptVar* var = instance->FindVar(m_pointVar);
+        if (var && var->GetType() == AnimScriptVarType::Int)
+            point = static_cast<uint32_t>(var->GetInt());
+    }
+
+    ape::Matrix34 transform = IdentityTransform();
+    if (m_refEntity || m_refObject) {
+        // NOTE: without the reference entity the identity is applied.
+        if (WorldObject* ref = ResolveEntityByObjectName(instance, m_refEntity, m_refObject)) {
+            ape::Matrix34 base = EntityWorldTransform(ref);
+            if (m_refPart)
+                EntityPartWorldTransform(ref, m_refPart, base);
+            ape::Matrix34 local;
+            ape::Matrix34FromQuat(local, QuatFromRadiansYZX(m_refRotation), m_refOffset);
+            transform = base;
+            ape::Matrix34PreMultiply(transform, local);
+        }
+    } else if (!point) {
+        transform = EntityWorldTransform(entity);
+        ApplyOwnTransform(instance, transform);
+    } else {
+        if (m_isSpawnField) {
+            if (void* spawner = FindSpawner(point)) {
+                transform = SpawnerTransform(spawner);
+                if (!SpawnerRandomFieldPoint(spawner, transform.translation))
+                    ScriptWarning("SetPos point %s is not a spawn field", point);
+            } else if (m_pointVar) {
+                ScriptWarning("SetPos cannot find spawner %s is not a spawner", point);
+            } else {
+                // NOTE: the console's message also names the variable, which
+                // is not set on this path.
+                ScriptWarning("SetPos variable %s does not refer to a valid a spawner", point);
+            }
+        }
+        // A point instance of that name wins.
+        if (WorldObject* instancePoint = FindPointInstance(point))
+            transform = PointInstanceTransform(instancePoint);
+    }
+
+    EntityPlace(entity, transform, m_hasScale ? &m_scale : nullptr);
+    if (m_refreshCamera)
+        GameRefreshCamera();
+}
 
 // ---------------------------------------------------------------------------
 // Hash 0x80866784 (name unknown): locks an entity (or releases it).
@@ -526,7 +858,7 @@ void RegisterScriptCommandsS()
 {
     auto& prototypes = ape::CommandPrototypes();
     prototypes.Add(0x3292B062u, new PlayerAbilityCommand());
-    // #152 "SetPos" (0x9195F6B2) is not ported yet.
+    prototypes.Add(0x9195F6B2u, new SetPosCommand());
     prototypes.Add(0x80866784u, new SetLockedCommand());
     prototypes.Add(0x02C1266Au, new SetTargetingDurationCommand());
     prototypes.Add(0xD1BB9067u, new SetGravityCommand());
