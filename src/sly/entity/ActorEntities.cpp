@@ -1,5 +1,8 @@
 // openTIT - Scripted actors (see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/entity/Character.h"
+#include <algorithm>
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/tuning/TargetRangeTuning.h"
 #include "sly/objects/EntityPlacements.h"
@@ -1453,6 +1456,50 @@ void InteractivePropC::InteractionEnd(bool completed)
 {
     (void)completed;
     InteractionCancel();
+}
+
+namespace {
+// HUD time and texts of the turret prompts (globals 0x01052EC0, 0x01052F0C,
+// 0x01052FD4). NOTE: their writers are not identified; empty defaults.
+float g_turretPromptTime = 0.0f;
+const char* g_turretPromptTextA = nullptr;
+const char* g_turretPromptTextB = nullptr;
+} // namespace
+
+// @func 0x001E3A90 InteractivePropC::InteractionBegin
+bool InteractivePropC::InteractionBegin(Entity* user)
+{
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+    if (user && user->HasTypeBit(3)) {
+        auto* character = static_cast<Character*>(user);
+        const bool open = (propFlags & 0x80) != 0;
+        if (!keyObject || (character->carried && character->carried == keyObject) || open) {
+            if (open || !keyObject) {
+                if (EntityGetState(this, 0) < 2)
+                    EntitySetState(this, 0, 3);
+            } else {
+                character->SetCarried(nullptr, nullptr, nullptr, nullptr, true);
+                propFlags |= 0x80;
+                EntitySetState(this, 0, 2);
+            }
+            savedUserHealth = character->health;
+            const float userMax = character->maxHealth;
+            const float turretMax = maxHealth;
+            const float lower = std::min(userMax, turretMax);
+            character->health = lower > 0.0f ? lower : 0.0f;
+            health = std::max(turretMax, 0.0f);
+        }
+    }
+    if (hudPrompt)
+        hudPrompt->ShowText(-1.0f, nullptr, true, true, nullptr, kNoTint);
+    if (hudTextA)
+        hudTextA->ShowText(g_turretPromptTime, g_turretPromptTextA, true);
+    if (hudTextB)
+        hudTextB->ShowText(g_turretPromptTime, g_turretPromptTextB, true);
+    UpdateAimFrame();
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    overheatState = propDef->bools268[0] ? (propDef->bools268[1] ? 2 : 1) : 0;
+    return true;
 }
 
 // @func 0x001E43A0 InteractivePropC::OnHitCategory4

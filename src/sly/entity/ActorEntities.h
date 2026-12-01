@@ -537,6 +537,12 @@ public:
     // @func 0x007568E0 InteractivePropC::~InteractivePropC (deleting thunk, +0x180)
     ~InteractivePropC() override = default;
     bool Release(bool kill) override;                 // slot 10
+    // Slot 62: a character takes the turret: carrying the key object (it
+    // is dropped and the turret opens, state 2) or with the turret open
+    // (state 3 from the idle states); the user's health is kept (+0x2DC)
+    // and set to the turret's, the HUD prompts show, the aim frame is set
+    // and the overheat state starts from the definition (0x001E3A90).
+    bool InteractionBegin(Entity* user) override;
     void InteractionEnd(bool completed) override;     // slot 64: cancels
     // Offers interaction kind 0 to everyone.
     uint32_t InteractionOffer(int kind, Entity* other) override;
@@ -575,6 +581,10 @@ public:
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
     int32_t turretMode = 0;                   // 0x2C0 NOTE: modes 4 and 5 ignore projectiles
+    hud::HudObject* hudPrompt = nullptr;      // 0x2CC
+    hud::HudObject* hudTextA = nullptr;       // 0x2D0
+    hud::HudObject* hudTextB = nullptr;       // 0x2D4
+    float savedUserHealth = 0.0f;             // 0x2DC the user's health before taking the turret
     // Shot callback of the turret's weapon (0x001E4E14): the weapon aims at
     // the current target, each shot heats the barrel, and the overheat
     // state steps on (1 -> 2, else 1) once the heat is under the
