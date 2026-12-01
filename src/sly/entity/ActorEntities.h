@@ -1116,8 +1116,32 @@ public:
     // up axis and position (0x001D09B8).
     ape::Matrix34 LinkedFrame(const ape::Matrix34& aim, const ape::Matrix34& offset) const;
 
+    // Poses the light's moving parts at the aim frame (looking at
+    // aimTarget): placed objects directly, skeleton bones later in the
+    // frame through a world callback (0x001D0E58).
+    void PoseLight();
+    // The bone form, run from the world callback (0x001D3810, callback
+    // 0x001D3944).
+    void PoseLightBones();
+    static void PoseLightBonesCallback(void* owner, Entity* light);
+    // Moves a placed object so that its world transform is `world` (its
+    // local transform taken relative to the parent) (0x001D0640).
+    static void PlaceObjectAt(ape::world::ApeObj* object, const ape::Matrix34& world);
+    // The same for a skeleton bone of the light's object: model matrix
+    // relative to the object, local matrix relative to `parent` (0x001D3520).
+    void PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::world::ApeSkeletonBone* parent,
+                    const ape::Matrix34& world) const;
+
     ape::ApeTArray<PatrolPoint> patrol{16, nullptr, true};   // 0x22C
     ape::Matrix34 aimFrame{};                 // 0x280
+    ape::Matrix34 linkOffset{};               // 0x2D0 frame of the second part (LinkedFrame)
+    ape::world::ApeObj* linkObject = nullptr; // 0x310 placed object of the second part
+    ape::world::ApeSkeletonBone* linkParentBone = nullptr;   // 0x314
+    ape::world::ApeSkeletonBone* linkBone = nullptr;         // 0x318 bone of the second part
+    ape::world::ApeObj* aimObject = nullptr;  // 0x31C placed object that aims
+    ape::world::ApeSkeletonBone* aimParentBone = nullptr;    // 0x320
+    ape::world::ApeSkeletonBone* aimBone = nullptr;          // 0x324 bone that aims
+    ape::Vec3 aimTarget{};                    // 0x390 point the light looks at
     ape::Vec3 lockedTarget{};                 // 0x350 aimed at instead while targetLocked
     uint32_t targetLocked = 0;                // 0x374
     uint32_t patrolIndex = 0;                 // 0x37C current stop
