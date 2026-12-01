@@ -888,6 +888,13 @@ public:
     // the pips on the POW meter; a hidden meter is switched on for the
     // script and off again (and off in a pause menu) (0x0016BA60).
     void RefreshPowMeter();
+    int32_t hudLevel = 0;          // 0x2A0 level the HUD scripts last showed
+    int32_t lastLevel = 0;         // 0x2A4 level passed last time
+    // Runs the HUD level scripts: 0x71BDF629 with the new and old level
+    // (and `force`) when the shown level changes or `force`, then the
+    // level-up (0xCFEA51A0) or level-down (0xB95487FE) script. While goal
+    // 0x0978863C is tracked the shown level is 11 (0x0016B248).
+    void ShowLevel(int32_t level, bool force);
     uint32_t scriptLevel = 0;      // 0x2A8
     float speedScale = 1.0f;       // 0x2AC
     float buffRate = 0.0f;         // 0x2B0

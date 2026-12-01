@@ -44,3 +44,67 @@ void CompoundEntity::RefreshPowMeter()
 
 } // namespace entity
 } // namespace sly
+
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
+
+namespace sly {
+namespace entity {
+
+namespace {
+constexpr uint32_t kScript_LevelChanged = 0x71BDF629u;   // NOTE: script names unknown
+constexpr uint32_t kScript_LevelUp = 0xCFEA51A0u;
+constexpr uint32_t kScript_LevelDown = 0xB95487FEu;
+constexpr uint32_t kVar_Level = 0x044FA364u;
+constexpr uint32_t kVar_OldLevel = 0x1EC9468Eu;
+constexpr uint32_t kVar_Forced = 0x37472E3Bu;
+constexpr uint32_t kGoal_ForcesTopLevel = 0x0978863Cu;
+constexpr int32_t kTopLevel = 11;
+
+void SetIntVar(ape::ApeAnimScriptInstance* script, uint32_t name, int32_t value)
+{
+    ape::ApeAnimScriptVar* var = script->FindVar(name);
+    if (var && var->GetType() == ape::AnimScriptVarType::Int)
+        static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
+}
+
+// Starts a HUD script with its level variable and runs its first step.
+void RunLevelScript(uint32_t scriptName, int32_t level)
+{
+    ape::ApeAnimScriptInstance* script = ape::ApeAnimScriptInstance::Create(scriptName);
+    if (!script)
+        return;
+    script->SetRemoveWhenFinished(true);
+    SetIntVar(script, kVar_Level, level);
+    script->Update(1.0f / 60.0f);
+}
+} // namespace
+
+// @func 0x0016B248 CompoundEntity::ShowLevel
+void CompoundEntity::ShowLevel(int32_t level, bool force)
+{
+    int32_t shown = level;
+    const game::JobManager* jobs = game::GetJobManager();
+    if (jobs && jobs->trackedGoal && jobs->trackedGoal->nameHash == kGoal_ForcesTopLevel)
+        shown = kTopLevel;
+    if (shown != hudLevel || force) {
+        if (ape::ApeAnimScriptInstance* script = ape::ApeAnimScriptInstance::Create(kScript_LevelChanged)) {
+            script->SetRemoveWhenFinished(true);
+            SetIntVar(script, kVar_Level, shown);
+            SetIntVar(script, kVar_OldLevel, hudLevel);
+            if (force)
+                SetIntVar(script, kVar_Forced, 1);
+            script->Update(1.0f / 60.0f);
+        }
+        hudLevel = shown;
+    }
+    if (level > lastLevel)
+        RunLevelScript(kScript_LevelUp, level);
+    else if (level < lastLevel)
+        RunLevelScript(kScript_LevelDown, level);
+    lastLevel = level;
+}
+
+} // namespace entity
+} // namespace sly
