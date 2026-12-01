@@ -255,9 +255,9 @@ public:
     // Takes over the enable flag and the bloom parameters of `other`.
     virtual void CopyBloomSettings(const AglBloomBase& other);
 
-    float field_20[3] = {};        // 0x20 NOTE: bloom parameters, meanings unknown
-    float field_30 = 0.0f;         // 0x30
-    uint8_t field_34 = 0;          // 0x34
+    float threshold[3] = {};       // 0x20 colour threshold, 0..1 per channel
+    float intensity = 0.0f;        // 0x30
+    uint8_t passes = 0;            // 0x34
 };
 // Bloom noise (vtable 0x00B235DC): copies its settings from another chain's.
 class AglBloomNoiseBase : public AglPostProcEffect {

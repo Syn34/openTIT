@@ -1181,7 +1181,43 @@ void ApeAnimScriptSetPostProcCommand::Execute(ApeAnimScriptInstance* instance, A
     }
 }
 
-void ApeAnimScriptSetPostProcCommand::ApplyBloom(ApeAnimScriptInstance*) {}
+// @func 0x004CEB10 ApeAnimScriptSetPostProcCommand::ApplyBloom
+void ApeAnimScriptSetPostProcCommand::ApplyBloom(ApeAnimScriptInstance* instance)
+{
+    auto* bloom = static_cast<agl::AglBloomBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kBloom]);
+    if (m_passes != 7)
+        bloom->passes = uint8_t(m_passes);
+    Resolve(instance, m_intensityVar, m_intensity);
+    for (int i = 0; i < 3; ++i)
+        Resolve(instance, m_thresholdVar[i], m_threshold[i]);
+    if (m_intensity != -1.0f)
+        bloom->intensity = m_intensity;
+
+    // The threshold: the "threshold" colour when it is not black, else the
+    // channels given as numbers (over the engine default colour, NOTE:
+    // assumed white).
+    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    bool setThreshold = false;
+    if (m_thresholdColor.r || m_thresholdColor.g || m_thresholdColor.b) {
+        rgb[0] = m_thresholdColor.r;
+        rgb[1] = m_thresholdColor.g;
+        rgb[2] = m_thresholdColor.b;
+        setThreshold = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_threshold[i] != -1.0f) {
+                rgb[i] = uint8_t(int(m_threshold[i] * 255.0f));
+                setThreshold = true;
+            }
+        }
+    }
+    if (setThreshold) {
+        for (int i = 0; i < 3; ++i)
+            bloom->threshold[i] = float(rgb[i]) * (1.0f / 255.0f);
+    }
+    bloom->SetEnabled(m_enable);
+}
 // @func 0x004CE360 ApeAnimScriptSetPostProcCommand::ApplyRadialBlur
 void ApeAnimScriptSetPostProcCommand::ApplyRadialBlur(ApeAnimScriptInstance* instance)
 {

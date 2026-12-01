@@ -386,7 +386,7 @@ public:
 
 private:
     // The effect-specific parts of Execute.
-    void ApplyBloom(ApeAnimScriptInstance* instance);          // TODO(0x004CEB10)
+    void ApplyBloom(ApeAnimScriptInstance* instance);
     void ApplyRadialBlur(ApeAnimScriptInstance* instance);
     void ApplyDesaturation(ApeAnimScriptInstance* instance);
     void ApplyScreenWarp(ApeAnimScriptInstance* instance);     // TODO(0x004CDD30)
