@@ -204,5 +204,10 @@ void CharacterPlayTurretHitClip(EntityComponent* component) { (void)component; }
 // TODO(holder component +0x28)
 bool HolderComponentGuards(EntityComponent* holder) { (void)holder; return false; }
 
+// TODO(skin component +0x4F4)
+void SkinSetFlag30(EntityComponent* skin, bool on) { (void)skin; (void)on; }
+// TODO(minigame +0x174)
+float MinigameField174() { return 0.0f; }
+
 } // namespace entity
 } // namespace sly

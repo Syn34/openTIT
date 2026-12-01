@@ -245,6 +245,12 @@ void CharacterPlayTurretHitClip(EntityComponent* component);
 // Holder component (type 3) word +0x28 bit 12. NOTE: meaning unknown; set,
 // it keeps turret users from being hurt.
 bool HolderComponentGuards(EntityComponent* holder);
+// Skin component (type 0x13) flag word +0x4F4 bit 30. NOTE: set while the
+// owner's turret fires.
+void SkinSetFlag30(EntityComponent* skin, bool on);
+// Word +0x174 of the running minigame (game world +0x1281F4). NOTE: read as
+// the height the minigame takes place at.
+float MinigameField174();
 // Effect played on a character component (0x002775A8: effect, length, fade).
 void PlayCharacterFx(EntityComponent* component, uint32_t fx, float length, float fade);
 // Skin component (type 0x13): rate (+0x4D0), the scale pair (+0x4C8/+0x4CC),

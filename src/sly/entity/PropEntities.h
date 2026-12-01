@@ -597,6 +597,14 @@ public:
     bool AddWatcher(void* watcher) override;
     // @func 0x001946F0 TargetableB::RemoveWatcher
     void RemoveWatcher(void* watcher) override { Entity::RemoveWatcher(watcher); }
+    // Turns the turret object toward the aim heading (about the up axis, on
+    // top of the entity's rotation) and shows the firing flag on the skin
+    // while it fires; dead or turret-less targets stop firing. Nothing
+    // happens more than 15 units from the minigame's height (0x001933F0).
+    void UpdateTurret();
+    ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
+    float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
+    bool turretFiring = false;               // 0x250
     void* bodyAction = nullptr;              // 0x188
     uint8_t stateHistory[4] = {};            // 0x1B8 indexed by historyIndex
     uint32_t historyIndex = 0;               // 0x1BC
