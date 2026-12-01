@@ -484,7 +484,7 @@ struct HudManagerState {
     bool hudSuspended = false;                   // 0x0106C3C0
     HudObject* element394 = nullptr;             // 0x0106C394 element 0xBC38D74A (0x00F64D28; NOTE: name unknown)
     HudObject* coinCounter = nullptr;            // 0x0106C398 "CoinCounter" (0x00F64CDC)
-    bool flagF64CC8 = false;                     // 0x00F64CC8 NOTE: cleared when the elements are built
+    HudObject* openWheel = nullptr;              // 0x00F64CC8 the open item wheel (set by the game update)
     ape::ApeTSortedMap<HudObjectDef*> defs;      // 0x0106C210 element definitions by name
     entity::Entity* contextEntity = nullptr;     // 0x00F64CB4 owner the next meter A follows
     uint32_t contextName = 0;                    // 0x0106C270

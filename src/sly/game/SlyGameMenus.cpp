@@ -39,6 +39,7 @@
 #include <cmath>
 #include <algorithm>
 #include "sly/game/AudioSystem.h"
+#include "sly/game/SlyGameStateData.h"
 #include "sly/game/hud/HudElement.h"
 #include "sly/game/hud/HudHideoutMenu.h"
 #include "sly/game/hud/HudManager.h"
@@ -84,17 +85,6 @@ constexpr uint32_t kComp_ContextualMarker = 0x1B;
 constexpr uint32_t kType_Vehicle = 74;
 // Component type reset when the AI entities are shown or hidden.
 constexpr uint32_t kComp_24 = 0x24;
-
-// Sub state data of the travel dialog (layer 1, 0x80 bytes).
-struct TravelDialogData {
-    uint8_t field_00[0x48];
-    uint32_t level;               // +0x48 level to go to
-    uint32_t respawnPoint;        // +0x4C one-shot respawn point there
-    uint8_t field_50[8];
-    bool keepCharacterName;       // +0x58
-    entity::Entity* target;       // +0x5C entity the dialog was opened for
-};
-static_assert(sizeof(TravelDialogData) <= 0x80, "fits the state data block");
 
 bool ElementObjectVisible(const hud::HudObject* element)
 {
@@ -733,25 +723,6 @@ void SlyGame::RecordLevelVisit()
 namespace sly {
 
 namespace {
-
-// Sub state data of the modal box (layer 1).
-// NOTE: the console keeps the page pointers as 32-bit words from +0x04; the
-// rest of the block keeps its offsets here.
-struct ModalBoxData {
-    uint8_t field_00[4];
-    const char* pages[4];         // +0x04 (console: four words)
-    int32_t pageCount;            // +0x14 (in the port after the pointers)
-    int32_t page;                 // +0x18 the page shown
-    uint8_t field_1C[8];
-    int32_t position[2];          // +0x24
-    int32_t size[2];              // +0x2C
-    uint8_t colorA[4];            // +0x34
-    uint8_t colorB[4];            // +0x38
-    // +0x3C: bit 29 opened from sub state 0x0B, bit 27/26 options, bit 25
-    // the headline element was showing (it was refreshed away).
-    uint32_t flags;
-};
-static_assert(sizeof(ModalBoxData) <= 0x80, "fits the state data block");
 
 constexpr uint8_t kSub_SpeakerDialog = 8;
 constexpr uint8_t kSub_FrontEndPause = 0x0B;

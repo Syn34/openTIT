@@ -1,0 +1,78 @@
+// openTIT - Default bodies of the game world state machine's calls into
+// unported modules (see GameStateHooks.h).
+#include "sly/game/GameStateHooks.h"
+
+namespace sly {
+
+void UpdateGadgetsIdle(float) {}
+void UpdateGadgetViewEntities(float) {}
+void PostUpdateGadgetViewEntities(float) {}
+void CharacterPreUpdate(entity::Entity*) {}
+void UpdateEconomyTimers(float) {}
+void TrackPlayerUpdate(void*, float) {}
+void TrackPlayerLevelStart(void*) {}
+void TrackPlayerResetAll(void*) {}
+void JobManagerUpdateGoals(float) {}
+void JobManagerUpdateGoalHud() {}
+void JobManagerCheckJobEnd() {}
+void JobManagerStartLevelGoals() {}
+void AnimStreamerUpdate(void*, float) {}
+void AnimStreamerEndFrame(void*) {}
+uint32_t AnimStreamerBytesQueued(void*) { return 0; }
+uint32_t AnimStreamerField118(void*) { return 0; }
+void AnimFinishPoses() {}
+void FxManagerUpdate(float) {}
+void WaitForPhysicsStep() {}
+void ResetEntities(bool) {}
+void GadgetsLevelSetup() {}
+void GadgetsResetDisplay() {}
+bool HudWheelLocked(const void*) { return false; }
+bool CharacterCanOpenWheel(entity::Entity*) { return false; }
+void CharacterResumeFromCutscene(entity::Entity*) {}
+bool GadgetViewActive(entity::EntityComponent*) { return false; }
+bool GadgetCanStop(entity::EntityComponent*) { return false; }
+void GadgetCheckCutscene(entity::EntityComponent*) {}
+uint32_t GadgetSelection(entity::EntityComponent*) { return 0; }
+uint32_t GadgetKind(entity::EntityComponent*) { return 0; }
+uint32_t Component24Busy(entity::EntityComponent*) { return 0; }
+void TargetingSetCarrying(entity::EntityComponent*, bool) {}
+void TargetingSetFlag923(entity::EntityComponent*, bool) {}
+void TargetingEnable(entity::EntityComponent*, bool, bool) {}
+void BodySetEnabled(void*, bool) {}
+void ControlSetEnabled(entity::Entity*, bool) {}
+bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
+bool CharacterUpgradeReady(const entity::Entity*, uint32_t) { return false; }
+bool CharacterUpgradeLocked(const entity::Entity*, uint32_t) { return false; }
+bool CharacterDefHasAbility(const entity::Entity*, uint32_t) { return false; }
+uint32_t CharacterDefName(const entity::Entity*) { return 0; }
+int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
+void EntitySetVisible(entity::Entity*, bool) {}
+gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
+gameplay::Minigame* CreateLevelMode3(SlyGame&, const void*) { return nullptr; }
+gameplay::Minigame* CreateLevelMode4(SlyGame&, const void*) { return nullptr; }
+entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
+void SpawnLevelEntitiesNow() {}
+void SettingManagerLevelReload() {}
+uint32_t CurrentHubLevel() { return 0; }
+void ClearLevelFlagBB7FD() {}
+void ClearScriptStartCount() {}
+void* GuiMovieCreate(const char*, int32_t, int32_t) { return nullptr; }
+void GuiMovieDestroy(void*) {}
+void GuiMovieSetPosition(void*, int32_t, int32_t) {}
+void GuiMovieSetScale(void*, float) {}
+void GuiMovieSize(void*, uint32_t*, uint32_t*) {}
+uint32_t GuiMovieFrame(void*) { return 0; }
+bool GuiMovieFinished(void*) { return false; }
+void ResetMovieMemory() {}
+bool MovieSystemBusy() { return false; }
+bool MovieFramesReleased() { return false; }
+void SetMovieReleased(bool) {}
+void AbortSystemDialog() {}
+int32_t SaveErrorCode() { return 0; }
+void SetAppLoading(bool) {}
+void SetFrameInterval(uint32_t) {}
+uint32_t DefaultFrameInterval() { return 0; }
+void NotifyGadgetView(bool) {}
+bool DebugForce30Hz() { return false; }
+
+} // namespace sly

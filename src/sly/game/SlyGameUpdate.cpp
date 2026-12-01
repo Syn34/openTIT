@@ -251,6 +251,9 @@ void UpdateGodRayFade(float dt, SlyGame& game)
     effect->strength = fade.amount;
 }
 
+
+} // namespace
+
 // Shows the time source's camera in the main view: the view matrix is the
 // inverse of its transform with the X and Z axes turned around, and its
 // field of view.
@@ -270,8 +273,6 @@ void ApplyTimeSourceView(SlyGame::TimeSource& source)
     target->SetViewMatrix(view);
     target->SetFov(source.fov);
 }
-
-} // namespace
 
 // Runs one step of the main-state transition (+0x32). The steps: 1 the
 // loading screen comes up, 2 the old state is left, 5-8 the autosave,
