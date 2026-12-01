@@ -159,6 +159,8 @@ ape::Vec3 AddedContactNormal(const void* event) { return entity::ContactEventNor
 float AddedContactProjectedVelocity(const void* event) { return entity::ContactEventProjectedVelocity(event); }
 bool AddedContactWord08(const void* event) { (void)event; return false; }
 void AddedContactReject(const void* event) { entity::ContactEventDisable(event); }
+void AddedContactReject(const void* event) { (void)event; }
+bool AddedContactRejected(const void* event) { (void)event; return false; }
 bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal)
 {
     (void)event; (void)from;
@@ -183,6 +185,18 @@ bool VehicleFlagB0(const RaycastVehicle* vehicle) { (void)vehicle; return false;
 int VehicleWheelCount(const RaycastVehicle* vehicle) { (void)vehicle; return -1; }
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
 void ReleaseVehicle(RaycastVehicle* vehicle) { PhysicsRemoveReference(vehicle); }
+
+PhysicsBody* CreateSphereBody(const char* name, const SphereBodyInfo& info) { (void)name; (void)info; return nullptr; }
+void BodySetCollisionFilterInfo(PhysicsBody* body, uint32_t filterInfo) { (void)body; (void)filterInfo; }
+void BodyApplyTorque(PhysicsBody* body, float dt, const ape::Vec3& torque) { (void)body; (void)dt; (void)torque; }
+void BodySetAngularDamping(PhysicsBody* body, float damping) { (void)body; (void)damping; }
+void BodySetMaxLinearSpeed(PhysicsBody* body, float speed)
+{
+    if (body)
+        entity::RigidBodySetHalf19A(body, speed);
+}
+void BodyReleaseAttached(PhysicsBody* body) { (void)body; }
+uint8_t BodySurfaceMaterial(const PhysicsBody* body) { (void)body; return 0; }
 
 } // namespace objects
 } // namespace sly

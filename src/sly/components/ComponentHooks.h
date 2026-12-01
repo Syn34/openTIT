@@ -148,6 +148,9 @@ void ReleaseInteractionBody(void* body);
 void* ContactRemovedEventBody(const void* event, int index);
 // hkpRigidBody::setPositionAndRotation (0x0091ECA8).
 void RigidBodySetPositionAndRotation(void* body, const ape::Vec3& position, const ape::Vec4& rotation);
+// 0x0057C408: advances the procedural animation of a render node by dt and
+// returns its transform (identity without one).
+void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of
@@ -157,6 +160,20 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
 // Entities of type bit 2 (class not identified) get bit 31 of their word
 // +0x18C set when a buoyancy component takes them over.
 void EntityTypeBit2MarkFloating(entity::Entity* entity);
+
+// -- character physics component (type 0, vtable 0x00B1BF48, not ported) ---------------
+// Collision filter word of the character's body (+0x1AC).
+uint32_t PhysicsComponentFilterInfo(entity::EntityComponent* physics);
+// Position of the character's body (+0x1E0).
+ape::Vec3 PhysicsComponentPosition(entity::EntityComponent* physics);
+// The character stands on something (+0x20 names the support).
+bool PhysicsComponentHasSupport(entity::EntityComponent* physics);
+// Offset of the body from its support point (+0x210).
+ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
+// The component's up direction for its current mode (0x0026A42C: mode
+// constants for modes 4 and 5, the wall climb component's normal in mode
+// 6, else the vector +0x1B0).
+ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
 
 } // namespace components
 } // namespace sly
