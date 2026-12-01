@@ -10,7 +10,7 @@
 #include <cstdint>
 
 namespace ape { class ApeAnimScript; }
-namespace sly { namespace audio { struct SoundName; } }
+namespace sly { namespace audio { struct SoundName; } namespace entity { class Entity; } }
 namespace ape { namespace xml { class XmlElement; } }
 
 namespace sly {
@@ -186,6 +186,15 @@ public:
     // Leaves the registry and lets the sound go.
     virtual ~CombatAttack();
 
+    // The attack `attacker` really performs: the first upgrade whose ability
+    // the attacker has (and whose power cost a player can pay) replaces this
+    // one, and that one may be upgraded again (0x00272660).
+    const CombatAttack* ResolveUpgrade(const entity::Entity* attacker) const;
+    // Whether a sphere of `radius` at `point` touches the hit volume (in the
+    // space of `frame`): -1 while the volume's bounds are not measured yet
+    // (0x00272F5C).
+    int HitVolumeTouches(float radius, const ape::Matrix34& frame, const ape::Vec3& point) const;
+
     char name[0x20] = {};                // +0x04
     uint32_t nameHash = 0;               // +0x24
     uint32_t animCS = 0;                 // +0x28
@@ -233,6 +242,9 @@ public:
     ape::ApeAnimScript* hitScript = nullptr;  // +0x140
     float powerCost = 0.0f;              // +0x144
     Upgrade upgrades[kMaxUpgrades] = {}; // +0x148
+    // +0x44 bits 22-23: the bounds are measured. NOTE: written by the
+    // combat update, which is not ported.
+    uint8_t boundsState = 0;
 };
 
 // A shooting attack of the <Shooting> element (0x50 bytes, vtable

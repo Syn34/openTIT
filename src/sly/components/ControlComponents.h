@@ -42,8 +42,14 @@ public:
     // and turns them into camera space (vector code with bad instruction
     // data in the disassembly).
     uint32_t ButtonForAction(uint32_t action) const override;
+    // Lets the player use every action again, or none (0x0027C8C8).
+    void EnableAllActions(bool enable);
+    // Lets the player use one action (name hash of the action table) or not
+    // (0x0027C914); unknown actions are ignored.
+    void EnableAction(uint32_t action, bool enable);
 
     uint32_t pad = 0;                // 0x50
+    uint32_t disabledActions = 0;    // 0x54 bit per action of the table the player may not use
 };
 
 // Type 7 (vtable 0x00B1C208, 0x50 bytes): a controller with no input source

@@ -120,6 +120,11 @@ void AwardTrophyByName(uint32_t awardName)
     AwardTrophy(*g_awardIds->Find(awardName));
 }
 
+// @func 0x000B28F0 TrophyTotal
+// Number of trophies of the registered trophy set, 0 while there is no
+// manager. NOTE: the console reads the count the trophy service reported
+// (manager +0xC8, valid once the manager is enabled); the PC manager has no
+// such count, so the award table's size stands in for it (see TrophyCount).
 int TrophyTotal()
 {
     return TrophyManager::Instance() ? TrophyCount() : 0;

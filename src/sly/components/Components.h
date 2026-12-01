@@ -190,6 +190,9 @@ class MoverComponent : public EntityComponent {
 public:
     explicit MoverComponent(const MoverComponentDesc* desc);
     ~MoverComponent() override;
+    // Message 0x2FE47F7F: on to the next point (wrapping around on a looping
+    // path, stopping at the last one going forward) after a new random pause.
+    void Advance();
 
     static constexpr int kMaxPoints = 8;
     uint32_t pathType = 0;           // 0x18
@@ -206,6 +209,7 @@ public:
 };
 
 struct InventoryComponentDesc;
+struct InventoryItemDesc;
 
 class InventorySlotDesc;
 
@@ -227,6 +231,7 @@ struct InventoryEntry {
     uint32_t field_04 = 0;
     ape::ApeTArray<InventoryHeldItem> held;   // +0x08
     ape::ApeTArray<InventoryHeldSlot> slots;  // +0x1C one per held entity
+    const InventoryItemDesc* item = nullptr;  // +0x30 the item's description
     entity::Entity* entity = nullptr;         // +0x34 the item's own entity
     uint32_t current = 0;                     // +0x38 held entity on show
     // +0x3C bit 7: no held entity is on show (none of them is visible).
@@ -252,6 +257,17 @@ public:
     // Slots 14 / 15: passed on to every item entity and held entity.
     void SetAlpha(uint8_t alpha, bool children) override;
     void OnTimeScale(uint32_t value, bool children) override;
+    // Remembers that an item of definition `defName` (one of the 18
+    // pickpocket item kinds) was stolen in the current profile; the trophies
+    // for stealing 10 and 18 kinds (the Award1NumDefs / Award2NumDefs
+    // tunings) are given when the count reaches them (0x00268158).
+    static void RecordPickpocketedDef(uint32_t defName);
+    // Passes the option switch (slot 11) to the ProcAnim components (type
+    // 0x0F) of every item entity (0x0026924C).
+    void SetItemsOption(bool value);
+    // Attribute 0x13163268 of the selected entry's item, 0 without one.
+    // NOTE: the attribute's meaning is unknown.
+    uint32_t SelectedItemHash30() const;
 
     const InventoryComponentDesc* desc = nullptr;   // 0x18
     ape::ApeTArray<InventoryEntry*> entries;        // 0x1C

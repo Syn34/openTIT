@@ -5,7 +5,11 @@
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/EntityHooks.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/entity/Character.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/game/GamePlayer.h"
+#include "sly/game/SlyGame.h"
 
 #include <cmath>
 
@@ -208,6 +212,40 @@ CombatAttack::CombatAttack(const Desc& desc)
     }
     sound = audio::CreateSoundName(desc.sound, 0);
     CombatAttacks().Add(nameHash, this);
+}
+
+// @func 0x00272660 CombatAttack::ResolveUpgrade
+const CombatAttack* CombatAttack::ResolveUpgrade(const entity::Entity* attacker) const
+{
+    // Only players pay for attacks; everyone else has no power.
+    float power = 0.0f;
+    if ((attacker->classBits & 1) && g_game != nullptr)
+        power = g_game->Player(static_cast<int8_t>(attacker->flags >> 24)).meter;
+    const uint8_t* abilities = static_cast<const entity::Character*>(attacker)->abilities.state;
+    for (const Upgrade& upgrade : upgrades) {
+        if (upgrade.upgrade < 0)
+            continue;
+        const uint8_t state = abilities[upgrade.upgrade];
+        if (!(state & entity::kAbility_Available) || (state & entity::kAbility_Blocked))
+            continue;
+        const CombatAttack* better = *CombatAttacks().Find(upgrade.attack);
+        if (better != nullptr && !(power < better->powerCost))
+            return better->ResolveUpgrade(attacker);
+    }
+    return this;
+}
+
+// @func 0x00272F5C CombatAttack::HitVolumeTouches
+int CombatAttack::HitVolumeTouches(float radius, const ape::Matrix34& frame, const ape::Vec3& point) const
+{
+    if (boundsState == 0)
+        return -1;
+    ape::Vec3 local;
+    ape::Matrix34InvTransformPoint(local, point, frame);
+    if (local.x + radius <= boundsMin.x || local.y + radius <= boundsMin.y || local.z + radius <= boundsMin.z ||
+        boundsMax.x <= local.x - radius || boundsMax.y <= local.y - radius || boundsMax.z <= local.z - radius)
+        return 0;
+    return 1;
 }
 
 // @func 0x00272588 CombatAttack::~CombatAttack
