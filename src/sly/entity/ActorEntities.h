@@ -1096,6 +1096,13 @@ public:
     void Reset(bool completed);
     // Shows or hides the user's script object 0x03BA7BE9 (0x001EE5A4).
     void SetUserObjectVisible(bool visible);
+    // Sets bit 28 of the interaction component's flags; turning it on only
+    // takes while tweenFlags bit 24 is set (0x001EF800). NOTE: the meaning of
+    // both bits is unknown.
+    void SetInteractionFlag28(bool on);
+    // The rope entity (field_334) is shown and its rope object visible, with
+    // tweenFlags bit 28 set (0x001F465C).
+    bool RopeShown() const;
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     void SetVisible(bool visible, bool immediate, bool children, bool components) override;   // slot 22
     bool InteractionBegin(Entity* user) override;                 // slot 62
