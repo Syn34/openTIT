@@ -4,6 +4,17 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeRegions.h"
+#include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMeter.h"
+
+#include <cfloat>
+#include <cmath>
 
 namespace sly {
 namespace levels {
@@ -20,6 +31,72 @@ constexpr int kState_Intro = 0;
 constexpr int kState_Dead = 0x0C;
 
 } // namespace
+
+namespace {
+constexpr uint32_t kInstance_Arena = 0xF857B41Au;      // NOTE: instance name unknown
+constexpr uint32_t kCollisionLayer_Boss = 9;
+// The entity the pattern boss drives (0x00F55830). NOTE: read by code not ported yet.
+Entity* g_patternBossEntity = nullptr;
+} // namespace
+
+// @func 0x00027A00 PatternBossAI::Attach
+// NOTE: the console also clears the byte at +0x133, which the port does not model.
+void PatternBossAI::Attach(Entity* newEntity)
+{
+    AIController::Attach(newEntity);
+    field_174 = 0;
+    EntitySetEngaged(entity, true);
+    AnimControllerSetEngaged(entity, true);
+    leashRadius = 3.0f;
+    state = kState_Intro;
+    field_1C = kState_Intro;
+    flags1 |= kF1_Hit;
+    field_160 = 0;
+    g_patternBossEntity = newEntity;
+    bossHome = entity->transform.translation;
+    invArenaHeight = 1.0f;
+    if (ape::world::ApeObj* arena = ape::world::FindInstance(kInstance_Arena, 0)) {
+        ape::Aabb box{{FLT_MAX, FLT_MAX, FLT_MAX, 0.0f}, {-FLT_MAX, -FLT_MAX, -FLT_MAX, 0.0f}};
+        ape::world::GetObjectWorldBounds(*arena, box);
+        invArenaHeight = 1.0f / box.max.y;
+    }
+    field_15C = 40.0f;
+    field_154 = 1.0f;
+    field_158 = 0.2f;
+    if (entity && entity->HasTypeBit(2)) {
+        auto* actor = static_cast<entity::ActorEntity*>(entity);
+        actor->SetCollisionFilterLow(kCollisionLayer_Boss);
+        actor->projectileFilter = &PatternBossAI::HitFromFront;
+        actor->actorFlags |= 0x80000000u;
+        actor->health = std::max(actor->maxHealth, 0.0f);
+        if (auto* meter = static_cast<hud::HudMeter*>(hud::Hud().meterA))
+            meter->SetFill(1.0f);
+    }
+    loopScript = nullptr;
+    field_178 = false;
+    EnterState();
+}
+
+// @func 0x0002B430 PatternBossAI::HitFromFront
+bool PatternBossAI::HitFromFront(entity::ActorEntity* actor, entity::EntityHitRecord& hit)
+{
+    ape::Vec3 forward{0.0f, 0.0f, 1.0f, 0.0f};
+    ape::Vec3 origin{0.0f, 0.0f, 0.0f, 0.0f};
+    const int bone = actor->FindBone(kBone_Effect);
+    if (bone >= 0) {
+        const ape::world::ApeSkeletonBone* boneData = actor->GetBone(bone);
+        ape::Matrix34 frame;
+        ape::world::Matrix34Mul(frame, *boneData->model, actor->transform);
+        forward = frame.zAxis;
+        origin = frame.translation;
+    }
+    const float dx = hit.vec10.x - origin.x;
+    const float dy = hit.vec10.y - origin.y;
+    const float dz = hit.vec10.z - origin.z;
+    if (dx * forward.x + dy * forward.y + dz * forward.z <= 0.0f)
+        return false;
+    return std::fabs(dy) < 1.2f;
+}
 
 // @func 0x00027C4C PatternBossAI::Update
 void PatternBossAI::Update(float dt)

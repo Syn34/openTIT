@@ -16,7 +16,7 @@
 
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
 namespace sly::hud { class HudObject; }
-namespace sly::entity { class GameCamera; }
+namespace sly::entity { class GameCamera; class ActorEntity; struct EntityHitRecord; }
 namespace sly::camera { class CameraMode; class StrafeCameraMode; }
 
 namespace sly {
@@ -177,6 +177,15 @@ public:
 class PatternBossAI : public AIController {
 public:
     ~PatternBossAI() override;
+    // Slot 2: engaged from the start, the home point where it stands, the
+    // arena's height (instance 0xF857B41A) and the timing values; an actor
+    // boss takes projectiles only from in front (HitFromFront), starts with
+    // full health and fills the boss meter (0x00027A00).
+    void Attach(Entity* entity) override;
+    // Projectile filter of the boss actor: hits in front of its effect bone
+    // (forward along the bone's z axis) and within 1.2 units of its height
+    // (0x0002B430).
+    static bool HitFromFront(entity::ActorEntity* actor, entity::EntityHitRecord& hit);
     void TickEntity(float dt) override;
     bool IsCharacterDead() override;
     int NavFilter() override;
@@ -195,12 +204,20 @@ public:
     // 0xFB4F8FFE 7, 0xFB497E59 10, anything else "Idle" (0x000296BC).
     void RunPatternStep(uint32_t step);
 
+    ape::Vec3 bossHome{};                              // +0x140 where it stood when attached
+    float invArenaHeight = 1.0f;                       // +0x150 one over the arena's top (instance 0xF857B41A)
+    float field_154 = 1.0f;                            // +0x154
+    float field_158 = 0.2f;                            // +0x158
+    float field_15C = 40.0f;                           // +0x15C
+    uint32_t field_160 = 0;                            // +0x160
     ape::ApeAnimScriptInstance* loopScript = nullptr;   // +0x164
     // The attack pattern: step names (hashes) run in turn. NOTE: filled by
     // code not ported yet.
     uint32_t patternCount = 0;                         // +0x168
     const uint32_t* pattern = nullptr;                 // +0x16C
     uint32_t patternCursor = 0;                        // +0x170
+    uint32_t field_174 = 0;                            // +0x174
+    bool field_178 = false;                            // +0x178
 };
 
 // Racer (vtable 0x00B0E428, 0x170 bytes): spawned by a spawner that keeps
