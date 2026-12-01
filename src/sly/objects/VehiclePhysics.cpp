@@ -159,7 +159,6 @@ ape::Vec3 AddedContactNormal(const void* event) { return entity::ContactEventNor
 float AddedContactProjectedVelocity(const void* event) { return entity::ContactEventProjectedVelocity(event); }
 bool AddedContactWord08(const void* event) { (void)event; return false; }
 void AddedContactReject(const void* event) { entity::ContactEventDisable(event); }
-void AddedContactReject(const void* event) { (void)event; }
 bool AddedContactRejected(const void* event) { (void)event; return false; }
 bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal)
 {
