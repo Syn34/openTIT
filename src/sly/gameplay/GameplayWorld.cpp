@@ -137,8 +137,6 @@ void SetHudCounterVisible(bool) {}
 void SetHudTimer(float) {}
 void StartCameraShake(const CameraShakeParams&) {}
 bool AnyCameraShakeActive() { return false; }
-uint32_t StartCameraEffect(const CameraEffectParams&) { return 0; }
-bool CameraEffectActive(uint32_t) { return false; }
 void StartCameraMover(uint32_t, uint32_t, uint32_t, float) {}
 void SetGameTimeScale(float scale) { g_timeScale = scale; }
 

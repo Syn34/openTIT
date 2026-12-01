@@ -7,6 +7,7 @@
 // The console vtable of each class is given in its comment.
 #pragma once
 
+#include "sly/game/FxEffects.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/Sequencer.h"
 
@@ -225,17 +226,20 @@ private:
     bool m_flag31 = false;       // +0x31
 };
 
-// Starts a camera effect and waits while it runs (0x00B20F08).
+// Plays an object shake effect (built by the sequence variant of the
+// "ObjectShake" script command) and waits while it runs (0x00B20F08).
+// NOTE: the class name predates knowing the effect kind; only object shakes
+// are queued through it.
 class SeqCameraEffectCommand : public SequenceCommand {
 public:
-    SeqCameraEffectCommand(const CameraEffectParams& params, bool blocking);
+    SeqCameraEffectCommand(const game::FxObjShakeDesc& params, bool blocking);
     ~SeqCameraEffectCommand() override;
     void Execute() override;
     bool Update(float dt) override;
 
 private:
-    CameraEffectParams m_params;   // +0x0C (0x74 bytes)
-    uint32_t m_handle = 0;         // +0x80
+    game::FxObjShakeDesc m_params;   // +0x0C (0x74 bytes)
+    uint32_t m_handle = 0;           // +0x80 effect handle, 0 until played
 };
 
 // Sets the ambient tint (0x00B20F20).

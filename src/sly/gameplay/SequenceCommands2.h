@@ -83,10 +83,12 @@ private:
 // NOTE: the action ids (1-4) come from the state machine; what each action
 // does is not decoded, hence the numbered names.
 
-// Action 1 (0x00B20FB0); also drives mounts and creatures.
+// Action 1 (0x00B20FB0): move to a point instance (built by the "MoveTo"
+// script command: target point, anim, speed, sprint); also drives mounts
+// and creatures.
 class SeqCharacterAction1Command : public SequenceCommand {
 public:
-    SeqCharacterAction1Command(float value, uint32_t entityHash, uint32_t target,
+    SeqCharacterAction1Command(float value, uint32_t entityHash, WorldObject* target,
                                uint32_t param18, bool flag, bool blocking);
     ~SeqCharacterAction1Command() override;
     void Execute() override;
@@ -95,10 +97,10 @@ public:
 private:
     WorldObject* m_entity = nullptr;   // +0x0C
     uint32_t m_entityHash = 0;         // +0x10
-    uint32_t m_target = 0;             // +0x14
-    uint32_t m_param18 = 0;            // +0x18 NOTE: stored but unused
-    float m_value = 0.0f;              // +0x1C
-    bool m_flag = false;               // +0x20 bit 31
+    WorldObject* m_target = nullptr;   // +0x14 point instance to move to
+    uint32_t m_param18 = 0;            // +0x18 anim hash; NOTE: stored but unused
+    float m_value = 0.0f;              // +0x1C speed
+    bool m_flag = false;               // +0x20 bit 31 sprint
     bool m_wasIdle = false;            // +0x20 bit 30
 };
 

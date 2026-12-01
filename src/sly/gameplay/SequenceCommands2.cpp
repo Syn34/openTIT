@@ -28,7 +28,7 @@ constexpr uint32_t kAnimStateEnd = ape::AnimHash("End");
 // Parameter blocks of the scripted actions (see CharacterStartAction).
 // NOTE: console offsets in the comments.
 struct Action1Params {
-    uint32_t target;      // +0x00
+    WorldObject* target;  // +0x00 point instance
     float value;          // +0x04
     bool flag;            // +0x08
     bool nonBlocking;     // +0x10
@@ -282,7 +282,7 @@ bool SeqCameraReleaseCommand::Update(float /*dt*/)
 
 // @func 0x00431748 SeqCharacterAction1Command::SeqCharacterAction1Command
 SeqCharacterAction1Command::SeqCharacterAction1Command(float value, uint32_t entityHash,
-                                                       uint32_t target, uint32_t param18,
+                                                       WorldObject* target, uint32_t param18,
                                                        bool flag, bool blocking)
     : SequenceCommand(blocking), m_entityHash(entityHash), m_target(target), m_param18(param18),
       m_value(value), m_flag(flag), m_wasIdle(false)

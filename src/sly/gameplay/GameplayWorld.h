@@ -182,13 +182,6 @@ struct CameraShakeParams {
 void StartCameraShake(const CameraShakeParams& params);
 bool AnyCameraShakeActive();
 
-// Camera effects (0x002F0E0C on 0x00F64C38). The returned handle packs the
-// effect slot (high 16 bits) and a serial (low 16 bits); 0 means none.
-struct CameraEffectParams {
-    uint32_t words[29] = {};   // 0x74 bytes, word 2 must be non-zero
-};
-uint32_t StartCameraEffect(const CameraEffectParams& params);
-bool CameraEffectActive(uint32_t handle);
 // Scripted camera mover (0x0001B3BC on 0x00F557F0).
 void StartCameraMover(uint32_t a, uint32_t b, uint32_t c, float time);
 
