@@ -794,6 +794,11 @@ public:
     // drawn at random): the player plays its half, Paradox the other
     // (0x0005BFD0).
     void PlayClashPair();
+    // Slot 53: state 9 plays its clip, state 8 (after 0.1 s) plays the
+    // phase's cut scene and goes on to state 6, whose clip Paradox and the
+    // player play together; state 3 returns to 2 and state 1 to 0
+    // (0x0005FAF8).
+    void ChooseState() override;
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138

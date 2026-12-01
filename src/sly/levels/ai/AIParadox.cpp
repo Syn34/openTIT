@@ -10,6 +10,7 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/levels/ai/AITuning.h"
 #include "sly/levels/LevelServices.h"
+#include "sly/gameplay/Sequencer.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/ScriptedEntity.h"
 #include <cmath>
@@ -197,6 +198,50 @@ void ParadoxAI::PlayClashPair()
     const uint32_t clip = kParadoxClips[clashPair];
     if (CharacterPlayClip(characterComp, clip))
         currentClip = clip;
+}
+
+// @func 0x0005FAF8 ParadoxAI::ChooseState
+void ParadoxAI::ChooseState()
+{
+    switch (state) {
+    case 9:
+        if (CharacterPlayClip(characterComp, 0xF0C73C6Au))
+            currentClip = 0xF0C73C6Au;
+        break;
+    case 8: {
+        if (!(stateTime > 0.1f))
+            break;
+        // Cut scenes of phases 1-16 (0x00AC034C); the debug tuning picks a
+        // test sequence instead. NOTE: the sequence names are not in the binary.
+        static const uint32_t kPhaseSequences[16] = {
+            0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
+            0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
+            0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
+        };
+        // NOTE: the console indexes the table with any phase.
+        const uint32_t phaseSequence = phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
+        const uint32_t sequence = g_paradoxDebugTestSequence ? 0x1840AF90u : phaseSequence;
+        gameplay::StopSequenceByName(sequence);
+        g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+        SetState(6);
+        break;
+    }
+    case 6: {
+        if (CharacterPlayClip(characterComp, 0xB461C8E5u))
+            currentClip = 0xB461C8E5u;
+        Entity* player = PlayerCharacter();
+        CharacterPlayClip(player->GetCharacterComponent(), 0xB461C8E5u);
+        break;
+    }
+    case 3:
+        SetState(2);
+        break;
+    case 1:
+        SetState(0);
+        break;
+    default:
+        break;
+    }
 }
 
 } // namespace ai
