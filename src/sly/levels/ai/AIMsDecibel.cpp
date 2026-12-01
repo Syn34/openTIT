@@ -272,3 +272,47 @@ void MsDecibelAI::RaiseGlassBlocks()
 } // namespace ai
 } // namespace levels
 } // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x000530B8 MsDecibelAI::Detach
+void MsDecibelAI::Detach()
+{
+    constexpr uint32_t kScriptState_Detached = 0xB39ED94Du;   // NOTE: name unknown
+    entity->SetScriptState(kScriptState_Detached);
+    for (int i = 0; i < 5; ++i) {
+        // NOTE: the console releases them without a null check (they are
+        // always set there); the port skips missing ones.
+        if (stageObjectsB[i])
+            stageObjectsB[i]->Release();
+        if (stageObjectsA[i])
+            stageObjectsA[i]->Release();
+    }
+    for (Entity* spawn : spawned) {
+        if (spawn)
+            spawn->Release(true);
+    }
+    for (int i = 0; i < releasedCount; ++i)
+        releasedOnDetach[i]->Release(false);
+    releasedCount = 0;
+    Entity* player = PlayerCharacter();
+    if (player && player->HasTypeBit(1) && player->HasTypeBit(3))
+        CharacterClearFlag2C6Bit6(player);
+    if (fightCamera) {
+        ReleaseCameraMode(fightCamera);
+        fightCamera = nullptr;
+    }
+    if (field_1854 && field_1854->IsAlive())
+        field_1854->Release(true);
+    field_1854 = nullptr;
+    if (AIManager* manager = GetAIManager())
+        manager->field_24 = 0;
+    field_1880 = 0;
+    AIController::Detach();
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly

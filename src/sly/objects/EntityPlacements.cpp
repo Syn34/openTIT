@@ -6,6 +6,7 @@
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/PhysicalEntity.h"
 #include "ape/xml/ApeXml.h"
 
 #include <algorithm>
@@ -1227,6 +1228,16 @@ ScriptedInstanceDesc::ScriptedInstanceDesc(const char* instanceName, EntityDef* 
                            ape::world::kWorldUnitScale, false, false, true, false, false, true, false, false, 0,
                            0xFF, 0)
 {
+}
+
+PhysicalInstanceDesc::PhysicalInstanceDesc(const char* instanceName, EntityDef* ownerDef)
+    : ScriptedInstanceDesc(0, 0, instanceName, ownerDef, nullptr, "", ape::world::kWorldIdentity,
+                           ape::world::kWorldUnitScale,
+                           (static_cast<const entity::PhysicalEntityDef*>(ownerDef)->defFlags >> 31) & 1,
+                           (static_cast<const entity::PhysicalEntityDef*>(ownerDef)->defFlags >> 29) & 1, false,
+                           true, false, true, false, false, 0, 0xFF, 0)
+{
+    typeBits[0] = (typeBits[0] & ~(1u << kType_Scripted)) | 1u;
 }
 
 // @func 0x0017EAD4 TargetableAInstanceDesc::TargetableAInstanceDesc

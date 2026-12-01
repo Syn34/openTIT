@@ -106,5 +106,30 @@ uint32_t PhysicsWorldNewCollisionGroup()
     return ++s_lastGroup;
 }
 
+// TODO(0x0091FB50 / 0x0091D208 / 0x0091E100 / 0x007CE950): Havok bodies are not ported.
+void* PhysicalEntityCreateBody(void* templateBody, const char* name)
+{
+    (void)templateBody; (void)name;
+    return nullptr;
+}
+// TODO(0x0089FE70 sphere trigger body)
+void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const char* name)
+{
+    (void)templateBody; (void)radius; (void)name;
+    return nullptr;
+}
+// TODO(hkpRigidBody::setAngularVelocity)
+void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity) { (void)body; (void)velocity; }
+// TODO(0x007EE08C rigid body +0x19A)
+void RigidBodySetHalf19A(void* body, float value) { (void)body; (void)value; }
+// TODO(0x0093FE00 hkpWorldObject::setProperty)
+void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value) { (void)body; (void)key; (void)value; }
+// TODO(0x008FFEA0 physical entity actions)
+void* PhysicalEntityCreateAction(void* body, void* owner, int kind)
+{
+    (void)body; (void)owner; (void)kind;
+    return nullptr;
+}
+
 } // namespace entity
 } // namespace sly

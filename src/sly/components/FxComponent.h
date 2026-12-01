@@ -17,7 +17,7 @@
 
 #include <cstdint>
 
-namespace ape { namespace world { class ApeObj; class ApeDef; } }
+namespace ape { class ApeAnimScriptInstance; namespace world { class ApeObj; class ApeDef; } }
 
 namespace sly {
 namespace components {
@@ -65,12 +65,13 @@ public:
     uint32_t Phase() const { return state >> 30; }
     static constexpr uint32_t kState_Pending = 0x00080000u;
 
-    // One effect: its world object and its effect definition.
+    // One effect: the script it runs, its world object, its effect
+    // definition and the handle of the FX manager effect while it plays.
     struct Effect {
-        ape::world::ApeObj* object = nullptr;   // +0x00 (holds a reference)
-        ape::world::ApeDef* def = nullptr;      // +0x04
-        uint32_t field_08 = 0;                  // +0x08
-        uint32_t field_0C = 0;                  // +0x0C
+        ape::ApeAnimScriptInstance* script = nullptr;   // +0x00
+        ape::world::ApeObj* object = nullptr;           // +0x04 (holds a reference)
+        ape::world::ApeDef* def = nullptr;              // +0x08
+        uint32_t fxHandle = 0;                          // +0x0C
     };
 
     // State word (+0x18): bits 25-29 the current mode, bits 20-24 the
@@ -83,10 +84,10 @@ public:
     float timeout = 0.0f;                     // +0x24 negative: no limit
     ape::world::ApeDef* ownerDef = nullptr;   // +0x28 the owner's geometry definition (reference)
     uint32_t field_2C[3] = {};                // +0x2C
-    uint32_t field_38 = 0;                    // +0x38
-    Effect effects[kEffectCount];             // +0x3C cloak, electricity, fire, poison, ice, glow
-    uint32_t field_9C = 0;                    // +0x9C
+    Effect effects[kEffectCount];             // +0x38 cloak, electricity, fire, poison, ice, glow
+    uint32_t field_98[2] = {};                // +0x98
     ape::world::ApeObj* ownObject = nullptr;  // +0xA0 object of mode 8
+    uint32_t ownFxHandle = 0;                 // +0xA4
     // +0xB0 copy of the description: the five powers and the cloak cost.
     PowerFx cloak;                            // +0xB0
     float cloakPowerCost = 0.0f;              // +0xC0 meter per second

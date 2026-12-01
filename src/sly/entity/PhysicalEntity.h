@@ -7,9 +7,7 @@
 // from its definition. Its definition (vtable 0x00B12C88, destructor
 // 0x000E9820) owns the collision shape and the damage scales.
 //
-// The constructor (0x000E9DD8) and the definition's loader/spawn
-// (0x000E99B0, 0x000EAC88) need the entity constructor family of the entity
-// module and are not ported; the per-frame update (0x000EC5B8) neither.
+// The per-frame update (0x000EC5B8) is not ported.
 #pragma once
 
 #include "sly/entity/Entity.h"
@@ -19,6 +17,7 @@
 
 namespace sly {
 namespace components { class OffscreenMarkerComponent; }
+namespace objects { struct PhysicalInstanceDesc; }
 namespace entity {
 
 // The fields a physical definition shares with its description (description
@@ -100,6 +99,8 @@ public:
     // Slot 3: the collision shape's box at the identity transform, or the
     // entity default without a shape.
     void GetBounds(ape::Aabb& out) const override;
+    // Slot 7: a PlainPhysicalEntity from the placement (0x000EAC88).
+    Entity* Spawn(EntityPlacement* placement) override;
 
     // Definition flags (+0x174).
     enum Flags : uint32_t {
@@ -108,6 +109,7 @@ public:
         kDefFlag_HighQuality        = 1u << 11,   // the body gets Havok quality type 6
         kDefFlag_NoInteraction      = 1u << 15,
         kDefFlag_Field164           = 1u << 18,   // child element 0x1DD0B478 given
+        kDefFlag_SecondAction       = 1u << 28,   // the body gets the second action (vtable 0x00B138B8)
         kDefFlag_FaceMotion         = 1u << 22,   // NOTE: name from use (SweepTo)
     };
 
@@ -133,6 +135,14 @@ public:
         kPhys_Removed = 6,
     };
 
+    // Builds the entity from its instance description (0x000E9DD8): the
+    // owner and launch values, the rigid body cloned from the definition's
+    // template (moved to the entity, with the description's velocities, its
+    // actions and, with a definition field_108, a trigger body of that radius
+    // on layer 7) entering the world, the impact sound, the owner handed to
+    // the anim script, the carried entity spawned from the definition and
+    // the offscreen marker component.
+    explicit PhysicalEntity(const objects::PhysicalInstanceDesc& desc);
     ~PhysicalEntity() override;
     // Minimal version of 0x000EC5B8 (not ported).
     bool PostUpdate(float dt) override;
@@ -205,6 +215,8 @@ public:
     void* action = nullptr;                  // 0x188 Havok actions added with the body
     void* action2 = nullptr;                 // 0x18C
     int32_t physState = kPhys_None;          // 0x190 PhysState
+    uint32_t field_194 = 0;                  // 0x194
+    ape::Vec3 field_1A0{};                   // 0x1A0 the description's second physical vector
     // NOTE: entities with type bit 13 keep the one that threw or fired them
     // here (the figures and targets compare it with themselves).
     Entity* owner = nullptr;                 // 0x1B0 counted reference
@@ -214,9 +226,17 @@ public:
     // entity (e.g. a marker) sits there.
     ape::Matrix34 carriedTransform{};
     ape::Vec3 launchPoint{};                 // 0x200 where the entity was launched from
+    ape::Vec3 field_210{};                   // 0x210
+    uint32_t field_220 = 0;                  // 0x220 the description's render id
     void* triggerBody = nullptr;             // 0x224 second body, on collision layer 7
-    float flightTime = 0.0f;                 // 0x228 seconds to the aim point (UpdateFlightTime)
+    float flightTime = -1.0f;                // 0x228 seconds to the aim point (UpdateFlightTime)
+    uint32_t field_22C = 0;                  // 0x22C
     audio::SoundName* impactSound = nullptr; // 0x230 NOTE: name from use
+    uint32_t field_250[4] = {};              // 0x250..0x25C
+    uint32_t field_260 = 0;                  // 0x260
+    uint32_t field_264 = 0;                  // 0x264 description +0xF8
+    float field_268 = 0.0f;                  // 0x268 description +0xFC
+    uint32_t field_270 = 0;                  // 0x270 bit 20 cleared on construction
     components::OffscreenMarkerComponent* marker = nullptr;  // 0x26C first component of type 0x1E
 };
 
@@ -225,6 +245,7 @@ public:
 // nothing to the base.
 class PlainPhysicalEntity : public PhysicalEntity {
 public:
+    using PhysicalEntity::PhysicalEntity;
     ~PlainPhysicalEntity() override;
 };
 

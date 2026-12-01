@@ -17,6 +17,7 @@
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/PulseField.h"
 #include "sly/components/SystemCracker.h"
+#include "sly/components/TargetingComponent.h"
 #include "sly/components/TrackerComponent.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/levels/ai/AIBossGrizz.h"
@@ -52,6 +53,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
     if (!desc)
         return nullptr;
     switch (desc->type) {
+    case kCompDesc_Targeting:
+        return new TargetingComponent(static_cast<TargetingComponentDesc*>(desc));
     case kCompDesc_Combat:
         return new CombatComponent(static_cast<CombatComponentDesc*>(desc));
     case kCompDesc_Anim:

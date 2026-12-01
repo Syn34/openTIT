@@ -440,6 +440,9 @@ void BroadcastInRange(Entity* sender, float range, uint32_t group, uint32_t even
 // (game world +0x1281E0, 0x000FBB88 with a 1 s blend) and deleted.
 class AICameraMode;
 void ReleaseCameraMode(AICameraMode* mode);
+// Byte +0x2C6 of a character (inside its ability states, Character +0x290):
+// clears bit 6. NOTE: the ability it stands for is not known.
+void CharacterClearFlag2C6Bit6(Entity* character);
 // Game world byte +0x1285A5. NOTE: set while El Jefe's fight runs.
 void GameWorldSetBossFlag(bool on);
 

@@ -5,6 +5,9 @@
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/game/AudioSystem.h"
+
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -47,7 +50,93 @@ constexpr uint32_t kTimeWindup = 0x89040DB0u;      // "TimeWindup"
 constexpr uint32_t kTimeActive = 0x6327B013u;      // "TimeActive"
 constexpr uint32_t kShoot48 = 0xED297827u;         // NOTE: name unknown
 constexpr uint32_t kAttackNext = 0xA80C013Bu;      // "AttackNext"
+// Melee attacks.
+constexpr uint32_t kAnimCS = 0x73588241u;          // "AnimCS"
+constexpr uint32_t kAnimCL = 0x7358823Au;          // "AnimCL"
+constexpr uint32_t kTimeAuto = 0xB2D9F1FCu;        // "TimeAuto"
+constexpr uint32_t kTimeAMin = 0x7963D934u;        // NOTE: name unknown ("...Min")
+constexpr uint32_t kTimeAMax = 0x7963D846u;        // NOTE: name unknown ("...Max")
+constexpr uint32_t kTimeBMin = 0xCCD66CABu;        // NOTE: name unknown ("...Min")
+constexpr uint32_t kTimeBMax = 0xCCD66BBDu;        // NOTE: name unknown ("...Max")
+constexpr uint32_t kTimeCombo = 0xA87DA6C1u;       // "TimeCombo"
+constexpr uint32_t kHitScript = 0x3F7939FEu;       // "HitScript"
+constexpr uint32_t kAutoNext = 0x8472E922u;        // "autoNext"
+constexpr uint32_t kMoveLimit = 0xE679DA6Au;       // "MoveLimit"
+constexpr uint32_t kAttackSound = 0xB2465998u;     // NOTE: name unknown (a sound)
+constexpr uint32_t kNextAttacks[3] = {0xCD04676Cu, 0xCD047116u, 0xCD042E6Eu};   // NOTE: names unknown
+constexpr uint32_t kAttackCharge = 0xC26B22FCu;    // "AttackCharge"
+constexpr uint32_t kAttackLand = 0xA80B0833u;      // "AttackLand"
+constexpr uint32_t kAttackSneak = 0x59BE69ACu;     // "AttackSneak"
+constexpr uint32_t kHitDirection = 0x33FEB14Cu;    // "HitDirection"
+constexpr uint32_t kDamageMin = 0x1E8DC063u;       // "DamageMin"
+constexpr uint32_t kDamageMax = 0x1E8DBF75u;       // "DamageMax"
+constexpr uint32_t kImpulseMin = 0xCEB8CD3Du;      // "ImpulseMin"
+constexpr uint32_t kImpulseMax = 0xCEB8CC4Fu;      // "ImpulseMax"
+constexpr uint32_t kReactType = 0x632DA119u;       // "ReactType"
+constexpr uint32_t kShape = 0xC0503CDBu;           // NOTE: name unknown (the hit volume's shape)
+constexpr uint32_t kColSizeStart = 0x40ACD381u;    // "ColSizeStart"
+constexpr uint32_t kColSizeEnd = 0x2F7BD7BAu;      // "ColSizeEnd"
+constexpr uint32_t kColBoneName = 0x02FA48AFu;     // "ColBoneName"
+constexpr uint32_t kColOffset = 0x1B89D5F3u;       // "ColOffset"
+constexpr uint32_t kColOffsetEnd = 0xAD198DE8u;    // "ColOffsetEnd"
+constexpr uint32_t kColAngles = 0x04171360u;       // "ColAngles"
+constexpr uint32_t kPowerCost = 0xD87F3E32u;       // "PowerCost"
+constexpr uint32_t kUpgradeAttack = 0x73B1E248u;   // "Attack"
+constexpr uint32_t kUpgradeFlag = 0x0020F76Cu;     // "FLAG"
+// The plain switches, in the order of CombatAttack::kSwitchFlags.
+constexpr uint32_t kAttackSwitches[19] = {
+    kAnimVel, kAnimRot, 0x4A1B522Du, 0xEFF0622Eu, 0x501DA6AAu, 0xD305ED47u, 0xD305ED40u,
+    0x08207E72u, 0xEC86D714u, 0x621926ADu, 0x54AA21EAu, 0xFAAEB4A0u, 0xE481268Bu, 0x74E91E4Eu,
+    0xD679B744u, 0x559E77BAu, 0x8996CB2Cu, 0x408701E0u, 0xA1064568u,
+};
 } // namespace attr
+
+constexpr uint32_t kElem_DamageTypes = 0xB2892E4Au;   // "DamageTypes"
+constexpr uint32_t kElem_Upgrade = 0x1D0425FCu;       // "Upgrade"
+
+// Damage type names of the <DamageTypes> child, in mask bit order (0x00AC66CC).
+constexpr uint32_t kDamageTypes[CombatAttack::kDamageTypeCount] = {
+    0x3B8B3D28u,   // "SuperSpring"
+    0xCB378DD0u, 0xB4AC34A8u,
+    0x786E8593u,   // "PushBlock"
+    0xF66BC199u,
+    0xF91ADF94u,   // "CrackShot"
+    0x001F32A2u,   // "Bomb"
+    0x044DC6ABu,   // "laser"
+    0x001FE77Fu,   // "Dart"
+    0xA3C4677Au, 0xCBEBC6C2u, 0x635FB09Fu, 0x974D338Cu,
+};
+
+// Attack kinds ("Type", 0x00AD4D70), hit volume shapes (0x00AD4D98), move
+// limits (0x00AD4DA4) and hit directions (0x00AD4D64).
+constexpr uint32_t kAttackTypes[10] = {
+    0x4F62972Au, 0x3E2C4C9Cu, 0x00ABCAB3u, 0x998673CDu, 0x8ECB8C7Fu, 0xFB038270u,
+    0x766A16B4u,   // "Charge"
+    0x002389EBu,   // "Land"
+    0x04B61EF4u,   // "Sneak"
+    0x03D66C07u,   // "Crawl"
+};
+constexpr uint32_t kShapes[3] = {0x922B5BCDu /* "Sphere" */, 0x4BBADE0Du /* "Capsule" */, 0x000101ABu /* "Box" */};
+constexpr uint32_t kMoveLimits[4] = {0x04B8CBB6u /* "Stand" */, 0x002889C9u /* "Walk" */,
+                                     0x00013E6Bu /* "Run" */, 0x922FF61Au /* "Sprint" */};
+constexpr uint32_t kHitDirections[3] = {0, 0x00239807u /* "left" */, 0x04A5C9FCu /* "right" */};
+
+// Quaternion of Euler angles in degrees (inlined by the console).
+ape::Vec4 QuatFromEulerDegrees(const ape::Vec3& degrees)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    const float cx = std::cos(degrees.x * kDegToRad * 0.5f), sx = std::sin(degrees.x * kDegToRad * 0.5f);
+    const float cy = std::cos(degrees.y * kDegToRad * 0.5f), sy = std::sin(degrees.y * kDegToRad * 0.5f);
+    const float cz = std::cos(degrees.z * kDegToRad * 0.5f), sz = std::sin(degrees.z * kDegToRad * 0.5f);
+    return {sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx, cy * sz * cx - cz * sy * sx,
+            cy * cz * cx - sy * sz * sx};
+}
+
+bool IsUnset(const ape::Vec3& v)
+{
+    constexpr float kUnset = 3.4028235e38f;
+    return std::fabs(v.x - kUnset) < 1e-5f && std::fabs(v.y - kUnset) < 1e-5f && std::fabs(v.z - kUnset) < 1e-5f;
+}
 
 // Stance names of the shooting attacks (0x00AD5534).
 constexpr uint32_t kStanceNames[9] = {
@@ -67,10 +156,66 @@ ape::ApeTSortedMap<CombatReaction*>& CombatReactions()
     return map;
 }
 
-ape::ApeTSortedMap<void*>& CombatAttacks()
+ape::ApeTSortedMap<CombatAttack*>& CombatAttacks()
 {
-    static ape::ApeTSortedMap<void*> map;   // 0x0105752C
+    static ape::ApeTSortedMap<CombatAttack*> map;   // 0x0105752C
     return map;
+}
+
+const uint32_t CombatAttack::kSwitchFlags[19] = {
+    kFlag_AnimVel,  kFlag_AnimRot,  kFlag_4A1B522D, kFlag_EFF0622E, kFlag_501DA6AA,
+    kFlag_D305ED47, kFlag_D305ED40, kFlag_08207E72, kFlag_EC86D714, kFlag_621926AD,
+    kFlag_54AA21EA, kFlag_FAAEB4A0, kFlag_E481268B, kFlag_74E91E4E, kFlag_D679B744,
+    kFlag_559E77BA, kFlag_8996CB2C, kFlag_408701E0, kFlag_A1064568,
+};
+
+// @func 0x00271DA8 CombatAttack::CombatAttack
+CombatAttack::CombatAttack(const Desc& desc)
+    : animCS(desc.animCS), animCL(desc.animCL), animW(desc.animW), animA(desc.animA), animF(desc.animF),
+      layer(desc.layer), field_40(desc.field_1C), type(desc.type), shape(desc.shape),
+      autoNext(desc.autoNext), moveLimit(desc.moveLimit), damageTypes(desc.damageTypes),
+      timeAuto(desc.timeAuto), timeAMax(desc.timeA[1]), timeAMin(desc.timeA[0]),
+      timeWindup{desc.timeWindup, desc.timeWindup}, timeActive{desc.timeActive, desc.timeActive},
+      timeBMax(desc.timeB[1]), timeBMin(desc.timeB[0]), timeCombo(desc.timeCombo),
+      attackCharge(desc.attackCharge), attackLand(desc.attackLand), attackSneak(desc.attackSneak),
+      colBoneName(desc.colBoneName), colRotation(QuatFromEulerDegrees(desc.colAngles)),
+      colOffset(desc.colOffset), colSizeStart(desc.colSizeStart), damageMax(desc.damage[1]),
+      damageMin(desc.damage[0]), impulseMax(desc.impulse[1]), impulseMin(desc.impulse[0]),
+      reactType(desc.reactType), powerCost(desc.powerCost)
+{
+    for (int i = 0; i < 19; ++i) {
+        if (desc.switches[i])
+            flags |= kSwitchFlags[i];
+    }
+    for (int i = 0; i < 3; ++i)
+        nextAttacks[i] = desc.nextAttacks[i];
+    // The end volume defaults to the start one.
+    colOffsetEnd = IsUnset(desc.colOffsetEnd) ? desc.colOffset : desc.colOffsetEnd;
+    colSizeEnd = desc.colSizeEnd.x < 0.0f ? desc.colSizeStart : desc.colSizeEnd;
+    for (int i = 0; i < kMaxUpgrades; ++i)
+        upgrades[i] = desc.upgrades[i];
+    ape::StrNCopy(name, desc.name, sizeof(name) - 1);
+    nameHash = ape::HashNameNoCase(desc.name);
+    if (ape::ApeAnimScriptLibrary* library = ape::ApeAnimScriptLibrary::Get(0)) {
+        script = library->FindScript(desc.script);
+        hitScript = library->FindScript(desc.hitScript);
+    }
+    for (uint32_t i = 0; i < 3; ++i) {
+        if (desc.hitDirection == kHitDirections[i]) {
+            hitDirection = static_cast<HitDirection>(i);
+            break;
+        }
+    }
+    sound = audio::CreateSoundName(desc.sound, 0);
+    CombatAttacks().Add(nameHash, this);
+}
+
+// @func 0x00272588 CombatAttack::~CombatAttack
+// @func 0x002725E8 CombatAttack::~CombatAttack (deleting)
+CombatAttack::~CombatAttack()
+{
+    CombatAttacks().Remove(nameHash);
+    audio::SoundNameRelease(sound);
 }
 
 // @func 0x00273E90 CombatReaction::CombatReaction
@@ -106,6 +251,27 @@ CombatReaction::CombatReaction(const Desc& desc)
 CombatReaction::~CombatReaction()
 {
     CombatReactions().Remove(nameHash);
+}
+
+// @func 0x00274DD4 ClearCombatDefs
+void ClearCombatDefs()
+{
+    ape::ApeTSortedMap<CombatAttack*>& attacks = CombatAttacks();
+    while (attacks.Count() != 0) {
+        const uint16_t before = attacks.Count();
+        delete attacks.Data()[0].value;
+        if (attacks.Count() == before)
+            attacks.Remove(attacks.Data()[0].key);   // NOTE: guard; the console would loop forever
+    }
+    attacks.Clear();
+    ape::ApeTSortedMap<CombatReaction*>& reactions = CombatReactions();
+    while (reactions.Count() != 0) {
+        const uint16_t before = reactions.Count();
+        delete reactions.Data()[0].value;
+        if (reactions.Count() == before)
+            reactions.Remove(reactions.Data()[0].key);   // NOTE: guard, as above
+    }
+    reactions.Clear();
 }
 
 // @func 0x002741F4 ParseCombatReaction
@@ -220,13 +386,92 @@ ShootingAttack* ParseShootingAttack(XmlElement* root, XmlElement* element)
     return attack;
 }
 
-// TODO(0x00273088 ParseCombatAttack): the attack record (vtable 0x00B1C020,
-// destructor 0x00272588 also releases its sound name +0x118) with its hit
-// volumes, reaction names and flags.
-void* ParseCombatAttack(XmlElement* root, XmlElement* element, uint8_t scope)
+// @func 0x00273088 ParseCombatAttack
+CombatAttack* ParseCombatAttack(XmlElement* root, XmlElement* element, uint8_t scope)
 {
-    (void)root; (void)element; (void)scope;
-    return nullptr;
+    (void)root;    // only named in compiled-out warnings
+    (void)scope;
+    const char* name = element->GetString("name");
+    if (!name || *CombatAttacks().Find(ape::HashNameNoCase(name)))
+        return nullptr;
+    CombatAttack::Desc d;
+    d.name = name;
+    element->GetHash(attr::kAnimCS, &d.animCS, d.animCS);
+    element->GetHash(attr::kAnimCL, &d.animCL, d.animCL);
+    element->GetHash(attr::kAnimW, &d.animW, d.animW);
+    element->GetHash(attr::kAnimA, &d.animA, d.animA);
+    element->GetHash(attr::kAnimF, &d.animF, d.animF);
+    element->GetEnum(attr::kType, &d.type, kAttackTypes, 10, d.type);
+    element->GetHash(attr::kLayer, &d.layer, 0);
+    element->GetHash(attr::kReact3C, &d.field_1C, d.field_1C);
+    element->GetFloat(attr::kTimeAuto, &d.timeAuto, d.timeAuto);
+    element->GetFloat(attr::kTimeAMin, &d.timeA[0], d.timeA[0]);
+    element->GetFloat(attr::kTimeAMax, &d.timeA[1], d.timeA[1]);
+    element->GetFloat(attr::kTimeWindup, &d.timeWindup, d.timeWindup);
+    element->GetFloat(attr::kTimeActive, &d.timeActive, d.timeActive);
+    element->GetFloat(attr::kTimeBMin, &d.timeB[0], d.timeB[0]);
+    element->GetFloat(attr::kTimeBMax, &d.timeB[1], d.timeB[1]);
+    element->GetFloat(attr::kTimeCombo, &d.timeCombo, d.timeCombo);
+    element->GetHash(attr::kHitScript, &d.hitScript, d.hitScript);
+    for (int i = 0; i < 19; ++i)
+        element->GetBool(attr::kAttackSwitches[i], &d.switches[i], d.switches[i]);
+    int32_t autoNext = int32_t(d.autoNext);
+    element->GetInt(attr::kAutoNext, &autoNext, autoNext);
+    d.autoNext = uint32_t(autoNext) & 3;
+    uint32_t moveLimit = d.moveLimit;
+    element->GetEnum(attr::kMoveLimit, &moveLimit, kMoveLimits, 4, moveLimit);
+    d.moveLimit = static_cast<CombatAttack::MoveLimit>(moveLimit & 3);
+    element->GetHash(attr::kScript, &d.script, d.script);
+    element->GetHash(attr::kAttackSound, &d.sound, d.sound);
+    for (int i = 0; i < 3; ++i)
+        element->GetHash(attr::kNextAttacks[i], &d.nextAttacks[i], d.nextAttacks[i]);
+    element->GetHash(attr::kAttackCharge, &d.attackCharge, d.attackCharge);
+    element->GetHash(attr::kAttackLand, &d.attackLand, d.attackLand);
+    element->GetHash(attr::kAttackSneak, &d.attackSneak, d.attackSneak);
+    element->GetHash(attr::kHitDirection, &d.hitDirection, d.hitDirection);
+    element->GetFloat(attr::kDamageMin, &d.damage[0], d.damage[0]);
+    element->GetFloat(attr::kDamageMax, &d.damage[1], d.damage[1]);
+    element->GetFloat(attr::kImpulseMin, &d.impulse[0], d.impulse[0]);
+    element->GetFloat(attr::kImpulseMax, &d.impulse[1], d.impulse[1]);
+    element->GetHash(attr::kReactType, &d.reactType, d.reactType);
+    uint32_t shape = d.shape;
+    element->GetEnum(attr::kShape, &shape, kShapes, 3, shape);
+    d.shape = static_cast<CombatAttack::Shape>(shape & 3);
+    element->GetVec3(attr::kColSizeStart, &d.colSizeStart.x, &d.colSizeStart.x);
+    element->GetVec3(attr::kColSizeEnd, &d.colSizeEnd.x, &d.colSizeEnd.x);
+    element->GetHash(attr::kColBoneName, &d.colBoneName, d.colBoneName);
+    element->GetVec3(attr::kColOffset, &d.colOffset.x, &d.colOffset.x);
+    element->GetVec3(attr::kColOffsetEnd, &d.colOffsetEnd.x, &d.colOffsetEnd.x);
+    element->GetVec3(attr::kColAngles, &d.colAngles.x, &d.colAngles.x);
+    element->GetFloat(attr::kPowerCost, &d.powerCost, d.powerCost);
+
+    // <DamageTypes>: each type given switches its bit.
+    if (XmlElement* types = element->FirstChildElement(kElem_DamageTypes)) {
+        for (int i = 0; i < CombatAttack::kDamageTypeCount; ++i) {
+            bool on = false;
+            if (types->GetBool(kDamageTypes[i], &on, false) == ape::xml::kQuery_Ok) {
+                if (on)
+                    d.damageTypes |= 1u << i;
+                else
+                    d.damageTypes &= ~(1u << i);
+            }
+        }
+    }
+    // Up to four <Upgrade> replacements; a bad or surplus one only warns.
+    int upgradeCount = 0;
+    for (XmlElement* up = element->FirstChildElement(kElem_Upgrade); up;
+         up = up->NextSiblingElement(kElem_Upgrade)) {
+        uint32_t attack = 0;
+        int32_t flag = 0;
+        if (upgradeCount < CombatAttack::kMaxUpgrades &&
+            up->GetHash(attr::kUpgradeAttack, &attack, 0) == ape::xml::kQuery_Ok &&
+            up->GetInt(attr::kUpgradeFlag, &flag, 0) == ape::xml::kQuery_Ok && flag > 0 && flag <= 16) {
+            d.upgrades[upgradeCount].attack = attack;
+            d.upgrades[upgradeCount].upgrade = flag + 0x5A;
+            ++upgradeCount;
+        }
+    }
+    return new CombatAttack(d);
 }
 
 } // namespace components
