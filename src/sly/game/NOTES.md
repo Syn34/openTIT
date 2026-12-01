@@ -329,3 +329,11 @@
   SettingName/Alt1/Alt2 0x010AB328/340/358. `Spawner::RandomSpawnPoint` 0x00451E80 = random point in
   the spawn field object's local bounds (ApeObj +0xD0 -> +0x10/+0x20), flattened with
   UseSpawnFieldCenterPlane, transformed by the object matrix (+0x50).
+
+## agent3, eighth pass (goals)
+* GoalQteGame: configuration parser (0x0033A520) and constructor (0x00339BB0). Events, animation
+  sets ("iD"), COMBO script states, prompt levels, button info, Controllable and General. The
+  EVENT type name is read from "iD" like the console. 0x0033B9F8 (bad instruction data) is TODO.
+* GoalSpawnerHunt: SetStatus (0x00338ABC), CollectMarkers (0x00338950), PlaceSpawned
+  (0x00337690; neighbour table 0x00F64C48, game random), TypeId. HandleMessage 0x00336AE8 and
+  Update 0x003379A0 are TODO (camera/HUD calls).
