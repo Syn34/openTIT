@@ -86,6 +86,14 @@ int PollSystemMessage()
     return answer;
 }
 
+// NOTE: inline in the front end's settings save (0x00ABDAE4 aborts the
+// system dialog, then the state is cleared).
+void CloseSystemMessage()
+{
+    plat::AbortMessageDialog();
+    g_systemMessageState = kSystemMessage_None;
+}
+
 // @func 0x0049AF80 QuerySaveSpace
 // Space the save data needs (waiting for the save worker to measure it)
 // and the free space of the hard disk, in kilobytes.

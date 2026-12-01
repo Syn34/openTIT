@@ -37,7 +37,7 @@ extern uint32_t g_guiPadMask;
 namespace ape { struct ApeLevelWorld; class ApeGuiFile; }
 namespace ape::world { class ApeScene; }
 namespace ape { struct GuiEvent; class ApeLevelDef; class StringTable; class ApeAnimScriptInstance; class ApeAnimScript; class ApeGuiObject; }
-namespace agl { class AglRenderTarget; class AglMaterial; }
+namespace agl { class AglRenderTarget; class AglMaterial; class AglTexture; }
 
 namespace sly {
 
@@ -747,10 +747,12 @@ public:
     GameSettings settings;                      // +0x1030 the options block
     uint8_t field_1054[4] = {};                 // +0x1054
     uint8_t field_1058 = 0;                     // +0x1058
-    uint32_t field_105C = 0;                    // +0x105C
-    uint32_t field_1060 = 0;                    // +0x1060
-    uint8_t field_1064 = 0;                     // +0x1064
-    uint32_t field_1068 = 0;                    // +0x1068
+    // The front end's Sony logo: its texture, the screen shown (-1 before the
+    // first), the alpha it is drawn with and the material that draws it.
+    agl::AglTexture* logoTextures[1] = {};      // +0x105C
+    int32_t logoIndex = -1;                     // +0x1060
+    uint8_t logoAlpha = 0;                      // +0x1064
+    agl::AglMaterial* logoMaterial = nullptr;   // +0x1068
     GamePlayer players[kMaxPlayers];            // +0x1070
     entity::Entity* pausedEntities[kMaxPlayers] = {}; // +0x1280F0 NOTE: reactivated after cutscenes
     uint32_t pendingLevelHash = 0;              // +0x128114
@@ -855,9 +857,11 @@ public:
     uint8_t field_1285C9 = 0;                   // +0x1285C9
     ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
     void* field_1285E4 = nullptr;               // +0x1285E4
-    uint32_t field_1285EC = 0;                  // +0x1285EC
-    uint32_t pauseSound = 0;                    // +0x1285F0
-    uint32_t resumeSound = 0;                   // +0x1285F4
+    audio::SoundName* menuOpenSound = nullptr;  // +0x1285EC a front end menu page opens (with +0x1285FC)
+    audio::SoundName* pauseSound = nullptr;     // +0x1285F0
+    audio::SoundName* resumeSound = nullptr;    // +0x1285F4
+    uint32_t field_1285F8 = 0;                  // +0x1285F8
+    audio::SoundName* menuPageSound = nullptr;  // +0x1285FC
     audio::SoundName* toggleSound = nullptr;    // +0x128604 menu option toggle sound
     audio::SoundName* sliderSound = nullptr;    // +0x128608 a slider moved
     audio::SoundName* sliderStopSound = nullptr; // +0x12860C a slider is already at its end

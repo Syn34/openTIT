@@ -51,7 +51,6 @@ gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
 gameplay::Minigame* CreateLevelMode3(SlyGame&, const void*) { return nullptr; }
 gameplay::Minigame* CreateLevelMode4(SlyGame&, const void*) { return nullptr; }
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
-void SpawnLevelEntitiesNow() {}
 void SettingManagerLevelReload() {}
 uint32_t CurrentHubLevel() { return 0; }
 void ClearLevelFlagBB7FD() {}
@@ -68,6 +67,7 @@ bool MovieSystemBusy() { return false; }
 bool MovieFramesReleased() { return false; }
 void SetMovieReleased(bool) {}
 void AbortSystemDialog() {}
+void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
 int32_t SaveErrorCode() { return 0; }
 void SetAppLoading(bool) {}
 void SetFrameInterval(uint32_t) {}

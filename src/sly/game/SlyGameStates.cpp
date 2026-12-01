@@ -387,10 +387,8 @@ static void UpdateFrameSystems(SlyGame& game, float dt)
     }
     if (main == 1 && sub != 0 && sub != 1)
         JobManagerCheckJobEnd();
-    if (levelRunning) {
-        game.FrameTime();
-        g_spawnManager->Update(dt);
-    }
+    if (levelRunning)
+        g_spawnManager->Update(game.FrameTime());
     if (noTransition && !(debugFlags & 2) && (main != 1 || (sub != 6 && sub != 0))) {
         game.UpdateCutsceneQueue(dt);
         if (!(game.worldFlags & 8))
@@ -533,7 +531,7 @@ void UpdateLevelStart(SlyGame& game)
     if (game.camera)
         game.camera->SetRenderEnabled(true);
     game::LoadStreamGroupNow(game::RunningLevelJobValue());
-    SpawnLevelEntitiesNow();
+    entity::SpawnLevelEntities();
     if (!(g_debugModuleFlags.Get() & 1) && !(game.worldFlags & 2))
         entity::StartEntityUpdateJob();
     game.SetWorldFlags(2, false);

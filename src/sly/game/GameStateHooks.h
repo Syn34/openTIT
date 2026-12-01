@@ -7,7 +7,7 @@
 #include <cstdint>
 
 namespace agl { class AglRenderTarget; }
-namespace ape { class ApeGuiObject; }
+namespace ape { class ApeGuiObject; class ApeAnimScriptVar; }
 
 namespace sly {
 
@@ -117,8 +117,6 @@ gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params);
 // The game camera of the level ("Camera_Default" on the main view; the
 // description 0x00788078 and constructor 0x000F9854).
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
-// The level's entities are spawned (0x000D4D30).
-void SpawnLevelEntitiesNow();
 // The setting manager's level hook (0x004F4490, empty).
 void SettingManagerLevelReload();
 // The hub level name of the running episode (0x00787534).
@@ -127,6 +125,10 @@ uint32_t CurrentHubLevel();
 // script start counter 0x010BB750.
 void ClearLevelFlagBB7FD();
 void ClearScriptStartCount();
+
+// The object a script variable holds (+0x1C) is given a distance (its
+// virtual slot 16). NOTE: the object class is not identified.
+void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar* var, float distance);
 
 // -- front end ------------------------------------------------------------------------
 // GUI movies (Bink through the GUI): created from a path with the voice

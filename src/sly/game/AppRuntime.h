@@ -57,6 +57,8 @@ struct AppPlayer {
     // player may not use, or past the last analog).
     float GetAnalog(uint32_t index) const;
     bool IsPadConnected() const;
+    // The pause menu holds the pad (padFlags bit 15).
+    void SetMenuHold(bool held);
     // Per-frame input update: copies the pad's buttons, maps the left stick
     // to the d-pad in menus (with key repeat), records the motion sensors
     // and moves the GUI pointer (from the pad's pointer, else the stick).
