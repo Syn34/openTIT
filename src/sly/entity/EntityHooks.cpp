@@ -1,4 +1,5 @@
 // openTIT - Entity layer calls into systems that are not ported yet (see EntityHooks.h).
+#include "sly/components/AnimComponent.h"
 #include "sly/components/SimplePhysics.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/Entity.h"
@@ -183,8 +184,14 @@ bool VoiceUpdate3D(uint32_t voice, const ape::Vec3& position, const ape::Vec3& v
     return voice != 0;
 }
 // TODO(0x00298EE4 / 0x00299674)
-void CharacterCompBeginAnim(EntityComponent* character) { (void)character; }
-void CharacterCompEndAnim(EntityComponent* character) { (void)character; }
+void CharacterCompBeginAnim(EntityComponent* character)
+{
+    static_cast<components::AnimComponent*>(character)->RefreshLayerSlots();
+}
+void CharacterCompEndAnim(EntityComponent* character)
+{
+    static_cast<components::AnimComponent*>(character)->RunTimedEvents();
+}
 // Entity slot 52 (Entity::RootMotionDelta, 0x000DC730).
 ape::Matrix34 EntityRootMotionDelta(Entity* entity, float dt)
 {

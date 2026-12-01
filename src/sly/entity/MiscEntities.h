@@ -46,7 +46,7 @@ public:
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;

@@ -129,7 +129,7 @@ void RigidEntityB19198::Slot95() {}
 
 // @func 0x00759250 RigidEntityB19198::Interface17CSlot6
 // @func 0x00759254 RigidEntityB19198::Interface17CSlot6 (thunk, +0x17C)
-void RigidEntityB19198::Interface17CSlot6() {}
+void RigidEntityB19198::Interface17CSlot6(const void*) {}
 
 // @func 0x00759248 RigidEntityB19198::Interface17CSlot7
 // @func 0x0075924C RigidEntityB19198::Interface17CSlot7 (thunk, +0x17C)

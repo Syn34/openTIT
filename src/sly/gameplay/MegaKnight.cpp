@@ -5,6 +5,8 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/world/ApeObj.h"
+#include "ape/core/ApeString.h"
+#include "sly/entity/EntityDef.h"
 #include "ape/world/ApeRegions.h"
 #include "ape/world/ApeSkeleton.h"
 #include "sly/entity/ScriptedEntity.h"
@@ -889,12 +891,45 @@ uint32_t MegaKnight::ChooseNextPhase()
     return kMKPhase_Idle;
 }
 
-// TODO(0x00311590 MegaKnight::SetArmMarker): swaps the marker object of an
-// arm (spawned through 0x00307CC8).
+// @func 0x00307CC8 MegaKnight::SpawnAt
+entity::Entity* MegaKnight::SpawnAt(uint32_t defName, const ape::Matrix34& transform)
+{
+    entity::EntityDef* spawnDef = entity::FindEntityDef(defName);
+    if (!spawnDef)
+        return nullptr;
+    entity::EntityPlacement placement(nullptr, nullptr);
+    placement.AdoptDef(spawnDef);
+    placement.transform = transform;
+    return entity::SpawnFromDef(spawnDef, placement);
+}
+
+// Script state the retired arm markers play.
+constexpr uint32_t kArmMarker_Retire = 0x879D1B7Au;   // NOTE: name unknown
+
+// @func 0x00311590 MegaKnight::SetArmMarker
 void MegaKnight::SetArmMarker(uint32_t arm, bool on)
 {
-    (void)arm;
-    (void)on;
+    if (arm >= 3)
+        return;
+    Spawner* spawner = armSpawners[secondHalf ? 0 : 1][arm];
+    auto retireMarker = [this]() {
+        if (!armObject)
+            return;
+        armObject->SetTimeScale(kArmMarker_Retire, true);
+        retiredArmObjects.PushBack(armObject);
+        armObject = nullptr;
+    };
+    if (!spawner || !on) {
+        if (!on)
+            retireMarker();
+        return;
+    }
+    retireMarker();
+    const char* defName = spawner->SpawnDefName();
+    armObject = SpawnAt(ape::HashNameNoCase(defName ? defName : ""), MKSpawnPointTransform(spawner));
+    // NOTE: the console takes the reference without checking for a failed spawn.
+    if (armObject)
+        armObject->AddRef();
 }
 
 } // namespace gameplay

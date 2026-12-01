@@ -187,7 +187,7 @@ public:
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
@@ -262,7 +262,7 @@ public:
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
@@ -469,7 +469,7 @@ public:
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6: stops listening to the body's contacts.
     void Interface180Slot6(void* body) override;
@@ -612,7 +612,7 @@ public:
     // Slot 99: empty. NOTE: no caller known.
     virtual void Slot99();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 101/100).
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 103 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
@@ -740,7 +740,7 @@ public:
     // Empty overrides of the +0x17C interface's slots 5/6/7 (primary slots
     // 98/101/100).
     void Interface17CSlot5(const void* event) override;
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 103 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
@@ -827,7 +827,7 @@ public:
     const PropDamageSettings& DamageSettings() const;
     // Empty overrides of the +0x17C interface's slots 5 and 6.
     void Interface17CSlot5(const void* event) override;
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
 
     // Tuning record the minigame hands over (0x003F2BA0). NOTE: only the
     // speed scale (+0x1C) is read here.

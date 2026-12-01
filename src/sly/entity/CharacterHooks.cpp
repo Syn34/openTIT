@@ -1,4 +1,5 @@
 // openTIT - Stubs for CharacterHooks.h.
+#include "sly/components/AnimComponent.h"
 #include "sly/entity/Awards.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/game/Upgrades.h"
@@ -14,10 +15,22 @@
 namespace sly {
 namespace entity {
 
-uint32_t CharacterCompModel(EntityComponent* component) { (void)component; return 0; }
-uint32_t CharacterCompDefaultModel(EntityComponent* component) { (void)component; return 0; }
-void CharacterCompSetModel(EntityComponent* component, uint32_t model) { (void)component; (void)model; }
-void CharacterCompResetPose(EntityComponent* component) { (void)component; }
+uint32_t CharacterCompModel(EntityComponent* component)
+{
+    return static_cast<components::AnimComponent*>(component)->CurrentSetName();
+}
+uint32_t CharacterCompDefaultModel(EntityComponent* component)
+{
+    return static_cast<components::AnimComponent*>(component)->animSetName;
+}
+void CharacterCompSetModel(EntityComponent* component, uint32_t model)
+{
+    static_cast<components::AnimComponent*>(component)->SetAnimSet(model);
+}
+void CharacterCompResetPose(EntityComponent* component)
+{
+    static_cast<components::AnimComponent*>(component)->StopLayer(0);
+}
 void CharacterCompSetAnimController(EntityComponent* component, void* controller) { (void)component; (void)controller; }
 uint32_t PhysicsCompCollisionGroup(EntityComponent* component) { (void)component; return 0; }
 void* PhysicsCompRigidBody(EntityComponent* component) { (void)component; return nullptr; }

@@ -1,4 +1,5 @@
 // openTIT - Stubs of the services used by the third batch of level script code.
+#include "sly/components/AnimComponent.h"
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/LevelServices.h"
@@ -63,9 +64,18 @@ void BinocucomSetObjectMaterial(void* binocucom, ape::ApeRefCounted* geometry, u
 void* AnimControllerFindLayer(void* controller, int32_t layer) { (void)controller; (void)layer; return nullptr; }
 float AnimLength(const void* anim) { (void)anim; return 0.0f; }
 void AnimSetTime(void* anim, float time) { (void)anim; (void)time; }
-void CharacterBeginAnimEdit(void* character) { (void)character; }
-void CharacterSetAnimTime(void* character, float time, bool normalized, int32_t layer) { (void)character; (void)time; (void)normalized; (void)layer; }
-void CharacterEndAnimEdit(void* character) { (void)character; }
+void CharacterBeginAnimEdit(void* character)
+{
+    static_cast<components::AnimComponent*>(character)->RefreshLayerSlots();
+}
+void CharacterSetAnimTime(void* character, float time, bool normalized, int32_t layer)
+{
+    static_cast<components::AnimComponent*>(character)->SetLayerTime(time, normalized, uint32_t(layer));
+}
+void CharacterEndAnimEdit(void* character)
+{
+    static_cast<components::AnimComponent*>(character)->RunTimedEvents();
+}
 void EntitySetAnimElapsed(WorldObject* entity, float time, bool normalized, int32_t anim) { (void)entity; (void)time; (void)normalized; (void)anim; }
 
 void CameraAddShake(const SequenceShakeParams& params) { (void)params; }
@@ -186,7 +196,10 @@ ChainComponentParams& ChainParams(void* chainComponent)
 ape::Matrix34 PointInstanceTransform(const WorldObject* point) { (void)point; return IdentityTransform(); }
 void GameWorldSetPlayerSpawn(int player, const ape::Matrix34& transform) { (void)player; (void)transform; }
 
-void CharacterPauseAnimLayer(void* character, uint32_t layer) { (void)character; (void)layer; }
+void CharacterPauseAnimLayer(void* character, uint32_t layer)
+{
+    static_cast<components::AnimComponent*>(character)->StopLayer(layer);
+}
 void EntitySetAnimPaused(WorldObject* entity, uint32_t layer, bool paused) { (void)entity; (void)layer; (void)paused; }
 void* ObjectDef(const ape::ApeRefCounted* object) { (void)object; return nullptr; }
 void* FindLevelDef(uint32_t nameHash) { (void)nameHash; return nullptr; }

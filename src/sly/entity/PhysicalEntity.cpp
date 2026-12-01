@@ -525,7 +525,7 @@ void PhysicalEntity::Interface17CSlot7() {}
 
 // @func 0x0074824C PhysicalEntity::Interface17CSlot6
 // @func 0x00748250 PhysicalEntity::Interface17CSlot6 (thunk, +0x17C)
-void PhysicalEntity::Interface17CSlot6() {}
+void PhysicalEntity::Interface17CSlot6(const void*) {}
 
 // @func 0x00748254 PhysicalEntity::Slot99
 void PhysicalEntity::Slot99() {}

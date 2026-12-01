@@ -146,6 +146,21 @@ ape::ApeTSortedMap<ShootingAttack*>& ShootingAttacks()
     return map;
 }
 
+// @func 0x002C9DA4 ClearShootingAttacks
+// Level unload: every shooting attack goes (each one leaves the registry
+// in its destructor).
+void ClearShootingAttacks()
+{
+    ape::ApeTSortedMap<ShootingAttack*>& attacks = ShootingAttacks();
+    while (attacks.Count() != 0) {
+        const uint16_t before = attacks.Count();
+        delete attacks.Data()[0].value;
+        if (attacks.Count() == before)
+            attacks.Remove(attacks.Data()[0].key);   // NOTE: guard; the console would loop forever
+    }
+    attacks.Clear();
+}
+
 // NOTE: built inline by ParseShootingAttack on the console.
 ShootingAttack::ShootingAttack(const char* attackName)
 {

@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace ape::anim { class AnimSet; struct AnimClipDef; }
+namespace ape::anim { class AnimSet; struct AnimClipDef; struct AnimClipEvent; struct AnimSetSlot; }
 
 namespace sly {
 namespace anim { class AnimController; class AnimLayer; }
@@ -31,9 +31,12 @@ public:
     struct LayerSlot {
         uint32_t anim = 0;            // +0x00 layer (clip) name hash
         const ape::anim::AnimClipDef* clip = nullptr; // +0x04
-        uint32_t field_08 = 0;
+        float eventTime = 0.0f;       // +0x08 local time the events were last run for
         float time = 0.0f;            // +0x0C local time at the last refresh
-        uint8_t field_10[0x10] = {};
+        const char* playAnimName = nullptr;   // +0x10 animation the clip resolved to
+        uint32_t playAnimHash = 0;    // +0x14
+        float controlValue = 0.0f;    // +0x18 control value of a blend clip
+        const ape::anim::AnimSet* clipSet = nullptr;   // +0x1C set (or parent) the clip was found in
         bool done = false;            // +0x20 finished at the last refresh
         uint32_t loops = 0;           // +0x24 completed loops at the last refresh
     };
@@ -90,6 +93,48 @@ public:
     float Progress(uint32_t anim) const;                     // 0x00298948 time / length
     float LayerTime(bool normalized, uint32_t anim) const;   // 0x002989D8
 
+    // 0x00254438: handle of the anim set slot the component holds for the
+    // set `setName` (0 when it holds none).
+    uint32_t SlotHandleForSet(uint32_t setName) const;
+    // 0x00297EDC: makes `setName` the current anim set; slots are taken for
+    // the set and its parents up to the first one already held.
+    void SetAnimSet(uint32_t setName);
+    // 0x00298EE4: refreshes the slots of the controller's first eight layers.
+    void RefreshLayerSlots();
+    // 0x00254814: stops the layer `anim` (and the sounds attached for it,
+    // every sound for ~0u), runs its clip's end events and forgets the clip.
+    void StopLayer(uint32_t anim);
+    // 0x002775A8: plays the clip named `clip` of the current anim set on the
+    // layer `anim`: the set resolves it to one animation (or two blended by
+    // `controlValue`), the start events of the clip run afterwards. Clips the
+    // set does not know are played as plain animations. `speedScale` scales
+    // the clip's speed; a non-zero `blendTime` is replaced by the clip's
+    // blend-in; `duration` > 0 fits the playback into that time.
+    bool PlayAnim(float speedScale, float blendTime, float controlValue, float duration, uint32_t clip,
+                  uint32_t anim, bool loop, int listener);
+    // 0x0029817C: the same with the clip given by name.
+    bool PlayAnimByName(float speedScale, float blendTime, float controlValue, float duration, const char* clip,
+                        uint32_t anim, bool loop, int listener);
+    // 0x00277210: plays two animations on the layers `animA` and `animB`
+    // (weights `weightA` / `weightB`), the second one's speed matched to the
+    // first one's length; without both layers only `clipA` plays on a new
+    // layer. Sounds attached for `animA` (every sound for ~0u) stop first.
+    bool PlayBlend(float weightA, float weightB, float speed, float blendTime, float startTime, uint32_t clipA,
+                   uint32_t clipB, uint32_t animA, uint32_t animB, bool loop, uint32_t listenerA,
+                   uint32_t listenerB);
+
+    // 0x00299674: runs the timed events of the clips playing on the
+    // controller's first eight layers.
+    void RunTimedEvents();
+    // 0x00299050: the events of the clip on layer `anim` whose time (or
+    // percentage, loop count or float value) was passed since the last call.
+    void RunLayerTimedEvents(uint32_t anim);
+
+    // 0x002983C0: plays the clip named `clip` of the current anim set
+    // additively on the layer `anim` (PlayAdditive for clips the set does
+    // not know).
+    bool PlayAdditiveAnim(uint32_t clip, uint32_t anim, bool loop);
+
     // TODO(0x00298C10 AnimComponent::AttachSound): plays a sound at the
     // owner (sound parameter block positions are not modelled yet) and keeps
     // the voice in `sounds`.
@@ -109,6 +154,18 @@ private:
     LayerSlot* FindSlot(uint32_t anim);
     const LayerSlot* FindSlot(uint32_t anim) const;
     void ReleaseSetSlots();
+    // The set slot record of a handle (null when stale).
+    const ape::anim::AnimSetSlot* SetSlot(uint32_t handle) const;
+    // 0x00276BA4 / 0x00254564: the events of the clip on layer `anim` that
+    // fire when it starts (int trigger <= 0) or ends (bool trigger).
+    void RunStartEvents(uint32_t anim);
+    void RunEndEvents(uint32_t anim);
+    // Walks the events of the clip on `slot`, looking each one up through
+    // the set and its parents.
+    template <class Pred>
+    void RunClipEvents(const LayerSlot& slot, const ape::anim::AnimSetSlot* setSlot, Pred matches);
+    // 0x00254210: runs the knowledge result an anim event refers to.
+    static void RunEventResult(const ape::anim::AnimSetSlot& setSlot, const ape::anim::AnimClipEvent& event);
     void StopAllSounds();
     // 0x00297BA8: forgets the voices whose sound request has ended.
     void UpdateSounds();
