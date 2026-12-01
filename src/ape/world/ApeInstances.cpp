@@ -707,6 +707,23 @@ ApeTArray<ApeSplineProperty>& GetSplinePropertyTable()
     return s_table;
 }
 
+// Gives up the instance's property record: the last record takes its slot.
+// @func 0x005A7680 ApeSplineInstance::~ApeSplineInstance
+// @func 0x005A77A4 ApeSplineInstance::~ApeSplineInstance (deleting)
+ApeSplineInstance::~ApeSplineInstance()
+{
+    if (m_propertyIndex == -1)
+        return;
+    ApeTArray<ApeSplineProperty>& table = GetSplinePropertyTable();
+    const size_t index = size_t(m_propertyIndex);
+    table.RemoveAtSwap(index);
+    if (index < table.Count()) {
+        if (ApeSplineInstance* moved = table[index].owner)
+            moved->m_propertyIndex = m_propertyIndex;
+    }
+    m_propertyIndex = -1;
+}
+
 // @func 0x005A8BA8 ApeSplineInstance::GetKind
 uint8_t ApeSplineInstance::GetKind() const
 {

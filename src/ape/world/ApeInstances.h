@@ -278,6 +278,7 @@ class ApeSplineInstance : public ApeObj {
 public:
     static constexpr uint32_t kInstanceType = kObjType_SplineInstance;
     ApeSplineInstance() : ApeObj(kInstanceType) {}
+    ~ApeSplineInstance() override;
     void Release() override;
     // A moved spline only needs its bounds pushed again.
     // @func 0x005A77F0 ApeSplineInstance::OnWorldTransformUpdated
@@ -310,7 +311,9 @@ public:
 // One record of the spline property table (0x0119458C, 0x60 bytes each).
 // NOTE: only the two bytes read by the spline queries are named.
 struct ApeSplineProperty {
-    uint8_t field_00[0x5E];
+    uint8_t field_00[0x58];
+    class ApeSplineInstance* owner; // 0x58 instance whose m_propertyIndex points here
+    uint8_t field_5C[2];
     uint8_t kind;           // 0x5E
     uint8_t flags;          // 0x5F
 };
