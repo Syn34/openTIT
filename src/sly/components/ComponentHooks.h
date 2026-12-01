@@ -176,6 +176,8 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
 
 // -- binocucom -------------------------------------------------------------------------
+// The game camera entity (game world +0x1281E0), may be null.
+entity::Entity* GameCameraEntity();
 // Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as
 // "refresh the targets".
 void RadarRequestRefresh(entity::EntityComponent* radar);

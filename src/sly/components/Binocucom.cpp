@@ -506,7 +506,7 @@ void BinocucomComponent::Open(bool open, uint32_t viewType, bool smooth)
             if (entity::EntityComponent* marker = owner->GetComponent(entity::kComp_1E))
                 marker->SetOption(false);
         }
-        RefreshTargeting();
+        HideBlips();
         return;
     }
     flags = ((viewType & 0xFu) << kViewTypeShift) | (flags & 0x0FFFFFFFu);
@@ -1064,8 +1064,47 @@ void BinocucomComponent::Render6() {}
 void BinocucomComponent::LeaveMode(uint32_t mode) { (void)mode; }
 // TODO(0x002A1658 BinocucomComponent::EnterMode)
 void BinocucomComponent::EnterMode(uint32_t mode) { (void)mode; }
-// TODO(0x002A0F5C BinocucomComponent::RefreshTargeting)
-void BinocucomComponent::RefreshTargeting() {}
+// @func 0x002A0F5C BinocucomComponent::HideBlips
+void BinocucomComponent::HideBlips()
+{
+    HideObjects(enemyBlips);
+    HideObjects(goalBlips);
+    HideObjects(goalEdgeBlips);
+    HideObjects(playerBlips);
+    HideObjects(bottleBlips);
+    if (followBlip)
+        followBlip->SetVisible(false, true);
+    if (safeBlip)
+        safeBlip->SetVisible(false, true);
+    if (hideoutBlip)
+        hideoutBlip->SetVisible(false, true);
+}
+
+// @func 0x002A80D0 BinocucomComponent::UpdateCompass
+// The compass texture turns with the camera's heading (the angle of its
+// horizontal forward direction from world +z, in turns).
+void BinocucomComponent::UpdateCompass()
+{
+    if (!owner)
+        return;
+    entity::Entity* camera = GameCameraEntity();
+    if (!camera)
+        return;
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Vec3 side{};
+    ape::Vec3Cross(side, up, camera->transform.zAxis);
+    ape::Vec3Normalize(side);
+    ape::Vec3 forward{};
+    ape::Vec3Cross(forward, side, up);
+    float angle = ape::AngleFromCosine(forward.z);
+    if (-forward.x > 0.0f)
+        angle = -angle;
+    if (compassMaterial && compassMaterial->anim) {
+        agl::AglMaterialAnim::Channel& channel = compassMaterial->anim->u;
+        channel.SetManual();
+        channel.value = -angle / 6.28318548f;
+    }
+}
 // TODO(0x002A9190 BinocucomComponent::UpdateView)
 void BinocucomComponent::UpdateView(float dt) { (void)dt; }
 

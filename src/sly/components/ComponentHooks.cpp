@@ -3,6 +3,7 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/entity/GameCamera.h"
 
 #include "ape/anim/ApeAnimClip.h"
 #include "sly/anim/AnimController.h"
@@ -147,6 +148,10 @@ void RadarRequestRefresh(entity::EntityComponent*) {}
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+entity::Entity* GameCameraEntity()
+{
+    return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;
+}
 // TODO(0x00564FF8 / 0x005A1524 render call buffer)
 void QueueObjectDraw(ape::world::ApeObj*) {}
 

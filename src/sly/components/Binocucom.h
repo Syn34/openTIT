@@ -131,6 +131,10 @@ public:
     void SetReticleNone();
     void SetReticleFull();
     void SetReticlePartial();
+    // Hides every radar blip (0x002A0F5C).
+    void HideBlips();
+    // Turns the compass with the camera (0x002A80D0).
+    void UpdateCompass();
     // Runs the binocucom script `name` from the binocucom library (or the
     // default one) in place of the previous one (0x002AA9C8).
     static void SetGadgetScript(uint32_t name);
@@ -268,7 +272,6 @@ private:
     void EnterMode(uint32_t mode);   // TODO(0x002A1658)
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
-    void RefreshTargeting();         // TODO(0x002A0F5C)
     void UpdateView(float dt);       // TODO(0x002A9190)
     // Hierarchy walk of the geometry (0x002D6800): records the visibility
     // of every object by name, or puts the recorded visibility back.
