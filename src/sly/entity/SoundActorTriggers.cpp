@@ -11,6 +11,10 @@
 #include "ape/world/ApeObj.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/ActorHooks.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/game/GameMath.h"
 #include "sly/objects/EntityPlacements.h"
@@ -279,12 +283,83 @@ bool SoundActorB16DB0::Update(float dt)
     return true;
 }
 
-// TODO(0x001C7348 SoundActorB16DB0::UpdateOccupancy): player range bits 28/29,
-// the attached entity's counter and the script states 0xDCF3647C/0x811462A2/
-// 0xEE0D84CB/0x6A8ADB82.
+// @func 0x001C7348 SoundActorB16DB0::UpdateOccupancy
+// Bit 29 (occupied): with an attached trigger, someone inside it (the
+// sequence resumes when that starts); else a player within the second
+// range, or (with a spline) a player on that spline as a rail of kind 2-15
+// together with definition options 29 (occupied on the rail) / 28 (off it),
+// which also reset or restore the state timer. Bit 28: a player within the
+// first range while unoccupied; its changes drive the script states.
 void SoundActorB16DB0::UpdateOccupancy()
 {
-    UpdatePlayerRange();
+    constexpr uint32_t kScript_Entered = 0x811462A2u;       // NOTE: names unknown
+    constexpr uint32_t kScript_Left = 0xDCF3647Cu;
+    constexpr uint32_t kScript_FreedNear = 0x6A8ADB82u;
+    constexpr uint32_t kScript_FreedAway = 0xEE0D84CBu;
+    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    if (!d)
+        return;
+    const bool wasOccupied = (occupancyFlags & kOccupancy_Bit29) != 0;
+    if (attached) {
+        const bool occupied = TriggerOccupantCount(attached) != 0;
+        occupancyFlags = (occupancyFlags & ~kOccupancy_Bit29) | (occupied ? kOccupancy_Bit29 : 0u);
+        if (!wasOccupied && occupied)
+            ResumeSequence();
+    } else if (!spline) {
+        UpdatePlayerRange();
+    } else {
+        bool onRail = false;
+        for (int i = 0; i < PlayerCount() && !onRail; ++i) {
+            Entity* player = PlayerEntity(i);
+            if (!player || !player->IsAlive() || !player->HasTypeBit(3))
+                continue;
+            if (EntityGetState(player, 0) != 3)
+                continue;
+            uint32_t kind = 0;
+            if (static_cast<Character*>(player)->AttachedSpline(nullptr, nullptr, &kind) == spline &&
+                kind >= 2 && kind <= 15)
+                onRail = true;
+        }
+        if (!(occupancyFlags & kOccupancy_Bit29))
+            UpdatePlayerRange();
+        const int state = EntityGetState(this, 0);
+        const bool optOnRail = (d->options & (1u << 29)) != 0;
+        const bool optOffRail = (d->options & (1u << 28)) != 0;
+        if (!(occupancyFlags & kOccupancy_Bit29)) {
+            if ((optOnRail && onRail) || (optOffRail && !onRail)) {
+                EntitySetStateTime(this, 0, 0.0f);
+                occupancyFlags |= kOccupancy_Bit29;
+            }
+        } else if ((optOnRail && !onRail) || (optOffRail && onRail)) {
+            if (state == 4)
+                EntitySetStateTime(this, 0, d->triggerDelay);
+            occupancyFlags &= ~kOccupancy_Bit29;
+        }
+    }
+
+    if ((occupancyFlags & kOccupancy_Bit29) || !(rangeSqA > 0.0f))
+        return;
+    const bool wasNear = (occupancyFlags & kOccupancy_Bit28) != 0;
+    occupancyFlags &= ~kOccupancy_Bit28;
+    for (int i = 0; i < PlayerCount(); ++i) {
+        const Entity* player = PlayerEntity(i);
+        if (!player)
+            continue;
+        const float dx = player->transform.translation.x - transform.translation.x;
+        const float dy = player->transform.translation.y - transform.translation.y;
+        const float dz = player->transform.translation.z - transform.translation.z;
+        if (dx * dx + dy * dy + dz * dz <= rangeSqA) {
+            occupancyFlags |= kOccupancy_Bit28;
+            break;
+        }
+    }
+    const bool near = (occupancyFlags & kOccupancy_Bit28) != 0;
+    if (!animScript)
+        return;
+    if (wasOccupied)
+        animScript->SetStateAndUpdate(near ? kScript_FreedNear : kScript_FreedAway);
+    else if (near != wasNear)
+        animScript->SetStateAndUpdate(near ? kScript_Entered : kScript_Left);
 }
 
 // -- SoundActorB17008 ------------------------------------------------------------------
