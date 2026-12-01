@@ -104,8 +104,18 @@ public:
     ape::Vec3 RandomWanderPoint();
     bool FindPerch();
 
+    // Slot 6: the transform goes to the entity only while the critter
+    // moved within the last second; avoidance first (when the settings ask
+    // for it), and a rigid body that is not driven by the body component
+    // is moved along (0x00023B00).
+    void ApplyTransform(float dt) override;
+    // Slot 65: keeps out of the way of the nearest controller: a player
+    // that comes too close makes it flee; others are kept at twice the
+    // avoidance radius, the facing turned to pass them (0x00023420).
+    void OnNavStep() override;
+
     float idleDelay = 0.0f;           // +0x138
-    uint32_t field_13C = 0;           // +0x13C
+    float movedTime = 0.0f;           // +0x13C counts down from 1 s after every move
     float quickTurnDelay = 0.0f;      // +0x140
     float wanderMargin = 0.0f;        // +0x144 kept from the edge of the wander area
     float poiDelay = 0.0f;            // +0x148 time until the next point of interest

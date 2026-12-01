@@ -93,7 +93,7 @@ void CritterAI::Attach(Entity* newEntity)
                                   (PropBool(settings, AIProp::Critter_OrientYUp) ? kF1_FlatFacing : 0) |
                                   (flyer ? kF1_FreeFacing : 0));
     flags0 |= kF0_NoApply;
-    field_13C = 0;
+    movedTime = 0.0f;
     const bool spawnAnim = PropHash(settings, AIProp::Critter_SpawnAnimClip) != 0;
     if ((!spawnAnim || PropBool(settings, AIProp::Critter_SpawnPosIsDst)) && !flyer)
         SnapToGround(true);
@@ -1147,6 +1147,102 @@ void CritterAI::EnterState()
     default:
         break;
     }
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x00023B00 CritterAI::ApplyTransform
+void CritterAI::ApplyTransform(float dt)
+{
+    if (entity->flags & (0x40u | 0x20u))
+        return;
+    if (movedTime > 0.0f) {
+        movedTime -= dt;
+        if (movedTime <= 0.0f)
+            flags0 |= kF0_NoApply;
+        else
+            flags0 &= static_cast<uint8_t>(~kF0_NoApply);
+    }
+    if (PropBool(settings, AIProp::Critter_UseAvoidance) && (flags0 & kF0_Leashed) && state != 0x0E)
+        OnNavStep();
+    AIController::ApplyTransform(dt);
+    if (flags0 & kF0_NavMoving) {
+        // Follow the nav agent; moving restarts the one second.
+        const ape::Vec3 next = NavAgentNextPoint(navAgent);
+        const float dx = next.x - transform.translation.x;
+        const float dy = next.y - transform.translation.y;
+        const float dz = next.z - transform.translation.z;
+        if (dz * dz + dx * dx + dy * dy > 0.010000001f) {
+            movedTime = 1.0f;
+            flags0 &= static_cast<uint8_t>(~kF0_NoApply);
+        }
+        transform.translation = next;
+    }
+    if (body && BodyIsEnabled(body))
+        return;
+    void* rigidBody = entity->GetRenderObject();   // slot 36: the rigid body
+    if (!rigidBody || !entity::RigidBodyInWorld(rigidBody))
+        return;
+    const ape::Vec3 at = entity::RigidBodyPosition(rigidBody);
+    if (std::fabs(transform.translation.x - at.x) >= 1e-05f || std::fabs(transform.translation.y - at.y) >= 1e-05f ||
+        std::fabs(transform.translation.z - at.z) >= 1e-05f) {
+        entity::RigidBodySetTransform(rigidBody, transform);
+        entity::RigidBodyWakeConnected(rigidBody);
+    }
+}
+
+// @func 0x00023420 CritterAI::OnNavStep
+void CritterAI::OnNavStep()
+{
+    if (!partner)
+        return;
+    const float keepAway = PropFloat(settings, AIProp::Critter_AvoidanceRadius) * 2.0f;
+    const float fleeDist = PropFloat(settings, AIProp::Critter_FleePlayerDist);
+    const ape::Vec3& other = partner->transform.translation;
+    if (!partner->WritesEntityTransform() && partnerDistSq < fleeDist * fleeDist) {
+        // Too close: flee (or play the flee clip state).
+        if (PropHash(settings, AIProp::Critter_FleeAnimClip) != 0) {
+            SetState(0x0E);
+        } else if (state != kState_Flee && state != kState_FleeTurn) {
+            SetState(kState_Flee);
+            const ape::Vec3 toThreat{other.x - transform.translation.x, other.y - transform.translation.y,
+                                     other.z - transform.translation.z, 0.0f};
+            homePosition = FleePoint(toThreat);
+            if ((flags0 & kF0_NavMoving) && navAgent) {
+                NavAgentRequestGoal(navAgent, homePosition);
+                homePosition = NavAgentGoal(navAgent);
+            }
+        }
+        return;
+    }
+    if (!(partnerDistSq < keepAway * keepAway))
+        return;
+    // Stand keepAway from the other controller, on the line to it.
+    float dx = other.x - transform.translation.x;
+    const float dy = other.y - transform.translation.y;
+    float dz = other.z - transform.translation.z;
+    if (partnerDistSq == 0.0f)
+        dz = 1.0f;
+    const float flatInv = 1.0f / std::sqrt(dz * dz + dx * dx);
+    const ape::Vec3 toOther{dx * flatInv, 0.0f, dz * flatInv, 0.0f};
+    const float inv = 1.0f / std::sqrt(dz * dz + dx * dx + dy * dy);
+    transform.translation = {other.x - dx * inv * keepAway, other.y - dy * inv * keepAway,
+                             other.z - dz * inv * keepAway, transform.translation.pad};
+    const float angle = SignedAngle(toOther, facing);
+    if (std::fabs(angle) >= 0.7853982f)
+        return;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(0.7853982f - angle, turn, kUp);
+    const ape::Vec3 f = facing;
+    facing = {turn.xAxis.x * f.x + turn.yAxis.x * f.y + turn.zAxis.x * f.z,
+              turn.xAxis.y * f.x + turn.yAxis.y * f.y + turn.zAxis.y * f.z,
+              turn.xAxis.z * f.x + turn.yAxis.z * f.y + turn.zAxis.z * f.z, 0.0f};
 }
 
 } // namespace ai
