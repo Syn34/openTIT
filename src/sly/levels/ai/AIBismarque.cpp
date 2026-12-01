@@ -10,6 +10,9 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/goals/GoalHooks.h"
+#include "sly/entity/CharacterHooks.h"
 #include "ape/core/ApeString.h"
 
 #include <cmath>
@@ -390,6 +393,48 @@ float BismarqueAI::FacingLockRadius()
     entity->RootMotionDelta(rest, false, 0, remaining);
     const float speed = remaining > 0.0f ? rest.translation.z / remaining : 0.0f;
     return speed * CharacterLayerSpeed(characterComp, 0) * turnRate;
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x0003F4E0 BismarqueAI::Detach
+void BismarqueAI::Detach()
+{
+    for (CullHandle& cull : cullHandles) {
+        entity::CullManagerRelease(cull.handle);
+        cull.used = 0;
+    }
+    DropTarget();
+    Entity* player = PlayerCharacter();
+    if (player && player->HasTypeBit(1) && player->HasTypeBit(3))
+        static_cast<entity::Character*>(player)->SetReference1AC(nullptr);
+    UnregisterListener(entity, true);
+    delete effectObject;
+    effectObject = nullptr;
+    for (ape::world::ApeObj*& marker : markers) {
+        if (marker) {
+            marker->Release();
+            marker = nullptr;
+        }
+    }
+    field_2B8 = 0;
+    for (QteButton& button : qteButtons)
+        ReleaseQteButton(button);
+    qteButtons.Clear();
+    ClearAttack();
+    if (fightCamera) {
+        ReleaseCameraMode(fightCamera);
+        fightCamera = nullptr;
+    }
+    if (player && player->HasTypeBit(1))
+        goals::PlayerTargeting29F428(false);
+    AIController::Detach();
 }
 
 } // namespace ai

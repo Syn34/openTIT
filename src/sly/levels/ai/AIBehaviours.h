@@ -476,6 +476,12 @@ public:
     ~BismarqueAI() override;
     bool AllowsInteraction() override;
     bool IsBoss() override;
+    // Slot 3: gives the two cull handles back, drops the target, clears the
+    // player's +0x1AC reference, leaves the listener groups, releases the
+    // effect object and the markers, the QTE buttons and the attack, the
+    // fight camera and the player's follow element block, then the base
+    // (0x0003F4E0).
+    void Detach() override;
     void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
     int NavFilter() override;
     ape::Vec3 GetTargetPosition() override;
@@ -502,6 +508,15 @@ public:
     void EnterStepState();
 
     uint32_t modeFlags = 0;                // +0x204 bit 30 mode C, bit 31 mode B
+    // +0x220 two cull manager handles (each a 16-bit handle and an in-use half).
+    struct CullHandle {
+        uint16_t handle;
+        int16_t used;
+    };
+    CullHandle cullHandles[2] = {};
+    AICameraMode* fightCamera = nullptr;   // +0x26C
+    class AIOwnedObject* effectObject = nullptr;   // +0x284 deleted on detach (virtual slot 1)
+    uint32_t field_2B8 = 0;                // +0x2B8
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
     const BismarquePattern* pattern = nullptr;   // +0x264
