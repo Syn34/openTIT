@@ -25,8 +25,6 @@ static void GuiSystemSetup() {}
 static void GuiSystemTeardown() {}
 static void EngineTeardown() {}
 
-// Flags cleared at start-up (0x010BA12C, four entries). NOTE: purpose unknown.
-static bool g_startupFlags[4];
 
 // @func 0x00463000 AppInit
 bool AppInit(SlyApp& app)
@@ -43,7 +41,7 @@ bool AppInit(SlyApp& app)
 
     ape::LoadTuningFile("Scripts/Tuning.xml", !app.optV);
     app.field_04 = 0;
-    for (bool& flag : g_startupFlags)
+    for (bool& flag : GetSystemOverlay().showsPopup)
         flag = true;
 
     // TODO(0x0045CC18 SlyGame::SlyGame): the real constructor builds the
@@ -53,12 +51,6 @@ bool AppInit(SlyApp& app)
 
     rt.frameStack = new ape::ApeMemStack(0xE000, 0, false);
     return true;
-}
-
-// TODO(0x0045B858 AppTick): runs one game frame and returns the next AppState.
-int32_t AppTick(SlyApp& app)
-{
-    return kAppState_Quit;
 }
 
 // TODO(0x000D0298) updates a list of registered objects (calls 0x0028E320
