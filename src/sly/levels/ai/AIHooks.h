@@ -346,6 +346,8 @@ bool AttackerComponentFlag(Entity* attacker, bool* hasComponent);
 // -- character component (entity virtual slot 15) ------------------------------------
 // 0x002775A8: plays a clip (blend 1.0, 0.25 s). False if it is not available.
 bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash);
+// 0x00276AD8: playback speed of animation layer `layer`.
+float CharacterLayerSpeed(EntityComponent* character, uint32_t layer);
 // 0x0029879C(component, 0, 1): true when the current clip is done.
 bool CharacterClipFinished(EntityComponent* character);
 // 0x00298948 (layer 0): playback position of the current clip, 0..1.

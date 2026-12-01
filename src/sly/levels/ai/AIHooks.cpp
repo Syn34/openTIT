@@ -112,6 +112,7 @@ void BodyClearRequestBit31(EntityComponent*) {}
 
 bool CharacterPlayClip(EntityComponent*, uint32_t) { return false; }
 bool CharacterClipFinished(EntityComponent*) { return false; }
+float CharacterLayerSpeed(EntityComponent*, uint32_t) { return 1.0f; }
 bool CharacterHasClip(EntityComponent*, uint32_t) { return false; }
 float CharacterHealth(const Entity*) { return 0.0f; }
 
