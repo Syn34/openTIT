@@ -15,6 +15,7 @@ namespace sly { namespace audio { struct SoundName; struct SoundZone; struct Mix
 namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 
 namespace sly { namespace entity { class Entity; class EntityDef; } }
+namespace sly { namespace physics { class WorldObject; } }
 
 namespace sly {
 namespace objects {
@@ -26,6 +27,11 @@ using entity::EntityDef;
 // Physics trigger volumes (Havok hkpAabbPhantom / hkpShapePhantom on the console)
 // ---------------------------------------------------------------------------
 struct TriggerVolume;   // opaque: the level's phantom object
+
+// On the PC a volume handle is an object of the physics world
+// (sly/physics/PhysicsWorld.h): a phantom, or the body a collidable belongs to.
+physics::WorldObject* VolumeObject(const TriggerVolume* volume);
+TriggerVolume* VolumeHandle(physics::WorldObject* object);
 
 enum VolumeShapeKind : int32_t {
     kVolumeShape_Sphere = 0,

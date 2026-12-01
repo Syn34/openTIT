@@ -6,8 +6,10 @@
 // collectors (0x0092E510) on the level's physics world (game world
 // +0x1240) and resolve the hit collidable to the entity that owns it: the
 // collidable's entity (broadphase type 1) or phantom (type 2) carries the
-// property 0xA7334D4D = 0x7A30D7E3 ("is an entity") and the entity pointer
-// under property 0x91C730A5.
+// property "OwnerType" (0xA734004D) = "Entity" (0x7A30D7E3) and the entity
+// pointer under "OwnerPtr" (0x91C7CF5B).
+//
+// On the PC these run against the world of sly/physics/PhysicsWorld.h.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -18,13 +20,23 @@ namespace sly {
 namespace entity { class Entity; }
 namespace physics {
 
+class WorldObject;
+
+// User properties the game puts on bodies and phantoms (HashNameNoCase keys).
+constexpr uint32_t kProp_OwnerType = 0xA734004Du;   // "OwnerType"
+constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;    // "OwnerPtr"
+constexpr uint32_t kOwner_Entity = 0x7A30D7E3u;     // "Entity"
+
+// Entity that owns a body or phantom ("OwnerType" is "Entity"), or null.
+entity::Entity* OwnerEntity(const WorldObject* object);
+
 // One ray hit.
 struct RayHit {
     float fraction = 1.0f;            // along the ray (0 = start, 1 = end)
     ape::Vec3 normal{};               // surface normal at the hit
     uint32_t collisionLayer = 0;      // low five bits of the collidable's filter word
     entity::Entity* entity = nullptr; // entity owning the collidable, null for level geometry
-    void* body = nullptr;             // the hit rigid body / phantom (opaque)
+    void* body = nullptr;             // the hit physics::WorldObject
 };
 
 // Casts a ray from `from` to `to` and reports every hit (in no particular

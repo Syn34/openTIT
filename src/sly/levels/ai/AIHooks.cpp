@@ -10,6 +10,7 @@
 #include "sly/knowledge/Knowledge.h"
 #include "sly/levels/ai/AIController.h"
 #include "ape/anim/ApeAnimClip.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace levels {
@@ -62,12 +63,23 @@ ape::Vec3 SpawnerSpawnForward(const Entity*) { return {0.0f, 0.0f, 1.0f, 0.0f}; 
 void PostEntityKilledEvent(Entity*, Entity*, uint32_t) {}
 float CharacterClipProgress(EntityComponent*) { return 0.0f; }
 ape::Vec3 EntityObjectScale(const Entity*) { return {1.0f, 1.0f, 1.0f, 0.0f}; }
-// TODO(physics ray cast: hkpWorld::castRay 0x0092E510 with an all-hits
-// collector of eight, hits sorted 0x00887E28): nothing is hit until the
-// physics layer exists.
-bool PhysicsRayCastStatic(const ape::Vec3&, const ape::Vec3&, float& fraction)
+// The console collects up to eight hits (hkpWorld::castRay 0x0092E510,
+// sorted by 0x00887E28) and takes the nearest static one.
+bool PhysicsRayCastStatic(const ape::Vec3& from, const ape::Vec3& to, float& fraction)
 {
     fraction = 1.0f;
+    physics::World* world = physics::CurrentWorld();
+    if (!world)
+        return false;
+    physics::RayResult hits[8];
+    const int count = world->CastRayAll(from, to, 0, hits, 8);
+    for (int i = 0; i < count; ++i) {
+        physics::Body* body = hits[i].object->AsBody();
+        if (body && !body->IsDynamic()) {
+            fraction = hits[i].fraction;
+            return true;
+        }
+    }
     return false;
 }
 void AnimControllerSetEngaged(Entity*, bool) {}

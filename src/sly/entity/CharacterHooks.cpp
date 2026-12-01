@@ -12,6 +12,7 @@
 #include "sly/components/ReceptacleComponent.h"
 
 #include "sly/entity/EntityHits.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace entity {
@@ -190,7 +191,7 @@ uint32_t PurchasedAbilities(uint32_t character, uint32_t* out, uint32_t max)
     return count;
 }
 bool WorldFlag(uint32_t name) { (void)name; return false; }
-bool PhysicsWorldPresent() { return false; }
+bool PhysicsWorldPresent() { return physics::CurrentWorld() != nullptr; }
 
 void EntityPlayDirectorScript(Entity* entity, uint32_t script) { (void)entity; (void)script; }
 void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* child) { (void)parent; (void)placement; (void)child; }

@@ -13,6 +13,7 @@
 
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeBase.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace entity {
@@ -69,8 +70,11 @@ bool ListenerIsAlly(EntityListener*) { return false; }
 // TODO(scripted entity +0x16C record)
 void DamageRecordSetType(void*, uint32_t) {}
 Entity* MessageSenderEntity(const EntityMessage& msg) { return msg.sender; }
-// TODO(0x01032148 physics step flag)
-bool PhysicsStepInProgress() { return false; }
+bool PhysicsStepInProgress()
+{
+    physics::World* world = physics::CurrentWorld();
+    return world && world->Stepping();
+}
 void GameWorldForgetEntity(Entity* entity)
 {
     if (g_game)
