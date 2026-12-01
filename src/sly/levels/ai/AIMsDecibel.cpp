@@ -5,6 +5,10 @@
 
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/game/goals/Goal.h"
+#include "sly/game/WorldInterface.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/game/goals/JobManager.h"
 #include "ape/core/ApeString.h"
 #include "sly/levels/ai/AITuning.h"
@@ -96,6 +100,72 @@ void MsDecibelAI::CheckCounterAttack()
     if (counterAttacks > 0)
         --counterAttacks;
     SetState(9);
+}
+
+// @func 0x000542C0 MsDecibelAI::KeepPlayerOnPlatform
+void MsDecibelAI::KeepPlayerOnPlatform()
+{
+    Entity* player = PlayerCharacter();
+    if (!player)
+        return;
+    ape::Vec3 position = player->transform.translation;
+    if (position.y < 42.0f) {
+        position.y = 42.3f;
+        ape::Matrix34 placed = player->transform;
+        placed.translation = position;
+        player->SetTransform(placed);
+    }
+    const bool counterState = (state >= 7 && state <= 8) || (state >= 13 && state <= 17);
+    if (!counterState)
+        return;
+    const float dx = position.x - Position().x;
+    const float dz = position.z - Position().z;
+    if (std::sqrt(dx * dx + dz * dz) >= g_msDecibelPlatformCounterAttackDist)
+        return;
+    if (counterAttacks > 0)
+        --counterAttacks;
+    SetState(9);
+}
+
+// @func 0x000545E0 MsDecibelAI::UpdateShockWave
+void MsDecibelAI::UpdateShockWave(float dt)
+{
+    Entity* player = PlayerCharacter();
+    shockWaveRadius += dt * g_msDecibelFinalShockWaveSpeed;
+    if (shockWaveRadius > g_msDecibelFinalShockWaveRange) {
+        shockWaveActive = false;
+        return;
+    }
+    // NOTE: the console reads the player without checking for one here.
+    if (!player)
+        return;
+    // The ring runs on the platform: the stage height in phase 9, else just
+    // above the current proxy point.
+    const float ringY = phase == 9 ? 42.5f : InstancePosition(proxyPoint->object).y + 0.1f;
+    const ape::Vec3& target = player->transform.translation;
+    float dx = target.x - Position().x;
+    float dz = target.z - Position().z;
+    const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+    dx *= inv;
+    dz *= inv;
+    const float dy = target.y - ringY;
+    if (!(dy > -0.5f) || !(dy < g_msDecibelFinalShockWaveHeight))
+        return;
+    const float rx = target.x - (Position().x + dx * shockWaveRadius);
+    const float rz = target.z - (Position().z + dz * shockWaveRadius);
+    if (!(rx * rx + rz * rz < g_msDecibelFinalShockWaveRadius * g_msDecibelFinalShockWaveRadius))
+        return;
+    entity::EntityHitRecord hit;
+    hit.source = character;
+    hit.reaction = 0x34F5E34Cu;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (character && (character->classBits & 1))
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = { 0.0f, 1.0f, 0.0f, 0.0f };   // console global 0x01164B60
+    hit.data.knock.amount = g_msDecibelFinalShockWaveDamage;
+    hit.data.knock.knockback = 0.0f;
+    static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
 }
 
 // @func 0x00054110 MsDecibelAI::SyncPhaseWithGoal

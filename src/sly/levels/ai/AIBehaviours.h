@@ -704,6 +704,17 @@ public:
     // triggers the counter attack (state 9), using up one of the counted
     // ones (0x000544B8).
     void CheckCounterAttack();
+    // A player that drops below the platform (y 42) is put back on it (at
+    // y 42.3); in states 7-8 and 13-17 a player within the counter attack
+    // distance triggers the counter attack like CheckCounterAttack
+    // (0x000542C0).
+    void KeepPlayerOnPlatform();
+    // Grows the final phase's shock wave ring; a player standing on the ring
+    // (within its height and radius) is hit. The ring ends at its range
+    // (0x000545E0).
+    void UpdateShockWave(float dt);
+    float shockWaveRadius = 0.0f;   // +0x183C
+    bool shockWaveActive = false;   // +0x1840
 
     int32_t phase = 0;         // +0x134
     int32_t counterAttacks = 0;   // +0x138 NOTE: counted down by CheckCounterAttack, never below 0
