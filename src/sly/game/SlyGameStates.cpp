@@ -28,6 +28,10 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
+#include "sly/game/SAISettings.h"
+#include "ape/level/ApeGuiFile.h"
+#include "sly/components/Binocucom.h"
+#include "sly/game/HavokMemory.h"
 #include "sly/game/GameScripts.h"
 #include "sly/game/Wind.h"
 #include "ape/world/ApeBase.h"
@@ -1400,7 +1404,7 @@ static void OnEnterSubState(SlyGame& game)
 // Leaving a state: the title element of the front end menu goes, the pads
 // rumble again after a reload (as the vibration option says), and leaving a
 // main state closes the switch screen's input and unloads (0x0047E578).
-static void OnExitState(SlyGame& game, uint32_t layer)
+static void OnExitState(SlyGame& game, uint32_t layer, int oldState)
 {
     if (layer < 2) {
         if (game.GetState(0) == 0 && game.GetState(1) == 7) {
@@ -1416,7 +1420,7 @@ static void OnExitState(SlyGame& game, uint32_t layer)
         return;
     if (hud::HudObject* menu = hud::FindActiveType200())
         menu->SetActive(false);
-    game.LeaveMainState();
+    game.LeaveMainState(oldState);
 }
 
 // @func 0x00491710 SlyGame::OnMessage
@@ -1430,7 +1434,7 @@ bool SlyGame::OnMessage(const Message& message)
             OnEnterSubState(*this);
         return true;
     case kMsg_Exit:
-        OnExitState(*this, message.layer);
+        OnExitState(*this, message.layer, message.state);
         return true;
     case kMsg_Update:
         return OnUpdate(*this, message.dt);
@@ -1578,6 +1582,132 @@ void SlyGame::UpdatePlay(float dt)
             }
         }
     }
+}
+
+// Leaving a main state (not the movie states): the level's exit script
+// runs, then everything the level held goes: track player, time source,
+// borrowed entities, minigame, streaming groups, wind, ramps, dialog, sun,
+// return-treasure game, callbacks, cutscenes, level parameters, characters,
+// sequences, cameras, lasers, effects, AI, the menu sounds, entities, game
+// messages, spawners, subtitles, HUD, GUI screens, animation streaming,
+// level files, scripts, level audio, the level world, settings and the
+// physics level; the menus close and the pads are released.
+// @func 0x0047E578 SlyGame::LeaveMainState
+void SlyGame::LeaveMainState(int oldState)
+{
+    if (oldState == 3 || oldState == 2)
+        return;
+    RunLevelScript(levelParams ? levelParams->hash1580 : 0);
+    if (trackPlayer) {
+        TrackPlayerDestroy(trackPlayer);
+        trackPlayer = nullptr;
+    }
+    ClearLevelFlagBB7FD();
+    delete timeSource;
+    timeSource = nullptr;
+    ReleaseBorrowedEntities();
+    if (minigame) {
+        minigame->Stop();
+        delete minigame;
+        minigame = nullptr;
+    }
+    game::ClearStreamGroups();
+    WorldClearLevelObjects();
+    ResetWindGlobals();
+    timeRamp.active = false;
+    audioRamp.active = false;
+    EndDialog(false);
+    RestoreSunLight();
+    if (returnTreasure) {
+        returnTreasure->Stop(false);
+        returnTreasure->Shutdown();
+        delete returnTreasure;
+        returnTreasure = nullptr;
+    }
+    for (ape::ApeTArray<WorldCallback>& list : callbackLists)
+        list.Clear();
+    ClearCutsceneQueue();
+    game::GetJobManager()->CancelPendingStart();
+    ReleaseLevelParams();
+    for (GamePlayer& player : players)
+        player.ReleaseCharacter();
+    gameplay::ShutdownSequencer();
+    camera = nullptr;
+    for (uint32_t& owner : splitViewOwners)
+        owner = 0;
+    delete playerCameraMode;
+    playerCameraMode = nullptr;
+    GetLaserManager()->Unload();
+    game::GetFxManager()->DeleteAll();
+    levels::ai::GetAIManager()->Reset();
+    ReleaseLevelArrays();
+    for (audio::SoundName** sound : {&menuOpenSound, &pauseSound, &resumeSound, &field_1285F8, &menuPageSound,
+                                     &field_128600, &toggleSound, &sliderSound, &sliderStopSound}) {
+        audio::SoundNameRelease(*sound);
+        *sound = nullptr;
+    }
+    audio::StopForeignSounds();
+    ResetEntities(true);
+    ResetGameMessages();
+    g_spawnManager->Clear();
+    ClearSubtitle();
+    if (menu == 0x17 && !(flags2D & 1)) {
+        ResumeFromPause();
+        flags2D |= 1;
+    }
+    hud::UnloadHud();
+    hud::Hud().allEnabled = true;
+    components::BinocucomComponent::ForgetPowerMeter();
+    field_128208 = 0.0f;
+    ape::StopGuiScripts("", nullptr);
+    if (guiScreens) {
+        guiScreens->Release();
+        guiScreens = nullptr;
+    }
+    AnimStreamingShutdown();
+    if (animStreamer) {
+        AnimStreamerDestroy(animStreamer);
+        animStreamer = nullptr;
+    }
+    AnimClipsShutdown();
+    LevelFileLists& files = GetLevelFileLists();
+    files.skeletonFiles.Release();
+    files.skeletonIds.Release();
+    files.skelMapFiles.Release();
+    files.skelMapIds.Release();
+    files.animFiles.Release();
+    files.animIds.Release();
+    ape::ApeAnimScriptInstance::DestroyAllInstances();
+    ape::ApeAnimScriptLibrary::DestroyAll();
+    audio::ShutdownLevelAudio();
+    if (levelDef)
+        levelDef->ClearStringLists();
+    if (levelWorld) {
+        levelWorld->Destroy();
+        delete levelWorld;
+        levelWorld = nullptr;
+        levelDef = nullptr;
+    }
+    if (g_saiSettingManager)
+        g_saiSettingManager->Clear();
+    files.ResetArena();
+    files.entityFiles.Release();
+    files.levelParamsFile = nullptr;
+    files.havokFiles.Release();
+    PhysicsMemoryGarbageCollect();
+    SetEngineUpdateMasks(0xFF);
+    PhysicsLevelShutdown();
+    HavokMemory::LevelShutdown();
+    for (uint32_t& word : field_1285B0)
+        word = 0;
+    menuFocus = nullptr;
+    menuFocusPad = -1;
+    for (AppPlayer& player : GetAppRuntime().players)
+        player.SetMenuHold(false);
+    SetDarkScreen(0.0f, 1.0f, 1.0f, false);
+    ResetWaterGrid();
+    OpenMenu(0, 0);
+    // NOTE: the console ends with an empty audio hook (0x0044D9DC).
 }
 
 } // namespace sly

@@ -288,9 +288,10 @@ public:
     bool OnMessage(const Message& message) override;
 
     // -- state machine helpers ------------------------------------------------------
-    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578).
+    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578;
+    // nothing when leaving the movie states 2 and 3).
     void EnterMainState();
-    void LeaveMainState();
+    void LeaveMainState(int oldState);
     // Play logic of level sub state 2 (0x0048FCC0).
     void UpdatePlay(float dt);
     // Level update gate: false ends the frame (0x0048CF08).
@@ -873,8 +874,9 @@ public:
     audio::SoundName* menuOpenSound = nullptr;  // +0x1285EC a front end menu page opens (with +0x1285FC)
     audio::SoundName* pauseSound = nullptr;     // +0x1285F0
     audio::SoundName* resumeSound = nullptr;    // +0x1285F4
-    uint32_t field_1285F8 = 0;                  // +0x1285F8
+    audio::SoundName* field_1285F8 = nullptr;   // +0x1285F8 NOTE: a sound of the menus, use unknown
     audio::SoundName* menuPageSound = nullptr;  // +0x1285FC
+    audio::SoundName* field_128600 = nullptr;   // +0x128600 NOTE: a sound of the menus, use unknown
     audio::SoundName* toggleSound = nullptr;    // +0x128604 menu option toggle sound
     audio::SoundName* sliderSound = nullptr;    // +0x128608 a slider moved
     audio::SoundName* sliderStopSound = nullptr; // +0x12860C a slider is already at its end
@@ -937,6 +939,8 @@ void RunGlobalScript(uint32_t scriptHash);
 // name, "Game.Contextual.<name>"); Sly's for any other.
 uint32_t ContextualMarkerFor(uint32_t characterHash);
 
+// The system's sign-in state changed (-1 signed out, 3 signed in) (0x0049AF38).
+void OnSignInStateChanged(int state);
 // Shows a time source's camera in the main view (0x00468760).
 void ApplyTimeSourceView(SlyGame::TimeSource& source);
 // 1 - t^power with the console's power approximation (0x00787408).

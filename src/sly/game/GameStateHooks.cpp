@@ -24,6 +24,14 @@ void AnimFinishPoses() {}
 void FxManagerUpdate(float) {}
 void WaitForPhysicsStep() {}
 void ResetEntities(bool) {}
+void TrackPlayerDestroy(void*) {}
+void WorldClearLevelObjects() {}
+void ReleaseLevelArrays() {}
+void AnimStreamingShutdown() {}
+void AnimStreamerDestroy(void*) {}
+void AnimClipsShutdown() {}
+void PhysicsLevelShutdown() {}
+void ResetWaterGrid() {}
 void GadgetsLevelSetup() {}
 void GadgetsResetDisplay() {}
 bool HudWheelLocked(const void*) { return false; }

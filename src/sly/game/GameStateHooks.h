@@ -66,6 +66,21 @@ void GadgetsResetDisplay();
 // 0x00787604). NOTE: the wheel element class is not ported.
 bool HudWheelLocked(const void* wheel);
 
+// Level unload pieces: the track player is stopped and freed (0x0031FEE8
+// and its arrays), the world's level object list is emptied (0x00579BCC on
+// 0x011930A0), four arrays of 0x010BD588 are released, the animation
+// streaming and clip systems shut down (0x00341D5C, 0x00348BFC; the
+// streamer is deleted), the physics level goes (0x007DD478/0x007DD660/
+// 0x007D3C5C) and the water grid is reset (0x00429090).
+void TrackPlayerDestroy(void* player);
+void WorldClearLevelObjects();
+void ReleaseLevelArrays();
+void AnimStreamingShutdown();
+void AnimStreamerDestroy(void* streamer);
+void AnimClipsShutdown();
+void PhysicsLevelShutdown();
+void ResetWaterGrid();
+
 // -- player characters -----------------------------------------------------------
 // The character may open its item wheel now (0x0012B650).
 bool CharacterCanOpenWheel(entity::Entity* character);
