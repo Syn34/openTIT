@@ -239,6 +239,12 @@ ape::Vec3 SpawnerSpawnForward(const Entity* entity);
 // hit's), posted to every listener (0x00464ED4 + 0x00482D14 on the game
 // event queue 0x00F65CA0).
 void PostEntityKilledEvent(Entity* entity, Entity* attacker, uint32_t argument);
+// The same event kind 1 with a definition name in the attacker's place
+// (El Jefe reports a finished tower this way).
+void PostTowerDownEvent(Entity* entity, uint32_t defName, uint32_t argument);
+// Name hash of the move the entity is performing: word +0x24 of the state
+// block (+0x88) of its component 3 (0x000D93FC); 0 without one.
+uint32_t EntityMoveName(Entity* entity);
 // The spawner that created an entity (entity +0xDC), opaque here, and its
 // list of live spawned objects (spawner +0x14/+0x18).
 struct SpawnerRef;

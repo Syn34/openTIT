@@ -617,6 +617,16 @@ public:
     static constexpr int kMaxStages = 0x34;   // NOTE: count assumed (stages run up to +0x600)
     static constexpr int kMaxSpawned = 0x80;  // NOTE: capacity assumed (array runs up to +0x91C)
 
+    // Slot 49: during a tower fight his own reflected projectiles count
+    // towards the dizzy state; dizzy (state 18) he takes the damage and
+    // plays a hit clip that depends on the player's move (0x0004E728).
+    void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
+    // Slot 54: a hit that takes his health under the tower's threshold ends
+    // the tower (state 16, or 20 at the last tower); enough reflected hits
+    // make him dizzy (state 18) (0x0004F530).
+    bool Think(float dt) override;
+    int32_t reflectedHits = 0;          // +0x6E4
+    bool dizzyStarted = false;          // +0x714
     void Detach() override;
     ape::Vec3 GetTargetPosition() override;
     void OnTauntChance() override;

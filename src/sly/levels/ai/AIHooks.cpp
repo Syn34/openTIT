@@ -107,6 +107,8 @@ bool AttackerComponentFlag(Entity*, bool* hasComponent)
     return false;
 }
 void EntityDamage(Entity*, float, Entity*, int) {}
+void PostTowerDownEvent(Entity*, uint32_t, uint32_t) {}
+uint32_t EntityMoveName(Entity*) { return 0; }
 void Component24Reset(EntityComponent*) {}
 void BodyClearRequestBit31(EntityComponent*) {}
 
