@@ -87,6 +87,14 @@ public:
     explicit FxTrigger(const FxTriggerInstanceDesc& desc);
     ~FxTrigger() override;
 
+    // Slot 4: tells the script once that it runs, then fires the random
+    // repeat states (with / without occupants) while enabled.
+    bool Update(float dt) override;
+    // Option bit 2 asks the entity first; the effect begins unless the
+    // message was already shown (option bit 1: shown once per trigger,
+    // otherwise once per job).
+    void OnEnter(Entity* entity) override;
+    void OnExit(Entity* entity) override;
     void OnStay(Entity* entity) override;
     void SetEnabled(bool enabled) override;
     bool IsDebugDisplayed() const override;
@@ -95,15 +103,25 @@ public:
     void* GetAnimScript() override { return m_script; }
     // Starts the lifetime script again if it is not running (0x002202BC).
     void RestartScript();
-    // TODO(0x0021F240 FxTrigger::Update, 0x0021F9E8 OnEnter, 0x0021FF58 OnExit
-    // and their helpers 0x0021F4E8 / 0x0021FB38): message delays and script
-    // notifications are not ported.
+    // Option bits (m_params.flags).
+    enum FxOptions : uint32_t {
+        kFxOpt_Decloak   = 0x1,   // entering decloaks (cloak mode -> mode 2)
+        kFxOpt_ShowOnce  = 0x2,   // the message is shown once per trigger
+        kFxOpt_AskEntity = 0x4,   // the entity must accept the trigger (its slot 56)
+    };
 
 protected:
+    // An entity came in (0x0021F4E8) / went out (0x0021FB38): the script's
+    // entity variables and states, the message, the repeat timer.
+    void BeginEffect(Entity* entity);
+    void EndEffect(Entity* entity);
+    // Whether the message counts as shown (per trigger or per job).
+    bool MessageAlreadyShown() const;
+
     void* m_script = nullptr;        // 0x1AC instance of the lifetime script
     void* m_scriptDef = nullptr;     // 0x1B0
     FxTriggerParams m_params;        // 0x1B4..0x1CF
-    uint32_t m_field1D0 = 0;         // 0x1D0
+    float m_repeatTimer = 0.0f;      // 0x1D0 time to the next repeat state
     bool m_messageShown = false;     // 0x1D4 bit 31
     bool m_messageSeen = false;      // 0x1D4 bit 30
     bool m_scriptRunning = false;    // 0x1D4 bit 29

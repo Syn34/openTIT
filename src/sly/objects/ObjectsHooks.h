@@ -225,6 +225,14 @@ void ShowJobPrompt(Entity* entity, const char* text, const char* buttons);
 // Whether the game state's text display reports the message as already
 // seen (0x002D9994 on game state +0x28 with a text field of that id, kind 13).
 bool TextDisplayHasSeen(uint32_t messageId);
+// Records the message as seen in the current job's text store (0x002D98DC
+// on game state +0x28 with a text field of that id).
+void TextDisplayMarkSeen(uint32_t messageId);
+// Integer variable of an entity script instance (type 2), when it exists.
+void ScriptSetIntVar(void* instance, uint32_t varName, int32_t value);
+// Hands the values of the level placement named `nameHash` (map
+// 0x01013B1C, when its flag bit 31 is set) to the script (0x0049FCC0).
+void ScriptApplyNamedPlacement(void* instance, uint32_t nameHash);
 
 // Second class word of an entity (+0xC8).
 uint32_t EntityClass2(const Entity* entity);
