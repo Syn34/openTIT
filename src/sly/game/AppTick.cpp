@@ -19,6 +19,7 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/SlyGameRender.h"
 
 #include <cstring>
 
@@ -178,13 +179,6 @@ void GuiMovieSetPaused(void* movie, bool paused)
 {
     (void)movie;
     (void)paused;
-}
-
-// TODO(0x0045A9B8 SlyGame::SubmitFrame): builds and queues the frame's
-// render work (frame buffers, split views, post effects, call buffers).
-void SubmitFrame(SlyGame& game)
-{
-    (void)game;
 }
 
 // Empty hooks of the shipping build run between the input update and the

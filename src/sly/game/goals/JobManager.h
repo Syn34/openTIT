@@ -724,11 +724,13 @@ struct Unlockable {
     uint32_t group = 0;              // +0x68 0 cinematic, 1 NOTE: hash 0xF9AB1627
     int32_t index = -1;              // +0x6C load order
 };
-// Movie entry (element 0x5B5D34CD, 0x28 bytes) keyed by movieFile hash.
-// NOTE: the element and the two integers are not named.
+// Movie entry (element 0x5B5D34CD, 0x28 bytes) keyed by movieFile hash:
+// the subtitle text a movie shows between two of its frames (the modal box
+// runs "Default_Init"/"Default_Shutdown" of the subtitle GUI on them).
+// NOTE: the element and attribute names are not known.
 struct MovieEntry {
-    int32_t field_00 = 0;            // NOTE: attribute 0xBF873E4B
-    int32_t field_04 = 0;            // NOTE: attribute 0x95E16172
+    int32_t field_00 = 0;            // NOTE: attribute 0xBF873E4B; first frame of the subtitle
+    int32_t field_04 = 0;            // NOTE: attribute 0x95E16172; last frame of the subtitle
     char text[0x20] = {};            // +0x08
 };
 ape::ApeTSortedMap<MovieEntry*>& MovieEntries();     // 0x010681E4

@@ -6,14 +6,15 @@
 
 #include <cstdint>
 
-namespace agl { class AglRenderTarget; }
-namespace ape { class ApeGuiObject; }
+namespace agl { class AglRenderTarget; class AglMaterial; }
+namespace ape { class ApeGuiObject; class ApeAnimScriptVar; }
 
 namespace sly {
 
 class SlyGame;
 namespace entity { class Entity; class EntityComponent; class GameCamera; }
 namespace gameplay { class Minigame; }
+namespace components { class TargetingComponent; }
 
 // -- per-frame systems -----------------------------------------------------------
 // The binocucom gadgets' idle update while no gadget pauses the game
@@ -65,6 +66,21 @@ void GadgetsResetDisplay();
 // 0x00787604). NOTE: the wheel element class is not ported.
 bool HudWheelLocked(const void* wheel);
 
+// Level unload pieces: the track player is stopped and freed (0x0031FEE8
+// and its arrays), the world's level object list is emptied (0x00579BCC on
+// 0x011930A0), four arrays of 0x010BD588 are released, the animation
+// streaming and clip systems shut down (0x00341D5C, 0x00348BFC; the
+// streamer is deleted), the physics level goes (0x007DD478/0x007DD660/
+// 0x007D3C5C) and the water grid is reset (0x00429090).
+void TrackPlayerDestroy(void* player);
+void WorldClearLevelObjects();
+void ReleaseLevelArrays();
+void AnimStreamingShutdown();
+void AnimStreamerDestroy(void* streamer);
+void AnimClipsShutdown();
+void PhysicsLevelShutdown();
+void ResetWaterGrid();
+
 // -- player characters -----------------------------------------------------------
 // The character may open its item wheel now (0x0012B650).
 bool CharacterCanOpenWheel(entity::Entity* character);
@@ -100,6 +116,14 @@ bool CharacterUpgradeReady(const entity::Entity* character, uint32_t index);
 bool CharacterUpgradeLocked(const entity::Entity* character, uint32_t index);
 // The definition's ability bit `bit` (definition +0x14 bitset, 0x00787674).
 bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit);
+// The character's interaction target list (virtual slot 94) and whether
+// its interaction block (+0x180, byte +0x10) is on.
+components::TargetingComponent* CharacterTargetList(entity::Entity* character);
+bool CharacterInteractEnabled(entity::Entity* character);
+// A definition allows the second interaction ability (+0x1C4 bit 27).
+bool DefAllowsAltInteraction(const void* def);
+// The targeting component's byte +0x921 bit 4 is set.
+void TargetingSetFlag921(entity::EntityComponent* targeting);
 // The definition's character name hash (+0xC0).
 uint32_t CharacterDefName(const entity::Entity* character);
 // The entity's state machine layer (virtual slot 8).
@@ -117,16 +141,50 @@ gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params);
 // The game camera of the level ("Camera_Default" on the main view; the
 // description 0x00788078 and constructor 0x000F9854).
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
-// The level's entities are spawned (0x000D4D30).
-void SpawnLevelEntitiesNow();
 // The setting manager's level hook (0x004F4490, empty).
 void SettingManagerLevelReload();
 // The hub level name of the running episode (0x00787534).
 uint32_t CurrentHubLevel();
-// The ideal level state flag 0x010BB7FD (cleared on unload) and the
-// script start counter 0x010BB750.
+// The level state flag 0x010BB7FD (cleared on unload).
 void ClearLevelFlagBB7FD();
-void ClearScriptStartCount();
+
+// The object a script variable holds (+0x1C) is given a distance (its
+// virtual slot 16). NOTE: the object class is not identified.
+void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar* var, float distance);
+
+// -- frame submission ----------------------------------------------------------
+struct GadgetCamera;
+// The binocucom gadget in use (list 0x00F64A58), its views being open
+// (0x002A6044 and +0xF4 bits 28-31), the camera of view `index`
+// (0x002AB9F0), the view's background gradient (0x002ABA10 / 0x002ABAB8),
+// the entity it shows (0x002AB9B0) and its screen material (0x002AB9D0).
+void* ActiveBinocucom();
+bool GadgetViewOpen(void* gadget);
+const GadgetCamera* GadgetViewCamera(void* gadget, uint32_t index);
+void GadgetViewGradient(void* gadget, uint32_t index, uint8_t top[4], uint8_t bottom[4]);
+entity::Entity* GadgetViewEntity(void* gadget, uint32_t index);
+agl::AglMaterial* GadgetViewMaterial(void* gadget, uint32_t index);
+// The binocucom gadgets exist and draw their own parts (0x002AC808).
+bool GadgetsActive();
+void GadgetsDraw();
+// The level AI is told the main view (0x0001BEE8 on 0x00F557F0).
+void AiNotifyMainView(agl::AglRenderTarget* view);
+// The world prepares the main view (0x005AC280).
+void WorldPrepareView(agl::AglRenderTarget* view);
+// World object draw records of the open pass (0x004A6DF0, called for each
+// object of the world pass).
+void WorldObjectDrawCallback(void* object, bool children);
+// The HUD's world-space elements (0x00365A50).
+void HudDrawWorldElements();
+// The time source draws (its slot 11).
+void TimeSourceDraw(void* timeSource);
+// The minigame's own view (0x003DD2A0) and its end of frame (0x003DDA50).
+void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
+void MinigameEndFrame(void* minigame);
+// The AR server's target images (0x000AB7B0).
+void ARDrawTargets();
+// The water and ripples of the main view (0x00429950).
+void WaterDraw(agl::AglRenderTarget* view, bool a, bool b);
 
 // -- front end ------------------------------------------------------------------------
 // GUI movies (Bink through the GUI): created from a path with the voice
