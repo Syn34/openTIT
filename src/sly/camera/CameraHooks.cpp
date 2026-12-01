@@ -7,6 +7,8 @@
 #include "sly/camera/CameraSettings.h"
 #include "sly/entity/ActorEntities.h"
 
+#include "sly/game/GameMath.h"
+
 namespace sly {
 namespace camera {
 
@@ -86,13 +88,11 @@ bool IsShooterSplineForcedToEnd() { return false; }
 
 void DebugDrawSpline(ape::world::ApeObj* spline, const uint8_t color[4]) { (void)spline; (void)color; }
 
-// TODO(0x004A8778 DampedApproach)
+// The game's damped approach (sly/game/GameMath.h, 0x004A8778).
 float DampedApproach(float value, float target, float dt, const float damping[3], float* velocity)
 {
-    (void)target; (void)dt; (void)damping;
-    if (velocity)
-        *velocity = 0.0f;
-    return value;
+    const ApproachProfile profile{damping[0], damping[1], damping[2]};
+    return ApproachWithProfile(value, target, dt, profile, velocity);
 }
 // TODO(0x0012919C CharacterAttachedSpline)
 ape::world::ApeSplineInstance* CharacterAttachedSpline(entity::Entity* character, float* t)
