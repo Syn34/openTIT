@@ -55,6 +55,10 @@ struct SpawnGroupSettings {
     int32_t maxActive = 0;              // 0x010ABD80 spawners firing at once, 0 = all
     int32_t maxTotal = 0;               // 0x010ABD68 total spawns, 0 = unlimited
     uint32_t placementHash = 0;         // 0x010ABD50
+    // NOTE: names inferred from PickSpawner.
+    int32_t maxEnemiesFlagged = 0;      // 0x010ABD88 live enemies whose AI setting has the flag
+    int32_t maxEnemiesOther = 0;        // 0x010ABDA0 live enemies without it
+    float minPlayerDistance = 0.0f;     // 0x010ABDB8 0 = no limit
 };
 
 // Called when a spawned object goes away; installed by the group owner.
@@ -162,7 +166,8 @@ public:
     void SetSpawnerValues(uint32_t a, uint32_t b);
     // Adds a spawner at the head of the list.
     void AddSpawner(Spawner* spawner);
-    // Chooses the next spawner to fire. TODO(0x00453A68).
+    // Chooses the next spawner to fire: the first usable one from a random
+    // start, wrapping around once. Null when none can spawn.
     Spawner* PickSpawner(bool initial);
 
     const SpawnGroupSettings* settings = nullptr; // +0x00

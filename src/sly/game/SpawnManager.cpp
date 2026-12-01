@@ -5,6 +5,7 @@
 #include "ape/math/ApeMath.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
 #include "sly/game/GameEvent.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/tuning/AiSpawnTuning.h"
@@ -376,11 +377,82 @@ void SpawnGroup::AddSpawner(Spawner* spawner)
     ++spawnerCount;
 }
 
-// TODO(0x00453A68 SpawnGroup::PickSpawner): weighted/random choice of the
-// next spawner according to 'selection'.
+namespace {
+
+// A character spawner may fire while the group's enemy counts allow its
+// kind (an enemy kind that is full blocks it; when both are full the
+// console lets it fire anyway).
+bool EnemyLimitsAllow(const SpawnGroup& group, const Spawner* spawner)
+{
+    const bool roomFlagged = group.field_14 < group.settings->maxEnemiesFlagged;
+    const bool roomOther = group.field_18 < group.settings->maxEnemiesOther;
+    if (roomFlagged && roomOther)
+        return true;
+    const int kind = CharacterSpawnerEnemyKind(spawner);
+    if (kind == 0)
+        return true;
+    if (roomFlagged)
+        return kind == 1;
+    if (!roomOther)
+        return true;
+    return kind == 2;
+}
+
+} // namespace
+
+// @func 0x00453A68 SpawnGroup::PickSpawner
 Spawner* SpawnGroup::PickSpawner(bool initial)
 {
-    (void)initial;
+    if (spawnerCount == 0)
+        return nullptr;
+    const int32_t start = ape::RandomInt(ape::g_gameRandom, 0, spawnerCount - 1);
+
+    // Distances are measured from the player, else from the main camera.
+    ape::Vec3 viewer{};
+    if (entity::Entity* player = g_game->players[0].character)
+        viewer = CharacterPosition(reinterpret_cast<const WorldObject*>(player));
+    else if (g_game->mainView)
+        viewer = g_game->mainView->camera.translation;
+    float minDistanceSq = settings->minPlayerDistance;
+    if (minDistanceSq > 0.0f)
+        minDistanceSq *= minDistanceSq;
+
+    // Spawners from the random start to the end, then from the first one
+    // up to the start.
+    int32_t index = 0;
+    bool wrapped = false;
+    for (Spawner* s = firstSpawner; s;) {
+        if ((index >= start) == wrapped) {
+            if (wrapped)
+                return nullptr;
+        } else if (s->flags & Spawner::kFlag_Active) {
+            bool usable = true;
+            if (int32_t(s->spawned.size()) >= s->maxAlive && s->settings->trackSpawned)
+                usable = false;
+            else if (s->spawnLimit != 0 && s->totalSpawned >= s->spawnLimit)
+                usable = false;
+            else if ((s->flags & Spawner::kFlag_OffscreenOnly) && !g_spawnManager->busy &&
+                     !IsPointInCameraView(InstancePosition(s->spawnPoint)))
+                usable = false;   // NOTE: the console tests two view planes with a margin
+            else if (!SpawnGateAllows())
+                usable = false;
+            else if (minDistanceSq > 0.0f && !initial) {
+                const ape::Vec3 p = InstancePosition(s->spawnPoint);
+                const float dx = viewer.x - p.x, dy = viewer.y - p.y, dz = viewer.z - p.z;
+                if (dx * dx + dy * dy + dz * dz < minDistanceSq)
+                    usable = false;
+            }
+            if (usable && (!s->IsCharacterSpawner() || EnemyLimitsAllow(*this, s)))
+                return s;
+        }
+        s = s->nextInGroup;
+        ++index;
+        if (!s) {
+            index = 0;
+            wrapped = true;
+            s = firstSpawner;
+        }
+    }
     return nullptr;
 }
 
