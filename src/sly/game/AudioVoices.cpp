@@ -957,7 +957,7 @@ void UpdateAudio(float dt, const ape::Matrix34& camera)
                 continue;
             ResumeCulledVoice(id);
         } else if (Backend().IsPlaying(voice->handle)) {
-            def->variantCount = std::max(def->variantCount, Backend().StreamCount(voice->handle));
+            def->variantCount = std::max(def->variantCount, Backend().SubVoiceCount(voice->handle));
         } else {
             // Finished: the voice gives up its slot.
             if (voice->countedInCategory)

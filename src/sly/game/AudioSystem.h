@@ -92,8 +92,8 @@ public:
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
     virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
-    // Number of streams a voice uses.
-    virtual int StreamCount(SoundHandle h) { (void)h; return 0; }
+    // Playback rate of the voices of a group (time scaling).
+    virtual void SetGroupPlaybackRate(int group, float rate) { (void)group; (void)rate; }
     // The three reverb slots: preset (by name) and send level.
     virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
     virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
@@ -105,6 +105,7 @@ public:
 // sends, in 'mixChanged') are applied.
 enum LibraryParamBits : uint32_t {
     kLib_Pitch      = 0x00000001,
+    kLib_Rate       = 0x00000002,
     kLib_Volume     = 0x00000004,
     kLib_Azimuth    = 0x00000008,
     kLib_Spread     = 0x00000010,
@@ -140,6 +141,7 @@ struct LibraryVoiceParams {
     int32_t azimuth = 0;        // +0x14 degrees around the listener
     int32_t spread = 0;         // +0x18 degrees (360: all around)
     int32_t pitch = 0;          // +0x1C 1/128 semitones
+    float rate = 0.0f;          // +0x20 playback rate
     int8_t registers[4] = {};   // +0x24 sound script registers
     uint32_t mixChanged = 0;    // +0x28 LibraryMixBits
     LibraryFilter filters[3];   // +0x3C
@@ -232,6 +234,9 @@ struct SoundBankDefs {
     std::map<uint32_t, MusicStateTable*> musicStates;  // +0x20 by sound name hash
     bool loaded = false;        // +0x38
     char name[0x100] = {};      // +0x39
+    // Port only: the image came from LoadFile, not the audio heap. NOTE: the
+    // console frees such images into the audio heap as well.
+    bool imageFromFile = false;
 };
 // Bank registry (0x010AFEB0; it owns the registered banks, which are
 // allocated with new), the level's default bank (0x00F65B60, name
@@ -257,6 +262,8 @@ bool LoadSoundBankFile(uint32_t bankHash, const char* name, void* data, uint32_t
 // Registers the sound bank chunk handlers (SBKF/SBKH/SBKD, SBXF/SBXH/SBXD,
 // SPMH/SPMD, SNEH/SNED, SVOH/SVOD).
 void RegisterSoundBankChunks();
+bool LoadSoundBank(uint32_t bankHash, const char* name, void* data, uint32_t size);
+SoundBankDefs* LoadSoundBankFromPath(const char* path);
 void ClearSoundBankLoadingState();
 // Default priority / time scaling of a voice group (31 groups: SFX, Music,
 // Dialog, User01..28; "Audio.DefaultGroupPriorities.*", "Audio.GroupTimeScale.*").
@@ -428,10 +435,14 @@ void StopAllSounds();
 // The music voice and its sound reference (0x010AFEA4 / 0x00F65B70).
 void SetMusicVoice(VoiceId id, SoundName* name);
 VoiceId MusicVoice();
-// Not ported (they drive the sound middleware): the playback rate of every
-// voice (0x0044D740) and a voice's low-pass cut-off in Hz (0x0044CCF8).
+// Playback rate of the time-scaled voice groups ("Audio.GroupTimeScale.*";
+// "Audio.TimeScale.OverrideValue" replaces it when enabled).
 void SetGlobalPlaybackRate(float rate);
+// A voice's low-pass cut-off in Hz (library filter 1).
 void SetVoiceLowPass(VoiceId voice, float frequency);
+void SetVoiceRate(VoiceId voice, float rate);
+// Pitch shift of a voice in 1/128 semitones.
+void SetVoicePitch(VoiceId voice, int32_t pitch);
 void StopMusic(bool release);
 
 // Per-category live voice counters (0x010B00E0).
@@ -627,6 +638,13 @@ bool IsStreamPlaying(SoundHandle h);
 // Allocation hook used by the bank loader; tracks the audio memory total.
 void* AudioAlloc(uint32_t size);
 uint32_t AudioMemoryUsed();
+
+// File callbacks of the sound library (AudioFileCallbacks.cpp): 0 on
+// success, a negative library error code otherwise.
+int AudioFileOpen(const char* path, int32_t* handle);
+int AudioFileSeek(int32_t handle, int64_t offset, int whence);
+int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead);
+int AudioFileClose(int32_t handle);
 
 // Points the VO stream root at the current voice language.
 void UpdateVoiceOverPath();

@@ -103,10 +103,6 @@ SoundCategory CategoryFromHash(uint32_t nameHash)
 // ---------------------------------------------------------------------------
 
 VoiceId MusicVoice() { return g_musicVoice; }
-// TODO(0x0044D740 SetGlobalPlaybackRate) / TODO(0x0044CCF8 SetVoiceLowPass):
-// the middleware calls are not ported.
-void SetGlobalPlaybackRate(float) {}
-void SetVoiceLowPass(VoiceId, float) {}
 
 namespace {
 std::map<uint32_t, SoundBankDefs*> g_soundBanks;              // 0x010AFEB0

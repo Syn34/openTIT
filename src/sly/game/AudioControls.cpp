@@ -1,6 +1,7 @@
 // openTIT - Audio front end: voice parameters, pausing and bus fades
 // (0x00444108, 0x0044A78C-0x0044D9C0).
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioTuning.h"
 
 #include <algorithm>
 
@@ -96,6 +97,63 @@ void SetGlobalRegister(int reg, int8_t value)
 {
     if (AudioEnabled())
         Backend().SetGlobalRegister(reg, value);
+}
+
+namespace {
+void UpdateLiveVoice(VoiceId id, const LibraryVoiceParams& params)
+{
+    if (Voice* voice = LiveVoice(id))
+        Backend().UpdateSound(voice->handle, params);
+}
+} // namespace
+
+// @func 0x0044CB18 SetVoiceRate
+void SetVoiceRate(VoiceId id, float rate)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Rate;
+    params.rate = rate;
+    UpdateLiveVoice(id, params);
+}
+
+// @func 0x0044CC08 SetVoicePitch
+void SetVoicePitch(VoiceId id, int32_t pitch)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Pitch;
+    params.pitch = pitch;
+    UpdateLiveVoice(id, params);
+}
+
+// @func 0x0044CCF8 SetVoiceLowPass
+void SetVoiceLowPass(VoiceId id, float frequency)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Mix;
+    params.mixChanged = kLibMix_Filter1;
+    params.filters[1].type = kLibFilter_LowPass;
+    params.filters[1].cutoff = frequency;
+    params.filters[1].resonance = g_audioGlobalLpfResonance;
+    UpdateLiveVoice(id, params);
+}
+
+namespace {
+float g_playbackRate = 0.0f;   // 0x00F65BE4 rate last given to the groups
+} // namespace
+
+// @func 0x0044D740 SetGlobalPlaybackRate
+void SetGlobalPlaybackRate(float rate)
+{
+    if (!AudioEnabled())
+        return;
+    if (g_audioTimeScaleEnableOverride)
+        rate = g_audioTimeScaleOverrideValue;
+    if (rate <= 0.0f || std::fabs(g_playbackRate - rate) < 1e-5f)
+        return;
+    g_playbackRate = rate;
+    for (int group = 0; group < 31; ++group)
+        if (GroupTimeScaled(group))
+            Backend().SetGroupPlaybackRate(group, rate);
 }
 
 // @func 0x0044C758 SetVoicePosition
