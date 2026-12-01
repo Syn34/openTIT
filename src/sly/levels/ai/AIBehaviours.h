@@ -10,6 +10,7 @@
 #include "sly/levels/ai/AIController.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "ape/memory/ApeTArray.h"
+#include "sly/components/Components.h"
 
 #include <array>
 #include <vector>
@@ -122,6 +123,23 @@ public:
 // FollowDist / AttackDist / Murray / Bentley).
 class PlayerAI : public AIController {
 public:
+    // Buddy states. NOTE: names from what each state does.
+    enum State : int32_t {
+        kState_Idle         = 0,    // stands; joins in when the player is threatened or a target shows up
+        kState_PlayClip     = 1,    // plays a clip given by a script ("anim" command)
+        kState_Follow       = 2,    // keeps its place next to the player
+        kState_FollowEntity = 3,    // follows an entity named by a script
+        kState_Carry        = 4,    // walks to an entity while the body is driven by root motion
+        kState_Attack       = 5,    // goes for the target
+        kState_TurnToJump   = 6,    // turns towards a nav goal across a gap
+        kState_Jump         = 7,    // jumps to the nav goal
+        kState_Walk8        = 8,    // NOTE: entered with a 1 m leash, no other code found
+        kState_GotoPos      = 9,    // walks to a point instance ("gotopos" command)
+        kState_LinkStep     = 10,   // walks to the next platform of a platform link
+        kState_PlatformLink = 11,   // crosses a platform link one platform at a time
+        kState_Alerted      = 12,   // the player is threatened: plays the alert clip
+        kState_Calm         = 13,   // threat over: plays the calm-down clip, then pops
+    };
     ~PlayerAI() override;
     void TickEntity(float dt) override;
     bool Slot24() override;
@@ -130,8 +148,9 @@ public:
     int NavFilter() override;
     // Byte +0x1A0.
     enum BuddyFlags : uint8_t {
-        kBuddy_Flag20 = 0x20,   // set by message 0x50A63D95
-        kBuddy_Flag40 = 0x40,   // set by 0x00764FA9, cleared by 0x7D2BB408
+        kBuddy_Flag20 = 0x20,   // set by message 0x50A63D95: joins in when the player is threatened
+        kBuddy_Flag40 = 0x40,   // set by 0x00764FA9, cleared by 0x7D2BB408: ignores targets
+        kBuddy_LinkReversed = 0x80,   // the platform link is crossed backwards
     };
 
     void Attach(Entity* entity) override;
@@ -140,12 +159,23 @@ public:
     void PreUpdate(float dt) override;
     void OnMessage(const entity::EntityMessage& msg) override;
     bool IsSettled() override;
+    // Script commands: "Idle", "follow", "anim" (clip in arg1), "return",
+    // follow/carry an entity (arg2 names it, value is the leash) and
+    // "gotopos" (arg2 names a point instance, value its radius, arg1 the
+    // speed "Walk" / "Run" / "Sprint") (0x00024B50).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
     const char* StateName(int s) override;
     void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
     void ChooseState() override;
     bool Think(float dt) override;
+    void EnterState() override;
+    void UpdateState(float dt) override;
     void ExitState() override;
     void OnNavGoalChanged() override;
+    // The path crosses a platform link: the platforms are woken and kept
+    // visible, the link's ends (snapped to the nav mesh) are remembered and
+    // the buddy starts crossing (0x000276C4).
+    void OnPlatformLink(const NavJumpLink* link, bool reversed) override;
 
     // Follow mode (0 and 1 lock out hits) (0x00024048).
     void SetMode(int mode);
@@ -155,21 +185,45 @@ public:
     void WarpTo(const ape::Vec3& point);
     // Re-reads the character and body components (0x0002550C).
     void RefreshComponents();
+    // Pad input of the ControlAI component of the buddy's character
+    // (0x000250A0): walk along the facing while away from the goal, run
+    // (or sprint) when far behind, press attack every fourth frame while
+    // the target is in reach.
+    void FillControlInput(components::ControlComponent::Input& input);
 
     // +0x140 place next to the player the AI manager assigns (in the
     // player's frame).
     ape::Vec3 surroundOffset{};
-    uint32_t field_150 = 0;           // +0x150
+    float carryTime = 0.0f;           // +0x150 time the character has been carrying something while attacking
     // +0x154 targets are only handed over within this distance of
     // startPosition (none when not positive).
     float field_154 = 20.0f;
-    uint32_t field_158 = 0;           // +0x158 set to 1 by Update
+    // +0x158 speed of the "gotopos" walk: 0 walk, 1 run, 2 sprint. NOTE:
+    // Update puts it back to 1 every frame (as on the console).
+    int32_t moveSpeed = 0;
     int32_t mode = 0;                 // +0x15C
-    ape::Vec3 startPosition{};        // +0x160
-    uint32_t field_170 = 0;           // +0x170
-    uint32_t field_178 = 0;           // +0x178
-    ape::Vec3 warpPoint{};            // +0x190
+    ape::Vec3 startPosition{};        // +0x160 guard point (the player's place, or the "gotopos" point)
+    const NavJumpLink* platformLink = nullptr;   // +0x170 link being crossed
+    int32_t platformStep = 0;         // +0x174 platforms of the link done (the next one is this index)
+    Entity* followEntity = nullptr;   // +0x178 entity a script told the buddy to follow
+    ape::Vec3 linkStart{};            // +0x180 start of the platform link (on the nav mesh)
+    ape::Vec3 linkEnd{};              // +0x190 end of the platform link (on the nav mesh)
     uint8_t buddyFlags = 0;           // +0x1A0
+
+private:
+    // Where to stand on a platform entity: its "Land" locator (NOTE: name of
+    // hash 0x2AF3A6AD unknown), else the top centre of its body's or its
+    // own bounds (0x00025F00).
+    static ape::Vec3 PlatformPoint(Entity* platform);
+    // The platform to make for next while crossing the link: the link end
+    // after the last platform, else the platform before platformStep (in
+    // crossing order); linkStart before the first (0x000261BC).
+    ape::Vec3 PreviousPlatformPoint() const;
+    // Platform `index` in crossing order (null past the end).
+    Entity* PlatformAt(int index) const;
+    // Requests a nav path to `point` (snapped to the nav mesh) and makes the
+    // agent's goal the home position; returns the snapped point.
+    ape::Vec3 MoveHomeTo(const ape::Vec3& point);
 };
 
 // Boss that runs state patterns per level and spawns ghosts (vtable

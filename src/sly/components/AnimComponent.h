@@ -135,9 +135,10 @@ public:
     // not know).
     bool PlayAdditiveAnim(uint32_t clip, uint32_t anim, bool loop);
 
-    // TODO(0x00298C10 AnimComponent::AttachSound): plays a sound at the
-    // owner (sound parameter block positions are not modelled yet) and keeps
-    // the voice in `sounds`.
+    // 0x00298C10: plays `sound` at the owner's position (positional flag
+    // added to `params`) and keeps the voice with `tag` in `sounds` (at
+    // most eight; a ninth only warns). Returns the voice (0 for none).
+    audio::VoiceId AttachSound(const audio::SoundName* sound, audio::SoundParams* params, uint32_t tag);
 
     uint32_t animSetName = 0;                // +0x18 "set"
     void* animTree = nullptr;                // +0x1C "tree"

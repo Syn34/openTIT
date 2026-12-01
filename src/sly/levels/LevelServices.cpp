@@ -3,6 +3,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/LevelServices.h"
+#include "sly/components/Binocucom.h"
 #include "sly/game/SunAnimation.h"
 
 #include "sly/game/SlyGame.h"
@@ -64,7 +65,11 @@ ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t na
 bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
 ape::Vec3 ObjectWorldPosition(const ape::ApeRefCounted* object) { (void)object; return ape::Vec3{}; }
 void* ObjectVarAnimController(const ape::ApeAnimScriptObjectVar* var) { (void)var; return nullptr; }
-void BinocucomSetObjectMaterial(void* binocucom, ape::ApeRefCounted* geometry, uint32_t material) { (void)binocucom; (void)geometry; (void)material; }
+void BinocucomSetObjectMaterial(void* binocucom, ape::ApeRefCounted* geometry, uint32_t material)
+{
+    if (binocucom && geometry)
+        static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->AddScanObject(geometry, material);
+}
 
 void* AnimControllerFindLayer(void* controller, int32_t layer) { (void)controller; (void)layer; return nullptr; }
 float AnimLength(const void* anim) { (void)anim; return 0.0f; }
@@ -162,7 +167,10 @@ void GadgetObjectSetFlag(WorldObject* entity, bool value) { (void)entity; (void)
 bool EntityIsGadgetTurret(const WorldObject* entity) { (void)entity; return false; }
 void TurretAddTarget(WorldObject* turret, WorldObject* target) { (void)turret; (void)target; }
 void TurretRemoveTarget(WorldObject* turret, WorldObject* target) { (void)turret; (void)target; }
-bool BinocucomIsVisible(void* binocucom) { (void)binocucom; return false; }
+bool BinocucomIsVisible(void* binocucom)
+{
+    return binocucom && static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->IsVisible();
+}
 void* CharacterAnimController(void* character) { (void)character; return nullptr; }
 void* ScriptObjectAnimController(ape::ApeAnimScriptInstance* instance, uint32_t varName) { (void)instance; (void)varName; return nullptr; }
 float AnimSpeed(const void* anim) { (void)anim; return 0.0f; }
@@ -195,7 +203,11 @@ void EntityRelease(WorldObject* entity, bool kill) { (void)entity; (void)kill; }
 
 void EntityApplyOverrideColor(WorldObject* entity, bool enabled, const ape::xml::Color8& color) { (void)entity; (void)enabled; (void)color; }
 
-void BinocucomScanObject(void* binocucom, ape::ApeRefCounted* geometry) { (void)binocucom; (void)geometry; }
+void BinocucomScanObject(void* binocucom, ape::ApeRefCounted* geometry)
+{
+    if (binocucom && geometry)
+        static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->RemoveScanObject(geometry);
+}
 void AnimSetSpeed(void* anim, float speed) { (void)anim; (void)speed; }
 bool AnimIsLooping(const void* anim) { (void)anim; return false; }
 void AnimJumpToEnd(void* anim) { (void)anim; }

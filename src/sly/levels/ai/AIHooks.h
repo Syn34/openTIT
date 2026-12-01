@@ -343,6 +343,20 @@ void EntityDamage(Entity* entity, float amount, Entity* source, int type);
 void Component24Reset(EntityComponent* component);
 // Physics body request (slot 2) flag word +0xA8: clears bit 31.
 void BodyClearRequestBit31(EntityComponent* body);
+// Sets bits of the same request flag word (bit 31: the body follows the
+// entity's transform; bit 30: a launch is pending). NOTE: names guessed.
+void BodySetRequestFlags(EntityComponent* body, uint32_t bits);
+// Gravity acting on the body: its gravity direction (+0x290) times the
+// world's gravity (0x01057358) times its gravity factor (+0xC0).
+ape::Vec3 BodyGravity(EntityComponent* body);
+// Velocity of the body (+0x250) and its replacement (0x002696E0, which
+// also keeps it at +0x2B0 and drives the Havok body over `dt`).
+ape::Vec3 BodyVelocity(EntityComponent* body);
+void BodySetVelocity(EntityComponent* body, const ape::Vec3& velocity, float dt);
+// Character state machine data of layer 0 (+0x14), word +0x30 bit 30:
+// the jump was started by the AI. NOTE: meaning inferred from the buddy's
+// jump.
+void CharacterMarkAIJump(Entity* character);
 
 // Entity type word +0xC8 bit 10. NOTE: marks a target enemies do not
 // switch away from.
@@ -362,6 +376,10 @@ bool AttackerComponentFlag(Entity* attacker, bool* hasComponent);
 // -- character component (entity virtual slot 15) ------------------------------------
 // 0x002775A8: plays a clip (blend 1.0, 0.25 s). False if it is not available.
 bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash);
+// The same without blending in (0x002775A8 with blend 0).
+bool CharacterPlayClipNoBlend(EntityComponent* character, uint32_t clipHash);
+// 0x00254814(component, 0): stops the clip of the default layer.
+void CharacterStopClip(EntityComponent* character);
 // 0x00276AD8: playback speed of animation layer `layer`.
 float CharacterLayerSpeed(EntityComponent* character, uint32_t layer);
 // 0x002988EC(component, 0): restarts the loop count of the current clip.

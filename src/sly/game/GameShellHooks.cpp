@@ -2,18 +2,27 @@
 // (see GameShellHooks.h).
 #include "sly/entity/Entity.h"
 #include "sly/game/GameShellHooks.h"
+#include "sly/components/Binocucom.h"
 
 namespace sly {
 
-bool GadgetsAllowPause() { return true; }
-void SetGadgetsPaused(bool) {}
+bool GadgetsAllowPause() { return components::BinocucomComponent::AllowPause(); }
+void SetGadgetsPaused(bool paused) { components::BinocucomComponent::SetAllPaused(paused); }
 void TravelTargetDeclined(entity::Entity*) {}
 void AiSetContextualMarker(entity::EntityComponent* controller, ape::world::ApeObj* marker)
 {
     static_cast<entity::InteractionComponent*>(controller)->SetContextualMarker(marker);
 }
-void GadgetPutAway(entity::EntityComponent*, bool, bool, bool) {}
-void GadgetSetMeterVariant(entity::EntityComponent*, bool) {}
+void GadgetPutAway(entity::EntityComponent* gadget, bool a, bool b, bool c)
+{
+    if (gadget)
+        static_cast<components::BinocucomComponent*>(gadget)->Open(a, b ? 1u : 0u, c);
+}
+void GadgetSetMeterVariant(entity::EntityComponent* gadget, bool on)
+{
+    if (gadget)
+        static_cast<components::BinocucomComponent*>(gadget)->SetMeterVariant(on);
+}
 bool AiDebugMeterSwitch() { return false; }
 int CharacterState(const entity::Entity*, uint32_t) { return 0; }
 void CameraMode1SetTarget(void*, entity::Entity*) {}

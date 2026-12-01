@@ -21,6 +21,24 @@ int SolveQuadratic(float a, float b, float c, float roots[2]);
 void LaunchVelocity(float time, ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to,
                     const ape::Vec3& gravity);
 
+// Launch at a fixed elevation angle that lands on a (possibly moving)
+// target. The flight time of each pass leads the target's position by its
+// velocity for the next pass (one pass for a resting target).
+struct LaunchAtAngleQuery {
+    ape::Vec3 from{};            // +0x00
+    ape::Vec3 to{};              // +0x10
+    ape::Vec3 targetVelocity{};  // +0x20
+    float angle = 0.0f;          // +0x30 elevation, radians
+    float maxRange = 0.0f;       // +0x34 horizontal reach (0: unlimited)
+    float gravity = 0.0f;        // +0x38 (its magnitude is used)
+    uint32_t passes = 0;         // +0x3C
+};
+// Direction of the launch (cos(angle) times the horizontal unit direction,
+// sin(angle) up; multiply by `speed` for the velocity), its speed and the
+// aimed point (clamped to the reach). False when the query has no passes or
+// the angle is vertical.
+bool LaunchAtAngle(const LaunchAtAngleQuery& query, ape::Vec3& direction, float& speed, ape::Vec3& aimPoint);
+
 // Distance fraction covered at time fraction t by a move that accelerates
 // during the first `ramp` of the time, cruises, and decelerates during the
 // last `ramp`.

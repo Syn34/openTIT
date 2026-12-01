@@ -3,6 +3,7 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/entity/GameCamera.h"
 
 #include "ape/anim/ApeAnimClip.h"
 #include "sly/anim/AnimController.h"
@@ -10,6 +11,8 @@
 #include "sly/entity/Entity.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "sly/components/Components.h"
 
 namespace sly {
 namespace components {
@@ -18,8 +21,13 @@ namespace components {
 void* LevelPhysicsWorld() { return nullptr; }
 
 
-// TODO(0x000250A0): the AI brain lives in sly/levels/ai.
-void AIBrainFillInput(void* brain, void* input) { (void)brain; (void)input; }
+// The ControlAI component of a buddy is fed by its PlayerAI (0x000250A0).
+void AIBrainFillInput(void* brain, void* input)
+{
+    auto* listener = static_cast<entity::EntityListener*>(brain);
+    if (auto* buddy = dynamic_cast<levels::ai::PlayerAI*>(listener))
+        buddy->FillControlInput(*static_cast<ControlComponent::Input*>(input));
+}
 void* FindAnimTree(uint32_t nameHash) { return anim::FindAnimTree(nameHash); }
 ape::anim::AnimClipManager* GameAnimClipManager() { return ape::anim::g_animClipManager; }
 void AnimControllerBuildLayers(anim::AnimController* controller, void* tree)
@@ -121,6 +129,10 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
     out = {};
     out.xAxis.x = out.yAxis.y = out.zAxis.z = 1.0f;
 }
+// TODO(0x007EE08C on +0x19B)
+void RigidBodySetHalf19B(void*, float) {}
+// TODO(0x001FB1C8 rigid body entity mass)
+void RigidEntitySetMass(entity::Entity*, float) {}
 // TODO(Havok rigid body +0x1FE)
 void RigidBodyClearHalf1FE(void*) {}
 // TODO(0x0057BE98 render node bounds byte +0x1C)
@@ -141,6 +153,18 @@ bool PhysicsComponentHasSupport(entity::EntityComponent*) { return false; }
 ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
 // TODO(0x0026A42C)
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
+
+// TODO(radar component 0x18, byte +0x922)
+void RadarRequestRefresh(entity::EntityComponent*) {}
+// TODO(GUI type 100 +0x10C)
+void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
+ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+entity::Entity* GameCameraEntity()
+{
+    return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;
+}
+// TODO(0x00564FF8 / 0x005A1524 render call buffer)
+void QueueObjectDraw(ape::world::ApeObj*) {}
 
 } // namespace components
 } // namespace sly

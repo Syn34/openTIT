@@ -53,9 +53,9 @@ public:
     ape::Vec3 NextSlotPosition() const;
     // The entity is held by one of the first `heldCount` slots.
     bool Holds(const entity::Entity* entity) const;
-    // Puts an entity in (0x002B9454, TODO).
+    // Puts an entity in (0x002B9454).
     bool Insert(entity::Entity* entity, const ape::Vec3& target, float glideTime, bool immediate);
-    // Takes an entity out again (0x002B99C0, TODO).
+    // Takes an entity out again (0x002B99C0).
     bool Remove(entity::Entity* entity);
 
     ape::ApeTArray<ReceptacleSlotState> slots;   // 0x18
@@ -65,6 +65,7 @@ public:
 
 private:
     bool AcceptsDef(const entity::Entity* entity) const;
+    static void MarkHeld(entity::Entity* entity, bool held);
 };
 
 } // namespace components
