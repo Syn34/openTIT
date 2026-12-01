@@ -66,6 +66,9 @@ public:
 
     // Reads the attributes shared by every kind (0x000D4E28).
     void ParseBase(ape::xml::XmlElement* elem);
+    // Slot 2: velocity of one spawned entity launched along `direction`
+    // (the base volume launches nothing; console 0x00748528).
+    virtual ape::Vec3 RandomVelocity(const ape::Vec3& direction) const;
 
     ape::Vec4 rotation;          // +0x10 base orientation (quaternion from Euler degrees)
     ape::Vec3 rotationRange;     // +0x20 random orientation range (radians)
@@ -87,9 +90,12 @@ class SpawnVolumeDefA : public SpawnVolumeDef {
 public:
     SpawnVolumeDefA();
     void Parse(ape::xml::XmlElement* elem);
+    // field_80 plus a random amount within +-field_90 per axis; the
+    // direction is not used (0x000F64C8).
+    ape::Vec3 RandomVelocity(const ape::Vec3& direction) const override;
 
-    ape::Vec3 field_80;   // +0x80 attribute 0x048ED2F9
-    ape::Vec3 field_90;   // +0x90 attribute 0xAAAFF29E
+    ape::Vec3 field_80;   // +0x80 attribute 0x048ED2F9: base velocity
+    ape::Vec3 field_90;   // +0x90 attribute 0xAAAFF29E: random velocity range per axis
 };
 
 // Spawn volume of kind 2 (vtable 0x00B13870, 0xB0 bytes). NOTE: the two
@@ -100,10 +106,14 @@ public:
     SpawnVolumeDefB();
     // 0x000D5330
     void Parse(ape::xml::XmlElement* elem);
+    // `direction` turned by random angles about the horizontal axis across
+    // it, the up axis and itself (angleRangeA +- angleRangeB per axis),
+    // times a random speed in [rangeMin, rangeMax] (0x000F6630).
+    ape::Vec3 RandomVelocity(const ape::Vec3& direction) const override;
 
-    ape::Vec3 angleRangeA;   // +0x80 radians
-    ape::Vec3 angleRangeB;   // +0x90 radians
-    float rangeMin = 1.0f;   // +0xA0 (negative values are ignored)
+    ape::Vec3 angleRangeA;   // +0x80 base launch angles (radians)
+    ape::Vec3 angleRangeB;   // +0x90 random angle range (radians)
+    float rangeMin = 1.0f;   // +0xA0 launch speed range (negative values are ignored)
     float rangeMax = 1.0f;   // +0xA4 (values below rangeMin are ignored)
 };
 
