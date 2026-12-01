@@ -301,8 +301,14 @@ public:
     bool UpdateSpeakerDialog(float dt);
     // Starts the modal box's current movie page (0x0048E6F0).
     void StartModalPage();
-    // Spawns the local players' characters at level start (0x00486854).
+    // Spawns the playable companions of the tracked goal (as paused
+    // entities) and places the local players' characters at level start
+    // (0x00486854).
     void SpawnPlayers();
+    // Readies the paused companion `slot` for the AI: its controller per the
+    // level's player record, targeting and component 0x01 switched to
+    // `enable` (0x004865EC).
+    void ConfigureCompanion(int slot, bool enable);
     // Level start of the entities the game world tracks (0x0046B9F8).
     void StartLevelEntities();
 
