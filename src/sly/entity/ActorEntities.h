@@ -15,7 +15,8 @@ namespace ape::setting { class Setting; }
 namespace sly::camera { class CameraMode; }
 namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
                          struct SoundActorB16B48InstanceDesc; struct SoundActorB17728InstanceDesc;
-                         struct SoundActorB17270InstanceDesc; }
+                         struct SoundActorB17270InstanceDesc; struct SoundActorB16DB0InstanceDesc;
+                         struct TriggerVolume; }
 namespace sly::hud { class HudObject; }
 namespace ape { class ApeAnimScriptInstance; class ApeAnimScriptFloatVar; }
 
@@ -766,10 +767,13 @@ public:
     uint8_t flags240 = 0;          // 0x240
 };
 
-// Sound actor with six phantom-tracked entities (vtable 0x00B16DB0;
-// destructor 0x00754B74).
+// Sound actor with up to six damage trigger volumes that move with it
+// (vtable 0x00B16DB0; destructor 0x00754B74).
 class SoundActorB16DB0 : public SoundActor {
 public:
+    // The placement's settings and, for every volume with a size, a damage
+    // trigger named "<name>_trgNN" (0x001C5A80).
+    explicit SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& desc);
     // @func 0x00754B74 SoundActorB16DB0::~SoundActorB16DB0
     // @func 0x00754BB4 SoundActorB16DB0::~SoundActorB16DB0 (deleting)
     // @func 0x00754D48 SoundActorB16DB0::~SoundActorB16DB0 (thunk, +0x17C)
@@ -778,6 +782,11 @@ public:
     // @func 0x00754C20 SoundActorB16DB0::~SoundActorB16DB0 (deleting thunk, +0x180)
     ~SoundActorB16DB0() override = default;
     bool Release(bool kill) override;
+    // Slot 4: first-update lookups (spline variable, attached entity), the
+    // volumes that follow a bone or object, then the occupancy update.
+    bool Update(float dt) override;
+    // Slot 21: also moves every trigger whose definition volume follows the actor.
+    void SetTransform(const ape::Matrix34& m) override;
     // Both wait while something occupies the actor, depending on flag bit 29.
     bool AdvanceTo2(float elapsed, float duration) override;
     bool AdvanceTo5(float elapsed, float duration) override;
@@ -785,18 +794,34 @@ public:
     // past the definition's delay, or (flag bit 26) in state 6.
     bool PostUpdate(float dt) override;
     bool IsOccupied() const;
-    static constexpr uint32_t kOccupancy_Bit26 = 1u << 26;
-    static constexpr uint32_t kOccupancy_Bit29 = 1u << 29;
+    // World transform of trigger volume `index` (its attach point, offset
+    // and orientation from the definition's volume).
+    ape::Matrix34 VolumeTransform(int index) const;
+    // Sets kOccupancy_Bit29 when a player stands within the second range.
+    void UpdatePlayerRange();
+    // Players near the actor drive bits 28/29 and the script states (0x001C7348).
+    void UpdateOccupancy();
 
-    struct Tracked {
-        void* phantom = nullptr;   // +0x00 Havok phantom
-        Entity* entity = nullptr;  // +0x04
-        uint8_t pad[0x0C];
+    static constexpr uint32_t kOccupancy_Bit26 = 1u << 26;
+    static constexpr uint32_t kOccupancy_LookupPending = 1u << 27;
+    static constexpr uint32_t kOccupancy_Bit28 = 1u << 28;
+    static constexpr uint32_t kOccupancy_Bit29 = 1u << 29;
+    static constexpr uint32_t kOccupancy_AttachedLookedUp = 1u << 30;
+
+    struct Tracked {               // 0x14-byte records
+        objects::TriggerVolume* phantom = nullptr;   // +0x00
+        Entity* entity = nullptr;  // +0x04 the damage trigger
+        ape::world::ApeObj* attachObject = nullptr;  // +0x08 object the volume sits on
+        int32_t attachBone = -1;   // +0x0C bone the volume sits on
+        bool followAttach = false; // +0x10 moved every update (volume +0x45)
     };
-    Entity* attached = nullptr;    // 0x22C
-    uint32_t field_234 = 0;        // 0x234
-    float holdTime = 0.0f;         // 0x240
-    uint32_t occupancyFlags = 0;   // 0x244 bit 29 (see the timers). NOTE: meaning unknown
+    Entity* attached = nullptr;    // 0x22C counted; looked up by name on the first update
+    uint32_t attachedName = 0;     // 0x230 (placement +0x114)
+    void* spline = nullptr;        // 0x234 NOTE: spline object (script variable type 0xD or level spline)
+    uint32_t splineName = 0;       // 0x238 (placement +0x110)
+    float rangeSqA = -1.0f;        // 0x23C squared player range (bit 28), -1 for none
+    float holdTime = -1.0f;        // 0x240 squared player range (bit 29), -1 for none
+    uint32_t occupancyFlags = 0;   // 0x244
     Tracked tracked[6];            // 0x248
 };
 
@@ -816,6 +841,7 @@ public:
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then its own (0x001C463C).
     explicit SoundActorB16DB0Def(const struct SoundActorB16DB0DefDesc& desc);
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C6528)
     ~SoundActorB16DB0Def() override;
     ape::Vec3 angles{};            // 0x190 attribute 0x3C6AE50B (degrees in the file)
     float field_1A0 = 0.0f;        // 0x1A0 attribute 0x7D873487 (not negative)
@@ -834,10 +860,12 @@ public:
     Volume volumes[kVolumeCount];  // 0x1C0
 };
 
-// Like SoundActorB16DB0 with the records at +0x22C (vtable 0x00B17008;
-// destructor 0x00754E18).
+// Sound actor with up to six wind trigger volumes that move with it
+// (vtable 0x00B17008; destructor 0x00754E18).
 class SoundActorB17008 : public SoundActor {
 public:
+    // The attach points and wind triggers of the definition's volumes (0x001C8DB8).
+    explicit SoundActorB17008(const objects::SoundActorInstanceDesc& desc);
     // @func 0x00754E18 SoundActorB17008::~SoundActorB17008
     // @func 0x00754E58 SoundActorB17008::~SoundActorB17008 (deleting)
     // @func 0x00754FEC SoundActorB17008::~SoundActorB17008 (thunk, +0x17C)
@@ -846,15 +874,23 @@ public:
     // @func 0x00754EC4 SoundActorB17008::~SoundActorB17008 (deleting thunk, +0x180)
     ~SoundActorB17008() override = default;
     bool Release(bool kill) override;
+    // Slot 4: the volumes follow their attach points while the actor moves
+    // with its world object.
+    bool Update(float dt) override;
+    // Slot 21: also moves every trigger whose volume follows the actor.
+    void SetTransform(const ape::Matrix34& m) override;
     bool AdvanceTo2(float elapsed, float duration) override;
     bool AdvanceTo5(float elapsed, float duration) override;
     // Slot 5: the tracked triggers report while the actor is in state 4.
     bool PostUpdate(float dt) override;
+    // World transform of trigger volume `index`.
+    ape::Matrix34 VolumeTransform(int index) const;
 
     struct Tracked {               // 0x10-byte records
-        void* phantom = nullptr;   // +0x00 Havok phantom
-        Entity* entity = nullptr;  // +0x04
-        uint8_t pad[0x08];
+        objects::TriggerVolume* phantom = nullptr;   // +0x00
+        Entity* entity = nullptr;  // +0x04 the wind trigger
+        ape::world::ApeObj* attachObject = nullptr;  // +0x08
+        int32_t attachBone = -1;   // +0x0C
     };
     Tracked tracked[6];            // 0x22C
 };

@@ -18,6 +18,7 @@ struct IffReader;
 }
 
 namespace agl { class AglRenderTarget; }
+namespace ape { class ApeSpline; struct SplinePoint; }
 
 namespace ape::world {
 
@@ -221,7 +222,7 @@ public:
     Vec3 m_color = {1.0f, 1.0f, 1.0f, 0.0f}; // 0x160
     // The scene set-up treats 0 as ambient, 1 as directional and 2 as the
     // lights that span the light grid (local lights); 3 without definition.
-    int32_t m_lightType = 0;              // 0x170
+    int32_t m_lightType = 3;              // 0x170
     uint32_t m_lightModel = 1;            // 0x174
     float m_intensity = 1.0f;             // 0x178 (the definition's value squared)
     uint8_t m_priority = 0x7F;            // 0x17C
@@ -277,7 +278,16 @@ public:
 class ApeSplineInstance : public ApeObj {
 public:
     static constexpr uint32_t kInstanceType = kObjType_SplineInstance;
-    ApeSplineInstance() : ApeObj(kInstanceType) {}
+    // Takes a record of the spline property table.
+    ApeSplineInstance();
+    ~ApeSplineInstance() override;
+    // Pushes the bounds to the render node and refreshes the property record.
+    void OnBoundsChanged() override;
+    // Copies the instance's state into its property record (0x005A782C).
+    void SyncProperty();
+    // Sets the kind of the spline in its property record.
+    void SetKind(uint8_t kind);
+    ApeObj* Clone(uint32_t flags) override;
     void Release() override;
     // A moved spline only needs its bounds pushed again.
     // @func 0x005A77F0 ApeSplineInstance::OnWorldTransformUpdated
@@ -309,10 +319,19 @@ public:
 
 // One record of the spline property table (0x0119458C, 0x60 bytes each).
 // NOTE: only the two bytes read by the spline queries are named.
+// It mirrors the instance for code that walks all splines without touching
+// the instances: world transform and bounds, the spline and its points.
 struct ApeSplineProperty {
-    uint8_t field_00[0x5E];
-    uint8_t kind;           // 0x5E
-    uint8_t flags;          // 0x5F
+    Matrix34 world;                     // 0x00 the owner's world transform
+    Sphere bounds;                      // 0x40 the owner's world bounds
+    const ApeSpline* spline = nullptr;  // 0x50 the definition's spline
+    const SplinePoint* points = nullptr;  // 0x54
+    class ApeSplineInstance* owner = nullptr; // 0x58 instance whose m_propertyIndex points here
+    uint16_t pointCount = 0;            // 0x5C
+    uint8_t kind = 0;                   // 0x5E
+    // 0x5F bit 7: the spline is visible (with its parents); bit 6 NOTE:
+    // meaning unknown, makes a spline under a hidden spline count as visible.
+    uint8_t flags = 0;
 };
 // The table (filled by the level loader, not ported).
 ApeTArray<ApeSplineProperty>& GetSplinePropertyTable();
@@ -329,6 +348,8 @@ ApeSplineInstance* FindClosestSpline(const Vec3& point, float* outParam, float* 
 ApeGeomInstance* CreateGeomInstance(ApeDef* def, bool cloneDef);
 ApeCameraInstance* CreateCameraInstance(ApeDef* def);
 ApePointInstance* CreatePointInstance(ApeDef* def);
+ApeSplineInstance* CreateSplineInstance(ApeDef* def);
+ApeLightInstance* CreateLightInstance(ApeDef* def);
 // Registers the procedural animations of a root object's hierarchy.
 void RegisterProcAnims(ApeObj* root);
 

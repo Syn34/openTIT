@@ -15,6 +15,9 @@
 
 namespace ape::input { class ApeInputDevice; }
 
+namespace agl { class AglEmitProperties; }
+namespace ape::world { class ApeObj; }
+
 namespace ape {
 
 using input::ApeInputDevice;
@@ -119,6 +122,10 @@ private:
 class ApeAnimScriptEnableObjectCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptEnableObjectCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
+    // Switches the emission of `object`'s particle emitter (and of its
+    // children's with the flag).
+    void Apply(ApeRefCounted* object, bool enabled) const;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -132,6 +139,9 @@ private:
 class ApeAnimScriptObjectRateCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptObjectRateCommand() override;
+    // Sets the emission rate of the object's particle emitter (children's
+    // too with the flag), from the float variable when one is named.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -147,6 +157,9 @@ private:
 class ApeAnimScriptSetDeflectorCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptSetDeflectorCommand() override;
+    // Gives an emitter's particles a single horizontal collision plane
+    // `PlaneDist` above the emitter (with the given bounce).
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -177,6 +190,9 @@ public:
     explicit ApeAnimScriptSetColorCommand(xml::XmlElement* element);
     ~ApeAnimScriptSetColorCommand() override;
     xml::XmlElement* CreateDebugElement() const override;
+    // Refreshes the command's colour from the channel variables that are
+    // set, then writes it into `color` (or adds it, with "add").
+    void ApplyColor(ApeAnimScriptInstance* instance, uint8_t color[4]);
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
 private:
@@ -191,6 +207,9 @@ private:
 class ApeAnimScriptEnableProcAnimCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptEnableProcAnimCommand() override;
+    // Restarts (ResetTime) and pauses or resumes ("enable") the object's
+    // procedural animation.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -236,6 +255,9 @@ public:
     explicit ApeAnimScriptInterpScaleCommand(xml::XmlElement* element);
     ~ApeAnimScriptInterpScaleCommand() override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
+    // Scales the geometry instance of an object variable from `From` to
+    // `To` over the duration, by the time spent in the current state.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
 
 private:
     uint32_t m_object = 0;
@@ -251,6 +273,9 @@ private:
 class ApeAnimScriptCreateProcAnimCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptCreateProcAnimCommand() override;
+    // Rebuilds the procedural animations of the object's hierarchy and sets
+    // their paused flag to the command's flag.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -367,6 +392,15 @@ struct AnimScriptObjectHooks {
     void (*setObjectScale)(ApeRefCounted* object, const Vec3& scale, bool recurse) = nullptr;
     // Scale of a GUI object (its virtual SetScale).
     void (*setGuiScale)(void* guiObject, const Vec3& scale) = nullptr;
+    // The world object behind an object operand (null for others).
+    world::ApeObj* (*asWorldObject)(ApeRefCounted* object) = nullptr;
+    // Hierarchy of a world object: first child / next sibling (ApeObj
+    // +0x110 / +0x10C), not counted.
+    ApeRefCounted* (*firstChild)(ApeRefCounted* object) = nullptr;
+    ApeRefCounted* (*nextSibling)(ApeRefCounted* object) = nullptr;
+    // Particle emitter properties of an emitter instance (ApeObj type 10:
+    // its definition's particle definition, +0xD0 -> +0x70), else null.
+    agl::AglEmitProperties* (*emitterProperties)(ApeRefCounted* object) = nullptr;
     // Pad Rumble uses when its controller operand is not a controller
     // variable (the console global 0x00F65FF8; its writer was not found).
     ApeInputDevice* defaultRumbleDevice = nullptr;

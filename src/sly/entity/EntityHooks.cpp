@@ -174,8 +174,7 @@ void LoadDefsE452FC60(ape::xml::XmlElement*, ape::xml::XmlElement*, uint8_t) {}
 // @func 0x002AF5F0 LoadDefs1F7B9E20
 void LoadDefs1F7B9E20(ape::xml::XmlElement*, ape::xml::XmlElement*, uint8_t) {}
 // LoadShootingDefs (0x002C9D0C) lives in sly/components/CombatDefs.cpp.
-// TODO(0x000D5C00 LoadSpawnDefs)
-void LoadSpawnDefs(ape::xml::XmlElement*, ape::xml::XmlElement*) {}
+// LoadSpawnDefs (0x000D5C00) lives in SpawnDefs.cpp.
 
 
 // TODO(0x00443CE0)
