@@ -12,6 +12,10 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityInterfaces.h"
 
+#include <vector>
+
+namespace sly { struct TextField; }
+
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeAnimScriptState; }
 namespace ape::xml { class XmlElement; }
 namespace sly::objects { struct ScriptedInstanceDesc; }
@@ -109,6 +113,10 @@ public:
     // Selects the script the entity runs (any library); 0 clears it
     // (0x000E13D0).
     void SetScript(uint32_t scriptHash);
+    // Runs the entity's script with the placement values (state bit 18) and
+    // the given text fields bound, removed when finished with state bit 31,
+    // in state 0x04B8CC42 (the "EntityMessage" script command) (0x000E1288).
+    void ShowMessages(const std::vector<TextField>& texts, ape::ApeAnimScriptInstance* caller);
 
     ape::ApeAnimScriptInstance* animScript = nullptr;   // 0x164 (returned by slot 68)
     ape::ApeAnimScript* script = nullptr;               // 0x168
