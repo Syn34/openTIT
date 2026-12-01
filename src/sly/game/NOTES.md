@@ -313,9 +313,15 @@
   reader's debug strings), music state tables, `LoadSoundBankFile` 0x00446EE4, `FreeSoundBank`
   0x00449244. The "global banks" list was the registry itself. `AudioTuning.*`: "Audio.*" tunings.
 * The "bus fades" of AudioControls (0x010AF09C..) are really the three multistate music
-  registers (music start 0x0044A3D4 resets them from the music state table). Still TODO: music
-  update 0x0044A970, music start 0x0044A3D4, level audio resets 0x004495D8/0x0044A0C0, audio
-  system start-up 0x00448C10, 0x0044C888/0x0044C9D0 (library sub-voice queries, caller 0x003D75A8).
+  registers (`MusicRegisters()`). `AudioMusic.cpp`: music start 0x0044A3D4, music update
+  0x0044A970 (sneak level rises while the player is a character, excite while the AI manager is
+  alerted; "Audio.MultistateMusic.*" thresholds), level reset 0x0044A0C0 / shutdown 0x004495D8,
+  audio system start 0x00448C10 / stop 0x00449A98 (nothing calls them yet).
+  `AudioFileCallbacks.cpp`: the library's file callbacks on plat::File (0x0044C10C..0x0044C374).
+  Voice rate/pitch/low-pass 0x0044CB18/0x0044CC08/0x0044CCF8, group playback rate 0x0044D740.
+  Still TODO: 0x0044C888/0x0044C9D0 (library sub-voice queries, caller 0x003D75A8), the FIOS
+  stream callbacks 0x0044FF68..0x00450670, Havok phantom resize 0x0044DD50, the empty
+  0x0044BCDC / 0x0044D9DC (called from SlyGame::Begin and the level unload).
 * Spawner::SpawnOne 0x00452058 is still open (4.8 KB, setting reads through property
   descriptors). Descriptor map (value pointer = base + 0x10, stride 0x18, order of
   SpawnerSettingDef::InitParams): SpawnObjName 0x010AAFF8 .. IsSpawnField 0x010AB0E8,
