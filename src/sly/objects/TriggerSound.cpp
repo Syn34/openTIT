@@ -5,6 +5,7 @@
 #include "sly/objects/TriggerTypes.h"
 
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioTuning.h"
 
 #include "ape/math/ApeBounds.h"
 #include "ape/xml/ApeXml.h"
@@ -21,9 +22,10 @@ constexpr float kFadeEpsilon = 1e-5f;
 constexpr uint32_t kPolledVolumeFilter = 0x1A;
 } // namespace
 
+// The flag (0x010B09E4) is the "Audio.Optimization.DisableAllSoundTriggerLogic" tuning.
 bool IsAudioDisabled()
 {
-    return false;   // NOTE: console flag 0x010B09E4, set when the audio start-up fails
+    return audio::g_audioDisableAllSoundTriggerLogic;
 }
 
 // ===========================================================================
@@ -305,6 +307,12 @@ void AmbientSoundTrigger::ComputeSoundParams(ape::Vec3& position, float& volume,
     volume = std::min(std::max(volume, 0.0f), 1.0f);
 }
 
+// @func 0x00211DF0 AmbientSoundTrigger::AttenuationAt
+float AmbientSoundTrigger::AttenuationAt(const ape::Vec3& /*point*/) const
+{
+    return m_falloff;
+}
+
 // @func 0x002112C8 AmbientSoundTrigger::Update
 bool AmbientSoundTrigger::Update(float dt)
 {
@@ -313,9 +321,8 @@ bool AmbientSoundTrigger::Update(float dt)
     if (audio::SoundNameHasDef(SoundDef()->soundName) && audio::IsVoiceValid(m_voice)) {
         ape::Vec3 position = GetListenerPosition();
         float volume, spread;
-        // NOTE: the spread angle is not passed on by the voice hooks yet.
         ComputeSoundParams(position, volume, spread);
-        SetVoice3D(m_voice, position, volume);
+        SetVoice3D(m_voice, position, volume, spread);
     }
     if (!IsPolled()) {
         return TriggerBase::Update(dt);
@@ -335,7 +342,7 @@ void AmbientSoundTrigger::OnEnter(Entity* entity)
         float volume, spread;
         ComputeSoundParams(position, volume, spread);
         if (!g_audioOptimizationDisableVolumetricSounds.Get())
-            m_voice = PlaySound3D(SoundDef()->soundName, position, volume, m_bus);
+            m_voice = PlaySound3D(SoundDef()->soundName, position, volume, m_soundVolume, this);
     }
     if (!IsPolled())
         TriggerBase::OnEnter(entity);
@@ -496,6 +503,13 @@ float SoundZoneTrigger::ComputeFadeWeight(const ape::Vec3& listener) const
     else
         scaled = std::pow(fraction, curve);
     return 1.0f - scaled;
+}
+
+float SoundZoneTrigger::Exclusion(const ape::Vec3& point) const
+{
+    if (!m_fades || !IsPolled())
+        return IsInside(point) ? 0.0f : 1.0f;
+    return 1.0f - ComputeFadeWeight(point);
 }
 
 namespace {

@@ -1,4 +1,5 @@
 // openTIT - Stubs for GameEntityHooks.h.
+#include "sly/game/AudioVoices.h"
 #include "sly/entity/GameEntityHooks.h"
 
 #include "sly/components/DeferredReleases.h"
@@ -38,13 +39,13 @@ int TriggerOccupantCount(const Entity* trigger)
 int EntityGetState(const Entity* entity, int layer) { (void)entity; (void)layer; return 0; }
 uint8_t* EntityStateData(Entity* entity, int layer) { (void)entity; (void)layer; return nullptr; }
 
-audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* position, const void* attachment)
+audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* position, const float* volume)
 {
-    (void)sound; (void)position; (void)attachment;
-    return 0;
+    const float at[3] = { position ? position->x : 0.0f, position ? position->y : 0.0f,
+                          position ? position->z : 0.0f };
+    return audio::PlaySound(sound, position ? at : nullptr, volume, 0, false, 0, nullptr,
+                            nullptr, nullptr, nullptr);
 }
-void ReleaseVoiceLoop(audio::VoiceId voice) { (void)voice; }
-bool GetVoiceParams(audio::VoiceId voice, audio::SoundParams& out) { (void)voice; (void)out; return false; }
 
 void DequeueEntityTransformCallback(Entity* entity) { (void)entity; }
 void HavokFree(void* data, uint32_t bytes) { (void)data; (void)bytes; }

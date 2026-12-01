@@ -77,14 +77,10 @@ int TriggerOccupantCount(const Entity* trigger);
 // State data of a layer (state machine +0x14), null without any.
 uint8_t* EntityStateData(Entity* entity, int layer);
 
-// Starts a sound at a position or attached to an object (0x0044C474 with the
-// remaining parameters zero); returns the voice (0 when nothing played).
-audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* position, const void* attachment);
-// Lets a looping voice finish its current loop (0x00443A78 with 1).
-void ReleaseVoiceLoop(audio::VoiceId voice);
-// Copies the request parameters of a playing voice; false when the voice has
-// no request any more (0x00443CE0).
-bool GetVoiceParams(audio::VoiceId voice, audio::SoundParams& out);
+// Starts a sound at a position (3D) or, without one, as a 2D sound at
+// `volume` (0x0044C474 with the remaining parameters zero); returns the
+// voice (0 when nothing played).
+audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* position, const float* volume);
 
 // Takes the entity's transform callback (0x000DD778) off the game world's
 // phase-0 callback list again (0x0046B7A4).

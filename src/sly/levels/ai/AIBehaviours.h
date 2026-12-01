@@ -790,6 +790,11 @@ public:
     // the only phase object, Paradox's health drops to a third and state 4
     // begins (0x0005DBA0).
     void StartPhaseThree();
+    // Phase 2: the player's body stops, the five objects named by the arena
+    // script's variables 0xF9E58103, 0x65A11202, 0xD15CA301, 0xB6B2CE06 and
+    // 0x226E5F05 become the phase objects, Paradox's health drops to two
+    // thirds and state 0 begins (0x0005E178).
+    void StartPhaseTwo();
     // The next of the four clash animation pairs (one to three steps on,
     // drawn at random): the player plays its half, Paradox the other
     // (0x0005BFD0).
@@ -799,6 +804,16 @@ public:
     // player play together; state 3 returns to 2 and state 1 to 0
     // (0x0005FAF8).
     void ChooseState() override;
+    // Takes the fight camera off the player (when attached there) and
+    // replaces the phase camera with a fixed camera at the current view
+    // (0x0005FE40).
+    void FreezeCamera();
+    // Once a phase cut scene is pending (field_200): shows the HUD bar of
+    // field_1D4 again (when field_1FF asked for it), takes the fight camera
+    // off the player, gives the player character back (costumes on, inactive,
+    // script state 0xBC1BA9E7, body stopped), stops the phase's sequence and
+    // clears the game's boss flag (0x0005E6A4).
+    void FinishPhaseSequence();
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138

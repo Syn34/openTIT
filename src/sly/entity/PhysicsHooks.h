@@ -13,6 +13,10 @@ namespace sly {
 namespace entity {
 
 struct ActorPartDesc;
+// A fresh collision group of the level physics world: the group filter's
+// counter (game world +0x1281D4, world +0x04, filter +0x74, counter +0x30)
+// is advanced and returned.
+uint32_t PhysicsWorldNewCollisionGroup();
 // The Havok rigid body of an actor definition's part (inline in the actor
 // definition constructor 0x000C79C0): construction info from the part's named
 // body in the level's physics data (0x0034654C on the game world's physics

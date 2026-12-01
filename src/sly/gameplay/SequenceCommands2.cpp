@@ -952,10 +952,9 @@ SeqPlaySoundCommand::~SeqPlaySoundCommand()
 void SeqPlaySoundCommand::Execute()
 {
     audio::SoundParams params;
-    const float volume = 1.0f;
-    std::memcpy(&params.field_20, &volume, sizeof(volume));
-    params.field_30 = m_param74;
-    params.field_34 = m_param78;
+    params.volume = 1.0f;
+    params.exclusiveGroup = m_param74;
+    params.exclusivePriority = static_cast<int32_t>(m_param78);
 
     if (m_emitter != nullptr) {
         m_emitter->Play();

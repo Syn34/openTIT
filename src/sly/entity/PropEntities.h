@@ -221,6 +221,14 @@ public:
     ~AlterEgoEntity() override;
     // Sends an event to both anim scripts (0x0017A178).
     void SendScriptEvent(uint32_t event);
+    // Replace the anim script in +0x1A0 / +0x1A4 with the director script
+    // `scriptName` of the default library (none when it does not exist); the
+    // scripts stay when they finish (0x00177078 / 0x001771DC).
+    void PlayScript1A0(uint32_t scriptName);
+    void PlayScript1A4(uint32_t scriptName);
+    // Whether the script of the running instance `script` handles the
+    // event `eventName` (0x0017A2C8).
+    bool ScriptHasEvent(uint32_t eventName, const void* script) const;
     bool Release(bool kill) override;                 // slot 10
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
     // Slot 99: 1 puts the body into the world, 4 takes it out (0x0017734C).
@@ -709,6 +717,38 @@ public:
     // Child object of the figure's model whose model is `modelName` (+0x624),
     // or null (0x00185C9C).
     ape::world::ApeObj* FindModelPart() const;
+
+    // A path the player draws with the figure (0x54-byte records listed at
+    // +0x678). NOTE: the record's role is read from the figure's draw-mode
+    // update (0x0018A570, not ported).
+    struct Trail {
+        ape::ApeTArray<ape::Vec3> points{16, nullptr, true};   // +0x00
+        ape::ApeTArray<ape::Vec3> field_14{16, nullptr, true}; // +0x14
+        float holdTime = 0.0f;               // +0x28 counts down in kTrail_Holding
+        uint32_t field_2C = 0;               // +0x2C cleared with every step
+        float field_30 = 0.0f;               // +0x30 cleared with every step
+        int32_t state = 0;                   // +0x34 TrailState
+        uint32_t stepsLeft = 0;              // +0x38
+        uint32_t step = 0;                   // +0x3C
+        bool blink = false;                  // +0x44 toggled every frame in kTrail_Holding
+        float pulseTime = 0.0f;              // +0x48
+        int32_t pulseFrame = 0;              // +0x4C 0-3-0 over 1.2 seconds
+        float elapsed = 0.0f;                // +0x50 time in kTrail_Growing
+
+        enum TrailState : int32_t {
+            kTrail_Growing = 1, kTrail_Stepping = 2, kTrail_Holding = 3, kTrail_Stepping4 = 4, kTrail_Done = 5,
+        };
+        // The last point follows `position`; a new one starts when it is more
+        // than a unit from the one before, and points that sit on their
+        // predecessor are dropped (0x0017FCE8).
+        void AddPoint(const ape::Vec3& position);
+        // Steps and timers of the trail, and the pulse frame (0x0017FF98).
+        void Update(float dt);
+        // The first segment that crosses a later one (in the horizontal
+        // plane) becomes the step (and steps left); false when the path does
+        // not cross itself (0x00182B68).
+        bool FindCrossing();
+    };
 
     TargetableB* held = nullptr;             // 0x520
     ape::world::ApeObj* model = nullptr;     // 0x52C

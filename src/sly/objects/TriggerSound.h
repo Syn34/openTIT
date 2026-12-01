@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace sly { namespace audio { struct SoundName; } }
+namespace sly { namespace audio { struct SoundName; class AudioBus; } }
 
 namespace sly {
 namespace objects {
@@ -32,6 +32,9 @@ public:
     void SetupShape();
 
     bool IsPolled() const { return m_shapeKind == kVolumeShape_Box || m_shapeKind == kVolumeShape_Sphere; }
+    // Squared radius of a sphere volume (the audio code uses it to pick the
+    // smallest volume around a sound).
+    float RadiusSq() const { return m_radiusSq; }
 
 protected:
     // One polling step shared by the audio triggers.
@@ -75,6 +78,10 @@ public:
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
     bool IsDebugDisplayed() const override;
+    // Slot 80: falloff fraction of the sound (0 inside the inner volume, 1 at
+    // the edge of the falloff); the audio code uses it instead of the
+    // sound's distance model. Computed by the last parameter update.
+    virtual float AttenuationAt(const ape::Vec3& point) const;
 
 private:
     AmbientSoundTriggerDef* SoundDef() const { return static_cast<AmbientSoundTriggerDef*>(def); }
@@ -93,7 +100,8 @@ private:
     ape::Vec3 m_falloffMax{};             // 0x230 box: falloff distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: falloff distance past m_innerMin (negative)
     float m_falloff = 0.0f;               // 0x260 0 inside, 1 at the edge of the falloff
-    uint32_t m_bus = 0;                   // 0x264
+    // Sound volume the sound plays in. NOTE: set by the shape set-up (not ported).
+    audio::AudioBus* m_soundVolume = nullptr; // 0x264
 };
 
 EntityDef* CreateAmbientSoundTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
@@ -136,6 +144,11 @@ public:
     void OnExit(Entity* entity) override;
     bool IsDebugDisplayed() const override;
     bool IsInside(const ape::Vec3& point) const override;
+    // Current zone weight (0..1); sounds inside the volume are scaled by it.
+    float Weight() const { return m_weight; }
+    // How far outside the volume a point is for the audio occlusion: 0 or 1
+    // for hard-edged volumes, 1 - fade weight for fading boxes and spheres.
+    float Exclusion(const ape::Vec3& point) const;
 
 private:
     SoundZoneTriggerDef* ZoneDef() const { return static_cast<SoundZoneTriggerDef*>(def); }
@@ -163,7 +176,8 @@ private:
 EntityDef* CreateSoundZoneTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent);
 
-// Whether the sound system was started without audio (0x010B09E4).
+// "Audio.Optimization.DisableAllSoundTriggerLogic" (0x010B09E4): sound
+// triggers are not spawned.
 bool IsAudioDisabled();
 
 } // namespace objects

@@ -4,6 +4,9 @@
 // system is ported and can be called directly.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
+#include "sly/entity/Character.h"
+
+#include "sly/game/AudioVoices.h"
 
 #include "sly/game/AudioSystem.h"
 #include "sly/game/SlyGame.h"
@@ -149,11 +152,9 @@ void PostTriggerEvent(TriggerEventKind kind, Entity* trigger, uint8_t playerInde
 int GetPlayerCount() { return g_game ? g_game->localPlayerCount : 1; }
 
 // --- characters, jobs, world lookups ----------------------------------------
-// TODO(0x00129894)
 bool IsCharacterDisguised(const Entity* character)
 {
-    (void)character;
-    return false;
+    return static_cast<const entity::Character*>(character)->IsDisguised();
 }
 void* FindSplineDef(uint32_t nameHash)
 {
@@ -172,22 +173,17 @@ audio::SoundName* FindSoundName(uint32_t soundHash, uint32_t bankHash)
     return audio::CreateSoundName(soundHash, bankHash);
 }
 
-// TODO(0x0044C474)
 uint32_t PlaySound3D(audio::SoundName* sound, const ape::Vec3& position, float volume,
-                     uint32_t bus)
+                     audio::AudioBus* soundVolume, Entity* attenuator)
 {
-    (void)sound;
-    (void)position;
-    (void)volume;
-    (void)bus;
-    return 0;
+    const float at[3] = { position.x, position.y, position.z };
+    return audio::PlaySound(sound, at, &volume, 0, false, 0, soundVolume,
+                            audio::EntityAudioBus(attenuator), nullptr, nullptr);
 }
-// TODO(0x0044C758)
-void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume)
+void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume, float spread)
 {
-    (void)voice;
-    (void)position;
-    (void)volume;
+    const float at[3] = { position.x, position.y, position.z };
+    audio::SetVoicePosition(voice, at, volume, static_cast<int32_t>(spread));
 }
 ape::Vec3 GetListenerPosition() { return ape::world::kWorldZero; }
 Entity* GetPlayerEntity() { return nullptr; }

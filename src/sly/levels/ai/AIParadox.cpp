@@ -1,6 +1,8 @@
 // openTIT - Paradox boss behaviour (vtable 0x00B0EC30), partial.
 #include "sly/levels/ai/AIBehaviours.h"
 #include "sly/camera/CameraModes.h"
+#include "sly/camera/CameraHooks.h"
+#include "agl/AglRenderTarget.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/SlyGame.h"
@@ -13,6 +15,7 @@
 #include "sly/gameplay/Sequencer.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/Character.h"
 #include <cmath>
 
 namespace sly {
@@ -170,6 +173,28 @@ void ParadoxAI::Attach(Entity* attached)
     EnterState();
 }
 
+// @func 0x0005E178 ParadoxAI::StartPhaseTwo
+void ParadoxAI::StartPhaseTwo()
+{
+    phase = 2;
+    phaseObjectCount = 0;
+    Entity* player = PlayerCharacter();
+    BodySync(player->GetComponent00());
+    if (arena) {
+        static constexpr uint32_t kObjectVars[5] = {0xF9E58103u, 0x65A11202u, 0xD15CA301u, 0xB6B2CE06u,
+                                                    0x226E5F05u};
+        auto* script = static_cast<ape::ApeAnimScriptInstance*>(arena->GetAnimScript());
+        for (uint32_t name : kObjectVars) {
+            auto* var = static_cast<ape::ApeAnimScriptObjectVar*>(script->FindVar(name));
+            phaseObjects[phaseObjectCount++] = var ? var->GetObject() : nullptr;
+        }
+    }
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * 0.666f;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+    SetState(0);
+}
+
 // @func 0x0005DBA0 ParadoxAI::StartPhaseThree
 void ParadoxAI::StartPhaseThree()
 {
@@ -200,6 +225,23 @@ void ParadoxAI::PlayClashPair()
         currentClip = clip;
 }
 
+namespace {
+// Cut scene of phases 1-16 (0x00AC034C); the debug tuning picks a test
+// sequence instead. NOTE: the sequence names are not in the binary, and the
+// console indexes the table with any phase.
+uint32_t PhaseSequence(int phase)
+{
+    static const uint32_t kPhaseSequences[16] = {
+        0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
+        0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
+        0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
+    };
+    if (g_paradoxDebugTestSequence)
+        return 0x1840AF90u;
+    return phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
+}
+} // namespace
+
 // @func 0x0005FAF8 ParadoxAI::ChooseState
 void ParadoxAI::ChooseState()
 {
@@ -211,16 +253,7 @@ void ParadoxAI::ChooseState()
     case 8: {
         if (!(stateTime > 0.1f))
             break;
-        // Cut scenes of phases 1-16 (0x00AC034C); the debug tuning picks a
-        // test sequence instead. NOTE: the sequence names are not in the binary.
-        static const uint32_t kPhaseSequences[16] = {
-            0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
-            0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
-            0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
-        };
-        // NOTE: the console indexes the table with any phase.
-        const uint32_t phaseSequence = phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
-        const uint32_t sequence = g_paradoxDebugTestSequence ? 0x1840AF90u : phaseSequence;
+        const uint32_t sequence = PhaseSequence(phase);
         gameplay::StopSequenceByName(sequence);
         g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
         SetState(6);
@@ -242,6 +275,71 @@ void ParadoxAI::ChooseState()
     default:
         break;
     }
+}
+
+// @func 0x0005FE40 ParadoxAI::FreezeCamera
+void ParadoxAI::FreezeCamera()
+{
+    if (field_203) {
+        field_203 = false;
+        // NOTE: the console detaches from a missing player too.
+        if (Entity* player = PlayerCharacter())
+            player->DetachChild(fightCamera);
+        fightCamera->SetActiveVisual(false);
+        fightCamera->flags &= ~0x8000u;
+    }
+    if (cameraMode) {
+        fightCamera->RemoveMode(1.0f, cameraMode);
+        delete cameraMode;
+        cameraMode = nullptr;
+    }
+    // The main view's camera frame (camera to world) turned to the camera
+    // mode convention: x and z flipped.
+    const agl::AglRenderTarget* view = camera::MainRenderTarget();
+    auto* mode = new camera::FixedCameraMode(fightCamera);
+    const ape::Matrix34& frame = view->camera;
+    mode->transform.xAxis = { -frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f };
+    mode->transform.yAxis = { frame.yAxis.x, frame.yAxis.y, frame.yAxis.z, 0.0f };
+    mode->transform.zAxis = { -frame.zAxis.x, -frame.zAxis.y, -frame.zAxis.z, 0.0f };
+    mode->transform.translation = { frame.translation.x, frame.translation.y, frame.translation.z, 0.0f };
+    mode->fov = view->fov * 57.295776f;
+    mode->dofEnabled = false;
+    mode->dofIterations = 1;
+    mode->dofBlendAlpha = 0.0f;
+    mode->dofRange = 0.0f;
+    mode->focusDistance = 0.0f;
+    cameraMode = mode;
+    fightCamera->PushMode(0.0f, mode, false);
+}
+
+// @func 0x0005E6A4 ParadoxAI::FinishPhaseSequence
+void ParadoxAI::FinishPhaseSequence()
+{
+    if (!field_200)
+        return;
+    field_200 = false;
+    if (field_1FF) {
+        field_1FF = false;
+        bars[field_1D4]->Show(true, true, false);
+    }
+    Entity* player = PlayerCharacter();
+    Entity* character = player && player->HasTypeBit(3) ? player : nullptr;
+    if (field_203) {
+        field_203 = false;
+        if (player)
+            player->DetachChild(fightCamera);
+        fightCamera->SetActiveVisual(false);
+        fightCamera->flags &= ~0x8000u;
+    }
+    if (character) {
+        static_cast<entity::Character*>(character)->flags3C8 &= ~entity::Character::kFlag3C8_NoCostume;
+        character->SetActive(false);
+        character->SetScriptState(0xBC1BA9E7u);
+        BodySync(character->GetComponent00());
+    }
+    field_1FD = false;
+    gameplay::StopSequenceByName(PhaseSequence(phase));
+    GameWorldSetBossFlag(false);
 }
 
 } // namespace ai

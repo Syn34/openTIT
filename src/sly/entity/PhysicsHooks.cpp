@@ -98,5 +98,13 @@ uint32_t RigidBodyOwnerType(void* body) { (void)body; return 0; }
 void* RigidBodyOwner(void* body) { (void)body; return nullptr; }
 void HavokRelease(void* object) { (void)object; }
 
+// TODO(0x00F65CA0 +0x1281D4): the level physics world's group filter is not
+// ported; a local counter stands in for its +0x30 word.
+uint32_t PhysicsWorldNewCollisionGroup()
+{
+    static uint32_t s_lastGroup = 0;
+    return ++s_lastGroup;
+}
+
 } // namespace entity
 } // namespace sly

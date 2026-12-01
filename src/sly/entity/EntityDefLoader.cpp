@@ -9,6 +9,7 @@
 // definition. Factories not ported yet are listed with their console address
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
+#include "sly/entity/ActorDefs.h"
 #include "sly/gameplay/DragonSequence.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/entity/ActorEntities.h"
@@ -121,7 +122,7 @@ const DefClass kDefClasses[] = {
     {0xA0C4F7BCu, objects::CreateDeathTriggerDef},
     {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
-    {0xAEF4C388u, nullptr},                              // "BreakableChain" 0x001A5AD8
+    {0xAEF4C388u, CreateBreakableChainDef},             // "BreakableChain"
     {0xA8F71270u, nullptr},                              // 0x0023FA28
     {0xA7CFB837u, nullptr},                              // 0x0016ADC4
     {0xBC13B5BCu, CreateProjectileMineDef},

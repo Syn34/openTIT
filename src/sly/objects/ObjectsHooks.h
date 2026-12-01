@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace sly { namespace audio { struct SoundName; struct SoundZone; struct MixState; } }
+namespace sly { namespace audio { struct SoundName; struct SoundZone; struct MixState; class AudioBus; } }
 namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 
 namespace sly { namespace entity { class Entity; class EntityDef; } }
@@ -127,11 +127,12 @@ void* FindJob(uint32_t jobNameHash);
 // ---------------------------------------------------------------------------
 // New reference to the sound `soundHash` of bank `bankHash` (0x00446984).
 audio::SoundName* FindSoundName(uint32_t soundHash, uint32_t bankHash);
-// Starts a positional sound (0x0044C474); returns the voice id (0 if none).
+// Starts a positional sound (0x0044C474) inside a sound volume, with its
+// falloff given by 'attenuator'; returns the voice id (0 if none).
 uint32_t PlaySound3D(audio::SoundName* sound, const ape::Vec3& position, float volume,
-                     uint32_t bus);
+                     audio::AudioBus* soundVolume, Entity* attenuator);
 // Moves / re-levels a playing positional voice (0x0044C758).
-void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume);
+void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume, float spread);
 // Listener position (game world block +0x128260).
 ape::Vec3 GetListenerPosition();
 // The local player entity (game world +0x1078).

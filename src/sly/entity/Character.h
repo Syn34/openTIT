@@ -18,6 +18,7 @@
 #include "sly/gameplay/StateMachine.h"
 
 namespace sly::camera { class DefaultCameraMode; }
+namespace ape::world { class ApeSplineInstance; }
 
 namespace sly {
 namespace entity {
@@ -257,6 +258,41 @@ public:
     // Flags (flags3C8 bit 1) that some prompt stays up for good (0x0012E5E8).
     void CheckPermanentPrompts();
 
+    // -- CharacterStates.cpp ------------------------------------------------------
+    // The spline the character moves along, or null: the rail (layer 0 state
+    // 3) or the track (layer 0 state 1, layer 1 state 2) it is on, with its
+    // parameter, the frame the character keeps on it (identity translation
+    // on a track) and the spline's kind (0x0012919C).
+    ape::world::ApeSplineInstance* AttachedSpline(float* t, ape::Matrix34* frame, uint32_t* kind);
+    // The character is disguised for the running job: class bit 24, the
+    // costume state (layer 0 state 1, layer 1 state 7), or class bit 5 on a
+    // player whose definition names the current episode's id (0x00129894).
+    bool IsDisguised() const;
+    // Records the transform, the two state layers and (on a rail) the spline
+    // and parameter as the restore point (+0x240..) (0x00129D94).
+    void StoreRestorePoint();
+    // Starts a timed fade from `fromAlpha` to `toAlpha` (0x00129488); `alphas`
+    // (count bytes, copied) is the per-part alpha buffer. `tint` also fades
+    // the opacity tint; `stopAtEnd` ends the fade at the target opacity.
+    // Nothing happens while the character is forced opaque.
+    void BeginFade(float duration, uint8_t fromAlpha, uint8_t toAlpha, bool tint, bool stopAtEnd,
+                   const uint32_t* alphas, uint32_t count);
+    // Advances the timed fade (0x001295E8).
+    void UpdateTimedFade(float dt);
+    // Restarts or re-shows the HUD prompts of a disguised character (0x001299D8).
+    void RefreshHudPrompts();
+    // Ends the queued character scripts (+0x314 records) (0x001304E0).
+    void EndQueuedScripts();
+    // On a rail whose spline moves, keeps the character on it (0x0013B4D0).
+    void FollowMovingRail();
+    // Which way the controller's world-space move input points relative to
+    // the character: 0 ahead, 1 right (+x), 2 left, 3 behind (0x00165C60).
+    // NOTE: needs field_17C to be set.
+    int MoveInputQuadrant() const;
+    // World callback form of FollowMovingRail for a character in the rail
+    // state (0x0013B6FC).
+    static void FollowMovingRailCallback(void* owner, Entity* entity);
+
     // Watchers told when the character leaves (+0x530) (0x0012E824 / 0x0012E8B0).
     void AddCharacterWatcher(CharacterWatcher* watcher);
     void RemoveCharacterWatcher(CharacterWatcher* watcher);
@@ -352,10 +388,18 @@ public:
     float tintAmount = 0.0f;                        // 0x228 current
     float tintTargetAmount = 0.0f;                  // 0x22C
     uint8_t opacityColor[4] = {};                   // 0x230 tint applied with the opacity (alpha in [3])
+    // 0x240 restore point (StoreRestorePoint).
+    ape::Matrix34 restoreTransform{};
+    uint8_t restoreStates[2] = {};                  // 0x280 layers 0 and 1
+    ape::world::ApeSplineInstance* restoreSpline = nullptr;   // 0x284 rail, when on one
+    float restoreSplineT = 0.0f;                    // 0x288
     AbilitySet abilities;                           // 0x290
     int16_t field_300 = -1;                         // 0x300 NOTE: reset with the abilities
     int16_t field_308 = -1;                         // 0x308
     int16_t field_310 = -1;                         // 0x310
+    // 0x314 records of 0x10 bytes: in use (+0x00) and the script (+0x08);
+    // the used records come first.
+    bool animScriptUsed[8] = {};
     void* animScripts[8] = {};                      // 0x31C (stride 0x10 on the console)
     // 0x394 NOTE: built with capacity 2 and its own comparator (0x00F32D90).
     ape::ApeTSortedMap<uint32_t> field_394;
@@ -363,8 +407,15 @@ public:
     uint8_t flags3C8 = 0;                           // 0x3C8 Flags3C8
     uint8_t field_3C9 = 0;                          // 0x3C9
     void* fadeBuffer = nullptr;                     // 0x3D0 owned per-part alpha buffer
+    float fadeDuration = 0.0f;                      // 0x3D4 timed fade (BeginFade)
+    float fadeElapsed = 0.0f;                       // 0x3D8
+    uint8_t fadeFrom = 0xFF;                        // 0x3DC
+    uint8_t fadeTo = 0xFF;                          // 0x3DD
     int32_t lodField = 0;                           // 0x3E0 handed to the render object
     uint8_t opacity = 0xFF;                         // 0x3E4
+    // 0x3E5 bit 7: the timed fade also fades the opacity tint; bit 6: it
+    // ends at the target opacity.
+    uint8_t fadeFlags = 0;
     float promptTime = -1.0f;                       // 0x490 overrides the prompts' time when not negative
     bool promptsForced = false;                     // 0x494 shows the prompts not shown from the start
     bool promptsHidden = false;                     // 0x495

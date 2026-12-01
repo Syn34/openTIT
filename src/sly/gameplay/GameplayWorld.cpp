@@ -2,6 +2,7 @@
 // (see GameplayWorld.h). They return safe defaults until the world, camera
 // and HUD modules provide the real implementations.
 #include "sly/gameplay/GameplayWorld.h"
+#include "sly/game/AudioVoices.h"
 #include "sly/game/Subtitles.h"
 
 #include "sly/game/AppRuntime.h"
@@ -303,13 +304,19 @@ const char* CurrentLevelName() { return g_game ? g_game->CurrentLevelName() : ""
 uint8_t GoalOwnerState(const WorldObject*) { return 0; }
 void EntityMarkForRemoval(WorldObject*) {}
 void ListenerLeaveAllGroups(void*) {}
-uint32_t PlaySound2D(audio::SoundName*, const audio::SoundParams&) { return 0; }
+uint32_t PlaySound2D(audio::SoundName* sound, const audio::SoundParams& params)
+{
+    return audio::PlaySoundWithParams(sound, &params);
+}
 uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&, uint32_t)
 {
     return 0;
 }
 void PrepareSoundRequest() {}
-uint32_t PlaySoundRequest(audio::SoundRequest*, const audio::SoundParams&) { return 0; }
+uint32_t PlaySoundRequest(audio::SoundRequest* request, const audio::SoundParams& params)
+{
+    return audio::ReleaseRequestVoice(request, &params);
+}
 uint32_t EntityPlaySoundRequest(WorldObject*, audio::SoundRequest*, const audio::SoundParams&,
                                 uint32_t)
 {

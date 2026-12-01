@@ -1,6 +1,7 @@
 // openTIT - Audio front end.
 #include "sly/game/AudioSystem.h"
 #include "ape/xml/ApeXml.h"
+#include "sly/game/AudioTuning.h"
 #include "sly/game/SoundZones.h"
 
 #include <vector>
@@ -33,10 +34,11 @@ VoiceId g_musicVoice = 0;               // 0x010AFEA4
 SoundName* g_musicName = nullptr;       // 0x00F65B70
 SoundName* g_soundNames = nullptr;      // 0x00F65B7C
 
-// Tracked voices, sorted by key (0x010AFEF8).
+// Tracked voices (one per exclusivity group), sorted by key (0x010AFEF8).
 struct TrackedVoice {
     uint32_t key;
     VoiceId voice;
+    int32_t priority;
 };
 std::vector<TrackedVoice> g_trackedVoices;
 
@@ -110,7 +112,6 @@ namespace {
 std::map<uint32_t, SoundBankDefs*> g_soundBanks;              // 0x010AFEB0
 SoundBankDefs* g_defaultSoundBank = nullptr;                  // 0x00F65B60
 uint32_t g_defaultSoundBankHash = 0;                          // 0x010B00D8
-std::vector<std::pair<uint32_t, SoundBankDefs*>> g_globalSoundBanks;   // 0x010AFEB8
 
 SoundDef* FindInBank(const SoundBankDefs* bank, uint32_t soundHash)
 {
@@ -150,12 +151,8 @@ bool UnloadSoundBank(uint32_t bankHash)
             }
         }
     }
-    Backend().UnloadBank(bank->libraryBank);
-    // NOTE: the console also frees the bank's per-sound tables and its file
-    // image (from the audio heap); the port's bank owns no such memory.
-    bank->loaded = false;
-    delete bank;
     g_soundBanks.erase(it);
+    FreeSoundBank(bank);
     ResolveSoundNames();
     return true;
 }
@@ -166,9 +163,39 @@ void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank)
     g_defaultSoundBank = bank;
 }
 
+const SoundBankDefs* DefaultSoundBank()
+{
+    return g_defaultSoundBank;
+}
+
+// The always searched banks are the registry's own entries.
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank)
 {
-    g_globalSoundBanks.emplace_back(bankHash, bank);
+    RegisterSoundBank(bankHash, bank);
+}
+
+SoundBankDefs* FindSoundBank(uint32_t bankHash)
+{
+    auto it = g_soundBanks.find(bankHash);
+    return it == g_soundBanks.end() ? nullptr : it->second;
+}
+
+uint32_t DefaultSoundBankHash()
+{
+    return g_defaultSoundBankHash;
+}
+
+std::vector<SoundBankDefs*> RegisteredSoundBanks()
+{
+    std::vector<SoundBankDefs*> banks;
+    for (const auto& entry : g_soundBanks)
+        banks.push_back(entry.second);
+    return banks;
+}
+
+void ClearSoundBankRegistry()
+{
+    g_soundBanks.clear();
 }
 
 // @func 0x00441AC0 FindSoundDef
@@ -191,7 +218,7 @@ SoundDef* FindSoundDef(uint32_t soundHash, uint32_t* bankHash)
             *bankHash = g_defaultSoundBankHash;
     }
     if (!def) {
-        for (const auto& entry : g_globalSoundBanks) {
+        for (const auto& entry : g_soundBanks) {
             if (SoundDef* found = FindInBank(entry.second, soundHash)) {
                 *bankHash = entry.first;
                 return found;
@@ -285,6 +312,11 @@ void VoicePool::Resize(int capacity)
 {
     m_slots.assign((size_t)capacity, Slot{});
     m_order.clear();
+}
+
+bool VoicePool::Full() const
+{
+    return m_order.size() >= m_slots.size();
 }
 
 VoiceId VoicePool::Add(const Voice& voice)
@@ -428,15 +460,48 @@ void StopTrackedVoice(uint32_t key)
         StopVoice(id, true);
 }
 
-void TrackVoice(uint32_t key, VoiceId id)
+void TrackVoice(uint32_t key, VoiceId id, int32_t priority)
 {
     if (TrackedVoice* tracked = FindTracked(key)) {
         tracked->voice = id;
+        tracked->priority = priority;
         return;
     }
     auto it = std::lower_bound(g_trackedVoices.begin(), g_trackedVoices.end(), key,
                                [](const TrackedVoice& t, uint32_t k) { return t.key < k; });
-    g_trackedVoices.insert(it, TrackedVoice{key, id});
+    g_trackedVoices.insert(it, TrackedVoice{key, id, priority});
+}
+
+bool FindTrackedVoice(uint32_t key, VoiceId* id, int32_t* priority)
+{
+    const TrackedVoice* tracked = FindTracked(key);
+    *id = tracked ? tracked->voice : 0;
+    *priority = tracked ? tracked->priority : 0;
+    return tracked != nullptr;
+}
+
+void ForgetTrackedVoice(uint32_t key, VoiceId id)
+{
+    TrackedVoice* tracked = FindTracked(key);
+    if (tracked && tracked->voice == id)
+        g_trackedVoices.erase(g_trackedVoices.begin() + (tracked - g_trackedVoices.data()));
+}
+
+int JoinLeastBusyCounter(int groups)
+{
+    groups = std::clamp(groups, 1, kCounterCount);
+    int best = 0;
+    for (int i = 1; i < groups; ++i)
+        if (g_categoryCounters[i] < g_categoryCounters[best])
+            best = i;
+    ++g_categoryCounters[best];
+    return best;
+}
+
+void LeaveCounter(int index)
+{
+    if (index >= 0 && index < kCounterCount)
+        --g_categoryCounters[index];
 }
 
 void SetMusicVoice(VoiceId id, SoundName* name)
@@ -451,12 +516,12 @@ namespace {
 SoundName* g_pendingMusic = nullptr;    // 0x00F65B74
 bool g_pendingMusicFlagA = false;       // 0x010AFEA8
 bool g_pendingMusicFlagB = false;       // 0x010AFEA9
-bool g_musicLocked = false;             // 0x010B0998 NOTE: writer not identified
 } // namespace
 
+// The lock is the "Audio.Optimization.DisableMusic" tuning (0x010B0998).
 void SetMusicLocked(bool locked)
 {
-    g_musicLocked = locked;
+    g_audioDisableMusic.SetBool(locked);
 }
 
 // @func 0x00449E48 SetPendingMusic
@@ -464,7 +529,7 @@ void SetPendingMusic(SoundName* name, bool flagA, bool flagB)
 {
     if (!g_audioEnabled)
         return;
-    if (g_musicLocked) {
+    if (g_audioDisableMusic) {
         StopVoice(g_musicVoice, true);
         return;
     }
@@ -525,13 +590,23 @@ float g_mixBlendElapsed = 0.0f;                    // 0x010AFE8C
 AudioVolumeSettings g_volumeSettings;
 namespace {
 AudioBusVolumes g_busVolumes;                       // 0x00F8E5F4.. (library side), dirty mask 0x011D86D0
-uint32_t g_busUpdateShift = 0;                      // 0x010B0B20
 uint32_t g_audioFrame = 0;                          // 0x010B00DC
 
 // Bus groups of the final volume scaling (by bus bit).
 constexpr uint32_t kSfxBuses = 0x9FFFFFF9u;
 constexpr uint32_t kMusicBuses = 0x60000004u;
 constexpr uint32_t kDialogBuses = 0x00000002u;
+} // namespace
+
+uint32_t AudioFrame()
+{
+    return g_audioFrame;
+}
+
+void AdvanceAudioFrame()
+{
+    ++g_audioFrame;
+}
 
 // @func 0x00447860 ApplyMix
 // Advances the blend towards the target mix, then turns the mix into bus
@@ -554,7 +629,7 @@ void ApplyMix(float dt)
     AudioBusVolumes& out = g_busVolumes;
     std::lock_guard<std::mutex> guard(out.lock);
     const AudioVolumeSettings& volume = g_volumeSettings;
-    const uint32_t step = 1u << g_busUpdateShift;
+    const uint32_t step = 1u << (uint32_t(g_audioGroupVolumeLoadBalanceFactor.Get()) & 31u);
     for (uint32_t bus = g_audioFrame & (step - 1); bus < uint32_t(kMixParamCount); bus += step) {
         const uint32_t bit = 1u << bus;
         float level = g_mixCurrent[bus];
@@ -574,8 +649,6 @@ void ApplyMix(float dt)
         out.master = master;
     }
 }
-
-} // namespace
 
 void SetBaseMix(const MixState* base)
 {
@@ -660,11 +733,6 @@ bool IsMixStateActive(const MixState* state)
 // Buses and request parameters
 // ---------------------------------------------------------------------------
 
-// TODO: AudioBus is an engine object (use count at +0xB2, virtual Release in
-// slot 10) reconstructed elsewhere; until then references are not counted.
-void BusAddRef(AudioBus* bus) { (void)bus; }
-void BusRelease(AudioBus* bus) { (void)bus; }
-
 // @func 0x00440AC4 SetRequestBusA
 void SetRequestBusA(SoundParams& params, AudioBus* bus)
 {
@@ -688,19 +756,17 @@ void SetRequestBusB(SoundParams& params, AudioBus* bus)
 // @func 0x00442FB8 CopySoundParams
 void CopySoundParams(SoundParams& dst, const SoundParams& src)
 {
-    dst.field_00 = src.field_00;
-    dst.field_04 = src.field_04;
-    dst.field_08 = src.field_08;
-    dst.field_20 = src.field_20;
+    for (int i = 0; i < 3; ++i) {
+        dst.position[i] = src.position[i];
+        dst.velocity[i] = src.velocity[i];
+    }
+    dst.volume = src.volume;
     dst.field_24 = src.field_24;
-    dst.field_28 = src.field_28;
-    dst.field_10 = src.field_10;
-    dst.field_30 = src.field_30;
-    dst.field_14 = src.field_14;
-    dst.field_34 = src.field_34;
-    dst.field_18 = src.field_18;
-    std::memcpy(dst.field_2C, src.field_2C, sizeof(dst.field_2C));
-    dst.field_38 = src.field_38;
+    dst.pitch = src.pitch;
+    std::memcpy(dst.registers, src.registers, sizeof(dst.registers));
+    dst.exclusiveGroup = src.exclusiveGroup;
+    dst.exclusivePriority = src.exclusivePriority;
+    dst.flags = src.flags;
     SetRequestBusA(dst, src.busA);
     SetRequestBusB(dst, src.busB);
 }
@@ -729,7 +795,7 @@ void SoundQueue::Recycle(SoundRequest* request)
     SoundNameRelease(request->name);
     SetRequestBusA(request->params, nullptr);
     SetRequestBusB(request->params, nullptr);
-    request->field_48 = 0;
+    request->params.flags = 0;
     request->next = m_free;
     m_free = request;
 }
@@ -764,7 +830,7 @@ void SoundQueue::Insert(SoundRequest* request)
     request->queued = true;
     request->detached = false;
     request->hasVoice = false;
-    request->field_70 = 0;
+    request->elapsed = 0.0f;
     request->refCount = 1;
 
     if (request->immediate) {
@@ -801,15 +867,8 @@ void SoundQueue::Insert(SoundRequest* request)
     }
 }
 
-// TODO(0x00445A40 SoundQueue::Update): starts waiting requests when voices
-// are free and retires finished ones.
-void SoundQueue::Update(float dt)
-{
-    (void)dt;
-}
-
 // @func 0x00446198 SoundQueue::Request
-SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParams* params,
+SoundRequest* SoundQueue::Request(VoiceId resumeVoice, SoundName* name, const SoundParams* params,
                                   bool immediate)
 {
     if (!name || !params)
@@ -823,15 +882,15 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
     request->voice = 0;
     SetRequestBusA(request->params, nullptr);
     SetRequestBusB(request->params, nullptr);
-    request->field_48 = 0;
+    request->params.flags = 0;
     request->immediate = false;
     request->hasVoice = false;
     request->detached = false;
     request->queued = false;
     request->field_64 = false;
     request->field_65 = false;
-    request->field_70 = 0;
-    request->owner = nullptr;
+    request->elapsed = 0.0f;
+    request->resumeVoice = 0;
     request->prev = nullptr;
     request->next = nullptr;
 
@@ -839,7 +898,7 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
     request->name = name;
     request->immediate = immediate;
     CopySoundParams(request->params, *params);
-    request->owner = owner;
+    request->resumeVoice = resumeVoice;
     Insert(request);
     Update(0.0f);
     return request;
@@ -848,7 +907,7 @@ SoundRequest* SoundQueue::Request(void* owner, SoundName* name, const SoundParam
 // @func 0x00446348 SoundQueue::RequestImmediate
 SoundRequest* SoundQueue::RequestImmediate(SoundName* name, const SoundParams* params)
 {
-    return Request(nullptr, name, params, true);
+    return Request(0, name, params, true);
 }
 
 void SoundQueue::Unlink(SoundRequest* request)

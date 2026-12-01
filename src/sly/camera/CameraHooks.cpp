@@ -1,5 +1,6 @@
 // openTIT - Stubs for the calls the camera code makes into unported systems.
 #include "sly/camera/CameraHooks.h"
+#include "sly/entity/Character.h"
 
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/Entity.h"
@@ -94,11 +95,12 @@ float DampedApproach(float value, float target, float dt, const float damping[3]
     const ApproachProfile profile{damping[0], damping[1], damping[2]};
     return ApproachWithProfile(value, target, dt, profile, velocity);
 }
-// TODO(0x0012919C CharacterAttachedSpline)
 ape::world::ApeSplineInstance* CharacterAttachedSpline(entity::Entity* character, float* t)
 {
-    (void)character; (void)t;
-    return nullptr;
+    // NOTE: the console calls Character::AttachedSpline on any entity it is given.
+    if (!character || !character->HasTypeBit(3))
+        return nullptr;
+    return static_cast<entity::Character*>(character)->AttachedSpline(t, nullptr, nullptr);
 }
 
 } // namespace camera

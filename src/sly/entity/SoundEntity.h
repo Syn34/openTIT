@@ -30,9 +30,9 @@ public:
     bool OnStateEvent(EntityStateEvent& event);
 
     audio::VoiceId voice = 0;            // 0x15C
-    uint32_t attachment = 0;             // 0x160 NOTE: handed to the sound system as an attachment
+    float volume = 1.0f;                 // 0x160 volume of a non-positional sound
     audio::SoundName* sound = nullptr;   // 0x164
-    bool attached = false;               // 0x16C bit 31: play at `attachment`, not at the entity
+    bool nonPositional = false;          // 0x16C bit 31: play as a 2D sound at `volume`
     bool autoPlay = false;               // 0x16C bit 30
 };
 
