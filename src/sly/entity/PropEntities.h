@@ -882,7 +882,12 @@ public:
     HkArray<void*> field_208;      // 0x208
     Part* parts[11] = {};          // 0x214
     uint32_t buffFlags = 0;        // 0x290 bit 25: a timed buff is running
+    uint32_t powPips = 0;          // 0x294 pips shown on the POW meter
     uint32_t partLevel = 0;        // 0x29C also counts the timed buff's charges used
+    // Plays the POW script of the part level (0x1F247ABD + level) and shows
+    // the pips on the POW meter; a hidden meter is switched on for the
+    // script and off again (and off in a pause menu) (0x0016BA60).
+    void RefreshPowMeter();
     uint32_t scriptLevel = 0;      // 0x2A8
     float speedScale = 1.0f;       // 0x2AC
     float buffRate = 0.0f;         // 0x2B0
