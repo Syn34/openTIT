@@ -257,6 +257,14 @@ public:
     // Slots 14 / 15: passed on to every item entity and held entity.
     void SetAlpha(uint8_t alpha, bool children) override;
     void OnTimeScale(uint32_t value, bool children) override;
+    // Remembers that an item of definition `defName` (one of the 18
+    // pickpocket item kinds) was stolen in the current profile; the trophies
+    // for stealing 10 and 18 kinds (the Award1NumDefs / Award2NumDefs
+    // tunings) are given when the count reaches them (0x00268158).
+    static void RecordPickpocketedDef(uint32_t defName);
+    // Passes the option switch (slot 11) to the ProcAnim components (type
+    // 0x0F) of every item entity (0x0026924C).
+    void SetItemsOption(bool value);
     // Attribute 0x13163268 of the selected entry's item, 0 without one.
     // NOTE: the attribute's meaning is unknown.
     uint32_t SelectedItemHash30() const;

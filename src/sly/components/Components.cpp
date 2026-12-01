@@ -1,5 +1,8 @@
 // openTIT - Entity components built from component descriptions.
 #include "sly/components/Components.h"
+#include "sly/entity/Awards.h"
+#include "sly/game/goals/JobManager.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/IKSolverDefs.h"
@@ -370,6 +373,54 @@ void InventoryComponent::PostUpdate(float dt)
         const InventorySlotDesc* slot = entry->slots[slotIndex].slot;
         if (slot != nullptr && slot->flag3C && entry->entity != nullptr)
             entry->entity->SetVisible(false, true, true, true);
+    }
+}
+
+namespace {
+// Item definitions that count as pickpocket kinds (0x00AD4CC8), bit order
+// of the profile word PlayerProgress::field_134. NOTE: names unknown.
+constexpr uint32_t kPickpocketDefs[18] = {
+    0xDDB1889Cu, 0x4F78B455u, 0x1D0B2B76u, 0x1387BAB3u, 0x65FBC6A0u, 0x20367DB2u,
+    0xEF66D836u, 0x2EDCF318u, 0xAF77C801u, 0x872715F0u, 0xEF30924Fu, 0x6D0337F8u,
+    0xFD50D0D9u, 0x9B490DBBu, 0x88C2C986u, 0x9A355780u, 0x6E4EF71Bu, 0x4C3E730Au,
+};
+constexpr uint32_t kAward_PickpocketDefs1 = 0x7FDEFA2Au;
+constexpr uint32_t kAward_PickpocketDefs2 = 0x7FDEFA2Bu;
+} // namespace
+
+// @func 0x00268158 InventoryComponent::RecordPickpocketedDef
+void InventoryComponent::RecordPickpocketedDef(uint32_t defName)
+{
+    (void)ape::TempHexString(defName);   // compiled-out trace
+    game::PlayerProgress& progress = game::CurrentProgress();
+    const uint32_t before = progress.field_134;
+    for (int i = 0; i < 18; ++i) {
+        if (kPickpocketDefs[i] == defName) {
+            progress.field_134 |= 1u << i;
+            break;
+        }
+    }
+    if (progress.field_134 == before)
+        return;
+    int kinds = 0;
+    for (uint32_t bits = progress.field_134; bits != 0; bits &= bits - 1)
+        ++kinds;
+    if (kinds == g_inventoryPickpocketAward2NumDefs.Get())
+        AwardTrophyByName(kAward_PickpocketDefs2);
+    else if (kinds == g_inventoryPickpocketAward1NumDefs.Get())
+        AwardTrophyByName(kAward_PickpocketDefs1);
+}
+
+// @func 0x0026924C InventoryComponent::SetItemsOption
+void InventoryComponent::SetItemsOption(bool value)
+{
+    constexpr uint32_t kCompProcAnim = 0x0F;
+    for (InventoryEntry* entry : entries) {
+        if (entry->entity == nullptr)
+            continue;
+        for (EntityComponent* c = entry->entity->GetComponent(kCompProcAnim); c;
+             c = entry->entity->GetComponent(kCompProcAnim, c))
+            c->SetOption(value);
     }
 }
 
