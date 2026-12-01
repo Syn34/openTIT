@@ -99,6 +99,8 @@ public:
     // The three reverb slots: preset (by name) and send level.
     virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
     virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
+    // Creates the library buses of the reverb slots.
+    virtual void CreateReverbSlots(int count) { (void)count; }
 };
 
 // Playback parameters handed to the sound library when a voice starts or
@@ -447,6 +449,14 @@ SoundName* TakePendingMusic();
 void DropPendingMusic();
 SoundName* MusicName();
 void ClearTrackedVoices();
+// Start-up: forgets the music and queued music / zeroes the update group
+// counters.
+void ForgetMusic();
+void ResetCounters();
+void SetAudioMemoryUsed(uint32_t bytes);
+// Starts the audio system: chunk handlers, sound library (AudioInit), music
+// and reverb state, the persistent music bank. Returns whether audio is on.
+bool StartAudioSystem();
 
 // Stops every voice at once and forgets the tracked voices.
 void StopAllSounds();

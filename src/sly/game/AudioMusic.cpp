@@ -126,6 +126,12 @@ int32_t NextState(int32_t state)
 
 } // namespace
 
+void ResetMusicSwitch()
+{
+    g_waitForStreams = false;
+    g_startDelay = 0.0f;
+}
+
 // @func 0x0044A3D4 StartPendingMusic
 // The queued music becomes the current music: its state table is loaded,
 // the registers start at the calm values and the voice starts with them.
@@ -263,6 +269,64 @@ void ShutdownLevelAudio()
     ClearSoundBankRegistry();
     ResetMusicState();
     SetAudioHeapSize(0);
+}
+
+} // namespace audio
+} // namespace sly
+
+// ---------------------------------------------------------------------------
+// Start-up
+// ---------------------------------------------------------------------------
+#include "sly/SlyApp.h"
+#include "ape/core/ApeString.h"
+#include "ape/file/ApeFile.h"
+#include "ape/sys/ApePlatform.h"
+
+namespace sly {
+namespace audio {
+
+// @func 0x00448C10 StartAudioSystem
+bool StartAudioSystem()
+{
+    RegisterSoundBankChunks();
+    // NOTE: the console creates the main audio heap here; the port creates
+    // it with the first bank image (AudioHeapAlloc).
+    // NOTE: SlyApp +0x09 also keeps audio off; its switch is not known.
+    if (!g_audioEnabledTuning || g_app.field_09)
+        return false;
+
+    ClearActiveSoundZones();
+    UpdateReverbZones(0.0f);
+    ClearMixStates();
+    if (AudioEnabled())
+        RecomputeMix(0.0f);
+
+    constexpr uint16_t kAudioSysModule = 0x11;
+    SetAudioEnabled(ape::LoadSysModule(kAudioSysModule) && AudioInit());
+    ForgetMusic();
+    ResetMusicSwitch();
+    if (AudioEnabled()) {
+        g_volumeSettings.masterScale = 1.0f;
+        g_volumeSettings.sfxScale = 1.0f;
+        g_volumeSettings.musicScale = 1.0f;
+        g_volumeSettings.dialogScale = 1.0f;
+        ClearActiveSoundZones();
+        UpdateReverbZones(0.0f);
+        if (!g_audioDisableReverb)
+            Backend().CreateReverbSlots(3);
+    }
+    ResetReverbSlots();
+
+    const char* musicBank = g_audioPersistMusicBank.Get();
+    if (musicBank[0] != '\0') {
+        const uint32_t hash = ape::HashNameNoCase(musicBank);
+        SetDefaultSoundBank(hash, nullptr);
+        uint32_t size = 0;
+        void* data = ape::file::LoadFile(musicBank, &size);
+        LoadSoundBankFile(hash, musicBank, data, size, true);
+    }
+    ResetCounters();
+    return AudioEnabled();
 }
 
 } // namespace audio

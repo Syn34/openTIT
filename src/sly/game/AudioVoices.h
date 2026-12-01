@@ -67,7 +67,9 @@ void UpdateReverbZones(float dt);
 // Per-frame audio update: request queue, mix, reverb, listener, voice
 // clean-up and the positional voices of this frame's update group.
 void UpdateAudio(float dt, const ape::Matrix34& camera);
+void ResetReverbSlots();
 // Multistate music (AudioMusic.cpp).
+void ResetMusicSwitch();
 void StartPendingMusic();
 void UpdateMusic(float dt);
 // Level transitions: reset (0x0044A0C0) and unload (0x004495D8).

@@ -31,7 +31,8 @@ extern ape::TuningInt g_audioGroupVolumeLoadBalanceFactor; // 0x010B0AD8
 extern ape::TuningInt g_audioSoundParamsLoadBalanceFactor; // 0x010B0B28
 extern ape::TuningBool g_audioLoadBalanceReverbGains;    // 0x010B0B78
 extern ape::TuningBool g_audioEnabledTuning;                   // 0x010AEC64
-extern ape::TuningFloat g_audioCullDistScalar;           // 0x010AC8E8
+extern ape::TuningFloat g_audioCullDistScalar;
+extern ape::TuningString g_audioPersistMusicBank;        // 0x010B0010 (value 0x010B0058)           // 0x010AC8E8
 
 } // namespace audio
 } // namespace sly

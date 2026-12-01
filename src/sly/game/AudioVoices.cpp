@@ -853,6 +853,13 @@ void SendReverb(int index)
 
 } // namespace
 
+void ResetReverbSlots()
+{
+    for (ReverbSlot& slot : g_reverb)
+        slot = ReverbSlot();
+    g_reverbNextSlot = 0;
+}
+
 float ListenerHeading()
 {
     return g_listenerHeading;

@@ -557,6 +557,26 @@ void DropPendingMusic()
 
 SoundName* MusicName() { return g_musicName; }
 
+void ForgetMusic()
+{
+    // NOTE: the start-up only zeroes these; references are not released.
+    g_musicName = nullptr;
+    g_musicVoice = 0;
+    g_pendingMusic = nullptr;
+    g_pendingMusicFlagA = false;
+    g_pendingMusicFlagB = false;
+}
+
+void ResetCounters()
+{
+    std::fill(std::begin(g_categoryCounters), std::end(g_categoryCounters), 0);
+}
+
+void SetAudioMemoryUsed(uint32_t bytes)
+{
+    g_audioMemoryUsed = bytes;
+}
+
 void ClearTrackedVoices()
 {
     g_trackedVoices.clear();
