@@ -7,6 +7,8 @@
 #include "sly/game/WorldInterface.h"
 #include "ape/core/ApeString.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/hud/HudManager.h"
 
 #include <cmath>
 #include <cstring>
@@ -1030,6 +1032,77 @@ SeqDialogStreamCommand::SeqDialogStreamCommand(float time, float time74, audio::
         ape::StrNCopy(m_textKey, textKey, sizeof(m_textKey));
         m_textKey[sizeof(m_textKey) - 1] = '\0';
     }
+}
+
+// @func 0x00432AB4 SeqDialogStreamCommand::Execute
+void SeqDialogStreamCommand::Execute()
+{
+    if (m_paramD4 != 0)
+        m_speaker = FindWorldEntity(m_paramD4);
+    if (m_speaker == nullptr)
+        m_speaker = PlayerCharacter();
+    if (m_speaker != nullptr) {
+        Binocucom* gadget = CharacterBinocucom(m_speaker);
+        RegisterSequenceEntity(GetSequence(), m_speaker, SequenceEntityOptions{});
+        audio::SoundParams params;
+        if (m_request == nullptr) {
+            m_voice = PlaySound2D(m_sound, params);
+        } else {
+            StreamSystemIdle(m_request);
+            m_voice = PlaySoundRequest(m_request, params);
+            if (!audio::IsVoiceValid(m_voice)) {
+                audio::Requests().Release(m_request);
+                m_request = nullptr;
+            }
+        }
+        audio::SetRequestBusA(params, nullptr);
+        audio::SetRequestBusB(params, nullptr);
+        if (gadget != nullptr)
+            BinocucomShowSpeaker(gadget, m_time, m_name, m_param5C);
+        m_skipDelay = 0.3f;
+        m_remaining = m_time;
+    }
+    MarkStarted();
+}
+
+// @func 0x00432E08 SeqDialogStreamCommand::Update
+bool SeqDialogStreamCommand::Update(float dt)
+{
+    Binocucom* gadget = m_speaker != nullptr ? CharacterBinocucom(m_speaker) : nullptr;
+    if (m_skipDelay > 0.0f)
+        m_skipDelay -= dt;
+
+    const bool voicePlaying = audio::IsVoicePlaying(m_voice);
+    const bool speakerBusy = gadget != nullptr && BinocucomSpeakerBusy(gadget);
+    bool skipped = false;
+    if ((!voicePlaying || m_flag7C) && (!speakerBusy || m_flag7D)) {
+        if (m_param78 != 0 && m_param88 != 0) {
+            hud::HudObject* prompt = hud::Find(m_param88);
+            if (prompt && (prompt->typeFlags & hud::kHud_Object) &&
+                !(prompt->stateFlags & hud::HudObject::kState_Shown))
+                prompt->ShowText(-1.0f, m_textKey, true);
+        }
+        if (m_param78 != 0 && m_skipDelay <= 0.0f) {
+            const AppPlayer& pad = GetAppRuntime().players[PlayerPadIndex(0) % kLocalPlayerCount];
+            if (pad.inputFlags & pad.inputMask & m_param78)
+                skipped = true;
+        }
+    }
+
+    bool done = skipped;
+    if (!done && m_time >= 0.0f && !voicePlaying && !speakerBusy) {
+        m_remaining -= dt;
+        done = m_remaining <= 0.0f;
+    }
+    if (!done)
+        return false;
+
+    hud::ShowByName(m_param88, true, true, false);
+    audio::Requests().Release(m_request);
+    m_request = nullptr;
+    audio::StopVoice(m_voice, true);
+    m_voice = 0;
+    return true;
 }
 
 // @func 0x004329CC SeqDialogStreamCommand::~SeqDialogStreamCommand

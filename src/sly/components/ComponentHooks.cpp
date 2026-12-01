@@ -114,5 +114,17 @@ void ReleaseInteractionBody(void*) {}
 ape::world::ApeObj* ScriptObjectVarSceneObject(void*) { return nullptr; }
 void ScriptObjectVarSetSceneObject(void*, ape::world::ApeObj*) {}
 
+// TODO(Havok contact events): the buoyancy listener never receives events.
+void* ContactRemovedEventBody(const void*, int) { return nullptr; }
+// TODO(0x0091ECA8)
+void RigidBodySetPositionAndRotation(void*, const ape::Vec3&, const ape::Vec4&) {}
+// TODO(Havok rigid body +0x1FE)
+void RigidBodyClearHalf1FE(void*) {}
+// TODO(0x0057BE98 render node bounds byte +0x1C)
+void RenderNodeBoundsSetFlag20(ape::world::ApeObj*) {}
+
+// TODO(entity class with type bit 2, word +0x18C)
+void EntityTypeBit2MarkFloating(entity::Entity*) {}
+
 } // namespace components
 } // namespace sly

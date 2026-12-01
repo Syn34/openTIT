@@ -32,7 +32,9 @@ public:
     // @func 0x007435AC EntityInterface17C::Interface17CSlot5
     virtual void Interface17CSlot5(const void* event) { (void)event; }
     // @func 0x007435B0 EntityInterface17C::Interface17CSlot6
-    virtual void Interface17CSlot6() {}
+    // Slot 6: NOTE: with the hkpContactListener-like layout, the "removed"
+    // counterpart of slot 0; the event is passed through untouched.
+    virtual void Interface17CSlot6(const void* event) { (void)event; }
     // @func 0x007435B4 EntityInterface17C::Interface17CSlot7
     virtual void Interface17CSlot7() {}
 };

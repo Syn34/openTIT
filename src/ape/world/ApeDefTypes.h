@@ -147,6 +147,7 @@ public:
     static constexpr uint32_t kDefType = kObjType_EmitterDef;
 
     ApeEmitterDef();
+    ~ApeEmitterDef() override;
     void Release() override;
     // @func 0x0059D6B8 ApeEmitterDef::VirtualSlot6
     void VirtualSlot6(int arg) override {}
@@ -205,6 +206,8 @@ public:
 
     // Shared definition used by spline instances created at run time.
     static ApeSplineDef* GetDefault();
+    // New definition with the common definition data and a copy of the spline.
+    ApeSplineDef* Clone() const;
 
     ApeSpline m_spline;            // 0x70
 };

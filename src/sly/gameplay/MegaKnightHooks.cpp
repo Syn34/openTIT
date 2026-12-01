@@ -50,5 +50,12 @@ void MKStopListening(entity::Entity*) {}
 
 namespace sly {
 namespace gameplay {
+// TODO(world objects): spawn point instances are not modelled.
+ape::Matrix34 MKSpawnPointTransform(const Spawner*)
+{
+    return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                         {0.0f, 0.0f, 0.0f, 0.0f}};
+}
+
 } // namespace gameplay
 } // namespace sly

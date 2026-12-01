@@ -260,6 +260,8 @@ bool BinocucomIsVisible(const Binocucom*) { return false; }
 void BinocucomSetVisible(Binocucom*, bool, uint32_t, bool) {}
 void BinocucomSetFlag12(Binocucom*, bool) {}
 int BinocucomState(const Binocucom*) { return 0; }
+void BinocucomShowSpeaker(Binocucom*, float, const char*, uint32_t) {}
+bool BinocucomSpeakerBusy(const Binocucom*) { return false; }
 ape::Matrix34 CameraManagerTransform()
 {
     ape::Matrix34 m{};

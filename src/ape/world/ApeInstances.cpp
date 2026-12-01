@@ -482,6 +482,28 @@ ApePointInstance* CreatePointInstance(ApeDef* def)
     return obj;
 }
 
+// @func 0x005A2BA8 CreateLightInstance
+ApeLightInstance* CreateLightInstance(ApeDef* def)
+{
+    ApeLightInstance* obj = ApeTInstanceList<ApeLightInstance>::Create();
+    obj->SetDef(def);
+    NameAfterDef(*obj, def);
+    obj->m_lightGroupMask = def->field_68;
+    if (obj->m_lightLink)
+        InvalidateLightLink(obj->m_lightLink);
+    EnsureLightLink(*obj);
+    return obj;
+}
+
+// @func 0x005A7CB4 CreateSplineInstance
+ApeSplineInstance* CreateSplineInstance(ApeDef* def)
+{
+    ApeSplineInstance* obj = ApeTInstanceList<ApeSplineInstance>::Create();
+    obj->SetDef(def);
+    NameAfterDef(*obj, def);
+    return obj;
+}
+
 // TODO(0x005A0394 RegisterProcAnims) walks the hierarchy with the ProcAnim
 // candidate callback (0x005A9914).
 void RegisterProcAnims(ApeObj* /*root*/)
@@ -512,6 +534,25 @@ ApeObj* ApeCameraInstance::Clone(uint32_t flags)
     ApeCameraInstance* copy = CreateCameraInstance(m_def);
     copy->CopyRenderFrom(*this, 0);
     CloneChildren(*copy, *this, flags);
+    return copy;
+}
+
+// @func 0x005A7E80 ApeSplineInstance::Clone
+ApeObj* ApeSplineInstance::Clone(uint32_t flags)
+{
+    ApeSplineInstance* copy;
+    if (flags & kClone_Def) {
+        ApeSplineDef* defCopy = GetSplineDef()->Clone();
+        copy = CreateSplineInstance(defCopy);
+        defCopy->Release();
+        copy->CopyFrom(*this, 1);
+    } else {
+        copy = CreateSplineInstance(m_def);
+        copy->CopyFrom(*this, 0);
+    }
+    copy->SetKind(GetKind());
+    CloneChildren(*copy, *this, flags);
+    FinishRootClone(*copy, *this, flags);
     return copy;
 }
 
@@ -705,6 +746,76 @@ ApeTArray<ApeSplineProperty>& GetSplinePropertyTable()
 {
     static ApeTArray<ApeSplineProperty> s_table;
     return s_table;
+}
+
+// @func 0x005A74A8 ApeSplineInstance::ApeSplineInstance
+ApeSplineInstance::ApeSplineInstance() : ApeObj(kInstanceType)
+{
+    ApeSplineProperty record;
+    record.world = kWorldIdentity;
+    record.bounds = kWorldEmptySphere;
+    record.owner = this;
+    m_propertyIndex = int32_t(GetSplinePropertyTable().Add(record));
+}
+
+// @func 0x005A782C ApeSplineInstance::SyncProperty
+void ApeSplineInstance::SyncProperty()
+{
+    if (m_propertyIndex == -1)
+        return;
+    ApeSplineProperty& record = GetSplinePropertyTable()[size_t(m_propertyIndex)];
+    record.world = m_world;
+    record.bounds = m_worldBounds;
+    if (const ApeSplineDef* def = GetSplineDef())
+        record.spline = &def->m_spline;
+    if (record.spline) {
+        record.points = record.spline->GetPoints();
+        record.pointCount = uint16_t(record.spline->GetNumPoints() & 0x7FFF);
+    }
+    // Visible when the instance is and its parent is a visible non-spline,
+    // or a spline while flag 6 is set.
+    bool visible = false;
+    if (IsVisible()) {
+        const ApeObj* parent = m_parent;
+        if (!parent)
+            visible = true;
+        else if (parent->GetType() != kObjType_SplineInstance)
+            visible = parent->IsVisible();
+        else
+            visible = (record.flags & 0x40) != 0;
+    }
+    record.flags = uint8_t((record.flags & 0x7F) | (visible ? 0x80 : 0));
+}
+
+// @func 0x005A79A4 ApeSplineInstance::OnBoundsChanged
+void ApeSplineInstance::OnBoundsChanged()
+{
+    ApeObj::OnBoundsChanged();
+    SyncProperty();
+}
+
+// @func 0x005A7B38 ApeSplineInstance::SetKind
+void ApeSplineInstance::SetKind(uint8_t kind)
+{
+    SyncProperty();
+    GetSplinePropertyTable()[size_t(m_propertyIndex)].kind = kind;
+}
+
+// Gives up the instance's property record: the last record takes its slot.
+// @func 0x005A7680 ApeSplineInstance::~ApeSplineInstance
+// @func 0x005A77A4 ApeSplineInstance::~ApeSplineInstance (deleting)
+ApeSplineInstance::~ApeSplineInstance()
+{
+    if (m_propertyIndex == -1)
+        return;
+    ApeTArray<ApeSplineProperty>& table = GetSplinePropertyTable();
+    const size_t index = size_t(m_propertyIndex);
+    table.RemoveAtSwap(index);
+    if (index < table.Count()) {
+        if (ApeSplineInstance* moved = table[index].owner)
+            moved->m_propertyIndex = m_propertyIndex;
+    }
+    m_propertyIndex = -1;
 }
 
 // @func 0x005A8BA8 ApeSplineInstance::GetKind

@@ -181,6 +181,8 @@ public:
     void SetMaterial(class AglMaterial* material);
     // Adds a mesh to emit (switched to the mesh particle shader class).
     void AddMesh(class AglSubMesh* mesh);
+    // Drops a reference; the last one destroys the properties.
+    void Release();
 
     int16_t refCount = 1;               // +0x00
     float ttl = 0.0f;                   // +0x04 particle lifetime (seconds); the colour fades are relative to it

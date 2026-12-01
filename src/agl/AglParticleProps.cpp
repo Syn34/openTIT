@@ -100,12 +100,49 @@ void AglSizeProperty::AddKey(float value)
 // @func 0x004FFFF0 AglEmitProperties::AglEmitProperties
 AglEmitProperties::AglEmitProperties() = default;
 
+namespace {
+template <typename T>
+void DropProperty(T*& property)
+{
+    if (property) {
+        property->Release();
+        property = nullptr;
+    }
+}
+} // namespace
+
+// @func 0x004FFA98 AglEmitProperties::~AglEmitProperties
+// Drops the particle properties and the sprite material or the meshes.
 AglEmitProperties::~AglEmitProperties()
 {
-    AglParticleProperty* slots[] = { velocity, color, size, force, rotation, texAnim, collision, path };
-    for (AglParticleProperty* property : slots)
-        if (property)
-            property->Release();
+    DropProperty(velocity);
+    DropProperty(color);
+    DropProperty(size);
+    DropProperty(force);
+    DropProperty(rotation);
+    DropProperty(texAnim);
+    DropProperty(collision);
+    DropProperty(path);
+    if (!emitsMeshes) {
+        if (material) {
+            material->Release();
+            material = nullptr;
+        }
+    } else {
+        for (uint8_t i = 0; i < meshCount; ++i) {
+            if (meshes[i]) {
+                meshes[i]->Release();
+                meshes[i] = nullptr;
+            }
+        }
+    }
+}
+
+// @func 0x005003F4 AglEmitProperties::Release
+void AglEmitProperties::Release()
+{
+    if (--refCount < 1)
+        delete this;
 }
 
 namespace {

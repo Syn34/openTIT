@@ -109,6 +109,8 @@ public:
 };
 
 ape::ApeTSortedMap<ShootingAttack*>& ShootingAttacks();
+// Deletes every shooting attack (level unload, 0x002C9DA4).
+void ClearShootingAttacks();
 // One <Attack> element of a <Shooting> block: a new attack unless the name is
 // missing or already taken (null then).
 ShootingAttack* ParseShootingAttack(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
