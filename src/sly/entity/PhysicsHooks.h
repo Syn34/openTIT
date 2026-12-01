@@ -203,7 +203,7 @@ void* CollidableOwnerBody(const void* collidable);
 // 0x009155FC when +0x20 is not set) and disabling the contact (flag 8 in
 // byte +0x0F of the contact properties at +0x18).
 void* ContactEventBody(const void* event, int index);
-// Contact normal (pointing from body 1 to body 0; hkContactPoint normal at
+// Contact normal (pointing from body 0 to body 1; hkContactPoint normal at
 // +0x10 of the point) and the bodies' relative velocity along it (negative
 // while they approach; hkpContactPointAddedEvent +0x1C).
 ape::Vec3 ContactEventNormal(const void* event);

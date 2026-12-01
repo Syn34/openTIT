@@ -177,6 +177,17 @@ void Body::ApplyLinearImpulse(const ape::Vec3& impulse)
     Activate();
 }
 
+void Body::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
+{
+    if (!IsDynamic())
+        return;
+    ApplyLinearImpulse(impulse);
+    const float radius = std::max(m_shape.BoundingRadius(), 0.1f);
+    const float inertia = 0.4f * m_mass * radius * radius;
+    const ape::Vec3 arm = VSub(point, CenterOfMass());
+    m_angularVelocity = VAdd(m_angularVelocity, Scale(Cross(arm, impulse), 1.0f / inertia));
+}
+
 void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
 {
     m_linearVelocity = Scale(VSub(position, CenterOfMass()), invDt);

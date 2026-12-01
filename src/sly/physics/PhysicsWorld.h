@@ -215,6 +215,9 @@ public:
     void SetLinearVelocity(const ape::Vec3& v) { m_linearVelocity = v; Activate(); }
     void SetAngularVelocity(const ape::Vec3& v) { m_angularVelocity = v; Activate(); }
     void ApplyLinearImpulse(const ape::Vec3& impulse);
+    // An impulse at a world point: linear part plus the turn it gives about
+    // the centre of mass (the shape is treated as a solid sphere).
+    void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
     // Velocities that take the body to `position`/`rotation` in 1/invDt seconds
     // (hkpKeyFrameUtility::applyHardKeyFrame).
     void ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt);
