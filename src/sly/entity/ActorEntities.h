@@ -569,6 +569,15 @@ public:
     camera::CameraMode* cameraMode = nullptr; // 0x26C the turret camera
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
+    // Shot callback of the turret's weapon (0x001E4E14): the weapon aims at
+    // the current target, each shot heats the barrel, and the overheat
+    // state steps on (1 -> 2, else 1) once the heat is under the
+    // definition's limit. NOTE: names from the definition's two values.
+    static void OnWeaponShot(Entity* owner);
+    float heat = 0.0f;                        // 0x260
+    Entity* target = nullptr;                 // 0x2D8
+    float shotTimer = 0.0f;                   // 0x2E0 cleared by each shot
+    int32_t overheatState = 0;                // 0x2E4
 };
 
 // Actor with seven per-instance sounds (vtable 0x00B159B8); base of the

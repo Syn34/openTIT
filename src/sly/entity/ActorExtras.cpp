@@ -7,6 +7,7 @@
 #include "ape/world/ApeSkeleton.h"
 #include "sly/camera/CameraMode.h"
 #include "sly/entity/ActorDefs.h"
+#include "sly/entity/ActorHooks.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/RopeEntity.h"
@@ -94,6 +95,22 @@ void TweenActor::ScaleUserPropTime()
         return;
     if (Entity* prop = field_358->FindDescendant(0x366FD481u))
         prop->SetTimeScale(0x7B2728A1u, true);
+}
+
+// @func 0x001E4E14 InteractivePropC::OnWeaponShot
+// NOTE: the console uses the owner without checking it is a turret (type
+// bit 62).
+void InteractivePropC::OnWeaponShot(Entity* owner)
+{
+    if (!owner || !owner->HasTypeBit(62))
+        return;
+    auto* turret = static_cast<InteractivePropC*>(owner);
+    const auto* d = static_cast<const InteractivePropADef*>(turret->def);
+    SkinSetTarget(EntitySkin(turret), turret->target);
+    turret->heat += d->floats1E4[1];
+    if (turret->overheatState != 0 && turret->heat < d->floats1E4[0])
+        turret->overheatState = turret->overheatState == 1 ? 2 : 1;
+    turret->shotTimer = 0.0f;
 }
 
 // @func 0x001EF800 TweenActor::SetInteractionFlag28
