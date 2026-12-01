@@ -264,3 +264,11 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   0x001C8DB8), Safe motion dial 0x001E9228 (AltiVec), racer state handlers 0x0002C518..0x0002DE70
   (vehicle fields +0x1E0/+0x1E4/+0x224/+0x250 of type bit 9 entities), Havok contact callbacks
   0x00033BB0/0x00048D30.
+* Later in the eighth pass: input mover InteractionEnd/StopUsing (0x001DB784/0x001D81F0; flags
+  bits 30-31 camera kind, +0x234/+0x238 modes), player turret prop InteractionBegin/OnHitCategory4
+  (+0x2C0 mode, +0x2CC..+0x2D4 HUD, +0x2DC saved user health; prompt globals 0x01052EC0/F0C/FD4
+  unidentified), Bentley POW meter / HUD level scripts (0x0016BA60/0x0016B248), TargetableB
+  turret (0x001933F0), Entity::HandOverSound (0x000DBA84), ScriptedEntity::ShowMessages (0x000E1288,
+  wired to the EntityMessage command), SoundEntity constructor from the object's sound tag set
+  0x04B6D0EF (ApeTagData lookup) and the "Sound_" point spawner (0x000D3BB4/0x000D3EF0).
+* Trigger phantoms by definition name (0x000D49BC) and the entity job driver 0x000D4D30 remain.
