@@ -5,7 +5,10 @@
 #include "sly/game/SpawnManager.h"
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/entity/SpawnDefs.h"
+#include "sly/game/GameMessages.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/levels/LevelServices.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -31,6 +34,18 @@ constexpr uint32_t kDefaultField_A2C = 0x35107ACFu;
 constexpr uint32_t kDefaultSpawnerBase = 0xBE4B81CBu;
 constexpr int kSpawnerCount = 5;
 constexpr int kMaxMarkerObjects = 32;
+
+// Message group the running hunt listens to. NOTE: name unknown.
+constexpr uint32_t kHuntMessageGroup = 0x425B9576u;
+// Type bit 64: the entity has a physics body that is reset before a move.
+constexpr uint32_t kPhysicalTypeBit = 64;
+
+// The spawners an entity may move to from the previous one (the console
+// table 0x00F64C48, -1 unused).
+constexpr int32_t kNextSpawner[kSpawnerCount][3] = {
+    {3, 4, -1}, {2, 4, -1}, {1, 4, -1}, {0, -1, -1}, {0, 1, 2},
+};
+constexpr int32_t kNextSpawnerCount[kSpawnerCount] = {2, 2, 2, 1, 3};
 
 Spawner* FindHuntSpawner(uint32_t base, int index)
 {
@@ -156,6 +171,81 @@ bool GoalSpawnerHunt::GetProgress(GoalProgress* out)
     out->total = kSpawnerCount;
     out->done = kSpawnerCount - remaining;
     return true;
+}
+
+// @func 0x00337690 GoalSpawnerHunt::PlaceSpawned
+void GoalSpawnerHunt::PlaceSpawned()
+{
+    if (field_A24 >= 0 && field_A24 < kSpawnerCount) {
+        const int32_t choice = ape::RandomInt(ape::g_gameRandom, 0, kNextSpawnerCount[field_A24] - 1);
+        field_A24 = kNextSpawner[field_A24][choice];
+    } else {
+        field_A24 = kSpawnerCount - 1;
+    }
+    Spawner* spawner = spawners[field_A24];
+    if (!spawner)
+        return;
+    for (int i = 0; i < remaining; ++i) {
+        entity::Entity* entity = spawned[i];
+        ape::Matrix34 transform = levels::IdentityTransform();
+        const bool found = levels::SpawnerRandomFieldPoint(spawner, transform.translation);
+        if (entity && entity->HasTypeBit(kPhysicalTypeBit))
+            entity->ResetState();
+        if (found)
+            levels::EntityPlace(reinterpret_cast<WorldObject*>(entity), transform, nullptr);
+    }
+}
+
+// @func 0x00338950 GoalSpawnerHunt::CollectMarkers
+void GoalSpawnerHunt::CollectMarkers(GoalMarkerList* list)
+{
+    if (status != kGoal_Active || caught)
+        return;
+    for (int i = 0; i < remaining; ++i) {
+        GoalMarker marker;
+        marker.field_00 = 0;   // no tint (0x01164CA4)
+        marker.entity = spawned[i];
+        marker.position[0] = offset.x;
+        marker.position[1] = offset.y;
+        marker.position[2] = offset.z;
+        marker.kind = 1;
+        marker.field_28 = field_A4C;
+        marker.flags78 = 0x80000000u | (field_A60 ? 0x04000000u : 0u);
+        marker.field_7C = 1.0f;
+        list->markers.PushBack(marker);
+    }
+}
+
+// @func 0x00338ABC GoalSpawnerHunt::SetStatus
+void GoalSpawnerHunt::SetStatus(uint8_t newStatus, bool force)
+{
+    if (status == kGoal_Active)
+        UnregisterListener(this, false);
+    if (newStatus == kGoal_Active) {
+        RegisterListener(this, kHuntMessageGroup, false);
+        if (status != newStatus)
+            remaining = kSpawnerCount;
+        field_A4A = true;
+        if (!field_A28) {
+            field_A49 = true;
+        } else {
+            // One entity of the hunted definition per remaining slot.
+            for (int i = 0; i < remaining; ++i) {
+                entity::SpawnRequest request;
+                request.group.defName = field_A2C;
+                request.group.minCount = 1;
+                request.group.maxCount = 1;
+                entity::SpawnedEntities made(4);
+                entity::SpawnRequestAt(levels::IdentityTransform(), request, 0, &made);
+                spawned[i] = made.Count() != 0 ? made[0] : nullptr;   // NOTE: the console reads entry 0 unchecked
+            }
+            if (field_A24 > 0)
+                field_A24 = kSpawnerCount - 1;
+            PlaceSpawned();
+        }
+        field_A48 = false;
+    }
+    Goal::SetStatus(newStatus, force);
 }
 
 } // namespace goals
