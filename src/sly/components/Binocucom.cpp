@@ -10,6 +10,8 @@
 #include "sly/game/GameScripts.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMeter.h"
+#include "sly/entity/Character.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglResources.h"
@@ -37,16 +39,19 @@ BinocucomComponent* g_firstBinocucom = nullptr;
 ape::ApeGuiResource* g_photoResource = nullptr;
 agl::AglTexture* g_photoTarget = nullptr;
 float g_photoHeightScale = 1.0f;
-// Set while a photo is waiting to be taken (0x00F64A68).
-uint32_t g_photoPending = 0;
+// The HUD meter showing the photo power (0x00F64A68) and whether its idle
+// clip was started last frame (0x010592F8).
+hud::HudMeter* g_powerMeter = nullptr;
+bool g_powerMeterShown = false;
 // The running binocucom script (0x00F64A6C).
 ape::ApeAnimScriptInstance* g_gadgetScript = nullptr;
 // Pause count of every binocucom (0x010592E8), photo power and its maximum
-// (0x010592EC / 0x010592F0) and a fourth word cleared with them (0x010592F4).
+// (0x010592EC / 0x010592F0) and the power rate (0x010592F4, per second:
+// positive drains, otherwise charges by its opposite).
 int32_t g_pauseCount = 0;
 float g_power = 0.0f;
 float g_powerMax = 0.0f;
-uint32_t g_field10592F4 = 0;
+float g_powerRate = 0.0f;
 
 constexpr float kPowerEpsilon = 1e-5f;
 // Usage names (0x00F64A70).
@@ -594,7 +599,7 @@ void BinocucomComponent::LevelInit()
     g_pauseCount = 0;
     g_powerMax = 0.0f;
     g_power = 0.0f;
-    g_field10592F4 = 0;
+    g_powerRate = 0.0f;
     SetGadgetScript(0);
     if (!g_photoTarget) {
         // Half the back buffer, at least 720x480.
@@ -617,10 +622,149 @@ void BinocucomComponent::LevelInit()
     }
 }
 
-// @func 0x002AAEA8 BinocucomComponent::ClearPhotoPending
-void BinocucomComponent::ClearPhotoPending()
+// @func 0x002AAEA8 BinocucomComponent::ForgetPowerMeter
+void BinocucomComponent::ForgetPowerMeter()
 {
-    g_photoPending = 0;
+    g_powerMeter = nullptr;
+}
+
+void BinocucomComponent::SetPowerMeter(hud::HudMeter* meter)
+{
+    g_powerMeter = meter;
+}
+
+void BinocucomComponent::SetPowerRate(float rate)
+{
+    g_powerRate = rate;
+}
+
+// @func 0x002A3AD0 BinocucomComponent::UpdatePower
+// Outside the camera modes (6..9) the power drains or charges; the power
+// meter shows it (the second bar) and pulses while empty.
+void BinocucomComponent::UpdatePower(float dt)
+{
+    bool meterShown = false;
+    if (g_powerMeter)
+        g_powerMeter->SetActive(false);
+    if (std::fabs(g_powerMax) >= kPowerEpsilon && AllowPause()) {
+        bool changed = false;
+        const float oldPower = g_power;
+        if (g_powerRate > 0.0f) {
+            if (g_power > 0.0f) {
+                g_power -= g_powerRate * dt;
+                if (g_power <= 0.0f) {
+                    changed = true;
+                    g_power = 0.0f;
+                    NotifyPowerChange(oldPower);
+                }
+            }
+        } else if (g_power < g_powerMax) {
+            g_power -= g_powerRate * dt;
+            if (std::fabs(oldPower) < kPowerEpsilon && std::fabs(g_power) >= kPowerEpsilon) {
+                if (g_gadgetScript)
+                    g_gadgetScript->SetStateAndUpdate(kScriptState_PowerCharging);
+                changed = true;
+            }
+            if (g_power >= g_powerMax) {
+                if (g_gadgetScript)
+                    g_gadgetScript->SetStateAndUpdate(kScriptState_PowerFull);
+                g_power = g_powerMax;
+            }
+        }
+        if (g_powerMeter && (hud::Hud().allEnabled || g_firstBinocucom)) {
+            anim::AnimController* controller = g_powerMeter->animController;
+            g_powerMeter->SetEnabled(true, false);
+            g_powerMeter->SetSecondBarVisible(true);
+            g_powerMeter->SetActive(true);
+            g_powerMeter->SetSecondFill(g_power / g_powerMax);
+            if ((g_powerMeter->animState >> 1) == 2) {
+                if (changed || !g_powerMeterShown) {
+                    const uint32_t clip = std::fabs(g_power) < kPowerEpsilon ? g_binocucomPowerMeterPulseAnimHash.Get()
+                                                                              : g_binocucomPowerMeterIdleAnimHash.Get();
+                    hud::PlayHudClip(controller, clip, 1.0f, true);
+                }
+                meterShown = true;
+            }
+        }
+    }
+    g_powerMeterShown = meterShown;
+}
+
+// @func 0x002A3EBC BinocucomComponent::UpdatePowerUnlessPaused
+void BinocucomComponent::UpdatePowerUnlessPaused(float dt)
+{
+    if (g_pauseCount == 0)
+        UpdatePower(dt);
+}
+
+// @func 0x002A11D8 BinocucomComponent::AvailableProjectile
+// The last projectile slot the owner may fire (its ability usable).
+BinocucomComponent::Projectile* BinocucomComponent::AvailableProjectile()
+{
+    const entity::Character* character = nullptr;
+    if (owner && (owner->typeBits[0] & kTypeBit3) != 0)
+        character = static_cast<const entity::Character*>(owner);
+    Projectile* found = nullptr;
+    for (Projectile& projectile : projectiles) {
+        if (!projectile.def)
+            continue;
+        if (projectile.ability >= 0 && (!character || !character->abilities.IsUsable(projectile.ability)))
+            continue;
+        found = &projectile;
+    }
+    return found;
+}
+
+// The help text shows `text` and fades in again (its alpha restarts at 0).
+void BinocucomComponent::ShowHelpText(const char* text)
+{
+    helpTextFade = 0.0f;
+    if (!helpText)
+        return;
+    if (text)
+        helpText->SetText(text, false);
+    const ape::xml::Color8 color = helpText->GetColor();
+    helpText->SetColor(ape::xml::Color8(color.r, color.g, color.b, 0));
+}
+
+// @func 0x002A4D08 BinocucomComponent::SetReticleNone
+void BinocucomComponent::SetReticleNone()
+{
+    reticle = kReticle_None;
+    if (usage == 0)
+        ShowHelpText(g_uiBinocucomCtrlHintZoomInStr.Get());
+    ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
+}
+
+// @func 0x002A4E7C BinocucomComponent::SetReticleFull
+void BinocucomComponent::SetReticleFull()
+{
+    reticle = kReticle_Full;
+    if (usage == 0)
+        ShowHelpText(g_uiBinocucomCtrlHintTakePhotoStr.Get());
+    ReplaceObjectScript(scripts[2], fullReticleScript, 0, WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
+}
+
+// @func 0x002A4FF0 BinocucomComponent::SetReticlePartial
+// The help text asks to zoom in (flag bit 8) or out (bit 7).
+void BinocucomComponent::SetReticlePartial()
+{
+    reticle = kReticle_Partial;
+    if (usage == 0) {
+        const char* text = nullptr;
+        if (flags & kFlag_ZoomIn)
+            text = g_uiBinocucomCtrlHintZoomInStr.Get();
+        else if (flags & kFlag_ZoomOut)
+            text = g_uiBinocucomCtrlHintZoomOutStr.Get();
+        ShowHelpText(text);
+    }
+    ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[3], partialReticleScript, 0, WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
 }
 
 // @func 0x002D6800 BinocucomComponent::VisitVisibility

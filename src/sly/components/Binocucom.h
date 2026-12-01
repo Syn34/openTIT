@@ -29,6 +29,7 @@ namespace agl { class AglMaterial; class AglTexture; }
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; class ApeGuiResource; }
 namespace ape::world { class ApeObj; }
 namespace sly {
+namespace hud { class HudMeter; }
 namespace anim { class AnimController; }
 namespace audio { struct SoundName; struct SoundRequest; }
 namespace components {
@@ -46,6 +47,8 @@ public:
     // -- state word (+0xF4) ------------------------------------------------------------
     enum Flags : uint32_t {
         kFlag_WasVisible    = 1u << 6,    // the geometry was shown when the gadget was paused
+        kFlag_ZoomOut       = 1u << 7,    // the target is too close (help text: zoom out)
+        kFlag_ZoomIn        = 1u << 8,    // the target is too far (help text: zoom in)
         kFlag_Locked        = 1u << 11,   // scripts locked the gadget (only a forced call opens/closes it)
         kFlag_TargetingSet  = 1u << 13,   // the targeting component's option was changed while viewing
         kFlag_TargetingWas  = 1u << 14,   // ... and this was its previous value
@@ -110,8 +113,24 @@ public:
     // Level start: power cleared, the gadget script reset, the photo render
     // target and its GUI texture made (0x002AAC48).
     static void LevelInit();
-    // 0x002AAEA8.
-    static void ClearPhotoPending();
+    // Forgets the power meter HUD element (0x002AAEA8); the HUD code sets it.
+    static void ForgetPowerMeter();
+    static void SetPowerMeter(hud::HudMeter* meter);
+    // Power drained (positive) or charged per second.
+    static void SetPowerRate(float rate);
+    // Power drain/charge and the power meter (0x002A3AD0); skipped while the
+    // binocucoms are paused (0x002A3EBC).
+    static void UpdatePower(float dt);
+    static void UpdatePowerUnlessPaused(float dt);
+    // The last projectile slot the owner may fire, null when none (0x002A11D8).
+    struct Projectile;
+    Projectile* AvailableProjectile();
+    // Reticle states (0x002A4D08 none, 0x002A4E7C full, 0x002A4FF0
+    // partial): the help text and the reticle scripts follow.
+    enum Reticle : uint32_t { kReticle_None = 2, kReticle_Partial = 3, kReticle_Full = 4 };
+    void SetReticleNone();
+    void SetReticleFull();
+    void SetReticlePartial();
     // Runs the binocucom script `name` from the binocucom library (or the
     // default one) in place of the previous one (0x002AA9C8).
     static void SetGadgetScript(uint32_t name);
@@ -201,6 +220,7 @@ public:
     ape::ApeGuiObject* helpText = nullptr;      // 0x3B4 (text)
     ape::ApeGuiObject* helpTextSecondary = nullptr; // 0x3B8 (text)
     ape::world::ApeObj* bicomText = nullptr;    // 0x3BC
+    float helpTextFade = 0.0f;                  // 0x3C0 the help text fades in from 0
     audio::SoundName* showSound = nullptr;      // 0x8D8
     audio::SoundName* hideSound = nullptr;      // 0x8DC
     audio::SoundName* ambientSound = nullptr;   // 0x8E0
@@ -216,6 +236,7 @@ public:
     BinocucomVision visions[2] = {};            // 0x9B0 normal, thermal
     BinocucomVisionMaterial visionMaterials[4] = {};   // 0x9D0
     agl::AglMaterial* visionDrawMaterials[4] = {};     // 0x9F0
+    uint32_t reticle = 0;                       // 0xA00 Reticle
     uint32_t usage = 0;                         // 0xA04 0 photo, 1 shooting
     BinocucomComponent* next = nullptr;         // 0xA08 next live binocucom
     BinocucomComponent* prev = nullptr;         // 0xA0C (linked while open: 0x002A2998 / 0x002A1658)
@@ -232,6 +253,7 @@ public:
     ape::world::ApeObj* safeBlip = nullptr;     // 0xB58
 
 private:
+    void ShowHelpText(const char* text);
     // A material for drawing scanned objects through the vision (0x00258D44).
     static agl::AglMaterial* CreateVisionDrawMaterial();
     // Render callbacks of world lists 8 and 6 (0x002AC1B8 / 0x002AC7CC).
