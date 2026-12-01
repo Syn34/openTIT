@@ -762,17 +762,22 @@ public:
     // @func 0x00754718 SoundActorB168E0::~SoundActorB168E0 (thunk, +0x180)
     // @func 0x00754638 SoundActorB168E0::~SoundActorB168E0 (deleting thunk, +0x180)
     ~SoundActorB168E0() override = default;
+    // Slot 4: the target spline is looked up once (script variable, the
+    // object's hierarchy, the level splines); after slot 3 is reached the
+    // event goes out to field_234 (once only with flag bit 6) (0x001C111C).
+    bool Update(float dt) override;
     bool AdvanceTo2(float elapsed, float duration) override;   // only while armed
     bool AdvanceTo3(float elapsed, float duration) override;
     bool AdvanceTo5(float elapsed, float duration) override;   // not while armed
 
     void* partBody = nullptr;      // 0x22C body of SoundActorB168E0Def::field_190's part, or null
-    uint32_t field_230 = 0;        // 0x230
+    void* targetSpline = nullptr;  // 0x230 spline named by SoundActorB168E0Def::field_194
     int32_t field_234 = -1;        // 0x234
     float field_238 = 0.0f;        // 0x238 placement value (attribute 0x08C08CA8)
     uint32_t field_23C = 0;        // 0x23C
-    // Bit 7 reached slot 3, bits 6/5 the placement's flag bits 31/30, bit 3
-    // armed, bit 2 the definition names a target (field_194).
+    // Bit 7 reached slot 3, bits 6/5 the placement's flag bits 31/30, bit 4
+    // the slot 3 event went out, bit 3 armed, bit 2 the definition names a
+    // target (field_194) still to be looked up.
     uint8_t flags240 = 0;          // 0x240
 };
 
@@ -978,7 +983,10 @@ public:
     bool Release(bool kill) override;                          // slot 10
     // Only interaction kind 0. NOTE: the console also scales the caller's score by 0.3.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;   // slot 76
-    // Projectiles from others strike the engaged actor (definition impact scale > 0).
+    // Melee hits from others strike the engaged actor (definition impact scale > 0).
+    void OnHitCategory1(EntityHitRecord& hit) override;       // slot 84
+    // Projectiles (definition projectile scale > 0) take the actor reaction,
+    // or with definition field_1E7 strike the actor while field_355 is set.
     void OnHitCategory4(EntityHitRecord& hit) override;       // slot 87
     // Layer 1 in state 2 plays the struck state 0x803E1667 (unless
     // invulnerable); otherwise layer 1 goes to state 2 and layer 2 to 0.

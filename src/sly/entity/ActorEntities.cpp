@@ -971,13 +971,25 @@ void SoundActorB17270::OnStruck()
     }
 }
 
-// @func 0x001CED90 SoundActorB17270::OnHitCategory4
-void SoundActorB17270::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001CED90 SoundActorB17270::OnHitCategory1
+void SoundActorB17270::OnHitCategory1(EntityHitRecord& hit)
 {
     const auto* d = static_cast<const ActorDef*>(def);
     if (!d || !ReceiveHit(hit) || hit.source == this)
         return;
     if (d->impactScale > 0.0f && engaged)
+        OnStruck();
+}
+
+// @func 0x001CEE30 SoundActorB17270::OnHitCategory4
+void SoundActorB17270::OnHitCategory4(EntityHitRecord& hit)
+{
+    const auto* d = static_cast<const SoundActorB17270Def*>(def);
+    if (!d || !ReceiveHit(hit) || !(d->projectileScale > 0.0f))
+        return;
+    if (!d->field_1E7)
+        ActorEntity::OnHitCategory4(hit);
+    else if (field_355)
         OnStruck();
 }
 
