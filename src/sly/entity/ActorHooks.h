@@ -5,7 +5,11 @@
 
 #include <cstdint>
 
+#include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
+
+namespace sly::objects { struct TriggerVolume; }
+namespace ape { class ApeAnimScriptInstance; }
 
 namespace sly {
 namespace entity {
@@ -27,6 +31,20 @@ void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner))
 // on the game world's callback list 3 (0x0046B5F8); GameWorldDequeueSafeCallback
 // takes it off again.
 void GameWorldQueueSafeCallback(Entity* safe);
+
+// Trigger volumes the sound actors build for their damage/wind triggers,
+// both with collision filter 0 and not yet in the world: an axis-aligned
+// box phantom (hkpAabbPhantom 0x009256C0, 0xD0 bytes) or a box shape
+// (hkpBoxShape 0x00899720 with the default convex radius) in a simple
+// shape phantom at `transform` (0x00926564; the shape reference is dropped
+// once the phantom holds it). Null when the volume cannot be created.
+objects::TriggerVolume* CreateAabbTriggerVolume(const ape::Aabb& box);
+objects::TriggerVolume* CreateBoxTriggerVolume(const ape::Vec3& halfExtents, const ape::Matrix34& transform);
+
+// The spline instance held by the script's object variable `name`
+// (ApeAnimScriptInstance::FindVar 0x004BB4B4, variable type 5 whose object
+// is of world object type 0xD), or null.
+void* ScriptVarSplineInstance(ape::ApeAnimScriptInstance* script, uint32_t name);
 
 } // namespace entity
 } // namespace sly

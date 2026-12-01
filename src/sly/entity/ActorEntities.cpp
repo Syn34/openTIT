@@ -687,7 +687,7 @@ void ReleaseTracked(Record (&tracked)[6])
 
 bool SoundActorB16DB0::IsOccupied() const
 {
-    return attached || field_234 || holdTime > 0.0f;
+    return attached || spline || holdTime > 0.0f;
 }
 
 // @func 0x001C7B38 SoundActorB16DB0::PostUpdate

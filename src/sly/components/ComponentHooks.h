@@ -143,5 +143,22 @@ void ReleaseInteractionBody(void* body);
 ape::world::ApeObj* ScriptObjectVarSceneObject(void* var);
 void ScriptObjectVarSetSceneObject(void* var, ape::world::ApeObj* object);
 
+// -- buoyancy ------------------------------------------------------------------------
+// The two bodies of the event the buoyancy component's listener gets when a
+// contact goes away (+0x08 / +0x0C, each resolved to the body owning its
+// collidable; null for other collidable kinds).
+void* ContactRemovedEventBody(const void* event, int index);
+// hkpRigidBody::setPositionAndRotation (0x0091ECA8).
+void RigidBodySetPositionAndRotation(void* body, const ape::Vec3& position, const ape::Vec4& rotation);
+// Clears the halfword +0x1FE of a rigid body (Havok field not identified).
+void RigidBodyClearHalf1FE(void* body);
+// Marks the culling bounds of the object's render node (byte +0x1C bit 5 of
+// its ApeRenderNodeBounds entry). NOTE: meaning unknown, renderer owned.
+void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
+
+// Entities of type bit 2 (class not identified) get bit 31 of their word
+// +0x18C set when a buoyancy component takes them over.
+void EntityTypeBit2MarkFloating(entity::Entity* entity);
+
 } // namespace components
 } // namespace sly

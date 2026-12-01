@@ -291,8 +291,13 @@ public:
     // 0x00309440: hurts and throws the player. TODO.
     void HurtPlayer(entity::Entity* source, uint32_t flags, float damage, float dt,
                     const ape::Vec3& direction, float impulse);
-    // 0x00311590: swaps the marker object of arm `arm`. TODO.
+    // 0x00311590: the marker object over arm `arm`: the current one is
+    // retired (script state 0x879D1B7A), and with `on` a new one comes from
+    // the arm's spawner of the current half.
     void SetArmMarker(uint32_t arm, bool on);
+    // 0x00307CC8: spawns an entity of the definition `defName` at
+    // `transform` (null when there is no such definition).
+    entity::Entity* SpawnAt(uint32_t defName, const ape::Matrix34& transform);
 
     // -- members (offsets on the console) ---------------------------------
     MegaKnightTracking tracking;                       // 0x1B0..0x28B

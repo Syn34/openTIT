@@ -12,6 +12,7 @@ namespace ape { class ApeRefCounted; }
 namespace ape::world { class ApeObj; }
 
 namespace ape::world { class ApeSplineInstance; }
+namespace sly { class Spawner; }
 namespace sly {
 namespace entity { class Entity; class GameCamera; }
 namespace gameplay {
@@ -90,6 +91,8 @@ void MKClearPlayerTargetingFlag(entity::Entity* player);
 void MKClearCharacterHooks(entity::Entity* boss);
 // 0x0048F298(this, 1): stops listening to game events.
 void MKStopListening(entity::Entity* boss);
+// Local transform of a spawner's spawn point (its placed instance, +0x10).
+ape::Matrix34 MKSpawnPointTransform(const Spawner* spawner);
 } // namespace gameplay
 } // namespace sly
 

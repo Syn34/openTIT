@@ -155,7 +155,7 @@ public:
     void OnHitCategory0(EntityHitRecord& hit) override;                 // slot 83
     // Empty overrides of the +0x17C interface's slots 7/6 (primary slots 97/98).
     void Interface17CSlot7() override;
-    void Interface17CSlot6() override;
+    void Interface17CSlot6(const void*) override;
     // Slot 94: aims at `target` (its aim point, the origin without one): the
     // aim frame (carriedTransform) moves there, with the carried entity.
     virtual void AimAt(Entity* target);
