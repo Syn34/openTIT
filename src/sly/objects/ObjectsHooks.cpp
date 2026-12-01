@@ -1,9 +1,14 @@
 // openTIT - Calls from the world object classes into systems outside this directory.
 //
 // TODO stubs: each returns the "nothing there" value until the named console
-// system is ported and can be called directly.
+// system is ported and can be called directly. The physics volumes run on the
+// PC physics world.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
+#include "sly/objects/Trigger.h"
+#include "sly/physics/PhysicsWorld.h"
+
+#include <memory>
 #include "sly/entity/Character.h"
 
 #include "sly/game/AudioVoices.h"
@@ -18,102 +23,194 @@ namespace sly {
 namespace objects {
 
 // --- physics volumes -------------------------------------------------------
-// TODO(0x007D48C4 hkReferencedObject::addReference)
-void VolumeAddRef(TriggerVolume* volume) { (void)volume; }
-// TODO(0x007D4EA8 hkReferencedObject::removeReference)
-void VolumeRelease(TriggerVolume* volume) { (void)volume; }
-bool VolumeIsInWorld(const TriggerVolume* volume) { (void)volume; return false; }
-// TODO(0x00931D10 hkpWorld::addPhantom)
-void VolumeAddToWorld(TriggerVolume* volume) { (void)volume; }
-// TODO(0x00931F00 hkpWorld::removePhantom)
-void VolumeRemoveFromWorld(TriggerVolume* volume) { (void)volume; }
-// TODO(0x009315F0 hkpWorld::updateCollisionFilterOnPhantom)
+// The volumes are objects of the PC physics world (sly/physics/PhysicsWorld.h):
+// phantoms for trigger volumes, bodies for the collidables they report.
+physics::WorldObject* VolumeObject(const TriggerVolume* volume)
+{
+    return reinterpret_cast<physics::WorldObject*>(const_cast<TriggerVolume*>(volume));
+}
+
+TriggerVolume* VolumeHandle(physics::WorldObject* object)
+{
+    return reinterpret_cast<TriggerVolume*>(object);
+}
+
+namespace {
+
+physics::Phantom* VolumePhantom(const TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    return object ? object->AsPhantom() : nullptr;
+}
+
+// The trigger's phantom listener: entities whose collidables enter or leave
+// the volume are queued on the trigger (console listener 0x0075A79C & co.,
+// which queue the reports for after the physics step).
+class TriggerPhantomListener : public physics::PhantomListener {
+public:
+    explicit TriggerPhantomListener(TriggerBase* trigger) : m_trigger(trigger) {}
+    void OverlapAdded(physics::Phantom&, physics::WorldObject& other) override
+    {
+        if (Entity* entity = CollidableOwner(&other))
+            m_trigger->QueueEnter(entity);
+    }
+    void OverlapRemoved(physics::Phantom&, physics::WorldObject& other) override
+    {
+        if (Entity* entity = CollidableOwner(&other))
+            m_trigger->QueueExit(entity);
+    }
+
+private:
+    TriggerBase* m_trigger;
+};
+
+} // namespace
+
+void VolumeAddRef(TriggerVolume* volume)
+{
+    if (physics::WorldObject* object = VolumeObject(volume))
+        object->AddReference();
+}
+void VolumeRelease(TriggerVolume* volume)
+{
+    if (physics::WorldObject* object = VolumeObject(volume))
+        object->RemoveReference();
+}
+bool VolumeIsInWorld(const TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    return object && object->InWorld();
+}
+void VolumeAddToWorld(TriggerVolume* volume)
+{
+    if (physics::WorldObject* object = VolumeObject(volume))
+        physics::EnsureWorld().Add(object);
+}
+void VolumeRemoveFromWorld(TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    if (object && object->GetWorld())
+        object->GetWorld()->Remove(object);
+}
 void VolumeSetCollisionFilter(TriggerVolume* volume, uint32_t filterInfo)
 {
-    (void)volume;
-    (void)filterInfo;
+    if (physics::WorldObject* object = VolumeObject(volume))
+        object->SetFilterInfo(filterInfo);
 }
 uint64_t VolumeGetProperty(const TriggerVolume* volume, uint32_t key, uint64_t fallback)
 {
-    (void)volume;
-    (void)key;
-    return fallback;
+    physics::WorldObject* object = VolumeObject(volume);
+    return object ? object->GetProperty(key, fallback) : fallback;
 }
 bool VolumeHasProperty(const TriggerVolume* volume, uint32_t key)
 {
-    (void)volume;
-    (void)key;
-    return false;
+    physics::WorldObject* object = VolumeObject(volume);
+    return object && object->HasProperty(key);
 }
-// TODO(0x0093FED8 hkpWorldObject::removeProperty)
 void VolumeRemoveProperty(TriggerVolume* volume, uint32_t key)
 {
-    (void)volume;
-    (void)key;
+    if (physics::WorldObject* object = VolumeObject(volume))
+        object->RemoveProperty(key);
 }
-// TODO(0x0093FE00 hkpWorldObject::addProperty)
 void VolumeAddProperty(TriggerVolume* volume, uint32_t key, uint64_t value)
 {
-    (void)volume;
-    (void)key;
-    (void)value;
+    if (physics::WorldObject* object = VolumeObject(volume))
+        object->SetProperty(key, value);
 }
-// TODO(0x00928828/0x009288D8 hkpPhantom remove/addPhantomListener)
 void VolumeInstallListener(TriggerVolume* volume, Entity* trigger)
 {
-    (void)volume;
-    (void)trigger;
+    physics::Phantom* phantom = VolumePhantom(volume);
+    if (!phantom || !trigger)
+        return;
+    phantom->RemoveAllListeners();
+    phantom->SetListener(trigger, std::make_unique<TriggerPhantomListener>(static_cast<TriggerBase*>(trigger)));
 }
 void VolumeRemoveListener(TriggerVolume* volume, Entity* trigger)
 {
-    (void)volume;
-    (void)trigger;
+    if (physics::Phantom* phantom = VolumePhantom(volume))
+        phantom->RemoveListener(trigger);
 }
 ape::Aabb VolumeGetAabb(const TriggerVolume* volume)
 {
-    (void)volume;
+    if (physics::WorldObject* object = VolumeObject(volume))
+        return object->WorldBounds();
     ape::Aabb box;
     ape::AabbFromPoint(box, ape::world::kWorldZero);
     return box;
 }
-// TODO(0x00924B90 hkpAabbPhantom::setAabb)
 void VolumeSetAabb(TriggerVolume* volume, const ape::Aabb& box)
 {
-    (void)volume;
-    (void)box;
+    physics::Phantom* phantom = VolumePhantom(volume);
+    if (phantom && phantom->Kind() == physics::PhantomKind::Aabb)
+        phantom->SetBox(box);
 }
-int VolumeGetType(const TriggerVolume* volume) { (void)volume; return -1; }
-void VolumeSetTransform(TriggerVolume* volume, const ape::Matrix34& m) { (void)volume; (void)m; }
+int VolumeGetType(const TriggerVolume* volume)
+{
+    physics::Phantom* phantom = VolumePhantom(volume);
+    if (!phantom)
+        return -1;
+    return phantom->Kind() == physics::PhantomKind::Aabb ? 0 : 1;
+}
+void VolumeSetTransform(TriggerVolume* volume, const ape::Matrix34& m)
+{
+    physics::Phantom* phantom = VolumePhantom(volume);
+    if (phantom && phantom->Kind() == physics::PhantomKind::Shape)
+        phantom->SetTransform(m);
+}
 VolumeShapeKind VolumeGetShapeKind(const TriggerVolume* volume)
 {
-    (void)volume;
-    return kVolumeShape_None;
+    physics::WorldObject* object = VolumeObject(volume);
+    if (!object)
+        return kVolumeShape_None;
+    switch (object->GetShape().kind) {
+    case physics::ShapeKind::Sphere: return kVolumeShape_Sphere;
+    case physics::ShapeKind::Box: return kVolumeShape_Box;
+    default: return kVolumeShape_None;
+    }
 }
-float VolumeGetSphereRadius(const TriggerVolume* volume) { (void)volume; return 0.0f; }
+float VolumeGetSphereRadius(const TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    return object ? object->GetShape().radius : 0.0f;
+}
 ape::Vec3 VolumeGetBoxHalfExtents(const TriggerVolume* volume)
 {
-    (void)volume;
-    return ape::world::kWorldZero;
+    physics::WorldObject* object = VolumeObject(volume);
+    return object ? object->GetShape().halfExtents : ape::world::kWorldZero;
 }
-const char* VolumeGetName(const TriggerVolume* volume) { (void)volume; return ""; }
+const char* VolumeGetName(const TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    return object ? object->Name() : "";
+}
 ape::Matrix34 VolumeGetTransform(const TriggerVolume* volume)
 {
-    (void)volume;
-    return ape::world::kWorldIdentity;
+    physics::WorldObject* object = VolumeObject(volume);
+    if (!object)
+        return ape::world::kWorldIdentity;
+    if (physics::Phantom* phantom = object->AsPhantom())
+        return phantom->Transform();
+    return object->AsBody()->Transform();
 }
 int VolumeGetOverlaps(TriggerVolume* volume, const void** out, int capacity)
 {
-    (void)volume;
-    (void)out;
-    (void)capacity;
-    return 0;
+    physics::Phantom* phantom = VolumePhantom(volume);
+    if (!phantom)
+        return 0;
+    int count = 0;
+    for (physics::WorldObject* other : phantom->Overlaps()) {
+        if (count == capacity)
+            break;
+        out[count++] = other;
+    }
+    return count;
 }
 TriggerVolume* CollidableWorldObject(const void* collidable, int* type)
 {
-    (void)collidable;
+    auto* object = const_cast<physics::WorldObject*>(static_cast<const physics::WorldObject*>(collidable));
     if (type)
-        *type = 0;
-    return nullptr;
+        *type = object ? (int)object->Type() : 0;
+    return VolumeHandle(object);
 }
 
 // --- navigation ------------------------------------------------------------
@@ -229,12 +326,8 @@ Entity* ScriptGetEntityVar(void* instance, uint32_t varName) { (void)instance; (
 void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity) { (void)instance; (void)varName; (void)entity; }
 void ScriptSetState(void* instance, uint32_t stateName) { (void)instance; (void)stateName; }
 void ScriptSetTriggerVar(void* instance, Entity* trigger) { (void)instance; (void)trigger; }
-int VolumeShapeType(const TriggerVolume* volume) { (void)volume; return -1; }
-ape::Matrix34 VolumeWorldTransform(const TriggerVolume* volume)
-{
-    (void)volume;
-    return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
-}
+int VolumeShapeType(const TriggerVolume* volume) { return VolumeGetType(volume); }
+ape::Matrix34 VolumeWorldTransform(const TriggerVolume* volume) { return VolumeGetTransform(volume); }
 // TODO(0x004ACD68) wind fields: the wind module only has the system part so far.
 WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def) { (void)transform; (void)def; return nullptr; }
 void WindFieldDestroy(WindSystem* field) { (void)field; }

@@ -1,60 +1,343 @@
-// openTIT - Stubs for PhysicsHooks.h.
+// openTIT - PhysicsHooks.h on the PC physics world (sly/physics/PhysicsWorld.h).
+//
+// The `void*` bodies handed around by the entity code are physics::WorldObject
+// pointers (rigid bodies; the trigger volumes of sly/objects are phantoms of
+// the same world).
 #include "sly/entity/PhysicsHooks.h"
 
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/EntityInterfaces.h"
 #include "sly/levels/nav/NavGraph.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
+
+#include <cmath>
+#include <memory>
 
 namespace sly {
 namespace entity {
 
-// TODO(0x0091E100 hkpRigidBody for actor parts; Havok)
+namespace {
+
+physics::Body* ToBody(void* object)
+{
+    return object ? static_cast<physics::WorldObject*>(object)->AsBody() : nullptr;
+}
+
+const physics::Shape* ToShape(const void* shape) { return static_cast<const physics::Shape*>(shape); }
+
+ape::Vec3 Zero() { return { 0.0f, 0.0f, 0.0f, 0.0f }; }
+
+bool IsZero(const ape::Vec3& v) { return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f; }
+
+// Shape of physical bodies whose level physics data is missing on the PC.
+// NOTE: a stand-in; the console's bodies come from the level's Havok packfile.
+constexpr float kFallbackRadius = 0.5f;
+
+// The entity interfaces at +0x17C / +0x180 receive the world's callbacks.
+class EntityContactAdapter : public physics::ContactListener {
+public:
+    explicit EntityContactAdapter(EntityInterface17C* target) : m_target(target) {}
+    void ContactPointAdded(physics::ContactPointEvent& event) override { m_target->Interface17CSlot5(&event); }
+
+private:
+    EntityInterface17C* m_target;
+};
+
+class EntityDeletionAdapter : public physics::EntityListener {
+public:
+    explicit EntityDeletionAdapter(EntityInterface180* target) : m_target(target) {}
+    void BodyDeleted(physics::Body& body) override { m_target->Interface180Slot6(&body); }
+
+private:
+    EntityInterface180* m_target;
+};
+
+physics::Body* CloneNamed(const physics::Body& source, const char* name)
+{
+    physics::BodyInfo info = source.Info();
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    return body;
+}
+
+// Navigation modes of actor definitions that make their bodies static
+// obstacles (see ActorPartCreateBody).
+constexpr uint32_t kNavMode_Static1 = 0x29846DDAu;
+constexpr uint32_t kNavMode_Static2 = 0x4438A28Fu;
+constexpr uint32_t kProp_StaticNav = 0x67E6342Bu;
+
+} // namespace
+
 void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode)
 {
-    (void)part; (void)navMode;
-    return nullptr;
+    physics::World* world = physics::CurrentWorld();
+    if (!world || !part.bodyName || !part.bodyName[0])
+        return nullptr;
+    physics::Body* source = world->FindNamedBody(part.bodyName);
+    if (!source)
+        return nullptr;
+    physics::Body* body = CloneNamed(*source, part.bodyName);
+    // The template's collision properties come along with the clone.
+    // NOTE: the console copies ten fixed keys; here every property is copied.
+    for (uint32_t key : { physics::kProp_OwnerType, physics::kProp_OwnerPtr })
+        body->RemoveProperty(key);
+    if (navMode == kNavMode_Static1 || navMode == kNavMode_Static2)
+        body->SetProperty(kProp_StaticNav, 1);
+    return body;
 }
 
-const char* HavokBodyName(void*) { return nullptr; }
-void* ActorPartCloneBody(void*, const char*, void*) { return nullptr; }
-void RigidBodyAddEntityListener(void*, void*) {}
-RigidBodyMaterial RigidBodyGetMaterial(void*) { return {}; }
-void RigidBodySetCollisionLayer(void*, uint32_t) {}
-void* PhysicalDefCreateBody(const char*, const ape::Vec3&, float, float, float, float, float, bool) { return nullptr; }
+const char* HavokBodyName(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->Name() : nullptr;
+}
 
-bool RigidBodyInWorld(void* body) { (void)body; return false; }
-void RigidBodyRemoveFromWorld(void* body) { (void)body; }
-void RigidBodyAddToWorld(void* body, uint32_t collisionGroup) { (void)body; (void)collisionGroup; }
-void RigidBodySetFilterGroup(void* body, uint32_t collisionGroup) { (void)body; (void)collisionGroup; }
+void* ActorPartCloneBody(void* templateBody, const char* name, void* owner)
+{
+    physics::Body* source = ToBody(templateBody);
+    if (!source)
+        return nullptr;
+    physics::Body* body = CloneNamed(*source, name);
+    body->SetProperty(physics::kProp_OwnerType, physics::kOwner_Entity);
+    body->SetProperty(physics::kProp_OwnerPtr, (uint64_t)(uintptr_t)owner);
+    return body;
+}
+
+void RigidBodyAddEntityListener(void* body, void* listener)
+{
+    if (physics::Body* b = ToBody(body)) {
+        auto* target = static_cast<EntityInterface180*>(listener);
+        b->AddEntityListener(listener, std::make_unique<EntityDeletionAdapter>(target));
+    }
+}
+
+RigidBodyMaterial RigidBodyGetMaterial(void* body)
+{
+    RigidBodyMaterial material;
+    if (physics::Body* b = ToBody(body)) {
+        material.mass = b->Mass();
+        material.friction = b->Friction();
+        material.restitution = b->Restitution();
+        material.linearDamping = b->LinearDamping();
+        material.angularDamping = b->AngularDamping();
+    }
+    return material;
+}
+
+void RigidBodySetCollisionLayer(void* body, uint32_t layer)
+{
+    if (physics::Body* b = ToBody(body))
+        RigidBodySetFilterInfo(b, physics::MakeFilterInfo(layer, 0));
+}
+
+void* PhysicalDefCreateBody(const char* bodyName, const ape::Vec3& offset, float mass, float friction,
+                            float restitution, float linearDamping, float angularDamping, bool highQuality)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::BodyInfo info;
+    if (bodyName && bodyName[0]) {
+        if (physics::Body* source = world.FindNamedBody(bodyName))
+            info = source->Info();
+        else
+            info.shape = physics::Shape::MakeSphere(kFallbackRadius);
+    } else if (!IsZero(offset)) {
+        // NOTE: the console builds a body of its own from the offset (code the
+        // reference cannot decode); a box of that half size stands in.
+        info.shape = physics::Shape::MakeBox(
+            { std::fabs(offset.x), std::fabs(offset.y), std::fabs(offset.z), 0.0f });
+    } else {
+        return nullptr;
+    }
+    if (info.motionType == physics::MotionType::Fixed || info.motionType == physics::MotionType::Keyframed) {
+        info.motionType = physics::MotionType::Dynamic;
+        info.mass = mass > 0.0f ? mass : 1.0f;
+    } else if (mass > 0.0f) {
+        info.mass = mass;
+    }
+    if (friction >= 0.0f)
+        info.friction = friction;
+    if (restitution >= 0.0f)
+        info.restitution = restitution;
+    if (linearDamping >= 0.0f)
+        info.linearDamping = linearDamping;
+    if (angularDamping >= 0.0f)
+        info.angularDamping = angularDamping;
+    info.filterInfo = physics::MakeFilterInfo(6, 0);
+    if (highQuality)
+        info.qualityType = 6;
+    auto* body = new physics::Body(info);
+    body->SetName(bodyName);
+    return body;
+}
+
+bool RigidBodyInWorld(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b && b->InWorld();
+}
+
+void RigidBodyRemoveFromWorld(void* body)
+{
+    if (physics::Body* b = ToBody(body))
+        if (physics::World* world = b->GetWorld())
+            world->Remove(b);
+}
+
+void RigidBodyAddToWorld(void* body, uint32_t collisionGroup)
+{
+    physics::Body* b = ToBody(body);
+    if (!b)
+        return;
+    if (collisionGroup != ~0u)
+        b->SetFilterInfo(physics::MakeFilterInfo(physics::FilterLayer(b->FilterInfo()), collisionGroup));
+    physics::EnsureWorld().Add(b);
+}
+
+void RigidBodySetFilterGroup(void* body, uint32_t collisionGroup)
+{
+    if (physics::Body* b = ToBody(body))
+        RigidBodySetFilterInfo(b, physics::MakeFilterInfo(physics::FilterLayer(b->FilterInfo()), collisionGroup));
+}
+
+// The PC world has no constraints.
 int RigidBodyConstraintCount(void* body) { (void)body; return 0; }
 void* RigidBodyConstraint(void* body, int index) { (void)body; (void)index; return nullptr; }
-uint32_t RigidBodyCollisionGroup(void* body) { (void)body; return 0; }
-uint32_t RigidBodyFilterInfo(void* body) { (void)body; return 0; }
-void RigidBodySetFilterInfo(void* body, uint32_t info) { (void)body; (void)info; }
-float PhysicsWorldGravity() { return 0.0f; }
-// TODO(0x004A41C0 body sweep): Havok linear cast not ported; the way is free.
+
+uint32_t RigidBodyCollisionGroup(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? physics::FilterGroup(b->FilterInfo()) : 0;
+}
+
+uint32_t RigidBodyFilterInfo(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->FilterInfo() : 0;
+}
+
+void RigidBodySetFilterInfo(void* body, uint32_t info)
+{
+    // Overlaps are recomputed every step, so no re-filtering pass is needed.
+    if (physics::Body* b = ToBody(body))
+        b->SetFilterInfo(info);
+}
+
+float PhysicsWorldGravity()
+{
+    physics::World* world = physics::CurrentWorld();
+    return world ? world->Gravity() : 0.0f;
+}
+
 bool RigidBodySweep(void* body, const ape::Matrix34& from, const ape::Vec3& to, ape::Matrix34& reached)
 {
-    (void)body;
     reached = from;
-    reached.translation = {to.x, to.y, to.z, from.translation.pad};
-    return false;
+    physics::Body* b = ToBody(body);
+    physics::World* world = physics::CurrentWorld();
+    float fraction = (b && world) ? world->LinearCast(*b, from, to) : 1.0f;
+    reached.translation.x = from.translation.x + (to.x - from.translation.x) * fraction;
+    reached.translation.y = from.translation.y + (to.y - from.translation.y) * fraction;
+    reached.translation.z = from.translation.z + (to.z - from.translation.z) * fraction;
+    return fraction < 1.0f;
 }
-void PhysicsAddAction(void* action) { (void)action; }
-uint8_t RigidBodyMotionType(void* body) { (void)body; return 0; }
-void RigidBodyActivate(void* body) { (void)body; }
-void RigidBodyAddContactListener(void* body, void* listener) { (void)body; (void)listener; }
-void RigidBodyRemoveContactListener(void* body, void* listener) { (void)body; (void)listener; }
+
+void PhysicsAddAction(void* action)
+{
+    if (action)
+        physics::EnsureWorld().AddAction(static_cast<physics::Action*>(action));
+}
+
+uint8_t RigidBodyMotionType(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? (uint8_t)b->GetMotionType() : 0;
+}
+
+void RigidBodyActivate(void* body)
+{
+    if (physics::Body* b = ToBody(body))
+        b->Activate();
+}
+
+void RigidBodyAddContactListener(void* body, void* listener)
+{
+    if (physics::Body* b = ToBody(body)) {
+        auto* target = static_cast<EntityInterface17C*>(listener);
+        b->AddContactListener(listener, std::make_unique<EntityContactAdapter>(target));
+    }
+}
+
+void RigidBodyRemoveContactListener(void* body, void* listener)
+{
+    if (physics::Body* b = ToBody(body))
+        b->RemoveContactListener(listener);
+}
+
 void RigidBodyApplyHardKeyFrame(void* body, const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
 {
-    (void)body; (void)position; (void)rotation; (void)invDt;
+    if (physics::Body* b = ToBody(body))
+        b->ApplyHardKeyFrame(position, rotation, invDt);
 }
-void RigidBodySetMotionType(void* body, uint32_t type) { (void)body; (void)type; }
-void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse) { (void)body; (void)impulse; }
-void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity) { (void)body; (void)velocity; }
-ape::Vec3 RigidBodyLinearVelocity(void* body) { (void)body; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-ape::Vec3 RigidBodyCenterOfMass(void* body) { (void)body; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-void RigidBodySetTransform(void* body, const ape::Matrix34& transform) { (void)body; (void)transform; }
-void RigidBodyWakeConnected(void* body) { (void)body; }
-void RigidBodyClearHalfA6(void* body) { (void)body; }
+
+void RigidBodySetMotionType(void* body, uint32_t type)
+{
+    physics::Body* b = ToBody(body);
+    if (!b)
+        return;
+    if (type == kMotionType_Keyframed)
+        b->SetMotionType(physics::MotionType::Keyframed);
+    else if (type == kMotionType_Fixed)
+        b->SetMotionType(physics::MotionType::Fixed);
+    else
+        b->SetMotionType(physics::MotionType::Dynamic);
+}
+
+void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse)
+{
+    if (physics::Body* b = ToBody(body))
+        b->ApplyLinearImpulse(impulse);
+}
+
+void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetLinearVelocity(velocity);
+}
+
+ape::Vec3 RigidBodyLinearVelocity(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->LinearVelocity() : Zero();
+}
+
+ape::Vec3 RigidBodyCenterOfMass(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->CenterOfMass() : Zero();
+}
+
+void RigidBodySetTransform(void* body, const ape::Matrix34& transform)
+{
+    if (physics::Body* b = ToBody(body)) {
+        ape::Matrix34 frame = transform;
+        frame.xAxis.pad = frame.yAxis.pad = frame.zAxis.pad = frame.translation.pad = 0.0f;
+        b->SetTransform(frame);
+    }
+}
+
+// Without constraints only the body itself is woken.
+void RigidBodyWakeConnected(void* body)
+{
+    RigidBodyActivate(body);
+}
+
+void RigidBodyClearHalfA6(void* body)
+{
+    if (physics::Body* b = ToBody(body))
+        b->field_A6 = 0;
+}
+
 // The console passes the bounds along but does not use them (0x00011410).
 void* NavAddBodyObstacle(void* body, const ape::Aabb& bounds, const char* name, uint32_t mask)
 {
@@ -64,81 +347,200 @@ void* NavAddBodyObstacle(void* body, const ape::Aabb& bounds, const char* name, 
         return nullptr;
     return levels::AddBodyNavObstacle(*nav, body, name, mask);
 }
+
 ape::Matrix34 RigidBodyTransform(void* body)
 {
-    (void)body;
-    return { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+    physics::Body* b = ToBody(body);
+    return b ? b->Transform() : physics::IdentityFrame();
 }
-const void* RigidBodyShape(void* body) { (void)body; return nullptr; }
-uint8_t HavokShapeType(const void* shape) { (void)shape; return 0; }
-ape::Vec3 HavokShapeTranslation(const void* shape) { (void)shape; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
+
+const void* RigidBodyShape(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b && b->GetShape().kind != physics::ShapeKind::None ? &b->GetShape() : nullptr;
+}
+
+// Havok shape type numbers: 0 sphere, 3 box; shapes with an offset report
+// themselves as transform shapes.
+uint8_t HavokShapeType(const void* shape)
+{
+    const physics::Shape* s = ToShape(shape);
+    if (!s)
+        return 0;
+    if (s->hasOffset)
+        return kHavokShape_Transform;
+    return s->kind == physics::ShapeKind::Box ? 3 : 0;
+}
+
+ape::Vec3 HavokShapeTranslation(const void* shape)
+{
+    const physics::Shape* s = ToShape(shape);
+    return s && s->hasOffset ? s->offset.translation : Zero();
+}
+
 ape::Matrix34 HavokShapeTransform(const void* shape)
 {
-    (void)shape;
-    return { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+    const physics::Shape* s = ToShape(shape);
+    return s && s->hasOffset ? s->offset : physics::IdentityFrame();
 }
+
 void HavokShapeAabb(const void* shape, const ape::Matrix34& transform, ape::Aabb& out)
 {
-    (void)shape;
+    if (const physics::Shape* s = ToShape(shape)) {
+        out = s->WorldBounds(transform);
+        return;
+    }
     out.min = transform.translation;
     out.max = transform.translation;
 }
-ape::Vec3 RigidBodyPosition(void* body) { (void)body; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-void RigidBodyClearUserProperties(void* body) { (void)body; }
+
+ape::Vec3 RigidBodyPosition(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->Position() : Zero();
+}
+
+void RigidBodyClearUserProperties(void* body)
+{
+    if (physics::Body* b = ToBody(body)) {
+        b->RemoveProperty(physics::kProp_OwnerType);
+        b->RemoveProperty(physics::kProp_OwnerPtr);
+    }
+}
+
 void HavokShapeLocalAabb(const void* shape, ape::Aabb& out)
 {
-    (void)shape;
-    out.min = { 0.0f, 0.0f, 0.0f, 0.0f };
-    out.max = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (const physics::Shape* s = ToShape(shape)) {
+        out = s->LocalBounds();
+        return;
+    }
+    out.min = Zero();
+    out.max = Zero();
 }
-void* CollidableOwnerBody(const void* collidable) { (void)collidable; return nullptr; }
-void* ContactEventBody(const void* event, int index) { (void)event; (void)index; return nullptr; }
-void ContactEventDisable(const void* event) { (void)event; }
-uint32_t RigidBodyOwnerType(void* body) { (void)body; return 0; }
-void* RigidBodyOwner(void* body) { (void)body; return nullptr; }
-void HavokRelease(void* object) { (void)object; }
 
-// TODO(0x00F65CA0 +0x1281D4): the level physics world's group filter is not
-// ported; a local counter stands in for its +0x30 word.
+// Collidables are the world objects themselves.
+void* CollidableOwnerBody(const void* collidable)
+{
+    auto* object = const_cast<physics::WorldObject*>(static_cast<const physics::WorldObject*>(collidable));
+    return object && object->Type() == physics::ObjectType::Body ? object : nullptr;
+}
+
+void* ContactEventBody(const void* event, int index)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e && (index == 0 || index == 1) ? e->bodies[index] : nullptr;
+}
+
+void ContactEventDisable(const void* event)
+{
+    if (event)
+        const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = true;
+}
+
+uint32_t RigidBodyOwnerType(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? (uint32_t)b->GetProperty(physics::kProp_OwnerType, 0) : 0;
+}
+
+void* RigidBodyOwner(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? reinterpret_cast<void*>((uintptr_t)b->GetProperty(physics::kProp_OwnerPtr, 0)) : nullptr;
+}
+
+void HavokRelease(void* object)
+{
+    if (object)
+        static_cast<physics::WorldObject*>(object)->RemoveReference();
+}
+
 uint32_t PhysicsWorldNewCollisionGroup()
 {
-    static uint32_t s_lastGroup = 0;
-    return ++s_lastGroup;
+    return physics::EnsureWorld().NewCollisionGroup();
 }
 
-// TODO(0x0091FB50 / 0x0091D208 / 0x0091E100 / 0x007CE950): Havok bodies are not ported.
 void* PhysicalEntityCreateBody(void* templateBody, const char* name)
 {
-    (void)templateBody; (void)name;
-    return nullptr;
+    physics::Body* source = ToBody(templateBody);
+    if (!source)
+        return nullptr;
+    physics::Body* body = CloneNamed(*source, name);
+    if (!body->IsDynamic()) {
+        body->SetMotionType(physics::MotionType::Dynamic);
+        body->SetMass(1.0f);
+    }
+    return body;
 }
-// TODO(0x0089FE70 sphere trigger body)
+
 void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const char* name)
 {
-    (void)templateBody; (void)radius; (void)name;
-    return nullptr;
+    physics::Body* source = ToBody(templateBody);
+    if (!source)
+        return nullptr;
+    physics::BodyInfo info = source->Info();
+    info.shape = physics::Shape::MakeSphere(radius);
+    info.filterInfo = physics::MakeFilterInfo(7, 0);
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    return body;
 }
-// TODO(hkpRigidBody::setAngularVelocity)
-void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity) { (void)body; (void)velocity; }
-// TODO(0x007EE08C rigid body +0x19A)
-void RigidBodySetHalf19A(void* body, float value) { (void)body; (void)value; }
-// TODO(0x0093FE00 hkpWorldObject::setProperty)
-void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value) { (void)body; (void)key; (void)value; }
-// TODO(0x008FFEA0 physical entity actions)
+
+void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
+{
+    if (physics::Body* b = ToBody(body))
+        b->SetAngularVelocity(velocity);
+}
+
+void RigidBodySetHalf19A(void* body, float value)
+{
+    if (physics::Body* b = ToBody(body))
+        b->field_19A = value;
+}
+
+void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value)
+{
+    if (body)
+        static_cast<physics::WorldObject*>(body)->SetProperty(key, value);
+}
+
+// TODO(0x008FFEA0 physical entity actions): the two action classes (vtables
+// 0x00B1388C / 0x00B138B8) are not identified; no action is made.
 void* PhysicalEntityCreateAction(void* body, void* owner, int kind)
 {
     (void)body; (void)owner; (void)kind;
     return nullptr;
 }
 
-// TODO(0x00899720 / 0x0091E100): laser field body.
 void* LaserFieldCreateBody(const ape::Vec3& halfExtents, const ape::Vec3& rotation, const ape::Vec3& offset)
 {
-    (void)halfExtents; (void)rotation; (void)offset;
-    return nullptr;
+    physics::EnsureWorld();
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeBox(halfExtents);
+    if (!IsZero(rotation) || !IsZero(offset)) {
+        // NOTE: the rotation is taken as Euler angles in radians applied in
+        // x, y, z order; the console's conversion is in code the reference
+        // cannot decode.
+        ape::Matrix34 rx, ry, rz, xy;
+        ape::Matrix34RotationX(rotation.x, rx);
+        ape::Matrix34RotationY(rotation.y, ry);
+        ape::Matrix34RotationZ(rotation.z, rz);
+        xy = physics::Concatenate(rx, ry);
+        info.shape.offset = physics::Concatenate(xy, rz);
+        info.shape.offset.translation = { offset.x, offset.y, offset.z, 0.0f };
+        info.shape.hasOffset = true;
+    }
+    info.motionType = physics::MotionType::Fixed;
+    info.filterInfo = physics::MakeFilterInfo(9, 0);
+    return new physics::Body(info);
 }
-// TODO(0x00F65CA0 +0x1281D4)
-bool PhysicsWorldExists() { return false; }
+
+// NOTE: the PC world is made on demand, so it always exists.
+bool PhysicsWorldExists()
+{
+    physics::EnsureWorld();
+    return true;
+}
 
 } // namespace entity
 } // namespace sly

@@ -322,21 +322,101 @@ public:
     FishingConfig config;   // +0xA20
 };
 
-// "GoalQteGame" (vtable 0x00B1EF58).
+// "GoalQteGame" (vtable 0x00B1EF58, 0xB50 bytes): a quick time event
+// sequence. The XML lists timed events (button presses, stick shaking,
+// sub-sequences, scripts, state changes, HUD and input switches), the
+// success/fail animation sets the events refer to, the script states played
+// after a number of successes, and the general settings; the minigame
+// (QteMinigame) receives the whole configuration.
 class GoalQteGame : public MinigameGoal {
 public:
     int TypeId() const override;
-    using MinigameGoal::MinigameGoal;
     ~GoalQteGame() override;
     void InstallMinigame() override;
 
-    // Configuration built by 0x0033A520/0x00339BB0 (not ported) and handed
-    // to the minigame as a whole: two sorted maps of owned records and an
-    // array. NOTE: record contents not decoded.
-    struct Step { uint32_t words[3]; };
-    std::vector<std::pair<uint32_t, std::unique_ptr<Step>>> steps;        // +0xA20
-    std::vector<std::pair<uint32_t, std::unique_ptr<uint32_t>>> values;   // +0xA38
-    ape::ApeTArray<uint32_t> field_A50;                                    // +0xA50
+    // Event types ("Type" of an EVENT element).
+    enum EventType : int32_t {
+        kEvent_Button      = 0,   // "BUTTON"
+        kEvent_Shake       = 1,   // "SHAKE"
+        kEvent_Sequence    = 2,   // "Sequence"
+        kEvent_Script      = 3,   // "Script"
+        kEvent_ChangeState = 4,   // "ChangeState"
+        kEvent_ShowHud     = 5,   // "ShowHud"
+        kEvent_EnableInput = 6,   // "EnableInput"
+    };
+    // Face buttons ("ButtonID").
+    enum Button : int32_t { kButton_Triangle = 0, kButton_Cross = 1, kButton_Circle = 2, kButton_Square = 3 };
+
+    // A success/fail animation pair (element 0xEB697AB0, keyed by "iD").
+    struct AnimSet {
+        uint32_t successAnim = 0;   // "SuccessAnim"
+        uint32_t failAnim = 0;      // "FailAnim"
+        int32_t useCount = 0;       // events that refer to the set
+    };
+    // One timed event (0x4C bytes). Times are in seconds from the start of
+    // the sequence (the offsets of the file applied).
+    struct Event {
+        int32_t type = kEvent_Button;   // +0x00 EventType
+        float startTime = 0.0f;         // +0x04 "StartTime"
+        int32_t animSet = -1;           // +0x08 attribute 0xB6F597CB: AnimSet key
+        int32_t field_0C = -1;          // +0x0C attribute 0xB4A2D71C
+        // +0x10..+0x48: per type. BUTTON: button, SuccessAnim, FailAnim and
+        // the press window (opens, early tolerance, late tolerance).
+        // SHAKE: ShakeAnim, 0xA3DA62B5, 0x97A319B0, ShakeCameraAnim,
+        // 0x97FAD54F, SuccessAnim, FailAnim, window start/end, EndTime,
+        // duration 0x65B86615, ShakeTolerance, ShakeThreshold,
+        // AnimSpeedStart/End. Sequence: threshold (0..1), 0x3B526AF9,
+        // 0xEC8D68E5, 0xB16C2A48. Script / ChangeState: Name.
+        // EnableInput: Enable.
+        uint32_t data[15] = {};
+    };
+    // One HUD prompt level (element 0x002432F7, "Type" low/med/high).
+    struct Prompt {
+        uint32_t idleAnim = 0;      // "IdleAnim"
+        float threshold = 0.0f;     // "threshold" (0..1)
+    };
+    // One button's display ("ButtonInfo", indexed by Button).
+    struct ButtonInfo {
+        uint32_t instance = 0;      // attribute 0x410D6DE1
+        uint32_t field_04 = 0;      // attribute 0x07A59A04
+        uint32_t field_08 = 0;      // attribute 0xDB054A33
+        uint32_t animLayer = 0;     // attribute 0xE955C5C0
+    };
+    // The whole configuration (the goal's +0xA20, handed to the minigame).
+    struct Config {
+        std::vector<std::pair<int32_t, std::unique_ptr<AnimSet>>> animSets;   // +0x00 sorted by key
+        // +0x18 "COMBO": script state per "NumSuccess" count, sorted.
+        std::vector<std::pair<int32_t, std::unique_ptr<uint32_t>>> comboStates;
+        ape::ApeTArray<Event> events{0x80};                                   // +0x30
+        Prompt prompts[3];                                                     // +0x44 low, med, high
+        ButtonInfo buttons[4];                                                 // +0x5C
+        uint32_t bgMusic = 0;             // +0xA0 "BGMusic"
+        float field_A4 = 100.0f;          // +0xA4 attribute 0x000101BF
+        char guiParentFrame[0x21] = {};   // +0xA8 "guiParentFrame"
+        ape::Vec3 field_D0{1.0f, 1.0f, 1.0f, 0.0f};   // +0xD0 attribute 0xED3AF649
+        uint32_t field_E0 = 0;            // +0xE0 attribute 0xCBE0D9A8
+        uint32_t field_E4 = 0;            // +0xE4 attribute 0x03626781
+        uint32_t field_E8 = 0;            // +0xE8 attribute 0xC0590936
+        uint32_t field_EC = 0;            // +0xEC attribute 0xC97074AE
+        uint32_t field_F0 = 0;            // +0xF0 attribute 0xDE167B50
+        uint32_t lifetimeScript = 0;      // +0xF4 "LifetimeScript"
+        uint32_t seqScript = 0;           // +0xF8 "SEQScript"
+        float field_FC = 5.0f;            // +0xFC attribute 0x07D1DDF0
+        float field_100 = 20.0f;          // +0x100 attribute 0x30F444C4
+        float pressWindow = 1.5f;         // +0x104 attribute 0x845B099B (>= 0): a press may start this early
+        float pressTolerance = 0.01f;     // +0x108 attribute 0xEC216027 (absolute)
+        float field_10C = 0.0f;           // +0x10C attribute 0xE4BDDB03 (>= 0)
+        float timeOffset = 0.0f;          // +0x110 attribute 0x5E29E81F: added to every event
+        float endDelayTime = 0.0f;        // +0x114 "EndDelayTime"
+        float fadeOutTime = 8.0f;         // +0x118 "FadeOutTime"
+        uint32_t controllableDef = 0;     // +0x120 Controllable "def"
+    };
+
+    GoalQteGame(const GoalDesc* desc, Config& parsed);   // 0x00339BB0
+    // 0x0033A520: reads the configuration and builds the goal.
+    static Goal* Create(ape::xml::XmlElement* xml, const GoalDesc* desc);
+
+    Config config;   // +0xA20
 };
 
 // "GoalPenguinMontageGame" (vtable 0x00B1EEE0): a run of penguin
