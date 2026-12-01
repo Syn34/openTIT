@@ -57,8 +57,8 @@ void AnimDriverRequestState(entity::EntityComponent* driver, uint32_t state);
 void SkinSetValue4D8(entity::EntityComponent* skin, uint32_t value);
 void SkinSetFiring(entity::EntityComponent* skin, bool firing);
 void SkinSetTarget(entity::EntityComponent* skin, entity::Entity* target);
-// Component of type 1: the entities it lists (0x00271C08 walks them; null
-// after the last).
+// Targeting component (type 1): its targets of kind 0, one after the other
+// (TargetingComponent::NextTarget; null after the last).
 entity::Entity* Component01Next(entity::EntityComponent* component, entity::Entity* previous);
 
 // Character component: pauses an animation layer (0x00254814).

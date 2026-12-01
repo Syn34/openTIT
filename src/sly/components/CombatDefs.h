@@ -5,10 +5,12 @@
 #pragma once
 
 #include "ape/container/ApeTSortedMap.h"
+#include "ape/math/ApeMath.h"
 
 #include <cstdint>
 
 namespace ape { class ApeAnimScript; }
+namespace sly { namespace audio { struct SoundName; } }
 namespace ape { namespace xml { class XmlElement; } }
 
 namespace sly {
@@ -78,6 +80,161 @@ public:
     uint32_t reactionLand = 0;          // +0x78
 };
 
+// A melee attack (vtable 0x00B1C020, 0x170 bytes), an <Attack> element of
+// the <Combat> block. Attribute names in quotes are recovered, the others
+// keep their hash.
+class CombatAttack {
+public:
+    // Kinds of attack ("Type"; table 0x00AD4D70). NOTE: the first six names
+    // are not recovered.
+    enum Type : uint32_t {
+        kType_Charge = 6,   // "Charge"
+        kType_Land   = 7,   // "Land"
+        kType_Sneak  = 8,   // "Sneak"
+        kType_Crawl  = 9,   // "Crawl"
+    };
+    // Shape of the hit volume (attribute 0xC0503CDB; table 0x00AD4D98).
+    enum Shape : uint32_t { kShape_Sphere = 0, kShape_Capsule = 1, kShape_Box = 2 };
+    // Fastest movement allowed during the attack ("MoveLimit"; table
+    // 0x00AD4DA4: "Stand", "Walk", "Run", "Sprint").
+    enum MoveLimit : uint32_t { kMove_Stand = 0, kMove_Walk = 1, kMove_Run = 2, kMove_Sprint = 3 };
+    // Side the hit comes from ("HitDirection"; table 0x00AD4D64).
+    enum HitDirection : uint32_t { kHit_Front = 0, kHit_Left = 1, kHit_Right = 2 };
+    static constexpr int kDamageTypeCount = 13;
+    static constexpr int kMaxUpgrades = 4;
+
+    // An <Upgrade> child: the attack is replaced by `attack` once upgrade
+    // `upgrade` (stored as the "FLAG" value + 0x5A) is bought.
+    struct Upgrade {
+        uint32_t attack = 0;
+        int32_t upgrade = 0;
+    };
+
+    // The parsed attributes (filled by ParseCombatAttack).
+    struct Desc {
+        const char* name = nullptr;          // "name"
+        uint32_t animCS = 0;                 // "AnimCS"
+        uint32_t animCL = 0;                 // "AnimCL"
+        uint32_t animW = 0;                  // "AnimW"
+        uint32_t animA = 0;                  // "AnimA"
+        uint32_t animF = 0;                  // "AnimF"
+        uint32_t layer = 0;                  // "Layer"
+        uint32_t field_1C = 0xFFFFFFFFu;     // attribute 0x2DD296EB
+        uint32_t type = 0;                   // "Type"
+        Shape shape = kShape_Sphere;         // attribute 0xC0503CDB
+        MoveLimit moveLimit = kMove_Sprint;  // "MoveLimit"
+        uint32_t autoNext = 0;               // "autoNext" (2 bits)
+        // Plain switches, in the order of CombatAttack::Flags.
+        bool switches[19] = {};
+        uint32_t damageTypes = 0;            // <DamageTypes>: bit per damage type
+        float timeAuto = 3.4028235e38f;      // "TimeAuto"
+        float timeA[2] = {0.0f, 0.0f};       // attributes 0x7963D934 / 0x7963D846 (min, max)
+        float timeWindup = -1.0f;            // "TimeWindup"
+        float timeActive = -1.0f;            // "TimeActive"
+        float timeB[2] = {3.4028235e38f, -1.0f};   // attributes 0xCCD66CAB / 0xCCD66BBD (min, max)
+        float timeCombo = 0.0f;              // "TimeCombo"
+        uint32_t script = 0;                 // "Script"
+        uint32_t sound = 0;                  // attribute 0xB2465998
+        uint32_t nextAttacks[3] = {};        // attributes 0xCD04676C / 0xCD047116 / 0xCD042E6E
+        uint32_t attackCharge = 0;           // "AttackCharge"
+        uint32_t attackLand = 0;             // "AttackLand"
+        uint32_t attackSneak = 0;            // "AttackSneak"
+        uint32_t hitDirection = 0;           // "HitDirection" (name hash)
+        float damage[2] = {0.0f, 0.0f};      // "DamageMin", "DamageMax"
+        float impulse[2] = {0.0f, 0.0f};     // "ImpulseMin", "ImpulseMax"
+        uint32_t reactType = 0;              // "ReactType"
+        ape::Vec3 colSizeStart = {0.0f, 0.0f, 0.0f, 0.0f};    // "ColSizeStart"
+        ape::Vec3 colSizeEnd = {-1.0f, -1.0f, -1.0f, 0.0f};   // "ColSizeEnd" (negative: the start size)
+        uint32_t colBoneName = 0;            // "ColBoneName"
+        ape::Vec3 colOffset = {0.0f, 0.0f, 0.0f, 0.0f};       // "ColOffset"
+        ape::Vec3 colOffsetEnd = {3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};   // "ColOffsetEnd" (unset: ColOffset)
+        ape::Vec3 colAngles = {0.0f, 0.0f, 0.0f, 0.0f};       // "ColAngles" (degrees)
+        uint32_t hitScript = 0;              // "HitScript"
+        float powerCost = 0.0f;              // "PowerCost"
+        Upgrade upgrades[kMaxUpgrades] = {{0, -1}};
+    };
+
+    // Switch bits of `flags` (+0x44); the attribute hash names each.
+    // NOTE: the console keeps the type (bits 26-29), the shape (24-25),
+    // autoNext (3-4) and the move limit (1-2) in the same word.
+    enum Flags : uint32_t {
+        kFlag_AnimVel  = 1u << 31,   // "AnimVel"
+        kFlag_AnimRot  = 1u << 30,   // "AnimRot"
+        kFlag_4A1B522D = 1u << 21,
+        kFlag_EFF0622E = 1u << 20,
+        kFlag_501DA6AA = 1u << 19,
+        kFlag_D305ED47 = 1u << 18,
+        kFlag_D305ED40 = 1u << 17,
+        kFlag_08207E72 = 1u << 16,
+        kFlag_EC86D714 = 1u << 15,
+        kFlag_621926AD = 1u << 14,
+        kFlag_54AA21EA = 1u << 13,
+        kFlag_FAAEB4A0 = 1u << 12,
+        kFlag_E481268B = 1u << 11,
+        kFlag_74E91E4E = 1u << 10,
+        kFlag_D679B744 = 1u << 9,
+        kFlag_559E77BA = 1u << 8,
+        kFlag_8996CB2C = 1u << 7,
+        kFlag_408701E0 = 1u << 6,
+        kFlag_A1064568 = 1u << 5,
+    };
+    static const uint32_t kSwitchFlags[19];
+
+    // Builds the attack (the script names are looked up in the global
+    // library) and registers it by name (0x00271DA8).
+    explicit CombatAttack(const Desc& desc);
+    // Leaves the registry and lets the sound go.
+    virtual ~CombatAttack();
+
+    char name[0x20] = {};                // +0x04
+    uint32_t nameHash = 0;               // +0x24
+    uint32_t animCS = 0;                 // +0x28
+    uint32_t animCL = 0;                 // +0x2C
+    uint32_t animW = 0;                  // +0x30
+    uint32_t animA = 0;                  // +0x34
+    uint32_t animF = 0;                  // +0x38
+    uint32_t layer = 0;                  // +0x3C
+    uint32_t field_40 = 0;               // +0x40
+    uint32_t flags = 0;                  // +0x44 Flags
+    uint32_t type = 0;                   // +0x44 bits 26-29
+    Shape shape = kShape_Sphere;         // +0x44 bits 24-25
+    uint32_t autoNext = 0;               // +0x44 bits 3-4
+    MoveLimit moveLimit = kMove_Sprint;  // +0x44 bits 1-2
+    HitDirection hitDirection = kHit_Front;   // +0x48 bits 30-31
+    uint32_t damageTypes = 0;            // +0x4C
+    float timeAuto = 0.0f;               // +0x50
+    float timeAMax = 0.0f;               // +0x58
+    float timeAMin = 0.0f;               // +0x5C
+    float timeWindup[2] = {};            // +0x60 (the same value twice)
+    float timeActive[2] = {};            // +0x68 (the same value twice)
+    float timeBMax = 0.0f;               // +0x70
+    float timeBMin = 0.0f;               // +0x74
+    float timeCombo = 0.0f;              // +0x78
+    uint32_t nextAttacks[3] = {};        // +0x80
+    uint32_t attackCharge = 0;           // +0x98
+    uint32_t attackLand = 0;             // +0x9C
+    uint32_t attackSneak = 0;            // +0xA0
+    uint32_t colBoneName = 0;            // +0xA8
+    ape::Vec4 colRotation = {0.0f, 0.0f, 0.0f, 1.0f};    // +0xB0 from ColAngles
+    ape::Vec3 colOffset = {0.0f, 0.0f, 0.0f, 0.0f};      // +0xC0
+    ape::Vec3 colOffsetEnd = {0.0f, 0.0f, 0.0f, 0.0f};   // +0xD0
+    ape::Vec3 colSizeStart = {0.0f, 0.0f, 0.0f, 0.0f};   // +0xE0
+    ape::Vec3 colSizeEnd = {0.0f, 0.0f, 0.0f, 0.0f};     // +0xF0
+    float damageMax = 0.0f;              // +0x100
+    float damageMin = 0.0f;              // +0x104
+    float impulseMax = 0.0f;             // +0x108
+    float impulseMin = 0.0f;             // +0x10C
+    uint32_t reactType = 0;              // +0x110
+    ape::ApeAnimScript* script = nullptr;     // +0x114
+    audio::SoundName* sound = nullptr;        // +0x118 (holds a reference)
+    // +0x120 / +0x130 bounds of the hit volume, empty until measured.
+    ape::Vec3 boundsMin = {1e7f, 1e7f, 1e7f, 0.0f};
+    ape::Vec3 boundsMax = {-1e7f, -1e7f, -1e7f, 0.0f};
+    ape::ApeAnimScript* hitScript = nullptr;  // +0x140
+    float powerCost = 0.0f;              // +0x144
+    Upgrade upgrades[kMaxUpgrades] = {}; // +0x148
+};
+
 // A shooting attack of the <Shooting> element (0x50 bytes, vtable
 // 0x00B1D020, map 0x0105ABB8).
 class ShootingAttack {
@@ -115,15 +272,20 @@ void ClearShootingAttacks();
 // missing or already taken (null then).
 ShootingAttack* ParseShootingAttack(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
 
+// Deletes every melee attack and every reaction (each leaves its registry in
+// its destructor) (0x00274DD4, entity module level start).
+void ClearCombatDefs();
+
 // Registries of the named records.
 ape::ApeTSortedMap<CombatReaction*>& CombatReactions();
-ape::ApeTSortedMap<void*>& CombatAttacks();
+ape::ApeTSortedMap<CombatAttack*>& CombatAttacks();
 
 // One <Reaction> element: a new reaction unless the name is missing or
 // already taken (null then).
 CombatReaction* ParseCombatReaction(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
-// One <Attack> element (0x00273088, TODO).
-void* ParseCombatAttack(ape::xml::XmlElement* root, ape::xml::XmlElement* element, uint8_t scope);
+// One <Attack> element: a new attack unless the name is missing or already
+// taken (null then).
+CombatAttack* ParseCombatAttack(ape::xml::XmlElement* root, ape::xml::XmlElement* element, uint8_t scope);
 
 } // namespace components
 } // namespace sly

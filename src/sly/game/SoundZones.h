@@ -38,6 +38,8 @@ void SetSoundZoneWeight(SoundZone* zone, float weight);
 // Most recently activated zone (0x00F65B64) and the dirty flag (0x00F65B68).
 SoundZone* ActiveSoundZones();
 bool SoundZonesDirty();
+// Marks every active zone inactive and empties the list (level reset).
+void ClearActiveSoundZones();
 void ClearSoundZonesDirty();
 
 // Name registries (0x010AFEC8 zones, 0x010AFEE0 mix states), filled by the
@@ -45,6 +47,9 @@ void ClearSoundZonesDirty();
 void RegisterSoundZone(uint32_t nameHash, SoundZone* zone);
 void RegisterMixState(uint32_t nameHash, MixState* state);
 SoundZone* FindSoundZone(uint32_t nameHash);
+// Frees every registered zone / mix state (audio shut-down).
+void FreeSoundZones();
+void FreeMixStates();
 MixState* FindMixState(uint32_t nameHash);
 // Loads the sound zones of an Excel XML spreadsheet (one zone per row).
 void LoadSoundZones(const char* path);

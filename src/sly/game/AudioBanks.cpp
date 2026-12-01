@@ -495,6 +495,23 @@ bool LoadSoundBankFile(uint32_t bankHash, const char* name, void* data, uint32_t
     return false;
 }
 
+// @func 0x0044D9E0 LoadSoundBankFromPath
+// A bank loaded straight from a library bank file (no IFF wrapper).
+SoundBankDefs* LoadSoundBankFromPath(const char* path)
+{
+    SoundBankDefs* bank = NewBank(nullptr);
+    bank->bankData = ape::file::LoadFile(path, nullptr);
+    bank->imageFromFile = true;
+    bank->libraryBank = Backend().LoadBank(bank->bankData);
+    return bank;
+}
+
+// @func 0x0044BD4C LoadSoundBank
+bool LoadSoundBank(uint32_t bankHash, const char* name, void* data, uint32_t size)
+{
+    return LoadSoundBankFile(bankHash, name, data, size, false);
+}
+
 // @func 0x00449244 FreeSoundBank
 void FreeSoundBank(SoundBankDefs* bank)
 {
@@ -507,7 +524,10 @@ void FreeSoundBank(SoundBankDefs* bank)
         delete entry.second;
     bank->musicStates.clear();
     Backend().UnloadBank(bank->libraryBank);
-    AudioHeapFree(bank->bankData);
+    if (bank->imageFromFile)
+        ape::file::FreeFileData(bank->bankData);
+    else
+        AudioHeapFree(bank->bankData);
     bank->bankData = nullptr;
     delete bank;
 }

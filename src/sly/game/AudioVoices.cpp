@@ -824,13 +824,6 @@ float g_listenerHeading = 0.0f;          // 0x00F65B84
 // Listener position of the "listener still" test (0x010B1600, set once).
 ape::Vec3 g_stillListener = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-// TODO(0x0044A970 UpdateMusic): the multistate music update (state
-// registers, pending music start 0x0044A3D4) is not ported.
-void UpdateMusic(float dt)
-{
-    (void)dt;
-}
-
 bool InSlots(const SoundZone* zone)
 {
     for (const ReverbSlot& slot : g_reverb)
@@ -859,6 +852,13 @@ void SendReverb(int index)
 }
 
 } // namespace
+
+void ResetReverbSlots()
+{
+    for (ReverbSlot& slot : g_reverb)
+        slot = ReverbSlot();
+    g_reverbNextSlot = 0;
+}
 
 float ListenerHeading()
 {
@@ -957,7 +957,7 @@ void UpdateAudio(float dt, const ape::Matrix34& camera)
                 continue;
             ResumeCulledVoice(id);
         } else if (Backend().IsPlaying(voice->handle)) {
-            def->variantCount = std::max(def->variantCount, Backend().StreamCount(voice->handle));
+            def->variantCount = std::max(def->variantCount, Backend().SubVoiceCount(voice->handle));
         } else {
             // Finished: the voice gives up its slot.
             if (voice->countedInCategory)
