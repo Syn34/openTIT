@@ -380,10 +380,10 @@ private:
     uint32_t m_param78 = 0;                    // +0x78
 };
 
-// Streams a line of dialog with a speaker portrait (0x00B21058).
-// TODO(0x00432AB4 SeqDialogStreamCommand::Execute, 0x00432E08 ::Update): the
-// speaker/HUD side is not reconstructed; Execute only marks the command as
-// started and Update ends it at once.
+// Streams a line of dialog with a speaker portrait (0x00B21058). The line
+// ends when the voice and the portrait are done and `time` has run out
+// (or, with a skip button mask, when the player presses one of them; the
+// HUD element `param88` then shows the skip text).
 class SeqDialogStreamCommand : public SequenceCommand {
 public:
     SeqDialogStreamCommand(float time, float time74, audio::SoundName* sound, const char* name,
@@ -392,6 +392,8 @@ public:
                            const char* textKey, bool forceNew, uint32_t paramCC,
                            uint32_t paramD0, uint32_t paramD4);
     ~SeqDialogStreamCommand() override;
+    void Execute() override;
+    bool Update(float dt) override;
 
 private:
     audio::SoundName* m_sound = nullptr;       // +0x0C
@@ -408,6 +410,7 @@ private:
     bool m_flag7C = false;                     // +0x7C
     bool m_flag7D = false;                     // +0x7D
     float m_remaining = 0.0f;                  // +0x80
+    float m_skipDelay = 0.0f;                  // +0x84 the skip button is ignored until it runs out
     uint32_t m_param88 = 0;                    // +0x88
     char m_textKey[0x40] = {};                 // +0x8C
     uint32_t m_paramCC = 0;                    // +0xCC
