@@ -403,7 +403,7 @@ void DragonFlameAction::StartEffect()
     if (!script)
         return;
     auto* instance = new ape::ApeAnimScriptInstance(script);
-    DragonSetScriptObject(instance, 0x0027469E, dragon ? dragon->worldObject : nullptr);
+    DragonSetScriptObject(instance, 0x0027469E, dragon ? dragon->object : nullptr);
     SetIntVar(instance, 0x044DDD31, int32_t(part ? part->field_28 : 0));
     SetIntVar(instance, 0x00255BF3, int32_t(part ? part->field_24 : 0));
     SetFloatVar(instance, kVar_Speed, 1.0f);
@@ -1049,11 +1049,13 @@ void DragonModelSetState(void* model, uint32_t state)
     (void)state;
 }
 
-void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, void* object)
+void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object)
 {
-    (void)script;
-    (void)var;
-    (void)object;
+    if (!script)
+        return;
+    ape::ApeAnimScriptVar* found = script->FindVar(var);
+    if (found && found->GetType() == ape::AnimScriptVarType::Object)
+        static_cast<ape::ApeAnimScriptObjectVar*>(found)->SetSceneObject(object);
 }
 
 } // namespace gameplay

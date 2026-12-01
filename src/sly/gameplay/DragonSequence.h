@@ -67,7 +67,6 @@ public:
     // Primary slot 98 / +0x17C slot 5: contacts are ignored.
     void Interface17CSlot5(const void* event) override;
 
-    void* worldObject = nullptr;              // +0xA0 the entity's world object
     int32_t mode = 0;                         // +0x1B0 (1: the head models get states too)
     DragonPhase* currentPhase = nullptr;      // +0x1BC
     entity::EntityDef* projectileDef = nullptr;     // +0x1CC "ProjectilePhase%i_NumHeads%i"
@@ -440,7 +439,7 @@ void DragonBodyDisable(void* body);
 // Head model virtual slot 32 (+0x80): plays a state.
 void DragonModelSetState(void* model, uint32_t state);
 // Sets an object variable of a script instance (reference counted).
-void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, void* object);
+void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object);
 
 } // namespace gameplay
 } // namespace sly

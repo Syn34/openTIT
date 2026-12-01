@@ -140,8 +140,6 @@ void ReleaseInteractionBody(void* body);
 // object beside the variable. Get returns the object the variable holds
 // (null when none), Set replaces it (adding a reference to the new object;
 // the old one is not released, the caller does that).
-ape::world::ApeObj* ScriptObjectVarSceneObject(void* var);
-void ScriptObjectVarSetSceneObject(void* var, ape::world::ApeObj* object);
 
 // -- buoyancy ------------------------------------------------------------------------
 // The two bodies of the event the buoyancy component's listener gets when a

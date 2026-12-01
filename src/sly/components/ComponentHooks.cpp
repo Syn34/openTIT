@@ -110,9 +110,6 @@ bool TurretIsAimed(entity::Entity*) { return true; }
 void* CreateInteractionBody(const char*, const ape::Vec3&, entity::Entity*) { return nullptr; }
 // TODO(0x0092FFC8 / 0x0093FED8 / 0x007D4EA8)
 void ReleaseInteractionBody(void*) {}
-// TODO(ScriptVarObject): object variables cannot hold world objects yet.
-ape::world::ApeObj* ScriptObjectVarSceneObject(void*) { return nullptr; }
-void ScriptObjectVarSetSceneObject(void*, ape::world::ApeObj*) {}
 
 // TODO(Havok contact events): the buoyancy listener never receives events.
 void* ContactRemovedEventBody(const void*, int) { return nullptr; }

@@ -2,6 +2,7 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/world/ApeObj.h"
 #include "ape/xml/ApeXml.h"
 
 #include <cstdio>
@@ -166,6 +167,16 @@ ApeAnimScriptObjectVar::~ApeAnimScriptObjectVar()
 {
     if (m_object)
         m_object->Release();
+    SetSceneObject(nullptr);
+}
+
+void ApeAnimScriptObjectVar::SetSceneObject(world::ApeObj* object)
+{
+    if (object)
+        object->AddRef();
+    if (m_sceneObject)
+        m_sceneObject->Release();
+    m_sceneObject = object;
 }
 
 // @func 0x004BF034 ApeAnimScriptObjectVar::Clone
@@ -177,6 +188,7 @@ ApeAnimScriptVar* ApeAnimScriptObjectVar::Clone() const
     // NOTE: the pointer is copied without taking a reference; it is replaced
     // by a counted one below when a global of the same name exists.
     copy->m_object = m_object;
+    copy->SetSceneObject(m_sceneObject);
     copy->m_nameHash = m_nameHash;
     copy->m_notifyObject = m_notifyObject;
 
@@ -241,6 +253,7 @@ void ApeAnimScriptObjectVar::CopyReference(const ApeAnimScriptObjectVar& other)
     m_field24 = other.m_field24;
     m_objectName = other.m_objectName;
     SetObject(other.m_object);
+    SetSceneObject(other.m_sceneObject);
     m_defHash = other.m_defHash;
 }
 

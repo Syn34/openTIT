@@ -118,13 +118,10 @@ ape::world::ApeObj* FindPoint(uint32_t nameHash)
     return ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(nameHash);
 }
 
-// The world object an object script variable refers to. NOTE: the port's
-// script variables hold engine references, not scene objects; until the
-// two are unified there is none.
+// The world object an object script variable refers to.
 ape::world::ApeObj* ScriptVarObject(ape::ApeAnimScriptObjectVar* var)
 {
-    (void)var;
-    return nullptr;
+    return var ? var->GetSceneObject() : nullptr;
 }
 
 } // namespace
