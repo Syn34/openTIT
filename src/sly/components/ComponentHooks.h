@@ -183,6 +183,12 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 // 6, else the vector +0x1B0).
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
 
+// State of layer 0 of the state machine at +0x18 of the player's component
+// 0x25 (its slot 8); -1 without the component.
+int PlayerComponent25State(entity::Entity* player);
+// Owners with entity type bit 45 keep the number of steps of their damage
+// sequence (+0x1D4).
+void OwnerSetStepCount(entity::Entity* owner, int32_t count);
 // -- binocucom -------------------------------------------------------------------------
 // The binocucom's target list (object 0x00F64C20 +0x48, its slot 15 fills
 // an array of 0x80-byte records: entity +0x08, "fully in view" +0x74) has

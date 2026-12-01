@@ -159,6 +159,10 @@ void RadarRequestRefresh(entity::EntityComponent*) {}
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+// TODO(component 0x25 state machine)
+int PlayerComponent25State(entity::Entity*) { return -1; }
+// TODO(entity class with type bit 45, word +0x1D4)
+void OwnerSetStepCount(entity::Entity*, int32_t) {}
 // TODO(0x00F64C20 target list)
 bool BinocucomHasInFullView(const entity::Entity*) { return false; }
 entity::Entity* GameCameraEntity()
