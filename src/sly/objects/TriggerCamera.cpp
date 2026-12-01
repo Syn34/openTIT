@@ -5,6 +5,11 @@
 
 #include "sly/objects/TriggerTuning.h"
 #include "sly/objects/TriggerTypes.h"
+#include "sly/objects/WheeledVehicle.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/game/SlyGame.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -217,11 +222,148 @@ CameraTrigger::CameraTrigger(const CameraTriggerInstanceDesc& desc)
 // @func 0x00215D40 CameraTrigger::~CameraTrigger (deleting)
 CameraTrigger::~CameraTrigger() = default;
 
+// @func 0x0021612C CameraTrigger::CameraStateOf
+bool CameraTrigger::CameraStateOf(Entity* entity, uint32_t& state)
+{
+    if (!entity)
+        return false;
+    if (entity->HasTypeBit(kType_Character) && entity->GetComponent00()) {
+        // Layer 0 is the character's movement state, layer 1 its sub-state.
+        switch (entity::EntityGetState(entity, 0)) {
+        case 0: state = entity::EntityGetState(entity, 1) == 10 ? kCamState_Crawl : kCamState_Ground; break;
+        case 1: state = entity::EntityGetState(entity, 1) == 2 ? kCamState_Climb : kCamState_Air; break;
+        case 3: state = entity::EntityGetState(entity, 1) != 11 ? kCamState_Climb : kCamState_Ground; break;
+        case 4:
+        case 5:
+        case 6: state = kCamState_Ground; break;
+        case 7: state = kCamState_Climb; break;
+        default: state = 0; break;
+        }
+        return true;
+    }
+    if (entity->HasTypeBit(kType_WheeledVehicle)) {
+        state = static_cast<WheeledVehicle*>(entity)->IsAirborne() ? kCamState_Air : kCamState_Ground;
+        return true;
+    }
+    if (entity->HasTypeBit(kType_Vehicle)) {
+        state = kCamState_Ground;
+        return true;
+    }
+    return false;
+}
+
+void CameraTrigger::AllowSplinePanning(entity::GameCamera* camera, const void* except)
+{
+    for (camera::CameraMode* mode = camera->TopMode(); mode; mode = camera->ModeBelow(mode)) {
+        if (mode != except && mode->GetType() == camera::kCamMode_Spline)
+            static_cast<camera::SplineCameraMode*>(mode)->splineFlags |= 0x40000000u;
+    }
+}
+
+// @func 0x00215D98 CameraTrigger::BuildCameraMode
+void CameraTrigger::BuildCameraMode(Entity* entity)
+{
+    m_state |= kCamTrig_Active;
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    if (!gameCamera)
+        return;
+    if (m_behavior == kCameraBehavior_Spline) {
+        // Splines named under a parent entity are looked up there once.
+        if (!(m_state & kCamTrig_Resolved) && m_splineParent) {
+            Entity* parent = entity::FindEntity(m_splineParent);
+            if (parent && m_splinePos && m_splineTgt) {
+                for (void** slot : {&m_splinePos, &m_splineTgt}) {
+                    const uint32_t name = static_cast<ape::world::ApeObj*>(*slot)->GetNameHash();
+                    ape::world::ApeObj* found = FindInHierarchy(parent->object, name);
+                    if (found && found->GetType() == ape::world::kObjType_SplineInstance)
+                        *slot = found;
+                }
+            }
+            m_state |= kCamTrig_Resolved;   // a missing parent only gets a warning
+        }
+        if (m_splinePos) {
+            m_state |= kCamTrig_Built;
+            m_cameraMode = NewSplineCameraMode(gameCamera, entity, static_cast<ape::world::ApeObj*>(m_splinePos),
+                                               static_cast<ape::world::ApeObj*>(m_splineTgt));
+        }
+    } else if (m_behavior == kCameraBehavior_Track) {
+        auto* mode = new camera::TrackCameraMode(gameCamera);
+        mode->targetOffsetPos = m_offsetPos;
+        mode->offsetPos = m_offsetPos;
+        mode->targetOffsetRot[0] = mode->offsetRot[0] = m_offsetRot[0];
+        mode->targetOffsetRot[1] = mode->offsetRot[1] = m_offsetRot[1];
+        mode->targetFov = mode->fov = m_fov;
+        mode->invertDir = m_invertDir;
+        mode->SetTarget(entity);
+        m_cameraMode = mode;
+    }
+    if (auto* mode = static_cast<camera::CameraMode*>(m_cameraMode)) {
+        float blend = m_easeIn;
+        if (blend < 0.0f)
+            blend = mode->GetType() == camera::kCamMode_Spline ? static_cast<camera::SplineCameraMode*>(mode)->easeIn : 0.0f;
+        gameCamera->PushMode(blend, mode, false);
+    }
+}
+
+// @func 0x002163A8 CameraTrigger::DeactivateCamera
+void CameraTrigger::DeactivateCamera(Entity* entity)
+{
+    (void)entity;
+    m_state &= ~(kCamTrig_Built | kCamTrig_Active);
+    auto* mode = static_cast<camera::CameraMode*>(m_cameraMode);
+    if (!mode)
+        return;
+    entity::GameCamera* gameCamera = mode->camera;
+    float blend = m_easeOut;
+    if (blend < 0.0f)
+        blend = mode->GetType() == camera::kCamMode_Spline ? static_cast<camera::SplineCameraMode*>(mode)->easeOut : 0.0f;
+    gameCamera->RemoveMode(blend, mode);
+    delete mode;
+    m_cameraMode = nullptr;
+    if (m_behavior == kCameraBehavior_Spline)
+        AllowSplinePanning(gameCamera, nullptr);
+}
+
+// @func 0x0021652C CameraTrigger::Update
+bool CameraTrigger::Update(float dt)
+{
+    if (!m_enabled)
+        return true;
+    const bool cutscenesQueued = g_game && g_game->cutsceneQueue.Count() != 0;
+    if (OccupantCount() != 0) {
+        Entity* newest = Occupant(OccupantCount() - 1);
+        uint32_t state = 0;
+        if (m_state & kCamTrig_Active) {
+            if ((m_state & kCamTrig_PlayersOnly) && !EntityIsPlayer(newest)) {
+                DeactivateCamera(newest);
+            } else {
+                CameraStateOf(newest, state);
+                if (state & m_excludedStates)
+                    DeactivateCamera(newest);
+            }
+        } else {
+            CameraStateOf(newest, state);
+            if ((state & m_allowedStates) && !cutscenesQueued)
+                BuildCameraMode(newest);
+        }
+    }
+    if (!TriggerBase::Update(dt))
+        return false;
+    if (m_cameraMode && m_behavior == kCameraBehavior_Spline && g_game && g_game->camera) {
+        // NOTE: the console repeats this once per occupant.
+        AllowSplinePanning(g_game->camera, m_cameraMode);
+    }
+    return true;
+}
+
 // @func 0x0021686C CameraTrigger::OnEnter
 void CameraTrigger::OnEnter(Entity* entity)
 {
     TriggerBase::OnEnter(entity);
-    ActivateCamera(entity);
+    uint32_t state = 0;
+    CameraStateOf(entity, state);
+    if ((state & m_allowedStates) && !(g_game && g_game->cutsceneQueue.Count() != 0))
+        BuildCameraMode(entity);
 }
 
 // @func 0x0021690C CameraTrigger::OnExit

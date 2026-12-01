@@ -107,5 +107,37 @@ void ContactScaleResponse(const void* event, PhysicsBody* body, const ape::Vec4&
     (void)event; (void)body; (void)factor;
 }
 
+PhysicsBody* AddedContactBody(const void* event, int index) { (void)event; (void)index; return nullptr; }
+uint32_t AddedContactLayer(const void* event, int index) { (void)event; (void)index; return 0; }
+ape::Vec3 AddedContactPosition(const void* event) { (void)event; return {0.0f, 0.0f, 0.0f, 0.0f}; }
+ape::Vec3 AddedContactNormal(const void* event) { (void)event; return {0.0f, 0.0f, 0.0f, 0.0f}; }
+float AddedContactProjectedVelocity(const void* event) { (void)event; return 0.0f; }
+bool AddedContactWord08(const void* event) { (void)event; return false; }
+void AddedContactReject(const void* event) { (void)event; }
+bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal)
+{
+    (void)event; (void)from;
+    normal = {0.0f, 0.0f, 0.0f, 0.0f};
+    return false;
+}
+
+entity::Entity* BodyOwnerEntity(const PhysicsBody* body)
+{
+    if (!body || entity::RigidBodyOwnerType(Raw(body)) != entity::kBodyOwner_Entity)
+        return nullptr;
+    return static_cast<entity::Entity*>(entity::RigidBodyOwner(Raw(body)));
+}
+
+void BodySetFixed(PhysicsBody* body) { entity::RigidBodySetMotionType(body, entity::kMotionType_Fixed); }
+
+void ReleaseConstraint(void* constraint) { PhysicsRemoveReference(constraint); }
+
+PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle) { (void)vehicle; return nullptr; }
+void VehicleClearDriverInput(RaycastVehicle* vehicle) { (void)vehicle; }
+bool VehicleFlagB0(const RaycastVehicle* vehicle) { (void)vehicle; return false; }
+int VehicleWheelCount(const RaycastVehicle* vehicle) { (void)vehicle; return -1; }
+bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
+void ReleaseVehicle(RaycastVehicle* vehicle) { PhysicsRemoveReference(vehicle); }
+
 } // namespace objects
 } // namespace sly

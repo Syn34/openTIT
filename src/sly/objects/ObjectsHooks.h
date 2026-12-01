@@ -14,7 +14,8 @@
 namespace sly { namespace audio { struct SoundName; struct SoundZone; struct MixState; class AudioBus; } }
 namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 
-namespace sly { namespace entity { class Entity; class EntityDef; } }
+namespace sly { namespace entity { class Entity; class EntityDef; class GameCamera; } }
+namespace sly { namespace camera { class CameraMode; } }
 namespace sly { namespace physics { class WorldObject; } }
 
 namespace sly {
@@ -224,6 +225,14 @@ void ShowJobPrompt(Entity* entity, const char* text, const char* buttons);
 // Whether the game state's text display reports the message as already
 // seen (0x002D9994 on game state +0x28 with a text field of that id, kind 13).
 bool TextDisplayHasSeen(uint32_t messageId);
+// Records the message as seen in the current job's text store (0x002D98DC
+// on game state +0x28 with a text field of that id).
+void TextDisplayMarkSeen(uint32_t messageId);
+// Integer variable of an entity script instance (type 2), when it exists.
+void ScriptSetIntVar(void* instance, uint32_t varName, int32_t value);
+// Hands the values of the level placement named `nameHash` (map
+// 0x01013B1C, when its flag bit 31 is set) to the script (0x0049FCC0).
+void ScriptApplyNamedPlacement(void* instance, uint32_t nameHash);
 
 // Second class word of an entity (+0xC8).
 uint32_t EntityClass2(const Entity* entity);
@@ -232,6 +241,11 @@ uint32_t EntityClass2(const Entity* entity);
 // time (0x000FBB88, negative = default), and deletes a mode (virtual slot 1).
 void CameraRemoveMode(void* mode, float blendTime);
 void CameraModeDelete(void* mode);
+// A "Spline" camera mode moving along `positionSpline` and looking along
+// `targetSpline` at `target` (constructor 0x00108AF8 with its per-spline tag
+// look-ups, camera module).
+camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,
+                                        ape::world::ApeObj* positionSpline, ape::world::ApeObj* targetSpline);
 
 // Hit record an entity receives through its virtual slot 86 (record vtable
 // 0x00B0DADC, the same layout as gameplay::HitInfo).

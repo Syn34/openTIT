@@ -5,6 +5,11 @@
 // PC physics world.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
+
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+
+#include "sly/camera/CameraModes.h"
 #include "sly/objects/Trigger.h"
 #include "sly/physics/PhysicsWorld.h"
 
@@ -351,6 +356,17 @@ uint8_t CharacterAbilityState(const Entity* character, int ability) { (void)char
 void ShowJobPrompt(Entity* entity, const char* text, const char* buttons) { (void)entity; (void)text; (void)buttons; }
 
 bool TextDisplayHasSeen(uint32_t messageId) { (void)messageId; return false; }
+void TextDisplayMarkSeen(uint32_t messageId) { (void)messageId; }
+void ScriptSetIntVar(void* instance, uint32_t varName, int32_t value)
+{
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(instance);
+    if (!script)
+        return;
+    ape::ApeAnimScriptVar* var = script->FindVar(varName);
+    if (var && var->GetType() == ape::AnimScriptVarType::Int)
+        static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
+}
+void ScriptApplyNamedPlacement(void* instance, uint32_t nameHash) { (void)instance; (void)nameHash; }
 
 uint32_t EntityClass2(const Entity* entity) { (void)entity; return 0; }
 
@@ -359,6 +375,19 @@ void CameraModeDelete(void* mode) { (void)mode; }
 
 // TODO(0x0021B2FC) entity virtual slot 86 (hit reaction) not ported.
 void EntityTakeHit(Entity* target, EntityHit& hit) { (void)target; (void)hit; }
+
+// TODO(0x00108AF8 SplineCameraMode::SplineCameraMode): the tag look-ups
+// (ease times, look-at, panning) are not ported; the mode only gets its
+// splines and target.
+camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,
+                                        ape::world::ApeObj* positionSpline, ape::world::ApeObj* targetSpline)
+{
+    auto* mode = new camera::SplineCameraMode(camera);
+    mode->positionSpline = positionSpline;
+    mode->targetSpline = targetSpline;
+    mode->SetTarget(target);
+    return mode;
+}
 
 } // namespace objects
 } // namespace sly
