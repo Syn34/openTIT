@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace ape { class ApeGuiFile; }
+namespace ape::world { class ApeObj; }
 
 namespace sly {
 class SpawnGroup;
@@ -418,6 +419,9 @@ public:
     // Slot 22: more than two seconds into the round with the round flag set.
     // NOTE: the meaning of the timer and flag (both reset by slot 23) is a guess.
     bool Slot22() override;
+    // Slot 20 (0x00417238): takes over the player, opens the camera, finds
+    // the arena and sets up the penguin.
+    void Reset() override;
     // Slot 21 (0x00417AF8): gives the player back (the stands and the meter
     // are left alone, unlike the base).
     void Slot21() override;
@@ -433,16 +437,22 @@ public:
         uint32_t words0to4[5] = {};    // +0x00
         uint32_t cameraName = 0;       // +0x14
         float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
-        uint32_t words7to16[10] = {};  // +0x1C
+        float cameraBlend = 0.0f;      // +0x1C
+        uint32_t words8to16[9] = {};   // +0x20
     };
     Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
     entity::Entity* standIn = nullptr; // +0x5C
+    bool goalFailed = false;           // +0x60 bit 31
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64
+    ape::world::ApeObj* arena = nullptr;   // +0x68 instance named by configuration word 4
     PenguinSumoRecord penguin;         // +0x6C
     bool field_1A0 = false;            // +0x1A0
     uint32_t field_1A4 = 0;            // +0x1A4
     uint8_t flags[3] = {};             // +0x1A8
     float roundTime = 0.0f;            // +0x1AC
     uint8_t roundFlag = 0;             // +0x1B0
+    bool placePending = false;         // +0x1B1
 };
 
 // Configuration of the whack-a-penguin game (goal configuration words

@@ -171,7 +171,7 @@ void PenguinSumoMinigame::Slot33()
         HidePart(standIn);
         return;
     }
-    if (ape::world::ApeObj* point = penguin::FindPoint(penguin.startPoint)) {
+    if (ape::world::ApeObj* point = penguin::FindPoint(penguin.StartPoint())) {
         if (entity::Entity* opponent = penguin.entity) {
             ShowEntity(opponent, true);
             opponent->SetTransform(point->GetLocal());
@@ -493,6 +493,86 @@ void WhackPenguinMinigame::Slot21()
         penguin::Retire(standIn);
     if (lifePopup)
         lifePopup->SetEnabled(false, false);
+}
+
+} // namespace gameplay
+} // namespace sly
+
+#include <cmath>
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x00413290 PenguinSumoRecord::Init
+void PenguinSumoRecord::Init(const void* config, PenguinSumoMinigame* owner)
+{
+    std::memcpy(configCopy, config, sizeof(configCopy));
+    game = owner;
+    field_5C = field_60 = field_64 = field_68 = 0;
+    ape::world::ApeObj* start = penguin::FindPoint(StartPoint());
+    if (start) {
+        const ape::Matrix34 at = start->GetLocal();
+        entity = penguin::SpawnActor(kDef, "PenguinSumoGame", at);
+        if (entity) {
+            entity->SetVisible(true, true, true, true);
+            entity->SetTransform(at);
+        }
+    }
+    field_50 = 0;
+    // NOTE: the console reads the penguin's position without checking that
+    // it was spawned.
+    ape::world::ApeObj* player = penguin::FindPoint(configCopy[0]);
+    if (player && start && entity) {
+        const ape::Vec3& a = start->GetLocal().translation;
+        const ape::Vec3& b = player->GetLocal().translation;
+        const float dx = (a.x + b.x) * 0.5f - entity->Position().x;
+        const float dz = (a.z + b.z) * 0.5f - entity->Position().z;
+        ringRadius = std::sqrt(dz * dz + dx * dx);
+    }
+}
+
+// @func 0x00417238 PenguinSumoMinigame::Reset
+void PenguinSumoMinigame::Reset()
+{
+    countdown = 0.25f;
+    field_36 = 0;
+    goalFailed = false;
+    countdownDone = false;
+    ClearJobText();
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+
+    entity::Entity* player = GetGame()->PlayerCharacter();
+    if (!player) {
+        standIn = nullptr;
+    } else {
+        SetTargeting(player, false);
+        player->AddRef();
+        player->SetActive(true);
+        SetBody(player, false);
+        if (!inMontage)
+            standIn = player;
+        else if (player->def && player->def->nameHash)
+            standIn = penguin::SpawnActor(player->def->nameHash, "PlayerSumoGame", player->transform);
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(player)) {
+            game::TargetingClearTargets(targeting);
+            targeting->SetOption(false);
+        }
+        if (standIn) {
+            if (entity::EntityComponent* body = standIn->GetComponent00())
+                body->SetOption(false);
+            standIn->SetActive(true);
+        }
+    }
+    OpenCamera(config.cameraName, config.cameraFov, config.cameraBlend);
+    SetHudCounterVisible(true);
+    placePending = true;
+    arena = ape::world::FindInstance(config.words0to4[4], 0);
+    penguin.Init(&config, this);
+    field_1A4 = 0;
+    field_1A0 = false;
+    flags[0] = flags[1] = flags[2] = 0;
+    running = true;
 }
 
 } // namespace gameplay
