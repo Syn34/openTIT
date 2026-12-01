@@ -49,13 +49,6 @@ uint8_t SlyGame::GetState(uint32_t layer) const
     return layer == 0 ? requestedMainState : m_states[layer];
 }
 
-// TODO(0x00491710 SlyGame::OnMessage): the game shell update (front end,
-// menus, loading, in-game, cutscenes).
-bool SlyGame::OnMessage(const Message& message)
-{
-    (void)message;
-    return true;
-}
 
 void SlyGame::RequestMainState(uint8_t state)
 {

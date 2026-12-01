@@ -91,7 +91,7 @@ void BuildHudElements()
     hud.element394 = FindObjectElement(kElement394);
     hud.coinCounter = FindObjectElement(kCoinCounter);
     hud.hudSuspended = false;
-    hud.flagF64CC8 = false;
+    hud.openWheel = nullptr;
 }
 
 // @func 0x0035B984 hud::ResetHudElements
@@ -131,7 +131,7 @@ void ResetHudElements(bool flagMap)
     hud.hideList.Clear();
     ResetTextOverride(TextOverride());
     hud.hudSuspended = false;
-    hud.flagF64CC8 = false;
+    hud.openWheel = nullptr;
     if (flagMap) {
         HudObject** found = hud.objects.Find(kMapElement);
         if (found && *found && ((*found)->typeFlags & kHud_Type10000))

@@ -2,6 +2,7 @@
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/components/Binocucom.h"
 
 #include <vector>
 #include "sly/entity/ScriptedEntity.h"
@@ -57,12 +58,24 @@ bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask) { (void)entit
 void CharacterReset1F4460(WorldObject* character) { (void)character; }
 void CharacterReset1ED9D4(WorldObject* character) { (void)character; }
 void SetGameWorldFlag2D(uint8_t mask, bool value) { (void)mask; (void)value; }
-void BinocucomSetMode(void* binocucom, uint32_t mode) { (void)binocucom; (void)mode; }
+void BinocucomSetMode(void* binocucom, uint32_t mode)
+{
+    if (binocucom)
+        static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->SetUsage(mode);
+}
 
-void BinocucomSetLocked(void* binocucom, bool locked) { (void)binocucom; (void)locked; }
-void BinocucomSetPower(float power) { (void)power; }
-void BinocucomSetViewType(void* binocucom, int type) { (void)binocucom; (void)type; }
-void BinocucomSetScript(uint32_t scriptName) { (void)scriptName; }
+void BinocucomSetLocked(void* binocucom, bool locked)
+{
+    if (binocucom)
+        static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->SetLocked(locked);
+}
+void BinocucomSetPower(float power) { components::BinocucomComponent::SetPower(power); }
+void BinocucomSetViewType(void* binocucom, int type)
+{
+    if (binocucom)
+        static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->visionIndex = uint32_t(type);
+}
+void BinocucomSetScript(uint32_t scriptName) { components::BinocucomComponent::SetGadgetScript(scriptName); }
 void SetGlobalRate010592F4(float rate) { (void)rate; }
 bool ObjectIsRenderInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
 void RenderInstanceSetAlpha(ape::ApeRefCounted* object, uint8_t alpha, bool flag) { (void)object; (void)alpha; (void)flag; }
@@ -120,7 +133,7 @@ void PlayerSetLeash(WorldObject* player, float radiusSquared, float duration, Wo
 void PlayerSetLeashEnabled(WorldObject* player, bool enabled) { (void)player; (void)enabled; }
 uint32_t RenderInstanceLightGroupMask(const ape::ApeRefCounted* object) { (void)object; return 0; }
 void RenderInstanceSetLightGroupMask(ape::ApeRefCounted* object, uint32_t mask) { (void)object; (void)mask; }
-void BinocucomSetPower2(float power) { (void)power; }
+void BinocucomSetPower2(float power) { components::BinocucomComponent::SetPowerMax(power); }
 
 void MusicPlay(audio::SoundName* music, bool flag18, bool flag19) { (void)music; (void)flag18; (void)flag19; }
 void MusicSetRegister(int registerIndex, float value, float time) { (void)registerIndex; (void)value; (void)time; }

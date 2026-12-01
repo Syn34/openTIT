@@ -70,6 +70,8 @@ struct ScreenFade {
     void Start(float duration, ape::xml::Color8 from, ape::xml::Color8 to, bool hideWhenDone, bool force);
     // Advances the fade (0x00469B90).
     void Update(float dt);
+    // Ends the fade at once and hides the fade object (0x0078749C).
+    void Stop();
 
     ape::xml::Color8 from{0, 0, 0, 0};   // +0x00
     ape::xml::Color8 to{0, 0, 0, 0};     // +0x04
@@ -180,6 +182,14 @@ struct DesaturationFade {
 struct DesaturationQueue {
     static constexpr uint32_t kMaxFades = 4;
     void Update(float dt);   // 0x004691E8
+    // Fills fade `slot` (a new one at the end for -1) and returns its index:
+    // amounts, duration, the two colours (alpha unused), the effect's blend
+    // modes and whether it leaves the queue when done (0x00787BAC).
+    int Set(float amountFrom, float amountTo, float duration, ape::xml::Color8 colorFrom, ape::xml::Color8 colorTo,
+            uint8_t modeB, uint8_t modeA, bool removeWhenDone, int slot);
+    // Leaves a single finished fade that removes itself, so the effect goes
+    // off at once (0x00787DC8).
+    void Reset();
 
     DesaturationFade fades[kMaxFades];
     uint32_t count = 0;
@@ -271,8 +281,28 @@ public:
     // (or the system dialogs and the HUD while time stands still), the HUD
     // screen and the audio listener (0x00469D98).
     bool Update(float dt) override;
-    // Slot 9: the game update.
+    // Slot 9: state entry/exit and the per-state updates of the front end,
+    // the level and the movie states, then the per-frame systems
+    // (SlyGameStates.cpp, SlyGameFrontEnd.cpp).
     bool OnMessage(const Message& message) override;
+
+    // -- state machine helpers ------------------------------------------------------
+    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578).
+    void EnterMainState();
+    void LeaveMainState();
+    // Play logic of level sub state 2 (0x0048FCC0).
+    void UpdatePlay(float dt);
+    // Level update gate: false ends the frame (0x0048CF08).
+    bool UpdateLevelGate(float dt);
+    // Speaker dialog (level sub state 8): false while it holds the frame
+    // (0x0048A6B0).
+    bool UpdateSpeakerDialog(float dt);
+    // Starts the modal box's current movie page (0x0048E6F0).
+    void StartModalPage();
+    // Spawns the local players' characters at level start (0x00486854).
+    void SpawnPlayers();
+    // Level start of the entities the game world tracks (0x0046B9F8).
+    void StartLevelEntities();
 
     // -- state requests -----------------------------------------------------
     bool InTransition() const { return transition != kTransition_None && transition <= kTransition_Last; }
@@ -706,7 +736,7 @@ public:
     uint8_t field_35 = 0xFF;                    // +0x35
     float transitionTime = 0.0f;                // +0x38
     float autoSaveTimer = 0.0f;                 // +0x3C
-    uint32_t field_40 = 0;                      // +0x40
+    float wheelHoldTime = 0.0f;                 // +0x40 the item wheel button is held
     uint8_t field_44 = 1;                       // +0x44
     uint32_t subState = 0;                      // +0x48
     // +0x50..+0x1030: the save data ("save.dat"): the profile's progress
@@ -741,10 +771,13 @@ public:
     ape::ApeLevelDef* levelDef = nullptr;       // +0x1281C0 the running level
     ape::ApeLevelWorld* levelWorld = nullptr;   // +0x1281C4 the level's scene and cameras
     uint32_t field_1281C8[3] = {};              // +0x1281C8
+    void* animStreamer = nullptr;               // +0x1281D4 the animation streamer (class not ported)
+    uint32_t animStreamBytes = 0;               // +0x1281D8 its figures, kept at a reload
+    uint32_t animStreamField118 = 0;            // +0x1281DC
     entity::GameCamera* camera = nullptr;       // +0x1281E0 the game camera
     uint32_t splitViewOwners[kSplitViews] = {}; // +0x1281E4
     gameplay::Minigame* minigame = nullptr;     // +0x1281F4 the level's game mode
-    uint32_t field_1281F8 = 0;                  // +0x1281F8
+    void* trackPlayer = nullptr;                // +0x1281F8 the level's track player (class not ported)
     ape::ApeGuiFile* guiCommon = nullptr;       // +0x1281FC UI_Common GUI resource
     ape::world::ApeScene* guiScene = nullptr;   // +0x128200 GUI/GUI_Common.san
     ape::ApeGuiFile* guiScreens = nullptr;      // +0x128204 front end / in-game GUI resource
@@ -887,6 +920,8 @@ void RunGlobalScript(uint32_t scriptHash);
 // name, "Game.Contextual.<name>"); Sly's for any other.
 uint32_t ContextualMarkerFor(uint32_t characterHash);
 
+// Shows a time source's camera in the main view (0x00468760).
+void ApplyTimeSourceView(SlyGame::TimeSource& source);
 // 1 - t^power with the console's power approximation (0x00787408).
 float InverseEase(float t, float power);
 

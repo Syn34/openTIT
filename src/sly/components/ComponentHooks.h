@@ -13,7 +13,7 @@ namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
 namespace sly { namespace anim { class AnimController; } }
 namespace sly { class GameEventListener; }
-namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; }
+namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; }
 
 namespace sly {
 namespace components {
@@ -151,6 +151,11 @@ void RigidBodySetPositionAndRotation(void* body, const ape::Vec3& position, cons
 // 0x0057C408: advances the procedural animation of a render node by dt and
 // returns its transform (identity without one).
 void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
+// The hkHalf +0x19B of a rigid body (0x007EE08C; NOTE: see
+// entity::RigidBodySetHalf19A for its neighbour).
+void RigidBodySetHalf19B(void* body, float value);
+// Mass of a rigid body entity (type bit 5; 0x001FB1C8).
+void RigidEntitySetMass(entity::Entity* entity, float mass);
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of
@@ -174,6 +179,22 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 // constants for modes 4 and 5, the wall climb component's normal in mode
 // 6, else the vector +0x1B0).
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
+
+// -- binocucom -------------------------------------------------------------------------
+// The game camera entity (game world +0x1281E0), may be null.
+entity::Entity* GameCameraEntity();
+// Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as
+// "refresh the targets".
+void RadarRequestRefresh(entity::EntityComponent* radar);
+// The binocucom's subtitle text object (GUI type 100): counted hold of its
+// reveal (+0x10C).
+void SubtitleTextHold(ape::ApeGuiObject* text, bool hold);
+// A world object as the reference anim scripts bind their object variables
+// to (null until the two object models meet).
+ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj* object);
+// Queues a draw of `object` on the game world's render call buffer
+// (0x00564FF8 on game world +0x1285E8 +8, draw function 0x005A1524).
+void QueueObjectDraw(ape::world::ApeObj* object);
 
 } // namespace components
 } // namespace sly
