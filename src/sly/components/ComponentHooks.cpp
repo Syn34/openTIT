@@ -1,5 +1,7 @@
 // openTIT - Component hooks (stubs).
 #include "sly/components/ComponentHooks.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
@@ -69,7 +71,10 @@ ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAn
 void EntitySetBusy(entity::Entity*, bool) {}
 // NOTE: world objects and script object references are separate classes in the port.
 ape::ApeRefCounted* EntityScriptObject(entity::Entity*) { return nullptr; }
-uint32_t GadgetMode(entity::EntityComponent*) { return 0; }
+uint32_t GadgetMode(entity::EntityComponent* gadget)
+{
+    return gadget ? static_cast<BinocucomComponent*>(gadget)->Mode() : 0;
+}
 
 // TODO(0x0048FA54 / 0x0048F298 listener groups, render object +0x2C)
 void ListenerJoinGroup(GameEventListener* listener, uint32_t group)
@@ -96,7 +101,7 @@ entity::ComponentDesc* ParseBossGrizzComponentDescHook(ape::xml::XmlElement* roo
 // TODO(0x00250F40 / 0x000EDE30): weapon muzzle and projectile spawning live
 // with the skin component and the entity module.
 void SkinWeaponMuzzle(entity::EntityComponent*, ape::Matrix34&, uint32_t) {}
-uint32_t SkinActiveWeaponSlot(entity::EntityComponent*) { return 0; }
+uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin) { return skin ? static_cast<WeaponComponent*>(skin)->nextWeapon : 0; }
 entity::Entity* SpawnWeaponProjectile(float, entity::EntityDef*, entity::Entity*, const ape::Matrix34&,
                                       const ape::Vec3&, const ape::Matrix34&)
 {
@@ -131,8 +136,11 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
 }
 // TODO(0x007EE08C on +0x19B)
 void RigidBodySetHalf19B(void*, float) {}
-// TODO(0x001FB1C8 rigid body entity mass)
+// TODO(0x001FB178 / 0x001FB1C8 rigid body entity mass)
+float RigidEntityMass(entity::Entity*) { return 0.0f; }
 void RigidEntitySetMass(entity::Entity*, float) {}
+// TODO(physics world gravity, game world +0x1281D4)
+ape::Vec3 PhysicsWorldGravity() { return {0.0f, -9.81f, 0.0f, 0.0f}; }
 // TODO(Havok rigid body +0x1FE)
 void RigidBodyClearHalf1FE(void*) {}
 // TODO(0x0057BE98 render node bounds byte +0x1C)
@@ -159,6 +167,14 @@ void RadarRequestRefresh(entity::EntityComponent*) {}
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+// TODO(projectile entity word +0x190)
+bool ProjectileFinished(const entity::Entity*) { return false; }
+// TODO(component 0x25 state machine)
+int PlayerComponent25State(entity::Entity*) { return -1; }
+// TODO(entity class with type bit 45, word +0x1D4)
+void OwnerSetStepCount(entity::Entity*, int32_t) {}
+// TODO(0x00F64C20 target list)
+bool BinocucomHasInFullView(const entity::Entity*) { return false; }
 entity::Entity* GameCameraEntity()
 {
     return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;

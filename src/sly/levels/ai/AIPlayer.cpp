@@ -17,6 +17,7 @@
 #include "ape/sys/ApeFrameClock.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeInstances.h"
 
 #include <algorithm>
 #include <cmath>
@@ -278,9 +279,8 @@ void PlayerAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, f
     case kCmd_GotoPos2: {
         if (arg2 == 0)
             break;
-        if (WorldObject* point = FindPointInstance(arg2)) {
-            // NOTE: the console reads the point's position at +0x40 of its record.
-            startPosition = InstancePosition(point);
+        if (auto* point = ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(arg2)) {
+            startPosition = point->GetLocal().translation;
             MoveHomeTo(startPosition);
         }
         if (value > 0.0f)

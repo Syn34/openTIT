@@ -1,5 +1,6 @@
 // openTIT - Stubs for the calls out of the actor classes (see ActorHooks.h).
 #include "sly/entity/ActorHooks.h"
+#include "sly/components/WeaponComponent.h"
 
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
@@ -15,10 +16,22 @@ void InteractionStop(EntityComponent* interaction)
 }
 
 // TODO(skin component +0x4D8 / +0x500, components module)
-void SkinSetOwnerGroup(EntityComponent* skin, uint32_t group) { (void)skin; (void)group; }
-void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner)) { (void)skin; (void)callback; }
+void SkinSetOwnerGroup(EntityComponent* skin, uint32_t group)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->ownerGroup = group;
+}
+void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner))
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->shotCallback = callback;
+}
 // TODO(0x00296758 skin component target)
-void SkinSetTarget(EntityComponent* skin, Entity* target) { (void)skin; (void)target; }
+void SkinSetTarget(EntityComponent* skin, Entity* target)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->SetTarget(target, false);
+}
 
 // TODO(0x0046B5F8 SlyGame::QueueCallback list 3, callback 0x001E9C64)
 void GameWorldQueueSafeCallback(Entity* safe) { (void)safe; }

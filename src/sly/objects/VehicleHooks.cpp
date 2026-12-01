@@ -1,5 +1,6 @@
 // openTIT - Vehicle hooks (TODO stubs, see VehicleHooks.h).
 #include "sly/components/AnimComponent.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/components/TargetingComponent.h"
 #include "sly/objects/VehicleHooks.h"
 
@@ -23,9 +24,26 @@ void CharacterPauseLayer(entity::EntityComponent* character, uint32_t layer)
 }
 
 void AnimDriverRequestState(entity::EntityComponent* driver, uint32_t state) { (void)driver; (void)state; }
-void SkinSetValue4D8(entity::EntityComponent* skin, uint32_t value) { (void)skin; (void)value; }
-void SkinSetFiring(entity::EntityComponent* skin, bool firing) { (void)skin; (void)firing; }
-void SkinSetTarget(entity::EntityComponent* skin, entity::Entity* target) { (void)skin; (void)target; }
+void SkinSetValue4D8(entity::EntityComponent* skin, uint32_t value)
+{
+    if (!skin)
+        return;
+    static_cast<components::WeaponComponent*>(skin)->ownerGroup = value;
+    static_cast<components::WeaponComponent*>(skin)->RefreshAttachPoints();
+}
+void SkinSetFiring(entity::EntityComponent* skin, bool firing)
+{
+    if (!skin)
+        return;
+    auto* weapon = static_cast<components::WeaponComponent*>(skin);
+    weapon->flags = firing ? (weapon->flags | components::WeaponComponent::kFlag_FireOnce)
+                           : (weapon->flags & ~uint32_t(components::WeaponComponent::kFlag_FireOnce));
+}
+void SkinSetTarget(entity::EntityComponent* skin, entity::Entity* target)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->SetTarget(target, false);
+}
 entity::Entity* Component01Next(entity::EntityComponent* component, entity::Entity* previous)
 {
     // The vehicles walk the targets of interaction kind 0.

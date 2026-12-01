@@ -390,7 +390,8 @@ public:
     int Slot46() override;
     // Byte +0x1D0.
     enum EnemyFlagsA : uint8_t {
-        kEA_Bit1  = 0x02,   // movement held (no root motion)
+        kEA_Bit0  = 0x01,   // cleared when pushed
+        kEA_Bit1  = 0x02,   // movement held (no root motion); set while pushed
         kEA_Bit3  = 0x08,   // kept when activated
         kEA_Taunt = 0x40,   // wants to taunt
         kEA_Bit7  = 0x80,   // set by event 0
@@ -402,6 +403,7 @@ public:
     };
     // Byte +0x1D2.
     enum EnemyFlagsC : uint8_t {
+        kEC_Dead = 0x10,        // Kill() ran
         kEC_Bit5 = 0x20,        // set by slot 29. NOTE: meaning unknown
     };
 
@@ -444,6 +446,19 @@ public:
     void LockEntityAnimation();
     // Calls nearby enemies for help (0x00035D44).
     void CallForHelp();
+    // Death (once): components and the game are told, the controller leaves
+    // combat and the manager, the character's pieces (component 0x12) and
+    // component 0x14 are hidden and the body switched off (0x00030AD0).
+    void Kill();
+    // Slot 51: turns its back, plays the stagger event and lets the body fly
+    // with `velocity` for a frame (0x00033A40).
+    void ApplyPush(const ape::Vec3& velocity) override;
+    // Slot 65: while walking close past the nearest other controller, the
+    // facing is turned to pass it 45 degrees off (0x0003BC40).
+    void OnNavStep() override;
+    // Starts the patrol interaction `clip` with the nearest enemy when the
+    // two face each other and both may (0x00039470).
+    void TryPatrolInteraction(uint32_t clip);
 
     // Two patrolling enemies may play an interaction clip with each other:
     // `other` is close enough (between PatrolInteractionMinDist and MaxDist),
@@ -454,10 +469,20 @@ public:
     // in place when it is more than 45 degrees off (0x00039178).
     void StartPatrolInteraction(AIController* other, uint32_t clip);
 
+    void ExitState() override;
+    // Script commands: "Idle", "follow" (an entity), "gotopos", walk a
+    // proxy point patrol, "anim", "Turn", "Attack", guard, "return", and
+    // forced states (stunned, knocked down, dead...) (0x00032A78).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+
+    Entity* followEntity = nullptr;   // +0x138 entity a script told the enemy to follow
+    uint32_t field_13C = 0;           // +0x13C cleared when the call for help ends
+    float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
+    uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive

@@ -1,5 +1,6 @@
 // openTIT - Stubs for CharacterHooks.h.
 #include "sly/components/AnimComponent.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/entity/Awards.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/game/Upgrades.h"
@@ -164,14 +165,32 @@ void InteractionClearFlag20(EntityComponent* interaction)
     static_cast<InteractionComponent*>(interaction)->interactFlags &= ~InteractionComponent::kFlag_ReleaseOnEnd;
 }
 void PlayCharacterFx(EntityComponent* component, uint32_t fx, float length, float fade) { (void)component; (void)fx; (void)length; (void)fade; }
-float SkinRate(EntityComponent* skin) { (void)skin; return 0.0f; }
-void SkinSetRate(EntityComponent* skin, float rate) { (void)skin; (void)rate; }
-void SkinSetScale(EntityComponent* skin, float scale) { (void)skin; (void)scale; }
-float SkinShotInterval(EntityComponent* skin) { (void)skin; return 0.0f; }
-float SkinComputeRate(EntityComponent* skin) { (void)skin; return 0.0f; }
-void SkinSetLevel(EntityComponent* skin, uint32_t level) { (void)skin; (void)level; }
-int32_t SkinVariant(EntityComponent* skin) { (void)skin; return 0; }
-void SkinSetVariant(EntityComponent* skin, int32_t variant) { (void)skin; (void)variant; }
+float SkinRate(EntityComponent* skin) { return skin ? static_cast<components::WeaponComponent*>(skin)->interval : 0.0f; }
+void SkinSetRate(EntityComponent* skin, float rate)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->interval = rate;
+}
+void SkinSetScale(EntityComponent* skin, float scale)
+{
+    if (skin) {
+        static_cast<components::WeaponComponent*>(skin)->intervalMinOverride = scale;
+        static_cast<components::WeaponComponent*>(skin)->intervalMaxOverride = scale;
+    }
+}
+float SkinShotInterval(EntityComponent* skin) { return skin ? static_cast<components::WeaponComponent*>(skin)->interval : 0.0f; }
+float SkinComputeRate(EntityComponent* skin) { return skin ? static_cast<components::WeaponComponent*>(skin)->ComputeInterval() : 0.0f; }
+void SkinSetLevel(EntityComponent* skin, uint32_t level)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->SetLevel(level);
+}
+int32_t SkinVariant(EntityComponent* skin) { return skin ? static_cast<components::WeaponComponent*>(skin)->Variant() : 0; }
+void SkinSetVariant(EntityComponent* skin, int32_t variant)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->SetVariant(variant);
+}
 ape::ApeRefCounted* WorldObjectRef(ape::world::ApeObj* object) { (void)object; return nullptr; }
 void SetAnimScriptKeepAlive(void* script, bool keep) { (void)script; (void)keep; }
 bool IgnoresKillOrder(Entity* entity) { (void)entity; return false; }
@@ -230,7 +249,14 @@ void CharacterPlayTurretHitClip(EntityComponent* component) { (void)component; }
 bool HolderComponentGuards(EntityComponent* holder) { (void)holder; return false; }
 
 // TODO(skin component +0x4F4)
-void SkinSetFlag30(EntityComponent* skin, bool on) { (void)skin; (void)on; }
+void SkinSetFlag30(EntityComponent* skin, bool on)
+{
+    if (!skin)
+        return;
+    auto* weapon = static_cast<components::WeaponComponent*>(skin);
+    weapon->flags = on ? (weapon->flags | components::WeaponComponent::kFlag_FireOnce)
+                       : (weapon->flags & ~uint32_t(components::WeaponComponent::kFlag_FireOnce));
+}
 // TODO(minigame +0x174)
 float MinigameField174() { return 0.0f; }
 

@@ -185,6 +185,37 @@ struct AnimBlendMap {
     AnimBlendTransition* transitions = nullptr;
 };
 
+// An anim map (registry 0x0105AE30, 0x34 bytes): named <set>s of
+// <motion>s, each a list of clip <file>s an Anim component picks from.
+struct AnimMapMotion {
+    enum Find : uint32_t { kFind_Sequential = 0, kFind_Random = 1 };
+    enum Repeat : uint32_t { kRepeat_Loop = 0, kRepeat_Hold = 1, kRepeat_Fail = 2 };
+    uint32_t name = 0;            // +0x00 "name"
+    uint32_t find : 2;            // +0x04 bits 31-30 "find" (Find)
+    uint32_t repeat : 2;          // +0x04 bits 29-28 "repeat" (Repeat)
+    uint32_t additive : 1;        // +0x04 bit 27 "additive"
+    uint32_t unused04 : 27;
+    uint32_t fileCount = 0;       // +0x08 (stored shifted left by 4)
+    uint32_t* files = nullptr;    // +0x0C clip names
+    HkaAnimationBinding** clips = nullptr;  // +0x10 resolved clips (null if not loaded)
+    uint32_t motionClass = 0;     // +0x14 "class"
+    uint32_t layer = 0;           // +0x18 "layer"
+    uint32_t channelMap = 0;      // +0x1C "ChannelMap": bone weight list name
+    AnimMapMotion() : find(kFind_Sequential), repeat(kRepeat_Loop), additive(0), unused04(0) {}
+};
+struct AnimMapSet {
+    uint32_t name = 0;            // +0x00 "name"
+    uint32_t motionCount = 0;     // +0x04
+    uint32_t* motionNames = nullptr;     // +0x08 (parallel to motions, for lookups)
+    AnimMapMotion** motions = nullptr;   // +0x0C
+};
+struct AnimMap {
+    char name[0x20] = {};         // +0x00
+    uint32_t setCount = 0;        // +0x24
+    uint32_t* setNames = nullptr; // +0x28 (parallel to sets)
+    AnimMapSet** sets = nullptr;  // +0x2C
+};
+
 // Parsers of the <Animation> block of the entity files (0x00347F20,
 // 0x003482F8, 0x00348698): each builds a record with one entry per child
 // element and registers it under the element's "name". Null without a name
