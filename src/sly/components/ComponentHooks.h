@@ -154,8 +154,11 @@ void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
 // The hkHalf +0x19B of a rigid body (0x007EE08C; NOTE: see
 // entity::RigidBodySetHalf19A for its neighbour).
 void RigidBodySetHalf19B(void* body, float value);
-// Mass of a rigid body entity (type bit 5; 0x001FB1C8).
+// Mass of a rigid body entity (type bit 5; 0x001FB178 / 0x001FB1C8).
+float RigidEntityMass(entity::Entity* entity);
 void RigidEntitySetMass(entity::Entity* entity, float mass);
+// Gravity of the level's physics world.
+ape::Vec3 PhysicsWorldGravity();
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of

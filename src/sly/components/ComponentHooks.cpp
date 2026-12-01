@@ -124,8 +124,11 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
 }
 // TODO(0x007EE08C on +0x19B)
 void RigidBodySetHalf19B(void*, float) {}
-// TODO(0x001FB1C8 rigid body entity mass)
+// TODO(0x001FB178 / 0x001FB1C8 rigid body entity mass)
+float RigidEntityMass(entity::Entity*) { return 0.0f; }
 void RigidEntitySetMass(entity::Entity*, float) {}
+// TODO(physics world gravity, game world +0x1281D4)
+ape::Vec3 PhysicsWorldGravity() { return {0.0f, -9.81f, 0.0f, 0.0f}; }
 // TODO(Havok rigid body +0x1FE)
 void RigidBodyClearHalf1FE(void*) {}
 // TODO(0x0057BE98 render node bounds byte +0x1C)
