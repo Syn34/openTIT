@@ -56,7 +56,7 @@ void RigidProp::Slot95() {}
 
 // @func 0x0074EFA0 RigidProp::Interface17CSlot6
 // @func 0x0074EFA4 RigidProp::Interface17CSlot6 (thunk, +0x17C)
-void RigidProp::Interface17CSlot6() {}
+void RigidProp::Interface17CSlot6(const void*) {}
 
 // @func 0x0074EF98 RigidProp::Interface17CSlot7
 // @func 0x0074EF9C RigidProp::Interface17CSlot7 (thunk, +0x17C)
@@ -91,7 +91,7 @@ void AlterEgoEntity::Slot95() {}
 
 // @func 0x0074F2F0 AlterEgoEntity::Interface17CSlot6
 // @func 0x0074F2F4 AlterEgoEntity::Interface17CSlot6 (thunk, +0x17C)
-void AlterEgoEntity::Interface17CSlot6() {}
+void AlterEgoEntity::Interface17CSlot6(const void*) {}
 
 // @func 0x0074F2E8 AlterEgoEntity::Interface17CSlot7
 // @func 0x0074F2EC AlterEgoEntity::Interface17CSlot7 (thunk, +0x17C)
@@ -143,7 +143,7 @@ void TargetableA::Interface17CSlot5(const void* event) { (void)event; }
 
 // @func 0x0074F47C TargetableA::Interface17CSlot6
 // @func 0x0074F480 TargetableA::Interface17CSlot6 (thunk, +0x17C)
-void TargetableA::Interface17CSlot6() {}
+void TargetableA::Interface17CSlot6(const void*) {}
 
 // @func 0x0074F474 TargetableA::Interface17CSlot7
 // @func 0x0074F478 TargetableA::Interface17CSlot7 (thunk, +0x17C)
@@ -169,7 +169,7 @@ void TargetableB::Slot99() {}
 
 // @func 0x0074F608 TargetableB::Interface17CSlot6
 // @func 0x0074F60C TargetableB::Interface17CSlot6 (thunk, +0x17C)
-void TargetableB::Interface17CSlot6() {}
+void TargetableB::Interface17CSlot6(const void*) {}
 
 // @func 0x0074F600 TargetableB::Interface17CSlot7
 // @func 0x0074F604 TargetableB::Interface17CSlot7 (thunk, +0x17C)
@@ -283,7 +283,7 @@ void TargetableCBase::Slot95() {}
 
 // @func 0x00758640 TargetableCBase::Interface17CSlot6
 // @func 0x00758644 TargetableCBase::Interface17CSlot6 (thunk, +0x17C)
-void TargetableCBase::Interface17CSlot6() {}
+void TargetableCBase::Interface17CSlot6(const void*) {}
 
 // @func 0x00758638 TargetableCBase::Interface17CSlot7
 // @func 0x0075863C TargetableCBase::Interface17CSlot7 (thunk, +0x17C)

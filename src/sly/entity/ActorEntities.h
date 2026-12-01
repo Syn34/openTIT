@@ -363,7 +363,7 @@ public:
     // Primary slot 101 / +0x17C slot 6.
     // @func 0x00747C2C ActorEntity::Interface17CSlot6
     // @func 0x00747C30 ActorEntity::Interface17CSlot6 (thunk, +0x17C)
-    void Interface17CSlot6() override {}
+    void Interface17CSlot6(const void*) override {}
     // Primary slot 102 / +0x180 slot 6: stops listening to the contacts of a
     // body being deleted, unless the definition keeps its listeners (flag 27).
     void Interface180Slot6(void* body) override;

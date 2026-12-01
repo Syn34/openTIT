@@ -350,7 +350,7 @@ void CompoundEntity::Interface17CSlot5(const void* event) { (void)event; }
 
 // @func 0x00172B70 CompoundEntity::Interface17CSlot6
 // @func 0x00172B74 CompoundEntity::Interface17CSlot6 (thunk, +0x17C)
-void CompoundEntity::Interface17CSlot6() {}
+void CompoundEntity::Interface17CSlot6(const void*) {}
 
 } // namespace entity
 } // namespace sly
