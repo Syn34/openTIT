@@ -349,3 +349,38 @@
 * GoalSpawnerHunt: SetStatus (0x00338ABC), CollectMarkers (0x00338950), PlaceSpawned
   (0x00337690; neighbour table 0x00F64C48, game random), TypeId. HandleMessage 0x00336AE8 and
   Update 0x003379A0 are TODO (camera/HUD calls).
+
+## agent2: game world frame, state machine, frame submission (pass 9)
+* `SlyGameUpdate.cpp`: SlyGame::Update 0x00469D98 (slot 4): post effect ramps, god ray fade
+  (+0x128324, `GodRayFade`), main-state transition steps (+0x32, see `UpdateTransition`),
+  GUI pad mask and cursors, time source, frame-rate clamp ("Debug.Clock.ClampFreqMin/Max"),
+  time scales, state machine update or (time stopped) the sign-in / no-pad notices and
+  `UpdateHud(0)`, "InGame.HUD", the audio listener (`listener` = the old field_128230; its
+  translation was the separate listenerPos, which overlapped it) and the cursor anchor
+  (+0x1286AC). Loading screen texts 0x004A7B30/0x004A7EC0. `TimeSource` is now a small class
+  (slot 4 update, transform +0x50, fov +0x90). The +0x1286A4 object is the AR server.
+* `SlyGameStates.cpp` / `SlyGameFrontEnd.cpp`: SlyGame::OnMessage 0x00491710 complete:
+  state entry/exit, the front end (start screens, settings load/save, logo, splash movie,
+  title, continue/new/load/delete, movie lists, prompt), the movie states 2/3 and the level
+  sub states (start, loading done, play, cutscene return, player down, reload, travel, dialog,
+  summary, job failed/finished, modal box), then the per-frame systems (UpdateHud,
+  DispatchGameMessages, entity jobs, spawner, AI, lasers, sequencer, scripts, callbacks,
+  level world...). Still TODO stubs: EnterMainState 0x0047C8A0, LeaveMainState 0x0047E578,
+  UpdateLevelGate 0x0048CF08, UpdateSpeakerDialog 0x0048A6B0, SpawnPlayers 0x00486854,
+  StartLevelEntities 0x0046B9F8. Unported callees go through `GameStateHooks.*`.
+* Main state 1 is the level (the old `kMain_Loading` name in SlyGameMenus.cpp is wrong).
+  State data layouts shared by the shell files: `SlyGameStateData.h` (travel dialog, modal
+  box = movie pages with subtitles from `MovieEntry`, movie state data).
+* HUD hashes now known by use: 0x63C9F89B switch screen (= `hud::g_promptScreenName`),
+  0xD25005CA / 0x436FF9AB loading screens, 0xC2AB44C8 pause screen, 0xB04A42B6 cutscene
+  screen, 0x2E308698 front end title, item wheels 0xCE17199B/0xD5F9E8E5/0x87D9CFF2/0xB4ACB011.
+  `HudManagerState::flagF64CC8` was the open item wheel pointer (`openWheel`).
+* 0x010B8A64 is the tuning "Game.LanguageSelectEnabled" (Localization.cpp calls it
+  g_forceLanguage); 0x010B8A18 is "Game.StartScreensEnabled".
+* `SlyGameRender.cpp`: the frame submission 0x0045A9B8 and its passes (0x00459100-0x0045A6F8,
+  `RenderPass` with double call-buffer blocks; end-of-frame flips 0x00737278 / 0x0078896C).
+  `FrameBufferPair` now holds `ape::ApeCallBuffer`s (the old FrameBuffer struct was the same
+  object). The frame ring (+0x1285E4) is modelled but never created (constructor missing),
+  so the passes record calls but no draw-list views yet.
+* `SunAnimation.cpp`: level light snapshot/restore 0x0042A480/0x0042A740 and the sun turn of
+  character state 7 0x0042A8B0 (`SunLightSettings` grew colour/intensity/flags).

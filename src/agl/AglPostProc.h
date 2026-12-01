@@ -202,6 +202,7 @@ public:
     using AglPostProcEffect::AglPostProcEffect;
     ~AglGodRaysBase() override;
 
+    uint8_t flags14 = 0;           // 0x14 bit 6: the main view must run its post effects
     // Written by the game's god ray fade (sly::GodRayFade).
     float strength = 1.0f;         // 0x74 0..1 NOTE: default not confirmed
 };

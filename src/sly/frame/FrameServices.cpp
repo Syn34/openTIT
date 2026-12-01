@@ -1,25 +1,17 @@
 // openTIT - Per-frame services (end-of-frame flips and callbacks).
 #include "sly/frame/FrameServices.h"
 
+#include "ape/sys/ApeCallBuffer.h"
+
 #include <vector>
 
 namespace sly {
-
-void FrameBuffer::Reset()
-{
-    cursor = begin;
-    limit = end;
-    usedA = 0;
-    usedB = 0;
-    ++frame;
-    flags &= 0x3F;
-}
 
 void FrameBufferPair::Swap()
 {
     previous = current;
     current = (current == first) ? second : first;
-    current->Reset();
+    current->Rewind();
 }
 
 namespace {

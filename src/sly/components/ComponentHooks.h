@@ -154,8 +154,11 @@ void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
 // The hkHalf +0x19B of a rigid body (0x007EE08C; NOTE: see
 // entity::RigidBodySetHalf19A for its neighbour).
 void RigidBodySetHalf19B(void* body, float value);
-// Mass of a rigid body entity (type bit 5; 0x001FB1C8).
+// Mass of a rigid body entity (type bit 5; 0x001FB178 / 0x001FB1C8).
+float RigidEntityMass(entity::Entity* entity);
 void RigidEntitySetMass(entity::Entity* entity, float mass);
+// Gravity of the level's physics world.
+ape::Vec3 PhysicsWorldGravity();
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of
@@ -180,7 +183,19 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 // 6, else the vector +0x1B0).
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
 
+// State of layer 0 of the state machine at +0x18 of the player's component
+// 0x25 (its slot 8); -1 without the component.
+int PlayerComponent25State(entity::Entity* player);
+// Owners with entity type bit 45 keep the number of steps of their damage
+// sequence (+0x1D4).
+void OwnerSetStepCount(entity::Entity* owner, int32_t count);
+// A projectile entity is done (state word +0x190 == 2).
+bool ProjectileFinished(const entity::Entity* projectile);
 // -- binocucom -------------------------------------------------------------------------
+// The binocucom's target list (object 0x00F64C20 +0x48, its slot 15 fills
+// an array of 0x80-byte records: entity +0x08, "fully in view" +0x74) has
+// `entity` fully in view.
+bool BinocucomHasInFullView(const entity::Entity* entity);
 // The game camera entity (game world +0x1281E0), may be null.
 entity::Entity* GameCameraEntity();
 // Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as

@@ -396,6 +396,8 @@ GuiPadFilter GetGuiPadFilter(void** userData);
 // Directional focus navigation: enabled flag (0x00F66880) and the direction
 // bits it reacts to (0x00F66888).
 void SetGuiNavigation(bool enabled, uint32_t buttonMask);
+// Only the direction bits (the front end's title stores 3 directly).
+void SetGuiNavigationMask(uint32_t buttonMask);
 // Per frame GUI update: pad focus and button events, script players and
 // the object animations.
 void UpdateGui(float dt);

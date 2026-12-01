@@ -1126,4 +1126,9 @@ void SetGuiDrawTarget(agl::AglRenderTarget* target)
     s_guiDrawTarget = target;
 }
 
+void SetGuiNavigationMask(uint32_t buttonMask)
+{
+    s_navigationMask = buttonMask;
+}
+
 } // namespace ape

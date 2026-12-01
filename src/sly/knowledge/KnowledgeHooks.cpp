@@ -1,5 +1,6 @@
 // openTIT - Knowledge hooks: TODO stubs (see KnowledgeHooks.h).
 #include "sly/knowledge/KnowledgeHooks.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/game/GameMessages.h"
 #include "sly/levels/ai/AIController.h"
 
@@ -37,7 +38,11 @@ void CharacterSetProjectileParams(Entity*, float, bool, bool) {}
 float CharacterAnimRate(EntityComponent*, float speed) { return speed; }
 void CharacterSetAnimSpeed(EntityComponent*, float) {}
 bool SoundAlertSuppressed(Entity*) { return false; }
-void SkinRequestFire(EntityComponent*) {}
+void SkinRequestFire(EntityComponent* skin)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(skin)->flags |= components::WeaponComponent::kFlag_FireOnce;
+}
 bool EntityHasAttachPoint(Entity*, uint32_t) { return true; }
 void AIAddMeleeAttack(Entity* attacker, Entity* target, uint32_t bone, const MeleeAttackParams& params)
 {

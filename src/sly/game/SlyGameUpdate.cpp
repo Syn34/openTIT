@@ -180,6 +180,20 @@ int32_t g_signInNoticeState = 0;
 
 } // namespace
 
+// The system's sign-in state changed: signed out (-1) asks for the sign-in
+// notice (system flag 0x80, notice restarted), signed in (3) drops the
+// request.
+// @func 0x0049AF38 OnSignInStateChanged
+void OnSignInStateChanged(int state)
+{
+    if (state == -1) {
+        g_signInNoticeState = 0;
+        g_systemEventFlags |= kSysFlag_Suspend80;
+    } else if (state == 3) {
+        g_systemEventFlags &= ~uint32_t(kSysFlag_Suspend80);
+    }
+}
+
 // The no-pad notice's state (0x00F65C98, AppTick.cpp): 3 once shown, until
 // a pad is back.
 extern int32_t g_padDialogState;

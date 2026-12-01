@@ -461,7 +461,7 @@ void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* mater
 {
     // NOTE: the console also un-projects four (uninitialised) corners through
     // the view's inverse view-projection; the result is never used.
-    if (view == nullptr || field_1068 == 0)
+    if (view == nullptr || logoMaterial == nullptr)
         return;
     constexpr float kFarZ = 0.9999f;
     agl::AglDrawList& list = agl::GetDrawList();
