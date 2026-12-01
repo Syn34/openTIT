@@ -565,19 +565,6 @@ namespace sly {
 
 namespace {
 
-// A GUI popup over the game (system notices): the object shown and what it
-// replaced while it is up (0x010BB9E4..0x010BB9F5; the object is the app's
-// word +0x04 on the console).
-struct GuiPopup {
-    ape::GuiPadFilter savedPadFilter = nullptr;   // 0x010BB9E4
-    void* savedPadUser = nullptr;                 // 0x010BB9E8
-    ape::GuiFilter savedFilter = nullptr;         // 0x010BB9EC
-    void* savedFilterUser = nullptr;              // 0x010BB9F0
-    bool fadeWasVisible = false;                  // 0x010BB9F4
-    bool loadingWasVisible = false;               // 0x010BB9F5
-    ape::ApeGuiObject* object = nullptr;          // app +0x04
-};
-GuiPopup g_guiPopup;
 
 // GUI event sent to the popup when it closes. NOTE: name unknown.
 constexpr uint32_t kGuiEvent_PopupClosed = 0x0E;
@@ -598,7 +585,7 @@ void SetGuiObjectVisible(const char* path, bool visible)
 // follows the pause menu again and the GUI handlers are restored.
 void CloseGuiPopup()
 {
-    GuiPopup& popup = g_guiPopup;
+    GuiPopupState& popup = GetGuiPopup();
     SetGuiObjectVisible("FrontEnd", true);
     SetGuiObjectVisible("InGame", true);
     SetGuiObjectVisible("Common.Fade", popup.fadeWasVisible);
@@ -606,8 +593,7 @@ void CloseGuiPopup()
     if (popup.object)
         popup.object->SetVisible(false);
     audio::SetPauseAll(g_game && g_game->menu != 0);
-    // NOTE: the console also clears the word 0x010BA024 here (its readers
-    // are not ported).
+    GetSystemOverlay().pending = 0;
     ape::SendGuiEvent(kGuiEvent_PopupClosed, 0xFFFFFFFFu, popup.object, 0);
     ape::SetGuiFilter(popup.savedFilter, popup.savedFilterUser);
     ape::SetGuiPadFilter(popup.savedPadFilter, popup.savedPadUser);
@@ -618,7 +604,7 @@ void CloseGuiPopup()
 // GUI handler while a popup is up: accepting on any object closes it.
 bool GuiPopupEventFilter(const ape::GuiEvent* event)
 {
-    if (g_guiPopup.object && event->type == kGuiEvent_Accept && event->object)
+    if (GetGuiPopup().object && event->type == kGuiEvent_Accept && event->object)
         CloseGuiPopup();
     return true;
 }

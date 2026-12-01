@@ -177,6 +177,7 @@ constexpr ConfigParam kBalanceParams[] = {
     {22, ParamType::Int, 0x543CAC2D, 0x19},
 };
 
+// Word 13 is never read from the XML (zero).
 constexpr ConfigParam kDodgeParams[] = {
     {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0x441D9642, 0},
     {2, ParamType::Hash, 0x441D9643, 0},  {3, ParamType::Hash, 0x441D9644, 0},
@@ -184,9 +185,9 @@ constexpr ConfigParam kDodgeParams[] = {
     {6, ParamType::Hash, 0x5BCAE835, 0},  {7, ParamType::Hash, 0x5BCAE836, 0},
     {8, ParamType::Hash, 0x5BCAE837, 0},  {9, ParamType::Hash, 0x760CB725, 0},
     {10, ParamType::Float, 0x000110AD, 0}, {11, ParamType::Float, 0x79792193, 0},
-    {12, ParamType::Float, 0x33BEF09B, 0}, {13, ParamType::Int, 0x543CAC2D, 0},
-    {14, ParamType::Int, 0x0C605253, 0},  {15, ParamType::Int, 0xF2813FD9, 0},
-    {16, ParamType::Int, 0x1B6E6190, 3},
+    {12, ParamType::Float, 0x33BEF09B, 0}, {14, ParamType::Int, 0x543CAC2D, 0},
+    {15, ParamType::Int, 0x0C605253, 0},  {16, ParamType::Int, 0xF2813FD9, 0},
+    {17, ParamType::Int, 0x1B6E6190, 3},
 };
 
 constexpr ConfigParam kPunchParams[] = {

@@ -1,6 +1,9 @@
 // openTIT - Minimal view of the engine's global frame clock.
 #include "ape/sys/ApeFrameClock.h"
 
+#include "ape/math/ApeMath.h"
+#include "ape/memory/ApeMemStack.h"
+
 namespace ape {
 
 FrameClock& GetFrameClock()
@@ -15,6 +18,24 @@ void RunFrameClockProgress()
     FrameClock& clock = GetFrameClock();
     if (clock.progressCallback)
         clock.progressCallback(clock.progressArg);
+}
+
+float g_measuredFrameTime = 1.0f / 60.0f;
+
+// @func 0x005DB6B8 BeginClockFrame
+void BeginClockFrame()
+{
+    RandomUnit(g_gameRandom);
+    FrameClock& clock = GetFrameClock();
+    ++clock.frame;
+    const float longest = 4.0f / clock.field_0C;
+    float dt = g_measuredFrameTime < longest ? g_measuredFrameTime : longest;
+    if (dt < 0.0f)
+        dt = 0.0f;
+    clock.deltaTime = dt;
+    clock.totalTime += dt;
+    if (!clock.keepScratch && clock.scratchStack)
+        clock.scratchStack->Reset();
 }
 
 } // namespace ape

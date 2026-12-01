@@ -1,0 +1,416 @@
+// openTIT - The PC physics world.
+//
+// On the console the game runs on Havok 2011.3 (hkpWorld, hkpRigidBody,
+// hkpAabbPhantom / hkpSimpleShapePhantom, hkpGroupFilter). The game code only
+// uses a small part of it through the hook layers (sly/entity/PhysicsHooks.h,
+// sly/objects/ObjectsHooks.h, sly/physics/PhysicsQuery.h, ...):
+//   * rigid bodies with a transform, velocities, material values, a motion
+//     type, a collision filter word, user properties and listeners;
+//   * phantoms (trigger volumes) that report the bodies entering and leaving
+//     them;
+//   * ray casts, box queries and linear sweeps.
+// This module is a small, self-contained implementation of exactly that, so
+// that ported game logic runs on the PC. It is NOT a port of Havok: bodies
+// are spheres or (offset) boxes, dynamic bodies are integrated with a simple
+// explicit Euler step and pushed out of the static/keyframed bodies they
+// touch, and phantoms test overlap against body shapes.
+//
+// Objects are reference counted like hkReferencedObject: a new object holds
+// one reference for its creator; the world holds another while the object is
+// in it.
+#pragma once
+
+#include "ape/math/ApeBounds.h"
+#include "ape/math/ApeMath.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sly {
+namespace physics {
+
+class World;
+class Body;
+class Phantom;
+
+// -- shapes -------------------------------------------------------------------
+
+enum class ShapeKind : uint8_t {
+    None,     // collides with nothing (bodies used only for their transform)
+    Sphere,   // `radius` around the shape origin
+    Box,      // `halfExtents` around the shape origin
+};
+
+// A collision shape in the local space of its owner. `offset` places the
+// shape (hkpTransformShape / hkpConvexTranslateShape on the console);
+// `hasOffset` is false for shapes centred on the owner's origin.
+struct Shape {
+    ShapeKind kind = ShapeKind::None;
+    float radius = 0.0f;
+    ape::Vec3 halfExtents{ 0.0f, 0.0f, 0.0f, 0.0f };
+    bool hasOffset = false;
+    ape::Matrix34 offset{ { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f },
+                          { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+
+    static Shape MakeSphere(float radius);
+    static Shape MakeBox(const ape::Vec3& halfExtents);
+    // Bounds of the shape placed at `frame` (the owner's world transform).
+    ape::Aabb WorldBounds(const ape::Matrix34& frame) const;
+    // Bounds in the owner's local space.
+    ape::Aabb LocalBounds() const;
+    // Radius of a sphere around the owner's origin enclosing the shape.
+    float BoundingRadius() const;
+};
+
+// -- small matrix helpers (row vectors, see ApeMatrixOps.h) -----------------
+
+ape::Matrix34 IdentityFrame();
+ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p);
+ape::Vec3 RotateVector(const ape::Matrix34& m, const ape::Vec3& v);
+// Local space of an orthonormal frame.
+ape::Vec3 InverseTransformPoint(const ape::Matrix34& m, const ape::Vec3& p);
+ape::Vec3 InverseRotateVector(const ape::Matrix34& m, const ape::Vec3& v);
+// a then b: (p * a) * b.
+ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b);
+
+// -- collision filter (hkpGroupFilter) ----------------------------------------
+
+// Filter words carry the collision layer in bits 0-4 and the system group in
+// bits 16-31. Two objects collide unless they share a non-zero group or the
+// layer pair is disabled in the world's layer table.
+constexpr uint32_t FilterLayer(uint32_t info) { return info & 0x1Fu; }
+constexpr uint32_t FilterGroup(uint32_t info) { return info >> 16; }
+constexpr uint32_t MakeFilterInfo(uint32_t layer, uint32_t group) { return (layer & 0x1Fu) | (group << 16); }
+
+// -- world objects ---------------------------------------------------------------
+
+enum class ObjectType : uint8_t {
+    Body    = 1,   // hkpCollidable type 1 (an hkpEntity)
+    Phantom = 2,   // hkpCollidable type 2
+};
+
+// Base of bodies and phantoms (hkpWorldObject): name, filter word, the
+// user property list and the world the object is in. A WorldObject pointer
+// is what the hook layers hand around as a "collidable".
+class WorldObject {
+public:
+    virtual ~WorldObject();
+
+    ObjectType Type() const { return m_type; }
+    Body* AsBody();
+    Phantom* AsPhantom();
+
+    void AddReference() { ++m_refCount; }
+    // Drops a reference; the object is deleted with the last one.
+    void RemoveReference();
+
+    const char* Name() const { return m_name.c_str(); }
+    void SetName(const char* name) { m_name = name ? name : ""; }
+
+    World* GetWorld() const { return m_world; }
+    bool InWorld() const { return m_world != nullptr; }
+
+    uint32_t FilterInfo() const { return m_filterInfo; }
+    void SetFilterInfo(uint32_t info) { m_filterInfo = info; }
+
+    // hkpWorldObject properties: 64-bit values keyed by name hashes.
+    bool HasProperty(uint32_t key) const;
+    uint64_t GetProperty(uint32_t key, uint64_t fallback = 0) const;
+    // Adds or replaces.
+    void SetProperty(uint32_t key, uint64_t value);
+    void RemoveProperty(uint32_t key);
+
+    const Shape& GetShape() const { return m_shape; }
+    void SetShape(const Shape& shape) { m_shape = shape; }
+
+    // World-space bounds of the object.
+    virtual ape::Aabb WorldBounds() const = 0;
+
+protected:
+    explicit WorldObject(ObjectType type) : m_type(type) {}
+
+    friend class World;
+    ObjectType m_type;
+    int m_refCount = 1;
+    World* m_world = nullptr;
+    uint32_t m_filterInfo = 0;
+    std::string m_name;
+    Shape m_shape;
+    std::vector<std::pair<uint32_t, uint64_t>> m_properties;
+};
+
+// -- contact and entity listeners ----------------------------------------------
+
+// One contact between two bodies found during a step (hkpContactPointEvent).
+struct ContactPointEvent {
+    Body* bodies[2] = { nullptr, nullptr };
+    ape::Vec3 position{ 0.0f, 0.0f, 0.0f, 0.0f };
+    ape::Vec3 normal{ 0.0f, 1.0f, 0.0f, 0.0f };   // from body 1 towards body 0
+    float separatingVelocity = 0.0f;
+    // A listener disabled the contact: the bodies are not pushed apart.
+    bool disabled = false;
+};
+
+class ContactListener {
+public:
+    virtual ~ContactListener() = default;
+    virtual void ContactPointAdded(ContactPointEvent& event) = 0;
+};
+
+class EntityListener {
+public:
+    virtual ~EntityListener() = default;
+    // The body is being deleted (hkpEntityListener::entityDeletedCallback).
+    virtual void BodyDeleted(Body& body) = 0;
+};
+
+// Motion types (hkpMotion::MotionType values the game uses).
+enum class MotionType : uint8_t {
+    Dynamic   = 1,
+    Keyframed = 4,
+    Fixed     = 5,
+};
+
+// Construction values of a body (hkpRigidBodyCinfo).
+struct BodyInfo {
+    Shape shape;
+    ape::Matrix34 transform = IdentityFrame();
+    MotionType motionType = MotionType::Dynamic;
+    float mass = 1.0f;
+    float friction = 0.5f;
+    float restitution = 0.4f;
+    float linearDamping = 0.0f;
+    float angularDamping = 0.05f;
+    float gravityFactor = 1.0f;
+    uint32_t filterInfo = 0;
+    uint8_t qualityType = 0;
+};
+
+class Body : public WorldObject {
+public:
+    explicit Body(const BodyInfo& info);
+    ~Body() override;
+
+    // Construction info of this body (hkpRigidBody::getCinfo), for clones.
+    BodyInfo Info() const;
+
+    const ape::Matrix34& Transform() const { return m_transform; }
+    void SetTransform(const ape::Matrix34& transform);
+    const ape::Vec3& Position() const { return m_transform.translation; }
+
+    MotionType GetMotionType() const { return m_motionType; }
+    void SetMotionType(MotionType type);
+    bool IsStatic() const { return m_motionType == MotionType::Fixed; }
+    bool IsKeyframed() const { return m_motionType == MotionType::Keyframed; }
+    bool IsDynamic() const { return m_motionType != MotionType::Fixed && m_motionType != MotionType::Keyframed; }
+
+    const ape::Vec3& LinearVelocity() const { return m_linearVelocity; }
+    const ape::Vec3& AngularVelocity() const { return m_angularVelocity; }
+    void SetLinearVelocity(const ape::Vec3& v) { m_linearVelocity = v; Activate(); }
+    void SetAngularVelocity(const ape::Vec3& v) { m_angularVelocity = v; Activate(); }
+    void ApplyLinearImpulse(const ape::Vec3& impulse);
+    // Velocities that take the body to `position`/`rotation` in 1/invDt seconds
+    // (hkpKeyFrameUtility::applyHardKeyFrame).
+    void ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt);
+
+    // Wakes a sleeping body.
+    void Activate() { m_sleepTime = 0.0f; m_active = true; }
+    bool IsActive() const { return m_active; }
+
+    float Mass() const { return m_mass; }
+    void SetMass(float mass) { m_mass = mass > 0.0f ? mass : 1.0f; }
+    float Friction() const { return m_friction; }
+    void SetFriction(float value) { m_friction = value; }
+    float Restitution() const { return m_restitution; }
+    void SetRestitution(float value) { m_restitution = value; }
+    float LinearDamping() const { return m_linearDamping; }
+    void SetLinearDamping(float value) { m_linearDamping = value; }
+    float AngularDamping() const { return m_angularDamping; }
+    void SetAngularDamping(float value) { m_angularDamping = value; }
+    float GravityFactor() const { return m_gravityFactor; }
+    void SetGravityFactor(float value) { m_gravityFactor = value; }
+    uint8_t QualityType() const { return m_qualityType; }
+    void SetQualityType(uint8_t value) { m_qualityType = value; }
+
+    // Centre of mass in world space (the shape centre).
+    ape::Vec3 CenterOfMass() const;
+
+    ape::Aabb WorldBounds() const override;
+
+    // Listeners are owned by the body; `key` identifies the listener for
+    // removal (the hook layers use the address of the listening object).
+    void AddContactListener(const void* key, std::unique_ptr<ContactListener> listener);
+    void RemoveContactListener(const void* key);
+    void AddEntityListener(const void* key, std::unique_ptr<EntityListener> listener);
+    void RemoveEntityListener(const void* key);
+    void FireContact(ContactPointEvent& event);
+
+    // Opaque per-body words the game sets but this world does not use
+    // (Havok fields +0x19A and +0xA6 of hkpRigidBody).
+    float field_19A = 0.0f;
+    uint16_t field_A6 = 0;
+
+private:
+    friend class World;
+    ape::Matrix34 m_transform;
+    ape::Vec3 m_linearVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
+    ape::Vec3 m_angularVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
+    MotionType m_motionType;
+    float m_mass, m_friction, m_restitution, m_linearDamping, m_angularDamping, m_gravityFactor;
+    uint8_t m_qualityType;
+    bool m_active = true;
+    float m_sleepTime = 0.0f;
+    std::vector<std::pair<const void*, std::unique_ptr<ContactListener>>> m_contactListeners;
+    std::vector<std::pair<const void*, std::unique_ptr<EntityListener>>> m_entityListeners;
+};
+
+// -- phantoms ----------------------------------------------------------------------
+
+class PhantomListener {
+public:
+    virtual ~PhantomListener() = default;
+    virtual void OverlapAdded(Phantom& phantom, WorldObject& other) = 0;
+    virtual void OverlapRemoved(Phantom& phantom, WorldObject& other) = 0;
+};
+
+enum class PhantomKind : uint8_t {
+    Aabb  = 0,   // hkpAabbPhantom
+    Shape = 1,   // hkpSimpleShapePhantom
+};
+
+class Phantom : public WorldObject {
+public:
+    // An AABB phantom.
+    explicit Phantom(const ape::Aabb& box);
+    // A shape phantom at `transform`.
+    Phantom(const Shape& shape, const ape::Matrix34& transform);
+    ~Phantom() override;
+
+    PhantomKind Kind() const { return m_kind; }
+    const ape::Aabb& Box() const { return m_box; }
+    void SetBox(const ape::Aabb& box) { m_box = box; }
+    const ape::Matrix34& Transform() const { return m_transform; }
+    void SetTransform(const ape::Matrix34& transform) { m_transform = transform; }
+
+    ape::Aabb WorldBounds() const override;
+
+    // Objects overlapping the phantom after the last update.
+    const std::vector<WorldObject*>& Overlaps() const { return m_overlaps; }
+
+    void SetListener(const void* key, std::unique_ptr<PhantomListener> listener);
+    void RemoveListener(const void* key);
+    void RemoveAllListeners() { m_listeners.clear(); }
+
+private:
+    friend class World;
+    // Recomputes the overlap list against the world's bodies, reporting the changes.
+    void UpdateOverlaps(World& world);
+    void DropOverlap(WorldObject* object);
+
+    PhantomKind m_kind;
+    ape::Aabb m_box{};
+    ape::Matrix34 m_transform = IdentityFrame();
+    std::vector<WorldObject*> m_overlaps;
+    std::vector<std::pair<const void*, std::unique_ptr<PhantomListener>>> m_listeners;
+};
+
+// -- actions --------------------------------------------------------------------------
+
+// Something applied to bodies every step (hkpAction).
+class Action {
+public:
+    virtual ~Action() = default;
+    virtual void Apply(World& world, float dt) = 0;
+};
+
+// -- queries ----------------------------------------------------------------------------
+
+struct RayResult {
+    float fraction = 1.0f;
+    ape::Vec3 normal{ 0.0f, 0.0f, 0.0f, 0.0f };
+    WorldObject* object = nullptr;
+};
+
+// -- the world ---------------------------------------------------------------------------
+
+class World {
+public:
+    World();
+    ~World();
+
+    // hkpWorld::addEntity / removeEntity, addPhantom / removePhantom.
+    void Add(WorldObject* object);
+    void Remove(WorldObject* object);
+    void AddAction(Action* action);       // the world takes ownership
+    void RemoveAction(Action* action);
+
+    const std::vector<Body*>& Bodies() const { return m_bodies; }
+    const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
+
+    // Gravity along the world's up axis (y); negative pulls down.
+    float Gravity() const { return m_gravity; }
+    void SetGravity(float g) { m_gravity = g; }
+
+    // Collision layer table: whether objects on layers a and b collide.
+    bool LayersCollide(uint32_t a, uint32_t b) const;
+    void EnableLayerPair(uint32_t a, uint32_t b, bool enable);
+    // Full filter test (groups and layers).
+    bool FilterAccepts(uint32_t infoA, uint32_t infoB) const;
+
+    // A fresh system group (the group filter's counter).
+    uint32_t NewCollisionGroup() { return ++m_lastGroup; }
+
+    // Advances the simulation: actions, integration, contacts, phantoms.
+    void Step(float dt);
+    bool Stepping() const { return m_stepping; }
+
+    // Nearest object hit by the ray [from, to] whose filter word is accepted
+    // against `filterInfo` (0 accepts everything).
+    bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const;
+    // Every object hit, at most `maxHits`, nearest first; returns the count.
+    int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult* out, int maxHits) const;
+    // Objects whose bounds overlap the box (phantoms only with `includePhantoms`).
+    void QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<WorldObject*>& out) const;
+    // Moves `body`'s shape from `from` towards `to` against the other bodies;
+    // returns the reached fraction (1 when the way is free).
+    float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const;
+
+    // Template bodies of the level's physics data, by name (the bodies of the
+    // level's Havok packfile on the console).
+    void RegisterNamedBody(Body* body);
+    Body* FindNamedBody(const char* name) const;
+
+private:
+    friend class Phantom;
+    void ResolveContact(Body& a, Body& b);
+
+    std::vector<Body*> m_bodies;
+    std::vector<Phantom*> m_phantoms;
+    std::vector<std::unique_ptr<Action>> m_actions;
+    std::vector<Body*> m_namedBodies;
+    float m_gravity = -9.81f;
+    uint32_t m_lastGroup = 0;
+    uint32_t m_layerMask[32];
+    bool m_stepping = false;
+};
+
+// The level's physics world (game world +0x1281D4 on the console). It is
+// created on first use and lives until DestroyWorld (level teardown).
+World* CurrentWorld();
+World& EnsureWorld();
+void DestroyWorld();
+
+// Shape tests used by the world and the hook layers.
+bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
+                   ape::Vec3* normal = nullptr, float* depth = nullptr);
+bool ShapeOverlapsAabb(const Shape& shape, const ape::Matrix34& frame, const ape::Aabb& box);
+// Ray [from, to] against a placed shape; fraction and normal of the entry point.
+bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, const ape::Matrix34& frame,
+              float& fraction, ape::Vec3& normal);
+bool RayAabb(const ape::Vec3& from, const ape::Vec3& to, const ape::Aabb& box, float& fraction, ape::Vec3& normal);
+
+} // namespace physics
+} // namespace sly

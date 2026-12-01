@@ -3,6 +3,8 @@
 
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace entity {
@@ -21,16 +23,15 @@ void SkinSetTarget(EntityComponent* skin, Entity* target) { (void)skin; (void)ta
 // TODO(0x0046B5F8 SlyGame::QueueCallback list 3, callback 0x001E9C64)
 void GameWorldQueueSafeCallback(Entity* safe) { (void)safe; }
 
-// TODO(0x009256C0 hkpAabbPhantom / 0x00899720 hkpBoxShape + 0x00926564 hkpSimpleShapePhantom)
+// Phantoms of the PC physics world (hkpAabbPhantom / hkpSimpleShapePhantom
+// with an hkpBoxShape on the console).
 objects::TriggerVolume* CreateAabbTriggerVolume(const ape::Aabb& box)
 {
-    (void)box;
-    return nullptr;
+    return objects::VolumeHandle(new physics::Phantom(box));
 }
 objects::TriggerVolume* CreateBoxTriggerVolume(const ape::Vec3& halfExtents, const ape::Matrix34& transform)
 {
-    (void)halfExtents; (void)transform;
-    return nullptr;
+    return objects::VolumeHandle(new physics::Phantom(physics::Shape::MakeBox(halfExtents), transform));
 }
 
 // TODO(script object variables hold ApeRefCounted objects in the port, world objects on the console)

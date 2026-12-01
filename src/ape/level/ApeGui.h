@@ -391,6 +391,8 @@ constexpr uint32_t kGuiPadInput_Cursor = 0x30000;
 // Returns false when the pad has nothing for the GUI this frame.
 using GuiPadFilter = bool (*)(uint32_t pad, GuiPadInput* input);
 void SetGuiPadFilter(GuiPadFilter filter, void* userData);
+// The installed pad filter and its user data.
+GuiPadFilter GetGuiPadFilter(void** userData);
 // Directional focus navigation: enabled flag (0x00F66880) and the direction
 // bits it reacts to (0x00F66888).
 void SetGuiNavigation(bool enabled, uint32_t buttonMask);
@@ -412,6 +414,8 @@ struct GuiEvent {
 };
 using GuiFilter = bool (*)(const GuiEvent* event);
 void SetGuiFilter(GuiFilter filter, void* userData);
+// The installed event handler and its user data.
+GuiFilter GetGuiFilter(void** userData);
 // GUI event 3 asks whether an object may take the focus of a pad (the
 // argument is the best candidate so far).
 constexpr uint32_t kGuiEvent_CanFocus = 3;

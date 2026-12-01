@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include "ape/level/ApeGui.h"
 #include "ape/math/ApeMath.h"
 
 namespace ape { class ApeMemStack; class ApeGuiObject; struct GuiPadInput; }
@@ -92,6 +93,35 @@ struct AppRuntime {
 };
 
 AppRuntime& GetAppRuntime();
+
+// A GUI popup over the game (system notices): the object shown and what it
+// replaced while it is up (0x010BB9E4..0x010BB9F5; the object is the app's
+// word +0x04 on the console).
+struct GuiPopupState {
+    ape::GuiPadFilter savedPadFilter = nullptr;   // 0x010BB9E4
+    void* savedPadUser = nullptr;                 // 0x010BB9E8
+    ape::GuiFilter savedFilter = nullptr;         // 0x010BB9EC
+    void* savedFilterUser = nullptr;              // 0x010BB9F0
+    bool fadeWasVisible = false;                  // 0x010BB9F4
+    bool loadingWasVisible = false;               // 0x010BB9F5
+    ape::ApeGuiObject* object = nullptr;          // app +0x04
+};
+GuiPopupState& GetGuiPopup();
+// Takes the popup down (0x004645AC).
+void CloseGuiPopup();
+
+// A system notice waiting to be shown over the game (0x010BA024..): while
+// `pending` is set the app shows the "Common.System_Message" popup with
+// `text`; kinds 0, 1 and 3 are dropped at the start of each frame.
+// NOTE: the code that posts a notice is not identified.
+struct SystemOverlay {
+    int32_t pending = 0;          // 0x010BA024
+    int32_t kind = 0;             // 0x010BA028
+    char text[0x100] = {};        // 0x010BA02C
+    // 0x010BA12C: whether a kind takes over the screen (set at start-up).
+    bool showsPopup[4] = {};
+};
+SystemOverlay& GetSystemOverlay();
 
 // GUI pad filter of the game: the held and changed buttons and the pointer
 // of local player `pad` (false for other pads).

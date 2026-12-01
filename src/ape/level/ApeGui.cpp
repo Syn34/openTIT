@@ -759,6 +759,20 @@ StringTable* GetGuiStringTable()
 // Game hooks
 // ---------------------------------------------------------------------------
 
+GuiPadFilter GetGuiPadFilter(void** userData)
+{
+    if (userData)
+        *userData = s_padFilterData;
+    return s_padFilter;
+}
+
+GuiFilter GetGuiFilter(void** userData)
+{
+    if (userData)
+        *userData = s_filterData;
+    return s_filter;
+}
+
 // @func 0x004D5048 SetGuiPadFilter
 void SetGuiPadFilter(GuiPadFilter filter, void* userData)
 {

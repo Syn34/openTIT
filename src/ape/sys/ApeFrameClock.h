@@ -19,10 +19,24 @@ struct FrameClock {
     float field_0C = 0.0f;    // +0x0C set from the engine configuration (0x010C5A34) at start-up
     // +0x14 / +0x18: called while long operations (file loading, chunk
     // parsing) run, so that the loading screen keeps updating.
+    float totalTime = 0.0f;   // +0x10 sum of the frame deltas
     void (*progressCallback)(void* arg) = nullptr;
     void* progressArg = nullptr;
     class ApeMemStack* scratchStack = nullptr;   // +0x1C created by SystemInit (EngineConfig +0x1A4 bytes)
+    // +0x20 bit 6: the scratch stack is kept across frames.
+    bool keepScratch = false;
 };
+
+// Duration of the last frame as measured by the engine (0x010C5A64, in the
+// engine's runtime block at 0x010C5A20). NOTE: its writer is not ported;
+// it stays at one 60 Hz frame.
+extern float g_measuredFrameTime;
+
+// Starts a frame (0x005DB6B8): advances the game random generator once and
+// the frame counter, takes the measured frame time (at most four frames of
+// the clock's rate) as the frame delta, adds it to the total and empties
+// the scratch stack.
+void BeginClockFrame();
 
 FrameClock& GetFrameClock();
 // Runs the progress callback, if one is installed.

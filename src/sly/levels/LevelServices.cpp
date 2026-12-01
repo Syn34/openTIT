@@ -10,6 +10,7 @@
 #include "ape/world/ApeObj.h"
 
 #include "agl/AglResources.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace levels {
@@ -94,10 +95,27 @@ void SentryLightSetEnabled(WorldObject* light, bool enable) { (void)light; (void
 void SentryLightSetLocked(WorldObject* light, bool locked) { (void)light; (void)locked; }
 void FxKillEntityEffects(WorldObject* entity) { (void)entity; }
 
-void* PhysicsFindRigidBody(const char* name) { (void)name; return nullptr; }
-bool RigidBodyIsInWorld(const void* body) { (void)body; return false; }
-void PhysicsAddRigidBody(void* body) { (void)body; }
-void PhysicsRemoveRigidBody(void* body) { (void)body; }
+// Bodies of the PC physics world (sly/physics/PhysicsWorld.h).
+void* PhysicsFindRigidBody(const char* name)
+{
+    physics::World* world = physics::CurrentWorld();
+    return world ? world->FindNamedBody(name) : nullptr;
+}
+bool RigidBodyIsInWorld(const void* body)
+{
+    return body && static_cast<const physics::WorldObject*>(body)->InWorld();
+}
+void PhysicsAddRigidBody(void* body)
+{
+    if (body)
+        physics::EnsureWorld().Add(static_cast<physics::WorldObject*>(body));
+}
+void PhysicsRemoveRigidBody(void* body)
+{
+    auto* object = static_cast<physics::WorldObject*>(body);
+    if (object && object->GetWorld())
+        object->GetWorld()->Remove(object);
+}
 void EntitySetCollisionDisabled(WorldObject* entity, bool disabled, int32_t index) { (void)entity; (void)disabled; (void)index; }
 void* EntityFindComponentById(WorldObject* entity, uint32_t id) { (void)entity; (void)id; return nullptr; }
 bool ComponentIsEnabled(const void* component) { (void)component; return false; }

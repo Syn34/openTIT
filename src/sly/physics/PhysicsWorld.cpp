@@ -1,0 +1,664 @@
+// openTIT - The PC physics world (see PhysicsWorld.h).
+#include "sly/physics/PhysicsWorld.h"
+
+#include "ape/math/ApeMatrixOps.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace sly {
+namespace physics {
+
+namespace {
+
+ape::Vec3 V(float x, float y, float z) { return { x, y, z, 0.0f }; }
+ape::Vec3 VAdd(const ape::Vec3& a, const ape::Vec3& b) { return V(a.x + b.x, a.y + b.y, a.z + b.z); }
+ape::Vec3 VSub(const ape::Vec3& a, const ape::Vec3& b) { return V(a.x - b.x, a.y - b.y, a.z - b.z); }
+ape::Vec3 Scale(const ape::Vec3& a, float s) { return V(a.x * s, a.y * s, a.z * s); }
+float Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+ape::Vec3 Normalized(const ape::Vec3& v, const ape::Vec3& fallback)
+{
+    float len = std::sqrt(Dot(v, v));
+    return len > 1e-6f ? Scale(v, 1.0f / len) : fallback;
+}
+
+// Rotates the frame's axes by the rotation vector `w * dt` and keeps them orthonormal.
+void IntegrateRotation(ape::Matrix34& frame, const ape::Vec3& w, float dt)
+{
+    float angle = std::sqrt(Dot(w, w)) * dt;
+    if (angle < 1e-7f)
+        return;
+    ape::Vec3 axis = Normalized(w, V(0.0f, 1.0f, 0.0f));
+    float c = std::cos(angle), s = std::sin(angle);
+    auto rotate = [&](const ape::Vec3& v) {
+        // Rodrigues' formula.
+        return VAdd(VAdd(Scale(v, c), Scale(Cross(axis, v), s)), Scale(axis, Dot(axis, v) * (1.0f - c)));
+    };
+    ape::Vec3 x = rotate(frame.xAxis), y = rotate(frame.yAxis);
+    x = Normalized(x, V(1.0f, 0.0f, 0.0f));
+    ape::Vec3 z = Normalized(Cross(x, y), V(0.0f, 0.0f, 1.0f));
+    y = Cross(z, x);
+    frame.xAxis = x;
+    frame.yAxis = y;
+    frame.zAxis = z;
+}
+
+World* g_world = nullptr;
+
+// Bodies slower than this for kSleepDelay seconds stop being simulated until woken.
+constexpr float kSleepSpeed = 0.05f;
+constexpr float kSleepDelay = 2.0f;
+
+} // namespace
+
+// ===========================================================================
+// WorldObject
+// ===========================================================================
+
+WorldObject::~WorldObject() = default;
+
+Body* WorldObject::AsBody() { return m_type == ObjectType::Body ? static_cast<Body*>(this) : nullptr; }
+Phantom* WorldObject::AsPhantom()
+{
+    return m_type == ObjectType::Phantom ? static_cast<Phantom*>(this) : nullptr;
+}
+
+void WorldObject::RemoveReference()
+{
+    if (--m_refCount <= 0)
+        delete this;
+}
+
+bool WorldObject::HasProperty(uint32_t key) const
+{
+    for (const auto& property : m_properties)
+        if (property.first == key)
+            return true;
+    return false;
+}
+
+uint64_t WorldObject::GetProperty(uint32_t key, uint64_t fallback) const
+{
+    for (const auto& property : m_properties)
+        if (property.first == key)
+            return property.second;
+    return fallback;
+}
+
+void WorldObject::SetProperty(uint32_t key, uint64_t value)
+{
+    for (auto& property : m_properties) {
+        if (property.first == key) {
+            property.second = value;
+            return;
+        }
+    }
+    m_properties.emplace_back(key, value);
+}
+
+void WorldObject::RemoveProperty(uint32_t key)
+{
+    m_properties.erase(std::remove_if(m_properties.begin(), m_properties.end(),
+                                      [key](const auto& property) { return property.first == key; }),
+                       m_properties.end());
+}
+
+// ===========================================================================
+// Body
+// ===========================================================================
+
+Body::Body(const BodyInfo& info)
+    : WorldObject(ObjectType::Body),
+      m_transform(info.transform),
+      m_motionType(info.motionType),
+      m_mass(info.mass > 0.0f ? info.mass : 1.0f),
+      m_friction(info.friction),
+      m_restitution(info.restitution),
+      m_linearDamping(info.linearDamping),
+      m_angularDamping(info.angularDamping),
+      m_gravityFactor(info.gravityFactor),
+      m_qualityType(info.qualityType)
+{
+    m_shape = info.shape;
+    m_filterInfo = info.filterInfo;
+}
+
+Body::~Body()
+{
+    // Listeners may remove themselves from the callback; work on a copy.
+    auto listeners = std::move(m_entityListeners);
+    for (auto& entry : listeners)
+        entry.second->BodyDeleted(*this);
+}
+
+BodyInfo Body::Info() const
+{
+    BodyInfo info;
+    info.shape = m_shape;
+    info.transform = m_transform;
+    info.motionType = m_motionType;
+    info.mass = m_mass;
+    info.friction = m_friction;
+    info.restitution = m_restitution;
+    info.linearDamping = m_linearDamping;
+    info.angularDamping = m_angularDamping;
+    info.gravityFactor = m_gravityFactor;
+    info.filterInfo = m_filterInfo;
+    info.qualityType = m_qualityType;
+    return info;
+}
+
+void Body::SetTransform(const ape::Matrix34& transform)
+{
+    m_transform = transform;
+    Activate();
+}
+
+void Body::SetMotionType(MotionType type)
+{
+    m_motionType = type;
+    if (!IsDynamic() && type == MotionType::Fixed) {
+        m_linearVelocity = V(0.0f, 0.0f, 0.0f);
+        m_angularVelocity = V(0.0f, 0.0f, 0.0f);
+    }
+    Activate();
+}
+
+void Body::ApplyLinearImpulse(const ape::Vec3& impulse)
+{
+    if (!IsDynamic())
+        return;
+    m_linearVelocity = VAdd(m_linearVelocity, Scale(impulse, 1.0f / m_mass));
+    Activate();
+}
+
+void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
+{
+    m_linearVelocity = Scale(VSub(position, CenterOfMass()), invDt);
+
+    // Angular velocity: the rotation from the current orientation to the
+    // target, as an axis-angle vector per 1/invDt seconds.
+    ape::Matrix34 target;
+    ape::Matrix34FromQuat(target, rotation, position);
+    // Relative rotation R = current^T * target, axis from its skew part.
+    ape::Vec3 axis = V(0.0f, 0.0f, 0.0f);
+    const ape::Vec3* cur[3] = { &m_transform.xAxis, &m_transform.yAxis, &m_transform.zAxis };
+    const ape::Vec3* tgt[3] = { &target.xAxis, &target.yAxis, &target.zAxis };
+    for (int i = 0; i < 3; ++i)
+        axis = VAdd(axis, Cross(*cur[i], *tgt[i]));
+    float sinTimes2 = std::sqrt(Dot(axis, axis));
+    float trace = Dot(*cur[0], *tgt[0]) + Dot(*cur[1], *tgt[1]) + Dot(*cur[2], *tgt[2]);
+    float angle = std::atan2(sinTimes2, trace - 1.0f);
+    m_angularVelocity = sinTimes2 > 1e-6f ? Scale(axis, angle * invDt / sinTimes2) : V(0.0f, 0.0f, 0.0f);
+    Activate();
+}
+
+ape::Vec3 Body::CenterOfMass() const
+{
+    if (m_shape.hasOffset)
+        return TransformPoint(m_transform, m_shape.offset.translation);
+    return m_transform.translation;
+}
+
+ape::Aabb Body::WorldBounds() const
+{
+    return m_shape.WorldBounds(m_transform);
+}
+
+void Body::AddContactListener(const void* key, std::unique_ptr<ContactListener> listener)
+{
+    RemoveContactListener(key);
+    m_contactListeners.emplace_back(key, std::move(listener));
+}
+
+void Body::RemoveContactListener(const void* key)
+{
+    m_contactListeners.erase(std::remove_if(m_contactListeners.begin(), m_contactListeners.end(),
+                                            [key](const auto& entry) { return entry.first == key; }),
+                             m_contactListeners.end());
+}
+
+void Body::AddEntityListener(const void* key, std::unique_ptr<EntityListener> listener)
+{
+    RemoveEntityListener(key);
+    m_entityListeners.emplace_back(key, std::move(listener));
+}
+
+void Body::RemoveEntityListener(const void* key)
+{
+    m_entityListeners.erase(std::remove_if(m_entityListeners.begin(), m_entityListeners.end(),
+                                           [key](const auto& entry) { return entry.first == key; }),
+                            m_entityListeners.end());
+}
+
+void Body::FireContact(ContactPointEvent& event)
+{
+    // A listener can remove listeners while it runs: call through keys.
+    std::vector<const void*> keys;
+    for (const auto& entry : m_contactListeners)
+        keys.push_back(entry.first);
+    for (const void* key : keys) {
+        for (auto& entry : m_contactListeners) {
+            if (entry.first == key) {
+                entry.second->ContactPointAdded(event);
+                break;
+            }
+        }
+    }
+}
+
+// ===========================================================================
+// Phantom
+// ===========================================================================
+
+Phantom::Phantom(const ape::Aabb& box) : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Aabb), m_box(box) {}
+
+Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
+    : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Shape), m_transform(transform)
+{
+    m_shape = shape;
+}
+
+Phantom::~Phantom() = default;
+
+ape::Aabb Phantom::WorldBounds() const
+{
+    return m_kind == PhantomKind::Aabb ? m_box : m_shape.WorldBounds(m_transform);
+}
+
+void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> listener)
+{
+    RemoveListener(key);
+    m_listeners.emplace_back(key, std::move(listener));
+}
+
+void Phantom::RemoveListener(const void* key)
+{
+    m_listeners.erase(std::remove_if(m_listeners.begin(), m_listeners.end(),
+                                     [key](const auto& entry) { return entry.first == key; }),
+                      m_listeners.end());
+}
+
+void Phantom::DropOverlap(WorldObject* object)
+{
+    auto it = std::find(m_overlaps.begin(), m_overlaps.end(), object);
+    if (it == m_overlaps.end())
+        return;
+    m_overlaps.erase(it);
+    for (auto& entry : m_listeners)
+        entry.second->OverlapRemoved(*this, *object);
+}
+
+void Phantom::UpdateOverlaps(World& world)
+{
+    std::vector<WorldObject*> now;
+    ape::Aabb bounds = WorldBounds();
+    for (Body* body : world.Bodies()) {
+        if (!world.FilterAccepts(m_filterInfo, body->FilterInfo()))
+            continue;
+        if (!ape::AabbOverlaps(bounds, body->WorldBounds()))
+            continue;
+        bool inside = m_kind == PhantomKind::Aabb
+                          ? ShapeOverlapsAabb(body->GetShape(), body->Transform(), m_box)
+                          : ShapesOverlap(m_shape, m_transform, body->GetShape(), body->Transform());
+        if (inside)
+            now.push_back(body);
+    }
+    // Report leavers first, then newcomers.
+    std::vector<WorldObject*> previous = m_overlaps;
+    for (WorldObject* object : previous)
+        if (std::find(now.begin(), now.end(), object) == now.end())
+            DropOverlap(object);
+    for (WorldObject* object : now) {
+        if (std::find(m_overlaps.begin(), m_overlaps.end(), object) != m_overlaps.end())
+            continue;
+        m_overlaps.push_back(object);
+        for (auto& entry : m_listeners)
+            entry.second->OverlapAdded(*this, *object);
+    }
+}
+
+// ===========================================================================
+// World
+// ===========================================================================
+
+World::World()
+{
+    for (uint32_t& mask : m_layerMask)
+        mask = 0xFFFFFFFFu;
+}
+
+World::~World()
+{
+    while (!m_phantoms.empty())
+        Remove(m_phantoms.back());
+    while (!m_bodies.empty())
+        Remove(m_bodies.back());
+    for (Body* body : m_namedBodies)
+        body->RemoveReference();
+}
+
+void World::Add(WorldObject* object)
+{
+    if (!object || object->m_world)
+        return;
+    object->m_world = this;
+    object->AddReference();
+    if (Body* body = object->AsBody()) {
+        m_bodies.push_back(body);
+        body->Activate();
+    } else {
+        m_phantoms.push_back(object->AsPhantom());
+    }
+}
+
+void World::Remove(WorldObject* object)
+{
+    if (!object || object->m_world != this)
+        return;
+    if (Body* body = object->AsBody()) {
+        m_bodies.erase(std::find(m_bodies.begin(), m_bodies.end(), body));
+        for (Phantom* phantom : m_phantoms)
+            phantom->DropOverlap(body);
+    } else {
+        Phantom* phantom = object->AsPhantom();
+        std::vector<WorldObject*> overlaps = phantom->m_overlaps;
+        for (WorldObject* other : overlaps)
+            phantom->DropOverlap(other);
+        m_phantoms.erase(std::find(m_phantoms.begin(), m_phantoms.end(), phantom));
+    }
+    object->m_world = nullptr;
+    object->RemoveReference();
+}
+
+void World::AddAction(Action* action)
+{
+    if (action)
+        m_actions.emplace_back(action);
+}
+
+void World::RemoveAction(Action* action)
+{
+    m_actions.erase(std::remove_if(m_actions.begin(), m_actions.end(),
+                                   [action](const auto& owned) { return owned.get() == action; }),
+                    m_actions.end());
+}
+
+bool World::LayersCollide(uint32_t a, uint32_t b) const
+{
+    return (m_layerMask[a & 0x1F] >> (b & 0x1F)) & 1u;
+}
+
+void World::EnableLayerPair(uint32_t a, uint32_t b, bool enable)
+{
+    a &= 0x1F;
+    b &= 0x1F;
+    if (enable) {
+        m_layerMask[a] |= 1u << b;
+        m_layerMask[b] |= 1u << a;
+    } else {
+        m_layerMask[a] &= ~(1u << b);
+        m_layerMask[b] &= ~(1u << a);
+    }
+}
+
+bool World::FilterAccepts(uint32_t infoA, uint32_t infoB) const
+{
+    uint32_t groupA = FilterGroup(infoA), groupB = FilterGroup(infoB);
+    if (groupA != 0 && groupA == groupB)
+        return false;
+    return LayersCollide(FilterLayer(infoA), FilterLayer(infoB));
+}
+
+void World::ResolveContact(Body& a, Body& b)
+{
+    ape::Vec3 normal;
+    float depth = 0.0f;
+    if (!ShapesOverlap(a.m_shape, a.m_transform, b.m_shape, b.m_transform, &normal, &depth))
+        return;
+
+    ContactPointEvent event;
+    event.bodies[0] = &a;
+    event.bodies[1] = &b;
+    event.normal = normal;
+    event.position = VSub(a.CenterOfMass(), Scale(normal, a.m_shape.BoundingRadius()));
+    ape::Vec3 relative = VSub(a.m_linearVelocity, b.m_linearVelocity);
+    event.separatingVelocity = Dot(relative, normal);
+    a.FireContact(event);
+    b.FireContact(event);
+    if (event.disabled)
+        return;
+
+    // Push the dynamic side(s) apart in proportion to their inverse masses.
+    float invA = a.IsDynamic() ? 1.0f / a.m_mass : 0.0f;
+    float invB = b.IsDynamic() ? 1.0f / b.m_mass : 0.0f;
+    float invSum = invA + invB;
+    if (invSum <= 0.0f)
+        return;
+    a.m_transform.translation = VAdd(a.m_transform.translation, Scale(normal, depth * invA / invSum));
+    b.m_transform.translation = VSub(b.m_transform.translation, Scale(normal, depth * invB / invSum));
+
+    if (event.separatingVelocity >= 0.0f)
+        return;   // already separating
+    float restitution = std::max(a.m_restitution, b.m_restitution);
+    float impulse = -(1.0f + restitution) * event.separatingVelocity / invSum;
+    ape::Vec3 normalImpulse = Scale(normal, impulse);
+    // Coulomb friction on the tangential part, limited by the normal impulse.
+    ape::Vec3 tangent = VSub(relative, Scale(normal, event.separatingVelocity));
+    float tangentSpeed = std::sqrt(Dot(tangent, tangent));
+    ape::Vec3 frictionImpulse = V(0.0f, 0.0f, 0.0f);
+    if (tangentSpeed > 1e-6f) {
+        float friction = std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
+        float magnitude = std::min(friction * impulse, tangentSpeed / invSum);
+        frictionImpulse = Scale(tangent, -magnitude / tangentSpeed);
+    }
+    ape::Vec3 total = VAdd(normalImpulse, frictionImpulse);
+    a.m_linearVelocity = VAdd(a.m_linearVelocity, Scale(total, invA));
+    b.m_linearVelocity = VSub(b.m_linearVelocity, Scale(total, invB));
+    a.Activate();
+    b.Activate();
+}
+
+void World::Step(float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    m_stepping = true;
+
+    for (auto& action : m_actions)
+        action->Apply(*this, dt);
+
+    for (Body* body : m_bodies) {
+        if (body->IsStatic() || !body->m_active)
+            continue;
+        if (body->IsDynamic()) {
+            body->m_linearVelocity.y += m_gravity * body->m_gravityFactor * dt;
+            body->m_linearVelocity = Scale(body->m_linearVelocity, 1.0f / (1.0f + dt * body->m_linearDamping));
+            body->m_angularVelocity =
+                Scale(body->m_angularVelocity, 1.0f / (1.0f + dt * body->m_angularDamping));
+        }
+        body->m_transform.translation = VAdd(body->m_transform.translation, Scale(body->m_linearVelocity, dt));
+        body->m_transform.translation.pad = 0.0f;
+        IntegrateRotation(body->m_transform, body->m_angularVelocity, dt);
+    }
+
+    // Contacts: every dynamic body against every other body it may touch.
+    for (size_t i = 0; i < m_bodies.size(); ++i) {
+        Body* a = m_bodies[i];
+        if (a->m_shape.kind == ShapeKind::None)
+            continue;
+        for (size_t j = i + 1; j < m_bodies.size(); ++j) {
+            Body* b = m_bodies[j];
+            if (b->m_shape.kind == ShapeKind::None || (!a->IsDynamic() && !b->IsDynamic()))
+                continue;
+            if ((!a->m_active || !a->IsDynamic()) && (!b->m_active || !b->IsDynamic()))
+                continue;
+            if (!FilterAccepts(a->m_filterInfo, b->m_filterInfo))
+                continue;
+            if (!ape::AabbOverlaps(a->WorldBounds(), b->WorldBounds()))
+                continue;
+            ResolveContact(*a, *b);
+        }
+    }
+
+    // Sleeping.
+    for (Body* body : m_bodies) {
+        if (!body->IsDynamic() || !body->m_active)
+            continue;
+        float speedSq = Dot(body->m_linearVelocity, body->m_linearVelocity) +
+                        Dot(body->m_angularVelocity, body->m_angularVelocity);
+        if (speedSq < kSleepSpeed * kSleepSpeed) {
+            body->m_sleepTime += dt;
+            if (body->m_sleepTime >= kSleepDelay) {
+                body->m_active = false;
+                body->m_linearVelocity = V(0.0f, 0.0f, 0.0f);
+                body->m_angularVelocity = V(0.0f, 0.0f, 0.0f);
+            }
+        } else {
+            body->m_sleepTime = 0.0f;
+        }
+    }
+
+    // Phantoms report what entered and left them (a copy: listeners may
+    // remove phantoms from the world).
+    std::vector<Phantom*> phantoms = m_phantoms;
+    for (Phantom* phantom : phantoms) {
+        if (phantom->m_world != this)
+            continue;
+        phantom->AddReference();
+        phantom->UpdateOverlaps(*this);
+        phantom->RemoveReference();
+    }
+
+    m_stepping = false;
+}
+
+bool World::CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const
+{
+    RayResult hit;
+    int count = CastRayAll(from, to, filterInfo, &hit, 1);
+    out = count ? hit : RayResult{};
+    return count != 0;
+}
+
+int World::CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult* out,
+                      int maxHits) const
+{
+    if (maxHits <= 0)
+        return 0;
+    std::vector<RayResult> hits;
+    ape::Aabb rayBox{ V(std::min(from.x, to.x), std::min(from.y, to.y), std::min(from.z, to.z)),
+                      V(std::max(from.x, to.x), std::max(from.y, to.y), std::max(from.z, to.z)) };
+    for (Body* body : m_bodies) {
+        if (filterInfo && !FilterAccepts(filterInfo, body->FilterInfo()))
+            continue;
+        if (!ape::AabbOverlaps(rayBox, body->WorldBounds()))
+            continue;
+        RayResult hit;
+        if (RayShape(from, to, body->GetShape(), body->Transform(), hit.fraction, hit.normal)) {
+            hit.object = body;
+            hits.push_back(hit);
+        }
+    }
+    std::sort(hits.begin(), hits.end(), [](const RayResult& a, const RayResult& b) { return a.fraction < b.fraction; });
+    int count = std::min((int)hits.size(), maxHits);
+    std::copy(hits.begin(), hits.begin() + count, out);
+    return count;
+}
+
+void World::QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<WorldObject*>& out) const
+{
+    for (Body* body : m_bodies)
+        if (ape::AabbOverlaps(box, body->WorldBounds()))
+            out.push_back(body);
+    if (!includePhantoms)
+        return;
+    for (Phantom* phantom : m_phantoms)
+        if (ape::AabbOverlaps(box, phantom->WorldBounds()))
+            out.push_back(phantom);
+}
+
+float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const
+{
+    const Shape& shape = body.GetShape();
+    if (shape.kind == ShapeKind::None)
+        return 1.0f;
+
+    auto blockedAt = [&](float t) {
+        ape::Matrix34 frame = from;
+        frame.translation = VAdd(from.translation, Scale(VSub(to, from.translation), t));
+        for (Body* other : m_bodies) {
+            if (other == &body || other->GetShape().kind == ShapeKind::None)
+                continue;
+            if (!FilterAccepts(body.FilterInfo(), other->FilterInfo()))
+                continue;
+            if (ShapesOverlap(shape, frame, other->GetShape(), other->Transform()))
+                return true;
+        }
+        return false;
+    };
+
+    // March in steps of half the shape's size, then bisect the first blocked step.
+    float length = std::sqrt(Dot(VSub(to, from.translation), VSub(to, from.translation)));
+    float stepLength = std::max(shape.BoundingRadius() * 0.5f, 0.05f);
+    int steps = std::clamp((int)std::ceil(length / stepLength), 1, 64);
+    float free = 0.0f;
+    for (int i = 1; i <= steps; ++i) {
+        float t = (float)i / (float)steps;
+        if (!blockedAt(t)) {
+            free = t;
+            continue;
+        }
+        float blocked = t;
+        for (int k = 0; k < 8; ++k) {
+            float mid = 0.5f * (free + blocked);
+            if (blockedAt(mid))
+                blocked = mid;
+            else
+                free = mid;
+        }
+        return free;
+    }
+    return 1.0f;
+}
+
+void World::RegisterNamedBody(Body* body)
+{
+    if (!body)
+        return;
+    body->AddReference();
+    m_namedBodies.push_back(body);
+}
+
+Body* World::FindNamedBody(const char* name) const
+{
+    if (!name)
+        return nullptr;
+    for (Body* body : m_namedBodies)
+        if (std::strcmp(body->Name(), name) == 0)
+            return body;
+    return nullptr;
+}
+
+World* CurrentWorld() { return g_world; }
+
+World& EnsureWorld()
+{
+    if (!g_world)
+        g_world = new World();
+    return *g_world;
+}
+
+void DestroyWorld()
+{
+    delete g_world;
+    g_world = nullptr;
+}
+
+} // namespace physics
+} // namespace sly

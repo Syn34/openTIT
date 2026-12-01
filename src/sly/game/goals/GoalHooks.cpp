@@ -8,6 +8,7 @@
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/SlyGame.h"
 #include "sly/gameplay/Minigame.h"
+#include "sly/gameplay/MinigameClasses.h"
 
 namespace sly {
 namespace goals {
@@ -174,7 +175,18 @@ void GameEndActiveMinigame(SlyGame* game) { if (game) game->EndMinigame(); }
 void MinigameStart(gameplay::Minigame* minigame) { if (minigame) minigame->Begin(); }
 void MinigameCollectMarkers(gameplay::Minigame*, GoalMarkerList*) {}
 void GoalAwardTrophy(uint32_t) {}
-gameplay::Minigame* CreateMinigame(MinigameKind, SlyGame*, const void*, Goal*) { return nullptr; }
+// The goal script library the minigame goals pass (0x7719A548).
+constexpr uint32_t kGoalScriptLibrary = 0x7719A548u;
+gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void* config, Goal* owner)
+{
+    switch (kind) {
+    case MinigameKind::PenguinDodge:
+        return new gameplay::PenguinDodgeMinigame(game, config, kGoalScriptLibrary, owner);
+    default:
+        // TODO: the other minigame constructors are not ported yet.
+        return nullptr;
+    }
+}
 
 void* JobOwnerCharacter(const Job*) { return nullptr; }
 void* CharacterBinocucom(void*) { return nullptr; }
