@@ -158,6 +158,9 @@ class PenguinSumoRecord : public MinigameActorRecord {
 public:
     ~PenguinSumoRecord() override;
 
+    uint32_t field_08 = 0;     // +0x08
+    uint32_t startPoint = 0;   // +0x0C point the penguin starts on
+
     void* listA = nullptr;   // +0x8C ApeTArray storage
     void* listB = nullptr;   // +0xA0 ApeTArray storage
 };

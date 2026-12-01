@@ -319,8 +319,14 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    void Slot23() override;   // 0x0040A8E0
+    void Slot24() override;   // 0x0040AA70
+    // Callback list entry removed by slot 24 (0x0040AB94, empty).
+    static void FrameCallback(void* owner, void* context);
     ape::ApeTArray<void*> field_64;    // +0x64
-    uint8_t flags[4] = {};             // +0xE4
+    entity::Entity* standIn = nullptr; // +0xDC the player, or the montage's copy of it
+    uint8_t flags[4] = {};             // +0xE4 [3]: progress milestone (cleared by slot 23)
+    hud::HudObject* lifePopup = nullptr;   // +0xEC
 };
 
 // Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244): owns two
@@ -333,6 +339,8 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    void Slot23() override;   // 0x00412D50
+    entity::Entity* standIn = nullptr; // +0x5C the player, or the montage's copy of it
     ape::ApeTArray<void*> field_A4;    // +0xA4
     WorldObject* spawned[2] = {};      // +0x14C
     uint8_t flags[4] = {};             // +0x1DC
@@ -354,6 +362,22 @@ public:
     // Slot 22: more than two seconds into the round with the round flag set.
     // NOTE: the meaning of the timer and flag (both reset by slot 23) is a guess.
     bool Slot22() override;
+    void Slot23() override;   // 0x00419CB8
+    void Slot24() override;   // 0x00419F30
+    // Slot 33 (0x0041A0B0): after the game, the stand-in and the penguin
+    // are shown again (or, during a cutscene, the penguin goes back to its
+    // start point and both are hidden).
+    void Slot33() override;
+    static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
+    // Goal configuration words 0-16 (only the camera words are named).
+    struct Config {
+        uint32_t words0to4[5] = {};    // +0x00
+        uint32_t cameraName = 0;       // +0x14
+        float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
+        uint32_t words7to16[10] = {};  // +0x1C
+    };
+    Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
+    entity::Entity* standIn = nullptr; // +0x5C
     PenguinSumoRecord penguin;         // +0x6C
     uint8_t flags[3] = {};             // +0x1A8
     float roundTime = 0.0f;            // +0x1AC
@@ -371,8 +395,12 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    void Slot23() override;   // 0x0041EF90
+    void Slot24() override;   // 0x0041F0C0
+    static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty
     ape::ApeTArray<void*> field_68;    // +0x68
-    uint8_t flags[4] = {};             // +0x1E0
+    entity::Entity* standIn = nullptr; // +0x1D4
+    uint8_t flags[4] = {};             // +0x1E0 [3]: cleared by slot 23
 };
 
 } // namespace gameplay
