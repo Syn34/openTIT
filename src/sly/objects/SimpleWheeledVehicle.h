@@ -118,12 +118,21 @@ public:
     void ResetState() override;                           // slot 11
     void UpdateTransform(float dt = 0.0f) override;       // slot 12
     void UpdateFade() override;                           // slot 14
+    void SetTransform(const ape::Matrix34& m) override;   // slot 21
+    void SetVelocity(const ape::Vec3& velocity) override; // slot 34
     ape::Vec3 GetVelocity() override;                     // slot 35
+    // Slot 36: the body (see HoverVehicle::GetRenderObject).
+    ape::world::ApeObj* GetRenderObject() override;
     // Slot 72: the box size of the body (the definition's ColSize).
     ape::Vec3 GetUpVector() override;
+    // Slot 94: the vehicle's position.
+    ape::Vec3 GetCenterOfMass() override;
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point) override;   // slot 97
     float GetMass() override;                             // slot 98
     void SetEnabled(bool on) override;                    // slot 99
+    // Slot 101: a hit that did not destroy the vehicle stops it, pushes it
+    // and holds the input for half a second.
+    void OnHitReaction() override;
     // Slot 102 and contact listener slot 0: a contact point of the body.
     virtual void OnContact(const void* event);
     void OnStep(const void* event) override { OnContact(event); }
