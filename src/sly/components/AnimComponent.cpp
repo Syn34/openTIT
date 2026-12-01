@@ -7,7 +7,11 @@
 #include "sly/components/ComponentHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 
+#include "sly/knowledge/Knowledge.h"
+
 #include "ape/anim/ApeAnimClip.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMath.h"
 
 namespace sly {
 namespace components {
@@ -146,6 +150,7 @@ bool AnimComponent::HasClip(uint32_t clip) const
     return slot && slot->set && FindClipInSet(slot->set, clip) != nullptr;
 }
 
+// @func 0x002541C0 AnimComponent::FindSlot
 AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim)
 {
     for (LayerSlot& slot : layers) {
@@ -155,7 +160,8 @@ AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim)
     return nullptr;
 }
 
-const AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim) const
+const // @func 0x002541C0 AnimComponent::FindSlot
+AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim) const
 {
     return const_cast<AnimComponent*>(this)->FindSlot(anim);
 }
@@ -237,6 +243,313 @@ bool AnimComponent::PlayAdditive(uint32_t clip, uint32_t anim, bool loop, uint32
     layer->AddSecondaryControl(binding, loop, 1.0f, 0.0f, 0);
     layer->SetSecondaryMasterWeight(field_17C);
     return true;
+}
+
+const ape::anim::AnimSetSlot* AnimComponent::SetSlot(uint32_t handle) const
+{
+    ape::anim::AnimClipManager* clips = GameAnimClipManager();
+    if (!clips || (handle & 0xFFFF) == 0)
+        return nullptr;
+    return clips->slots.Get(handle);
+}
+
+// @func 0x00254438 AnimComponent::SlotHandleForSet
+uint32_t AnimComponent::SlotHandleForSet(uint32_t setName) const
+{
+    for (uint32_t handle : setSlots) {
+        const ape::anim::AnimSetSlot* slot = SetSlot(handle);
+        if (slot && slot->set && slot->set->nameHash == setName)
+            return handle;
+    }
+    return 0;
+}
+
+// @func 0x00297EDC AnimComponent::SetAnimSet
+void AnimComponent::SetAnimSet(uint32_t setName)
+{
+    if (setName == CurrentSetName())
+        return;
+    if (uint32_t held = SlotHandleForSet(setName)) {
+        currentSlot = held;
+        return;
+    }
+    ape::anim::AnimClipManager* clips = GameAnimClipManager();
+    if (!clips)
+        return;
+    // The set and its parents up to the first one already held get a slot;
+    // the requested set's slot becomes the current one.
+    uint32_t name = setName;
+    while (SlotHandleForSet(name) == 0) {
+        ape::anim::AnimSet* set = clips->FindSet(name);
+        if (!set)
+            return;
+        // NOTE: the console passes the owner entity as the slot's user value.
+        uint32_t handle = 0;
+        clips->AcquireSlot(ape::anim::AnimSetSlotRequest{ set, 0 }, &handle);
+        setSlots.PushBack(handle);
+        if (name == setName)
+            currentSlot = handle;
+        if (!set->parent)
+            return;
+        name = set->parent->nameHash;
+    }
+}
+
+// @func 0x00298EE4 AnimComponent::RefreshLayerSlots
+void AnimComponent::RefreshLayerSlots()
+{
+    const ape::anim::AnimSetSlot* slot = SetSlot(currentSlot);
+    if (!slot || !slot->set || !controller || !controller->layers)
+        return;
+    for (uint32_t i = 0; i < controller->layers->Count() && i < uint32_t(kMaxLayers); ++i)
+        RefreshLayerSlot((*controller->layers)[i]->anim);
+}
+
+namespace {
+
+// The knowledge list of a library handle (index << 16 | serial), or null.
+knowledge::KnowledgeData* KnowledgeListData(uint32_t handle)
+{
+    knowledge::KnowledgeLibrary* library = knowledge::Library();
+    const uint16_t serial = uint16_t(handle & 0xFFFF);
+    const uint32_t index = handle >> 16;
+    if (!library || serial == 0 || index >= uint32_t(library->capacity))
+        return nullptr;
+    if (!library->used[index] || library->serial[index] != serial || !library->slots[index])
+        return nullptr;
+    return library->slots[index]->data.get();
+}
+
+constexpr int32_t kEntry_StandaloneResult = 9;   // knowledge entry type of an anim event's result
+
+} // namespace
+
+// @func 0x00254210 AnimComponent::RunEventResult
+// The set slot's copy of the anim set's knowledge list holds one standalone
+// result per anim event; the event's user data is its entry index.
+void AnimComponent::RunEventResult(const ape::anim::AnimSetSlot& setSlot, const ape::anim::AnimClipEvent& event)
+{
+    knowledge::KnowledgeData* list = KnowledgeListData(setSlot.userData);
+    if (!list)
+        return;
+    const int16_t index = int16_t(event.userData);
+    if (index >= int16_t(list->entryCount))
+        return;
+    knowledge::KEntry* entry = list->Entry(index);
+    if (!entry || entry->type != kEntry_StandaloneResult)
+        return;
+    knowledge::KRef* ref = &entry->result.ref;
+    knowledge::KRuntime* runtime = knowledge::CauseRuntime(ref, list);
+    if (!runtime || (runtime->flags & 0x8000u))
+        return;
+    const knowledge::KResultType& type = knowledge::g_resultTypes[ref->type];
+    if (type.field_18)
+        type.field_18(ref, list);
+    type.execute(ref, list);
+    if (type.reset)
+        type.reset(ref, list);
+}
+
+template <class Pred>
+void AnimComponent::RunClipEvents(const LayerSlot& slot, Pred matches)
+{
+    const ape::anim::AnimClipDef* clip = slot.clip;
+    if (!clip)
+        return;
+    const ape::anim::AnimSetSlot* setSlot = SetSlot(currentSlot);
+    if (!setSlot)
+        return;
+    for (uint32_t i = 0; i < clip->eventCount; ++i) {
+        ape::anim::AnimClipEvent* event = ape::anim::GetClipEvent(clip, int(i), setSlot->set->pool);
+        // A clip inherited from a parent set keeps its events in the
+        // parent's pool; the parent's slot runs them.
+        while (!event && setSlot && setSlot->set->parent) {
+            ape::anim::AnimSet* parent = setSlot->set->parent;
+            event = ape::anim::GetClipEvent(clip, int(i), parent->pool);
+            const uint32_t handle = SlotHandleForSet(parent->nameHash);
+            if ((handle & 0xFFFF) == 0)
+                break;
+            setSlot = SetSlot(handle);
+        }
+        if (!setSlot)
+            return;
+        if (event && matches(*event))
+            RunEventResult(*setSlot, *event);
+    }
+}
+
+// @func 0x00276BA4 AnimComponent::RunStartEvents
+void AnimComponent::RunStartEvents(uint32_t anim)
+{
+    const LayerSlot* slot = FindSlot(anim);
+    if (!slot)
+        return;
+    RunClipEvents(*slot, [slot](const ape::anim::AnimClipEvent& event) {
+        return event.animHash == slot->playAnimHash && event.trigger == ape::anim::AnimClipEvent::kTrigger_Int &&
+               event.intValue < 1;
+    });
+}
+
+// @func 0x00254564 AnimComponent::RunEndEvents
+void AnimComponent::RunEndEvents(uint32_t anim)
+{
+    const LayerSlot* slot = FindSlot(anim);
+    if (!slot)
+        return;
+    RunClipEvents(*slot, [slot](const ape::anim::AnimClipEvent& event) {
+        return event.trigger == ape::anim::AnimClipEvent::kTrigger_Bool &&
+               (event.animHash == 0 || event.animHash == slot->playAnimHash);
+    });
+}
+
+// @func 0x00254814 AnimComponent::StopLayer
+void AnimComponent::StopLayer(uint32_t anim)
+{
+    for (uint32_t i = 0; i < soundCount; ++i) {
+        if (sounds[i].tag != anim && anim != ~0u)
+            continue;
+        audio::StopVoice(sounds[i].voice, true);
+        --soundCount;
+        sounds[i] = sounds[soundCount];
+        sounds[soundCount] = AttachedSound{};
+        --i;
+    }
+    if (anim::AnimLayer* layer = Layer(anim))
+        layer->Stop(false);
+    RunEndEvents(anim);
+    if (LayerSlot* slot = FindSlot(anim)) {
+        slot->clip = nullptr;
+        slot->field_1C = 0;
+    }
+}
+
+// @func 0x00277210 AnimComponent::PlayBlend
+bool AnimComponent::PlayBlend(float weightA, float weightB, float speed, float blendTime, float startTime,
+                              uint32_t clipA, uint32_t clipB, uint32_t animA, uint32_t animB, bool loop,
+                              uint32_t listenerA, uint32_t listenerB)
+{
+    for (uint32_t i = 0; i < soundCount; ++i) {
+        if (sounds[i].tag != animA && animA != ~0u)
+            continue;
+        audio::StopVoice(sounds[i].voice, true);
+        --soundCount;
+        sounds[i] = sounds[soundCount];
+        sounds[soundCount] = AttachedSound{};
+        --i;
+    }
+    if (!controller)
+        return false;
+    auto* bindingA = static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(clipA));
+    if (!bindingA)
+        return false;
+    auto* bindingB = static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(clipB));
+    if (!bindingB)
+        return false;
+    if (s_noAnimBlend)
+        blendTime = 0.0f;
+    anim::AnimLayer* layerA = controller->FindLayer(animA);
+    anim::AnimLayer* layerB = layerA ? controller->FindLayer(animB) : nullptr;
+    if (!layerA || !layerB) {
+        if (anim::AnimLayer* layer = controller->Play(bindingA, speed, blendTime, startTime, loop, 0))
+            layer->AttachListener(listenerA);
+        return true;
+    }
+    layerA->Play(bindingA, speed, blendTime, startTime, loop);
+    layerA->effectiveWeight = weightA;
+    layerA->weight = weightA;
+    layerA->AttachListener(listenerA);
+    layerB->Play(bindingB, speed, blendTime, startTime, loop);
+    layerB->effectiveWeight = weightB;
+    layerB->weight = weightB;
+    layerB->AttachListener(listenerB);
+    // The second animation keeps pace with the first.
+    layerB->SetPlaybackSpeed(layerB->Duration() / (speed * layerA->Duration()));
+    return true;
+}
+
+// @func 0x002775A8 AnimComponent::PlayAnim
+bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlValue, float duration, uint32_t clip,
+                             uint32_t animName, bool loop, int listener)
+{
+    LayerSlot* slot = FindSlot(animName);
+    ape::anim::AnimPlayDesc desc{};
+    ape::anim::AnimPlayContext ctx{};
+    const ape::anim::AnimSetSlot* setSlot = SetSlot(currentSlot);
+    const ape::anim::AnimClipDef* clipDef = setSlot && setSlot->set ? FindClipInSet(setSlot->set, clip) : nullptr;
+    if (!controller)
+        return false;
+
+    if (!slot || !clipDef) {
+        if (slot) {
+            slot->clip = nullptr;
+            slot->field_1C = 0;
+        }
+        return PlayClip(speedScale, 0.0f, blendTime, duration, clip, animName, loop, uint32_t(listener));
+    }
+
+    // The previous clip of the layer ends.
+    RunEndEvents(animName);
+    if (clipDef->flags & ape::anim::kClip_ControlDriven) {
+        ape::anim::AnimClipManager* clips = GameAnimClipManager();
+        if (clips && clipDef->controlType >= 0 && uint32_t(clipDef->controlType) < clips->controlTypeCount)
+            ctx.controlValue = controlValue;
+        else
+            ape::TempFormat("Unknown Anim ctrl value type pass used!");
+    }
+    setSlot->set->PlayClip(clipDef, desc, ctx, listener);
+    ape::anim::AnimPlayAnim& first = desc.anims[0];
+    if (first.flag2A) {
+        // Start somewhere random in the animation.
+        if (auto* binding = static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(first.animHash)))
+            first.startTime = binding->animation->duration * ape::RandomUnit(ape::g_gameRandom);
+    }
+    if (desc.flags & ape::anim::AnimPlayDesc::kDesc_Failed)
+        return false;
+
+    slot->clip = desc.clip;
+    slot->field_1C = 0;
+    slot->time = 0.0f;
+    if (desc.animCount < 1 || desc.animCount > 2)
+        return false;
+
+    // NOTE: a clip with a sync type starts with a zero speed (the sync
+    // drives it); the owner applies root motion for clips that force their
+    // animation position.
+    auto noteClip = [&]() {
+        slot->controlValue = ctx.controlValue;
+        slot->playAnimName = first.animName;
+        slot->playAnimHash = first.animHash;
+        if (desc.clip->syncType != -1)
+            first.speed = 0.0f;
+        if (desc.clip->flags & ape::anim::kClip_ForceSyncAnimPos)
+            owner->flags |= entity::kEnt_RootMotion;
+        else
+            owner->flags &= ~uint32_t(entity::kEnt_RootMotion);
+    };
+    if (desc.animCount == 2) {
+        noteClip();
+        PlayBlend(1.0f, desc.anims[1].weight, first.speed, first.blendIn, first.startTime, first.animHash,
+                  desc.anims[1].animHash, 0, desc.blendParam, first.loop, 0, 0);
+    }
+    noteClip();
+    if (blendTime != 0.0f)
+        blendTime = first.blendIn;
+    if (!PlayClip(first.speed * speedScale, first.startTime, blendTime, duration, first.animHash, animName,
+                  first.loop, uint32_t(listener)))
+        return false;
+    if (clipDef->flags & ape::anim::kClip_ScaleExtMotion)
+        owner->flags2 |= entity::kEnt2_RootMotionObjectScale;
+    else
+        owner->flags2 &= ~uint16_t(entity::kEnt2_RootMotionObjectScale);
+    RunStartEvents(animName);
+    return true;
+}
+
+// @func 0x0029817C AnimComponent::PlayAnimByName
+bool AnimComponent::PlayAnimByName(float speedScale, float blendTime, float controlValue, float duration,
+                                   const char* clip, uint32_t anim, bool loop, int listener)
+{
+    return PlayAnim(speedScale, blendTime, controlValue, duration, ape::HashNameNoCase(clip), anim, loop, listener);
 }
 
 // @func 0x00276A20 AnimComponent::SetLayerTime
