@@ -393,12 +393,10 @@ bool ScriptObjectActor::CanInteractWith(Entity* other, int kind, float* priority
 bool ActorB17990::Release(bool kill)
 {
     if (kill)
-        SetField1D81F0(false);
+        StopUsing(false);
     return ActorEntity::Release(kill);
 }
 
-// TODO(0x001D81F0 ActorB17990::SetField1D81F0)
-void ActorB17990::SetField1D81F0(bool on) { (void)on; }
 
 // @func 0x001DB978 ActorB17990::SetPoints
 void ActorB17990::SetPoints(float value, bool scaled)

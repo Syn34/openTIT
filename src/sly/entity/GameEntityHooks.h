@@ -66,6 +66,9 @@ uint32_t AnimDriverState(EntityComponent* driver);
 void AnimDriverStop(EntityComponent* driver, bool flag);
 // Word +0x1C of a component of type 0x0E.
 void SetComponentWord1C(EntityComponent* component, uint32_t value);
+// 0x002B7704 on an interaction component: the use is over (the component
+// lets its user go). NOTE: name from the callers.
+void InteractionFinish(EntityComponent* interaction);
 // Entity virtual slot 8 (+0x20): script state of a layer.
 int EntityGetState(const Entity* entity, int layer);
 // Trigger entities (objects::TriggerBase, slot 76): switch reporting on or

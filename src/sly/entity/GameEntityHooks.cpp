@@ -13,6 +13,8 @@ namespace entity {
 
 void EntityShutdown(Entity* entity) { (void)entity; }
 void DetachAnimScript(void* script) { (void)script; }
+// TODO(0x002B7704)
+void InteractionFinish(EntityComponent* interaction) { (void)interaction; }
 void OrphanAndReleaseAnimScript(void* script) { (void)script; }
 void SetAnimScriptPaused(void* script, bool paused) { (void)script; (void)paused; }
 ape::world::ApeObj* ComponentRenderObject(EntityComponent* component) { (void)component; return nullptr; }

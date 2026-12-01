@@ -10,6 +10,7 @@ namespace sly::objects { struct ActorB17990InstanceDesc; }
 
 namespace sly::objects { struct ActorGroupInstanceDesc; struct HitCounterActorInstanceDesc; struct ActorInstanceDesc; struct SignalActorInstanceDesc; struct ScriptObjectActorInstanceDesc; }
 namespace ape { class ApeAnimScriptVar; }
+namespace sly::camera { class CameraMode; }
 
 namespace sly {
 namespace entity {
@@ -196,8 +197,13 @@ public:
     bool Release(bool kill) override;                 // slot 10
     // Slot 11: back to state 1, offering nothing.
     void ResetState() override;
-    // 0x001D81F0 (not ported).
-    void SetField1D81F0(bool on);
+    // The user stops using the mover (0x001D81F0): the two are detached, the
+    // mover's camera goes (flags bits 30-31: 2 the animated camera of the
+    // game camera, 1 an own mode, blending over field_1E0[2], or [3] when
+    // `held`), the HUD element comes back, and the mover enters state 7
+    // (held, script state 0x04A4252F) or state 8 (let go, 0x960A0FCF, the
+    // interaction withdrawn with definition flag 25).
+    void StopUsing(bool held);
     // Sets the input points (a fraction of the maximum when `scaled`) and
     // shows the fill ratio on the meter.
     void SetPoints(float points, bool scaled);
@@ -215,12 +221,14 @@ public:
     uint32_t field_1A8[4] = {};          // 0x1A8
     ape::Vec3 field_1C0{};               // 0x1C0 placement vector
     ape::Vec3 field_1D0{};               // 0x1D0 placement vector
-    float field_1E0[4] = {};             // 0x1E0 placement values
+    float field_1E0[4] = {};             // 0x1E0 placement values ([2]/[3] camera blend times)
     InputMoverControl control;           // 0x1F0
     struct Meter {                       // NOTE: only the ratio is known
         uint8_t field_00[0x14];
         float ratio;                     // +0x14
     };
+    camera::CameraMode* cameraMode = nullptr;     // 0x234 own camera mode (kind 1)
+    camera::CameraMode* animCameraMode = nullptr; // 0x238 game camera mode used with kind 2
     Meter* meter = nullptr;              // 0x240
     float points = 0.0f;                 // 0x248
     float shownPoints = 0.0f;            // 0x24C
