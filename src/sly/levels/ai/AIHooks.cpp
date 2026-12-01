@@ -14,6 +14,7 @@
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/objects/Vehicle.h"
+#include "sly/components/AnimComponent.h"
 
 namespace sly {
 namespace levels {
@@ -75,7 +76,6 @@ ape::world::ApeObj* SpawnerAltObject(const Entity*) { return nullptr; }
 ape::Vec3 SpawnerSpawnPosition(const Entity*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
 ape::Vec3 SpawnerSpawnForward(const Entity*) { return {0.0f, 0.0f, 1.0f, 0.0f}; }
 void PostEntityKilledEvent(Entity*, Entity*, uint32_t) {}
-float CharacterClipProgress(EntityComponent*) { return 0.0f; }
 ape::Vec3 EntityObjectScale(const Entity*) { return {1.0f, 1.0f, 1.0f, 0.0f}; }
 // The console collects up to eight hits (hkpWorld::castRay 0x0092E510,
 // sorted by 0x00887E28) and takes the nearest static one.
@@ -140,17 +140,61 @@ void PostTowerDownEvent(Entity*, uint32_t, uint32_t) {}
 uint32_t EntityMoveName(Entity*) { return 0; }
 void Component24Reset(EntityComponent*) {}
 void BodyClearRequestBit31(EntityComponent*) {}
+void BodySetRequestFlags(EntityComponent*, uint32_t) {}
+ape::Vec3 BodyGravity(EntityComponent*) { return {0.0f, -9.81f, 0.0f, 0.0f}; }
+ape::Vec3 BodyVelocity(EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
+void BodySetVelocity(EntityComponent*, const ape::Vec3&, float) {}
+void CharacterMarkAIJump(Entity*) {}
 
-bool CharacterPlayClip(EntityComponent*, uint32_t) { return false; }
-void CharacterResetClipLoops(EntityComponent*) {}
 void VehicleSetEnabled(Entity* vehicle, bool enabled)
 {
     if (vehicle && vehicle->HasTypeBit(74))
         static_cast<objects::VehicleEntity*>(vehicle)->SetEnabled(enabled);
 }
-bool CharacterClipFinished(EntityComponent*) { return false; }
-float CharacterLayerSpeed(EntityComponent*, uint32_t) { return 1.0f; }
-bool CharacterHasClip(EntityComponent*, uint32_t) { return false; }
+
+// The "character component" of the AI is the entity's <Anim> component
+// (type 2, entity slot 15).
+namespace {
+components::AnimComponent* AnimOf(EntityComponent* character)
+{
+    return static_cast<components::AnimComponent*>(character);
+}
+} // namespace
+
+bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash)
+{
+    return character && AnimOf(character)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clipHash, 0, false, -1);
+}
+bool CharacterPlayClipNoBlend(EntityComponent* character, uint32_t clipHash)
+{
+    return character && AnimOf(character)->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, clipHash, 0, false, -1);
+}
+void CharacterStopClip(EntityComponent* character)
+{
+    if (character)
+        AnimOf(character)->StopLayer(0);
+}
+void CharacterResetClipLoops(EntityComponent* character)
+{
+    if (character)
+        AnimOf(character)->ResetLoops(0);
+}
+bool CharacterClipFinished(EntityComponent* character)
+{
+    return character && AnimOf(character)->IsDone(0, true);
+}
+float CharacterClipProgress(EntityComponent* character)
+{
+    return character ? AnimOf(character)->Progress(0) : 0.0f;
+}
+float CharacterLayerSpeed(EntityComponent* character, uint32_t layer)
+{
+    return character ? AnimOf(character)->LayerSpeed(layer) : 1.0f;
+}
+bool CharacterHasClip(EntityComponent* character, uint32_t clipHash)
+{
+    return character && AnimOf(character)->HasClip(clipHash);
+}
 float CharacterHealth(const Entity*) { return 0.0f; }
 
 void NavLinkEdges(void*, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2])

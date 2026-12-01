@@ -45,6 +45,51 @@ void LaunchVelocity(float time, ape::Vec3& out, const ape::Vec3& from, const ape
     out.z = ((to.z - from.z) - halfT2 * gravity.z) * inv;
 }
 
+// @func 0x004A2D78 LaunchAtAngle
+bool LaunchAtAngle(const LaunchAtAngleQuery& query, ape::Vec3& direction, float& speed, ape::Vec3& aimPoint)
+{
+    if (query.passes == 0)
+        return false;
+    const float sinA = ape::FastSin(query.angle);
+    const float cosA = ape::FastCos(query.angle);
+    if (cosA == 0.0f)
+        return false;
+    const ape::Vec3& lead = query.targetVelocity;
+    const bool targetMoves = std::fabs(lead.x) >= 1e-05f || std::fabs(lead.y) >= 1e-05f || std::fabs(lead.z) >= 1e-05f;
+    const uint32_t passes = targetMoves ? query.passes : 1u;
+    const float tanA = sinA / cosA;
+    float flightTime = 0.0f;
+    for (uint32_t pass = 0; pass < passes; ++pass) {
+        aimPoint = {query.to.x + lead.x * flightTime, query.to.y + lead.y * flightTime,
+                    query.to.z + lead.z * flightTime, 0.0f};
+        const float rise = aimPoint.y - query.from.y;
+        float dx = aimPoint.x - query.from.x;
+        float dz = aimPoint.z - query.from.z;
+        float distance = std::sqrt(dx * dx + dz * dz);
+        if (query.maxRange > 0.0f && distance > query.maxRange) {
+            const float inv = 1.0f / distance;
+            aimPoint = {query.from.x + query.maxRange * dx * inv, query.from.y,
+                        query.from.z + query.maxRange * dz * inv, 0.0f};
+            distance = query.maxRange;
+        }
+        if (distance >= 1e-05f) {
+            dx /= distance;
+            dz /= distance;
+        }
+        // v^2 = g d^2 / (2 cos^2 (d tan - rise)).
+        const float drop = distance * tanA - rise;
+        const float denominator = cosA * cosA * drop * 2.0f;
+        const float speedSq = denominator != 0.0f ? std::fabs(query.gravity) * distance * distance / denominator : -1.0f;
+        speed = std::sqrt(std::fabs(speedSq));
+        if (speed > 0.0f)
+            flightTime = distance / (cosA * speed);
+        direction = {cosA * dx, sinA, cosA * dz, 0.0f};
+        // NOTE: the console clears the aimed point's height after every pass.
+        aimPoint.y = 0.0f;
+    }
+    return true;
+}
+
 // @func 0x004A57E8 RampedMoveFraction
 float RampedMoveFraction(float t, float ramp)
 {
