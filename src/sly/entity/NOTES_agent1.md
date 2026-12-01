@@ -231,3 +231,36 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * Findings: Entity slot 32 (port name SetTimeScale) hands a script state to the entity, its
   children and components; ScriptedEntity stateFlags bit 16 marks entities collected by El Jefe.
   Tuning values sit at object +0x48 (a1tools/tun.py maps value addresses to tuning names).
+
+## Eighth pass (agent1)
+* `CharacterStates.cpp`: the movement states' data is reached through `EntityStateData`
+  (layer data = StateMachine +0x14, layer stride = +0x06). Rail state (layer 0 state 3):
+  +0x10 last point, +0x20 offset, +0x30 spline, +0x38 parameter, +0x54 kind; track state
+  (layer 0 state 1 + layer 1 state 2): +0x10 orientation, +0x60 spline, +0x68 parameter.
+  Layer 0 state 1 + layer 1 state 7 is the costume swap. Character +0x240 restore point,
+  +0x3D4..+0x3DD / +0x3E5 timed fade, +0x314 queued script records (in use + script).
+* CharacterDef +0x3D4 is a job id (`Job::field_2D4`); `Character::IsDisguised` (0x00129894).
+* `PhysicalEntityCtor.cpp`: PhysicalEntity constructor (Havok parts are hooks:
+  `PhysicalEntityCreateBody/TriggerBody/Action`, properties 0xA734004D and 0x91C6CF5B);
+  `PhysicalInstanceDesc(name, def)` is what the plain/projectile spawns build (no state
+  layers, type bit 0 only). `PhysicalEntityPlacement::owner` / `PhysicalInstanceDesc::owner`
+  replace the old `field_114`/`field_F4` words (set by launchers). Projectile, ProjectileB and
+  EntityProjectileMine constructors and the three definition spawns are in `ProjectileCtors.cpp`.
+* Definition factories added to the loader table: BreakableChain (0x001A5AD8), laser field
+  (0x000C1780). Descriptions of scripted classes have a vtable on the console: their own
+  fields follow the scripted part at console desc +0x80 (port offset +0x7C).
+* SoundActorB17270 (gadget turret): 0x001CED90 is slot 84 (melee), 0x001CEE30 slot 87.
+* SoundActorB16DB0::UpdateOccupancy (0x001C7348): options bit 29 = occupied while a player is
+  on the actor's spline as a rail (kind 2-15), bit 28 = while not; bit 28 of the flags is the
+  first player range, bit 29 occupancy. Slot 114 of the sound actors is ResumeSequence.
+* Sentry light: patrol stop records (0x1C bytes at +0x22C), patrol advance, aim/linked frames.
+  Still TODO: constructor 0x001D1170, spawn 0x001D1B18, update/post-update 0x001D2370/0x001D2728,
+  bone pose 0x001D0640 (bad instruction data), 0x001D0E58/0x001D0F68/0x001D3520/0x001D3810.
+* AI: PatternBossAI::Attach + projectile filter (descriptor 0x00F2DAA0 -> 0x0002B430), Ms Decibel
+  and Bismarque Detach, SentryAI OnScriptCommand/UpdateTargetInfo (AIProp descriptor globals in
+  the reference are the AIHooks.h addresses + 0x10).
+* Not done (looked at): SoundActorB17008 constructor (its wind triggers are built with a null
+  definition while the WindTrigger port reads its definition; needs the truncated part of
+  0x001C8DB8), Safe motion dial 0x001E9228 (AltiVec), racer state handlers 0x0002C518..0x0002DE70
+  (vehicle fields +0x1E0/+0x1E4/+0x224/+0x250 of type bit 9 entities), Havok contact callbacks
+  0x00033BB0/0x00048D30.
