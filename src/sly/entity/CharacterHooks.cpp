@@ -14,6 +14,7 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/levels/ai/AIController.h"
 
 namespace sly {
 namespace entity {
@@ -66,6 +67,16 @@ void ListenerOnDropped(EntityListener* listener, const uint8_t* dropSettings) { 
 void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha) { (void)object; (void)buffer; (void)alpha; }
 int32_t RenderObjectLodField(const ape::world::ApeObj* object) { (void)object; return 0; }
 void ListenerOnContact(EntityListener* listener, const void* event) { (void)listener; (void)event; }
+void ListenerSetTransform(EntityListener* listener, const ape::Matrix34& transform)
+{
+    if (auto* controller = dynamic_cast<levels::ai::AIController*>(listener))
+        controller->SetTransform(transform);
+}
+// TODO(0x00261304 physics component placement, components module)
+void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& transform)
+{
+    (void)component; (void)transform;
+}
 void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value) { (void)object; (void)value; }
 void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* entity) { (void)list; (void)fn; (void)owner; (void)entity; }
 void GameWorldDequeueCallbacks(int list, void* owner) { (void)list; (void)owner; }

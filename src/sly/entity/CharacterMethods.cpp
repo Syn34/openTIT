@@ -1031,6 +1031,21 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
 
 // -- animation ----------------------------------------------------------------------------------
 
+// @func 0x001280F8 Character::SetTransformAll
+void Character::SetTransformAll(const ape::Matrix34& m)
+{
+    if (ape::Matrix34Equal(1e-05f, m, transform))
+        return;
+    transform.xAxis = { m.xAxis.x, m.xAxis.y, m.xAxis.z, transform.xAxis.pad };
+    transform.yAxis = { m.yAxis.x, m.yAxis.y, m.yAxis.z, transform.yAxis.pad };
+    transform.zAxis = { m.zAxis.x, m.zAxis.y, m.zAxis.z, transform.zAxis.pad };
+    transform.translation = { m.translation.x, m.translation.y, m.translation.z, transform.translation.pad };
+    if (EntityComponent* physics = GetComponent00())
+        PhysicsCompSetTransform(physics, m);
+    if (listener)
+        ListenerSetTransform(listener, m);
+}
+
 // @func 0x0012852C Character::ApplyRootMotion
 void Character::ApplyRootMotion()
 {
