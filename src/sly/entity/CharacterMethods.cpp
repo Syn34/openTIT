@@ -751,10 +751,10 @@ void Character::ResetFade()
     SetTint(kOpacityTintAmount, opacityColor, true);
     EntityComponent* driver = GetComponent(kComp_17);
     if (driver) {
-        // Driver states 2-5 are the scripted fades.
-        const uint32_t state = AnimDriverState(driver);
+        // FX modes 2-5 (electricity, fire, poison, ice) tint the character.
+        const uint32_t state = FxCurrentMode(driver);
         if (state > 1 && state < 6) {
-            AnimDriverStop(driver, false);
+            FxSetMode(driver, 0);
             SetOpacity(0xFF);
             flags3C8 |= kFlag3C8_Opaque;
         }
@@ -1126,7 +1126,7 @@ bool Character::CanInteractWith(Entity* other, int kind, float* priority)
     if (isPlayer) {
         if (kind == 0) {
             EntityComponent* driver = GetComponent(kComp_17);
-            if (driver && AnimDriverState(driver) == 1)
+            if (driver && FxCurrentMode(driver) == 1)
                 return false;
         }
         if (classBits & (0x10 | 0x1000000))

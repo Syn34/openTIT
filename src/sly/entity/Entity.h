@@ -44,7 +44,7 @@ enum ComponentType : uint32_t {
     kComp_12         = 0x12,
     kComp_Skin       = 0x13,   // active skin (0x000D94F4)
     kComp_14         = 0x14,
-    kComp_17         = 0x17,   // animation driver (state 7 = "playing script")
+    kComp_17         = 0x17,   // FX powers (components::FxComponent; mode 1 cloak, 7 slow time)
     kComp_Targeting  = 0x18,   // targeting gadget
     kComp_Gadget     = 0x1A,   // player gadget (binocucom)
     kComp_Interaction = 0x1B,
