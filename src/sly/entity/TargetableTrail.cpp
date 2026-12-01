@@ -1,0 +1,128 @@
+// openTIT - TargetableA trails: the paths a minigame figure draws
+// (0x0017FCE8-0x00182B68; see PropEntities.h).
+#include "sly/entity/PropEntities.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace sly {
+namespace entity {
+
+namespace {
+
+float Distance(const ape::Vec3& a, const ape::Vec3& b)
+{
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// @func 0x001829B0 SegmentsCrossXZ
+// Where the segments a-b and c-d cross in the horizontal (x/z) plane, with
+// a small tolerance at the ends; the point takes a's height (0x001829B0).
+bool SegmentsCrossXZ(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c, const ape::Vec3& d,
+                     ape::Vec3& out)
+{
+    constexpr float kEps = 0.001f;
+    const float abX = a.x - b.x, abZ = a.z - b.z;
+    const float cdX = c.x - d.x, cdZ = c.z - d.z;
+    const float denom = abX * cdZ - abZ * cdX;
+    if (denom == 0.0f)
+        return false;
+    const float abCross = a.x * b.z - b.x * a.z;
+    const float cdCross = c.x * d.z - d.x * c.z;
+    const float x = (abCross * cdX - abX * cdCross) / denom;
+    const float z = (abCross * cdZ - abZ * cdCross) / denom;
+    auto within = [kEps](float v, float p, float q) {
+        return v >= std::min(p, q) - kEps && v <= std::max(p, q) + kEps;
+    };
+    if (!within(x, a.x, b.x) || !within(x, c.x, d.x) || !within(z, a.z, b.z) || !within(z, c.z, d.z))
+        return false;
+    out.x = x;
+    out.y = a.y;
+    out.z = z;
+    return true;
+}
+
+} // namespace
+
+// @func 0x0017FCE8 TargetableA::Trail::AddPoint
+void TargetableA::Trail::AddPoint(const ape::Vec3& position)
+{
+    field_30 = 0.0f;
+    points[points.Count() - 1] = ape::Vec3{position.x, position.y, position.z, 0.0f};
+    const uint32_t count = points.Count();
+    if (Distance(points[count - 1], points[count - 2]) > 1.0f)
+        points.PushBack(ape::Vec3{position.x, position.y, position.z, 0.0f});
+    if (points.Count() <= 2)
+        return;
+    for (size_t i = 1; i + 1 < points.Count();) {
+        if (Distance(points[i], points[i - 1]) <= 0.01f)
+            points.RemoveAt(i);
+        else
+            ++i;
+    }
+}
+
+// @func 0x0017FF98 TargetableA::Trail::Update
+void TargetableA::Trail::Update(float dt)
+{
+    switch (state) {
+    case kTrail_Growing:
+        elapsed += dt;
+        [[fallthrough]];
+    case kTrail_Stepping:
+    case kTrail_Stepping4:
+        field_30 = 0.0f;
+        if (stepsLeft != 0)
+            --stepsLeft;
+        ++step;
+        field_2C = 0;
+        if (stepsLeft == 0 && step >= points.Count())
+            state = kTrail_Done;
+        break;
+    case kTrail_Holding:
+        holdTime -= dt;
+        blink = !blink;
+        if (holdTime <= 0.0f)
+            state = kTrail_Done;
+        break;
+    default:
+        break;
+    }
+
+    // Pulse 0, 1, 2, 3, 2, 1 in steps of 0.2 s.
+    pulseTime += dt;
+    pulseFrame = 0;
+    if (pulseTime > 0.2f) pulseFrame = 1;
+    if (pulseTime > 0.4f) pulseFrame = 2;
+    if (pulseTime > 0.6f) pulseFrame = 3;
+    if (pulseTime > 0.8f) pulseFrame = 2;
+    if (pulseTime > 1.0f) pulseFrame = 1;
+    if (pulseTime > 1.2f) {
+        pulseFrame = 0;
+        pulseTime -= 1.2f;
+    }
+}
+
+// @func 0x00182B68 TargetableA::Trail::FindCrossing
+bool TargetableA::Trail::FindCrossing()
+{
+    if (points.Count() <= 2)
+        return false;
+    for (uint32_t i = 0; i + 3 < points.Count(); ++i) {
+        for (uint32_t j = i + 2; j + 1 < points.Count(); ++j) {
+            if (Distance(points[j + 1], points[j]) <= 0.01f)
+                continue;
+            ape::Vec3 crossing;
+            if (SegmentsCrossXZ(points[i], points[i + 1], points[j], points[j + 1], crossing)) {
+                stepsLeft = i;
+                step = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace entity
+} // namespace sly
