@@ -135,6 +135,8 @@ void ReleaseConstraint(void* constraint) { PhysicsRemoveReference(constraint); }
 PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle) { (void)vehicle; return nullptr; }
 void VehicleClearDriverInput(RaycastVehicle* vehicle) { (void)vehicle; }
 bool VehicleFlagB0(const RaycastVehicle* vehicle) { (void)vehicle; return false; }
+int VehicleWheelCount(const RaycastVehicle* vehicle) { (void)vehicle; return -1; }
+bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
 void ReleaseVehicle(RaycastVehicle* vehicle) { PhysicsRemoveReference(vehicle); }
 
 } // namespace objects

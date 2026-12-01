@@ -46,6 +46,19 @@ PhysicsBody* WheeledVehicle::Chassis() const
     return vehicle ? VehicleChassis(vehicle) : nullptr;
 }
 
+// @func 0x00235D48 WheeledVehicle::IsAirborne
+bool WheeledVehicle::IsAirborne() const
+{
+    const int wheels = vehicle ? VehicleWheelCount(vehicle) : -1;
+    if (wheels < 0)
+        return false;
+    for (int i = 0; i < wheels; ++i) {
+        if (VehicleWheelInContact(vehicle, i))
+            return false;
+    }
+    return true;
+}
+
 // @func 0x002346A4 WheeledVehicle::~WheeledVehicle
 // @func 0x002348B0 WheeledVehicle::~WheeledVehicle (deleting)
 // @func 0x002348F8 WheeledVehicle::~WheeledVehicle (entity listener thunk, deleting)

@@ -339,6 +339,10 @@ public:
     ape::world::ApeObj* positionSpline = nullptr;      // 0x14
     ape::world::ApeObj* targetSpline = nullptr;        // 0x18
     float targetBlend = 0.0f;                          // 0x40 between the target spline and the target
+    // 0x44/0x48 blend times into and out of the mode (from the splines'
+    // tags; used by camera triggers without their own ease times).
+    float easeIn = 0.0f;
+    float easeOut = 0.0f;
     ape::Vec3 trackPoint{};                            // 0x50
     float t = 0.0f;                                    // 0x60
     float panH = 0.0f;                                 // 0x90

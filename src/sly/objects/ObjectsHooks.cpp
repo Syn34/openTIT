@@ -5,6 +5,8 @@
 // PC physics world.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
+
+#include "sly/camera/CameraModes.h"
 #include "sly/objects/Trigger.h"
 #include "sly/physics/PhysicsWorld.h"
 
@@ -359,6 +361,19 @@ void CameraModeDelete(void* mode) { (void)mode; }
 
 // TODO(0x0021B2FC) entity virtual slot 86 (hit reaction) not ported.
 void EntityTakeHit(Entity* target, EntityHit& hit) { (void)target; (void)hit; }
+
+// TODO(0x00108AF8 SplineCameraMode::SplineCameraMode): the tag look-ups
+// (ease times, look-at, panning) are not ported; the mode only gets its
+// splines and target.
+camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,
+                                        ape::world::ApeObj* positionSpline, ape::world::ApeObj* targetSpline)
+{
+    auto* mode = new camera::SplineCameraMode(camera);
+    mode->positionSpline = positionSpline;
+    mode->targetSpline = targetSpline;
+    mode->SetTarget(target);
+    return mode;
+}
 
 } // namespace objects
 } // namespace sly

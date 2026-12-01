@@ -14,7 +14,8 @@
 namespace sly { namespace audio { struct SoundName; struct SoundZone; struct MixState; class AudioBus; } }
 namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 
-namespace sly { namespace entity { class Entity; class EntityDef; } }
+namespace sly { namespace entity { class Entity; class EntityDef; class GameCamera; } }
+namespace sly { namespace camera { class CameraMode; } }
 namespace sly { namespace physics { class WorldObject; } }
 
 namespace sly {
@@ -232,6 +233,11 @@ uint32_t EntityClass2(const Entity* entity);
 // time (0x000FBB88, negative = default), and deletes a mode (virtual slot 1).
 void CameraRemoveMode(void* mode, float blendTime);
 void CameraModeDelete(void* mode);
+// A "Spline" camera mode moving along `positionSpline` and looking along
+// `targetSpline` at `target` (constructor 0x00108AF8 with its per-spline tag
+// look-ups, camera module).
+camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,
+                                        ape::world::ApeObj* positionSpline, ape::world::ApeObj* targetSpline);
 
 // Hit record an entity receives through its virtual slot 86 (record vtable
 // 0x00B0DADC, the same layout as gameplay::HitInfo).

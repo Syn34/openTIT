@@ -101,6 +101,8 @@ public:
 
     // The chassis body of the vehicle instance (null without one).
     PhysicsBody* Chassis() const;
+    // No wheel touches anything (false without a vehicle) (0x00235D48).
+    bool IsAirborne() const;
 
     // One attached part (+0x2A4, 0x80 bytes): a body held to the chassis by a
     // constraint, with five lists of owned effect records (0x14 bytes, the
