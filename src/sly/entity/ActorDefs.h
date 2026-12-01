@@ -195,6 +195,7 @@ public:
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then the volumes (0x001C7F28).
     explicit SoundActorB17008Def(const struct SoundActorB17008DefDesc& desc);
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C96B8)
     ~SoundActorB17008Def() override;
     int32_t field_190 = 0x16;                       // 0x190 NOTE: always 22
     Volume volumes[kVolumeCount];                   // 0x1A0

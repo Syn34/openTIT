@@ -1,0 +1,348 @@
+// openTIT - Sound actors that carry trigger volumes: SoundActorB16DB0 (damage
+// triggers) and SoundActorB17008 (wind triggers). Each of the six volumes of
+// the definition (or, for B16DB0, of the placement) with a non-zero size gets
+// a phantom and a trigger entity named "<actor>_trgNN"; the volumes sit on a
+// bone or world object of the actor, or on the actor itself.
+#include "sly/entity/ActorEntities.h"
+
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/ActorDefs.h"
+#include "sly/entity/ActorHooks.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/game/GameMath.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "sly/objects/TriggerEnv.h"
+
+#include <cfloat>
+#include <cmath>
+
+namespace sly {
+namespace entity {
+
+namespace {
+
+constexpr float kSizeEpsilon = 1e-5f;
+
+ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p)
+{
+    ape::Vec3 out;
+    out.x = p.x * m.xAxis.x + p.y * m.yAxis.x + p.z * m.zAxis.x + m.translation.x;
+    out.y = p.x * m.xAxis.y + p.y * m.yAxis.y + p.z * m.zAxis.y + m.translation.y;
+    out.z = p.x * m.xAxis.z + p.y * m.yAxis.z + p.z * m.zAxis.z + m.translation.z;
+    out.pad = 0.0f;
+    return out;
+}
+
+// A volume is only built when its half extents are not all zero.
+bool HasSize(const ape::Vec3& halfExtents)
+{
+    return std::fabs(halfExtents.x) >= kSizeEpsilon || std::fabs(halfExtents.y) >= kSizeEpsilon ||
+           std::fabs(halfExtents.z) >= kSizeEpsilon;
+}
+
+// Transform of a volume: the attach point (object, bone or the actor), moved
+// to the volume's offset and turned by its orientation.
+template <class Volume>
+ape::Matrix34 AttachedVolumeTransform(const Entity& actor, const Volume& volume, ape::world::ApeObj* object, int bone)
+{
+    ape::Matrix34 local;
+    ape::Matrix34FromQuat(local, volume.rotation, ape::Vec3{});
+    ape::Matrix34 out;
+    if (object)
+        out = object->GetWorld();
+    else if (bone != -1)
+        out = actor.BoneTransform(bone, true, true);
+    else
+        out = actor.transform;
+    out.translation = TransformPoint(out, volume.field_20);
+    ape::Matrix34PreMultiply(out, local);
+    ape::Matrix34NormalizeAxes(out);
+    return out;
+}
+
+// Finds the bone (or, failing that, the world object) a volume sits on.
+template <class Record>
+void ResolveAttachPoint(Entity& actor, uint32_t name, Record& record)
+{
+    record.attachObject = nullptr;
+    record.attachBone = -1;
+    if (name == 0)
+        return;
+    record.attachBone = actor.FindBone(name);
+    if (record.attachBone != -1)
+        return;
+    record.attachObject = EntityFindObject(&actor, name);
+    if (!record.attachObject)
+        (void)ape::TempHexString(name);   // the release build's warning prints nothing
+}
+
+// The trigger volume of a box: axis-aligned around the transformed corners,
+// or a box shape at the transform.
+objects::TriggerVolume* CreateVolume(const ape::Vec3& halfExtents, const ape::Matrix34& transform, bool aabb)
+{
+    if (!aabb)
+        return CreateBoxTriggerVolume(halfExtents, transform);
+    ape::Aabb box;
+    box.min = { FLT_MAX, FLT_MAX, FLT_MAX, 0.0f };
+    box.max = { -FLT_MAX, -FLT_MAX, -FLT_MAX, 0.0f };
+    for (int corner = 0; corner < 8; ++corner) {
+        const ape::Vec3 local = { (corner & 1) ? -halfExtents.x : halfExtents.x,
+                                  (corner & 2) ? -halfExtents.y : halfExtents.y,
+                                  (corner & 4) ? -halfExtents.z : halfExtents.z, 0.0f };
+        const ape::Vec3 p = TransformPoint(transform, local);
+        box.min.x = std::fmin(box.min.x, p.x);
+        box.min.y = std::fmin(box.min.y, p.y);
+        box.min.z = std::fmin(box.min.z, p.z);
+        box.max.x = std::fmax(box.max.x, p.x);
+        box.max.y = std::fmax(box.max.y, p.y);
+        box.max.z = std::fmax(box.max.z, p.z);
+    }
+    return CreateAabbTriggerVolume(box);
+}
+
+// Moves every trigger whose `follows(index)` holds to its volume's transform.
+template <class Actor, class Follows>
+void PlaceTriggers(Actor& actor, Follows follows)
+{
+    for (int i = 0; i < 6; ++i) {
+        Entity* trigger = actor.tracked[i].entity;
+        if (follows(i) && trigger)
+            trigger->SetTransform(actor.VolumeTransform(i));
+    }
+}
+
+} // namespace
+
+// -- SoundActorB16DB0 ------------------------------------------------------------------
+
+// @func 0x001C6528 SoundActorB16DB0Def::Spawn
+Entity* SoundActorB16DB0Def::Spawn(EntityPlacement* placement)
+{
+    objects::SoundActorB16DB0InstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x80000u;
+    for (int i = 0; i < 7; ++i)
+        desc.slotTimes[i] = slotSounds[i].duration;
+    desc.field_F0 = field_1AC;
+    desc.field_F4 = field_1B0;
+    desc.field_F8 = field_1B4;
+    desc.field_FC = field_1B8;
+    if (options & (1u << 22))
+        desc.flags_2E0 |= 1u << 30;
+    desc.typeBits[1] |= 0x400000u;
+    placement->FillInstanceDesc(desc);
+    auto* actor = new SoundActorB16DB0(desc);
+    actor->OnSpawn();
+    return actor;
+}
+
+// @func 0x001C5A80 SoundActorB16DB0::SoundActorB16DB0
+SoundActorB16DB0::SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& desc)
+    : SoundActor(desc), attachedName(desc.field_F4), splineName(desc.field_F0),
+      rangeSqA(desc.field_F8 >= 0.0f ? desc.field_F8 * desc.field_F8 : -1.0f),
+      holdTime(desc.field_FC >= 0.0f ? desc.field_FC * desc.field_FC : -1.0f)
+{
+    const auto* d = static_cast<const SoundActorB16DB0Def*>(desc.def);
+    occupancyFlags &= 0x03FFFFFFu;
+    if (desc.flags_2E0 & (1u << 30))
+        occupancyFlags |= kOccupancy_Bit26;
+
+    // The placement's volumes replace the definition's when it gave any.
+    const bool placed = (desc.flags_2E0 & (1u << 31)) != 0;
+    auto volumeAt = [&](int i) -> const objects::SoundActorB16DB0Record& { return desc.records.records[i]; };
+    for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i) {
+        Tracked& record = tracked[i];
+        record.phantom = nullptr;
+        record.entity = nullptr;
+        if (placed) {
+            record.followAttach = volumeAt(i).field_45;
+            ResolveAttachPoint(*this, volumeAt(i).name, record);
+        } else {
+            record.followAttach = d->volumes[i].field_45;
+            ResolveAttachPoint(*this, d->volumes[i].field_00, record);
+        }
+    }
+    if ((d->options & ((1u << 30) | (1u << 29))) && splineName != 0)
+        occupancyFlags |= kOccupancy_LookupPending;
+
+    for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i) {
+        const ape::Vec3& halfExtents = placed ? volumeAt(i).field_10 : d->volumes[i].field_10;
+        const bool aabb = placed ? volumeAt(i).field_44 : d->volumes[i].field_44;
+        const uint32_t reactType = placed ? volumeAt(i).field_40 : d->volumes[i].field_40;
+        if (!HasSize(halfExtents))
+            continue;
+        const ape::Matrix34 transform = VolumeTransform(i);
+        Tracked& record = tracked[i];
+        record.phantom = CreateVolume(halfExtents, transform, aabb);
+        if (!record.phantom)
+            continue;
+
+        objects::DamageTriggerInstanceDesc triggerDesc(ape::TempFormat("%s_trg%02d", desc.name, i), nullptr);
+        triggerDesc.typeBits[0] |= objects::kDefClass_DamageTrigger | 0x00400000u;
+        triggerDesc.volume = record.phantom;
+        triggerDesc.aabbVolume = aabb;
+        triggerDesc.ownsVolume = false;
+        triggerDesc.startEnabled = false;
+        triggerDesc.playersOnly = false;
+        triggerDesc.allEvents = false;
+        triggerDesc.navObstacle = false;
+        triggerDesc.rotation = d->angles;
+        triggerDesc.reactType = reactType;
+        triggerDesc.amount = d->field_1A0;
+        triggerDesc.value2 = 0.0f;
+        triggerDesc.knockback = d->field_1A8;
+        triggerDesc.flags[0] = (d->options & (1u << 26)) != 0;
+        triggerDesc.flags[1] = (d->options & (1u << 25)) != 0;
+        triggerDesc.flags[2] = false;
+        triggerDesc.flags[3] = (d->options & (1u << 24)) != 0;
+        triggerDesc.flags[4] = (d->options & (1u << 23)) != 0;
+        objects::VolumeAddProperty(record.phantom, objects::kVolumeProp_ColFlags, (d->options >> 16) & 0x3Fu);
+
+        auto* trigger = new objects::DamageTrigger(triggerDesc);
+        record.entity = trigger;
+        trigger->OnSpawn();
+        objects::VolumeAddToWorld(record.phantom);
+        trigger->SetTransform(transform);
+        trigger->SetEnabled(false);
+    }
+}
+
+// @func 0x001C5738 SoundActorB16DB0::VolumeTransform
+// NOTE: always the definition's volume, even when the placement supplied the volumes.
+ape::Matrix34 SoundActorB16DB0::VolumeTransform(int index) const
+{
+    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const Tracked& record = tracked[index];
+    return AttachedVolumeTransform(*this, d->volumes[index], record.attachObject, record.attachBone);
+}
+
+// @func 0x001C7C5C SoundActorB16DB0::SetTransform
+void SoundActorB16DB0::SetTransform(const ape::Matrix34& m)
+{
+    ActorEntity::SetTransform(m);
+    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_45; });
+}
+
+// @func 0x001C7268 SoundActorB16DB0::UpdatePlayerRange
+void SoundActorB16DB0::UpdatePlayerRange()
+{
+    if (!(holdTime > 0.0f))
+        return;
+    occupancyFlags &= ~kOccupancy_Bit29;
+    for (int i = 0; i < PlayerCount(); ++i) {
+        const Entity* player = PlayerEntity(i);
+        if (!player)
+            continue;
+        const float dx = player->transform.translation.x - transform.translation.x;
+        const float dy = player->transform.translation.y - transform.translation.y;
+        const float dz = player->transform.translation.z - transform.translation.z;
+        if (dx * dx + dy * dy + dz * dz <= holdTime) {
+            occupancyFlags |= kOccupancy_Bit29;
+            return;
+        }
+    }
+}
+
+// @func 0x001C78C8 SoundActorB16DB0::Update
+bool SoundActorB16DB0::Update(float dt)
+{
+    if (!SoundActor::Update(dt))
+        return false;
+    if (occupancyFlags & kOccupancy_LookupPending) {
+        // The spline: the script's object variable of that name, a spline
+        // instance under the world object, or a level spline.
+        if (animScript)
+            if (void* fromScript = ScriptVarSplineInstance(animScript, splineName))
+                spline = fromScript;
+        if (!spline)
+            spline = FindSplineInHierarchy(object, splineName);
+        if (!spline)
+            spline = objects::FindSplineDef(splineName);
+        occupancyFlags &= ~kOccupancy_LookupPending;
+    }
+    if (!(occupancyFlags & kOccupancy_AttachedLookedUp)) {
+        // Only entities of type bit 22 can be attached.
+        Entity* found = FindEntity(attachedName);
+        attached = (found && (found->typeBits[0] & 0x400000)) ? found : nullptr;
+        if (attached)
+            attached->AddRef();
+        occupancyFlags |= kOccupancy_AttachedLookedUp;
+    }
+    // NOTE: entity flag bit 9 (+0xAC), see SoundActorB17008::Update.
+    if (flags & 0x00000200u)
+        PlaceTriggers(*this, [this](int i) { return tracked[i].followAttach; });
+    UpdateOccupancy();
+    return true;
+}
+
+// TODO(0x001C7348 SoundActorB16DB0::UpdateOccupancy): player range bits 28/29,
+// the attached entity's counter and the script states 0xDCF3647C/0x811462A2/
+// 0xEE0D84CB/0x6A8ADB82.
+void SoundActorB16DB0::UpdateOccupancy()
+{
+    UpdatePlayerRange();
+}
+
+// -- SoundActorB17008 ------------------------------------------------------------------
+
+// @func 0x001C96B8 SoundActorB17008Def::Spawn
+Entity* SoundActorB17008Def::Spawn(EntityPlacement* placement)
+{
+    objects::SoundActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x80000u;
+    for (int i = 0; i < 7; ++i)
+        desc.slotTimes[i] = slotSounds[i].duration;
+    desc.typeBits[1] |= 0x800000u;
+    placement->FillInstanceDesc(desc);
+    auto* actor = new SoundActorB17008(desc);
+    actor->OnSpawn();
+    return actor;
+}
+
+// TODO(0x001C8DB8 SoundActorB17008::SoundActorB17008): the wind triggers take
+// their wind settings from the instance description on the console (+0x9C..
+// +0xB0: type, strength and three values of the volume), which the WindTrigger
+// port reads from its definition instead; only the attach points are set up.
+SoundActorB17008::SoundActorB17008(const objects::SoundActorInstanceDesc& desc) : SoundActor(desc)
+{
+    const auto* d = static_cast<const SoundActorB17008Def*>(desc.def);
+    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i)
+        ResolveAttachPoint(*this, d->volumes[i].field_00, tracked[i]);
+}
+
+// @func 0x001C8A74 SoundActorB17008::VolumeTransform
+ape::Matrix34 SoundActorB17008::VolumeTransform(int index) const
+{
+    const auto* d = static_cast<const SoundActorB17008Def*>(def);
+    const Tracked& record = tracked[index];
+    return AttachedVolumeTransform(*this, d->volumes[index], record.attachObject, record.attachBone);
+}
+
+// @func 0x001C9C18 SoundActorB17008::SetTransform
+void SoundActorB17008::SetTransform(const ape::Matrix34& m)
+{
+    ActorEntity::SetTransform(m);
+    const auto* d = static_cast<const SoundActorB17008Def*>(def);
+    PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
+}
+
+// @func 0x001C9A28 SoundActorB17008::Update
+bool SoundActorB17008::Update(float dt)
+{
+    if (!SoundActor::Update(dt))
+        return false;
+    // NOTE: entity flag bit 9 (+0xAC) is set while the actor is carried by
+    // something else; its volumes then follow every frame.
+    if (flags & 0x00000200u) {
+        const auto* d = static_cast<const SoundActorB17008Def*>(def);
+        PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
+    }
+    return true;
+}
+
+} // namespace entity
+} // namespace sly
