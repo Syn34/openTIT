@@ -79,24 +79,64 @@ private:
     float m_turnTime = 0.0f;                            // +0x78
 };
 
-// Arc QTE (vtable 0x00B21148, constructor 0x00434E0C).
+// Arc QTE (vtable 0x00B21148, constructor 0x00434E0C): the camera is set
+// free and the player's controls are switched off until the player's
+// character has faced the camera's direction (within `yawLimit` degrees
+// and at most 90 - `pitchMargin` degrees from straight up) for `holdTime`
+// seconds; then everything is handed back.
 class SeqArcQteCommand : public SequenceCommand {
 public:
-    using SequenceCommand::SequenceCommand;
+    SeqArcQteCommand(float pitchMargin, float yawLimit, float holdTime, int32_t player);
     ~SeqArcQteCommand() override;
-    // TODO(0x00434EFC SeqArcQteCommand::Execute, 0x00435168 Update)
+    void Execute() override;   // 0x00434EFC
+    bool Update(float dt) override;   // 0x00435168
+
+private:
+    ape::Matrix34 m_savedPivot{};      // +0x10 the camera object's animated pivot
+    int32_t m_player = 0;              // +0x50
+    float m_pitchMargin = 0.0f;        // +0x54 degrees
+    float m_yawLimit = 0.0f;           // +0x58 degrees
+    float m_holdTime = 0.0f;           // +0x5C
+    float m_heldTime = 0.0f;           // +0x60
 };
 
-// Actor QTE (vtable 0x00B21160, 100 bytes, constructor 0x0043554C).
+// Actor QTE (vtable 0x00B21160, 100 bytes, constructor 0x0043554C): every
+// press of the button moves a set of sequence actors along a clip; the
+// progress drains back when the player stops. The actors' clip time follows
+// the progress and their root motion moves them.
 class SeqActorQteCommand : public SequenceCommand {
 public:
-    using SequenceCommand::SequenceCommand;
-    ~SeqActorQteCommand() override;
-    // TODO(0x004358D0 SeqActorQteCommand::Execute, 0x00435B30 Update)
+    // One actor (0x10 bytes): the sequence entity, its name, the clip the
+    // progress scrubs and an optional looping rest clip.
+    struct Actor {
+        WorldObject* entity = nullptr;   // +0x00 resolved by Execute
+        uint32_t entityName = 0;         // +0x04
+        uint32_t clip = 0;               // +0x08
+        uint32_t restClip = 0;           // +0x0C
+    };
 
-    // NOTE: the tween's kind is not known.
-    FloatTween timer;                   // +0x2C
-    ape::ApeTArray<void*> field_50;     // +0x50
+    SeqActorQteCommand(float goal, float step, float drainScale, float timeLimit, int32_t player, uint32_t button,
+                       const Actor* actors, size_t actorCount);
+    ~SeqActorQteCommand() override;
+    void Execute() override;   // 0x004358D0
+    bool Update(float dt) override;   // 0x00435B30
+
+private:
+    // Rest pose: the rest clip loops, else the scrubbed clip holds (0x00435708).
+    void PlayRestClips();
+    // The scrubbed clips start, held still (0x00435978).
+    void PlayScrubClips();
+
+    int32_t m_player = 0;               // +0x0C
+    uint32_t m_button = 0;              // +0x10 control action
+    float m_goal = 1.0f;                // +0x14 progress that completes the QTE
+    float m_step = 0.0f;                // +0x18 progress (and seconds) per press
+    float m_drainScale = 0.0f;          // +0x1C speed of the drain relative to presses
+    float m_timeLimit = -1.0f;          // +0x20 negative: none
+    float m_progress = 0.0f;            // +0x24
+    float m_elapsed = 0.0f;             // +0x28
+    FloatTween timer;                   // +0x2C progress tween
+    ape::ApeTArray<Actor> m_actors;     // +0x50
 };
 
 // Shows or hides the conversation screen of a character's binocucom with
