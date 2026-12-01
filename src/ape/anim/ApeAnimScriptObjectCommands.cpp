@@ -9,6 +9,11 @@
 #include "ape/xml/ApeXml.h"
 #include "ape/input/ApeInputDevice.h"
 #include "ape/world/ApeRegions.h"
+#include "agl/AglParticleProps.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeRenderNode.h"
+
+#include <cmath>
 
 namespace ape {
 
@@ -74,6 +79,35 @@ constexpr uint32_t kAttrFlag71B29C0F = 0x71B29C0Fu;   // NOTE: name unknown
 constexpr uint32_t kAttrScript = AnimHash("script");
 
 AnimScriptObjectHooks g_objectHooks;
+
+// Visits `object` and, with `children`, its immediate children (the
+// console's loop goes to the first child, then along its siblings).
+template <typename Fn>
+void ForObjectAndChildren(ApeRefCounted* object, bool children, Fn&& fn)
+{
+    bool inChildren = false;
+    while (object) {
+        fn(object);
+        if (!children)
+            return;
+        if (inChildren) {
+            object = g_objectHooks.nextSibling ? g_objectHooks.nextSibling(object) : nullptr;
+        } else {
+            inChildren = true;
+            object = g_objectHooks.firstChild ? g_objectHooks.firstChild(object) : nullptr;
+        }
+    }
+}
+
+world::ApeObj* WorldObjectOf(ApeRefCounted* object)
+{
+    return object && g_objectHooks.asWorldObject ? g_objectHooks.asWorldObject(object) : nullptr;
+}
+
+agl::AglEmitProperties* EmitterPropertiesOf(ApeRefCounted* object)
+{
+    return g_objectHooks.emitterProperties ? g_objectHooks.emitterProperties(object) : nullptr;
+}
 
 void WarnName(uint32_t nameHash)
 {
@@ -360,7 +394,22 @@ ApeAnimScriptCommand* ApeAnimScriptEnableObjectCommand::Create(xml::XmlElement* 
     return command;
 }
 
-// TODO(0x004CC704 ApeAnimScriptEnableObjectCommand::Execute)
+// @func 0x004CC704 ApeAnimScriptEnableObjectCommand::Execute
+void ApeAnimScriptEnableObjectCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    Apply(instance->ResolveObject(m_object, false), m_enabled);
+}
+
+// @func 0x004CC68C ApeAnimScriptEnableObjectCommand::Apply
+void ApeAnimScriptEnableObjectCommand::Apply(ApeRefCounted* object, bool enabled) const
+{
+    ForObjectAndChildren(object, m_flagF5897C08, [enabled](ApeRefCounted* node) {
+        if (agl::AglEmitProperties* props = EmitterPropertiesOf(node)) {
+            // NOTE: bit 4 of the render flags, set by the constructor.
+            props->flags2A = static_cast<uint8_t>((props->flags2A & ~0x10) | (enabled ? 0x10 : 0));
+        }
+    });
+}
 
 // @func 0x004CC74C ApeAnimScriptEnableObjectCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptEnableObjectCommand::CreateDebugElement() const
@@ -387,7 +436,22 @@ ApeAnimScriptCommand* ApeAnimScriptObjectRateCommand::Create(xml::XmlElement* el
     return command;
 }
 
-// TODO(0x004CC928 ApeAnimScriptObjectRateCommand::Execute)
+// @func 0x004CC928 ApeAnimScriptObjectRateCommand::Execute
+void ApeAnimScriptObjectRateCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    if (m_var != 0) {
+        ApeAnimScriptVar* var = instance->FindVar(m_var);
+        m_rate = (var && var->GetType() == AnimScriptVarType::Float) ? var->GetFloat() : 0.0f;
+    }
+    if (m_rate < 0.0f)
+        m_rate = 0.0f;
+    const float rate = m_rate;
+    ForObjectAndChildren(instance->ResolveObject(m_object, m_fromWorld), m_flagF5897C08,
+                         [rate](ApeRefCounted* node) {
+                             if (agl::AglEmitProperties* props = EmitterPropertiesOf(node))
+                                 props->emitRate = rate;
+                         });
+}
 
 // @func 0x004CCA88 ApeAnimScriptObjectRateCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptObjectRateCommand::CreateDebugElement() const
@@ -412,7 +476,26 @@ ApeAnimScriptCommand* ApeAnimScriptSetDeflectorCommand::Create(xml::XmlElement* 
     return command;
 }
 
-// TODO(0x004CCC30 ApeAnimScriptSetDeflectorCommand::Execute) configures a particle deflector.
+// @func 0x004CCC30 ApeAnimScriptSetDeflectorCommand::Execute
+void ApeAnimScriptSetDeflectorCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    ApeRefCounted* object = instance->ResolveObject(m_object, false);
+    agl::AglEmitProperties* props = EmitterPropertiesOf(object);
+    world::ApeObj* emitter = WorldObjectOf(object);
+    if (!props || !props->collision || !emitter)
+        return;
+    // Plane through the emitter's (local) position raised by PlaneDist,
+    // facing up: n.p + d = 0.
+    const Vec3& position = emitter->GetLocal().translation;
+    agl::AglCollisionProperty& collision = *props->collision;
+    float* plane = collision.planes[0];
+    plane[0] = 0.0f;
+    plane[1] = 1.0f;
+    plane[2] = 0.0f;
+    plane[3] = -(position.y + m_planeDist);
+    collision.count = 1;
+    collision.bounce = m_bounce;
+}
 
 // @func 0x004CCD10 ApeAnimScriptSetDeflectorCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptSetDeflectorCommand::CreateDebugElement() const
@@ -516,7 +599,21 @@ ApeAnimScriptCommand* ApeAnimScriptEnableProcAnimCommand::Create(xml::XmlElement
     return command;
 }
 
-// TODO(0x004CCE6C ApeAnimScriptEnableProcAnimCommand::Execute)
+// @func 0x004CCE6C ApeAnimScriptEnableProcAnimCommand::Execute
+void ApeAnimScriptEnableProcAnimCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    world::ApeObj* object = WorldObjectOf(instance->ResolveObject(m_object, m_flag54FEB607));
+    world::ApeRenderNode* node = object ? object->GetRenderNode() : nullptr;
+    if (!node)
+        return;
+    if (m_resetTime)
+        world::ClearRenderNodeRefs(node);
+    if (m_hasEnable) {
+        world::ApeRenderNodeBounds* bounds = world::GetRenderNodeBounds(node);
+        bounds->flags1C = static_cast<uint8_t>((bounds->flags1C & ~world::kRenderNodeBounds_ProcAnimOff) |
+                                               (m_enable ? 0 : world::kRenderNodeBounds_ProcAnimOff));
+    }
+}
 
 // @func 0x004CCF14 ApeAnimScriptEnableProcAnimCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptEnableProcAnimCommand::CreateDebugElement() const
@@ -644,7 +741,45 @@ ApeAnimScriptCommand* ApeAnimScriptInterpScaleCommand::Create(xml::XmlElement* e
     return new ApeAnimScriptInterpScaleCommand(element);
 }
 
-// TODO(0x004CB850 ApeAnimScriptInterpScaleCommand::Execute) starts a scale interpolator.
+// @func 0x004CB850 ApeAnimScriptInterpScaleCommand::Execute
+void ApeAnimScriptInterpScaleCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state)
+{
+    ApeAnimScriptVar* var = instance->FindVar(m_object);
+    if (!var || var->GetType() != AnimScriptVarType::Object)
+        return;
+    ApeRefCounted* target = static_cast<ApeAnimScriptObjectVar*>(var)->GetObject();
+    if (!target)
+        return;
+
+    // The duration variable is read once (while the duration is still 0).
+    if (m_duration == 0.0f && m_durationVar != 0) {
+        ApeAnimScriptVar* durationVar = instance->FindVar(m_durationVar);
+        if (durationVar->GetType() == AnimScriptVarType::Float)
+            m_duration = durationVar->GetFloat();
+    }
+    auto readVec3 = [instance](uint32_t name, const Vec3& fallback) {
+        ApeAnimScriptVar* v = instance->FindVar(name);
+        if (v && v->GetType() == AnimScriptVarType::Vec3)
+            return static_cast<ApeAnimScriptVec3Var*>(v)->GetVec3();
+        return fallback;
+    };
+    const Vec3 from = readVec3(m_fromVar, m_from);
+    Vec3 scale = readVec3(m_toVar, m_to);
+    const float time = state->GetTime();
+    if (m_duration >= 1e-5f && time < m_duration) {
+        const float t = time / m_duration;
+        scale = {(scale.x - from.x) * t + from.x, (scale.y - from.y) * t + from.y,
+                 (scale.z - from.z) * t + from.z, scale.pad};
+    }
+
+    world::ApeObj* object = WorldObjectOf(target);
+    if (object && object->GetType() == world::kObjType_GeomInstance) {
+        const Vec3& current = object->GetScale();
+        if (std::fabs(current.x - scale.x) >= 1e-5f || std::fabs(current.y - scale.y) >= 1e-5f ||
+            std::fabs(current.z - scale.z) >= 1e-5f)
+            object->SetScale(scale, false);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // CreateProcAnim

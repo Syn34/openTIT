@@ -30,8 +30,13 @@ struct alignas(16) ApeRenderNode {
 
 struct alignas(16) ApeRenderNodeBounds {
     Sphere sphere;              // world bounding sphere of the owner
-    Vec4 field_10;              // NOTE: renderer owned
+    float field_10[3];          // NOTE: renderer owned
+    // +0x1C bit 5: the object's procedural animation is paused (set by the
+    // anim script command EnableProcAnim).
+    uint8_t flags1C;
+    uint8_t field_1D[3];
 };
+constexpr uint8_t kRenderNodeBounds_ProcAnimOff = 0x20;
 
 // The table (pointer at 0x01194598 on the console).
 struct ApeRenderNodeTable {
