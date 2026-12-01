@@ -308,9 +308,6 @@ uint32_t PlaySound2D(audio::SoundName* sound, const audio::SoundParams& params)
 {
     return audio::PlaySoundWithParams(sound, &params);
 }
-uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&,
-                         audio::AudioBus*)
-uint32_t PlaySound2D(audio::SoundName*, const audio::SoundParams&) { return 0; }
 uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&, uint32_t)
 {
     return 0;
