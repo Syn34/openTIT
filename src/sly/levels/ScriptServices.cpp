@@ -2,6 +2,7 @@
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/entity/ScriptedEntity.h"
 #include "sly/gameplay/SequenceCommands3.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/AudioSystem.h"
@@ -43,7 +44,8 @@ void GameWorldQueueCutscene(uint32_t script, uint32_t library, bool flag,
 void EntityShowMessages(WorldObject* entity, const std::vector<TextField>& texts,
                         ape::ApeAnimScriptInstance* instance)
 {
-    (void)entity; (void)texts; (void)instance;
+    // The command only calls this for killable (scripted) entities.
+    reinterpret_cast<entity::ScriptedEntity*>(entity)->ShowMessages(texts, instance);
 }
 void EntityRegisterListener(WorldObject* entity, uint32_t group, bool flag) { (void)entity; (void)group; (void)flag; }
 void* EntityTargetingGadget(WorldObject* entity) { (void)entity; return nullptr; }
