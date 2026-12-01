@@ -2,6 +2,7 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/SimplePhysics.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/components/Components.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/SlyGame.h"
@@ -155,7 +156,10 @@ void WorldObjectSetUserData(ape::world::ApeObj* object, uint32_t tag, uint32_t v
 
 void* AnimClipRegistryFind(uint32_t nameHash) { return anim::FindAnimClip(nameHash); }
 
-void Component1DOnMessage(EntityComponent* component) { (void)component; }
+void Component1DOnMessage(EntityComponent* component)
+{
+    static_cast<components::MoverComponent*>(component)->Advance();
+}
 void EntityObjectDCStart(void* object) { (void)object; }
 void EntityObjectDCStop(void* object) { (void)object; }
 void ScriptInstanceSetState(void* instance, uint32_t stateName)

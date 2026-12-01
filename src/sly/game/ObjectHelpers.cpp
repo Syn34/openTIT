@@ -1,6 +1,8 @@
 // openTIT - Game helpers for world objects.
 #include "sly/game/ObjectHelpers.h"
 
+#include "ape/world/ApeDef.h"
+
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "sly/game/SlyGame.h"
@@ -117,6 +119,18 @@ void SetHierarchyLod(ape::world::ApeObj* object, uint32_t lod)
         return;
     static_cast<ape::world::ApeRenderObj*>(object)->SetLodField(lod);
     object->ForEachInHierarchy(SetLodVisitor, &lod, false);
+}
+
+// @func 0x00280A0C FindByDefAnimHash
+ape::world::ApeObj* FindByDefAnimHash(ape::world::ApeObj* object, uint32_t animHash)
+{
+    if (object == nullptr)
+        return nullptr;
+    if (object->GetDef()->GetAnimHash() == animHash)
+        return object;
+    if (ape::world::ApeObj* found = FindByDefAnimHash(object->GetNextSibling(), animHash))
+        return found;
+    return FindByDefAnimHash(object->GetFirstChild(), animHash);
 }
 
 // @func 0x004A5AE8 FindInHierarchy
