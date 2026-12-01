@@ -34,5 +34,12 @@ int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, RayHit* hits, int max
 // collision filter word; 0 accepts everything). False when nothing is hit.
 bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayHit& hit);
 
+// Entities owning the collidables whose broadphase bounds overlap the box
+// [min, max] (the physics world's broadphase querySingleAabb, world +0x58
+// slot 19, resolved through the "OwnerPtr" property 0x91C7CF5B). Fills at
+// most `maxCount` and returns how many; collidables without an owner are
+// skipped.
+int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount);
+
 } // namespace physics
 } // namespace sly

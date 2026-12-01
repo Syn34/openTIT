@@ -624,6 +624,21 @@ public:
     Stage stages[kMaxStages];           // +0x19C
     uint32_t field_41C = 0;             // +0x41C
     int32_t stageIndex = 0;             // +0x704
+    // Stage set-ups of the arena (NOTE: names from their effects: the
+    // trigger volumes, props and tower health thresholds they switch).
+    // Kills (or, with `keep`, collects into `spawned`) the scripted entities
+    // in the world box [min, max] (0x00049060).
+    void ClearArenaBox(const ape::Vec3& min, const ape::Vec3& max, bool keep);
+    void EnterStage1Arena();    // 0x0004979C
+    void EnterStage1();         // 0x000499F8
+    void EnterStage2();         // 0x00049C58
+    void EnterStage3();         // 0x0004941C
+    void ShowStage1Props();     // 0x000495A0
+    Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
+    bool stage1Arena = false;           // +0x70C
+    bool stage2Reached = false;         // +0x70D
+    bool stage2Cleared = false;         // +0x70F
+    bool stage3Reached = false;         // +0x710
     uint8_t field_713 = 0;              // +0x713
     int32_t spawnedCount = 0;           // +0x718
     Entity* spawned[kMaxSpawned] = {};  // +0x71C entities the fight spawned
