@@ -655,6 +655,146 @@ void EnemyAI::Update(float dt)
     AIController::Update(dt);
 }
 
+namespace {
+constexpr uint32_t kReaction_Stun = 0x04B536B7u;      // NOTE: reaction names unknown
+constexpr uint32_t kReaction_Shrink = 0x91BF3A09u;
+constexpr uint32_t kReaction_Scare = 0x04B111E4u;
+constexpr uint32_t kReaction_Confuse = 0x76D3D3E6u;
+constexpr uint32_t kReaction_Knockdown = 0xB9334DE1u;
+constexpr uint8_t kEA_Knockdown = 0x20;
+constexpr uint8_t kEA_Confused = 0x08;
+constexpr uint8_t kEB_HitSide = 0x80;    // which side the hit came from (random unless the attack says)
+constexpr uint8_t kEB_Projectile = 0x40;
+} // namespace
+
+// @func 0x00031E58 EnemyAI::OnDamaged
+void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
+{
+    (void)kind;
+    const int category = info->flags >> 13;
+    if (state == kState_DeathA || !(amount > 0.0f) || field_1B0 > 0.0f || (flags1 & kF1_HitLocked))
+        return;
+    if (category == 0 && !g_aiThrownObjDamageEnable.Get())
+        return;
+    const bool fromPlayer = (info->flags >> 12) & 1;
+    lastHitReaction = info->reaction;
+    flags1 = static_cast<uint8_t>((flags1 & ~kF1_Bit3) | (fromPlayer ? kF1_Bit3 : 0) | kF1_Hit);
+
+    bool noReaction = false;
+    if (state == 0x32 || state == 0x33 || shrinkTimer > 0.0f) {
+        noReaction = true;
+        amount = 9999.9f;
+    } else if (info->reaction == kReaction_Stun || info->reaction == kReaction_Shrink) {
+        noReaction = true;
+    } else if (fromPlayer && category != 1 && !(flags0 & kF0_Bit0)) {
+        Entity* player = entity::PlayerEntity(0);
+        Engage(player && player->HasTypeBit(1) ? player : nullptr);
+    }
+    // NOTE: the console takes the side from the low bit of the random state.
+    enemyFlagsB = static_cast<uint8_t>((enemyFlagsB & 0x3F) | (Chance(0.5f) ? kEB_HitSide : 0));
+
+    const ape::Vec3& pos = transform.translation;
+    switch (category) {
+    case 4:
+        hitDirection = info->direction;
+        enemyFlagsB |= kEB_Projectile;
+        if (info->knockdown)
+            enemyFlagsA |= kEA_Knockdown;
+        break;
+    case 3:
+        hitDirection = info->position;
+        break;
+    case 2:
+        hitDirection = {pos.x - info->position.x, pos.y - info->position.y, pos.z - info->position.z, 0.0f};
+        break;
+    case 1:
+        if (const AIHitSource* attack = info->hitSource) {
+            if (((attack->flags44 >> 26) & 0xF) == 8)
+                field_180 = 1;
+            const uint32_t side = attack->flags48 >> 30;
+            if (side == 2)
+                enemyFlagsB |= kEB_HitSide;
+            else if (side == 1)
+                enemyFlagsB &= static_cast<uint8_t>(~(kEB_HitSide | kEB_Projectile));
+        }
+        if (info->source)
+            hitDirection = {pos.x - info->source->transform.translation.x, pos.y - info->source->transform.translation.y,
+                            pos.z - info->source->transform.translation.z, 0.0f};
+        else
+            hitDirection = {-info->direction.x, -info->direction.y, -info->direction.z, 0.0f};
+        if (info->field_48 < 0 && !PropBool(settings, AIProp::Enemy_Heavy))
+            enemyFlagsA |= kEA_Knockdown;
+        break;
+    case 0:
+        hitDirection = info->direction;
+        if (g_aiThrownObjDamageAmount.Get() >= 0.0f)
+            amount = g_aiThrownObjDamageAmount.Get();
+        break;
+    default:
+        hitDirection = {-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
+        break;
+    }
+    if (info->reaction == kReaction_Knockdown)
+        enemyFlagsA |= kEA_Knockdown;
+
+    switch (info->reaction) {
+    case kReaction_Stun:
+        if (state == 0x32 || state == 0x33)
+            stateTime = 0.0f;
+        else
+            SetState(0x32);
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    case kReaction_Shrink: {
+        const float shrinkTime = g_aiShrinkTime.Get();
+        const float interp = g_aiShrinkInterpTime.Get();
+        if (shrinkTimer > 0.0f) {
+            if (shrinkTimer < interp)
+                shrinkTimer = shrinkTime - shrinkTimer;   // was growing back: shrink again from there
+            else if (shrinkTimer < shrinkTime - interp)
+                shrinkTimer = shrinkTime - interp;
+        } else {
+            EntitySetScriptState(entity, 0xBAC96FD9u);
+            shrinkTimer = shrinkTime;
+        }
+        if (EntityComponent* comp = character->GetComponent(0x14))
+            comp->SetVisible(false, true);
+        reactionTime = shrinkTimer;
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    }
+    case kReaction_Scare:
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        reactionTime = g_aiScareTime.Get();
+        break;
+    case kReaction_Confuse:
+        enemyFlagsA |= kEA_Confused;
+        reactionTime = g_aiConfuseTime.Get();
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    default: {
+        hitDirection.y = 0.0f;
+        if (hitDirection.x == 0.0f && hitDirection.z == 0.0f)
+            hitDirection.z = -1.0f;
+        const float inv = 1.0f / std::sqrt(hitDirection.z * hitDirection.z + hitDirection.x * hitDirection.x +
+                                           hitDirection.y * hitDirection.y);
+        hitDirection = {hitDirection.x * inv, hitDirection.y * inv, hitDirection.z * inv, 0.0f};
+        if (!PropBool(settings, AIProp::Enemy_PlayerDamageOnly) || fromPlayer)
+            EntityDamage(character, amount, info->source, 0);
+        Entity* attacker = info->source;
+        if (attacker && !noReaction && attacker->HasTypeBit(3)) {
+            SetTarget(attacker);
+            if (!field_180 && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
+                GameEvent alert;
+                InitEvent03(alert, AsWorldObject(entity), 0, 0, 0);
+                GameWorldPostEvent(0, alert);
+            }
+        }
+        break;
+    }
+    }
+}
+
 void EnemyAI::ClaimSurroundRecord(float dt)
 {
     AIManager* manager = GetAIManager();

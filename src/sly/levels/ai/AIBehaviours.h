@@ -491,6 +491,11 @@ public:
     // (giving up and raising the alarm after 8 s without one); then the
     // base update (0x0002F9C0).
     void Update(float dt) override;
+    // Slot 49: hits while not dead, not locked out and not blinking: the
+    // hit direction by category, stun / shrink / scare / confuse reactions,
+    // otherwise damage to the character, and the attacker becomes the
+    // target (0x00031E58).
+    void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
     // Claims the best free surround record around the player (part of Update).
     void ClaimSurroundRecord(float dt);
 
@@ -502,10 +507,13 @@ public:
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
     uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
+    uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
+    ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
     float lastDt = 0.0f;              // +0x18C frame time of the last update
     float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
+    float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
     // last patrol interaction).

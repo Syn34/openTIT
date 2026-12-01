@@ -415,7 +415,8 @@ public:
 
 // The object a hit came from, as far as the AI reads it. NOTE: class unknown.
 struct AIHitSource {
-    uint8_t field_00[0x48];
+    uint8_t field_00[0x44];
+    uint32_t flags44;            // +0x44 bits 26-29: kind of the attack (8: NOTE: an attack that does not alert)
     uint32_t flags48;            // +0x48 bits 30-31: Ms Decibel's dodge side (2 one way, 1 the other)
 };
 
@@ -423,11 +424,15 @@ struct AIHitSource {
 struct AIDamageInfo {
     uint32_t field_00 = 0;
     Entity* source = nullptr;    // +0x04
-    uint32_t field_08 = 0;
+    uint32_t reaction = 0;       // +0x08 reaction hash (stun, shrink, scare, confuse...)
     uint16_t field_0C = 0;       // +0x0C NOTE: bit 8 marks a hit with a position
-    uint16_t flags = 0;          // +0x0E NOTE: bit 12 makes sentries react; bits 13-15 a category
+    uint16_t flags = 0;          // +0x0E bit 12 from a player; bits 13-15 the category (EntityHitRecord)
     ape::Vec3 position{};        // +0x10 where the hit landed (see field_0C)
-    uint8_t field_20[0x2C] = {}; // +0x20
+    ape::Vec3 direction{};       // +0x20 direction of the hit (categories 0, 1 and 4)
+    uint8_t field_30[0xC] = {};  // +0x30
+    bool knockdown = false;      // +0x3C category 4: the hit knocks down
+    uint8_t field_3D[0xB] = {};  // +0x3D
+    int32_t field_48 = 0;        // +0x48 category 1: bit 31 knocks down (not heavies)
     const AIHitSource* hitSource = nullptr;   // +0x4C
 };
 
