@@ -173,6 +173,28 @@ void ParadoxAI::Attach(Entity* attached)
     EnterState();
 }
 
+// @func 0x0005E178 ParadoxAI::StartPhaseTwo
+void ParadoxAI::StartPhaseTwo()
+{
+    phase = 2;
+    phaseObjectCount = 0;
+    Entity* player = PlayerCharacter();
+    BodySync(player->GetComponent00());
+    if (arena) {
+        static constexpr uint32_t kObjectVars[5] = {0xF9E58103u, 0x65A11202u, 0xD15CA301u, 0xB6B2CE06u,
+                                                    0x226E5F05u};
+        auto* script = static_cast<ape::ApeAnimScriptInstance*>(arena->GetAnimScript());
+        for (uint32_t name : kObjectVars) {
+            auto* var = static_cast<ape::ApeAnimScriptObjectVar*>(script->FindVar(name));
+            phaseObjects[phaseObjectCount++] = var ? var->GetObject() : nullptr;
+        }
+    }
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * 0.666f;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+    SetState(0);
+}
+
 // @func 0x0005DBA0 ParadoxAI::StartPhaseThree
 void ParadoxAI::StartPhaseThree()
 {

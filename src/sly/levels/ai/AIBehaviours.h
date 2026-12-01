@@ -790,6 +790,11 @@ public:
     // the only phase object, Paradox's health drops to a third and state 4
     // begins (0x0005DBA0).
     void StartPhaseThree();
+    // Phase 2: the player's body stops, the five objects named by the arena
+    // script's variables 0xF9E58103, 0x65A11202, 0xD15CA301, 0xB6B2CE06 and
+    // 0x226E5F05 become the phase objects, Paradox's health drops to two
+    // thirds and state 0 begins (0x0005E178).
+    void StartPhaseTwo();
     // The next of the four clash animation pairs (one to three steps on,
     // drawn at random): the player plays its half, Paradox the other
     // (0x0005BFD0).
