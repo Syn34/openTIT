@@ -7,7 +7,12 @@
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/game/WorldInterface.h"
+#include "sly/entity/Character.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/SlyGame.h"
 
 #include <cmath>
 
@@ -21,9 +26,266 @@ constexpr uint32_t kGroup_Enemies = 0xCB186A06u;
 constexpr uint32_t kGroup_Sentries = 0x4908BDCFu;   // the behaviour's own type hash
 constexpr uint32_t kEvent_SentryHit = 0x59C04B13u;  // NOTE: event name unknown
 constexpr uint32_t kSentryDefault144 = 0x002889C9u; // NOTE: meaning unknown
+constexpr int kState_Idle = 0;
+constexpr int kState_MoveToPoint = 1;
+constexpr int kState_Formation = 2;
+constexpr int kState_Investigate = 3;
 constexpr int kState_Hit = 4;
+constexpr int kState_AfterAlert = 5;
+
+constexpr uint32_t kClip_Alerted = 0x054A0725u;      // NOTE: clip names unknown
+constexpr uint32_t kClip_Investigate = 0xA4E2036Fu;
+
+// Messages (NOTE: names unknown; grouped by what the sentry does with them).
+constexpr uint32_t kMsg_AlarmA = 0x0665919Fu;
+constexpr uint32_t kMsg_AlarmB = 0xF00B0E9Bu;
+constexpr uint32_t kMsg_AlarmC = 0x61F07A50u;
+constexpr uint32_t kMsg_SetReceiver = 0xD3BF0271u;
+constexpr uint32_t kMsg_VisionOff = 0xC2B9C8B0u;
+constexpr uint32_t kMsg_VisionOn = 0x60ADFB2Bu;
+constexpr uint32_t kMsg_EscalateOn = 0x2AB6986Cu;
+constexpr uint32_t kMsg_EscalateOff = 0x0E546CEEu;
+constexpr uint32_t kMsg_NoiseA = 0xA5B8B3DAu;
+constexpr uint32_t kMsg_NoiseB = 0x795BCF46u;
+constexpr uint32_t kMsg_NoiseLoud = 0x39EE3E3Au;     // heard at any height
+constexpr uint32_t kMsg_PlayerCaught = 0x9A986484u;
+
+// Takes control away from a caught player: a character's controller is
+// switched off and reset, a vehicle disabled.
+void FreezePlayer(Entity* player)
+{
+    if (player->HasTypeBit(3)) {
+        if (entity::EntityComponent* controller = static_cast<entity::Character*>(player)->controller) {
+            controller->SetOption(false);
+            controller->ResetState();
+        }
+    } else if (EntityHoldsAttention(player)) {
+        VehicleSetEnabled(player, false);
+    }
+}
 
 } // namespace
+
+// @func 0x0003C990 SentryAI::OnMessage
+void SentryAI::OnMessage(const entity::EntityMessage& msg)
+{
+    switch (msg.id) {
+    case kMsg_AlarmA:
+    case kMsg_AlarmB:
+    case kMsg_AlarmC:
+    case kEvent_SentryHit:
+        if (state != kState_Hit)
+            SetState(kState_Hit);
+        return;
+    case kMsg_SetReceiver:
+        if (!alertReceiver)
+            alertReceiver = msg.sender;
+        return;
+    case kMsg_VisionOff:
+        field_13E = 0;
+        return;
+    case kMsg_VisionOn:
+        field_13E = 1;
+        return;
+    case kMsg_EscalateOn:
+        field_13D = 1;
+        return;
+    case kMsg_EscalateOff:
+        field_13D = 0;
+        return;
+    case kMsg_NoiseA:
+    case kMsg_NoiseB:
+    case kMsg_NoiseLoud: {
+        const float radius = PropFloat(settings, AIProp::Sentry_AudioAlertRadius);
+        if (!PropBool(settings, AIProp::Sentry_Awareness) || !(radius > 0.0f) || AITargetingSuppressed())
+            return;
+        if (state == kState_AfterAlert || state == kState_Hit)
+            return;
+        const ape::Vec3& source = msg.sender->transform.translation;
+        const ape::Vec3& self = transform.translation;
+        const float dy = source.y - self.y;
+        if (msg.id != kMsg_NoiseLoud && !(dy > PropFloat(settings, AIProp::Sentry_AudioAlertHeightMin) &&
+                                          dy < PropFloat(settings, AIProp::Sentry_AudioAlertHeightMax)))
+            return;
+        const float dx = source.x - self.x, dz = source.z - self.z;
+        if (!(dz * dz + dx * dx + 0.0f < radius * radius))
+            return;
+        noisePosition = source;
+        if (state != kState_Investigate)
+            SetState(kState_Investigate);
+        else if (PropBool(settings, AIProp::Sentry_AudioAlertWhileALertFail) && field_13D)
+            SetState(kState_Hit);   // a second noise while investigating raises the alarm
+        return;
+    }
+    case kMsg_PlayerCaught: {
+        Entity* player = PlayerCharacter();
+        if (player)
+            FreezePlayer(player);
+        // The default camera turns to show the sentry.
+        entity::GameCamera* camera = g_game ? g_game->camera : nullptr;
+        camera::CameraMode* mode = camera ? camera->TopMode() : nullptr;
+        if (mode && mode->GetType() == camera::kCamMode_Default && player) {
+            const ape::Vec3& self = transform.translation;
+            const ape::Vec3& other = player->transform.translation;
+            const ape::Vec3 toSentry{ self.x - other.x, self.y - other.y, self.z - other.z, 0.0f };
+            static_cast<camera::DefaultCameraMode*>(mode)->TurnToward(toSentry);
+        }
+        if (state != kState_Hit)
+            GameStateNotify();
+        return;
+    }
+    default:
+        AIController::OnMessage(msg);
+        return;
+    }
+}
+
+// @func 0x0003D0D8 SentryAI::ChooseState
+void SentryAI::ChooseState()
+{
+    if (state == kState_Hit) {
+        SetState(kState_AfterAlert);
+        return;
+    }
+    if (state == kState_AfterAlert)
+        return;
+    if (state == kState_MoveToPoint) {
+        // Walking a patrol: once inside the leash of the current point, go on
+        // to the next one.
+        const ape::Vec3& home = homePosition;
+        const ape::Vec3& self = transform.translation;
+        const float dx = home.x - self.x, dy = home.y - self.y, dz = home.z - self.z;
+        if (!(flags0 & kF0_Leashed) || !(leashRadius > 0.0f) ||
+            leashRadius * leashRadius <= dz * dz + dx * dx + dy * dy) {
+            CharacterResetClipLoops(characterComp);
+            return;
+        }
+        AdvancePatrol();
+        if (!proxyPoint)
+            return;
+        homePosition = InstancePosition(proxyPoint->object);
+        if ((flags0 & kF0_NavMoving) && navAgent) {
+            NavAgentRequestGoal(navAgent, homePosition);
+            homePosition = NavAgentGoal(navAgent);
+        }
+        return;
+    }
+    // Idle states repeat their clip; others return to the default state.
+    if (state == field_1C) {
+        if (CharacterClipFinished(characterComp)) {
+            settled = 1;
+            PlayClip(currentClip);
+        }
+    } else {
+        SetState(field_1C);
+    }
+}
+
+// @func 0x0003D350 SentryAI::EnterState
+void SentryAI::EnterState()
+{
+    AIController::EnterState();
+    switch (state) {
+    case kState_Hit: {
+        GameEvent alert;
+        InitEvent03(alert, AsWorldObject(entity), 0, 0, 0);
+        GameWorldPostEvent(0, alert);
+        if (Entity* player = PlayerCharacter()) {
+            // Face the player at once.
+            const ape::Vec3& other = player->transform.translation;
+            facing = { other.x - transform.translation.x, other.y - transform.translation.y,
+                       other.z - transform.translation.z, 0.0f };
+            if (!(flags1 & kF1_FreeFacing) && ((flags1 & kF1_FlatFacing) || !CanPitch()))
+                facing.y = 0.0f;
+            turnRate = 360.0f;
+            const float inv = 1.0f / std::sqrt(facing.z * facing.z + facing.x * facing.x + facing.y * facing.y);
+            facing = { facing.x * inv, facing.y * inv, facing.z * inv, 0.0f };
+        }
+        PlayClip(kClip_Alerted);
+        break;
+    }
+    case kState_Investigate:
+        PlayClip(kClip_Investigate);
+        break;
+    case kState_Formation:
+        PlayClip(idleClip);
+        break;
+    case kState_MoveToPoint:
+        BeginMove();
+        PlayClip(field_144);
+        break;
+    case kState_Idle:
+        if (CharacterHasClip(characterComp, idleClip))
+            PlayClip(idleClip);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x0003D7C8 SentryAI::UpdateState
+void SentryAI::UpdateState(float dt)
+{
+    stateTime += dt;
+    if (state != kState_Formation || !alertReceiver)
+        return;
+
+    // Keep the formation slot next to the alert receiver; while the
+    // receiver's own controller is leashed the sentry does not settle.
+    bool maySettle = true;
+    if (auto* leader = dynamic_cast<AIController*>(alertReceiver->listener))
+        if (leader->flags0 & kF0_Leashed)
+            maySettle = false;
+    const ape::Vec3 offset = PropVec3(settings, AIProp::Sentry_FormationOffset);
+    const ape::Matrix34& frame = alertReceiver->transform;
+    const ape::Vec3 slot{ frame.xAxis.x * offset.x + frame.yAxis.x * offset.y + frame.zAxis.x * offset.z + frame.translation.x,
+                          frame.xAxis.y * offset.x + frame.yAxis.y * offset.y + frame.zAxis.y * offset.z + frame.translation.y,
+                          frame.xAxis.z * offset.x + frame.yAxis.z * offset.y + frame.zAxis.z * offset.z + frame.translation.z,
+                          0.0f };
+    const ape::Vec3 goal = NavSnapPoint(slot);
+    const float dx = goal.x - transform.translation.x;
+    const float dz = goal.z - transform.translation.z;
+    const float dist = std::sqrt(dx * dx + 0.0f + dz * dz);
+    const ape::Vec3 leaderForward = frame.zAxis;
+    homePosition = goal;
+    if ((flags0 & kF0_NavMoving) && navAgent) {
+        NavAgentRequestGoal(navAgent, goal);
+        homePosition = NavAgentGoal(navAgent);
+    }
+
+    float speed = 1.0f;
+    const bool behind = dx * leaderForward.x + 0.0f * leaderForward.y + dz * leaderForward.z > 0.0f;
+    if (dist > 2.0f || (dist > 1.0f && behind)) {
+        // Catch up, faster the further away (up to twice the normal speed).
+        if (dist > 2.0f)
+            speed = std::min(dist * 0.5f, 2.0f);
+        if (currentClip != field_144) {
+            BeginMove();
+            const uint32_t clip = field_144;
+            if (CharacterPlayClip(characterComp, clip))
+                currentClip = clip;
+        }
+    } else if (dist < 0.5f && maySettle) {
+        // In place: stop, idle and face the way the receiver faces.
+        if (currentClip != idleClip) {
+            flags0 &= static_cast<uint8_t>(~(kF0_Leashed | kF0_NavMoving));
+            const uint32_t clip = idleClip;
+            if (CharacterPlayClip(characterComp, clip))
+                currentClip = clip;
+        }
+        facing = leaderForward;
+        if (!(flags1 & kF1_FreeFacing) && ((flags1 & kF1_FlatFacing) || !CanPitch()))
+            facing.y = 0.0f;
+        const float inv = 1.0f / std::sqrt(facing.y * facing.y + facing.x * facing.x + facing.z * facing.z);
+        facing = { facing.x * inv, facing.y * inv, facing.z * inv, 0.0f };
+    } else if (dist < 1.0f) {
+        speed = dist;   // slow down on the way in
+    }
+    // The walk is scaled through the entity's root motion.
+    entity->rootMotionScale = { speed, speed, speed, 0.0f };
+    entity->rootMotionWeight = 1.0f;
+    entity->flags2 |= entity::kEnt2_RootMotionDamped;
+}
 
 // @func 0x0003C090 SentryAI::Attach
 void SentryAI::Attach(Entity* newEntity)

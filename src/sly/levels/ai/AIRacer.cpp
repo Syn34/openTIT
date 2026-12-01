@@ -3,7 +3,13 @@
 
 #include <cmath>
 
+#include "ape/math/ApeMath.h"
+#include "ape/world/ApeDef.h"
 #include "ape/world/ApeInstances.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/entity/PropEntities.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/levels/ai/AIHooks.h"
 
@@ -29,7 +35,90 @@ bool IsRacingEntity(const Entity* entity)
     return entity && (entity->typeBits[0] & kRacerTypeBit) && CharacterHealth(entity) > 0.0f;
 }
 
+constexpr float kTwoPi = 6.283f;
+constexpr float kPi = 3.1415f;
+constexpr uint32_t kHud_Race = 0x2508CAD1u;   // NOTE: element name unknown
+
+// The racer's vehicle body: racers drive TargetableB entities (type bit 9).
+entity::TargetableB* Vehicle(Entity* entity)
+{
+    return entity && (entity->typeBits[0] & kRacerTypeBit) ? static_cast<entity::TargetableB*>(entity) : nullptr;
+}
+
+float WrapAngle(float angle)
+{
+    if (angle < 0.0f)
+        angle += kTwoPi;
+    if (angle > kTwoPi)
+        angle -= kTwoPi;
+    return angle;
+}
+
+// Heading (about the up axis) of a direction on the ground plane.
+float HeadingOf(float x, float z)
+{
+    return std::atan2(x, z);
+}
+
+float Random() { return ape::RandomUnit(ape::g_gameRandom); }
+
+// The player closest to `entity` (the first one wins ties).
+Entity* NearestPlayer(const Entity* entity)
+{
+    Entity* nearest = nullptr;
+    float nearestDist = 0.0f;
+    for (int i = 0; i < entity::PlayerCount(); ++i) {
+        Entity* player = entity::PlayerEntity(i);
+        if (!player)
+            continue;
+        const ape::Vec3& a = entity->transform.translation;
+        const ape::Vec3& b = player->transform.translation;
+        const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!nearest || dist < nearestDist) {
+            nearest = player;
+            nearestDist = dist;
+        }
+    }
+    return nearest;
+}
+
+void SetSteering(Entity* entity, float heading)
+{
+    if (entity::TargetableB* vehicle = Vehicle(entity)) {
+        vehicle->wantedHeading = heading;
+        vehicle->throttle = 1.0f;
+    }
+}
+
+// The racer's race state lives on its spawner.
+RaceTracker* TrackerOf(Entity* entity, SpawnerRef** spawnerOut = nullptr)
+{
+    SpawnerRef* spawner = entity ? EntitySpawner(entity) : nullptr;
+    if (spawnerOut)
+        *spawnerOut = spawner;
+    return spawner ? SpawnerRaceTracker(spawner) : nullptr;
+}
+
 } // namespace
+
+// @func 0x0002B870 RaceTracker::RaceTracker
+RaceTracker::RaceTracker(SpawnerRef* spawner)
+{
+    ape::Vec3 centre;
+    float radius = 0.0f;
+    if (!SpawnerArea(spawner, centre, radius))
+        return;
+    for (ape::world::ApeSplineInstance* spline = NextLevelSplineInstance(nullptr); spline;
+         spline = NextLevelSplineInstance(spline)) {
+        const ape::Vec3& origin = spline->GetLocal().translation;
+        const float dx = origin.x - centre.x, dy = origin.y - centre.y, dz = origin.z - centre.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) < radius) {
+            track = spline;
+            return;
+        }
+    }
+}
 
 // @func 0x0002B618 RaceTracker::UpdateRanking
 void RaceTracker::UpdateRanking(SpawnerRef* spawner)
@@ -87,9 +176,10 @@ void RacerAI::Attach(Entity* newEntity)
     field_1C = kState_Start;
     settings = nullptr;
     flags1 |= kF1_Hit;
-    field_138 = 0;
-    racerFlags &= ~kRacer_Bit29;
-    field_150 = ape::Vec3{};
+    fleeTime = 0.0f;
+    chaseTime = 0.0f;
+    racerFlags &= ~kRacer_Bounce;
+    bounceNormal = ape::Vec3{};
     const bool racer = (entity->typeBits[0] & kRacerTypeBit) != 0;
     if (racer && RacerHasVehicle(entity))
         racerFlags |= kRacer_Racing;
@@ -165,6 +255,386 @@ bool RacerAI::Think(float dt)
 
 // @func 0x0002E4F8 RacerAI::ExitState
 void RacerAI::ExitState() {}
+
+// @func 0x0002BF50 RacerAI::EnterState
+void RacerAI::EnterState()
+{
+    AIController::EnterState();
+    entity::TargetableB* vehicle = Vehicle(entity);
+    switch (static_cast<uint32_t>(state)) {
+    case kRacerState_Mounted:
+        racerFlags &= ~kRacer_Bit30;
+        if (vehicle)
+            vehicle->turretFiring = false;
+        break;
+    case kRacerState_Wander:
+        orbitAngle = Random() * kTwoPi;
+        orbitRadius = Random() * 10.0f + 5.0f;
+        if (vehicle && vehicle->fireRate > 0.0f)
+            actionTime = (1.0f / vehicle->fireRate) * Random();   // stagger the first shot
+        chaseTime = Random() * 3.0f + 5.0f;
+        break;
+    case kRacerState_Rank: {
+        SpawnerRef* spawner = nullptr;
+        if (RaceTracker* race = TrackerOf(entity, &spawner))
+            race->UpdateRanking(spawner);
+        break;
+    }
+    case kRacerState_Stack:
+        if (vehicle)
+            vehicle->stacking = true;
+        entity->classBits |= 0x20000;   // NOTE: class bit 17, meaning unknown
+        break;
+    case kRacerState_Strafe:
+        orbitAngle = Random() * (kPi * 0.5f) - kPi * 0.25f;
+        actionTime = 0.0f;
+        orbitRadius = Random() * 3.0f + 2.0f;
+        break;
+    case kRacerState_Flee:
+        fleeTime = 0.0f;
+        break;
+    case kRacerState_Race: {
+        SpawnerRef* spawner = EntitySpawner(entity);
+        if (!spawner) {
+            SetState(static_cast<int>(kRacerState_Chase));
+            break;
+        }
+        RaceTracker* race = SpawnerRaceTracker(spawner);
+        if (!race) {
+            race = new RaceTracker(spawner);
+            SpawnerSetRaceTracker(spawner, race);
+        }
+        race->UpdateRanking(spawner);
+        // Racers pass through one another.
+        entity->SetRenderId(RacerCollisionGroup());
+        break;
+    }
+    case kRacerState_241C53:
+        if (vehicle) {
+            vehicle->field_29D = false;
+            vehicle->field_29E = true;
+        }
+        break;
+    case kRacerState_Chase:
+        chaseTime = 0.0f;
+        break;
+    case kRacerState_Orbit:
+        orbitAngle = Random() * (kPi * 0.5f) - kPi * 0.25f;
+        actionTime = 0.0f;
+        orbitRadius = -(Random() * 10.0f + 5.0f);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x0002E130 RacerAI::UpdateState
+void RacerAI::UpdateState(float dt)
+{
+    AIController::UpdateState(dt);
+    if (hud::HudObject* raceHud = hud::Find(kHud_Race))
+        if (HudObjectPausesAI(raceHud))
+            return;
+
+    switch (static_cast<uint32_t>(state)) {
+    case kRacerState_Wander:
+        UpdateWander(dt);
+        break;
+    case kRacerState_Meander:
+        UpdateMeander();
+        break;
+    case kRacerState_Strafe:
+        UpdateStrafe(dt);
+        break;
+    case kRacerState_WaitPlayer:
+        // Start racing once the player is roughly level with the racer.
+        if (Entity* player = entity::PlayerEntity(0)) {
+            const float dy = player->transform.translation.y - entity->transform.translation.y;
+            if (dy > -4.0f && dy < 4.0f)
+                SetState(static_cast<int>(kRacerState_Race));
+        }
+        break;
+    case kRacerState_Mounted:
+        racerFlags &= ~kRacer_Bit30;
+        if (entity::EntityComponent* skin = entity::EntitySkin(entity)) {
+            entity::SkinSetFlag30(skin, true);
+            entity::TargetableB* vehicle = Vehicle(entity);
+            if (vehicle && vehicle->parent) {
+                // The turret faces the way the body faces.
+                const ape::Vec3& forward = entity->transform.zAxis;
+                const float inv = 1.0f / std::sqrt(forward.z * forward.z + forward.x * forward.x + forward.y * forward.y);
+                vehicle->turretHeading = HeadingOf(forward.x * inv, forward.z * inv) + vehicle->turretHeadingOffset;
+            }
+        }
+        break;
+    case kRacerState_Flee:
+        racerFlags &= ~kRacer_Bit30;
+        if (entity::TargetableB* vehicle = Vehicle(entity))
+            vehicle->turretFiring = false;
+        UpdateFlee(dt);
+        break;
+    case kRacerState_Race:
+        UpdateRace();
+        break;
+    case kRacerState_AlignMove:
+        AlignMoveHeading();
+        break;
+    case kRacerState_Chase:
+        UpdateChase(dt);
+        UpdateTurretAim();
+        break;
+    case kRacerState_Orbit:
+        UpdateOrbit(dt);
+        break;
+    default:
+        break;
+    }
+}
+
+namespace {
+
+// A pending bounce turns the racer away from the contact: the stored normal
+// is normalised and nudged by a small random direction, and the heading
+// follows the result. Returns false when no bounce was pending.
+bool TakeBounceDirection(RacerAI& racer, ape::Vec3& normal)
+{
+    if (!(racer.racerFlags & RacerAI::kRacer_Bounce))
+        return false;
+    racer.racerFlags &= ~RacerAI::kRacer_Bounce;
+    ape::Vec3& n = racer.bounceNormal;
+    const float len = std::sqrt(n.z * n.z + n.x * n.x + n.y * n.y);
+    if (!(len > 0.001f))
+        return false;
+    const float inv = 1.0f / len;
+    n = { n.x * inv, n.y * inv, n.z * inv, n.pad };
+    normal = n;
+    return true;
+}
+
+void BounceRandomly(RacerAI& racer, entity::TargetableB* vehicle)
+{
+    ape::Vec3 n;
+    if (!TakeBounceDirection(racer, n) || !vehicle)
+        return;
+    float rx = Random() * 2.0f - 1.0f;
+    float ry = Random() * 2.0f - 1.0f;
+    float rz = Random() * 2.0f - 1.0f;
+    const float rinv = 1.0f / std::sqrt(rz * rz + rx * rx + ry * ry);
+    const float x = rx * rinv * 0.1f + n.x;
+    const float z = rz * rinv * 0.1f + n.z;
+    vehicle->wantedHeading = HeadingOf(x, z);
+}
+
+} // namespace
+
+// @func 0x0002C518 RacerAI::UpdateOrbit
+void RacerAI::UpdateOrbit(float dt)
+{
+    if (Entity* player = NearestPlayer(entity)) {
+        // A point on a circle around the player, swaying sideways over time.
+        const ape::Matrix34& frame = player->transform;
+        const float c = ape::FastCos(orbitAngle), s = ape::FastSin(orbitAngle);
+        const float sway = ape::FastSin(actionTime) * 5.0f;
+        const float px = (frame.zAxis.x * c + frame.xAxis.x * s) * orbitRadius + frame.translation.x + frame.xAxis.x * sway;
+        const float pz = (frame.zAxis.z * c + frame.xAxis.z * s) * orbitRadius + frame.translation.z + frame.xAxis.z * sway;
+        const float dx = px - entity->transform.translation.x;
+        const float dz = pz - entity->transform.translation.z;
+        if (std::sqrt(dz * dz + dx * dx) > 0.001f) {
+            SetSteering(entity, HeadingOf(dx, dz));
+            BounceRandomly(*this, Vehicle(entity));
+        }
+    }
+    actionTime += dt;
+}
+
+// @func 0x0002C9A8 RacerAI::UpdateMeander
+void RacerAI::UpdateMeander()
+{
+    entity::TargetableB* vehicle = Vehicle(entity);
+    if (vehicle)
+        vehicle->wantedHeading = WrapAngle(vehicle->wantedHeading + Random() * 0.6283f - 0.31415f);
+    BounceRandomly(*this, vehicle);
+}
+
+// @func 0x0002CC64 RacerAI::Shoot
+void RacerAI::Shoot()
+{
+    entity::TargetableB* vehicle = Vehicle(entity);
+    if (!vehicle)
+        return;
+    // The shot is spawned where the racer is, without a name or player slot.
+    entity::EntityPlacement placement;
+    placement.bits84 = 0x80000000u | (0xFFu << 21);
+    placement.transform = entity->transform;
+    entity::SpawnEntity(vehicle->shotDefName, placement);
+    actionTime = 0.0f;
+}
+
+// @func 0x0002CEB0 RacerAI::UpdateWander
+void RacerAI::UpdateWander(float dt)
+{
+    entity::TargetableB* vehicle = Vehicle(entity);
+    if (vehicle) {
+        vehicle->throttle = Random() * 0.4f + 0.8f;
+        if (vehicle->fireRate > 0.0f && 1.0f / vehicle->fireRate < actionTime)
+            Shoot();
+        actionTime += dt;
+    }
+    // Bounces reflect the current heading off the contact.
+    ape::Vec3 n;
+    if (!TakeBounceDirection(*this, n) || !vehicle)
+        return;
+    const float s = ape::FastSin(vehicle->wantedHeading), c = ape::FastCos(vehicle->wantedHeading);
+    const float along = c * n.z + s * n.x + n.y * 0.0f;
+    if (along < 0.0f) {
+        const float x = s - n.x * along * 2.0f;
+        const float y = 0.0f - n.y * along * 2.0f;
+        const float z = c - n.z * along * 2.0f;
+        if (std::sqrt(z * z + x * x + y * y) > 0.01f)
+            vehicle->wantedHeading = HeadingOf(x, z);
+    }
+}
+
+// @func 0x0002D130 RacerAI::UpdateStrafe
+void RacerAI::UpdateStrafe(float dt)
+{
+    if (Entity* player = NearestPlayer(entity)) {
+        const ape::Vec3& self = entity->transform.translation;
+        const ape::Vec3& other = player->transform.translation;
+        float ax = self.x - other.x, ay = self.y - other.y, az = self.z - other.z;
+        const float len = std::sqrt(az * az + ax * ax + ay * ay);
+        if (len > 0.001f) {
+            const float inv = 1.0f / len;
+            ax *= inv;
+            az *= inv;
+            ay *= inv;
+            // Sideways (on the ground plane), to the side `orbitAngle` picks.
+            float sx = orbitAngle * az, sz = -(orbitAngle * ax);
+            const float sinv = 1.0f / std::sqrt(sz * sz + sx * sx + 0.0f);
+            sx *= sinv;
+            sz *= sinv;
+            // Drift towards the spot at `orbitRadius` from the player, mostly
+            // keeping the current course.
+            const float x = ((ax * orbitRadius + other.x) - self.x) * 0.1f + entity->transform.zAxis.x * 0.7f + sx * 0.2f;
+            const float z = ((az * orbitRadius + other.z) - self.z) * 0.1f + entity->transform.zAxis.z * 0.7f + sz * 0.2f;
+            if (entity::TargetableB* vehicle = Vehicle(entity)) {
+                vehicle->wantedHeading = HeadingOf(x, z);
+                vehicle->throttle = 1.0f;
+                if (vehicle->fireRate > 0.0f && 1.0f / vehicle->fireRate < actionTime)
+                    Shoot();
+                BounceRandomly(*this, vehicle);
+            }
+        }
+    }
+    actionTime += dt;
+}
+
+// @func 0x0002D618 RacerAI::UpdateFlee
+void RacerAI::UpdateFlee(float dt)
+{
+    if (Entity* player = NearestPlayer(entity)) {
+        const float dx = player->transform.translation.x - entity->transform.translation.x;
+        const float dz = player->transform.translation.z - entity->transform.translation.z;
+        const float len = std::sqrt(dz * dz + dx * dx + 0.0f);
+        if (len > 0.001f) {
+            // Away from the player, weaving a quarter turn either way every two seconds.
+            const float away = HeadingOf(-dx, -dz);
+            const float weave = ape::FastSin(fleeTime * kTwoPi * 0.5f) * kPi * 0.25f;
+            SetSteering(entity, WrapAngle(weave + away));
+        }
+    }
+    fleeTime += dt;
+    if (fleeTime > 4.0f)
+        fleeTime -= 4.0f;
+}
+
+// @func 0x0002D9B8 RacerAI::UpdateRace
+void RacerAI::UpdateRace()
+{
+    SpawnerRef* spawner = EntitySpawner(entity);
+    if (!spawner) {
+        SetState(static_cast<int>(kRacerState_Chase));
+        return;
+    }
+    RaceTracker* race = SpawnerRaceTracker(spawner);
+    if (!race || !race->track)
+        return;
+    // Head for the point of the track that matches the racer's place:
+    // spread evenly, or squeezed into a band whose width grows with the
+    // number of racers.
+    const int racers = SpawnerLiveCount(spawner);
+    float t = (racePosition + 1.0f) / (static_cast<float>(racers) + 2.0f);
+    const float centre = std::min(std::max(race->bandCentre, 0.151f), 0.849f);
+    float width = 0.3f;
+    if (racers < 8)
+        width = 0.2f;
+    if (racers < 5)
+        width = 0.1f;
+    if (racers < 2)
+        width = 0.0f;
+    if (race->useBand)
+        t = width * (t - 0.5f) + centre;
+    ape::Vec3 goal;
+    race->track->EvaluatePosition(t, goal, false);
+    const float dx = goal.x - entity->transform.translation.x;
+    const float dz = goal.z - entity->transform.translation.z;
+    const float dist = std::sqrt(dz * dz + dx * dx + 0.0f);
+    if (!(dist > 0.001f))
+        return;
+    if (entity::TargetableB* vehicle = Vehicle(entity)) {
+        vehicle->wantedHeading = HeadingOf(dx, dz);
+        vehicle->throttle = 1.0f;
+        if (dist < 1.0f)
+            vehicle->throttle = dist;   // ease in on the goal
+        if (dist > 10.0f)
+            vehicle->throttle = 0.3f;
+    }
+}
+
+// @func 0x0002DC20 RacerAI::UpdateTurretAim
+void RacerAI::UpdateTurretAim()
+{
+    entity::TargetableB* vehicle = Vehicle(entity);
+    if (!vehicle || !vehicle->turretModel)
+        return;
+    bool firing = false;
+    Entity* player = NearestPlayer(entity);
+    if (player && vehicle->health >= 0.0f) {
+        const float dx = player->transform.translation.x - vehicle->transform.translation.x;
+        const float dy = player->transform.translation.y - vehicle->transform.translation.y;
+        const float dz = player->transform.translation.z - vehicle->transform.translation.z;
+        const float dist = std::sqrt(dz * dz + dx * dx + dy * dy);
+        // Armed racers whose own model is not the turret aim at players in range.
+        const ape::world::ApeObj* object = vehicle->object;
+        if (dist > 0.001f && dist < vehicle->aimRange && (racerFlags & kRacer_Racing) && object &&
+            vehicle->turretModel != object->GetDef()->GetAnimHash()) {
+            vehicle->turretHeading = HeadingOf(dx * (1.0f / dist), dz * (1.0f / dist));
+            firing = true;
+        }
+    }
+    vehicle->turretFiring = firing;
+}
+
+// @func 0x0002DE70 RacerAI::UpdateChase
+void RacerAI::UpdateChase(float dt)
+{
+    if (Entity* player = NearestPlayer(entity)) {
+        const float dx = player->transform.translation.x - entity->transform.translation.x;
+        const float dz = player->transform.translation.z - entity->transform.translation.z;
+        const float dist = std::sqrt(dz * dz + dx * dx + 0.0f);
+        if (dist > 0.001f) {
+            float heading = HeadingOf(dx, dz);
+            if (dist < 5.0f)
+                heading = WrapAngle(ape::FastSin(chaseTime * kTwoPi) * kPi * 0.25f + heading);   // weave up close
+            else
+                chaseTime = 0.0f;
+            SetSteering(entity, heading);
+        }
+    }
+    chaseTime += dt;
+    if (chaseTime > 4.0f)
+        chaseTime -= 4.0f;
+}
 
 // @func 0x0002D8C8 RacerAI::AlignMoveHeading
 void RacerAI::AlignMoveHeading()

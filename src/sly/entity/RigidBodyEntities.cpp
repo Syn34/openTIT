@@ -885,7 +885,7 @@ void CompoundEntity::SetPropState(int32_t state, uint32_t arg)
         // NOTE: the console also calls slot 15 here and ignores the result.
         if (rigidBody && RigidBodyInWorld(rigidBody)) {
             touchingBodies.size = 0;
-            field_208.size = 0;
+            contactCounts.size = 0;
             RigidBodyRemoveFromWorld(rigidBody);
         }
     } else if (state == 3) {
@@ -1216,6 +1216,36 @@ void CompoundEntity::ForgetHavokObject(void* object)
             return;
         }
     }
+}
+
+// @func 0x001728F0 CompoundEntity::OnStep
+// @func 0x00172B48 CompoundEntity::OnStep (thunk, +0x17C)
+void CompoundEntity::OnStep(const void* event)
+{
+    constexpr int32_t kMaxTouching = 0x80;
+    if (touchingBodies.size > kMaxTouching)
+        return;
+    void* own = GetRenderObject();
+    if (!own)
+        return;
+    void* other = ContactEventBody(event, 0);
+    if (other == own)
+        other = ContactEventBody(event, 1);
+    if (!other)
+        return;
+    auto* owner = static_cast<Entity*>(RigidBodyOwner(other));
+    if (owner && owner->HasTypeBit(10)) {
+        ContactEventDisable(event);
+        return;
+    }
+    for (int32_t i = 0; i < touchingBodies.size; ++i) {
+        if (touchingBodies.data[i] == other) {
+            ++contactCounts.data[i];
+            return;
+        }
+    }
+    touchingBodies.PushBack(other);
+    contactCounts.PushBack(1);
 }
 
 // @func 0x00173208 CompoundEntity::UpdateScalePulse

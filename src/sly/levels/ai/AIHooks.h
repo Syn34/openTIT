@@ -206,6 +206,7 @@ const char* PropString(const PropertyBlock* block, AIProp prop);
 uint32_t PropHash(const PropertyBlock* block, AIProp prop);   // enum properties store the hash
 bool PropBool(const PropertyBlock* block, AIProp prop);
 float PropFloat(const PropertyBlock* block, AIProp prop);
+ape::Vec3 PropVec3(const PropertyBlock* block, AIProp prop);
 
 // Hashes of the enum values used above.
 constexpr uint32_t kPathType_PingPong = 0x152D006Au;
@@ -256,6 +257,15 @@ void SpawnerSwapLive(SpawnerRef* spawner, int a, int b);
 // null.
 class RaceTracker;
 RaceTracker* SpawnerRaceTracker(const SpawnerRef* spawner);
+void SpawnerSetRaceTracker(SpawnerRef* spawner, RaceTracker* tracker);
+// Centre (spawner object +0x3C, its local translation +0x40) and radius
+// (+0xFC) of the area a spawner covers. False without a spawner object.
+bool SpawnerArea(const SpawnerRef* spawner, ape::Vec3& centre, float& radius);
+// The level's spline instances in list order (the instance free list of
+// 0x00F8F158): the first with null, else the one after `after`.
+ape::world::ApeSplineInstance* NextLevelSplineInstance(ape::world::ApeSplineInstance* after);
+// Collision group shared by all racers, made on first use (0x003DD238).
+uint32_t RacerCollisionGroup();
 // 0x0048FA54: registers the entity in an event listener group.
 void AddToListenerGroup(Entity* entity, uint32_t group, bool add);
 
@@ -354,6 +364,10 @@ bool AttackerComponentFlag(Entity* attacker, bool* hasComponent);
 bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash);
 // 0x00276AD8: playback speed of animation layer `layer`.
 float CharacterLayerSpeed(EntityComponent* character, uint32_t layer);
+// 0x002988EC(component, 0): restarts the loop count of the current clip.
+void CharacterResetClipLoops(EntityComponent* character);
+// Entity virtual slot 99 of vehicles (type bit 74, VehicleEntity::SetEnabled).
+void VehicleSetEnabled(Entity* vehicle, bool enabled);
 // 0x0029879C(component, 0, 1): true when the current clip is done.
 bool CharacterClipFinished(EntityComponent* character);
 // 0x00298948 (layer 0): playback position of the current clip, 0..1.

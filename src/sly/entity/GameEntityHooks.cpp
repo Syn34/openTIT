@@ -2,6 +2,8 @@
 #include "sly/game/AudioVoices.h"
 #include "sly/entity/GameEntityHooks.h"
 
+#include <cstdlib>
+
 #include "sly/components/DeferredReleases.h"
 #include "sly/components/FxComponent.h"
 
@@ -57,7 +59,13 @@ audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* positio
 }
 
 void DequeueEntityTransformCallback(Entity* entity) { (void)entity; }
-void HavokFree(void* data, uint32_t bytes) { (void)data; (void)bytes; }
+// The Havok heap is the host heap on the PC.
+void* HavokAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
+void HavokFree(void* data, uint32_t bytes)
+{
+    (void)bytes;
+    std::free(data);
+}
 
 } // namespace entity
 } // namespace sly
