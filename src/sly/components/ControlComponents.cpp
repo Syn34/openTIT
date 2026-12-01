@@ -71,6 +71,9 @@ constexpr ActionBinding kRadarActions[] = {
     {0x0021ED83u, kPad_L3},        // "Radar"
 };
 
+constexpr int kPlayerActionCount = int(sizeof(kPlayerActions) / sizeof(kPlayerActions[0]));
+static_assert(kPlayerActionCount == 31, "the player action table has 31 entries");
+
 template <size_t N>
 uint32_t FindButton(const ActionBinding (&table)[N], uint32_t action)
 {
@@ -210,6 +213,26 @@ bool ControlScriptedB::OnStateMessage(const Message& message)
 // @func 0x002804E4 ControlScriptedC::~ControlScriptedC (state machine thunk)
 // @func 0x0028038C ControlScriptedC::~ControlScriptedC (state machine thunk, deleting)
 ControlScriptedC::~ControlScriptedC() = default;
+
+// @func 0x0027C8C8 ControlPlayerComponent::EnableAllActions
+void ControlPlayerComponent::EnableAllActions(bool enable)
+{
+    disabledActions = enable ? 0u : 0xFFFFFFFFu;
+}
+
+// @func 0x0027C914 ControlPlayerComponent::EnableAction
+void ControlPlayerComponent::EnableAction(uint32_t action, bool enable)
+{
+    for (int i = 0; i < kPlayerActionCount; ++i) {
+        if (kPlayerActions[i].action == action) {
+            const uint32_t bit = 1u << i;
+            disabledActions &= ~bit;
+            if (!enable)
+                disabledActions |= bit;
+            return;
+        }
+    }
+}
 
 } // namespace components
 } // namespace sly
