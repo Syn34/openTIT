@@ -81,6 +81,9 @@ public:
 class ProjectileB : public PhysicalEntity {
 public:
     ~ProjectileB() override;
+    // Slot 4: drops an owner that died, runs the scripted update and
+    // advances the flight time, faster while the boost lasts.
+    bool Update(float dt) override;
     bool PostUpdate(float dt) override;
     bool Release(bool kill) override;
     // Slot 94: aims only while field_290 is below field_2A0.
@@ -100,9 +103,12 @@ public:
 
     ape::Vec3 field_280{};    // 0x280 side direction of the flight curve
     float field_290 = 0.0f;   // 0x290 flight time so far
+    float boostTime = 0.0f;   // 0x294 NOTE: time into the boost (names from the update)
     float sideScale = 0.0f;   // 0x298
     float forwardScale = 0.0f;   // 0x29C
     float field_2A0 = 0.0f;   // 0x2A0 flight duration
+    float boostDuration = 0.0f;   // 0x2A4 the extra speed fades out over this time
+    float boostScale = 0.0f;      // 0x2A8 extra flight time per second at the start
 };
 
 // Mine that drifts along a spline path (0x2F0 bytes; constructor 0x000F4A08).

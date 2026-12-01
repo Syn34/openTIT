@@ -26,6 +26,9 @@ public:
 class LaserFieldEntity : public ScriptedEntity, public EntityInterface17C {
 public:
     ~LaserFieldEntity() override;
+    // Slot 10: a kill also takes the body out of the world and drops it
+    // with its constraints and user properties.
+    bool Release(bool kill) override;
     // Slot 36: the field's Havok object (+0x1B0). NOTE: see NOTES on slot 36.
     ape::world::ApeObj* GetRenderObject() override;
     // Physics impacts are ignored; any other accepted hit trips the field.
