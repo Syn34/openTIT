@@ -11,6 +11,7 @@
 #include "ape/memory/ApeMemStack.h"
 #include "ape/sys/ApeIff.h"
 #include "sly/entity/EntityDef.h"
+#include "sly/game/AudioSystem.h"
 #include "sly/game/SlyGame.h"
 
 #include <cstdint>
@@ -24,12 +25,6 @@ namespace {
 // String lists of the level definition the header names are added to.
 constexpr uint32_t kLevelList_EntityFiles = 0x7A30D7E3u;
 constexpr uint32_t kLevelList_LevelData = 0x1AF675EAu;
-
-// Audio loader state cleared when its container chunk starts (0x010AC8E0,
-// 0x00F65B34, 0x00F65B38).
-uint32_t g_audioChunkState0 = 0;
-uint32_t g_audioChunkState1 = 0;
-uint32_t g_audioChunkState2 = 0;
 
 // Names of the entity file (ENTH, 0x00F65D30) and level data file (LVLH,
 // 0x00F65D34) whose data chunk follows; cleared by their container chunks.
@@ -63,24 +58,14 @@ void WithChunkFile(IffReader* reader, const char* name, Use use)
 
 } // namespace
 
-uint32_t AudioChunkState(int index)
-{
-    switch (index) {
-    case 0: return g_audioChunkState0;
-    case 1: return g_audioChunkState1;
-    default: return g_audioChunkState2;
-    }
-}
-
 const char* EntityChunkFileName() { return g_entityFileName; }
 const char* LevelDataChunkName() { return g_levelDataName; }
 
 // @func 0x0044E454 ParseAudioContainerChunk
 bool ParseAudioContainerChunk(IffReader* reader)
 {
-    g_audioChunkState0 = 0;
-    g_audioChunkState1 = 0;
-    g_audioChunkState2 = 0;
+    // The sound bank being loaded (0x010AC8E0, 0x00F65B34, 0x00F65B38).
+    audio::ClearSoundBankLoadingState();
     reader->ParseChunks(nullptr);
     return true;
 }
@@ -115,6 +100,11 @@ uint32_t g_audioBankVersion = 0;
 uint32_t AudioBankVersion()
 {
     return g_audioBankVersion;
+}
+
+void ResetAudioBankVersion()
+{
+    g_audioBankVersion = 0;
 }
 
 // @func 0x0044F040 AudioBankVersionChunk

@@ -2,10 +2,15 @@
 #include "sly/levels/script/ScriptCommand.h"
 #include "sly/levels/script/ScriptCommands.h"
 
+#include "ape/core/ApeString.h"
+#include "ape/world/ApeObj.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/Wind.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/ScriptServices.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace levels {
@@ -202,17 +207,19 @@ public:
     SpawnRequestCommand();
     explicit SpawnRequestCommand(XmlElement* element);
     ~SpawnRequestCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    ape::Vec3 m_vector10 = kZero;   // +0x10 attribute 0x31B11071
-    uint32_t m_hash20 = 0;          // +0x20 attribute 0xFE747351
-    uint32_t m_hash24 = 0;          // +0x24 attribute 0x37E35A18
+    // +0x10 "FromSpawnerOffset" (all zero: the tuning default)
+    ape::Vec3 m_vector10 = kZero;
+    uint32_t m_hash20 = 0;          // +0x20 attribute 0xFE747351 (locator to throw from)
+    uint32_t m_hash24 = 0;          // +0x24 attribute 0x37E35A18 (object variable of the spawner)
     uint32_t m_spawnerEntity = 0;   // +0x28 "SpawnerEntity"
     int32_t m_playerIdx = 0;        // +0x2C "PlayerIdx" (1-based in data)
-    uint32_t m_hash30 = 0;          // +0x30 attribute 0x09CFA52D
-    int32_t m_count34 = 0;          // +0x34 attribute 0x4F479F4E (at most +0x38)
-    int32_t m_count38 = 0;          // +0x38 attribute 0xBBEFE7FC
+    uint32_t m_hash30 = 0;          // +0x30 attribute 0x09CFA52D (count source)
+    int32_t m_count34 = 0;          // +0x34 attribute 0x4F479F4E minimum count (at most +0x38)
+    int32_t m_count38 = 0;          // +0x38 attribute 0xBBEFE7FC maximum count
     bool m_flag3C = true;           // +0x3C attribute 0xC8A764AA
     bool m_flag3D = false;          // +0x3D attribute 0x6DBD11CC
     bool m_flag3E = false;          // +0x3E attribute 0x771AFC9F
@@ -249,8 +256,44 @@ ApeAnimScriptCommand* SpawnRequestCommand::Create(XmlElement* element) const
     return new SpawnRequestCommand(element);
 }
 
-// TODO(0x00098EA4 SpawnRequestCommand::Execute) spawner lookup and spawn request
-// (0x0048E360 / 0x0048ED50).
+// @func 0x00098EA4 SpawnRequestCommand::Execute
+// Throws collectibles out of the spawner: the entity of the object variable,
+// else the entity named "SpawnerEntity".
+void SpawnRequestCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    WorldObject* spawner = nullptr;
+    if (m_hash24 != 0) {
+        ape::ApeRefCounted* object = ObjectFromVar(instance, m_hash24);
+        spawner = EntityFromObject(object);
+        if (spawner == nullptr)
+            (void)ape::TempHexString(m_hash24);   // compiled-out warning
+    }
+    if (spawner == nullptr && m_spawnerEntity != 0) {
+        spawner = FindEntity(m_spawnerEntity);
+        if (spawner == nullptr)
+            (void)ape::TempHexString(m_spawnerEntity);   // compiled-out warning
+    }
+    if (spawner == nullptr)
+        return;
+
+    ThrowCollectibleParams params;
+    InitThrowCollectibleParams(params);
+    if (m_vector10.x != kZero.x || m_vector10.y != kZero.y || m_vector10.z != kZero.z) {
+        params.offset.x = m_vector10.x;
+        params.offset.y = m_vector10.y;
+        params.offset.z = m_vector10.z;
+    }
+    params.spawner = spawner;
+    params.playerIndex = m_playerIdx;
+    params.locator = m_hash20;
+    params.countSource = m_hash30;
+    params.minCount = m_count34;
+    params.maxCount = m_count38;
+    params.flag2C = m_flag3C;
+    params.flag2D = m_flag3D;
+    params.flag2E = m_flag3E;
+    ThrowCollectibles(params);
+}
 
 // ---------------------------------------------------------------------------
 // "ThrowPlayer" (NOTE: name from a hash match)
@@ -259,15 +302,16 @@ class ThrowPlayerCommand : public ApeAnimScriptCommand {
 public:
     ThrowPlayerCommand();
     ~ThrowPlayerCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
     ape::Vec3 m_throwDir = kDefaultThrowDir;  // +0x10 "ThrowDir"
     float m_throwPower = 1.0f;                // +0x20 "ThrowPower"
     int32_t m_playerIndex = -1;               // +0x24 "PlayerIndex"
-    uint32_t m_parentObject = 0;              // +0x28 "ParentObject"
-    bool m_flag2C = false;                    // +0x2C attribute 0xAA2C436F
-    bool m_flag2D = false;                    // +0x2D attribute 0x63FE154E
+    uint32_t m_parentObject = 0;              // +0x28 "ParentObject" (object variable; ThrowDir is in its space)
+    bool m_flag2C = false;                    // +0x2C attribute 0xAA2C436F: throw (else only aim the physics)
+    bool m_flag2D = false;                    // +0x2D attribute 0x63FE154E: drop instead of throw
 };
 
 // @func 0x00099074 ThrowPlayerCommand::ThrowPlayerCommand
@@ -290,7 +334,39 @@ ApeAnimScriptCommand* ThrowPlayerCommand::Create(XmlElement* element) const
     return command;
 }
 
-// TODO(0x000992D8 ThrowPlayerCommand::Execute) throws the player (0x00488004 / 0x00488078).
+// @func 0x000992D8 ThrowPlayerCommand::Execute
+// Throws a player's character along ThrowDir (turned into world space by the
+// parent object's rotation, normalised and scaled by ThrowPower).
+void ThrowPlayerCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (m_playerIndex < 0)
+        return;
+    ape::Vec3 dir = m_throwDir;
+    if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_parentObject)) {
+        if (const ape::world::ApeObj* parent = var->GetSceneObject()) {
+            const ape::Matrix34& m = parent->GetLocal();
+            const ape::Vec3 local = dir;
+            dir.x = m.xAxis.x * local.x + m.yAxis.x * local.y + m.zAxis.x * local.z;
+            dir.y = m.xAxis.y * local.x + m.yAxis.y * local.y + m.zAxis.y * local.z;
+            dir.z = m.xAxis.z * local.x + m.yAxis.z * local.y + m.zAxis.z * local.z;
+        }
+    }
+    const float lengthSq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    if (lengthSq >= 1e-5f) {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        dir.x *= inv;
+        dir.y *= inv;
+        dir.z *= inv;
+    }
+    dir.x *= m_throwPower;
+    dir.y *= m_throwPower;
+    dir.z *= m_throwPower;
+    const uint32_t player = static_cast<uint32_t>(m_playerIndex);
+    if (m_flag2C)
+        g_game->ThrowPlayer(player, dir, m_flag2D);
+    else
+        g_game->SetPlayerPhysicsTarget(player, dir);
+}
 
 // ---------------------------------------------------------------------------
 // "UnlockDisguise" (NOTE: name from a hash match)

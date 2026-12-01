@@ -43,7 +43,7 @@ audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* positio
 {
     const float at[3] = { position ? position->x : 0.0f, position ? position->y : 0.0f,
                           position ? position->z : 0.0f };
-    return audio::PlaySound(sound, position ? at : nullptr, volume, 0, false, 0.0f, nullptr,
+    return audio::PlaySound(sound, position ? at : nullptr, volume, 0, false, 0, nullptr,
                             nullptr, nullptr, nullptr);
 }
 

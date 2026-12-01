@@ -2,15 +2,20 @@
 #include "sly/levels/script/CommandsA.h"
 #include "sly/levels/script/ScriptCommands.h"
 
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
 
+#include <cmath>
+
 namespace sly {
 namespace levels {
 
 namespace {
+constexpr uint32_t kScriptVar_This = 0x0027469Eu;  // "this": the script's own world object
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrObject = AnimHash("Object");
@@ -1042,8 +1047,51 @@ ApeAnimScriptCommand* DamageCommand::Create(XmlElement* element) const
     return command;
 }
 
-// TODO(0x00071928 DamageCommand::Execute) builds a damage record and calls the
-// entity's damage virtuals (slots 86/88).
+// @func 0x00071928 DamageCommand::Execute
+// Hurts the entity of the object variable (or the entity of that name).
+// Characters get a knockback hit (category 3); for hit types 0-2 its
+// direction points from the character toward the script's own entity,
+// tilted up by 60 degrees. Other killable entities just take the damage.
+void DamageCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    entity::Entity* target = nullptr;
+    if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object)) {
+        // NOTE: a variable without a scene object is looked up by its object
+        // name in the engine's object registry (0x005A1EBC) on the console;
+        // the port's variables always carry the scene object.
+        target = entity::EntityFromWorldObject(var->GetSceneObject(), false, false);
+    }
+    if (target == nullptr)
+        target = reinterpret_cast<entity::Entity*>(FindEntity(m_object));
+    if (target == nullptr || !target->IsAlive())
+        return;
+
+    if (target->HasTypeBit(3)) {
+        entity::EntityHitRecord hit;
+        hit.reaction = m_type;
+        hit.flags = 3u << 13;
+        hit.vec10 = {0.0f, 0.0f, 0.0f, 0.0f};
+        const auto* self = reinterpret_cast<const entity::Entity*>(
+            EntityFromObject(instance->ResolveObject(kScriptVar_This, false)));
+        if (self != nullptr && m_type <= 2) {
+            constexpr float kLiftAngle = 1.0471976f;   // 60 degrees
+            const ape::Vec3& from = self->Position();
+            const ape::Vec3& to = target->Position();
+            const float dx = from.x - to.x;
+            const float dz = from.z - to.z;
+            const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+            const float c = std::cos(kLiftAngle);
+            hit.vec10.x = dx * inv * c;
+            hit.vec10.y = std::sin(kLiftAngle);
+            hit.vec10.z = dz * inv * c;
+        }
+        hit.data.knock.amount = m_damage;
+        hit.data.knock.knockback = m_knockbackImpulse;
+        static_cast<entity::ScriptedEntity*>(target)->OnHitCategory3(hit);
+    } else if (target->HasTypeBit(1)) {
+        static_cast<entity::ScriptedEntity*>(target)->Damage(m_damage, nullptr, m_type);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // DetachEntity

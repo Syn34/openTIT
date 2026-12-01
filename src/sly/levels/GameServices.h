@@ -15,6 +15,7 @@
 #include <cstdint>
 
 namespace ape { class ApeRefCounted; }
+namespace ape { namespace world { class ApeObj; } }
 
 namespace ape { namespace xml { class XmlElement; } class ApeAnimScriptInstance; class ApeAnimScriptVar; }
 
@@ -44,6 +45,10 @@ bool EntityIsCharacter(const WorldObject* entity);
 bool EntityHasClassFlag(const WorldObject* entity, uint32_t mask);
 // The entity's world object (+0xA0).
 ape::ApeRefCounted* EntityWorldObject(const WorldObject* entity);
+// The same world object as an engine scene object (effects attach to it).
+ape::world::ApeObj* EntitySceneObject(const WorldObject* entity);
+// The entity's time scale (+0xD4; effects attached to the entity run at it).
+float EntityTimeScale(const WorldObject* entity);
 // Entity that owns a world object, searching the object (and, with
 // `searchParents`, its parents, else its attach links) for the "pEntity"
 // tag (0x000D6AA0).

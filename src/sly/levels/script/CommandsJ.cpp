@@ -2,6 +2,8 @@
 #include "sly/levels/script/ScriptCommand.h"
 #include "sly/levels/script/ScriptCommands.h"
 
+#include "ape/core/ApeString.h"
+#include "sly/game/Upgrades.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 
@@ -385,6 +387,7 @@ public:
     MapEntityToVarCommand();
     explicit MapEntityToVarCommand(XmlElement* element);
     ~MapEntityToVarCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
@@ -430,7 +433,66 @@ ApeAnimScriptCommand* MapEntityToVarCommand::Create(XmlElement* element) const
     return new MapEntityToVarCommand(element);
 }
 
-// TODO(0x00080FC4 MapEntityToVarCommand::Execute) "MapEntityToVar cannot find entity (inst) %s".
+// @func 0x00080FC4 MapEntityToVarCommand::Execute
+// Binds "ObjectVar" through the script binding code: to the first source
+// given (another variable, an entity, a trigger, a spawner, a spawner group,
+// a laser, a laser field, a laser group or a HUD object). With "Child" the
+// variable gets the named child of the entity of fromObjVar / Entity.
+void MapEntityToVarCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    TextField binding;
+    binding.Clear();
+    binding.id = m_objectVar;
+    if (m_objectVar == 0)
+        return;
+
+    if (m_child != 0) {
+        WorldObject* parent = nullptr;
+        if (m_fromObjVar != 0) {
+            parent = EntityFromVar(instance, m_fromObjVar);
+            if (parent == nullptr)
+                ape::TempFormat("MapEntityToVar cannot find fromObjVar (var) %s", ape::TempHexString(m_fromObjVar));
+        } else if (m_entity != 0) {
+            parent = FindEntity(m_entity);
+            if (parent == nullptr)
+                ape::TempFormat("MapEntityToVar cannot find entity (inst) %s", ape::TempHexString(m_entity));
+        }
+        if (parent != nullptr) {
+            if (WorldObject* child = EntityFindChild(parent, m_child)) {
+                binding.flagA = kBinding_Entity;
+                binding.entity.object = child;
+            } else {
+                (void)ape::TempHexString(m_child);   // compiled-out warning (with the parent's name)
+            }
+        }
+    } else if (m_fromObjVar != 0) {
+        binding.flagA = kBinding_Var;
+        binding.hash = m_fromObjVar;
+    } else if (m_entity != 0) {
+        binding.flagA = kBinding_Entity;
+        binding.entity.name = m_entity;
+    } else if (m_trigger != 0) {
+        binding.flagA = kBinding_Trigger;
+        binding.entity.name = m_trigger;
+    } else {
+        const struct { uint32_t name; ScriptBindingType type; } sources[] = {
+            {m_spawner, kBinding_Spawner},       {m_spawnerGroup, kBinding_SpawnerGroup},
+            {m_laser, kBinding_Laser},           {m_laserField, kBinding_LaserField},
+            {m_laserGroup, kBinding_LaserGroup}, {m_hudObj, static_cast<ScriptBindingType>(9)},
+        };
+        for (const auto& source : sources) {
+            if (source.name != 0) {
+                binding.flagA = source.type;
+                binding.hash = source.name;
+                break;
+            }
+        }
+    }
+    if (binding.flagA == kBinding_None)
+        return;
+    // A variable copy reads from this same instance.
+    ApplyScriptBinding(instance, binding, binding.flagA == kBinding_Var ? instance : nullptr, false, false);
+}
 
 // ---------------------------------------------------------------------------
 

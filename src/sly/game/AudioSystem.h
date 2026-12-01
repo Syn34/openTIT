@@ -68,10 +68,35 @@ public:
         (void)bank; (void)soundIndex; (void)params;
         return 0;
     }
+    // Sound banks: loads a bank image (kept in memory by the caller) and
+    // describes its sounds. LoadBank returns 0 on failure.
+    virtual uint32_t LoadBank(const void* image) { (void)image; return 0; }
+    virtual int BankSoundCount(uint32_t bank) { (void)bank; return 0; }
+    virtual bool BankSoundName(uint32_t bank, int index, char* name, size_t size)
+    {
+        (void)bank; (void)index; (void)name; (void)size;
+        return false;
+    }
+    // Stream count and priority authored in the bank; false without them.
+    virtual bool BankSoundInfo(uint32_t bank, int index, int* streams, int* priority)
+    {
+        (void)bank; (void)index; (void)streams; (void)priority;
+        return false;
+    }
+    virtual int BankSoundStreams(uint32_t bank, int index) { (void)bank; (void)index; return 0; }
+    virtual bool BankSoundLoops(uint32_t bank, int index) { (void)bank; (void)index; return false; }
+    virtual int BankSoundGroup(uint32_t bank, int index) { (void)bank; (void)index; return 0; }
+    // Directory set with SetStreamRoot.
+    virtual const char* StreamRoot(int index) { (void)index; return ""; }
     // Applies the changed values of 'params' to a playing voice.
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
     virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
+    // Number of streams a voice uses.
+    virtual int StreamCount(SoundHandle h) { (void)h; return 0; }
+    // The three reverb slots: preset (by name) and send level.
+    virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
+    virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
 };
 
 // Playback parameters handed to the sound library when a voice starts or
@@ -112,9 +137,9 @@ struct LibraryVoiceParams {
     uint32_t changed = 0;       // +0x04 LibraryParamBits
     uint32_t options = 0;       // +0x08 kLibOption_Hold for held voices
     float volume = 0.0f;        // +0x10
-    float azimuth = 0.0f;       // +0x14 degrees around the listener
-    float spread = 0.0f;        // +0x18 degrees (360: all around)
-    float pitch = 0.0f;         // +0x1C
+    int32_t azimuth = 0;        // +0x14 degrees around the listener
+    int32_t spread = 0;         // +0x18 degrees (360: all around)
+    int32_t pitch = 0;          // +0x1C 1/128 semitones
     int8_t registers[4] = {};   // +0x24 sound script registers
     uint32_t mixChanged = 0;    // +0x28 LibraryMixBits
     LibraryFilter filters[3];   // +0x3C
@@ -157,7 +182,11 @@ struct SoundDef {
     float lowPassExponent = 1.0f; // +0x20
     float distanceStep = 0.0f;  // +0x24 > 0: register 1 follows distance / distanceStep
     float cullDistance = 0.0f;  // +0x28 beyond it the voice is not played / stopped
-    bool zoned = false;         // +0x50 volume scaled by the sound volume it sits in
+    float boxMin[3] = {};       // +0x30 box falloff ("boxFOmin")
+    float boxMax[3] = {};       // +0x40 ("boxFOmax")
+    bool zoned = false;         // +0x50 "restrictToZone": volume scaled by the sound volume it sits in
+    bool debug = false;         // +0x51
+    bool excludeFromHighPass = false; // +0x52 "bExcludeFromHPFilter"
     int16_t soundIndex = 0;     // +0x54 index in the library bank
     int32_t variantCount = 0;   // +0x58 > 0 for multi-part (queued) sounds. NOTE: also
                                 // raised to the library's stream count by the audio update
@@ -180,10 +209,29 @@ struct SoundName {
 };
 
 // Sound definitions of one loaded bank, by sound name hash.
+// Music states of a sound (bank chunk SNED, 0xFC bytes): for each of three
+// states and three triggers, the value each of the three music registers
+// moves to and how long the move takes.
+struct MusicStateTable {
+    struct Step {
+        int32_t target = 0;     // iTargetRegisterValue
+        float fadeDuration = 0.0f; // fFadeDuration
+    };
+    struct Row {
+        Step registers[3];
+        uint32_t pad = 0;
+    };
+    Row rows[3][3];
+};
+
+// A loaded sound bank (0x13C bytes on the console).
 struct SoundBankDefs {
-    std::map<uint32_t, SoundDef*> defs;
-    uint32_t libraryBank = 0;   // +0x00 the sound library's bank id
+    uint32_t libraryBank = 0;   // +0x00 the sound library's bank handle
+    void* bankData = nullptr;   // +0x04 bank image (audio heap)
+    std::map<uint32_t, SoundDef*> defs;                // +0x08 by sound name hash
+    std::map<uint32_t, MusicStateTable*> musicStates;  // +0x20 by sound name hash
     bool loaded = false;        // +0x38
+    char name[0x100] = {};      // +0x39
 };
 // Bank registry (0x010AFEB0; it owns the registered banks, which are
 // allocated with new), the level's default bank (0x00F65B60, name
@@ -194,7 +242,30 @@ void UnregisterSoundBank(uint32_t bankHash);
 // again in the remaining banks. False when the bank is not loaded.
 bool UnloadSoundBank(uint32_t bankHash);
 void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank);
+const SoundBankDefs* DefaultSoundBank();
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank);
+SoundBankDefs* FindSoundBank(uint32_t bankHash);
+uint32_t DefaultSoundBankHash();
+std::vector<SoundBankDefs*> RegisteredSoundBanks();
+void ClearSoundBankRegistry();
+// Frees a bank: its sound records and music tables, the library bank and
+// its image (AudioBanks.cpp).
+void FreeSoundBank(SoundBankDefs* bank);
+// Loads a sound bank file image (IFF) and registers it, or makes it the
+// level's default bank. False if the bank is already loaded or failed.
+bool LoadSoundBankFile(uint32_t bankHash, const char* name, void* data, uint32_t size, bool makeDefault);
+// Registers the sound bank chunk handlers (SBKF/SBKH/SBKD, SBXF/SBXH/SBXD,
+// SPMH/SPMD, SNEH/SNED, SVOH/SVOD).
+void RegisterSoundBankChunks();
+void ClearSoundBankLoadingState();
+// Default priority / time scaling of a voice group (31 groups: SFX, Music,
+// Dialog, User01..28; "Audio.DefaultGroupPriorities.*", "Audio.GroupTimeScale.*").
+int32_t DefaultGroupPriority(int group);
+bool GroupTimeScaled(int group);
+// Audio heap allocations (bank images): the main audio heap first, then the
+// one sized by SetAudioHeapSize.
+void* AudioHeapAlloc(uint32_t size);
+void AudioHeapFree(void* data);
 // Looks a sound up in bank *bankHash, then the default bank, then the global
 // banks; *bankHash is updated to the bank that had it. Null when audio is
 // off or the sound is unknown.
@@ -228,11 +299,11 @@ struct VoiceMix {
     float lowPass = 23999.0f;   // [6] min(distanceLowPass, zoneLowPass)
     float distanceLowPass = 23999.0f; // [7]
     float zoneLowPass = 23999.0f; // [8]
-    float dopplerPitch = 0.0f;  // [9]
+    int32_t dopplerPitch = 0;   // [9] 1/128 semitones
     float distance = 0.0f;      // [10] to the listener
-    float azimuth = 0.0f;       // [11] whole degrees, 0..359
-    float elevation = 0.0f;     // [12] whole degrees, -90..90
-    float spread = 0.0f;        // [13] used when spreadOverride is set
+    int32_t azimuth = 0;        // [11] degrees, 0..359
+    int32_t elevation = 0;      // [12] degrees, -90..90
+    int32_t spread = 0;         // [13] degrees; used when spreadOverride is set
     bool spreadOverride = false; // [14]
 };
 
@@ -306,7 +377,7 @@ void SetVoiceRegister(VoiceId id, int reg, int8_t value);
 void SetGlobalRegister(int reg, int8_t value);
 // Moves a positional voice and sets its volume and spread angle (degrees).
 // False when audio is off.
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread);
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread);
 // Highest output level of the library voices of a sound (0 if none).
 float VoiceLevel(VoiceId id);
 
@@ -433,6 +504,11 @@ struct AudioBusVolumes {
 };
 
 void SetBaseMix(const MixState* base);
+// Advances the mix blend and hands the bus volumes to the library.
+void ApplyMix(float dt);
+// Audio update counter (0x010B00DC); interleaves the per-frame work.
+uint32_t AudioFrame();
+void AdvanceAudioFrame();
 void PushMixState(const MixState* state, float blendTime);
 void RemoveMixState(const MixState* state, float blendTime);
 bool IsMixStateActive(const MixState* state);
@@ -462,7 +538,7 @@ struct SoundParams {
     float velocity[3] = {};     // +0x10
     float volume = 1.0f;        // +0x20
     uint32_t field_24 = 0;      // +0x24 NOTE: non-zero keeps a positional sound 2D
-    float pitch = 0.0f;         // +0x28 overrides the doppler pitch when non-zero
+    int32_t pitch = 0;          // +0x28 overrides the doppler pitch when non-zero
     int8_t registers[4] = {};   // +0x2C
     uint32_t exclusiveGroup = 0; // +0x30 one voice per group (tracked-voice key)
     int32_t exclusivePriority = 0; // +0x34
@@ -475,17 +551,17 @@ struct SoundRequest {
     SoundName* name = nullptr;  // +0x00
     VoiceId voice = 0;          // +0x04
     SoundParams params;         // +0x10
-    int32_t field_48 = 0;
     bool immediate = false;     // +0x60 goes straight to the playing list
     bool hasVoice = false;      // +0x61
     bool detached = false;      // +0x62
     bool queued = false;        // +0x63 linked into one of the lists
     bool field_64 = false;      // +0x64 hand-over asked for while it could not happen
     bool field_65 = false;
-    bool field_66 = false;      // +0x66 NOTE: blocks the hand-over (writer not identified)
-    void* owner = nullptr;      // +0x68
+    bool startedThisUpdate = false; // +0x66 its voice was started by this queue update
+    bool startable = false;     // +0x67 picked to start by the queue update
+    VoiceId resumeVoice = 0;    // +0x68 culled voice to restart instead of a new one
     int32_t refCount = 0;       // +0x6C
-    int32_t field_70 = 0;
+    float elapsed = 0.0f;       // +0x70 seconds since its voice started
     SoundRequest* prev = nullptr; // +0x74
     SoundRequest* next = nullptr; // +0x78
 };
@@ -495,17 +571,27 @@ public:
     static constexpr int kRequestCount = 64;
     SoundQueue();
 
-    // Takes a free record and queues 'name' with 'params'.
-    SoundRequest* Request(void* owner, SoundName* name, const SoundParams* params, bool immediate);
+    // Takes a free record and queues 'name' with 'params' (or the restart
+    // of the culled voice 'resumeVoice').
+    SoundRequest* Request(VoiceId resumeVoice, SoundName* name, const SoundParams* params, bool immediate);
     SoundRequest* RequestImmediate(SoundName* name, const SoundParams* params);
     void Release(SoundRequest* request);
     SoundRequest* FindPlaying(SoundName* const* name) const;
     // Owner of a voice, searching the playing then the waiting list.
     SoundRequest* FindByVoice(VoiceId id) const;
-    // Advances the queue. TODO(0x00445A40).
+    // Advances the queue: retires finished requests, shares the stream
+    // budget out by priority and starts the requests that fit.
     void Update(float dt);
+    // Stops and retires every request whose sound is not from the level's
+    // default bank.
+    void RetireForeignRequests();
 
 private:
+    void UpdateList(float dt, SoundRequest* head, int* streamBudget);
+    bool StartRequest(SoundRequest* request);
+    // Takes a request out of its list; it is recycled, or parked in the
+    // pending list while references remain.
+    void Retire(SoundRequest* request);
     void Recycle(SoundRequest* request);
     void Insert(SoundRequest* request);
     void Unlink(SoundRequest* request);

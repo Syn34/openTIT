@@ -13,7 +13,8 @@
 #include <vector>
 
 namespace ape { class ApeAnimScriptInstance; }
-namespace sly { namespace audio { struct SoundName; struct SoundRequest; class AudioBus; } }
+namespace sly {
+namespace entity { class SoundEntity; } namespace audio { struct SoundName; struct SoundRequest; class AudioBus; } }
 
 namespace sly {
 namespace gameplay {
@@ -83,10 +84,12 @@ private:
 // NOTE: the action ids (1-4) come from the state machine; what each action
 // does is not decoded, hence the numbered names.
 
-// Action 1 (0x00B20FB0); also drives mounts and creatures.
+// Action 1 (0x00B20FB0): move to a point instance (built by the "MoveTo"
+// script command: target point, anim, speed, sprint); also drives mounts
+// and creatures.
 class SeqCharacterAction1Command : public SequenceCommand {
 public:
-    SeqCharacterAction1Command(float value, uint32_t entityHash, uint32_t target,
+    SeqCharacterAction1Command(float value, uint32_t entityHash, WorldObject* target,
                                uint32_t param18, bool flag, bool blocking);
     ~SeqCharacterAction1Command() override;
     void Execute() override;
@@ -95,10 +98,10 @@ public:
 private:
     WorldObject* m_entity = nullptr;   // +0x0C
     uint32_t m_entityHash = 0;         // +0x10
-    uint32_t m_target = 0;             // +0x14
-    uint32_t m_param18 = 0;            // +0x18 NOTE: stored but unused
-    float m_value = 0.0f;              // +0x1C
-    bool m_flag = false;               // +0x20 bit 31
+    WorldObject* m_target = nullptr;   // +0x14 point instance to move to
+    uint32_t m_param18 = 0;            // +0x18 anim hash; NOTE: stored but unused
+    float m_value = 0.0f;              // +0x1C speed
+    bool m_flag = false;               // +0x20 bit 31 sprint
     bool m_wasIdle = false;            // +0x20 bit 30
 };
 
@@ -357,10 +360,10 @@ private:
 // emitter, and waits for it to end ("SeqPlaySound", 0x00B21100).
 class SeqPlaySoundCommand : public SequenceCommand {
 public:
-    SeqPlaySoundCommand(float param14, audio::SoundName* sound, uint32_t emitter,
+    SeqPlaySoundCommand(float param14, audio::SoundName* sound, entity::SoundEntity* emitter,
                         const char* subtitleKey, uint32_t subtitleParam, uint32_t entityHash,
-                        audio::AudioBus* bus, bool blocking, bool forceNew,
-                        audio::AudioBus* altBus, uint32_t param74, uint32_t param78);
+                        uint32_t attachType, bool blocking, bool forceNew,
+                        uint32_t playerAttachType, uint32_t param74, uint32_t param78);
     ~SeqPlaySoundCommand() override;
     void Execute() override;
     bool Update(float dt) override;
@@ -369,11 +372,11 @@ private:
     audio::SoundName* m_sound = nullptr;       // +0x0C
     audio::SoundRequest* m_request = nullptr;  // +0x10
     float m_param14 = 0.0f;                    // +0x14 NOTE: stored but unused
-    uint32_t m_emitter = 0;                    // +0x18
+    entity::SoundEntity* m_emitter = nullptr;  // +0x18 level sound emitter played instead
     uint32_t m_voice = 0;                      // +0x1C audio::VoiceId
     uint32_t m_entityHash = 0;                 // +0x20
-    audio::AudioBus* m_bus = nullptr;          // +0x24
-    audio::AudioBus* m_altBus = nullptr;       // +0x28
+    uint32_t m_attachType = 0;                 // +0x24 "AttachType" of the sound on the entity
+    uint32_t m_playerAttachType = 0;           // +0x28 "AttachTypePlayer" (entities flagged as the player)
     char m_subtitleKey[0x40] = {};             // +0x2C
     uint32_t m_subtitleParam = 0;              // +0x70
     uint32_t m_param74 = 0;                    // +0x74 copied into the sound params

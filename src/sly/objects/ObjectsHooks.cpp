@@ -177,13 +177,13 @@ uint32_t PlaySound3D(audio::SoundName* sound, const ape::Vec3& position, float v
                      audio::AudioBus* soundVolume, Entity* attenuator)
 {
     const float at[3] = { position.x, position.y, position.z };
-    return audio::PlaySound(sound, at, &volume, 0, false, 0.0f, soundVolume,
+    return audio::PlaySound(sound, at, &volume, 0, false, 0, soundVolume,
                             audio::EntityAudioBus(attenuator), nullptr, nullptr);
 }
 void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume, float spread)
 {
     const float at[3] = { position.x, position.y, position.z };
-    audio::SetVoicePosition(voice, at, volume, spread);
+    audio::SetVoicePosition(voice, at, volume, static_cast<int32_t>(spread));
 }
 ape::Vec3 GetListenerPosition() { return ape::world::kWorldZero; }
 Entity* GetPlayerEntity() { return nullptr; }

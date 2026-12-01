@@ -360,6 +360,16 @@ bool SeqHudTypeCommand::Update(float /*dt*/)
 // @func 0x00780E28 SeqHudTypeCommand::~SeqHudTypeCommand (deleting)
 SeqHudTypeCommand::~SeqHudTypeCommand() = default;
 
+// @func 0x00439224 SeqPlacementCommand::SeqPlacementCommand
+SeqPlacementCommand::SeqPlacementCommand(uint32_t entityHash, WorldObject* point, uint32_t targetHash,
+                                         uint32_t targetPart, const ape::Vec3& position,
+                                         const ape::Vec3& rotation, bool flag31, bool flag30, bool flag29)
+    : SequenceCommand(true), m_position(position), m_rotation(rotation), m_entityHash(entityHash),
+      m_point(point), m_targetHash(targetHash), m_targetPart(targetPart), m_flag31(flag31),
+      m_resetCharacter(flag30), m_flag29(flag29)
+{
+}
+
 // @func 0x00781480 SeqPlacementCommand::~SeqPlacementCommand
 // @func 0x007814B0 SeqPlacementCommand::~SeqPlacementCommand (deleting)
 SeqPlacementCommand::~SeqPlacementCommand() = default;

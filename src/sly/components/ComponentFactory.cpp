@@ -12,6 +12,7 @@
 #include "sly/components/MonsterCloset.h"
 #include "sly/components/OffscreenMarker.h"
 #include "sly/components/FacePlayer.h"
+#include "sly/components/FxComponent.h"
 #include "sly/components/ProcEyes.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/PulseField.h"
@@ -61,6 +62,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new CustomModelComponent(static_cast<CustomModelComponentDesc*>(desc));
     case kCompDesc_ProcEyes:
         return new ProcEyesComponent(static_cast<ProcEyesComponentDesc*>(desc));
+    case kCompDesc_FX:
+        return new FxComponent(static_cast<FxComponentDesc*>(desc));
     case kCompDesc_ContextualMarker:
         return new ContextualMarkerComponent(static_cast<ContextualMarkerComponentDesc*>(desc));
     case 0x05:

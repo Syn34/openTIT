@@ -24,7 +24,10 @@ bool g_pauseChanged = false;    // 0x00F65B88 set by SetPauseAll, cleared by the
 
 // Bus volume fades: current, target and change per second (0x010AF09C,
 // 0x010AF0A8, 0x010AF0B4). NOTE: the start values (1.0) are assumed; the
-// console arrays are set up outside the ported code.
+// console arrays are set up outside the ported code. NOTE: the music start
+// (0x0044A3D4) resets three of these from the music state table and hands
+// them to the music voice as registers 0..2, so they look like the music
+// state registers rather than bus volumes.
 constexpr uint32_t kBusCount = 4;
 struct BusFade {
     float current = 1.0f;
@@ -59,6 +62,19 @@ constexpr uint32_t kDialogGroup2 = 0x1E;
 // Audio heap and its memory (0x00F65B58 / 0x00F65B5C).
 ape::ApeRegionHeap* g_audioHeap = nullptr;
 void* g_audioHeapMemory = nullptr;
+size_t g_audioHeapBytes = 0;
+// Main audio heap (0x00F65B50, memory 0x00F65B54), created by the audio
+// system start-up with this size. NOTE: the port creates it on first use.
+constexpr size_t kMainAudioHeapBytes = 0x104CCCC;
+ape::ApeRegionHeap* g_mainAudioHeap = nullptr;
+void* g_mainAudioHeapMemory = nullptr;
+
+bool InRegion(const void* p, const void* base, size_t bytes)
+{
+    const auto* b = static_cast<const uint8_t*>(base);
+    const auto* q = static_cast<const uint8_t*>(p);
+    return base && q >= b && q < b + bytes;
+}
 
 Voice* LiveVoice(VoiceId id)
 {
@@ -83,7 +99,7 @@ void SetGlobalRegister(int reg, int8_t value)
 }
 
 // @func 0x0044C758 SetVoicePosition
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread)
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread)
 {
     if (!AudioEnabled())
         return false;
@@ -226,8 +242,34 @@ void SetAudioHeapSize(int kilobytes)
     g_audioHeapMemory = ape::MemAlloc(bytes, ape::kMemClass_Default, 16);
     if (!g_audioHeapMemory)
         return;
+    g_audioHeapBytes = bytes;
     g_audioHeap = new ape::ApeRegionHeap();
     g_audioHeap->Init(g_audioHeapMemory, bytes, false);
+}
+
+void* AudioHeapAlloc(uint32_t size)
+{
+    if (!g_mainAudioHeapMemory) {
+        g_mainAudioHeapMemory = ape::MemAlloc(kMainAudioHeapBytes, ape::kMemClass_Default, 16);
+        if (!g_mainAudioHeapMemory)
+            return nullptr;
+        g_mainAudioHeap = new ape::ApeRegionHeap();
+        g_mainAudioHeap->Init(g_mainAudioHeapMemory, kMainAudioHeapBytes, false);
+    }
+    void* data = g_mainAudioHeap->Alloc(16, size);
+    if (!data && g_audioHeap)
+        data = g_audioHeap->Alloc(16, size);
+    return data;
+}
+
+void AudioHeapFree(void* data)
+{
+    if (!data || !g_mainAudioHeapMemory)
+        return;
+    if (g_audioHeap && InRegion(data, g_audioHeapMemory, g_audioHeapBytes))
+        g_audioHeap->Free(data);
+    else
+        g_mainAudioHeap->Free(data);
 }
 
 // @func 0x004431A0 IsRequestReady

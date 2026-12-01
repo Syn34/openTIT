@@ -68,6 +68,32 @@ enum FxShakeFalloff : uint32_t {
     kShakeFalloff_ToStart     = 0x9F9D6710u,   // NOTE: name unknown; blends towards startMagnitude
 };
 
+// Trail ribbon between two bones (the FxTrail script command's block from
+// its +0x20). NOTE: the trail effect itself is not ported yet, so the field
+// meanings come from the attribute names only.
+struct FxTrailDesc : FxEffectDesc {
+    float length = 0.5f;                      // +0x0C "Length"
+    float lifetime = 1.0f;                    // +0x10 "lifetime" (negative: endless)
+    uint32_t texture = 0;                     // +0x14 "Texture"
+    float wrap = 1.0f;                        // +0x18 "Wrap"
+    uint8_t color[4] = {0xFF, 0xFF, 0xFF, 0xFF}; // +0x1C "color" (RGBA)
+    uint32_t blendMode = 2;                   // +0x20 "blendmode" index (Opaque, ?, Blend, Additive, Subtractive)
+    uint32_t bones[2] = {};                   // +0x24 "Bone1", "Bone2"
+    ape::Vec3 offsets[2] = {};                // +0x30 "Offset1", "Offset2"
+    ape::Vec3 pivots[2] = {};                 // +0x50 "Pivot1", "Pivot2"
+    ape::Vec3 hints[2] = {};                  // +0x70 "Hint1", "Hint2"
+    float alphaSpeed = 75.0f;                 // +0x90 "AlphaSpeed"
+    float field_94 = -1.0f;                   // +0x94 attribute 0xC1C61801
+    float fadeTime = 0.05f;                   // +0x98 "FadeTime"
+    float frameRate = -1.0f;                  // +0x9C "FrameRate"
+    bool objectSpace = false;                 // +0xA0 "ObjSpace"
+    // +0xA1 attribute 0xCD7B5B32: detach when the object turns invisible
+    // (the parser warns about endless trails without it).
+    bool autoDetach = false;
+    bool field_A2 = false;                    // +0xA2 attribute 0x50D7CE24
+    int32_t field_A4 = 1;                     // +0xA4 attribute 0x31781726
+};
+
 // Delayed copies.
 struct FxDelayDesc : FxEffectDesc {
     ape::world::ApeObj* source = nullptr;   // +0x0C object the copies are made of (needs the same skeleton)
