@@ -485,23 +485,36 @@ public:
     // forced states (stunned, knocked down, dead...) (0x00032A78).
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
 
+    // Slot 5: shrink timer (scale), timers, facing (a watched entity, the
+    // target or straight ahead), taunts and the player-down reaction, a
+    // target check, and the claim of a surround record around the player
+    // (giving up and raising the alarm after 8 s without one); then the
+    // base update (0x0002F9C0).
+    void Update(float dt) override;
+    // Claims the best free surround record around the player (part of Update).
+    void ClaimSurroundRecord(float dt);
+
     Entity* followEntity = nullptr;   // +0x138 entity a script told the enemy to follow
-    uint32_t field_13C = 0;           // +0x13C cleared when the call for help ends
+    Entity* faceEntity = nullptr;     // +0x13C entity the enemy keeps facing (cleared when the call for help ends)
     float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
     uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
+    float lastDt = 0.0f;              // +0x18C frame time of the last update
+    float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
     // last patrol interaction).
     float patrolInteractionTime = 0.0f;
-    uint32_t field_1B8 = 0;           // +0x1B8
+    float field_1B8 = 0.0f;           // +0x1B8 time engaged without a surround record
     ape::Vec3 field_1BC{};            // +0x1BC
-    float field_1A8 = 0.0f;           // +0x1A8 NOTE: slot 46 reports it being positive
+    // +0x1A8 shrink time left (AI.ShrinkTime when shrunk): the scale eases
+    // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
+    float shrinkTimer = 0.0f;
     uint32_t field_1C8 = 0;           // +0x1C8
     uint8_t enemyFlagsA = 0;          // +0x1D0
     uint8_t enemyFlagsB = 0;          // +0x1D1

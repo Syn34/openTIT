@@ -673,7 +673,7 @@ void CritterAI::UpdateState(float dt)
     }
     case kState_Charge:
         if (target)
-            SetHomePosition(claimSlot ? claimSlot->position : target->Position());
+            SetHomePosition(claimSlot ? claimSlot->lastGoodPoint : target->Position());
         break;
     case kState_Wait:
         faceTowards(poiPosition);
@@ -990,7 +990,7 @@ void CritterAI::EnterState()
     };
     auto releaseClaim = [this]() {
         if (claimSlot) {
-            claimSlot->owner = nullptr;
+            claimSlot->controller = nullptr;
             claimSlot = nullptr;
         }
     };

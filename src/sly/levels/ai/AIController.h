@@ -42,6 +42,24 @@ using entity::EntityComponent;
 // Navigation agent of a controller (NavPower; opaque here).
 struct NavAgent;
 
+class AIController;
+
+// A place around the player an enemy can claim (the AI manager keeps eight,
+// 0x40 bytes each): the spot `radius` along `direction` from the player's
+// last position, snapped to the nav mesh and checked for sight and screen.
+// Standard enemies claim the best one in reach (EnemyAI::Update fills in
+// controller and radius while testing a record).
+struct AISurroundRecord {
+    AIController* controller = nullptr;            // +0x00 enemy holding (or testing) the record
+    ape::Vec3 lastGoodPoint{};                     // +0x10 last nav point that was seen and on screen
+    ape::Vec3 direction{};                         // +0x20
+    float radius = 0.0f;                           // +0x30
+    float goodTime = 0.0f;                         // +0x34 seconds, 0..2: up while good, down otherwise
+    bool inRange = false;                          // +0x38 the nav point is near the spot
+    bool onScreen = false;                         // +0x39 the nav point is inside the main view
+    bool visible = false;                          // +0x3A the target can be seen from the nav point
+};
+
 class AIController : public entity::EntityListener {
 public:
     // Controller flags (+0x130).
@@ -384,15 +402,8 @@ public:
     Entity* target = nullptr;                    // +0x100
     ape::Vec3 targetDir{};                       // +0x110
     float targetDist = 0.0f;                     // +0x120
-    // +0x124 attack slot this controller claimed (its first word points back
-    // at the controller and is cleared on disengage; the place to stand is at
-    // +0x10). NOTE: what owns the slots is not known.
-    struct ClaimSlot {
-        AIController* owner;
-        uint32_t field_04[3];
-        ape::Vec3 position;      // +0x10
-    };
-    ClaimSlot* claimSlot = nullptr;
+    // +0x124 surround record of the AI manager this controller claimed.
+    AISurroundRecord* claimSlot = nullptr;
     int32_t bodyMotion = 0;                      // +0x12C motion type of the body when attached
     uint8_t flags0 = 0;                          // +0x130 Flags0
     uint8_t flags1 = 0;                          // +0x131 Flags1
@@ -516,20 +527,8 @@ public:
     Entity* PickTarget(const AIController* controller) const;
 
     // Eight records at +0x50, one per compass direction around the player
-    // (Init points `direction` 45 degrees apart). Each watches the spot
-    // `radius` along its direction from the last player position for the
-    // controller that uses it. NOTE: the code that fills `controller` and
-    // `radius` is not found yet.
-    struct Record50 {
-        AIController* controller = nullptr;            // +0x00
-        ape::Vec3 lastGoodPoint{};                     // +0x10 last nav point that was seen and on screen
-        ape::Vec3 direction{};                         // +0x20
-        float radius = 0.0f;                           // +0x30
-        float goodTime = 0.0f;                         // +0x34 seconds, 0..2: up while good, down otherwise
-        bool inRange = false;                          // +0x38 the nav point is near the spot
-        bool onScreen = false;                         // +0x39 the nav point is inside the main view
-        bool visible = false;                          // +0x3A the target can be seen from the nav point
-    };
+    // (Init points `direction` 45 degrees apart); see AISurroundRecord.
+    using Record50 = AISurroundRecord;
     static constexpr int kRecord50Count = 8;
 
     int32_t controllerCount = 0;                       // +0x00
@@ -559,14 +558,14 @@ public:
     AIPriorityTargets priorityTargets;                 // +0x14 / +0xE74
     AISighting* sightings[kMaxSightings] = {};         // +0xE94 in use first, then free
     AISighting sightingPool[kMaxSightings];            // +0xEE0
+    // One surround record's update (0x000182C0).
+    void UpdateRecord50(Record50& record, float dt);
 private:
     void ResetSightings();
     // Places the allies around the player and hands them targets (part of Tick).
     void AssignAllies(Entity* player);
     // Pairs every updated controller with its nearest updated neighbour.
     void PairPartners();
-    // One surround record's update (0x000182C0).
-    void UpdateRecord50(Record50& record, float dt);
 };
 
 // The level's AI manager (null between levels).
