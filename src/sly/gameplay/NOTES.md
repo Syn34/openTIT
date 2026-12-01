@@ -142,3 +142,28 @@
   0x002FEFB4. The head target entities (+0x3B8) are of an unidentified class (transform at
   +0x160, active bit +0x1BC); `DragonHeadTargetSet` is a hook. `DragonBossDef` models only
   the phase list (+0x130).
+
+## agent2: penguin minigames, QTE commands (pass 8)
+* `PenguinDodge.cpp`: the dodge game complete (constructor, reset, slot 21, round start/end,
+  montage frame (slot 28), message handler (slot 34), stick input, penguin throwing and the
+  thrown penguins' jump/flights 0x003FF920/0x003FFFF0/0x004003A0/0x00400728) plus the penguin
+  base OnMessage 0x003F63D8. NOTE: 0x003F63D8, 0x003FF920 and 0x003FFFF0 lie below 0x00400000;
+  they were ported with the dodge game. `GoalHooks::CreateMinigame` builds the dodge game;
+  the other games' constructors exist but are not wired (their per-frame logic is missing).
+* The dodge goal's attribute table was off by one for words 13-16 (fixed in GoalMinigames.cpp:
+  0x543CAC2D is word 14 ... 0x1B6E6190 word 17 = lives). The punch/whack tables were not
+  re-checked against their Create functions.
+* `PenguinRounds.cpp`: shared set-up helpers (`PenguinMinigame::TakeOverPlayer/OpenCamera/
+  CloseCamera/GivePlayerBack/OpenHud/FindLifePopup`, inlined on the console), punch
+  (ctor, reset, slot 21, slots 23/24), sumo (reset, record set-up 0x00413290, slots 21/23/24/33),
+  whack (ctor, reset, slots 21/23/24), slingshot (slots 21/23, band release 0x0040DA8C),
+  montage slot 21. Still open: every game's message handler (slot 34) and montage frame
+  (slot 28), the punch/slingshot/whack/sumo record logic (spline driven), slingshot reset
+  (needs 0x0040DBA0), sumo/slingshot constructors (the sumo record's defaults), montage reset
+  0x0041F2C4 and OnMessage 0x00420148.
+* 0x0036EA80 (filed as HudPowMeter::SetLevel) is really HudPopup's "set variant" (+0xB4 and
+  script state 0x02B81827 + n are HudPopup's); `penguin::SetPopupVariant` repeats it for popups.
+* `SequenceQte.cpp`: SeqArcQteCommand (camera freed until the character faces the view) and
+  SeqActorQteCommand (button mash scrubbing actor clips with root motion); the script command
+  now passes its actor records. 0x0027C98C (control component byte +0x58) is not modelled.
+  Paris chase QTE (0x004360CC..) needs Havok phantoms; not ported.

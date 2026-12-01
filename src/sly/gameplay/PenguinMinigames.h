@@ -156,7 +156,25 @@ public:
 // arrays (+0x8C, +0xA0). NOTE: element types unknown.
 class PenguinSumoRecord : public MinigameActorRecord {
 public:
+    // Definition of the sumo penguin.
+    static constexpr uint32_t kDef = 0x6D063C90u;
+
     ~PenguinSumoRecord() override;
+    // 0x00413290: takes the game's configuration words 0-8, spawns the
+    // penguin on its start point and measures its distance to the middle
+    // between that point and the player's.
+    void Init(const void* config, class PenguinSumoMinigame* owner);
+    // The point the penguin starts on (configuration word 1).
+    uint32_t StartPoint() const { return configCopy[1]; }
+
+    uint32_t configCopy[9] = {};   // +0x08 the game's configuration words 0-8
+    class PenguinSumoMinigame* game = nullptr;   // +0x4C
+    uint32_t field_50 = 0;         // +0x50
+    uint32_t field_5C = 0;         // +0x5C
+    uint32_t field_60 = 0;         // +0x60
+    uint32_t field_64 = 0;         // +0x64
+    uint32_t field_68 = 0;         // +0x68
+    float ringRadius = 0.0f;       // +0x6C horizontal distance to the ring's middle
 
     void* listA = nullptr;   // +0x8C ApeTArray storage
     void* listB = nullptr;   // +0xA0 ApeTArray storage

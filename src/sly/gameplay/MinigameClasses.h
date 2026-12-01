@@ -17,8 +17,10 @@
 #include <vector>
 
 namespace ape { class ApeGuiFile; }
+namespace ape::world { class ApeObj; }
 
 namespace sly {
+class SpawnGroup;
 namespace camera { class FixedCameraMode; }
 namespace hud { class HudObject; }
 namespace gameplay {
@@ -125,7 +127,10 @@ public:
     ape::ApeTArray<void*> field_E8;    // +0xE8
 };
 
-// The penguin montage (vtable 0x00B20C30, constructor 0x0041F1FC).
+class PenguinMinigame;
+
+// The penguin montage (vtable 0x00B20C30, constructor 0x0041F1FC): runs
+// rounds of the penguin games one after another.
 class PenguinMontageMinigame : public Minigame {
 public:
     // The montage's description; it starts with the director script name.
@@ -138,15 +143,27 @@ public:
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
     void SetHudHidden(bool hidden) override;
+    // Slot 21 (0x0041FB9C): gives the player back, ends and deletes every
+    // round's games and brings the second health meter back.
+    void Slot21() override;
+
+    // One round (0x34 bytes): its candidate entries and the games built for it.
+    struct Round {
+        ape::ApeTArray<uint32_t> entries;          // +0x00 NOTE: element type not decoded
+        ape::ApeTArray<PenguinMinigame*> games;    // +0x14
+    };
+
     const Desc* desc = nullptr;        // +0x38
     uint32_t field_3C = 0;             // +0x3C
     bool field_40 = false;             // +0x40 top bit of a flag word
     uint8_t field_41 = 0;              // +0x41
     uint8_t field_42 = 0;              // +0x42
     uint32_t field_44 = 0;             // +0x44
-    ape::ApeTArray<void*> field_48;    // +0x48
-    uint32_t field_60 = 0;             // +0x60
-    uint32_t field_64 = 0;             // +0x64
+    ape::ApeTArray<Round*> rounds;     // +0x48
+    hud::HudObject* lifePopup = nullptr;   // +0x5C
+    PenguinMinigame* current = nullptr;    // +0x60 game being played (owned by its round)
+    // +0x64: a game the montage owns. NOTE: when it is built is not known.
+    PenguinMinigame* field_64 = nullptr;
     uint32_t field_70 = 0;             // +0x70
 };
 
@@ -194,6 +211,25 @@ public:
     virtual void Slot33();
     // Slot 34: the game's own handling of a state machine message.
     virtual bool HandleGameMessage(const Message& message);
+
+    // -- shared set-up (inlined into every game on the console) --
+    // The player is taken over: outside the montage it plays itself
+    // (`standIn` becomes the player), inside a copy of its definition is
+    // spawned under `placementName`. Both lose targeting and physics and
+    // stay active; the player is referenced until GivePlayerBack.
+    void TakeOverPlayer(entity::Entity*& standIn, const char* placementName);
+    // Pushes a fixed camera mode looking through `cameraName`.
+    void OpenCamera(uint32_t cameraName, float fov, float blend);
+    // Removes and deletes the camera mode.
+    void CloseCamera();
+    // The player gets targeting, physics and control back (and, outside
+    // the montage, is moved to the point `returnPoint` keeping its facing).
+    void GivePlayerBack(uint32_t returnPoint);
+    // The "GettingStronger" HUD file, loaded.
+    static ape::ApeGuiFile* OpenHud();
+    // The popup counting hits for `lives` lives (null if missing; keeps
+    // `current` when the element does not exist at all).
+    static hud::HudObject* FindLifePopup(int32_t lives, hud::HudObject* current);
 
     // +0x35: the game runs inside the penguin montage (it then plays with a
     // stand-in of the player and leaves the meter alone).
@@ -308,9 +344,28 @@ public:
     bool placePending = false;         // +0xF8 the stand-in still has to be placed
 };
 
-// Penguin punch (vtable 0x00B209A0, constructor 0x0040773C).
+// Configuration of the punch game (goal configuration words 0-12).
+struct PenguinPunchConfig {
+    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
+    uint32_t penguinPoint = 0;         // +0x04 XML 0xAE38532C (the penguins' point)
+    uint32_t field_08 = 0;             // +0x08 XML 0xBB68E539
+    uint32_t cameraName = 0;           // +0x0C
+    float cameraFov = 0.0f;            // +0x10 (-1: the camera's own)
+    float cameraBlend = 0.0f;          // +0x14
+    float field_18 = 0.0f;             // +0x18 XML 0x33BEF09B
+    float field_1C = 0.0f;             // +0x1C XML 0xFEC0361E
+    int32_t field_20 = 0;              // +0x20 XML 0x543CAC2D
+    int32_t field_24 = 0;              // +0x24 XML 0xF2813FD9
+    int32_t field_28 = 0;              // +0x28 XML 0x89EBE64D
+    int32_t lives = 3;                 // +0x2C XML 0x1B6E6190
+    uint32_t scriptName = 0;           // +0x30 director script
+};
+
+// Penguin punch (vtable 0x00B209A0, constructor 0x0040773C, 0xF4 bytes).
 class PenguinPunchMinigame : public PenguinMinigame {
 public:
+    // 0x0040773C. `config` is the goal's configuration (MinigameConfig words).
+    PenguinPunchMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinPunchMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
@@ -319,8 +374,31 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
-    ape::ApeTArray<void*> field_64;    // +0x64
-    uint8_t flags[4] = {};             // +0xE4
+    // Slot 20 (0x004078C8) / slot 21 (0x00408338): as the dodge game's.
+    void Reset() override;
+    void Slot21() override;
+    void Slot23() override;   // 0x0040A8E0
+    void Slot24() override;   // 0x0040AA70
+    // Callback list entry removed by slot 24 (0x0040AB94, empty).
+    static void FrameCallback(void* owner, void* context);
+    PenguinPunchConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
+    bool goalFailed = false;           // +0x5C bit 31
+    bool countdownDone = false;        // +0x5D
+    float countdown = 0.0f;            // +0x60 delay before the game starts
+    ape::ApeTArray<PenguinPunchRecord*> penguins;   // +0x64
+    ape::Matrix34 standInStart{};      // +0x80
+    ape::ApeGuiFile* gui = nullptr;    // +0xC0 "GettingStronger" HUD
+    uint32_t field_C4 = 0;             // +0xC4
+    uint32_t field_C8 = 0;             // +0xC8
+    float field_D0 = 2.0f;             // +0xD0
+    uint32_t field_D4 = 0;             // +0xD4
+    uint32_t field_D8 = 0;             // +0xD8
+    entity::Entity* standIn = nullptr; // +0xDC the player, or the montage's copy of it
+    uint8_t flags[4] = {};             // +0xE4 [3]: progress milestone (cleared by slot 23)
+    bool field_E8 = false;             // +0xE8
+    hud::HudObject* lifePopup = nullptr;   // +0xEC
+    bool field_F0 = false;             // +0xF0
+    bool placePending = false;         // +0xF1 the stand-in still has to be placed
 };
 
 // Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244): owns two
@@ -333,9 +411,34 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
-    ape::ApeTArray<void*> field_A4;    // +0xA4
+    // Slot 21 (0x00410300): gives the player back, shows the level's
+    // slingshot props again and lets the band go slack.
+    void Slot21() override;
+    void Slot23() override;   // 0x00412D50
+
+    // The slingshot's band (+0xC0): the slingshot entity, whose band bone
+    // is pulled back by `pull`.
+    struct Band {
+        entity::Entity* entity = nullptr;   // +0x00
+        uint32_t field_04 = 0;              // +0x04
+        uint32_t field_08 = 0;              // +0x08
+        bool field_0C = false;              // +0x0C
+        uint32_t field_10 = 0;              // +0x10
+        float pull = 0.0f;                  // +0x14
+        // 0x0040DA8C: the band bone goes back to its rest offset and the
+        // slingshot is let go.
+        void Release();
+    };
+
+    entity::Entity* standIn = nullptr; // +0x5C the player, or the montage's copy of it
+    bool field_68 = false;             // +0x68
+    ape::ApeGuiFile* gui = nullptr;    // +0x6C "GettingStronger" HUD
+    uint32_t field_70 = 0;             // +0x70
+    ape::ApeTArray<PenguinSlingshotRecord*> penguins;   // +0xA4
+    Band band;                         // +0xC0
     WorldObject* spawned[2] = {};      // +0x14C
     uint8_t flags[4] = {};             // +0x1DC
+    hud::HudObject* lifePopup = nullptr;   // +0x1E0
 };
 
 // Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4): the penguin's
@@ -354,15 +457,61 @@ public:
     // Slot 22: more than two seconds into the round with the round flag set.
     // NOTE: the meaning of the timer and flag (both reset by slot 23) is a guess.
     bool Slot22() override;
+    // Slot 20 (0x00417238): takes over the player, opens the camera, finds
+    // the arena and sets up the penguin.
+    void Reset() override;
+    // Slot 21 (0x00417AF8): gives the player back (the stands and the meter
+    // are left alone, unlike the base).
+    void Slot21() override;
+    void Slot23() override;   // 0x00419CB8
+    void Slot24() override;   // 0x00419F30
+    // Slot 33 (0x0041A0B0): after the game, the stand-in and the penguin
+    // are shown again (or, during a cutscene, the penguin goes back to its
+    // start point and both are hidden).
+    void Slot33() override;
+    static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
+    // Goal configuration words 0-16 (only the camera words are named).
+    struct Config {
+        uint32_t words0to4[5] = {};    // +0x00
+        uint32_t cameraName = 0;       // +0x14
+        float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
+        float cameraBlend = 0.0f;      // +0x1C
+        uint32_t words8to16[9] = {};   // +0x20
+    };
+    Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
+    entity::Entity* standIn = nullptr; // +0x5C
+    bool goalFailed = false;           // +0x60 bit 31
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64
+    ape::world::ApeObj* arena = nullptr;   // +0x68 instance named by configuration word 4
     PenguinSumoRecord penguin;         // +0x6C
+    bool field_1A0 = false;            // +0x1A0
+    uint32_t field_1A4 = 0;            // +0x1A4
     uint8_t flags[3] = {};             // +0x1A8
     float roundTime = 0.0f;            // +0x1AC
     uint8_t roundFlag = 0;             // +0x1B0
+    bool placePending = false;         // +0x1B1
 };
 
-// Whack-a-penguin (vtable 0x00B20B98, constructor 0x0041BB54).
+// Configuration of the whack-a-penguin game (goal configuration words
+// 0-16; names from the goal's attribute table where known).
+struct WhackPenguinConfig {
+    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
+    uint32_t words1to5[5] = {};        // +0x04 XML 0x60DE0653, 0x987C585E, 0x9AE17203, 0x7D754C8B, 0x12380FB5
+    uint32_t cameraName = 0;           // +0x18
+    float cameraFov = 0.0f;            // +0x1C (-1: the camera's own)
+    float cameraBlend = 0.0f;          // +0x20
+    float floats9to12[4] = {};         // +0x24
+    int32_t ints13to14[2] = {};        // +0x34
+    int32_t lives = 3;                 // +0x3C XML 0x1B6E6190
+    uint32_t scriptName = 0;           // +0x40 director script (not read from the XML)
+};
+
+// Whack-a-penguin (vtable 0x00B20B98, constructor 0x0041BB54, 0x1F8 bytes).
 class WhackPenguinMinigame : public PenguinMinigame {
 public:
+    // 0x0041BB54. `config` is the goal's configuration (MinigameConfig words).
+    WhackPenguinMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~WhackPenguinMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
@@ -371,8 +520,39 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
-    ape::ApeTArray<void*> field_68;    // +0x68
-    uint8_t flags[4] = {};             // +0x1E0
+    // Slot 20 (0x0041BE68): takes over the player, starts the targets'
+    // spawn group, opens the camera and reads the four hole points.
+    void Reset() override;
+    // Slot 21 (0x0041CA68): stops the targets' spawn group and gives the
+    // player back.
+    void Slot21() override;
+    void Slot23() override;   // 0x0041EF90
+    void Slot24() override;   // 0x0041F0C0
+    static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty
+    WhackPenguinConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
+    SpawnGroup* targets = nullptr;     // +0x5C spawn group of the penguins to whack
+    bool goalFailed = false;           // +0x60 bit 31
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64
+    ape::ApeTArray<WhackPenguinRecord*> penguins;   // +0x68
+    // +0x80..+0x1BC: five transforms (identity at start); the first four
+    // are the points named by configuration words 1-4. NOTE: the fifth is
+    // not set by the ported code.
+    ape::Matrix34 transforms[5];
+    ape::ApeGuiFile* gui = nullptr;    // +0x1C0 "GettingStronger" HUD
+    uint32_t field_1C4 = 0;            // +0x1C4
+    uint32_t field_1C8 = 0;            // +0x1C8
+    uint32_t field_1CC = 0;            // +0x1CC
+    uint32_t field_1D0 = 0;            // +0x1D0
+    entity::Entity* standIn = nullptr; // +0x1D4
+    bool field_1D8 = false;            // +0x1D8
+    int32_t field_1DC = -1;            // +0x1DC
+    uint8_t flags[4] = {};             // +0x1E0 [3]: cleared by slot 23
+    bool field_1E4 = false;            // +0x1E4
+    uint32_t field_1E8 = 0;            // +0x1E8
+    bool field_1EC = false;            // +0x1EC
+    hud::HudObject* lifePopup = nullptr;   // +0x1F0
+    bool placePending = false;         // +0x1F4
 };
 
 } // namespace gameplay
