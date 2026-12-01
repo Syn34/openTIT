@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ape/memory/ApeTArray.h"
+#include "sly/entity/ActorEntities.h"
 #include "sly/entity/Entity.h"
 
 #include <cstdint>
@@ -158,15 +159,26 @@ struct MegaKnightCameraDef {
     float easeTime = 0.0f;      // +0x34 used when no ease time is given
 };
 
-// The mega knight's definition (only what the destructor touches).
-class MegaKnightDef : public entity::EntityDef {
+// The mega knight's definition (vtable 0x00B1DA78, 0x170 bytes; element
+// 0xB266AD6C): an actor definition with the fight's cameras (<Camera>
+// children 0x6155B001), behaviour lists (0x88B4A252) and stamp sets
+// (0xD9ABF25D).
+class MegaKnightDef : public entity::ActorDef {
 public:
+    explicit MegaKnightDef(const entity::ActorDefDesc& desc) : ActorDef(desc) {}
     ~MegaKnightDef() override;                      // 0x00303A4C / 0x00303CEC
+    // 0x0030743C: reads the cameras, behaviours and stamp sets.
+    void LoadLists(XmlElement* element);
+    // TODO(0x003072A8 MegaKnightDef::Spawn): needs the boss constructor 0x00305A44.
     // Fight cameras (named; MegaKnight::SetCamera).
-    ape::ApeTArray<MegaKnightCameraDef*> cameras;   // +0x130
-    ape::ApeTArray<MegaKnightBehavior*> behaviors;  // +0x144
-    ape::ApeTArray<MegaKnightStampSet*> stampSets;  // +0x158
+    ape::ApeTArray<MegaKnightCameraDef*> cameras{0x10};   // +0x130
+    ape::ApeTArray<MegaKnightBehavior*> behaviors{0x10};  // +0x144
+    ape::ApeTArray<MegaKnightStampSet*> stampSets;        // +0x158
 };
+
+// Loader of the definition element (0x00307A78).
+entity::EntityDef* CreateMegaKnightDef(XmlElement* root, XmlElement* elem, const entity::EntityDefDesc& loader,
+                                       const entity::EntityDef* parent);
 
 } // namespace gameplay
 } // namespace sly

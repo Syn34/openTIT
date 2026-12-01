@@ -10,6 +10,8 @@
 #include "ape/input/ApeInputDevice.h"
 #include "ape/world/ApeRegions.h"
 #include "agl/AglParticleProps.h"
+#include "agl/AglRenderTarget.h"
+#include "agl/AglPostProc.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeRenderNode.h"
 #include "ape/world/ApeInstances.h"
@@ -999,6 +1001,328 @@ ApeAnimScriptMoveObjectCommand::ApeAnimScriptMoveObjectCommand(xml::XmlElement* 
 ApeAnimScriptCommand* ApeAnimScriptMoveObjectCommand::Create(xml::XmlElement* element) const
 {
     return new ApeAnimScriptMoveObjectCommand(element);
+}
+
+// ---------------------------------------------------------------------------
+// SetPostProc
+
+namespace {
+
+// Blend factor names of "SrcBlend" / "DestBlend" (GL enums); unknown names
+// give 0 (Zero).
+uint32_t ParseBlendFactor(const char* name)
+{
+    static const struct {
+        const char* name;
+        uint32_t factor;
+    } kFactors[] = {
+        {"SrcColor", 0x300}, {"DestColor", 0x306}, {"SrcAlpha", 0x302}, {"DestAlpha", 0x304},
+        {"InvDestColor", 0x307}, {"InvSrcColor", 0x301}, {"InvSrcAlpha", 0x303}, {"InvDestAlpha", 0x305},
+        {"One", 1}, {"Zero", 0},
+    };
+    for (const auto& entry : kFactors) {
+        if (StrICmp(name, entry.name) == 0)
+            return entry.factor;
+    }
+    return 0;
+}
+
+// A number attribute that may instead name a variable: the variable's name
+// hash is kept when the number is missing (still `unset`).
+void ReadNumberOrVar(xml::XmlElement* element, const char* name, float* value, uint32_t* var, float unset)
+{
+    element->GetFloat(HashNameNoCase(name), value, unset);
+    if (*value == unset)
+        *var = HashNameNoCase(element->GetString(name));
+}
+
+} // namespace
+
+// @func 0x004B9CD8 ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand
+ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand() = default;
+
+// @func 0x004CCF28 ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand(xml)
+ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand(xml::XmlElement* element)
+{
+    m_object = ReadObjectOperand(element);
+    if (const char* type = element->GetString("FxType")) {
+        static const struct {
+            const char* name;
+            FxType type;
+        } kTypes[] = {
+            {"Bloom", kFx_Bloom}, {"DoF", kFx_DoF}, {"Blur", kFx_Blur}, {"Desaturation", kFx_Desaturation},
+            {"RadialBlur", kFx_RadialBlur}, {"ScreenWarp", kFx_ScreenWarp},
+        };
+        for (const auto& entry : kTypes) {
+            if (StrICmp(type, entry.name) == 0) {
+                m_fxType = entry.type;
+                break;
+            }
+        }
+    }
+    element->GetBool(AnimHash("enable"), &m_enable, true);
+    element->GetInt(AnimHash("numberOfPasses"), &m_passes, 7);
+    ReadNumberOrVar(element, "intensity", &m_intensity, &m_intensityVar, -1.0f);
+    const char* const tintNames[4] = {"tintR", "tintG", "tintB", "tintA"};
+    for (int i = 0; i < 4; ++i)
+        ReadNumberOrVar(element, tintNames[i], &m_tint[i], &m_tintVar[i], -1.0f);
+    // NOTE: the colours' defaults are uninitialised stack data on the console.
+    const xml::Color8 noColor = m_tintColor;
+    element->GetColor(AnimHash("tint"), &m_tintColor, &noColor);
+    const char* const thresholdNames[3] = {"thresholdR", "thresholdG", "thresholdB"};
+    for (int i = 0; i < 3; ++i)
+        ReadNumberOrVar(element, thresholdNames[i], &m_threshold[i], &m_thresholdVar[i], -1.0f);
+    const xml::Color8 noThreshold = m_thresholdColor;
+    element->GetColor(AnimHash("threshold"), &m_thresholdColor, &noThreshold);
+    ReadNumberOrVar(element, "startingDistance", &m_startingDistance, &m_startingDistanceVar, -1.0f);
+    element->GetInt(AnimHash("times"), &m_times, 0xFF);
+    if (m_times == 0xFF)
+        m_timesVar = HashNameNoCase(element->GetString("times"));
+    ReadNumberOrVar(element, "alphaStart", &m_alphaStart, &m_alphaStartVar, -1.0f);
+    ReadNumberOrVar(element, "UVIncrement", &m_uvIncrement, &m_uvIncrementVar, 0.0f);
+    element->GetInt(AnimHash("gridDimX"), &m_gridDim[0], 0);
+    element->GetInt(AnimHash("gridDimY"), &m_gridDim[1], 0);
+    // NOTE: the console reads amplitudeY into the X amplitude as well, so
+    // the Y amplitude is never set from the script.
+    ReadNumberOrVar(element, "amplitudeX", &m_amplitude[0], &m_amplitudeVar[0], -1.0f);
+    ReadNumberOrVar(element, "amplitudeY", &m_amplitude[0], &m_amplitudeVar[1], -1.0f);
+    ReadNumberOrVar(element, "frequencyX", &m_frequency[0], &m_frequencyVar[0], -1.0f);
+    ReadNumberOrVar(element, "frequencyY", &m_frequency[1], &m_frequencyVar[1], -1.0f);
+    // NOTE: the default is the engine colour at 0x01164CA8, assumed white.
+    const xml::Color8 white = {0xFF, 0xFF, 0xFF, 0xFF};
+    element->GetColor(0x911282D5u, &m_color, &white);
+    element->GetBool(0xBB15F792u, &m_flagB8, false);
+    if (const char* src = element->GetString("SrcBlend"))
+        m_srcBlend = ParseBlendFactor(src);
+    if (const char* dst = element->GetString("DestBlend"))
+        m_dstBlend = ParseBlendFactor(dst);
+    if (const char* type = element->GetString("Type")) {
+        if (StrICmp(type, "monochrome") == 0)
+            m_desatType = 0;
+        else if (StrICmp(type, "negative") == 0)
+            m_desatType = 1;
+        else if (StrICmp(type, "solid") == 0)
+            m_desatType = 2;
+    }
+    if (const char* mode = element->GetString("blendMode")) {
+        // The named modes also pick their blend factors.
+        if (StrICmp(mode, "blend") == 0) {
+            m_blendMode = 2;
+            m_srcBlend = 0x302;
+            m_dstBlend = 0x303;
+        } else if (StrICmp(mode, "opaque") == 0) {
+            m_blendMode = 0;
+            m_srcBlend = 1;
+            m_dstBlend = 0;
+        } else if (StrICmp(mode, "additive") == 0) {
+            m_blendMode = 3;
+            m_srcBlend = 1;
+            m_dstBlend = 1;
+        } else if (StrICmp(mode, "subtractive") == 0) {
+            m_blendMode = 4;
+        }
+    }
+}
+
+// @func 0x004CDC94 ApeAnimScriptSetPostProcCommand::Create
+ApeAnimScriptCommand* ApeAnimScriptSetPostProcCommand::Create(xml::XmlElement* element) const
+{
+    return new ApeAnimScriptSetPostProcCommand(element);
+}
+
+float ApeAnimScriptSetPostProcCommand::Resolve(ApeAnimScriptInstance* instance, uint32_t var, float& value) const
+{
+    if (var != 0) {
+        ApeAnimScriptVar* v = instance->FindVar(var);
+        if (v && v->GetType() == AnimScriptVarType::TimeFunction)
+            value = v->GetFloat();
+    }
+    return value;
+}
+
+// @func 0x004CEF20 ApeAnimScriptSetPostProcCommand::Execute
+void ApeAnimScriptSetPostProcCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    agl::AglRenderTarget* view = g_objectHooks.postProcView;
+    if (!view || !view->postProc)
+        return;   // NOTE: the console's view always exists
+    switch (m_fxType) {
+    case kFx_ScreenWarp:
+        ApplyScreenWarp(instance);
+        return;
+    case kFx_Desaturation:
+        ApplyDesaturation(instance);
+        return;
+    case kFx_RadialBlur:
+        ApplyRadialBlur(instance);
+        return;
+    case kFx_Bloom:
+        ApplyBloom(instance);
+        return;
+    default:
+        break;
+    }
+    if (m_fxType == kFx_Blur) {
+        auto* blur = static_cast<agl::AglBlurBase*>(view->postProc->effects[agl::AglPostProcChain::kBlur]);
+        const float intensity = Resolve(instance, m_intensityVar, m_intensity);
+        if (intensity != -1.0f)
+            blur->amount = std::min(std::max(intensity, 0.0f), 1.0f);
+        if (m_passes != 7)
+            blur->quality = uint8_t(std::min(std::max(m_passes & 0xFF, 1), 5));
+        blur->SetEnabled(m_enable);
+    } else if (m_fxType == kFx_DoF) {
+        auto* dof = static_cast<agl::AglDofBase*>(view->postProc->effects[agl::AglPostProcChain::kDoF]);
+        if (m_passes != 7)
+            dof->quality = uint8_t(std::min(std::max(m_passes & 0xFF, 1), 4));
+        const float distance = Resolve(instance, m_startingDistanceVar, m_startingDistance);
+        if (distance != -1.0f)
+            dof->focusDistance = distance;
+        dof->SetEnabled(m_enable);
+    }
+}
+
+// @func 0x004CEB10 ApeAnimScriptSetPostProcCommand::ApplyBloom
+void ApeAnimScriptSetPostProcCommand::ApplyBloom(ApeAnimScriptInstance* instance)
+{
+    auto* bloom = static_cast<agl::AglBloomBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kBloom]);
+    if (m_passes != 7)
+        bloom->passes = uint8_t(m_passes);
+    Resolve(instance, m_intensityVar, m_intensity);
+    for (int i = 0; i < 3; ++i)
+        Resolve(instance, m_thresholdVar[i], m_threshold[i]);
+    if (m_intensity != -1.0f)
+        bloom->intensity = m_intensity;
+
+    // The threshold: the "threshold" colour when it is not black, else the
+    // channels given as numbers (over the engine default colour, NOTE:
+    // assumed white).
+    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    bool setThreshold = false;
+    if (m_thresholdColor.r || m_thresholdColor.g || m_thresholdColor.b) {
+        rgb[0] = m_thresholdColor.r;
+        rgb[1] = m_thresholdColor.g;
+        rgb[2] = m_thresholdColor.b;
+        setThreshold = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_threshold[i] != -1.0f) {
+                rgb[i] = uint8_t(int(m_threshold[i] * 255.0f));
+                setThreshold = true;
+            }
+        }
+    }
+    if (setThreshold) {
+        for (int i = 0; i < 3; ++i)
+            bloom->threshold[i] = float(rgb[i]) * (1.0f / 255.0f);
+    }
+    bloom->SetEnabled(m_enable);
+}
+// @func 0x004CE360 ApeAnimScriptSetPostProcCommand::ApplyRadialBlur
+void ApeAnimScriptSetPostProcCommand::ApplyRadialBlur(ApeAnimScriptInstance* instance)
+{
+    auto* blur = static_cast<agl::AglRadialBlurBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kRadialBlur]);
+    if (m_timesVar != 0) {
+        ApeAnimScriptVar* var = instance->FindVar(m_timesVar);
+        if (var && var->GetType() == AnimScriptVarType::TimeFunction)
+            m_times = int32_t(var->GetFloat());
+    }
+    Resolve(instance, m_uvIncrementVar, m_uvIncrement);
+    Resolve(instance, m_alphaStartVar, m_alphaStart);
+    if (m_times != 0xFF)
+        blur->times = uint8_t(m_times);
+    if (m_uvIncrement != 0.0f)
+        blur->uvIncrement = std::min(std::max(m_uvIncrement, 0.0f), 1.0f);
+    if (m_alphaStart != -1.0f)
+        blur->alphaStart = std::min(std::max(m_alphaStart, 0.0f), 1.0f);
+    blur->SetEnabled(m_enable);
+}
+
+// @func 0x004CE630 ApeAnimScriptSetPostProcCommand::ApplyDesaturation
+void ApeAnimScriptSetPostProcCommand::ApplyDesaturation(ApeAnimScriptInstance* instance)
+{
+    auto* desat = static_cast<agl::AglDesaturationBase*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kDesaturation]);
+    const float intensity = Resolve(instance, m_intensityVar, m_intensity);
+    if (intensity != -1.0f)
+        desat->amount = std::min(std::max(intensity, 0.0f), 1.0f);
+    if (m_desatType != 4)
+        desat->blendModeA = m_desatType;
+    if (m_blendMode != 4)
+        desat->blendModeB = uint32_t(m_blendMode);
+
+    // The tint: the "tint" colour when it is not black, else the channels
+    // given as numbers (on top of the engine default colour, 0x01164CA8,
+    // NOTE: assumed white).
+    for (int i = 0; i < 4; ++i)
+        Resolve(instance, m_tintVar[i], m_tint[i]);
+    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    bool setColor = false;
+    if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
+        rgb[0] = m_tintColor.r;
+        rgb[1] = m_tintColor.g;
+        rgb[2] = m_tintColor.b;
+        setColor = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_tint[i] != -1.0f) {
+                rgb[i] = uint8_t(int(m_tint[i] * 255.0f));
+                setColor = true;
+            }
+        }
+    }
+    if (setColor) {
+        for (int i = 0; i < 3; ++i)
+            desat->color[i] = float(rgb[i]);
+    }
+    desat->SetEnabled(m_enable);
+}
+// @func 0x004CDD30 ApeAnimScriptSetPostProcCommand::ApplyScreenWarp
+void ApeAnimScriptSetPostProcCommand::ApplyScreenWarp(ApeAnimScriptInstance* instance)
+{
+    auto* warp = static_cast<agl::AglScreenWarpEffect*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kScreenWarp]);
+    for (int i = 0; i < 4; ++i)
+        Resolve(instance, m_tintVar[i], m_tint[i]);
+    for (int i = 0; i < 2; ++i) {
+        Resolve(instance, m_amplitudeVar[i], m_amplitude[i]);
+        Resolve(instance, m_frequencyVar[i], m_frequency[i]);
+    }
+
+    // Tint as for the desaturation; the alpha only comes from the colour.
+    // NOTE: the default colour (0x01164CA8) is assumed white.
+    uint8_t rgba[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    bool setColor = false;
+    if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
+        rgba[0] = m_tintColor.r;
+        rgba[1] = m_tintColor.g;
+        rgba[2] = m_tintColor.b;
+        rgba[3] = m_tintColor.a;
+        setColor = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_tint[i] != -1.0f) {
+                rgba[i] = uint8_t(int(m_tint[i] * 255.0f));
+                setColor = true;
+            }
+        }
+    }
+    if (setColor) {
+        for (int i = 0; i < 4; ++i)
+            warp->color[i] = rgba[i];
+    }
+    if (m_gridDim[0] != 0 && m_gridDim[1] != 0)
+        warp->SetGridSize(uint8_t(m_gridDim[0]), uint8_t(m_gridDim[1]));
+    if (m_frequency[0] != -1.0f && m_frequency[1] != -1.0f) {
+        warp->strength[0] = m_frequency[0];
+        warp->strength[1] = m_frequency[1];
+    }
+    if (m_amplitude[0] != -1.0f && m_amplitude[1] != -1.0f) {
+        warp->amplitude[0] = m_amplitude[0];
+        warp->amplitude[1] = m_amplitude[1];
+    }
+    warp->SetEnabled(m_enable);
 }
 
 } // namespace ape

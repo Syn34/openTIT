@@ -2,6 +2,9 @@
 #include "sly/gameplay/Lasers.h"
 
 #include "agl/AglRenderTarget.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglResources.h"
+#include "agl/AglShaderClass.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
@@ -24,6 +27,7 @@
 #include "sly/tuning/LaserFieldTuning.h"
 
 #include <cfloat>
+#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -114,13 +118,10 @@ ape::world::ApeObj* FindPoint(uint32_t nameHash)
     return ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(nameHash);
 }
 
-// The world object an object script variable refers to. NOTE: the port's
-// script variables hold engine references, not scene objects; until the
-// two are unified there is none.
+// The world object an object script variable refers to.
 ape::world::ApeObj* ScriptVarObject(ape::ApeAnimScriptObjectVar* var)
 {
-    (void)var;
-    return nullptr;
+    return var ? var->GetSceneObject() : nullptr;
 }
 
 } // namespace
@@ -1084,13 +1085,70 @@ void LaserTestCharacter(LaserManager& manager, entity::Entity* character)
     (void)character;
 }
 
-// TODO(0x0039F840 LaserFieldColorMaterials)
+// TODO(game world +0x1285E4): the world render context is not modelled.
+agl::AglDrawList* LaserWorldDrawList() { return nullptr; }
+
+// @func 0x0039F840 LaserFieldColorMaterials
 void LaserFieldColorMaterials(const ape::ApeTArray<ape::Vec3>& points, const uint8_t color[4],
                               LaserField::MaterialSet& set)
 {
-    (void)points;
-    (void)color;
-    (void)set;
+    if (set.count == 0 || points.Count() == 0)
+        return;
+    // Extent of the triangles in X and Z.
+    float minX = 3.4028235e38f, minZ = 3.4028235e38f;
+    float maxX = -3.4028235e38f, maxZ = -3.4028235e38f;
+    for (const ape::Vec3& p : points) {
+        minX = std::min(minX, p.x);
+        minZ = std::min(minZ, p.z);
+        maxX = std::max(maxX, p.x);
+        maxZ = std::max(maxZ, p.z);
+    }
+    const float uDist = set.uDist > 0.0f ? set.uDist : maxX - minX;
+    const float vDist = set.vDist > 0.0f ? set.vDist : maxZ - minZ;
+
+    agl::AglMaterial* first = set.materials[0];
+    agl::AglMaterialAnim* anim = first ? first->anim : nullptr;
+    agl::AglMaterial* material = first;
+    bool animateUVs = true;
+    if (anim && set.count > 1) {
+        // A flip book: the animation's U offset picks the frame.
+        animateUVs = false;
+        const float* uv = agl::GetMaterialAnimMatrix(anim);
+        material = set.materials[int(uv[8] * float(set.count - 1))];
+        if (material != first)
+            anim->Update();
+    }
+
+    agl::AglDrawList* list = LaserWorldDrawList();
+    if (!list)
+        return;
+    static const ape::Matrix34 kIdentity{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},
+                                         {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
+    list->SetMaterial(material, 0);
+    list->SetWorldMatrix(kIdentity, 0);
+    agl::AglDrawPrimitive prim;
+    list->AllocPrimitive(&prim, 5, points.Count(), 0);   // NOTE: primitive type 5 read as a triangle list
+    for (uint32_t i = 0; i < points.Count(); ++i) {
+        const ape::Vec3& p = points[i];
+        float u = (p.x - minX) / uDist;
+        float v = (p.z - minZ) / vDist;
+        if (animateUVs && anim) {
+            const float* m = agl::GetMaterialAnimMatrix(anim);
+            const float su = u * m[0] + v * m[4] + m[8];
+            const float sv = u * m[1] + v * m[5] + m[9];
+            u = su;
+            v = sv;
+        }
+        agl::AglDrawVertex& vertex = prim.vertices[i];
+        vertex.position[0] = p.x;
+        vertex.position[1] = p.y;
+        vertex.position[2] = p.z;
+        for (int c = 0; c < 4; ++c)
+            vertex.color[c] = color[c];
+        vertex.uv[0] = u;
+        vertex.uv[1] = v;
+    }
+    list->EndPrimitive();
 }
 
 
@@ -1444,11 +1502,173 @@ void LaserFieldBuildPhantoms(LaserField& field)
     (void)field;
 }
 
-// TODO(0x0039DA30 LaserFieldBuildVisuals)
+namespace {
+
+// The default material names of each material set (0x0106FD70): the
+// material, then up to fifteen flip book frames ("...ChildN").
+const ape::TuningString* const kFieldDefaultMaterials[3][16] = {
+    {&g_laserFieldDefaultMaterial1, &g_laserFieldDefaultMaterial1Child1, &g_laserFieldDefaultMaterial1Child2,
+     &g_laserFieldDefaultMaterial1Child3, &g_laserFieldDefaultMaterial1Child4, &g_laserFieldDefaultMaterial1Child5,
+     &g_laserFieldDefaultMaterial1Child6, &g_laserFieldDefaultMaterial1Child7, &g_laserFieldDefaultMaterial1Child8,
+     &g_laserFieldDefaultMaterial1Child9, &g_laserFieldDefaultMaterial1Child10,
+     &g_laserFieldDefaultMaterial1Child11, &g_laserFieldDefaultMaterial1Child12,
+     &g_laserFieldDefaultMaterial1Child13, &g_laserFieldDefaultMaterial1Child14,
+     &g_laserFieldDefaultMaterial1Child15},
+    {&g_laserFieldDefaultMaterial2, &g_laserFieldDefaultMaterial2Child1, &g_laserFieldDefaultMaterial2Child2,
+     &g_laserFieldDefaultMaterial2Child3, &g_laserFieldDefaultMaterial2Child4, &g_laserFieldDefaultMaterial2Child5,
+     &g_laserFieldDefaultMaterial2Child6, &g_laserFieldDefaultMaterial2Child7, &g_laserFieldDefaultMaterial2Child8,
+     &g_laserFieldDefaultMaterial2Child9, &g_laserFieldDefaultMaterial2Child10,
+     &g_laserFieldDefaultMaterial2Child11, &g_laserFieldDefaultMaterial2Child12,
+     &g_laserFieldDefaultMaterial2Child13, &g_laserFieldDefaultMaterial2Child14,
+     &g_laserFieldDefaultMaterial2Child15},
+    {&g_laserFieldDefaultMaterial3, &g_laserFieldDefaultMaterial3Child1, &g_laserFieldDefaultMaterial3Child2,
+     &g_laserFieldDefaultMaterial3Child3, &g_laserFieldDefaultMaterial3Child4, &g_laserFieldDefaultMaterial3Child5,
+     &g_laserFieldDefaultMaterial3Child6, &g_laserFieldDefaultMaterial3Child7, &g_laserFieldDefaultMaterial3Child8,
+     &g_laserFieldDefaultMaterial3Child9, &g_laserFieldDefaultMaterial3Child10,
+     &g_laserFieldDefaultMaterial3Child11, &g_laserFieldDefaultMaterial3Child12,
+     &g_laserFieldDefaultMaterial3Child13, &g_laserFieldDefaultMaterial3Child14,
+     &g_laserFieldDefaultMaterial3Child15},
+};
+
+constexpr uint32_t kShader_PrimNoTxr = 0x38FF7607u;   // "PrimNoTxr"
+constexpr uint32_t kShader_PrimTxr = 0x1808E1E8u;     // "PrimTxr"
+
+// A private copy of the live material named `name` drawn with the
+// primitive shader (textured or not); null when there is none.
+agl::AglMaterial* CloneFieldMaterial(const char* name)
+{
+    const uint32_t hash = name ? ape::HashNameNoCase(name) : 0;
+    if (hash == 0)
+        return nullptr;
+    agl::AglMaterial* source = agl::FindLiveMaterial(hash);
+    if (!source)
+        return nullptr;
+    agl::AglMaterial* copy =
+        agl::AglMaterial::CreateForClassHash(source->textureCount == 0 ? kShader_PrimNoTxr : kShader_PrimTxr);
+    if (copy)
+        copy->CopyFrom(*source);
+    return copy;
+}
+
+} // namespace
+
+// @func 0x0039DA30 LaserFieldBuildVisuals
 void LaserFieldBuildVisuals(LaserField& field, const ape::ApeTArray<ape::Vec3>& outline)
 {
-    (void)field;
-    (void)outline;
+    using namespace sai_params;
+    ape::setting::Setting* setting = field.setting;
+
+    // Material sets: the named (or default) material and, when it exists,
+    // the default flip book frames after it.
+    for (int s = 0; s < 3; ++s) {
+        LaserField::MaterialSet& set = field.materialSets[s];
+        for (uint32_t i = 0; i < set.count; ++i) {
+            if (set.materials[i]) {
+                set.materials[i]->Release();
+                set.materials[i] = nullptr;
+            }
+        }
+        set.count = 0;
+    }
+    for (int s = 0; s < 3; ++s) {
+        LaserField::MaterialSet& set = field.materialSets[s];
+        const char* name = setting->Value(LaserFieldMaterials[s].name).str;
+        if (!name || !*name)
+            name = kFieldDefaultMaterials[s][set.count]->Get();
+        if (name && *name) {
+            if (agl::AglMaterial* material = CloneFieldMaterial(name)) {
+                set.materials[set.count++] = material;
+                for (uint32_t frame = 1; frame < 16; ++frame) {
+                    if (agl::AglMaterial* next = CloneFieldMaterial(kFieldDefaultMaterials[s][set.count]->Get()))
+                        set.materials[set.count++] = next;
+                }
+            }
+        }
+        set.uDist = setting->Value(LaserFieldMaterials[s].uDist).f;
+        set.vDist = setting->Value(LaserFieldMaterials[s].vDist).f;
+    }
+
+    // Vertex colour (the default one while the alpha is zero).
+    field.color[0] = uint8_t(setting->Value(VertexColorR).u);
+    field.color[1] = uint8_t(setting->Value(VertexColorG).u);
+    field.color[2] = uint8_t(setting->Value(VertexColorB).u);
+    field.color[3] = uint8_t(setting->Value(VertexColorA).u);
+    if (field.color[3] == 0) {
+        const ape::xml::Color8 def = g_laserFieldDefaultVertColor.Get();
+        field.color[0] = def.r;
+        field.color[1] = def.g;
+        field.color[2] = def.b;
+        field.color[3] = def.a;
+    }
+
+    for (ape::world::ApeObj* object : field.outlines) {
+        if (object)
+            object->Release();
+    }
+    field.outlines.Clear();
+    field.joints.Clear();
+    if (outline.Count() < 2)
+        return;
+
+    // One outline geometry per edge (a placed instance is hidden and
+    // cloned, else the definition is instantiated) and a joint at each
+    // corner.
+    const char* geomName = SettingString(setting, OutlineGeomDef);
+    if (!geomName || !*geomName)
+        geomName = g_laserFieldDefaultOutlineGeom.Get();
+    ape::world::ApeObj* placed = nullptr;
+    ape::world::ApeGeomDef* geomDef = nullptr;
+    if (geomName && *geomName) {
+        const uint32_t hash = ape::HashNameNoCase(geomName);
+        placed = ape::world::FindGeomInstance(hash);
+        if (placed)
+            placed->SetVisible(false, true);
+        else
+            geomDef = ape::world::ApeTDefList<ape::world::ApeGeomDef>::Find(hash);
+    }
+    const char* jointName = SettingString(setting, JointEntityDef);
+    if (!jointName || !*jointName)
+        jointName = g_laserFieldDefaultJointEntityDef.Get();
+    entity::EntityDef* jointDef =
+        (jointName && *jointName) ? entity::FindEntityDef(ape::HashNameNoCase(jointName)) : nullptr;
+
+    const ape::Vec3 first = outline[0];
+    for (uint32_t i = 0; i < outline.Count(); ++i) {
+        const ape::Vec3 start = outline[i];
+        const ape::Vec3 end = i + 1 != outline.Count() ? outline[i + 1] : outline[0];
+        if (start.x == end.x && start.y == end.y && start.z == end.z)
+            continue;
+        ape::world::ApeObj* object = nullptr;
+        if (geomDef)
+            object = ape::world::CreateGeomInstance(geomDef, false);
+        else if (placed)
+            object = placed->Clone(ape::world::kClone_Children | ape::world::kClone_Def | ape::world::kClone_04);
+        if (object) {
+            object->SetVisible(true, true);
+            ape::Vec3 dir = {end.x - start.x, end.y - start.y, end.z - start.z, 0.0f};
+            const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            if (length > 1e-5f) {
+                dir.x /= length;
+                dir.y /= length;
+                dir.z /= length;
+            }
+            ape::Matrix34 frame;
+            ape::Matrix34FromTranslation(frame, {0.0f, 0.0f, 0.0f, 0.0f});
+            ape::Vec3 scale{1.0f, 1.0f, 1.0f, 0.0f};
+            ComputeLaserBeamFrame(length, object->GetDef()->GetBounds().max.y, frame, scale, start, dir);
+            object->SetLocalTransform(frame);
+            object->SetScale(scale, false);
+            field.outlines.PushBack(object);
+        }
+        if (jointDef) {
+            if (i == 0) {
+                field.SpawnJoint(jointDef, start);
+                field.SpawnJoint(jointDef, end);
+            } else if (end.x != first.x || end.y != first.y || end.z != first.z) {
+                field.SpawnJoint(jointDef, end);
+            }
+        }
+    }
 }
 
 } // namespace sly

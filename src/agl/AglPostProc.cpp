@@ -95,8 +95,8 @@ AglScreenWarpEffect::AglScreenWarpEffect()
     rect[5] = height;
     SetGridSize(8, 8);
     field_1650 = 0;
-    field_1658 = 0;
-    field_165C = 0;
+    amplitude[0] = 0.0f;
+    amplitude[1] = 0.0f;
     strength[0] = 1.0f;
     strength[1] = 1.0f;
 }

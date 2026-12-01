@@ -36,6 +36,7 @@ struct IffReader;
 }
 
 namespace sly {
+namespace audio { struct SoundRequest; }
 namespace game {
 
 // Called when a file's bytes are available (the buffer is only valid during
@@ -140,14 +141,19 @@ public:
     // @func 0x00784BC4 AudioStreamFile::~AudioStreamFile
     // @func 0x00784C18 AudioStreamFile::~AudioStreamFile (deleting)
     ~AudioStreamFile() override = default;
-    // TODO(0x00446590 AudioStreamFile::Update, 0x00446A68 Start, 0x00446D50 Cancel)
-    int Update(bool wait) override
-    {
-        (void)wait;
-        return 1;
-    }
+    // Done once the sound's voice has buffered; fails without a request,
+    // when waiting for a request that never got a voice, or after buffering
+    // for more than five seconds.
+    int Update(bool wait) override;
+    // Requests the sound named by the file id (sharing a request that is
+    // already playing it).
+    void Start() override;
+    // Drops the request.
+    void Cancel() override;
 
-    uint32_t field_20 = 0;   // +0x20
+    audio::SoundRequest* soundRequest = nullptr;   // +0x20
+    uint64_t waitStart = 0;                        // +0x28 time base when buffering started
+    bool waiting = false;                          // +0x30
 };
 
 // The optional prerequisite a group waits for before its files (+0x14).

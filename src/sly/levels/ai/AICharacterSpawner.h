@@ -52,6 +52,12 @@ public:
     uint32_t projectorType = 0x91CB25B2u;                  // +0x88 NOTE: default hash name unknown
 };
 
+// Level loader of the AI spawner settings (SAI association hook "aiSpawner"):
+// a character spawner at the named spawn point, registered with the spawn
+// manager.
+void LoadCharacterSpawnerSetting(const AISpawnerSettings* settings, const char* settingName,
+                                 const char* spawnPointName);
+
 } // namespace ai
 } // namespace levels
 } // namespace sly

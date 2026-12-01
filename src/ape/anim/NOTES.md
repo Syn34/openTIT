@@ -83,3 +83,15 @@ game layer can fill in:
 * The other object commands still need a bridge from the anim-script object handle
   (`ApeRefCounted*`) to the world objects (`ape::world::ApeObj`); the sly/levels services use
   the same opaque handle with stubs, so that bridge is a cross-module decision.
+
+## agent2: object commands (pass 6)
+* EnableObject 0x004CC704 (+Apply 0x004CC68C), ObjectRate 0x004CC928, SetDeflector 0x004CCC30,
+  EnableProcAnim 0x004CCE6C, CreateProcAnim 0x004CC1BC (+visitor 0x004CC25C), InterpScale
+  0x004CB850, SetColor::ApplyColor 0x004C99B0 (its Execute 0x004C9D60 is open: GUI / material /
+  light / geometry targets). New hooks: asWorldObject, firstChild/nextSibling,
+  emitterProperties, postProcView (console global 0x00F65FF4). Render node bounds byte +0x1C
+  bit 5 pauses the object's procedural animation.
+* SetPostProc: default/XML constructors 0x004B9CD8/0x004CCF28, Create 0x004CDC94, Execute
+  0x004CEF20 with bloom/radial blur/desaturation/screen warp parts (0x004CEB10, 0x004CE360,
+  0x004CE630, 0x004CDD30); RegisterBuiltins 0x004B9F2C is complete with it. The console reads
+  "amplitudeY" into the X amplitude (kept). Variables of the numbers are time functions.

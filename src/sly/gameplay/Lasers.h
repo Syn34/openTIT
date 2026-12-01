@@ -25,6 +25,7 @@
 namespace ape { class ApeAnimScriptInstance; class ApeAnimScriptObjectVar; class ApeRefCounted; }
 namespace ape::setting { class Setting; }
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
+namespace agl { class AglMaterial; class AglDrawList; }
 namespace sly::audio { struct SoundName; }
 namespace sly::entity { class Entity; class EntityDef; }
 
@@ -166,7 +167,7 @@ struct LaserField {
     };
     // Material set of the field surface (0x4C bytes).
     struct MaterialSet {
-        ape::ApeRefCounted* materials[16] = {};   // +0x00
+        agl::AglMaterial* materials[16] = {};     // +0x00 flip book frames (one material without UV animation)
         float uDist = 0.0f;               // +0x40
         float vDist = 0.0f;               // +0x44
         uint32_t count = 0;               // +0x48
@@ -298,14 +299,19 @@ void AssociateLaserField(ape::setting::Setting* setting, const char* objectName,
 // Hooks into modules that are not ported yet.
 // Phantom of a laser field (+0x148 / +0x14C): its slot 76 switches it.
 void LaserPhantomSetEnabled(void* phantom, bool enabled);
+// The world draw list the fields draw into (game world +0x1285E4, +0x0C).
+agl::AglDrawList* LaserWorldDrawList();
 // 0x0039C1C8: flicker of a flickering laser and movement of its end points
 // (along their splines or with their objects); true when the beam must be
 // placed again this frame.
 bool LaserUpdate(Laser& laser, float dt);
 // 0x0039FBD8: the flicker of a field.
 void LaserFieldUpdate(LaserField& field, float dt);
-// 0x0039F840 (TODO): vertex colours of a field material set over the
-// outline (or its triangles).
+// 0x0039F840: draws the field's triangles with a material set in the
+// world draw list: `color` on every vertex, texture coordinates spanning the
+// set's U/V distances (the triangles' X/Z extent when not given) through
+// the material's UV animation; a set of several materials is a flip book
+// whose frame follows the first material's U offset.
 void LaserFieldColorMaterials(const ape::ApeTArray<ape::Vec3>& points, const uint8_t color[4],
                               LaserField::MaterialSet& set);
 // 0x003A09C0 (TODO): a player character against the beams (vector code
