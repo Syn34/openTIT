@@ -40,6 +40,11 @@ struct ApeWorldRenderHooks {
     // (0x00526494 / 0x0050CAE8).
     AglLightLink* (*createLightLink)() = nullptr;
     void (*freeLightLink)(AglLightLink* link) = nullptr;
+    // Releases an emitter definition's particle properties
+    // (AglEmitProperties::Release) and its particle buffer (the buffer
+    // object's virtual slot 6).
+    void (*releaseParticleDef)(void* particleDef) = nullptr;
+    void (*releaseParticleBuffer)(void* particleBuffer) = nullptr;
 };
 
 extern ApeWorldRenderHooks g_worldRenderHooks;

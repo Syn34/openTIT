@@ -433,6 +433,22 @@ int LoadCameraDefRecordChunk(iff::IffReader* reader, void* arg)
 
 ApeEmitterDef::ApeEmitterDef() : ApeDef(kObjType_EmitterDef) {}
 
+// @func 0x0059D360 ApeEmitterDef::~ApeEmitterDef
+// @func 0x0059D4DC ApeEmitterDef::~ApeEmitterDef (deleting)
+ApeEmitterDef::~ApeEmitterDef()
+{
+    if (void* particleDef = m_particleDef) {
+        m_particleDef = nullptr;
+        if (g_worldRenderHooks.releaseParticleDef)
+            g_worldRenderHooks.releaseParticleDef(particleDef);
+    }
+    if (void* buffer = m_particleBuffer) {
+        m_particleBuffer = nullptr;
+        if (g_worldRenderHooks.releaseParticleBuffer)
+            g_worldRenderHooks.releaseParticleBuffer(buffer);
+    }
+}
+
 // The particle members are torn down by the destructor (0x0059D360, not
 // ported) once the deferred destruction runs.
 // @func 0x0059D52C ApeEmitterDef::Release
