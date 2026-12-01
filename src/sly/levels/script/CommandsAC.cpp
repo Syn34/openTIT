@@ -8,6 +8,7 @@
 #include "sly/game/WorldInterface.h"
 #include "sly/gameplay/SequenceCommands.h"
 #include "sly/gameplay/SequenceCommands2.h"
+#include "sly/gameplay/SequenceCommands3.h"
 #include "sly/gameplay/Sequencer.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
@@ -608,16 +609,17 @@ public:
     SetPositionCommand();
     explicit SetPositionCommand(XmlElement* element);
     ~SetPositionCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
     ape::Vec3 m_position = kZero;  // +0x10 attribute 0xCD8B05D5
     ape::Vec3 m_rotation = kZero;  // +0x20 "OffsetRot" (degrees in data, radians here)
     uint32_t m_entity = 0;         // +0x30 "Entity"
-    uint32_t m_point = 0;          // +0x34 attribute 0x8D47DA8F
-    uint32_t m_pointVar = 0;       // +0x38 attribute 0xA4304B8E
-    uint32_t m_hash3C = 0;         // +0x3C attribute 0x4BA42764
-    uint32_t m_hash40 = 0;         // +0x40 attribute 0x04DF3157
+    uint32_t m_point = 0;          // +0x34 attribute 0x8D47DA8F (point instance name)
+    uint32_t m_pointVar = 0;       // +0x38 attribute 0xA4304B8E (int variable naming the point)
+    uint32_t m_hash3C = 0;         // +0x3C attribute 0x4BA42764 (reference sequence entity)
+    uint32_t m_hash40 = 0;         // +0x40 attribute 0x04DF3157 (part of the reference entity)
     bool m_flag44 = false;         // +0x44 attribute 0x2FA79D7F
     bool m_flag45 = true;          // +0x45 attribute 0xA18DAB9F
     bool m_flag46 = false;         // +0x46 attribute 0x3FC9B95A
@@ -655,8 +657,26 @@ ApeAnimScriptCommand* SetPositionCommand::Create(XmlElement* element) const
     return new SetPositionCommand(element);
 }
 
-// TODO(0x000A5D54 SetPositionCommand::Execute) resolves the point (name or variable) and
-// builds the sequence placement command (0x00439224).
+// @func 0x000A5D54 SetPositionCommand::Execute
+// Queues the placement of the entity relative to a point instance (named or
+// held by an int variable) or, failing that, to a reference entity.
+void SetPositionCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    const uint32_t pointName = static_cast<uint32_t>(
+        ResolveInt(instance, m_pointVar, static_cast<int32_t>(m_point)));
+    if (m_entity == 0 || (pointName == 0 && m_hash3C == 0))
+        return;
+    WorldObject* point = nullptr;
+    if (pointName != 0) {
+        point = FindPointInstance(pointName);
+        if (point == nullptr)
+            (void)ape::TempHexString(pointName);   // compiled-out warning
+    }
+    if (point == nullptr && m_hash3C == 0)
+        return;
+    gameplay::AddSequenceCommand(new gameplay::SeqPlacementCommand(
+        m_entity, point, m_hash3C, m_hash40, m_position, m_rotation, m_flag44, m_flag45, m_flag46));
+}
 
 // ---------------------------------------------------------------------------
 

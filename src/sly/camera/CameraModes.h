@@ -240,6 +240,15 @@ public:
     void ResolveSettings(CameraSettings& out) const;
     // @func 0x001071C4 DefaultCameraMode::SetField214
     void SetField214(bool value) { field_214 = value; }
+    // Frame looking at `focus` from `eye`'s distance, with the direction's
+    // pitch kept inside the current angle limits; returns the distance (0,
+    // leaving `out` alone, when the two points meet) (0x00101A60).
+    float ClampedLookAt(const ape::Vec3& eye, const ape::Vec3& focus, ape::Matrix34& out) const;
+    // Turns the camera toward `direction` (pitch kept inside the angle
+    // limits); the turn takes longer the larger the angle, scaled by
+    // Camera.Default.ColMaxAngularVelocity (0x00106FB8). NOTE: called by the
+    // characters and the level AI.
+    void TurnToward(const ape::Vec3& direction);
 
     Entity* target = nullptr;            // 0x10 counted
     void* probeBodyA = nullptr;          // 0x14 Havok entity
@@ -248,9 +257,12 @@ public:
     uint32_t collisionFilter = 0;        // 0x30
     float field_A4 = 0.0f;               // 0xA4 cleared after every tick
     bool field_C1 = false;               // 0xC1 cleared after every tick
+    ape::Vec3 viewDirection{};           // 0xF0 NOTE: compared with the wanted direction by TurnToward
     void* phantomA = nullptr;            // 0x110
     Entity* secondaryTarget = nullptr;   // 0x1B8 (not counted)
     float angleInterp = 0.0f;            // 0x1F0
+    ape::Vec3 wantedDirection{};         // 0x200 TurnToward
+    float turnTime = 0.0f;               // 0x210 TurnToward
     bool field_214 = false;              // 0x214
     int32_t overrideCount = 0;           // 0x218
     CameraSettings* overrides[kMaxOverrides] = {};   // 0x21C

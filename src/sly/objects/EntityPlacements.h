@@ -209,6 +209,16 @@ public:
 };
 struct TargetableAInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
+    // 0x0017EAD4: five state layers with 0x20 bytes of state; the scripted
+    // description (flag 14 when built from a source object, flag 9 set) and
+    // the target's values. A collision group of 0 or -1 takes a fresh group
+    // of the physics world.
+    TargetableAInstanceDesc(const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source,
+                            const ape::Matrix34& initialTransform, const ape::Vec3& initialScale,
+                            const ape::Vec3& settings0, const ape::Vec3& rotation, float settings20, float f4,
+                            float f8, float fc, float f100, float f104, uint32_t v108, float f10c, bool b110,
+                            uint32_t v114, uint32_t v118, bool b11c, int32_t group, uint32_t vC8,
+                            bool startVisible, bool bit12, bool notListed, uint32_t field80, uint8_t player);
     uint32_t field_C8 = 0;              // 0xC8
     PhysicalSettings settings;          // 0xD0
     float field_F4 = 0.0f;              // 0xF4

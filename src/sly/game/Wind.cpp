@@ -132,27 +132,21 @@ void RemoveFromPointerArray(std::vector<void*>& array, void* value)
     array.resize(count);
 }
 
-// @func 0x004AE360 InitWindParams
-// NOTE: 0x010C1F00 is the value of the tuning variable
-// Game.Economy.ThrowCollectible.FromSpawnerOffset, so this block probably
-// belongs to the collectible throw code rather than to the wind.
-void InitWindParams(WindParams& params)
+// @func 0x004AE360 InitThrowCollectibleParams
+void InitThrowCollectibleParams(ThrowCollectibleParams& params)
 {
     const float* offset = g_throwFromSpawnerOffset.Get();
-    params.direction.x = offset[0];
-    params.direction.y = offset[1];
-    params.direction.z = offset[2];
-    params.field_10 = 0.0f;
-    params.field_14 = 0.0f;
-    params.field_18 = 0.0f;
-    params.field_1C = 0.0f;
-    params.field_20 = 0.0f;
-    params.field_24 = 0.0f;
-    params.scale = 1.0f;
-    params.enabled = true;
-    params.field_2D = false;
-    params.field_2E = false;
-    params.field_2F = false;
+    params = ThrowCollectibleParams{};
+    params.offset.x = offset[0];
+    params.offset.y = offset[1];
+    params.offset.z = offset[2];
+}
+
+// TODO(0x004AED50 ThrowCollectibles): picks the count, then spawns and
+// launches the collectible entities around the spawner.
+void ThrowCollectibles(const ThrowCollectibleParams& params)
+{
+    (void)params;
 }
 
 void SetDefaultWindDirection(const ape::Vec3& direction)

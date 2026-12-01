@@ -1,5 +1,6 @@
 // openTIT - Sequencer commands, second batch (see SequenceCommands2.h).
 #include "sly/gameplay/SequenceCommands2.h"
+#include "sly/entity/SoundEntity.h"
 #include "sly/game/Upgrades.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -28,7 +29,7 @@ constexpr uint32_t kAnimStateEnd = ape::AnimHash("End");
 // Parameter blocks of the scripted actions (see CharacterStartAction).
 // NOTE: console offsets in the comments.
 struct Action1Params {
-    uint32_t target;      // +0x00
+    WorldObject* target;  // +0x00 point instance
     float value;          // +0x04
     bool flag;            // +0x08
     bool nonBlocking;     // +0x10
@@ -282,7 +283,7 @@ bool SeqCameraReleaseCommand::Update(float /*dt*/)
 
 // @func 0x00431748 SeqCharacterAction1Command::SeqCharacterAction1Command
 SeqCharacterAction1Command::SeqCharacterAction1Command(float value, uint32_t entityHash,
-                                                       uint32_t target, uint32_t param18,
+                                                       WorldObject* target, uint32_t param18,
                                                        bool flag, bool blocking)
     : SequenceCommand(blocking), m_entityHash(entityHash), m_target(target), m_param18(param18),
       m_value(value), m_flag(flag), m_wasIdle(false)
@@ -922,13 +923,13 @@ bool SeqSwapAnimSetCommand::Update(float /*dt*/)
 // ---------------------------------------------------------------------------
 
 // @func 0x004342DC SeqPlaySoundCommand::SeqPlaySoundCommand
-SeqPlaySoundCommand::SeqPlaySoundCommand(float param14, audio::SoundName* sound, uint32_t emitter,
+SeqPlaySoundCommand::SeqPlaySoundCommand(float param14, audio::SoundName* sound, entity::SoundEntity* emitter,
                                          const char* subtitleKey, uint32_t subtitleParam,
-                                         uint32_t entityHash, audio::AudioBus* bus,
-                                         bool blocking, bool forceNew, audio::AudioBus* altBus,
+                                         uint32_t entityHash, uint32_t attachType,
+                                         bool blocking, bool forceNew, uint32_t playerAttachType,
                                          uint32_t param74, uint32_t param78)
     : SequenceCommand(blocking), m_sound(sound), m_param14(param14), m_emitter(emitter),
-      m_entityHash(entityHash), m_bus(bus), m_altBus(altBus), m_subtitleParam(subtitleParam),
+      m_entityHash(entityHash), m_attachType(attachType), m_playerAttachType(playerAttachType), m_subtitleParam(subtitleParam),
       m_param74(param74), m_param78(param78)
 {
     CopyKey(m_subtitleKey, sizeof(m_subtitleKey), subtitleKey);
@@ -955,28 +956,28 @@ void SeqPlaySoundCommand::Execute()
     params.exclusiveGroup = m_param74;
     params.exclusivePriority = static_cast<int32_t>(m_param78);
 
-    if (m_emitter != 0) {
-        EmitterStart(m_emitter);
+    if (m_emitter != nullptr) {
+        m_emitter->Play();
     } else {
         WorldObject* entity = nullptr;
-        audio::AudioBus* bus = m_bus;
+        uint32_t attachType = m_attachType;
         if (m_entityHash != 0) {
             // An unknown entity only produced a warning ("SeqPlaySound
             // references unknown entity %s"); the sound then plays in 2D.
             entity = FindSequenceEntity(m_entityHash);
             if (entity != nullptr && EntityUsesAltSoundBus(entity))
-                bus = m_altBus;
+                attachType = m_playerAttachType;
         }
 
         if (m_request == nullptr) {
             m_voice = entity == nullptr ? PlaySound2D(m_sound, params)
-                                        : EntityPlaySound(entity, m_sound, params, bus);
+                                        : EntityPlaySound(entity, m_sound, params, attachType);
         } else {
             StreamSystemIdle(m_request);
             if (!m_request->hasVoice)
                 PrepareSoundRequest();
             m_voice = entity == nullptr ? PlaySoundRequest(m_request, params)
-                                        : EntityPlaySoundRequest(entity, m_request, params, bus);
+                                        : EntityPlaySoundRequest(entity, m_request, params, attachType);
         }
     }
 
@@ -991,8 +992,8 @@ void SeqPlaySoundCommand::Execute()
 // @func 0x00434950 SeqPlaySoundCommand::Update
 bool SeqPlaySoundCommand::Update(float /*dt*/)
 {
-    if (m_emitter != 0)
-        return !EmitterPlaying(m_emitter);
+    if (m_emitter != nullptr)
+        return !m_emitter->IsPlaying();
 
     if (audio::IsVoicePlaying(m_voice))
         return false;

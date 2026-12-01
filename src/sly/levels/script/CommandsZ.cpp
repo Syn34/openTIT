@@ -3,6 +3,11 @@
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/Entity.h"
+#include "sly/game/FxEffects.h"
+#include "sly/gameplay/SequenceCommands.h"
+#include "sly/gameplay/SequenceCommands2.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/ScriptServices.h"
 
@@ -195,64 +200,56 @@ public:
     SeqObjectShakeCommand();
     explicit SeqObjectShakeCommand(XmlElement* element);
     ~SeqObjectShakeCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    uint32_t m_object = 0;              // +0x0C "object"
+    uint32_t m_object = 0;              // +0x0C "object" (object variable)
     uint32_t m_entity = 0;              // +0x10 "Entity"
     uint32_t m_objectInst = 0;          // +0x14 "ObjectInst"
-    uint32_t m_field18 = 0x489EBD81u;   // +0x18 NOTE: constant set by the constructor, meaning unknown
-    float m_field1C = 1.0f;             // +0x1C NOTE: never parsed
-    uint32_t m_part = 0;                // +0x24 "part"
-    float m_duration = 1.0f;            // +0x28 "duration"
-    float m_magnitude = 1.0f;           // +0x2C "Magnitude"
-    float m_startMagnitude = 0.0f;      // +0x30 attribute 0x793E3FEE
-    uint32_t m_falloffMode = kFalloffLinear;  // +0x34 "FalloffMode"
-    float m_falloffStartTime = 0.0f;    // +0x38 "FalloffStartTime"
-    float m_pitch = 1.0f;               // +0x3C "Pitch"
-    float m_yaw = 0.0f;                 // +0x40 "Yaw"
-    float m_roll = 1.0f;                // +0x44 "Roll"
-    float m_pitchFrequency = 4.0f;      // +0x48 "PitchFrequency"
-    float m_yawFrequency = 6.5f;        // +0x4C "YawFrequency"
-    float m_rollFrequency = 2.5f;       // +0x50 "RollFrequency"
-    float m_offset[3] = {};             // +0x54 "XOffset", "YOffset", "ZOffset"
-    float m_offsetFrequency[3] = {};    // +0x60 offset frequencies
-    float m_field84 = -1.0f;            // +0x84 NOTE: never parsed
+    // +0x18 the object shake handed to the sequence; Execute fills in the
+    // target object and its time scale. The three extra floats parsed as
+    // offset frequencies are the description's first shape parameters.
+    game::FxObjShakeDesc m_shake;
     bool m_wait = false;                // +0x8C attribute 0x8488565B
 };
 
 // @func 0x0009DDF4 SeqObjectShakeCommand::SeqObjectShakeCommand
-SeqObjectShakeCommand::SeqObjectShakeCommand() = default;
+SeqObjectShakeCommand::SeqObjectShakeCommand()
+{
+    m_shake.kind = game::kFx_ObjShake;
+}
 
 // @func 0x00740CF4 SeqObjectShakeCommand::~SeqObjectShakeCommand
 // @func 0x00740D24 SeqObjectShakeCommand::~SeqObjectShakeCommand (deleting)
 SeqObjectShakeCommand::~SeqObjectShakeCommand() = default;
 
 // @func 0x0009DEE8 SeqObjectShakeCommand::SeqObjectShakeCommand
-SeqObjectShakeCommand::SeqObjectShakeCommand(XmlElement* element)
+SeqObjectShakeCommand::SeqObjectShakeCommand(XmlElement* element) : SeqObjectShakeCommand()
 {
     if (element->GetHash(kAttrEntity, &m_entity, 0) != ape::xml::kQuery_Ok &&
         element->GetHash(kAttrObjectInst, &m_objectInst, 0) != ape::xml::kQuery_Ok &&
         element->GetHash(kAttrObject, &m_object, 0) != ape::xml::kQuery_Ok)
         return;
-    element->GetHash(kAttrPart, &m_part, m_part);
-    element->GetFloat(kAttrDuration, &m_duration, m_duration);
-    element->GetFloat(kAttrMagnitude, &m_magnitude, m_magnitude);
-    element->GetFloat(kAttrStartMagnitude, &m_startMagnitude, m_startMagnitude);
-    element->GetHash(kAttrFalloffMode, &m_falloffMode, m_falloffMode);
-    element->GetFloat(kAttrFalloffStartTime, &m_falloffStartTime, m_falloffStartTime);
-    element->GetFloat(kAttrPitch, &m_pitch, m_pitch);
-    element->GetFloat(kAttrYaw, &m_yaw, m_yaw);
-    element->GetFloat(kAttrRoll, &m_roll, m_roll);
-    element->GetFloat(kAttrPitchFrequency, &m_pitchFrequency, m_pitchFrequency);
-    element->GetFloat(kAttrYawFrequency, &m_yawFrequency, m_yawFrequency);
-    element->GetFloat(kAttrRollFrequency, &m_rollFrequency, m_rollFrequency);
-    element->GetFloat(kAttrXOffset, &m_offset[0], m_offset[0]);
-    element->GetFloat(kAttrYOffset, &m_offset[1], m_offset[1]);
-    element->GetFloat(kAttrZOffset, &m_offset[2], m_offset[2]);
-    element->GetFloat(kAttrXOffsetFrequency, &m_offsetFrequency[0], m_offsetFrequency[0]);
-    element->GetFloat(kAttrYOffsetFrequency, &m_offsetFrequency[1], m_offsetFrequency[1]);
-    element->GetFloat(kAttrZOffsetFrequency, &m_offsetFrequency[2], m_offsetFrequency[2]);
+    game::FxObjShakeDesc& d = m_shake;
+    element->GetHash(kAttrPart, &d.bone, d.bone);
+    element->GetFloat(kAttrDuration, &d.duration, d.duration);
+    element->GetFloat(kAttrMagnitude, &d.magnitude, d.magnitude);
+    element->GetFloat(kAttrStartMagnitude, &d.startMagnitude, d.startMagnitude);
+    element->GetHash(kAttrFalloffMode, &d.falloffMode, d.falloffMode);
+    element->GetFloat(kAttrFalloffStartTime, &d.falloffStartTime, d.falloffStartTime);
+    element->GetFloat(kAttrPitch, &d.angles[0], d.angles[0]);
+    element->GetFloat(kAttrYaw, &d.angles[1], d.angles[1]);
+    element->GetFloat(kAttrRoll, &d.angles[2], d.angles[2]);
+    element->GetFloat(kAttrPitchFrequency, &d.frequencies[0], d.frequencies[0]);
+    element->GetFloat(kAttrYawFrequency, &d.frequencies[1], d.frequencies[1]);
+    element->GetFloat(kAttrRollFrequency, &d.frequencies[2], d.frequencies[2]);
+    element->GetFloat(kAttrXOffset, &d.offsets[0], d.offsets[0]);
+    element->GetFloat(kAttrYOffset, &d.offsets[1], d.offsets[1]);
+    element->GetFloat(kAttrZOffset, &d.offsets[2], d.offsets[2]);
+    element->GetFloat(kAttrXOffsetFrequency, &d.extra[0], d.extra[0]);
+    element->GetFloat(kAttrYOffsetFrequency, &d.extra[1], d.extra[1]);
+    element->GetFloat(kAttrZOffsetFrequency, &d.extra[2], d.extra[2]);
     element->GetBool(kAttrSeqWait, &m_wait, m_wait);
 }
 
@@ -262,8 +259,30 @@ ApeAnimScriptCommand* SeqObjectShakeCommand::Create(XmlElement* element) const
     return new SeqObjectShakeCommand(element);
 }
 
-// TODO(0x0009E350 SeqObjectShakeCommand::Execute) resolves the object/part and builds the
-// sequence shake command (0x00435854).
+// @func 0x0009E350 SeqObjectShakeCommand::Execute
+// The target is the world object of the object variable (with the time scale
+// of its entity, if it belongs to one), else the named entity's object, else
+// a named world instance. The shake itself is queued on the sequence.
+void SeqObjectShakeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (m_object != 0) {
+        if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object)) {
+            m_shake.object = var->GetSceneObject();
+            if (entity::Entity* owner = entity::EntityFromWorldObject(m_shake.object, false, false))
+                m_shake.timeScale = owner->cullDistance;   // NOTE: the entity's time scale
+        }
+    }
+    if (m_shake.object == nullptr && m_entity != 0) {
+        if (WorldObject* entity = FindEntity(m_entity)) {
+            m_shake.object = EntitySceneObject(entity);
+            m_shake.timeScale = EntityTimeScale(entity);
+        }
+    }
+    if (m_shake.object == nullptr && m_objectInst != 0)
+        m_shake.object = ape::world::FindInstance(m_objectInst, 0);
+    if (m_shake.object != nullptr)
+        gameplay::AddSequenceCommand(new gameplay::SeqCameraEffectCommand(m_shake, m_wait));
+}
 
 // ---------------------------------------------------------------------------
 // Hash 0xD8B4387E (name unknown): sequence variant of the camera weight blend.
@@ -515,12 +534,13 @@ class SeqMoveToCommand : public ApeAnimScriptCommand {
 public:
     SeqMoveToCommand();
     ~SeqMoveToCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
     uint32_t m_entity = 0;  // +0x0C "Entity"
-    uint32_t m_point = 0;   // +0x10 attribute 0x8D47DA8F
-    uint32_t m_hash14 = 0;  // +0x14 attribute 0xFCB43218
+    uint32_t m_point = 0;   // +0x10 attribute 0x8D47DA8F (point instance name)
+    uint32_t m_hash14 = 0;  // +0x14 attribute 0xFCB43218 (int variable naming the point instead)
     uint32_t m_anim = 0;    // +0x18 "anim"
     float m_speed = 1.0f;   // +0x1C "Speed"
     bool m_sprint = false;  // +0x20 "Sprint"
@@ -548,8 +568,21 @@ ApeAnimScriptCommand* SeqMoveToCommand::Create(XmlElement* element) const
     return command;
 }
 
-// TODO(0x0009F5F8 SeqMoveToCommand::Execute) point or entity target lookup and the sequence
-// move command (0x00431848).
+// @func 0x0009F5F8 SeqMoveToCommand::Execute
+// Queues the move of the entity to a point instance, named directly or by
+// the int variable (a name hash).
+void SeqMoveToCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (m_entity == 0)
+        return;
+    const uint32_t pointName = static_cast<uint32_t>(
+        ResolveInt(instance, m_hash14, static_cast<int32_t>(m_point)));
+    if (pointName == 0)
+        return;
+    if (WorldObject* point = FindPointInstance(pointName))
+        gameplay::AddSequenceCommand(
+            new gameplay::SeqCharacterAction1Command(m_speed, m_entity, point, m_anim, m_sprint, m_wait));
+}
 
 // ---------------------------------------------------------------------------
 // "MoveCamera" (NOTE: name from a hash match)

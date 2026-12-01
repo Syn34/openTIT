@@ -2,6 +2,7 @@
 // Each returns what the original returns for a missing object.
 #include "sly/levels/GameServices.h"
 
+#include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/Upgrades.h"
 #include "sly/game/goals/JobManager.h"
@@ -24,6 +25,15 @@ bool EntityIsAlive(const WorldObject* entity) { (void)entity; return false; }
 bool EntityIsCharacter(const WorldObject* entity) { return EntityHasClassFlag(entity, kEntityClass_Character); }
 bool EntityHasClassFlag(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
 ape::ApeRefCounted* EntityWorldObject(const WorldObject* entity) { (void)entity; return nullptr; }
+ape::world::ApeObj* EntitySceneObject(const WorldObject* entity)
+{
+    return entity ? reinterpret_cast<const entity::Entity*>(entity)->object : nullptr;
+}
+float EntityTimeScale(const WorldObject* entity)
+{
+    // NOTE: entity::Entity names the field cullDistance; it is the time scale.
+    return reinterpret_cast<const entity::Entity*>(entity)->cullDistance;
+}
 // TODO(0x000D6AA0 EntityFromWorldObject)
 WorldObject* EntityFromWorldObject(ape::ApeRefCounted* object, bool searchParents, bool searchLinks)
 {

@@ -4,6 +4,7 @@
 // system is ported and can be called directly.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
+#include "sly/entity/Character.h"
 
 #include "sly/game/AudioVoices.h"
 
@@ -151,11 +152,9 @@ void PostTriggerEvent(TriggerEventKind kind, Entity* trigger, uint8_t playerInde
 int GetPlayerCount() { return g_game ? g_game->localPlayerCount : 1; }
 
 // --- characters, jobs, world lookups ----------------------------------------
-// TODO(0x00129894)
 bool IsCharacterDisguised(const Entity* character)
 {
-    (void)character;
-    return false;
+    return static_cast<const entity::Character*>(character)->IsDisguised();
 }
 void* FindSplineDef(uint32_t nameHash)
 {

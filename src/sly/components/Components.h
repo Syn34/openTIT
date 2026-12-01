@@ -207,10 +207,18 @@ public:
 
 struct InventoryComponentDesc;
 
-// Something an inventory entry holds (8-byte records).
+class InventorySlotDesc;
+
+// An entity an inventory entry holds (8-byte records).
 struct InventoryHeldItem {
-    uint32_t key;                    // +0x00 NOTE: role unknown
-    entity::Entity* entity;          // +0x04
+    entity::Entity* entity;          // +0x00
+    float scale;                     // +0x04 grows towards the full size after a pickup
+};
+
+// The slot description behind each held entity (8-byte records).
+struct InventoryHeldSlot {
+    const InventorySlotDesc* slot;   // +0x00
+    uint32_t field_04;               // +0x04
 };
 
 // One live inventory item (0x40 bytes).
@@ -218,8 +226,14 @@ struct InventoryEntry {
     uint32_t field_00 = 0;
     uint32_t field_04 = 0;
     ape::ApeTArray<InventoryHeldItem> held;   // +0x08
-    ape::ApeTArray<uint32_t> field_1C;        // +0x1C NOTE: element type unknown (4 bytes)
+    ape::ApeTArray<InventoryHeldSlot> slots;  // +0x1C one per held entity
     entity::Entity* entity = nullptr;         // +0x34 the item's own entity
+    uint32_t current = 0;                     // +0x38 held entity on show
+    // +0x3C bit 7: no held entity is on show (none of them is visible).
+    bool noCurrent = true;
+
+    // The held entity on show, or -1.
+    int CurrentIndex() const { return noCurrent ? -1 : static_cast<int>(current); }
 };
 
 // <Inventory> (type 0x12, vtable 0x00B1BF00, 0x38 bytes): the items an
@@ -228,10 +242,22 @@ class InventoryComponent : public EntityComponent {
 public:
     explicit InventoryComponent(const InventoryComponentDesc* desc);
     ~InventoryComponent() override;
+    // Slot 12: only the held entity on show is visible; the item's own
+    // entity shows when nothing is on show or the shown slot asks for it.
+    void SetVisible(bool visible, bool immediate) override;
+    // Slot 7: item entities follow the owner's alpha; a freshly held entity
+    // grows to full size (then takes the owner's scale again), and a shown
+    // slot that asks for it hides the item's own entity.
+    void PostUpdate(float dt) override;
+    // Slots 14 / 15: passed on to every item entity and held entity.
+    void SetAlpha(uint8_t alpha, bool children) override;
+    void OnTimeScale(uint32_t value, bool children) override;
 
     const InventoryComponentDesc* desc = nullptr;   // 0x18
     ape::ApeTArray<InventoryEntry*> entries;        // 0x1C
-    uint32_t field_30 = 0;                          // 0x30
+    // 0x30 entry whose current held slot decides about hiding its item;
+    // the other entries look at their first slot.
+    uint32_t selectedEntry = 0;
     bool flag34_31 = false;                         // 0x34 bit 31. NOTE: role unknown
     bool flag34_30 = false;                         // 0x34 bit 30. NOTE: role unknown
 };

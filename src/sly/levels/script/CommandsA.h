@@ -357,6 +357,7 @@ class DamageCommand : public ApeAnimScriptCommand {
 public:
     DamageCommand();
     ~DamageCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:

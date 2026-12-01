@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <vector>
 #include "sly/entity/CharacterHooks.h"
+#include "sly/entity/Character.h"
 
 #include "sly/components/ReceptacleComponent.h"
 
@@ -194,9 +195,9 @@ bool PhysicsWorldPresent() { return false; }
 void EntityPlayDirectorScript(Entity* entity, uint32_t script) { (void)entity; (void)script; }
 void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* child) { (void)parent; (void)placement; (void)child; }
 
-// TODO(0x0012C968 / 0x00129D94): character placement helpers.
+// TODO(0x0012C968): character placement helper.
 void CharacterSettleAfterMove(Entity*, float, int32_t, int32_t) {}
-void CharacterStoreRestorePoint(Entity*) {}
+void CharacterStoreRestorePoint(Entity* character) { static_cast<Character*>(character)->StoreRestorePoint(); }
 
 } // namespace entity
 } // namespace sly
