@@ -259,6 +259,17 @@ MoverComponent::MoverComponent(const MoverComponentDesc* desc)
     pauseTimer = ape::RandomRange(pauseDelayMin, pauseDelayMax, ape::g_gameRandom);
 }
 
+// @func 0x00257F10 MoverComponent::Advance
+void MoverComponent::Advance()
+{
+    if (pathType == kMoverPath_Default) {
+        current = (current + 1) % pointCount;
+    } else if (pathType == kMoverPath_Forward && current + 1 < pointCount) {
+        ++current;
+    }
+    pauseTimer = ape::RandomRange(pauseDelayMin, pauseDelayMax, ape::g_gameRandom);
+}
+
 // @func 0x002B9FF8 MoverComponent::~MoverComponent
 // @func 0x002BA0F4 MoverComponent::~MoverComponent (deleting)
 MoverComponent::~MoverComponent() = default;
@@ -360,6 +371,14 @@ void InventoryComponent::PostUpdate(float dt)
         if (slot != nullptr && slot->flag3C && entry->entity != nullptr)
             entry->entity->SetVisible(false, true, true, true);
     }
+}
+
+// @func 0x00268120 InventoryComponent::SelectedItemHash30
+uint32_t InventoryComponent::SelectedItemHash30() const
+{
+    if (selectedEntry >= entries.Count())
+        return 0;
+    return entries[selectedEntry]->item->hash30;
 }
 
 // @func 0x00267E90 InventoryComponent::SetAlpha
