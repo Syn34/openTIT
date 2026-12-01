@@ -11,6 +11,7 @@ namespace ape { class ApeGuiObject; }
 namespace sly {
 
 namespace entity { class Entity; }
+namespace game { struct MovieEntry; }
 
 // Sub state data of the travel dialog (level sub state 7).
 struct TravelDialogData {
@@ -33,7 +34,7 @@ struct ModalBoxData {
     const char* pages[4];         // +0x04 (console: four words)
     int32_t pageCount;            // +0x14
     int32_t page;                 // +0x18 the page shown
-    const uint32_t* subtitleFrames; // +0x1C first and last frame of the subtitle GUI
+    const game::MovieEntry* subtitle; // +0x1C the page's subtitle (shown between two frames)
     ape::ApeGuiObject* subtitleGui; // +0x20
     int32_t position[2];          // +0x24
     int32_t size[2];              // +0x2C

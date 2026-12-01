@@ -38,6 +38,7 @@
 #include "sly/game/GameStateHooks.h"
 #include "sly/game/LevelFiles.h"
 #include "sly/game/LevelParams.h"
+#include "sly/game/Localization.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/SoundZones.h"
@@ -51,6 +52,9 @@
 #include "sly/game/hud/HudMeter.h"
 #include "sly/game/hud/HudPrompt.h"
 #include "sly/game/hud/HudScreen.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/tuning/HudTuning.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/gameplay/Minigame.h"
 #include "sly/gameplay/ReturnTreasure.h"
@@ -113,6 +117,8 @@ constexpr uint32_t kList_EntityFiles = 0x7A30D7E3u;
 // Component of Bentley's wheel check.
 constexpr uint32_t kComp_24 = 0x24;
 
+// The hideout exit's "abandon the job" warning is up (0x010BB750).
+bool g_abandonJobWarned = false;
 // The level start is uncovering the screen (0x00F65F14); a reload (0x00F65F18)
 // and a travel (0x00F65F19) are covering it.
 bool g_levelStartUncovering = false;
@@ -554,7 +560,7 @@ void UpdateLevelStart(SlyGame& game)
     g_spawnManager->Start();
     game::JobManager* jobs = game::GetJobManager();
     jobs->PrepareGoalScripts();
-    ClearScriptStartCount();
+    g_abandonJobWarned = false;
     RunLevelScript(params ? params->hash1574 : 0);
     if (game.minigame)
         game.minigame->Begin();
@@ -1149,15 +1155,16 @@ void UpdateModalBox(SlyGame& game)
     auto* data = LayerBlock<ModalBoxData>(game, 1);
     if (AnyPlayerRequestsSkip() && g_gameCutSceneSkipDelayTime.Get() < game.TimeInState(2))
         data->flags |= 0x40000000u;
-    if (data->movie && data->subtitleFrames && data->subtitleGui) {
+    if (data->movie && data->subtitle && data->subtitleGui) {
+        const uint32_t frame = GuiMovieFrame(data->movie);
         if (!(data->flags & 0x10000000u)) {
-            if (data->subtitleFrames[0] <= GuiMovieFrame(data->movie)) {
+            if (uint32_t(data->subtitle->field_00) <= frame) {
                 ape::PlayGuiScript("Default_Init", data->subtitleGui, true, false);
                 data->flags |= 0x10000000u;
             }
-        } else if (data->subtitleFrames[1] < GuiMovieFrame(data->movie)) {
+        } else if (uint32_t(data->subtitle->field_04) < frame) {
             ape::PlayGuiScript("Default_Shutdown", data->subtitleGui, true, false);
-            data->subtitleFrames = nullptr;
+            data->subtitle = nullptr;
         }
     }
     if (data->movie && !GuiMovieFinished(data->movie) && !(data->flags & 0x40000000u))
@@ -1429,6 +1436,147 @@ bool SlyGame::OnMessage(const Message& message)
         return OnUpdate(*this, message.dt);
     default:
         return true;
+    }
+}
+
+// Starts the modal box's current page: its movie (unlocked for the extras)
+// plays over the hidden GUI with the HUD and post effects off, the player
+// character's body and the world stopped (world flags 1, 2 and 4), and the
+// movie's subtitle goes to the "BinkSubtitles" GUI. A page that cannot play
+// is marked skipped.
+// @func 0x0048E6F0 SlyGame::StartModalPage
+void SlyGame::StartModalPage()
+{
+    auto* data = reinterpret_cast<ModalBoxData*>(StateData(1));
+    const char* path = data->pages[data->page];
+    if (path && path[0]) {
+        data->movie = PlayGuiMovie(*this, path, VoiceOverLanguage(), ScaledVolume3());
+        if (data->movie) {
+            SetRootGuiVisible("Common", false);
+            SetRootGuiVisible("InGame", false);
+            SetRootGuiVisible("FrontEnd", false);
+            SetRootGuiVisible("LevelEditor", false);
+            SetRootGuiVisible("ArtViewer", false);
+            SetRootGuiVisible("BinkSubtitles", false);
+            hud::SetAllEnabled(false, false);
+            agl::GetDisplaySettings().postProcessEnabled = false;
+            if (entity::Entity* character = PlayerCharacterOf(*this, 0)) {
+                if (entity::EntityComponent* body = character->GetComponent00())
+                    BodySetEnabled(body, false);
+            }
+            worldFlags |= 7;
+            const uint32_t key = ape::HashNameNoCase(path);
+            data->flags &= ~0x10000000u;
+            data->subtitle = game::FindMovieEntry(key);
+            data->subtitleGui = ape::FindGuiObject("BinkSubtitles", nullptr);
+            if (data->subtitleGui && data->subtitle) {
+                ape::ApeGuiObject* text = ape::FindGuiObject("TextFrame.Text", data->subtitleGui);
+                if (text && text->GetType() == ape::kGuiObject_Text)
+                    text->SetText(data->subtitle->text, false);
+            }
+            game::UnlockByKey(key);
+            return;
+        }
+    }
+    data->flags |= 0x40000000u;
+}
+
+namespace {
+
+// The interaction hint element (0x00F64D08) and the hideout warning
+// (0x00F64CCC). NOTE: names unknown.
+constexpr uint32_t kInteractHint = 0xB7E98FE4u;
+constexpr uint32_t kAbandonJobWarning = 0x937B5F0Au;
+// Upgrade slots of the interaction abilities (character bytes +0x2BC and
+// +0x2BD): the second only works on entities of type bit 6 whose definition
+// allows it.
+constexpr uint32_t kUpgrade_Interact = 0x2C;
+constexpr uint32_t kUpgrade_InteractAlt = 0x2D;
+constexpr uint32_t kTargetKind_Interact = 3;
+
+// The first target of the character's interaction list that it can use
+// now, from a frame at its aim point.
+entity::Entity* FindInteraction(entity::Entity* character, components::TargetingComponent* targeting, bool altOnly)
+{
+    ape::Matrix34 frame;
+    ape::Matrix34FromRotationTranslation(frame, character->transform, character->GetAimPoint());
+    for (entity::Entity* target = targeting->NextTarget(kTargetKind_Interact, nullptr); target;
+         target = targeting->NextTarget(kTargetKind_Interact, target)) {
+        auto* interaction = static_cast<entity::InteractionComponent*>(entity::EntityInteraction(target));
+        if (!interaction)
+            continue;
+        if (altOnly && !(target->HasTypeBit(6) && DefAllowsAltInteraction(target->def)))
+            continue;
+        if (interaction->CanInteract(frame, character->GetComponent00()))
+            return target;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+// Shows what a player character could interact with: the interaction hint
+// with the target's text (the safehouse text for the job manager's exit
+// entity), hidden again when nothing is in reach; and the warning that
+// leaving through that exit abandons the running job.
+// @func 0x0048FCC0 SlyGame::UpdatePlay
+void SlyGame::UpdatePlay(float dt)
+{
+    (void)dt;
+    game::JobManager* jobs = game::GetJobManager();
+    for (uint32_t i = 0; i < g_game->localPlayerCount; ++i) {
+        GamePlayer& player = g_game->players[i];
+        entity::Entity* character = player.character;
+        if (!character || !character->HasTypeBit(kType_Character) || !(character->classBits & 1))
+            continue;
+        const bool interact = CharacterUpgradeReady(character, kUpgrade_Interact);
+        const bool interactAlt = CharacterUpgradeReady(character, kUpgrade_InteractAlt);
+        if (!interact && !interactAlt)
+            continue;
+        components::TargetingComponent* targeting = CharacterTargetList(character);
+        if (!targeting)
+            continue;
+
+        entity::Entity* target = nullptr;
+        bool searched = false;
+        const int state0 = EntityStateOf(character, 0);
+        if (CharacterInteractEnabled(character) && (state0 != 0 || EntityStateOf(character, 1) != 6) &&
+            (state0 != 7 || EntityStateOf(character, 1) != 8) && !(character->classBits & 0x8000)) {
+            searched = true;
+            target = FindInteraction(character, targeting, interactAlt && !interact);
+        }
+        if (!hud::Hud().allEnabled)
+            continue;
+
+        if (hud::HudObject* hint = hud::Find(kInteractHint)) {
+            if (target && !HudShownFlag(hint)) {
+                auto* interaction = static_cast<entity::InteractionComponent*>(entity::EntityInteraction(target));
+                hud::SetFieldAnimPeriod(hint, -1.0f);
+                const char* text = (interaction && interaction->text) ? interaction->text
+                                                                      : g_uIInteractUIInteractMsg.Get();
+                if (target == jobs->field_44)
+                    text = g_uIInteractUIInteractSafehouseMsg.Get();
+                hint->ShowText(-1.0f, text, true);
+            } else if (!target && searched) {
+                hint->Show(true, false, false);
+            }
+        }
+        if (hud::HudObject* warning = hud::Find(kAbandonJobWarning)) {
+            const bool wasWarned = g_abandonJobWarned;
+            const bool warn = target && target == jobs->field_44 && jobs->instance;
+            g_abandonJobWarned = warn;
+            if (!wasWarned && warn) {
+                static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+                warning->ShowText(0.0f, "$STR_HIDEOUT_ABANDONJOB_WARN", true, true, nullptr, kNoTint);
+            } else if (!warn && wasWarned) {
+                if (HudShownFlag(warning))
+                    warning->Show(true, true, false);
+                if (player.character) {
+                    if (entity::EntityComponent* aim = entity::EntityTargeting(player.character))
+                        TargetingSetFlag921(aim);
+                }
+            }
+        }
     }
 }
 

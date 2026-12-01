@@ -44,6 +44,10 @@ bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
 bool CharacterUpgradeReady(const entity::Entity*, uint32_t) { return false; }
 bool CharacterUpgradeLocked(const entity::Entity*, uint32_t) { return false; }
 bool CharacterDefHasAbility(const entity::Entity*, uint32_t) { return false; }
+components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
+bool CharacterInteractEnabled(entity::Entity*) { return false; }
+bool DefAllowsAltInteraction(const void*) { return false; }
+void TargetingSetFlag921(entity::EntityComponent*) {}
 uint32_t CharacterDefName(const entity::Entity*) { return 0; }
 int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
 void EntitySetVisible(entity::Entity*, bool) {}
@@ -54,7 +58,6 @@ entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return null
 void SettingManagerLevelReload() {}
 uint32_t CurrentHubLevel() { return 0; }
 void ClearLevelFlagBB7FD() {}
-void ClearScriptStartCount() {}
 void* GuiMovieCreate(const char*, int32_t, int32_t) { return nullptr; }
 void GuiMovieDestroy(void*) {}
 void GuiMovieSetPosition(void*, int32_t, int32_t) {}

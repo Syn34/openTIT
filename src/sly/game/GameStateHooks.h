@@ -14,6 +14,7 @@ namespace sly {
 class SlyGame;
 namespace entity { class Entity; class EntityComponent; class GameCamera; }
 namespace gameplay { class Minigame; }
+namespace components { class TargetingComponent; }
 
 // -- per-frame systems -----------------------------------------------------------
 // The binocucom gadgets' idle update while no gadget pauses the game
@@ -100,6 +101,14 @@ bool CharacterUpgradeReady(const entity::Entity* character, uint32_t index);
 bool CharacterUpgradeLocked(const entity::Entity* character, uint32_t index);
 // The definition's ability bit `bit` (definition +0x14 bitset, 0x00787674).
 bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit);
+// The character's interaction target list (virtual slot 94) and whether
+// its interaction block (+0x180, byte +0x10) is on.
+components::TargetingComponent* CharacterTargetList(entity::Entity* character);
+bool CharacterInteractEnabled(entity::Entity* character);
+// A definition allows the second interaction ability (+0x1C4 bit 27).
+bool DefAllowsAltInteraction(const void* def);
+// The targeting component's byte +0x921 bit 4 is set.
+void TargetingSetFlag921(entity::EntityComponent* targeting);
 // The definition's character name hash (+0xC0).
 uint32_t CharacterDefName(const entity::Entity* character);
 // The entity's state machine layer (virtual slot 8).
@@ -121,10 +130,8 @@ entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
 void SettingManagerLevelReload();
 // The hub level name of the running episode (0x00787534).
 uint32_t CurrentHubLevel();
-// The ideal level state flag 0x010BB7FD (cleared on unload) and the
-// script start counter 0x010BB750.
+// The level state flag 0x010BB7FD (cleared on unload).
 void ClearLevelFlagBB7FD();
-void ClearScriptStartCount();
 
 // The object a script variable holds (+0x1C) is given a distance (its
 // virtual slot 16). NOTE: the object class is not identified.
