@@ -799,6 +799,10 @@ public:
     // player play together; state 3 returns to 2 and state 1 to 0
     // (0x0005FAF8).
     void ChooseState() override;
+    // Takes the fight camera off the player (when attached there) and
+    // replaces the phase camera with a fixed camera at the current view
+    // (0x0005FE40).
+    void FreezeCamera();
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138

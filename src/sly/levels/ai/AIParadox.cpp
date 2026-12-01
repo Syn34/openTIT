@@ -1,6 +1,8 @@
 // openTIT - Paradox boss behaviour (vtable 0x00B0EC30), partial.
 #include "sly/levels/ai/AIBehaviours.h"
 #include "sly/camera/CameraModes.h"
+#include "sly/camera/CameraHooks.h"
+#include "agl/AglRenderTarget.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/SlyGame.h"
@@ -242,6 +244,41 @@ void ParadoxAI::ChooseState()
     default:
         break;
     }
+}
+
+// @func 0x0005FE40 ParadoxAI::FreezeCamera
+void ParadoxAI::FreezeCamera()
+{
+    if (field_203) {
+        field_203 = false;
+        // NOTE: the console detaches from a missing player too.
+        if (Entity* player = PlayerCharacter())
+            player->DetachChild(fightCamera);
+        fightCamera->SetActiveVisual(false);
+        fightCamera->flags &= ~0x8000u;
+    }
+    if (cameraMode) {
+        fightCamera->RemoveMode(1.0f, cameraMode);
+        delete cameraMode;
+        cameraMode = nullptr;
+    }
+    // The main view's camera frame (camera to world) turned to the camera
+    // mode convention: x and z flipped.
+    const agl::AglRenderTarget* view = camera::MainRenderTarget();
+    auto* mode = new camera::FixedCameraMode(fightCamera);
+    const ape::Matrix34& frame = view->camera;
+    mode->transform.xAxis = { -frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f };
+    mode->transform.yAxis = { frame.yAxis.x, frame.yAxis.y, frame.yAxis.z, 0.0f };
+    mode->transform.zAxis = { -frame.zAxis.x, -frame.zAxis.y, -frame.zAxis.z, 0.0f };
+    mode->transform.translation = { frame.translation.x, frame.translation.y, frame.translation.z, 0.0f };
+    mode->fov = view->fov * 57.295776f;
+    mode->dofEnabled = false;
+    mode->dofIterations = 1;
+    mode->dofBlendAlpha = 0.0f;
+    mode->dofRange = 0.0f;
+    mode->focusDistance = 0.0f;
+    cameraMode = mode;
+    fightCamera->PushMode(0.0f, mode, false);
 }
 
 } // namespace ai
