@@ -291,12 +291,12 @@ void BlurAnimation::Update(float dt)
 }
 
 // @func 0x0048EF50 ValueRamp::Start
-void ValueRamp::Start(float fromValue, float toValue, float time, float holdTime)
+void ValueRamp::Start(float fromValue, float toValue, float time, float blend)
 {
     from = fromValue;
     to = toValue;
     duration = time;
-    hold = holdTime;
+    blendTime = blend;
     elapsed = 0.0f;
     active = true;
     value = time <= 0.0f ? toValue : fromValue;

@@ -4,6 +4,7 @@
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/components/Binocucom.h"
+#include "sly/game/SunAnimation.h"
 
 #include "sly/game/SlyGame.h"
 #include "sly/game/SpawnManager.h"
@@ -334,7 +335,8 @@ void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t m
 
 SunLightSettings* GetSunLightSettings() { return nullptr; }
 void SunLightSetRange(SunLightSettings& light, float range) { (void)light; (void)range; }
-void SunLightRestoreDefaults() {}
+float SunLightRange(const SunLightSettings& light) { (void)light; return 0.0f; }
+void SunLightRestoreDefaults() { RestoreSunLight(); }
 
 TargetingMarker* TargetingAddMarker(void* targeting) { (void)targeting; return nullptr; }
 

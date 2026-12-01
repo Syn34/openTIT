@@ -149,14 +149,14 @@ const DefClass kDefClasses[] = {
     {0x002678F2u, nullptr},                              // 0x001BB6C4
     {0x109C1EFAu, CreateProjectileBDef},
     {0x0E5B671Du, nullptr},                              // 0x00203BE4
-    {0x04B6FABDu, nullptr},                              // 0x00167080
+    {0x04B6FABDu, CreateRigidPropDef},
     {0x044344C9u, CreateInteractivePropAUseDef},
     {0x2190D8D7u, CreateSoundActorB16B48Def},
     {0x201FA54Fu, CreateActorGroupDef},
     {0x1B733030u, CreateLaserFieldDef},                 // laser field
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
-    {0x3F0EA991u, nullptr},                              // 0x00176CC0
+    {0x3F0EA991u, CreateAlterEgoDef},
     {0x35DF6E97u, nullptr},                              // 0x001FE170
     {0x24A57117u, CreateSoundActorB168E0Def},
     {0x21F55D9Cu, nullptr},                              // 0x000BB4B0

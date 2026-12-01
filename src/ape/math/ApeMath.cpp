@@ -320,6 +320,10 @@ void Vec4FromVec3(float w, Vec4& out, const Vec3& v)
 // @func 0x00734CC8 Matrix34Copy
 // @func 0x00748BB8 Matrix34Copy (copy 2)
 // @func 0x0076FFFC Matrix34Copy (copy 3)
+// The character state code has two out-of-line copies compiled with
+// 32-bit address clamping (same behaviour, different instructions).
+// @func 0x0015C924 Matrix34Copy (copy 4)
+// @func 0x0015CA38 Matrix34Copy (copy 5)
 void Matrix34Copy(Matrix34& out, const Matrix34& m)
 {
     Vec3Copy(out.xAxis, m.xAxis);

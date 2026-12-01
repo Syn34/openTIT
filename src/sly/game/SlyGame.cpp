@@ -25,7 +25,7 @@ SlyGame::SlyGame(uint8_t initialState)
       previousMainState(initialState),
       requestedMainState(initialState)
 {
-    field_128230 = ape::world::kWorldIdentity;
+    listener = ape::world::kWorldIdentity;
     cutsceneQueue.Init(4, nullptr, true);
 }
 

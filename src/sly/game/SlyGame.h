@@ -44,7 +44,7 @@ namespace sly {
 class WorldObject;   // world entities, reconstructed by the world module
 class SpawnManager;
 namespace goals { class Goal; }
-namespace gameplay { class Minigame; class ReturnTreasureMicrogame; }
+namespace gameplay { class Minigame; class ReturnTreasureMicrogame; class DebugNetServer; }
 namespace entity { class Entity; class GameCamera; }
 namespace audio { struct MixState; struct SoundName; }
 namespace camera { class CameraMode; }
@@ -82,18 +82,21 @@ struct ScreenFade {
 // A value ramp (+0x1282A4 slow motion, +0x1282C0 audio rate; initialised
 // by 0x00786724, updated by 0x00787070/0x00787190): `value` moves from
 // `from` to `to` over `duration`.
-// NOTE: the update functions are outside the game shell range; `hold` is
-// passed through by Start().
 struct ValueRamp {
     // Starts the ramp (0x0048EF50); without a duration the value jumps to
     // `to`.
-    void Start(float fromValue, float toValue, float time, float holdTime);
+    void Start(float fromValue, float toValue, float time, float blend);
+
+    // Advances the ramp (the body of 0x00787070 / 0x00787190): the value
+    // blends over `blendTime` and stays at `to` until `duration` has passed
+    // (a negative duration runs until stopped), then the ramp ends.
+    void Update(float dt);
 
     float from = 1.0f;           // +0x00
     float to = 0.25f;            // +0x04
     float value = 1.0f;          // +0x08
-    float duration = 0.0f;       // +0x0C
-    float hold = 0.0f;           // +0x10
+    float duration = 0.0f;       // +0x0C total run time (< 0: until stopped)
+    float blendTime = 0.0f;      // +0x10 time the value takes from `from` to `to`
     float elapsed = 0.0f;        // +0x14
     bool active = false;         // +0x18 bit 31
 };
@@ -146,6 +149,16 @@ struct NoisePulse {
     float to = 0.0f;             // +0x10
     float duration = 0.0f;       // +0x14
     float elapsed = 0.0f;        // +0x18
+};
+
+// God ray fade (+0x128324): moves the god rays effect's strength of the
+// main view by `rate` per second until it reaches 0 (effect switched off)
+// or 1. NOTE: nothing in the game shell starts it; +0x128328 is not read.
+struct GodRayFade {
+    float amount = 0.0f;         // +0x00 0..1
+    float field_04 = 0.0f;       // +0x04
+    float rate = 0.0f;           // +0x08 per second (negative fades out)
+    bool active = false;         // +0x0C
 };
 
 // One queued desaturation (+0x128334, 0x1C bytes, up to four, updated by
@@ -252,6 +265,12 @@ public:
     // Slot 8: the requested main state while a transition is running,
     // otherwise the current state of the layer.
     uint8_t GetState(uint32_t layer) const override;
+    // Slot 4: the frame of the game: post effects and ramps, the main-state
+    // transition, the GUI pads and cursors, the clock (time source, frame
+    // rate clamp, slow motion and time scales), the state machine update
+    // (or the system dialogs and the HUD while time stands still), the HUD
+    // screen and the audio listener (0x00469D98).
+    bool Update(float dt) override;
     // Slot 9: the game update.
     bool OnMessage(const Message& message) override;
 
@@ -734,19 +753,32 @@ public:
     bool resumeAfterCutscenes = false;          // +0x128220
     bool cutscenePlaying = false;               // +0x128221
     bool cutsceneSkipRequested = false;         // +0x128222 NOTE: set when the first cutscene is queued (the HUD switches over)
-    // +0x128224 NOTE: an object that overrides the frame time (+0x3C) and
-    // tracks an entity (+0x158..+0x160); class unknown.
-    struct TimeSource {
-        uint8_t field_00[0x3C];
+    // +0x128224: an object that takes over the clock and the main view
+    // while it runs (its own frame time +0x3C, camera transform +0x50 and
+    // field of view +0x90) and may track an entity (+0x158..+0x160).
+    // NOTE: class unknown (nothing in the game shell creates one); its
+    // slot 4 is the update, false once it has finished.
+    class TimeSource {
+    public:
+        virtual ~TimeSource() = default;
+        virtual bool Update(float dt) = 0;
+
+        uint8_t field_04[0x30];
+        SlyGame* game;                          // +0x34
+        uint8_t field_38[4];
         float deltaTime;                        // +0x3C
-        uint8_t field_40[0x118];
+        uint8_t field_40[0x10];
+        ape::Matrix34 transform;                // +0x50 camera to world
+        float fov;                              // +0x90
+        uint8_t field_94[0xC4];
         uint32_t field_158;                     // +0x158
         entity::Entity* trackedEntity;          // +0x15C
         bool tracking;                          // +0x160 bit 31
     };
     TimeSource* timeSource = nullptr;           // +0x128224
-    ape::Matrix34 field_128230;                 // +0x128230 identity
-    ape::Vec3 listenerPos = {0.0f, 0.0f, 0.0f, 0.0f}; // +0x128260 audio listener position
+    // +0x128230: where the audio listener is: the main view's camera axes,
+    // its position (+0x128260) blended between the player and the camera.
+    ape::Matrix34 listener;
     float listenerCameraWeight = 1.0f;          // +0x128270
     float listenerWeightTarget = 0.0f;          // +0x128274
     float listenerWeightStart = 0.0f;           // +0x128278
@@ -762,7 +794,7 @@ public:
     ValueRamp audioRamp;                        // +0x1282C0
     DofAnimation dof;                           // +0x1282DC
     NoisePulse noisePulse;                      // +0x128308
-    uint32_t field_128324[3] = {};              // +0x128324
+    GodRayFade godRays;                         // +0x128324
     DesaturationQueue desaturation;             // +0x128334
     BlurAnimation blur;                         // +0x1283A8
     DialogState dialog;                         // +0x1283C0
@@ -805,7 +837,11 @@ public:
     };
     uint8_t borrowedCount = 0;                  // +0x128610
     BorrowedEntities borrowed[4] = {};          // +0x128614 NOTE: capacity unknown
-    void* frameObject = nullptr;                // +0x1286A4 updated first every frame (slot 2)
+    gameplay::DebugNetServer* arServer = nullptr; // +0x1286A4 AR debug server, updated first every frame
+    uint32_t field_1286A8 = 0;                  // +0x1286A8
+    // +0x1286AC: while set, both GUI cursors sit on the centre of this GUI
+    // object. NOTE: no writer found besides the constructor.
+    ape::ApeGuiObject* cursorAnchor = nullptr;
 
     SpawnManager* spawnManager = nullptr;       // NOTE: owner of the spawner groups; slot unknown
 };
@@ -850,6 +886,9 @@ void RunGlobalScript(uint32_t scriptHash);
 // Contextual marker definition of a playable character (by the hash of its
 // name, "Game.Contextual.<name>"); Sly's for any other.
 uint32_t ContextualMarkerFor(uint32_t characterHash);
+
+// 1 - t^power with the console's power approximation (0x00787408).
+float InverseEase(float t, float power);
 
 // Requests a plain reload of the running level.
 void RequestLevelRestart();

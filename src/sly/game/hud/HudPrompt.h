@@ -10,7 +10,8 @@
 namespace sly {
 namespace hud {
 
-// Name of the screen the prompt opens (0x00F64CF0). NOTE: value unknown.
+// Name of the screen the prompt opens (0x00F64CF0; the game update uses
+// the same screen to cover main-state switches). NOTE: the name is unknown.
 extern uint32_t g_promptScreenName;
 
 class HudPrompt : public HudObject {

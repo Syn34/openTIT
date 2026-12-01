@@ -34,6 +34,11 @@ float VehicleDefCameraFov(const void*) { return 55.0f; }
 void HudFrameBegin(float) {}
 void SetEngineUpdateMasks(uint8_t) {}
 void HudFrameEnd(float) {}
+void LoadingScreenGuiHide() {}
+void LoadingScreenGuiShow() {}
+void* LoadingScreenGuiResource() { return nullptr; }
+bool LoadingScreenThreadRunning() { return false; }
+void PhysicsMemoryGarbageCollect() {}
 
 int32_t CharacterPower(const entity::Entity*) { return 0; }
 int32_t CharacterPowerMax(const entity::Entity*) { return 0; }

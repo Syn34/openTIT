@@ -177,6 +177,17 @@ void Body::ApplyLinearImpulse(const ape::Vec3& impulse)
     Activate();
 }
 
+void Body::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
+{
+    if (!IsDynamic())
+        return;
+    ApplyLinearImpulse(impulse);
+    const float radius = std::max(m_shape.BoundingRadius(), 0.1f);
+    const float inertia = 0.4f * m_mass * radius * radius;
+    const ape::Vec3 arm = VSub(point, CenterOfMass());
+    m_angularVelocity = VAdd(m_angularVelocity, Scale(Cross(arm, impulse), 1.0f / inertia));
+}
+
 void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
 {
     m_linearVelocity = Scale(VSub(position, CenterOfMass()), invDt);
@@ -363,6 +374,9 @@ void World::Remove(WorldObject* object)
         return;
     if (Body* body = object->AsBody()) {
         m_bodies.erase(std::find(m_bodies.begin(), m_bodies.end(), body));
+        m_touching.erase(std::remove_if(m_touching.begin(), m_touching.end(),
+                                        [body](const auto& pair) { return pair.first == body || pair.second == body; }),
+                         m_touching.end());
         for (Phantom* phantom : m_phantoms)
             phantom->DropOverlap(body);
     } else {
@@ -415,14 +429,16 @@ bool World::FilterAccepts(uint32_t infoA, uint32_t infoB) const
     return LayersCollide(FilterLayer(infoA), FilterLayer(infoB));
 }
 
-void World::ResolveContact(Body& a, Body& b)
+bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching)
 {
     ape::Vec3 normal;
     float depth = 0.0f;
     if (!ShapesOverlap(a.m_shape, a.m_transform, b.m_shape, b.m_transform, &normal, &depth))
-        return;
+        return false;
+    touching.emplace_back(&a, &b);
 
     ContactPointEvent event;
+    event.firstContact = std::find(m_touching.begin(), m_touching.end(), std::make_pair<const Body*, const Body*>(&a, &b)) == m_touching.end();
     event.bodies[0] = &a;
     event.bodies[1] = &b;
     event.normal = normal;
@@ -432,19 +448,19 @@ void World::ResolveContact(Body& a, Body& b)
     a.FireContact(event);
     b.FireContact(event);
     if (event.disabled)
-        return;
+        return true;
 
     // Push the dynamic side(s) apart in proportion to their inverse masses.
     float invA = a.IsDynamic() ? 1.0f / a.m_mass : 0.0f;
     float invB = b.IsDynamic() ? 1.0f / b.m_mass : 0.0f;
     float invSum = invA + invB;
     if (invSum <= 0.0f)
-        return;
+        return true;
     a.m_transform.translation = VAdd(a.m_transform.translation, Scale(normal, depth * invA / invSum));
     b.m_transform.translation = VSub(b.m_transform.translation, Scale(normal, depth * invB / invSum));
 
     if (event.separatingVelocity >= 0.0f)
-        return;   // already separating
+        return true;   // already separating
     float restitution = std::max(a.m_restitution, b.m_restitution);
     float impulse = -(1.0f + restitution) * event.separatingVelocity / invSum;
     ape::Vec3 normalImpulse = Scale(normal, impulse);
@@ -462,6 +478,7 @@ void World::ResolveContact(Body& a, Body& b)
     b.m_linearVelocity = VSub(b.m_linearVelocity, Scale(total, invB));
     a.Activate();
     b.Activate();
+    return true;
 }
 
 void World::Step(float dt)
@@ -482,18 +499,32 @@ void World::Step(float dt)
             body->m_angularVelocity =
                 Scale(body->m_angularVelocity, 1.0f / (1.0f + dt * body->m_angularDamping));
         }
+        auto clampSpeed = [](ape::Vec3& v, float limit) {
+            const float speedSq = Dot(v, v);
+            if (speedSq > limit * limit)
+                v = Scale(v, limit / std::sqrt(speedSq));
+        };
+        clampSpeed(body->m_linearVelocity, body->m_maxLinearVelocity);
+        clampSpeed(body->m_angularVelocity, body->m_maxAngularVelocity);
         body->m_transform.translation = VAdd(body->m_transform.translation, Scale(body->m_linearVelocity, dt));
         body->m_transform.translation.pad = 0.0f;
         IntegrateRotation(body->m_transform, body->m_angularVelocity, dt);
     }
 
     // Contacts: every dynamic body against every other body it may touch.
-    for (size_t i = 0; i < m_bodies.size(); ++i) {
-        Body* a = m_bodies[i];
+    // Listeners may take bodies out of the world: work on a referenced copy.
+    std::vector<std::pair<const Body*, const Body*>> touching;
+    std::vector<Body*> bodies = m_bodies;
+    for (Body* body : bodies)
+        body->AddReference();
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        Body* a = bodies[i];
         if (a->m_shape.kind == ShapeKind::None)
             continue;
-        for (size_t j = i + 1; j < m_bodies.size(); ++j) {
-            Body* b = m_bodies[j];
+        for (size_t j = i + 1; j < bodies.size() && a->m_world == this; ++j) {
+            Body* b = bodies[j];
+            if (b->m_world != this)
+                continue;
             if (b->m_shape.kind == ShapeKind::None || (!a->IsDynamic() && !b->IsDynamic()))
                 continue;
             if ((!a->m_active || !a->IsDynamic()) && (!b->m_active || !b->IsDynamic()))
@@ -502,9 +533,18 @@ void World::Step(float dt)
                 continue;
             if (!ape::AabbOverlaps(a->WorldBounds(), b->WorldBounds()))
                 continue;
-            ResolveContact(*a, *b);
+            ResolveContact(*a, *b, touching);
         }
     }
+    // Pairs whose bodies left the world during the callbacks are dropped.
+    touching.erase(std::remove_if(touching.begin(), touching.end(),
+                                  [this](const auto& pair) {
+                                      return pair.first->m_world != this || pair.second->m_world != this;
+                                  }),
+                   touching.end());
+    for (Body* body : bodies)
+        body->RemoveReference();
+    m_touching = std::move(touching);
 
     // Sleeping.
     for (Body* body : m_bodies) {

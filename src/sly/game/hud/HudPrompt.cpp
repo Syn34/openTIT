@@ -13,7 +13,7 @@
 namespace sly {
 namespace hud {
 
-uint32_t g_promptScreenName = 0;
+uint32_t g_promptScreenName = 0x63C9F89Bu;
 
 namespace {
 

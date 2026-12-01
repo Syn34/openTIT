@@ -59,6 +59,17 @@ void UnregisterEntityDef(EntityDef* def)
     DefMap().Remove(def->nameHash);
 }
 
+std::vector<EntityDef*> SortedEntityDefs()
+{
+    ape::ApeTSortedMap<EntityDef*>& defs = DefMap();
+    defs.Sort();
+    std::vector<EntityDef*> out;
+    out.reserve(defs.Count());
+    for (uint32_t i = 0; i < defs.Count(); ++i)
+        out.push_back(defs.Data()[i].value);
+    return out;
+}
+
 // @func 0x000C387C InheritDefDesc
 void InheritDefDesc(const EntityDefDesc& from, EntityDefDesc& to)
 {

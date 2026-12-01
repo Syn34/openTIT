@@ -17,14 +17,16 @@
 
 namespace sly {
 
-namespace {
-
 // Objects whose release is postponed until the GPU no longer uses them.
 void* g_pendingRelease = nullptr;      // 0x010B7818
 uint8_t g_pendingReleaseDelay = 0;     // 0x010B781C frames to wait
-// NOTE: bit 7 of 0x010B7820. When set the frame is ticked without
-// overlapping it with the render thread; the writer is not reconstructed.
+// Bit 7 of 0x010B7820. When set the frame is ticked without overlapping it
+// with the render thread (the game update sets it while the main state
+// changes).
 bool g_tickWithoutRenderOverlap = false;
+
+namespace {
+
 uint64_t g_bootTimeBase = 0;           // 0x01164890
 
 // Triple-buffered per-frame scratch owned by the game world (+0x1285E4).
