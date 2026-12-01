@@ -1143,6 +1143,9 @@ float ApeAnimScriptSetPostProcCommand::Resolve(ApeAnimScriptInstance* instance, 
 // @func 0x004CEF20 ApeAnimScriptSetPostProcCommand::Execute
 void ApeAnimScriptSetPostProcCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
 {
+    agl::AglRenderTarget* view = g_objectHooks.postProcView;
+    if (!view || !view->postProc)
+        return;   // NOTE: the console's view always exists
     switch (m_fxType) {
     case kFx_ScreenWarp:
         ApplyScreenWarp(instance);
@@ -1159,9 +1162,6 @@ void ApeAnimScriptSetPostProcCommand::Execute(ApeAnimScriptInstance* instance, A
     default:
         break;
     }
-    agl::AglRenderTarget* view = g_objectHooks.postProcView;
-    if (!view || !view->postProc)
-        return;
     if (m_fxType == kFx_Blur) {
         auto* blur = static_cast<agl::AglBlurBase*>(view->postProc->effects[agl::AglPostProcChain::kBlur]);
         const float intensity = Resolve(instance, m_intensityVar, m_intensity);
@@ -1278,6 +1278,51 @@ void ApeAnimScriptSetPostProcCommand::ApplyDesaturation(ApeAnimScriptInstance* i
     }
     desat->SetEnabled(m_enable);
 }
-void ApeAnimScriptSetPostProcCommand::ApplyScreenWarp(ApeAnimScriptInstance*) {}
+// @func 0x004CDD30 ApeAnimScriptSetPostProcCommand::ApplyScreenWarp
+void ApeAnimScriptSetPostProcCommand::ApplyScreenWarp(ApeAnimScriptInstance* instance)
+{
+    auto* warp = static_cast<agl::AglScreenWarpEffect*>(
+        g_objectHooks.postProcView->postProc->effects[agl::AglPostProcChain::kScreenWarp]);
+    for (int i = 0; i < 4; ++i)
+        Resolve(instance, m_tintVar[i], m_tint[i]);
+    for (int i = 0; i < 2; ++i) {
+        Resolve(instance, m_amplitudeVar[i], m_amplitude[i]);
+        Resolve(instance, m_frequencyVar[i], m_frequency[i]);
+    }
+
+    // Tint as for the desaturation; the alpha only comes from the colour.
+    // NOTE: the default colour (0x01164CA8) is assumed white.
+    uint8_t rgba[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    bool setColor = false;
+    if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
+        rgba[0] = m_tintColor.r;
+        rgba[1] = m_tintColor.g;
+        rgba[2] = m_tintColor.b;
+        rgba[3] = m_tintColor.a;
+        setColor = true;
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (m_tint[i] != -1.0f) {
+                rgba[i] = uint8_t(int(m_tint[i] * 255.0f));
+                setColor = true;
+            }
+        }
+    }
+    if (setColor) {
+        for (int i = 0; i < 4; ++i)
+            warp->color[i] = rgba[i];
+    }
+    if (m_gridDim[0] != 0 && m_gridDim[1] != 0)
+        warp->SetGridSize(uint8_t(m_gridDim[0]), uint8_t(m_gridDim[1]));
+    if (m_frequency[0] != -1.0f && m_frequency[1] != -1.0f) {
+        warp->strength[0] = m_frequency[0];
+        warp->strength[1] = m_frequency[1];
+    }
+    if (m_amplitude[0] != -1.0f && m_amplitude[1] != -1.0f) {
+        warp->amplitude[0] = m_amplitude[0];
+        warp->amplitude[1] = m_amplitude[1];
+    }
+    warp->SetEnabled(m_enable);
+}
 
 } // namespace ape

@@ -123,9 +123,8 @@ public:
     uint8_t rows = 8;                        // 0x1652
     uint16_t indexCount = 0;                 // 0x1654
     uint8_t field_1650 = 0;
-    uint32_t field_1658 = 0;
-    uint32_t field_165C = 0;
-    float strength[2] = { 1.0f, 1.0f };      // 0x1660
+    float amplitude[2] = {};                 // 0x1658 warp amplitude (x, y)
+    float strength[2] = { 1.0f, 1.0f };      // 0x1660 NOTE: set from the script's "frequency"
     uint8_t color[4] = {};                   // 0x1668
     uint8_t field_166C = 1;
     uint32_t field_1670 = 0;

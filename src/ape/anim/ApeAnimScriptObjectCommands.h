@@ -389,7 +389,7 @@ private:
     void ApplyBloom(ApeAnimScriptInstance* instance);
     void ApplyRadialBlur(ApeAnimScriptInstance* instance);
     void ApplyDesaturation(ApeAnimScriptInstance* instance);
-    void ApplyScreenWarp(ApeAnimScriptInstance* instance);     // TODO(0x004CDD30)
+    void ApplyScreenWarp(ApeAnimScriptInstance* instance);
     // Value of a time function variable, or `value` itself.
     float Resolve(ApeAnimScriptInstance* instance, uint32_t var, float& value) const;
 
