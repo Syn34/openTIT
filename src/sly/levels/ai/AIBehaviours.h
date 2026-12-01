@@ -402,6 +402,11 @@ public:
     // (state 0, clip `arg1`), 0xA4244B56 go to proxy point `arg2` (state 1),
     // 0x8FE13130 stop the animation and choose a state (0x0003C650).
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+    // Slot 70: with awareness on, the (scripted) player is noticed inside
+    // the detection cylinder, or seen from the vision bone (vision cone and
+    // line of sight); the sentry then turns to state 4 and alerts its
+    // receiver (0x0003C208).
+    void UpdateTargetInfo(float dt) override;
 
     Entity* alertReceiver = nullptr;  // +0x138 told when the sentry is hit
     uint8_t settled = 0;              // +0x13C
