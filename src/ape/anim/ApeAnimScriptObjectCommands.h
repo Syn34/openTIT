@@ -190,6 +190,9 @@ public:
     explicit ApeAnimScriptSetColorCommand(xml::XmlElement* element);
     ~ApeAnimScriptSetColorCommand() override;
     xml::XmlElement* CreateDebugElement() const override;
+    // Refreshes the command's colour from the channel variables that are
+    // set, then writes it into `color` (or adds it, with "add").
+    void ApplyColor(ApeAnimScriptInstance* instance, uint8_t color[4]);
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
 private:

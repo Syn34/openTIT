@@ -14,6 +14,7 @@
 #include "ape/world/ApeRenderNode.h"
 #include "ape/world/ApeInstances.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace ape {
@@ -572,7 +573,26 @@ ApeAnimScriptCommand* ApeAnimScriptSetColorCommand::Create(xml::XmlElement* elem
     return new ApeAnimScriptSetColorCommand(element);
 }
 
-// TODO(0x004C99B0 ApeAnimScriptSetColorCommand::ApplyToMaterial)
+// @func 0x004C99B0 ApeAnimScriptSetColorCommand::ApplyColor
+void ApeAnimScriptSetColorCommand::ApplyColor(ApeAnimScriptInstance* instance, uint8_t color[4])
+{
+    if (m_colorVar[0] || m_colorVar[1] || m_colorVar[2] || m_colorVar[3]) {
+        uint8_t channels[4] = {m_color[0], m_color[1], m_color[2], m_color[3]};
+        for (int i = 0; i < 4; ++i) {
+            ApeAnimScriptVar* var = instance->FindVar(m_colorVar[i]);
+            if (!var || var->GetType() != AnimScriptVarType::Float)
+                continue;
+            // NOTE: the console clamps the value to 0..255 (not 0..1) before
+            // scaling it by 255, so values above 1 wrap around.
+            const float value = std::min(std::max(var->GetFloat(), 0.0f), 255.0f);
+            channels[i] = static_cast<uint8_t>(static_cast<int>(value * 255.0f));
+        }
+        for (int i = 0; i < 4; ++i)
+            m_color[i] = channels[i];
+    }
+    for (int i = 0; i < 4; ++i)
+        color[i] = m_add ? static_cast<uint8_t>(color[i] + m_color[i]) : m_color[i];
+}
 // TODO(0x004C9D60 ApeAnimScriptSetColorCommand::Execute) tints entity materials.
 
 // @func 0x004CA4D8 ApeAnimScriptSetColorCommand::CreateDebugElement
