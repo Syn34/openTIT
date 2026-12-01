@@ -148,6 +148,9 @@ void ReleaseInteractionBody(void* body);
 void* ContactRemovedEventBody(const void* event, int index);
 // hkpRigidBody::setPositionAndRotation (0x0091ECA8).
 void RigidBodySetPositionAndRotation(void* body, const ape::Vec3& position, const ape::Vec4& rotation);
+// 0x0057C408: advances the procedural animation of a render node by dt and
+// returns its transform (identity without one).
+void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of

@@ -29,8 +29,11 @@ public:
     // Slot 5: takes over the owner's body (keyframed, listened to), records
     // the rest pose and picks random phases for the motion.
     void OnOwnerSpawned(entity::Entity* owner) override;
-    // TODO(0x002AD528 BuoyancyComponent::Update): the floating motion
-    // (vector code, body key framing).
+    // Slot 6: the floating motion. Close to the camera (or while loaded)
+    // the pose bobs, rolls and pitches with three periods, sinks under the
+    // bodies on it and tilts towards them on a spring; the bodies' entities
+    // are carried along. Further away the motion fades into the rest pose
+    // and the contact listener is dropped.
     void Update(float dt) override;
 
     // Slots 16-21: the contact callbacks (forwarded from the interface).
@@ -67,7 +70,7 @@ public:
     float periodA = 0.0f;               // 0x28 description value20
     float periodC = 0.0f;               // 0x2C description value24
     float periodB = 0.0f;               // 0x30 description value28
-    float field_34 = 0.0f;              // 0x34
+    float depth = 0.0f;                 // 0x34 sinking offset (0 .. -maxDepth)
     float phaseA = 0.0f;                // 0x38 random, scaled by 1 / periodA
     float phaseB = 0.0f;                // 0x3C random, scaled by 1 / periodB
     float phaseC = 0.0f;                // 0x40 random, scaled by 1 / periodC
@@ -79,24 +82,25 @@ public:
     ape::Vec3 maxRotation{};            // 0x58 radians
     ape::Vec3 restPosition{};           // 0x70
     ape::Vec4 restRotation{0.0f, 0.0f, 0.0f, 1.0f};   // 0x80 quaternion
-    ape::Vec3 field_90{};               // 0x90
+    ape::Vec3 tilt{};                   // 0x90 spring tilt angles (x, -, z)
     ape::Vec3 field_A0{};               // 0xA0
-    ape::Vec3 field_B0{};               // 0xB0
+    ape::Vec3 tiltVelocity{};           // 0xB0
     ape::Vec3 field_C0{};               // 0xC0
-    float field_D0 = 0.1f;              // 0xD0
-    float field_D4 = 2.0f;              // 0xD4
-    ape::Vec3 field_E0{};               // 0xE0
+    float tiltDamping = 0.1f;           // 0xD0
+    float tiltStiffness = 2.0f;         // 0xD4
+    ape::Vec3 tiltTarget{};             // 0xE0 towards the bodies on the platform
     ape::ApeTArray<void*> contacts{kMaxContacts};      // 0xF0 entity bodies touching the owner
     ape::ApeTArray<void*> previousContacts;            // 0x104
     ape::ApeTArray<int32_t> contactCounts{kMaxContacts};   // 0x118 contact points per body
     bool restPoseFromNode = false;      // 0x12C the rest pose came from the render node
-    float field_130 = 15.0f;            // 0x130
-    float field_134 = 15.0f;            // 0x134
+    float nearDistance = 15.0f;         // 0x130 full motion within it
+    float fadeDistance = 15.0f;         // 0x134 then fading into the rest pose
     bool listening = false;             // 0x138 the listener is on the body
+    float loadTimer = 0.0f;             // 0x13C stays positive for a second after a body was on it
     bool field_140 = false;             // 0x140 bit 7
     ape::ApeAnimScript* contactScript = nullptr;   // 0x144
     float contactInterval = 0.0f;       // 0x148
-    float field_14C = 0.0f;             // 0x14C
+    float contactCooldown = 0.0f;       // 0x14C time before the contact script may run again
     bool contactsChanged = false;       // 0x150 bit 7: a new body started touching
 
 private:

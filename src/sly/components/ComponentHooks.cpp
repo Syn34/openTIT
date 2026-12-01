@@ -115,6 +115,12 @@ void ReleaseInteractionBody(void*) {}
 void* ContactRemovedEventBody(const void*, int) { return nullptr; }
 // TODO(0x0091ECA8)
 void RigidBodySetPositionAndRotation(void*, const ape::Vec3&, const ape::Vec4&) {}
+// TODO(0x0057C408 render node animation, engine side)
+void RenderNodeAnimate(float, void*, ape::Matrix34& out)
+{
+    out = {};
+    out.xAxis.x = out.yAxis.y = out.zAxis.z = 1.0f;
+}
 // TODO(Havok rigid body +0x1FE)
 void RigidBodyClearHalf1FE(void*) {}
 // TODO(0x0057BE98 render node bounds byte +0x1C)
