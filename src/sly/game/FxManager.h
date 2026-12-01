@@ -6,6 +6,7 @@
 
 #include "ape/container/ApeTHandleList.h"
 #include "ape/memory/ApeTArray.h"
+#include "ape/xml/ApeXml.h"
 #include "sly/gameplay/GameplayWorld.h"
 
 #include <cstdint>
@@ -104,6 +105,14 @@ public:
 };
 
 FxManager* GetFxManager();
+
+// Starts the slow-time trails of `object`: one trail effect for each bone of
+// its skeleton whose name is in the trail bone table (0x00AD9700), each
+// bone once (0x002F429C).
+// TODO(0x002F429C PlaySlowTimeTrails): the trail descriptions are built in
+// vector code that is not decoded yet; nothing is played.
+void PlaySlowTimeTrails(ape::world::ApeObj* object, float length, float lifetime, float alphaSpeed, float timeScale,
+                        const ape::xml::Color8& color);
 // 0x01068890: effects do not update (debug pause).
 extern bool g_fxPaused;
 

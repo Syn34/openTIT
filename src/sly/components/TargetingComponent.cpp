@@ -2,10 +2,12 @@
 // target list destructors 0x00765F00 / 0x00766000).
 #include "sly/components/TargetingComponent.h"
 
+#include "sly/components/ComponentTuning.h"
 #include "sly/components/DeferredReleases.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/GamePlayer.h"
 #include "sly/game/SlyGame.h"
+#include "sly/physics/PhysicsQuery.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeObj.h"
@@ -30,6 +32,17 @@ constexpr uint64_t kClass_8000 = 0x8000;
 constexpr uint64_t kClass_100 = 0x100;
 // Type bit 0 marks entities that can be targeted at all.
 constexpr uint32_t kTargetableTypeBit = 0;
+
+// EntityComp.Targeting.Mode bits: 1 = the default mode looks at the pending
+// entities only, 2 = its box query also returns phantoms.
+constexpr int32_t kMode_PendingOnly = 1;
+constexpr int32_t kMode_Phantoms = 2;
+// The console's ray collector keeps eight hits and the broadphase query
+// result grows as needed; the port caps the box query.
+constexpr int kMaxRayHits = 8;
+constexpr int kMaxQueryEntities = 256;
+// Ray hits on collision layers from here on do not block the aim ray.
+constexpr uint32_t kFirstNonBlockingLayer = 16;
 
 ape::Vec4 QuatFromEulerDegrees(const ape::Vec3& degrees)
 {
@@ -235,6 +248,42 @@ void TargetList::UpdateFromPending(const ape::Matrix34& aim)
     SetTargets(candidates, used);
 }
 
+// @func 0x002704C0 TargetList::UpdateFromQuery
+void TargetList::UpdateFromQuery(const ape::Matrix34& aim, entity::Entity* const* found, int foundCount)
+{
+    TargetEntry candidates[kMaxCandidates];
+    ResetCandidates(candidates, range->maxTargets);
+    uint32_t used = 0;
+    entity::Entity* self = owner->owner;
+    if (KindAllowed()) {
+        for (int i = 0; i < foundCount; ++i) {
+            entity::Entity* candidate = found[i];
+            if (candidate != nullptr && candidate->HasTypeBit(kTargetableTypeBit) && candidate != self)
+                Consider(aim, candidate, candidates, used, false, true);
+        }
+        if (kind == 1) {
+            const DeferredRelease* pending = DeferredReleases();
+            for (int i = 0; i < DeferredReleaseCount(); ++i) {
+                entity::Entity* candidate = pending[i].entity;
+                if (candidate != nullptr && candidate->HasTypeBit(kTargetableTypeBit) && candidate != self)
+                    Consider(aim, candidate, candidates, used, true, false);
+            }
+        }
+    }
+    SetTargets(candidates, used);
+}
+
+// @func 0x002708E8 TargetList::UpdateFromRayHit
+void TargetList::UpdateFromRayHit(const ape::Matrix34& aim, entity::Entity* hit)
+{
+    TargetEntry candidates[kMaxCandidates];
+    ResetCandidates(candidates, range->maxTargets);
+    uint32_t used = 0;
+    if (KindAllowed() && hit != nullptr && hit != owner->owner && hit->HasTypeBit(kTargetableTypeBit))
+        Consider(aim, hit, candidates, used, false, false);
+    SetTargets(candidates, used);
+}
+
 // -- TargetingComponent -----------------------------------------------------------
 
 // @func 0x002607C0 TargetingComponent::TargetingComponent
@@ -277,16 +326,72 @@ void TargetingComponent::ResetState()
         list->Clear();
 }
 
+// @func 0x00271530 TargetingComponent::Update
 void TargetingComponent::Update(float dt)
 {
     (void)dt;
-    // NOTE: only the simple mode is reconstructed; the physics queries of the
-    // other modes are not ported, so their lists stay as they are.
+    const ape::Matrix34 aim = AimFrame();
+
     if (targetingFlags & kFlag_Simple) {
-        const ape::Matrix34 aim = AimFrame();
         for (TargetList* list : lists)
             list->UpdateFromPlayers(aim);
+        return;
     }
+
+    if (targetingFlags & kFlag_Raycast) {
+        // One ray along the aim direction, as long as the longest range.
+        float reach = 0.0f;
+        for (const TargetList* list : lists) {
+            if (list->range->maxTargets != 0)
+                reach = std::max(reach, list->range->radius);
+        }
+        if (reach <= 0.0f)
+            return;
+        const ape::Vec3 from = aim.translation;
+        const ape::Vec3 to{from.x + aim.zAxis.x * reach, from.y + aim.zAxis.y * reach,
+                           from.z + aim.zAxis.z * reach, 0.0f};
+        physics::RayHit hits[kMaxRayHits];
+        const int hitCount = physics::CastRayAll(from, to, hits, kMaxRayHits);
+        // The nearest hit on a blocking layer decides (the console sorts the
+        // hits and takes the first one); it is a target only when an entity
+        // owns it.
+        entity::Entity* blocker = nullptr;
+        float nearest = 2.0f;
+        for (int i = 0; i < hitCount; ++i) {
+            if (hits[i].collisionLayer < kFirstNonBlockingLayer && hits[i].fraction < nearest) {
+                nearest = hits[i].fraction;
+                blocker = hits[i].entity;
+            }
+        }
+        for (TargetList* list : lists)
+            list->UpdateFromRayHit(aim, blocker);
+        return;
+    }
+
+    const int32_t mode = g_targetingMode.Get();
+    if (mode & kMode_PendingOnly) {
+        for (TargetList* list : lists)
+            list->UpdateFromPending(aim);
+        return;
+    }
+
+    // A box around the aim point as large as the longest range of the kinds
+    // that look around them (kind 1 only takes the pending entities).
+    float reach = 0.0f;
+    for (const TargetList* list : lists) {
+        if (list->kind != 1 && list->KindAllowed())
+            reach = std::max(reach, list->range->radius);
+    }
+    entity::Entity* found[kMaxQueryEntities];
+    int foundCount = 0;
+    if (reach > 0.0f) {
+        const ape::Vec3& p = aim.translation;
+        const ape::Vec3 min{p.x - reach, p.y - reach, p.z - reach, 0.0f};
+        const ape::Vec3 max{p.x + reach, p.y + reach, p.z + reach, 0.0f};
+        foundCount = physics::QueryAabbEntities(min, max, found, kMaxQueryEntities, (mode & kMode_Phantoms) != 0);
+    }
+    for (TargetList* list : lists)
+        list->UpdateFromQuery(aim, found, foundCount);
 }
 
 // @func 0x00271080 TargetingComponent::AimFrame
