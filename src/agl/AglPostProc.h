@@ -201,6 +201,9 @@ class AglGodRaysBase : public AglPostProcEffect {        // vtable 0x00B23610
 public:
     using AglPostProcEffect::AglPostProcEffect;
     ~AglGodRaysBase() override;
+
+    // Written by the game's god ray fade (sly::GodRayFade).
+    float strength = 1.0f;         // 0x74 0..1 NOTE: default not confirmed
 };
 class AglBlurBase : public AglPostProcEffect {           // vtable 0x00B23514
 public:

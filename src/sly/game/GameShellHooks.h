@@ -70,4 +70,19 @@ void HudFrameBegin(float dt);
 void SetEngineUpdateMasks(uint8_t mask);
 void HudFrameEnd(float dt);
 
+// Loading screen GUI (objects 0x00F558E8..0x00F558F0): 0x000AC39C hides it
+// and plays its closing state, 0x000AC698 shows it over a fresh render
+// target ("RenderTarget_LoadingScreenGUI"), 0x000AC83C names the resource of
+// that target the main loop releases once the frame is done with it.
+void LoadingScreenGuiHide();
+void LoadingScreenGuiShow();
+void* LoadingScreenGuiResource();
+// The loading screen thread exists (its id, 0x00F9CDE8, is not zero).
+bool LoadingScreenThreadRunning();
+// The physics memory system collects its free blocks (Havok
+// hkMemorySystem::getInstance() 0x007D3B80, virtual slot 16).
+void PhysicsMemoryGarbageCollect();
+// The sun animation of the player's special state (0x0042A8B0).
+void UpdateSunAnimation(float dt);
+
 } // namespace sly

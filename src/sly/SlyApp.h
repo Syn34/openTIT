@@ -21,8 +21,8 @@ enum SystemEventFlags : uint32_t {
     kSysFlag_ResumeRequest = 0x002,  // NOTE: meaning inferred from the state it produces
     kSysFlag_SystemMenu    = 0x004,  // XMB in-game menu is open
     kSysFlag_ExitGame      = 0x010,  // the system asked the game to exit
-    kSysFlag_Suspend80     = 0x080,  // set by game code; exact source unknown
-    kSysFlag_Suspend100    = 0x100,  // set by game code; exact source unknown
+    kSysFlag_Suspend80     = 0x080,  // set by game code; the game update then asks the user to sign in
+    kSysFlag_Suspend100    = 0x100,  // no pad connected (AppTick); the game update shows the notice
 };
 
 // Startup options. All of them come from the command line (see ParseCommandLine).
@@ -43,6 +43,12 @@ struct SlyApp {
 };
 
 extern SlyApp g_app;
+// An object released once the render thread is done with it, after
+// `g_pendingReleaseDelay` more frames (SlyMain.cpp).
+extern void* g_pendingRelease;
+extern uint8_t g_pendingReleaseDelay;
+// Frames are ticked without overlapping the render thread (SlyMain.cpp).
+extern bool g_tickWithoutRenderOverlap;
 extern int32_t g_appState;
 extern uint32_t g_systemEventFlags;
 
