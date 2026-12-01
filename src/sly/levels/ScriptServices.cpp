@@ -3,6 +3,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/WeaponComponent.h"
 
 #include <vector>
 #include "sly/entity/ScriptedEntity.h"
@@ -158,7 +159,11 @@ bool RenderInstanceShown(const ape::ApeRefCounted* object) { (void)object; retur
 void RenderInstanceSetShown(ape::ApeRefCounted* object, bool shown) { (void)object; (void)shown; }
 void RenderInstanceRefresh(ape::ApeRefCounted* object) { (void)object; }
 void* EntitySkin(WorldObject* entity) { (void)entity; return nullptr; }
-void SkinSetScript(void* skin, uint32_t script, int partIndex) { (void)skin; (void)script; (void)partIndex; }
+void SkinSetScript(void* skin, uint32_t script, int partIndex)
+{
+    if (skin)
+        static_cast<components::WeaponComponent*>(static_cast<entity::EntityComponent*>(skin))->SetPointScript(script, uint32_t(partIndex));
+}
 
 void SetGlobalValue0108562C(float value) { (void)value; }
 void EntitySetTimeScale(WorldObject* entity, float scale) { (void)entity; (void)scale; }

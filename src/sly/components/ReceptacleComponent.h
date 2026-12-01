@@ -33,7 +33,7 @@ struct ReceptacleSlotState {
     ape::Vec4 startRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x50
     float glideTime = 0.0f;                     // +0x60 length of the glide
     float glideTimer = 0.0f;                    // +0x64
-    ape::Vec3 field_70{};                       // +0x70 NOTE: vector handed to Insert
+    ape::Vec3 field_70{};                       // +0x70 launch velocity handed to Insert
     float savedMass = 0.0f;                     // +0x80 mass of a rigid body entity while held
 };
 
@@ -42,7 +42,7 @@ public:
     // 0x0025843C
     explicit ReceptacleComponent(const ReceptacleComponentDesc* desc);
     ~ReceptacleComponent() override;
-    // Slot 6: glides the entities put in to their slots.
+    // Slot 6: flies the entities put in to their slots.
     void Update(float dt) override;
 
     // The entity may be put in: its definition is accepted and a slot is free.
@@ -66,6 +66,7 @@ public:
 private:
     bool AcceptsDef(const entity::Entity* entity) const;
     static void MarkHeld(entity::Entity* entity, bool held);
+    void AttachToSlot(const ReceptacleSlotState& slot, entity::Entity* entity);
 };
 
 } // namespace components

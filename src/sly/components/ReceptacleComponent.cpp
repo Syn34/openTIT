@@ -9,6 +9,8 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMatrixOps.h"
 
+#include <cmath>
+
 namespace sly {
 namespace components {
 
@@ -20,6 +22,29 @@ constexpr uint32_t kTypeRigidBody = 0x20u;  // entity type bit 5
 constexpr uint32_t kStateHeld = 0x10000000u;
 constexpr uint32_t kState_Removed = 0x3E5C25CDu;   // NOTE: name unknown
 constexpr float kNoLimit = 3.40282347e+38f;
+constexpr uint32_t kState_Arrived = 0x268D69ADu;   // NOTE: name unknown
+constexpr float kPi = 3.14159274f;
+const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B40
+
+// Spherical interpolation along the shorter way (0x0074C048).
+ape::Vec4 QuatSlerp(float t, const ape::Vec4& from, const ape::Vec4& to)
+{
+    float cosine = from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w;
+    ape::Vec4 end = to;
+    if (cosine < 0.0f) {
+        cosine = -cosine;
+        end = {-to.x, -to.y, -to.z, -to.w};
+    }
+    float a = 1.0f - t;
+    float b = t;
+    if (cosine < 0.9999f) {
+        const float angle = std::acos(cosine);
+        const float inverseSine = 1.0f / std::sin(angle);
+        a = std::sin((1.0f - t) * angle) * inverseSine;
+        b = std::sin(t * angle) * inverseSine;
+    }
+    return {from.x * a + end.x * b, from.y * a + end.y * b, from.z * a + end.z * b, from.w * a + end.w * b};
+}
 } // namespace
 
 // @func 0x0025843C ReceptacleComponent::ReceptacleComponent
@@ -56,10 +81,12 @@ ReceptacleComponent::ReceptacleComponent(const ReceptacleComponentDesc* desc)
 // @func 0x002B88F0 ReceptacleComponent::~ReceptacleComponent (deleting)
 ReceptacleComponent::~ReceptacleComponent() = default;
 
-// TODO(0x002B8A80 ReceptacleComponent::Update): eases each held entity
-// from its start transform to its slot (cosine ease over glideTime), then
-// attaches it to the owner and sets both scripts to state 0x268D69AD. The
-// vector part could not be decoded yet.
+// @func 0x002B8A80 ReceptacleComponent::Update
+// An entity put in flies on a ballistic arc (its launch velocity and the
+// world's gravity, scaled by its gravity factor) while it turns to the
+// slot's orientation (cosine ease over glideTime); on arrival it loses its
+// speed limits, is attached to the slot, both scripts hear of it and a rigid
+// body keeps its mass aside (massless while held).
 void ReceptacleComponent::Update(float dt)
 {
     for (int32_t i = 0; i < heldCount; ++i) {
@@ -72,7 +99,63 @@ void ReceptacleComponent::Update(float dt)
         if (timer < 0.0f)
             timer = 0.0f;
         slot.glideTimer = timer;
+        Entity* held = slot.held;
+        if (!held)
+            continue;   // NOTE: the console assumes the slot is occupied
+
+        // NOTE: as in NextSlotPosition, w of the slot rotation is 0.
+        ape::Matrix34 target{};
+        if (held && held->object)
+            target = owner->AttachTransform(slot.bone, slot.object, slot.rotation, slot.offset);
+        ape::Vec4 targetRotation{};
+        ape::QuatFromMatrix34(targetRotation, target);
+        const float ease = (ape::FastCos(kPi - (timer / slot.glideTime) * kPi) + 1.0f) * 0.5f;
+        const ape::Vec4 rotation = QuatSlerp(ease, slot.startRotation, targetRotation);
+        const float gravityScale = held->GetGravityFactor() * 0.5f * timer * timer;
+        const ape::Vec3 gravity = PhysicsWorldGravity();
+        const ape::Vec3 position = {slot.startPosition.x + slot.field_70.x * timer + gravity.x * gravityScale,
+                                    slot.startPosition.y + slot.field_70.y * timer + gravity.y * gravityScale,
+                                    slot.startPosition.z + slot.field_70.z * timer + gravity.z * gravityScale, 0.0f};
+        ape::Matrix34 pose{};
+        ape::Matrix34FromQuat(pose, rotation, position);
+        held->SetVelocity(kZero);
+        held->SetTransform(pose);
+
+        if (slot.glideTimer < slot.glideTime)
+            continue;
+        held->SetVelocity(kZero);
+        if (void* body = held->GetRenderObject()) {
+            entity::RigidBodySetHalf19A(body, 0.0f);
+            RigidBodySetHalf19B(body, 0.0f);
+        }
+        AttachToSlot(slot, held);
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(held->GetAnimScript()))
+            script->SetStateAndUpdate(kState_Arrived);
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(owner->GetAnimScript()))
+            script->SetStateAndUpdate(kState_Arrived);
+        held->SetFlag80(false, -1);
+        held->SetTransform(pose);
+        if (held->typeBits[0] & kTypeRigidBody) {
+            slot.savedMass = RigidEntityMass(held);
+            RigidEntitySetMass(held, 0.0f);
+        }
     }
+}
+
+// The entity hangs from the slot's bone or part.
+void ReceptacleComponent::AttachToSlot(const ReceptacleSlotState& slot, Entity* entity)
+{
+    entity::EntityChildLink link;
+    link.offset = slot.offset;
+    // NOTE: the console leaves w of the slot rotation undefined (0 here, as
+    // in NextSlotPosition).
+    link.rotation = {slot.rotation.x, slot.rotation.y, slot.rotation.z, 0.0f};
+    link.partName = slot.part;
+    link.flags = 0;
+    link.child = entity;
+    link.parentBone = -1;
+    link.childBone = -1;
+    entity::EntityAttachChild(owner, link);
 }
 
 bool ReceptacleComponent::AcceptsDef(const Entity* entity) const
@@ -156,17 +239,7 @@ bool ReceptacleComponent::Insert(Entity* entity, const ape::Vec3& target, float 
                 entity::RigidBodySetHalf19A(body, 0.0f);
                 RigidBodySetHalf19B(body, 0.0f);
             }
-            entity::EntityChildLink link;
-            link.offset = slot.offset;
-            // NOTE: the console leaves w of the slot rotation undefined (0
-            // here, as in NextSlotPosition).
-            link.rotation = {slot.rotation.x, slot.rotation.y, slot.rotation.z, 0.0f};
-            link.partName = slot.part;
-            link.flags = 0;
-            link.child = entity;
-            link.parentBone = -1;
-            link.childBone = -1;
-            entity::EntityAttachChild(owner, link);
+            AttachToSlot(slot, entity);
         }
         if (lockEntities)
             entity->classBits |= 0x10000u;

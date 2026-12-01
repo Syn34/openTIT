@@ -1,0 +1,110 @@
+// openTIT - <Weapon> component (type 0x13, vtable 0x00B1C838, 0x520 bytes;
+// constructor 0x0025DE10, members 0x00294540-0x002973B8). Other modules call
+// it the "skin" component (entity::kComp_Skin).
+//
+// Up to six firing points, each with a projectile definition, two scripts
+// (played on the point when firing) and the owner's bone or object it fires
+// from. Shots are spaced by a random interval between the description's
+// (or an override's) bounds and taken in order, at random or all at once;
+// the live projectiles are counted against a limit. An optional entity (the
+// gun model) follows the weapon's frame.
+#pragma once
+
+#include "sly/components/ComponentDescs2.h"
+#include "sly/entity/Entity.h"
+
+#include "ape/memory/ApeTArray.h"
+
+namespace ape { class ApeAnimScript; }
+namespace ape::world { class ApeObj; }
+
+namespace sly {
+namespace components {
+
+class WeaponComponent : public entity::EntityComponent {
+public:
+    explicit WeaponComponent(const WeaponComponentDesc* desc);
+    ~WeaponComponent() override;
+
+    // Slot 5: the shots ignore the owner's collision group (its render id)
+    // unless one was set before.
+    void OnOwnerSpawned(entity::Entity* owner) override;
+    // Slot 6: drops finished shots, fires when due and places the attached
+    // entity.
+    void Update(float dt) override;
+
+    // Fire order (description +0x400).
+    enum FireOrder : uint32_t { kOrder_Sequential = 0, kOrder_Random = 1, kOrder_All = 2 };
+    // Flag word (+0x4F4).
+    enum Flags : uint32_t {
+        kFlag_Firing       = 1u << 28,   // fire continuously
+        kFlag_FireOnce     = 1u << 30,   // fire at the next chance
+        kFlag_KeepTarget   = 1u << 31,   // the target stays after a shot
+        kLevelShift        = 19,         // bits 19-26: level shown by the scripts
+    };
+
+    // The entity the shots aim at (one reference held; 0x00296758).
+    void SetTarget(entity::Entity* target, bool keep);
+    // A new random shot interval between the bounds (0x0025DD60).
+    float ComputeInterval();
+    // Level shown through the first point's script (states 0x5611CBE0 + level,
+    // 0x002971BC).
+    void SetLevel(uint32_t level);
+    // Variant word of the ranged firing points (0x00296898 / 0x00296840).
+    int32_t Variant() const;
+    void SetVariant(int32_t variant);
+    // Points without a bone or object fire from the owner's attach point of
+    // their name (entity slot 70; 0x002972C0).
+    void RefreshAttachPoints();
+    // The second script of point `point` (default library, then the gadget
+    // library; 0x002973B8).
+    void SetPointScript(uint32_t scriptName, uint32_t point);
+    // Fires point `point` at `target` (0x00296810 swaps its arguments).
+    void FireAt(entity::Entity* target, uint32_t point);
+
+    struct Weapon {                              // 0x1C bytes
+        entity::EntityDef* projectile = nullptr; // +0x00 projectile definition (def flag 0x2000)
+        ape::ApeAnimScript* scriptA = nullptr;   // +0x04
+        ape::ApeAnimScript* scriptB = nullptr;   // +0x08
+        ape::world::ApeObj* object = nullptr;    // +0x0C object of the owner it fires from
+        int32_t bone = -1;                       // +0x10 or bone (-1: none)
+        void* attachPoint = nullptr;             // +0x14 entity slot 70 result
+        uint32_t field_18 = 0;                   // +0x18
+    };
+
+    Weapon weapons[WeaponComponentDesc::kMaxFirePoints];       // 0x20
+    uint32_t weaponCount = 0;                                  // 0xC8
+    WeaponFirePoint points[WeaponComponentDesc::kMaxFirePoints] = {};   // 0xD0
+    uint32_t pointCount = 0;                     // 0x490
+    float intervalMin = 0.0f;                    // 0x494
+    float intervalMax = 0.0f;                    // 0x498
+    ape::Vec3 scatterRange{};                    // 0x4A0
+    uint32_t fireOrder = kOrder_Sequential;      // 0x4B0
+    uint32_t attachedDef = 0;                    // 0x4B4 entity definition following the weapon
+    uint32_t maxShots = 0;                       // 0x4B8 live projectiles allowed (0: any)
+    bool onlyWhenDrawn = false;                  // 0x4BC
+    ape::world::ApeObj* ownerObject = nullptr;   // 0x4C0
+    float timer = 0.0f;                          // 0x4C4 since the last shot (at most interval)
+    float intervalMinOverride = 0.0f;            // 0x4C8 (<= 0: the description's)
+    float intervalMaxOverride = 0.0f;            // 0x4CC
+    float interval = 0.0f;                       // 0x4D0 until the next shot
+    float field_4D4 = 0.0f;                      // 0x4D4
+    uint32_t ownerGroup = 0;                     // 0x4D8 collision group the shots ignore
+    entity::Entity* target = nullptr;            // 0x4DC
+    uint32_t field_4E0[4] = {};                  // 0x4E0
+    uint32_t nextWeapon = 0;                     // 0x4F0
+    uint32_t flags = 0x08000000u;                // 0x4F4 Flags
+    uint32_t field_4F8[2] = {};                  // 0x4F8
+    void (*shotCallback)(entity::Entity* owner) = nullptr;   // 0x500
+    entity::Entity* attached = nullptr;          // 0x504
+    ape::ApeTArray<entity::Entity*> shots;       // 0x508 live projectiles
+
+private:
+    // Fires point `point` (0x00295268).
+    void Fire(uint32_t point, entity::Entity* at);   // TODO(0x00295268)
+    // Frame the attached entity follows (0x002947F8).
+    ape::Matrix34 AttachedTransform() const;         // TODO(0x002947F8)
+};
+
+} // namespace components
+} // namespace sly
