@@ -303,3 +303,35 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   0x000D46F8/0x000D4270 geometry entity spawn (inline placement ctor), 0x000D06B0 ropes, Safe
   dial 0x001E9228 and spawn placement 0x000F6A68 (almost all AltiVec), sentry light bone posing
   (0x001D3520/0x001D0640 AltiVec), 0x00108480 (camera settings copy, class not identified).
+
+## Tenth pass (agent1)
+* Player buddy AI (`levels/ai/AIPlayer.cpp`): script commands, the ControlAI pad input
+  (`PlayerAI::FillControlInput`, reached through `components::AIBrainFillInput`), state enter/
+  update with the state enum, platform links (link ends snapped to the nav mesh, platforms
+  woken with "activate", "Land" locator 0x2AF3A6AD), jump with `LaunchVelocity` and the new
+  `LaunchAtAngle` (0x004A2D78, `game/GameMath`). `AIController::PushState` now always sets the
+  state (a full stack replaces its top, as on the console).
+* The AI "character component" hooks (`CharacterPlayClip`, `CharacterClipFinished`, ...) now
+  drive the entity's `components::AnimComponent` (type 2). `CharacterHealth` reads the scripted
+  entity's health (it returned 0, which made every AI character count as dead).
+* Standard enemy: `Update` (shrink scale from AI.Shrink*, facing, taunts, target check and the
+  claim of the AI manager's surround records), `OnDamaged`, `OnScriptCommand`, `ExitState`,
+  `Kill`, `ApplyPush` (slot 51), `OnNavStep`, `TryPatrolInteraction`. The manager's eight
+  records are `AISurroundRecord` (shared with `AIController::claimSlot`; the old `ClaimSlot`
+  was the same record). AIDamageInfo: +0x08 reaction, +0x20 direction, +0x3C knockdown.
+  Tuning addresses map as value = variable + 0x48 (e.g. 0x00F9C960 = AI.ShrinkTime).
+* Critter: `ApplyTransform` (moved timer +0x13C) and `OnNavStep` (avoidance / flee).
+* Level spawn: `SpawnGeometryEntities` (0x000D46F8) and `SpawnObjectEntity` (0x000D4270):
+  spline-template definitions spawn from their template, every geometry instance spawns the
+  first definition of its geometry; "STATIC_<name>" geometry is only hidden.
+* Actors: primary slot 97 / +0x17C slot 0 (`ActorEntity::OnStep`, contact point callback)
+  builds physics impact hits (category 0, `EntityHitRecord::Collision` normal fields named)
+  for both sides; slot 103 is `OnPartContact(otherBody)`.
+* Sentry light: placed-object and bone posing of the aiming parts (0x001D0640, 0x001D0E58,
+  0x001D3520, 0x001D3810, callback 0x001D3944).
+* `ClampHeadingToward` (0x00106770) and Vec3 assign helper copies in `ApeMath.cpp`.
+* Not done (looked at): PatternBoss EnterState 0x00028048 (ghost spawn with an inline
+  placement), ropes 0x000D06B0 (needs the rope constructor 0x001B9EB8), SoundActorB17008 ctor
+  0x001C8DB8 (Havok phantoms + WindTrigger instance), EnemyAI ChooseState/EnterState/
+  UpdateState/Attach (0x00034598/0x00036DF0/0x00039670/0x0002EE28), EnemyAI slot 52 contact
+  0x00033BB0, TargetableA contact 0x0018CE38, Ms Decibel's mirror render 0x00056ED0..
