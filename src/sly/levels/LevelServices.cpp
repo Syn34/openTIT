@@ -5,6 +5,9 @@
 #include "sly/levels/LevelServices.h"
 
 #include "sly/game/SlyGame.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/levels/ai/AIController.h"
+#include "ape/world/ApeObj.h"
 
 #include "agl/AglResources.h"
 
@@ -195,6 +198,70 @@ ChainComponentParams& ChainParams(void* chainComponent)
 }
 ape::Matrix34 PointInstanceTransform(const WorldObject* point) { (void)point; return IdentityTransform(); }
 void GameWorldSetPlayerSpawn(int player, const ape::Matrix34& transform) { (void)player; (void)transform; }
+
+ape::Matrix34 EntityWorldTransform(const WorldObject* entity)
+{
+    return reinterpret_cast<const entity::Entity*>(entity)->transform;
+}
+
+bool EntityPartWorldTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out)
+{
+    const auto* e = reinterpret_cast<const entity::Entity*>(entity);
+    const int bone = e->FindBone(part);
+    if (bone != -1) {
+        out = e->BoneTransform(bone, true, true);
+        return true;
+    }
+    if (const ape::world::ApeObj* object = entity::EntityFindObject(e, part)) {
+        out = object->GetWorld();
+        return true;
+    }
+    return false;
+}
+
+void EntityPlace(WorldObject* entity, const ape::Matrix34& transform, const ape::Vec3* scale)
+{
+    auto* e = reinterpret_cast<entity::Entity*>(entity);
+    if (scale)
+        e->SetScale(*scale, true);
+    e->SetLocalTransform(transform);
+    if (e->object)
+        e->object->UpdateWorld(false, false);
+    e->SetTransform(transform);
+    if (auto* controller = dynamic_cast<ai::AIController*>(e->listener)) {
+        controller->SetTransform(transform);
+        controller->lastPosition = controller->transform.translation;
+    }
+    // TODO(SetPos character facing): a character (type bit 3) whose state
+    // layer 0 is 0 also gets the new forward axis in its state data (+0x14);
+    // the port's characters do not keep that state block.
+}
+
+void* FindSpawner(uint32_t nameHash)
+{
+    return g_spawnManager ? g_spawnManager->FindSpawner(nameHash) : nullptr;
+}
+
+ape::Matrix34 SpawnerTransform(const void* spawner)
+{
+    const auto* point = static_cast<const WorldObject*>(static_cast<const Spawner*>(spawner)->SpawnTransform());
+    return PointInstanceTransform(point);
+}
+
+// TODO(0x00451E80 Spawner::RandomFieldPoint): a random point in the box of
+// the spawner's spawn object (y cleared for flat fields); not decodable yet.
+bool SpawnerRandomFieldPoint(const void* spawner, ape::Vec3& point)
+{
+    (void)spawner;
+    (void)point;
+    return false;
+}
+
+void GameRefreshCamera()
+{
+    if (sly::g_game)
+        sly::g_game->RefreshCamera();
+}
 
 void CharacterPauseAnimLayer(void* character, uint32_t layer)
 {

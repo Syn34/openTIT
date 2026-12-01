@@ -356,6 +356,26 @@ ChainComponentParams& ChainParams(void* chainComponent);
 ape::Matrix34 PointInstanceTransform(const WorldObject* point);
 void GameWorldSetPlayerSpawn(int player, const ape::Matrix34& transform);
 
+// -- placing entities (the SetPos command) ------------------------------------
+// The entity's world transform (+0x60).
+ape::Matrix34 EntityWorldTransform(const WorldObject* entity);
+// World transform of the entity's bone named `part` (0x000D14DC, 0x000CE688),
+// else of its sub-object of that name (0x000D1454, world matrix +0x50);
+// false (and `out` untouched) when it has neither.
+bool EntityPartWorldTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out);
+// Moves an entity to `transform`: the scale first (when given), the local
+// transform, the world object's matrices, the virtual transform setter (slot
+// 21) and the entity's AI controller (+0xF4).
+void EntityPlace(WorldObject* entity, const ape::Matrix34& transform, const ape::Vec3* scale);
+// Spawner registered under a name (spawn manager map +0x04), or null; the
+// transform it spawns at (0x00452024); a random point of its spawn field
+// (0x00451E80), false when it has none.
+void* FindSpawner(uint32_t nameHash);
+ape::Matrix34 SpawnerTransform(const void* spawner);
+bool SpawnerRandomFieldPoint(const void* spawner, ape::Vec3& point);
+// SlyGame::RefreshCamera on the running game.
+void GameRefreshCamera();
+
 // 0x00254814: pauses an animation layer of a character; Entity::SetAnimPaused
 // (0x000DC314) for other entities.
 void CharacterPauseAnimLayer(void* character, uint32_t layer);

@@ -903,6 +903,12 @@ void PlayerProgress::Reset()
         ResetArcadeTable(arcade[i], i);
 }
 
+// @func 0x000AE2A8 PlayerProgress::ClearExtras
+void PlayerProgress::ClearExtras()
+{
+    std::memset(extraStates, 0, sizeof(extraStates));
+}
+
 // @func 0x000AE3FC PlayerProgress::AddPendingCount
 void PlayerProgress::AddPendingCount(uint8_t& pending)
 {
