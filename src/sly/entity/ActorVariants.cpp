@@ -410,6 +410,13 @@ void ActorB17990::SetPoints(float value, bool scaled)
         meter->ratio = ratio;
 }
 
+// @func 0x001DBA44 ActorB17990::SetPressButtons
+void ActorB17990::SetPressButtons(uint32_t buttons)
+{
+    if (control.mode == InputMoverControl::kMode_Buttons)
+        control.press.buttons = buttons;
+}
+
 // @func 0x001DB9C8 ActorB17990::ResetState
 void ActorB17990::ResetState()
 {

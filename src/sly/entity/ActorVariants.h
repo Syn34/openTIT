@@ -207,6 +207,8 @@ public:
     // Sets the input points (a fraction of the maximum when `scaled`) and
     // shows the fill ratio on the meter.
     void SetPoints(float points, bool scaled);
+    // In button mode, replaces the buttons to press (0x001DBA44).
+    void SetPressButtons(uint32_t buttons);
     // Slot 64: the user lets go: the two are detached (the user from the
     // mover, or with definition flag 26 the mover from the user), the user's
     // component 0x0D is switched off (its state kept in flag bit 28); before
