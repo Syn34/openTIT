@@ -251,3 +251,187 @@ WhackPenguinMinigame::WhackPenguinMinigame(SlyGame* gameIn, const void* configWo
 
 } // namespace gameplay
 } // namespace sly
+
+#include "ape/level/ApeGuiFile.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/Upgrades.h"
+#include "sly/gameplay/GameplayWorld.h"
+#include "sly/levels/ai/AIHooks.h"
+
+namespace sly {
+namespace gameplay {
+
+// -- shared set-up -------------------------------------------------------------------
+
+namespace {
+
+void SetTargeting(entity::Entity* entity, bool enabled)
+{
+    if (entity::EntityComponent* targeting = entity::EntityTargeting(entity))
+        targeting->SetOption(enabled);
+}
+
+void SetBody(entity::Entity* entity, bool enabled)
+{
+    if (entity::EntityComponent* body = entity->GetComponent00())
+        levels::ai::BodySetEnabled(body, enabled);
+}
+
+// The running job's stored copy of the empty text field is replaced (the
+// minigame text is cleared).
+void ClearJobText()
+{
+    if (game::JobManager* jobs = game::GetJobManager()) {
+        if (game::Episode* job = jobs->instance) {
+            TextField text;
+            text.Clear();
+            job->StoreText(text);
+        }
+    }
+}
+
+constexpr uint32_t kHud_Lives3 = 0x95CF7160u;
+constexpr uint32_t kHud_Lives5 = 0xD45C946Eu;
+constexpr uint32_t kHud_StartText = 0xF6B16611u;
+
+} // namespace
+
+void PenguinMinigame::TakeOverPlayer(entity::Entity*& standIn, const char* placementName)
+{
+    entity::Entity* player = GetGame()->PlayerCharacter();
+    if (!player)
+        return;
+    if (!inMontage)
+        standIn = player;
+    else if (player->def && player->def->nameHash)
+        standIn = penguin::SpawnActor(player->def->nameHash, placementName, player->transform);
+    if (entity::EntityComponent* targeting = entity::EntityTargeting(player)) {
+        game::TargetingClearTargets(targeting);
+        targeting->SetOption(false);
+    }
+    player->AddRef();
+    player->SetActive(true);
+    SetBody(player, false);
+    if (standIn) {
+        SetTargeting(standIn, false);
+        standIn->SetActive(true);
+        SetBody(standIn, false);
+    }
+}
+
+void PenguinMinigame::OpenCamera(uint32_t cameraName, float fov, float blend)
+{
+    entity::GameCamera* camera = GetGame()->camera;
+    if (!camera)
+        return;
+    cameraMode = penguin::CreateCamera(camera, cameraName, fov);
+    camera->PushMode(blend, cameraMode, false);
+}
+
+void PenguinMinigame::CloseCamera()
+{
+    if (!cameraMode)
+        return;
+    if (entity::GameCamera* camera = GetGame()->camera)
+        camera->RemoveMode(-1.0f, cameraMode);
+    delete cameraMode;
+    cameraMode = nullptr;
+}
+
+void PenguinMinigame::GivePlayerBack(uint32_t returnPoint)
+{
+    entity::Entity* player = GetGame()->PlayerCharacter();
+    if (!player)
+        return;
+    SetTargeting(player, true);
+    player->SetActive(false);
+    player->Release(false);
+    SetBody(player, true);
+    SetTargeting(player, true);
+    if (ape::world::ApeObj* point = penguin::FindPoint(returnPoint)) {
+        if (!inMontage)
+            player->SetPosition(point->GetLocal().translation);
+    }
+}
+
+ape::ApeGuiFile* PenguinMinigame::OpenHud()
+{
+    auto* gui = new ape::ApeGuiFile("UI_Minigame", "Scripts/UI/GettingStronger.xml");
+    gui->AddLoadRef();
+    return gui;
+}
+
+hud::HudObject* PenguinMinigame::FindLifePopup(int32_t lives, hud::HudObject* current)
+{
+    hud::HudObject* popup = hud::Find(lives == 5 ? kHud_Lives5 : kHud_Lives3);
+    if (!popup)
+        return current;
+    return (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
+}
+
+// -- punch set-up ---------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kPoint_PunchPlayerReturn = 0x76A74B1Bu;
+} // namespace
+
+// @func 0x004078C8 PenguinPunchMinigame::Reset
+void PenguinPunchMinigame::Reset()
+{
+    countdown = 0.25f;
+    field_36 = 0;
+    field_E8 = false;
+    usesStand[2] = false;
+    goalFailed = false;
+    countdownDone = false;
+    PenguinMinigame::Reset();
+    ClearJobText();
+    // NOTE: unlike the other games the previous stand-in is retired even
+    // when it was the player itself.
+    if (standIn)
+        penguin::Retire(standIn);
+    TakeOverPlayer(standIn, "PlayerPunchGame");
+    OpenCamera(config.cameraName, config.cameraFov, config.cameraBlend);
+    SetHudCounterVisible(true);
+    placePending = true;
+    gui = OpenHud();
+    for (PenguinPunchRecord* record : penguins)
+        delete record;
+    penguins.Clear();
+    field_C8 = 0;
+    field_C4 = 0;
+    field_D4 = 0;
+    field_D8 = 0;
+    flags[0] = flags[1] = flags[2] = 0;
+    running = true;
+    lifePopup = FindLifePopup(config.lives, lifePopup);
+    field_F0 = false;
+}
+
+// @func 0x00408338 PenguinPunchMinigame::Slot21
+void PenguinPunchMinigame::Slot21()
+{
+    PenguinMinigame::Slot21();
+    if (!running)
+        return;
+    running = false;
+    if (gui)
+        gui->Release();
+    gui = nullptr;
+    CloseCamera();
+    GivePlayerBack(kPoint_PunchPlayerReturn);
+    hud::ShowType4000ByName(kHud_StartText, false, true, false);
+    field_D8 = 0;
+    field_C4 = 0;
+    field_C8 = 0;
+    for (PenguinPunchRecord* record : penguins)
+        delete record;
+    penguins.Clear();
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+    if (lifePopup)
+        lifePopup->SetEnabled(false, false);
+}
+
+} // namespace gameplay
+} // namespace sly

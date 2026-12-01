@@ -195,6 +195,25 @@ public:
     // Slot 34: the game's own handling of a state machine message.
     virtual bool HandleGameMessage(const Message& message);
 
+    // -- shared set-up (inlined into every game on the console) --
+    // The player is taken over: outside the montage it plays itself
+    // (`standIn` becomes the player), inside a copy of its definition is
+    // spawned under `placementName`. Both lose targeting and physics and
+    // stay active; the player is referenced until GivePlayerBack.
+    void TakeOverPlayer(entity::Entity*& standIn, const char* placementName);
+    // Pushes a fixed camera mode looking through `cameraName`.
+    void OpenCamera(uint32_t cameraName, float fov, float blend);
+    // Removes and deletes the camera mode.
+    void CloseCamera();
+    // The player gets targeting, physics and control back (and, outside
+    // the montage, is moved to the point `returnPoint` keeping its facing).
+    void GivePlayerBack(uint32_t returnPoint);
+    // The "GettingStronger" HUD file, loaded.
+    static ape::ApeGuiFile* OpenHud();
+    // The popup counting hits for `lives` lives (null if missing; keeps
+    // `current` when the element does not exist at all).
+    static hud::HudObject* FindLifePopup(int32_t lives, hud::HudObject* current);
+
     // +0x35: the game runs inside the penguin montage (it then plays with a
     // stand-in of the player and leaves the meter alone).
     bool inMontage = false;
@@ -338,17 +357,20 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    // Slot 20 (0x004078C8) / slot 21 (0x00408338): as the dodge game's.
+    void Reset() override;
+    void Slot21() override;
     void Slot23() override;   // 0x0040A8E0
     void Slot24() override;   // 0x0040AA70
     // Callback list entry removed by slot 24 (0x0040AB94, empty).
     static void FrameCallback(void* owner, void* context);
     PenguinPunchConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
     bool goalFailed = false;           // +0x5C bit 31
-    bool field_5D = false;             // +0x5D
-    float field_60 = 0.0f;             // +0x60
-    ape::ApeTArray<void*> field_64;    // +0x64 penguin records
+    bool countdownDone = false;        // +0x5D
+    float countdown = 0.0f;            // +0x60 delay before the game starts
+    ape::ApeTArray<PenguinPunchRecord*> penguins;   // +0x64
     ape::Matrix34 standInStart{};      // +0x80
-    uint32_t field_C0 = 0;             // +0xC0
+    ape::ApeGuiFile* gui = nullptr;    // +0xC0 "GettingStronger" HUD
     uint32_t field_C4 = 0;             // +0xC4
     uint32_t field_C8 = 0;             // +0xC8
     float field_D0 = 2.0f;             // +0xD0
@@ -358,7 +380,8 @@ public:
     uint8_t flags[4] = {};             // +0xE4 [3]: progress milestone (cleared by slot 23)
     bool field_E8 = false;             // +0xE8
     hud::HudObject* lifePopup = nullptr;   // +0xEC
-    bool field_F1 = false;             // +0xF1
+    bool field_F0 = false;             // +0xF0
+    bool placePending = false;         // +0xF1 the stand-in still has to be placed
 };
 
 // Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244): owns two
