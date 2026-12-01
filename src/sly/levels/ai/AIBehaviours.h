@@ -617,6 +617,16 @@ public:
     static constexpr int kMaxStages = 0x34;   // NOTE: count assumed (stages run up to +0x600)
     static constexpr int kMaxSpawned = 0x80;  // NOTE: capacity assumed (array runs up to +0x91C)
 
+    // Slot 49: during a tower fight his own reflected projectiles count
+    // towards the dizzy state; dizzy (state 18) he takes the damage and
+    // plays a hit clip that depends on the player's move (0x0004E728).
+    void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
+    // Slot 54: a hit that takes his health under the tower's threshold ends
+    // the tower (state 16, or 20 at the last tower); enough reflected hits
+    // make him dizzy (state 18) (0x0004F530).
+    bool Think(float dt) override;
+    int32_t reflectedHits = 0;          // +0x6E4
+    bool dizzyStarted = false;          // +0x714
     void Detach() override;
     ape::Vec3 GetTargetPosition() override;
     void OnTauntChance() override;
@@ -634,6 +644,20 @@ public:
     void EnterStage2();         // 0x00049C58
     void EnterStage3();         // 0x0004941C
     void ShowStage1Props();     // 0x000495A0
+    // The player is alive, El Jefe is not in state 16, his current stage is
+    // the one of `field_6DC` and the tower `towerName` names has been reached
+    // (0x0004B200). NOTE: name from the checks.
+    bool TowerReady() const;
+    // Knocks the first collected entity out (a plain hit from El Jefe) and
+    // lets go of it; the last one takes its place (0x0004B33C).
+    void KnockOutSpawned();
+    // Counts the lightning timer down; when it runs out a random one of the
+    // ten lightning scripts plays and the timer is re-armed (0x0004B4A8).
+    void UpdateLightning(float dt);
+    uint32_t field_6DC = 0;             // +0x6DC compared with the current stage's word +0x0C
+    float lightningTimer = 0.0f;        // +0x700
+    uint32_t towerName = 0;             // +0x708 0x93D8EE68 / 69 / 6A: towers 1-3
+    bool stage3Arena = false;           // +0x70E
     Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
     bool stage1Arena = false;           // +0x70C
     bool stage2Reached = false;         // +0x70D
@@ -671,11 +695,26 @@ public:
     void SetSplineStretch(uint32_t from, uint32_t to);
     // Switches the fight phase. TODO(0x00053A80): not ported.
     void SetPhase(int phase);
+    // Catches the fight up with the tracked goal of the job manager: each of
+    // the fight's goals stands for a phase (and one for state 25)
+    // (0x00054110).
+    void SyncPhaseWithGoal();
     // A player that comes within Entity.MsDecibel.Platform.CounterAttackDist
     // (on the ground plane) while Ms Decibel is not in states 5, 9, 11 or 12
     // triggers the counter attack (state 9), using up one of the counted
     // ones (0x000544B8).
     void CheckCounterAttack();
+    // A player that drops below the platform (y 42) is put back on it (at
+    // y 42.3); in states 7-8 and 13-17 a player within the counter attack
+    // distance triggers the counter attack like CheckCounterAttack
+    // (0x000542C0).
+    void KeepPlayerOnPlatform();
+    // Grows the final phase's shock wave ring; a player standing on the ring
+    // (within its height and radius) is hit. The ring ends at its range
+    // (0x000545E0).
+    void UpdateShockWave(float dt);
+    float shockWaveRadius = 0.0f;   // +0x183C
+    bool shockWaveActive = false;   // +0x1840
 
     int32_t phase = 0;         // +0x134
     int32_t counterAttacks = 0;   // +0x138 NOTE: counted down by CheckCounterAttack, never below 0
@@ -747,6 +786,34 @@ public:
     // 0xC09669B6; null when missing) become the phase objects, and the
     // controller returns to state 0 (0x0005E470).
     void StartPhaseOne();
+    // Phase 3: the player's body stops, the level spline 0x829A7FC5 becomes
+    // the only phase object, Paradox's health drops to a third and state 4
+    // begins (0x0005DBA0).
+    void StartPhaseThree();
+    // Phase 2: the player's body stops, the five objects named by the arena
+    // script's variables 0xF9E58103, 0x65A11202, 0xD15CA301, 0xB6B2CE06 and
+    // 0x226E5F05 become the phase objects, Paradox's health drops to two
+    // thirds and state 0 begins (0x0005E178).
+    void StartPhaseTwo();
+    // The next of the four clash animation pairs (one to three steps on,
+    // drawn at random): the player plays its half, Paradox the other
+    // (0x0005BFD0).
+    void PlayClashPair();
+    // Slot 53: state 9 plays its clip, state 8 (after 0.1 s) plays the
+    // phase's cut scene and goes on to state 6, whose clip Paradox and the
+    // player play together; state 3 returns to 2 and state 1 to 0
+    // (0x0005FAF8).
+    void ChooseState() override;
+    // Takes the fight camera off the player (when attached there) and
+    // replaces the phase camera with a fixed camera at the current view
+    // (0x0005FE40).
+    void FreezeCamera();
+    // Once a phase cut scene is pending (field_200): shows the HUD bar of
+    // field_1D4 again (when field_1FF asked for it), takes the fight camera
+    // off the player, gives the player character back (costumes on, inactive,
+    // script state 0xBC1BA9E7, body stopped), stops the phase's sequence and
+    // clears the game's boss flag (0x0005E6A4).
+    void FinishPhaseSequence();
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138
@@ -765,7 +832,7 @@ public:
     uint32_t field_1D4 = 1;       // +0x1D4
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
-    uint32_t field_1E4 = 0;       // +0x1E4
+    int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD

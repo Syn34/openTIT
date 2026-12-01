@@ -569,6 +569,15 @@ public:
     camera::CameraMode* cameraMode = nullptr; // 0x26C the turret camera
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
+    // Shot callback of the turret's weapon (0x001E4E14): the weapon aims at
+    // the current target, each shot heats the barrel, and the overheat
+    // state steps on (1 -> 2, else 1) once the heat is under the
+    // definition's limit. NOTE: names from the definition's two values.
+    static void OnWeaponShot(Entity* owner);
+    float heat = 0.0f;                        // 0x260
+    Entity* target = nullptr;                 // 0x2D8
+    float shotTimer = 0.0f;                   // 0x2E0 cleared by each shot
+    int32_t overheatState = 0;                // 0x2E4
 };
 
 // Actor with seven per-instance sounds (vtable 0x00B159B8); base of the
@@ -1096,6 +1105,13 @@ public:
     void Reset(bool completed);
     // Shows or hides the user's script object 0x03BA7BE9 (0x001EE5A4).
     void SetUserObjectVisible(bool visible);
+    // Sets bit 28 of the interaction component's flags; turning it on only
+    // takes while tweenFlags bit 24 is set (0x001EF800). NOTE: the meaning of
+    // both bits is unknown.
+    void SetInteractionFlag28(bool on);
+    // The rope entity (field_334) is shown and its rope object visible, with
+    // tweenFlags bit 28 set (0x001F465C).
+    bool RopeShown() const;
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     void SetVisible(bool visible, bool immediate, bool children, bool components) override;   // slot 22
     bool InteractionBegin(Entity* user) override;                 // slot 62

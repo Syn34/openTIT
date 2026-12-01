@@ -206,3 +206,28 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   constructor 0x001DCBA0 (two Havok phantoms) and spawn 0x001DD20C, the
   TargetableC family factory chain (0x001F85F0/0x001F9078/0x001F9BA0), breakable chain
   definition (its parse loses the piece loop in the reference).
+
+## Seventh pass (agent1)
+* `SpawnDefs.*`: the "Spawn" section of entity files (0x000D5C00) fills three tables kept with
+  the module's globals (EntityTuning.cpp): spawn groups (definition + count range), spawn
+  volumes (box/sphere/ring shapes; kind 1 placed with a random velocity, kind 2 thrown with
+  random angles and speed, slot 2 `RandomVelocity`) and the key pairs. The spawn helpers
+  0x000F7C4C/0x000F7E74/0x000F8058 look the tables up; the placement itself 0x000F6A68
+  (AltiVec) is a TODO stub. EntityModuleTag (0x000F815C) is the default spawn volume name.
+* `SoundActorTriggers.cpp`: SoundActorB16DB0 carries up to six damage triggers ("%s_trg%02d"),
+  SoundActorB17008 six wind triggers; both build box (or AABB) phantoms through the new hooks
+  `CreateBoxTriggerVolume`/`CreateAabbTriggerVolume` (ActorHooks.h). B16DB0's +0x234 is a spline
+  (script object var / spline instance / level spline), +0x230 an attached entity name.
+  Not done: B16DB0 occupancy update 0x001C7348, B17008 constructor 0x001C8DB8 (the console's
+  wind trigger reads its wind settings from the instance description; the WindTrigger port
+  reads its definition).
+* Input mover placement loader/parse (0x001D7D98 / 0x001D7470) in objects/EntityPlacements.cpp.
+* AI: Bismarque phases (`BismarquePhase` really starts at pattern +0x58; health scale, QTE lists,
+  step lists, phase spline), script commands, QTE helpers, playfield clamp; El Jefe arena stages
+  (hard-coded world boxes cleared through `physics::QueryAabbEntities`), tower check, lightning,
+  OnDamaged/Think; Ms Decibel goal phase sync, platform keeper, shock wave; Paradox phases two/three,
+  clash pairs, state choice, camera freeze and cut scene finish; EnemyAI::OnPlatformLink;
+  player turret weapon shot callback; TweenActor rope/interaction helpers.
+* Findings: Entity slot 32 (port name SetTimeScale) hands a script state to the entity, its
+  children and components; ScriptedEntity stateFlags bit 16 marks entities collected by El Jefe.
+  Tuning values sit at object +0x48 (a1tools/tun.py maps value addresses to tuning names).

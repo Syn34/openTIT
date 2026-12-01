@@ -26,6 +26,8 @@ void InteractionStop(EntityComponent* interaction);
 // stored on the console).
 void SkinSetOwnerGroup(EntityComponent* skin, uint32_t group);
 void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner));
+// Skin component: the entity its shots aim at (0x00296758; third argument 0).
+void SkinSetTarget(EntityComponent* skin, Entity* target);
 
 // Puts the safe's per-frame callback (descriptor 0x00F33C18, 0x001E9C64)
 // on the game world's callback list 3 (0x0046B5F8); GameWorldDequeueSafeCallback

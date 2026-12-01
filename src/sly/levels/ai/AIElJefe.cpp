@@ -9,6 +9,11 @@
 #include "sly/levels/ai/AITuning.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/EntityHooks.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeObj.h"
 
 #include <cmath>
@@ -152,6 +157,131 @@ void ElJefeAI::EnterStage3()
     SetNamedVisible(kProp_19F541C4, true);
     ClearArenaBox({ 22.0f, 250.0f, 50.0f, 0.0f }, { 60.0f, 330.0f, 90.0f, 0.0f }, false);
     stage3Reached = true;
+}
+
+// @func 0x0004B200 ElJefeAI::TowerReady
+bool ElJefeAI::TowerReady() const
+{
+    entity::Entity* player = entity::PlayerEntity(0);
+    if (!player || !player->HasTypeBit(1))
+        return false;
+    if (static_cast<entity::ScriptedEntity*>(player)->IsDead() || state == 0x10)
+        return false;
+    if (stages[stageIndex].field_08[1] != field_6DC)
+        return false;
+    switch (towerName) {
+    case 0x93D8EE68u: return stage1Arena;
+    case 0x93D8EE69u: return stage2Reached;
+    case 0x93D8EE6Au: return stage3Arena;
+    default:          return false;
+    }
+}
+
+// @func 0x0004B33C ElJefeAI::KnockOutSpawned
+void ElJefeAI::KnockOutSpawned()
+{
+    if (spawnedCount <= 0)
+        return;
+    entity::EntityHitRecord hit;
+    hit.source = entity;
+    hit.reaction = 0x0020EE36u;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (entity && (entity->classBits & 1))
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = { 0.0f, 1.0f, 0.0f, 0.0f };   // console global 0x01164B60
+    hit.data.knock.amount = 100.0f;
+    hit.data.knock.knockback = 0.0f;
+    --spawnedCount;
+    static_cast<entity::ScriptedEntity*>(spawned[0])->OnHitCategory3(hit);
+    spawned[0]->Release(false);
+    spawned[0] = spawned[spawnedCount];
+    spawned[spawnedCount] = nullptr;
+}
+
+// @func 0x0004B4A8 ElJefeAI::UpdateLightning
+void ElJefeAI::UpdateLightning(float dt)
+{
+    lightningTimer -= dt;
+    if (lightningTimer >= 0.0f)
+        return;
+    lightningTimer = ape::RandomRange(g_elJefeLightningMinTime, g_elJefeLightningMaxTime, ape::g_gameRandom);
+    const uint32_t scriptName = 0x1149F2C6u + uint32_t(ape::RandomInt(ape::g_gameRandom, 0, 9));
+    if (ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(scriptName, 0, true)) {
+        auto* instance = new ape::ApeAnimScriptInstance(script);
+        instance->SetRemoveWhenFinished(true);
+        ape::ApeAnimScriptInstance::Register(instance);
+    }
+}
+
+namespace {
+constexpr uint32_t kTower1 = 0x93D8EE68u;
+constexpr uint32_t kTower3 = 0x93D8EE6Au;
+bool IsTowerName(uint32_t name) { return name >= kTower1 && name <= kTower3; }
+constexpr int kState_TowerDown = 0x10;
+constexpr int kState_Dizzy = 0x12;
+constexpr int kState_Finale = 0x14;
+} // namespace
+
+// @func 0x0004E728 ElJefeAI::OnDamaged
+void ElJefeAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
+{
+    (void)kind;
+    if (state != kState_TowerDown && IsTowerName(towerName) && info->source == character &&
+        (info->flags >> 13) == 4) {
+        ++reflectedHits;
+        flags1 |= kF1_Hit;
+        return;
+    }
+    if (state != kState_Dizzy || amount <= 0.0f)
+        return;
+    EntityDamage(character, amount, info->source, 0);
+    hud::SnapMeterA();
+    // The hit clip follows the move the player hit him with.
+    uint32_t clip = 0x27C431A4u;
+    entity::Entity* player = entity::PlayerEntity(0);
+    switch (EntityMoveName(player && player->HasTypeBit(1) ? player : nullptr)) {
+    case 0xC78FB623u: clip = 0x27C431B3u; break;
+    case 0x2A2FA0CEu: clip = 0x27C431ADu; break;
+    default: break;
+    }
+    if (CharacterPlayClip(characterComp, clip))
+        currentClip = clip;
+    flags1 |= kF1_Hit;
+}
+
+// @func 0x0004F530 ElJefeAI::Think
+bool ElJefeAI::Think(float dt)
+{
+    (void)dt;
+    if (state == 0x15 || state == kState_Finale)
+        return false;
+    // NOTE: the console indexes the tunings with any tower name; only the
+    // three towers are looked at here.
+    const bool hit = (flags1 & kF1_Hit) != 0;
+    flags1 &= ~kF1_Hit;
+    if (hit && IsTowerName(towerName)) {
+        auto* body = static_cast<entity::ScriptedEntity*>(character);
+        // Tower1Threshold..Tower3Threshold follow the tower names.
+        static const ape::TuningFloat* const kThresholds[3] = { &g_elJefeTower1Threshold, &g_elJefeTower2Threshold,
+                                                                &g_elJefeTower3Threshold };
+        const float threshold = *kThresholds[towerName - kTower1];
+        if (body->health / body->maxHealth <= threshold) {
+            const float cap = body->maxHealth * threshold;
+            body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+            if (state == kState_Dizzy) {
+                PostTowerDownEvent(character, character->def ? character->def->nameHash : 0, towerName);
+                SetState(towerName == kTower3 ? kState_Finale : kState_TowerDown);
+                return true;
+            }
+        }
+    }
+    if (reflectedHits < g_elJefeHitsToDizzy)
+        return false;
+    reflectedHits = 0;
+    dizzyStarted = true;
+    SetState(kState_Dizzy);
+    return true;
 }
 
 // @func 0x000495A0 ElJefeAI::ShowStage1Props

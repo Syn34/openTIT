@@ -55,6 +55,8 @@ struct PlayerProgress {
     // Notification flags 15 and 16 as a pair of booleans (0x000AE418 reads
     // them, 0x000AE454 writes them; a byte of 1 sets a flag).
     void GetNotifyPair(uint8_t out[2]) const;
+    // Clears the extras states (0x000AE2A8).
+    void ClearExtras();
     void SetNotifyPair(const uint8_t in[2]);
 
     uint8_t field_000 = 0;           // +0x000 NOTE: from 0x010B1804 at reset
