@@ -331,3 +331,34 @@ bool StartAudioSystem()
 
 } // namespace audio
 } // namespace sly
+
+namespace sly {
+namespace audio {
+
+// @func 0x00449A98 StopAudioSystem
+void StopAudioSystem()
+{
+    if (!AudioEnabled())
+        return;
+    for (VoiceId id : Voices().Ids())
+        StopVoice(id, false);
+    ClearTrackedVoices();
+    ShutdownLevelAudio();
+    // NOTE: the console frees the default bank without clearing its pointer.
+    FreeSoundBank(const_cast<SoundBankDefs*>(DefaultSoundBank()));
+    SetDefaultSoundBank(DefaultSoundBankHash(), nullptr);
+    Backend().DestroyReverbSlots();
+    FreeSoundZones();
+    ClearActiveSoundZones();
+    UpdateReverbZones(0.0f);
+    ClearMixStates();
+    RecomputeMix(0.0f);
+    FreeMixStates();
+    // NOTE: the console also unloads the audio system module (0x11).
+    Backend().StopLibrary();
+    FreeMainAudioHeap();
+    SetAudioEnabled(false);
+}
+
+} // namespace audio
+} // namespace sly

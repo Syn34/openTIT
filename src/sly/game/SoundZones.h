@@ -47,6 +47,9 @@ void ClearSoundZonesDirty();
 void RegisterSoundZone(uint32_t nameHash, SoundZone* zone);
 void RegisterMixState(uint32_t nameHash, MixState* state);
 SoundZone* FindSoundZone(uint32_t nameHash);
+// Frees every registered zone / mix state (audio shut-down).
+void FreeSoundZones();
+void FreeMixStates();
 MixState* FindMixState(uint32_t nameHash);
 // Loads the sound zones of an Excel XML spreadsheet (one zone per row).
 void LoadSoundZones(const char* path);

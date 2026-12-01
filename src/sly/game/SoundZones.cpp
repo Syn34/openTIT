@@ -1,5 +1,6 @@
 // openTIT - Sound zones and the zone / mix state registries.
 #include "sly/game/SoundZones.h"
+#include "sly/game/AudioSystem.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -76,6 +77,20 @@ bool SoundZonesDirty()
 void ClearSoundZonesDirty()
 {
     s_zonesDirty = false;
+}
+
+void FreeSoundZones()
+{
+    for (auto& entry : s_zones)
+        delete entry.second;
+    s_zones.clear();
+}
+
+void FreeMixStates()
+{
+    for (auto& entry : s_mixStates)
+        delete entry.second;
+    s_mixStates.clear();
 }
 
 void RegisterSoundZone(uint32_t nameHash, SoundZone* zone)

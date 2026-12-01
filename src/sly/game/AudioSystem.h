@@ -99,8 +99,11 @@ public:
     // The three reverb slots: preset (by name) and send level.
     virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
     virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
-    // Creates the library buses of the reverb slots.
+    // Creates / destroys the library buses of the reverb slots.
     virtual void CreateReverbSlots(int count) { (void)count; }
+    virtual void DestroyReverbSlots() {}
+    // Stops the sound library and closes the output (audio shut-down).
+    virtual void StopLibrary() {}
 };
 
 // Playback parameters handed to the sound library when a voice starts or
@@ -277,6 +280,7 @@ bool GroupTimeScaled(int group);
 // one sized by SetAudioHeapSize.
 void* AudioHeapAlloc(uint32_t size);
 void AudioHeapFree(void* data);
+void FreeMainAudioHeap();
 // Looks a sound up in bank *bankHash, then the default bank, then the global
 // banks; *bankHash is updated to the bank that had it. Null when audio is
 // off or the sound is unknown.
@@ -457,6 +461,8 @@ void SetAudioMemoryUsed(uint32_t bytes);
 // Starts the audio system: chunk handlers, sound library (AudioInit), music
 // and reverb state, the persistent music bank. Returns whether audio is on.
 bool StartAudioSystem();
+// Shuts it down again: every voice, bank, zone and mix state goes.
+void StopAudioSystem();
 
 // Stops every voice at once and forgets the tracked voices.
 void StopAllSounds();

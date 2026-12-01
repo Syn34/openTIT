@@ -320,6 +320,17 @@ void* AudioHeapAlloc(uint32_t size)
     return data;
 }
 
+void FreeMainAudioHeap()
+{
+    if (!g_mainAudioHeapMemory)
+        return;
+    g_mainAudioHeap->Destroy();
+    delete g_mainAudioHeap;
+    g_mainAudioHeap = nullptr;
+    ape::MemFree(g_mainAudioHeapMemory);
+    g_mainAudioHeapMemory = nullptr;
+}
+
 void AudioHeapFree(void* data)
 {
     if (!data || !g_mainAudioHeapMemory)
