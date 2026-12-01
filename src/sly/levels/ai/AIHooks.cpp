@@ -156,6 +156,8 @@ void AIObjectPoolReset()
         clips->Clear();
 }
 void ReleaseCameraMode(AICameraMode*) {}
+// TODO(Character +0x2C6): the ability states are opaque here.
+void CharacterClearFlag2C6Bit6(Entity*) {}
 void GameWorldSetBossFlag(bool) {}
 void HudSetContext(Entity* entity, const char* name) { hud::SetContextByString(entity, name); }
 void HudSetContext(Entity* entity, uint32_t nameHash) { hud::SetContext(entity, nameHash); }

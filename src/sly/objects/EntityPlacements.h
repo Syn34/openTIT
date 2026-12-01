@@ -130,12 +130,20 @@ public:
     // degrees) (0x000CBF88).
     void Parse(ape::xml::XmlElement* elem);
     PhysicalSettings settings;          // +0xF0
-    uint32_t field_114 = 0;             // +0x114
+    entity::Entity* owner = nullptr;    // +0x114 set by whoever launches the entity
 };
 struct PhysicalInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
+    // What PhysicalEntityDef::Spawn builds (inline in 0x000EAC88): no state
+    // layers, no source object, identity transform, unit scale, visible,
+    // flags 16/15 from the definition's flags 31/29; entity type bit 0 only.
+    // NOTE: the console leaves the scripted fields (+0xB8..) to the
+    // placement; the port starts from the scripted defaults.
+    PhysicalInstanceDesc(const char* instanceName, EntityDef* ownerDef);
     PhysicalSettings settings;          // 0xD0
-    uint32_t field_F4 = 0;              // 0xF4
+    entity::Entity* owner = nullptr;    // 0xF4 PhysicalEntityPlacement::owner
+    uint32_t field_F8 = 0;              // 0xF8 NOTE: not written by the plain spawn
+    float field_FC = 0.0f;              // 0xFC NOTE: not written by the plain spawn
 };
 
 // Rigid props and the Bentley alter ego hand one word to +0xC8.

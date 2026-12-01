@@ -201,6 +201,13 @@ public:
     // Sets the input points (a fraction of the maximum when `scaled`) and
     // shows the fill ratio on the meter.
     void SetPoints(float points, bool scaled);
+    // Slot 64: the user lets go: the two are detached (the user from the
+    // mover, or with definition flag 26 the mover from the user), the user's
+    // component 0x0D is switched off (its state kept in flag bit 28); before
+    // state 5 the mover enters state 5 and its script the "released" state
+    // (through 0x7FB3B232 from 0x04A4252F), flag bit 27 records `completed`;
+    // the definition's HUD element is shown again (0x001DB784).
+    void InteractionEnd(bool completed) override;
 
     // The control's first value is the maximum of input points.
     float MaxPoints() const { return control.field_00; }
@@ -217,6 +224,7 @@ public:
     Meter* meter = nullptr;              // 0x240
     float points = 0.0f;                 // 0x248
     float shownPoints = 0.0f;            // 0x24C
+    uint32_t scriptState = 0;            // 0x250 last state handed to the anim script
     float field_254 = 6.2831855f;        // 0x254 2 pi
     uint32_t field_258 = 0;              // 0x258
     uint32_t flags25C = 0;               // 0x25C bits 30/31 from the placement

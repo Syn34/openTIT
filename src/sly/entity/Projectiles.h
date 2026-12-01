@@ -17,6 +17,7 @@ class ProjectileDef : public PhysicalEntityDef {
 public:
     explicit ProjectileDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
     ~ProjectileDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x000F27D0)
     float field_194 = 0.0f;       // 0x194 attribute 0xB81F0E21
     float field_198 = 0.0f;       // 0x198 attribute 0xB81F0D33
     float field_19C = -1.0f;      // 0x19C attribute 0x4BC4DED1
@@ -35,6 +36,7 @@ class ProjectileBDef : public PhysicalEntityDef {
 public:
     explicit ProjectileBDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
     ~ProjectileBDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x000F39D0)
     float field_194 = 1.0f;       // 0x194 attribute 0x7ECB8527
     float field_198 = 0.5f;       // 0x198 attribute 0xCCF74C48
     float field_19C = 1.0f;       // 0x19C attribute 0x9E8B1865
@@ -47,6 +49,7 @@ class ProjectileMineDef : public PhysicalEntityDef {
 public:
     explicit ProjectileMineDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
     ~ProjectileMineDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x000F4B40)
     uint32_t field_194 = 0;       // 0x194 hash 0xFEBE4776
     float field_198 = 1.0f;       // 0x198 attribute 0xD93B86F6
     bool field_19C = false;       // 0x19C attribute 0xFBCDDB3B
@@ -63,6 +66,11 @@ public:
 // Plain projectile (0x2F0 bytes; constructor 0x000F2488).
 class Projectile : public PhysicalEntity {
 public:
+    // The launch frame (the description's transform) and, while the body is
+    // in the world, the description's velocity; a random side (+1/-1), the
+    // matching roll (0 or -pi) with definition field_1B4, and a random value
+    // between the definition's field_194 and field_198 (0x000F2488).
+    explicit Projectile(const objects::PhysicalInstanceDesc& desc);
     ~Projectile() override;
     // Slot 95: lobs the projectile (an upward share of the launch speed and
     // the matching arc value) before the base launch.
@@ -73,6 +81,11 @@ public:
     void AimAt(Entity* target) override;
     const ProjectileDef* Def() const { return static_cast<const ProjectileDef*>(def); }
 
+    ape::Matrix34 launchTransform{};  // 0x280
+    float roll = 0.0f;        // 0x2C0 NOTE: name from its values (0 or -pi)
+    float field_2C4 = 0.0f;   // 0x2C4 random between ProjectileDef::field_194 and field_198
+    float field_2C8 = 0.0f;   // 0x2C8
+    float side = 1.0f;        // 0x2CC +1 or -1
     ape::Vec3 launchVelocity{};   // 0x2D0
     float arc = 0.0f;         // 0x2E0 NOTE: name from use
 };
@@ -80,6 +93,8 @@ public:
 // Second projectile kind (0x2B0 bytes). NOTE: its role is not known yet.
 class ProjectileB : public PhysicalEntity {
 public:
+    // The curve values of the definition (inline in ProjectileBDef::Spawn).
+    explicit ProjectileB(const objects::PhysicalInstanceDesc& desc);
     ~ProjectileB() override;
     // Slot 4: drops an owner that died, runs the scripted update and
     // advances the flight time, faster while the boost lasts.
@@ -114,6 +129,9 @@ public:
 // Mine that drifts along a spline path (0x2F0 bytes; constructor 0x000F4A08).
 class EntityProjectileMine : public PhysicalEntity {
 public:
+    // Looks up the definition's spline path; with one the mine starts in
+    // state 2 (0x000F4A08).
+    explicit EntityProjectileMine(const objects::PhysicalInstanceDesc& desc);
     ~EntityProjectileMine() override;
     bool Release(bool kill) override;
     // Mine states (0x000F498C); state 1 arms it when the definition says so.
@@ -126,6 +144,10 @@ public:
 
     bool armed = false;       // 0x270
     int32_t state = 0;        // 0x274
+    void* spline = nullptr;   // 0x278 spline path (ProjectileMineDef::field_194)
+    uint32_t field_27C = 0;   // 0x27C
+    bool field_280 = true;    // 0x280
+    ape::Vec3 field_2D0{};    // 0x2D0
     ape::Vec3 targetPoint{};  // 0x2E0
 
     FloatTween tween_284;     // 0x284

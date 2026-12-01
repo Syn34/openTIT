@@ -17,6 +17,26 @@ struct ActorPartDesc;
 // counter (game world +0x1281D4, world +0x04, filter +0x74, counter +0x30)
 // is advanced and returned.
 uint32_t PhysicsWorldNewCollisionGroup();
+// Physical entity bodies (inline in 0x000E9DD8): a new rigid body from the
+// construction info of `templateBody` (hkpRigidBodyCinfo 0x0091FB50 /
+// 0x0091D208; fixed and keyframed templates are made dynamic with mass 1),
+// allocated from the Havok heap (0x220 bytes, hkpRigidBody 0x0091E100) and
+// carrying `name` (0x007CE950).
+void* PhysicalEntityCreateBody(void* templateBody, const char* name);
+// The trigger body: the template's construction info with a sphere shape of
+// `radius` (0x0089FE70) on collision layer 7, named `name`.
+void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const char* name);
+// hkpRigidBody::setAngularVelocity (motion slot 0x48 after activation 0x0091A4C8).
+void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity);
+// The hkHalf at +0x19A of a rigid body (0x007EE08C). NOTE: its meaning is
+// not known; physical definitions with a non-negative field_E0 set it.
+void RigidBodySetHalf19A(void* body, float value);
+// hkpWorldObject::setProperty (0x0093FE00).
+void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value);
+// One of the two body actions of physical entities (0x1C bytes, 0x008FFEA0
+// with the body and the owner): kind 0 vtable 0x00B1388C (the definition's
+// gravity scale), kind 1 vtable 0x00B138B8.
+void* PhysicalEntityCreateAction(void* body, void* owner, int kind);
 // The Havok rigid body of an actor definition's part (inline in the actor
 // definition constructor 0x000C79C0): construction info from the part's named
 // body in the level's physics data (0x0034654C on the game world's physics

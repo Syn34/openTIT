@@ -59,6 +59,8 @@ public:
     virtual bool IsGroupActive(uint32_t group) { (void)group; return false; }
     // A library voice has started playing (its stream is buffered).
     virtual bool SubVoiceStarted(uint32_t subVoice) { (void)subVoice; return true; }
+    // Streams a library voice is currently reading.
+    virtual int SubVoiceStreams(uint32_t subVoice) { (void)subVoice; return 0; }
     // Length of a library voice's sound in seconds.
     virtual float SubVoiceDuration(uint32_t subVoice) { (void)subVoice; return 0.0f; }
     // Starts sound 'soundIndex' of a loaded library bank; returns the voice
@@ -92,11 +94,16 @@ public:
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
     virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
-    // Number of streams a voice uses.
-    virtual int StreamCount(SoundHandle h) { (void)h; return 0; }
+    // Playback rate of the voices of a group (time scaling).
+    virtual void SetGroupPlaybackRate(int group, float rate) { (void)group; (void)rate; }
     // The three reverb slots: preset (by name) and send level.
     virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
     virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
+    // Creates / destroys the library buses of the reverb slots.
+    virtual void CreateReverbSlots(int count) { (void)count; }
+    virtual void DestroyReverbSlots() {}
+    // Stops the sound library and closes the output (audio shut-down).
+    virtual void StopLibrary() {}
 };
 
 // Playback parameters handed to the sound library when a voice starts or
@@ -105,6 +112,7 @@ public:
 // sends, in 'mixChanged') are applied.
 enum LibraryParamBits : uint32_t {
     kLib_Pitch      = 0x00000001,
+    kLib_Rate       = 0x00000002,
     kLib_Volume     = 0x00000004,
     kLib_Azimuth    = 0x00000008,
     kLib_Spread     = 0x00000010,
@@ -140,6 +148,7 @@ struct LibraryVoiceParams {
     int32_t azimuth = 0;        // +0x14 degrees around the listener
     int32_t spread = 0;         // +0x18 degrees (360: all around)
     int32_t pitch = 0;          // +0x1C 1/128 semitones
+    float rate = 0.0f;          // +0x20 playback rate
     int8_t registers[4] = {};   // +0x24 sound script registers
     uint32_t mixChanged = 0;    // +0x28 LibraryMixBits
     LibraryFilter filters[3];   // +0x3C
@@ -232,6 +241,9 @@ struct SoundBankDefs {
     std::map<uint32_t, MusicStateTable*> musicStates;  // +0x20 by sound name hash
     bool loaded = false;        // +0x38
     char name[0x100] = {};      // +0x39
+    // Port only: the image came from LoadFile, not the audio heap. NOTE: the
+    // console frees such images into the audio heap as well.
+    bool imageFromFile = false;
 };
 // Bank registry (0x010AFEB0; it owns the registered banks, which are
 // allocated with new), the level's default bank (0x00F65B60, name
@@ -257,6 +269,8 @@ bool LoadSoundBankFile(uint32_t bankHash, const char* name, void* data, uint32_t
 // Registers the sound bank chunk handlers (SBKF/SBKH/SBKD, SBXF/SBXH/SBXD,
 // SPMH/SPMD, SNEH/SNED, SVOH/SVOD).
 void RegisterSoundBankChunks();
+bool LoadSoundBank(uint32_t bankHash, const char* name, void* data, uint32_t size);
+SoundBankDefs* LoadSoundBankFromPath(const char* path);
 void ClearSoundBankLoadingState();
 // Default priority / time scaling of a voice group (31 groups: SFX, Music,
 // Dialog, User01..28; "Audio.DefaultGroupPriorities.*", "Audio.GroupTimeScale.*").
@@ -266,6 +280,7 @@ bool GroupTimeScaled(int group);
 // one sized by SetAudioHeapSize.
 void* AudioHeapAlloc(uint32_t size);
 void AudioHeapFree(void* data);
+void FreeMainAudioHeap();
 // Looks a sound up in bank *bankHash, then the default bank, then the global
 // banks; *bankHash is updated to the bank that had it. Null when audio is
 // off or the sound is unknown.
@@ -412,6 +427,15 @@ void PauseGroups(uint32_t mask);
 void ResumeGroups(uint32_t mask);
 // Number of output channels of the speaker layout (2, 6 or 8).
 int OutputChannelCount();
+// The three multistate music registers (current value moving to target at
+// rate per second; 0x010AF09C / 0x010AF0A8 / 0x010AF0B4). FadeBusVolume
+// moves one of them. NOTE: its index check allows a fourth entry.
+struct MusicRegister {
+    float current = 1.0f;
+    float target = 1.0f;
+    float rate = 0.0f;
+};
+MusicRegister* MusicRegisters();
 // Starts fading bus 'bus' (0..3) to 'volume' over 'seconds' (at once for 0).
 void FadeBusVolume(uint32_t bus, float volume, float seconds);
 
@@ -421,6 +445,24 @@ void FadeBusVolume(uint32_t bus, float volume, float seconds);
 // meaning is unknown.
 void SetPendingMusic(SoundName* name, bool flagA, bool flagB);
 void SetMusicLocked(bool locked);
+SoundName* PendingMusic();
+bool PendingMusicReleasesCurrent();
+bool PendingMusicRestarts();
+// Hands the queued music (and its reference) over / releases it.
+SoundName* TakePendingMusic();
+void DropPendingMusic();
+SoundName* MusicName();
+void ClearTrackedVoices();
+// Start-up: forgets the music and queued music / zeroes the update group
+// counters.
+void ForgetMusic();
+void ResetCounters();
+void SetAudioMemoryUsed(uint32_t bytes);
+// Starts the audio system: chunk handlers, sound library (AudioInit), music
+// and reverb state, the persistent music bank. Returns whether audio is on.
+bool StartAudioSystem();
+// Shuts it down again: every voice, bank, zone and mix state goes.
+void StopAudioSystem();
 
 // Stops every voice at once and forgets the tracked voices.
 void StopAllSounds();
@@ -428,10 +470,14 @@ void StopAllSounds();
 // The music voice and its sound reference (0x010AFEA4 / 0x00F65B70).
 void SetMusicVoice(VoiceId id, SoundName* name);
 VoiceId MusicVoice();
-// Not ported (they drive the sound middleware): the playback rate of every
-// voice (0x0044D740) and a voice's low-pass cut-off in Hz (0x0044CCF8).
+// Playback rate of the time-scaled voice groups ("Audio.GroupTimeScale.*";
+// "Audio.TimeScale.OverrideValue" replaces it when enabled).
 void SetGlobalPlaybackRate(float rate);
+// A voice's low-pass cut-off in Hz (library filter 1).
 void SetVoiceLowPass(VoiceId voice, float frequency);
+void SetVoiceRate(VoiceId voice, float rate);
+// Pitch shift of a voice in 1/128 semitones.
+void SetVoicePitch(VoiceId voice, int32_t pitch);
 void StopMusic(bool release);
 
 // Per-category live voice counters (0x010B00E0).
@@ -514,6 +560,8 @@ void RemoveMixState(const MixState* state, float blendTime);
 bool IsMixStateActive(const MixState* state);
 // Recomputes the target mix; blends towards it over 'blendTime' seconds.
 void RecomputeMix(float blendTime);
+// Drops every pushed mix state (the base mix stays).
+void ClearMixStates();
 float MixParamValue(int index);
 
 // ---------------------------------------------------------------------------
@@ -626,7 +674,15 @@ void StartStream(const uint32_t* stream, uint32_t arg);
 bool IsStreamPlaying(SoundHandle h);
 // Allocation hook used by the bank loader; tracks the audio memory total.
 void* AudioAlloc(uint32_t size);
+void AudioFree(void* data);
 uint32_t AudioMemoryUsed();
+
+// File callbacks of the sound library (AudioFileCallbacks.cpp): 0 on
+// success, a negative library error code otherwise.
+int AudioFileOpen(const char* path, int32_t* handle);
+int AudioFileSeek(int32_t handle, int64_t offset, int whence);
+int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead);
+int AudioFileClose(int32_t handle);
 
 // Points the VO stream root at the current voice language.
 void UpdateVoiceOverPath();

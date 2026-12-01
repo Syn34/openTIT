@@ -1,6 +1,7 @@
 // openTIT - Audio front end: voice parameters, pausing and bus fades
 // (0x00444108, 0x0044A78C-0x0044D9C0).
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioTuning.h"
 
 #include <algorithm>
 
@@ -29,12 +30,7 @@ bool g_pauseChanged = false;    // 0x00F65B88 set by SetPauseAll, cleared by the
 // them to the music voice as registers 0..2, so they look like the music
 // state registers rather than bus volumes.
 constexpr uint32_t kBusCount = 4;
-struct BusFade {
-    float current = 1.0f;
-    float target = 1.0f;
-    float rate = 0.0f;
-};
-BusFade g_busFades[kBusCount];
+MusicRegister g_busFades[kBusCount];
 
 // Sends the difference between the wanted and the applied pause mask.
 void ApplyPauseMask()
@@ -96,6 +92,63 @@ void SetGlobalRegister(int reg, int8_t value)
 {
     if (AudioEnabled())
         Backend().SetGlobalRegister(reg, value);
+}
+
+namespace {
+void UpdateLiveVoice(VoiceId id, const LibraryVoiceParams& params)
+{
+    if (Voice* voice = LiveVoice(id))
+        Backend().UpdateSound(voice->handle, params);
+}
+} // namespace
+
+// @func 0x0044CB18 SetVoiceRate
+void SetVoiceRate(VoiceId id, float rate)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Rate;
+    params.rate = rate;
+    UpdateLiveVoice(id, params);
+}
+
+// @func 0x0044CC08 SetVoicePitch
+void SetVoicePitch(VoiceId id, int32_t pitch)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Pitch;
+    params.pitch = pitch;
+    UpdateLiveVoice(id, params);
+}
+
+// @func 0x0044CCF8 SetVoiceLowPass
+void SetVoiceLowPass(VoiceId id, float frequency)
+{
+    LibraryVoiceParams params;
+    params.changed = kLib_Mix;
+    params.mixChanged = kLibMix_Filter1;
+    params.filters[1].type = kLibFilter_LowPass;
+    params.filters[1].cutoff = frequency;
+    params.filters[1].resonance = g_audioGlobalLpfResonance;
+    UpdateLiveVoice(id, params);
+}
+
+namespace {
+float g_playbackRate = 0.0f;   // 0x00F65BE4 rate last given to the groups
+} // namespace
+
+// @func 0x0044D740 SetGlobalPlaybackRate
+void SetGlobalPlaybackRate(float rate)
+{
+    if (!AudioEnabled())
+        return;
+    if (g_audioTimeScaleEnableOverride)
+        rate = g_audioTimeScaleOverrideValue;
+    if (rate <= 0.0f || std::fabs(g_playbackRate - rate) < 1e-5f)
+        return;
+    g_playbackRate = rate;
+    for (int group = 0; group < 31; ++group)
+        if (GroupTimeScaled(group))
+            Backend().SetGroupPlaybackRate(group, rate);
 }
 
 // @func 0x0044C758 SetVoicePosition
@@ -185,12 +238,17 @@ int OutputChannelCount()
     }
 }
 
+MusicRegister* MusicRegisters()
+{
+    return g_busFades;
+}
+
 // @func 0x0044A8A8 FadeBusVolume
 void FadeBusVolume(uint32_t bus, float volume, float seconds)
 {
     if (bus >= kBusCount)
         return;
-    BusFade& fade = g_busFades[bus];
+    MusicRegister& fade = g_busFades[bus];
     fade.target = volume;
     if (std::fabs(seconds) < 1e-5f || seconds <= 0.0f) {
         fade.current = volume;
@@ -260,6 +318,17 @@ void* AudioHeapAlloc(uint32_t size)
     if (!data && g_audioHeap)
         data = g_audioHeap->Alloc(16, size);
     return data;
+}
+
+void FreeMainAudioHeap()
+{
+    if (!g_mainAudioHeapMemory)
+        return;
+    g_mainAudioHeap->Destroy();
+    delete g_mainAudioHeap;
+    g_mainAudioHeap = nullptr;
+    ape::MemFree(g_mainAudioHeapMemory);
+    g_mainAudioHeapMemory = nullptr;
 }
 
 void AudioHeapFree(void* data)
