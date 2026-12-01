@@ -577,3 +577,68 @@ void PenguinSumoMinigame::Reset()
 
 } // namespace gameplay
 } // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x0041BE68 WhackPenguinMinigame::Reset
+void WhackPenguinMinigame::Reset()
+{
+    PenguinMinigame::Reset();
+    field_36 = 0;
+    countdown = 0.25f;
+    goalFailed = false;
+    countdownDone = false;
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+    ClearJobText();
+
+    if (entity::Entity* player = GetGame()->PlayerCharacter()) {
+        SetTargeting(player, false);
+        player->AddRef();
+        player->SetActive(true);
+        SetBody(player, false);
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(player)) {
+            game::TargetingClearTargets(targeting);
+            targeting->SetOption(false);
+        }
+        if (!inMontage)
+            standIn = player;
+        else if (player->def && player->def->nameHash)
+            // NOTE: the console names the montage's placement "PenguinBalance".
+            standIn = penguin::SpawnActor(player->def->nameHash, "PenguinBalance", player->transform);
+        if (standIn) {
+            SetTargeting(standIn, false);
+            if (entity::EntityComponent* body = standIn->GetComponent00())
+                body->SetOption(false);
+            standIn->SetActive(true);
+        }
+    }
+    if (targets)
+        targets->Activate(false);
+    OpenCamera(config.cameraName, config.cameraFov, config.cameraBlend);
+    SetHudCounterVisible(true);
+    placePending = true;
+    for (int i = 0; i < 4; ++i) {
+        if (ape::world::ApeObj* point = penguin::FindPoint(config.words1to5[i]))
+            transforms[i] = point->GetLocal();
+    }
+    gui = OpenHud();
+    field_1D0 = 0;
+    for (WhackPenguinRecord* record : penguins)
+        delete record;
+    penguins.Clear();
+    field_1C8 = 0;
+    field_1C4 = 0;
+    field_1CC = 0;
+    flags[0] = flags[1] = flags[2] = 0;
+    if (standIn)
+        if (entity::Entity* part = standIn->FindDescendant(kPart_Hidden))
+            part->SetVisible(true, true, true, true);
+    running = true;
+    lifePopup = FindLifePopup(config.lives, lifePopup);
+    field_1EC = false;
+}
+
+} // namespace gameplay
+} // namespace sly

@@ -482,6 +482,9 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    // Slot 20 (0x0041BE68): takes over the player, starts the targets'
+    // spawn group, opens the camera and reads the four hole points.
+    void Reset() override;
     // Slot 21 (0x0041CA68): stops the targets' spawn group and gives the
     // player back.
     void Slot21() override;
@@ -491,10 +494,12 @@ public:
     WhackPenguinConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
     SpawnGroup* targets = nullptr;     // +0x5C spawn group of the penguins to whack
     bool goalFailed = false;           // +0x60 bit 31
-    bool field_61 = false;             // +0x61
-    float field_64 = 0.0f;             // +0x64
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64
     ape::ApeTArray<WhackPenguinRecord*> penguins;   // +0x68
-    // +0x80..+0x1BC: five transforms (identity at start). NOTE: meanings unknown.
+    // +0x80..+0x1BC: five transforms (identity at start); the first four
+    // are the points named by configuration words 1-4. NOTE: the fifth is
+    // not set by the ported code.
     ape::Matrix34 transforms[5];
     ape::ApeGuiFile* gui = nullptr;    // +0x1C0 "GettingStronger" HUD
     uint32_t field_1C4 = 0;            // +0x1C4
@@ -509,7 +514,7 @@ public:
     uint32_t field_1E8 = 0;            // +0x1E8
     bool field_1EC = false;            // +0x1EC
     hud::HudObject* lifePopup = nullptr;   // +0x1F0
-    bool field_1F4 = false;            // +0x1F4
+    bool placePending = false;         // +0x1F4
 };
 
 } // namespace gameplay
