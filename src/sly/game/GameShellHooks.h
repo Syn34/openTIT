@@ -12,6 +12,11 @@ namespace ape::world { class ApeObj; }
 namespace sly {
 namespace entity { class Entity; class EntityComponent; }
 
+// Power (POW) of a character entity with class bit 10: current (+0x294)
+// and maximum (+0x298); zero for others.
+int32_t CharacterPower(const entity::Entity* character);
+int32_t CharacterPowerMax(const entity::Entity* character);
+
 // The binocucom gadgets (list 0x00F64A58) let the game pause: none is in
 // modes 6..9 (0x002AB3E0).
 bool GadgetsAllowPause();

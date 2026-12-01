@@ -12,6 +12,7 @@
 // The members are listed in console order with their offsets in comments.
 #pragma once
 
+#include "ape/level/ApeGui.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 #include "ape/xml/ApeXml.h"
@@ -26,10 +27,17 @@
 #include <vector>
 
 namespace ape::file { class File; }
+
+namespace sly {
+// Local pads the GUI listens to (0x010B7830, bit per pad); the game update
+// sets it from the active player each frame.
+extern uint32_t g_guiPadMask;
+} // namespace sly
+
 namespace ape { struct ApeLevelWorld; class ApeGuiFile; }
 namespace ape::world { class ApeScene; }
 namespace ape { struct GuiEvent; class ApeLevelDef; class StringTable; class ApeAnimScriptInstance; class ApeAnimScript; class ApeGuiObject; }
-namespace agl { class AglRenderTarget; }
+namespace agl { class AglRenderTarget; class AglMaterial; }
 
 namespace sly {
 
@@ -646,6 +654,12 @@ public:
     void RecordLevelVisit();
     // Full screen vertical colour gradient behind everything.
     void DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4], const uint8_t bottom[4]);
+    // Fills the screen with a textured quad of `material` tinted `color`, if
+    // field_1068 is set (behind everything else: depth 0.9999).
+    void DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* material, const uint8_t color[4]);
+    // Updates the HUD counter of a picked up item (pickup type hash and
+    // amount from the item's definition, +0x1AC / +0x1B0) for `player`.
+    void ShowPickup(uint32_t player, uint32_t pickupType, float amount);
     // Lays the split screen views out for 2-4 players (1 switches it off).
     void SetSplitScreen(uint32_t views);
 
@@ -772,7 +786,7 @@ public:
     uint8_t field_1285C7 = 0;                   // +0x1285C7
     uint8_t moviesPage = 0;                     // +0x1285C8 movies page: page of eight movies
     uint8_t field_1285C9 = 0;                   // +0x1285C9
-    uint32_t field_1285CC[6] = {};              // +0x1285CC
+    ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
     void* field_1285E4 = nullptr;               // +0x1285E4
     uint32_t field_1285EC = 0;                  // +0x1285EC
     uint32_t pauseSound = 0;                    // +0x1285F0

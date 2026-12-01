@@ -15,6 +15,12 @@
 #include "sly/entity/Entity.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/tuning/GameTuning.h"
+#include "ape/core/ApeString.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/GameShellHooks.h"
+#include "sly/game/hud/HudHooks.h"
+#include "sly/game/hud/HudMeter.h"
+#include "sly/game/hud/HudManager.h"
 
 #include <cmath>
 #include <cstring>
@@ -448,6 +454,103 @@ void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4
             v.color[c] = corners[i].color[c];
     }
     list.EndPrimitive();
+}
+
+// @func 0x004578F8 SlyGame::DrawScreenQuad
+void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* material, const uint8_t color[4])
+{
+    // NOTE: the console also un-projects four (uninitialised) corners through
+    // the view's inverse view-projection; the result is never used.
+    if (view == nullptr || field_1068 == 0)
+        return;
+    constexpr float kFarZ = 0.9999f;
+    agl::AglDrawList& list = agl::GetDrawList();
+    list.SetMaterial(material, 0);
+    list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
+    agl::AglDrawPrimitive primitive;
+    list.AllocPrimitive(&primitive, static_cast<uint8_t>(agl::gpu::PrimitiveType::TriangleFan), 4, 0);
+    const struct {
+        float x, y, u, v;
+    } corners[4] = {{-1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, -1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f, 0.0f}};
+    for (int i = 0; i < 4; ++i) {
+        agl::AglDrawVertex& vertex = primitive.vertices[i];
+        vertex.position[0] = corners[i].x;
+        vertex.position[1] = corners[i].y;
+        vertex.position[2] = kFarZ;
+        for (int c = 0; c < 4; ++c)
+            vertex.color[c] = color[c];
+        vertex.uv[0] = corners[i].u;
+        vertex.uv[1] = corners[i].v;
+    }
+    list.EndPrimitive();
+}
+
+namespace {
+
+// Pickup types (definition +0x1AC).
+constexpr uint32_t kPickupHealth = 0x7EC7F65C;   // "Health"
+constexpr uint32_t kPickupCoins = 0x1AD44BCD;    // NOTE: name unknown; shows the profile's coins
+constexpr uint32_t kPickupTime = 0x00274ACD;     // "Time"
+constexpr uint32_t kPickupMask = 0x0023FEEC;     // "mask"
+constexpr uint32_t kPickupBomb = 0x001F32A2;     // "Bomb"
+constexpr uint32_t kPickupPower = 0x8D057FB5;    // NOTE: name unknown; refills the POW meter
+
+// HUD elements the pickups update.
+constexpr uint32_t kHudCoinCounter = 0xAC86E62B;   // "CoinCounter" (0x00F64CDC)
+constexpr uint32_t kHudMaskCounter = 0xB47A8170;   // "MaskCounter" (0x00F64CD8)
+constexpr uint32_t kHudBombCounter = 0x8A25D4FA;   // "BombCounter" (0x00F64CE0)
+constexpr uint32_t kHudTimeBonus = 0x660B7222;     // NOTE: name unknown
+
+} // namespace
+
+// @func 0x004836E0 SlyGame::ShowPickup
+void SlyGame::ShowPickup(uint32_t player, uint32_t pickupType, float amount)
+{
+    if (player == 0xFFFFFFFFu)
+        return;
+    const uint8_t* tint = agl::GetDisplaySettings().defaultFogColor;
+    switch (pickupType) {
+    case kPickupHealth:
+        hud::SnapMeterB();
+        break;
+    case kPickupCoins:
+        if (hud::HudObject* counter = hud::Find(kHudCoinCounter)) {
+            const char* text = ape::TempFormat("%d", hud::ProfileCoinCount(g_game->players[player].index));
+            // During a coin count-up or with a cutscene queued only the text
+            // changes.
+            if (!hud::TextOverride().active && cutsceneQueue.Count() == 0)
+                counter->ShowText(-1.0f, text, true, false, nullptr, tint);
+            else
+                hud::SetFieldText(counter, text, 0);
+        }
+        break;
+    case kPickupTime: {
+        // NOTE: the console does not check that the element exists.
+        hud::HudObject* bonus = hud::Find(kHudTimeBonus);
+        if (bonus != nullptr) {
+            bonus->Show(false, true, false);
+            bonus->ShowText(-1.0f, ape::TempFormat("+ %d", static_cast<int>(amount)), true, false, nullptr, tint);
+        }
+        break;
+    }
+    case kPickupMask:
+        game::GetJobManager()->ShowMaskCount(hud::Find(kHudMaskCounter));
+        break;
+    case kPickupBomb:
+        if (hud::HudObject* counter = hud::Find(kHudBombCounter))
+            counter->ShowText(-1.0f, ape::TempFormat("%d", 1), true, false, nullptr, tint);
+        break;
+    case kPickupPower: {
+        const entity::Entity* character = players[player].character;
+        const int32_t value = CharacterPower(character);
+        const int32_t max = CharacterPowerMax(character);
+        if (hud::HudObject* meter = hud::Hud().powMeter)
+            static_cast<hud::HudPowMeter*>(meter)->SetFill(value, max);
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 // @func 0x00457328 SlyGame::SetSplitScreen
