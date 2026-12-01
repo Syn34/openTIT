@@ -7,6 +7,8 @@
 
 #include "platform/Platform.h"
 #include "sly/entity/Entity.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 
 namespace sly {
 namespace game {
@@ -165,10 +167,66 @@ void FxManager::AddCameraShake(const CameraShake& shake)
     shakes.PushBack(shake);
 }
 
+// Bones that get a slow-time trail towards their child, sorted (0x00AD9700).
+// NOTE: their names are not recovered.
+namespace {
+constexpr uint32_t kSlowTimeTrailBones[8] = {
+    0x5039FCCCu, 0x5039FCD2u, 0x72CFB36Bu, 0x72CFB371u, 0xD4B8527Eu, 0xD4B85284u, 0xF74E091Du, 0xF74E0923u,
+};
+} // namespace
+
+// @func 0x002F429C PlaySlowTimeTrails
+// Every bone whose parent is in the trail table gets a trail ribbon from the
+// parent to itself; each table bone is used once.
 void PlaySlowTimeTrails(ape::world::ApeObj* object, float length, float lifetime, float alphaSpeed, float timeScale,
                         const ape::xml::Color8& color)
 {
-    (void)object; (void)length; (void)lifetime; (void)alphaSpeed; (void)timeScale; (void)color;
+    ape::world::ApeSkeleton* skeleton = object ? object->GetSkeleton() : nullptr;
+    if (!skeleton)
+        return;
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < skeleton->numBones; ++i) {
+        const int16_t parent = skeleton->bones[i].def->parent;
+        if (parent < 0)
+            continue;
+        const uint32_t parentName = skeleton->bones[parent].def->nameHash;
+        for (uint32_t j = 0; j < 8; ++j) {
+            if (used & (1u << j))
+                continue;
+            if (parentName == kSlowTimeTrailBones[j]) {
+                FxTrailDesc desc;
+                desc.kind = kFx_Trail;
+                desc.timeScale = timeScale;
+                desc.object = object;
+                desc.length = length;
+                desc.lifetime = lifetime;
+                desc.texture = 0;   // NOTE: the caller passes no texture
+                desc.wrap = 1.0f;
+                desc.color[0] = color.r;
+                desc.color[1] = color.g;
+                desc.color[2] = color.b;
+                desc.color[3] = color.a;
+                desc.blendMode = 2;
+                desc.bones[0] = parentName;
+                desc.bones[1] = skeleton->bones[i].def->nameHash;
+                desc.alphaSpeed = alphaSpeed;
+                desc.field_94 = -1.0f;
+                desc.fadeTime = 0.05f;
+                desc.frameRate = -1.0f;
+                desc.objectSpace = false;
+                desc.autoDetach = false;
+                desc.field_A2 = false;
+                desc.field_A4 = 1;
+                uint32_t handle = 0;
+                if (FxManager* manager = GetFxManager())
+                    manager->Play(desc, &handle);
+                used |= 1u << j;
+                break;
+            }
+            if (parentName < kSlowTimeTrailBones[j])
+                break;
+        }
+    }
 }
 
 } // namespace game

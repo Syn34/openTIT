@@ -318,7 +318,7 @@ void EntityRelease(WorldObject* entity, bool kill);
 // disabled - and class2 flag 0x2000 (bit 7 of +0x568).
 void EntityApplyOverrideColor(WorldObject* entity, bool enabled, const ape::xml::Color8& color);
 
-// 0x002A8F18: the binocucom scans a geometry instance.
+// 0x002A8F18: the binocucom stops showing a geometry instance through its vision.
 void BinocucomScanObject(void* binocucom, ape::ApeRefCounted* geometry);
 // Playing animations: speed (0x003541E0), loop flag (bit 27 of +0x0C) and
 // a jump to the end (0x003540BC with the global clock 0x00F64C9C).

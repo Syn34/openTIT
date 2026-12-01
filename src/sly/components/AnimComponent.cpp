@@ -764,5 +764,30 @@ float AnimComponent::LayerTime(bool normalized, uint32_t anim) const
     return length > 1e-5f ? time / length : 1.0f;
 }
 
+// @func 0x00298C10 AnimComponent::AttachSound
+audio::VoiceId AnimComponent::AttachSound(const audio::SoundName* sound, audio::SoundParams* params, uint32_t tag)
+{
+    if (!sound)
+        return 0;
+    if (soundCount >= kMaxSounds) {
+        const char* ownerName = owner ? owner->GetDebugName() : "[UNKNOWN]";
+        ape::TempFormat("Too many sounds attached to %s anim comp - %s will not play", ownerName,
+                        audio::SoundNameDebugString(sound));
+        return 0;
+    }
+    const ape::Vec3& position = owner->Position();
+    params->position[0] = position.x;
+    params->position[1] = position.y;
+    params->position[2] = position.z;
+    params->flags |= audio::kPlay_Positional;
+    const audio::VoiceId voice = audio::PlaySoundWithParams(sound, params);
+    if (voice != 0) {
+        sounds[soundCount].voice = voice;
+        sounds[soundCount].tag = tag;
+        ++soundCount;
+    }
+    return voice;
+}
+
 } // namespace components
 } // namespace sly
