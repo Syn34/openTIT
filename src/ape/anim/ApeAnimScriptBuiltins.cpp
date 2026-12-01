@@ -8,9 +8,7 @@
 
 namespace ape {
 
-// TODO(0x004B9F2C RegisterBuiltins) the console version also registers the
-// SetPostProc command, which is
-// not ported yet.
+// @func 0x004B9F2C RegisterBuiltins
 void RegisterBuiltins()
 {
     AnimScriptVarMap& vars = VarPrototypes();
@@ -33,6 +31,7 @@ void RegisterBuiltins()
 
     AVLMap<uint32_t, ApeAnimScriptCommand*>& commands = CommandPrototypes();
     commands.Add(AnimHash("IfEquals"), new ApeAnimScriptIfEqualsCommand());
+    commands.Add(AnimHash("SetPostProc"), new ApeAnimScriptSetPostProcCommand());
     commands.Add(AnimHash("IfRange"), new ApeAnimScriptIfRangeCommand());
     commands.Add(AnimHash("call"), new ApeAnimScriptCallCommand());
     commands.Add(AnimHash("CallRandom"), new ApeAnimScriptCallRandomCommand());

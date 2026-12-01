@@ -12,10 +12,11 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
+#include "ape/xml/ApeXml.h"
 
 namespace ape::input { class ApeInputDevice; }
 
-namespace agl { class AglEmitProperties; }
+namespace agl { class AglEmitProperties; class AglRenderTarget; }
 namespace ape::world { class ApeObj; }
 
 namespace ape {
@@ -365,16 +366,64 @@ private:
     float m_position[3] = {};     // +0xA0 NOTE: placement assumed
 };
 
-// "SetPostProc": changes the post-processing effects.
-// TODO(0x004B9CD8 ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand)
-// TODO(0x004CCF28 ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand(xml))
-// TODO(0x004CDC94 ApeAnimScriptSetPostProcCommand::Create)
-// TODO(0x004CEF20 ApeAnimScriptSetPostProcCommand::Execute)
+// "SetPostProc": changes a post-processing effect of the anim script view
+// (FxType Bloom, DoF, Blur, RadialBlur, Desaturation or ScreenWarp). Every
+// number can also name a time function variable that supplies it.
 class ApeAnimScriptSetPostProcCommand : public ApeAnimScriptCommand {
 public:
+    enum FxType : int32_t {
+        kFx_Bloom = 1, kFx_DoF = 2, kFx_Blur = 3, kFx_RadialBlur = 4, kFx_Desaturation = 5,
+        kFx_ScreenWarp = 6, kFx_None = 8,
+    };
+
+    ApeAnimScriptSetPostProcCommand();
+    explicit ApeAnimScriptSetPostProcCommand(xml::XmlElement* element);
     // @func 0x004CDC34 ApeAnimScriptSetPostProcCommand::~ApeAnimScriptSetPostProcCommand
     // @func 0x004CDC44 ApeAnimScriptSetPostProcCommand::~ApeAnimScriptSetPostProcCommand (deleting)
     ~ApeAnimScriptSetPostProcCommand() override = default;
+    ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
+
+private:
+    // The effect-specific parts of Execute.
+    void ApplyBloom(ApeAnimScriptInstance* instance);          // TODO(0x004CEB10)
+    void ApplyRadialBlur(ApeAnimScriptInstance* instance);     // TODO(0x004CE360)
+    void ApplyDesaturation(ApeAnimScriptInstance* instance);   // TODO(0x004CE630)
+    void ApplyScreenWarp(ApeAnimScriptInstance* instance);     // TODO(0x004CDD30)
+    // Value of a time function variable, or `value` itself.
+    float Resolve(ApeAnimScriptInstance* instance, uint32_t var, float& value) const;
+
+    uint32_t m_object = 0;            // +0x0C "object" / "ObjectHash"
+    int32_t m_fxType = kFx_None;      // +0x10 "FxType"
+    bool m_enable = false;            // +0x14 "enable"
+    float m_intensity = -1.0f;        // +0x18
+    uint32_t m_intensityVar = 0;      // +0x1C
+    int32_t m_passes = 7;             // +0x20 "numberOfPasses" (7: keep)
+    float m_tint[4] = {-1.0f, -1.0f, -1.0f, -1.0f};   // +0x24 tintR..tintA
+    uint32_t m_tintVar[4] = {};       // +0x34
+    xml::Color8 m_tintColor{0, 0, 0, 0};        // +0x44 "tint"
+    float m_threshold[3] = {-1.0f, -1.0f, -1.0f};    // +0x48 thresholdR..B
+    uint32_t m_thresholdVar[3] = {};  // +0x54
+    xml::Color8 m_thresholdColor{0, 0, 0, 0};    // +0x60 "threshold"
+    float m_startingDistance = -1.0f; // +0x64
+    uint32_t m_startingDistanceVar = 0;   // +0x68
+    int32_t m_times = 0xFF;           // +0x6C
+    float m_uvIncrement = 0.0f;       // +0x70
+    float m_alphaStart = -1.0f;       // +0x74
+    uint32_t m_timesVar = 0;          // +0x78
+    uint32_t m_uvIncrementVar = 0;    // +0x7C
+    uint32_t m_alphaStartVar = 0;     // +0x80
+    int32_t m_gridDim[2] = {};        // +0x84 gridDimX / gridDimY
+    float m_amplitude[2] = {-1.0f, -1.0f};   // +0x8C
+    float m_frequency[2] = {-1.0f, -1.0f};   // +0x94
+    uint32_t m_amplitudeVar[2] = {};  // +0x9C
+    uint32_t m_frequencyVar[2] = {};  // +0xA4
+    xml::Color8 m_color{0, 0, 0, 0};  // +0xAC attribute 0x911282D5
+    uint32_t m_srcBlend = 0;          // +0xB0 "SrcBlend" (GL blend factor)
+    uint32_t m_dstBlend = 0;          // +0xB4 "DestBlend"
+    bool m_flagB8 = false;            // +0xB8 attribute 0xBB15F792 NOTE: name unknown
+    uint8_t m_desatType = 4;          // +0xB9 "Type": monochrome 0, negative 1, solid 2
+    int32_t m_blendMode = 1;          // +0xBC "blendMode": opaque 0, blend 2, additive 3, subtractive 4
 };
 
 // Hooks into the entity system used by the commands above.
@@ -401,6 +450,9 @@ struct AnimScriptObjectHooks {
     // Particle emitter properties of an emitter instance (ApeObj type 10:
     // its definition's particle definition, +0xD0 -> +0x70), else null.
     agl::AglEmitProperties* (*emitterProperties)(ApeRefCounted* object) = nullptr;
+    // View whose post-processing SetPostProc changes (the console global
+    // 0x00F65FF4).
+    agl::AglRenderTarget* postProcView = nullptr;
     // Pad Rumble uses when its controller operand is not a controller
     // variable (the console global 0x00F65FF8; its writer was not found).
     ApeInputDevice* defaultRumbleDevice = nullptr;
