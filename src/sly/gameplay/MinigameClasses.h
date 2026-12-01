@@ -19,6 +19,7 @@
 namespace ape { class ApeGuiFile; }
 
 namespace sly {
+class SpawnGroup;
 namespace camera { class FixedCameraMode; }
 namespace hud { class HudObject; }
 namespace gameplay {
@@ -417,6 +418,9 @@ public:
     // Slot 22: more than two seconds into the round with the round flag set.
     // NOTE: the meaning of the timer and flag (both reset by slot 23) is a guess.
     bool Slot22() override;
+    // Slot 21 (0x00417AF8): gives the player back (the stands and the meter
+    // are left alone, unlike the base).
+    void Slot21() override;
     void Slot23() override;   // 0x00419CB8
     void Slot24() override;   // 0x00419F30
     // Slot 33 (0x0041A0B0): after the game, the stand-in and the penguin
@@ -434,6 +438,8 @@ public:
     Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
     entity::Entity* standIn = nullptr; // +0x5C
     PenguinSumoRecord penguin;         // +0x6C
+    bool field_1A0 = false;            // +0x1A0
+    uint32_t field_1A4 = 0;            // +0x1A4
     uint8_t flags[3] = {};             // +0x1A8
     float roundTime = 0.0f;            // +0x1AC
     uint8_t roundFlag = 0;             // +0x1B0
@@ -466,19 +472,23 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    // Slot 21 (0x0041CA68): stops the targets' spawn group and gives the
+    // player back.
+    void Slot21() override;
     void Slot23() override;   // 0x0041EF90
     void Slot24() override;   // 0x0041F0C0
     static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty
     WhackPenguinConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
-    entity::Entity* field_5C = nullptr;   // +0x5C
+    SpawnGroup* targets = nullptr;     // +0x5C spawn group of the penguins to whack
     bool goalFailed = false;           // +0x60 bit 31
     bool field_61 = false;             // +0x61
     float field_64 = 0.0f;             // +0x64
-    ape::ApeTArray<void*> field_68;    // +0x68
+    ape::ApeTArray<WhackPenguinRecord*> penguins;   // +0x68
     // +0x80..+0x1BC: five transforms (identity at start). NOTE: meanings unknown.
     ape::Matrix34 transforms[5];
-    uint32_t field_1C0 = 0;            // +0x1C0
+    ape::ApeGuiFile* gui = nullptr;    // +0x1C0 "GettingStronger" HUD
     uint32_t field_1C4 = 0;            // +0x1C4
+    uint32_t field_1C8 = 0;            // +0x1C8
     uint32_t field_1CC = 0;            // +0x1CC
     uint32_t field_1D0 = 0;            // +0x1D0
     entity::Entity* standIn = nullptr; // +0x1D4
@@ -488,7 +498,7 @@ public:
     bool field_1E4 = false;            // +0x1E4
     uint32_t field_1E8 = 0;            // +0x1E8
     bool field_1EC = false;            // +0x1EC
-    uint32_t field_1F0 = 0;            // +0x1F0
+    hud::HudObject* lifePopup = nullptr;   // +0x1F0
     bool field_1F4 = false;            // +0x1F4
 };
 

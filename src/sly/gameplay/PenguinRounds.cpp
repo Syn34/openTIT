@@ -435,3 +435,65 @@ void PenguinPunchMinigame::Slot21()
 
 } // namespace gameplay
 } // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x00417AF8 PenguinSumoMinigame::Slot21
+void PenguinSumoMinigame::Slot21()
+{
+    if (!running)
+        return;
+    running = false;
+    CloseCamera();
+    GivePlayerBack(0x7E8623BEu);
+    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    RunGlobalScript(kSumoScript);
+    field_1A4 = 0;
+    field_1A0 = false;
+    if (entity::Entity* player = GetGame()->PlayerCharacter())
+        if (entity::Entity* part = player->FindDescendant(kPart_Hidden))
+            part->SetVisible(true, true, true, true);
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+}
+
+} // namespace gameplay
+} // namespace sly
+
+#include "sly/game/SpawnManager.h"
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x0041CA68 WhackPenguinMinigame::Slot21
+void WhackPenguinMinigame::Slot21()
+{
+    PenguinMinigame::Slot21();
+    if (!running)
+        return;
+    running = false;
+    if (gui)
+        gui->Release();
+    gui = nullptr;
+    if (targets) {
+        targets->SetSpawnerValues(0, 0);
+        targets->Deactivate(false);
+    }
+    CloseCamera();
+    GivePlayerBack(0x2CE9837Eu);
+    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    field_1D0 = 0;
+    field_1C4 = 0;
+    field_1C8 = 0;
+    for (WhackPenguinRecord* record : penguins)
+        delete record;
+    penguins.Clear();
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+    if (lifePopup)
+        lifePopup->SetEnabled(false, false);
+}
+
+} // namespace gameplay
+} // namespace sly
