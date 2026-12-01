@@ -41,7 +41,7 @@ VoiceId StartVoice(SoundDef* def, const SoundParams* params);
 // Plays a sound with a parameter block / with the common parameters.
 VoiceId PlaySoundWithParams(const SoundName* name, const SoundParams* params);
 VoiceId PlaySound(const SoundName* name, const float* position, const float* volume,
-                  uint32_t field24, bool hold, float pitch, AudioBus* soundVolume,
+                  uint32_t field24, bool hold, int32_t pitch, AudioBus* soundVolume,
                   AudioBus* attenuator, const int8_t* register0, const int8_t* register3);
 // Holds a voice out of its exclusivity group (library option 2 set) or
 // releases it into the group again; a released voice that loses its group
@@ -59,6 +59,16 @@ VoiceId ReleaseRequestVoice(SoundRequest* request, const SoundParams* params);
 // Stops every request and voice whose sound is not from the level's default
 // bank (before the other banks are unloaded).
 void StopForeignSounds();
+// Recomputes the wanted mix of a positional voice for the listener.
+void UpdateVoicePosition(Voice& voice, const ape::Matrix34& listener, bool listenerStill, float dt);
+// Picks the reverb of the three strongest active sound zones and fades the
+// reverb sends (one slot per call with "Audio.Optimization.LoadBalanceReverbGains").
+void UpdateReverbZones(float dt);
+// Per-frame audio update: request queue, mix, reverb, listener, voice
+// clean-up and the positional voices of this frame's update group.
+void UpdateAudio(float dt, const ape::Matrix34& camera);
+// Heading of the listener in degrees (0x00F65B84).
+float ListenerHeading();
 // Sends the wanted mix of a voice to the library when it changed.
 void ApplyVoiceMix(Voice& voice);
 // Restarts a persistent voice that was silenced out of range.

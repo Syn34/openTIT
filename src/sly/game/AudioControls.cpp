@@ -86,7 +86,7 @@ void SetGlobalRegister(int reg, int8_t value)
 }
 
 // @func 0x0044C758 SetVoicePosition
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread)
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread)
 {
     if (!AudioEnabled())
         return false;

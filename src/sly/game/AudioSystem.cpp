@@ -576,6 +576,17 @@ uint32_t g_audioFrame = 0;                          // 0x010B00DC
 constexpr uint32_t kSfxBuses = 0x9FFFFFF9u;
 constexpr uint32_t kMusicBuses = 0x60000004u;
 constexpr uint32_t kDialogBuses = 0x00000002u;
+} // namespace
+
+uint32_t AudioFrame()
+{
+    return g_audioFrame;
+}
+
+void AdvanceAudioFrame()
+{
+    ++g_audioFrame;
+}
 
 // @func 0x00447860 ApplyMix
 // Advances the blend towards the target mix, then turns the mix into bus
@@ -618,8 +629,6 @@ void ApplyMix(float dt)
         out.master = master;
     }
 }
-
-} // namespace
 
 void SetBaseMix(const MixState* base)
 {

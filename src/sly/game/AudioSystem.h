@@ -72,6 +72,11 @@ public:
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
     virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
+    // Number of streams a voice uses.
+    virtual int StreamCount(SoundHandle h) { (void)h; return 0; }
+    // The three reverb slots: preset (by name) and send level.
+    virtual void SetReverbPreset(int slot, const char* preset) { (void)slot; (void)preset; }
+    virtual void SetReverbLevel(int slot, float level) { (void)slot; (void)level; }
 };
 
 // Playback parameters handed to the sound library when a voice starts or
@@ -112,9 +117,9 @@ struct LibraryVoiceParams {
     uint32_t changed = 0;       // +0x04 LibraryParamBits
     uint32_t options = 0;       // +0x08 kLibOption_Hold for held voices
     float volume = 0.0f;        // +0x10
-    float azimuth = 0.0f;       // +0x14 degrees around the listener
-    float spread = 0.0f;        // +0x18 degrees (360: all around)
-    float pitch = 0.0f;         // +0x1C
+    int32_t azimuth = 0;        // +0x14 degrees around the listener
+    int32_t spread = 0;         // +0x18 degrees (360: all around)
+    int32_t pitch = 0;          // +0x1C 1/128 semitones
     int8_t registers[4] = {};   // +0x24 sound script registers
     uint32_t mixChanged = 0;    // +0x28 LibraryMixBits
     LibraryFilter filters[3];   // +0x3C
@@ -229,11 +234,11 @@ struct VoiceMix {
     float lowPass = 23999.0f;   // [6] min(distanceLowPass, zoneLowPass)
     float distanceLowPass = 23999.0f; // [7]
     float zoneLowPass = 23999.0f; // [8]
-    float dopplerPitch = 0.0f;  // [9]
+    int32_t dopplerPitch = 0;   // [9] 1/128 semitones
     float distance = 0.0f;      // [10] to the listener
-    float azimuth = 0.0f;       // [11] whole degrees, 0..359
-    float elevation = 0.0f;     // [12] whole degrees, -90..90
-    float spread = 0.0f;        // [13] used when spreadOverride is set
+    int32_t azimuth = 0;        // [11] degrees, 0..359
+    int32_t elevation = 0;      // [12] degrees, -90..90
+    int32_t spread = 0;         // [13] degrees; used when spreadOverride is set
     bool spreadOverride = false; // [14]
 };
 
@@ -307,7 +312,7 @@ void SetVoiceRegister(VoiceId id, int reg, int8_t value);
 void SetGlobalRegister(int reg, int8_t value);
 // Moves a positional voice and sets its volume and spread angle (degrees).
 // False when audio is off.
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread);
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread);
 // Highest output level of the library voices of a sound (0 if none).
 float VoiceLevel(VoiceId id);
 
@@ -434,6 +439,11 @@ struct AudioBusVolumes {
 };
 
 void SetBaseMix(const MixState* base);
+// Advances the mix blend and hands the bus volumes to the library.
+void ApplyMix(float dt);
+// Audio update counter (0x010B00DC); interleaves the per-frame work.
+uint32_t AudioFrame();
+void AdvanceAudioFrame();
 void PushMixState(const MixState* state, float blendTime);
 void RemoveMixState(const MixState* state, float blendTime);
 bool IsMixStateActive(const MixState* state);
@@ -463,7 +473,7 @@ struct SoundParams {
     float velocity[3] = {};     // +0x10
     float volume = 1.0f;        // +0x20
     uint32_t field_24 = 0;      // +0x24 NOTE: non-zero keeps a positional sound 2D
-    float pitch = 0.0f;         // +0x28 overrides the doppler pitch when non-zero
+    int32_t pitch = 0;          // +0x28 overrides the doppler pitch when non-zero
     int8_t registers[4] = {};   // +0x2C
     uint32_t exclusiveGroup = 0; // +0x30 one voice per group (tracked-voice key)
     int32_t exclusivePriority = 0; // +0x34
