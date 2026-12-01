@@ -2,11 +2,25 @@
 #include "sly/components/ReceptacleComponent.h"
 
 #include "sly/entity/EntityDef.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/math/ApeMatrixOps.h"
 
 namespace sly {
 namespace components {
 
 using entity::Entity;
+
+namespace {
+constexpr uint32_t kTypeScripted = 0x2u;    // entity type bit 1
+constexpr uint32_t kTypeRigidBody = 0x20u;  // entity type bit 5
+constexpr uint32_t kStateHeld = 0x10000000u;
+constexpr uint32_t kState_Removed = 0x3E5C25CDu;   // NOTE: name unknown
+constexpr float kNoLimit = 3.40282347e+38f;
+} // namespace
 
 // @func 0x0025843C ReceptacleComponent::ReceptacleComponent
 ReceptacleComponent::ReceptacleComponent(const ReceptacleComponentDesc* desc)
@@ -112,22 +126,92 @@ bool ReceptacleComponent::Holds(const Entity* entity) const
     return false;
 }
 
-// TODO(0x002B9454 ReceptacleComponent::Insert): takes the first free slot,
-// records the entity's start transform and either starts the glide or
-// attaches it at once; needs the rigid body mass helpers (0x001FB178/
-// 0x001FB1C8) and the body property calls (0x007EE08C).
+// @func 0x002B9454 ReceptacleComponent::Insert
+// Takes the first free slot. Gliding in: the entity's start transform is
+// recorded (Update moves it), it takes the owner's render id and flag 80.
+// At once: its body loses its speed limits and it is attached to the slot.
 bool ReceptacleComponent::Insert(Entity* entity, const ape::Vec3& target, float glideTime, bool immediate)
 {
-    (void)entity; (void)target; (void)glideTime; (void)immediate;
+    for (int32_t i = 0; i < heldCount; ++i)
+        if (slots[i].held == entity)
+            return false;
+    if (!entity || !AcceptsDef(entity) || heldCount >= int32_t(slots.Count()))
+        return false;
+    for (ReceptacleSlotState& slot : slots) {
+        if (slot.held)
+            continue;
+        slot.held = entity;
+        if (!immediate) {
+            slot.glideTime = glideTime;
+            slot.field_70 = target;
+            slot.glideTimer = 0.0f;
+            slot.startPosition = entity->Position();
+            ape::QuatFromMatrix34(slot.startRotation, entity->transform);
+            MarkHeld(entity, true);
+            entity->SetRenderId(owner->GetRenderId());
+            entity->SetFlag80(true, -1);
+        } else {
+            MarkHeld(entity, true);
+            if (void* body = entity->GetRenderObject()) {
+                entity::RigidBodySetHalf19A(body, 0.0f);
+                RigidBodySetHalf19B(body, 0.0f);
+            }
+            entity::EntityChildLink link;
+            link.offset = slot.offset;
+            // NOTE: the console leaves w of the slot rotation undefined (0
+            // here, as in NextSlotPosition).
+            link.rotation = {slot.rotation.x, slot.rotation.y, slot.rotation.z, 0.0f};
+            link.partName = slot.part;
+            link.flags = 0;
+            link.child = entity;
+            link.parentBone = -1;
+            link.childBone = -1;
+            entity::EntityAttachChild(owner, link);
+        }
+        if (lockEntities)
+            entity->classBits |= 0x10000u;
+        ++heldCount;
+        return true;
+    }
     return false;
 }
 
-// TODO(0x002B99C0 ReceptacleComponent::Remove): frees the entity's slot,
-// sets both scripts to state 0x3E5C25CD, restores the saved mass and
-// detaches it from the owner.
+// Scripted entities in a slot carry state flag 28.
+void ReceptacleComponent::MarkHeld(Entity* entity, bool held)
+{
+    if (!entity || (entity->typeBits[0] & kTypeScripted) == 0)
+        return;
+    auto* scripted = static_cast<entity::ScriptedEntity*>(entity);
+    scripted->stateFlags = held ? (scripted->stateFlags | kStateHeld) : (scripted->stateFlags & ~kStateHeld);
+}
+
+// @func 0x002B99C0 ReceptacleComponent::Remove
+// Frees the entity's slot: its body gets its speed limits back, both
+// scripts hear of it, a rigid body gets its mass back and the owner lets go.
 bool ReceptacleComponent::Remove(Entity* entity)
 {
-    (void)entity;
+    for (int32_t i = 0; i < heldCount; ++i) {
+        ReceptacleSlotState& slot = slots[i];
+        if (!entity || slot.held != entity)
+            continue;
+        if (void* body = entity->GetRenderObject()) {
+            entity::RigidBodySetHalf19A(body, kNoLimit);
+            RigidBodySetHalf19B(body, kNoLimit);
+        }
+        slot.held = nullptr;
+        --heldCount;
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript()))
+            script->SetStateAndUpdate(kState_Removed);
+        if (owner) {
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(owner->GetAnimScript()))
+                script->SetStateAndUpdate(kState_Removed);
+        }
+        MarkHeld(entity, false);
+        if (entity->typeBits[0] & kTypeRigidBody)
+            RigidEntitySetMass(entity, slot.savedMass);
+        owner->DetachChild(entity);
+        return true;
+    }
     return false;
 }
 

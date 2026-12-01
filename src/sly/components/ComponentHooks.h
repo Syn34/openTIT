@@ -151,6 +151,11 @@ void RigidBodySetPositionAndRotation(void* body, const ape::Vec3& position, cons
 // 0x0057C408: advances the procedural animation of a render node by dt and
 // returns its transform (identity without one).
 void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out);
+// The hkHalf +0x19B of a rigid body (0x007EE08C; NOTE: see
+// entity::RigidBodySetHalf19A for its neighbour).
+void RigidBodySetHalf19B(void* body, float value);
+// Mass of a rigid body entity (type bit 5; 0x001FB1C8).
+void RigidEntitySetMass(entity::Entity* entity, float mass);
 // Clears the halfword +0x1FE of a rigid body (Havok field not identified).
 void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of

@@ -122,6 +122,10 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
     out = {};
     out.xAxis.x = out.yAxis.y = out.zAxis.z = 1.0f;
 }
+// TODO(0x007EE08C on +0x19B)
+void RigidBodySetHalf19B(void*, float) {}
+// TODO(0x001FB1C8 rigid body entity mass)
+void RigidEntitySetMass(entity::Entity*, float) {}
 // TODO(Havok rigid body +0x1FE)
 void RigidBodyClearHalf1FE(void*) {}
 // TODO(0x0057BE98 render node bounds byte +0x1C)
