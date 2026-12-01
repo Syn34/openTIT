@@ -39,6 +39,13 @@ struct LaunchAtAngleQuery {
 // the angle is vertical.
 bool LaunchAtAngle(const LaunchAtAngleQuery& query, ape::Vec3& direction, float& speed, ape::Vec3& aimPoint);
 
+// Direction `wanted` turned about the up axis so that its heading is at most
+// `maxAngle` radians (clamped to [0, pi]) from the heading of `reference`;
+// its pitch is kept. A zero angle takes the reference heading; degenerate
+// (zero or vertical) inputs fall back to the other direction, or (0, 0, 1)
+// when both are zero.
+ape::Vec3 ClampHeadingToward(float maxAngle, const ape::Vec3& reference, const ape::Vec3& wanted);
+
 // Distance fraction covered at time fraction t by a move that accelerates
 // during the first `ramp` of the time, cruises, and decelerates during the
 // last `ramp`.
