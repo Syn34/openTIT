@@ -1,6 +1,7 @@
 // openTIT - Audio front end.
 #include "sly/game/AudioSystem.h"
 #include "ape/xml/ApeXml.h"
+#include "sly/game/AudioTuning.h"
 #include "sly/game/SoundZones.h"
 
 #include <vector>
@@ -33,10 +34,11 @@ VoiceId g_musicVoice = 0;               // 0x010AFEA4
 SoundName* g_musicName = nullptr;       // 0x00F65B70
 SoundName* g_soundNames = nullptr;      // 0x00F65B7C
 
-// Tracked voices, sorted by key (0x010AFEF8).
+// Tracked voices (one per exclusivity group), sorted by key (0x010AFEF8).
 struct TrackedVoice {
     uint32_t key;
     VoiceId voice;
+    int32_t priority;
 };
 std::vector<TrackedVoice> g_trackedVoices;
 
@@ -287,6 +289,11 @@ void VoicePool::Resize(int capacity)
     m_order.clear();
 }
 
+bool VoicePool::Full() const
+{
+    return m_order.size() >= m_slots.size();
+}
+
 VoiceId VoicePool::Add(const Voice& voice)
 {
     for (size_t i = 0; i < m_slots.size(); ++i) {
@@ -428,15 +435,48 @@ void StopTrackedVoice(uint32_t key)
         StopVoice(id, true);
 }
 
-void TrackVoice(uint32_t key, VoiceId id)
+void TrackVoice(uint32_t key, VoiceId id, int32_t priority)
 {
     if (TrackedVoice* tracked = FindTracked(key)) {
         tracked->voice = id;
+        tracked->priority = priority;
         return;
     }
     auto it = std::lower_bound(g_trackedVoices.begin(), g_trackedVoices.end(), key,
                                [](const TrackedVoice& t, uint32_t k) { return t.key < k; });
-    g_trackedVoices.insert(it, TrackedVoice{key, id});
+    g_trackedVoices.insert(it, TrackedVoice{key, id, priority});
+}
+
+bool FindTrackedVoice(uint32_t key, VoiceId* id, int32_t* priority)
+{
+    const TrackedVoice* tracked = FindTracked(key);
+    *id = tracked ? tracked->voice : 0;
+    *priority = tracked ? tracked->priority : 0;
+    return tracked != nullptr;
+}
+
+void ForgetTrackedVoice(uint32_t key, VoiceId id)
+{
+    TrackedVoice* tracked = FindTracked(key);
+    if (tracked && tracked->voice == id)
+        g_trackedVoices.erase(g_trackedVoices.begin() + (tracked - g_trackedVoices.data()));
+}
+
+int JoinLeastBusyCounter(int groups)
+{
+    groups = std::clamp(groups, 1, kCounterCount);
+    int best = 0;
+    for (int i = 1; i < groups; ++i)
+        if (g_categoryCounters[i] < g_categoryCounters[best])
+            best = i;
+    ++g_categoryCounters[best];
+    return best;
+}
+
+void LeaveCounter(int index)
+{
+    if (index >= 0 && index < kCounterCount)
+        --g_categoryCounters[index];
 }
 
 void SetMusicVoice(VoiceId id, SoundName* name)
@@ -451,12 +491,12 @@ namespace {
 SoundName* g_pendingMusic = nullptr;    // 0x00F65B74
 bool g_pendingMusicFlagA = false;       // 0x010AFEA8
 bool g_pendingMusicFlagB = false;       // 0x010AFEA9
-bool g_musicLocked = false;             // 0x010B0998 NOTE: writer not identified
 } // namespace
 
+// The lock is the "Audio.Optimization.DisableMusic" tuning (0x010B0998).
 void SetMusicLocked(bool locked)
 {
-    g_musicLocked = locked;
+    g_audioDisableMusic.SetBool(locked);
 }
 
 // @func 0x00449E48 SetPendingMusic
@@ -464,7 +504,7 @@ void SetPendingMusic(SoundName* name, bool flagA, bool flagB)
 {
     if (!g_audioEnabled)
         return;
-    if (g_musicLocked) {
+    if (g_audioDisableMusic) {
         StopVoice(g_musicVoice, true);
         return;
     }
@@ -525,7 +565,6 @@ float g_mixBlendElapsed = 0.0f;                    // 0x010AFE8C
 AudioVolumeSettings g_volumeSettings;
 namespace {
 AudioBusVolumes g_busVolumes;                       // 0x00F8E5F4.. (library side), dirty mask 0x011D86D0
-uint32_t g_busUpdateShift = 0;                      // 0x010B0B20
 uint32_t g_audioFrame = 0;                          // 0x010B00DC
 
 // Bus groups of the final volume scaling (by bus bit).
@@ -554,7 +593,7 @@ void ApplyMix(float dt)
     AudioBusVolumes& out = g_busVolumes;
     std::lock_guard<std::mutex> guard(out.lock);
     const AudioVolumeSettings& volume = g_volumeSettings;
-    const uint32_t step = 1u << g_busUpdateShift;
+    const uint32_t step = 1u << (uint32_t(g_audioGroupVolumeLoadBalanceFactor.Get()) & 31u);
     for (uint32_t bus = g_audioFrame & (step - 1); bus < uint32_t(kMixParamCount); bus += step) {
         const uint32_t bit = 1u << bus;
         float level = g_mixCurrent[bus];
@@ -660,11 +699,6 @@ bool IsMixStateActive(const MixState* state)
 // Buses and request parameters
 // ---------------------------------------------------------------------------
 
-// TODO: AudioBus is an engine object (use count at +0xB2, virtual Release in
-// slot 10) reconstructed elsewhere; until then references are not counted.
-void BusAddRef(AudioBus* bus) { (void)bus; }
-void BusRelease(AudioBus* bus) { (void)bus; }
-
 // @func 0x00440AC4 SetRequestBusA
 void SetRequestBusA(SoundParams& params, AudioBus* bus)
 {
@@ -688,19 +722,17 @@ void SetRequestBusB(SoundParams& params, AudioBus* bus)
 // @func 0x00442FB8 CopySoundParams
 void CopySoundParams(SoundParams& dst, const SoundParams& src)
 {
-    dst.field_00 = src.field_00;
-    dst.field_04 = src.field_04;
-    dst.field_08 = src.field_08;
-    dst.field_20 = src.field_20;
+    for (int i = 0; i < 3; ++i) {
+        dst.position[i] = src.position[i];
+        dst.velocity[i] = src.velocity[i];
+    }
+    dst.volume = src.volume;
     dst.field_24 = src.field_24;
-    dst.field_28 = src.field_28;
-    dst.field_10 = src.field_10;
-    dst.field_30 = src.field_30;
-    dst.field_14 = src.field_14;
-    dst.field_34 = src.field_34;
-    dst.field_18 = src.field_18;
-    std::memcpy(dst.field_2C, src.field_2C, sizeof(dst.field_2C));
-    dst.field_38 = src.field_38;
+    dst.pitch = src.pitch;
+    std::memcpy(dst.registers, src.registers, sizeof(dst.registers));
+    dst.exclusiveGroup = src.exclusiveGroup;
+    dst.exclusivePriority = src.exclusivePriority;
+    dst.flags = src.flags;
     SetRequestBusA(dst, src.busA);
     SetRequestBusB(dst, src.busB);
 }

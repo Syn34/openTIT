@@ -799,10 +799,9 @@ void EnqueueSoundCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
         return;
 
     audio::SoundParams params;
-    const float volume = 1.0f;
-    std::memcpy(&params.field_20, &volume, sizeof(volume));
-    params.field_30 = m_exclusivityGroup;
-    params.field_34 = static_cast<uint32_t>(m_exclusivityPriority);
+    params.volume = 1.0f;
+    params.exclusiveGroup = m_exclusivityGroup;
+    params.exclusivePriority = static_cast<int32_t>(m_exclusivityPriority);
     queue.RequestImmediate(m_sound, &params);
     audio::SetRequestBusA(params, nullptr);
     audio::SetRequestBusB(params, nullptr);

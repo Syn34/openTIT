@@ -20,7 +20,7 @@ bool g_pauseAll = false;
 uint32_t g_pausedGroups = 0;
 bool g_systemPause = false;
 uint32_t g_appliedPauseMask = 0;
-bool g_pauseChanged = false;    // 0x00F65B88 NOTE: set by SetPauseAll, reader unknown
+bool g_pauseChanged = false;    // 0x00F65B88 set by SetPauseAll, cleared by the audio update
 
 // Bus volume fades: current, target and change per second (0x010AF09C,
 // 0x010AF0A8, 0x010AF0B4). NOTE: the start values (1.0) are assumed; the
@@ -83,7 +83,7 @@ void SetGlobalRegister(int reg, int8_t value)
 }
 
 // @func 0x0044C758 SetVoicePosition
-bool SetVoicePosition(VoiceId id, const float position[3], float volume, uint32_t field_90)
+bool SetVoicePosition(VoiceId id, const float position[3], float volume, float spread)
 {
     if (!AudioEnabled())
         return false;
@@ -97,10 +97,11 @@ bool SetVoicePosition(VoiceId id, const float position[3], float volume, uint32_
             voice->position[2] = position[2];
             voice->positionDirty = true;
         }
-        voice->positional = true;
-        voice->requestedVolume = volume;
-        voice->field_90 = field_90;
-        voice->volume = volume * voice->defVolume * voice->volumeScale;
+        VoiceMix& mix = voice->wanted;
+        mix.spreadOverride = true;
+        mix.requestedVolume = volume;
+        mix.spread = spread;
+        mix.volume = volume * mix.emitterVolume * mix.zoneVolume;
     }
     return true;
 }
@@ -124,6 +125,16 @@ void SetPauseAll(bool paused)
     g_pauseChanged = true;
     g_pauseAll = paused;
     ApplyPauseMask();
+}
+
+bool PauseJustChanged()
+{
+    return g_pauseChanged;
+}
+
+void ClearPauseChanged()
+{
+    g_pauseChanged = false;
 }
 
 // @func 0x0044BB3C IsPauseAll

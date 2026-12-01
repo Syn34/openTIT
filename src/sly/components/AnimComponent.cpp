@@ -1,5 +1,6 @@
 // openTIT - <Anim> component (type 2, vtable 0x00B1C880).
 #include "sly/components/AnimComponent.h"
+#include "sly/game/AudioVoices.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +111,7 @@ void AnimComponent::UpdateSounds()
 {
     for (uint32_t i = 0; i < soundCount; ++i) {
         audio::SoundParams params;
-        if (entity::GetVoiceParams(sounds[i].voice, params))
+        if (audio::UpdateVoiceParams(sounds[i].voice, &params))
             continue;
         audio::StopVoice(sounds[i].voice, true);
         --soundCount;

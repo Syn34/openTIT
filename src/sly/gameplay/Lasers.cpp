@@ -1,5 +1,6 @@
 // openTIT - Security lasers (0x00398E64-0x003A233C).
 #include "sly/gameplay/Lasers.h"
+#include "sly/game/AudioVoices.h"
 
 #include "agl/AglRenderTarget.h"
 #include "agl/AglDrawList.h"
@@ -302,10 +303,11 @@ void Laser::ApplyBeam()
     const ape::Vec3& scale = geometry->GetScale();
     if (scale.x != beamScale.x || scale.y != beamScale.y || scale.z != beamScale.z)
         geometry->SetScale(beamScale, false);
-    // NOTE: the console then reads the loop voice's request and clears its
-    // two bus pointers in the local copy only; nothing reaches the voice.
+    // The loop sound follows the beam.
     audio::SoundParams params;
-    entity::GetVoiceParams(voice, params);
+    std::copy(&beam.translation.x, &beam.translation.x + 3, params.position);
+    params.flags |= audio::kPlay_Positional;
+    audio::UpdateVoiceParams(voice, &params);
 }
 
 void Laser::UpdateBeam()
