@@ -5,6 +5,7 @@
 // puts the game camera back on top; each round end undoes that.
 #include "sly/gameplay/MinigameClasses.h"
 
+#include "ape/world/ApeBase.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeObj.h"
 #include "sly/camera/CameraModes.h"
@@ -14,6 +15,8 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudPopup.h"
 #include "sly/gameplay/Sequencer.h"
+
+#include <cstring>
 
 namespace sly {
 namespace gameplay {
@@ -212,6 +215,39 @@ void WhackPenguinMinigame::Slot24()
 
 // @func 0x0041F1F8 WhackPenguinMinigame::FrameCallback
 void WhackPenguinMinigame::FrameCallback(void*, void*) {}
+
+} // namespace gameplay
+} // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+// -- constructors ------------------------------------------------------------------
+
+// @func 0x0040773C PenguinPunchMinigame::PenguinPunchMinigame
+PenguinPunchMinigame::PenguinPunchMinigame(SlyGame* gameIn, const void* configWords, uint32_t scriptLibrary,
+                                           void* ownerIn)
+    : PenguinMinigame(gameIn, scriptLibrary, static_cast<const PenguinPunchConfig*>(configWords)->scriptName,
+                      ownerIn)
+{
+    std::memcpy(&config, configWords, sizeof(config));
+    standInStart = ape::world::kWorldIdentity;
+    // NOTE: the meaning of flags1C bit 10 is unknown.
+    flags1C |= 0x400u;
+}
+
+// @func 0x0041BB54 WhackPenguinMinigame::WhackPenguinMinigame
+WhackPenguinMinigame::WhackPenguinMinigame(SlyGame* gameIn, const void* configWords, uint32_t scriptLibrary,
+                                           void* ownerIn)
+    : PenguinMinigame(gameIn, scriptLibrary, static_cast<const WhackPenguinConfig*>(configWords)->scriptName,
+                      ownerIn)
+{
+    std::memcpy(&config, configWords, sizeof(config));
+    for (ape::Matrix34& transform : transforms)
+        transform = ape::world::kWorldIdentity;
+    // NOTE: the meaning of flags1C bit 14 is unknown.
+    flags1C |= 0x4000u;
+}
 
 } // namespace gameplay
 } // namespace sly

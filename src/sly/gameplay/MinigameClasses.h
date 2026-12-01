@@ -308,9 +308,28 @@ public:
     bool placePending = false;         // +0xF8 the stand-in still has to be placed
 };
 
-// Penguin punch (vtable 0x00B209A0, constructor 0x0040773C).
+// Configuration of the punch game (goal configuration words 0-12).
+struct PenguinPunchConfig {
+    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
+    uint32_t penguinPoint = 0;         // +0x04 XML 0xAE38532C (the penguins' point)
+    uint32_t field_08 = 0;             // +0x08 XML 0xBB68E539
+    uint32_t cameraName = 0;           // +0x0C
+    float cameraFov = 0.0f;            // +0x10 (-1: the camera's own)
+    float cameraBlend = 0.0f;          // +0x14
+    float field_18 = 0.0f;             // +0x18 XML 0x33BEF09B
+    float field_1C = 0.0f;             // +0x1C XML 0xFEC0361E
+    int32_t field_20 = 0;              // +0x20 XML 0x543CAC2D
+    int32_t field_24 = 0;              // +0x24 XML 0xF2813FD9
+    int32_t field_28 = 0;              // +0x28 XML 0x89EBE64D
+    int32_t lives = 3;                 // +0x2C XML 0x1B6E6190
+    uint32_t scriptName = 0;           // +0x30 director script
+};
+
+// Penguin punch (vtable 0x00B209A0, constructor 0x0040773C, 0xF4 bytes).
 class PenguinPunchMinigame : public PenguinMinigame {
 public:
+    // 0x0040773C. `config` is the goal's configuration (MinigameConfig words).
+    PenguinPunchMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinPunchMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
@@ -323,10 +342,23 @@ public:
     void Slot24() override;   // 0x0040AA70
     // Callback list entry removed by slot 24 (0x0040AB94, empty).
     static void FrameCallback(void* owner, void* context);
-    ape::ApeTArray<void*> field_64;    // +0x64
+    PenguinPunchConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
+    bool goalFailed = false;           // +0x5C bit 31
+    bool field_5D = false;             // +0x5D
+    float field_60 = 0.0f;             // +0x60
+    ape::ApeTArray<void*> field_64;    // +0x64 penguin records
+    ape::Matrix34 standInStart{};      // +0x80
+    uint32_t field_C0 = 0;             // +0xC0
+    uint32_t field_C4 = 0;             // +0xC4
+    uint32_t field_C8 = 0;             // +0xC8
+    float field_D0 = 2.0f;             // +0xD0
+    uint32_t field_D4 = 0;             // +0xD4
+    uint32_t field_D8 = 0;             // +0xD8
     entity::Entity* standIn = nullptr; // +0xDC the player, or the montage's copy of it
     uint8_t flags[4] = {};             // +0xE4 [3]: progress milestone (cleared by slot 23)
+    bool field_E8 = false;             // +0xE8
     hud::HudObject* lifePopup = nullptr;   // +0xEC
+    bool field_F1 = false;             // +0xF1
 };
 
 // Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244): owns two
@@ -384,9 +416,25 @@ public:
     uint8_t roundFlag = 0;             // +0x1B0
 };
 
-// Whack-a-penguin (vtable 0x00B20B98, constructor 0x0041BB54).
+// Configuration of the whack-a-penguin game (goal configuration words
+// 0-16; names from the goal's attribute table where known).
+struct WhackPenguinConfig {
+    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
+    uint32_t words1to5[5] = {};        // +0x04 XML 0x60DE0653, 0x987C585E, 0x9AE17203, 0x7D754C8B, 0x12380FB5
+    uint32_t cameraName = 0;           // +0x18
+    float cameraFov = 0.0f;            // +0x1C (-1: the camera's own)
+    float cameraBlend = 0.0f;          // +0x20
+    float floats9to12[4] = {};         // +0x24
+    int32_t ints13to14[2] = {};        // +0x34
+    int32_t lives = 3;                 // +0x3C XML 0x1B6E6190
+    uint32_t scriptName = 0;           // +0x40 director script (not read from the XML)
+};
+
+// Whack-a-penguin (vtable 0x00B20B98, constructor 0x0041BB54, 0x1F8 bytes).
 class WhackPenguinMinigame : public PenguinMinigame {
 public:
+    // 0x0041BB54. `config` is the goal's configuration (MinigameConfig words).
+    WhackPenguinMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~WhackPenguinMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
@@ -398,9 +446,27 @@ public:
     void Slot23() override;   // 0x0041EF90
     void Slot24() override;   // 0x0041F0C0
     static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty
+    WhackPenguinConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
+    entity::Entity* field_5C = nullptr;   // +0x5C
+    bool goalFailed = false;           // +0x60 bit 31
+    bool field_61 = false;             // +0x61
+    float field_64 = 0.0f;             // +0x64
     ape::ApeTArray<void*> field_68;    // +0x68
+    // +0x80..+0x1BC: five transforms (identity at start). NOTE: meanings unknown.
+    ape::Matrix34 transforms[5];
+    uint32_t field_1C0 = 0;            // +0x1C0
+    uint32_t field_1C4 = 0;            // +0x1C4
+    uint32_t field_1CC = 0;            // +0x1CC
+    uint32_t field_1D0 = 0;            // +0x1D0
     entity::Entity* standIn = nullptr; // +0x1D4
+    bool field_1D8 = false;            // +0x1D8
+    int32_t field_1DC = -1;            // +0x1DC
     uint8_t flags[4] = {};             // +0x1E0 [3]: cleared by slot 23
+    bool field_1E4 = false;            // +0x1E4
+    uint32_t field_1E8 = 0;            // +0x1E8
+    bool field_1EC = false;            // +0x1EC
+    uint32_t field_1F0 = 0;            // +0x1F0
+    bool field_1F4 = false;            // +0x1F4
 };
 
 } // namespace gameplay
