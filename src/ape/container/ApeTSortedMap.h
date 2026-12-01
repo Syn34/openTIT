@@ -96,6 +96,8 @@ public:
     void Insert(uint32_t key, const V& value);
 
     Pair* Data() { return static_cast<Pair*>(m_data); }
+    // Sorts now if entries were added since the last lookup.
+    void Sort() { SortIfDirty(); }
     void SetCompare(CompareFn compare) { m_compare = compare; }
 
 private:

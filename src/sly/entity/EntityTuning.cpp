@@ -1,5 +1,6 @@
 // openTIT - Tuning variables and lookup tables of the entity module.
 #include "sly/entity/EntityTuning.h"
+#include "sly/entity/SpawnDefs.h"
 
 namespace sly {
 namespace entity {
@@ -21,22 +22,19 @@ ape::TuningBool g_aiSetUpdateEnabledTest("AI.SetUpdateEnabledTest", true);
 ape::TuningInt g_entityDamageableQueue("Entity.Damageable.Queue", 1);
 ape::TuningFloat g_entityProjectileOrientDampening("Entity.Projectile.OrientDampening", 10.0f);
 
-namespace {
-
-// Three small key tables (0x0103214C, 0x01032164, 0x0103217C), each created
-// with room for 16 entries and its own comparator on the console.
-ape::ApeTSortedMap<void*> s_entityTableA(16);
-ape::ApeTSortedMap<void*> s_entityTableB(16);
-ape::ApeTSortedMap<EntityKeyPair*> s_entityKeyPairs(16);
-
-} // namespace
+// The three tables of the "Spawn" section (0x0103214C, 0x01032164,
+// 0x0103217C; SpawnDefs.cpp), each created with room for 16 entries and its
+// own comparator on the console.
+ape::ApeTSortedMap<SpawnGroup*> g_spawnGroups(16);
+ape::ApeTSortedMap<SpawnVolumeDef*> g_spawnVolumes(16);
+ape::ApeTSortedMap<EntityKeyPair*> g_entityKeyPairs(16);
 
 // @func 0x000F816C LookupEntityKeyPair
 void LookupEntityKeyPair(uint32_t key, uint32_t& first, uint32_t& second)
 {
     if (key == 0)
         return;
-    if (EntityKeyPair* pair = *s_entityKeyPairs.Find(key)) {
+    if (EntityKeyPair* pair = *g_entityKeyPairs.Find(key)) {
         first = pair->first;
         second = pair->second;
     }

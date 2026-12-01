@@ -21,9 +21,11 @@ struct EntityKeyPair {
     uint32_t first;
     uint32_t second;
 };
+extern ape::ApeTSortedMap<EntityKeyPair*> g_entityKeyPairs;
 // Copies the pair registered under `key`, if any (0x000F816C).
 void LookupEntityKeyPair(uint32_t key, uint32_t& first, uint32_t& second);
-// Hash the module hands to the asset loader (0x000F815C). NOTE: meaning unknown.
+// Name of the default spawn volume (0x000F815C): the item drop code spawns
+// with it when it has no spawner entity.
 uint32_t EntityModuleTag();
 
 } // namespace entity
