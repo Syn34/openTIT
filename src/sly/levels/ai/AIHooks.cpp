@@ -13,6 +13,7 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/entity/PropEntities.h"
+#include "sly/objects/Vehicle.h"
 
 namespace sly {
 namespace levels {
@@ -22,6 +23,7 @@ const char* PropString(const PropertyBlock*, AIProp) { return nullptr; }
 uint32_t PropHash(const PropertyBlock*, AIProp) { return 0; }
 bool PropBool(const PropertyBlock*, AIProp) { return false; }
 float PropFloat(const PropertyBlock*, AIProp) { return 0.0f; }
+ape::Vec3 PropVec3(const PropertyBlock*, AIProp) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
 
 const PropertyBlock* FindSettingObject(uint32_t) { return nullptr; }
 ape::world::ApeSplineInstance* FindLevelSplineInstance(uint32_t) { return nullptr; }
@@ -140,6 +142,12 @@ void Component24Reset(EntityComponent*) {}
 void BodyClearRequestBit31(EntityComponent*) {}
 
 bool CharacterPlayClip(EntityComponent*, uint32_t) { return false; }
+void CharacterResetClipLoops(EntityComponent*) {}
+void VehicleSetEnabled(Entity* vehicle, bool enabled)
+{
+    if (vehicle && vehicle->HasTypeBit(74))
+        static_cast<objects::VehicleEntity*>(vehicle)->SetEnabled(enabled);
+}
 bool CharacterClipFinished(EntityComponent*) { return false; }
 float CharacterLayerSpeed(EntityComponent*, uint32_t) { return 1.0f; }
 bool CharacterHasClip(EntityComponent*, uint32_t) { return false; }

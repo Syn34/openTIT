@@ -450,13 +450,26 @@ public:
     // line of sight); the sentry then turns to state 4 and alerts its
     // receiver (0x0003C208).
     void UpdateTargetInfo(float dt) override;
+    // Slot 12: alarms and hits alert the sentry (state 4), noises within
+    // the audio alert cylinder make it investigate (state 3), switches for
+    // vision (field_13E) and noise escalation (field_13D), and the "player
+    // caught" message 0x9A986484 takes the player's control away (0x0003C990).
+    void OnMessage(const entity::EntityMessage& msg) override;
+    // Slot 53 (0x0003D0D8).
+    void ChooseState() override;
+    // Slots 56/57 (0x0003D350 / 0x0003D7C8). States: 0 idle, 1 walking to a
+    // proxy point, 2 keeping formation with the alert receiver, 3
+    // investigating a noise, 4 alerted, 5 after the alert.
+    void EnterState() override;
+    void UpdateState(float dt) override;
 
     Entity* alertReceiver = nullptr;  // +0x138 told when the sentry is hit
     uint8_t settled = 0;              // +0x13C
     uint8_t field_13D = 0;            // +0x13D
     uint8_t field_13E = 1;            // +0x13E
     uint32_t idleClip = 0;            // +0x140
-    uint32_t field_144 = 0;           // +0x144
+    uint32_t field_144 = 0;           // +0x144 clip played while moving
+    ape::Vec3 noisePosition{};        // +0xF0 (controller block) where the last noise came from
 };
 // The variant is Grizz's ice cave sentry ("Entity.BismarqueIceCave.*"
 // tuning): between actions it either plays an impatient animation facing its

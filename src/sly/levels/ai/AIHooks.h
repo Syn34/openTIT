@@ -206,6 +206,7 @@ const char* PropString(const PropertyBlock* block, AIProp prop);
 uint32_t PropHash(const PropertyBlock* block, AIProp prop);   // enum properties store the hash
 bool PropBool(const PropertyBlock* block, AIProp prop);
 float PropFloat(const PropertyBlock* block, AIProp prop);
+ape::Vec3 PropVec3(const PropertyBlock* block, AIProp prop);
 
 // Hashes of the enum values used above.
 constexpr uint32_t kPathType_PingPong = 0x152D006Au;
@@ -363,6 +364,10 @@ bool AttackerComponentFlag(Entity* attacker, bool* hasComponent);
 bool CharacterPlayClip(EntityComponent* character, uint32_t clipHash);
 // 0x00276AD8: playback speed of animation layer `layer`.
 float CharacterLayerSpeed(EntityComponent* character, uint32_t layer);
+// 0x002988EC(component, 0): restarts the loop count of the current clip.
+void CharacterResetClipLoops(EntityComponent* character);
+// Entity virtual slot 99 of vehicles (type bit 74, VehicleEntity::SetEnabled).
+void VehicleSetEnabled(Entity* vehicle, bool enabled);
 // 0x0029879C(component, 0, 1): true when the current clip is done.
 bool CharacterClipFinished(EntityComponent* character);
 // 0x00298948 (layer 0): playback position of the current clip, 0..1.
