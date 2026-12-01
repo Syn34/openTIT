@@ -82,7 +82,5 @@ bool LoadingScreenThreadRunning();
 // The physics memory system collects its free blocks (Havok
 // hkMemorySystem::getInstance() 0x007D3B80, virtual slot 16).
 void PhysicsMemoryGarbageCollect();
-// The sun animation of the player's special state (0x0042A8B0).
-void UpdateSunAnimation(float dt);
 
 } // namespace sly

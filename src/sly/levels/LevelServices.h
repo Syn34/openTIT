@@ -467,11 +467,18 @@ struct SunLightCascade {
     float splitEnd = 0.0f;     // +0x08
     float depthMin = 0.0f;     // +0x14
     float depthMax = 0.0f;     // +0x18
+    float field_600 = 0.0f;    // +0x600 NOTE: set to 1 with the default splits
 };
 struct SunLightSettings {
+    enum : uint8_t { kFlag_Dirty = 0x20 };   // +0x60 bit 5: settings changed
     SunLightCascade* cascade[2] = {};   // +0x04, +0x08
     ape::Vec3 direction{};              // +0x20
+    float color[4] = {};                // +0x30 NOTE: engine default 0.5/0.5/0.5/1
+    float field_40 = 0.0f;              // +0x40
+    float intensity = 0.0f;             // +0x44
+    float field_58 = 0.0f;              // +0x58
     int32_t mode = 0;                   // +0x5C shadow mode (0 or 1)
+    uint8_t flags = 0;                  // +0x60
     float value100 = 0.0f;              // +0x100 NOTE: meaning unknown
     float value108 = 0.0f;              // +0x108 NOTE: meaning unknown
     float value10C = 0.0f;              // +0x10C NOTE: meaning unknown
@@ -480,6 +487,8 @@ struct SunLightSettings {
 SunLightSettings* GetSunLightSettings();
 // Virtual slot 6 of the settings object: the shadow range.
 void SunLightSetRange(SunLightSettings& light, float range);
+// The range of the light (slot 7).
+float SunLightRange(const SunLightSettings& light);
 // 0x0042A740: puts back the values saved when the level started.
 void SunLightRestoreDefaults();
 
