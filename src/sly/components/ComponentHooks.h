@@ -13,7 +13,7 @@ namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
 namespace sly { namespace anim { class AnimController; } }
 namespace sly { class GameEventListener; }
-namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; }
+namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; }
 
 namespace sly {
 namespace components {
@@ -174,6 +174,20 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics);
 // constants for modes 4 and 5, the wall climb component's normal in mode
 // 6, else the vector +0x1B0).
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics);
+
+// -- binocucom -------------------------------------------------------------------------
+// Radar component (type 0x18, not ported): byte +0x922 bit 6, NOTE: read as
+// "refresh the targets".
+void RadarRequestRefresh(entity::EntityComponent* radar);
+// The binocucom's subtitle text object (GUI type 100): counted hold of its
+// reveal (+0x10C).
+void SubtitleTextHold(ape::ApeGuiObject* text, bool hold);
+// A world object as the reference anim scripts bind their object variables
+// to (null until the two object models meet).
+ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj* object);
+// Queues a draw of `object` on the game world's render call buffer
+// (0x00564FF8 on game world +0x1285E8 +8, draw function 0x005A1524).
+void QueueObjectDraw(ape::world::ApeObj* object);
 
 } // namespace components
 } // namespace sly

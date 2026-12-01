@@ -142,5 +142,13 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent*) { return {0.0f
 // TODO(0x0026A42C)
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
 
+// TODO(radar component 0x18, byte +0x922)
+void RadarRequestRefresh(entity::EntityComponent*) {}
+// TODO(GUI type 100 +0x10C)
+void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
+ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+// TODO(0x00564FF8 / 0x005A1524 render call buffer)
+void QueueObjectDraw(ape::world::ApeObj*) {}
+
 } // namespace components
 } // namespace sly
