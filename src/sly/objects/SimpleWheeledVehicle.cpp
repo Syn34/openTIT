@@ -13,6 +13,7 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/entity/PhysicsHooks.h"
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/objects/VehicleTuning.h"
@@ -58,6 +59,9 @@ uint32_t MotionEndState(uint32_t state)
     default: return 0;
     }
 }
+
+// Script state of a hit that did not destroy the vehicle.
+constexpr uint32_t kScript_HitReaction = 0x707A34ABu;
 
 // Controllers built by code.
 constexpr uint32_t kControlType_VehiclePad = 0x09;
@@ -690,6 +694,62 @@ void SimpleWheeledVehicle::OnContact(const void* event)
         wallNormal.y += normal.y;
         wallNormal.z += normal.z;
     }
+}
+
+// @func 0x0024C530 SimpleWheeledVehicle::SetTransform
+void SimpleWheeledVehicle::SetTransform(const ape::Matrix34& m)
+{
+    transform = m;
+    if (entity::PhysicsWorldExists() && body) {
+        BodySetTransform(body, m);
+        chassis = transform;
+    }
+}
+
+// @func 0x0024D8A0 SimpleWheeledVehicle::SetVelocity
+void SimpleWheeledVehicle::SetVelocity(const ape::Vec3& v)
+{
+    velocity = {v.x, v.y, v.z, 0.0f};
+    field_4A0 = velocity;
+    if (body && BodyInWorld(body))
+        BodySetLinearVelocity(body, field_4A0);
+}
+
+// @func 0x0075DBB4 SimpleWheeledVehicle::GetRenderObject
+ape::world::ApeObj* SimpleWheeledVehicle::GetRenderObject() { return reinterpret_cast<ape::world::ApeObj*>(body); }
+
+// @func 0x0075DB90 SimpleWheeledVehicle::GetCenterOfMass
+ape::Vec3 SimpleWheeledVehicle::GetCenterOfMass() { return transform.translation; }
+
+// @func 0x0024DA10 SimpleWheeledVehicle::OnHitReaction
+void SimpleWheeledVehicle::OnHitReaction()
+{
+    const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+    field_1AC = 0.0f;
+    field_1B0 = 0.0f;
+    SetVelocity(zero);
+    SetAngularVelocity(zero);
+    field_1B4[0] = 0.0f;
+    velocity = zero;
+    field_4A0 = zero;
+    impulse = zero;
+    driveMode = kDrive_Idle;
+    turbo = false;
+    // The hit pushes the vehicle along the definition's direction (in the
+    // vehicle's frame), scaled by its mass.
+    const ape::Vec3& push = WheeledDef()->settings.field_3E0;
+    if (push.x != 0.0f || push.y != 0.0f || push.z != 0.0f) {
+        const ape::Matrix34& m = transform;
+        const ape::Vec3 dir{m.xAxis.x * push.x + m.yAxis.x * push.y + m.zAxis.x * push.z,
+                            m.xAxis.y * push.x + m.yAxis.y * push.y + m.zAxis.y * push.z,
+                            m.xAxis.z * push.x + m.yAxis.z * push.y + m.zAxis.z * push.z, 0.0f};
+        const float mass = GetMass();
+        const ape::Vec3 point = GetCenterOfMass();
+        ApplyPointImpulse({dir.x * mass, dir.y * mass, dir.z * mass, 0.0f}, point);
+    }
+    spawnDelay = 0.5f;
+    if (animScript)
+        animScript->SetStateAndUpdate(kScript_HitReaction);
 }
 
 } // namespace objects

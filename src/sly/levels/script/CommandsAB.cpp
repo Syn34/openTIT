@@ -486,7 +486,7 @@ void SeqArcQteCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 // ---------------------------------------------------------------------------
 // Hash 0x58A0F34C (#238, name unknown): button QTE over a list of actors in the
 // sequence. NOTE: the console parses the <0x286A440C> actor records but the
-// sequence command it builds (0x0043554C) only receives the scalar fields.
+// sequence command it builds (0x0043554C) copies them.
 
 namespace {
 constexpr uint32_t kTagQteActor = 0x286A440Cu;         // NOTE: element name unknown
@@ -562,7 +562,13 @@ ApeAnimScriptCommand* SeqActorQteCommand::Create(XmlElement* element) const
 // @func 0x000A3434 SeqActorQteCommand::Execute
 void SeqActorQteCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    SequenceAddActorQte(m_player, m_button, m_value28, m_value2C, m_value30, m_value34);
+    std::vector<SequenceQteActor> actors(m_actors.size());
+    for (size_t i = 0; i < m_actors.size(); ++i) {
+        actors[i].entity = m_actors[i].entity;
+        actors[i].clip = m_actors[i].hash08;
+        actors[i].restClip = m_actors[i].hash0C;
+    }
+    SequenceAddActorQte(m_player, m_button, m_value28, m_value2C, m_value30, m_value34, actors.data(), actors.size());
 }
 
 // ---------------------------------------------------------------------------

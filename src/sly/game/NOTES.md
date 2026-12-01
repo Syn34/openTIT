@@ -329,3 +329,23 @@
   SettingName/Alt1/Alt2 0x010AB328/340/358. `Spawner::RandomSpawnPoint` 0x00451E80 = random point in
   the spawn field object's local bounds (ApeObj +0xD0 -> +0x10/+0x20), flattened with
   UseSpawnFieldCenterPlane, transformed by the object matrix (+0x50).
+
+## agent2: app tick (pass 8)
+* `AppTick.cpp`: AppTick 0x0045B858 (viewports on output resize, system notice popup over the
+  game (`SystemOverlay` 0x010BA024.., `GuiPopupState`), frame clock start, input, pad
+  disconnect pause (system flag 0x100), game update (dt 0 while suspended), GUI and audio
+  updates, engine update, audio/movie pause on suspension), SlyGame::HeldFrameObject
+  0x00458D6C. `UpdateAudio` is now called every frame. Not ported: the frame submission
+  0x0045A9B8 (`SubmitFrame` stub), the GUI movie pause 0x004D2284 (Bink), the frame ring's
+  draw list begin/end, SlyGame::Update 0x00469D98 (calls UpdateHud) and OnMessage 0x00491710
+  (calls DispatchGameMessages).
+* `ape::BeginClockFrame` 0x005DB6B8 takes the measured frame time from 0x010C5A64
+  (`g_measuredFrameTime`, writer unknown).
+* Spawner::SpawnOne 0x00452058 is still open (Ghidra gives nothing; ~1200 instructions).
+## agent3, eighth pass (goals)
+* GoalQteGame: configuration parser (0x0033A520) and constructor (0x00339BB0). Events, animation
+  sets ("iD"), COMBO script states, prompt levels, button info, Controllable and General. The
+  EVENT type name is read from "iD" like the console. 0x0033B9F8 (bad instruction data) is TODO.
+* GoalSpawnerHunt: SetStatus (0x00338ABC), CollectMarkers (0x00338950), PlaceSpawned
+  (0x00337690; neighbour table 0x00F64C48, game random), TypeId. HandleMessage 0x00336AE8 and
+  Update 0x003379A0 are TODO (camera/HUD calls).

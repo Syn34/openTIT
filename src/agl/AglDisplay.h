@@ -15,6 +15,8 @@ namespace agl {
 struct AglDisplaySettings {
     uint16_t width = 1280;                  // 0x010C5A24
     uint16_t height = 720;                  // 0x010C5A26
+    uint16_t originX = 0;                   // 0x010C5A28 viewport origin of the output
+    uint16_t originY = 0;                   // 0x010C5A2A
     float aspect = 16.0f / 9.0f;            // 0x010C5A30
     bool widescreen = true;                 // 0x010C5A41: 16:9 output (else 4:3)
     bool stereoOutput = false;              // 0x010C5A42: frame packed 3D output active

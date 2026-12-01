@@ -2,6 +2,8 @@
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
+
+#include <vector>
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/gameplay/SequenceCommands3.h"
 #include "sly/game/SlyGame.h"
@@ -244,16 +246,27 @@ void SequenceAddMessageBox(const char* name, const float scale[2], const float o
 void SequenceAddScreenTint(float duration, const ape::xml::Color8& start, const ape::xml::Color8& end, ape::ApeAnimScriptInstance* instance, bool flag, bool wait) { (void)duration; (void)start; (void)end; (void)instance; (void)flag; (void)wait; }
 void SequenceAddWaitForButton(float waitTime, int32_t playerNum, uint32_t button, uint32_t hash, uint32_t failEvent) { (void)waitTime; (void)playerNum; (void)button; (void)hash; (void)failEvent; }
 void SequenceAddTransitionPrompt(int32_t playerNum) { (void)playerNum; }
-void SequenceAddArcQte(float value, float arcAngle, float lookTime, int32_t playerNum) { (void)value; (void)arcAngle; (void)lookTime; (void)playerNum; }
+void SequenceAddArcQte(float value, float arcAngle, float lookTime, int32_t playerNum)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqArcQteCommand(value, arcAngle, lookTime, playerNum));
+}
 void SequenceAddParisChaseQte(uint32_t hash, bool flag10, bool flag11) { (void)hash; (void)flag10; (void)flag11; }
 void SequenceAddSpawnEntity(void* def, const char* entityName, WorldObject* point, uint32_t hash60, uint32_t part,
                             const ape::Vec3& offsetPos, const ape::Vec3& offsetRot, const bool flags[6])
 {
     (void)def; (void)entityName; (void)point; (void)hash60; (void)part; (void)offsetPos; (void)offsetRot; (void)flags;
 }
-void SequenceAddActorQte(int32_t player, uint32_t button, float value28, float value2C, float value30, float value34)
+void SequenceAddActorQte(int32_t player, uint32_t button, float value28, float value2C, float value30, float value34,
+                         const SequenceQteActor* actors, size_t actorCount)
 {
-    (void)player; (void)button; (void)value28; (void)value2C; (void)value30; (void)value34;
+    std::vector<gameplay::SeqActorQteCommand::Actor> list(actorCount);
+    for (size_t i = 0; i < actorCount; ++i) {
+        list[i].entityName = actors[i].entity;
+        list[i].clip = actors[i].clip;
+        list[i].restClip = actors[i].restClip;
+    }
+    gameplay::AddSequenceCommand(new gameplay::SeqActorQteCommand(value28, value2C, value30, value34, player, button,
+                                                                  list.data(), list.size()));
 }
 void SequenceAddEnableScriptedEntities(bool enabled) { (void)enabled; }
 void SequenceAddMinigameControl(const bool flags[6]) { (void)flags; }

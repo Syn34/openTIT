@@ -146,3 +146,19 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   VehicleHooks.h), the targeting gadget (0x0029F5D8-0x0029F760, script stubs
   GadgetSetActiveDuration/RefreshDuration), the class at 0x002A6000-0x002ACAB8 (global
   0x00F64A58).
+
+## agent3, eighth pass
+* `TargetingComponent::Update` (0x00271530): simple mode (players), raycast mode (the nearest
+  blocking hit along the aim ray, `TargetList::UpdateFromRayHit` 0x002708E8) and the default box
+  query (`TargetList::UpdateFromQuery` 0x002704C0; EntityComp.Targeting.Mode bit 0 = pending
+  entities only, bit 1 = phantoms too). `physics::QueryAabbEntities` gained `includePhantoms`.
+* `FxComponent::ApplyMode` (0x00275110): powers wear the effect geometry (bone map handed to the
+  animation controller, `AnimController::boneMap`), run their script and three delayed copies;
+  glow and mode 8 use the motion trail effect; slow time sets the world speed, the owner's own
+  speed (entity +0xD4 is the time scale, named cullDistance), the audio ramp, the bloom noise pulse
+  and the slow-time trails (`game::PlaySlowTimeTrails`, TODO 0x002F429C). The glow record
+  (+0x88) is now separate from the five power effects.
+* ControlPlayerComponent::SetInputEnabled (0x0027C98C, byte +0x58).
+* Radar component (type 0x18, ctor 0x0025AAE0, methods 0x00299F74-0x0029FA28) is the waypoint /
+  objective radar (navigation path lines, HUD markers, job triggers); not ported (many hooks).
+* Wheelchair constructor 0x00254CA0 ends in a keyframed Havok sphere body (bad instruction data).

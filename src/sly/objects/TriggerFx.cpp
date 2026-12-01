@@ -5,6 +5,11 @@
 #include "sly/levels/script/ScriptCommand.h"
 #include "sly/objects/TriggerTuning.h"
 #include "sly/objects/TriggerTypes.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMath.h"
+#include "sly/components/ComponentDescs.h"
+#include "sly/components/FxComponent.h"
+#include "sly/game/SlyGame.h"
 
 #include <algorithm>
 
@@ -188,6 +193,134 @@ FxTrigger::~FxTrigger()
 {
     if (m_script)
         ScriptInstanceSetPaused(m_script, true);
+}
+
+namespace {
+// Script variables / states of the lifetime script. NOTE: names unknown.
+constexpr uint32_t kScriptVarLeaving = 0x1ABD6576;
+constexpr uint32_t kScriptVarPlayer = 0xA212C671;     // 1 / 2 for the two players, 0 otherwise
+constexpr uint32_t kScriptVarOccupants = 0x1BE4F82D;
+constexpr uint32_t kScriptStateStarted = 0x04B6FB5B;
+constexpr uint32_t kScriptStateFirstEnter = 0xD126CD47;
+constexpr uint32_t kScriptStateEnter = 0xDC175839;
+constexpr uint32_t kScriptStateFirstExit = 0x0F0164AF;
+constexpr uint32_t kScriptStateExit = 0x8B3AB37D;
+constexpr uint32_t kScriptStateRepeatEmpty = 0x17728358;
+constexpr uint32_t kScriptStateRepeatOccupied = 0xAA57AB14;
+// Entity flag bit 18: the entity can be decloaked by FX triggers. NOTE: name from use.
+constexpr uint32_t kEntFlag_Decloakable = 0x40000;
+
+int32_t PlayerNumber(const Entity* entity)
+{
+    if (!g_game || !g_game->pausedEntities[1])
+        return 0;
+    // NOTE: the two words at game +0x1280F0 serve as the players' characters.
+    if (entity == g_game->pausedEntities[0])
+        return 1;
+    if (entity == g_game->pausedEntities[1])
+        return 2;
+    return 0;
+}
+} // namespace
+
+bool FxTrigger::MessageAlreadyShown() const
+{
+    if (m_params.flags & kFxOpt_ShowOnce)
+        return true;
+    return m_params.message != 0 && TextDisplayHasSeen(m_params.message);
+}
+
+// @func 0x0021F4E8 FxTrigger::BeginEffect
+void FxTrigger::BeginEffect(Entity* entity)
+{
+    if (m_params.message != 0)
+        TextDisplayMarkSeen(m_params.message);
+    if (m_script) {
+        if (ScriptGetEntityVar(m_script, kScriptVarLeaving) == entity)
+            ScriptSetEntityVar(m_script, kScriptVarLeaving, nullptr);
+        ScriptSetEntityVar(m_script, kScriptVarStaying, entity);
+        ScriptSetIntVar(m_script, kScriptVarPlayer, PlayerNumber(entity));
+        ScriptSetIntVar(m_script, kScriptVarOccupants, OccupantCount());
+        if (!m_messageShown)
+            ScriptSetState(m_script, kScriptStateFirstEnter);
+        ScriptSetState(m_script, kScriptStateEnter);
+    }
+    m_repeatTimer = ape::RandomRange(m_params.delayMin, m_params.delayMax, ape::g_gameRandom);
+    // Cloaked entities are uncloaked (FX mode 1 -> 2).
+    if ((m_params.flags & kFxOpt_Decloak) && entity && (entity->flags & kEntFlag_Decloakable)) {
+        for (entity::EntityComponent* c = entity->GetComponent(components::kCompDesc_FX); c;
+             c = entity->GetComponent(components::kCompDesc_FX, c)) {
+            auto* fx = static_cast<components::FxComponent*>(c);
+            if (fx->CurrentMode() == components::FxComponent::kMode_Cloak)
+                fx->SetMode(components::FxComponent::kMode_Electricity);
+        }
+    }
+    m_messageShown = true;
+}
+
+// @func 0x0021FB38 FxTrigger::EndEffect
+void FxTrigger::EndEffect(Entity* entity)
+{
+    if (m_script) {
+        if (ScriptGetEntityVar(m_script, kScriptVarStaying) == entity)
+            ScriptSetEntityVar(m_script, kScriptVarStaying, nullptr);
+        ScriptSetEntityVar(m_script, kScriptVarLeaving, entity);
+        ScriptSetIntVar(m_script, kScriptVarPlayer, PlayerNumber(entity));
+        ScriptSetIntVar(m_script, kScriptVarOccupants, OccupantCount());
+        if (!m_messageSeen)
+            ScriptSetState(m_script, kScriptStateFirstExit);
+        ScriptSetState(m_script, kScriptStateExit);
+    }
+    m_messageSeen = true;
+    m_repeatTimer = ape::RandomRange(m_params.delay2Min, m_params.delay2Max, ape::g_gameRandom);
+}
+
+// @func 0x0021F240 FxTrigger::Update
+bool FxTrigger::Update(float dt)
+{
+    if (m_scriptRunning) {
+        if (m_script) {
+            if (m_hasTexts && Volume())
+                ScriptApplyNamedPlacement(m_script, ape::HashNameNoCase(GetDebugName()));
+            ScriptSetState(m_script, kScriptStateStarted);
+        }
+        m_scriptRunning = false;
+    }
+    if (IsEnabled() && m_repeatTimer > 0.0f) {
+        m_repeatTimer -= dt;
+        if (m_repeatTimer <= 0.0f) {
+            m_repeatTimer = 0.0f;
+            const bool empty = OccupantCount() == 0;
+            if (m_script)
+                ScriptSetState(m_script, empty ? kScriptStateRepeatEmpty : kScriptStateRepeatOccupied);
+            m_repeatTimer = empty ? ape::RandomRange(m_params.delay2Min, m_params.delay2Max, ape::g_gameRandom)
+                                  : ape::RandomRange(m_params.delayMin, m_params.delayMax, ape::g_gameRandom);
+        }
+    }
+    return TriggerBase::Update(dt);
+}
+
+// @func 0x0021F9E8 FxTrigger::OnEnter
+void FxTrigger::OnEnter(Entity* entity)
+{
+    if (m_params.flags & kFxOpt_AskEntity) {
+        // NOTE: the console hands the trigger to the entity's slot 56.
+        const bool accepted = entity->Slot56() != 0;
+        if (((m_params.flags & kFxOpt_ShowOnce) && m_messageShown) || !accepted)
+            return;
+    }
+    TriggerBase::OnEnter(entity);
+    if (MessageAlreadyShown() && m_messageShown)
+        return;
+    BeginEffect(entity);
+}
+
+// @func 0x0021FF58 FxTrigger::OnExit
+void FxTrigger::OnExit(Entity* entity)
+{
+    if (!(MessageAlreadyShown() && m_messageSeen))
+        EndEffect(entity);
+    TriggerBase::OnExit(entity);
 }
 
 // @func 0x00220024 FxTrigger::OnStay

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 namespace sly {
+namespace entity { class GameCamera; }
 namespace objects {
 
 constexpr uint32_t kAttr_EaseIn       = 0x79792193;   // "EaseIn"
@@ -105,6 +106,11 @@ class CameraTrigger : public TriggerBase {
 public:
     explicit CameraTrigger(const CameraTriggerInstanceDesc& desc);
     ~CameraTrigger() override;
+    // Slot 4: while active, the camera follows the newest occupant's
+    // state: a mode is built when the occupant enters an allowed state and
+    // dropped when it enters an excluded one; the spline modes below this
+    // trigger's own get stick panning back.
+    bool Update(float dt) override;
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
     bool IsDebugDisplayed() const override;
@@ -115,17 +121,38 @@ public:
     // (0x002169C0, called by the camera when it drops the mode).
     void ReleaseCameraMode();
 
+    // Camera states an occupant can be in (allowed / excluded masks).
+    enum CameraState : uint32_t {
+        kCamState_Ground = 1,
+        kCamState_Air    = 2,
+        kCamState_Climb  = 4,
+        kCamState_Crawl  = 8,
+    };
+    // The camera state of `entity`: characters from their state machine,
+    // wheeled vehicles on the ground or in the air, other vehicles always on
+    // the ground. False for anything else (0x0021612C).
+    static bool CameraStateOf(Entity* entity, uint32_t& state);
+
 private:
-    // TODO(0x0021612C CameraTrigger::ActivateCamera, 0x002163A8
-    // DeactivateCamera, 0x00215D98 BuildCameraMode, 0x0021652C Update): the
-    // camera modes live in the camera module (0x00100000..), not ported.
-    void ActivateCamera(Entity* entity) { (void)entity; }
-    void DeactivateCamera(Entity* entity) { (void)entity; }
+    // Builds this trigger's camera mode for `entity` and pushes it on the
+    // game camera (0x00215D98).
+    void BuildCameraMode(Entity* entity);
+    // Takes the mode off the camera again (0x002163A8).
+    void DeactivateCamera(Entity* entity);
+    // Gives every spline mode on the camera its stick panning back.
+    static void AllowSplinePanning(entity::GameCamera* camera, const void* except);
+
+    enum TriggerCameraFlags : uint32_t {
+        kCamTrig_Built    = 0x80000000u,   // a spline mode was built
+        kCamTrig_Active   = 0x40000000u,   // the mode is on the camera
+        kCamTrig_Resolved = 0x20000000u,   // the splines were looked up under their parent
+        kCamTrig_PlayersOnly = 0x10000000u,   // NOTE: only players keep the mode (never set here)
+    };
 
     uint16_t m_allowedStates;          // 0x1AC
     uint16_t m_excludedStates;         // 0x1AE
     uint32_t m_behavior;               // 0x1B0
-    uint32_t m_state = 1;              // 0x1B4 (top bits)
+    uint32_t m_state = 1;              // 0x1B4 (top bits: TriggerCameraFlags)
     void* m_cameraMode = nullptr;      // 0x1B8
     float m_easeIn;                    // 0x1BC
     float m_easeOut;                   // 0x1C0

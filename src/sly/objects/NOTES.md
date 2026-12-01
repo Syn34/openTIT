@@ -144,3 +144,24 @@
   list).
 * Placement copies 0x00204AE0 (B19198 rigid entity) and 0x0020AB8C (PlacementB193A8) with
   their instance descriptions.
+
+## agent3, eighth pass
+* `WheeledVehicle.*`: the entity of the "WheeledVehicle" kind (vtable 0x00B1B740, 0x450 bytes):
+  destructor and thunks, Release (+ part release 0x002349E0), ResetState, SetTransform, the body
+  slots 34-36/71/72/94-99, OnDestroyed (a vehicle destroyed by water freezes), OnHitReaction
+  (impulse along the definition's +0x410), contact added/removed bookkeeping (impact sound,
+  contact effect, run-over event, contact dropping at speed), IsAirborne (0x00235D48) and the
+  controller hand-over (0x00230990 / 0x0023DF6C). The physics side goes through new
+  `VehiclePhysics.h` calls: `RaycastVehicle` (vehicle kit instance: chassis, driver input,
+  wheels), added/removed contact point events, constraints, `BodySetFixed`, `BodyOwnerEntity`.
+  TODO: the definition (0x0022D44C ctor, 0x0022DD9C dtor, parser 0x0022F630/0x0022DFD8 and its
+  element helpers 0x00229CC4-0x0022D3B4, slot 3 0x0022F860, Spawn 0x00234324), the entity
+  constructor 0x00233728 and vehicle set-up 0x002331C0 / 0x0023099C-0x00232F00, Update 0x00238F78,
+  PostUpdate 0x0023C168, ResetTransforms 0x002300D0 and the vehicle kit components
+  (0x0023D800, 0x0023DF90, vtables 0x00B1B940/0x00B1B960).
+* SimpleWheeledVehicle: SetTransform, SetVelocity, GetRenderObject (0x0075DBB4),
+  GetCenterOfMass (0x0075DB90), OnHitReaction.
+* CameraTrigger: occupant camera states (`CameraStateOf`, 0x0021612C), BuildCameraMode,
+  DeactivateCamera and Update. The spline mode is created through `NewSplineCameraMode`
+  (ObjectsHooks; the console constructor 0x00108AF8 is in the camera module, not ported).
+  Entity type bits 74/75 (+0xC8 0x400/0x800) are taken for "vehicle" / "wheeled vehicle".

@@ -5,10 +5,8 @@
 // one the player catches, and keeps a list of up to 32 level objects named
 // "<markerBase>NN" for its markers.
 //
-// NOTE: the class name is descriptive; only the creation, destruction and
-// the small virtuals are ported. HandleMessage (0x00336AE8), Update
-// (0x003379A0), CollectMarkers (0x00338950), SetStatus (0x00338ABC) and the
-// spawn helper 0x00337690 are TODO.
+// NOTE: the class name is descriptive. HandleMessage (0x00336AE8) and
+// Update (0x003379A0) are TODO.
 #pragma once
 
 #include "sly/game/goals/Goal.h"
@@ -29,10 +27,22 @@ public:
     ~GoalSpawnerHunt() override;
     // 0x003373E8.
     static Goal* Create(ape::xml::XmlElement* xml, const GoalDesc* desc);
+    // @func 0x0076BA40 GoalSpawnerHunt::TypeId
     int TypeId() const override { return 0x22; }
     void ResetHints(bool stopHintScript) override;       // slot 7 (0x0033876C)
     void ReapplyHints(Goal* owner) override;             // slot 9 (0x003386C0)
     bool GetProgress(GoalProgress* out) override;        // slot 13 (0x0033891C)
+    // Slot 15: a marker on every entity still hidden while the goal runs
+    // and nothing is being caught.
+    void CollectMarkers(GoalMarkerList* list) override;
+    // Slot 26: starting the goal listens to the hunt messages and (when the
+    // hunt was armed) spawns the five entities and hides them.
+    void SetStatus(uint8_t newStatus, bool force) override;
+
+    // 0x00337690: picks the next spawner (a random neighbour of the
+    // previous one, the last spawner the first time) and moves every
+    // remaining entity to a random point of its field.
+    void PlaceSpawned();
 
     // 0x00338560: the level objects "<markerBase>01".."<markerBase>32" that
     // exist (stops at the first missing one).

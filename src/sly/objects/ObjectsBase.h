@@ -40,6 +40,8 @@ enum ObjEntityTypeBits : uint32_t {
     kType_Scripted      = 1,    // +0xC0 0x02: a ScriptedEntity (health, IsDead slot 80)
     kType_Character     = 3,    // +0xC0 0x08: a Character
     kType_Pushable      = 49,   // +0xC4 0x20000: can be pushed (push block triggers)
+    kType_Vehicle       = 74,   // +0xC8 0x400: NOTE: vehicles other than the wheeled kind (assumed)
+    kType_WheeledVehicle = 75,  // +0xC8 0x800: a WheeledVehicle (CameraTrigger asks it for its wheels)
 };
 
 // Slot 80 of scripted entities (ScriptedEntity::IsDead) for an entity that

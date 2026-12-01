@@ -6,6 +6,8 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/game/goals/GoalHooks.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -175,6 +177,7 @@ constexpr ConfigParam kBalanceParams[] = {
     {22, ParamType::Int, 0x543CAC2D, 0x19},
 };
 
+// Word 13 is never read from the XML (zero).
 constexpr ConfigParam kDodgeParams[] = {
     {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0x441D9642, 0},
     {2, ParamType::Hash, 0x441D9643, 0},  {3, ParamType::Hash, 0x441D9644, 0},
@@ -182,9 +185,9 @@ constexpr ConfigParam kDodgeParams[] = {
     {6, ParamType::Hash, 0x5BCAE835, 0},  {7, ParamType::Hash, 0x5BCAE836, 0},
     {8, ParamType::Hash, 0x5BCAE837, 0},  {9, ParamType::Hash, 0x760CB725, 0},
     {10, ParamType::Float, 0x000110AD, 0}, {11, ParamType::Float, 0x79792193, 0},
-    {12, ParamType::Float, 0x33BEF09B, 0}, {13, ParamType::Int, 0x543CAC2D, 0},
-    {14, ParamType::Int, 0x0C605253, 0},  {15, ParamType::Int, 0xF2813FD9, 0},
-    {16, ParamType::Int, 0x1B6E6190, 3},
+    {12, ParamType::Float, 0x33BEF09B, 0}, {14, ParamType::Int, 0x543CAC2D, 0},
+    {15, ParamType::Int, 0x0C605253, 0},  {16, ParamType::Int, 0xF2813FD9, 0},
+    {17, ParamType::Int, 0x1B6E6190, 3},
 };
 
 constexpr ConfigParam kPunchParams[] = {
@@ -515,7 +518,7 @@ GoalQteGame::~GoalQteGame() = default;
 // @func 0x0033B91C GoalQteGame::InstallMinigame
 void GoalQteGame::InstallMinigame()
 {
-    GameInstallMinigame(game, CreateMinigame(MinigameKind::Qte, game, &steps, this));
+    GameInstallMinigame(game, CreateMinigame(MinigameKind::Qte, game, &config, this));
 }
 
 // @func 0x00328D24 GoalBartenderGame::GoalBartenderGame
@@ -842,6 +845,333 @@ void GoalPenguinMontageGame::SetStatus(uint8_t newStatus, bool force)
 void GoalPenguinMontageGame::InstallMinigame()
 {
     GameInstallMinigame(game, CreateMinigame(MinigameKind::PenguinMontage, game, &field_A14, this));
+}
+
+// @func 0x00339BB0 GoalQteGame::GoalQteGame
+GoalQteGame::GoalQteGame(const GoalDesc* desc, Config& parsed) : MinigameGoal(desc)
+{
+    minigame = nullptr;
+    result &= ~(kResult_Won | kResult_Lost);
+    // The maps move over (the console copies the entries and the goal frees
+    // the records); everything else is copied.
+    config.animSets = std::move(parsed.animSets);
+    config.comboStates = std::move(parsed.comboStates);
+    for (uint32_t i = 0; i < parsed.events.Count(); ++i)
+        config.events.PushBack(parsed.events[i]);
+    std::copy(parsed.prompts, parsed.prompts + 3, config.prompts);
+    std::copy(parsed.buttons, parsed.buttons + 4, config.buttons);
+    config.bgMusic = parsed.bgMusic;
+    config.field_A4 = parsed.field_A4;
+    std::memcpy(config.guiParentFrame, parsed.guiParentFrame, sizeof(config.guiParentFrame));
+    config.field_D0 = parsed.field_D0;
+    config.field_E0 = parsed.field_E0;
+    config.field_E4 = parsed.field_E4;
+    config.field_E8 = parsed.field_E8;
+    config.field_EC = parsed.field_EC;
+    config.field_F0 = parsed.field_F0;
+    config.lifetimeScript = parsed.lifetimeScript;
+    config.seqScript = parsed.seqScript;
+    config.field_FC = parsed.field_FC;
+    config.field_100 = parsed.field_100;
+    config.pressWindow = parsed.pressWindow;
+    config.pressTolerance = parsed.pressTolerance;
+    config.field_10C = parsed.field_10C;
+    config.timeOffset = parsed.timeOffset;
+    config.endDelayTime = parsed.endDelayTime;
+    config.fadeOutTime = parsed.fadeOutTime;
+    config.controllableDef = parsed.controllableDef;
+}
+
+namespace {
+
+// QTE file elements and attributes.
+constexpr uint32_t kQte_Event = 0x03F47A7Au;          // "EVENT"
+constexpr uint32_t kQte_Combo = 0x03D5396Eu;          // "COMBO"
+constexpr uint32_t kQte_Prompt = 0x002432F7u;         // NOTE: name unknown (HUD prompt levels)
+constexpr uint32_t kQte_AnimSet = 0xEB697AB0u;        // NOTE: name unknown
+constexpr uint32_t kQte_ButtonInfo = 0x32528EE0u;     // "ButtonInfo"
+constexpr uint32_t kQte_Controllable = 0x2A10D489u;   // "Controllable"
+constexpr uint32_t kQte_General = 0x260494C8u;        // "General"
+constexpr uint32_t kQte_Offset = 0x1050BF9Au;         // NOTE: name unknown (time offset)
+constexpr uint32_t kQte_Id = 0x0000091Bu;             // "iD"
+constexpr uint32_t kQte_ButtonId = 0xEC9B1FCDu;       // "ButtonID"
+constexpr uint32_t kQte_SuccessAnim = 0x34C0DC74u;    // "SuccessAnim"
+constexpr uint32_t kQte_FailAnim = 0x56E6CA2Fu;       // "FailAnim"
+constexpr uint32_t kQte_Threshold = 0x49F9F44Bu;      // "threshold"
+constexpr uint32_t kQte_Name = 0x0024728Bu;           // "Name"
+
+int QteEventType(uint32_t name)
+{
+    switch (name) {
+    case 0x75751B32u: return GoalQteGame::kEvent_Button;       // "BUTTON"
+    case 0x04B356E6u: return GoalQteGame::kEvent_Shake;        // "SHAKE"
+    case 0x7F1667C1u: return GoalQteGame::kEvent_Sequence;     // "Sequence"
+    case 0x9178C4CBu: return GoalQteGame::kEvent_Script;       // "Script"
+    case 0x1ED012C1u: return GoalQteGame::kEvent_ChangeState;  // "ChangeState"
+    case 0xA60408BAu: return GoalQteGame::kEvent_ShowHud;      // "ShowHud"
+    case 0x2BB3C007u: return GoalQteGame::kEvent_EnableInput;  // "EnableInput"
+    default: return -1;
+    }
+}
+
+int QteButton(uint32_t name)
+{
+    switch (name) {
+    case 0x87EBFA08u: return GoalQteGame::kButton_Triangle;    // "TRIANGLE"
+    case 0x03D6A020u: return GoalQteGame::kButton_Cross;       // "Cross"
+    case 0x767FB0D0u: return GoalQteGame::kButton_Circle;      // "Circle"
+    case 0x923F4D1Du: return GoalQteGame::kButton_Square;      // "SQUARE"
+    default: return -1;
+    }
+}
+
+int QtePromptLevel(uint32_t name)
+{
+    switch (name) {
+    case 0x00012734u: return 0;   // "low"
+    case 0x000129ACu: return 1;   // "Med"
+    case 0x0021D5A2u: return 2;   // "high"
+    default: return -1;
+    }
+}
+
+float Clamp01(float value)
+{
+    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+}
+
+template <class T>
+T* FindKey(std::vector<std::pair<int32_t, std::unique_ptr<T>>>& map, int32_t key)
+{
+    for (auto& entry : map) {
+        if (entry.first == key)
+            return entry.second.get();
+    }
+    return nullptr;
+}
+
+template <class T>
+void SortByKey(std::vector<std::pair<int32_t, std::unique_ptr<T>>>& map)
+{
+    std::stable_sort(map.begin(), map.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+}
+
+// Fills the per-type part of an event; false drops the event.
+bool ReadQteEventData(ape::xml::XmlElement* child, GoalQteGame::Event& event, float offset)
+{
+    uint32_t* d = event.data;
+    auto readHash = [child](uint32_t attribute, uint32_t& word) { child->GetHash(attribute, &word, word); };
+    auto readFloat = [child](uint32_t attribute, uint32_t& word) {
+        float value;
+        std::memcpy(&value, &word, sizeof(value));
+        child->GetFloat(attribute, &value, value);
+        std::memcpy(&word, &value, sizeof(value));
+    };
+    auto floatOf = [](uint32_t word) {
+        float value;
+        std::memcpy(&value, &word, sizeof(value));
+        return value;
+    };
+    switch (event.type) {
+    case GoalQteGame::kEvent_Button: {
+        uint32_t buttonName = 0;
+        child->GetHash(kQte_ButtonId, &buttonName, 0);
+        const int button = QteButton(buttonName);
+        if (button < 0)
+            return false;
+        d[0] = uint32_t(button);
+        readHash(kQte_SuccessAnim, d[1]);
+        readHash(kQte_FailAnim, d[2]);
+        return true;
+    }
+    case GoalQteGame::kEvent_Shake: {
+        readFloat(0xCB0D8208u, d[9]);   // "EndTime"
+        const float endTime = floatOf(d[9]) + offset;
+        std::memcpy(&d[9], &endTime, sizeof(endTime));
+        readHash(0x3BE02DF7u, d[0]);    // "ShakeAnim"
+        readHash(0xA3DA62B5u, d[1]);
+        readHash(0x97A319B0u, d[2]);
+        readHash(0x3F79C61Cu, d[3]);    // "ShakeCameraAnim"
+        readHash(0x97FAD54Fu, d[4]);
+        readHash(kQte_SuccessAnim, d[5]);
+        readHash(kQte_FailAnim, d[6]);
+        readFloat(0x65B86615u, d[10]);  // duration
+        readFloat(0x9E548BC7u, d[11]);  // "ShakeTolerance"
+        readFloat(0x04A30025u, d[12]);  // "ShakeThreshold"
+        readFloat(0x4361DD4Cu, d[13]);  // "AnimSpeedStart"
+        readFloat(0x42EED845u, d[14]);  // "AnimSpeedEnd"
+        return true;
+    }
+    case GoalQteGame::kEvent_Sequence: {
+        readHash(0x3B526AF9u, d[1]);
+        readHash(0xEC8D68E5u, d[2]);
+        readFloat(0xB16C2A48u, d[3]);
+        readFloat(kQte_Threshold, d[0]);
+        const float threshold = Clamp01(floatOf(d[0]));
+        std::memcpy(&d[0], &threshold, sizeof(threshold));
+        // NOTE: the console tests the second hash as a float, so a hash
+        // of 0x80000000 also counts as missing.
+        return d[1] != 0 || floatOf(d[2]) != 0.0f;
+    }
+    case GoalQteGame::kEvent_Script:
+    case GoalQteGame::kEvent_ChangeState:
+        readHash(kQte_Name, d[0]);
+        return floatOf(d[0]) != 0.0f;   // NOTE: tested as a float, like the console
+    case GoalQteGame::kEvent_EnableInput: {
+        bool enable = false;
+        child->GetBool(0x7A281983u, &enable, enable);   // "Enable"
+        d[0] = enable ? 1u : 0u;
+        return true;
+    }
+    default:
+        return true;
+    }
+}
+
+} // namespace
+
+// @func 0x0033A520 GoalQteGame::Create
+Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
+{
+    Config config;
+    float offset = 0.0f;
+
+    for (ape::xml::XmlElement* child = xml->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        const uint32_t element = child->IsValid() ? child->GetNameHash() : 0;
+        switch (element) {
+        case kQte_Event: {
+            uint32_t typeName = 0;
+            child->GetHash(kQte_Id, &typeName, 0);   // NOTE: the type name is read from "iD"
+            const int type = QteEventType(typeName);
+            if (type < 0)
+                break;
+            Event event;
+            event.type = type;
+            child->GetFloat(0x273C260Fu, &event.startTime, 0.0f);   // "StartTime"
+            event.startTime += offset;
+            if (child->GetInt(0xB6F597CBu, &event.animSet, event.animSet) == ape::xml::kQuery_Ok &&
+                event.animSet >= 0) {
+                if (AnimSet* set = FindKey(config.animSets, event.animSet))
+                    ++set->useCount;
+            }
+            child->GetInt(0xB4A2D71Cu, &event.field_0C, event.field_0C);
+            if (ReadQteEventData(child, event, offset))
+                config.events.PushBack(event);
+            break;
+        }
+        case kQte_Combo: {
+            int32_t count = -1;
+            if (child->GetInt(0xA3549DBDu, &count, -1) != ape::xml::kQuery_Ok || count < 0)   // "NumSuccess"
+                break;
+            if (FindKey(config.comboStates, count) != nullptr)
+                break;
+            auto state = std::make_unique<uint32_t>(0);
+            child->GetHash(0x6E824E86u, state.get(), *state);   // "ScriptState"
+            config.comboStates.emplace_back(count, std::move(state));
+            break;
+        }
+        case kQte_Prompt: {
+            uint32_t levelName = 0;
+            child->GetHash(0x87E35A52u, &levelName, 0);
+            const int level = QtePromptLevel(levelName);
+            if (level < 0)
+                break;
+            Prompt prompt;
+            child->GetHash(0x31F8E7E5u, &prompt.idleAnim, 0);   // "IdleAnim"
+            child->GetFloat(kQte_Threshold, &prompt.threshold, prompt.threshold);
+            prompt.threshold = Clamp01(prompt.threshold);
+            config.prompts[level] = prompt;
+            break;
+        }
+        case kQte_AnimSet: {
+            int32_t id = -1;
+            if (child->GetInt(kQte_Id, &id, -1) != ape::xml::kQuery_Ok || id < 0)
+                break;
+            if (FindKey(config.animSets, id) != nullptr)
+                break;
+            auto set = std::make_unique<AnimSet>();
+            child->GetHash(kQte_SuccessAnim, &set->successAnim, set->successAnim);
+            child->GetHash(kQte_FailAnim, &set->failAnim, set->failAnim);
+            config.animSets.emplace_back(id, std::move(set));
+            break;
+        }
+        case kQte_ButtonInfo: {
+            uint32_t buttonName = 0;
+            child->GetHash(kQte_ButtonId, &buttonName, 0);
+            const int button = QteButton(buttonName);
+            if (button < 0)
+                break;
+            ButtonInfo info;
+            child->GetHash(0x410D6DE1u, &info.instance, 0);
+            child->GetHash(0x07A59A04u, &info.field_04, info.field_04);
+            child->GetHash(0xDB054A33u, &info.field_08, info.field_08);
+            child->GetHash(0xE955C5C0u, &info.animLayer, info.animLayer);
+            config.buttons[button] = info;
+            break;
+        }
+        case kQte_Controllable:
+            child->GetHash(0x3C8DFABCu, &config.controllableDef, config.controllableDef);   // "def"
+            break;
+        case kQte_General: {
+            ReadFloat(child, 0x000101BFu, config.field_A4);
+            ReadVec3InPlace(child, 0xED3AF649u, config.field_D0);
+            ReadHash(child, 0xCBE0D9A8u, config.field_E0);
+            ReadHash(child, 0x03626781u, config.field_E4);
+            ReadHash(child, 0xC0590936u, config.field_E8);
+            ReadHash(child, 0xC97074AEu, config.field_EC);
+            ReadHash(child, 0xDE167B50u, config.field_F0);
+            ReadHash(child, 0xCF4A1DD4u, config.lifetimeScript);   // "LifetimeScript"
+            ReadHash(child, 0x603299CAu, config.seqScript);        // "SEQScript"
+            ReadFloat(child, 0x07D1DDF0u, config.field_FC);
+            ReadFloat(child, 0x30F444C4u, config.field_100);
+            ReadFloat(child, 0x845B099Bu, config.pressWindow);
+            ReadFloat(child, 0xEC216027u, config.pressTolerance);
+            ReadFloat(child, 0xE4BDDB03u, config.field_10C);
+            ReadFloat(child, 0x5E29E81Fu, config.timeOffset);
+            ReadFloat(child, 0x07EC64FFu, config.fadeOutTime);    // "FadeOutTime"
+            ReadFloat(child, 0xDE42B855u, config.endDelayTime);   // "EndDelayTime"
+            config.pressWindow = std::max(config.pressWindow, 0.0f);
+            config.pressTolerance = std::fabs(config.pressTolerance);
+            config.field_10C = std::max(config.field_10C, 0.0f);
+            ReadHash(child, 0x20E850E0u, config.bgMusic);         // "BGMusic"
+            const char* frame = child->GetString("guiParentFrame");
+            if (frame && *frame) {
+                std::strncpy(config.guiParentFrame, frame, 0x20);
+                config.guiParentFrame[0x20] = '\0';
+            }
+            break;
+        }
+        case kQte_Offset: {
+            // "SetOffset" replaces the running offset, "AddOffset" moves it.
+            ReadFloat(child, 0xF836DF55u, offset);
+            float add = 0.0f;
+            child->GetFloat(0xD5223054u, &add, 0.0f);
+            offset += add;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    // Every event moves by the global offset; presses get their window,
+    // shakes the window before their end.
+    for (uint32_t i = 0; i < config.events.Count(); ++i) {
+        Event& event = config.events[i];
+        event.startTime += config.timeOffset;
+        float* f = reinterpret_cast<float*>(event.data);   // NOTE: the timing words are floats
+        if (event.type == kEvent_Button) {
+            f[3] = event.startTime - config.pressWindow;
+            f[4] = event.startTime - config.pressTolerance;
+            f[5] = event.startTime + config.pressTolerance;
+        } else if (event.type == kEvent_Shake) {
+            f[8] = event.startTime + f[10];
+            f[7] = f[8] - config.pressWindow;
+        }
+    }
+    SortByKey(config.animSets);
+    SortByKey(config.comboStates);
+    return new GoalQteGame(desc, config);
 }
 
 } // namespace goals

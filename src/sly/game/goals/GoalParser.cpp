@@ -179,7 +179,7 @@ const GoalElement kGoalElements[] = {
     {0x5F3BC8F0, GoalMarkEntity::Create},
     {0x49836CC6, GoalBartenderGame::Create},
     {0x44390A06, GoalEntityChild::Create},
-    {0x7A6E6B01, CreateQteGoal},                  // "GoalQTEGame"
+    {0x7A6E6B01, GoalQteGame::Create},            // "GoalQTEGame"
     {0x70DEDF48, GoalCameraEntity::Create},
     {0x6AB6FFCB, GoalOperationMousetrap::Create},   // "OperationMousetrap"
     {0x618B173D, GoalPenguinWhackGame::Create},
@@ -585,11 +585,6 @@ Goal* CreateGoalSet(XmlElement* xml, const GoalDesc* desc)
     }
     return group;
 }
-
-// -- factories not ported yet ----------------------------------------------------------
-
-// TODO(0x0033A520 GoalQteGame::Create)
-Goal* CreateQteGoal(XmlElement*, const GoalDesc*) { return nullptr; }
 
 // -- Operation Mousetrap ------------------------------------------------------------------
 
