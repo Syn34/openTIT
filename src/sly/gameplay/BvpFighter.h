@@ -45,6 +45,8 @@ public:
     // owner is not finished (owner byte +0x12 == 6) and the battle is not
     // stopped.
     bool OnMessage(const Message& message) override;
+    // Slot 15: the base behaviour (an override of its own on the console).
+    void SetHudHidden(bool hidden) override;
     // Slot 20: back to the intro.
     void Reset() override;
 
