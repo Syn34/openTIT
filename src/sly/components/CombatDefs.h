@@ -272,6 +272,10 @@ void ClearShootingAttacks();
 // missing or already taken (null then).
 ShootingAttack* ParseShootingAttack(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
 
+// Deletes every melee attack and every reaction (each leaves its registry in
+// its destructor) (0x00274DD4, entity module level start).
+void ClearCombatDefs();
+
 // Registries of the named records.
 ape::ApeTSortedMap<CombatReaction*>& CombatReactions();
 ape::ApeTSortedMap<CombatAttack*>& CombatAttacks();

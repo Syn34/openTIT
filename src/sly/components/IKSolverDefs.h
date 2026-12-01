@@ -93,6 +93,9 @@ LookAtSolverDef* ParseLookAtSolverDef(ape::xml::XmlElement* root, ape::xml::XmlE
 FootSolverDef* ParseFootSolverDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 JointTwoSolverDef* ParseJointTwoSolverDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 JointThreeSolverDef* ParseJointThreeSolverDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
+// Frees every solver definition and empties the registries (0x00293098,
+// entity module level start).
+void ClearIKSolverDefs();
 // Parses every solver of an IK file; returns `result` unchanged.
 uint8_t ParseIKSolverDefs(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t result);
 

@@ -189,6 +189,9 @@ void LoadAnimationDefs(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, u
 void LoadDefsE452FC60(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t scope);
 void LoadCombatDefs(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t scope);
 void LoadDefs1F7B9E20(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t scope);
+// Level start counterparts of the two loaders above (nothing to free).
+void ClearDefsE452FC60();
+void ClearDefs1F7B9E20();
 void LoadShootingDefs(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t scope);
 void LoadSpawnDefs(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 EntityDef* LoadEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, uint8_t scope);

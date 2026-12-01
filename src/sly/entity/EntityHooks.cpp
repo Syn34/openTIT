@@ -170,9 +170,14 @@ void LoadHudDefs(ape::xml::XmlElement*, ape::xml::XmlElement*) {}
 // returns the scope it is given).
 // @func 0x002AD4F4 LoadDefsE452FC60
 void LoadDefsE452FC60(ape::xml::XmlElement*, ape::xml::XmlElement*, uint8_t) {}
+// Their level start counterparts have nothing to free either.
+// @func 0x002AD4FC ClearDefsE452FC60
+void ClearDefsE452FC60() {}
 // LoadCombatDefs (0x00274CDC) lives in sly/components/CombatDefs.cpp.
 // @func 0x002AF5F0 LoadDefs1F7B9E20
 void LoadDefs1F7B9E20(ape::xml::XmlElement*, ape::xml::XmlElement*, uint8_t) {}
+// @func 0x002AF5F8 ClearDefs1F7B9E20
+void ClearDefs1F7B9E20() {}
 // LoadShootingDefs (0x002C9D0C) lives in sly/components/CombatDefs.cpp.
 // LoadSpawnDefs (0x000D5C00) lives in SpawnDefs.cpp.
 

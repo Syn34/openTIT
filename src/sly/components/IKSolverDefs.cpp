@@ -113,6 +113,29 @@ ape::ApeTSortedMap<JointThreeSolverDef*>& JointThreeSolverDefs()
     return s_defs;
 }
 
+namespace {
+// Frees the definitions of one registry (each was allocated by NewDef).
+template <class T>
+void FreeDefs(ape::ApeTSortedMap<T*>& defs)
+{
+    while (defs.Count() != 0) {
+        T* def = defs.Data()[0].value;
+        defs.Remove(ape::HashNameNoCase(def->name));
+        ape::MemFree(def, 0);
+    }
+    defs.Clear();
+}
+} // namespace
+
+// @func 0x00293098 ClearIKSolverDefs
+void ClearIKSolverDefs()
+{
+    FreeDefs(JointTwoSolverDefs());
+    FreeDefs(JointThreeSolverDefs());
+    FreeDefs(FootSolverDefs());
+    FreeDefs(LookAtSolverDefs());
+}
+
 // @func 0x00291E6C ParseLookAtSolverDef
 LookAtSolverDef* ParseLookAtSolverDef(XmlElement* root, XmlElement* elem)
 {

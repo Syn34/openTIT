@@ -253,6 +253,27 @@ CombatReaction::~CombatReaction()
     CombatReactions().Remove(nameHash);
 }
 
+// @func 0x00274DD4 ClearCombatDefs
+void ClearCombatDefs()
+{
+    ape::ApeTSortedMap<CombatAttack*>& attacks = CombatAttacks();
+    while (attacks.Count() != 0) {
+        const uint16_t before = attacks.Count();
+        delete attacks.Data()[0].value;
+        if (attacks.Count() == before)
+            attacks.Remove(attacks.Data()[0].key);   // NOTE: guard; the console would loop forever
+    }
+    attacks.Clear();
+    ape::ApeTSortedMap<CombatReaction*>& reactions = CombatReactions();
+    while (reactions.Count() != 0) {
+        const uint16_t before = reactions.Count();
+        delete reactions.Data()[0].value;
+        if (reactions.Count() == before)
+            reactions.Remove(reactions.Data()[0].key);   // NOTE: guard, as above
+    }
+    reactions.Clear();
+}
+
 // @func 0x002741F4 ParseCombatReaction
 CombatReaction* ParseCombatReaction(XmlElement* root, XmlElement* element)
 {
