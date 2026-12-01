@@ -206,6 +206,8 @@ public:
 
     // Shared definition used by spline instances created at run time.
     static ApeSplineDef* GetDefault();
+    // New definition with the common definition data and a copy of the spline.
+    ApeSplineDef* Clone() const;
 
     ApeSpline m_spline;            // 0x70
 };

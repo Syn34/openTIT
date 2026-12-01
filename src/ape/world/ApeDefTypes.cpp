@@ -543,6 +543,15 @@ int LoadPointDefRecordChunk(iff::IffReader* reader, void* arg)
 // @func 0x0059ECF8 ApeSplineDef::ApeSplineDef
 ApeSplineDef::ApeSplineDef() : ApeDef(kObjType_SplineDef) {}
 
+// @func 0x0059F248 ApeSplineDef::Clone
+ApeSplineDef* ApeSplineDef::Clone() const
+{
+    ApeSplineDef* copy = ApeTDefList<ApeSplineDef>::Create();
+    copy->ApeDef::CopyFrom(*this);
+    copy->m_spline.CopyFrom(m_spline);
+    return copy;
+}
+
 // @func 0x0059EF6C ApeSplineDef::~ApeSplineDef
 // @func 0x0059F030 ApeSplineDef::~ApeSplineDef (deleting)
 ApeSplineDef::~ApeSplineDef() = default;
