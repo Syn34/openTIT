@@ -131,5 +131,14 @@ void* PhysicalEntityCreateAction(void* body, void* owner, int kind)
     return nullptr;
 }
 
+// TODO(0x00899720 / 0x0091E100): laser field body.
+void* LaserFieldCreateBody(const ape::Vec3& halfExtents, const ape::Vec3& rotation, const ape::Vec3& offset)
+{
+    (void)halfExtents; (void)rotation; (void)offset;
+    return nullptr;
+}
+// TODO(0x00F65CA0 +0x1281D4)
+bool PhysicsWorldExists() { return false; }
+
 } // namespace entity
 } // namespace sly

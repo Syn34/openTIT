@@ -396,6 +396,17 @@ public:
     void ExitState() override;
     void OnProxyPointReached() override;
     void UpdateMovement(float dt) override;
+    // Slot 41: the entity is woken (slot 44 with false) and the command
+    // picks the state: 0x7BF02FB1 alert `arg2`'s entity (state 2),
+    // 0x2D1F6F46 play clip `arg1` in state 0, 0x002237D4/0x9EA78345 idle
+    // (state 0, clip `arg1`), 0xA4244B56 go to proxy point `arg2` (state 1),
+    // 0x8FE13130 stop the animation and choose a state (0x0003C650).
+    void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+    // Slot 70: with awareness on, the (scripted) player is noticed inside
+    // the detection cylinder, or seen from the vision bone (vision cone and
+    // line of sight); the sentry then turns to state 4 and alerts its
+    // receiver (0x0003C208).
+    void UpdateTargetInfo(float dt) override;
 
     Entity* alertReceiver = nullptr;  // +0x138 told when the sentry is hit
     uint8_t settled = 0;              // +0x13C
@@ -476,6 +487,12 @@ public:
     ~BismarqueAI() override;
     bool AllowsInteraction() override;
     bool IsBoss() override;
+    // Slot 3: gives the two cull handles back, drops the target, clears the
+    // player's +0x1AC reference, leaves the listener groups, releases the
+    // effect object and the markers, the QTE buttons and the attack, the
+    // fight camera and the player's follow element block, then the base
+    // (0x0003F4E0).
+    void Detach() override;
     void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
     int NavFilter() override;
     ape::Vec3 GetTargetPosition() override;
@@ -502,6 +519,15 @@ public:
     void EnterStepState();
 
     uint32_t modeFlags = 0;                // +0x204 bit 30 mode C, bit 31 mode B
+    // +0x220 two cull manager handles (each a 16-bit handle and an in-use half).
+    struct CullHandle {
+        uint16_t handle;
+        int16_t used;
+    };
+    CullHandle cullHandles[2] = {};
+    AICameraMode* fightCamera = nullptr;   // +0x26C
+    class AIOwnedObject* effectObject = nullptr;   // +0x284 deleted on detach (virtual slot 1)
+    uint32_t field_2B8 = 0;                // +0x2B8
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
     const BismarquePattern* pattern = nullptr;   // +0x264

@@ -5,6 +5,9 @@
 #include "ape/core/ApeString.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/game/WorldInterface.h"
+#include "sly/entity/Entity.h"
 
 #include <cmath>
 
@@ -141,6 +144,132 @@ void SentryAI::OnProxyPointReached()
         PlayClip(ape::HashNameNoCase(anim));
     }
     AIController::OnProxyPointReached();
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+// @func 0x0003C208 SentryAI::UpdateTargetInfo
+// NOTE: the console builds the horizontal view axes with the cylinder's y
+// offset as their y component before normalising them; kept.
+void SentryAI::UpdateTargetInfo(float dt)
+{
+    (void)dt;
+    constexpr int kState_Alerted = 4;
+    constexpr int kState_Attacking = 5;
+    constexpr uint32_t kEvent_Spotted = 0x59C04B13u;   // NOTE: name unknown
+    const float radius = PropFloat(settings, AIProp::Sentry_DetectionCylinderRadius);
+    const float height = PropFloat(settings, AIProp::Sentry_DetectionCylinderHeight);
+    const float yOffset = PropFloat(settings, AIProp::Sentry_DetectionCylinderYOffset);
+    Entity* player = PlayerCharacter();
+    if (!player || !player->HasTypeBit(1))
+        return;
+    if (!PropBool(settings, AIProp::Sentry_Awareness) || AITargetingSuppressed() || CrittersMayNotCharge())
+        return;
+
+    const ape::Vec3 playerPos = player->transform.translation;
+    const ape::Vec3& base = transform.translation;
+    bool detected = false;
+    float dy = playerPos.y - (base.y + yOffset);
+    if (dy >= 0.0f && dy <= height) {
+        if (flags1 & kF1_FlatFacing)
+            dy = 0.0f;
+        const float dx = playerPos.x - base.x;
+        const float dz = playerPos.z - base.z;
+        detected = dx * dx + dz * dz + dy * dy < radius * radius;
+    }
+    if (!detected && field_13E) {
+        const ape::Matrix34 bone =
+            entity->BoneTransformByName(PropHash(settings, AIProp::Sentry_VisionAttachBone), true, true);
+        ape::Vec3 side = bone.xAxis;
+        ape::Vec3 ahead = bone.zAxis;
+        if (!(flags0 & kF0_NavMoving)) {
+            side = transform.xAxis;
+            ahead = transform.zAxis;
+        }
+        auto flatten = [yOffset](const ape::Vec3& v) {
+            const float inv = 1.0f / std::sqrt(v.x * v.x + yOffset * yOffset + v.z * v.z);
+            return ape::Vec3{v.x * inv, yOffset * inv, v.z * inv, 0.0f};
+        };
+        ape::Matrix34 eye;
+        eye.xAxis = flatten(side);
+        eye.yAxis = ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+        eye.zAxis = flatten(ahead);
+        eye.translation = bone.translation;
+        if (InVisionCone(eye, playerPos, PropFloat(settings, AIProp::Sentry_VisionDistance),
+                         PropFloat(settings, AIProp::Sentry_VisionHeightMin),
+                         PropFloat(settings, AIProp::Sentry_VisionHeightMax),
+                         PropFloat(settings, AIProp::Sentry_VisionFOVAngle), false)) {
+            const ape::Vec3 center = player->GetCenter();
+            detected = TestLineOfSight(eye.translation, center, player);
+        }
+    }
+    if (!detected || state == kState_Alerted || state == kState_Attacking)
+        return;
+    SetState(kState_Alerted);
+    if (alertReceiver)
+        SendGameEvent(entity, alertReceiver, kEvent_Spotted, 0, true);
+}
+
+// @func 0x0003C650 SentryAI::OnScriptCommand
+void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
+{
+    (void)value;
+    constexpr uint32_t kCmd_Alert = 0x7BF02FB1u;
+    constexpr uint32_t kCmd_PlayClip = 0x2D1F6F46u;
+    constexpr uint32_t kCmd_IdleA = 0x002237D4u;
+    constexpr uint32_t kCmd_IdleB = 0x9EA78345u;
+    constexpr uint32_t kCmd_GoToPoint = 0xA4244B56u;
+    constexpr uint32_t kCmd_Stop = 0x8FE13130u;
+    constexpr uint32_t kEvent_Alerted = 0xD3BF0271u;   // NOTE: name unknown
+
+    entity->SetActive(false);
+    switch (command) {
+    case kCmd_Alert:
+        if (arg1)
+            field_144 = arg1;
+        alertReceiver = entity::FindEntity(arg2);
+        SendGameEvent(entity, alertReceiver, kEvent_Alerted, 0, true);
+        field_1C = 2;
+        SetState(2);
+        break;
+    case kCmd_PlayClip:
+        SetState(0);
+        if (CharacterPlayClip(characterComp, arg1))
+            currentClip = arg1;
+        break;
+    case kCmd_IdleA:
+    case kCmd_IdleB:
+        if (arg1)
+            idleClip = arg1;
+        field_1C = 0;
+        SetState(0);
+        break;
+    case kCmd_GoToPoint: {
+        if (arg1)
+            field_144 = arg1;
+        const AIProxyPointTable* points = GetAIProxyPointTable();
+        const AIProxyPoint* point = points ? points->Find(arg2) : nullptr;
+        flags0 &= static_cast<uint8_t>(~0x14u);
+        field_1C = 1;
+        if (point)
+            homePosition = InstancePosition(point->object);
+        proxyPoint = const_cast<AIProxyPoint*>(point);
+        SetState(1);
+        break;
+    }
+    case kCmd_Stop:
+        CharacterPauseAnimLayer(entity->GetCharacterComponent(), 0);
+        ChooseState();
+        break;
+    default:
+        break;
+    }
 }
 
 } // namespace ai

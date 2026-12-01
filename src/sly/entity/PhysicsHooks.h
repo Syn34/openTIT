@@ -17,6 +17,13 @@ struct ActorPartDesc;
 // counter (game world +0x1281D4, world +0x04, filter +0x74, counter +0x30)
 // is advanced and returned.
 uint32_t PhysicsWorldNewCollisionGroup();
+// Template body of a laser field definition (inline in 0x000C0B80): a box
+// shape of `halfExtents` (hkpBoxShape 0x00899720), wrapped in a transform
+// shape (0x30 bytes) when `rotation` or `offset` is not zero, in a body on
+// collision layer 9 (0x0091E100). Null without a physics world.
+void* LaserFieldCreateBody(const ape::Vec3& halfExtents, const ape::Vec3& rotation, const ape::Vec3& offset);
+// The level physics world exists (game world +0x1281D4).
+bool PhysicsWorldExists();
 // Physical entity bodies (inline in 0x000E9DD8): a new rigid body from the
 // construction info of `templateBody` (hkpRigidBodyCinfo 0x0091FB50 /
 // 0x0091D208; fixed and keyframed templates are made dynamic with mass 1),
