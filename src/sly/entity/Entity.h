@@ -23,6 +23,7 @@
 namespace ape::world { class ApeObj; struct ApeSkeletonBone; }
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; }
 namespace sly::components { struct InteractComponentDesc; }
+namespace sly::audio { struct SoundRequest; struct SoundParams; }
 
 namespace sly {
 namespace entity {
@@ -609,6 +610,12 @@ public:
     // Velocity estimate and the positions of the attached sounds (finished
     // ones are dropped).
     void UpdateMotion(float dt);
+    // Lets the sound queue's request go, as one of the entity's sounds
+    // (0x000DBA84): kind 0x7641A763 plays at the entity and is kept in a
+    // free sound slot (none left: nothing plays), 0xF59E7E78 plays as given,
+    // 0x411D6991 does not play, any other kind plays at the entity. Muted
+    // entities play nothing. Returns the voice (0 for none).
+    uint32_t HandOverSound(audio::SoundRequest* request, audio::SoundParams* params, uint32_t kind);
 
     // -- data -------------------------------------------------------------------
     // 0x20 local transform the world object had before the entity took it

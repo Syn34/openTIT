@@ -58,6 +58,14 @@ public:
     // Rebuilds the list from the pending entities only (kind 1)
     // (0x00270258).
     void UpdateFromPending(const ape::Matrix34& frame);
+    // Rebuilds the list from the entities a box query around the aim point
+    // found (`found`, `count`; the same list is shared by every kind) and
+    // (kind 1) the pending entities (0x002704C0).
+    void UpdateFromQuery(const ape::Matrix34& frame, entity::Entity* const* found, int count);
+    // Rebuilds the list from the nearest thing the aim ray hit: only an
+    // entity hit before any level geometry can become the target
+    // (0x002708E8). `hit` is null when the ray hit nothing usable.
+    void UpdateFromRayHit(const ape::Matrix34& frame, entity::Entity* hit);
     // Forgets every target (each is told), keeping the storage.
     void Clear();
 
@@ -76,9 +84,10 @@ public:
     ~TargetingComponent() override;
     // Slot 4: every list forgets its targets.
     void ResetState() override;
-    // TODO(0x00271530 TargetingComponent::Update): builds the aim frame and
-    // refreshes every list: the simple mode looks at the players only, the
-    // others query the physics world (0x002704C0 / 0x002708E8).
+    // Slot 7: builds the aim frame and refreshes every list: the simple mode
+    // looks at the players only, the raycast mode at what the aim ray hits,
+    // the default mode at the entities in a box around the aim point (or the
+    // pending entities only, per EntityComp.Targeting.Mode).
     void Update(float dt) override;
 
     // The frame targets are measured from (0x00271080): the camera's with

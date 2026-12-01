@@ -38,8 +38,10 @@ bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterI
 // [min, max] (the physics world's broadphase querySingleAabb, world +0x58
 // slot 19, resolved through the "OwnerPtr" property 0x91C7CF5B). Fills at
 // most `maxCount` and returns how many; collidables without an owner are
-// skipped.
-int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount);
+// skipped. Phantoms (broadphase type 2) are only included with
+// `includePhantoms`.
+int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount,
+                      bool includePhantoms = true);
 
 } // namespace physics
 } // namespace sly

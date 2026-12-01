@@ -20,9 +20,10 @@ bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterI
     return false;
 }
 
-int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount)
+int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount,
+                      bool includePhantoms)
 {
-    (void)min; (void)max; (void)out; (void)maxCount;
+    (void)min; (void)max; (void)out; (void)maxCount; (void)includePhantoms;
     return 0;
 }
 
