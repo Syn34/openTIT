@@ -803,6 +803,12 @@ public:
     // replaces the phase camera with a fixed camera at the current view
     // (0x0005FE40).
     void FreezeCamera();
+    // Once a phase cut scene is pending (field_200): shows the HUD bar of
+    // field_1D4 again (when field_1FF asked for it), takes the fight camera
+    // off the player, gives the player character back (costumes on, inactive,
+    // script state 0xBC1BA9E7, body stopped), stops the phase's sequence and
+    // clears the game's boss flag (0x0005E6A4).
+    void FinishPhaseSequence();
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138

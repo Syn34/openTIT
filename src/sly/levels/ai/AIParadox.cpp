@@ -15,6 +15,7 @@
 #include "sly/gameplay/Sequencer.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/Character.h"
 #include <cmath>
 
 namespace sly {
@@ -202,6 +203,23 @@ void ParadoxAI::PlayClashPair()
         currentClip = clip;
 }
 
+namespace {
+// Cut scene of phases 1-16 (0x00AC034C); the debug tuning picks a test
+// sequence instead. NOTE: the sequence names are not in the binary, and the
+// console indexes the table with any phase.
+uint32_t PhaseSequence(int phase)
+{
+    static const uint32_t kPhaseSequences[16] = {
+        0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
+        0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
+        0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
+    };
+    if (g_paradoxDebugTestSequence)
+        return 0x1840AF90u;
+    return phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
+}
+} // namespace
+
 // @func 0x0005FAF8 ParadoxAI::ChooseState
 void ParadoxAI::ChooseState()
 {
@@ -213,16 +231,7 @@ void ParadoxAI::ChooseState()
     case 8: {
         if (!(stateTime > 0.1f))
             break;
-        // Cut scenes of phases 1-16 (0x00AC034C); the debug tuning picks a
-        // test sequence instead. NOTE: the sequence names are not in the binary.
-        static const uint32_t kPhaseSequences[16] = {
-            0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
-            0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
-            0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
-        };
-        // NOTE: the console indexes the table with any phase.
-        const uint32_t phaseSequence = phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
-        const uint32_t sequence = g_paradoxDebugTestSequence ? 0x1840AF90u : phaseSequence;
+        const uint32_t sequence = PhaseSequence(phase);
         gameplay::StopSequenceByName(sequence);
         g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
         SetState(6);
@@ -279,6 +288,36 @@ void ParadoxAI::FreezeCamera()
     mode->focusDistance = 0.0f;
     cameraMode = mode;
     fightCamera->PushMode(0.0f, mode, false);
+}
+
+// @func 0x0005E6A4 ParadoxAI::FinishPhaseSequence
+void ParadoxAI::FinishPhaseSequence()
+{
+    if (!field_200)
+        return;
+    field_200 = false;
+    if (field_1FF) {
+        field_1FF = false;
+        bars[field_1D4]->Show(true, true, false);
+    }
+    Entity* player = PlayerCharacter();
+    Entity* character = player && player->HasTypeBit(3) ? player : nullptr;
+    if (field_203) {
+        field_203 = false;
+        if (player)
+            player->DetachChild(fightCamera);
+        fightCamera->SetActiveVisual(false);
+        fightCamera->flags &= ~0x8000u;
+    }
+    if (character) {
+        static_cast<entity::Character*>(character)->flags3C8 &= ~entity::Character::kFlag3C8_NoCostume;
+        character->SetActive(false);
+        character->SetScriptState(0xBC1BA9E7u);
+        BodySync(character->GetComponent00());
+    }
+    field_1FD = false;
+    gameplay::StopSequenceByName(PhaseSequence(phase));
+    GameWorldSetBossFlag(false);
 }
 
 } // namespace ai
