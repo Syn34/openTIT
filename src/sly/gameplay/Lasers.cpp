@@ -2,6 +2,9 @@
 #include "sly/gameplay/Lasers.h"
 
 #include "agl/AglRenderTarget.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglResources.h"
+#include "agl/AglShaderClass.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
@@ -24,6 +27,7 @@
 #include "sly/tuning/LaserFieldTuning.h"
 
 #include <cfloat>
+#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -1084,13 +1088,70 @@ void LaserTestCharacter(LaserManager& manager, entity::Entity* character)
     (void)character;
 }
 
-// TODO(0x0039F840 LaserFieldColorMaterials)
+// TODO(game world +0x1285E4): the world render context is not modelled.
+agl::AglDrawList* LaserWorldDrawList() { return nullptr; }
+
+// @func 0x0039F840 LaserFieldColorMaterials
 void LaserFieldColorMaterials(const ape::ApeTArray<ape::Vec3>& points, const uint8_t color[4],
                               LaserField::MaterialSet& set)
 {
-    (void)points;
-    (void)color;
-    (void)set;
+    if (set.count == 0 || points.Count() == 0)
+        return;
+    // Extent of the triangles in X and Z.
+    float minX = 3.4028235e38f, minZ = 3.4028235e38f;
+    float maxX = -3.4028235e38f, maxZ = -3.4028235e38f;
+    for (const ape::Vec3& p : points) {
+        minX = std::min(minX, p.x);
+        minZ = std::min(minZ, p.z);
+        maxX = std::max(maxX, p.x);
+        maxZ = std::max(maxZ, p.z);
+    }
+    const float uDist = set.uDist > 0.0f ? set.uDist : maxX - minX;
+    const float vDist = set.vDist > 0.0f ? set.vDist : maxZ - minZ;
+
+    agl::AglMaterial* first = set.materials[0];
+    agl::AglMaterialAnim* anim = first ? first->anim : nullptr;
+    agl::AglMaterial* material = first;
+    bool animateUVs = true;
+    if (anim && set.count > 1) {
+        // A flip book: the animation's U offset picks the frame.
+        animateUVs = false;
+        const float* uv = agl::GetMaterialAnimMatrix(anim);
+        material = set.materials[int(uv[8] * float(set.count - 1))];
+        if (material != first)
+            anim->Update();
+    }
+
+    agl::AglDrawList* list = LaserWorldDrawList();
+    if (!list)
+        return;
+    static const ape::Matrix34 kIdentity{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},
+                                         {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
+    list->SetMaterial(material, 0);
+    list->SetWorldMatrix(kIdentity, 0);
+    agl::AglDrawPrimitive prim;
+    list->AllocPrimitive(&prim, 5, points.Count(), 0);   // NOTE: primitive type 5 read as a triangle list
+    for (uint32_t i = 0; i < points.Count(); ++i) {
+        const ape::Vec3& p = points[i];
+        float u = (p.x - minX) / uDist;
+        float v = (p.z - minZ) / vDist;
+        if (animateUVs && anim) {
+            const float* m = agl::GetMaterialAnimMatrix(anim);
+            const float su = u * m[0] + v * m[4] + m[8];
+            const float sv = u * m[1] + v * m[5] + m[9];
+            u = su;
+            v = sv;
+        }
+        agl::AglDrawVertex& vertex = prim.vertices[i];
+        vertex.position[0] = p.x;
+        vertex.position[1] = p.y;
+        vertex.position[2] = p.z;
+        for (int c = 0; c < 4; ++c)
+            vertex.color[c] = color[c];
+        vertex.uv[0] = u;
+        vertex.uv[1] = v;
+    }
+    list->EndPrimitive();
 }
 
 

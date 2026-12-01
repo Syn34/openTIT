@@ -573,7 +573,7 @@ void AglMaterialAnim::GetOffset(float out[2]) const
 // Current texture coordinate matrix of a material animation (rows of four
 // floats: u axis, v axis, translation (z = 1), w row): the rotation about
 // the rotation channel's pivot, then the offset.
-static const float* GetMaterialAnimMatrix(AglMaterialAnim* anim)
+const float* GetMaterialAnimMatrix(AglMaterialAnim* anim)
 {
     static float rows[16];   // 0x010C5C40
     float offset[2];

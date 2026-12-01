@@ -256,6 +256,9 @@ void UploadUVTransform(AglMaterialAnim* anim, uint32_t reg, float scaleU, float 
 void UploadUVOffset(const AglMaterialAnim* anim, uint32_t reg);
 // UV transform rows for 'anim' scaled by (scaleU, scaleV).
 const float* BuildUVTransform(AglMaterialAnim* anim, float scaleU, float scaleV);
+// Current texture coordinate matrix of a material animation as four rows of
+// four floats (u axis, v axis, translation, w); a shared buffer (0x0050B980).
+const float* GetMaterialAnimMatrix(AglMaterialAnim* anim);
 
 // Helpers shared by the classes' SelectTechnique implementations.
 bool IsSkinned(const AglRenderItem* item);
