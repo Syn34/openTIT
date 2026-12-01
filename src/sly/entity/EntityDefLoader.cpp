@@ -10,6 +10,7 @@
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/entity/ActorDefs.h"
+#include "sly/entity/LaserFieldEntity.h"
 #include "sly/gameplay/DragonSequence.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/entity/ActorEntities.h"
@@ -152,7 +153,7 @@ const DefClass kDefClasses[] = {
     {0x044344C9u, CreateInteractivePropAUseDef},
     {0x2190D8D7u, CreateSoundActorB16B48Def},
     {0x201FA54Fu, CreateActorGroupDef},
-    {0x1B733030u, nullptr},                              // laser field 0x000C1780
+    {0x1B733030u, CreateLaserFieldDef},                 // laser field
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
     {0x3F0EA991u, nullptr},                              // 0x00176CC0
