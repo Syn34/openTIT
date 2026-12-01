@@ -160,7 +160,7 @@ AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim)
     return nullptr;
 }
 
-const // @func 0x002541C0 AnimComponent::FindSlot
+const
 AnimComponent::LayerSlot* AnimComponent::FindSlot(uint32_t anim) const
 {
     return const_cast<AnimComponent*>(this)->FindSlot(anim);
