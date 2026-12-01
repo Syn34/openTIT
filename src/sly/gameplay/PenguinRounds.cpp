@@ -642,3 +642,83 @@ void WhackPenguinMinigame::Reset()
 
 } // namespace gameplay
 } // namespace sly
+
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/game/AppRuntime.h"
+
+namespace sly {
+namespace gameplay {
+
+namespace {
+// Band bone of the slingshot and its rest depth.
+constexpr uint32_t kBone_SlingshotBand = 0x0026D2FAu;
+constexpr float kBandRestDepth = 0.64f;
+// Script state of the slingshot entity when it is put down.
+constexpr uint32_t kState_SlingshotIdle = 0x002237D4u;
+// The level's slingshot props, shown again after the game.
+constexpr uint32_t kSlingshotProps[] = {
+    0x13032ED3u, 0x4D62ABFEu, 0x13032ED4u, 0x4D62ABDDu, 0x4D62ABDEu, 0x4D62ABBEu,
+    0x4D62ABBFu, 0x4D62ABC0u, 0x13032ED5u, 0x4D62ABFCu, 0x4D62ABFDu,
+};
+} // namespace
+
+// @func 0x0040DA8C PenguinSlingshotMinigame::Band::Release
+void PenguinSlingshotMinigame::Band::Release()
+{
+    if (entity) {
+        if (ape::world::ApeSkeletonBone* bone = entity->GetBoneByName(kBone_SlingshotBand)) {
+            bone->local->translation.z = kBandRestDepth;
+            bone->local->translation.x = -pull;
+            bone->local->translation.y = -bone->def->inverseBind.translation.y;
+            if (ape::world::ApeObj* object = entity->object) {
+                object->MarkDirty();
+                if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton())
+                    skeleton->flags |= ape::world::kSkelFlag_Dirty;
+            }
+        }
+    }
+    entity = nullptr;
+}
+
+// @func 0x00410300 PenguinSlingshotMinigame::Slot21
+void PenguinSlingshotMinigame::Slot21()
+{
+    PenguinMinigame::Slot21();
+    if (!running)
+        return;
+    running = false;
+    if (gui)
+        gui->Release();
+    gui = nullptr;
+    CloseCamera();
+    GivePlayerBack(0x8ECB3553u);
+    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    RunGlobalScript(0xB3000DC2u);
+    field_70 = 0;
+    field_68 = false;
+    if (entity::Entity* player = GetGame()->PlayerCharacter())
+        if (entity::Entity* part = player->FindDescendant(kPart_Hidden))
+            part->SetVisible(true, true, true, true);
+    for (PenguinSlingshotRecord* record : penguins)
+        delete record;
+    penguins.Clear();
+    GetGame()->RemoveCallback(0, this, nullptr);
+    for (uint32_t prop : kSlingshotProps) {
+        if (ape::world::ApeObj* object = ape::world::FindInstance(prop, 0))
+            object->SetVisible(true, false);
+    }
+    if (standIn && inMontage)
+        penguin::Retire(standIn);
+    if (lifePopup)
+        lifePopup->SetEnabled(false, false);
+    const uint8_t pad = GetGame()->Player(0).padIndex;
+    GetAppRuntime().players[pad < kLocalPlayerCount ? pad : 0].StopRumble();
+    if (band.entity)
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(band.entity->GetAnimScript()))
+            script->SetState(kState_SlingshotIdle);
+    band.Release();
+}
+
+} // namespace gameplay
+} // namespace sly

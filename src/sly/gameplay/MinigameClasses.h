@@ -396,11 +396,34 @@ public:
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    // Slot 21 (0x00410300): gives the player back, shows the level's
+    // slingshot props again and lets the band go slack.
+    void Slot21() override;
     void Slot23() override;   // 0x00412D50
+
+    // The slingshot's band (+0xC0): the slingshot entity, whose band bone
+    // is pulled back by `pull`.
+    struct Band {
+        entity::Entity* entity = nullptr;   // +0x00
+        uint32_t field_04 = 0;              // +0x04
+        uint32_t field_08 = 0;              // +0x08
+        bool field_0C = false;              // +0x0C
+        uint32_t field_10 = 0;              // +0x10
+        float pull = 0.0f;                  // +0x14
+        // 0x0040DA8C: the band bone goes back to its rest offset and the
+        // slingshot is let go.
+        void Release();
+    };
+
     entity::Entity* standIn = nullptr; // +0x5C the player, or the montage's copy of it
-    ape::ApeTArray<void*> field_A4;    // +0xA4
+    bool field_68 = false;             // +0x68
+    ape::ApeGuiFile* gui = nullptr;    // +0x6C "GettingStronger" HUD
+    uint32_t field_70 = 0;             // +0x70
+    ape::ApeTArray<PenguinSlingshotRecord*> penguins;   // +0xA4
+    Band band;                         // +0xC0
     WorldObject* spawned[2] = {};      // +0x14C
     uint8_t flags[4] = {};             // +0x1DC
+    hud::HudObject* lifePopup = nullptr;   // +0x1E0
 };
 
 // Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4): the penguin's
