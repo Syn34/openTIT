@@ -62,6 +62,19 @@ constexpr uint32_t kDialogGroup2 = 0x1E;
 // Audio heap and its memory (0x00F65B58 / 0x00F65B5C).
 ape::ApeRegionHeap* g_audioHeap = nullptr;
 void* g_audioHeapMemory = nullptr;
+size_t g_audioHeapBytes = 0;
+// Main audio heap (0x00F65B50, memory 0x00F65B54), created by the audio
+// system start-up with this size. NOTE: the port creates it on first use.
+constexpr size_t kMainAudioHeapBytes = 0x104CCCC;
+ape::ApeRegionHeap* g_mainAudioHeap = nullptr;
+void* g_mainAudioHeapMemory = nullptr;
+
+bool InRegion(const void* p, const void* base, size_t bytes)
+{
+    const auto* b = static_cast<const uint8_t*>(base);
+    const auto* q = static_cast<const uint8_t*>(p);
+    return base && q >= b && q < b + bytes;
+}
 
 Voice* LiveVoice(VoiceId id)
 {
@@ -229,8 +242,34 @@ void SetAudioHeapSize(int kilobytes)
     g_audioHeapMemory = ape::MemAlloc(bytes, ape::kMemClass_Default, 16);
     if (!g_audioHeapMemory)
         return;
+    g_audioHeapBytes = bytes;
     g_audioHeap = new ape::ApeRegionHeap();
     g_audioHeap->Init(g_audioHeapMemory, bytes, false);
+}
+
+void* AudioHeapAlloc(uint32_t size)
+{
+    if (!g_mainAudioHeapMemory) {
+        g_mainAudioHeapMemory = ape::MemAlloc(kMainAudioHeapBytes, ape::kMemClass_Default, 16);
+        if (!g_mainAudioHeapMemory)
+            return nullptr;
+        g_mainAudioHeap = new ape::ApeRegionHeap();
+        g_mainAudioHeap->Init(g_mainAudioHeapMemory, kMainAudioHeapBytes, false);
+    }
+    void* data = g_mainAudioHeap->Alloc(16, size);
+    if (!data && g_audioHeap)
+        data = g_audioHeap->Alloc(16, size);
+    return data;
+}
+
+void AudioHeapFree(void* data)
+{
+    if (!data || !g_mainAudioHeapMemory)
+        return;
+    if (g_audioHeap && InRegion(data, g_audioHeapMemory, g_audioHeapBytes))
+        g_audioHeap->Free(data);
+    else
+        g_mainAudioHeap->Free(data);
 }
 
 // @func 0x004431A0 IsRequestReady

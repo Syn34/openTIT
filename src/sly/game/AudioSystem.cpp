@@ -112,7 +112,6 @@ namespace {
 std::map<uint32_t, SoundBankDefs*> g_soundBanks;              // 0x010AFEB0
 SoundBankDefs* g_defaultSoundBank = nullptr;                  // 0x00F65B60
 uint32_t g_defaultSoundBankHash = 0;                          // 0x010B00D8
-std::vector<std::pair<uint32_t, SoundBankDefs*>> g_globalSoundBanks;   // 0x010AFEB8
 
 SoundDef* FindInBank(const SoundBankDefs* bank, uint32_t soundHash)
 {
@@ -152,12 +151,8 @@ bool UnloadSoundBank(uint32_t bankHash)
             }
         }
     }
-    Backend().UnloadBank(bank->libraryBank);
-    // NOTE: the console also frees the bank's per-sound tables and its file
-    // image (from the audio heap); the port's bank owns no such memory.
-    bank->loaded = false;
-    delete bank;
     g_soundBanks.erase(it);
+    FreeSoundBank(bank);
     ResolveSoundNames();
     return true;
 }
@@ -173,9 +168,34 @@ const SoundBankDefs* DefaultSoundBank()
     return g_defaultSoundBank;
 }
 
+// The always searched banks are the registry's own entries.
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank)
 {
-    g_globalSoundBanks.emplace_back(bankHash, bank);
+    RegisterSoundBank(bankHash, bank);
+}
+
+SoundBankDefs* FindSoundBank(uint32_t bankHash)
+{
+    auto it = g_soundBanks.find(bankHash);
+    return it == g_soundBanks.end() ? nullptr : it->second;
+}
+
+uint32_t DefaultSoundBankHash()
+{
+    return g_defaultSoundBankHash;
+}
+
+std::vector<SoundBankDefs*> RegisteredSoundBanks()
+{
+    std::vector<SoundBankDefs*> banks;
+    for (const auto& entry : g_soundBanks)
+        banks.push_back(entry.second);
+    return banks;
+}
+
+void ClearSoundBankRegistry()
+{
+    g_soundBanks.clear();
 }
 
 // @func 0x00441AC0 FindSoundDef
@@ -198,7 +218,7 @@ SoundDef* FindSoundDef(uint32_t soundHash, uint32_t* bankHash)
             *bankHash = g_defaultSoundBankHash;
     }
     if (!def) {
-        for (const auto& entry : g_globalSoundBanks) {
+        for (const auto& entry : g_soundBanks) {
             if (SoundDef* found = FindInBank(entry.second, soundHash)) {
                 *bankHash = entry.first;
                 return found;

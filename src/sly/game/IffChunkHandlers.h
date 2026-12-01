@@ -14,6 +14,7 @@ bool SkipVersionChunkC(ape::iff::IffReader* reader);
 bool AudioBankVersionChunk(ape::iff::IffReader* reader);
 // Version of the audio bank being loaded (set by AudioBankVersionChunk).
 uint32_t AudioBankVersion();
+void ResetAudioBankVersion();
 bool ParseNestedChunk(ape::iff::IffReader* reader);
 bool IgnoreChunk(ape::iff::IffReader* reader);
 bool IgnoreChunkCopy(ape::iff::IffReader* reader);
@@ -30,7 +31,6 @@ bool ReadLevelHeaderChunk(ape::iff::IffReader* reader);
 bool ReadLevelDataChunk(ape::iff::IffReader* reader);
 
 // Loader state cleared by the container handlers (see the .cpp).
-uint32_t AudioChunkState(int index);
 const char* EntityChunkFileName();
 const char* LevelDataChunkName();
 

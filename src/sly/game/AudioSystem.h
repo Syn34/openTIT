@@ -68,6 +68,26 @@ public:
         (void)bank; (void)soundIndex; (void)params;
         return 0;
     }
+    // Sound banks: loads a bank image (kept in memory by the caller) and
+    // describes its sounds. LoadBank returns 0 on failure.
+    virtual uint32_t LoadBank(const void* image) { (void)image; return 0; }
+    virtual int BankSoundCount(uint32_t bank) { (void)bank; return 0; }
+    virtual bool BankSoundName(uint32_t bank, int index, char* name, size_t size)
+    {
+        (void)bank; (void)index; (void)name; (void)size;
+        return false;
+    }
+    // Stream count and priority authored in the bank; false without them.
+    virtual bool BankSoundInfo(uint32_t bank, int index, int* streams, int* priority)
+    {
+        (void)bank; (void)index; (void)streams; (void)priority;
+        return false;
+    }
+    virtual int BankSoundStreams(uint32_t bank, int index) { (void)bank; (void)index; return 0; }
+    virtual bool BankSoundLoops(uint32_t bank, int index) { (void)bank; (void)index; return false; }
+    virtual int BankSoundGroup(uint32_t bank, int index) { (void)bank; (void)index; return 0; }
+    // Directory set with SetStreamRoot.
+    virtual const char* StreamRoot(int index) { (void)index; return ""; }
     // Applies the changed values of 'params' to a playing voice.
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
@@ -162,7 +182,11 @@ struct SoundDef {
     float lowPassExponent = 1.0f; // +0x20
     float distanceStep = 0.0f;  // +0x24 > 0: register 1 follows distance / distanceStep
     float cullDistance = 0.0f;  // +0x28 beyond it the voice is not played / stopped
-    bool zoned = false;         // +0x50 volume scaled by the sound volume it sits in
+    float boxMin[3] = {};       // +0x30 box falloff ("boxFOmin")
+    float boxMax[3] = {};       // +0x40 ("boxFOmax")
+    bool zoned = false;         // +0x50 "restrictToZone": volume scaled by the sound volume it sits in
+    bool debug = false;         // +0x51
+    bool excludeFromHighPass = false; // +0x52 "bExcludeFromHPFilter"
     int16_t soundIndex = 0;     // +0x54 index in the library bank
     int32_t variantCount = 0;   // +0x58 > 0 for multi-part (queued) sounds. NOTE: also
                                 // raised to the library's stream count by the audio update
@@ -185,10 +209,29 @@ struct SoundName {
 };
 
 // Sound definitions of one loaded bank, by sound name hash.
+// Music states of a sound (bank chunk SNED, 0xFC bytes): for each of three
+// states and three triggers, the value each of the three music registers
+// moves to and how long the move takes.
+struct MusicStateTable {
+    struct Step {
+        int32_t target = 0;     // iTargetRegisterValue
+        float fadeDuration = 0.0f; // fFadeDuration
+    };
+    struct Row {
+        Step registers[3];
+        uint32_t pad = 0;
+    };
+    Row rows[3][3];
+};
+
+// A loaded sound bank (0x13C bytes on the console).
 struct SoundBankDefs {
-    std::map<uint32_t, SoundDef*> defs;
-    uint32_t libraryBank = 0;   // +0x00 the sound library's bank id
+    uint32_t libraryBank = 0;   // +0x00 the sound library's bank handle
+    void* bankData = nullptr;   // +0x04 bank image (audio heap)
+    std::map<uint32_t, SoundDef*> defs;                // +0x08 by sound name hash
+    std::map<uint32_t, MusicStateTable*> musicStates;  // +0x20 by sound name hash
     bool loaded = false;        // +0x38
+    char name[0x100] = {};      // +0x39
 };
 // Bank registry (0x010AFEB0; it owns the registered banks, which are
 // allocated with new), the level's default bank (0x00F65B60, name
@@ -201,6 +244,28 @@ bool UnloadSoundBank(uint32_t bankHash);
 void SetDefaultSoundBank(uint32_t bankHash, SoundBankDefs* bank);
 const SoundBankDefs* DefaultSoundBank();
 void AddGlobalSoundBank(uint32_t bankHash, SoundBankDefs* bank);
+SoundBankDefs* FindSoundBank(uint32_t bankHash);
+uint32_t DefaultSoundBankHash();
+std::vector<SoundBankDefs*> RegisteredSoundBanks();
+void ClearSoundBankRegistry();
+// Frees a bank: its sound records and music tables, the library bank and
+// its image (AudioBanks.cpp).
+void FreeSoundBank(SoundBankDefs* bank);
+// Loads a sound bank file image (IFF) and registers it, or makes it the
+// level's default bank. False if the bank is already loaded or failed.
+bool LoadSoundBankFile(uint32_t bankHash, const char* name, void* data, uint32_t size, bool makeDefault);
+// Registers the sound bank chunk handlers (SBKF/SBKH/SBKD, SBXF/SBXH/SBXD,
+// SPMH/SPMD, SNEH/SNED, SVOH/SVOD).
+void RegisterSoundBankChunks();
+void ClearSoundBankLoadingState();
+// Default priority / time scaling of a voice group (31 groups: SFX, Music,
+// Dialog, User01..28; "Audio.DefaultGroupPriorities.*", "Audio.GroupTimeScale.*").
+int32_t DefaultGroupPriority(int group);
+bool GroupTimeScaled(int group);
+// Audio heap allocations (bank images): the main audio heap first, then the
+// one sized by SetAudioHeapSize.
+void* AudioHeapAlloc(uint32_t size);
+void AudioHeapFree(void* data);
 // Looks a sound up in bank *bankHash, then the default bank, then the global
 // banks; *bankHash is updated to the bank that had it. Null when audio is
 // off or the sound is unknown.
