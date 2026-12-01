@@ -238,6 +238,13 @@ void InteractionWithdraw(EntityComponent* interaction);
 // The character asks to leave what it uses: the object its +0x17C interface
 // hands out (slot 3) has flag bit 19 (+0x24). NOTE: meaning from use.
 bool CharacterWantsToLeave(Entity* character);
+// The hit clip 0x320AA7B0 a turret user plays when shot: through 0x002775A8
+// (blend 1, 0.25 s, layer mask 0x210000) normally, or 0x002983C0 while the
+// game flag 0x01052E28 is set.
+void CharacterPlayTurretHitClip(EntityComponent* component);
+// Holder component (type 3) word +0x28 bit 12. NOTE: meaning unknown; set,
+// it keeps turret users from being hurt.
+bool HolderComponentGuards(EntityComponent* holder);
 // Effect played on a character component (0x002775A8: effect, length, fade).
 void PlayCharacterFx(EntityComponent* component, uint32_t fx, float length, float fade);
 // Skin component (type 0x13): rate (+0x4D0), the scale pair (+0x4C8/+0x4CC),

@@ -547,6 +547,11 @@ public:
     // Slot 71: the definition's aim offset in the frame of `frameObject`
     // (or of the prop).
     ape::Vec3 GetAimPoint() override;
+    // Slot 87: projectiles hurt the player using the turret (unless its
+    // holder component guards it): a hit that leaves the player alive takes
+    // the actor reaction and plays the hit clip on the player; otherwise the
+    // turret enters state 10 (0x001E43A0).
+    void OnHitCategory4(EntityHitRecord& hit) override;
 
     // Takes the turret camera off the game camera (over
     // Entity.PlayerTurret.Camera.EaseOutTime) and deletes it (0x001DEC60).
@@ -569,6 +574,7 @@ public:
     camera::CameraMode* cameraMode = nullptr; // 0x26C the turret camera
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
+    int32_t turretMode = 0;                   // 0x2C0 NOTE: modes 4 and 5 ignore projectiles
     // Shot callback of the turret's weapon (0x001E4E14): the weapon aims at
     // the current target, each shot heats the barrel, and the overheat
     // state steps on (1 -> 2, else 1) once the heat is under the

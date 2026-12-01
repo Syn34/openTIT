@@ -1455,6 +1455,31 @@ void InteractivePropC::InteractionEnd(bool completed)
     InteractionCancel();
 }
 
+// @func 0x001E43A0 InteractivePropC::OnHitCategory4
+void InteractivePropC::OnHitCategory4(EntityHitRecord& hit)
+{
+    if (!ReceiveHit(hit) || turretMode == 5 || turretMode == 4)
+        return;
+    Entity* user = InteractionUser(EntityInteraction(this));
+    if (!user)
+        return;
+    Entity* player = PlayerEntity(int(int8_t(user->flags >> 24)));
+    if (!player || !player->HasTypeBit(3))
+        return;
+    EntityComponent* holder = EntityComponent03(player);
+    if (holder && HolderComponentGuards(holder))
+        return;
+    auto* hurt = static_cast<ScriptedEntity*>(player);
+    if (!hurt->Damage(hit.data.projectile.damage, hit.source, hit.reaction)) {
+        const int state = EntityGetState(this, 0);
+        if (state != 11 && state != 10 && state != 12)
+            EntitySetState(this, 0, 10);
+        return;
+    }
+    ActorEntity::OnHitCategory4(hit);
+    CharacterPlayTurretHitClip(player->GetCharacterComponent());
+}
+
 // @func 0x001E4388 InteractivePropC::InteractionOffer
 uint32_t InteractivePropC::InteractionOffer(int kind, Entity* other)
 {

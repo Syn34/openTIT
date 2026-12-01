@@ -199,5 +199,10 @@ void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* chi
 void CharacterSettleAfterMove(Entity*, float, int32_t, int32_t) {}
 void CharacterStoreRestorePoint(Entity* character) { static_cast<Character*>(character)->StoreRestorePoint(); }
 
+// TODO(0x002775A8 / 0x002983C0 / 0x01052E28)
+void CharacterPlayTurretHitClip(EntityComponent* component) { (void)component; }
+// TODO(holder component +0x28)
+bool HolderComponentGuards(EntityComponent* holder) { (void)holder; return false; }
+
 } // namespace entity
 } // namespace sly
