@@ -264,18 +264,45 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
 };
 
-// Definition with one array of 12-byte records (vtable 0x00B14FD8; spawn
-// 0x001A51E8). NOTE: the entity class and the records are not identified.
+// Definition of breakable chains (element "BreakableChain", vtable
+// 0x00B14FD8, type bit 0x400; spawn 0x001A51E8): one record per piece.
 class EntityDefB14FD8 : public EntityDef {
 public:
+    // Three per-piece values (attributes 0x800ACF3A, 0xEABE8E36, 0xA88C3581
+    // of a piece element; 3 each by default, never negative).
     struct Record {
-        uint32_t field_00 = 0;
-        uint32_t field_04 = 0;
-        uint32_t field_08 = 0;
+        float field_00 = 3.0f;
+        float field_04 = 3.0f;
+        float field_08 = 3.0f;
     };
+    explicit EntityDefB14FD8(const struct BreakableChainDefDesc& desc);   // 0x001A44E0
     ~EntityDefB14FD8() override;
-    ape::ApeTArray<Record> records;   // 0x8C
+    ape::ApeTArray<Record> records{16, nullptr, true};   // 0x8C
+    uint32_t field_A0 = 0;            // 0xA0 hash attribute 0x0593DA57
+    uint32_t field_A4 = 0;            // 0xA4 hash attribute 0x93257D06
+    ape::Vec3 angles{};               // 0xB0 radians (attribute 0x04BF2E44, degrees)
+    ape::Vec3 field_C0{};             // 0xC0 attribute 0x5E4680E6
+    uint32_t field_D0 = 0;            // 0xD0 hash attribute 0x3918A366
 };
+
+// Description of breakable chains (EntityDefDesc + 0x48 bytes).
+struct BreakableChainDefDesc : EntityDefDesc {
+    BreakableChainDefDesc() = default;
+    // Values over the parent's (another breakable chain) (0x001A54A8). A
+    // piece count (attribute 0x2086522B) makes that many default pieces;
+    // piece elements (0x048992CE, 1-based "index" 0x042930B2) set their values.
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::ApeTArray<EntityDefB14FD8::Record> records{16, nullptr, true};   // 0x4C
+    uint32_t field_60 = 0;            // 0x60
+    uint32_t field_64 = 0;            // 0x64
+    ape::Vec3 angles{};               // 0x70
+    ape::Vec3 field_80{};             // 0x80
+    uint32_t field_90 = 0;            // 0x90
+};
+// 0x001A5AD8.
+EntityDef* CreateBreakableChainDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                   const EntityDefDesc& loader, const EntityDef* parent);
 
 } // namespace entity
 } // namespace sly
