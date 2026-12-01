@@ -25,6 +25,11 @@ void SetHierarchyLod(ape::world::ApeObj* object, uint32_t lod);
 // The object itself or its first descendant named 'nameHash' (objects
 // without a cached hash are compared by their hashed name), or null.
 ape::world::ApeObj* FindInHierarchy(ape::world::ApeObj* object, uint32_t nameHash);
+// The first object of the tree starting at `object` (the object itself,
+// then its later siblings, then its children, depth first) whose definition
+// has the animation name hash `animHash`; null if none (0x00280A0C, used by
+// the AeSpline component). Every object visited must have a definition.
+ape::world::ApeObj* FindByDefAnimHash(ape::world::ApeObj* object, uint32_t animHash);
 
 // Screen position (0..1, y down; z 0) of a world position in the main view.
 ape::Vec3 WorldToScreenPoint(const ape::Vec3& position);
