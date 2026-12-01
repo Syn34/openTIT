@@ -652,6 +652,35 @@ bool AnimComponent::PlayAnimByName(float speedScale, float blendTime, float cont
     return PlayAnim(speedScale, blendTime, controlValue, duration, ape::HashNameNoCase(clip), anim, loop, listener);
 }
 
+// @func 0x002983C0 AnimComponent::PlayAdditiveAnim
+bool AnimComponent::PlayAdditiveAnim(uint32_t clip, uint32_t anim, bool loop)
+{
+    const LayerSlot* slot = FindSlot(anim);
+    if (!controller)
+        return false;
+    const ape::anim::AnimSetSlot* setSlot = SetSlot(currentSlot);
+    const ape::anim::AnimClipDef* clipDef = setSlot && setSlot->set ? FindClipInSet(setSlot->set, clip) : nullptr;
+    if (!clipDef || !slot)
+        return PlayAdditive(clip, anim, loop, 0);
+    if (clipDef->flags & ape::anim::kClip_ControlDriven) {
+        ape::anim::AnimClipManager* clips = GameAnimClipManager();
+        if (!clips || clipDef->controlType < 0 || uint32_t(clipDef->controlType) >= clips->controlTypeCount)
+            ape::TempFormat("Unknown Anim ctrl value type pass used!");
+    }
+    ape::anim::AnimPlayDesc desc{};
+    ape::anim::AnimPlayContext ctx{};
+    setSlot->set->PlayClip(clipDef, desc, ctx, -1);
+    anim::AnimLayer* layer = controller->FindLayer(anim);
+    auto* binding = layer ? static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(desc.anims[0].animHash))
+                          : nullptr;
+    if (!binding)
+        return false;
+    binding->blendHint = anim::HkaAnimationBinding::kBlend_Additive;
+    layer->AddSecondaryControl(binding, loop, 1.0f, 0.0f, 0);
+    layer->SetSecondaryMasterWeight(field_17C);
+    return true;
+}
+
 // @func 0x00276A20 AnimComponent::SetLayerTime
 void AnimComponent::SetLayerTime(float time, bool normalized, uint32_t anim)
 {

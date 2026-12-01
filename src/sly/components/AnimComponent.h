@@ -130,6 +130,11 @@ public:
     // percentage, loop count or float value) was passed since the last call.
     void RunLayerTimedEvents(uint32_t anim);
 
+    // 0x002983C0: plays the clip named `clip` of the current anim set
+    // additively on the layer `anim` (PlayAdditive for clips the set does
+    // not know).
+    bool PlayAdditiveAnim(uint32_t clip, uint32_t anim, bool loop);
+
     // TODO(0x00298C10 AnimComponent::AttachSound): plays a sound at the
     // owner (sound parameter block positions are not modelled yet) and keeps
     // the voice in `sounds`.
