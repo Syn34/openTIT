@@ -424,6 +424,11 @@ void BinocucomSetVisible(Binocucom* gadget, bool visible, uint32_t style, bool f
 void BinocucomSetFlag12(Binocucom* gadget, bool value);                  // +0xF4 bit 12
 // Animation state (+0xF4 bits 20-27): 0 put away, 3 fully up.
 int BinocucomState(const Binocucom* gadget);
+// Shows a speaker portrait/name on the screen for `time` seconds
+// (0x002ABD48). NOTE: `value` is passed through from the script.
+void BinocucomShowSpeaker(Binocucom* gadget, float time, const char* name, uint32_t value);
+// The speaker animation still runs (+0x198 bit 31 or bit 30).
+bool BinocucomSpeakerBusy(const Binocucom* gadget);
 // The camera manager exists, its current transform (axes +0x60,
 // translation +0x90) and field of view (+0x164).
 bool HasCameraManager();

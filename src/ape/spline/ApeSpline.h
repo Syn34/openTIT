@@ -106,6 +106,10 @@ public:
     SplinePoint& GetPoint(uint32_t i) { return m_points[i]; }
     const SplinePoint& GetPoint(uint32_t i) const { return m_points[i]; }
 
+    // Becomes a copy of `other`: same capacity, flags, points (position,
+    // tangents and parameter), count and length; the segment search restarts.
+    void CopyFrom(const ApeSpline& other);
+
     // Bezier control points of segment i (points i and i + 1).
     void GetSegment(uint32_t i, BezierSegment& out) const;
 

@@ -90,6 +90,7 @@ void InstallWorldRenderHooks()
         const AglMaterial* material = ToTopology(mesh)->meshes[part].material;
         return material ? material->flags : uint8_t(0);
     };
+    hooks.releaseParticleDef = [](void* particleDef) { static_cast<AglEmitProperties*>(particleDef)->Release(); };
 }
 
 } // namespace
