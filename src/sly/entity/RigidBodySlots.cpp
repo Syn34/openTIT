@@ -17,6 +17,7 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
 #include <cfloat>
+#include "sly/game/SlyGame.h"
 #include <cmath>
 #include <cstring>
 #include "ape/world/ApeDef.h"
@@ -402,6 +403,46 @@ TargetableCBase::~TargetableCBase()
 // @func 0x00758924 TargetableCVariant::~TargetableCVariant (thunk, +0x180)
 // @func 0x007587D4 TargetableCVariant::~TargetableCVariant (deleting thunk, +0x180)
 TargetableCVariant::~TargetableCVariant() = default;
+
+// @func 0x001FEF38 TargetableCLinked::TargetableCLinked
+TargetableCLinked::TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc) : TargetableCBase(desc)
+{
+    constexpr uint32_t kLinkDef_OwnLayer = 0x00400000u;
+    constexpr uint32_t kLinkDef_LinkPlayer = 0x10000000u;
+    constexpr uint32_t kLinkedLayer = 0x1D;
+    if (desc.field_FD)
+        linkedFlags |= 0x10000000u;
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if ((linkDef->linkFlags & kLinkDef_OwnLayer) && rigidBody && RigidBodyInWorld(rigidBody))
+        RigidBodySetFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0xFFFF0000u) | kLinkedLayer);
+    if (linkDef->linkFlags & kLinkDef_LinkPlayer) {
+        Entity* player = g_game->players[0].character;
+        if (!linked && player) {
+            linked = player;
+            player->AddRef();
+        }
+    }
+    field_24C = linkDef->field_1A8;
+    targetFlags = static_cast<uint16_t>((targetFlags & ~0x40u) | (field_24C > 0.0f ? 0x40u : 0u));
+}
+
+// @func 0x001FF16C TargetableCLinkedDef::Spawn
+Entity* TargetableCLinkedDef::Spawn(EntityPlacement* placement)
+{
+    // NOTE: the console passes an empty string as the description's field_28.
+    objects::TargetableCLinkedInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
+                                                ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
+                                                (hitFlags & 0x00400000u) != 0, false, false, true, false, true,
+                                                false, false, 0, 0xFF, 0);
+    desc.field_F4 = -1.0f;
+    desc.field_F8 = FLT_MAX;
+    desc.field_FD = (linkFlags & 0x20000000u) != 0;
+    desc.typeBits[0] |= 0x60;
+    placement->FillInstanceDesc(desc);
+    auto* target = new TargetableCLinked(desc);
+    target->OnSpawn();
+    return target;
+}
 
 // @func 0x00758B88 TargetableCLinked::~TargetableCLinked
 // @func 0x00758C10 TargetableCLinked::~TargetableCLinked (deleting)

@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -654,6 +654,8 @@ class TargetableCLinkedDef : public TargetableDefC {
 public:
     // The TargetableDefC part, then the linked fields (0x001FDF7C).
     explicit TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc);
+    // Slot 7: spawns a TargetableCLinked (0x001FF16C).
+    Entity* Spawn(EntityPlacement* placement) override;
     ~TargetableCLinkedDef() override;
     ape::Vec3 field_130{};             // 0x130
     ape::Vec3 field_140{};             // 0x140
@@ -925,11 +927,32 @@ public:
 
 class TargetableCLinked : public TargetableCBase {
 public:
+    // The base target, the definition's own collision layer and link to the
+    // player when it asks for them (0x001FEF38).
+    explicit TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc);
     ~TargetableCLinked() override;
     // Also drops the update callback (list 3) and lets go of the linked entity.
     bool Release(bool kill) override;                 // slot 10
+    const TargetableCLinkedDef* LinkedDef() const { return static_cast<const TargetableCLinkedDef*>(def); }
 
+    int32_t field_1B8 = -1;              // 0x1B8
+    uint32_t field_1BC = 0;              // 0x1BC
+    ape::Vec3 field_1C0{};               // 0x1C0
+    ape::Vec4 field_1D0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1D0 quaternion
+    ape::Vec4 field_1E0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1E0 quaternion
+    ape::Vec3 field_1F0{};               // 0x1F0
+    ape::Vec3 field_200{};               // 0x200
+    ape::Vec3 field_210{};               // 0x210
+    ape::Vec3 field_220{};               // 0x220
+    uint32_t field_230 = 0;              // 0x230
     Entity* linked = nullptr;            // 0x234
+    uint32_t field_238 = 0;              // 0x238
+    uint32_t field_23C = 0;              // 0x23C
+    float field_240 = 2.0f;              // 0x240
+    float field_244 = 1.0f;              // 0x244
+    float field_248 = 0.0f;              // 0x248
+    float field_24C = 0.0f;              // 0x24C the definition's field_1A8
+    uint32_t linkedFlags = 0;            // 0x250 bit 28: the placement's flag (description +0xFD)
 };
 
 class TargetableA;
