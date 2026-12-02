@@ -9,7 +9,10 @@
 // path. The particle system that evaluates them is not ported yet.
 #pragma once
 
+#include "ape/memory/ApeBucketAlloc.h"
 #include "ape/spline/ApeSpline.h"
+
+#include <cstddef>
 
 #include <cstdint>
 
@@ -19,6 +22,9 @@ namespace agl {
 
 // Base of the property objects: a 16-bit reference count; the last release
 // destroys the object (virtual slot 1 on the console).
+// NOTE: on the console each kind of property has its own abstract base with
+// the count at +0x04 (the vtables below); this common root has no console
+// vtable of its own.
 class AglParticleProperty {
 public:
     AglParticleProperty() = default;
@@ -39,14 +45,27 @@ public:
     int16_t refCount = 1;               // +0x04
 };
 
-// Initial velocity: a speed and a cone of directions, emitted from a sphere
-// or a box (console classes 0x00B23170/0x00B23190 and 0x00B231B0/0x00B231D0).
+// Small property objects live in the engine's bucket pools on the console.
+#define AGL_PARTICLE_BUCKET_ALLOCATED                                                  \
+    static void* operator new(size_t size) { return ape::BucketAlloc(size); }          \
+    static void operator delete(void* ptr, size_t size) { ape::BucketFree(ptr, size); }
+
+// Initial velocity (abstract, console vtable 0x00B23160): a speed and a cone
+// of directions around the emission direction. The four emitter shapes
+// below place the particle and pick the direction.
 class AglVelocityProperty : public AglParticleProperty {
 public:
-    enum Shape : uint8_t { kShape_Sphere = 0, kShape_Box = 1 };
+    ~AglVelocityProperty() override;
 
-    Shape shape = kShape_Sphere;
-    bool fromSurface = false;           // flags bit 0. NOTE: meaning guessed (it selects the class)
+    // NOTE: name guessed; every console class returns false.
+    virtual bool RequiresUpdate() const = 0;
+    virtual AglVelocityProperty* Clone() const = 0;
+    // Start position (relative to the emitter) and velocity of a new
+    // particle; draws from the game random generator.
+    virtual void Emit(float position[3], float velocity[3]) const = 0;
+    // Size of the emitter shape as given in the scene file.
+    virtual void SetSize(const float size[3]) = 0;
+
     float speed = 0.0f;                 // +0x08
     float speedVariance = 0.0f;         // +0x0C
     bool hasSpread = false;             // +0x10 any offset or spread angle set
@@ -54,22 +73,120 @@ public:
     float spreadX = 0.0f;               // +0x18
     float minAngleZ = 0.0f;             // +0x1C
     float spreadZ = 0.0f;               // +0x20
-    float radius = 0.0f;                // +0x24 sphere
-    float halfExtents[3] = {};          // +0x30 box
+
+protected:
+    void CopySettings(const AglVelocityProperty& from);
+    // Speed of a new particle: the base speed less a random part of the variance.
+    float RandomSpeed() const;
+    // Turns the velocity by a random angle of the cone around x, then z.
+    void ApplySpread(float velocity[3]) const;
+};
+
+// Emits from the surface of a sphere, outwards (console class 0x00B23170,
+// scene flag bit 0 set).
+class AglSphereSurfaceVelocity final : public AglVelocityProperty {
+public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
+    ~AglSphereSurfaceVelocity() override;
+    bool RequiresUpdate() const override;
+    AglVelocityProperty* Clone() const override;
+    void Emit(float position[3], float velocity[3]) const override;
+    void SetSize(const float size[3]) override;
+
+    float radius = 0.0f;                // +0x24 size x
+};
+
+// Emits from inside a sphere, upwards (console class 0x00B23190).
+class AglSphereVolumeVelocity final : public AglVelocityProperty {
+public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
+    ~AglSphereVolumeVelocity() override;
+    bool RequiresUpdate() const override;
+    AglVelocityProperty* Clone() const override;
+    void Emit(float position[3], float velocity[3]) const override;
+    void SetSize(const float size[3]) override;
+
+    float radius = 0.0f;                // +0x24 size x
+};
+
+// Emits from the surface of a box, upwards (console class 0x00B231B0, scene
+// flag bit 0 set).
+class AglBoxSurfaceVelocity final : public AglVelocityProperty {
+public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
+    ~AglBoxSurfaceVelocity() override;
+    bool RequiresUpdate() const override;
+    AglVelocityProperty* Clone() const override;
+    void Emit(float position[3], float velocity[3]) const override;
+    void SetSize(const float size[3]) override;
+
+    // +0x30 half the size. NOTE: the console constructor starts from half
+    // of the vector at 0x01164B40, assumed to be (1, 1, 1).
+    float halfExtents[3] = { 0.5f, 0.5f, 0.5f };
+};
+
+// Emits from inside a box, upwards (console class 0x00B231D0).
+class AglBoxVolumeVelocity final : public AglVelocityProperty {
+public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
+    ~AglBoxVolumeVelocity() override;
+    bool RequiresUpdate() const override;
+    AglVelocityProperty* Clone() const override;
+    void Emit(float position[3], float velocity[3]) const override;
+    void SetSize(const float size[3]) override;
+
+    float halfExtents[3] = { 0.5f, 0.5f, 0.5f };   // +0x30 (see AglBoxSurfaceVelocity)
+};
+
+// Abstract bases of the other property kinds (console vtables 0x00B231F0
+// colour, 0x00B23210 size, 0x00B23230 rotation, 0x00B23250 force,
+// 0x00B23270 texture animation, 0x00B23290 collision, 0x00B232B0 path).
+// They only carry the destructor.
+class AglColorPropertyBase : public AglParticleProperty {
+public:
+    ~AglColorPropertyBase() override;
+};
+class AglSizePropertyBase : public AglParticleProperty {
+public:
+    ~AglSizePropertyBase() override;
+};
+class AglRotationPropertyBase : public AglParticleProperty {
+public:
+    ~AglRotationPropertyBase() override;
+};
+class AglForcePropertyBase : public AglParticleProperty {
+public:
+    ~AglForcePropertyBase() override;
+};
+class AglTexAnimPropertyBase : public AglParticleProperty {
+public:
+    ~AglTexAnimPropertyBase() override;
+};
+class AglCollisionPropertyBase : public AglParticleProperty {
+public:
+    ~AglCollisionPropertyBase() override;
+};
+class AglPathPropertyBase : public AglParticleProperty {
+public:
+    ~AglPathPropertyBase() override;
 };
 
 // A constant force (console class 0x00B23260), optionally only after a delay.
-class AglForceProperty : public AglParticleProperty {
+class AglForceProperty final : public AglForcePropertyBase {
 public:
+    ~AglForceProperty() override;
+
     float force[3] = {};                // +0x10
     float delay = 0.0f;                 // +0x20 "noForceTime"
 };
 
 // Colour keys spread over the particle's life with alpha fades at both ends
 // (console class 0x00B23200).
-class AglColorProperty : public AglParticleProperty {
+class AglColorProperty final : public AglColorPropertyBase {
 public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
     static constexpr int kMaxKeys = 16;
+    ~AglColorProperty() override;
     // Adds a key; the first key is also stored as the second, so a single
     // colour still forms a two key gradient.
     void AddKey(const uint8_t rgba[4]);
@@ -82,9 +199,10 @@ public:
 };
 
 // Size keys over the particle's life (console class 0x00B23220).
-class AglSizeProperty : public AglParticleProperty {
+class AglSizeProperty final : public AglSizePropertyBase {
 public:
     static constexpr int kMaxKeys = 16;
+    ~AglSizeProperty() override;
     void AddKey(float size);
 
     uint32_t count = 0;                 // +0x08
@@ -94,8 +212,10 @@ public:
 
 // Texture animation through the frames of a strip (console class
 // 0x00B23280). NOTE: the per-mode values are named from their formulas.
-class AglTexAnimProperty : public AglParticleProperty {
+class AglTexAnimProperty final : public AglTexAnimPropertyBase {
 public:
+    ~AglTexAnimProperty() override;
+
     float speed = 1.0f;                 // +0x08 frames per second
     float frameWidth = 0.0f;            // +0x0C 1 / frame count
     float frameCount = 0.0f;            // +0x10
@@ -106,9 +226,12 @@ public:
 };
 
 // Collision planes the particles bounce off (console class 0x00B232A0).
-class AglCollisionProperty : public AglParticleProperty {
+class AglCollisionProperty final : public AglCollisionPropertyBase {
 public:
+    AGL_PARTICLE_BUCKET_ALLOCATED
     static constexpr int kMaxPlanes = 6;
+    ~AglCollisionProperty() override;
+
     uint32_t count = 0;                 // +0x08
     float bounce = 1.0f;                // +0x0C
     float planes[kMaxPlanes][4] = {};   // +0x10 normal and distance
@@ -139,8 +262,10 @@ struct AglEmitterRecord {
 // Spin around an axis (console class 0x00B23240, 0xC0 bytes). The rate
 // keys are in degrees; angles[] holds the running total at each key in
 // radians, with one more entry than there are keys.
-class AglRotationProperty : public AglParticleProperty {
+class AglRotationProperty final : public AglRotationPropertyBase {
 public:
+    ~AglRotationProperty() override;
+
     // Which unit axis the rotation is about (kAxis_Any for other axes).
     enum Axis : uint8_t { kAxis_X = 0, kAxis_Y = 1, kAxis_Z = 2, kAxis_Any = 3 };
     static constexpr uint32_t kMaxKeys = 16;
@@ -158,8 +283,10 @@ public:
 
 // Path the particles follow: a Bezier spline (console class 0x00B232C0;
 // the spline sits at +0x10).
-class AglPathProperty : public AglParticleProperty {
+class AglPathProperty final : public AglPathPropertyBase {
 public:
+    ~AglPathProperty() override;
+
     ape::ApeSpline spline;              // +0x10
 };
 
