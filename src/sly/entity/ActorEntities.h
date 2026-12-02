@@ -1024,6 +1024,25 @@ public:
     // Slot 21: the aim frame follows; the aim resets to its z axis (kept
     // level with turretFlags bit 7).
     void SetTransform(const ape::Matrix34& m) override;
+    // Slot 18: the base weapon swap, then the new weapon is remembered.
+    bool SwapWeapon(uint32_t componentName, float speed, float intervalMin, float intervalMax, float field4D4,
+                    bool forceReset) override;
+    // Slot 4: the sound actor update; the linked trigger is looked up once
+    // and players among the first target kind hear about the turret.
+    bool Update(float dt) override;
+    // Whether someone is in the outer (`inRange`) and inner (`close`) range:
+    // always with targets; else the linked trigger's occupancy, or a player
+    // within the two placement distances of the aim origin. No range
+    // counts as in range (0x001CCF40).
+    void CheckRanges(bool* inRange, bool* close) const;
+    // Follows the ranges while not busy firing: entering or leaving the
+    // outer range plays slot 2 / slot 6 and restarts the layers, the inner
+    // range does the same while in the outer one (0x001CE094).
+    void UpdateEngagement();
+    // Makes `direction` (level with turretFlags bit 7; the aim frame's z
+    // axis when zero) the current aim: the aim frame turns to it and the
+    // base transform follows its heading (0x001CD8C0).
+    void SetCurrentAim(const ape::Vec3& direction);
     // Adds a target (counted reference).
     void AddTarget(Entity* target);
     // Lets go of every target and keeps only `target` (if any).
@@ -1068,8 +1087,9 @@ public:
     ape::world::ApeObj* object_348 = nullptr; // 0x348 SoundActorB17270Def::field_198
     ape::world::ApeSkeletonBone* aimParentBone = nullptr;   // 0x34C parent of the aim bone
     ape::world::ApeSkeletonBone* aimBone = nullptr;         // 0x350
-    bool field_355 = false;                   // 0x355 NOTE: selects the alternative states
-    bool engaged = false;                     // 0x356
+    uint8_t flags354 = 0;                     // 0x354 bit 7: the linked trigger was looked up
+    bool field_355 = false;                   // 0x355 someone is in the outer range (selects the alternative states)
+    bool engaged = false;                     // 0x356 someone is in the inner range
     uint8_t flags357 = 0;                     // 0x357 bit 7 set by slot 4, cleared by slot 5
 };
 
