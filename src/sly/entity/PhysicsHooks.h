@@ -114,6 +114,15 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
                                  float linearDamping, float angularDamping);
 // Radius of a body's sphere shape (0 for other shapes).
 float RigidBodySphereRadius(void* body);
+// Phantoms (hkpSimpleShapePhantom 0x0092A718 with a sphere shape at the
+// identity transform; hkpAabbPhantom 0x009256C0) with a filter word, their
+// physics world membership (hkpWorld::addPhantom 0x00931D10 /
+// removePhantom 0x00931F00) and whether they are in a world.
+void* CreateSpherePhantom(float radius, uint32_t filterInfo);
+void* CreateBoxPhantom(const ape::Aabb& box, uint32_t filterInfo);
+void PhantomAddToWorld(void* phantom);
+void PhantomRemoveFromWorld(void* phantom);
+bool PhantomInWorld(void* phantom);
 // hkpRigidBody::setMass (0x0091D618).
 void RigidBodySetMass(void* body, float mass);
 // Quality type byte of the body's collidable (+0x24 +0x06).
@@ -277,6 +286,8 @@ float ContactEventProjectedVelocity(const void* event);
 // the point).
 ape::Vec3 ContactEventPosition(const void* event);
 void ContactEventDisable(const void* event);
+// A listener disabled the contact (hkpContactPointEvent +0x20).
+bool ContactEventIsDisabled(const void* event);
 // Material of the contact (hkpContactPointProperties): friction (hkUFloat8
 // +0x0C) and the restitution byte (+0x0D).
 void ContactEventSetFriction(const void* event, float friction);

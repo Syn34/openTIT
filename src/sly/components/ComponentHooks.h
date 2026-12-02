@@ -11,6 +11,7 @@ namespace sly { namespace entity { struct ComponentDesc; class Entity; class Ent
 namespace ape::world { class ApeObj; }
 namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
+namespace sly::camera { class BinocucomCameraMode; }
 namespace sly { namespace anim { class AnimController; } }
 namespace sly { class GameEventListener; }
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; }
@@ -194,6 +195,9 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
 void EntityTypeBit2MarkFloating(entity::Entity* entity);
 
 // -- character physics component (type 0, vtable 0x00B1BF48, not ported) ---------------
+// The character's rigid body (hkpCharacterRigidBody::getRigidBody 0x009D19C8
+// on +0x20), null without one.
+void* PhysicsComponentBody(entity::EntityComponent* physics);
 // Collision filter word of the character's body (+0x1AC).
 uint32_t PhysicsComponentFilterInfo(entity::EntityComponent* physics);
 // Position of the character's body (+0x1E0).
@@ -220,6 +224,11 @@ bool ProjectileFinished(const entity::Entity* projectile);
 // an array of 0x80-byte records: entity +0x08, "fully in view" +0x74) has
 // `entity` fully in view.
 bool BinocucomHasInFullView(const entity::Entity* entity);
+// A new binocucom view for the game camera (camera::BinocucomCameraMode,
+// constructor 0x0010BD88, 0x2B0 bytes) looking for `player`, starting at
+// `viewPoint` when given; null when it cannot be built.
+camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity* camera, entity::Entity* player,
+                                                       ape::world::ApeObj* viewPoint);
 // The game camera entity (game world +0x1281E0), may be null.
 entity::Entity* GameCameraEntity();
 // Radar component (type 0x18): lets its paths show again

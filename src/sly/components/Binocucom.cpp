@@ -13,6 +13,10 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/entity/Character.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/game/AudioVoices.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
@@ -1151,8 +1155,137 @@ void BinocucomComponent::Render6()
     }
     list->EndPrimitive();
 }
-// TODO(0x002A2998 BinocucomComponent::LeaveMode)
-void BinocucomComponent::LeaveMode(uint32_t mode) { (void)mode; }
+// @func 0x002A2998 BinocucomComponent::LeaveMode
+// Leaving mode 0 opens the gadget: it joins the list of open binocucoms,
+// the owner (a character) hides unless viewing in view type 2, the radar is
+// hidden (in game) or switched off, an in-game view pushes the binocucom
+// camera, the scripts restart, the ambient sound plays and the target list's
+// rest heights are taken. Leaving the other modes hides what they showed;
+// leaving any mode but 0, 6 and 10 plays the hide script of the view type,
+// and leaving the photo and zoom modes (6-10) lets the camera's zoom go.
+void BinocucomComponent::LeaveMode(uint32_t mode)
+{
+    constexpr uint32_t kViewTypeTutorial = 2;
+    constexpr uint64_t kClass_UsingBinocucom = 0x100;
+    constexpr uint32_t kTypeBit_Character = 3;
+    constexpr uint32_t kWorldFlags_Photo = 0x2u | 0x4u;   // NOTE: game world flags the photo view sets
+    constexpr float kScriptStep = 1.0f / 60.0f;
+
+    bool releaseZoom = false;
+    switch (mode) {
+    case 10:
+        if (g_game)
+            g_game->SetWorldFlags(kWorldFlags_Photo, false);
+        if (photoGeometry)
+            photoGeometry->SetVisible(false, true);
+        audio::StopVoice(photoVoice, true);
+        photoVoice &= 0xFFFF0000u;   // serial 0: no voice
+        // NOTE: the console then asks whether a null sound exists (never).
+        if (cameraMode)
+            cameraMode->HoldZoom(false);
+        return;
+    case 6:
+        if (photoGeometry)
+            photoGeometry->SetVisible(false, true);
+        if (cameraMode)
+            cameraMode->HoldZoom(false);
+        return;
+    case 7:
+    case 9:
+        delete photoJob;
+        photoJob = nullptr;
+        [[fallthrough]];
+    case 8:
+        releaseZoom = true;
+        if (photoParentGroup)
+            photoParentGroup->SetVisible(false);
+        break;
+    case 3:
+        if (uiParentGroup)
+            uiParentGroup->SetVisible(false);
+        // The subtitle and the group it sits in.
+        if (subtitle && subtitle->parent) {
+            subtitle->SetVisible(false);
+            subtitle->parent->SetVisible(false);
+        }
+        if (helpText)
+            helpText->SetVisible(false);
+        if (helpTextSecondary)
+            helpTextSecondary->SetVisible(false);
+        break;
+    case 0: {
+        // Opening: join the open binocucoms.
+        next = g_firstBinocucom;
+        g_firstBinocucom = this;
+        entity::Entity* user = owner;
+        if (user && user->HasTypeBit(kTypeBit_Character)) {
+            user->classBits |= kClass_UsingBinocucom;
+            if (ViewType() != kViewTypeTutorial)
+                user->SetVisible(false, true, true, true);
+            if (auto* radar = static_cast<RadarComponent*>(user->GetComponent(entity::kComp_Targeting))) {
+                if (ViewType() == 0) {
+                    radar->SetVisible(true, true);
+                    radar->running = false;
+                    if (radar->enabled) {
+                        radar->stopping = false;
+                        radar->refreshPending = true;
+                    }
+                    radar->SetPathsVisible(false);
+                } else {
+                    flags = radar->enabled ? (flags | kFlag_TargetingWas) : (flags & ~uint32_t(kFlag_TargetingWas));
+                    radar->SetOption(false);
+                    flags |= kFlag_TargetingSet;
+                }
+            }
+            if (ViewType() == 0) {
+                if (entity::Entity* camera = GameCameraEntity()) {
+                    cameraMode = CreateBinocucomCameraMode(camera, user, viewPoint);
+                    if (cameraMode)
+                        static_cast<entity::GameCamera*>(camera)->PushMode(-1.0f, cameraMode, false);
+                    if (viewPoint) {
+                        ape::Matrix34 frame = user->transform;
+                        frame.translation = viewPoint->GetWorld().translation;
+                        user->SetTransform(frame);
+                    }
+                    viewPoint = nullptr;
+                }
+            }
+        }
+        ape::ApeRefCounted* geometryRef = WorldObjectScriptRef(geometry);
+        ReplaceObjectScript(scripts[0], "", "", geometryRef, 0, true);
+        ReplaceObjectScript(scripts[2], "", "", geometryRef, 0, true);
+        ReplaceObjectScript(scripts[3], "", "", geometryRef, 0, true);
+        ReplaceObjectScript(scripts[4], "", "", geometryRef, 0, true);
+        audio::StopVoice(ambientVoice, true);
+        audio::StopVoice(voice8FC, true);
+        audio::StopVoice(voice900, true);
+        flags &= ~uint32_t(kFlag_16);
+        ambientVoice = audio::PlaySound(ambientSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        if (targetText[0])
+            targetTextY = targetText[0]->GetPosition().y;
+        if (checkMark[0])
+            checkMarkY = checkMark[0]->GetPosition().y;
+        if (checkBox[0])
+            checkBoxY = checkBox[0]->GetPosition().y;
+        helpTextAlpha = helpText ? helpText->GetColor().a : 0;
+        helpTextFade = 0.0f;
+        return;
+    }
+    default:
+        break;
+    }
+
+    // The view type's hide script.
+    if (geometry) {
+        const uint32_t hideScripts[3] = {inGameHideScript, cinematicHideScript, tutorialHideScript};
+        const uint32_t viewType = ViewType();
+        const uint32_t script = viewType < 3 ? hideScripts[viewType] : 0;
+        if (ape::ApeAnimScriptInstance* instance = StartObjectScript(script, WorldObjectScriptRef(geometry), 0, true))
+            instance->Update(kScriptStep);
+    }
+    if (releaseZoom && cameraMode)
+        cameraMode->HoldZoom(false);
+}
 // TODO(0x002A1658 BinocucomComponent::EnterMode)
 void BinocucomComponent::EnterMode(uint32_t mode) { (void)mode; }
 // @func 0x002A0F5C BinocucomComponent::HideBlips

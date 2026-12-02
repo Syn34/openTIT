@@ -1,0 +1,101 @@
+// openTIT - <WallClimb> component (type 0x2C, vtable 0x00B1D158 + contact
+// listener 0x00B1D1A8, 0x180 bytes; constructor 0x00252980, members
+// 0x002CC7F8-0x002D02E0).
+//
+// Lets a character climb walls: it listens to the contacts of the
+// character's rigid body (owner component 0, the physics component) and
+// records, each step, in which of eight stick directions (and four
+// quadrants) a wall touches the character. Two phantoms sit in the physics
+// world with the character's filter word: a sphere of the description's
+// radius and a box around the character's shape. The character's climb
+// states drive the rest (target, grab and slide queries, 0x002CCFF0..).
+#pragma once
+
+#include "sly/components/ComponentDescs.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/EntityInterfaces.h"
+
+#include <vector>
+
+namespace sly {
+namespace components {
+
+class WallClimbComponent : public entity::EntityComponent, public entity::EntityInterface17C {
+public:
+    // The description's values (angles in radians), no target, and the two
+    // phantoms in the physics world (0x00252980).
+    explicit WallClimbComponent(const WallClimbComponentDesc* desc);
+    // Stops listening, takes the phantoms out of the world and lets the
+    // target go (0x002CC960).
+    ~WallClimbComponent() override;
+
+    // Slot 4: no grab timer, listening stops, the target goes (0x002CCD94).
+    void ResetState() override;
+    // Slot 6: keeps the character's body awake while listening, counts the
+    // grab timer down and clears the contact directions (0x002CCCA8).
+    void Update(float dt) override;
+    // Slot 16 (and listener slot 0): a contact of the character's body that
+    // is roughly sideways marks its stick direction and quadrant (0x002CFC08).
+    virtual void OnBodyContact(const void* event);
+    // Slot 17 (and listener slot 5): a new contact with one of the
+    // ignored entities is disabled (0x002CFF18).
+    virtual void OnBodyContactAdded(const void* event);
+    void OnStep(const void* event) override { OnBodyContact(event); }
+    void Interface17CSlot5(const void* event) override { OnBodyContactAdded(event); }
+
+    // The entity being climbed (one reference held) (0x002CC7F8).
+    void SetTarget(entity::Entity* target);
+    // Listens to the character's body contacts or stops (0x002CC884).
+    void SetListening(bool listen);
+    // Rumble on the owner's pad when the owner is a player character
+    // (0x002CF4A0).
+    void Rumble(float strength, float duration);
+
+    // Stick direction of a 2D vector: 0 (0, -1), then every 45 degrees
+    // anticlockwise to 7; -1 when shorter than the low stick threshold
+    // (0x002CDA40).
+    static int StickOctant(const float v[2]);
+    // Quadrant of a 2D vector: 0 (y < 0), 2 (+x), 4 (+y), 6 (-x); -1 when
+    // its squared length is under 0.1 (0x002CDC88).
+    static int Quadrant(const float v[2]);
+    // Intersection of the 2D segments a0-a1 and b0-b1 (point written to
+    // `out` when given); false for parallel or disjoint segments (0x002CCE90).
+    static bool SegmentsIntersect(const float a0[2], const float a1[2], const float b0[2], const float b1[2],
+                                  float* out);
+
+    float grabAngleH = 0.0f;             // 0x1C
+    float grabDistance = 0.0f;           // 0x20
+    float maxAngleV = 0.0f;              // 0x24
+    float maxAngleH = 0.0f;              // 0x28
+    float maxDistance = 0.0f;            // 0x2C
+    float stickThreshold = 0.0f;         // 0x30
+    ape::Vec3 offset30{};                // 0x40 (y: height of the contact reference above the origin)
+    ape::Vec3 offset40{};                // 0x50
+    float value50 = 0.0f;                // 0x60
+    float value54 = 0.0f;                // 0x64
+    float value58 = 0.0f;                // 0x68
+    float value60 = 0.0f;                // 0x6C
+    float radius = 0.0f;                 // 0x70 sphere phantom radius
+    void* spherePhantom = nullptr;       // 0x74
+    void* boxPhantom = nullptr;          // 0x78
+    uint32_t field_100 = 0;              // 0x100
+    ape::Vec3 field_110{};               // 0x110
+    ape::Vec3 field_120{};               // 0x120
+    ape::Vec3 field_130{};               // 0x130
+    ape::Vec3 field_140{};               // 0x140
+    bool field_159 = false;              // 0x159
+    bool field_15A = false;              // 0x15A
+    float grabTimer = -1.0f;             // 0x15C counts down while >= 0
+    std::vector<entity::Entity*> ignored;   // 0x160 entities whose new contacts are disabled
+    bool octantContacts[8] = {};         // 0x16C this step's walls by stick direction
+    bool quadrantContacts[4] = {};       // 0x174 and by quadrant
+    bool listening = false;              // 0x178
+    entity::Entity* target = nullptr;    // 0x17C
+
+private:
+    // The character's rigid body (null without one).
+    void* CharacterBody() const;
+};
+
+} // namespace components
+} // namespace sly

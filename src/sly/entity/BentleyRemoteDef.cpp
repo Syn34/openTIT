@@ -5,6 +5,7 @@
 #include "sly/entity/Character.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityInterfaces.h"
+#include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/objects/EntityPlacements.h"
@@ -267,6 +268,58 @@ void RigidEntityB19198::SetBodyAngularVelocity(const ape::Vec3& velocity)
 {
     if (RigidBodyInWorld(rigidBody) && BodyMovable(rigidBody))
         RigidBodySetAngularVelocity(rigidBody, velocity);
+}
+
+// @func 0x00208DE0 RigidEntityB19198::OnContact
+// @func 0x0020920C RigidEntityB19198::OnContact (contact listener thunk)
+void RigidEntityB19198::OnContact(const void* event)
+{
+    constexpr uint32_t kLayer_Ignored = 5;
+    constexpr uint32_t kLayer_16 = 16;
+    constexpr uint32_t kLayer_24 = 24;
+    constexpr uint64_t kClass_Player = 1;
+    const float speed = -ContactEventProjectedVelocity(event);
+    void* bodyA = ContactEventBody(event, 0);
+    void* bodyB = ContactEventBody(event, 1);
+    ape::Vec3 normal = ContactEventNormal(event);   // from body A to body B
+    void* mine = bodyA;
+    void* other = bodyB;
+    if (bodyA != rigidBody) {
+        mine = bodyB;
+        other = bodyA;
+        normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+    }
+    const uint32_t otherLayer = RigidBodyFilterInfo(other) & 0x1Fu;
+    const uint32_t myLayer = RigidBodyFilterInfo(mine) & 0x1Fu;
+    if (otherLayer == kLayer_Ignored || myLayer == kLayer_Ignored || otherLayer == kLayer_24 ||
+        otherLayer == kLayer_16) {
+        ContactEventDisable(event);
+        return;
+    }
+
+    auto* source = static_cast<Entity*>(RigidBodyOwner(other));
+    EntityHitRecord hit;
+    hit.source = source;
+    hit.reaction = 0;
+    hit.damageBits = 0;
+    hit.flags = EntityHitRecord::kHit_Deferrable;   // category 0: physics impact
+    if (source && (source->classBits & kClass_Player))
+        hit.flags |= EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = ContactEventPosition(event);
+    hit.data.collision.normalX = normal.x;
+    hit.data.collision.normalUp = normal.y;
+    hit.data.collision.normalZ = normal.z;
+    hit.data.collision.speed = speed;
+    hit.data.collision.otherCollidable = other;   // collidables are the bodies here
+    OnHitCategory0(hit);
+    if (hit.flags & EntityHitRecord::kHit_Fatal) {
+        ContactEventDisable(event);
+        return;
+    }
+
+    const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
+    if (!ContactEventIsDisabled(event) && remoteDef->sound && speed >= g_bRemoteImpactSFXSpeedMin)
+        PlayEntitySound(remoteDef->sound, &hit.vec10, nullptr);
 }
 
 // @func 0x00203BE4 CreateBentleyRemoteDef

@@ -479,6 +479,11 @@ void ContactEventDisable(const void* event)
 void ContactEventSetFriction(const void* event, float friction) { (void)event; (void)friction; }
 void ContactEventSetRestitution(const void* event, uint8_t restitution) { (void)event; (void)restitution; }
 
+bool ContactEventIsDisabled(const void* event)
+{
+    return event && static_cast<const physics::ContactPointEvent*>(event)->disabled;
+}
+
 uint32_t RigidBodyOwnerType(void* body)
 {
     physics::Body* b = ToBody(body);
@@ -790,6 +795,38 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
     info.filterInfo = kRemoteFilterInfo;
     info.qualityType = kRemoteQuality;
     return new physics::Body(info);
+}
+
+void* CreateSpherePhantom(float radius, uint32_t filterInfo)
+{
+    auto* phantom = new physics::Phantom(physics::Shape::MakeSphere(radius), physics::IdentityFrame());
+    phantom->SetFilterInfo(filterInfo);
+    return phantom;
+}
+
+void* CreateBoxPhantom(const ape::Aabb& box, uint32_t filterInfo)
+{
+    auto* phantom = new physics::Phantom(box);
+    phantom->SetFilterInfo(filterInfo);
+    return phantom;
+}
+
+void PhantomAddToWorld(void* phantom)
+{
+    if (phantom)
+        physics::EnsureWorld().Add(static_cast<physics::WorldObject*>(phantom));
+}
+
+void PhantomRemoveFromWorld(void* phantom)
+{
+    auto* object = static_cast<physics::WorldObject*>(phantom);
+    if (object && object->GetWorld())
+        object->GetWorld()->Remove(object);
+}
+
+bool PhantomInWorld(void* phantom)
+{
+    return phantom && static_cast<physics::WorldObject*>(phantom)->InWorld();
 }
 
 float RigidBodySphereRadius(void* body)

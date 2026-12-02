@@ -119,6 +119,12 @@ public:
     void SetBodyAngularVelocity(const ape::Vec3& velocity);
     // Slot 88: damage only while there is health left; true while some is.
     bool Damage(float amount, Entity* source, uint32_t type) override;
+    // Slot 94 (and contact listener slot 5): a new contact of the body is
+    // a physics impact hit (contacts with layers 5, 16 and 24 are disabled,
+    // fatal hits disable theirs); hard enough ones play the definition's
+    // sound at the contact (0x00208DE0).
+    virtual void OnContact(const void* event);
+    void Interface17CSlot5(const void* event) override { OnContact(event); }
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).

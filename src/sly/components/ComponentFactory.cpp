@@ -25,6 +25,7 @@
 #include "sly/components/JumpRope.h"
 #include "sly/components/TargetingComponent.h"
 #include "sly/components/TrackerComponent.h"
+#include "sly/components/WallClimb.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIComponent.h"
@@ -137,6 +138,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new RadarComponent(static_cast<RadarComponentDesc*>(desc));
     case kCompDesc_Binocucom:
         return new BinocucomComponent(static_cast<BinocucomComponentDesc*>(desc));
+    case kCompDesc_WallClimb:
+        return new WallClimbComponent(static_cast<WallClimbComponentDesc*>(desc));
     case kCompDesc_BallRoll:
         return new BallRollComponent(static_cast<BallRollComponentDesc*>(desc));
     case kCompDesc_DamageSequence:
