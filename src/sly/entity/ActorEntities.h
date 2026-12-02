@@ -1043,6 +1043,39 @@ public:
     // axis when zero) the current aim: the aim frame turns to it and the
     // base transform follows its heading (0x001CD8C0).
     void SetCurrentAim(const ape::Vec3& direction);
+    // Layer 2 while layer 1 is turning (state 1), for layer 0 states 2
+    // (towards the wanted aim) and 6 (back to the rest aim): notes the turn
+    // side, waits until the aim is within SoundActorB17270Def::field_1D8 and
+    // plays the matching script state, then hands back to layer 1 (state 2
+    // also starts the cool-down) (0x001CD510).
+    void UpdateTurning();
+    // Layer 2 while layer 1 fires (state 2): the wind-up, the shots (the
+    // placement's three phase times) and the wind-down, which either stops
+    // or, with someone close, starts the next cool-down (0x001CD0A8).
+    void UpdateFiring(float dt);
+    // Drops targets that are gone (entity flag 18 clear), then picks the
+    // one to aim at: the only target, the next one after a shot (in order
+    // or at random, SoundActorB17270Def::mode), or without targets the
+    // nearest player in the linked trigger (or anywhere, with field_1E6).
+    // The weapon aims at it and the wanted aim points at its aim point (or
+    // along the weapon's launch direction) (0x001CDB20).
+    void ChooseTarget();
+    // Slot 5: follows the ranges, picks a target, turns the current aim
+    // towards the wanted aim (at SoundActorB17270Def::field_1D4 radians a
+    // second, snapping once it would pass it), runs the turning/firing
+    // layers, poses the parts and keeps the weapon and the combat component
+    // firing only while engaged.
+    bool PostUpdate(float dt) override;
+    // Puts the turret's parts where the frames say: the two frame objects
+    // (the entity itself where one is missing; NOTE: without the second
+    // object the first is left alone), else the aim bone or aim object later
+    // in the frame (game world callback), else the entity (0x001CC860).
+    void PoseAimParts();
+    // The deferred part: the aim bone (relative to the object and its
+    // parent bone) or the aim object takes the aim frame (0x001CEF00).
+    void PoseAimPart();
+    // Game world callback running PoseAimPart (0x001CF5BC).
+    static void PoseAimPartCallback(void* owner, Entity* turret);
     // Adds a target (counted reference).
     void AddTarget(Entity* target);
     // Lets go of every target and keeps only `target` (if any).
@@ -1064,15 +1097,15 @@ public:
     float field_2FC = 0.0f;                   // 0x2FC copied into the cool-down by slot 4
     float rangeSq = 0.0f;                     // 0x300 square of a placement distance
     float rangeSq2 = -1.0f;                   // 0x304 square of another (negative: none)
-    uint32_t field_308 = 0;                   // 0x308
+    float targetDistanceSq = 0.0f;            // 0x308 of the player chosen as target (FLT_MAX otherwise)
     float coolDown = 0.0f;                    // 0x314 slots 3 and 6 wait while positive
-    uint32_t field_318 = 0;                   // 0x318
-    float field_31C = 0.0f;                   // 0x31C placement value
-    float field_320 = 0.0f;                   // 0x320 placement value
-    float field_324 = 0.0f;                   // 0x324 placement value
+    float phaseTimer = 0.0f;                  // 0x318 time left in the firing phase
+    float field_31C = 0.0f;                   // 0x31C placement value: wind-up time
+    float field_320 = 0.0f;                   // 0x320 placement value: firing phase time
+    float field_324 = 0.0f;                   // 0x324 placement value: wind-down time
     int32_t shotCount = 0;                    // 0x30C
     uint8_t turretFlags = 0;                  // 0x310 bit 7: aims level, bit 6 placement flag
-    int32_t field_328 = -1;                   // 0x328 cleared by SetOnlyTarget
+    int32_t field_328 = -1;                   // 0x328 index of the current target (cleared by SetOnlyTarget)
     ape::ApeTArray<Entity*> targets;          // 0x32C counted references
     // Looks up the definition's aim bone (or, without such a bone, the aim
     // object) and its two other objects (0x001CAF1C).
