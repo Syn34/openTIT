@@ -286,6 +286,8 @@ float ContactEventProjectedVelocity(const void* event);
 // the point).
 ape::Vec3 ContactEventPosition(const void* event);
 void ContactEventDisable(const void* event);
+// A listener disabled the contact (hkpContactPointEvent +0x20).
+bool ContactEventIsDisabled(const void* event);
 // Material of the contact (hkpContactPointProperties): friction (hkUFloat8
 // +0x0C) and the restitution byte (+0x0D).
 void ContactEventSetFriction(const void* event, float friction);

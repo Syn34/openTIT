@@ -479,6 +479,11 @@ void ContactEventDisable(const void* event)
 void ContactEventSetFriction(const void* event, float friction) { (void)event; (void)friction; }
 void ContactEventSetRestitution(const void* event, uint8_t restitution) { (void)event; (void)restitution; }
 
+bool ContactEventIsDisabled(const void* event)
+{
+    return event && static_cast<const physics::ContactPointEvent*>(event)->disabled;
+}
+
 uint32_t RigidBodyOwnerType(void* body)
 {
     physics::Body* b = ToBody(body);
