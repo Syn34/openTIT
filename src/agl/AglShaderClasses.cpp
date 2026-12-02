@@ -1837,9 +1837,9 @@ public:
 };
 
 class WaterTechnique : public AglTechnique {
-    // TODO(0x005B5990 WaterTechnique::BeginMaterial)
-    // TODO(0x005B5E00 WaterTechnique::Draw)
 public:
+    void BeginMaterial(AglMaterial* material) override;
+    void Draw(AglRenderItem* item) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABC6C WaterTechnique::~WaterTechnique
     // @func 0x007AE3B0 WaterTechnique::~WaterTechnique (deleting)
@@ -2644,6 +2644,91 @@ void SelfLightTechnique::Draw(AglRenderItem* item)
     cmd.SetVertexProgramConstants(0x17, 4, position);
     cmd.SetVertexProgramConstants(0x1A, 4, light.attenuation);
     FinishItemDraw(item, 2);
+}
+
+// @func 0x005B5990 WaterTechnique::BeginMaterial
+// Vertex program: the UV animation in constant 9, branch bit 0 from material
+// constant 10 and branch bit 1 when either wave has a positive height
+// (constants 11 and 16). Two waves of five material constants each (11..15
+// and 16..20: height, speed, length, steepness, direction in degrees) go to
+// vertex constants 0xB..0xC as (2 pi / length, height, phase, steepness)
+// and 0xD..0xE as their direction (sin, 0, cos, 0). Fragment program: the
+// warp parameters and transforms in 1..7, as TextureWarp.
+void WaterTechnique::BeginMaterial(AglMaterial* material)
+{
+    UploadUVTransform(material->anim, 9, 1.0f, 1.0f);
+    SetTransformBranchBit0(MaterialConstantBitsSet(material, 10));
+
+    ape::Matrix34 a{}, b{};
+    float params[4];
+    BuildWarpMatrices(material, a, b, params);
+    SetShaderConstant(1, params);
+    UploadWarpRows(a, 2);
+    UploadWarpRows(b, 5);
+
+    const bool waves = MaterialConstant(material, 11) > 0.0f || MaterialConstant(material, 16) > 0.0f;
+    AglRenderState& state = GetRenderState();
+    state.field_10F8 = (state.field_10F8 & ~2u) | (waves ? 2u : 0u);
+    Cmd().SetTransformBranchBits(state.field_10F8);
+
+    constexpr float kTwoPi = 6.2831855f;
+    constexpr float kDegToRad = 0.017453292f;
+    const float time = GetAnimationClock().time;
+    float shape[2][4];
+    float direction[2][4];
+    for (int i = 0; i < 2; ++i) {
+        const int base = 11 + 5 * i;
+        const float k = kTwoPi / MaterialConstant(material, base + 2);
+        shape[i][0] = k;
+        shape[i][1] = MaterialConstant(material, base);
+        shape[i][2] = MaterialConstant(material, base + 1) * k * time;
+        shape[i][3] = MaterialConstant(material, base + 3);
+        // NOTE: the console uses its parabolic sine approximation here.
+        const float angle = MaterialConstant(material, base + 4) * kDegToRad;
+        direction[i][0] = std::sin(angle);
+        direction[i][1] = 0.0f;
+        direction[i][2] = std::cos(angle);
+        direction[i][3] = 0.0f;
+    }
+    Cmd().SetVertexProgramConstants(0xB, 8, &shape[0][0]);
+    Cmd().SetVertexProgramConstants(0xD, 8, &direction[0][0]);
+}
+
+// @func 0x005B5E00 WaterTechnique::Draw
+// Vertex constants: 0..3 world x view-projection, 4..7 world x view (rows,
+// w = 0, 0, 0, 1), 8 the item's up axis in view space, 0xA the item
+// position; fragment constant 8 takes the item alpha.
+void WaterTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFog(item, 0x20);
+
+    const ape::Matrix34& view = GetViewConstants().view;
+    auto toView = [&view](const float v[3], float w, float out[4]) {
+        out[0] = v[0] * view.xAxis.x + v[1] * view.yAxis.x + v[2] * view.zAxis.x + w * view.translation.x;
+        out[1] = v[0] * view.xAxis.y + v[1] * view.yAxis.y + v[2] * view.zAxis.y + w * view.translation.y;
+        out[2] = v[0] * view.xAxis.z + v[1] * view.yAxis.z + v[2] * view.zAxis.z + w * view.translation.z;
+    };
+    float worldView[4][4];
+    toView(item->axisX, 0.0f, worldView[0]);
+    toView(item->axisY, 0.0f, worldView[1]);
+    toView(item->axisZ, 0.0f, worldView[2]);
+    toView(item->position, 1.0f, worldView[3]);
+    worldView[0][3] = worldView[1][3] = worldView[2][3] = 0.0f;
+    worldView[3][3] = 1.0f;
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(4, 16, &worldView[0][0]);
+
+    float up[4];
+    toView(item->axisY, 0.0f, up);
+    up[3] = 1.0f;
+    cmd.SetVertexProgramConstants(8, 4, up);
+    const float position[4] = { item->position[0], item->position[1], item->position[2], 1.0f };
+    cmd.SetVertexProgramConstants(0xA, 4, position);
+
+    BeginItemAlpha(item, 8);
+    item->geometry->Draw(item);
+    EndItemAlpha(item);
 }
 
 // @func 0x005B6420 WaterTechnique::End
