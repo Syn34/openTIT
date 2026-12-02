@@ -450,8 +450,8 @@ void PenguinSumoMinigame::Slot21()
     GivePlayerBack(0x7E8623BEu);
     hud::ShowType4000ByName(0xF6B16611u, false, true, false);
     RunGlobalScript(kSumoScript);
-    field_1A4 = 0;
-    field_1A0 = false;
+    startText = nullptr;
+    readyDone = false;
     if (entity::Entity* player = GetGame()->PlayerCharacter())
         if (entity::Entity* part = player->FindDescendant(kPart_Hidden))
             part->SetVisible(true, true, true, true);
@@ -509,7 +509,10 @@ void PenguinSumoRecord::Init(const void* config, PenguinSumoMinigame* owner)
 {
     std::memcpy(configCopy, config, sizeof(configCopy));
     game = owner;
-    field_5C = field_60 = field_64 = field_68 = 0;
+    field_5C = 0;
+    timer = 0.0f;
+    duration = 0.0f;
+    push = 0.0f;
     ape::world::ApeObj* start = penguin::FindPoint(StartPoint());
     if (start) {
         const ape::Matrix34 at = start->GetLocal();
@@ -522,7 +525,7 @@ void PenguinSumoRecord::Init(const void* config, PenguinSumoMinigame* owner)
     state = 0;
     // NOTE: the console reads the penguin's position without checking that
     // it was spawned.
-    ape::world::ApeObj* player = penguin::FindPoint(configCopy[0]);
+    ape::world::ApeObj* player = penguin::FindPoint(PlayerPoint());
     if (player && start && entity) {
         const ape::Vec3& a = start->GetLocal().translation;
         const ape::Vec3& b = player->GetLocal().translation;
@@ -568,10 +571,10 @@ void PenguinSumoMinigame::Reset()
     OpenCamera(config.cameraName, config.cameraFov, config.cameraBlend);
     SetHudCounterVisible(true);
     placePending = true;
-    arena = ape::world::FindInstance(config.words0to4[4], 0);
+    arena = ape::world::FindInstance(config.arenaName, 0);
     penguin.Init(&config, this);
-    field_1A4 = 0;
-    field_1A0 = false;
+    startText = nullptr;
+    readyDone = false;
     flags[0] = flags[1] = flags[2] = 0;
     running = true;
 }
