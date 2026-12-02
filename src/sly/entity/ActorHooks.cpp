@@ -6,6 +6,9 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeObj.h"
 
 namespace sly {
 namespace entity {
@@ -64,11 +67,17 @@ objects::TriggerVolume* CreateBoxTriggerVolume(const ape::Vec3& halfExtents, con
     return objects::VolumeHandle(new physics::Phantom(physics::Shape::MakeBox(halfExtents), transform));
 }
 
-// TODO(script object variables hold ApeRefCounted objects in the port, world objects on the console)
+// The script variable holds a spline instance (an object variable whose scene
+// object is of the spline instance type).
 void* ScriptVarSplineInstance(ape::ApeAnimScriptInstance* script, uint32_t name)
 {
-    (void)script; (void)name;
-    return nullptr;
+    if (!script)
+        return nullptr;
+    ape::ApeAnimScriptVar* var = script->FindVar(name);
+    if (!var || var->GetType() != ape::AnimScriptVarType::Object)
+        return nullptr;
+    ape::world::ApeObj* object = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+    return object && object->GetType() == ape::world::kObjType_SplineInstance ? object : nullptr;
 }
 
 // TODO(component 0x2D +0x48)

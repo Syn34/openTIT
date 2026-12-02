@@ -16,6 +16,7 @@
 namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
+namespace sly::hud { class HudObject; }
 namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; }
 
 namespace sly {
@@ -685,6 +686,14 @@ public:
     virtual int GetTargetState97();
     // Slot 96: called after a state change (0x001947B0, not ported).
     virtual void OnTargetStateChanged();
+    // Slot 4: a target flagged to blow up kills itself (credited to the
+    // player); dead targets in state 2 move on to 6. While the race HUD is
+    // not holding everyone, states 0 -> 1, 3 -> 2, and state 2 drives (with
+    // the grow-in scale running); then the scripted entity update.
+    bool Update(float dt) override;
+    // State 2: drives the body toward the wanted heading at the throttle
+    // (0x00195440).
+    void UpdateDriving(float dt);
     // The body leaves the world with the flag and returns in state 2.
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
     // Slots 25/26: the collision group of the body (kept at +0x19C).
@@ -722,6 +731,11 @@ public:
     uint32_t historyIndex = 0;               // 0x1BC
     Entity* refusedPartner = nullptr;        // 0x198 NOTE: refused for interactions of kind 0
     uint32_t collisionGroup = 0;             // 0x19C
+    uint32_t field_1B4 = 0;                  // 0x1B4 NOTE: counts down once per update while alive
+    hud::HudObject* raceHud = nullptr;       // 0x1C0 HUD element 0x2508CAD1, looked up on the first update
+    bool killPending = false;                // 0x251 NOTE: the next update kills the target
+    float growTime = 0.0f;                   // 0x2A4 scale grows from 0 to 1 over growDuration
+    float growDuration = 0.0f;               // 0x2A8 0: no grow-in running
     // Slot 76: only in state 2 or from state 8 on.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;   // slot 76
     uint32_t InteractionOffer(int kind, Entity* other) override;
@@ -948,6 +962,13 @@ public:
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
     void SetVelocity(const ape::Vec3& velocity) override;    // slot 34
     ape::Vec3 GetVelocity() override;                 // slot 35
+    // Slot 21: also moves a body that is in the world (shifted by
+    // s_bodyOffset), puts it on layer 8 of the Bentley's collision group and
+    // marks the entity as a player.
+    void SetTransform(const ape::Matrix34& m) override;
+    // Offset of the body from the entity (0x010419A0). NOTE: a static
+    // initialised to zero and never written; probably a debug tweak.
+    static ape::Vec3 s_bodyOffset;
     bool CanBeDamaged() const override;               // slot 82
     // Collisions and projectiles also record the direction they came from.
     void OnHitCategory0(EntityHitRecord& hit) override;
@@ -1001,6 +1022,7 @@ public:
     // @func 0x00172B78 CompoundEntity::SetTuning
     void SetTuning(const Tuning* record) { tuning = record; speedScale = record->speedScale; }
     const Tuning* tuning = nullptr;  // 0x1F0
+    uint32_t collisionGroup = 0;   // 0x1F4 system group of the body (allocated by the spawn)
     HkArray<void*> touchingBodies; // 0x1FC bodies the Bentley's body touched
     HkArray<int32_t> contactCounts; // 0x208 contact points seen per touching body
     Part* parts[11] = {};          // 0x214

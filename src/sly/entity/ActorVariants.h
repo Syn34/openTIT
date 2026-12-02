@@ -8,6 +8,8 @@
 
 namespace sly::objects { struct ActorB17990InstanceDesc; }
 
+namespace sly::objects { struct ActorB15E60InstanceDesc; }
+namespace ape::world { struct ApeSkeletonBone; }
 namespace sly::objects { struct ActorGroupInstanceDesc; struct HitCounterActorInstanceDesc; struct ActorInstanceDesc; struct SignalActorInstanceDesc; struct ScriptObjectActorInstanceDesc; }
 namespace ape { class ApeAnimScriptVar; }
 namespace sly::camera { class CameraMode; }
@@ -157,6 +159,51 @@ public:
     ~ActorB15E60() override = default;
     // @func 0x001B2A1C ActorB15E60::Release
     bool Release(bool kill) override { return ActorEntity::Release(kill); }
+
+    // An extending part: the definition names a spline (the rail riders
+    // stand on) and two anchors (bones of the actor's skeleton or objects
+    // below it). The second anchor slides away from the first along the line
+    // between them while riders are on the rail, and back when they leave.
+    // NOTE: the class name and the "rail" reading are inferred from the
+    // character rail query; the script state names are unknown.
+    // Placement values, anchors and direction (0x001B1990).
+    explicit ActorB15E60(const objects::ActorB15E60InstanceDesc& desc);
+    // Slot 4: resolves the spline once, then the rider logic.
+    bool Update(float dt) override;
+    // Slot 5: moves the extent toward the end it is heading for and poses
+    // the sliding anchor.
+    bool PostUpdate(float dt) override;
+    // Position of the fixed anchor (zero without one) (0x001B18A0).
+    ape::Vec3 AnchorPosition() const;
+    // Riders arriving and leaving start the extension or the retraction
+    // (0x001B2A48).
+    void UpdateRiders(float dt);
+    // Poses the sliding bone at the frame (0x001B3420); queued from
+    // PostUpdate as a world callback (0x001B37C0).
+    void PoseEndBone();
+    static void PoseEndBoneCallback(void* unused, Entity* actor);
+
+    enum : uint32_t {
+        kFlag_Extending     = 0x80000000u,   // heading for maxExtent
+        kFlag_SplinePending = 0x40000000u,   // the spline is looked up on the next update
+    };
+    ape::Matrix34 frame;                     // 0x1B0 the sliding anchor's frame
+    ape::Vec3 direction{};                   // 0x1F0 unit vector from the fixed anchor
+    void* spline = nullptr;                  // 0x200 rail spline instance
+    ape::world::ApeObj* anchorObject = nullptr;          // 0x204
+    ape::world::ApeSkeletonBone* anchorParentBone = nullptr;   // 0x208
+    ape::world::ApeSkeletonBone* anchorBone = nullptr;   // 0x20C
+    ape::world::ApeObj* endObject = nullptr;             // 0x210
+    ape::world::ApeSkeletonBone* endParentBone = nullptr;      // 0x214
+    ape::world::ApeSkeletonBone* endBone = nullptr;      // 0x218
+    float minExtent = 0.0f;                  // 0x21C
+    float extent = 0.0f;                     // 0x220 distance of the sliding anchor
+    float maxExtent = 0.0f;                  // 0x224
+    float extendRate = 0.0f;                 // 0x228 units per second
+    float retractRate = 0.0f;                // 0x22C units per second
+    float delay = 0.0f;                      // 0x230 seconds before extending from rest
+    float delayTimer = 0.0f;                 // 0x234
+    uint32_t railFlags = 0;                  // 0x238
 };
 
 // Actor holding an object in an anim script variable (vtable 0x00B16438;

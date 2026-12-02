@@ -18,12 +18,16 @@
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/Minigame.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/levels/ai/AIHooks.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
 #include <cstring>
@@ -631,6 +635,65 @@ void TargetableB::UpdateFade()
     SetVisible(false, true, true, false);
 }
 
+// @func 0x00195F70 TargetableB::Update
+bool TargetableB::Update(float dt)
+{
+    enum : int { kState_Spawn = 0, kState_Appear = 1, kState_Active = 2, kState_Ready = 3, kState_Gone = 6 };
+    constexpr uint32_t kHud_Race = 0x2508CAD1u;   // NOTE: element name unknown
+
+    if (health > 0.0f && killPending) {
+        Damage(maxHealth, g_game->players[0].character, 0);
+    }
+    if (health <= 0.0f) {
+        if (EntityComponent* skin = EntitySkin(this))
+            SkinSetFlag30(skin, false);
+        if (GetTargetState() == kState_Active)
+            SetTargetState(kState_Gone);
+    } else if (field_1B4 != 0) {
+        --field_1B4;
+    }
+    if (health > 0.0f && flashing) {
+        flashTime += dt;
+        AddToInstanceRenderList(this);   // so UpdateFade runs this frame
+    }
+
+    if (!raceHud)
+        raceHud = hud::Find(kHud_Race);
+    // The race HUD shows its element while everyone has to wait.
+    const bool held = levels::ai::HudObjectPausesAI(raceHud);
+    if (!held) {
+        switch (GetTargetState()) {
+        case kState_Spawn:
+            SetTargetState(kState_Appear);
+            break;
+        case kState_Appear:
+            SetTargetState(kState_Ready);
+            break;
+        case kState_Active:
+            UpdateDriving(dt);
+            if (growDuration > 0.0f) {
+                growTime += dt;
+                float scale = growTime / growDuration;
+                if (scale > 1.0f) {
+                    scale = 1.0f;
+                    growDuration = 0.0f;
+                }
+                SetScale({ scale, scale, scale, 0.0f }, true);
+            }
+            break;
+        case kState_Ready:
+            SetTargetState(kState_Active);
+            break;
+        default:
+            break;
+        }
+    }
+    return ScriptedEntity::Update(dt);
+}
+
+// TODO(0x00195440 TargetableB::UpdateDriving)
+void TargetableB::UpdateDriving(float dt) { (void)dt; }
+
 // @func 0x00192F00 TargetableB::Damage
 bool TargetableB::Damage(float amount, Entity* source, uint32_t type)
 {
@@ -1216,6 +1279,25 @@ void CompoundEntity::ForgetHavokObject(void* object)
             return;
         }
     }
+}
+
+ape::Vec3 CompoundEntity::s_bodyOffset{ 0.0f, 0.0f, 0.0f, 0.0f };
+
+// @func 0x001725C0 CompoundEntity::SetTransform
+void CompoundEntity::SetTransform(const ape::Matrix34& m)
+{
+    Entity::SetTransform(m);
+    if (!rigidBody || !RigidBodyInWorld(rigidBody))
+        return;
+    constexpr uint32_t kBentleyLayer = 8;
+    ape::Matrix34 bodyTransform = m;
+    bodyTransform.translation = { m.translation.x + s_bodyOffset.x, m.translation.y + s_bodyOffset.y,
+                                  m.translation.z + s_bodyOffset.z, 0.0f };
+    // NOTE: the console compares against the position before the move, but
+    // without the offset (always zero in practice).
+    MoveBody(rigidBody, bodyTransform);
+    RigidBodySetFilterInfo(rigidBody, physics::MakeFilterInfo(kBentleyLayer, collisionGroup));
+    classBits |= 1;   // player
 }
 
 // @func 0x001728F0 CompoundEntity::OnStep

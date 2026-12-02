@@ -77,6 +77,7 @@ class ActorB15E60Def : public ActorDef {
 public:
     explicit ActorB15E60Def(const ActorDefDesc& desc) : ActorDef(desc) {}
     ~ActorB15E60Def() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130[3] = {};         // 0x130 hashes
     float field_13C[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};   // 0x13C..0x14C
 };
