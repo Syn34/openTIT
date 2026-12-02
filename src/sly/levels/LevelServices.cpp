@@ -1,4 +1,5 @@
 // openTIT - Stubs of the services used by the third batch of level script code.
+#include "sly/entity/EntityDef.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/Lasers.h"
@@ -312,8 +313,8 @@ void EntitySwapWeapon(WorldObject* entity, uint32_t component, float speed, floa
 }
 void TurretResetAim(WorldObject* turret) { (void)turret; }
 
-void* FindEntityDefByName(uint32_t nameHash) { (void)nameHash; return nullptr; }
-uint32_t EntityDefNameOf(const void* def) { (void)def; return 0; }
+void* FindEntityDefByName(uint32_t nameHash) { return nameHash ? entity::FindEntityDef(nameHash) : nullptr; }
+uint32_t EntityDefNameOf(const void* def) { return def ? static_cast<const entity::EntityDef*>(def)->nameHash : 0; }
 bool EntityHasClass2Flag(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
 void CharacterSwapDef(WorldObject* character, void* def, bool deferred) { (void)character; (void)def; (void)deferred; }
 void VehicleSwapDef800(WorldObject* vehicle, void* def, bool deferred) { (void)vehicle; (void)def; (void)deferred; }

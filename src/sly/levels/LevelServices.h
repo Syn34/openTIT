@@ -426,6 +426,7 @@ struct EntityAttachDesc {
     uint32_t childPart = 0;         // +0xA8
     bool forwardAnim = false;       // +0xB0 bit 31
     bool restoreState = false;      // +0xB0 bit 25
+    bool flag29 = false;            // +0xB0 bit 29. NOTE: meaning unknown (set by the sequencer's spawn)
     bool flag28 = false;            // +0xB0 bit 28. NOTE: meaning unknown
     bool flag27 = false;            // +0xB0 bit 27. NOTE: meaning unknown
     float gravity = 0.0f;           // +0xE0

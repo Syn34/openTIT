@@ -288,7 +288,8 @@ void SequenceAddParisChaseQte(uint32_t hash, bool flag10, bool flag11) { (void)h
 void SequenceAddSpawnEntity(void* def, const char* entityName, WorldObject* point, uint32_t hash60, uint32_t part,
                             const ape::Vec3& offsetPos, const ape::Vec3& offsetRot, const bool flags[6])
 {
-    (void)def; (void)entityName; (void)point; (void)hash60; (void)part; (void)offsetPos; (void)offsetRot; (void)flags;
+    gameplay::AddSequenceCommand(new gameplay::SeqSpawnEntityCommand(static_cast<entity::EntityDef*>(def), entityName,
+                                                                     point, hash60, part, offsetPos, offsetRot, flags));
 }
 void SequenceAddActorQte(int32_t player, uint32_t button, float value28, float value2C, float value30, float value34,
                          const SequenceQteActor* actors, size_t actorCount)
