@@ -28,6 +28,8 @@
 #include "agl/AglTexture.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMath.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/level/ApeGui.h"
 #include "ape/level/ApeGuiTypes.h"
 #include "ape/world/ApeObj.h"
@@ -1067,6 +1069,66 @@ BinocucomComponent* BinocucomComponent::First()
     return g_firstBinocucom;
 }
 
+// @func 0x002A60A0 BinocucomComponent::PlaceRadarBlip
+void BinocucomComponent::PlaceRadarBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+                                        const ape::Matrix34& toPanel, bool project) const
+{
+    // NOTE: the turn axis is the console global 0x01164B70 (filled at start
+    // up), taken to be +Z like elsewhere; the panel's normal is about +Z too.
+    static const ape::Vec3 kTurnAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+
+    // Heading of the entity relative to the camera, signed by the side the
+    // entity's forward points to.
+    float cosine = ape::Vec3Dot(camera.zAxis, blip.zAxis);
+    cosine = cosine > 1.0f ? 1.0f : (cosine < -1.0f ? -1.0f : cosine);
+    const float side = -ape::Vec3Dot(camera.xAxis, blip.zAxis);
+    float angle = ape::SafeACos(cosine);
+    if (side > 0.0f)
+        angle = -angle;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(angle, turn, kTurnAxis);
+
+    const float* origin = g_uiBinocucomRadarOrigin.Get();
+    ape::Vec3 position = {origin[0], origin[1], origin[2], 0.0f};
+    // NOTE: the player is the first of the game's character slots (+0x1280F0).
+    const entity::Entity* player = g_game ? g_game->pausedEntities[0] : nullptr;
+    if (project && player) {
+        const ape::Vec3& from = player->transform.translation;
+        const float dx = blip.translation.x - from.x;
+        const float dz = blip.translation.z - from.z;
+        // The ground offset in panel space (a row vector through the matrix).
+        float px = toPanel.xAxis.x * dx + toPanel.zAxis.x * dz;
+        float py = toPanel.xAxis.y * dx + toPanel.zAxis.y * dz;
+        float pz = toPanel.xAxis.z * dx + toPanel.zAxis.z * dz;
+        // Inside the radius the blip scales with distance; beyond it the
+        // offset is normalised so the blip rides the panel's rim.
+        float scale = g_uiBinocucomRadarWorldRadius;
+        if (std::sqrt(dx * dx + dz * dz) > scale)
+            scale = std::sqrt(px * px + py * py + pz * pz);
+        px /= scale;
+        pz /= scale;
+        const float* basisX = g_uiBinocucomRadarBasisX.Get();
+        const float* basisY = g_uiBinocucomRadarBasisY.Get();
+        position.x = origin[0] - basisX[0] * px + basisY[0] * pz;
+        position.y = origin[1] - basisX[1] * px + basisY[1] * pz;
+        position.z = origin[2] - basisX[2] * px + basisY[2] * pz;
+
+        // Entities far above or below the player fade out.
+        const float yMin = g_uiBinocucomRadarAlphaWorldYMin, yMax = g_uiBinocucomRadarAlphaWorldYMax;
+        float height = std::fabs(blip.translation.y - from.y);
+        height = height > yMax ? yMax : (height < yMin ? yMin : height);
+        const float aMin = g_uiBinocucomRadarAlphaMin, aMax = g_uiBinocucomRadarAlphaMax;
+        if (alpha)
+            *alpha = (yMax - height) / (yMax - yMin) * (aMax - aMin) + aMin;
+    }
+
+    blip.xAxis = turn.xAxis;
+    blip.yAxis = turn.yAxis;
+    blip.zAxis = turn.zAxis;
+    blip.translation.x = position.x;
+    blip.translation.y = position.y;
+    blip.translation.z = position.z;
+}
 // @func 0x002A1290 BinocucomComponent::ApplyVision
 void BinocucomComponent::ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision)
 {

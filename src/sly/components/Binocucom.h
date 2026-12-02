@@ -300,6 +300,15 @@ private:
     // switched on, bloom only for visions that ask for it; the vision draw
     // materials get the same textures and constants (0x002A1290).
     void ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision);
+    // Places a radar blip (0x002A60A0): `blip` holds the blipped entity's
+    // world transform on entry and the blip's panel transform on return. Its
+    // rotation turns it by the heading between the entity and `camera`;
+    // with `project` set it moves onto the panel (the offset from the player
+    // on the ground plane, through `toPanel`, clamped to the radar's world
+    // radius) and `alpha` gets the height fade; otherwise it sits at the
+    // panel's origin and `alpha` is left alone.
+    void PlaceRadarBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+                        const ape::Matrix34& toPanel, bool project) const;
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
     void UpdateView(float dt);       // TODO(0x002A9190)
