@@ -143,6 +143,17 @@ ApeGuiResource::~ApeGuiResource()
     }
 }
 
+// @func 0x00794F20 ApeGuiRefCounted::~ApeGuiRefCounted
+// @func 0x00794F30 ApeGuiRefCounted::~ApeGuiRefCounted (deleting)
+ApeGuiRefCounted::~ApeGuiRefCounted() = default;
+
+// @func 0x00794F74 ApeGuiRefCounted::Release
+void ApeGuiRefCounted::Release()
+{
+    if (--m_refCount < 1)
+        delete this;
+}
+
 // @func 0x004D5990 ApeGuiResource::Release
 void ApeGuiResource::Release()
 {

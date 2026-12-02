@@ -34,21 +34,34 @@ enum GuiLoadState : uint16_t {
     kGuiLoad_Failed = 3,
 };
 
+// Reference counted base of the GUI resources (console vtable 0x00B225E0):
+// the last Release deletes the object.
+class ApeGuiRefCounted {
+public:
+    ApeGuiRefCounted() = default;
+    virtual ~ApeGuiRefCounted();
+    ApeGuiRefCounted(const ApeGuiRefCounted&) = delete;
+    ApeGuiRefCounted& operator=(const ApeGuiRefCounted&) = delete;
+    virtual void Release();
+    void AddRef() { ++m_refCount; }
+
+protected:
+    int16_t m_refCount = 1;          // +0x04
+};
+
 // Reference counted resource shared by GUI objects. Two counts are kept: the
 // object lifetime (refCount) and how many users need the data resident
 // (loadCount); the data is loaded on the first load reference.
-class ApeGuiResource {
+class ApeGuiResource : public ApeGuiRefCounted {
 public:
     // 'path' may contain "$<var>" references; see SetGuiLanguagePath().
     // 'owner' is the GUI file that created the resource.
     ApeGuiResource(const char* name, const char* path, void* owner);
-    virtual ~ApeGuiResource();
-    ApeGuiResource(const ApeGuiResource&) = delete;
-    ApeGuiResource& operator=(const ApeGuiResource&) = delete;
+    ~ApeGuiResource() override;
 
     // Drops one load reference and one object reference; unloads and
     // deletes as the counts reach zero.
-    virtual void Release();
+    void Release() override;
     // Loads the data; returns the new GuiLoadState.
     virtual uint16_t Load() { return kGuiLoad_Failed; }
     virtual void Unload() {}
@@ -57,8 +70,6 @@ public:
     void AddLoadRef();
     // Drops a load reference (unloads the data on the last one).
     void ReleaseLoadRef();
-    void AddRef() { ++m_refCount; }
-
     const char* GetPath() const { return m_path; }
     uint32_t GetNameHash() const { return m_nameHash; }
     uint32_t GetFileNameHash() const { return m_fileNameHash; }
@@ -70,7 +81,6 @@ public:
     static ApeGuiResource* FindByName(uint32_t nameHash);
 
 protected:
-    int16_t m_refCount = 1;          // +0x04
     char m_path[0x42] = {};          // +0x06 resolved file path
     uint32_t m_fileNameHash = 0;     // +0x48 hash of the file name part of m_path
     uint32_t m_nameHash = 0;         // +0x4C

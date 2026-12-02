@@ -59,12 +59,24 @@ public:
 AglShadowSettings& GetShadowSettings();
 void InitShadowSettings();
 
+// Abstract root of the shadow map classes (vtable 0x00B23CD0): slot 3 latches the frame (0x0052AA48), slots 4 and 7 are
+// empty hooks. NOTE: the meaning of slots 4-7 is unknown.
+class AglShadowCaster {
+public:
+    AglShadowCaster() = default;
+    virtual ~AglShadowCaster();
+    virtual void Slot4();
+    virtual void Slot5() = 0;
+    virtual void Slot7();
+};
+
 // Base of the shadow map object (vtable 0x00B24130); the shadow map class
 // (vtable 0x00B23D28) adds the render pass.
-class AglShadowMapBase {
+class AglShadowMapBase : public AglShadowCaster {
 public:
     AglShadowMapBase();
-    virtual ~AglShadowMapBase() = default;
+    ~AglShadowMapBase() override = default;
+    void Slot5() override;
 
     void ToggleDebugView();
     // Starts a new frame of shadow casters.
