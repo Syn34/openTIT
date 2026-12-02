@@ -72,7 +72,7 @@ void EntityShowMessages(WorldObject* entity, const std::vector<TextField>& texts
 void EntityRegisterListener(WorldObject* entity, uint32_t group, bool flag);
 // 0x000D949C: the entity's targeting gadget (null if it has none).
 void* EntityTargetingGadget(WorldObject* entity);
-// 0x0029F7A0: points the gadget at a target entity.
+// 0x0029F7A0: drops the gadget's markers on a target entity.
 void GadgetSetTarget(void* gadget, WorldObject* target);
 
 // User tag "Entity" (some world objects carry their entity under this tag

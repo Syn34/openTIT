@@ -3,6 +3,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/RadarComponent.h"
 #include "sly/components/WeaponComponent.h"
 
 #include <vector>
@@ -52,8 +53,15 @@ void EntityShowMessages(WorldObject* entity, const std::vector<TextField>& texts
     reinterpret_cast<entity::ScriptedEntity*>(entity)->ShowMessages(texts, instance);
 }
 void EntityRegisterListener(WorldObject* entity, uint32_t group, bool flag) { (void)entity; (void)group; (void)flag; }
-void* EntityTargetingGadget(WorldObject* entity) { (void)entity; return nullptr; }
-void GadgetSetTarget(void* gadget, WorldObject* target) { (void)gadget; (void)target; }
+void* EntityTargetingGadget(WorldObject* entity)
+{
+    return components::EntityRadar(reinterpret_cast<entity::Entity*>(entity));
+}
+void GadgetSetTarget(void* gadget, WorldObject* target)
+{
+    if (gadget)
+        static_cast<components::RadarComponent*>(gadget)->RemoveMarker(target);
+}
 
 bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
 void CharacterReset1F4460(WorldObject* character) { (void)character; }
@@ -150,8 +158,16 @@ int ProfileFindAbility(uint32_t abilityName) { return game::FindAbility(abilityN
 void ProfileSetAbilityBlocked(int playerIndex, int ability, bool blocked) { (void)playerIndex; (void)ability; (void)blocked; }
 void ProfileSetAbilityEnabled(int playerIndex, int ability, bool enabled) { (void)playerIndex; (void)ability; (void)enabled; }
 void LockableSetLocked(WorldObject* entity, bool flag, bool value) { (void)entity; (void)flag; (void)value; }
-void GadgetSetActiveDuration(void* gadget, float duration) { (void)gadget; (void)duration; }
-void GadgetSetRefreshDuration(void* gadget, float duration) { (void)gadget; (void)duration; }
+void GadgetSetActiveDuration(void* gadget, float duration)
+{
+    if (gadget)
+        static_cast<components::RadarComponent*>(gadget)->SetActiveDuration(duration);
+}
+void GadgetSetRefreshDuration(void* gadget, float duration)
+{
+    if (gadget)
+        static_cast<components::RadarComponent*>(gadget)->SetRefreshDuration(duration);
+}
 void EntitySetNoGravity(WorldObject* entity, bool noGravity) { (void)entity; (void)noGravity; }
 void PhysicsEntityReset1BD540(WorldObject* entity) { (void)entity; }
 void PhysicsEntitySet1BD450(WorldObject* entity, bool flag) { (void)entity; (void)flag; }

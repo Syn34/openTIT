@@ -207,6 +207,10 @@ public:
     // True while the job can be started (state 1, "available").
     bool IsJobAvailable() const;
     uint32_t GetJobField1E8() const;
+    // NOTE: the two flags of the trigger's description (+0xA4/+0xA5), named
+    // after their offsets; the radar reads them for the trigger's marker.
+    bool Flag1B4() const { return m_flag1B4; }
+    bool Flag1B5() const { return m_flag1B5; }
 
 private:
     void* m_job = nullptr;          // 0x1AC

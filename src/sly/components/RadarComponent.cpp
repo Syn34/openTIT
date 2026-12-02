@@ -19,10 +19,21 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 
+#include "sly/game/FxManager.h"
+#include "sly/objects/TriggerTypes.h"
+#include "sly/tuning/GameTuning.h"
+#include "sly/game/GameMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sly {
 namespace components {
@@ -73,6 +84,22 @@ bool IsUpdatingOrIdle(const hud::HudObject* element)
     return state == 2 || state == 3;
 }
 
+// Colour name of the level exit marker.
+constexpr uint32_t kColor_Safehouse = 0x632AC793u;  // "Safehouse"
+
+// Guide script states.
+constexpr uint32_t kGuideState_Activate = 0x5B757FD2u;    // "OnActivate"
+constexpr uint32_t kGuideState_Deactivate = 0x63663B93u;  // NOTE: name unknown, the guide leaves
+
+// Guide flight modes (guideMode).
+constexpr uint32_t kGuide_ToSpline = 0;
+constexpr uint32_t kGuide_OnSpline = 1;
+constexpr float kGuideEpsilon = 1e-5f;
+
+const ape::Vec3 kZeroVec = {0.0f, 0.0f, 0.0f, 0.0f};  // 0x01164B40
+const ape::Vec3 kUnitX = {1.0f, 0.0f, 0.0f, 0.0f};    // 0x01164B50
+const ape::Vec3 kUpVec = {0.0f, 1.0f, 0.0f, 0.0f};    // 0x01164B60
+
 constexpr uint32_t kMarker_UsePath = 1u << 22;   // the marker asks for a nav path
 constexpr uint32_t kMarker_Safe = 0x04000000u;     // NOTE: bit 26, meaning unknown
 constexpr uint32_t kMarker_DefaultFlags = 0x80000000u;
@@ -100,6 +127,11 @@ void SetCounterSuppressed(uint32_t name, bool suppressed)
 }
 
 } // namespace
+
+RadarComponent* EntityRadar(const entity::Entity* entity)
+{
+    return entity ? static_cast<RadarComponent*>(entity::EntityTargeting(entity)) : nullptr;
+}
 
 // @func 0x0025AAE0 RadarComponent::RadarComponent
 RadarComponent::RadarComponent(const RadarComponentDesc* desc)
@@ -270,8 +302,8 @@ void RadarComponent::DestroyPath(RadarPath* path)
 bool RadarComponent::PathMatches(const RadarPath* path, const goals::GoalMarker& marker)
 {
     const bool sameSource = (marker.entity && marker.entity == path->target) ||
-                            (marker.field_04 && marker.field_04 == path->markerField04) ||
-                            (marker.field_20 && marker.field_20 == path->markerField20);
+                            (marker.spline && marker.spline == path->spline) ||
+                            (marker.point && marker.point == path->point);
     if (!sameSource)
         return false;
     if (path->guide && marker.field_28 != 0) {
@@ -315,9 +347,61 @@ void RadarComponent::Activate(bool activate)
         static_cast<ape::ApeAnimScriptVec3Var*>(var)->SetVec3({compassScale, 1.0f, compassScale, 0.0f});
 }
 
-// TODO(0x0029A598 RadarComponent::RestartGuide): places the guide on the
-// goal spline nearest the owner and starts its "OnActivate" state.
-void RadarComponent::RestartGuide() {}
+// @func 0x0029A598 RadarComponent::RestartGuide
+// The guide starts at the owner and flies to the closest point of the goal
+// spline (or follows the spline right away when the owner is on it). A new
+// start is refused while the input wait time of the last one runs.
+void RadarComponent::RestartGuide()
+{
+    if (!guideSpline) {
+        guideAlpha = 0.0f;
+        return;
+    }
+    if (guideCooldown > 0.0f)
+        return;
+    if (guide) {
+        if (game::FxManager* fx = game::GetFxManager())
+            fx->KillEffectsOn(guide->object);
+        guide->SetScriptState(kGuideState_Activate);
+    }
+
+    // The owner's visual centre (its world bounds) when it has an object.
+    ape::Vec3 start = owner->Position();
+    if (owner->object) {
+        const auto& bounds = owner->object->m_worldBounds;
+        start = {bounds.x, bounds.y, bounds.z, 0.0f};
+    }
+    guideParam = guideSpline->FindClosestParam(start, nullptr, nullptr);
+    guidePosition = start;
+
+    ape::Vec3 onSpline = kZeroVec;
+    ape::Vec3 tangent = kZeroVec;
+    guideSpline->Evaluate(guideParam, onSpline, tangent, false);
+    ape::Vec3 offset;
+    ape::Vec3Sub(offset, onSpline, start);
+    if (ape::Vec3LengthSq(offset) > kGuideEpsilon) {
+        // Fly over to the spline first.
+        guideTarget = onSpline;
+        guideMode = kGuide_ToSpline;
+        guideDirection = tangent;
+        guidePosition = start;
+    } else {
+        StartSplineFlight();
+    }
+    guideAlpha = 1.0f;
+    guideCooldown = g_radarSplineMoveInputWaitTime;
+}
+
+// Switches the guide to following the spline at SplineMoveSpeed (in spline
+// parameter per second) for at most SplineMoveTimeout seconds.
+void RadarComponent::StartSplineFlight()
+{
+    guideMode = kGuide_OnSpline;
+    guideSpeed = 0.0f;
+    if (guideSpline)
+        guideSpeed = g_radarSplineMoveSpeed / guideSpline->GetSplineDef()->m_spline.GetLength();
+    guideTimeLeft = g_radarSplineMoveTimeout;
+}
 
 // @func 0x0029A828 RadarComponent::FindGoalSpline
 // The spline of the owner's active goal (Goal slot 17), updated when it
@@ -540,11 +624,93 @@ void RadarComponent::UpdateFollowElement(float dt, int8_t slot)
     follow->stateWord &= ~uint32_t(hud::HudType8000::kF_Suppressed);
 }
 
-// TODO(0x0029B5F0 RadarComponent::UpdateGuide): moves the guide along the
-// goal spline at its speed, turning it to face the way it flies.
+namespace {
+
+// Which side of the plane through `direction` and the up axis (the x axis
+// when `direction` is vertical) `reference` lies on.
+bool SideOf(const ape::Vec3& direction, const ape::Vec3& reference)
+{
+    const float upDot = ape::Vec3Dot(direction, kUpVec);
+    const bool vertical = std::fabs(std::fabs(upDot) - 1.0f) < kGuideEpsilon;
+    ape::Vec3 normal;
+    ape::Vec3Cross(normal, direction, vertical ? kUnitX : kUpVec);
+    return ape::Vec3Dot(normal, reference) > 0.0f;
+}
+
+} // namespace
+
+// @func 0x0029B5F0 RadarComponent::UpdateGuide
 void RadarComponent::UpdateGuide(float dt)
 {
-    (void)dt;
+    if (guideCooldown > 0.0f)
+        guideCooldown = std::max(0.0f, guideCooldown - dt);
+    if (guideAlpha == 0.0f)
+        return;
+
+    if (guideMode == kGuide_ToSpline) {
+        // Straight towards the closest spline point, facing the way it flies.
+        ape::Vec3 toTarget;
+        ape::Vec3Sub(toTarget, guideTarget, guidePosition);
+        bool arrived = true;
+        ape::Vec3 next = guideTarget;
+        if (ape::Vec3LengthSq(toTarget) > kGuideEpsilon) {
+            ape::Vec3Normalize(toTarget);
+            ape::Vec3 step;
+            ape::Vec3Scale(step, toTarget, g_radarSplineMoveSpeed * dt);
+            ape::Vec3Add(next, guidePosition, step);
+            ape::Vec3 remaining;
+            ape::Vec3Sub(remaining, guideTarget, next);
+            arrived = false;
+            if (ape::Vec3LengthSq(remaining) > kGuideEpsilon) {
+                // Passing the target flips the side of the spline tangent.
+                ape::Vec3Normalize(remaining);
+                if (SideOf(toTarget, guideDirection) != SideOf(remaining, guideDirection))
+                    arrived = true;
+            } else {
+                arrived = true;
+            }
+            if (arrived)
+                next = guideTarget;
+            if (guide) {
+                ape::Matrix34 frame;
+                ape::Matrix34FromTranslation(frame, next);
+                OrientAlong(toTarget, frame);
+                ape::Matrix34NormalizeAxes(frame);
+                guide->SetTransform(frame);
+            }
+            guidePosition = next;
+        } else if (guide) {
+            // Already there: keep the guide's facing.
+            ape::Matrix34 frame;
+            ape::Matrix34FromRotationTranslation(frame, guide->transform, guideTarget);
+            guide->SetTransform(frame);
+        }
+        if (arrived)
+            StartSplineFlight();
+        return;
+    }
+
+    // Along the spline until the timeout, then the guide leaves.
+    guideTimeLeft -= dt;
+    const bool timedOut = guideTimeLeft <= 0.0f;
+    if (timedOut)
+        guideTimeLeft = 0.0f;
+    guideParam = std::min(1.0f, guideParam + guideSpeed * dt);
+    if (guide) {
+        ape::Matrix34 frame;
+        ape::Matrix34FromTranslation(frame, kZeroVec);
+        if (guideSpline)
+            guideSpline->Evaluate(guideParam, frame.translation, frame.zAxis, false);
+        OrientAlong(frame.zAxis, frame);
+        ape::Matrix34NormalizeAxes(frame);
+        guide->SetTransform(frame);
+        if (timedOut) {
+            if (game::FxManager* fx = game::GetFxManager())
+                fx->KillEffectsOn(guide->object);
+            guide->SetScriptState(kGuideState_Deactivate);
+        }
+    }
+    guideAlpha = timedOut ? 0.0f : 1.0f;
 }
 
 // TODO(0x0029D2A8 RadarComponent::UpdatePaths): fades and places the path
@@ -607,11 +773,47 @@ void RadarComponent::CollectSafeMarker(goals::GoalMarkerList* list)
     list->markers.PushBack(marker);
 }
 
-// TODO(0x0029E958 RadarComponent::CollectTriggerMarkers): markers for the
-// job triggers of the jobs the owner may start, and for the level exit.
+// @func 0x0029E958 RadarComponent::CollectTriggerMarkers
+// While no job runs: a marker on every job trigger whose job the owner may
+// start now. In free roaming levels also one on the level exit (the
+// safehouse), tinted with the safehouse colour.
 void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
 {
-    (void)list;
+    game::JobManager* jobs = game::GetJobManager();
+    const bool jobRunning = jobs && jobs->instance;
+    if (jobs && !jobRunning) {
+        for (entity::Entity* entity : jobTriggers) {
+            auto* trigger = static_cast<objects::JobTrigger*>(entity);
+            if (!trigger || !trigger->IsJobAvailable())
+                continue;
+            if (!jobs->IsJobCharacter(owner, static_cast<const game::Episode*>(trigger->GetJob())))
+                continue;
+            goals::GoalMarker marker;
+            std::memcpy(marker.color, kNoTint, sizeof marker.color);
+            marker.entity = trigger;
+            marker.field_28 = trigger->GetJobField1E8();
+            marker.flags78 = kMarkerDefault | kMarkerJobTrigger | (trigger->Flag1B5() ? kMarkerOpt26 : 0u);
+            marker.field_7C = 1.0f;
+            list->markers.PushBack(marker);
+            goalWantsPath = trigger->Flag1B4();
+        }
+    }
+
+    const LevelParams* level = g_game ? g_game->levelParams : nullptr;
+    if (!level || (level->flags & LevelParams::kFlag_FreeRoam) == 0)
+        return;
+    if (jobRunning && !flag922_1)
+        return;
+    goals::GoalMarker marker;
+    const uint8_t white[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    NamedHudColor(kColor_Safehouse, white, marker.color);
+    marker.point = static_cast<ape::world::ApeObj*>(exitEnd);
+    marker.field_28 = g_entityMarkerSafehouseDef.Get();
+    marker.flags78 = kMarkerHideout | kMarkerOpt26;
+    if (flag922_1)
+        marker.flags78 |= kMarkerDefault | kMarkerOpt28 | kMarkerOpt23;
+    marker.field_7C = 1.0f;
+    list->markers.PushBack(marker);
 }
 
 // @func 0x0029ECD4 RadarComponent::CollectGoalMarkers

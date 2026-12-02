@@ -1,6 +1,7 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
 #include "sly/game/GameStateHooks.h"
+#include "sly/components/RadarComponent.h"
 
 namespace sly {
 
@@ -43,9 +44,21 @@ void GadgetCheckCutscene(entity::EntityComponent*) {}
 uint32_t GadgetSelection(entity::EntityComponent*) { return 0; }
 uint32_t GadgetKind(entity::EntityComponent*) { return 0; }
 uint32_t Component24Busy(entity::EntityComponent*) { return 0; }
-void TargetingSetCarrying(entity::EntityComponent*, bool) {}
-void TargetingSetFlag923(entity::EntityComponent*, bool) {}
-void TargetingEnable(entity::EntityComponent*, bool, bool) {}
+void TargetingSetCarrying(entity::EntityComponent* targeting, bool on)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(on);
+}
+void TargetingSetFlag923(entity::EntityComponent* targeting, bool on)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->blocked = on;
+}
+void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
+{
+    if (targeting)
+        targeting->SetVisible(on, flag);
+}
 void BodySetEnabled(void*, bool) {}
 void ControlSetEnabled(entity::Entity*, bool) {}
 bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
@@ -55,7 +68,11 @@ bool CharacterDefHasAbility(const entity::Entity*, uint32_t) { return false; }
 components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
 bool CharacterInteractEnabled(entity::Entity*) { return false; }
 bool DefAllowsAltInteraction(const void*) { return false; }
-void TargetingSetFlag921(entity::EntityComponent*) {}
+void TargetingSetFlag921(entity::EntityComponent* targeting)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->jobTextPending = true;
+}
 uint32_t CharacterDefName(const entity::Entity*) { return 0; }
 int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
 void EntitySetVisible(entity::Entity*, bool) {}

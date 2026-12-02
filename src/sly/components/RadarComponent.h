@@ -10,8 +10,7 @@
 // goal's spline. The HUD radar (0x00382308) and the binocucom read the
 // markers through CollectMarkers.
 //
-// Not ported yet: the guide flight (0x0029A598 / 0x0029B5F0), the path
-// building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and the job
+// Not ported yet: the path building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and the job
 // trigger markers (0x0029E958).
 #pragma once
 
@@ -39,10 +38,10 @@ struct RadarPath {
         uint32_t field_04 = 0;
     };
     ape::ApeTArray<Piece> pieces;          // +0x00 (element size 8)
-    uint32_t markerField04 = 0;            // +0x14 the marker's field_04 it was built for
+    ape::world::ApeSplineInstance* spline = nullptr;  // +0x14 the marker's spline it was built for
     entity::Entity* target = nullptr;      // +0x18 the marker's entity
     ape::Vec3 targetPosition{};            // +0x20
-    uint32_t markerField20 = 0;            // +0x30 the marker's field_20
+    ape::world::ApeObj* point = nullptr;   // +0x30 the marker's point instance
     entity::Entity* guide = nullptr;       // +0x34 entity spawned at the marker, or null
     levels::ai::NavAgent* navAgent[2] = {};  // +0x38 / +0x3C NavPower agents
     float width = 0.0f;                    // +0x40
@@ -51,6 +50,22 @@ struct RadarPath {
     // bits 24-27). NOTE: the other bits are set by the builder, not decoded.
     uint32_t flags = 0;
 };
+
+// Bits of GoalMarker::flags78 the radar reads. NOTE: bits 23-28 are marker
+// options set by scripts and goals; their meaning is not decoded.
+constexpr uint32_t kMarkerOpt23 = 1u << 23;
+constexpr uint32_t kMarkerOpt24 = 1u << 24;
+constexpr uint32_t kMarkerOpt25 = 1u << 25;
+constexpr uint32_t kMarkerOpt26 = 1u << 26;
+constexpr uint32_t kMarkerOpt27 = 1u << 27;
+constexpr uint32_t kMarkerOpt28 = 1u << 28;
+constexpr uint32_t kMarkerHideout = 1u << 29;     // the level exit (safehouse)
+constexpr uint32_t kMarkerJobTrigger = 1u << 30;  // a job trigger
+constexpr uint32_t kMarkerDefault = 1u << 31;
+
+class RadarComponent;
+// The radar component of an entity (component type 0x18), or null.
+RadarComponent* EntityRadar(const entity::Entity* entity);
 
 class RadarComponent : public entity::EntityComponent {
 public:
@@ -107,12 +122,12 @@ public:
     ape::world::ApeSplineInstance* guideSpline = nullptr;   // +0x884 the active goal's spline
     float guideParam = 0.0f;                       // +0x888
     float guideSpeed = 0.0f;                       // +0x88C
-    float guideField890 = 0.0f;                    // +0x890
-    float guideCooldown = 0.0f;                    // +0x894
-    float guideAlpha = 0.0f;                       // +0x898
-    uint32_t guideMode = 0;                        // +0x89C bits 30-31
-    ape::Vec3 guideTarget{};                       // +0x8A0
-    ape::Vec3 guideDirection{};                    // +0x8B0
+    float guideTimeLeft = 0.0f;                    // +0x890 on the spline until SplineMoveTimeout runs out
+    float guideCooldown = 0.0f;                    // +0x894 SplineMoveInputWaitTime after a start
+    float guideAlpha = 0.0f;                       // +0x898 1 while the guide flies, else 0
+    uint32_t guideMode = 0;                        // +0x89C bits 30-31: 0 to the spline, 1 along it
+    ape::Vec3 guideTarget{};                       // +0x8A0 closest spline point
+    ape::Vec3 guideDirection{};                    // +0x8B0 spline tangent there
     ape::Vec3 guidePosition{};                     // +0x8C0
     audio::SoundName* activateSound = nullptr;     // +0x8D0
     uint32_t initScript = 0;                       // +0x8D4 desc +0x3C
@@ -179,6 +194,7 @@ private:
     // 0x0029A598 / 0x0029B5F0 / 0x0029A828: the guide flight.
     void RestartGuide();
     void UpdateGuide(float dt);
+    void StartSplineFlight();
     void FindGoalSpline();
     // 0x0029D2A8 / 0x0029DFC0: path updates and building.
     void UpdatePaths(float dt);

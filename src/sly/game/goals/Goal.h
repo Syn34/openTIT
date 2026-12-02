@@ -20,6 +20,7 @@
 #include <cstdint>
 
 namespace ape { class ApeAnimScriptInstance; }
+namespace ape { namespace world { class ApeObj; class ApeSplineInstance; } }
 namespace ape { namespace xml { class XmlElement; } }
 
 namespace sly {
@@ -165,14 +166,20 @@ struct GoalTarget {
 // marker is built by GoalAddEntityMarker.
 struct GoalMarker {
     enum Kind : uint32_t { kKind_Photo = 2 };
-    uint32_t field_00 = 0;
-    uint32_t field_04 = 0;
+    union {
+        uint32_t field_00 = 0;
+        uint8_t color[4];           // +0x00 RGBA tint of the radar marker
+    };
+    // +0x04 a spline the marker follows (the radar path heads for its point
+    // ahead of the player).
+    ape::world::ApeSplineInstance* spline = nullptr;
     void* entity = nullptr;         // +0x08
     uint32_t field_0C = 0;
     float position[3] = {};         // +0x10 offset of the marker from the entity
     uint32_t field_1C = 0;
-    uint32_t field_20 = 0;
-    uint32_t kind = 0;              // +0x24 Kind
+    ape::world::ApeObj* point = nullptr;   // +0x20 a point instance the marker sits on
+    // +0x24 Kind; the radar takes it as the index of its marker definition.
+    uint32_t kind = 0;
     uint32_t field_28 = 0;
     float angle = 0.0f;             // +0x2C photo angle (degrees)
     uint32_t bone = 0;              // +0x30
@@ -190,7 +197,7 @@ struct GoalMarker {
     uint32_t flags74 = 0;
     // +0x78: photo options 0-5 in bits 28-23.
     uint32_t flags78 = 0;
-    float field_7C = 0.0f;          // +0x7C
+    float field_7C = 0.0f;          // +0x7C radar path width
 };
 
 // List the markers are collected into (0x0075EBFC appends).
