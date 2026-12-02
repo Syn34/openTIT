@@ -16,6 +16,7 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/entity/PhysicsHooks.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -177,6 +178,33 @@ void SoundActorB17270::SetCurrentAim(const ape::Vec3& direction)
     const ape::Vec3 forward = Cross(side, kUp);
     baseTransform.zAxis = {forward.x, forward.y, forward.z, baseTransform.zAxis.pad};
     currentAim = {aim.x, aim.y, aim.z, currentAim.pad};
+}
+
+// @func 0x001CE92C SoundActorB17270::GetAimPoint
+ape::Vec3 SoundActorB17270::GetAimPoint()
+{
+    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    if (!turretDef)
+        return {0.0f, 0.0f, 0.0f, 0.0f};
+    if (aimBoneIndex != -1)
+        return BoneTransform(aimBoneIndex, true, true).translation;
+    if (aimBoneObject)
+        return aimBoneObject->GetWorld().translation;
+    auto apply = [](const ape::Matrix34& m, const ape::Vec3& p) {
+        return ape::Vec3{p.x * m.xAxis.x + p.y * m.yAxis.x + p.z * m.zAxis.x + m.translation.x,
+                         p.x * m.xAxis.y + p.y * m.yAxis.y + p.z * m.zAxis.y + m.translation.y,
+                         p.x * m.xAxis.z + p.y * m.yAxis.z + p.z * m.zAxis.z + m.translation.z, 0.0f};
+    };
+    ape::Vec3 offset = {turretDef->aimOffset.x, turretDef->aimOffset.y, turretDef->aimOffset.z, 0.0f};
+    if (parts && parts->Count() != 0 && (*parts)[0].body) {
+        void* body = (*parts)[0].body;
+        const ape::Matrix34 frame = RigidBodyTransform(body);
+        ape::Vec3 centerLocal;
+        ape::Matrix34InvTransformPoint(centerLocal, RigidBodyCenterOfMass(body), frame);
+        offset = {offset.x + centerLocal.x, offset.y + centerLocal.y, offset.z + centerLocal.z, 0.0f};
+        return apply(frame, offset);
+    }
+    return apply(transform, offset);
 }
 
 // @func 0x001CE2A8 SoundActorB17270::PostUpdate

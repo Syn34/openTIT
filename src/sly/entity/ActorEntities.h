@@ -1060,6 +1060,10 @@ public:
     // The weapon aims at it and the wanted aim points at its aim point (or
     // along the weapon's launch direction) (0x001CDB20).
     void ChooseTarget();
+    // Slot 71: where shots leave from: the aim bone, the aim object, or the
+    // definition's aim offset on the first part's body (its centre of mass
+    // added) or on the turret (0x001CE92C).
+    ape::Vec3 GetAimPoint() override;
     // Slot 5: follows the ranges, picks a target, turns the current aim
     // towards the wanted aim (at SoundActorB17270Def::field_1D4 radians a
     // second, snapping once it would pass it), runs the turning/firing
