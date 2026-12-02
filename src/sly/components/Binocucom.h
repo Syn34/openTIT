@@ -52,7 +52,7 @@ public:
         kFlag_WasVisible    = 1u << 6,    // the geometry was shown when the gadget was paused
         kFlag_ZoomOut       = 1u << 7,    // the target is too close (help text: zoom out)
         kFlag_ZoomIn        = 1u << 8,    // the target is too far (help text: zoom in)
-        kFlag_9             = 1u << 9,    // NOTE: a third framing state of the photo; meaning unknown
+        kFlag_BadFraming    = 1u << 9,    // the target is badly framed (photo error text)
         kFlag_Locked        = 1u << 11,   // scripts locked the gadget (only a forced call opens/closes it)
         kFlag_Static        = 1u << 12,   // the view shows the static overlay (showStaticScript)
         kFlag_TargetingSet  = 1u << 13,   // the targeting component's option was changed while viewing
@@ -255,11 +255,11 @@ public:
     uint32_t voice8FC = 0;                      // 0x8FC NOTE: started outside the ported code
     uint32_t voice900 = 0;                      // 0x900 NOTE: started outside the ported code
     uint32_t photoVoice = 0;                    // 0x904
-    // 0x908 framing when the photo was taken (mode 10): 0 too far (zoom in),
-    // 1 too close (zoom out), 2 state bit 9 set, 3 framed. NOTE: read by
-    // code not ported yet.
+    // 0x908 framing when the photo was taken (mode 10), picking the error
+    // text: 0 too far (zoom in), 1 too close (zoom out), 2 bad framing,
+    // 3 nothing in view. 0x90C: time the error text stays up (1 s).
     uint32_t photoFraming = 0;
-    float field_90C = 0.0f;                     // 0x90C set to 1 with photoFraming
+    float photoErrorTime = 0.0f;
     int32_t pauseCount = 0;                     // 0x914
     Projectile projectiles[8];                  // 0x918
     uint32_t visionIndex = 0;                   // 0x998 0 normal, 1 thermal

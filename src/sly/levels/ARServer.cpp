@@ -14,14 +14,6 @@ namespace {
 ARState g_arState;
 uint16_t g_arQueuedCount = 0;   // 0x00F9CDB0
 
-// TODO(0x000A88C0 DiscoverARClient): probes every host of the local /24
-// network on port 333 with non-blocking connects and returns the last octet
-// of the one that answered; needs a connect/select layer in the net
-// abstraction. Reports none (0) until then.
-uint8_t DiscoverARClient()
-{
-    return 0;
-}
 
 // @func 0x000ABAD4 ARDiscoveryThread
 void ARDiscoveryThread()
@@ -40,6 +32,15 @@ gameplay::DebugNetServerConfig ARServerConfig()
     return config;
 }
 } // namespace
+
+// TODO(0x000A88C0 DiscoverARClient): probes every host of the local /24
+// network on port 333 with non-blocking connects and returns the last octet
+// of the one that answered; needs a connect/select layer in the net
+// abstraction. Reports none (0) until then.
+uint8_t DiscoverARClient()
+{
+    return 0;
+}
 
 ARState& GetARState() { return g_arState; }
 uint16_t& ARQueuedCount() { return g_arQueuedCount; }

@@ -1,5 +1,6 @@
 // openTIT - Game shell helpers of the game world: options applied to the
 // display, the cutscene queue, GUI helpers used by the menus, player blocks.
+#include "ape/level/ApeGuiMovie.h"
 #include "sly/game/SlyGame.h"
 
 #include "agl/AglDisplay.h"
@@ -239,10 +240,11 @@ void RunGlobalScript(uint32_t scriptHash)
 
 // @func 0x00489DF8 SlyGame::StartReturnTreasure
 void SlyGame::StartReturnTreasure(float limit, entity::Entity* carrier, entity::Entity* treasure,
-                                  uint32_t carrierBone, const ape::Vec3& offset)
+                                  uint32_t carrierPart, const ape::Vec3& offset, const ape::Vec4& rotation,
+                                  const ape::Vec3& scale)
 {
     if (returnTreasure)
-        returnTreasure->Start(limit, carrier, treasure, carrierBone, offset);
+        returnTreasure->Start(limit, carrier, treasure, carrierPart, offset, rotation, scale);
 }
 
 // @func 0x00489E78 SlyGame::ReturnTreasureActive
@@ -669,6 +671,7 @@ void SlyGame::Begin()
     audio::StartAudioSystem();
     audio::SetPauseAll(true);
     g_startOutputChannels = audio::OutputChannelCount();
+    ape::SetMovieAudioChannels(g_startOutputChannels);
     ResetWindGlobals();
     gameplay::StateMachine::Begin();
 

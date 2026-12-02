@@ -271,6 +271,16 @@ static void ResetDebugDrawBuffers()
 {
 }
 
+namespace {
+// Debug hooks of the scene teardown that the shipping build compiled out.
+// @func 0x00556764 MemoryReportHook
+// NOTE: placed between the debug draw reset and the free list compaction;
+// presumably a memory report in development builds.
+void MemoryReportHook() {}
+// @func 0x0056A70C SceneDestroyedHook
+void SceneDestroyedHook() {}
+} // namespace
+
 // @func 0x00596E3C DestroyScene
 void DestroyScene(ApeScene* scene)
 {
@@ -306,8 +316,10 @@ void DestroyScene(ApeScene* scene)
 
     delete scene;
     ResetDebugDrawBuffers();
+    MemoryReportHook();
     ApeFreeList::CompactAll();
     s_sceneDestroying = false;
+    SceneDestroyedHook();
     (void)s_sceneLoading;
     (void)s_sceneDestroying;
 }

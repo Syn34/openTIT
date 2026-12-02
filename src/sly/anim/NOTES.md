@@ -25,9 +25,15 @@
 * 0x0034BF9C controller destructor (only leaves the global list), 0x0034F690 BindSkeleton
   (per-bone objects/buffers), 0x0034D1A8 BuildPose (blending, bone overrides), 0x0034E4C8,
   0x0034A1FC/0x0034A3D4/0x0034A5E4.. (registry loading), 0x00351B60-0x003525A0 (IK, called from
-  the IK component), 0x00352B08.. helpers, 0x00354C18/0x00355308.. (other layer kinds).
+  the IK component), 0x00354C18/0x00355308.. (other layer kinds).
 * 0x00341A78-0x003482F8 and 0x00355080-0x003557B8 are the Havok physics world glue (phantoms,
   listeners, wake-up), not animation; untouched.
+
+## IK and look-at helpers (agent3, later pass)
+* 0x00352B08-0x0035327C: IK goals (+0x68, `AnimIkGoal`: two bones found by name in the rig's
+  skeleton, case-insensitive like hkaSkeletonUtils::findBoneWithName), the look-at target
+  (+0x74 `AnimLookAt` +0x90), the 0xE0-byte records' point/weight (+0x60) and the foot chains'
+  enable byte (+0x6C, "Both"/"left"/"right"). `StripBonePrefix` (0x0034AAE0) uses the last ':'.
 
 ## Uncertain
 * Flag names of the layer word (+0x0C) and the controller word (+0x28) follow their use.

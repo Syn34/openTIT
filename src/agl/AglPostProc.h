@@ -38,6 +38,10 @@ public:
     virtual void Init() {}
     // Reads the effect's tunable defaults (slot 7).
     virtual void LoadTuning() {}
+    // Draws the effect's passes (slot 8; Apply calls it once the effect is
+    // ready). NOTE: pure on the console; the passes of most effects are not
+    // ported yet.
+    virtual void Render() {}
     const char* GetName() const { return name; }
 
     bool enabled = false;          // 0x04
@@ -88,8 +92,8 @@ public:
     uint8_t field_20 = 1;
     uint8_t color[4] = { 0x00, 0x80, 0xFF, 0xFF };   // 0x21
     float field_30 = 0.005f;
-    float field_34[4] = {};
-    float field_44 = 0.0f;
+    float field_34[3] = {};
+    float noiseOffset[2] = {};     // 0x40 random texture offset of the frame
     float gridSize[2] = { 8.0f, 8.0f };   // 0x48
     float field_50[2] = { 0.75f, 1.0f };
     float field_58[2] = {};
@@ -101,8 +105,19 @@ public:
 class AglThermalVisionEffect : public AglThermalVisionBase {
 public:
     ~AglThermalVisionEffect() override;
+    // While on: missing textures fall back to the default texture (once),
+    // the display texture becomes the source, the noise moves and the
+    // passes draw (0x0054664C).
     void Apply() override;
+
+private:
+    // TODO(0x00545B60): the thermal vision passes.
+    void DrawPasses() {}
 };
+
+// A new random noise texture offset in [0, 1) x [0, 1) (shared by the bloom
+// noise and the thermal vision; 0x0051F660 on the bloom noise effect).
+void NextNoiseOffset(float out[2]);
 
 // Distorts the screen with a grid of displaced vertices.
 class AglScreenWarpEffect : public AglOwningEffect {
@@ -113,6 +128,8 @@ public:
     AglScreenWarpEffect();
     // Frees the three GPU blocks of the game's warp passes (vtable 0x00B24070).
     ~AglScreenWarpEffect() override;
+    // Draws the warp when its screen area is not empty; the first use
+    // doubles the grid for the GPU version (0x00545A38).
     void Apply() override;
     // Rebuilds the triangle strip of a columns x rows grid (at most 15 x 15).
     void SetGridSize(uint8_t columns, uint8_t rows);
@@ -126,11 +143,23 @@ public:
     float amplitude[2] = {};                 // 0x1658 warp amplitude (x, y)
     float strength[2] = { 1.0f, 1.0f };      // 0x1660 NOTE: set from the script's "frequency"
     uint8_t color[4] = {};                   // 0x1668
-    uint8_t field_166C = 1;
-    uint32_t field_1670 = 0;
-    uint32_t field_1674 = 0;
-    float rect[6] = {};                      // 0x1678: screen rectangle and size
+    uint8_t field_166C = 1;                  // NOTE: set: the effect does not draw
+    // 0x1670: the warped area's corners on the screen: top left (0x1670),
+    // top right, bottom right and bottom left (rect, 0x1678..0x168C).
+    float corner[2] = {};
+    float rect[6] = {};                      // 0x1678: the other three corners
+    uint32_t bufferIndex = 0;                // 0x1694 bit 0: vertex buffer drawn this frame
+    uint8_t lastColumn = 0;                  // 0x1698
+    uint8_t lastRow = 0;                     // 0x1699
     AglMemBlock blocks[3];                   // 0x16A4 NOTE: contents not decoded
+
+private:
+    // TODO(0x00544B4C): builds the grid's GPU vertex/index blocks.
+    void BuildGrid() {}
+    // TODO(0x00544E08): displaces the grid vertices for this frame.
+    void UpdateGrid() {}
+    // TODO(0x0054522C): draws the warped grid over the frame copy.
+    void DrawGrid() {}
 };
 
 // Smears the previous frames along the camera motion.
@@ -226,6 +255,8 @@ public:
     float focusRange = 1.0f;       // 0x1C clamped to 0.01..999 by the game
     float intensity = 0.0f;        // 0x20
     uint8_t quality = 1;           // 0x40 1..4 NOTE: sample count
+    float viewNear = 0.0f;         // 0x44 clip planes of the view being drawn (set by Apply)
+    float viewFar = 0.0f;          // 0x48
 };
 class AglRadialBlurBase : public AglPostProcEffect {     // vtable 0x00B23590
 public:
@@ -325,6 +356,8 @@ public:
     // @func 0x007A3568 AglBlurEffect::~AglBlurEffect (deleting)
     ~AglBlurEffect() override = default;
     void Init() override;
+    // Draws the blur once it is strong enough to see (0x0053EC58).
+    void Apply() override;
 };
 class AglDofEffect : public AglDofBase {
 public:
@@ -333,6 +366,8 @@ public:
     // @func 0x007A35F0 AglDofEffect::~AglDofEffect (deleting)
     ~AglDofEffect() override = default;
     void Init() override;
+    // Takes the clip planes of the view being drawn, then draws (0x00540D1C).
+    void Apply() override;
 };
 
 class AglBloomNoiseEffect : public AglBloomNoiseBase {
@@ -342,6 +377,8 @@ public:
     // @func 0x007A3634 AglBloomNoiseEffect::~AglBloomNoiseEffect (deleting)
     ~AglBloomNoiseEffect() override = default;
     void LoadTuning() override;
+    // While on: the tuning is read again, then the effect draws (0x00542598).
+    void Apply() override;
     // Picks a new random offset into the noise texture.
     void RandomizeOffset();
 

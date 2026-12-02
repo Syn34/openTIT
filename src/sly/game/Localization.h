@@ -53,6 +53,9 @@ int32_t VoiceOverLanguage();
 // First entry of the supported-language list.
 int32_t DefaultLanguage();
 bool IsLanguageSupported(int32_t language);
+// The languages this build offers (0x00F65D90, count 0x00F65DD0).
+int SupportedLanguageCount();
+int32_t SupportedLanguage(int index);
 
 // The system language as reported by the platform. NOTE: provided by the
 // system-utility layer on the console (0x005DBC60/0x005DBC84); stubbed.

@@ -113,6 +113,11 @@ void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo
     g_displayImages[1] = stereo;
 }
 
+const AglTextureImage* GetDisplayImage()
+{
+    return g_displayImages[GetDisplaySettings().stereoOutput ? 1 : 0];
+}
+
 AglTexture* GetDisplayTexture(bool stereo)
 {
     return g_displayTextures[stereo ? 1 : 0];

@@ -395,5 +395,31 @@ bool RegisterAnimAnimations(const char*, uint32_t, void*, uint32_t, bool) { retu
 // bone name fix-up (vector code).
 bool RegisterAnimSkeletonMaps(const char*, uint32_t, void*, uint32_t) { return false; }
 
+// @func 0x003489F4 RegisterAnimChunkHandlers
+void RegisterAnimChunkHandlers()
+{
+    using ape::iff::MakeId;
+    using ape::iff::IffReader;
+    // The port's handlers return bool; the reader wants an int.
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'S', 'F'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonGroupChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'S', 'H'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonNameChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'S', 'D'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonDataChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'M', 'F'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonMapGroupChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'M', 'H'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonMapNameChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'M', 'D'),
+        [](IffReader* r, void*) -> int { return AnimSkeletonMapDataChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'A', 'F'),
+        [](IffReader* r, void*) -> int { return AnimAnimationGroupChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'A', 'H'),
+        [](IffReader* r, void*) -> int { return AnimAnimationNameChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'K', 'A', 'D'),
+        [](IffReader* r, void*) -> int { return AnimAnimationDataChunk(r) ? 1 : 0; }, 0, nullptr, 0);
+}
+
 } // namespace anim
 } // namespace sly

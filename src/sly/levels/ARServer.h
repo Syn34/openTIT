@@ -54,6 +54,9 @@ public:
 void ARResetQueue();
 // Asks for the queued entries to be sent again if there are any (0x000A8868).
 void ARRequestResend();
+// Looks for the AR client on the local network (blocking, 0x000A88C0):
+// the last octet of its address, 0 for none.
+uint8_t DiscoverARClient();
 // Starts the discovery thread (0x000A9670).
 void ARStartDiscovery();
 // Last octet of the discovered client, or -1 while discovery runs (0x000A96B8).

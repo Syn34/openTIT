@@ -205,6 +205,10 @@ public:
     void VirtualSlot15(int count, int arg) override;
 };
 
+// Any live geometry instance with this name hash, registered or not (the
+// pool is searched in allocation order); null if none (0x005A1EBC).
+ApeGeomInstance* FindAnyGeomInstance(uint32_t nameHash);
+
 class ApeLightInstance : public ApeRenderObj {
 public:
     static constexpr uint32_t kInstanceType = kObjType_LightInstance;
