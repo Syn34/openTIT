@@ -116,7 +116,7 @@ const DefClass kDefClasses[] = {
     {kClass_Projectile, CreatePhysicalEntityDef},
     {0x906A55EAu, CreateSignalActorDef},
     {0x8CD0E8E8u, CreateActorB15E60Def},
-    {0x871F883Au, nullptr},                              // 0x0020A298
+    {0x871F883Au, CreateEntityDefB19378},                // the radar path guide
     {0xA0BCC96Fu, objects::CreateCrawlTriggerDef},
     {0xA09DEEA4u, objects::CreateAlertTriggerDef},
     {0x9F7993AFu, objects::CreateFilteredTriggerDef},

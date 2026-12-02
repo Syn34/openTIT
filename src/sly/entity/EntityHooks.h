@@ -41,6 +41,17 @@ void EntityApplyAttachments(Entity* entity, const EntityInstanceDesc& desc);
 EntityComponent* CreateComponent(ComponentDesc* desc);
 // Offset of the "centre" component (type 0x1F) from the entity origin (0x002BC1E0).
 ape::Vec3 CenterComponentOffset(EntityComponent* component);
+// Projector component (type 0x14, vtable 0x00B1C680, constructor 0x0025D370;
+// not ported): its offset from the owner (+0x70) and angles in degrees
+// (+0x90), its pose (+0x60 position, +0x80 rotation, +0xAC set), opacity
+// (+0xA8, re-applied through bit 7 of +0x1C8 when it changes) and its alpha
+// byte +0x4B (mirrored into the projector table 0x011950AC, entry +0xF0,
+// byte +0x67).
+ape::Vec3 ProjectorOffset(const EntityComponent* projector);
+ape::Vec3 ProjectorAngles(const EntityComponent* projector);
+void ProjectorSetPose(EntityComponent* projector, const ape::Vec3& position, const ape::Vec4& rotation);
+void ProjectorSetAlpha(EntityComponent* projector, float alpha);
+void ProjectorSetAlphaByte(EntityComponent* projector, uint8_t alpha);
 
 // -- scripts ----------------------------------------------------------------------
 // The entity's world object (+0xA0) as an anim script object reference.
