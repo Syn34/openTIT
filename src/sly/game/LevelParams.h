@@ -8,6 +8,7 @@
 // fields. The record arrays are ApeTArray pointers on the console.
 #pragma once
 
+#include "ape/math/ApeMath.h"
 #include "ape/xml/ApeXml.h"
 
 #include <cstdint>
@@ -38,11 +39,28 @@ struct LevelParams {
         int32_t count = 0;                // +0x08 attribute 0xBF27DE6F
         bool flag0C = false;              // +0x0C attribute 0x332BE350
     };
-    // A group of a SET (0x40 bytes, parsed by 0x0047F588, not ported).
+    // A point of a group (element 0xFCE1C0C4, 0x30 bytes).
+    struct AnimGroupPoint {
+        ape::Vec3 position{};             // +0x00 attribute 0x2B7B3EB4 (points at the origin are dropped)
+        ape::Vec3 field_10{};             // +0x10 attribute 0x8ACA5893
+        uint32_t field_20 = 0;            // +0x20 attribute 0x63C8D78E
+        float field_24 = 0.0f;            // +0x24 attribute 0x7D873487
+        // +0x28: attributes 0x8141EC8A (default on), 0x25320E69, 0x98FD6F46,
+        // 0x945416B0, 0xF1D47360, 0x6BDA9D05, 0xF403C89E.
+        bool flags[7] = {true, false, false, false, false, false, false};
+    };
+    // A group of a SET (0x40 bytes, parsed by 0x0047F588).
     struct AnimGroup {
-        uint32_t field_00[2] = {};
-        float field_10[4] = {};           // +0x10 from the default vector 0x01164C90
-        uint32_t field_20[7] = {};
+        std::vector<uint32_t> anims;      // +0x00 attribute 0x4FBC8495 of the 0x9CADF872 children
+        std::vector<AnimGroupPoint> points;   // +0x04
+        ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10 quaternion; attribute 0x898B7952 (degrees, x y z)
+        uint32_t name = 0;                // +0x20 attribute 0x044DDD31
+        uint32_t field_24 = 0;            // +0x24 attribute 0xB9B6CDC6
+        uint32_t field_28 = 0;            // +0x28 attribute 0x03F0D3FF
+        float field_2C = 0.0f;            // +0x2C attribute 0xB2DC7023
+        float field_30 = 0.0f;            // +0x30 attribute 0x4E047B49
+        int32_t field_34 = 0;             // +0x34 attribute 0x27E760D8
+        float field_38 = 0.0f;            // +0x38 attribute 0x92E0B5E6
     };
     struct AnimSet {                      // "SET" (8 bytes)
         std::vector<AnimGroup> groups;    // +0x00 "Group" children
