@@ -697,6 +697,11 @@ void TargetingClearTargets(entity::EntityComponent* targeting);
 // profile * 2).
 uint8_t& ProfilePendingCount(uint8_t profile);
 uint8_t* ProfileNotifyPair(uint8_t profile);
+// Clear one profile's pending count / notification pair (the game world
+// does both when the profile record is reset and when the counters are
+// committed).
+void ClearPendingCount(uint8_t& pending);
+void ClearNotifyPair(uint8_t pair[2]);
 // Running level (game world +0x128114).
 uint32_t RunningLevel();
 // Reloads the running level (0x004896F8 with 0).

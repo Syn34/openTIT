@@ -275,7 +275,7 @@ void ClearSwitchScreenLabels(hud::HudScreen* screen)
 void CommitProfileCounters(SlyGame& game)
 {
     const uint8_t profile = game.players[0].index & 7;
-    game.pendingCounts[profile] = 0;
+    game::ClearPendingCount(game.pendingCounts[profile]);
     // NOTE: the console keeps the pair at +0x1029 + 2 * profile, inside the
     // pending counter bytes.
     game.progress.SetNotifyPair(&game.pendingCounts[(1 + 2 * profile) & 6]);
