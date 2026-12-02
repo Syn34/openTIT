@@ -2,6 +2,12 @@
 #include "sly/components/ControlComponents.h"
 
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -132,6 +138,55 @@ ControlVehicleComponent::~ControlVehicleComponent() = default;
 // @func 0x00763AB0 ControlRadarComponent::~ControlRadarComponent
 // @func 0x00763BAC ControlRadarComponent::~ControlRadarComponent (deleting)
 ControlRadarComponent::~ControlRadarComponent() = default;
+
+// @func 0x0027C478 ControlPlayerComponent::Update
+void ControlPlayerComponent::Update(float dt)
+{
+    constexpr float kMinMagnitude = 1e-05f;
+    input = Input();
+    if (!g_game || g_game->timeSource || !enabled)
+        return;
+    if (pad >= uint32_t(kLocalPlayerCount))
+        return;
+    const AppPlayer& player = GetAppRuntime().players[pad];
+
+    // The left stick, and the direction it points on the ground as seen
+    // from the camera.
+    const float x = player.GetAnalog(0);
+    const float y = player.GetAnalog(1);
+    input.stick = {x, 0.0f, y, 0.0f};
+    input.magnitude = std::min(std::sqrt(x * x + y * y), 1.0f);
+    if (agl::AglRenderTarget* view = g_game->mainView) {
+        const ape::Matrix34& camera = view->camera;
+        input.move = {x * camera.xAxis.x + y * camera.zAxis.x, 0.0f, x * camera.xAxis.z + y * camera.zAxis.z, 0.0f};
+        if (input.magnitude >= kMinMagnitude) {
+            const float length = std::sqrt(input.move.x * input.move.x + input.move.z * input.move.z);
+            if (length > 0.0f)
+                input.move = {input.move.x / length, 0.0f, input.move.z / length, 0.0f};
+        }
+    }
+    if (inputLocked) {
+        input.stick = {};
+        input.magnitude = 0.0f;
+        input.move = {};
+    }
+
+    // Actions: held while their button is (and the action allowed), "went
+    // down" when the button changed this frame as well.
+    const uint32_t held = player.inputFlags;
+    const uint32_t changed = player.inputMask;
+    for (int i = 0; i < kPlayerActionCount; ++i) {
+        const uint32_t button = kPlayerActions[i].button;
+        const bool allowed = (disabledActions & (1u << i)) == 0;
+        const bool down = allowed && (button & held) != 0;
+        const bool wentDown = down && (button & changed) != 0;
+        uint32_t& word = input.actions[i >> 4];
+        const int shift = (i & 15) * 2;
+        const uint32_t state = (down ? 1u : 0u) | (wentDown ? 2u : 0u);
+        word = (word & ~(3u << shift)) | (state << shift);
+    }
+    ControlComponent::Update(dt);
+}
 
 // @func 0x0027C9A0 ControlPlayerComponent::ButtonForAction
 uint32_t ControlPlayerComponent::ButtonForAction(uint32_t action) const { return FindButton(kPlayerActions, action); }

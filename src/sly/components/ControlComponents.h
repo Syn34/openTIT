@@ -38,9 +38,12 @@ public:
     explicit ControlPlayerComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlPlayerComponent() override;
-    // TODO(0x0027C478 ControlPlayerComponent::Update): reads the pad sticks
-    // and turns them into camera space (vector code with bad instruction
-    // data in the disassembly).
+    // Slot 6: unless a time source has taken over the game clock, reads
+    // the pad's left stick (also turned into a ground-plane direction seen
+    // from the main view's camera) and the action buttons the player may
+    // use; then the base update for the actions pressed from outside
+    // (0x0027C478).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
     // Lets the player use every action again, or none (0x0027C8C8).
     void EnableAllActions(bool enable);
