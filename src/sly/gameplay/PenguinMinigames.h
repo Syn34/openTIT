@@ -231,9 +231,23 @@ public:
     // The point the penguin starts on (configuration word 1).
     uint32_t StartPoint() const { return configCopy[1]; }
 
+    // States (+0x50). NOTE: names of 0-11 are not decoded.
+    enum State : int32_t {
+        kState_PenguinOut = 12,     // the penguin is pushed out of the ring
+        kState_PenguinFalling = 13, // until the stand-in's clip ends, then the game is won
+        kState_PlayerOut = 14,      // the stand-in is pushed out of the ring
+        kState_PlayerFalling = 15,  // until the stand-in's clip ends, then the game is lost
+    };
+    // 0x00413DF8 (state 12): the stand-in cheers, the penguin falls.
+    void StartPenguinOut();
+    // 0x00413970 (state 14): the penguin cheers, the stand-in falls.
+    void StartPlayerOut();
+    // 0x00413804 (state 15): once the stand-in's clip ends the round is lost.
+    void UpdatePlayerFalling();
+
     uint32_t configCopy[9] = {};   // +0x08 the game's configuration words 0-8
     class PenguinSumoMinigame* game = nullptr;   // +0x4C
-    uint32_t field_50 = 0;         // +0x50
+    int32_t state = 0;             // +0x50 State
     uint32_t field_5C = 0;         // +0x5C
     uint32_t field_60 = 0;         // +0x60
     uint32_t field_64 = 0;         // +0x64

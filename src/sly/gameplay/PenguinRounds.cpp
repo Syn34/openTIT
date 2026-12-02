@@ -519,7 +519,7 @@ void PenguinSumoRecord::Init(const void* config, PenguinSumoMinigame* owner)
             entity->SetTransform(at);
         }
     }
-    field_50 = 0;
+    state = 0;
     // NOTE: the console reads the penguin's position without checking that
     // it was spawned.
     ape::world::ApeObj* player = penguin::FindPoint(configCopy[0]);
@@ -758,8 +758,8 @@ void PenguinMontageMinigame::Slot21()
     }
     if (current)
         current->Slot21();
-    delete field_64;
-    field_64 = nullptr;
+    delete finished;
+    finished = nullptr;
     current = nullptr;
     rounds.Clear();
     if (lifePopup)

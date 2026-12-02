@@ -22,6 +22,7 @@ namespace ape::world { class ApeObj; }
 namespace sly {
 class SpawnGroup;
 namespace camera { class FixedCameraMode; }
+namespace goals { class PenguinGameGoal; }
 namespace hud { class HudObject; }
 namespace gameplay {
 
@@ -133,38 +134,62 @@ class PenguinMinigame;
 // rounds of the penguin games one after another.
 class PenguinMontageMinigame : public Minigame {
 public:
-    // The montage's description; it starts with the director script name.
-    // NOTE: the rest of the record is not decoded.
+    // The montage's description: the goal's data from +0xA14 on (see
+    // goals::GoalPenguinMontageGame): the director script name, then six
+    // round descriptions and their count. NOTE: only the script name is
+    // read through this record; the rounds are read through the owner goal.
     struct Desc {
         uint32_t scriptName;
     };
     PenguinMontageMinigame(SlyGame* game, const Desc* desc, uint32_t scriptLibrary, void* owner);
     ~PenguinMontageMinigame() override;
+    // Slot 9 (0x00420148): runs the games of the first round one after
+    // another (see the function).
+    bool OnMessage(const Message& message) override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
     void SetHudHidden(bool hidden) override;
+    // Slot 20 (0x0041F2C4): takes the player over and builds every round's
+    // games in a shuffled order.
+    void Reset() override;
     // Slot 21 (0x0041FB9C): gives the player back, ends and deletes every
     // round's games and brings the second health meter back.
     void Slot21() override;
+    // 0x004200E8: queues the cutscene script `script`.
+    void PlayCutscene(uint32_t script);
 
-    // One round (0x34 bytes): its candidate entries and the games built for it.
+    // A cutscene played when the games of a round played so far reach
+    // `atGame` (the goal's "Weight", converted to an integer).
+    struct Cue {
+        int32_t atGame = 0;
+        uint32_t cutscene = 0;     // the goal's "Name"
+    };
+    // One round (0x34 bytes): its cutscenes and the games still to play.
     struct Round {
-        ape::ApeTArray<uint32_t> entries;          // +0x00 NOTE: element type not decoded
+        ape::ApeTArray<Cue> cues;                  // +0x00
         ape::ApeTArray<PenguinMinigame*> games;    // +0x14
+        int32_t losses = 0;                        // +0x28
+        int32_t wins = 0;                          // +0x2C
+        float speed = 1.0f;                        // +0x30 time scale of the games
     };
 
     const Desc* desc = nullptr;        // +0x38
-    uint32_t field_3C = 0;             // +0x3C
-    bool field_40 = false;             // +0x40 top bit of a flag word
-    uint8_t field_41 = 0;              // +0x41
-    uint8_t field_42 = 0;              // +0x42
-    uint32_t field_44 = 0;             // +0x44
+    camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C follows the running game's camera
+    // +0x40 (top bit of a flag word): the result was posted (or the goal failed).
+    bool resultPosted = false;
+    bool started = false;              // +0x41 the start delay ran out
+    bool gameStarted = false;          // +0x42 the first game of the queue got slot 23
+    float startDelay = 0.0f;           // +0x44
     ape::ApeTArray<Round*> rounds;     // +0x48
     hud::HudObject* lifePopup = nullptr;   // +0x5C
-    PenguinMinigame* current = nullptr;    // +0x60 game being played (owned by its round)
-    // +0x64: a game the montage owns. NOTE: when it is built is not known.
-    PenguinMinigame* field_64 = nullptr;
-    uint32_t field_70 = 0;             // +0x70
+    // +0x60: the game that just ended; it is ended and (as `finished`)
+    // deleted on the next frame.
+    PenguinMinigame* current = nullptr;
+    PenguinMinigame* finished = nullptr;   // +0x64
+    int32_t gameCount = 0;             // +0x68 games of the last round built
+    int32_t gamesPlayed = 0;           // +0x6C
+    int32_t shownLosses = 0;           // +0x70 losses the popup shows
+    float popupDelay = 0.0f;           // +0x74 the popup is updated when this runs out
 };
 
 // Base of the six penguin minigames ("Getting Stronger", vtable
@@ -234,10 +259,12 @@ public:
     // +0x35: the game runs inside the penguin montage (it then plays with a
     // stand-in of the player and leaves the meter alone).
     bool inMontage = false;
+    int32_t montageSlot = 0;           // +0x38 index of the game in its montage round description
     camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C
+    goals::PenguinGameGoal* montageGoal = nullptr;   // +0x40 the goal that built it for the montage
     bool running = false;              // +0x44 between Reset and Slot21
-    float field_48 = 1.0f;             // +0x48 NOTE: never read by the ported code
-    uint32_t field_4C = 0;             // +0x4C
+    float field_48 = 1.0f;             // +0x48 the montage round's speed NOTE: never read by the ported code
+    uint32_t montageRound = 0;         // +0x4C 1-based montage round
     uint8_t field_50 = 0;              // +0x50
     bool standDisabled[3] = {};        // +0x51 stands this game switched off
     bool usesStand[3] = {true, true, true};   // +0x54 stands the game takes over
@@ -490,6 +517,8 @@ public:
     // start point and both are hidden).
     void Slot33() override;
     static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
+    // 0x00413BAC: the penguin is out of the ring; the game is won.
+    void Win();
     // Goal configuration words 0-16 (only the camera words are named).
     struct Config {
         uint32_t words0to4[5] = {};    // +0x00
@@ -507,7 +536,7 @@ public:
     PenguinSumoRecord penguin;         // +0x6C
     bool field_1A0 = false;            // +0x1A0
     uint32_t field_1A4 = 0;            // +0x1A4
-    uint8_t flags[3] = {};             // +0x1A8
+    uint8_t flags[3] = {};             // +0x1A8 [0] finished, [1] won, [2] lost
     float roundTime = 0.0f;            // +0x1AC
     uint8_t roundFlag = 0;             // +0x1B0
     bool placePending = false;         // +0x1B1
