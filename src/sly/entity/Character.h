@@ -219,6 +219,11 @@ public:
     // character; else the definition's aim offset, or one from the physics
     // component, from the transform.
     ape::Vec3 GetAimPoint() override;
+    // Slot 39: the camera point of the character (side vector, the up
+    // vector's height and Entity.Character.CamPosOffset) in the locator's
+    // frame, or the character's; layer 0 state 2 with layer 1 state 3 keeps
+    // the height in its state data.
+    ape::Vec3 GetLocatorPosition(const ape::Matrix34* locator) override;
     uint32_t InteractionOffer(int kind, Entity* other) override;   // slot 74
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;        // slot 76
 

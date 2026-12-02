@@ -17,6 +17,7 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
+#include <cstring>
 #include "sly/objects/CharacterMoveTuning.h"
 
 #include <algorithm>
@@ -1164,6 +1165,25 @@ ape::Vec3 Character::GetAimPoint()
         }
     }
     return LocalToWorld(transform, x, y, z);
+}
+
+// @func 0x00128230 Character::GetLocatorPosition
+ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
+{
+    EntityComponent* physics = GetComponent00();
+    if (!physics)
+        return locator ? locator->translation : transform.translation;
+    const ape::Vec3 side = PhysicsCompSideVector(physics);
+    const ape::Vec3 up = PhysicsCompUpVector(physics);
+    const float* offset = objects::g_characterCamPosOffset.Get();
+    ape::Vec3 at = LocalToWorld(locator ? *locator : transform, side.x + offset[0], side.y + up.y + offset[1],
+                                side.z + offset[2]);
+    if (EntityGetState(this, 0) == 2 && EntityGetState(this, 1) == 3) {
+        // NOTE: the console reads the state block's base (+0x14) directly.
+        if (const uint8_t* data = EntityStateData(this, 0))
+            std::memcpy(&at.y, data + 0x48, sizeof(float));
+    }
+    return at;
 }
 
 // -- interaction ----------------------------------------------------------------------------------
