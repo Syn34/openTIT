@@ -28,9 +28,12 @@ public:
     void Shutdown();
     // Back to the idle state; unbinds the script's object variables.
     void Reset();
-    // Starts the microgame for `treasure` carried by `carrier` (0x00424FB8).
-    void Start(float timeLimit, entity::Entity* carrier, entity::Entity* treasure, uint32_t carrierBone,
-               const ape::Vec3& offset);
+    // Starts the microgame for `treasure` carried by `carrier` (at its part
+    // `carrierPart`): the treasure is attached where it is now and flies to
+    // `offset` / `rotation` on the carrier, then takes `scale`; a positive
+    // time limit starts the countdown (0x00424FB8).
+    void Start(float timeLimit, entity::Entity* carrier, entity::Entity* treasure, uint32_t carrierPart,
+               const ape::Vec3& offset, const ape::Vec4& rotation, const ape::Vec3& scale);
     // Ends a running microgame; `lost` plays the loss (the treasure is
     // destroyed and "$STR_TREASURE_LOST" shown).
     void Stop(bool lost);

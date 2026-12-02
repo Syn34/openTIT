@@ -492,7 +492,8 @@ public:
     // The return-treasure microgame (each call does nothing without the
     // microgame object, the later ones also while it is not running).
     void StartReturnTreasure(float timeLimit, entity::Entity* carrier, entity::Entity* treasure,
-                             uint32_t carrierBone, const ape::Vec3& offset);
+                             uint32_t carrierPart, const ape::Vec3& offset, const ape::Vec4& rotation,
+                             const ape::Vec3& scale);
     bool ReturnTreasureActive() const;
     void CompleteReturnTreasure();
     void UpdateReturnTreasurePlacement();

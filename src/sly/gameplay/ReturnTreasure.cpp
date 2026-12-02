@@ -14,6 +14,10 @@
 #include "agl/AglDisplay.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeObj.h"
 
 #include <algorithm>
 #include <cmath>
@@ -103,12 +107,144 @@ void ReturnTreasureMicrogame::Reset()
     }
 }
 
-// TODO(0x00424FB8 ReturnTreasureMicrogame::Start): attaches the treasure to
-// the carrier bone, binds the script variables, starts the countdown.
-void ReturnTreasureMicrogame::Start(float limit, entity::Entity* newCarrier, entity::Entity* newTreasure,
-                                    uint32_t carrierBone, const ape::Vec3& offset)
+namespace {
+
+constexpr uint32_t kHud_Timer = 0x04C20F25u;          // "Timer" (0x00F64CD0)
+constexpr uint32_t kState_Grabbed = 0xDED3F9A7u;      // NOTE: treasure script state, name not recovered
+constexpr uint32_t kState_Started = 0x21D1472Fu;      // NOTE: name not recovered
+
+// The treasure remembers who took it (+0x234 of the treasure entity).
+// TODO: the treasure class's field is not modelled.
+void TreasureSetThief(entity::Entity* treasure, entity::Entity* thief)
 {
-    (void)limit; (void)newCarrier; (void)newTreasure; (void)carrierBone; (void)offset;
+    (void)treasure;
+    (void)thief;
+}
+// Treasure virtual slot 99 with (10, 0) and slot 23 with (1, -1); the
+// interaction component's flag 0x200000 (+0x7C) and mode 3 (0x00266E6C).
+// TODO: these entity slots and the interaction component call are not ported.
+void TreasureEnterCarried(entity::Entity* treasure)
+{
+    (void)treasure;
+}
+
+// `frame` seen from `reference` (both rigid): rotation rows and position in
+// the reference's axes.
+ape::Matrix34 RelativeFrame(const ape::Matrix34& frame, const ape::Matrix34& reference)
+{
+    const ape::Vec3* axes[3] = {&reference.xAxis, &reference.yAxis, &reference.zAxis};
+    auto toLocal = [&](const ape::Vec3& v) {
+        return ape::Vec3{v.x * axes[0]->x + v.y * axes[0]->y + v.z * axes[0]->z,
+                         v.x * axes[1]->x + v.y * axes[1]->y + v.z * axes[1]->z,
+                         v.x * axes[2]->x + v.y * axes[2]->y + v.z * axes[2]->z, 0.0f};
+    };
+    ape::Matrix34 out;
+    out.xAxis = toLocal(frame.xAxis);
+    out.yAxis = toLocal(frame.yAxis);
+    out.zAxis = toLocal(frame.zAxis);
+    const ape::Vec3 delta{frame.translation.x - reference.translation.x, frame.translation.y - reference.translation.y,
+                          frame.translation.z - reference.translation.z, 0.0f};
+    out.translation = toLocal(delta);
+    return out;
+}
+
+const ape::Matrix34& WorldFrame(const entity::Entity* entity)
+{
+    return entity->object ? entity->object->GetWorld() : entity->transform;
+}
+
+} // namespace
+
+// @func 0x00424FB8 ReturnTreasureMicrogame::Start
+void ReturnTreasureMicrogame::Start(float limit, entity::Entity* newCarrier, entity::Entity* newTreasure,
+                                    uint32_t part, const ape::Vec3& offset, const ape::Vec4& rotation,
+                                    const ape::Vec3& scale)
+{
+    if (active)
+        return;
+    active = true;
+
+    if (newCarrier) {
+        carrier = newCarrier;
+        ++carrier->interactionCount;   // NOTE: the entity's hold count (+0xB2)
+        if (script) {
+            ape::ApeAnimScriptVar* var = script->FindVar(kVar_Carrier);
+            if (var && var->GetType() == ape::AnimScriptVarType::Object)
+                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(carrier->object);
+        }
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(carrier)) {
+            static_cast<components::RadarComponent*>(targeting)->flag922_1 = true;
+            SetTargetingCarryFlag(targeting, true);
+        }
+    }
+
+    if (newTreasure) {
+        treasure = newTreasure;
+        if (newCarrier)
+            TreasureSetThief(treasure, newCarrier);
+        ++treasure->interactionCount;
+        startScale = treasure->object ? treasure->object->GetScale() : ape::world::kWorldUnitScale;
+        targetScale = scale;
+        if (auto* treasureScript = static_cast<ape::ApeAnimScriptInstance*>(treasure->GetAnimScript()))
+            treasureScript->SetStateAndUpdate(kState_Grabbed);
+        if (script) {
+            ape::ApeAnimScriptVar* var = script->FindVar(kVar_Treasure);
+            if (var && var->GetType() == ape::AnimScriptVarType::Object)
+                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(treasure->object);
+        }
+        TreasureEnterCarried(treasure);
+
+        if (newCarrier) {
+            // The carrier's frame: the part's bone, else the sub object of
+            // that name, else the carrier itself.
+            ape::Matrix34 carrierFrame = WorldFrame(carrier);
+            if (part) {
+                const int bone = carrier->FindBone(part);
+                if (bone != -1)
+                    carrierFrame = carrier->BoneTransform(bone, true, true);
+                else if (ape::world::ApeObj* sub = entity::EntityFindObject(carrier, part))
+                    carrierFrame = sub->GetWorld();
+            }
+            // The treasure stays where it is: attached at its current place
+            // relative to the carrier.
+            const ape::Matrix34 local = RelativeFrame(WorldFrame(treasure), carrierFrame);
+            carrierPart = part;
+            entity::EntityChildLink link;
+            link.child = treasure;
+            link.partName = part;
+            ape::Quat start;
+            ape::QuatFromMatrix34(start, local);
+            link.rotation = {start.x, start.y, start.z, start.w};
+            link.offset = local.translation;
+            link.flags |= entity::kChild_KeepScale | (1u << 27);   // NOTE: bit 27's meaning is unknown
+            entity::EntityAttachChild(carrier, link);
+
+            startRotation = link.rotation;
+            targetRotation = rotation;
+            // The path rises PosMoveYOffset above both ends.
+            const float lift = g_returnTreasurePosMoveYOffset.Get();
+            path[0] = link.offset;
+            path[3] = offset;
+            path[1] = path[0];
+            path[1].y += lift;
+            path[2] = path[3];
+            path[2].y += lift;
+        }
+    }
+
+    if (script)
+        script->SetStateAndUpdate(kState_Started);
+    timeLimit = limit;
+    timeLeft = limit;
+    phase = 0;
+    phaseTime = 0.0f;
+    if (limit > 0.0f) {
+        timerHud = hud::Find(kHud_Timer);
+        if (timerHud) {
+            timerHud->ShowText(-1.0f, ape::TempFormat("%2.2f", timeLeft), true, false, nullptr,
+                               agl::GetDisplaySettings().defaultFogColor);
+        }
+    }
 }
 
 // @func 0x00425BA8 ReturnTreasureMicrogame::Stop
@@ -293,8 +429,8 @@ void ReturnTreasureMicrogame::Update(float dt)
         const char* text = ape::TempFormat("%2.2f", timeLeft);
         const uint8_t* tint = agl::GetDisplaySettings().defaultFogColor;
         const bool visible = HudShown(timerHud) && timerHud->object && hud::ObjectVisible(timerHud->object);
-        // Below the ticker time every new second replays the intro.
-        if (!visible || (secondsBefore <= g_returnTreasureTickerInfoTime.Get() &&
+        // Below the count-down start time every new second replays the intro.
+        if (!visible || (secondsBefore <= g_returnTreasureCountDownStartTime.Get() &&
                          std::fabs(secondsBefore - std::floor(timeLeft)) >= 1e-5f))
             timerHud->ShowText(-1.0f, text, true, false, nullptr, tint);
         else
