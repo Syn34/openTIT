@@ -73,6 +73,9 @@ struct PlayerProgress {
     uint8_t entityBits[kEpisodeSlots] = {};   // +0x094 per episode: entities of the index table found
     uint16_t jobBits[kEpisodeSlots] = {};     // +0x07C one bit per treasure (Job::bitGroup)
     uint32_t field_A0 = 0;           // +0x0A0 value of the running job (job +0x32C)
+    // +0x124 damage type of the cane chosen on the extras page (the wrench
+    // 0xCBEBC6C2 or the amp 0x635FB09F, extras 7 and 8; 0: the cane's own).
+    uint32_t caneDamageType = 0;
     // +0x128..+0x130: the entry chosen on the Murray, Bentley and fourth
     // item wheels.
     uint32_t wheelChoice[3] = {};
@@ -621,7 +624,9 @@ public:
     entity::Entity* field_44 = nullptr;   // +0x44 NOTE: an entity whose script is told when a job ends
     Goal* trackedGoal = nullptr;     // +0x48
     Goal* failingGoal = nullptr;     // +0x4C goal whose fail scripts run every update
-    uint32_t field_50 = 0;           // +0x50
+    // +0x50 the running countdown goal (GoalTimer sets it while active);
+    // time pickups and scripts change its remaining time.
+    Goal* timerGoal = nullptr;
     entity::Entity* lastEventEntity = nullptr;   // +0x54 source of the event 3 being dispatched
     const char* failMessage = nullptr;   // +0x58 message of a failed goal waiting for the fail screen
     uint32_t failPlayer = 0;         // +0x5C player that failed it

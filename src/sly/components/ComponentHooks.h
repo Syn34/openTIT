@@ -12,6 +12,7 @@ namespace ape::world { class ApeObj; }
 namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
 namespace sly::camera { class BinocucomCameraMode; }
+namespace agl { class AglTexture; }
 namespace sly { namespace anim { class AnimController; } }
 namespace sly { class GameEventListener; }
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; }
@@ -229,6 +230,11 @@ bool BinocucomHasInFullView(const entity::Entity* entity);
 // `viewPoint` when given; null when it cannot be built.
 camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity* camera, entity::Entity* player,
                                                        ape::world::ApeObj* viewPoint);
+// Asks the application to copy the next presented frame into `target`
+// (0x004645A0 on the app record 0x010B19E0: request byte +0x5E3C, image
+// +0x5E38 = the texture's image at +0x38). The binocucom takes its photos
+// this way. NOTE: the port's frame loop has no capture yet.
+void RequestFrameCapture(agl::AglTexture* target);
 // The game camera entity (game world +0x1281E0), may be null.
 entity::Entity* GameCameraEntity();
 // Radar component (type 0x18): lets its paths show again

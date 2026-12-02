@@ -144,6 +144,12 @@ void Vec3Copy(Vec3& out, const Vec3& v)
 // @func 0x0010ED00 Vec3Assign (copy, camera module)
 // @func 0x001379D8 Vec3Assign (copy, character module)
 // @func 0x00173310 Vec3Assign (copy, character states)
+// @func 0x00204D78 Vec3Assign (copy, rigid entity module)
+// @func 0x0026B2D0 Vec3Assign (copy, components module)
+// @func 0x0026B61C Vec3Assign (copy 2, components module)
+// @func 0x0034E458 Vec3Assign (copy, animation module)
+// @func 0x003E7B08 Vec3Assign (copy, level module)
+// @func 0x003E7BD8 Vec3Assign (copy 2, level module)
 void Vec3Assign(Vec3& out, const Vec3& v)
 {
     out.x = v.x;
@@ -156,9 +162,38 @@ void Vec3Assign(Vec3& out, const Vec3& v)
 // @func 0x00137980 Vec3AssignClearW (copy, character module)
 // @func 0x00170E10 Vec3AssignClearW (copy, character states)
 // @func 0x001F0840 Vec3AssignClearW (copy, objects module)
+// @func 0x00204D20 Vec3AssignClearW (copy, rigid entity module)
+// @func 0x0026B4B0 Vec3AssignClearW (copy, components module)
+// @func 0x0034CE80 Vec3AssignClearW (copy, animation module)
+// @func 0x003E7B80 Vec3AssignClearW (copy, level module)
 void Vec3AssignClearW(Vec3& out, const Vec3& v)
 {
     out = {v.x, v.y, v.z, 0.0f};
+}
+
+// The four-lane form of the same header helper; one copy loads the lanes
+// into a vector (0x002BCD10), the others copy them one by one.
+// @func 0x0026B30C Vec4Assign (copy, components module)
+// @func 0x0034E404 Vec4Assign (copy, animation module)
+// @func 0x002BCD10 Vec4Assign (vector copy, components module)
+void Vec4Assign(Vec4& out, const Vec4& v)
+{
+    out.x = v.x;
+    out.y = v.y;
+    out.z = v.z;
+    out.w = v.w;
+}
+
+// The matrix form: the three axes and the translation, each without its
+// fourth lane.
+// @func 0x0026B360 Matrix34Assign (copy, components module)
+// @func 0x0026B508 Matrix34Assign (copy 2, components module)
+void Matrix34Assign(Matrix34& out, const Matrix34& m)
+{
+    Vec3Assign(out.xAxis, m.xAxis);
+    Vec3Assign(out.yAxis, m.yAxis);
+    Vec3Assign(out.zAxis, m.zAxis);
+    Vec3Assign(out.translation, m.translation);
 }
 
 // @func 0x00734E94 Vec3Add

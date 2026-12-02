@@ -2,6 +2,16 @@
 #include "sly/components/ControlComponents.h"
 
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
+
+#include "ape/math/ApeMath.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -133,6 +143,115 @@ ControlVehicleComponent::~ControlVehicleComponent() = default;
 // @func 0x00763BAC ControlRadarComponent::~ControlRadarComponent (deleting)
 ControlRadarComponent::~ControlRadarComponent() = default;
 
+namespace {
+
+// The ground-plane direction of a stick seen from the main view's camera
+// (normalised once the stick is out of its rest position).
+ape::Vec3 StickToGround(float x, float y, float magnitude)
+{
+    constexpr float kMinMagnitude = 1e-05f;
+    ape::Vec3 move{};
+    agl::AglRenderTarget* view = g_game ? g_game->mainView : nullptr;
+    if (!view)
+        return move;
+    const ape::Matrix34& camera = view->camera;
+    move = {x * camera.xAxis.x + y * camera.zAxis.x, 0.0f, x * camera.xAxis.z + y * camera.zAxis.z, 0.0f};
+    if (magnitude >= kMinMagnitude) {
+        const float length = std::sqrt(move.x * move.x + move.z * move.z);
+        if (length > 0.0f)
+            move = {move.x / length, 0.0f, move.z / length, 0.0f};
+    }
+    return move;
+}
+
+// The two-bit action states of a binding table from the pad's buttons:
+// held while the button is, "went down" when it changed this frame too.
+template <size_t N>
+void ReadActions(const ActionBinding (&table)[N], const AppPlayer& player, uint32_t disabled,
+                 ControlComponent::Input& input)
+{
+    const uint32_t held = player.inputFlags;
+    const uint32_t changed = player.inputMask;
+    for (size_t i = 0; i < N; ++i) {
+        const uint32_t button = table[i].button;
+        const bool allowed = (disabled & (1u << i)) == 0;
+        const bool down = allowed && (button & held) != 0;
+        const bool wentDown = down && (button & changed) != 0;
+        uint32_t& word = input.actions[i >> 4];
+        const int shift = int(i & 15) * 2;
+        const uint32_t state = (down ? 1u : 0u) | (wentDown ? 2u : 0u);
+        word = (word & ~(3u << shift)) | (state << shift);
+    }
+}
+
+// The vehicle and radar controllers' update: the left stick mapped from
+// the square onto the circle, its ground direction and the table's actions.
+template <size_t N>
+void UpdatePadController(ControlComponent& control, uint32_t pad, const ActionBinding (&table)[N])
+{
+    control.ResetState();
+    if (!g_game || g_game->timeSource || !control.enabled || pad >= uint32_t(kLocalPlayerCount))
+        return;
+    const AppPlayer& player = GetAppRuntime().players[pad];
+    float x = player.GetAnalog(0);
+    float y = player.GetAnalog(1);
+    const float angle = std::atan2(y, x);
+    const float c = std::fabs(ape::FastCos(angle));
+    const float s = std::fabs(ape::FastSin(angle));
+    const float scale = s < c ? c : s;
+    x *= scale;
+    y *= scale;
+    ControlComponent::Input& input = control.input;
+    input.stick = {x, 0.0f, y, 0.0f};
+    input.magnitude = std::min(std::sqrt(x * x + y * y), 1.0f);
+    input.move = StickToGround(x, y, input.magnitude);
+    ReadActions(table, player, 0, input);
+}
+
+} // namespace
+
+// @func 0x0027E508 ControlVehicleComponent::Update
+void ControlVehicleComponent::Update(float dt)
+{
+    (void)dt;
+    UpdatePadController(*this, pad, kVehicleActions);
+}
+
+// @func 0x0027FCB8 ControlRadarComponent::Update
+void ControlRadarComponent::Update(float dt)
+{
+    (void)dt;
+    UpdatePadController(*this, pad, kRadarActions);
+}
+
+// @func 0x0027C478 ControlPlayerComponent::Update
+void ControlPlayerComponent::Update(float dt)
+{
+    input = Input();
+    if (!g_game || g_game->timeSource || !enabled)
+        return;
+    if (pad >= uint32_t(kLocalPlayerCount))
+        return;
+    const AppPlayer& player = GetAppRuntime().players[pad];
+
+    // The left stick, and the direction it points on the ground as seen
+    // from the camera.
+    const float x = player.GetAnalog(0);
+    const float y = player.GetAnalog(1);
+    input.stick = {x, 0.0f, y, 0.0f};
+    input.magnitude = std::min(std::sqrt(x * x + y * y), 1.0f);
+    input.move = StickToGround(x, y, input.magnitude);
+    if (inputLocked) {
+        input.stick = {};
+        input.magnitude = 0.0f;
+        input.move = {};
+    }
+
+    // The actions the player may use.
+    ReadActions(kPlayerActions, player, disabledActions, input);
+    ControlComponent::Update(dt);
+}
+
 // @func 0x0027C9A0 ControlPlayerComponent::ButtonForAction
 uint32_t ControlPlayerComponent::ButtonForAction(uint32_t action) const { return FindButton(kPlayerActions, action); }
 
@@ -185,6 +304,47 @@ bool ControlScriptedA::OnStateMessage(const Message& message)
     default: return true;
     }
 }
+
+bool ControlScriptedComponent::FollowSpline(const Message& message)
+{
+    auto* follow = reinterpret_cast<SplineFollowState*>(machine.StateData(0));
+    if (message.type != gameplay::StateMachine::kMsg_Update || !follow || !follow->spline || !owner)
+        return true;
+    ape::world::ApeSplineInstance* spline = follow->spline;
+    // NOTE: on the first frame of layer 1 the console evaluates the spline
+    // at the stored parameter and drops the result.
+
+    // How far along the spline the owner gets this frame.
+    const ape::Vec3 velocity = owner->GetVelocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const float step = std::sqrt(3.0f * speed * speed);   // NOTE: as on the console
+    uint32_t segment = 0;
+    float distance = 0.0f;
+    const float here = spline->FindClosestParam(owner->transform.translation, &segment, &distance);
+    if ((here == 0.0f && follow->direction >= 0) || (here == 1.0f && follow->direction < 0)) {
+        machine.SetState(0, 0);
+        return false;
+    }
+    // NOTE: the console steps against the stored direction's sign.
+    const float sign = follow->direction < 0 ? 1.0f : -1.0f;
+    float length = 1.0f;
+    if (const ape::world::ApeSplineDef* def = spline->GetSplineDef())
+        length = def->m_spline.GetLength();
+    const float ahead = std::clamp(here + step * message.dt * sign / length, 0.0f, 1.0f);
+    ape::Vec3 target{};
+    spline->EvaluatePosition(ahead, target, false);
+    ape::Vec3 move{target.x - owner->transform.translation.x, 0.0f, target.z - owner->transform.translation.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(move.x * move.x + move.z * move.z);
+    input.move = {move.x * inv, 0.0f, move.z * inv, 0.0f};
+    input.magnitude = follow->magnitude;
+    return true;
+}
+
+// @func 0x0027DB68 ControlScriptedA::State2
+bool ControlScriptedA::State2(const Message& message) { return FollowSpline(message); }
+
+// @func 0x0027F2C0 ControlScriptedB::State2
+bool ControlScriptedB::State2(const Message& message) { return FollowSpline(message); }
 
 // @func 0x0027E968 ControlScriptedB::~ControlScriptedB
 // @func 0x0027EA94 ControlScriptedB::~ControlScriptedB (deleting)

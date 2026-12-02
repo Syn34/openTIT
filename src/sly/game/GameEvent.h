@@ -15,6 +15,7 @@ class SpawnGroup;
 // helpers are named after the type number until the consumers are decoded.
 enum GameEventType : uint32_t {
     kEvent_01 = 0x01,
+    kEvent_02 = 0x02,   // an item was picked up (argument: its pickup type)
     kEvent_03 = 0x03,
     kEvent_04 = 0x04,
     kEvent_05 = 0x05,
@@ -69,6 +70,9 @@ uint32_t WorldObjectOwnerId(const WorldObject* object);
 
 void InitEvent01(GameEvent& e, WorldObject* source, uint32_t groupId, uint32_t objectId,
                  uint32_t ownerId, uintptr_t arg0, uintptr_t arg1);
+// Event 2 (built inline by SlyGame::CollectPickup 0x00483050): the usual
+// source ids, the pickup type as the first argument.
+void InitEvent02(GameEvent& e, WorldObject* source, uint32_t pickupType);
 void InitEvent03(GameEvent& e, WorldObject* source, uint32_t groupId, uint32_t objectId,
                  uint32_t ownerId);
 void InitEvent04(GameEvent& e, WorldObject* source, uint32_t objectId, uint32_t ownerId);

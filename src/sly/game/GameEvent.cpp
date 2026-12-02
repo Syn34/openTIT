@@ -71,6 +71,13 @@ void InitEvent01(GameEvent& e, WorldObject* source, uint32_t groupId, uint32_t o
     e.arg1 = arg1;
 }
 
+void InitEvent02(GameEvent& e, WorldObject* source, uint32_t pickupType)
+{
+    StandardEvent(e, kEvent_02, source, 0, 0, 0);
+    e.arg0 = pickupType;
+    e.arg1 = 0;
+}
+
 // @func 0x00464F88 InitEvent03
 // The source object is also stored as the first argument.
 void InitEvent03(GameEvent& e, WorldObject* source, uint32_t groupId, uint32_t objectId,

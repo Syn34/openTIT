@@ -43,5 +43,12 @@ void PhysicsMemoryGarbageCollect() {}
 
 int32_t CharacterPower(const entity::Entity*) { return 0; }
 int32_t CharacterPowerMax(const entity::Entity*) { return 0; }
+// TODO(0x001753C0 Character::SetPower)
+void CharacterSetPower(entity::Entity*, int32_t) {}
+int32_t CharacterBombs(const entity::Entity*) { return 0; }
+// TODO(0x0016B5F0 Character::SetBombs)
+void CharacterSetBombs(entity::Entity*, int32_t) {}
+// TODO(0x002E58C8 JobManager::CollectMask)
+void JobManagerCollectMask(entity::Entity*) {}
 
 } // namespace sly

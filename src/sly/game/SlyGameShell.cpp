@@ -460,6 +460,17 @@ const char* TrophyCommId()
     return "NPWR03581";
 }
 
+// @func 0x0048A680 NpCommunicationPassphrase
+// The 128-byte network passphrase that goes with the communication id
+// (the save module opens its online score context with both).
+// NOTE: the console's passphrase is not reproduced: the PC build has no
+// network service to present it to, so the block stays zero.
+const uint8_t* NpCommunicationPassphrase()
+{
+    static const uint8_t s_passphrase[128] = {};
+    return s_passphrase;
+}
+
 // @func 0x00488ADC PlayerPlayingScript
 bool PlayerPlayingScript()
 {
@@ -508,6 +519,15 @@ int g_startOutputChannels = 0;
 char g_contentDir[64] = {};            // 0x010BB809
 bool g_contentDirMounted = false;      // 0x010BB848 NOTE: cleared, never set here
 bool g_preorderChecked = false;        // 0x010BB84A
+
+// The game is going away: the content directory and the pre-order state
+// are forgotten (part of SlyGame::~SlyGame).
+void ClearGameContentDir()
+{
+    std::memset(g_contentDir, 0, sizeof g_contentDir);
+    g_preorderUnlocked = false;
+    g_preorderChecked = false;
+}
 
 // @func 0x00467C58 FindGameContentDir
 // The installed game data's user directory (the console asks the system

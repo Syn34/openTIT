@@ -438,7 +438,7 @@ void JobManager::OnLevelStart()
     }
     trackedGoal = goal;
     failingGoal = nullptr;
-    field_50 = 0;
+    timerGoal = nullptr;
     safeSource = nullptr;
     field_44 = nullptr;
     failMessage = nullptr;

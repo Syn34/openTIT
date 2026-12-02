@@ -737,6 +737,16 @@ public:
     // refreshed and the focus moves to the first focusable object of the
     // event object's parent (0x00472DF8).
     void OnMoviesPageEvent(const ape::GuiEvent& event);
+    // Accept on an "Extra<n>" item of the extras page: an earned extra is
+    // switched on or off (the paragliders and the two cane replacements
+    // exclude each other; the cane's damage type follows), otherwise the
+    // refusal sound plays (0x00473228).
+    void OnExtrasPageAccept(const ape::GuiEvent& event);
+    // GUI events of the level statistics screen (sub state 9): "Exit" goes
+    // back to the front end, "Restart" replays the level's job (or opens sub
+    // state 6 without one); the show event fills the "Stats1"/"Stats2"
+    // labels from player 0's event log (0x0047675C). True when handled.
+    bool OnStatsPageEvent(const ape::GuiEvent& event);
     // The moves page: the category name in "Category.Msg" and the moves of
     // the current page of five in "Move01".."Move05" under "Moves"; an
     // ancestor's moves stay "$STR_UNKNOWN" until the job is started, a
@@ -769,6 +779,11 @@ public:
     // Updates the HUD counter of a picked up item (pickup type hash and
     // amount from the item's definition, +0x1AC / +0x1B0) for `player`.
     void ShowPickup(uint32_t player, uint32_t pickupType, float amount);
+    // `player` collects a pickup item (a TargetableCLinked whose definition
+    // names the reward kind and value): health, coins (up to
+    // Game.Player.MaxMonetaryCount), job time, a mask, bombs, an ability or
+    // power; then the HUD counters (unless `silent`) and a pickup event.
+    void CollectPickup(uint32_t player, entity::Entity* pickup, bool silent);
     // Lays the split screen views out for 2-4 players (1 switches it off).
     void SetSplitScreen(uint32_t views);
 
@@ -967,6 +982,8 @@ extern SlyGame* g_game;
 // Set at start-up when the pre-order unlock key file is present (0x010BB849;
 // 0x00467E68 reads "/Preorder/UnlockKey.txt.edat").
 extern bool g_preorderUnlocked;
+// Forgets the game content directory and the pre-order state (shutdown).
+void ClearGameContentDir();
 
 // The HUD colour of a character (or of "Safe" / "Safehouse") by name hash:
 // its "Game.Color.<name>" tuning value, `fallback` for other names
@@ -999,6 +1016,8 @@ bool IsSdHudLayout();
 void SetDarkScreen(float distance, float ramp, float minValue, bool enabled);
 // The trophy communication id ("NPWR03581").
 const char* TrophyCommId();
+// The network passphrase of the communication id (128 bytes, 0x0048A680).
+const uint8_t* NpCommunicationPassphrase();
 // The player character plays a script (its animation driver component is
 // in state 7, "playing script").
 bool PlayerPlayingScript();
