@@ -1,5 +1,7 @@
 // openTIT - Job manager lookups and progress accessors.
 #include "sly/game/goals/JobManager.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/RadarComponent.h"
 
 #include "sly/entity/Awards.h"
 #include "sly/entity/Entity.h"
@@ -74,10 +76,15 @@ void GameWorldRespawnPlayer(const ape::Matrix34& transform)
 uint32_t RunningLevel() { return 0; }
 uint8_t PlayerBlockProfile(int player) { return g_game ? g_game->Player(player).index : 0; }
 entity::Entity* PlayerEntityOf(int player) { return g_game ? g_game->PlayerCharacter(player) : nullptr; }
-// TODO(0x0029A40C / 0x0029F26C / 0x00276558): gadget, targeting and anim
-// driver components live in sly/components.
-bool GadgetAllowsStop(entity::EntityComponent*) { return true; }
-void TargetingClearTargets(entity::EntityComponent*) {}
+bool GadgetAllowsStop(entity::EntityComponent* gadget)
+{
+    return !gadget || static_cast<components::BinocucomComponent*>(gadget)->IsPutAway();
+}
+void TargetingClearTargets(entity::EntityComponent* targeting)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->ClearTargets();
+}
 uint8_t& ProfilePendingCount(uint8_t profile)
 {
     static uint8_t counts[8] = {};
@@ -103,7 +110,11 @@ void HudType200Transition(hud::HudObject*) {}
 void GameWorldSetState(int, int) {}
 void GameWorldSetStateData(const char*, uint32_t) {}
 bool CurrentLevelJobValue(uint32_t*) { return false; }
-void TargetingSetEnabled(void*, bool) {}
+void TargetingSetEnabled(void* targeting, bool enabled)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(enabled);
+}
 // TODO(job manager +0x40 object, word +0x44)
 int SafeSourceState(const void*) { return 0; }
 

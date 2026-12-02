@@ -2,6 +2,7 @@
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/WeaponComponent.h"
+#include "sly/components/RadarComponent.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
@@ -163,7 +164,25 @@ ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent*) { return {0.0f
 ape::Vec3 PhysicsComponentUp(entity::EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
 
 // TODO(radar component 0x18, byte +0x922)
-void RadarRequestRefresh(entity::EntityComponent*) {}
+void RadarRequestRefresh(entity::EntityComponent* radar)
+{
+    if (radar)
+        static_cast<RadarComponent*>(radar)->pathsVisible = true;
+}
+// TODO(guide entity slots 71 / 32): the path guide class is not identified.
+void RadarGuideHide(entity::Entity*) {}
+// TODO(0x0106C3B4): the HUD byte is not modelled.
+bool HudCoinCounterLocked() { return false; }
+// TODO(controller components): the radar button state is not wired.
+bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
+// TODO(profile record +0x192)
+int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
+// TODO(0x01068210): tuning variable not identified; -1 asks for the default.
+float HudTreasureTextTime() { return -1.0f; }
+// TODO(job manager +0x40 object)
+void* SafeSourceEntity(const void*) { return nullptr; }
+// TODO(0x010C9678): tuning variable not identified.
+uint32_t RadarSafeMarkerDef() { return 0; }
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
