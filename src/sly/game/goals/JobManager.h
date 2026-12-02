@@ -73,6 +73,9 @@ struct PlayerProgress {
     uint8_t entityBits[kEpisodeSlots] = {};   // +0x094 per episode: entities of the index table found
     uint16_t jobBits[kEpisodeSlots] = {};     // +0x07C one bit per treasure (Job::bitGroup)
     uint32_t field_A0 = 0;           // +0x0A0 value of the running job (job +0x32C)
+    // +0x128..+0x130: the entry chosen on the Murray, Bentley and fourth
+    // item wheels.
+    uint32_t wheelChoice[3] = {};
     uint32_t field_134 = 0;          // +0x134
     uint64_t field_138 = 0;          // +0x138
     uint16_t field_140 = 0;          // +0x140

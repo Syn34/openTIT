@@ -128,6 +128,11 @@ void PhysicsLevelInit() {}
 // TODO(0x00386560 / 0x00386140): the map element's show and hide.
 void MapScreenShow(hud::HudObject*) {}
 void MapScreenHide(hud::HudObject*) {}
+// TODO(0x00475F70 / 0x00472470): the cloud save pages.
+void CloudUploadPageUpdate(SlyGame&, bool) {}
+void CloudDownloadPageUpdate(SlyGame&, bool) {}
+void ControlTick(entity::Entity*, float) {}
+
 void AnimStreamingLevelInit() {}
 void* CreateAnimStreamer() { return nullptr; }
 void AnimStreamerLevelStart() {}

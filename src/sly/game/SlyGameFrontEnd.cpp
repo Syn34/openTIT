@@ -108,8 +108,6 @@ constexpr ape::xml::Color8 kLogoFadeColors[kLogoCount] = {{0, 0, 0, 0}};
 
 // A settings file of another user was found (0x00F65C9D).
 bool g_settingsNotYours = false;
-// Dark screen switch kept while a movie list plays (0x010BA020).
-bool g_darkScreenWasOn = false;
 
 hud::HudHideoutMenu* FrontEndMenu()
 {
@@ -898,7 +896,5 @@ void UpdateMovieState(SlyGame& game)
 // fresh one.
 bool g_settingsLoadFailed = false;
 
-// TODO(0x0048CF08 SlyGame::UpdateLevelGate)
-bool SlyGame::UpdateLevelGate(float dt) { (void)dt; return true; }
 
 } // namespace sly

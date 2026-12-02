@@ -302,6 +302,16 @@ public:
     void UpdatePlay(float dt);
     // Level update gate: false ends the frame (0x0048CF08).
     bool UpdateLevelGate(float dt);
+    // Parts of UpdateLevelGate (SlyGameMenuGate.cpp): the item wheel page,
+    // the pause menu's close, the extras' movie lists and the save, load,
+    // autosave and settings pages.
+    void UpdateItemWheelPage(float dt);
+    bool ClosePauseMenu(float dt);
+    void UpdateMenuMovies(float dt);
+    void UpdateAutoSavePage();
+    void UpdateLoadPage();
+    void UpdateSavePage();
+    void UpdateSettingsPage();
     // Speaker dialog (level sub state 8): false while it holds the frame
     // (0x0048A6B0).
     bool UpdateSpeakerDialog(float dt);
@@ -759,7 +769,8 @@ public:
     uint8_t menu = 0;                           // +0x1F open pause menu page (0: none)
     uint8_t field_20 = 0;                       // +0x20 cleared when a menu page opens
     uint8_t menuArg = 0;                        // +0x21 argument of the open page
-    uint8_t field_22 = 0;                       // +0x22
+    uint8_t field_22 = 0;                       // +0x22 action the pause menu chose (UpdateLevelGate)
+    uint8_t field_23 = 0;                       // +0x23 NOTE: cleared with +0x22
     ape::StringTable* strings = nullptr;        // +0x24 GUI/Strings_<language>.str
     uint32_t worldFlags = 0;                    // +0x28
     uint8_t stateFlags = 0;                     // +0x2C NOTE: bit 5/6 toggled by GUI code; bit 7 see SubState

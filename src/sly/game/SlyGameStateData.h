@@ -60,4 +60,17 @@ struct MovieStateData {
 };
 static_assert(sizeof(MovieStateData) <= 0x80, "fits the state data block");
 
+// The movie list of the pause menu's cinematics / chalk talk pages
+// (0x010BBF58): the movie playing, the files to play and the one shown.
+// NOTE: filled by the pages' menu handler (0x00476C70, not ported).
+struct MenuMovieList {
+    void* movie = nullptr;         // +0x00
+    const char* files[4] = {};     // +0x04
+    int32_t count = 0;             // +0x14
+    int32_t index = 0;             // +0x18
+};
+extern MenuMovieList g_menuMovies;
+// The dark screen switch kept while a movie list plays (0x010BA020).
+extern bool g_darkScreenWasOn;
+
 } // namespace sly
