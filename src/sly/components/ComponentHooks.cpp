@@ -103,9 +103,24 @@ entity::ComponentDesc* ParseBossGrizzComponentDescHook(ape::xml::XmlElement* roo
     return levels::ai::ParseBossGrizzComponentDesc(root, elem, scope);
 }
 
-// TODO(0x00250F40 / 0x000EDE30): weapon muzzle and projectile spawning live
-// with the skin component and the entity module.
-void SkinWeaponMuzzle(entity::EntityComponent*, ape::Matrix34&, uint32_t) {}
+void SkinWeaponMuzzle(entity::EntityComponent* skin, ape::Matrix34& muzzle, uint32_t slot)
+{
+    if (!skin)
+        return;
+    WeaponComponent::Shot shot;
+    shot.frame = muzzle;
+    ape::Matrix34 aim = muzzle;
+    shot.aim = &aim;
+    static_cast<WeaponComponent*>(skin)->MuzzleFrame(shot, slot, nullptr);
+    muzzle = shot.frame;
+}
+// TODO(0x0091E100 hkpRigidBody transform): Havok bodies are not ported.
+ape::Matrix34 AttachPointTransform(const void*)
+{
+    return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                         {0.0f, 0.0f, 0.0f, 1.0f}};
+}
+// TODO(0x000EDE30): projectile spawning lives with the entity module.
 uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin) { return skin ? static_cast<WeaponComponent*>(skin)->nextWeapon : 0; }
 entity::Entity* SpawnWeaponProjectile(float, entity::EntityDef*, entity::Entity*, const ape::Matrix34&,
                                       const ape::Vec3&, const ape::Matrix34&)

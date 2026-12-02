@@ -18,14 +18,6 @@
 namespace sly {
 namespace entity {
 
-// TODO(0x00464B18 GameObject::OnSpawn)
-void GameObjectSpawn(Entity*) {}
-// TODO(0x00464BD4 GameObject::Update)
-bool GameObjectUpdate(Entity*, float) { return true; }
-// TODO(0x00464CBC GameObject::PostUpdate)
-bool GameObjectPostUpdate(Entity*, float) { return true; }
-// NOTE: the port's Entity does not derive from gameplay::StateMachine yet.
-void GameObjectInit(Entity*, uint32_t, uint32_t) {}
 // TODO(0x000D2F04 EntitySetUpObject)
 void EntitySetUpObject(Entity*, const EntityInstanceDesc&) {}
 // TODO(0x000D1B10 EntityApplyAttachments)

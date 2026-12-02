@@ -7,16 +7,19 @@
 // registered by name in a sorted map (0x01013B04), and every live entity is
 // kept in the global entity list (0x01013B34).
 //
-// The console class derives from the engine's game object (vtable 0x00B219D0,
-// code at 0x00464xxx); that base is reached through EntityHooks.h. Only the
-// virtual slots that this module implements or calls are declared; the slot
-// number on the console vtable (0x00B12550) is given next to each.
+// The class derives from the engine's layered state machine (game object base,
+// vtable 0x00B219D0, gameplay::StateMachine): slots 2-9 are the machine's
+// (Begin = OnSpawn's base part, Update, LateUpdate = PostUpdate's base part,
+// AdvanceState, SetState, GetState, OnMessage). Only the virtual slots that
+// this module implements or calls are declared; the slot number on the
+// console vtable (0x00B12550) is given next to each.
 #pragma once
 
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/entity/EntityDef.h"
+#include "sly/gameplay/StateMachine.h"
 
 #include <cstdint>
 
@@ -325,7 +328,7 @@ struct EntitySoundSlot {
 // renderer's additive variant (NOTE: the name of the flag is a guess).
 void EntityApplyFade(Entity* entity, const uint8_t* color, bool additive);
 
-class Entity {
+class Entity : public gameplay::StateMachine {
 public:
     Entity();
     // Builds the entity an instance description describes (0x000D3578):
@@ -463,8 +466,12 @@ public:
     // Slots whose callers are not ported; named by their slot number.
     // NOTE: meanings unknown. Trigger classes reuse slots 71-73 for their
     // occupant callbacks.
-    // @func 0x007435B8 Entity::Slot9
-    virtual bool Slot9() { return true; }
+    // Slot 9: state machine messages (enter/exit/update of each layer's
+    // state); most entities drive their states from Update instead and
+    // accept every message. NOTE: the console shares this `return true`
+    // body with other classes.
+    // @func 0x007435B8 Entity::OnMessage
+    bool OnMessage(const Message& message) override { (void)message; return true; }
     // Slot 11: back to the idle state (characters reset physics and props).
     // @func 0x007435CC Entity::ResetState
     virtual void ResetState() {}

@@ -28,16 +28,6 @@ class EntityDef;
 struct ComponentDesc;
 struct EntityInstanceDesc;
 
-// -- game object base class (vtable 0x00B219D0, 0x00464xxx) -------------------
-// Base part of Entity::OnSpawn (0x00464B18).
-void GameObjectSpawn(Entity* entity);
-// Base part of Entity::Update / PostUpdate; false while the object is not
-// active (0x00464BD4 / 0x00464CBC).
-bool GameObjectUpdate(Entity* entity, float dt);
-bool GameObjectPostUpdate(Entity* entity, float dt);
-// The game object base's constructor (state machine with `layers` layers and
-// `dataSize` bytes of state data each; StateMachine::StateMachine 0x0045CBE8).
-void GameObjectInit(Entity* entity, uint32_t layers, uint32_t dataSize);
 // 0x000D2F04: the entity's world object: the placement's source object or a
 // new instance of the definition's geometry, its animation controller and
 // skeleton, initial transform and scale.

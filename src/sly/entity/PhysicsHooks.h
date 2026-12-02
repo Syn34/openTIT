@@ -97,6 +97,13 @@ void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, 
 // restitution replace the template's when not negative. Null when the level
 // has no such body.
 void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution);
+// The template body of a Bentley remote definition (inline in 0x00203380):
+// a dynamic sphere of `radius` (hkpSphereShape 0x0089FE70) with sphere
+// inertia for `mass`, filter word 6 and quality type 6.
+void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, float friction, float gravityFactor,
+                                 float linearDamping, float angularDamping);
+// Radius of a body's sphere shape (0 for other shapes).
+float RigidBodySphereRadius(void* body);
 // hkpRigidBody::setMass (0x0091D618).
 void RigidBodySetMass(void* body, float mass);
 // Quality type byte of the body's collidable (+0x24 +0x06).
@@ -120,6 +127,7 @@ void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode);
 // (+0x8C), restitution (+0x90) and the damping halves (+0x194/+0x196).
 struct RigidBodyMaterial {
     float mass = -1.0f, friction = -1.0f, restitution = -1.0f, linearDamping = -1.0f, angularDamping = -1.0f;
+    float gravityFactor = -1.0f;
 };
 RigidBodyMaterial RigidBodyGetMaterial(void* body);
 // Replaces a body's collision filter word (+0x2C) with layer `layer`.

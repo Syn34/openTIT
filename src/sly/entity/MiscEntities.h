@@ -7,13 +7,61 @@
 #include "sly/entity/PropEntities.h"
 
 namespace ape { class ApeRefCounted; }
+namespace sly::audio { struct SoundName; }
 
 namespace sly {
 namespace entity {
 
-// A scripted entity with one rigid body built from its definition's shape
-// (vtable 0x00B19198 + 0x00B1932C/0x00B19354; constructor 0x002040A0,
-// definition vtable 0x00B19148 with bounds 0x00203E70 and spawn 0x00204660).
+// Description of a Bentley remote definition (XML class "BentleyRemote",
+// element 0x0E5B671D; class bit 0x1000).
+struct BentleyRemoteDefDesc : ScriptedEntityDefDesc {
+    explicit BentleyRemoteDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the remote's own; another Bentley remote
+    // as `parent` supplies the defaults (0x00203718).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    uint32_t remoteType = 6;          // +0x7C "Type" (one of six remote kinds, 6: none)
+    int32_t maxInstances = 1;         // +0x80 attribute 0xBF93119A (read as "MaxInstances")
+    float lifetime = -1.0f;           // +0x84 attribute 0x43B894DB
+    float radius = 0.15f;             // +0x88 "ColRadius"
+    float mass = 5.0f;                // +0x8C attribute 0x0023FEF4
+    float restitution = 0.9f;         // +0x90 attribute 0x5AF2884A
+    float friction = 0.5f;            // +0x94 attribute 0xD9BA76FA
+    float gravityFactor = 1.0f;       // +0x98 attribute 0xCEDD379A
+    float linearDamping = 0.0f;       // +0x9C "linearDamping"
+    float angularDamping = 0.0f;      // +0xA0 "angularDamping"
+    uint32_t sound = 0;               // +0xA4 attribute 0x5D1A6CBA (sound name hash)
+    uint32_t projectile = 0;          // +0xA8 "projectile" (definition name hash)
+};
+
+// The definition of Bentley's remote gadgets (vtable 0x00B19148, 0xE0 bytes):
+// the kind of remote, how many may exist, the template body (a sphere) and
+// a sound.
+class BentleyRemoteDef : public ScriptedEntityDef {
+public:
+    static constexpr uint32_t kClassBit = 0x1000;
+    // Copies the description, builds the template body and resolves the
+    // sound (0x00203380).
+    explicit BentleyRemoteDef(const BentleyRemoteDefDesc& desc);
+    ~BentleyRemoteDef() override;
+    // Slot 3: bounds of the template body, the entity default without one.
+    void GetBounds(ape::Aabb& out) const override;
+
+    uint8_t remoteType = 6;           // 0xC0
+    uint16_t maxInstances = 1;        // 0xC2
+    float lifetime = -1.0f;           // 0xC4
+    void* body = nullptr;             // 0xC8 template rigid body (one reference)
+    audio::SoundName* sound = nullptr;   // 0xCC (one reference)
+    uint32_t projectile = 0;          // 0xD0
+};
+// Factory of BentleyRemoteDef (0x00203BE4).
+EntityDef* CreateBentleyRemoteDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                  const EntityDef* parent);
+
+// Bentley's remote gadget (XML class "BentleyRemote"): a scripted entity with
+// one rigid body built from its definition's sphere (vtable 0x00B19198 +
+// 0x00B1932C/0x00B19354; constructor 0x002040A0; spawned by
+// BentleyRemoteDef, spawn 0x00204660).
 class RigidEntityB19198 : public RigidBodyEntity {
 public:
     ~RigidEntityB19198() override;

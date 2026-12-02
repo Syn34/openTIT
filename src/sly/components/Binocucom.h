@@ -227,6 +227,7 @@ public:
     ape::ApeGuiObject* helpTextSecondary = nullptr; // 0x3B8 (text)
     ape::world::ApeObj* bicomText = nullptr;    // 0x3BC
     float helpTextFade = 0.0f;                  // 0x3C0 the help text fades in from 0
+    float radarSweepAngle = 0.0f;               // 0x8D4 angle of the radar sweep (radians)
     audio::SoundName* showSound = nullptr;      // 0x8D8
     audio::SoundName* hideSound = nullptr;      // 0x8DC
     audio::SoundName* ambientSound = nullptr;   // 0x8E0
@@ -267,8 +268,10 @@ private:
     static void RenderCallback6(void* unused, BinocucomComponent* component);
     // The photo render callback of world list 11 (0x002AB76C).
     static void PhotoRenderCallback(void* unused, BinocucomComponent* component);
-    void Render8();   // TODO(0x002ABF18)
-    void Render6();   // TODO(0x002AC1E8)
+    // The help text lines in the world (0x002ABF18) and the radar's debug
+    // lines (0x002AC1E8).
+    void Render8();
+    void Render6();
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
     void LeaveMode(uint32_t mode);   // TODO(0x002A2998)
     void EnterMode(uint32_t mode);   // TODO(0x002A1658)

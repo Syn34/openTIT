@@ -91,7 +91,7 @@ uint32_t PropObjectDef::DefSlot6() const
 // its contacts only when someone wants them (a contact script or an AI).
 void PropObjectEntity::OnSpawn()
 {
-    GameObjectSpawn(this);
+    StateMachine::Begin();
     if (renderId == 0 || renderId == 0xFFFFFFFFu)
         renderId = NewRenderId();
     SetRenderId(renderId);

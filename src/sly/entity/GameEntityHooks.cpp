@@ -51,8 +51,6 @@ Entity* TriggerOccupant(const Entity* trigger, int index)
 {
     return static_cast<const objects::TriggerBase*>(trigger)->Occupant(index);
 }
-int EntityGetState(const Entity* entity, int layer) { (void)entity; (void)layer; return 0; }
-uint8_t* EntityStateData(Entity* entity, int layer) { (void)entity; (void)layer; return nullptr; }
 
 audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* position, const float* volume)
 {

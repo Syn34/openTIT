@@ -9,11 +9,14 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/GameScripts.h"
 #include "sly/game/ObjectHelpers.h"
+#include "sly/game/SlyGame.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/entity/Character.h"
 
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglPrimitives.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglTexture.h"
@@ -1058,11 +1061,96 @@ BinocucomComponent* BinocucomComponent::First()
     return g_firstBinocucom;
 }
 
-// TODO(0x002ABF18 BinocucomComponent::Render8): draws the scanned objects
-// with the vision materials.
-void BinocucomComponent::Render8() {}
-// TODO(0x002AC1E8 BinocucomComponent::Render6)
-void BinocucomComponent::Render6() {}
+// @func 0x002ABF18 BinocucomComponent::Render8
+// The help text lines are drawn in the world, on the "bicom text" object of
+// the geometry (turned to face the camera: its x and y axes flipped); the
+// second line takes the first one's colour.
+void BinocucomComponent::Render8()
+{
+    if (!bicomText)
+        return;
+    ape::Matrix34 frame = bicomText->GetWorld();
+    frame.xAxis = {-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, frame.xAxis.pad};
+    frame.yAxis = {-frame.yAxis.x, -frame.yAxis.y, -frame.yAxis.z, frame.yAxis.pad};
+    const float dt = g_game ? g_game->FrameTime() : 0.0f;
+    auto draw = [&](ape::ApeGuiObject* text) {
+        text->SetTransform(frame);
+        text->Tick(dt);
+        text->Draw();
+    };
+    if (helpText)
+        draw(helpText);
+    if (helpTextSecondary) {
+        if (helpText)
+            helpTextSecondary->SetColor(helpText->GetColor());
+        draw(helpTextSecondary);
+    }
+}
+// @func 0x002AC1E8 BinocucomComponent::Render6
+// Debug lines of the radar panel in radar mode (3): the outline of the
+// panel (an ellipse spanned by the two basis vectors around the origin),
+// its axes and the current sweep line, each when its debug switch is on.
+void BinocucomComponent::Render6()
+{
+    constexpr uint32_t kRadarMode = 3;
+    constexpr int kOutlineSegments = 16;
+    constexpr uint8_t kLinePrimitive = 2;   // NOTE: primitive type 2 read as a line list
+    if (Mode() != kRadarMode || !g_game || !g_game->frameRing || !g_game->frameRing->current)
+        return;
+    agl::AglDrawList* list = g_game->frameRing->current;
+    static const ape::Matrix34 kIdentity{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},
+                                         {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+    list->SetMaterial(agl::GetDebugMaterial(0), 0);
+    list->SetWorldMatrix(kIdentity, 0);
+
+    const bool outline = g_uiBinocucomRadarDebugOutlineRegion;
+    const bool axes = g_uiBinocucomRadarDebugDrawAxes;
+    const bool sweep = g_uiBinocucomRadarDebugDrawSweep;
+    if (!outline && !axes && !sweep)
+        return;
+    const uint32_t count = (outline ? 2 * kOutlineSegments : 0) + (axes ? 4 : 0) + (sweep ? 2 : 0);
+    agl::AglDrawPrimitive prim;
+    list->AllocPrimitive(&prim, kLinePrimitive, count, 0);
+    agl::AglDrawVertex* vertex = prim.vertices;
+
+    const float* origin = g_uiBinocucomRadarOrigin.Get();
+    const float* basisX = g_uiBinocucomRadarBasisX.Get();
+    const float* basisY = g_uiBinocucomRadarBasisY.Get();
+    // NOTE: the console colours the lines with a constant colour global
+    // (0x01164CAC) taken to be opaque white.
+    auto emit = [&vertex](float x, float y, float z) {
+        vertex->position[0] = x;
+        vertex->position[1] = y;
+        vertex->position[2] = z;
+        vertex->color[0] = vertex->color[1] = vertex->color[2] = vertex->color[3] = 0xFF;
+        ++vertex;
+    };
+    // The point at `angle` on the panel's ellipse.
+    auto emitOnPanel = [&](float angle) {
+        const float c = ape::FastCos(angle), s = ape::FastSin(angle);
+        emit(origin[0] + c * basisX[0] + s * basisY[0], origin[1] + c * basisX[1] + s * basisY[1],
+             origin[2] + c * basisX[2] + s * basisY[2]);
+    };
+
+    if (outline) {
+        const float step = 0.39269909f;   // pi / 8
+        for (int i = 0; i < kOutlineSegments; ++i) {
+            emitOnPanel(float(i) * step);
+            emitOnPanel(float(i + 1) * step);
+        }
+    }
+    if (axes) {
+        emit(origin[0] + basisX[0], origin[1] + basisX[1], origin[2] + basisX[2]);
+        emit(origin[0] - basisX[0], origin[1] - basisX[1], origin[2] - basisX[2]);
+        emit(origin[0] + basisY[0], origin[1] + basisY[1], origin[2] + basisY[2]);
+        emit(origin[0] - basisY[0], origin[1] - basisY[1], origin[2] - basisY[2]);
+    }
+    if (sweep) {
+        emit(origin[0], origin[1], origin[2]);
+        emitOnPanel(radarSweepAngle);
+    }
+    list->EndPrimitive();
+}
 // TODO(0x002A2998 BinocucomComponent::LeaveMode)
 void BinocucomComponent::LeaveMode(uint32_t mode) { (void)mode; }
 // TODO(0x002A1658 BinocucomComponent::EnterMode)
