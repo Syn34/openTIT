@@ -15,6 +15,8 @@
 
 namespace sly {
 
+struct AppPlayer;
+
 namespace entity { class Entity; }
 namespace goals { class Goal; }
 
@@ -69,6 +71,8 @@ struct GamePlayer {
     // The running job's goal named `name` (Goal::nameHash), or null
     // (0x00465F30).
     goals::Goal* FindGoal(uint32_t name) const;
+    // The app player (pad) driving this player.
+    AppPlayer& Pad() const;
 
     uint8_t index = 0xFF;                   // +0x00 NOTE: game player slot
     uint8_t padIndex = 0xFF;                // +0x01 app player (pad) driving it

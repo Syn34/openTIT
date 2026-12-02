@@ -581,7 +581,7 @@ void UpdateFrontEndPrompt(SlyGame& game, float dt)
             prompt->ShowTimed(-1.0f, nullptr, false, nullptr, kNoTint);
         }
         if (HudShowing(prompt)) {
-            const AppPlayer& pad = GetAppRuntime().players[game.players[0].padIndex & 1];
+            const AppPlayer& pad = game.players[0].Pad();
             const uint32_t pressed = pad.inputFlags & pad.inputMask;
             if (pressed & kPad_Circle) {
                 prompt->SetScriptState(kPromptState_No);

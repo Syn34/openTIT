@@ -420,6 +420,20 @@ public:
     // The ability is blocked by script.
     // @func 0x00787E50 Character::AbilityBlocked
     bool AbilityBlocked(int index) const { return (abilities.state[index] & kAbility_Blocked) != 0; }
+    // @func 0x0074D004 Character::SetAbilityBlocked
+    void SetAbilityBlocked(int index, bool blocked)
+    {
+        uint8_t& state = abilities.state[index];
+        state = uint8_t((state & ~kAbility_Blocked) | (blocked ? kAbility_Blocked : 0));
+    }
+    // Bits 3-5 of the ability's state byte. NOTE: meaning unknown (a small
+    // per-ability counter or level).
+    // @func 0x0074BFE0 Character::SetAbilityBits3
+    void SetAbilityBits3(int index, uint8_t value)
+    {
+        uint8_t& state = abilities.state[index];
+        state = uint8_t((state & 0xC7) | ((value & 7) << 3));
+    }
     int16_t field_300 = -1;                         // 0x300 NOTE: reset with the abilities
     int16_t field_308 = -1;                         // 0x308
     int16_t field_310 = -1;                         // 0x310

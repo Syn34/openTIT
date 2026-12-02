@@ -1,5 +1,6 @@
 // openTIT - Per-player block of the game world.
 #include "sly/game/GamePlayer.h"
+#include "sly/game/AppRuntime.h"
 
 #include "ape/world/ApeBase.h"
 #include "sly/entity/Character.h"
@@ -67,6 +68,14 @@ goals::Goal* GamePlayer::FindGoal(uint32_t name) const
             return goals[i];
     }
     return nullptr;
+}
+
+// NOTE: the console indexes the app's player blocks with the pad index as
+// is; it is limited to the two local players here.
+// @func 0x00748FD0 GamePlayer::Pad
+AppPlayer& GamePlayer::Pad() const
+{
+    return GetAppRuntime().players[padIndex & 1];
 }
 
 } // namespace sly

@@ -2,6 +2,7 @@
 // unported modules (see GameStateHooks.h).
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/components/Components.h"
 #include "sly/game/hud/HudCostumeWheel.h"
 #include "sly/entity/Character.h"
 #include "sly/game/AppRuntime.h"
@@ -64,7 +65,15 @@ void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
 }
 void BodySetEnabled(void*, bool) {}
 void ControlSetEnabled(entity::Entity*, bool) {}
-bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
+// Action 15 (the item wheel) held on the character's control component.
+bool ControlWheelButtonEnabled(entity::Entity* character)
+{
+    auto* control = static_cast<entity::Character*>(character)->field_17C;
+    if (!control)
+        return false;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(control->DataBlockB());
+    return input && input->IsHeld(15);
+}
 bool CharacterUpgradeReady(const entity::Entity* character, uint32_t index)
 {
     return static_cast<const entity::Character*>(character)->AbilityUsable(int(index));

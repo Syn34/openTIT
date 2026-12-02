@@ -59,6 +59,13 @@ public:
         float magnitude = 0.0f;      // +0x40 stick deflection, at most 1
         uint32_t actions[2] = {};    // +0x44 two bits per action (16 per word)
         uint32_t pad = 0;            // +0x4C
+
+        // Bit 0 of an action's pair: the action is held.
+        // @func 0x0074BFB0 ControlComponent::Input::IsHeld
+        bool IsHeld(uint32_t action) const { return ((actions[action >> 4] >> ((action & 15) * 2)) & 1u) != 0; }
+        // Bit 1: the action went down this frame.
+        // @func 0x0074BC58 ControlComponent::Input::WentDown
+        bool WentDown(uint32_t action) const { return ((actions[action >> 4] >> ((action & 15) * 2)) & 2u) != 0; }
     };
     uint32_t pressed = 0;            // 0x18 bit per action pressed since the last update
     uint32_t field_1C = 0;           // 0x1C
