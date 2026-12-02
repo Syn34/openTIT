@@ -447,3 +447,28 @@
   (degrees x/y/z) and settings. Most attribute names are still hashes.
 * Audio: VoiceStreamPosition 0x0044C888, VoiceStreamLoops 0x0044C9D0 (new backend virtuals),
   SetPadAudioOutput 0x0044BCDC, OnLevelAudioLeft 0x0044D9DC (end of LeaveMainState).
+
+## agent2: spawner, cloud pages, start-up (pass 12)
+* `Spawner::SpawnOne` 0x00452058 and `RandomSpawnPoint` 0x00451E80 (SpawnManager.cpp): the
+  spawn point's world frame (upright with LockToWorldY), the object name (spawn point's or
+  SpawnObjName), then a definition spawn (a launchable target gets a TargetableC placement with
+  speed/spin/scatter: new SpawnerSettings fields noCull, spawnSpeed(+Variance), angular
+  velocity (+variance), scatterRange) or a "Sly_Teleporter" setting built as ObjectActor; the
+  tail does the auto-reset/off-screen flags, NoCull, the tracked list, the group counters and
+  the spawn callback. `ownerValueA/B` are now `onSpawned/onSpawnedData` (a callback and its
+  data; SetSpawnerValues takes them). NOTE: the spawner back-pointer the console writes into
+  the placement (+0x74) is not kept (32-bit field). Hooks: `SpawnedListenerQuery` (listener
+  slots 31/34/35) and `SpawnedDisableCulling` in WorldInterface (stubs).
+* Cloud pages: `SlyGame::UpdateCloudUploadPage` 0x00475F70 / `UpdateCloudDownloadPage`
+  0x00472470 (SlyGameMenuGate.cpp). The transfers `CloudUploadGame`/`CloudDownloadGame`
+  (0x000AFE94/0x000AFFD0) are stubs in GameStateHooks that fail.
+* `CheckPreorderUnlock` 0x00467E68 and `FindGameContentDir` 0x00467C58 (SlyGameShell.cpp): the
+  key file under "/dev_hdd0/game/BCES01284/USRDIR/Preorder/UnlockKey.txt.edat" must contain
+  "Sanzaru thanks you: you rock!".
+* `CreateGadgetViews` 0x00467050: one 512x512 colour/depth pair, four views (512, the two 256
+  halves, 128), targets Binoc_Left/Binoc_Right/WindowSilhouette. SlyGame gained
+  `silhouetteView` (+0x128180) and `gadgetTextures[4]` (+0x128194). The targets' scene draw
+  0x0049B008 is still a TODO stub (`DrawGadgetScene`).
+* Agl: `FrameCopyImage` 0x00512940 (cached per bucket draw) and `CopyFrameToDisplayImage`
+  0x00536D4C. NOTE: the console's source surface record 0x010F10C4 is taken to be the bound
+  colour target.

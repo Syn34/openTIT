@@ -51,6 +51,16 @@ void ReadCommonSpawnerSettings(const Setting& s, SpawnerSettings& out)
     out.triggerName = StringValue(s, p::LinkedObject);
     out.secondName = StringValue(s, p::SpawnerGroup);
     out.linkedObjectName = StringValue(s, p::MovementBoxName);
+    out.noCull = BoolValue(s, p::NoCull);
+    out.spawnSpeed = FloatValue(s, p::SpawnSpeed);
+    out.spawnSpeedVariance = FloatValue(s, p::SpawnSpeedVariance);
+    out.angularVelocity = {FloatValue(s, p::SpawnAngularVelocityX), FloatValue(s, p::SpawnAngularVelocityY),
+                           FloatValue(s, p::SpawnAngularVelocityZ), 0.0f};
+    out.angularVelocityVariance = {FloatValue(s, p::SpawnAngularVelocityVarianceX),
+                                   FloatValue(s, p::SpawnAngularVelocityVarianceY),
+                                   FloatValue(s, p::SpawnAngularVelocityVarianceZ), 0.0f};
+    out.scatterRange = {FloatValue(s, p::SpawnScatterRangeX), FloatValue(s, p::SpawnScatterRangeY),
+                        FloatValue(s, p::SpawnScatterRangeZ), 0.0f};
 }
 
 template <class T>

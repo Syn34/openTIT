@@ -478,7 +478,7 @@ void WhackPenguinMinigame::Slot21()
         gui->Release();
     gui = nullptr;
     if (targets) {
-        targets->SetSpawnerValues(0, 0);
+        targets->SetSpawnerValues(nullptr, nullptr);
         targets->Deactivate(false);
     }
     CloseCamera();

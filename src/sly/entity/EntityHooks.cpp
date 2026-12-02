@@ -24,6 +24,12 @@ void EntitySetUpObject(Entity*, const EntityInstanceDesc&) {}
 void EntityApplyAttachments(Entity*, const EntityInstanceDesc&) {}
 
 // CreateComponent (0x002635E8) lives in sly/components/ComponentFactory.cpp.
+// TODO(0x0025D370 ProjectorComponent): the projector component is not ported.
+ape::Vec3 ProjectorOffset(const EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
+ape::Vec3 ProjectorAngles(const EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
+void ProjectorSetPose(EntityComponent*, const ape::Vec3&, const ape::Vec4&) {}
+void ProjectorSetAlpha(EntityComponent*, float) {}
+void ProjectorSetAlphaByte(EntityComponent*, uint8_t) {}
 ape::Vec3 CenterComponentOffset(EntityComponent* component)
 {
     return static_cast<components::SimplePhysicsComponent*>(component)->CenterOffset();

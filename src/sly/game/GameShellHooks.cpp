@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game shell's calls into unported modules
 // (see GameShellHooks.h).
+#include "ape/world/ApeSceneSetup.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/components/Binocucom.h"
@@ -32,7 +33,7 @@ void Component24Restart(entity::EntityComponent*, bool) {}
 int VehicleDefCameraKind(const void*) { return 1; }
 float VehicleDefCameraFov(const void*) { return 55.0f; }
 void HudFrameBegin(float) {}
-void SetEngineUpdateMasks(uint8_t) {}
+void SetEngineUpdateMasks(uint8_t mask) { ape::world::SetUpdateMasks(mask); }
 void HudFrameEnd(float) {}
 void LoadingScreenGuiHide() {}
 void LoadingScreenGuiShow() {}

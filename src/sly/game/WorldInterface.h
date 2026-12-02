@@ -57,4 +57,12 @@ bool IsPointInCameraView(const ape::Vec3& point);
 // spawning is suppressed while it returns false. NOTE: purpose unknown.
 bool SpawnGateAllows();
 
+// A spawned entity's listener (+0xF4) answers its virtual slot `slot`
+// (31, 34 or 35; 0x7C/0x88/0x8C). NOTE: the meanings are unknown; false
+// without a listener.
+bool SpawnedListenerQuery(const WorldObject* object, int slot);
+// Keeps a spawned entity's animation node (+0xA4) out of culling: its
+// flag word +0x28 gains 0x1000 and loses 0x400 (the NoCull setting).
+void SpawnedDisableCulling(WorldObject* object);
+
 } // namespace sly

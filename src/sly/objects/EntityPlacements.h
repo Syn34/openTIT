@@ -331,7 +331,7 @@ struct TargetableCLinkedInstanceDesc : TargetableCInstanceDesc {
 struct RigidEntityB19198InstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
-    uint32_t field_F4 = 0;              // 0xF4
+    entity::Entity* field_F4 = nullptr; // 0xF4 the remote's user (set by the spawner, not the XML)
     bool field_F8[3] = {};              // 0xF8..0xFA
 };
 // Vtable 0x00B19178.
@@ -343,8 +343,8 @@ public:
     // three flags.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
     PhysicalSettings settings;          // +0xF0
-    uint32_t field_114 = 0;             // +0x114
-    // Attributes 0x926425E9, 0x7F6CE437, 0x918F1125.
+    entity::Entity* field_114 = nullptr;   // +0x114 the remote's user (set at run time)
+    // Attributes 0x926425E9, 0x7F6CE437, 0x918F1125 ("SEEKER").
     bool field_118[3] = {};             // +0x118..+0x11A
 };
 
@@ -842,6 +842,7 @@ struct RopeInstanceDesc : EntityInstanceDesc {
 
 // Instance description of PlacementB193A8.
 struct InstanceDescB193A8 : EntityInstanceDesc {
+    using EntityInstanceDesc::EntityInstanceDesc;
     void* label = nullptr;             // 0x90 see PlacementB193A8::label
     bool field_94 = false;             // 0x94
 };

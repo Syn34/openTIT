@@ -52,6 +52,16 @@ void CollectDynamicObjects();
 // animated lights, then the queued world transforms. 'dt' is the frame
 // time in seconds.
 void UpdateWorld(float dt);
+// Pass masks read by the emitter and light updates and the renderer, all
+// set together (0x00599024). NOTE: the bit meanings are unknown; the game
+// shell sets 0xFF in play and 2 under the menus.
+void SetUpdateMasks(uint8_t mask);
+struct WorldUpdateMasks {
+    uint8_t emitters = 0;   // 0x01194550
+    uint8_t lights = 0;     // 0x01194570
+    uint8_t render = 0;     // 0x010DDA70
+};
+const WorldUpdateMasks& GetUpdateMasks();
 // Frame time of the last world update (0x01194560; also copied to the
 // renderer's animation time step 0x010DD5A8).
 float GetWorldFrameTime();

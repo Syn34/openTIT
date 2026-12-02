@@ -124,9 +124,10 @@ void PhysicsLevelInit() {}
 // TODO(0x00386560 / 0x00386140): the map element's show and hide.
 void MapScreenShow(hud::HudObject*) {}
 void MapScreenHide(hud::HudObject*) {}
-// TODO(0x00475F70 / 0x00472470): the cloud save pages.
-void CloudUploadPageUpdate(SlyGame&, bool) {}
-void CloudDownloadPageUpdate(SlyGame&, bool) {}
+// TODO(0x000AFE94 / 0x000AFFD0): the online storage transfers are not
+// ported; every transfer fails.
+int32_t CloudUploadGame(const void*, size_t) { return 3; }
+int32_t CloudDownloadGame(void*, size_t) { return 3; }
 void ControlTick(entity::Entity*, float) {}
 
 void AnimStreamingLevelInit() {}
