@@ -380,7 +380,7 @@ void PenguinPunchMinigame::Reset()
 {
     countdown = 0.25f;
     field_36 = 0;
-    field_E8 = false;
+    introDone = false;
     usesStand[2] = false;
     goalFailed = false;
     countdownDone = false;
@@ -398,14 +398,14 @@ void PenguinPunchMinigame::Reset()
     for (PenguinPunchRecord* record : penguins)
         delete record;
     penguins.Clear();
-    field_C8 = 0;
-    field_C4 = 0;
-    field_D4 = 0;
-    field_D8 = 0;
+    sent = 0;
+    hits = 0;
+    spawnTimer = 0.0f;
+    startText = nullptr;
     flags[0] = flags[1] = flags[2] = 0;
     running = true;
     lifePopup = FindLifePopup(config.lives, lifePopup);
-    field_F0 = false;
+    demoStarted = false;
 }
 
 // @func 0x00408338 PenguinPunchMinigame::Slot21
@@ -421,9 +421,9 @@ void PenguinPunchMinigame::Slot21()
     CloseCamera();
     GivePlayerBack(kPoint_PunchPlayerReturn);
     hud::ShowType4000ByName(kHud_StartText, false, true, false);
-    field_D8 = 0;
-    field_C4 = 0;
-    field_C8 = 0;
+    startText = nullptr;
+    hits = 0;
+    sent = 0;
     for (PenguinPunchRecord* record : penguins)
         delete record;
     penguins.Clear();
