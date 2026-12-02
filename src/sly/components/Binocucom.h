@@ -58,6 +58,8 @@ public:
     };
     uint32_t Mode() const { return (flags >> kModeShift) & 0xFFu; }
     uint32_t ViewType() const { return flags >> kViewTypeShift; }
+    // No view mode: the gadget is put away (0x0029A40C).
+    bool IsPutAway() const;
     bool IsLocked() const { return (flags & kFlag_Locked) != 0; }
     void SetLocked(bool locked) { flags = locked ? (flags | kFlag_Locked) : (flags & ~uint32_t(kFlag_Locked)); }
 
