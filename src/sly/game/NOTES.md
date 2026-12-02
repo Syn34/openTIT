@@ -365,9 +365,9 @@
   sub states (start, loading done, play, cutscene return, player down, reload, travel, dialog,
   summary, job failed/finished, modal box), then the per-frame systems (UpdateHud,
   DispatchGameMessages, entity jobs, spawner, AI, lasers, sequencer, scripts, callbacks,
-  level world...). Still TODO stubs: EnterMainState 0x0047C8A0, LeaveMainState 0x0047E578,
-  UpdateLevelGate 0x0048CF08, UpdateSpeakerDialog 0x0048A6B0, SpawnPlayers 0x00486854,
-  StartLevelEntities 0x0046B9F8. Unported callees go through `GameStateHooks.*`.
+  level world...). Still a TODO stub: UpdateLevelGate 0x0048CF08 (the pause menu pages'
+  per-frame logic: item wheels, quick menu, save/load/settings pages, prompts) and OpenMenu
+  0x00470750. Unported callees go through `GameStateHooks.*`.
 * Main state 1 is the level (the old `kMain_Loading` name in SlyGameMenus.cpp is wrong).
   State data layouts shared by the shell files: `SlyGameStateData.h` (travel dialog, modal
   box = movie pages with subtitles from `MovieEntry`, movie state data).
@@ -384,3 +384,35 @@
   so the passes record calls but no draw-list views yet.
 * `SunAnimation.cpp`: level light snapshot/restore 0x0042A480/0x0042A740 and the sun turn of
   character state 7 0x0042A8B0 (`SunLightSettings` grew colour/intensity/flags).
+
+## agent2: level entry, players, dialog (pass 10)
+* `SlyGameMenus.cpp`: SlyGame::EnterMainState 0x0047C8A0 (now takes the entered state):
+  Havok level set-up, pending level -> `levelDef`/`levelWorld`, "Scripts/UI/<FrontEnd|InGame>.xml",
+  stereo from the level, local player blocks, file lists (animation/skeleton/skeleton map
+  files), streaming groups (shared packs unless LevelParams bit 26), the level game mode
+  (mechanic kind 1..4), track player, each block's character definition and power meter, the
+  front end's camera/entities, menu sounds, AR server. New hooks in `GameStateHooks.h`
+  (anim streaming 0x00341A78/0x003430F8/0x003451C0/0x00348B54/0x00349EAC/0x0034A8DC, spline
+  kinds 0x004A1244, track player 0x0031F6D8/0x0031FB90, water grid 0x00428F34, level pools
+  0x0042ADA0, suspend distance 0x00F64734 and AI switches 0x010DDAD4..).
+* `SlyGamePlayers.cpp`: SpawnPlayers 0x00486854 (companions of the tracked goal spawned as
+  paused entities "PlayerNN_Controllable"), ConfigureCompanion 0x004865EC, SwapToCompanion
+  0x00486FF4, UseGoalCharacters 0x00487670 (wired to `game::GameWorldUseAssociatedPlayer`),
+  SwitchPlayerCharacter 0x00484BE0 (wired to `game::GameWorldSwitchPlayerCharacter` with the
+  console's arguments), SetUpWindowSilhouettes 0x0046B9F8 (was "StartLevelEntities": the
+  `BorrowedEntities` records are the window silhouettes: geometry, material, camera, colours,
+  four hidden characters).
+* CharacterDef::linkedDefs (+0x58C) hold the stream group ids of the character packs, not
+  definitions; the shell casts them (`CharacterPackGroup`). The top byte of Entity::flags is
+  the player slot (placement bits 21-28).
+* `SlyGameDialog.cpp`: UpdateSpeakerDialog 0x0048A6B0, the freeze screen of sub state 8 (tracker
+  list or text element, amount count-up with "Game.MonetaryCollect.FreezeScreen.*", coins fly
+  to the coin counter). `DialogState` +0x9C/+0xA0 are HUD element pointers.
+* Tuning addresses: 0x010C8054 Audio.DefaultMenuSoundBank (objects every 0x4C:
+  0x010C80EC FreezeScreenMixState, 0x010C8138 crossfade, 0x010C8184 FreezeScreen.DelayTime,
+  0x010C81D0 CountDuration, 0x010C821C MovementDelayTime); 0x010BC128/0x010BC178/0x010BC1C8
+  Game.Player.Power.Max/Recharge/RechargeFast.
+* Spawner::SpawnOne 0x00452058 is still open: it reads many more spawner setting values
+  (spawn object name, scatter, speeds, angular velocities, LockToWorldY, setting names) than
+  `SpawnerSettings` models, and the spawner association hook (`g_saiAssociationHooks`) is not
+  connected, so the port's spawners never get real settings yet.

@@ -46,6 +46,17 @@
 #include "sly/gameplay/Minigame.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/levels/ai/AIController.h"
+#include "ape/setting/ApeSetting.h"
+#include "sly/anim/AnimStream.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/GameStateHooks.h"
+#include "sly/game/LevelFiles.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/gameplay/Lasers.h"
+#include "sly/levels/ARServer.h"
+#include "sly/levels/nav/NavGraph.h"
+#include "sly/LoadingScreen.h"
+#include "sly/game/SunAnimation.h"
 
 namespace sly {
 
@@ -410,14 +421,6 @@ void SlyGame::ThrowPlayer(uint32_t player, const ape::Vec3& target, bool drop)
         CharacterThrowTowards(character, target);
 }
 
-// TODO(0x00484BE0 SlyGame::SwitchPlayerCharacter): releases the block's
-// character, spawns one of definition `def` at the transform (or the
-// default spawn of its slot), moves the camera, HUD and gadgets over.
-void SlyGame::SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool a,
-                                    bool b, bool c, bool d)
-{
-    (void)player; (void)def; (void)transform; (void)a; (void)b; (void)c; (void)d;
-}
 
 // @func 0x00488118 SlyGame::SwitchPlayerCharacter(index)
 void SlyGame::SwitchPlayerCharacter(uint32_t player, uint32_t def, const ape::Matrix34* transform, bool a,
@@ -1661,6 +1664,222 @@ void SlyGame::LoadGui(int screens, bool devPaths)
     FitGuiRoots();
     ape::SetGuiPadFilter(GamePadFilter, this);
     ape::SetGuiFilter(GameGuiFilter, this);
+}
+
+} // namespace sly
+
+namespace sly {
+
+namespace {
+// The front end level ("FrontEnd").
+constexpr uint32_t kFrontEndLevel = 0xE4927E12u;
+// Streaming group type loaded at once when the level does not stream its
+// character packs (LevelParams::flags bit 26).
+constexpr uint32_t kGroupTypeShared = 0x0353CB09u;
+constexpr uint32_t kLevelFlag_StreamCharacters = 1u << 26;
+constexpr uint32_t kLevelFlag_TwoPlayers = 1u << 24;
+// Menu sounds of the default menu bank (+0x1285EC.., in order).
+constexpr uint32_t kMenuSounds[9] = {0xDAFE3EBAu, 0x1578F440u, 0x42C1FA96u, 0xB0EDA645u, 0xB106F474u,
+                                     0x42C0465Fu, 0xB3467ACCu, 0xB1683859u, 0x7AFCC9ADu};
+} // namespace
+
+// @func 0x0047C8A0 SlyGame::EnterMainState
+void SlyGame::EnterMainState(int state)
+{
+    if (state == 0) {
+        flags1C &= 0x3F;
+        pendingLevel = kFrontEndLevel;
+        if (requestedSubState == 0) {
+            LoadSettings(&settings);
+            levels::ARStartDiscovery();
+        }
+    } else if (state == 2 || state == 3) {
+        return;
+    }
+
+    PhysicsLevelInit();
+    for (entity::Entity*& paused : pausedEntities)
+        paused = nullptr;
+    if (ape::setting::g_settingManager)
+        ape::setting::g_settingManager->ResetRootNamedCount();
+    levels::ai::GetAIManager()->Init();
+    GetLaserManager()->LevelStarted();
+    LevelPoolsInit();
+    if (mainView) {
+        mainView->SetViewMatrix(ape::world::kWorldIdentity);
+        mainView->SetFov(55.0f);
+    }
+    AnimStreamingLevelInit();
+    if (!animStreamer)
+        animStreamer = CreateAnimStreamer();
+
+    // The level to load: the pending one.
+    pendingLevelHash = pendingLevel;
+    pendingLevel = 0;
+    ape::ApeLevelDef* level = ape::FindLevelDef(pendingLevelHash);
+    if (level) {
+        level->LoadLevelData();
+        levelWorld = new ape::ApeLevelWorld();
+        audio::SetAudioHeapSize(level->audioExtraBankMemKB);
+        VisitIncludedLevels(level);
+        levels::LoadNavGraph(*levels::GetNavManager(), level->path);
+    }
+    if ((stateFlags & 0x80) && state != 0 && pendingLevelHash != 0 && g_game && (g_game->stateFlags & 0x80))
+        g_game->subState = 1;
+
+    // The screens of the state ("Scripts/UI/FrontEnd.xml", "Scripts/UI/InGame.xml";
+    // the other states have no name).
+    const char* set = (state >= 0 && state < 2) ? kGuiScreenSets[state] : "";
+    const std::string path = ape::TempFormat("Scripts/UI/%s.xml", set);
+    guiScreens = LoadGuiFile(ape::TempFormat("UI_%s", set), path.c_str());
+    FitGuiRoots();
+    game::GetJobManager()->ReloadJobScripts();
+
+    if (level) {
+        levelDef = level;
+        levelWorld->CreateScene();
+        levelWorld->LoadLevel(*levelDef, mainView);
+        ape::FinishLevelScene(levelWorld->scene);
+        if (!levelDef->stereoEnable) {
+            agl::SetStereoSeparation(1.5f);
+        } else {
+            // NOTE: the options block keeps the level's stereo distortion
+            // as a 0..1 slider value.
+            settings.screenScale = (levelDef->stereoDistortion - 0.01f) / 0.09f;
+            agl::SetStereoParams(levelDef->stereoDepthOfScreen, levelDef->stereoDistortion);
+        }
+    }
+    if (levelParams) {
+        SetEntitySuspendDistance(levelParams->float15A8);
+        const uint32_t flags = levelParams->flags;
+        SetLevelAiSwitches((flags >> 31) & 1, (flags >> 30) & 1, (flags >> 29) & 1, (flags >> 28) & 1);
+    }
+    localPlayerCount = (levelParams && (levelParams->flags & kLevelFlag_TwoPlayers)) ? 2 : 1;
+    for (uint32_t i = 0; i < localPlayerCount; ++i) {
+        players[i].index = 0;
+        players[i].field_02 = static_cast<uint8_t>(i);
+        players[i].padIndex = static_cast<uint8_t>(i);
+    }
+
+    ClassifySplineInstances();
+    game::GetJobManager()->OnLevelLoaded();
+    if (animStreamer)
+        AnimStreamerLevelStart();
+    AnimClipsLevelStart();
+    LevelFileLists& files = GetLevelFileLists();
+    for (uint32_t i = 0; i < files.animFiles.Count(); ++i)
+        AnimLoadFile(files.animFiles[i], files.animIds[i]);
+    for (uint32_t i = 0; i < files.skeletonFiles.Count(); ++i)
+        AnimLoadSkeletonFile(files.skeletonFiles[i], files.skeletonIds[i]);
+    for (uint32_t i = 0; i < files.skelMapFiles.Count(); ++i)
+        anim::LoadSkeletonMapFile(files.skelMapFiles[i], files.skelMapIds[i]);
+    animStreamBytes = AnimStreamerBytesQueued(animStreamer);
+    animStreamField118 = AnimStreamerField118(animStreamer);
+    g_spawnManager->LinkGroups();
+    levels::ai::GetAIManager()->OnLevelLoaded();
+    game::GetFxManager()->ClearShakes();
+    game::CreateStreamGroupsFromLevel(levelDef);
+    if (!levelParams || !(levelParams->flags & kLevelFlag_StreamCharacters)) {
+        game::LoadStreamGroupsOfType(kGroupTypeShared, 0);
+        audio::ResolveSoundNames();
+    }
+    {
+        game::JobManager* jobs = game::GetJobManager();
+        const uint32_t jobValue = game::RunningLevelJobValue();
+        game::LoadStreamGroupNow(jobValue);
+        if (jobs->currentJob && game::RunningLevelJobValue() != jobs->currentJob->field_32C)
+            game::StartStreamGroup(jobs->currentJob->field_32C);
+    }
+    game::ReleaseFxOcclusionRecords();
+
+    if (level && state != 0) {
+        if (levelParams) {
+            // The level's game mode.
+            gameplay::Minigame* mode = nullptr;
+            bool replace = true;
+            switch (levelParams->field_1544) {
+            case LevelParams::kMechanic_Hideout:
+                mode = CreateLevelMode1(*this, levelParams);
+                break;
+            case LevelParams::kMechanic_2:
+                mode = CreateLevelMode2(*this);
+                break;
+            case LevelParams::kMechanic_SystemCracker:
+                mode = CreateLevelMode3(*this, levelParams);
+                break;
+            case LevelParams::kMechanic_AlterEgo:
+                mode = CreateLevelMode4(*this, levelParams);
+                break;
+            default:
+                replace = false;
+                break;
+            }
+            if (replace) {
+                if (minigame) {
+                    minigame->Stop();
+                    delete minigame;
+                }
+                minigame = mode;
+            }
+            // The track player.
+            if (levelParams->field_18) {
+                if (trackPlayer) {
+                    TrackPlayerDestroy(trackPlayer);
+                    trackPlayer = nullptr;
+                }
+                trackPlayer = CreateTrackPlayer(levelParams);
+                if (trackPlayer)
+                    TrackPlayerStart(trackPlayer);
+            }
+        }
+        // Each player block's character: the level's player record, else
+        // "Game.PlayerControllableName".
+        const size_t records = (levelParams && !levelParams->players.empty()) ? levelParams->players.size() : 1;
+        for (size_t i = 0; i < records && i < kMaxPlayers; ++i) {
+            const char* name = g_gamePlayerControllableName.Get();
+            if (levelParams && i < levelParams->players.size() && levelParams->players[i].defName[0] != '\0')
+                name = levelParams->players[i].defName;
+            GamePlayer& player = players[i];
+            player.meterMax = g_gamePlayerPowerMax.Get();
+            player.meter = player.meterMax;
+            player.meterRate = g_gamePlayerPowerRecharge.Get();
+            player.flags |= GamePlayer::kFlag_MeterHold;
+            player.characterDef = ape::HashNameNoCase(name);
+        }
+    }
+
+    if (state == 0) {
+        // The front end's camera and entities.
+        camera = CreateDefaultGameCamera(mainView);
+        if (camera)
+            camera->SetRenderEnabled(true);
+        entity::SpawnLevelEntities();
+        g_spawnManager->Update(0.0f);
+        GetLaserManager()->StartLevel();
+        levels::ai::GetAIManager()->ResolveJumpLinks();
+        SetUpWindowSilhouettes();
+    }
+    hud::BuildHudElements();
+    if (state == 0)
+        hud::StartLifetimeScripts();
+    PhysicsMemoryGarbageCollect();
+    SetEngineUpdateMasks(0xFF);
+
+    audio::SoundName** sounds[9] = {&menuOpenSound, &pauseSound, &resumeSound, &field_1285F8, &menuPageSound,
+                                    &field_128600, &toggleSound, &sliderSound, &sliderStopSound};
+    for (int i = 0; i < 9; ++i)
+        *sounds[i] = audio::CreateSoundName(kMenuSounds[i], g_audioDefaultMenuSoundBank.Get());
+
+    if (GetState(0) == 0)
+        LoadingScreenStop();
+    SaveSunLight();
+    WaterLevelInit();
+    // The AR debug server when the option asks for one and no client was
+    // found yet. NOTE: the option is bit 24 of the options' flag word.
+    if ((settings.flags & 0x01000000u) && levels::ARDiscoveredHost() == 0 && !arServer)
+        arServer = new levels::ARServer();
+    if (arServer)
+        levels::ARResetQueue();
 }
 
 } // namespace sly
