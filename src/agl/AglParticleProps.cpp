@@ -320,6 +320,11 @@ int LoadEmitterRecordChunk(ape::iff::IffReader* reader, void* arg)
     return 1;
 }
 
+namespace {
+// Emitter shapes of the velocity chunk.
+enum VelocityShape : uint8_t { kShape_Sphere = 0, kShape_Box = 1 };
+} // namespace
+
 // @func 0x00528948 LoadVelocityChunk
 // Shape 0 emits from a sphere (radius = size x), shape 1 from a box (half
 // the size). The direction cone is given in degrees as offset and spread
@@ -340,18 +345,19 @@ int LoadVelocityChunk(ape::iff::IffReader* reader, void* arg)
     reader->ReadFloat(&offsetZ);
     reader->ReadFloat(&spreadZ);
     reader->ReadVec3(size);
-    if (shape > AglVelocityProperty::kShape_Box)
+    if (shape > kShape_Box)
         return 0;
 
-    auto* velocity = new AglVelocityProperty();
-    velocity->shape = AglVelocityProperty::Shape(shape);
-    velocity->fromSurface = (flags & 1) != 0;
-    if (shape == AglVelocityProperty::kShape_Sphere) {
-        velocity->radius = size[0];
-    } else {
-        for (int i = 0; i < 3; ++i)
-            velocity->halfExtents[i] = size[i] * 0.5f;
-    }
+    // Flag bit 0 emits from the shape's surface.
+    const bool surface = (flags & 1) != 0;
+    AglVelocityProperty* velocity;
+    if (shape == kShape_Sphere)
+        velocity = surface ? static_cast<AglVelocityProperty*>(new AglSphereSurfaceVelocity())
+                           : new AglSphereVolumeVelocity();
+    else
+        velocity = surface ? static_cast<AglVelocityProperty*>(new AglBoxSurfaceVelocity())
+                           : new AglBoxVolumeVelocity();
+    velocity->SetSize(size);
     auto* props = static_cast<AglEmitProperties*>(arg);
     InstallProperty(props->velocity, velocity);
     velocity->speed = speed;

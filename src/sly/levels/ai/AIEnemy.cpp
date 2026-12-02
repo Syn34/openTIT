@@ -1015,6 +1015,7 @@ float FacingErrorDegrees(const AIController& controller)
 
 // Root motion of the character scaled per axis by `scale`, with `weight`
 // of its rotation kept.
+// @func 0x00734E20 DampRootMotion
 void DampRootMotion(Entity* character, const ape::Vec3& scale, float weight)
 {
     character->rootMotionScale = scale;

@@ -9,7 +9,14 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "sly/entity/Entity.h"
+#include "sly/game/SlyGame.h"
+#include "sly/tuning/HudTuning.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace sly {
@@ -351,6 +358,62 @@ void HudType8000::Refresh()
     if ((stateWord & kF_LeaveB) && !*Hud().hideList.Find(RegisteredName()))
         Hud().hideList.Add(RegisteredName(), this);
     HideParts();
+}
+
+// @func 0x00381ED0 HudType8000::PlaceBlip
+void HudType8000::PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+                            const ape::Matrix34& toRadar, bool project) const
+{
+    // NOTE: the turn axis is the console global 0x01164B70 (filled at start
+    // up), taken to be +Z as elsewhere.
+    static const ape::Vec3 kTurnAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+    if (!background)
+        return;
+
+    float cosine = ape::Vec3Dot(camera.zAxis, blip.zAxis);
+    cosine = cosine > 1.0f ? 1.0f : (cosine < -1.0f ? -1.0f : cosine);
+    const float side = -ape::Vec3Dot(camera.xAxis, blip.zAxis);
+    float angle = ape::SafeACos(cosine);
+    if (side > 0.0f)
+        angle = -angle;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(angle, turn, kTurnAxis);
+
+    ape::Matrix34 frame = background->GetWorld();
+    // NOTE: the player is the first of the game's character slots (+0x1280F0).
+    const entity::Entity* player = g_game ? g_game->pausedEntities[0] : nullptr;
+    if (project && player) {
+        const HudObjectDef::RadarDef& info = def->radar;
+        const ape::Vec3& from = player->transform.translation;
+        const float dx = blip.translation.x - from.x;
+        const float dz = blip.translation.z - from.z;
+        float px = toRadar.xAxis.x * dx + toRadar.zAxis.x * dz;
+        float py = toRadar.xAxis.y * dx + toRadar.zAxis.y * dz;
+        float pz = toRadar.xAxis.z * dx + toRadar.zAxis.z * dz;
+        // Inside the world radius the blip scales with distance; beyond it
+        // the offset is normalised so the blip rides the rim.
+        float scale = info.field_C4;
+        if (std::sqrt(dx * dx + dz * dz) > scale)
+            scale = std::sqrt(px * px + py * py + pz * pz);
+        px /= scale;
+        pz /= scale;
+        frame.translation.x -= info.field_C0 * px;
+        frame.translation.y += info.field_C0 * pz;
+
+        const float yMin = g_radarAlphaWorldYMin, yMax = g_radarAlphaWorldYMax;
+        float height = std::fabs(blip.translation.y - from.y);
+        height = height > yMax ? yMax : (height < yMin ? yMin : height);
+        const float aMin = g_radarAlphaMin, aMax = g_radarAlphaMax;
+        if (alpha)
+            *alpha = (yMax - height) / (yMax - yMin) * (aMax - aMin) + aMin;
+    }
+    ape::Matrix34PreMultiply(frame, turn);
+    blip.xAxis = frame.xAxis;
+    blip.yAxis = frame.yAxis;
+    blip.zAxis = frame.zAxis;
+    blip.translation.x = frame.translation.x;
+    blip.translation.y = frame.translation.y;
+    blip.translation.z = frame.translation.z;
 }
 
 } // namespace hud

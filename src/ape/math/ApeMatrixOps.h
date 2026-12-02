@@ -59,6 +59,11 @@ bool Matrix34HasScale(float tolerance, const Matrix34& m);
 // Element-wise comparison (strictly closer than 'tolerance').
 bool Matrix34Equal(float tolerance, const Matrix34& a, const Matrix34& b);
 bool Matrix34RotationEqual(float tolerance, const Matrix34& a, const Matrix34& b);
+// Inverts a rotation + translation transform in place (the rotation is
+// transposed).
+void Matrix34InvertRigid(Matrix34& m);
+// True when the xyz lanes of every row are bit for bit the same.
+bool Matrix34Identical(const Matrix34& a, const Matrix34& b);
 // Splits m into a matrix with unit axes (same translation) and the axis scales.
 void Matrix34Decompose(const Matrix34& m, Matrix34& rotation, Vec3& scale);
 

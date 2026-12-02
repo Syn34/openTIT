@@ -83,35 +83,49 @@ public:
     // In-order traversal. Next() returns ItemType() once the walk is over.
     ItemType First()
     {
-        m_depth = 0;
-        m_current = m_tree.Root();
-        DescendLeft();
+        Rewind();
         return Current();
     }
     ItemType Next()
     {
+        Advance();
+        return Current();
+    }
+    // The same walk without the item lookups (the cursor helpers the console
+    // keeps out of line for the script library's map, used by ForEach).
+    // @func 0x007879A8 AVLMap<K,I>::Rewind
+    void Rewind()
+    {
+        m_depth = 0;
+        m_current = m_tree.Root();
+        DescendLeft();
+    }
+    // @func 0x00787A64 AVLMap<K,I>::Advance
+    void Advance()
+    {
         Node* node = m_current;
         if (!node)
-            return ItemType();
+            return;
         if (node->right) {
             Push(node);
             m_current = node->right;
             DescendLeft();
-            return Current();
+            return;
         }
         // Climb until we arrive from a left child.
         while (m_depth > 0) {
             Node* parent = m_stack[--m_depth];
             if (parent->left == node) {
                 m_current = parent;
-                return Current();
+                return;
             }
             node = parent;
         }
         m_current = nullptr;
-        return ItemType();
     }
+    // @func 0x00787A2C AVLMap<K,I>::AtEnd
     bool AtEnd() const { return m_current == nullptr; }
+    // @func 0x00787A48 AVLMap<K,I>::Current
     ItemType Current() const { return m_current ? m_current->item : ItemType(); }
     KeyType CurrentKey() const { return m_current ? m_current->key : KeyType(); }
 
@@ -120,8 +134,8 @@ public:
     template <class Fn>
     void ForEach(Fn&& fn)
     {
-        for (First(); !AtEnd(); Next())
-            fn(m_current->item);
+        for (Rewind(); !AtEnd(); Advance())
+            fn(Current());
     }
 
 private:

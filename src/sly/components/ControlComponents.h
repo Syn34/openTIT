@@ -4,6 +4,8 @@
 // machine.
 #pragma once
 
+namespace ape::world { class ApeSplineInstance; }
+
 #include "sly/components/Components.h"
 #include "sly/gameplay/StateMachine.h"
 
@@ -38,9 +40,12 @@ public:
     explicit ControlPlayerComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlPlayerComponent() override;
-    // TODO(0x0027C478 ControlPlayerComponent::Update): reads the pad sticks
-    // and turns them into camera space (vector code with bad instruction
-    // data in the disassembly).
+    // Slot 6: unless a time source has taken over the game clock, reads
+    // the pad's left stick (also turned into a ground-plane direction seen
+    // from the main view's camera) and the action buttons the player may
+    // use; then the base update for the actions pressed from outside
+    // (0x0027C478).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
     // Lets the player use every action again, or none (0x0027C8C8).
     void EnableAllActions(bool enable);
@@ -71,7 +76,11 @@ public:
     explicit ControlVehicleComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlVehicleComponent() override;
-    // TODO(0x0027E508 ControlVehicleComponent::Update)
+    // Slot 6: the input cleared, then (unless a time source has taken over
+    // the game clock) the pad's left stick, mapped from the square onto the
+    // circle and turned into a ground-plane direction seen from the main
+    // view's camera, and the vehicle actions (0x0027E508).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
 
     uint32_t pad = 0;                // 0x50
@@ -84,7 +93,9 @@ public:
     explicit ControlRadarComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlRadarComponent() override;
-    // TODO(0x0027FCB8 ControlRadarComponent::Update)
+    // Slot 6: like the vehicle controller, with the radar action only
+    // (0x0027FCB8).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
 
     uint32_t pad = 0;                // 0x50
@@ -111,11 +122,27 @@ public:
     };
     Machine machine;                 // 0x50
 
+    // State data of layer 0 while following a spline (state 2 of the A and
+    // B controllers), filled by whoever starts the state. NOTE: the console
+    // keeps 32-bit fields (spline +0x00, parameter +0x04, magnitude +0x08,
+    // direction +0x0C).
+    struct SplineFollowState {
+        ape::world::ApeSplineInstance* spline;
+        float param;
+        float magnitude;        // input magnitude while following
+        int32_t direction;      // < 0: towards the spline's start
+    };
+
 protected:
     // The state a message is about: the new state of an enter message of
     // layer 0, else layer 0's current state. Update messages clear the input
     // first; they stop when the owner has no health left.
     int MessageState(const Message& message, bool* ownerDead);
+    // The spline-follow state's update (both controllers carry their own
+    // copy): the input points along the ground towards the point the owner
+    // reaches on the spline this frame at its speed; at the spline's end the
+    // state goes back to 0 (false).
+    bool FollowSpline(const Message& message);
 };
 
 // Type 8 (vtable 0x00B1C258, state machine 0x00B1C2A8, 0x70 bytes; two
@@ -129,10 +156,11 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027DEA8 / 0x0027DB68 / 0x0027D6E8 / 0x0027D340): the handlers
-    // of states 1-4 (scripted movement, vector code).
+    // TODO(0x0027DEA8 / 0x0027D6E8 / 0x0027D340): the handlers of states
+    // 1, 3 and 4 (scripted movement, vector code).
     bool State1(const Message& message) { (void)message; return true; }
-    bool State2(const Message& message) { (void)message; return true; }
+    // Follows the spline of the state data at the owner's speed (0x0027DB68).
+    bool State2(const Message& message);
     bool State3(const Message& message) { (void)message; return true; }
     bool State4(const Message& message) { (void)message; return true; }
 };
@@ -148,9 +176,10 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027F630 / 0x0027F2C0 / 0x0027EE70): the handlers of states 1-3.
+    // TODO(0x0027F630 / 0x0027EE70): the handlers of states 1 and 3.
     bool State1(const Message& message) { (void)message; return true; }
-    bool State2(const Message& message) { (void)message; return true; }
+    // Follows a spline like the A controller's state 2 (0x0027F2C0).
+    bool State2(const Message& message);
     bool State3(const Message& message) { (void)message; return true; }
 };
 

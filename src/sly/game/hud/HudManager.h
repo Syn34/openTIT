@@ -69,9 +69,13 @@ struct HudTimedLines {
 // Definition of an element (shared by its instances). Built by the
 // definition loader (LoadHudDefinitions); the arrays it points to are owned
 // and freed with it.
+// NOTE: the console has one class per definition kind (HudElementDef and
+// the others below, base vtable 0x00B1F668) whose members overlay each
+// other from +0x94; here the base keeps every kind's members and the kinds
+// only add the destructor that frees what they own.
 struct HudObjectDef {
     HudObjectDef() = default;
-    ~HudObjectDef();
+    virtual ~HudObjectDef();
     HudObjectDef(const HudObjectDef&) = delete;
     HudObjectDef& operator=(const HudObjectDef&) = delete;
 
@@ -312,6 +316,57 @@ struct HudObjectDef {
         float holdTime = 0.0f;       // +0x124 NOTE: kept like the meter's; unused by the POW meter
         float drainTime = 0.0f;      // +0x128
     } pow;
+};
+
+// The definition kinds (console vtables in the comments). Each destructor
+// frees the arrays its kind owns.
+struct HudElementDef : HudObjectDef {          // 0x00B1F6A0 "HudSimple": text fields
+    ~HudElementDef() override;
+};
+struct HudPromptDef final : HudElementDef {    // 0x00B1FA38 "HudPrompt"
+    ~HudPromptDef() override;
+};
+struct HudSubtitleDef final : HudElementDef {  // 0x00B1F978 timed lines
+    ~HudSubtitleDef() override;
+};
+struct HudScreenDef final : HudObjectDef {     // 0x00B1F70C text fields
+    ~HudScreenDef() override;
+};
+struct HudTrackerDef final : HudObjectDef {    // 0x00B1F828 tracker fields
+    ~HudTrackerDef() override;
+};
+struct HudMenuDef final : HudObjectDef {       // 0x00B1F860 "HudMenu": pages and their fields
+    ~HudMenuDef() override;
+};
+struct HudWheelDef final : HudObjectDef {      // 0x00B1F898 "HudWheel": pages and fields
+    ~HudWheelDef() override;
+};
+struct HudType800Def final : HudObjectDef {    // 0x00B1F8D0 row locators and fields
+    ~HudType800Def() override;
+};
+struct HudType1000Def final : HudObjectDef {   // 0x00B1F908 row locators and fields
+    ~HudType1000Def() override;
+};
+struct HudJobListDef final : HudObjectDef {    // 0x00B1F940 row locators and fields
+    ~HudJobListDef() override;
+};
+struct HudMapDef final : HudObjectDef {        // 0x00B1F9F8 "HudMap": fields
+    ~HudMapDef() override;
+};
+struct HudMeterDef final : HudObjectDef {      // 0x00B1F748
+    ~HudMeterDef() override;
+};
+struct HudPowMeterDef final : HudObjectDef {   // 0x00B1F780
+    ~HudPowMeterDef() override;
+};
+struct HudPopupDef final : HudObjectDef {      // 0x00B1F7B8
+    ~HudPopupDef() override;
+};
+struct HudType40Def final : HudObjectDef {     // 0x00B1F7F0
+    ~HudType40Def() override;
+};
+struct HudRadarDef final : HudObjectDef {      // 0x00B1F9B8 "HudRadar"
+    ~HudRadarDef() override;
 };
 
 // Anim script states of the element states (0x00F64F88): "NONE", "Intro",
