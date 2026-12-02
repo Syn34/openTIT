@@ -2,6 +2,8 @@
 #include "sly/components/WeaponComponent.h"
 
 #include "sly/components/ComponentHooks.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/EntityDef.h"
 
@@ -12,6 +14,7 @@
 #include "ape/math/ApeMath.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <cmath>
 
@@ -21,6 +24,8 @@ namespace components {
 namespace {
 
 constexpr uint32_t kProjectileDefFlag = 0x2000u;
+const ape::Matrix34 kIdentity{
+    {1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
 constexpr uint32_t kAttachableDefFlag = 0x80u;
 constexpr uint32_t kGadgetLibrary = 0x7719A548u;
 // Level states of the first point's script.
@@ -33,6 +38,40 @@ bool DrawnThisFrame(const ape::world::ApeObj* object)
     if (type < ape::world::kObjType_FirstInstance || type >= ape::world::kObjType_EndRenderable)
         return true;
     return static_cast<const ape::world::ApeRenderObj*>(object)->IsDrawnThisFrame();
+}
+
+// Rotation (x, y, z, w) of XYZ Euler angles in radians.
+ape::Quat QuatFromEuler(const ape::Vec3& angles)
+{
+    const float cx = ape::FastCos(angles.x * 0.5f), sx = ape::FastSin(angles.x * 0.5f);
+    const float cy = ape::FastCos(angles.y * 0.5f), sy = ape::FastSin(angles.y * 0.5f);
+    const float cz = ape::FastCos(angles.z * 0.5f), sz = ape::FastSin(angles.z * 0.5f);
+    ape::Quat q;
+    q.x = sy * sz * cx + cy * cz * sx;
+    q.y = cz * sy * cx + cy * sz * sx;
+    q.z = cy * sz * cx - cz * sy * sx;
+    q.w = cy * cz * cx - sy * sz * sx;
+    return q;
+}
+
+// Turns `frame` about the world up axis so that its y axis is up and its
+// z axis points the same way on the ground plane (the y axis stands in for
+// a z axis that is nearly vertical).
+void KeepUpright(ape::Matrix34& frame)
+{
+    const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Vec3 forward = frame.zAxis;
+    if (std::fabs(ape::Vec3Dot(forward, up)) > 0.99f)
+        forward = frame.yAxis;
+    ape::Vec3 x;
+    ape::Vec3Cross(x, up, forward);
+    ape::Vec3Normalize(x);
+    ape::Vec3 z;
+    ape::Vec3Cross(z, x, up);
+    ape::Vec3Normalize(z);
+    frame.xAxis = {x.x, x.y, x.z, 0.0f};
+    frame.yAxis = up;
+    frame.zAxis = {z.x, z.y, z.z, 0.0f};
 }
 
 ape::ApeAnimScript* FindDefaultScript(uint32_t name)
@@ -359,8 +398,13 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
     bool aimReady = false;
     PlayPointScript(aim, aimReady, point, weapon.scriptA, weapon.object, at);
     PlayPointScript(aim, aimReady, point, weapon.scriptB, weapon.object, at);
-    ape::Matrix34 muzzle{};
-    SkinWeaponMuzzle(this, muzzle, point);
+    Shot shot;
+    shot.frame = kIdentity;
+    shot.aim = &aim;
+    shot.aimReady = aimReady;
+    MuzzleFrame(shot, point, nullptr);
+    aimReady = shot.aimReady;
+    const ape::Matrix34 muzzle = shot.frame;
     const ape::Vec3 direction = muzzle.zAxis;
     const int32_t spread = setup.value8C;
 
@@ -427,11 +471,109 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
         shotCallback(owner);
 }
 
-// TODO(0x002947F8 WeaponComponent::AttachedTransform): undecodable vector
-// code; the owner's frame stands in.
+// @func 0x00250F40 WeaponComponent::MuzzleFrame
+void WeaponComponent::MuzzleFrame(Shot& shot, uint32_t point, const ape::Vec3* origin) const
+{
+    const Weapon& weapon = weapons[point];
+    const WeaponFirePoint& setup = points[point];
+
+    // Where the point fires from.
+    ape::Matrix34 source;
+    if (setup.flag31) {
+        // Along the aim frame (worked out here unless a script did).
+        if (!shot.aimReady) {
+            AimFrame(*shot.aim, point, nullptr);
+            shot.aimReady = true;
+        }
+        source = *shot.aim;
+    } else if (weapon.object) {
+        source = weapon.object->GetWorld();
+    } else if (weapon.bone != -1) {
+        source = owner->BoneTransform(weapon.bone, true, true);
+    } else if (weapon.attachPoint) {
+        source = AttachPointTransform(weapon.attachPoint);
+    } else if (ownerObject) {
+        source = ownerObject->GetWorld();
+    } else {
+        source = owner->transform;
+    }
+    if (setup.flattenMatrix)
+        KeepUpright(source);
+    if (origin)
+        source.translation = {origin->x, origin->y, origin->z, source.translation.pad};
+
+    // The point's own rotation, blended towards the second one as the owner
+    // speeds up to value30.
+    ape::Vec3 angles = setup.rot10;
+    if (setup.value30 > 0.0f) {
+        const float t = ape::Clamp(ape::Vec3Length(owner->GetVelocity()) / setup.value30, 0.0f, 1.0f);
+        angles = {(1.0f - t) * angles.x + t * setup.rot20.x, (1.0f - t) * angles.y + t * setup.rot20.y,
+                  (1.0f - t) * angles.z + t * setup.rot20.z, 0.0f};
+    }
+    ape::Matrix34 local;
+    ape::Matrix34FromQuat(local, QuatFromEuler(angles), setup.offset);
+    ape::world::Matrix34Mul(shot.frame, local, source);
+
+    // Random scatter within +-scatterRange about each axis.
+    if (ape::Vec3LengthSq(scatterRange) != 0.0f) {
+        ape::Vec3 scatter;
+        scatter.x = ape::RandomRange(-scatterRange.x, scatterRange.x, ape::g_gameRandom);
+        scatter.y = ape::RandomRange(-scatterRange.y, scatterRange.y, ape::g_gameRandom);
+        scatter.z = ape::RandomRange(-scatterRange.z, scatterRange.z, ape::g_gameRandom);
+        scatter.pad = 0.0f;
+        ape::Matrix34 turn;
+        ape::Matrix34FromQuat(turn, QuatFromEuler(scatter), {0.0f, 0.0f, 0.0f, 0.0f});
+        ape::Matrix34PreMultiply(shot.frame, turn);
+    }
+
+    // Launch speed: the weapon's override, the point's, else the projectile's.
+    shot.speed = 0.0f;
+    float speed = weapon.speedOverride > 0.0f ? weapon.speedOverride : setup.speedOverride;
+    if (speed >= 0.0f)
+        shot.speed = speed;
+    else if (weapon.projectile)
+        shot.speed = static_cast<const entity::PhysicalEntityDef*>(weapon.projectile)->field_DC;
+    ape::Matrix34NormalizeAxes(shot.frame);
+}
+
+// @func 0x002947F8 WeaponComponent::AttachedTransform
 ape::Matrix34 WeaponComponent::AttachedTransform() const
 {
-    return owner ? owner->transform : ape::Matrix34{};
+    // Up to 40 m along the active point's muzzle.
+    constexpr float kSightRange = 40.0f;
+    constexpr int kMaxHits = 4;
+    ape::Matrix34 aim{};
+    Shot shot;
+    shot.frame = kIdentity;
+    shot.aim = &aim;
+    MuzzleFrame(shot, nextWeapon, nullptr);
+    const ape::Vec3 start = shot.frame.translation;
+    const ape::Vec3 end{start.x + kSightRange * shot.frame.zAxis.x, start.y + kSightRange * shot.frame.zAxis.y,
+                        start.z + kSightRange * shot.frame.zAxis.z, 0.0f};
+
+    // The first hit that is not the owner, skipping the non-blocking
+    // collision layers (5, 6 and 16 on).
+    // NOTE: the console takes the hits in the all-hits collector's order.
+    physics::RayHit hits[kMaxHits];
+    const int count = physics::CastRayAll(start, end, hits, kMaxHits);
+    float fraction = -1.0f;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t layer = hits[i].collisionLayer;
+        if (layer >= 16 || layer == 5 || layer == 6)
+            continue;
+        if (hits[i].entity && hits[i].entity == owner)
+            continue;
+        fraction = hits[i].fraction;
+        break;
+    }
+
+    ape::Matrix34 out = kIdentity;
+    if (fraction > 0.0f)
+        out.translation = {start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction,
+                           start.z + (end.z - start.z) * fraction, 0.0f};
+    else
+        out.translation = end;
+    return out;
 }
 
 } // namespace components

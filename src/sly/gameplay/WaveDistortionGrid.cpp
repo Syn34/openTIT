@@ -120,10 +120,8 @@ FrameBufferPair* CreateCallBuffers()
     return pair;
 }
 
-// TODO(0x00512940 / 0x00536D4C): the frame copy texture (the colour target
-// transferred into a texture once per bucket draw). Not ported; the grid is
-// drawn without a texture until it is.
-const agl::AglTextureImage* FrameCopyImage() { return nullptr; }
+// The frame copy texture (the colour target copied once per bucket draw).
+const agl::AglTextureImage* FrameCopyImage() { return agl::FrameCopyImage(); }
 
 // Where a ripple centred on `entity` lies on the grid: the entity seen from
 // the camera, projected onto the grid's plane (the screen centre when there

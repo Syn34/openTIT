@@ -88,6 +88,8 @@ public:
     float LayerDuration(uint32_t anim) const;                // 0x00276B40
     void SetLayerSpeed(float speed, uint32_t anim);          // 0x00276E4C
     bool IsDone(uint32_t anim, bool countLoops) const;       // 0x0029879C
+    // Name hash of the clip held by the layer slot of `anim` (0 when none).
+    uint32_t SlotClipName(uint32_t anim) const;
     bool IsSecondaryDone(uint32_t anim, bool countLoops) const; // 0x00298808
     void ResetLoops(uint32_t anim);                          // 0x002988EC
     float Progress(uint32_t anim) const;                     // 0x00298948 time / length

@@ -131,6 +131,7 @@ RigidBodyMaterial RigidBodyGetMaterial(void* body)
         material.restitution = b->Restitution();
         material.linearDamping = b->LinearDamping();
         material.angularDamping = b->AngularDamping();
+        material.gravityFactor = b->GravityFactor();
     }
     return material;
 }
@@ -766,6 +767,31 @@ void* BentleyDefCreateBody(const char* bodyName, float friction, float restituti
         body->SetRestitution(restitution);
     body->SetFilterInfo(kBentleyFilterInfo);
     return body;
+}
+
+void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, float friction, float gravityFactor,
+                                 float linearDamping, float angularDamping)
+{
+    constexpr uint32_t kRemoteFilterInfo = 6;
+    constexpr uint8_t kRemoteQuality = 6;   // NOTE: Havok quality type, meaning not checked
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeSphere(radius);
+    info.motionType = physics::MotionType::Dynamic;
+    info.mass = mass;
+    info.restitution = restitution;
+    info.friction = friction;
+    info.gravityFactor = gravityFactor;
+    info.linearDamping = linearDamping;
+    info.angularDamping = angularDamping;
+    info.filterInfo = kRemoteFilterInfo;
+    info.qualityType = kRemoteQuality;
+    return new physics::Body(info);
+}
+
+float RigidBodySphereRadius(void* body)
+{
+    const physics::Body* b = ToBody(body);
+    return b && b->GetShape().kind == physics::ShapeKind::Sphere ? b->GetShape().radius : 0.0f;
 }
 
 void RigidBodySetMass(void* body, float mass)

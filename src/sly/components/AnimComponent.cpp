@@ -723,6 +723,13 @@ void AnimComponent::StopSecondary(uint32_t anim)
         layer->StopSecondary();
 }
 
+// Inline on the console (FindSlot and the clip's name hash).
+uint32_t AnimComponent::SlotClipName(uint32_t anim) const
+{
+    const LayerSlot* slot = FindSlot(anim);
+    return slot && slot->clip ? slot->clip->nameHash : 0;
+}
+
 // @func 0x0029879C AnimComponent::IsDone
 bool AnimComponent::IsDone(uint32_t anim, bool countLoops) const
 {

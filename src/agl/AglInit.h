@@ -48,6 +48,9 @@ struct AglTextureImage;
 class AglTexture;
 void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo);
 AglTexture* GetDisplayTexture(bool stereo);
+// Copies the colour target into the display image of the current output
+// mode and returns that image (null without display images).
+const AglTextureImage* CopyFrameToDisplayImage();
 
 // Double buffered particle quad geometry (0x280-byte console object at
 // 0x010DDBBC): vertices of 24 bytes (position, colour, texture coordinate)
