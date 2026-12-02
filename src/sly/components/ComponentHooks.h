@@ -194,6 +194,9 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
 void EntityTypeBit2MarkFloating(entity::Entity* entity);
 
 // -- character physics component (type 0, vtable 0x00B1BF48, not ported) ---------------
+// The character's rigid body (hkpCharacterRigidBody::getRigidBody 0x009D19C8
+// on +0x20), null without one.
+void* PhysicsComponentBody(entity::EntityComponent* physics);
 // Collision filter word of the character's body (+0x1AC).
 uint32_t PhysicsComponentFilterInfo(entity::EntityComponent* physics);
 // Position of the character's body (+0x1E0).

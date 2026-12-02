@@ -176,6 +176,7 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj*) {}
 void EntityTypeBit2MarkFloating(entity::Entity*) {}
 
 // TODO(0x00261878.. physics component, type 0): not ported.
+void* PhysicsComponentBody(entity::EntityComponent*) { return nullptr; }
 uint32_t PhysicsComponentFilterInfo(entity::EntityComponent*) { return 0; }
 ape::Vec3 PhysicsComponentPosition(entity::EntityComponent* physics)
 {

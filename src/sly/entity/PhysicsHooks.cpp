@@ -744,6 +744,38 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
     return new physics::Body(info);
 }
 
+void* CreateSpherePhantom(float radius, uint32_t filterInfo)
+{
+    auto* phantom = new physics::Phantom(physics::Shape::MakeSphere(radius), physics::IdentityFrame());
+    phantom->SetFilterInfo(filterInfo);
+    return phantom;
+}
+
+void* CreateBoxPhantom(const ape::Aabb& box, uint32_t filterInfo)
+{
+    auto* phantom = new physics::Phantom(box);
+    phantom->SetFilterInfo(filterInfo);
+    return phantom;
+}
+
+void PhantomAddToWorld(void* phantom)
+{
+    if (phantom)
+        physics::EnsureWorld().Add(static_cast<physics::WorldObject*>(phantom));
+}
+
+void PhantomRemoveFromWorld(void* phantom)
+{
+    auto* object = static_cast<physics::WorldObject*>(phantom);
+    if (object && object->GetWorld())
+        object->GetWorld()->Remove(object);
+}
+
+bool PhantomInWorld(void* phantom)
+{
+    return phantom && static_cast<physics::WorldObject*>(phantom)->InWorld();
+}
+
 float RigidBodySphereRadius(void* body)
 {
     const physics::Body* b = ToBody(body);
