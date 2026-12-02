@@ -3,6 +3,11 @@
 #include "sly/game/SlyGame.h"
 
 #include "agl/AglDisplay.h"
+#include <algorithm>
+#include "agl/AglTypes.h"
+#include "agl/AglTexture.h"
+#include "agl/AglResources.h"
+#include "agl/AglRenderTarget.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/input/ApeInputDevice.h"
 #include "ape/level/ApeGui.h"
@@ -485,6 +490,10 @@ bool PlayerPlayingScript()
 #include "sly/tuning/GameTuning.h"
 #include "sly/SlyApp.h"
 #include "ape/core/ApeString.h"
+#include "platform/Platform.h"
+
+#include <cstdio>
+#include <memory>
 
 namespace sly {
 
@@ -495,16 +504,113 @@ constexpr const char* kTrophyCommId = "NPWR03581";
 int g_startOutputChannels = 0;
 } // namespace
 
-// TODO(0x00467E68 SlyGame::CheckPreorderUnlock): the pre-order DLC check
-// (the key file "/Preorder/UnlockKey.txt.edat" read through the console's
-// DRM layer, flag 0x010BB849). Not ported; no pre-order content.
-void CheckPreorderUnlock() {}
+// The game's content directory (0x010BB809) and the check's state.
+char g_contentDir[64] = {};            // 0x010BB809
+bool g_contentDirMounted = false;      // 0x010BB848 NOTE: cleared, never set here
+bool g_preorderChecked = false;        // 0x010BB84A
 
-// TODO(0x00467050 SlyGame::CreateGadgetViews): the gadget view textures
-// (512, two 256 halves, 128 from one 512x512 colour/depth pair) and their
-// targets "Binoc_Left", "Binoc_Right" and "WindowSilhouette" (draw callback
-// 0x0049B008). Not ported.
-void CreateGadgetViews(SlyGame&) {}
+// @func 0x00467C58 FindGameContentDir
+// The installed game data's user directory (the console asks the system
+// for the data of title "BCES01284"); false when there is none.
+bool FindGameContentDir(char* out, size_t size)
+{
+    if (!out || size == 0)
+        return false;
+    out[0] = '\0';
+    const char* dir = "/dev_hdd0/game/BCES01284/USRDIR";
+    if (!plat::FileExists(dir))
+        return false;
+    std::snprintf(out, size, "%s", dir);
+    return true;
+}
+
+// @func 0x00467E68 CheckPreorderUnlock
+// The pre-order bonus is unlocked by a key file in the game's content
+// directory that contains the studio's thank-you line.
+void CheckPreorderUnlock()
+{
+    if (g_preorderChecked)
+        return;
+    g_preorderChecked = true;
+    char dir[128] = {};
+    if (!FindGameContentDir(dir, sizeof(dir)))
+        return;
+    std::snprintf(g_contentDir, sizeof(g_contentDir), "%s", dir);
+    g_contentDirMounted = false;
+    // NOTE: the console mounts the directory through an encrypted-data
+    // reader object (vtable 0x00B21B38) and reads the key through it.
+    char path[256];
+    std::snprintf(path, sizeof(path), "%s/Preorder/UnlockKey.txt.edat", dir);
+    std::unique_ptr<plat::File> file = plat::File::Open(path, plat::File::Mode::Read);
+    if (!file)
+        return;
+    char key[129] = {};
+    if (file->Read(key, 128) == 0)
+        return;
+    g_preorderUnlocked = std::strstr(key, "Sanzaru thanks you: you rock!") != nullptr;
+    plat::Log(plat::LogLevel::Info, "Preorder loot unlock key detected & validated: %s\n",
+              g_preorderUnlocked ? "YES" : "no");
+}
+
+// TODO(0x0049B008 DrawGadgetScene): the scene draw of the gadget views (the
+// binocucom's two halves and the window silhouettes). Not ported.
+void DrawGadgetScene() {}
+
+// The gadget view images (0x010BD5E8, four records set up once).
+agl::AglTextureImage g_gadgetImages[4];
+
+// A render target for a gadget view texture: square, dark grey clear, the
+// gadget scene draw and its own stereo settings.
+agl::AglRenderTarget* CreateGadgetTarget(agl::AglTexture* texture, const char* name)
+{
+    agl::AglRenderTarget* target = agl::AglRenderTarget::CreateForTexture(texture);
+    if (!target)
+        return nullptr;
+    target->SetAspect(1.0f);
+    if (target->surface) {
+        static const uint8_t kClear[4] = {0x40, 0x40, 0x40, 0xFF};   // 0x01164CC0
+        std::memcpy(target->surface->clearColor, kClear, sizeof(kClear));
+    }
+    std::snprintf(target->name, sizeof(target->name), "%s", name);
+    target->drawScene = &DrawGadgetScene;
+    // NOTE: the separation comes from the global 0x010B9818 on the console;
+    // the default is kept here.
+    target->stereoParams[1] = 0.0f;
+    target->customStereo = true;
+    return target;
+}
+
+// @func 0x00467050 SlyGame::CreateGadgetViews
+// One 512x512 colour/depth pair backs four view textures (512, the two 256
+// halves of the binocucom, 128); "Binoc_Left"/"Binoc_Right" draw into the
+// halves and "WindowSilhouette" into the full size one.
+void CreateGadgetViews(SlyGame& game)
+{
+    agl::AglSurface* depth = agl::SurfaceCreateDepth(512, 512, 7, 0);
+    agl::AglSurface* color = agl::SurfaceCreate(512, 512, 3, 0, agl::gpu::MemoryLocation::Local);
+    uint16_t width = 512;
+    uint16_t height = 512;
+    for (int i = 0; i < 4; ++i) {
+        agl::AglSurface* depthView = agl::SurfaceCreateView(depth, width, height, 0);
+        agl::AglSurface* colorView = agl::SurfaceCreateView(color, width, height, 0);
+        agl::TextureFromSurface(&g_gadgetImages[i], colorView);
+        game.gadgetTextures[i] = agl::TextureCreateFromImage(g_gadgetImages[i], depthView);
+        if (width == 256 && height == 256) {
+            game.gadgetViews[0] = CreateGadgetTarget(game.gadgetTextures[i], "Binoc_Left");
+            // The right half: the rows below the left one.
+            ++i;
+            agl::AglSurface* lower = agl::SurfaceCreateView(color, width, height, height);
+            agl::TextureFromSurface(&g_gadgetImages[i], lower);
+            game.gadgetTextures[i] = agl::TextureCreateFromImage(g_gadgetImages[i], depthView);
+            game.gadgetViews[1] = CreateGadgetTarget(game.gadgetTextures[i], "Binoc_Right");
+        }
+        width = std::max<uint16_t>(1, width / 2);
+        height = std::max<uint16_t>(1, height / 2);
+    }
+    game.silhouetteView = CreateGadgetTarget(game.gadgetTextures[0], "WindowSilhouette");
+    if (game.silhouetteView)
+        game.silhouetteView->field_100 = 0;
+}
 
 // @func 0x004682C8 SlyGame::Begin
 void SlyGame::Begin()

@@ -287,8 +287,11 @@ bool PenguinPunchMinigame::Slot22() { return flags[3] != 0; }
 // @func 0x0077F248 PenguinSlingshotMinigame::~PenguinSlingshotMinigame (deleting)
 PenguinSlingshotMinigame::~PenguinSlingshotMinigame()
 {
-    ReleaseSpawned(spawned[0]);
-    ReleaseSpawned(spawned[1]);
+    for (entity::Entity** spawned : {&flyer.pterodactyl, &flyer.target}) {
+        WorldObject* object = reinterpret_cast<WorldObject*>(*spawned);
+        ReleaseSpawned(object);
+        *spawned = nullptr;
+    }
 }
 // @func 0x0077F228 PenguinSlingshotMinigame::Slot25
 bool PenguinSlingshotMinigame::Slot25() { return flags[0] != 0; }

@@ -1,5 +1,6 @@
 // openTIT - Draw buckets and the per-item draw loop (0x00512940-0x00513984).
 #include "agl/AglDrawBucket.h"
+#include "agl/AglInit.h"
 
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -160,6 +161,18 @@ void ApplyMaterial(AglMaterial* material, AglTechnique* technique)
 uint32_t BucketDrawCounter()
 {
     return g_bucketDrawCounter;
+}
+
+// @func 0x00512940 FrameCopyImage
+const AglTextureImage* FrameCopyImage()
+{
+    static uint32_t s_copiedAt = 0;                       // 0x00F670DC
+    static const AglTextureImage* s_copy = nullptr;       // 0x00F670E0
+    if (s_copiedAt != g_bucketDrawCounter) {
+        s_copiedAt = g_bucketDrawCounter;
+        s_copy = CopyFrameToDisplayImage();
+    }
+    return s_copy;
 }
 
 // @func 0x005131E8 AglRenderCallbackList::Insert

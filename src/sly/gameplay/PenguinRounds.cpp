@@ -673,7 +673,7 @@ void PenguinSlingshotMinigame::Band::Release()
     if (entity) {
         if (ape::world::ApeSkeletonBone* bone = entity->GetBoneByName(kBone_SlingshotBand)) {
             bone->local->translation.z = kBandRestDepth;
-            bone->local->translation.x = -pull;
+            bone->local->translation.x = -side;
             bone->local->translation.y = -bone->def->inverseBind.translation.y;
             if (ape::world::ApeObj* object = entity->object) {
                 object->MarkDirty();
@@ -699,8 +699,8 @@ void PenguinSlingshotMinigame::Slot21()
     GivePlayerBack(0x8ECB3553u);
     hud::ShowType4000ByName(0xF6B16611u, false, true, false);
     RunGlobalScript(0xB3000DC2u);
-    field_70 = 0;
-    field_68 = false;
+    startText = nullptr;
+    introDone = false;
     if (entity::Entity* player = GetGame()->PlayerCharacter())
         if (entity::Entity* part = player->FindDescendant(kPart_Hidden))
             part->SetVisible(true, true, true, true);

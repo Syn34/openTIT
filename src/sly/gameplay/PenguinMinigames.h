@@ -211,10 +211,77 @@ public:
     float pathWeights[4] = {};              // +0xD0
 };
 
-// Penguin of the slingshot game (vtable 0x00B20A38, 0x180 bytes).
+// Penguin of the slingshot game (vtable 0x00B20A38, constructor 0x0040AB98,
+// 0x180 bytes): walks onto the slingshot's seat, rides the band while it
+// is pulled back and, released, flies in an arc towards the point of the
+// pterodactyl's spline the shot was aimed at. Hitting the pterodactyl's
+// target it bounces off and drops; otherwise it flies on and is removed.
 class PenguinSlingshotRecord : public MinigameActorRecord {
 public:
+    enum State : int32_t {
+        kState_Spawn    = 0,
+        kState_WalkIn   = 1,
+        kState_WalkInAimed = 2,  // NOTE: never entered
+        kState_Seated   = 3,
+        kState_Pulled   = 4,    // in the band while it is pulled
+        kState_Flying   = 6,
+        kState_Bounce   = 8,    // hit the target
+        kState_Falling  = 9,
+        kState_Gone     = 12,   // removed by the game
+    };
+    // Definition of the penguins.
+    static constexpr uint32_t kDef = 0x802B5FF9u;
+
+    // 0x0040AB98.
+    PenguinSlingshotRecord();
     ~PenguinSlingshotRecord() override;
+    // 0x0040AD98: takes the game's configuration words, spawns the penguin
+    // on the seat point (configuration word 5) and keeps its frame.
+    void Init(const void* config, class PenguinSlingshotMinigame* owner);
+
+    void Spawn();                  // 0x0040D230 (state 0)
+    void WalkIn(float dt);         // 0x0040CFA0 (state 1)
+    void WalkInAimed(float dt);    // 0x0040CA90 (state 2)
+    void WaitSeated();             // 0x0040C848 (state 3)
+    void RideBand();               // 0x0040C330 (state 4)
+    void Fly(float dt);            // 0x0040BD30 (state 6)
+    void Bounce(float dt);         // 0x0040B6F0 (state 8)
+    void Fall(float dt);           // 0x0040B3C0 (state 9)
+
+    // Sets up the flight towards the point of the pterodactyl's spline the
+    // band was aimed at (inlined into states 2 and 4).
+    void Launch();
+    // Position along the seat's side axis, `offset` units off the seat.
+    ape::Vec3 BesideSeat(float offset) const;
+    // The rest orientation spun by `spin` about the vertical, at `position`.
+    void ApplySpin();
+    // Gravity step of the bounce and the fall.
+    void Ballistic(float dt, float gravity);
+
+    uint32_t configCopy[18] = {};  // +0x08 the game's configuration words
+    class PenguinSlingshotMinigame* game = nullptr;   // +0x50
+    int32_t state = kState_Spawn;  // +0x54
+    float timer = 0.0f;            // +0x58
+    float duration = 0.0f;         // +0x5C
+    ape::Vec3 position{};          // +0x60
+    ape::Vec3 velocity{};          // +0x70
+    ape::Vec4 field_80{0.0f, 0.0f, 0.0f, 1.0f};   // +0x80 identity quaternion NOTE: never read
+    ape::Vec4 field_90{0.0f, 0.0f, 0.0f, 1.0f};   // +0x90 identity quaternion NOTE: never read
+    ape::Vec3 seat{};              // +0xA0 the seat point
+    ape::Vec3 seatForward{};       // +0xB0 the seat's z axis
+    ape::Vec3 seatSide{};          // +0xC0 the seat's x axis
+    ape::Matrix34 seatFrame{};     // +0xD0 the seat point's world matrix
+    ape::Vec3 flightStart{};       // +0x110
+    ape::Vec3 flightEnd{};         // +0x120
+    ape::Vec3 pocket{};            // +0x130 the band's pocket (copied by the game every frame)
+    ape::Vec3 pocketAtLoad{};      // +0x140
+    ape::Vec3 positionAtLoad{};    // +0x150
+    float arcHeight = 0.0f;        // +0x160
+    float flightSpeed = 0.0f;      // +0x164 flight fraction per second
+    float flightTime = 0.0f;       // +0x168 flight fraction
+    float maxPull = 0.0f;          // +0x16C how far the band was pulled
+    bool field_170 = false;        // +0x170 NOTE: cleared, never set
+    float spin = 0.0f;             // +0x174 about the vertical during the bounce
 };
 
 // Penguin of the sumo game (vtable 0x00B20AE0, 0xB4 bytes; a member of the
