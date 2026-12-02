@@ -613,9 +613,18 @@ public:
     void RefreshCamera();
     // Throws or drops (`drop`) a player's character towards `target`.
     void ThrowPlayer(uint32_t player, const ape::Vec3& target, bool drop);
-    // A player block switches to another character (0x00484BE0).
-    void SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool a,
-                               bool b, bool c, bool d);
+    // A player block switches to the character of definition `def` (0: the
+    // block's own) at `transform` (default: where the old character stood).
+    // The old character goes away; a paused companion of that definition is
+    // taken over, otherwise one is spawned. `keepCamera`: the camera modes
+    // follow the new character when it is of the old one's kind (else the
+    // camera is attached afresh); `moveWatchers`: the triggers watching the
+    // old character watch the new one; `keepHealth`: the health share
+    // carries over; `snapToGround`: placed on the ground instead of being
+    // settled; `refreshMarker`: the contextual marker is refreshed after the
+    // HUD screen request (0x00484BE0).
+    void SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool keepCamera,
+                               bool moveWatchers, bool keepHealth, bool snapToGround, bool refreshMarker = false);
     void SwitchPlayerCharacter(uint32_t player, uint32_t def, const ape::Matrix34* transform, bool a, bool b,
                                bool c, bool d);
     // The camera follows a player block's character: the camera modes are

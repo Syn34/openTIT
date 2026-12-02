@@ -410,14 +410,6 @@ void SlyGame::ThrowPlayer(uint32_t player, const ape::Vec3& target, bool drop)
         CharacterThrowTowards(character, target);
 }
 
-// TODO(0x00484BE0 SlyGame::SwitchPlayerCharacter): releases the block's
-// character, spawns one of definition `def` at the transform (or the
-// default spawn of its slot), moves the camera, HUD and gadgets over.
-void SlyGame::SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool a,
-                                    bool b, bool c, bool d)
-{
-    (void)player; (void)def; (void)transform; (void)a; (void)b; (void)c; (void)d;
-}
 
 // @func 0x00488118 SlyGame::SwitchPlayerCharacter(index)
 void SlyGame::SwitchPlayerCharacter(uint32_t player, uint32_t def, const ape::Matrix34* transform, bool a,

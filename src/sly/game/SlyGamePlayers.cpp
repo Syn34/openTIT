@@ -8,6 +8,7 @@
 #include "sly/game/SlyGame.h"
 
 #include <cstdio>
+#include <vector>
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
@@ -16,7 +17,13 @@
 #include "sly/entity/Character.h"
 #include "sly/entity/Entity.h"
 #include "sly/entity/EntityDef.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/objects/TriggerCamera.h"
 #include "sly/game/FileStreaming.h"
 #include "sly/game/GamePlayer.h"
 #include "sly/game/LevelParams.h"
@@ -244,6 +251,266 @@ void SlyGame::SetUpWindowSilhouettes()
             if (auto* anim = static_cast<anim::AnimController*>(spawned->animController))
                 anim->flags &= ~anim::AnimController::kFlag_DistanceLod;
         }
+    }
+}
+
+namespace {
+
+// Entity type bits the switch looks at.
+constexpr uint32_t kTypeBit_Health = 1;        // ScriptedEntity: health (+0x158/+0x15C)
+constexpr uint32_t kTypeBit_Character = 3;
+constexpr uint32_t kTypeBit_08 = 8;            // NOTE: a third kind of followed entity
+constexpr uint32_t kTypeBit_Vehicle = 74;
+// Camera mode type of the mode class 0x001088E4 belongs to (not ported).
+constexpr int32_t kCamMode_Type1 = 1;
+
+uint32_t DefName(const entity::Entity* e)
+{
+    return (e && e->def) ? e->def->nameHash : 0;
+}
+
+// Vehicle camera kind of a vehicle definition (+0xF0).
+int VehicleKind(const entity::Entity* e)
+{
+    return VehicleDefCameraKind(e->def);
+}
+
+// The camera modes from the top down whose target is `from` follow `to`.
+// `vehicles`: vehicle modes too; `fixed`: fixed modes too; default modes
+// without a target also take `to` when `adoptFree` is set.
+void RetargetCameraModes(entity::GameCamera* camera, entity::Entity* from, entity::Entity* to, bool vehicles,
+                         bool fixed, bool adoptFree)
+{
+    for (camera::CameraMode* mode = camera->TopMode(); mode; mode = camera->ModeBelow(mode)) {
+        const int32_t type = mode->GetType();
+        entity::Entity* target = mode->GetTarget();
+        if (vehicles && type == camera::kCamMode_Vehicle) {
+            if (target == from)
+                static_cast<camera::VehicleCameraMode*>(mode)->SetTarget(to);
+        } else if (vehicles && type == camera::kCamMode_HavokVehicle) {
+            if (target == from)
+                static_cast<camera::HavokVehicleCameraMode*>(mode)->SetTarget(to);
+        } else if (type == kCamMode_Type1) {
+            if (target == from)
+                CameraMode1SetTarget(mode, to);
+        } else if (type == camera::kCamMode_Default) {
+            if (target == from || (adoptFree && !target))
+                static_cast<camera::DefaultCameraMode*>(mode)->SetTarget(to);
+        } else if (type == camera::kCamMode_Spline) {
+            if (target == from)
+                static_cast<camera::SplineCameraMode*>(mode)->SetTarget(to);
+        } else if (fixed && type == camera::kCamMode_Fixed) {
+            if (target == from) {
+                auto* fixedMode = static_cast<camera::FixedCameraMode*>(mode);
+                if (fixedMode->target)
+                    fixedMode->target->Release(false);
+                fixedMode->target = to;
+                if (to)
+                    ++to->interactionCount;
+            }
+        }
+    }
+}
+
+} // namespace
+
+// @func 0x00484BE0 SlyGame::SwitchPlayerCharacter
+void SlyGame::SwitchPlayerCharacter(GamePlayer& player, uint32_t defName, const ape::Matrix34* transform,
+                                    bool keepCamera, bool moveWatchers, bool keepHealth, bool snapToGround,
+                                    bool refreshMarker)
+{
+    if (!defName)
+        defName = player.characterDef;
+    if (player.character && DefName(player.character) == defName)
+        return;
+    if (!defName)
+        return;
+    entity::EntityDef* def = entity::FindEntityDef(defName);
+    if (!def)
+        return;
+
+    entity::Entity* old = player.character;
+    const bool oldCharacter = old && old->HasTypeBit(kTypeBit_Character);
+    const bool oldVehicle = old && old->HasTypeBit(kTypeBit_Vehicle);
+    const bool oldBit8 = old && old->HasTypeBit(kTypeBit_08);
+    const int oldVehicleKind = oldVehicle ? VehicleKind(old) : 4;
+    const bool oldHealth = old && old->HasTypeBit(kTypeBit_Health);
+    float healthShare = 1.0f;
+    if (oldHealth) {
+        auto* scripted = static_cast<entity::ScriptedEntity*>(old);
+        if (scripted->maxHealth > 0.0f)
+            healthShare = scripted->health / scripted->maxHealth;
+    }
+
+    // The triggers watching the old character: camera triggers let go of
+    // it, or (moveWatchers) every watcher leaves it to watch the new one.
+    std::vector<objects::TriggerBase*> movedWatchers;
+    if (old && old->watchers) {
+        auto& watchers = *old->watchers;
+        if (!moveWatchers) {
+            for (uint32_t i = 0; i < watchers.Count(); ++i) {
+                auto* trigger = dynamic_cast<objects::CameraTrigger*>(static_cast<entity::Entity*>(watchers[i]));
+                if (trigger) {
+                    trigger->ReleaseCameraMode();
+                    trigger->OnExit(old);
+                }
+            }
+        } else {
+            while (watchers.Count() != 0) {
+                void* watcher = watchers[0];
+                auto* trigger = dynamic_cast<objects::TriggerBase*>(static_cast<entity::Entity*>(watcher));
+                if (trigger) {
+                    trigger->OnExit(old);
+                    movedWatchers.push_back(trigger);
+                }
+                // NOTE: leaving takes the watcher off the list on the console.
+                if (watchers.Count() != 0 && watchers[0] == watcher)
+                    old->RemoveWatcher(watcher);
+            }
+        }
+    }
+
+    // Character packs: the new character's are loaded, the old one's that
+    // the new one does not share are dropped.
+    if (levelParams && (levelParams->flags & kLevelFlag_ResolveSounds)) {
+        entity::EntityDef* oldDef =
+            (oldCharacter && old->def && (old->def->classBits & kDefClass_Character)) ? old->def : nullptr;
+        entity::EntityDef* newDef = (def->classBits & kDefClass_Character) ? def : nullptr;
+        if (oldDef && newDef) {
+            auto* newCharacterDef = static_cast<entity::CharacterDef*>(newDef);
+            for (uint32_t i = 0; i < 4; ++i) {
+                uint32_t group = CharacterPackGroup(oldDef, i);
+                if (group && newCharacterDef->FindLinkedDef(static_cast<entity::CharacterDef*>(oldDef)->LinkedDef(i)) == -1)
+                    game::CancelStreamGroup(group);
+            }
+            PhysicsMemoryGarbageCollect();
+            for (uint32_t i = 0; i < 4; ++i)
+                game::LoadStreamGroupNow(CharacterPackGroup(newDef, i));
+        } else if (newDef) {
+            for (uint32_t i = 0; i < 4; ++i)
+                game::LoadStreamGroupNow(CharacterPackGroup(newDef, i));
+        } else if (oldDef) {
+            for (uint32_t i = 0; i < 4; ++i)
+                game::CancelStreamGroup(CharacterPackGroup(oldDef, i));
+            PhysicsMemoryGarbageCollect();
+        }
+        audio::ResolveSoundNames();
+    }
+
+    // The old character's restore point carries over to a new character.
+    ape::Matrix34 restoreTransform = ape::world::kWorldIdentity;
+    uint8_t restoreStates[2] = {};
+    ape::world::ApeSplineInstance* restoreSpline = nullptr;
+    float restoreSplineT = 0.0f;
+    if (oldCharacter) {
+        auto* character = static_cast<entity::Character*>(old);
+        restoreTransform = character->restoreTransform;
+        restoreStates[0] = character->restoreStates[0];
+        restoreStates[1] = character->restoreStates[1];
+        restoreSpline = character->restoreSpline;
+        restoreSplineT = character->restoreSplineT;
+    }
+
+    const ape::Matrix34 placeAt = transform ? *transform : (old ? old->transform : ape::world::kWorldIdentity);
+    const uint8_t slotByte = old ? uint8_t(old->flags >> 24) : player.index;
+
+    if (old) {
+        old->SetVisible(false, true, true, true);
+        old->Release(false);
+        old->Release(true);
+    }
+
+    // Take over the paused companion of that definition, or spawn one.
+    const uint8_t slot = player.field_02;
+    entity::Entity* spawned = pausedEntities[slot];
+    if (!spawned || DefName(spawned) != def->nameHash) {
+        char name[0x28];
+        std::snprintf(name, sizeof(name), "Player%02d_Controllable", slot + 1);
+        entity::EntityPlacement placement(name, def, nullptr, placeAt, ape::world::kWorldUnitScale, true, false, 0);
+        // The player slot goes into the entity's flags.
+        placement.bits84 = (placement.bits84 & ~kPlacementClearBits) | ((uint32_t(slotByte) << 21) & kPlacementClearBits);
+        spawned = def->Spawn(&placement);
+    }
+
+    if (spawned) {
+        player.character = spawned;
+        pausedEntities[slot] = spawned;
+        ++spawned->interactionCount;
+        spawned->ResetState();
+        spawned->classBits |= kClass_01;
+        if (spawned->HasTypeBit(kTypeBit_Character)) {
+            auto* character = static_cast<entity::Character*>(spawned);
+            if (!snapToGround)
+                // NOTE: the console leaves the second argument unset.
+                entity::CharacterSettleAfterMove(spawned, 3.0f, 0, 0x10000);
+            else
+                game::CharacterSnapToGround(spawned);
+            if (oldCharacter) {
+                character->restoreStates[0] = restoreStates[0];
+                character->restoreStates[1] = restoreStates[1];
+                character->restoreTransform = restoreTransform;
+                character->restoreSpline = restoreSpline;
+                character->restoreSplineT = restoreSplineT;
+            }
+            if (entity::EntityComponent* targeting = entity::EntityTargeting(spawned)) {
+                targeting->SetOption(true);
+                game::TargetingSetEnabled(targeting, false);
+            }
+            if (entity::EntityComponent* component = character->GetComponent194())
+                component->SetOption(true);
+            character->field_17C = character->controller;
+            if (character->field_17C)
+                character->field_17C->SetOption(true);
+        }
+        const char* displayName = spawned->def->GetDisplayName();
+        if (displayName && displayName[0] != '\0') {
+            hud::RequestScreen(slot != 0, displayName);
+            if (refreshMarker)
+                RefreshContextualMarker(slot);
+        }
+    }
+
+    // The camera.
+    entity::Entity* current = player.character;
+    if (current && uint8_t(current->flags >> 24) == 0) {
+        const bool sameCharacter = oldCharacter && current->HasTypeBit(kTypeBit_Character);
+        const bool sameVehicle = oldVehicle && current->HasTypeBit(kTypeBit_Vehicle);
+        const bool sameBit8 = oldBit8 && current->HasTypeBit(kTypeBit_08);
+        if (keepCamera && sameCharacter) {
+            if (camera)
+                RetargetCameraModes(camera, old, current, false, false, true);
+        } else if (keepCamera && sameVehicle) {
+            if (oldVehicleKind == VehicleKind(current)) {
+                if (camera)
+                    RetargetCameraModes(camera, old, current, true, false, false);
+            } else {
+                AttachCameraTo(player);
+            }
+        } else if (keepCamera && sameBit8) {
+            if (camera)
+                RetargetCameraModes(camera, old, current, false, true, false);
+        } else {
+            AttachCameraTo(player);
+        }
+    }
+
+    if (old) {
+        if (moveWatchers) {
+            for (objects::TriggerBase* trigger : movedWatchers)
+                if (player.character)
+                    trigger->OnEnter(player.character);
+        }
+        if (keepHealth) {
+            entity::Entity* now = player.character;
+            if (now && now->HasTypeBit(kTypeBit_Health) && oldHealth) {
+                auto* scripted = static_cast<entity::ScriptedEntity*>(now);
+                const float health = healthShare * scripted->maxHealth;
+                const float clamped = health < scripted->maxHealth ? health : scripted->maxHealth;
+                scripted->health = clamped > 0.0f ? clamped : 0.0f;
+            }
+        }
+        if (old == pausedEntities[slot])
+            pausedEntities[slot] = player.character;
     }
 }
 
