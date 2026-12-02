@@ -387,5 +387,143 @@ EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     return new PushBlockDef(desc);
 }
 
+// -- TargetableDefC ("Item") -------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kDefClass_TargetableC = 0x20;
+// Flag attributes for bits 15 down to 3 of TargetableDefCDesc::flagBits.
+constexpr uint32_t kAttr_TargetableCFlags[13] = { 0x9EB9A73Du, 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, 0x926425E9u,
+                                                  0x7A3FBFFBu, 0xB0D191A7u, 0x0883B9B7u, 0xBA6158CDu, 0x8CB95A92u,
+                                                  0xA8C3D7DAu, 0x1667C898u, 0xD13F28E4u };
+} // namespace
+
+// @func 0x007576D8 TargetableDefCDesc::TargetableDefCDesc
+// NOTE: the console constructor takes every default as an argument; both
+// callers pass the same values, which are the member defaults here.
+TargetableDefCDesc::TargetableDefCDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_TargetableC, loader)
+{
+    field_4C = 100.0f;
+    damage.impactScale = 1.0f;
+    damage.impactPush = 1.0f;
+    damage.blastScale = 1.0f;
+    damage.blastPush = 1.0f;
+    damage.collisionScale = 0.0f;
+    damage.collisionThreshold = 0.3f;
+    damage.collisionMax = -1.0f;
+    damage.environmentScale = 1.0f;
+    damage.environmentPush = 1.0f;
+    damage.projectileScale = 1.0f;
+}
+
+// @func 0x001F9078 TargetableDefCDesc::Parse
+void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                               const EntityDef* parent)
+{
+    ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
+
+    TargetableDefCDesc defaults(loader);
+    defaults.geomName = "";
+    defaults.templateName = "";
+    // A parent of another class only earns a warning (stripped).
+    if (parent && (parent->classBits & kDefClass_TargetableC)) {
+        const auto* target = static_cast<const TargetableDefC*>(parent);
+        defaults.bodyOffset = target->bodyOffset;
+        if (target->collisionShape) {
+            defaults.bodyName = HavokBodyName(target->collisionShape);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(target->collisionShape);
+            defaults.mass = material.mass;
+            defaults.friction = material.friction;
+            defaults.restitution = material.restitution;
+            defaults.linearDamping = material.linearDamping;
+            defaults.angularDamping = material.angularDamping;
+        }
+        defaults.field_B8 = target->field_E0;
+        defaults.field_BC = target->field_E4;
+        defaults.damage = target->damage;
+        defaults.field_E8 = target->field_110;
+        defaults.field_EC = target->field_114;
+        defaults.field_F0 = target->field_118;
+        defaults.navType = target->navType;
+        defaults.flagBits = (target->hitFlags >> 16) & 0xFFF8u;
+        for (int i = 0; i < 6; ++i)
+            defaults.targetingFlags[i] = target->targetingFlags[i];
+    }
+
+    if (!geomName || !*geomName)
+        geomName = defaults.geomName;
+    if (!templateName || !*templateName)
+        templateName = defaults.templateName;
+
+    elem->GetVec3(0x63662D61u, &bodyOffset.x, &defaults.bodyOffset.x);
+    elem->GetVec3(0x1B89D5F3u, &aimOffset.x, &defaults.aimOffset.x);
+    const char* body = elem->GetString("colObjName");
+    bodyName = body ? body : defaults.bodyName;
+    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
+    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
+    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
+    elem->GetFloat(0xA1FDE21Du, &linearDamping, defaults.linearDamping);
+    elem->GetFloat(0x8933D0E0u, &angularDamping, defaults.angularDamping);
+    elem->GetFloat(0xCEDD379Au, &field_B8, defaults.field_B8);
+    elem->GetFloat(0x43B894DBu, &field_BC, defaults.field_BC);
+    for (int i = 0; i < 10; ++i) {
+        // The blast push is only read for a positive blast scale.
+        if (i == 3 && damage.blastScale <= 0.0f) {
+            damage.blastPush = 0.0f;
+            continue;
+        }
+        elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
+    }
+    elem->GetFloat(0x07EC64FFu, &field_E8, defaults.field_E8);
+    elem->GetFloat(0xBC97EF2Bu, &field_EC, defaults.field_EC);
+    elem->GetFloat(0x55B0EB25u, &field_F0, defaults.field_F0);
+    elem->GetHash(0x5B1E4A49u, &navType, defaults.navType);
+    for (int i = 0; i < 13; ++i) {
+        const uint32_t bit = 1u << (15 - i);
+        bool value = false;
+        elem->GetBool(kAttr_TargetableCFlags[i], &value, (defaults.flagBits & bit) != 0);
+        flagBits = value ? (flagBits | bit) : (flagBits & ~bit);
+    }
+    for (int i = 0; i < 6; ++i)
+        targetingFlags[i] = defaults.targetingFlags[i];
+    ParseTargetingFlags(elem, targetingFlags);
+}
+
+// @func 0x001F85F0 TargetableDefC::TargetableDefC
+TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
+    : ScriptedEntityDef(desc), bodyOffset(desc.bodyOffset), aimOffset(desc.aimOffset), field_E0(desc.field_B8),
+      field_E4(desc.field_BC), damage(desc.damage), field_110(desc.field_E8), field_114(desc.field_EC),
+      field_118(desc.field_F0), navType(desc.navType)
+{
+    hitFlags = (hitFlags & 0x0007FFFFu) | ((desc.flagBits & 0xFFF8u) << 16);
+    for (int i = 0; i < 6; ++i)
+        targetingFlags[i] = desc.targetingFlags[i];
+    if (damage.collisionMax < 0.0f)
+        damage.collisionMax = desc.field_4C;
+    TargetableBodySettings body;
+    body.bodyName = desc.bodyName;
+    body.offset = bodyOffset;
+    body.mass = desc.mass;
+    body.friction = desc.friction;
+    body.restitution = desc.restitution;
+    body.linearDamping = desc.linearDamping;
+    body.angularDamping = desc.angularDamping;
+    body.field_B8 = field_E0;
+    body.navType = navType;
+    body.hitFlags = hitFlags;
+    collisionShape = TargetableDefCCreateBody(body);
+}
+
+// @func 0x001F9BA0 CreateTargetableDefC
+EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                const EntityDef* parent)
+{
+    TargetableDefCDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+    desc.Parse(root, elem, loader, parent);
+    return new TargetableDefC(desc);
+}
+
 } // namespace entity
 } // namespace sly

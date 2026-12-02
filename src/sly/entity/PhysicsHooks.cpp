@@ -640,6 +640,69 @@ void* PushBlockDefCreateBody(const char* bodyName)
     return body;
 }
 
+void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
+{
+    constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;
+    static constexpr uint32_t kCopiedProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u,
+                                                        0x418F096Fu, 0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu,
+                                                        0xA78B0427u, 0x31893CA2u };
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* source = nullptr;
+    physics::Body* body = nullptr;
+    if (settings.bodyName && settings.bodyName[0]) {
+        source = world.FindNamedBody(settings.bodyName);
+        if (!source)
+            return nullptr;
+        body = CloneNamed(*source, source->Name());
+        for (uint32_t key : kCopiedProperties)
+            if (source->HasProperty(key))
+                body->SetProperty(key, source->GetProperty(key));
+    } else {
+        const ape::Vec3& o = settings.offset;
+        if (o.x == 0.0f && o.y == 0.0f && o.z == 0.0f)
+            return nullptr;
+        // NOTE: the console wraps a box shape in a translate shape here; the
+        // stand-in is a box with the offset as its half extents.
+        physics::BodyInfo info;
+        info.shape = physics::Shape::MakeBox({ std::fabs(o.x), std::fabs(o.y), std::fabs(o.z), 0.0f });
+        body = new physics::Body(info);
+    }
+    if (settings.friction >= 0.0f)
+        body->SetFriction(settings.friction);
+    if (settings.restitution >= 0.0f)
+        body->SetRestitution(settings.restitution);
+    if (settings.linearDamping >= 0.0f)
+        body->SetLinearDamping(settings.linearDamping);
+    if (settings.angularDamping >= 0.0f)
+        body->SetAngularDamping(settings.angularDamping);
+    if (settings.navType == kNavMode_Static1 || settings.navType == kNavMode_Static2)
+        body->SetProperty(kProp_StaticNav, 1);
+    if (settings.mass < 0.0f) {
+        body->SetMotionType(physics::MotionType::Fixed);
+        body->SetQualityType(0);
+    } else if (body->IsDynamic()) {
+        if (settings.mass == 0.0f) {
+            body->SetMotionType(physics::MotionType::Fixed);
+            body->SetQualityType(0);
+        } else {
+            body->SetMotionType(physics::MotionType::Dynamic);
+            body->SetQualityType(4);
+            body->SetMass(settings.mass);
+        }
+    }
+    uint32_t layer = 4;
+    if (source && source->HasProperty(kProp_CollisionLayer))
+        layer = (uint32_t)source->GetProperty(kProp_CollisionLayer);
+    else if (settings.hitFlags & 0x80000000u)
+        layer = 5;
+    else if (body->IsStatic())
+        layer = 2;
+    else if (body->IsKeyframed())
+        layer = 3;
+    body->SetFilterInfo(layer);
+    return body;
+}
+
 void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution)
 {
     constexpr float kBentleyMass = 100.0f;

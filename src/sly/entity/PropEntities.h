@@ -556,17 +556,51 @@ public:
 EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
+// Description of TargetableDefC (class bit 0x20; the description of
+// TargetableDefCLinked extends it). The class defaults (0x007576D8).
+struct TargetableDefCDesc : ScriptedEntityDefDesc {
+    explicit TargetableDefCDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another TargetableDefC
+    // as `parent` supplies the defaults (0x001F9078).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::Vec3 bodyOffset{};           // +0x80 attribute 0x63662D61
+    ape::Vec3 aimOffset{};            // +0x90 attribute 0x1B89D5F3
+    const char* bodyName = "";        // +0xA0 "colObjName"
+    float mass = -1.0f;               // +0xA4 attribute 0x0023FEF4
+    float friction = -1.0f;           // +0xA8 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0xAC attribute 0x5AF2884A
+    float linearDamping = -1.0f;      // +0xB0 attribute 0xA1FDE21D
+    float angularDamping = -1.0f;     // +0xB4 attribute 0x8933D0E0
+    float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
+    float field_BC = -1.0f;           // +0xBC attribute 0x43B894DB
+    PropDamageSettings damage;        // +0xC0 attributes 0x824F3B6F .. 0x86D97BF8
+    float field_E8 = 0.0f;            // +0xE8 attribute 0x07EC64FF
+    float field_EC = 1.0f;            // +0xEC attribute 0xBC97EF2B
+    float field_F0 = 1.0f;            // +0xF0 attribute 0x55B0EB25
+    uint32_t navType = 0x0024A738u;   // +0xF4 attribute 0x5B1E4A49 ("None")
+    uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xF8 "targetingFlags"
+    // +0xFC bits 3-15 (the console packs them under targetingFlags[4/5]):
+    // see TargetableDefCDesc::kFlagAttrs. They become hitFlags bits 19-31.
+    uint32_t flagBits = 0;
+};
+
 class TargetableDefC : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x001F85F0).
+    explicit TargetableDefC(const TargetableDefCDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~TargetableDefC() override;
-    uint8_t field_C4[0x0C] = {};       // 0xC4
+    ape::Vec3 bodyOffset{};            // 0xC0 (12 bytes used)
     ape::Vec3 aimOffset{};             // 0xD0 (12 bytes used) NOTE: name from GetAimPoint
-    uint8_t field_DC[0x0C] = {};       // 0xDC
+    float field_E0 = 1.0f;             // 0xE0
+    float field_E4 = -1.0f;            // 0xE4
     PropDamageSettings damage;         // 0xE8
-    uint32_t field_110[3] = {};        // 0x110
+    float field_110 = 0.0f;            // 0x110
+    float field_114 = 1.0f;            // 0x114
+    float field_118 = 1.0f;            // 0x118
     // NOTE: navigation type hash: 0x0024A738 "None", 0x4438A28F "Obstacle",
     // 0x29846DDA and 0xA970EC1F (names unknown).
     uint32_t navType = 0;              // 0x11C
@@ -580,6 +614,9 @@ public:
     // than the one that threw it (29 only when the entity has class bit 0).
     uint32_t hitFlags = 0;             // 0x12C
 };
+// Factory of TargetableDefC ("Item", element 0x00227313, 0x001F9BA0).
+EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                const EntityDef* parent);
 
 // A 2D point of a push block definition (copied into its placements).
 struct PushBlockPoint {

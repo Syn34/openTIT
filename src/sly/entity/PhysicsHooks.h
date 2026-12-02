@@ -62,6 +62,28 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass);
 // type 9, linear and angular speed limits 255, collision filter word 0x1C.
 // Null when the level has no such body.
 void* PushBlockDefCreateBody(const char* bodyName);
+// The values TargetableDefCCreateBody builds the template body from.
+struct TargetableBodySettings {
+    const char* bodyName = "";
+    ape::Vec3 offset{};            // the definition's +0xC0
+    float mass = -1.0f;            // negative or 0: fixed
+    float friction = -1.0f;        // negative values keep the template's
+    float restitution = -1.0f;
+    float linearDamping = -1.0f;
+    float angularDamping = -1.0f;
+    float field_B8 = 1.0f;         // NOTE: written into the construction info (+0x11C), meaning unknown
+    uint32_t navType = 0;          // 0x29846DDA / 0x4438A28F mark the body a static nav obstacle
+    uint32_t hitFlags = 0;         // the definition's +0x12C (bit 31: layer 5; bits 24-29: contact callbacks)
+};
+// The template body of a TargetableDefC (inline in 0x001F85F0): a copy of
+// the named body of the level's physics data built from its construction
+// info (material and damping replaced where not negative, unit inertia),
+// carrying its name and ten of its properties; without a name a box shape
+// around the offset is built instead (none for a zero offset). A positive
+// mass makes dynamic bodies dynamic with that mass (quality 4), anything
+// else fixed (quality 0). Collision layer: the template's property
+// 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
+void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
 // The template body of the minigame target definitions (inline in
 // 0x0017C918): a clone of the named body of the level's physics data
 // (template slot 8); mass, friction, restitution and the collision layer as
