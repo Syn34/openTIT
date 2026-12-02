@@ -21,6 +21,7 @@
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/PulseField.h"
 #include "sly/components/SystemCracker.h"
+#include "sly/components/JumpRope.h"
 #include "sly/components/TargetingComponent.h"
 #include "sly/components/TrackerComponent.h"
 #include "sly/entity/EntityHooks.h"
@@ -117,6 +118,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new ScoringComponent(static_cast<ScoringComponentDesc*>(desc));
     case kCompDesc_SystemCracker:
         return new SystemCrackerComponent(static_cast<SystemCrackerComponentDesc*>(desc));
+    case kCompDesc_JumpRope:
+        return new JumpRopeComponent(static_cast<JumpRopeComponentDesc*>(desc));
     case kCompDesc_MagNet:
         return new MagNetComponent(static_cast<MagNetComponentDesc*>(desc));
     case kCompDesc_SpeedBoost:

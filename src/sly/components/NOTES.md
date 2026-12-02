@@ -180,4 +180,12 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
 * The marker colour lookup 0x004883C0 (one tuning colour per character name, "Safehouse") is the
   `NamedHudColor` hook (returns the fallback).
 * JumpRope component (type 0x21): ctor 0x00256684, dtor 0x002AF3AC, reset 0x002AF294, update
-  0x002AF610 (bad instruction data), message handler 0x002B05D8; not ported.
+  0x002AF610 (bad instruction data), message handler 0x002B05D8.
+
+## agent3, tenth pass
+* JumpRope (JumpRope.*): the owner is a spline entity; pieces of the material geometry span
+  the segments, anchor entities sit on the inner points and are listened to (the console keys
+  the listener group by the anchor pointer, the port by its name hash). A stepped-on anchor
+  bounces on a damped spring (mass 10, damping 3, stiffness 80, gravity 9.8); the rope runs
+  straight from the ends to it. The step message's velocity record (argument +0x10) cannot be
+  read through the port's 32-bit message argument.
