@@ -354,6 +354,10 @@ public:
     // library first.
     void LoadJobScripts();
     void ReloadJobScripts();
+    // Called by SlyGame::Begin before the start request when no profile is
+    // loaded; empty on the console. NOTE: name assumed.
+    // @func 0x002DD890 JobManager::PrepareStart
+    void PrepareStart() {}
     // Level start: counts the collected bottles and masks, picks the goal
     // to track, clears the per-level state and, when the tracked goal
     // belongs to another level, asks for that level (0x002DDDCC).

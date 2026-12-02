@@ -6,6 +6,10 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/EntityDef.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/entity/Awards.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 
 namespace sly {
 namespace components {
@@ -116,6 +120,30 @@ void WheelchairComponent::SetArmValue(int arm, float value, bool both)
     arms[arm].valueB = value;
     if (both)
         arms[arm].valueA = value;
+}
+
+// @func 0x002BCA90 WheelchairComponent::SetArmTarget
+void WheelchairComponent::SetArmTarget(int arm, const ape::Vec3& target, uint32_t value10, uint16_t value14)
+{
+    Arm& a = arms[arm];
+    a.target[0] = target.x;
+    a.target[1] = target.y;
+    a.target[2] = target.z;
+    a.field_10 = value10;
+    a.field_14 = value14;
+}
+
+// @func 0x002BCADC WheelchairComponent::CountPocketedBomb
+void WheelchairComponent::CountPocketedBomb() const
+{
+    const uint8_t profile = g_game->players[owner->PlayerSlot()].index;
+    uint8_t& pocketed = game::ProfileProgress(profile).field_145;
+    if (pocketed >= 0xFF)
+        return;
+    ++pocketed;
+    constexpr uint32_t kAward_BombPocket = 0x41F10138u;
+    if (pocketed >= g_wheelchairRemoteBombPocketAwardNumBombs.Get())
+        AwardTrophyByName(kAward_BombPocket);
 }
 
 } // namespace components

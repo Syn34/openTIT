@@ -28,11 +28,15 @@ public:
 
     // One robotic arm (record at +0x60, stride 0x70).
     struct Arm {
-        uint8_t field_00[0x16] = {};
+        float target[3] = {};             // +0x00 NOTE: a position the arm reaches for (role assumed)
+        uint32_t field_0C = 0;
+        uint32_t field_10 = 0;            // +0x10 set with the target
+        uint16_t field_14 = 0;            // +0x14 set with the target
         uint8_t boneCount = 0;            // +0x16 bones of the IK chain found
         uint8_t slaveCount = 0;           // +0x17
         int16_t rootBone = -1;            // +0x18
         int8_t users = 0;                 // +0x1A how many uses hold the arm
+        uint8_t state = 0;                // +0x1B NOTE: 2 is tested by IsArmInState2
         int16_t bones[16] = {};           // +0x1C IK chain
         uint8_t field_3C[0x20] = {};
         float valueA = 0.0f;              // +0x5C NOTE: meaning unknown
@@ -63,6 +67,16 @@ public:
     void RemoveArmUser(int arm) { --arms[arm].users; }
     // Sets an arm's value B, and value A too with `both` (0x00254108).
     void SetArmValue(int arm, float value, bool both);
+    // Arm state byte +0x1B is 2. NOTE: meaning of the state unknown.
+    // @func 0x002BCA64 WheelchairComponent::IsArmInState2
+    bool IsArmInState2(int arm) const { return arms[arm].state == 2; }
+    // Sets an arm's target position and the two values stored with it
+    // (0x002BCA90).
+    void SetArmTarget(int arm, const ape::Vec3& target, uint32_t value10, uint16_t value14);
+    // A bomb pocketed with the remote: counts it in the owner's profile (up
+    // to 255) and awards the trophy at
+    // EntityComp.Wheelchair.Remote.BombPocket.AwardNumBombs (0x002BCADC).
+    void CountPocketedBomb() const;
 
     uint32_t Mode() const { return (flags >> 15) & 0xFF; }
     uint32_t RemoteType() const { return (flags >> 23) & 0xFF; }
