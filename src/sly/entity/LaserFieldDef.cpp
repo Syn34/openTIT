@@ -9,7 +9,6 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kDefClass_LaserField = 0x00200000;
 constexpr float kDegToRad = 0.017453292f;
 
 bool IsZero(const ape::Vec3& v)

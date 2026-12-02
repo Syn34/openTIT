@@ -4,6 +4,11 @@
 
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "ape/math/ApeMath.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeObj.h"
+
+#include <cmath>
 
 namespace sly {
 namespace entity {
@@ -21,6 +26,70 @@ LaserFieldDef::~LaserFieldDef()
 {
     if (collisionShape)
         HavokRelease(collisionShape);
+}
+
+// @func 0x000C0FE8 LaserFieldDef::Spawn
+Entity* LaserFieldDef::Spawn(EntityPlacement* placement)
+{
+    LaserFieldInstanceDesc desc(InstanceName(placement), this);
+    placement->FillInstanceDesc(desc);
+    auto* field = new LaserFieldEntity(desc);
+    field->OnSpawn();
+    return field;
+}
+
+LaserFieldInstanceDesc::LaserFieldInstanceDesc(const char* instanceName, LaserFieldDef* ownerDef)
+    : ScriptedInstanceDesc(4, 0x80, instanceName, ownerDef, nullptr, "", ape::world::kWorldIdentity,
+                           ape::world::kWorldUnitScale, ownerDef && ownerDef->field_104,
+                           ownerDef && ownerDef->field_105, false, true, false, true, false, false, 0, 0xFF, 0)
+{
+    typeBits[0] |= kDefClass_LaserField;
+    if (ownerDef) {
+        arcHeight = ownerDef->field_F4;
+        arcApex = ownerDef->field_F8;
+        field_FC = ownerDef->field_FC;
+    }
+}
+
+// @func 0x000B2E18 LaserFieldEntity::LaserFieldEntity
+LaserFieldEntity::LaserFieldEntity(const LaserFieldInstanceDesc& desc)
+    : ScriptedEntity(desc), start(desc.start), target(desc.target), flightTime(desc.flightTime),
+      field_1B8(desc.field_FC)
+{
+    // The arc rises `arcHeight` above the point `arcApex` of the way along.
+    ape::Vec3 dir{target.x - start.x, target.y - start.y, target.z - start.z, 0.0f};
+    float length = 1.0f;
+    const float lengthSq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    if (lengthSq >= 1.0e-5f) {
+        length = std::sqrt(lengthSq);
+        dir = {dir.x / length, dir.y / length, dir.z / length, 0.0f};
+    }
+    const float along = length * desc.arcApex;
+    control = {start.x + dir.x * along, start.y + dir.y * along + desc.arcHeight, start.z + dir.z * along, 0.0f};
+    transform.translation = {start.x, start.y, start.z, transform.translation.pad};
+
+    const auto* fieldDef = static_cast<const LaserFieldDef*>(def);
+    if (fieldDef->collisionShape) {
+        body = ActorPartCloneBody(fieldDef->collisionShape, object ? object->GetName() : "<unknown>",
+                                  static_cast<Entity*>(this));
+        if (body) {
+            RigidBodySetTransform(body, transform);
+            RigidBodyAddContactListener(body, static_cast<EntityInterface17C*>(this));
+        }
+    }
+    EntitySetState(this, 0, kField_Idle);
+
+    // Spin: each axis a random rate in the definition's range, either way.
+    if (uint8_t* data = EntityStateData(this, 0)) {
+        auto* spin = reinterpret_cast<float*>(data);
+        const float lo[3] = {fieldDef->rotation.x, fieldDef->rotation.y, fieldDef->rotation.z};
+        const float hi[3] = {fieldDef->field_E0.x, fieldDef->field_E0.y, fieldDef->field_E0.z};
+        for (int i = 0; i < 3; ++i) {
+            const float rate = (hi[i] - lo[i]) * ape::RandomUnit(ape::g_gameRandom) + lo[i];
+            // NOTE: the console takes the sign from the low bit of the next generator step.
+            spin[i] = ape::RandomUnit(ape::g_gameRandom) < 0.5f ? -rate : rate;
+        }
+    }
 }
 
 // @func 0x00744358 LaserFieldEntity::~LaserFieldEntity

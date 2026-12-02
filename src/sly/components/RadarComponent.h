@@ -9,8 +9,6 @@
 // BuildPaths). A guide entity spawned from a definition can fly along the
 // goal's spline. The HUD radar (0x00382308) and the binocucom read the
 // markers through CollectMarkers.
-//
-// Not ported yet: the per-path routing and piece placement (0x0029C240).
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -218,9 +216,12 @@ private:
     // 0x0029C0E8: the point GuidanceSplnPosOffset metres ahead of the
     // owner's closest point on `spline` (zero without a spline).
     ape::Vec3 SplinePointAhead(ape::world::ApeSplineInstance* spline) const;
-    // 0x0029C240: places the pieces and the guide of one path along its
-    // route to the marker; returns the distance to the marker.
-    float UpdatePath(float dt, RadarPath* path);
+    // 0x0029C240: places the guide at the marker and points the path's
+    // piece for the marker's elevation at it (along the nav route when the
+    // path follows the nav mesh); `order` numbers the pieces drawn (five per
+    // path). Returns the squared distance to the marker scaled by the
+    // path's width (FLT_MAX when nothing is shown).
+    float UpdatePath(float dt, RadarPath* path, int32_t& order);
     // 0x0029BD38: turns the head piece of every path to its heading, spread
     // so that no two point the same way, at the sweep geometry.
     void SpreadPathHeads();

@@ -11,13 +11,13 @@ code, and no game data is included.
 
 <!-- progress:begin -->
 
-## Progress: **49.54%**
+## Progress: **50.05%**
 
-`███████████████░░░░░░░░░░░░░░░`  11855 / 23931 functions (34.28% of code bytes)
+`███████████████░░░░░░░░░░░░░░░`  11978 / 23931 functions (35.37% of code bytes)
 
 | Region | Functions done | Total | % (functions) | % (bytes) |
 |---|---:|---:|---:|---:|
-| Game + Ape engine | 11735 | 15076 | 77.84% | 55.69% |
+| Game + Ape engine | 11858 | 15076 | 78.65% | 57.49% |
 | C runtime / SPU job support | 120 | 210 | 57.14% | 42.09% |
 | Sony audio (989snd, MultiStream) | 0 | 641 | 0.00% | 0.00% |
 | NavPower navigation (middleware) | 0 | 1852 | 0.00% | 0.00% |

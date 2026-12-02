@@ -11,6 +11,7 @@
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/LaserFieldEntity.h"
+#include "sly/entity/WestBoss.h"
 #include "sly/gameplay/DragonSequence.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/entity/ActorEntities.h"
@@ -159,7 +160,7 @@ const DefClass kDefClasses[] = {
     {0x3F0EA991u, CreateAlterEgoDef},
     {0x35DF6E97u, nullptr},                              // 0x001FE170
     {0x24A57117u, CreateSoundActorB168E0Def},
-    {0x21F55D9Cu, nullptr},                              // 0x000BB4B0
+    {0x21F55D9Cu, CreateWestBossDef},                    // "WestBoss"
     {0x57CCFDA0u, objects::CreateWindTriggerDef},
     {0x5697EEFBu, objects::CreatePushBlockTriggerDef},
     {0x55B67D7Cu, CreateTweenActorDef},

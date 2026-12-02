@@ -220,3 +220,68 @@ void QueueObjectDraw(ape::world::ApeObj*) {}
 
 } // namespace components
 } // namespace sly
+
+namespace sly {
+namespace components {
+// TODO(0x006C0340 / 0x006C1FC0 NavPower path points)
+float NavAgentPathLength(void* agent)
+{
+    (void)agent;
+    return 0.0f;
+}
+// TODO(0x00760DBC radar guide anchor, guide class slot 71)
+void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
+{
+    (void)guide;
+    (void)frame;
+}
+void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
+{
+    (void)guide;
+    (void)alpha;
+}
+} // namespace components
+} // namespace sly
+
+namespace sly {
+namespace components {
+ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point)
+{
+    ape::Matrix34 frame{};
+    if (weapon)
+        static_cast<WeaponComponent*>(weapon)->AimFrame(frame, point, nullptr);
+    return frame;
+}
+// TODO(0x000EEE80 / 0x000EE710 launched projectiles)
+entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
+                                        entity::Entity* target)
+{
+    (void)launchType;
+    (void)weapon;
+    (void)point;
+    (void)target;
+    return nullptr;
+}
+// TODO(0x000EDE30 projectile spawn with a target)
+entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
+                                      const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
+                                      entity::Entity* target, const ape::Matrix34* aim)
+{
+    (void)speed;
+    (void)def;
+    (void)owner;
+    (void)transform;
+    (void)velocity;
+    (void)group;
+    (void)target;
+    (void)aim;
+    return nullptr;
+}
+// TODO(projectile entity +0x25C)
+void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
+{
+    (void)projectile;
+    (void)tag;
+}
+} // namespace components
+} // namespace sly
