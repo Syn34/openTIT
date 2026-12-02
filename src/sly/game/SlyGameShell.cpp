@@ -485,6 +485,10 @@ bool PlayerPlayingScript()
 #include "sly/tuning/GameTuning.h"
 #include "sly/SlyApp.h"
 #include "ape/core/ApeString.h"
+#include "platform/Platform.h"
+
+#include <cstdio>
+#include <memory>
 
 namespace sly {
 
@@ -495,10 +499,53 @@ constexpr const char* kTrophyCommId = "NPWR03581";
 int g_startOutputChannels = 0;
 } // namespace
 
-// TODO(0x00467E68 SlyGame::CheckPreorderUnlock): the pre-order DLC check
-// (the key file "/Preorder/UnlockKey.txt.edat" read through the console's
-// DRM layer, flag 0x010BB849). Not ported; no pre-order content.
-void CheckPreorderUnlock() {}
+// The game's content directory (0x010BB809) and the check's state.
+char g_contentDir[64] = {};            // 0x010BB809
+bool g_contentDirMounted = false;      // 0x010BB848 NOTE: cleared, never set here
+bool g_preorderChecked = false;        // 0x010BB84A
+
+// @func 0x00467C58 FindGameContentDir
+// The installed game data's user directory (the console asks the system
+// for the data of title "BCES01284"); false when there is none.
+bool FindGameContentDir(char* out, size_t size)
+{
+    if (!out || size == 0)
+        return false;
+    out[0] = '\0';
+    const char* dir = "/dev_hdd0/game/BCES01284/USRDIR";
+    if (!plat::FileExists(dir))
+        return false;
+    std::snprintf(out, size, "%s", dir);
+    return true;
+}
+
+// @func 0x00467E68 CheckPreorderUnlock
+// The pre-order bonus is unlocked by a key file in the game's content
+// directory that contains the studio's thank-you line.
+void CheckPreorderUnlock()
+{
+    if (g_preorderChecked)
+        return;
+    g_preorderChecked = true;
+    char dir[128] = {};
+    if (!FindGameContentDir(dir, sizeof(dir)))
+        return;
+    std::snprintf(g_contentDir, sizeof(g_contentDir), "%s", dir);
+    g_contentDirMounted = false;
+    // NOTE: the console mounts the directory through an encrypted-data
+    // reader object (vtable 0x00B21B38) and reads the key through it.
+    char path[256];
+    std::snprintf(path, sizeof(path), "%s/Preorder/UnlockKey.txt.edat", dir);
+    std::unique_ptr<plat::File> file = plat::File::Open(path, plat::File::Mode::Read);
+    if (!file)
+        return;
+    char key[129] = {};
+    if (file->Read(key, 128) == 0)
+        return;
+    g_preorderUnlocked = std::strstr(key, "Sanzaru thanks you: you rock!") != nullptr;
+    plat::Log(plat::LogLevel::Info, "Preorder loot unlock key detected & validated: %s\n",
+              g_preorderUnlocked ? "YES" : "no");
+}
 
 // TODO(0x00467050 SlyGame::CreateGadgetViews): the gadget view textures
 // (512, two 256 halves, 128 from one 512x512 colour/depth pair) and their
