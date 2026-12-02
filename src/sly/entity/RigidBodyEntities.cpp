@@ -280,10 +280,10 @@ void AlterEgoEntity::SetAlterState(int32_t state)
             RigidBodyAddToWorld(rigidBody, collisionGroup);
         else if (rigidBody)
             RigidBodySetFilterGroup(rigidBody, collisionGroup);
-        field_18C = 0;
+        stateTime = 0.0f;
         break;
     case 3:
-        field_18C = 0;
+        stateTime = 0.0f;
         break;
     case 4:
         if (rigidBody && RigidBodyInWorld(rigidBody))
@@ -294,6 +294,85 @@ void AlterEgoEntity::SetAlterState(int32_t state)
     }
     alterState = state;
 }
+
+// @func 0x0017B518 AlterEgoEntity::PostUpdate
+bool AlterEgoEntity::PostUpdate(float dt)
+{
+    enum : int32_t { kAlter_Alive = 1, kAlter_Still = 2, kAlter_Fading = 3, kAlter_Gone = 4 };
+    constexpr uint32_t kHud_Race = 0x2508CAD1u;            // NOTE: element name unknown
+    constexpr uint32_t kState_LifetimeOver = 0x879F2BDAu;  // NOTE: name unknown
+    constexpr uint32_t kAlterFlag_Remove = 0x8000u;
+    constexpr float kStillTolerance = 0.001f;
+
+    flashTime += dt;
+    if (flashTime > 1.0f)
+        flashTime -= 1.0f;
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+
+    const AlterEgoDef* alterDef = Def();
+    auto copyBodyTransform = [this]() {
+        if (rigidBody && RigidBodyInWorld(rigidBody))
+            Entity::SetTransform(RigidBodyTransform(rigidBody));
+    };
+    switch (alterState) {
+    case kAlter_Alive:
+    case kAlter_Still: {
+        // The race HUD holds everything while it shows its element.
+        if (levels::ai::HudObjectPausesAI(hud::Find(kHud_Race)))
+            return true;
+        stateTime += dt;
+        UpdateScreenEvents();
+        if (health > 0.0f && flashing)
+            AddToInstanceRenderList(this);   // so UpdateFade runs this frame
+        if (rigidBody && !(flags & kEnt_80) && !RigidBodyInWorld(rigidBody)) {
+            // The body was taken out of the world: the alter ego is gone.
+            SetAlterState(kAlter_Gone);
+            break;
+        }
+        const float lifetime = alterDef->field_C4;   // negative: forever
+        if (lifetime >= 0.0f && stateTime >= lifetime) {
+            if (animScript)
+                animScript->SetState(kState_LifetimeOver);
+            SetAlterState(alterDef->field_F0 > 0.0f ? kAlter_Fading : kAlter_Gone);
+            break;
+        }
+        if (alterState == kAlter_Still && rigidBody && RigidBodyInWorld(rigidBody)) {
+            const ape::Vec3 velocity = RigidBodyLinearVelocity(rigidBody);
+            if (std::fabs(velocity.x) > kStillTolerance || std::fabs(velocity.y) > kStillTolerance ||
+                std::fabs(velocity.z) > kStillTolerance) {
+                const ape::Vec3 zero{ 0.0f, 0.0f, 0.0f, 0.0f };
+                RigidBodySetLinearVelocity(rigidBody, zero);
+                RigidBodySetAngularVelocity(rigidBody, zero);
+            }
+        }
+        copyBodyTransform();
+        break;
+    }
+    case kAlter_Fading: {
+        const float fadeTime = alterDef->field_F0;
+        stateTime += dt;
+        const float t = std::clamp(stateTime / fadeTime, 0.0f, 1.0f);
+        SetAlpha(static_cast<uint8_t>(static_cast<int>((1.0f - t) * 255.0f)), true, true, false);
+        if (stateTime >= fadeTime)
+            SetAlterState(kAlter_Gone);
+        copyBodyTransform();
+        break;
+    }
+    case kAlter_Gone:
+        return false;
+    default:
+        break;
+    }
+    if (alterFlags & kAlterFlag_Remove) {
+        alterFlags &= ~kAlterFlag_Remove;
+        SetAlterState(kAlter_Gone);
+    }
+    return true;
+}
+
+// TODO(0x0017A3F0 AlterEgoEntity::UpdateScreenEvents)
+void AlterEgoEntity::UpdateScreenEvents() {}
 
 // @func 0x0017A178 AlterEgoEntity::SendScriptEvent
 void AlterEgoEntity::SendScriptEvent(uint32_t event)
