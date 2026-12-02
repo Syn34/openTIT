@@ -63,6 +63,7 @@ struct AglVertexProgram {
 
 // A vertex/fragment program pair as used by materials and passes.
 struct AglShader {
+    // @func 0x0050AFDC AglShader::AglShader
     AglShader() = default;
     // @func 0x007A0EB4 AglShader::~AglShader
     // @func 0x007A0EC4 AglShader::~AglShader (deleting)
