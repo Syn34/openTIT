@@ -17,6 +17,11 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
 #include <cfloat>
+#include <cmath>
+#include <cstring>
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeInstances.h"
+#include "sly/entity/EntityHooks.h"
 
 namespace sly {
 namespace entity {
@@ -299,6 +304,82 @@ Entity* TargetableDefC::Spawn(EntityPlacement* placement)
     desc.typeBits[0] |= 0x20;
     placement->FillInstanceDesc(desc);
     auto* target = new TargetableCVariant(desc);
+    target->OnSpawn();
+    return target;
+}
+
+// @func 0x00190158 TargetableB::TargetableB
+TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBodyEntity(desc)
+{
+    constexpr uint32_t kListenerGroup_Targets = 0x93BE1B3Fu;   // NOTE: name unknown
+    collisionGroup = desc.field_124;
+    std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
+    const TargetableDefB* targetDef = Def();
+    field_1EC = targetDef->field_F0;
+    field_1F0 = targetDef->field_F4;
+    aimRange = targetDef->field_F8;
+    field_1F8 = targetDef->field_FC;
+    turretModel = targetDef->field_100;
+    shotDefName = targetDef->field_104;
+    fireRate = targetDef->field_108;
+    field_208 = targetDef->field_10C;
+    field_20C = targetDef->field_110;
+    field_210 = targetDef->field_114;
+    field_214 = targetDef->field_118;
+    field_218 = targetDef->field_11C;
+    field_220 = targetDef->field_EC;
+
+    if (targetDef->collisionShape) {
+        const char* name = object ? object->GetName() : "<unknown>";
+        rigidBody = RigidBodyClone(targetDef->collisionShape, name);
+        RigidBodySetTransform(rigidBody, desc.transform);
+        const uint8_t motion = RigidBodyMotionType(rigidBody);
+        if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
+        }
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+        RigidBodySetMotionType(rigidBody, 1);   // always dynamic
+        // Slot 72 hands back half the diagonal of the shape's bounds.
+        ape::Aabb bounds;
+        HavokShapeLocalAabb(RigidBodyShape(rigidBody), bounds);
+        const float dx = bounds.max.x - bounds.min.x, dy = bounds.max.y - bounds.min.y, dz = bounds.max.z - bounds.min.z;
+        const float radius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
+        field_1A0 = { radius, radius, radius, 0.0f };
+    }
+    // NOTE: the console copies the description word +0xC8 into the pointer.
+    refusedPartner = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_C8));
+    SetTargetState(0);
+    if (object) {
+        for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling()) {
+            if (child->GetDef()->GetAnimHash() == turretModel) {
+                turretObject = child;
+                break;
+            }
+        }
+    }
+    EntityJoinListenerGroup(this, kListenerGroup_Targets, true);
+}
+
+// @func 0x001909CC TargetableDefB::Spawn
+Entity* TargetableDefB::Spawn(EntityPlacement* placement)
+{
+    objects::TargetableBInstanceDesc desc(5, 0x20, InstanceName(placement), this, nullptr, nullptr,
+                                          ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false,
+                                          false, true, false, true, false, false, 0, 0xFF, 0);
+    desc.settings.field_20 = 1.0f;
+    desc.field_F4 = 10.0f;
+    desc.field_F8 = 1.0f;
+    desc.field_FC = 40.0f;
+    desc.field_110 = 1.0f;
+    desc.field_11C = 5.0f;
+    desc.field_120 = true;
+    desc.typeBits[0] |= 0x200;
+    placement->FillInstanceDesc(desc);
+    auto* target = new TargetableB(desc);
     target->OnSpawn();
     return target;
 }

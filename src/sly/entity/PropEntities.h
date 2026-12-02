@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -527,6 +527,8 @@ class TargetableDefB : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x0018EA50).
     explicit TargetableDefB(const TargetableDefBDesc& desc);
+    // Slot 7: spawns a TargetableB (0x001909CC).
+    Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
@@ -877,6 +879,9 @@ class TargetableA;
 
 class TargetableB : public RigidBodyEntity {
 public:
+    // The definition's tuning, a dynamic copy of its template body, target
+    // state 0 and the turret object (0x00190158).
+    explicit TargetableB(const objects::TargetableBInstanceDesc& desc);
     ~TargetableB() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 21: the body (or, without one, the AI controller) follows the new transform.
@@ -928,7 +933,23 @@ public:
     // happens more than 15 units from the minigame's height (0x001933F0).
     void UpdateTurret();
     ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
+    ape::Vec3 field_1D0{ 0.0f, 1.0f, 0.0f, 0.0f };   // 0x1D0 starts as the up axis
+    bool field_1C4 = false;                  // 0x1C4 NOTE: makes the driving code renormalise field_240
     float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
+    float field_1E8 = 0.0f;                  // 0x1E8
+    // 0x1EC..0x220: the definition's tuning (TargetableDefB +0xF0..+0x11C, +0xEC).
+    float field_1EC = 0.0f;
+    float field_1F0 = 0.0f;
+    bool field_1F8 = false;
+    float field_208 = 0.0f;
+    float field_20C = 0.0f;
+    float field_210 = 0.0f;
+    float field_214 = 0.0f;
+    bool field_218 = false;
+    float field_21C = 2.0f;                  // 0x21C
+    float field_220 = 0.0f;                  // 0x220 the definition's field_EC
+    ape::Vec3 field_230{};                   // 0x230
+    ape::Vec3 field_240{};                   // 0x240
     // Steering set by the racer AI (sly/levels/ai/AIRacer.cpp): heading to
     // drive towards (radians about the up axis) and throttle (0..1).
     float wantedHeading = 0.0f;              // 0x1E4
@@ -939,7 +960,7 @@ public:
     float fireRate = 0.0f;                   // 0x204 shots per second (0: never)
     float turretHeadingOffset = 0.0f;        // 0x290 added to the body heading by mounted racers
     bool turretFiring = false;               // 0x250
-    bool field_29D = false;                  // 0x29D NOTE: cleared by racer state 0x00241C53
+    bool field_29D = true;                   // 0x29D NOTE: cleared by racer state 0x00241C53
     bool field_29E = false;                  // 0x29E NOTE: set by racer state 0x00241C53
     void* bodyAction = nullptr;              // 0x188
     uint8_t stateHistory[4] = {};            // 0x1B8 indexed by historyIndex
