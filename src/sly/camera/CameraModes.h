@@ -50,7 +50,12 @@ public:
 class FixedCameraMode : public CameraMode {
 public:
     explicit FixedCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // The view `transform` (rotation and position), the field of view and
+    // an optional followed entity (counted reference); depth of field off.
+    FixedCameraMode(GameCamera* owner, const ape::Matrix34& view, float fieldOfView, Entity* follow);
     ~FixedCameraMode() override;
+    // Moves the view (rotation and position).
+    void SetView(const ape::Matrix34& view);
     // @func 0x0074961C FixedCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Fixed; }
     // @func 0x00749624 FixedCameraMode::GetName

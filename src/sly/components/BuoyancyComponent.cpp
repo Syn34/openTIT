@@ -142,38 +142,27 @@ constexpr uint32_t kLayerCharacterA = 8;
 constexpr uint32_t kLayerCharacterB = 9;
 constexpr uint32_t kScriptVarThis = 0x0027469Eu;   // "this"
 
-// Rotation from Euler angles (x, y, z), built with the fast sine (0x0074D900).
+// Rotation from Euler angles (x, y, z).
 ape::Vec4 QuatFromEuler(float x, float y, float z)
 {
-    const float cy = ape::FastCos(y * 0.5f), sy = ape::FastSin(y * 0.5f);
-    const float cz = ape::FastCos(z * 0.5f), sz = ape::FastSin(z * 0.5f);
-    const float cx = ape::FastCos(x * 0.5f), sx = ape::FastSin(x * 0.5f);
-    return {sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx, cy * sz * cx - cz * sy * sx,
-            cy * cz * cx - sy * sz * sx};
+    ape::Vec4 q{};
+    ape::QuatFromEuler(x, y, z, q);
+    return q;
 }
 
-// Linear blend of two rotations along the shorter way, not renormalised
-// (0x0074BD78).
+// Linear blend of two rotations along the shorter way, not renormalised.
 ape::Vec4 QuatBlend(float t, const ape::Vec4& from, const ape::Vec4& to)
 {
-    ape::Vec4 target = to;
-    if (from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w < 0.0f)
-        target = {-to.x, -to.y, -to.z, -to.w};
-    return {from.x + (target.x - from.x) * t, from.y + (target.y - from.y) * t, from.z + (target.z - from.z) * t,
-            from.w + (target.w - from.w) * t};
+    ape::Vec4 q{};
+    ape::QuatBlend(q, from, to, t);
+    return q;
 }
 
-// Inverse of a transform with orthonormal axes (0x007341E0).
+// Inverse of a transform with orthonormal axes.
 ape::Matrix34 RigidInverse(const ape::Matrix34& m)
 {
-    ape::Matrix34 inv{};
-    inv.xAxis = {m.xAxis.x, m.yAxis.x, m.zAxis.x, 0.0f};
-    inv.yAxis = {m.xAxis.y, m.yAxis.y, m.zAxis.y, 0.0f};
-    inv.zAxis = {m.xAxis.z, m.yAxis.z, m.zAxis.z, 0.0f};
-    const ape::Vec3& t = m.translation;
-    inv.translation = {-(t.x * inv.xAxis.x + t.y * inv.yAxis.x + t.z * inv.zAxis.x),
-                       -(t.x * inv.xAxis.y + t.y * inv.yAxis.y + t.z * inv.zAxis.y),
-                       -(t.x * inv.xAxis.z + t.y * inv.yAxis.z + t.z * inv.zAxis.z), 0.0f};
+    ape::Matrix34 inv = m;
+    ape::Matrix34InvertRigid(inv);
     return inv;
 }
 

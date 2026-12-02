@@ -165,6 +165,7 @@ struct RigidPropInstanceDesc : ScriptedInstanceDesc {
 class CompoundEntityPlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
+    ~CompoundEntityPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x0016CCD8
     uint32_t field_EC = 0;              // +0xEC
 };
@@ -197,6 +198,7 @@ struct AlterEgoInstanceDesc : ScriptedInstanceDesc {
 class TargetableAPlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
+    ~TargetableAPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x0017F318
     // The physical attributes and the target's own (0x0017EF48).
     void Parse(ape::xml::XmlElement* elem);

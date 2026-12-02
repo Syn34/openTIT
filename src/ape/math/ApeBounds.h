@@ -22,6 +22,8 @@ using Sphere = Vec4;
 void  AabbFromSphere(Aabb& out, const Sphere& sphere);
 void  AabbFromPoint(Aabb& out, const Vec3& p);
 Vec3& AabbCenter(const Aabb& box, Vec3& out);
+// Edge lengths (max - min).
+void  AabbSize(Vec3& out, const Aabb& box);
 // Grows the box to include p / another box.
 void  AabbAddPoint(Aabb& box, const Vec3& p);
 void  AabbAddBox(Aabb& box, const Aabb& other);

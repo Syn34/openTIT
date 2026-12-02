@@ -230,6 +230,17 @@ public:
     // @func 0x007594C0 ScriptedObjectB193C8::GetAnimScript
     void* GetAnimScript() override { return animScript; }   // slot 68
 
+    // The radar sets the frame of the marker's anchor each update.
+    // @func 0x00760DBC ScriptedObjectB193C8::SetAnchor
+    void SetAnchor(const ape::Matrix34& frame)
+    {
+        field_160.xAxis = {frame.xAxis.x, frame.xAxis.y, frame.xAxis.z, field_160.xAxis.pad};
+        field_160.yAxis = {frame.yAxis.x, frame.yAxis.y, frame.yAxis.z, field_160.yAxis.pad};
+        field_160.zAxis = {frame.zAxis.x, frame.zAxis.y, frame.zAxis.z, field_160.zAxis.pad};
+        field_160.translation = {frame.translation.x, frame.translation.y, frame.translation.z,
+                                 field_160.translation.pad};
+    }
+
     enum GuideFlags : uint8_t {
         kGuide_Shown = 0x80,   // the projector is shown (the description's field_94 clear)
     };

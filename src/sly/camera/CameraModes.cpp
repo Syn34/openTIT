@@ -185,6 +185,31 @@ void AnimCameraMode::Update(float /*dt*/, CameraViewState& view)
 // Fixed
 // ===========================================================================
 
+// @func 0x0074C500 FixedCameraMode::FixedCameraMode
+FixedCameraMode::FixedCameraMode(GameCamera* owner, const ape::Matrix34& view, float fieldOfView, Entity* follow)
+    : CameraMode(owner)
+{
+    SetView(view);
+    fov = fieldOfView;
+    dofEnabled = false;
+    dofIterations = 1;
+    dofBlendAlpha = 0.0f;
+    dofRange = 0.0f;
+    focusDistance = 0.0f;
+    target = follow;
+    if (follow)
+        follow->AddRef();
+}
+
+// @func 0x0074CD7C FixedCameraMode::SetView
+void FixedCameraMode::SetView(const ape::Matrix34& view)
+{
+    SetXYZ(transform.xAxis, view.xAxis);
+    SetXYZ(transform.yAxis, view.yAxis);
+    SetXYZ(transform.zAxis, view.zAxis);
+    SetXYZ(transform.translation, view.translation);
+}
+
 // @func 0x0074950C FixedCameraMode::~FixedCameraMode
 // @func 0x00749588 FixedCameraMode::~FixedCameraMode (deleting)
 FixedCameraMode::~FixedCameraMode()

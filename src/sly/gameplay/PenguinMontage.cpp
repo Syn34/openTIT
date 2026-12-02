@@ -138,6 +138,18 @@ void HideMeter()
 
 } // namespace
 
+// @func 0x0077D61C PenguinMontageMinigame::Round::~Round
+PenguinMontageMinigame::Round::~Round()
+{
+    for (PenguinMinigame* game : games) {
+        game->Slot24();
+        game->Slot21();
+        delete game;
+    }
+    games.Clear();
+    cues.Clear();
+}
+
 // @func 0x0041F2C4 PenguinMontageMinigame::Reset
 void PenguinMontageMinigame::Reset()
 {
@@ -226,11 +238,7 @@ bool PenguinMontageMinigame::OnMessage(const Message& message)
         entity::GameCamera* camera = world->camera;
         if (!camera)
             return true;
-        cameraMode = new camera::FixedCameraMode(camera);
-        cameraMode->transform = first->cameraMode->transform;
-        cameraMode->fov = -1.0f;
-        cameraMode->dofEnabled = false;
-        cameraMode->dofIterations = 1;
+        cameraMode = new camera::FixedCameraMode(camera, first->cameraMode->transform, -1.0f, nullptr);
         camera->PushMode(kCameraBlend, cameraMode, true);
         return true;
     }
@@ -255,7 +263,7 @@ bool PenguinMontageMinigame::OnMessage(const Message& message)
             return true;
         if (lifePopup && popupDelay <= 0.0f) {
             if (rounds.Count() != 0 && rounds[0]->losses != shownLosses) {
-                static_cast<hud::HudPopup*>(lifePopup)->active = true;
+                static_cast<hud::HudPopup*>(lifePopup)->SetActiveFlag(true);
                 lifePopup->SetEnabled(true, false);
                 penguin::SetPopupVariant(lifePopup, rounds[0]->losses);
                 shownLosses = rounds[0]->losses;
@@ -301,7 +309,7 @@ bool PenguinMontageMinigame::OnMessage(const Message& message)
     PenguinMinigame* game = round->games[0];
     game->Slot28(message.dt * round->speed);
     if (cameraMode) {
-        cameraMode->transform = game->cameraMode->transform;
+        cameraMode->SetView(game->cameraMode->transform);
         if (world->camera)
             world->camera->fov = game->cameraMode->fov;
     }

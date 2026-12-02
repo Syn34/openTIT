@@ -62,6 +62,12 @@ void AabbFromPoint(Aabb& out, const Vec3& p)
     SetXYZ(out.max, p.x, p.y, p.z);
 }
 
+// @func 0x00760E20 AabbSize
+void AabbSize(Vec3& out, const Aabb& box)
+{
+    SetXYZ(out, box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
+}
+
 // @func 0x00556F98 AabbCenter
 Vec3& AabbCenter(const Aabb& box, Vec3& out)
 {

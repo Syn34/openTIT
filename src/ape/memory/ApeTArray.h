@@ -70,6 +70,24 @@ public:
 
     T* Data() { return static_cast<T*>(m_data); }
     const T* Data() const { return static_cast<const T*>(m_data); }
+    // Out-of-line instantiations (by element size):
+    // @func 0x0077D5CC ApeTArray<T>::operator[] (copy 1, 4-byte elements)
+    // @func 0x0077D5E0 ApeTArray<T>::operator[] (copy 2, 4-byte elements)
+    // @func 0x0077D5F4 ApeTArray<T>::operator[] (copy 3, 8-byte elements)
+    // @func 0x0074D1E4 ApeTArray<T>::operator[] (copy 4, 4-byte elements)
+    // @func 0x0074E88C ApeTArray<T>::operator[] (copy 5, 4-byte elements)
+    // @func 0x0074E968 ApeTArray<T>::operator[] (copy 6, 4-byte elements)
+    // @func 0x00757E18 ApeTArray<T>::operator[] (copy 7, 4-byte elements)
+    // @func 0x007612F4 ApeTArray<T>::operator[] (copy 8, 4-byte elements)
+    // @func 0x00761414 ApeTArray<T>::operator[] (copy 9, 4-byte elements)
+    // @func 0x0077D164 ApeTArray<T>::operator[] (copy 10, 4-byte elements)
+    // @func 0x00787488 ApeTArray<T>::operator[] (copy 11, 4-byte elements)
+    // @func 0x00735A0C ApeTArray<T>::operator[] (copy 12, 8-byte elements)
+    // @func 0x00755CA0 ApeTArray<T>::operator[] (copy 13, 8-byte elements)
+    // @func 0x0074E2E8 ApeTArray<T>::operator[] (copy 14, 0x10-byte elements)
+    // @func 0x00735860 ApeTArray<T>::operator[] (copy 15, 0x20-byte elements)
+    // @func 0x00735B84 ApeTArray<T>::operator[] (copy 16, 0x70-byte elements)
+    // @func 0x0077B100 ApeTArray<T>::operator[] (copy 17, 0x80-byte elements)
     T& operator[](size_t i) { return Data()[i]; }
     const T& operator[](size_t i) const { return Data()[i]; }
     T* begin() { return Data(); }
