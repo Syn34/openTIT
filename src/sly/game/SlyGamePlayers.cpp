@@ -5,6 +5,7 @@
 // switch to their checkpoint's character; the other characters are spawned
 // as "paused" companions (SlyGame::pausedEntities) that the player can swap
 // to later, driven by the AI meanwhile.
+#include "sly/tuning/GameTuning.h"
 #include "sly/game/SlyGame.h"
 
 #include <cstdio>
@@ -723,6 +724,31 @@ void SlyGame::UseGoalCharacters(goals::Goal* goal)
             previous->Release(false);
     }
     PhysicsMemoryGarbageCollect();
+}
+
+// @func 0x004883C0 CharacterHudColor
+ape::xml::Color8 CharacterHudColor(uint32_t nameHash, ape::xml::Color8 fallback)
+{
+    struct Entry {
+        uint32_t name;
+        const ape::TuningColor* color;
+    };
+    static const Entry kColors[] = {
+        {0x00014120u, &g_gameColorSly},           {0x88397820u, &g_gameColorMurray},
+        {0x1D8C2817u, &g_gameColorBentley},       {0x72CC3493u, &g_gameColorRioichi},
+        {0x933D1EE0u, &g_gameColorKidCooper},     {0xCAC02187u, &g_gameColorCavemanCooper},
+        {0xE08BB723u, &g_gameColorSirGalleth},    {0x04B05162u, &g_gameColorSalim},
+        {0xDF0611F9u, &g_gameColorCarmelita},     // "CarmelitaFox"
+        {0x632AC793u, &g_gameColorSafehouse},     {0x0026B78Du, &g_gameColorSafe},
+        {0x7A100C61u, &g_gameColorElJefe},        {0x9B70B6C9u, &g_gameColorToothpick},
+        {0x040EE87Eu, &g_gameColorGrizz},         {0xC1EED72Cu, &g_gameColorBlackKnight},
+        {0xB8A505E6u, &g_gameColorMissDecibel},   {0xFB7FA14Du, &g_gameColorParadox},
+    };
+    for (const Entry& entry : kColors) {
+        if (entry.name == nameHash)
+            return entry.color->Get();
+    }
+    return fallback;
 }
 
 } // namespace sly

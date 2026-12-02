@@ -208,11 +208,14 @@ float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
 void* SafeSourceEntity(const void*) { return nullptr; }
 // TODO(AglMesh parts / materials are not modelled)
 void GeomMarkMaterialsTinted(ape::world::ApeObj*) {}
-// TODO(0x004883C0): the per-name colour tuning variables are not ported.
-void NamedHudColor(uint32_t, const uint8_t fallback[4], uint8_t out[4])
+void NamedHudColor(uint32_t name, const uint8_t fallback[4], uint8_t out[4])
 {
-    for (int i = 0; i < 4; ++i)
-        out[i] = fallback[i];
+    const ape::xml::Color8 color =
+        CharacterHudColor(name, ape::xml::Color8{fallback[0], fallback[1], fallback[2], fallback[3]});
+    out[0] = color.r;
+    out[1] = color.g;
+    out[2] = color.b;
+    out[3] = color.a;
 }
 uint32_t RadarSafeMarkerDef() { return g_entityMarkerSafeDef.Get(); }
 // TODO(GUI type 100 +0x10C)
