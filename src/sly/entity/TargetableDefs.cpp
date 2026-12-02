@@ -293,5 +293,99 @@ EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement
     return def;
 }
 
+// -- PushBlockDef ------------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kType_PushBlock = 0x20000;
+constexpr uint32_t kElem_PushBlockPoint = 0x65AF9A49u;
+constexpr uint32_t kAttr_PushBlockPoint = 0x01968AD4u;
+constexpr uint32_t kAttr_PushBlockHashes[4] = { 0x5FF50739u, 0x9F02410Au, 0x9E5D5D17u, 0x5FF06C19u };
+constexpr uint32_t kAttr_PushBlockFlags[3] = { 0xBA6158CDu, 0xA499B8DAu, 0x8CB95A92u };   // bits 31, 30, 29
+constexpr size_t kMaxPushBlockPoints = 4;
+}
+
+PushBlockDefDesc::PushBlockDefDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted, loader), points(8)
+{
+    typeBits |= kType_PushBlock;
+}
+
+// @func 0x001B3BDC PushBlockDefDesc::Parse
+void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                             const EntityDef* parent)
+{
+    ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
+
+    PushBlockDefDesc defaults(loader);
+    defaults.bodyName = "";
+    // A parent of another class only earns a warning (stripped).
+    if (parent && (parent->typeBits & kType_PushBlock)) {
+        const auto* block = static_cast<const PushBlockDef*>(parent);
+        if (block->collisionShape)
+            defaults.bodyName = HavokBodyName(block->collisionShape);
+        defaults.field_A4 = block->field_E8;
+        defaults.field_A8 = block->field_EC;
+        defaults.navMode = block->navMode;
+        defaults.blockFlags = block->blockFlags & 0xE0000000u;
+        for (int i = 0; i < 4; ++i)
+            defaults.field_90[i] = block->field_D4[i];
+        for (const PushBlockPoint& point : block->points)
+            defaults.points.PushBack(point);
+    }
+
+    if (!geomName || !*geomName)
+        geomName = defaults.geomName;
+    if (!templateName || !*templateName)
+        templateName = defaults.templateName;
+
+    for (const PushBlockPoint& point : defaults.points)
+        points.PushBack(point);
+    for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_PushBlockPoint); child;
+         child = child->NextSiblingElement(kElem_PushBlockPoint)) {
+        if (points.Count() >= kMaxPushBlockPoints)
+            continue;
+        PushBlockPoint point{ { 0.0f, 0.0f } };
+        if (child->GetVec2(kAttr_PushBlockPoint, point.xy, point.xy) == ape::xml::kQuery_Ok)
+            points.PushBack(point);
+    }
+    for (int i = 0; i < 4; ++i)
+        elem->GetHash(kAttr_PushBlockHashes[i], &field_90[i], defaults.field_90[i]);
+    const char* body = elem->GetString("colObjName");
+    bodyName = body ? body : defaults.bodyName;
+    elem->GetFloat(0xE6DF8EF6u, &field_A4, defaults.field_A4);
+    elem->GetFloat(0xA05FDB29u, &field_A8, defaults.field_A8);
+    elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t bit = 0x80000000u >> i;
+        bool value = false;
+        elem->GetBool(kAttr_PushBlockFlags[i], &value, (defaults.blockFlags & bit) != 0);
+        blockFlags = value ? (blockFlags | bit) : (blockFlags & ~bit);
+    }
+}
+
+// @func 0x001B37E8 PushBlockDef::PushBlockDef
+PushBlockDef::PushBlockDef(const PushBlockDefDesc& desc)
+    : ScriptedEntityDef(desc), points(desc.points.Count()), field_E8(desc.field_A4), field_EC(desc.field_A8),
+      navMode(desc.navMode)
+{
+    blockFlags = (blockFlags & 0x1FFFFFFFu) | (desc.blockFlags & 0xE0000000u);
+    for (const PushBlockPoint& point : desc.points)
+        points.PushBack(point);
+    for (int i = 0; i < 4; ++i)
+        field_D4[i] = desc.field_90[i];
+    collisionShape = PushBlockDefCreateBody(desc.bodyName);
+}
+
+// @func 0x001B4394 CreatePushBlockDef
+EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                              const EntityDef* parent)
+{
+    PushBlockDefDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+    desc.Parse(root, elem, loader, parent);
+    return new PushBlockDef(desc);
+}
+
 } // namespace entity
 } // namespace sly

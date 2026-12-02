@@ -175,7 +175,7 @@ const DefClass kDefClasses[] = {
     {0x6F429D34u, CreateSearchlightDef},
     {0x7F6CE46Au, objects::CreateFxTriggerDef},
     {0x7CDC084Cu, CreateSoundActorDef},
-    {0x786E8593u, nullptr},                              // "PushBlock" 0x001B4394
+    {0x786E8593u, CreatePushBlockDef},                   // "PushBlock"
     {0x77A6CF07u, objects::CreateDamageTriggerDef},
 };
 

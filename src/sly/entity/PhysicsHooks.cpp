@@ -622,6 +622,24 @@ void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, 
     return body;
 }
 
+void* PushBlockDefCreateBody(const char* bodyName)
+{
+    constexpr uint8_t kPushBlockQuality = 9;   // NOTE: Havok quality type, meaning not checked
+    constexpr uint32_t kPushBlockFilterInfo = 0x1C;
+    constexpr float kSpeedLimit = 255.0f;
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* source = world.FindNamedBody(bodyName);
+    if (!source)
+        return nullptr;
+    physics::Body* body = CloneNamed(*source, source->Name());
+    body->SetMotionType(physics::MotionType::Keyframed);
+    body->SetQualityType(kPushBlockQuality);
+    body->SetMaxLinearVelocity(kSpeedLimit);
+    body->SetMaxAngularVelocity(kSpeedLimit);
+    body->SetFilterInfo(kPushBlockFilterInfo);
+    return body;
+}
+
 void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution)
 {
     constexpr float kBentleyMass = 100.0f;

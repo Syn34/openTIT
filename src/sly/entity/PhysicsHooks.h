@@ -57,6 +57,11 @@ void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, f
 // otherwise they are made fixed (collidable quality byte +0x2A cleared);
 // collision filter word 9. Null when the level has no such body.
 void* AlterEgoDefCreateBody(const char* bodyName, float mass);
+// The template body of a push block definition (inline in 0x001B37E8): a
+// clone of the named body of the level's physics data, keyframed, quality
+// type 9, linear and angular speed limits 255, collision filter word 0x1C.
+// Null when the level has no such body.
+void* PushBlockDefCreateBody(const char* bodyName);
 // The template body of the minigame target definitions (inline in
 // 0x0017C918): a clone of the named body of the level's physics data
 // (template slot 8); mass, friction, restitution and the collision layer as

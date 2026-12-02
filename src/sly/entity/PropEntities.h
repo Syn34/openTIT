@@ -581,21 +581,50 @@ public:
     uint32_t hitFlags = 0;             // 0x12C
 };
 
+// A 2D point of a push block definition (copied into its placements).
+struct PushBlockPoint {
+    float xy[2];
+};
+
+// Description of PushBlockDef (type bit 0x20000).
+struct PushBlockDefDesc : ScriptedEntityDefDesc {
+    explicit PushBlockDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the block's own; another push block
+    // definition as `parent` supplies the defaults and its points; child
+    // elements 0x65AF9A49 add points (at most four) (0x001B3BDC).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::ApeTArray<PushBlockPoint> points;   // +0x7C
+    uint32_t field_90[4] = {};        // +0x90 attributes 0x5FF50739, 0x9F02410A, 0x9E5D5D17, 0x5FF06C19 (hashes)
+    const char* bodyName = "";        // +0xA0 "colObjName"
+    float field_A4 = 0.0f;            // +0xA4 attribute 0xE6DF8EF6
+    float field_A8 = 1.0f;            // +0xA8 attribute 0xA05FDB29
+    uint32_t navMode = 0xA970EC1Fu;   // +0xAC attribute 0x5B1E4A49
+    // +0xB0 bits 31/30/29: attributes 0xBA6158CD, 0xA499B8DA, 0x8CB95A92.
+    uint32_t blockFlags = 0;
+};
+
 // Push block definition (vtable 0x00B16058, 0x100 bytes; spawns 0x001B4A10).
 class PushBlockDef : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x001B37E8).
+    explicit PushBlockDef(const PushBlockDefDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~PushBlockDef() override;
-    // A 2D point of the definition (copied into its placements).
-    struct Point {
-        float xy[2];
-    };
+    using Point = PushBlockPoint;
     ape::ApeTArray<Point> points;      // 0xC0
+    uint32_t field_D4[4] = {};         // 0xD4 (hashes)
     void* collisionShape = nullptr;    // 0xE4
     float field_E8 = 0.0f;             // 0xE8 placement default
+    float field_EC = 1.0f;             // 0xEC
+    uint32_t navMode = 0;              // 0xF0
+    uint32_t blockFlags = 0;           // 0xF4 bits 29-31 from the description
 };
+// Factory of PushBlockDef (element "PushBlock" 0x786E8593, 0x001B4394).
+EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                              const EntityDef* parent);
 
 // Push block (vtable 0x00B160A8; spawned by PushBlockDef, destructor
 // 0x00753258 outside this range): a rigid body the player pushes around.
