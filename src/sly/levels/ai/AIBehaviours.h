@@ -1048,6 +1048,15 @@ public:
     // activated and enters script state 0x24099D19, and the game's boss flag
     // is set (0x00060100).
     void BeginPhaseSequence();
+    // Slot 57: per state, the clips Paradox (and the player) play; states
+    // 5, 7, 9 and 10 also hide the current HUD bar; 4 begins the phase
+    // sequence with its phase camera; 8 plays the fight camera's clip,
+    // disables the phase sequence, pauses Paradox's and the player's
+    // animation and starts two one-shot scripts; 13 freezes the camera and
+    // puts the game in state 5 of layer 1 (0x00060238).
+    void EnterState() override;
+    // Hides the HUD bar of field_1D4 once (states 5, 7, 9, 10).
+    void HideCurrentBar();
     // Slot 58: states 7, 9 and 10 end after field_1CC seconds (9 also plays
     // the phase cut scene), state 4 ends when the fight camera's clip is
     // done; in state 0 (not in phase 3) the player coming near makes the
@@ -1071,12 +1080,14 @@ public:
     float field_1BC = 1.0f;       // +0x1BC
     uint32_t field_1C0 = 0;       // +0x1C0
     float field_1C8 = 1.0f;       // +0x1C8
+    float field_1C4 = 0.0f;       // +0x1C4 set to -field_1BC when the bar hides
     float field_1CC = 5.0f;       // +0x1CC
     uint32_t field_1D0 = 0;       // +0x1D0
     uint32_t field_1D4 = 1;       // +0x1D4
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
     int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
+    uint32_t field_1E8 = 0;       // +0x1E8 one-shot script started with state 8
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD
