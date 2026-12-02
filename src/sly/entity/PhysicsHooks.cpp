@@ -475,6 +475,10 @@ void ContactEventDisable(const void* event)
         const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = true;
 }
 
+// NOTE: the PC solver has no per-contact material; both are ignored.
+void ContactEventSetFriction(const void* event, float friction) { (void)event; (void)friction; }
+void ContactEventSetRestitution(const void* event, uint8_t restitution) { (void)event; (void)restitution; }
+
 uint32_t RigidBodyOwnerType(void* body)
 {
     physics::Body* b = ToBody(body);

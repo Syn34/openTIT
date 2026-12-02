@@ -912,6 +912,54 @@ ape::world::ApeObj* TargetableA::FindModelPart() const
     return nullptr;
 }
 
+// @func 0x0018CE38 TargetableA::OnStep
+// @func 0x0018D1A0 TargetableA::OnStep (thunk, +0x17C)
+void TargetableA::OnStep(const void* event)
+{
+    constexpr uint32_t kDef_Slider = 0x9472876Du;   // NOTE: definition name unknown
+    constexpr float kWallNormalY = 0.1f;
+    void* own = GetRenderObject();
+    if (!own)
+        return;
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* other = ContactEventBody(event, 0);
+    if (other == own) {
+        other = ContactEventBody(event, 1);
+    } else {
+        normal = { -normal.x, -normal.y, -normal.z, 0.0f };
+    }
+    if (!other)
+        return;
+    auto* owner = static_cast<Entity*>(RigidBodyOwner(other));
+    if (!owner) {
+        if (normal.y < kWallNormalY && normal.y > -kWallNormalY) {
+            const float inv = 1.0f / std::sqrt(normal.z * normal.z + normal.x * normal.x);
+            wallPush = { wallPush.x + normal.x * inv, wallPush.y, wallPush.z + normal.z * inv, wallPush.pad };
+            ContactEventSetFriction(event, 0.0f);
+        }
+        return;
+    }
+    const bool scripted = (owner->typeBits[0] & 0x2) != 0;
+    if (scripted && static_cast<ScriptedEntity*>(owner)->IsDead())
+        return;
+    if (owner->typeBits[0] & 0x2000)
+        return;
+    if (owner->def && owner->def->nameHash == kDef_Slider) {
+        ContactEventSetFriction(event, 0.0f);
+        ContactEventSetRestitution(event, 0x80);
+    }
+    if (!(owner->typeBits[0] & 0x200))
+        return;
+    if (held && owner == held) {
+        ContactEventDisable(event);
+        return;
+    }
+    for (int32_t i = 0; i < field_68C.size; ++i)
+        if (field_68C.data[i] == owner)
+            return;
+    field_68C.PushBack(owner);
+}
+
 // @func 0x00188040 TargetableA::SetTransform
 void TargetableA::SetTransform(const ape::Matrix34& m)
 {

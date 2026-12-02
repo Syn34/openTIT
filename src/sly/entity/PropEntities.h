@@ -1245,9 +1245,15 @@ public:
     void Interface17CSlot5(const void* event) override;
     void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
+    // Primary slot 102 / +0x17C slot 0: walls (bodies without an owner, flat
+    // normals) push the figure away and lose their friction; figure kind
+    // 0x9472876D slides too; stackable targets are remembered as touched
+    // (the held one does not collide at all).
+    void OnStep(const void* event) override;
     // Primary slot 103 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
     ape::Vec3 field_1A0{};                   // 0x1A0 returned by slot 72
+    ape::Vec3 wallPush{};                    // 0x5F0 sum of the horizontal wall normals touched
 };
 
 // Definition of CompoundEntity (the Bentley alter ego).

@@ -277,6 +277,10 @@ float ContactEventProjectedVelocity(const void* event);
 // the point).
 ape::Vec3 ContactEventPosition(const void* event);
 void ContactEventDisable(const void* event);
+// Material of the contact (hkpContactPointProperties): friction (hkUFloat8
+// +0x0C) and the restitution byte (+0x0D).
+void ContactEventSetFriction(const void* event, float friction);
+void ContactEventSetRestitution(const void* event, uint8_t restitution);
 // Game user properties of a body (hkpProperty list +0x7C/+0x80): the owner
 // type ("OwnerType", 0xA734004D; "Entity" = 0x7A30D7E3) and the owner
 // ("OwnerPtr", 0x91C7CF5B); 0 when absent.
