@@ -2038,9 +2038,9 @@ public:
 };
 
 class SlyHeightFogTechnique : public AglTechnique {
-    // TODO(0x005C6D38 SlyHeightFogTechnique::BeginMaterial)
     // TODO(0x005C7210 SlyHeightFogTechnique::Draw)
 public:
+    void BeginMaterial(AglMaterial* material) override;
     // @func 0x007ABD9C SlyHeightFogTechnique::~SlyHeightFogTechnique
     // @func 0x007AF2F8 SlyHeightFogTechnique::~SlyHeightFogTechnique (deleting)
     ~SlyHeightFogTechnique() override = default;
@@ -2647,7 +2647,7 @@ void SelfLightTechnique::Draw(AglRenderItem* item)
 }
 
 // @func 0x005B5990 WaterTechnique::BeginMaterial
-// Vertex program: the UV animation in constant 9, branch bit 0 from material
+// Vertex program: the UV offset in constant 9, branch bit 0 from material
 // constant 10 and branch bit 1 when either wave has a positive height
 // (constants 11 and 16). Two waves of five material constants each (11..15
 // and 16..20: height, speed, length, steepness, direction in degrees) go to
@@ -2656,7 +2656,7 @@ void SelfLightTechnique::Draw(AglRenderItem* item)
 // warp parameters and transforms in 1..7, as TextureWarp.
 void WaterTechnique::BeginMaterial(AglMaterial* material)
 {
-    UploadUVTransform(material->anim, 9, 1.0f, 1.0f);
+    UploadUVOffset(material->anim, 9);
     SetTransformBranchBit0(MaterialConstantBitsSet(material, 10));
 
     ape::Matrix34 a{}, b{};
@@ -2729,6 +2729,57 @@ void WaterTechnique::Draw(AglRenderItem* item)
     BeginItemAlpha(item, 8);
     item->geometry->Draw(item);
     EndItemAlpha(item);
+}
+
+// @func 0x005C6B20 UploadHeightFogWaves
+// The two wave layers of a height fog material: vertex constants 0xB and
+// 0xC = (2 pi / length, height, phase, 0) from material constants 3..5 and
+// 9..11 (height, length, speed), 0xD and 0xE = the normalized directions
+// (x, 0, z, 1) from constants 0/1 and 6/7.
+static void UploadHeightFogWaves(const AglMaterial* material)
+{
+    constexpr float kTwoPi = 6.2831855f;
+    const float time = GetAnimationClock().time;
+    float shape[2][4];
+    float direction[2][4];
+    for (int i = 0; i < 2; ++i) {
+        const int base = 6 * i;
+        const float k = kTwoPi / MaterialConstant(material, base + 4);
+        shape[i][0] = k;
+        shape[i][1] = MaterialConstant(material, base + 3);
+        shape[i][2] = k * MaterialConstant(material, base + 5) * time;
+        shape[i][3] = 0.0f;
+        const float x = MaterialConstant(material, base);
+        const float z = MaterialConstant(material, base + 1);
+        const float inverseLength = 1.0f / std::sqrt(x * x + z * z);
+        direction[i][0] = x * inverseLength;
+        direction[i][1] = 0.0f;
+        direction[i][2] = z * inverseLength;
+        direction[i][3] = 1.0f;
+    }
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(0xB, 4, shape[0]);
+    cmd.SetVertexProgramConstants(0xC, 4, shape[1]);
+    cmd.SetVertexProgramConstants(0xD, 4, direction[0]);
+    cmd.SetVertexProgramConstants(0xE, 4, direction[1]);
+}
+
+// @func 0x005C6D38 SlyHeightFogTechnique::BeginMaterial
+// The UV animation in vertex constant 8, the eye depth image on texture
+// unit 4, fragment constant 0 = (near, far, 1 / near, (near - far) /
+// (near * far)) of the view being drawn (to linearize depth), then the
+// wave layers.
+void SlyHeightFogTechnique::BeginMaterial(AglMaterial* material)
+{
+    if (material->anim)
+        UploadUVTransform(material->anim, 8, 1.0f, 1.0f);
+    BindTexture(GetEyeDepthImage(), 4, 0);
+    const AglRenderTarget* view = GetRenderingView();
+    const float zNear = view->zNear;
+    const float zFar = view->zFar;
+    const float depth[4] = { zNear, zFar, 1.0f / zNear, (zNear - zFar) / (zFar * zNear) };
+    SetShaderConstant(0, depth);
+    UploadHeightFogWaves(material);
 }
 
 // @func 0x005B6420 WaterTechnique::End

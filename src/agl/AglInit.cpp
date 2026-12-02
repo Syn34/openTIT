@@ -10,6 +10,7 @@
 #include "agl/AglParticleProps.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglPostProcShaders.h"
+#include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglStencilShadow.h"
@@ -33,6 +34,10 @@ AglPoolSizes g_poolSizes;
 
 const AglTextureImage* g_displayImages[2] = {};   // 0x010F0E74, 0x010F0E84
 AglTexture* g_displayTextures[2] = {};            // 0x00F67500, 0x00F67504
+// Eye depth images: mono (0x010F0E78), left and right eye of frame packed
+// output (0x010F0E88, 0x010F0E8C) and the one used while the back buffer
+// is flagged (0x010F0EA4).
+const AglTextureImage* g_depthImages[4] = {};
 
 AglParticleGeometry* g_particleGeometry = nullptr;   // 0x010DDBBC
 // Cleared when the particle system starts (0x010DDC00, written with an
@@ -113,9 +118,30 @@ void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo
     g_displayImages[1] = stereo;
 }
 
+// @func 0x00536D28 GetDisplayImage
 const AglTextureImage* GetDisplayImage()
 {
     return g_displayImages[GetDisplaySettings().stereoOutput ? 1 : 0];
+}
+
+void SetDepthImages(const AglTextureImage* mono, const AglTextureImage* left,
+                    const AglTextureImage* right, const AglTextureImage* flagged)
+{
+    g_depthImages[0] = mono;
+    g_depthImages[1] = left;
+    g_depthImages[2] = right;
+    g_depthImages[3] = flagged;
+}
+
+// @func 0x00537BB8 GetEyeDepthImage
+const AglTextureImage* GetEyeDepthImage()
+{
+    const AglRenderSurface* backBuffer = GetBackBuffer();
+    if (backBuffer && backBuffer->field_94 < 0)
+        return g_depthImages[3];
+    if (!GetDisplaySettings().stereoOutput)
+        return g_depthImages[0];
+    return GetStereoMode() == kAglStereo_Left ? g_depthImages[1] : g_depthImages[2];
 }
 
 AglTexture* GetDisplayTexture(bool stereo)

@@ -48,9 +48,15 @@ struct AglTextureImage;
 class AglTexture;
 void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo);
 AglTexture* GetDisplayTexture(bool stereo);
-// The display image of the current output mode (the back buffer surface's
-// image, 0x00536D28 on that surface).
+// The display image of the current output mode.
 const AglTextureImage* GetDisplayImage();
+// Depth images the display set-up provides: mono, left and right eye of
+// frame packed output, and the one used while the back buffer has the
+// sign bit of field_94 set.
+void SetDepthImages(const AglTextureImage* mono, const AglTextureImage* left,
+                    const AglTextureImage* right, const AglTextureImage* flagged);
+// The depth image of the eye being drawn.
+const AglTextureImage* GetEyeDepthImage();
 // Copies the colour target into the display image of the current output
 // mode and returns that image (null without display images).
 const AglTextureImage* CopyFrameToDisplayImage();
