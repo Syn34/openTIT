@@ -86,6 +86,7 @@ public:
     // @func 0x00768138 ApeTArray<T>::PushBack (copy 6)
     // @func 0x0077214C ApeTArray<T>::PushBack (copy 7)
     // @func 0x00735530 ApeTArray<T>::PushBack (copy 8, 0x30-byte elements)
+    // @func 0x00742E4C ApeTArray<T>::PushBack (copy 9, 0x4C-byte elements)
     T& PushBack(const T& value)
     {
         if (m_count == m_capacity)
@@ -156,7 +157,17 @@ public:
         return -1;
     }
 
-    void Clear() { m_count = 0; }
+    // Empties the array; `release` also gives the storage back.
+    // @func 0x007609A0 ApeTArray<T>::Clear (copy 1)
+    // @func 0x007616B0 ApeTArray<T>::Clear (copy 2)
+    // @func 0x00787D74 ApeTArray<T>::Clear (copy 3)
+    void Clear(bool release = false)
+    {
+        if (release)
+            Release();
+        else
+            m_count = 0;
+    }
     void PopBack() { --m_count; }
 };
 
