@@ -20,6 +20,8 @@
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
+#include "agl/AglPostProc.h"
+#include "agl/AglRenderTarget.h"
 #include "agl/AglPrimitives.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -1063,6 +1065,69 @@ void BinocucomComponent::RenderCallback6(void* unused, BinocucomComponent* compo
 BinocucomComponent* BinocucomComponent::First()
 {
     return g_firstBinocucom;
+}
+
+// @func 0x002A1290 BinocucomComponent::ApplyVision
+void BinocucomComponent::ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision)
+{
+    constexpr uint32_t kTextureA = 0xAAECABB7u;
+    constexpr uint32_t kTextureB = 0x8FEAB734u;
+    constexpr uint32_t kDefaultReplacement = 0x67F7549Bu;
+    agl::AglTexture* textureA = agl::FindTexture(kTextureA);
+    agl::AglTexture* textureB = agl::FindTexture(kTextureB);
+    if (!view || !view->postProc)
+        return;
+    auto* thermal = static_cast<agl::AglThermalVisionBase*>(view->postProc->effects[agl::AglPostProcChain::kThermalVision]);
+    auto* bloom = static_cast<agl::AglBloomBase*>(view->postProc->effects[agl::AglPostProcChain::kBloom]);
+    if (thermal) {
+        thermal->field_18 = textureB;
+        thermal->field_1C = textureA;
+        thermal->field_20 = vision.mono ? 1 : 0;
+        thermal->field_30 = vision.visionOffset;
+        thermal->field_68 = vision.scanLineFreq;
+        thermal->color[0] = vision.colorTint.r;
+        thermal->color[1] = vision.colorTint.g;
+        thermal->color[2] = vision.colorTint.b;
+        thermal->color[3] = vision.colorTint.a;
+        thermal->gridSize[0] = thermal->gridSize[1] = 8.0f;
+        thermal->field_50[0] = 0.75f;
+        thermal->field_50[1] = 1.0f;
+        thermal->field_60[0] = 0.75f;
+        thermal->field_60[1] = 1.0f;
+    }
+    if (bloom) {
+        if (vision.bloom) {
+            bloom->intensity = 8.53f;
+            bloom->threshold[0] = 35.0f;
+            bloom->threshold[1] = 120.0f;
+            bloom->threshold[2] = 77.0f;
+            bloom->SetEnabled(true);
+        } else {
+            bloom->SetEnabled(false);
+        }
+    }
+
+    // The vision draw materials: the two textures, the material's
+    // replacement texture and the effect's constants.
+    static const float kConstants[] = {8.0f, 8.0f, 0.75f, 1.0f, 0.75f, 1.0f};
+    for (int i = 0; i < 4; ++i) {
+        agl::AglMaterial* material = visionDrawMaterials[i];
+        if (!material)
+            continue;
+        const uint32_t replacement = visionMaterials[i].replacement ? visionMaterials[i].replacement : kDefaultReplacement;
+        material->SetTexture(textureA, 1);
+        material->SetTexture(textureB, 2);
+        material->SetTexture(agl::FindTexture(replacement), 3);
+        for (int c = 0; c < 6; ++c)
+            *material->GetConstant(2 + c) = kConstants[c];
+        *material->GetConstant(8) = vision.scanLineFreq;
+        *material->GetConstant(9) = 1.0f;
+        *material->GetConstant(10) = 1.5f;
+        *material->GetConstant(11) = 0.35f;
+        *material->GetConstant(12) = 1.0f;
+    }
+    if (thermal)
+        thermal->SetEnabled(true);
 }
 
 // @func 0x002ABF18 BinocucomComponent::Render8

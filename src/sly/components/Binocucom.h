@@ -25,7 +25,7 @@
 
 #include <cstdint>
 
-namespace agl { class AglMaterial; class AglTexture; }
+namespace agl { class AglMaterial; class AglTexture; class AglRenderTarget; }
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; class ApeGuiResource; }
 namespace ape::world { class ApeObj; }
 namespace sly {
@@ -295,6 +295,11 @@ private:
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
     void LeaveMode(uint32_t mode);
     void EnterMode(uint32_t mode);   // TODO(0x002A1658)
+    // Sets the view's post effects up for `vision`: the thermal vision
+    // effect (tint, mono, offset, scan line frequency, its two textures) is
+    // switched on, bloom only for visions that ask for it; the vision draw
+    // materials get the same textures and constants (0x002A1290).
+    void ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision);
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
     void UpdateView(float dt);       // TODO(0x002A9190)
