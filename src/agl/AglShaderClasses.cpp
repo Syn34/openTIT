@@ -11,6 +11,8 @@
 #include "agl/AglState.h"
 #include "agl/AglTexture.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
@@ -1605,9 +1607,9 @@ public:
 };
 
 class ScreenWarpTechnique : public AglTechnique {
-    // TODO(0x005AF518 ScreenWarpTechnique::BeginMaterial)
-    // TODO(0x005AF730 ScreenWarpTechnique::Draw)
 public:
+    void BeginMaterial(AglMaterial* material) override;
+    void Draw(AglRenderItem* item) override;
     // @func 0x005AFAB8 ScreenWarpTechnique::End
     void End(AglMaterial* /*material*/) override {}
     // @func 0x007ABB8C ScreenWarpTechnique::~ScreenWarpTechnique
@@ -5843,6 +5845,49 @@ void TextureWarpTechnique::BeginMaterial(AglMaterial* material)
     SetShaderConstant(1, params);
     UploadWarpRows(a, 2);
     UploadWarpRows(b, 5);
+}
+
+// Screen warps sample the copy of the frame drawn so far; debug flag 0x04
+// switches them off.
+bool ScreenWarpsDisabled()
+{
+    return (GetDisplaySettings().debugFlags & 0x04) != 0;
+}
+
+// @func 0x005AF518 ScreenWarpTechnique::BeginMaterial
+// Fragment constants 1 and 2: the two scrolling layers (material constants
+// 0-2 and 3-5: the scroll rates are multiplied by the animation time, the
+// strength is scaled from 640 pixels to the display width); texture 0 is
+// the frame copy.
+void ScreenWarpTechnique::BeginMaterial(AglMaterial* material)
+{
+    const float time = GetAnimationClock().time;
+    const float pixelScale = 640.0f / float(GetDisplaySettings().width);
+    const float layers[2][4] = {
+        { time * MaterialConstant(material, 0), time * MaterialConstant(material, 1),
+          MaterialConstant(material, 2) * pixelScale, 1.0f },
+        { time * MaterialConstant(material, 3), time * MaterialConstant(material, 4),
+          MaterialConstant(material, 5) * pixelScale, 1.0f },
+    };
+    if (ScreenWarpsDisabled())
+        return;
+    SetShaderConstant(1, layers[0]);
+    SetShaderConstant(2, layers[1]);
+    // NOTE: the console only binds the texture and its LOD range (no
+    // address/filter state) when the cached unit 0 texture differs.
+    if (const AglTextureImage* frame = FrameCopyImage())
+        BindTexture(frame, 0, 0);
+}
+
+// @func 0x005AF730 ScreenWarpTechnique::Draw
+void ScreenWarpTechnique::Draw(AglRenderItem* item)
+{
+    if (ScreenWarpsDisabled())
+        return;
+    UploadWorldViewProj(item, 0);
+    ApplyItemFog(item, 0x20);
+    UploadMaterialVertexLights(item);
+    item->geometry->Draw(item);
 }
 
 // @func 0x005D2360 SlyWaterTechnique::BeginMaterial
