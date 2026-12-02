@@ -244,10 +244,44 @@ public:
     void* listB = nullptr;   // +0xA0 ApeTArray storage
 };
 
-// Target of the whack-a-penguin game (vtable 0x00B20B88, 0xB0 bytes).
+// Target of the whack-a-penguin game (vtable 0x00B20B88, 0xB0 bytes): a
+// penguin (or a hazard that must not be hit) rises from one of the four
+// holes, stays up for a while and sinks back; whacked, it ducks away.
 class WhackPenguinRecord : public MinigameActorRecord {
 public:
+    enum State : int32_t {
+        kState_Spawned = 0,
+        kState_Rising  = 1,
+        kState_Up      = 2,
+        kState_Sinking = 3,
+        kState_Whacked = 4,
+        kState_Gone    = 5,     // whacked and down
+        kState_Escaped = 6,     // sank back unhit
+    };
+    // Definitions of the penguins and the hazards.
+    static constexpr uint32_t kDefPenguin = 0x802B5FF9u;
+    static constexpr uint32_t kDefHazard = 0x5C16D7C0u;
+
     ~WhackPenguinRecord() override;
+    // 0x0041A414: takes the game's configuration, spawns `def` on the point
+    // `holePoint`.
+    void Init(const struct WhackPenguinConfig& config, class WhackPenguinMinigame* owner, uint32_t def,
+              uint32_t holePoint);
+    // 0x0041AD08: one frame (hazards run at double speed).
+    void Update(float dt);
+    // 0x0041AB20: rising until the rise clip ends.
+    void Rise(float dt);
+    // 0x0041B200: a whack at hole `index`; true when it hit this target.
+    bool Whack(int32_t index);
+
+    uint32_t configCopy[17] = {};           // +0x08 the game's configuration words
+    class WhackPenguinMinigame* game = nullptr;   // +0x4C
+    int32_t state = kState_Spawned;         // +0x50
+    float timer = 0.0f;                     // +0x54
+    float duration = 0.0f;                  // +0x58
+    ape::Matrix34 transform{};              // +0x60 the hole point (identity until placed)
+    int32_t hole = -1;                      // +0xA0
+    bool hazard = false;                    // +0xA4
 };
 
 } // namespace gameplay

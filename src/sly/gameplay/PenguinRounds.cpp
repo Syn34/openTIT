@@ -243,7 +243,8 @@ WhackPenguinMinigame::WhackPenguinMinigame(SlyGame* gameIn, const void* configWo
                       ownerIn)
 {
     std::memcpy(&config, configWords, sizeof(config));
-    for (ape::Matrix34& transform : transforms)
+    standInStart = ape::world::kWorldIdentity;
+    for (ape::Matrix34& transform : holeTransforms)
         transform = ape::world::kWorldIdentity;
     // NOTE: the meaning of flags1C bit 14 is unknown.
     flags1C |= 0x4000u;
@@ -483,9 +484,9 @@ void WhackPenguinMinigame::Slot21()
     CloseCamera();
     GivePlayerBack(0x2CE9837Eu);
     hud::ShowType4000ByName(0xF6B16611u, false, true, false);
-    field_1D0 = 0;
-    field_1C4 = 0;
-    field_1C8 = 0;
+    startText = nullptr;
+    misses = 0;
+    sent = 0;
     for (WhackPenguinRecord* record : penguins)
         delete record;
     penguins.Clear();
@@ -621,23 +622,23 @@ void WhackPenguinMinigame::Reset()
     placePending = true;
     for (int i = 0; i < 4; ++i) {
         if (ape::world::ApeObj* point = penguin::FindPoint(config.words1to5[i]))
-            transforms[i] = point->GetLocal();
+            holeTransforms[i] = point->GetLocal();
     }
     gui = OpenHud();
-    field_1D0 = 0;
+    startText = nullptr;
     for (WhackPenguinRecord* record : penguins)
         delete record;
     penguins.Clear();
-    field_1C8 = 0;
-    field_1C4 = 0;
-    field_1CC = 0;
+    sent = 0;
+    misses = 0;
+    whacked = 0;
     flags[0] = flags[1] = flags[2] = 0;
     if (standIn)
         if (entity::Entity* part = standIn->FindDescendant(kPart_Hidden))
             part->SetVisible(true, true, true, true);
     running = true;
     lifePopup = FindLifePopup(config.lives, lifePopup);
-    field_1EC = false;
+    introDone = false;
 }
 
 } // namespace gameplay
