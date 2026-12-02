@@ -11,7 +11,7 @@ namespace sly { namespace entity { struct ComponentDesc; class Entity; class Ent
 namespace ape::world { class ApeObj; }
 namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
-namespace sly::camera { class BinocucomCameraMode; }
+namespace sly::camera { class BinocucomCameraMode; struct ShoulderSettings; }
 namespace agl { class AglTexture; }
 namespace sly { namespace anim { class AnimController; } }
 namespace sly { class GameEventListener; }
@@ -129,8 +129,9 @@ entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entit
 // the weapon component), and the launches of the aimed (1, 0x000EEE80) and
 // direct (2, 0x000EE710) launch types from the weapon's point `point`.
 ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point);
+// `muzzle` is the frame the shot leaves from (the weapon's muzzle frame).
 entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
-                                        entity::Entity* target);
+                                        entity::Entity* target, const ape::Matrix34& muzzle);
 // A homing shot (0x000EDE30 with a target entity): towards `target`.
 entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
                                       const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
@@ -276,6 +277,20 @@ ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj* object);
 // Queues a draw of `object` on the game world's render call buffer
 // (0x00564FF8 on game world +0x1285E8 +8, draw function 0x005A1524).
 void QueueObjectDraw(ape::world::ApeObj* object);
+
+// -- shooting component ------------------------------------------------------------
+// Over-the-shoulder camera settings of a character's definition (the block
+// at CharacterDef +0x510, settings at +0x520), null when unknown.
+const camera::ShoulderSettings* CharacterShoulderSettings(const entity::Entity* character);
+// Collision group the shots of `shooter` ignore (the console reads +0x2C >> 16
+// of the object entity slot 36 returns).
+uint32_t ShooterCollisionGroup(entity::Entity* shooter);
+// A super shot kill of `target` counts for the crack-shot award (slot 30 of
+// the AI object at entity +0xF4).
+bool CountsAsCrackShotKill(entity::Entity* target);
+// Entities of type bit 5 with bit 7 of their half-word +0x1B0 set are not
+// offered to the shooting lock-on.
+bool EntityShootingIgnored(const entity::Entity* entity);
 
 } // namespace components
 } // namespace sly

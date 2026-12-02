@@ -69,6 +69,17 @@ struct alignas(16) AnimIkGoal {
     ape::Vec3 target{};               // +0x20
     bool enabled = false;             // +0x30
 };
+// A bone override (+0x70, 0x30 bytes): a local rotation (and translation)
+// applied to one bone of the next pose. NOTE: the role of the two
+// half-words is not decoded (the shooting component writes 1 and 0); the
+// pose code that consumes the list is not ported.
+struct alignas(16) AnimBoneOverride {
+    int32_t bone = -1;                // +0x00
+    uint16_t mode = 1;                // +0x04
+    uint16_t flags = 0;               // +0x06
+    ape::Vec3 translation{};          // +0x10
+    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x20 quaternion
+};
 // The look-at block (+0x74, 0xB0 bytes). NOTE: only its target and blend
 // weights are known.
 struct alignas(16) AnimLookAt {
@@ -203,7 +214,9 @@ public:
     ape::ApeTArray<AnimRecord20>* records64 = nullptr;     // +0x64 0x20-byte records
     ape::ApeTArray<AnimIkGoal>* ikGoals = nullptr;         // +0x68 created by AddIkGoal
     ape::ApeTArray<AnimRecord140>* records6C = nullptr;    // +0x6C 0x140-byte records owning an object
-    ape::ApeTArray<uint32_t>* field_70 = nullptr;          // +0x70 NOTE: element type unknown
+    // +0x70 bone rotation overrides pushed by gameplay code for the next
+    // pose (the shooting component bends the spine with them).
+    ape::ApeTArray<AnimBoneOverride>* boneOverrides = nullptr;
     AnimLookAt* lookAt = nullptr;             // +0x74 (bucket allocated)
 };
 
@@ -278,6 +291,10 @@ AnimTree* ParseAnimTree(ape::xml::XmlElement* root, ape::xml::XmlElement* elemen
 AnimBlendMap* ParseAnimBlendMap(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
 struct BoneWeightList;
 BoneWeightList* ParseBoneWeightList(ape::xml::XmlElement* root, ape::xml::XmlElement* element);
+
+// Frees every anim map of the registry (components::AnimMaps) and empties
+// it (0x002888C4, level unload).
+void ClearAnimMaps();
 
 // -- module state ---------------------------------------------------------------
 

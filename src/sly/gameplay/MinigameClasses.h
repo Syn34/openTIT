@@ -46,6 +46,10 @@ class BartenderMinigame : public Minigame,
                           public MinigameListener {
 public:
     ~BartenderMinigame() override;
+    // Slot 15: while the game HUD is hidden the minigame's own element shows
+    // and the player entity is woken up (0x003A9160); showing the HUD again
+    // hides the element and puts the player to rest.
+    void SetHudHidden(bool hidden) override;
 
     std::vector<uint8_t> field_48;     // +0x48 compact array
     ape::ApeTArray<void*> field_60;    // +0x60

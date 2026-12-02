@@ -1,5 +1,6 @@
 // openTIT - Agl start-up: the graphics layer's part of SystemInit (flag 4).
 #include "agl/AglInit.h"
+#include "agl/AglRenderQueue.h"
 
 #include "agl/AglDeferred.h"
 #include "agl/AglDisplay.h"
@@ -92,6 +93,9 @@ void InstallWorldRenderHooks()
     hooks.setMeshOwnerName = [](ape::world::AglMesh* mesh, const char* name) { ToTopology(mesh)->SetName(name); };
     hooks.releaseMesh = [](ape::world::AglMesh* mesh) { ToTopology(mesh)->Release(); };
     hooks.enableMeshShadows = [](ape::world::AglMesh* mesh) { ToTopology(mesh)->SetFlags(true, false, false); };
+    hooks.drawMesh = [](ape::world::AglMesh* mesh, void* drawParams) {
+        QueueMeshDraw(ToTopology(mesh), *static_cast<AglDrawParams*>(drawParams));
+    };
     hooks.getMeshPartCount = [](ape::world::AglMesh* mesh) { return ToTopology(mesh)->meshCount; };
     hooks.getMeshPartMaterialFlags = [](ape::world::AglMesh* mesh, int part) {
         const AglMaterial* material = ToTopology(mesh)->meshes[part].material;
@@ -110,6 +114,21 @@ const AglPoolSizes& GetPoolSizes()
 AglParticleGeometry* GetParticleGeometry()
 {
     return g_particleGeometry;
+}
+
+// @func 0x0050FE10 FlipParticleGeometry
+void FlipParticleGeometry()
+{
+    AglParticleGeometry* geometry = g_particleGeometry;
+    if (!geometry)
+        return;
+    geometry->frame = (geometry->frame + 1) & 1;
+    geometry->vertexBase = static_cast<uint8_t*>(geometry->vertices[geometry->frame].data);
+    geometry->indexBase = static_cast<uint16_t*>(geometry->indices[geometry->frame].data);
+    geometry->vertexCursor = geometry->vertexBase;
+    geometry->indexCursor = geometry->indexBase;
+    geometry->vertexEnd = geometry->vertexBase + geometry->vertexBytes;
+    geometry->indexEnd = geometry->indexBase + geometry->indexBytes / sizeof(uint16_t);
 }
 
 void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo)

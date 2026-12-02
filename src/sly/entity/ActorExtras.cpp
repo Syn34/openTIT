@@ -20,6 +20,7 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 #include "sly/save/GameSettings.h"
 #include "ape/input/ApeInputDevice.h"
 #include "agl/AglRenderTarget.h"
@@ -428,6 +429,62 @@ void TweenActor::DropField368()
         field_368 = nullptr;
         tweenFlags &= ~kHeld;
     }
+}
+
+// @func 0x001EEB40 TweenActor::CanInteractWith
+bool TweenActor::CanInteractWith(Entity* other, int kind, float* priority)
+{
+    constexpr uint32_t kHeld = 1u << 29;              // tweenFlags: field_368 waits for the costume
+    constexpr uint32_t kJob_SlyRobin = 0xFEE2E46Au;   // "SlyRobin" (job value and definition)
+    constexpr uint32_t kDef_Sly = 0x00014120u;        // "Sly"
+    constexpr uint32_t kType_Character = 0x8;
+    constexpr int kKind_Use = 3;
+    constexpr uint8_t kTransparentBlack[4] = {0, 0, 0, 0};
+
+    if (!(flags & kEnt_Visible) || !field_1F8 || !field_324)
+        return false;
+    if (g_game->ReturnTreasureActive())
+        return false;
+
+    const bool isCharacter = other && (other->typeBits[0] & kType_Character);
+    auto refuse = [&]() {
+        if ((tweenFlags & kHeld) && other)
+            DropField368();
+        return false;
+    };
+    if (!isCharacter)
+        return refuse();
+    if (!game::GetJobManager()->IsJobValueFlagged(kJob_SlyRobin))
+        return false;
+    if (!ActorEntity::CanInteractWith(other, kind, priority) || GetState(0) != 0 || kind != kKind_Use)
+        return refuse();
+
+    const uint32_t userDef = other->def ? other->def->nameHash : 0;
+    if (userDef == kJob_SlyRobin) {
+        // In costume: the prompt goes and the range may be used.
+        if (tweenFlags & kHeld) {
+            hud::ShowByName(kHud_TweenTarget, false, true, false);
+            if (field_368) {
+                field_368->Release(false);
+                field_368 = nullptr;
+            }
+            tweenFlags &= ~kHeld;
+        }
+        return true;
+    }
+    if (userDef != kDef_Sly || (other->flags & kEnt_Active))
+        return refuse();
+    if (tweenFlags & kHeld)
+        return false;
+    // Plain Sly: ask for the costume and remember him.
+    hud::ShowTextByName(0.0f, kHud_TweenTarget, "$BUTTON_LTRIG2 $STR_COSTUME", true, false, nullptr,
+                        kTransparentBlack);
+    if (!field_368) {
+        field_368 = other;
+        other->AddRef();
+    }
+    tweenFlags |= kHeld;
+    return false;
 }
 
 // @func 0x001EFD4C TweenActor::SignalFail

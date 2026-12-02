@@ -133,7 +133,7 @@ AglEmitter::AglEmitter(AglEmitProperties* props)
     SetBurstState(bursts ? kBurst_Waiting : kBurst_None);
     if (GetBurstState() != kBurst_None)
         m_emitAccum = 1.0f;
-    field_44 = nullptr;
+    m_cullVolumes = nullptr;
 }
 
 // @func 0x00500548 AglEmitter::~AglEmitter
@@ -392,7 +392,7 @@ void AglParticleEmitter::Update(float dt)
 AglEmitter* AglParticleEmitter::Clone() const
 {
     auto* clone = new AglParticleEmitter(m_props.Get());
-    clone->field_44 = field_44;
+    clone->m_cullVolumes = m_cullVolumes;
     return clone;
 }
 
@@ -400,16 +400,6 @@ AglEmitter* AglParticleEmitter::Clone() const
 void AglParticleEmitter::Destroy()
 {
     delete this;
-}
-
-// TODO(0x00507B18 AglParticleEmitter::Draw)
-// Picks the sprite or mesh path, builds the draw packet, evaluates the
-// particles (0x00506598) and runs the builder of the packet's alignment
-// (0x005019B8..0x005043B0, meshes 0x00505518/0x00505740).
-bool AglParticleEmitter::Draw(const ape::Matrix34* /*matrix*/, const AglLight* /*light*/,
-                              uint32_t /*arg*/, void* /*target*/)
-{
-    return false;
 }
 
 // @func 0x005012A4 AglParticleEmitter::UploadObjectViewProjection

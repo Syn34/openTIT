@@ -75,9 +75,20 @@ struct AglParticleGeometry {
     uint32_t stride = 0;                // +0xD8
     uint32_t field_DC = 0;              // +0xDC copy of the vertex byte size
     uint32_t field_E0 = 0;              // +0xE0 copy of the index byte size
-    uint32_t used[7] = {};              // +0xE4..+0xFC NOTE: per-frame fill counters (guess)
+    // Fill state of the frame being built (+0xE4..+0xFC).
+    uint32_t frame = 0;                 // +0xE4 buffer pair in use
+    uint8_t* vertexBase = nullptr;      // +0xE8
+    uint16_t* indexBase = nullptr;      // +0xEC
+    uint8_t* vertexCursor = nullptr;    // +0xF0 next vertex to write
+    uint16_t* indexCursor = nullptr;    // +0xF4 next index to write
+    uint32_t drawFirst = 0;             // +0xF8 first index of the last batch
+    uint32_t drawCount = 0;             // +0xFC indices of the last batch
     uint32_t field_100 = 1;             // +0x100
+    uint8_t* vertexEnd = nullptr;       // +0x180 end of the vertex buffer in use
+    uint16_t* indexEnd = nullptr;       // +0x200 end of the index buffer in use
 };
+// Starts filling the other buffer pair (once per frame).
+void FlipParticleGeometry();
 AglParticleGeometry* GetParticleGeometry();
 
 } // namespace agl

@@ -354,6 +354,8 @@ public:
     // Sends the anim scripts the events of the alter ego's place relative
     // to the nearer player (0x0017A3F0).
     void UpdateScreenEvents();
+    // The nearer player is in sight of the alter ego (0x0017A1E0).
+    bool CanSeeNearerPlayer();
     int32_t alterState = 0;              // 0x188
     float stateTime = 0.0f;              // 0x18C seconds since states 1 and 3 began
     float flashTime = 0.0f;              // 0x190
@@ -1120,6 +1122,15 @@ public:
     void OnSpawn() override;
     // Places a stacked target on its holder (0x00191128).
     void PlaceOnStack();
+    // The point farthest from `origin` among `start`, the position of
+    // `target` and (recursively) those of its stacked children (0x0019521C).
+    static ape::Vec3 FarthestPoint(const TargetableB* target, const ape::Vec3& origin, const ape::Vec3& start);
+    // Whether the target's body should collide with `other` (0x00197430):
+    // stacked targets collide only with targets of another stack (and only
+    // while field_29D is set and neither is stacking); entities of
+    // definition 0x02D45643 never collide; those of definition 0x961B6157
+    // are let through for a while near the target's spawn point.
+    bool CollidesWith(const Entity* other);
 
     ape::ApeTArray<TargetableB*> children;   // 0x254
     TargetableB* parent = nullptr;           // 0x268

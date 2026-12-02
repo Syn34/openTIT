@@ -1,5 +1,7 @@
 // openTIT - Projectiles (see Projectiles.h).
 #include "sly/entity/Projectiles.h"
+#include "sly/components/OffscreenMarker.h"
+#include "sly/game/SlyGame.h"
 
 #include <algorithm>
 #include "sly/entity/EntityHits.h"
@@ -85,6 +87,53 @@ void EntityProjectileMine::SetState(int newState)
 {
     armed = newState == 1 && Def()->armOnApproach;
     state = newState;
+}
+
+// @func 0x000F5200 EntityProjectileMine::AcquireTarget
+void EntityProjectileMine::AcquireTarget()
+{
+    constexpr uint32_t kTimeScale_Chase = 0x03B552DEu;   // NOTE: name of the time scale unknown
+    const ProjectileMineDef* mineDef = Def();
+    if (!mineDef->field_1B5)
+        return;
+    // NOTE: the console repeats this test nine times (a loop over the player
+    // slots that always reads the first one).
+    Entity* player = g_game->Player(0).character;
+    const ape::Vec3& p = player->transform.translation;
+    const ape::Vec3& own = transform.translation;
+    const float dx = p.x - own.x, dy = p.y - own.y, dz = p.z - own.z;
+    const bool atPlayer = dx == 0.0f && dy == 0.0f && dz == 0.0f;
+    const float distance = atPlayer ? mineDef->field_1A0 : std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (mineDef->field_1A0 < distance)
+        return;
+
+    Entity* newTarget = (player && (player->typeBits[0] & 1)) ? player : nullptr;
+    if (newTarget != target) {
+        if (target)
+            target->Release(false);
+        target = newTarget;
+        if (target)
+            target->AddRef();
+        if (marker) {
+            if (marker->target2)
+                marker->target2->Release(false);
+            marker->target2 = target;
+            if (target && (target->flags & kEnt_Alive))
+                target->AddRef();
+        }
+    }
+    SetTimeScale(kTimeScale_Chase, true);
+    tween_284.from = 0.0f;
+    tween_284.to = field_268;
+    tween_284.elapsed = 0.0f;
+    tween_284.SetDuration(mineDef->field_1A4);
+    tween_2A8.from = mineDef->field_1A8;
+    tween_2A8.elapsed = 0.0f;
+    tween_2A8.to = mineDef->field_1AC;
+    tween_2A8.SetDuration(mineDef->field_1B0);
+    const float inv = 1.0f / std::sqrt(dx * dx + dy * dy + dz * dz);
+    field_2D0 = {dx * inv, dy * inv, dz * inv, field_2D0.pad};
+    SetState(3);
 }
 
 // @func 0x000F5E28 EntityProjectileMine::SetTargetPoint

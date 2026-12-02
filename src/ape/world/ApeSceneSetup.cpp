@@ -6,6 +6,7 @@
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/world/ApeWorldMath.h"
 
@@ -265,10 +266,33 @@ void SetupCameraInstances()
 {
 }
 
-// TODO(0x00596A8C UpdateProcAnims) procedural animation of the render node
-// table on the worker threads, then the per-object node refresh.
-void UpdateProcAnims(int /*phase*/)
+namespace {
+uint32_t s_emitterUpdateFrame = 0xFFFFFFFF;   // 0x01194568
+} // namespace
+
+// TODO(0x00596A8C UpdateProcAnims) end of frame world work. Ported so far:
+// the emitter update (once per world update; the console splits lists of
+// more than 0x200 definitions between two worker threads) and the skinning
+// of the queued skeletons. Still open: the draw records of the objects
+// queued in the list at 0x0116BD08 (record set-up 0x00579C50), the copy of
+// the dynamic lighting list (0x011944C4) into the list at 0x011944D8, and
+// the frame counter at EngineConfig +0x60 (phases 1 and 2).
+void UpdateProcAnims(int phase)
 {
+    if (phase != 0 && phase != 2)
+        return;
+    if (s_emitterUpdateFrame != s_lastUpdateFrame) {
+        s_emitterUpdateFrame = s_lastUpdateFrame;
+        UpdateEmitterDefs(s_worldFrameTime, GetEmitterDefArray(), GetEmitterDefCount());
+    }
+    for (uint32_t i = 0; i < g_skeletonQueue.count; ++i) {
+        ApeSkeleton* skeleton = g_skeletonQueue.items[i];
+        if (!skeleton)
+            continue;
+        skeleton->ComputeSkinMatrices(skeleton->skin);
+        skeleton->flags &= ~kSkelFlag_Queued;
+    }
+    g_skeletonQueue.count = 0;
 }
 
 // TODO(0x0059845C ApeProceduralMatrixAnimMgr::Advance)

@@ -40,7 +40,9 @@ struct AglLightSet {
     float ambient[4] = {};            // 0x10
     float directionalColor[4] = {};   // 0x20
     float direction[4] = {};          // 0x30
-    AglLocalLight locals[1] = {};     // 0x40, 'variant' entries
+    // 0x40, 'variant' entries (up to three; the console allocates the set
+    // with room for all of them).
+    AglLocalLight locals[3] = {};
 };
 
 // Stencil reference tagging of item draws (0x010DDA60/0x010DDA61): each lit

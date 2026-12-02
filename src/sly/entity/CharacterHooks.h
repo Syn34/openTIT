@@ -72,6 +72,10 @@ ape::Vec3 PhysicsCompUpVector(EntityComponent* component);
 // The movement mode itself (+0x1A0 bits 28-30).
 int PhysicsCompMovementMode(const EntityComponent* component);
 ape::Vec3 PhysicsCompSideVector(EntityComponent* component);
+// World position of the physics component's body: its position (+0x1E0),
+// raised along the surface's up axis by the offset +0x210 when the body is
+// set up (+0x20) (0x0026A540).
+ape::Vec3 PhysicsCompBodyPosition(EntityComponent* component);
 // Animation map component (0x0E): clip registered under a name (0x00288974).
 void* AnimMapFindClip(EntityComponent* animMap, uint32_t name);
 
@@ -89,6 +93,9 @@ void Component15Reset(EntityComponent* component);
 // Component 0x15 (attached props): the world objects it owns (+0xB60, count +0xB80).
 uint32_t Component15ObjectCount(EntityComponent* component);
 ape::world::ApeObj* Component15Object(EntityComponent* component, uint32_t index);
+// Shooting component (type 0x25, not ported): a shot is running (byte +0x150).
+// NOTE: meaning taken from the binocucom check that refuses it.
+bool ShootingCompBusy(EntityComponent* component);
 // Component 0x03: bit 31 of word +0x28 (set while it holds the character). NOTE: meaning guessed.
 bool Component03Busy(EntityComponent* component);
 

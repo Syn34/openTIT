@@ -34,6 +34,9 @@ ape::Vec3 CenterComponentOffset(EntityComponent* component)
 {
     return static_cast<components::SimplePhysicsComponent*>(component)->CenterOffset();
 }
+// TODO(0x00296D48 WeaponComponent::ShotDirection): not ported; the direction
+// is left as it is.
+bool WeaponShotDirection(EntityComponent*, ape::Vec3&, Entity*, uint32_t) { return false; }
 
 // TODO(world object as script reference)
 ape::ApeRefCounted* EntityWorldObjectRef(Entity*) { return nullptr; }

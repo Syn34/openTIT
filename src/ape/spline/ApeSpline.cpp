@@ -177,18 +177,29 @@ void ApeSpline::Init(uint32_t numPoints, bool closed, bool flag)
     m_numPoints = m_capacity;
 }
 
+// @func 0x00760BE0 CopySplinePoint
+void CopySplinePoint(SplinePoint& out, const SplinePoint& p)
+{
+    out.position.x = p.position.x;
+    out.position.y = p.position.y;
+    out.position.z = p.position.z;
+    out.inTangent.x = p.inTangent.x;
+    out.inTangent.y = p.inTangent.y;
+    out.inTangent.z = p.inTangent.z;
+    out.outTangent.x = p.outTangent.x;
+    out.outTangent.y = p.outTangent.y;
+    out.outTangent.z = p.outTangent.z;
+    out.param = p.param;
+}
+
 void ApeSpline::CopyFrom(const ApeSpline& other)
 {
     if (this == &other)
         return;
     // Init adds the closing point again for closed splines.
     Init(other.m_capacity - (other.m_closed ? 1 : 0), other.m_closed, other.m_flag);
-    for (uint32_t i = 0; i < other.m_capacity; ++i) {
-        m_points[i].position = other.m_points[i].position;
-        m_points[i].inTangent = other.m_points[i].inTangent;
-        m_points[i].outTangent = other.m_points[i].outTangent;
-        m_points[i].param = other.m_points[i].param;
-    }
+    for (uint32_t i = 0; i < other.m_capacity; ++i)
+        CopySplinePoint(m_points[i], other.m_points[i]);
     m_numPoints = other.m_numPoints;
     m_length = other.m_length;
     m_lastSegment = 0;

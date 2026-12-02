@@ -448,7 +448,7 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
         switch (setup.launchType) {
         case 1:
         case 2:
-            TrackShot(SpawnLaunchedProjectile(setup.launchType, this, point, at));
+            TrackShot(SpawnLaunchedProjectile(setup.launchType, this, point, at, muzzle));
             break;
         case 3:
             if (spread == 0)

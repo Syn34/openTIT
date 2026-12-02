@@ -1,6 +1,7 @@
 // openTIT - Knowledge hooks: TODO stubs (see KnowledgeHooks.h).
 #include "sly/knowledge/KnowledgeHooks.h"
 #include "sly/components/WeaponComponent.h"
+#include "sly/entity/Character.h"
 #include "sly/game/GameMessages.h"
 #include "sly/levels/ai/AIController.h"
 #include "sly/levels/ai/AICharacter.h"
@@ -33,7 +34,12 @@ void AISetMaxRotationRate(Entity*, float) {}
 void CharacterSetAdditiveAlpha(Entity*, float) {}
 void EntitySetMotionTuning(Entity*, uint32_t, uint32_t, uint32_t, uint32_t) {}
 void PadRumble(int, float, float) {}
-void CharacterPlayFootstep(Entity*, bool, uint32_t) {}
+void CharacterPlayFootstep(Entity* entity, bool rightFoot, uint32_t attachType)
+{
+    // Characters only (entity type bit 3).
+    if (entity && entity->HasTypeBit(3))
+        static_cast<entity::Character*>(entity)->PlayFootstep(rightFoot, attachType);
+}
 void CharacterFootIK(Entity*, uint32_t, bool) {}
 void CharacterSetProjectileParams(Entity*, float, bool, bool) {}
 float CharacterAnimRate(EntityComponent*, float speed) { return speed; }

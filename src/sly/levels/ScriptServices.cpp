@@ -9,6 +9,7 @@
 
 #include <vector>
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/ActorEntities.h"
 #include "sly/gameplay/SequenceCommands3.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/AudioSystem.h"
@@ -174,7 +175,13 @@ void EntitySetOutline(WorldObject* entity, const ape::xml::Color8& color, float 
 void ObjectSetOutline(ape::ApeRefCounted* object, const ape::xml::Color8& color, float thickness) { (void)object; (void)color; (void)thickness; }
 void GameWorldSetPlayerEntity(int playerIndex, uint32_t entityDef, bool flag) { (void)playerIndex; (void)entityDef; (void)flag; }
 bool EntityHasClassFlag3(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
-void MountableAttachPlayer(WorldObject* mount, WorldObject* player) { (void)mount; (void)player; }
+void MountableAttachPlayer(WorldObject* mount, WorldObject* player)
+{
+    // Only the mountable interactive props (entity type bit 62) take riders.
+    entity::Entity* entity = reinterpret_cast<entity::Entity*>(mount);
+    if (entity && entity->HasTypeBit(62))
+        static_cast<entity::InteractivePropC*>(entity)->ScriptMount(reinterpret_cast<entity::Entity*>(player));
+}
 void MountableDetachPlayer(WorldObject* mount, WorldObject* player) { (void)mount; (void)player; }
 
 int ProfileFindAbility(uint32_t abilityName) { return game::FindAbility(abilityName); }

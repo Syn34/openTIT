@@ -21,6 +21,7 @@
 
 #include "agl/AglParticleProps.h"
 #include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
 
 #include <cstdint>
 
@@ -92,6 +93,18 @@ struct AglParticleRing {
     void PopOldest();
 };
 
+// A box that hides the particles inside it (0x50 bytes): the half sizes
+// and the transform from world space into the box.
+struct AglParticleCullBox {
+    float halfExtents[4];                       // +0x00 (the fourth value is not used)
+    ape::Matrix34 worldToBox;                   // +0x10
+};
+// The cull boxes of an emitter ({data, count} at emitter +0x44).
+struct AglParticleCullVolumes {
+    const AglParticleCullBox* boxes = nullptr;
+    uint16_t count = 0;
+};
+
 // Per-draw description of an emitter handed to the particle builders (0x90
 // bytes, allocated from the frame scratch stack on the console).
 struct AglParticleDrawPacket {
@@ -125,9 +138,11 @@ public:
     // timeScale), runs the burst cycle, accumulates the number of particles
     // to emit and tracks the motion of the transform.
     virtual void Update(float dt);
-    // Slot 3. NOTE: the draw path (0x00507B18) is not ported; the arguments
-    // are the object matrix, its lights and two values passed through.
-    virtual bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* target) = 0;
+    // Slot 3: draws the live particles for an instance with object matrix
+    // 'matrix' and its lights. 'arg' is passed through to the draw packet;
+    // 'job' is the SPU job record of the console path (unused here). False
+    // when there was nothing to draw.
+    virtual bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job) = 0;
     // Slot 4: SPU job record for the particle builders (0x0050809C on the
     // concrete class); none by default.
     virtual bool BuildDrawJob(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job);
@@ -195,9 +210,8 @@ protected:
     float m_prevPosition[3] = {};                // +0x20 transform translation at the last update
     float m_velocity[3] = {};                    // +0x30 transform velocity
     uint8_t m_flags = 0;                         // +0x40
-    // +0x44: copied by Clone and read by the draw path as {data, count16}.
-    // NOTE: purpose unknown.
-    void* field_44 = nullptr;
+    // +0x44: boxes that hide the particles inside them (copied by Clone).
+    const struct AglParticleCullVolumes* m_cullVolumes = nullptr;
 };
 
 class AglTEmitter : public AglEmitter {
@@ -229,7 +243,7 @@ public:
     ~AglParticleEmitter() override;
 
     void Update(float dt) override;
-    bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* target) override;
+    bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job) override;
     AglEmitter* Clone() const override;
     void Destroy() override;
 
@@ -256,7 +270,60 @@ private:
     void Bounce(AglParticle& particle, const float position[3], float bounce, const float plane[4]) const;
     // Tests every live particle against the collision planes.
     void Collide();
+
+    // --- drawing (AglParticleDraw.cpp) ---
+    // Evaluates every live particle for this frame into the draw scratch
+    // arrays (colour, size, texture frame, rotation, position, velocity),
+    // dropping the invisible ones; sets packet.drawnCount. 'view' is the
+    // world to camera transform of the view being drawn.
+    void EvaluateParticles(AglParticleDrawPacket& packet, const ape::Matrix34& view,
+                           const AglParticleCullVolumes* cull);
+    // Material, vertex transform and stencil set-up of sprite particles.
+    void BeginSpriteDraw(const ape::Matrix34& matrix);
+    // The sprite builders, one per alignment: quads facing the camera (0),
+    // in the emitter's XY (1), XZ (2) or YZ (3) plane, in the XY plane of
+    // the camera-yawed frame (4) or across the direction of motion (5).
+    void BuildViewSprites(const AglParticleDrawPacket& packet);
+    void BuildXYSprites(const AglParticleDrawPacket& packet);
+    void BuildXZSprites(const AglParticleDrawPacket& packet);
+    void BuildYZSprites(const AglParticleDrawPacket& packet);
+    void BuildYawSprites(const AglParticleDrawPacket& packet);
+    void BuildVelocitySprites(const AglParticleDrawPacket& packet);
+    // Mesh particles: world matrices from the particle rotation, size and
+    // position (5: turned to the direction of motion), then the draws.
+    void BuildMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj);
+    void BuildVelocityMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj);
+    // Draws the particles grouped by the mesh each one picked.
+    void DrawMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj);
+    // Binds the vertex arrays of particle mesh 'slot' (none past the last).
+    void BindParticleMesh(uint32_t slot) const;
+    // Draws particle 'index' with mesh 'slot'.
+    void DrawParticleMesh(uint32_t slot, uint32_t index, const ape::Matrix44& viewProj) const;
 };
+
+// Per-particle values written by EvaluateParticles and read by the
+// builders (static arrays at 0x010CA530..0x010DC740 on the console).
+struct AglParticleDrawScratch {
+    static constexpr uint32_t kMaxParticles = 512;
+    float size[kMaxParticles];                  // 0x010CA530
+    float uv[kMaxParticles][4];                 // 0x010CAD30 u0, u1, v0, v1
+    ape::Vec4 world[kMaxParticles];             // 0x010CCD30 position (particle space)
+    ape::Vec4 velocity[kMaxParticles];          // 0x010CED30
+    ape::Vec4 view[kMaxParticles];              // 0x010D0D30 position in camera space
+    uint32_t meshLists[4][kMaxParticles];       // 0x010D1D30 particles per extra mesh
+    uint32_t meshListCount[4];                  // 0x010D3D30
+    uint8_t meshPick[kMaxParticles];            // 0x010D3D40 low byte of the particle seed
+    uint8_t color[kMaxParticles][4];            // 0x010D3F40 RGBA
+    ape::Matrix34 rotation[kMaxParticles];      // 0x010D4740
+};
+AglParticleDrawScratch& GetParticleDrawScratch();
+
+// Draws the queued sprite emitters of the lists in 'listMask' (bit 0: the
+// blended list, bit 1: the additive list), far ones first, and empties those
+// lists. True when any emitter was queued.
+bool DrawSpriteEmitters(uint32_t listMask);
+// Same for the mesh particle list.
+void DrawMeshEmitters();
 
 // Emitters queued for drawing in the current frame: a pool of draw entries
 // (0x010E0630, count 0x010ECE30) and three lists of (sort key, entry) pairs

@@ -114,6 +114,11 @@ void QuatSlerp(Quat& out, const Quat& from, const Quat& to, float t);
 void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t);
 // q / |q| (four components). q must not be zero.
 void QuatNormalize(Quat& out, const Quat& q);
+void QuatNormalizeInPlace(Quat& q);
+// Shortest rotation turning direction `from` into direction `to` (both are
+// normalised here). Opposite directions give half a turn about an axis
+// perpendicular to `from`.
+void QuatRotationArc(Quat& out, const Vec3& from, const Vec3& to);
 // Inverse of any non-zero quaternion: conjugate / |q|^2.
 void QuatInverse(Quat& out, const Quat& q);
 // Rotation of `radians` about `axis` (normalised here), built with the fast

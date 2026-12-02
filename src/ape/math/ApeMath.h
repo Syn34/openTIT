@@ -58,6 +58,7 @@ void  Vec3Assign(Vec3& out, const Vec3& v);
 void  Vec3AssignClearW(Vec3& out, const Vec3& v);
 void  Vec4Assign(Vec4& out, const Vec4& v);
 void  Matrix34Assign(Matrix34& out, const Matrix34& m);
+void  Matrix34AssignClearW(Matrix34& out, const Matrix34& m);
 void  Vec3Add(Vec3& out, const Vec3& a, const Vec3& b);
 void  Vec3Sub(Vec3& out, const Vec3& a, const Vec3& b);
 void  Vec3Scale(Vec3& out, const Vec3& v, float s);

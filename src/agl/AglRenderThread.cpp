@@ -1,6 +1,8 @@
 // openTIT - Agl render thread control.
 #include "ape/memory/ApeDebugPrim.h"
 #include "agl/AglRenderThread.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglInit.h"
 
 #include "agl/AglDeferred.h"
 #include "agl/AglDisplay.h"
@@ -324,11 +326,12 @@ void BeginRenderFrame()
     cmd.SetCullFaceEnable(true);
     cmd.SetFrontFace(gpu::FrontFace::CCW);
 
+    // The render items of the frame before last are no longer referenced,
+    // and the particle quads go to the other buffer pair.
+    FlipFrameScratch();
+    FlipParticleGeometry();
     // NOTE: the console also flips the buffers of the optional profiler
-    // object (0x011DE300), resets the per-frame scratch allocators of the
-    // render thread (0x010DD600 / 0x010DD700) and the double buffered GPU
-    // blocks of the draw list (0x0050FE10); those are console memory
-    // management with no PC counterpart.
+    // object (0x011DE300), which has no PC counterpart.
     GetDrawList().BeginFrame();
     RefreshOcclusionQueryState();
 }

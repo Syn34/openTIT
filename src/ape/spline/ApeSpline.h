@@ -51,6 +51,10 @@ struct alignas(16) SplinePoint {
 };
 static_assert(sizeof(SplinePoint) == 64, "spline points are 64 bytes on the console");
 
+// Copies the position, both tangents (x, y, z) and the parameter; the
+// owner's extra fields are left alone.
+void CopySplinePoint(SplinePoint& out, const SplinePoint& p);
+
 class ApeSpline {
 public:
     // @func 0x0055F244 ApeSpline::ApeSpline

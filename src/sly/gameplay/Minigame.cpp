@@ -2,6 +2,7 @@
 #include "sly/gameplay/Minigame.h"
 
 #include "sly/gameplay/GameplayWorld.h"
+#include "sly/gameplay/MinigameClasses.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/game/SlyGame.h"
@@ -115,6 +116,24 @@ void Minigame::StartPlayer()
 {
     if (player != nullptr)
         EntityActivate(player);
+}
+
+// @func 0x003A9160 BartenderMinigame::SetHudHidden
+void BartenderMinigame::SetHudHidden(bool hidden)
+{
+    constexpr uint8_t kTransparentBlack[4] = {0, 0, 0, 0};
+    Minigame::SetHudHidden(hidden);
+    auto* element = static_cast<hud::HudObject*>(introGui);
+    if (hidden)
+        element->ShowText(-1.0f, nullptr, true, false, nullptr, kTransparentBlack);
+    else
+        element->Show(true, true, false);
+    if (!player)
+        return;
+    if (hidden)
+        EntityActivate(player);
+    else
+        EntityDeactivate(player);
 }
 
 } // namespace gameplay

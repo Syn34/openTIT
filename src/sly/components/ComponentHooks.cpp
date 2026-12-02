@@ -289,15 +289,27 @@ ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point)
         static_cast<WeaponComponent*>(weapon)->AimFrame(frame, point, nullptr);
     return frame;
 }
-// TODO(0x000EEE80 / 0x000EE710 launched projectiles)
+// Launch type 1 (aimed, 0x000EEE80): the weapon's projectile flies the arc
+// at the point's launch angle (or the weapon's field_4D4 when positive) onto
+// the target. TODO(0x000EE710 direct launch, type 2).
 entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
-                                        entity::Entity* target)
+                                        entity::Entity* target, const ape::Matrix34& muzzle)
 {
-    (void)launchType;
-    (void)weapon;
-    (void)point;
-    (void)target;
-    return nullptr;
+    if (!weapon || launchType != 1)
+        return nullptr;
+    const WeaponComponent* gun = static_cast<const WeaponComponent*>(weapon);
+    const WeaponFirePoint& setup = gun->points[point];
+    entity::ProjectileLaunch launch;
+    launch.def = gun->weapons[point].projectile;
+    launch.owner = gun->owner;
+    launch.muzzle = muzzle;
+    launch.target = target;
+    launch.targetOffset = {0.0f, 0.0f, 0.0f, 0.0f};
+    launch.group = gun->ownerGroup;
+    launch.angleOrSpeed = gun->field_4D4 > 0.0f ? gun->field_4D4 : setup.aimed.launchAngle;
+    launch.maxRange = setup.aimed.maxRange;
+    launch.leadTarget = setup.aimed.predictPos;
+    return entity::LaunchAimedProjectile(launch);
 }
 // Weapon shots keep their speed.
 entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
@@ -310,6 +322,33 @@ entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entit
 void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
 {
     static_cast<entity::PhysicalEntity*>(projectile)->field_250[3] = tag;
+}
+
+// TODO(CharacterDef +0x510 shoulder settings block): entity::CharacterDef
+// declares the block as a plain TunableBlock; until it is typed the shoulder
+// camera keeps its own defaults.
+const camera::ShoulderSettings* CharacterShoulderSettings(const entity::Entity* character)
+{
+    (void)character;
+    return nullptr;
+}
+// NOTE: stands in for the group of the object entity slot 36 returns; the
+// weapon component uses the render id for the same purpose.
+uint32_t ShooterCollisionGroup(entity::Entity* shooter)
+{
+    return shooter ? shooter->GetRenderId() : 0;
+}
+// TODO(slot 30 of the AI object at entity +0xF4): any entity with a listener
+// counts.
+bool CountsAsCrackShotKill(entity::Entity* target)
+{
+    return target && target->listener != nullptr;
+}
+// TODO(type bit 5 entities, half-word +0x1B0 bit 7): class not identified.
+bool EntityShootingIgnored(const entity::Entity* entity)
+{
+    (void)entity;
+    return false;
 }
 } // namespace components
 } // namespace sly

@@ -13,8 +13,14 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeObj.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/components/Components.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/entity/CharacterHooks.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/tuning/GameTuning.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/levels/ai/AICharacter.h"
@@ -1285,7 +1291,7 @@ void Character::UpdateFade()
     };
     if (flags3C8 & (kFlag3C8_FadeA | kFlag3C8_FadeB)) {
         if (flags & kEnt_Visible)
-            EntityApplyFade(this, &field_3C9, (flags3C8 & kFlag3C8_FadeB) != 0);
+            EntityApplyFade(this, fadeColor, (flags3C8 & kFlag3C8_FadeB) != 0);
         recordVisibility();
     }
     if (flags3C8 & kFlag3C8_FadeBuffer) {
@@ -1446,6 +1452,135 @@ void Character::SetGadget(uint32_t templateName)
     if (ComponentDesc* desc = FindComponentTemplate(templateName)) {
         AddComponent(desc, true);
         desc->owner = nullptr;
+    }
+}
+
+namespace {
+constexpr int kAbility_Binocucom = 0x36;
+// Layer 1 states of layer 0 state 3 (what the character hangs from: point,
+// pole, chain, zipline, swing, hang, grind, track, spring, sidle, edge,
+// vehicle, stealth, none; table 0x00ACA644): whether the binocucom may be
+// used there (flag 0x20 of each entry). Only a point allows it.
+constexpr int kAttachState = 3;
+constexpr bool kAttachAllowsBinocucom[14] = {true,  false, false, false, false, false, false,
+                                             false, false, false, false, false, false, false};
+} // namespace
+
+// @func 0x0012E664 Character::CanUseBinocucom
+bool Character::CanUseBinocucom()
+{
+    EntityComponent* gadget = EntityGadget(this);
+    EntityComponent* combat = EntityComponent03(this);
+    EntityComponent* shooting = EntityComponent25(this);
+    if (!gadget || !static_cast<components::BinocucomComponent*>(gadget)->IsPutAway())
+        return false;
+    if (!AbilityUsable(kAbility_Binocucom) || (classBits & kClass_Carrying))
+        return false;
+    if (combat) {
+        // An attack is running (bit 31) and may not be cut short (bit 16 clear).
+        const uint32_t word = static_cast<components::CombatComponent*>(combat)->field_28;
+        if ((word & 0x80000000u) && !(word & 0x10000u))
+            return false;
+    }
+    if (shooting && ShootingCompBusy(shooting))
+        return false;
+
+    const uint32_t move = GetState(0);
+    const uint32_t sub = GetState(1);
+    if (move == 0 && sub == 0)
+        return true;
+    if (move != kAttachState)
+        return false;
+    const uint32_t attach = GetState(1);
+    return attach < 14 && kAttachAllowsBinocucom[attach];
+}
+
+namespace {
+constexpr int kAbility_Disguise = 0x2B;
+constexpr uint32_t kAction_Disguise = 15;          // "Disguise" of the player controller
+constexpr uint32_t kHud_Message = 0x0001447Bu;     // NOTE: name of the HUD element unknown
+// Layer 0 movement states the disguise may change in, and the layer 1
+// states each allows.
+constexpr uint32_t kMove_Idle = 0, kMove_Track = 1, kMove_Rail = 3, kMove_Costume = 6;
+// Layer 0 data flag: the track state is busy. NOTE: meaning guessed.
+constexpr uint32_t kTrack_Busy = 0x00400000u;
+constexpr uint8_t kTransparentBlack[4] = {0, 0, 0, 0};   // console global 0x01164CA4
+} // namespace
+
+// @func 0x0012B650 Character::CanToggleDisguise
+bool Character::CanToggleDisguise()
+{
+    if (IsGameTimeFrozen())
+        return false;
+    if (EntityComponent* combat = EntityComponent03(this)) {
+        if (static_cast<components::CombatComponent*>(combat)->field_28 & 0x80000000u)
+            return false;
+    }
+    if (EntityComponent* gadget = EntityGadget(this)) {
+        if (static_cast<components::BinocucomComponent*>(gadget)->IsVisible())
+            return false;
+    }
+    switch (GetState(0)) {
+    case kMove_Costume:
+        return true;
+    case kMove_Rail: {
+        const uint32_t sub = GetState(1);
+        return sub <= 1 || sub == 10 || sub == 2;
+    }
+    case kMove_Track: {
+        const auto* data = reinterpret_cast<const LaunchStateData*>(EntityStateData(this, 0));
+        if ((data && (data->flags & kTrack_Busy)) || GetState(1) > 1)
+            return false;
+        if (classBits & kClass_Disguised) {
+            // A disguised player only where the job's disguise allows it.
+            const auto* disguise = static_cast<const CharacterDef*>(FindEntityDef(game::RunningLevelJobValue()));
+            return disguise && disguise->trackDisguiseToggle;
+        }
+        return true;
+    }
+    case kMove_Idle: {
+        const uint32_t sub = GetState(1);
+        return sub == 0 || sub == 2 || sub == 15;
+    }
+    default:
+        return false;
+    }
+}
+
+// @func 0x0012E930 Character::UpdateDisguiseButton
+void Character::UpdateDisguiseButton(float dt)
+{
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    if (input->WentDown(kAction_Disguise)) {
+        disguiseHoldTime = dt;
+        return;
+    }
+    if (input->IsHeld(kAction_Disguise)) {
+        disguiseHoldTime += dt;
+        return;
+    }
+    const bool tapped = disguiseHoldTime > 0.0f && disguiseHoldTime < g_hudWheelButtonHoldTime.Get();
+    disguiseHoldTime = 0.0f;
+    if (!tapped || !CanToggleDisguise())
+        return;
+
+    const uint8_t state = abilities.state[kAbility_Disguise];
+    if ((state & kAbility_Available) && !(state & kAbility_Blocked)) {
+        // A disguised character turns back into Sly; anyone else puts on the
+        // job's disguise, once its episode allows it.
+        const bool disguised = (classBits & kClass_Disguised) != 0;
+        const uint32_t target = disguised ? kChar_Sly : game::RunningLevelJobValue();
+        EntityDef* targetDef = FindEntityDef(target);
+        if (!disguised) {
+            game::JobManager* jobs = game::GetJobManager();
+            if (jobs->currentJob && !jobs->IsJobValueFlagged(target))
+                return;
+        }
+        if (targetDef)
+            SwapCharacter(targetDef, true);
+    } else if (state & kAbility_Blocked) {
+        hud::ShowTextByName(-1.0f, kHud_Message, "$STR_COST_NOT_AVAILABLE", true, false, nullptr,
+                            kTransparentBlack);
     }
 }
 

@@ -4,6 +4,7 @@
 
 #include "ape/spline/ApeSpline.h"
 #include "ape/world/ApeDef.h"
+#include "ape/world/ApeDrawParams.h"
 
 #include <cstdint>
 
@@ -23,17 +24,6 @@ struct ApeSkeletonDef;
 struct ApeGeomLod {
     AglMesh* mesh;
     float switchDist;    // the LOD is used up to this camera distance
-};
-
-// Draw request handed to definitions when an instance is drawn.
-// NOTE: only the fields the world code touches are known.
-struct ApeDrawParams {
-    // 0x00: world matrix of the instance; the translation row (0x30) is
-    // its world position.
-    Matrix34 matrix;
-    const agl::AglLight* light = nullptr;  // 0x40 lights selected for the instance
-    int8_t sortBias = 0;                   // 0x44 draw order bias (emitters: 512 sort units each)
-    uint8_t alpha = 0xFF;                  // 0x45 0..255, scaled by distance fades
 };
 
 // Geometry definition record as stored in the level data.
@@ -192,6 +182,7 @@ public:
 // whose removal moves the last element into the freed slot).
 uint32_t GetEmitterDefCount();
 ApeEmitterDef* GetEmitterDef(uint32_t index);
+ApeEmitterDef* const* GetEmitterDefArray();
 // Advances the emitters of 'count' definitions by dt, each scaled by the
 // time scale of its class (definition +0x78); skips definitions without
 // references and classes masked off in WorldUpdateMasks::emitterClasses.

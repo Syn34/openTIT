@@ -138,6 +138,11 @@ public:
     void SetState(int newState);
     // Heads for `point` and switches to state 1 (0x000F5E28).
     void SetTargetPoint(const ape::Vec3& point);
+    // When the definition lets the mine chase (field_1B5) and the first
+    // player is within field_1A0 of it, takes the player as its target (the
+    // offscreen marker follows it), restarts its two tweens and heads for
+    // the player in state 3 (0x000F5200).
+    void AcquireTarget();
     // Blasts hurt the mine; without health left it enters physics state 4.
     void OnHitCategory2(EntityHitRecord& hit) override;
     const ProjectileMineDef* Def() const { return static_cast<const ProjectileMineDef*>(def); }

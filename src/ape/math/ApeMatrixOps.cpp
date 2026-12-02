@@ -371,6 +371,8 @@ void Matrix34InverseRigid(Matrix34& out, const Matrix34& m)
 }
 
 // @func 0x0074E524 Matrix34CopyRotation
+// @func 0x0074CF18 Matrix34CopyRotation (copy 2)
+// @func 0x0074CF64 Matrix34CopyRotation (copy 3)
 void Matrix34CopyRotation(Matrix34& out, const Matrix34& m)
 {
     SetXYZ(out.xAxis, m.xAxis.x, m.xAxis.y, m.xAxis.z);
@@ -630,6 +632,42 @@ void QuatNormalize(Quat& out, const Quat& q)
 {
     const float inv = 1.0f / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
     out = {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+}
+
+// @func 0x0074D6A8 QuatNormalizeInPlace
+void QuatNormalizeInPlace(Quat& q)
+{
+    QuatNormalize(q, q);
+}
+
+// @func 0x0074D4B8 QuatRotationArc
+void QuatRotationArc(Quat& out, const Vec3& from, const Vec3& to)
+{
+    const float fromInv = 1.0f / Length3(from);
+    const float toInv = 1.0f / Length3(to);
+    const Vec3 a = {from.x * fromInv, from.y * fromInv, from.z * fromInv, 0.0f};
+    const Vec3 b = {to.x * toInv, to.y * toInv, to.z * toInv, 0.0f};
+    // Half-way vector dotted with a: 1 + cos(angle), i.e. twice cos^2(angle / 2).
+    const float w = (a.x + b.x) * a.x + (a.y + b.y) * a.y + (a.z + b.z) * a.z;
+    if (std::fabs(w) > 0.001f) {
+        out = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, w};
+        QuatNormalizeInPlace(out);
+        return;
+    }
+    // Opposite directions: half a turn about an axis perpendicular to `from`.
+    if (a.x > a.y) {
+        const float length = std::sqrt(a.x * a.x + a.z * a.z);
+        if (length < 0.0001f)
+            out = {0.0f, 0.0f, 0.0f, 1.0f};
+        else
+            out = {-a.z / length, 0.0f, a.x / length, 0.0f};
+    } else {
+        const float length = std::sqrt(a.y * a.y + a.z * a.z);
+        if (length < 0.0001f)
+            out = {0.0f, 0.0f, 0.0f, 1.0f};
+        else
+            out = {0.0f, a.z / length, -a.y / length, 0.0f};
+    }
 }
 
 // @func 0x00757E38 QuatInverse

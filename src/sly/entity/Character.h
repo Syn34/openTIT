@@ -89,6 +89,11 @@ public:
 
 class Character : public ScriptedEntity {
 public:
+    Character() = default;
+    // Sets up the controllers (the pad for a player, "ControlAI" for an AI
+    // ally, "TmpExtControl"), the animation component, tint, damage
+    // settings, sounds, costume and follow-camera settings (0x00120A58).
+    explicit Character(const objects::ScriptedInstanceDesc& desc);
     ~Character() override;
     // Takes `transform` (unless it is already the entity's, within 1e-5) and
     // hands it to the physics component and the AI controller (0x001280F8).
@@ -110,6 +115,7 @@ public:
         kFlag3C8_FadeBuffer = 0x10,   // the fade buffer must be pushed
         kFlag3C8_FadeB      = 0x20,
         kFlag3C8_FadeA      = 0x40,
+        kFlag3C8_Bit7       = 0x80,   // set by the constructor. NOTE: meaning unknown
     };
     // Queues the world callback that puts a fading character back on the
     // fade list once it is gone from the update lists.
@@ -254,6 +260,22 @@ public:
     // the launch flag of the movement state).
     void Launch(const ape::Vec3& velocity);
 
+    // The binocucom can be brought out: it is put away, the ability is
+    // usable, nothing is carried, no attack or shot is running and the
+    // character idles (both layers in state 0) or hangs from a point that
+    // allows it (layer 0 state 3) (0x0012E664).
+    bool CanUseBinocucom();
+    // Whether the character may switch in or out of its disguise now: not
+    // while time is frozen, during an attack or with the binocucom up; only
+    // in the idle, rail, track (when the job's disguise allows it) and
+    // costume states (0x0012B650).
+    bool CanToggleDisguise();
+    // Times the "Disguise" action: a tap (released before
+    // Hud.Wheel.ButtonHoldTime) swaps to the job's disguise, or back to Sly
+    // for a disguised character; with the ability blocked a "not available"
+    // message shows instead (0x0012E930). Holding it is left to the item
+    // wheel.
+    void UpdateDisguiseButton(float dt);
     // Bentley loses the abilities the gadget list grants (0x0012E41C).
     void ClearGadgetAbilities();
     // Replaces the gadget component (type 0x1A) by one built from the named
@@ -458,12 +480,12 @@ public:
     bool animScriptUsed[8] = {};
     void* animScripts[8] = {};                      // 0x31C (stride 0x10 on the console)
     // 0x394 NOTE: built with capacity 2 and its own comparator (0x00F32D90).
-    ape::ApeTSortedMap<uint32_t> field_394;
+    ape::ApeTSortedMap<uint32_t> field_394{2};
     // 0x3AC: [0] the footstep sound of the idle layer state, [1] the
     // pitched footstep of characters (kClass_Character).
     audio::SoundName* sounds[7] = {};
     uint8_t flags3C8 = 0;                           // 0x3C8 Flags3C8
-    uint8_t field_3C9 = 0;                          // 0x3C9
+    uint8_t fadeColor[4] = {0, 0, 0, 0xFF};         // 0x3C9 flash colour of the fade (opaque black)
     void* fadeBuffer = nullptr;                     // 0x3D0 owned per-part alpha buffer
     float fadeDuration = 0.0f;                      // 0x3D4 timed fade (BeginFade)
     float fadeElapsed = 0.0f;                       // 0x3D8
@@ -473,10 +495,18 @@ public:
     uint8_t opacity = 0xFF;                         // 0x3E4
     // 0x3E5 bit 7: the timed fade also fades the opacity tint; bit 6: it
     // ends at the target opacity.
-    uint8_t fadeFlags = 0;
+    uint8_t fadeFlags = 0x40;
+    uint32_t field_3E8 = 0;                         // 0x3E8 NOTE: role unknown
+    // 0x3EC / 0x410: eight directions around the character, 45 degrees
+    // apart in the ground plane starting at +Z, each with a word cleared at
+    // construction. NOTE: readers not identified (spots around the character
+    // other entities can claim, by the look of it).
+    uint32_t aroundWords[8] = {};
+    ape::Vec3 aroundDirections[8] = {};
     float promptTime = -1.0f;                       // 0x490 overrides the prompts' time when not negative
     bool promptsForced = false;                     // 0x494 shows the prompts not shown from the start
     bool promptsHidden = false;                     // 0x495
+    float disguiseHoldTime = 0.0f;                  // 0x498 how long "Disguise" has been held
     // 0x49C the character's previous job value (character pack) when the
     // item wheel switches characters. NOTE: reader not identified.
     uint32_t field_49C = 0;
@@ -487,12 +517,41 @@ public:
     ape::ApeTArray<class CharacterWatcher*> watchers530;
 };
 
+// Search for splines a character can take (rails, tracks, ...) around a
+// point: the spline module (0x005A90F8) collects the spline instances whose
+// kind is in `kindMask` and that CharacterSplineFilter accepts.
+struct CharacterSplineQuery {
+    ape::Vec3 point;                              // +0x00
+    float radius = 0.0f;                          // +0x10
+    class Character* character = nullptr;         // +0x14
+    uint32_t kindMask = 0;                        // +0x18 bit per spline kind
+    ape::world::ApeSplineInstance* exclude = nullptr;   // +0x1C the spline the character is on
+};
+// Accepts a spline of a wanted kind that is visible (and, under a visible
+// parent spline, marked with property flag 6), is not the excluded one and
+// whose bounding sphere comes within the radius of the point (0x001655D0).
+bool CharacterSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSplineQuery* query);
+// Search for a sidle spline (kind 12) near a point, optionally within 45
+// degrees of a direction.
+struct CharacterSidleQuery {
+    ape::Vec3 point;                 // +0x00
+    ape::Vec3 direction;             // +0x10 unit vector
+    float radius = 0.0f;             // +0x20
+    bool limitAngle = false;         // +0x24 the spline must lie within 45 degrees of `direction`
+};
+// Accepts a visible sidle spline (under a parent spline only with property
+// flag 6, under any other parent only while it is visible) whose bounding
+// sphere comes within the radius of the point (0x001976A8).
+bool CharacterSidleSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query);
+
 // Character definition (0x5A0 bytes on the console). The tunable blocks are
 // kept opaque; the camera block holds the CameraSettings the follow camera
 // takes (+0x3F0).
 class CharacterDef : public ScriptedEntityDef {
 public:
     ~CharacterDef() override;
+    // Slot 7: a Character with four state layers of 0x80 bytes (0x00121968).
+    Entity* Spawn(EntityPlacement* placement) override;
     // Definition slot 2: the player name when set, else the definition name.
     const char* GetDisplayName() const override;
     // Linked definitions (up to four, null terminated) (0x00121B40 / 0x00121B68).
@@ -516,7 +575,7 @@ public:
     ape::Vec3 carryOffset{};        // 0x180
     ape::Vec3 carryAngles{};        // 0x190
     uint8_t dropSettings[0x10] = {};   // 0x1C0 NOTE: contents unknown
-    TunableBlock block_2D0;         // 0x2D0
+    DamageSettings damage;          // 0x2D0 copied into each character
     TunableBlock block_304;         // 0x304
     // HUD prompts shown for a player character (0x2C-byte records at
     // +0x318, count at +0x3C8).
@@ -531,10 +590,16 @@ public:
     // 0x3D4 non-zero: opens the character-restricted sound actors
     // (SoundActorB17728) whoever the character is. NOTE: name from use.
     uint32_t field_3D4 = 0;
+    // 0x3D0 non-zero: a player may take this disguise off while moving on a
+    // track (layer 0 state 1). NOTE: name from use.
+    bool trackDisguiseToggle = false;
     CameraSettingsBlock cameraBlock;   // 0x3E0 (settings at +0x3F0)
     TunableBlock block_470;         // 0x470
     TunableBlock block_510;         // 0x510
     uint32_t abilityBits[4] = {};   // 0x550 abilities the character starts with
+    uint32_t footstepSound = 0;     // 0x574 sound of Character::sounds[0]
+    uint32_t pitchedFootstepSound = 0;   // 0x578 sound of Character::sounds[1]
+    uint8_t tint[4] = {};           // 0x57C base tint of the model (opacity colour)
     // 0x560..0x570: models of skin variants 3, 2, 1, 4, 5 (in that order).
     uint32_t skinModels[5] = {};
     bool forwardRootMotion = false; // 0x580 bit 0 (animation controller flag 0x200). NOTE: name guessed
@@ -549,6 +614,12 @@ public:
     uint32_t treasurePart = 0;      // 0x5F0
     ape::Vec3 treasureOffset{};     // 0x600
     ape::Vec3 treasureAngles{};     // 0x610
+    // 0x620 power recharge rate given to the player block of a player
+    // character (GamePlayer::meterRate).
+    float powerRecharge = 0.0f;
+    // 0x0E4: two bits that go into entity flag bits 22-23. NOTE: meaning
+    // unknown (players have them cleared by the entity constructor).
+    uint32_t flags_E4 = 0;
     char* playerName = nullptr;     // 0x588 owned ("playerName")
     EntityDef* linkedDefs[4] = {};  // 0x58C NOTE: what links them is not known
 };

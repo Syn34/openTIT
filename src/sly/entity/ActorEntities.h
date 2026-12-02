@@ -1395,8 +1395,15 @@ public:
     static void UserPoseHook(void* actor);
     void PoseUser();
     bool Release(bool kill) override;                 // slot 10
+    // Slot 76: only while visible and set up (field_1F8, field_324), never
+    // during a treasure return; characters only once the "SlyRobin" job
+    // value is flagged. In state 0, for kind 3, Sly in the Robin costume may
+    // use the range (dropping a pending prompt); plain Sly is shown the
+    // costume prompt and kept as field_368 (0x001EEB40).
+    bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
 
     GameCamera* camera = nullptr;             // 0x1F0 game camera the mode was pushed on
+    uint32_t field_1F8 = 0;                   // 0x1F8 NOTE: must be set for interactions; role unknown
     camera::CameraMode* cameraMode = nullptr; // 0x1F4
     Entity* field_358 = nullptr;              // 0x358 entity using the actor (non-null while a reset is pending)
     // 0x1FC aim angle the user's bones are turned by (radians, cleared when
@@ -1461,6 +1468,7 @@ public:
     float aimAngles[2] = {};                  // 0x208
     FloatTween tween_220;                     // 0x220 the aim acceleration ramp
     float field_304 = 0.0f;                   // 0x304 NOTE: sine of the aim pitch
+    uint32_t field_324 = 0;                   // 0x324 NOTE: must be set for interactions; role unknown
     // Shows the HUD element (timed or not, `flag` handed on) or hides it
     // (its outro; `hideObject` also hides its scene object at once), unless
     // tweenFlags bit 26 keeps it away (0x001EF980).

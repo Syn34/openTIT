@@ -267,6 +267,9 @@ void GuiAnimationDelete(GuiAnimation* animation);
 // Entity virtual slot 6 after setting field_B8 bit 31.
 // NOTE: used to wake up the minigame's player entity; meaning is a guess.
 void EntityActivate(WorldObject* entity);
+// Entity virtual slot 6 with false (the counterpart of EntityActivate,
+// field_B8 left as it is).
+void EntityDeactivate(WorldObject* entity);
 
 // ---------------------------------------------------------------------------
 // Additional hooks used by the second batch of sequencer commands

@@ -205,3 +205,17 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   0x80-byte target records at +0x1B0/+0x230 (reset by 0x00760FD8).
 * The turn axis of both radar blip placements (console global 0x01164B70, filled at start-up) is
   taken to be +Z, as elsewhere.
+
+## Shooting (worker B, round 2)
+* `ShootingComponent.*`: component type 0x25 (vtable 0x00B1D070, 0x2D0 bytes, ctor 0x00253390),
+  registered in the factory. The console class derives from the component and the state machine
+  (base +0x18, vtable 0x00B1D0BC, thunks 0x002C9660 / 0x002C9CE4 / 0x002C9C98); the port keeps
+  the machine as the member `AimMachine`. The firing machine (+0x270, vtable 0x00B1D040,
+  0x002CB8A0 / 0x002CB098) is `FireMachine`.
+* The aim-state handler 0x002C7340 (slot 16, 9 KB) is TODO; its structure is summarised above
+  the stub. Without it the component never enters the aim states on its own.
+* Ability indices used: 0x42 ShootAim, 0x56 ShootingAutoFire, 0x57 ShootingChargeShot,
+  0x58 ShootingTripleShot, 0x59/0x5A ShootingUpgrade1/2 (0x43 is read by the TODO handler).
+* Hooks: CharacterShoulderSettings (CharacterDef +0x510 block untyped), ShooterCollisionGroup,
+  CountsAsCrackShotKill, EntityShootingIgnored. The spine aim writes `AnimBoneOverride`
+  records into AnimController::boneOverrides (+0x70); nothing consumes them yet.

@@ -236,6 +236,7 @@ bool StreamSystemIdle(audio::SoundRequest* request) { return audio::IsRequestRea
 Minigame* ActiveMinigame() { return g_game ? g_game->minigame : nullptr; }
 void GuiPlayAnimation(float, void*, const void*, bool) {}
 void EntityActivate(WorldObject*) {}
+void EntityDeactivate(WorldObject*) {}
 void* FindHudElement(uint32_t) { return nullptr; }
 void HudPlayElement(void*) {}
 bool HudElementDone(void*) { return true; }

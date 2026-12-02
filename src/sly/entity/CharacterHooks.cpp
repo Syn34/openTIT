@@ -113,6 +113,14 @@ void GameWorldPlayerDamaged(uint32_t player) { (void)player; }
 void GameWorldNpcDamaged(Entity* entity) { (void)entity; }
 ape::Vec3 PhysicsCompUpVector(EntityComponent* component) { (void)component; return { 0.0f, 1.0f, 0.0f, 0.0f }; }
 ape::Vec3 PhysicsCompSideVector(EntityComponent* component) { (void)component; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
+// TODO(0x0026A540 PhysicsComponent::BodyPosition): the physics component is
+// not ported; its owner's position stands in (no centre offset).
+ape::Vec3 PhysicsCompBodyPosition(EntityComponent* component)
+{
+    if (component && component->owner)
+        return component->owner->transform.translation;
+    return { 0.0f, 0.0f, 0.0f, 0.0f };
+}
 void* AnimMapFindClip(EntityComponent* animMap, uint32_t name) { (void)animMap; (void)name; return nullptr; }
 void EntityRootMotionDelta(Entity* entity, ape::Matrix34& out, bool consume)
 {
@@ -208,6 +216,8 @@ void Component10SetAlternate(EntityComponent* component, bool alternate) { (void
 uint32_t Component15ObjectCount(EntityComponent* component) { (void)component; return 0; }
 ape::world::ApeObj* Component15Object(EntityComponent* component, uint32_t index) { (void)component; (void)index; return nullptr; }
 bool Component03Busy(EntityComponent* component) { (void)component; return false; }
+// TODO(shooting component, type 0x25): not ported, never busy.
+bool ShootingCompBusy(EntityComponent* component) { (void)component; return false; }
 
 ape::world::ApeObj* CreateGeomInstance(void* geomDef, bool flag) { (void)geomDef; (void)flag; return nullptr; }
 void SetGeomMaterialColor(ape::world::ApeObj* object, const uint8_t color[4]) { (void)object; (void)color; }

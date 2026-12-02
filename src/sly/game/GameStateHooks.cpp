@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "agl/AglParticleEmitter.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
@@ -206,6 +207,8 @@ void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
 gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
 void SetEntitySuspendDistance(float) {}
-void SetLevelAiSwitches(bool, bool, bool, bool) {}
+// TODO: the first three switches (0x010DDAD4..6) have no ported reader yet;
+// the fourth selects the single sprite emitter list (0x010F0A41).
+void SetLevelAiSwitches(bool, bool, bool, bool d) { agl::SetSingleSpriteEmitterList(d); }
 
 } // namespace sly

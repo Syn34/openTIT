@@ -5,6 +5,12 @@
 // state their Release enters and a few details noted per function.
 #include "sly/entity/PropEntities.h"
 
+#include "ape/container/ApeAVLMulti.h"
+#include "sly/components/ComponentDescs.h"
+#include "sly/components/SplineFollower.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/ObjectHelpers.h"
+
 #include "sly/entity/AlterEgoBentley.h"
 
 #include "sly/entity/EntityHits.h"
@@ -35,6 +41,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <iterator>
 
 namespace sly {
 namespace entity {
@@ -374,8 +381,199 @@ bool AlterEgoEntity::PostUpdate(float dt)
     return true;
 }
 
-// TODO(0x0017A3F0 AlterEgoEntity::UpdateScreenEvents)
-void AlterEgoEntity::UpdateScreenEvents() {}
+namespace {
+
+// Script events of the alter ego's place relative to the player. NOTE: the
+// names behind the hashes are unknown; these describe when each is sent.
+// Screen events: sent strongest first (see UpdateScreenEvents).
+constexpr uint32_t kEvent_PlayerLeftOnScreen = 0x8B3D9A66u;
+constexpr uint32_t kEvent_PlayerBelowOnScreen = 0xDBD974FEu;
+constexpr uint32_t kEvent_PlayerAboveOnScreen = 0xDBE8DD92u;
+constexpr uint32_t kEvent_DCCC137D = 0xDCCC137Du;          // see UpdateScreenEvents
+constexpr uint32_t kEvent_PlayerNearOnScreen = 0x8B3E8287u;
+constexpr uint32_t kEvent_PlayerFarOnScreen = 0x047DC4B8u;
+constexpr uint32_t kEvent_PlayerAheadOnSpline = 0x8B38E200u;
+// World events.
+constexpr uint32_t kEvent_PlayerInSight = 0x9CC1D6D2u;
+constexpr uint32_t kEvent_PlayerOutOfSight = 0x93348A0Du;
+constexpr uint32_t kEvent_FacingPlayer = 0xAA7057EBu;
+constexpr uint32_t kEvent_PlayerFacing = 0xA3D208CFu;
+
+constexpr uint32_t kScreenEvents[] = {
+    kEvent_PlayerBelowOnScreen, kEvent_PlayerAboveOnScreen, kEvent_PlayerLeftOnScreen, kEvent_DCCC137D,
+    kEvent_PlayerFarOnScreen,   kEvent_PlayerNearOnScreen,  kEvent_PlayerAheadOnSpline,
+};
+constexpr uint32_t kWorldEvents[] = {kEvent_FacingPlayer, kEvent_PlayerInSight, kEvent_PlayerOutOfSight,
+                                     kEvent_PlayerFacing};
+
+// The player character nearer to `self` (the first player's when the second
+// has none).
+float Length3(float x, float y, float z) { return std::sqrt(x * x + y * y + z * z); }
+float Distance3(const ape::Vec3& a, const ape::Vec3& b) { return Length3(a.x - b.x, a.y - b.y, a.z - b.z); }
+
+Entity* NearerPlayerCharacter(const Entity* self)
+{
+    Entity* first = g_game->Player(0).character;
+    Entity* second = g_game->Player(1).character;
+    if (!second)
+        return first;
+    if (!first)
+        return second;
+    const ape::Vec3& p = self->transform.translation;
+    return Distance3(p, first->transform.translation) > Distance3(p, second->transform.translation) ? second : first;
+}
+
+} // namespace
+
+// @func 0x0017C6D8 AlterEgoSeeThrough
+// Entities of these types do not block the alter ego's view of the player
+// (line-of-sight filter of CanSeeNearerPlayer). NOTE: the type bits' names
+// are not known.
+static bool AlterEgoSeeThrough(Entity* entity)
+{
+    constexpr uint32_t kSeeThroughTypes0 = 0xFFC06800u;
+    constexpr uint32_t kSeeThroughTypes1 = 0x000000FDu;
+    return (entity->typeBits[0] & kSeeThroughTypes0) != 0 || (entity->typeBits[1] & kSeeThroughTypes1) != 0;
+}
+
+// @func 0x0017A1E0 AlterEgoEntity::CanSeeNearerPlayer
+bool AlterEgoEntity::CanSeeNearerPlayer()
+{
+    return HasLineOfSight(this, NearerPlayerCharacter(this), &AlterEgoSeeThrough);
+}
+
+// @func 0x0017A3F0 AlterEgoEntity::UpdateScreenEvents
+// Two groups of events, each looked at only when one of the anim scripts
+// handles an event of the group:
+//  * screen events, from where the nearer player and the alter ego appear
+//    in the main view (screen units, 0..1, y down). Each applicable event is
+//    queued with a weight (more negative = stronger) and the queue is sent
+//    in weight order;
+//  * world events: whether the player is in sight, whether the alter ego
+//    faces the player and whether the player faces it.
+void AlterEgoEntity::UpdateScreenEvents()
+{
+    Entity* player = NearerPlayerCharacter(this);
+    if (!player)
+        return;
+
+    auto handles = [this](const uint32_t* events, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+            if (ScriptHasEvent(events[i], animScript1A0) || ScriptHasEvent(events[i], animScript1A4))
+                return true;
+        }
+        return false;
+    };
+
+    if (handles(kScreenEvents, std::size(kScreenEvents))) {
+        constexpr float kOffset = 0.05f;        // screen offset that counts as a side
+        constexpr float kAligned = 0.07f;       // screen offset that counts as in line
+        constexpr float kNear = 0.2f;
+        constexpr float kFar = 0.8f;
+
+        ape::AVLMulti<float, uint32_t> queue(true);
+        const ape::Vec3 playerOnScreen = WorldToScreenPoint(player->transform.translation);
+        const ape::Vec3 selfOnScreen = WorldToScreenPoint(transform.translation);
+
+        const float dx = playerOnScreen.x - selfOnScreen.x;
+        if (dx < -kOffset)
+            queue.Add(dx, kEvent_PlayerLeftOnScreen);
+
+        // On screen and lined up with the player: whether the spline the
+        // alter ego follows heads toward the player.
+        const bool onScreen =
+            selfOnScreen.x > 0.0f && selfOnScreen.x < 1.0f && selfOnScreen.y > 0.0f && selfOnScreen.y < 1.0f;
+        if (onScreen && (ScriptHasEvent(kEvent_PlayerAheadOnSpline, animScript1A0) ||
+                         ScriptHasEvent(kEvent_PlayerAheadOnSpline, animScript1A4))) {
+            const float playerDy = playerOnScreen.y - selfOnScreen.y;
+            const bool alignedX = std::fabs(dx) < kAligned;
+            const bool alignedY = std::fabs(playerDy) < kAligned;
+            EntityComponent* follower = GetComponent(components::kCompDesc_AeSpline);
+            ape::world::ApeSplineInstance* spline =
+                follower ? static_cast<components::SplineFollowerComponent*>(follower)->spline : nullptr;
+            if ((alignedX || alignedY) && spline) {
+                ape::Vec3 tangent{};
+                spline->EvaluateTangent(0.1f, tangent, false);
+                bool ahead;
+                if (std::fabs(tangent.y) > std::fabs(tangent.x))
+                    ahead = alignedX && ((tangent.y < 0.0f && playerDy < 0.0f) || (tangent.y > 0.0f && playerDy > 0.0f));
+                else
+                    ahead = alignedY && ((tangent.x < 0.0f && dx < 0.0f) || (tangent.x > 0.0f && dx > 0.0f));
+                if (ahead)
+                    queue.Add(dx, kEvent_PlayerAheadOnSpline);
+            }
+        }
+
+        const float dy = selfOnScreen.y - playerOnScreen.y;
+        if (dy < -kOffset)
+            queue.Add(dy, kEvent_PlayerBelowOnScreen);
+        if (dy > kOffset)
+            queue.Add(-dy, kEvent_PlayerAboveOnScreen);
+        // NOTE: the console tests the vertical offset again here; by its
+        // place next to the "left" event this one was probably meant for the
+        // player being to the right (dx > 0.05).
+        if (dy > kOffset)
+            queue.Add(-dy, kEvent_DCCC137D);
+
+        const float distance = Length3(selfOnScreen.x - playerOnScreen.x, selfOnScreen.y - playerOnScreen.y,
+                                       selfOnScreen.z - playerOnScreen.z);
+        if (distance < kNear)
+            queue.Add(-((kNear - distance) / kNear), kEvent_PlayerNearOnScreen);
+        if (distance > kFar)
+            queue.Add(-((distance - kFar) / kNear), kEvent_PlayerFarOnScreen);
+
+        // Send the queue in weight order. NOTE: the console's walk ends after
+        // the first weight that holds more than one event.
+        using Node = ape::AVLMulti<float, uint32_t>::Node;
+        auto sendInOrder = [this](auto&& self, const Node* node) -> bool {
+            if (!node)
+                return true;
+            if (!self(self, node->left))
+                return false;
+            SendScriptEvent(node->item);
+            if (node->next) {
+                for (const Node* link = node->next; link; link = link->next)
+                    SendScriptEvent(link->item);
+                return false;
+            }
+            return self(self, node->right);
+        };
+        sendInOrder(sendInOrder, queue.Root());
+    }
+
+    if (!handles(kWorldEvents, std::size(kWorldEvents)))
+        return;
+
+    const ape::Vec3& selfPos = transform.translation;
+    const ape::Vec3& playerPos = player->transform.translation;
+    const float tx = playerPos.x - selfPos.x;
+    const float ty = playerPos.y - selfPos.y;
+    const float tz = playerPos.z - selfPos.z;
+    if (!CanSeeNearerPlayer()) {
+        SendScriptEvent(kEvent_PlayerOutOfSight);
+        return;
+    }
+    SendScriptEvent(kEvent_PlayerInSight);
+
+    // The way the alter ego faces: its forward axis, or where its weapon
+    // aims.
+    constexpr float kFacingCos = 0.9f;
+    constexpr float kFacingMiss = 1.0f;     // metres the facing line may pass the player by
+    ape::Vec3 facing = transform.zAxis;
+    if (EntityComponent* weapon = EntitySkin(this))
+        WeaponShotDirection(weapon, facing, nullptr, 0);
+
+    const float inv = 1.0f / Length3(tx, ty, tz);
+    const float nx = tx * inv, ny = ty * inv, nz = tz * inv;
+    if (facing.x * nx + facing.y * ny + facing.z * nz > kFacingCos) {
+        const float along = facing.x * tx + facing.y * ty + facing.z * tz;
+        if (Length3(facing.x * along - tx, facing.y * along - ty, facing.z * along - tz) < kFacingMiss)
+            SendScriptEvent(kEvent_FacingPlayer);
+    }
+    const ape::Vec3& playerFacing = player->transform.zAxis;
+    if (-nx * playerFacing.x - ny * playerFacing.y - nz * playerFacing.z > kFacingCos)
+        SendScriptEvent(kEvent_PlayerFacing);
+}
 
 // @func 0x0017A178 AlterEgoEntity::SendScriptEvent
 void AlterEgoEntity::SendScriptEvent(uint32_t event)
@@ -771,6 +969,74 @@ bool TargetableB::Update(float dt)
         }
     }
     return ScriptedEntity::Update(dt);
+}
+
+// @func 0x0019521C TargetableB::FarthestPoint
+ape::Vec3 TargetableB::FarthestPoint(const TargetableB* target, const ape::Vec3& origin, const ape::Vec3& start)
+{
+    ape::Vec3 farthest = start;
+    float best = Distance3(start, origin);
+    const float own = Distance3(target->transform.translation, origin);
+    if (best < own) {
+        farthest = target->transform.translation;
+        best = own;
+    }
+    for (size_t i = 0; i < target->children.Count(); ++i) {
+        const ape::Vec3 point = FarthestPoint(target->children[i], origin, farthest);
+        const float distance = Distance3(point, origin);
+        if (distance > best) {
+            farthest = point;
+            best = distance;
+        }
+    }
+    return farthest;
+}
+
+// @func 0x00197430 TargetableB::CollidesWith
+bool TargetableB::CollidesWith(const Entity* other)
+{
+    // NOTE: the names of the two definitions are unknown (the second is the
+    // wind module's resource B).
+    constexpr uint32_t kDef_SpawnGuest = 0x961B6157u;
+    constexpr uint32_t kDef_NoCollision = 0x02D45643u;
+    constexpr uint32_t kType_StackableTarget = 0x200;   // type bit 9
+    constexpr float kSpawnReach = 2.0f;        // the guest is near the spawn point
+    constexpr float kSettleTime = 1.0f;        // seconds in state 0 after which it collides again
+    constexpr float kSpawnLeaveDistance = 6.0f;
+    constexpr uint32_t kPassFrames = 5;
+
+    const uint32_t otherDef = other->def ? other->def->nameHash : 0;
+    if (otherDef == kDef_SpawnGuest) {
+        const ape::Vec3& spawn = objectRestoreTransform.translation;
+        if (Distance3(spawn, other->transform.translation) > kSpawnReach)
+            return true;
+        if (TimeInState(0) >= kSettleTime && field_1B4 == 0)
+            return true;
+        // Still near its spawn point (measured in the ground plane): let the
+        // guest through for a few more frames.
+        const float dx = spawn.x - transform.translation.x;
+        const float dz = spawn.z - transform.translation.z;
+        if (std::sqrt(dx * dx + dz * dz) < kSpawnLeaveDistance) {
+            field_1B4 = kPassFrames;
+            return false;
+        }
+        return true;
+    }
+    if (other->typeBits[0] & kType_StackableTarget) {
+        if (!field_29D)
+            return false;
+        const auto* target = static_cast<const TargetableB*>(other);
+        if (target->stacking || target->field_29E || stacking || field_29E)
+            return false;
+        const TargetableB* otherRoot = target;
+        while (otherRoot->parent)
+            otherRoot = otherRoot->parent;
+        const TargetableB* ownRoot = this;
+        while (ownRoot->parent)
+            ownRoot = ownRoot->parent;
+        return otherRoot != ownRoot;
+    }
+    return otherDef != kDef_NoCollision;
 }
 
 // TODO(0x00195440 TargetableB::UpdateDriving)

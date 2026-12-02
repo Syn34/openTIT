@@ -201,6 +201,7 @@ void Vec3AssignClearW(Vec3& out, const Vec3& v)
 // @func 0x0026B30C Vec4Assign (copy, components module)
 // @func 0x0034E404 Vec4Assign (copy, animation module)
 // @func 0x002BCD10 Vec4Assign (vector copy, components module)
+// @func 0x0074CEF4 Vec4Assign (copy, math module)
 void Vec4Assign(Vec4& out, const Vec4& v)
 {
     out.x = v.x;
@@ -220,6 +221,17 @@ void Matrix34Assign(Matrix34& out, const Matrix34& m)
     Vec3Assign(out.yAxis, m.yAxis);
     Vec3Assign(out.zAxis, m.zAxis);
     Vec3Assign(out.translation, m.translation);
+}
+
+// The vector form of Matrix34Assign: every row gets the source x, y, z with
+// its fourth lane cleared.
+// @func 0x002BCBB0 Matrix34AssignClearW
+void Matrix34AssignClearW(Matrix34& out, const Matrix34& m)
+{
+    Vec3AssignClearW(out.xAxis, m.xAxis);
+    Vec3AssignClearW(out.yAxis, m.yAxis);
+    Vec3AssignClearW(out.zAxis, m.zAxis);
+    Vec3AssignClearW(out.translation, m.translation);
 }
 
 // @func 0x00734E94 Vec3Add

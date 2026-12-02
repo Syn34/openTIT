@@ -6,6 +6,7 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeMem.h"
+#include "ape/world/ApeDef.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 #include "sly/components/Components.h"
@@ -299,6 +300,60 @@ int Character::MoveInputQuadrant() const
     if (std::fabs(ahead) < std::fabs(side))
         return side < 0.0f ? 2 : 1;
     return ahead < 0.0f ? 3 : 0;
+}
+
+// @func 0x001655D0 CharacterSplineFilter
+bool CharacterSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSplineQuery* query)
+{
+    if (!(query->kindMask & (1u << spline->GetKind())) || !spline->IsVisible())
+        return false;
+    if (const ape::world::ApeObj* parent = spline->GetParent()) {
+        if (!parent->IsVisible())
+            return false;
+        if (parent->GetType() == ape::world::kObjType_SplineInstance && !spline->GetPropertyFlag6())
+            return false;
+    }
+    if (query->exclude && spline == query->exclude)
+        return false;
+
+    // The definition's bounding sphere, placed in the world.
+    const ape::Sphere& local = spline->GetDef()->GetSphere();
+    ape::Vec3 centre;
+    ape::Matrix34TransformPoint(centre, {local.x, local.y, local.z, 0.0f}, spline->GetWorld());
+    const float dx = centre.x - query->point.x;
+    const float dy = centre.y - query->point.y;
+    const float dz = centre.z - query->point.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz) - local.w <= query->radius;
+}
+
+// @func 0x001976A8 CharacterSidleSplineFilter
+bool CharacterSidleSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query)
+{
+    constexpr int kKind_Sidle = 12;
+    constexpr float kMaxAngleDeg = 45.0f;
+    if (spline->GetKind() != kKind_Sidle || !spline->IsVisible())
+        return false;
+    if (const ape::world::ApeObj* parent = spline->GetParent()) {
+        if (!spline->GetPropertyFlag6() &&
+            (!parent->IsVisible() || parent->GetType() == ape::world::kObjType_SplineInstance))
+            return false;
+    }
+
+    const ape::Sphere& local = spline->GetDef()->GetSphere();
+    ape::Vec3 centre;
+    ape::Matrix34TransformPoint(centre, {local.x, local.y, local.z, 0.0f}, spline->GetWorld());
+    const float dx = centre.x - query->point.x;
+    const float dy = centre.y - query->point.y;
+    const float dz = centre.z - query->point.z;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (distance - local.w > query->radius)
+        return false;
+    if (!query->limitAngle)
+        return true;
+    const float inv = 1.0f / distance;
+    const ape::Vec3& dir = query->direction;
+    const float cosine = std::clamp((dx * dir.x + dy * dir.y + dz * dir.z) * inv, -1.0f, 1.0f);
+    return std::acos(cosine) * 57.2957795f <= kMaxAngleDeg;
 }
 
 } // namespace entity

@@ -174,13 +174,13 @@ AnimController::~AnimController()
         for (AnimLayer* layer : *layers)
             delete layer;
     }
-    delete field_70;
+    delete boneOverrides;
     delete records6C;
     delete ikGoals;
     delete records64;
     delete records60;
     delete layers;
-    field_70 = nullptr;
+    boneOverrides = nullptr;
     records6C = nullptr;
     ikGoals = nullptr;
     records64 = nullptr;

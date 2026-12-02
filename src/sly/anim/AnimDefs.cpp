@@ -275,6 +275,38 @@ static void ParseAnimMap(XmlElement* root, XmlElement* element, uint8_t scope)
     ResolveAnimMapClips(map);
 }
 
+// @func 0x002888C4 ClearAnimMaps
+// The console frees each map's single data block; the port frees the sets
+// and motions the parser built one by one.
+void ClearAnimMaps()
+{
+    ape::ApeTSortedMap<void*>& maps = components::AnimMaps();
+    while (maps.Count() != 0) {
+        auto* map = static_cast<AnimMap*>(maps.Data()[0].value);
+        maps.Remove(maps.Data()[0].key);
+        if (!map)
+            continue;
+        for (uint32_t s = 0; s < map->setCount; ++s) {
+            AnimMapSet* set = map->sets[s];
+            if (!set)
+                continue;
+            for (uint32_t m = 0; m < set->motionCount; ++m) {
+                if (AnimMapMotion* motion = set->motions[m]) {
+                    delete[] motion->files;
+                    delete[] motion->clips;
+                    delete motion;
+                }
+            }
+            delete[] set->motionNames;
+            delete[] set->motions;
+            delete set;
+        }
+        delete[] map->setNames;
+        delete[] map->sets;
+        delete map;
+    }
+}
+
 } // namespace anim
 
 namespace entity {

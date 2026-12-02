@@ -22,6 +22,7 @@
 #include "sly/components/ProcEyes.h"
 #include "sly/components/SplineFollower.h"
 #include "sly/components/ReceptacleComponent.h"
+#include "sly/components/ShootingComponent.h"
 #include "sly/components/PulseField.h"
 #include "sly/components/SystemCracker.h"
 #include "sly/components/JumpRope.h"
@@ -148,6 +149,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new WallClimbComponent(static_cast<WallClimbComponentDesc*>(desc));
     case kCompDesc_BallRoll:
         return new BallRollComponent(static_cast<BallRollComponentDesc*>(desc));
+    case kCompDesc_Shooting:
+        return new ShootingComponent(static_cast<ShootingComponentDesc*>(desc));
     case kCompDesc_DamageSequence:
         return new DamageSequenceComponent(static_cast<DamageSequenceComponentDesc*>(desc));
     default:

@@ -479,6 +479,11 @@ uint32_t GetEmitterDefCount()
     return static_cast<uint32_t>(EmitterDefList().size());
 }
 
+ApeEmitterDef* const* GetEmitterDefArray()
+{
+    return EmitterDefList().data();
+}
+
 ApeEmitterDef* GetEmitterDef(uint32_t index)
 {
     return index < EmitterDefList().size() ? EmitterDefList()[index] : nullptr;
