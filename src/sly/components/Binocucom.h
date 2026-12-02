@@ -25,7 +25,7 @@
 
 #include <cstdint>
 
-namespace agl { class AglMaterial; class AglTexture; }
+namespace agl { class AglMaterial; class AglTexture; class AglRenderTarget; }
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; class ApeGuiResource; }
 namespace ape::world { class ApeObj; }
 namespace sly {
@@ -295,6 +295,20 @@ private:
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
     void LeaveMode(uint32_t mode);
     void EnterMode(uint32_t mode);   // TODO(0x002A1658)
+    // Sets the view's post effects up for `vision`: the thermal vision
+    // effect (tint, mono, offset, scan line frequency, its two textures) is
+    // switched on, bloom only for visions that ask for it; the vision draw
+    // materials get the same textures and constants (0x002A1290).
+    void ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision);
+    // Places a radar blip (0x002A60A0): `blip` holds the blipped entity's
+    // world transform on entry and the blip's panel transform on return. Its
+    // rotation turns it by the heading between the entity and `camera`;
+    // with `project` set it moves onto the panel (the offset from the player
+    // on the ground plane, through `toPanel`, clamped to the radar's world
+    // radius) and `alpha` gets the height fade; otherwise it sits at the
+    // panel's origin and `alpha` is left alone.
+    void PlaceRadarBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+                        const ape::Matrix34& toPanel, bool project) const;
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
     void UpdateView(float dt);       // TODO(0x002A9190)

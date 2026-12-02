@@ -20,12 +20,16 @@
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
+#include "agl/AglPostProc.h"
+#include "agl/AglRenderTarget.h"
 #include "agl/AglPrimitives.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglTexture.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMath.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/level/ApeGui.h"
 #include "ape/level/ApeGuiTypes.h"
 #include "ape/world/ApeObj.h"
@@ -1063,6 +1067,129 @@ void BinocucomComponent::RenderCallback6(void* unused, BinocucomComponent* compo
 BinocucomComponent* BinocucomComponent::First()
 {
     return g_firstBinocucom;
+}
+
+// @func 0x002A60A0 BinocucomComponent::PlaceRadarBlip
+void BinocucomComponent::PlaceRadarBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+                                        const ape::Matrix34& toPanel, bool project) const
+{
+    // NOTE: the turn axis is the console global 0x01164B70 (filled at start
+    // up), taken to be +Z like elsewhere; the panel's normal is about +Z too.
+    static const ape::Vec3 kTurnAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+
+    // Heading of the entity relative to the camera, signed by the side the
+    // entity's forward points to.
+    float cosine = ape::Vec3Dot(camera.zAxis, blip.zAxis);
+    cosine = cosine > 1.0f ? 1.0f : (cosine < -1.0f ? -1.0f : cosine);
+    const float side = -ape::Vec3Dot(camera.xAxis, blip.zAxis);
+    float angle = ape::SafeACos(cosine);
+    if (side > 0.0f)
+        angle = -angle;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngle(angle, turn, kTurnAxis);
+
+    const float* origin = g_uiBinocucomRadarOrigin.Get();
+    ape::Vec3 position = {origin[0], origin[1], origin[2], 0.0f};
+    // NOTE: the player is the first of the game's character slots (+0x1280F0).
+    const entity::Entity* player = g_game ? g_game->pausedEntities[0] : nullptr;
+    if (project && player) {
+        const ape::Vec3& from = player->transform.translation;
+        const float dx = blip.translation.x - from.x;
+        const float dz = blip.translation.z - from.z;
+        // The ground offset in panel space (a row vector through the matrix).
+        float px = toPanel.xAxis.x * dx + toPanel.zAxis.x * dz;
+        float py = toPanel.xAxis.y * dx + toPanel.zAxis.y * dz;
+        float pz = toPanel.xAxis.z * dx + toPanel.zAxis.z * dz;
+        // Inside the radius the blip scales with distance; beyond it the
+        // offset is normalised so the blip rides the panel's rim.
+        float scale = g_uiBinocucomRadarWorldRadius;
+        if (std::sqrt(dx * dx + dz * dz) > scale)
+            scale = std::sqrt(px * px + py * py + pz * pz);
+        px /= scale;
+        pz /= scale;
+        const float* basisX = g_uiBinocucomRadarBasisX.Get();
+        const float* basisY = g_uiBinocucomRadarBasisY.Get();
+        position.x = origin[0] - basisX[0] * px + basisY[0] * pz;
+        position.y = origin[1] - basisX[1] * px + basisY[1] * pz;
+        position.z = origin[2] - basisX[2] * px + basisY[2] * pz;
+
+        // Entities far above or below the player fade out.
+        const float yMin = g_uiBinocucomRadarAlphaWorldYMin, yMax = g_uiBinocucomRadarAlphaWorldYMax;
+        float height = std::fabs(blip.translation.y - from.y);
+        height = height > yMax ? yMax : (height < yMin ? yMin : height);
+        const float aMin = g_uiBinocucomRadarAlphaMin, aMax = g_uiBinocucomRadarAlphaMax;
+        if (alpha)
+            *alpha = (yMax - height) / (yMax - yMin) * (aMax - aMin) + aMin;
+    }
+
+    blip.xAxis = turn.xAxis;
+    blip.yAxis = turn.yAxis;
+    blip.zAxis = turn.zAxis;
+    blip.translation.x = position.x;
+    blip.translation.y = position.y;
+    blip.translation.z = position.z;
+}
+// @func 0x002A1290 BinocucomComponent::ApplyVision
+void BinocucomComponent::ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision)
+{
+    constexpr uint32_t kTextureA = 0xAAECABB7u;
+    constexpr uint32_t kTextureB = 0x8FEAB734u;
+    constexpr uint32_t kDefaultReplacement = 0x67F7549Bu;
+    agl::AglTexture* textureA = agl::FindTexture(kTextureA);
+    agl::AglTexture* textureB = agl::FindTexture(kTextureB);
+    if (!view || !view->postProc)
+        return;
+    auto* thermal = static_cast<agl::AglThermalVisionBase*>(view->postProc->effects[agl::AglPostProcChain::kThermalVision]);
+    auto* bloom = static_cast<agl::AglBloomBase*>(view->postProc->effects[agl::AglPostProcChain::kBloom]);
+    if (thermal) {
+        thermal->field_18 = textureB;
+        thermal->field_1C = textureA;
+        thermal->field_20 = vision.mono ? 1 : 0;
+        thermal->field_30 = vision.visionOffset;
+        thermal->field_68 = vision.scanLineFreq;
+        thermal->color[0] = vision.colorTint.r;
+        thermal->color[1] = vision.colorTint.g;
+        thermal->color[2] = vision.colorTint.b;
+        thermal->color[3] = vision.colorTint.a;
+        thermal->gridSize[0] = thermal->gridSize[1] = 8.0f;
+        thermal->field_50[0] = 0.75f;
+        thermal->field_50[1] = 1.0f;
+        thermal->field_60[0] = 0.75f;
+        thermal->field_60[1] = 1.0f;
+    }
+    if (bloom) {
+        if (vision.bloom) {
+            bloom->intensity = 8.53f;
+            bloom->threshold[0] = 35.0f;
+            bloom->threshold[1] = 120.0f;
+            bloom->threshold[2] = 77.0f;
+            bloom->SetEnabled(true);
+        } else {
+            bloom->SetEnabled(false);
+        }
+    }
+
+    // The vision draw materials: the two textures, the material's
+    // replacement texture and the effect's constants.
+    static const float kConstants[] = {8.0f, 8.0f, 0.75f, 1.0f, 0.75f, 1.0f};
+    for (int i = 0; i < 4; ++i) {
+        agl::AglMaterial* material = visionDrawMaterials[i];
+        if (!material)
+            continue;
+        const uint32_t replacement = visionMaterials[i].replacement ? visionMaterials[i].replacement : kDefaultReplacement;
+        material->SetTexture(textureA, 1);
+        material->SetTexture(textureB, 2);
+        material->SetTexture(agl::FindTexture(replacement), 3);
+        for (int c = 0; c < 6; ++c)
+            *material->GetConstant(2 + c) = kConstants[c];
+        *material->GetConstant(8) = vision.scanLineFreq;
+        *material->GetConstant(9) = 1.0f;
+        *material->GetConstant(10) = 1.5f;
+        *material->GetConstant(11) = 0.35f;
+        *material->GetConstant(12) = 1.0f;
+    }
+    if (thermal)
+        thermal->SetEnabled(true);
 }
 
 // @func 0x002ABF18 BinocucomComponent::Render8
