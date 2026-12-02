@@ -90,6 +90,10 @@ void QuatMul(Quat& out, const Quat& a, const Quat& b);
 void QuatMulInPlace(Quat& a, const Quat& b);
 // Rotation from Euler angles in radians (built with the fast sine/cosine).
 void QuatFromEuler(float x, float y, float z, Quat& out);
+// Spherical blend along the shorter way: nearly equal rotations are blended
+// linearly, otherwise `from` is turned towards `to` by t times the angle
+// between them (built with the fast sine/cosine).
+void QuatSlerp(Quat& out, const Quat& from, const Quat& to, float t);
 // Linear blend from `from` to `to` (negated when that is the shorter way),
 // not renormalised.
 void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t);

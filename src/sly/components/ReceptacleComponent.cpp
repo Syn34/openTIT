@@ -26,24 +26,12 @@ constexpr uint32_t kState_Arrived = 0x268D69ADu;   // NOTE: name unknown
 constexpr float kPi = 3.14159274f;
 const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B40
 
-// Spherical interpolation along the shorter way (0x0074C048).
+// Spherical interpolation along the shorter way.
 ape::Vec4 QuatSlerp(float t, const ape::Vec4& from, const ape::Vec4& to)
 {
-    float cosine = from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w;
-    ape::Vec4 end = to;
-    if (cosine < 0.0f) {
-        cosine = -cosine;
-        end = {-to.x, -to.y, -to.z, -to.w};
-    }
-    float a = 1.0f - t;
-    float b = t;
-    if (cosine < 0.9999f) {
-        const float angle = std::acos(cosine);
-        const float inverseSine = 1.0f / std::sin(angle);
-        a = std::sin((1.0f - t) * angle) * inverseSine;
-        b = std::sin(t * angle) * inverseSine;
-    }
-    return {from.x * a + end.x * b, from.y * a + end.y * b, from.z * a + end.z * b, from.w * a + end.w * b};
+    ape::Vec4 out{};
+    ape::QuatSlerp(out, from, to, t);
+    return out;
 }
 } // namespace
 

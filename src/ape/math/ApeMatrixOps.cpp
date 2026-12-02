@@ -1,6 +1,7 @@
 // openTIT - Ape engine matrix and quaternion routines (0x005532E4-0x00555718).
 #include "ape/math/ApeMatrixOps.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cstdint>
@@ -512,6 +513,37 @@ void QuatFromEuler(float x, float y, float z, Quat& out)
     out.x = sy * sz * cx + cy * cz * sx;
     out.z = cy * sz * cx - cz * sy * sx;
     out.y = cz * sy * cx + cy * sz * sx;
+}
+
+// @func 0x0074C048 QuatSlerp
+void QuatSlerp(Quat& out, const Quat& from, const Quat& to, float t)
+{
+    float cosine = from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w;
+    Quat end = to;
+    if (cosine > 0.99f) {
+        // Close enough for a straight blend (negated for the shorter way).
+        if (cosine < 0.0f)
+            end = {-to.x, -to.y, -to.z, -to.w};
+        out.x = from.x + (end.x - from.x) * t;
+        out.y = from.y + (end.y - from.y) * t;
+        out.z = from.z + (end.z - from.z) * t;
+        out.w = from.w + (end.w - from.w) * t;
+        return;
+    }
+    if (cosine < 0.0f) {
+        cosine = -cosine;
+        end = {-to.x, -to.y, -to.z, -to.w};
+    }
+    const float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
+    // The part of `end` orthogonal to `from`, normalised.
+    Quat side = {end.x - from.x * cosine, end.y - from.y * cosine, end.z - from.z * cosine, end.w - from.w * cosine};
+    const float inv = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z + side.w * side.w);
+    const float theta = t * angle;
+    const float c = FastCos(theta), s = FastSin(theta);
+    out.x = from.x * c + side.x * inv * s;
+    out.y = from.y * c + side.y * inv * s;
+    out.z = from.z * c + side.z * inv * s;
+    out.w = from.w * c + side.w * inv * s;
 }
 
 // @func 0x0074BD78 QuatBlend
