@@ -472,3 +472,10 @@
 * Agl: `FrameCopyImage` 0x00512940 (cached per bucket draw) and `CopyFrameToDisplayImage`
   0x00536D4C. NOTE: the console's source surface record 0x010F10C4 is taken to be the bound
   colour target.
+* `CharacterHudColor` 0x004883C0 (SlyGamePlayers.cpp): "Game.Color.<name>" by name hash
+  (0xDF0611F9 is "CarmelitaFox"); ComponentHooks' NamedHudColor forwards to it.
+* `ape::world::SetUpdateMasks` 0x00599024 backs `SetEngineUpdateMasks`.
+* Still open here: SlyGame::CollectPickup 0x00483050 (pickup effects: health slot 79, coins
+  clamp, job time, mask 0x002E58C8, bombs 0x0016B5F0, abilities table 0x00AE812C, power
+  0x001753C0, then the same HUD updates as ShowPickup and a statistics event), the debug stats
+  page 0x0047675C, the menu pages 0x004734E0/0x00476C70/0x00479400.
