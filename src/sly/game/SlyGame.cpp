@@ -8,6 +8,25 @@
 #include "sly/gameplay/ReturnTreasure.h"
 #include "sly/gameplay/Minigame.h"
 #include "sly/game/hud/HudManager.h"
+#include "agl/AglRenderTarget.h"
+#include "agl/AglTexture.h"
+#include "ape/level/ApeGui.h"
+#include "ape/level/ApeGuiFile.h"
+#include "ape/level/ApeGuiScript.h"
+#include "ape/world/ApeScene.h"
+#include "ape/xml/ApeStringTable.h"
+#include "sly/entity/Awards.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/GameStateHooks.h"
+#include "sly/game/HavokMemory.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/SunAnimation.h"
+#include "sly/gameplay/DebugNetServer.h"
+#include "sly/gameplay/Lasers.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/save/GameSettings.h"
+#include "sly/trophy/TrophyManager.h"
 
 namespace sly {
 
@@ -29,16 +48,85 @@ SlyGame::SlyGame(uint8_t initialState)
     cutsceneQueue.Init(4, nullptr, true);
 }
 
-// TODO(0x00466860 SlyGame::~SlyGame): saves "save.dat" when requested,
-// ends the dialog, destroys the managers, the scene and the render targets.
+// @func 0x00466860 SlyGame::~SlyGame
+// @func 0x00467004 SlyGame::~SlyGame (deleting)
+// Leaves the states (saving "save.dat" first when the state flag asks for
+// it), ends any dialog and the return-treasure game, then takes down the
+// managers, the GUI, the strings, the render targets and textures, the audio
+// and trophy systems and the level definitions.
 SlyGame::~SlyGame()
 {
+    if (void* movie = HeldFrameObject())
+        GuiMovieDestroy(movie);
+    gameplay::StateMachine::SetState(0, kNoState);
+    if (stateFlags & 0x80)
+        SaveToLooseFile("save.dat", &progress, 0xFE0);
+    EndDialog(false);
+    RestoreSunLight();
     if (returnTreasure) {
         returnTreasure->Stop(false);
         returnTreasure->Shutdown();
         delete returnTreasure;
         returnTreasure = nullptr;
     }
+    // NOTE: 0x000CE5B0 (not ported) runs here; the cursor block 0x010B7834
+    // is freed by its owner in the port.
+    for (ape::ApeTArray<WorldCallback>& list : callbackLists)
+        list.Clear();
+
+    if (levels::ai::GetAIManager())
+        levels::ai::ShutdownAISystems();
+    delete g_spawnManager;
+    delete game::GetFxManager();
+    delete GetLaserManager();
+    delete game::GetJobManager();
+
+    if (guiScene) {
+        ape::world::DestroyScene(guiScene);
+        guiScene = nullptr;
+    }
+    ape::StopGuiScripts(0u, nullptr);
+    if (guiScreens) {
+        guiScreens->Release();
+        guiScreens = nullptr;
+    }
+    if (guiCommon) {
+        guiCommon->Release();
+        guiCommon = nullptr;
+    }
+    ape::DestroyGuiObjects();
+    field_128208 = 0.0f;
+    delete strings;
+    strings = nullptr;
+    SaveSystemShutdown();
+    ReleaseAwards();
+    g_fadeObject = nullptr;
+
+    for (agl::AglTexture*& texture : gadgetTextures) {
+        if (texture) {
+            texture->Release();
+            texture = nullptr;
+        }
+    }
+    agl::AglRenderTarget* views[] = {mainView,       hud3dView,      postHud3dView, postHud2dView,
+                                     gadgetViews[0], gadgetViews[1], silhouetteView};
+    for (agl::AglRenderTarget* view : views)
+        if (view)
+            view->Release();
+    for (agl::AglRenderTarget* view : splitViews)
+        if (view)
+            view->Release();
+
+    audio::StopAudioSystem();
+    if (TrophyManager* trophies = TrophyManager::Instance()) {
+        trophies->Shutdown();
+        delete trophies;
+    }
+    ape::ShutdownLevelDefs();
+    gameplay::ShutdownDebugNet();
+    ClearGameContentDir();
+    HavokMemory::Shutdown();
+
     for (GamePlayer& player : players)
         player.ReleaseCharacter();
 }
