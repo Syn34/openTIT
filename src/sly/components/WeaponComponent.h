@@ -119,8 +119,26 @@ public:
     // with kFlag_FireAlways the owner's frame at aimPoint. False without a
     // target to aim at (0x00250AF0).
     bool AimFrame(ape::Matrix34& out, uint32_t point, entity::Entity* at) const;
-    // Frame the attached entity follows (0x002947F8).
-    ape::Matrix34 AttachedTransform() const;         // TODO(0x002947F8)
+    // An identity frame where the active point's muzzle ray (40 m) first
+    // hits something other than the owner, else at its end (0x002947F8).
+    ape::Matrix34 AttachedTransform() const;
+
+    // A shot being worked out: the muzzle frame, the aim frame shared with
+    // the point scripts (worked out at most once) and the launch speed.
+    struct Shot {
+        ape::Matrix34 frame;                     // +0x00 muzzle frame (out)
+        ape::Matrix34* aim = nullptr;            // +0x40
+        float speed = 0.0f;                      // +0x44 (out)
+        bool aimReady = false;                   // +0x48 `aim` holds the aim frame
+    };
+    // The frame point `point` fires from: its source frame (the aim frame for
+    // points firing along the aim, else its object, bone, attach point, the
+    // owner's object or the owner), kept upright when the point asks, moved
+    // to `origin` when given, turned and offset by the point's local
+    // rotation (blended towards the second rotation with the owner's speed)
+    // and scattered at random; plus the launch speed (weapon override, point
+    // override, else the projectile definition's) (0x00250F40).
+    void MuzzleFrame(Shot& shot, uint32_t point, const ape::Vec3* origin) const;
 };
 
 } // namespace components

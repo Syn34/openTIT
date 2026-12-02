@@ -110,8 +110,11 @@ void* EntityFindLocator(entity::Entity* entity, uint32_t name);
 
 // -- projectiles -----------------------------------------------------------------------
 // Muzzle transform of the owner's active weapon (skin component, weapon slot
-// `slot`): 0x00250F40 fills the matrix (starting from `muzzle`).
+// `slot`; WeaponComponent::MuzzleFrame).
 void SkinWeaponMuzzle(entity::EntityComponent* skin, ape::Matrix34& muzzle, uint32_t slot);
+// World frame of an attach point an entity handed out (entity slot 70; a
+// physics body whose transform sits at +0xF0).
+ape::Matrix34 AttachPointTransform(const void* attachPoint);
 // Skin component +0x4F0: index of the active weapon slot.
 uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin);
 // 0x000EDE30: spawns a projectile of `def` (a projectile definition, def
