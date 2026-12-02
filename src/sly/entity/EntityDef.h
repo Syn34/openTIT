@@ -206,6 +206,8 @@ public:
 void RegisterEntityDef(EntityDef* def);
 void UnregisterEntityDef(EntityDef* def);
 EntityDef* FindEntityDef(uint32_t nameHash);
+// First registered definition (in registry order) with a type bit of `typeBit`.
+EntityDef* FirstEntityDefOfType(uint32_t typeBit);
 // Slot 3 of the base, callable without the virtual dispatch.
 void EntityDefBaseBounds(const EntityDef* def, ape::Aabb& out);
 

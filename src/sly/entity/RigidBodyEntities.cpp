@@ -1490,6 +1490,53 @@ ape::Vec3 TargetableCBase::GetVelocity()
     return rigidBody ? RigidBodyLinearVelocity(rigidBody) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
+// @func 0x001FB178 TargetableCBase::Mass
+float TargetableCBase::Mass() const
+{
+    return rigidBody ? RigidBodyMass(rigidBody) : 0.0f;
+}
+
+// @func 0x001FB1C8 TargetableCBase::SetMass
+// NOTE: making the body dynamic also sets bit 0 of the collidable's "force
+// collide on PPU" byte (+0x21), an SPU detail the port leaves out.
+void TargetableCBase::SetMass(float mass)
+{
+    if (!rigidBody)
+        return;
+    const bool dynamic = mass != 0.0f;
+    if (dynamic != (RigidBodyMass(rigidBody) != 0.0f)) {
+        RigidBodySetMotionType(rigidBody, dynamic ? 1u : kMotionType_Fixed);
+        RigidBodySetQualityType(rigidBody, dynamic ? 4 : 0);
+        // Collision layer 4 for dynamic bodies, 2 for fixed ones (the group
+        // stays); the world re-filters a body it holds.
+        RigidBodySetFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0xFFFF0000u) | (dynamic ? 4u : 2u));
+    }
+    RigidBodySetMass(rigidBody, mass);
+}
+
+// @func 0x001FB510 TargetableCBase::ApplyImpulse
+void TargetableCBase::ApplyImpulse(const ape::Vec3& impulse)
+{
+    if (!rigidBody)
+        return;
+    const uint8_t motion = RigidBodyMotionType(rigidBody);
+    if (motion == kMotionType_Fixed || motion == kMotionType_Keyframed || !RigidBodyInWorld(rigidBody))
+        return;
+    RigidBodyApplyImpulse(rigidBody, impulse);
+}
+
+// @func 0x001FB640 TargetableCBase::ApplyPointImpulse
+void TargetableCBase::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
+{
+    if (!rigidBody)
+        return;
+    const uint8_t motion = RigidBodyMotionType(rigidBody);
+    if (motion == kMotionType_Fixed || motion == kMotionType_Keyframed)
+        return;
+    RigidBodyActivate(rigidBody);
+    RigidBodyApplyPointImpulse(rigidBody, impulse, point);
+}
+
 // @func 0x001FD620 TargetableCBase::GetCenter
 ape::Vec3 TargetableCBase::GetCenter()
 {

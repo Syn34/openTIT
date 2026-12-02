@@ -814,26 +814,30 @@ class RopePlacement : public EntityPlacement {
 public:
     RopePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                   const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31, bool bit30,
-                  uint32_t field74, uint32_t valueE0, const ape::Vec3& pointC0, const ape::Vec3& pointD0,
+                  uint32_t field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0, const ape::Vec3& pointD0,
                   uint32_t valueE4, bool flagE8);
     ~RopePlacement() override;
     // Slot 2 (0x001BB920): the base copy, the two points and words, and the
     // flag when it is set.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
 
-    ape::Vec3 field_C0{};              // +0xC0
-    ape::Vec3 field_D0{};              // +0xD0
-    uint32_t field_E0 = 0;             // +0xE0
-    uint32_t field_E4 = 0;             // +0xE4
+    ape::Vec3 field_C0{};              // +0xC0 start offset on the source object
+    ape::Vec3 field_D0{};              // +0xD0 end offset on the end object
+    ape::world::ApeObj* field_E0 = nullptr;   // +0xE0 end object
+    uint32_t field_E4 = 0;             // +0xE4 segment count ("NumSegments")
     bool field_E8 = false;             // +0xE8
 };
 struct RopeInstanceDesc : EntityInstanceDesc {
     using EntityInstanceDesc::EntityInstanceDesc;
-    ape::Vec3 field_90{};              // 0x90
-    ape::Vec3 field_A0{};              // 0xA0
-    uint32_t field_B0 = 0;             // 0xB0
-    uint32_t field_B4 = 0;             // 0xB4
-    bool field_BC = false;             // 0xBC
+    ape::Vec3 field_90{};              // 0x90 start offset on the source object
+    ape::Vec3 field_A0{};              // 0xA0 end offset on the end object
+    ape::world::ApeObj* field_B0 = nullptr;   // 0xB0 end object (null for a free end)
+    uint32_t field_B4 = 0xFFFFFFFFu;   // 0xB4 segment count (<= 0: from the definition / length)
+    uint8_t field_B8 = 0;              // 0xB8 bit 0: rope flag 0x1000
+    uint8_t field_B9 = 0;              // 0xB9 spline tag 0x89962D6F
+    uint8_t field_BA = 0;              // 0xBA spline tag 0xA78B0427
+    uint8_t field_BB = 0;              // 0xBB spline tag 0x8B3AAEC9
+    bool field_BC = false;             // 0xBC spline tag "Raycast" (0x65AF9A49)
 };
 
 // Instance description of PlacementB193A8.

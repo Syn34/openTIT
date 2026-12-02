@@ -13,6 +13,9 @@
 #include "sly/entity/RopeEntity.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/tuning/TargetRangeTuning.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/game/AppRuntime.h"
 
 #include <cmath>
 
@@ -87,6 +90,53 @@ ape::Vec3 InteractivePropC::DefField140(const Entity* prop)
 }
 
 // -- TweenActor ------------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kHud_TweenTarget = 0x77C531F4u;      // console word 0x00F64D0C
+constexpr uint32_t kScriptKey_TweenActor = 0x55B67D7Cu;  // the tween actor's class hash
+constexpr uint32_t kMsg_TweenFail = 0x39F6520Du;
+constexpr uint32_t kTargetKind_TweenRange = 3;
+} // namespace
+
+// @func 0x001EE990 TweenActor::DropField368
+void TweenActor::DropField368()
+{
+    constexpr uint32_t kHeld = 1u << 29;   // tweenFlags: field_368 is held by range
+    if (field_368 && !(field_368->flags & (1u << 18))) {
+        tweenFlags &= ~kHeld;
+        field_368->Release(false);
+        field_368 = nullptr;
+        hud::ShowByName(kHud_TweenTarget, false, true, false);
+    }
+    if (!field_368 || !(tweenFlags & kHeld) || !EntityComponent01(field_368))
+        return;
+    const auto* targeting = static_cast<const components::TargetingComponent*>(EntityComponent01(field_368));
+    const components::TargetingRange* range = targeting->RangeOf(kTargetKind_TweenRange);
+    if (!range)
+        return;
+    const ape::Vec3& a = field_368->Position();
+    const ape::Vec3& b = Position();
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    if (range->radius * range->radius < dx * dx + dy * dy + dz * dz) {
+        hud::ShowByName(kHud_TweenTarget, false, true, false);
+        if (field_368)
+            field_368->Release(false);
+        field_368 = nullptr;
+        tweenFlags &= ~kHeld;
+    }
+}
+
+// @func 0x001EFD4C TweenActor::SignalFail
+void TweenActor::SignalFail()
+{
+    if (EntityComponent* interaction = EntityInteraction(this)) {
+        const Entity* user = static_cast<InteractionComponent*>(interaction)->user;
+        const uint32_t slot = user ? user->PlayerSlot() : 0;
+        if (slot < uint32_t(kLocalPlayerCount))
+            GetAppRuntime().players[slot].Rumble(g_tgtRangeFailRumbleStrength.Get(), g_tgtRangeFailRumbleTime.Get());
+    }
+    EntityPostScriptMessage(this, kScriptKey_TweenActor, kMsg_TweenFail, 0);
+}
 
 // @func 0x001F01A8 TweenActor::ScaleUserPropTime
 void TweenActor::ScaleUserPropTime()

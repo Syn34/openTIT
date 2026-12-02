@@ -1249,6 +1249,19 @@ public:
     void ReleaseEntities334();                        // 0x001EDC2C
     // Hides and kills the user's descendant 0x366FD481 (0x001EDCD4).
     void ReleaseUserProp();
+    // Drops field_368 once it is no longer flagged (entity flag 18) or,
+    // while tweenFlags bit 29 holds it, once it is out of its targeting
+    // range (kind 3) of the actor; HUD element 0x77C531F4 is told
+    // (0x001EE990).
+    void DropField368();
+    // A failed shot: the user's pad rumbles (Entity.TgtRange.FailRumble*)
+    // and script message 0x39F6520D goes to the tween actor listeners
+    // (0x001EFD4C).
+    void SignalFail();
+    // Puts the props away (0x001F4460): the two entities of field_33C are
+    // released, the rope entity (field_334) hidden with its rope object, the
+    // owned field_32C and field_330 let go of, and the interaction ended.
+    void PutAwayProps();
     // Sends time scale 0x7B2728A1 to the user's descendant 0x366FD481
     // (its children too) (0x001F01A8). NOTE: slot 32 with that value.
     void ScaleUserPropTime();

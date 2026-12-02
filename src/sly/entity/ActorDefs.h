@@ -248,7 +248,81 @@ public:
 };
 
 // Plain entity definitions.
-SLY_ACTOR_DEF(EntityDefRope, EntityDef);        // 0x00B16280 ("EntityDefRope"), spawns 0x00B162C8
+// Rope definitions ("EntityDefRope", element "Rope", vtable 0x00B16280, type
+// bit 0x1000; spawns RopeEntity 0x00B162C8). The rope is a chain of segment
+// geometry instances (up to eight prototypes, picked per segment by a
+// pattern) along a spline the rope solver bends.
+class EntityDefRope : public EntityDef {
+public:
+    // Segment prototype patterns ("Pattern" attribute).
+    enum Pattern : uint8_t {
+        kPattern_Loop = 0,      // 0 1 2 0 1 2 ...
+        kPattern_Hold,          // 0 1 2 2 2 ...
+        kPattern_PingPong,      // 0 1 2 1 0 1 ...
+        kPattern_Stretch,       // spread evenly over the rope
+        kPattern_EndCap,        // first and last prototypes at the ends, the rest between
+        kPattern_Tile,          // NOTE: name from a hash match; counts up from both ends
+        kPattern_Random,
+    };
+    static constexpr int kMaxSegmentDefs = 8;
+
+    explicit EntityDefRope(const struct RopeDefDesc& desc);   // 0x001B9B70
+    ~EntityDefRope() override;
+    Entity* Spawn(EntityPlacement* placement) override;      // slot 7 (0x001BADD8)
+
+    uint8_t Pattern() const { return uint8_t(packed & 7); }
+    int SegmentDefCount() const { return (packed >> 3) & 7; }
+    uint8_t SurfaceType() const { return uint8_t((packed >> 6) & 0x1F); }
+    uint8_t SplineType() const { return uint8_t(packed >> 11); }
+
+    uint32_t segmentDefNames[kMaxSegmentDefs] = {};          // 0x8C "segment" elements' "Def"
+    // 0xAC the prototypes found, packed from the front (SegmentDefCount()).
+    ape::world::ApeDef* segmentDefs[kMaxSegmentDefs] = {};
+    ape::Vec3 segmentScale{1.0f, 1.0f, 1.0f, 0.0f};          // 0xD0 "SegmentScale"
+    int16_t numSegments = -1;                                // 0xE0 "NumSegments" (<= 0: tuning default)
+    // 0xE2 bits 0-2 pattern, 3-5 prototype count, 6-10 surface type, 11-15
+    // spline type (index into the spline type names, 6 = "Rope").
+    uint16_t packed = 0;
+    float segmentLength = 0.0f;                              // 0xE4 prototype height scaled, plus spacing
+    float spacingHalf = 0.0f;                                // 0xE8 half the gap between segments
+    float tension = 0.0f;                                    // 0xEC "Tension"
+    float segmentMass = 0.0f;                                // 0xF0 "SegmentMass"
+    float dampingWorld = 0.0f;                               // 0xF4 "DampingWorld"
+    float dampingLocal = 0.0f;                               // 0xF8 "DampingLocal"
+    float springRetract = 0.0f;                              // 0xFC "SpringRetract"
+    float springExtend = 0.0f;                               // 0x100 "SpringExtend"
+    float thickness = 0.0f;                                  // 0x104 "Thickness"
+    float spacing = 0.0f;                                    // 0x108 "Spacing" (fraction of the height)
+};
+
+// Description of rope definitions (EntityDefDesc + 0x5C bytes).
+struct RopeDefDesc : EntityDefDesc {
+    explicit RopeDefDesc(const EntityDefDesc& loader);
+    // Values over the parent's (another rope): "segment" child elements
+    // (their "Def"), the segment scale and count, the solver values, the
+    // spline type, surface type and pattern (0x001BAFFC).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    uint32_t segmentDefNames[EntityDefRope::kMaxSegmentDefs] = {};   // 0x4C
+    ape::Vec3 segmentScale{1.0f, 1.0f, 1.0f, 0.0f};                  // 0x70
+    // 0x80 tension, segment mass, world / local damping, retract / extend
+    // spring (negative: the Entity.Rope tuning value), thickness, spacing.
+    float tension = -1.0f;
+    float segmentMass = -1.0f;
+    float dampingWorld = -1.0f;
+    float dampingLocal = -1.0f;
+    float springRetract = -1.0f;
+    float springExtend = -1.0f;
+    float thickness = 0.0f;
+    float spacing = 0.0f;
+    int32_t numSegments = -1;                                         // 0xA0
+    uint8_t splineType = 6;                                           // 0xA4 "Rope"
+    uint8_t surfaceType = 0;                                          // 0xA5
+    uint8_t pattern = 0;                                              // 0xA6
+};
+// 0x001BB6C4.
+EntityDef* CreateRopeDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                         const EntityDef* parent);
 SLY_ACTOR_DEF(EntityDefB19378, EntityDef);      // 0x00B19378, spawns 0x00B193C8
 
 // Definition of TargetableCLinked (vtable 0x00B18F18).

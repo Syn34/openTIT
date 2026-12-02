@@ -186,6 +186,19 @@ void ClearSequences()
     state.sequences.clear();
 }
 
+// The entity table and the root sequence everything else nests under (level
+// entry).
+// @func 0x0042ADA0 InitSequencer
+void InitSequencer()
+{
+    SequencerState& state = State();
+    state.entities.clear();
+    state.entities.reserve(kMaxSequenceEntities);
+    state.sequences.push_back(NewSequence());
+    state.building = state.sequences.front();
+    state.building->started = true;
+}
+
 // @func 0x0042B240 ShutdownSequencer
 void ShutdownSequencer()
 {

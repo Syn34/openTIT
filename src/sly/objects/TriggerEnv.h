@@ -172,6 +172,20 @@ public:
     bool field_D4 = false;         // 0xD4
 };
 
+// Instance description of wind triggers built by other entities (the
+// sound actor with wind volumes): the volume's wind settings. NOTE: the
+// console's wind trigger constructor reads its definition instead (null for
+// these triggers), so the values are carried but not used.
+struct WindTriggerInstanceDesc : TriggerInstanceDesc {
+    using TriggerInstanceDesc::TriggerInstanceDesc;
+    uint32_t field_9C = 0;       // 0x9C
+    uint32_t windType = 0;       // 0xA0
+    float field_A4 = 0.0f;       // 0xA4
+    float field_A8 = 0.0f;       // 0xA8
+    float field_AC = 0.0f;       // 0xAC
+    float field_B0 = 0.0f;       // 0xB0
+};
+
 class WindTrigger : public TriggerBase {
 public:
     // Called for every entity the wind field accepts (+0x1B8).

@@ -59,6 +59,17 @@ void UnregisterEntityDef(EntityDef* def)
     DefMap().Remove(def->nameHash);
 }
 
+EntityDef* FirstEntityDefOfType(uint32_t typeBit)
+{
+    ape::ApeTSortedMap<EntityDef*>& map = DefMap();
+    for (uint16_t i = 0; i < map.Count(); ++i) {
+        EntityDef* def = map.Data()[i].value;
+        if (def && (def->typeBits & typeBit))
+            return def;
+    }
+    return nullptr;
+}
+
 std::vector<EntityDef*> SortedEntityDefs()
 {
     ape::ApeTSortedMap<EntityDef*>& defs = DefMap();
