@@ -101,6 +101,11 @@ public:
     void RemoveMarker(void* entity);
     // Appends every marker of the radar to `list`.
     void CollectMarkers(goals::GoalMarkerList* list) const;
+    // 0x0029E820 / 0x0029E958 / 0x0029ECD4: marker sources (the safe once
+    // every clue bottle is found, job triggers, the running goals).
+    void CollectSafeMarker(goals::GoalMarkerList* list);
+    void CollectTriggerMarkers(goals::GoalMarkerList* list);
+    void CollectGoalMarkers(goals::GoalMarkerList* list);
 
     // -- paths -------------------------------------------------------------------------
     // Drops the paths built for the entity named `entityName`.
@@ -231,10 +236,6 @@ private:
     void* MarkerLabel(const goals::GoalMarker& marker);
     // 0x0029E684: drops the paths no marker of `list` asks for.
     void PrunePaths(const goals::GoalMarkerList& list);
-    // 0x0029E820 / 0x0029E958 / 0x0029ECD4: marker sources.
-    void CollectSafeMarker(goals::GoalMarkerList* list);
-    void CollectTriggerMarkers(goals::GoalMarkerList* list);
-    void CollectGoalMarkers(goals::GoalMarkerList* list);
 };
 
 } // namespace components

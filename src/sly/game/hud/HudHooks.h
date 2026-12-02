@@ -60,6 +60,16 @@ void GameWorldRemoveHudCallback(HudObject* element);
 } // namespace hud
 } // namespace sly
 
+namespace sly { namespace entity { class Entity; } namespace gameplay { class Minigame; } }
+namespace sly {
+namespace hud {
+// Racer `index` of a racing minigame (its records at +0x68, 0x80 bytes each,
+// entity at +0x50; count +0x70); null past the last. NOTE: the minigame
+// class is not ported.
+entity::Entity* MinigameRacer(gameplay::Minigame* minigame, uint32_t index);
+} // namespace hud
+} // namespace sly
+
 namespace ape { class ApeRefCounted; }
 namespace sly {
 namespace hud {
