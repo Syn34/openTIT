@@ -173,6 +173,89 @@ Entity* AlterEgoDef::Spawn(EntityPlacement* placement)
     return alterEgo;
 }
 
+// -- AlterEgoBentleyDef ---------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kDefClass_AlterEgoBentley = 0x400;
+}
+
+// The class defaults (inline in the factory and the parser).
+AlterEgoBentleyDefDesc::AlterEgoBentleyDefDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_AlterEgoBentley, loader)
+{
+    damage.impactScale = 1.0f;
+    damage.impactPush = -1.0f;
+    damage.blastScale = 1.0f;
+    damage.blastPush = -1.0f;
+    damage.collisionScale = 0.0f;
+    damage.collisionThreshold = 0.3f;
+    damage.collisionMax = -1.0f;
+    damage.environmentScale = 1.0f;
+    damage.environmentPush = -1.0f;
+    damage.projectileScale = 1.0f;
+}
+
+// @func 0x0016A828 AlterEgoBentleyDefDesc::Parse
+void AlterEgoBentleyDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                   const EntityDefDesc& loader, const EntityDef* parent)
+{
+    ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
+
+    AlterEgoBentleyDefDesc defaults(loader);
+    defaults.geomName = "";
+    defaults.templateName = "";
+    // A parent of another class only earns a warning (stripped).
+    if (parent && (parent->classBits & kDefClass_AlterEgoBentley)) {
+        const auto* bentley = static_cast<const AlterEgoBentleyDef*>(parent);
+        if (bentley->collisionShape) {
+            defaults.bodyName = HavokBodyName(bentley->collisionShape);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(bentley->collisionShape);
+            defaults.mass = material.mass;
+            defaults.friction = material.friction;
+            defaults.restitution = material.restitution;
+        }
+        defaults.field_8C = bentley->field_C0;
+        defaults.damage = bentley->damage;
+        defaults.field_BC = bentley->field_F0;
+    }
+
+    if (!geomName || !*geomName)
+        geomName = defaults.geomName;
+    if (!templateName || !*templateName)
+        templateName = defaults.templateName;
+
+    const char* body = elem->GetString("colObjName");
+    bodyName = body ? body : defaults.bodyName;
+    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
+    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
+    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
+    elem->GetFloat(0x43B894DBu, &field_8C, defaults.field_8C);
+    for (int i = 0; i < 10; ++i)
+        elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
+    elem->GetHash(0x3A15BFABu, &field_BC, defaults.field_BC);
+    flags[0] = true;
+}
+
+// @func 0x0016A448 AlterEgoBentleyDef::AlterEgoBentleyDef
+AlterEgoBentleyDef::AlterEgoBentleyDef(const AlterEgoBentleyDefDesc& desc)
+    : ScriptedEntityDef(desc), field_C0(desc.field_8C), damage(desc.damage), field_F0(desc.field_BC)
+{
+    if (damage.collisionMax < 0.0f)
+        damage.collisionMax = desc.field_4C;
+    collisionShape = BentleyDefCreateBody(desc.bodyName, desc.friction, desc.restitution);
+}
+
+// @func 0x0016ADC4 CreateAlterEgoBentleyDef
+EntityDef* CreateAlterEgoBentleyDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                    const EntityDefDesc& loader, const EntityDef* parent)
+{
+    AlterEgoBentleyDefDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+    desc.Parse(root, elem, loader, parent);
+    return new AlterEgoBentleyDef(desc);
+}
+
 // @func 0x001774D8 AlterEgoEntity::AlterEgoEntity
 AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : RigidBodyEntity(desc)
 {

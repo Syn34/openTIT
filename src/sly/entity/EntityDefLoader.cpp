@@ -125,7 +125,7 @@ const DefClass kDefClasses[] = {
     {0xB2221492u, CreateHitCounterActorDef},
     {0xAEF4C388u, CreateBreakableChainDef},             // "BreakableChain"
     {0xA8F71270u, nullptr},                              // 0x0023FA28
-    {0xA7CFB837u, nullptr},                              // 0x0016ADC4
+    {0xA7CFB837u, CreateAlterEgoBentleyDef},
     {0xBC13B5BCu, CreateProjectileMineDef},
     {0xB9F78EFDu, CreateProjectileDef},
     {0xB47D3A95u, CreateWatchActorDef},

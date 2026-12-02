@@ -296,6 +296,9 @@ public:
 // Definition factory of the alter egos (0x00176CC0).
 EntityDef* CreateAlterEgoDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                              const EntityDef* parent);
+// Factory of the Bentley alter ego definition (element 0xA7CFB837, 0x0016ADC4).
+EntityDef* CreateAlterEgoBentleyDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                    const EntityDefDesc& loader, const EntityDef* parent);
 
 // Entity of AlterEgoDef (vtable 0x00B14968 + 0x00B14B00/0x00B14B28, 0x1C0 bytes;
 // constructor 0x001774D8). Registered in entity list B while alive.
@@ -380,13 +383,37 @@ public:
 
 // Definition of the Bentley alter ego entity (vtable 0x00B14590, 0x110
 // bytes; spawns 0x0016BF00, whose code uses "AlterEgo_Bentley").
+// Description of AlterEgoBentleyDef (class bit 0x400).
+struct AlterEgoBentleyDefDesc : ScriptedEntityDefDesc {
+    explicit AlterEgoBentleyDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the Bentley's own; another Bentley
+    // definition as `parent` supplies the defaults. Definition flag 0 is
+    // always set (0x0016A828).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    const char* bodyName = "";        // +0x7C "colObjName"
+    float mass = -1.0f;               // +0x80 attribute 0x0023FEF4 (not used by the constructor)
+    float friction = -1.0f;           // +0x84 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0x88 attribute 0x5AF2884A
+    float field_8C = -1.0f;           // +0x8C attribute 0x43B894DB
+    PropDamageSettings damage;        // +0x90 attributes 0x824F3B6F .. 0x86D97BF8
+    float field_B8 = 100.0f;          // +0xB8 NOTE: not parsed
+    uint32_t field_BC = 0;            // +0xBC attribute 0x3A15BFAB (hash)
+};
+
 class AlterEgoBentleyDef : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x0016A448).
+    explicit AlterEgoBentleyDef(const AlterEgoBentleyDefDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~AlterEgoBentleyDef() override;
+    float field_C0 = -1.0f;            // 0xC0 attribute 0x43B894DB
+    PropDamageSettings damage;         // 0xC4
+    uint32_t field_F0 = 0;             // 0xF0 attribute 0x3A15BFAB (hash)
     void* collisionShape = nullptr;    // 0xF4
+    ape::Vec3 field_100{};             // 0x100 zero
 };
 
 // Definitions with a collision object and targeting flags whose entities are
@@ -930,12 +957,8 @@ public:
     ape::Vec3 field_1A0{};                   // 0x1A0 returned by slot 72
 };
 
-// Definition of CompoundEntity. NOTE: the class is not identified; only its
-// damage block (at +0xC4, as in RigidPropDef) is read.
-class CompoundEntityDef : public ScriptedEntityDef {
-public:
-    PropDamageSettings damage;         // 0xC4
-};
+// Definition of CompoundEntity (the Bentley alter ego).
+using CompoundEntityDef = AlterEgoBentleyDef;
 
 class AlterEgoBentleyState;
 
