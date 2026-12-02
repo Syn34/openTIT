@@ -1,5 +1,6 @@
 // openTIT - Game shell helpers of the game world: options applied to the
 // display, the cutscene queue, GUI helpers used by the menus, player blocks.
+#include "ape/level/ApeGuiMovie.h"
 #include "sly/game/SlyGame.h"
 
 #include "agl/AglDisplay.h"
@@ -670,6 +671,7 @@ void SlyGame::Begin()
     audio::StartAudioSystem();
     audio::SetPauseAll(true);
     g_startOutputChannels = audio::OutputChannelCount();
+    ape::SetMovieAudioChannels(g_startOutputChannels);
     ResetWindGlobals();
     gameplay::StateMachine::Begin();
 
