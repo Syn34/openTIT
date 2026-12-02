@@ -16,6 +16,14 @@ namespace entity { class Entity; class EntityComponent; }
 // and maximum (+0x298); zero for others.
 int32_t CharacterPower(const entity::Entity* character);
 int32_t CharacterPowerMax(const entity::Entity* character);
+// Sets the power of such a character (0x001753C0, refreshes its meter).
+void CharacterSetPower(entity::Entity* character, int32_t power);
+// Bombs carried by such a character (+0x2D4) and the setter that clamps to
+// three and updates the bomb HUD icons (0x0016B5F0).
+int32_t CharacterBombs(const entity::Entity* character);
+void CharacterSetBombs(entity::Entity* character, int32_t bombs);
+// The job manager collects a mask pickup (0x002E58C8).
+void JobManagerCollectMask(entity::Entity* pickup);
 
 // The binocucom gadgets (list 0x00F64A58) let the game pause: none is in
 // modes 6..9 (0x002AB3E0).

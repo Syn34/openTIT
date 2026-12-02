@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 namespace sly {
 namespace hud {
@@ -228,24 +229,122 @@ void FileDef(HudObjectDef* def)
 
 } // namespace
 
-HudObjectDef::~HudObjectDef()
+// @func 0x007728EC HudObjectDef::~HudObjectDef
+// @func 0x007728FC HudObjectDef::~HudObjectDef (deleting)
+HudObjectDef::~HudObjectDef() = default;
+
+namespace {
+template <typename T>
+void FreeArray(T*& array)
 {
-    std::free(textFieldDefs);
-    std::free(trackerFields);
-    std::free(list.fields);
-    std::free(const_cast<uint32_t*>(list.rowLocators));
-    std::free(list800.fields);
-    std::free(const_cast<uint32_t*>(list800.rowLocators));
-    std::free(wheel.pages);
-    std::free(wheel.fields);
-    if (menu.pages) {
-        for (uint32_t i = 0; i < menu.pageCount; ++i)
-            std::free(menu.pages[i].fields);
-        std::free(menu.pages);
+    if (array) {
+        std::free(const_cast<std::remove_const_t<T>*>(array));
+        array = nullptr;
     }
-    std::free(timedLines.lines);
-    std::free(map.fields);
 }
+} // namespace
+
+// @func 0x0077295C HudElementDef::~HudElementDef
+// @func 0x007729C0 HudElementDef::~HudElementDef (deleting)
+HudElementDef::~HudElementDef()
+{
+    FreeArray(textFieldDefs);
+}
+
+// @func 0x00773644 HudPromptDef::~HudPromptDef
+// @func 0x007736A8 HudPromptDef::~HudPromptDef (deleting)
+HudPromptDef::~HudPromptDef() = default;
+
+// @func 0x007733D0 HudSubtitleDef::~HudSubtitleDef
+// @func 0x00773464 HudSubtitleDef::~HudSubtitleDef (deleting)
+HudSubtitleDef::~HudSubtitleDef()
+{
+    FreeArray(timedLines.lines);
+}
+
+// @func 0x00772ABC HudScreenDef::~HudScreenDef
+// @func 0x00772B20 HudScreenDef::~HudScreenDef (deleting)
+HudScreenDef::~HudScreenDef()
+{
+    FreeArray(textFieldDefs);
+}
+
+// @func 0x00772CBC HudTrackerDef::~HudTrackerDef
+// @func 0x00772D20 HudTrackerDef::~HudTrackerDef (deleting)
+HudTrackerDef::~HudTrackerDef()
+{
+    FreeArray(trackerFields);
+}
+
+// @func 0x00772D9C HudMenuDef::~HudMenuDef
+// @func 0x00772E78 HudMenuDef::~HudMenuDef (deleting)
+HudMenuDef::~HudMenuDef()
+{
+    for (uint32_t i = 0; i < menu.pageCount; ++i)
+        FreeArray(menu.pages[i].fields);
+    FreeArray(menu.pages);
+}
+
+// @func 0x00772F70 HudWheelDef::~HudWheelDef
+// @func 0x00772FF0 HudWheelDef::~HudWheelDef (deleting)
+HudWheelDef::~HudWheelDef()
+{
+    FreeArray(wheel.pages);
+    FreeArray(wheel.fields);
+}
+
+// @func 0x00773088 HudType800Def::~HudType800Def
+// @func 0x00773108 HudType800Def::~HudType800Def (deleting)
+HudType800Def::~HudType800Def()
+{
+    FreeArray(list800.rowLocators);
+    FreeArray(list800.fields);
+}
+
+// @func 0x007731A0 HudType1000Def::~HudType1000Def
+// @func 0x00773220 HudType1000Def::~HudType1000Def (deleting)
+HudType1000Def::~HudType1000Def()
+{
+    FreeArray(list.rowLocators);
+    FreeArray(list.fields);
+}
+
+// @func 0x007732B8 HudJobListDef::~HudJobListDef
+// @func 0x00773338 HudJobListDef::~HudJobListDef (deleting)
+HudJobListDef::~HudJobListDef()
+{
+    FreeArray(list.rowLocators);
+    FreeArray(list.fields);
+}
+
+// @func 0x00773564 HudMapDef::~HudMapDef
+// @func 0x007735C8 HudMapDef::~HudMapDef (deleting)
+HudMapDef::~HudMapDef()
+{
+    FreeArray(map.fields);
+}
+
+// The kinds below own no arrays.
+
+// @func 0x007727D8 HudMeterDef::~HudMeterDef
+// @func 0x00772B9C HudMeterDef::~HudMeterDef (deleting)
+HudMeterDef::~HudMeterDef() = default;
+
+// @func 0x007727E8 HudPowMeterDef::~HudPowMeterDef
+// @func 0x00772BE0 HudPowMeterDef::~HudPowMeterDef (deleting)
+HudPowMeterDef::~HudPowMeterDef() = default;
+
+// @func 0x00772C24 HudPopupDef::~HudPopupDef
+// @func 0x00772C34 HudPopupDef::~HudPopupDef (deleting)
+HudPopupDef::~HudPopupDef() = default;
+
+// @func 0x007727F8 HudType40Def::~HudType40Def
+// @func 0x00772C78 HudType40Def::~HudType40Def (deleting)
+HudType40Def::~HudType40Def() = default;
+
+// @func 0x00773510 HudRadarDef::~HudRadarDef
+// @func 0x00773520 HudRadarDef::~HudRadarDef (deleting)
+HudRadarDef::~HudRadarDef() = default;
 
 // The attributes every definition has: name, clip prefix, scene object (and
 // whether elements clone it), screen offset, lifetime script, stack slot
@@ -339,9 +438,10 @@ HudObjectDef* ParseElementDef(HudObjectDef* def, XmlElement* e)
 
 namespace {
 
+template <class Def>
 HudObjectDef* NewElementDef(uint32_t typeMask)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new Def();
     def->defaultFade = -1.0f;
     def->typeMask |= typeMask;
     return def;
@@ -353,14 +453,14 @@ HudObjectDef* NewElementDef(uint32_t typeMask)
 // @func 0x0035C8CC hud::CreatePromptDef
 HudObjectDef* CreatePromptDef(XmlElement* e)
 {
-    return ParseElementDef(NewElementDef(kHud_Object | kHud_Type20000), e);
+    return ParseElementDef(NewElementDef<HudPromptDef>(kHud_Object | kHud_Type20000), e);
 }
 
 // "HudSimple": a plain common element.
 // @func 0x00361108 hud::CreateSimpleDef
 HudObjectDef* CreateSimpleDef(XmlElement* e)
 {
-    return ParseElementDef(NewElementDef(kHud_Object), e);
+    return ParseElementDef(NewElementDef<HudElementDef>(kHud_Object), e);
 }
 
 // Timed text element: its "MessageObject" lines ("INDEX" field, "Time",
@@ -368,7 +468,7 @@ HudObjectDef* CreateSimpleDef(XmlElement* e)
 // @func 0x00360DE8 hud::CreateSubtitleDef
 HudObjectDef* CreateSubtitleDef(XmlElement* e)
 {
-    HudObjectDef* def = ParseElementDef(NewElementDef(kHud_Object | kHud_Type4000), e);
+    HudObjectDef* def = ParseElementDef(NewElementDef<HudSubtitleDef>(kHud_Object | kHud_Type4000), e);
     const int count = CountChildren(e, attr::kMessageObject);
     def->timedLines.count = count;
     if (count) {
@@ -395,7 +495,7 @@ HudObjectDef* CreateSubtitleDef(XmlElement* e)
 // @func 0x00361234 hud::CreatePopupDef
 HudObjectDef* CreatePopupDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudPopupDef();
     def->typeMask |= kHud_Type20;
     ParseDefCommon(def, e);
     bool startShown = def->startShown != 0;
@@ -409,7 +509,7 @@ HudObjectDef* CreatePopupDef(XmlElement* e)
 // @func 0x003602D4 hud::CreateType40Def
 HudObjectDef* CreateType40Def(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudType40Def();
     def->typeMask |= kHud_Type40;
     ParseDefCommon(def, e);
     e->GetHash(0xD6A44C96u, &def->promptObjects[0], def->promptObjects[0]);
@@ -425,7 +525,7 @@ HudObjectDef* CreateType40Def(XmlElement* e)
 // @func 0x003604E0 hud::CreateTrackerDef
 HudObjectDef* CreateTrackerDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudTrackerDef();
     def->typeMask |= kHud_Type4;
     ParseDefCommon(def, e);
     if (e->FirstChildElement("3DTextObject")) {
@@ -457,7 +557,7 @@ HudObjectDef* CreateTrackerDef(XmlElement* e)
 // @func 0x003608E8 hud::CreateScreenDef
 HudObjectDef* CreateScreenDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudScreenDef();
     def->typeMask |= kHud_Type2;
     ParseDefCommon(def, e);
     HudObjectDef::TextFieldDef fields[kMaxTextObjects];
@@ -498,7 +598,7 @@ HudObjectDef* CreateScreenDef(XmlElement* e)
 // @func 0x00361374 hud::CreatePowMeterDef
 HudObjectDef* CreatePowMeterDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudPowMeterDef();
     def->typeMask |= kHud_Type10;
     ParseDefCommon(def, e);
     HudObjectDef::PowMeterDef& pow = def->pow;
@@ -525,7 +625,7 @@ HudObjectDef* CreatePowMeterDef(XmlElement* e)
 // @func 0x003616A4 hud::CreateMeterDef
 HudObjectDef* CreateMeterDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudMeterDef();
     def->typeMask |= kHud_Type8;
     HudObjectDef::MeterDef& meter = def->meter;
     meter.showFill = 1;
@@ -584,7 +684,7 @@ void ReadListDef(XmlElement* e, HudObjectDef::ListDef& list, bool hasFourthObjec
 // @func 0x0035DB38 hud::CreateJobListDef
 HudObjectDef* CreateJobListDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudJobListDef();
     def->list.defaultFade = -1.0f;
     def->typeMask |= kHud_Type2000;
     ParseDefCommon(def, e);
@@ -596,7 +696,7 @@ HudObjectDef* CreateJobListDef(XmlElement* e)
 // @func 0x0035E21C hud::CreateType1000Def
 HudObjectDef* CreateType1000Def(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudType1000Def();
     def->list.defaultFade = -1.0f;
     def->typeMask |= kHud_Type1000;
     ParseDefCommon(def, e);
@@ -608,7 +708,7 @@ HudObjectDef* CreateType1000Def(XmlElement* e)
 // @func 0x0035E928 hud::CreateType800Def
 HudObjectDef* CreateType800Def(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudType800Def();
     HudObjectDef::List800Def& list = def->list800;
     list.defaultFade = -1.0f;
     def->typeMask |= kHud_Type800;
@@ -637,7 +737,7 @@ HudObjectDef* CreateType800Def(XmlElement* e)
 // @func 0x0035F074 hud::CreateWheelDef
 HudObjectDef* CreateWheelDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudWheelDef();
     def->typeMask |= kHud_Type400;
     ParseDefCommon(def, e);
     HudObjectDef::WheelDef& wheel = def->wheel;
@@ -704,7 +804,7 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
 {
     // Values of the clip set attributes (0x00ADCA68): index 0..2.
     static const uint32_t kClipSets[3] = {0x86DF6221u, 0x41u /* "A" */, 0x42u /* "B" */};
-    auto* def = new HudObjectDef();
+    auto* def = new HudMenuDef();
     def->typeMask |= kHud_Type200;
     ParseDefCommon(def, e);
     HudObjectDef::MenuDef& menu = def->menu;
@@ -800,7 +900,7 @@ HudObjectDef* ParseRadarDef(HudObjectDef* def, XmlElement* e)
 // @func 0x0035D958 hud::CreateRadarDef
 HudObjectDef* CreateRadarDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudRadarDef();
     def->radar.defaultFade = -1.0f;
     def->typeMask |= kHud_Type8000;
     return ParseRadarDef(def, e);
@@ -890,7 +990,7 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
 // @func 0x0035D4B0 hud::CreateMapDef
 HudObjectDef* CreateMapDef(XmlElement* e)
 {
-    auto* def = new HudObjectDef();
+    auto* def = new HudMapDef();
     def->typeMask |= kHud_Type10000;
     return ParseMapDef(def, e);
 }

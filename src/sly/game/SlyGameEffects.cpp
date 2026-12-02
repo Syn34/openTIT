@@ -13,10 +13,15 @@
 #include "ape/level/ApeGui.h"
 #include "ape/level/ApeLevelDef.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/PlayerAbilities.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/tuning/GameTuning.h"
 #include "ape/core/ApeString.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/goals/GoalTypes.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/hud/HudHooks.h"
 #include "sly/game/hud/HudMeter.h"
@@ -494,6 +499,7 @@ constexpr uint32_t kPickupTime = 0x00274ACD;     // "Time"
 constexpr uint32_t kPickupMask = 0x0023FEEC;     // "mask"
 constexpr uint32_t kPickupBomb = 0x001F32A2;     // "Bomb"
 constexpr uint32_t kPickupPower = 0x8D057FB5;    // NOTE: name unknown; refills the POW meter
+constexpr uint32_t kPickupAbility = 0xE33D410Au;  // NOTE: name unknown; the value is an ability name hash
 
 // HUD elements the pickups update.
 constexpr uint32_t kHudCoinCounter = 0xAC86E62B;   // "CoinCounter" (0x00F64CDC)
@@ -551,6 +557,77 @@ void SlyGame::ShowPickup(uint32_t player, uint32_t pickupType, float amount)
     default:
         break;
     }
+}
+
+// @func 0x00483050 SlyGame::CollectPickup
+void SlyGame::CollectPickup(uint32_t player, entity::Entity* pickup, bool silent)
+{
+    if (player == 0xFFFFFFFFu)
+        return;
+    const auto* def = static_cast<const entity::TargetableCLinkedDef*>(pickup->def);
+    const uint32_t kind = def->rewardKind;
+    // The value is a float for health and time, a count for coins, bombs and
+    // power, a name hash for abilities.
+    const uint32_t raw = def->rewardValue;
+    float amount = 0.0f;
+    std::memcpy(&amount, &raw, sizeof(amount));
+    const int32_t count = static_cast<int32_t>(raw);
+
+    GamePlayer& slot = players[player];
+    entity::Entity* character = slot.character;
+    // Bombs and power belong to the characters with type bit 10.
+    entity::Entity* powered = (character && character->HasTypeBit(10)) ? character : nullptr;
+
+    switch (kind) {
+    case kPickupHealth:
+        // NOTE: the console calls the health slot without checking the type.
+        if (character && character->HasTypeBit(1))
+            static_cast<entity::ScriptedEntity*>(character)->AddHealth(amount);
+        break;
+    case kPickupCoins: {
+        uint32_t& coins = game::ProfileProgress(slot.index).coins;
+        const int32_t total = static_cast<int32_t>(coins) + count;
+        const int32_t max = g_gamePlayerMaxMonetaryCount.Get();
+        coins = static_cast<uint32_t>(total > max ? max : total);
+        break;
+    }
+    case kPickupTime: {
+        game::JobManager* jobs = game::GetJobManager();
+        if (jobs && jobs->timerGoal)
+            static_cast<goals::GoalTimer*>(jobs->timerGoal)->remaining += amount;
+        break;
+    }
+    case kPickupMask:
+        JobManagerCollectMask(pickup);
+        break;
+    case kPickupBomb:
+        if (powered)
+            CharacterSetBombs(powered, CharacterBombs(powered) + count);
+        break;
+    case kPickupAbility:
+        if (raw != 0) {
+            const int ability = game::FindAbility(raw);
+            if (ability >= 0)
+                game::PlayerProfileRef{slot.index}.SetAbilityOwned(uint32_t(ability), true);
+        }
+        break;
+    case kPickupPower:
+        // One point per unit, each through the setter (meter refresh).
+        for (uint32_t i = 0; i < raw; ++i) {
+            if (powered)
+                CharacterSetPower(powered, CharacterPower(powered) + 1);
+        }
+        break;
+    default:
+        break;
+    }
+
+    if (!silent)
+        ShowPickup(player, kind, amount);
+
+    GameEvent event{};
+    InitEvent02(event, reinterpret_cast<WorldObject*>(pickup), kind);
+    RecordEvent(player, event);
 }
 
 // @func 0x00457328 SlyGame::SetSplitScreen

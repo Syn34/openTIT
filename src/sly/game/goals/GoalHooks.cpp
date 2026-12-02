@@ -51,7 +51,11 @@ const GoalScriptBinding* JobManagerJobBindings(size_t* count)
     *count = 0;
     return nullptr;
 }
-void JobManagerSetTimerGoal(Goal*) {}
+void JobManagerSetTimerGoal(Goal* goal)
+{
+    if (game::JobManager* manager = game::GetJobManager())
+        manager->timerGoal = goal;
+}
 void JobManagerGroupAdvanced() { game::SetPlayersTargeting(true); }
 uint16_t GameHudLockCount(SlyGame*) { return 0; }
 bool PlayerPosition(float out[3])

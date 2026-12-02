@@ -621,7 +621,9 @@ public:
     entity::Entity* field_44 = nullptr;   // +0x44 NOTE: an entity whose script is told when a job ends
     Goal* trackedGoal = nullptr;     // +0x48
     Goal* failingGoal = nullptr;     // +0x4C goal whose fail scripts run every update
-    uint32_t field_50 = 0;           // +0x50
+    // +0x50 the running countdown goal (GoalTimer sets it while active);
+    // time pickups and scripts change its remaining time.
+    Goal* timerGoal = nullptr;
     entity::Entity* lastEventEntity = nullptr;   // +0x54 source of the event 3 being dispatched
     const char* failMessage = nullptr;   // +0x58 message of a failed goal waiting for the fail screen
     uint32_t failPlayer = 0;         // +0x5C player that failed it
