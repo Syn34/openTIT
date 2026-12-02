@@ -95,10 +95,6 @@ SoundActorB17728Def::~SoundActorB17728Def() = default;
 // @func 0x007539CC EntityDefRope::~EntityDefRope (deleting)
 EntityDefRope::~EntityDefRope() = default;
 
-// @func 0x00759328 EntityDefB19378::~EntityDefB19378
-// @func 0x00759358 EntityDefB19378::~EntityDefB19378 (deleting)
-EntityDefB19378::~EntityDefB19378() = default;
-
 // @func 0x00757A3C TargetableCLinkedDef::~TargetableCLinkedDef
 // @func 0x00758A3C TargetableCLinkedDef::~TargetableCLinkedDef (deleting)
 TargetableCLinkedDef::~TargetableCLinkedDef() = default;

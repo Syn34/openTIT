@@ -325,10 +325,9 @@ struct RopeDefDesc : EntityDefDesc {
 // 0x001BB6C4.
 EntityDef* CreateRopeDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                          const EntityDef* parent);
-SLY_ACTOR_DEF(EntityDefB19378, EntityDef);      // 0x00B19378, spawns 0x00B193C8
+// EntityDefB19378 (the radar guide definition) lives in MiscEntities.h.
 
-// Definition of TargetableCLinked (vtable 0x00B18F18).
-SLY_ACTOR_DEF(TargetableCLinkedDef, TargetableDefC);
+// TargetableCLinkedDef (vtable 0x00B18F18) is declared in PropEntities.h.
 
 #undef SLY_ACTOR_DEF
 

@@ -19,12 +19,42 @@
 #include "sly/entity/EntityInterfaces.h"
 
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; }
+namespace ape::xml { class XmlElement; }
 
 namespace sly {
 namespace entity {
 
+// Description of PropObjectDef (registry flag 0x40 marks it).
+struct PropObjectDefDesc : EntityDefDesc {
+    explicit PropObjectDefDesc(const EntityDefDesc& loader);
+    // The shared fields from the loader, then the prop's own; another prop
+    // object definition as `parent` supplies the defaults (0x000C7104).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::Vec3 bodyOffset{};            // +0x50 attribute 0x63662D61
+    uint32_t shapeKind = 0x000101ABu;  // +0x60 attribute 0x095EAE21 ("Box")
+    const char* bodyName = "";         // +0x64 "colObjName"
+    float mass = 1.0f;                 // +0x68 attribute 0x0023FEF4 (0 or less: fixed)
+    float friction = -1.0f;            // +0x6C attribute 0xD9BA76FA
+    float field_70 = 1.0f;             // +0x70 attribute 0xCEDD379A
+    float field_74 = -1.0f;            // +0x74 attribute 0xE2154ADB
+    uint32_t scriptName = 0;           // +0x78 attribute 0xF89FDD94
+    uint32_t contactScriptName = 0;    // +0x7C attribute 0x9CFBC6A7
+    float lifetime = -1.0f;            // +0x80 attribute 0x43B894DB
+    uint32_t navMode = 0x0024A738u;    // +0x84 attribute 0x5B1E4A49 ("None")
+    ape::Vec3 navObstacleSize{};       // +0x90 attribute 0x354C5B93
+    uint32_t field_A0 = 0;             // +0xA0 attribute 0xC9796122 (hash)
+    uint32_t field_A4 = 0;             // +0xA4 attribute 0xDB88854E (hash)
+    // +0xA8 bits 31-28: attributes 0x965B0BE7, 0xBA6158CD, 0xA499B8DA, 0xA78B0427.
+    uint32_t propDefFlags = 0;
+    uint32_t defFlags = 2;             // +0xAC index of attribute 0x00273A5D among four names
+};
+
 class PropObjectDef : public EntityDef {
 public:
+    // Copies the description, looks the two scripts up in the default
+    // library and builds the template body (0x000C6648).
+    explicit PropObjectDef(const PropObjectDefDesc& desc);
     ~PropObjectDef() override;
     // Slots 4/5: the words at +0xE0/+0xE4. NOTE: meanings unknown.
     // @func 0x007470BC PropObjectDef::DefSlot4
@@ -35,16 +65,25 @@ public:
     // modes as ActorDef::DefSlot6).
     uint32_t DefSlot6() const override;
 
+    ape::Vec3 bodyOffset{};                  // 0x90
+    uint32_t shapeKind = 0;                  // 0xA0
     void* bodyTemplate = nullptr;            // 0xA4 Havok rigid body the instances clone
+    float field_A8 = 1.0f;                   // 0xA8
+    float field_AC = -1.0f;                  // 0xAC
     ape::ApeAnimScript* script = nullptr;    // 0xB0 default script
     uint32_t scriptName = 0;                 // 0xB4 its name (placements may pick another)
     ape::ApeAnimScript* contactScript = nullptr;   // 0xB8 started when the body touches something
     float lifetime = -1.0f;                  // 0xBC seconds, negative: forever
     uint32_t navMode = 0;                    // 0xC0 nav mode hash (see ActorDef)
+    ape::Vec3 navObstacleSize{};             // 0xD0
     uint32_t field_E0 = 0;                   // 0xE0 (returned by slot 4)
     uint32_t field_E4 = 0;                   // 0xE4 (returned by slot 5)
+    uint32_t propDefFlags = 0;               // 0xE8 bits 28-31 (bit 31: a contact callback on the body)
     uint32_t defFlags = 0;                   // 0xEC bits 0-1 become entity flags 22-23
 };
+// Factory of PropObjectDef (element 0xEBE54755, 0x000C77E4).
+EntityDef* CreatePropObjectDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                               const EntityDef* parent);
 
 class PropObjectEntity : public Entity, public EntityInterface17C {
 public:

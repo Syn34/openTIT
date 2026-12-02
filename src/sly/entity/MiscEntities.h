@@ -6,7 +6,9 @@
 
 #include "sly/entity/PropEntities.h"
 
-namespace ape { class ApeRefCounted; }
+namespace ape { class ApeRefCounted; class ApeAnimScript; class ApeGuiObject; }
+namespace sly::objects { struct InstanceDescB193A8; }
+namespace sly::objects { struct RigidEntityB19198InstanceDesc; }
 namespace sly::audio { struct SoundName; }
 
 namespace sly {
@@ -46,6 +48,9 @@ public:
     ~BentleyRemoteDef() override;
     // Slot 3: bounds of the template body, the entity default without one.
     void GetBounds(ape::Aabb& out) const override;
+    // Slot 7: a remote for the placement (four state layers with 0x20 bytes
+    // of state each, entity type bit 12) (0x00204660).
+    Entity* Spawn(EntityPlacement* placement) override;
 
     uint8_t remoteType = 6;           // 0xC0
     uint16_t maxInstances = 1;        // 0xC2
@@ -64,6 +69,20 @@ EntityDef* CreateBentleyRemoteDef(ape::xml::XmlElement* root, ape::xml::XmlEleme
 // BentleyRemoteDef, spawn 0x00204660).
 class RigidEntityB19198 : public RigidBodyEntity {
 public:
+    // Flag bits of `groupBits` above the collision group (from the
+    // placement's three flags).
+    enum RemoteFlags : uint32_t {
+        kRemote_GroupMask = 0x00FFFFFFu,
+        kRemote_NoPush    = 1u << 28,   // blasts do not push the body. NOTE: name from its use
+        kRemote_Flag29    = 1u << 29,   // the script's "SEEKER" variable. NOTE: meaning from the name
+        kRemote_Flag30    = 1u << 30,
+        kRemote_Flag31    = 1u << 31,
+    };
+    // The body cloned from the definition's template at the description's
+    // transform and velocities, owned by the entity and listened to, the
+    // linked entity (`linkedA`, the user), the script's "SEEKER" and
+    // "POWER" variables, and the body enters the physics world (0x002040A0).
+    explicit RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc);
     ~RigidEntityB19198() override;
     // Slot 10: with `kill` the two linked entities are let go and the body
     // leaves the world with its constraints.
@@ -89,6 +108,15 @@ public:
     // Slot 76: interaction kinds 0 (not with an entity without team bits)
     // and 4 only, then the base checks.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
+    // Slots 85-87: blasts, environment knocks and projectiles, scaled by
+    // the "Entity.BRemote.Damage.*" tuning; a knock of reaction 0x04E8CCF7
+    // from an entity of type bit 28 puts layer 0 in state 4 instead.
+    void OnHitCategory2(EntityHitRecord& hit) override;
+    void OnHitCategory3(EntityHitRecord& hit) override;
+    void OnHitCategory4(EntityHitRecord& hit) override;
+    // Sets the body's angular velocity (bodies in the world that are neither
+    // fixed nor keyframed) (0x00206FF0).
+    void SetBodyAngularVelocity(const ape::Vec3& velocity);
     // Slot 88: damage only while there is health left; true while some is.
     bool Damage(float amount, Entity* source, uint32_t type) override;
     // Slot 95: empty. NOTE: no caller known.
@@ -101,14 +129,90 @@ public:
 
     Entity* linkedA = nullptr;   // +0x188 NOTE: entities held by the object (roles unknown)
     Entity* linkedB = nullptr;   // +0x18C
-    uint32_t groupBits = 0;   // +0x190 bits 0-23: collision group
+    uint32_t groupBits = 0;   // +0x190 bits 0-23: collision group, 29-31 RemoteFlags
+    ape::Vec3 field_1A0{};    // +0x1A0
+    ape::Vec4 field_1B0{0.0f, 0.0f, 0.0f, 1.0f};   // +0x1B0 NOTE: initialised from a constant read as the identity rotation
+    uint32_t field_1C0 = 0;   // +0x1C0
+    uint32_t field_1C4 = 0;   // +0x1C4
+    uint32_t field_1C8 = 0;   // +0x1C8
+    int16_t field_1CC = -1;   // +0x1CC
 };
 
-// Entity spawned by EntityDefB19378 (vtable 0x00B193C8, 0x1C0 bytes; plain
-// entity base) that runs an anim script of its own.
+// Description of the radar guide definition (registry word 0x80).
+struct EntityDefB19378Desc : EntityDefDesc {
+    explicit EntityDefB19378Desc(const EntityDefDesc& loader);
+    // The loader's shared fields, then the guide's attributes; another guide
+    // definition as `parent` supplies the defaults (inline in 0x0020A298).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    uint32_t field_4C = 0;            // +0x4C attribute 0x3D6A1C6C (read, not kept by the definition)
+    uint32_t attachName = 0;          // +0x50 attribute 0xBD10D20C: object or bone the label follows
+    uint32_t labelColor = 0;          // +0x54 attribute 0xC9796122: HUD colour name of the label
+    uint32_t script = 0;              // +0x58 attribute 0xF89FDD94 (read as "ScriptLifetime")
+    float scaleDistMin = 15.0f;       // +0x5C "ScaleDistMin"
+    float scaleDistMax = 300.0f;      // +0x60 "ScaleDistMax"
+    float scaleMin = 1.0f;            // +0x64 "ScaleMin"
+    float scaleMax = 25.0f;           // +0x68 "ScaleMax"
+    float spinRate = 10.0f;           // +0x6C attribute 0x291411AE: degrees per second about the up axis
+    bool noScale = false;             // +0x70 "noScale"
+    bool inheritRot = false;          // +0x71 "inheritRot"
+    bool field_72 = false;            // +0x72 attribute 0xD41AD6F9
+};
+
+// The radar's path guide definition (vtable 0x00B19378, 0xC0 bytes; XML
+// factory 0x0020A298): the marker entity standing at a goal, with its
+// projector, a spin rate, an optional script and a label colour.
+class EntityDefB19378 : public EntityDef {
+public:
+    static constexpr uint32_t kRegistryWord = 0x80;   // NOTE: tells guide definitions apart (parent check)
+    // Copies the description and looks the script up in the default library
+    // (0x0020A0F0).
+    explicit EntityDefB19378(const EntityDefB19378Desc& desc);
+    ~EntityDefB19378() override;
+    // Slot 7: a guide for the placement (a PlacementB193A8) (0x0020A9C8).
+    Entity* Spawn(EntityPlacement* placement) override;
+
+    uint32_t field_8C = 0;                  // 0x8C
+    uint32_t attachName = 0;                // 0x90
+    uint32_t labelColor = 0;                // 0x94
+    ape::ApeAnimScript* script = nullptr;   // 0x98
+    float scaleDistMin = 15.0f;             // 0x9C
+    float scaleDistMax = 300.0f;            // 0xA0
+    float scaleMin = 1.0f;                  // 0xA4
+    float scaleMax = 25.0f;                 // 0xA8
+    float spinRate = 10.0f;                 // 0xAC degrees per second
+    bool noScale = false;                   // 0xB0
+    bool inheritRot = false;                // 0xB1
+    bool field_B2 = false;                  // 0xB2
+};
+// Factory of EntityDefB19378 (0x0020A298).
+EntityDef* CreateEntityDefB19378(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                 const EntityDef* parent);
+
+// The radar's path guide (spawned by EntityDefB19378; vtable 0x00B193C8,
+// 0x1C0 bytes; plain entity base): a marker at the goal with a spinning
+// projector (component 0x14), its definition's script and an optional
+// screen label (the job / hideout name) that follows it.
 class ScriptedObjectB193C8 : public Entity {
 public:
+    // Identity frame, the projector, the label of the description (shown
+    // unless the description says otherwise), the script with the
+    // description's transform and the label's colour and anchor (0x0020A688).
+    explicit ScriptedObjectB193C8(const objects::InstanceDescB193A8& desc);
     ~ScriptedObjectB193C8() override;
+    // Slot 4: the base update, then the projector stands at its offset from
+    // the guide, turned by its angles plus the spin, which advances at the
+    // definition's rate (0x0020AD00).
+    bool Update(float dt) override;
+    // Slot 22: showing the guide brings the projector to full opacity; the
+    // projector is shown too while the guide is shown (0x0020B9D0).
+    void SetVisible(bool visible, bool immediate, bool children, bool components) override;
+    // Console slot 71 (0x0020B8DC): the entity's opacity (Entity::SetAlpha)
+    // and the projector's. NOTE: the port's Entity slot 71 is GetAimPoint;
+    // this class gives the slot a setter of its own.
+    void SetGuideAlpha(uint8_t alpha, bool children);
+    // Callback list 10 entry: the label goes away again (0x0020BB9C).
+    static void HideLabelCallback(void* unused, ScriptedObjectB193C8* guide);
     // Slot 10: with `kill` the entity leaves the per-frame lists, its script
     // finishes its "End" state and its helper objects go.
     bool Release(bool kill) override;
@@ -120,11 +224,21 @@ public:
     // @func 0x007594C0 ScriptedObjectB193C8::GetAnimScript
     void* GetAnimScript() override { return animScript; }   // slot 68
 
-    // NOTE: types of the helper objects unknown; +0x1A0 is released, +0x1B0
-    // deleted with the entity.
+    enum GuideFlags : uint8_t {
+        kGuide_Shown = 0x80,   // the projector is shown (the description's field_94 clear)
+    };
+
+    ape::Matrix34 field_160{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                            {0.0f, 0.0f, 0.0f, 1.0f}};   // 0x160 NOTE: frame used by the fade pass
+    // NOTE: type of the helper object unknown; released with the entity.
     ape::ApeRefCounted* field_1A0 = nullptr;   // 0x1A0
-    void* animScript = nullptr;   // 0x1AC
-    ape::ApeRefCounted* field_1B0 = nullptr;   // 0x1B0
+    EntityComponent* projector = nullptr;      // 0x1A4 component 0x14
+    float spin = 0.0f;                         // 0x1A8 degrees
+    void* animScript = nullptr;                // 0x1AC
+    ape::ApeGuiObject* field_1B0 = nullptr;    // 0x1B0 the label (owned; deleted with the entity)
+    ape::world::ApeObj* labelObject = nullptr; // 0x1B4 object the label follows
+    int32_t labelBone = 0;                     // 0x1B8 or bone
+    uint8_t guideFlags = 0;                    // 0x1BC GuideFlags
 };
 
 // Entity spawned by EntityDefB14FD8 (vtable 0x00B15028, constructor

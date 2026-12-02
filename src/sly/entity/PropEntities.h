@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -527,6 +527,8 @@ class TargetableDefB : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x0018EA50).
     explicit TargetableDefB(const TargetableDefBDesc& desc);
+    // Slot 7: spawns a TargetableB (0x001909CC).
+    Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
@@ -616,6 +618,70 @@ public:
     // than the one that threw it (29 only when the entity has class bit 0).
     uint32_t hitFlags = 0;             // 0x12C
 };
+// Description of TargetableCLinkedDef (class bit 0x40 on top of the
+// TargetableDefC description).
+struct TargetableCLinkedDefDesc : TargetableDefCDesc {
+    explicit TargetableCLinkedDefDesc(const EntityDefDesc& loader);
+    ape::Vec3 field_100{};            // +0x100 attribute 0xAABBF852 (degrees in the file)
+    ape::Vec3 field_110{};            // +0x110 attribute 0xAA4FC800 (degrees in the file)
+    ape::Vec4 rotation{ 0.0f, 0.0f, 0.0f, 1.0f };   // +0x120 quaternion from attribute 0x8651350F (Euler degrees)
+    ape::Vec3 field_130{};            // +0x130 attribute 0x9E8B023B
+    ape::Vec3 field_140{ 1.0f, 1.0f, 1.0f, 0.0f };  // +0x140 attribute 0xBCCEA0F7
+    ape::Vec3 field_150{};            // +0x150 attribute 0xAE155669
+    uint32_t field_160 = 0;           // +0x160 attribute 0x43D44F9B (hash)
+    float field_164 = 2.0f;           // +0x164 attribute 0x35E2F220
+    float field_168 = 40.0f;          // +0x168 attribute 0x84B98EBB
+    float field_16C = 2.0f;           // +0x16C attribute 0xA12FA1B9
+    float field_170 = 0.125f;         // +0x170 attribute 0x506B0524
+    float field_174 = 0.5f;           // +0x174 attribute 0x149D1641
+    float field_178 = 0.5f;           // +0x178 attribute 0xFA96A676
+    // +0x17C reward kind (attribute 0xEED8DF44): "Health" / "Time" (float
+    // value), "Bomb", 0x1AD44BCD, 0x8D057FB5 (int value), "ability" (hash).
+    uint32_t rewardKind = 0;
+    uint32_t rewardValue = 0;         // +0x180 attribute 0xEC544287 (bits of a float, int or hash)
+    uint32_t field_184 = 0;           // +0x184 attribute 0xEFE5DFE7 (hash)
+    float field_188 = 0.0f;           // +0x188 attribute 0xCF1529C8
+    float field_18C = 0.0f;           // +0x18C attribute 0x346D1DEA
+    uint32_t field_190 = 0;           // +0x190 attribute 0xB0E03CC1 (hash)
+    // +0x194 bits 31-22: attributes 0x0A2882D4, 0x0453E88E, 0xCC917892,
+    // 0x834B9881, 0x3C3C51D9, 0x4D058766, 0x49EEE8B3, 0x4C05A62B, 0xEBF777CE,
+    // 0xF08E2C6E.
+    uint32_t linkFlags = 0;
+};
+
+// Definition of TargetableCLinked (vtable 0x00B18F18, 0x1D0 bytes).
+class TargetableCLinkedDef : public TargetableDefC {
+public:
+    // The TargetableDefC part, then the linked fields (0x001FDF7C).
+    explicit TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc);
+    // Slot 7: spawns a TargetableCLinked (0x001FF16C).
+    Entity* Spawn(EntityPlacement* placement) override;
+    ~TargetableCLinkedDef() override;
+    ape::Vec3 field_130{};             // 0x130
+    ape::Vec3 field_140{};             // 0x140
+    ape::Vec4 rotation{};              // 0x150
+    ape::Vec3 field_160{};             // 0x160
+    ape::Vec3 field_170{};             // 0x170
+    ape::Vec3 field_180{};             // 0x180
+    uint32_t field_190 = 0;            // 0x190
+    float field_194 = 0.0f;            // 0x194
+    float field_198 = 0.0f;            // 0x198
+    float field_19C = 0.0f;            // 0x19C
+    float field_1A0 = 0.0f;            // 0x1A0
+    float field_1A4 = 0.0f;            // 0x1A4
+    float field_1A8 = 0.0f;            // 0x1A8
+    uint32_t rewardKind = 0;           // 0x1AC
+    uint32_t rewardValue = 0;          // 0x1B0
+    uint32_t field_1B4 = 0;            // 0x1B4
+    float field_1B8 = 0.0f;            // 0x1B8
+    float field_1BC = 0.0f;            // 0x1BC
+    uint32_t field_1C0 = 0;            // 0x1C0
+    uint32_t linkFlags = 0;            // 0x1C4 bits 22-31 (bit 22: own collision layer 0x1D; bit 28: linked to the player)
+};
+// Factory of TargetableCLinkedDef (element 0x35DF6E97, 0x001FE170).
+EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                      const EntityDefDesc& loader, const EntityDef* parent);
+
 // Factory of TargetableDefC ("Item", element 0x00227313, 0x001F9BA0).
 EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
@@ -861,11 +927,32 @@ public:
 
 class TargetableCLinked : public TargetableCBase {
 public:
+    // The base target, the definition's own collision layer and link to the
+    // player when it asks for them (0x001FEF38).
+    explicit TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc);
     ~TargetableCLinked() override;
     // Also drops the update callback (list 3) and lets go of the linked entity.
     bool Release(bool kill) override;                 // slot 10
+    const TargetableCLinkedDef* LinkedDef() const { return static_cast<const TargetableCLinkedDef*>(def); }
 
+    int32_t field_1B8 = -1;              // 0x1B8
+    uint32_t field_1BC = 0;              // 0x1BC
+    ape::Vec3 field_1C0{};               // 0x1C0
+    ape::Vec4 field_1D0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1D0 quaternion
+    ape::Vec4 field_1E0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1E0 quaternion
+    ape::Vec3 field_1F0{};               // 0x1F0
+    ape::Vec3 field_200{};               // 0x200
+    ape::Vec3 field_210{};               // 0x210
+    ape::Vec3 field_220{};               // 0x220
+    uint32_t field_230 = 0;              // 0x230
     Entity* linked = nullptr;            // 0x234
+    uint32_t field_238 = 0;              // 0x238
+    uint32_t field_23C = 0;              // 0x23C
+    float field_240 = 2.0f;              // 0x240
+    float field_244 = 1.0f;              // 0x244
+    float field_248 = 0.0f;              // 0x248
+    float field_24C = 0.0f;              // 0x24C the definition's field_1A8
+    uint32_t linkedFlags = 0;            // 0x250 bit 28: the placement's flag (description +0xFD)
 };
 
 class TargetableA;
@@ -877,6 +964,9 @@ class TargetableA;
 
 class TargetableB : public RigidBodyEntity {
 public:
+    // The definition's tuning, a dynamic copy of its template body, target
+    // state 0 and the turret object (0x00190158).
+    explicit TargetableB(const objects::TargetableBInstanceDesc& desc);
     ~TargetableB() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 21: the body (or, without one, the AI controller) follows the new transform.
@@ -928,7 +1018,23 @@ public:
     // happens more than 15 units from the minigame's height (0x001933F0).
     void UpdateTurret();
     ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
+    ape::Vec3 field_1D0{ 0.0f, 1.0f, 0.0f, 0.0f };   // 0x1D0 starts as the up axis
+    bool field_1C4 = false;                  // 0x1C4 NOTE: makes the driving code renormalise field_240
     float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
+    float field_1E8 = 0.0f;                  // 0x1E8
+    // 0x1EC..0x220: the definition's tuning (TargetableDefB +0xF0..+0x11C, +0xEC).
+    float field_1EC = 0.0f;
+    float field_1F0 = 0.0f;
+    bool field_1F8 = false;
+    float field_208 = 0.0f;
+    float field_20C = 0.0f;
+    float field_210 = 0.0f;
+    float field_214 = 0.0f;
+    bool field_218 = false;
+    float field_21C = 2.0f;                  // 0x21C
+    float field_220 = 0.0f;                  // 0x220 the definition's field_EC
+    ape::Vec3 field_230{};                   // 0x230
+    ape::Vec3 field_240{};                   // 0x240
     // Steering set by the racer AI (sly/levels/ai/AIRacer.cpp): heading to
     // drive towards (radians about the up axis) and throttle (0..1).
     float wantedHeading = 0.0f;              // 0x1E4
@@ -939,7 +1045,7 @@ public:
     float fireRate = 0.0f;                   // 0x204 shots per second (0: never)
     float turretHeadingOffset = 0.0f;        // 0x290 added to the body heading by mounted racers
     bool turretFiring = false;               // 0x250
-    bool field_29D = false;                  // 0x29D NOTE: cleared by racer state 0x00241C53
+    bool field_29D = true;                   // 0x29D NOTE: cleared by racer state 0x00241C53
     bool field_29E = false;                  // 0x29E NOTE: set by racer state 0x00241C53
     void* bodyAction = nullptr;              // 0x188
     uint8_t stateHistory[4] = {};            // 0x1B8 indexed by historyIndex
@@ -1139,9 +1245,15 @@ public:
     void Interface17CSlot5(const void* event) override;
     void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
+    // Primary slot 102 / +0x17C slot 0: walls (bodies without an owner, flat
+    // normals) push the figure away and lose their friction; figure kind
+    // 0x9472876D slides too; stackable targets are remembered as touched
+    // (the held one does not collide at all).
+    void OnStep(const void* event) override;
     // Primary slot 103 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
     ape::Vec3 field_1A0{};                   // 0x1A0 returned by slot 72
+    ape::Vec3 wallPush{};                    // 0x5F0 sum of the horizontal wall normals touched
 };
 
 // Definition of CompoundEntity (the Bentley alter ego).

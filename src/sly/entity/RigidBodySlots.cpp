@@ -17,6 +17,12 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
 #include <cfloat>
+#include "sly/game/SlyGame.h"
+#include <cmath>
+#include <cstring>
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeInstances.h"
+#include "sly/entity/EntityHooks.h"
 
 namespace sly {
 namespace entity {
@@ -303,6 +309,82 @@ Entity* TargetableDefC::Spawn(EntityPlacement* placement)
     return target;
 }
 
+// @func 0x00190158 TargetableB::TargetableB
+TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBodyEntity(desc)
+{
+    constexpr uint32_t kListenerGroup_Targets = 0x93BE1B3Fu;   // NOTE: name unknown
+    collisionGroup = desc.field_124;
+    std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
+    const TargetableDefB* targetDef = Def();
+    field_1EC = targetDef->field_F0;
+    field_1F0 = targetDef->field_F4;
+    aimRange = targetDef->field_F8;
+    field_1F8 = targetDef->field_FC;
+    turretModel = targetDef->field_100;
+    shotDefName = targetDef->field_104;
+    fireRate = targetDef->field_108;
+    field_208 = targetDef->field_10C;
+    field_20C = targetDef->field_110;
+    field_210 = targetDef->field_114;
+    field_214 = targetDef->field_118;
+    field_218 = targetDef->field_11C;
+    field_220 = targetDef->field_EC;
+
+    if (targetDef->collisionShape) {
+        const char* name = object ? object->GetName() : "<unknown>";
+        rigidBody = RigidBodyClone(targetDef->collisionShape, name);
+        RigidBodySetTransform(rigidBody, desc.transform);
+        const uint8_t motion = RigidBodyMotionType(rigidBody);
+        if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
+        }
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+        RigidBodySetMotionType(rigidBody, 1);   // always dynamic
+        // Slot 72 hands back half the diagonal of the shape's bounds.
+        ape::Aabb bounds;
+        HavokShapeLocalAabb(RigidBodyShape(rigidBody), bounds);
+        const float dx = bounds.max.x - bounds.min.x, dy = bounds.max.y - bounds.min.y, dz = bounds.max.z - bounds.min.z;
+        const float radius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
+        field_1A0 = { radius, radius, radius, 0.0f };
+    }
+    // NOTE: the console copies the description word +0xC8 into the pointer.
+    refusedPartner = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_C8));
+    SetTargetState(0);
+    if (object) {
+        for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling()) {
+            if (child->GetDef()->GetAnimHash() == turretModel) {
+                turretObject = child;
+                break;
+            }
+        }
+    }
+    EntityJoinListenerGroup(this, kListenerGroup_Targets, true);
+}
+
+// @func 0x001909CC TargetableDefB::Spawn
+Entity* TargetableDefB::Spawn(EntityPlacement* placement)
+{
+    objects::TargetableBInstanceDesc desc(5, 0x20, InstanceName(placement), this, nullptr, nullptr,
+                                          ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false,
+                                          false, true, false, true, false, false, 0, 0xFF, 0);
+    desc.settings.field_20 = 1.0f;
+    desc.field_F4 = 10.0f;
+    desc.field_F8 = 1.0f;
+    desc.field_FC = 40.0f;
+    desc.field_110 = 1.0f;
+    desc.field_11C = 5.0f;
+    desc.field_120 = true;
+    desc.typeBits[0] |= 0x200;
+    placement->FillInstanceDesc(desc);
+    auto* target = new TargetableB(desc);
+    target->OnSpawn();
+    return target;
+}
+
 // @func 0x00758248 TargetableCBase::~TargetableCBase
 // @func 0x007582D0 TargetableCBase::~TargetableCBase (deleting)
 // @func 0x00758550 TargetableCBase::~TargetableCBase (thunk, +0x17C)
@@ -321,6 +403,46 @@ TargetableCBase::~TargetableCBase()
 // @func 0x00758924 TargetableCVariant::~TargetableCVariant (thunk, +0x180)
 // @func 0x007587D4 TargetableCVariant::~TargetableCVariant (deleting thunk, +0x180)
 TargetableCVariant::~TargetableCVariant() = default;
+
+// @func 0x001FEF38 TargetableCLinked::TargetableCLinked
+TargetableCLinked::TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc) : TargetableCBase(desc)
+{
+    constexpr uint32_t kLinkDef_OwnLayer = 0x00400000u;
+    constexpr uint32_t kLinkDef_LinkPlayer = 0x10000000u;
+    constexpr uint32_t kLinkedLayer = 0x1D;
+    if (desc.field_FD)
+        linkedFlags |= 0x10000000u;
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if ((linkDef->linkFlags & kLinkDef_OwnLayer) && rigidBody && RigidBodyInWorld(rigidBody))
+        RigidBodySetFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0xFFFF0000u) | kLinkedLayer);
+    if (linkDef->linkFlags & kLinkDef_LinkPlayer) {
+        Entity* player = g_game->players[0].character;
+        if (!linked && player) {
+            linked = player;
+            player->AddRef();
+        }
+    }
+    field_24C = linkDef->field_1A8;
+    targetFlags = static_cast<uint16_t>((targetFlags & ~0x40u) | (field_24C > 0.0f ? 0x40u : 0u));
+}
+
+// @func 0x001FF16C TargetableCLinkedDef::Spawn
+Entity* TargetableCLinkedDef::Spawn(EntityPlacement* placement)
+{
+    // NOTE: the console passes an empty string as the description's field_28.
+    objects::TargetableCLinkedInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
+                                                ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
+                                                (hitFlags & 0x00400000u) != 0, false, false, true, false, true,
+                                                false, false, 0, 0xFF, 0);
+    desc.field_F4 = -1.0f;
+    desc.field_F8 = FLT_MAX;
+    desc.field_FD = (linkFlags & 0x20000000u) != 0;
+    desc.typeBits[0] |= 0x60;
+    placement->FillInstanceDesc(desc);
+    auto* target = new TargetableCLinked(desc);
+    target->OnSpawn();
+    return target;
+}
 
 // @func 0x00758B88 TargetableCLinked::~TargetableCLinked
 // @func 0x00758C10 TargetableCLinked::~TargetableCLinked (deleting)
