@@ -343,8 +343,16 @@ public:
     uint32_t InteractionNeeds(int kind, Entity* other) override;
     const AlterEgoDef* Def() const { return static_cast<const AlterEgoDef*>(def); }
 
+    // Slot 5: the flash clock, then by alter state: 1/2 (alive) run the
+    // screen events and the lifetime (state 2 keeps the body still), 3
+    // fades out, 4 stops the update. The body's transform becomes the
+    // entity's.
+    bool PostUpdate(float dt) override;
+    // Sends the anim scripts the events of the alter ego's place relative
+    // to the nearer player (0x0017A3F0).
+    void UpdateScreenEvents();
     int32_t alterState = 0;              // 0x188
-    uint32_t field_18C = 0;              // 0x18C cleared by states 1 and 3
+    float stateTime = 0.0f;              // 0x18C seconds since states 1 and 3 began
     float flashTime = 0.0f;              // 0x190
     Entity* refusedPartner = nullptr;    // 0x194 NOTE: refused for interactions of kind 0
     uint32_t collisionGroup = 0;         // 0x198
@@ -356,6 +364,7 @@ public:
     bool flashVisible = false;           // 0x1B0 object visibility before the flash pass
     bool flashing = false;               // 0x1B1
     uint8_t flashFade[4] = {};           // 0x1B2 fade record
+    uint32_t alterFlags = 0;             // 0x1B4 bit 15: fade out on the next update
     // Slot 14: while alive and flashing, blinks four times a second.
     void UpdateFade() override;
     // Slot 36: the rigid body.
