@@ -21,6 +21,7 @@
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/entity/PropEntities.h"
+#include "sly/entity/PropObjectEntity.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeDef.h"
@@ -137,7 +138,7 @@ const DefClass kDefClasses[] = {
     {0xC475D118u, CreateObjectActorDef},                 // "Teleporter"
     {0xBC6FA23Bu, CreateSoundActorB16DB0Def},
     {0xEE9D8477u, CreateSoundActorB174C0Def},            // "SentryLight"
-    {0xEBE54755u, nullptr},                              // 0x000C77E4
+    {0xEBE54755u, CreatePropObjectDef},
     {0xEB9EE198u, objects::CreateTriggerDef},            // "Trigger"
     {0xE65DDB0Fu, objects::CreateAmbientSoundTriggerDef},
     {0xDF511592u, CreateSoundActorB16678Def},
@@ -159,7 +160,7 @@ const DefClass kDefClasses[] = {
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
     {0x3F0EA991u, CreateAlterEgoDef},
-    {0x35DF6E97u, nullptr},                              // 0x001FE170
+    {0x35DF6E97u, CreateTargetableCLinkedDef},
     {0x24A57117u, CreateSoundActorB168E0Def},
     {0x21F55D9Cu, CreateWestBossDef},                    // "WestBoss"
     {0x57CCFDA0u, objects::CreateWindTriggerDef},

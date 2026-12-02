@@ -9,6 +9,7 @@
 // resumes the game when a closing page's element is gone. True lets the
 // play update go on as usual.
 #include "sly/game/SlyGame.h"
+#include "sly/SlyApp.h"
 
 #include "agl/AglDisplay.h"
 #include "sly/entity/Character.h"
@@ -33,6 +34,7 @@
 #include "sly/save/SaveGame.h"
 #include "sly/tuning/GameTuning.h"
 #include "ape/level/ApeGui.h"
+#include <cstring>
 #include "ape/xml/ApeStringTable.h"
 #include "sly/entity/Abilities.h"
 #include "sly/entity/SaveMessages.h"
@@ -244,11 +246,11 @@ bool SlyGame::UpdateLevelGate(float dt)
 
     case kPage_Upload:
         UpdateWorld(dt);
-        CloudUploadPageUpdate(*this, false);
+        UpdateCloudUploadPage(false);
         return false;
     case kPage_Download:
         UpdateWorld(dt);
-        CloudDownloadPageUpdate(*this, false);
+        UpdateCloudDownloadPage(false);
         return false;
 
     case kPage_ClosePause:
@@ -575,6 +577,213 @@ void SlyGame::UpdateSettingsPage()
             hud::HideBusyElement();
             OpenMenu(menuArg, 0);
         }
+    }
+}
+
+namespace {
+
+// Menu pages the cloud pages hand over to.
+constexpr int kPage_PauseMain = 0x12;
+constexpr int kPage_Loaded = 0x17;
+constexpr uint8_t kSubState_FrontEnd = 0x0C;
+// Fail reasons of the save system the cloud pages tell apart.
+constexpr int32_t kFail_Busy = 1;
+constexpr int32_t kFail_Refused = 3;
+constexpr int32_t kFail_Refused4 = 4;
+constexpr int32_t kFail_SignedOut = 7;
+
+// The progress block downloaded from the online storage (0x010BD6F0).
+uint8_t g_cloudBuffer[kSaveGameSize];
+
+// The GUI string table is loaded (0x00F6687C).
+bool HasStrings()
+{
+    return ape::GetGuiStringTable() != nullptr;
+}
+
+// A system message with an OK button; false if it could not be shown.
+bool ShowOk(const char* text)
+{
+    return ShowSystemMessage(text, kMessage_Ok);
+}
+
+// Signed out: the game update asks the user to sign in.
+void RequestSignIn()
+{
+    if (!(g_systemEventFlags & kSysFlag_Suspend80))
+        OnSignInStateChanged(-1);
+}
+
+} // namespace
+
+// @func 0x00475F70 SlyGame::UpdateCloudUploadPage
+void SlyGame::UpdateCloudUploadPage(bool layered)
+{
+    auto step = [&]() -> int { return layered ? GetState(2) : field_20; };
+    auto go = [&](uint8_t next) {
+        if (layered) {
+            previousMainState = m_states[0];
+            gameplay::StateMachine::SetState(2, next);
+        } else {
+            field_20 = next;
+        }
+    };
+    // Steps: 0 start, 1 uploading, 2 wait for the message, 3 done.
+    switch (step()) {
+    case 0:
+        if (stateFlags & 0x80) {
+            RecordResumePoint();
+            hud::ShowBusyElement();
+            go(1);
+        } else if (HasStrings()) {
+            go(ShowOk(FindString("STR_CLOUD_NO_DATA", "[Missing cloud message]")) ? 2 : 3);
+        }
+        return;
+    case 1: {
+        const int32_t result = CloudUploadGame(&progress, kSaveGameSize);
+        if (result == kSave_Success) {
+            hud::HideBusyElement();
+            if (!HasStrings())
+                go(3);
+            else
+                go(ShowOk(FindString("STR_CLOUD_UPLOAD_SUCCESS", "[Missing cloud message]")) ? 2 : 3);
+        } else if (result == kSave_Failed) {
+            hud::HideBusyElement();
+            const int32_t reason = GetLastSaveFailReason();
+            if (reason == kFail_SignedOut) {
+                RequestSignIn();
+                go(3);
+            } else if (reason == kFail_Refused4 || reason == kFail_Refused) {
+                go(ShowOk(SaveRefusalMessage(SaveErrorCode())) ? 2 : 3);
+            } else if (reason == kFail_Busy || !HasStrings()) {
+                go(3);
+            } else {
+                go(ShowOk(FindString("STR_CLOUD_UPLOAD_ERROR", "[Missing cloud message]")) ? 2 : 3);
+            }
+        }
+        return;
+    }
+    case 2:
+        if (PollSystemMessage() == kSystemMessage_Open)
+            return;
+        go(3);
+        return;
+    case 3:
+        SaveFade(*this);
+        if (layered) {
+            RequestSubState(kSubState_FrontEnd);
+        } else {
+            field_23 = 0;
+            OpenMenu(kPage_PauseMain, 0);
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+// @func 0x00472470 SlyGame::UpdateCloudDownloadPage
+void SlyGame::UpdateCloudDownloadPage(bool layered)
+{
+    auto step = [&]() -> int { return layered ? GetState(2) : field_20; };
+    auto go = [&](uint8_t next) {
+        if (layered) {
+            previousMainState = m_states[0];
+            gameplay::StateMachine::SetState(2, next);
+        } else {
+            field_20 = next;
+        }
+    };
+    // Steps: 0 confirm, 1 wait for the answer, 2 downloading, 3 save the
+    // download, 4 wait for the save, 5 resume the downloaded game, 6 wait
+    // for a message, 7 back to the menu.
+    switch (step()) {
+    case 0:
+        std::memset(g_cloudBuffer, 0, sizeof(g_cloudBuffer));
+        if (layered) {
+            go(2);
+            hud::ShowBusyElement();
+        } else if (HasStrings()) {
+            const bool shown = ShowSystemMessage(
+                FindString("STR_CLOUD_DOWNLOAD_CONFIRM", "[Missing cloud message]"), kMessage_YesNo);
+            go(shown ? 1 : 7);
+        }
+        return;
+    case 1: {
+        const int answer = PollSystemMessage();
+        if (answer == kSystemMessage_Open)
+            return;
+        if (answer == kSystemMessage_Yes) {
+            hud::ShowBusyElement();
+            go(2);
+        } else {
+            go(7);
+        }
+        return;
+    }
+    case 2: {
+        const int32_t result = CloudDownloadGame(g_cloudBuffer, sizeof(g_cloudBuffer));
+        if (result == kSave_Success) {
+            hud::HideBusyElement();
+            go(3);
+        } else if (result == kSave_Failed) {
+            hud::HideBusyElement();
+            const int32_t reason = GetLastSaveFailReason();
+            if (reason == kFail_SignedOut) {
+                RequestSignIn();
+                go(7);
+            } else if (reason == kFail_Refused4 || reason == kFail_Refused) {
+                go(ShowOk(SaveRefusalMessage(SaveErrorCode())) ? 6 : 7);
+            } else if (reason == kFail_Busy || !HasStrings()) {
+                go(7);
+            } else {
+                go(ShowOk(FindString("STR_CLOUD_DOWNLOAD_ERROR", "[Missing cloud message]")) ? 6 : 7);
+            }
+        }
+        return;
+    }
+    case 3:
+        // The download becomes the saved game.
+        if (SaveGameToList(g_cloudBuffer, kSaveGameSize) != kSave_Busy)
+            SaveGameToList(g_cloudBuffer, kSaveGameSize);
+        go(4);
+        return;
+    case 4: {
+        const int32_t result = SaveGameToList(&progress, kSaveGameSize);
+        if (result == kSave_Success) {
+            std::memcpy(&progress, g_cloudBuffer, kSaveGameSize);
+            go(5);
+        } else if (result == kSave_Failed) {
+            go(7);
+        }
+        return;
+    }
+    case 5:
+        SaveFade(*this);
+        stateFlags |= 0x80;
+        ResumeSavedGame();
+        if (!layered) {
+            field_23 = 0;
+            OpenMenu(kPage_Loaded, 0);
+            field_22 = 6;
+        }
+        return;
+    case 6:
+        if (PollSystemMessage() == kSystemMessage_Open)
+            return;
+        go(7);
+        return;
+    case 7:
+        SaveFade(*this);
+        if (layered) {
+            RequestSubState(kSubState_FrontEnd);
+        } else {
+            field_23 = 0;
+            OpenMenu(kPage_PauseMain, 0);
+        }
+        return;
+    default:
+        return;
     }
 }
 

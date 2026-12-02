@@ -185,3 +185,26 @@
 * `WaveDistortionGrid.cpp`: the ripple grid (level init 0x00428F34, update, execute, draw on
   the render thread); the frame copy texture 0x00512940 is a TODO.
 * `Sequencer.cpp`: InitSequencer 0x0042ADA0 (level pools).
+
+## agent2: sumo, slingshot (pass 12)
+* `PenguinSumo.cpp`: the sumo record is now fully modelled (`PenguinSumoRecord`: 17 configuration
+  words, prompt timer/delay, push, shove counters, zoom blend, the prompt/button arrays at
+  +0x8C/+0xA0). States 0-11 (wait, shove with alternating buttons, slow shove -> three-prompt
+  duel, quick shove -> mash), the update 0x004168B0 (both sides on a line along the camera
+  definition's side axis, ring-out checks), camera follow 0x00417EB8, message handler
+  0x004180E0, montage frame 0x00418EA8, constructor 0x00416FA4. Global script 0x74128921 is
+  run whenever the prompts change; it was named "SumoEnd" before (now `kScript_SumoHud`).
+  NOTE: state 7 sets the y of the loaded position to an absolute 4.3 (slingshot, see below);
+  the sumo duel's correct answer does not move `push`.
+* `PenguinSlingshot.cpp`: the whole slingshot game (0x0040AB98-0x00413088). The game owns a
+  `Band` (+0xC0: slingshot entity 0x03F0D20B, holder, pull back 0..3, side -3..3, a damped
+  spring after release, the pocket position) and a `Flyer` (+0x100: the pterodactyl carrying
+  a "Target" entity along one of the three configured splines, speed 0.8-1.5, reversed one
+  time in four; spline 0xE71FC39C during the intro). Penguins walk in from the seat's side,
+  sit, ride the band while it is pulled and fly to the closest point of the flyer's spline in
+  the aimed direction; a hit knocks the target away with a category-3 hit (amount 20).
+  Escaped targets cost lives. Record state 2 is never entered (ported anyway).
+  The old `spawned[2]` (+0x14C) are `flyer.pterodactyl/target`; `Band::pull` (+0x14) was the
+  side offset (renamed `side`).
+* `GoalHooks::CreateMinigame` now builds the punch, slingshot, sumo and whack games too.
+* `AnimComponent::SlotClipName` (new, inline helper): the clip held by a layer slot.

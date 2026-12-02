@@ -475,6 +475,10 @@ void ContactEventDisable(const void* event)
         const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = true;
 }
 
+// NOTE: the PC solver has no per-contact material; both are ignored.
+void ContactEventSetFriction(const void* event, float friction) { (void)event; (void)friction; }
+void ContactEventSetRestitution(const void* event, uint8_t restitution) { (void)event; (void)restitution; }
+
 uint32_t RigidBodyOwnerType(void* body)
 {
     physics::Body* b = ToBody(body);
@@ -701,6 +705,50 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
     else if (body->IsKeyframed())
         layer = 3;
     body->SetFilterInfo(layer);
+    return body;
+}
+
+void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ape::Vec3& offset, float mass,
+                              float friction, bool contactCallback, uint32_t navMode)
+{
+    static constexpr uint32_t kCopiedProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u,
+                                                        0x418F096Fu, 0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu,
+                                                        0xA78B0427u, 0x31893CA2u };
+    (void)contactCallback;   // NOTE: the PC world reports contacts for every body
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* body = nullptr;
+    if (bodyName && bodyName[0]) {
+        physics::Body* source = world.FindNamedBody(bodyName);
+        if (!source)
+            return nullptr;
+        body = CloneNamed(*source, source->Name());
+        for (uint32_t key : kCopiedProperties)
+            if (source->HasProperty(key))
+                body->SetProperty(key, source->GetProperty(key));
+    } else {
+        if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
+            return nullptr;
+        // NOTE: stand-in shapes: the console builds a box or capsule from
+        // the offset and wraps it in a translate shape.
+        physics::BodyInfo info;
+        constexpr uint32_t kShape_Capsule = 0x4BBADE0Du;
+        if (shapeKind == kShape_Capsule)
+            info.shape = physics::Shape::MakeSphere(std::fabs(offset.x));
+        else
+            info.shape = physics::Shape::MakeBox({ std::fabs(offset.x), std::fabs(offset.y), std::fabs(offset.z), 0.0f });
+        body = new physics::Body(info);
+    }
+    if (mass <= 0.0f) {
+        body->SetMotionType(physics::MotionType::Fixed);
+        body->SetQualityType(0);
+        body->SetFilterInfo(2);
+    } else {
+        body->SetMass(mass);
+    }
+    if (friction >= 0.0f)
+        body->SetFriction(friction);
+    if (navMode == kNavMode_Static1 || navMode == kNavMode_Static2)
+        body->SetProperty(kProp_StaticNav, 1);
     return body;
 }
 

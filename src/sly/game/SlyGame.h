@@ -316,6 +316,11 @@ public:
     void UpdateAutoSavePage();
     void UpdateLoadPage();
     void UpdateSavePage();
+    // Pause menu pages 0x13/0x14: the progress is uploaded to / downloaded
+    // from the online storage. `layered` runs the page's steps as states of
+    // layer 2 (the front end's use) instead of the page step (+0x20).
+    void UpdateCloudUploadPage(bool layered);     // 0x00475F70
+    void UpdateCloudDownloadPage(bool layered);   // 0x00472470
     void UpdateSettingsPage();
     // Speaker dialog (level sub state 8): false while it holds the frame
     // (0x0048A6B0).

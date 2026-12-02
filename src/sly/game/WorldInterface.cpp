@@ -25,4 +25,9 @@ void ChildPointNameHashes(const WorldObject* object, std::vector<uint32_t>& out)
 bool IsPointInCameraView(const ape::Vec3& point) { (void)point; return false; }
 bool SpawnGateAllows() { return true; }
 
+// TODO: the listener classes' slots 31/34/35 and the animation node flags
+// are not reconstructed.
+bool SpawnedListenerQuery(const WorldObject* object, int slot) { (void)object; (void)slot; return false; }
+void SpawnedDisableCulling(WorldObject* object) { (void)object; }
+
 } // namespace sly
