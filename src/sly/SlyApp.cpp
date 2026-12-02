@@ -45,9 +45,10 @@ bool AppInit(SlyApp& app)
         flag = true;
 
     // TODO(0x0045CC18 SlyGame::SlyGame): the real constructor builds the
-    // whole game world and is followed by its virtual Init (slot 2).
+    // whole game world.
     g_game = new SlyGame;
     app.game = g_game;
+    g_game->Begin();
 
     rt.frameStack = new ape::ApeMemStack(0xE000, 0, false);
     return true;

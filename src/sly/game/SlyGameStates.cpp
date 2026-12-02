@@ -1707,7 +1707,7 @@ void SlyGame::LeaveMainState(int oldState)
     SetDarkScreen(0.0f, 1.0f, 1.0f, false);
     gameplay::RippleGridRelease();
     OpenMenu(0, 0);
-    // NOTE: the console ends with an empty audio hook (0x0044D9DC).
+    audio::OnLevelAudioLeft();
 }
 
 } // namespace sly

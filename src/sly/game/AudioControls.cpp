@@ -188,6 +188,48 @@ float VoiceLevel(VoiceId id)
     return level;
 }
 
+// @func 0x0044C888 VoiceStreamPosition
+float VoiceStreamPosition(VoiceId id)
+{
+    Voice* voice = LiveVoice(id);
+    if (!voice)
+        return 0.0f;
+    const int count = Backend().SubVoiceCount(voice->handle);
+    for (int i = 0; i < count; ++i) {
+        float seconds = 0.0f;
+        if (Backend().SubVoiceStreamPosition(Backend().SubVoice(voice->handle, i), &seconds))
+            return seconds;
+    }
+    return 0.0f;
+}
+
+// @func 0x0044C9D0 VoiceStreamLoops
+int32_t VoiceStreamLoops(VoiceId id)
+{
+    Voice* voice = LiveVoice(id);
+    if (!voice)
+        return 0;
+    const int count = Backend().SubVoiceCount(voice->handle);
+    for (int i = 0; i < count; ++i) {
+        int32_t loops = 0;
+        if (Backend().SubVoiceStreamLoops(Backend().SubVoice(voice->handle, i), &loops))
+            return loops;
+    }
+    return 0;
+}
+
+// @func 0x0044BCDC SetPadAudioOutput
+void SetPadAudioOutput(uint32_t padMask, bool enable)
+{
+    (void)padMask;
+    (void)enable;
+}
+
+// @func 0x0044D9DC OnLevelAudioLeft
+void OnLevelAudioLeft()
+{
+}
+
 // @func 0x0044BA6C SetPauseAll
 void SetPauseAll(bool paused)
 {
