@@ -81,6 +81,16 @@ public:
     // The follow element itself (null when missing).
     static HudType8000* FollowElement();
 
+    // Places a blip (0x00381ED0): `blip` holds the blipped entity's world
+    // transform on entry and the blip's transform on return: the radar
+    // background's frame turned by the heading between the entity and
+    // `camera`. With `project` set the blip moves off the background's
+    // centre by the entity's ground offset from the player (through
+    // `toRadar`, scaled by the definition's radar scale and clamped to its
+    // world radius) and `alpha` gets the height fade.
+    void PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera, const ape::Matrix34& toRadar,
+                   bool project) const;
+
     bool Blocked() const { return (stateWord & (kF_Blocked | kF_Suppressed)) != 0; }
 
     uint32_t clips[5] = {};          // +0xA4 clip per state

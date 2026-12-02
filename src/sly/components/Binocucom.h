@@ -10,9 +10,10 @@
 // the "UI.Binocucom.Radar.Blip*" geometry).
 //
 // Every open binocucom is linked into a global list (0x00F64A58, through
-// +0xA08/+0xA0C). The per-frame view logic (0x002A9190 / 0x002A6498), the view mode
-// switches (0x002A1658 enter, 0x002A2998 leave) and the render callbacks
-// (0x002ABF18 / 0x002AC1E8) are not ported yet.
+// +0xA08/+0xA0C). The view mode switches (0x002A1658 enter, 0x002A2998
+// leave), the render callbacks (0x002ABF18 / 0x002AC1E8) and the radar blip
+// placement (0x002A60A0) are ported; the per-frame view logic (0x002A9190 /
+// 0x002A6498) is not yet.
 #pragma once
 
 #include "sly/components/ComponentDescs2.h"
@@ -26,7 +27,7 @@
 #include <cstdint>
 
 namespace agl { class AglMaterial; class AglTexture; class AglRenderTarget; }
-namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; class ApeGuiResource; }
+namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; class ApeGuiObject; class ApeGuiResource; class GuiScriptPlayer; }
 namespace ape::world { class ApeObj; }
 namespace sly {
 namespace hud { class HudMeter; }
@@ -35,12 +36,6 @@ namespace audio { struct SoundName; struct SoundRequest; }
 namespace camera { class BinocucomCameraMode; }
 namespace components {
 
-// The work behind the photo modes (+0x39C). NOTE: its class is not
-// identified; the binocucom only deletes it.
-class BinocucomPhotoJob {
-public:
-    virtual ~BinocucomPhotoJob() = default;
-};
 
 class BinocucomComponent : public entity::EntityComponent {
 public:
@@ -57,7 +52,9 @@ public:
         kFlag_WasVisible    = 1u << 6,    // the geometry was shown when the gadget was paused
         kFlag_ZoomOut       = 1u << 7,    // the target is too close (help text: zoom out)
         kFlag_ZoomIn        = 1u << 8,    // the target is too far (help text: zoom in)
+        kFlag_9             = 1u << 9,    // NOTE: a third framing state of the photo; meaning unknown
         kFlag_Locked        = 1u << 11,   // scripts locked the gadget (only a forced call opens/closes it)
+        kFlag_Static        = 1u << 12,   // the view shows the static overlay (showStaticScript)
         kFlag_TargetingSet  = 1u << 13,   // the targeting component's option was changed while viewing
         kFlag_TargetingWas  = 1u << 14,   // ... and this was its previous value
         kFlag_Leaving       = 1u << 15,   // asked to leave the view at the next update
@@ -233,7 +230,9 @@ public:
     ape::ApeGuiObject* checkBox[16] = {};       // 0x354
     uint32_t photo2DStartAnim = 0;              // 0x394
     uint32_t photo2DEndAnim = 0;                // 0x398
-    BinocucomPhotoJob* photoJob = nullptr;      // 0x39C owned; dropped when the photo modes end
+    // 0x39C the photo GUI script started by modes 7 and 9 (photo2DStartAnim /
+    // photo2DEndAnim on the photo group); owned, dropped when they end.
+    ape::GuiScriptPlayer* photoJob = nullptr;
     float photoDisplayTime = 0.0f;              // 0x3A4
     float targetTextY = 0.0f;                   // 0x3A8 rest height of the target list's text
     float checkBoxY = 0.0f;                     // 0x3AC ... check box
@@ -256,6 +255,11 @@ public:
     uint32_t voice8FC = 0;                      // 0x8FC NOTE: started outside the ported code
     uint32_t voice900 = 0;                      // 0x900 NOTE: started outside the ported code
     uint32_t photoVoice = 0;                    // 0x904
+    // 0x908 framing when the photo was taken (mode 10): 0 too far (zoom in),
+    // 1 too close (zoom out), 2 state bit 9 set, 3 framed. NOTE: read by
+    // code not ported yet.
+    uint32_t photoFraming = 0;
+    float field_90C = 0.0f;                     // 0x90C set to 1 with photoFraming
     int32_t pauseCount = 0;                     // 0x914
     Projectile projectiles[8];                  // 0x918
     uint32_t visionIndex = 0;                   // 0x998 0 normal, 1 thermal
@@ -294,7 +298,7 @@ private:
     void Render6();
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
     void LeaveMode(uint32_t mode);
-    void EnterMode(uint32_t mode);   // TODO(0x002A1658)
+    void EnterMode(uint32_t mode);
     // Sets the view's post effects up for `vision`: the thermal vision
     // effect (tint, mono, offset, scan line frequency, its two textures) is
     // switched on, bloom only for visions that ask for it; the vision draw
