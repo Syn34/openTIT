@@ -2,6 +2,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/game/goals/GoalHooks.h"
+#include "sly/components/RadarComponent.h"
 
 #include "sly/game/hud/HudType8000.h"
 
@@ -116,9 +117,37 @@ bool GoalEntityAlive(const void*) { return false; }
 float GoalEntityHealth(const void*) { return 0.0f; }
 float GoalEntityMaxHealth(const void*) { return 0.0f; }
 bool GoalEntityIsActor(const void*) { return false; }
-void JobOwnerUntarget(const Job*, uint32_t) {}
-void JobOwnerAddTarget(const Job*, void*) {}
-void JobOwnerRemoveTarget(const Job*, void*) {}
+namespace {
+components::RadarComponent* JobOwnerRadar(const Job* job)
+{
+    return components::EntityRadar(static_cast<entity::Entity*>(JobOwnerCharacter(job)));
+}
+} // namespace
+
+void JobOwnerUntarget(const Job* job, uint32_t entityName)
+{
+    if (components::RadarComponent* radar = JobOwnerRadar(job))
+        radar->RemovePathsFor(entityName);
+}
+void JobOwnerAddTarget(const Job* job, void* entity)
+{
+    components::RadarComponent* radar = JobOwnerRadar(job);
+    GoalMarker* marker = radar ? radar->AddMarker() : nullptr;
+    if (!marker)
+        return;
+    marker->entity = entity;
+    marker->position[0] = marker->position[1] = marker->position[2] = 0.0f;
+    marker->kind = 1;
+    marker->field_28 = 0x427BF52Du;  // NOTE: marker definition, name unknown
+    marker->flags78 &= ~(components::kMarkerOpt28 | components::kMarkerOpt27 | components::kMarkerOpt25 |
+                         components::kMarkerOpt23);
+    marker->flags78 |= components::kMarkerOpt26;
+}
+void JobOwnerRemoveTarget(const Job* job, void* entity)
+{
+    if (components::RadarComponent* radar = JobOwnerRadar(job))
+        radar->RemoveMarker(entity);
+}
 void GoalReportStat(void*, uint32_t, uint32_t, int) {}
 void GoalListenTo(Goal*, uint32_t) {}
 void GoalStopListening(Goal*) {}

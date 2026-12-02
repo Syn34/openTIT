@@ -3,6 +3,8 @@
 #include "sly/components/Binocucom.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/RadarComponent.h"
+#include "sly/tuning/GameTuning.h"
+#include "sly/tuning/GoalTuning.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
@@ -177,12 +179,16 @@ bool HudCoinCounterLocked() { return false; }
 bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
 // TODO(profile record +0x192)
 int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
-// TODO(0x01068210): tuning variable not identified; -1 asks for the default.
-float HudTreasureTextTime() { return -1.0f; }
+float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
 // TODO(job manager +0x40 object)
 void* SafeSourceEntity(const void*) { return nullptr; }
-// TODO(0x010C9678): tuning variable not identified.
-uint32_t RadarSafeMarkerDef() { return 0; }
+// TODO(0x004883C0): the per-name colour tuning variables are not ported.
+void NamedHudColor(uint32_t, const uint8_t fallback[4], uint8_t out[4])
+{
+    for (int i = 0; i < 4; ++i)
+        out[i] = fallback[i];
+}
+uint32_t RadarSafeMarkerDef() { return g_entityMarkerSafeDef.Get(); }
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }

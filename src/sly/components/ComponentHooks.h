@@ -215,13 +215,14 @@ bool RadarButtonHeld(entity::Entity* owner, bool* held);
 // Radar activations counted for the "Compass" trophy (profile record
 // +0x192, -1 once awarded), or null.
 int16_t* ProfileRadarActivations(uint8_t profile);
-// Display time of the treasure status text (tuning float 0x01068210, name
-// unknown).
+// Display time of the treasure status text ("Goal.Ticker.DisplayTime").
 float HudTreasureTextTime();
 // The safe entity of the job manager's safe source (its +0x08).
 void* SafeSourceEntity(const void* source);
-// Marker definition of the safe marker (tuning hash 0x010C9678, name
-// unknown).
+// The HUD colour registered under `name` (a character name or "Safehouse",
+// 0x004883C0: one tuning colour per known name), else `fallback`.
+void NamedHudColor(uint32_t name, const uint8_t fallback[4], uint8_t out[4]);
+// Marker definition of the safe marker ("Entity.Marker.SafeDef").
 uint32_t RadarSafeMarkerDef();
 // The binocucom's subtitle text object (GUI type 100): counted hold of its
 // reveal (+0x10C).

@@ -5,6 +5,7 @@
 #include "sly/game/Upgrades.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/LevelParams.h"
 #include "sly/game/goals/JobManager.h"
 
 #include "ape/world/ApeObj.h"
@@ -69,8 +70,10 @@ namespace hud {
 bool UpgradeUnlocked(uint32_t kind, uint32_t item) { return UpgradeOwned(kind, item); }
 // TODO(game world +0x178/+0x17C/+0x180)
 uint32_t EquippedUpgrade(uint32_t kind) { (void)kind; return 0; }
-// TODO(game world +0x128164 object, +0x15C4 bit 27)
-bool CostumeChoiceFree() { return true; }
+bool CostumeChoiceFree()
+{
+    return !g_game || !g_game->levelParams || (g_game->levelParams->flags & LevelParams::kFlag_FreeRoam) != 0;
+}
 // TODO(application player block word +0xB4 bit 15)
 static bool s_appInputHeld = false;
 bool AppInputHeld() { return s_appInputHeld; }

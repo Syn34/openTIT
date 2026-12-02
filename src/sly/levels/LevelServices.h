@@ -492,8 +492,9 @@ float SunLightRange(const SunLightSettings& light);
 // 0x0042A740: puts back the values saved when the level started.
 void SunLightRestoreDefaults();
 
-// Marker record of a targeting gadget (0x0029F760 adds one and returns it).
-// NOTE: flag meanings unknown; named after their bit in the word +0x78.
+// What a script puts into a radar marker (0x0029F760 adds the record, the
+// caller fills it). NOTE: flag meanings unknown; named after their bit in
+// the marker's word +0x78.
 struct TargetingMarker {
     ape::xml::Color8 color{};     // +0x00
     WorldObject* target = nullptr; // +0x08
@@ -507,7 +508,8 @@ struct TargetingMarker {
     bool flag24 = false;
     bool flag23 = false;
 };
-TargetingMarker* TargetingAddMarker(void* targeting);
+// Adds a marker to a radar component; false when its 16 records are used.
+bool TargetingAddMarker(void* targeting, const TargetingMarker& marker);
 
 } // namespace levels
 } // namespace sly

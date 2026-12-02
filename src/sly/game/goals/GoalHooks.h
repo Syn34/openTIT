@@ -152,8 +152,8 @@ bool GoalEntityIsActor(const void* entity);
 // `entityName` from its targets (0x0029F510).
 void JobOwnerUntarget(const Job* job, uint32_t entityName);
 // Targeting component of the job owner: adds a highlighted target for an
-// entity (0x0029F760, then the record is filled: type 1, radius 62.99)
-// or removes it (0x0029F7A0).
+// entity (0x0029F760, then the record is filled: kind 1, marker
+// definition 0x427BF52D) or removes it (0x0029F7A0).
 void JobOwnerAddTarget(const Job* job, void* entity);
 void JobOwnerRemoveTarget(const Job* job, void* entity);
 // 0x00470660: stat counter `stat` of `category` += amount for an object.
