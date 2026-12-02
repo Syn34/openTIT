@@ -488,10 +488,12 @@ public:
     hud::HudObject* lifePopup = nullptr;   // +0x1E0
 };
 
-// Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4): the penguin's
-// record is a member (+0x6C).
+// Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4, 0x1B4 bytes): the
+// penguin's record is a member (+0x6C) and runs the rounds.
 class PenguinSumoMinigame : public PenguinMinigame {
 public:
+    // 0x00416FA4. `config` is the goal's configuration (MinigameConfig words).
+    PenguinSumoMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinSumoMinigame() override;
     void Slot31() override;
     void Slot32() override;
@@ -512,20 +514,37 @@ public:
     void Slot21() override;
     void Slot23() override;   // 0x00419CB8
     void Slot24() override;   // 0x00419F30
+    // Slot 28 (0x00418EA8): one frame of a montage round.
+    void Slot28(float dt) override;
     // Slot 33 (0x0041A0B0): after the game, the stand-in and the penguin
     // are shown again (or, during a cutscene, the penguin goes back to its
     // start point and both are hidden).
     void Slot33() override;
+    // Slot 34 (0x004180E0).
+    bool HandleGameMessage(const Message& message) override;
     static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
     // 0x00413BAC: the penguin is out of the ring; the game is won.
     void Win();
-    // Goal configuration words 0-16 (only the camera words are named).
+    // 0x00417EB8: zooms the game camera by the penguin's zoom blend and
+    // eases it after the stand-in.
+    void FollowCamera();
+
+    // The penguin is put on its start point (shown).
+    void PlacePenguin();
+    // Both sides play the ready clip; the penguin waits on its start point.
+    void PlayReadyClips();
+
+    // Goal configuration words 0-16 (XML names in GoalMinigames.cpp).
     struct Config {
-        uint32_t words0to4[5] = {};    // +0x00
+        uint32_t playerStart = 0;      // +0x00 XML 0xA2A0911A
+        uint32_t penguinStart = 0;     // +0x04 XML 0xCAD37C1E
+        uint32_t scriptName = 0;       // +0x08 XML "LifetimeScript"
+        float ringOutDistance = 0.0f;  // +0x0C XML 0x7F8F56C5
+        uint32_t arenaName = 0;        // +0x10 XML "platform"
         uint32_t cameraName = 0;       // +0x14
         float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
         float cameraBlend = 0.0f;      // +0x1C
-        uint32_t words8to16[9] = {};   // +0x20
+        float floats8to16[9] = {};     // +0x20 see PenguinSumoRecord
     };
     Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
     entity::Entity* standIn = nullptr; // +0x5C
@@ -534,11 +553,13 @@ public:
     float countdown = 0.0f;            // +0x64
     ape::world::ApeObj* arena = nullptr;   // +0x68 instance named by configuration word 4
     PenguinSumoRecord penguin;         // +0x6C
-    bool field_1A0 = false;            // +0x1A0
-    uint32_t field_1A4 = 0;            // +0x1A4
+    ape::Matrix34 field_120;           // +0x120 identity NOTE: never read
+    ape::Matrix34 field_160;           // +0x160 identity NOTE: never read
+    bool readyDone = false;            // +0x1A0 the ready clips were played
+    hud::HudObject* startText = nullptr;   // +0x1A4 the "start" text element
     uint8_t flags[3] = {};             // +0x1A8 [0] finished, [1] won, [2] lost
     float roundTime = 0.0f;            // +0x1AC
-    uint8_t roundFlag = 0;             // +0x1B0
+    uint8_t roundFlag = 0;             // +0x1B0 an exchange of the round ended
     bool placePending = false;         // +0x1B1
 };
 
