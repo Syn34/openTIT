@@ -1,6 +1,7 @@
 // openTIT - Stubs for the calls out of the actor classes (see ActorHooks.h).
 #include "sly/entity/ActorHooks.h"
 #include "sly/components/WeaponComponent.h"
+#include "sly/components/BallRoll.h"
 
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
@@ -80,11 +81,13 @@ void* ScriptVarSplineInstance(ape::ApeAnimScriptInstance* script, uint32_t name)
     return object && object->GetType() == ape::world::kObjType_SplineInstance ? object : nullptr;
 }
 
-// TODO(component 0x2D +0x48)
+// The ball roll component (type 0x2D) remembers the body its ball last
+// touched.
 void* CharacterRiddenBody(Entity* character)
 {
-    (void)character;
-    return nullptr;
+    constexpr uint32_t kComp_BallRoll = 0x2D;
+    auto* ball = static_cast<components::BallRollComponent*>(character->GetComponent(kComp_BallRoll, nullptr));
+    return ball ? static_cast<void*>(ball->contactBody) : nullptr;
 }
 
 // TODO(character proxy support record, inlined in 0x001C37C8)
