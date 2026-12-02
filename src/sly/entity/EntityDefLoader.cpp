@@ -131,7 +131,7 @@ const DefClass kDefClasses[] = {
     {0xB47D3A95u, CreateWatchActorDef},
     {0xB3748711u, CreateInteractivePropADef},            // the player turret prop
     {0xDCC028E7u, objects::CreateJumpDirTriggerDef},
-    {0xCCFB1F40u, nullptr},                              // 0x0018F8E8
+    {0xCCFB1F40u, CreateTargetableDefB},
     {0xC475D118u, CreateObjectActorDef},                 // "Teleporter"
     {0xBC6FA23Bu, CreateSoundActorB16DB0Def},
     {0xEE9D8477u, CreateSoundActorB174C0Def},            // "SentryLight"

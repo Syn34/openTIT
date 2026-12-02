@@ -476,21 +476,85 @@ public:
 EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
+// One child element 0x523827DF of a TargetableDefB: how a target of the
+// named template stacks on this one. Stacked targets point at theirs
+// (+0x26C).
+struct TargetStackInfo {
+    char name[32] = {};      // +0x00 the template attribute as text
+    uint32_t templateName = 0;   // +0x20 attribute 0x0024728B
+    uint32_t field_24 = 0;   // +0x24 attribute 0x00255BF3 (hash)
+    uint32_t field_28 = 0;   // +0x28 attribute 0x7A30D7E3 (hash)
+    float spinRate = 0.0f;   // +0x2C attribute 0x5B9EF532 NOTE: advances TargetableB +0x290 per second
+    uint32_t field_30 = 0;   // +0x30 attribute 0xF08EF516 (hash)
+    bool field_34 = false;   // +0x34 attribute 0x716F7D47
+    bool shieldsParent = false;  // +0x35 attribute 0x1B3959CB: a child pointing here keeps its parent from harm
+    bool field_36 = false;   // +0x36 attribute 0x8A0781F4
+    bool field_37 = false;   // +0x37 attribute 0xE757CAA1
+    int32_t field_38 = 0;    // +0x38 attribute 0x04B8CADE
+};
+
+// Description of TargetableDefB (class bit 0x200).
+struct TargetableDefBDesc : ScriptedEntityDefDesc {
+    explicit TargetableDefBDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another TargetableDefB
+    // as `parent` supplies the defaults. Definition flag 0 is always
+    // cleared (0x0018EFB0).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    const char* bodyName = "";        // +0x7C "colObjName"
+    float mass = -1.0f;               // +0x80 attribute 0x0023FEF4 (0: fixed)
+    float friction = -1.0f;           // +0x84 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0x88 attribute 0x5AF2884A
+    float field_8C = -1.0f;           // +0x8C attribute 0x43B894DB
+    PropDamageSettings damage;        // +0x90 attributes 0x824F3B6F .. 0x86D97BF8
+    float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
+    float field_BC = 10.0f;           // +0xBC attribute 0x04B70827
+    float field_C0 = 1.0f;            // +0xC0 attribute 0x9FC855CA
+    float field_C4 = 40.0f;           // +0xC4 attribute 0xB595B151
+    bool field_C8 = false;            // +0xC8 attribute 0x7883C439
+    uint32_t field_CC = 0;            // +0xCC attribute 0x4578545F (hash)
+    uint32_t field_D0 = 0;            // +0xD0 attribute 0x00241C53 (hash)
+    float field_D4 = 0.0f;            // +0xD4 attribute 0x5161B474
+    float field_D8 = 1.0f;            // +0xD8 attribute 0x8FA16092
+    float field_DC = 0.0f;            // +0xDC attribute 0x7ECB8527
+    float field_E0 = 0.0f;            // +0xE0 attribute 0xDBAF7E49
+    float field_E4 = 5.0f;            // +0xE4 attribute 0x00DE534E
+    bool field_E8 = true;             // +0xE8 attribute 0x641217B3
+    uint8_t targetingFlags[6] = { 1, 0, 0, 0, 0, 0 };   // +0xE9 "targetingFlags"
+};
+
 class TargetableDefB : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x0018EA50).
+    explicit TargetableDefB(const TargetableDefBDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
+    float field_C0 = -1.0f;            // 0xC0
     PropDamageSettings damage;         // 0xC4
+    float field_EC = 1.0f;             // 0xEC
+    float field_F0 = 10.0f;            // 0xF0
+    float field_F4 = 1.0f;             // 0xF4
+    float field_F8 = 40.0f;            // 0xF8
+    bool field_FC = false;             // 0xFC
+    uint32_t field_100 = 0;            // 0x100 (hash)
+    uint32_t field_104 = 0;            // 0x104 (hash)
+    float field_108 = 0.0f;            // 0x108
+    float field_10C = 1.0f;            // 0x10C
+    float field_110 = 0.0f;            // 0x110
+    float field_114 = 0.0f;            // 0x114
+    float field_118 = 5.0f;            // 0x118
+    bool field_11C = true;             // 0x11C
     uint8_t targetingFlags[6] = {};    // 0x11D
-    // Entries of 0x3C bytes owned by the definition. NOTE: contents not decoded.
-    struct Entry {
-        uint8_t data[0x3C];
-    };
+    using Entry = TargetStackInfo;
     ~TargetableDefB() override;
     void* collisionShape = nullptr;    // 0x124
-    ape::ApeTArray<Entry*> entries;    // 0x128
+    ape::ApeTArray<Entry*> entries;    // 0x128 owned
 };
+// Factory of TargetableDefB (element 0xCCFB1F40, 0x0018F8E8): also reads
+// the stacking records.
+EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                const EntityDef* parent);
 
 class TargetableDefC : public ScriptedEntityDef {
 public:
@@ -735,13 +799,6 @@ class TargetableA;
 // bytes; constructor 0x00190158). Instances link into parent/child stacks and
 // can be held by a TargetableA; the links only matter while the active
 // minigame has its bit 30 set.
-// Record stacked targets point at (+0x26C). NOTE: contents mostly unknown.
-struct TargetStackInfo {
-    uint8_t field_00[0x2C];
-    float spinRate;          // +0x2C NOTE: advances TargetableB +0x290 per second
-    uint8_t field_30[5];
-    bool shieldsParent;      // +0x35 a child pointing here keeps its parent from harm
-};
 
 class TargetableB : public RigidBodyEntity {
 public:
