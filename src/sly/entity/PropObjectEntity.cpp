@@ -8,6 +8,9 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/world/ApeObj.h"
+#include "ape/core/ApeString.h"
+#include "ape/xml/ApeXml.h"
+#include "sly/entity/EntityDef.h"
 
 namespace sly {
 namespace entity {
@@ -50,6 +53,118 @@ void ReleaseBody(void* body)
     HavokRelease(body);
 }
 } // namespace
+
+// -- definition loading -------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kRegistry_PropObject = 0x40;
+// Names of the four values of attribute 0x00273A5D.
+constexpr uint32_t kPropKinds[4] = { 0xD9D3D8ABu, 0x6C486CDAu, 0x98B9A9A7u, 0x001F336Du };
+// Flag attributes for bits 31 down to 28.
+constexpr uint32_t kAttr_PropFlags[4] = { 0x965B0BE7u, 0xBA6158CDu, 0xA499B8DAu, 0xA78B0427u };
+} // namespace
+
+PropObjectDefDesc::PropObjectDefDesc(const EntityDefDesc& loader) : EntityDefDesc(0, loader)
+{
+    registryFlags = kRegistry_PropObject;
+}
+
+// @func 0x000C7104 PropObjectDefDesc::Parse
+void PropObjectDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                              const EntityDef* parent)
+{
+    (void)root;   // only the warnings (stripped) quote the document path
+    InheritDefDesc(loader, *this);
+
+    PropObjectDefDesc defaults(loader);
+    // A parent of another class only earns a warning (stripped).
+    if (parent && (parent->registryFlags & kRegistry_PropObject)) {
+        const auto* prop = static_cast<const PropObjectDef*>(parent);
+        defaults.bodyOffset = prop->bodyOffset;
+        defaults.shapeKind = prop->shapeKind;
+        if (prop->bodyTemplate) {
+            defaults.bodyName = HavokBodyName(prop->bodyTemplate);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(prop->bodyTemplate);
+            defaults.mass = material.mass;
+            defaults.friction = material.friction;
+        }
+        defaults.field_70 = prop->field_A8;
+        defaults.field_74 = prop->field_AC;
+        defaults.scriptName = prop->scriptName;
+        // NOTE: the console hashes an empty string here, not the script's name.
+        defaults.contactScriptName = prop->contactScript ? ape::HashNameNoCase("") : 0;
+        defaults.lifetime = prop->lifetime;
+        defaults.navMode = prop->navMode;
+        defaults.navObstacleSize = prop->navObstacleSize;
+        defaults.field_A0 = prop->field_E0;
+        defaults.field_A4 = prop->field_E4;
+        defaults.propDefFlags = prop->propDefFlags & 0xF0000000u;
+    }
+    if (!geomName || !*geomName)
+        geomName = "";
+    if (!templateName || !*templateName)
+        templateName = "";
+
+    elem->GetVec3(0x63662D61u, &bodyOffset.x, &defaults.bodyOffset.x);
+    elem->GetHash(0x095EAE21u, &shapeKind, defaults.shapeKind);
+    const char* body = elem->GetString("colObjName");
+    bodyName = body ? body : defaults.bodyName;
+    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
+    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
+    elem->GetFloat(0xCEDD379Au, &field_70, defaults.field_70);
+    elem->GetFloat(0xE2154ADBu, &field_74, defaults.field_74);
+    elem->GetHash(0xF89FDD94u, &scriptName, defaults.scriptName);
+    elem->GetHash(0x9CFBC6A7u, &contactScriptName, defaults.contactScriptName);
+    elem->GetFloat(0x43B894DBu, &lifetime, defaults.lifetime);
+    elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
+    elem->GetVec3(0x354C5B93u, &navObstacleSize.x, &defaults.navObstacleSize.x);
+    elem->GetHash(0xC9796122u, &field_A0, defaults.field_A0);
+    elem->GetHash(0xDB88854Eu, &field_A4, defaults.field_A4);
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t bit = 0x80000000u >> i;
+        bool value = false;
+        elem->GetBool(kAttr_PropFlags[i], &value, (defaults.propDefFlags & bit) != 0);
+        propDefFlags = value ? (propDefFlags | bit) : (propDefFlags & ~bit);
+    }
+    defFlags = 2;
+    uint32_t kind = 0;
+    if (elem->GetHash(0x00273A5Du, &kind, 0) == ape::xml::kQuery_Ok) {
+        // An unknown name earns a warning (stripped) and keeps the default.
+        for (uint32_t i = 0; i < 4; ++i) {
+            if (kind == kPropKinds[i]) {
+                defFlags = i;
+                break;
+            }
+        }
+    }
+}
+
+// @func 0x000C6648 PropObjectDef::PropObjectDef
+PropObjectDef::PropObjectDef(const PropObjectDefDesc& desc)
+    : EntityDef(desc), bodyOffset(desc.bodyOffset), shapeKind(desc.shapeKind), field_A8(desc.field_70),
+      field_AC(desc.field_74), scriptName(desc.scriptName), lifetime(desc.lifetime), navMode(desc.navMode),
+      navObstacleSize(desc.navObstacleSize), field_E0(desc.field_A0), field_E4(desc.field_A4),
+      defFlags(desc.defFlags)
+{
+    propDefFlags = (propDefFlags & 0x0FFFFFFFu) | (desc.propDefFlags & 0xF0000000u);
+    if (ape::ApeAnimScriptLibrary* library = ape::ApeAnimScriptLibrary::Get(0)) {
+        script = library->FindScript(desc.scriptName);
+        contactScript = library->FindScript(desc.contactScriptName);
+    }
+    bodyTemplate = PropObjectDefCreateBody(desc.bodyName, shapeKind, bodyOffset, desc.mass, desc.friction,
+                                           (propDefFlags & 0x80000000u) != 0, navMode);
+}
+
+// @func 0x000C77E4 CreatePropObjectDef
+EntityDef* CreatePropObjectDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                               const EntityDef* parent)
+{
+    PropObjectDefDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+    desc.Parse(root, elem, loader, parent);
+    return new PropObjectDef(desc);
+}
 
 // @func 0x000DD8A4 PropObjectDef::~PropObjectDef
 // @func 0x000DD9B0 PropObjectDef::~PropObjectDef (deleting)

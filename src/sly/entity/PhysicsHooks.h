@@ -84,6 +84,16 @@ struct TargetableBodySettings {
 // else fixed (quality 0). Collision layer: the template's property
 // 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
 void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
+// The template body of a prop object definition (inline in 0x000C6648):
+// the named level body built from its construction info (mass 0 or less:
+// fixed on layer 2; friction replaced when not negative; `contactCallback`
+// asks for contact point callbacks), carrying its name and ten of its
+// properties; without a name a shape of kind `shapeKind` ("Box" 0x000101AB
+// from the half extents `offset`, 0x4BBADE0D a capsule) placed by a
+// translate shape, none for a zero offset. Static nav modes mark it as a
+// nav obstacle.
+void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ape::Vec3& offset, float mass,
+                              float friction, bool contactCallback, uint32_t navMode);
 // The template body of the minigame target definitions (inline in
 // 0x0017C918): a clone of the named body of the level's physics data
 // (template slot 8); mass, friction, restitution and the collision layer as
