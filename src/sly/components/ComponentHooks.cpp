@@ -173,6 +173,12 @@ void RadarRequestRefresh(entity::EntityComponent* radar)
 void RadarGuideHide(entity::Entity*) {}
 // TODO(0x0106C3B4): the HUD byte is not modelled.
 bool HudCoinCounterLocked() { return false; }
+// TODO(controller components): the radar button state is not wired.
+bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
+// TODO(profile record +0x192)
+int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
+// TODO(0x01068210): tuning variable not identified; -1 asks for the default.
+float HudTreasureTextTime() { return -1.0f; }
 // TODO(GUI type 100 +0x10C)
 void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }

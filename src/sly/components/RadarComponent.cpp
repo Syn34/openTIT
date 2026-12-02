@@ -11,11 +11,18 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudType8000.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/components/Binocucom.h"
+#include "sly/entity/Awards.h"
+#include "sly/entity/Character.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/hud/HudHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+
+#include <cstdio>
 
 namespace sly {
 namespace components {
@@ -46,6 +53,26 @@ constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;     // "CoinCounter"
 constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;  // NOTE: name unknown
 
 // Marker flag bits (GoalMarker::flags78).
+// Entity type bits: job triggers (type 0x1E) and characters (word 0 bit 3).
+constexpr uint32_t kEntityType_JobTrigger = 0x1Eu;
+constexpr uint32_t kEntityTypeBit_Character = 0x8u;
+
+// The "Compass" trophy, for activating the radar AwardNumActivate times.
+constexpr uint32_t kAward_Compass = 0x6372C8F2u;
+
+// Display option (GameSettings::flags bit 25) that shows the follow element.
+constexpr uint32_t kSettings_FollowElement = 0x02000000u;
+
+// Tint of the counter texts (0x01164CA4, transparent black).
+const uint8_t kNoTint[4] = {0, 0, 0, 0};
+
+// An element in its update (2) or idle (3) state only holds longer.
+bool IsUpdatingOrIdle(const hud::HudObject* element)
+{
+    const uint32_t state = element->animState >> 1;
+    return state == 2 || state == 3;
+}
+
 constexpr uint32_t kMarker_UsePath = 1u << 22;   // the marker asks for a nav path
 constexpr uint32_t kMarker_DefaultFlags = 0x80000000u;
 constexpr uint32_t kMarker_KeptBits = 0x001FFFFFu;
@@ -318,12 +345,198 @@ void RadarComponent::FindGoalSpline()
     }
 }
 
-// TODO(0x0029A978 RadarComponent::Update): the activation logic (radar
-// button, refresh and stop requests, the "Compass" trophy count) and the
-// coin / bottle / treasure counters it shows while active.
+// @func 0x0029A978 RadarComponent::Update
 void RadarComponent::Update(float dt)
 {
-    (void)dt;
+    if (!triggersCollected) {
+        ape::ApeTArray<entity::Entity*> found;
+        entity::CollectEntitiesOfType(kEntityType_JobTrigger, found);
+        for (entity::Entity* trigger : found)
+            jobTriggers.PushBack(trigger);
+        triggersCollected = true;
+    }
+    if (activatePending || deactivatePending) {
+        Activate(activatePending);
+        activatePending = false;
+        deactivatePending = false;
+    }
+    FindGoalSpline();
+
+    if (owner && (owner->classBits & 1u) != 0 && g_game) {
+        const int8_t slot = static_cast<int8_t>(owner->flags >> 24);
+        const uint8_t profile = g_game->Player(slot).index;
+
+        // A new press of the radar button.
+        bool pressed = false;
+        bool held = false;
+        if (RadarButtonHeld(owner, &held)) {
+            pressed = !buttonHeld && held && !blocked;
+            buttonHeld = held;
+            if (pressed) {
+                RestartGuide();
+                if (!running) {
+                    int16_t* uses = ProfileRadarActivations(profile);
+                    if (uses && *uses != -1 && ++*uses >= g_radarAwardNumActivate.Get())
+                        AwardTrophyByName(kAward_Compass);
+                }
+            }
+        }
+
+        entity::EntityComponent* gadget = entity::EntityGadget(owner);
+        const bool gadgetAway = !gadget || static_cast<BinocucomComponent*>(gadget)->IsPutAway();
+        if (!hudHidden && pressed && gadgetAway)
+            ShowCounters(profile);
+
+        UpdateActivation(pressed);
+        UpdateFollowElement(dt, slot);
+    }
+
+    if (script) {
+        if (scriptTimer > 0.0f) {
+            scriptTimer -= dt;
+            if (scriptTimer <= 0.0f) {
+                scriptTimer = 0.0f;
+                script->SetStateAndUpdate(kScriptState_Timeout);
+            }
+        }
+        const uint32_t state = ScriptStateOf(script);
+        if (lastScriptState != kScriptState_Active && state == kScriptState_Active)
+            scriptTimer = activeDuration;
+        if (lastScriptState != kScriptState_Refresh && state == kScriptState_Refresh)
+            scriptTimer = refreshDuration;
+        lastScriptState = state;
+    }
+}
+
+// The coin, clue bottle and treasure counters, shown (or held longer) when
+// the radar button is pressed.
+void RadarComponent::ShowCounters(uint8_t profile)
+{
+    char text[32];
+    if (!HudCoinCounterLocked()) {
+        if (hud::HudObject* coins = hud::Find(kHud_CoinCounter)) {
+            if (IsUpdatingOrIdle(coins)) {
+                coins->RestartHold();
+            } else {
+                std::snprintf(text, sizeof text, "%d", hud::ProfileCoinCount(profile));
+                coins->ShowText(-1.0f, text, true, false, nullptr, kNoTint);
+            }
+        }
+    }
+
+    game::JobManager* jobs = game::GetJobManager();
+    if (hud::HudObject* bottles = hud::Find(hud::g_bottleCounterName)) {
+        if (IsUpdatingOrIdle(bottles)) {
+            bottles->RestartHold();
+        } else if (jobs && (!jobs->currentJob || jobs->currentJob->numBottles != 0)) {
+            const uint32_t fields = bottles->def ? bottles->def->textFieldCount : 0;
+            if (fields < 2) {
+                std::snprintf(text, sizeof text, "%d/%d", jobs->collectedBottles, game::g_defaultBottleCount);
+                bottles->ShowText(-1.0f, text, true, false, nullptr, kNoTint);
+            } else {
+                std::snprintf(text, sizeof text, "%d", jobs->collectedBottles);
+                bottles->ShowText(-1.0f, text, true, false, nullptr, kNoTint);
+                std::snprintf(text, sizeof text, "%d", game::g_defaultBottleCount);
+                bottles->SetFieldText(text, 1);
+            }
+        }
+    }
+
+    if (hud::HudObject* treasure = hud::Find(kHud_TreasureStatus)) {
+        const char* status = treasure->FieldText(0);
+        bool fromJob = false;
+        if (jobs && jobs->instance && jobTextPending) {
+            status = jobs->TrackedGoalDescription();
+            fromJob = true;
+        }
+        jobTextPending = false;
+        if (status && status[0]) {
+            if (IsUpdatingOrIdle(treasure)) {
+                treasure->RestartHold();
+                if (fromJob)
+                    treasure->SetFieldText(status, 0);
+            } else {
+                treasure->ShowText(HudTreasureTextTime(), status, true);
+            }
+        }
+    }
+
+    if ((owner->typeBits[0] & kEntityTypeBit_Character) != 0)
+        static_cast<entity::Character*>(owner)->RefreshHudPrompts();
+}
+
+// The activation script follows the button and the refresh requests; with
+// both level options 2 and 3 the radar is always on.
+void RadarComponent::UpdateActivation(bool pressed)
+{
+    if (showGoals && showOption3) {
+        if (refreshPending) {
+            const uint32_t state = ScriptStateOf(script);
+            if (!script || state == kScriptState_Timeout || state == kScriptState_Stop)
+                Activate(true);
+            refreshPending = false;
+        }
+        running = true;
+        return;
+    }
+    if (!running) {
+        if (pressed)
+            hud::PlayHudSound(activateSound);
+        if (pressed || refreshPending) {
+            Activate(true);
+            return;
+        }
+    }
+    if (!stopping && sweep && pressed && running) {
+        // Pressing again stops it.
+        Activate(false);
+    } else if (!script) {
+        running = false;
+    } else if (script->IsFinished(false) && ScriptStateOf(script) == kScriptState_Timeout) {
+        running = false;
+    }
+    if (!running && script) {
+        script->SetRemoveWhenFinished(true);
+        script = nullptr;
+    }
+}
+
+// The follow element (compass) is shown while the display option asks for
+// it, the gadget is put away and nothing sits at the HUD anchor 3; it comes
+// back RadarDeactivateTime seconds after that anchor empties.
+void RadarComponent::UpdateFollowElement(float dt, int8_t slot)
+{
+    hud::HudType8000* follow = hud::HudType8000::FollowElement();
+    if ((g_game->settings.flags & kSettings_FollowElement) == 0) {
+        if (follow && follow->object && hud::ObjectVisible(follow->object))
+            follow->Hide8000(false, false);
+        return;
+    }
+    if (!follow)
+        return;
+    entity::Entity* character = g_game->PlayerCharacter(slot);
+    entity::EntityComponent* gadget = character ? entity::EntityGadget(character) : nullptr;
+    if (gadget && !static_cast<BinocucomComponent*>(gadget)->IsPutAway())
+        return;
+    const bool shown = follow->object && hud::ObjectVisible(follow->object);
+    if (hud::CountElementsAtAnchor(3) == 0) {
+        if (!shown) {
+            if (counterTimer > 0.0f) {
+                counterTimer -= dt;
+                if (counterTimer <= 0.0f) {
+                    counterTimer = 0.0f;
+                    follow->ShowTimed8000(-1.0f, false, nullptr);
+                }
+            } else {
+                follow->ShowTimed8000(-1.0f, false, nullptr);
+            }
+        }
+    } else {
+        if (shown)
+            follow->Hide8000(false, false);
+        counterTimer = g_radarRadarDeactivateTime;
+    }
+    follow->stateWord &= ~uint32_t(hud::HudType8000::kF_Suppressed);
 }
 
 // TODO(0x0029B5F0 RadarComponent::UpdateGuide): moves the guide along the

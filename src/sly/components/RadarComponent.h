@@ -10,8 +10,7 @@
 // goal's spline. The HUD radar (0x00382308) and the binocucom read the
 // markers through CollectMarkers.
 //
-// Not ported yet: the per-frame update (0x0029A978, HUD counters and the
-// activation logic), the guide flight (0x0029A598 / 0x0029B5F0), the path
+// Not ported yet: the guide flight (0x0029A598 / 0x0029B5F0), the path
 // building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and two
 // marker sources (0x0029E820 / 0x0029E958).
 #pragma once
@@ -58,7 +57,8 @@ public:
     explicit RadarComponent(const RadarComponentDesc* desc);
     ~RadarComponent() override;
 
-    // Slot 6: TODO(0x0029A978).
+    // Slot 6: the radar button, the HUD counters, the activation script
+    // and the follow element.
     void Update(float dt) override;
     // Slot 7: keeps the sweep geometry on the owner, rebuilds the paths for
     // the current markers and updates paths and guide.
@@ -147,7 +147,7 @@ public:
     bool hudHidden = false;        // +0x921 bit 5
     bool triggersCollected = false;// +0x921 bit 6
     bool showOption3 = false;      // +0x921 bit 7 (player option 3)
-    bool carrying = false;         // +0x922 bit 0
+    bool buttonHeld = false;       // +0x922 bit 0 the radar button is down
     bool flag922_1 = false;        // +0x922 bit 1. NOTE: set outside the ported code
     bool ignoreEntities = false;   // +0x922 bit 2 desc +0x5C
     bool flag922_3 = false;        // +0x922 bit 3. NOTE: set outside the ported code
@@ -172,6 +172,10 @@ private:
     static bool PathMatches(const RadarPath* path, const goals::GoalMarker& marker);
     // 0x0029A420: starts (`activate`) or stops the activation script.
     void Activate(bool activate);
+    // Parts of Update.
+    void ShowCounters(uint8_t profile);
+    void UpdateActivation(bool pressed);
+    void UpdateFollowElement(float dt, int8_t slot);
     // 0x0029A598 / 0x0029B5F0 / 0x0029A828: the guide flight.
     void RestartGuide();
     void UpdateGuide(float dt);

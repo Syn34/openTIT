@@ -208,6 +208,16 @@ void RadarGuideHide(entity::Entity* guide);
 // Byte 0x0106C3B4 of the HUD module: the radar leaves the coin counter
 // alone while it is set. NOTE: meaning unknown.
 bool HudCoinCounterLocked();
+// The radar button of the owner's controller (the input source depends on
+// the owner's entity type: entity +0x17C, +0x3B8, +0x190 or +0x264, flag
+// bits of its state). False when the owner has no such source.
+bool RadarButtonHeld(entity::Entity* owner, bool* held);
+// Radar activations counted for the "Compass" trophy (profile record
+// +0x192, -1 once awarded), or null.
+int16_t* ProfileRadarActivations(uint8_t profile);
+// Display time of the treasure status text (tuning float 0x01068210, name
+// unknown).
+float HudTreasureTextTime();
 // The binocucom's subtitle text object (GUI type 100): counted hold of its
 // reveal (+0x10C).
 void SubtitleTextHold(ape::ApeGuiObject* text, bool hold);
