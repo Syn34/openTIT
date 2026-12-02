@@ -737,6 +737,11 @@ public:
     // refreshed and the focus moves to the first focusable object of the
     // event object's parent (0x00472DF8).
     void OnMoviesPageEvent(const ape::GuiEvent& event);
+    // Accept on an "Extra<n>" item of the extras page: an earned extra is
+    // switched on or off (the paragliders and the two cane replacements
+    // exclude each other; the cane's damage type follows), otherwise the
+    // refusal sound plays (0x00473228).
+    void OnExtrasPageAccept(const ape::GuiEvent& event);
     // GUI events of the level statistics screen (sub state 9): "Exit" goes
     // back to the front end, "Restart" replays the level's job (or opens sub
     // state 6 without one); the show event fills the "Stats1"/"Stats2"

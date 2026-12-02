@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
 #include "sly/components/RadarComponent.h"
 
@@ -23,7 +24,7 @@ void FxManagerUpdate(float) {}
 void WaitForPhysicsStep() {}
 void ResetEntities(bool) {}
 void WorldClearLevelObjects() {}
-void ReleaseLevelArrays() {}
+void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
 void AnimStreamingShutdown() {}
 void AnimStreamerDestroy(void*) {}
 void AnimClipsShutdown() {}
