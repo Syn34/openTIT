@@ -243,7 +243,8 @@ WhackPenguinMinigame::WhackPenguinMinigame(SlyGame* gameIn, const void* configWo
                       ownerIn)
 {
     std::memcpy(&config, configWords, sizeof(config));
-    for (ape::Matrix34& transform : transforms)
+    standInStart = ape::world::kWorldIdentity;
+    for (ape::Matrix34& transform : holeTransforms)
         transform = ape::world::kWorldIdentity;
     // NOTE: the meaning of flags1C bit 14 is unknown.
     flags1C |= 0x4000u;
@@ -380,7 +381,7 @@ void PenguinPunchMinigame::Reset()
 {
     countdown = 0.25f;
     field_36 = 0;
-    field_E8 = false;
+    introDone = false;
     usesStand[2] = false;
     goalFailed = false;
     countdownDone = false;
@@ -398,14 +399,14 @@ void PenguinPunchMinigame::Reset()
     for (PenguinPunchRecord* record : penguins)
         delete record;
     penguins.Clear();
-    field_C8 = 0;
-    field_C4 = 0;
-    field_D4 = 0;
-    field_D8 = 0;
+    sent = 0;
+    hits = 0;
+    spawnTimer = 0.0f;
+    startText = nullptr;
     flags[0] = flags[1] = flags[2] = 0;
     running = true;
     lifePopup = FindLifePopup(config.lives, lifePopup);
-    field_F0 = false;
+    demoStarted = false;
 }
 
 // @func 0x00408338 PenguinPunchMinigame::Slot21
@@ -421,9 +422,9 @@ void PenguinPunchMinigame::Slot21()
     CloseCamera();
     GivePlayerBack(kPoint_PunchPlayerReturn);
     hud::ShowType4000ByName(kHud_StartText, false, true, false);
-    field_D8 = 0;
-    field_C4 = 0;
-    field_C8 = 0;
+    startText = nullptr;
+    hits = 0;
+    sent = 0;
     for (PenguinPunchRecord* record : penguins)
         delete record;
     penguins.Clear();
@@ -483,9 +484,9 @@ void WhackPenguinMinigame::Slot21()
     CloseCamera();
     GivePlayerBack(0x2CE9837Eu);
     hud::ShowType4000ByName(0xF6B16611u, false, true, false);
-    field_1D0 = 0;
-    field_1C4 = 0;
-    field_1C8 = 0;
+    startText = nullptr;
+    misses = 0;
+    sent = 0;
     for (WhackPenguinRecord* record : penguins)
         delete record;
     penguins.Clear();
@@ -621,23 +622,23 @@ void WhackPenguinMinigame::Reset()
     placePending = true;
     for (int i = 0; i < 4; ++i) {
         if (ape::world::ApeObj* point = penguin::FindPoint(config.words1to5[i]))
-            transforms[i] = point->GetLocal();
+            holeTransforms[i] = point->GetLocal();
     }
     gui = OpenHud();
-    field_1D0 = 0;
+    startText = nullptr;
     for (WhackPenguinRecord* record : penguins)
         delete record;
     penguins.Clear();
-    field_1C8 = 0;
-    field_1C4 = 0;
-    field_1CC = 0;
+    sent = 0;
+    misses = 0;
+    whacked = 0;
     flags[0] = flags[1] = flags[2] = 0;
     if (standIn)
         if (entity::Entity* part = standIn->FindDescendant(kPart_Hidden))
             part->SetVisible(true, true, true, true);
     running = true;
     lifePopup = FindLifePopup(config.lives, lifePopup);
-    field_1EC = false;
+    introDone = false;
 }
 
 } // namespace gameplay

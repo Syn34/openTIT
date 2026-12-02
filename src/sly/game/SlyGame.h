@@ -277,6 +277,11 @@ public:
     explicit SlyGame(uint8_t initialState = 0);
     ~SlyGame() override;
 
+    // Slot 2 (0x004682C8): the game starts: trophies, physics memory,
+    // settings, the GUI, the data lists (upgrades, awards, levels), audio,
+    // the first state, the start options of the command line or the
+    // tuning, and the gadget view targets.
+    void Begin() override;
     // Slot 8: the requested main state while a transition is running,
     // otherwise the current state of the layer.
     uint8_t GetState(uint32_t layer) const override;

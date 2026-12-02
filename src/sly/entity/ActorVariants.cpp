@@ -1,6 +1,7 @@
 // openTIT - Small actor classes (see ActorVariants.h).
 #include "sly/entity/ActorVariants.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include <cstring>
@@ -334,6 +335,72 @@ void SignalActor::HandleMessage(const EntityMessage& msg)
         EntitySetState(this, 0, 2);
     }
     ActorEntity::HandleMessage(msg);
+}
+
+namespace {
+constexpr uint32_t kVar_SignalProgress = 0xFF904425u;  // NOTE: name unknown
+constexpr uint32_t kVar_Signal1B0 = 0x131DCB42u;       // NOTE: name unknown
+constexpr uint32_t kState_SignalReady = 0x063BADFAu;   // NOTE: name unknown
+constexpr uint32_t kState_SignalReset = 0xE4C3BE6Cu;   // NOTE: name unknown
+constexpr uint32_t kEvent_Signalled = 0x0F;            // GameEvent init 0x004653F4
+
+ape::ApeAnimScriptVar* ClearedFloatVar(ape::ApeAnimScriptInstance* script, uint32_t name)
+{
+    ape::ApeAnimScriptVar* var = script->FindVar(name);
+    if (!var || var->GetType() != ape::AnimScriptVarType::Float)
+        return nullptr;
+    static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(0.0f);
+    return var;
+}
+} // namespace
+
+// @func 0x001B0700 SignalActor::Update
+bool SignalActor::Update(float dt)
+{
+    if (!ActorEntity::Update(dt))
+        return false;
+    if (!partBody)
+        return true;
+
+    switch (EntityGetState(this, 0)) {
+    case 0:
+        if (animScript) {
+            progressVar = ClearedFloatVar(animScript, kVar_SignalProgress);
+            field_1B0 = ClearedFloatVar(animScript, kVar_Signal1B0);
+            animScript->SetStateAndUpdate(kState_SignalReady);
+        }
+        EntitySetState(this, 0, 1);
+        break;
+    case 1: {
+        float fraction = 0.0f;
+        if (field_1C4 > 0.0f)
+            fraction = std::clamp(progress / field_1C4, 0.0f, 1.0f);
+        if (progressVar)
+            static_cast<ape::ApeAnimScriptFloatVar*>(progressVar)->SetFloat(fraction);
+        if ((signalFlags & 0x80000000u) && fraction >= 1.0f) {
+            if (animScript)
+                animScript->SetStateAndUpdate(kState_Signalled);
+            GameWorldPostEntityEvent(0, kEvent_Signalled, this);
+            progress = field_1C4;
+            EntitySetState(this, 0, 2);
+        }
+        break;
+    }
+    case 2:
+        if (field_1D0 > 0.0f) {
+            resetTimer += dt;
+            if (resetTimer >= field_1D0) {
+                resetTimer = 0.0f;
+                if (animScript)
+                    animScript->SetStateAndUpdate(kState_SignalReset);
+                EntitySetState(this, 0, 1);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    return true;
 }
 
 // -- ScriptObjectActor -------------------------------------------------------------------

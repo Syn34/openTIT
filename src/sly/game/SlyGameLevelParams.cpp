@@ -6,6 +6,7 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/Abilities.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace sly {
@@ -56,11 +57,66 @@ void ReadFlag(XmlElement* element, uint32_t name, uint32_t bit, uint32_t& flags)
     flags = value ? (flags | (1u << bit)) : (flags & ~(1u << bit));
 }
 
-// TODO(0x0047F588 ParseAnimGroup): a "Group" of a SET; until it is ported
-// every group is dropped (and with it the SETs and the animation sets).
-bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement*, LevelParams::AnimGroup&)
+// A "Group" of a SET: its animations, its points and its settings; false
+// without animations or name.
+// @func 0x0047F588 ParseAnimGroup
+bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::AnimGroup& out)
 {
-    return false;
+    constexpr uint32_t kElem_Anim = 0x9CADF872u;
+    constexpr uint32_t kElem_Point = 0xFCE1C0C4u;
+    constexpr float kDegToRad = 0.017453292f;
+    static const float kZero[3] = {0.0f, 0.0f, 0.0f};
+    static const uint32_t kPointFlags[7] = {0x8141EC8Au, 0x25320E69u, 0x98FD6F46u, 0x945416B0u,
+                                            0xF1D47360u, 0x6BDA9D05u, 0xF403C89Eu};
+    for (XmlElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        if (!child->IsValid())
+            continue;
+        if (child->GetNameHash() == kElem_Anim) {
+            uint32_t anim = 0;
+            if (child->GetHash(0x4FBC8495u, &anim, 0) == ape::xml::kQuery_Ok && anim != 0)
+                out.anims.push_back(anim);
+        } else if (child->GetNameHash() == kElem_Point) {
+            LevelParams::AnimGroupPoint point;
+            float position[3];
+            child->GetVec3(0x2B7B3EB4u, position, kZero);
+            if (position[0] == 0.0f && position[1] == 0.0f && position[2] == 0.0f)
+                continue;
+            point.position = {position[0], position[1], position[2], 0.0f};
+            float second[3];
+            child->GetVec3(0x8ACA5893u, second, kZero);
+            point.field_10 = {second[0], second[1], second[2], 0.0f};
+            child->GetHash(0x63C8D78Eu, &point.field_20, point.field_20);
+            child->GetFloat(0x7D873487u, &point.field_24, point.field_24);
+            for (int i = 0; i < 7; ++i)
+                child->GetBool(kPointFlags[i], &point.flags[i], point.flags[i]);
+            out.points.push_back(point);
+        }
+    }
+    if (out.anims.empty())
+        return false;
+    element->GetHash(0x044DDD31u, &out.name, out.name);
+    if (out.name == 0)
+        return false;
+    element->GetHash(0xB9B6CDC6u, &out.field_24, out.field_24);
+    element->GetHash(0x03F0D3FFu, &out.field_28, out.field_28);
+    // The rotation is given as angles in degrees about x, y and z.
+    float angles[3];
+    if (element->GetVec3(0x898B7952u, angles, kZero) == ape::xml::kQuery_Ok) {
+        for (float& angle : angles)
+            angle *= kDegToRad;
+    }
+    const float cx = std::cos(angles[0] * 0.5f), sx = std::sin(angles[0] * 0.5f);
+    const float cy = std::cos(angles[1] * 0.5f), sy = std::sin(angles[1] * 0.5f);
+    const float cz = std::cos(angles[2] * 0.5f), sz = std::sin(angles[2] * 0.5f);
+    out.rotation.x = sy * sz * cx + cy * cz * sx;
+    out.rotation.y = cz * sy * cx + cy * sz * sx;
+    out.rotation.z = cy * sz * cx - cz * sy * sx;
+    out.rotation.w = cy * cz * cx - sy * sz * sx;
+    element->GetFloat(0xB2DC7023u, &out.field_2C, out.field_2C);
+    element->GetFloat(0x4E047B49u, &out.field_30, out.field_30);
+    element->GetInt(0x27E760D8u, &out.field_34, out.field_34);
+    element->GetFloat(0x92E0B5E6u, &out.field_38, out.field_38);
+    return true;
 }
 
 void ReadView(XmlElement* element, LevelParams::StationView& view)

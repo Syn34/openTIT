@@ -470,3 +470,104 @@ bool PlayerPlayingScript()
 }
 
 } // namespace sly
+
+#include "ape/level/ApeLevelDef.h"
+#include "ape/input/ApeInputDevice.h"
+#include "sly/entity/Awards.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/game/HavokMemory.h"
+#include "sly/game/Upgrades.h"
+#include "sly/game/Wind.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/save/GameSettings.h"
+#include "sly/trophy/TrophyManager.h"
+#include "sly/tuning/GameTuning.h"
+#include "sly/SlyApp.h"
+#include "ape/core/ApeString.h"
+
+namespace sly {
+
+namespace {
+// The game's trophy set.
+constexpr const char* kTrophyCommId = "NPWR03581";
+// Output channels of the audio device when the game started (0x00F66844).
+int g_startOutputChannels = 0;
+} // namespace
+
+// TODO(0x00467E68 SlyGame::CheckPreorderUnlock): the pre-order DLC check
+// (the key file "/Preorder/UnlockKey.txt.edat" read through the console's
+// DRM layer, flag 0x010BB849). Not ported; no pre-order content.
+void CheckPreorderUnlock() {}
+
+// TODO(0x00467050 SlyGame::CreateGadgetViews): the gadget view textures
+// (512, two 256 halves, 128 from one 512x512 colour/depth pair) and their
+// targets "Binoc_Left", "Binoc_Right" and "WindowSilhouette" (draw callback
+// 0x0049B008). Not ported.
+void CreateGadgetViews(SlyGame&) {}
+
+// @func 0x004682C8 SlyGame::Begin
+void SlyGame::Begin()
+{
+    CheckPreorderUnlock();
+    // NOTE: the console hands the trophy set its signature (0x00AE6B4C) and
+    // the save space query (0x0049AF80) as the callback; the PC build has no
+    // trophy service.
+    new TrophyManager(kTrophyCommId, nullptr, nullptr, 0x80, false);
+    HavokMemory::Init();
+    settings.Reset();
+    for (uint32_t i = 0; i < kLocalPlayerCount; ++i) {
+        const ape::input::ApePadDevice* pad = GetAppRuntime().players[i].pad;
+        if (pad && (pad->GetFlags() & ape::input::kDeviceFlag_Connected))
+            audio::SetPadAudioOutput(1u << i, true);
+    }
+    // The game's GUI pad filter is installed by LoadGui as well (the console
+    // sets it here first). NOTE: the console also installs the game's GUI object factories
+    // (0x0048CCC8 / 0x0048CD50, element 0xBDDD8ECD and clones of type 100)
+    // here; they build objects of a class that is not ported.
+    LoadGui(-1, false);
+    g_fadeObject = ape::FindGuiObject("Common.Fade", nullptr);
+    if (g_fadeObject)
+        g_fadeObject->SetVisible(false);
+    SaveSystemInit();
+    LoadUpgrades("Scripts/Upgrades.xml");
+    LoadAwards("Scripts/Awards.xml");
+    ape::LoadLevelList("Scripts/Sly4Levels.xml");
+    // Every level but the development ones has its level data read now.
+    const uint32_t levels = ape::GetLevelDefCount();
+    for (uint32_t i = 0; i < levels; ++i) {
+        ape::ApeLevelDef* level = ape::GetLevelDefByIndex(i);
+        if (level && ape::StrNCaseCompare(level->path, "Dev/", 4) != 0)
+            level->LoadLevelData();
+    }
+    audio::StartAudioSystem();
+    audio::SetPauseAll(true);
+    g_startOutputChannels = audio::OutputChannelCount();
+    ResetWindGlobals();
+    gameplay::StateMachine::Begin();
+
+    // Where the game starts: an episode, a job or a level named on the
+    // command line, else in the tuning.
+    const SlyApp& app = g_app;
+    const uint32_t level = app.levelNameHash ? app.levelNameHash : ape::HashNameNoCase(g_gameLevelName.Get());
+    const uint32_t episode = app.episodeNameHash;
+    const uint32_t job = app.jobNameHash ? app.jobNameHash : g_gameJobName.Get();
+    const uint32_t goal = app.tagListHash ? app.tagListHash : ape::HashNameListSum(g_gameJobGoalName.Get());
+    const bool toHideout = app.optH || g_gameStartJobInHideout.Get();
+    const bool toHub = app.optB || g_gameStartJobInHub.Get();
+    game::JobManager* jobs = game::GetJobManager();
+    if (episode != 0) {
+        if (jobs)
+            jobs->StartEpisodeById(episode);
+    } else if (job != 0) {
+        if (jobs)
+            jobs->StartJobFromHubByName(job, goal, toHub, toHideout, false, false, false);
+    } else if (level != 0) {
+        if (g_gameType.Get() >= 0)
+            flags1C = uint8_t((flags1C & 0x3F) | (g_gameType.Get() << 6));
+        RequestLevel(level, false);
+    }
+    CreateGadgetViews(*this);
+}
+
+} // namespace sly

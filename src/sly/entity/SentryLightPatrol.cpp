@@ -70,7 +70,7 @@ bool SoundActorB174C0::AdvancePatrol(bool noWait)
             wait = waitOverrideBackward > 0.0f ? waitOverrideBackward : current.waitBackward;
         patrolWait = wait;
         if (wait > 0.0f)
-            waitParam = current.param;
+            splineParam = current.param;
     }
 
     const uint32_t count = patrol.Count();
@@ -85,7 +85,7 @@ bool SoundActorB174C0::AdvancePatrol(bool noWait)
                 // Loops: jumps to the other end.
                 next = reverse ? count - 1 : 0;
                 stoppedAtEnd = true;
-                waitParam = patrol[next].param;
+                splineParam = patrol[next].param;
                 step = false;
             }
         }

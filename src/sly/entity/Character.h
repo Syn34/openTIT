@@ -212,6 +212,22 @@ public:
     // (ground, water, wall). NOTE: names from the values returned.
     ape::Vec3 GetUpVector() override;
     ape::Vec3 GetSideVector() override;
+    // Slot 21: the physics component follows, placed at the side vector's
+    // offset from the new transform; the AI controller is told too.
+    void SetTransform(const ape::Matrix34& m) override;
+    // Slot 71: the entity held in layer 1 state 6 (a player) aims for the
+    // character; else the definition's aim offset, or one from the physics
+    // component, from the transform.
+    ape::Vec3 GetAimPoint() override;
+    // Slot 39: the camera point of the character (side vector, the up
+    // vector's height and Entity.Character.CamPosOffset) in the locator's
+    // frame, or the character's; layer 0 state 2 with layer 1 state 3 keeps
+    // the height in its state data.
+    ape::Vec3 GetLocatorPosition(const ape::Matrix34* locator) override;
+    // Slot 43: in layer 1 state 4, message 0x130E3F81 takes the character
+    // held in the state data (+0x60) as a child, unless it is heavy; its AI
+    // is switched on and its body put back into the world.
+    void HandleMessage(const EntityMessage& msg) override;
     uint32_t InteractionOffer(int kind, Entity* other) override;   // slot 74
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;        // slot 76
 
@@ -485,6 +501,9 @@ public:
     uint32_t skinModels[5] = {};
     bool forwardRootMotion = false; // 0x580 bit 0 (animation controller flag 0x200). NOTE: name guessed
     bool allowPlayerInteraction = false;   // 0x59C interaction kind 3 allowed
+    // 0x5A0 local aim point (x at the float maximum: none). NOTE: what fills
+    // it is not identified.
+    ape::Vec3 aimOffset{3.4028235e38f, 0.0f, 0.0f, 0.0f};
     uint32_t aimArcName = 0;        // 0x5B0 aim UI object names
     uint32_t aimEndName = 0;        // 0x5B4
     char* playerName = nullptr;     // 0x588 owned ("playerName")

@@ -17,6 +17,8 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/levels/ai/AICharacter.h"
+#include <cstring>
 #include "sly/objects/CharacterMoveTuning.h"
 
 #include <algorithm>
@@ -1105,6 +1107,114 @@ ape::Vec3 Character::GetSideVector()
 {
     EntityComponent* physics = GetComponent00();
     return physics ? PhysicsCompSideVector(physics) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
+}
+
+namespace {
+ape::Vec3 LocalToWorld(const ape::Matrix34& m, float x, float y, float z)
+{
+    return { m.translation.x + m.xAxis.x * x + m.yAxis.x * y + m.zAxis.x * z,
+             m.translation.y + m.xAxis.y * x + m.yAxis.y * y + m.zAxis.y * z,
+             m.translation.z + m.xAxis.z * x + m.yAxis.z * y + m.zAxis.z * z, 0.0f };
+}
+} // namespace
+
+// @func 0x00127ED8 Character::SetTransform
+void Character::SetTransform(const ape::Matrix34& m)
+{
+    if (ape::Matrix34Equal(1e-05f, m, transform))
+        return;
+    transform.xAxis = { m.xAxis.x, m.xAxis.y, m.xAxis.z, transform.xAxis.pad };
+    transform.yAxis = { m.yAxis.x, m.yAxis.y, m.yAxis.z, transform.yAxis.pad };
+    transform.zAxis = { m.zAxis.x, m.zAxis.y, m.zAxis.z, transform.zAxis.pad };
+    transform.translation = { m.translation.x, m.translation.y, m.translation.z, transform.translation.pad };
+    if (EntityComponent* physics = GetComponent00()) {
+        const ape::Vec3 offset = PhysicsCompSideVector(physics);
+        ape::Matrix34 placed = m;
+        const ape::Vec3 at = LocalToWorld(m, offset.x, offset.y, offset.z);
+        placed.translation = { at.x, at.y, at.z, m.translation.pad };
+        PhysicsCompSetTransform(physics, placed);
+    }
+    if (listener)
+        ListenerSetTransform(listener, m);
+}
+
+// @func 0x001277F8 Character::GetAimPoint
+ape::Vec3 Character::GetAimPoint()
+{
+    if (EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 6) {
+        if (const uint8_t* data = EntityStateData(this, 0)) {
+            Entity* holder = *reinterpret_cast<Entity* const*>(data);
+            if (holder && (holder->typeBits[0] & 0x1))
+                return holder->GetAimPoint();
+        }
+    }
+    float x = 0.0f, y = 1.0f, z = 0.0f;
+    const auto* d = static_cast<const CharacterDef*>(def);
+    if (d && d->aimOffset.x != 3.4028235e38f) {
+        x = d->aimOffset.x;
+        y = d->aimOffset.y;
+        z = d->aimOffset.z;
+    } else {
+        x = 0.0f;
+        z = 0.0f;
+        if (EntityComponent* physics = GetComponent00()) {
+            const ape::Vec3 side = PhysicsCompSideVector(physics);
+            const ape::Vec3 up = PhysicsCompUpVector(physics);
+            x = side.x;
+            y = up.y * 1.25f + side.y;
+            z = side.z;
+        }
+    }
+    return LocalToWorld(transform, x, y, z);
+}
+
+// @func 0x00128230 Character::GetLocatorPosition
+ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
+{
+    EntityComponent* physics = GetComponent00();
+    if (!physics)
+        return locator ? locator->translation : transform.translation;
+    const ape::Vec3 side = PhysicsCompSideVector(physics);
+    const ape::Vec3 up = PhysicsCompUpVector(physics);
+    const float* offset = objects::g_characterCamPosOffset.Get();
+    ape::Vec3 at = LocalToWorld(locator ? *locator : transform, side.x + offset[0], side.y + up.y + offset[1],
+                                side.z + offset[2]);
+    if (EntityGetState(this, 0) == 2 && EntityGetState(this, 1) == 3) {
+        // NOTE: the console reads the state block's base (+0x14) directly.
+        if (const uint8_t* data = EntityStateData(this, 0))
+            std::memcpy(&at.y, data + 0x48, sizeof(float));
+    }
+    return at;
+}
+
+namespace {
+constexpr uint32_t kMsg_TakeHeld = 0x130E3F81u;          // NOTE: name unknown
+constexpr uint32_t kPart_HeldParent = 0x03D69F9Cu;       // NOTE: name unknown
+constexpr uint32_t kPart_HeldChild = 0x9713A378u;        // NOTE: name unknown
+} // namespace
+
+// @func 0x001289B4 Character::HandleMessage
+void Character::HandleMessage(const EntityMessage& msg)
+{
+    if (msg.id == kMsg_TakeHeld && EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 4) {
+        const uint8_t* data = EntityStateData(this, 0);
+        Entity* held = data ? *reinterpret_cast<Entity* const*>(data + 0x60) : nullptr;
+        // NOTE: the console calls the listener without checking it.
+        if (held && (held->typeBits[0] & 0x10) && held->listener && !ListenerIsHeavy(held->listener)) {
+            levels::ai::SignalAIControllerOn(held);
+            if (EntityComponent* physics = held->GetComponent00())
+                PhysicsCompSetDisabled(physics, false);
+            EntityChildLink link;
+            link.child = held;
+            link.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+            link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};   // identity (0x01164C90)
+            link.partName = kPart_HeldParent;
+            link.childPartName = kPart_HeldChild;
+            link.flags = kChild_ForwardAnim | kChild_KeepScale;
+            EntityAttachChild(this, link);
+        }
+    }
+    ScriptedEntity::HandleMessage(msg);
 }
 
 // -- interaction ----------------------------------------------------------------------------------

@@ -626,6 +626,8 @@ public:
 
     bool Release(bool kill) override;                 // slot 10 (0x001AE6AC)
     void OnSuspend() override;                        // slot 60 (0x001AE768)
+    // Slot 61: the current slot's sound starts again at the actor.
+    void OnResume() override;
     // Runs the slot timer of the current state until one keeps waiting
     // (slot 4, 0x001AEA50).
     bool Update(float dt) override;
@@ -699,10 +701,18 @@ public:
     // out). NOTE: name from the flag it pairs with; the lit flag itself is
     // not changed here.
     void SetLight(bool on);
+    // Slot 4: resolves the definition's light names once (lightFlags bit 6)
+    // and then runs UpdateTouch.
+    bool Update(float dt) override;
+    // A player character rails along one of the light splines or stands on
+    // (or rides) one of the light bodies: lights up and hands the player's
+    // object to the script. Unlights through slot 1 once nobody touches it,
+    // unless it was held for longer than field_258.
+    void UpdateTouch(float dt);
 
     ape::ApeTArray<ape::world::ApeObj*> lightObjects{4, nullptr, true};   // 0x22C
     ape::ApeTArray<void*> lightBodies{4, nullptr, true};   // 0x240 Havok rigid bodies
-    uint32_t field_254 = 0;                   // 0x254
+    float touchTime = 0.0f;                   // 0x254 time touched since lit
     float field_258 = 0.0f;                   // 0x258 placement value (attribute 0x2DF33CE3)
     // Bit 7 lit, bit 6 the definition names light objects, bit 5 held.
     uint8_t lightFlags = 0;                   // 0x25C
@@ -1060,6 +1070,10 @@ public:
     // The weapon aims at it and the wanted aim points at its aim point (or
     // along the weapon's launch direction) (0x001CDB20).
     void ChooseTarget();
+    // Slot 71: where shots leave from: the aim bone, the aim object, or the
+    // definition's aim offset on the first part's body (its centre of mass
+    // added) or on the turret (0x001CE92C).
+    ape::Vec3 GetAimPoint() override;
     // Slot 5: follows the ranges, picks a target, turns the current aim
     // towards the wanted aim (at SoundActorB17270Def::field_1D4 radians a
     // second, snapping once it would pass it), runs the turning/firing
@@ -1130,7 +1144,30 @@ public:
 // +0xC4). NOTE: identified from the sentry light hooks of the level scripts.
 class SoundActorB174C0 : public SoundActor {
 public:
+    // The patrol stops and settings of the description, the light and gun
+    // components, the aim and second parts (bones or objects of the
+    // definition's two names) and their frames, then Reset (0x001D1170).
+    explicit SoundActorB174C0(const struct SoundActorB174C0InstanceDesc& desc);
     ~SoundActorB174C0() override;
+    // Slot 4: the activation trigger switches the light on and off; while on,
+    // the light moves along its spline between the patrol stops (pausing
+    // at them) and its parts follow (0x001D2370).
+    bool Update(float dt) override;
+    // Slot 5: the alert: a visible, undisguised player 0 in the light's cone
+    // is locked on and followed (at most Entity.SentryLight.AlertFollowDistMax
+    // from where it was spotted, at AlertOnTgtSpeed) with the gun firing;
+    // losing it eases the aim back (AlertCooldownTgtSpeed) (0x001D2728).
+    bool PostUpdate(float dt) override;
+    // Back to the start: the home aim frame, the start stop of the patrol
+    // (reached at once), no alert (0x001D0F68).
+    void Reset();
+    // Switches the light on or off (state scripts 0xA6CB0022 / 0xF6239C09;
+    // switching off drops the alert); the light component (or the whole
+    // actor, with lightFlags bit 29) shows it (0x001D218C).
+    void SetOn(bool on);
+    // Follows another spline with the same number of points (restarting);
+    // null only forgets the spline (0x001D3968).
+    void SetSpline(ape::world::ApeSplineInstance* newSpline);
     // The class carries its own copy of SoundActor::Release (0x001D20D0).
     bool Release(bool kill) override;
     // Turns the patrol around: bits 30 and 31 both become the inverse of bit 31.
@@ -1186,7 +1223,10 @@ public:
                     const ape::Matrix34& world) const;
 
     ape::ApeTArray<PatrolPoint> patrol{16, nullptr, true};   // 0x22C
+    ape::Matrix34 homeFrame{};                // 0x240 aim frame at construction
     ape::Matrix34 aimFrame{};                 // 0x280
+    ape::world::ApeSplineInstance* spline = nullptr;   // 0x2C0 patrol spline
+    Entity* activationTrigger = nullptr;      // 0x2C4 trigger whose occupancy switches the light
     ape::Matrix34 linkOffset{};               // 0x2D0 frame of the second part (LinkedFrame)
     ape::world::ApeObj* linkObject = nullptr; // 0x310 placed object of the second part
     ape::world::ApeSkeletonBone* linkParentBone = nullptr;   // 0x314
@@ -1194,18 +1234,31 @@ public:
     ape::world::ApeObj* aimObject = nullptr;  // 0x31C placed object that aims
     ape::world::ApeSkeletonBone* aimParentBone = nullptr;    // 0x320
     ape::world::ApeSkeletonBone* aimBone = nullptr;          // 0x324 bone that aims
+    EntityComponent* light = nullptr;         // 0x330 light component (type 0x14)
+    EntityComponent* gun = nullptr;           // 0x334 weapon component
+    ape::Vec3 alertOrigin{};                  // 0x340 aim point when the alert started
     ape::Vec3 aimTarget{};                    // 0x390 point the light looks at
     ape::Vec3 lockedTarget{};                 // 0x350 aimed at instead while targetLocked
-    uint32_t targetLocked = 0;                // 0x374
+    ape::Vec3 alertGoal{};                    // 0x360 where the locked aim heads
+    Entity* alertTarget = nullptr;            // 0x370 the player locked on
+    // 0x374 alert state: 0 watching, 1 following the target, 2 easing back.
+    uint32_t targetLocked = 0;
+    float speed = 0.0f;                       // 0x378 signed speed along the spline this frame
     uint32_t patrolIndex = 0;                 // 0x37C current stop
     float patrolWait = 0.0f;                  // 0x380 pause at the stop
-    float waitParam = 0.0f;                   // 0x384 parameter where the pause happens
+    float splineParam = 0.0f;                 // 0x384 current parameter along the spline
     float targetParam = 0.0f;                 // 0x388 parameter heading for
+    ape::Vec3 tangent{0.0f, 0.0f, 1.0f, 0.0f};   // 0x3A0 spline direction at aimTarget
     float patrolDirection = 1.0f;             // 0x3B0 +1/-1 along the spline, 0 when staying
+    float speedOverrideForward = 0.0f;        // 0x3B4 used instead of the stop's when positive
+    float speedOverrideBackward = 0.0f;       // 0x3B8
     float waitOverrideForward = 0.0f;         // 0x3BC used instead of the stop's when positive
     float waitOverrideBackward = 0.0f;        // 0x3C0
     int32_t patrolMode = 0;                   // 0x3C4 0 bounce at the ends, 1 stop there
-    // Bit 26 locked, bit 27 on, bit 29 NOTE: unknown, bits 30-31 patrol direction.
+    int32_t startStop = 0;                    // 0x3C8 patrol stop the light starts at
+    // Bit 25 set up, bit 26 locked, bit 27 on, bit 28 the activation trigger
+    // is occupied, bit 29 the whole actor hides when off, bits 30-31 patrol
+    // direction (bit 31 the start direction).
     uint32_t lightFlags = 0;                  // 0x3CC
 };
 

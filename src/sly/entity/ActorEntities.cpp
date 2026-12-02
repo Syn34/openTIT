@@ -19,6 +19,7 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeInstances.h"
 #include "sly/camera/CameraHooks.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/camera/CameraModes.h"
@@ -29,6 +30,8 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GameMath.h"
+#include "sly/levels/ai/AIHooks.h"
 
 #include <cstring>
 
@@ -245,6 +248,25 @@ void SoundActor::OnSuspend()
     }
 }
 
+// @func 0x001AE7F0 SoundActor::OnResume
+void SoundActor::OnResume()
+{
+    ScriptedEntity::OnResume();
+    const auto* d = static_cast<const SoundActorDef*>(def);
+    if (!d || currentSlot == -1)
+        return;
+    SoundSlot& slot = sounds[currentSlot];
+    audio::StopVoice(slot.voice, true);
+    if (d->slotSounds[currentSlot].name == 0)
+        return;
+    const ape::Vec3& o = d->soundOffset;
+    const ape::Matrix34& m = transform;
+    const ape::Vec3 at{m.translation.x + m.xAxis.x * o.x + m.yAxis.x * o.y + m.zAxis.x * o.z,
+                       m.translation.y + m.xAxis.y * o.x + m.yAxis.y * o.y + m.zAxis.y * o.z,
+                       m.translation.z + m.xAxis.z * o.x + m.yAxis.z * o.y + m.zAxis.z * o.z, 0.0f};
+    slot.voice = PlayEntitySound(slot.sound, &at, nullptr);
+}
+
 // @func 0x001AED20 SoundActor::PlaySlot
 void SoundActor::PlaySlot(int index, bool force)
 {
@@ -457,6 +479,98 @@ void SoundActorB16B48::SetLight(bool on)
     for (size_t i = 0; i < lightObjects.Count(); ++i) {
         if (lightObjects[i])
             lightObjects[i]->SetVisible(on, true);
+    }
+}
+
+namespace {
+constexpr uint32_t kVar_LightToucher = 0x8CD18EE1u;   // NOTE: name unknown
+
+ape::world::ApeObj* FindLightObject(ActorEntity& actor, uint32_t name)
+{
+    if (actor.animScript) {
+        if (void* spline = ScriptVarSplineInstance(actor.animScript, name))
+            return static_cast<ape::world::ApeObj*>(spline);
+    }
+    if (ape::world::ApeSplineInstance* found = FindSplineInHierarchy(actor.object, name))
+        return found;
+    return levels::ai::FindLevelSplineInstance(name);
+}
+
+template <typename T>
+bool Contains(const ape::ApeTArray<T>& list, const void* item)
+{
+    for (size_t i = 0; i < list.Count(); ++i) {
+        if (list[i] == item)
+            return true;
+    }
+    return false;
+}
+} // namespace
+
+// @func 0x001C3CB8 SoundActorB16B48::Update
+bool SoundActorB16B48::Update(float dt)
+{
+    if (!SoundActor::Update(dt))
+        return false;
+    if (lightFlags & 0x40) {
+        const auto* d = static_cast<const SoundActorB16B48Def*>(def);
+        for (uint32_t name : d->lightNames) {
+            // NOTE: names that resolve to nothing are left out of the list.
+            if (ape::world::ApeObj* light = FindLightObject(*this, name))
+                lightObjects.PushBack(light);
+        }
+        lightFlags &= ~0x40;
+    }
+    UpdateTouch(dt);
+    return true;
+}
+
+// @func 0x001C37C8 SoundActorB16B48::UpdateTouch
+void SoundActorB16B48::UpdateTouch(float dt)
+{
+    if (!def)
+        return;
+    lightFlags &= ~0x20;
+    Entity* toucher = nullptr;
+    for (int i = 0; i < PlayerCount() && !(lightFlags & 0x20); ++i) {
+        Entity* player = PlayerEntity(i);
+        if (!player || !player->IsAlive() || !(player->typeBits[0] & 0x8))
+            continue;
+        toucher = player;
+        if (lightBodies.Count() != 0) {
+            const bool riding = EntityGetState(player, 0) == 6 && EntityGetState(player, 1) == 1;
+            if (void* body = riding ? CharacterRiddenBody(player) : CharacterSupportBody(player)) {
+                if (Contains(lightBodies, body))
+                    lightFlags |= 0x20;
+            }
+        }
+        if (!(lightFlags & 0x20) && lightObjects.Count() != 0 && EntityGetState(player, 0) == 3) {
+            uint32_t kind = 0;
+            auto* spline = static_cast<Character*>(player)->AttachedSpline(nullptr, nullptr, &kind);
+            if (spline && kind >= 2 && kind <= 15 && Contains(lightObjects, spline))
+                lightFlags |= 0x20;
+        }
+    }
+
+    if (lightFlags & 0x20) {
+        if (lightFlags & 0x80) {
+            touchTime += dt;
+            return;
+        }
+        lightFlags |= 0x80;
+        touchTime = 0.0f;
+        EntitySetStateTime(this, 0, 0.0f);
+        if (ape::ApeAnimScriptVar* var = animScript ? animScript->FindVar(kVar_LightToucher) : nullptr) {
+            if (var->GetType() == ape::AnimScriptVarType::Object)
+                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetObject(EntityWorldObjectRef(toucher));
+        }
+        return;
+    }
+    // NOTE: the console unlights only when the touch was no longer than
+    // field_258; a longer one leaves the light on.
+    if ((lightFlags & 0x80) && field_258 > 0.0f && touchTime <= field_258) {
+        PlaySlot(1, true);
+        lightFlags &= ~0x80;
     }
 }
 

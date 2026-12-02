@@ -63,6 +63,20 @@ public:
     virtual int SubVoiceStreams(uint32_t subVoice) { (void)subVoice; return 0; }
     // Length of a library voice's sound in seconds.
     virtual float SubVoiceDuration(uint32_t subVoice) { (void)subVoice; return 0.0f; }
+    // Position (seconds into the current pass) and completed loops of a
+    // streamed library voice; false when the voice is not a stream.
+    virtual bool SubVoiceStreamPosition(uint32_t subVoice, float* seconds)
+    {
+        (void)subVoice;
+        (void)seconds;
+        return false;
+    }
+    virtual bool SubVoiceStreamLoops(uint32_t subVoice, int32_t* loops)
+    {
+        (void)subVoice;
+        (void)loops;
+        return false;
+    }
     // Starts sound 'soundIndex' of a loaded library bank; returns the voice
     // handle, 0 when nothing could be played.
     virtual SoundHandle PlaySound(uint32_t bank, int soundIndex, const LibraryVoiceParams& params)
@@ -395,6 +409,14 @@ void SetGlobalRegister(int reg, int8_t value);
 bool SetVoicePosition(VoiceId id, const float position[3], float volume, int32_t spread);
 // Highest output level of the library voices of a sound (0 if none).
 float VoiceLevel(VoiceId id);
+// Playback position of a streamed sound in seconds and the loops it has
+// completed, from its first library voice that streams (0 if none).
+float VoiceStreamPosition(VoiceId id);
+// Hooks compiled out of the shipped game: a pad's speaker output (`padMask`
+// one bit per pad) switched on or off at start-up, and the level left.
+void SetPadAudioOutput(uint32_t padMask, bool enable);
+void OnLevelAudioLeft();
+int32_t VoiceStreamLoops(VoiceId id);
 
 // Something of the category is playing (dialog covers two voice groups).
 bool IsCategoryPlaying(SoundCategory category);

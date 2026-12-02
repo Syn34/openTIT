@@ -248,6 +248,7 @@ struct EntityChildLink {
     ape::Vec3 offset;                    // 0x80 attach offset
     ape::Vec4 rotation;                  // 0x90 attach rotation (quaternion)
     uint32_t partName = 0;               // 0xA0 attach part / slot name hash
+    uint32_t childPartName = 0;          // 0xA8 NOTE: assumed to be the part on the child
     uint32_t flags = 0;                  // 0xB0 EntityChildFlags
     Entity* child = nullptr;             // 0xC0
     EntityLocator* parentLocator = nullptr;   // 0xC4 locator on the parent, or null

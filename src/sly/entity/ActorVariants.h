@@ -129,13 +129,18 @@ public:
     // that part's +0x68 value, the placement values (0x001AF6A0).
     explicit SignalActor(const objects::SignalActorInstanceDesc& desc);
 
+    bool Update(float dt) override;                          // slot 4
+
     void* partBody = nullptr;            // 0x1A8
-    uint32_t field_1AC = 0, field_1B0 = 0, field_1B4 = 0, field_1B8 = 0;
+    // 0x1AC/0x1B0 the script's float variables, looked up on the first update.
+    ape::ApeAnimScriptVar* progressVar = nullptr;   // 0x1AC
+    ape::ApeAnimScriptVar* field_1B0 = nullptr;     // 0x1B0 NOTE: only cleared here
+    uint32_t field_1B4 = 0, field_1B8 = 0;
     float field_1BC = 3.4028235e38f;     // 0x1BC the part's field_60[2]
-    uint32_t field_1C0 = 0;              // 0x1C0
+    float progress = 0.0f;               // 0x1C0 NOTE: compared against field_1C4
     float field_1C4 = 0.0f;              // 0x1C4 placement field_F0[0] (radians)
     float field_1C8 = 0.0f;              // 0x1C8 placement field_F0[1] (radians)
-    uint32_t field_1CC = 0;              // 0x1CC
+    float resetTimer = 0.0f;             // 0x1CC counts up to field_1D0
     float field_1D0 = 0.0f;              // 0x1D0 placement field_F0[2]; cleared by the signal
     uint32_t signalFlags = 0;            // 0x1D4 bits 30/31 from the placement
 };
