@@ -233,5 +233,19 @@ void QueueObjectFlash(ape::world::ApeObj* object, const uint8_t color[4], bool a
     (void)object; (void)color; (void)additive;
 }
 
+// TODO(0x00557CFC CreateTagData)
+ape::world::ApeTagData* CreateTagData(uint32_t id, uint32_t type, uint32_t count, const TagParam* params)
+{
+    (void)id; (void)type; (void)count; (void)params;
+    return nullptr;
+}
+
+// TODO(0x004A22D8 CreateSplineInstance)
+ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::world::ApeTagData* tags)
+{
+    (void)def; (void)tags;
+    return nullptr;
+}
+
 } // namespace entity
 } // namespace sly
