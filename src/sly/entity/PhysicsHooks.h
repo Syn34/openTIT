@@ -57,6 +57,19 @@ void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, f
 // otherwise they are made fixed (collidable quality byte +0x2A cleared);
 // collision filter word 9. Null when the level has no such body.
 void* AlterEgoDefCreateBody(const char* bodyName, float mass);
+// The template body of the minigame target definitions (inline in
+// 0x0017C918): a clone of the named body of the level's physics data
+// (template slot 8); mass, friction, restitution and the collision layer as
+// in RigidPropDefCreateBody, without the speed limits. Null when the level
+// has no such body.
+void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, float restitution);
+// Template body of the Bentley alter ego definition (inline in its
+// constructor 0x0016A448): a copy of the level body `bodyName` (with the
+// low bit of its name pointer cleared), mass 100, box-inertia dynamic motion
+// (Havok motion type 3), quality type 8, filter info 8; friction and
+// restitution replace the template's when not negative. Null when the level
+// has no such body.
+void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution);
 // hkpRigidBody::setMass (0x0091D618).
 void RigidBodySetMass(void* body, float mass);
 // Quality type byte of the body's collidable (+0x24 +0x06).
