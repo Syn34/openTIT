@@ -30,6 +30,9 @@ ApeTArray<ApeObj*>& GetDynamicObjectList()
 
 // --- matrix helpers ------------------------------------------------------------
 
+// Out-of-line copies of the header helper in two modules:
+// @func 0x00761308 Matrix34Mul (copy, components)
+// @func 0x0079DE98 Matrix34Mul (copy, draw lists)
 void Matrix34Mul(Matrix34& out, const Matrix34& a, const Matrix34& b)
 {
     auto row = [&b](const Vec3& r) {
