@@ -11,6 +11,12 @@
 #include "sly/components/ComponentTuning.h"
 
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeInstances.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/SlyGame.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -109,7 +115,81 @@ ControlExtComponent::~ControlExtComponent() = default;
 // Nothing to bind: the controller is fed from outside.
 void ControlExtComponent::OnOwnerSpawned(entity::Entity* newOwner) { (void)newOwner; }
 
-void ControlExtComponent::Update(float dt) { (void)dt; }
+// @func 0x00283888 ControlExtComponent::Update
+void ControlExtComponent::Update(float dt)
+{
+    constexpr uint32_t kComp_ControlExt = 0x23;
+    constexpr float kPathBlend = 0.1f;          // share of the neighbours' mean path time per update
+    constexpr float kNeighbourMinOffset = 0.01f;
+    // NOTE: the owner is taken to be a scripted entity (slot 80, IsDead).
+    if (!owner || static_cast<entity::ScriptedEntity*>(owner)->IsDead())
+        return;
+    const ape::Vec3 position = owner->transform.translation;
+    const auto scaled = [](const ape::Vec3& v, float s) { return ape::Vec3{v.x * s, v.y * s, v.z * s, 0.0f}; };
+
+    // The player pulls within field_90, harder the closer.
+    ape::Vec3 playerPull{};
+    float playerWeight = 0.0f;
+    if (entity::Entity* player = g_game ? g_game->players[0].character : nullptr) {
+        const ape::Vec3& p = player->transform.translation;
+        const float dx = p.x - position.x, dy = p.y - position.y, dz = p.z - position.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance < field_90) {
+            playerWeight = field_94 * ((field_90 - distance) / field_90);
+            playerPull = scaled(p, playerWeight);
+        }
+    }
+
+    // The path time: without neighbours it runs forward (to 1), with only
+    // the first one it runs back (to 0); with both it eases towards their mean.
+    if (!neighbourB && neighbourA) {
+        pathTime = std::max(pathTime - dt, 0.0f);
+    } else if (!neighbourA && !neighbourB) {
+        pathTime = std::min(pathTime + dt, 1.0f);
+    } else if (neighbourA && neighbourB) {
+        auto* a = static_cast<ControlExtComponent*>(neighbourA->GetComponent(kComp_ControlExt));
+        auto* b = static_cast<ControlExtComponent*>(neighbourB->GetComponent(kComp_ControlExt));
+        pathTime = pathTime * (1.0f - kPathBlend) + (a->pathTime + b->pathTime) * 0.5f * kPathBlend;
+    }
+
+    ape::Vec3 pathPull{};
+    float pathWeight = 0.0f;
+    if (path) {
+        pathWeight = field_A0;
+        ape::Vec3 point{};
+        path->EvaluatePosition(pathTime, point, false);
+        pathPull = scaled(point, pathWeight);
+    }
+
+    // The neighbours' midpoint (its weight does not count in the mean).
+    ape::Vec3 neighbourPull{};
+    if (neighbourA && neighbourB) {
+        const ape::Vec3& a = neighbourA->transform.translation;
+        const ape::Vec3& b = neighbourB->transform.translation;
+        const ape::Vec3 mid{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, 0.0f};
+        const float dx = mid.x - position.x, dy = mid.y - position.y, dz = mid.z - position.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > kNeighbourMinOffset)
+            neighbourPull = scaled(mid, field_98);
+    }
+
+    const float inv = 1.0f / (playerWeight + pathWeight);
+    const ape::Vec3 goal{(playerPull.x + pathPull.x + neighbourPull.x) * inv,
+                         (playerPull.y + pathPull.y + neighbourPull.y) * inv,
+                         (playerPull.z + pathPull.z + neighbourPull.z) * inv, 0.0f};
+    // Damped spring towards the goal, integrated over the frame.
+    const float invMass = 1.0f / field_B0;
+    const ape::Vec3 accel{((goal.x - position.x) * field_AC - field_A8 * velocity.x) * invMass,
+                          ((goal.y - position.y) * field_AC - field_A8 * velocity.y) * invMass,
+                          ((goal.z - position.z) * field_AC - field_A8 * velocity.z) * invMass, 0.0f};
+    const float halfDtSq = 0.5f * dt * dt;
+    const ape::Vec3 newPosition{accel.x * halfDtSq + (dt * velocity.x + position.x),
+                                accel.y * halfDtSq + (dt * velocity.y + position.y),
+                                accel.z * halfDtSq + (dt * velocity.z + position.z), 0.0f};
+    velocity = {accel.x * dt + velocity.x, accel.y * dt + velocity.y, accel.z * dt + velocity.z, 0.0f};
+    ape::Matrix34 frame = owner->transform;
+    frame.translation = newPosition;
+    owner->SetTransform(frame);
+}
 
 // ===========================================================================
 // AnimMap

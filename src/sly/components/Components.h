@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+namespace ape::world { class ApeSplineInstance; }
+
 namespace sly {
 namespace components {
 
@@ -86,27 +88,32 @@ public:
     explicit ControlExtComponent(const ComponentDesc* desc);
     ~ControlExtComponent() override;
     void OnOwnerSpawned(entity::Entity* owner) override;
-    // TODO(0x00283888 ControlExtComponent::Update): steers towards the
-    // target point (vector code not reimplemented yet).
+    // Slot 6: unless the owner is dead, a spring (stiffness field_AC,
+    // damping field_A8, mass field_B0) pulls the owner towards the weighted
+    // mean of the player (within field_90, weight field_94 at the centre),
+    // its point on the path spline at `pathTime` (weight field_A0) and the
+    // midpoint of its two neighbours (weight field_98, not normalised); the
+    // path time follows the neighbours, or runs back / forward without
+    // them (0x00283888).
     void Update(float dt) override;
 
-    uint32_t field_50 = 0;           // 0x50
+    ape::world::ApeSplineInstance* path = nullptr;   // 0x50 NOTE: set from outside
     uint32_t field_54 = 0;           // 0x54
     ape::Vec3 vec60 = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x60
     uint32_t field_70[3] = {};       // 0x70
     float field_7C = 1.0f;           // 0x7C
-    ape::Vec3 vec80 = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x80
+    ape::Vec3 velocity = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x80
     float field_90 = 10.0f;          // 0x90
     float field_94 = 5.0f;           // 0x94
     float field_98 = 1.0f;           // 0x98
     float field_9C = 1.0f;           // 0x9C
     float field_A0 = 15.0f;          // 0xA0
-    float field_A4 = 0.0f;           // 0xA4
+    float pathTime = 0.0f;           // 0xA4 0..1 along the path
     float field_A8 = 10.0f;          // 0xA8
     float field_AC = 200.0f;         // 0xAC
     float field_B0 = 10.0f;          // 0xB0
-    uint32_t field_B4 = 0;           // 0xB4
-    uint32_t field_B8 = 0;           // 0xB8
+    entity::Entity* neighbourA = nullptr;   // 0xB4 NOTE: set from outside
+    entity::Entity* neighbourB = nullptr;   // 0xB8
     bool flagBC = false;             // 0xBC bit 31
 };
 
