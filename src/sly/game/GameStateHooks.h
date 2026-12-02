@@ -4,6 +4,7 @@
 // safe defaults until those modules land.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace agl { class AglRenderTarget; class AglMaterial; }
@@ -225,10 +226,10 @@ bool DebugForce30Hz();
 // fade -1) or hidden (0x00386140) by the menus. NOTE: not ported.
 void MapScreenShow(hud::HudObject* map);
 void MapScreenHide(hud::HudObject* map);
-// The pause menu's cloud pages (upload 0x00475F70, download 0x00472470).
-// NOTE: not ported.
-void CloudUploadPageUpdate(SlyGame& game, bool flag);
-void CloudDownloadPageUpdate(SlyGame& game, bool flag);
+// The save system's online storage transfers of the progress block (same
+// polling contract as SaveGameToList: kSave_Busy, then Success or Failed).
+int32_t CloudUploadGame(const void* data, size_t size);    // 0x000AFE94
+int32_t CloudDownloadGame(void* out, size_t size);         // 0x000AFFD0
 // The control component of a character (entity +0x17C) ticks (its slot 6).
 void ControlTick(entity::Entity* character, float dt);
 
