@@ -406,7 +406,7 @@ void SwapWeaponCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSt
         entity = FindEntity(m_entity);
     if (!entity)
         return;
-    EntitySwapWeapon(entity, m_weaponComp, m_speedOverride, m_interval1C, m_interval20, m_angle);
+    EntitySwapWeapon(entity, m_weaponComp, m_speedOverride, m_interval1C, m_interval20, m_angle, m_forceReset);
     if (EntityIsGadgetTurret(entity))
         TurretResetAim(entity);
 }
