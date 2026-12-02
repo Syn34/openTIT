@@ -57,6 +57,13 @@ objects::TriggerVolume* CreateBoxTriggerVolume(const ape::Vec3& halfExtents, con
 // (ApeAnimScriptInstance::FindVar 0x004BB4B4, variable type 5 whose object
 // is of world object type 0xD), or null.
 void* ScriptVarSplineInstance(ape::ApeAnimScriptInstance* script, uint32_t name);
+// The rigid body a character rides (component 0x2D +0x48, layer 0 state 6
+// with layer 1 state 1), or null.
+void* CharacterRiddenBody(Entity* character);
+// The rigid body a character stands on: the support of its slot 16
+// component (+0x1A0 bits 28-30 == 1, slot 3 record with bits 30/31 set and a
+// body holder at +0x30), or null.
+void* CharacterSupportBody(Entity* character);
 
 } // namespace entity
 } // namespace sly
