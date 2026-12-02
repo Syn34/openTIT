@@ -41,6 +41,23 @@ float GetWorldFrameTime()
 }
 
 namespace {
+WorldUpdateMasks s_updateMasks;
+} // namespace
+
+// @func 0x00599024 SetUpdateMasks
+void SetUpdateMasks(uint8_t mask)
+{
+    s_updateMasks.lights = mask;
+    s_updateMasks.emitters = mask;
+    s_updateMasks.render = mask;
+}
+
+const WorldUpdateMasks& GetUpdateMasks()
+{
+    return s_updateMasks;
+}
+
+namespace {
 
 template <class T, class Fn>
 void ForEachInstance(Fn&& fn)

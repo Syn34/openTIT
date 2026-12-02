@@ -8,6 +8,7 @@
 // 0x00F65BE8) owns every spawner and group and ticks the active ones.
 #pragma once
 
+#include "ape/math/ApeMath.h"
 #include <cstdint>
 #include <vector>
 
@@ -55,6 +56,15 @@ struct SpawnerSettings {
     const char* spawnObjName = nullptr;     // SpawnObjName: name given to the spawn
     bool forceSpawnerNameAsObjName = false; // ForceUseSpawnerNameAsObjName
     bool lockToWorldY = false;              // LockToWorldY: spawn upright
+    bool noCull = false;                    // NoCull: spawns are never culled
+    // Launch of physical targets: speed along the spawn point's forward axis,
+    // spin (per axis, in the spawn point's frame) and the scatter of the
+    // launch direction (degrees about each axis), each +- its variance.
+    float spawnSpeed = 0.0f;                // SpawnSpeed
+    float spawnSpeedVariance = 0.0f;        // SpawnSpeedVariance
+    ape::Vec3 angularVelocity{};            // SpawnAngularVelocityX/Y/Z
+    ape::Vec3 angularVelocityVariance{};    // SpawnAngularVelocityVarianceX/Y/Z
+    ape::Vec3 scatterRange{};               // SpawnScatterRangeX/Y/Z
     // SettingName, SettingNameAlt1, SettingNameAlt2: the entity setting
     // objects a spawn can take.
     const char* settingNames[3] = {};
@@ -78,6 +88,8 @@ void ReadSpawnGroupSettings(const ape::setting::Setting& setting, SpawnGroupSett
 
 // Called when a spawned object goes away; installed by the group owner.
 using SpawnCallback = void (*)(class Spawner* spawner, int32_t spawnerIndex, void* userData);
+// Called with every object a spawner creates.
+using SpawnedCallback = void (*)(WorldObject* object, void* userData);
 
 class Spawner {
 public:
@@ -135,8 +147,14 @@ public:
     void OnMessage(uint32_t messageHash, uint32_t messageArg);
     // Runs the owner callback for this spawner.
     void NotifyOwner();
-    // Spawns one object now. TODO(0x00452058).
+    // Spawns one object now (0x00452058): an entity of the spawner's
+    // definition at the spawn point (launched with the configured speed,
+    // scatter and spin when it is a physical target), or the object a
+    // "Sly_Teleporter" setting describes. Returns the spawned object.
     WorldObject* SpawnOne();
+    // A random point of the spawn field object (in world space) written to
+    // `out`; false (and `out` untouched) without a spawn field (0x00451E80).
+    bool RandomSpawnPoint(ape::Vec3& out) const;
 
     const SpawnerSettings* settings = nullptr;  // +0x30
     SpawnGroup* group = nullptr;                // +0x08
@@ -151,8 +169,10 @@ public:
     SpawnPlacement placement = kPlacement_Default; // +0x34
     WorldObject* linkedObject = nullptr;        // +0x38
     WorldObject* spawnPoint = nullptr;          // +0x3C
-    uint32_t ownerValueA = 0;                   // +0x40 set by SpawnGroup::SetSpawnerValues
-    uint32_t ownerValueB = 0;                   // +0x44
+    // +0x40 called with every object spawned (and +0x44 its user data); set
+    // by SpawnGroup::SetSpawnerValues.
+    SpawnedCallback onSpawned = nullptr;
+    void* onSpawnedData = nullptr;
     Spawner* nextInGroup = nullptr;             // +0x48
     int32_t indexInGroup = -1;                  // +0x4C
     uint8_t flags = 0;                          // +0x58
@@ -178,7 +198,7 @@ public:
     // Fires the initial set of spawners (all of them, or 'maxActive' picks).
     void SpawnInitial();
     Spawner* FindSpawner(int32_t index) const;
-    void SetSpawnerValues(uint32_t a, uint32_t b);
+    void SetSpawnerValues(SpawnedCallback callback, void* userData);
     // Adds a spawner at the head of the list.
     void AddSpawner(Spawner* spawner);
     // Chooses the next spawner to fire: the first usable one from a random

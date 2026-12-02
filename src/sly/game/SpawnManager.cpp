@@ -9,6 +9,17 @@
 #include "sly/game/GameEvent.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/tuning/AiSpawnTuning.h"
+#include <cmath>
+#include "sly/objects/EntityPlacements.h"
+#include "sly/game/SAISettings.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/ActorEntities.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeDef.h"
+#include "ape/setting/ApeSetting.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/math/ApeBounds.h"
 
 #include <algorithm>
 
@@ -83,11 +94,239 @@ Spawner::Spawner(WorldObject* point, const SpawnerSettings* setting)
 // @func 0x004559F8 Spawner::~Spawner (deleting)
 Spawner::~Spawner() = default;
 
-// TODO(0x00452058 Spawner::SpawnOne): creates the object from the spawn
-// point's template, places it and registers it with the group.
+namespace {
+
+// Class bit of the target definitions spawned with a launch (TargetableDefC;
+// the same bit marks their placements). NOTE: the name is inferred.
+constexpr uint32_t kDefClass_Launchable = 0x20;
+// Definition registry flag of teleporters.
+constexpr uint32_t kRegistry_Teleporter = 0x2;
+// "Sly_Teleporter" setting type.
+constexpr uint32_t kSettingType_Teleporter = 0xBBE4F197;
+constexpr float kDegToRad = 0.0174533f;
+
+uint32_t HashOf(const char* text)
+{
+    return text ? ape::HashNameNoCase(text) : 0u;
+}
+
+ape::Vec3 RowsTimes(const ape::Matrix34& m, const ape::Vec3& v)
+{
+    return {m.xAxis.x * v.x + m.yAxis.x * v.y + m.zAxis.x * v.z,
+            m.xAxis.y * v.x + m.yAxis.y * v.y + m.zAxis.y * v.z,
+            m.xAxis.z * v.x + m.yAxis.z * v.y + m.zAxis.z * v.z, 0.0f};
+}
+
+ape::Vec3 Normalized(const ape::Vec3& v)
+{
+    const float inv = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+
+} // namespace
+
+// @func 0x00451E80 Spawner::RandomSpawnPoint
+bool Spawner::RandomSpawnPoint(ape::Vec3& out) const
+{
+    if (!settings->useAltSpawnPoint)
+        return false;
+    WorldObject* field = nullptr;
+    if (settings->useGroupSpawnPoint && group)
+        field = group->levelObject;
+    if (!field)
+        field = spawnPoint;
+    if (!field)
+        return false;
+    // NOTE: spawn fields are placed level instances.
+    const auto* object = reinterpret_cast<const ape::world::ApeObj*>(field);
+    ape::Vec3 local;
+    ape::AabbRandomPoint(object->m_def->GetBounds(), local);
+    if (settings->flatSpawn)
+        local.y = 0.0f;
+    const ape::Matrix34& m = object->GetWorld();
+    out = {m.xAxis.x * local.x + m.yAxis.x * local.y + m.zAxis.x * local.z + m.translation.x,
+           m.xAxis.y * local.x + m.yAxis.y * local.y + m.zAxis.y * local.z + m.translation.y,
+           m.xAxis.z * local.x + m.yAxis.z * local.y + m.zAxis.z * local.z + m.translation.z, 0.0f};
+    return true;
+}
+
+// @func 0x00452058 Spawner::SpawnOne
 WorldObject* Spawner::SpawnOne()
 {
-    return nullptr;
+    if (!spawnPoint)
+        return nullptr;
+    // The spawn point's frame, at a random point of the spawn field if any.
+    const auto* point = reinterpret_cast<const ape::world::ApeObj*>(spawnPoint);
+    ape::Matrix34 at = point->GetWorld();
+    RandomSpawnPoint(at.translation);
+    const ape::Vec3 forward = at.zAxis;
+    if (settings->lockToWorldY) {
+        // Upright: the forward axis loses its vertical part.
+        const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+        ape::Vec3 flat{forward.x, 0.0f, forward.z, 0.0f};
+        // NOTE: the console tests the flattened axis against the up axis
+        // (which it can never equal) and falls back to +z.
+        if (std::fabs(flat.x - up.x) < 1e-5f && std::fabs(flat.y - up.y) < 1e-5f && std::fabs(flat.z - up.z) < 1e-5f)
+            flat = {0.0f, 0.0f, 1.0f, 0.0f};
+        else
+            flat = Normalized(flat);
+        at.zAxis = flat;
+        at.yAxis = up;
+        at.xAxis = {up.y * flat.z - up.z * flat.y, up.z * flat.x - up.x * flat.z, up.x * flat.y - up.y * flat.x, 0.0f};
+    }
+
+    // The spawn's name: the spawn point's (when asked to) or SpawnObjName.
+    const char* objName = nullptr;
+    if (settings->forceSpawnerNameAsObjName) {
+        const char* name = point->GetName();
+        if (name && *name)
+            objName = name;
+    }
+    if (!objName)
+        objName = settings->spawnObjName;
+
+    entity::Entity* spawned = nullptr;
+    const char* defName = SpawnDefName();
+    if (const uint32_t defHash = HashOf(defName)) {
+        entity::EntityDef* def = entity::FindEntityDef(defHash);
+        if (!def) {
+            ape::TempFormat("Spawner %s: entity definition %s (%s) not found", point->GetName(), defName,
+                            ape::TempHexString(defHash));
+            return nullptr;
+        }
+        // NOTE: the console also hands the placement this spawner (+0x74);
+        // the port's placement field is 32 bits wide and is left alone.
+        entity::EntityPlacement local(objName, def, nullptr, ape::world::kWorldIdentity,
+                                      ape::world::kWorldUnitScale, true, false, 0);
+        entity::EntityPlacement* placement = &local;
+        if (entity::EntityPlacement* registered = entity::FindEntityPlacement(HashOf(objName))) {
+            placement = registered;
+            registered->def = def;
+        }
+        if (!(def->classBits & kDefClass_Launchable)) {
+            placement->transform = at;
+            spawned = def->Spawn(placement);
+        } else {
+            // A target: launched along the (scattered) forward axis.
+            const auto* targetDef = static_cast<const entity::TargetableDefC*>(def);
+            objects::TargetableCPlacement physical(100.0f, objName, def, nullptr, ape::world::kWorldIdentity,
+                                                   ape::world::kWorldUnitScale, true,
+                                                   (targetDef->hitFlags & 0x80000000u) == 0);
+            physical.flags |= kDefClass_Launchable;
+            objects::TargetableCPlacement* use = &physical;
+            if (placement->flags & kDefClass_Launchable)
+                use = static_cast<objects::TargetableCPlacement*>(placement);
+
+            const ape::Vec3& range = settings->scatterRange;
+            const ape::Vec3 scatter{ape::RandomRange(-range.x, range.x, ape::g_gameRandom),
+                                    ape::RandomRange(-range.y, range.y, ape::g_gameRandom),
+                                    ape::RandomRange(-range.z, range.z, ape::g_gameRandom), 0.0f};
+            ape::Vec3 direction = forward;
+            if (scatter.x != 0.0f || scatter.y != 0.0f || scatter.z != 0.0f) {
+                // Scatter angles (degrees) about the three axes.
+                const float hx = scatter.x * kDegToRad * 0.5f;
+                const float hy = scatter.y * kDegToRad * 0.5f;
+                const float hz = scatter.z * kDegToRad * 0.5f;
+                const float cx = ape::FastCos(hx), cy = ape::FastCos(hy), cz = ape::FastCos(hz);
+                const float sx = ape::FastSin(hx), sy = ape::FastSin(hy), sz = ape::FastSin(hz);
+                const ape::Quat q{sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx,
+                                  cy * sz * cx - cz * sy * sx, cy * cz * cx - sy * sz * sx};
+                ape::Matrix34 turn;
+                ape::Matrix34FromQuat(turn, q, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+                direction = Normalized(RowsTimes(turn, forward));
+            }
+            // NOTE: the console draws the speed first and the spins after
+            // it from one generator advance; the order of the values used is
+            // speed, x, y, z as here.
+            auto vary = [](float base, float variance) {
+                return base + ape::RandomRange(-variance, variance, ape::g_gameRandom);
+            };
+            const float speed = vary(settings->spawnSpeed, settings->spawnSpeedVariance);
+            const ape::Vec3& baseSpin = settings->angularVelocity;
+            const ape::Vec3& spinVariance = settings->angularVelocityVariance;
+            ape::Vec3 angular{};
+            angular.x = vary(baseSpin.x, spinVariance.x);
+            angular.y = vary(baseSpin.y, spinVariance.y);
+            angular.z = vary(baseSpin.z, spinVariance.z);
+            use->settings.field_00 = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+            use->settings.rotation = RowsTimes(at, angular);
+            use->transform = at;
+            spawned = def->Spawn(use);
+        }
+    } else {
+        if (IsCharacterSpawner())
+            return nullptr;
+        // A setting object; only teleporters are spawned this way.
+        // NOTE: the console draws random numbers for the alternative setting
+        // names but always takes the first one.
+        if (settings->settingNames[2]) {
+            if (ape::RandomInt(ape::g_gameRandom, 0, 2) != 0 && settings->settingNames[1])
+                ape::RandomUnit(ape::g_gameRandom);
+        } else if (settings->settingNames[1]) {
+            ape::RandomUnit(ape::g_gameRandom);
+        }
+        const char* settingName = settings->settingNames[0];
+        if (!settingName || !g_saiSettingManager)
+            return nullptr;
+        ape::setting::Setting* setting = g_saiSettingManager->FindSetting(HashOf(settingName));
+        if (!setting) {
+            ape::TempFormat("Spawner: setting %s not found", settingName);
+            return nullptr;
+        }
+        if (!setting->def || setting->def->GetTypeHash() != kSettingType_Teleporter)
+            return nullptr;
+        entity::EntityDef* def = entity::FindEntityDef(HashOf(setting->Value(sai_params::TeleporterDef).str));
+        if (!def || !(def->registryFlags & kRegistry_Teleporter))
+            return nullptr;
+        objects::ObjectActorInstanceDesc desc(objName, def, nullptr, at, ape::world::kWorldUnitScale, true, false);
+        desc.typeBits[2] |= 2;   // type bit 65
+        desc.destObj = HashOf(setting->Value(sai_params::DestObj).str);
+        desc.destLevel = HashOf(setting->Value(sai_params::DestLevel).str);
+        spawned = new entity::ObjectActor(desc);
+    }
+    if (!spawned)
+        return nullptr;
+    WorldObject* object = reinterpret_cast<WorldObject*>(spawned);
+
+    // Spawns whose listener allows it reset with the spawner (and, with
+    // IsKeepRespawn, may only come back off screen).
+    if (spawned->listener && !SpawnedListenerQuery(object, 31) && !SpawnedListenerQuery(object, 34)) {
+        flags |= kFlag_AutoReset;
+        if (settings->infinite) {
+            if (SpawnedListenerQuery(object, 35))
+                flags |= kFlag_OffscreenOnly;
+            else
+                flags &= ~kFlag_OffscreenOnly;
+        }
+    }
+    if (settings->noCull) {
+        spawned->SetBusyFlag(true);
+        SpawnedDisableCulling(object);
+    }
+    if (settings->trackSpawned && int32_t(this->spawned.size()) < maxAlive) {
+        this->spawned.push_back(object);
+        ++totalSpawned;
+    }
+    if (SpawnGroup* owner = group) {
+        ++owner->aliveCount;
+        if (IsCharacterSpawner()) {
+            const int kind = CharacterSpawnerEnemyKind(this);
+            if (kind == 1)
+                ++owner->field_14;
+            else if (kind == 2)
+                ++owner->field_18;
+        }
+        if (owner->aliveCount == 0 && owner->totalSpawned == owner->field_0C) {
+            GameEvent event;
+            InitEvent12(event, *owner);
+            g_game->RecordEvent(0, event);
+        }
+        ++owner->totalSpawned;
+    }
+    // The owner's spawn callback (SpawnGroup::SetSpawnerValues).
+    if (onSpawned)
+        onSpawned(object, onSpawnedData);
+    return object;
 }
 
 // NOTE: the base Reset/Start/IsCharacterSpawner bodies live in other
@@ -548,11 +787,11 @@ Spawner* SpawnGroup::FindSpawner(int32_t index) const
 }
 
 // @func 0x0045669C SpawnGroup::SetSpawnerValues
-void SpawnGroup::SetSpawnerValues(uint32_t a, uint32_t b)
+void SpawnGroup::SetSpawnerValues(SpawnedCallback callback, void* userData)
 {
     for (Spawner* s = firstSpawner; s; s = s->nextInGroup) {
-        s->ownerValueA = a;
-        s->ownerValueB = b;
+        s->onSpawned = callback;
+        s->onSpawnedData = userData;
     }
 }
 
