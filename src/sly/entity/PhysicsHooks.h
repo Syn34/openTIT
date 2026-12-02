@@ -62,6 +62,28 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass);
 // type 9, linear and angular speed limits 255, collision filter word 0x1C.
 // Null when the level has no such body.
 void* PushBlockDefCreateBody(const char* bodyName);
+// The values TargetableDefCCreateBody builds the template body from.
+struct TargetableBodySettings {
+    const char* bodyName = "";
+    ape::Vec3 offset{};            // the definition's +0xC0
+    float mass = -1.0f;            // negative or 0: fixed
+    float friction = -1.0f;        // negative values keep the template's
+    float restitution = -1.0f;
+    float linearDamping = -1.0f;
+    float angularDamping = -1.0f;
+    float field_B8 = 1.0f;         // NOTE: written into the construction info (+0x11C), meaning unknown
+    uint32_t navType = 0;          // 0x29846DDA / 0x4438A28F mark the body a static nav obstacle
+    uint32_t hitFlags = 0;         // the definition's +0x12C (bit 31: layer 5; bits 24-29: contact callbacks)
+};
+// The template body of a TargetableDefC (inline in 0x001F85F0): a copy of
+// the named body of the level's physics data built from its construction
+// info (material and damping replaced where not negative, unit inertia),
+// carrying its name and ten of its properties; without a name a box shape
+// around the offset is built instead (none for a zero offset). A positive
+// mass makes dynamic bodies dynamic with that mass (quality 4), anything
+// else fixed (quality 0). Collision layer: the template's property
+// 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
+void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
 // The template body of the minigame target definitions (inline in
 // 0x0017C918): a clone of the named body of the level's physics data
 // (template slot 8); mass, friction, restitution and the collision layer as
@@ -75,6 +97,13 @@ void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, 
 // restitution replace the template's when not negative. Null when the level
 // has no such body.
 void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution);
+// The template body of a Bentley remote definition (inline in 0x00203380):
+// a dynamic sphere of `radius` (hkpSphereShape 0x0089FE70) with sphere
+// inertia for `mass`, filter word 6 and quality type 6.
+void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, float friction, float gravityFactor,
+                                 float linearDamping, float angularDamping);
+// Radius of a body's sphere shape (0 for other shapes).
+float RigidBodySphereRadius(void* body);
 // hkpRigidBody::setMass (0x0091D618).
 void RigidBodySetMass(void* body, float mass);
 // Quality type byte of the body's collidable (+0x24 +0x06).
@@ -98,6 +127,7 @@ void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode);
 // (+0x8C), restitution (+0x90) and the damping halves (+0x194/+0x196).
 struct RigidBodyMaterial {
     float mass = -1.0f, friction = -1.0f, restitution = -1.0f, linearDamping = -1.0f, angularDamping = -1.0f;
+    float gravityFactor = -1.0f;
 };
 RigidBodyMaterial RigidBodyGetMaterial(void* body);
 // Replaces a body's collision filter word (+0x2C) with layer `layer`.
@@ -151,6 +181,10 @@ constexpr uint32_t kMotionType_Fixed = 5;
 // hkpRigidBody::setMotionType (0x0091D470, activation on, queued).
 void RigidBodySetMotionType(void* body, uint32_t type);
 uint8_t RigidBodyMotionType(void* body);
+// Collidable quality type (byte +0x2A) and whether the body carries a user
+// property.
+uint8_t RigidBodyQualityType(void* body);
+bool RigidBodyHasProperty(void* body, uint32_t key);
 // hkpKeyFrameUtility::applyHardKeyFrame (0x009DD41C): velocities that take
 // the body to `position`/`rotation` in 1/invDt seconds.
 void RigidBodyApplyHardKeyFrame(void* body, const ape::Vec3& position, const ape::Vec4& rotation, float invDt);

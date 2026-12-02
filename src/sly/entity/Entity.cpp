@@ -236,9 +236,9 @@ Entity::Entity()
 // @func 0x000D3578 Entity::Entity
 // @func 0x000D3B94 Entity::Entity (thunk)
 Entity::Entity(const EntityInstanceDesc& desc)
-    : objectRestoreTransform(desc.transform), transform(desc.transform), def(desc.def)
+    : StateMachine(static_cast<uint16_t>(desc.StateLayers()), desc.stateDataSize, 0),
+      objectRestoreTransform(desc.transform), transform(desc.transform), def(desc.def)
 {
-    GameObjectInit(this, desc.StateLayers(), desc.stateDataSize);
     nameHash = ape::HashNameNoCase(desc.name);
 
     // Entity flags: the player slot in the top byte, alive, and the
@@ -424,7 +424,7 @@ void Entity::HandleMessage(const EntityMessage& msg)
 // @func 0x000D82BC Entity::OnSpawn
 void Entity::OnSpawn()
 {
-    GameObjectSpawn(this);
+    StateMachine::Begin();
     if (renderId == 0 || renderId == 0xFFFFFFFFu)
         renderId = NewRenderId();
     SetRenderId(renderId);
@@ -437,7 +437,7 @@ bool Entity::Update(float dt)
 {
     if (flags2 & kEnt2_NoUpdate)
         return false;
-    if (!GameObjectUpdate(this, dt))
+    if (!StateMachine::Update(dt))
         return false;
     ForEachComponent(this, [dt](EntityComponent* c) {
         if (c->enabled)
@@ -449,7 +449,7 @@ bool Entity::Update(float dt)
 // @func 0x000D84C4 Entity::PostUpdate
 bool Entity::PostUpdate(float dt)
 {
-    if (!GameObjectPostUpdate(this, dt))
+    if (!StateMachine::LateUpdate(dt))
         return false;
     ForEachComponent(this, [dt](EntityComponent* c) {
         if (c->enabled)

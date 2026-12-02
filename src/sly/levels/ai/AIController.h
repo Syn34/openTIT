@@ -399,6 +399,7 @@ public:
     NavAgent* navAgent = nullptr;                // +0xD4
     void* navPoint = nullptr;                    // +0xD8 NavPower point handle (released in the destructor)
     AIProxyPoint* proxyPoint = nullptr;          // +0xE0 current patrol point
+    ape::Vec3 field_F0{};                        // +0xF0 NOTE: the position on attach (EnemyAI)
     Entity* target = nullptr;                    // +0x100
     ape::Vec3 targetDir{};                       // +0x110
     float targetDist = 0.0f;                     // +0x120

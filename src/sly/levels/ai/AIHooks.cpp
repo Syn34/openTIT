@@ -98,6 +98,8 @@ bool PhysicsRayCastStatic(const ape::Vec3& from, const ape::Vec3& to, float& fra
     return false;
 }
 void AnimControllerSetEngaged(Entity*, bool) {}
+// TODO(the global record table 0x011950A0 is not ported)
+void EnemyMarkComponent14Record(Entity*, EntityComponent*) {}
 void CharacterClearAIHold(Entity* character)
 {
     if (character)

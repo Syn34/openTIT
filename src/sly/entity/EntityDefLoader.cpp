@@ -11,6 +11,7 @@
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/LaserFieldEntity.h"
+#include "sly/entity/MiscEntities.h"
 #include "sly/entity/WestBoss.h"
 #include "sly/gameplay/DragonSequence.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
@@ -140,7 +141,7 @@ const DefClass kDefClasses[] = {
     {0xEB9EE198u, objects::CreateTriggerDef},            // "Trigger"
     {0xE65DDB0Fu, objects::CreateAmbientSoundTriggerDef},
     {0xDF511592u, CreateSoundActorB16678Def},
-    {0x00227313u, nullptr},                              // "Item" 0x001F9BA0
+    {0x00227313u, CreateTargetableDefC},                 // "Item"
     {0xFDC69C0Fu, nullptr},                              // 0x002183FC
     {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, nullptr},                              // 0x0001BFE0
@@ -149,7 +150,7 @@ const DefClass kDefClasses[] = {
     {0x0026B78Du, CreateSafeDef},
     {0x002678F2u, CreateRopeDef},                        // "Rope"
     {0x109C1EFAu, CreateProjectileBDef},
-    {0x0E5B671Du, nullptr},                              // 0x00203BE4
+    {0x0E5B671Du, CreateBentleyRemoteDef},               // "BentleyRemote"
     {0x04B6FABDu, CreateRigidPropDef},
     {0x044344C9u, CreateInteractivePropAUseDef},
     {0x2190D8D7u, CreateSoundActorB16B48Def},

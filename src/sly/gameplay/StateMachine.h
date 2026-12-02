@@ -66,10 +66,17 @@ public:
     // Slot 9: every state change and update is routed through here.
     virtual bool OnMessage(const Message& message) = 0;
 
+    uint16_t LayerCount() const { return m_layerCount; }
     float TimeInState(uint32_t layer) const { return layer < m_layerCount ? m_times[layer] : 0.0f; }
+    // Some owners rewind or skip ahead within a state.
+    void SetTimeInState(uint32_t layer, float time)
+    {
+        if (layer < m_layerCount)
+            m_times[layer] = time;
+    }
     int32_t FramesInState(uint32_t layer) const { return layer < m_layerCount ? m_frames[layer] : 0; }
     // Per-layer state data (null without state data).
-    uint8_t* StateData(uint32_t layer) { return m_dataSize ? &m_data[layer * m_dataSize] : nullptr; }
+    uint8_t* StateData(uint32_t layer) { return m_dataSize && layer < m_layerCount ? &m_data[layer * m_dataSize] : nullptr; }
 
 protected:
     uint16_t m_layerCount = 0;       // +0x04

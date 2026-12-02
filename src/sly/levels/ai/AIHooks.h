@@ -297,6 +297,11 @@ ape::Vec3 EntityObjectScale(const Entity* entity);
 // Animation controller (+0xA4) flag word +0x28: bit 10 "free", bit 12
 // "engaged" (only one of the two is set).
 void AnimControllerSetEngaged(Entity* entity, bool engaged);
+// When the entity's message-driven object (+0xDC) is active (its slot 5)
+// and of kind 0x312F3CFD (+0x88), the record of component 0x14's index
+// (+0xF0) in the global 0x80-byte table (0x011950A0 +0x0C) gets flag 2.
+// NOTE: meaning unknown (inline in EnemyAI::Attach).
+void EnemyMarkComponent14Record(Entity* entity, EntityComponent* component14);
 // Character entity: class bit 14 (+0xB8) and the AI hold on it (0x00129B58);
 // its character component's +0x17C play rate is reset to 1.
 void CharacterClearAIHold(Entity* character);
