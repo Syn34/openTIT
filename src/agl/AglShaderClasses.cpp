@@ -1692,8 +1692,8 @@ public:
 };
 
 class SprParticleTechnique : public AglTechnique {
-    // TODO(0x005B06B0 SprParticleTechnique::BeginMaterial)
 public:
+    void BeginMaterial(AglMaterial* material) override;
     void Draw(AglRenderItem* item) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABBCC SprParticleTechnique::~SprParticleTechnique
@@ -1714,6 +1714,54 @@ void GeoParticleTechnique::Draw(AglRenderItem* item)
         color[i] = float(rgba[i]) * (1.0f / 255.0f);
     Cmd().SetVertexProgramConstants(4, 4, color);
     item->geometry->Draw(item);
+}
+
+static float MaterialConstant(const AglMaterial* material, int index);
+
+// @func 0x005B06B0 SprParticleTechnique::BeginMaterial
+// Soft particles: the eye depth image on texture unit 1 and the depth
+// linearization constants in fragment constant 0 (as SlyHeightFog). A
+// non-zero material constant 4 is a depth bias in units of the depth
+// buffer's resolution, applied as polygon offset; it is switched off when no
+// depth target is bound or its format has no known depth precision.
+void SprParticleTechnique::BeginMaterial(AglMaterial* material)
+{
+    BindTexture(GetEyeDepthImage(), 1, 0);
+    const AglRenderTarget* view = GetRenderingView();
+    const float zNear = view->zNear;
+    const float zFar = view->zFar;
+    const float depth[4] = { zNear, zFar, 1.0f / zNear, (zNear - zFar) / (zFar * zNear) };
+    SetShaderConstant(0, depth);
+
+    const float bias = MaterialConstant(material, 4);
+    if (bias == 0.0f)
+        return;
+    const AglRenderState& state = GetRenderState();
+    float depthRange = 0.0f;
+    if (state.depthEnabled && state.depthTarget) {
+        switch (state.depthTarget->format) {
+        case kAglFmt_ShadowZ16:
+        case kAglFmt_Z16:
+            depthRange = 65536.0f;
+            break;
+        case kAglFmt_ShadowZ24S8:
+        case kAglFmt_D24S8:
+            depthRange = 16777216.0f;
+            break;
+        default: {
+            // NOTE: the console only records that it saw an unsupported
+            // depth format (0x011DE2C4).
+            static bool s_unsupportedDepthFormat = false;
+            s_unsupportedDepthFormat = true;
+            break;
+        }
+        }
+    }
+    if (depthRange == 0.0f) {
+        Cmd().SetPolygonOffset(false, 0.0f, 0.0f);
+        return;
+    }
+    Cmd().SetPolygonOffset(true, 0.0f, bias * depthRange);
 }
 
 // @func 0x005B095C SprParticleTechnique::Draw
