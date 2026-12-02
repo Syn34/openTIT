@@ -1468,15 +1468,5 @@ void HudType1000::SetEnabled(bool enabled, bool flag)
         ShowTimed(-1.0f, nullptr, false, nullptr, kNoTint);
 }
 
-// ===========================================================================
-// Type 0x10000
-
-// TODO(0x00356BA0 HudType10000::HudType10000): only the base element and the
-// type bit.
-HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
-{
-    typeFlags |= kHud_Type10000;
-}
-
 } // namespace hud
 } // namespace sly

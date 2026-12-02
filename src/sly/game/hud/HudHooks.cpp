@@ -17,6 +17,8 @@ namespace hud {
 bool HudPlacementEnabled() { return true; }
 // TODO(0x0046B7A4 game world callback list)
 void GameWorldRemoveHudCallback(HudObject*) {}
+// TODO(racing minigame records, minigame +0x68)
+entity::Entity* MinigameRacer(gameplay::Minigame*, uint32_t) { return nullptr; }
 // TODO(0x0046B5F8 game world callback list)
 void GameWorldAddHudCallback(HudObject*, int) {}
 // TODO(game world player block +0x1078 / 0x004883C0)

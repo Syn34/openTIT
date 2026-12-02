@@ -6,10 +6,11 @@
 //
 // Each runs its own copy of the show/hide state machine (flag word +0xFC
 // for 0x800 / 0x1000, +0x3C0 for 0x10000). The 0x1000 kind is complete;
-// the 0x800 update / show helper and the 0x10000 constructor are TODO.
+// the 0x800 update / show helper are TODO; 0x10000 is in HudMap.h.
 #pragma once
 
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMap.h"
 
 #include "ape/memory/ApeTArray.h"
 
@@ -163,18 +164,7 @@ private:
     void PlayScroll(uint32_t state);
 };
 
-// Type bit 0x10000 (vtable 0x00B1FA08, 0x3D0 bytes): the map / status
-// screen ("_Status", "_Map" clips, a sprite map framed by four instances,
-// one blip per area). TODO(0x00356BA0): its 4.6 KB constructor is not
-// ported; the element is built with the base fields only.
-class HudType10000 : public HudObject {
-public:
-    explicit HudType10000(HudObjectDef* def);
-
-    // +0x3C0 flag word. Bit 20 is set when the HUD is reset with its
-    // request flag (ResetHudElements). NOTE: meaning unknown.
-    uint32_t mapFlags = 0;
-};
+// Type bit 0x10000 (the map / status screen) is HudType10000 in HudMap.h.
 
 } // namespace hud
 } // namespace sly
