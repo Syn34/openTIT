@@ -5,6 +5,9 @@
 #include "sly/camera/CameraModes.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/game/AudioSystem.h"
+
+#include <algorithm>
 
 namespace sly {
 namespace entity {
@@ -43,6 +46,34 @@ Character::~Character()
     audio::SoundNameRelease(sounds[1]);
     for (int i = 3; i < 7; ++i)
         audio::SoundNameRelease(sounds[i]);
+}
+
+namespace {
+// Footstep pitch walk: the row of kFootstepSteps used at each step
+// (-12..12), and the step changes of each row, one picked at random.
+// NOTE: the console reads both from one byte table (0x00ACAB30/0x00ACAB66).
+constexpr int8_t kFootstepRowOfStep[25] = {6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5,
+                                           5, 5, 5, 5, 5, 5, 5, 4, 3, 2, 1, 0};
+constexpr int8_t kFootstepSteps[7][6] = {
+    {-5, -5, -5, -5, -5, -5}, {-5, -5, -5, -5, -5, 1}, {-5, -5, -5, -5, 1, 1}, {-5, -5, -5, 1, 1, 1},
+    {-5, -5, 1, 1, 1, 1},     {-5, 1, 1, 1, 1, 1},     {1, 1, 1, 1, 1, 1},
+};
+constexpr int32_t kFootstepPitchPerStep = 127;
+} // namespace
+
+// @func 0x0012BD94 Character::PlayFootstep
+void Character::PlayFootstep(bool rightFoot, uint32_t attachKind)
+{
+    if ((classBits & kClass_Character) && audio::SoundNameHasDef(sounds[1])) {
+        PlaySound(sounds[1], attachKind, 0, true, true, footstepStep * kFootstepPitchPerStep, 0);
+        const int choice = ape::RandomInt(ape::g_gameRandom, 0, 5);
+        const int row = kFootstepRowOfStep[std::clamp(footstepStep, -12, 12) + 12];
+        footstepStep += kFootstepSteps[row][choice];
+        return;
+    }
+    if (GetState(0) == 0 && audio::SoundNameHasDef(sounds[0]))
+        PlaySound(sounds[0], attachKind, 0, true, true, 0, 0);
+    classBits |= rightFoot ? kClass_FootstepRight : kClass_FootstepLeft;
 }
 
 // @func 0x0012492C Character::ApplyVisibility

@@ -183,7 +183,7 @@ public:
     uint32_t field_17C = 0;             // 0x17C hash 0xA7E293B8 (a bone or object)
     ape::Vec3 field_180{};              // 0x180 attribute 0x3818B318
     ape::Vec4 rotation190{0.0f, 0.0f, 0.0f, 1.0f};   // 0x190 from Euler degrees 0x898B7952
-    bool field_1A0 = false;             // 0x1A0 attribute 0x2A654FC3
+    bool field_1A0 = false;             // 0x1A0 attribute 0x2A654FC3 (turret: script mounts enter mode 1 / state 8)
     bool field_1A1 = false;             // 0x1A1 attribute 0xDA165A53
     uint32_t field_1A4 = 0;             // 0x1A4 hash 0x753EE781
     ape::Vec3 field_1B0{};              // 0x1B0 attribute 0x1FAF38A1
@@ -551,6 +551,13 @@ public:
     // and set to the turret's, the HUD prompts show, the aim frame is set
     // and the overheat state starts from the definition (0x001E3A90).
     bool InteractionBegin(Entity* user) override;
+    // Slot 63: the user leaves: the turret goes back to state 1 (unless
+    // in state 12), the camera goes, the prompts replay; the user becomes
+    // visible again (unless the definition's +0x1A1) and is detached (with
+    // +0x1A0) or loses flag 0x80, the HUD screen of its character comes
+    // back, the turret's collision filter is restored and the user gets
+    // its own health back, clamped to its maximum (0x001E3D40).
+    void InteractionCancel() override;
     void InteractionEnd(bool completed) override;     // slot 64: cancels
     // Offers interaction kind 0 to everyone.
     uint32_t InteractionOffer(int kind, Entity* other) override;
@@ -571,6 +578,9 @@ public:
     // Entity.PlayerTurret.Camera.EaseOutTime) and deletes it (0x001DEC60).
     void ReleaseCamera();
 
+    // 0x1A8 object the crosshair is projected from (the prop's object
+    // without one). NOTE: its writer is not ported.
+    ape::world::ApeObj* gunObject = nullptr;
     ape::world::ApeObj* frameObject = nullptr; // 0x1AC
     Entity* keyObject = nullptr;              // 0x1B0
     uint8_t propFlags = 0;                    // 0x1B4 bit 7: anyone may interact
@@ -588,7 +598,10 @@ public:
     camera::CameraMode* cameraMode = nullptr; // 0x26C the turret camera
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
+    int32_t seatBone = -1;                    // 0x264 bone the user sits at (-1: seatObject)
+    ape::world::ApeObj* seatObject = nullptr; // 0x268 object the user sits at
     int32_t turretMode = 0;                   // 0x2C0 NOTE: modes 4 and 5 ignore projectiles
+    uint32_t savedCollisionFilter = 0;        // 0x2C8 low filter word restored when the user leaves
     hud::HudObject* hudPrompt = nullptr;      // 0x2CC
     hud::HudObject* hudTextA = nullptr;       // 0x2D0
     hud::HudObject* hudTextB = nullptr;       // 0x2D4
@@ -602,7 +615,62 @@ public:
     Entity* target = nullptr;                 // 0x2D8
     float shotTimer = 0.0f;                   // 0x2E0 cleared by each shot
     int32_t overheatState = 0;                // 0x2E4
+    // 0x2E8 bit 7: a user is to be put off the turret. NOTE: set by the
+    // update (0x001E2088, not ported).
+    uint8_t turretFlags = 0;
+    enum TurretFlags : uint8_t {
+        kTurret_Comp0DWasOn = 0x20,   // bit 5: the user's component 0x0D was on before mode 4
+        kTurret_EjectUser   = 0x80,
+    };
+
+    // Enters turret mode `mode` (-1..5, turretMode) and plays its clips on
+    // the user and on the turret; modes 1-4 pick them by the overheat state
+    // (0-2). Mode 4 also switches the user's component 0x0D off, keeping
+    // whether it was on (0x001DEE48).
+    void SetTurretMode(int mode);
+    // Aim input of player 0's pad: out[0] pitch (d-pad down/up, both
+    // sticks' y), out[1] yaw (d-pad right/left, both sticks' x). The sticks
+    // get the definition's dead zone, the d-pad replaces the left stick,
+    // each term has its own definition scale; the sums are clamped to
+    // [-1, 1], squared keeping their sign and follow the camera inversion
+    // options (0x001DFFB8).
+    void ReadAimInput(float out[2]) const;
+    // Script mount command (PlayerMountCommand, "attach"): when `player`
+    // is the interaction's user, the prompts play their intro and, with the
+    // definition's +0x1A0, mode 1 and state 8 follow; without it the
+    // interaction is withdrawn (0x001E0F4C).
+    void ScriptMount(Entity* player);
+
+    // The three HUD prompts (the button prompt and the two timed texts):
+    // with `withTexts` shown with their texts (as on InteractionBegin),
+    // else just shown again (HudObject::Show) (0x001DED18).
+    void ShowPrompts(bool withTexts);
+    // With kTurret_EjectUser set: the interaction is withdrawn, a character
+    // user goes back to its states 2 / 1 and the turret enters state 12;
+    // the flag is cleared (0x001E1F20).
+    void EjectUser();
+    // World point 200 units ahead of the active fire point of the skin's
+    // weapon, in the frame of gunObject (zero without a skin) (0x001DFC58).
+    ape::Vec3 CrosshairPoint() const;
+    // Moves the prompt element's object to the crosshair point projected
+    // into the HUD's 3D view (0x001DFEA0).
+    void UpdateCrosshair();
+    // Puts the aim frame on the gun object (or the turret itself), updates
+    // the world object and moves the turret camera (a fixed mode) to the
+    // frame, at the definition's camera offset (0x001E4EDC).
+    void SyncAimFrame();
+    // Where the user sits: the seat bone's frame (or the seat object's, or
+    // `fallback`) turned by the definition's seat rotation (+0x190) and moved
+    // to its seat offset (+0x180) (0x001E1B70).
+    ape::Matrix34 SeatFrame(const ape::Matrix34& fallback) const;
+    // Game world callback running SyncAimFrame on `entity` (0x001E514C).
+    static void SyncAimFrameCallback(void* owner, Entity* entity);
 };
+
+// HUD time and texts of the turret prompts (see InteractivePropC).
+extern float g_turretPromptTime;
+extern const char* g_turretPromptTextA;
+extern const char* g_turretPromptTextB;
 
 // Actor with seven per-instance sounds (vtable 0x00B159B8); base of the
 // three classes below.

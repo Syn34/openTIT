@@ -1,6 +1,8 @@
 // openTIT - Placed world objects: render object base and instance types.
 #include "ape/world/ApeInstances.h"
 
+#include "agl/AglParticleEmitter.h"
+
 #include "agl/AglRenderTarget.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -148,8 +150,8 @@ void ApeRenderObj::InitRenderFields()
     std::memcpy(m_color, g_defaultObjectColor, sizeof(m_color));
     m_regionMask = 0;
     field_148 = 2;
-    m_shadowParamA = 0;
-    m_shadowParamB = 0;
+    m_renderCallback = nullptr;
+    m_renderContext = nullptr;
 }
 
 // @func 0x00580978 ApeRenderObj::~ApeRenderObj
@@ -310,19 +312,19 @@ void ApeRenderObj::OnWorldTransformUpdated(bool moved)
         UpdateRegionMask(false);
 }
 
-// @func 0x00583C04 ApeRenderObj::SetShadowParams
-void ApeRenderObj::SetShadowParams(uint32_t unused, uint32_t a, uint32_t b, bool recurse)
+// @func 0x00583C04 ApeRenderObj::SetRenderCallback
+void ApeRenderObj::SetRenderCallback(uint32_t unused, RenderCallback callback, void* context, bool recurse)
 {
     if (GetType() == kObjType_GeomInstance) {
-        m_shadowParamA = a;
-        m_shadowParamB = b;
+        m_renderCallback = callback;
+        m_renderContext = context;
     }
     if (!recurse)
         return;
     for (ApeObj* child = m_firstChild; child; child = child->GetNextSibling()) {
         const uint32_t type = child->GetType();
         if (type >= kObjType_FirstInstance && type < kObjType_EndRenderable)
-            static_cast<ApeRenderObj*>(child)->SetShadowParams(unused, a, b, recurse);
+            static_cast<ApeRenderObj*>(child)->SetRenderCallback(unused, callback, context, recurse);
     }
 }
 
@@ -417,6 +419,27 @@ void ApeEmitterInstance::Release()
     ReleaseInstance(this);
 }
 
+// @func 0x005A44A4 ApeEmitterInstance::SetDef
+void ApeEmitterInstance::SetDef(ApeDef* def)
+{
+    auto worldSpace = [](const ApeEmitterDef* emitterDef) {
+        return (emitterDef->m_particleDef->flags2A & agl::kEmitFlag_WorldSpace) != 0;
+    };
+    // The previous definition's emitter stops following this instance.
+    if (auto* previous = static_cast<ApeEmitterDef*>(m_def); previous && worldSpace(previous))
+        previous->m_particleBuffer->SetTransform(nullptr);
+    ApeObj::SetDef(def);
+    // NOTE: the console does not check for a null definition.
+    auto* emitterDef = static_cast<ApeEmitterDef*>(m_def);
+    if (!emitterDef)
+        return;
+    if (worldSpace(emitterDef))
+        emitterDef->m_particleBuffer->AttachTransform(&m_world);
+    const float farDistance = emitterDef->m_particleDef->emitterFarCull;
+    m_drawDistSq = farDistance * farDistance;
+    OnBoundsChanged();
+}
+
 // @func 0x005A58C8 ApeCameraInstance::Release
 void ApeCameraInstance::Release()
 {
@@ -506,6 +529,31 @@ ApeLightInstance* CreateLightInstance(ApeDef* def)
     return obj;
 }
 
+// @func 0x005A3FFC CreateEmitterInstance
+ApeEmitterInstance* CreateEmitterInstance(ApeDef* def, bool cloneDef)
+{
+    ApeEmitterInstance* obj = ApeTInstanceList<ApeEmitterInstance>::Create();
+    obj->m_cameraList = nullptr;
+    // A world space emitter follows its instance, so instances cannot share it.
+    ApeEmitterDef* ownDef = nullptr;
+    if (def) {
+        auto* emitterDef = static_cast<ApeEmitterDef*>(def);
+        if (cloneDef || (emitterDef->m_particleDef->flags2A & agl::kEmitFlag_WorldSpace)) {
+            ownDef = emitterDef->Clone(false);
+            def = ownDef;
+        }
+    }
+    obj->SetDef(def);
+    NameAfterDef(*obj, def);
+    obj->m_lightGroupMask = def->field_68;
+    if (obj->m_lightLink)
+        InvalidateLightLink(obj->m_lightLink);
+    EnsureLightLink(*obj);
+    if (ownDef)
+        ownDef->Release();
+    return obj;
+}
+
 // @func 0x005A7CB4 CreateSplineInstance
 ApeSplineInstance* CreateSplineInstance(ApeDef* def)
 {
@@ -534,6 +582,27 @@ ApeObj* ApeGeomInstance::Clone(uint32_t flags)
         copy = CreateGeomInstance(m_def, false);
         copy->CopyRenderFrom(*this, 0);
     }
+    CloneChildren(*copy, *this, flags);
+    FinishRootClone(*copy, *this, flags);
+    return copy;
+}
+
+// @func 0x005A42D0 ApeEmitterInstance::Clone
+ApeObj* ApeEmitterInstance::Clone(uint32_t flags)
+{
+    auto* emitterDef = static_cast<ApeEmitterDef*>(m_def);
+    const bool worldSpace = (emitterDef->m_particleDef->flags2A & agl::kEmitFlag_WorldSpace) != 0;
+    ApeEmitterInstance* copy;
+    if (((flags & kClone_04) && worldSpace) || (flags & kClone_Def)) {
+        ApeEmitterDef* defCopy = emitterDef->Clone((flags & 0x20) != 0);
+        copy = CreateEmitterInstance(defCopy, false);
+        defCopy->Release();
+        copy->CopyRenderFrom(*this, kCopy_SkipDef);
+    } else {
+        copy = CreateEmitterInstance(m_def, false);
+        copy->CopyRenderFrom(*this, 0);
+    }
+    copy->m_cameraList = m_cameraList;
     CloneChildren(*copy, *this, flags);
     FinishRootClone(*copy, *this, flags);
     return copy;

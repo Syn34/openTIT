@@ -47,6 +47,8 @@ void QueueEndOfFrameRelease(class AglOcclusionQuery* query);
 void ResetEndOfFrameReleases();
 // Frame the render thread is drawing (materials update animations once per frame).
 uint32_t GetRenderFrame();
+// Frame the main thread is building (0x010DDA78).
+uint32_t GetFrame();
 void AdvanceFrame();
 
 } // namespace agl

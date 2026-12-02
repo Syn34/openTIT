@@ -5,6 +5,9 @@
 #include "sly/gameplay/GameplayWorld.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "sly/entity/Entity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -410,6 +413,111 @@ bool BvpFighter::CanHit(float range, float maxAngleDeg, const ape::Vec3& point) 
 bool BvpFighter::CanHitOpponent(float range, float maxAngleDeg) const
 {
     return CanHit(range, maxAngleDeg, EntityPosition(opponent->actor));
+}
+
+namespace {
+// Upright frame at `position` whose z axis is `forward` (in the floor plane).
+ape::Matrix34 FloorFrame(const ape::Vec3& forward, const ape::Vec3& position)
+{
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Vec3 side = {up.y * forward.z - up.z * forward.y, up.z * forward.x - up.x * forward.z,
+                      up.x * forward.y - up.y * forward.x, 0.0f};
+    const float inv = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    side = {side.x * inv, side.y * inv, side.z * inv, 0.0f};
+    ape::Matrix34 frame;
+    frame.xAxis = side;
+    frame.yAxis = up;
+    frame.zAxis = forward;
+    frame.translation = position;
+    return frame;
+}
+
+// `v` without its height, normalised (unchanged when zero).
+ape::Vec3 FlatDirection(const ape::Vec3& v)
+{
+    ape::Vec3 flat = {v.x, 0.0f, v.z, 0.0f};
+    if (flat.x != 0.0f || flat.z != 0.0f) {
+        const float inv = 1.0f / std::sqrt(flat.x * flat.x + flat.z * flat.z);
+        flat = {flat.x * inv, 0.0f, flat.z * inv, 0.0f};
+    }
+    return flat;
+}
+
+// The actor's frame with a new position.
+void MoveActorTo(WorldObject* actor, const ape::Vec3& position)
+{
+    ape::Matrix34 frame;
+    ape::Matrix34FromRotationTranslation(frame, EntityTransform(actor), position);
+    EntityMoveTo(actor, frame);
+}
+} // namespace
+
+// @func 0x003ABB98 BvpFighter::FaceOpponent
+void BvpFighter::FaceOpponent()
+{
+    const ape::Vec3 position = EntityPosition(actor);
+    const ape::Vec3 target = EntityPosition(opponent->actor);
+    const ape::Vec3 forward = FlatDirection({target.x - position.x, 0.0f, target.z - position.z, 0.0f});
+    ape::Matrix34 frame = FloorFrame(forward, position);
+    ape::Matrix34NormalizeAxes(frame);
+    frame.translation = position;
+    EntityMoveTo(actor, frame);
+}
+
+// @func 0x003AC298 BvpFighter::KeepInArena
+void BvpFighter::KeepInArena(float radius, const ape::Vec3& centre)
+{
+    const ape::Vec3 position = EntityPosition(actor);
+    if (DistanceSq(position, centre) > radius * radius) {
+        const ape::Vec3 out = FlatDirection({position.x - centre.x, 0.0f, position.z - centre.z, 0.0f});
+        MoveActorTo(actor, {centre.x + out.x * radius, centre.y, centre.z + out.z * radius, 0.0f});
+    }
+
+    // The fighters never overlap: the actor is pushed out of the opponent's
+    // reach.
+    const ape::Vec3 at = EntityPosition(actor);
+    const ape::Vec3 other = EntityPosition(opponent->actor);
+    const float minDistance = reach + opponent->reach;
+    const float dx = other.x - at.x;
+    const float dz = other.z - at.z;
+    const float distanceSq = dx * dx + dz * dz;
+    if (distanceSq < minDistance * minDistance) {
+        const float inv = 1.0f / std::sqrt(distanceSq);
+        // NOTE: the console puts the pushed actor at height 1.
+        MoveActorTo(actor, {other.x - dx * inv * minDistance, 1.0f, other.z - dz * inv * minDistance, 0.0f});
+    }
+}
+
+// @func 0x003AC8C0 BvpFighter::TurnTowards
+void BvpFighter::TurnTowards(const ape::Vec3& direction, float blend)
+{
+    const ape::Matrix34 current = EntityTransform(actor);
+    const ape::Matrix34 wanted = FloorFrame(FlatDirection(direction), current.translation);
+    const float t = std::clamp(blend, 0.0f, 1.0f);
+    ape::Quat from;
+    ape::Quat to;
+    ape::QuatFromMatrix34(from, current);
+    ape::QuatFromMatrix34(to, wanted);
+    ape::Quat turned;
+    ape::QuatSlerp(turned, from, to, t);
+    ape::Matrix34 frame;
+    ape::Matrix34FromQuat(frame, turned, current.translation);
+    ape::Matrix34NormalizeAxes(frame);
+    frame.translation = current.translation;
+    EntityMoveTo(actor, frame);
+}
+
+// @func 0x003ACB90 BvpFighter::ApplyRootMotion
+void BvpFighter::ApplyRootMotion(float dt, float scale)
+{
+    const ape::Matrix34 delta = EntityRootMotion(actor, dt);
+    const ape::Vec3 step = {delta.translation.x * scale, delta.translation.y * scale,
+                            delta.translation.z * scale, 0.0f};
+    ape::Matrix34 frame = EntityTransform(actor);
+    frame.translation.x += frame.xAxis.x * step.x + frame.yAxis.x * step.y + frame.zAxis.x * step.z;
+    frame.translation.y += frame.xAxis.y * step.x + frame.yAxis.y * step.y + frame.zAxis.y * step.z;
+    frame.translation.z += frame.xAxis.z * step.x + frame.yAxis.z * step.y + frame.zAxis.z * step.z;
+    reinterpret_cast<entity::Entity*>(actor)->SetTransform(frame);
 }
 
 // ---------------------------------------------------------------------------

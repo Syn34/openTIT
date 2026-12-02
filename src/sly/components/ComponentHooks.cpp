@@ -17,6 +17,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/MiscEntities.h"
+#include "sly/entity/PhysicalEntity.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
@@ -121,12 +122,14 @@ ape::Matrix34 AttachPointTransform(const void*)
     return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
                          {0.0f, 0.0f, 0.0f, 1.0f}};
 }
-// TODO(0x000EDE30): projectile spawning lives with the entity module.
 uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin) { return skin ? static_cast<WeaponComponent*>(skin)->nextWeapon : 0; }
-entity::Entity* SpawnWeaponProjectile(float, entity::EntityDef*, entity::Entity*, const ape::Matrix34&,
-                                      const ape::Vec3&, const ape::Matrix34&)
+// No collision group and no target entity; the projectile aims at the
+// frame `target` and does not keep its speed.
+entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
+                                      const ape::Matrix34& transform, const ape::Vec3& velocity,
+                                      const ape::Matrix34& target)
 {
-    return nullptr;
+    return entity::SpawnProjectile(speed, def, owner, transform, velocity, 0, nullptr, &target, false);
 }
 // TODO(0x00F8F154): the level's point instance list is not ported.
 void* FindPointInstance(uint32_t) { return nullptr; }
@@ -296,26 +299,17 @@ entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent*
     (void)target;
     return nullptr;
 }
-// TODO(0x000EDE30 projectile spawn with a target)
+// Weapon shots keep their speed.
 entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
                                       const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
                                       entity::Entity* target, const ape::Matrix34* aim)
 {
-    (void)speed;
-    (void)def;
-    (void)owner;
-    (void)transform;
-    (void)velocity;
-    (void)group;
-    (void)target;
-    (void)aim;
-    return nullptr;
+    return entity::SpawnProjectile(speed, def, owner, transform, velocity, group, target, aim, true);
 }
-// TODO(projectile entity +0x25C)
+// The word +0x25C of the physical entity (the last of its field_250 words).
 void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
 {
-    (void)projectile;
-    (void)tag;
+    static_cast<entity::PhysicalEntity*>(projectile)->field_250[3] = tag;
 }
 } // namespace components
 } // namespace sly

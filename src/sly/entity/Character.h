@@ -386,6 +386,16 @@ public:
     // NOTE: takes the value of `controller` when a player character is
     // activated; role otherwise unknown.
     CharacterController* field_17C = nullptr;       // 0x17C
+    // Class bits a footstep leaves for the sound code when it was not
+    // played pitched (left / right foot).
+    static constexpr uint64_t kClass_FootstepLeft = 0x10000000u;
+    static constexpr uint64_t kClass_FootstepRight = 0x20000000u;
+    // A footstep (animation event): characters with the pitched footstep
+    // sound play it with a randomly wandering pitch; otherwise the plain
+    // footstep plays in layer state 0 and the foot's class bit is set
+    // (0x0012BD94).
+    void PlayFootstep(bool rightFoot, uint32_t attachKind);
+
     CharacterController* controller = nullptr;      // 0x180 the one in charge (may alias the others)
     CharacterController* aiController = nullptr;    // 0x184 "ControlAI"
     // Hands the character to its "ControlAI" component (created on first use).
@@ -400,6 +410,9 @@ public:
     int32_t skinMode = kSkin_Default;               // 0x1B0 SkinMode
     uint32_t field_1B4 = 0;                         // 0x1B4 cleared by ResetState
     uint32_t field_1B8 = 0;                         // 0x1B8 cleared by ResetState / ResetFade
+    // 0x1C0 pitch step of the footstep sound (-12..12, a random walk; the
+    // pitch is 127 per step).
+    int32_t footstepStep = 0;
     ape::Vec3 centerOffset{};                       // 0x1D0 added to the position by GetCenter
     uint32_t cullHandle = 0;                        // 0x1E0
     int16_t cullHandleUsed = 0;                     // 0x1E2
@@ -446,7 +459,9 @@ public:
     void* animScripts[8] = {};                      // 0x31C (stride 0x10 on the console)
     // 0x394 NOTE: built with capacity 2 and its own comparator (0x00F32D90).
     ape::ApeTSortedMap<uint32_t> field_394;
-    audio::SoundName* sounds[7] = {};               // 0x3AC
+    // 0x3AC: [0] the footstep sound of the idle layer state, [1] the
+    // pitched footstep of characters (kClass_Character).
+    audio::SoundName* sounds[7] = {};
     uint8_t flags3C8 = 0;                           // 0x3C8 Flags3C8
     uint8_t field_3C9 = 0;                          // 0x3C9
     void* fadeBuffer = nullptr;                     // 0x3D0 owned per-part alpha buffer
@@ -529,6 +544,11 @@ public:
     ape::Vec3 aimOffset{3.4028235e38f, 0.0f, 0.0f, 0.0f};
     uint32_t aimArcName = 0;        // 0x5B0 aim UI object names
     uint32_t aimEndName = 0;        // 0x5B4
+    // 0x5F0..0x610: where the character holds a treasure it returns: part,
+    // offset and Euler angles in radians. NOTE: their parser is not ported.
+    uint32_t treasurePart = 0;      // 0x5F0
+    ape::Vec3 treasureOffset{};     // 0x600
+    ape::Vec3 treasureAngles{};     // 0x610
     char* playerName = nullptr;     // 0x588 owned ("playerName")
     EntityDef* linkedDefs[4] = {};  // 0x58C NOTE: what links them is not known
 };

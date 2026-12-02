@@ -4,6 +4,7 @@
 // the original executable (the console linker kept a private copy per
 // key/item type). The addresses are listed per method.
 #include "ape/container/ApeAVL.h"
+#include "ape/container/ApeAVLMulti.h"
 
 #include <cstdint>
 
@@ -23,8 +24,6 @@ class ApeLevelDefXMLLoader;
 // AVL<unsigned int, unsigned int>
 // @func 0x00739DD4 AVL<uint,uint>::RotateRight
 // @func 0x00739F1C AVL<uint,uint>::RotateLeft
-// @func 0x00749D40 AVL<uint,uint>::RotateRight (identical copy of a further, unidentified pointer-valued instantiation)
-// @func 0x00749E88 AVL<uint,uint>::RotateLeft (identical copy of the same instantiation)
 // @func 0x0073A064 AVL<uint,uint>::ReplaceWithPredecessor
 // @func 0x0073A36C AVL<uint,uint>::RemoveFrom
 // @func 0x0073AF5C AVL<uint,uint>::Search
@@ -141,5 +140,15 @@ template class AVL<uint32_t, ApeLevelDefXMLLoader*>;
 // @func 0x007995FC AVL<uint,ApeLevelDef*>::Insert
 // @func 0x00799A7C AVL<uint,ApeLevelDef*>::Add
 template class AVL<uint32_t, ApeLevelDef*>;
+
+// AVLMulti<float, pointer> (alter ego screen events; the item type is not
+// identified, void* stands in for it).
+// @func 0x00749D40 AVLMulti<float,void*>::RotateRight
+// @func 0x00749E88 AVLMulti<float,void*>::RotateLeft
+// @func 0x00749FD0 AVLMulti<float,void*>::ReplaceWithPredecessor
+// @func 0x0074A210 AVLMulti<float,void*>::RemoveFrom
+// @func 0x0074ACF4 AVLMulti<float,void*>::Search
+// @func 0x0074AD48 AVLMulti<float,void*>::Insert
+template class AVLMulti<float, void*>;
 
 } // namespace ape

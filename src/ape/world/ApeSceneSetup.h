@@ -57,9 +57,12 @@ void UpdateWorld(float dt);
 // shell sets 0xFF in play and 2 under the menus.
 void SetUpdateMasks(uint8_t mask);
 struct WorldUpdateMasks {
-    uint8_t emitters = 0;   // 0x01194550
-    uint8_t lights = 0;     // 0x01194570
-    uint8_t render = 0;     // 0x010DDA70
+    uint8_t field_1194550 = 0;   // 0x01194550 NOTE: reader not identified
+    // 0x01194570: emitter definitions update when bit (definition +0x78,
+    // 1 for dynamic instances) is set (0x005902B8); the shell's 2 keeps
+    // only the dynamic ones running under the menus.
+    uint8_t emitterClasses = 0;
+    uint8_t render = 0;          // 0x010DDA70
 };
 const WorldUpdateMasks& GetUpdateMasks();
 // Frame time of the last world update (0x01194560; also copied to the

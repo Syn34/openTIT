@@ -1,15 +1,20 @@
 // openTIT - The world definition types and their level chunk handlers.
 #include "ape/world/ApeDefTypes.h"
 
+#include "agl/AglParticleEmitter.h"
+
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSceneSetup.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeWorldHooks.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace ape::world {
 
@@ -112,9 +117,9 @@ void ApeGeomDef::SetFromRecord(ApeGeomDefRecord& record)
 // @func 0x00585B98 ApeGeomDef::SelectLod
 ApeGeomLod* ApeGeomDef::SelectLod(ApeDrawParams& params)
 {
-    const float dx = params.position.x - g_lodCameraPosition.x;
-    const float dy = params.position.y - g_lodCameraPosition.y;
-    const float dz = params.position.z - g_lodCameraPosition.z;
+    const float dx = params.matrix.translation.x - g_lodCameraPosition.x;
+    const float dy = params.matrix.translation.y - g_lodCameraPosition.y;
+    const float dz = params.matrix.translation.z - g_lodCameraPosition.z;
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz) - m_sphere.w;
 
     for (uint32_t i = 0; i < m_lodCount; ++i) {
@@ -431,31 +436,227 @@ int LoadCameraDefRecordChunk(iff::IffReader* reader, void* arg)
 
 // --- ApeEmitterDef ------------------------------------------------------------------------
 
-ApeEmitterDef::ApeEmitterDef() : ApeDef(kObjType_EmitterDef) {}
+namespace {
+
+// The live emitter definitions; a definition knows its slot (m_listIndex).
+std::vector<ApeEmitterDef*>& EmitterDefList()
+{
+    static std::vector<ApeEmitterDef*> s_list;
+    return s_list;
+}
+
+// @func 0x0059D524 SetEmitterDefListIndex
+// Relocation callback of the list: a definition moved to another slot.
+void SetEmitterDefListIndex(ApeEmitterDef* def, int16_t index)
+{
+    def->m_listIndex = index;
+}
+
+void AddToEmitterDefList(ApeEmitterDef* def)
+{
+    std::vector<ApeEmitterDef*>& list = EmitterDefList();
+    SetEmitterDefListIndex(def, static_cast<int16_t>(list.size()));
+    list.push_back(def);
+}
+
+// Removes slot 'index'; the last definition moves into it.
+void RemoveFromEmitterDefList(int index)
+{
+    std::vector<ApeEmitterDef*>& list = EmitterDefList();
+    if (index < 0 || index >= static_cast<int>(list.size()))
+        return;
+    if (index != static_cast<int>(list.size()) - 1) {
+        list[index] = list.back();
+        SetEmitterDefListIndex(list[index], static_cast<int16_t>(index));
+    }
+    list.pop_back();
+}
+
+} // namespace
+
+uint32_t GetEmitterDefCount()
+{
+    return static_cast<uint32_t>(EmitterDefList().size());
+}
+
+ApeEmitterDef* GetEmitterDef(uint32_t index)
+{
+    return index < EmitterDefList().size() ? EmitterDefList()[index] : nullptr;
+}
+
+namespace {
+float g_emitterTimeScale[2] = { 1.0f, 1.0f };   // 0x01194574
+} // namespace
+
+void SetEmitterTimeScale(int emitterClass, float scale)
+{
+    if (emitterClass == 0 || emitterClass == 1)
+        g_emitterTimeScale[emitterClass] = scale;
+}
+
+// @func 0x005902B8 UpdateEmitterDefs
+void UpdateEmitterDefs(float dt, ApeEmitterDef* const* defs, uint32_t count)
+{
+    const uint8_t classMask = GetUpdateMasks().emitterClasses;
+    for (uint32_t i = 0; i < count; ++i) {
+        ApeEmitterDef* def = defs[i];
+        if (def->GetRefCount() <= 0)
+            continue;
+        const uint8_t emitterClass = def->m_isDynamic;
+        if (!(classMask & (1u << emitterClass)))
+            continue;
+        if (def->m_particleBuffer)
+            def->m_particleBuffer->Update(dt * g_emitterTimeScale[emitterClass]);
+    }
+}
+
+// @func 0x0058DF94 ApeEmitterDef::ApeEmitterDef
+ApeEmitterDef::ApeEmitterDef() : ApeDef(kObjType_EmitterDef)
+{
+    Reset();
+}
+
+// @func 0x0058DE4C ApeEmitterDef::Reset
+void ApeEmitterDef::Reset()
+{
+    ResetBase();
+    SetProperties(nullptr);
+    SetEmitter(nullptr);
+    m_isDynamic = 0;
+}
+
+void ApeEmitterDef::SetProperties(agl::AglEmitProperties* props)
+{
+    if (m_particleDef == props)
+        return;
+    agl::AglEmitProperties* previous = m_particleDef;
+    m_particleDef = props;
+    if (props)
+        props->AddRef();
+    if (previous)
+        previous->Release();
+}
+
+void ApeEmitterDef::SetEmitter(agl::AglEmitter* emitter)
+{
+    if (m_particleBuffer == emitter)
+        return;
+    agl::AglEmitter* previous = m_particleBuffer;
+    m_particleBuffer = emitter;
+    if (previous)
+        previous->Destroy();
+}
 
 // @func 0x0059D360 ApeEmitterDef::~ApeEmitterDef
 // @func 0x0059D4DC ApeEmitterDef::~ApeEmitterDef (deleting)
 ApeEmitterDef::~ApeEmitterDef()
 {
-    if (void* particleDef = m_particleDef) {
-        m_particleDef = nullptr;
-        if (g_worldRenderHooks.releaseParticleDef)
-            g_worldRenderHooks.releaseParticleDef(particleDef);
-    }
-    if (void* buffer = m_particleBuffer) {
-        m_particleBuffer = nullptr;
-        if (g_worldRenderHooks.releaseParticleBuffer)
-            g_worldRenderHooks.releaseParticleBuffer(buffer);
-    }
+    SetProperties(nullptr);
+    SetEmitter(nullptr);
 }
 
-// The particle members are torn down by the destructor (0x0059D360, not
-// ported) once the deferred destruction runs.
+// @func 0x0058E140 ApeEmitterDef::Create
+ApeEmitterDef* ApeEmitterDef::Create(agl::AglEmitProperties* props, agl::AglEmitter* emitter)
+{
+    ApeEmitterDef* def = ApeTDefList<ApeEmitterDef>::Create();
+    def->SetProperties(props);
+    def->SetEmitter(emitter);
+    AddToEmitterDefList(def);
+    return def;
+}
+
+// @func 0x0058E3E4 ApeEmitterDef::Clone
+ApeEmitterDef* ApeEmitterDef::Clone(bool cloneColor) const
+{
+    ApeEmitterDef* copy = Create(nullptr, nullptr);
+    copy->CopyFrom(*this);
+    agl::AglEmitProperties* props = m_particleDef->Clone(cloneColor);
+    copy->SetProperties(props);
+    props->Release();   // the creator's reference; the copy keeps one
+    copy->SetEmitter(m_particleBuffer->Clone());
+    copy->m_particleBuffer->SetProperties(copy->m_particleDef);
+    return copy;
+}
+
+// The definition is destroyed once the deferred destruction runs.
 // @func 0x0059D52C ApeEmitterDef::Release
 void ApeEmitterDef::Release()
 {
     if (DropRef())
-        DeferDestroy(this, &ApeTDefList<ApeEmitterDef>::DestroyErased);
+        DeferDestroy(this, &ApeEmitterDef::DestroyErased);
+}
+
+// @func 0x0059DE50 ApeTDefList<ApeEmitterDef>::Destroy
+void ApeEmitterDef::Destroy(ApeEmitterDef* def)
+{
+    RemoveFromEmitterDefList(def->m_listIndex);
+    def->m_listIndex = -1;
+    ApeTDefList<ApeEmitterDef>::Destroy(def);
+}
+
+// @func 0x0059E028 ApeTDefList<ApeEmitterDef>::DestroyErased
+void ApeEmitterDef::DestroyErased(void* def)
+{
+    Destroy(static_cast<ApeEmitterDef*>(def));
+}
+
+// @func 0x0059D578 ApeEmitterDef::Draw
+int ApeEmitterDef::VirtualSlot5(void* drawParams)
+{
+    const ApeDrawParams& params = *static_cast<const ApeDrawParams*>(drawParams);
+    agl::AglEmitter* emitter = m_particleBuffer;
+    if (!emitter)   // NOTE: the console assumes every definition has its emitter
+        return 0;
+    emitter->MarkDrawn();
+    if (emitter->GetParticleCount() == 0)
+        return 0;
+
+    const float dx = params.matrix.translation.x - g_lodCameraPosition.x;
+    const float dy = params.matrix.translation.y - g_lodCameraPosition.y;
+    const float dz = params.matrix.translation.z - g_lodCameraPosition.z;
+    const float distanceSq = dx * dx + dy * dy + dz * dz;
+    const float farDistance = m_particleDef->emitterFarCull;
+    if (distanceSq >= farDistance * farDistance)
+        return 0;
+
+    // Far emitters sort first; the instance's bias moves it nearer.
+    const int sortKey = static_cast<int>(std::sqrt(distanceSq) * 1024.0f) - params.sortBias * 512;
+    agl::QueueEmitterDraw(emitter, params.matrix, params.light, std::max(sortKey, 0));
+    return 1;
+}
+
+// @func 0x0059D6BC ApeEmitterDef::OnPropertiesLoaded
+void ApeEmitterDef::OnPropertiesLoaded(agl::AglEmitProperties* props, void* arg, int phase)
+{
+    if (phase != 1)
+        return;
+    ApeEmitterDef* def = static_cast<ApeEmitterDef*>(arg);
+    def->SetProperties(props);
+    // Drop the reference the properties were created with; the definition
+    // keeps them alive.
+    props->Release();
+
+    // Process class 1 emitters run whether drawn or not and start with a
+    // full set of particles.
+    auto* emitter = new agl::AglParticleEmitter(def->m_particleDef);
+    if (props->processClass == 1) {
+        emitter->SetAlwaysUpdate();
+        props->flags2A |= agl::kEmitFlag_Prewarm;
+    }
+    def->SetEmitter(emitter);
+}
+
+// @func 0x0059DB28 LoadEmitterDefChunk
+int LoadEmitterDefChunk(iff::IffReader* reader, void* arg)
+{
+    ApeEmitterDef* def = ApeEmitterDef::Create(nullptr, nullptr);
+    ApeTDefList<ApeEmitterDef>::RunLoadCallback(def, 0);
+    agl::SetEmitPropertiesLoadCallback(&ApeEmitterDef::OnPropertiesLoaded, def);
+    reader->ParseChunks(def);
+    agl::SetEmitPropertiesLoadCallback(nullptr, nullptr);
+    ApeTDefList<ApeEmitterDef>::RunLoadCallback(def, 1);
+    ApeTDefList<ApeEmitterDef>::Register(def);
+    return 1;
 }
 
 // @func 0x0059DCC0 LoadEmitterDefRecordChunk

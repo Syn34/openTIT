@@ -144,12 +144,19 @@ AglTopology* FindTopology(uint32_t nameHash);
 // bytes, pooled; the world module creates one per lit instance). Only the
 // set-up fields are known.
 struct AglLight {
-    uint8_t field_00[0xD4] = {};
+    static constexpr int kMaxLights = 4;
+    // Selected lights (layout from the particle light tint 0x00500D40).
+    float ambient[4] = {};                       // +0x00 RGB
+    float color[kMaxLights][4] = {};             // +0x10 RGB
+    float position[kMaxLights][4] = {};          // +0x50
+    // +0x90: x + y * distance divides w (point lights).
+    float attenuation[kMaxLights][4] = {};
+    uint8_t type[kMaxLights] = {};               // +0xD0 2 = point light
     uint8_t flags = 0;              // +0xD4 bit 7 cleared on creation
     // +0xD5: frame slot in which the object's lights are re-evaluated
     // (objects are spread over EngineConfig +0x99 frames).
     uint8_t updatePhase = 0;
-    uint8_t field_D6 = 0;
+    uint8_t lightCount = 0;                      // +0xD6 entries used
     uint8_t field_D7 = 0;
     int32_t field_D8 = -1;
     uint8_t field_DC[0xF0 - 0xDC] = {};

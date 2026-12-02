@@ -65,8 +65,9 @@ int ARDiscoveredHost();
 uint32_t ARSwap32(uint32_t value);
 agl::AglRenderTarget* ARRenderTarget();        // 0x000AB93C
 void ARSetCameraSource(const void* source);   // 0x000AB948
-// TODO(0x000AB7B0): resets the three "InGame.ARTarget.Image*" HUD objects
-// (two GUI virtual slots whose meaning is not settled).
+// While the HUD is enabled, ticks (with no time) and draws the three
+// "InGame.ARTarget.Image*" GUI objects (0x000AB7B0).
+void ARDrawTargetImages();
 
 } // namespace levels
 } // namespace sly

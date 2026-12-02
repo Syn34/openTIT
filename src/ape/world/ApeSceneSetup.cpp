@@ -47,8 +47,8 @@ WorldUpdateMasks s_updateMasks;
 // @func 0x00599024 SetUpdateMasks
 void SetUpdateMasks(uint8_t mask)
 {
-    s_updateMasks.lights = mask;
-    s_updateMasks.emitters = mask;
+    s_updateMasks.field_1194550 = mask;
+    s_updateMasks.emitterClasses = mask;
     s_updateMasks.render = mask;
 }
 

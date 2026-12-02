@@ -71,9 +71,17 @@ MinigameListener::~MinigameListener()
 // @func 0x0077EC1C FencingMinigame::~FencingMinigame (deleting thunk, +0x38)
 FencingMinigame::~FencingMinigame() = default;
 
+// @func 0x003DC91C FencingMinigame::Slot10
+void FencingMinigame::Slot10(bool /*paused*/) {}
+// @func 0x003DA550 FencingMinigame::Slot12
+void FencingMinigame::Slot12() {}
 // @func 0x0077EB9C FencingMinigame::Slot14
 bool FencingMinigame::Slot14() { return false; }
 
+// @func 0x003DD22C MinigameB20630::Slot11
+bool MinigameB20630::Slot11() { return true; }
+// @func 0x003DD234 MinigameB20630::Slot12
+void MinigameB20630::Slot12() {}
 // @func 0x0077ED00 MinigameB20630::Slot16
 bool MinigameB20630::Slot16() { return g_value10854AC <= 0.0f; }
 
@@ -81,6 +89,8 @@ bool MinigameB20630::Slot16() { return g_value10854AC <= 0.0f; }
 // @func 0x0077ED4C MinigameB206A8::~MinigameB206A8 (deleting)
 MinigameB206A8::~MinigameB206A8() = default;
 
+// @func 0x003E4370 MinigameB206A8::Slot11
+bool MinigameB206A8::Slot11() { return true; }
 // @func 0x0077ED30 MinigameB206A8::AllowsPause
 bool MinigameB206A8::AllowsPause(bool) { return field_917 == 0; }
 
@@ -239,6 +249,10 @@ bool PenguinMinigame::HandleGameMessage(const Message&) { return true; }
 // @func 0x0077D250 PenguinBalanceMinigame::~PenguinBalanceMinigame
 // @func 0x0077F044 PenguinBalanceMinigame::~PenguinBalanceMinigame (deleting)
 PenguinBalanceMinigame::~PenguinBalanceMinigame() = default;
+// @func 0x003FD8A8 PenguinBalanceMinigame::Slot12
+void PenguinBalanceMinigame::Slot12() {}
+// @func 0x003FD880 PenguinBalanceMinigame::SetHudHidden
+void PenguinBalanceMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x0077EF40 PenguinBalanceMinigame::Slot25
 bool PenguinBalanceMinigame::Slot25() { return flags[0] != 0; }
 // @func 0x0077EF48 PenguinBalanceMinigame::Slot26

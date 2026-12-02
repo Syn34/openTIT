@@ -23,7 +23,7 @@
 
 namespace sly::anim { class AnimController; }
 
-namespace ape::world { class ApeSplineInstance; }
+namespace ape::world { class ApeSplineInstance; class ApeObj; }
 
 namespace sly {
 namespace components {
@@ -246,8 +246,10 @@ struct InventoryHeldSlot {
 
 // One live inventory item (0x40 bytes).
 struct InventoryEntry {
-    uint32_t field_00 = 0;
-    uint32_t field_04 = 0;
+    // Where the entry's entities attach: a bone of the owner (-1 for none),
+    // else this object, else the owner itself.
+    int32_t attachBone = -1;                  // +0x00
+    ape::world::ApeObj* attachObject = nullptr;   // +0x04
     ape::ApeTArray<InventoryHeldItem> held;   // +0x08
     ape::ApeTArray<InventoryHeldSlot> slots;  // +0x1C one per held entity
     const InventoryItemDesc* item = nullptr;  // +0x30 the item's description
@@ -287,6 +289,20 @@ public:
     // Attribute 0x13163268 of the selected entry's item, 0 without one.
     // NOTE: the attribute's meaning is unknown.
     uint32_t SelectedItemHash30() const;
+    // The owner lets go of what it still carries (a dying enemy): every held
+    // entity from the selected entry's shown one on is hidden, the entries
+    // count as dropped, and coins are thrown from the first entry's group
+    // locator; a character owner throws the count range of the first plain
+    // slot's group (range B with `fromDeathState`, else range A), scaled by
+    // EntityComp.Inventory.CoinIncrease.DeathPercent when player 0 has
+    // ability 1 or flag34_30 is set. The interaction component goes to
+    // state 4 (0x00268CC8).
+    void DropRemaining(bool fromDeathState);
+    // World frame entry `index` attaches at (see InventoryEntry), with unit
+    // axes when the owner's object is scaled (0x00268FD8).
+    ape::Matrix34 EntryAttachFrame(uint32_t index) const;
+    // The first entry's attach frame, identity without entries (0x002691A4).
+    ape::Matrix34 FirstEntryAttachFrame() const;
 
     const InventoryComponentDesc* desc = nullptr;   // 0x18
     ape::ApeTArray<InventoryEntry*> entries;        // 0x1C

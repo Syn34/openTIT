@@ -96,6 +96,9 @@ public:
 class FencingMinigame : public Minigame, public MinigameListener {
 public:
     ~FencingMinigame() override;
+    // Slots 10 and 12: nothing (own copies of the base behaviour).
+    void Slot10(bool paused) override;
+    void Slot12() override;
     // Slot 14: answers "no" (the base says yes).
     bool Slot14() override;
 };
@@ -104,6 +107,9 @@ public:
 // "Scripts/UI/%s.xml").
 class MinigameB20630 : public Minigame {
 public:
+    // Slots 11 and 12: own copies of the base behaviour (true / nothing).
+    bool Slot11() override;
+    void Slot12() override;
     // Slot 16: true while the global value 0x010854AC is not above zero.
     // NOTE: the value's meaning is unknown.
     bool Slot16() override;
@@ -113,6 +119,8 @@ public:
 class MinigameB206A8 : public Minigame {
 public:
     ~MinigameB206A8() override;
+    // Slot 11: own copy of the base behaviour (true).
+    bool Slot11() override;
     // Slot 17: true unless the byte at +0x917 is set.
     bool AllowsPause(bool forPrompt) override;
     uint8_t field_917 = 0;             // +0x917
@@ -280,6 +288,9 @@ public:
 class PenguinBalanceMinigame : public PenguinMinigame {
 public:
     ~PenguinBalanceMinigame() override;
+    // Slot 12 does nothing for this game; slot 15 is the base behaviour.
+    void Slot12() override;
+    void SetHudHidden(bool hidden) override;
     bool Slot22() override;
     bool Slot25() override;
     bool Slot26() override;

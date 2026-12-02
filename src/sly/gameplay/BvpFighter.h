@@ -130,6 +130,18 @@ public:
     // opponent is within maxAngleDeg of the actor's facing.
     bool CanHit(float range, float maxAngleDeg, const ape::Vec3& point) const;
     bool CanHitOpponent(float range, float maxAngleDeg) const;
+    // Turns the actor to face the opponent across the floor (0x003ABB98).
+    void FaceOpponent();
+    // Keeps the actor within `radius` of `centre` (pulled back onto the
+    // circle in the floor plane) and at least the two reaches away from
+    // the opponent (0x003AC298).
+    void KeepInArena(float radius, const ape::Vec3& centre);
+    // Turns the actor part of the way (`blend`, 0..1) towards facing
+    // `direction` across the floor (0x003AC8C0).
+    void TurnTowards(const ape::Vec3& direction, float blend);
+    // Moves the actor by the root motion of its clip over `dt`, scaled
+    // (0x003ACB90).
+    void ApplyRootMotion(float dt, float scale);
 
 protected:
     void PlayMove(const char* move, float speed, bool loop, bool force);

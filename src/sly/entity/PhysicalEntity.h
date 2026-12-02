@@ -255,5 +255,44 @@ Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::M
                         const ape::Vec3& direction, uint32_t group, Entity* target, const ape::Matrix34* aim,
                         bool keepSpeed);
 
+// A weapon's request to launch a projectile at a target (built by the
+// weapon component, 0x00296910 / 0x00296D48). The aim point is the target's
+// aim point moved by `targetOffset`, given in a frame whose z axis points
+// from the target back to the muzzle and whose y axis is the world up.
+struct ProjectileLaunch {
+    EntityDef* def = nullptr;          // +0x00 projectile definition
+    Entity* owner = nullptr;           // +0x04 the one firing
+    uint32_t field_08[2] = {};
+    ape::Matrix34 muzzle{};            // +0x10 launch frame (position at +0x40)
+    Entity* target = nullptr;          // +0x50
+    ape::Vec3 targetOffset{};          // +0x60
+    uint32_t group = 0;                // +0x70 collision group of the projectile
+    bool leadTarget = false;           // +0x74 aim ahead of a moving target
+    // +0x78: the elevation angle (radians) of an aimed launch, or the speed
+    // of a direct one.
+    float angleOrSpeed = 0.0f;
+    // +0x7C: the horizontal reach of an aimed launch (0: unlimited).
+    float maxRange = 0.0f;
+};
+
+// Velocity of an aimed launch: unit direction and speed.
+struct LaunchSolution {
+    ape::Vec3 direction{};             // +0x00
+    float speed = 0.0f;                // +0x10
+};
+
+// The point a launch aims at: the target's aim point moved by the launch's
+// offset.
+ape::Vec3 LaunchAimPoint(const ProjectileLaunch& launch);
+// Launch at the request's elevation angle that lands on the aim point under
+// the projectile's fall acceleration, leading the target with `leadTarget`.
+// False without gravity or without a solution (0x000EEB08).
+bool SolveAimedLaunch(LaunchSolution& out, const ProjectileLaunch& launch);
+// Fires the projectile of an aimed launch ("launch type 1"): a projectile
+// without definition or target just leaves the muzzle; otherwise it flies
+// the solved arc, aimed at the aim point (shown by the carried marker).
+// Null when nothing was spawned or there was no solution (0x000EEE80).
+Entity* LaunchAimedProjectile(const ProjectileLaunch& launch);
+
 } // namespace entity
 } // namespace sly

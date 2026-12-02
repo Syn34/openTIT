@@ -14,7 +14,7 @@ namespace ape::world { class ApeObj; }
 namespace ape::world { class ApeSplineInstance; }
 namespace sly { class Spawner; }
 namespace sly {
-namespace entity { class Entity; class GameCamera; }
+namespace entity { class Entity; class EntityDef; class GameCamera; }
 namespace gameplay {
 
 // Plays `clip` through the entity's character component (slot 15 +
@@ -32,6 +32,12 @@ void MKRopeRelease(entity::Entity* rope);
 void MKSetInteractionState(entity::Entity* entity, int state);
 // The player character (game world +0x1078, character entities only).
 entity::Entity* MKPlayerCharacter();
+// Shows or hides the paths on the player character's radar (0x0030FBC0).
+void MKSetPlayerRadarPathsVisible(bool visible);
+// A projectile of `def` fired by `owner` from `from` straight at `to`, at
+// the definition's speed, aimed at `to` (0x00307F70).
+entity::Entity* MKFireProjectile(entity::Entity* owner, entity::EntityDef* def, const ape::Vec3& from,
+                                 const ape::Vec3& to);
 // Targeting gadget of the player: adds a marker record (0x0029F760; null
 // when full) and fills it (entity +0x08, offset +0x10, kind +0x24, type
 // +0x28, flag word +0x78), or removes the record of an entity (0x0029F7A0).

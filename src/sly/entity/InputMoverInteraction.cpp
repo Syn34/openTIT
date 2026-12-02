@@ -16,9 +16,69 @@ namespace {
 constexpr uint32_t kScript_Released = 0xA2334D4Fu;
 constexpr uint32_t kScript_Held = 0x04A4252Fu;
 constexpr uint32_t kScript_LetGo = 0x7FB3B232u;
+constexpr uint32_t kScript_Drained = 0xD473DFE9u;
+constexpr uint32_t kScript_Filled = 0x1E05330Au;
+constexpr int kState_Filled = 6;
 constexpr int kState_Released = 5;
 constexpr uint32_t kDefFlag_UserCarriesMover = 1u << 26;
 } // namespace
+
+// @func 0x001D85C0 ActorB17990::DrainPoints
+void ActorB17990::DrainPoints(float dt)
+{
+    if (points > 0.0f)
+        points -= dt * control.field_08;
+    if (points <= 0.0f) {
+        if (scriptState == kScript_Held) {
+            if (animScript) {
+                animScript->SetStateAndUpdate(kScript_LetGo);
+                animScript->SetStateAndUpdate(kScript_Drained);
+            }
+            scriptState = kScript_Drained;
+        }
+        points = 0.0f;
+    }
+    ShowFill();
+}
+
+void ActorB17990::ShowFill()
+{
+    const float ratio = MaxPoints() > 0.0f ? points / MaxPoints() : 0.0f;
+    if (!meter)
+        return;
+    meter->ratio = ratio;
+    if (animScript)
+        animScript->Update(1.0f / 60.0f);
+}
+
+// @func 0x001DA010 ActorB17990::UpdateStickFill
+void ActorB17990::UpdateStickFill(float dt)
+{
+    constexpr uint32_t kStick_KeepGoingA = 0x40000000u;   // NOTE: names unknown
+    constexpr uint32_t kStick_KeepGoingB = 0x20000000u;
+    const uint32_t stickFlags = control.stick.flags40;
+    if ((stickFlags & (kStick_KeepGoingA | kStick_KeepGoingB)) || points < MaxPoints()) {
+        DrainPoints(dt);
+        return;
+    }
+    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    if (Entity* user = InteractionUser(EntityInteraction(this))) {
+        EntityComponent* userComponent = user->GetComponent0D();
+        flags25C = (flags25C & ~0x10000000u) | (userComponent->enabled ? 0x10000000u : 0u);
+        userComponent->SetOption(false);
+    }
+    EntitySetState(this, 0, kState_Filled);
+    hud::ShowByName(moverDef->field_1E8, true, false, false);
+    if (scriptState != kScript_Filled) {
+        if (animScript) {
+            if (scriptState == kScript_Held)
+                animScript->SetStateAndUpdate(kScript_LetGo);
+            animScript->SetStateAndUpdate(kScript_Filled);
+        }
+        scriptState = kScript_Filled;
+    }
+    ShowFill();
+}
 
 // @func 0x001DB784 ActorB17990::InteractionEnd
 void ActorB17990::InteractionEnd(bool completed)

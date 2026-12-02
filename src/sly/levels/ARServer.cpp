@@ -3,6 +3,8 @@
 
 #include "agl/AglDisplay.h"
 #include "agl/AglRenderTarget.h"
+#include "ape/level/ApeGui.h"
+#include "sly/game/hud/HudManager.h"
 
 #include <cstring>
 #include <thread>
@@ -105,6 +107,19 @@ void ARRequestResend()
 void ARStartDiscovery()
 {
     std::thread(ARDiscoveryThread).detach();
+}
+
+// @func 0x000AB7B0 ARDrawTargetImages
+void ARDrawTargetImages()
+{
+    if (!hud::Hud().allEnabled)
+        return;
+    for (const char* name : {"InGame.ARTarget.ImageSmall", "InGame.ARTarget.ImageBig", "InGame.ARTarget.ImageBig95"}) {
+        if (ape::ApeGuiObject* image = ape::FindGuiObject(name, nullptr)) {
+            image->Tick(0.0f);
+            image->Draw();
+        }
+    }
 }
 
 // @func 0x000A96B8 ARDiscoveredHost

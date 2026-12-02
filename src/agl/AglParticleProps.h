@@ -310,6 +310,16 @@ public:
     void AddMesh(class AglSubMesh* mesh);
     // Drops a reference; the last one destroys the properties.
     void Release();
+    void AddRef() { ++refCount; }
+    // Copies every setting of 'source' and shares its material or meshes
+    // and its property objects (references taken).
+    void CopyFrom(const AglEmitProperties& source);
+    // A copy of these properties. The velocity property, and with
+    // 'cloneColor' the colour property, stop being shared: this object
+    // takes fresh copies and the clone keeps the originals.
+    AglEmitProperties* Clone(bool cloneColor);
+    // Particles an emitter keeps alive at once: maxParticles, at most 256.
+    uint32_t GetParticleCapacity() const;
 
     int16_t refCount = 1;               // +0x00
     float ttl = 0.0f;                   // +0x04 particle lifetime (seconds); the colour fades are relative to it
@@ -333,6 +343,9 @@ public:
     float emitterFadeDist = 5.0f;       // +0x3C at least 1
     float field_40 = 1.0f;              // +0x40 1 when record flag 0x08 is set, else 0
     bool emitsMeshes = false;           // +0x44 particles are meshes rather than sprites
+    // +0x45: copied with the properties; the draw path then adds a GPU
+    // state command (method 0x328 of the console). NOTE: purpose unknown.
+    bool field_45 = false;
     // +0x48: the sprite material, or (overlaid on the console) up to four
     // particle meshes.
     class AglMaterial* material = nullptr;

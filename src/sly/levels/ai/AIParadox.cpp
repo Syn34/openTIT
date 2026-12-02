@@ -19,6 +19,8 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/anim/AnimController.h"
 #include "sly/anim/AnimLayer.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/game/AppRuntime.h"
 
 #include <cmath>
 
@@ -168,7 +170,7 @@ void ParadoxAI::Attach(Entity* attached)
     field_1D4 = 1;
     field_1BC = 1.0f;
     settled = 1;
-    field_202 = field_203 = false;
+    field_202 = cameraOnPlayer = false;
     arena = entity::FindEntity(0x4E16D4BEu);
     static constexpr uint32_t kBars[4] = {0x392E4B66u, 0xF92BBACFu, 0xDD6C1E82u, 0xE573C33Au};
     for (int i = 0; i < 4; ++i)
@@ -281,11 +283,187 @@ void ParadoxAI::ChooseState()
     }
 }
 
+// @func 0x0005D418 ParadoxAI::RunCommand
+void ParadoxAI::RunCommand(uint32_t command, float value)
+{
+    switch (command) {
+    case 0x7DC65D58u: {
+        settled = 0;
+        field_1CC = value;
+        const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
+        float threshold = 0.0f;
+        if (phase == 1)
+            threshold = paradox->maxHealth * 0.666f;
+        else if (phase == 2)
+            threshold = paradox->maxHealth * 0.333f;
+        if (paradox->health - g_paradoxDamageToParadox <= threshold)
+            settled = 1;
+        else
+            SetState(9);
+        break;
+    }
+    case 0x03D3B14Du:
+        settled = 0;
+        field_1CC = value;
+        SetState(7);
+        break;
+    case 0x989ED0A3u:
+        settled = 0;
+        field_1CC = value;
+        SetState(10);
+        break;
+    case 0xCC65890Au:
+        if (field_1FF) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+        }
+        if (field_1FE) {
+            settled = 1;
+            field_1FE = false;
+            break;
+        }
+        settled = 0;
+        field_1D4 = 1;
+        HideCurrentBar();
+        field_1FD = true;
+        field_1D8 = value;
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x0005C228 ParadoxAI::HandleQteInput
+void ParadoxAI::HandleQteInput()
+{
+    // The QTE button pressed this frame (the later tests win).
+    const AppPlayer& pad = GetAppRuntime().players[0];
+    const uint32_t pressed = pad.inputFlags & pad.inputMask;
+    int button = -1;
+    if (pressed & 0x20)
+        button = 1;
+    if (pressed & 0x80)
+        button = 0;
+    if (pressed & 0x40)
+        button = 2;
+    if (pressed & 0x10)
+        button = 3;
+    if (button == -1)
+        return;
+    if (button == int(field_1D4))
+        field_1C4 = 0.0f;
+
+    constexpr uint32_t kClip_StrikeA = 0xEBEB4CD1u;
+    constexpr uint32_t kClip_StrikeB = 0xCA791BDAu;
+    constexpr uint32_t kClip_Clash = 0xB461C8E5u;
+    if (state == 9 && button == 1 && (field_1FC || currentClip == 0xF0C73C6Au)) {
+        const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
+        float threshold = 0.0f;
+        if (phase == 1)
+            threshold = paradox->maxHealth * 0.666f;
+        else if (phase == 2)
+            threshold = paradox->maxHealth * 0.333f;
+        if (paradox->health - g_paradoxDamageToParadox <= threshold) {
+            settled = 1;
+            SetState(6);
+        } else {
+            // Paradox and the player trade the two strike clips.
+            const uint32_t clip = currentClip == kClip_StrikeA ? kClip_StrikeB : kClip_StrikeA;
+            auto* anim = static_cast<components::AnimComponent*>(characterComp);
+            if (anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0))
+                currentClip = clip;
+            Entity* player = g_game->PlayerCharacter(0);
+            if (player && player->HasTypeBit(1))   // NOTE: unchecked on the console
+                static_cast<components::AnimComponent*>(player->GetCharacterComponent())
+                    ->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0);
+        }
+        field_1FC = false;
+    }
+
+    if (field_1FD && button == 1) {
+        if (currentClip != kClip_Clash && !field_1FC)
+            return;
+        if (stateTime > field_1D8) {
+            settled = 1;
+            field_1FD = false;
+        } else {
+            PlayClashPair();
+            field_1FC = false;
+        }
+        return;
+    }
+
+    if (field_1E0 == -1)
+        return;
+    if (button != field_1E0) {
+        if (g_paradoxPunishIncorrectInput)
+            field_1C0 = 0;
+        return;
+    }
+    StartOneShotScript(0x3DD810B9u);
+    bars[field_1E0]->Show(true, true, false);
+    field_1E0 = -1;
+    field_1C0 = 0;
+    if (!g_paradoxCameraUseRandom)
+        return;
+    const anim::AnimController* controller = static_cast<const anim::AnimController*>(fightCamera->animController);
+    const anim::AnimLayer* layer = controller ? controller->FindLayer(0) : nullptr;
+    if (layer && !layer->IsDone(true))
+        return;
+    static constexpr uint32_t kCameraClips[4] = {0x53CA961Du, 0x53CA961Eu, 0x53CA961Fu, 0x53CA9620u};
+    const int pick = ape::RandomInt(ape::g_gameRandom, 0, 3);
+    fightCamera->PlayClipByHash(1.0f, 0.25f, 0.0f, kCameraClips[pick], 0, false, 0);
+}
+
+// @func 0x0005E990 ParadoxAI::PlayCamera
+void ParadoxAI::PlayCamera(uint32_t name, float interp)
+{
+    if (cameraMode) {
+        fightCamera->RemoveMode(1.0f, cameraMode);
+        delete cameraMode;
+        cameraMode = nullptr;
+    }
+    Entity* player = g_game->PlayerCharacter(0);
+    if (player && !player->HasTypeBit(1))
+        player = nullptr;
+    if (!cameraOnPlayer) {
+        field_202 = false;
+        cameraOnPlayer = true;
+        entity::EntityChildLink link;
+        link.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+        link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+        link.flags = entity::kChild_ForwardAnim;
+        link.child = fightCamera;
+        if (player)   // NOTE: the console attaches to a missing player too
+            player->AttachChild(link);
+        fightCamera->SetActiveVisual(true);
+        fightCamera->flags |= 0x8000u;
+    }
+    if (phase == 3) {
+        // Clip -> phase 3 clip (table 0x00F5583C). NOTE: clip names not known.
+        static constexpr uint32_t kPhase3Clips[16][2] = {
+            {0x8A575100u, 0xB72AE431u}, {0x8A575101u, 0xB72AE432u}, {0x8A575102u, 0xB72AE433u},
+            {0x8A575103u, 0xB72AE434u}, {0xFED8165Au, 0xA45CA90Bu}, {0xFED8165Bu, 0xA45CA90Cu},
+            {0xFED8165Cu, 0xA45CA90Du}, {0xFED8165Du, 0xA45CA90Eu}, {0x93BAA604u, 0xD9F630F5u},
+            {0xD0D1BD94u, 0x4F623183u}, {0xA1EA2A8Du, 0x2094CE3Cu}, {0xB6947C85u, 0xB6DCE0F4u},
+            {0x81BF7A01u, 0x3FB14BB2u}, {0x8BFDAFB1u, 0x745D40E2u}, {0x507D9318u, 0x8DCE1887u},
+            {0x0B2BAE90u, 0x276EE2BFu},
+        };
+        for (const auto& clip : kPhase3Clips) {
+            if (clip[0] == name) {
+                name = clip[1];
+                break;
+            }
+        }
+    }
+    fightCamera->PlayClipByHash(1.0f, interp, 0.0f, name, 0, false, 0);
+}
+
 // @func 0x0005FE40 ParadoxAI::FreezeCamera
 void ParadoxAI::FreezeCamera()
 {
-    if (field_203) {
-        field_203 = false;
+    if (cameraOnPlayer) {
+        cameraOnPlayer = false;
         // NOTE: the console detaches from a missing player too.
         if (Entity* player = PlayerCharacter())
             player->DetachChild(fightCamera);
@@ -528,8 +706,8 @@ void ParadoxAI::FinishPhaseSequence()
     }
     Entity* player = PlayerCharacter();
     Entity* character = player && player->HasTypeBit(3) ? player : nullptr;
-    if (field_203) {
-        field_203 = false;
+    if (cameraOnPlayer) {
+        cameraOnPlayer = false;
         if (player)
             player->DetachChild(fightCamera);
         fightCamera->SetActiveVisual(false);

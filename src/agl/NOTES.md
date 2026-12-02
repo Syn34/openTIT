@@ -346,3 +346,26 @@ The full link was failing because of files outside `src/agl`: missing
   0x0054D4C0 / SelectTechnique 0x0054DAB4 (its technique BeginMaterial/Draw 0x0054CE80/
   0x0054D23C are TODO). `UploadViewSpaceMatrix` 0x004FCC34 (particles), `AglLight`
   (0x00526494 create, 0x0050CAE8 free).
+
+## Particle emitters (worker C, round 2)
+* `AglParticleEmitter.h/.cpp`: the three emitter classes (vtables 0x00B232D8 `AglEmitter`, 0x00B23308
+  `AglTEmitter`, 0x00B23338 `AglParticleEmitter`), the particle ring (0x24-byte particles, pooled 0x18
+  ring header) and emitter update: burst cycle, emission accumulator, transform velocity, spawn
+  (0x0079D280), retire, prewarm (props flag 0x40), update culling (emitter flag 0x80 + props flag 0x20),
+  collision planes (0x00505E90/0x00505C30/0x00505D50), light tint (0x00500D40, `AglLight` fields named),
+  the draw packet (0x00506050), vertex constants (0x005012A4) and the emitter draw queue (0x00527FEC).
+* Props `flags2A` bits: 0x10 continuous emission, 0x20 always update, 0x40 prewarm, 0x80 world space
+  (the emitter follows the instance's world matrix: `ApeEmitterInstance::SetDef` 0x005A44A4).
+  New props field `field_45` (copied, read by the draw path).
+* World side (`ape/world`): `ApeEmitterDef` now holds the typed properties/emitter, the emitter def
+  list (0x0119457C, relocation callback 0x0059D524), Create/Clone/Destroy, the EMIT chunk (0x0059DB28)
+  with the properties load callback (0x0059D6BC), the draw (VirtualSlot5 0x0059D578),
+  `UpdateEmitterDefs` (0x005902B8, mask 0x01194570 = `WorldUpdateMasks::emitterClasses`, time scales
+  0x01194574), `CreateEmitterInstance` 0x005A3FFC and `ApeEmitterInstance::Clone` 0x005A42D0.
+* Still open: the draw itself (`AglParticleEmitter::Draw` 0x00507B18 is a TODO stub): particle
+  evaluation 0x00506598 (writes the per-particle arrays at 0x010C5D30..), the six sprite builders
+  0x005019B8..0x005043B0 (one per alignment), mesh particles 0x00504D40..0x00505740, the SPU path
+  0x005073F8/0x005077B4/0x00501820, the SPU job record 0x0050809C (slot 4, left at the base's
+  `return false`), material bind 0x0079CD0C, the frame pass over the draw queue 0x00528130.
+  `UpdateEmitterDefs` has no caller until the world update 0x00596A8C (UpdateProcAnims) is ported.
+* 0x0059D6BC: process class 1 emitters always update and are prewarmed.

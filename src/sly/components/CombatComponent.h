@@ -33,6 +33,15 @@ public:
     // NOTE: the mode requests once listed here (0x00276558/0x00275110) belong
     // to the FX component (FxComponent.h).
     // TODO(0x002766A8 CombatComponent slot 4), TODO(0x002794F0 CombatComponent::Update).
+    // Runs `scriptHash` from the owner's script library as the combat script
+    // (one frame of it at once) and returns it. A running script is sent to
+    // "End" and let go first when a new one starts or `restart` is set; a
+    // zero hash keeps the current one (0x00274EB0). The script's int
+    // variable 0x25431D90 receives the collision group of the owner's
+    // physics component.
+    ape::ApeAnimScriptInstance* PlayScript(uint32_t scriptHash, bool restart);
+    // Pad rumble for a player character owner (0x00279414).
+    void Rumble(float strength, float duration) const;
 
     uint32_t state = 0;                   // 0x18 combat state block
     uint32_t field_1C = 0;                // 0x1C

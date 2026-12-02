@@ -935,6 +935,32 @@ public:
     bool Release(bool kill) override;                 // slot 10
     const TargetableCLinkedDef* LinkedDef() const { return static_cast<const TargetableCLinkedDef*>(def); }
 
+    // Bits of linkedFlags.
+    enum LinkedFlags : uint32_t {
+        kLinked_Placement = 0x10000000u,   // bit 28: the placement's flag
+        kLinked_OnProp    = 0x20000000u,   // bit 29: hangs from an interactive prop
+        kLinked_Collected = 0x40000000u,   // bit 30: a player took it
+        kLinked_Active    = 0x80000000u,   // bit 31: can be taken
+    };
+    // Slot 62: a player using a treasure (definition linkFlags bit 27)
+    // that is not collected automatically gets the "return the treasure?"
+    // prompt (no prompt while a goal is failing) (0x00201EA4).
+    bool InteractionBegin(Entity* user) override;
+    // Slots 83/84: a player character bumping into (or hitting) the item
+    // collects it: it becomes linked to the player (0x00201FC8 / 0x00202098).
+    void OnHitCategory0(EntityHitRecord& hit) override;
+    void OnHitCategory1(EntityHitRecord& hit) override;
+    // Starts the return-treasure microgame with `carrier` holding the
+    // treasure at its definition's carry point (0x002025B0).
+    void BeginReturnTreasure(Entity* carrier);
+    // "Yes" answer of the prompt (0x002027B0).
+    static void OnReturnPromptYes(void* treasure);
+
+private:
+    // The common part of the two hit slots.
+    void CollectBy(Entity* source);
+public:
+
     int32_t field_1B8 = -1;              // 0x1B8
     uint32_t field_1BC = 0;              // 0x1BC
     ape::Vec3 field_1C0{};               // 0x1C0

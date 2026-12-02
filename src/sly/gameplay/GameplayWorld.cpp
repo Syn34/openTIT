@@ -3,6 +3,7 @@
 // and HUD modules provide the real implementations.
 #include "sly/gameplay/GameplayWorld.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeBase.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/AudioVoices.h"
@@ -19,11 +20,23 @@ namespace gameplay {
 
 // -- entities ----------------------------------------------------------------
 uint32_t EntityNameHash(const WorldObject* entity) { return WorldObjectKey(entity); }
-void EntityAddRef(WorldObject*) {}
-void EntityRelease(WorldObject*, bool) {}
-bool EntityIsActor(const WorldObject*) { return false; }
-bool EntityIsCharacter(const WorldObject*) { return false; }
-bool EntityHasController(const WorldObject*) { return false; }
+namespace {
+entity::Entity* AsEntity(WorldObject* object) { return reinterpret_cast<entity::Entity*>(object); }
+const entity::Entity* AsEntity(const WorldObject* object) { return reinterpret_cast<const entity::Entity*>(object); }
+} // namespace
+void EntityAddRef(WorldObject* entity)
+{
+    if (entity)
+        AsEntity(entity)->AddRef();
+}
+void EntityRelease(WorldObject* entity, bool destroy)
+{
+    if (entity)
+        AsEntity(entity)->Release(destroy);
+}
+bool EntityIsActor(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(1); }
+bool EntityIsCharacter(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(3); }
+bool EntityHasController(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(4); }
 bool EntityShowsWhenControlled(const WorldObject*) { return false; }
 bool EntityHasUpdateHook(const WorldObject*) { return false; }
 bool EntityIsShown(const WorldObject*) { return true; }
@@ -56,10 +69,21 @@ void EntitySetEmitterParam(WorldObject*, uint32_t) {}
 ape::Vec3 EntityPosition(const WorldObject* entity) { return CharacterPosition(entity); }
 ape::Matrix34 EntityTransform(const WorldObject* entity)
 {
-    ape::Matrix34 m{};
-    m.xAxis.x = m.yAxis.y = m.zAxis.z = 1.0f;
-    m.translation = EntityPosition(entity);
-    return m;
+    return reinterpret_cast<const entity::Entity*>(entity)->transform;
+}
+void EntityMoveTo(WorldObject* entity, const ape::Matrix34& transform)
+{
+    auto* e = reinterpret_cast<entity::Entity*>(entity);
+    e->SetTransform(transform);
+    if (e->object)
+        e->object->MarkDirty();
+}
+ape::Matrix34 EntityRootMotion(WorldObject* entity, float dt)
+{
+    ape::Matrix34 delta = ape::world::kWorldIdentity;
+    // NOTE: the console leaves `consume` undefined; the base ignores it.
+    reinterpret_cast<entity::Entity*>(entity)->RootMotionDelta(delta, false, 0, dt);
+    return delta;
 }
 bool EntityPartTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out)
 {

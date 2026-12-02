@@ -383,12 +383,18 @@ void CreatePostProcBuffers()
 
 namespace {
 bool g_postProcBuffersCreated = false;   // 0x010DDB84
+
+// @func 0x0051FF18 PreparePostProcSurfaces
+// The platform part of the start-up, the counterpart of
+// ReleasePostProcSurfaces: empty on the console.
+void PreparePostProcSurfaces() {}
 }
 
 // @func 0x00546EF4 InitPostProcBuffers
 void InitPostProcBuffers()
 {
     if (!g_postProcBuffersCreated) {
+        PreparePostProcSurfaces();
         CreatePostProcBuffers();
         g_postProcBuffersCreated = true;
     }

@@ -101,6 +101,9 @@ public:
     class DragonOwnedObject* ownedObject = nullptr;
 
     int HeadIndex(const DragonBodyPart* part) const;
+    // Plays `clip` on the dragon (layer 0) and on each living head that is
+    // not used by a thread (on the head's layer, field_28) (0x002F63E0).
+    void PlayClip(float blend, uint32_t clip, bool loop);
     // 0x002FEA20: despawns the spawners, hides the objects, switches the
     // bodies off and puts every head, the laser and the root back to idle.
     void ResetEncounter();
@@ -117,6 +120,11 @@ public:
     // NOTE: no direct caller; probably handed out as a callback.
     static bool NotifyHeadEvent(entity::Entity* head);
 };
+
+// A projectile of `def` that `owner` holds at the position of `frame`
+// (spawned without velocity at `speed`), aimed at `target` (0x002FBCC8).
+entity::Entity* DragonSpawnHeldProjectile(float speed, entity::Entity* owner, entity::EntityDef* def,
+                                          const ape::Matrix34& frame, const ape::Vec3& target);
 
 // ---------------------------------------------------------------------------
 // Actions

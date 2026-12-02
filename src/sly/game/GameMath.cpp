@@ -5,6 +5,8 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "sly/entity/Entity.h"
+#include "sly/physics/PhysicsQuery.h"
 
 #include <algorithm>
 #include <cmath>
@@ -279,6 +281,27 @@ float SegmentSegmentDistanceSq(const ape::Vec3& a0, const ape::Vec3& a1, const a
 bool SegmentsWithin(float radius, const ape::Vec3& a0, const ape::Vec3& a1, const ape::Vec3& b0, const ape::Vec3& b1)
 {
     return SegmentSegmentDistanceSq(a0, a1, b0, b1) <= radius * radius;
+}
+
+// @func 0x004A4780 HasLineOfSight
+bool HasLineOfSight(entity::Entity* from, entity::Entity* to, bool (*seeThrough)(entity::Entity*))
+{
+    // NOTE: the console collects up to eight hits in no particular order
+    // and stops at the first one that is not ignored.
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(from->transform.translation, to->transform.translation, hits, 8);
+    for (int i = 0; i < count; ++i) {
+        const uint32_t layer = hits[i].collisionLayer;
+        if (layer >= 16 || layer == 5 || layer == 6)
+            continue;
+        entity::Entity* hitEntity = hits[i].entity;
+        if (hitEntity == from || hitEntity == to)
+            continue;
+        if (!hitEntity)
+            return false;
+        return seeThrough ? seeThrough(hitEntity) : false;
+    }
+    return true;
 }
 
 namespace {

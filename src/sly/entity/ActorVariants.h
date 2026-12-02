@@ -269,6 +269,20 @@ public:
     // the definition's HUD element is shown again (0x001DB784).
     void InteractionEnd(bool completed) override;
 
+    // The input points run down at the control's rate (field_08 per
+    // second); once empty a held mover's script goes to the drained state
+    // (through 0x7FB3B232). The meter shows the fill ratio and the script
+    // steps a frame (0x001D85C0).
+    void DrainPoints(float dt);
+    // Stick mode: without the control's stick flags 30/29 a full mover is
+    // done: the user's component 0x0D goes off (its state kept in flags25C
+    // bit 28), state 6, the HUD element shows and the script reaches the
+    // filled state (through 0x7FB3B232); otherwise the points drain
+    // (0x001DA010).
+    void UpdateStickFill(float dt);
+    // The meter shows the fill ratio and the script steps a frame.
+    void ShowFill();
+
     // The control's first value is the maximum of input points.
     float MaxPoints() const { return control.field_00; }
 

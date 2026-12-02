@@ -7,6 +7,12 @@
 
 #include <cstdint>
 
+namespace agl {
+class AglEmitProperties;
+class AglEmitter;
+struct AglLight;
+}
+
 namespace ape::world {
 
 struct AglMesh;
@@ -22,10 +28,12 @@ struct ApeGeomLod {
 // Draw request handed to definitions when an instance is drawn.
 // NOTE: only the fields the world code touches are known.
 struct ApeDrawParams {
-    uint8_t field_00[0x30];
-    Vec3 position;       // 0x30 world position of the instance
-    uint8_t field_40[5];
-    uint8_t alpha;       // 0x45 0..255, scaled by distance fades
+    // 0x00: world matrix of the instance; the translation row (0x30) is
+    // its world position.
+    Matrix34 matrix;
+    const agl::AglLight* light = nullptr;  // 0x40 lights selected for the instance
+    int8_t sortBias = 0;                   // 0x44 draw order bias (emitters: 512 sort units each)
+    uint8_t alpha = 0xFF;                  // 0x45 0..255, scaled by distance fades
 };
 
 // Geometry definition record as stored in the level data.
@@ -149,15 +157,48 @@ public:
     ApeEmitterDef();
     ~ApeEmitterDef() override;
     void Release() override;
+    // Queues the emitter for drawing at the instance (when it has live
+    // particles and is within the emitter's far distance); 0 when culled.
+    int VirtualSlot5(void* drawParams) override;
     // @func 0x0059D6B8 ApeEmitterDef::VirtualSlot6
     void VirtualSlot6(int arg) override {}
 
-    // NOTE: the particle system members (0x70 particle definition, 0x74
-    // particle ring buffer) belong to the renderer and are not ported.
-    void* m_particleDef = nullptr;     // 0x70
-    void* m_particleBuffer = nullptr;  // 0x74
+    // A pooled definition holding 'props' and 'emitter', added to the
+    // emitter definition list.
+    static ApeEmitterDef* Create(agl::AglEmitProperties* props, agl::AglEmitter* emitter);
+    // A new definition with the shared fields, a copy of the properties
+    // (see AglEmitProperties::Clone) and a new emitter on them.
+    ApeEmitterDef* Clone(bool cloneColor) const;
+    // Destroys a definition (unregisters it and leaves the emitter list).
+    static void Destroy(ApeEmitterDef* def);
+    static void DestroyErased(void* def);
+    // Back to the defaults; drops the properties and the emitter.
+    void Reset();
+    // Reference counted properties / owned emitter (the previous one is
+    // released / destroyed).
+    void SetProperties(agl::AglEmitProperties* props);
+    void SetEmitter(agl::AglEmitter* emitter);
+    // Load callback of the emitter properties read inside an emitter
+    // definition chunk: creates the definition's emitter.
+    static void OnPropertiesLoaded(agl::AglEmitProperties* props, void* def, int phase);
+
+    agl::AglEmitProperties* m_particleDef = nullptr;   // 0x70
+    agl::AglEmitter* m_particleBuffer = nullptr;       // 0x74 the emitter
     uint8_t m_isDynamic = 0;           // 0x78 cleared when the instance leaves the dynamic list
+    int16_t m_listIndex = -1;          // 0x7A slot in the emitter definition list
 };
+
+// Every live emitter definition (0x0119457C on the console: a fixed array
+// whose removal moves the last element into the freed slot).
+uint32_t GetEmitterDefCount();
+ApeEmitterDef* GetEmitterDef(uint32_t index);
+// Advances the emitters of 'count' definitions by dt, each scaled by the
+// time scale of its class (definition +0x78); skips definitions without
+// references and classes masked off in WorldUpdateMasks::emitterClasses.
+// The world update hands the list over in slices of up to 0x200.
+void UpdateEmitterDefs(float dt, ApeEmitterDef* const* defs, uint32_t count);
+// Time scale of emitter class 0 (static) or 1 (dynamic) (0x01194574, 1 by default).
+void SetEmitterTimeScale(int emitterClass, float scale);
 
 // --- point -------------------------------------------------------------------------------
 
@@ -221,6 +262,7 @@ int LoadLightDefChunk(iff::IffReader* reader, void* arg);
 int LoadLightDefRecordChunk(iff::IffReader* reader, void* arg);
 int LoadCameraDefChunk(iff::IffReader* reader, void* arg);
 int LoadCameraDefRecordChunk(iff::IffReader* reader, void* arg);
+int LoadEmitterDefChunk(iff::IffReader* reader, void* arg);         // "EMIT"
 int LoadEmitterDefRecordChunk(iff::IffReader* reader, void* arg);
 int LoadPointDefChunk(iff::IffReader* reader, void* arg);
 int LoadPointDefRecordChunk(iff::IffReader* reader, void* arg);

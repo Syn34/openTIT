@@ -423,8 +423,8 @@ void PushBlockTrigger::OnExit(Entity* entity)
 {
     if (!entity || !(entity->HasTypeBit(kType_Pushable)))
         return;
-    // NOTE: the console runs the FX leave helper (0x0021FB38, not ported)
-    // unless the message has already been seen; only the base part remains.
+    // The console inlines FxTrigger::OnExit here (end the effect unless the
+    // message was already seen, then the base leave).
     FxTrigger::OnExit(entity);
 }
 

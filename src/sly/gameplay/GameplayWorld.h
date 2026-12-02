@@ -100,6 +100,10 @@ void EntitySetEmitterParam(WorldObject* entity, uint32_t value);
 ape::Vec3 EntityPosition(const WorldObject* entity);
 // World transform: axes from +0x60, translation +0x90.
 ape::Matrix34 EntityTransform(const WorldObject* entity);
+// Virtual slot 21 (SetTransform), then the world object is marked dirty.
+void EntityMoveTo(WorldObject* entity, const ape::Matrix34& transform);
+// Virtual slot 52: the motion of the root of the clip on layer 0 over `dt`.
+ape::Matrix34 EntityRootMotion(WorldObject* entity, float dt);
 // The frame of a part of an entity: a bone (world space, scale kept), else an
 // object of the entity's hierarchy with that name; false without either.
 bool EntityPartTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out);

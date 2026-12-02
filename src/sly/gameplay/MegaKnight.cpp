@@ -20,6 +20,9 @@
 #include "sly/levels/LevelServices.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/MegaKnightHooks.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "ape/world/ApeBase.h"
 #include "sly/tuning/MegaKnightDragonTuning.h"
 
 #include <cmath>
@@ -293,6 +296,42 @@ void MegaKnightStampManager::QueueStamp(float delay, float duration, uint32_t ki
     p->field_60 = field60;
     p->flag = flag;
     pending.PushBack(p);
+}
+
+// ===========================================================================
+// Helpers
+// ===========================================================================
+
+// @func 0x0030FBC0 MKSetPlayerRadarPathsVisible
+void MKSetPlayerRadarPathsVisible(bool visible)
+{
+    entity::Entity* player = MKPlayerCharacter();
+    if (!player || !entity::EntityTargeting(player))
+        return;
+    static_cast<components::RadarComponent*>(entity::EntityTargeting(player))->SetPathsVisible(visible);
+}
+
+// @func 0x00307F70 MKFireProjectile
+entity::Entity* MKFireProjectile(entity::Entity* owner, entity::EntityDef* def, const ape::Vec3& from,
+                                 const ape::Vec3& to)
+{
+    ape::Matrix34 launch = ape::world::kWorldIdentity;
+    launch.translation = {from.x, from.y, from.z, 1.0f};
+    ape::Vec3 direction = {to.x - from.x, to.y - from.y, to.z - from.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(direction.x * direction.x + direction.y * direction.y +
+                                       direction.z * direction.z);
+    direction = {direction.x * inv, direction.y * inv, direction.z * inv, 0.0f};
+    const auto* physDef = static_cast<const entity::PhysicalEntityDef*>(def);
+    entity::Entity* spawned = entity::SpawnProjectile(physDef->field_DC, def, owner, launch, direction,
+                                                      owner->GetRenderId(), nullptr, nullptr, true);
+    if (!spawned)
+        return nullptr;
+    auto* projectile = static_cast<entity::PhysicalEntity*>(spawned);
+    ape::Matrix34 aim = ape::world::kWorldIdentity;
+    aim.translation = {to.x, to.y, to.z, 1.0f};
+    projectile->SetCarriedTransform(aim);
+    projectile->launchPoint = from;
+    return projectile;
 }
 
 // ===========================================================================

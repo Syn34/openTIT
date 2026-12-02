@@ -51,13 +51,6 @@ void SizeInstancePool(uint16_t configured, uint32_t defaultSize)
     (void)GetInstanceMap(T::kInstanceType);
 }
 
-// TODO(0x0059DB28 LoadEmitterDefChunk) the emitter definition chunk builds
-// the particle system definition, which is not ported; the chunk is skipped.
-int LoadEmitterDefChunk(iff::IffReader*, void*)
-{
-    return 1;
-}
-
 // Debug drawing of the world module (regions, occluders): two shader
 // classes, a translucent material of the first and a position-only vertex
 // layout (0x0119509C / 0x0119509D, 0x00F88964..0x00F8896C, 0x0116BE00).

@@ -3,6 +3,7 @@
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/levels/ARServer.h"
 #include "sly/components/Components.h"
 #include "sly/game/hud/HudCostumeWheel.h"
 #include "sly/entity/Character.h"
@@ -162,7 +163,7 @@ void HudDrawWorldElements() {}
 void TimeSourceDraw(void*) {}
 void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
 void MinigameEndFrame(void*) {}
-void ARDrawTargets() {}
+void ARDrawTargets() { levels::ARDrawTargetImages(); }
 void AbortSystemDialog() {}
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
 int32_t SaveErrorCode() { return 0; }

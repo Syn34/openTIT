@@ -2,12 +2,23 @@
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/MegaKnightHooks.h"
 #include "sly/components/RadarComponent.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/entity/EntityHooks.h"
 
 namespace sly {
 namespace gameplay {
 
-void MKPlayClip(entity::Entity*, uint32_t, float, float, bool) {}
-bool MKClipDone(entity::Entity*) { return true; }
+void MKPlayClip(entity::Entity* entity, uint32_t clip, float speed, float blend, bool loop)
+{
+    auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent());
+    if (anim)
+        anim->PlayAnim(speed, blend, 0.0f, 0.0f, clip, 0, loop, -1);
+}
+bool MKClipDone(entity::Entity* entity)
+{
+    const auto* anim = static_cast<const components::AnimComponent*>(entity->GetCharacterComponent());
+    return !anim || anim->IsDone(0, false);
+}
 bool MKRopeHeld(entity::Entity*) { return false; }
 void MKRopeReset(entity::Entity*) {}
 void MKRopeRelease(entity::Entity*) {}
@@ -17,7 +28,11 @@ void MKSetInteractionState(entity::Entity* entity, int state)
     if (comp)
         comp->SetState(state);
 }
-entity::Entity* MKPlayerCharacter() { return nullptr; }
+entity::Entity* MKPlayerCharacter()
+{
+    entity::Entity* player = entity::PlayerEntity(0);
+    return (player && player->HasTypeBit(3)) ? player : nullptr;
+}
 void MKAddTargetMarker(entity::Entity* player, entity::Entity* target, const ape::Vec3& offset)
 {
     components::RadarComponent* radar = components::EntityRadar(player);

@@ -14,6 +14,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "crt/libc/Libc.h"
 #include "sly/camera/CameraHooks.h"
+#include "sly/components/TargetingComponent.h"
 #include "sly/game/GameMath.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/SlyGame.h"
@@ -993,6 +994,28 @@ void SplineCameraMode::SetLookAt(Entity* entity)
         AssignEntity(lookAt, entity);
 }
 
+// @func 0x00109878 SplineCameraMode::UpdateTrackPoint
+void SplineCameraMode::UpdateTrackPoint(const ape::Vec3& point, const ape::Matrix34& view)
+{
+    if (!lookAt) {
+        SetXYZ(trackPoint, point);
+        return;
+    }
+    const ape::Vec3 other = lookAt->GetLocatorPosition(nullptr);
+    ape::Vec3 wanted = {(point.x + other.x) * 0.5f, (point.y + other.y) * 0.5f, (point.z + other.z) * 0.5f, 0.0f};
+    const ape::Vec3& eye = view.translation;
+    ape::Vec3 toPoint = {point.x - eye.x, point.y - eye.y, point.z - eye.z, 0.0f};
+    ape::Vec3 toMiddle = {wanted.x - eye.x, wanted.y - eye.y, wanted.z - eye.z, 0.0f};
+    ape::Vec3Normalize(toPoint);
+    ape::Vec3Normalize(toMiddle);
+    const float degrees = ape::AngleFromCosine(ape::Vec3Dot(toPoint, toMiddle)) * 57.29578f;
+    if (degrees > 40.0f)
+        wanted = point;
+    trackPoint.x += (wanted.x - trackPoint.x) * 0.1f;
+    trackPoint.y += (wanted.y - trackPoint.y) * 0.1f;
+    trackPoint.z += (wanted.z - trackPoint.z) * 0.1f;
+}
+
 // @func 0x0010B240 SplineCameraMode::Finish
 void SplineCameraMode::Finish()
 {
@@ -1048,6 +1071,40 @@ BinocucomCameraMode::~BinocucomCameraMode()
 void BinocucomCameraMode::Deactivate()
 {
     camera->fov = savedFov;
+}
+
+// @func 0x0010C680 BinocucomCameraMode::FindTargetInView
+Entity* BinocucomCameraMode::FindTargetInView(float maxAngle) const
+{
+    const ape::Matrix34& view = camera->transform;
+    ape::Vec3 forward = view.zAxis;
+    ape::Vec3Normalize(forward);
+    const ape::Vec3& eye = view.translation;
+    const auto* targeting = static_cast<const components::TargetingComponent*>(photoComponent);
+
+    Entity* best = nullptr;
+    float bestAngle = 3.4028235e38f;
+    for (Entity* candidate = targeting->NextTarget(0, nullptr); candidate;
+         candidate = targeting->NextTarget(0, candidate)) {
+        constexpr uint32_t kViewableTypes = 0x0C;   // type bits 2 and 3
+        if (!(candidate->typeBits[0] & kViewableTypes))
+            continue;
+        const ape::Vec3 center = candidate->GetCenter();
+        ape::Vec3 toward = {center.x - eye.x, center.y - eye.y, center.z - eye.z, 0.0f};
+        const float distanceSq = toward.x * toward.x + toward.y * toward.y + toward.z * toward.z;
+        if (std::fabs(distanceSq) < 1e-05f || !HasLineOfSight(camera, candidate, nullptr))
+            continue;
+        const float inverse = 1.0f / std::sqrt(distanceSq);
+        toward = {toward.x * inverse, toward.y * inverse, toward.z * inverse, 0.0f};
+        const float angle = ape::AngleFromCosine(ape::Vec3Dot(toward, forward));
+        if (maxAngle > 0.0f && angle >= maxAngle)
+            continue;
+        if (angle < bestAngle) {
+            bestAngle = angle;
+            best = candidate;
+        }
+    }
+    return best;
 }
 
 // @func 0x0010D9B0 BinocucomCameraMode::HoldZoom

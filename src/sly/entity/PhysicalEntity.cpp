@@ -15,6 +15,7 @@
 #include "ape/sys/ApeGeometry.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/entity/EntityTuning.h"
+#include "sly/game/GameMath.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 
 #include <cmath>
@@ -600,6 +601,75 @@ Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::M
         projectile->field_268 = speed;
     projectile->launchPoint = transform.translation;
     projectile->OnLaunched();
+    return projectile;
+}
+
+
+// -- weapon launches ------------------------------------------------------------------------
+
+ape::Vec3 LaunchAimPoint(const ProjectileLaunch& launch)
+{
+    ape::Vec3 aim = launch.target->GetAimPoint();
+    const ape::Vec3& offset = launch.targetOffset;
+    if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
+        return aim;
+
+    // Frame looking from the target back at the muzzle, upright.
+    const ape::Vec3& muzzle = launch.muzzle.translation;
+    ape::Vec3 back = {muzzle.x - aim.x, muzzle.y - aim.y, muzzle.z - aim.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(back.x * back.x + back.y * back.y + back.z * back.z);
+    back = {back.x * inv, back.y * inv, back.z * inv, 0.0f};
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    const ape::Vec3 side = {up.y * back.z - up.z * back.y, up.z * back.x - up.x * back.z,
+                            up.x * back.y - up.y * back.x, 0.0f};
+    aim.x += side.x * offset.x + up.x * offset.y + back.x * offset.z;
+    aim.y += side.y * offset.x + up.y * offset.y + back.y * offset.z;
+    aim.z += side.z * offset.x + up.z * offset.y + back.z * offset.z;
+    return aim;
+}
+
+// @func 0x000EEB08 SolveAimedLaunch
+bool SolveAimedLaunch(LaunchSolution& out, const ProjectileLaunch& launch)
+{
+    LaunchAtAngleQuery query;
+    query.from = launch.muzzle.translation;
+    query.to = LaunchAimPoint(launch);
+    query.targetVelocity = launch.leadTarget ? launch.target->GetVelocity() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    const auto* def = static_cast<const PhysicalEntityDef*>(launch.def);
+    if (!def->collisionShape)
+        return false;
+    const float gravity = def->FallAcceleration();
+    if (std::fabs(gravity) <= 0.0f)
+        return false;
+    query.angle = launch.angleOrSpeed;
+    query.maxRange = launch.maxRange;
+    query.gravity = gravity;
+    query.passes = 7;
+    ape::Vec3 landing;
+    return LaunchAtAngle(query, out.direction, out.speed, landing);
+}
+
+// @func 0x000EEE80 LaunchAimedProjectile
+Entity* LaunchAimedProjectile(const ProjectileLaunch& launch)
+{
+    if (!launch.target || !launch.def) {
+        return SpawnProjectile(0.0f, launch.def, launch.owner, launch.muzzle, {0.0f, 0.0f, 1.0f, 0.0f},
+                               launch.group, nullptr, nullptr, true);
+    }
+    LaunchSolution solution;
+    if (!SolveAimedLaunch(solution, launch))
+        return nullptr;
+    Entity* spawned = SpawnProjectile(solution.speed, launch.def, launch.owner, launch.muzzle, solution.direction,
+                                      launch.group, nullptr, nullptr, true);
+    if (!spawned)
+        return nullptr;
+
+    auto* projectile = static_cast<PhysicalEntity*>(spawned);
+    ape::Matrix34 aim = kIdentityFrame;
+    aim.translation = LaunchAimPoint(launch);
+    aim.translation.pad = 1.0f;
+    projectile->SetCarriedTransform(aim);
+    projectile->launchPoint = launch.muzzle.translation;
     return projectile;
 }
 

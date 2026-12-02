@@ -28,6 +28,9 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/tuning/RemoteItemTuning.h"
+#include "sly/entity/Character.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1660,6 +1663,100 @@ bool TargetableCLinked::Release(bool kill)
         }
     }
     return TargetableCBase::Release(kill);
+}
+
+namespace {
+// TargetableCLinkedDef::linkFlags bits read by the collect code.
+constexpr uint32_t kLinkDef_Treasure = 0x08000000u;      // bit 27: a treasure (returned through the microgame)
+constexpr uint32_t kLinkDef_ForcedCollect = 0x02000000u; // bit 25: collected even with the auto collect forced on
+constexpr uint64_t kClass_PlayerControlled = 0x1;         // class bit 0
+constexpr uint64_t kClass_NoCollect = 0x100;              // class bit 8. NOTE: meaning unknown
+} // namespace
+
+// @func 0x00201EA4 TargetableCLinked::InteractionBegin
+bool TargetableCLinked::InteractionBegin(Entity* user)
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    if (jobs && jobs->failingGoal)
+        return true;
+    if (!user || !(linkedFlags & kLinked_Active) || !(LinkedDef()->linkFlags & kLinkDef_Treasure) ||
+        g_itemCollectTreasureAutoCollectEnabled.Get() || !(user->classBits & kClass_PlayerControlled))
+        return true;
+    Entity* interacting = InteractionUser(EntityInteraction(this));
+    if (interacting && interacting->HasTypeBit(3))
+        static_cast<Character*>(interacting)->LeaveInteractState();
+    g_game->ShowPrompt(user, "$STR_TREASURE_OBJECTIVE", "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
+                       &TargetableCLinked::OnReturnPromptYes, this, nullptr, nullptr, true, true);
+    return true;
+}
+
+void TargetableCLinked::CollectBy(Entity* source)
+{
+    if (!source || !(source->classBits & kClass_PlayerControlled) || (source->classBits & kClass_NoCollect))
+        return;
+    linkedFlags |= kLinked_Collected;
+    if (!linked) {
+        linked = source;
+        source->AddRef();
+    }
+}
+
+// @func 0x00201FC8 TargetableCLinked::OnHitCategory0
+void TargetableCLinked::OnHitCategory0(EntityHitRecord& hit)
+{
+    const uint32_t linkFlags = LinkedDef()->linkFlags;
+    if ((linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get())
+        return;
+    if ((linkedFlags & kLinked_Collected) || !(linkedFlags & kLinked_Active))
+        return;
+    if (g_itemCollectAutoCollectForceOn.Get() && !(linkFlags & kLinkDef_ForcedCollect))
+        return;
+    CollectBy(hit.source);
+}
+
+// @func 0x00202098 TargetableCLinked::OnHitCategory1
+void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
+{
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if ((linkDef->linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get())
+        return;
+    if (hit.data.impact.damage * linkDef->damage.impactScale <= 0.0f)
+        return;
+    if ((linkedFlags & kLinked_Collected) || !(linkedFlags & kLinked_Active))
+        return;
+    CollectBy(hit.source);
+}
+
+// @func 0x002025B0 TargetableCLinked::BeginReturnTreasure
+void TargetableCLinked::BeginReturnTreasure(Entity* carrier)
+{
+    ape::Vec3 offset = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec3 angles = {0.0f, 0.0f, 0.0f, 0.0f};
+    uint32_t part = 0;
+    if (carrier && carrier->HasTypeBit(3)) {
+        const auto* charDef = static_cast<const CharacterDef*>(carrier->def);
+        part = charDef->treasurePart;
+        offset = charDef->treasureOffset;
+        angles = charDef->treasureAngles;
+    }
+    // Quaternion of the Euler angles (x, then y, then z).
+    const float cx = ape::FastCos(angles.x * 0.5f), sx = ape::FastSin(angles.x * 0.5f);
+    const float cy = ape::FastCos(angles.y * 0.5f), sy = ape::FastSin(angles.y * 0.5f);
+    const float cz = ape::FastCos(angles.z * 0.5f), sz = ape::FastSin(angles.z * 0.5f);
+    const ape::Vec4 rotation = {sx * cy * cz + cx * sy * sz, cx * sy * cz + sx * cy * sz,
+                                cx * cy * sz - sx * sy * cz, cx * cy * cz - sx * sy * sz};
+    const float* scale = g_itemCollectTreasureApproachEndScale.Get();
+    g_game->StartReturnTreasure(LinkedDef()->field_1B8, carrier, this, part, offset, rotation,
+                                {scale[0], scale[1], scale[2], 0.0f});
+}
+
+// @func 0x002027B0 TargetableCLinked::OnReturnPromptYes
+// NOTE: the console's prompt also hands over the prompting player, who
+// carries the treasure; the PC prompt callback only has the treasure, so
+// the first player carries it.
+void TargetableCLinked::OnReturnPromptYes(void* treasure)
+{
+    static_cast<TargetableCLinked*>(treasure)->BeginReturnTreasure(PlayerEntity(0));
 }
 
 // @func 0x001FB770 TargetableCBase::GetGravityFactor

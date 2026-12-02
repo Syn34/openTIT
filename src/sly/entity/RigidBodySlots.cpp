@@ -411,7 +411,7 @@ TargetableCLinked::TargetableCLinked(const objects::TargetableCLinkedInstanceDes
     constexpr uint32_t kLinkDef_LinkPlayer = 0x10000000u;
     constexpr uint32_t kLinkedLayer = 0x1D;
     if (desc.field_FD)
-        linkedFlags |= 0x10000000u;
+        linkedFlags |= kLinked_Placement;
     const TargetableCLinkedDef* linkDef = LinkedDef();
     if ((linkDef->linkFlags & kLinkDef_OwnLayer) && rigidBody && RigidBodyInWorld(rigidBody))
         RigidBodySetFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0xFFFF0000u) | kLinkedLayer);

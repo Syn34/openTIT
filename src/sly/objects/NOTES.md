@@ -163,5 +163,5 @@
   GetCenterOfMass (0x0075DB90), OnHitReaction.
 * CameraTrigger: occupant camera states (`CameraStateOf`, 0x0021612C), BuildCameraMode,
   DeactivateCamera and Update. The spline mode is created through `NewSplineCameraMode`
-  (ObjectsHooks; the console constructor 0x00108AF8 is in the camera module, not ported).
+  (ObjectsHooks), which forwards to the camera module constructor 0x00108AF8.
   Entity type bits 74/75 (+0xC8 0x400/0x800) are taken for "vehicle" / "wheeled vehicle".

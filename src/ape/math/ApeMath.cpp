@@ -436,6 +436,7 @@ void ColorToRGBA8(uint8_t out[4], const Vec4& color)
 // 32-bit address clamping (same behaviour, different instructions).
 // @func 0x0015C924 Matrix34Copy (copy 4)
 // @func 0x0015CA38 Matrix34Copy (copy 5)
+// @func 0x002370D0 Matrix34Copy (copy 6, same 32-bit clamped form)
 void Matrix34Copy(Matrix34& out, const Matrix34& m)
 {
     Vec3Copy(out.xAxis, m.xAxis);

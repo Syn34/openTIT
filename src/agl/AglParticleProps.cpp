@@ -146,6 +146,101 @@ void AglEmitProperties::Release()
 }
 
 namespace {
+// Points 'slot' at 'property' (reference counted, the previous object is
+// released).
+template <class T>
+void ShareProperty(T*& slot, T* property)
+{
+    if (slot == property)
+        return;
+    T* previous = slot;
+    slot = property;
+    if (property)
+        property->AddRef();
+    if (previous)
+        previous->Release();
+}
+} // namespace
+
+// @func 0x004FE3DC AglEmitProperties::CopyFrom
+void AglEmitProperties::CopyFrom(const AglEmitProperties& source)
+{
+    ttl = source.ttl;
+    invTtl = source.invTtl;
+    ttlVariance = source.ttlVariance;
+    emitRate = source.emitRate;
+    emitRateVariance = source.emitRateVariance;
+    burstDelay = source.burstDelay;
+    burstDelayVariance = source.burstDelayVariance;
+    burstDuration = source.burstDuration;
+    burstDurationVariance = source.burstDurationVariance;
+    maxParticles = source.maxParticles;
+    // The four flags of the emitter record; the low bits stay.
+    flags2A = static_cast<uint8_t>((flags2A & 0x0F) | (source.flags2A & 0xF0));
+    processClass = source.processClass;
+    alignment = source.alignment;
+    particleNearCull = source.particleNearCull;
+    particleFarCull = source.particleFarCull;
+    emitterFarCull = source.emitterFarCull;
+    emitterFadeDist = source.emitterFadeDist;
+    field_40 = source.field_40;
+    meshCount = source.meshCount;
+    maxDrawWords = source.maxDrawWords;
+    emitsMeshes = source.emitsMeshes;
+    // NOTE: the console does not release a material or meshes held before.
+    if (!emitsMeshes) {
+        material = source.material;
+        if (material)
+            material->AddRef();
+    } else {
+        for (uint8_t i = 0; i < meshCount; ++i) {
+            meshes[i] = source.meshes[i];
+            meshes[i]->AddRef();
+        }
+    }
+    field_45 = source.field_45;
+    aspect[0] = source.aspect[0];
+    aspect[1] = source.aspect[1];
+    materialParams[0] = source.materialParams[0];
+    materialParams[1] = source.materialParams[1];
+    ShareProperty(velocity, source.velocity);
+    ShareProperty(color, source.color);
+    ShareProperty(size, source.size);
+    ShareProperty(force, source.force);
+    ShareProperty(rotation, source.rotation);
+    ShareProperty(texAnim, source.texAnim);
+    ShareProperty(collision, source.collision);
+    ShareProperty(path, source.path);
+}
+
+// @func 0x005000C8 AglEmitProperties::Clone
+AglEmitProperties* AglEmitProperties::Clone(bool cloneColor)
+{
+    auto* clone = new AglEmitProperties();
+    clone->CopyFrom(*this);
+    // NOTE: the console assumes both properties are present.
+    if (velocity)
+        InstallProperty(velocity, velocity->Clone());
+    if (cloneColor && color) {
+        auto* copy = new AglColorProperty();
+        std::memcpy(copy->keys, color->keys, sizeof(copy->keys));
+        copy->count = color->count;
+        copy->fadeInRate = color->fadeInRate;
+        copy->fadeOutRate = color->fadeOutRate;
+        copy->shadeVariance = color->shadeVariance;
+        InstallProperty(color, copy);
+    }
+    return clone;
+}
+
+// @func 0x00500534 AglEmitProperties::GetParticleCapacity
+uint32_t AglEmitProperties::GetParticleCapacity() const
+{
+    constexpr uint32_t kMaxEmitterParticles = 256;
+    return std::min<uint32_t>(maxParticles, kMaxEmitterParticles);
+}
+
+namespace {
 
 constexpr uint32_t kParticleClassHash = 0x90873B1Bu;      // sprite particles
 constexpr uint32_t kMeshParticleClassHash = 0x59D9B0B7u;  // mesh particles

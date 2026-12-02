@@ -5,6 +5,10 @@
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/game/AudioSystem.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/SlyGame.h"
 
 namespace sly {
 namespace components {
@@ -54,6 +58,43 @@ CombatComponent::~CombatComponent()
         script = nullptr;
     }
     audio::StopVoice(voice, true);
+}
+
+// @func 0x00274EB0 CombatComponent::PlayScript
+ape::ApeAnimScriptInstance* CombatComponent::PlayScript(uint32_t scriptHash, bool restart)
+{
+    constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
+    if (script && (scriptHash != 0 || restart)) {
+        script->SetState(kScriptState_End);
+        script->SetRemoveWhenFinished(true);
+        script = nullptr;
+    }
+    if (scriptHash == 0)
+        return script;
+    script = owner->StartScript(scriptHash, 0, true);
+    if (!script)
+        return nullptr;
+    constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;   // NOTE: variable name not known
+    ape::ApeAnimScriptVar* var = script->FindVar(kVar_CollisionGroup);
+    if (var && var->GetType() == ape::AnimScriptVarType::Int) {
+        if (entity::EntityComponent* physics = owner->GetComponent00())
+            static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(int32_t(PhysicsComponentFilterInfo(physics) >> 16));
+    }
+    script->SetRemoveWhenFinished(false);
+    script->Update(0.0167f);
+    return script;
+}
+
+// @func 0x00279414 CombatComponent::Rumble
+void CombatComponent::Rumble(float strength, float duration) const
+{
+    constexpr uint32_t kType_Character = 0x08;
+    constexpr uint64_t kClass_Player = 1;
+    if (!owner || !(owner->typeBits[0] & kType_Character) || !(owner->classBits & kClass_Player))
+        return;
+    const uint8_t pad = g_game->players[owner->PlayerSlot()].padIndex;
+    if (pad < kLocalPlayerCount)   // NOTE: the console indexes the pad table unchecked
+        GetAppRuntime().players[pad].Rumble(strength, duration);
 }
 
 } // namespace components

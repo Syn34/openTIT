@@ -16,6 +16,7 @@
 #include "sly/entity/PropEntities.h"
 #include "sly/objects/Vehicle.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/Components.h"
 
 namespace sly {
 namespace levels {
@@ -144,7 +145,10 @@ uint32_t EntityMoveName(Entity*) { return 0; }
 void Component24Reset(EntityComponent*) {}
 void BodyClearRequestBit31(EntityComponent*) {}
 void BodySetRequestFlags(EntityComponent*, uint32_t) {}
-void Component12Release(EntityComponent*, bool) {}
+void Component12Release(EntityComponent* component, bool fromDeathState)
+{
+    static_cast<components::InventoryComponent*>(component)->DropRemaining(fromDeathState);
+}
 bool PatrolInteractionsBlocked() { return false; }
 ape::Vec3 BodyGravity(EntityComponent*) { return {0.0f, -9.81f, 0.0f, 0.0f}; }
 ape::Vec3 BodyVelocity(EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }

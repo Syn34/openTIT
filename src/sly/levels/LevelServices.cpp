@@ -323,9 +323,27 @@ void CharacterResetAfterSwap(WorldObject* character) { (void)character; }
 
 WorldObject* FindCameraInstance(uint32_t nameHash) { (void)nameHash; return nullptr; }
 
-void EntityAttach(WorldObject* parent, const EntityAttachDesc& desc) { (void)parent; (void)desc; }
-bool EntityForwardsAnimation(const WorldObject* entity) { (void)entity; return false; }
-void EntityUpdateTransform(WorldObject* entity) { (void)entity; }
+void EntityAttach(WorldObject* parent, const EntityAttachDesc& desc)
+{
+    entity::EntityChildLink link;
+    link.child = reinterpret_cast<entity::Entity*>(desc.child);
+    link.offset = desc.offset;
+    link.rotation = desc.rotation;
+    link.partName = desc.parentPart;
+    link.childPartName = desc.childPart;
+    link.flags = (desc.forwardAnim ? entity::kChild_ForwardAnim : 0u) |
+                 (desc.restoreState ? entity::kChild_RestoreState : 0u) |
+                 (desc.flag29 ? entity::kChild_KeepRotation : 0u) | (desc.flag28 ? entity::kChild_KeepScale : 0u) |
+                 (desc.flag27 ? (1u << 27) : 0u);
+    link.restoreBlend = desc.gravity;   // +0xE0 of the record
+    reinterpret_cast<entity::Entity*>(parent)->AttachChild(link);
+}
+bool EntityForwardsAnimation(const WorldObject* entity)
+{
+    constexpr uint32_t kEnt_ForwardAnimation = 0x200;
+    return (reinterpret_cast<const entity::Entity*>(entity)->flags & kEnt_ForwardAnimation) != 0;
+}
+void EntityUpdateTransform(WorldObject* entity) { reinterpret_cast<entity::Entity*>(entity)->UpdateTransform(); }
 void* EntityCarryComponent(WorldObject* entity) { (void)entity; return nullptr; }
 bool CarryCanTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; return false; }
 void CarryTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; }

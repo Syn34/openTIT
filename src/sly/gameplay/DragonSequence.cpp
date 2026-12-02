@@ -10,6 +10,7 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeSkeleton.h"
 #include "sly/entity/PhysicalEntity.h"
+#include "sly/components/AnimComponent.h"
 #include "sly/tuning/MegaKnightDragonTuning.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/game/GameMessages.h"
@@ -22,6 +23,36 @@
 
 namespace sly {
 namespace gameplay {
+
+// @func 0x002F63E0 DragonBoss::PlayClip
+void DragonBoss::PlayClip(float blend, uint32_t clip, bool loop)
+{
+    auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent());
+    anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, clip, 0, loop, -1);
+    for (DragonBodyPart* head : heads) {
+        if (head->alive && head->available)
+            static_cast<components::AnimComponent*>(GetCharacterComponent())
+                ->PlayAnim(1.0f, blend, 0.0f, 0.0f, clip, head->field_28, loop, -1);
+    }
+}
+
+// @func 0x002FBCC8 DragonSpawnHeldProjectile
+entity::Entity* DragonSpawnHeldProjectile(float speed, entity::Entity* owner, entity::EntityDef* def,
+                                          const ape::Matrix34& frame, const ape::Vec3& target)
+{
+    ape::Matrix34 launch = ape::world::kWorldIdentity;
+    launch.translation = {frame.translation.x, frame.translation.y, frame.translation.z, 1.0f};
+    entity::Entity* spawned = entity::SpawnProjectile(speed, def, owner, launch, ape::world::kWorldZero,
+                                                      owner->GetRenderId(), nullptr, nullptr, true);
+    if (!spawned)
+        return nullptr;
+    auto* projectile = static_cast<entity::PhysicalEntity*>(spawned);
+    ape::Matrix34 aim = ape::world::kWorldIdentity;
+    aim.translation = {target.x, target.y, target.z, 1.0f};
+    projectile->SetCarriedTransform(aim);
+    projectile->launchPoint = frame.translation;
+    return projectile;
+}
 
 namespace {
 

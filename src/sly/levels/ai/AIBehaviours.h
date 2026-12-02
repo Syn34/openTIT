@@ -804,6 +804,11 @@ public:
     // `margin` (plus `ring` times twice the margin) inside its bound
     // radius (0x00040E90).
     void ClampToPlayfield(float margin, ape::Vec3& pos, uint32_t ring) const;
+    // Throws the player character away from Bismarque when it stands within
+    // Entity.Bismarque.RepelPlayer.MaxDist on the ground plane: up at
+    // RepelPlayer.UpAngle, with the air force when it is AirHeight or more
+    // above him, playing the knock back clip (0x00040FB0).
+    void RepelPlayer();
     // Enters the current phase: health, phase timer, spline and the effect
     // script's phase states (0x0003E280).
     void StartPhase();
@@ -1009,9 +1014,26 @@ public:
     // current phase; every command is kept with its value for the next
     // think (0x0005FA08).
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
-    // TODO(0x0005E990 ParadoxAI::PlayCamera): pushes camera `name` with the
-    // given interpolation.
-    void PlayCamera(uint32_t name, float interp) { (void)name; (void)interp; }
+    // Drops the phase camera, attaches the fight camera to the player
+    // (once; it then forwards the player's animation) and plays the camera
+    // clip `name` on it, blending over `interp` (0x0005E990). In phase 3
+    // sixteen clips are swapped for their phase 3 versions.
+    void PlayCamera(uint32_t name, float interp);
+    // Carries out a script command the fight queued (OnScriptCommand) with
+    // its value (0x0005D418): 0x7DC65D58 settles once Paradox's health would
+    // fall to the phase's threshold (2/3, 1/3, 0 of the maximum) after a
+    // hit, else enters state 9; 0x03D3B14D / 0x989ED0A3 enter states 7 /
+    // 10; 0xCC65890A brings the hidden HUD bar back and hides bar 1 (or
+    // settles when field_1FE asked for it). The value goes to field_1CC
+    // (field_1D8 for 0xCC65890A).
+    void RunCommand(uint32_t command, float value);
+    // The QTE buttons player 0 just pressed (0x0005C228): button 1 in state
+    // 9 strikes (Paradox and the player play the alternating strike clips,
+    // or the phase ends at its health threshold), button 1 during the clash
+    // plays the next clash pair (or settles after field_1D8 seconds), and
+    // the button of the shown HUD bar (field_1E0) hides it, runs the
+    // 0x3DD810B9 script and may play a random camera clip.
+    void HandleQteInput();
     // Slot 2: the fight starts: the game camera becomes the fight camera
     // (blend restarted, reset every 0.1 s), Paradox and the player get a
     // bounding radius of 20, the boss meter shows Paradox, Paradox joins
@@ -1102,17 +1124,19 @@ public:
     float field_1CC = 5.0f;       // +0x1CC
     uint32_t field_1D0 = 0;       // +0x1D0
     uint32_t field_1D4 = 1;       // +0x1D4
+    float field_1D8 = 0.0f;       // +0x1D8 value of the last 0xCC65890A command
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
     int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
     uint32_t field_1E8 = 0;       // +0x1E8 one-shot script started with state 8
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
+    bool field_1FC = false;       // +0x1FC a strike or clash input is pending
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD
     bool field_1FE = false;       // +0x1FE
     bool field_1FF = false;       // +0x1FF
     bool field_202 = false;       // +0x202
-    bool field_203 = false;       // +0x203
+    bool cameraOnPlayer = false;  // +0x203 the fight camera is attached to the player
     uint32_t pendingCommand = 0;  // +0x1B0
     float pendingValue = 0.0f;    // +0x1B4
     bool hasPendingCommand = false;   // +0x1B8

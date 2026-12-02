@@ -11,6 +11,7 @@
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
 
 namespace sly {
+namespace entity { class Entity; }
 
 // Real roots of a*x^2 + b*x + c in ascending order; returns their count
 // (0, 1 for a double root, or 2).
@@ -106,6 +107,13 @@ void PushAndAverage(ape::Vec3& average, Vec3History& history, const ape::Vec3& s
 float SegmentSegmentDistanceSq(const ape::Vec3& a0, const ape::Vec3& a1, const ape::Vec3& b0, const ape::Vec3& b1);
 // True when the two segments come within `radius` of each other.
 bool SegmentsWithin(float radius, const ape::Vec3& a0, const ape::Vec3& a1, const ape::Vec3& b0, const ape::Vec3& b1);
+
+// Whether `from` can see `to`: a ray between their positions is cast and
+// the first hit that matters decides. Hits on either entity and on
+// collision layers 5, 6 and 16+ are ignored; level geometry blocks the
+// view; another entity blocks it unless `seeThrough` accepts it. True
+// when nothing is hit.
+bool HasLineOfSight(entity::Entity* from, entity::Entity* to, bool (*seeThrough)(entity::Entity*));
 
 // Signed area of a polygon in the XZ plane.
 float PolygonAreaXZ(const ape::Vec3* points, uint32_t count);

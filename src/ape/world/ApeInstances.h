@@ -91,7 +91,12 @@ public:
     // Recomputes the region mask from the world bounds (or resolves a pinned
     // region when `pinned` is set).
     void UpdateRegionMask(bool resolvePinned);
-    void SetShadowParams(uint32_t unused, uint32_t a, uint32_t b, bool recurse);
+    // Per-object draw callback of geometry instances (other render objects
+    // ignore it), applied to the render object children too when 'recurse'
+    // is set. The game uses it for the AI highlight (0x0001CC30 installs
+    // 0x0001CDA4 with the character as context).
+    using RenderCallback = void (*)(ApeRenderObj* object, void* context);
+    void SetRenderCallback(uint32_t unused, RenderCallback callback, void* context, bool recurse);
     void SetLodField(uint32_t value);
     bool IsDrawnThisFrame() const;
     // @func 0x007A99F8 ApeRenderObj::SetFrameStamp
@@ -117,8 +122,8 @@ public:
     uint8_t m_drawMode = 0;               // 4 bits (console bits 9..12 of word 0x140)
     uint32_t m_regionMask = 0;            // 0x144 (a region name hash while kXform_80 is set)
     uint16_t field_148 = 2;
-    uint32_t m_shadowParamA = 0;          // 0x14C
-    uint32_t m_shadowParamB = 0;          // 0x150
+    RenderCallback m_renderCallback = nullptr;   // 0x14C
+    void* m_renderContext = nullptr;             // 0x150
 };
 
 // Default RGBA of render objects (0x01164CA0).
@@ -239,6 +244,17 @@ public:
     ApeEmitterInstance() : ApeRenderObj(kInstanceType) {}
     ~ApeEmitterInstance() override;
     void Release() override;
+    // Takes the emitter definition: world space emitters follow this
+    // instance's world matrix; the draw distance is the emitter's far cull.
+    void SetDef(ApeDef* def) override;
+    // Copies the instance. kClone_Def, or kClone_04 for a world space
+    // emitter, gives the copy its own definition (flag 0x20: with its own
+    // colour property).
+    ApeObj* Clone(uint32_t flags) override;
+
+    // 0x154: the camera instance list the emitter is drawn for (weather
+    // effects, 0x005A4890), copied by Clone. NOTE: not modelled further.
+    const void* m_cameraList = nullptr;
 };
 
 class ApeCameraInstance : public ApeRenderObj {
@@ -354,6 +370,9 @@ ApeCameraInstance* CreateCameraInstance(ApeDef* def);
 ApePointInstance* CreatePointInstance(ApeDef* def);
 ApeSplineInstance* CreateSplineInstance(ApeDef* def);
 ApeLightInstance* CreateLightInstance(ApeDef* def);
+// An emitter instance of 'def', with its own copy of the definition when
+// 'cloneDef' is set or the emitter is a world space one.
+ApeEmitterInstance* CreateEmitterInstance(ApeDef* def, bool cloneDef);
 // Registers the procedural animations of a root object's hierarchy.
 void RegisterProcAnims(ApeObj* root);
 

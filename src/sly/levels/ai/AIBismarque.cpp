@@ -16,6 +16,7 @@
 #include "ape/core/ApeString.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace sly {
 namespace levels {
@@ -315,6 +316,54 @@ void BismarqueAI::ClampToPlayfield(float margin, ape::Vec3& pos, uint32_t ring) 
     pos.x = centre.x + dx * limit - dx * inset;
     pos.y = centre.y + dy * limit - dy * inset;
     pos.z = centre.z + dz * limit - dz * inset;
+}
+
+// @func 0x00040FB0 BismarqueAI::RepelPlayer
+void BismarqueAI::RepelPlayer()
+{
+    Entity* player = g_game->PlayerCharacter(0);
+    constexpr uint32_t kType_Scripted = 0x02, kType_Character = 0x08;
+    if (!player || !(player->typeBits[0] & kType_Scripted) || !(player->typeBits[0] & kType_Character))
+        return;
+    const ape::Vec3& from = transform.translation;
+    const ape::Vec3& at = player->transform.translation;
+    float dirX = at.x - from.x;
+    float dirZ = at.z - from.z;
+    const float height = at.y - from.y;
+    const float distanceSq = dirX * dirX + dirZ * dirZ;
+    const float maxDist = g_bismarqueRepelPlayerMaxDist;
+    if (distanceSq > maxDist * maxDist)
+        return;
+    if (distanceSq > 1e-05f) {
+        const float inv = 1.0f / std::sqrt(distanceSq);
+        dirX *= inv;
+        dirZ *= inv;
+    }
+    // Away along the ground, tilted up.
+    const float upAngle = g_bismarqueRepelPlayerUpAngle * 0.017453292f;
+    const float cosine = ape::FastCos(upAngle);
+    dirX *= cosine;
+    dirZ *= cosine;
+    const float up = ape::FastSin(upAngle);
+    const float inv = 1.0f / std::sqrt(dirX * dirX + up * up + dirZ * dirZ);
+    const float force = height >= g_bismarqueRepelPlayerAirHeight ? g_bismarqueRepelPlayerAirForce
+                                                                  : g_bismarqueRepelPlayerGroundForce;
+
+    if (EntityComponent* component = entity::EntityComponent03(player))
+        component->ResetState();
+    constexpr uint32_t kClip_KnockBack = 0x0022EC2Eu;   // NOTE: name not known
+    CharacterPlayClipNoBlend(player->GetCharacterComponent(), kClip_KnockBack);
+    player->SetState(0, 1);
+    player->SetState(1, 1);
+    static_cast<entity::Character*>(player)->Launch({dirX * inv * force, up * inv * force, dirZ * inv * force, 0.0f});
+    // Word +0x30 of the character's state data. NOTE: the meaning of the
+    // three bits (30, 23 and 22) is not known.
+    if (uint8_t* data = player->StateData(0)) {
+        uint32_t word;
+        std::memcpy(&word, data + 0x30, sizeof(word));
+        word |= 0x40000000u | 0x00800000u | 0x00400000u;
+        std::memcpy(data + 0x30, &word, sizeof(word));
+    }
 }
 
 // @func 0x0003E280 BismarqueAI::StartPhase

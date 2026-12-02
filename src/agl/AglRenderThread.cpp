@@ -170,6 +170,11 @@ uint32_t GetRenderFrame()
     return g_frames.renderFrame;
 }
 
+uint32_t GetFrame()
+{
+    return g_frames.frame;
+}
+
 void AdvanceFrame()
 {
     ++g_frames.frame;

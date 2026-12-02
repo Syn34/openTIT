@@ -2,6 +2,7 @@
 // (see GameShellHooks.h).
 #include "ape/world/ApeSceneSetup.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/PropEntities.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/components/Binocucom.h"
@@ -46,9 +47,15 @@ int32_t CharacterPower(const entity::Entity*) { return 0; }
 int32_t CharacterPowerMax(const entity::Entity*) { return 0; }
 // TODO(0x001753C0 Character::SetPower)
 void CharacterSetPower(entity::Entity*, int32_t) {}
-int32_t CharacterBombs(const entity::Entity*) { return 0; }
-// TODO(0x0016B5F0 Character::SetBombs)
-void CharacterSetBombs(entity::Entity*, int32_t) {}
+// The characters with type bit 10 are the Bentley alter ego (CompoundEntity).
+int32_t CharacterBombs(const entity::Entity* character)
+{
+    return static_cast<int32_t>(static_cast<const entity::CompoundEntity*>(character)->bombs);
+}
+void CharacterSetBombs(entity::Entity* character, int32_t bombs)
+{
+    static_cast<entity::CompoundEntity*>(character)->SetBombs(static_cast<uint32_t>(bombs));
+}
 void JobManagerCollectMask(entity::Entity* pickup)
 {
     if (game::JobManager* jobs = game::GetJobManager())

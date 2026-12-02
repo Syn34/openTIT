@@ -345,6 +345,11 @@ public:
     void SetTarget(Entity* entity);
     // 0x001089A8
     void SetLookAt(Entity* entity);
+    // Eases trackPoint a tenth of the way towards `point`, or towards the
+    // middle between it and the look-at entity while that middle stays
+    // within 40 degrees of `point` seen from `view`'s position; without a
+    // look-at entity trackPoint becomes `point` (0x00109878).
+    void UpdateTrackPoint(const ape::Vec3& point, const ape::Matrix34& view);
 
     Entity* target = nullptr;                          // 0x0C
     Entity* lookAt = nullptr;                          // 0x10
@@ -414,6 +419,11 @@ public:
     void ActivateFrom(const CameraViewState& previous) override { (void)previous; zoomFlags |= kZoom_Restart; }
     // Counts requests to hold the zoom; returns true while any is held (0x0010D9B0).
     bool HoldZoom(bool hold);
+    // The target of the photo component (kind 0) nearest the middle of the
+    // view: only entities with type bit 2 or 3 the camera can see, at most
+    // `maxAngle` radians off the view direction when that is positive
+    // (0x0010C680). Null when there is none.
+    Entity* FindTargetInView(float maxAngle) const;
 
     static constexpr uint16_t kZoom_Restart = 0x2000;
     Entity* player = nullptr;            // 0x0C

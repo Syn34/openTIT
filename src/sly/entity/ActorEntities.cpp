@@ -29,6 +29,7 @@
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/ActorVariants.h"
+#include "sly/entity/PropEntities.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/SlyGame.h"
@@ -1607,8 +1608,31 @@ Entity* InteractivePropBDef::Spawn(EntityPlacement* placement)
     return prop;
 }
 
-// TODO(0x001F50E4 InteractivePropB::SpawnAttached)
-void InteractivePropB::SpawnAttached() {}
+// @func 0x001F50E4 InteractivePropB::SpawnAttached
+void InteractivePropB::SpawnAttached()
+{
+    if (attached)
+        return;
+    EntityDef* attachedEntityDef = FindEntityDef(attachedDef);
+    if (!attachedEntityDef)
+        return;
+    // Only linked targets (type bit 6) are taken.
+    EntityPlacement placement(nullptr, attachedEntityDef);
+    Entity* spawned = SpawnFromDef(attachedEntityDef, placement);
+    if (spawned && spawned->HasTypeBit(6))
+        attached = spawned;
+    if (!attached)
+        return;
+
+    EntityChildLink link;
+    link.child = attached;
+    link.offset = {field_210.x, field_210.y, field_210.z, link.offset.pad};
+    link.rotation = rotation;
+    link.flags = kChild_ForwardAnim;
+    AttachChild(link);
+    // Bit 29 of the linked target's flags: it hangs from an interactive prop.
+    static_cast<TargetableCLinked*>(attached)->linkedFlags |= TargetableCLinked::kLinked_OnProp;
+}
 
 // @func 0x001E40E0 InteractivePropC::InteractionEnd
 void InteractivePropC::InteractionEnd(bool completed)
@@ -1617,13 +1641,11 @@ void InteractivePropC::InteractionEnd(bool completed)
     InteractionCancel();
 }
 
-namespace {
 // HUD time and texts of the turret prompts (globals 0x01052EC0, 0x01052F0C,
 // 0x01052FD4). NOTE: their writers are not identified; empty defaults.
 float g_turretPromptTime = 0.0f;
 const char* g_turretPromptTextA = nullptr;
 const char* g_turretPromptTextB = nullptr;
-} // namespace
 
 // @func 0x001E3A90 InteractivePropC::InteractionBegin
 bool InteractivePropC::InteractionBegin(Entity* user)
@@ -1763,11 +1785,7 @@ bool SearchlightActor::InteractionBegin(Entity* newUser)
     if (!newUser)
         return true;
     GameCamera* camera = MainGameCamera();
-    // NOTE: the console builds the mode with its full constructor
-    // (0x00111FE0, not ported), which also takes the user and the light.
-    auto* mode = new camera::SpotlightCameraMode(camera);
-    mode->player = newUser;
-    mode->spotlight = this;
+    auto* mode = new camera::SpotlightCameraMode(camera, newUser, this);
     cameraMode = mode;
     if (camera)
         camera->PushMode(0.7f, mode, false);

@@ -16,6 +16,9 @@
 #include "ape/world/ApeInstances.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/PlayerAbilities.h"
+#include "sly/game/Wind.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -561,6 +564,79 @@ void InventoryComponent::RecordPickpocketedDef(uint32_t defName)
         AwardTrophyByName(kAward_PickpocketDefs2);
     else if (kinds == g_inventoryPickpocketAward1NumDefs.Get())
         AwardTrophyByName(kAward_PickpocketDefs1);
+}
+
+// @func 0x00268CC8 InventoryComponent::DropRemaining
+void InventoryComponent::DropRemaining(bool fromDeathState)
+{
+    entity::Entity* holder = owner;
+    bool haveRange = false;
+    uint32_t locator = 0;
+    int32_t minCount = 0;
+    int32_t maxCount = 0;
+    if (selectedEntry < entries.Count()) {
+        constexpr uint32_t kType_Character = 0x08;
+        for (uint32_t i = 0; i < entries.Count(); ++i) {
+            InventoryEntry* entry = entries[i];
+            const InventoryGroupDesc* group = entry->item->group;
+            locator = group->hash14;
+            if (entry->noCurrent)
+                continue;
+            for (uint32_t j = (i == selectedEntry) ? entry->current : 0; j < entry->held.Count(); ++j) {
+                if (entity::Entity* held = entry->held[j].entity)
+                    held->SetVisible(false, true, true, true);
+                if (haveRange || !holder || !(holder->typeBits[0] & kType_Character))
+                    continue;
+                if (entry->slots[j].slot->IsLootTable())
+                    continue;
+                minCount = fromDeathState ? group->rangeBMin : group->rangeAMin;
+                maxCount = fromDeathState ? group->rangeBMax : group->rangeAMax;
+                haveRange = true;
+            }
+            entry->noCurrent = true;
+        }
+    }
+
+    ThrowCollectibleParams params;
+    InitThrowCollectibleParams(params);
+    params.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+    params.spawner = reinterpret_cast<WorldObject*>(holder);
+    params.locator = locator;
+    params.flag2F = fromDeathState;
+    if (haveRange) {
+        params.minCount = minCount;
+        params.maxCount = maxCount;
+        const bool bonus = game::PlayerProfileRef{g_game->players[0].index}.HasAbility(1) || flag34_30;
+        params.scale = bonus ? g_inventoryCoinIncreaseDeathPercent.Get() : 1.0f;
+    }
+    ThrowCollectibles(params);
+    selectedEntry = entries.Count();
+    if (EntityComponent* interaction = entity::EntityInteraction(holder))
+        static_cast<entity::InteractionComponent*>(interaction)->SetState(4);
+}
+
+// @func 0x00268FD8 InventoryComponent::EntryAttachFrame
+ape::Matrix34 InventoryComponent::EntryAttachFrame(uint32_t index) const
+{
+    const InventoryEntry* entry = entries[index];
+    ape::Matrix34 frame;
+    if (entry->attachBone != -1)
+        frame = owner->BoneTransform(entry->attachBone, true, true);
+    else if (entry->attachObject)
+        frame = entry->attachObject->GetWorld();
+    else
+        frame = owner->transform;
+    if (owner->object->HasScale())
+        ape::Matrix34NormalizeAxes(frame);
+    return frame;
+}
+
+// @func 0x002691A4 InventoryComponent::FirstEntryAttachFrame
+ape::Matrix34 InventoryComponent::FirstEntryAttachFrame() const
+{
+    if (entries.Count() == 0)
+        return {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+    return EntryAttachFrame(0);
 }
 
 // @func 0x0026924C InventoryComponent::SetItemsOption

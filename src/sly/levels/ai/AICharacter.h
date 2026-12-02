@@ -32,6 +32,11 @@ public:
     // constructor 0x00121BB8.
 };
 
+// Turns the AI highlight of `entity` on or off: a draw callback on its
+// world object (applied to the object's render children with `recurse`)
+// (0x0001CC30).
+void SetAIHighlight(entity::Entity* entity, bool on, bool recurse);
+
 // Event 1 / 0 to the AI controller listening to `entity` (its slot 11).
 void SignalAIControllerOn(entity::Entity* entity);
 void SignalAIControllerOff(entity::Entity* entity);

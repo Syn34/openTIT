@@ -3,6 +3,7 @@
 #include "sly/components/WeaponComponent.h"
 #include "sly/game/GameMessages.h"
 #include "sly/levels/ai/AIController.h"
+#include "sly/levels/ai/AICharacter.h"
 
 namespace sly {
 namespace knowledge {
@@ -26,7 +27,7 @@ void EntityAttachDirScript(Entity*, uint32_t) {}
 void EntityStopDirScript(Entity*) {}
 bool EntitySurfaceType(Entity*, uint32_t*) { return false; }
 void ScriptSetVar(void*, uint32_t, uint32_t) {}
-void AIHighlight(Entity*, bool) {}
+void AIHighlight(Entity* entity, bool on) { levels::ai::SetAIHighlight(entity, on, false); }
 void AISetAttackInvincible(Entity*, bool) {}
 void AISetMaxRotationRate(Entity*, float) {}
 void CharacterSetAdditiveAlpha(Entity*, float) {}
