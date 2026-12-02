@@ -12,11 +12,13 @@
 #include "sly/game/hud/HudHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioVoices.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/LevelParams.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/game/hud/HudManager.h"
 
+#include <cstdio>
 #include <cstring>
 
 #include <algorithm>
@@ -368,6 +370,50 @@ void SlyGame::RefreshMoviesPage(ape::ApeGuiObject* screen)
 } // namespace sly
 
 namespace sly {
+
+// @func 0x00473228 SlyGame::OnExtrasPageAccept
+void SlyGame::OnExtrasPageAccept(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kGuiEvent_Refresh = 0x10;
+    constexpr uint8_t kExtraOn = 0x02;
+    // The extras that replace the cane, by the damage type they give it.
+    constexpr uint32_t kDamage_Wrench = 0xCBEBC6C2u;   // extra 7
+    constexpr uint32_t kDamage_Amp = 0x635FB09Fu;      // extra 8
+    if (!event.object)
+        return;
+    int number = 0;
+    if (std::sscanf(event.object->name, "Extra%d", &number) != 1)
+        return;
+    const int index = number - 1;
+    if (index < 0 || index >= kExtraCount)
+        return;
+    game::JobManager* jobs = game::GetJobManager();
+    const uint32_t masks = jobs ? uint32_t(jobs->CountCollectedMasks()) : 0;
+    if (!ExtraEarned(index, masks, kExtras[index].masksNeeded)) {
+        audio::PlaySound(sliderStopSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        return;
+    }
+
+    game::PlayerProgress& profile = game::ProfileProgress(players[activePlayer].index);
+    profile.extraStates[index] ^= kExtraOn;
+    audio::PlaySound(toggleSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+    field_1054[1] = 1;   // NOTE: +0x1055, the options changed
+    // Pairs that exclude each other: the two paragliders, the two canes.
+    static const int kPartner[kExtraCount] = {1, 0, -1, -1, -1, -1, 7, 6};
+    if (kPartner[index] >= 0)
+        profile.extraStates[kPartner[index]] &= ~kExtraOn;
+    if (profile.extraStates[7] & kExtraOn)
+        profile.caneDamageType = kDamage_Amp;
+    else if (profile.extraStates[6] & kExtraOn)
+        profile.caneDamageType = kDamage_Wrench;
+    else
+        profile.caneDamageType = 0;
+
+    ape::ApeGuiObject* menuGui = nullptr;
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+        menuGui = hideout->gui;
+    ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
+}
 
 // @func 0x00472DF8 SlyGame::OnMoviesPageEvent
 void SlyGame::OnMoviesPageEvent(const ape::GuiEvent& event)

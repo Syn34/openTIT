@@ -27,12 +27,16 @@ using input::ApeInputDevice;
 class ApeAnimScriptSwapDefCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptSwapDefCommand() override;
+    // The object takes the definition of the "def" object (or the geometry
+    // definition of that name) when both are of the same kind; geometry
+    // definitions are cloned first with "CloneDef".
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
 private:
     uint32_t m_object = 0;
-    uint32_t m_def = 0;           // "def": object variable holding the new def
+    uint32_t m_def = 0;           // "def": object variable (or geometry definition name) holding the new def
     bool m_cloneDef = false;      // "CloneDef"
 };
 
@@ -81,6 +85,10 @@ private:
 class ApeAnimScriptSetVisibleCommand : public ApeAnimScriptCommand {
 public:
     ~ApeAnimScriptSetVisibleCommand() override;
+    // A material variable switches its material's draw flag, a GUI variable
+    // its node; anything else is a world object (or one of its parts) that
+    // is shown or hidden, its children too with the flag.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
@@ -88,7 +96,7 @@ private:
     uint32_t m_object = 0;
     uint32_t m_part = 0;          // "part"
     bool m_visible = false;       // "visible"
-    bool m_flagF5897C08 = false;  // NOTE: name unknown (also used by other commands)
+    bool m_flagF5897C08 = false;  // NOTE: name unknown (also used by other commands); the children follow
     bool m_fromWorld = false;     // attribute 0x6334AE6F
     bool m_setDirty = false;      // "SetDirty"
 };
@@ -194,6 +202,10 @@ public:
     // Refreshes the command's colour from the channel variables that are
     // set, then writes it into `color` (or adds it, with "add").
     void ApplyColor(ApeAnimScriptInstance* instance, uint8_t color[4]);
+    // Tints a GUI node, a material, a light (RGB) or a geometry instance:
+    // the named material of its meshes when there is one, else the
+    // instance colour.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
 private:
@@ -299,11 +311,14 @@ private:
 
 // "AttachObject": parents an object to another one (optionally at a part
 // or locator, with an offset and rotation, or at a matrix variable).
-// TODO(0x004C36D0 ApeAnimScriptAttachObjectCommand::Execute)
 class ApeAnimScriptAttachObjectCommand : public ApeAnimScriptCommand {
 public:
     ApeAnimScriptAttachObjectCommand();
     explicit ApeAnimScriptAttachObjectCommand(xml::XmlElement* element);
+    // Attaches the object to the target's bone named by the part (or the
+    // object of that name in the target's hierarchy), placed by the offset
+    // (or the matrix variable) composed with the target's locator.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     // @func 0x004C3604 ApeAnimScriptAttachObjectCommand::~ApeAnimScriptAttachObjectCommand
     // @func 0x004C3614 ApeAnimScriptAttachObjectCommand::~ApeAnimScriptAttachObjectCommand (deleting)
     ~ApeAnimScriptAttachObjectCommand() override = default;
@@ -315,18 +330,20 @@ private:
     uint32_t m_object = 0;        // +0x0C "object" (hash) / "ObjectHash" (int)
     uint32_t m_target = 0;        // +0x10 "target" / "TargetHash"
     uint32_t m_locator = 0;       // +0x14 "locator" / "LocatorHash"
-    uint32_t m_part = 0;          // +0x18 "part"
-    uint32_t m_field_1C = 0;      // +0x1C NOTE: hash attribute 0xFB888634, name unknown
+    uint32_t m_part = 0;          // +0x18 "part": bone (or sub object) of the target
+    // +0x1C NOTE: hash attribute 0xFB888634, name unknown: an int variable
+    // that supplies the part.
+    uint32_t m_field_1C = 0;
     uint32_t m_matrixVar = 0;     // +0x20 "matrix": matrix variable used as the offset
-    float m_offset[3] = {};       // +0x24 "posX/Y/Z" (only without a matrix variable)
-    float m_rotation[3] = {};     // +0x30 "rotX/Y/Z" (only without a matrix variable)
+    float m_rotation[3] = {};     // +0x24 "rotX/Y/Z" (radians unless a matrix variable is given)
+    float m_offset[3] = {};       // +0x30 "posX/Y/Z" (only without a matrix variable)
     float m_world[3] = {};        // +0x40 "worldX/Y/Z"
     // Flag byte +0x3C.
     bool m_flag72C27306 = true;   // bit 7 NOTE: name unknown (default on)
-    bool m_flagE48AEDBD = false;  // bit 6 NOTE: name unknown
+    bool m_flagE48AEDBD = false;  // bit 6 NOTE: name unknown; sets the object's transform flag 0x10
     bool m_flagFF40848E = false;  // bit 5 NOTE: name unknown
-    bool m_flag96423570 = false;  // bit 4 NOTE: name unknown
-    bool m_inheritScale = false;  // bit 3 "inheritscale"
+    bool m_flag96423570 = false;  // bit 4 NOTE: name unknown; sets transform flag 0x08
+    bool m_inheritScale = false;  // bit 3 "inheritscale" (transform flag 0x04)
     bool m_hasWorldX = false;     // bit 2 "worldX" given
     bool m_hasWorldY = false;      // bit 1
     bool m_hasWorldZ = false;      // bit 0
@@ -337,11 +354,19 @@ private:
 
 // "MoveObject": places an object relative to a target or a matrix
 // variable, with a fixed offset or one read from variables.
-// TODO(0x004C586C ApeAnimScriptMoveObjectCommand::Execute)
 class ApeAnimScriptMoveObjectCommand : public ApeAnimScriptCommand {
 public:
     ApeAnimScriptMoveObjectCommand() = default;
     explicit ApeAnimScriptMoveObjectCommand(xml::XmlElement* element);
+    // Moves a world object (its local transform; only the position with
+    // the 0xE48AEDBD flag) or a GUI node.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
+    // Refreshes the offset from its variables, then changes `transform`
+    // (the object's current local transform): it becomes the target's
+    // local transform, the matrix variable (without scale) or takes the
+    // offset's position/rotation; "local" composes the offset (or the
+    // matrix variable) with it instead.
+    void BuildTransform(ApeAnimScriptInstance* instance, Matrix34& transform);
     // @func 0x004C4D48 ApeAnimScriptMoveObjectCommand::~ApeAnimScriptMoveObjectCommand
     // @func 0x004C4D58 ApeAnimScriptMoveObjectCommand::~ApeAnimScriptMoveObjectCommand (deleting)
     ~ApeAnimScriptMoveObjectCommand() override = default;
@@ -353,17 +378,17 @@ private:
     uint32_t m_matrixVar = 0;     // +0x0C "matrix"
     uint32_t m_object = 0;        // +0x10 "object" / "ObjectHash"
     uint32_t m_target = 0;        // +0x14 "target"
-    Matrix34 m_offset{};          // +0x20 rotation from rotX/Y/Z, no translation
+    Matrix34 m_offset{};          // +0x20 rotation from rotX/Y/Z, translation from posX/Y/Z
     bool m_local = false;         // +0x60 "local"
-    bool m_flagE48AEDBD = false;  // +0x61 NOTE: name unknown (also used by AttachObject)
+    bool m_flagE48AEDBD = false;  // +0x61 NOTE: name unknown (also used by AttachObject); only the position moves
     bool m_hasPosition = false;   // +0x62 posX/Y/Z or a varpos/varrot variable given
     bool m_hasRotation = false;   // +0x63 rotX/Y/Z given
     bool m_hasTarget = false;     // +0x64
     uint32_t m_posVars[3] = {};   // +0x68 "varposX/Y/Z": float variables
     uint32_t m_rotVars[3] = {};   // +0x74 "varrotX/Y/Z"
     bool m_hasMatrixVar = false;  // +0x80
-    float m_rotation[3] = {};     // +0x90 NOTE: placement assumed (vector stores not decoded)
-    float m_position[3] = {};     // +0xA0 NOTE: placement assumed
+    float m_rotation[3] = {};     // +0x90 degrees (defaults of the rotation variables)
+    float m_position[3] = {};     // +0xA0 (defaults of the position variables)
 };
 
 // "SetPostProc": changes a post-processing effect of the anim script view

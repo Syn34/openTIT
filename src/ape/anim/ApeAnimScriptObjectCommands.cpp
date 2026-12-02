@@ -11,10 +11,14 @@
 #include "ape/world/ApeRegions.h"
 #include "agl/AglParticleProps.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglResources.h"
 #include "agl/AglPostProc.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeRenderNode.h"
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeSkeleton.h"
 
 #include <algorithm>
 #include <cmath>
@@ -181,7 +185,32 @@ ApeAnimScriptCommand* ApeAnimScriptSwapDefCommand::Create(xml::XmlElement* eleme
     return command;
 }
 
-// TODO(0x004CA668 ApeAnimScriptSwapDefCommand::Execute) calls into the entity definition system.
+// @func 0x004CA668 ApeAnimScriptSwapDefCommand::Execute
+void ApeAnimScriptSwapDefCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    world::ApeObj* object = WorldObjectOf(instance->ResolveObject(m_object, false));
+    ApeRefCounted* source = instance->ResolveObject(m_def, false);
+    if (!object || !object->GetDef())
+        return;
+
+    world::ApeDef* def = nullptr;
+    if (source) {
+        world::ApeObj* sourceObject = WorldObjectOf(source);
+        def = sourceObject ? sourceObject->GetDef() : nullptr;
+    } else {
+        // No such object: a geometry definition of that name.
+        def = *world::ApeTDefList<world::ApeGeomDef>::Map().Find(m_def);
+    }
+    if (!def || def->GetType() != object->GetDef()->GetType())
+        return;
+    if (m_cloneDef && def->GetType() == world::kObjType_GeomDef) {
+        world::ApeGeomDef* clone = static_cast<world::ApeGeomDef*>(def)->Clone();
+        object->SetDef(clone);
+        clone->Release();   // the object holds its own reference
+    } else {
+        object->SetDef(def);
+    }
+}
 
 // @func 0x004CA874 ApeAnimScriptSwapDefCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptSwapDefCommand::CreateDebugElement() const
@@ -300,7 +329,45 @@ ApeAnimScriptCommand* ApeAnimScriptSetVisibleCommand::Create(xml::XmlElement* el
     return command;
 }
 
-// TODO(0x004C3F9C ApeAnimScriptSetVisibleCommand::Execute) walks entity parts.
+// @func 0x004C3F9C ApeAnimScriptSetVisibleCommand::Execute
+void ApeAnimScriptSetVisibleCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    if (ApeAnimScriptVar* var = instance->FindVar(m_object)) {
+        if (var->GetType() == AnimScriptVarType::Material) {
+            auto* materialVar = static_cast<ApeAnimScriptMaterialVar*>(var);
+            auto* material = static_cast<agl::AglMaterial*>(materialVar->GetMaterial());
+            if (!material && materialVar->GetMaterialName())
+                material = agl::FindLiveMaterial(materialVar->GetMaterialName());
+            // NOTE: material flag 0x20 is taken to be "drawn".
+            if (material) {
+                material->flags = uint8_t((material->flags & ~agl::AglMaterial::kFlag_20) |
+                                          (m_visible ? agl::AglMaterial::kFlag_20 : 0));
+            }
+            return;
+        }
+        if (var->GetType() == AnimScriptVarType::Gui) {
+            if (auto* gui = static_cast<ApeGuiObject*>(static_cast<ApeAnimScriptGuiVar*>(var)->Resolve()))
+                gui->SetVisible(m_visible);
+            return;
+        }
+    }
+
+    ApeRefCounted* object = instance->ResolveObject(m_object, m_fromWorld);
+    if (!object)
+        return;
+    if (m_part) {
+        object = g_objectHooks.findPart ? g_objectHooks.findPart(object, m_part) : nullptr;
+        if (!object) {
+            WarnName(m_part);
+            return;
+        }
+    }
+    if (world::ApeObj* worldObject = WorldObjectOf(object)) {
+        worldObject->SetVisible(m_visible, m_flagF5897C08);
+        if (m_setDirty)
+            worldObject->MarkDirty();
+    }
+}
 
 // @func 0x004C4334 ApeAnimScriptSetVisibleCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptSetVisibleCommand::CreateDebugElement() const
@@ -595,7 +662,108 @@ void ApeAnimScriptSetColorCommand::ApplyColor(ApeAnimScriptInstance* instance, u
     for (int i = 0; i < 4; ++i)
         color[i] = m_add ? static_cast<uint8_t>(color[i] + m_color[i]) : m_color[i];
 }
-// TODO(0x004C9D60 ApeAnimScriptSetColorCommand::Execute) tints entity materials.
+namespace {
+
+// The world layer's renderer mesh handle is the renderer's topology.
+const agl::AglTopology* TopologyOf(const world::AglMesh* mesh)
+{
+    return reinterpret_cast<const agl::AglTopology*>(mesh);
+}
+
+// A colour stored as floats (0..1) seen as bytes (truncated).
+void FloatColorToBytes(const float* in, uint8_t* out, int channels)
+{
+    for (int i = 0; i < channels; ++i)
+        out[i] = static_cast<uint8_t>(static_cast<int>(in[i] * 255.0f));
+}
+
+void BytesToFloatColor(const uint8_t* in, float* out, int channels)
+{
+    for (int i = 0; i < channels; ++i)
+        out[i] = float(in[i]) * (1.0f / 255.0f);
+}
+
+} // namespace
+
+// @func 0x004C9D60 ApeAnimScriptSetColorCommand::Execute
+void ApeAnimScriptSetColorCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    ApeAnimScriptVar* var = instance->FindVar(m_object);
+    if (!var)
+        return;
+
+    // Material colours are floats: tint through a byte copy.
+    auto tintMaterial = [&](agl::AglMaterial* material) {
+        uint8_t color[4];
+        FloatColorToBytes(material->color0, color, 4);
+        ApplyColor(instance, color);
+        BytesToFloatColor(color, material->color0, 4);
+    };
+
+    switch (var->GetType()) {
+    case AnimScriptVarType::Gui:
+        if (auto* gui = static_cast<ApeGuiObject*>(static_cast<ApeAnimScriptGuiVar*>(var)->Resolve())) {
+            xml::Color8 color = gui->GetColor();
+            uint8_t bytes[4] = {color.r, color.g, color.b, color.a};
+            ApplyColor(instance, bytes);
+            gui->SetColor(xml::Color8{bytes[0], bytes[1], bytes[2], bytes[3]});
+        }
+        return;
+    case AnimScriptVarType::Material: {
+        auto* materialVar = static_cast<ApeAnimScriptMaterialVar*>(var);
+        auto* material = static_cast<agl::AglMaterial*>(materialVar->GetMaterial());
+        if (!material && materialVar->GetMaterialName())
+            material = agl::FindLiveMaterial(materialVar->GetMaterialName());
+        if (material)
+            tintMaterial(material);
+        return;
+    }
+    case AnimScriptVarType::Object:
+        break;
+    default:
+        return;
+    }
+
+    world::ApeObj* object = static_cast<ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+    if (!object)
+        return;
+    if (object->GetType() == world::kObjType_LightInstance) {
+        auto* light = static_cast<world::ApeLightInstance*>(object);
+        float rgb[3] = {light->m_color.x, light->m_color.y, light->m_color.z};
+        // NOTE: the console leaves the alpha byte of its buffer unset.
+        uint8_t color[4] = {0, 0, 0, 0xFF};
+        FloatColorToBytes(rgb, color, 3);
+        ApplyColor(instance, color);
+        BytesToFloatColor(color, rgb, 3);
+        light->m_color.x = rgb[0];
+        light->m_color.y = rgb[1];
+        light->m_color.z = rgb[2];
+        // NOTE: slot 9 (OnBoundsChanged in the base) lets the light update.
+        light->OnBoundsChanged();
+        return;
+    }
+    if (object->GetType() != world::kObjType_GeomInstance)
+        return;
+    auto* geometry = static_cast<world::ApeGeomInstance*>(object);
+    // A named material of the definition's meshes, searched LOD by LOD.
+    if (m_material) {
+        if (auto* def = static_cast<world::ApeGeomDef*>(geometry->GetDef())) {
+            for (uint32_t lod = 0; lod < def->m_lodCount; ++lod) {
+                const agl::AglTopology* topology = TopologyOf(def->m_lods[lod].mesh);
+                if (!topology)
+                    continue;
+                for (uint32_t i = 0; i < topology->meshCount; ++i) {
+                    agl::AglMaterial* material = topology->meshes[i].material;
+                    if (material && material->nameHash == m_material) {
+                        tintMaterial(material);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    ApplyColor(instance, geometry->m_color);
+}
 
 // @func 0x004CA4D8 ApeAnimScriptSetColorCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptSetColorCommand::CreateDebugElement() const
@@ -934,15 +1102,123 @@ ApeAnimScriptAttachObjectCommand::ApeAnimScriptAttachObjectCommand(xml::XmlEleme
     element->GetBool(kAttrAttachFlag3D, &value, false);
     m_flag7631EAF5 = value;
 
-    // The offset only applies without a matrix variable.
-    // NOTE: the console's vector code converting the rotation was not
-    // decoded; the angles are kept as read.
+    // The angles are given in degrees; they are only converted (and only
+    // used) without a matrix variable.
+    constexpr float kDegToRad = 0.017453292f;
+    for (int i = 0; i < 3; ++i) {
+        m_offset[i] = pos[i];
+        m_rotation[i] = m_hasMatrixVar ? rot[i] : rot[i] * kDegToRad;
+    }
+}
+
+namespace {
+
+// Rotation of three Euler angles (radians) as the script commands build
+// it: the half angle quaternions of y, z and x multiplied in that order.
+Quat EulerQuat(const float angles[3])
+{
+    const float hx = angles[0] * 0.5f;
+    const float hy = angles[1] * 0.5f;
+    const float hz = angles[2] * 0.5f;
+    const Quat qx = {FastSin(hx), 0.0f, 0.0f, FastCos(hx)};
+    const Quat qy = {0.0f, FastSin(hy), 0.0f, FastCos(hy)};
+    const Quat qz = {0.0f, 0.0f, FastSin(hz), FastCos(hz)};
+    Quat yz;
+    Quat q;
+    QuatMul(yz, qy, qz);
+    QuatMul(q, yz, qx);
+    return q;
+}
+
+// The object named `nameHash` in a hierarchy (by stored hash, or the hash
+// of its name when it has none).
+world::ApeObj* FindNamedInHierarchy(world::ApeObj* root, uint32_t nameHash)
+{
+    struct Search {
+        uint32_t nameHash;
+        world::ApeObj* found;
+    } search{nameHash, nullptr};
+    root->ForEachInHierarchy(
+        [](world::ApeObj* object, void* arg) {
+            auto* s = static_cast<Search*>(arg);
+            uint32_t hash = object->GetNameHash();
+            if (hash != s->nameHash && hash == 0)
+                hash = HashNameNoCase(object->GetName());
+            if (hash != s->nameHash)
+                return true;
+            s->found = object;
+            return false;
+        },
+        &search, false);
+    return search.found;
+}
+
+} // namespace
+
+// @func 0x004C36D0 ApeAnimScriptAttachObjectCommand::Execute
+void ApeAnimScriptAttachObjectCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    world::ApeObj* object = WorldObjectOf(instance->ResolveObject(m_object, false));
+    world::ApeObj* target = WorldObjectOf(instance->ResolveObject(m_target, false));
+    if (!object || !target)
+        return;
+
+    // Offset: the rotation and position, or the matrix variable.
+    Matrix34 offset = world::kWorldIdentity;
     if (!m_hasMatrixVar) {
-        for (int i = 0; i < 3; ++i) {
-            m_offset[i] = pos[i];
-            m_rotation[i] = rot[i];
+        const Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+        Matrix34FromQuat(offset, EulerQuat(m_rotation), zero);
+        offset.translation = {m_offset[0], m_offset[1], m_offset[2], offset.translation.pad};
+    } else {
+        ApeAnimScriptVar* var = instance->FindVar(m_matrixVar);
+        if (var && var->GetType() == AnimScriptVarType::Matrix)
+            offset = static_cast<ApeAnimScriptMatrixVar*>(var)->GetMatrix();
+    }
+
+    // The part: a bone of the target's skeleton, or a sub object.
+    uint32_t part = m_part;
+    if (m_field_1C) {
+        ApeAnimScriptVar* var = instance->FindVar(m_field_1C);
+        if (var && var->GetType() == AnimScriptVarType::Int)
+            part = uint32_t(var->GetInt());
+    }
+    int16_t bone = -1;
+    world::ApeSkeleton* skeleton = target->GetSkeleton();
+    if (part) {
+        if (skeleton) {
+            bone = int16_t(skeleton->FindBone(part));
+        } else if (world::ApeObj* sub = FindNamedInHierarchy(target, part)) {
+            target = sub;
         }
     }
+
+    // A locator of the target places the offset (and names the bone).
+    if (m_locator && target->GetDef() && target->GetDef()->m_locators) {
+        if (const world::ApeLocator* locator = target->GetDef()->m_locators->Find(m_locator)) {
+            Matrix34 placed;
+            world::Matrix34Mul(placed, offset, locator->transform);
+            offset = placed;
+            bone = locator->bone;
+        }
+    }
+
+    object->AddRef();
+    if (world::ApeObj* parent = object->GetParent())
+        parent->DetachChild(object);
+    if (m_flagE48AEDBD || (object->m_flags & world::kObjFlag_C0))
+        object->m_xformFlags |= world::kXform_IgnoreParent;
+    if (m_flag96423570)
+        object->m_xformFlags |= world::kXform_ScaleTranslation;
+    else if (m_inheritScale)
+        object->m_xformFlags |= world::kXform_InheritScale;
+    target->AttachChild(object, bone);
+    object->m_local.xAxis = {offset.xAxis.x, offset.xAxis.y, offset.xAxis.z, object->m_local.xAxis.pad};
+    object->m_local.yAxis = {offset.yAxis.x, offset.yAxis.y, offset.yAxis.z, object->m_local.yAxis.pad};
+    object->m_local.zAxis = {offset.zAxis.x, offset.zAxis.y, offset.zAxis.z, object->m_local.zAxis.pad};
+    object->m_local.translation = {offset.translation.x, offset.translation.y, offset.translation.z,
+                                   object->m_local.translation.pad};
+    object->MarkDirty();
+    object->Release();
 }
 
 // @func 0x004C3658 ApeAnimScriptAttachObjectCommand::Create
@@ -953,6 +1229,53 @@ ApeAnimScriptCommand* ApeAnimScriptAttachObjectCommand::Create(xml::XmlElement* 
 
 // ---------------------------------------------------------------------------
 // MoveObject
+
+namespace {
+
+// Rotation part of a MoveObject offset from angles in degrees: the half
+// angle quaternions of x, y and z multiplied in that order (the
+// translation is kept).
+void SetOffsetRotation(Matrix34& offset, const float degrees[3])
+{
+    constexpr float kDegToRad = 0.017453292f;
+    Quat axes[3];
+    for (int i = 0; i < 3; ++i) {
+        const float half = degrees[i] * kDegToRad * 0.5f;
+        axes[i] = {0.0f, 0.0f, 0.0f, FastCos(half)};
+        (&axes[i].x)[i] = FastSin(half);
+    }
+    Quat xy;
+    Quat xyz;
+    QuatMul(xy, axes[0], axes[1]);
+    QuatMul(xyz, xy, axes[2]);
+    const Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+    Matrix34 rotation;
+    Matrix34FromQuat(rotation, xyz, zero);
+    offset.xAxis = rotation.xAxis;
+    offset.yAxis = rotation.yAxis;
+    offset.zAxis = rotation.zAxis;
+}
+
+// Value of a float variable, or `fallback` (no variable / not a float).
+float FloatVarOr(ApeAnimScriptInstance* instance, uint32_t name, float fallback)
+{
+    ApeAnimScriptVar* var = instance->FindVar(name);
+    return (var && var->GetType() == AnimScriptVarType::Float) ? var->GetFloat() : fallback;
+}
+
+void CopyRotation(Matrix34& to, const Matrix34& from)
+{
+    to.xAxis = {from.xAxis.x, from.xAxis.y, from.xAxis.z, to.xAxis.pad};
+    to.yAxis = {from.yAxis.x, from.yAxis.y, from.yAxis.z, to.yAxis.pad};
+    to.zAxis = {from.zAxis.x, from.zAxis.y, from.zAxis.z, to.zAxis.pad};
+}
+
+void CopyTranslation(Matrix34& to, const Vec3& from)
+{
+    to.translation = {from.x, from.y, from.z, to.translation.pad};
+}
+
+} // namespace
 
 // @func 0x004C4708 ApeAnimScriptMoveObjectCommand::ApeAnimScriptMoveObjectCommand(xml)
 ApeAnimScriptMoveObjectCommand::ApeAnimScriptMoveObjectCommand(xml::XmlElement* element)
@@ -971,23 +1294,8 @@ ApeAnimScriptMoveObjectCommand::ApeAnimScriptMoveObjectCommand(xml::XmlElement* 
         if (element->GetFloat(kAttrRot[i], &m_rotation[i], 0.0f) == xml::kQuery_Ok)
             m_hasRotation = true;
 
-    // Offset rotation: x, then y, then z, as quaternions of the half angles.
-    // NOTE: angles taken as radians and the multiplication order assumed;
-    // the console's vector code feeding FastSin/FastCos was not decoded.
-    const float hx = m_rotation[0] * 0.5f;
-    const float hy = m_rotation[1] * 0.5f;
-    const float hz = m_rotation[2] * 0.5f;
-    const Quat axes[3] = {
-        {FastSin(hx), 0.0f, 0.0f, FastCos(hx)},
-        {0.0f, FastSin(hy), 0.0f, FastCos(hy)},
-        {0.0f, 0.0f, FastSin(hz), FastCos(hz)},
-    };
-    Quat xy;
-    Quat xyz;
-    QuatMul(xy, axes[0], axes[1]);
-    QuatMul(xyz, xy, axes[2]);
-    const Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
-    Matrix34FromQuat(m_offset, xyz, zero);
+    SetOffsetRotation(m_offset, m_rotation);
+    m_offset.translation = {m_position[0], m_position[1], m_position[2], 0.0f};
 
     for (int i = 0; i < 3; ++i)
         if (element->GetHash(kAttrVarPos[i], &m_posVars[i], 0) == xml::kQuery_Ok)
@@ -995,6 +1303,108 @@ ApeAnimScriptMoveObjectCommand::ApeAnimScriptMoveObjectCommand(xml::XmlElement* 
     for (int i = 0; i < 3; ++i)
         if (element->GetHash(kAttrVarRot[i], &m_rotVars[i], 0) == xml::kQuery_Ok)
             m_hasPosition = true;
+}
+
+// @func 0x004C4E18 ApeAnimScriptMoveObjectCommand::BuildTransform
+void ApeAnimScriptMoveObjectCommand::BuildTransform(ApeAnimScriptInstance* instance, Matrix34& transform)
+{
+    if (m_posVars[0] || m_posVars[1] || m_posVars[2]) {
+        m_offset.translation = {FloatVarOr(instance, m_posVars[0], m_position[0]),
+                                FloatVarOr(instance, m_posVars[1], m_position[1]),
+                                FloatVarOr(instance, m_posVars[2], m_position[2]), m_offset.translation.pad};
+    }
+    if (m_rotVars[0] || m_rotVars[1] || m_rotVars[2]) {
+        const float degrees[3] = {FloatVarOr(instance, m_rotVars[0], m_rotation[0]),
+                                  FloatVarOr(instance, m_rotVars[1], m_rotation[1]),
+                                  FloatVarOr(instance, m_rotVars[2], m_rotation[2])};
+        SetOffsetRotation(m_offset, degrees);
+    }
+
+    // The matrix variable, identity when it is missing.
+    auto matrixVar = [&]() -> Matrix34 {
+        ApeAnimScriptVar* var = instance->FindVar(m_matrixVar);
+        if (var && var->GetType() == AnimScriptVarType::Matrix)
+            return static_cast<ApeAnimScriptMatrixVar*>(var)->GetMatrix();
+        return world::kWorldIdentity;
+    };
+
+    if (m_local) {
+        // The change applied on top of the current transform.
+        Matrix34 delta = world::kWorldIdentity;
+        if (m_hasPosition)
+            CopyTranslation(delta, m_offset.translation);
+        if (m_hasRotation)
+            CopyRotation(delta, m_offset);
+        if (m_hasTarget) {
+            if (world::ApeObj* target = WorldObjectOf(instance->ResolveObject(m_target, false))) {
+                CopyRotation(transform, target->GetLocal());
+                CopyTranslation(transform, target->GetLocal().translation);
+            }
+        } else if (m_hasMatrixVar) {
+            delta = matrixVar();
+        }
+        Matrix34PreMultiply(transform, delta);
+        return;
+    }
+
+    if (m_hasTarget) {
+        if (world::ApeObj* target = WorldObjectOf(instance->ResolveObject(m_target, false))) {
+            CopyRotation(transform, target->GetLocal());
+            CopyTranslation(transform, target->GetLocal().translation);
+        }
+    } else if (m_hasMatrixVar) {
+        const Matrix34 value = matrixVar();
+        CopyRotation(transform, value);
+        CopyTranslation(transform, value.translation);
+        // Without its scale.
+        if (Matrix34HasScale(0.00001f, transform)) {
+            Vec3 scale;
+            Matrix34GetScale(transform, scale);
+            transform.xAxis = {transform.xAxis.x / scale.x, transform.xAxis.y / scale.x, transform.xAxis.z / scale.x,
+                               transform.xAxis.pad};
+            transform.yAxis = {transform.yAxis.x / scale.y, transform.yAxis.y / scale.y, transform.yAxis.z / scale.y,
+                               transform.yAxis.pad};
+            transform.zAxis = {transform.zAxis.x / scale.z, transform.zAxis.y / scale.z, transform.zAxis.z / scale.z,
+                               transform.zAxis.pad};
+        }
+    } else {
+        if (m_hasPosition)
+            CopyTranslation(transform, m_offset.translation);
+        if (m_hasRotation)
+            CopyRotation(transform, m_offset);
+    }
+}
+
+// @func 0x004C586C ApeAnimScriptMoveObjectCommand::Execute
+void ApeAnimScriptMoveObjectCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    ApeRefCounted* resolved = instance->ResolveObject(m_object, false);
+    if (!resolved) {
+        // A GUI node instead.
+        ApeAnimScriptVar* var = instance->FindVar(m_object);
+        if (!var || var->GetType() != AnimScriptVarType::Gui)
+            return;
+        if (auto* gui = static_cast<ApeGuiObject*>(static_cast<ApeAnimScriptGuiVar*>(var)->Resolve())) {
+            Matrix34 transform = gui->GetTransform();
+            BuildTransform(instance, transform);
+            gui->SetTransform(transform);
+        }
+        return;
+    }
+    world::ApeObj* object = WorldObjectOf(resolved);
+    if (!object)
+        return;
+    Matrix34 transform = object->GetLocal();
+    BuildTransform(instance, transform);
+    Matrix34 local = object->GetLocal();
+    if (m_flagE48AEDBD) {
+        // Only the position: the rotation is reset.
+        CopyRotation(local, world::kWorldIdentity);
+    } else {
+        CopyRotation(local, transform);
+    }
+    CopyTranslation(local, transform.translation);
+    object->SetLocalTransform(local);
 }
 
 // @func 0x004C4D9C ApeAnimScriptMoveObjectCommand::Create
