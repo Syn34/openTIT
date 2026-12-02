@@ -294,6 +294,17 @@ bool Matrix34RotationEqual(float tolerance, const Matrix34& a, const Matrix34& b
            CloseXYZ(a.zAxis, b.zAxis, tolerance);
 }
 
+// @func 0x00748B54 Matrix34TransformPointInPlace
+// @func 0x00760D58 Matrix34TransformPointInPlace (copy 2)
+void Matrix34TransformPointInPlace(Vec3& p, const Matrix34& m)
+{
+    const float x = p.x, y = p.y, z = p.z;
+    p.x = x * m.xAxis.x + y * m.yAxis.x + z * m.zAxis.x + m.translation.x;
+    p.y = x * m.xAxis.y + y * m.yAxis.y + z * m.zAxis.y + m.translation.y;
+    p.z = x * m.xAxis.z + y * m.yAxis.z + z * m.zAxis.z + m.translation.z;
+    p.pad = x * m.xAxis.pad + y * m.yAxis.pad + z * m.zAxis.pad + m.translation.pad;
+}
+
 // @func 0x007341E0 Matrix34InvertRigid
 void Matrix34InvertRigid(Matrix34& m)
 {
@@ -490,6 +501,29 @@ void QuatMul(Quat& out, const Quat& a, const Quat& b)
 void QuatMulInPlace(Quat& a, const Quat& b)
 {
     QuatMul(a, a, b);
+}
+
+// @func 0x0074D900 QuatFromEuler
+void QuatFromEuler(float x, float y, float z, Quat& out)
+{
+    const float cy = FastCos(y * 0.5f), cz = FastCos(z * 0.5f), cx = FastCos(x * 0.5f);
+    const float sy = FastSin(y * 0.5f), sz = FastSin(z * 0.5f), sx = FastSin(x * 0.5f);
+    out.w = cy * cz * cx - sy * sz * sx;
+    out.x = sy * sz * cx + cy * cz * sx;
+    out.z = cy * sz * cx - cz * sy * sx;
+    out.y = cz * sy * cx + cy * sz * sx;
+}
+
+// @func 0x0074BD78 QuatBlend
+void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t)
+{
+    Quat target = to;
+    if (from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w < 0.0f)
+        target = {-to.x, -to.y, -to.z, -to.w};
+    out.x = from.x + (target.x - from.x) * t;
+    out.y = from.y + (target.y - from.y) * t;
+    out.z = from.z + (target.z - from.z) * t;
+    out.w = from.w + (target.w - from.w) * t;
 }
 
 } // namespace ape

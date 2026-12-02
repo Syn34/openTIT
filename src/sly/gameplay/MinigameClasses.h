@@ -166,6 +166,11 @@ public:
     };
     // One round (0x34 bytes): its cutscenes and the games still to play.
     struct Round {
+        Round() = default;
+        // The games still queued are ended (slots 24 and 21) and deleted.
+        ~Round();
+        Round(const Round&) = delete;
+        Round& operator=(const Round&) = delete;
         ape::ApeTArray<Cue> cues;                  // +0x00
         ape::ApeTArray<PenguinMinigame*> games;    // +0x14
         int32_t losses = 0;                        // +0x28

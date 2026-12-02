@@ -77,7 +77,7 @@ enum SpawnVolumeKind : uint8_t {
 class SpawnVolumeDef {
 public:
     SpawnVolumeDef();
-    virtual ~SpawnVolumeDef() = default;
+    virtual ~SpawnVolumeDef();
 
     // Reads the attributes shared by every kind (0x000D4E28).
     void ParseBase(ape::xml::XmlElement* elem);
@@ -104,6 +104,7 @@ public:
 class SpawnVolumeDefA : public SpawnVolumeDef {
 public:
     SpawnVolumeDefA();
+    ~SpawnVolumeDefA() override;
     void Parse(ape::xml::XmlElement* elem);
     // field_80 plus a random amount within +-field_90 per axis; the
     // direction is not used (0x000F64C8).
@@ -119,6 +120,7 @@ public:
 class SpawnVolumeDefB : public SpawnVolumeDef {
 public:
     SpawnVolumeDefB();
+    ~SpawnVolumeDefB() override;
     // 0x000D5330
     void Parse(ape::xml::XmlElement* elem);
     // `direction` turned by random angles about the horizontal axis across

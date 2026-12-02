@@ -264,11 +264,10 @@ float NavAgentPathLength(void* agent)
     (void)agent;
     return 0.0f;
 }
-// TODO(0x00760DBC radar guide anchor, guide class slot 71)
+// The radar's guides are the path guide entities (ScriptedObjectB193C8).
 void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
 {
-    (void)guide;
-    (void)frame;
+    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetAnchor(frame);
 }
 void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
 {

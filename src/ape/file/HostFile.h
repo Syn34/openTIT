@@ -70,6 +70,7 @@ private:
 
     uint32_t WriteBuffered(const void* src, uint64_t bytes);
     void Flush();
+    void CloseHandle();
 
     AsyncFileHandle* m_handle = nullptr;
     // NOTE: 4 for .xmb/.xml files, 0 otherwise; not used by the file code

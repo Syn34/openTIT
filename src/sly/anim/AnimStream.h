@@ -135,6 +135,11 @@ bool AnimSkeletonDataChunk(ape::iff::IffReader* reader);
 bool AnimAnimationDataChunk(ape::iff::IffReader* reader);
 bool AnimSkeletonMapDataChunk(ape::iff::IffReader* reader);
 
+// Registers the nine handlers above for the "HKS?" (skeletons), "HKM?"
+// (skeleton maps) and "HKA?" (animations) chunks, F/H/D = group, name,
+// data (0x003489F4, part of the game's construction).
+void RegisterAnimChunkHandlers();
+
 // 0x0034A5E4: keeps the resource and registers its first skeleton under
 // `nameHash`. False when the resource holds no animation container.
 bool RegisterAnimSkeletons(const char* name, uint32_t nameHash, void* resource, uint32_t size);

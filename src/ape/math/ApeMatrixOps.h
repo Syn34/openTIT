@@ -59,6 +59,8 @@ bool Matrix34HasScale(float tolerance, const Matrix34& m);
 // Element-wise comparison (strictly closer than 'tolerance').
 bool Matrix34Equal(float tolerance, const Matrix34& a, const Matrix34& b);
 bool Matrix34RotationEqual(float tolerance, const Matrix34& a, const Matrix34& b);
+// p = p * m (rotation and translation; the fourth lane is transformed too).
+void Matrix34TransformPointInPlace(Vec3& p, const Matrix34& m);
 // Inverts a rotation + translation transform in place (the rotation is
 // transposed).
 void Matrix34InvertRigid(Matrix34& m);
@@ -86,6 +88,11 @@ void QuatFromMatrix34(Quat& out, const Matrix34& m);
 // Hamilton product a * b.
 void QuatMul(Quat& out, const Quat& a, const Quat& b);
 void QuatMulInPlace(Quat& a, const Quat& b);
+// Rotation from Euler angles in radians (built with the fast sine/cosine).
+void QuatFromEuler(float x, float y, float z, Quat& out);
+// Linear blend from `from` to `to` (negated when that is the shorter way),
+// not renormalised.
+void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t);
 
 } // namespace ape
 

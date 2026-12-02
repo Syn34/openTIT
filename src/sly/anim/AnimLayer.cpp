@@ -26,6 +26,15 @@ ape::ApeTSortedMap<void*>& ControlListeners()
     return listeners;
 }
 
+// @func 0x0034AAE0 StripBonePrefix
+const char* StripBonePrefix(const char* boneName)
+{
+    const char* colon = std::strrchr(boneName, ':');
+    if (colon && std::strlen(colon) > 1)
+        return colon + 1;
+    return boneName;
+}
+
 uint32_t HashBoneName(const char* boneName)
 {
     // Skeleton bone names may carry a "<rig>:" prefix that the weight lists leave out.

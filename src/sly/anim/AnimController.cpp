@@ -1,6 +1,9 @@
 // openTIT - The game's animation controller (0x0034A398-0x00351A40).
 #include "sly/anim/AnimController.h"
 
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+
 #include "sly/anim/AnimLayer.h"
 #include "sly/entity/EntityHooks.h"
 
@@ -159,9 +162,9 @@ AnimController::~AnimController()
         HkRemoveReference(rig2);
         rig2 = nullptr;
     }
-    if (block74) {
-        ape::BucketFree(block74, 0xB0);
-        block74 = nullptr;
+    if (lookAt) {
+        ape::BucketFree(lookAt, 0xB0);
+        lookAt = nullptr;
     }
     if (records6C) {
         for (AnimRecord140& record : *records6C)
@@ -173,13 +176,13 @@ AnimController::~AnimController()
     }
     delete field_70;
     delete records6C;
-    delete field_68;
+    delete ikGoals;
     delete records64;
     delete records60;
     delete layers;
     field_70 = nullptr;
     records6C = nullptr;
-    field_68 = nullptr;
+    ikGoals = nullptr;
     records64 = nullptr;
     records60 = nullptr;
     layers = nullptr;
@@ -467,6 +470,130 @@ ape::world::ApeObj* FindDescendant(ape::world::ApeObj* root, uint32_t name)
             return found;
     }
     return nullptr;
+}
+
+// ===========================================================================
+// IK and look-at helpers
+
+namespace {
+
+// Index of the bone named `name` (case-insensitive, like Havok's
+// hkaSkeletonUtils::findBoneWithName 0x00A59468 with its default compare),
+// or -1.
+int32_t FindBoneNamed(const HkaSkeleton* skeleton, const char* name)
+{
+    if (!skeleton || !name)
+        return -1;
+    for (int32_t i = 0; i < skeleton->boneCount; ++i) {
+        const char* bone = reinterpret_cast<const char*>(
+            reinterpret_cast<uintptr_t>(skeleton->bones[i].name) & ~uintptr_t(1));
+        if (bone && ape::StrICmp(name, bone) == 0)
+            return i;
+    }
+    return -1;
+}
+
+} // namespace
+
+// @func 0x00352B08 AnimController::AddIkGoal
+void AnimController::AddIkGoal(const AnimIkGoal& goal)
+{
+    if (!rig || !rig->skeleton)
+        return;
+    AnimIkGoal added = goal;
+    added.rootIndex = FindBoneNamed(rig->skeleton, goal.rootBone);
+    added.endIndex = FindBoneNamed(rig->skeleton, goal.endBone);
+    if (!ikGoals)
+        ikGoals = new ape::ApeTArray<AnimIkGoal>();
+    ikGoals->PushBack(added);
+}
+
+// @func 0x00352C6C AnimController::SetIkGoalTarget
+void AnimController::SetIkGoalTarget(uint32_t name, const ape::Vec3& target)
+{
+    if (!ikGoals)
+        return;
+    for (AnimIkGoal& goal : *ikGoals) {
+        if (goal.name == name) {
+            goal.target.x = target.x;
+            goal.target.y = target.y;
+            goal.target.z = target.z;
+        }
+    }
+}
+
+// @func 0x00352CD8 AnimController::SetIkGoalEnabled
+void AnimController::SetIkGoalEnabled(uint32_t name, bool enabled)
+{
+    if (!ikGoals)
+        return;
+    for (AnimIkGoal& goal : *ikGoals) {
+        if (goal.name == name)
+            goal.enabled = enabled;
+    }
+}
+
+// @func 0x00352D30 AnimController::ClearIkGoals
+void AnimController::ClearIkGoals()
+{
+    while (ikGoals && ikGoals->Count() != 0)
+        ikGoals->RemoveAtSwap(ikGoals->Count() - 1u);
+}
+
+// @func 0x00352DD4 AnimController::SetLookAtTarget
+void AnimController::SetLookAtTarget(const ape::Vec3& target)
+{
+    if (!lookAt)
+        return;
+    lookAt->target.x = target.x;
+    lookAt->target.y = target.y;
+    lookAt->target.z = target.z;
+}
+
+// @func 0x00352E08 AnimController::SetRecordPoint
+void AnimController::SetRecordPoint(uint32_t name, const ape::Vec3& point, const ape::Matrix34& frame)
+{
+    if (!records60)
+        return;
+    for (AnimRecordE0& record : *records60) {
+        if (record.name == name) {
+            ape::Vec3 local{};
+            ape::Matrix34InvTransformPoint(local, point, frame);
+            record.localPoint.x = local.x;
+            record.localPoint.y = local.y;
+            record.localPoint.z = local.z;
+            return;
+        }
+    }
+}
+
+// @func 0x00352EDC AnimController::SetRecordWeight
+void AnimController::SetRecordWeight(uint32_t name, float weight, bool immediate)
+{
+    if (!records60)
+        return;
+    for (AnimRecordE0& record : *records60) {
+        if (record.name == name) {
+            record.targetWeight = weight;
+            if (immediate)
+                record.weight = weight;
+            return;
+        }
+    }
+}
+
+// @func 0x0035327C AnimController::SetFootIkEnabled
+void AnimController::SetFootIkEnabled(uint32_t name, bool enabled)
+{
+    constexpr uint32_t kBoth = 0x001F3381u;                          // "Both"
+    static const uint32_t kSides[2] = {0x00239807u, 0x04A5C9FCu};    // "left", "right" (0x00ADC0B8)
+    if (!records6C)
+        return;
+    for (uint32_t i = 0; i < records6C->Count(); ++i) {
+        AnimRecord140& record = (*records6C)[i];
+        if (name == kBoth || (i < 2 && name == kSides[i]) || name == record.name)
+            record.enabled = enabled;
+    }
 }
 
 } // namespace anim

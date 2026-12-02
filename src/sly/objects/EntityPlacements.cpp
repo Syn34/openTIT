@@ -18,6 +18,14 @@ namespace objects {
 // @func 0x00747430 ScriptedEntityPlacement::~ScriptedEntityPlacement (deleting)
 ScriptedEntityPlacement::~ScriptedEntityPlacement() = default;
 
+// @func 0x0074D3EC CompoundEntityPlacement::~CompoundEntityPlacement
+// @func 0x0074F008 CompoundEntityPlacement::~CompoundEntityPlacement (deleting)
+CompoundEntityPlacement::~CompoundEntityPlacement() = default;
+
+// @func 0x0074E0DC TargetableAPlacement::~TargetableAPlacement
+// @func 0x0074F358 TargetableAPlacement::~TargetableAPlacement (deleting)
+TargetableAPlacement::~TargetableAPlacement() = default;
+
 // @func 0x007469B4 ActorPlacement::~ActorPlacement
 // @func 0x007475DC ActorPlacement::~ActorPlacement (deleting)
 ActorPlacement::~ActorPlacement() = default;

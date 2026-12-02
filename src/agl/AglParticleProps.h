@@ -120,9 +120,9 @@ public:
     void Emit(float position[3], float velocity[3]) const override;
     void SetSize(const float size[3]) override;
 
-    // +0x30 half the size. NOTE: the console constructor starts from half
-    // of the vector at 0x01164B40, assumed to be (1, 1, 1).
-    float halfExtents[3] = { 0.5f, 0.5f, 0.5f };
+    // +0x30 half the size (the constructor starts from half of the zero
+    // vector, 0x01164B40).
+    float halfExtents[3] = {};
 };
 
 // Emits from inside a box, upwards (console class 0x00B231D0).
@@ -135,7 +135,7 @@ public:
     void Emit(float position[3], float velocity[3]) const override;
     void SetSize(const float size[3]) override;
 
-    float halfExtents[3] = { 0.5f, 0.5f, 0.5f };   // +0x30 (see AglBoxSurfaceVelocity)
+    float halfExtents[3] = {};   // +0x30 (see AglBoxSurfaceVelocity)
 };
 
 // Abstract bases of the other property kinds (console vtables 0x00B231F0

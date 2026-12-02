@@ -27,6 +27,9 @@ public:
     // Slot 6 (0x0036F1C8): show or hide.
     void SetEnabled(bool enabled, bool flag) override;
 
+    // @func 0x0077D608 HudPopup::SetActiveFlag
+    void SetActiveFlag(bool on) { active = on; }
+
     // 0x0036F0D0 / 0x0036EFC8.
     void Show();
     void Hide();
