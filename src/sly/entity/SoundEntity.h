@@ -8,13 +8,6 @@
 namespace sly {
 namespace entity {
 
-// Script state event handed to entity virtual slot 9.
-struct EntityStateEvent {
-    int32_t state = 0;      // 0x00 0: entered, 1: changed, 2: polled while active
-    int32_t arg = 0;        // 0x04
-    bool finished = false;  // 0x08 set by the entity when the state is done
-};
-
 // Instance description of sound emitters (base description + 8 bytes).
 struct SoundEntityInstanceDesc : EntityInstanceDesc {
     using EntityInstanceDesc::EntityInstanceDesc;
@@ -36,10 +29,10 @@ public:
     audio::VoiceId Play();
     // 0x000F60DC
     bool IsPlaying() const;
-    // Entity virtual slot 9: plays on entry when set to, lets a loop finish when
-    // the state changes, reports completion while polled (0x000F6208).
-    // NOTE: the slot is not declared on Entity yet.
-    bool OnStateEvent(EntityStateEvent& event);
+    // Slot 9: plays on entering a state when set to, lets a loop run out when
+    // layer 0 leaves state 0, and stops the entity's update once the sound
+    // in state 0 is over (0x000F6208).
+    bool OnMessage(const Message& message) override;
 
     uint32_t soundName = 0;              // 0x158
     audio::VoiceId voice = 0;            // 0x15C
