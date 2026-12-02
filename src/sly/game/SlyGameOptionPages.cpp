@@ -13,6 +13,9 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/LevelParams.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/game/hud/HudManager.h"
 
 #include <cstring>
 
@@ -516,6 +519,89 @@ void SlyGame::RefreshMovesPage(ape::ApeGuiObject* screen)
         label->SetText(known ? moves[index].title : "$STR_UNKNOWN", false);
         label->SetFlag30(true);
     }
+}
+
+namespace {
+
+// Counts of the statistics screen, taken from the event log.
+struct LevelStats {
+    int alerted = 0;   // events 3
+    int killed = 0;    // events 1 of definitions with class bit 3
+    int coins = 0;     // events 2 of "Coin*" definitions
+    int gems = 0;      // events 2 of "Gem*" definitions
+};
+
+LevelStats CountLevelStats(const GameEventRing<4096>& log)
+{
+    LevelStats stats;
+    constexpr uint32_t kDefClass_Enemy = 0x08;   // NOTE: name guessed from the label
+    for (uint16_t i = log.read; i != log.write; i = uint16_t((i + 1) % 4096)) {
+        const GameEvent& e = log.events[i];
+        // The group id of these events is the source's definition name.
+        if (e.type == kEvent_01) {
+            const entity::EntityDef* def = entity::FindEntityDef(e.groupId);
+            if (def && (def->classBits & kDefClass_Enemy))
+                ++stats.killed;
+        } else if (e.type == kEvent_02) {
+            if (const entity::EntityDef* def = entity::FindEntityDef(e.groupId)) {
+                if (std::strncmp(def->name, "Coin", 4) == 0)
+                    ++stats.coins;
+                else if (std::strncmp(def->name, "Gem", 3) == 0)
+                    ++stats.gems;
+            }
+        } else if (e.type == kEvent_03) {
+            ++stats.alerted;
+        }
+    }
+    return stats;
+}
+
+} // namespace
+
+// @func 0x0047675C SlyGame::OnStatsPageEvent
+bool SlyGame::OnStatsPageEvent(const ape::GuiEvent& event)
+{
+    constexpr uint8_t kSubState_Stats = 9;
+    constexpr uint32_t kGuiEvent_Accept = 5;
+    constexpr uint32_t kGuiEvent_Show = 0x0C;   // NOTE: name guessed (the labels are filled)
+    constexpr uint32_t kButton_Exit = 0x0020B11E;      // "Exit"
+    constexpr uint32_t kButton_Restart = 0x6C3629EF;   // "Restart"
+    if (GetState(1) != kSubState_Stats)
+        return false;
+
+    if (event.type == kGuiEvent_Accept) {
+        if (!event.object)
+            return false;
+        if (event.object->nameHash == kButton_Exit) {
+            RequestMainState(0);
+            RequestSubState(7);
+        } else if (event.object->nameHash == kButton_Restart) {
+            const uint32_t job = levelParams ? levelParams->hashes158C[0] : 0;
+            if (job == 0)
+                RequestSubState(6);
+            else
+                game::GetJobManager()->StartJobFromHubByName(job, 0, false, false, false, false, false);
+        }
+        if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+            menu->SetGui(nullptr);
+        return true;
+    }
+
+    if (event.type == kGuiEvent_Show) {
+        ape::ApeGuiObject* names = ape::FindGuiObject("Stats1", event.object);
+        if (!names || names->GetType() != kGuiType_Label)
+            return false;
+        ape::ApeGuiObject* values = ape::FindGuiObject("Stats2", event.object);
+        if (!values || values->GetType() != kGuiType_Label)
+            return false;
+        const LevelStats stats = CountLevelStats(players[0].eventLog);
+        names->SetText(ape::TempFormat("%s\n%s\n%s\n%s", "Enemies Alerted:", "Enemies Killed:", "Coins Collected:",
+                                       "Gems Collected:"),
+                       false);
+        values->SetText(ape::TempFormat("%d\n%d\n%d\n%d", stats.alerted, stats.killed, stats.coins, stats.gems),
+                        false);
+    }
+    return false;
 }
 
 } // namespace sly
