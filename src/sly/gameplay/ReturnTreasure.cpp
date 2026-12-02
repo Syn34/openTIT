@@ -9,6 +9,14 @@
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/gameplay/GameplayWorld.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/tuning/ReturnTreasureTuning.h"
+#include "agl/AglDisplay.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMath.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace gameplay {
@@ -73,19 +81,20 @@ void ReturnTreasureMicrogame::Shutdown()
 // @func 0x00425980 ReturnTreasureMicrogame::Reset
 void ReturnTreasureMicrogame::Reset()
 {
-    field_00 = ape::Matrix34{};
+    for (ape::Vec3& point : path)
+        point = {0.0f, 0.0f, 0.0f, 0.0f};
     startRotation = {0.0f, 0.0f, 0.0f, 1.0f};
     targetRotation = {0.0f, 0.0f, 0.0f, 1.0f};
-    startPosition = {0.0f, 0.0f, 0.0f, 0.0f};
-    targetOffset = {0.0f, 0.0f, 0.0f, 0.0f};
-    field_80 = 0;
+    startScale = {0.0f, 0.0f, 0.0f, 0.0f};
+    targetScale = {0.0f, 0.0f, 0.0f, 0.0f};
+    carrierPart = 0;
     carrier = nullptr;
     treasure = nullptr;
     timeLimit = 0.0f;
     timeLeft = 0.0f;
-    field_94 = 0.0f;
+    phaseTime = 0.0f;
     timerHud = nullptr;
-    field_A0 = 0;
+    phase = 0;
     active = false;
     paused = false;
     if (script) {
@@ -170,15 +179,129 @@ void ReturnTreasureMicrogame::OnEntityRemoved(entity::Entity* entity)
         Stop(true);
 }
 
-// TODO(0x0042685C ReturnTreasureMicrogame::UpdatePlacement) and
-// TODO(0x00425F18): blend the treasure from its start transform onto the
-// carrier.
-void ReturnTreasureMicrogame::UpdatePlacement() {}
+namespace {
 
-// TODO(0x00426380 ReturnTreasureMicrogame::Update): countdown and placement.
+constexpr uint32_t kState_Carried = 0xC4E55EE8u;   // NOTE: state name not recovered
+constexpr float kPi = 3.14159265f;
+
+// Ease in and out: 0..1 over 0..duration (cosine).
+float EaseProgress(float time, float duration)
+{
+    const float t = duration > 0.0f ? std::clamp(time / duration, 0.0f, 1.0f) : 1.0f;
+    return (ape::FastCos(-(t * kPi - kPi)) + 1.0f) * 0.5f;
+}
+
+} // namespace
+
+// @func 0x00425F18 ReturnTreasureMicrogame::ComputeCarry
+void ReturnTreasureMicrogame::ComputeCarry(ape::Vec4& rotation, ape::Vec3& offset) const
+{
+    if (phase != 0) {
+        rotation = targetRotation;
+        offset = path[3];
+        return;
+    }
+    const float s = EaseProgress(phaseTime, g_returnTreasurePosInterpTime.Get());
+
+    // Rotation: linear when the two are close, else spherical.
+    const ape::Vec4& a = startRotation;
+    ape::Vec4 b = targetRotation;
+    float cosine = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (cosine > 0.99f) {
+        rotation = {a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s, a.w + (b.w - a.w) * s};
+    } else {
+        if (cosine < 0.0f) {
+            cosine = -cosine;
+            b = {-b.x, -b.y, -b.z, -b.w};
+        }
+        const float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
+        // The part of b orthogonal to a, normalised.
+        ape::Vec4 perp = {b.x - a.x * cosine, b.y - a.y * cosine, b.z - a.z * cosine, b.w - a.w * cosine};
+        const float inv = 1.0f / std::sqrt(perp.x * perp.x + perp.y * perp.y + perp.z * perp.z + perp.w * perp.w);
+        const float theta = s * angle;
+        const float c = ape::FastCos(theta);
+        const float sn = ape::FastSin(theta);
+        rotation = {a.x * c + perp.x * inv * sn, a.y * c + perp.y * inv * sn, a.z * c + perp.z * inv * sn,
+                    a.w * c + perp.w * inv * sn};
+    }
+
+    // Offset: the cubic Bezier through the four control points.
+    const float u = 1.0f - s;
+    const float w0 = u * u * u;
+    const float w1 = 3.0f * u * u * s;
+    const float w2 = 3.0f * u * s * s;
+    const float w3 = s * s * s;
+    offset.x = w0 * path[0].x + w1 * path[1].x + w2 * path[2].x + w3 * path[3].x;
+    offset.y = w0 * path[0].y + w1 * path[1].y + w2 * path[2].y + w3 * path[3].y;
+    offset.z = w0 * path[0].z + w1 * path[1].z + w2 * path[2].z + w3 * path[3].z;
+}
+
+// @func 0x0042685C ReturnTreasureMicrogame::UpdatePlacement
+// Both entities in the world: the treasure is (re)attached to the carrier
+// at the current point of its path, keeping its own scale.
+void ReturnTreasureMicrogame::UpdatePlacement()
+{
+    constexpr uint32_t kEnt_InWorld = 1u << 18;   // NOTE: entity flag 0x40000
+    if (!carrier || !(carrier->flags & kEnt_InWorld) || !treasure || !(treasure->flags & kEnt_InWorld))
+        return;
+    entity::EntityChildLink link;
+    link.child = treasure;
+    link.partName = carrierPart;
+    ComputeCarry(link.rotation, link.offset);
+    link.flags |= entity::kChild_KeepScale | (1u << 27);   // NOTE: bit 27's meaning is unknown
+    entity::EntityAttachChild(carrier, link);
+}
+
+// @func 0x00426380 ReturnTreasureMicrogame::Update
 void ReturnTreasureMicrogame::Update(float dt)
 {
-    (void)dt;
+    if (!active || paused)
+        return;
+    if (phase == 0) {
+        phaseTime += dt;
+        if (carrier) {
+            if (entity::EntityChildLink* link = carrier->FindChildLink(treasure))
+                ComputeCarry(link->rotation, link->offset);
+        }
+        if (phaseTime >= g_returnTreasurePosInterpTime.Get()) {
+            if (script)
+                script->SetStateAndUpdate(kState_Carried);
+            phaseTime = 0.0f;
+            phase = 1;
+        }
+    } else if (phase == 1) {
+        phaseTime += dt;
+        const float duration = g_returnTreasureScaleInterpTime.Get();
+        if (treasure) {
+            const float e = EaseProgress(phaseTime, duration);
+            const ape::Vec3 scale = {startScale.x + (targetScale.x - startScale.x) * e,
+                                     startScale.y + (targetScale.y - startScale.y) * e,
+                                     startScale.z + (targetScale.z - startScale.z) * e, 0.0f};
+            treasure->SetScale(scale, true);
+        }
+        if (phaseTime >= duration) {
+            phaseTime = 0.0f;
+            phase = 2;
+        }
+    }
+
+    if (timeLimit <= 0.0f)
+        return;
+    const float secondsBefore = std::floor(timeLeft);
+    timeLeft = std::max(timeLeft - dt, 0.0f);
+    if (timerHud) {
+        const char* text = ape::TempFormat("%2.2f", timeLeft);
+        const uint8_t* tint = agl::GetDisplaySettings().defaultFogColor;
+        const bool visible = HudShown(timerHud) && timerHud->object && hud::ObjectVisible(timerHud->object);
+        // Below the ticker time every new second replays the intro.
+        if (!visible || (secondsBefore <= g_returnTreasureTickerInfoTime.Get() &&
+                         std::fabs(secondsBefore - std::floor(timeLeft)) >= 1e-5f))
+            timerHud->ShowText(-1.0f, text, true, false, nullptr, tint);
+        else
+            hud::SetFieldText(timerHud, text, 0);
+    }
+    if (timeLeft <= 0.0f)
+        Stop(true);
 }
 
 // @func 0x004269E4 ReturnTreasureMicrogame::SetPaused
