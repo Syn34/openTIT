@@ -32,6 +32,10 @@ void WarnName(uint32_t nameHash)
 
 // The registries are function-local statics so they exist before any
 // static initialiser of game code registers its prototypes.
+// @func 0x004D0BE4 StaticInit_AnimScriptRegistries
+// Compiler-generated initialiser of the five maps (empty trees with their
+// header nodes linked to themselves); in the port they are built on first
+// use (GetRegistries).
 struct Registries {
     AnimScriptVarMap globalVars;                              // 0x010C2750
     AnimScriptVarMap varPrototypes;                           // 0x010C27B8
@@ -45,6 +49,21 @@ Registries& GetRegistries()
     static Registries* s_registries = new Registries();
     return *s_registries;
 }
+
+// @func 0x004D05E8 StaticDestroy_AnimScriptRegistries
+// Compiler-generated finaliser: every map is emptied (the registered
+// prototypes and libraries themselves are not released).
+struct RegistriesFinaliser {
+    ~RegistriesFinaliser()
+    {
+        Registries& registries = GetRegistries();
+        registries.globalVars.Clear();
+        registries.varPrototypes.Clear();
+        registries.eventPrototypes.Clear();
+        registries.commandPrototypes.Clear();
+        registries.libraries.Clear();
+    }
+} s_registriesFinaliser;
 
 AnimScriptHooks g_hooks;
 

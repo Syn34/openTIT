@@ -77,6 +77,8 @@ gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
 gameplay::Minigame* CreateLevelMode3(SlyGame&, const void*) { return nullptr; }
 gameplay::Minigame* CreateLevelMode4(SlyGame&, const void*) { return nullptr; }
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
+// @func 0x004F4490 SettingManagerLevelReload
+// Empty in the shipping build.
 void SettingManagerLevelReload() {}
 uint32_t CurrentHubLevel() { return 0; }
 void ClearLevelFlagBB7FD() {}

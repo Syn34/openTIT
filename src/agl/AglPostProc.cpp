@@ -342,12 +342,18 @@ void InitPostProcBuffers()
     }
 }
 
+namespace {
+// @func 0x00520028 ReleasePostProcSurfaces
+// The platform part of the shutdown: empty on the console (the surfaces
+// stay allocated).
+void ReleasePostProcSurfaces() {}
+} // namespace
+
 // @func 0x00546F3C ShutdownPostProcBuffers
 // Lets the next start-up create the buffers again.
-// NOTE: the console does not free the surfaces here (its platform hook
-// 0x00520028 is empty).
 void ShutdownPostProcBuffers()
 {
+    ReleasePostProcSurfaces();
     g_postProcBuffersCreated = false;
 }
 
