@@ -235,6 +235,12 @@ int PlayerComponent25State(entity::Entity*) { return -1; }
 void OwnerSetStepCount(entity::Entity*, int32_t) {}
 // TODO(0x00F64C20 target list)
 bool BinocucomHasInFullView(const entity::Entity*) { return false; }
+// TODO(0x0010BD88 BinocucomCameraMode::BinocucomCameraMode): the camera
+// module's constructor is not ported.
+camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity*, entity::Entity*, ape::world::ApeObj*)
+{
+    return nullptr;
+}
 entity::Entity* GameCameraEntity()
 {
     return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;

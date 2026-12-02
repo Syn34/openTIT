@@ -32,7 +32,15 @@ namespace sly {
 namespace hud { class HudMeter; }
 namespace anim { class AnimController; }
 namespace audio { struct SoundName; struct SoundRequest; }
+namespace camera { class BinocucomCameraMode; }
 namespace components {
+
+// The work behind the photo modes (+0x39C). NOTE: its class is not
+// identified; the binocucom only deletes it.
+class BinocucomPhotoJob {
+public:
+    virtual ~BinocucomPhotoJob() = default;
+};
 
 class BinocucomComponent : public entity::EntityComponent {
 public:
@@ -53,6 +61,7 @@ public:
         kFlag_TargetingSet  = 1u << 13,   // the targeting component's option was changed while viewing
         kFlag_TargetingWas  = 1u << 14,   // ... and this was its previous value
         kFlag_Leaving       = 1u << 15,   // asked to leave the view at the next update
+        kFlag_16            = 1u << 16,   // NOTE: cleared on opening; meaning unknown
         kModeShift          = 20,         // bits 20-27: view mode (0 = put away)
         kViewTypeShift      = 28,         // bits 28-31: view type the gadget was opened with
     };
@@ -193,8 +202,10 @@ public:
     agl::AglMaterial* compassMaterial = nullptr;    // 0xD8
     uint32_t anims[6] = {};                     // 0xDC intro/idle/outro, in game and IGC
     uint32_t flags = 0;                         // 0xF4 Flags
-    float field_F8 = 0.0f;                      // 0xF8
-    float field_FC = 0.0f;                      // 0xFC
+    camera::BinocucomCameraMode* cameraMode = nullptr;   // 0xF8 the view pushed on the game camera
+    // 0xFC object the owner is moved to when the view opens (then forgotten).
+    // NOTE: set outside the ported code.
+    ape::world::ApeObj* viewPoint = nullptr;
     float field_100 = 5.0f;                     // 0x100
     float field_104 = 52.0f;                    // 0x104
     char subtitleBuffer[0x80] = {};             // 0x108
@@ -222,11 +233,16 @@ public:
     ape::ApeGuiObject* checkBox[16] = {};       // 0x354
     uint32_t photo2DStartAnim = 0;              // 0x394
     uint32_t photo2DEndAnim = 0;                // 0x398
+    BinocucomPhotoJob* photoJob = nullptr;      // 0x39C owned; dropped when the photo modes end
     float photoDisplayTime = 0.0f;              // 0x3A4
+    float targetTextY = 0.0f;                   // 0x3A8 rest height of the target list's text
+    float checkBoxY = 0.0f;                     // 0x3AC ... check box
+    float checkMarkY = 0.0f;                    // 0x3B0 ... check mark
     ape::ApeGuiObject* helpText = nullptr;      // 0x3B4 (text)
     ape::ApeGuiObject* helpTextSecondary = nullptr; // 0x3B8 (text)
     ape::world::ApeObj* bicomText = nullptr;    // 0x3BC
     float helpTextFade = 0.0f;                  // 0x3C0 the help text fades in from 0
+    uint8_t helpTextAlpha = 0;                  // 0x3C4 the help text's own opacity
     float radarSweepAngle = 0.0f;               // 0x8D4 angle of the radar sweep (radians)
     audio::SoundName* showSound = nullptr;      // 0x8D8
     audio::SoundName* hideSound = nullptr;      // 0x8DC
@@ -236,6 +252,10 @@ public:
     audio::SoundName* photoSound = nullptr;     // 0x8EC
     uint32_t photo3DAnimGeo = 0;                // 0x8F0
     uint32_t photo3DAnim = 0;                   // 0x8F4
+    uint32_t ambientVoice = 0;                  // 0x8F8 audio::VoiceId of the ambient sound while open
+    uint32_t voice8FC = 0;                      // 0x8FC NOTE: started outside the ported code
+    uint32_t voice900 = 0;                      // 0x900 NOTE: started outside the ported code
+    uint32_t photoVoice = 0;                    // 0x904
     int32_t pauseCount = 0;                     // 0x914
     Projectile projectiles[8];                  // 0x918
     uint32_t visionIndex = 0;                   // 0x998 0 normal, 1 thermal
@@ -273,7 +293,7 @@ private:
     void Render8();
     void Render6();
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
-    void LeaveMode(uint32_t mode);   // TODO(0x002A2998)
+    void LeaveMode(uint32_t mode);
     void EnterMode(uint32_t mode);   // TODO(0x002A1658)
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
