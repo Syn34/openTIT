@@ -6,7 +6,9 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/PhysicsHooks.h"
 
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sly {
 namespace entity {
@@ -523,6 +525,151 @@ EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
     return new TargetableDefC(desc);
+}
+
+// -- TargetableCLinkedDef ----------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kDefClass_TargetableCLinked = 0x40;
+constexpr float kDegToRadians = 0.017453292f;
+constexpr uint32_t kReward_Health = 0x7EC7F65Cu;    // "Health"
+constexpr uint32_t kReward_Time = 0x00274ACDu;      // "Time"
+constexpr uint32_t kReward_1AD44BCD = 0x1AD44BCDu;
+constexpr uint32_t kReward_Bomb = 0x001F32A2u;      // "Bomb"
+constexpr uint32_t kReward_Ability = 0xE33D410Au;   // "ability"
+constexpr uint32_t kReward_8D057FB5 = 0x8D057FB5u;
+// Flag attributes for bits 31 down to 22 of the link flags.
+constexpr uint32_t kAttr_LinkFlags[10] = { 0x0A2882D4u, 0x0453E88Eu, 0xCC917892u, 0x834B9881u, 0x3C3C51D9u,
+                                           0x4D058766u, 0x49EEE8B3u, 0x4C05A62Bu, 0xEBF777CEu, 0xF08E2C6Eu };
+
+// A vector given in degrees, converted to radians when present.
+void GetDegreesVec3(ape::xml::XmlElement* elem, uint32_t name, ape::Vec3& out, const ape::Vec3& fallback)
+{
+    if (elem->GetVec3(name, &out.x, &fallback.x) == ape::xml::kQuery_Ok)
+        out = { out.x * kDegToRadians, out.y * kDegToRadians, out.z * kDegToRadians, out.pad };
+}
+
+// Quaternion of Euler angles (radians).
+ape::Vec4 QuatFromEuler(const ape::Vec3& euler)
+{
+    const float cx = std::cos(euler.x * 0.5f), sx = std::sin(euler.x * 0.5f);
+    const float cy = std::cos(euler.y * 0.5f), sy = std::sin(euler.y * 0.5f);
+    const float cz = std::cos(euler.z * 0.5f), sz = std::sin(euler.z * 0.5f);
+    return { sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx, cy * sz * cx - cz * sy * sx,
+             cy * cz * cx - sy * sz * sx };
+}
+} // namespace
+
+TargetableCLinkedDefDesc::TargetableCLinkedDefDesc(const EntityDefDesc& loader) : TargetableDefCDesc(loader)
+{
+    classBits |= kDefClass_TargetableCLinked;
+}
+
+// @func 0x001FDF7C TargetableCLinkedDef::TargetableCLinkedDef
+TargetableCLinkedDef::TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc)
+    : TargetableDefC(desc), field_130(desc.field_100), field_140(desc.field_110), rotation(desc.rotation),
+      field_160(desc.field_130), field_170(desc.field_140), field_180(desc.field_150), field_190(desc.field_160),
+      field_194(desc.field_164), field_198(desc.field_168), field_19C(desc.field_16C), field_1A0(desc.field_170),
+      field_1A4(desc.field_174), field_1A8(desc.field_178), rewardKind(desc.rewardKind),
+      rewardValue(desc.rewardValue), field_1B4(desc.field_184), field_1B8(desc.field_188),
+      field_1BC(desc.field_18C), field_1C0(desc.field_190)
+{
+    linkFlags = (linkFlags & 0x003FFFFFu) | (desc.linkFlags & 0xFFC00000u);
+}
+
+// @func 0x001FE170 CreateTargetableCLinkedDef
+// The TargetableDefC attributes, then the linked ones; another linked
+// definition as `parent` supplies their defaults.
+EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                      const EntityDefDesc& loader, const EntityDef* parent)
+{
+    TargetableCLinkedDefDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+    desc.Parse(root, elem, loader, parent);
+
+    TargetableCLinkedDefDesc defaults(loader);
+    // A parent of another class only earns a warning (stripped).
+    if (parent && (parent->classBits & kDefClass_TargetableCLinked)) {
+        const auto* linked = static_cast<const TargetableCLinkedDef*>(parent);
+        defaults.field_100 = linked->field_130;
+        defaults.field_110 = linked->field_140;
+        defaults.rotation = linked->rotation;
+        defaults.field_130 = linked->field_160;
+        defaults.field_140 = linked->field_170;
+        defaults.field_150 = linked->field_180;
+        defaults.field_160 = linked->field_190;
+        defaults.field_164 = linked->field_194;
+        defaults.field_168 = linked->field_198;
+        defaults.field_16C = linked->field_19C;
+        defaults.field_170 = linked->field_1A0;
+        defaults.field_174 = linked->field_1A4;
+        defaults.field_178 = linked->field_1A8;
+        defaults.rewardKind = linked->rewardKind;
+        defaults.rewardValue = linked->rewardValue;
+        defaults.field_184 = linked->field_1B4;
+        defaults.field_188 = linked->field_1B8;
+        defaults.field_18C = linked->field_1BC;
+        defaults.field_190 = linked->field_1C0;
+        defaults.linkFlags = linked->linkFlags & 0xFFC00000u;
+    }
+
+    GetDegreesVec3(elem, 0xAABBF852u, desc.field_100, defaults.field_100);
+    GetDegreesVec3(elem, 0xAA4FC800u, desc.field_110, defaults.field_110);
+    // NOTE: the parent's rotation is not the default here: without the
+    // attribute the description keeps the identity.
+    const ape::Vec3 noAngles{ 0.0f, 0.0f, 0.0f, 0.0f };
+    ape::Vec3 euler = noAngles;
+    if (elem->GetVec3(0x8651350Fu, &euler.x, &noAngles.x) == ape::xml::kQuery_Ok)
+        desc.rotation = QuatFromEuler({ euler.x * kDegToRadians, euler.y * kDegToRadians, euler.z * kDegToRadians, 0.0f });
+    elem->GetVec3(0x9E8B023Bu, &desc.field_130.x, &defaults.field_130.x);
+    elem->GetVec3(0xBCCEA0F7u, &desc.field_140.x, &defaults.field_140.x);
+    elem->GetHash(0x43D44F9Bu, &desc.field_160, defaults.field_160);
+    elem->GetFloat(0x35E2F220u, &desc.field_164, defaults.field_164);
+    elem->GetFloat(0x84B98EBBu, &desc.field_168, defaults.field_168);
+    elem->GetFloat(0xA12FA1B9u, &desc.field_16C, defaults.field_16C);
+    elem->GetFloat(0x506B0524u, &desc.field_170, defaults.field_170);
+    elem->GetFloat(0x149D1641u, &desc.field_174, defaults.field_174);
+    elem->GetFloat(0xFA96A676u, &desc.field_178, defaults.field_178);
+    // The value is read as the kind says (the description's own value, zero,
+    // is the default). NOTE: the console's float default is a stale register.
+    constexpr uint32_t kAttr_RewardValue = 0xEC544287u;
+    if (elem->GetHash(0xEED8DF44u, &desc.rewardKind, defaults.rewardKind) == ape::xml::kQuery_Ok) {
+        switch (desc.rewardKind) {
+        case kReward_Health:
+        case kReward_Time: {
+            float value = 0.0f;
+            elem->GetFloat(kAttr_RewardValue, &value, 0.0f);
+            std::memcpy(&desc.rewardValue, &value, sizeof(value));
+            break;
+        }
+        case kReward_1AD44BCD:
+        case kReward_Bomb:
+        case kReward_8D057FB5: {
+            int32_t value = 0;
+            elem->GetInt(kAttr_RewardValue, &value, static_cast<int32_t>(desc.rewardValue));
+            desc.rewardValue = static_cast<uint32_t>(value);
+            break;
+        }
+        case kReward_Ability:
+            elem->GetHash(kAttr_RewardValue, &desc.rewardValue, desc.rewardValue);
+            break;
+        default:
+            break;
+        }
+    }
+    elem->GetHash(0xEFE5DFE7u, &desc.field_184, defaults.field_184);
+    elem->GetFloat(0xCF1529C8u, &desc.field_188, defaults.field_188);
+    elem->GetVec3(0xAE155669u, &desc.field_150.x, &defaults.field_150.x);
+    elem->GetFloat(0x346D1DEAu, &desc.field_18C, defaults.field_18C);
+    elem->GetHash(0xB0E03CC1u, &desc.field_190, defaults.field_190);
+    for (int i = 0; i < 10; ++i) {
+        const uint32_t bit = 0x80000000u >> i;
+        bool value = false;
+        elem->GetBool(kAttr_LinkFlags[i], &value, (defaults.linkFlags & bit) != 0);
+        desc.linkFlags = value ? (desc.linkFlags | bit) : (desc.linkFlags & ~bit);
+    }
+    return new TargetableCLinkedDef(desc);
 }
 
 } // namespace entity

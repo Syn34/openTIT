@@ -618,6 +618,68 @@ public:
     // than the one that threw it (29 only when the entity has class bit 0).
     uint32_t hitFlags = 0;             // 0x12C
 };
+// Description of TargetableCLinkedDef (class bit 0x40 on top of the
+// TargetableDefC description).
+struct TargetableCLinkedDefDesc : TargetableDefCDesc {
+    explicit TargetableCLinkedDefDesc(const EntityDefDesc& loader);
+    ape::Vec3 field_100{};            // +0x100 attribute 0xAABBF852 (degrees in the file)
+    ape::Vec3 field_110{};            // +0x110 attribute 0xAA4FC800 (degrees in the file)
+    ape::Vec4 rotation{ 0.0f, 0.0f, 0.0f, 1.0f };   // +0x120 quaternion from attribute 0x8651350F (Euler degrees)
+    ape::Vec3 field_130{};            // +0x130 attribute 0x9E8B023B
+    ape::Vec3 field_140{ 1.0f, 1.0f, 1.0f, 0.0f };  // +0x140 attribute 0xBCCEA0F7
+    ape::Vec3 field_150{};            // +0x150 attribute 0xAE155669
+    uint32_t field_160 = 0;           // +0x160 attribute 0x43D44F9B (hash)
+    float field_164 = 2.0f;           // +0x164 attribute 0x35E2F220
+    float field_168 = 40.0f;          // +0x168 attribute 0x84B98EBB
+    float field_16C = 2.0f;           // +0x16C attribute 0xA12FA1B9
+    float field_170 = 0.125f;         // +0x170 attribute 0x506B0524
+    float field_174 = 0.5f;           // +0x174 attribute 0x149D1641
+    float field_178 = 0.5f;           // +0x178 attribute 0xFA96A676
+    // +0x17C reward kind (attribute 0xEED8DF44): "Health" / "Time" (float
+    // value), "Bomb", 0x1AD44BCD, 0x8D057FB5 (int value), "ability" (hash).
+    uint32_t rewardKind = 0;
+    uint32_t rewardValue = 0;         // +0x180 attribute 0xEC544287 (bits of a float, int or hash)
+    uint32_t field_184 = 0;           // +0x184 attribute 0xEFE5DFE7 (hash)
+    float field_188 = 0.0f;           // +0x188 attribute 0xCF1529C8
+    float field_18C = 0.0f;           // +0x18C attribute 0x346D1DEA
+    uint32_t field_190 = 0;           // +0x190 attribute 0xB0E03CC1 (hash)
+    // +0x194 bits 31-22: attributes 0x0A2882D4, 0x0453E88E, 0xCC917892,
+    // 0x834B9881, 0x3C3C51D9, 0x4D058766, 0x49EEE8B3, 0x4C05A62B, 0xEBF777CE,
+    // 0xF08E2C6E.
+    uint32_t linkFlags = 0;
+};
+
+// Definition of TargetableCLinked (vtable 0x00B18F18, 0x1D0 bytes).
+class TargetableCLinkedDef : public TargetableDefC {
+public:
+    // The TargetableDefC part, then the linked fields (0x001FDF7C).
+    explicit TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc);
+    ~TargetableCLinkedDef() override;
+    ape::Vec3 field_130{};             // 0x130
+    ape::Vec3 field_140{};             // 0x140
+    ape::Vec4 rotation{};              // 0x150
+    ape::Vec3 field_160{};             // 0x160
+    ape::Vec3 field_170{};             // 0x170
+    ape::Vec3 field_180{};             // 0x180
+    uint32_t field_190 = 0;            // 0x190
+    float field_194 = 0.0f;            // 0x194
+    float field_198 = 0.0f;            // 0x198
+    float field_19C = 0.0f;            // 0x19C
+    float field_1A0 = 0.0f;            // 0x1A0
+    float field_1A4 = 0.0f;            // 0x1A4
+    float field_1A8 = 0.0f;            // 0x1A8
+    uint32_t rewardKind = 0;           // 0x1AC
+    uint32_t rewardValue = 0;          // 0x1B0
+    uint32_t field_1B4 = 0;            // 0x1B4
+    float field_1B8 = 0.0f;            // 0x1B8
+    float field_1BC = 0.0f;            // 0x1BC
+    uint32_t field_1C0 = 0;            // 0x1C0
+    uint32_t linkFlags = 0;            // 0x1C4 bits 22-31 (bit 22: own collision layer 0x1D; bit 28: linked to the player)
+};
+// Factory of TargetableCLinkedDef (element 0x35DF6E97, 0x001FE170).
+EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                      const EntityDefDesc& loader, const EntityDef* parent);
+
 // Factory of TargetableDefC ("Item", element 0x00227313, 0x001F9BA0).
 EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);

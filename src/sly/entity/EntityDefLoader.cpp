@@ -158,7 +158,7 @@ const DefClass kDefClasses[] = {
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
     {0x3F0EA991u, CreateAlterEgoDef},
-    {0x35DF6E97u, nullptr},                              // 0x001FE170
+    {0x35DF6E97u, CreateTargetableCLinkedDef},
     {0x24A57117u, CreateSoundActorB168E0Def},
     {0x21F55D9Cu, CreateWestBossDef},                    // "WestBoss"
     {0x57CCFDA0u, objects::CreateWindTriggerDef},
