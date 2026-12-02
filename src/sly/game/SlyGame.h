@@ -753,6 +753,14 @@ public:
     // costume's until its costume is unlocked (0x0046DFF0).
     void RefreshMovesPage(ape::ApeGuiObject* screen);
     void RefreshAudioPage(ape::ApeGuiObject* screen);
+    // The extras page's labels: on/off (or unknown while not earned) under
+    // "Menu", the mask costs and the collected/total masks under "Cost",
+    // the names under "Data" (0x0046DB28).
+    void RefreshExtrasPage(ape::ApeGuiObject* screen);
+    // Input on the display page: the brightness and 3D strength sliders
+    // (right/left), the 3D, radar, subtitles and AR server switches and the
+    // language choice (0x0046FBD0).
+    void OnDisplayPageEvent(const ape::GuiEvent& event);
     void RefreshDisplayPage(ape::ApeGuiObject* screen);
     // Accept on the controls page: the camera X/Y inversion or vibration
     // option of the chosen object toggles, the toggle sound plays and the

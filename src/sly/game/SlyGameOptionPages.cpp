@@ -371,6 +371,133 @@ void SlyGame::RefreshMoviesPage(ape::ApeGuiObject* screen)
 
 namespace sly {
 
+// @func 0x0046FBD0 SlyGame::OnDisplayPageEvent
+void SlyGame::OnDisplayPageEvent(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kGuiEvent_Right = 10;
+    constexpr uint32_t kGuiEvent_Left = 11;
+    constexpr uint32_t kGuiEvent_Refresh = 0x10;
+    constexpr uint32_t kObj_Brightness = 0x438C1851u;   // "Brightness"
+    constexpr uint32_t kObj_State = 0x04B8CC71u;        // "State" (3D on/off)
+    constexpr uint32_t kObj_Radar = 0x04A21AE6u;        // "Radar"
+    constexpr uint32_t kObj_ArServer = 0xE38082B4u;     // "ARServer"
+    constexpr uint32_t kObj_Language = 0xCE788358u;     // "Language"
+    constexpr uint32_t kObj_Subtitles = 0xC6D2473Bu;    // "Subtitles"
+    constexpr uint32_t kObj_Strength = 0x996B4041u;     // "Strength" (3D)
+    constexpr uint32_t kFlag_Subtitles = 1u << 27;
+    constexpr uint32_t kFlag_Stereo = 1u << 26;
+    constexpr uint32_t kFlag_Radar = 1u << 25;
+    constexpr uint32_t kFlag_ArServer = 1u << 24;
+    if (!event.object)
+        return;
+
+    auto refresh = [&]() {
+        ape::ApeGuiObject* menuGui = nullptr;
+        if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+            menuGui = hideout->gui;
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
+    };
+    // A slider step of 1 / UI.Slider.NumSteps, kept within 0..1.
+    auto slide = [&](float& value, bool up) {
+        const float before = value;
+        const float step = 1.0f / float(g_uISliderNumSteps.Get());
+        value = std::clamp(up ? before + step : before - step, 0.0f, 1.0f);
+        hud::PlayHudSound(value == before ? sliderStopSound : sliderSound);
+        field_1054[0] = 1;   // the options changed
+        refresh();
+    };
+    auto toggle = [&](uint32_t flag) {
+        settings.flags ^= flag;
+        hud::PlayHudSound(toggleSound);
+        field_1054[0] = 1;
+        refresh();
+    };
+
+    switch (event.object->nameHash) {
+    case kObj_Brightness:
+        slide(settings.brightness, event.type == kGuiEvent_Right);
+        break;
+    case kObj_Strength:
+        if (event.type == kGuiEvent_Right || event.type == kGuiEvent_Left)
+            slide(settings.screenScale, event.type == kGuiEvent_Right);
+        break;
+    case kObj_State:
+        toggle(kFlag_Stereo);
+        break;
+    case kObj_Radar:
+        toggle(kFlag_Radar);
+        break;
+    case kObj_Subtitles:
+        toggle(kFlag_Subtitles);
+        break;
+    case kObj_ArServer: {
+        // Look for the client again unless one is known (turning on).
+        const bool on = (settings.flags & kFlag_ArServer) != 0;
+        if (!on || levels::ARDiscoveredHost() != 0)
+            levels::DiscoverARClient();
+        settings.flags ^= kFlag_ArServer;
+        hud::PlayHudSound(toggleSound);
+        field_1054[0] = 1;
+        if (!(settings.flags & kFlag_ArServer)) {
+            delete arServer;
+            arServer = nullptr;
+        } else if (!arServer) {
+            arServer = new levels::ARServer();
+        }
+        refresh();
+        break;
+    }
+    case kObj_Language: {
+        if (!g_gameLanguageSelectEnabled.Get())
+            break;
+        const int count = SupportedLanguageCount();
+        if (event.type == kGuiEvent_Right)
+            field_1058 = uint8_t((field_1058 + 1) % count);
+        else if (event.type == kGuiEvent_Left)
+            field_1058 = field_1058 == 0 ? uint8_t(count - 1) : uint8_t(field_1058 - 1);
+        else
+            break;
+        settings.language = uint8_t(SupportedLanguage(field_1058));
+        field_1054[3] = 1;   // NOTE: +0x1057, the language changed
+        field_1054[0] = 1;
+        hud::PlayHudSound(toggleSound);
+        refresh();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// @func 0x0046DB28 SlyGame::RefreshExtrasPage
+void SlyGame::RefreshExtrasPage(ape::ApeGuiObject* screen)
+{
+    const game::PlayerProgress& profile = game::ProfileProgress(players[activePlayer].index);
+    game::JobManager* jobs = game::GetJobManager();
+    const uint32_t masks = jobs ? uint32_t(jobs->CountCollectedMasks()) : 0;
+    const uint32_t totalMasks = jobs ? uint32_t(jobs->TotalMaskCount()) : 0;
+    auto label = [](int i) { return ape::TempFormat("Extra%02d", i + 1); };
+
+    if (ape::ApeGuiObject* menu = ape::FindGuiObject("Menu", screen)) {
+        for (int i = 0; i < kExtraCount; ++i) {
+            const char* text = "$STR_UNKNOWN";
+            if (ExtraEarned(i, masks, kExtras[i].masksNeeded))
+                text = (profile.extraStates[i] & 0x02) ? "$STR_ON" : "$STR_OFF";
+            SetLabel(menu, label(i), text);
+        }
+    }
+    if (ape::ApeGuiObject* cost = ape::FindGuiObject("Cost", screen)) {
+        for (int i = 0; i < kExtraCount; ++i)
+            SetLabel(cost, label(i), ape::TempFormat("%d", kExtras[i].masksNeeded));
+        SetLabel(cost, "MaskCount", ape::TempFormat("%d/%d", masks < totalMasks ? masks : totalMasks, totalMasks));
+    }
+    if (ape::ApeGuiObject* data = ape::FindGuiObject("Data", screen)) {
+        for (int i = 0; i < kExtraCount; ++i)
+            SetLabel(data, label(i),
+                     ExtraEarned(i, masks, kExtras[i].masksNeeded) ? kExtras[i].name : "$STR_UNKNOWN");
+    }
+}
+
 // @func 0x00473228 SlyGame::OnExtrasPageAccept
 void SlyGame::OnExtrasPageAccept(const ape::GuiEvent& event)
 {
@@ -390,13 +517,13 @@ void SlyGame::OnExtrasPageAccept(const ape::GuiEvent& event)
     game::JobManager* jobs = game::GetJobManager();
     const uint32_t masks = jobs ? uint32_t(jobs->CountCollectedMasks()) : 0;
     if (!ExtraEarned(index, masks, kExtras[index].masksNeeded)) {
-        audio::PlaySound(sliderStopSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        hud::PlayHudSound(sliderStopSound);
         return;
     }
 
     game::PlayerProgress& profile = game::ProfileProgress(players[activePlayer].index);
     profile.extraStates[index] ^= kExtraOn;
-    audio::PlaySound(toggleSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+    hud::PlayHudSound(toggleSound);
     field_1054[1] = 1;   // NOTE: +0x1055, the options changed
     // Pairs that exclude each other: the two paragliders, the two canes.
     static const int kPartner[kExtraCount] = {1, 0, -1, -1, -1, -1, 7, 6};

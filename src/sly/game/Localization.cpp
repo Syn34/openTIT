@@ -63,6 +63,16 @@ ape::StringTable* CreateStringTable(int32_t language)
 
 } // namespace
 
+int SupportedLanguageCount()
+{
+    return kSupportedCount;
+}
+
+int32_t SupportedLanguage(int index)
+{
+    return kSupportedLanguages[index];
+}
+
 const LanguageInfo& GetLanguageInfo(int32_t language)
 {
     if (language < 0 || language >= kLanguageCount)
