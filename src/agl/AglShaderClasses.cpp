@@ -13,6 +13,7 @@
 #include "agl/AglRenderTarget.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawBucket.h"
+#include "agl/AglInit.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
@@ -2093,9 +2094,9 @@ public:
 };
 
 class SlyScreenWarpTechnique : public AglTechnique {
-    // TODO(0x005CD480 SlyScreenWarpTechnique::BeginMaterial)
-    // TODO(0x005CD6F0 SlyScreenWarpTechnique::Draw)
 public:
+    void BeginMaterial(AglMaterial* material) override;
+    void Draw(AglRenderItem* item) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABDFC SlyScreenWarpTechnique::~SlyScreenWarpTechnique
     // @func 0x007AF760 SlyScreenWarpTechnique::~SlyScreenWarpTechnique (deleting)
@@ -5887,6 +5888,39 @@ void ScreenWarpTechnique::Draw(AglRenderItem* item)
     UploadWorldViewProj(item, 0);
     ApplyItemFog(item, 0x20);
     UploadMaterialVertexLights(item);
+    item->geometry->Draw(item);
+}
+
+// @func 0x005CD480 SlyScreenWarpTechnique::BeginMaterial
+// The ScreenWarp layers in fragment constants 1 and 2 (no debug switch),
+// sampling the display image.
+void SlyScreenWarpTechnique::BeginMaterial(AglMaterial* material)
+{
+    const float time = GetAnimationClock().time;
+    const float pixelScale = 640.0f / float(GetDisplaySettings().width);
+    const float layers[2][4] = {
+        { time * MaterialConstant(material, 0), time * MaterialConstant(material, 1),
+          MaterialConstant(material, 2) * pixelScale, 1.0f },
+        { time * MaterialConstant(material, 3), time * MaterialConstant(material, 4),
+          MaterialConstant(material, 5) * pixelScale, 1.0f },
+    };
+    SetShaderConstant(1, layers[0]);
+    SetShaderConstant(2, layers[1]);
+    if (const AglTextureImage* display = GetDisplayImage())
+        BindTexture(display, 0, 1);
+}
+
+// @func 0x005CD6F0 SlyScreenWarpTechnique::Draw
+// Vertex constant 4 = (1, 1, 1, item alpha); fog and per-vertex lights as
+// usual.
+void SlyScreenWarpTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+    UploadMaterialVertexLights(item);
+    const float alpha[4] = { 1.0f, 1.0f, 1.0f, float(uint8_t(item->field_47)) * (1.0f / 255.0f) };
+    Cmd().SetVertexProgramConstants(4, 4, alpha);
+    ApplyItemStencilRef(item);
     item->geometry->Draw(item);
 }
 
