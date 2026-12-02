@@ -222,13 +222,7 @@ PenguinSlingshotRecord::~PenguinSlingshotRecord() = default;
 
 // @func 0x0041310C PenguinSumoRecord::~PenguinSumoRecord
 // @func 0x004131BC PenguinSumoRecord::~PenguinSumoRecord (deleting)
-PenguinSumoRecord::~PenguinSumoRecord()
-{
-    // NOTE: the arrays' storage is released by their own ApeTArray members on
-    // the console; their element type is unknown, so they stay opaque here.
-    listB = nullptr;
-    listA = nullptr;
-}
+PenguinSumoRecord::~PenguinSumoRecord() = default;   // the prompt arrays release themselves
 
 // @func 0x0041A35C WhackPenguinRecord::~WhackPenguinRecord
 // @func 0x0041A39C WhackPenguinRecord::~WhackPenguinRecord (deleting)
