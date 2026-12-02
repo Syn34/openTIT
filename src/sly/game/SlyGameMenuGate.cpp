@@ -139,6 +139,7 @@ void SetLetterboxVisible(bool visible)
 }
 
 // Sets the "available" bit of a character's ability.
+// @func 0x00787630 SetAbilityAvailable
 void SetAbilityAvailable(entity::Entity* character, int ability, bool available)
 {
     uint8_t& state = static_cast<entity::Character*>(character)->abilities.state[ability];

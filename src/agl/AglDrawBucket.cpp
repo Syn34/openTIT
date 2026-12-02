@@ -280,6 +280,16 @@ AglDrawBucket::AglDrawBucket(uint32_t capacity) : m_capacity(capacity)
     m_items.reserve(capacity);
 }
 
+// @func 0x0079ECC4 AglDrawBucket::~AglDrawBucket
+// @func 0x007A108C AglDrawBucket::~AglDrawBucket (deleting)
+AglDrawBucket::~AglDrawBucket() = default;
+
+// @func 0x007A1080 AglDrawBucket::Clear
+void AglDrawBucket::Clear()
+{
+    m_items.clear();
+}
+
 // @func 0x0051384C AglDrawBucket::Add
 void AglDrawBucket::Add(AglRenderItem* item, uint32_t key)
 {
@@ -304,7 +314,7 @@ void AglDrawBucket::Sort()
     const uint32_t count = Count();
     m_peakCount = std::max(m_peakCount, count);
     if (count > m_capacity) {
-        m_items.clear();
+        Clear();
         return;
     }
     if (count == 0)

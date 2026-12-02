@@ -2,6 +2,8 @@
 // unported modules (see GameStateHooks.h).
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/game/hud/HudCostumeWheel.h"
+#include "sly/entity/Character.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/components/RadarComponent.h"
 
@@ -32,7 +34,11 @@ void AnimClipsShutdown() {}
 void PhysicsLevelShutdown() {}
 void GadgetsLevelSetup() {}
 void GadgetsResetDisplay() {}
-bool HudWheelLocked(const void*) { return false; }
+// The wheel's hide flag (the open wheel is always a costume wheel).
+bool HudWheelLocked(const void* wheel)
+{
+    return static_cast<const hud::HudCostumeWheel*>(wheel)->IsHiding();
+}
 bool CharacterCanOpenWheel(entity::Entity*) { return false; }
 void CharacterResumeFromCutscene(entity::Entity*) {}
 bool GadgetViewActive(entity::EntityComponent*) { return false; }
@@ -49,7 +55,7 @@ void TargetingSetCarrying(entity::EntityComponent* targeting, bool on)
 void TargetingSetFlag923(entity::EntityComponent* targeting, bool on)
 {
     if (targeting)
-        static_cast<components::RadarComponent*>(targeting)->blocked = on;
+        static_cast<components::RadarComponent*>(targeting)->SetBlocked(on);
 }
 void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
 {
@@ -59,9 +65,18 @@ void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
 void BodySetEnabled(void*, bool) {}
 void ControlSetEnabled(entity::Entity*, bool) {}
 bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
-bool CharacterUpgradeReady(const entity::Entity*, uint32_t) { return false; }
-bool CharacterUpgradeLocked(const entity::Entity*, uint32_t) { return false; }
-bool CharacterDefHasAbility(const entity::Entity*, uint32_t) { return false; }
+bool CharacterUpgradeReady(const entity::Entity* character, uint32_t index)
+{
+    return static_cast<const entity::Character*>(character)->AbilityUsable(int(index));
+}
+bool CharacterUpgradeLocked(const entity::Entity* character, uint32_t index)
+{
+    return static_cast<const entity::Character*>(character)->AbilityBlocked(int(index));
+}
+bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit)
+{
+    return character->def && character->def->HasBit(bit);
+}
 components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
 bool CharacterInteractEnabled(entity::Entity*) { return false; }
 bool DefAllowsAltInteraction(const void*) { return false; }
