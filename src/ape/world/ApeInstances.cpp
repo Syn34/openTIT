@@ -386,6 +386,17 @@ void ApeRenderObj::VirtualSlot13(uint8_t value, bool recurse)
 
 // --- instance types ---------------------------------------------------------------------------
 
+// @func 0x005A1EBC FindAnyGeomInstance
+ApeGeomInstance* FindAnyGeomInstance(uint32_t nameHash)
+{
+    ApeGeomInstance* found = nullptr;
+    ApeTListAllocator<ApeGeomInstance>::GetAllocator().ForEach([&](ApeGeomInstance* instance) {
+        if (!found && instance->GetNameHash() == nameHash)
+            found = instance;
+    });
+    return found;
+}
+
 // @func 0x005A02B0 ApeGeomInstance::Release
 void ApeGeomInstance::Release()
 {

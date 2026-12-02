@@ -1,6 +1,7 @@
 // openTIT - Destructors and small overrides of the engine-side effect bases
 // and the game's final effect classes (0x0079E428-0x007A3860).
 #include "agl/AglPostProc.h"
+#include "agl/AglRenderTarget.h"
 
 namespace agl {
 
@@ -111,5 +112,34 @@ AglScreenWarpEffect::~AglScreenWarpEffect()
 // @func 0x007A1E4C AglViewPostProcChain::~AglViewPostProcChain
 // @func 0x007A1FC0 AglViewPostProcChain::~AglViewPostProcChain (deleting)
 AglViewPostProcChain::~AglViewPostProcChain() = default;
+
+// @func 0x0053EC58 AglBlurEffect::Apply
+void AglBlurEffect::Apply()
+{
+    if (amount < 0.01f)
+        return;
+    Init();
+    Render();
+}
+
+// @func 0x00540D1C AglDofEffect::Apply
+void AglDofEffect::Apply()
+{
+    if (const AglRenderTarget* view = GetRenderingView()) {
+        viewNear = view->zNear;
+        viewFar = view->zFar;
+    }
+    Init();
+    Render();
+}
+
+// @func 0x00542598 AglBloomNoiseEffect::Apply
+void AglBloomNoiseEffect::Apply()
+{
+    if (!IsActive())
+        return;
+    LoadTuning();
+    Render();
+}
 
 } // namespace agl

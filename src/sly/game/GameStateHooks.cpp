@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
 #include "sly/game/hud/HudCostumeWheel.h"
@@ -92,16 +93,41 @@ gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
 gameplay::Minigame* CreateLevelMode3(SlyGame&, const void*) { return nullptr; }
 gameplay::Minigame* CreateLevelMode4(SlyGame&, const void*) { return nullptr; }
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
+// @func 0x004F4490 SettingManagerLevelReload
+// Empty in the shipping build.
 void SettingManagerLevelReload() {}
 uint32_t CurrentHubLevel() { return 0; }
 void ClearLevelFlagBB7FD() {}
-void* GuiMovieCreate(const char*, int32_t, int32_t) { return nullptr; }
-void GuiMovieDestroy(void*) {}
-void GuiMovieSetPosition(void*, int32_t, int32_t) {}
-void GuiMovieSetScale(void*, float) {}
-void GuiMovieSize(void*, uint32_t*, uint32_t*) {}
-uint32_t GuiMovieFrame(void*) { return 0; }
-bool GuiMovieFinished(void*) { return false; }
+void* GuiMovieCreate(const char* path, int32_t voLanguage, int32_t volume)
+{
+    return ape::GuiMovie::Create(path, voLanguage, volume);
+}
+void GuiMovieDestroy(void* movie)
+{
+    if (movie)
+        static_cast<ape::GuiMovie*>(movie)->Release();
+}
+void GuiMovieSetPosition(void* movie, int32_t x, int32_t y)
+{
+    static_cast<ape::GuiMovie*>(movie)->SetPosition(x, y);
+}
+void GuiMovieSetScale(void* movie, float scale)
+{
+    static_cast<ape::GuiMovie*>(movie)->SetScale(scale);
+}
+void GuiMovieSize(void* movie, uint32_t* width, uint32_t* height)
+{
+    *width = static_cast<ape::GuiMovie*>(movie)->width;
+    *height = static_cast<ape::GuiMovie*>(movie)->height;
+}
+uint32_t GuiMovieFrame(void* movie)
+{
+    return static_cast<ape::GuiMovie*>(movie)->Frame();
+}
+bool GuiMovieFinished(void* movie)
+{
+    return static_cast<ape::GuiMovie*>(movie)->Finished();
+}
 void ResetMovieMemory() {}
 bool MovieSystemBusy() { return false; }
 bool MovieFramesReleased() { return false; }

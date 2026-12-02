@@ -5,6 +5,14 @@
 namespace sly {
 namespace audio {
 
+// @func 0x00450748 StaticInit_AudioTuning
+// @func 0x0044F848 StaticDestroy_AudioTuning
+// Compiler-generated initialiser/finaliser of the audio system's globals.
+// NOTE: on the console one translation unit holds them all; in the port the
+// group time scale / priority tunings live in AudioBanks.cpp, the music
+// state tunings in AudioMusic.cpp, and the voice and bank tables are built
+// by their modules.
+
 ape::TuningFloat g_audioGlobalHpfCutoff("Audio.GlobalHPFCutoffFrequncy", 16.0f);
 ape::TuningFloat g_audioGlobalHpfResonance("Audio.GlobalHPFResonance", 0.1f);
 ape::TuningFloat g_audioGlobalLpfMaxFrequency("Audio.GlobalLPFMaxFrequency", 23999.0f);

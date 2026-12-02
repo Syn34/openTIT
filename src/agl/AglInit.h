@@ -48,6 +48,9 @@ struct AglTextureImage;
 class AglTexture;
 void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo);
 AglTexture* GetDisplayTexture(bool stereo);
+// The display image of the current output mode (the back buffer surface's
+// image, 0x00536D28 on that surface).
+const AglTextureImage* GetDisplayImage();
 // Copies the colour target into the display image of the current output
 // mode and returns that image (null without display images).
 const AglTextureImage* CopyFrameToDisplayImage();

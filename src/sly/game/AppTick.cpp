@@ -1,6 +1,7 @@
 // openTIT - The application's per-frame tick (AppTick) and the pieces of
 // application state it owns: the system notice popup, the pad disconnect
 // pause and the movie pause on suspension.
+#include "ape/level/ApeGuiMovie.h"
 #include "sly/SlyApp.h"
 
 #include "agl/AglDisplay.h"
@@ -173,12 +174,10 @@ void UpdatePadDisconnectPause(AppRuntime& rt, SlyGame& game)
     }
 }
 
-// TODO(0x004D2284): pauses the Bink player of a GUI movie object (object
-// +0x110, Bink middleware 0x007B4990).
 void GuiMovieSetPaused(void* movie, bool paused)
 {
-    (void)movie;
-    (void)paused;
+    if (movie)
+        static_cast<ape::GuiMovie*>(movie)->SetPaused(paused);
 }
 
 // Empty hooks of the shipping build run between the input update and the
