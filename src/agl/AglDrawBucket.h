@@ -96,5 +96,8 @@ void EndBucketDraw();
 // Number of buckets drawn so far (0x010C5A6C); per-bucket caches compare
 // against it.
 uint32_t BucketDrawCounter();
+// The frame copy texture: the colour target copied into the display image,
+// at most once per bucket draw (the copy is cached until the counter moves).
+const AglTextureImage* FrameCopyImage();
 
 } // namespace agl

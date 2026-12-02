@@ -820,8 +820,10 @@ public:
     agl::AglRenderTarget* postHud3dView = nullptr;  // +0x128170 "PostHUD_3D"
     agl::AglRenderTarget* postHud2dView = nullptr;  // +0x128174 "PostHUD_2D"
     agl::AglRenderTarget* gadgetViews[2] = {};  // +0x128178 the binocucom's two views
+    agl::AglRenderTarget* silhouetteView = nullptr; // +0x128180 "WindowSilhouette"
     agl::AglRenderTarget* splitViews[kSplitViews] = {}; // +0x128184 "SplitRender%d"
-    uint32_t field_128194[3] = {};              // +0x128194
+    // +0x128194 the gadget view textures: 512, the two 256 halves, 128.
+    agl::AglTexture* gadgetTextures[4] = {};
     uint32_t splitScreenCount = 0;              // +0x1281A4 views of the split screen (0: off)
     ape::Vec3 hudCameraPos = {0.0f, 0.0f, 0.0f, 0.0f}; // +0x1281B0 UI.3D.CameraPos
     ape::ApeLevelDef* levelDef = nullptr;       // +0x1281C0 the running level

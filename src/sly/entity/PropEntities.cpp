@@ -6,6 +6,8 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 #include "ape/xml/ApeXml.h"
+#include "sly/entity/EntityDef.h"
+#include <cstdio>
 #include "sly/camera/CameraHooks.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
@@ -234,7 +236,7 @@ TargetableB::~TargetableB()
                 continue;
             child->holder = nullptr;
             child->parent = nullptr;
-            child->field_270 = 0;
+            child->stackObject = nullptr;
             if (child->freezeWhenOrphaned)
                 child->flags2 |= kEnt2_NoUpdate;
         }
@@ -273,7 +275,7 @@ TargetableA::~TargetableA()
         placed.translation = { Position().x, Position().y, Position().z, placed.translation.pad };
         EntitySetWorldTransform(held, placed);
         held->holder = nullptr;
-        held->field_270 = 0;
+        held->stackObject = nullptr;
         EntityPostScriptMessage(this, kMsgKey_Dropped, kMsg_Dropped, 0);
     }
     if (held) {
@@ -318,6 +320,46 @@ uint32_t TargetableB::InteractionNeeds(int kind, Entity* /*other*/)
 // @func 0x00196768 TargetableB::Interface17CSlot5
 // @func 0x0019676C TargetableB::Interface17CSlot5 (thunk, +0x17C)
 void TargetableB::Interface17CSlot5(const void* event) { (void)event; }
+
+// @func 0x001962F0 TargetableB::OnSpawn
+void TargetableB::OnSpawn()
+{
+    Entity::OnSpawn();
+    for (TargetStackInfo* info : Def()->entries) {
+        if (info->field_38 != 0)
+            continue;
+        EntityPlacement placement;
+        placement.bits84 = (placement.bits84 & ~0x60000000u) | 0x80000000u | (0xFFu << 21);
+        ape::world::ApeObj* holderObject = FindObjectByModel(object, info->field_24);
+        if (!holderObject)
+            holderObject = object;
+        object->UpdateWorld(false, true);
+        placement.transform = holderObject->GetWorld();
+        std::snprintf(placement.name, sizeof(placement.name), "%s", info->name);
+        auto* child = static_cast<TargetableB*>(SpawnEntity(info->field_28, placement));
+        if (!child)
+            continue;   // NOTE: the console does not check
+        child->stackInfo = info;
+        child->SetVisible(false, true, true, true);
+        child->object->UpdateWorld(false, false);
+        children.PushBack(child);
+        if (ape::world::ApeObj* holderParent = holderObject->GetParent()) {
+            child->stackOffset = holderObject->GetLocal().translation;
+            child->stackObject = holderParent;
+        } else {
+            child->stackOffset = { 0.0f, 0.0f, 0.0f, 0.0f };
+            child->stackObject = holderObject;
+        }
+        child->growDuration = 2.0f;
+        child->freezeWhenOrphaned = info->field_36;
+        child->parent = this;
+        child->field_294 = info->spinRate;
+        child->PlaceOnStack();
+    }
+}
+
+// TODO(0x00191128 TargetableB::PlaceOnStack)
+void TargetableB::PlaceOnStack() {}
 
 // TODO(0x00191944 TargetableB::DetachChild)
 void TargetableB::DetachChild(TargetableB* child)

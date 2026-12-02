@@ -92,7 +92,7 @@ public:
     // Keeps the critter on the ground (0x0001D548) with a probe between two
     // points (0x0001D1E0, TODO).
     void SnapToGround(bool fromSpawnHeight);
-    bool GroundProbe(const ape::Vec3& top, const ape::Vec3& bottom, ape::Vec3& hit);
+    static bool GroundProbe(const ape::Vec3& top, const ape::Vec3& bottom, ape::Vec3& hit);
     // Point to run to, away from the threat `toThreat` points at (0x0001E420).
     ape::Vec3 FleePoint(const ape::Vec3& toThreat);
     // Quick turn while fleeing (part of Think) and a perch point on a rail
@@ -413,11 +413,18 @@ public:
     };
     // Byte +0x1D2.
     enum EnemyFlagsC : uint8_t {
+        kEC_CoverB = 0x40,      // cover clip B ends on the nav mesh (tested when A does not)
+        kEC_CoverA = 0x80,      // cover clip A ends on the nav mesh
         kEC_Dead = 0x10,        // Kill() ran
         kEC_Bit5 = 0x20,        // set by slot 29. NOTE: meaning unknown
     };
 
     ~EnemyAI() override;
+    // Settings from the AI component, scale, a stand on the ground below,
+    // the cover clips that would end on the nav mesh, health, the movement
+    // clip and the first state (turret, combat, patrol or idle); the spawn
+    // clip when the settings name one (0x0002EE28).
+    void Attach(Entity* entity) override;
     void SetActive(bool active) override;
     void PreUpdate(float dt) override;
     void OnEvent(int kind) override;
@@ -524,6 +531,7 @@ public:
     // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
     float shrinkTimer = 0.0f;
     uint32_t field_1C8 = 0;           // +0x1C8
+    int32_t visionBone = -1;          // +0x1CC bone named by Enemy_VisionAttachBone
     uint8_t enemyFlagsA = 0;          // +0x1D0
     uint8_t enemyFlagsB = 0;          // +0x1D1
     uint8_t enemyFlagsC = 0;          // +0x1D2

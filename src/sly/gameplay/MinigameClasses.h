@@ -448,50 +448,162 @@ public:
     bool placePending = false;         // +0xF1 the stand-in still has to be placed
 };
 
-// Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244): owns two
-// spawned entities (+0x14C, +0x150) that leave the world with it.
+// Penguin slingshot (vtable 0x00B20A48, constructor 0x0040F244, 0x1EC
+// bytes): the stand-in pulls the level's slingshot back with the stick and
+// lets go to shoot the seated penguin at a target carried by a pterodactyl
+// along one of three splines. Enough hits win; enough escaped targets lose.
 class PenguinSlingshotMinigame : public PenguinMinigame {
 public:
+    // 0x0040F244. `config` is the goal's configuration (MinigameConfig words).
+    PenguinSlingshotMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinSlingshotMinigame() override;
     void SetHudHidden(bool hidden) override;
     bool Slot22() override;
     bool Slot25() override;
     bool Slot26() override;
     bool Slot27() override;
+    // Slot 20 (0x0040F460): takes over the player, opens the camera and HUD,
+    // finds the slingshot, hides the level's slingshot props.
+    void Reset() override;
     // Slot 21 (0x00410300): gives the player back, shows the level's
     // slingshot props again and lets the band go slack.
     void Slot21() override;
     void Slot23() override;   // 0x00412D50
+    void Slot24() override;   // 0x00412EE0
+    void Slot28(float dt) override;   // 0x00412640
+    bool HandleGameMessage(const Message& message) override;   // 0x00411D30
+    // 0x00413088 (callback list 0, queued every frame): the band follows
+    // the stand-in's hands and the penguins learn where its pocket is.
+    static void FrameCallback(void* owner, void* context);
 
-    // The slingshot's band (+0xC0): the slingshot entity, whose band bone
-    // is pulled back by `pull`.
+    // Configuration (goal configuration words 0-17).
+    struct Config {
+        uint32_t scriptName = 0;       // +0x00 XML "LifetimeScript"
+        uint32_t cameraName = 0;       // +0x04
+        float cameraFov = 0.0f;        // +0x08 (-1: the camera's own)
+        float cameraBlend = 0.0f;      // +0x0C
+        uint32_t playerStart = 0;      // +0x10 XML 0xA2A0911A
+        uint32_t seatPoint = 0;        // +0x14 XML 0x33BEE3CF where the penguins sit
+        uint32_t flightSplines[3] = {};   // +0x18 XML 0xB37A3E80..82 the pterodactyl's paths
+        uint32_t words9to11[3] = {};   // +0x24 NOTE: not read by the game
+        uint32_t pterodactylDef = 0;   // +0x30 XML 0x93116591
+        float field_34 = 0.0f;         // +0x34 XML 0x33BEF09B NOTE: not read by the game
+        int32_t hitsNeeded = 0;        // +0x38 XML 0xB390E3A6
+        int32_t field_3C = 0;          // +0x3C XML 0xBE36FB14 NOTE: not read by the game
+        int32_t lives = 3;             // +0x40 XML 0x1B6E6190 escaped targets that lose
+        float field_44 = 0.0f;         // +0x44 XML 0x4359F70E NOTE: not read by the game
+    };
+
+    // The slingshot's band (+0xC0): the slingshot entity, whose band bone is
+    // pulled back and sideways; held, it follows the holder's hands, free it
+    // springs back.
     struct Band {
-        entity::Entity* entity = nullptr;   // +0x00
-        uint32_t field_04 = 0;              // +0x04
+        entity::Entity* entity = nullptr;   // +0x00 the slingshot
+        entity::Entity* holder = nullptr;   // +0x04 the stand-in
         uint32_t field_08 = 0;              // +0x08
-        bool field_0C = false;              // +0x0C
-        uint32_t field_10 = 0;              // +0x10
-        float pull = 0.0f;                  // +0x14
+        bool pulling = false;               // +0x0C
+        float pull = 0.0f;                  // +0x10 back (0..3)
+        float side = 0.0f;                  // +0x14 sideways (-3..3)
+        float pullSpeed = 0.0f;             // +0x18 of the spring back
+        float damping = 2.0f;               // +0x1C
+        float stiffness = 70.0f;            // +0x20
+        float releasedSide = 0.0f;          // +0x24 side offset when the band was let go
+        ape::Vec3 pocket{};                 // +0x30 world position of the band bone
         // 0x0040DA8C: the band bone goes back to its rest offset and the
         // slingshot is let go.
         void Release();
+        // 0x0040D428: poses the band bone and finds the pocket.
+        void Update();
+        // The spring back after a release.
+        void Spring(float dt);
     };
 
+    // The pterodactyl and its target (+0x100).
+    struct Flyer {
+        enum State : int32_t {
+            kState_Spawn = 0,
+            kState_Flying = 1,
+            kState_Hit = 3,       // the target falls, the pterodactyl flies on
+            kState_Escaped = 5,
+        };
+        // 0x0040DBA0: takes the configuration, picks a spline and spawns
+        // the pterodactyl at its start.
+        void Init(const Config& config, PenguinSlingshotMinigame* owner);
+        // 0x0040EA08.
+        void Update(float dt);
+        void SpawnTarget();       // state 0 (inlined into Update)
+        void Fly(float dt);       // 0x0040E6E0 (state 1)
+        void FallAway(float dt);  // 0x0040E400 (state 3)
+        // 0x0040BA58: a penguin at `at` hits the target (the target falls).
+        bool TryHit(const ape::Vec3& at);
+        // The spline of the current flight.
+        ape::world::ApeSplineInstance* PickSpline(int index) const;
+
+        Config config;                       // +0x00 copy of the game's words
+        PenguinSlingshotMinigame* game = nullptr;   // +0x48
+        entity::Entity* pterodactyl = nullptr;      // +0x4C
+        entity::Entity* target = nullptr;           // +0x50
+        ape::world::ApeSplineInstance* spline = nullptr;   // +0x54
+        int32_t state = kState_Spawn;        // +0x58
+        float timer = 0.0f;                  // +0x5C
+        float duration = 5.0f;               // +0x60
+        ape::Vec3 position{};                // +0x70 on the spline
+        ape::Vec3 targetPosition{};          // +0x80
+        ape::Vec3 targetVelocity{};          // +0x90
+        ape::Vec3 velocity{};                // +0xA0 of the pterodactyl
+        ape::Vec3 tangent{};                 // +0xB0
+        float speed = 1.0f;                  // +0xC0
+        bool reversed = false;               // +0xC4 flies the spline backwards
+        bool stopped = false;                // +0xC5 the game is won: no new targets
+    };
+
+    // Points the game camera mode at the configured camera (0x00410D50).
+    void RefreshCamera();
+    // Moves the penguins and removes the finished ones (0x00410E98).
+    void UpdatePenguins(float dt);
+    // A new penguin when none is on its way or seated (0x0040C1E4).
+    void SpawnPenguinIfNone();
+    // The stick pulls the band; letting go shoots (0x00411088).
+    void UpdateAimInput(float dt);
+    // The game is won / lost (0x00411AB0 / 0x0040E220).
+    void Win();
+    void Lose();
+    // The stand-in goes back to its start point and takes the band.
+    void PlaceStandInAndBand();
+
+    Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
     entity::Entity* standIn = nullptr; // +0x5C the player, or the montage's copy of it
-    bool field_68 = false;             // +0x68
+    bool goalFailed = false;           // +0x60 bit 31
+    bool countdownDone = false;        // +0x61
+    float countdown = 0.0f;            // +0x64
+    bool introDone = false;            // +0x68
     ape::ApeGuiFile* gui = nullptr;    // +0x6C "GettingStronger" HUD
-    uint32_t field_70 = 0;             // +0x70
+    hud::HudObject* startText = nullptr;   // +0x70
+    ape::Vec3 standInStart{};          // +0x80
+    ape::Vec3 aimForward{};            // +0x90 the start point's z axis
+    int32_t heldPenguin = -1;          // +0xA0 NOTE: reset every frame, never read
     ape::ApeTArray<PenguinSlingshotRecord*> penguins;   // +0xA4
     Band band;                         // +0xC0
-    WorldObject* spawned[2] = {};      // +0x14C
-    uint8_t flags[4] = {};             // +0x1DC
+    Flyer flyer;                       // +0x100
+    bool aiming = false;               // +0x1D0 the band is pulled
+    bool returning = false;            // +0x1D1 the stand-in walks back after a shot
+    bool settled = false;              // +0x1D2 the stand-in is back in its idle
+    int32_t resolved = 0;              // +0x1D4 targets hit or escaped
+    int32_t hits = 0;                  // +0x1D8
+    // +0x1DC: [0] finished, [1] won, [2] lost, [3] a third / two thirds of
+    // the hits landed (cleared by slot 23).
+    uint8_t flags[4] = {};
     hud::HudObject* lifePopup = nullptr;   // +0x1E0
+    int32_t misses = 0;                // +0x1E4 escaped targets
+    bool placePending = false;         // +0x1E8
 };
 
-// Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4): the penguin's
-// record is a member (+0x6C).
+// Penguin sumo (vtable 0x00B20AF0, constructor 0x00416FA4, 0x1B4 bytes): the
+// penguin's record is a member (+0x6C) and runs the rounds.
 class PenguinSumoMinigame : public PenguinMinigame {
 public:
+    // 0x00416FA4. `config` is the goal's configuration (MinigameConfig words).
+    PenguinSumoMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinSumoMinigame() override;
     void Slot31() override;
     void Slot32() override;
@@ -512,20 +624,37 @@ public:
     void Slot21() override;
     void Slot23() override;   // 0x00419CB8
     void Slot24() override;   // 0x00419F30
+    // Slot 28 (0x00418EA8): one frame of a montage round.
+    void Slot28(float dt) override;
     // Slot 33 (0x0041A0B0): after the game, the stand-in and the penguin
     // are shown again (or, during a cutscene, the penguin goes back to its
     // start point and both are hidden).
     void Slot33() override;
+    // Slot 34 (0x004180E0).
+    bool HandleGameMessage(const Message& message) override;
     static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
     // 0x00413BAC: the penguin is out of the ring; the game is won.
     void Win();
-    // Goal configuration words 0-16 (only the camera words are named).
+    // 0x00417EB8: zooms the game camera by the penguin's zoom blend and
+    // eases it after the stand-in.
+    void FollowCamera();
+
+    // The penguin is put on its start point (shown).
+    void PlacePenguin();
+    // Both sides play the ready clip; the penguin waits on its start point.
+    void PlayReadyClips();
+
+    // Goal configuration words 0-16 (XML names in GoalMinigames.cpp).
     struct Config {
-        uint32_t words0to4[5] = {};    // +0x00
+        uint32_t playerStart = 0;      // +0x00 XML 0xA2A0911A
+        uint32_t penguinStart = 0;     // +0x04 XML 0xCAD37C1E
+        uint32_t scriptName = 0;       // +0x08 XML "LifetimeScript"
+        float ringOutDistance = 0.0f;  // +0x0C XML 0x7F8F56C5
+        uint32_t arenaName = 0;        // +0x10 XML "platform"
         uint32_t cameraName = 0;       // +0x14
         float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
         float cameraBlend = 0.0f;      // +0x1C
-        uint32_t words8to16[9] = {};   // +0x20
+        float floats8to16[9] = {};     // +0x20 see PenguinSumoRecord
     };
     Config config;                     // +0x58 (the console keeps a pointer to the goal's words)
     entity::Entity* standIn = nullptr; // +0x5C
@@ -534,11 +663,13 @@ public:
     float countdown = 0.0f;            // +0x64
     ape::world::ApeObj* arena = nullptr;   // +0x68 instance named by configuration word 4
     PenguinSumoRecord penguin;         // +0x6C
-    bool field_1A0 = false;            // +0x1A0
-    uint32_t field_1A4 = 0;            // +0x1A4
+    ape::Matrix34 field_120;           // +0x120 identity NOTE: never read
+    ape::Matrix34 field_160;           // +0x160 identity NOTE: never read
+    bool readyDone = false;            // +0x1A0 the ready clips were played
+    hud::HudObject* startText = nullptr;   // +0x1A4 the "start" text element
     uint8_t flags[3] = {};             // +0x1A8 [0] finished, [1] won, [2] lost
     float roundTime = 0.0f;            // +0x1AC
-    uint8_t roundFlag = 0;             // +0x1B0
+    uint8_t roundFlag = 0;             // +0x1B0 an exchange of the round ended
     bool placePending = false;         // +0x1B1
 };
 

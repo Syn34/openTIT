@@ -141,7 +141,7 @@ const DefClass kDefClasses[] = {
     {0xEB9EE198u, objects::CreateTriggerDef},            // "Trigger"
     {0xE65DDB0Fu, objects::CreateAmbientSoundTriggerDef},
     {0xDF511592u, CreateSoundActorB16678Def},
-    {0x00227313u, nullptr},                              // "Item" 0x001F9BA0
+    {0x00227313u, CreateTargetableDefC},                 // "Item"
     {0xFDC69C0Fu, nullptr},                              // 0x002183FC
     {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, nullptr},                              // 0x0001BFE0
@@ -177,7 +177,7 @@ const DefClass kDefClasses[] = {
     {0x6F429D34u, CreateSearchlightDef},
     {0x7F6CE46Au, objects::CreateFxTriggerDef},
     {0x7CDC084Cu, CreateSoundActorDef},
-    {0x786E8593u, nullptr},                              // "PushBlock" 0x001B4394
+    {0x786E8593u, CreatePushBlockDef},                   // "PushBlock"
     {0x77A6CF07u, objects::CreateDamageTriggerDef},
 };
 

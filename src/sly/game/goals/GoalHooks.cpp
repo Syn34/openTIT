@@ -211,6 +211,14 @@ gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void*
     switch (kind) {
     case MinigameKind::PenguinDodge:
         return new gameplay::PenguinDodgeMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::PenguinPunch:
+        return new gameplay::PenguinPunchMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::PenguinSlingshot:
+        return new gameplay::PenguinSlingshotMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::PenguinSumo:
+        return new gameplay::PenguinSumoMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::PenguinWhack:
+        return new gameplay::WhackPenguinMinigame(game, config, kGoalScriptLibrary, owner);
     default:
         // TODO: the other minigame constructors are not ported yet.
         return nullptr;

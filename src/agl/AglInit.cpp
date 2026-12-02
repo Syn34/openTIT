@@ -3,6 +3,8 @@
 
 #include "agl/AglDeferred.h"
 #include "agl/AglDisplay.h"
+#include "agl/AglState.h"
+#include "agl/gpu/CommandList.h"
 #include "agl/AglDrawList.h"
 #include "agl/AglOcclusion.h"
 #include "agl/AglParticleProps.h"
@@ -114,6 +116,29 @@ void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo
 AglTexture* GetDisplayTexture(bool stereo)
 {
     return g_displayTextures[stereo ? 1 : 0];
+}
+
+// @func 0x00536D4C CopyFrameToDisplayImage
+const AglTextureImage* CopyFrameToDisplayImage()
+{
+    const AglTextureImage* image = g_displayImages[GetDisplaySettings().stereoOutput ? 1 : 0];
+    // NOTE: the console's source is the render surface record at 0x010F10C4
+    // (taken here to be the bound colour target); its source offset is half
+    // the surface's offset plus `y` rows.
+    const AglSurface* source = GetRenderState().colorTargets[0];
+    if (!image || !source)
+        return image;
+    gpu::cmd::CopyImage copy{};
+    copy.dst = image->mem.Ptr();
+    copy.dstPitch = image->desc.pitch;
+    copy.src = source->Ptr();
+    copy.srcPitch = source->pitch;
+    copy.srcY = source->y;
+    copy.width = source->width;
+    copy.height = source->height;
+    copy.bytesPerPixel = uint8_t(GetFormatInfo(image->format).bitsPerPixel / 8);
+    Cmd().CopyImage(copy);
+    return image;
 }
 
 // TODO(0x0053AC38 InitDisplay): video mode selection (resolution, 3D TV

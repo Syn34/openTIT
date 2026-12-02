@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -556,17 +556,53 @@ public:
 EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
+// Description of TargetableDefC (class bit 0x20; the description of
+// TargetableDefCLinked extends it). The class defaults (0x007576D8).
+struct TargetableDefCDesc : ScriptedEntityDefDesc {
+    explicit TargetableDefCDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another TargetableDefC
+    // as `parent` supplies the defaults (0x001F9078).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::Vec3 bodyOffset{};           // +0x80 attribute 0x63662D61
+    ape::Vec3 aimOffset{};            // +0x90 attribute 0x1B89D5F3
+    const char* bodyName = "";        // +0xA0 "colObjName"
+    float mass = -1.0f;               // +0xA4 attribute 0x0023FEF4
+    float friction = -1.0f;           // +0xA8 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0xAC attribute 0x5AF2884A
+    float linearDamping = -1.0f;      // +0xB0 attribute 0xA1FDE21D
+    float angularDamping = -1.0f;     // +0xB4 attribute 0x8933D0E0
+    float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
+    float field_BC = -1.0f;           // +0xBC attribute 0x43B894DB
+    PropDamageSettings damage;        // +0xC0 attributes 0x824F3B6F .. 0x86D97BF8
+    float field_E8 = 0.0f;            // +0xE8 attribute 0x07EC64FF
+    float field_EC = 1.0f;            // +0xEC attribute 0xBC97EF2B
+    float field_F0 = 1.0f;            // +0xF0 attribute 0x55B0EB25
+    uint32_t navType = 0x0024A738u;   // +0xF4 attribute 0x5B1E4A49 ("None")
+    uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xF8 "targetingFlags"
+    // +0xFC bits 3-15 (the console packs them under targetingFlags[4/5]):
+    // see TargetableDefCDesc::kFlagAttrs. They become hitFlags bits 19-31.
+    uint32_t flagBits = 0;
+};
+
 class TargetableDefC : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x001F85F0).
+    explicit TargetableDefC(const TargetableDefCDesc& desc);
+    // Slot 7: spawns a TargetableCVariant (0x001FA8C4).
+    Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~TargetableDefC() override;
-    uint8_t field_C4[0x0C] = {};       // 0xC4
+    ape::Vec3 bodyOffset{};            // 0xC0 (12 bytes used)
     ape::Vec3 aimOffset{};             // 0xD0 (12 bytes used) NOTE: name from GetAimPoint
-    uint8_t field_DC[0x0C] = {};       // 0xDC
+    float field_E0 = 1.0f;             // 0xE0
+    float field_E4 = -1.0f;            // 0xE4
     PropDamageSettings damage;         // 0xE8
-    uint32_t field_110[3] = {};        // 0x110
+    float field_110 = 0.0f;            // 0x110
+    float field_114 = 1.0f;            // 0x114
+    float field_118 = 1.0f;            // 0x118
     // NOTE: navigation type hash: 0x0024A738 "None", 0x4438A28F "Obstacle",
     // 0x29846DDA and 0xA970EC1F (names unknown).
     uint32_t navType = 0;              // 0x11C
@@ -580,22 +616,54 @@ public:
     // than the one that threw it (29 only when the entity has class bit 0).
     uint32_t hitFlags = 0;             // 0x12C
 };
+// Factory of TargetableDefC ("Item", element 0x00227313, 0x001F9BA0).
+EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                const EntityDef* parent);
+
+// A 2D point of a push block definition (copied into its placements).
+struct PushBlockPoint {
+    float xy[2];
+};
+
+// Description of PushBlockDef (type bit 0x20000).
+struct PushBlockDefDesc : ScriptedEntityDefDesc {
+    explicit PushBlockDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the block's own; another push block
+    // definition as `parent` supplies the defaults and its points; child
+    // elements 0x65AF9A49 add points (at most four) (0x001B3BDC).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    ape::ApeTArray<PushBlockPoint> points;   // +0x7C
+    uint32_t field_90[4] = {};        // +0x90 attributes 0x5FF50739, 0x9F02410A, 0x9E5D5D17, 0x5FF06C19 (hashes)
+    const char* bodyName = "";        // +0xA0 "colObjName"
+    float field_A4 = 0.0f;            // +0xA4 attribute 0xE6DF8EF6
+    float field_A8 = 1.0f;            // +0xA8 attribute 0xA05FDB29
+    uint32_t navMode = 0xA970EC1Fu;   // +0xAC attribute 0x5B1E4A49
+    // +0xB0 bits 31/30/29: attributes 0xBA6158CD, 0xA499B8DA, 0x8CB95A92.
+    uint32_t blockFlags = 0;
+};
 
 // Push block definition (vtable 0x00B16058, 0x100 bytes; spawns 0x001B4A10).
 class PushBlockDef : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x001B37E8).
+    explicit PushBlockDef(const PushBlockDefDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~PushBlockDef() override;
-    // A 2D point of the definition (copied into its placements).
-    struct Point {
-        float xy[2];
-    };
+    using Point = PushBlockPoint;
     ape::ApeTArray<Point> points;      // 0xC0
+    uint32_t field_D4[4] = {};         // 0xD4 (hashes)
     void* collisionShape = nullptr;    // 0xE4
     float field_E8 = 0.0f;             // 0xE8 placement default
+    float field_EC = 1.0f;             // 0xEC
+    uint32_t navMode = 0;              // 0xF0
+    uint32_t blockFlags = 0;           // 0xF4 bits 29-31 from the description
 };
+// Factory of PushBlockDef (element "PushBlock" 0x786E8593, 0x001B4394).
+EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                              const EntityDef* parent);
 
 // Push block (vtable 0x00B160A8; spawned by PushBlockDef, destructor
 // 0x00753258 outside this range): a rigid body the player pushes around.
@@ -703,6 +771,10 @@ public:
 // this range).
 class TargetableCBase : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
+    // Clones the definition's template body and sets it up from the
+    // placement (mass, gravity factor, velocities, quality), then enters
+    // target state 1 (0x001FA238).
+    explicit TargetableCBase(const objects::TargetableCInstanceDesc& desc);
     // The nav obstacle handle (+0x1B4) removes its obstacle.
     ~TargetableCBase() override;
     bool Release(bool kill) override;                 // slot 10
@@ -769,7 +841,9 @@ public:
     const TargetableDefC* Def() const { return static_cast<const TargetableDefC*>(def); }
 
     void* rigidBody = nullptr;           // 0x1A0
+    ape::Vec3 field_190{};               // 0x190 zero
     uint32_t field_1A4 = 0;              // 0x1A4 cleared by states 1 and 3
+    float field_1A8 = -1.0f;             // 0x1A8 the definition's field_E4
     Entity* thrower = nullptr;           // 0x1AC NOTE: its touch does not kill
     uint16_t targetFlags = 0;            // 0x1B0 bits 8-9: NOTE unknown, any kills on impact; bit 10: destroyed; bits 12-15: state
     void* navObstacle = nullptr;         // 0x1B4 levels::NavObstacleHandle
@@ -781,6 +855,7 @@ public:
 // NOTE: the class is only known by its vtable.
 class TargetableCVariant : public TargetableCBase {
 public:
+    using TargetableCBase::TargetableCBase;
     ~TargetableCVariant() override;
 };
 
@@ -907,11 +982,19 @@ public:
     static ape::world::ApeObj* FindObjectByModel(ape::world::ApeObj* object, uint32_t model);
     // Takes `child` off this entity's child list and settles it (0x00191944).
     void DetachChild(TargetableB* child);
+    // Slot 2: spawns a stacked target for every stacking record of the
+    // definition that asks for one (field_38 zero), on the object of its
+    // model below this one (0x001962F0).
+    void OnSpawn() override;
+    // Places a stacked target on its holder (0x00191128).
+    void PlaceOnStack();
 
     ape::ApeTArray<TargetableB*> children;   // 0x254
     TargetableB* parent = nullptr;           // 0x268
     const TargetStackInfo* stackInfo = nullptr;   // 0x26C
-    uint32_t field_270 = 0;                  // 0x270
+    ape::world::ApeObj* stackObject = nullptr;   // 0x270 object the stacked target sits on (the holder's parent, else the holder)
+    ape::Vec3 stackOffset{};                 // 0x280 the holder's local translation (zero without a parent)
+    float field_294 = 0.0f;                  // 0x294 the stacking record's spin rate
     TargetableA* holder = nullptr;           // 0x298
     bool stacking = false;                   // 0x29C
     bool freezeWhenOrphaned = false;         // 0x2A0 NOTE: stops updating when its parent goes away
