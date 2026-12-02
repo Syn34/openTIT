@@ -367,3 +367,15 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * Not done (looked at): Safe dial callback 0x001E9228 (motion sensor tilt, PadMotionHistory),
   spline camera update 0x00109B38, TargetableC CanInteractWith 0x001FC6E8 (carry checks),
   InteractivePropC HUD (HudObject::ShowText call with an extra argument).
+* Later in the pass: SoundActor::OnResume, SignalActor::Update (progress variable 0xFF904425,
+  game event kind 0x0F = init 0x004653F4), SoundActorB16B48 Update/UpdateTouch (the light names
+  resolve to spline instances: script object var, the entity's hierarchy, then the level map;
+  touching = railing one of them or standing on/riding one of the light bodies; hooks
+  `CharacterRiddenBody`/`CharacterSupportBody`), Character slots 21/39/43/71.
+  `PhysicsCompSideVector` (0x0026D8F4) works as a local offset in SetTransform/GetAimPoint/slot 39,
+  so "side vector" may be the wrong name. CharacterDef +0x5A0 is an aim offset (x = FLT_MAX: none);
+  its loader has not been found. EntityChildLink gained `childPartName` (+0xA8, assumed).
+* Open: ActorB15E60 (ctor 0x001B1990: frame between two bones/objects, Update 0x001B2D84,
+  PostUpdate 0x001B2F00), AlterEgoEntity PostUpdate 0x0017B518/0x0017A3F0 and slot 94 0x0017C088,
+  CompoundEntity SetTransform 0x001725C0 (component +0x184 offset, tuning 0x010419A0),
+  TargetableB Update 0x00195F70.
