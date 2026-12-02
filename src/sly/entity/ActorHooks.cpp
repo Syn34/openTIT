@@ -71,6 +71,20 @@ void* ScriptVarSplineInstance(ape::ApeAnimScriptInstance* script, uint32_t name)
     return nullptr;
 }
 
+// TODO(component 0x2D +0x48)
+void* CharacterRiddenBody(Entity* character)
+{
+    (void)character;
+    return nullptr;
+}
+
+// TODO(character proxy support record, inlined in 0x001C37C8)
+void* CharacterSupportBody(Entity* character)
+{
+    (void)character;
+    return nullptr;
+}
+
 // TODO(0x0046426C motion sensor history query)
 bool AppPlayerMotionSamples(AppPlayer& player, float window, ape::Vec3* out, int maxSamples, int& count)
 {

@@ -701,10 +701,18 @@ public:
     // out). NOTE: name from the flag it pairs with; the lit flag itself is
     // not changed here.
     void SetLight(bool on);
+    // Slot 4: resolves the definition's light names once (lightFlags bit 6)
+    // and then runs UpdateTouch.
+    bool Update(float dt) override;
+    // A player character rails along one of the light splines or stands on
+    // (or rides) one of the light bodies: lights up and hands the player's
+    // object to the script. Unlights through slot 1 once nobody touches it,
+    // unless it was held for longer than field_258.
+    void UpdateTouch(float dt);
 
     ape::ApeTArray<ape::world::ApeObj*> lightObjects{4, nullptr, true};   // 0x22C
     ape::ApeTArray<void*> lightBodies{4, nullptr, true};   // 0x240 Havok rigid bodies
-    uint32_t field_254 = 0;                   // 0x254
+    float touchTime = 0.0f;                   // 0x254 time touched since lit
     float field_258 = 0.0f;                   // 0x258 placement value (attribute 0x2DF33CE3)
     // Bit 7 lit, bit 6 the definition names light objects, bit 5 held.
     uint8_t lightFlags = 0;                   // 0x25C
