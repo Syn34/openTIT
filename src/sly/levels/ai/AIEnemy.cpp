@@ -5,6 +5,7 @@
 #include "sly/game/GameEvent.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/levels/ai/AITuning.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/nav/NavGraph.h"
 #include "ape/sys/ApeFrameClock.h"
@@ -52,7 +53,7 @@ void EnemyAI::Disengage()
     flags0 &= static_cast<uint8_t>(~kF0_Bit0);
     DropTarget();
     if (claimSlot)
-        claimSlot->owner = nullptr;
+        claimSlot->controller = nullptr;
     claimSlot = nullptr;
 }
 
@@ -134,7 +135,7 @@ void EnemyAI::Engage(Entity* newTarget)
             field_1C = 0x13;
     }
     SetTarget(newTarget);
-    field_1B8 = 0;
+    field_1B8 = 0.0f;
 }
 
 // @func 0x00032740 EnemyAI::IsCharacterDead
@@ -574,6 +575,296 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
     }
 }
 
+// @func 0x0002F9C0 EnemyAI::Update
+void EnemyAI::Update(float dt)
+{
+    lastDt = dt;
+    field_1B0 -= dt;
+    if (shrinkTimer > 0.0f) {
+        // Shrunk: ease to the small scale over the interp time, stay, and
+        // grow back during the last interp time.
+        const float interp = g_aiShrinkInterpTime.Get();
+        shrinkTimer -= dt;
+        float amount;
+        if (shrinkTimer <= 0.0f) {
+            if (EntityComponent* comp = character->GetComponent(0x14))
+                comp->SetVisible(true, true);
+            amount = 0.0f;
+        } else if (shrinkTimer < interp) {
+            if (shrinkTimer + dt >= interp)
+                EntitySetScriptState(entity, 0xBC43AA12u);
+            amount = shrinkTimer / interp;
+        } else {
+            const float elapsed = g_aiShrinkTime.Get() - shrinkTimer;
+            amount = elapsed < interp ? elapsed / interp : 1.0f;
+        }
+        const float scale = (amount * g_aiShrinkScale.Get() + (1.0f - amount)) * PropFloat(settings, AIProp::Enemy_Scale);
+        entity->SetScale({scale, scale, scale, 0.0f}, true);
+    }
+    if (character->flags & (0x40u | 0x20u))
+        return;
+    patrolInteractionTime += dt;
+    field_194 += dt;
+
+    if (state != 0x22 && state != 0x23 && !(flags0 & kF0_NavMoving)) {
+        if (faceEntity)
+            SetFacing({faceEntity->transform.translation.x - transform.translation.x,
+                       faceEntity->transform.translation.y - transform.translation.y,
+                       faceEntity->transform.translation.z - transform.translation.z, 0.0f});
+        else if (enemyFlagsB & 0x04)
+            SetFacing(entity->objectRestoreTransform.zAxis);
+        else
+            SetFacing(IsEngaged() ? targetDir : transform.zAxis);
+    }
+    enemyFlagsC &= static_cast<uint8_t>(~kEC_Bit5);
+
+    if (flags0 & kF0_Bit0) {
+        // Taunts and the reaction to a downed player in the fighting states.
+        const bool fightClip = (IsHeavy() && currentClip == 0x70CAC73Bu) ||
+                               (PropBool(settings, AIProp::Enemy_RatTrooper) && currentClip == 0x70CAE26Cu);
+        if (fightClip || state == 0x13 || state == 0x19 || state == 0x17 || state == 0x18 || state == 2 || state == 3) {
+            Entity* player = entity::PlayerEntity(0);
+            if (player && player->HasTypeBit(1) && CharacterIsDead(player)) {
+                SetState(0x1C);
+            } else if (enemyFlagsA & kEA_Taunt) {
+                enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
+                SetState(0x1B);
+            }
+        }
+        // Keep a living target; otherwise look for another unless it holds
+        // the attention.
+        Entity* current = nullptr;
+        const bool scripted = target && target->HasTypeBit(1);
+        if (scripted && target->IsAlive() && !CharacterIsDead(target)) {
+            current = target;
+        } else {
+            current = scripted ? target : nullptr;
+            if (!target || !EntityHoldsAttention(target)) {
+                const AIManager* manager = GetAIManager();
+                Entity* better = manager ? manager->PickTarget(this) : nullptr;
+                if (better && better != target)
+                    SetTarget(better);
+            }
+        }
+        Entity* player = entity::PlayerEntity(0);
+        if (player && !player->HasTypeBit(1))
+            player = nullptr;
+        if (current && current == player && !(enemyFlagsB & kEB_Bit1))
+            ClaimSurroundRecord(dt);
+    }
+    AIController::Update(dt);
+}
+
+namespace {
+constexpr uint32_t kReaction_Stun = 0x04B536B7u;      // NOTE: reaction names unknown
+constexpr uint32_t kReaction_Shrink = 0x91BF3A09u;
+constexpr uint32_t kReaction_Scare = 0x04B111E4u;
+constexpr uint32_t kReaction_Confuse = 0x76D3D3E6u;
+constexpr uint32_t kReaction_Knockdown = 0xB9334DE1u;
+constexpr uint8_t kEA_Knockdown = 0x20;
+constexpr uint8_t kEA_Confused = 0x08;
+constexpr uint8_t kEB_HitSide = 0x80;    // which side the hit came from (random unless the attack says)
+constexpr uint8_t kEB_Projectile = 0x40;
+} // namespace
+
+// @func 0x00031E58 EnemyAI::OnDamaged
+void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
+{
+    (void)kind;
+    const int category = info->flags >> 13;
+    if (state == kState_DeathA || !(amount > 0.0f) || field_1B0 > 0.0f || (flags1 & kF1_HitLocked))
+        return;
+    if (category == 0 && !g_aiThrownObjDamageEnable.Get())
+        return;
+    const bool fromPlayer = (info->flags >> 12) & 1;
+    lastHitReaction = info->reaction;
+    flags1 = static_cast<uint8_t>((flags1 & ~kF1_Bit3) | (fromPlayer ? kF1_Bit3 : 0) | kF1_Hit);
+
+    bool noReaction = false;
+    if (state == 0x32 || state == 0x33 || shrinkTimer > 0.0f) {
+        noReaction = true;
+        amount = 9999.9f;
+    } else if (info->reaction == kReaction_Stun || info->reaction == kReaction_Shrink) {
+        noReaction = true;
+    } else if (fromPlayer && category != 1 && !(flags0 & kF0_Bit0)) {
+        Entity* player = entity::PlayerEntity(0);
+        Engage(player && player->HasTypeBit(1) ? player : nullptr);
+    }
+    // NOTE: the console takes the side from the low bit of the random state.
+    enemyFlagsB = static_cast<uint8_t>((enemyFlagsB & 0x3F) | (Chance(0.5f) ? kEB_HitSide : 0));
+
+    const ape::Vec3& pos = transform.translation;
+    switch (category) {
+    case 4:
+        hitDirection = info->direction;
+        enemyFlagsB |= kEB_Projectile;
+        if (info->knockdown)
+            enemyFlagsA |= kEA_Knockdown;
+        break;
+    case 3:
+        hitDirection = info->position;
+        break;
+    case 2:
+        hitDirection = {pos.x - info->position.x, pos.y - info->position.y, pos.z - info->position.z, 0.0f};
+        break;
+    case 1:
+        if (const AIHitSource* attack = info->hitSource) {
+            if (((attack->flags44 >> 26) & 0xF) == 8)
+                field_180 = 1;
+            const uint32_t side = attack->flags48 >> 30;
+            if (side == 2)
+                enemyFlagsB |= kEB_HitSide;
+            else if (side == 1)
+                enemyFlagsB &= static_cast<uint8_t>(~(kEB_HitSide | kEB_Projectile));
+        }
+        if (info->source)
+            hitDirection = {pos.x - info->source->transform.translation.x, pos.y - info->source->transform.translation.y,
+                            pos.z - info->source->transform.translation.z, 0.0f};
+        else
+            hitDirection = {-info->direction.x, -info->direction.y, -info->direction.z, 0.0f};
+        if (info->field_48 < 0 && !PropBool(settings, AIProp::Enemy_Heavy))
+            enemyFlagsA |= kEA_Knockdown;
+        break;
+    case 0:
+        hitDirection = info->direction;
+        if (g_aiThrownObjDamageAmount.Get() >= 0.0f)
+            amount = g_aiThrownObjDamageAmount.Get();
+        break;
+    default:
+        hitDirection = {-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
+        break;
+    }
+    if (info->reaction == kReaction_Knockdown)
+        enemyFlagsA |= kEA_Knockdown;
+
+    switch (info->reaction) {
+    case kReaction_Stun:
+        if (state == 0x32 || state == 0x33)
+            stateTime = 0.0f;
+        else
+            SetState(0x32);
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    case kReaction_Shrink: {
+        const float shrinkTime = g_aiShrinkTime.Get();
+        const float interp = g_aiShrinkInterpTime.Get();
+        if (shrinkTimer > 0.0f) {
+            if (shrinkTimer < interp)
+                shrinkTimer = shrinkTime - shrinkTimer;   // was growing back: shrink again from there
+            else if (shrinkTimer < shrinkTime - interp)
+                shrinkTimer = shrinkTime - interp;
+        } else {
+            EntitySetScriptState(entity, 0xBAC96FD9u);
+            shrinkTimer = shrinkTime;
+        }
+        if (EntityComponent* comp = character->GetComponent(0x14))
+            comp->SetVisible(false, true);
+        reactionTime = shrinkTimer;
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    }
+    case kReaction_Scare:
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        reactionTime = g_aiScareTime.Get();
+        break;
+    case kReaction_Confuse:
+        enemyFlagsA |= kEA_Confused;
+        reactionTime = g_aiConfuseTime.Get();
+        flags1 &= static_cast<uint8_t>(~kF1_Hit);
+        break;
+    default: {
+        hitDirection.y = 0.0f;
+        if (hitDirection.x == 0.0f && hitDirection.z == 0.0f)
+            hitDirection.z = -1.0f;
+        const float inv = 1.0f / std::sqrt(hitDirection.z * hitDirection.z + hitDirection.x * hitDirection.x +
+                                           hitDirection.y * hitDirection.y);
+        hitDirection = {hitDirection.x * inv, hitDirection.y * inv, hitDirection.z * inv, 0.0f};
+        if (!PropBool(settings, AIProp::Enemy_PlayerDamageOnly) || fromPlayer)
+            EntityDamage(character, amount, info->source, 0);
+        Entity* attacker = info->source;
+        if (attacker && !noReaction && attacker->HasTypeBit(3)) {
+            SetTarget(attacker);
+            if (!field_180 && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
+                GameEvent alert;
+                InitEvent03(alert, AsWorldObject(entity), 0, 0, 0);
+                GameWorldPostEvent(0, alert);
+            }
+        }
+        break;
+    }
+    }
+}
+
+void EnemyAI::ClaimSurroundRecord(float dt)
+{
+    AIManager* manager = GetAIManager();
+    if (!manager)
+        return;
+    const float wanted = (PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMin) +
+                          PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMax)) * 0.5f;
+    AISurroundRecord* held = claimSlot;
+    if (held && held->goodTime > 0.0f && held->radius == wanted && held->onScreen)
+        return;
+    if (held)
+        held->controller = nullptr;
+    // The free record (tested at `radius`) whose spot is in reach, seen and
+    // nearest, preferring spots on screen.
+    auto pick = [&](float radius) -> AISurroundRecord* {
+        AISurroundRecord* best = nullptr;
+        float bestDistSq = 31337.0f;
+        for (AISurroundRecord& record : manager->records50) {
+            if (record.controller)
+                continue;
+            record.controller = this;
+            record.radius = radius;
+            manager->UpdateRecord50(record, 0.0f);
+            record.controller = nullptr;
+            if (!record.inRange || !record.visible)
+                continue;
+            if (!record.onScreen && best && best->onScreen)
+                continue;
+            const float dx = record.lastGoodPoint.x - transform.translation.x;
+            const float dy = record.lastGoodPoint.y - transform.translation.y;
+            const float dz = record.lastGoodPoint.z - transform.translation.z;
+            const float distSq = dz * dz + dx * dx + dy * dy;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = &record;
+            }
+        }
+        if (best) {
+            best->controller = this;
+            best->goodTime = 1.0f;
+        }
+        return best;
+    };
+    AISurroundRecord* best = pick(wanted);
+    if (!best && wanted > 10.0f)
+        best = pick(5.0f);
+    if (!best && wanted < 6.0f)
+        best = pick(12.0f);
+    if (!best && wanted < 12.0f)
+        best = pick(16.0f);
+    claimSlot = best;
+    if (!best) {
+        if ((flags0 & kF0_NavMoving) && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
+            field_1B8 += dt;
+            if (field_1B8 > 8.0f) {
+                EntitySetScriptState(entity, kScriptState_Alarm);
+                Disengage();
+                SetState(kState_Alarmed);
+            }
+        }
+        return;
+    }
+    field_1B8 = 0.0f;
+    homePosition = best->lastGoodPoint;
+    if ((flags0 & kF0_NavMoving) && navAgent) {
+        NavAgentRequestGoal(navAgent, homePosition);
+        homePosition = NavAgentGoal(navAgent);
+    }
+}
+
 // @func 0x00038BD0 EnemyAI::ExitState
 void EnemyAI::ExitState()
 {
@@ -601,7 +892,7 @@ void EnemyAI::ExitState()
         break;
     case 0x11:
         CallForHelp();
-        field_13C = 0;
+        faceEntity = nullptr;
         break;
     case kState_TurnInPlace: {
         // Finish the turn: face along the facing direction at once.

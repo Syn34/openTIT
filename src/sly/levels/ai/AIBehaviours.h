@@ -104,8 +104,18 @@ public:
     ape::Vec3 RandomWanderPoint();
     bool FindPerch();
 
+    // Slot 6: the transform goes to the entity only while the critter
+    // moved within the last second; avoidance first (when the settings ask
+    // for it), and a rigid body that is not driven by the body component
+    // is moved along (0x00023B00).
+    void ApplyTransform(float dt) override;
+    // Slot 65: keeps out of the way of the nearest controller: a player
+    // that comes too close makes it flee; others are kept at twice the
+    // avoidance radius, the facing turned to pass them (0x00023420).
+    void OnNavStep() override;
+
     float idleDelay = 0.0f;           // +0x138
-    uint32_t field_13C = 0;           // +0x13C
+    float movedTime = 0.0f;           // +0x13C counts down from 1 s after every move
     float quickTurnDelay = 0.0f;      // +0x140
     float wanderMargin = 0.0f;        // +0x144 kept from the edge of the wander area
     float poiDelay = 0.0f;            // +0x148 time until the next point of interest
@@ -475,23 +485,44 @@ public:
     // forced states (stunned, knocked down, dead...) (0x00032A78).
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
 
+    // Slot 5: shrink timer (scale), timers, facing (a watched entity, the
+    // target or straight ahead), taunts and the player-down reaction, a
+    // target check, and the claim of a surround record around the player
+    // (giving up and raising the alarm after 8 s without one); then the
+    // base update (0x0002F9C0).
+    void Update(float dt) override;
+    // Slot 49: hits while not dead, not locked out and not blinking: the
+    // hit direction by category, stun / shrink / scare / confuse reactions,
+    // otherwise damage to the character, and the attacker becomes the
+    // target (0x00031E58).
+    void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
+    // Claims the best free surround record around the player (part of Update).
+    void ClaimSurroundRecord(float dt);
+
     Entity* followEntity = nullptr;   // +0x138 entity a script told the enemy to follow
-    uint32_t field_13C = 0;           // +0x13C cleared when the call for help ends
+    Entity* faceEntity = nullptr;     // +0x13C entity the enemy keeps facing (cleared when the call for help ends)
     float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
     uint8_t field_180 = 0;            // +0x180
     uint8_t field_181 = 0;            // +0x181
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
     uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
+    uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
+    ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
+    float lastDt = 0.0f;              // +0x18C frame time of the last update
+    float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
     ape::Vec3 field_19C{};            // +0x19C
+    float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
     // last patrol interaction).
     float patrolInteractionTime = 0.0f;
-    uint32_t field_1B8 = 0;           // +0x1B8
+    float field_1B8 = 0.0f;           // +0x1B8 time engaged without a surround record
     ape::Vec3 field_1BC{};            // +0x1BC
-    float field_1A8 = 0.0f;           // +0x1A8 NOTE: slot 46 reports it being positive
+    // +0x1A8 shrink time left (AI.ShrinkTime when shrunk): the scale eases
+    // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
+    float shrinkTimer = 0.0f;
     uint32_t field_1C8 = 0;           // +0x1C8
     uint8_t enemyFlagsA = 0;          // +0x1D0
     uint8_t enemyFlagsB = 0;          // +0x1D1

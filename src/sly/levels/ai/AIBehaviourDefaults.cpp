@@ -153,7 +153,7 @@ bool EnemyAI::HasNoSpawnClip() { return PropHash(settings, AIProp::Enemy_SpawnAn
 bool EnemyAI::IsHeavy() { return PropBool(settings, AIProp::Enemy_Heavy); }
 
 // @func 0x00739110 EnemyAI::Slot46
-int EnemyAI::Slot46() { return field_1A8 > 0.0f; }
+int EnemyAI::Slot46() { return shrinkTimer > 0.0f; }
 
 // ---------------------------------------------------------------------------
 // SentryAI (vtable 0x00B0E750) and its ice cave variant (0x00B0EDA0)
