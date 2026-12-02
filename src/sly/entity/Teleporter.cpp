@@ -70,9 +70,10 @@ namespace {
 
 namespace params = sai_params;
 
-// The deferred half of the association (0x001EBA20): the teleporter of the
-// setting's definition (a "Teleporter" class definition) placed at the
-// object `objectName` names.
+// The deferred half of the association: the teleporter of the setting's
+// definition (a "Teleporter" class definition) placed at the object
+// `objectName` names (its local transform).
+// @func 0x001EBA20 CreateTeleporter
 void CreateTeleporter(void* target, uint32_t objectName)
 {
     auto* setting = static_cast<ape::setting::Setting*>(target);
@@ -87,7 +88,7 @@ void CreateTeleporter(void* target, uint32_t objectName)
     constexpr uint32_t kType2_Teleporter = 0x2;
     if (!def || !(def->registryFlags & kType2_Teleporter))
         return;
-    objects::ObjectActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetWorld(),
+    objects::ObjectActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
                                           ape::world::kWorldUnitScale, true, false);
     desc.typeBits[2] |= 2;   // type bit 65
     auto hashOf = [&](const ape::setting::SettingParam& param) {

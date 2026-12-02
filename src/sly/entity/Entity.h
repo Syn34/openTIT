@@ -350,6 +350,13 @@ public:
     virtual EntityComponent* GetCharacterComponent();              // slot 15
     virtual EntityComponent* GetComponent00();                     // slot 16
     virtual EntityComponent* GetComponent0D();                     // slot 17
+    // Slot 18 (+0x48): replaces the weapon component (type 0x13) with one
+    // built from template `componentName` (unless it already is that one)
+    // and sets its projectile speed, shot interval bounds and field_4D4;
+    // the time to the next shot and the "fire once" request carry over
+    // unless `forceReset`. True when the weapon is the asked-for one.
+    virtual bool SwapWeapon(uint32_t componentName, float speed, float intervalMin, float intervalMax,
+                            float field4D4, bool forceReset);
     virtual ape::Vec3 GetCenter();                                 // slot 20
     virtual void SetVisible(bool visible, bool immediate, bool children, bool components); // slot 22
     virtual void SetFlag80(bool on, int part = -1);                               // slot 23

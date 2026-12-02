@@ -75,7 +75,7 @@ WeaponComponent::WeaponComponent(const WeaponComponentDesc* desc)
                 weapon.bone = owner->FindBone(point.hash50);
         }
         weapon.attachPoint = nullptr;
-        weapon.field_18 = 0;
+        weapon.speedOverride = 0.0f;
     }
     if (fireOrder == kOrder_Random && weaponCount != 0)
         nextWeapon = uint32_t(ape::RandomInt(ape::g_gameRandom, 0, int(weaponCount) - 1));
