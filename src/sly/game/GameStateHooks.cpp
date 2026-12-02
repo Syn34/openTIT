@@ -10,9 +10,6 @@ void UpdateGadgetViewEntities(float) {}
 void PostUpdateGadgetViewEntities(float) {}
 void CharacterPreUpdate(entity::Entity*) {}
 void UpdateEconomyTimers(float) {}
-void TrackPlayerUpdate(void*, float) {}
-void TrackPlayerLevelStart(void*) {}
-void TrackPlayerResetAll(void*) {}
 void JobManagerUpdateGoals(float) {}
 void JobManagerUpdateGoalHud() {}
 void JobManagerCheckJobEnd() {}
@@ -25,7 +22,6 @@ void AnimFinishPoses() {}
 void FxManagerUpdate(float) {}
 void WaitForPhysicsStep() {}
 void ResetEntities(bool) {}
-void TrackPlayerDestroy(void*) {}
 void WorldClearLevelObjects() {}
 void ReleaseLevelArrays() {}
 void AnimStreamingShutdown() {}
@@ -140,9 +136,6 @@ void AnimClipsLevelStart() {}
 void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
 gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
-// TODO(0x0031F6D8 / 0x0031FB90): the track player.
-void* CreateTrackPlayer(const void*) { return nullptr; }
-void TrackPlayerStart(void*) {}
 void SetEntitySuspendDistance(float) {}
 void SetLevelAiSwitches(bool, bool, bool, bool) {}
 
