@@ -35,7 +35,7 @@ extern uint32_t g_guiPadMask;
 } // namespace sly
 
 namespace ape { struct ApeLevelWorld; class ApeGuiFile; }
-namespace ape::world { class ApeScene; }
+namespace ape::world { class ApeScene; class ApeObj; }
 namespace ape { struct GuiEvent; class ApeLevelDef; class StringTable; class ApeAnimScriptInstance; class ApeAnimScript; class ApeGuiObject; }
 namespace agl { class AglRenderTarget; class AglMaterial; class AglTexture; class AglDrawList; }
 namespace sly { struct FrameBufferPair; }
@@ -48,6 +48,7 @@ namespace goals { class Goal; }
 namespace gameplay { class Minigame; class ReturnTreasureMicrogame; class DebugNetServer; }
 namespace entity { class Entity; class GameCamera; }
 namespace audio { struct MixState; struct SoundName; }
+namespace hud { class HudObject; }
 namespace camera { class CameraMode; }
 struct LevelParams;
 
@@ -235,21 +236,24 @@ struct DialogSpeakerEntry {
     uint8_t flags = 0;
 };
 
-// Speaker dialog block (+0x1283C0, initialised by 0x007867FC).
-// NOTE: only the parts the game shell clears are laid out.
+// Speaker dialog block (+0x1283C0, initialised by 0x007867FC): the frozen
+// screen of level sub state 8. A HUD element (a tracker list or a plain text
+// element) shows two texts and the speakers; with an amount the element also
+// counts it up (the monetary collect freeze screen) and the coins fly to the
+// coin counter.
 struct DialogState {
-    char text[0x41] = {};                   // +0x00
-    char sound[0x43] = {};                  // +0x41
+    char text[0x41] = {};                   // +0x00 fields 0/1
+    char sound[0x43] = {};                  // +0x41 fields 2/3 (tracker lists). NOTE: name kept from the start code
     ape::ApeTArray<DialogSpeakerEntry> speakers;   // +0x84 six 12-byte entries
     uint16_t field_8C = 0;                  // +0x8C
-    uint32_t field_98 = 0;                  // +0x98 caller's value (HUD screen of the speakers)
-    uint32_t screenHash = 0;                // +0x9C
-    uint32_t field_A0 = 0;                  // +0xA0
-    float duration = 0.0f;                  // +0xA4 seconds the dialog stays (0: until answered)
-    uint32_t field_A8 = 0;                  // +0xA8
+    uint32_t field_98 = 0;                  // +0x98 caller's value: name of the HUD element
+    hud::HudObject* tracker = nullptr;      // +0x9C the element when it is a tracker list (HudTracker)
+    hud::HudObject* textElement = nullptr;  // +0xA0 the element otherwise (plain HUD object)
+    float duration = 0.0f;                  // +0xA4 amount counted up (0: nothing to count)
+    float counted = 0.0f;                   // +0xA8 amount shown so far
     float countRate = 0.0f;                 // +0xAC duration / "FreezeScreen.CountDuration"
-    uint32_t field_B0 = 0;                  // +0xB0
-    uint32_t flags = 0;                     // +0xB4 bit 30: busy, bit 31: caller's option, bit 29 cleared on start
+    float finishDelay = 0.0f;               // +0xB0 time left before the coins fly off
+    uint32_t flags = 0;                     // +0xB4 bit 30: busy, bit 31: caller's option, bit 29: count sound played
     const audio::MixState* mixState = nullptr;   // +0xB8 mix state pushed for the dialog
 };
 
@@ -309,8 +313,9 @@ public:
     // level's player record, targeting and component 0x01 switched to
     // `enable` (0x004865EC).
     void ConfigureCompanion(int slot, bool enable);
-    // Level start of the entities the game world tracks (0x0046B9F8).
-    void StartLevelEntities();
+    // Level start: the level's window silhouettes find their geometry,
+    // material and camera, and spawn their characters hidden (0x0046B9F8).
+    void SetUpWindowSilhouettes();
 
     // -- state requests -----------------------------------------------------
     bool InTransition() const { return transition != kTransition_None && transition <= kTransition_Last; }
@@ -886,15 +891,20 @@ public:
     audio::SoundName* toggleSound = nullptr;    // +0x128604 menu option toggle sound
     audio::SoundName* sliderSound = nullptr;    // +0x128608 a slider moved
     audio::SoundName* sliderStopSound = nullptr; // +0x12860C a slider is already at its end
-    // Entities borrowed for the split views (+0x128610 count, 0x24-byte
-    // records from +0x128614 holding up to four entities at +0x14).
-    // NOTE: the rest of a record is not read by the game shell.
+    // The level's window silhouettes set up at level start (+0x128610
+    // count, 0x24-byte records from +0x128614): the window geometry, its
+    // material, the camera, two background colours and up to four
+    // characters spawned for it (hidden).
     struct BorrowedEntities {
-        uint8_t field_00[0x14];
-        entity::Entity* entities[4];
+        ape::world::ApeObj* geometry = nullptr;      // +0x00
+        void* material = nullptr;                    // +0x04 live AglMaterial
+        void* camera = nullptr;                      // +0x08 camera instance
+        ape::xml::Color8 bgColor0{0, 0, 0, 0xFF};    // +0x0C
+        ape::xml::Color8 bgColor1{0, 0, 0, 0xFF};    // +0x10
+        entity::Entity* entities[4] = {};            // +0x14
     };
     uint8_t borrowedCount = 0;                  // +0x128610
-    BorrowedEntities borrowed[4] = {};          // +0x128614 NOTE: capacity unknown
+    BorrowedEntities borrowed[4] = {};          // +0x128614 (the next member follows the fourth)
     gameplay::DebugNetServer* arServer = nullptr; // +0x1286A4 AR debug server, updated first every frame
     uint32_t field_1286A8 = 0;                  // +0x1286A8
     // +0x1286AC: while set, both GUI cursors sit on the centre of this GUI
