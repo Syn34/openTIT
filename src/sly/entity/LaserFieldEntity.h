@@ -1,13 +1,15 @@
 // openTIT - The laser field entity (vtable 0x00B12080 + 0x00B12204 at +0x17C;
-// constructor 0x000B2E18, used by the "MineLaserField_Tutorial" set-up).
+// constructor 0x000B2E18). The West boss throws these: each flies on an arc
+// from where it was thrown to its landing spot (the boss's mines span its
+// laser field between them; "MineLaserField_Tutorial" is the tutorial's).
 //
-// Only the small virtual overrides in 0x00744358-0x007446A4 are ported:
-// any accepted hit trips the field from its idle states (0 and 1) into
-// state 2.
+// Any accepted hit trips the field from its idle states (0 and 1) into
+// state 2. NOTE: the update that flies the arc is not in this module.
 #pragma once
 
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/objects/EntityPlacements.h"
 
 namespace sly {
 namespace entity {
@@ -32,8 +34,7 @@ struct LaserFieldDefDesc : ScriptedEntityDefDesc {
 };
 
 // Definition of the laser field (vtable 0x00B12048, 0x110 bytes, class bit
-// 0x200000; Spawn 0x000C0FE8 needs the entity constructor 0x000B2E18, not
-// ported).
+// 0x200000).
 class LaserFieldDef : public ScriptedEntityDef {
 public:
     // Copies the description; with a physics world and a box size the
@@ -41,6 +42,8 @@ public:
     explicit LaserFieldDef(const LaserFieldDefDesc& desc);
     // Drops the Havok shape it holds.
     ~LaserFieldDef() override;
+    // Slot 7: a field for the placement, flying nowhere (0x000C0FE8).
+    Entity* Spawn(EntityPlacement* placement) override;
 
     ape::Vec3 halfExtents{};          // 0xC0
     ape::Vec3 rotation{};             // 0xD0
@@ -58,8 +61,28 @@ public:
 EntityDef* CreateLaserFieldDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent);
 
+constexpr uint32_t kDefClass_LaserField = 0x00200000;
+
+// Instance description of laser fields (scripted description + 0x30 bytes):
+// four state layers with 0x80 bytes of state, flags 16/15 from the
+// definition, and the flight.
+struct LaserFieldInstanceDesc : objects::ScriptedInstanceDesc {
+    LaserFieldInstanceDesc(const char* instanceName, LaserFieldDef* ownerDef);
+    ape::Vec3 start{};          // +0xD0 where the flight starts
+    ape::Vec3 target{};         // +0xE0 where it lands
+    float flightTime = 0.0f;    // +0xF0
+    float arcHeight = 0.0f;     // +0xF4 LaserFieldDef::field_F4
+    float arcApex = 0.0f;       // +0xF8 LaserFieldDef::field_F8: fraction of the way at the arc's peak
+    float field_FC = 0.0f;      // +0xFC LaserFieldDef::field_FC
+};
+
 class LaserFieldEntity : public ScriptedEntity, public EntityInterface17C {
 public:
+    // The flight's control points, the body cloned from the definition's
+    // template (owned by this entity, listened to through +0x17C), state 0
+    // and a random spin in the definition's range (layer 0 state data)
+    // (0x000B2E18).
+    explicit LaserFieldEntity(const LaserFieldInstanceDesc& desc);
     ~LaserFieldEntity() override;
     // Slot 10: a kill also takes the body out of the world and drops it
     // with its constraints and user properties.
@@ -77,9 +100,12 @@ public:
     // its idle states when the definition says so.
     void Interface17CSlot5(const void* event) override;
 
-    void* body = nullptr;          // 0x1B0 NOTE: cleared by the constructor, set later
-    uint32_t field_1B4 = 0;        // 0x1B4 from the definition (+0xF0)
-    uint32_t field_1B8 = 0;        // 0x1B8 from the definition (+0xFC)
+    ape::Vec3 start{};             // 0x180
+    ape::Vec3 control{};           // 0x190 control point of the arc
+    ape::Vec3 target{};            // 0x1A0 landing spot
+    void* body = nullptr;          // 0x1B0
+    float flightTime = 0.0f;       // 0x1B4 LaserFieldInstanceDesc::flightTime
+    float field_1B8 = 0.0f;        // 0x1B8 LaserFieldInstanceDesc::field_FC
 
 private:
     void Trip(EntityHitRecord& hit);
