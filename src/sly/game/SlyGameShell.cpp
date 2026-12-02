@@ -557,9 +557,11 @@ void SlyGame::Begin()
     const bool toHub = app.optB || g_gameStartJobInHub.Get();
     game::JobManager* jobs = game::GetJobManager();
     if (episode != 0) {
-        jobs->StartEpisodeById(episode);
+        if (jobs)
+            jobs->StartEpisodeById(episode);
     } else if (job != 0) {
-        jobs->StartJobFromHubByName(job, goal, toHub, toHideout, false, false, false);
+        if (jobs)
+            jobs->StartJobFromHubByName(job, goal, toHub, toHideout, false, false, false);
     } else if (level != 0) {
         if (g_gameType.Get() >= 0)
             flags1C = uint8_t((flags1C & 0x3F) | (g_gameType.Get() << 6));
