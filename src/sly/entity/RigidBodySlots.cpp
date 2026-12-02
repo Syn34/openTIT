@@ -12,6 +12,11 @@
 
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/levels/nav/NavGraph.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/objects/EntityPlacements.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeObj.h"
+#include <cfloat>
 
 namespace sly {
 namespace entity {
@@ -227,6 +232,76 @@ namespace {
 constexpr uint32_t kNavType_None = 0x0024A738u;      // "None"
 constexpr uint32_t kNavType_A970EC1F = 0xA970EC1Fu;  // NOTE: name unknown
 } // namespace
+
+// @func 0x001FA238 TargetableCBase::TargetableCBase
+TargetableCBase::TargetableCBase(const objects::TargetableCInstanceDesc& desc) : ScriptedEntity(desc)
+{
+    constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;   // the template chose its own layer
+    constexpr uint8_t kQuality_Moving = 2;                    // NOTE: Havok quality type, meaning not checked
+    const TargetableDefC* targetDef = Def();
+    targetFlags &= 0x000Fu;
+    field_1A8 = targetDef->field_E4;
+    if (targetDef->hitFlags & 0x00400000u)
+        targetFlags |= 0x80u;
+    if (targetDef->collisionShape) {
+        const char* name = object ? object->GetName() : "<unknown>";
+        rigidBody = RigidBodyClone(targetDef->collisionShape, name);
+        RigidBodySetTransform(rigidBody, desc.transform);
+
+        // A placement mass overrides the template's motion, unless the
+        // template carries its own collision layer.
+        auto isStatic = [this] {
+            const uint8_t motion = RigidBodyMotionType(rigidBody);
+            return motion == kMotionType_Fixed || motion == kMotionType_Keyframed;
+        };
+        const float mass = desc.field_F4;
+        if (mass > 0.0f) {
+            if (isStatic() && !RigidBodyHasProperty(rigidBody, kProp_CollisionLayer)) {
+                RigidBodySetFilterInfo(rigidBody, 4);
+                RigidBodySetMotionType(rigidBody, 1);
+                RigidBodySetQualityType(rigidBody, 4);
+            }
+            RigidBodySetMass(rigidBody, mass);
+        } else if (mass == 0.0f && !isStatic() && !RigidBodyHasProperty(rigidBody, kProp_CollisionLayer)) {
+            RigidBodySetFilterInfo(rigidBody, 2);
+            RigidBodySetMotionType(rigidBody, kMotionType_Fixed);
+            RigidBodySetQualityType(rigidBody, 0);
+        }
+        if (desc.field_F8 < FLT_MAX)
+            RigidBodySetGravityFactor(rigidBody, desc.field_F8);
+        if (!isStatic()) {
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
+        }
+        if (desc.field_FC && RigidBodyQualityType(rigidBody) != kQuality_Moving)
+            RigidBodySetQualityType(rigidBody, kQuality_Moving);
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+    }
+    // NOTE: the console takes the thrower from the description word +0xF0;
+    // the PC spawners set it after construction.
+    thrower = nullptr;
+    SetTargetState(1, 0);
+}
+
+// @func 0x001FA8C4 TargetableDefC::Spawn
+Entity* TargetableDefC::Spawn(EntityPlacement* placement)
+{
+    // NOTE: the console passes an empty string as the description's field_28.
+    objects::TargetableCInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
+                                          ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
+                                          (hitFlags & 0x00400000u) != 0, false, false, true, false, true, false,
+                                          false, 0, 0xFF, 0);
+    desc.field_F4 = -1.0f;
+    desc.field_F8 = FLT_MAX;
+    desc.typeBits[0] |= 0x20;
+    placement->FillInstanceDesc(desc);
+    auto* target = new TargetableCVariant(desc);
+    target->OnSpawn();
+    return target;
+}
 
 // @func 0x00758248 TargetableCBase::~TargetableCBase
 // @func 0x007582D0 TargetableCBase::~TargetableCBase (deleting)

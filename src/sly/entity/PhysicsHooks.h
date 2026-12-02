@@ -173,6 +173,10 @@ constexpr uint32_t kMotionType_Fixed = 5;
 // hkpRigidBody::setMotionType (0x0091D470, activation on, queued).
 void RigidBodySetMotionType(void* body, uint32_t type);
 uint8_t RigidBodyMotionType(void* body);
+// Collidable quality type (byte +0x2A) and whether the body carries a user
+// property.
+uint8_t RigidBodyQualityType(void* body);
+bool RigidBodyHasProperty(void* body, uint32_t key);
 // hkpKeyFrameUtility::applyHardKeyFrame (0x009DD41C): velocities that take
 // the body to `position`/`rotation` in 1/invDt seconds.
 void RigidBodyApplyHardKeyFrame(void* body, const ape::Vec3& position, const ape::Vec4& rotation, float invDt);

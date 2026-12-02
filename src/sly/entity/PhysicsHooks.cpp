@@ -730,6 +730,18 @@ void RigidBodySetMass(void* body, float mass)
         b->SetMass(mass);
 }
 
+uint8_t RigidBodyQualityType(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->QualityType() : 0;
+}
+
+bool RigidBodyHasProperty(void* body, uint32_t key)
+{
+    physics::Body* b = ToBody(body);
+    return b && b->HasProperty(key);
+}
+
 void RigidBodySetQualityType(void* body, uint8_t quality)
 {
     if (physics::Body* b = ToBody(body))

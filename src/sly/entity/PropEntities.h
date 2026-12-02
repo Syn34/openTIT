@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -589,6 +589,8 @@ class TargetableDefC : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x001F85F0).
     explicit TargetableDefC(const TargetableDefCDesc& desc);
+    // Slot 7: spawns a TargetableCVariant (0x001FA8C4).
+    Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
@@ -769,6 +771,10 @@ public:
 // this range).
 class TargetableCBase : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
+    // Clones the definition's template body and sets it up from the
+    // placement (mass, gravity factor, velocities, quality), then enters
+    // target state 1 (0x001FA238).
+    explicit TargetableCBase(const objects::TargetableCInstanceDesc& desc);
     // The nav obstacle handle (+0x1B4) removes its obstacle.
     ~TargetableCBase() override;
     bool Release(bool kill) override;                 // slot 10
@@ -835,7 +841,9 @@ public:
     const TargetableDefC* Def() const { return static_cast<const TargetableDefC*>(def); }
 
     void* rigidBody = nullptr;           // 0x1A0
+    ape::Vec3 field_190{};               // 0x190 zero
     uint32_t field_1A4 = 0;              // 0x1A4 cleared by states 1 and 3
+    float field_1A8 = -1.0f;             // 0x1A8 the definition's field_E4
     Entity* thrower = nullptr;           // 0x1AC NOTE: its touch does not kill
     uint16_t targetFlags = 0;            // 0x1B0 bits 8-9: NOTE unknown, any kills on impact; bit 10: destroyed; bits 12-15: state
     void* navObstacle = nullptr;         // 0x1B4 levels::NavObstacleHandle
@@ -847,6 +855,7 @@ public:
 // NOTE: the class is only known by its vtable.
 class TargetableCVariant : public TargetableCBase {
 public:
+    using TargetableCBase::TargetableCBase;
     ~TargetableCVariant() override;
 };
 
