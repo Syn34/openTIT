@@ -74,6 +74,7 @@ bool IsUpdatingOrIdle(const hud::HudObject* element)
 }
 
 constexpr uint32_t kMarker_UsePath = 1u << 22;   // the marker asks for a nav path
+constexpr uint32_t kMarker_Safe = 0x04000000u;     // NOTE: bit 26, meaning unknown
 constexpr uint32_t kMarker_DefaultFlags = 0x80000000u;
 constexpr uint32_t kMarker_KeptBits = 0x001FFFFFu;
 
@@ -587,11 +588,23 @@ void RadarComponent::CollectMarkers(goals::GoalMarkerList* list) const
         list->markers.PushBack(markers[i]);
 }
 
-// TODO(0x0029E820 RadarComponent::CollectCounterMarker): a marker for the
-// job manager's counter once its target count is reached.
-void RadarComponent::CollectCounterMarker(goals::GoalMarkerList* list)
+// @func 0x0029E820 RadarComponent::CollectSafeMarker
+// Once every clue bottle of the episode is found, a marker on the safe.
+void RadarComponent::CollectSafeMarker(goals::GoalMarkerList* list)
 {
-    (void)list;
+    game::JobManager* jobs = game::GetJobManager();
+    if (!jobs || !jobs->safeSource || game::SafeSourceState(jobs->safeSource) >= 2)
+        return;
+    if (game::g_defaultBottleCount == 0 ||
+        jobs->collectedBottles < static_cast<uint32_t>(game::g_defaultBottleCount))
+        return;
+    goals::GoalMarker marker;
+    marker.entity = SafeSourceEntity(jobs->safeSource);
+    marker.position[1] = g_radarSafeMarkerYOffset;
+    marker.field_28 = RadarSafeMarkerDef();
+    marker.flags78 = (marker.flags78 & kMarker_KeptBits) | kMarker_Safe;
+    marker.field_7C = 1.0f;
+    list->markers.PushBack(marker);
 }
 
 // TODO(0x0029E958 RadarComponent::CollectTriggerMarkers): markers for the
@@ -642,7 +655,7 @@ void RadarComponent::PostUpdate(float dt)
         goals::GoalMarkerList list;
         CollectGoalMarkers(&list);
         CollectTriggerMarkers(&list);
-        CollectCounterMarker(&list);
+        CollectSafeMarker(&list);
         CollectMarkers(&list);
         PrunePaths(list);
         BuildPaths(list);

@@ -218,6 +218,11 @@ int16_t* ProfileRadarActivations(uint8_t profile);
 // Display time of the treasure status text (tuning float 0x01068210, name
 // unknown).
 float HudTreasureTextTime();
+// The safe entity of the job manager's safe source (its +0x08).
+void* SafeSourceEntity(const void* source);
+// Marker definition of the safe marker (tuning hash 0x010C9678, name
+// unknown).
+uint32_t RadarSafeMarkerDef();
 // The binocucom's subtitle text object (GUI type 100): counted hold of its
 // reveal (+0x10C).
 void SubtitleTextHold(ape::ApeGuiObject* text, bool hold);

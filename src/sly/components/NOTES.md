@@ -163,7 +163,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   the waypoint / objective radar. Ported: construction, Update (radar button through a hook), scripted markers (16 GoalMarker records,
   AddMarker/RemoveMarker), marker collection, path pruning, activation script, PostUpdate, HUD
   counters, follow element. TODO: guide flight 0x0029A598/0x0029B5F0, path
-  building/drawing 0x0029D2A8/0x0029D8B0/0x0029DFC0, marker sources 0x0029E820/0x0029E958.
+  building/drawing 0x0029D2A8/0x0029D8B0/0x0029DFC0, job trigger markers 0x0029E958.
   The old targeting hooks (TargetingAddMarker, JobOwner*Target, MK*TargetMarker) still need the
   job class / marker values before they can call it.
 * Wheelchair constructor 0x00254CA0 ends in a keyframed Havok sphere body (bad instruction data).

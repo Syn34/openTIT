@@ -11,8 +11,8 @@
 // markers through CollectMarkers.
 //
 // Not ported yet: the guide flight (0x0029A598 / 0x0029B5F0), the path
-// building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and two
-// marker sources (0x0029E820 / 0x0029E958).
+// building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and the job
+// trigger markers (0x0029E958).
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -186,7 +186,7 @@ private:
     // 0x0029E684: drops the paths no marker of `list` asks for.
     void PrunePaths(const goals::GoalMarkerList& list);
     // 0x0029E820 / 0x0029E958 / 0x0029ECD4: marker sources.
-    void CollectCounterMarker(goals::GoalMarkerList* list);
+    void CollectSafeMarker(goals::GoalMarkerList* list);
     void CollectTriggerMarkers(goals::GoalMarkerList* list);
     void CollectGoalMarkers(goals::GoalMarkerList* list);
 };
