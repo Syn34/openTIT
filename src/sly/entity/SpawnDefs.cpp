@@ -257,6 +257,19 @@ void SpawnVolumeDef::ParseBase(ape::xml::XmlElement* elem)
     flag_7C = flag;
 }
 
+// @func 0x007484D4 SpawnVolumeDef::~SpawnVolumeDef
+// @func 0x007484E4 SpawnVolumeDef::~SpawnVolumeDef (deleting)
+SpawnVolumeDef::~SpawnVolumeDef() = default;
+
+// @func 0x0074854C SpawnVolumeDefA::~SpawnVolumeDefA
+// @func 0x0074855C SpawnVolumeDefA::~SpawnVolumeDefA (deleting)
+SpawnVolumeDefA::~SpawnVolumeDefA() = default;
+
+// @func 0x007485A0 SpawnVolumeDefB::~SpawnVolumeDefB
+// @func 0x007485B0 SpawnVolumeDefB::~SpawnVolumeDefB (deleting)
+SpawnVolumeDefB::~SpawnVolumeDefB() = default;
+
+// @func 0x00748528 SpawnVolumeDef::RandomVelocity
 ape::Vec3 SpawnVolumeDef::RandomVelocity(const ape::Vec3& direction) const
 {
     (void)direction;

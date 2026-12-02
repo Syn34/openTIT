@@ -224,8 +224,13 @@ uint64_t ReadCache::Read(HostFile& file, void* dst, uint64_t bytes)
 
 HostFile::HostFile(const char* name) : File(name) {}
 
+// A file deleted while still open is closed first.
+// @func 0x007A5DDC HostFile::~HostFile
+// @func 0x007A5E40 HostFile::~HostFile (deleting)
 HostFile::~HostFile()
 {
+    if (m_handle)
+        CloseHandle();
     m_cache.Release();
     if (m_writeBuffer) {
         std::free(m_writeBuffer->data);
@@ -286,6 +291,15 @@ void HostFile::Flush()
 // @func 0x00571DC4 HostFile_Close
 bool HostFile::Close()
 {
+    CloseHandle();
+    delete this;
+    return true;
+}
+
+// Writes out the buffered data, frees the write buffer and closes the
+// device file.
+void HostFile::CloseHandle()
+{
     Flush();
     if (m_writeBuffer) {
         std::free(m_writeBuffer->data);
@@ -294,8 +308,6 @@ bool HostFile::Close()
     }
     CloseFileSync(m_handle, UrgentParams());
     m_handle = nullptr;
-    delete this;
-    return true;
 }
 
 // @func 0x00571F70 HostFile_Read
