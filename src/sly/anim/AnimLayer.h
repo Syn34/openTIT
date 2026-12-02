@@ -160,6 +160,9 @@ public:
 // Strips an optional "<prefix>:" from a skeleton bone name and hashes the
 // rest (the bone names of the weight lists are hashed that way).
 uint32_t HashBoneName(const char* boneName);
+// The part of a bone name after its last ':' (a "<rig>:" prefix), when
+// that part is not empty; else the name itself (0x0034AAE0).
+const char* StripBonePrefix(const char* boneName);
 
 } // namespace anim
 } // namespace sly

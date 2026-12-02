@@ -1638,11 +1638,11 @@ void BinocucomComponent::EnterMode(uint32_t mode)
             photoFraming = 0;
         else if (flags & kFlag_ZoomOut)
             photoFraming = 1;
-        else if (flags & kFlag_9)
+        else if (flags & kFlag_BadFraming)
             photoFraming = 2;
         else
             photoFraming = 3;
-        field_90C = 1.0f;
+        photoErrorTime = 1.0f;
         HideBlips();
         break;
     default:

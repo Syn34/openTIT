@@ -31,7 +31,15 @@ using AnimEventCallback = void (*)(uint32_t event, bool fromAnnotation, void* us
 
 // Records of the controller's helper arrays (see AnimController::records60..).
 // NOTE: layouts unknown beyond their sizes and the owned object.
-struct alignas(16) AnimRecordE0 { uint8_t data[0xE0]; };
+// 0xE0-byte records (+0x60), found by name: a point held in the record's
+// frame and a weight that moves towards its target.
+struct alignas(16) AnimRecordE0 {
+    uint32_t name = 0;                // +0x00
+    uint8_t data_04[0xC4] = {};
+    float weight = 0.0f;              // +0xC8 current weight
+    float targetWeight = 0.0f;        // +0xCC
+    ape::Vec3 localPoint{};           // +0xD0
+};
 struct alignas(16) AnimRecord20 { uint8_t data[0x20]; };
 // Object owned by a 0x140-byte record (deleted through its virtual
 // destructor, slot 1).
@@ -39,10 +47,33 @@ class AnimRecordObject {
 public:
     virtual ~AnimRecordObject() = default;
 };
+// 0x140-byte records (+0x6C), found by name ("left", "right"): the foot
+// IK chains. NOTE: only the name, the owned object and the enable byte are
+// known.
 struct alignas(16) AnimRecord140 {
-    uint8_t data_00[0x90];
+    uint32_t name = 0;                    // +0x00
+    uint8_t data_04[0x8C] = {};
     AnimRecordObject* object = nullptr;   // +0x90
-    uint8_t data_94[0xAC];
+    uint8_t data_94[0x6C] = {};
+    bool enabled = false;                 // +0x100
+    uint8_t data_101[0x3F] = {};
+};
+// An IK goal (+0x68, 0x40 bytes): the chain between two bones named in the
+// rig's skeleton and the point it reaches for.
+struct alignas(16) AnimIkGoal {
+    uint32_t name = 0;                // +0x00
+    const char* rootBone = nullptr;   // +0x04
+    const char* endBone = nullptr;    // +0x08
+    int32_t rootIndex = -1;           // +0x0C bone indices, resolved when added
+    int32_t endIndex = -1;            // +0x10
+    ape::Vec3 target{};               // +0x20
+    bool enabled = false;             // +0x30
+};
+// The look-at block (+0x74, 0xB0 bytes). NOTE: only its target is known.
+struct alignas(16) AnimLookAt {
+    uint8_t data_00[0x90] = {};
+    ape::Vec3 target{};               // +0x90
+    uint8_t data_A0[0x10] = {};
 };
 
 // Pivot the controller places on a bone object (0x50 bytes): the animated
@@ -117,6 +148,26 @@ public:
 
     // 0x0034F518 / 0x0034F580: event listeners.
     void AddListener(void* callback, void* context);
+
+    // -- IK and look-at helpers -------------------------------------------------
+    // Adds `goal` with its bone indices looked up in the rig's skeleton
+    // (nothing without a rig) (0x00352B08).
+    void AddIkGoal(const AnimIkGoal& goal);
+    // Target (0x00352C6C) and enable flag (0x00352CD8) of the goals named
+    // `name`; removes every goal (0x00352D30).
+    void SetIkGoalTarget(uint32_t name, const ape::Vec3& target);
+    void SetIkGoalEnabled(uint32_t name, bool enabled);
+    void ClearIkGoals();
+    // The look-at target (0x00352DD4).
+    void SetLookAtTarget(const ape::Vec3& target);
+    // Of the first 0xE0-byte record named `name`: the point `point` taken
+    // into `frame` (0x00352E08), the target weight (and the weight too when
+    // `immediate`) (0x00352EDC).
+    void SetRecordPoint(uint32_t name, const ape::Vec3& point, const ape::Matrix34& frame);
+    void SetRecordWeight(uint32_t name, float weight, bool immediate);
+    // Enables the foot chains named `name` ("Both": all, "left"/"right" also
+    // address the first two) (0x0035327C).
+    void SetFootIkEnabled(uint32_t name, bool enabled);
     void RemoveListener(void* callback, void* context);
 
     ape::world::ApeObj* object = nullptr;     // +0x04
@@ -147,10 +198,10 @@ public:
     // nothing in the port fills them yet.
     ape::ApeTArray<AnimRecordE0>* records60 = nullptr;     // +0x60 0xE0-byte records
     ape::ApeTArray<AnimRecord20>* records64 = nullptr;     // +0x64 0x20-byte records
-    ape::ApeTArray<uint32_t>* field_68 = nullptr;          // +0x68 NOTE: element type unknown
+    ape::ApeTArray<AnimIkGoal>* ikGoals = nullptr;         // +0x68 created by AddIkGoal
     ape::ApeTArray<AnimRecord140>* records6C = nullptr;    // +0x6C 0x140-byte records owning an object
     ape::ApeTArray<uint32_t>* field_70 = nullptr;          // +0x70 NOTE: element type unknown
-    void* block74 = nullptr;                  // +0x74 0xB0-byte block (bucket allocated)
+    AnimLookAt* lookAt = nullptr;             // +0x74 (bucket allocated)
 };
 
 // An anim tree (registry 0x0106BB9C): the layers an Anim component's
