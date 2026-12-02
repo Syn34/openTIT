@@ -517,6 +517,8 @@ public:
     // start point and both are hidden).
     void Slot33() override;
     static void FrameCallback(void* owner, void* context);   // 0x0041A350, empty
+    // 0x00413BAC: the penguin is out of the ring; the game is won.
+    void Win();
     // Goal configuration words 0-16 (only the camera words are named).
     struct Config {
         uint32_t words0to4[5] = {};    // +0x00
@@ -534,7 +536,7 @@ public:
     PenguinSumoRecord penguin;         // +0x6C
     bool field_1A0 = false;            // +0x1A0
     uint32_t field_1A4 = 0;            // +0x1A4
-    uint8_t flags[3] = {};             // +0x1A8
+    uint8_t flags[3] = {};             // +0x1A8 [0] finished, [1] won, [2] lost
     float roundTime = 0.0f;            // +0x1AC
     uint8_t roundFlag = 0;             // +0x1B0
     bool placePending = false;         // +0x1B1
