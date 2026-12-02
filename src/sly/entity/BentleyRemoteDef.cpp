@@ -2,8 +2,17 @@
 // 0x00203380-0x00203E70).
 #include "sly/entity/MiscEntities.h"
 
+#include "sly/entity/Character.h"
+#include "sly/entity/EntityInterfaces.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/physics/PhysicsQuery.h"
+
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeWorldMath.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -105,6 +114,76 @@ void BentleyRemoteDef::GetBounds(ape::Aabb& out) const
         HavokShapeLocalAabb(RigidBodyShape(body), out);
     else
         EntityDefBaseBounds(this, out);
+}
+
+// @func 0x00204660 BentleyRemoteDef::Spawn
+Entity* BentleyRemoteDef::Spawn(EntityPlacement* placement)
+{
+    constexpr uint32_t kRemoteLayers = 4;
+    constexpr uint32_t kRemoteStateData = 0x20;
+    constexpr uint32_t kType_Remote = 1u << 12;
+    objects::RigidEntityB19198InstanceDesc desc(kRemoteLayers, kRemoteStateData, InstanceName(placement), this,
+                                                nullptr, "", ape::world::kWorldIdentity,
+                                                ape::world::kWorldUnitScale, true, false, false, true, false, true,
+                                                false, false, 0, 0xFF, 0);
+    desc.typeBits[0] |= kType_Remote;
+    placement->FillInstanceDesc(desc);
+    auto* remote = new RigidEntityB19198(desc);
+    remote->OnSpawn();
+    return remote;
+}
+
+// -- the remote entity -----------------------------------------------------------
+
+namespace {
+constexpr uint32_t kVar_Seeker = 0x918F1125u;   // "SEEKER"
+constexpr uint32_t kVar_Power = 0x048C90E5u;    // "POWER"
+// Ability of the user that powers the remote up. NOTE: entry 104 of the
+// ability table (named "CombatUp14" there).
+constexpr int kAbility_RemotePower = 104;
+
+void SetScriptInt(ape::ApeAnimScriptInstance* script, uint32_t name, int32_t value)
+{
+    ape::ApeAnimScriptVar* var = script->FindVar(name);
+    if (var && var->GetType() == ape::AnimScriptVarType::Int)
+        static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
+}
+} // namespace
+
+// @func 0x002040A0 RigidEntityB19198::RigidEntityB19198
+RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc)
+    : RigidBodyEntity(desc)
+{
+    groupBits = (desc.field_F8[0] ? kRemote_Flag31 : 0u) | (desc.field_F8[1] ? kRemote_Flag30 : 0u) |
+                (desc.field_F8[2] ? kRemote_Flag29 : 0u) |
+                (static_cast<uint32_t>(desc.settings.field_20) & kRemote_GroupMask);
+    field_D0 = 0.0f;
+
+    const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
+    rigidBody = RigidBodyClone(remoteDef->body, object ? object->GetName() : "<unknown>");
+    RigidBodySetTransform(rigidBody, desc.transform);
+    RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+    RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
+    RigidBodySetProperty(rigidBody, physics::kProp_OwnerType, physics::kOwner_Entity);
+    RigidBodySetProperty(rigidBody, physics::kProp_OwnerPtr, reinterpret_cast<uintptr_t>(static_cast<Entity*>(this)));
+    RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+    RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+
+    // The user (one reference held).
+    if (linkedA)
+        linkedA->Release(false);
+    linkedA = desc.field_F4;
+    if (linkedA)
+        linkedA->AddRef();
+
+    if (animScript) {
+        SetScriptInt(animScript, kVar_Seeker, (groupBits & kRemote_Flag29) ? 1 : 0);
+        if (animScript->FindVar(kVar_Power) && linkedA && linkedA->HasTypeBit(3)) {
+            const auto* user = static_cast<const Character*>(linkedA);
+            SetScriptInt(animScript, kVar_Power, user->abilities.IsUsable(kAbility_RemotePower) ? 1 : 0);
+        }
+    }
+    RigidBodyAddToWorld(rigidBody, ~0u);
 }
 
 // @func 0x00203BE4 CreateBentleyRemoteDef

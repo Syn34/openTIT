@@ -7,6 +7,7 @@
 #include "sly/entity/PropEntities.h"
 
 namespace ape { class ApeRefCounted; }
+namespace sly::objects { struct RigidEntityB19198InstanceDesc; }
 namespace sly::audio { struct SoundName; }
 
 namespace sly {
@@ -46,6 +47,9 @@ public:
     ~BentleyRemoteDef() override;
     // Slot 3: bounds of the template body, the entity default without one.
     void GetBounds(ape::Aabb& out) const override;
+    // Slot 7: a remote for the placement (four state layers with 0x20 bytes
+    // of state each, entity type bit 12) (0x00204660).
+    Entity* Spawn(EntityPlacement* placement) override;
 
     uint8_t remoteType = 6;           // 0xC0
     uint16_t maxInstances = 1;        // 0xC2
@@ -64,6 +68,19 @@ EntityDef* CreateBentleyRemoteDef(ape::xml::XmlElement* root, ape::xml::XmlEleme
 // BentleyRemoteDef, spawn 0x00204660).
 class RigidEntityB19198 : public RigidBodyEntity {
 public:
+    // Flag bits of `groupBits` above the collision group (from the
+    // placement's three flags).
+    enum RemoteFlags : uint32_t {
+        kRemote_GroupMask = 0x00FFFFFFu,
+        kRemote_Flag29    = 1u << 29,   // the script's "SEEKER" variable. NOTE: meaning from the name
+        kRemote_Flag30    = 1u << 30,
+        kRemote_Flag31    = 1u << 31,
+    };
+    // The body cloned from the definition's template at the description's
+    // transform and velocities, owned by the entity and listened to, the
+    // linked entity (`linkedA`, the user), the script's "SEEKER" and
+    // "POWER" variables, and the body enters the physics world (0x002040A0).
+    explicit RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc);
     ~RigidEntityB19198() override;
     // Slot 10: with `kill` the two linked entities are let go and the body
     // leaves the world with its constraints.
@@ -101,7 +118,13 @@ public:
 
     Entity* linkedA = nullptr;   // +0x188 NOTE: entities held by the object (roles unknown)
     Entity* linkedB = nullptr;   // +0x18C
-    uint32_t groupBits = 0;   // +0x190 bits 0-23: collision group
+    uint32_t groupBits = 0;   // +0x190 bits 0-23: collision group, 29-31 RemoteFlags
+    ape::Vec3 field_1A0{};    // +0x1A0
+    ape::Vec4 field_1B0{0.0f, 0.0f, 0.0f, 1.0f};   // +0x1B0 NOTE: initialised from a constant read as the identity rotation
+    uint32_t field_1C0 = 0;   // +0x1C0
+    uint32_t field_1C4 = 0;   // +0x1C4
+    uint32_t field_1C8 = 0;   // +0x1C8
+    int16_t field_1CC = -1;   // +0x1CC
 };
 
 // Entity spawned by EntityDefB19378 (vtable 0x00B193C8, 0x1C0 bytes; plain
