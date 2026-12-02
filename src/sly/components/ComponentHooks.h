@@ -219,6 +219,10 @@ int16_t* ProfileRadarActivations(uint8_t profile);
 float HudTreasureTextTime();
 // The safe entity of the job manager's safe source (its +0x08).
 void* SafeSourceEntity(const void* source);
+// Sets flag 8 of every material of every LOD mesh of a geometry clone's
+// definition (byte +0x64 of the material). NOTE: renderer flag, meaning
+// unknown; the radar sets it on its tinted path pieces.
+void GeomMarkMaterialsTinted(ape::world::ApeObj* geometry);
 // The HUD colour registered under `name` (a character name or "Safehouse",
 // 0x004883C0: one tuning colour per known name), else `fallback`.
 void NamedHudColor(uint32_t name, const uint8_t fallback[4], uint8_t out[4]);

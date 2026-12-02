@@ -375,7 +375,7 @@ void PlacementB193A8::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
     auto& desc = static_cast<InstanceDescB193A8&>(baseDesc);
-    desc.field_90 = field_B4;
+    desc.label = label;
     desc.field_94 = field_B8;
 }
 

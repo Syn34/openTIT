@@ -182,6 +182,8 @@ int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
 float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
 // TODO(job manager +0x40 object)
 void* SafeSourceEntity(const void*) { return nullptr; }
+// TODO(AglMesh parts / materials are not modelled)
+void GeomMarkMaterialsTinted(ape::world::ApeObj*) {}
 // TODO(0x004883C0): the per-name colour tuning variables are not ported.
 void NamedHudColor(uint32_t, const uint8_t fallback[4], uint8_t out[4])
 {

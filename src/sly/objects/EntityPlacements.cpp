@@ -164,10 +164,10 @@ RopePlacement::RopePlacement(const char* placementName, EntityDef* ownerDef, ape
 
 // @func 0x00760088 PlacementB193A8::PlacementB193A8
 PlacementB193A8::PlacementB193A8(const char* placementName, EntityDef* ownerDef,
-                                 const ape::Matrix34& placementTransform, bool bit31, uint32_t valueB4,
+                                 const ape::Matrix34& placementTransform, bool bit31, void* labelObject,
                                  bool flagB8)
     : EntityPlacement(placementName, ownerDef, nullptr, placementTransform, ape::Vec3{}, bit31, false, 0),
-      field_B4(valueB4), field_B8(flagB8)
+      label(labelObject), field_B8(flagB8)
 {
     field_0C |= 0x80;
 }
