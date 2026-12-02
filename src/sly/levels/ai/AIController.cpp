@@ -1263,11 +1263,11 @@ void AIManager::Init()
     thinkCursor = 0;
     allyCount = 0;
     alert = false;
-    field_44 = 0;
-    field_48 = 0;
+    attackRecovery = 0.0f;
+    chaseVOTimer = 0.0f;
     timeSinceSeen = 900.0f;
     lastPlayerPosition = {0.0f, 0.0f, 0.0f, 0.0f};
-    field_24 = 0;
+    listener = nullptr;
     // The surround directions: forward turned about the up axis in eighths
     // of a full turn.
     constexpr float kTwoPi = 6.2831854820251465f;
@@ -1366,8 +1366,8 @@ void AlertEnemies(Entity* source, int noise, bool loud)
     BroadcastInRange(source, range, kGroup_Enemies, loud ? kEvent_LoudNoise : kEvent_Noise, 0);
 }
 
-// @func 0x0001BE50 AIThreatState::ConsumeChaseVO
-bool AIThreatState::ConsumeChaseVO()
+// @func 0x0001BE50 AIManager::ConsumeChaseVO
+bool AIManager::ConsumeChaseVO()
 {
     const bool ready = chaseVOTimer < 0.0f;
     if (ready)
@@ -1375,21 +1375,21 @@ bool AIThreatState::ConsumeChaseVO()
     return ready;
 }
 
-// @func 0x0001BE8C AIThreatState::RestartAttackRecovery
-void AIThreatState::RestartAttackRecovery()
+// @func 0x0001BE8C AIManager::RestartAttackRecovery
+void AIManager::RestartAttackRecovery()
 {
     attackRecovery = g_aiAttackPlayerRecoveryTime;
 }
 
-// @func 0x0001BEA0 AIThreatState::NotifyListener
-void AIThreatState::NotifyListener()
+// @func 0x0001BEA0 AIManager::NotifyListener
+void AIManager::NotifyListener()
 {
     if (listener)
         listener->OnNotify();
 }
 
-// @func 0x0001BEE8 AIThreatState::NotifyListener (value)
-void AIThreatState::NotifyListener(uint32_t value)
+// @func 0x0001BEE8 AIManager::NotifyListener (value)
+void AIManager::NotifyListener(uint32_t value)
 {
     if (listener)
         listener->OnValue(value);

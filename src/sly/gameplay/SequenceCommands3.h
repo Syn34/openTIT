@@ -13,6 +13,7 @@
 namespace ape::world { class ApePointInstance; }
 
 namespace sly {
+namespace entity { class EntityDef; }
 namespace gameplay {
 
 // Scripted camera that turns from a start point towards a target
@@ -175,7 +176,10 @@ public:
                         const ape::Vec3& position, const ape::Vec3& rotation, bool flag31, bool flag30,
                         bool flag29);
     ~SeqPlacementCommand() override;
-    // TODO(0x00439348 SeqPlacementCommand::Execute)
+    // 0x00439348: the entity goes to the offset from its reference; a
+    // character (with bit 30) leaves its current state first and is settled
+    // on the ground afterwards.
+    void Execute() override;
     bool Update(float dt) override;
 
 private:
@@ -193,14 +197,32 @@ private:
     bool m_flag29 = false;              // +0x48 bit 29 NOTE: applied to the character after placing
 };
 
-// Entity spawn (vtable 0x00B21388, constructor 0x00439E4C): done as soon
-// as it ran.
+// Entity spawn (vtable 0x00B21388), queued by the "SpawnEntity" script
+// command: spawns an entity of a definition at a point instance (named for
+// the sequence), registers it with the sequence and, given a parent entity,
+// attaches it there at an offset. Done as soon as it ran.
 class SeqSpawnEntityCommand : public SequenceCommand {
 public:
-    using SequenceCommand::SequenceCommand;
+    // 0x00439E4C. `flags`: [0] the child forwards the parent's animation,
+    // [1] restores its state on detach, [2] destroy on release, [3] shown
+    // while controlled, [4] keeps its shown state, [5] attach bit 29.
+    SeqSpawnEntityCommand(entity::EntityDef* def, const char* entityName, WorldObject* point,
+                          uint32_t parentHash, uint32_t parentPart, const ape::Vec3& offsetPos,
+                          const ape::Vec3& offsetRot, const bool flags[6]);
     ~SeqSpawnEntityCommand() override;
-    // TODO(0x00439FD0 SeqSpawnEntityCommand::Execute)
+    void Execute() override;   // 0x00439FD0
     bool Update(float dt) override;
+
+private:
+    WorldObject* m_parent = nullptr;    // +0x0C resolved at Execute
+    uint32_t m_parentHash = 0;          // +0x10
+    entity::EntityDef* m_def = nullptr; // +0x14
+    char m_name[0x44] = {};             // +0x18 instance name
+    WorldObject* m_point = nullptr;     // +0x5C
+    uint32_t m_parentPart = 0;          // +0x60
+    ape::Vec3 m_offsetPos{};            // +0x70
+    ape::Vec3 m_offsetRot{};            // +0x80 Euler angles (radians)
+    bool m_flags[6] = {};               // +0x90
 };
 
 } // namespace gameplay

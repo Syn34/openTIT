@@ -466,6 +466,15 @@ struct AIAttackDesc {
     uint32_t reaction = 0;
 };
 
+// Listener of the AI manager's threat notifications (manager +0x24).
+// NOTE: owner and name unknown; the character module and the game loop use it.
+class AIThreatListener {
+public:
+    virtual ~AIThreatListener() = default;
+    virtual void OnValue(uint32_t value) { (void)value; }   // slot 8
+    virtual void OnNotify() {}                             // slot 9
+};
+
 // The level's AI manager (console pointer 0x00F557F0).
 class AIManager {
 public:
@@ -531,6 +540,13 @@ public:
     // Target for an enemy: the nearest priority target, else the nearest of
     // the player and the allies (0x0001AC80).
     Entity* PickTarget(const AIController* controller) const;
+    // True (and restarted) when the chase voice-over may play (0x0001BE50).
+    bool ConsumeChaseVO();
+    // Restarts the recovery time after the player was attacked (0x0001BE8C).
+    void RestartAttackRecovery();
+    // Forwards to the threat listener (slots 9/8) (0x0001BEA0 / 0x0001BEE8).
+    void NotifyListener();
+    void NotifyListener(uint32_t value);
 
     // Eight records at +0x50, one per compass direction around the player
     // (Init points `direction` 45 degrees apart); see AISurroundRecord.
@@ -547,15 +563,15 @@ public:
     // them still answers slot 23). NOTE: name assumed.
     bool alert = false;
     float killHeight = 0.0f;                           // +0x20 below this the AI snaps back to its entity
-    uint32_t field_24 = 0;                             // +0x24 NOTE: cleared by Init
+    AIThreatListener* listener = nullptr;              // +0x24 cleared by Init
     float targetingPause = 0.0f;                       // +0x28 no new targets while positive
     float timeSinceSeen = 0.0f;                        // +0x2C
     ape::Vec3 lastPlayerPosition{};                    // +0x30
     float field_40 = 1.0f;                             // +0x40 NOTE: meaning unknown
-    // +0x44 threat timer: counts down every tick; positive while the player
-    // is threatened. NOTE: its writer is not found.
-    float field_44 = 0.0f;
-    uint32_t field_48 = 0;                             // +0x48 NOTE: cleared by Init
+    // +0x44 counts down every tick; restarted (AI.AttackPlayerRecoveryTime)
+    // after the player was attacked.
+    float attackRecovery = 0.0f;
+    float chaseVOTimer = 0.0f;                         // +0x48 counts down; AI.ChaseVOFrequency when the voice-over plays
     Record50 records50[kRecord50Count];                // +0x50 (0x40 bytes apart)
     AIController* controllers[kMaxControllers] = {};   // +0x250
     AIController* active[kMaxControllers] = {};        // +0x650
@@ -593,28 +609,6 @@ enum AINoise : int {
 // Tells the enemies within the noise's range of `source` (0x0001B4A0).
 // NOTE: the console passes an unused first argument.
 void AlertEnemies(Entity* source, int noise, bool loud);
-
-// Per-player threat timers (NOTE: owner and name unknown; the character
-// module and the game loop use them).
-struct AIThreatState {
-    // True (and restarted) when the chase voice-over may play (0x0001BE50).
-    bool ConsumeChaseVO();
-    // Restarts the recovery time after the player was attacked (0x0001BE8C).
-    void RestartAttackRecovery();
-    // Forwards to the listener (slots 9/8) (0x0001BEA0 / 0x0001BEE8).
-    void NotifyListener();
-    void NotifyListener(uint32_t value);
-
-    class Listener {
-    public:
-        virtual ~Listener() = default;
-        virtual void OnValue(uint32_t value) { (void)value; }   // slot 8
-        virtual void OnNotify() {}                             // slot 9
-    };
-    Listener* listener = nullptr;    // +0x24
-    float attackRecovery = 0.0f;     // +0x44
-    float chaseVOTimer = 0.0f;       // +0x48
-};
 
 // Point on segment [a, b] closest to p (0x00013E40).
 ape::Vec3 ClosestPointOnSegment(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& p);
