@@ -188,6 +188,7 @@ void Vec4Assign(Vec4& out, const Vec4& v)
 // fourth lane.
 // @func 0x0026B360 Matrix34Assign (copy, components module)
 // @func 0x0026B508 Matrix34Assign (copy 2, components module)
+// @func 0x0034CED8 Matrix34Assign (copy, animation module)
 void Matrix34Assign(Matrix34& out, const Matrix34& m)
 {
     Vec3Assign(out.xAxis, m.xAxis);
