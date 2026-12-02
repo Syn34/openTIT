@@ -4,6 +4,8 @@
 // machine.
 #pragma once
 
+namespace ape::world { class ApeSplineInstance; }
+
 #include "sly/components/Components.h"
 #include "sly/gameplay/StateMachine.h"
 
@@ -131,6 +133,16 @@ protected:
 // layers of 0x30 bytes of state data).
 class ControlScriptedA : public ControlScriptedComponent {
 public:
+    // State data of layer 0 while following a spline (state 2), filled by
+    // whoever starts the state. NOTE: the console keeps 32-bit fields in
+    // the 0x30-byte block (spline +0x00, parameter +0x04, magnitude +0x08,
+    // direction +0x0C).
+    struct SplineFollowState {
+        ape::world::ApeSplineInstance* spline;
+        float param;
+        float magnitude;        // input magnitude while following
+        int32_t direction;      // < 0: towards the spline's start
+    };
     explicit ControlScriptedA(const entity::ComponentDesc* desc) : ControlScriptedComponent(desc, 2, 0x30) {}
     ~ControlScriptedA() override;
     // @func 0x0076380C ControlScriptedA::Update
@@ -138,10 +150,13 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027DEA8 / 0x0027DB68 / 0x0027D6E8 / 0x0027D340): the handlers
-    // of states 1-4 (scripted movement, vector code).
+    // TODO(0x0027DEA8 / 0x0027D6E8 / 0x0027D340): the handlers of states
+    // 1, 3 and 4 (scripted movement, vector code).
     bool State1(const Message& message) { (void)message; return true; }
-    bool State2(const Message& message) { (void)message; return true; }
+    // Follows the spline of the state data at the owner's speed: the input
+    // points along the ground towards the point ahead; at the spline's end
+    // the state goes back to 0 (0x0027DB68).
+    bool State2(const Message& message);
     bool State3(const Message& message) { (void)message; return true; }
     bool State4(const Message& message) { (void)message; return true; }
 };

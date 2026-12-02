@@ -5,6 +5,8 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
 #include "agl/AglRenderTarget.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
 
 #include "ape/math/ApeMath.h"
 
@@ -301,6 +303,42 @@ bool ControlScriptedA::OnStateMessage(const Message& message)
     case 1: return State1(message);
     default: return true;
     }
+}
+
+// @func 0x0027DB68 ControlScriptedA::State2
+bool ControlScriptedA::State2(const Message& message)
+{
+    auto* follow = reinterpret_cast<SplineFollowState*>(machine.StateData(0));
+    if (message.type != gameplay::StateMachine::kMsg_Update || !follow || !follow->spline || !owner)
+        return true;
+    ape::world::ApeSplineInstance* spline = follow->spline;
+    // NOTE: on the first frame of layer 1 the console evaluates the spline
+    // at the stored parameter and drops the result.
+
+    // How far along the spline the owner gets this frame.
+    const ape::Vec3 velocity = owner->GetVelocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const float step = std::sqrt(3.0f * speed * speed);   // NOTE: as on the console
+    uint32_t segment = 0;
+    float distance = 0.0f;
+    const float here = spline->FindClosestParam(owner->transform.translation, &segment, &distance);
+    if ((here == 0.0f && follow->direction >= 0) || (here == 1.0f && follow->direction < 0)) {
+        machine.SetState(0, 0);
+        return false;
+    }
+    // NOTE: the console steps against the stored direction's sign.
+    const float sign = follow->direction < 0 ? 1.0f : -1.0f;
+    float length = 1.0f;
+    if (const ape::world::ApeSplineDef* def = spline->GetSplineDef())
+        length = def->m_spline.GetLength();
+    const float ahead = std::clamp(here + step * message.dt * sign / length, 0.0f, 1.0f);
+    ape::Vec3 target{};
+    spline->EvaluatePosition(ahead, target, false);
+    ape::Vec3 move{target.x - owner->transform.translation.x, 0.0f, target.z - owner->transform.translation.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(move.x * move.x + move.z * move.z);
+    input.move = {move.x * inv, 0.0f, move.z * inv, 0.0f};
+    input.magnitude = follow->magnitude;
+    return true;
 }
 
 // @func 0x0027E968 ControlScriptedB::~ControlScriptedB
