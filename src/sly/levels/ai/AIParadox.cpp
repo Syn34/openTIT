@@ -312,6 +312,47 @@ void ParadoxAI::FreezeCamera()
     fightCamera->PushMode(0.0f, mode, false);
 }
 
+// @func 0x00060100 ParadoxAI::BeginPhaseSequence
+void ParadoxAI::BeginPhaseSequence()
+{
+    if (field_200)
+        return;
+    field_200 = true;
+    fightCamera = g_game->camera;
+    Entity* player = PlayerCharacter();
+    if (player && player->HasTypeBit(1) && player->HasTypeBit(3)) {
+        auto* character = static_cast<entity::Character*>(player);
+        character->flags3C8 |= entity::Character::kFlag3C8_NoCostume;
+        character->AttachWeapon(0xFE11127Cu);   // NOTE: weapon definition, name unknown
+        character->SetActive(true);
+        character->SetScriptState(0x24099D19u);
+    }
+    GameWorldSetBossFlag(true);
+}
+
+// @func 0x000616C4 ParadoxAI::ExitState
+void ParadoxAI::ExitState()
+{
+    switch (state) {
+    case 7:
+    case 10:
+        settled = 1;
+        if (field_1FF) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+        }
+        break;
+    case 8:
+        gameplay::StopSequenceByName(PhaseSequence(phase));
+        break;
+    case 6:
+        field_1C0 = 0;
+        break;
+    default:
+        break;
+    }
+}
+
 // @func 0x0005E6A4 ParadoxAI::FinishPhaseSequence
 void ParadoxAI::FinishPhaseSequence()
 {

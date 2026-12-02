@@ -1042,6 +1042,16 @@ public:
     // script state 0xBC1BA9E7, body stopped), stops the phase's sequence and
     // clears the game's boss flag (0x0005E6A4).
     void FinishPhaseSequence();
+    // The phase cut scene begins (once, until FinishPhaseSequence): the
+    // current game camera becomes the fight camera, an actor player
+    // character drops its profile outfits, takes the weapon 0xFE11127C, is
+    // activated and enters script state 0x24099D19, and the game's boss flag
+    // is set (0x00060100).
+    void BeginPhaseSequence();
+    // Slot 56: leaving states 7 and 10 marks Paradox settled and shows the
+    // current HUD bar again (when it was hidden); leaving 8 stops the phase
+    // sequence, leaving 6 clears field_1C0 (0x000616C4).
+    void ExitState() override;
 
     int32_t phase = 0;            // +0x134
     uint32_t field_138 = 0;       // +0x138
