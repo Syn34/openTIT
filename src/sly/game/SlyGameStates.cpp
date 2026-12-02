@@ -1429,7 +1429,7 @@ bool SlyGame::OnMessage(const Message& message)
     switch (message.type) {
     case kMsg_Enter:
         if (message.layer == 0)
-            EnterMainState();
+            EnterMainState(message.newState);
         else if (message.layer == 1)
             OnEnterSubState(*this);
         return true;

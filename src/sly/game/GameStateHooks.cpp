@@ -107,4 +107,26 @@ uint32_t DefaultFrameInterval() { return 0; }
 void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
 
+// TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
+// 0x0034A8DC): the animation streaming and clip modules' level set-up.
+void PhysicsLevelInit() {}
+// TODO(0x0042ADA0): level pools.
+void LevelPoolsInit() {}
+void AnimStreamingLevelInit() {}
+void* CreateAnimStreamer() { return nullptr; }
+void AnimStreamerLevelStart() {}
+void AnimClipsLevelStart() {}
+void AnimLoadFile(const char*, uint32_t) {}
+void AnimLoadSkeletonFile(const char*, uint32_t) {}
+// TODO(0x004A1244): spline kinds.
+void ClassifySplineInstances() {}
+gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
+// TODO(0x0031F6D8 / 0x0031FB90): the track player.
+void* CreateTrackPlayer(const void*) { return nullptr; }
+void TrackPlayerStart(void*) {}
+// TODO(0x00428F34): the water grid.
+void WaterLevelInit() {}
+void SetEntitySuspendDistance(float) {}
+void SetLevelAiSwitches(bool, bool, bool, bool) {}
+
 } // namespace sly

@@ -898,8 +898,6 @@ void UpdateMovieState(SlyGame& game)
 // fresh one.
 bool g_settingsLoadFailed = false;
 
-// TODO(0x0047C8A0 SlyGame::EnterMainState)
-void SlyGame::EnterMainState() {}
 // TODO(0x0048CF08 SlyGame::UpdateLevelGate)
 bool SlyGame::UpdateLevelGate(float dt) { (void)dt; return true; }
 

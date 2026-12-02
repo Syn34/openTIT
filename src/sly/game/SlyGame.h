@@ -292,9 +292,11 @@ public:
     bool OnMessage(const Message& message) override;
 
     // -- state machine helpers ------------------------------------------------------
-    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578;
-    // nothing when leaving the movie states 2 and 3).
-    void EnterMainState();
+    // Entering main state `state` (0x0047C8A0: nothing for the movie states
+    // 2 and 3; the front end (0) and the level (1) load their level, GUI,
+    // streaming groups, game mode and player characters) and leaving one
+    // (0x0047E578; nothing when leaving the movie states 2 and 3).
+    void EnterMainState(int state);
     void LeaveMainState(int oldState);
     // Play logic of level sub state 2 (0x0048FCC0).
     void UpdatePlay(float dt);
