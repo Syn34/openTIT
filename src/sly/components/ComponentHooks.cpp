@@ -8,6 +8,7 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 #include "sly/entity/GameCamera.h"
 
 #include "ape/anim/ApeAnimClip.h"
@@ -177,8 +178,10 @@ void RadarGuideHide(entity::Entity*) {}
 bool HudCoinCounterLocked() { return false; }
 // TODO(controller components): the radar button state is not wired.
 bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
-// TODO(profile record +0x192)
-int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
+int16_t* ProfileRadarActivations(uint8_t profile)
+{
+    return &game::ProfileProgress(profile).radarActivations;
+}
 float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
 // TODO(job manager +0x40 object)
 void* SafeSourceEntity(const void*) { return nullptr; }

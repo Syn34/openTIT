@@ -212,8 +212,8 @@ bool HudCoinCounterLocked();
 // the owner's entity type: entity +0x17C, +0x3B8, +0x190 or +0x264, flag
 // bits of its state). False when the owner has no such source.
 bool RadarButtonHeld(entity::Entity* owner, bool* held);
-// Radar activations counted for the "Compass" trophy (profile record
-// +0x192, -1 once awarded), or null.
+// Radar activations counted for the "Compass" trophy (the profile record's
+// PlayerProgress::radarActivations, -1 once awarded), or null.
 int16_t* ProfileRadarActivations(uint8_t profile);
 // Display time of the treasure status text ("Goal.Ticker.DisplayTime").
 float HudTreasureTextTime();

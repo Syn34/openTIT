@@ -76,7 +76,9 @@ struct PlayerProgress {
     uint32_t field_134 = 0;          // +0x134
     uint64_t field_138 = 0;          // +0x138
     uint16_t field_140 = 0;          // +0x140
-    uint16_t field_142 = 0;          // +0x142
+    // +0x142 radar activations counted for the "Compass" trophy (-1 once
+    // awarded; RadarComponent::Update).
+    int16_t radarActivations = 0;
     uint8_t field_144 = 0;           // +0x144 NOTE: a counter fed by AddPendingCount
     uint8_t field_145 = 0;           // +0x145
     uint8_t field_146 = 0;           // +0x146
