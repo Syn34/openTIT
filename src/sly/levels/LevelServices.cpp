@@ -305,7 +305,11 @@ void* FindLevelDef(uint32_t nameHash) { (void)nameHash; return nullptr; }
 int DefKind(const void* def) { (void)def; return -1; }
 void ObjectSetDef(ape::ApeRefCounted* object, void* def) { (void)object; (void)def; }
 void EntityRefreshRenderComponents(WorldObject* entity) { (void)entity; }
-void EntitySwapWeapon(WorldObject* entity, uint32_t component, float speed, float interval1, float interval2, float angle) { (void)entity; (void)component; (void)speed; (void)interval1; (void)interval2; (void)angle; }
+void EntitySwapWeapon(WorldObject* entity, uint32_t component, float speed, float interval1, float interval2,
+                      float angle, bool forceReset)
+{
+    reinterpret_cast<entity::Entity*>(entity)->SwapWeapon(component, speed, interval1, interval2, angle, forceReset);
+}
 void TurretResetAim(WorldObject* turret) { (void)turret; }
 
 void* FindEntityDefByName(uint32_t nameHash) { (void)nameHash; return nullptr; }

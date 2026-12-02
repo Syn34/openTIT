@@ -69,7 +69,7 @@ public:
         ape::world::ApeObj* object = nullptr;    // +0x0C object of the owner it fires from
         int32_t bone = -1;                       // +0x10 or bone (-1: none)
         void* attachPoint = nullptr;             // +0x14 entity slot 70 result
-        uint32_t field_18 = 0;                   // +0x18
+        float speedOverride = 0.0f;              // +0x18 projectile speed set by Entity::SwapWeapon
     };
 
     Weapon weapons[WeaponComponentDesc::kMaxFirePoints];       // 0x20

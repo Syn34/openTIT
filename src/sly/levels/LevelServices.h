@@ -392,7 +392,7 @@ void EntityRefreshRenderComponents(WorldObject* entity);
 // Entity virtual slot 18 (+0x48): swaps the weapon component; turrets then
 // reset their aim (0x001CAA88).
 void EntitySwapWeapon(WorldObject* entity, uint32_t component, float speed, float interval1,
-                      float interval2, float angle);
+                      float interval2, float angle, bool forceReset = false);
 void TurretResetAim(WorldObject* turret);
 
 // Entity definitions by name (FindEntityDef 0x000C9FC8) and their name (+0x34).

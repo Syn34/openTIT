@@ -78,6 +78,8 @@ int EntityGetState(const Entity* entity, int layer);
 void TriggerSetEnabled(Entity* trigger, bool enabled);
 // Number of entities inside a trigger (objects::TriggerBase, +0x160).
 int TriggerOccupantCount(const Entity* trigger);
+// Occupant `index` of a trigger (objects::TriggerBase, list +0x158).
+Entity* TriggerOccupant(const Entity* trigger, int index);
 // State data of a layer (state machine +0x14), null without any.
 uint8_t* EntityStateData(Entity* entity, int layer);
 

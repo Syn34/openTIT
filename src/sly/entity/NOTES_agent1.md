@@ -335,3 +335,35 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   0x001C8DB8 (Havok phantoms + WindTrigger instance), EnemyAI ChooseState/EnterState/
   UpdateState/Attach (0x00034598/0x00036DF0/0x00039670/0x0002EE28), EnemyAI slot 52 contact
   0x00033BB0, TargetableA contact 0x0018CE38, Ms Decibel's mirror render 0x00056ED0..
+
+## Eleventh pass (agent1)
+* Ropes: `EntityDefRope` (ActorDefs.h; element "Rope", type bit 0x1000) with `RopeDefDesc`
+  parser (segment prototypes, SegmentScale, NumSegments, Tension/SegmentMass/Damping*/Spring*
+  defaulting to the Entity.Rope tuning, Thickness, Spacing, SplineType/SurfaceType/Pattern by
+  name), constructor, factory and Spawn (RopeDef.cpp). `RopeEntity(desc)` lays the rope out
+  (start on the source object, end on the end object or straight down), picks a prototype per
+  segment by pattern, builds the spline definition ("Spline_<type>_<name>") and its instance
+  through the new hooks `CreateTagData` (0x00557CFC) / `CreateSplineInstance` (0x004A22D8).
+  `SpawnRopes` (LevelSpawn.cpp, 0x000D06B0) builds ropes for "Rope_" points (tags of set "Rope",
+  consecutive "_N" points give the end object). RopeEntity's +0x190/+0x194 are the spline
+  definition and instance; RopePlacement/RopeInstanceDesc +0xE0/+0xB0 are the end object.
+* Spawn volumes: `SpawnEntitiesInVolume` (0x000F6A68) with the 0x80-byte `SpawnFrame`
+  (transform, offset, orientation, offset/angle ranges); `SpawnRequest` +0x00 is a definition
+  override and +0x10 the instance name; the fifth argument is the owner (TargetableC thrower,
+  actor field_190), not flags.
+* SoundActorB17008 constructor (wind triggers; WindTriggerInstanceDesc carries the volume's
+  wind values, the WindTrigger port tolerates the null definition).
+* Gadget turret (TurretActor.cpp): slots 4/5/18/71, ranges, engagement, target choice, turning
+  and firing layers (layer 2 state data byte = turn side), part posing (+ callback 0x001CF5BC).
+  Type-3 component = combat component (attack mode 1 while firing).
+* Sentry light (SentryLight.cpp/.h): constructor, Spawn, "Sly_SentryLight" association (also
+  installs the teleporter association hook), Reset, SetOn, SetSpline, Update (patrol), PostUpdate
+  (alert). Light component calls are hooks (`LightSetHalfAngle`, `LightSetLength`,
+  `LightSetAlert`, `LightContains`).
+* Entity slot 18 `SwapWeapon` (EntityWeapon.cpp; WeaponComponent::Weapon +0x18 is a speed),
+  TargetableC mass/impulses, TweenActor helpers, CreateTeleporter tagged (local transform).
+* ABI reminder confirmed: a float argument occupies a parameter slot, so the GPR after it is
+  skipped (sentry light spline Evaluate, AddPatrolPoint).
+* Not done (looked at): Safe dial callback 0x001E9228 (motion sensor tilt, PadMotionHistory),
+  spline camera update 0x00109B38, TargetableC CanInteractWith 0x001FC6E8 (carry checks),
+  InteractivePropC HUD (HudObject::ShowText call with an extra argument).

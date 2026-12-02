@@ -5,6 +5,16 @@
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimHavok.h"
+#include "sly/anim/AnimLayer.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/entity/Entity.h"
+
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+
+#include <cmath>
 
 #include <cstring>
 
@@ -267,6 +277,7 @@ public:
     GamePlayAnimCommand();
     explicit GamePlayAnimCommand(XmlElement* element);
     ~GamePlayAnimCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
@@ -343,9 +354,92 @@ ApeAnimScriptCommand* GamePlayAnimCommand::Create(XmlElement* element) const
     return new GamePlayAnimCommand(element);
 }
 
-// TODO(0x00082638 GamePlayAnimCommand::Execute) "GamePlayAnim can't find Entity '%s'":
-// character animation controller (0x002775A8 / 0x002983C0) or the entity's animation
-// player (0x0034A398 clip lookup, 0x003514AC / 0x00350958 / 0x003535C4 play).
+namespace {
+constexpr uint32_t kUserTag_AnimController = 0x7DF841DCu;   // NOTE: tag name unknown
+} // namespace
+
+// @func 0x00082638 GamePlayAnimCommand::Execute
+// Plays a clip on an entity (through its character animation component when
+// it has one, else its animation controller) or on an object's controller.
+// "Loop" loops it, bit 30 plays it as a secondary (additive) control, the
+// duration variable fits the clip into that time, flag +0x34 makes the
+// script state wait for the clip and bit 31 turns root motion on.
+void GamePlayAnimCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state)
+{
+    entity::Entity* target = nullptr;
+    ape::ApeRefCounted* object = nullptr;
+    if (m_object != 0) {
+        object = instance->ResolveObject(m_object, false);
+        if (!object)
+            object = instance->ResolveObject(m_object, true);
+        if (!object)
+            return;
+        target = reinterpret_cast<entity::Entity*>(EntityFromObject(object));
+    } else if (m_entity != 0) {
+        target = entity::FindEntity(m_entity);
+        // else: "GamePlayAnim can't find Entity '%s'" (release build: silent)
+    }
+    if (target && m_entityChild != 0)
+        target = target->FindDescendant(m_entityChild);
+
+    const uint32_t clip = m_clipVar ? static_cast<uint32_t>(ResolveInt(instance, m_clipVar, int32_t(m_clip))) : m_clip;
+    const uint32_t layer = m_layerVar ? static_cast<uint32_t>(ResolveInt(instance, m_layerVar, int32_t(m_layer))) : m_layer;
+    float speed = ResolveFloat(instance, m_speedVar, m_speed);
+
+    bool played = false;
+    anim::AnimController* controller = nullptr;
+    if (target) {
+        if (auto* character = static_cast<components::AnimComponent*>(target->GetCharacterComponent())) {
+            // NOTE: the console also hands over the skeleton and channel maps.
+            played = m_bit30 ? character->PlayAdditiveAnim(clip, layer, m_loop)
+                             : character->PlayAnim(speed, m_blend, 0.0f, 0.0f, clip, layer, m_loop, -1);
+            if (played && m_bit31)
+                target->flags |= entity::kEnt_RootMotion;
+            return;
+        }
+        controller = static_cast<anim::AnimController*>(target->animController);
+    }
+    if (!controller) {
+        // NOTE: an object tagged as animated keeps its controller in the
+        // object variable's word +0x24 on the console; the port's variable
+        // holds 32 bits only, so such objects play nothing yet.
+        (void)kUserTag_AnimController;
+        return;
+    }
+
+    auto* binding = static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(clip));
+    if (!binding)
+        return;
+    played = true;
+    // A duration variable sets the speed that fits the clip into it.
+    if (m_var48 != 0 && binding->animation) {
+        ape::ApeAnimScriptVar* var = instance->FindVar(m_var48);
+        if (var && var->GetType() == ape::AnimScriptVarType::Float) {
+            const float duration = var->GetFloat();
+            speed = duration > 0.0f ? binding->animation->duration / duration : 1.0f;
+            if (m_speed < 0.0f)
+                speed = -speed;
+        }
+    }
+    if (target && target->HasTypeBit(72))
+        controller->SetSkeleton(clip, true, true);
+    if (anim::AnimLayer* existing = controller->FindLayer(layer)) {
+        if (!m_bit30) {
+            existing->Play(binding, speed, m_blend, m_startTime, m_loop);
+        } else {
+            binding->blendHint = anim::HkaAnimationBinding::kBlend_Additive;
+            existing->AddSecondaryControl(binding, m_loop, speed, m_startTime, 0);
+        }
+    } else {
+        if (m_bit30)
+            binding->blendHint = anim::HkaAnimationBinding::kBlend_Additive;
+        controller->Play(binding, speed, m_blend, m_startTime, m_loop, 0);
+    }
+    if (m_flag34 && std::fabs(speed) > 0.0f && binding->animation)
+        state->ExtendDuration(state->GetTime() + binding->animation->duration / std::fabs(speed));
+    if (target && m_bit31)
+        target->flags |= entity::kEnt_RootMotion;
+}
 
 // ---------------------------------------------------------------------------
 // "PlayerEnableAllButtons": turns all controller buttons of a player on or off.

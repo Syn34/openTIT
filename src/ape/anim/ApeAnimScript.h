@@ -281,6 +281,13 @@ public:
 
     float GetTime() const { return m_time; }
     float GetDuration() const { return m_duration; }
+    // Lengthens the state to end no earlier than `end` (scripts that wait
+    // for a clip they start).
+    void ExtendDuration(float end)
+    {
+        if (m_duration < end)
+            m_duration = end;
+    }
     bool IsLooping() const { return m_loop; }
     bool IsHolding() const { return m_hold; }
     bool IsDone() const { return m_done; }
