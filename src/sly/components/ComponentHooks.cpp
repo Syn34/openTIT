@@ -250,6 +250,8 @@ entity::Entity* GameCameraEntity()
 }
 // TODO(0x00564FF8 / 0x005A1524 render call buffer)
 void QueueObjectDraw(ape::world::ApeObj*) {}
+// TODO(frame capture): the presented frame is not copied anywhere yet.
+void RequestFrameCapture(agl::AglTexture*) {}
 
 } // namespace components
 } // namespace sly

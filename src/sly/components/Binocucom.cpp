@@ -17,6 +17,9 @@
 #include "sly/camera/CameraModes.h"
 #include "sly/components/RadarComponent.h"
 #include "sly/game/AudioVoices.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/GameShellHooks.h"
+#include "ape/level/ApeGuiScript.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
@@ -1413,8 +1416,263 @@ void BinocucomComponent::LeaveMode(uint32_t mode)
     if (releaseZoom && cameraMode)
         cameraMode->HoldZoom(false);
 }
-// TODO(0x002A1658 BinocucomComponent::EnterMode)
-void BinocucomComponent::EnterMode(uint32_t mode) { (void)mode; }
+// @func 0x002A1658 BinocucomComponent::EnterMode
+// Entering mode 0 puts the gadget away: the view's post effects go off, the
+// gadget script exits, the binocucom leaves the open list, the owner shows
+// again (its radar gets its option and paths back, the binocucom camera is
+// removed and deleted), the scripts and sounds stop, the HUD models clear.
+// Modes 1-5 (show, idle views, hide) play the geometry's clips, show the UI
+// of the view and run the view type's show scripts; the photo modes (6-10)
+// show the photo geometry or the photo UI and hold the camera's zoom.
+void BinocucomComponent::EnterMode(uint32_t mode)
+{
+    constexpr uint32_t kViewTypeTutorial = 2;
+    constexpr uint64_t kClass_UsingBinocucom = 0x100;
+    constexpr uint32_t kTypeBit_Character = 3;
+    constexpr uint32_t kWorldFlags_Photo = 0x2u | 0x4u;   // NOTE: as in LeaveMode
+    constexpr uint32_t kUsageShooting = 1;
+    constexpr uint32_t kScriptState_Enter = 0x03F10EB8u;  // "ENTER"
+    constexpr uint32_t kScriptState_Exit = 0x0020B11Eu;   // "exit"
+    // NOTE: the hash the owner's components get (slot 32) and the state its
+    // anim script goes to when the gadget is put away; names unknown.
+    constexpr uint32_t kOwnerMessage_PutAway = 0x0A6FCB42u;
+    constexpr uint32_t kOwnerScriptState_PutAway = 0x99A2098Au;
+    constexpr float kScriptStep = 1.0f / 60.0f;
+
+    auto playClip = [](anim::AnimController* controller, uint32_t clip, bool loop) {
+        if (!controller)
+            return;
+        if (auto* binding = static_cast<anim::HkaAnimationBinding*>(anim::FindAnimClip(clip)))
+            controller->Play(binding, 1.0f, 0.0f, 0.0f, loop, 0);
+    };
+    auto runScript = [this](uint32_t script) {
+        if (ape::ApeAnimScriptInstance* instance = StartObjectScript(script, WorldObjectScriptRef(geometry), 0, true))
+            instance->Update(kScriptStep);
+    };
+    auto showPhotoGeometry = [&]() {
+        if (g_game)
+            g_game->SetWorldFlags(kWorldFlags_Photo, true);
+        if (!photoGeometry)
+            return;
+        photoGeometry->SetVisible(true, true);
+        playClip(photoAnim, photo3DAnim, true);
+        audio::PlaySound(photoSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+    };
+    auto startPhotoScript = [this](uint32_t script) {
+        if (photoParentGroup)
+            photoJob = ape::PlayGuiScript(script, photoParentGroup, false, false);
+    };
+
+    const uint32_t viewType = ViewType();
+    bool viewShown = false;     // modes 1-4: the static overlay may show again
+    bool holdZoom = false;
+    bool showView = false;      // run the view's show scripts
+    switch (mode) {
+    case 0: {
+        if (g_game && g_game->mainView && g_game->mainView->postProc) {
+            agl::AglPostProcEffect** effects = g_game->mainView->postProc->effects;
+            if (effects[agl::AglPostProcChain::kThermalVision])
+                effects[agl::AglPostProcChain::kThermalVision]->SetEnabled(false);
+            if (effects[agl::AglPostProcChain::kBloom])
+                effects[agl::AglPostProcChain::kBloom]->SetEnabled(false);
+        }
+        if (g_gadgetScript)
+            g_gadgetScript->SetStateAndUpdate(kScriptState_Exit);
+        flags &= ~uint32_t(kFlag_Leaving);
+        // Leave the open binocucoms.
+        if (prev)
+            prev->next = next;
+        else
+            g_firstBinocucom = next;
+        entity::Entity* user = owner;
+        if (user && user->HasTypeBit(kTypeBit_Character)) {
+            user->classBits &= ~kClass_UsingBinocucom;
+            user->SetVisible(true, true, true, true);
+            user->SetTimeScale(kOwnerMessage_PutAway, true);
+            user->SetScriptState(kOwnerScriptState_PutAway);
+            static_cast<entity::Character*>(user)->CheckPermanentPrompts();
+            if (auto* radar = static_cast<RadarComponent*>(user->GetComponent(entity::kComp_Targeting))) {
+                if (flags & kFlag_TargetingSet) {
+                    radar->SetOption((flags & kFlag_TargetingWas) != 0);
+                    flags &= ~uint32_t(kFlag_TargetingSet);
+                }
+                radar->pathsVisible = true;
+            }
+            if (cameraMode) {
+                if (g_game && g_game->camera)
+                    g_game->camera->RemoveMode(-1.0f, cameraMode);
+                delete cameraMode;
+                cameraMode = nullptr;
+            }
+        }
+        ape::ApeRefCounted* geometryRef = WorldObjectScriptRef(geometry);
+        for (ape::ApeAnimScriptInstance*& script : scripts)
+            ReplaceObjectScript(script, "", "", geometryRef, 0, true);
+        audio::StopVoice(ambientVoice, true);
+        audio::StopVoice(voice8FC, true);
+        audio::StopVoice(voice900, true);
+        flags &= ~uint32_t(kFlag_16);
+        // The target list goes back to its rest heights (taken on opening),
+        // the help text to its own opacity.
+        auto restoreHeight = [](ape::ApeGuiObject* object, float y) {
+            if (!object)
+                return;
+            ape::Vec3 position = object->GetPosition();
+            position.y = y;
+            object->SetPosition(position);
+        };
+        restoreHeight(targetText[0], targetTextY);
+        restoreHeight(checkMark[0], checkMarkY);
+        restoreHeight(checkBox[0], checkBoxY);
+        if (helpText) {
+            ape::xml::Color8 color = helpText->GetColor();
+            color.a = helpTextAlpha;
+            helpText->SetColor(color);
+        }
+        modelSlots[0].Clear();
+        modelSlots[1].Clear();
+        flags &= ~uint32_t(kFlag_Static);
+        HideBlips();
+        break;
+    }
+    case 1:
+        playClip(geometryAnim, anims[0], false);
+        viewShown = true;
+        if (viewType != kViewTypeTutorial) {
+            ReplaceObjectScript(scripts[1], staticScript, 0, WorldObjectScriptRef(geometry), 0, true);
+            if (g_gadgetScript)
+                g_gadgetScript->SetStateAndUpdate(kScriptState_Enter);
+        }
+        audio::PlaySound(showSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        if (g_game)
+            ApplyVision(g_game->mainView, visions[visionIndex]);
+        showView = true;
+        break;
+    case 2:
+        viewShown = true;
+        playClip(geometryAnim, anims[3], false);
+        showView = true;
+        break;
+    case 3: {
+        viewShown = true;
+        if (uiParentGroup)
+            uiParentGroup->SetVisible(true);
+        if (subtitle && subtitle->parent) {
+            subtitle->SetVisible(true);
+            subtitle->parent->SetVisible(true);
+        }
+        const bool inGame = viewType == 0;
+        const bool shooting = usage == kUsageShooting;
+        if (helpText) {
+            helpText->SetVisible(inGame);
+            if (shooting) {
+                ape::xml::Color8 color = helpText->GetColor();
+                color.a = helpTextAlpha;
+                helpText->SetColor(color);
+                helpText->SetText(g_uiBinocucomCtrlHintMoveStr.Get(), false);
+            } else {
+                helpText->SetText("", false);
+            }
+        }
+        if (helpTextSecondary) {
+            helpTextSecondary->SetVisible(inGame);
+            helpTextSecondary->SetText(shooting ? g_uiBinocucomCtrlHintShootStr.Get() : "", false);
+        }
+        if (g_game) {
+            GameEvent event;
+            InitEvent09(event, reinterpret_cast<WorldObject*>(owner));   // the entity is the world object
+            g_game->RecordEvent(0xFFFFFFFFu, event);
+        }
+        playClip(geometryAnim, inGame ? anims[1] : anims[4], true);
+        showView = true;
+        break;
+    }
+    case 4:
+        if (owner && owner->HasTypeBit(kTypeBit_Character))
+            owner->SetVisible(true, true, true, true);
+        playClip(geometryAnim, anims[5], false);
+        showView = true;
+        break;
+    case 5:
+        playClip(geometryAnim, anims[2], false);
+        audio::PlaySound(hideSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        showView = true;
+        break;
+    case 6:
+        holdZoom = true;
+        showPhotoGeometry();
+        if (g_game)
+            g_game->SetReturnTreasureHudActive(false);
+        HideBlips();
+        break;
+    case 7:
+        // Take the photo: the photo image shows the middle square of the
+        // capture target (the share set up at level start), and the next
+        // frame is captured into it.
+        if (photoImage && g_photoTarget && g_photoResource) {
+            const float width = float(g_photoTarget->width);
+            static const float uv[2] = {(width - float(g_photoTarget->height)) / width * 0.5f, 0.0f};
+            static const float st[2] = {float(g_photoTarget->height) / width, g_photoHeightScale};
+            static_cast<ape::ApeGuiImage*>(photoImage)->SetTexture(static_cast<ape::ApeGuiTexture*>(g_photoResource), uv, st);
+            RequestFrameCapture(g_photoTarget);
+        }
+        SetAiEntitiesVisible(false);
+        startPhotoScript(photo2DStartAnim);
+        HideBlips();
+        break;
+    case 8:
+        holdZoom = true;
+        if (photoParentGroup)
+            photoParentGroup->SetVisible(true);
+        showView = true;
+        break;
+    case 9:
+        holdZoom = true;
+        startPhotoScript(photo2DEndAnim);
+        HideBlips();
+        break;
+    case 10:
+        holdZoom = true;
+        showPhotoGeometry();
+        if (flags & kFlag_ZoomIn)
+            photoFraming = 0;
+        else if (flags & kFlag_ZoomOut)
+            photoFraming = 1;
+        else if (flags & kFlag_9)
+            photoFraming = 2;
+        else
+            photoFraming = 3;
+        field_90C = 1.0f;
+        HideBlips();
+        break;
+    default:
+        showView = true;
+        break;
+    }
+
+    if (showView && geometry) {
+        const uint32_t showScripts[3] = {inGameShowScript, cinematicShowScript, tutorialShowScript};
+        runScript(viewType < 3 ? showScripts[viewType] : 0);
+        const uint32_t characterScripts[2] = {showLCharScript, showRCharScript};
+        for (int i = 0; i < 2; ++i) {
+            if (modelSlots[i].style)
+                runScript(characterScripts[i]);
+        }
+        if (viewShown && (flags & kFlag_Static))
+            runScript(showStaticScript);
+        // Only the icon of the projectile the owner may fire shows (in game).
+        for (Projectile& projectile : projectiles) {
+            if (projectile.icon)
+                projectile.icon->SetVisible(false, true);
+        }
+        if (viewType == 0) {
+            if (Projectile* available = AvailableProjectile(); available && available->icon)
+                available->icon->SetVisible(true, true);
+        }
+    }
+    if (holdZoom && cameraMode)
+        cameraMode->HoldZoom(true);
+}
 // @func 0x002A0F5C BinocucomComponent::HideBlips
 void BinocucomComponent::HideBlips()
 {
