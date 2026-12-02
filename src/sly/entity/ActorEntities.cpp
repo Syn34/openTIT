@@ -19,6 +19,8 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeInstances.h"
 #include "sly/camera/CameraHooks.h"
 #include "sly/entity/GameCamera.h"
@@ -1332,6 +1334,33 @@ void TweenActor::ReleaseCamera()
     }
     cameraMode = nullptr;
     camera = nullptr;
+}
+
+// @func 0x001F4098 TweenActor::PoseUser
+// While the user is in states 3-5 (and Entity.TgtRange.BoneModAimEnabled),
+// each of its three aim bones turns by a third of the aim angle (plus the
+// tuning offset) about its own -X axis, as a pose override on the user's
+// animation controller.
+void TweenActor::PoseUser()
+{
+    Entity* user = field_358;   // NOTE: the hook is only installed while there is a user
+    if (!user || !g_tgtRangeBoneModAimEnabled.Get())
+        return;
+    const int state = GetState(0);
+    if (state < 3 || state > 5)
+        return;
+    const float halfAngle = (field_1FC + g_tgtRangeBoneModAimOffset.Get()) / 3.0f * 0.5f;
+    for (int32_t bone : userBones) {
+        if (bone == -1)
+            continue;
+        ape::Vec3 axis = {-1.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B80
+        if (ape::world::ApeSkeletonBone* skeletonBone = user->GetBone(bone))
+            ape::Matrix34InvRotateVectorInPlace(axis, *skeletonBone->model);
+        const float inv = 1.0f / std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+        const float s = ape::FastSin(halfAngle);
+        const ape::Vec4 rotation = {axis.x * inv * s, axis.y * inv * s, axis.z * inv * s, ape::FastCos(halfAngle)};
+        AnimControllerAddBonePose(user->animController, bone, {0.0f, 0.0f, 0.0f, 0.0f}, rotation);
+    }
 }
 
 // @func 0x001F4440 TweenActor::UserPoseHook

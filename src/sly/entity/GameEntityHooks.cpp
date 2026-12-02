@@ -93,7 +93,7 @@ void EntityJobSelectForUpdate(std::vector<Entity*>& out)
             out.push_back(entity);
 }
 void EntityJobSelectForPostUpdate(std::vector<Entity*>& out) { EntityJobSelectForUpdate(out); }
-// TODO(0x0020F400)
+// The trigger report queue lives in sly/objects/Trigger.cpp.
 void FlushTriggerReports() { objects::FlushTriggerReports(); }
 void EntityPostUpdateDone() { components::FlushDeferredReleases(); }
 // TODO(0x0028BDB0): the targeting render callback (0x0028CF58 on the render

@@ -20,6 +20,7 @@
 #include "sly/components/FxComponent.h"
 #include "sly/components/ProcAnim.h"
 #include "sly/components/ProcEyes.h"
+#include "sly/components/SplineFollower.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/PulseField.h"
 #include "sly/components/SystemCracker.h"
@@ -117,6 +118,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new MoverComponent(static_cast<MoverComponentDesc*>(desc));
     case kCompDesc_OffscreenMarker:
         return new OffscreenMarkerComponent(static_cast<OffscreenMarkerComponentDesc*>(desc));
+    case kCompDesc_AeSpline:
+        return new SplineFollowerComponent(desc);
     case 0x23:
         return new ControlExtComponent(desc);
     case kCompDesc_Tracker:

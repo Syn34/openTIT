@@ -1,6 +1,7 @@
-// openTIT - CompoundEntity (Bentley) POW meter refresh (0x0016BA60; see
-// PropEntities.h).
+// openTIT - CompoundEntity (Bentley) bombs (0x0016B5F0) and POW meter
+// refresh (0x0016BA60; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "sly/entity/EntityHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/world/ApeObj.h"
@@ -22,6 +23,11 @@ void PlayPowScript(uint32_t level)
         script->SetRemoveWhenFinished(true);
     }
 }
+// Bomb icon instances of the HUD, three per player row.
+constexpr uint32_t kBombIcons[2][3] = {
+    {0x3704E0B1u, 0x3704E0B2u, 0x3704E0B3u},
+    {0x894E7ECFu, 0x894E8290u, 0x894E8651u},
+};
 } // namespace
 
 // @func 0x0016BA60 CompoundEntity::RefreshPowMeter
@@ -104,6 +110,27 @@ void CompoundEntity::ShowLevel(int32_t level, bool force)
     else if (level < lastLevel)
         RunLevelScript(kScript_LevelDown, level);
     lastLevel = level;
+}
+
+// @func 0x0016B5F0 CompoundEntity::SetBombs
+void CompoundEntity::SetBombs(uint32_t count)
+{
+    bombs = count > 3 ? 3 : count;
+    for (const auto& row : kBombIcons) {
+        for (uint32_t i = 0; i < 3; ++i) {
+            ape::world::ApeObj* icon = ape::world::FindInstance(row[i], 0);
+            if (!icon)
+                continue;
+            // NOTE: tested against the requested count, before clamping.
+            ape::world::ApeObj* parent = icon->GetParent();
+            const bool shown = count >= i + 1 && (!parent || parent->IsVisible());
+            icon->SetVisible(shown, false);
+        }
+    }
+    if (IsSinglePlayerMode())
+        return;
+    if (auto* other = static_cast<CompoundEntity*>(PlayerEntity(1 - playerIndex)))
+        other->bombs = bombs;
 }
 
 } // namespace entity

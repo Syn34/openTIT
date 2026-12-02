@@ -2,6 +2,7 @@
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/components/SplineFollower.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/RadarComponent.h"
 #include "sly/components/WeaponComponent.h"
@@ -122,11 +123,26 @@ void GameStateSetLimit(float limit)
 WorldObject* PlayerCharacterSlot(int index) { (void)index; return nullptr; }
 void CharacterSetTimer(WorldObject* character, float time, bool forceDisplay, bool flag) { (void)character; (void)time; (void)forceDisplay; (void)flag; }
 
-void* EntityGetComponent(WorldObject* entity, int kind) { (void)entity; (void)kind; return nullptr; }
-void SplineFollowerSetSpline(void* follower, uint32_t spline) { (void)follower; (void)spline; }
-void SplineFollowerSetSpeed(void* follower, float speed) { (void)follower; (void)speed; }
-void SplineFollowerSetAxis(void* follower, uint32_t axis, uint32_t part, bool doTarget) { (void)follower; (void)axis; (void)part; (void)doTarget; }
-void SplineFollowerSetFreeMotion(void* follower, float value, float rate) { (void)follower; (void)value; (void)rate; }
+void* EntityGetComponent(WorldObject* entity, int kind)
+{
+    return entity ? reinterpret_cast<entity::Entity*>(entity)->GetComponent(uint32_t(kind)) : nullptr;
+}
+void SplineFollowerSetSpline(void* follower, uint32_t spline)
+{
+    static_cast<components::SplineFollowerComponent*>(follower)->SetSpline(spline);
+}
+void SplineFollowerSetSpeed(void* follower, float speed)
+{
+    static_cast<components::SplineFollowerComponent*>(follower)->SetSpeed(speed);
+}
+void SplineFollowerSetAxis(void* follower, uint32_t axis, uint32_t part, bool doTarget)
+{
+    static_cast<components::SplineFollowerComponent*>(follower)->SetAxis(axis, part, doTarget);
+}
+void SplineFollowerSetFreeMotion(void* follower, float value, float rate)
+{
+    static_cast<components::SplineFollowerComponent*>(follower)->SetFreeMotion(value, rate);
+}
 void EntitySetFlags64(WorldObject* entity, uint64_t mask, bool set) { (void)entity; (void)mask; (void)set; }
 void EntityVirtualSwitch44(WorldObject* entity, bool value) { (void)entity; (void)value; }
 void EntityVirtualSwitch54(WorldObject* entity, bool value) { (void)entity; (void)value; }

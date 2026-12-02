@@ -254,5 +254,11 @@ void CharacterGroundSurface(Entity* entity, uint8_t* surface);
 // the entity's sounds get register 3 = 9.
 bool ListenerSlot46(class EntityListener* listener);
 
+// Adds a pose override for `bone` (translation, rotation) to the animation
+// controller's override list (+0x70, 0x30-byte records, flag 1; the list is
+// created on first use).
+void AnimControllerAddBonePose(void* controller, int32_t bone, const ape::Vec3& translation,
+                               const ape::Vec4& rotation);
+
 } // namespace entity
 } // namespace sly

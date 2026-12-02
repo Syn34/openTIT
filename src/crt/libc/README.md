@@ -60,6 +60,7 @@ Behavioural notes:
 | 0x0071C9B4 | MemMove | memmove | String.cpp |
 | 0x0071DC88 | MkTime | mktime | Time.cpp |
 | 0x0071DE8C | PutS | puts | Stdio.cpp |
+| 0x0071DF48 | RotateThreeElements | (qsort: rotate three elements; unused by the port's partition) | Stdlib.cpp |
 | 0x0071E0D4 | SwapElements | (qsort: swap elements) | Stdlib.cpp |
 | 0x0071E218 | SiftDown | (qsort: heap sift-down) | Stdlib.cpp |
 | 0x0071E3E8 | SortThreeElements | (qsort: median of three) | Stdlib.cpp |
@@ -121,12 +122,14 @@ Behavioural notes:
 | 0x00724518 | WriteToStream | (stream printf output sink) | Stdio.cpp |
 | 0x00724588 | VSPrintf | vsprintf | Stdio.cpp |
 | 0x007245E4 | WriteToBuffer | (sprintf/vsprintf output sink) | Stdio.cpp |
+| 0x007231A8 | CopyVaList | (va_list copy helper) | Stdio.cpp |
 | 0x00724620 | FormatToSink | _Printf (printf engine front end) | Stdio.cpp |
 | 0x00725E14 | Time | time | Time.cpp |
 | 0x00725E88 | PrintAssertFailure | (assertion failure message) | Stdlib.cpp |
 | 0x00725F84 | AssertFailTrap | (assertion failure + trap) | Stdlib.cpp |
 | 0x00725FA8 | AssertFailAbort | (assertion failure + abort) | Stdlib.cpp |
 | 0x00726878 | LSeek64 | lseek (64-bit) | FileDesc.cpp |
+| 0x00726DEC | InitFileDescriptors | (start-up reset of the descriptor table) | FileDesc.cpp |
 | 0x00726900 | Close | close | FileDesc.cpp |
 | 0x00726964 | Open | open | FileDesc.cpp |
 | 0x007269FC | LSeek | lseek | FileDesc.cpp |
@@ -150,6 +153,8 @@ Behavioural notes:
 | 0x0072B878 | OpenForStream | _Fopen (open file for a new stream) | FileDesc.cpp |
 | 0x0072D458 | ScanSetContains | (scanf %[ set membership) | Stdio.cpp |
 | 0x0072DB48 | LongDoubleScale | _LDscale | Math.cpp |
+| 0x005E61D4 | FloatTruncate | _FDint (drop fraction bits of a float) | FloatMath.cpp |
+| 0x005E6154 | FloorF | floorf | FloatMath.cpp |
 
 Several printf output sinks exist as identical copies in the original (one
 per printf variant); each copy is tagged on the shared C++ function.
@@ -158,15 +163,12 @@ per printf variant); each copy is tagged on the shared C++ function.
 
 | Address | Identity | Why not |
 |---|---|---|
-| 0x0071DF48 | qsort helper: rotate three elements | Only used by the original's partition scheme; ours does not need it. |
 | 0x0071F978 / 0x0071FA10 / 0x0071FAF8 | `_Fofind` / `_Fofree` / `_Foprep` (allocate, free, open a FILE) | Host `fopen`/`fclose` own FILE objects. |
 | 0x00720544 | `_Fwprep` (prepare stream for writing) | No host equivalent short of writing. |
 | 0x007206E4 | `_Scanf` engine head (also holds the `strtod` worker at 0x00720CAC) | Host `vfscanf`/`vsscanf`/`strtod`. |
 | 0x0072104C / 0x00721740 / 0x0072207C | `strtod` digit scanners (decimal/hex, also hold the `strtoll` worker at 0x00721548) | Host `strtod`. |
-| 0x007231A8 | va_list copy helper | Pure ABI glue (`va_copy`). |
 | 0x00724CE4 | `_Putfld` (printf conversion dispatcher) | Host printf. |
 | 0x00725FC0-0x007265F0 | SPU printf server (attach/detach group/thread, init, finalize, service thread) | SPU support, no PC equivalent. |
-| 0x00726DEC | init of a 256-entry descriptor table | Purpose not established. |
 | 0x00726E50 | empty function called during start-up/shutdown | Identity not established. |
 | 0x00727198 / 0x00727214 | heap lock destroy / create | Host heap is thread safe. |
 | 0x00727250-0x0072A744 | dlmalloc mspace internals (`segment_holding`, `init_top`, `init_bins`, malloc/free/realloc/memalign bodies, `create_mspace`) | Host allocator. |

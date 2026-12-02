@@ -1382,6 +1382,11 @@ public:
     float pulseAmplitude = 0.0f;   // 0x2C8
     float pulseFrequency = 0.0f;   // 0x2CC
     uint32_t skinLevel = 0;        // 0x2D0
+    uint32_t bombs = 0;            // 0x2D4 bombs carried (at most three)
+    // Sets the bombs carried (clamped to three), shows that many bomb icons
+    // of each player's HUD row, and in two-player games gives the other
+    // player's Bentley the same count (0x0016B5F0).
+    void SetBombs(uint32_t count);
     uint32_t skinCount = 0;        // 0x2D8
     uint32_t killCount = 0;        // 0x2EC kills since the last damage
     bool flashVisible = false;     // 0x2F8 visibility before the flash pass
