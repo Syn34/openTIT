@@ -61,6 +61,21 @@ public:
     void Refresh() override;
 
     using AnswerCallback = void (*)(void* user);
+    // Runs the answer's callback, if any. NOTE: the console also passes the
+    // prompt's player as a second argument, which no callback here takes.
+    // @func 0x00787874 HudArElement::AnswerYes
+    void AnswerYes() const
+    {
+        if (onYes)
+            onYes(yesUser);
+    }
+    // @func 0x007878C4 HudArElement::AnswerNo
+    void AnswerNo() const
+    {
+        if (onNo)
+            onNo(noUser);
+    }
+
     AnswerCallback onYes = nullptr;   // +0x190
     AnswerCallback onNo = nullptr;    // +0x194
     void* yesUser = nullptr;          // +0x198

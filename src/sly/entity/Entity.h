@@ -636,6 +636,8 @@ public:
     // 0x20 local transform the world object had before the entity took it
     // over; put back on destruction when kEnt_RestoreObject is set.
     ape::Matrix34 objectRestoreTransform{};
+    // @func 0x00734134 Entity::RestoreTransform
+    ape::Matrix34 RestoreTransform() const { return objectRestoreTransform; }
     ape::Matrix34 transform;                       // 0x60 world transform (translation = position)
     // @func 0x00734E60 Entity::Position
     ape::Vec3& Position() { return transform.translation; }   // 0x90

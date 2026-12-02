@@ -45,6 +45,21 @@ size_t RegionMinFree(const ape::ApeRegionHeap& region)
 
 } // namespace
 
+// @func 0x0076BE0C HavokMemory::~HavokMemory
+// @func 0x00771D08 HavokMemory::~HavokMemory (deleting)
+HavokMemory::~HavokMemory() = default;
+
+// @func 0x00771CFC HavokMemory::GetMemoryStatistics
+void HavokMemory::GetMemoryStatistics(void* /*stats*/) const
+{
+}
+
+// @func 0x00771D00 HavokMemory::GetAllocatedSize
+int32_t HavokMemory::GetAllocatedSize(const void* /*block*/, int32_t size) const
+{
+    return size;
+}
+
 // @func 0x00355080 HavokMemory::Instance
 HavokMemory& HavokMemory::Instance()
 {

@@ -585,12 +585,10 @@ void UpdateFrontEndPrompt(SlyGame& game, float dt)
             const uint32_t pressed = pad.inputFlags & pad.inputMask;
             if (pressed & kPad_Circle) {
                 prompt->SetScriptState(kPromptState_No);
-                if (prompt->onYes)
-                    prompt->onYes(prompt->yesUser);
+                prompt->AnswerYes();
             } else if (pressed & kPad_Cross) {
                 prompt->SetScriptState(kPromptState_Yes);
-                if (prompt->onNo)
-                    prompt->onNo(prompt->noUser);
+                prompt->AnswerNo();
             }
         }
     }

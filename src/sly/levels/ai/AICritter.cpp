@@ -919,20 +919,6 @@ constexpr uint32_t kClip_Land = 0x0487F222u;
 constexpr uint32_t kClip_TakeOff = 0x1C0A21EBu;
 constexpr uint32_t kClip_Hit = 0xE0F679CCu;
 
-// Inverse of a rotation + translation transform.
-ape::Matrix34 InverseRigid(const ape::Matrix34& m)
-{
-    ape::Matrix34 r;
-    r.xAxis = {m.xAxis.x, m.yAxis.x, m.zAxis.x, 0.0f};
-    r.yAxis = {m.xAxis.y, m.yAxis.y, m.zAxis.y, 0.0f};
-    r.zAxis = {m.xAxis.z, m.yAxis.z, m.zAxis.z, 0.0f};
-    const ape::Vec3& t = m.translation;
-    r.translation = {-(t.x * r.xAxis.x + t.y * r.yAxis.x + t.z * r.zAxis.x),
-                     -(t.x * r.xAxis.y + t.y * r.yAxis.y + t.z * r.zAxis.y),
-                     -(t.x * r.xAxis.z + t.y * r.yAxis.z + t.z * r.zAxis.z), 0.0f};
-    return r;
-}
-
 ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
@@ -1000,12 +986,13 @@ void CritterAI::EnterState()
         // The critter starts where its spawn clip ends when the spawn point
         // is the destination: step back by the rest of the clip's motion.
         PlayClip(PropHash(settings, AIProp::Critter_SpawnAnimClip));
-        ape::Matrix34 start = entity->objectRestoreTransform;
+        ape::Matrix34 start = entity->RestoreTransform();
         if (PropBool(settings, AIProp::Critter_SpawnPosIsDst)) {
             const float remaining = (1.0f - entity->GetAnimProgress(0)) * entity->GetAnimDuration(0);
             ape::Matrix34 rest;
             entity->RootMotionDelta(rest, false, 0, remaining);
-            ape::Matrix34PreMultiply(start, InverseRigid(rest));
+            ape::Matrix34InvertRigid(rest);
+            ape::Matrix34PreMultiply(start, rest);
         }
         SetTransform(start);
         entity->SetTransform(start);

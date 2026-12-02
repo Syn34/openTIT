@@ -16,12 +16,19 @@ class HavokMemory {
 public:
     static constexpr size_t kRegionSize = 0x1600000;
 
-    virtual ~HavokMemory() = default;
+    // NOTE: the console class derives from the middleware's allocator
+    // interface, whose destructor (0x007D1CE4) the console's runs last.
+    virtual ~HavokMemory();
     // Slot 2 (0x00355308): a block of `size` bytes (null on failure, with a
     // report of the totals).
     virtual void* BlockAlloc(int32_t size);
     // Slot 3 (0x003554D4).
     virtual void BlockFree(void* block, int32_t size);
+
+    // Slot 9: the router keeps no statistics of its own for the library.
+    virtual void GetMemoryStatistics(void* stats) const;
+    // Slot 10: blocks are as big as they were asked to be.
+    virtual int32_t GetAllocatedSize(const void* block, int32_t size) const;
 
     // 0x00355080: the router handed to the physics library.
     static HavokMemory& Instance();
