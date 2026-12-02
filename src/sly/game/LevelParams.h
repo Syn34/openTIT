@@ -237,6 +237,10 @@ struct LevelParams {
     // +0x15C4: bits 31..20 from twelve boolean attributes (see
     // kFlagAttributes in SlyGameLevelParams.cpp).
     uint32_t flags = 0;
+    // Bit 27 (attribute 0xF7D706D9, name unknown): a free roaming level; the
+    // costume choice is free and the radar marks the safehouse. NOTE: name
+    // inferred from those uses.
+    static constexpr uint32_t kFlag_FreeRoam = 1u << 27;
     uint32_t field_15C8 = 0;              // +0x15C8 attribute 0xCCBA923C (0/1)
     uint8_t field_15CC = 0;               // +0x15CC
 };

@@ -292,9 +292,11 @@ public:
     bool OnMessage(const Message& message) override;
 
     // -- state machine helpers ------------------------------------------------------
-    // Entering a main state (0x0047C8A0) and leaving one (0x0047E578;
-    // nothing when leaving the movie states 2 and 3).
-    void EnterMainState();
+    // Entering main state `state` (0x0047C8A0: nothing for the movie states
+    // 2 and 3; the front end (0) and the level (1) load their level, GUI,
+    // streaming groups, game mode and player characters) and leaving one
+    // (0x0047E578; nothing when leaving the movie states 2 and 3).
+    void EnterMainState(int state);
     void LeaveMainState(int oldState);
     // Play logic of level sub state 2 (0x0048FCC0).
     void UpdatePlay(float dt);
@@ -313,6 +315,14 @@ public:
     // level's player record, targeting and component 0x01 switched to
     // `enable` (0x004865EC).
     void ConfigureCompanion(int slot, bool enable);
+    // Player `player` takes over the paused companion `slot` (its old
+    // character becomes a companion again; the camera follows when the
+    // kind of character stays) (0x00486FF4).
+    void SwapToCompanion(uint32_t player, uint32_t slot);
+    // The playable characters become those of `goal`'s checkpoints: their
+    // packs load, existing companions of those definitions are kept, the
+    // others spawn; the rest go away. Player 0 takes the first (0x00487670).
+    void UseGoalCharacters(goals::Goal* goal);
     // Level start: the level's window silhouettes find their geometry,
     // material and camera, and spawn their characters hidden (0x0046B9F8).
     void SetUpWindowSilhouettes();
@@ -613,9 +623,18 @@ public:
     void RefreshCamera();
     // Throws or drops (`drop`) a player's character towards `target`.
     void ThrowPlayer(uint32_t player, const ape::Vec3& target, bool drop);
-    // A player block switches to another character (0x00484BE0).
-    void SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool a,
-                               bool b, bool c, bool d);
+    // A player block switches to the character of definition `def` (0: the
+    // block's own) at `transform` (default: where the old character stood).
+    // The old character goes away; a paused companion of that definition is
+    // taken over, otherwise one is spawned. `keepCamera`: the camera modes
+    // follow the new character when it is of the old one's kind (else the
+    // camera is attached afresh); `moveWatchers`: the triggers watching the
+    // old character watch the new one; `keepHealth`: the health share
+    // carries over; `snapToGround`: placed on the ground instead of being
+    // settled; `refreshMarker`: the contextual marker is refreshed after the
+    // HUD screen request (0x00484BE0).
+    void SwitchPlayerCharacter(GamePlayer& player, uint32_t def, const ape::Matrix34* transform, bool keepCamera,
+                               bool moveWatchers, bool keepHealth, bool snapToGround, bool refreshMarker = false);
     void SwitchPlayerCharacter(uint32_t player, uint32_t def, const ape::Matrix34* transform, bool a, bool b,
                                bool c, bool d);
     // The camera follows a player block's character: the camera modes are

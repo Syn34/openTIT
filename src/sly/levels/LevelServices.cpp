@@ -4,6 +4,7 @@
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/RadarComponent.h"
 #include "sly/game/SunAnimation.h"
 
 #include "sly/game/SlyGame.h"
@@ -338,7 +339,31 @@ void SunLightSetRange(SunLightSettings& light, float range) { (void)light; (void
 float SunLightRange(const SunLightSettings& light) { (void)light; return 0.0f; }
 void SunLightRestoreDefaults() { RestoreSunLight(); }
 
-TargetingMarker* TargetingAddMarker(void* targeting) { (void)targeting; return nullptr; }
+bool TargetingAddMarker(void* targeting, const TargetingMarker& desc)
+{
+    goals::GoalMarker* marker =
+        targeting ? static_cast<components::RadarComponent*>(targeting)->AddMarker() : nullptr;
+    if (!marker)
+        return false;
+    marker->color[0] = desc.color.r;
+    marker->color[1] = desc.color.g;
+    marker->color[2] = desc.color.b;
+    marker->color[3] = desc.color.a;
+    marker->entity = desc.target;
+    marker->position[0] = desc.offset.x;
+    marker->position[1] = desc.offset.y;
+    marker->position[2] = desc.offset.z;
+    marker->kind = static_cast<uint32_t>(desc.field_24);
+    marker->field_28 = desc.markerDef;
+    const struct { bool on; uint32_t bit; } options[] = {
+        {desc.flag28, components::kMarkerOpt28}, {desc.flag27, components::kMarkerOpt27},
+        {desc.flag26, components::kMarkerOpt26}, {desc.flag25, components::kMarkerOpt25},
+        {desc.flag24, components::kMarkerOpt24}, {desc.flag23, components::kMarkerOpt23},
+    };
+    for (const auto& option : options)
+        marker->flags78 = option.on ? (marker->flags78 | option.bit) : (marker->flags78 & ~option.bit);
+    return true;
+}
 
 } // namespace levels
 } // namespace sly

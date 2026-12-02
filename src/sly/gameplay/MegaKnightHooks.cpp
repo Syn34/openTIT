@@ -1,6 +1,7 @@
 // openTIT - Mega knight hooks (TODO stubs, see MegaKnightHooks.h).
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/MegaKnightHooks.h"
+#include "sly/components/RadarComponent.h"
 
 namespace sly {
 namespace gameplay {
@@ -17,8 +18,26 @@ void MKSetInteractionState(entity::Entity* entity, int state)
         comp->SetState(state);
 }
 entity::Entity* MKPlayerCharacter() { return nullptr; }
-void MKAddTargetMarker(entity::Entity*, entity::Entity*, const ape::Vec3&) {}
-void MKRemoveTargetMarker(entity::Entity*, entity::Entity*) {}
+void MKAddTargetMarker(entity::Entity* player, entity::Entity* target, const ape::Vec3& offset)
+{
+    components::RadarComponent* radar = components::EntityRadar(player);
+    goals::GoalMarker* marker = radar ? radar->AddMarker() : nullptr;
+    if (!marker)
+        return;
+    marker->entity = target;
+    marker->field_28 = 0x7DDC7E2Du;  // NOTE: marker definition, name unknown
+    marker->kind = 1;
+    marker->position[0] = offset.x;
+    marker->position[1] = offset.y;
+    marker->position[2] = offset.z;
+    marker->flags78 &= ~(components::kMarkerOpt27 | components::kMarkerOpt25);
+    marker->flags78 |= components::kMarkerOpt28 | components::kMarkerOpt26 | components::kMarkerOpt23;
+}
+void MKRemoveTargetMarker(entity::Entity* player, entity::Entity* target)
+{
+    if (components::RadarComponent* radar = components::EntityRadar(player))
+        radar->RemoveMarker(target);
+}
 ape::ApeRefCounted* MKEntityScriptObject(entity::Entity*) { return nullptr; }
 ape::world::ApeObj* MKGeometryObject(uint32_t) { return nullptr; }
 ape::ApeRefCounted* MKObjectScriptRef(ape::world::ApeObj*) { return nullptr; }

@@ -518,20 +518,19 @@ void SetMarkerCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
             ScriptWarning("SetMarker: no target %s", m_targetEntity != 0 ? m_targetEntity : m_targetObject);
         return;
     }
-    TargetingMarker* marker = TargetingAddMarker(targeting);
-    if (!marker)
-        return;
-    marker->color = m_color;
-    marker->target = target;
-    marker->offset = m_offset;
-    marker->field_24 = 1;
-    marker->markerDef = m_markerDef;
-    marker->flag28 = m_flag3C;
-    marker->flag27 = m_flag38;
-    marker->flag26 = m_flag39;
-    marker->flag25 = m_flag3A;
-    marker->flag24 = m_flag3B;
-    marker->flag23 = m_flag3D;
+    TargetingMarker marker;
+    marker.color = m_color;
+    marker.target = target;
+    marker.offset = m_offset;
+    marker.field_24 = 1;
+    marker.markerDef = m_markerDef;
+    marker.flag28 = m_flag3C;
+    marker.flag27 = m_flag38;
+    marker.flag26 = m_flag39;
+    marker.flag25 = m_flag3A;
+    marker.flag24 = m_flag3B;
+    marker.flag23 = m_flag3D;
+    TargetingAddMarker(targeting, marker);
 }
 
 // ---------------------------------------------------------------------------

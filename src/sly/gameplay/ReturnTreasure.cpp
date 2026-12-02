@@ -1,5 +1,6 @@
 // openTIT - Return-treasure microgame.
 #include "sly/gameplay/ReturnTreasure.h"
+#include "sly/components/RadarComponent.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/Entity.h"
@@ -23,12 +24,11 @@ constexpr uint32_t kState_Lost = 0xE26489ECu;
 constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au; // HUD element (0x00F64CCC), name not recovered
 constexpr uint32_t kHud_Message = 0x0001447Bu;
 
-// TODO(0x0029D838): the targeting component's "carrying a treasure" flag
-// (+0x922 bit 1) and its refresh.
+// The radar's refresh (0x0029D838; `on` forces it even while it runs).
 void SetTargetingCarryFlag(entity::EntityComponent* targeting, bool on)
 {
-    (void)targeting;
-    (void)on;
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(on);
 }
 // TODO: targeting component +0x921 bit 4 (set when the treasure is lost).
 void SetTargetingLostFlag(entity::EntityComponent* targeting)

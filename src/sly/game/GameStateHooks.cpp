@@ -1,6 +1,7 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
 #include "sly/game/GameStateHooks.h"
+#include "sly/components/RadarComponent.h"
 
 namespace sly {
 
@@ -43,9 +44,21 @@ void GadgetCheckCutscene(entity::EntityComponent*) {}
 uint32_t GadgetSelection(entity::EntityComponent*) { return 0; }
 uint32_t GadgetKind(entity::EntityComponent*) { return 0; }
 uint32_t Component24Busy(entity::EntityComponent*) { return 0; }
-void TargetingSetCarrying(entity::EntityComponent*, bool) {}
-void TargetingSetFlag923(entity::EntityComponent*, bool) {}
-void TargetingEnable(entity::EntityComponent*, bool, bool) {}
+void TargetingSetCarrying(entity::EntityComponent* targeting, bool on)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(on);
+}
+void TargetingSetFlag923(entity::EntityComponent* targeting, bool on)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->blocked = on;
+}
+void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
+{
+    if (targeting)
+        targeting->SetVisible(on, flag);
+}
 void BodySetEnabled(void*, bool) {}
 void ControlSetEnabled(entity::Entity*, bool) {}
 bool ControlWheelButtonEnabled(entity::Entity*) { return false; }
@@ -55,7 +68,11 @@ bool CharacterDefHasAbility(const entity::Entity*, uint32_t) { return false; }
 components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
 bool CharacterInteractEnabled(entity::Entity*) { return false; }
 bool DefAllowsAltInteraction(const void*) { return false; }
-void TargetingSetFlag921(entity::EntityComponent*) {}
+void TargetingSetFlag921(entity::EntityComponent* targeting)
+{
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->jobTextPending = true;
+}
 uint32_t CharacterDefName(const entity::Entity*) { return 0; }
 int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
 void EntitySetVisible(entity::Entity*, bool) {}
@@ -106,5 +123,27 @@ void SetFrameInterval(uint32_t) {}
 uint32_t DefaultFrameInterval() { return 0; }
 void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
+
+// TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
+// 0x0034A8DC): the animation streaming and clip modules' level set-up.
+void PhysicsLevelInit() {}
+// TODO(0x0042ADA0): level pools.
+void LevelPoolsInit() {}
+void AnimStreamingLevelInit() {}
+void* CreateAnimStreamer() { return nullptr; }
+void AnimStreamerLevelStart() {}
+void AnimClipsLevelStart() {}
+void AnimLoadFile(const char*, uint32_t) {}
+void AnimLoadSkeletonFile(const char*, uint32_t) {}
+// TODO(0x004A1244): spline kinds.
+void ClassifySplineInstances() {}
+gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
+// TODO(0x0031F6D8 / 0x0031FB90): the track player.
+void* CreateTrackPlayer(const void*) { return nullptr; }
+void TrackPlayerStart(void*) {}
+// TODO(0x00428F34): the water grid.
+void WaterLevelInit() {}
+void SetEntitySuspendDistance(float) {}
+void SetLevelAiSwitches(bool, bool, bool, bool) {}
 
 } // namespace sly
