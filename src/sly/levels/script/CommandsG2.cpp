@@ -329,6 +329,7 @@ void ShowTextCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptStat
 
 class GetEntityFlagCommand : public ApeAnimScriptCommand {
 public:
+    GetEntityFlagCommand() { ClearParams(); }
     ~GetEntityFlagCommand() override;
     void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
@@ -338,6 +339,16 @@ private:
     uint32_t m_entity = 0;    // +0x10 "Entity"
     uint32_t m_flag = 0;      // +0x14 "flag" (translated to the flag bit)
     uint32_t m_stateVar = 0;  // +0x18 "StateVar"
+
+    // The constructor (0x007868D4) starts with every parameter cleared.
+    // @func 0x0007AF18 GetEntityFlagCommand::ClearParams
+    void ClearParams()
+    {
+        m_object = 0;
+        m_entity = 0;
+        m_flag = 0;
+        m_stateVar = 0;
+    }
 };
 
 // @func 0x0073D088 GetEntityFlagCommand::~GetEntityFlagCommand

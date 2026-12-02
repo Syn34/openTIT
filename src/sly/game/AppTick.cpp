@@ -19,6 +19,7 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/SlyGameStateData.h"
 #include "sly/game/SlyGameRender.h"
 
 #include <cstring>
@@ -28,7 +29,6 @@ namespace sly {
 namespace entity { void ClearInstanceRenderLists(); }
 
 bool GuiPopupEventFilter(const ape::GuiEvent* event);   // SlyGameMenus.cpp
-extern uint32_t g_menuBackdropReady;                    // SlyGameMenus.cpp
 extern int32_t g_padDialogState;
 
 namespace {
@@ -230,7 +230,7 @@ void* SlyGame::HeldFrameObject()
         return nullptr;
     if (!field_20)
         return nullptr;
-    return reinterpret_cast<void*>(uintptr_t(g_menuBackdropReady));
+    return g_menuMovies.movie;
 }
 
 // @func 0x0045B858 AppTick

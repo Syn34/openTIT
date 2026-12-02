@@ -423,6 +423,9 @@ public:
     float promptTime = -1.0f;                       // 0x490 overrides the prompts' time when not negative
     bool promptsForced = false;                     // 0x494 shows the prompts not shown from the start
     bool promptsHidden = false;                     // 0x495
+    // 0x49C the character's previous job value (character pack) when the
+    // item wheel switches characters. NOTE: reader not identified.
+    uint32_t field_49C = 0;
     camera::DefaultCameraMode* cameraMode = nullptr; // 0x4A0 holds cameraSettings as an override
     camera::CameraSettings cameraSettings;          // 0x4B0
     // 0x530 objects watching the character; each removes itself when told

@@ -38,8 +38,10 @@ public:
     ~FurnaceEntity() override;
     // Slot 36: the furnace's Havok object (+0x284). NOTE: see NOTES on slot 36.
     ape::world::ApeObj* GetRenderObject() override;
-    // Only impacts (category 1, 0x000BD6D0, not ported) affect the furnace.
+    // Only impacts affect the furnace: they set one of the four hit bits of
+    // hitFlags (damage bit 2, else the side of the linked record).
     void OnHitCategory0(EntityHitRecord& hit) override;
+    void OnHitCategory1(EntityHitRecord& hit) override;
     void OnHitCategory2(EntityHitRecord& hit) override;
     void OnHitCategory3(EntityHitRecord& hit) override;
     void OnHitCategory4(EntityHitRecord& hit) override;
@@ -50,6 +52,9 @@ public:
     void* body = nullptr;                         // 0x284
     // Pool of 16-byte records (10 to start with, +0x2B8 holds the capacity).
     std::vector<std::array<uint8_t, 16>> field_2A8;   // 0x2A8
+    // +0x2A4 bits 28-31: impacts received (31 damage bit 2, 30 side 1, 29
+    // side 2, 28 other). NOTE: consumed by the update (not ported).
+    uint32_t hitFlags = 0;
 };
 
 } // namespace entity

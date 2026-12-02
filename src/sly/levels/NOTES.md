@@ -252,3 +252,20 @@ destructors, Link, debug elements and most Execute functions), priority targets
 * CritterAI: GroundProbe (ray cast hook `PhysicsRayCastStatic`), FleePoint (the parameter
   points at the threat). FindPerch needs the engine's spline finder (0x005A8CF8) and the
   spline property table (0x0119458C).
+
+## agent3, ninth pass
+* ParadoxAI (0x00060100-0x000616C4): BeginPhaseSequence, EnterState, UpdateState, ExitState are
+  ported; `field_138` is now `traversalStep`. The traversal script states come from five-entry
+  tables per phase on the console (later steps read past them; the port continues the hash run).
+* SpawnEntity::Execute (0x00093624) builds the spawn frame from the spawn point, the reference
+  object and its part (locator, bone or child object). The spawned entity's animation controller
+  is not stored in the object variable (word +0x24 holds 32 bits in the port).
+* GamePlayAnim::Execute (0x00082638): objects without an entity whose controller sits in the
+  object variable's word +0x24 play nothing in the port (same reason). The character path does
+  not pass the skeleton / channel maps (AnimComponent::PlayAnim has no parameters for them).
+* `ApeAnimScriptState::ExtendDuration` added for commands that make the state wait for a clip.
+* Not ported in this range: the furnace boss (0x000B56B0-0x000C0690: state tables at 0x00F64630,
+  def parser 0x000BAAC8 with base-definition inheritance), the track player at game world
+  +0x1281F8 (0x0031D4A4-0x0032120C; it plays the level's animation SETs, whose group parser
+  0x0047F588 is not ported), the map element HudType10000 (ctor 0x00356BA0, methods
+  0x003848FC-0x00389C04).

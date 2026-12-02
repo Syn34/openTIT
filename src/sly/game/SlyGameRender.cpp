@@ -18,6 +18,7 @@
 #include "ape/level/ApeLevelScene.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeCallBuffer.h"
+#include "sly/gameplay/WaveDistortion.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeRenderPasses.h"
 #include "sly/SlyApp.h"
@@ -283,7 +284,7 @@ void DrawMainView(SlyGame& game)
         if (GadgetsActive())
             GadgetsDraw();
         if (!game.minigame || !(game.minigame->flags1C & 0x100))
-            WaterDraw(game.mainView, false, true);
+            gameplay::RippleGridUpdate(game.mainView, nullptr, true);
         g_passWorld.End();
     }
     QueuePassFlip(g_passScene);

@@ -842,19 +842,22 @@ struct RopeInstanceDesc : EntityInstanceDesc {
 
 // Instance description of PlacementB193A8.
 struct InstanceDescB193A8 : EntityInstanceDesc {
-    uint32_t field_90 = 0;             // 0x90
+    void* label = nullptr;             // 0x90 see PlacementB193A8::label
     bool field_94 = false;             // 0x94
 };
-// Vtable 0x00B193A8; sets bit 7 of the word at +0x0C.
+// Vtable 0x00B193A8; sets bit 7 of the word at +0x0C. The radar spawns its
+// path guides (marker entities) with it.
 class PlacementB193A8 : public EntityPlacement {
 public:
     // Slot 2 (0x0020AB8C): the base copy and the two values.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
     PlacementB193A8(const char* placementName, EntityDef* ownerDef, const ape::Matrix34& placementTransform,
-                    bool bit31, uint32_t valueB4, bool flagB8);
+                    bool bit31, void* labelObject, bool flagB8);
     ~PlacementB193A8() override;
 
-    uint32_t field_B4 = 0;             // +0xB4
+    // +0xB4 the GUI text instance naming the marked job / hideout
+    // ("MarkerName_Inst"), or null.
+    void* label = nullptr;
     bool field_B8 = false;             // +0xB8
 };
 

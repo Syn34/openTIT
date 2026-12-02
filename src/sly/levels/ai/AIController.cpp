@@ -1537,7 +1537,7 @@ void AIManager::UpdateAttacks()
                 hit.data.impact.damage = attack.damage;
                 hit.data.impact.push = attack.push;
                 hit.data.impact.flags_48 = 0;
-                hit.data.impact.field_4C = 0;
+                hit.data.impact.linked = nullptr;
                 victim->OnHitCategory1(hit);
                 done = true;
             }

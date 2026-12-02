@@ -15,6 +15,7 @@ class SlyGame;
 namespace entity { class Entity; class EntityComponent; class GameCamera; }
 namespace gameplay { class Minigame; class DebugNetServer; }
 namespace components { class TargetingComponent; }
+namespace hud { class HudObject; }
 
 // -- per-frame systems -----------------------------------------------------------
 // The binocucom gadgets' idle update while no gadget pauses the game
@@ -71,7 +72,7 @@ bool HudWheelLocked(const void* wheel);
 // 0x011930A0), four arrays of 0x010BD588 are released, the animation
 // streaming and clip systems shut down (0x00341D5C, 0x00348BFC; the
 // streamer is deleted), the physics level goes (0x007DD478/0x007DD660/
-// 0x007D3C5C) and the water grid is reset (0x00429090).
+// 0x007D3C5C) and the wave distortion grid is released (0x00429090).
 void TrackPlayerDestroy(void* player);
 void WorldClearLevelObjects();
 void ReleaseLevelArrays();
@@ -79,7 +80,6 @@ void AnimStreamingShutdown();
 void AnimStreamerDestroy(void* streamer);
 void AnimClipsShutdown();
 void PhysicsLevelShutdown();
-void ResetWaterGrid();
 
 // -- player characters -----------------------------------------------------------
 // The character may open its item wheel now (0x0012B650).
@@ -183,8 +183,6 @@ void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
 void MinigameEndFrame(void* minigame);
 // The AR server's target images (0x000AB7B0).
 void ARDrawTargets();
-// The water and ripples of the main view (0x00429950).
-void WaterDraw(agl::AglRenderTarget* view, bool a, bool b);
 
 // -- front end ------------------------------------------------------------------------
 // GUI movies (Bink through the GUI): created from a path with the voice
@@ -223,15 +221,24 @@ void NotifyGadgetView(bool viewUp);
 // Debug override of the frame interval (0x010C5A42).
 bool DebugForce30Hz();
 
+// The map / status element (type 0x10000) is shown timed (0x00386560,
+// fade -1) or hidden (0x00386140) by the menus. NOTE: not ported.
+void MapScreenShow(hud::HudObject* map);
+void MapScreenHide(hud::HudObject* map);
+// The pause menu's cloud pages (upload 0x00475F70, download 0x00472470).
+// NOTE: not ported.
+void CloudUploadPageUpdate(SlyGame& game, bool flag);
+void CloudDownloadPageUpdate(SlyGame& game, bool flag);
+// The control component of a character (entity +0x17C) ticks (its slot 6).
+void ControlTick(entity::Entity* character, float dt);
+
+
 // -- level entry (SlyGame::EnterMainState) --------------------------------------------
 // Havok's per-level set-up: a 1 MB thread memory block (0x007D3B6C) handed to
 // the memory system (0x007D3DE4), the base system with the report function
 // 0x00F39E88 (0x007DD950) and a fresh error handler (vtable 0x00B21B00,
 // 0x28 bytes, ctor 0x007DE2B4) replacing the old one (0x011E289C).
 void PhysicsLevelInit();
-// 0x0042ADA0: a 0x300-byte block (0x00F65858) and a pool list of the level
-// (0x010AA694, first entry 0x00F6585C). NOTE: purpose unknown.
-void LevelPoolsInit();
 // The animation streaming module's level start (0x00341A78), the streamer
 // (0x70 bytes, ctor 0x003430F8; also kept in 0x00F64C98) and its level
 // start (0x003451C0), the clip module's (0x00348B54), and the level's
@@ -243,7 +250,7 @@ void AnimClipsLevelStart();
 void AnimLoadFile(const char* path, uint32_t id);
 void AnimLoadSkeletonFile(const char* path, uint32_t id);
 // Every spline instance of the level takes the kind named by its
-// properties or its name prefix (0x004A1244 + ApeSplineInstance::SetKind).
+// properties or its name prefix (SplineKinds.cpp).
 void ClassifySplineInstances();
 // The level's game mode 1 (constructor 0x003B835C).
 gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params);
@@ -251,10 +258,6 @@ gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params);
 // level parameters +0x08, started by 0x0031FB90).
 void* CreateTrackPlayer(const void* params);
 void TrackPlayerStart(void* player);
-// The water grid of the level (0x00428F34): flags 0x010AA1B0 from the level
-// parameters (+0x15BC bit 0, +0x15C0 != 0x394E2CB4) and, when on, a 32 x 18
-// grid (0x00428B74) with sixteen cleared records.
-void WaterLevelInit();
 // Globals the level parameters set: the entity suspend distance
 // (0x00F64734) and four AI switches (0x010DDAD4..6, 0x010F0A41).
 void SetEntitySuspendDistance(float distance);

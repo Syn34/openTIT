@@ -10,8 +10,7 @@
 // goal's spline. The HUD radar (0x00382308) and the binocucom read the
 // markers through CollectMarkers.
 //
-// Not ported yet: the path building and drawing (0x0029D2A8 / 0x0029D8B0 / 0x0029DFC0) and the job
-// trigger markers (0x0029E958).
+// Not ported yet: the per-path routing and piece placement (0x0029C240).
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -34,18 +33,29 @@ namespace components {
 // player to a marker.
 struct RadarPath {
     struct Piece {
-        ape::world::ApeObj* object = nullptr;   // counted reference
-        uint32_t field_04 = 0;
+        ape::world::ApeObj* object = nullptr;   // counted reference: a clone of a radar definition's geometry
+        ape::world::ApeObj* part = nullptr;     // the clone's child named by the definition's value
     };
+    // Flag bits (+0x48).
+    static constexpr uint32_t kHideout = 1u << 23;      // marker bit 29
+    static constexpr uint32_t kOpt21 = 1u << 24;        // marker bit 21
+    static constexpr uint32_t kOpt22 = 1u << 25;        // marker bit 22 (nav path)
+    static constexpr uint32_t kOptShift = 26;           // bits 26-29: marker bits 24-27
+    static constexpr uint32_t kShowPieces = 1u << 30;   // the pieces are drawn (marker bit 23)
+    static constexpr uint32_t kShowGuide = 1u << 31;    // the guide is shown (marker bit 28)
+
+    // 0x002997C8: a path to the marker's source (spline, entity or point)
+    // with the marker's option bits; two nav agents are created for it.
+    RadarPath(const goals::GoalMarker& marker, entity::Entity* guideEntity, bool showGuide, bool showPieces);
     ape::ApeTArray<Piece> pieces;          // +0x00 (element size 8)
     ape::world::ApeSplineInstance* spline = nullptr;  // +0x14 the marker's spline it was built for
     entity::Entity* target = nullptr;      // +0x18 the marker's entity
-    ape::Vec3 targetPosition{};            // +0x20
+    ape::Vec3 targetPosition{};            // +0x20 offset from the entity
     ape::world::ApeObj* point = nullptr;   // +0x30 the marker's point instance
     entity::Entity* guide = nullptr;       // +0x34 entity spawned at the marker, or null
     levels::ai::NavAgent* navAgent[2] = {};  // +0x38 / +0x3C NavPower agents
     float width = 0.0f;                    // +0x40
-    int32_t field_44 = -1;                 // +0x44
+    int32_t headPiece = -1;                // +0x44 piece that points at the marker (set by UpdatePath)
     // +0x48 bits 26-29: the marker options it was built with (marker flags
     // bits 24-27). NOTE: the other bits are set by the builder, not decoded.
     uint32_t flags = 0;
@@ -199,6 +209,23 @@ private:
     // 0x0029D2A8 / 0x0029DFC0: path updates and building.
     void UpdatePaths(float dt);
     void BuildPaths(const goals::GoalMarkerList& list);
+    // 0x0029D8B0: a new path for one marker (see BuildPaths for the flags).
+    void CreatePath(const goals::GoalMarker& marker, entity::EntityDef* guideDef, void* label, bool wantsPieces,
+                    bool showGuideOption, bool showPiecesOption);
+    // 0x0029D58C: the path pieces, one clone of each radar definition's
+    // geometry tinted with the marker colour (or the owner's HUD colour).
+    void AddPieces(RadarPath* path, const goals::GoalMarker& marker);
+    // 0x0029C0E8: the point GuidanceSplnPosOffset metres ahead of the
+    // owner's closest point on `spline` (zero without a spline).
+    ape::Vec3 SplinePointAhead(ape::world::ApeSplineInstance* spline) const;
+    // 0x0029C240: places the pieces and the guide of one path along its
+    // route to the marker; returns the distance to the marker.
+    float UpdatePath(float dt, RadarPath* path);
+    // 0x0029BD38: turns the head piece of every path to its heading, spread
+    // so that no two point the same way, at the sweep geometry.
+    void SpreadPathHeads();
+    // Part of BuildPaths: the GUI name tag of a job trigger / safehouse marker.
+    void* MarkerLabel(const goals::GoalMarker& marker);
     // 0x0029E684: drops the paths no marker of `list` asks for.
     void PrunePaths(const goals::GoalMarkerList& list);
     // 0x0029E820 / 0x0029E958 / 0x0029ECD4: marker sources.

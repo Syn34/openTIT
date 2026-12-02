@@ -1042,9 +1042,34 @@ public:
     // script state 0xBC1BA9E7, body stopped), stops the phase's sequence and
     // clears the game's boss flag (0x0005E6A4).
     void FinishPhaseSequence();
+    // The phase cut scene begins (once, until FinishPhaseSequence): the
+    // current game camera becomes the fight camera, an actor player
+    // character drops its profile outfits, takes the weapon 0xFE11127C, is
+    // activated and enters script state 0x24099D19, and the game's boss flag
+    // is set (0x00060100).
+    void BeginPhaseSequence();
+    // Slot 57: per state, the clips Paradox (and the player) play; states
+    // 5, 7, 9 and 10 also hide the current HUD bar; 4 begins the phase
+    // sequence with its phase camera; 8 plays the fight camera's clip,
+    // disables the phase sequence, pauses Paradox's and the player's
+    // animation and starts two one-shot scripts; 13 freezes the camera and
+    // puts the game in state 5 of layer 1 (0x00060238).
+    void EnterState() override;
+    // Hides the HUD bar of field_1D4 once (states 5, 7, 9, 10).
+    void HideCurrentBar();
+    // Slot 58: states 7, 9 and 10 end after field_1CC seconds (9 also plays
+    // the phase cut scene), state 4 ends when the fight camera's clip is
+    // done; in state 0 (not in phase 3) the player coming near makes the
+    // arena play its next traversal step (state 1), or after the last one a
+    // close player in state 3 starts the clash (state 4) (0x00061178).
+    void UpdateState(float dt) override;
+    // Slot 56: leaving states 7 and 10 marks Paradox settled and shows the
+    // current HUD bar again (when it was hidden); leaving 8 stops the phase
+    // sequence, leaving 6 clears field_1C0 (0x000616C4).
+    void ExitState() override;
 
     int32_t phase = 0;            // +0x134
-    uint32_t field_138 = 0;       // +0x138
+    int32_t traversalStep = 0;    // +0x138 arena traversal steps played this phase
     uint32_t field_13C = 0;       // +0x13C
     int32_t phaseObjectCount = 0;               // +0x140
     ape::ApeRefCounted* phaseObjects[8] = {};   // +0x160 NOTE: capacity assumed
@@ -1055,12 +1080,14 @@ public:
     float field_1BC = 1.0f;       // +0x1BC
     uint32_t field_1C0 = 0;       // +0x1C0
     float field_1C8 = 1.0f;       // +0x1C8
+    float field_1C4 = 0.0f;       // +0x1C4 set to -field_1BC when the bar hides
     float field_1CC = 5.0f;       // +0x1CC
     uint32_t field_1D0 = 0;       // +0x1D0
     uint32_t field_1D4 = 1;       // +0x1D4
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
     int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
+    uint32_t field_1E8 = 0;       // +0x1E8 one-shot script started with state 8
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD

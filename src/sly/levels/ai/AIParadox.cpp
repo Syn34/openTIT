@@ -16,6 +16,10 @@
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/Character.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimLayer.h"
+
 #include <cmath>
 
 namespace sly {
@@ -148,7 +152,7 @@ void ParadoxAI::Attach(Entity* attached)
     pendingCommand = 0;
     field_1D0 = 0;
     field_1DC = 0;
-    field_138 = 0;
+    traversalStep = 0;
     phaseObjectCount = 0;
     field_13C = 0;
     field_1C0 = 0;
@@ -310,6 +314,206 @@ void ParadoxAI::FreezeCamera()
     mode->focusDistance = 0.0f;
     cameraMode = mode;
     fightCamera->PushMode(0.0f, mode, false);
+}
+
+// @func 0x00060100 ParadoxAI::BeginPhaseSequence
+void ParadoxAI::BeginPhaseSequence()
+{
+    if (field_200)
+        return;
+    field_200 = true;
+    fightCamera = g_game->camera;
+    Entity* player = PlayerCharacter();
+    if (player && player->HasTypeBit(1) && player->HasTypeBit(3)) {
+        auto* character = static_cast<entity::Character*>(player);
+        character->flags3C8 |= entity::Character::kFlag3C8_NoCostume;
+        character->AttachWeapon(0xFE11127Cu);   // NOTE: weapon definition, name unknown
+        character->SetActive(true);
+        character->SetScriptState(0x24099D19u);
+    }
+    GameWorldSetBossFlag(true);
+}
+
+// The bar hides with the clip matching its slot.
+void ParadoxAI::HideCurrentBar()
+{
+    if (field_1FF)
+        return;
+    static const uint32_t kHideClips[4] = {0x02759C22u, 0xD5B26659u, 0xBAAB5A86u, 0xB3C5E8CEu};
+    field_1FF = true;
+    field_1C4 = -field_1BC;
+    hud::HudObject* bar = bars[field_1D4];
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+    // NOTE: the console passes an unset register as ShowText's flag.
+    bar->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+    hud::PlayHudClip(bar->animController, kHideClips[field_1D4], 1.0f, true);
+}
+
+// @func 0x00060238 ParadoxAI::EnterState
+void ParadoxAI::EnterState()
+{
+    AIController::EnterState();
+    Entity* player = PlayerCharacter();
+    EntityComponent* playerComp = player ? player->GetCharacterComponent() : nullptr;
+    // Paradox's clip (remembered when it plays) and the same clip on the player.
+    auto playBoth = [&](uint32_t clip, uint32_t playerClip) {
+        if (CharacterPlayClip(characterComp, clip))
+            currentClip = clip;
+        CharacterPlayClip(playerComp, playerClip);
+    };
+    switch (state) {
+    case 0:
+    case 1:
+    case 2: {
+        static const uint32_t kIdleClips[3] = {0x002237D4u, 0x0022EC2Eu, 0x040EE6F4u};
+        if (CharacterPlayClip(characterComp, kIdleClips[state]))
+            currentClip = kIdleClips[state];
+        break;
+    }
+    case 4:
+        BeginPhaseSequence();
+        PlayCamera(phase == 1 ? 0x1465EC4Du : phase == 2 ? 0x1465EC4Eu : 0x1465EC4Fu, 0.5f);
+        CharacterPlayClip(playerComp, 0xD867A40Au);
+        if (CharacterPlayClip(characterComp, 0xB461C8E5u))
+            currentClip = 0xB461C8E5u;
+        break;
+    case 5:
+        HideCurrentBar();
+        field_1FD = true;
+        playBoth(0xB461C8E5u, 0xB461C8E5u);
+        break;
+    case 6:
+        playBoth(0xB461C8E5u, 0xB461C8E5u);
+        break;
+    case 7:
+        CharacterPlayClip(playerComp, 0xD786425Cu);
+        if (CharacterPlayClip(characterComp, 0xD786425Cu))
+            currentClip = 0xD786425Cu;
+        HideCurrentBar();
+        break;
+    case 8:
+        fightCamera->PlayClipByHash(1.0f, 0.25f, 0.0f, 0x80F6B974u, 0, false);
+        gameplay::SetSequenceEnabled(PhaseSequence(phase), false, true);
+        entity->SetAnimPaused(0, true);
+        if (player)
+            player->SetAnimPaused(0, true);
+        StartOneShotScript(0xB48D49E4u);
+        StartOneShotScript(field_1E8);
+        break;
+    case 9:
+        CharacterPlayClip(playerComp, 0xF0C73C6Au);
+        if (CharacterPlayClip(characterComp, 0xF0C73C6Au))
+            currentClip = 0xF0C73C6Au;
+        HideCurrentBar();
+        break;
+    case 10:
+        if (player)
+            player->SetScriptState(0xBC1BA9E7u);
+        playBoth(0xF0C73C6Au, 0x8E8C15DCu);
+        HideCurrentBar();
+        break;
+    case 11:
+        playBoth(0x2E815FE0u, 0x2E815FE0u);
+        break;
+    case 13:
+        if (player)
+            player->SetCullDistance(0.01f, true);
+        entity->SetCullDistance(0.01f, true);
+        FreezeCamera();
+        if (g_game->requestedMainState == 1 && g_game->GetState(1) != 5)
+            g_game->ChangeState(1, 5);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x00061178 ParadoxAI::UpdateState
+void ParadoxAI::UpdateState(float dt)
+{
+    const float elapsed = stateTime + dt;
+    Entity* player = PlayerCharacter();
+    float distance = 1e30f;   // NOTE: the console assumes a player
+    if (player) {
+        const ape::Vec3& a = player->Position();
+        const ape::Vec3& b = Position();
+        distance = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    }
+
+    switch (state) {
+    case 7:
+    case 10:
+        if (elapsed > field_1CC) {
+            if (field_1FF) {
+                field_1FF = false;
+                bars[field_1D4]->Show(true, true, false);
+            }
+            SetState(6);
+        }
+        break;
+    case 9:
+        if (elapsed > field_1CC) {
+            field_1FE = true;
+            const uint32_t sequence = PhaseSequence(phase);
+            gameplay::StopSequenceByName(sequence);
+            g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+            SetState(6);
+        }
+        break;
+    case 4: {
+        // The clash clip on the fight camera has played out.
+        const anim::AnimController* controller =
+            static_cast<const anim::AnimController*>(fightCamera->animController);
+        const anim::AnimLayer* layer = controller ? controller->FindLayer(0) : nullptr;
+        if (!layer || layer->IsDone(true)) {
+            const uint32_t sequence = PhaseSequence(phase);
+            gameplay::StopSequenceByName(sequence);
+            g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+            SetState(6);
+        }
+        break;
+    }
+    case 0:
+        if (phase == 3)
+            break;
+        if (phaseObjectCount < 1 || traversalStep >= phaseObjectCount - 1) {
+            if (distance < 4.5f && player && entity::EntityGetState(player, 0) == 3)
+                SetState(4);
+        } else if (distance < g_paradoxTraversalDist) {
+            // NOTE: the console takes the state from a five-entry table per
+            // phase; later steps read past it.
+            const uint32_t first = phase == 1 ? 0x45E667DCu : 0x3A2FD8FBu;
+            arena->SetScriptState(first + static_cast<uint32_t>(traversalStep));
+            ++traversalStep;
+            SetState(1);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x000616C4 ParadoxAI::ExitState
+void ParadoxAI::ExitState()
+{
+    switch (state) {
+    case 7:
+    case 10:
+        settled = 1;
+        if (field_1FF) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+        }
+        break;
+    case 8:
+        gameplay::StopSequenceByName(PhaseSequence(phase));
+        break;
+    case 6:
+        field_1C0 = 0;
+        break;
+    default:
+        break;
+    }
 }
 
 // @func 0x0005E6A4 ParadoxAI::FinishPhaseSequence

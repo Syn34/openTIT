@@ -30,8 +30,7 @@ struct EntityRefListBase {
 };
 
 // NOTE: owner class unknown (code at 0x000B4524/0x000B566C, between the
-// loading screen tuning and the mine laser tutorial). Its slot 3
-// (0x000B4414) is not ported.
+// loading screen tuning and the mine laser tutorial).
 struct EntityRefList : EntityRefListBase {
     // The console class is polymorphic (vtable 0x00B11DE0); the destructor
     // releases the entry storage.
@@ -45,6 +44,9 @@ struct EntityRefList : EntityRefListBase {
     // Removes entities that are no longer alive and the
     // entity named `name` (null entries stay); updates nonEmpty.
     void Purge(uint32_t name) override;
+    // Slot 3: every living entry is switched to state 0x879D1B7A (slot 32,
+    // with its children) and released; the list ends up empty.
+    void MarkEmpty() override;
     void Reset();
 };
 

@@ -916,6 +916,19 @@ void PlayerProgress::AddPendingCount(uint8_t& pending)
     pending = 0;
 }
 
+// @func 0x000ADDE8 ClearPendingCount
+void ClearPendingCount(uint8_t& pending)
+{
+    pending = 0;
+}
+
+// @func 0x000ADDF4 ClearNotifyPair
+void ClearNotifyPair(uint8_t pair[2])
+{
+    pair[0] = 0;
+    pair[1] = 0;
+}
+
 // @func 0x000AE418 PlayerProgress::GetNotifyPair
 void PlayerProgress::GetNotifyPair(uint8_t out[2]) const
 {

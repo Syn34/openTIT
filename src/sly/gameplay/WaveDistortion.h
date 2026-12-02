@@ -2,13 +2,15 @@
 //
 // Up to 16 ripples can run at once (table 0x010AA394, 0x28 bytes each). A
 // ripple is centred on an entity, eases in, holds for its duration and eases
-// out; the water/ripple renderer (0x004286D8..0x0042AD9C, not ported) reads
-// the table every frame.
+// out; the distortion grid (WaveDistortionGrid.cpp) reads the table every
+// frame.
 #pragma once
 
 #include "agl/AglTypes.h"
 
 #include <cstdint>
+
+namespace agl { class AglRenderTarget; class AglTexture; }
 
 namespace sly {
 
@@ -39,6 +41,16 @@ WaveDistortion* WaveDistortions();
 // Starts a ripple in the first free slot (ignored when all 16 are busy).
 // Negative times are clamped to zero.
 void AddWaveDistortion(const WaveDistortionDesc& desc);
+
+// The distortion grid (WaveDistortionGrid.cpp): set up at level start from
+// the level parameters, released at level unload, updated and recorded for
+// the main view each frame (`texture` null: a copy of the frame; with
+// `onlyWhenActive` nothing is drawn without a running ripple), and run by
+// the renderer.
+void RippleGridLevelInit();
+void RippleGridRelease();
+void RippleGridUpdate(agl::AglRenderTarget* view, agl::AglTexture* texture, bool onlyWhenActive);
+void RippleGridExecute();
 
 // GPU buffers of the ripple renderer (0x010AA1B8, three plus one).
 // NOTE: their exact use is in the unported renderer.

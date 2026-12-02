@@ -9,6 +9,7 @@
 // 6 reload, 7 travel, 8 speaker dialog, 9 summary, 10 job failed,
 // 11 job finished, 12 modal box (movie pages).
 #include "sly/game/SlyGameStates.h"
+#include "sly/gameplay/WaveDistortion.h"
 
 #include "agl/AglDisplay.h"
 #include "ape/anim/ApeAnimScript.h"
@@ -275,7 +276,7 @@ void ClearSwitchScreenLabels(hud::HudScreen* screen)
 void CommitProfileCounters(SlyGame& game)
 {
     const uint8_t profile = game.players[0].index & 7;
-    game.pendingCounts[profile] = 0;
+    game::ClearPendingCount(game.pendingCounts[profile]);
     // NOTE: the console keeps the pair at +0x1029 + 2 * profile, inside the
     // pending counter bytes.
     game.progress.SetNotifyPair(&game.pendingCounts[(1 + 2 * profile) & 6]);
@@ -1131,9 +1132,8 @@ bool UpdateJobFailed(SlyGame& game)
     PostToListeners(nullptr, kListen_Game, kGameMsg_JobFailed, 0);
     if (auto* prompt = static_cast<hud::HudPrompt*>(hud::FindType40(kFailPrompt))) {
         prompt->Show((failText && failText[0]) ? failText : "ADD GOAL FAIL MESSAGE");
-        // NOTE: the console passes 1 to the minigame's slot 10.
         if (game.minigame)
-            game.minigame->Slot10();
+            game.minigame->Slot10(true);
     }
     return false;
 }
@@ -1705,7 +1705,7 @@ void SlyGame::LeaveMainState(int oldState)
     for (AppPlayer& player : GetAppRuntime().players)
         player.SetMenuHold(false);
     SetDarkScreen(0.0f, 1.0f, 1.0f, false);
-    ResetWaterGrid();
+    gameplay::RippleGridRelease();
     OpenMenu(0, 0);
     // NOTE: the console ends with an empty audio hook (0x0044D9DC).
 }

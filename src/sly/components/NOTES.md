@@ -162,8 +162,22 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
 * Radar component (type 0x18, ctor 0x0025AAE0, methods 0x00299F74-0x0029FA28; RadarComponent.h) is
   the waypoint / objective radar. Ported: construction, Update (radar button through a hook), scripted markers (16 GoalMarker records,
   AddMarker/RemoveMarker), marker collection, path pruning, activation script, PostUpdate, HUD
-  counters, follow element. TODO: guide flight 0x0029A598/0x0029B5F0, path
-  building/drawing 0x0029D2A8/0x0029D8B0/0x0029DFC0, job trigger markers 0x0029E958.
-  The old targeting hooks (TargetingAddMarker, JobOwner*Target, MK*TargetMarker) still need the
-  job class / marker values before they can call it.
+  counters, follow element, guide flight, job trigger / safehouse markers, path construction and
+  building (pieces, guide marker entities spawned through PlacementB193A8 with a GUI name tag),
+  head spreading and the path update loop. TODO: the per-path routing 0x0029C240 (nav agents,
+  piece placement; until then no path has a head piece).
+* The targeting hooks now call the radar: script gadget (SetMarker, GadgetTarget, durations),
+  goals (JobOwner*Target through JobOwnerCharacter, still a stub), mega knight markers, game state
+  targeting hooks, ReturnTreasure. `GoalMarker` gained `color` (union with field_00), `spline`
+  (+0x04) and `point` (+0x20).
 * Wheelchair constructor 0x00254CA0 ends in a keyframed Havok sphere body (bad instruction data).
+
+## agent3, ninth pass
+* Marker flag bits (GoalMarker::flags78) used by the radar: 21/22 path options, 23 pieces, 24-27
+  copied to the path, 28 guide, 29 safehouse, 30 job trigger, 31 default (pieces wanted).
+* `LevelParams::kFlag_FreeRoam` (bit 27 of +0x15C4, attribute 0xF7D706D9): the radar marks the
+  safehouse and `CostumeChoiceFree` is true. Name inferred.
+* The marker colour lookup 0x004883C0 (one tuning colour per character name, "Safehouse") is the
+  `NamedHudColor` hook (returns the fallback).
+* JumpRope component (type 0x21): ctor 0x00256684, dtor 0x002AF3AC, reset 0x002AF294, update
+  0x002AF610 (bad instruction data), message handler 0x002B05D8; not ported.
