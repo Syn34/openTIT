@@ -3,11 +3,13 @@
 #include "sly/entity/MiscEntities.h"
 
 #include "sly/entity/Character.h"
+#include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/objects/EntityPlacements.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/tuning/RemoteItemTuning.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -184,6 +186,87 @@ RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDes
         }
     }
     RigidBodyAddToWorld(rigidBody, ~0u);
+}
+
+namespace {
+constexpr uint32_t kType_Blast = 0x03C599D8u;
+constexpr uint32_t kType_Environment = 0x811B1D5Eu;
+constexpr uint32_t kType_Projectile = 0xA77EB5E9u;   // "projectile"
+constexpr uint32_t kReaction_04E8CCF7 = 0x04E8CCF7u;
+constexpr uint32_t kTypeBit_28 = 28;
+constexpr int kState_Knocked = 4;   // NOTE: layer 0 state set by the special knock; name assumed
+
+bool BodyMovable(void* body)
+{
+    if (!body)
+        return false;
+    const uint8_t motion = RigidBodyMotionType(body);
+    return motion != 5 && motion != 4;   // neither fixed nor keyframed
+}
+
+ape::Vec3 Scaled(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+
+// The hit is fatal when the damage left no health.
+void MarkFatal(EntityHitRecord& hit, bool alive)
+{
+    hit.flags = alive ? uint16_t(hit.flags & ~EntityHitRecord::kHit_Fatal)
+                      : uint16_t(hit.flags | EntityHitRecord::kHit_Fatal);
+}
+} // namespace
+
+// @func 0x002084C0 RigidEntityB19198::OnHitCategory2
+void RigidEntityB19198::OnHitCategory2(EntityHitRecord& hit)
+{
+    if (!ReceiveHit(hit))
+        return;
+    const auto& blast = hit.data.blast;
+    float falloff = 1.0f;
+    if (blast.innerRadius < blast.outerRadius && blast.innerRadius < blast.distance)
+        falloff = (blast.outerRadius - blast.distance) / (blast.outerRadius - blast.innerRadius);
+    const float push = blast.force * g_bRemoteDamageBlastImp * falloff;
+    if (BodyMovable(rigidBody) && !(groupBits & kRemote_NoPush) && push != 0.0f)
+        RigidBodyApplyImpulse(rigidBody, Scaled(blast.pushDirection, push));
+    const float amount = blast.damage * falloff * g_bRemoteDamageBlastDmg;
+    if (amount > 0.0f)
+        Damage(amount, hit.source, kType_Blast);
+    hit.flags |= EntityHitRecord::kHit_Fatal;
+}
+
+// @func 0x00208730 RigidEntityB19198::OnHitCategory3
+void RigidEntityB19198::OnHitCategory3(EntityHitRecord& hit)
+{
+    if (!ReceiveHit(hit))
+        return;
+    const bool specialSource = hit.source && hit.source->HasTypeBit(kTypeBit_28);
+    if (specialSource && hit.reaction == kReaction_04E8CCF7) {
+        SetState(0, kState_Knocked);
+        return;
+    }
+    const float push = hit.data.knock.knockback * g_bRemoteDamageEnvImp;
+    if (rigidBody && BodyMovable(rigidBody) && push != 0.0f)
+        RigidBodyApplyImpulse(rigidBody, Scaled(hit.vec10, push));
+    // Entities of type bit 28 hurt at full strength.
+    const float scale = specialSource ? 1.0f : float(g_bRemoteDamageEnvDmg);
+    const float amount = hit.data.knock.amount * scale;
+    if (amount > 0.0f)
+        MarkFatal(hit, Damage(amount, hit.source, kType_Environment));
+}
+
+// @func 0x002089B0 RigidEntityB19198::OnHitCategory4
+void RigidEntityB19198::OnHitCategory4(EntityHitRecord& hit)
+{
+    if (!ReceiveHit(hit))
+        return;
+    const float amount = hit.data.projectile.damage * g_bRemoteDamageProjDmg;
+    if (amount > 0.0f)
+        MarkFatal(hit, Damage(amount, hit.source, kType_Projectile));
+}
+
+// @func 0x00206FF0 RigidEntityB19198::SetBodyAngularVelocity
+void RigidEntityB19198::SetBodyAngularVelocity(const ape::Vec3& velocity)
+{
+    if (RigidBodyInWorld(rigidBody) && BodyMovable(rigidBody))
+        RigidBodySetAngularVelocity(rigidBody, velocity);
 }
 
 // @func 0x00203BE4 CreateBentleyRemoteDef

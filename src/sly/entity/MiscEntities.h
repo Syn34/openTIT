@@ -72,6 +72,7 @@ public:
     // placement's three flags).
     enum RemoteFlags : uint32_t {
         kRemote_GroupMask = 0x00FFFFFFu,
+        kRemote_NoPush    = 1u << 28,   // blasts do not push the body. NOTE: name from its use
         kRemote_Flag29    = 1u << 29,   // the script's "SEEKER" variable. NOTE: meaning from the name
         kRemote_Flag30    = 1u << 30,
         kRemote_Flag31    = 1u << 31,
@@ -106,6 +107,15 @@ public:
     // Slot 76: interaction kinds 0 (not with an entity without team bits)
     // and 4 only, then the base checks.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
+    // Slots 85-87: blasts, environment knocks and projectiles, scaled by
+    // the "Entity.BRemote.Damage.*" tuning; a knock of reaction 0x04E8CCF7
+    // from an entity of type bit 28 puts layer 0 in state 4 instead.
+    void OnHitCategory2(EntityHitRecord& hit) override;
+    void OnHitCategory3(EntityHitRecord& hit) override;
+    void OnHitCategory4(EntityHitRecord& hit) override;
+    // Sets the body's angular velocity (bodies in the world that are neither
+    // fixed nor keyframed) (0x00206FF0).
+    void SetBodyAngularVelocity(const ape::Vec3& velocity);
     // Slot 88: damage only while there is health left; true while some is.
     bool Damage(float amount, Entity* source, uint32_t type) override;
     // Slot 95: empty. NOTE: no caller known.
