@@ -12,7 +12,7 @@
 #include <cstdint>
 
 namespace ape { class ApeAnimScriptInstance; }
-namespace ape::world { class ApeObj; }
+namespace ape::world { class ApeObj; class ApeSplineInstance; }
 
 namespace sly {
 
@@ -70,6 +70,10 @@ void RandomPair(float aMin, float aMax, float& a, float bMin, float bMax, float&
 // Integer in [0, count) from the generator's seed, advancing it by a
 // double step.
 int RandomIndex(int count);
+// `steps` steps of the generator (1: a single step, 2: a double step...):
+// out[0] is the generator's pending value, out[1..steps-1] the values of
+// the intermediate steps, each 0..65535.
+void RandomSteps(int steps, uint16_t* out);
 
 } // namespace penguin
 
@@ -140,10 +144,70 @@ public:
     ape::Vec3 position{};                   // +0xB0
 };
 
-// Penguin of the punch game (vtable 0x00B20990, 0xE0 bytes).
+// Penguin of the punch game (vtable 0x00B20990, 0xE0 bytes): walks along
+// the approach spline, is tossed up in an arc towards the player's punch
+// point and, punched at the right height, flies off along one or a blend
+// of four paths; missed, it lands on the point and costs a life.
 class PenguinPunchRecord : public MinigameActorRecord {
 public:
+    enum State : int32_t {
+        kState_Spawned  = 0,
+        kState_Waiting  = 1,    // on the approach spline, frozen while no new penguins come
+        kState_Walking  = 2,
+        kState_Tossed   = 3,    // the walk ended: the toss is set up
+        kState_TossLow  = 6,    // NOTE: other toss set-ups (lower, slower); setters not identified
+        kState_TossSlow = 9,
+        kState_InAir    = 10,
+        kState_Punched  = 11,
+        kState_Flying   = 12,
+        kState_Gone     = 13,   // flew away
+        kState_Landed   = 14,   // was not punched
+    };
+    // Definition of the punch penguins.
+    static constexpr uint32_t kDef = 0x802B5FF9u;
+
     ~PenguinPunchRecord() override;
+    // 0x00405560: takes the game's configuration, spawns the penguin of
+    // definition `def` at the start of the spline `spline` and finds the
+    // punch point.
+    void Init(const struct PenguinPunchConfig& config, class PenguinPunchMinigame* owner, uint32_t def,
+              uint32_t spline);
+    // 0x00407130: one frame of the state machine.
+    void Update(float dt);
+    // 0x00407520: a punch now hits the penguin when it will be at punch
+    // height 0.2 s from now.
+    bool TryPunch();
+
+    void Walk(float dt);          // 0x00406E60
+    void FlyTowardsPoint(float dt);   // 0x00406A40 (missed)
+    void FlyPunched(float dt);    // 0x00405FB8 (until the punch lands)
+    void FlyAway(float dt);       // 0x00405C18
+    // Starts the toss towards the point.
+    void Toss(float time, float height, uint32_t clip);
+    // Height of the toss at fraction `t` of its time.
+    float TossHeight(float t) const;
+    // Position of the toss at fraction `t` (the entity keeps its rotation).
+    void PlaceOnToss(float t);
+
+    ape::world::ApeSplineInstance* approach = nullptr;   // +0x08
+    ape::world::ApeSplineInstance* paths[4] = {};        // +0x0C flight paths after the punch
+    ape::world::ApeObj* point = nullptr;    // +0x1C where the toss lands (the punch point)
+    uint32_t configCopy[13] = {};           // +0x20 the game's configuration words
+    class PenguinPunchMinigame* game = nullptr;   // +0x54
+    ape::Vec3 tossStart{};                  // +0x60
+    int32_t state = kState_Spawned;         // +0x70
+    float timer = 0.0f;                     // +0x74
+    float punchTime = 0.0f;                 // +0x78 when the punch lands (timer value)
+    float duration = 0.0f;                  // +0x7C
+    float tossHeight = 0.0f;                // +0x80
+    float spinX = 0.0f;                     // +0x84 tumble angles and rates of the flight
+    float spinXRate = 0.0f;                 // +0x88
+    float spinY = 0.0f;                     // +0x8C
+    float spinYRate = 0.0f;                 // +0x90
+    ape::Vec4 orientation{0.0f, 0.0f, 0.0f, 1.0f};   // +0xA0 quaternion at the punch
+    ape::Vec3 velocity{};                   // +0xB0 NOTE: set at the punch, not read afterwards
+    ape::Vec3 position{};                   // +0xC0
+    float pathWeights[4] = {};              // +0xD0
 };
 
 // Penguin of the slingshot game (vtable 0x00B20A38, 0x180 bytes).
@@ -180,10 +244,44 @@ public:
     void* listB = nullptr;   // +0xA0 ApeTArray storage
 };
 
-// Target of the whack-a-penguin game (vtable 0x00B20B88, 0xB0 bytes).
+// Target of the whack-a-penguin game (vtable 0x00B20B88, 0xB0 bytes): a
+// penguin (or a hazard that must not be hit) rises from one of the four
+// holes, stays up for a while and sinks back; whacked, it ducks away.
 class WhackPenguinRecord : public MinigameActorRecord {
 public:
+    enum State : int32_t {
+        kState_Spawned = 0,
+        kState_Rising  = 1,
+        kState_Up      = 2,
+        kState_Sinking = 3,
+        kState_Whacked = 4,
+        kState_Gone    = 5,     // whacked and down
+        kState_Escaped = 6,     // sank back unhit
+    };
+    // Definitions of the penguins and the hazards.
+    static constexpr uint32_t kDefPenguin = 0x802B5FF9u;
+    static constexpr uint32_t kDefHazard = 0x5C16D7C0u;
+
     ~WhackPenguinRecord() override;
+    // 0x0041A414: takes the game's configuration, spawns `def` on the point
+    // `holePoint`.
+    void Init(const struct WhackPenguinConfig& config, class WhackPenguinMinigame* owner, uint32_t def,
+              uint32_t holePoint);
+    // 0x0041AD08: one frame (hazards run at double speed).
+    void Update(float dt);
+    // 0x0041AB20: rising until the rise clip ends.
+    void Rise(float dt);
+    // 0x0041B200: a whack at hole `index`; true when it hit this target.
+    bool Whack(int32_t index);
+
+    uint32_t configCopy[17] = {};           // +0x08 the game's configuration words
+    class WhackPenguinMinigame* game = nullptr;   // +0x4C
+    int32_t state = kState_Spawned;         // +0x50
+    float timer = 0.0f;                     // +0x54
+    float duration = 0.0f;                  // +0x58
+    ape::Matrix34 transform{};              // +0x60 the hole point (identity until placed)
+    int32_t hole = -1;                      // +0xA0
+    bool hazard = false;                    // +0xA4
 };
 
 } // namespace gameplay

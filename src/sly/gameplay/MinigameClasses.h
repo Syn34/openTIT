@@ -347,16 +347,16 @@ public:
 // Configuration of the punch game (goal configuration words 0-12).
 struct PenguinPunchConfig {
     uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
-    uint32_t penguinPoint = 0;         // +0x04 XML 0xAE38532C (the penguins' point)
-    uint32_t field_08 = 0;             // +0x08 XML 0xBB68E539
+    uint32_t penguinPoint = 0;         // +0x04 XML 0xAE38532C (the point the penguins are tossed to)
+    uint32_t approachSpline = 0;       // +0x08 XML 0xBB68E539 (the spline the penguins walk along)
     uint32_t cameraName = 0;           // +0x0C
     float cameraFov = 0.0f;            // +0x10 (-1: the camera's own)
     float cameraBlend = 0.0f;          // +0x14
-    float field_18 = 0.0f;             // +0x18 XML 0x33BEF09B
-    float field_1C = 0.0f;             // +0x1C XML 0xFEC0361E
-    int32_t field_20 = 0;              // +0x20 XML 0x543CAC2D
-    int32_t field_24 = 0;              // +0x24 XML 0xF2813FD9
-    int32_t field_28 = 0;              // +0x28 XML 0x89EBE64D
+    float field_18 = 0.0f;             // +0x18 XML 0x33BEF09B NOTE: not read by the game
+    float approachTime = 5.0f;         // +0x1C XML 0xFEC0361E seconds of the walk
+    int32_t penguinCount = 0;          // +0x20 XML 0x543CAC2D penguins on the field at most
+    int32_t field_24 = 0;              // +0x24 XML 0xF2813FD9 NOTE: not read by the game
+    int32_t punchesNeeded = 0;         // +0x28 XML 0x89EBE64D
     int32_t lives = 3;                 // +0x2C XML 0x1B6E6190
     uint32_t scriptName = 0;           // +0x30 director script
 };
@@ -381,6 +381,23 @@ public:
     void Slot24() override;   // 0x0040AA70
     // Callback list entry removed by slot 24 (0x0040AB94, empty).
     static void FrameCallback(void* owner, void* context);
+    void Slot28(float dt) override;   // 0x00409EF0
+    bool HandleGameMessage(const Message& message) override;   // 0x00409238
+
+    // Points the game camera mode at the configured camera (0x004088A8).
+    void RefreshCamera();
+    // A new penguin on the approach spline, `fraction` of the walk done
+    // already (0x004089F0).
+    PenguinPunchRecord* SpawnPenguin(float fraction);
+    // Moves the penguins and retires the finished ones; with `spawnNew`
+    // a new penguin comes every two seconds while fewer than the
+    // configured count were sent (0x00408B70).
+    void UpdatePenguins(float dt, bool spawnNew);
+    // The punch button (0x00408D78).
+    void UpdatePunchInput();
+    // Moves the stand-in to the configured start point.
+    void PlaceStandIn();
+
     PenguinPunchConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
     bool goalFailed = false;           // +0x5C bit 31
     bool countdownDone = false;        // +0x5D
@@ -388,16 +405,19 @@ public:
     ape::ApeTArray<PenguinPunchRecord*> penguins;   // +0x64
     ape::Matrix34 standInStart{};      // +0x80
     ape::ApeGuiFile* gui = nullptr;    // +0xC0 "GettingStronger" HUD
-    uint32_t field_C4 = 0;             // +0xC4
-    uint32_t field_C8 = 0;             // +0xC8
-    float field_D0 = 2.0f;             // +0xD0
-    uint32_t field_D4 = 0;             // +0xD4
-    uint32_t field_D8 = 0;             // +0xD8
+    int32_t hits = 0;                  // +0xC4 penguins that landed
+    int32_t sent = 0;                  // +0xC8 penguins sent
+    int32_t punched = 0;               // +0xCC
+    float spawnInterval = 2.0f;        // +0xD0
+    float spawnTimer = 0.0f;           // +0xD4
+    hud::HudObject* startText = nullptr;   // +0xD8 the "start" text element
     entity::Entity* standIn = nullptr; // +0xDC the player, or the montage's copy of it
-    uint8_t flags[4] = {};             // +0xE4 [3]: progress milestone (cleared by slot 23)
-    bool field_E8 = false;             // +0xE8
+    // +0xE4: [0] finished, [1] won, [2] lost, [3] a third / two thirds of
+    // the punches landed (cleared by slot 23).
+    uint8_t flags[4] = {};
+    bool introDone = false;            // +0xE8
     hud::HudObject* lifePopup = nullptr;   // +0xEC
-    bool field_F0 = false;             // +0xF0
+    bool demoStarted = false;          // +0xF0 a penguin walks during the intro cutscene
     bool placePending = false;         // +0xF1 the stand-in still has to be placed
 };
 
@@ -497,12 +517,18 @@ public:
 // 0-16; names from the goal's attribute table where known).
 struct WhackPenguinConfig {
     uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
-    uint32_t words1to5[5] = {};        // +0x04 XML 0x60DE0653, 0x987C585E, 0x9AE17203, 0x7D754C8B, 0x12380FB5
+    // +0x04 XML 0x60DE0653, 0x987C585E, 0x9AE17203, 0x7D754C8B: the four
+    // holes' points; +0x14 XML 0x12380FB5: 1 keeps the targets from coming
+    // (NOTE: meaning inferred).
+    uint32_t words1to5[5] = {};
     uint32_t cameraName = 0;           // +0x18
     float cameraFov = 0.0f;            // +0x1C (-1: the camera's own)
     float cameraBlend = 0.0f;          // +0x20
-    float floats9to12[4] = {};         // +0x24
-    int32_t ints13to14[2] = {};        // +0x34
+    // +0x24 rise time, +0x28 time up, +0x2C sink time of the targets;
+    // +0x30 NOTE: not read by the game.
+    float floats9to12[4] = {};
+    // +0x34 penguins sent in total, +0x38 whacks that win the game.
+    int32_t ints13to14[2] = {};
     int32_t lives = 3;                 // +0x3C XML 0x1B6E6190
     uint32_t scriptName = 0;           // +0x40 director script (not read from the XML)
 };
@@ -529,28 +555,46 @@ public:
     void Slot23() override;   // 0x0041EF90
     void Slot24() override;   // 0x0041F0C0
     static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty
+    void Slot28(float dt) override;   // 0x0041E6A8
+    bool HandleGameMessage(const Message& message) override;   // 0x0041DEC0
+
+    // Points the game camera mode at the configured camera (0x0041D000).
+    void RefreshCamera();
+    // Sends a wave of targets into random free holes when none is up, else
+    // moves the targets and retires the finished ones (0x0041D83C).
+    void UpdatePenguins(float dt);
+    // The four whack buttons, one per hole (0x0041D158).
+    void UpdateWhackInput(float dt);
+    // The game is lost / won (0x0041A958 / 0x0041DCBC).
+    void Lose();
+    void Win();
+    // The stand-in plays its idle clip again once a whack clip ended.
+    void ReturnToIdle();
+    // Moves the stand-in to the configured start point.
+    void PlaceStandIn();
+
     WhackPenguinConfig config;         // +0x58 (the console keeps a pointer to the goal's words)
     SpawnGroup* targets = nullptr;     // +0x5C spawn group of the penguins to whack
     bool goalFailed = false;           // +0x60 bit 31
     bool countdownDone = false;        // +0x61
     float countdown = 0.0f;            // +0x64
     ape::ApeTArray<WhackPenguinRecord*> penguins;   // +0x68
-    // +0x80..+0x1BC: five transforms (identity at start); the first four
-    // are the points named by configuration words 1-4. NOTE: the fifth is
-    // not set by the ported code.
-    ape::Matrix34 transforms[5];
+    ape::Matrix34 standInStart;        // +0x80 the player's start point (identity at start)
+    ape::Matrix34 holeTransforms[4];   // +0xC0 the points of configuration words 1-4
     ape::ApeGuiFile* gui = nullptr;    // +0x1C0 "GettingStronger" HUD
-    uint32_t field_1C4 = 0;            // +0x1C4
-    uint32_t field_1C8 = 0;            // +0x1C8
-    uint32_t field_1CC = 0;            // +0x1CC
-    uint32_t field_1D0 = 0;            // +0x1D0
+    int32_t misses = 0;                // +0x1C4 penguins that sank back unhit
+    int32_t sent = 0;                  // +0x1C8 penguins sent
+    int32_t whacked = 0;               // +0x1CC
+    hud::HudObject* startText = nullptr;   // +0x1D0 the "start" text element
     entity::Entity* standIn = nullptr; // +0x1D4
-    bool field_1D8 = false;            // +0x1D8
-    int32_t field_1DC = -1;            // +0x1DC
-    uint8_t flags[4] = {};             // +0x1E0 [3]: cleared by slot 23
-    bool field_1E4 = false;            // +0x1E4
-    uint32_t field_1E8 = 0;            // +0x1E8
-    bool field_1EC = false;            // +0x1EC
+    bool idle = false;                 // +0x1D8 the stand-in is in its idle clip
+    int32_t field_1DC = -1;            // +0x1DC NOTE: reset to -1 with `idle`; never read
+    // +0x1E0: [0] finished, [1] won, [2] lost, [3] a third / two thirds of
+    // the whacks landed (cleared by slot 23).
+    uint8_t flags[4] = {};
+    bool cooldown = false;             // +0x1E4 a hazard was hit: no whacks for a moment
+    float cooldownTimer = 0.0f;        // +0x1E8
+    bool introDone = false;            // +0x1EC
     hud::HudObject* lifePopup = nullptr;   // +0x1F0
     bool placePending = false;         // +0x1F4
 };
