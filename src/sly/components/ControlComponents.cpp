@@ -6,6 +6,8 @@
 #include "sly/game/SlyGame.h"
 #include "agl/AglRenderTarget.h"
 
+#include "ape/math/ApeMath.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -139,10 +141,90 @@ ControlVehicleComponent::~ControlVehicleComponent() = default;
 // @func 0x00763BAC ControlRadarComponent::~ControlRadarComponent (deleting)
 ControlRadarComponent::~ControlRadarComponent() = default;
 
+namespace {
+
+// The ground-plane direction of a stick seen from the main view's camera
+// (normalised once the stick is out of its rest position).
+ape::Vec3 StickToGround(float x, float y, float magnitude)
+{
+    constexpr float kMinMagnitude = 1e-05f;
+    ape::Vec3 move{};
+    agl::AglRenderTarget* view = g_game ? g_game->mainView : nullptr;
+    if (!view)
+        return move;
+    const ape::Matrix34& camera = view->camera;
+    move = {x * camera.xAxis.x + y * camera.zAxis.x, 0.0f, x * camera.xAxis.z + y * camera.zAxis.z, 0.0f};
+    if (magnitude >= kMinMagnitude) {
+        const float length = std::sqrt(move.x * move.x + move.z * move.z);
+        if (length > 0.0f)
+            move = {move.x / length, 0.0f, move.z / length, 0.0f};
+    }
+    return move;
+}
+
+// The two-bit action states of a binding table from the pad's buttons:
+// held while the button is, "went down" when it changed this frame too.
+template <size_t N>
+void ReadActions(const ActionBinding (&table)[N], const AppPlayer& player, uint32_t disabled,
+                 ControlComponent::Input& input)
+{
+    const uint32_t held = player.inputFlags;
+    const uint32_t changed = player.inputMask;
+    for (size_t i = 0; i < N; ++i) {
+        const uint32_t button = table[i].button;
+        const bool allowed = (disabled & (1u << i)) == 0;
+        const bool down = allowed && (button & held) != 0;
+        const bool wentDown = down && (button & changed) != 0;
+        uint32_t& word = input.actions[i >> 4];
+        const int shift = int(i & 15) * 2;
+        const uint32_t state = (down ? 1u : 0u) | (wentDown ? 2u : 0u);
+        word = (word & ~(3u << shift)) | (state << shift);
+    }
+}
+
+// The vehicle and radar controllers' update: the left stick mapped from
+// the square onto the circle, its ground direction and the table's actions.
+template <size_t N>
+void UpdatePadController(ControlComponent& control, uint32_t pad, const ActionBinding (&table)[N])
+{
+    control.ResetState();
+    if (!g_game || g_game->timeSource || !control.enabled || pad >= uint32_t(kLocalPlayerCount))
+        return;
+    const AppPlayer& player = GetAppRuntime().players[pad];
+    float x = player.GetAnalog(0);
+    float y = player.GetAnalog(1);
+    const float angle = std::atan2(y, x);
+    const float c = std::fabs(ape::FastCos(angle));
+    const float s = std::fabs(ape::FastSin(angle));
+    const float scale = s < c ? c : s;
+    x *= scale;
+    y *= scale;
+    ControlComponent::Input& input = control.input;
+    input.stick = {x, 0.0f, y, 0.0f};
+    input.magnitude = std::min(std::sqrt(x * x + y * y), 1.0f);
+    input.move = StickToGround(x, y, input.magnitude);
+    ReadActions(table, player, 0, input);
+}
+
+} // namespace
+
+// @func 0x0027E508 ControlVehicleComponent::Update
+void ControlVehicleComponent::Update(float dt)
+{
+    (void)dt;
+    UpdatePadController(*this, pad, kVehicleActions);
+}
+
+// @func 0x0027FCB8 ControlRadarComponent::Update
+void ControlRadarComponent::Update(float dt)
+{
+    (void)dt;
+    UpdatePadController(*this, pad, kRadarActions);
+}
+
 // @func 0x0027C478 ControlPlayerComponent::Update
 void ControlPlayerComponent::Update(float dt)
 {
-    constexpr float kMinMagnitude = 1e-05f;
     input = Input();
     if (!g_game || g_game->timeSource || !enabled)
         return;
@@ -156,35 +238,15 @@ void ControlPlayerComponent::Update(float dt)
     const float y = player.GetAnalog(1);
     input.stick = {x, 0.0f, y, 0.0f};
     input.magnitude = std::min(std::sqrt(x * x + y * y), 1.0f);
-    if (agl::AglRenderTarget* view = g_game->mainView) {
-        const ape::Matrix34& camera = view->camera;
-        input.move = {x * camera.xAxis.x + y * camera.zAxis.x, 0.0f, x * camera.xAxis.z + y * camera.zAxis.z, 0.0f};
-        if (input.magnitude >= kMinMagnitude) {
-            const float length = std::sqrt(input.move.x * input.move.x + input.move.z * input.move.z);
-            if (length > 0.0f)
-                input.move = {input.move.x / length, 0.0f, input.move.z / length, 0.0f};
-        }
-    }
+    input.move = StickToGround(x, y, input.magnitude);
     if (inputLocked) {
         input.stick = {};
         input.magnitude = 0.0f;
         input.move = {};
     }
 
-    // Actions: held while their button is (and the action allowed), "went
-    // down" when the button changed this frame as well.
-    const uint32_t held = player.inputFlags;
-    const uint32_t changed = player.inputMask;
-    for (int i = 0; i < kPlayerActionCount; ++i) {
-        const uint32_t button = kPlayerActions[i].button;
-        const bool allowed = (disabledActions & (1u << i)) == 0;
-        const bool down = allowed && (button & held) != 0;
-        const bool wentDown = down && (button & changed) != 0;
-        uint32_t& word = input.actions[i >> 4];
-        const int shift = (i & 15) * 2;
-        const uint32_t state = (down ? 1u : 0u) | (wentDown ? 2u : 0u);
-        word = (word & ~(3u << shift)) | (state << shift);
-    }
+    // The actions the player may use.
+    ReadActions(kPlayerActions, player, disabledActions, input);
     ControlComponent::Update(dt);
 }
 

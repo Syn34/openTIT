@@ -74,7 +74,11 @@ public:
     explicit ControlVehicleComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlVehicleComponent() override;
-    // TODO(0x0027E508 ControlVehicleComponent::Update)
+    // Slot 6: the input cleared, then (unless a time source has taken over
+    // the game clock) the pad's left stick, mapped from the square onto the
+    // circle and turned into a ground-plane direction seen from the main
+    // view's camera, and the vehicle actions (0x0027E508).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
 
     uint32_t pad = 0;                // 0x50
@@ -87,7 +91,9 @@ public:
     explicit ControlRadarComponent(const ControlComponentDesc* desc)
         : ControlComponent(desc), pad(desc->value) {}
     ~ControlRadarComponent() override;
-    // TODO(0x0027FCB8 ControlRadarComponent::Update)
+    // Slot 6: like the vehicle controller, with the radar action only
+    // (0x0027FCB8).
+    void Update(float dt) override;
     uint32_t ButtonForAction(uint32_t action) const override;
 
     uint32_t pad = 0;                // 0x50
