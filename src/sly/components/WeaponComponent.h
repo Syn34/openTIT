@@ -92,7 +92,7 @@ public:
     float field_4D4 = 0.0f;                      // 0x4D4
     uint32_t ownerGroup = 0;                     // 0x4D8 collision group the shots ignore
     entity::Entity* target = nullptr;            // 0x4DC
-    uint32_t field_4E0[4] = {};                  // 0x4E0
+    ape::Vec3 aimPoint{};                        // 0x4E0 aimed at with kFlag_FireAlways
     uint32_t nextWeapon = 0;                     // 0x4F0
     uint32_t flags = 0x08000000u;                // 0x4F4 Flags
     uint32_t projectileTag = 0;                  // 0x4F8 given to every shot (projectile +0x25C)
@@ -113,6 +113,12 @@ private:
                          ape::world::ApeObj* object, entity::Entity* at);
     // A shot to count against the limit.
     void TrackShot(entity::Entity* shot);
+public:
+    // The frame point `point` aims at: the target's frame at its aim point,
+    // led by its velocity (and dropped to the ground when the point asks);
+    // with kFlag_FireAlways the owner's frame at aimPoint. False without a
+    // target to aim at (0x00250AF0).
+    bool AimFrame(ape::Matrix34& out, uint32_t point, entity::Entity* at) const;
     // Frame the attached entity follows (0x002947F8).
     ape::Matrix34 AttachedTransform() const;         // TODO(0x002947F8)
 };

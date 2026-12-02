@@ -245,11 +245,12 @@ void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
 
 namespace sly {
 namespace components {
-// TODO(0x00250AF0 weapon aim frame)
 ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point)
 {
-    (void)point;
-    return weapon && weapon->owner ? weapon->owner->transform : ape::Matrix34{};
+    ape::Matrix34 frame{};
+    if (weapon)
+        static_cast<WeaponComponent*>(weapon)->AimFrame(frame, point, nullptr);
+    return frame;
 }
 // TODO(0x000EEE80 / 0x000EE710 launched projectiles)
 entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,

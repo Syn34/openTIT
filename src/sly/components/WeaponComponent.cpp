@@ -2,6 +2,7 @@
 #include "sly/components/WeaponComponent.h"
 
 #include "sly/components/ComponentHooks.h"
+#include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/EntityDef.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -11,6 +12,8 @@
 #include "ape/math/ApeMath.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+
+#include <cmath>
 
 namespace sly {
 namespace components {
@@ -247,6 +250,46 @@ void WeaponComponent::SetPointScript(uint32_t scriptName, uint32_t point)
     weapons[point].scriptB = script;
 }
 
+// @func 0x00250AF0 WeaponComponent::AimFrame
+bool WeaponComponent::AimFrame(ape::Matrix34& out, uint32_t point, entity::Entity* at) const
+{
+    if (!at)
+        at = target;
+    if (flags & kFlag_FireAlways) {
+        if (owner)
+            out = owner->transform;
+        out.translation = aimPoint;
+        return false;
+    }
+    if (!at)
+        return false;
+    out = at->transform;
+    out.translation = at->GetAimPoint();
+    const WeaponFirePoint& setup = points[point];
+    // Lead the target on the ground plane, at most value78 metres.
+    if (setup.leadTime > 0.0f && setup.value78 > 0.0f) {
+        const ape::Vec3 velocity = at->GetVelocity();
+        ape::Vec3 lead{velocity.x * setup.leadTime, 0.0f, velocity.z * setup.leadTime, 0.0f};
+        const float lengthSq = lead.x * lead.x + lead.z * lead.z;
+        if (setup.value78 * setup.value78 < lengthSq) {
+            const float scale = setup.value78 / std::sqrt(lengthSq);
+            lead = {lead.x * scale, 0.0f, lead.z * scale, 0.0f};
+        }
+        out.translation = {out.translation.x + lead.x, out.translation.y, out.translation.z + lead.z, 0.0f};
+    }
+    // Onto the ground below: a ray from value7C above to value80 below.
+    if (setup.flag30) {
+        const ape::Vec3 from{out.translation.x, out.translation.y + setup.value7C, out.translation.z, 0.0f};
+        const ape::Vec3 to{out.translation.x, out.translation.y + setup.value80, out.translation.z, 0.0f};
+        float fraction = 0.0f;
+        // NOTE: the console casts against the whole world (0x0092E2E8); the
+        // use of the hit is in an undecoded block, taken here to be the aim.
+        if (levels::ai::PhysicsRayCastStatic(from, to, fraction))
+            out.translation.y = from.y + (to.y - from.y) * fraction;
+    }
+    return true;
+}
+
 // @func 0x00294DD0 WeaponComponent::PlayPointScript
 void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32_t point, ape::ApeAnimScript* script,
                                       ape::world::ApeObj* object, entity::Entity* at)
@@ -273,7 +316,7 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
         ape::ApeAnimScriptVar* var = instance->FindVar(0x03CBAB04u);
         if (var && var->GetType() == ape::AnimScriptVarType::Matrix) {
             if (!aimReady) {
-                aim = WeaponAimFrame(this, point);
+                AimFrame(aim, point, at);
                 aimReady = true;
             }
             static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(aim);
@@ -372,7 +415,8 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
             break;
         default: {
             // Aimed at the target's frame.
-            const ape::Matrix34 frame = WeaponAimFrame(this, point);
+            ape::Matrix34 frame{};
+            AimFrame(frame, point, at);
             TrackShot(SpawnHomingProjectile(0.0f, weapon.projectile, owner, muzzle, frame.zAxis, ownerGroup, at,
                                             &frame));
             break;
