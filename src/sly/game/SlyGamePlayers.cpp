@@ -23,7 +23,9 @@
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/objects/SimpleWheeledVehicle.h"
 #include "sly/objects/TriggerCamera.h"
+#include "sly/objects/WheeledVehicle.h"
 #include "sly/game/FileStreaming.h"
 #include "sly/game/GamePlayer.h"
 #include "sly/game/LevelParams.h"
@@ -512,6 +514,215 @@ void SlyGame::SwitchPlayerCharacter(GamePlayer& player, uint32_t defName, const 
         if (old == pausedEntities[slot])
             pausedEntities[slot] = player.character;
     }
+}
+
+// @func 0x00486FF4 SlyGame::SwapToCompanion
+void SlyGame::SwapToCompanion(uint32_t playerIndex, uint32_t slot)
+{
+    GamePlayer& player = players[playerIndex];
+    entity::Entity* companion = pausedEntities[slot];
+    if (!companion || player.character == companion) {
+        // Nothing to swap: the current character is the player's again.
+        if (entity::Entity* character = player.character) {
+            ConfigureCompanion(player.field_02, true);
+            character->classBits |= kClass_01;
+            if (character->HasTypeBit(kTypeBit_Controllable)) {
+                auto* c = static_cast<entity::Character*>(character);
+                c->field_17C = c->controller;
+                if (c->field_17C)
+                    c->field_17C->SetOption(true);
+                c->SetFlag3C8Bit1();
+            }
+        }
+        return;
+    }
+
+    entity::Entity* old = player.character;
+    const bool hadOld = old != nullptr;
+    bool oldCharacter = false;
+    if (old) {
+        if (old->HasTypeBit(kTypeBit_Controllable)) {
+            oldCharacter = true;
+            if (entity::EntityComponent* component = entity::EntityComponent25(old))
+                component->ResetState();
+            static_cast<entity::Character*>(old)->HideHudPrompts();
+        }
+        old->Release(false);
+    }
+
+    ConfigureCompanion(int(slot), false);
+    player.field_02 = static_cast<uint8_t>(slot);
+    if (pausedEntities[slot])
+        player.character = pausedEntities[slot];
+    entity::Entity* current = player.character;
+    ++current->interactionCount;
+    current->classBits |= kClass_01;
+
+    bool newCharacter = false;
+    if (current->HasTypeBit(kTypeBit_Controllable)) {
+        newCharacter = true;
+        auto* c = static_cast<entity::Character*>(current);
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(current)) {
+            targeting->SetOption(true);
+            game::TargetingSetEnabled(targeting, false);
+        }
+        if (entity::EntityComponent* component = c->GetComponent194())
+            component->SetOption(true);
+        c->field_17C = c->controller;
+        if (c->field_17C)
+            c->field_17C->SetOption(true);
+        c->SetFlag3C8Bit1();
+    } else if (current->HasTypeBit(kTypeBit_Vehicle)) {
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(current)) {
+            targeting->SetOption(true);
+            game::TargetingSetEnabled(targeting, false);
+        }
+        if (entity::EntityComponent* component = entity::EntityComponent01(current))
+            component->SetOption(true);
+        // The two wheeled vehicle kinds hand control back to the pad.
+        if (auto* wheeled = dynamic_cast<objects::WheeledVehicle*>(current)) {
+            wheeled->GiveControlToPlayer();
+            if (wheeled->controller)
+                wheeled->controller->SetOption(true);
+        }
+        if (auto* simple = dynamic_cast<objects::SimpleWheeledVehicle*>(current)) {
+            simple->GiveControlToPlayer();
+            if (simple->controller)
+                simple->controller->SetOption(true);
+        }
+    }
+
+    const char* displayName = current->def->GetDisplayName();
+    if (displayName && displayName[0] != '\0') {
+        hud::RequestScreen((playerIndex & 0xFF) != 0, displayName);
+        RefreshContextualMarker(playerIndex);
+    }
+
+    // A change between character and non-character needs a new camera.
+    if (hadOld && oldCharacter != newCharacter) {
+        AttachCameraTo(player);
+        return;
+    }
+    if (!playerCameraMode)
+        return;
+    const int32_t type = playerCameraMode->GetType();
+    if (type == kCamMode_Type1)
+        CameraMode1SetTarget(playerCameraMode, current);
+    else if (type == camera::kCamMode_Default)
+        static_cast<camera::DefaultCameraMode*>(playerCameraMode)->SetTarget(current);
+    else if (type == camera::kCamMode_Spline)
+        static_cast<camera::SplineCameraMode*>(playerCameraMode)->SetTarget(current);
+    playerCameraMode->Activate();
+}
+
+// @func 0x00487670 SlyGame::UseGoalCharacters
+void SlyGame::UseGoalCharacters(goals::Goal* goal)
+{
+    if (!goal)
+        return;
+
+    // Load the packs of the goal's characters.
+    std::vector<uint32_t> packs;
+    for (int i = 0; i < 9; ++i) {
+        if (!goal->checkpoints[i])
+            continue;
+        entity::EntityDef* def = entity::FindEntityDef(goal->checkpoints[i]);
+        if (!def || !(def->classBits & kDefClass_Character))
+            continue;
+        for (uint32_t pack = 0; pack < 4; ++pack) {
+            const uint32_t group = CharacterPackGroup(def, pack);
+            game::LoadStreamGroupNow(group);
+            if (group)
+                packs.push_back(group);
+        }
+    }
+    if (levelParams && (levelParams->flags & kLevelFlag_ResolveSounds))
+        audio::ResolveSoundNames();
+
+    // The characters in checkpoint order: companions of the definition are
+    // reused, the others spawn at their checkpoint point (or the default).
+    std::vector<entity::Entity*> characters;
+    for (int i = 0; i < 9; ++i) {
+        const uint32_t name = goal->checkpoints[i];
+        if (!name)
+            continue;
+        entity::Entity* existing = nullptr;
+        for (entity::Entity* paused : pausedEntities) {
+            if (paused && (DefName(paused) == name || (name == 0x14120 && (paused->classBits & entity::kClass_20)))) {
+                existing = paused;
+                break;
+            }
+        }
+        if (existing) {
+            characters.push_back(existing);
+            continue;
+        }
+        ape::Matrix34 transform;
+        DefaultSpawnTransform(i, &transform);
+        const int index = goal->CheckpointIndex(name);
+        if (index != -1)
+            CheckpointPointTransform(goal, index, &transform);
+        entity::EntityDef* def = entity::FindEntityDef(name);
+        if (!def)
+            continue;
+        char placementName[0x28];
+        std::snprintf(placementName, sizeof(placementName), "Player%02d_Controllable", i + 1);
+        entity::EntityPlacement placement(placementName, def, nullptr, transform, ape::world::kWorldUnitScale,
+                                          true, false, 0);
+        placement.bits84 &= ~kPlacementClearBits;
+        characters.push_back(def->Spawn(&placement));
+    }
+
+    // Swap the companion slots over.
+    for (uint32_t i = 0; i < 9; ++i) {
+        entity::Entity* previous = pausedEntities[i];
+        bool kept = false;
+        bool dropRef = false;
+        if (previous) {
+            for (entity::Entity* character : characters) {
+                if (character == previous) {
+                    kept = true;
+                    break;
+                }
+            }
+            if (!kept) {
+                // Its packs go unless a goal character shares them.
+                if (previous->HasTypeBit(kTypeBit_Controllable)) {
+                    for (uint32_t pack = 0; pack < 4; ++pack) {
+                        const uint32_t group = CharacterPackGroup(previous->def, pack);
+                        if (!group)
+                            continue;
+                        bool shared = false;
+                        for (uint32_t other : packs)
+                            shared = shared || other == group;
+                        if (!shared)
+                            game::CancelStreamGroup(group);
+                    }
+                }
+                previous->Release(true);
+                dropRef = true;
+                pausedEntities[i] = nullptr;
+            }
+        }
+        if (i < characters.size()) {
+            entity::Entity* character = characters[i];
+            pausedEntities[i] = character;
+            char placementName[0x28];
+            std::snprintf(placementName, sizeof(placementName), "Player%02d_Controllable", i + 1);
+            if (character)
+                character->SetName(placementName);
+            if (i == 0) {
+                SwapToCompanion(0, 0);
+                dropRef = false;
+            } else {
+                ConfigureCompanion(int(i), true);
+                dropRef = !kept;
+            }
+        }
+        if (dropRef && previous)
+            previous->Release(false);
+    }
+    PhysicsMemoryGarbageCollect();
 }
 
 } // namespace sly

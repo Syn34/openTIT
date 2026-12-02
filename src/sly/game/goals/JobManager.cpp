@@ -47,7 +47,7 @@ void GameWorldRestartState()
         g_game->RestartLevelState();
 }
 // TODO(game world +0x1070 / +0x1280F0 / +0x128160 / +0x1281E0 / +0x128114,
-// 0x00486460, 0x0012BF70, 0x00487670, 0x00484BE0, 0x00488178): the players
+// 0x00486460, 0x0012BF70, 0x00484BE0, 0x00488178): the players
 // block, the playable characters and the level instances are not modelled.
 int PlayerCharacterSlot() { return 0; }
 entity::Entity* PlayerEntity() { return g_game ? g_game->PlayerCharacter(0) : nullptr; }
@@ -66,7 +66,11 @@ bool TakeRespawnOverride(ape::Matrix34*, bool* wasSet)
 }
 void CharacterSnapToGround(entity::Entity*) {}
 void GameCameraReset() {}
-void GameWorldUseAssociatedPlayer(Goal*) {}
+void GameWorldUseAssociatedPlayer(Goal* goal)
+{
+    if (g_game)
+        g_game->UseGoalCharacters(goal);
+}
 void GameWorldSwitchPlayerCharacter(uint32_t) {}
 void GameWorldRespawnPlayer(const ape::Matrix34& transform)
 {

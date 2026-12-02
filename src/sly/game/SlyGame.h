@@ -313,6 +313,14 @@ public:
     // level's player record, targeting and component 0x01 switched to
     // `enable` (0x004865EC).
     void ConfigureCompanion(int slot, bool enable);
+    // Player `player` takes over the paused companion `slot` (its old
+    // character becomes a companion again; the camera follows when the
+    // kind of character stays) (0x00486FF4).
+    void SwapToCompanion(uint32_t player, uint32_t slot);
+    // The playable characters become those of `goal`'s checkpoints: their
+    // packs load, existing companions of those definitions are kept, the
+    // others spawn; the rest go away. Player 0 takes the first (0x00487670).
+    void UseGoalCharacters(goals::Goal* goal);
     // Level start: the level's window silhouettes find their geometry,
     // material and camera, and spawn their characters hidden (0x0046B9F8).
     void SetUpWindowSilhouettes();
