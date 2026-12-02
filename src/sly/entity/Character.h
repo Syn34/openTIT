@@ -224,6 +224,10 @@ public:
     // frame, or the character's; layer 0 state 2 with layer 1 state 3 keeps
     // the height in its state data.
     ape::Vec3 GetLocatorPosition(const ape::Matrix34* locator) override;
+    // Slot 43: in layer 1 state 4, message 0x130E3F81 takes the character
+    // held in the state data (+0x60) as a child, unless it is heavy; its AI
+    // is switched on and its body put back into the world.
+    void HandleMessage(const EntityMessage& msg) override;
     uint32_t InteractionOffer(int kind, Entity* other) override;   // slot 74
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;        // slot 76
 

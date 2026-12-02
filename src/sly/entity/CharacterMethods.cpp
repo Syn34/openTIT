@@ -17,6 +17,7 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/levels/ai/AICharacter.h"
 #include <cstring>
 #include "sly/objects/CharacterMoveTuning.h"
 
@@ -1184,6 +1185,36 @@ ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
             std::memcpy(&at.y, data + 0x48, sizeof(float));
     }
     return at;
+}
+
+namespace {
+constexpr uint32_t kMsg_TakeHeld = 0x130E3F81u;          // NOTE: name unknown
+constexpr uint32_t kPart_HeldParent = 0x03D69F9Cu;       // NOTE: name unknown
+constexpr uint32_t kPart_HeldChild = 0x9713A378u;        // NOTE: name unknown
+} // namespace
+
+// @func 0x001289B4 Character::HandleMessage
+void Character::HandleMessage(const EntityMessage& msg)
+{
+    if (msg.id == kMsg_TakeHeld && EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 4) {
+        const uint8_t* data = EntityStateData(this, 0);
+        Entity* held = data ? *reinterpret_cast<Entity* const*>(data + 0x60) : nullptr;
+        // NOTE: the console calls the listener without checking it.
+        if (held && (held->typeBits[0] & 0x10) && held->listener && !ListenerIsHeavy(held->listener)) {
+            levels::ai::SignalAIControllerOn(held);
+            if (EntityComponent* physics = held->GetComponent00())
+                PhysicsCompSetDisabled(physics, false);
+            EntityChildLink link;
+            link.child = held;
+            link.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+            link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};   // identity (0x01164C90)
+            link.partName = kPart_HeldParent;
+            link.childPartName = kPart_HeldChild;
+            link.flags = kChild_ForwardAnim | kChild_KeepScale;
+            EntityAttachChild(this, link);
+        }
+    }
+    ScriptedEntity::HandleMessage(msg);
 }
 
 // -- interaction ----------------------------------------------------------------------------------
