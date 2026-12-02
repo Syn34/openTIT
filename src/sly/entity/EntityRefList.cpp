@@ -6,6 +6,19 @@
 namespace sly {
 namespace entity {
 
+// @func 0x000B4414 EntityRefList::MarkEmpty
+void EntityRefList::MarkEmpty()
+{
+    nonEmpty = false;
+    for (Entity* entity : entries) {
+        if (entity && entity->IsAlive()) {
+            entity->SetTimeScale(0x879D1B7Au, true);   // NOTE: state name unknown
+            entity->Release(true);
+        }
+    }
+    entries.Clear();
+}
+
 // @func 0x000B4524 EntityRefList::Purge
 void EntityRefList::Purge(uint32_t name)
 {
