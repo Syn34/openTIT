@@ -122,20 +122,9 @@ public:
     };
     Machine machine;                 // 0x50
 
-protected:
-    // The state a message is about: the new state of an enter message of
-    // layer 0, else layer 0's current state. Update messages clear the input
-    // first; they stop when the owner has no health left.
-    int MessageState(const Message& message, bool* ownerDead);
-};
-
-// Type 8 (vtable 0x00B1C258, state machine 0x00B1C2A8, 0x70 bytes; two
-// layers of 0x30 bytes of state data).
-class ControlScriptedA : public ControlScriptedComponent {
-public:
-    // State data of layer 0 while following a spline (state 2), filled by
-    // whoever starts the state. NOTE: the console keeps 32-bit fields in
-    // the 0x30-byte block (spline +0x00, parameter +0x04, magnitude +0x08,
+    // State data of layer 0 while following a spline (state 2 of the A and
+    // B controllers), filled by whoever starts the state. NOTE: the console
+    // keeps 32-bit fields (spline +0x00, parameter +0x04, magnitude +0x08,
     // direction +0x0C).
     struct SplineFollowState {
         ape::world::ApeSplineInstance* spline;
@@ -143,6 +132,23 @@ public:
         float magnitude;        // input magnitude while following
         int32_t direction;      // < 0: towards the spline's start
     };
+
+protected:
+    // The state a message is about: the new state of an enter message of
+    // layer 0, else layer 0's current state. Update messages clear the input
+    // first; they stop when the owner has no health left.
+    int MessageState(const Message& message, bool* ownerDead);
+    // The spline-follow state's update (both controllers carry their own
+    // copy): the input points along the ground towards the point the owner
+    // reaches on the spline this frame at its speed; at the spline's end the
+    // state goes back to 0 (false).
+    bool FollowSpline(const Message& message);
+};
+
+// Type 8 (vtable 0x00B1C258, state machine 0x00B1C2A8, 0x70 bytes; two
+// layers of 0x30 bytes of state data).
+class ControlScriptedA : public ControlScriptedComponent {
+public:
     explicit ControlScriptedA(const entity::ComponentDesc* desc) : ControlScriptedComponent(desc, 2, 0x30) {}
     ~ControlScriptedA() override;
     // @func 0x0076380C ControlScriptedA::Update
@@ -153,9 +159,7 @@ private:
     // TODO(0x0027DEA8 / 0x0027D6E8 / 0x0027D340): the handlers of states
     // 1, 3 and 4 (scripted movement, vector code).
     bool State1(const Message& message) { (void)message; return true; }
-    // Follows the spline of the state data at the owner's speed: the input
-    // points along the ground towards the point ahead; at the spline's end
-    // the state goes back to 0 (0x0027DB68).
+    // Follows the spline of the state data at the owner's speed (0x0027DB68).
     bool State2(const Message& message);
     bool State3(const Message& message) { (void)message; return true; }
     bool State4(const Message& message) { (void)message; return true; }
@@ -172,9 +176,10 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027F630 / 0x0027F2C0 / 0x0027EE70): the handlers of states 1-3.
+    // TODO(0x0027F630 / 0x0027EE70): the handlers of states 1 and 3.
     bool State1(const Message& message) { (void)message; return true; }
-    bool State2(const Message& message) { (void)message; return true; }
+    // Follows a spline like the A controller's state 2 (0x0027F2C0).
+    bool State2(const Message& message);
     bool State3(const Message& message) { (void)message; return true; }
 };
 

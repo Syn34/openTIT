@@ -305,8 +305,7 @@ bool ControlScriptedA::OnStateMessage(const Message& message)
     }
 }
 
-// @func 0x0027DB68 ControlScriptedA::State2
-bool ControlScriptedA::State2(const Message& message)
+bool ControlScriptedComponent::FollowSpline(const Message& message)
 {
     auto* follow = reinterpret_cast<SplineFollowState*>(machine.StateData(0));
     if (message.type != gameplay::StateMachine::kMsg_Update || !follow || !follow->spline || !owner)
@@ -340,6 +339,12 @@ bool ControlScriptedA::State2(const Message& message)
     input.magnitude = follow->magnitude;
     return true;
 }
+
+// @func 0x0027DB68 ControlScriptedA::State2
+bool ControlScriptedA::State2(const Message& message) { return FollowSpline(message); }
+
+// @func 0x0027F2C0 ControlScriptedB::State2
+bool ControlScriptedB::State2(const Message& message) { return FollowSpline(message); }
 
 // @func 0x0027E968 ControlScriptedB::~ControlScriptedB
 // @func 0x0027EA94 ControlScriptedB::~ControlScriptedB (deleting)
