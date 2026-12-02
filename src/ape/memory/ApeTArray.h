@@ -61,6 +61,7 @@ public:
     // @func 0x00762CC0 ApeTArray<T>::ApeTArray (copy 1, 4-byte elements)
     // @func 0x00786658 ApeTArray<T>::ApeTArray (copy 2, 4-byte elements)
     // @func 0x00742DD8 ApeTArray<T>::ApeTArray (copy 3, 0x4C-byte elements)
+    // @func 0x00788298 ApeTArray<T>::ApeTArray (copy 4, 8-byte elements, default allocator)
     ApeTArray(uint32_t capacity, ApeAllocator* allocator = nullptr, bool flag = false)
         : ApeArrayBase(uint16_t(sizeof(T)))
     {

@@ -92,6 +92,7 @@ struct AppRuntime {
     ape::ApeGuiObject* cursors[kLocalPlayerCount] = {}; // +0x5E30
     uint32_t pauseValue = 0;                  // +0x5E38
     bool pauseRequested = false;              // +0x5E3C
+    bool loading = false;                     // +0x5E40 bit 7 (SetAppLoading)
 };
 
 AppRuntime& GetAppRuntime();

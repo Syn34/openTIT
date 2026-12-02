@@ -2,6 +2,7 @@
 // unported modules (see GameStateHooks.h).
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/game/AppRuntime.h"
 #include "sly/components/RadarComponent.h"
 
 namespace sly {
@@ -113,7 +114,11 @@ void ARDrawTargets() {}
 void AbortSystemDialog() {}
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
 int32_t SaveErrorCode() { return 0; }
-void SetAppLoading(bool) {}
+// @func 0x00787DB0 SetAppLoading
+void SetAppLoading(bool on)
+{
+    GetAppRuntime().loading = on;
+}
 void SetFrameInterval(uint32_t) {}
 uint32_t DefaultFrameInterval() { return 0; }
 void NotifyGadgetView(bool) {}
