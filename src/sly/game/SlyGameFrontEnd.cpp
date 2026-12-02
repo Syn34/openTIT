@@ -902,7 +902,5 @@ bool g_settingsLoadFailed = false;
 void SlyGame::EnterMainState() {}
 // TODO(0x0048CF08 SlyGame::UpdateLevelGate)
 bool SlyGame::UpdateLevelGate(float dt) { (void)dt; return true; }
-// TODO(0x0048A6B0 SlyGame::UpdateSpeakerDialog)
-bool SlyGame::UpdateSpeakerDialog(float dt) { (void)dt; return true; }
 
 } // namespace sly

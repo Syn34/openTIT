@@ -618,12 +618,12 @@ void SlyGame::EndDialog(bool toFrontEnd)
     dialog.field_98 = 0;
     dialog.sound[0] = '\0';
     dialog.field_8C = 0;
-    dialog.screenHash = 0;
-    dialog.field_A0 = 0;
+    dialog.tracker = nullptr;
+    dialog.textElement = nullptr;
     dialog.duration = 0.0f;
-    dialog.field_A8 = 0;
+    dialog.counted = 0.0f;
     dialog.countRate = 0.0f;
-    dialog.field_B0 = 0;
+    dialog.finishDelay = 0.0f;
     dialog.flags &= 0x1FFFFFFFu;
     dialog.mixState = nullptr;
 }
@@ -818,9 +818,9 @@ bool SlyGame::StartSpeakerDialog(const DialogSpeakerEntry* speakers, uint32_t co
     if (sound && sound[0] != '\0')
         ape::StrCopyBounded(dialog.sound, sound, 0x40);
     dialog.duration = duration;
-    dialog.field_A8 = 0;
+    dialog.counted = 0.0f;
     dialog.countRate = 0.0f;
-    dialog.field_B0 = 0;
+    dialog.finishDelay = 0.0f;
     if (duration > 0.0f) {
         const float countDuration = g_gameMonetaryCollectFreezeScreenCountDuration.Get();
         dialog.countRate = countDuration > 0.0f ? duration / countDuration : 0.0f;

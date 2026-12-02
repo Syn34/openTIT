@@ -48,6 +48,7 @@ namespace goals { class Goal; }
 namespace gameplay { class Minigame; class ReturnTreasureMicrogame; class DebugNetServer; }
 namespace entity { class Entity; class GameCamera; }
 namespace audio { struct MixState; struct SoundName; }
+namespace hud { class HudObject; }
 namespace camera { class CameraMode; }
 struct LevelParams;
 
@@ -235,21 +236,24 @@ struct DialogSpeakerEntry {
     uint8_t flags = 0;
 };
 
-// Speaker dialog block (+0x1283C0, initialised by 0x007867FC).
-// NOTE: only the parts the game shell clears are laid out.
+// Speaker dialog block (+0x1283C0, initialised by 0x007867FC): the frozen
+// screen of level sub state 8. A HUD element (a tracker list or a plain text
+// element) shows two texts and the speakers; with an amount the element also
+// counts it up (the monetary collect freeze screen) and the coins fly to the
+// coin counter.
 struct DialogState {
-    char text[0x41] = {};                   // +0x00
-    char sound[0x43] = {};                  // +0x41
+    char text[0x41] = {};                   // +0x00 fields 0/1
+    char sound[0x43] = {};                  // +0x41 fields 2/3 (tracker lists). NOTE: name kept from the start code
     ape::ApeTArray<DialogSpeakerEntry> speakers;   // +0x84 six 12-byte entries
     uint16_t field_8C = 0;                  // +0x8C
-    uint32_t field_98 = 0;                  // +0x98 caller's value (HUD screen of the speakers)
-    uint32_t screenHash = 0;                // +0x9C
-    uint32_t field_A0 = 0;                  // +0xA0
-    float duration = 0.0f;                  // +0xA4 seconds the dialog stays (0: until answered)
-    uint32_t field_A8 = 0;                  // +0xA8
+    uint32_t field_98 = 0;                  // +0x98 caller's value: name of the HUD element
+    hud::HudObject* tracker = nullptr;      // +0x9C the element when it is a tracker list (HudTracker)
+    hud::HudObject* textElement = nullptr;  // +0xA0 the element otherwise (plain HUD object)
+    float duration = 0.0f;                  // +0xA4 amount counted up (0: nothing to count)
+    float counted = 0.0f;                   // +0xA8 amount shown so far
     float countRate = 0.0f;                 // +0xAC duration / "FreezeScreen.CountDuration"
-    uint32_t field_B0 = 0;                  // +0xB0
-    uint32_t flags = 0;                     // +0xB4 bit 30: busy, bit 31: caller's option, bit 29 cleared on start
+    float finishDelay = 0.0f;               // +0xB0 time left before the coins fly off
+    uint32_t flags = 0;                     // +0xB4 bit 30: busy, bit 31: caller's option, bit 29: count sound played
     const audio::MixState* mixState = nullptr;   // +0xB8 mix state pushed for the dialog
 };
 
