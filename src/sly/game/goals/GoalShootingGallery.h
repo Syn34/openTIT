@@ -3,6 +3,8 @@
 // pause) and pops up score texts over targets that report a score.
 #pragma once
 
+namespace ape { class ApeGuiObject; }
+
 #include "sly/game/goals/Goal.h"
 
 #include "ape/math/ApeMath.h"
@@ -89,17 +91,20 @@ public:
 
     // A rising score text (0x90 bytes). Only the fields the update moves
     // are named; the rest is filled by 0x0033E2C0 (not ported).
+    // A score floating up from a hit target (0x90 bytes).
     struct ScorePopup {
-        uint8_t data_00[0x44] = {};
-        float height = 0.0f;                // +0x44
-        uint8_t data_48[0x08] = {};
+        ape::ApeGuiObject* gui = nullptr;   // +0x00 GUI object the text is drawn with
+        uint8_t pad_04[0x0C] = {};
+        ape::Vec3 axes[3] = {};             // +0x10 rotation of the target when it was hit
+        ape::Vec3 position{};               // +0x40 world position (y = height, rises)
         float lifetime = 0.0f;              // +0x50
         float remaining = 0.0f;             // +0x54
         float speed = 0.0f;                 // +0x58
         float acceleration = 0.0f;          // +0x5C
-        uint8_t data_60[0x07] = {};
+        float scale = 1.0f;                 // +0x60 scale of the GUI object while drawn
+        uint8_t color[3] = {};              // +0x64
         uint8_t alpha = 0;                  // +0x67
-        uint8_t data_68[0x28] = {};
+        char text[0x28] = {};               // +0x68 "+n" / "-n"
     };
 
     explicit GoalShootingGallery(const GoalDesc* desc);

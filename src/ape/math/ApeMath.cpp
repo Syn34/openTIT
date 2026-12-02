@@ -68,6 +68,31 @@ int CompareFloats(const void* a, const void* b)
     return fa < fb ? -1 : 0;
 }
 
+// @func 0x00761770 NearlyEqual
+bool NearlyEqual(float a, float b, float epsilon)
+{
+    return std::fabs(a - b) < epsilon;
+}
+
+// @func 0x00742D60 PowInt
+float PowInt(float x, int exponent)
+{
+    unsigned n = unsigned(exponent < 0 ? -exponent : exponent);
+    float result = 1.0f;
+    float square = x;
+    while (true) {
+        if (n & 1u)
+            result *= square;
+        n >>= 1;
+        if (n == 0)
+            break;
+        square *= square;
+    }
+    if (exponent >= 0)
+        return result;
+    return result == 0.0f ? INFINITY : 1.0f / result;
+}
+
 // @func 0x00734E4C Clamp
 // The lower bound wins if the bounds are inverted.
 float Clamp(float value, float minValue, float maxValue)
@@ -374,6 +399,34 @@ void Vec4FromVec3(float w, Vec4& out, const Vec3& v)
     out.y = v.y;
     out.z = v.z;
     out.w = w;
+}
+
+// @func 0x0074C6D8 Vec3MulAdd
+void Vec3MulAdd(Vec3& out, const Vec3& a, const Vec3& b, const Vec3& c)
+{
+    out = {a.x + b.x * c.x, a.y + b.y * c.y, a.z + b.z * c.z, a.pad + b.pad * c.pad};
+}
+
+// @func 0x0076F570 Vec4Set
+void Vec4Set(Vec4& out, float x, float y, float z, float w)
+{
+    out = {x, y, z, w};
+}
+
+// @func 0x0076F47C Vec4LerpPerLane
+void Vec4LerpPerLane(Vec4& out, const Vec4& a, const Vec4& b, const Vec4& t)
+{
+    out = {a.x + (b.x - a.x) * t.x, a.y + (b.y - a.y) * t.y, a.z + (b.z - a.z) * t.z,
+           a.w + (b.w - a.w) * t.w};
+}
+
+// @func 0x00799C18 ColorToRGBA8
+void ColorToRGBA8(uint8_t out[4], const Vec4& color)
+{
+    out[0] = uint8_t(int(color.x * 255.0f));
+    out[1] = uint8_t(int(color.y * 255.0f));
+    out[2] = uint8_t(int(color.z * 255.0f));
+    out[3] = uint8_t(int(color.w * 255.0f));
 }
 
 // @func 0x00734CC8 Matrix34Copy

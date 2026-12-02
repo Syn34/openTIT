@@ -53,8 +53,8 @@ uint32_t AnimStreamerField118(void* streamer);
 void AnimFinishPoses();
 // The effect manager's update (0x002EED60).
 void FxManagerUpdate(float dt);
-// Waits until the background physics step is done (0x00286300: spins on
-// 0x0105CB80).
+// Waits until no procedural animation (ProcAnim) job is in flight
+// (components::WaitForProcAnimJobs, 0x00286300: spins on 0x0105CB80).
 void WaitForPhysicsStep();
 // Resets the entity module for a level (0x000CE110; `unload` also drops
 // the level's entities).

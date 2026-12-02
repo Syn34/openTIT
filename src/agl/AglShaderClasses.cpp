@@ -2231,6 +2231,7 @@ public:
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABE6C SlyWater3Technique::~SlyWater3Technique
+    // @func 0x007B00A8 SlyWater3Technique::~SlyWater3Technique (deleting)
     ~SlyWater3Technique() override = default;
 };
 
@@ -2238,7 +2239,11 @@ class ShoDefaultTechnique : public AglTechnique {
 public:
     void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
+    // Nothing to undo after the material.
+    // @func 0x007B0160 ShoDefaultTechnique::End
+    void End(AglMaterial* /*material*/) override {}
     // @func 0x007ABE7C ShoDefaultTechnique::~ShoDefaultTechnique
+    // @func 0x007B0164 ShoDefaultTechnique::~ShoDefaultTechnique (deleting)
     ~ShoDefaultTechnique() override = default;
 };
 
@@ -2248,6 +2253,7 @@ public:
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABE8C ShoTextureWarpTechnique::~ShoTextureWarpTechnique
+    // @func 0x007B021C ShoTextureWarpTechnique::~ShoTextureWarpTechnique (deleting)
     ~ShoTextureWarpTechnique() override = default;
 };
 
@@ -2255,7 +2261,11 @@ class ShoNightBlendTechnique : public AglTechnique {
 public:
     void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
+    // Nothing to undo after the material.
+    // @func 0x007B02D4 ShoNightBlendTechnique::End
+    void End(AglMaterial* /*material*/) override {}
     // @func 0x007ABE9C ShoNightBlendTechnique::~ShoNightBlendTechnique
+    // @func 0x007B02D8 ShoNightBlendTechnique::~ShoNightBlendTechnique (deleting)
     ~ShoNightBlendTechnique() override = default;
 };
 
@@ -4687,7 +4697,7 @@ AglTechnique* SlyWaterClass::SelectTechnique(AglMaterial* material, AglRenderIte
 class SlyWater2Class : public AglShaderClass {
 public:
     // @func 0x007AB9AC SlyWater2Class::~SlyWater2Class
-    // NOTE: the deleting destructor is 0x007B0034.
+    // @func 0x007B0034 SlyWater2Class::~SlyWater2Class (deleting)
     ~SlyWater2Class() override = default;
     AglTechnique* SelectTechnique(AglMaterial* material, AglRenderItem* item) override;
     // TODO(0x005D4198 SlyWater2Class::SetupMaterial)
@@ -4704,7 +4714,7 @@ void SlyWater2Class::CreateTechniques()
 class SlyWater3Class : public AglShaderClass {
 public:
     // @func 0x007AB9FC SlyWater3Class::~SlyWater3Class
-    // NOTE: the deleting destructor is 0x007B00EC.
+    // @func 0x007B00EC SlyWater3Class::~SlyWater3Class (deleting)
     ~SlyWater3Class() override = default;
     AglTechnique* SelectTechnique(AglMaterial* material, AglRenderItem* item) override;
     // TODO(0x005D5C80 SlyWater3Class::SetupMaterial)
@@ -4856,7 +4866,7 @@ AglTechnique* SlyWater3Class::SelectTechnique(AglMaterial* material, AglRenderIt
 class ShoDefaultClass : public AglShaderClass {
 public:
     // @func 0x007ABA4C ShoDefaultClass::~ShoDefaultClass
-    // NOTE: the deleting destructor is 0x007B01A8.
+    // @func 0x007B01A8 ShoDefaultClass::~ShoDefaultClass (deleting)
     ~ShoDefaultClass() override = default;
     ShoDefaultClass() : AglShaderClass("SHO_Default") {}
     void CreateTechniques() override;
@@ -4893,7 +4903,7 @@ AglTechnique* ShoDefaultClass::SelectTechnique(AglMaterial* material, AglRenderI
 class ShoTextureWarpClass : public AglShaderClass {
 public:
     // @func 0x007ABA9C ShoTextureWarpClass::~ShoTextureWarpClass
-    // NOTE: the deleting destructor is 0x007B0260.
+    // @func 0x007B0260 ShoTextureWarpClass::~ShoTextureWarpClass (deleting)
     ~ShoTextureWarpClass() override = default;
     bool SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc) override;
     bool SetupWarp(AglMaterial* material, const AglMaterialDesc* desc);
@@ -4918,7 +4928,7 @@ AglTechnique* ShoTextureWarpClass::SelectTechnique(AglMaterial* material, AglRen
 class ShoNightBlendClass : public AglShaderClass {
 public:
     // @func 0x007ABAEC ShoNightBlendClass::~ShoNightBlendClass
-    // NOTE: the deleting destructor is 0x007B031C.
+    // @func 0x007B031C ShoNightBlendClass::~ShoNightBlendClass (deleting)
     ~ShoNightBlendClass() override = default;
     AglTechnique* SelectTechnique(AglMaterial* material, AglRenderItem* item) override;
     bool SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc) override;

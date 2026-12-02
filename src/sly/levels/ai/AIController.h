@@ -507,6 +507,13 @@ public:
     // height (0x000191B0).
     void OnLevelLoaded();
     void ClearSightings();       // 0x0001AC68
+    // Leaving a cutscene; nothing to do (0x0001AC74).
+    void OnCutsceneEnd();
+    // A smoke cloud of `radius` at `position`: every listed, living
+    // controller within the radius that can see the cloud (any of them with
+    // `ignoreWalls`) loses its target (slot 43), and no new targets are
+    // picked for `duration` seconds (0x0001B590).
+    void AddSmoke(float radius, float duration, bool ignoreWalls, const ape::Vec3& position);
     // Level start / level end / reset of the AI systems (0x0001AA34,
     // 0x0001AB3C, 0x0001A840).
     void OnLevelStart();

@@ -165,7 +165,25 @@ public:
     // -- accessors -----------------------------------------------------------
     const Matrix34& GetLocal() const { return m_local; }
     // Replaces the local transform (callers mark the object dirty).
-    void SetLocal(const Matrix34& local) { m_local = local; }
+    // NOTE: attributed from the field offsets (a matrix copied to 0x10).
+    // @func 0x0074CB80 ApeObj::SetLocal
+    void SetLocal(const Matrix34& local) { Matrix34Copy(m_local, local); }
+    // Moves the object (local translation) and marks it dirty.
+    // @func 0x00735C1C ApeObj::SetPosition
+    void SetPosition(const Vec3& position)
+    {
+        m_local.translation.x = position.x;
+        m_local.translation.y = position.y;
+        m_local.translation.z = position.z;
+        MarkDirty();
+    }
+    // Translation of the world transform (as of the last world update).
+    // @func 0x0074C348 ApeObj::GetWorldPosition
+    Vec3 GetWorldPosition() const
+    {
+        Vec3 position = m_world.translation;
+        return position;
+    }
     // Replaces the local transform and marks the object dirty.
     // @func 0x00735C58 ApeObj::SetLocalTransform
     void SetLocalTransform(const Matrix34& local)
@@ -175,12 +193,14 @@ public:
     }
     const Matrix34& GetWorld() const { return m_world; }
     const Vec3& GetScale() const { return m_scale; }
+    // @func 0x0074CB1C ApeObj::GetDef
     ApeDef* GetDef() const { return m_def; }
     uint32_t GetNameHash() const { return m_nameHash; }
     ApeObj* GetParent() const { return m_parent; }
     ApeObj* GetRoot() const { return m_root; }
     ApeObj* GetFirstChild() const { return m_firstChild; }
     ApeObj* GetNextSibling() const { return m_nextSibling; }
+    // @func 0x0074C6AC ApeObj::IsVisible
     bool IsVisible() const { return (m_flags & kObjFlag_Visible) != 0; }
     bool IsDirty() const { return (m_flags & kObjFlag_Dirty) != 0; }
     bool HasScale() const { return (m_flags & kObjFlag_HasScale) != 0; }

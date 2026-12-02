@@ -357,9 +357,12 @@ uint32_t PlaySound2D(audio::SoundName* sound, const audio::SoundParams& params)
 {
     return audio::PlaySoundWithParams(sound, &params);
 }
-uint32_t EntityPlaySound(WorldObject*, audio::SoundName*, const audio::SoundParams&, uint32_t)
+uint32_t EntityPlaySound(WorldObject* entity, audio::SoundName* sound, const audio::SoundParams& params,
+                         uint32_t attachType)
 {
-    return 0;
+    // The sequencer plays at the entity itself, with register 3 set.
+    audio::SoundParams copy = params;
+    return reinterpret_cast<entity::Entity*>(entity)->PlaySound(sound, &copy, attachType, 0, false, true, 0);
 }
 void PrepareSoundRequest() {}
 uint32_t PlaySoundRequest(audio::SoundRequest* request, const audio::SoundParams& params)

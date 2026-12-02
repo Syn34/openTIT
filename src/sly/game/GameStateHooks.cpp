@@ -8,6 +8,7 @@
 #include "sly/entity/Character.h"
 #include "sly/game/hud/HudMap.h"
 #include "sly/game/AppRuntime.h"
+#include "sly/components/ProcAnim.h"
 #include "sly/components/RadarComponent.h"
 
 namespace sly {
@@ -27,7 +28,7 @@ uint32_t AnimStreamerBytesQueued(void*) { return 0; }
 uint32_t AnimStreamerField118(void*) { return 0; }
 void AnimFinishPoses() {}
 void FxManagerUpdate(float) {}
-void WaitForPhysicsStep() {}
+void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
 void ResetEntities(bool) {}
 void WorldClearLevelObjects() {}
 void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }

@@ -68,6 +68,21 @@ void Matrix34InvertRigid(Matrix34& m);
 bool Matrix34Identical(const Matrix34& a, const Matrix34& b);
 // Splits m into a matrix with unit axes (same translation) and the axis scales.
 void Matrix34Decompose(const Matrix34& m, Matrix34& rotation, Vec3& scale);
+// out = p * m (rotation and translation; the fourth lane is transformed too).
+void Matrix34TransformPoint(Vec3& out, const Vec3& p, const Matrix34& m);
+// v = v * rotation part of m (no translation; all four lanes).
+void Matrix34RotateVectorInPlace(Vec3& v, const Matrix34& m);
+// m = m * post (full affine product: m is applied first). All four lanes of
+// every row are computed.
+void Matrix34PostMultiply(Matrix34& m, const Matrix34& post);
+// Inverse of a rotation + translation transform into 'out' (the rotation is
+// transposed). 'out' must not alias m.
+void Matrix34InverseRigid(Matrix34& out, const Matrix34& m);
+// Copies the x, y, z lanes of the three axes; the translation of 'out' is
+// left alone.
+void Matrix34CopyRotation(Matrix34& out, const Matrix34& m);
+// Copies the three axis rows whole (padding lanes included).
+void Matrix34CopyAxes(Matrix34& out, const Matrix34& m);
 
 // -- Matrix44 -------------------------------------------------------------------
 void Vec4MulMatrix44(Vec4& out, const Vec4& v, const Matrix44& m);
@@ -97,6 +112,13 @@ void QuatSlerp(Quat& out, const Quat& from, const Quat& to, float t);
 // Linear blend from `from` to `to` (negated when that is the shorter way),
 // not renormalised.
 void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t);
+// q / |q| (four components). q must not be zero.
+void QuatNormalize(Quat& out, const Quat& q);
+// Inverse of any non-zero quaternion: conjugate / |q|^2.
+void QuatInverse(Quat& out, const Quat& q);
+// Rotation of `radians` about `axis` (normalised here), built with the fast
+// sine/cosine.
+void QuatFromAxisAngle(Quat& out, const Vec3& axis, float radians);
 
 } // namespace ape
 

@@ -100,6 +100,16 @@ int Open(const char* path, int flags, int /*mode*/)
     return (int)table.files.size() - 1 + kFirstFileFd;
 }
 
+// @func 0x00726DEC InitFileDescriptors
+// The console fills its 256-entry table with the three console handles and
+// marks every other descriptor free.
+void InitFileDescriptors()
+{
+    FileTable& table = GetFileTable();
+    plat::ScopedLock lock(table.mutex);
+    table.files.clear();
+}
+
 // @func 0x00726900 Close
 // close(): closing a console descriptor is a no-op. Returns 0 or -1.
 int Close(int fd)

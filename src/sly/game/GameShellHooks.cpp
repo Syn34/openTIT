@@ -3,6 +3,7 @@
 #include "ape/world/ApeSceneSetup.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/GameShellHooks.h"
+#include "sly/game/goals/JobManager.h"
 #include "sly/components/Binocucom.h"
 
 namespace sly {
@@ -48,7 +49,10 @@ void CharacterSetPower(entity::Entity*, int32_t) {}
 int32_t CharacterBombs(const entity::Entity*) { return 0; }
 // TODO(0x0016B5F0 Character::SetBombs)
 void CharacterSetBombs(entity::Entity*, int32_t) {}
-// TODO(0x002E58C8 JobManager::CollectMask)
-void JobManagerCollectMask(entity::Entity*) {}
+void JobManagerCollectMask(entity::Entity* pickup)
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->CollectMask(pickup);
+}
 
 } // namespace sly

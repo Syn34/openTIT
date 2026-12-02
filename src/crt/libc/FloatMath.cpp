@@ -10,6 +10,43 @@
 
 namespace crt {
 
+// @func 0x005E61D4 FloatTruncate
+short FloatTruncate(float* value, short fractionBits)
+{
+    uint32_t bits;
+    std::memcpy(&bits, value, sizeof(bits));
+    const int biasedExponent = int((bits >> 23) & 0xFF);
+    if (biasedExponent == 0xFF)
+        return (bits & 0x007FFFFFu) ? kFloat_NaN : kFloat_Inf;
+    if ((bits & 0x7FFFFFFFu) == 0)
+        return kFloat_Zero;
+
+    // Number of low mantissa bits that lie below the kept precision.
+    const int dropBits = 150 - biasedExponent - fractionBits;
+    if (dropBits <= 0)
+        return kFloat_Zero;
+    if (dropBits > 23) {
+        // |value| < 2^-fractionBits: only the sign survives.
+        bits &= 0x80000000u;
+        std::memcpy(value, &bits, sizeof(bits));
+        return kFloat_Finite;
+    }
+    const uint32_t mask = (1u << dropBits) - 1u;
+    const bool inexact = (bits & mask) != 0;
+    bits &= ~mask;
+    std::memcpy(value, &bits, sizeof(bits));
+    return inexact ? kFloat_Finite : kFloat_Zero;
+}
+
+// @func 0x005E6154 FloorF
+float FloorF(float x)
+{
+    float whole = x;
+    if (FloatTruncate(&whole, 0) < 0 && x < 0.0f)
+        return whole - 1.0f;
+    return whole;
+}
+
 // @func 0x005E693C SqrtF
 float SqrtF(float x)
 {

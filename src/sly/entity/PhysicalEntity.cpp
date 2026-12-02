@@ -7,6 +7,9 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/objects/EntityPlacements.h"
+#include "ape/core/ApeString.h"
+#include "ape/world/ApeBase.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/sys/ApeGeometry.h"
@@ -15,6 +18,7 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace sly {
 namespace entity {
@@ -544,6 +548,60 @@ void PhysicalEntity::Interface180Slot6(void* deleted)
 // @func 0x00748444 PlainPhysicalEntity::~PlainPhysicalEntity (thunk, +0x180)
 // @func 0x00748364 PlainPhysicalEntity::~PlainPhysicalEntity (deleting thunk, +0x180)
 PlainPhysicalEntity::~PlainPhysicalEntity() = default;
+
+namespace {
+int g_projectileCounter = 0;   // 0x00F64738 numbers the spawned projectiles
+constexpr uint32_t kTypeBit_Physical = 13;   // entities spawned from physical entity definitions
+} // namespace
+
+// @func 0x000EDE30 SpawnProjectile
+// Spawns a physical entity of `def` (which needs a collision shape) at
+// `transform`, moving along `direction` at `speed` with the definition's
+// spin, fired by `owner` in collision group `group`. It gets `target`, and
+// then aims at the frame `aim` (when given; the carried marker shows it)
+// or at the target, and is launched. With `keepSpeed` the speed is kept in
+// field_268. Null when the definition spawned nothing physical.
+Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::Matrix34& transform,
+                        const ape::Vec3& direction, uint32_t group, Entity* target, const ape::Matrix34* aim,
+                        bool keepSpeed)
+{
+    if (!def)
+        return nullptr;
+    const auto* physDef = static_cast<const PhysicalEntityDef*>(def);
+    if (!physDef->collisionShape)
+        return nullptr;
+
+    const char* name = ape::TempFormat("EntityCompWeapon_Proj_%i", g_projectileCounter++);
+    objects::PhysicalEntityPlacement placement(100.0f, name, def, nullptr, transform, ape::world::kWorldUnitScale,
+                                               true, false);
+    placement.flags |= EntityPlacement::kPlace_Physical;
+    placement.settings.field_00 = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+    placement.settings.rotation = {physDef->angles.x, physDef->angles.y, physDef->angles.z, 0.0f};
+    std::memcpy(&placement.settings.field_20, &physDef->field_148, sizeof(physDef->field_148));   // the word as it is
+    placement.owner = owner;
+    placement.field_88 = group;
+
+    Entity* spawned = def->Spawn(&placement);
+    if (!spawned || !spawned->HasTypeBit(kTypeBit_Physical))
+        return nullptr;
+    auto* projectile = static_cast<PhysicalEntity*>(spawned);
+
+    projectile->SetTarget(target);
+    if (projectile->carried)
+        projectile->carried->SetVisible(aim != nullptr, true, true, true);
+    if (!aim) {
+        projectile->AimAt(target);
+    } else {
+        projectile->carriedTransform = *aim;
+        if (projectile->carried)
+            projectile->carried->SetTransform(projectile->carriedTransform);
+    }
+    if (keepSpeed)
+        projectile->field_268 = speed;
+    projectile->launchPoint = transform.translation;
+    projectile->OnLaunched();
+    return projectile;
+}
 
 } // namespace entity
 } // namespace sly

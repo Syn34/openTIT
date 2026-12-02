@@ -249,5 +249,11 @@ public:
     ~PlainPhysicalEntity() override;
 };
 
+// Spawns a projectile (a physical entity) of `def` and launches it
+// (0x000EDE30; see PhysicalEntity.cpp).
+Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::Matrix34& transform,
+                        const ape::Vec3& direction, uint32_t group, Entity* target, const ape::Matrix34* aim,
+                        bool keepSpeed);
+
 } // namespace entity
 } // namespace sly

@@ -151,11 +151,16 @@ public:
     virtual void SetEnabled(bool enabled);
     virtual bool IsDebugDisplayed() const;
 
-    // Reports queued by the phantom listener (console code 0x0075A6xx).
-    void QueueEnter(Entity* entity);
-    void QueueExit(Entity* entity);
+    // One report of the global report queue (FlushTriggerReports): an enter
+    // cancels a pending leave and vice versa; an enter of an occupant or a
+    // leave of an entity that is not inside is dropped. `key` is the
+    // entity id taken when the report was made, `heldRef` whether the report
+    // held a reference (the entity was alive then).
+    void ApplyReport(Entity* entity, uint32_t key, bool enter, bool heldRef);
 
     bool IsEnabled() const { return m_enabled; }
+    // The volume is an AABB phantom whose listener reports the overlaps.
+    bool UsesListener() const { return m_aabbVolume; }
     int OccupantCount() const { return (int)m_occupants.size(); }
     Entity* Occupant(int index) const { return m_occupants[(size_t)index]; }
     TriggerVolume* Volume() const { return m_volume; }
@@ -207,6 +212,13 @@ bool TriggerPlacementSkips(const EntityPlacement* placement, bool typeMatches);
 
 // Entity id used to key the report queues (+0xA8).
 uint32_t EntityId(const Entity* entity);
+
+// Global queue of the enter/leave reports the phantom listeners make
+// during the physics step (0x01055B80, 16-byte records): applied to the
+// triggers' own queues by the entity update, or dropped at level end.
+void PostTriggerReport(TriggerBase* trigger, Entity* entity, bool enter);
+void FlushTriggerReports();
+void ClearTriggerReports();
 
 // Owner entity of a collidable overlapping a volume (0x0020DB54).
 Entity* CollidableOwner(const void* collidable);

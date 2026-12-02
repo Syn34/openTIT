@@ -23,6 +23,10 @@ ape::Vec3 SpotlightCameraOffset(entity::Entity* spotlight)
 {
     return static_cast<entity::SearchlightActor*>(spotlight)->CameraOffset();
 }
+ape::Vec4 SpotlightCameraRotation(entity::Entity* spotlight)
+{
+    return static_cast<entity::SearchlightActor*>(spotlight)->Field150();
+}
 bool IsCharacterEntity(const entity::Entity* entity) { (void)entity; return false; }
 bool IsVehicleEntity(const entity::Entity* entity) { (void)entity; return false; }
 bool Component03Flag31(entity::Entity* entity) { (void)entity; return false; }

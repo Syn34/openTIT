@@ -251,6 +251,10 @@ AglRenderTarget::AglRenderTarget()
 // @func 0x005214A4 AglRenderTarget::~AglRenderTarget
 // @func 0x0052163C AglRenderTarget::~AglRenderTarget (copy 2)
 // @func 0x00521564 AglRenderTarget::~AglRenderTarget (deleting)
+// The allocated class (vtable 0x00B240D0) only resets its vtable before
+// running the base destructor:
+// @func 0x007A319C AglRenderTarget::~AglRenderTarget (derived class)
+// @func 0x007A38A4 AglRenderTarget::~AglRenderTarget (derived class, deleting)
 AglRenderTarget::~AglRenderTarget()
 {
     if (renderCopy) {

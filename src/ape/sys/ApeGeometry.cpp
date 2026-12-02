@@ -303,6 +303,15 @@ void MatrixAxisAngle(float radians, Matrix34& out, const Vec3& axis)
     out.translation.x = out.translation.y = out.translation.z = 0.0f;
 }
 
+// @func 0x0074C938 MatrixAxisAngleTranslation
+void MatrixAxisAngleTranslation(float radians, Matrix34& out, const Vec3& axis, const Vec3& translation)
+{
+    MatrixAxisAngle(radians, out, axis);
+    out.translation.x = translation.x;
+    out.translation.y = translation.y;
+    out.translation.z = translation.z;
+}
+
 // @func 0x0056A578 MatrixSetObliqueNearPlane
 void MatrixSetObliqueNearPlane(Matrix44& projection, const Plane& clipPlane)
 {

@@ -17,6 +17,14 @@ public:
     // (0x0079E9A4/0x007A3AD8, 0x0079E9E4/0x007A2390) add nothing.
     // @func 0x007A22D4 AglShadowSettings::~AglShadowSettings
     // @func 0x007A22E4 AglShadowSettings::~AglShadowSettings (deleting)
+    // Copies in the derived settings classes (a third one, vtable
+    // 0x00B24228, has the same empty destructor):
+    // @func 0x0079E9A4 AglShadowSettings::~AglShadowSettings (subclass 0x00B24158)
+    // @func 0x0079E9E4 AglShadowSettings::~AglShadowSettings (subclass 0x00B23D50)
+    // @func 0x007A342C AglShadowSettings::~AglShadowSettings (subclass 0x00B24228)
+    // @func 0x007A3AD8 AglShadowSettings::~AglShadowSettings (deleting, subclass 0x00B24158)
+    // @func 0x007A2390 AglShadowSettings::~AglShadowSettings (deleting, subclass 0x00B23D50)
+    // @func 0x007A3CB8 AglShadowSettings::~AglShadowSettings (deleting, subclass 0x00B24228)
     virtual ~AglShadowSettings() = default;
     // Slots 6/7: accessors of the value at 0x54.
     // @func 0x007A2330 AglShadowSettings::SetField54

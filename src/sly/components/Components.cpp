@@ -6,6 +6,8 @@
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/IKSolverDefs.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/anim/AnimController.h"
 #include "sly/components/InventoryDescs.h"
 #include "sly/game/GameMath.h"
 #include "sly/components/ComponentTuning.h"
@@ -229,9 +231,79 @@ IKComponent::IKComponent(const IKComponentDesc* desc) : EntityComponent(desc)
 // @func 0x00292DD4 IKComponent::~IKComponent (deleting)
 IKComponent::~IKComponent() = default;
 
-// TODO(0x002934E0 IKComponent::Update): runs the solvers against the owner's
-// animation pose (vector code not reimplemented yet).
-void IKComponent::Update(float dt) { (void)dt; }
+// @func 0x002934E0 IKComponent::Update
+// Picks what a player character's head looks at: the first target of the
+// targeting component (characters among the kind 0 targets, anything among
+// kinds 2-4) whose height above the aim point lies within the look-at
+// solver's range and which is within Animation.IK.LookAt.AngleMax of the
+// aim direction. The animation controller's look-at blends toward it.
+void IKComponent::Update(float dt)
+{
+    (void)dt;
+    constexpr float kDegToRad = 0.017453292f;
+    auto* controller = owner ? static_cast<anim::AnimController*>(owner->animController) : nullptr;
+    if (!controller || !lookAt || !(owner->classBits & 1))
+        return;
+    if (g_animationIKLookAtDisable.Get() || (owner->classBits & 0x80)) {
+        if (controller->lookAt) {
+            controller->lookAt->blendTarget = 0.0f;
+            controller->lookAt->blend = 0.0f;
+        }
+        lookAtTarget = nullptr;
+        return;
+    }
+
+    entity::Entity* chosen = nullptr;
+    auto* targeting = static_cast<TargetingComponent*>(entity::EntityComponent01(owner));
+    if (targeting) {
+        const ape::Matrix34 frame = targeting->AimFrame();
+        const float maxAngle = g_animationIKLookAtAngleMax.Get() * kDegToRad;
+        for (uint32_t kind = 0; kind < TargetingComponent::kKindCount && !chosen; ++kind) {
+            for (entity::Entity* candidate = targeting->NextTarget(kind, nullptr); candidate;
+                 candidate = targeting->NextTarget(kind, candidate)) {
+                const bool kindOk = kind == 0 ? (candidate->typeBits[0] & 0x8u) != 0 : (kind >= 2 && kind <= 4);
+                if (!kindOk)
+                    continue;
+                const ape::Vec3 point = candidate->GetAimPoint();
+                float dx = point.x - frame.translation.x;
+                float dy = point.y - frame.translation.y;
+                float dz = point.z - frame.translation.z;
+                if (!(dy >= lookAt->range94[0] && dy <= lookAt->range94[1]))
+                    continue;
+                const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (length >= 1e-05f) {
+                    dx /= length;
+                    dy /= length;
+                    dz /= length;
+                }
+                const float cosine = std::clamp(dx * frame.zAxis.x + dy * frame.zAxis.y + dz * frame.zAxis.z, -1.0f, 1.0f);
+                if (std::acos(cosine) <= maxAngle) {
+                    chosen = candidate;
+                    break;
+                }
+            }
+        }
+    }
+
+    AnimLookAtSet(controller, chosen);
+}
+
+void IKComponent::AnimLookAtSet(anim::AnimController* controller, entity::Entity* target)
+{
+    if (target) {
+        controller->SetLookAtTarget(target->GetAimPoint());
+        // A new target restarts the blend.
+        if (lookAtTarget && lookAtTarget != target && controller->lookAt) {
+            controller->lookAt->blendTarget = 0.0f;
+            controller->lookAt->blend = 0.0f;
+        }
+        if (controller->lookAt)
+            controller->lookAt->blendTarget = 1.0f;
+    } else if (controller->lookAt) {
+        controller->lookAt->blendTarget = 0.0f;
+    }
+    lookAtTarget = target;
+}
 
 // ===========================================================================
 // RadarBlip

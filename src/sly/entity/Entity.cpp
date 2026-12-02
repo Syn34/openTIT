@@ -7,6 +7,8 @@
 
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/core/ApeString.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
@@ -738,6 +740,75 @@ EntityChildLink* Entity::FindChildLink(const Entity* child) const
         if (link.child == child)
             return &link;
     return nullptr;
+}
+
+namespace {
+// Locator `name` of the definition of `object`'s world object, if any.
+EntityLocator* FindDefLocator(const ape::world::ApeObj* object, uint32_t name)
+{
+    if (!object || !object->GetDef() || !object->GetDef()->m_locators)
+        return nullptr;
+    // EntityLocator mirrors the layout of ape::world::ApeLocator.
+    return reinterpret_cast<EntityLocator*>(object->GetDef()->m_locators->Find(name));
+}
+} // namespace
+
+// @func 0x000D15C0 Entity::AttachChild
+// Adds `link.child` to the attached children (once). Unless the link keeps
+// the child's state on detach, the child takes the parent's render id and
+// a zero gravity factor, the old values being kept in the link for the
+// detach. The child learns its parent (also through the "parent" variable
+// of its anim script), and the attach parts are resolved: a locator of the
+// definition, else a bone, else a world object of that name.
+void Entity::AttachChild(const EntityChildLink& link)
+{
+    Entity* child = link.child;
+    if (!child || FindChildLink(child))
+        return;
+
+    EntityChildLink record = link;
+    if (!(record.flags & kChild_KeepOnDetach)) {
+        const uint32_t parentRenderId = GetRenderId();
+        if (parentRenderId != 0) {
+            record.restoreState = child->GetRenderId();
+            child->SetRenderId(parentRenderId);
+            record.restoreBlend = child->GetGravityFactor();
+            child->Detached(0.0f);
+        }
+    }
+
+    child->SetAttachParent(this);
+    if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(child->GetAnimScript())) {
+        constexpr uint32_t kVar_Parent = 0x8C3DFCAAu;
+        ape::ApeAnimScriptVar* var = script->FindVar(kVar_Parent);
+        if (var && var->GetType() == ape::AnimScriptVarType::Object) {
+            auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
+            objectVar->SetSceneObject(object);
+            objectVar->SetField24(0);   // NOTE: the console stores the parent's animation controller
+        }
+    }
+
+    if (record.partName != 0) {
+        record.parentLocator = FindDefLocator(object, record.partName);
+        if (!record.parentLocator) {
+            record.parentBone = FindBone(record.partName);
+            if (record.parentBone == -1)
+                record.parentObject = EntityFindObject(this, record.partName);
+        }
+    }
+    if (record.childPartName != 0) {
+        record.childLocator = FindDefLocator(child->object, record.childPartName);
+        if (!record.childLocator) {
+            // NOTE: the console looks the child's part up among the bones
+            // (and then the objects, kept at +0xD8 and never read) of the
+            // parent's world object, not the child's; kept as it is.
+            record.childBone = FindBone(record.childPartName);
+        }
+    }
+
+    if (!children)
+        children = new ape::ApeTArray<EntityChildLink>(4);
+    children->PushBack(record);
 }
 
 // @func 0x000D72C0 Entity::DetachChild

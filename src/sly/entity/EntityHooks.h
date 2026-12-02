@@ -243,5 +243,16 @@ ape::world::ApeTagData* CreateTagData(uint32_t id, uint32_t type, uint32_t count
 // a new reference.
 ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::world::ApeTagData* tags);
 
+// -- entity sounds (Entity::PlaySound) -----------------------------------------------
+// Physics component (type 0x00) byte +0x198: the surface it last touched.
+uint8_t PhysicsCompSurface(const EntityComponent* physics);
+// Characters on a rail (type bit 3, layer 0 state 3): the surface given by
+// the properties of the rail's spline (state data +0x30, 0x004A1440);
+// leaves `surface` alone without one.
+void CharacterGroundSurface(Entity* entity, uint8_t* surface);
+// Listener (+0xF4) slot 46 (+0xB8). NOTE: meaning unknown; when it answers,
+// the entity's sounds get register 3 = 9.
+bool ListenerSlot46(class EntityListener* listener);
+
 } // namespace entity
 } // namespace sly

@@ -60,7 +60,7 @@ void CharacterCompSendAnimEvent(EntityComponent* component, uint32_t event) { (v
 void Component10SetHidden(EntityComponent* component, bool hidden) { (void)component; (void)hidden; }
 void Component24Reset(EntityComponent* component) { (void)component; }
 void Component15Reset(EntityComponent* component) { (void)component; }
-void EntityAttachChild(Entity* parent, const EntityChildLink& link) { (void)parent; (void)link; }
+void EntityAttachChild(Entity* parent, const EntityChildLink& link) { parent->AttachChild(link); }
 int PhysicsCompMovementMode(const EntityComponent* component) { (void)component; return 0; }
 bool ListenerIsHeavy(EntityListener* listener) { (void)listener; return false; }
 void ListenerOnDropped(EntityListener* listener, const uint8_t* dropSettings) { (void)listener; (void)dropSettings; }

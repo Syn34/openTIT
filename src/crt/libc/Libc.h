@@ -90,6 +90,8 @@ std::div_t Div(int numerator, int denominator);
 using CompareFunc = int (*)(const void*, const void*);
 void* BSearch(const void* key, const void* base, size_t count, size_t size, CompareFunc compare);
 void QSort(void* base, size_t count, size_t size, CompareFunc compare);
+// qsort helper: moves c to a, b to c and a to b (elements of `size` bytes).
+void RotateThreeElements(void* a, void* b, void* c, size_t size);
 uint32_t ParseULong(const char* s, char** end, int base, int* error);
 unsigned long long ParseULongLong(const char* s, char** end, int base, int* error);
 int32_t StrToL(const char* s, char** end, int base);
@@ -155,6 +157,8 @@ void* WriteToBoundedBuffer(void* state, const char* text, size_t length);
 void* WriteToBuffer(void* state, const char* text, size_t length);
 void* WriteToStream(void* state, const char* text, size_t length);
 int FormatToSink(PrintSink sink, void* state, const char* fmt, va_list args);
+// Copies a variable argument list (the engines' va_copy helper).
+void CopyVaList(va_list& dst, va_list src);
 
 // scanf input sources: get the next character (get == true, EOF at the end)
 // or push `c` back (get == false).
@@ -181,6 +185,9 @@ int Write(int fd, const void* src, size_t bytes);
 int32_t LSeek(int fd, int32_t offset, int whence);
 int64_t LSeek64(int fd, int64_t offset, int whence);
 int OpenForStream(const char* path, unsigned streamMode);
+// Start-up reset of the descriptor table: only the console descriptors
+// 0-2 are open afterwards.
+void InitFileDescriptors();
 
 // ---------------------------------------------------------------------------
 // <time.h>
@@ -201,9 +208,14 @@ short FloatScale(float* value, long exponent);
 short FloatUnscale(short* exponent, float* value);
 short DoubleScale(double* value, long exponent);
 short LongDoubleScale(double* value, long exponent);
+// _FDint(): drops the fraction bits of *value below 2^-fractionBits (towards
+// zero). Returns kFloat_Finite if bits were dropped, kFloat_Zero if the value
+// was already exact (or zero), kFloat_Inf / kFloat_NaN for those values.
+short FloatTruncate(float* value, short fractionBits);
 
 // single precision libm (FloatMath.cpp)
 float SqrtF(float x);
+float FloorF(float x);
 float FModF(float x, float y);
 float TanF(float x);
 float ASinF(float x);

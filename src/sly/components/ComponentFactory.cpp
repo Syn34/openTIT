@@ -18,6 +18,7 @@
 #include "sly/components/OffscreenMarker.h"
 #include "sly/components/FacePlayer.h"
 #include "sly/components/FxComponent.h"
+#include "sly/components/ProcAnim.h"
 #include "sly/components/ProcEyes.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/PulseField.h"
@@ -70,6 +71,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new FacePlayerComponent(static_cast<FacePlayerComponentDesc*>(desc));
     case kCompDesc_CustomModel:
         return new CustomModelComponent(static_cast<CustomModelComponentDesc*>(desc));
+    case kCompDesc_ProcAnim:
+        return new ProcAnimComponent(static_cast<ProcAnimComponentDesc*>(desc));
     case kCompDesc_ProcEyes:
         return new ProcEyesComponent(static_cast<ProcEyesComponentDesc*>(desc));
     case kCompDesc_FX:

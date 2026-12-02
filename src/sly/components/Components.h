@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+namespace sly::anim { class AnimController; }
+
 namespace ape::world { class ApeSplineInstance; }
 
 namespace sly {
@@ -155,11 +157,14 @@ public:
     void ResetState() override {}
     void Update(float dt) override;
 
+    // Aims the look-at of `controller` at `target` (none: blend out).
+    void AnimLookAtSet(anim::AnimController* controller, entity::Entity* target);
+
     JointTwoSolverDef* jointTwo[8] = {};       // 0x18
     JointThreeSolverDef* jointThree[8] = {};   // 0x38
     FootSolverDef* foot[2] = {};               // 0x58
     LookAtSolverDef* lookAt = nullptr;         // 0x60
-    uint32_t field64 = 0;                      // 0x64
+    entity::Entity* lookAtTarget = nullptr;    // 0x64 entity the head looks at
 };
 
 // <RadarBlip> (type 0x19, vtable 0x00B1C930, 0x1C bytes).

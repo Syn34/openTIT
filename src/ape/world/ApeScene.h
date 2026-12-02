@@ -47,12 +47,22 @@ public:
     ApeScene(const ApeScene&) = delete;
     ApeScene& operator=(const ApeScene&) = delete;
 
+    // Slots 4 and 8: empty in the base scene; the level scene waits there
+    // for its SPU visibility jobs (0x00599804 / 0x00599FA8, console
+    // specific). NOTE: their arguments are unknown.
+    // @func 0x0058AC6C ApeScene::VirtualSlot4
+    virtual void VirtualSlot4() {}
+    // @func 0x0058C538 ApeScene::VirtualSlot8
+    virtual void VirtualSlot8() {}
     // Slot 12. NOTE: a query virtual of the scene (0x0058D6E0, not ported);
     // the level scene replaces it with an empty one.
     virtual void VirtualSlot12() {}
     // Slot 14. NOTE: one of the SPU render job virtuals on the console
     // (0x00598B3C, not ported).
     virtual void VirtualSlot14() {}
+    // TODO(0x00598E60 ApeScene::VirtualSlot15) last render virtual of the
+    // base scene; the level scene replaces it with an empty one.
+    virtual void VirtualSlot15() {}
 
     bool OwnsRegions() const { return (m_flags & kFlag_OwnsRegions) != 0; }
     uint8_t GetSlot() const { return m_slot; }
@@ -97,6 +107,8 @@ public:
     ~ApeLevelScene() override = default;
     // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
     void VirtualSlot12() override {}
+    // @func 0x0059AF54 ApeLevelScene::VirtualSlot15
+    void VirtualSlot15() override {}
 };
 
 // Makes objects owned by a scene leave it when they are destroyed (installs

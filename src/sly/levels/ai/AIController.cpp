@@ -1563,6 +1563,34 @@ void AIManager::ClearSightings()
     sightingCount = 0;
 }
 
+// @func 0x0001AC74 AIManager::OnCutsceneEnd
+void AIManager::OnCutsceneEnd()
+{
+}
+
+// @func 0x0001B590 AIManager::AddSmoke
+void AIManager::AddSmoke(float radius, float duration, bool ignoreWalls, const ape::Vec3& position)
+{
+    // Collision filter of the visibility ray (layer 13).
+    constexpr uint32_t kSmokeRayFilter = 0x0D;
+    const float radiusSq = radius * radius;
+    for (int i = 0; i < controllerCount; ++i) {
+        AIController* controller = controllers[i];
+        if (!controller->IsListedActive() || controller->IsCharacterDead())
+            continue;
+        const ape::Vec3 target = controller->entity->Position();
+        if (DistanceSq(target, position) > radiusSq)
+            continue;
+        if (!ignoreWalls) {
+            physics::RayHit hit;
+            if (physics::CastRayClosest(position, target, kSmokeRayFilter, hit))
+                continue;   // a wall is in the way
+        }
+        controller->OnAlarm();
+    }
+    targetingPause = duration;
+}
+
 // @func 0x00734470 PlayerCharacter
 Entity* PlayerCharacter()
 {

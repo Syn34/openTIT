@@ -169,6 +169,10 @@ void MixStatePop(MixState* mix, float fadeTime);      // 0x0044D614
 // instance; bit 9 of the instance word +0x88 pauses it.
 void* EntityStartScript(Entity* entity, void* script);
 void ScriptInstanceSetPaused(void* instance, bool paused);
+// Emitter instance +0x154 and its definition's emitter (+0x74) +0x44: the
+// level's camera instance list (0x01193088) the particles are drawn for,
+// or none (0x005A4890).
+void EmitterSetCameraList(ape::world::ApeObj* emitter, bool cameras);
 
 // Script variables of an entity script instance: the object held by an object
 // variable (0x004A66D0) and its setter (0x004A65F0, the entity's world object).

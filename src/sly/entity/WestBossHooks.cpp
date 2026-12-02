@@ -1,5 +1,6 @@
 // openTIT - TODO stubs for the West boss hooks (see WestBossHooks.h).
 #include "sly/entity/WestBossHooks.h"
+#include "sly/entity/PhysicalEntity.h"
 
 namespace sly {
 namespace entity {
@@ -25,17 +26,11 @@ void* WestBossCreateBody(const ape::Vec3& halfExtents, const ape::Matrix34& tran
 // TODO(0x0092FFC8 / 0x0093FED8 / 0x007D4EA8 Havok world removal and release)
 void WestBossDestroyBody(void* body) { (void)body; }
 
-// TODO(0x000EDE30 projectile spawn)
+// Projectile spawn (SpawnProjectile, 0x000EDE30).
 Entity* SpawnBossProjectile(float speed, EntityDef* def, Entity* owner, const ape::Matrix34& frame,
                             const ape::Vec3& direction, Entity* target)
 {
-    (void)speed;
-    (void)def;
-    (void)owner;
-    (void)frame;
-    (void)direction;
-    (void)target;
-    return nullptr;
+    return SpawnProjectile(speed, def, owner, frame, direction, 0, target, nullptr, true);
 }
 
 // TODO(projectile entity +0x264)
@@ -52,7 +47,8 @@ void CharacterSwapForBossEnd(Entity* character, EntityDef* def)
     (void)def;
 }
 
-// TODO(0x0012BCA8 character launch)
+// TODO: the push velocity of StepPushPlayer (boss definition +0x2E8..+0x2F8),
+// then Character::Launch.
 void CharacterKnockAway(Entity* character, const ape::Vec3& from, float angle)
 {
     (void)character;

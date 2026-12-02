@@ -171,11 +171,12 @@ public:
 
 // "Spotlight" (type 8, vtable 0x00B13EB8, 0xE0 bytes): the player steers a
 // searchlight entity with the right stick and the camera rides on it.
-// NOTE: the constructor (0x00111FE0) has undecodable instruction data in
-// the reference and is not ported.
 class SpotlightCameraMode : public CameraMode {
 public:
     explicit SpotlightCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Remembers where the light is and puts the camera at the definition's
+    // offset from it, turned by the definition's rotation (0x00111FE0).
+    SpotlightCameraMode(GameCamera* owner, Entity* user, Entity* light);
     // Puts the searchlight back where it was.
     ~SpotlightCameraMode() override;
     // @func 0x0074983C SpotlightCameraMode::GetType

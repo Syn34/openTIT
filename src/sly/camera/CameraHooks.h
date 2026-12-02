@@ -29,6 +29,9 @@ ape::Vec3 EntityFocusPoint(entity::Entity* entity);
 void EntitySetWorldTransform(entity::Entity* entity, const ape::Matrix34& transform);
 // Camera offset in a searchlight definition (+0x140) (0x001EB0BC).
 ape::Vec3 SpotlightCameraOffset(entity::Entity* spotlight);
+// Rotation of the camera relative to the light in a searchlight definition
+// (+0x150, a quaternion) (0x001EB0DC).
+ape::Vec4 SpotlightCameraRotation(entity::Entity* spotlight);
 // Type word 0 bit 3 (+0xC0): a character.
 bool IsCharacterEntity(const entity::Entity* entity);
 // Type word 2 bit 10 (+0xC8): a vehicle. NOTE: named from the definition data it selects.

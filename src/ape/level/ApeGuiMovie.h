@@ -57,7 +57,9 @@ public:
     ~GuiMovieResource() override;
     // The release goes through the owner's GuiMovie::Release.
     void Release() override {}
-    // Slot 3: the base has no name.
+    // Slot 3: the base has no name. NOTE: the console shares this function
+    // with other unnamed resource classes (AglTopology among them).
+    // @func 0x007948D8 GuiMovieResource::GetName
     virtual const char* GetName() const { return ""; }
 };
 

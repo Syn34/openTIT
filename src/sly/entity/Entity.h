@@ -26,7 +26,7 @@
 namespace ape::world { class ApeObj; struct ApeSkeletonBone; }
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; }
 namespace sly::components { struct InteractComponentDesc; }
-namespace sly::audio { struct SoundRequest; struct SoundParams; }
+namespace sly::audio { struct SoundRequest; struct SoundParams; struct SoundName; }
 
 namespace sly {
 namespace entity {
@@ -541,6 +541,8 @@ public:
 
     // -- children ---------------------------------------------------------------
     EntityChildLink* FindChildLink(const Entity* child) const;
+    // Attaches the child the link names (see EntityChildLink).
+    void AttachChild(const EntityChildLink& link);
     void DetachChild(Entity* child);
     Entity* FindDescendant(uint32_t nameHash) const;
     void SetCullDistance(float distance, bool children);
@@ -635,6 +637,12 @@ public:
     // 0x411D6991 does not play, any other kind plays at the entity. Muted
     // entities play nothing. Returns the voice (0 for none).
     uint32_t HandOverSound(audio::SoundRequest* request, audio::SoundParams* params, uint32_t kind);
+    // Plays a sound for the entity (see EntitySoundHandOver.cpp for the
+    // kinds); returns the voice (0 for none).
+    uint32_t PlaySound(audio::SoundName* sound, audio::SoundParams* params, uint32_t kind, uint32_t part,
+                       bool useSurface, bool useListenerRegister, uint32_t tag);
+    uint32_t PlaySound(audio::SoundName* sound, uint32_t kind, uint32_t part, bool useSurface,
+                       bool useListenerRegister, int32_t pitch, uint32_t tag);
 
     // -- data -------------------------------------------------------------------
     // 0x20 local transform the world object had before the entity took it

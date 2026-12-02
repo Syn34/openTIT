@@ -333,7 +333,12 @@ void CarryTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; }
 void* FindSplineDefByName(uint32_t nameHash) { (void)nameHash; return nullptr; }
 void SentryLightSetSpline(WorldObject* light, void* spline) { (void)light; (void)spline; }
 void SentryLightReverse(WorldObject* light) { (void)light; }
-void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t mode, const ape::Vec3& position) { (void)owner; (void)radius; (void)duration; (void)mode; (void)position; }
+void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t mode, const ape::Vec3& position)
+{
+    (void)owner;   // passed on by the console but not used
+    if (ai::AIManager* manager = ai::GetAIManager())
+        manager->AddSmoke(radius, duration, mode != 0, position);
+}
 
 SunLightSettings* GetSunLightSettings() { return nullptr; }
 void SunLightSetRange(SunLightSettings& light, float range) { (void)light; (void)range; }

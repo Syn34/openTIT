@@ -250,6 +250,9 @@ public:
     void ReleaseCullHandle();
     // Point the physics component steers to (component +0x2A0, flag bit 23) (0x0012BC20).
     void SetPhysicsTarget(const ape::Vec3& point);
+    // Throws the character with a velocity (physics steering vector plus
+    // the launch flag of the movement state).
+    void Launch(const ape::Vec3& velocity);
 
     // Bentley loses the abilities the gadget list grants (0x0012E41C).
     void ClearGadgetAbilities();

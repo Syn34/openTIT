@@ -56,6 +56,11 @@ AglMaterial::AglMaterial()
 
 // @func 0x0050C118 AglMaterial::~AglMaterial
 // @func 0x0050C350 AglMaterial::~AglMaterial (deleting)
+// The console splits materials into a base class (vtable 0x00B233B0) and
+// the class actually created (vtable 0x00B233D0, which overrides Release);
+// the latter's destructor adds nothing.
+// @func 0x007A0F64 AglMaterial::~AglMaterial (derived class)
+// @func 0x007A0F90 AglMaterial::~AglMaterial (derived class, deleting)
 AglMaterial::~AglMaterial()
 {
     if (anim) {

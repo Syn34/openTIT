@@ -245,5 +245,12 @@ ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::wor
     return nullptr;
 }
 
+// TODO(physics component +0x198): the physics component is not modelled here.
+uint8_t PhysicsCompSurface(const EntityComponent*) { return 0; }
+// TODO(0x004A1440 surface material properties)
+void CharacterGroundSurface(Entity*, uint8_t*) {}
+// TODO(listener slot 46)
+bool ListenerSlot46(EntityListener*) { return false; }
+
 } // namespace entity
 } // namespace sly

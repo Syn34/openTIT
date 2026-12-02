@@ -1078,10 +1078,11 @@ void SlyGame::SetCutsceneMode(bool on)
             }
         }
     }
-    // NOTE: leaving the cutscene calls an empty AI manager method.
-    if (on) {
-        if (levels::ai::AIManager* manager = levels::ai::GetAIManager())
+    if (levels::ai::AIManager* manager = levels::ai::GetAIManager()) {
+        if (on)
             manager->ClearSightings();
+        else
+            manager->OnCutsceneEnd();
     }
     const uint32_t count = entity::EntityCount(entity::kList_All);
     for (uint32_t i = 0; i < count; ++i) {

@@ -73,7 +73,8 @@ public:
     entity::EntityDef* projectileDefAlt = nullptr;  // +0x1D0 definition 0x1AA5830E
     DragonBodyPart* randomPartA = nullptr;    // +0x1C4 part picked for random threads 0x0416F651
     DragonBodyPart* randomPartB = nullptr;    // +0x1C8 part picked for random threads 0x0416F652
-    bool field_1F0 = false;                   // +0x1F0
+    ape::Vec3 homingSource{};                 // +0x1E0 NOTE: where the homing fireballs wait (name from use)
+    bool field_1F0 = false;                   // +0x1F0 NOTE: while set the held fireballs are destroyed
     void* field_200 = nullptr;                // +0x200 NOTE: while set no phase runs
     DragonBodyPart root;                      // +0x21C
     DragonBodyPart laser;                     // +0x264
@@ -196,9 +197,17 @@ public:
 
     uint32_t target = 0;                    // +0x10 attack state / target
     int32_t phase = kPhase_Idle;            // +0x14
-    ape::ApeTArray<void*> projectiles;      // +0x18
+    // +0x18 the fireballs launched and still held (PhysicalEntity, one
+    // reference each).
+    ape::ApeTArray<void*> projectiles;
+    ape::Vec3 holdDirection{};              // +0x30 unit vector from the part towards homingSource
     void* field_40 = nullptr;               // +0x40
 };
+
+// World transform of skeleton bone `bone` of `entity` (its model matrix
+// carried by the world object); `out` is left alone without such a bone
+// (0x002FBB44).
+void DragonBoneTransform(entity::Entity* entity, int bone, ape::Matrix34& out);
 
 // ---------------------------------------------------------------------------
 // Commands

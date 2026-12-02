@@ -17,6 +17,7 @@
 
 #include "sly/entity/Entity.h"
 #include "sly/entity/EntityInterfaces.h"
+#include "sly/game/Upgrades.h"
 
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; }
 namespace ape::xml { class XmlElement; }
@@ -64,6 +65,8 @@ public:
     // Slot 6: the nav mode makes the props static obstacles (same four
     // modes as ActorDef::DefSlot6).
     uint32_t DefSlot6() const override;
+    // Slot 7.
+    Entity* Spawn(EntityPlacement* placement) override;
 
     ape::Vec3 bodyOffset{};                  // 0x90
     uint32_t shapeKind = 0;                  // 0xA0
@@ -85,8 +88,19 @@ public:
 EntityDef* CreatePropObjectDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent);
 
+// Instance description of prop objects (base description + 0x18 bytes).
+struct PropObjectInstanceDesc : EntityInstanceDesc {
+    using EntityInstanceDesc::EntityInstanceDesc;
+    // 0x90 script variable values from the placement (TextField records,
+    // 0x4C bytes; any of them makes the entity hand its placement to the script).
+    ape::ApeTArray<TextField> scriptValues{16, nullptr, true};
+    uint32_t scriptName = 0;            // 0xA4 script to run (the definition's by default)
+};
+
 class PropObjectEntity : public Entity, public EntityInterface17C {
 public:
+    // 0x000DDCA8.
+    explicit PropObjectEntity(const PropObjectInstanceDesc& desc);
     // Flags (+0x178).
     enum PropFlags : uint32_t {
         kProp_ScriptOneShot   = 1u << 28,    // the script is dropped once it finishes

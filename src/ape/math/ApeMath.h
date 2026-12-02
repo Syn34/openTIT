@@ -41,6 +41,11 @@ float SafeACos(float cosine);
 float AngleFromCosine(float cosine);
 // qsort comparator for floats, ascending.
 int CompareFloats(const void* a, const void* b);
+// |a - b| < epsilon.
+bool NearlyEqual(float a, float b, float epsilon);
+// x raised to an integer power by repeated squaring. A negative exponent
+// gives the reciprocal (infinity for x == 0).
+float PowInt(float x, int exponent);
 
 // Fast polynomial approximations used by gameplay code (accurate to ~1e-6).
 float FastCos(float radians);
@@ -84,6 +89,13 @@ float Vec2LengthSq(const float v[2]);
 
 // A sphere/plane style packed vector: xyz from `v`, w = s.
 void  Vec4FromVec3(float w, Vec4& out, const Vec3& v);
+// out = a + b * c, all four lanes.
+void  Vec3MulAdd(Vec3& out, const Vec3& a, const Vec3& b, const Vec3& c);
+void  Vec4Set(Vec4& out, float x, float y, float z, float w);
+// Per-lane blend: out = a + (b - a) * t.
+void  Vec4LerpPerLane(Vec4& out, const Vec4& a, const Vec4& b, const Vec4& t);
+// 0..1 colour to bytes (R, G, B, A); values are truncated, not clamped.
+void  ColorToRGBA8(uint8_t out[4], const Vec4& color);
 
 // -- Matrix34 --------------------------------------------------------------
 // Copies rotation and translation, leaving the padding lanes untouched.

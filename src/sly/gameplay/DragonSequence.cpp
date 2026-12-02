@@ -7,6 +7,10 @@
 #include "ape/xml/ApeXml.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/tuning/MegaKnightDragonTuning.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/SpawnManager.h"
@@ -432,10 +436,58 @@ void DragonHomingAction::Start()
     phase = kPhase_Firing;
 }
 
-// TODO(0x002FB7DC DragonHomingAction::Update)
+// @func 0x002FB7DC DragonHomingAction::Update
+// The held fireballs wait in front of the dragon (along the hold direction,
+// raised by the homing depth offset tuning) and burn up while the dragon
+// asks for it. Once all of them are gone and the part's animation is over,
+// the action is done.
 void DragonHomingAction::Update(float dt)
 {
     DragonAction::Update(dt);
+
+    auto fireballAt = [this](size_t i) { return static_cast<entity::PhysicalEntity*>(projectiles[i]); };
+    const float* depthOffset = g_dragonBossHomingDepthOffset.Get();
+    for (size_t i = 0; i < projectiles.Count(); ++i) {
+        entity::PhysicalEntity* fireball = fireballAt(i);
+        if (!fireball || !fireball->IsAlive())
+            continue;
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        frame.translation = {dragon->homingSource.x + holdDirection.x * depthOffset[2],
+                             dragon->homingSource.y + holdDirection.y * depthOffset[2] + depthOffset[1],
+                             dragon->homingSource.z + holdDirection.z * depthOffset[2], 0.0f};
+        fireball->SetCarriedTransform(frame);
+    }
+    if (dragon->field_1F0) {
+        for (size_t i = 0; i < projectiles.Count(); ++i) {
+            entity::PhysicalEntity* fireball = fireballAt(i);
+            if (fireball->IsAlive())
+                fireball->Damage(fireball->maxHealth, nullptr, 0);
+        }
+    }
+
+    if (phase != kPhase_Firing)
+        return;
+    for (size_t i = 0; i < projectiles.Count();) {
+        entity::PhysicalEntity* fireball = fireballAt(i);
+        if (fireball->IsAlive()) {
+            ++i;
+            continue;
+        }
+        fireball->Release(false);
+        projectiles.RemoveAt(i);
+    }
+    if (projectiles.Count() == 0 && (!part->script || part->script->IsFinished(false)))
+        phase = kPhase_Done;
+}
+
+// @func 0x002FBB44 DragonBoneTransform
+void DragonBoneTransform(entity::Entity* entity, int bone, ape::Matrix34& out)
+{
+    ape::world::ApeSkeletonBone* skeletonBone = entity->GetBone(bone);
+    if (!skeletonBone)
+        return;
+    const ape::Matrix34 model = *skeletonBone->model;
+    ape::world::Matrix34Mul(out, model, entity->object->GetWorld());
 }
 
 // @func 0x002FCA20 DragonHomingAction::OnProjectileEvent

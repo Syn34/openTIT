@@ -49,20 +49,27 @@ physics::Phantom* VolumePhantom(const TriggerVolume* volume)
 }
 
 // The trigger's phantom listener: entities whose collidables enter or leave
-// the volume are queued on the trigger (console listener 0x0075A79C & co.,
-// which queue the reports for after the physics step).
+// the volume are reported to the global report queue, applied after the
+// physics step (console listener 0x0075A79C & co.).
 class TriggerPhantomListener : public physics::PhantomListener {
 public:
     explicit TriggerPhantomListener(TriggerBase* trigger) : m_trigger(trigger) {}
+    // Console listener vtables 0x00B19AF0 (reference counted object) and
+    // 0x00B19B10 (phantom listener interface, +8).
+    // @func 0x0075A668 TriggerPhantomListener::~TriggerPhantomListener
+    // @func 0x0075A684 TriggerPhantomListener::~TriggerPhantomListener (deleting)
+    // @func 0x0075A778 TriggerPhantomListener::~TriggerPhantomListener (listener thunk)
+    // @func 0x0075A6FC TriggerPhantomListener::~TriggerPhantomListener (listener thunk, deleting)
+    ~TriggerPhantomListener() override = default;
     void OverlapAdded(physics::Phantom&, physics::WorldObject& other) override
     {
         if (Entity* entity = CollidableOwner(&other))
-            m_trigger->QueueEnter(entity);
+            PostTriggerReport(m_trigger, entity, true);
     }
     void OverlapRemoved(physics::Phantom&, physics::WorldObject& other) override
     {
         if (Entity* entity = CollidableOwner(&other))
-            m_trigger->QueueExit(entity);
+            PostTriggerReport(m_trigger, entity, false);
     }
 
 private:
@@ -320,6 +327,9 @@ void* EntityStartScript(Entity* entity, void* script)
     (void)script;
     return nullptr;
 }
+
+// TODO(0x005A4890 emitter camera list): the emitter instance does not model it.
+void EmitterSetCameraList(ape::world::ApeObj* emitter, bool cameras) { (void)emitter; (void)cameras; }
 
 void ScriptInstanceSetPaused(void* instance, bool paused)
 {

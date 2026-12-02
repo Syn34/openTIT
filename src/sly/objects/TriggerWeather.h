@@ -8,7 +8,7 @@
 
 #include <cstdint>
 
-namespace ape { class ApeAnimScript; }
+namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; }
 
 namespace sly {
 namespace objects {
@@ -36,7 +36,9 @@ public:
     ~WeatherTriggerDef() override = default;
 
     ape::ApeAnimScript* script = nullptr;   // 0xB0 looked up in the default library
-    float blendTime = 15.0f;                // 0xB4
+    // 0xB4 NOTE: named after the attribute's guessed meaning; the trigger
+    // uses it as the spacing of its 3x3x3 grid of weather scripts.
+    float blendTime = 15.0f;
 };
 
 class WeatherTrigger : public TriggerBase {
@@ -47,19 +49,33 @@ public:
     ~WeatherTrigger() override = default;
     bool Release(bool immediate) override;
     bool IsDebugDisplayed() const override;
-    // TODO(0x00222B18 Update, 0x00223890 OnEnter, 0x00223A7C OnExit and the
-    // helpers 0x00222654 / 0x002228C8 / 0x00223640): the per-player weather
-    // blend is not ported.
+    // The weather follows the camera: a 3x3x3 grid of the definition's
+    // script, one instance per cell, centred on the cell the camera is in.
+    // Leaving the centre cell moves the grid by one cell (the instances
+    // that fall off are reused for the new cells); a jump further away
+    // lays the whole grid out again.
+    bool Update(float dt) override;
+    // A player entering takes the weather over from the weather trigger it
+    // was in before; leaving hands it back to another weather trigger the
+    // entity is still in.
+    void OnEnter(Entity* entity) override;
+    void OnExit(Entity* entity) override;
 
 private:
-    // Weather script instances per player (3 x 3 x 3 slots each, +0x1AC and
-    // +0x218). NOTE: the indexing scheme is in the unported update code.
-    void* m_scripts[3][3][3] = {};       // 0x1AC
-    void* m_scripts2[3][3][3] = {};      // 0x218
-    uint32_t m_field290 = 0;             // 0x290
-    uint32_t m_field294 = 0;             // 0x294
-    uint32_t m_field298 = 0;             // 0x298
-    bool m_field2A0 = false;             // 0x2A0
+    using ScriptInstance = ape::ApeAnimScriptInstance;
+    // Fills the empty cells around the camera.
+    void SpawnWeather(Entity* entity);
+    // Ends every instance of the grid (they finish on their own).
+    void EndWeather();
+    // Another weather trigger watching `entity`, null if none.
+    WeatherTrigger* OtherWeatherTrigger(Entity* entity) const;
+    ape::Vec3 CellPosition(int x, int y, int z) const;
+    void MoveToCell(ScriptInstance* instance, int x, int y, int z) const;
+
+    ScriptInstance* m_scripts[3][3][3] = {};     // 0x1AC [x][y][z], cell offsets -1..1
+    ScriptInstance* m_moved[3][3][3] = {};       // 0x218 scratch grid of Update
+    ape::Vec3 m_origin{};                        // 0x290 centre of the grid
+    bool m_active = false;                       // 0x2A0 a player is inside
 };
 
 EntityDef* CreateWeatherTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,

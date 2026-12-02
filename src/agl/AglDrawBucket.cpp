@@ -282,6 +282,19 @@ AglDrawBucket::AglDrawBucket(uint32_t capacity) : m_capacity(capacity)
 
 // @func 0x0079ECC4 AglDrawBucket::~AglDrawBucket
 // @func 0x007A108C AglDrawBucket::~AglDrawBucket (deleting)
+// The bucket subclasses of the console (vtables 0x00B23410, 0x00B23434,
+// 0x00B23458, 0x00B23480, 0x00B23CA8) add nothing to the destructor; their
+// copies only release the item storage like the base class.
+// @func 0x0079C260 AglDrawBucket::~AglDrawBucket (subclass 0x00B23410)
+// @func 0x0079C2B4 AglDrawBucket::~AglDrawBucket (subclass 0x00B23434)
+// @func 0x0079C308 AglDrawBucket::~AglDrawBucket (subclass 0x00B23458)
+// @func 0x0079C3B0 AglDrawBucket::~AglDrawBucket (subclass 0x00B23480)
+// @func 0x0079C35C AglDrawBucket::~AglDrawBucket (subclass 0x00B23CA8)
+// @func 0x007A1210 AglDrawBucket::~AglDrawBucket (deleting, subclass 0x00B23410)
+// @func 0x007A1380 AglDrawBucket::~AglDrawBucket (deleting, subclass 0x00B23434)
+// @func 0x007A14F0 AglDrawBucket::~AglDrawBucket (deleting, subclass 0x00B23458)
+// @func 0x007A155C AglDrawBucket::~AglDrawBucket (deleting, subclass 0x00B23480)
+// @func 0x007A15C8 AglDrawBucket::~AglDrawBucket (deleting, subclass 0x00B23CA8)
 AglDrawBucket::~AglDrawBucket() = default;
 
 // @func 0x007A1080 AglDrawBucket::Clear

@@ -1387,6 +1387,33 @@ void Character::SetPhysicsTarget(const ape::Vec3& point)
         PhysicsCompSetTarget(physics, point);
 }
 
+namespace {
+// Layer 0 state data while a launch is pending. NOTE: field names from the
+// launch; the layout is the one of the character's movement states.
+struct LaunchStateData {
+    uint8_t field_00[0x30];
+    uint32_t flags;          // +0x30
+    uint8_t field_34[0x1C];
+    float timer;             // +0x50
+};
+constexpr uint32_t kLaunch_Pending = 0x40000000u;
+} // namespace
+
+// @func 0x0012BCA8 Character::Launch
+// Throws the character with `velocity`: the physics component takes it as
+// its steering vector, and the movement state is told a launch began.
+void Character::Launch(const ape::Vec3& velocity)
+{
+    EntityComponent* physics = GetComponent00();
+    if (!physics)
+        return;
+    PhysicsCompSetTarget(physics, velocity);
+    if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0))) {
+        data->timer = -1.0f;
+        data->flags |= kLaunch_Pending;
+    }
+}
+
 // @func 0x0012E41C Character::ClearGadgetAbilities
 void Character::ClearGadgetAbilities()
 {

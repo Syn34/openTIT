@@ -199,6 +199,22 @@ void IntroSortLoop(Byte* base, size_t count, size_t depthBudget, const SortConte
 
 } // namespace
 
+// @func 0x0071DF48 RotateThreeElements
+// NOTE: the console partition step uses this; the port's three-way
+// partition gets by with plain swaps.
+void RotateThreeElements(void* a, void* b, void* c, size_t size)
+{
+    Byte* pa = static_cast<Byte*>(a);
+    Byte* pb = static_cast<Byte*>(b);
+    Byte* pc = static_cast<Byte*>(c);
+    for (size_t i = 0; i < size; ++i) {
+        const Byte saved = pa[i];
+        pa[i] = pc[i];
+        pc[i] = pb[i];
+        pb[i] = saved;
+    }
+}
+
 // @func 0x0071EC28 QSort
 // qsort().
 void QSort(void* base, size_t count, size_t size, CompareFunc compare)

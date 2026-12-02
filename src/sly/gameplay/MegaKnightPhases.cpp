@@ -263,14 +263,51 @@ MKPhaseLaser::~MKPhaseLaser() = default;
 // @func 0x00768974 MKPhaseLaser::StateName
 const char* MKPhaseLaser::StateName(int state) const { return TableName(kLaserStates, state); }
 
-// TODO(0x00312D78 MKPhaseLaser::OnEnter): aims the laser (vector code the
-// disassembler cannot follow).
+// @func 0x00312D78 MKPhaseLaser::OnEnter
+// The laser starts on the ground between the emitter (the emit offset on
+// the target arm's bone) and the tracked point: three quarters of the way
+// out, at most Laser.StartingDistMax from the emitter, at the tracked
+// point's height. The platform is put there, the sweep starts at the far
+// tracking speed and the boss plays the laser clip with its glow up.
 void MKPhaseLaser::OnEnter()
 {
     MegaKnightPhase::OnEnter();
     if (duration <= 0.0f)
         duration = g_megaKnightLaserDefaultDuration.Get();
     interrupted = false;
+    const float farSpeed = g_megaKnightLaserTrackingSpeedFar.Get();
+    sweep.elapsed = 0.0f;
+    sweep.from = farSpeed;
+    sweep.to = farSpeed;
+    sweep.value = farSpeed;
+    sweep.SetDuration(0.0f);
+
+    ape::Matrix34 bone = ape::world::kWorldIdentity;
+    boss->BoneWorldTransform(boss->targetArm, bone);
+    const float* offset = g_megaKnightLaserEmitOffset.Get();
+    const ape::Vec3 emit = {offset[0] * bone.xAxis.x + offset[1] * bone.yAxis.x + offset[2] * bone.zAxis.x + bone.translation.x,
+                            offset[0] * bone.xAxis.y + offset[1] * bone.yAxis.y + offset[2] * bone.zAxis.y + bone.translation.y,
+                            offset[0] * bone.xAxis.z + offset[1] * bone.yAxis.z + offset[2] * bone.zAxis.z + bone.translation.z,
+                            0.0f};
+    const ape::Vec3& tracked = boss->tracking.field_1C0;
+    float dx = tracked.x - emit.x;
+    float dz = tracked.z - emit.z;
+    float length = 0.0f;
+    if (dx != 0.0f || dz != 0.0f) {
+        length = std::sqrt(dx * dx + dz * dz);
+        dx /= length;
+        dz /= length;
+    }
+    const float maxDistance = g_megaKnightLaserStartingDistMax.Get();
+    const float distance = length < maxDistance ? length * 0.75f : maxDistance;
+    target = {emit.x + dx * distance, tracked.y, emit.z + dz * distance, target.pad};
+
+    boss->platform->Reset(false);
+    boss->platform->position = {target.x, target.y, target.z, boss->platform->position.pad};
+    boss->PlayAnim(0xE8534CE4u, 1.0f, false);
+    boss->BlendGlowTo(1.0f);
+    boss->SetCamera(0.0f, 0xCB1675F3u, false);
+    SetState(0, 1);
 }
 
 // @func 0x003131E0 MKPhaseLaser::OnExit

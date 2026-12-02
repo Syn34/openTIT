@@ -54,6 +54,10 @@ void MatrixOrtho(float left, float right, float bottom, float top, float zNear, 
 // Rotation of `radians` about a unit axis (fast sine/cosine approximations),
 // zero translation. The fourth lanes are left untouched.
 void MatrixAxisAngle(float radians, Matrix34& out, const Vec3& axis);
+// MatrixAxisAngle() followed by setting the translation. NOTE: the console
+// version takes one more argument between the axis and the translation that
+// it does not use.
+void MatrixAxisAngleTranslation(float radians, Matrix34& out, const Vec3& axis, const Vec3& translation);
 // Replaces the near plane of a perspective projection with the view-space
 // plane `clipPlane` (oblique frustum clipping, e.g. for mirrors and water).
 void MatrixSetObliqueNearPlane(Matrix44& projection, const Plane& clipPlane);

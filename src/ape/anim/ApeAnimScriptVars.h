@@ -296,6 +296,8 @@ public:
     // @func 0x0079412C ApeAnimScriptTimeFunctionVar::GetType
     AnimScriptVarType GetType() const override { return AnimScriptVarType::TimeFunction; }
     ApeAnimScriptVar* Clone() const override;
+    // Prints the stored number field (see m_storedValue), not the waveform.
+    char* ToString(char* buffer) const override;
     // @func 0x00794180 ApeAnimScriptTimeFunctionVar::Unknown2C
     int Unknown2C() const override { return 0; }
     // @func 0x00794188 ApeAnimScriptTimeFunctionVar::GetSize
@@ -306,6 +308,10 @@ public:
     float Evaluate(float time) const;
 
 private:
+    // NOTE: console offset 0x14, the slot that holds the number of a float
+    // variable. The constructors clear it and nothing here writes it, so
+    // ToString() prints 0.
+    float m_storedValue = 0.0f;
     Wave m_wave = Wave::None;    // "type"
     float m_startClock = 0.0f;   // clock when the variable was made
     mutable float m_lastClock = 0.0f;

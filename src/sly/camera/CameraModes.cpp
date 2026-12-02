@@ -16,6 +16,7 @@
 #include "sly/camera/CameraHooks.h"
 #include "sly/game/GameMath.h"
 #include "sly/entity/GameCamera.h"
+#include "sly/game/SlyGame.h"
 #include "sly/tuning/CameraTuning.h"
 
 #include <cmath>
@@ -530,6 +531,37 @@ void CrawlCameraMode::Finish()
 // ===========================================================================
 // Spotlight
 // ===========================================================================
+
+// @func 0x00111FE0 SpotlightCameraMode::SpotlightCameraMode
+SpotlightCameraMode::SpotlightCameraMode(GameCamera* owner, Entity* user, Entity* light)
+    : CameraMode(owner), player(user), spotlight(light)
+{
+    const ape::Matrix34 lightTransform = light->transform;
+    // A first basis along the game camera's view (replaced below).
+    if (g_game && g_game->camera)
+        LookAlong(g_game->camera->transform.zAxis, transform);
+    savedSpotlight = lightTransform;
+
+    // The camera sits at the definition's offset in the light's frame and is
+    // turned by the definition's rotation relative to the light.
+    const ape::Vec3 offset = SpotlightCameraOffset(light);
+    const ape::Vec4 rotation = SpotlightCameraRotation(light);
+    ape::Matrix34 turn;
+    const ape::Vec3 noTranslation = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Matrix34FromQuat(turn, rotation, noTranslation);
+    const auto rotate = [](const ape::Vec3& v, const ape::Matrix34& m) {
+        return ape::Vec3{v.x * m.xAxis.x + v.y * m.yAxis.x + v.z * m.zAxis.x,
+                         v.x * m.xAxis.y + v.y * m.yAxis.y + v.z * m.zAxis.y,
+                         v.x * m.xAxis.z + v.y * m.yAxis.z + v.z * m.zAxis.z, 0.0f};
+    };
+    const ape::Vec3 position = rotate(offset, lightTransform);
+    SetXYZ(transform.translation, {position.x + lightTransform.translation.x, position.y + lightTransform.translation.y,
+                                   position.z + lightTransform.translation.z, 0.0f});
+    SetXYZ(transform.xAxis, rotate(lightTransform.xAxis, turn));
+    SetXYZ(transform.yAxis, rotate(lightTransform.yAxis, turn));
+    SetXYZ(transform.zAxis, rotate(lightTransform.zAxis, turn));
+    ape::Matrix34NormalizeAxes(transform);
+}
 
 // @func 0x001125D8 SpotlightCameraMode::~SpotlightCameraMode
 // @func 0x00112648 SpotlightCameraMode::~SpotlightCameraMode (deleting)

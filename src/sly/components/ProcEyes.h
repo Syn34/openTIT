@@ -31,8 +31,10 @@ public:
         agl::AglMaterial* material = nullptr;   // +0x0C
         int32_t bones[4] = {};               // +0x10 eye, eyelid and two more bones
         float blinking = 0.0f;               // +0x20 1 when the eye blinks on its own
-        float blink[3] = {};                 // +0x24 blink timing
-        uint8_t field_30[0x0C] = {};
+        float blink[3] = {};                 // +0x24 blink timing: wait min/max, blink duration
+        float blinkWait = 0.0f;              // +0x30 time between two blinks (0: pick a new one)
+        float blinkClock = 0.0f;             // +0x34 time since the last blink
+        float blinkTime = 0.0f;              // +0x38 time into the current blink
         float value3C = 0.0f;                // +0x3C
         float value40 = 0.0f;                // +0x40
         float angle44 = 0.0f;                // +0x44 radians
@@ -56,8 +58,9 @@ public:
     void SwapMaterials(uint8_t set);
     // 0x002874E8: an animation event with a value for one eye channel.
     void OnAnimEvent(float value, const char* event);
-    // 0x00286BB8 (TODO): per-frame eye update (bones, blinking, constants).
-    void UpdateEyes();
+    // 0x00286BB8: per-frame eye update: the eye material constants from the
+    // posed eye bones, the event driven values and the automatic blinking.
+    void UpdateEyes(float dt);
 
     // Controller event callback (0x00287874) and world callback (0x00287988).
     static void AnimEventCallback(float value, void* unused, ProcEyesComponent* eyes, const char* event);

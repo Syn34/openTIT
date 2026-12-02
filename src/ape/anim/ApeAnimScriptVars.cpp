@@ -576,6 +576,13 @@ float ApeAnimScriptTimeFunctionVar::GetFloat() const
     return Evaluate(m_lastClock);
 }
 
+// @func 0x00794134 ApeAnimScriptTimeFunctionVar::ToString
+char* ApeAnimScriptTimeFunctionVar::ToString(char* buffer) const
+{
+    std::sprintf(buffer, "%.5f", m_storedValue);
+    return buffer;
+}
+
 // @func 0x004C07D0 ApeAnimScriptTimeFunctionVar::Clone
 ApeAnimScriptVar* ApeAnimScriptTimeFunctionVar::Clone() const
 {

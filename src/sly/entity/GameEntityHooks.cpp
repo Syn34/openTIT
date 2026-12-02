@@ -94,7 +94,7 @@ void EntityJobSelectForUpdate(std::vector<Entity*>& out)
 }
 void EntityJobSelectForPostUpdate(std::vector<Entity*>& out) { EntityJobSelectForUpdate(out); }
 // TODO(0x0020F400)
-void FlushTriggerReports() {}
+void FlushTriggerReports() { objects::FlushTriggerReports(); }
 void EntityPostUpdateDone() { components::FlushDeferredReleases(); }
 // TODO(0x0028BDB0): the targeting render callback (0x0028CF58 on the render
 // callback list 0x0119582C) and two linear allocators (0x8A0 / 0x1600 bytes,

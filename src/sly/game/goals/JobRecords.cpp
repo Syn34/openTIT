@@ -12,6 +12,7 @@
 #include "sly/game/goals/Goal.h"
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/SlyGame.h"
 
 #include "ape/anim/ApeAnimScript.h"
 
@@ -990,6 +991,57 @@ void JobManager::ShowMaskCount(hud::HudObject* counter) const
         counter->ShowText(-1.0f, text, true);
         std::snprintf(text, sizeof text, "%d", total);
         counter->SetFieldText(text, 1);
+    }
+}
+
+// @func 0x002E58C8 JobManager::CollectMask
+void JobManager::CollectMask(entity::Entity* pickup)
+{
+    constexpr uint32_t kMaskGroup = 0xCE33CC21u;          // spawn group of the masks. NOTE: name unknown
+    constexpr uint32_t kTrophy_FirstMask = 0xA35F4F24u;   // NOTE: trophy names unknown
+    constexpr uint32_t kTrophy_AllMasks = 0x5CDF8715u;
+    constexpr uint32_t kNotify_FirstMask = 0x100;         // PlayerProgress::notifyBits
+    // Console global 0x00F64C28 (10, also the capacity factor of the mask
+    // table); a zero would disable the all-masks trophy.
+    constexpr uint32_t kMaskEpisodes = 10;
+
+    const Job* episode = CurrentEpisode();
+    PlayerProgress& progress = CurrentProgress();
+    const uint8_t slot = episode ? episode->maskSlot : 0xFF;
+    if (slot == 0xFF || !g_spawnManager || !g_spawnManager->FindGroup(kMaskGroup) || !pickup)
+        return;
+    auto* spawner = static_cast<Spawner*>(pickup->field_DC);
+    if (!spawner) {
+        (void)ape::TempHexString(pickup->nameHash);   // compiled-out report: a mask without a spawner
+        return;
+    }
+    const uint32_t name = WorldObjectKey(spawner->spawnPoint);
+    const CollectibleRecord* mask = name ? *MaskTable().Find(name) : nullptr;
+    if (mask)
+        progress.maskBits[slot] |= uint16_t(1u << mask->bit);
+    else
+        ape::TempFormat("Couldn't find mask '%s' with associated spawner '%s' in the mask info map! Please have "
+                        "an engineer check the name or add it to the list!",
+                        ape::TempHexString(pickup->nameHash), "");
+    spawner->Deactivate(false);
+
+    collectedMasks = uint32_t(CountCollectedMasks());
+    if (collectedMasks >= 1)
+        AwardTrophyByName(kTrophy_FirstMask);
+    if (kMaskEpisodes != 0 && collectedMasks >= uint32_t(g_gameEpisodeMaxMasks.Get()))
+        AwardTrophyByName(kTrophy_AllMasks);
+
+    // The first mask ever offers the hideout menu.
+    if (progress.notifyBits & kNotify_FirstMask)
+        return;
+    progress.notifyBits |= kNotify_FirstMask;
+    if (g_game) {
+        // NOTE: the console passes no user data; its callback gets the
+        // prompting player from the prompt, here it is the user data.
+        entity::Entity* player = g_game->players[0].character;
+        g_game->ShowPrompt(player, "$STR_NOTIFY_FIRST_MASK", "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
+                           [](void* user) { JobManager::OnSafeSessionEnded(static_cast<entity::Entity*>(user)); },
+                           player, nullptr, nullptr, true, true);
     }
 }
 

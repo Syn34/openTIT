@@ -319,6 +319,73 @@ void Matrix34InvertRigid(Matrix34& m)
                      -(t.x * m.xAxis.z + t.y * m.yAxis.z + t.z * m.zAxis.z), 0.0f};
 }
 
+// @func 0x0074C49C Matrix34TransformPoint
+void Matrix34TransformPoint(Vec3& out, const Vec3& p, const Matrix34& m)
+{
+    Vec3 result = p;
+    Matrix34TransformPointInPlace(result, m);
+    out = result;
+}
+
+// @func 0x0074C3D8 Matrix34RotateVectorInPlace
+void Matrix34RotateVectorInPlace(Vec3& v, const Matrix34& m)
+{
+    const float x = v.x, y = v.y, z = v.z;
+    v.x = x * m.xAxis.x + y * m.yAxis.x + z * m.zAxis.x;
+    v.y = x * m.xAxis.y + y * m.yAxis.y + z * m.zAxis.y;
+    v.z = x * m.xAxis.z + y * m.yAxis.z + z * m.zAxis.z;
+    v.pad = x * m.xAxis.pad + y * m.yAxis.pad + z * m.zAxis.pad;
+}
+
+// The console has two identical copies (one per module that used it).
+// @func 0x0074E458 Matrix34PostMultiply
+// @func 0x0075D154 Matrix34PostMultiply (copy 2)
+void Matrix34PostMultiply(Matrix34& m, const Matrix34& post)
+{
+    // Each row of m is a row vector multiplied by post; the translation row
+    // also picks up post's translation.
+    auto mulRow = [&post](const Vec3& row) {
+        Vec3 r;
+        r.x = row.x * post.xAxis.x + row.y * post.yAxis.x + row.z * post.zAxis.x;
+        r.y = row.x * post.xAxis.y + row.y * post.yAxis.y + row.z * post.zAxis.y;
+        r.z = row.x * post.xAxis.z + row.y * post.yAxis.z + row.z * post.zAxis.z;
+        r.pad = row.x * post.xAxis.pad + row.y * post.yAxis.pad + row.z * post.zAxis.pad;
+        return r;
+    };
+    m.xAxis = mulRow(m.xAxis);
+    m.yAxis = mulRow(m.yAxis);
+    m.zAxis = mulRow(m.zAxis);
+    Vec3 t = mulRow(m.translation);
+    t.x += post.translation.x;
+    t.y += post.translation.y;
+    t.z += post.translation.z;
+    t.pad += post.translation.pad;
+    m.translation = t;
+}
+
+// @func 0x0074D290 Matrix34InverseRigid
+void Matrix34InverseRigid(Matrix34& out, const Matrix34& m)
+{
+    out = m;
+    Matrix34InvertRigid(out);
+}
+
+// @func 0x0074E524 Matrix34CopyRotation
+void Matrix34CopyRotation(Matrix34& out, const Matrix34& m)
+{
+    SetXYZ(out.xAxis, m.xAxis.x, m.xAxis.y, m.xAxis.z);
+    SetXYZ(out.yAxis, m.yAxis.x, m.yAxis.y, m.yAxis.z);
+    SetXYZ(out.zAxis, m.zAxis.x, m.zAxis.y, m.zAxis.z);
+}
+
+// @func 0x0076F510 Matrix34CopyAxes
+void Matrix34CopyAxes(Matrix34& out, const Matrix34& m)
+{
+    out.xAxis = m.xAxis;
+    out.yAxis = m.yAxis;
+    out.zAxis = m.zAxis;
+}
+
 // @func 0x007343A0 Matrix34Identical
 bool Matrix34Identical(const Matrix34& a, const Matrix34& b)
 {
@@ -556,6 +623,32 @@ void QuatBlend(Quat& out, const Quat& from, const Quat& to, float t)
     out.y = from.y + (target.y - from.y) * t;
     out.z = from.z + (target.z - from.z) * t;
     out.w = from.w + (target.w - from.w) * t;
+}
+
+// @func 0x0074BE68 QuatNormalize
+void QuatNormalize(Quat& out, const Quat& q)
+{
+    const float inv = 1.0f / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    out = {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+}
+
+// @func 0x00757E38 QuatInverse
+void QuatInverse(Quat& out, const Quat& q)
+{
+    const float lengthSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    out = {-q.x / lengthSq, -q.y / lengthSq, -q.z / lengthSq, q.w / lengthSq};
+}
+
+// @func 0x0074BEF0 QuatFromAxisAngle
+void QuatFromAxisAngle(Quat& out, const Vec3& axis, float radians)
+{
+    const float half = radians * 0.5f;
+    const float inv = 1.0f / Length3(axis);
+    const float s = FastSin(half);
+    out.x = axis.x * inv * s;
+    out.y = axis.y * inv * s;
+    out.z = axis.z * inv * s;
+    out.w = FastCos(half);
 }
 
 } // namespace ape

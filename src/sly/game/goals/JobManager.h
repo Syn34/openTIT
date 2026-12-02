@@ -578,6 +578,11 @@ public:
     // player, the world posts event 0xD and the active type-0x200 HUD
     // element plays its leave transition (0x002E7694).
     static void OnSafeSessionEnded(entity::Entity* player);
+    // A mask pickup was collected (0x002E58C8): its bit goes into the
+    // profile (mask table entry of its spawner's placed object), the spawner
+    // is switched off, the mask trophies are checked and the first mask ever
+    // asks the player whether to open the hideout menu.
+    void CollectMask(entity::Entity* pickup);
     // 0x002E70B8: a clue bottle of the current episode was picked up: its
     // bit goes into the profile, the count is refreshed, the counter shown,
     // and the first and last bottles of an episode get a notice. NOTE: the

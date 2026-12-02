@@ -459,23 +459,49 @@ void HoverVehicle::ReadSteerInput(float out[3]) const
     }
 }
 
-// TODO(0x00241500 HoverVehicle::UpdateMoveDirection): the scripted-input
-// path is ported; the pad path (camera-relative steering from
-// ReadSteerInput) has bad instruction data in the disassembly.
+// @func 0x00241500 HoverVehicle::UpdateMoveDirection
+// Scripted inputs (summed, then dropped) give the direction at full speed.
+// Otherwise the pad steers relative to the game camera: the stick's
+// strength (0..1) is the throttle and picks the speed between the minimum
+// and maximum (the turbo pair while boosting); a stick at rest leaves no
+// direction. -1 without a camera.
 float HoverVehicle::UpdateMoveDirection()
 {
-    if (scriptedInputs.Count() == 0)
-        return -1.0f;
-    float x = 0.0f;
-    float z = 0.0f;
-    for (const ape::Vec3& input : scriptedInputs) {
-        x += input.x;
-        z += input.z;
+    const HoverVehicleSettings& settings = HoverDef()->settings;
+    if (scriptedInputs.Count() != 0) {
+        float x = 0.0f;
+        float z = 0.0f;
+        for (const ape::Vec3& input : scriptedInputs) {
+            x += input.x;
+            z += input.z;
+        }
+        scriptedInputs.Clear();
+        const float inv = 1.0f / std::sqrt(x * x + z * z);
+        moveDirection = {x * inv, 0.0f, z * inv, 0.0f};
+        return settings.maxSpeed;
     }
-    scriptedInputs.Clear();
-    const float inv = 1.0f / std::sqrt(x * x + z * z);
-    moveDirection = {x * inv, 0.0f, z * inv, 0.0f};
-    return HoverDef()->settings.maxSpeed;
+
+    entity::GameCamera* camera = entity::MainGameCamera();
+    if (!camera)
+        return -1.0f;
+    float steer[3] = {0.0f, 0.0f, 0.0f};
+    ReadSteerInput(steer);
+    const float strength =
+        std::min(std::max(std::sqrt(steer[0] * steer[0] + steer[1] * steer[1] + steer[2] * steer[2]), 0.0f), 1.0f);
+    if (strength > 0.01f) {
+        const ape::Matrix34& view = camera->transform;
+        const float x = -steer[0] * view.xAxis.x - steer[1] * view.yAxis.x + steer[2] * view.zAxis.x;
+        const float z = -steer[0] * view.xAxis.z - steer[1] * view.yAxis.z + steer[2] * view.zAxis.z;
+        const float inv = 1.0f / std::sqrt(x * x + z * z);
+        moveDirection = {x * inv, 0.0f, z * inv, 0.0f};
+    } else {
+        moveDirection = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+    throttle = strength;
+    const bool turbo = turboActive > 0.0f;
+    const float low = turbo ? settings.turboMinSpeed : settings.minSpeed;
+    const float high = turbo ? settings.turboMaxSpeed : settings.maxSpeed;
+    return low + strength * (high - low);
 }
 
 // TODO(0x002418B0 HoverVehicle::UpdateFlight): the flight model (speed,

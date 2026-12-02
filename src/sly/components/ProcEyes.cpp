@@ -10,6 +10,10 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
+#include "ape/math/ApeMath.h"
+#include "sly/game/SlyGame.h"
+
+#include <algorithm>
 
 #include <cstring>
 
@@ -156,9 +160,72 @@ void ProcEyesComponent::OnAnimEvent(float value, const char* event)
     }
 }
 
-// TODO(0x00286BB8 ProcEyesComponent::UpdateEyes): bone driven eye and lid
-// constants with blinking (vector code).
-void ProcEyesComponent::UpdateEyes() {}
+// @func 0x00286BB8 ProcEyesComponent::UpdateEyes
+// Material constants written per eye (index into Eye::constants):
+//   3-5   bone 2 position, 6-8 eye bone position, 9-11 eye bone up axis,
+//   12-14 bone 3 position, 15-17 eyelid bone position, 18-20 eyelid up axis
+//         (positions relative to the skeleton's root bone, model space),
+//   24/25 lid values (value3C / value40, or the blink), 26/27 the angles.
+// Blinking eyes wait a random time (blink[0]..blink[1]) between blinks; a
+// blink closes the lids over blink[2] seconds. With flag40 every eye blinks
+// with the first one.
+void ProcEyesComponent::UpdateEyes(float dt)
+{
+    const auto position = [](const ape::Matrix34& bone, const ape::Matrix34& root, float* out) {
+        out[0] = bone.translation.x - root.translation.x;
+        out[1] = bone.translation.y - root.translation.y;
+        out[2] = bone.translation.z - root.translation.z;
+    };
+    const auto upAxis = [](const ape::Matrix34& bone, float* out) {
+        out[0] = bone.yAxis.x;
+        out[1] = bone.yAxis.y;
+        out[2] = bone.yAxis.z;
+    };
+    ape::world::ApeObj* object = owner ? owner->object : nullptr;
+    ape::world::ApeSkeleton* skeleton = object ? object->GetSkeleton() : nullptr;
+    for (uint32_t i = 0; i < eyeCount && skeleton; ++i) {
+        Eye& eye = eyes[i];
+        if (!eye.material)
+            continue;
+        const ape::Matrix34* model = skeleton->model;
+        const ape::Matrix34& root = model[0];
+        position(model[eye.bones[2]], root, &eye.constants[3]);
+        position(model[eye.bones[0]], root, &eye.constants[6]);
+        upAxis(model[eye.bones[0]], &eye.constants[9]);
+        position(model[eye.bones[3]], root, &eye.constants[12]);
+        position(model[eye.bones[1]], root, &eye.constants[15]);
+        upAxis(model[eye.bones[1]], &eye.constants[18]);
+        eye.constants[26] = eye.angle44;
+        eye.constants[27] = eye.angle48;
+
+        float lidA = eye.value3C;
+        float lidB = eye.value40;
+        if (flag80 && eye.blinking != 0.0f) {
+            const bool followFirst = flag40 && i != 0;
+            if (eye.blinkWait <= 0.0f)
+                eye.blinkWait = followFirst ? eyes[0].blinkWait
+                                            : ape::RandomRange(eye.blink[0], eye.blink[1], ape::g_gameRandom);
+            if (eye.blinkClock < eye.blinkWait)
+                eye.blinkClock += dt;
+            const float duration = followFirst ? eyes[0].blink[2] : eye.blink[2];
+            if (eye.blinkClock >= eye.blinkWait) {
+                if (eye.blinkTime <= duration) {
+                    eye.blinkTime += dt;
+                    const float closed = std::min(eye.blinkTime / duration * 0.5f, 0.5f);
+                    lidA = closed;
+                    lidB = closed;
+                } else {
+                    eye.blinkTime = 0.0f;
+                    eye.blinkClock = 0.0f;
+                    eye.blinkWait = 0.0f;
+                }
+            }
+        }
+        eye.constants[24] = lidA;
+        eye.constants[25] = lidB;
+    }
+    entity::AddToComponentSyncList(this);
+}
 
 // @func 0x00287874 ProcEyesComponent::AnimEventCallback
 void ProcEyesComponent::AnimEventCallback(float value, void*, ProcEyesComponent* eyes, const char* event)
@@ -168,9 +235,11 @@ void ProcEyesComponent::AnimEventCallback(float value, void*, ProcEyesComponent*
 }
 
 // @func 0x00287988 ProcEyesComponent::WorldCallback
+// NOTE: the console hands the callback the frame time; the port's world
+// callbacks do not carry it, so the game's frame time is used.
 void ProcEyesComponent::WorldCallback(void*, ProcEyesComponent* eyes)
 {
-    eyes->UpdateEyes();
+    eyes->UpdateEyes(g_game ? g_game->FrameTime() : 0.0f);
 }
 
 } // namespace components

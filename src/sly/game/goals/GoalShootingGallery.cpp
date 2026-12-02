@@ -6,6 +6,13 @@
 #include "sly/game/GameEvent.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/game/goals/GoalHooks.h"
+#include "sly/game/SlyGame.h"
+#include "sly/entity/Entity.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/level/ApeGui.h"
+#include "ape/math/ApeMatrixOps.h"
+
+#include <cstdio>
 
 #include <cstring>
 
@@ -385,7 +392,7 @@ void GoalShootingGallery::UpdatePopups(float dt)
     for (uint32_t i = 0; i < popups.Count(); ++i) {
         ScorePopup* popup = popups[i];
         popup->speed += popup->acceleration;
-        popup->height += popup->speed * dt;
+        popup->position.y += popup->speed * dt;
         float fade = popup->remaining / popup->lifetime;
         if (255.0f - fade < 0.0f)
             fade = 255.0f;
@@ -461,21 +468,78 @@ void GoalShootingGallery::HandleMessage(const GoalMessage& msg)
     }
 }
 
-// TODO(0x0033E2C0 GoalShootingGallery::AddScorePopup): builds a popup from the
-// positive/negative GUI object and colour above the entity (vector code the
-// disassembler cannot follow).
+// @func 0x0033E2C0 GoalShootingGallery::AddScorePopup
+// The popup starts at `offset` in the target's frame with the motion and
+// scale of the goal's popup settings; positive and negative scores use their
+// own GUI object and colour. Nothing is added once the popup list is full.
 void GoalShootingGallery::AddScorePopup(void* entity, int score, const ape::Vec3& offset)
 {
-    (void)entity;
-    (void)score;
-    (void)offset;
+    if (!popupsEnabled || popups.Count() >= popups.Capacity() || !entity)
+        return;
+    const auto* target = static_cast<const entity::Entity*>(entity);
+    const bool positive = float(score) > 0.0f;
+    auto* popup = new ScorePopup;
+    popup->gui = ape::FindGuiObject(positive ? positiveText : negativeText, nullptr);
+    const ape::Matrix34& frame = target->transform;
+    popup->axes[0] = frame.xAxis;
+    popup->axes[1] = frame.yAxis;
+    popup->axes[2] = frame.zAxis;
+    popup->position = {offset.x * frame.xAxis.x + offset.y * frame.yAxis.x + offset.z * frame.zAxis.x + frame.translation.x,
+                       offset.x * frame.xAxis.y + offset.y * frame.yAxis.y + offset.z * frame.zAxis.y + frame.translation.y,
+                       offset.x * frame.xAxis.z + offset.y * frame.yAxis.z + offset.z * frame.zAxis.z + frame.translation.z,
+                       0.0f};
+    popup->lifetime = popup_A40;
+    popup->remaining = popup_A40;
+    popup->speed = popup_A44;
+    popup->acceleration = popup_A48;
+    popup->scale = popup_A3C;
+    const ape::xml::Color8& color = positive ? positiveColor : negativeColor;
+    popup->color[0] = color.r;
+    popup->color[1] = color.g;
+    popup->color[2] = color.b;
+    popup->alpha = color.a;
+    std::snprintf(popup->text, sizeof(popup->text), "%s%i", positive ? "+" : "-", score < 0 ? -score : score);
+    popups.PushBack(popup);
 }
 
-// TODO(0x0033B9F8 GoalShootingGallery::DrawPopup): draws one popup (vector
-// code the disassembler cannot follow).
+// @func 0x0033B9F8 GoalShootingGallery::DrawPopup
+// Draws the popup's text with its GUI object as a billboard facing the main
+// camera, when the popup is within 75 m of it; the object's scale and colour
+// are put back afterwards.
 void GoalShootingGallery::DrawPopup(const ScorePopup& popup)
 {
-    (void)popup;
+    constexpr float kMaxDistanceSq = 75.0f * 75.0f;
+    agl::AglRenderTarget* view = g_game ? g_game->mainView : nullptr;
+    if (!view)
+        return;
+    ape::Matrix34 camera;
+    ape::Matrix34InverseRigid(camera, view->view);
+    ape::ApeGuiObject* gui = popup.gui;
+    const float dx = popup.position.x - camera.translation.x;
+    const float dy = popup.position.y - camera.translation.y;
+    const float dz = popup.position.z - camera.translation.z;
+    if (!gui || dx * dx + dy * dy + dz * dz > kMaxDistanceSq)
+        return;
+
+    const auto negate = [](const ape::Vec3& v) { return ape::Vec3{-v.x, -v.y, -v.z, 0.0f}; };
+    ape::Matrix34 billboard;
+    billboard.xAxis = {camera.xAxis.x, camera.xAxis.y, camera.xAxis.z, 0.0f};
+    billboard.yAxis = negate(camera.yAxis);
+    billboard.zAxis = negate(camera.zAxis);
+    billboard.translation = {popup.position.x, popup.position.y, popup.position.z, 0.0f};
+
+    const ape::Vec3 scale = gui->GetScale();
+    const ape::xml::Color8 savedColor = gui->GetColor();
+    gui->SetColor(ape::xml::Color8{popup.color[0], popup.color[1], popup.color[2], popup.alpha});
+    gui->SetScale({scale.x * popup.scale, scale.y * popup.scale, scale.z * popup.scale, 0.0f});
+    gui->SetTransform(billboard);
+    gui->SetText(popup.text, false);
+    gui->SetAnchor(1);
+    gui->SetAlign(1);
+    gui->Tick(0.0f);
+    gui->Draw();
+    gui->SetScale(scale);
+    gui->SetColor(savedColor);
 }
 
 // @func 0x0033E218 GoalShootingGallery::OnLevelLoaded

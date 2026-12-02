@@ -6,6 +6,8 @@
 #include "sly/entity/PhysicsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeBase.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/world/ApeObj.h"
 #include "ape/core/ApeString.h"
@@ -199,6 +201,84 @@ uint32_t PropObjectDef::DefSlot6() const
     default:
         return 0;
     }
+}
+
+namespace {
+// Body properties of the prop's body. NOTE: names unknown; the second holds
+// the entity.
+constexpr uint32_t kBodyProp_A734004D = 0xA734004Du;
+constexpr uint32_t kBodyProp_A734004D_Value = 0x7A30D7E3u;
+constexpr uint32_t kBodyProp_Owner = 0x91C7CF5Bu;
+constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
+constexpr uint32_t kVar_Transform = 0x001E8ECCu;   // NOTE: name unknown (matrix variable)
+
+// A script that only reacts to its "Spawn" state: one state, no events and
+// no variables beyond a bound "this".
+bool IsSpawnOnlyScript(ape::ApeAnimScriptInstance* instance)
+{
+    ape::ApeAnimScript* script = instance->GetScript();
+    if (!script || script->GetStateCount() != 1 || script->GetEventCount() != 0)
+        return false;
+    const uint32_t vars = script->GetVarCount();
+    if (vars > 1 || (vars == 1 && !instance->ResolveObject(kVar_This, false)))
+        return false;
+    return script->FindState(kState_Spawn) != nullptr;
+}
+} // namespace
+
+// @func 0x000DDCA8 PropObjectEntity::PropObjectEntity
+// Clones the definition's body (named after the world object) and places it,
+// then starts the placement's script (the definition's by default) with the
+// entity's frame; its "Spawn" state runs on the first update.
+PropObjectEntity::PropObjectEntity(const PropObjectInstanceDesc& desc)
+    : Entity(desc)
+{
+    if (desc.scriptValues.Count() != 0)
+        propFlags |= kProp_UsePlacement;
+    flags = (flags & ~(3u << 22)) | ((Def()->defFlags & 3u) << 22);
+
+    const PropObjectDef* propDef = Def();
+    if (propDef->bodyTemplate) {
+        body = RigidBodyClone(propDef->bodyTemplate, object ? object->GetName() : "<unknown>");
+        PlaceBody();
+        RigidBodySetProperty(body, kBodyProp_A734004D, kBodyProp_A734004D_Value);
+        RigidBodySetProperty(body, kBodyProp_Owner, reinterpret_cast<uintptr_t>(this));
+    }
+
+    ape::ApeAnimScript* source = propDef->script;
+    if (desc.scriptName && desc.scriptName != propDef->scriptName) {
+        ape::ApeAnimScriptLibrary* library = ape::ApeAnimScriptLibrary::Get(0);
+        source = library ? library->FindScript(desc.scriptName) : nullptr;
+    }
+    if (!source)
+        return;
+    script = StartScript(source, 0, true);
+    if (!script)
+        return;
+    script->SetRemoveWhenFinished(false);
+    propFlags |= kProp_SpawnPending;
+    ape::ApeAnimScriptVar* var = script->FindVar(kVar_Transform);
+    if (var && var->GetType() == ape::AnimScriptVarType::Matrix)
+        static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(transform);
+    if (IsSpawnOnlyScript(script))
+        propFlags |= kProp_ScriptOneShot;
+}
+
+// @func 0x000DE208 PropObjectDef::Spawn
+// Prop objects are kept out of the state machine (no layers) and carry type
+// bit 70; definition flags 30/29 give the description's bits 16/15.
+Entity* PropObjectDef::Spawn(EntityPlacement* placement)
+{
+    PropObjectInstanceDesc desc(-1.0f, -1.0f, 0, 0, InstanceName(placement), this, nullptr, nullptr,
+                                ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
+                                (propDefFlags & (1u << 30)) != 0, (propDefFlags & (1u << 29)) != 0, false, true,
+                                false, false, false, false, 0, 0xFF, 0);
+    desc.typeBits[2] |= 0x40;
+    desc.scriptName = scriptName;
+    placement->FillInstanceDesc(desc);
+    auto* entity = new PropObjectEntity(desc);
+    entity->OnSpawn();
+    return entity;
 }
 
 // @func 0x000DE56C PropObjectEntity::OnSpawn

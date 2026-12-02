@@ -69,11 +69,14 @@ struct alignas(16) AnimIkGoal {
     ape::Vec3 target{};               // +0x20
     bool enabled = false;             // +0x30
 };
-// The look-at block (+0x74, 0xB0 bytes). NOTE: only its target is known.
+// The look-at block (+0x74, 0xB0 bytes). NOTE: only its target and blend
+// weights are known.
 struct alignas(16) AnimLookAt {
     uint8_t data_00[0x90] = {};
     ape::Vec3 target{};               // +0x90
-    uint8_t data_A0[0x10] = {};
+    uint8_t data_A0[0x08] = {};
+    float blend = 0.0f;               // +0xA8 current weight (cleared for a new target). NOTE: name assumed
+    float blendTarget = 0.0f;         // +0xAC weight it moves to (1 while there is a target)
 };
 
 // Pivot the controller places on a bone object (0x50 bytes): the animated

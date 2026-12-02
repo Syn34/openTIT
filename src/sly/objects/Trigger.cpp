@@ -35,6 +35,89 @@ uint32_t EntityId(const Entity* entity)
 }
 
 // ===========================================================================
+// Global report queue
+// ===========================================================================
+
+namespace {
+struct TriggerReport {
+    TriggerBase* trigger;
+    Entity* entity;
+    uint32_t key;       // entity id when the report was made
+    bool enter;         // record flag bit 31
+    bool heldRef;       // bit 30: the entity was alive and a reference was taken
+};
+
+std::vector<TriggerReport>& Reports()
+{
+    static std::vector<TriggerReport> reports;   // 0x01055B80 (8 KB of records on the console)
+    return reports;
+}
+} // namespace
+
+// Made by the phantom listener callbacks (0x0075A79C & co.): only triggers
+// fed by their listener (AABB volumes) take reports.
+void PostTriggerReport(TriggerBase* trigger, Entity* entity, bool enter)
+{
+    if (!trigger || !trigger->UsesListener())
+        return;
+    TriggerReport report{trigger, entity, EntityId(entity), enter, entity->IsAlive()};
+    if (report.heldRef)
+        entity->AddRef();
+    Reports().push_back(report);
+}
+
+// @func 0x0020F400 FlushTriggerReports
+// Hands the reports to their triggers (living ones only), in the order
+// they were made, then empties the queue.
+void FlushTriggerReports()
+{
+    std::vector<TriggerReport>& reports = Reports();
+    for (size_t i = 0; i < reports.size(); ++i) {
+        const TriggerReport report = reports[i];
+        if (report.heldRef)
+            report.entity->Release(false);
+        if (report.trigger->IsAlive())
+            report.trigger->ApplyReport(report.entity, report.key, report.enter, report.heldRef);
+    }
+    reports.clear();
+}
+
+// @func 0x0020F914 ClearTriggerReports
+// Drops every pending report, giving the references back.
+void ClearTriggerReports()
+{
+    for (const TriggerReport& report : Reports())
+        if (report.heldRef)
+            report.entity->Release(false);
+    Reports().clear();
+}
+
+void TriggerBase::ApplyReport(Entity* entity, uint32_t key, bool enter, bool heldRef)
+{
+    std::map<uint32_t, Entity*>& same = enter ? m_enterQueue : m_exitQueue;
+    std::map<uint32_t, Entity*>& opposite = enter ? m_exitQueue : m_enterQueue;
+    auto cancelled = opposite.find(key);
+    if (cancelled != opposite.end()) {
+        if (heldRef && cancelled->second) {
+            if (!enter && cancelled->second->HasTypeBit(kType_Character))
+                EntityUntrackTrigger(cancelled->second, this);
+            cancelled->second->Release(false);
+        }
+        opposite.erase(cancelled);
+    }
+
+    const bool inside = FindOccupant(entity) != -1;
+    if (inside == enter || !heldRef || !entity->IsAlive())
+        return;
+    if (same.count(EntityId(entity)))
+        return;
+    entity->AddRef();
+    if (enter && !m_enabled && entity->HasTypeBit(kType_Character))
+        EntityTrackTrigger(entity, this);
+    same[EntityId(entity)] = entity;
+}
+
+// ===========================================================================
 // Definition
 // ===========================================================================
 
@@ -274,24 +357,6 @@ int TriggerBase::FindOccupant(const Entity* entity) const
 {
     auto it = std::find(m_occupants.begin(), m_occupants.end(), entity);
     return it == m_occupants.end() ? -1 : (int)(it - m_occupants.begin());
-}
-
-void TriggerBase::QueueEnter(Entity* entity)
-{
-    if (!entity->IsAlive() || m_enterQueue.count(EntityId(entity)))
-        return;
-    entity->AddRef();
-    if (!m_enabled && entity->HasTypeBit(kType_Character))
-        EntityTrackTrigger(entity, this);
-    m_enterQueue[EntityId(entity)] = entity;
-}
-
-void TriggerBase::QueueExit(Entity* entity)
-{
-    if (!entity->IsAlive() || m_exitQueue.count(EntityId(entity)))
-        return;
-    entity->AddRef();
-    m_exitQueue[EntityId(entity)] = entity;
 }
 
 // @func 0x0020C2BC TriggerBase::RegisterNavObstacle

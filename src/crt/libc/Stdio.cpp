@@ -327,6 +327,12 @@ void* WriteToStream(void* state, const char* text, size_t length)
     return std::fwrite(text, 1, length, stream) == length ? stream : nullptr;
 }
 
+// @func 0x007231A8 CopyVaList
+void CopyVaList(va_list& dst, va_list src)
+{
+    va_copy(dst, src);
+}
+
 // @func 0x00724620 FormatToSink
 // _Printf(): formats `fmt` with `args` and passes the text to `sink`.
 // Returns the number of characters produced, or -1 if formatting failed or

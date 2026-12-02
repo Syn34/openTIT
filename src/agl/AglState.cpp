@@ -277,10 +277,15 @@ void CommitFragmentProgram()
     }
 }
 
-// NOTE: the vertex array binding shared by mesh and draw list draws
-// (0x0079E0C0 on the console, outside this range): the streams of 'decl'
-// that the bound vertex program reads are pointed at 'base'; attributes the
-// previous binding enabled and this one does not use are disabled.
+// Vertex array binding (draw list draws; the port also uses it for meshes):
+// the streams of 'decl' that the bound vertex program reads are pointed at
+// 'base'; attributes the previous binding enabled and this one does not use
+// are disabled.
+// NOTE: the console version also takes a byte offset into the buffer and an
+// index into a per-buffer stride table at decl+0x78; its only caller (the
+// draw list replay) passes 0 for both, which is what 'base' and
+// decl->stride express here.
+// @func 0x0079E0C0 BindVertexArrays
 void BindVertexArrays(const AglVertexDecl* decl, gpu::GpuPtr base)
 {
     AglRenderState& state = GetRenderState();
