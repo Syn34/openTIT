@@ -167,3 +167,21 @@
   SeqActorQteCommand (button mash scrubbing actor clips with root motion); the script command
   now passes its actor records. 0x0027C98C (control component byte +0x58) is not modelled.
   Paris chase QTE (0x004360CC..) needs Havok phantoms; not ported.
+
+## agent2: penguin games, water grid, sequencer (pass 11)
+* `PenguinPunch.cpp` and `PenguinWhack.cpp`: the record logic (walk, toss, punch, flight paths;
+  rise, whack) and each game's camera, spawning, input, message handler and montage frame.
+  Whack's transforms are `standInStart` (+0x80) and `holeTransforms[4]` (+0xC0).
+* `PenguinMontage.cpp`: Reset 0x0041F2C4 builds each round's games in a shuffled order (ten of
+  each game, blocks shuffled so no game follows itself), OnMessage 0x00420148 runs the front
+  game at the round's speed, counts wins/losses, plays the round's cue cutscenes, replays a
+  lost game of the last round and loses at three losses; PlayCutscene 0x004200E8. The rounds
+  are read through the owner goal (GoalPenguinMontageGame); `desc` points at its +0xA14.
+  PenguinMinigame gained montageSlot (+0x38), montageGoal (+0x40), montageRound (+0x4C).
+* `PenguinSumo.cpp`: record states 12-15 (ring outs) and PenguinSumoMinigame::Win 0x00413BAC.
+  Still open: record states 0-11 (0x00414058-0x00416360), the record update 0x004168B0, the
+  camera follow 0x00417EB8, HandleGameMessage 0x004180E0 and the montage frame 0x00418EA8.
+* Slingshot (0x0040AB98-0x00413088) is not ported.
+* `WaveDistortionGrid.cpp`: the ripple grid (level init 0x00428F34, update, execute, draw on
+  the render thread); the frame copy texture 0x00512940 is a TODO.
+* `Sequencer.cpp`: InitSequencer 0x0042ADA0 (level pools).
