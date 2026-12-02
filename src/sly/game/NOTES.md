@@ -416,3 +416,34 @@
   (spawn object name, scatter, speeds, angular velocities, LockToWorldY, setting names) than
   `SpawnerSettings` models, and the spawner association hook (`g_saiAssociationHooks`) is not
   connected, so the port's spawners never get real settings yet.
+
+## agent2: menus, level gate, spawner settings, level data (pass 11)
+* `SlyGameMenus.cpp`: OpenMenu 0x00470750 (page GUI table 0x00F65E70; page names options,
+  options_game, ..., cloud, upload, download), helpers BeginMenuBackdrop/EndMenuBackdrop/
+  PauseUnderMenu/StopWorldForMenu. `MenuMovieList g_menuMovies` and `g_darkScreenWasOn` live in
+  SlyGameStateData.h.
+* `SlyGameMenuGate.cpp`: UpdateLevelGate 0x0048CF08 with untagged page helpers (item wheel,
+  pause close, menu movies, auto save, load, save, settings). Map screen show/hide
+  (0x00386560/0x00386140) and cloud upload/download page updates (0x00475F70/0x00472470) are
+  TODO stubs in `GameStateHooks`.
+* `SlyGameShell.cpp`: SlyGame::Begin 0x004682C8 (trophies, Havok memory, settings, pad audio,
+  GUI, save system, upgrades, awards, level list, audio, wind, state machine, start options);
+  AppInit calls it. CheckPreorderUnlock 0x00467E68 and CreateGadgetViews 0x00467050 are TODO.
+* `SpawnerSettingsRead.cpp`: the entity spawner, AI spawner and spawner group association
+  callbacks are installed in `g_saiAssociationHooks`; settings copies are cached per Setting.
+  SpawnerSettings gained spawnObjName (moved from AISpawnerSettings), forceSpawnerNameAsObjName,
+  lockToWorldY and settingNames[3].
+* Spawner::SpawnOne 0x00452058 is still not ported. Decoded outline: spawn point matrix, or
+  RandomSpawnPoint 0x00451E80 (also open), then LockToWorldY keeps it upright; the object name
+  is the spawner's own (ForceUseSpawnerNameAsObjName) or SpawnObjName; with SpawnDefName the
+  definition is found and placed as an actor (0x00735604, physics placement 0x000CC4D4, random
+  speed and angular velocity), otherwise a setting name is looked up (the random Alt draws are
+  vestigial) and built as Sly_Teleporter (TeleporterDef/DestObj/DestLevel) or ObjectActor
+  (0x001EB478); the tail updates the spawned list, the group counters and events.
+* `SplineKinds.cpp`: SplineKindOf 0x004A1244 (tag set 0x922D3BD1 "type" through the byte table
+  0x00AEB576, else the second word of the name) and CreateTaggedSplineInstance 0x004A22D8.
+* `SlyGameLevelParams.cpp`: ParseAnimGroup 0x0047F588; LevelParams::AnimGroup now has its
+  animation list, points (two vectors, a hash, a float, seven flags), rotation quaternion
+  (degrees x/y/z) and settings. Most attribute names are still hashes.
+* Audio: VoiceStreamPosition 0x0044C888, VoiceStreamLoops 0x0044C9D0 (new backend virtuals),
+  SetPadAudioOutput 0x0044BCDC, OnLevelAudioLeft 0x0044D9DC (end of LeaveMainState).

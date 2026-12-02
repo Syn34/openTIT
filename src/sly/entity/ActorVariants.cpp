@@ -13,6 +13,16 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/objects/EntityPlacements.h"
+#include "sly/entity/ActorHooks.h"
+#include "sly/entity/Character.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/SlyGame.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
+#include <cmath>
 
 namespace sly {
 namespace entity {
@@ -522,6 +532,267 @@ Entity* ActorB17990Def::Spawn(EntityPlacement* placement)
     auto* mover = new ActorB17990(desc);
     mover->OnSpawn();
     return mover;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+// -- ActorB15E60 (extending rail part) ---------------------------------------------------
+
+namespace {
+constexpr uint32_t kVar_RailDelay = 0x5AD13A0Bu;          // float: the delay. NOTE: name unknown
+constexpr uint32_t kState_RailWaiting = 0xA5724322u;      // a rider arrived at rest: delay runs
+constexpr uint32_t kState_RailExtend = 0x8B3EA8A4u;       // a rider arrived on a moving part
+constexpr uint32_t kState_RailDelayOver = 0x6C09E0B1u;    // the delay ran out: extending
+constexpr uint32_t kState_RailAbandoned = 0xE0856145u;    // the rider left during the delay
+constexpr uint32_t kState_RailLeftAtEnd = 0x4A1380A0u;    // the last rider left a fully extended part
+constexpr uint32_t kState_RailLeft = 0xD3FD4422u;         // the last rider left a moving part
+constexpr uint32_t kState_RailExtended = 0x850AF197u;     // reached maxExtent
+constexpr uint32_t kState_RailRetracted = 0x6DDCBD59u;    // back at minExtent
+constexpr int kState0_Rail = 3;                           // character layer 0 rail state
+
+// `world` expressed in the frame `parent` (inverse of a rigid transform).
+ape::Matrix34 InFrameOf(const ape::Matrix34& parent, const ape::Matrix34& world)
+{
+    ape::Matrix34 out;
+    ape::Matrix34InvRotateVector(out.xAxis, world.xAxis, parent);
+    ape::Matrix34InvRotateVector(out.yAxis, world.yAxis, parent);
+    ape::Matrix34InvRotateVector(out.zAxis, world.zAxis, parent);
+    ape::Matrix34InvTransformPoint(out.translation, world.translation, parent);
+    return out;
+}
+
+ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p)
+{
+    return { p.x * m.xAxis.x + p.y * m.yAxis.x + p.z * m.zAxis.x + m.translation.x,
+             p.x * m.xAxis.y + p.y * m.yAxis.y + p.z * m.zAxis.y + m.translation.y,
+             p.x * m.xAxis.z + p.y * m.yAxis.z + p.z * m.zAxis.z + m.translation.z, 0.0f };
+}
+
+// Looks up a bone (and its parent) or, failing that, an object of the
+// entity's hierarchy.
+void ResolveAnchor(const Entity& entity, uint32_t name, ape::world::ApeSkeletonBone*& bone,
+                   ape::world::ApeSkeletonBone*& parentBone, ape::world::ApeObj*& object)
+{
+    if (!name)
+        return;
+    bone = entity.GetBoneByName(name);
+    if (bone)
+        parentBone = entity.GetBone(bone->def->parent);
+    else
+        object = EntityFindObject(&entity, name);
+}
+} // namespace
+
+// @func 0x001B1990 ActorB15E60::ActorB15E60
+ActorB15E60::ActorB15E60(const objects::ActorB15E60InstanceDesc& desc)
+    : ActorEntity(desc),
+      minExtent(desc.field_D0[0]),
+      extent(desc.field_D0[0]),
+      maxExtent(desc.field_D0[1]),
+      extendRate(desc.field_D0[2]),
+      retractRate(desc.field_D0[3]),
+      delay(desc.field_D0[4])
+{
+    frame = ape::world::kWorldIdentity;
+    const auto* railDef = static_cast<const ActorB15E60Def*>(def);
+    railFlags &= ~(kFlag_Extending | kFlag_SplinePending);
+    if (railDef->field_130[0])
+        railFlags |= kFlag_SplinePending;
+    ResolveAnchor(*this, railDef->field_130[1], anchorBone, anchorParentBone, anchorObject);
+    ResolveAnchor(*this, railDef->field_130[2], endBone, endParentBone, endObject);
+
+    if ((anchorBone || anchorObject) && (endBone || endObject)) {
+        if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton())
+            skeleton->UpdateModel();
+        object->UpdateWorld(false, false);
+        const ape::Vec3 anchor = AnchorPosition();
+        if (endBone)
+            ape::world::Matrix34Mul(frame, *endBone->model, object->GetWorld());
+        else
+            frame = endObject->GetWorld();
+        direction = { frame.translation.x - anchor.x, frame.translation.y - anchor.y,
+                      frame.translation.z - anchor.z, 0.0f };
+        const float lengthSq = direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
+        if (lengthSq >= 1e-5f) {
+            const float inv = 1.0f / std::sqrt(lengthSq);
+            direction = { direction.x * inv, direction.y * inv, direction.z * inv, 0.0f };
+        }
+    }
+    if (animScript) {
+        ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_RailDelay);
+        if (var && var->GetType() == ape::AnimScriptVarType::Float)
+            static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(delay);
+    }
+}
+
+// @func 0x001B1EE8 ActorB15E60Def::Spawn
+Entity* ActorB15E60Def::Spawn(EntityPlacement* placement)
+{
+    objects::ActorB15E60InstanceDesc desc(InstanceName(placement), this);
+    placement->FillInstanceDesc(desc);
+    auto* actor = new ActorB15E60(desc);
+    actor->OnSpawn();
+    return actor;
+}
+
+// @func 0x001B18A0 ActorB15E60::AnchorPosition
+ape::Vec3 ActorB15E60::AnchorPosition() const
+{
+    if (anchorBone)
+        return TransformPoint(object->GetWorld(), anchorBone->model->translation);
+    if (anchorObject)
+        return anchorObject->GetWorld().translation;
+    // NOTE: the console reads the object without checking it.
+    return { 0.0f, 0.0f, 0.0f, 0.0f };
+}
+
+// @func 0x001B2D84 ActorB15E60::Update
+bool ActorB15E60::Update(float dt)
+{
+    if (!ActorEntity::Update(dt))
+        return false;
+    if (railFlags & kFlag_SplinePending) {
+        const uint32_t name = static_cast<const ActorB15E60Def*>(def)->field_130[0];
+        if (animScript)
+            if (void* fromScript = ScriptVarSplineInstance(animScript, name))
+                spline = fromScript;
+        if (!spline)
+            spline = FindSplineInHierarchy(object, name);
+        if (!spline)
+            spline = objects::FindSplineDef(name);
+        railFlags &= ~kFlag_SplinePending;
+    }
+    UpdateRiders(dt);
+    return true;
+}
+
+// @func 0x001B2A48 ActorB15E60::UpdateRiders
+void ActorB15E60::UpdateRiders(float dt)
+{
+    const bool wasExtending = (railFlags & kFlag_Extending) != 0;
+    bool ridden = false;
+    if (spline) {
+        constexpr uint32_t kTypeBit_Character = 0x8;
+        for (uint32_t i = 0; i < g_game->localPlayerCount && !ridden; ++i) {
+            Entity* player = g_game->players[i].character;
+            if (!player || !(player->flags & kEnt_Alive) || !(player->typeBits[0] & kTypeBit_Character))
+                continue;
+            if (EntityGetState(player, 0) != kState0_Rail)
+                continue;
+            uint32_t segment = 0;
+            if (static_cast<Character*>(player)->AttachedSpline(nullptr, nullptr, &segment) != spline)
+                continue;
+            // NOTE: the meaning of the kind range 2..15 is not known.
+            ridden = segment >= 2 && segment <= 15;
+        }
+    }
+
+    auto playState = [this](uint32_t state) {
+        if (animScript)
+            animScript->SetStateAndUpdate(state);
+    };
+    if (delayTimer > 0.0f) {
+        if (!ridden) {
+            delayTimer = 0.0f;
+            railFlags &= ~kFlag_Extending;
+            playState(kState_RailAbandoned);
+            return;
+        }
+        delayTimer = std::max(delayTimer - dt, 0.0f);
+        if (delayTimer <= 0.0f) {
+            playState(kState_RailDelayOver);
+            railFlags |= kFlag_Extending;
+        }
+        return;
+    }
+    if (ridden && !wasExtending) {
+        if (extent == minExtent) {
+            delayTimer = delay;
+            if (delay <= 0.0f)
+                railFlags |= kFlag_Extending;
+            else
+                railFlags &= ~kFlag_Extending;
+            playState(kState_RailWaiting);
+        } else {
+            delayTimer = 0.0f;
+            railFlags |= kFlag_Extending;
+            playState(kState_RailExtend);
+        }
+    } else if (!ridden && wasExtending) {
+        railFlags &= ~kFlag_Extending;
+        playState(extent == maxExtent ? kState_RailLeftAtEnd : kState_RailLeft);
+    }
+}
+
+// @func 0x001B2F00 ActorB15E60::PostUpdate
+bool ActorB15E60::PostUpdate(float dt)
+{
+    if (!ActorEntity::PostUpdate(dt))
+        return false;
+    if (railFlags & kFlag_Extending) {
+        if (extent < maxExtent) {
+            extent += extendRate * dt;
+            if (extent >= maxExtent) {
+                extent = maxExtent;
+                if (animScript)
+                    animScript->SetStateAndUpdate(kState_RailExtended);
+            }
+        }
+    } else if (extent > minExtent) {
+        extent -= retractRate * dt;
+        if (extent <= minExtent) {
+            extent = minExtent;
+            if (animScript)
+                animScript->SetStateAndUpdate(kState_RailRetracted);
+        }
+    }
+    const ape::Vec3 anchor = AnchorPosition();
+    frame.translation = { direction.x * extent + anchor.x, direction.y * extent + anchor.y,
+                          direction.z * extent + anchor.z, frame.translation.pad };
+    if (endBone) {
+        // The skeleton is posed once the frame's animation has been applied.
+        GameWorldQueueCallback(1, &ActorB15E60::PoseEndBoneCallback, this, this);
+    } else if (endObject) {
+        endObject->m_world = frame;
+        endObject->m_flags &= static_cast<uint16_t>(~ape::world::kObjFlag_Dirty);
+        if (ape::world::ApeObj* parent = endObject->GetParent())
+            endObject->m_local = InFrameOf(parent->GetWorld(), frame);
+        else
+            endObject->m_local = frame;
+        endObject->MarkDirty();
+        object->MarkDirty();
+        object->UpdateWorld(false, false);
+    }
+    return true;
+}
+
+// @func 0x001B3420 ActorB15E60::PoseEndBone
+void ActorB15E60::PoseEndBone()
+{
+    if (!endBone)
+        return;
+    *endBone->model = InFrameOf(object->GetWorld(), frame);
+    *endBone->local = *endBone->model;
+    // NOTE: the console takes the parent bone without checking it.
+    if (endParentBone)
+        *endBone->local = InFrameOf(*endParentBone->model, *endBone->local);
+    if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton()) {
+        skeleton->flags |= ape::world::kSkelFlag_Dirty;
+        skeleton->UpdateModel();
+    }
+    object->MarkDirty();
+    object->UpdateWorld(false, false);
+}
+
+// @func 0x001B37C0 ActorB15E60::PoseEndBoneCallback
+void ActorB15E60::PoseEndBoneCallback(void* unused, Entity* actor)
+{
+    (void)unused;
+    static_cast<ActorB15E60*>(actor)->PoseEndBone();
 }
 
 } // namespace entity

@@ -255,7 +255,10 @@ void CharacterClearFlag2C6Bit6(Entity*) {}
 void GameWorldSetBossFlag(bool) {}
 void HudSetContext(Entity* entity, const char* name) { hud::SetContextByString(entity, name); }
 void HudSetContext(Entity* entity, uint32_t nameHash) { hud::SetContext(entity, nameHash); }
-bool HudObjectPausesAI(const hud::HudObject*) { return false; }
+bool HudObjectPausesAI(const hud::HudObject* element)
+{
+    return element && element->object && hud::ObjectVisible(element->object);
+}
 
 ape::ApeRefCounted* EntityScriptObject(const Entity*) { return nullptr; }
 void ReleaseAnimScript(ape::ApeAnimScriptInstance*) {}

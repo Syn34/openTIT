@@ -18,12 +18,16 @@
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/Minigame.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/levels/ai/AIHooks.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
 #include <cstring>
@@ -276,10 +280,10 @@ void AlterEgoEntity::SetAlterState(int32_t state)
             RigidBodyAddToWorld(rigidBody, collisionGroup);
         else if (rigidBody)
             RigidBodySetFilterGroup(rigidBody, collisionGroup);
-        field_18C = 0;
+        stateTime = 0.0f;
         break;
     case 3:
-        field_18C = 0;
+        stateTime = 0.0f;
         break;
     case 4:
         if (rigidBody && RigidBodyInWorld(rigidBody))
@@ -290,6 +294,85 @@ void AlterEgoEntity::SetAlterState(int32_t state)
     }
     alterState = state;
 }
+
+// @func 0x0017B518 AlterEgoEntity::PostUpdate
+bool AlterEgoEntity::PostUpdate(float dt)
+{
+    enum : int32_t { kAlter_Alive = 1, kAlter_Still = 2, kAlter_Fading = 3, kAlter_Gone = 4 };
+    constexpr uint32_t kHud_Race = 0x2508CAD1u;            // NOTE: element name unknown
+    constexpr uint32_t kState_LifetimeOver = 0x879F2BDAu;  // NOTE: name unknown
+    constexpr uint32_t kAlterFlag_Remove = 0x8000u;
+    constexpr float kStillTolerance = 0.001f;
+
+    flashTime += dt;
+    if (flashTime > 1.0f)
+        flashTime -= 1.0f;
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+
+    const AlterEgoDef* alterDef = Def();
+    auto copyBodyTransform = [this]() {
+        if (rigidBody && RigidBodyInWorld(rigidBody))
+            Entity::SetTransform(RigidBodyTransform(rigidBody));
+    };
+    switch (alterState) {
+    case kAlter_Alive:
+    case kAlter_Still: {
+        // The race HUD holds everything while it shows its element.
+        if (levels::ai::HudObjectPausesAI(hud::Find(kHud_Race)))
+            return true;
+        stateTime += dt;
+        UpdateScreenEvents();
+        if (health > 0.0f && flashing)
+            AddToInstanceRenderList(this);   // so UpdateFade runs this frame
+        if (rigidBody && !(flags & kEnt_80) && !RigidBodyInWorld(rigidBody)) {
+            // The body was taken out of the world: the alter ego is gone.
+            SetAlterState(kAlter_Gone);
+            break;
+        }
+        const float lifetime = alterDef->field_C4;   // negative: forever
+        if (lifetime >= 0.0f && stateTime >= lifetime) {
+            if (animScript)
+                animScript->SetState(kState_LifetimeOver);
+            SetAlterState(alterDef->field_F0 > 0.0f ? kAlter_Fading : kAlter_Gone);
+            break;
+        }
+        if (alterState == kAlter_Still && rigidBody && RigidBodyInWorld(rigidBody)) {
+            const ape::Vec3 velocity = RigidBodyLinearVelocity(rigidBody);
+            if (std::fabs(velocity.x) > kStillTolerance || std::fabs(velocity.y) > kStillTolerance ||
+                std::fabs(velocity.z) > kStillTolerance) {
+                const ape::Vec3 zero{ 0.0f, 0.0f, 0.0f, 0.0f };
+                RigidBodySetLinearVelocity(rigidBody, zero);
+                RigidBodySetAngularVelocity(rigidBody, zero);
+            }
+        }
+        copyBodyTransform();
+        break;
+    }
+    case kAlter_Fading: {
+        const float fadeTime = alterDef->field_F0;
+        stateTime += dt;
+        const float t = std::clamp(stateTime / fadeTime, 0.0f, 1.0f);
+        SetAlpha(static_cast<uint8_t>(static_cast<int>((1.0f - t) * 255.0f)), true, true, false);
+        if (stateTime >= fadeTime)
+            SetAlterState(kAlter_Gone);
+        copyBodyTransform();
+        break;
+    }
+    case kAlter_Gone:
+        return false;
+    default:
+        break;
+    }
+    if (alterFlags & kAlterFlag_Remove) {
+        alterFlags &= ~kAlterFlag_Remove;
+        SetAlterState(kAlter_Gone);
+    }
+    return true;
+}
+
+// TODO(0x0017A3F0 AlterEgoEntity::UpdateScreenEvents)
+void AlterEgoEntity::UpdateScreenEvents() {}
 
 // @func 0x0017A178 AlterEgoEntity::SendScriptEvent
 void AlterEgoEntity::SendScriptEvent(uint32_t event)
@@ -630,6 +713,65 @@ void TargetableB::UpdateFade()
     flashVisible = (flags & kEnt_Visible) != 0;
     SetVisible(false, true, true, false);
 }
+
+// @func 0x00195F70 TargetableB::Update
+bool TargetableB::Update(float dt)
+{
+    enum : int { kState_Spawn = 0, kState_Appear = 1, kState_Active = 2, kState_Ready = 3, kState_Gone = 6 };
+    constexpr uint32_t kHud_Race = 0x2508CAD1u;   // NOTE: element name unknown
+
+    if (health > 0.0f && killPending) {
+        Damage(maxHealth, g_game->players[0].character, 0);
+    }
+    if (health <= 0.0f) {
+        if (EntityComponent* skin = EntitySkin(this))
+            SkinSetFlag30(skin, false);
+        if (GetTargetState() == kState_Active)
+            SetTargetState(kState_Gone);
+    } else if (field_1B4 != 0) {
+        --field_1B4;
+    }
+    if (health > 0.0f && flashing) {
+        flashTime += dt;
+        AddToInstanceRenderList(this);   // so UpdateFade runs this frame
+    }
+
+    if (!raceHud)
+        raceHud = hud::Find(kHud_Race);
+    // The race HUD shows its element while everyone has to wait.
+    const bool held = levels::ai::HudObjectPausesAI(raceHud);
+    if (!held) {
+        switch (GetTargetState()) {
+        case kState_Spawn:
+            SetTargetState(kState_Appear);
+            break;
+        case kState_Appear:
+            SetTargetState(kState_Ready);
+            break;
+        case kState_Active:
+            UpdateDriving(dt);
+            if (growDuration > 0.0f) {
+                growTime += dt;
+                float scale = growTime / growDuration;
+                if (scale > 1.0f) {
+                    scale = 1.0f;
+                    growDuration = 0.0f;
+                }
+                SetScale({ scale, scale, scale, 0.0f }, true);
+            }
+            break;
+        case kState_Ready:
+            SetTargetState(kState_Active);
+            break;
+        default:
+            break;
+        }
+    }
+    return ScriptedEntity::Update(dt);
+}
+
+// TODO(0x00195440 TargetableB::UpdateDriving)
+void TargetableB::UpdateDriving(float dt) { (void)dt; }
 
 // @func 0x00192F00 TargetableB::Damage
 bool TargetableB::Damage(float amount, Entity* source, uint32_t type)
@@ -1216,6 +1358,25 @@ void CompoundEntity::ForgetHavokObject(void* object)
             return;
         }
     }
+}
+
+ape::Vec3 CompoundEntity::s_bodyOffset{ 0.0f, 0.0f, 0.0f, 0.0f };
+
+// @func 0x001725C0 CompoundEntity::SetTransform
+void CompoundEntity::SetTransform(const ape::Matrix34& m)
+{
+    Entity::SetTransform(m);
+    if (!rigidBody || !RigidBodyInWorld(rigidBody))
+        return;
+    constexpr uint32_t kBentleyLayer = 8;
+    ape::Matrix34 bodyTransform = m;
+    bodyTransform.translation = { m.translation.x + s_bodyOffset.x, m.translation.y + s_bodyOffset.y,
+                                  m.translation.z + s_bodyOffset.z, 0.0f };
+    // NOTE: the console compares against the position before the move, but
+    // without the offset (always zero in practice).
+    MoveBody(rigidBody, bodyTransform);
+    RigidBodySetFilterInfo(rigidBody, physics::MakeFilterInfo(kBentleyLayer, collisionGroup));
+    classBits |= 1;   // player
 }
 
 // @func 0x001728F0 CompoundEntity::OnStep
