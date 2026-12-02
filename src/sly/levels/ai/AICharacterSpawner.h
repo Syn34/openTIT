@@ -19,7 +19,6 @@ class PropertyBlock;
 // Values of a "Sly_AISpawner" setting object (base spawner values plus the
 // AI spawner parameters; descriptors named in the comments).
 struct AISpawnerSettings : SpawnerSettings {
-    const char* spawnObjName = nullptr;          // 0x010AAFF8 "SpawnObjName"
     const char* aiSettingName = nullptr;         // 0x010AB388 "SpawnAISettingName"
     const char* aiSettingNameAlt1 = nullptr;     // 0x010AB3A0 "AISettingNameAlt1"
     const char* aiSettingNameAlt2 = nullptr;     // 0x010AB3B8 "AISettingNameAlt2"

@@ -9,6 +9,7 @@
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace sly {
 
@@ -40,6 +41,10 @@ void SpawnedRelease(WorldObject* object);
 // is a spawn group object (ApeBase type 0x0C).
 WorldObject* WorldObjectParent(const WorldObject* object);
 bool WorldObjectIsGroup(const WorldObject* object);
+
+// Name hashes of the point instances directly under a level object (its
+// ApeObj children of type 0x0C), appended to `out`.
+void ChildPointNameHashes(const WorldObject* object, std::vector<uint32_t>& out);
 
 // Looks up a level object instance by name hash in the loaded level.
 WorldObject* FindLevelInstance(uint32_t nameHash);

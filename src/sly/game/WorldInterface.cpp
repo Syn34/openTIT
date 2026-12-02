@@ -20,6 +20,7 @@ void SpawnedKill(WorldObject* object) { (void)object; }
 void SpawnedRelease(WorldObject* object) { (void)object; }
 
 WorldObject* FindLevelInstance(uint32_t nameHash) { (void)nameHash; return nullptr; }
+void ChildPointNameHashes(const WorldObject* object, std::vector<uint32_t>& out) { (void)object; (void)out; }
 
 bool IsPointInCameraView(const ape::Vec3& point) { (void)point; return false; }
 bool SpawnGateAllows() { return true; }

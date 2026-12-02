@@ -125,6 +125,14 @@ bool DebugForce30Hz() { return false; }
 // TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
 // 0x0034A8DC): the animation streaming and clip modules' level set-up.
 void PhysicsLevelInit() {}
+// TODO(0x00386560 / 0x00386140): the map element's show and hide.
+void MapScreenShow(hud::HudObject*) {}
+void MapScreenHide(hud::HudObject*) {}
+// TODO(0x00475F70 / 0x00472470): the cloud save pages.
+void CloudUploadPageUpdate(SlyGame&, bool) {}
+void CloudDownloadPageUpdate(SlyGame&, bool) {}
+void ControlTick(entity::Entity*, float) {}
+
 void AnimStreamingLevelInit() {}
 void* CreateAnimStreamer() { return nullptr; }
 void AnimStreamerLevelStart() {}
