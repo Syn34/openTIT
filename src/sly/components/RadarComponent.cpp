@@ -25,6 +25,9 @@
 
 #include "sly/game/FxManager.h"
 #include "sly/objects/TriggerTypes.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/game/ObjectHelpers.h"
+#include "ape/level/ApeGui.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/game/GameMath.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -34,6 +37,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <vector>
 
 namespace sly {
 namespace components {
@@ -104,6 +109,14 @@ constexpr uint32_t kMarker_UsePath = 1u << 22;   // the marker asks for a nav pa
 constexpr uint32_t kMarker_Safe = 0x04000000u;     // NOTE: bit 26, meaning unknown
 constexpr uint32_t kMarker_DefaultFlags = 0x80000000u;
 constexpr uint32_t kMarker_KeptBits = 0x001FFFFFu;
+
+// p * m (row vectors, translation included).
+ape::Vec3 TransformPoint(const ape::Vec3& p, const ape::Matrix34& m)
+{
+    return {p.x * m.xAxis.x + p.y * m.yAxis.x + p.z * m.zAxis.x + m.translation.x,
+            p.x * m.xAxis.y + p.y * m.yAxis.y + p.z * m.zAxis.y + m.translation.y,
+            p.x * m.xAxis.z + p.y * m.yAxis.z + p.z * m.zAxis.z + m.translation.z, 0.0f};
+}
 
 uint32_t ScriptStateOf(const ape::ApeAnimScriptInstance* instance)
 {
@@ -288,7 +301,7 @@ void RadarComponent::DestroyPath(RadarPath* path)
             piece.object->Release();
             piece.object = nullptr;
         }
-        piece.field_04 = 0;
+        piece.part = nullptr;
     }
     path->pieces.Release();
     for (levels::ai::NavAgent*& agent : path->navAgent) {
@@ -713,18 +726,297 @@ void RadarComponent::UpdateGuide(float dt)
     guideAlpha = timedOut ? 0.0f : 1.0f;
 }
 
-// TODO(0x0029D2A8 RadarComponent::UpdatePaths): fades and places the path
-// pieces (0x0029BD38, 0x0029C0E8, 0x0029C240).
-void RadarComponent::UpdatePaths(float dt)
+// TODO(0x0029C240 RadarComponent::UpdatePath): routes the path (nav agents
+// when usePath, else straight or along the spline), places its pieces and the
+// guide, shows or hides them and picks the head piece (vector code, 8 KB of
+// stack for the route points). Until then paths keep no head piece.
+float RadarComponent::UpdatePath(float dt, RadarPath* path)
 {
     (void)dt;
+    (void)path;
+    return std::numeric_limits<float>::max();
 }
 
-// TODO(0x0029DFC0 RadarComponent::BuildPaths): a new path (0x002997C8,
-// 0x0029D8B0) for every marker no path matches yet.
+// @func 0x0029BD38 RadarComponent::SpreadPathHeads
+void RadarComponent::SpreadPathHeads()
+{
+    constexpr float kMinGap = 0.03141593f;   // pi / 100
+    constexpr float kSpread = 0.06283186f;   // pi / 50
+    if (!sweep)
+        return;
+    std::vector<float> used;
+    for (RadarPath* path : paths) {
+        if (path->headPiece == -1 || path->pieces.Count() == 0)
+            continue;
+        ape::world::ApeObj* head = path->pieces[static_cast<uint32_t>(path->headPiece)].object;
+        const ape::Matrix34& local = head->GetLocal();
+        float heading = std::atan2(local.zAxis.x, local.zAxis.z);
+        // Step away from headings already taken.
+        for (float other : used) {
+            const float delta = heading - other;
+            if (delta >= 0.001f && delta < kMinGap)
+                heading = other + kSpread;
+            else if (delta < 0.001f && delta > -kMinGap)
+                heading = other - kSpread;
+        }
+        used.push_back(heading);
+
+        const ape::Vec3 forward = {ape::FastSin(heading), 0.0f, ape::FastCos(heading), 0.0f};
+        ape::Matrix34 frame = local;
+        frame.zAxis = forward;
+        ape::Vec3Cross(frame.xAxis, forward, local.yAxis);
+        frame.translation = sweep->GetLocal().translation;
+        const auto same = [](const ape::Vec3& a, const ape::Vec3& b) {
+            return a.x == b.x && a.y == b.y && a.z == b.z;
+        };
+        if (!same(frame.xAxis, local.xAxis) || !same(frame.zAxis, local.zAxis) ||
+            !same(frame.translation, local.translation))
+            head->SetLocalTransform(frame);
+    }
+}
+
+// @func 0x0029D2A8 RadarComponent::UpdatePaths
+// Updates every path; the path nearest its marker (or the first safehouse
+// path with pieces) keeps its pieces, the others only show their arrow part.
+void RadarComponent::UpdatePaths(float dt)
+{
+    int best = -1;
+    float bestDistance = std::numeric_limits<float>::max();
+    bool bestForced = false;
+    for (uint32_t i = 0; i < paths.Count(); ++i) {
+        RadarPath* path = paths[i];
+        const float distance = UpdatePath(dt, path);
+        const bool forced = (path->flags & RadarPath::kHideout) != 0 && path->pieces.Count() != 0;
+        if (!bestForced && (forced || distance < bestDistance)) {
+            best = static_cast<int>(i);
+            bestDistance = distance;
+            bestForced = forced;
+        }
+    }
+    SpreadPathHeads();
+    if (best == -1)
+        return;
+    for (uint32_t i = 0; i < paths.Count(); ++i) {
+        RadarPath* path = paths[i];
+        if (!path)
+            continue;
+        const bool primary = static_cast<int>(i) == best || paths.Count() < 2;
+        for (RadarPath::Piece& piece : path->pieces) {
+            if (!piece.object)
+                continue;
+            if (primary) {
+                if (piece.part) {
+                    piece.part->SetVisible(piece.object->IsVisible(), true);
+                    piece.part->SetScale({compassScale, 1.0f, compassScale, 0.0f}, false);
+                }
+            } else {
+                piece.object->SetVisible(false, true);
+                if (piece.part)
+                    piece.part->SetVisible(piece.object->IsVisible(), true);
+            }
+        }
+    }
+}
+
+// @func 0x002997C8 RadarPath::RadarPath
+RadarPath::RadarPath(const goals::GoalMarker& marker, entity::Entity* guideEntity, bool showGuide, bool showPieces)
+    : spline(marker.spline),
+      target(static_cast<entity::Entity*>(marker.entity)),
+      targetPosition{marker.position[0], marker.position[1], marker.position[2], 0.0f},
+      point(marker.point),
+      guide(guideEntity),
+      width(marker.field_7C)
+{
+    pieces.Init(8, nullptr, false);
+    const uint32_t m = marker.flags78;
+    auto bit = [](bool on, uint32_t mask) { return on ? mask : 0u; };
+    flags = bit(showGuide, kShowGuide) | bit(showPieces, kShowPieces) |
+            (((m >> 24) & 0xFu) << kOptShift) |
+            bit((m & kMarker_UsePath) != 0, kOpt22) | bit((m & (1u << 21)) != 0, kOpt21) |
+            bit((m & kMarkerHideout) != 0, kHideout);
+    // NOTE: the console fills the agent settings with their defaults and
+    // sets the word +0x18 to 16 and +0x10 to 1 (meanings unknown).
+    levels::ai::NavAgentDesc desc;
+    desc.field_18 = 16;
+    ape::Vec3 placed{};
+    navAgent[0] = levels::ai::NavAgentCreate(desc, placed);
+    navAgent[1] = levels::ai::NavAgentCreate(desc, placed);
+}
+
+// @func 0x0029C0E8 RadarComponent::SplinePointAhead
+ape::Vec3 RadarComponent::SplinePointAhead(ape::world::ApeSplineInstance* spline) const
+{
+    ape::Vec3 out = kZeroVec;
+    if (!spline)
+        return out;
+    const float closest = spline->FindClosestParam(owner->Position(), nullptr, nullptr);
+    const float length = spline->GetSplineDef()->m_spline.GetLength();
+    const float t = std::clamp(closest + g_radarGuidanceSplnPosOffset / length, 0.0f, 1.0f);
+    spline->EvaluatePosition(t, out, false);
+    return out;
+}
+
+// @func 0x0029D58C RadarComponent::AddPieces
+void RadarComponent::AddPieces(RadarPath* path, const goals::GoalMarker& marker)
+{
+    if (!path)
+        return;
+    uint8_t tint[4];
+    if (marker.color[3] == 0) {
+        // No colour of its own: the owner's HUD colour.
+        const uint8_t white[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+        NamedHudColor(owner->def ? owner->def->DefSlot4() : 0, white, tint);
+    } else {
+        std::memcpy(tint, marker.color, sizeof tint);
+    }
+    for (const RadarDefEntry& entry : defs) {
+        ape::world::ApeObj* source = ape::world::FindGeomInstance(entry.def);
+        if (!source)
+            continue;
+        ape::world::ApeObj* piece = source->Clone(7);
+        if (!piece)
+            continue;
+        GeomMarkMaterialsTinted(piece);
+        std::memcpy(static_cast<ape::world::ApeRenderObj*>(piece)->m_color, tint, sizeof tint);
+        RadarPath::Piece record;
+        record.object = piece;
+        record.part = FindInHierarchy(piece, entry.value);
+        path->pieces.PushBack(record);
+    }
+}
+
+// @func 0x0029D8B0 RadarComponent::CreatePath
+// `showGuideOption` / `showPiecesOption` are the level options (or marker
+// bits 28 / 23) asking for the guide and the pieces.
+void RadarComponent::CreatePath(const goals::GoalMarker& marker, entity::EntityDef* guideDef, void* label,
+                                bool wantsPieces, bool showGuideOption, bool showPiecesOption)
+{
+    auto* entity = static_cast<entity::Entity*>(marker.entity);
+    if (!marker.spline && !marker.point && !entity)
+        return;
+    // NOTE: definition registry flag 0x80, meaning unknown (marker definitions have it).
+    if (!guideDef || (guideDef->registryFlags & 0x80u) == 0)
+        return;
+    if (entity)
+        entity->AddRef();
+
+    const uint32_t m = marker.flags78;
+    const bool noGuide = (m & kMarkerOpt27) != 0;
+    const bool guideLabelFlag = (m & kMarkerOpt26) != 0;
+    const bool noPieces = (m & kMarkerOpt25) != 0;
+    const bool showGuide = showGuideOption && showOption0 && !noGuide;
+
+    entity::Entity* guideEntity = nullptr;
+    if (showOption0 && !noGuide) {
+        // The guide marker stands at the source: ahead on the spline, at the
+        // entity (with the marker's offset), or at the point instance.
+        ape::Matrix34 frame;
+        ape::Matrix34FromTranslation(frame, kZeroVec);
+        if (marker.spline) {
+            frame.translation = SplinePointAhead(marker.spline);
+        } else if (entity) {
+            const ape::Vec3 offset = {marker.position[0], marker.position[1], marker.position[2], 0.0f};
+            frame = entity->transform;
+            frame.translation = TransformPoint(offset, entity->transform);
+        } else if (marker.point) {
+            frame = marker.point->GetWorld();
+        }
+        objects::PlacementB193A8 placement(guideDef->name, guideDef, frame, true, label, guideLabelFlag);
+        guideEntity = guideDef->Spawn(&placement);
+    }
+
+    const bool showPieces = showPiecesOption && wantsPieces && !noPieces;
+    auto* path = new RadarPath(marker, guideEntity, showGuide, showPieces);
+    if (wantsPieces && !noPieces)
+        AddPieces(path, marker);
+    paths.PushBack(path);
+    if (!running && enabled) {
+        stopping = false;
+        refreshPending = true;
+    }
+}
+
+// @func 0x0029DFC0 RadarComponent::BuildPaths
+// A new path for every marker (with a source) no path matches yet; matched
+// paths drop or regain their pieces and take the marker's guide / pieces
+// bits.
 void RadarComponent::BuildPaths(const goals::GoalMarkerList& list)
 {
-    (void)list;
+    const uint32_t existing = paths.Count();
+    for (const goals::GoalMarker& marker : list.markers) {
+        if (!marker.point && !marker.entity && !marker.spline)
+            continue;
+        RadarPath* match = nullptr;
+        for (uint32_t i = 0; i < existing && !match; ++i)
+            if (PathMatches(paths[i], marker))
+                match = paths[i];
+
+        const uint32_t m = marker.flags78;
+        const bool wantsPieces = showOption1 && (m & kMarkerDefault) != 0;
+        if (!match) {
+            const bool showGuideOption = showGoals || (m & kMarkerOpt28) != 0;
+            const bool showPiecesOption = showGoals ? (showOption3 || (m & kMarkerOpt23) != 0)
+                                                    : (m & kMarkerOpt23) != 0;
+            void* label = MarkerLabel(marker);
+            const uint32_t defName = marker.field_28 != 0 ? marker.field_28
+                                     : marker.kind < markerTypes.Count() ? markerTypes[marker.kind] : 0;
+            CreatePath(marker, entity::FindEntityDef(defName), label, wantsPieces, showGuideOption,
+                       showPiecesOption);
+            continue;
+        }
+
+        const bool hasPieces = match->pieces.Count() != 0;
+        if (wantsPieces && !hasPieces && (m & kMarkerOpt25) == 0) {
+            AddPieces(match, marker);
+        } else if (!wantsPieces && hasPieces) {
+            for (RadarPath::Piece& piece : match->pieces) {
+                if (piece.object) {
+                    piece.object->Release();
+                    piece.object = nullptr;
+                }
+                piece.part = nullptr;
+            }
+            match->pieces.Clear();
+        }
+        match->flags &= ~(RadarPath::kShowGuide | RadarPath::kShowPieces);
+        if (m & kMarkerOpt28)
+            match->flags |= RadarPath::kShowGuide;
+        if (m & kMarkerOpt23)
+            match->flags |= RadarPath::kShowPieces;
+    }
+}
+
+// The name tag of a job trigger's or the safehouse's marker: an instance of
+// the HUD screen's name text with the job name / the enter prompt; null for
+// other markers.
+void* RadarComponent::MarkerLabel(const goals::GoalMarker& marker)
+{
+    const char* screenName = nullptr;
+    const char* textName = nullptr;
+    const char* text = nullptr;
+    auto* trigger = static_cast<objects::JobTrigger*>(marker.entity);
+    if ((marker.flags78 & kMarkerJobTrigger) != 0 && trigger && trigger->HasTypeBit(kEntityType_JobTrigger)) {
+        screenName = "InGame.TriggerJob";
+        textName = "JobName";
+        if (const auto* job = static_cast<const game::Episode*>(trigger->GetJob()))
+            text = job->name;
+    }
+    ape::ApeGuiObject* screen = screenName ? ape::FindGuiObject(screenName, nullptr) : nullptr;
+    ape::ApeGuiObject* source = screen ? ape::FindGuiObject(textName, screen) : nullptr;
+    if (!source && (marker.flags78 & kMarkerHideout) != 0) {
+        screen = ape::FindGuiObject("InGame.HideoutMarker", nullptr);
+        source = screen ? ape::FindGuiObject("HideoutName", screen) : nullptr;
+        text = "$STR_INTERACT_SAFEHOUSE_ENTER";
+    }
+    if (!source)
+        return nullptr;
+    ape::ApeGuiObject* label = source->Clone("MarkerName_Inst", screen, source->owner, true);
+    if (!label || label->GetType() != ape::kGuiObject_Text)
+        return nullptr;
+    label->SetVisible(false);
+    if (text)
+        label->SetText(text, true);
+    return label;
 }
 
 // @func 0x0029E684 RadarComponent::PrunePaths

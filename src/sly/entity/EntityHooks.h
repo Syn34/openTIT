@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace ape::world { class ApeObj; struct AglMesh; }
+namespace ape::world { class ApeObj; struct AglMesh; class ApeSplineDef; struct ApeTagData; }
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; }
 
 namespace ape::xml { class XmlElement; }
@@ -228,6 +228,19 @@ void AnimLayerRootMotion(void* layer, float dt, ape::Matrix34& out);
 // Tint record of a renderer mesh (mesh +0x5C, optional): colour bytes at
 // +0x08 and amount at +0x0C.
 void MeshSetTint(ape::world::AglMesh* mesh, const uint8_t color[4], float amount);
+
+// -- tag tables and run-time splines ----------------------------------------------
+// One parameter of a tag table built at run time (12 bytes on the console).
+struct TagParam {
+    uint32_t key = 0;       // name hash
+    uint32_t value = 0;
+    uint32_t field_08 = 0;  // NOTE: always 0 where the entity code builds them
+};
+// 0x00557CFC: a new packed tag table (one reference) holding `params`.
+ape::world::ApeTagData* CreateTagData(uint32_t id, uint32_t type, uint32_t count, const TagParam* params);
+// 0x004A22D8: a spline instance of `def` (named after it) carrying `tags`;
+// a new reference.
+ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::world::ApeTagData* tags);
 
 } // namespace entity
 } // namespace sly

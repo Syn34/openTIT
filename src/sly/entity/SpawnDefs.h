@@ -34,12 +34,27 @@ struct SpawnGroup {
     int32_t maxCount = 1;   // +0x08 (never below minCount)
 };
 
-// What one spawn call creates: the group (copied) plus two words that are
-// zero for every caller in this module.
+class EntityDef;
+
+// What one spawn call creates: the group (copied), optionally a definition
+// that replaces the group's and a name for the instances.
 struct SpawnRequest {
-    uint32_t field_00 = 0;  // NOTE: tested first by the spawner; meaning unknown
-    SpawnGroup group;       // +0x04
-    uint32_t field_10 = 0;
+    EntityDef* def = nullptr;     // +0x00 used instead of group.defName when set
+    SpawnGroup group;             // +0x04
+    const char* name = nullptr;   // +0x10 placement name of the instances ("" when null)
+};
+
+// Where a spawn happens (0x80 bytes, built by the callers): a transform,
+// and a random offset and orientation applied once per spawn call inside it.
+struct SpawnFrame {
+    SpawnFrame() = default;
+    explicit SpawnFrame(const ape::Matrix34& m) : transform(m) {}
+    ape::Matrix34 transform{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                            {0.0f, 0.0f, 0.0f, 1.0f}};   // +0x00
+    ape::Vec3 offset{};                                  // +0x40 local offset
+    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};          // +0x50 local orientation (quaternion)
+    ape::Vec3 offsetRange{};                             // +0x60 random offset per axis (+-)
+    ape::Vec3 angleRange{};                              // +0x70 random Euler angles (radians, +-)
 };
 
 // Placement shape of a spawn volume (index into {"box", "sphere", "ring", ""}).
@@ -123,22 +138,36 @@ extern ape::ApeTSortedMap<SpawnVolumeDef*> g_spawnVolumes;
 
 using SpawnedEntities = ape::ApeTArray<Entity*>;
 
-// Places the request's entities in `volume` around `origin` (0x000F6A68).
-// NOTE: the callers build `origin` in a 0x80-byte frame; only its leading
-// transform is known to be used.
-void SpawnEntitiesInVolume(const ape::Matrix34& origin, const SpawnVolumeDef& volume, const SpawnRequest& request,
-                           const ape::Vec3& forward, uint32_t flags, SpawnedEntities* spawned);
+// Places a random number (the group's count range) of instances of the
+// request's definition in `volume` inside `frame` and reports them in
+// `spawned` (0x000F6A68). TargetableC definitions get a launch placement
+// (the volume's random velocity along `forward` and a random spin) and
+// remember `owner` as their thrower; actors remember it too.
+void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume, const SpawnRequest& request,
+                           const ape::Vec3& forward, Entity* owner, SpawnedEntities* spawned);
 
 // Spawns group `groupName` with volume `volumeName` (a kind 1 volume; a
 // default volume otherwise). Nothing happens for unknown groups.
-void SpawnGroupInVolume(const ape::Matrix34& origin, uint32_t groupName, uint32_t volumeName, SpawnedEntities* spawned);
+void SpawnGroupInVolume(const SpawnFrame& frame, uint32_t groupName, uint32_t volumeName, SpawnedEntities* spawned);
 // Spawns `request` with volume `volumeName` (kind 1, default otherwise),
-// facing along the origin's third row.
-void SpawnRequestAt(const ape::Matrix34& origin, const SpawnRequest& request, uint32_t volumeName, SpawnedEntities* spawned);
+// facing along the frame's third row.
+void SpawnRequestAt(const SpawnFrame& frame, const SpawnRequest& request, uint32_t volumeName, SpawnedEntities* spawned);
 // Spawns `request` with the kind 2 volume `volumeName`; nothing happens when
 // there is none.
-void SpawnRequestThrown(const ape::Matrix34& origin, const SpawnRequest& request, uint32_t volumeName,
-                        const ape::Vec3& forward, uint32_t flags, SpawnedEntities* spawned);
+void SpawnRequestThrown(const SpawnFrame& frame, const SpawnRequest& request, uint32_t volumeName,
+                        const ape::Vec3& forward, Entity* owner, SpawnedEntities* spawned);
+
+// The same around a plain transform (no extra offset or orientation).
+inline void SpawnGroupInVolume(const ape::Matrix34& origin, uint32_t groupName, uint32_t volumeName,
+                               SpawnedEntities* spawned)
+{
+    SpawnGroupInVolume(SpawnFrame(origin), groupName, volumeName, spawned);
+}
+inline void SpawnRequestAt(const ape::Matrix34& origin, const SpawnRequest& request, uint32_t volumeName,
+                           SpawnedEntities* spawned)
+{
+    SpawnRequestAt(SpawnFrame(origin), request, volumeName, spawned);
+}
 
 } // namespace entity
 } // namespace sly

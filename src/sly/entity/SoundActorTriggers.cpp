@@ -378,15 +378,55 @@ Entity* SoundActorB17008Def::Spawn(EntityPlacement* placement)
     return actor;
 }
 
-// TODO(0x001C8DB8 SoundActorB17008::SoundActorB17008): the wind triggers take
-// their wind settings from the instance description on the console (+0x9C..
-// +0xB0: type, strength and three values of the volume), which the WindTrigger
-// port reads from its definition instead; only the attach points are set up.
+// @func 0x001C8DB8 SoundActorB17008::SoundActorB17008
+// NOTE: the console builds the AABB phantoms with the definition's
+// collision filter (+0x190, always 22); the port's volume factory picks the
+// trigger default.
 SoundActorB17008::SoundActorB17008(const objects::SoundActorInstanceDesc& desc) : SoundActor(desc)
 {
     const auto* d = static_cast<const SoundActorB17008Def*>(desc.def);
-    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i)
+    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i) {
+        tracked[i].phantom = nullptr;
+        tracked[i].entity = nullptr;
         ResolveAttachPoint(*this, d->volumes[i].field_00, tracked[i]);
+    }
+
+    // A wind trigger for every volume with a size, disabled until the
+    // actor's states turn it on.
+    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i) {
+        const SoundActorB17008Def::Volume& volume = d->volumes[i];
+        if (!HasSize(volume.field_10))
+            continue;
+        const ape::Matrix34 transform = VolumeTransform(i);
+        Tracked& record = tracked[i];
+        record.phantom = CreateVolume(volume.field_10, transform, volume.field_40);
+        if (!record.phantom)
+            continue;
+
+        objects::WindTriggerInstanceDesc triggerDesc(ape::TempFormat("%s_trg%02d", desc.name, i), nullptr);
+        triggerDesc.typeBits[0] |= 0x00400000u;
+        triggerDesc.typeBits[1] |= 0x2u;   // wind trigger type bit
+        triggerDesc.volume = record.phantom;
+        triggerDesc.aabbVolume = volume.field_40;
+        triggerDesc.ownsVolume = false;
+        triggerDesc.startEnabled = false;
+        triggerDesc.playersOnly = false;
+        triggerDesc.allEvents = false;
+        triggerDesc.navObstacle = false;
+        triggerDesc.field_9C = 0;
+        triggerDesc.windType = volume.field_44;
+        triggerDesc.field_A4 = volume.field_50;
+        triggerDesc.field_A8 = volume.field_48;
+        triggerDesc.field_AC = volume.field_4C;
+        triggerDesc.field_B0 = volume.field_54;
+
+        auto* trigger = new objects::WindTrigger(triggerDesc);
+        record.entity = trigger;
+        trigger->OnSpawn();
+        objects::VolumeAddToWorld(record.phantom);
+        trigger->SetTransform(transform);
+        trigger->SetEnabled(false);
+    }
 }
 
 // @func 0x001C8A74 SoundActorB17008::VolumeTransform

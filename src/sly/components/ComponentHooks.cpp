@@ -8,12 +8,14 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 #include "sly/entity/GameCamera.h"
 
 #include "ape/anim/ApeAnimClip.h"
 #include "sly/anim/AnimController.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/PropEntities.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
@@ -139,9 +141,14 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
 }
 // TODO(0x007EE08C on +0x19B)
 void RigidBodySetHalf19B(void*, float) {}
-// TODO(0x001FB178 / 0x001FB1C8 rigid body entity mass)
-float RigidEntityMass(entity::Entity*) { return 0.0f; }
-void RigidEntitySetMass(entity::Entity*, float) {}
+float RigidEntityMass(entity::Entity* entity)
+{
+    return static_cast<entity::TargetableCBase*>(entity)->Mass();
+}
+void RigidEntitySetMass(entity::Entity* entity, float mass)
+{
+    static_cast<entity::TargetableCBase*>(entity)->SetMass(mass);
+}
 // TODO(physics world gravity, game world +0x1281D4)
 ape::Vec3 PhysicsWorldGravity() { return {0.0f, -9.81f, 0.0f, 0.0f}; }
 // TODO(Havok rigid body +0x1FE)
@@ -177,11 +184,15 @@ void RadarGuideHide(entity::Entity*) {}
 bool HudCoinCounterLocked() { return false; }
 // TODO(controller components): the radar button state is not wired.
 bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
-// TODO(profile record +0x192)
-int16_t* ProfileRadarActivations(uint8_t) { return nullptr; }
+int16_t* ProfileRadarActivations(uint8_t profile)
+{
+    return &game::ProfileProgress(profile).radarActivations;
+}
 float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
 // TODO(job manager +0x40 object)
 void* SafeSourceEntity(const void*) { return nullptr; }
+// TODO(AglMesh parts / materials are not modelled)
+void GeomMarkMaterialsTinted(ape::world::ApeObj*) {}
 // TODO(0x004883C0): the per-name colour tuning variables are not ported.
 void NamedHudColor(uint32_t, const uint8_t fallback[4], uint8_t out[4])
 {

@@ -154,7 +154,7 @@ ChainPlacement::ChainPlacement(const char* placementName, EntityDef* ownerDef, a
 // @func 0x00750680 RopePlacement::RopePlacement
 RopePlacement::RopePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                              const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                             bool bit30, uint32_t field74, uint32_t valueE0, const ape::Vec3& pointC0,
+                             bool bit30, uint32_t field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0,
                              const ape::Vec3& pointD0, uint32_t valueE4, bool flagE8)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74),
       field_C0(pointC0), field_D0(pointD0), field_E0(valueE0), field_E4(valueE4), field_E8(flagE8)
@@ -164,10 +164,10 @@ RopePlacement::RopePlacement(const char* placementName, EntityDef* ownerDef, ape
 
 // @func 0x00760088 PlacementB193A8::PlacementB193A8
 PlacementB193A8::PlacementB193A8(const char* placementName, EntityDef* ownerDef,
-                                 const ape::Matrix34& placementTransform, bool bit31, uint32_t valueB4,
+                                 const ape::Matrix34& placementTransform, bool bit31, void* labelObject,
                                  bool flagB8)
     : EntityPlacement(placementName, ownerDef, nullptr, placementTransform, ape::Vec3{}, bit31, false, 0),
-      field_B4(valueB4), field_B8(flagB8)
+      label(labelObject), field_B8(flagB8)
 {
     field_0C |= 0x80;
 }
@@ -505,7 +505,7 @@ EntityPlacement* ParseRopePlacement(ape::xml::XmlElement* root, ape::xml::XmlEle
 {
     (void)root;
     auto* placement = new RopePlacement(name, def, nullptr, ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
-                                        true, false, 0, 0, ape::world::kWorldZero, ape::world::kWorldZero,
+                                        true, false, 0, nullptr, ape::world::kWorldZero, ape::world::kWorldZero,
                                         0xFFFFFFFFu, false);
     int32_t value = int32_t(placement->field_E4);
     elem->GetInt(0x803BA106u, &value, value);

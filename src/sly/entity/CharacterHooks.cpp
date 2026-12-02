@@ -90,8 +90,10 @@ bool RigidBodyIsKeyframed(void* body) { return RigidBodyMotionType(body) == kMot
 uint32_t HitOtherCollisionLayer(const EntityHitRecord& hit) { (void)hit; return 0; }
 float RigidBodyMass(void* body)
 {
+    // hkpRigidBody::getMass (0x00922918): fixed and keyframed bodies have no
+    // inverse mass and report 0.
     physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr;
-    return b ? b->Mass() : 0.0f;
+    return b && b->IsDynamic() ? b->Mass() : 0.0f;
 }
 // @func 0x000B2AE0 RecordMeleeHit
 // Hits a player lands on an entity with a listener (an AI) count towards a

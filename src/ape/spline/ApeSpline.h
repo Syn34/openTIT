@@ -101,6 +101,8 @@ public:
     bool IsClosed() const { return m_closed; }
     bool GetFlag() const { return m_flag; }
     float GetLength() const { return m_length; }
+    // Overrides the measured length (owners that know it, e.g. ropes).
+    void SetLength(float length) { m_length = length; }
     SplinePoint* GetPoints() { return m_points; }
     const SplinePoint* GetPoints() const { return m_points; }
     SplinePoint& GetPoint(uint32_t i) { return m_points[i]; }

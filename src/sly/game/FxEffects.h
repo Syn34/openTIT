@@ -17,6 +17,9 @@
 
 #include "sly/game/FxManager.h"
 
+namespace ape::world { class ApeDef; struct ApeSkeletonBone; }
+namespace sly { namespace entity { class Entity; } }
+
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -161,11 +164,46 @@ public:
     ape::world::ApeObj* attachedTo = nullptr;   // +0xD4
 };
 
-// "FXAnimControlGeoDisplay": shows a geometry definition at a bone.
+// Geometry display. NOTE: on the console the definition name sits at +0x08
+// (where the other descriptions keep the attached object), the entity at
+// +0x0C, the offset matrix at +0x10, the bone name at +0x14 and the bone
+// flag at +0x18.
+struct FxGeoDisplayDesc : FxEffectDesc {
+    const char* geomDefName = nullptr;        // geometry definition shown
+    entity::Entity* entity = nullptr;         // entity it is shown on
+    const ape::Matrix34* offset = nullptr;    // placement on the bone (identity without one)
+    const char* boneName = nullptr;           // bone of the entity's skeleton (none: the entity)
+    bool boneFlag = false;                    // NOTE: kept with the bone, meaning unknown
+};
+
+// "FXAnimControlGeoDisplay": draws the triangles of a geometry definition
+// on an entity's bone (or the entity), revealed in proportion to `reveal`.
 class FxGeoDisplayEffect : public FxEffect {
 public:
-    explicit FxGeoDisplayEffect(const FxEffectDesc& desc);   // TODO(0x002EC920)
-    ape::world::ApeObj* attachedTo = nullptr;   // +0x10 (the base attach overrides are kept)
+    explicit FxGeoDisplayEffect(const FxEffectDesc& desc);
+    ~FxGeoDisplayEffect() override;
+    // Slot 2: while the entity's combat component has bit 31 of its word
+    // +0x28 set the reveal is cleared for three more frames, otherwise at once.
+    void Slot2(float dt) override;
+    // Slot 3 (0x002ECE10): draws the revealed triangles. TODO (render code).
+    void Update() override;
+
+    ape::world::ApeDef* geomDef = nullptr;      // +0x0C
+    entity::Entity* entity = nullptr;           // +0x10 (one reference held)
+    float reveal = 0.0f;                        // +0x14 share of the triangles drawn
+    void* vertices = nullptr;                   // +0x18 32-byte vertices copied from the mesh
+    uint32_t vertexCount = 0;                   // +0x1C
+    uint16_t* indices = nullptr;                // +0x20 triangle list
+    uint32_t stripLength = 0;                   // +0x24 (triangles = stripLength - 2)
+    ape::Matrix34 offset{};                     // +0x30
+    uint8_t clearFrames = 0;                    // +0x70
+    const ape::world::ApeSkeletonBone* bone = nullptr;  // +0x74 or null
+    bool boneFlag = false;                      // +0x78
+
+private:
+    // 0x002EC2F8: copies the vertices of the definition's first mesh and
+    // turns its strip into a triangle list. TODO (mesh layout not modelled).
+    void CopyMesh(ape::world::ApeDef* def);
 };
 
 // Delayed copies ("FXDly%02d_<name>"): clones of the object that replay its

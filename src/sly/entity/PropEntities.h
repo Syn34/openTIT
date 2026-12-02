@@ -581,6 +581,15 @@ public:
     void SetTransform(const ape::Matrix34& m) override;
     void SetVelocity(const ape::Vec3& velocity) override;    // slot 34
     ape::Vec3 GetVelocity() override;
+    // Mass of the body (0 without one or when it does not move); a zero
+    // mass makes the body fixed, a positive one dynamic (0x001FB178 /
+    // 0x001FB1C8).
+    float Mass() const;
+    void SetMass(float mass);
+    // Impulses on a dynamic body: through the centre of mass (only while it
+    // is in the world) or at a world point (0x001FB510 / 0x001FB640).
+    void ApplyImpulse(const ape::Vec3& impulse);
+    void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
     // Slot 20: the definition's aim offset placed by the entity transform
     // (the entity default without one).
     ape::Vec3 GetCenter() override;

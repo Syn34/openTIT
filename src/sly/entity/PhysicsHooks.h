@@ -151,6 +151,9 @@ void RigidBodyRemoveContactListener(void* body, void* listener);
 void RigidBodyActivate(void* body);
 // Wakes the body (0x0091A4C8) and applies a linear impulse (motion slot 21).
 void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse);
+// Wakes the body and applies `impulse` at the world point `point`
+// (hkpMotion::applyPointImpulse, motion slot 22).
+void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape::Vec3& point);
 // Wakes the body and sets its linear velocity (motion slot 17).
 void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity);
 // Linear velocity (+0x1B0) and centre of mass (+0x140) of the body's motion.

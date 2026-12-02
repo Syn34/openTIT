@@ -2,7 +2,12 @@
 // lookups the item/entity spawn helpers make before placing entities.
 #include "sly/entity/SpawnDefs.h"
 
+#include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/objects/EntityPlacements.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeBase.h"
 #include "sly/entity/EntityTuning.h"
 
 #include "ape/core/ApeString.h"
@@ -65,6 +70,10 @@ constexpr uint32_t kShapeNames[4] = {
 const ape::Vec3 kZero = { 0.0f, 0.0f, 0.0f, 0.0f };          // console global 0x01164B40
 const ape::Vec4 kIdentityQuat = { 0.0f, 0.0f, 0.0f, 1.0f };  // console global 0x01164C90
 const ape::Vec3 kForward = { 0.0f, 0.0f, 1.0f, 0.0f };       // console global 0x01164B70 (assumed +Z)
+
+constexpr uint32_t kDefClass_TargetableC = 0x20;   // definition class / placement flag of TargetableC
+constexpr uint32_t kTypeBit_Actor = 2;
+constexpr uint32_t kTypeBit_TargetableC = 5;
 
 ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p)
 {
@@ -362,8 +371,115 @@ static const SpawnVolumeDef* FindSpawnVolume(uint32_t name, uint8_t kind)
     return volume;
 }
 
+// Random orientation within +-`range` (Euler angles in radians, X Y Z),
+// three generator draws.
+static ape::Vec4 RandomOrientation(const ape::Vec3& range)
+{
+    const float x = ape::RandomRange(-range.x, range.x, ape::g_gameRandom) * 0.5f;
+    const float y = ape::RandomRange(-range.y, range.y, ape::g_gameRandom) * 0.5f;
+    const float z = ape::RandomRange(-range.z, range.z, ape::g_gameRandom) * 0.5f;
+    const float cx = ape::FastCos(x), cy = ape::FastCos(y), cz = ape::FastCos(z);
+    const float sx = ape::FastSin(x), sy = ape::FastSin(y), sz = ape::FastSin(z);
+    return {sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx, cy * sz * cx - cz * sy * sx,
+            cy * cz * cx - sy * sz * sx};
+}
+
+// `base` + a random amount within +-`range` per axis (three draws).
+static ape::Vec3 RandomAround(const ape::Vec3& base, const ape::Vec3& range)
+{
+    const float x = ape::RandomRange(-range.x, range.x, ape::g_gameRandom);
+    const float y = ape::RandomRange(-range.y, range.y, ape::g_gameRandom);
+    const float z = ape::RandomRange(-range.z, range.z, ape::g_gameRandom);
+    return {base.x + x, base.y + y, base.z + z, 0.0f};
+}
+
+// Rows of `m` (and its translation as a point) carried through `space`.
+static ape::Matrix34 Compose(const ape::Matrix34& m, const ape::Matrix34& space)
+{
+    auto rotate = [&space](const ape::Vec3& v) {
+        return ape::Vec3{v.x * space.xAxis.x + v.y * space.yAxis.x + v.z * space.zAxis.x,
+                         v.x * space.xAxis.y + v.y * space.yAxis.y + v.z * space.zAxis.y,
+                         v.x * space.xAxis.z + v.y * space.yAxis.z + v.z * space.zAxis.z, 0.0f};
+    };
+    ape::Matrix34 out;
+    out.xAxis = rotate(m.xAxis);
+    out.yAxis = rotate(m.yAxis);
+    out.zAxis = rotate(m.zAxis);
+    const ape::Vec3 t = rotate(m.translation);
+    out.translation = {t.x + space.translation.x, t.y + space.translation.y, t.z + space.translation.z, 1.0f};
+    return out;
+}
+
+// Orientation `rotation` turned by a random orientation within `angleRange`,
+// placed at `position`.
+static ape::Matrix34 RandomLocalTransform(const ape::Vec4& rotation, const ape::Vec3& angleRange)
+{
+    ape::Matrix34 base;
+    ape::Matrix34FromQuat(base, rotation, kZero);
+    ape::Matrix34 turn;
+    ape::Matrix34FromQuat(turn, RandomOrientation(angleRange), kZero);
+    return Compose(base, turn);
+}
+
+// @func 0x000F6A68 SpawnEntitiesInVolume
+// NOTE: the volume's shape and size are not used here; every instance is
+// placed in the box +-field_40 around field_30.
+void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume, const SpawnRequest& request,
+                           const ape::Vec3& forward, Entity* owner, SpawnedEntities* spawned)
+{
+    EntityDef* def = request.def;
+    if (!def && request.group.defName != 0)
+        def = FindEntityDef(request.group.defName);
+    if (!def)
+        return;
+
+    // The spawn's own frame: the frame's orientation turned at random,
+    // moved by its offset plus a random amount, inside the frame transform.
+    ape::Matrix34 local = RandomLocalTransform(frame.rotation, frame.angleRange);
+    local.translation = RandomAround(frame.offset, frame.offsetRange);
+    const ape::Matrix34 spawnFrame = Compose(local, frame.transform);
+
+    const int count = ape::RandomInt(ape::g_gameRandom, request.group.minCount, request.group.maxCount);
+    const char* name = request.name ? request.name : "";
+    for (int i = 0; i < count; ++i) {
+        // Each instance: the volume's orientation turned at random, at a
+        // random point of the volume's box.
+        ape::Matrix34 placed = RandomLocalTransform(volume.rotation, volume.rotationRange);
+        ape::Matrix34NormalizeAxes(placed);
+        placed.translation = RandomAround(volume.field_30, volume.field_40);
+        const ape::Matrix34 transform = Compose(placed, spawnFrame);
+
+        Entity* entity = nullptr;
+        if (def->classBits & kDefClass_TargetableC) {
+            // Launched targets: the volume's velocity along `forward` and a
+            // random spin.
+            objects::TargetableCPlacement placement(100.0f, name, def, nullptr, transform,
+                                                    ape::world::kWorldUnitScale, true, false, 0);
+            const auto* targetDef = static_cast<const TargetableDefC*>(def);
+            placement.bits84 = (placement.bits84 & ~0x40000000u) | ((targetDef->hitFlags >> 31) << 30);
+            placement.flags |= kDefClass_TargetableC;
+            const ape::Vec3 spin = RandomAround(volume.field_50, volume.field_60);
+            placement.settings.field_00 = volume.RandomVelocity(forward);
+            placement.settings.rotation = spin;
+            entity = def->Spawn(&placement);
+        } else {
+            EntityPlacement placement(name, def, nullptr, transform, ape::world::kWorldUnitScale, true, false, 0);
+            entity = def->Spawn(&placement);
+        }
+
+        if (owner && entity) {
+            if (entity->HasTypeBit(kTypeBit_TargetableC))
+                static_cast<TargetableCBase*>(entity)->thrower = owner;
+            if (entity->HasTypeBit(kTypeBit_Actor))
+                static_cast<ActorEntity*>(entity)->field_190 = owner;
+        }
+        if (spawned)
+            spawned->PushBack(entity);
+    }
+}
+
 // @func 0x000F7C4C SpawnGroupInVolume
-void SpawnGroupInVolume(const ape::Matrix34& origin, uint32_t groupName, uint32_t volumeName, SpawnedEntities* spawned)
+void SpawnGroupInVolume(const SpawnFrame& origin, uint32_t groupName, uint32_t volumeName, SpawnedEntities* spawned)
 {
     if (groupName == 0)
         return;
@@ -373,39 +489,32 @@ void SpawnGroupInVolume(const ape::Matrix34& origin, uint32_t groupName, uint32_
     SpawnRequest request;
     request.group = *group;
     if (const SpawnVolumeDef* volume = FindSpawnVolume(volumeName, kSpawnVolume_Placed)) {
-        SpawnEntitiesInVolume(origin, *volume, request, kForward, 0, spawned);
+        SpawnEntitiesInVolume(origin, *volume, request, kForward, nullptr, spawned);
         return;
     }
     const SpawnVolumeDef fallback;
-    SpawnEntitiesInVolume(origin, fallback, request, kForward, 0, spawned);
+    SpawnEntitiesInVolume(origin, fallback, request, kForward, nullptr, spawned);
 }
 
 // @func 0x000F7E74 SpawnRequestAt
-void SpawnRequestAt(const ape::Matrix34& origin, const SpawnRequest& request, uint32_t volumeName, SpawnedEntities* spawned)
+void SpawnRequestAt(const SpawnFrame& origin, const SpawnRequest& request, uint32_t volumeName, SpawnedEntities* spawned)
 {
     if (const SpawnVolumeDef* volume = FindSpawnVolume(volumeName, kSpawnVolume_Placed)) {
-        SpawnEntitiesInVolume(origin, *volume, request, origin.zAxis, 0, spawned);
+        SpawnEntitiesInVolume(origin, *volume, request, origin.transform.zAxis, nullptr, spawned);
         return;
     }
     const SpawnVolumeDef fallback;
-    SpawnEntitiesInVolume(origin, fallback, request, origin.zAxis, 0, spawned);
+    SpawnEntitiesInVolume(origin, fallback, request, origin.transform.zAxis, nullptr, spawned);
 }
 
 // @func 0x000F8058 SpawnRequestThrown
-void SpawnRequestThrown(const ape::Matrix34& origin, const SpawnRequest& request, uint32_t volumeName,
-                        const ape::Vec3& forward, uint32_t flags, SpawnedEntities* spawned)
+void SpawnRequestThrown(const SpawnFrame& origin, const SpawnRequest& request, uint32_t volumeName,
+                        const ape::Vec3& forward, Entity* owner, SpawnedEntities* spawned)
 {
     if (const SpawnVolumeDef* volume = FindSpawnVolume(volumeName, kSpawnVolume_Thrown))
-        SpawnEntitiesInVolume(origin, *volume, request, forward, flags, spawned);
+        SpawnEntitiesInVolume(origin, *volume, request, forward, owner, spawned);
 }
 
-// TODO(0x000F6A68 SpawnEntitiesInVolume): random placement inside the volume
-// (AltiVec code the reference cannot decode).
-void SpawnEntitiesInVolume(const ape::Matrix34& origin, const SpawnVolumeDef& volume, const SpawnRequest& request,
-                           const ape::Vec3& forward, uint32_t flags, SpawnedEntities* spawned)
-{
-    (void)origin; (void)volume; (void)request; (void)forward; (void)flags; (void)spawned;
-}
 
 } // namespace entity
 } // namespace sly

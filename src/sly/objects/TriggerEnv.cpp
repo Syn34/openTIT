@@ -427,9 +427,11 @@ WindTrigger::WindTrigger(const TriggerInstanceDesc& desc)
     : TriggerBase(desc, WindTriggerCapacity(), true)
 {
     const ape::Matrix34 transform = VolumeTransform();
+    // NOTE: triggers built by other entities have no definition (the console
+    // reads through the null pointer); they get no script and no restriction.
     const WindTriggerDef* windDef = static_cast<const WindTriggerDef*>(def);
-    m_scriptLifetime = windDef->scriptLifetime;
-    m_restricted = windDef->field_D4;
+    m_scriptLifetime = windDef ? windDef->scriptLifetime : 0;
+    m_restricted = windDef && windDef->field_D4;
     // The lifetime script receives the trigger and gets "Spawn" on the first update.
     if (void* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(m_scriptLifetime, 0, true)) {
         m_script = EntityStartScript(this, script);

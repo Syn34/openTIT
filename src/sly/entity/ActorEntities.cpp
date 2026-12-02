@@ -1,5 +1,7 @@
 // openTIT - Scripted actors (see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "sly/entity/ActorHooks.h"
+#include "sly/entity/RopeEntity.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/entity/Character.h"
 #include <algorithm>
@@ -1314,6 +1316,20 @@ void TweenActor::ReleaseEntities334()
         }
     }
     tweenFlags &= ~(1u << 28);
+}
+
+// @func 0x001F4460 TweenActor::PutAwayProps
+void TweenActor::PutAwayProps()
+{
+    ReleaseEntities33C();
+    if (field_334) {
+        field_334->SetVisible(false, true, true, true);
+        static_cast<RopeEntity*>(field_334)->SetRopeObjectVisible(false);
+    }
+    ReleaseOwned(field_32C);
+    ReleaseEntity330();
+    if (EntityComponent* interaction = EntityInteraction(this))
+        InteractionStop(interaction);
 }
 
 // @func 0x001EDCD4 TweenActor::ReleaseUserProp
