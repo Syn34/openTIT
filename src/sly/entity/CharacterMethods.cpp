@@ -1107,6 +1107,65 @@ ape::Vec3 Character::GetSideVector()
     return physics ? PhysicsCompSideVector(physics) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
+namespace {
+ape::Vec3 LocalToWorld(const ape::Matrix34& m, float x, float y, float z)
+{
+    return { m.translation.x + m.xAxis.x * x + m.yAxis.x * y + m.zAxis.x * z,
+             m.translation.y + m.xAxis.y * x + m.yAxis.y * y + m.zAxis.y * z,
+             m.translation.z + m.xAxis.z * x + m.yAxis.z * y + m.zAxis.z * z, 0.0f };
+}
+} // namespace
+
+// @func 0x00127ED8 Character::SetTransform
+void Character::SetTransform(const ape::Matrix34& m)
+{
+    if (ape::Matrix34Equal(1e-05f, m, transform))
+        return;
+    transform.xAxis = { m.xAxis.x, m.xAxis.y, m.xAxis.z, transform.xAxis.pad };
+    transform.yAxis = { m.yAxis.x, m.yAxis.y, m.yAxis.z, transform.yAxis.pad };
+    transform.zAxis = { m.zAxis.x, m.zAxis.y, m.zAxis.z, transform.zAxis.pad };
+    transform.translation = { m.translation.x, m.translation.y, m.translation.z, transform.translation.pad };
+    if (EntityComponent* physics = GetComponent00()) {
+        const ape::Vec3 offset = PhysicsCompSideVector(physics);
+        ape::Matrix34 placed = m;
+        const ape::Vec3 at = LocalToWorld(m, offset.x, offset.y, offset.z);
+        placed.translation = { at.x, at.y, at.z, m.translation.pad };
+        PhysicsCompSetTransform(physics, placed);
+    }
+    if (listener)
+        ListenerSetTransform(listener, m);
+}
+
+// @func 0x001277F8 Character::GetAimPoint
+ape::Vec3 Character::GetAimPoint()
+{
+    if (EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 6) {
+        if (const uint8_t* data = EntityStateData(this, 0)) {
+            Entity* holder = *reinterpret_cast<Entity* const*>(data);
+            if (holder && (holder->typeBits[0] & 0x1))
+                return holder->GetAimPoint();
+        }
+    }
+    float x = 0.0f, y = 1.0f, z = 0.0f;
+    const auto* d = static_cast<const CharacterDef*>(def);
+    if (d && d->aimOffset.x != 3.4028235e38f) {
+        x = d->aimOffset.x;
+        y = d->aimOffset.y;
+        z = d->aimOffset.z;
+    } else {
+        x = 0.0f;
+        z = 0.0f;
+        if (EntityComponent* physics = GetComponent00()) {
+            const ape::Vec3 side = PhysicsCompSideVector(physics);
+            const ape::Vec3 up = PhysicsCompUpVector(physics);
+            x = side.x;
+            y = up.y * 1.25f + side.y;
+            z = side.z;
+        }
+    }
+    return LocalToWorld(transform, x, y, z);
+}
+
 // -- interaction ----------------------------------------------------------------------------------
 
 // @func 0x00127E20 Character::InteractionOffer
