@@ -1705,7 +1705,7 @@ void SlyGame::EnterMainState(int state)
         ape::setting::g_settingManager->ResetRootNamedCount();
     levels::ai::GetAIManager()->Init();
     GetLaserManager()->LevelStarted();
-    LevelPoolsInit();
+    gameplay::InitSequencer();
     if (mainView) {
         mainView->SetViewMatrix(ape::world::kWorldIdentity);
         mainView->SetFov(55.0f);

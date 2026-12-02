@@ -125,8 +125,6 @@ bool DebugForce30Hz() { return false; }
 // TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
 // 0x0034A8DC): the animation streaming and clip modules' level set-up.
 void PhysicsLevelInit() {}
-// TODO(0x0042ADA0): level pools.
-void LevelPoolsInit() {}
 void AnimStreamingLevelInit() {}
 void* CreateAnimStreamer() { return nullptr; }
 void AnimStreamerLevelStart() {}

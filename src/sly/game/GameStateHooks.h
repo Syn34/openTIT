@@ -226,9 +226,6 @@ bool DebugForce30Hz();
 // 0x00F39E88 (0x007DD950) and a fresh error handler (vtable 0x00B21B00,
 // 0x28 bytes, ctor 0x007DE2B4) replacing the old one (0x011E289C).
 void PhysicsLevelInit();
-// 0x0042ADA0: a 0x300-byte block (0x00F65858) and a pool list of the level
-// (0x010AA694, first entry 0x00F6585C). NOTE: purpose unknown.
-void LevelPoolsInit();
 // The animation streaming module's level start (0x00341A78), the streamer
 // (0x70 bytes, ctor 0x003430F8; also kept in 0x00F64C98) and its level
 // start (0x003451C0), the clip module's (0x00348B54), and the level's
