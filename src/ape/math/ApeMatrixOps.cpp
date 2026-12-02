@@ -2,6 +2,7 @@
 #include "ape/math/ApeMatrixOps.h"
 
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 
 namespace ape {
@@ -291,6 +292,27 @@ bool Matrix34RotationEqual(float tolerance, const Matrix34& a, const Matrix34& b
 {
     return CloseXYZ(a.xAxis, b.xAxis, tolerance) && CloseXYZ(a.yAxis, b.yAxis, tolerance) &&
            CloseXYZ(a.zAxis, b.zAxis, tolerance);
+}
+
+// @func 0x007341E0 Matrix34InvertRigid
+void Matrix34InvertRigid(Matrix34& m)
+{
+    const Matrix34 r = m;
+    m.xAxis = {r.xAxis.x, r.yAxis.x, r.zAxis.x, 0.0f};
+    m.yAxis = {r.xAxis.y, r.yAxis.y, r.zAxis.y, 0.0f};
+    m.zAxis = {r.xAxis.z, r.yAxis.z, r.zAxis.z, 0.0f};
+    const Vec3 t = r.translation;
+    m.translation = {-(t.x * m.xAxis.x + t.y * m.yAxis.x + t.z * m.zAxis.x),
+                     -(t.x * m.xAxis.y + t.y * m.yAxis.y + t.z * m.zAxis.y),
+                     -(t.x * m.xAxis.z + t.y * m.yAxis.z + t.z * m.zAxis.z), 0.0f};
+}
+
+// @func 0x007343A0 Matrix34Identical
+bool Matrix34Identical(const Matrix34& a, const Matrix34& b)
+{
+    auto same = [](const Vec3& u, const Vec3& v) { return std::memcmp(&u, &v, 3 * sizeof(float)) == 0; };
+    return same(a.translation, b.translation) && same(a.zAxis, b.zAxis) && same(a.yAxis, b.yAxis) &&
+           same(a.xAxis, b.xAxis);
 }
 
 // @func 0x00554858 Matrix34Decompose

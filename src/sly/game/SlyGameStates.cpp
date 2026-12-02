@@ -271,15 +271,23 @@ void ClearSwitchScreenLabels(hud::HudScreen* screen)
         screen->ClearLabels();
 }
 
+// Writes the profile's notification pair back into the save data.
+// NOTE: the console keeps the pair at +0x1029 + 2 * profile, inside the
+// pending counter bytes, and addresses the progress record of the profile
+// (0xFD8 bytes apart); the port has the one record.
+// @func 0x00787964 StoreNotifyPair
+void StoreNotifyPair(SlyGame& game, uint8_t profile)
+{
+    game.progress.SetNotifyPair(&game.pendingCounts[(1 + 2 * profile) & 6]);
+}
+
 // The pending counter of the profile is dropped and its notification pair
-// is written back into the save data (0x000ADDE8 and 0x00787964).
+// is written back into the save data.
 void CommitProfileCounters(SlyGame& game)
 {
     const uint8_t profile = game.players[0].index & 7;
     game::ClearPendingCount(game.pendingCounts[profile]);
-    // NOTE: the console keeps the pair at +0x1029 + 2 * profile, inside the
-    // pending counter bytes.
-    game.progress.SetNotifyPair(&game.pendingCounts[(1 + 2 * profile) & 6]);
+    StoreNotifyPair(game, profile);
 }
 
 void RunLevelScript(uint32_t name)
