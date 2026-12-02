@@ -208,3 +208,11 @@
   side offset (renamed `side`).
 * `GoalHooks::CreateMinigame` now builds the punch, slingshot, sumo and whack games too.
 * `AnimComponent::SlotClipName` (new, inline helper): the clip held by a layer slot.
+* `SequenceCommands3.cpp`: SeqPlacementCommand::Execute 0x00439348 (Euler offset composed with
+  the target entity / part / point frame; characters leave their state first and are settled)
+  and SeqSpawnEntityCommand (ctor 0x00439E4C, Execute 0x00439FD0: spawn at a point, register
+  with the sequence, attach to a parent entity). `ScriptServices::SequenceAddSpawnEntity` now
+  queues it. New GameplayWorld hooks: EntityPartTransform, InstanceWorldTransform, EntityPlace
+  (real), EntityListenerAllowsSettle/EntityListenerPlaced (stubs: listener slots 36/13),
+  CharacterSettle/CharacterStoreRestore. `EntityAttachDesc` gained `flag29` (+0xB0 bit 29).
+  `LevelServices::FindEntityDefByName/EntityDefNameOf` now use the entity definition table.

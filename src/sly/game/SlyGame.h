@@ -968,6 +968,11 @@ extern SlyGame* g_game;
 // 0x00467E68 reads "/Preorder/UnlockKey.txt.edat").
 extern bool g_preorderUnlocked;
 
+// The HUD colour of a character (or of "Safe" / "Safehouse") by name hash:
+// its "Game.Color.<name>" tuning value, `fallback` for other names
+// (0x004883C0).
+ape::xml::Color8 CharacterHudColor(uint32_t nameHash, ape::xml::Color8 fallback);
+
 // The extras ("$EXTRA_PARAGLIDER_MONKEY" ... "$EXTRA_COLE_AMP", table
 // 0x00AE6A60): each is earned with a number of masks (5, 10, ... 60); the
 // pre-order ones (0, 1 and 4) come with the unlock key too.

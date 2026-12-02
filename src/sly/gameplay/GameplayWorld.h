@@ -100,6 +100,25 @@ void EntitySetEmitterParam(WorldObject* entity, uint32_t value);
 ape::Vec3 EntityPosition(const WorldObject* entity);
 // World transform: axes from +0x60, translation +0x90.
 ape::Matrix34 EntityTransform(const WorldObject* entity);
+// The frame of a part of an entity: a bone (world space, scale kept), else an
+// object of the entity's hierarchy with that name; false without either.
+bool EntityPartTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out);
+// World matrix of a placed level instance (+0x50).
+ape::Matrix34 InstanceWorldTransform(const WorldObject* instance);
+// Moves an entity: local transform (0x000D87CC), its world object's world
+// matrix, then virtual slot 21 (SetTransform).
+void EntityPlace(WorldObject* entity, const ape::Matrix34& transform);
+// The entity's listener (+0xF4): virtual slot 36 (0x90) allows a placed
+// character to be settled; slot 13 (0x34) is told about the new transform.
+// NOTE: meanings inferred from the placement command; false / nothing
+// without a listener.
+bool EntityHasListener(const WorldObject* entity);
+bool EntityListenerAllowsSettle(WorldObject* entity);
+void EntityListenerPlaced(WorldObject* entity, const ape::Matrix34& transform);
+// CharacterSettleAfterMove (0x0012C968) / CharacterStoreRestorePoint
+// (0x00129D94) of the entity module for a world object.
+void CharacterSettle(WorldObject* character, float time);
+void CharacterStoreRestore(WorldObject* character);
 
 // Looks up a named world entity (0x000D6A28).
 WorldObject* FindWorldEntity(uint32_t nameHash);

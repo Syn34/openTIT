@@ -7,6 +7,12 @@
 #include "ape/world/ApeInstances.h"
 #include "crt/libc/Libc.h"
 #include "sly/gameplay/GameplayWorld.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/gameplay/Sequencer.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/core/ApeString.h"
 
 #include <algorithm>
 #include <cmath>
@@ -370,6 +376,63 @@ SeqPlacementCommand::SeqPlacementCommand(uint32_t entityHash, WorldObject* point
 {
 }
 
+// @func 0x00439348 SeqPlacementCommand::Execute
+void SeqPlacementCommand::Execute()
+{
+    m_entity = FindSequenceEntity(m_entityHash);
+    if (m_entity) {
+        WorldObject* character = nullptr;
+        if (m_resetCharacter && EntityIsCharacter(m_entity)) {
+            character = m_entity;
+            if (CharacterStateId(character) != 0)
+                EntityRefresh(character);
+        }
+        if (m_targetHash != 0) {
+            m_target = FindSequenceEntity(m_targetHash);
+            if (!m_target)
+                ape::TempFormat("SequenceCommand::SetPosition tgt entity not found in sequence '%s', check the name '%s'",
+                                ape::TempHexString(m_sequence ? m_sequence->nameHash : 0), ape::TempHexString(m_targetHash));
+        }
+        // The offset: Euler angles (half angles about x, y, z) and position.
+        const float hx = m_rotation.x * 0.5f;
+        const float hy = m_rotation.y * 0.5f;
+        const float hz = m_rotation.z * 0.5f;
+        const float cx = ape::FastCos(hx), cy = ape::FastCos(hy), cz = ape::FastCos(hz);
+        const float sx = ape::FastSin(hx), sy = ape::FastSin(hy), sz = ape::FastSin(hz);
+        const ape::Quat q{sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx, cy * sz * cx - cz * sy * sx,
+                          cy * cz * cx - sy * sz * sx};
+        ape::Matrix34 offset;
+        ape::Matrix34FromQuat(offset, q, m_position);
+
+        // The reference frame: the target entity (or one of its parts), the
+        // point instance, or the world origin.
+        ape::Matrix34 reference = ape::world::kWorldIdentity;
+        if (m_target) {
+            reference = EntityTransform(m_target);
+            if (m_targetPart != 0 && !EntityPartTransform(m_target, m_targetPart, reference))
+                ape::TempFormat("SequenceCommand::SetPosition tgt entity part not found in sequence '%s', "
+                                "check the name '%s' part '%s'",
+                                ape::TempHexString(m_sequence ? m_sequence->nameHash : 0), ape::TempHexString(m_targetHash),
+                                ape::TempHexString(m_targetPart));
+        } else if (m_point) {
+            reference = InstanceWorldTransform(m_point);
+        }
+        ape::Matrix34 world = reference;
+        ape::Matrix34PreMultiply(world, offset);
+        EntityPlace(m_entity, world);
+
+        if (character && (!EntityHasListener(m_entity) || EntityListenerAllowsSettle(m_entity))) {
+            CharacterStopAction(character);
+            CharacterSettle(character, 0.5f);
+        }
+        if (EntityHasListener(m_entity))
+            EntityListenerPlaced(m_entity, world);
+        if (character && m_flag29)
+            CharacterStoreRestore(character);
+    }
+    SequenceCommand::Execute();
+}
+
 // @func 0x00781480 SeqPlacementCommand::~SeqPlacementCommand
 // @func 0x007814B0 SeqPlacementCommand::~SeqPlacementCommand (deleting)
 SeqPlacementCommand::~SeqPlacementCommand() = default;
@@ -379,6 +442,66 @@ bool SeqPlacementCommand::Update(float dt)
 {
     (void)dt;
     return true;
+}
+
+// @func 0x00439E4C SeqSpawnEntityCommand::SeqSpawnEntityCommand
+SeqSpawnEntityCommand::SeqSpawnEntityCommand(entity::EntityDef* def, const char* entityName, WorldObject* point,
+                                             uint32_t parentHash, uint32_t parentPart, const ape::Vec3& offsetPos,
+                                             const ape::Vec3& offsetRot, const bool flags[6])
+    : SequenceCommand(true), m_parentHash(parentHash), m_def(def), m_point(point), m_parentPart(parentPart),
+      m_offsetPos(offsetPos), m_offsetRot(offsetRot)
+{
+    for (int i = 0; i < 6; ++i)
+        m_flags[i] = flags[i];
+    if (entityName && *entityName)
+        ape::StrCopyBounded(m_name, entityName, 0x40);
+}
+
+// @func 0x00439FD0 SeqSpawnEntityCommand::Execute
+void SeqSpawnEntityCommand::Execute()
+{
+    if (m_def) {
+        const ape::Matrix34 at = m_point ? InstanceWorldTransform(m_point) : ape::world::kWorldIdentity;
+        // A placement registered under the instance name is reused.
+        entity::EntityPlacement local(m_name, m_def);
+        entity::EntityPlacement* placement = entity::FindEntityPlacement(ape::HashNameNoCase(m_name));
+        if (placement) {
+            placement->sourceObject = nullptr;
+            placement->transform = at;
+            placement->field_60 = ape::world::kWorldUnitScale;
+            placement->def = m_def;
+        } else {
+            local.transform = at;
+            placement = &local;
+        }
+        if (entity::Entity* spawned = m_def->Spawn(placement)) {
+            WorldObject* object = reinterpret_cast<WorldObject*>(spawned);
+            SequenceEntityOptions options;
+            options.destroyOnRelease = m_flags[2];
+            options.show = m_flags[3];
+            options.keepShownState = m_flags[4];
+            RegisterSequenceEntity(m_sequence, object, options);
+            m_parent = FindSequenceEntity(m_parentHash);
+            if (m_parent) {
+                const float hx = m_offsetRot.x * 0.5f;
+                const float hy = m_offsetRot.y * 0.5f;
+                const float hz = m_offsetRot.z * 0.5f;
+                const float cx = ape::FastCos(hx), cy = ape::FastCos(hy), cz = ape::FastCos(hz);
+                const float sx = ape::FastSin(hx), sy = ape::FastSin(hy), sz = ape::FastSin(hz);
+                levels::EntityAttachDesc attach;
+                attach.child = object;
+                attach.offset = m_offsetPos;
+                attach.rotation = {sy * sz * cx + cy * cz * sx, cz * sy * cx + cy * sz * sx,
+                                   cy * sz * cx - cz * sy * sx, cy * cz * cx - sy * sz * sx};
+                attach.parentPart = m_parentPart;
+                attach.forwardAnim = m_flags[0];
+                attach.restoreState = m_flags[1];
+                attach.flag29 = m_flags[5];
+                levels::EntityAttach(m_parent, attach);
+            }
+        }
+    }
+    SequenceCommand::Execute();
 }
 
 // @func 0x007816B0 SeqSpawnEntityCommand::~SeqSpawnEntityCommand

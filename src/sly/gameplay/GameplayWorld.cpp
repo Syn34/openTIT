@@ -2,6 +2,9 @@
 // (see GameplayWorld.h). They return safe defaults until the world, camera
 // and HUD modules provide the real implementations.
 #include "sly/gameplay/GameplayWorld.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/Entity.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/Subtitles.h"
 
@@ -57,6 +60,52 @@ ape::Matrix34 EntityTransform(const WorldObject* entity)
     m.xAxis.x = m.yAxis.y = m.zAxis.z = 1.0f;
     m.translation = EntityPosition(entity);
     return m;
+}
+bool EntityPartTransform(const WorldObject* entity, uint32_t part, ape::Matrix34& out)
+{
+    const auto* e = reinterpret_cast<const entity::Entity*>(entity);
+    if (!e)
+        return false;
+    const int bone = e->FindBone(part);
+    if (bone != -1) {
+        out = e->BoneTransform(bone, true, true);
+        return true;
+    }
+    if (const ape::world::ApeObj* object = entity::EntityFindObject(e, part)) {
+        out = object->GetWorld();
+        return true;
+    }
+    return false;
+}
+ape::Matrix34 InstanceWorldTransform(const WorldObject* instance)
+{
+    return reinterpret_cast<const ape::world::ApeObj*>(instance)->GetWorld();
+}
+void EntityPlace(WorldObject* entity, const ape::Matrix34& transform)
+{
+    auto* e = reinterpret_cast<entity::Entity*>(entity);
+    if (!e)
+        return;
+    e->SetLocalTransform(transform);
+    if (e->object)
+        e->object->UpdateWorld(false, false);
+    e->SetTransform(transform);
+}
+bool EntityHasListener(const WorldObject* entity)
+{
+    const auto* e = reinterpret_cast<const entity::Entity*>(entity);
+    return e && e->listener;
+}
+// TODO: the listener classes' slots 36 and 13 are not reconstructed.
+bool EntityListenerAllowsSettle(WorldObject*) { return true; }
+void EntityListenerPlaced(WorldObject*, const ape::Matrix34&) {}
+void CharacterSettle(WorldObject* character, float time)
+{
+    entity::CharacterSettleAfterMove(reinterpret_cast<entity::Entity*>(character), time, -1, -1);
+}
+void CharacterStoreRestore(WorldObject* character)
+{
+    entity::CharacterStoreRestorePoint(reinterpret_cast<entity::Entity*>(character));
 }
 WorldObject* FindWorldEntity(uint32_t nameHash) { return FindLevelInstance(nameHash); }
 int WorldEntityCount() { return 0; }
