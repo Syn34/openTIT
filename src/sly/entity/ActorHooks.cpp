@@ -33,6 +33,16 @@ void SkinSetTarget(EntityComponent* skin, Entity* target)
         static_cast<components::WeaponComponent*>(skin)->SetTarget(target, false);
 }
 
+// TODO(0x0028BC28 / 0x0028A590 / 0x00289DC4 / 0x0028A300 light component)
+void LightSetHalfAngle(EntityComponent* light, float degrees) { (void)light; (void)degrees; }
+void LightSetLength(EntityComponent* light, float length) { (void)light; (void)length; }
+void LightSetAlert(EntityComponent* light, bool alert) { (void)light; (void)alert; }
+bool LightContains(EntityComponent* light, Entity* entity)
+{
+    (void)light; (void)entity;
+    return false;
+}
+
 // TODO(0x00296910 WeaponComponent launch direction)
 bool SkinLaunchDirection(EntityComponent* skin, ape::Vec3& direction)
 {

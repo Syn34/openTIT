@@ -230,8 +230,9 @@ public:
     // The sound actor fields, then its own (0x001CFE00).
     explicit SoundActorB174C0Def(const struct SoundActorB174C0DefDesc& desc);
     ~SoundActorB174C0Def() override;
-    uint32_t field_190 = 0;             // 0x190 hash 0x503616D9
-    uint32_t field_194 = 0;             // 0x194 hash 0x5B85769D
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001D1B18)
+    uint32_t field_190 = 0;             // 0x190 hash 0x503616D9: bone or object of the second part
+    uint32_t field_194 = 0;             // 0x194 hash 0x5B85769D: bone or object that aims
 };
 // 0x00B176E0
 class SoundActorB17728Def : public SoundActorDef {

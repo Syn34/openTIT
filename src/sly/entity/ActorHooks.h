@@ -28,6 +28,13 @@ void SkinSetOwnerGroup(EntityComponent* skin, uint32_t group);
 void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner));
 // Skin component: the entity its shots aim at (0x00296758; third argument 0).
 void SkinSetTarget(EntityComponent* skin, Entity* target);
+// Light component (type 0x14, the sentry light's cone): half angle in
+// degrees (0x0028BC28) and length (0x0028A590) of the cone, the alert
+// colours (0x00289DC4), and whether `entity` is inside the cone (0x0028A300).
+void LightSetHalfAngle(EntityComponent* light, float degrees);
+void LightSetLength(EntityComponent* light, float length);
+void LightSetAlert(EntityComponent* light, bool alert);
+bool LightContains(EntityComponent* light, Entity* entity);
 // Weapon component: the direction a shot must leave in to reach its target
 // (ballistic aim, 0x00296910); false when there is none.
 bool SkinLaunchDirection(EntityComponent* skin, ape::Vec3& direction);
