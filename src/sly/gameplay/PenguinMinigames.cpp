@@ -171,6 +171,19 @@ void RandomPair(float aMin, float aMax, float& a, float bMin, float bMax, float&
     b = float(first & 0xFFFF) * kInv65535 * (bMax - bMin) + bMin;
 }
 
+void RandomSteps(int steps, uint16_t* out)
+{
+    ape::RandomState& rng = ape::g_gameRandom;
+    out[0] = uint16_t(rng.value);
+    uint32_t value = Step(rng.seed);
+    for (int i = 1; i < steps; ++i) {
+        out[i] = uint16_t(value & 0xFFFF);
+        value = Mix(value);
+    }
+    rng.value = value & 0xFFFF;
+    rng.seed = RotateLeft(value, 16);
+}
+
 int RandomIndex(int count)
 {
     ape::RandomState& rng = ape::g_gameRandom;
