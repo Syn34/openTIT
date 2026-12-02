@@ -59,8 +59,10 @@ public:
         (void)message;
         return true;
     }
+    // Slot 10: the game pauses under a menu (or resumes). NOTE: the base
+    // version ignores it.
     // @func 0x0077D8F4 Minigame::Slot10
-    virtual void Slot10() {}
+    virtual void Slot10(bool paused) { (void)paused; }
     // @func 0x0077D900 Minigame::Slot11
     virtual bool Slot11() { return true; }
     // @func 0x0077D908 Minigame::Slot12

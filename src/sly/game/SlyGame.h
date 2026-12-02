@@ -568,6 +568,12 @@ public:
     // table 0x00F65E70). `arg` is kept in +0x21.
     void OpenMenu(int menu, uint8_t arg);
     void OpenMenu(int menu);
+    // Parts of OpenMenu (inlined on the console): the blurred, tinted
+    // backdrop of a menu and its removal over `duration`, and the pause of
+    // the HUD, the pause listeners and the game mode.
+    void BeginMenuBackdrop(float duration);
+    void EndMenuBackdrop(float duration);
+    void PauseUnderMenu();
     // Re-sends event 0x17 to the open menu. NOTE: name from use.
     void RefreshOpenMenu();
     // Whether a menu or a prompt (`forPrompt`) may open now: no time source,

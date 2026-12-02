@@ -1132,9 +1132,8 @@ bool UpdateJobFailed(SlyGame& game)
     PostToListeners(nullptr, kListen_Game, kGameMsg_JobFailed, 0);
     if (auto* prompt = static_cast<hud::HudPrompt*>(hud::FindType40(kFailPrompt))) {
         prompt->Show((failText && failText[0]) ? failText : "ADD GOAL FAIL MESSAGE");
-        // NOTE: the console passes 1 to the minigame's slot 10.
         if (game.minigame)
-            game.minigame->Slot10();
+            game.minigame->Slot10(true);
     }
     return false;
 }

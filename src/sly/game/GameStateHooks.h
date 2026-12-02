@@ -15,6 +15,7 @@ class SlyGame;
 namespace entity { class Entity; class EntityComponent; class GameCamera; }
 namespace gameplay { class Minigame; class DebugNetServer; }
 namespace components { class TargetingComponent; }
+namespace hud { class HudObject; }
 
 // -- per-frame systems -----------------------------------------------------------
 // The binocucom gadgets' idle update while no gadget pauses the game
@@ -219,6 +220,11 @@ uint32_t DefaultFrameInterval();
 void NotifyGadgetView(bool viewUp);
 // Debug override of the frame interval (0x010C5A42).
 bool DebugForce30Hz();
+
+// The map / status element (type 0x10000) is shown timed (0x00386560,
+// fade -1) or hidden (0x00386140) by the menus. NOTE: not ported.
+void MapScreenShow(hud::HudObject* map);
+void MapScreenHide(hud::HudObject* map);
 
 // -- level entry (SlyGame::EnterMainState) --------------------------------------------
 // Havok's per-level set-up: a 1 MB thread memory block (0x007D3B6C) handed to

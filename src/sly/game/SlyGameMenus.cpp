@@ -43,6 +43,9 @@
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/hud/HudElement.h"
 #include "sly/game/hud/HudHideoutMenu.h"
+#include "sly/game/hud/HudCostumeWheel.h"
+#include "sly/game/hud/HudEpisodeElements.h"
+#include "sly/game/hud/HudHooks.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/gameplay/Minigame.h"
 #include "sly/tuning/GameTuning.h"
@@ -76,7 +79,7 @@ constexpr uint8_t kSub_FrontEndPrompt = 0x1C;
 // Pause menu pages (OpenMenu).
 constexpr int kMenu_Prompt = 3;
 constexpr int kMenu_Pause = 4;
-constexpr int kMenu_Refresh = 0x17;
+constexpr int kMenu_Refresh = 0x17;   // NOTE: closes the pause menu
 
 // The pause menu's start page (HudHideoutMenu::SelectPage). NOTE: page name
 // unknown.
@@ -157,15 +160,202 @@ void SlyGame::RequestLevel(uint32_t level, bool flag)
     flags2E |= 0xC0;
 }
 
-// TODO(0x00470750 SlyGame::OpenMenu): opens a pause menu page (desaturation,
-// HUD suspended, message 0x2EB3CC8B to the pause listeners, minigame told,
-// letterbox hidden, the hideout menu opened on its start page, pause sound,
-// the active pad held) and the per-page set-ups.
+// Letterbox visibility saved when a menu opens (0x00F65D8C).
+bool g_letterboxWasVisible = false;
+
+namespace {
+
+// GUI the hideout menu's scripts run on for each page (table 0x00F65E70).
+const char* const kMenuGuis[0x1B] = {
+    "", "", "", "", "InGame.3dElements.Pause", "Common.3DElements.Options",
+    "Common.3DElements.Options_Game", "Common.3DElements.Options_Controls", "Common.3DElements.Options_Audio",
+    "Common.3DElements.Options_Movelist", "Common.3DElements.Options_Help", "", "Common.3DElements.Unlockables",
+    "Common.3DElements.Extras", "Common.3DElements.Cinematics", "Common.3DElements.ChalkTalks", "", "",
+    "Common.3DElements.Cloud", "", "", "", "", "", "", "", "",
+};
+
+// Hideout menu page shown by each sub page (0: none).
+uint32_t MenuPageName(int page)
+{
+    switch (page) {
+    case 5: return 0xE052127Eu;    // "options"
+    case 6: return 0x1687C913u;    // "options_game"
+    case 7: return 0xD4484357u;    // "options_controls"
+    case 8: return 0xBA25C2B5u;    // "options_audio"
+    case 9: return 0xEFE49890u;    // "options_movelist"
+    case 10: return 0x16884C62u;   // "options_help"
+    case 12: return 0x4D0DB575u;   // "unlockables"
+    case 13: return 0x7ABDE263u;   // "extras"
+    case 14: return 0xA6865016u;   // "cinematics"
+    case 15: return 0x3BB7AF0Cu;   // "chalktalks"
+    case 18: return 0x03D3E615u;   // "cloud"
+    case 19: return 0x95970201u;   // "upload"
+    case 20: return 0x83C0B888u;   // "download"
+    default: return 0;
+    }
+}
+
+// Listener key and message of "the game pauses" (the resume message is
+// 0x560A2252 on the same key). NOTE: names unknown.
+constexpr uint32_t kListen_Game = 0x846BF162u;
+constexpr uint32_t kGameMsg_Paused = 0x2EB3CC8Bu;
+constexpr uint32_t kPauseAllGroupsButMenu = 0xFFBFFFFFu;
+// Map / status element (type 0x10000, name in 0x00F64D48). NOTE: name unknown.
+constexpr uint32_t kMapElement = 0x5CB6389Bu;
+// The engine colours (0x01164CA0 assumed white, 0x01164CA4 transparent).
+constexpr ape::xml::Color8 kMenuWhite{0xFF, 0xFF, 0xFF, 0xFF};
+const uint8_t kMenuClear[4] = {0, 0, 0, 0};
+
+} // namespace
+
+// The screen goes blurred and tinted (from white to the pause colour over
+// `duration`): the blur ramps in and a desaturation is queued, its slot kept
+// in +0x34 for the close.
+void SlyGame::BeginMenuBackdrop(float duration)
+{
+    blur.Start(0.0f, g_gamePauseScreenBlurIntensity.Get(), duration, uint32_t(g_gamePauseScreenBlurDepth.Get()),
+               false);
+    field_34 = uint8_t(desaturation.Set(0.0f, 1.0f, duration, kMenuWhite, g_gamePauseScreenDesatColor.Get(), 2, 0,
+                                        false, -1));
+}
+
+// The reverse: the blur ramps out (and switches off) and the menu's
+// desaturation fades back to white and leaves the queue.
+void SlyGame::EndMenuBackdrop(float duration)
+{
+    blur.Start(g_gamePauseScreenBlurIntensity.Get(), 0.0f, duration, uint32_t(g_gamePauseScreenBlurDepth.Get()),
+               true);
+    desaturation.Set(1.0f, 0.0f, duration, g_gamePauseScreenDesatColor.Get(), kMenuWhite, 2, 0, true, field_34);
+}
+
+// The game pauses under a menu: HUD suspended, pause listeners told, the
+// level's game mode paused.
+void SlyGame::PauseUnderMenu()
+{
+    hud::SuspendHud();
+    PostToListeners(nullptr, kListen_Game, kGameMsg_Paused, 0);
+    if (minigame)
+        minigame->Slot10(true);
+}
+
+// World updates, sounds, gadgets and rumble stop while the menu is up.
+static void StopWorldForMenu()
+{
+    audio::PauseGroups(kPauseAllGroupsButMenu);
+    SetGadgetsPaused(true);
+    for (AppPlayer& player : GetAppRuntime().players)
+        player.SetRumblePaused(true);
+}
+
+// Switches the pause menu to `page`: the page's GUI is given to the hideout
+// menu and the page set up. Pages 1-4 open a menu over the game (the item
+// wheel, the map, a prompt, the pause menu), 5-20 are pages of the pause
+// menu, 0x17 closes the pause menu and 0x18-0x1A close the others; 0 is
+// "no menu".
+// @func 0x00470750 SlyGame::OpenMenu
 void SlyGame::OpenMenu(int page, uint8_t arg)
 {
+    const uint8_t previous = menu;
     menu = uint8_t(page);
     field_20 = 0;
     menuArg = arg;
+    const char* gui = (page >= 0 && page < 0x1B) ? kMenuGuis[page] : "";
+    auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    if (!hideout || !hideout->SetGui(gui))
+        return;
+    const float outro = g_gamePauseScreenBlurOutroDuration.Get();
+    const float promptTime = g_gameHudPromptTransDuration.Get();
+    AppPlayer& pad = GetAppRuntime().players[players[activePlayer].padIndex % kLocalPlayerCount];
+
+    switch (page) {
+    case 0:
+        activePlayer = previousActivePlayer;
+        break;
+    case 1:   // item wheel
+        BeginMenuBackdrop(outro);
+        PauseUnderMenu();
+        SetEngineUpdateMasks(2);
+        StopWorldForMenu();
+        if (hud::HudObject* wheel = hud::Hud().openWheel) {
+            auto* costumeWheel = static_cast<hud::HudCostumeWheel*>(wheel);
+            costumeWheel->wheelFlags |= hud::HudCostumeWheel::kW_Shown;
+            costumeWheel->Show();
+        }
+        break;
+    case 2:   // map
+        BeginMenuBackdrop(outro);
+        PauseUnderMenu();
+        SetEngineUpdateMasks(2);
+        StopWorldForMenu();
+        if (auto* map = static_cast<hud::HudType10000*>(hud::FindType10000(kMapElement))) {
+            map->mapFlags |= 0x40000000u;
+            MapScreenShow(map);
+        }
+        break;
+    case 3:   // prompt
+        BeginMenuBackdrop(promptTime);
+        PauseUnderMenu();
+        SetEngineUpdateMasks(2);
+        StopWorldForMenu();
+        if (hud::HudObject* prompt = hud::FindType20000(kPromptElement)) {
+            prompt->stateFlags |= hud::HudObject::kState_Shown;
+            // NOTE: the console passes the element itself where the port
+            // has the flag, and the transparent colour after the colour.
+            prompt->ShowTimed(-1.0f, nullptr, true, nullptr, kMenuClear);
+        }
+        break;
+    case 4:   // pause menu
+        if (!ElementObjectVisible(hideout)) {
+            BeginMenuBackdrop(outro);
+            PauseUnderMenu();
+            if (ape::ApeGuiObject* letterbox = ape::FindGuiObject("InGame.Cutscene.Letterbox", nullptr)) {
+                g_letterboxWasVisible = letterbox->IsVisible();
+                letterbox->SetVisible(false);
+            }
+            hideout->Open(true, nullptr);
+            hideout->SelectPage(kPauseStartPage);
+            SetEngineUpdateMasks(2);
+            hud::PlayHudSound(pauseSound);
+            // The pad's menu hold is kept to be restored at the close.
+            stateFlags = uint8_t((stateFlags & ~0x04) | ((pad.padFlags & 0x8000) ? 0x04 : 0));
+            pad.SetMenuHold(true);
+        } else {
+            hideout->SelectPage(kPauseStartPage);
+        }
+        if (previous == 0) {
+            SetGadgetsPaused(true);
+            audio::PauseGroups(kPauseAllGroupsButMenu);
+            for (AppPlayer& player : GetAppRuntime().players)
+                player.SetRumblePaused(true);
+        }
+        break;
+    case kMenu_Refresh:   // the pause menu closes
+        if (hideout->RequestClose(true))
+            EndMenuBackdrop(outro);
+        hud::PlayHudSound(resumeSound);
+        pad.SetMenuHold((stateFlags & 0x04) != 0);
+        flags2D &= ~0x01;
+        break;
+    case 0x18:   // item wheel closes
+        if (hud::HudObject* wheel = hud::Hud().openWheel)
+            static_cast<hud::HudCostumeWheel*>(wheel)->Hide();
+        EndMenuBackdrop(outro);
+        break;
+    case 0x19:   // map closes
+        if (hud::HudObject* map = hud::FindType10000(kMapElement))
+            MapScreenHide(map);
+        EndMenuBackdrop(outro);
+        break;
+    case 0x1A:   // prompt closes
+        if (hud::HudObject* prompt = hud::FindType20000(kPromptElement))
+            prompt->PlayIntro(false, false);
+        EndMenuBackdrop(promptTime);
+        break;
+    default:
+        if (uint32_t name = MenuPageName(page))
+            hideout->SelectPage(name);
+        break;
+    }
 }
 
 // @func 0x00472208 SlyGame::OpenMenu(page)
@@ -845,8 +1035,6 @@ bool SlyGame::StartSpeakerDialog(const DialogSpeakerEntry* speakers, uint32_t co
 
 namespace sly {
 
-// Letterbox visibility saved when a menu opens (0x00F65D8C).
-bool g_letterboxWasVisible = false;
 
 namespace {
 // Class bit of an entity under cutscene control (classBits bit 8).
@@ -1422,14 +1610,14 @@ namespace sly {
 void SlyGame::ResumeFromPause()
 {
     // NOTE: key and message names unknown.
-    constexpr uint32_t kResumeKey = 0x846AF162u;
+    constexpr uint32_t kResumeKey = 0x846BF162u;
     constexpr uint32_t kResumeMessage = 0x560A2252u;
     constexpr uint32_t kResumeAllGroupsButMenu = 0xFFBFFFFFu;
 
     SetEngineUpdateMasks(0xFF);
     PostToListeners(nullptr, kResumeKey, kResumeMessage, 0);
     if (minigame)
-        minigame->Slot10();
+        minigame->Slot10(false);
     hud::ResumeHud();
     if (SaveSystemState() != kSave_Busy)
         hud::HideBusyElement();
