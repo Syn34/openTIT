@@ -663,7 +663,7 @@ bool TargetableB::AddWatcher(void* watcher)
     EntityPostScriptMessage(this, kMsgKey_TargetDropped, kMsg_TargetDropped, 0);
     if (holder)
         holder->held = nullptr;
-    field_270 = 0;
+    stackObject = nullptr;
     holder = nullptr;
     parent = nullptr;
     classBits &= ~kClass_Carried;

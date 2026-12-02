@@ -982,11 +982,19 @@ public:
     static ape::world::ApeObj* FindObjectByModel(ape::world::ApeObj* object, uint32_t model);
     // Takes `child` off this entity's child list and settles it (0x00191944).
     void DetachChild(TargetableB* child);
+    // Slot 2: spawns a stacked target for every stacking record of the
+    // definition that asks for one (field_38 zero), on the object of its
+    // model below this one (0x001962F0).
+    void OnSpawn() override;
+    // Places a stacked target on its holder (0x00191128).
+    void PlaceOnStack();
 
     ape::ApeTArray<TargetableB*> children;   // 0x254
     TargetableB* parent = nullptr;           // 0x268
     const TargetStackInfo* stackInfo = nullptr;   // 0x26C
-    uint32_t field_270 = 0;                  // 0x270
+    ape::world::ApeObj* stackObject = nullptr;   // 0x270 object the stacked target sits on (the holder's parent, else the holder)
+    ape::Vec3 stackOffset{};                 // 0x280 the holder's local translation (zero without a parent)
+    float field_294 = 0.0f;                  // 0x294 the stacking record's spin rate
     TargetableA* holder = nullptr;           // 0x298
     bool stacking = false;                   // 0x29C
     bool freezeWhenOrphaned = false;         // 0x2A0 NOTE: stops updating when its parent goes away
