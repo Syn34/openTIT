@@ -193,3 +193,15 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   for different elevations (piece i covers 90/(count-1) degrees); the chosen one turns at most
   MaxCompassArrowRotSpeed and flips for markers below. With nav routing the route's first step
   and length replace the straight line (path points through `NavAgentPathLength`, a hook).
+
+## agent3, eleventh pass
+* Binocucom: EnterMode (0x002A1658) is ported, so both mode switches are; the photo modes keep
+  their GUI script in `photoJob` (a `GuiScriptPlayer`, formerly the placeholder
+  BinocucomPhotoJob). Mode 7 captures the next frame through `RequestFrameCapture` (hook; the
+  console's app record +0x5E38/+0x5E3C, 0x004645A0). Mode 10 stores the photo framing
+  (+0x908: 0 zoom in, 1 zoom out, 2 bad framing, 3 nothing in view) used by the error text.
+  PlaceRadarBlip (0x002A60A0) and the vision post effect (0x002A1290) are done; UpdateView
+  (0x002A9190) still needs 0x002A82B8/0x002A6498/0x002A51F0/0x002A44FC/0x002A3EF8 and the
+  0x80-byte target records at +0x1B0/+0x230 (reset by 0x00760FD8).
+* The turn axis of both radar blip placements (console global 0x01164B70, filled at start-up) is
+  taken to be +Z, as elsewhere.
