@@ -486,6 +486,12 @@ public:
     // in place when it is more than 45 degrees off (0x00039178).
     void StartPatrolInteraction(AIController* other, uint32_t clip);
 
+    // Slot 56: after the base, the clip (and movement, facing, script
+    // state) of the new state: idle and return home, turret, cover, patrol,
+    // interactions, the attack chooser (close / mid / far / ranged by
+    // range, angle and height), reactions, knock-downs and deaths
+    // (0x00036DF0).
+    void EnterState() override;
     void ExitState() override;
     // Script commands: "Idle", "follow" (an entity), "gotopos", walk a
     // proxy point patrol, "anim", "Turn", "Attack", guard, "return", and
@@ -518,8 +524,12 @@ public:
     ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
     float lastDt = 0.0f;              // +0x18C frame time of the last update
     float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
-    float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation)
-    ape::Vec3 field_19C{};            // +0x19C
+    ape::Vec3 field_160{};            // +0x160 direction faced in the interaction states (9, 10)
+    float field_190 = 0.0f;           // +0x190 height of the entity when a knock-down / fall state began
+    float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation; turret attack interval)
+    float idleTimer = 0.0f;           // +0x19C PatrolIdleMinTime..MaxTime when idling on patrol or as a turret
+    float field_1A0 = 0.0f;           // +0x1A0
+    float field_1A4 = 0.0f;           // +0x1A4
     float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the

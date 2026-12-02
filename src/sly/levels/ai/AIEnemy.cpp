@@ -16,6 +16,9 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/EntityHooks.h"
 #include "ape/world/ApeInstances.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/components/Components.h"
+#include "sly/game/SlyGame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -194,7 +197,9 @@ void EnemyAI::SetActive(bool active)
         flags1 &= static_cast<uint8_t>(~kF1_Bit3);
         enemyFlagsB &= 0xC3u;
         field_1BC = ape::Vec3{};
-        field_19C = ape::Vec3{};
+        idleTimer = 0.0f;
+        field_1A0 = 0.0f;
+        field_1A4 = 0.0f;
         patrolInteractionTime = 0.0f;
         field_1B0 = 0.0f;
         field_181 = 0;
@@ -980,6 +985,501 @@ void EnemyAI::ClaimSurroundRecord(float dt)
         NavAgentRequestGoal(navAgent, homePosition);
         homePosition = NavAgentGoal(navAgent);
     }
+}
+
+namespace {
+
+constexpr uint32_t kClip_Idle = 0x061990C8u;        // NOTE: clip names unknown unless quoted
+constexpr uint32_t kClip_Run = 0x00013E6Bu;         // "Run"
+constexpr uint32_t kClip_WalkHome = 0x002889C9u;    // "Walk"
+constexpr uint32_t kClip_Turn = 0x054A0725u;
+constexpr uint32_t kClip_CounterAttack = 0xF10525F0u;
+constexpr uint32_t kClip_Getup = 0xE04A2B56u;
+
+// Flat vector from the controller to `point`, with its squared length.
+float FlatDistSq(const AIController& controller, const ape::Vec3& point)
+{
+    ape::Vec3 delta;
+    ape::Vec3Sub(delta, point, controller.transform.translation);
+    delta.y = 0.0f;
+    return ape::Vec3LengthSq(delta);
+}
+
+// Angle in degrees between the controller's facing and its forward axis
+// (the cosine is clamped to [0, 1]).
+float FacingErrorDegrees(const AIController& controller)
+{
+    const float cosine = std::clamp(ape::Vec3Dot(controller.facing, controller.transform.zAxis), 0.0f, 1.0f);
+    return ape::SafeACos(cosine) * 57.2957763671875f;
+}
+
+// Root motion of the character scaled per axis by `scale`, with `weight`
+// of its rotation kept.
+void DampRootMotion(Entity* character, const ape::Vec3& scale, float weight)
+{
+    character->rootMotionScale = scale;
+    character->rootMotionWeight = weight;
+    character->flags2 |= entity::kEnt2_RootMotionDamped;
+}
+
+void HideComponent14(Entity* character, bool visible = false)
+{
+    if (EntityComponent* comp = EntityComponent14(character))
+        comp->SetVisible(visible, true);
+}
+
+} // namespace
+
+// @func 0x00036DF0 EnemyAI::EnterState
+void EnemyAI::EnterState()
+{
+    AIController::EnterState();
+    const ape::Vec3 kUnitScale = {1.0f, 1.0f, 1.0f, 0.0f};
+
+    // The clip a move clip "ends at the nav mesh" test accepts: tried twice
+    // (the clip may pick a variant), else `fallback` runs.
+    auto playEndingOnNav = [this](uint32_t clip) {
+        PlayClip(clip);
+        if (ClipEndsAtNavPoint(1.0f))
+            return true;
+        PlayClip(clip);
+        return ClipEndsAtNavPoint(1.0f);
+    };
+
+    switch (state) {
+    case 0: {   // idle: back to the spawn point and its facing first
+        field_1C = 0;
+        const ape::Matrix34& home = entity->objectRestoreTransform;
+        facing = home.zAxis;
+        const float distSq = FlatDistSq(*this, home.translation);
+        const float degrees = FacingErrorDegrees(*this);
+        if (distSq > 0.16f) {
+            const ape::Vec3 snapped = NavSnapPoint(home.translation);
+            ape::Vec3 delta;
+            ape::Vec3Sub(delta, snapped, transform.translation);
+            if (ape::Vec3LengthSq(delta) > 0.16f) {
+                moveClip = kClip_WalkHome;
+                leashRadius = 0.4f;
+                SetState(1);
+                return;
+            }
+        }
+        if (degrees > 10.0f) {
+            SetState(0x22);
+            return;
+        }
+        PlayClip(proxyClip ? proxyClip : PropHash(settings, AIProp::Enemy_IdleAnimClip));
+        return;
+    }
+    case 1:     // walk home
+    case 6:
+        leashRadius = 0.4f;
+        SetHomePosition(entity->objectRestoreTransform.translation);
+        PlayClip(moveClip);
+        BeginMove();
+        return;
+    case 2: {   // turret: hold the spawn point, attack on a timer
+        field_1C = 2;
+        idleTimer = ape::RandomRange(PropFloat(settings, AIProp::Enemy_PatrolIdleMinTime),
+                                     PropFloat(settings, AIProp::Enemy_PatrolIdleMaxTime), ape::g_gameRandom);
+        const float maxTime = PropFloat(settings, AIProp::Enemy_TurretAttackMaxTime);
+        if (maxTime > 0.0f) {
+            attackTimer = ape::RandomRange(PropFloat(settings, AIProp::Enemy_TurretAttackMinTime), maxTime,
+                                           ape::g_gameRandom);
+        }
+        if (PropBool(settings, AIProp::Enemy_Cover))
+            enemyFlagsB |= 0x04;
+        const float distSq = FlatDistSq(*this, entity->objectRestoreTransform.translation);
+        const float degrees = FacingErrorDegrees(*this);
+        if (distSq > 0.16f && !PropBool(settings, AIProp::Enemy_Cover)) {
+            moveClip = kClip_Run;
+            SetState(6);
+            return;
+        }
+        if (degrees > 10.0f && !PropBool(settings, AIProp::Enemy_Cover)) {
+            SetState(0x22);
+            return;
+        }
+        PlayClip(kClip_Idle);
+        return;
+    }
+    case 3:     // attack (see the chooser below)
+    case 0x14:
+        break;
+    case 4:     // cover
+        turnRate = 720.0f;
+        enemyFlagsB |= 0x05;
+        PlayClip((enemyFlagsC & kEC_CoverA) ? 0x37727C29u : 0xB7336A1Au);
+        return;
+    case 5:
+        turnRate = 720.0f;
+        enemyFlagsB = static_cast<uint8_t>((enemyFlagsB & ~0x01u) | 0x04u);
+        PlayClip((enemyFlagsC & kEC_CoverA) ? 0xB7336A1Au : 0x37727C29u);
+        return;
+    case 7:
+        PlayClip(0xA4E2036Fu);
+        return;
+    case 8:     // run to a point (heavies stop further away)
+        field_1C = 8;
+        leashRadius = PropBool(settings, AIProp::Enemy_Heavy) ? 5.0f : 1.0f;
+        PlayClip(kClip_Run);
+        BeginMove();
+        return;
+    case 9:     // patrol interaction
+        turnRate = 180.0f;
+        SetFacing(field_160);
+        flags0 |= kF0_Messaged;
+        PlayClip(field_1C8 ? 0x612D9D25u : 0x918D59A8u);
+        return;
+    case 10:
+        turnRate = 180.0f;
+        SetFacing(field_160);
+        flags0 |= kF0_Messaged;
+        PlayClip(0xF75B310Bu);
+        return;
+    case 0xB:
+        PlayClip(CharacterHasClip(characterComp, 0xEF612FF8u) ? 0xEF612FF8u : kClip_Turn);
+        EntitySetScriptState(entity, 0x5856D6C3u);
+        turnRate = 720.0f;
+        return;
+    case 0xC:   // patrol: walk the proxy points, idle a while at each
+        if (!proxyPoint) {
+            field_1C = 0;
+            return;
+        }
+        ReturnToProxyPoint();
+        leashRadius = 1.5f;
+        field_1C = 0xC;
+        PlayClip(moveClip);
+        BeginMove();
+        idleTimer = ape::RandomRange(PropFloat(settings, AIProp::Enemy_PatrolIdleMinTime),
+                                     PropFloat(settings, AIProp::Enemy_PatrolIdleMaxTime), ape::g_gameRandom);
+        return;
+    case 0xD:
+    case 0x1D:
+        PlayClip(proxyClip);
+        return;
+    case 0xE:
+        PlayClip(0x45382B9Cu);
+        return;
+    case 0xF:
+        PlayClip(0xD8EE0C0Au);
+        return;
+    case 0x10:
+        PlayClip(0x9BA47A95u);
+        return;
+    case 0x11:
+        field_1C = 0x13;
+        PlayClip(kClip_Turn);
+        turnRate = 720.0f;
+        return;
+    case 0x12: {   // alarmed: turn to where the player was last seen
+        enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
+        field_1C = (PropBool(settings, AIProp::Enemy_Patrol) && proxyPoint) ? 0xC : 0;
+        ape::Vec3 toPlayer;
+        ape::Vec3Sub(toPlayer, GetAIManager()->lastPlayerPosition, transform.translation);
+        SetFacing(toPlayer);
+        turnRate = 180.0f;
+        PlayClip(0x9FFD470Du);
+        return;
+    }
+    case 0x13: {   // combat movement; heavies call out a chase when far
+        field_1C = 0x13;
+        PlayClip(PropHash(settings, AIProp::Enemy_CombatMovementAnim));
+        if (IsHeavy()) {
+            const ape::Vec3 targetPos = GetTargetPosition();
+            ape::Vec3 delta;
+            ape::Vec3Sub(delta, targetPos, transform.translation);
+            const float range = PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMax);
+            AIManager* manager = GetAIManager();
+            if (ape::Vec3LengthSq(delta) > range * range && manager->ConsumeChaseVO())
+                EntitySetScriptState(entity, 0x56D92F07u);
+        }
+        BeginMove();
+        return;
+    }
+    case 0x15:     // counter attack
+        PlayClip((enemyFlagsB & 0x80) ? 0x2F9F9852u : kClip_CounterAttack);
+        flags1 |= kF1_HitLocked;
+        return;
+    case 0x16:
+        if (!playEndingOnNav(0xB66B4BD0u))
+            flags1 |= kF1_ForceRethink;
+        return;
+    case 0x17:
+        if (!playEndingOnNav(0xDDD3D85Fu))
+            flags1 |= kF1_ForceRethink;
+        return;
+    case 0x18:
+        PlayClip(kClip_Idle);
+        return;
+    case 0x19:
+        if (!playEndingOnNav(PropHash(settings, AIProp::Enemy_CombatOtherAnim)))
+            PlayClip(kClip_Idle);
+        return;
+    case 0x1B:
+        PlayClip(0xBDB250DAu);
+        return;
+    case 0x1C:
+        PlayClip(0x45C135F2u);
+        return;
+    case 0x1F: {   // jump to the nav goal: the clip by the slope, root motion scaled to the gap
+        ape::Vec3 delta;
+        ape::Vec3Sub(delta, navGoal, transform.translation);
+        ape::Vec3 direction = delta;
+        ape::Vec3Normalize(direction);
+        FaceDirection(direction);
+        const float rise = delta.y;
+        delta.y = 0.0f;
+        const float run = ape::Vec3Length(delta);
+        ape::Vec3 scale = kUnitScale;
+        if (rise / run > 0.25f) {
+            scale.y = std::max(rise / 7.5f, 0.4f);
+            scale.z = run / 6.0f;
+            PlayClip(0x8318A349u);
+        } else if (rise / run < -0.5f) {
+            scale.z = run / 2.769f;
+            PlayClip(0x1F7541D0u);
+        } else {
+            scale.y = run / 12.34f;
+            PlayClip(0x1162322Du);
+            scale.z = scale.y;
+        }
+        ape::Vec3DivideInPlace(PropFloat(settings, AIProp::Enemy_Scale), scale);
+        DampRootMotion(character, scale, 0.0f);
+        const float speed = std::clamp(2.0f / (scale.y + scale.z), 0.8f, 1.5f);
+        static_cast<components::AnimComponent*>(characterComp)->SetLayerSpeed(speed, 0);
+        return;
+    }
+    case 0x20:
+        field_190 = transform.translation.y;
+        PlayClip(0xEA31D667u);
+        return;
+    case 0x21:
+        PlayClip(0x002389EBu);
+        return;
+    case 0x22:     // turn in place, the root rotation scaled to the angle
+    case 0x23: {
+        ape::Vec3 forward = transform.zAxis;
+        ape::Vec3Normalize(forward);
+        const float degrees = SignedAngle(forward, facing) * 57.2957763671875f;
+        if (degrees < -1.0f)
+            PlayClip(0x36B08A04u);
+        else if (degrees > 1.0f)
+            PlayClip(0x9FB7179Fu);
+        DampRootMotion(character, kUnitScale, std::fabs(degrees) / 120.0f);
+        return;
+    }
+    case 0x24: {   // drop in from above
+        Entity* self = entity;
+        ape::Vec3 drop = {0.0f, ape::RandomRange(0.0f, 10.0f, ape::g_gameRandom) + 10.0f, 0.0f, 0.0f};
+        ape::Vec3 position;
+        ape::Vec3Add(position, transform.translation, drop);
+        self->SetPosition(position);
+        EntitySetScriptState(entity, 0x900574C4u);
+        PlayClip(0x1A0B3B21u);
+        return;
+    }
+    case 0x25:
+        PlayClip(0x6B7FCA7Du);
+        EntitySetScriptState(entity, 0xFC1CFB1Au);
+        return;
+    case 0x26:
+        PlayClip(0x541946ABu);
+        return;
+    case 0x27: {   // flee: a random spot nearby, or far from the player
+        if (enemyFlagsA & kEA_Bit3)
+            StartStateScript(0x0C1758E1u);
+        ape::Vec3 goal;
+        if ((enemyFlagsA & kEA_Bit3) || reactionTime <= 0.0f) {
+            ape::Vec3 offset = {ape::RandomRange(-5.0f, 5.0f, ape::g_gameRandom), 0.0f,
+                                ape::RandomRange(-5.0f, 5.0f, ape::g_gameRandom), 0.0f};
+            ape::Vec3Add(goal, transform.translation, offset);
+        } else {
+            ape::Vec3 toPlayer;
+            ape::Vec3Sub(toPlayer, PlayerCharacter()->Position(), transform.translation);
+            ape::Vec3 away;
+            ape::Vec3Scale(away, toPlayer, -30.0f);
+            ape::Vec3 base;
+            ape::Vec3Add(base, transform.translation, away);
+            const float x = ape::RandomRange(-10.0f, 10.0f, ape::g_gameRandom);
+            const float z = ape::RandomRange(-10.0f, 10.0f, ape::g_gameRandom);
+            ape::Vec3 offset = {x, 0.0f, z, 0.0f};
+            ape::Vec3Add(goal, base, offset);
+        }
+        SetHomePosition(goal);
+        leashRadius = 1.0f;
+        BeginMove();
+        PlayClip(0x6E1178B4u);
+        return;
+    }
+    case 0x28:
+        PlayClip(0x03FDF69Eu);
+        HideComponent14(character);
+        if (EntityComponent* items = EntityComponent12(character))
+            static_cast<components::InventoryComponent*>(items)->SetItemsOption(false);
+        return;
+    case 0x29:
+        PlayClip((enemyFlagsB & 0x80) ? 0x3DD8BFF6u : kEvent_Pushed);
+        CallForHelp();
+        enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
+        return;
+    case 0x2A:     // pushed / knocked over
+        enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
+        field_190 = transform.translation.y;
+        if (enemyFlagsA & kEA_Bit1) {
+            HideComponent14(character);
+            PlayClip(0x93742A48u);
+            return;
+        }
+        if (target == PlayerCharacter())
+            CallForHelp();
+        if (PropBool(settings, AIProp::Enemy_Heavy)) {
+            if (IsBodyKeyframed())
+                PlayClip(kClip_Getup);
+            return;
+        }
+        PlayClip(kEvent_Pushed);
+        return;
+    case 0x2B:
+        PlayClip(0x25E864C0u);
+        return;
+    case 0x2C:
+        if (PropBool(settings, AIProp::Enemy_Heavy))
+            HideComponent14(character);
+        return;
+    case 0x2D:
+        PlayClip(0x51FD1FE5u);
+        return;
+    case 0x2E:
+        PlayClip(0x1E829A19u);
+        HideComponent14(character);
+        return;
+    case 0x2F:
+        PlayClip(0x01A852DCu);
+        return;
+    case 0x30:
+        PlayClip(0xB6675B29u);
+        return;
+    case 0x31:
+        if (!IsHeavy()) {
+            PlayClip(0xF7D2D024u);
+        } else {
+            HideComponent14(character);
+            PlayClip(kClip_Getup);
+        }
+        StartStateScript(0xF64D5610u);
+        return;
+    case 0x32:
+        PlayClip(0xDC0B515Cu);
+        return;
+    case 0x33: {   // stunned: the game counts it
+        PlayClip(0x04B536B7u);
+        StartStateScript(0x051E88E8u);
+        GameEvent event{};
+        InitEvent1B(event, AsWorldObject(entity), 0, 0, 0);
+        g_game->RecordEvent(0, event);
+        return;
+    }
+    case 0x34:
+        PlayClip(0x626BD6ADu);
+        return;
+    case 0x35:
+        PlayClip(0x911F458Cu);
+        EntitySetScriptState(entity, 0xB08CAAD4u);
+        return;
+    case 0x36:     // recovered: show component 14 again, maybe counter attack
+        if (!(enemyFlagsB & 0x02))
+            HideComponent14(character, true);
+        if (IsHeavy() && (flags1 & kF1_Bit3))
+            Engage(PlayerCharacter());
+        if (targetDist < PropFloat(settings, AIProp::Enemy_CounterAttackRange) &&
+            CharacterHasClip(characterComp, kClip_CounterAttack) && !IsHeavy()) {
+            PlayClip(kClip_CounterAttack);
+            flags1 |= kF1_HitLocked;
+            return;
+        }
+        PlayClip(0x2352EE05u);
+        return;
+    case 0x37:
+        field_190 = transform.translation.y;
+        PlayClip(0xF80F8020u);
+        return;
+    case 0x38:
+        PlayClip(kMsg_Kill);
+        return;
+    case 0x39:
+        Kill();
+        PlayClip(0xFB74B593u);
+        return;
+    case 0x3A:
+        LockEntityAnimation();
+        return;
+    case 0x3B:
+        field_1C = 0x3B;
+        leashRadius = 1.0f;
+        PlayClip(kClip_WalkHome);
+        BeginMove();
+        return;
+    default:
+        return;
+    }
+
+    // Attack: shrunk enemies only move; otherwise the first attack whose
+    // clip the character has and whose range, angle and height window the
+    // target is in.
+    if (shrinkTimer > 0.0f) {
+        SetState(0x13);
+        return;
+    }
+    ape::Vec3 targetPos = GetTargetPosition();
+    if (Entity* victim = target) {
+        if (!victim->HasTypeBit(4))
+            CallForHelp();
+        targetPos = victim->Position();
+        SendGameEvent(entity, victim, 0xE0622733u, 0, true);
+    }
+    ape::Vec3 toTarget;
+    ape::Vec3Sub(toTarget, targetPos, transform.translation);
+    const float height = toTarget.y;
+    ape::Vec3Normalize(toTarget);
+    const float angle = (ape::Vec3Dot(toTarget, transform.zAxis) - 1.0f) * -3.1415927f;
+    const bool reachable = TargetReachable();
+
+    struct Attack {
+        uint32_t clip;
+        AIProp range, maxAngle, heightMin, heightMax;
+        bool needsReach;
+    };
+    const uint32_t closeClip = PropHash(settings, AIProp::Enemy_CombatAttackCloseAnim);
+    const uint32_t midClip = PropHash(settings, AIProp::Enemy_CombatAttackMidAnim);
+    const uint32_t farClip = PropHash(settings, AIProp::Enemy_CombatAttackFarAnim);
+    const uint32_t rangedClip = PropHash(settings, AIProp::Enemy_CombatAttackRangedAnim);
+    const Attack attacks[] = {
+        {closeClip, AIProp::Enemy_CloseAttackRange, AIProp::Enemy_CloseAttackAngle,
+         AIProp::Enemy_CloseAttackHeightMin, AIProp::Enemy_CloseAttackHeightMax, false},
+        {midClip, AIProp::Enemy_MidAttackRange, AIProp::Enemy_MidAttackAngle,
+         AIProp::Enemy_MidAttackHeightMin, AIProp::Enemy_MidAttackHeightMax, true},
+        {farClip, AIProp::Enemy_FarAttackRange, AIProp::Enemy_FarAttackAngle,
+         AIProp::Enemy_FarAttackHeightMin, AIProp::Enemy_FarAttackHeightMax, false},
+        {rangedClip, AIProp::Enemy_RangedAttackRange, AIProp::Enemy_RangedAttackAngle,
+         AIProp::Enemy_RangedAttackHeightMin, AIProp::Enemy_RangedAttackHeightMax, false},
+    };
+    for (const Attack& attack : attacks) {
+        if (!CharacterHasClip(characterComp, attack.clip) || (attack.needsReach && !reachable))
+            continue;
+        if (targetDist < PropFloat(settings, attack.range) &&
+            std::fabs(angle) < PropFloat(settings, attack.maxAngle) &&
+            PropFloat(settings, attack.heightMin) < height && height < PropFloat(settings, attack.heightMax)) {
+            PlayClip(attack.clip);
+            return;
+        }
+    }
+    // Turrets always use the far attack; otherwise keep moving (or wait).
+    if (PropFloat(settings, AIProp::Enemy_TurretAttackMaxTime) > 0.0f)
+        PlayClip(farClip);
+    else if (state == 0x14)
+        SetState(PropBool(settings, AIProp::Enemy_AttackControllerUseTimer) ? 0x13 : 0x19);
 }
 
 // @func 0x00038BD0 EnemyAI::ExitState

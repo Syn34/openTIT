@@ -93,7 +93,7 @@ void PressAction(uint32_t& actions, int action)
 bool PlayerThreatened()
 {
     const AIManager* manager = GetAIManager();
-    return manager && manager->alert && manager->field_44 > 0.0f;
+    return manager && manager->alert && manager->attackRecovery > 0.0f;
 }
 
 } // namespace
@@ -717,7 +717,7 @@ void PlayerAI::UpdateState(float dt)
     }
     case kState_Alerted: {
         const AIManager* manager = GetAIManager();
-        if (!manager || !manager->alert || manager->field_44 < -5.0f)
+        if (!manager || !manager->alert || manager->attackRecovery < -5.0f)
             SetState(kState_Calm);
         break;
     }

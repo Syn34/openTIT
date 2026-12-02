@@ -260,8 +260,8 @@ void AIManager::Tick(float dt)
     }
 
     Entity* player = entity::PlayerEntity(0);
-    field_44 -= dt;
-    field_48 -= dt;
+    attackRecovery -= dt;
+    chaseVOTimer -= dt;
     targetingPause -= dt;
     // No new targets for a second while the player character is in state 0/10.
     if (player && player->HasTypeBit(3) && entity::EntityGetState(player, 0) == 0 &&

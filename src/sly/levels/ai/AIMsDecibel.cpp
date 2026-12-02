@@ -308,7 +308,7 @@ void MsDecibelAI::Detach()
         field_1854->Release(true);
     field_1854 = nullptr;
     if (AIManager* manager = GetAIManager())
-        manager->field_24 = 0;
+        manager->listener = nullptr;
     field_1880 = 0;
     AIController::Detach();
 }
