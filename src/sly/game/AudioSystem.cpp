@@ -304,62 +304,12 @@ bool SoundNameHasVariants(SoundName* const* name)
 // Voice pool
 // ---------------------------------------------------------------------------
 
-void VoicePool::Resize(int capacity)
-{
-    m_slots.assign((size_t)capacity, Slot{});
-    m_order.clear();
-}
-
-bool VoicePool::Full() const
-{
-    return m_order.size() >= m_slots.size();
-}
-
-VoiceId VoicePool::Add(const Voice& voice)
-{
-    for (size_t i = 0; i < m_slots.size(); ++i) {
-        Slot& slot = m_slots[i];
-        if (slot.used)
-            continue;
-        slot.voice = voice;
-        slot.used = true;
-        slot.serial = m_nextSerial;
-        m_nextSerial = (uint16_t)(m_nextSerial + 1);
-        if (m_nextSerial == 0)
-            m_nextSerial = 1;
-        m_order.push_back((uint16_t)i);
-        return ((uint32_t)i << 16) | slot.serial;
-    }
-    return 0;
-}
-
-Voice* VoicePool::Find(VoiceId id)
-{
-    const uint32_t serial = id & 0xFFFFu;
-    const uint32_t index = id >> 16;
-    if (serial == 0 || index >= m_slots.size())
-        return nullptr;
-    Slot& slot = m_slots[index];
-    if (!slot.used || slot.serial != serial)
-        return nullptr;
-    return &slot.voice;
-}
-
-void VoicePool::Remove(VoiceId id)
-{
-    if (!Find(id))
-        return;
-    const uint16_t index = (uint16_t)(id >> 16);
-    m_slots[index].used = false;
-    m_order.erase(std::remove(m_order.begin(), m_order.end(), index), m_order.end());
-}
-
 std::vector<VoiceId> VoicePool::Ids() const
 {
     std::vector<VoiceId> ids;
-    ids.reserve(m_order.size());
-    for (uint16_t index : m_order)
-        ids.push_back(((uint32_t)index << 16) | m_slots[index].serial);
+    ids.reserve((size_t)m_list.Count());
+    for (int32_t i = m_list.FirstIndex(); i != m_list.kNone; i = m_list.NextIndex(i))
+        ids.push_back(m_list.HandleAt(i));
     return ids;
 }
 
@@ -1227,3 +1177,9 @@ bool AudioInit()
 
 } // namespace audio
 } // namespace sly
+
+// The voice list's instantiation of the handle list.
+// @func 0x00783534 ApeTHandleList<T>::ApeTHandleList (voices)
+// @func 0x007839B8 ApeTHandleList<T>::Grow (voices)
+// @func 0x0078378C ApeTHandleList<T>::Erase (voices)
+template class ape::ApeTHandleList<sly::audio::Voice>;

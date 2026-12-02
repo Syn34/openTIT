@@ -5,6 +5,8 @@
 // library is reached through AudioBackend; the default backend is silent.
 #pragma once
 
+#include "ape/container/ApeTHandleList.h"
+
 #include <cstdint>
 #include <mutex>
 #include <map>
@@ -362,26 +364,21 @@ struct Voice {
     bool velocityDirty = false; // +0xF0
 };
 
+// The pool of playing voices: on the console an ApeTHandleList of voice
+// records (nodes of 0x110 bytes), so voice ids are its handles.
 class VoicePool {
 public:
-    explicit VoicePool(int capacity = 0) { Resize(capacity); }
-    void Resize(int capacity);
-    VoiceId Add(const Voice& voice);
-    bool Full() const;
-    void Remove(VoiceId id);
-    Voice* Find(VoiceId id);
+    explicit VoicePool(int capacity = 0) : m_list(capacity) {}
+    bool Full() const { return m_list.Count() >= m_list.Capacity(); }
+    // Adds a voice (the list grows when full); returns its id.
+    VoiceId Add(const Voice& voice) { return m_list.PushBack(voice); }
+    void Remove(VoiceId id) { m_list.Erase(id); }
+    Voice* Find(VoiceId id) { return m_list.Get(id); }
     // Iteration in insertion order.
     std::vector<VoiceId> Ids() const;
 
 private:
-    struct Slot {
-        Voice voice;
-        uint16_t serial = 0;
-        bool used = false;
-    };
-    std::vector<Slot> m_slots;
-    std::vector<uint16_t> m_order;
-    uint16_t m_nextSerial = 1;
+    ape::ApeTHandleList<Voice> m_list;
 };
 
 bool AudioEnabled();
