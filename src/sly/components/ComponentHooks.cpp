@@ -16,6 +16,7 @@
 
 #include "sly/entity/Entity.h"
 #include "sly/entity/PropEntities.h"
+#include "sly/entity/MiscEntities.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
@@ -193,8 +194,15 @@ void RadarRequestRefresh(entity::EntityComponent* radar)
     if (radar)
         static_cast<RadarComponent*>(radar)->pathsVisible = true;
 }
-// TODO(guide entity slots 71 / 32): the path guide class is not identified.
-void RadarGuideHide(entity::Entity*) {}
+// The path guide is entity::ScriptedObjectB193C8 (sly/entity/RadarGuide.cpp).
+void RadarGuideHide(entity::Entity* guide)
+{
+    constexpr uint32_t kHiddenTimeScale = 0x8B3BD7A1u;   // NOTE: value handed to slot 32 as on the console
+    if (!guide)
+        return;
+    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(0, false);
+    guide->SetTimeScale(kHiddenTimeScale, true);
+}
 // TODO(0x0106C3B4): the HUD byte is not modelled.
 bool HudCoinCounterLocked() { return false; }
 // TODO(controller components): the radar button state is not wired.

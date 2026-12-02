@@ -6,7 +6,8 @@
 
 #include "sly/entity/PropEntities.h"
 
-namespace ape { class ApeRefCounted; }
+namespace ape { class ApeRefCounted; class ApeAnimScript; class ApeGuiObject; }
+namespace sly::objects { struct InstanceDescB193A8; }
 namespace sly::objects { struct RigidEntityB19198InstanceDesc; }
 namespace sly::audio { struct SoundName; }
 
@@ -137,11 +138,81 @@ public:
     int16_t field_1CC = -1;   // +0x1CC
 };
 
-// Entity spawned by EntityDefB19378 (vtable 0x00B193C8, 0x1C0 bytes; plain
-// entity base) that runs an anim script of its own.
+// Description of the radar guide definition (registry word 0x80).
+struct EntityDefB19378Desc : EntityDefDesc {
+    explicit EntityDefB19378Desc(const EntityDefDesc& loader);
+    // The loader's shared fields, then the guide's attributes; another guide
+    // definition as `parent` supplies the defaults (inline in 0x0020A298).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    uint32_t field_4C = 0;            // +0x4C attribute 0x3D6A1C6C (read, not kept by the definition)
+    uint32_t attachName = 0;          // +0x50 attribute 0xBD10D20C: object or bone the label follows
+    uint32_t labelColor = 0;          // +0x54 attribute 0xC9796122: HUD colour name of the label
+    uint32_t script = 0;              // +0x58 attribute 0xF89FDD94 (read as "ScriptLifetime")
+    float scaleDistMin = 15.0f;       // +0x5C "ScaleDistMin"
+    float scaleDistMax = 300.0f;      // +0x60 "ScaleDistMax"
+    float scaleMin = 1.0f;            // +0x64 "ScaleMin"
+    float scaleMax = 25.0f;           // +0x68 "ScaleMax"
+    float spinRate = 10.0f;           // +0x6C attribute 0x291411AE: degrees per second about the up axis
+    bool noScale = false;             // +0x70 "noScale"
+    bool inheritRot = false;          // +0x71 "inheritRot"
+    bool field_72 = false;            // +0x72 attribute 0xD41AD6F9
+};
+
+// The radar's path guide definition (vtable 0x00B19378, 0xC0 bytes; XML
+// factory 0x0020A298): the marker entity standing at a goal, with its
+// projector, a spin rate, an optional script and a label colour.
+class EntityDefB19378 : public EntityDef {
+public:
+    static constexpr uint32_t kRegistryWord = 0x80;   // NOTE: tells guide definitions apart (parent check)
+    // Copies the description and looks the script up in the default library
+    // (0x0020A0F0).
+    explicit EntityDefB19378(const EntityDefB19378Desc& desc);
+    ~EntityDefB19378() override;
+    // Slot 7: a guide for the placement (a PlacementB193A8) (0x0020A9C8).
+    Entity* Spawn(EntityPlacement* placement) override;
+
+    uint32_t field_8C = 0;                  // 0x8C
+    uint32_t attachName = 0;                // 0x90
+    uint32_t labelColor = 0;                // 0x94
+    ape::ApeAnimScript* script = nullptr;   // 0x98
+    float scaleDistMin = 15.0f;             // 0x9C
+    float scaleDistMax = 300.0f;            // 0xA0
+    float scaleMin = 1.0f;                  // 0xA4
+    float scaleMax = 25.0f;                 // 0xA8
+    float spinRate = 10.0f;                 // 0xAC degrees per second
+    bool noScale = false;                   // 0xB0
+    bool inheritRot = false;                // 0xB1
+    bool field_B2 = false;                  // 0xB2
+};
+// Factory of EntityDefB19378 (0x0020A298).
+EntityDef* CreateEntityDefB19378(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                 const EntityDef* parent);
+
+// The radar's path guide (spawned by EntityDefB19378; vtable 0x00B193C8,
+// 0x1C0 bytes; plain entity base): a marker at the goal with a spinning
+// projector (component 0x14), its definition's script and an optional
+// screen label (the job / hideout name) that follows it.
 class ScriptedObjectB193C8 : public Entity {
 public:
+    // Identity frame, the projector, the label of the description (shown
+    // unless the description says otherwise), the script with the
+    // description's transform and the label's colour and anchor (0x0020A688).
+    explicit ScriptedObjectB193C8(const objects::InstanceDescB193A8& desc);
     ~ScriptedObjectB193C8() override;
+    // Slot 4: the base update, then the projector stands at its offset from
+    // the guide, turned by its angles plus the spin, which advances at the
+    // definition's rate (0x0020AD00).
+    bool Update(float dt) override;
+    // Slot 22: showing the guide brings the projector to full opacity; the
+    // projector is shown too while the guide is shown (0x0020B9D0).
+    void SetVisible(bool visible, bool immediate, bool children, bool components) override;
+    // Console slot 71 (0x0020B8DC): the entity's opacity (Entity::SetAlpha)
+    // and the projector's. NOTE: the port's Entity slot 71 is GetAimPoint;
+    // this class gives the slot a setter of its own.
+    void SetGuideAlpha(uint8_t alpha, bool children);
+    // Callback list 10 entry: the label goes away again (0x0020BB9C).
+    static void HideLabelCallback(void* unused, ScriptedObjectB193C8* guide);
     // Slot 10: with `kill` the entity leaves the per-frame lists, its script
     // finishes its "End" state and its helper objects go.
     bool Release(bool kill) override;
@@ -153,11 +224,21 @@ public:
     // @func 0x007594C0 ScriptedObjectB193C8::GetAnimScript
     void* GetAnimScript() override { return animScript; }   // slot 68
 
-    // NOTE: types of the helper objects unknown; +0x1A0 is released, +0x1B0
-    // deleted with the entity.
+    enum GuideFlags : uint8_t {
+        kGuide_Shown = 0x80,   // the projector is shown (the description's field_94 clear)
+    };
+
+    ape::Matrix34 field_160{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                            {0.0f, 0.0f, 0.0f, 1.0f}};   // 0x160 NOTE: frame used by the fade pass
+    // NOTE: type of the helper object unknown; released with the entity.
     ape::ApeRefCounted* field_1A0 = nullptr;   // 0x1A0
-    void* animScript = nullptr;   // 0x1AC
-    ape::ApeRefCounted* field_1B0 = nullptr;   // 0x1B0
+    EntityComponent* projector = nullptr;      // 0x1A4 component 0x14
+    float spin = 0.0f;                         // 0x1A8 degrees
+    void* animScript = nullptr;                // 0x1AC
+    ape::ApeGuiObject* field_1B0 = nullptr;    // 0x1B0 the label (owned; deleted with the entity)
+    ape::world::ApeObj* labelObject = nullptr; // 0x1B4 object the label follows
+    int32_t labelBone = 0;                     // 0x1B8 or bone
+    uint8_t guideFlags = 0;                    // 0x1BC GuideFlags
 };
 
 // Entity spawned by EntityDefB14FD8 (vtable 0x00B15028, constructor

@@ -842,6 +842,7 @@ struct RopeInstanceDesc : EntityInstanceDesc {
 
 // Instance description of PlacementB193A8.
 struct InstanceDescB193A8 : EntityInstanceDesc {
+    using EntityInstanceDesc::EntityInstanceDesc;
     void* label = nullptr;             // 0x90 see PlacementB193A8::label
     bool field_94 = false;             // 0x94
 };
