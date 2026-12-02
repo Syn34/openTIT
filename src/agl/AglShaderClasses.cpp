@@ -1692,8 +1692,8 @@ public:
 };
 
 class SprParticleTechnique : public AglTechnique {
-    // TODO(0x005B06B0 SprParticleTechnique::BeginMaterial)
 public:
+    void BeginMaterial(AglMaterial* material) override;
     void Draw(AglRenderItem* item) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABBCC SprParticleTechnique::~SprParticleTechnique
@@ -1714,6 +1714,54 @@ void GeoParticleTechnique::Draw(AglRenderItem* item)
         color[i] = float(rgba[i]) * (1.0f / 255.0f);
     Cmd().SetVertexProgramConstants(4, 4, color);
     item->geometry->Draw(item);
+}
+
+static float MaterialConstant(const AglMaterial* material, int index);
+
+// @func 0x005B06B0 SprParticleTechnique::BeginMaterial
+// Soft particles: the eye depth image on texture unit 1 and the depth
+// linearization constants in fragment constant 0 (as SlyHeightFog). A
+// non-zero material constant 4 is a depth bias in units of the depth
+// buffer's resolution, applied as polygon offset; it is switched off when no
+// depth target is bound or its format has no known depth precision.
+void SprParticleTechnique::BeginMaterial(AglMaterial* material)
+{
+    BindTexture(GetEyeDepthImage(), 1, 0);
+    const AglRenderTarget* view = GetRenderingView();
+    const float zNear = view->zNear;
+    const float zFar = view->zFar;
+    const float depth[4] = { zNear, zFar, 1.0f / zNear, (zNear - zFar) / (zFar * zNear) };
+    SetShaderConstant(0, depth);
+
+    const float bias = MaterialConstant(material, 4);
+    if (bias == 0.0f)
+        return;
+    const AglRenderState& state = GetRenderState();
+    float depthRange = 0.0f;
+    if (state.depthEnabled && state.depthTarget) {
+        switch (state.depthTarget->format) {
+        case kAglFmt_ShadowZ16:
+        case kAglFmt_Z16:
+            depthRange = 65536.0f;
+            break;
+        case kAglFmt_ShadowZ24S8:
+        case kAglFmt_D24S8:
+            depthRange = 16777216.0f;
+            break;
+        default: {
+            // NOTE: the console only records that it saw an unsupported
+            // depth format (0x011DE2C4).
+            static bool s_unsupportedDepthFormat = false;
+            s_unsupportedDepthFormat = true;
+            break;
+        }
+        }
+    }
+    if (depthRange == 0.0f) {
+        Cmd().SetPolygonOffset(false, 0.0f, 0.0f);
+        return;
+    }
+    Cmd().SetPolygonOffset(true, 0.0f, bias * depthRange);
 }
 
 // @func 0x005B095C SprParticleTechnique::Draw
@@ -2038,9 +2086,9 @@ public:
 };
 
 class SlyHeightFogTechnique : public AglTechnique {
-    // TODO(0x005C6D38 SlyHeightFogTechnique::BeginMaterial)
     // TODO(0x005C7210 SlyHeightFogTechnique::Draw)
 public:
+    void BeginMaterial(AglMaterial* material) override;
     // @func 0x007ABD9C SlyHeightFogTechnique::~SlyHeightFogTechnique
     // @func 0x007AF2F8 SlyHeightFogTechnique::~SlyHeightFogTechnique (deleting)
     ~SlyHeightFogTechnique() override = default;
@@ -2158,9 +2206,9 @@ public:
 };
 
 class SlyWaterTechnique : public AglTechnique {
-    // TODO(0x005D2614 SlyWaterTechnique::Draw)
 public:
     void BeginMaterial(AglMaterial* material) override;
+    void Draw(AglRenderItem* item) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABE4C SlyWaterTechnique::~SlyWaterTechnique
     // @func 0x007AFF38 SlyWaterTechnique::~SlyWaterTechnique (deleting)
@@ -2646,8 +2694,34 @@ void SelfLightTechnique::Draw(AglRenderItem* item)
     FinishItemDraw(item, 2);
 }
 
+// Vertex constants of the water Draws: 4..7 the item's world x view matrix
+// (rows, w = 0, 0, 0, 1) and 8 its up axis in view space (w = 1).
+static void UploadItemViewSpace(const AglRenderItem* item)
+{
+    const ape::Matrix34& view = GetViewConstants().view;
+    auto toView = [&view](const float v[3], float w, float out[4]) {
+        out[0] = v[0] * view.xAxis.x + v[1] * view.yAxis.x + v[2] * view.zAxis.x + w * view.translation.x;
+        out[1] = v[0] * view.xAxis.y + v[1] * view.yAxis.y + v[2] * view.zAxis.y + w * view.translation.y;
+        out[2] = v[0] * view.xAxis.z + v[1] * view.yAxis.z + v[2] * view.zAxis.z + w * view.translation.z;
+    };
+    float worldView[4][4];
+    toView(item->axisX, 0.0f, worldView[0]);
+    toView(item->axisY, 0.0f, worldView[1]);
+    toView(item->axisZ, 0.0f, worldView[2]);
+    toView(item->position, 1.0f, worldView[3]);
+    worldView[0][3] = worldView[1][3] = worldView[2][3] = 0.0f;
+    worldView[3][3] = 1.0f;
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(4, 16, &worldView[0][0]);
+
+    float up[4];
+    toView(item->axisY, 0.0f, up);
+    up[3] = 1.0f;
+    cmd.SetVertexProgramConstants(8, 4, up);
+}
+
 // @func 0x005B5990 WaterTechnique::BeginMaterial
-// Vertex program: the UV animation in constant 9, branch bit 0 from material
+// Vertex program: the UV offset in constant 9, branch bit 0 from material
 // constant 10 and branch bit 1 when either wave has a positive height
 // (constants 11 and 16). Two waves of five material constants each (11..15
 // and 16..20: height, speed, length, steepness, direction in degrees) go to
@@ -2656,7 +2730,7 @@ void SelfLightTechnique::Draw(AglRenderItem* item)
 // warp parameters and transforms in 1..7, as TextureWarp.
 void WaterTechnique::BeginMaterial(AglMaterial* material)
 {
-    UploadUVTransform(material->anim, 9, 1.0f, 1.0f);
+    UploadUVOffset(material->anim, 9);
     SetTransformBranchBit0(MaterialConstantBitsSet(material, 10));
 
     ape::Matrix34 a{}, b{};
@@ -2703,32 +2777,64 @@ void WaterTechnique::Draw(AglRenderItem* item)
     UploadWorldViewProj(item, 0);
     ApplyItemFog(item, 0x20);
 
-    const ape::Matrix34& view = GetViewConstants().view;
-    auto toView = [&view](const float v[3], float w, float out[4]) {
-        out[0] = v[0] * view.xAxis.x + v[1] * view.yAxis.x + v[2] * view.zAxis.x + w * view.translation.x;
-        out[1] = v[0] * view.xAxis.y + v[1] * view.yAxis.y + v[2] * view.zAxis.y + w * view.translation.y;
-        out[2] = v[0] * view.xAxis.z + v[1] * view.yAxis.z + v[2] * view.zAxis.z + w * view.translation.z;
-    };
-    float worldView[4][4];
-    toView(item->axisX, 0.0f, worldView[0]);
-    toView(item->axisY, 0.0f, worldView[1]);
-    toView(item->axisZ, 0.0f, worldView[2]);
-    toView(item->position, 1.0f, worldView[3]);
-    worldView[0][3] = worldView[1][3] = worldView[2][3] = 0.0f;
-    worldView[3][3] = 1.0f;
-    gpu::CommandList& cmd = Cmd();
-    cmd.SetVertexProgramConstants(4, 16, &worldView[0][0]);
-
-    float up[4];
-    toView(item->axisY, 0.0f, up);
-    up[3] = 1.0f;
-    cmd.SetVertexProgramConstants(8, 4, up);
+    UploadItemViewSpace(item);
     const float position[4] = { item->position[0], item->position[1], item->position[2], 1.0f };
-    cmd.SetVertexProgramConstants(0xA, 4, position);
+    Cmd().SetVertexProgramConstants(0xA, 4, position);
 
     BeginItemAlpha(item, 8);
     item->geometry->Draw(item);
     EndItemAlpha(item);
+}
+
+// @func 0x005C6B20 UploadHeightFogWaves
+// The two wave layers of a height fog material: vertex constants 0xB and
+// 0xC = (2 pi / length, height, phase, 0) from material constants 3..5 and
+// 9..11 (height, length, speed), 0xD and 0xE = the normalized directions
+// (x, 0, z, 1) from constants 0/1 and 6/7.
+static void UploadHeightFogWaves(const AglMaterial* material)
+{
+    constexpr float kTwoPi = 6.2831855f;
+    const float time = GetAnimationClock().time;
+    float shape[2][4];
+    float direction[2][4];
+    for (int i = 0; i < 2; ++i) {
+        const int base = 6 * i;
+        const float k = kTwoPi / MaterialConstant(material, base + 4);
+        shape[i][0] = k;
+        shape[i][1] = MaterialConstant(material, base + 3);
+        shape[i][2] = k * MaterialConstant(material, base + 5) * time;
+        shape[i][3] = 0.0f;
+        const float x = MaterialConstant(material, base);
+        const float z = MaterialConstant(material, base + 1);
+        const float inverseLength = 1.0f / std::sqrt(x * x + z * z);
+        direction[i][0] = x * inverseLength;
+        direction[i][1] = 0.0f;
+        direction[i][2] = z * inverseLength;
+        direction[i][3] = 1.0f;
+    }
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(0xB, 4, shape[0]);
+    cmd.SetVertexProgramConstants(0xC, 4, shape[1]);
+    cmd.SetVertexProgramConstants(0xD, 4, direction[0]);
+    cmd.SetVertexProgramConstants(0xE, 4, direction[1]);
+}
+
+// @func 0x005C6D38 SlyHeightFogTechnique::BeginMaterial
+// The UV animation in vertex constant 8, the eye depth image on texture
+// unit 4, fragment constant 0 = (near, far, 1 / near, (near - far) /
+// (near * far)) of the view being drawn (to linearize depth), then the
+// wave layers.
+void SlyHeightFogTechnique::BeginMaterial(AglMaterial* material)
+{
+    if (material->anim)
+        UploadUVTransform(material->anim, 8, 1.0f, 1.0f);
+    BindTexture(GetEyeDepthImage(), 4, 0);
+    const AglRenderTarget* view = GetRenderingView();
+    const float zNear = view->zNear;
+    const float zFar = view->zFar;
+    const float depth[4] = { zNear, zFar, 1.0f / zNear, (zNear - zFar) / (zFar * zNear) };
+    SetShaderConstant(0, depth);
+    UploadHeightFogWaves(material);
 }
 
 // @func 0x005B6420 WaterTechnique::End
@@ -6032,6 +6138,30 @@ void SlyWaterTechnique::BeginMaterial(AglMaterial* material)
     const float extra[4] = { 0.0f, MaterialConstant(material, 10), MaterialConstant(material, 11),
                              MaterialConstant(material, 14) };
     SetShaderConstant(9, extra);
+}
+
+// @func 0x005D2614 SlyWaterTechnique::Draw
+// Lit items get the directional light's direction and colour in fragment
+// constants 0x11 and 0x12 and the eye position in object space in 0xA;
+// the view space constants as WaterTechnique. The stencil reference also
+// carries bit 0x20.
+void SlyWaterTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+    if ((item->lightMask & kItemLight_Lit) && item->lights) {
+        SetShaderConstant(0x11, item->lights->direction);
+        SetShaderConstant(0x12, item->lights->directionalColor);
+        const float* eye = GetViewEyePosition();
+        const ape::Vec3 eyeWorld = { eye[0], eye[1], eye[2], 0.0f };
+        ape::Vec3 eyeLocal{};
+        ape::Matrix34InvTransformPoint(eyeLocal, eyeWorld, ItemMatrix(item));
+        const float eyeConstant[4] = { eyeLocal.x, eyeLocal.y, eyeLocal.z, 1.0f };
+        SetShaderConstant(0xA, eyeConstant);
+    }
+    UploadItemViewSpace(item);
+    ApplyItemStencilRef(item, 0x20);
+    item->geometry->Draw(item);
 }
 
 // @func 0x005D7438 ShoTextureWarpTechnique::BeginMaterial

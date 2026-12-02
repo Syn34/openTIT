@@ -254,13 +254,13 @@ The full link was failing because of files outside `src/agl`: missing
 * `AglAnimationClock` (0x010DD5A8: pending step, last step, time) drives the warp/water
   transforms (`BuildWarpMatrices` 0x005AE648 and its copies 0x005D12C8/0x005D70E0); it is
   advanced by 0x0051008C, not ported, so the time stays 0 for now.
-* Still open: Draws of ProjTxr, Water, TextureWarp, ScreenWarp, SlyCharacter2/Eye/Fur/FurFin/
-  FakeFur/Collectible (0x005BC8F8 is their shared skinned set-up), SlyDecal4, SlyHeightFog,
-  SlyMirror, SlyPanorama, SlyProp (extra stencil op for material flag 0x08), SlyScreenWarp,
-  SlyShrub, SlyTerrain(+Snow, +SnowDecal), SlyTextureWarp, SlyWater1/2/3, ShoTextureWarp;
-  BeginMaterial of ScreenWarp, SprParticle (depth texture + polygon offset), Water (two wave
-  oscillators), SlyDecal4, SlyHeightFog (eye depth texture 0x00537BB8), SlyScreenWarp,
-  SlyTerrainSnow(+Decal), SlyWater2/3; SetupMaterial of SlyWater2/3.
+* Still open (see the TODO markers in AglShaderClasses.cpp for the current list): Draws of
+  ProjTxr, SlyCharacterEye/Fur/FurFin/Collectible, SlyHeightFog (distance fade, item flag
+  0x45 bits, helper 0x005C6EB8), SlyMirror, SlyTerrainSnow(+Decal), SlyWater1/2/3;
+  BeginMaterial of SprParticle (depth texture + polygon offset); SetupMaterial of SlyWater2/3.
+* Water/ScreenWarp/SlyScreenWarp/SlyHeightFog material set-up and the Water/ScreenWarp/
+  SlyScreenWarp Draws are ported. The eye depth images (0x010F0E78/88/8C/A4) come from the
+  display set-up through `SetDepthImages` like the display images; nothing provides them yet.
 
 ## agent2: debug drawing
 * `ape/memory/ApeDebugDraw.cpp`: ApeDebug pools (two ApeTListAllocator<Prim> holders that swap
