@@ -120,6 +120,8 @@ constexpr int kMaxSequenceEntities = 0x300;
 // Clears everything and creates the root sequence (index 0), which is
 // always started and is where top-level commands go.
 void ResetSequencer();
+// The same at level entry, on an empty sequencer.
+void InitSequencer();
 void ShutdownSequencer();
 // Releases all entities and deletes all sequences.
 void ClearSequences();
