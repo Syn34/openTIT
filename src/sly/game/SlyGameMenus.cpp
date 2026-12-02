@@ -2,6 +2,7 @@
 // the small player block helpers of the game shell (0x004674C4-0x0048EE44).
 #include "sly/game/SlyGame.h"
 #include "sly/SlyApp.h"
+#include "sly/gameplay/WaveDistortion.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/level/ApeGui.h"
@@ -1873,7 +1874,7 @@ void SlyGame::EnterMainState(int state)
     if (GetState(0) == 0)
         LoadingScreenStop();
     SaveSunLight();
-    WaterLevelInit();
+    gameplay::RippleGridLevelInit();
     // The AR debug server when the option asks for one and no client was
     // found yet. NOTE: the option is bit 24 of the options' flag word.
     if ((settings.flags & 0x01000000u) && levels::ARDiscoveredHost() == 0 && !arServer)

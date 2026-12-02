@@ -32,7 +32,6 @@ void AnimStreamingShutdown() {}
 void AnimStreamerDestroy(void*) {}
 void AnimClipsShutdown() {}
 void PhysicsLevelShutdown() {}
-void ResetWaterGrid() {}
 void GadgetsLevelSetup() {}
 void GadgetsResetDisplay() {}
 bool HudWheelLocked(const void*) { return false; }
@@ -114,7 +113,6 @@ void TimeSourceDraw(void*) {}
 void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
 void MinigameEndFrame(void*) {}
 void ARDrawTargets() {}
-void WaterDraw(agl::AglRenderTarget*, bool, bool) {}
 void AbortSystemDialog() {}
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
 int32_t SaveErrorCode() { return 0; }
@@ -135,14 +133,10 @@ void AnimStreamerLevelStart() {}
 void AnimClipsLevelStart() {}
 void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
-// TODO(0x004A1244): spline kinds.
-void ClassifySplineInstances() {}
 gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
 // TODO(0x0031F6D8 / 0x0031FB90): the track player.
 void* CreateTrackPlayer(const void*) { return nullptr; }
 void TrackPlayerStart(void*) {}
-// TODO(0x00428F34): the water grid.
-void WaterLevelInit() {}
 void SetEntitySuspendDistance(float) {}
 void SetLevelAiSwitches(bool, bool, bool, bool) {}
 

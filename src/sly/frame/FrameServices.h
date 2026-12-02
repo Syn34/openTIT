@@ -36,8 +36,11 @@ void ResetFrameCounters();
 uint32_t& CurrentFrameCounter();
 
 // Debug-draw style buffers (pointer at 0x010AA614) that are only swapped on
-// frames where something requested it.
+// frames where something requested it. NOTE: the only user is the wave
+// distortion grid (gameplay/WaveDistortionGrid.cpp): these are its call
+// buffers, and the blend below is its draw blend.
 void RequestDebugBufferSwap();
+void CancelDebugBufferSwap();
 void SetDebugFrameBuffers(FrameBufferPair* pair);
 void SwapDebugBuffersIfRequested();
 

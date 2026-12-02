@@ -67,6 +67,7 @@ void ResetFrameCounters()
 uint32_t& CurrentFrameCounter() { return g_frameCounters[g_frameCounterIndex]; }
 
 void RequestDebugBufferSwap() { g_debugSwapRequested = true; }
+void CancelDebugBufferSwap() { g_debugSwapRequested = false; }
 void SetDebugFrameBuffers(FrameBufferPair* pair) { g_debugFrameBuffers = pair; }
 
 // @func 0x004291C8 SwapDebugBuffersIfRequested

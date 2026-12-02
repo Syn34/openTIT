@@ -71,7 +71,7 @@ bool HudWheelLocked(const void* wheel);
 // 0x011930A0), four arrays of 0x010BD588 are released, the animation
 // streaming and clip systems shut down (0x00341D5C, 0x00348BFC; the
 // streamer is deleted), the physics level goes (0x007DD478/0x007DD660/
-// 0x007D3C5C) and the water grid is reset (0x00429090).
+// 0x007D3C5C) and the wave distortion grid is released (0x00429090).
 void TrackPlayerDestroy(void* player);
 void WorldClearLevelObjects();
 void ReleaseLevelArrays();
@@ -79,7 +79,6 @@ void AnimStreamingShutdown();
 void AnimStreamerDestroy(void* streamer);
 void AnimClipsShutdown();
 void PhysicsLevelShutdown();
-void ResetWaterGrid();
 
 // -- player characters -----------------------------------------------------------
 // The character may open its item wheel now (0x0012B650).
@@ -183,8 +182,6 @@ void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
 void MinigameEndFrame(void* minigame);
 // The AR server's target images (0x000AB7B0).
 void ARDrawTargets();
-// The water and ripples of the main view (0x00429950).
-void WaterDraw(agl::AglRenderTarget* view, bool a, bool b);
 
 // -- front end ------------------------------------------------------------------------
 // GUI movies (Bink through the GUI): created from a path with the voice
@@ -243,7 +240,7 @@ void AnimClipsLevelStart();
 void AnimLoadFile(const char* path, uint32_t id);
 void AnimLoadSkeletonFile(const char* path, uint32_t id);
 // Every spline instance of the level takes the kind named by its
-// properties or its name prefix (0x004A1244 + ApeSplineInstance::SetKind).
+// properties or its name prefix (SplineKinds.cpp).
 void ClassifySplineInstances();
 // The level's game mode 1 (constructor 0x003B835C).
 gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params);
@@ -251,10 +248,6 @@ gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params);
 // level parameters +0x08, started by 0x0031FB90).
 void* CreateTrackPlayer(const void* params);
 void TrackPlayerStart(void* player);
-// The water grid of the level (0x00428F34): flags 0x010AA1B0 from the level
-// parameters (+0x15BC bit 0, +0x15C0 != 0x394E2CB4) and, when on, a 32 x 18
-// grid (0x00428B74) with sixteen cleared records.
-void WaterLevelInit();
 // Globals the level parameters set: the entity suspend distance
 // (0x00F64734) and four AI switches (0x010DDAD4..6, 0x010F0A41).
 void SetEntitySuspendDistance(float distance);

@@ -9,6 +9,7 @@
 // 6 reload, 7 travel, 8 speaker dialog, 9 summary, 10 job failed,
 // 11 job finished, 12 modal box (movie pages).
 #include "sly/game/SlyGameStates.h"
+#include "sly/gameplay/WaveDistortion.h"
 
 #include "agl/AglDisplay.h"
 #include "ape/anim/ApeAnimScript.h"
@@ -1705,7 +1706,7 @@ void SlyGame::LeaveMainState(int oldState)
     for (AppPlayer& player : GetAppRuntime().players)
         player.SetMenuHold(false);
     SetDarkScreen(0.0f, 1.0f, 1.0f, false);
-    ResetWaterGrid();
+    gameplay::RippleGridRelease();
     OpenMenu(0, 0);
     // NOTE: the console ends with an empty audio hook (0x0044D9DC).
 }
