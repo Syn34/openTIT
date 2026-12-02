@@ -417,7 +417,7 @@ void BallRollComponent::OnContactPointAdded(const void* event)
         hit.data.impact.damage = g_characterMoveSpecialBallImpactDamage;
         hit.data.impact.push = g_characterMoveSpecialBallImpactImpulse;
         hit.data.impact.flags_48 = 0x80000000u;
-        hit.data.impact.field_4C = 0;
+        hit.data.impact.linked = nullptr;
         // NOTE: entity type bit 1 is taken to mean a scripted entity
         // (virtual slot 84 is its category 1 hit).
         static_cast<entity::ScriptedEntity*>(target)->OnHitCategory1(hit);

@@ -11,8 +11,12 @@
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
 #include "sly/game/ObjectHelpers.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
 #include "sly/tuning/FxTuning.h"
+
+#include <cstdlib>
 
 namespace sly {
 namespace game {
@@ -176,12 +180,72 @@ FxTrailEffect::FxTrailEffect(const FxEffectDesc& desc)
     finished = true;
 }
 
-// TODO(0x002EC920 FxGeoDisplayEffect::FxGeoDisplayEffect)
-FxGeoDisplayEffect::FxGeoDisplayEffect(const FxEffectDesc& desc)
+// @func 0x002EC920 FxGeoDisplayEffect::FxGeoDisplayEffect
+FxGeoDisplayEffect::FxGeoDisplayEffect(const FxEffectDesc& baseDesc)
 {
+    const auto& desc = static_cast<const FxGeoDisplayDesc&>(baseDesc);
     value = desc.timeScale;
-    finished = true;
+    entity = desc.entity;
+    if (entity)
+        entity->AddRef();
+    if (desc.geomDefName) {
+        geomDef = ape::world::FindDef(ape::HashNameNoCase(desc.geomDefName), ape::world::kObjType_GeomDef);
+        if (geomDef)
+            CopyMesh(geomDef);
+        // else: "Fail to find geo def %s for FXAnimControlGeoDisplay!" (release build: silent)
+    }
+    if (desc.offset) {
+        offset = *desc.offset;
+    } else {
+        offset = {};
+        offset.xAxis.x = offset.yAxis.y = offset.zAxis.z = 1.0f;
+    }
+    if (desc.boneName && entity && entity->object) {
+        if (ape::world::ApeSkeleton* skeleton = entity->object->GetSkeleton()) {
+            const int index = skeleton->FindBone(ape::HashNameNoCase(desc.boneName));
+            if (index >= 0) {
+                boneFlag = desc.boneFlag;
+                bone = &skeleton->bones[index];
+            }
+            // else: "Fail to find bone (%s) from entity (%s)"
+        }
+    }
 }
+
+// TODO(0x002EC2F8 FxGeoDisplayEffect::CopyMesh): AglMesh vertex/strip data.
+void FxGeoDisplayEffect::CopyMesh(ape::world::ApeDef*) {}
+
+// @func 0x002ECC14 FxGeoDisplayEffect::~FxGeoDisplayEffect
+// @func 0x002ECCB8 FxGeoDisplayEffect::~FxGeoDisplayEffect (deleting)
+FxGeoDisplayEffect::~FxGeoDisplayEffect()
+{
+    if (entity)
+        entity->Release(false);
+    std::free(vertices);
+    vertices = nullptr;
+    std::free(indices);
+    indices = nullptr;
+}
+
+// @func 0x002ECD78 FxGeoDisplayEffect::Slot2
+void FxGeoDisplayEffect::Slot2(float)
+{
+    const auto* combat = static_cast<const components::CombatComponent*>(entity::EntityComponent03(entity));
+    if ((combat->field_28 & 0x80000000u) != 0) {
+        if (clearFrames < 3) {
+            ++clearFrames;
+            reveal = 0.0f;
+        }
+    } else {
+        reveal = 0.0f;
+        clearFrames = 0;
+    }
+}
+
+// TODO(0x002ECE10 FxGeoDisplayEffect::Update): draws (stripLength - 2) *
+// reveal triangles of the copied mesh with the definition's texture at the
+// bone (or entity) frame times the offset.
+void FxGeoDisplayEffect::Update() {}
 
 // @func 0x002ED6F4 FxDelayEffect::FxDelayEffect
 FxDelayEffect::FxDelayEffect(const FxDelayDesc& desc)
