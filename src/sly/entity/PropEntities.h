@@ -418,16 +418,63 @@ public:
 
 // Definitions with a collision object and targeting flags whose entities are
 // not identified yet (vtables 0x00B14B50 / 0x00B14D98 / 0x00B18B00).
+// Description of TargetableDefA (class bit 0x100).
+struct TargetableDefADesc : ScriptedEntityDefDesc {
+    explicit TargetableDefADesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another TargetableDefA
+    // as `parent` supplies the defaults. Definition flag 0 is always set
+    // (0x0017CD54).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent);
+    const char* bodyName = "";        // +0x7C "colObjName"
+    float mass = -1.0f;               // +0x80 attribute 0x0023FEF4 (0: fixed)
+    float friction = -1.0f;           // +0x84 attribute 0xD9BA76FA
+    float restitution = -1.0f;        // +0x88 attribute 0x5AF2884A
+    float field_8C = -1.0f;           // +0x8C attribute 0x43B894DB
+    PropDamageSettings damage;        // +0x90 attributes 0x824F3B6F .. 0x86D97BF8
+    float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
+    float field_BC = 0.0f;            // +0xBC attribute 0x04B70827
+    float field_C0 = 0.5f;            // +0xC0 attribute 0x001FE6E0
+    float field_C4 = 0.5f;            // +0xC4 attribute 0x94E315E2
+    float field_C8 = 0.0f;            // +0xC8 attribute 0x7D4D7117
+    float field_CC = 0.0f;            // +0xCC attribute 0x53CAD6F8
+    uint32_t field_D0 = 0;            // +0xD0 attribute 0x6C3F4814 (hash)
+    float field_D4 = 0.0f;            // +0xD4 attribute 0xD1A77009
+    bool field_D8 = false;            // +0xD8 attribute 0x07248538
+    uint32_t field_DC = 0;            // +0xDC attribute 0x7DFA87B7 (hash)
+    uint32_t field_E0 = 0;            // +0xE0 attribute 0xD49CCAAE (hash)
+    bool field_E4 = false;            // +0xE4 attribute 0xB8A0F299
+    uint8_t targetingFlags[6] = { 1, 0, 0, 0, 0, 0 };   // +0xE5 "targetingFlags"
+};
+
 class TargetableDefA : public ScriptedEntityDef {
 public:
+    // Copies the description and builds the template body (0x0017C918).
+    explicit TargetableDefA(const TargetableDefADesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~TargetableDefA() override;
+    float field_C0 = -1.0f;            // 0xC0
     PropDamageSettings damage;         // 0xC4
+    float field_EC = 1.0f;             // 0xEC
+    float field_F0 = 0.0f;             // 0xF0
+    float field_F4 = 0.5f;             // 0xF4
+    float field_F8 = 0.5f;             // 0xF8
+    float field_FC = 0.0f;             // 0xFC
+    float field_100 = 0.0f;            // 0x100
+    uint32_t field_104 = 0;            // 0x104 (hash)
+    float field_108 = 0.0f;            // 0x108
+    bool field_10C = false;            // 0x10C
+    uint32_t field_110 = 0;            // 0x110 (hash)
+    uint32_t field_114 = 0;            // 0x114 (hash)
+    bool field_118 = false;            // 0x118
     uint8_t targetingFlags[6] = {};    // 0x119
     void* collisionShape = nullptr;    // 0x120
 };
+// Factory of TargetableDefA (element 0x71FE40F4, 0x0017D640).
+EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                                const EntityDef* parent);
 
 class TargetableDefB : public ScriptedEntityDef {
 public:

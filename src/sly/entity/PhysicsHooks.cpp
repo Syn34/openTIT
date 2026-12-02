@@ -596,6 +596,32 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass)
     return body;
 }
 
+void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, float restitution)
+{
+    physics::World& world = physics::EnsureWorld();
+    physics::Body* source = world.FindNamedBody(bodyName);
+    if (!source)
+        return nullptr;
+    physics::Body* body = CloneNamed(*source, source->Name());
+    if (mass >= 0.0f && body->IsDynamic()) {
+        if (mass == 0.0f)
+            body->SetMotionType(physics::MotionType::Fixed);
+        else
+            body->SetMass(mass);
+    }
+    if (friction >= 0.0f)
+        body->SetFriction(friction);
+    if (restitution >= 0.0f)
+        body->SetRestitution(restitution);
+    uint32_t layer = 4;
+    if (body->IsStatic())
+        layer = 2;
+    else if (body->IsKeyframed())
+        layer = 3;
+    body->SetFilterInfo(layer);
+    return body;
+}
+
 void* BentleyDefCreateBody(const char* bodyName, float friction, float restitution)
 {
     constexpr float kBentleyMass = 100.0f;

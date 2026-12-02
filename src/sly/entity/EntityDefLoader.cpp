@@ -169,7 +169,7 @@ const DefClass kDefClasses[] = {
     {0x633A7385u, CreateSoundActorB17728Def},
     {0x5EFDA0B2u, nullptr},                              // 0x0022F630
     {0x75F206BDu, objects::CreateCameraTriggerDef},
-    {0x71FE40F4u, nullptr},                              // 0x0017D640
+    {0x71FE40F4u, CreateTargetableDefA},
     {0x707C673Cu, objects::CreateWeatherTriggerDef},
     {0x70542137u, CreateActorB17990Def},                 // the input mover
     {0x6F429D34u, CreateSearchlightDef},
