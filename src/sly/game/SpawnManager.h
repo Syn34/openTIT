@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <vector>
 
+namespace ape::setting { class Setting; }
+
 namespace sly {
 
 class WorldObject;
@@ -20,46 +22,59 @@ class SpawnGroup;
 // NOTE: the two non-default modes are only known by their hashes
 // (0x74BC7BAD and 0x95E51416).
 enum SpawnPlacement : int32_t {
-    kPlacement_Default = 0,
-    kPlacement_74BC7BAD = 1,
-    kPlacement_95E51416 = 2,
+    kPlacement_Default = 0,     // "SpawnAtBegining"
+    kPlacement_74BC7BAD = 1,    // "SpawnBaseOnTrigger"
+    kPlacement_95E51416 = 2,    // "SpawnBaseOnScript"
 };
 
-// Values of the "Spawner Setting" level object. The console reads them from
-// the setting's property block on demand; the property descriptors are the
-// globals named in the comments. NOTE: names are inferred from use.
+// Values of the spawner setting objects ("Sly_EntitySpawner" and, through
+// AISpawnerSettings, "Sly_AISpawner"). The console reads them from the
+// setting object on demand through the parameter descriptors named in the
+// comments (sai_params); the port copies them when the setting is
+// associated (SpawnerSettingsRead.cpp). NOTE: the field names predate the
+// parameter names and are partly inferred from use.
 struct SpawnerSettings {
-    bool useAltSpawnPoint = false;      // 0x010AB0F8 spawn at a linked object instead
-    bool useGroupSpawnPoint = false;    // 0x010AB128 ...preferring the group's object
-    bool flatSpawn = false;             // 0x010AB110 clears the spawn height offset
-    float maxPlayerDistance = 0.0f;     // 0x010AB170 0 = no limit
-    float minPlayerDistance = 0.0f;     // 0x010AB188 0 = use the AI tuning default
-    bool trackSpawned = true;           // 0x010AB1B8 keep a list of live objects
-    float respawnDelay = 0.0f;          // 0x010AB0B0
-    float initialDelay = 0.0f;          // 0x010AB038
-    float randomDelay = 0.0f;           // 0x010AB050 extra random delay range
-    float activateChance = 100.0f;      // 0x010AB068 percent
-    uint32_t placementHash = 0;         // 0x010AB0E0
-    int32_t maxAlive = 1;               // 0x010AB080
-    int32_t spawnLimit = 0;             // 0x010AB098 total spawns, 0 = see 'infinite'
-    bool infinite = false;              // 0x010AB140
-    const char* triggerName = nullptr;  // 0x010AB2F0 NOTE: hashed into nameHash
-    const char* secondName = nullptr;   // 0x010AB308
-    const char* linkedObjectName = nullptr; // 0x010AB0C8
-    const char* entityDefName = nullptr;    // 0x010AB310 definition to spawn
+    bool useAltSpawnPoint = false;      // IsSpawnField: spawn at a random point of the spawn field
+    bool useGroupSpawnPoint = false;    // UseSpawnerGroupSpawnField: ...preferring the group's object
+    bool flatSpawn = false;             // UseSpawnFieldCenterPlane: no height offset in the field
+    float maxPlayerDistance = 0.0f;     // SpawnRadius: 0 = no limit
+    float minPlayerDistance = 0.0f;     // NoSpawnRadius: 0 = use the AI tuning default
+    bool trackSpawned = true;           // TrackSpawnedObjects: keep a list of live objects
+    float respawnDelay = 0.0f;          // RespawnDelayTime
+    float initialDelay = 0.0f;          // SpawnDelayTime
+    float randomDelay = 0.0f;           // RandomSpawnTime: extra random delay range
+    float activateChance = 100.0f;      // SpawnProbability: percent
+    uint32_t placementHash = 0;         // SpawnMode
+    int32_t maxAlive = 1;               // NumOfSpawnBurst
+    int32_t spawnLimit = 0;             // LimitSpawnCount: total spawns, 0 = see 'infinite'
+    bool infinite = false;              // IsKeepRespawn
+    const char* triggerName = nullptr;  // LinkedObject: hashed into triggerHash
+    const char* secondName = nullptr;   // SpawnerGroup
+    const char* linkedObjectName = nullptr; // MovementBoxName
+    const char* entityDefName = nullptr;    // EntityDefName: definition to spawn
+    const char* spawnObjName = nullptr;     // SpawnObjName: name given to the spawn
+    bool forceSpawnerNameAsObjName = false; // ForceUseSpawnerNameAsObjName
+    bool lockToWorldY = false;              // LockToWorldY: spawn upright
+    // SettingName, SettingNameAlt1, SettingNameAlt2: the entity setting
+    // objects a spawn can take.
+    const char* settingNames[3] = {};
 };
 
-// Values of the "Entity Spawn Group Setting" level object.
+// Values of the "Sly_SpawnerGroup" setting object.
 struct SpawnGroupSettings {
-    uint32_t selectionHash = 0;         // 0x010ABD38
-    int32_t maxActive = 0;              // 0x010ABD80 spawners firing at once, 0 = all
-    int32_t maxTotal = 0;               // 0x010ABD68 total spawns, 0 = unlimited
-    uint32_t placementHash = 0;         // 0x010ABD50
+    uint32_t selectionHash = 0;         // GroupType
+    int32_t maxActive = 0;              // MaxSpawns: spawners firing at once, 0 = all
+    int32_t maxTotal = 0;               // LimitSpawnCount: total spawns, 0 = unlimited
+    uint32_t placementHash = 0;         // SpawnMode
     // NOTE: names inferred from PickSpawner.
-    int32_t maxEnemiesFlagged = 0;      // 0x010ABD88 live enemies whose AI setting has the flag
-    int32_t maxEnemiesOther = 0;        // 0x010ABDA0 live enemies without it
-    float minPlayerDistance = 0.0f;     // 0x010ABDB8 0 = no limit
+    int32_t maxEnemiesFlagged = 0;      // MinHeavies: live enemies whose AI setting has the flag
+    int32_t maxEnemiesOther = 0;        // MinLights: live enemies without it
+    float minPlayerDistance = 0.0f;     // MinDistFromPlayer: 0 = no limit
 };
+
+// Copies the values of a spawner / spawner group setting object.
+void ReadSpawnerSettings(const ape::setting::Setting& setting, SpawnerSettings& out);
+void ReadSpawnGroupSettings(const ape::setting::Setting& setting, SpawnGroupSettings& out);
 
 // Called when a spawned object goes away; installed by the group owner.
 using SpawnCallback = void (*)(class Spawner* spawner, int32_t spawnerIndex, void* userData);
