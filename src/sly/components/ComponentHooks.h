@@ -18,6 +18,15 @@ namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCo
 namespace sly {
 namespace components {
 
+// -- radar paths ------------------------------------------------------------------------
+// Length of a NavPower agent's current path: from its next point through up
+// to 100 path points (0x006C0340 / 0x006C1FC0).
+float NavAgentPathLength(void* agent);
+// The radar guide entity's anchor frame (+0x160, 0x00760DBC) and its alpha
+// (virtual slot 71 of the guide's class). NOTE: the guide class is not ported.
+void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame);
+void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha);
+
 // Physics world of the running level (game world 0x00F65CA0 +0x1281D4).
 void* LevelPhysicsWorld();
 
@@ -111,6 +120,18 @@ uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin);
 entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
                                       const ape::Matrix34& transform, const ape::Vec3& velocity,
                                       const ape::Matrix34& target);
+// The frame a weapon point aims a shot at its target with (0x00250AF0 on
+// the weapon component), and the launches of the aimed (1, 0x000EEE80) and
+// direct (2, 0x000EE710) launch types from the weapon's point `point`.
+ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point);
+entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
+                                        entity::Entity* target);
+// A homing shot (0x000EDE30 with a target entity): towards `target`.
+entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
+                                      const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
+                                      entity::Entity* target, const ape::Matrix34* aim);
+// Projectile word +0x25C (the weapon's tag, weapon component +0x4F8).
+void ProjectileSetTag(entity::Entity* projectile, uint32_t tag);
 // Point instance of the loaded level by name (instance list 0x00F8F154);
 // null if there is none. Its world transform is at +0x50.
 void* FindPointInstance(uint32_t name);
