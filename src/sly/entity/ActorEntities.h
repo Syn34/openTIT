@@ -626,6 +626,8 @@ public:
 
     bool Release(bool kill) override;                 // slot 10 (0x001AE6AC)
     void OnSuspend() override;                        // slot 60 (0x001AE768)
+    // Slot 61: the current slot's sound starts again at the actor.
+    void OnResume() override;
     // Runs the slot timer of the current state until one keeps waiting
     // (slot 4, 0x001AEA50).
     bool Update(float dt) override;

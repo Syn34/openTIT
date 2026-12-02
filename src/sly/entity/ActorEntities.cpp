@@ -245,6 +245,25 @@ void SoundActor::OnSuspend()
     }
 }
 
+// @func 0x001AE7F0 SoundActor::OnResume
+void SoundActor::OnResume()
+{
+    ScriptedEntity::OnResume();
+    const auto* d = static_cast<const SoundActorDef*>(def);
+    if (!d || currentSlot == -1)
+        return;
+    SoundSlot& slot = sounds[currentSlot];
+    audio::StopVoice(slot.voice, true);
+    if (d->slotSounds[currentSlot].name == 0)
+        return;
+    const ape::Vec3& o = d->soundOffset;
+    const ape::Matrix34& m = transform;
+    const ape::Vec3 at{m.translation.x + m.xAxis.x * o.x + m.yAxis.x * o.y + m.zAxis.x * o.z,
+                       m.translation.y + m.xAxis.y * o.x + m.yAxis.y * o.y + m.zAxis.y * o.z,
+                       m.translation.z + m.xAxis.z * o.x + m.yAxis.z * o.y + m.zAxis.z * o.z, 0.0f};
+    slot.voice = PlayEntitySound(slot.sound, &at, nullptr);
+}
+
 // @func 0x001AED20 SoundActor::PlaySlot
 void SoundActor::PlaySlot(int index, bool force)
 {
