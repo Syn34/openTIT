@@ -726,15 +726,165 @@ void RadarComponent::UpdateGuide(float dt)
     guideAlpha = timedOut ? 0.0f : 1.0f;
 }
 
-// TODO(0x0029C240 RadarComponent::UpdatePath): routes the path (nav agents
-// when usePath, else straight or along the spline), places its pieces and the
-// guide, shows or hides them and picks the head piece (vector code, 8 KB of
-// stack for the route points). Until then paths keep no head piece.
-float RadarComponent::UpdatePath(float dt, RadarPath* path)
+// @func 0x0029C240 RadarComponent::UpdatePath
+float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
 {
-    (void)dt;
-    (void)path;
-    return std::numeric_limits<float>::max();
+    float distance = std::numeric_limits<float>::max();
+    if (!path || (!path->target && !path->point && !path->spline) || !sweep)
+        return distance;
+    const uint8_t sweepAlpha = sweep->m_byteA8;
+    const bool sweepShown = sweepAlpha != 0 && sweep->IsVisible();
+    const bool showGuide = (path->flags & RadarPath::kShowGuide) != 0;
+    const bool showPieces = ((path->flags & RadarPath::kShowPieces) != 0 || sweepShown) && pathsVisible;
+
+    // The guide entity at the marker.
+    if (entity::Entity* guide = path->guide) {
+        guide->SetVisible(showGuide || sweepShown, false, true, true);
+        RadarGuideSetAlpha(guide, showGuide ? 0xFF : sweepAlpha);
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(guide->GetAnimScript())) {
+            if (script->GetScript() && script->GetScript()->GetNameHash() == 0x8B3BD7A1u)
+                script->SetStateAndUpdate(0x8B40D55Cu);
+        }
+    }
+
+    // Where the marker is: the entity (its aim point for players, its
+    // bounds for physical ones), the point instance or ahead on the spline.
+    ape::Vec3 target{0.0f, 0.0f, 0.0f, 0.0f};
+    if (showGuide || sweepShown || showPieces) {
+        ape::Matrix34 from = ape::world::kWorldIdentity;
+        ape::Matrix34 to = ape::world::kWorldIdentity;
+        if (path->spline) {
+            from.translation = SplinePointAhead(path->spline);
+            to = from;
+        } else if (entity::Entity* entity = path->target) {
+            if (entity->typeBits[0] & 1u) {
+                from.translation = entity->GetAimPoint();
+                to.translation = entity->Position();
+            } else if (entity->typeBits[0] & 0x00400000u) {
+                // NOTE: the console takes x and z of the bounds' centre and
+                // the height from their extent; the port uses the centre.
+                const ape::Aabb bounds = entity->GetBounds(false);
+                from.translation = {(bounds.min.x + bounds.max.x) * 0.5f, (bounds.min.y + bounds.max.y) * 0.5f,
+                                    (bounds.min.z + bounds.max.z) * 0.5f, 0.0f};
+                to = from;
+            } else {
+                from.translation = entity->Position();
+                to = from;
+            }
+            const ape::Vec3& offset = path->targetPosition;
+            if (!ape::Vec3NearlyEqual(1.0e-5f, offset, kZeroVec)) {
+                ape::Vec3AddInPlace(from.translation, offset);
+                ape::Vec3AddInPlace(to.translation, offset);
+            }
+        } else if (path->point) {
+            from.translation = path->point->GetWorld().translation;
+            to = from;
+        }
+        if (path->guide) {
+            RadarGuideSetAnchor(path->guide, from);
+            path->guide->SetTransform(to);
+        }
+        target = to.translation;
+    }
+
+    if (showPieces && path->pieces.Count() != 0) {
+        // Along the nav mesh: the route's first step, as far as the route is long.
+        const bool navRoute = (path->flags & RadarPath::kOpt21) == 0 &&
+                              (usePath || ((goalWantsPath || (path->flags & RadarPath::kOpt22)) && !hasExit));
+        if (navRoute && path->navAgent[0] && path->navAgent[1] && owner) {
+            levels::ai::NavAgent* agent = path->navAgent[0];
+            const ape::Vec3 start = owner->Position();
+            levels::ai::NavAgentSetPosition(agent, start);
+            levels::ai::NavAgentRequestGoal(agent, target);
+            const ape::Vec3 next = levels::ai::NavAgentNextPoint(agent);
+            const ape::Vec3 goal = levels::ai::NavAgentGoal(agent);
+            const float routeLength = NavAgentPathLength(agent);
+            const ape::Vec3 gap{goal.x - target.x, goal.y - target.y, goal.z - target.z, 0.0f};
+            if (ape::Vec3Length(gap) < routeLength) {
+                levels::ai::NavPathStep step;
+                levels::ai::NavAgentPathStep(agent, 3.0f, step);
+                ape::Vec3 along{step.point.x - start.x, step.point.y - next.y, step.point.z - start.z, 0.0f};
+                ape::Vec3Normalize(along);
+                target = {along.x * routeLength + start.x, along.y * routeLength + start.y,
+                          along.z * routeLength + start.z, 0.0f};
+            }
+        }
+
+        // Heading on the ground and elevation of the marker from the sweep.
+        const ape::Vec3& centre = sweep->m_local.translation;
+        ape::Vec3 full{target.x - centre.x, target.y - centre.y, target.z - centre.z, 0.0f};
+        ape::Vec3 flat{full.x, 0.0f, full.z, 0.0f};
+        if (ape::Vec3NearlyEqual(1.0e-5f, flat, kZeroVec))
+            flat = {0.0f, 0.0f, 1.0f, 0.0f};
+        else
+            ape::Vec3Normalize(flat);
+        const float lengthSq = ape::Vec3LengthSq(full);
+        if (lengthSq > 1.0e-5f)
+            ape::Vec3ScaleInPlace(1.0f / std::sqrt(lengthSq), full);
+        distance = lengthSq * path->width;
+        const ape::Vec3 up = full.y < 0.0f ? ape::Vec3{0.0f, -1.0f, 0.0f, 0.0f} : ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+        const float elevation = ape::AngleFromCosine(ape::Vec3Dot(full, flat));
+        const uint32_t count = path->pieces.Count();
+        const float sector = count > 1 ? 90.0f / float(count - 1) : 90.0f;
+        const uint32_t chosen = uint32_t(int32_t(elevation * 57.295776f / sector));
+
+        for (uint32_t i = 0; i < count; ++i) {
+            RadarPath::Piece& piece = path->pieces[i];
+            if (!piece.object)
+                continue;
+            if (i != chosen) {
+                piece.object->SetVisible(false, true);
+                continue;
+            }
+            // The arrow turns towards the heading at most MaxCompassArrowRotSpeed.
+            ape::Vec3 heading = flat;
+            if (path->headPiece != -1) {
+                uint32_t previous = uint32_t(path->headPiece);
+                if (previous >= count || !path->pieces[previous].object)
+                    previous = chosen;
+                const ape::Vec3 was = path->pieces[previous].object->GetLocal().zAxis;
+                ape::Vec3 turn;
+                ape::Vec3Cross(turn, was, flat);
+                const float side = float((turn.y > 1.0e-5f) - (turn.y < -1.0e-5f));
+                float angle = side * ape::AngleFromCosine(ape::Vec3Dot(flat, was));
+                const float maxTurn = g_radarMaxCompassArrowRotSpeed.Get() * 0.017453292f * dt;
+                if (std::fabs(angle) > maxTurn) {
+                    angle = std::min(std::max(angle, -maxTurn), maxTurn);
+                    ape::Matrix34 rotation;
+                    ape::Matrix34RotationY(angle, rotation);
+                    heading = {was.x * rotation.xAxis.x + was.y * rotation.yAxis.x + was.z * rotation.zAxis.x,
+                               was.x * rotation.xAxis.y + was.y * rotation.yAxis.y + was.z * rotation.zAxis.y,
+                               was.x * rotation.xAxis.z + was.y * rotation.yAxis.z + was.z * rotation.zAxis.z, 0.0f};
+                }
+            }
+            path->headPiece = int32_t(chosen);
+            ape::Vec3 side;
+            ape::Vec3Cross(side, heading, up);
+            ape::Matrix34 frame;
+            ape::Matrix34FromAxes(frame, side, up, heading, centre);
+            if (!ape::Matrix34Equal(0.0f, frame, piece.object->GetLocal()))
+                piece.object->SetLocalTransform(frame);
+            const ape::Vec3& scale =
+                (path->flags & RadarPath::kShowPieces) ? ape::world::kWorldUnitScale : sweep->GetScale();
+            if (!ape::Vec3NearlyEqual(1.0e-5f, piece.object->GetScale(), scale))
+                piece.object->SetScale(scale, false);
+            piece.object->VirtualSlot12(uint32_t(order), true);
+            piece.object->VirtualSlot13((path->flags & RadarPath::kShowPieces) ? 0xFF : sweepAlpha, true);
+            piece.object->SetVisible(true, true);
+            piece.object->UpdateWorld(false, false);
+            if (piece.part)
+                piece.part->SetVisible(false, true);
+        }
+        order += 5;
+    } else if (!sweepShown) {
+        for (RadarPath::Piece& piece : path->pieces) {
+            if (!piece.object)
+                continue;
+            piece.object->VirtualSlot13(sweepAlpha, true);
+            piece.object->SetVisible(false, true);
+        }
+    }
+    return distance;
 }
 
 // @func 0x0029BD38 RadarComponent::SpreadPathHeads
@@ -783,9 +933,10 @@ void RadarComponent::UpdatePaths(float dt)
     int best = -1;
     float bestDistance = std::numeric_limits<float>::max();
     bool bestForced = false;
+    int32_t order = 0;
     for (uint32_t i = 0; i < paths.Count(); ++i) {
         RadarPath* path = paths[i];
-        const float distance = UpdatePath(dt, path);
+        const float distance = UpdatePath(dt, path, order);
         const bool forced = (path->flags & RadarPath::kHideout) != 0 && path->pieces.Count() != 0;
         if (!bestForced && (forced || distance < bestDistance)) {
             best = static_cast<int>(i);

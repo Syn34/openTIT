@@ -220,3 +220,25 @@ void QueueObjectDraw(ape::world::ApeObj*) {}
 
 } // namespace components
 } // namespace sly
+
+namespace sly {
+namespace components {
+// TODO(0x006C0340 / 0x006C1FC0 NavPower path points)
+float NavAgentPathLength(void* agent)
+{
+    (void)agent;
+    return 0.0f;
+}
+// TODO(0x00760DBC radar guide anchor, guide class slot 71)
+void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
+{
+    (void)guide;
+    (void)frame;
+}
+void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
+{
+    (void)guide;
+    (void)alpha;
+}
+} // namespace components
+} // namespace sly

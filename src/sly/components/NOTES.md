@@ -189,3 +189,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   bounces on a damped spring (mass 10, damping 3, stiffness 80, gravity 9.8); the rope runs
   straight from the ends to it. The step message's velocity record (argument +0x10) cannot be
   read through the port's 32-bit message argument.
+* Radar `UpdatePath` (0x0029C240): the guide sits at the marker; the path's pieces are arrows
+  for different elevations (piece i covers 90/(count-1) degrees); the chosen one turns at most
+  MaxCompassArrowRotSpeed and flips for markers below. With nav routing the route's first step
+  and length replace the straight line (path points through `NavAgentPathLength`, a hook).

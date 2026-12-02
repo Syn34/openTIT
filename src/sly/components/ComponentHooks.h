@@ -18,6 +18,15 @@ namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCo
 namespace sly {
 namespace components {
 
+// -- radar paths ------------------------------------------------------------------------
+// Length of a NavPower agent's current path: from its next point through up
+// to 100 path points (0x006C0340 / 0x006C1FC0).
+float NavAgentPathLength(void* agent);
+// The radar guide entity's anchor frame (+0x160, 0x00760DBC) and its alpha
+// (virtual slot 71 of the guide's class). NOTE: the guide class is not ported.
+void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame);
+void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha);
+
 // Physics world of the running level (game world 0x00F65CA0 +0x1281D4).
 void* LevelPhysicsWorld();
 
