@@ -12,6 +12,7 @@
 #include "sly/anim/AnimController.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/PropEntities.h"
 
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
@@ -137,9 +138,14 @@ void RenderNodeAnimate(float, void*, ape::Matrix34& out)
 }
 // TODO(0x007EE08C on +0x19B)
 void RigidBodySetHalf19B(void*, float) {}
-// TODO(0x001FB178 / 0x001FB1C8 rigid body entity mass)
-float RigidEntityMass(entity::Entity*) { return 0.0f; }
-void RigidEntitySetMass(entity::Entity*, float) {}
+float RigidEntityMass(entity::Entity* entity)
+{
+    return static_cast<entity::TargetableCBase*>(entity)->Mass();
+}
+void RigidEntitySetMass(entity::Entity* entity, float mass)
+{
+    static_cast<entity::TargetableCBase*>(entity)->SetMass(mass);
+}
 // TODO(physics world gravity, game world +0x1281D4)
 ape::Vec3 PhysicsWorldGravity() { return {0.0f, -9.81f, 0.0f, 0.0f}; }
 // TODO(Havok rigid body +0x1FE)

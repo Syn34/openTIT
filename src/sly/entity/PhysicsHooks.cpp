@@ -308,6 +308,12 @@ void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse)
         b->ApplyLinearImpulse(impulse);
 }
 
+void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape::Vec3& point)
+{
+    if (physics::Body* b = ToBody(body))
+        b->ApplyPointImpulse(impulse, point);
+}
+
 void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity)
 {
     if (physics::Body* b = ToBody(body))
