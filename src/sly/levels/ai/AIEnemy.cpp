@@ -5,6 +5,9 @@
 #include "sly/game/GameEvent.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/levels/ai/AIComponent.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/levels/ai/AITuning.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/nav/NavGraph.h"
@@ -44,6 +47,120 @@ bool Chance(float probability)
 }
 
 } // namespace
+
+// @func 0x0002EE28 EnemyAI::Attach
+void EnemyAI::Attach(Entity* newEntity)
+{
+    constexpr uint32_t kClip_CoverA = 0x37727C29u;    // NOTE: clip names unknown
+    constexpr uint32_t kClip_CoverB = 0xB7336A1Au;
+    constexpr uint32_t kClip_Walk = 0x002889C9u;      // "Walk"
+    constexpr uint32_t kSpawnClip_Instant = 0x1A0B3B21u;
+    constexpr int kState_Turret = 2;
+    constexpr int kState_Patrol = 0x0C;
+    constexpr int kState_Combat = 0x13;
+    constexpr int kState_SpawnInstant = 0x24;
+    constexpr int kState_Spawn = 0x1E;
+    constexpr float kProbeHalfHeight = 2.0f;
+
+    auto* component = static_cast<AIComponent*>(newEntity->GetComponent0D());
+    settings = component ? component->GetSettings() : nullptr;
+    AIController::Attach(newEntity);
+    flags0 |= 0x80;
+    const float scale = PropFloat(settings, AIProp::Enemy_Scale);
+    entity->SetScale({ scale, scale, scale, 0.0f }, true);
+
+    // Stand on the ground below (keeping the placement's orientation, made
+    // upright when it is not).
+    const ape::Vec3 position = transform.translation;
+    const ape::Vec3 top = { position.x, position.y + kProbeHalfHeight, position.z, 0.0f };
+    const ape::Vec3 bottom = { position.x, position.y - kProbeHalfHeight, position.z, 0.0f };
+    ape::Vec3 ground;
+    if (CritterAI::GroundProbe(top, bottom, ground)) {
+        ape::Matrix34 placed;
+        ape::Matrix34FromRotationTranslation(placed, entity->objectRestoreTransform, ground);
+        if (placed.yAxis.y != 1.0f) {
+            const ape::Vec3 up = kUpAxis;
+            const ape::Vec3& z = placed.zAxis;
+            ape::Vec3 x = { up.y * z.z - up.z * z.y, up.z * z.x - up.x * z.z, up.x * z.y - up.y * z.x, 0.0f };
+            const float inv = 1.0f / std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+            x = { x.x * inv, x.y * inv, x.z * inv, 0.0f };
+            placed.xAxis = x;
+            placed.yAxis = up;
+            placed.zAxis = { x.y * up.z - x.z * up.y, x.z * up.x - x.x * up.z, x.x * up.y - x.y * up.x, 0.0f };
+        }
+        Teleport(placed, true);
+    }
+    lastPosition = transform.translation;
+    field_F0 = lastPosition;
+    followEntity = nullptr;
+    followDistance = 5.0f;
+    faceEntity = nullptr;
+    lastDt = 0.0f;
+    proxyClip = 0;
+    enemyFlagsA &= static_cast<uint8_t>(~kEA_Bit3);
+    shrinkTimer = 0.0f;
+    reactionTime = 0.0f;
+    field_194 = 0.0f;
+    enemyFlagsC &= static_cast<uint8_t>(~(kEC_CoverA | kEC_CoverB | kEC_Dead));
+    enemyFlagsB &= static_cast<uint8_t>(~(kEB_FarSearch | 0x01));
+
+    // Cover: which of the two cover clips would end on the nav mesh (half
+    // way through the rest of the clip).
+    if (PropBool(settings, AIProp::Enemy_Cover)) {
+        auto coverEndsOnNav = [this](uint32_t clip) {
+            if (CharacterPlayClip(characterComp, clip))
+                currentClip = clip;
+            ape::Matrix34 end = transform;
+            const float remaining = (1.0f - entity->GetAnimProgress(0)) * entity->GetAnimDuration(0);
+            ape::Matrix34 delta;
+            entity->RootMotionDelta(delta, false, 0, remaining * 0.5f);
+            ape::Matrix34PreMultiply(end, delta);
+            return IsAtNavPoint(end.translation);
+        };
+        if (coverEndsOnNav(kClip_CoverA))
+            enemyFlagsC |= kEC_CoverA;
+        else if (coverEndsOnNav(kClip_CoverB))
+            enemyFlagsC |= kEC_CoverB;
+    }
+
+    const bool turret = PropBool(settings, AIProp::Enemy_Turret);
+    enemyFlagsB = static_cast<uint8_t>((enemyFlagsB & ~kEB_Bit1) | (turret ? kEB_Bit1 : 0));
+    if (EntityComponent* skinParts = character->GetComponent(0x14)) {
+        EnemyMarkComponent14Record(entity, skinParts);
+        if (turret)
+            skinParts->SetVisible(false, true);
+    }
+    visionBone = entity->FindBone(PropHash(settings, AIProp::Enemy_VisionAttachBone));
+    AddToListenerGroup(entity, kGroup_Enemies, true);
+    const float health = PropFloat(settings, AIProp::Enemy_Health);
+    static_cast<entity::ScriptedEntity*>(character)->maxHealth = health;
+    static_cast<entity::ScriptedEntity*>(character)->health = std::max(health, 0.0f);
+    const uint32_t movement = PropHash(settings, AIProp::Enemy_MovementAnim);
+    moveClip = movement ? movement : kClip_Walk;
+
+    if (turret) {
+        field_1C = kState_Turret;
+        flags0 |= kF0_Bit0;
+    } else if (PropBool(settings, AIProp::Enemy_CombatAlways)) {
+        entity->SetBusyFlag(true);
+        AnimControllerSetEngaged(entity, true);
+        field_1C = kState_Combat;
+        flags0 |= kF0_Bit0;
+    } else {
+        field_1C = PropBool(settings, AIProp::Enemy_Patrol) && proxyPoint ? kState_Patrol : 0;
+    }
+    state = field_1C;
+    SetActive(true);
+
+    const uint32_t spawnClip = PropHash(settings, AIProp::Enemy_SpawnAnimClip);
+    if (spawnClip == kSpawnClip_Instant) {
+        SetState(kState_SpawnInstant);
+    } else if (spawnClip) {
+        SetState(kState_Spawn);
+        if (CharacterPlayClip(characterComp, spawnClip))
+            currentClip = spawnClip;
+    }
+}
 
 // @func 0x0002EC04 EnemyAI::Disengage
 void EnemyAI::Disengage()
