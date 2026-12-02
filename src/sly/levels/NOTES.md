@@ -264,8 +264,8 @@ destructors, Link, debug elements and most Execute functions), priority targets
   object variable's word +0x24 play nothing in the port (same reason). The character path does
   not pass the skeleton / channel maps (AnimComponent::PlayAnim has no parameters for them).
 * `ApeAnimScriptState::ExtendDuration` added for commands that make the state wait for a clip.
-* Not ported in this range: the furnace boss (0x000B56B0-0x000C0690: state tables at 0x00F64630,
-  def parser 0x000BAAC8 with base-definition inheritance), the track player at game world
+* The "furnace boss" is the West boss (XML class "WestBoss"), ported in sly/entity/WestBoss*
+  (see sly/entity/NOTES.md). Not ported in this range: the track player at game world
   +0x1281F8 (0x0031D4A4-0x0032120C; it plays the level's animation SETs, whose group parser
   0x0047F588 is not ported), the map element HudType10000 (ctor 0x00356BA0, methods
   0x003848FC-0x00389C04).

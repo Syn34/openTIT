@@ -86,3 +86,18 @@
 * Not done: Entity slot 36 overrides of RigidProp-like classes (they return their rigid
   body, which contradicts the slot name), PushBlock's destructor (members not modelled),
   the ActorDef subclasses without port classes (vtables 0x00B152C8.. 0x00B188C0).
+
+## agent3: the West boss (0x000B2C00-0x000C0B80)
+* `WestBoss.h`: the "WestBoss" definition (class bit 0x100000, factory 0x000BB4B0), its parser
+  with parent inheritance, the entity (three-layer state machine: phase / step / step progress)
+  and its three attacks (vtables 0x00B11DC4..0x00B11E20; the former `EntityRefList` was the throw
+  attack). The boss fights from three "Furnace" entities; the West boss tuning (0x000C24E8) is
+  its "stuck" (strafe) camera.
+* The laser field entity (0x000B2E18) is what the boss throws: it flies an arc from `start` via
+  `control` to `target`; `LaserFieldInstanceDesc` carries the flight. `LaserFieldDef::Spawn`
+  (0x000C0FE8) uses it.
+* Hooks (`WestBossHooks.h`): the keyframed box body, projectile spawning (0x000EDE30), player
+  control and the end-of-fight swap back to Sly. The attach frame helper 0x0049FFE0 is stood in
+  for by `Entity::AttachTransform` (locators hang from their bone). The arm's pose is applied at
+  once instead of through the world's phase 1 callbacks. 0x000BD73C is not a function (a `bl`
+  to itself after OnHitCategory1).
