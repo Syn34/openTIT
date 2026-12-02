@@ -379,3 +379,13 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   PostUpdate 0x001B2F00), AlterEgoEntity PostUpdate 0x0017B518/0x0017A3F0 and slot 94 0x0017C088,
   CompoundEntity SetTransform 0x001725C0 (component +0x184 offset, tuning 0x010419A0),
   TargetableB Update 0x00195F70.
+
+## Twelfth pass (agent1)
+* Done since the list above: EnemyAI Attach (0x0002EE28) and EnterState (0x00036DF0), TargetableA
+  contact 0x0018CE38, Bentley/TargetableDefA/B/C/CLinked/PushBlock/PropObject loaders, TargetableB,
+  TargetableC and TargetableCLinked constructors and spawns.
+* The "threat state" (0x0001BE50..0x0001BEE8) is the AI manager itself: listener +0x24,
+  attackRecovery +0x44, chaseVOTimer +0x48. `AIThreatState` was folded into `AIManager`.
+* Blocked: EnemyAI helpers 0x00033568 (attack allowed: LOS / random 25%) and 0x00030CE0 (go to
+  the home / proxy point) run into bytes that do not decode (from 0x00033674 and nearby) in
+  this ELF, so ChooseState 0x00034598 and UpdateState 0x00039670, which call them, are still open.
