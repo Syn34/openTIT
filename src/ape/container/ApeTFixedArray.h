@@ -91,6 +91,7 @@ void ApeTFixedArray<T>::Init(uint16_t count, RelocateFn onRelocate, ApeAllocator
 }
 
 // @func 0x00770060 ApeTFixedArray<T>::RemoveAt (copy, anim controller listeners)
+// @func 0x007A9128 ApeTFixedArray<T>::RemoveAt (copy, spline instances)
 // @func 0x007A8444 ApeTFixedArray<T>::RemoveAt (copy, 4-byte elements)
 template <class T>
 void ApeTFixedArray<T>::RemoveAt(uint32_t index)

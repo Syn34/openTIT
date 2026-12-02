@@ -608,7 +608,11 @@ public:
     void* FindPlayingAnim(uint32_t anim) const;
     // Player slot kept in the top byte of the flags (bits 24-29).
     uint32_t PlayerSlot() const { return (flags >> 24) & 0x3F; }
+    // @func 0x00748C38 Entity::IsAlive
     bool IsAlive() const { return (flags & kEnt_Alive) != 0; }
+    // NOTE: meaning of class bit 0x20 unknown (the second Sly variants have it).
+    // @func 0x00787E30 Entity::HasClass20
+    bool HasClass20() const { return (classBits & kClass_20) != 0; }
     // @func 0x0074B5A0 Entity::IsActive
     bool IsActive() const { return (flags & kEnt_Active) != 0; }
     // @func 0x0074D808 Entity::IsFlag80Set

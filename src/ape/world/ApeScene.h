@@ -47,6 +47,9 @@ public:
     ApeScene(const ApeScene&) = delete;
     ApeScene& operator=(const ApeScene&) = delete;
 
+    // Slot 12. NOTE: a query virtual of the scene (0x0058D6E0, not ported);
+    // the level scene replaces it with an empty one.
+    virtual void VirtualSlot12() {}
     // Slot 14. NOTE: one of the SPU render job virtuals on the console
     // (0x00598B3C, not ported).
     virtual void VirtualSlot14() {}
@@ -92,6 +95,8 @@ public:
     // @func 0x007A9BDC ApeLevelScene::~ApeLevelScene
     // @func 0x007A9D48 ApeLevelScene::~ApeLevelScene (deleting)
     ~ApeLevelScene() override = default;
+    // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
+    void VirtualSlot12() override {}
 };
 
 // Makes objects owned by a scene leave it when they are destroyed (installs

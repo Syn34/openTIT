@@ -23,6 +23,7 @@ public:
     using Handle = uint32_t;
     static constexpr int32_t kNone = -1;
 
+    // @func 0x00767484 ApeTHandleList<T>::ApeTHandleList (FxManager effects)
     explicit ApeTHandleList(int32_t capacity = 0) { Init(capacity); }
     ~ApeTHandleList() { MemFree(m_nodes, 0); }
     ApeTHandleList(const ApeTHandleList&) = delete;
@@ -52,9 +53,11 @@ public:
     void SetGrowable(bool growable) { m_growable = growable; }
 
     // Iteration by node index: for (i = FirstIndex(); i != kNone; i = NextIndex(i)).
-    int32_t FirstIndex() const { return m_head; }
+    int32_t FirstIndex() const { return m_count ? m_head : kNone; }
     int32_t NextIndex(int32_t i) const { return m_nodes[i].next; }
     T& At(int32_t i) { return m_nodes[i].value; }
+    // Handle of the live node `i`.
+    Handle HandleAt(int32_t i) const { return ((uint32_t)i << 16) | ((m_nodes[i].flags >> 15) & 0xFFFFu); }
 
 private:
     struct Node {

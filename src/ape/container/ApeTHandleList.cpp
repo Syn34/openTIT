@@ -25,6 +25,8 @@ uint32_t NextHandleListSerial()
 // @func 0x0079B3B0 ApeTHandleList<T>::Grow (copy 2)
 // @func 0x0079A528 ApeTHandleList<T>::Grow (copy 3)
 // @func 0x00784FE4 ApeTHandleList<T>::Grow (copy 4)
+// The FxManager's effect list (FxEffect*) compiled Grow separately.
+// @func 0x00767818 ApeTHandleList<T>::Grow (copy 5, FxManager effects)
 // Erase compiled to the same code in every pointer-sized instantiation (the
 // stream groups, the knowledge library, the spawn manager and two engine
 // lists).

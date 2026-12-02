@@ -29,7 +29,11 @@ struct AglBucketEntry {
 class AglDrawBucket {
 public:
     explicit AglDrawBucket(uint32_t capacity = 0x1000);
-    virtual ~AglDrawBucket() = default;
+    virtual ~AglDrawBucket();
+
+    // Slot 0 (shared by every bucket class): empties the item list for the
+    // next frame (the storage is kept).
+    virtual void Clear();
 
     // Slot 1: adds an item with its sort key.
     virtual void Add(AglRenderItem* item, uint32_t key);

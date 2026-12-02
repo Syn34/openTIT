@@ -55,6 +55,10 @@ public:
     // Slot 6 (0x00376954).
     void SetEnabled(bool enabled, bool flag) override;
 
+    // Hide ran since the wheel was last shown.
+    // @func 0x00787604 HudCostumeWheel::IsHiding
+    bool IsHiding() const { return (wheelFlags & kW_Hiding) != 0; }
+
     // 0x00367C20: starts the intro on the page of the item in use.
     void BeginShow();
     // 0x00368360: shows the wheel (or restarts its update animation) and

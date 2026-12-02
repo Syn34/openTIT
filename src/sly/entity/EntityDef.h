@@ -168,6 +168,14 @@ public:
     // Component description of `type` after `after` (or from the start).
     ComponentDesc* FindComponentDesc(uint32_t type, ComponentDesc* after = nullptr) const;
     bool IsClass(uint32_t bits) const { return (classBits & bits) == bits; }
+    // Bit `bit` of the definition's bit words (class bits, then the type
+    // bits, the registry flags and the flags).
+    // @func 0x00787674 EntityDef::HasBit
+    bool HasBit(uint32_t bit) const
+    {
+        const uint32_t words[4] = {classBits, typeBits, registryFlags, flags};
+        return bit < 128 && (words[bit >> 5] & (1u << (bit & 31))) != 0;
+    }
     bool HasFlag(uint32_t flag) const { return (flags & flag) != 0; }
 
     EntityDef(const EntityDef&) = delete;
