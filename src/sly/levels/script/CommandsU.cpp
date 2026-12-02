@@ -5,6 +5,17 @@
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/SpawnDefs.h"
+#include "sly/game/ObjectHelpers.h"
+
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 
 #include <cstring>
 #include <vector>
@@ -87,9 +98,14 @@ public:
     SpawnEntityCommand();
     explicit SpawnEntityCommand(XmlElement* element);
     ~SpawnEntityCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
+    // The frame the entities spawn in: the spawn point's, or the reference
+    // object's (at its part: a locator, a bone or a child object).
+    ape::Matrix34 SpawnTransform(ApeAnimScriptInstance* instance) const;
+
     uint32_t m_object = 0;                 // +0x0C "object"
     uint32_t m_refObject = 0;              // +0x10 "RefObject"
     uint32_t m_spawnPt = 0;                // +0x14 "SpawnPT"
@@ -149,8 +165,84 @@ ApeAnimScriptCommand* SpawnEntityCommand::Create(XmlElement* element) const
     return new SpawnEntityCommand(element);
 }
 
-// TODO(0x00093624 SpawnEntityCommand::Execute) builds the spawn transform from the spawn
-// point / object / part and spawns CountMin..CountMax entities of EntityDefName.
+ape::Matrix34 SpawnEntityCommand::SpawnTransform(ApeAnimScriptInstance* instance) const
+{
+    ape::Matrix34 frame{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                        {0.0f, 0.0f, 0.0f, 1.0f}};
+    if (ape::world::ApeObj* point = ape::world::FindObject(m_spawnPt, ape::world::kObjType_PointInstance))
+        frame = point->GetWorld();
+
+    ape::ApeAnimScriptObjectVar* refVar = m_refObject ? FindObjectVar(instance, m_refObject) : nullptr;
+    ape::world::ApeObj* reference = refVar ? refVar->GetSceneObject() : nullptr;
+    if (!reference)
+        return frame;
+    ape::Matrix34NormalizeAxes(frame, reference->GetWorld());
+
+    uint32_t part = m_part;
+    if (m_partVar) {
+        ape::ApeAnimScriptVar* var = instance->FindVar(m_partVar);
+        if (var && var->GetType() == ape::AnimScriptVarType::Int)
+            part = static_cast<uint32_t>(var->GetInt());
+    }
+    if (part == 0)
+        return frame;
+    ape::world::ApeSkeleton* skeleton = reference->GetSkeleton();
+    if (!skeleton) {
+        // A child object of that name gives the whole frame.
+        if (ape::world::ApeObj* child = FindInHierarchy(reference, part))
+            frame = child->GetWorld();
+        return frame;
+    }
+    ape::world::ApeLocatorSet* locators = reference->GetDef() ? reference->GetDef()->m_locators : nullptr;
+    if (ape::world::ApeLocator* locator = locators ? locators->Find(part) : nullptr) {
+        ape::Matrix34PreMultiply(frame, skeleton->model[locator->bone]);
+        ape::Matrix34PreMultiply(frame, locator->transform);
+    } else {
+        const int bone = skeleton->FindBone(part);
+        if (bone >= 0)
+            ape::Matrix34PreMultiply(frame, skeleton->model[bone]);
+    }
+    return frame;
+}
+
+// @func 0x00093624 SpawnEntityCommand::Execute
+// Spawns the entity params group, or CountMin..CountMax entities of
+// EntityDefName (unless an entity named entityName already exists), in the
+// spawn frame with the motion parameters' volume; the first one (or the
+// existing entity) goes into the "object" variable.
+void SpawnEntityCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
+{
+    entity::SpawnFrame frame(SpawnTransform(instance));
+    frame.offset = m_offsetPos;
+    frame.rotation = m_offsetRot;
+    frame.offsetRange = m_vector30;
+    frame.angleRange = m_angular;
+
+    entity::SpawnedEntities spawned;
+    entity::Entity* result = nullptr;
+    if (m_entityParams != 0) {
+        entity::SpawnGroupInVolume(frame, m_entityParams, m_motionParams, &spawned);
+    } else {
+        if (m_entityName[0] != '\0')
+            result = entity::FindEntity(ape::HashNameNoCase(m_entityName));
+        if (!result) {
+            entity::SpawnRequest request;
+            request.group.defName = m_entityDefName;
+            request.group.minCount = m_countMin;
+            request.group.maxCount = m_countMax;
+            request.name = m_entityName[0] != '\0' ? m_entityName : nullptr;
+            entity::SpawnRequestAt(frame, request, m_motionParams, &spawned);
+        }
+    }
+    if (!result && spawned.Count() != 0)
+        result = spawned[0];
+    if (!result || !result->object || m_object == 0)
+        return;
+    // NOTE: the console also stores the entity's animation controller
+    // (+0xA4) in the variable's word +0x24; the port's variable has no room.
+    if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object))
+        var->SetSceneObject(result->object);
+}
 
 // ---------------------------------------------------------------------------
 // "SpawnDebris" (NOTE: name from a hash match): spawns physics chunks.
