@@ -737,6 +737,11 @@ public:
     // refreshed and the focus moves to the first focusable object of the
     // event object's parent (0x00472DF8).
     void OnMoviesPageEvent(const ape::GuiEvent& event);
+    // GUI events of the level statistics screen (sub state 9): "Exit" goes
+    // back to the front end, "Restart" replays the level's job (or opens sub
+    // state 6 without one); the show event fills the "Stats1"/"Stats2"
+    // labels from player 0's event log (0x0047675C). True when handled.
+    bool OnStatsPageEvent(const ape::GuiEvent& event);
     // The moves page: the category name in "Category.Msg" and the moves of
     // the current page of five in "Move01".."Move05" under "Moves"; an
     // ancestor's moves stay "$STR_UNKNOWN" until the job is started, a
@@ -769,6 +774,11 @@ public:
     // Updates the HUD counter of a picked up item (pickup type hash and
     // amount from the item's definition, +0x1AC / +0x1B0) for `player`.
     void ShowPickup(uint32_t player, uint32_t pickupType, float amount);
+    // `player` collects a pickup item (a TargetableCLinked whose definition
+    // names the reward kind and value): health, coins (up to
+    // Game.Player.MaxMonetaryCount), job time, a mask, bombs, an ability or
+    // power; then the HUD counters (unless `silent`) and a pickup event.
+    void CollectPickup(uint32_t player, entity::Entity* pickup, bool silent);
     // Lays the split screen views out for 2-4 players (1 switches it off).
     void SetSplitScreen(uint32_t views);
 

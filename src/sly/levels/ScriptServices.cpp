@@ -12,6 +12,7 @@
 #include "sly/game/SlyGame.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/goals/GoalTypes.h"
 
 #include "ape/xml/ApeXml.h"
 #include "sly/game/PlayerAbilities.h"
@@ -111,7 +112,13 @@ void TextDisplayShowMessage(const TextField& text)
     if (game::JobManager* manager = game::GetJobManager(); manager && manager->instance)
         manager->instance->StoreText(text);
 }
-void GameStateSetLimit(float limit) { (void)limit; }
+void GameStateSetLimit(float limit)
+{
+    // The job manager's running countdown goal (+0x50).
+    game::JobManager* manager = game::GetJobManager();
+    if (manager && manager->timerGoal)
+        static_cast<goals::GoalTimer*>(manager->timerGoal)->remaining = limit;
+}
 WorldObject* PlayerCharacterSlot(int index) { (void)index; return nullptr; }
 void CharacterSetTimer(WorldObject* character, float time, bool forceDisplay, bool flag) { (void)character; (void)time; (void)forceDisplay; (void)flag; }
 
