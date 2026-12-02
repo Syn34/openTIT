@@ -120,6 +120,18 @@ uint32_t SkinActiveWeaponSlot(entity::EntityComponent* skin);
 entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
                                       const ape::Matrix34& transform, const ape::Vec3& velocity,
                                       const ape::Matrix34& target);
+// The frame a weapon point aims a shot at its target with (0x00250AF0 on
+// the weapon component), and the launches of the aimed (1, 0x000EEE80) and
+// direct (2, 0x000EE710) launch types from the weapon's point `point`.
+ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point);
+entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
+                                        entity::Entity* target);
+// A homing shot (0x000EDE30 with a target entity): towards `target`.
+entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
+                                      const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
+                                      entity::Entity* target, const ape::Matrix34* aim);
+// Projectile word +0x25C (the weapon's tag, weapon component +0x4F8).
+void ProjectileSetTag(entity::Entity* projectile, uint32_t tag);
 // Point instance of the loaded level by name (instance list 0x00F8F154);
 // null if there is none. Its world transform is at +0x50.
 void* FindPointInstance(uint32_t name);

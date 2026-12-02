@@ -242,3 +242,45 @@ void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
 }
 } // namespace components
 } // namespace sly
+
+namespace sly {
+namespace components {
+// TODO(0x00250AF0 weapon aim frame)
+ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point)
+{
+    (void)point;
+    return weapon && weapon->owner ? weapon->owner->transform : ape::Matrix34{};
+}
+// TODO(0x000EEE80 / 0x000EE710 launched projectiles)
+entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
+                                        entity::Entity* target)
+{
+    (void)launchType;
+    (void)weapon;
+    (void)point;
+    (void)target;
+    return nullptr;
+}
+// TODO(0x000EDE30 projectile spawn with a target)
+entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
+                                      const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,
+                                      entity::Entity* target, const ape::Matrix34* aim)
+{
+    (void)speed;
+    (void)def;
+    (void)owner;
+    (void)transform;
+    (void)velocity;
+    (void)group;
+    (void)target;
+    (void)aim;
+    return nullptr;
+}
+// TODO(projectile entity +0x25C)
+void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
+{
+    (void)projectile;
+    (void)tag;
+}
+} // namespace components
+} // namespace sly

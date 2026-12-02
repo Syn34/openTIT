@@ -38,6 +38,7 @@ public:
     // Flag word (+0x4F4).
     enum Flags : uint32_t {
         kFlag_Firing       = 1u << 28,   // fire continuously
+        kFlag_FireAlways   = 1u << 29,   // NOTE: launch by type even without a live target
         kFlag_FireOnce     = 1u << 30,   // fire at the next chance
         kFlag_KeepTarget   = 1u << 31,   // the target stays after a shot
         kLevelShift        = 19,         // bits 19-26: level shown by the scripts
@@ -94,14 +95,24 @@ public:
     uint32_t field_4E0[4] = {};                  // 0x4E0
     uint32_t nextWeapon = 0;                     // 0x4F0
     uint32_t flags = 0x08000000u;                // 0x4F4 Flags
-    uint32_t field_4F8[2] = {};                  // 0x4F8
+    uint32_t projectileTag = 0;                  // 0x4F8 given to every shot (projectile +0x25C)
+    void (*preShotCallback)(entity::Entity* owner) = nullptr;   // 0x4FC
     void (*shotCallback)(entity::Entity* owner) = nullptr;   // 0x500
     entity::Entity* attached = nullptr;          // 0x504
     ape::ApeTArray<entity::Entity*> shots;       // 0x508 live projectiles
 
 private:
-    // Fires point `point` (0x00295268).
-    void Fire(uint32_t point, entity::Entity* at);   // TODO(0x00295268)
+    // Fires point `point` at `at` (else the target): its two scripts play,
+    // then its projectile is launched as its launch type says (a fan of
+    // shots when the point spreads); the live shots are counted (0x00295268).
+    void Fire(uint32_t point, entity::Entity* at);
+    // Plays `script` on firing point `point` with the owner, the point's
+    // object and the target bound (0x00294DD0); the aim frame is worked out
+    // once per shot.
+    void PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32_t point, ape::ApeAnimScript* script,
+                         ape::world::ApeObj* object, entity::Entity* at);
+    // A shot to count against the limit.
+    void TrackShot(entity::Entity* shot);
     // Frame the attached entity follows (0x002947F8).
     ape::Matrix34 AttachedTransform() const;         // TODO(0x002947F8)
 };
