@@ -16,6 +16,10 @@
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/Character.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimLayer.h"
+
 #include <cmath>
 
 namespace sly {
@@ -148,7 +152,7 @@ void ParadoxAI::Attach(Entity* attached)
     pendingCommand = 0;
     field_1D0 = 0;
     field_1DC = 0;
-    field_138 = 0;
+    traversalStep = 0;
     phaseObjectCount = 0;
     field_13C = 0;
     field_1C0 = 0;
@@ -328,6 +332,71 @@ void ParadoxAI::BeginPhaseSequence()
         character->SetScriptState(0x24099D19u);
     }
     GameWorldSetBossFlag(true);
+}
+
+// @func 0x00061178 ParadoxAI::UpdateState
+void ParadoxAI::UpdateState(float dt)
+{
+    const float elapsed = stateTime + dt;
+    Entity* player = PlayerCharacter();
+    float distance = 1e30f;   // NOTE: the console assumes a player
+    if (player) {
+        const ape::Vec3& a = player->Position();
+        const ape::Vec3& b = Position();
+        distance = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    }
+
+    switch (state) {
+    case 7:
+    case 10:
+        if (elapsed > field_1CC) {
+            if (field_1FF) {
+                field_1FF = false;
+                bars[field_1D4]->Show(true, true, false);
+            }
+            SetState(6);
+        }
+        break;
+    case 9:
+        if (elapsed > field_1CC) {
+            field_1FE = true;
+            const uint32_t sequence = PhaseSequence(phase);
+            gameplay::StopSequenceByName(sequence);
+            g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+            SetState(6);
+        }
+        break;
+    case 4: {
+        // The clash clip on the fight camera has played out.
+        const anim::AnimController* controller =
+            static_cast<const anim::AnimController*>(fightCamera->animController);
+        const anim::AnimLayer* layer = controller ? controller->FindLayer(0) : nullptr;
+        if (!layer || layer->IsDone(true)) {
+            const uint32_t sequence = PhaseSequence(phase);
+            gameplay::StopSequenceByName(sequence);
+            g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+            SetState(6);
+        }
+        break;
+    }
+    case 0:
+        if (phase == 3)
+            break;
+        if (phaseObjectCount < 1 || traversalStep >= phaseObjectCount - 1) {
+            if (distance < 4.5f && player && entity::EntityGetState(player, 0) == 3)
+                SetState(4);
+        } else if (distance < g_paradoxTraversalDist) {
+            // NOTE: the console takes the state from a five-entry table per
+            // phase; later steps read past it.
+            const uint32_t first = phase == 1 ? 0x45E667DCu : 0x3A2FD8FBu;
+            arena->SetScriptState(first + static_cast<uint32_t>(traversalStep));
+            ++traversalStep;
+            SetState(1);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 // @func 0x000616C4 ParadoxAI::ExitState

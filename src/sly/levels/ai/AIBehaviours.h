@@ -1048,13 +1048,19 @@ public:
     // activated and enters script state 0x24099D19, and the game's boss flag
     // is set (0x00060100).
     void BeginPhaseSequence();
+    // Slot 58: states 7, 9 and 10 end after field_1CC seconds (9 also plays
+    // the phase cut scene), state 4 ends when the fight camera's clip is
+    // done; in state 0 (not in phase 3) the player coming near makes the
+    // arena play its next traversal step (state 1), or after the last one a
+    // close player in state 3 starts the clash (state 4) (0x00061178).
+    void UpdateState(float dt) override;
     // Slot 56: leaving states 7 and 10 marks Paradox settled and shows the
     // current HUD bar again (when it was hidden); leaving 8 stops the phase
     // sequence, leaving 6 clears field_1C0 (0x000616C4).
     void ExitState() override;
 
     int32_t phase = 0;            // +0x134
-    uint32_t field_138 = 0;       // +0x138
+    int32_t traversalStep = 0;    // +0x138 arena traversal steps played this phase
     uint32_t field_13C = 0;       // +0x13C
     int32_t phaseObjectCount = 0;               // +0x140
     ape::ApeRefCounted* phaseObjects[8] = {};   // +0x160 NOTE: capacity assumed
