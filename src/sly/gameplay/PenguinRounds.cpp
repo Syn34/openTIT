@@ -758,8 +758,8 @@ void PenguinMontageMinigame::Slot21()
     }
     if (current)
         current->Slot21();
-    delete field_64;
-    field_64 = nullptr;
+    delete finished;
+    finished = nullptr;
     current = nullptr;
     rounds.Clear();
     if (lifePopup)
