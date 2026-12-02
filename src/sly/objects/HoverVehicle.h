@@ -166,6 +166,15 @@ public:
     // @func 0x0075DAC0 HoverVehicle::Slot106
     virtual void Slot106() {}
     virtual void StopContactListening(PhysicsBody* body);
+    // +0x180 interface slot 6 forwards to it.
+    void Interface180Slot6(void* body) override { StopContactListening(static_cast<PhysicsBody*>(body)); }
+    // Contact listener slots 5-7: the hover vehicle ignores these events.
+    // @func 0x0075DAB0 HoverVehicle::Interface17CSlot5
+    void Interface17CSlot5(const void* /*event*/) override {}
+    // @func 0x0075DAC4 HoverVehicle::Interface17CSlot6
+    void Interface17CSlot6(const void* /*event*/) override {}
+    // @func 0x0075DABC HoverVehicle::Interface17CSlot7
+    void Interface17CSlot7() override {}
 
     // The body when `nameHash` is the hash of the definition's body name
     // (the console's slot 70 takes the hash).

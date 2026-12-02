@@ -51,6 +51,25 @@ int AglShadowSettings::GetDeferredVariant(uint32_t variantFlags, int cascade) co
     return variant;
 }
 
+// @func 0x007A2278 AglShadowCaster::~AglShadowCaster
+// @func 0x007A2288 AglShadowCaster::~AglShadowCaster (deleting)
+AglShadowCaster::~AglShadowCaster() = default;
+
+// @func 0x007A22CC AglShadowCaster::Slot4
+void AglShadowCaster::Slot4()
+{
+}
+
+// @func 0x007A22D0 AglShadowCaster::Slot7
+void AglShadowCaster::Slot7()
+{
+}
+
+// @func 0x007A3AD4 AglShadowMapBase::Slot5
+void AglShadowMapBase::Slot5()
+{
+}
+
 // @func 0x00548D14 AglShadowMapBase::AglShadowMapBase
 AglShadowMapBase::AglShadowMapBase()
 {

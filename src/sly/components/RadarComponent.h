@@ -178,7 +178,9 @@ public:
     bool deactivatePending = false;// +0x922 bit 5
     bool pathsVisible = true;      // +0x922 bit 6
     bool usePath = false;          // +0x922 bit 7 paths follow the nav mesh
-    bool blocked = false;          // +0x923 bit 7. NOTE: never set in the ported code
+    bool blocked = false;          // +0x923 bit 7
+    // @func 0x0074C5C4 RadarComponent::SetBlocked
+    void SetBlocked(bool on) { blocked = on; }
 
 private:
     // 0x0025A8A8: new instance of `scriptHash` (library 0) with the sweep

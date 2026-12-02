@@ -408,6 +408,9 @@ public:
     ~ApeAnimScriptSetPostProcCommand() override = default;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
     void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
+    // The command has its own (empty) debug element slot.
+    // @func 0x00794520 ApeAnimScriptSetPostProcCommand::CreateDebugElement
+    xml::XmlElement* CreateDebugElement() const override { return nullptr; }
 
 private:
     // The effect-specific parts of Execute.

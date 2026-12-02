@@ -414,6 +414,12 @@ public:
     ape::world::ApeSplineInstance* restoreSpline = nullptr;   // 0x284 rail, when on one
     float restoreSplineT = 0.0f;                    // 0x288
     AbilitySet abilities;                           // 0x290
+    // The ability is learned and not blocked by script.
+    // @func 0x0074BB98 Character::AbilityUsable
+    bool AbilityUsable(int index) const { return abilities.IsUsable(index); }
+    // The ability is blocked by script.
+    // @func 0x00787E50 Character::AbilityBlocked
+    bool AbilityBlocked(int index) const { return (abilities.state[index] & kAbility_Blocked) != 0; }
     int16_t field_300 = -1;                         // 0x300 NOTE: reset with the abilities
     int16_t field_308 = -1;                         // 0x308
     int16_t field_310 = -1;                         // 0x310

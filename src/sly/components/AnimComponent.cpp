@@ -25,6 +25,7 @@ namespace {
 // The clip named `clip` in `set` or the nearest parent that has one
 // (the console recurses through the parents).
 // @func 0x00760C54 FindClipInSet
+// @func 0x007606C0 FindClipInSet (overload reporting the set)
 const ape::anim::AnimClipDef* FindClipInSet(const ape::anim::AnimSet* set, uint32_t clip,
                                             const ape::anim::AnimSet** foundIn = nullptr)
 {

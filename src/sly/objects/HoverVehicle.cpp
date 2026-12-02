@@ -798,6 +798,7 @@ ape::world::ApeObj* HoverVehicle::GetRenderObject() { return reinterpret_cast<ap
 ape::Vec3 HoverVehicle::GetUpVector() { return upVector; }
 
 // @func 0x0075DAC8 HoverVehicle::StopContactListening
+// @func 0x0075DAF8 HoverVehicle::StopContactListening (entity listener thunk)
 void HoverVehicle::StopContactListening(PhysicsBody* other)
 {
     BodyRemoveContactListener(other, static_cast<entity::EntityInterface17C*>(this));

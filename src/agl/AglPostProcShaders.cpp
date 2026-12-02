@@ -252,6 +252,11 @@ public:
     // TODO(0x0054CE80 ThermalObjectTechnique::BeginMaterial)
     // TODO(0x0054D23C ThermalObjectTechnique::Draw): world x view-projection
     // upload and the object space eye position ("gps_vObjSpcEyePos").
+    // @func 0x007A343C ThermalObjectTechnique::~ThermalObjectTechnique
+    // @func 0x007A3D00 ThermalObjectTechnique::~ThermalObjectTechnique (deleting)
+    ~ThermalObjectTechnique() override = default;
+    // @func 0x007A3CFC ThermalObjectTechnique::End
+    void End(AglMaterial* /*material*/) override {}
 };
 
 // Programs of the thermal object class (0x00F67508): plain and with

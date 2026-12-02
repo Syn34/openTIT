@@ -654,7 +654,7 @@ bool TryOpenItemWheel(SlyGame& game)
         return false;
 
     const uint32_t name = CharacterDefName(character);
-    if (name == kChar_Sly || (character->classBits & 0x20)) {
+    if (name == kChar_Sly || character->HasClass20()) {
         game::JobManager* jobs = game::GetJobManager();
         if (CharacterCanOpenWheel(character) && (!jobs->currentJob || jobs->CountFlaggedJobs() != 0)) {
             if (CharacterUpgradeReady(character, kWheelUpgrade))
