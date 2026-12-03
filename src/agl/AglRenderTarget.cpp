@@ -2,15 +2,22 @@
 #include "agl/AglRenderTarget.h"
 
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglParticleEmitter.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglShaderClass.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglState.h"
 #include "agl/AglTexture.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
+#include "ape/memory/ApeDebugPrim.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeSceneSetup.h"
 
 #include <cmath>
 #include <cstring>
@@ -768,6 +775,123 @@ void AglRenderTarget::CopyToRenderCopy()
     copy->field_718 = field_718;
     copy->stereoParams[0] = stereoParams[0];
     copy->stereoParams[1] = stereoParams[1];
+}
+
+// --- drawing a view ------------------------------------------------------
+
+namespace {
+
+// Material animation speed of each LOD group (0x010DD5B8), applied to the
+// animation clock while a view of that group is drawn.
+// NOTE: written outside this module; 1 by default.
+float g_groupAnimationScale[8] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+
+// The light limit of the display settings, clamped to 63, published at the
+// start of every view as integer and float (EngineConfig 0x010C5A54 /
+// 0x010C5A50). NOTE: their readers are not identified.
+int32_t g_viewLightLimit = 0;
+float g_viewLightLimitF = 0.0f;
+
+// Shader constants of a fog layer: start, 1 / (end - start) and the
+// density (0..1), all zero / one when the layer is off.
+void UpdateFogConstants(AglFog& fog)
+{
+    const float density = fog.enable ? float(fog.color[3]) * (1.0f / 255.0f) : 0.0f;
+    const float scale = fog.enable ? 1.0f / (fog.end - fog.start) : 1.0f;
+    fog.params0[0] = fog.start;
+    fog.params0[1] = scale;
+    fog.params0[2] = 0.0f;
+    fog.params0[3] = 0.0f;
+    fog.params1[0] = fog.start;
+    fog.params1[1] = scale;
+    fog.params1[2] = 0.0f;
+    fog.params1[3] = density;
+}
+
+} // namespace
+
+// @func 0x00521D20 AglRenderTarget::BeginRender
+// NOTE: the console stores the render copy as the rendering target (its
+// render copy pointer points at itself); here the copy keeps no such
+// pointer, so the owner is stored and GetRenderingView() returns the copy.
+void AglRenderTarget::BeginRender()
+{
+    g_rendering = this;
+    AglRenderTarget* view = renderCopy;
+    view->UpdateMatrices(true);
+    UpdateFogConstants(view->fog[0]);
+    UpdateFogConstants(view->fog[1]);
+    view->PublishViewConstants();
+    view->ApplyViewport();
+
+    // NOTE: the console also resets the render thread's stack allocator
+    // (0x010DD718) and a counter at 0x010DF8A0 here, and BeginRender and
+    // EndRender both advance the counter at 0x010DDA78 (GetFrame()).
+    EndBucketDraw();
+    for (int i = 0; i < GetSceneBucketCount(); ++i) {
+        if (AglDrawBucket* bucket = GetSceneBucket(i))
+            bucket->Clear();
+    }
+
+    g_viewLightLimit = std::min<int32_t>(GetDisplaySettings().maxLights, 63);
+    g_viewLightLimitF = float(g_viewLightLimit);
+    GetDrawList().BeginView(GetRenderingView(), 0xFF, 0);
+
+    // Material animations of this LOD group run when the render update
+    // mask lets them.
+    const uint8_t group = view->lodGroup;
+    const bool animate = (ape::world::GetUpdateMasks().render & (1u << group)) != 0;
+    GetAnimationClock().field_C = animate ? g_groupAnimationScale[group & 7] : 0.0f;
+
+    // The emitter queues start empty for the view.
+    AglEmitterDrawQueue& emitters = GetEmitterDrawQueue();
+    emitters.entryCount = 0;
+    for (uint32_t& count : emitters.listCount)
+        count = 0;
+
+    // A view drawn for the first time has no camera history yet.
+    if (view->frameCount == 0)
+        view->previousCamera = view->camera;
+    ++view->frameCount;
+}
+
+// @func 0x00522140 AglRenderTarget::EndRender
+void AglRenderTarget::EndRender(void (*done)(AglRenderTarget* target))
+{
+    AglRenderTarget* view = renderCopy;
+    view->previousCamera = view->camera;
+    ape::ApeDebug::RetireWorldPrims();
+    ape::ApeDebug::DrawScreenPrims();
+    GetDrawList().Marker(0);
+
+    view->callbacks[0].Run();
+    // NOTE: the console can hand the first bucket to an SPU sort job
+    // (0x00F66F94, set by the stencil shadow pass for some views); every
+    // bucket is terminated and sorted here.
+    const int bucketCount = GetSceneBucketCount();
+    for (int i = 0; i < bucketCount; ++i) {
+        if (AglDrawBucket* bucket = GetSceneBucket(i))
+            bucket->Terminate();
+    }
+    for (int i = 0; i < bucketCount; ++i) {
+        if (AglDrawBucket* bucket = GetSceneBucket(i))
+            bucket->Sort();
+    }
+    if (view->drawScene)
+        view->drawScene();
+    view->callbacks[1].Run();
+
+    AglRenderSurface* backBuffer = GetBackBuffer();
+    BindRenderSurface(backBuffer, false);
+    if (backBuffer) {
+        const uint16_t* viewportRect = nullptr;
+        const uint16_t* scissorRect = nullptr;
+        backBuffer->GetDefaultRects(&viewportRect, &scissorRect);
+        SetViewportRect(viewportRect);
+    }
+    g_rendering = nullptr;
+    if (done)
+        done(this);
 }
 
 } // namespace agl

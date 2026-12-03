@@ -157,9 +157,16 @@ public:
     void AddRenderCallback(int list, void (*fn)(void*), void* arg, int8_t priority);
 
     // --- frame ---
-    // TODO(0x00521D20 AglRenderTarget::BeginRender) and
-    // TODO(0x00522140 AglRenderTarget::EndRender): they drive the
-    // renderer's draw buckets and job lists, which are not reconstructed.
+    // Starts drawing this render target on the render thread: it becomes
+    // the rendering target, its render copy's matrices, fog constants and
+    // view constants are brought up to date, its viewport is bound, and
+    // the draw buckets, emitter queues and draw list are reset for the view.
+    void BeginRender();
+    // Finishes the view: debug primitives, the "before" callbacks of the
+    // view's pass, the draw buckets terminated and sorted, the scene drawn
+    // (drawScene), the "after" callbacks, then the back buffer is bound
+    // again and 'done' (if any) is called with this render target.
+    void EndRender(void (*done)(AglRenderTarget* target));
     // Applies the enabled post-process effects (mask of effect indices).
     void RunPostProcess(uint32_t effectMask);
     // Publishes the matrices and fog of this render target to the shader

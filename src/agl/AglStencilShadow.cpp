@@ -132,4 +132,14 @@ bool IsRenderHookEnabled()
     return g_renderHookEnabled;
 }
 
+// Hooks of the game's scene draw (0x003E3428) that the shipped build left
+// empty. NOTE: their purpose is not known; the first two run right after
+// the scene's clear, the third after the opaque buckets.
+// @func 0x00518E64 SceneDrawBeginHook
+void SceneDrawBeginHook() {}
+// @func 0x00518E60 SceneDrawSetupHook
+void SceneDrawSetupHook() {}
+// @func 0x00517FA8 SceneDrawOpaqueDoneHook
+void SceneDrawOpaqueDoneHook() {}
+
 } // namespace agl

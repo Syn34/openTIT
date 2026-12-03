@@ -163,6 +163,7 @@ void FxTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 // Entity
 
 // @func 0x0021E3F8 FxTrigger::FxTrigger
+// @func 0x0021E5F4 FxTrigger::FxTrigger (thunk)
 FxTrigger::FxTrigger(const FxTriggerInstanceDesc& desc)
     : TriggerBase(desc, 0x20, true), m_params(desc.params)
 {

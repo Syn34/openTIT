@@ -2234,5 +2234,16 @@ bool TargetableCBase::Damage(float amount, Entity* source, uint32_t type)
 // @func 0x001FC564 TargetableCBase::ProjectileDamageScale
 float TargetableCBase::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
 
+// @func 0x00170CB0 CopyMatrixClearW
+// @func 0x0017DC20 CopyMatrixClearW (copy 2)
+// @func 0x00200C10 CopyMatrixClearW (copy 3)
+void CopyMatrixClearW(ape::Matrix34& out, const ape::Matrix34& in)
+{
+    out.xAxis = {in.xAxis.x, in.xAxis.y, in.xAxis.z, 0.0f};
+    out.yAxis = {in.yAxis.x, in.yAxis.y, in.yAxis.z, 0.0f};
+    out.zAxis = {in.zAxis.x, in.zAxis.y, in.zAxis.z, 0.0f};
+    out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
+}
+
 } // namespace entity
 } // namespace sly

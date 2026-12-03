@@ -36,6 +36,8 @@ inline uint8_t ItemExtraSizeBits(uint32_t size) { return uint8_t((size << 1) & k
 void* FrameScratchAlloc(size_t size);
 // True when `p` points into the scratch memory of the frame being built.
 bool FrameScratchContains(const void* p);
+// Short-lived render thread memory (draw packets and the like).
+void* AllocRenderStack(size_t size);
 // Starts a new frame: the half used two frames ago is recycled.
 void FlipFrameScratch();
 // Copies `size` bytes into frame scratch (or returns `data` when it is

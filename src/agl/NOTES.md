@@ -362,10 +362,29 @@ The full link was failing because of files outside `src/agl`: missing
   with the properties load callback (0x0059D6BC), the draw (VirtualSlot5 0x0059D578),
   `UpdateEmitterDefs` (0x005902B8, mask 0x01194570 = `WorldUpdateMasks::emitterClasses`, time scales
   0x01194574), `CreateEmitterInstance` 0x005A3FFC and `ApeEmitterInstance::Clone` 0x005A42D0.
-* Still open: the draw itself (`AglParticleEmitter::Draw` 0x00507B18 is a TODO stub): particle
-  evaluation 0x00506598 (writes the per-particle arrays at 0x010C5D30..), the six sprite builders
-  0x005019B8..0x005043B0 (one per alignment), mesh particles 0x00504D40..0x00505740, the SPU path
-  0x005073F8/0x005077B4/0x00501820, the SPU job record 0x0050809C (slot 4, left at the base's
-  `return false`), material bind 0x0079CD0C, the frame pass over the draw queue 0x00528130.
-  `UpdateEmitterDefs` has no caller until the world update 0x00596A8C (UpdateProcAnims) is ported.
+* Particle drawing (worker C, round 2, `AglParticleDraw.cpp`): `Draw` 0x00507B18, evaluation 0x00506598
+  into `AglParticleDrawScratch` (the console arrays 0x010CA530..), sprite set-up 0x00501820, the six
+  sprite builders 0x005019B8..0x005043B0 (quads written into `AglParticleGeometry`, whose fill state is
+  now named and flipped per frame by `FlipParticleGeometry` 0x0050FE10 from `BeginRenderFrame`), mesh
+  particles 0x00504D40/0x00504F68/0x005052FC/0x00505518/0x00505740, and the queue drains
+  `DrawSpriteEmitters` 0x00517488 / `DrawMeshEmitters` 0x00517754. Emitter +0x44 is a list of cull boxes
+  (`AglParticleCullVolumes`). The SPU paths (0x005073F8, 0x005077B4, 0x00528130, 0x0050809C) are not
+  ported: the PC always builds the particles itself. `UpdateEmitterDefs` is now called from
+  `ape::world::UpdateProcAnims` (partial, still a TODO).
+* Scene items (`AglRenderQueue.h/.cpp`): per-frame scratch memory, `BuildRenderItem` 0x0079D6F8,
+  `BuildDrawLightSet` 0x0079D920 (lights in object space; `AglLightSet::locals` now holds 3),
+  `QueueMeshDraw` 0x005099B8 (installed as the world's `drawMesh` hook) and its material override
+  variants 0x00509CEC / 0x00509F08, and the scene bucket table (0x010DDA8C; nothing registers buckets
+  yet: `InitRenderScratch` 0x0050E410 / 0x0050D744 create them on the console). Draw bucket vtable slot 2
+  (`AddUnsorted`) is the "add item" entry the subclasses override with their own key functions.
+  The draw request is `ape::world::ApeDrawParams` (new header `ape/world/ApeDrawParams.h`, 0x60 bytes).
+* `AglRenderTarget::BeginRender` 0x00521D20 / `EndRender` 0x00522140 are ported (fog constants, bucket
+  clear/terminate/sort, callbacks, emitter queue reset, animation clock scale per LOD group 0x010DD5B8).
+  Note the console's render copy points at itself through +0x2A0; the port's copy keeps null there, so
+  BeginRender stores the owner as the rendering target.
+* `ape::world::DrawObjectOutline` 0x00572420 (AI highlight): silhouette (outline class 0xE8DB9422) or
+  additive overlay ("Debug" class) materials, items in scene bucket 0.
+* Still open: `ApplyMaterial` texture binding (0x0079CD0C binds the material textures with their filter /
+  wrap tables at 0x010F117E..), translucent bucket draw 0x00514074 -> 0x00513B78 (depth pre-pass per sort
+  group, needs 0x00538FA0).
 * 0x0059D6BC: process class 1 emitters always update and are prewarmed.

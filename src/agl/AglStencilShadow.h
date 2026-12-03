@@ -64,4 +64,9 @@ void SetRenderHookEnabled(bool enabled);
 bool IsRenderHookEnabled();
 void CallRenderHook();
 
+// Empty hooks of the game's scene draw (see AglStencilShadow.cpp).
+void SceneDrawBeginHook();
+void SceneDrawSetupHook();
+void SceneDrawOpaqueDoneHook();
+
 } // namespace agl

@@ -101,6 +101,15 @@ void FlipFrameScratch()
     g_frameScratch[g_frameScratchIndex].Reset();
 }
 
+// @func 0x004FD1E0 AllocRenderStack
+// NOTE: the console takes these blocks from the render thread's stack
+// allocator (0x010DD718), which is reset at every BeginRender; frame
+// scratch memory lives longer, which is harmless.
+void* AllocRenderStack(size_t size)
+{
+    return FrameScratchAlloc(size);
+}
+
 const void* KeepForFrame(const void* data, size_t size)
 {
     if (FrameScratchContains(data))

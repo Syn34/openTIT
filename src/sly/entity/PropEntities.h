@@ -1316,6 +1316,15 @@ public:
     // (0x00175CF0). NOTE: name from the state; the caller sets buffFlags
     // bit 24 first.
     void FinishMinigame();
+    // Sets buffFlags bit 24; setting it finishes the minigame.
+    // NOTE: name from use (a minigame calls it).
+    // @func 0x0077D09C CompoundEntity::SetMinigameOver
+    void SetMinigameOver(bool over)
+    {
+        buffFlags = (buffFlags & ~0x01000000u) | (over ? 0x01000000u : 0u);
+        if (over)
+            FinishMinigame();
+    }
     // Clears `object` from the first Havok pointer array (0x0016DCF0).
     void ForgetHavokObject(void* object);
     // Runs the scale pulse (+0x2B8 timer of +0x2BC seconds): the entity
@@ -1445,6 +1454,10 @@ public:
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
 };
+
+// Copies a matrix with the w lanes of its four rows cleared. The prop and
+// target modules each carry an out-of-line copy of this assignment.
+void CopyMatrixClearW(ape::Matrix34& out, const ape::Matrix34& in);
 
 } // namespace entity
 } // namespace sly

@@ -99,6 +99,8 @@ void EntityProjectileMine::AcquireTarget()
     // NOTE: the console repeats this test nine times (a loop over the player
     // slots that always reads the first one).
     Entity* player = g_game->Player(0).character;
+    if (!player)
+        return;
     const ape::Vec3& p = player->transform.translation;
     const ape::Vec3& own = transform.translation;
     const float dx = p.x - own.x, dy = p.y - own.y, dz = p.z - own.z;
@@ -107,7 +109,7 @@ void EntityProjectileMine::AcquireTarget()
     if (mineDef->field_1A0 < distance)
         return;
 
-    Entity* newTarget = (player && (player->typeBits[0] & 1)) ? player : nullptr;
+    Entity* newTarget = (player->typeBits[0] & 1) ? player : nullptr;
     if (newTarget != target) {
         if (target)
             target->Release(false);
