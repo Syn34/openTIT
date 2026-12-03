@@ -221,3 +221,9 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
 * Hooks: CharacterShoulderSettings (CharacterDef +0x510 block untyped), ShooterCollisionGroup,
   CountsAsCrackShotKill, EntityShootingIgnored. The spine aim writes `AnimBoneOverride`
   records into AnimController::boneOverrides (+0x70); nothing consumes them yet.
+* `ProjectorComponent.*`: <Projector> (type 0x14, vtable 0x00B1C680, 0x290 bytes; ctor
+  0x0025D370, mesh builders 0x0025CF78/0x0025D114, methods 0x00289AA8-0x0028BD40). The
+  projector pool of the world renderer (0x011950A0) and the light volume call buffer
+  (0x00F64A54) are TODO stubs in ComponentHooks (the pool is kept there so the sentry
+  light cone works); the light volume renderer (0x0028BDB0 init, 0x0028BF58/0x0028C4B8
+  vertex fill, 0x0028CF58 render callback) is not ported.

@@ -12,12 +12,13 @@
 //   0xD0E940EF geometry display   FxGeoDisplayEffect (vtable 0x00B1D500, 0xD0 bytes)
 //   0x996564D0 motion trail       FxMotionTrailEffect(vtable 0x00B1D578, 0x14 bytes)
 //   0x8733FD75 delayed copies     FxDelayEffect      (vtable 0x00B1D528, 0x9C bytes)
-// The trail and geometry display kinds are only partly ported.
+// The trail (update) and geometry display (drawing) are only partly ported.
 #pragma once
 
 #include "sly/game/FxManager.h"
 
 namespace ape::world { class ApeDef; struct ApeSkeletonBone; }
+namespace agl { class AglMaterial; }
 namespace sly { namespace entity { class Entity; } }
 
 #include "ape/math/ApeMath.h"
@@ -72,29 +73,34 @@ enum FxShakeFalloff : uint32_t {
 };
 
 // Trail ribbon between two bones (the FxTrail script command's block from
-// its +0x20). NOTE: the trail effect itself is not ported yet, so the field
-// meanings come from the attribute names only.
+// its +0x20). The ribbon's two edges follow the two bones (or child objects
+// of those names), each edge point at `offsets` from its bone.
 struct FxTrailDesc : FxEffectDesc {
-    float length = 0.5f;                      // +0x0C "Length"
+    // +0x0C "Length": seconds of motion the ribbon shows (negative: as many
+    // points as allowed).
+    float length = 0.5f;
     float lifetime = 1.0f;                    // +0x10 "lifetime" (negative: endless)
     uint32_t texture = 0;                     // +0x14 "Texture"
-    float wrap = 1.0f;                        // +0x18 "Wrap"
+    float wrap = 1.0f;                        // +0x18 "Wrap": texture repeats along the ribbon
     uint8_t color[4] = {0xFF, 0xFF, 0xFF, 0xFF}; // +0x1C "color" (RGBA)
-    uint32_t blendMode = 2;                   // +0x20 "blendmode" index (Opaque, ?, Blend, Additive, Subtractive)
+    uint32_t blendMode = 2;                   // +0x20 "blendmode" index (Opaque, Replace, Blend, Additive, Subtractive)
     uint32_t bones[2] = {};                   // +0x24 "Bone1", "Bone2"
     ape::Vec3 offsets[2] = {};                // +0x30 "Offset1", "Offset2"
     ape::Vec3 pivots[2] = {};                 // +0x50 "Pivot1", "Pivot2"
     ape::Vec3 hints[2] = {};                  // +0x70 "Hint1", "Hint2"
     float alphaSpeed = 75.0f;                 // +0x90 "AlphaSpeed"
-    float field_94 = -1.0f;                   // +0x94 attribute 0xC1C61801
+    // +0x94 attribute 0xC1C61801. NOTE: negative selects the
+    // FX.Trail.PointAccelMax tuning value, hence the name.
+    float pointAccelMax = -1.0f;
     float fadeTime = 0.05f;                   // +0x98 "FadeTime"
-    float frameRate = -1.0f;                  // +0x9C "FrameRate"
+    float frameRate = -1.0f;                  // +0x9C "FrameRate" (negative: FX.Trail.FrameRate)
     bool objectSpace = false;                 // +0xA0 "ObjSpace"
-    // +0xA1 attribute 0xCD7B5B32: detach when the object turns invisible
-    // (the parser warns about endless trails without it).
-    bool autoDetach = false;
-    bool field_A2 = false;                    // +0xA2 attribute 0x50D7CE24
-    int32_t field_A4 = 1;                     // +0xA4 attribute 0x31781726
+    // +0xA1 attribute 0xCD7B5B32: the trail stays attached while the object
+    // is hidden (otherwise it detaches; the parser warns about endless
+    // trails with it set).
+    bool keepWhenHidden = false;
+    bool noDepthTest = false;                 // +0xA2 attribute 0x50D7CE24: depth compare "always"
+    int32_t strips = 1;                       // +0xA4 attribute 0x31781726: strips across the ribbon (1..7)
 };
 
 // Delayed copies.
@@ -155,13 +161,77 @@ public:
     bool flags[4] = {};                                // +0x80
 };
 
-// Trail ribbon between two bones (only the attach overrides are ported).
+// Trail ribbon between two bones: a ring of edge point pairs sampled at the
+// trail frame rate, drawn as triangle strips that fade towards the old end.
 class FxTrailEffect : public FxEffect {
 public:
-    explicit FxTrailEffect(const FxEffectDesc& desc);   // TODO(0x002F0058)
+    static constexpr uint16_t kMaxPoints = 0x240;
+
+    // One sample: the two edge points; w is the point's alpha weight.
+    struct Point {
+        ape::Vec4 edge[2];
+    };
+
+    enum Flags : uint16_t {
+        kFlag_StaggerMask    = 0x0060,  // creation counter & 3
+        kFlag_Hint0          = 0x0080,  // hints[0] is not zero
+        kFlag_Hint1          = 0x0100,  // hints[1] is not zero
+        kFlag_StripsMask     = 0x0E00,  // strips across the ribbon (1..7)
+        kFlag_Detached       = 0x1000,  // no longer follows the object
+        kFlag_DetachOnExpiry = 0x2000,  // finite life no longer than the trail length
+        kFlag_KeepWhenHidden = 0x4000,
+        kFlag_ObjectSpace    = 0x8000,  // points are kept relative to the object
+    };
+    static constexpr int kStripsShift = 9;
+
+    explicit FxTrailEffect(const FxEffectDesc& desc);
+    ~FxTrailEffect() override;
+    // Slot 2: samples the bones at the trail frame rate and ages the trail
+    // (0x002F27D0, partly ported).
+    void Slot2(float dt) override;
+    // Slot 3: draws the ribbon (and the debug outline).
+    void Update() override;
     void KillIfAttachedTo(ape::world::ApeObj* object) override;
     void SetValueIfAttachedTo(ape::world::ApeObj* object, float newValue) override;
-    ape::world::ApeObj* attachedTo = nullptr;   // +0xD4
+
+    // Lets go of the object: the trail keeps its points (moved to world space
+    // when they were object relative) and fades out over its full length.
+    void Detach();
+
+    ape::Vec3 offsets[2] = {};                    // +0x10 edge points in bone space
+    ape::Vec3 pivots[2] = {};                     // +0x30
+    ape::Vec4 rotations[2] = {};                  // +0x50 last bone rotations (quaternions)
+    ape::Vec3 pivotPositions[2] = {};             // +0x70 last pivot positions
+    ape::Vec3 hints[2] = {};                      // +0x90
+    float field_B0 = 0.0f;                        // +0xB0
+    float field_B4 = 0.0f;                        // +0xB4
+    float frameInterval = 1.0f;                   // +0xB8 seconds per sample
+    float lifetime = 0.0f;                        // +0xBC seconds left (FLT_MAX: endless)
+    float stepTime = 0.0f;                        // +0xC0 time not yet sampled
+    float alphaSteps = 0.0f;                      // +0xC4 samples per unit of alpha (1 / alphaSpeed)
+    float pointAccel = 0.0f;                      // +0xC8 pointAccelMax per sample
+    float fadeTime = 0.0f;                        // +0xCC
+    float wrap = 1.0f;                            // +0xD0
+    ape::world::ApeObj* attachedTo = nullptr;     // +0xD4
+    agl::AglMaterial* material = nullptr;         // +0xD8
+    uint8_t color[4] = {};                        // +0xDC
+    int16_t boneIndex[2] = {-1, -1};              // +0xE0
+    ape::world::ApeObj* boneObject[2] = {};       // +0xE4 child objects used without a bone
+    uint16_t flags = 0;                           // +0xEC Flags
+    uint16_t capacity = 0;                        // +0xEE points in the ring
+    uint16_t end = 0;                             // +0xF0 next point written
+    uint16_t start = 0;                           // +0xF2 oldest point
+    uint32_t sampleCount = 0;                     // +0xF4 samples taken since detaching
+    Point* points = nullptr;                      // +0xF8
+
+private:
+    // Frame of edge `edge`: its bone (model space) or child object, in world
+    // space or, for object space trails, relative to `world` (0x002EFBF0).
+    ape::Matrix34 EdgeFrame(const ape::Matrix34& world, int edge) const;
+    // Appends one sample (dropping the oldest when the ring is full).
+    void PushPoint(const ape::Vec3& a, const ape::Vec3& b);
+    uint16_t PointCount() const { return uint16_t(end >= start ? end - start : end + capacity - start); }
+    int StripCount() const { return (flags & kFlag_StripsMask) >> kStripsShift; }
 };
 
 // Geometry display. NOTE: on the console the definition name sits at +0x08

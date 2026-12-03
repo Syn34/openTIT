@@ -58,6 +58,17 @@ struct ApeTagData {
 // Replaces a counted tag data reference.
 void AssignTagData(ApeTagData*& slot, ApeTagData* value);
 
+// One parameter of a table built at run time (12 bytes on the console).
+struct ApeTagParam {
+    uint32_t key = 0;     // name hash
+    uint32_t value = 0;   // the value's bytes
+    uint32_t type = 0;    // value type: 0..2 four-byte values, 3 no value
+};
+// A new packed table (one reference) holding `params` in the given order
+// (lookups expect ascending keys). `field04` and `id` fill the header
+// fields of the same names.
+ApeTagData* CreateTagData(uint32_t field04, uint32_t id, uint32_t count, const ApeTagParam* params);
+
 struct ApeTagBlock {
     static constexpr int kMaxEntries = 4;
 

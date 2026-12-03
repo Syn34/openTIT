@@ -27,6 +27,13 @@ struct CodeComponentDesc : entity::ComponentDesc {
     ~CodeComponentDesc() override;
 };
 
+// 0x0027C348: which way a stick direction points relative to `frame`:
+// 0 along its z axis, 1 along x, 2 against z, 3 against x (the axis with the
+// larger share wins). `moving` tells whether `magnitude` reached
+// `threshold`; 0 when it did not.
+uint32_t StickQuadrant(const ape::Vec3& direction, float magnitude, float threshold, const ape::Matrix34& frame,
+                       bool& moving);
+
 // Action name -> pad button bindings of a controller.
 struct ActionBinding {
     uint32_t action;                 // name hash ("Jump", "Shoot", ...)

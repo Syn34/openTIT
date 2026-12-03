@@ -1,6 +1,8 @@
 // openTIT - Start-up of the world object module: object pools, name maps and
 // the level chunk handlers of every definition and instance type.
 #include "ape/world/ApeWorldInit.h"
+#include "ape/world/ApeVisTable.h"
+#include "ape/world/ApeSceneSetup.h"
 
 #include "agl/AglPrimitives.h"
 #include "agl/AglResources.h"
@@ -281,6 +283,27 @@ bool InitWorld()
 
     InitWorldShadowMaterial();
     InitWorldShadowMaps();
+    return true;
+}
+
+// Releases what InitWorld and the scene loads set up for the whole run.
+// @func 0x00588C3C ShutdownWorld
+bool ShutdownWorld()
+{
+    GetVisibleDynamicObjectList().Clear(true);
+    // NOTE: the console first releases the object at 0x00F88938 (its
+    // creator is not identified) and, after the box mesh, frees the
+    // skeleton queue (0x01194590, owned by the ProcAnim manager) and clears
+    // the render node table and animated light list pointers.
+    if (s_shadowVolumeBox) {
+        s_shadowVolumeBox->Release();
+        s_shadowVolumeBox = nullptr;
+    }
+    if (s_worldDebug.initialised && s_worldDebug.material)
+        s_worldDebug.material->Release();
+    GetLightTable().records.clear();
+    GetVisTable().records.clear();
+    GetDirtyRootList().Clear(true);
     return true;
 }
 

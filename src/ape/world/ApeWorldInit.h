@@ -7,6 +7,8 @@ namespace ape::world {
 
 // Sets up every world object type; called once at engine start.
 bool InitWorld();
+// Counterpart of InitWorld at engine shutdown (0x00588C3C).
+bool ShutdownWorld();
 
 // Per-type parts of InitWorld.
 void InitGeomDefs();

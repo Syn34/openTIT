@@ -13,6 +13,13 @@ namespace ape::world { class ApeObj; class ApeSplineInstance; }
 namespace sly {
 namespace entity { class Entity; }
 
+// 0x004A67E8: the world point under the normalised screen position
+// `screen` (x, y in -1..1) of a camera at `camera` (looking down its -z
+// axis, x axis mirrored as the renderer's view does) with vertical field
+// of view `fovY` (radians), taken at the clip depth `depth` (the point
+// (x * depth, y * depth, 0, depth) of the camera's clip space, no divide).
+ape::Vec3 ScreenPointToWorld(const ape::Matrix34& camera, float fovY, float depth, const float screen[2]);
+
 // Real roots of a*x^2 + b*x + c in ascending order; returns their count
 // (0, 1 for a double root, or 2).
 int SolveQuadratic(float a, float b, float c, float roots[2]);

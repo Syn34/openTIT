@@ -123,6 +123,14 @@ void AglDrawList::BeginFrame()
     }
 }
 
+// @func 0x00510544 AglDrawList::CloseVertexArea
+// The console clears the vertex write pointer; the port marks the area as
+// full so HasRoomFor refuses new primitives until BeginFrame.
+void AglDrawList::CloseVertexArea()
+{
+    m_vertexUsed = m_vertexCapacity;
+}
+
 void AglDrawList::InvalidateCache()
 {
     m_material = nullptr;

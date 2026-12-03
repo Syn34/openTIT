@@ -136,7 +136,7 @@ public:
     const char* name = nullptr;             // 0x60
     uint8_t field_64[0x70 - 0x64] = {};
     AglTopology* lodOwner = nullptr;        // 0x54 NOTE: points at the topology itself after construction
-    uint32_t field_5C = 0;                  // 0x5C
+    struct AglOutline* outline = nullptr;   // 0x5C ink outline data ("OUTL" chunks, AglOutline.h)
     // Storage of the entries beyond the inline ones (a pooled 40-entry
     // block on the console).
     std::vector<MeshEntry> meshBlock;

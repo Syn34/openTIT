@@ -17,6 +17,7 @@ namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 namespace sly { namespace entity { class Entity; class EntityDef; class GameCamera; } }
 namespace sly { namespace camera { class CameraMode; } }
 namespace sly { namespace physics { class WorldObject; } }
+namespace ape { namespace world { struct ApeEmitterCullList; } }
 
 namespace sly {
 namespace objects {
@@ -169,14 +170,18 @@ void MixStatePop(MixState* mix, float fadeTime);      // 0x0044D614
 // instance; bit 9 of the instance word +0x88 pauses it.
 void* EntityStartScript(Entity* entity, void* script);
 void ScriptInstanceSetPaused(void* instance, bool paused);
-// Emitter instance +0x154 and its definition's emitter (+0x74) +0x44: the
-// level's camera instance list (0x01193088) the particles are drawn for,
-// or none (0x005A4890).
-void EmitterSetCameraList(ape::world::ApeObj* emitter, bool cameras);
+// Hands an emitter instance the particle cull list it is drawn with, or none
+// (ApeEmitterInstance::SetCullList 0x005A4890). Weather emitters get the
+// level's list (0x01193088: the camera instance list plus its cull boxes).
+void EmitterSetCameraList(ape::world::ApeObj* emitter, const ape::world::ApeEmitterCullList* list);
+// The level's emitter cull list (0x01193088) and whether it holds any camera
+// instance (its 16-bit count at +4).
+const ape::world::ApeEmitterCullList* LevelEmitterCullList();
+bool LevelHasCameraInstances();
 
 // Script variables of an entity script instance: the object held by an object
 // variable (0x004A66D0) and its setter (0x004A65F0, the entity's world object).
-Entity* ScriptGetEntityVar(void* instance, uint32_t varName);
+Entity* ScriptGetEntityVar(void* instance, uint32_t varName);  // sly::GetScriptEntityVar
 void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity);
 // ApeAnimScriptInstance::SetStateAndUpdate by state name (0x004CF988).
 void ScriptSetState(void* instance, uint32_t stateName);

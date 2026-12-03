@@ -222,8 +222,9 @@ void LockableSetLocked(WorldObject* entity, bool flag, bool value);
 // Targeting gadget durations (0x0029F6E8 active, 0x0029F724 refresh).
 void GadgetSetActiveDuration(void* gadget, float duration);
 void GadgetSetRefreshDuration(void* gadget, float duration);
-// Physics entities: bit 13 of the halfword +0x18A ("no gravity");
-// 0x001BD540 and 0x001BD450 (flag). NOTE: meanings unknown.
+// Ropes (entity::RopeEntity, the "SetGravity" command's targets): bit 13 of
+// the rope flags +0x18A ("no gravity"), RopeEntity::RecloneSpline
+// (0x001BD540) and RopeEntity::SetRopeObjectVisible (0x001BD450).
 void EntitySetNoGravity(WorldObject* entity, bool noGravity);
 void PhysicsEntityReset1BD540(WorldObject* entity);
 void PhysicsEntitySet1BD450(WorldObject* entity, bool flag);

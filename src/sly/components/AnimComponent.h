@@ -94,6 +94,9 @@ public:
     void ResetLoops(uint32_t anim);                          // 0x002988EC
     float Progress(uint32_t anim) const;                     // 0x00298948 time / length
     float LayerTime(bool normalized, uint32_t anim) const;   // 0x002989D8
+    // 0x00298AC8: root motion of the layer `anim` over `dt` into `out`
+    // (left alone without a controller or such a layer).
+    void LayerRootMotion(float dt, ape::Matrix34& out, uint32_t anim) const;
 
     // 0x00254438: handle of the anim set slot the component holds for the
     // set `setName` (0 when it holds none).

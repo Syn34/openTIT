@@ -20,6 +20,7 @@
 #include "sly/components/FxComponent.h"
 #include "sly/components/ProcAnim.h"
 #include "sly/components/ProcEyes.h"
+#include "sly/components/ProjectorComponent.h"
 #include "sly/components/SplineFollower.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/ShootingComponent.h"
@@ -71,6 +72,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new AnimComponent(static_cast<AnimComponentDesc*>(desc));
     case kCompDesc_FacePlayer:
         return new FacePlayerComponent(static_cast<FacePlayerComponentDesc*>(desc));
+    case kCompDesc_Projector:
+        return new ProjectorComponent(static_cast<ProjectorComponentDesc*>(desc));
     case kCompDesc_CustomModel:
         return new CustomModelComponent(static_cast<CustomModelComponentDesc*>(desc));
     case kCompDesc_ProcAnim:

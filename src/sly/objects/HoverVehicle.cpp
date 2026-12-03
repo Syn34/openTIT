@@ -4,6 +4,7 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeObj.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/camera/CameraModes.h"
@@ -242,6 +243,40 @@ void HoverVehicleSettings::Parse(ape::xml::XmlElement* e)
 
 // ===========================================================================
 // Definition
+
+// @func 0x0023E590 HoverVehicleDefDesc::Parse
+void HoverVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    VehicleDefDesc::Parse(root, elem, loader, parent);
+
+    // The settings default to a hover parent's; a parent of another class
+    // only earns a warning.
+    HoverVehicleDefDesc defaults(loader, "", "", VehicleCameraBlock());
+    if (parent && (parent->registryFlags & kTypeBit))
+        defaults.settings = static_cast<const HoverVehicleDef*>(parent)->settings;
+    settings = defaults.settings;
+
+    if (const char* name = elem->GetString("colDefName"))
+        ape::StrNCopy(bodyName, name, 0x20);
+    settings.Parse(elem);
+}
+
+HoverVehicleDef::HoverVehicleDef(const HoverVehicleDefDesc& desc)
+    : VehicleDef(desc), settings(desc.settings)
+{
+    bodyTemplate = nullptr;
+    ape::StrNCopy(bodyName, desc.bodyName, 0x20);
+}
+
+// @func 0x0023FA28 CreateHoverVehicleDef
+entity::EntityDef* CreateHoverVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                         const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    HoverVehicleDefDesc desc(loader, loader.geomName, loader.templateName, VehicleCameraBlock());
+    desc.Parse(root, elem, loader, parent);
+    return new HoverVehicleDef(desc);
+}
 
 // @func 0x0023E3E0 HoverVehicleDef::~HoverVehicleDef
 // @func 0x0023E470 HoverVehicleDef::~HoverVehicleDef (deleting)
@@ -625,8 +660,58 @@ void HoverVehicle::CheckExplode()
     }
 }
 
+// @func 0x002430C8 HoverVehicle::AlignBody
+void HoverVehicle::AlignBody(float dt)
+{
+    const HoverVehicleDef* hoverDef = HoverDef();
+    if (!hoverDef || hoverDef->settings.flightEnabled || !body || !BodyInWorld(body))
+        return;
+    const HoverVehicleSettings& s = hoverDef->settings;
+
+    // Acceleration of the body since the last update, in the vehicle's axes.
+    const ape::Vec3 velocity = BodyLinearVelocity(body);
+    const float invDt = 1.0f / dt;
+    const ape::Vec3 accel = {(velocity.x - cachedVelocity.x) * invDt, (velocity.y - cachedVelocity.y) * invDt,
+                             (velocity.z - cachedVelocity.z) * invDt, 0.0f};
+    auto dot = [](const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const float sideways = dot(transform.xAxis, accel);
+    const float forward = dot(transform.zAxis, accel);
+    const float gravity = std::fabs(BodyWorldGravity(body));
+
+    // Eases one tilt angle toward `target`: the angle may change by at most
+    // maxRate per second, its rate by maxAccel (speeding up) or maxDecel per
+    // second; non-positive limits do not apply.
+    auto ease = [dt](const HoverVehicleSettings::Tilt& t, float target, float& angle, float& rate) {
+        if (t.maxAngle >= 0.0f)
+            target = std::clamp(target, -t.maxAngle, t.maxAngle);
+        float step = target - angle;
+        if (t.maxRate > 0.0f)
+            step = std::clamp(step, -t.maxRate * dt, t.maxRate * dt);
+        float change = step / dt - rate;
+        float limit = (std::fabs(step) > std::fabs(rate * dt)) ? t.maxAccel : t.maxDecel;
+        limit *= dt;
+        if (limit > 0.0f)
+            change = std::clamp(change, -limit, limit);
+        rate += change;
+        angle += rate * dt;
+    };
+    ease(s.roll, -std::atan(sideways / gravity) * s.roll.angleScale, tilt[0], tilt[1]);
+    ease(s.pitch, std::atan(forward / gravity) * s.pitch.angleScale, tilt[2], tilt[3]);
+
+    // The tilt goes onto the orientation; the position stays.
+    ape::Matrix34 roll, pitch;
+    ape::Matrix34RotationZ(tilt[0], roll);
+    ape::Matrix34RotationX(tilt[2], pitch);
+    const ape::Vec3 position = transform.translation;
+    ape::Matrix34PreMultiply(transform, pitch);
+    ape::Matrix34PreMultiply(transform, roll);
+    transform.translation.x = position.x;
+    transform.translation.y = position.y;
+    transform.translation.z = position.z;
+}
+
 // @func 0x0024356C HoverVehicle::SyncFromBody
-void HoverVehicle::SyncFromBody()
+void HoverVehicle::SyncFromBody(float dt)
 {
     if (!body)
         return;
@@ -635,8 +720,7 @@ void HoverVehicle::SyncFromBody()
     transform.yAxis = {m.yAxis.x, m.yAxis.y, m.yAxis.z, transform.yAxis.pad};
     transform.zAxis = {m.zAxis.x, m.zAxis.y, m.zAxis.z, transform.zAxis.pad};
     transform.translation = {m.translation.x, m.translation.y, m.translation.z, transform.translation.pad};
-    // TODO(0x002430C8 HoverVehicle::AlignBody): without the flight model the
-    // console turns the body upright here (vector code, bad instruction data).
+    AlignBody(dt);
     if (object)
         object->UpdateWorld(false, false);
 }
@@ -671,7 +755,7 @@ bool HoverVehicle::PostUpdate(float dt)
     const bool alive = VehicleEntity::PostUpdate(dt);
     if (alive) {
         UpdateSkinTarget();
-        SyncFromBody();
+        SyncFromBody(dt);
         CheckExplode();
     }
     return alive;
@@ -700,7 +784,7 @@ void HoverVehicle::SetTransform(const ape::Matrix34& m)
     throttle = 0.0f;
     cachedVelocity = {0.0f, 0.0f, 0.0f, 0.0f};
     cachedAngularVelocity = {0.0f, 0.0f, 0.0f, 0.0f};
-    std::fill(std::begin(field_200), std::end(field_200), 0.0f);
+    std::fill(std::begin(tilt), std::end(tilt), 0.0f);
 }
 
 // @func 0x00243E5C HoverVehicle::Slot70
@@ -778,7 +862,7 @@ void HoverVehicle::SetEnabled(bool on)
         SetAngularVelocity(zero);
         cachedVelocity = zero;
         cachedAngularVelocity = zero;
-        std::fill(std::begin(field_200), std::end(field_200), 0.0f);
+        std::fill(std::begin(tilt), std::end(tilt), 0.0f);
     }
     VehicleEntity::SetEnabled(on);
 }

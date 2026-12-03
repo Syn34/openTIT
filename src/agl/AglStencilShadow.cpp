@@ -127,6 +127,12 @@ void CallRenderHook()
         g_renderHook->OnFrame();
 }
 
+void EndRenderHookFrame()
+{
+    if (g_renderHookEnabled && g_renderHook)
+        g_renderHook->OnRenderEnd();
+}
+
 bool IsRenderHookEnabled()
 {
     return g_renderHookEnabled;

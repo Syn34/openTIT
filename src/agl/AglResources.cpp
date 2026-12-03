@@ -1,5 +1,6 @@
 // openTIT - Pooled, reference counted Agl resource objects (meshes, materials, targets).
 #include "agl/AglResources.h"
+#include "agl/AglOutline.h"
 
 #include "agl/AglTexture.h"
 #include "agl/AglPrimitives.h"
@@ -230,7 +231,7 @@ AglTopology::AglTopology()
     hash = 0;
     lodOwner = this;
     lod = nullptr;
-    field_5C = 0;
+    outline = nullptr;
     name = "NOT SET";
 }
 
@@ -262,10 +263,14 @@ std::map<uint32_t, AglTopology*>& TopologyNames()
 // @func 0x005087EC AglTopology::~AglTopology
 // @func 0x00508B00 AglTopology::~AglTopology (deleting)
 // Releases the parts from the last to the first.
-// NOTE: the console also releases the LOD settings (0x005084CC) and frees
-// the batch data at +0x5C; neither is modelled here.
+// NOTE: the console also releases the LOD settings (0x005084CC), which
+// are not modelled here.
 AglTopology::~AglTopology()
 {
+    if (outline) {
+        DestroyOutline(outline);
+        outline = nullptr;
+    }
     while (meshCount != 0) {
         --meshCount;
         MeshEntry& entry = meshes[meshCount];

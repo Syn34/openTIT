@@ -165,3 +165,24 @@
   DeactivateCamera and Update. The spline mode is created through `NewSplineCameraMode`
   (ObjectsHooks), which forwards to the camera module constructor 0x00108AF8.
   Entity type bits 74/75 (+0xC8 0x400/0x800) are taken for "vehicle" / "wheeled vehicle".
+
+## Vehicle definitions (worker A, round 4)
+* `Vehicle.*`: the vehicle definition chain. `VehicleCameraBlock` (0x002266C0, def +0xF0 / desc
+  +0xB0: behavior "Normal" chase camera = `VehicleChaseCameraDesc` (layout of
+  camera::VehicleCameraDesc), "default" follow camera = camera::CameraSettings, "Havok" two
+  groups, "Ortho" = camera::OrthoCameraDesc), `VehicleDefDesc` (inline ctor 0x0075C364, parser
+  0x00226FA8: targetingFlags, DeathAnim, InvulnerableTime, playerName, Team, <Camera>,
+  <Damage>) and the `VehicleDef` constructor 0x00226A28. Registry bits: 0x400 vehicle, 0x800
+  wheeled, 0x1000 hover, 0x2000 simple wheeled.
+* `WheeledVehicle.*`: `WheeledVehicleSettings` (the plain fields, desc +0x2AC / def +0x2EC,
+  grouped by element: Sounds, Controls, the chassis body element 0xC539E29C, driverInput,
+  Steering, Engine, brake, Aerodynamics, VelocityDamper, TyreMarks, Disguise, Collision, Reorient,
+  Combat), `WheeledVehicleDefDesc` (ctor 0x0075CBEC, parser 0x0022DFD8), definition ctor
+  0x0022D44C / dtor 0x0022DD9C, factory 0x0022F630 (wired in entity/EntityDefLoader.cpp).
+  `WheeledVehicleParts.*`: wheel parser 0x0022AD08 (havok wheel/brake/suspension names, the
+  "inherit"/"name" wheel registry), <Axle> 0x0022C2B0, <Chassis> parse/copy 0x0022C840/0x0022C4A8.
+  TODO: definition slot 3 (0x0022F860, vector code) and Spawn 0x00234324.
+* `HoverVehicle.*`: `HoverVehicleDefDesc::Parse` 0x0023E590 and the factory 0x0023FA28 (wired),
+  AlignBody 0x002430C8 (tilt with the acceleration when the flight model is off).
+  `SimpleWheeledVehicle.*`: definition ctor 0x00244980; its parser 0x00244CF8 and factory
+  0x00245A30 are still TODO.

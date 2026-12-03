@@ -146,6 +146,44 @@ bool BismarqueAI::CounterAttackReady(float dt)
     return dz * dz + dx * dx + 0.0f < range * range;
 }
 
+// @func 0x000463A8 BismarqueAI::UpdateTurnClip
+void BismarqueAI::UpdateTurnClip()
+{
+    constexpr uint32_t kClip_Idle = 0x04B4B51Au;
+    constexpr uint32_t kClip_IdleState12 = 0x50292BA3u;   // states 0x12 and 0x14
+    constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
+    constexpr uint32_t kClip_TurnLeft = 0x7BBD2697u;      // NOTE: sides assumed
+    constexpr uint32_t kClip_TurnRight = 0xDAB0BC0Cu;
+    if (!CharacterClipFinished(characterComp) && currentClip != kClip_Idle)
+        return;
+    uint32_t idleClip = kClip_Idle;
+    if (state == 0x14 || state == 0x12)
+        idleClip = kClip_IdleState12;
+    else if (state == 3)
+        idleClip = kClip_IdleState3;
+
+    // Forward axis and wanted facing, flattened.
+    auto flat = [](const ape::Vec3& v) {
+        const float inv = 1.0f / std::sqrt(v.x * v.x + v.z * v.z);
+        return ape::Vec3{v.x * inv, 0.0f, v.z * inv, 0.0f};
+    };
+    const ape::Vec3 forward = flat(transform.zAxis);
+    const ape::Vec3 wanted = flat(facing);
+    const float lengths = std::sqrt(forward.x * forward.x + forward.z * forward.z) *
+                          std::sqrt(wanted.x * wanted.x + wanted.z * wanted.z);
+    const float cosine = (forward.x * wanted.x + forward.z * wanted.z) / lengths;
+    // NOTE: the console scales the angle by 180/pi before taking its cosine.
+    if (cosine >= ape::FastCos(g_bismarqueTurnAnimMinAngle.Get() * 57.2958f)) {
+        if (currentClip != idleClip && CharacterPlayClip(characterComp, idleClip))
+            currentClip = idleClip;
+        return;
+    }
+    const float side = transform.xAxis.x * wanted.x + transform.xAxis.z * wanted.z;
+    const uint32_t turnClip = side > 0.0f ? kClip_TurnRight : kClip_TurnLeft;
+    if (CharacterPlayClip(characterComp, turnClip))
+        currentClip = turnClip;
+}
+
 // @func 0x00048CE0 BismarqueAI::GravitySpeed
 float BismarqueAI::GravitySpeed()
 {

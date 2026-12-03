@@ -242,17 +242,17 @@ FxTrailCommand::FxTrailCommand(XmlElement* element) : FxTrailCommand()
     element->GetVec3(kAttrPivot2, &t.pivots[1].x, &t.pivots[1].x);
     element->GetFloat(kAttrAlphaSpeed, &t.alphaSpeed, t.alphaSpeed);
     element->GetFloat(kAttrFadeTime, &t.fadeTime, t.fadeTime);
-    element->GetFloat(kAttrTrailB4, &t.field_94, t.field_94);
+    element->GetFloat(kAttrTrailB4, &t.pointAccelMax, t.pointAccelMax);
     element->GetBool(kAttrObjSpace, &t.objectSpace, t.objectSpace);
-    element->GetBool(kAttrTrailC1, &t.autoDetach, t.autoDetach);
-    element->GetBool(kAttrTrailC2, &t.field_A2, t.field_A2);
+    element->GetBool(kAttrTrailC1, &t.keepWhenHidden, t.keepWhenHidden);
+    element->GetBool(kAttrTrailC2, &t.noDepthTest, t.noDepthTest);
     element->GetFloat(kAttrWrap, &t.wrap, t.wrap);
     element->GetFloat(kAttrFrameRate, &t.frameRate, t.frameRate);
-    element->GetInt(kAttrTrailC4, &t.field_A4, t.field_A4);
+    element->GetInt(kAttrTrailC4, &t.strips, t.strips);
     element->GetVec3(kAttrHint1, &t.hints[0].x, &t.hints[0].x);
     element->GetVec3(kAttrHint2, &t.hints[1].x, &t.hints[1].x);
 
-    if (t.autoDetach && t.lifetime < 0.0f) {
+    if (t.keepWhenHidden && t.lifetime < 0.0f) {
         // NOTE: the compiled data carries no line numbers; the console prints
         // the element row + 1, which is 0 for compiled documents.
         ape::TempFormat("%s(%ld): FX trail with infinite life and no auto-detach on object "

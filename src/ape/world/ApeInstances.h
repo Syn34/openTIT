@@ -7,6 +7,7 @@
 //   ApeObj -> ApePointInstance, ApeSplineInstance
 #pragma once
 
+#include "ape/memory/ApeTArray.h"
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/world/ApeObj.h"
 
@@ -230,6 +231,9 @@ public:
     // Copy with the same definition and light parameters; animated copies
     // join the animated light list unless kClone_NoLightSetup is given.
     ApeObj* Clone(uint32_t flags) override;
+    // Brings the light record (and the animated light entry of a local
+    // light) up to date, then the render node.
+    void OnBoundsChanged() override;
     // NOTE: slot 15 is a debug walk; lights also dump their skeleton.
     void VirtualSlot15(int count, int arg) override;
 
@@ -382,6 +386,17 @@ ApeGeomInstance* CreateGeomInstance(ApeDef* def, bool cloneDef);
 ApeCameraInstance* CreateCameraInstance(ApeDef* def);
 ApePointInstance* CreatePointInstance(ApeDef* def);
 ApeSplineInstance* CreateSplineInstance(ApeDef* def);
+
+// Spline searches (filter: optional, returns false to skip a spline).
+using ApeSplineFilter = bool (*)(ApeSplineInstance* spline, void* arg);
+// Index into `splines` of the spline passing closest to `point` (-1 when
+// none qualifies); its parameter and distance go to the optional outputs.
+int FindClosestSpline(const ApeTArray<ApeSplineInstance*>& splines, const Vec3& point, float* outParam,
+                      float* outDistance, ApeSplineFilter filter, void* filterArg);
+// Appends every live spline instance passing within `maxDistance` of
+// `point` to `out`; returns how many were added.
+int CollectSplinesNear(ApeTArray<ApeSplineInstance*>& out, const Vec3& point, ApeSplineFilter filter,
+                       void* filterArg, float maxDistance);
 ApeLightInstance* CreateLightInstance(ApeDef* def);
 // An emitter instance of 'def', with its own copy of the definition when
 // 'cloneDef' is set or the emitter is a world space one.

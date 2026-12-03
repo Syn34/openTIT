@@ -551,5 +551,8 @@ void ScriptedEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     }
 }
 
+// Drops the queued hits (level reset, part of 0x000CE110).
+void ClearDeferredHits() { DeferredHits().clear(); }
+
 } // namespace entity
 } // namespace sly

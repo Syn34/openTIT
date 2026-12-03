@@ -37,12 +37,15 @@ constexpr float kFirstStep = 0.0167f;                 // one frame at 60 Hz
 // away (the two console copies differ only in that).
 void BindEmitters(ape::ApeAnimScriptInstance* instance, bool bind)
 {
-    instance->Vars().ForEach([bind](ape::ApeAnimScriptVar* var) {
+    if (bind && !LevelHasCameraInstances())
+        return;
+    const ape::world::ApeEmitterCullList* list = bind ? LevelEmitterCullList() : nullptr;
+    instance->Vars().ForEach([list](ape::ApeAnimScriptVar* var) {
         if (!var || var->GetType() != ape::AnimScriptVarType::Object)
             return;
         ape::world::ApeObj* object = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
         if (object && object->GetType() == ape::world::kObjType_EmitterInstance)
-            EmitterSetCameraList(object, bind);
+            EmitterSetCameraList(object, list);
     });
 }
 } // namespace

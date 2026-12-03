@@ -529,5 +529,30 @@ void SpawnRequestThrown(const SpawnFrame& origin, const SpawnRequest& request, u
 }
 
 
+// Level unload (part of 0x000CE110): the spawn groups, volumes and key pairs
+// go back to the memory they were allocated from.
+void DestroySpawnDefs()
+{
+    for (uint16_t i = 0; i < g_spawnGroups.Count(); ++i) {
+        if (SpawnGroup* group = g_spawnGroups.Data()[i].value) {
+            group->~SpawnGroup();
+            ape::MemFree(group);
+        }
+    }
+    g_spawnGroups.Clear();
+    for (uint16_t i = 0; i < g_spawnVolumes.Count(); ++i) {
+        if (SpawnVolumeDef* volume = g_spawnVolumes.Data()[i].value) {
+            volume->~SpawnVolumeDef();
+            ape::MemFree(volume);
+        }
+    }
+    g_spawnVolumes.Clear();
+    for (uint16_t i = 0; i < g_entityKeyPairs.Count(); ++i) {
+        if (EntityKeyPair* pair = g_entityKeyPairs.Data()[i].value)
+            ape::MemFree(pair);
+    }
+    g_entityKeyPairs.Clear();
+}
+
 } // namespace entity
 } // namespace sly

@@ -1643,5 +1643,19 @@ void Entity::SetPosition(const ape::Vec3& position)
     SetTransform(m);
 }
 
+// Level unload (part of 0x000CE110): every component template is destroyed
+// (each leaves the map in its destructor).
+void DestroyComponentTemplates()
+{
+    ape::ApeTSortedMap<ComponentDesc*>& templates = ComponentTemplates();
+    while (templates.Count() != 0) {
+        ComponentDesc* desc = templates.Data()[0].value;
+        if (!desc)
+            break;
+        delete desc;
+    }
+    templates.Clear();
+}
+
 } // namespace entity
 } // namespace sly

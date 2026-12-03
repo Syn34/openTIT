@@ -483,13 +483,6 @@ void InitStencilShadows()
     InitStencilShadowSystem();
 }
 
-// TODO(0x0050D2E0 InitOutlines): outline chunks ("OUTL", "OUTB", "OUTA",
-// "OUTV", "OUTE", "OUTO", "OUTW", "OTLH") and the outline vertex buffers.
-bool InitOutlines()
-{
-    return true;
-}
-
 // @func 0x0050F520 AglInit
 bool AglInit()
 {

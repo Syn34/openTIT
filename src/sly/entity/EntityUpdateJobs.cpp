@@ -18,6 +18,15 @@
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/EntityTuning.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/anim/AnimController.h"
+#include "sly/components/CombatDefs.h"
+#include "sly/components/Components.h"
+#include "sly/components/DeferredReleases.h"
+#include "sly/components/IKSolverDefs.h"
+#include "sly/components/InventoryDescs.h"
+#include "sly/components/ProjectorComponent.h"
+#include "sly/objects/Trigger.h"
+#include "sly/objects/WheeledVehicleParts.h"
 
 #include <vector>
 
@@ -28,6 +37,13 @@ void FlushDeferredHits();
 void ResetEntityLoadScopes();
 void EntityUpdateStep(Entity* entity, float dt);
 void EntityPostUpdateStep(Entity* entity, float dt);
+void ClearDeferredHits();                 // ScriptedEntity.cpp
+void DestroyEntityDefs();                 // EntityDefs.cpp
+void ResetEntityDefInstanceCounters();    // EntityDefs.cpp
+void DestroyEntityPlacements();           // EntityDefs.cpp
+void ClearDeferredEntityEvents();         // EntityDefs.cpp
+void DestroyComponentTemplates();         // Entity.cpp
+void DestroySpawnDefs();                  // SpawnDefs.cpp
 
 namespace {
 
@@ -160,6 +176,72 @@ void RunEntityPostUpdates(float dt)
         EntityPostUpdateStep(entity, dt);
     g_toPostUpdate.clear();
     EntityPostUpdateDone();
+}
+
+// @func 0x000CE110 ResetEntityModule
+// Empties the entity module for a level change: referenced entities still
+// alive are released, then every entity is destroyed (a warning names those
+// still held), and the per-frame queues are emptied. With `unload` the
+// level's definitions, placements, spawn tables, component templates and
+// the definition tables of the components go too; otherwise only the
+// instance name counters start over.
+void ResetEntityModule(bool unload)
+{
+    ClearDeferredHits();
+    objects::ClearTriggerReports();
+    components::ResetDeferredReleases();
+    components::ProjectorComponent::ResetDrawList();
+
+    for (uint32_t i = 0; i < EntityCount(kList_All); ++i) {
+        Entity* entity = EntityAt(kList_All, i);
+        if (entity && entity->interactionCount > 0 && (entity->flags & kEnt_Alive))
+            entity->Release(true);
+    }
+    for (uint32_t i = 0; i < EntityCount(kList_All); ++i) {
+        Entity* entity = EntityAt(kList_All, i);
+        if (!entity)
+            continue;
+        if (entity->interactionCount != 0)
+            (void)entity->GetDebugName();   // for the "still referenced" warning (stripped)
+        entity->interactionCount = 0;
+        delete entity;
+    }
+    ClearEntityList(kList_All);
+    components::LiveComponents().clear();
+
+    if (unload) {
+        ClearDeferredEntityEvents();
+        DestroyEntityDefs();
+        DestroyEntityPlacements();
+        DestroySpawnDefs();
+        components::ClearCombatDefs();
+        anim::ClearAnimMaps();
+        components::ClearInventoryDescs();
+        components::ClearIKSolverDefs();
+        objects::ClearWheelDescRegistry();
+        ClearDefsE452FC60();
+        ClearDefs1F7B9E20();
+        components::LiveComponents().clear();
+        DestroyComponentTemplates();
+        components::ClearShootingAttacks();
+    } else {
+        ResetEntityDefInstanceCounters();
+    }
+
+    g_toDelete.clear();
+    g_toSuspend.clear();
+    g_toResume.clear();
+    g_toUpdate.clear();
+    g_toPostUpdate.clear();
+    ResetEntityLoadScopes();
+    g_suspendDistance = -1.0f;
+}
+
+// @func 0x000CE5B0 ShutDownEntityModule
+// The game's destructor: everything goes.
+void ShutDownEntityModule()
+{
+    ResetEntityModule(true);
 }
 
 } // namespace entity

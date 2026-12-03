@@ -134,6 +134,10 @@ public:
     // Slot 4: nothing to reset.
     // @func 0x00288970 AnimMapComponent::ResetState
     void ResetState() override {}
+    // 0x00288974: the clip the map gives `name` in the component's anim set
+    // (else in the map's first set); a motion with several clips and random
+    // find picks one with the game generator. Null when there is none.
+    void* FindClip(uint32_t name) const;
 
     void* map = nullptr;             // 0x18 anim map registered under the description's map name
     uint32_t animSet = 0;            // 0x1C
@@ -156,7 +160,14 @@ public:
     // @func 0x00293934 IKComponent::ResetState
     void ResetState() override {}
     void Update(float dt) override;
+    // 0x0029394C: true without an animation controller, else when the
+    // controller's flags 0x20 and 0x40 are both set. NOTE: name assumed (the
+    // character code asks it before handing the IK work to the component).
+    bool CanSolve() const;
 
+    // The head looks at an entity (0x00293938).
+    // @func 0x00293938 IKComponent::HasLookAtTarget
+    bool HasLookAtTarget() const { return lookAtTarget != nullptr; }
     // Aims the look-at of `controller` at `target` (none: blend out).
     void AnimLookAtSet(anim::AnimController* controller, entity::Entity* target);
 
@@ -261,6 +272,11 @@ struct InventoryEntry {
     // The held entity on show, or -1.
     int CurrentIndex() const { return noCurrent ? -1 : static_cast<int>(current); }
 };
+
+// 0x0026621C: spawns an entity of definition `defName` as the entry's item
+// entity and hangs it from `owner` at the item's attach part, offset and
+// rotation, shown. Nothing without an owner or a definition name.
+void SpawnInventoryItemEntity(InventoryEntry& entry, entity::Entity* owner, uint32_t defName);
 
 // <Inventory> (type 0x12, vtable 0x00B1BF00, 0x38 bytes): the items an
 // entity carries (and can drop or have pickpocketed).

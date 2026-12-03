@@ -4,15 +4,15 @@
 // and transmission components, extra parts held by constraints), driven by a
 // pad or script controller, with engine/impact sounds and contact effects.
 //
-// Console classes: definition vtable 0x00B1B710 (0x650 bytes, parser
-// 0x0022F630 / 0x0022DFD8, constructor 0x0022D44C), entity vtable 0x00B1B740
+// Console classes: definition vtable 0x00B1B710 (0x650 bytes, factory
+// 0x0022F630, parser 0x0022DFD8, constructor 0x0022D44C), entity vtable 0x00B1B740
 // (0x450 bytes) with the contact listener (+0x184, vtable 0x00B1B8F4) and
 // entity listener (+0x188, vtable 0x00B1B91C) interfaces.
 //
 // Ported: destruction and release, the body interface (slots 34-36, 71,
 // 94-99), the reactions to destruction and hits, contact bookkeeping and the
-// controller hand-over. TODO: the definition (parser, constructor, slot 3),
-// the constructor 0x00233728 (vehicle set-up 0x002331C0, wheels/parts
+// controller hand-over, the definition. TODO: definition slots 3 (bounds of
+// the chassis template, 0x0022F860) and 7 (Spawn, 0x00234324), the constructor 0x00233728 (vehicle set-up 0x002331C0, wheels/parts
 // 0x0023099C-0x00232F00), Update 0x00238F78, PostUpdate 0x0023C168, the
 // transform reset 0x002300D0 and the vehicle components (0x0023D800..).
 #pragma once
@@ -20,12 +20,14 @@
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/objects/Vehicle.h"
+#include "sly/objects/WheeledVehicleParts.h"
 
 #include <cstdint>
 #include <vector>
 
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; }
 namespace sly { namespace hud { class HudObject; } namespace audio { struct SoundName; } }
+namespace agl { class AglMaterial; }
 
 namespace sly {
 namespace objects {
@@ -33,8 +35,6 @@ namespace objects {
 struct PhysicsBody;
 struct RaycastVehicle;
 
-// Definition (vtable 0x00B1B710). Only the fields the ported entity code
-// reads are modelled, with their offsets.
 class WheeledVehicleDef;
 // A wheeled vehicle definition named in another one (name hash, resolved on
 // first use).
@@ -48,27 +48,126 @@ struct WheeledVehicleDefLink {
 // (0x0022D3B4).
 void ResolveWheeledVehicleDefLinks(WheeledVehicleDefLink* link);
 
+// The plain settings of a wheeled vehicle definition, the same in the
+// description (+0x2AC..+0x608) and the definition (+0x2EC..+0x648); the
+// effect lists, the chassis and the transmission are kept apart (they own
+// arrays). Each group is one child element of the definition. The defaults
+// are those of the description's constructor (0x0075CBEC).
+struct WheeledVehicleSettings {
+    WheeledVehicleSoundsDesc sounds;           // desc 0x2AC / def 0x2EC <Sounds>
+    WheeledVehicleControlsDesc controls;       // 0x328 / 0x368 <Controls>
+
+    // Element 0xC539E29C: the chassis body and the vehicle's hit reactions.
+    char chassisColDefName[0x21] = {};         // 0x370 / 0x3B0 "chassisColDefName" (body of the level cloned per vehicle)
+    PhysicsBody* bodyTemplate = nullptr;       // 0x394 / 0x3D4 the clone (made on the first spawn)
+    ape::Vec3 field_3A0{};                     // 0x3A0 / 0x3E0 attribute 0x9D34EB3B
+    uint32_t field_3B0 = 0;                    // 0x3B0 / 0x3F0 attribute 0x60A7CE08 (hash)
+    float field_3B4 = 0.0f;                    // 0x3B4 / 0x3F4 attribute 0x88D30792
+    ape::Vec3 aimOffset{};                     // 0x3C0 / 0x400 attribute 0xCC0D6864: aim point above the position (world axes)
+    ape::Vec3 hitImpulse{};                    // 0x3D0 / 0x410 attribute 0x118A5989: impulse per unit of mass on a hit (vehicle axes)
+    bool limitContacts = false;                // 0x3E0 / 0x420 attribute 0x87D992E4: drop contacts while driving fast
+
+    // <driverInput> (the physics engine's analog driver input).
+    float slopeChangePointX = 0.8f;            // 0x4A0 / 0x4E0
+    float initialSlope = 0.7f;                 // 0x4A4 / 0x4E4
+    float deadzone = 0.0f;                     // 0x4A8 / 0x4E8 "Deadzone"
+    bool autoReverse = true;                   // 0x4AC / 0x4EC
+    // <Steering>.
+    float maxSteeringAngle = 0.6109f;          // 0x4B0 / 0x4F0 radians (35 degrees; degrees in the XML)
+    float field_4B4 = 31.2f;                   // 0x4B4 / 0x4F4 attribute 0x8A11092E. NOTE: 70 mph in m/s, a speed of full steering?
+    WheeledVehicleEngineDesc engine;           // 0x4B8 / 0x4F8 <Engine>
+    // <brake>.
+    float wheelsMinTimeToBlock = 1000.0f;      // 0x544 / 0x584
+    // <Aerodynamics>.
+    float airDensity = 1.3f;                   // 0x550 / 0x590
+    float frontalArea = 1.0f;                  // 0x554 / 0x594
+    float dragCoefficient = 0.7f;              // 0x558 / 0x598
+    float liftCoefficient = -0.3f;             // 0x55C / 0x59C
+    ape::Vec3 field_560{0.0f, -5.0f, 0.0f, 0.0f};   // 0x560 / 0x5A0 attribute 0x54BE2A18. NOTE: extra gravity?
+    ape::Vec3 field_570{0.0f, -5.0f, 0.0f, 0.0f};   // 0x570 / 0x5B0 attribute 0x5196205B
+    float field_580 = -1.0f;                   // 0x580 / 0x5C0 attribute 0x90C9F34E (degrees)
+    float field_584 = 1.0f;                    // 0x584 / 0x5C4 cosine of field_580 when that is positive
+    // <VelocityDamper>.
+    float normalSpinDamping = 0.0f;            // 0x590 / 0x5D0
+    float collisionSpinDamping = 4.0f;         // 0x594 / 0x5D4
+    float collisionThreshold = 1.0f;           // 0x598 / 0x5D8
+    // <TyreMarks>.
+    float minTyremarkEnergy = 100.0f;          // 0x59C / 0x5DC
+    float maxTyremarkEnergy = 1000.0f;         // 0x5A0 / 0x5E0
+    int32_t field_5A4 = 128;                   // 0x5A4 / 0x5E4 attribute 0x9318184E
+    uint32_t tyremarkTexture = 0;              // 0x5A8 / 0x5E8 attribute 0xA3E926E0 (texture name hash)
+    float field_5AC = 20.0f;                   // 0x5AC / 0x5EC attribute 0xE65EDF26
+    float field_5B0 = -0.3f;                   // 0x5B0 / 0x5F0 attribute 0xE8727A38
+    // <Disguise>: the wheeled vehicle definition the vehicle disguises as.
+    WheeledVehicleDefLink linkedDef;           // 0x5B4 / 0x5F8 "def"
+    float field_5BC = -1.0f;                   // 0x5BC / 0x600 attribute 0x00573D73
+    float field_5C0 = 0.0f;                    // 0x5C0 / 0x604 attribute 0x5EEC96C0
+    float jumpHeight = 0.0f;                   // 0x5C4 / 0x608 "JumpHeight"
+    bool field_5C8 = true;                     // 0x5C8 / 0x60C attribute 0x6AC01BD5
+    // <Collision>: the contact effect.
+    uint32_t collisionScript = 0;              // 0x5D0 / 0x610 "script"
+    float contactEffectInterval = 0.0f;        // 0x5D4 / 0x614 attribute 0xD7D971C4
+    float contactEffectSpeed = 0.0f;           // 0x5D8 / 0x618 attribute 0x5C5F952F
+    float field_5DC = -1.0f;                   // 0x5DC / 0x61C attribute 0x2AA46FC8
+    ape::Vec3 field_5E0{};                     // 0x5E0 / 0x620 attribute 0x25CD67C9
+    // Element 0x27AFC5F7.
+    uint32_t script5F0 = 0;                    // 0x5F0 / 0x630 "script"
+    float field_5F4 = 0.0f;                    // 0x5F4 / 0x634 attribute 0xD7D971C4
+    // <Reorient>.
+    bool reorient = true;                      // 0x5F8 / 0x638 attribute 0x8DC875B2
+    // <Combat>: dropping contacts while driving fast (see limitContacts).
+    float contactDropInterval = 0.0f;          // 0x5FC / 0x63C attribute 0xDE42FB0C
+    float contactDropSpeedSq = -1.0f;          // 0x600 / 0x640 "MinSpeed" (mph in the XML; squared m/s here); negative: never
+    bool contactDropAlways = false;            // 0x604 / 0x644 attribute 0x28CC0379: also while the wheels touch the ground
+};
+
+// Description a wheeled vehicle definition is built from (0x608 bytes on
+// the console).
+struct WheeledVehicleDefDesc : VehicleDefDesc {
+    // The vehicle description with the wheeled registry bit and the
+    // settings' defaults (0x0075CBEC).
+    WheeledVehicleDefDesc(const entity::EntityDefDesc& loader, const char* geomName, const char* templateName,
+                          const VehicleCameraBlock& cameraDefaults);
+    // Reads the vehicle attributes, then the wheeled child elements; what
+    // the element leaves out comes from a wheeled `parent` ("from"), else
+    // from the defaults (0x0022DFD8).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const entity::EntityDefDesc& loader,
+               const entity::EntityDef* parent);
+
+    WheeledVehicleSettings settings;           // 0x2AC (the plain fields)
+    WheeledVehicleEffectsDesc effects;         // 0x2F8 <Effects>
+    WheeledVehicleChassisDesc chassis;         // 0x3F0 <Chassis>
+    WheeledVehicleTransmissionDesc transmission;   // 0x520 <Transmission>
+
+private:
+    // The defaults a wheeled parent definition gives (the inlined block of
+    // the parser at 0x0022E614).
+    void InheritFrom(const WheeledVehicleDef& parent);
+};
+
+// Definition (vtable 0x00B1B710, 0x650 bytes).
 class WheeledVehicleDef : public VehicleDef {
 public:
     // Type bit of the wheeled vehicle definitions (EntityDef::registryFlags).
     static constexpr uint32_t kTypeBit = 0x800;
 
-    PhysicsBody* bodyTemplate = nullptr;   // 0x3D4 chassis template (cloned per vehicle)
-    float impactSoundSpeed = 0.0f;         // 0x328 separating speed of a hit that plays the impact sound
-    float impactSoundInterval = 0.0f;      // 0x32C time between impact sounds
-    ape::Vec3 aimOffset{};                 // 0x400 aim point above the position (world axes)
-    ape::Vec3 hitImpulse{};                // 0x410 impulse per unit of mass on a hit (vehicle axes)
-    bool limitContacts = false;            // 0x420 drop contacts while driving fast
-    bool field_550 = false;                // 0x550 NOTE: read by the constructor only
-    float contactEffectInterval = 0.0f;    // 0x614
-    float contactEffectSpeed = 0.0f;       // 0x618
-    float contactDropInterval = 0.0f;      // 0x63C
-    float contactDropSpeedSq = -1.0f;      // 0x640 negative: never
-    bool contactDropAlways = false;        // 0x644 also while the wheels touch the ground
-    // 0x5F8 another wheeled vehicle definition this one names. NOTE: its
-    // attribute and role are not identified.
-    WheeledVehicleDefLink linkedDef;
+    // Copies the description, looks up the geometry of each axle and wheel
+    // and makes the tyre mark material (0x0022D44C).
+    explicit WheeledVehicleDef(const WheeledVehicleDefDesc& desc);
+    // Releases the chassis template, the wheels' physics objects and the
+    // tyre mark material (0x0022DD9C).
+    ~WheeledVehicleDef() override;
+
+    WheeledVehicleSettings settings;           // 0x2EC (the plain fields)
+    WheeledVehicleEffectsDesc effects;         // 0x338
+    WheeledVehicleChassisDesc chassis;         // 0x430
+    WheeledVehicleTransmissionDesc transmission;   // 0x560
+    agl::AglMaterial* tyremarkMaterial = nullptr;  // 0x5F4 sprite material of settings.tyremarkTexture
 };
+
+// Factory of the "WheeledVehicle" definition element (0x0022F630).
+entity::EntityDef* CreateWheeledVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                           const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 class WheeledVehicle : public VehicleEntity, public entity::EntityInterface17C, public entity::EntityInterface180 {
 public:

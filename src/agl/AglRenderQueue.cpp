@@ -2,6 +2,7 @@
 #include "agl/AglRenderQueue.h"
 
 #include "agl/AglDrawBucket.h"
+#include "agl/AglOutline.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 
@@ -119,6 +120,40 @@ const void* KeepForFrame(const void* data, size_t size)
     return copy;
 }
 
+// @func 0x0050CD58 SetDrawBonePalette
+void SetDrawBonePalette(AglDrawParams& params, const ape::Matrix34* bones, uint32_t count)
+{
+    // The draw is placed at the first bone (the skeleton root moves the
+    // instance) and the palette is expressed relative to it.
+    const ape::Vec3 root = bones[0].translation;
+    ape::Matrix34& m = params.matrix;
+    m.translation.x += root.x * m.xAxis.x + root.y * m.yAxis.x + root.z * m.zAxis.x;
+    m.translation.y += root.x * m.xAxis.y + root.y * m.yAxis.y + root.z * m.zAxis.y;
+    m.translation.z += root.x * m.xAxis.z + root.y * m.yAxis.z + root.z * m.zAxis.z;
+
+    // One transposed 3x4 matrix per bone (rows: x, y, z with the bone's
+    // translation from the root in the fourth column).
+    auto* palette = static_cast<float*>(FrameScratchAlloc(size_t(count) * 12 * sizeof(float)));
+    params.bonePalette = palette;
+    params.boneCount = uint8_t(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const ape::Matrix34& bone = bones[i];
+        float* out = palette + size_t(i) * 12;
+        out[0] = bone.xAxis.x;
+        out[1] = bone.yAxis.x;
+        out[2] = bone.zAxis.x;
+        out[3] = bone.translation.x - root.x;
+        out[4] = bone.xAxis.y;
+        out[5] = bone.yAxis.y;
+        out[6] = bone.zAxis.y;
+        out[7] = bone.translation.y - root.y;
+        out[8] = bone.xAxis.z;
+        out[9] = bone.yAxis.z;
+        out[10] = bone.zAxis.z;
+        out[11] = bone.translation.z - root.z;
+    }
+}
+
 // @func 0x0079D6F8 BuildRenderItem
 AglRenderItem* BuildRenderItem(AglSubMesh* mesh, AglMaterial* material, const AglDrawParams& params)
 {
@@ -139,7 +174,7 @@ AglRenderItem* BuildRenderItem(AglSubMesh* mesh, AglMaterial* material, const Ag
     item->lightMask = 0;
     item->flags = uint8_t(params.itemFlags & 0xE0);
     item->field_47 = int8_t(params.alpha);
-    item->field_46 = params.field_58;
+    item->field_46 = params.boneCount;
     item->field_40 = nullptr;
     if (params.extraData) {
         item->field_40 = KeepForFrame(params.extraData, params.extraSize);
@@ -255,14 +290,16 @@ bool DrawnInScene(const AglMaterial* material)
     return (material->flags & AglMaterial::kFlag_20) != 0;
 }
 
-// Set-up shared by the mesh queues: the light set of the request.
-// NOTE: for meshes with field_5C set the console also feeds the optional
-// profiler object (0x011DE300) through 0x004FDBB8.
+// Set-up shared by the mesh queues: the light set of the request and the
+// ink outline of the mesh (when it has one and outlines are on).
 bool BeginMeshDraw(const AglTopology* mesh, AglDrawParams& params)
 {
     if (mesh->meshCount == 0)
         return false;
     BuildDrawLightSet(params);
+    AglOutlineSystem& outlines = GetOutlineSystem();
+    if (mesh->outline && outlines.enabled)
+        outlines.Queue(mesh->outline, params);
     return true;
 }
 

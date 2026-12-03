@@ -354,13 +354,13 @@ void PlaySlowTimeTrails(ape::world::ApeObj* object, float length, float lifetime
                 desc.bones[0] = parentName;
                 desc.bones[1] = skeleton->bones[i].def->nameHash;
                 desc.alphaSpeed = alphaSpeed;
-                desc.field_94 = -1.0f;
+                desc.pointAccelMax = -1.0f;
                 desc.fadeTime = 0.05f;
                 desc.frameRate = -1.0f;
                 desc.objectSpace = false;
-                desc.autoDetach = false;
-                desc.field_A2 = false;
-                desc.field_A4 = 1;
+                desc.keepWhenHidden = false;
+                desc.noDepthTest = false;
+                desc.strips = 1;
                 uint32_t handle = 0;
                 if (FxManager* manager = GetFxManager())
                     manager->Play(desc, &handle);

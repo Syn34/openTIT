@@ -104,9 +104,31 @@ struct HoverVehicleSettings {
     void Parse(ape::xml::XmlElement* element);
 };
 
+// Description of the hover vehicle definitions (0x3C4 bytes on the
+// console): the vehicle description, the chassis body name and the hover
+// settings. The factory adds the registry bit 0x1000.
+struct HoverVehicleDefDesc : VehicleDefDesc {
+    static constexpr uint32_t kTypeBit = 0x1000;
+    HoverVehicleDefDesc(const entity::EntityDefDesc& loader, const char* geomName, const char* templateName,
+                        const VehicleCameraBlock& cameraDefaults)
+        : VehicleDefDesc(loader, geomName, templateName, cameraDefaults)
+    {
+        registryFlags |= kTypeBit;
+    }
+    // Reads the vehicle attributes, then the hover ones; the settings a
+    // hover `parent` ("from") has are the defaults (0x0023E590).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const entity::EntityDefDesc& loader,
+               const entity::EntityDef* parent);
+
+    char bodyName[0x20] = {};           // 0x2A9 "colDefName"
+    HoverVehicleSettings settings;      // 0x2D0
+};
+
 // Definition (vtable 0x00B1B9B8).
 class HoverVehicleDef : public VehicleDef {
 public:
+    // Copies the description (inlined in the factory 0x0023FA28).
+    explicit HoverVehicleDef(const HoverVehicleDefDesc& desc);
     ~HoverVehicleDef() override;
     entity::Entity* Spawn(entity::EntityPlacement* placement) override;   // slot 7
 
@@ -118,6 +140,10 @@ public:
     PhysicsBody* bodyTemplate = nullptr;   // 0x30C
     HoverVehicleSettings settings;      // 0x310
 };
+
+// Factory of the "HoverVehicle" definition element (0x0023FA28).
+entity::EntityDef* CreateHoverVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                         const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 class HoverVehicle : public VehicleEntity, public entity::EntityInterface17C, public entity::EntityInterface180 {
 public:
@@ -201,7 +227,9 @@ public:
     float throttle = 0.0f;                      // 0x1D0
     ape::Vec3 cachedVelocity{};                 // 0x1E0 linear velocity at the last update
     ape::Vec3 cachedAngularVelocity{};          // 0x1F0
-    float field_200[4] = {};                    // 0x200 NOTE: cleared with the velocities
+    // 0x200 visual tilt (see AlignBody): roll angle and rate, pitch angle
+    // and rate (radians, radians per second).
+    float tilt[4] = {};
     ape::ApeTArray<ape::Vec3> scriptedInputs{16};   // 0x210
     ape::ApeAnimScriptInstance* turboScript = nullptr;   // 0x224
     uint32_t turboScriptState = 0;              // 0x228
@@ -232,7 +260,12 @@ private:
     void UpdateFlight(float dt);                // TODO(0x002418B0)
     void UpdateTurbo(float dt);                 // 0x002428E0
     void UpdateSkinTarget();                    // 0x00243728
-    void SyncFromBody();                        // 0x0024356C
+    void SyncFromBody(float dt);                // 0x0024356C
+    // Without the flight model, tilts the vehicle with its acceleration:
+    // roll from the sideways and pitch from the forward acceleration against
+    // gravity, each eased by the definition's Roll / Pitch settings
+    // (0x002430C8).
+    void AlignBody(float dt);
     void CheckExplode();                        // 0x00242DF8
     void SetTurboScriptState(uint32_t state);
 };

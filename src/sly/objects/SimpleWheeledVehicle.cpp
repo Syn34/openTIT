@@ -5,6 +5,9 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
+
+#include <algorithm>
+#include <iterator>
 #include "ape/world/ApeObj.h"
 #include "sly/components/Components.h"
 #include "sly/components/ControlComponents.h"
@@ -116,6 +119,20 @@ void ShowPrompt(uint32_t prompt, const char* text)
 
 // ===========================================================================
 // Definition
+
+// @func 0x00244980 SimpleWheeledVehicleDef::SimpleWheeledVehicleDef
+SimpleWheeledVehicleDef::SimpleWheeledVehicleDef(const SimpleWheeledVehicleDefDesc& desc)
+    : VehicleDef(desc)
+{
+    // Everything but the two unused blocks (field_314, field_3D4).
+    const float keep314[3] = {settings.field_314[0], settings.field_314[1], settings.field_314[2]};
+    const float keep3D4[3] = {settings.field_3D4[0], settings.field_3D4[1], settings.field_3D4[2]};
+    settings = desc.settings;
+    std::copy(std::begin(keep314), std::end(keep314), settings.field_314);
+    std::copy(std::begin(keep3D4), std::end(keep3D4), settings.field_3D4);
+    bodyTemplate = nullptr;
+    ape::StrNCopy(bodyName, desc.bodyName, sizeof(bodyName));
+}
 
 // @func 0x00244BEC SimpleWheeledVehicleDef::~SimpleWheeledVehicleDef
 // @func 0x00244C54 SimpleWheeledVehicleDef::~SimpleWheeledVehicleDef (deleting)

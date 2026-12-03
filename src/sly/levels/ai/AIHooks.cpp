@@ -17,6 +17,7 @@
 #include "sly/objects/Vehicle.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
+#include "sly/components/PhysicsComponent.h"
 
 namespace sly {
 namespace levels {
@@ -107,8 +108,15 @@ void CharacterClearAIHold(Entity* character)
         character->classBits &= ~uint64_t(0x4000);
 }
 
-bool BodyIsEnabled(EntityComponent*) { return false; }
-void BodySetEnabled(EntityComponent*, bool) {}
+bool BodyIsEnabled(EntityComponent* body)
+{
+    return body && static_cast<components::PhysicsComponent*>(body)->IsBodyEnabled();
+}
+void BodySetEnabled(EntityComponent* body, bool enabled)
+{
+    if (body)
+        static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(enabled);
+}
 void BodySync(EntityComponent*) {}
 ape::Vec3 BodyPosition(EntityComponent*) { return {}; }
 ape::Matrix34 BodyRotation(EntityComponent*) { return {}; }

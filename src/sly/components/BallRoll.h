@@ -50,6 +50,11 @@ public:
     bool IsActive() const { return active; }
     // Heading of the ball's motion, smoothed (radians about y).
     float Heading() const { return smoothedHeading; }
+    // 0x002D2660: where the riding character goes: turned to the smoothed
+    // heading, standing on top of the ball (body position raised by the
+    // radius) with Entity.Character.Move.Special.Ball.CharOffset applied and
+    // its physics component's offset taken out.
+    ape::Matrix34 RiderFrame() const;
 
     // Clip direction indices (the ball clip table 0x00AD56A4).
     enum Direction : uint8_t {

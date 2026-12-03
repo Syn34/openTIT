@@ -8,6 +8,7 @@
 #include "sly/components/ComponentTuning.h"
 #include "sly/components/Components.h"
 #include "sly/entity/Character.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/PhysicsHooks.h"
@@ -349,6 +350,22 @@ void BallRollComponent::PostUpdate(float dt)
         ball->SetTransform(bodyTransform);
     if (bone >= 0)
         QueueWorldCallback(0, reinterpret_cast<void*>(&PoseCallback), this, owner);
+}
+
+// @func 0x002D2660 BallRollComponent::RiderFrame
+ape::Matrix34 BallRollComponent::RiderFrame() const
+{
+    ape::Matrix34 frame;
+    ape::Matrix34RotationY(smoothedHeading, frame);
+    const ape::Vec3 bodyPosition = objects::BodyTransform(body).translation;
+    const ape::Vec3 bodyOffset = static_cast<const PhysicsComponent*>(owner->GetComponent00())->CollisionOffset();
+    const float* charOffset = g_characterMoveSpecialBallCharOffset.Get();
+    ape::Vec3 offsetWorld;
+    ape::Matrix34TransformPoint(offsetWorld, bodyOffset, frame);
+    ape::Vec3 charWorld;
+    ape::Matrix34TransformPoint(charWorld, {charOffset[0], charOffset[1], charOffset[2], 0.0f}, frame);
+    frame.translation = Difference(Sum(Sum(bodyPosition, Scaled(kUp, radius)), charWorld), offsetWorld);
+    return frame;
 }
 
 // @func 0x002D2900 BallRollComponent::PoseCallback

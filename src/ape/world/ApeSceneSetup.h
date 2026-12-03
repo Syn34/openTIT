@@ -41,6 +41,10 @@ void UpdateAllInstanceWorlds();
 void ComputeLightGrid();
 // Takes the global ambient and directional light from the light instances.
 void UpdateSceneLighting();
+// x/z extent of the visible opaque geometry of the draw table, y fixed to
+// [-1, 10] (0x01191FB0), set by FinishSceneBounds at the end of a scene
+// load. NOTE: its readers are not ported.
+extern Aabb g_opaqueGeometryBounds;
 // Empties g_sceneObjectBounds.
 void ResetSceneObjectBounds();
 // Puts dynamic geometry/emitter instances (and with `recurse` their
@@ -80,19 +84,18 @@ ApeTArray<ApeObj*>& GetVisibleDynamicObjectList();
 void CreateProcAnimManager();
 void DestroyProcAnimManager();
 void ReleaseLightList();
-// Light link refresh (0x00583518 for all lights, 0x005832FC per object).
-void UpdateLightLinks();
 // Procedural animation and light animation steps of UpdateWorld.
 void AdvanceProcAnims(float dt);
 void ApplyProcAnims(float dt);
 void UpdateLightAnimations(float dt);
-void UpdateObjectLightLink(ApeObj* obj);
 
 // Post-load set-up of the camera instances (end of a level load).
 void SetupCameraInstances();
 
 // Passes of the scene load not ported yet (see ApeSceneSetup.cpp).
 void SetupSceneRenderNodes(ApeScene* scene);
+// Per-object preparation of a loaded hierarchy (see ApeSceneSetup.cpp).
+void PrepareSceneHierarchy(ApeScene* scene, ApeObj* obj);
 void BuildInstanceBatches();
 void SetupLightList();
 void HideEmptyGeometry();

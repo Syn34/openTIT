@@ -27,11 +27,18 @@ public:
 // Definition that spawns AICharacter (0x550 bytes).
 class AICharacterDef : public entity::CharacterDef {
 public:
+    explicit AICharacterDef(const entity::CharacterDefDesc& desc) : CharacterDef(desc) {}
     ~AICharacterDef() override;
     // Slot 7: like CharacterDef::Spawn, with the AI type bit added and an
     // AICharacter built.
     entity::Entity* Spawn(entity::EntityPlacement* placement) override;
 };
+
+// Definition loader of the AI character element 0xF004220B (0x0001BFE0):
+// a character definition (CreateCharacterDef's parsing and tuning blocks)
+// that spawns AICharacter.
+entity::EntityDef* CreateAICharacterDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 // Turns the AI highlight of `entity` on or off: a draw callback on its
 // world object (applied to the object's render children with `recurse`)

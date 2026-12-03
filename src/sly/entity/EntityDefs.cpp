@@ -257,5 +257,38 @@ uint32_t DeferredEventCount() { return uint32_t(g_deferred.size()); }
 DeferredEntityEvent* DeferredEvents() { return g_deferred.data(); }
 void ClearDeferredEvents() { g_deferred.clear(); }
 
+// Level unload (part of 0x000CE110): every definition is destroyed (each
+// leaves the map in its destructor).
+void DestroyEntityDefs()
+{
+    ape::ApeTSortedMap<EntityDef*>& defs = DefMap();
+    while (defs.Count() != 0) {
+        EntityDef* def = defs.Data()[0].value;
+        if (!def)
+            break;
+        delete def;
+    }
+    defs.Clear();
+}
+
+// Level restart without unload (part of 0x000CE110): instance names start
+// over.
+void ResetEntityDefInstanceCounters()
+{
+    ape::ApeTSortedMap<EntityDef*>& defs = DefMap();
+    for (uint16_t i = 0; i < defs.Count(); ++i)
+        defs.Data()[i].value->instanceCounter = 0;
+}
+
+void DestroyEntityPlacements()
+{
+    ape::ApeTSortedMap<EntityPlacement*>& placements = PlacementMap();
+    for (uint16_t i = 0; i < placements.Count(); ++i)
+        delete placements.Data()[i].value;
+    placements.Clear();
+}
+
+void ClearDeferredEntityEvents() { g_deferred.clear(); }
+
 } // namespace entity
 } // namespace sly

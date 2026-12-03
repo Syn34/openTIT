@@ -1,6 +1,8 @@
 // openTIT - Small math helpers of the game layer.
 #include "sly/game/GameMath.h"
 
+#include "agl/AglDisplay.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
@@ -557,6 +559,29 @@ void ApproachWithProfile3(float dt, ape::Vec3& out, const ape::Vec3& from, const
         out.y = to.y;
         out.z = to.z;
     }
+}
+
+// @func 0x004A67E8 ScreenPointToWorld
+ape::Vec3 ScreenPointToWorld(const ape::Matrix34& camera, float fovY, float depth, const float screen[2])
+{
+    ape::Matrix44 projection;
+    ape::MatrixPerspectiveFov(fovY, agl::GetDisplaySettings().aspect, depth, depth + 1000.0f, projection);
+    // The camera frame as a 4x4 matrix, x and z axes flipped.
+    ape::Matrix44 frame;
+    frame.rows[0] = {-camera.xAxis.x, -camera.xAxis.y, -camera.xAxis.z, -0.0f};
+    frame.rows[1] = {camera.yAxis.x, camera.yAxis.y, camera.yAxis.z, 0.0f};
+    frame.rows[2] = {-camera.zAxis.x, -camera.zAxis.y, -camera.zAxis.z, -0.0f};
+    frame.rows[3] = {camera.translation.x, camera.translation.y, camera.translation.z, 1.0f};
+    ape::Matrix44 view;
+    ape::Matrix44SetInverse(view, frame);
+    ape::Matrix44 viewProjection;
+    ape::Matrix44Mul(viewProjection, view, projection);
+    ape::Matrix44 unproject;
+    ape::Matrix44SetInverse(unproject, viewProjection);
+    const ape::Vec4 clip = {screen[0] * depth, screen[1] * depth, 0.0f, depth};
+    ape::Vec4 world;
+    ape::Vec4MulMatrix44(world, clip, unproject);
+    return {world.x, world.y, world.z, 0.0f};
 }
 
 } // namespace sly

@@ -58,11 +58,17 @@ public:
     virtual ~AglRenderHook() = default;
     virtual void OnInstall() {}
     virtual void OnFrame() {}
+    // End of the render frame. NOTE: the console hook keeps a list of
+    // sub-hooks (count at +0x14) and calls two virtual functions of each
+    // (slots 4 and 3) here, after clearing bit 7 of its byte +0x60.
+    virtual void OnRenderEnd() {}
 };
 void SetRenderHook(AglRenderHook* hook);
 void SetRenderHookEnabled(bool enabled);
 bool IsRenderHookEnabled();
 void CallRenderHook();
+// Render frame end notification of the hook (part of EndRenderFrame).
+void EndRenderHookFrame();
 
 // Empty hooks of the game's scene draw (see AglStencilShadow.cpp).
 void SceneDrawBeginHook();

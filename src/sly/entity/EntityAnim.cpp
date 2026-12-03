@@ -100,5 +100,21 @@ void Entity::RootMotionDelta(ape::Matrix34& out, bool consume, uint32_t layer, f
     ape::Matrix34FromQuat(out, kept, move);
 }
 
+namespace {
+bool g_valueReported = false;   // 0x010321C6
+} // namespace
+
+// @func 0x000DCA00 ReportEntityValueOnce
+// Called with a value and a kind (the wheeled vehicle reports its throttle
+// mapped to 0..1, kind 0); only the once-only latch is left in the shipped
+// game. NOTE: name guessed; the body was stripped.
+void ReportEntityValueOnce(float value, int kind)
+{
+    (void)value;
+    (void)kind;
+    if (!g_valueReported)
+        g_valueReported = true;
+}
+
 } // namespace entity
 } // namespace sly

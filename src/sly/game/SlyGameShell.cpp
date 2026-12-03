@@ -502,6 +502,8 @@ bool PlayerPlayingScript()
 #include "sly/trophy/TrophyManager.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/SlyApp.h"
+#include "sly/objects/TypewriterLabel.h"
+#include "ape/level/ApeGuiCreate.h"
 #include "ape/core/ApeString.h"
 #include "platform/Platform.h"
 
@@ -515,6 +517,31 @@ namespace {
 constexpr const char* kTrophyCommId = "NPWR03581";
 // Output channels of the audio device when the game started (0x00F66844).
 int g_startOutputChannels = 0;
+
+// GUI element and GUI type of the game's own GUI class (the typewriter label).
+constexpr uint32_t kGuiElement_TypewriterLabel = 0xBDDD8ECDu;
+constexpr int32_t kGuiType_TypewriterLabel = 100;
+
+// @func 0x0048CCC8 CreateGameGuiElement
+// GUI elements the engine does not know.
+ape::ApeGuiObject* CreateGameGuiElement(ape::xml::XmlDocument* doc, ape::xml::XmlElement* element,
+                                        const ape::GuiObjectDesc& base, ape::ApeGuiObject* source)
+{
+    const uint32_t tag = element->IsValid() ? element->GetNameHash() : 0;
+    if (tag != kGuiElement_TypewriterLabel)
+        return nullptr;
+    return objects::CreateTypewriterLabel(doc, element, base, source);
+}
+
+// @func 0x0048CD50 CloneGameGuiObject
+// "clone" elements whose source is an object of a game GUI class.
+ape::ApeGuiObject* CloneGameGuiObject(ape::xml::XmlDocument* doc, ape::xml::XmlElement* element,
+                                      const ape::GuiObjectDesc& base, ape::ApeGuiObject* source)
+{
+    if (source->GetType() != kGuiType_TypewriterLabel)
+        return nullptr;
+    return objects::CreateTypewriterLabel(doc, element, base, source);
+}
 } // namespace
 
 // The game's content directory (0x010BB809) and the check's state.
@@ -650,9 +677,8 @@ void SlyGame::Begin()
             audio::SetPadAudioOutput(1u << i, true);
     }
     // The game's GUI pad filter is installed by LoadGui as well (the console
-    // sets it here first). NOTE: the console also installs the game's GUI object factories
-    // (0x0048CCC8 / 0x0048CD50, element 0xBDDD8ECD and clones of type 100)
-    // here; they build objects of a class that is not ported.
+    // sets it here first).
+    ape::SetGuiObjectFactories(CreateGameGuiElement, CloneGameGuiObject);
     LoadGui(-1, false);
     g_fadeObject = ape::FindGuiObject("Common.Fade", nullptr);
     if (g_fadeObject)

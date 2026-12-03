@@ -246,7 +246,8 @@ struct alignas(16) AglViewConstants {
     ape::Matrix34 view;                      // 0x010DD840
     ape::Matrix34 viewRotationT;             // 0x010DD880: transposed view rotation, row 3 = eye
     ape::Matrix34 previousCamera;            // 0x010DD8C0
-    ape::Matrix44 cameraRotation;            // 0x010DD900
+    ape::Matrix44 cameraRotation;            // 0x010DD900 (only the xyz lanes are copied)
+    ape::Matrix34 yawRotation;               // 0x010DD940 rotation about Y facing the camera
     ape::Vec4 fogColor[2];                   // 0x010DD980
     ape::Vec4 fogParams[2][2];               // 0x010DD9A0
     float zoom = 1.0f;                       // 0x010DD9E4

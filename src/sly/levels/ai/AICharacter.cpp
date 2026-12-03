@@ -2,6 +2,7 @@
 #include "sly/levels/ai/AICharacter.h"
 
 #include "sly/levels/ai/AIController.h"
+#include "sly/entity/TunableBlocks.h"
 
 #include "sly/objects/EntityPlacements.h"
 
@@ -32,6 +33,34 @@ void AICharacter::SetActive(bool active)
 // @func 0x0001BF4C AICharacterDef::~AICharacterDef
 // @func 0x0001BF7C AICharacterDef::~AICharacterDef (deleting)
 AICharacterDef::~AICharacterDef() = default;
+
+// @func 0x0001BFE0 CreateAICharacterDef
+entity::EntityDef* CreateAICharacterDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    entity::CharacterDefDesc desc(loader);
+    desc.geomName = loader.geomName;
+    desc.templateName = loader.templateName;
+
+    // The blocks the description points at, loaded from the tuning.
+    entity::MoveSettingsBlock moveBlock;
+    moveBlock.LoadDefaults();
+    entity::DamageSettings damageBlock;
+    damageBlock.LoadDefaults();
+    entity::CameraSettingsBlock cameraBlock;
+    cameraBlock.settings.Reset();
+    cameraBlock.LoadDefaults();
+    entity::SettingsBlockB14120 followBlock;
+    followBlock.LoadDefaults();
+    entity::ShoulderSettingsBlock shoulderBlock;
+    shoulderBlock.LoadDefaults();
+    entity::DisguiseSettingsBlock disguiseBlock;
+    disguiseBlock.LoadDefaults();
+
+    desc.Parse(root, elem, loader, parent, &moveBlock, &damageBlock, &cameraBlock, &followBlock, &shoulderBlock,
+               &disguiseBlock);
+    return new AICharacterDef(desc);
+}
 
 // @func 0x0001C984 AICharacterDef::Spawn
 entity::Entity* AICharacterDef::Spawn(entity::EntityPlacement* placement)

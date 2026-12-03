@@ -22,7 +22,8 @@ public:
     explicit TypewriterLabel(const TypewriterLabelDesc& desc);
     ~TypewriterLabel() override;
     ape::ApeGuiObject* Clone(const char* name, ape::ApeGuiObject* parent, void* owner, bool recursive) const override;
-    // GUI type 100. NOTE: console 0x00762150 (shared stub, tagged elsewhere).
+    // GUI type 100.
+    // @func 0x00762150 TypewriterLabel::GetType
     int32_t GetType() const override { return 100; }
     // Restarts the typing when the layout is dirty, types the characters
     // whose time has come (one per reveal interval), lays the cursor out

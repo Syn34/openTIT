@@ -26,6 +26,9 @@ struct EngineConfig {
     bool     field_025 = false;       // +0x025
     float    field_038 = 0.0f;        // +0x038
     float    lodYInfluence = 1.0f;    // +0x03C weight of height differences in LOD distances
+    // +0x050: set by the render thread while it draws a frame
+    // (agl::BeginRenderFrame .. agl::EndRenderFrame).
+    bool     renderFrameActive = false;
     bool     debugDrawEnabled = false;   // +0x052 world debug shapes (regions, occluders)
     // Shader archive: an already open stream (+0x054) or a path (+0x058,
     // "System\\Shaders.Zip" when null). Read by the Agl start-up.

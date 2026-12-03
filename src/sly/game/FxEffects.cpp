@@ -1,10 +1,14 @@
 // openTIT - FX manager effect kinds (see FxEffects.h).
 #include "sly/game/FxEffects.h"
 
+#include "agl/AglDrawList.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
+#include "agl/AglTexture.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/memory/ApeBucketAlloc.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
@@ -16,6 +20,9 @@
 #include "sly/game/SlyGame.h"
 #include "sly/tuning/FxTuning.h"
 
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <cstdlib>
 
 namespace sly {
@@ -168,17 +175,409 @@ void FxObjShakeEffect::SetValueIfAttachedTo(ape::world::ApeObj* object, float ne
 }
 
 // ===========================================================================
-// Trail / geometry display
-//
-// Their constructors are not ported: the stubs keep the head of the
-// description and end at once, so the manager drops them.
+// Trail
 
-// TODO(0x002F0058 FxTrailEffect::FxTrailEffect)
-FxTrailEffect::FxTrailEffect(const FxEffectDesc& desc)
+namespace {
+
+// Trails created so far; staggers their work over four frames (0x01068B64).
+uint32_t g_trailSerial = 0;
+
+constexpr float kTrailEpsilon = 1e-5f;
+
+bool IsZero(const ape::Vec3& v)
 {
-    value = desc.timeScale;
-    finished = true;
+    return std::fabs(v.x) < kTrailEpsilon && std::fabs(v.y) < kTrailEpsilon && std::fabs(v.z) < kTrailEpsilon;
 }
+
+ape::Matrix44 ToMatrix44(const ape::Matrix34& m)
+{
+    ape::Matrix44 out;
+    out.rows[0] = {m.xAxis.x, m.xAxis.y, m.xAxis.z, 0.0f};
+    out.rows[1] = {m.yAxis.x, m.yAxis.y, m.yAxis.z, 0.0f};
+    out.rows[2] = {m.zAxis.x, m.zAxis.y, m.zAxis.z, 0.0f};
+    out.rows[3] = {m.translation.x, m.translation.y, m.translation.z, 1.0f};
+    return out;
+}
+
+// Edge point `offset` (scaled by the bone's scale) placed by the unit frame.
+ape::Vec4 PlaceEdgePoint(const ape::Vec3& offset, const ape::Vec3& scale, const ape::Matrix34& frame)
+{
+    const ape::Vec4 local = {offset.x * scale.x, offset.y * scale.y, offset.z * scale.z, 1.0f};
+    ape::Vec4 out;
+    ape::Vec4MulMatrix44(out, local, ToMatrix44(frame));
+    return out;
+}
+
+ape::Vec3 ScaledPoint(const ape::Vec3& p, const ape::Vec3& scale, const ape::Matrix34& frame)
+{
+    const ape::Vec3 local = {p.x * scale.x, p.y * scale.y, p.z * scale.z, 0.0f};
+    ape::Vec3 out;
+    ape::Matrix34TransformPoint(out, local, frame);
+    return out;
+}
+
+} // namespace
+
+// @func 0x002EFBF0 FxTrailEffect::EdgeFrame
+ape::Matrix34 FxTrailEffect::EdgeFrame(const ape::Matrix34& world, int edge) const
+{
+    const bool objectSpace = (flags & kFlag_ObjectSpace) != 0;
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    if (boneObject[edge]) {
+        frame = boneObject[edge]->GetWorld();
+        if (objectSpace) {
+            ape::Matrix34 toObject;
+            ape::Matrix34InverseRigid(toObject, world);
+            ape::Matrix34PostMultiply(frame, toObject);
+        }
+    } else if (boneIndex[edge] >= 0) {
+        frame = attachedTo->GetSkeleton()->model[boneIndex[edge]];
+        if (!objectSpace)
+            ape::Matrix34PostMultiply(frame, world);
+    } else if (!objectSpace) {
+        frame = world;
+    }
+    return frame;
+}
+
+// @func 0x002F0058 FxTrailEffect::FxTrailEffect
+FxTrailEffect::FxTrailEffect(const FxEffectDesc& baseDesc)
+{
+    const auto& desc = static_cast<const FxTrailDesc&>(baseDesc);
+    value = desc.timeScale;
+    attachedTo = desc.object;
+    flags = uint16_t((1 << kStripsShift) | ((g_trailSerial++ & 3) << 5));
+
+    const float frameRate = desc.frameRate > 0.0f ? desc.frameRate : g_fXTrailFrameRate.Get();
+    frameInterval = 1.0f / frameRate;
+    lifetime = desc.lifetime >= 0.0f ? desc.lifetime : FLT_MAX;
+    for (int i = 0; i < 4; ++i)
+        color[i] = desc.color[i];
+    if (desc.objectSpace)
+        flags |= kFlag_ObjectSpace;
+    if (desc.keepWhenHidden)
+        flags |= kFlag_KeepWhenHidden;
+    for (int e = 0; e < 2; ++e) {
+        offsets[e] = desc.offsets[e];
+        pivots[e] = desc.pivots[e];
+    }
+
+    const float alphaTime = desc.alphaSpeed >= kTrailEpsilon ? 1.0f / desc.alphaSpeed : 1e6f;
+    alphaSteps = alphaTime / frameInterval;
+    pointAccel = frameInterval * (desc.pointAccelMax >= 0.0f ? desc.pointAccelMax : g_fXTrailPointAccelMax.Get());
+    fadeTime = std::max(0.0f, std::min(desc.fadeTime, lifetime));
+    wrap = desc.wrap;
+    if (lifetime < FLT_MAX && desc.length >= lifetime)
+        flags |= kFlag_DetachOnExpiry;
+    const int strips = std::clamp(desc.strips, 1, 7);
+    flags = uint16_t((flags & ~kFlag_StripsMask) | (strips << kStripsShift));
+
+    // Texture (none with FX.Trail.NoTexture; a missing one falls back to a
+    // default texture). Repeating textures clamp across the ribbon.
+    agl::AglTexture* texture = nullptr;
+    if (g_fXTrailNoTexture.Get() == 0) {
+        texture = agl::FindTexture(desc.texture);
+        if (texture && wrap > 1.0f)
+            texture->SetWrap(uint16_t(agl::gpu::TextureWrap::ClampToEdge), uint16_t(agl::gpu::TextureWrap::Wrap),
+                             uint16_t(agl::gpu::TextureWrap::Wrap));
+    }
+    if (!texture)
+        texture = agl::GetDefaultTexture(g_fXTrailNoTexture.Get() == 2 ? agl::kAglTex_White : agl::kAglTex_White2);
+    material = agl::CreateSpriteMaterial(texture);
+
+    switch (desc.blendMode) {
+    case 4:   // subtractive
+        material->blendEnable = true;
+        material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
+        material->blendEquation = agl::gpu::BlendEquation::ReverseSubtract;
+        material->blendDst = agl::gpu::BlendFactor::One;
+        break;
+    case 3:   // additive
+        material->blendEnable = true;
+        material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
+        material->blendEquation = agl::gpu::BlendEquation::Add;
+        material->blendDst = agl::gpu::BlendFactor::One;
+        break;
+    case 2:   // alpha blended
+        material->blendEnable = true;
+        material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
+        material->blendEquation = agl::gpu::BlendEquation::Add;
+        material->blendDst = agl::gpu::BlendFactor::OneMinusSrcAlpha;
+        break;
+    case 1:   // blending on, replacing
+        material->blendEnable = true;
+        material->blendSrc = agl::gpu::BlendFactor::One;
+        material->blendEquation = agl::gpu::BlendEquation::Add;
+        material->blendDst = agl::gpu::BlendFactor::Zero;
+        break;
+    case 0:   // opaque
+        material->blendEnable = false;
+        material->blendSrc = agl::gpu::BlendFactor::One;
+        material->blendEquation = agl::gpu::BlendEquation::Add;
+        material->blendDst = agl::gpu::BlendFactor::Zero;
+        break;
+    default:
+        break;
+    }
+    material->depthTest = false;   // no depth writes (see AglDrawBucket)
+    material->cullFrontFace = 0;   // double sided
+    if (desc.noDepthTest)
+        material->depthFunc = agl::gpu::CompareFunc::Always;
+
+    // Ring size: the trail length in samples, 2..576.
+    const float wanted = desc.length >= 0.0f ? desc.length / frameInterval : float(kMaxPoints);
+    capacity = uint16_t(std::clamp<int>(uint16_t(int64_t(wanted)), 2, kMaxPoints));
+    points = static_cast<Point*>(ape::BucketAlloc(sizeof(Point) * capacity));
+
+    if (ape::world::ApeSkeleton* skeleton = attachedTo->GetSkeleton()) {
+        boneIndex[0] = int16_t(skeleton->FindBone(desc.bones[0]));
+        boneIndex[1] = int16_t(skeleton->FindBone(desc.bones[1]));
+    }
+    for (int e = 0; e < 2; ++e) {
+        if (boneIndex[e] < 0)
+            boneObject[e] = FindInHierarchy(attachedTo, desc.bones[e]);
+    }
+
+    // First sample: both edges at the current pose.
+    const ape::Matrix34 world = attachedTo->GetWorld();
+    for (int e = 0; e < 2; ++e) {
+        ape::Matrix34 frame;
+        ape::Vec3 scale;
+        ape::Matrix34Decompose(EdgeFrame(world, e), frame, scale);
+        ape::QuatFromMatrix34(rotations[e], frame);
+        pivotPositions[e] = ScaledPoint(pivots[e], scale, frame);
+        points[0].edge[e] = PlaceEdgePoint(offsets[e], scale, frame);
+        points[0].edge[e].w = 0.0f;
+    }
+    field_B0 = 0.0f;
+    field_B4 = 0.0f;
+    for (int e = 0; e < 2; ++e)
+        hints[e] = desc.hints[e];
+    end = 1;
+    if (!IsZero(hints[0]))
+        flags |= kFlag_Hint0;
+    if (!IsZero(hints[1]))
+        flags |= kFlag_Hint1;
+
+    attachedTo->AddRef();
+    for (ape::world::ApeObj* object : boneObject) {
+        if (object)
+            object->AddRef();
+    }
+}
+
+// @func 0x002F2294 FxTrailEffect::~FxTrailEffect
+// @func 0x002F23A0 FxTrailEffect::~FxTrailEffect (deleting)
+// NOTE: the console tests the two bone objects crosswise (each one is
+// released when the other is set); both are released when set here.
+FxTrailEffect::~FxTrailEffect()
+{
+    if (!(flags & kFlag_Detached)) {
+        for (ape::world::ApeObj* object : boneObject) {
+            if (object)
+                object->Release();
+        }
+        attachedTo->Release();
+    }
+    material->Release();
+    ape::BucketFree(points, sizeof(Point) * capacity);
+}
+
+// @func 0x002F24D0 FxTrailEffect::Detach
+void FxTrailEffect::Detach()
+{
+    if (flags & kFlag_Detached)
+        return;
+    lifetime = float(capacity) * frameInterval;
+    if (flags & kFlag_ObjectSpace) {
+        const ape::Matrix44 world = ToMatrix44(attachedTo->GetWorld());
+        for (uint16_t i = start; i != end;) {
+            ape::Vec4MulMatrix44InPlace(points[i].edge[0], world);
+            ape::Vec4MulMatrix44InPlace(points[i].edge[1], world);
+            if (++i == capacity)
+                i = 0;
+        }
+        flags &= uint16_t(~kFlag_ObjectSpace);
+    }
+    for (ape::world::ApeObj* object : boneObject) {
+        if (object)
+            object->Release();
+    }
+    attachedTo->Release();
+    flags |= kFlag_Detached;
+}
+
+void FxTrailEffect::PushPoint(const ape::Vec3& a, const ape::Vec3& b)
+{
+    points[end].edge[0] = {a.x, a.y, a.z, 1.0f};
+    points[end].edge[1] = {b.x, b.y, b.z, 1.0f};
+    if (++end >= capacity)
+        end = 0;
+    if (end == start)
+        ++start;
+    if (start >= capacity)
+        start = 0;
+}
+
+// TODO(0x002F27D0 FxTrailEffect::Slot2): the sampling and ageing are
+// ported; while attached, the console blends each intermediate sample
+// between the previous and the current bone frames (rotations slerped the
+// way the hints ask, at most FX.Trail.HintAngleMin apart, pivots lerped,
+// point acceleration limited by pointAccel) and fades the new points in by
+// alphaSteps / fadeTime. Here every sample takes the current pose.
+void FxTrailEffect::Slot2(float dt)
+{
+    stepTime += dt;
+    int steps = int(stepTime / frameInterval);
+    stepTime -= float(steps) * frameInterval;
+
+    if (lifetime <= 0.0f) {
+        // Expired: drop one point per sample and end once the ring is empty.
+        for (; steps > 0; --steps) {
+            if (++start >= capacity)
+                start = 0;
+            if (start == end) {
+                Stop();
+                return;
+            }
+        }
+        return;
+    }
+
+    if (!(flags & kFlag_Detached) && attachedTo && !attachedTo->IsVisible() && !(flags & kFlag_KeepWhenHidden))
+        Detach();
+
+    const uint16_t last = uint16_t((end > 0 ? end : capacity) - 1);
+    if (flags & kFlag_Detached) {
+        // The trail stays where it was let go and runs out its life.
+        const ape::Vec3 a = {points[last].edge[0].x, points[last].edge[0].y, points[last].edge[0].z, 0.0f};
+        const ape::Vec3 b = {points[last].edge[1].x, points[last].edge[1].y, points[last].edge[1].z, 0.0f};
+        sampleCount += uint32_t(steps);
+        for (; steps > 0; --steps)
+            PushPoint(a, b);
+        lifetime -= dt;
+        return;
+    }
+
+    attachedTo->UpdateWorld(false, false);
+    const ape::Matrix34 world = attachedTo->GetWorld();
+    ape::Vec3 edges[2];
+    for (int e = 0; e < 2; ++e) {
+        ape::Matrix34 frame;
+        ape::Vec3 scale;
+        ape::Matrix34Decompose(EdgeFrame(world, e), frame, scale);
+        ape::QuatFromMatrix34(rotations[e], frame);
+        pivotPositions[e] = ScaledPoint(pivots[e], scale, frame);
+        const ape::Vec4 p = PlaceEdgePoint(offsets[e], scale, frame);
+        edges[e] = {p.x, p.y, p.z, 0.0f};
+    }
+    for (; steps > 0; --steps)
+        PushPoint(edges[0], edges[1]);
+
+    if (lifetime < FLT_MAX) {
+        lifetime -= dt;
+        if ((flags & kFlag_DetachOnExpiry) && lifetime < 0.0f)
+            Detach();
+    }
+}
+
+// @func 0x002F3C60 FxTrailEffect::Update
+void FxTrailEffect::Update()
+{
+    const uint16_t count = PointCount();
+    if (count < 2)
+        return;
+    agl::AglDrawList& list = agl::GetDrawList();
+    const int strips = StripCount();
+    if (!list.HasRoomFor(uint32_t(strips) * 2 * count))
+        return;
+    list.SetMaterial(material, 0);
+    list.SetWorldMatrix((flags & kFlag_ObjectSpace) ? attachedTo->GetWorld() : ape::world::kWorldIdentity, 0);
+
+    // Alpha falls linearly from the newest point to the oldest; a trail
+    // running out its life starts lower as it empties.
+    const float headAlpha = lifetime >= 0.0f ? 1.0f : float(count) / float(capacity);
+    const float alphaStep = 1.0f / float(capacity - 1);
+    const float vStep = wrap / float(capacity);
+    const float vStart = -float(sampleCount) / float(capacity);
+    const float baseAlpha = float(color[3]);
+
+    for (int strip = 0; strip < strips; ++strip) {
+        // Strip between fractions t0 and t1 of the way from edge 1 to edge 0.
+        const float t0 = float(strip) / float(strips);
+        const float t1 = float(strip + 1) / float(strips);
+        agl::AglDrawPrimitive primitive;
+        list.AllocPrimitive(&primitive, uint8_t(agl::gpu::PrimitiveType::TriangleStrip), uint32_t(count) * 2, 0);
+        agl::AglDrawVertex* vertex = primitive.vertices;
+        float alpha = headAlpha;
+        float v = vStart;
+        int i = end - 1 >= 0 ? end - 1 : capacity - 1;
+        for (;;) {
+            const ape::Vec4& a = points[i].edge[0];
+            const ape::Vec4& b = points[i].edge[1];
+            const float weight = alpha * baseAlpha;
+            const float t[2] = {t0, t1};
+            for (float f : t) {
+                vertex->position[0] = a.x * f + b.x * (1.0f - f);
+                vertex->position[1] = a.y * f + b.y * (1.0f - f);
+                vertex->position[2] = a.z * f + b.z * (1.0f - f);
+                vertex->color[0] = color[0];
+                vertex->color[1] = color[1];
+                vertex->color[2] = color[2];
+                vertex->color[3] = uint8_t(int64_t(weight * a.w * f + (1.0f - f) * weight * b.w));
+                vertex->uv[0] = f;
+                vertex->uv[1] = v;
+                ++vertex;
+            }
+            v += vStep;
+            alpha -= alphaStep;
+            if (i == start)
+                break;
+            if (--i < 0)
+                i = capacity - 1;
+        }
+        list.EndPrimitive();
+    }
+
+    // Debug outline: along edge 0 from the oldest point, back along edge 1
+    // and closed at the first point.
+    if (!g_fXTrailOutlineEnable.Get())
+        return;
+    const uint32_t outlineCount = uint32_t(count) * 2 + 1;
+    if (!list.HasRoomFor(outlineCount))
+        return;
+    const ape::xml::Color8 outline = g_fXTrailOutlineColor.Get();
+    agl::AglDrawPrimitive primitive;
+    list.AllocPrimitive(&primitive, uint8_t(agl::gpu::PrimitiveType::LineStrip), outlineCount, 0);
+    agl::AglDrawVertex* vertex = primitive.vertices;
+    auto put = [&](const ape::Vec4& p) {
+        vertex->position[0] = p.x;
+        vertex->position[1] = p.y;
+        vertex->position[2] = p.z;
+        vertex->color[0] = outline.r;
+        vertex->color[1] = outline.g;
+        vertex->color[2] = outline.b;
+        vertex->color[3] = outline.a;
+        ++vertex;
+    };
+    for (uint16_t i = start; i != end;) {
+        put(points[i].edge[0]);
+        if (++i == capacity)
+            i = 0;
+    }
+    for (int i = end - 1 >= 0 ? end - 1 : capacity - 1;; ) {
+        put(points[i].edge[1]);
+        if (i == start)
+            break;
+        if (--i < 0)
+            i = capacity - 1;
+    }
+    put(points[start].edge[0]);
+    list.EndPrimitive();
+}
+
+// ===========================================================================
+// Geometry display
 
 // @func 0x002EC920 FxGeoDisplayEffect::FxGeoDisplayEffect
 FxGeoDisplayEffect::FxGeoDisplayEffect(const FxEffectDesc& baseDesc)

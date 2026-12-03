@@ -9,6 +9,7 @@
 
 #include <vector>
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/RopeEntity.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/gameplay/SequenceCommands3.h"
 #include "sly/game/SlyGame.h"
@@ -198,9 +199,27 @@ void GadgetSetRefreshDuration(void* gadget, float duration)
     if (gadget)
         static_cast<components::RadarComponent*>(gadget)->SetRefreshDuration(duration);
 }
-void EntitySetNoGravity(WorldObject* entity, bool noGravity) { (void)entity; (void)noGravity; }
-void PhysicsEntityReset1BD540(WorldObject* entity) { (void)entity; }
-void PhysicsEntitySet1BD450(WorldObject* entity, bool flag) { (void)entity; (void)flag; }
+void EntitySetNoGravity(WorldObject* entity, bool noGravity)
+{
+    if (!entity)
+        return;
+    auto* rope = reinterpret_cast<entity::RopeEntity*>(entity);
+    if (noGravity)
+        rope->ropeFlags |= entity::RopeEntity::kRope_2000;
+    else
+        rope->ropeFlags &= uint16_t(~entity::RopeEntity::kRope_2000);
+}
+// The "SetGravity" command's entities are ropes (class flag 3 gravity).
+void PhysicsEntityReset1BD540(WorldObject* entity)
+{
+    if (entity)
+        reinterpret_cast<entity::RopeEntity*>(entity)->RecloneSpline();
+}
+void PhysicsEntitySet1BD450(WorldObject* entity, bool flag)
+{
+    if (entity)
+        reinterpret_cast<entity::RopeEntity*>(entity)->SetRopeObjectVisible(flag);
+}
 bool RenderInstanceShown(const ape::ApeRefCounted* object) { (void)object; return false; }
 void RenderInstanceSetShown(ape::ApeRefCounted* object, bool shown) { (void)object; (void)shown; }
 void RenderInstanceRefresh(ape::ApeRefCounted* object) { (void)object; }

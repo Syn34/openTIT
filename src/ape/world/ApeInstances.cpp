@@ -10,10 +10,13 @@
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeEmitterCull.h"
 #include "ape/world/ApeLightAnim.h"
+#include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeRegions.h"
 #include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldHooks.h"
 
+#include <cfloat>
 #include <cstring>
 
 namespace ape::world {
@@ -28,10 +31,8 @@ namespace {
 
 void InvalidateLightLink(AglLightLink* link)
 {
-    // NOTE: the console clears bit 7 of byte 0xD4 of the renderer's light
-    // link state so the light selection is redone; the state itself is owned
-    // by the renderer.
-    (void)link;
+    // The light selection is redone at the next light link update.
+    InvalidateLightSelection(link);
 }
 
 void EnsureLightLink(ApeRenderObj& obj)
@@ -589,6 +590,16 @@ ApeObj* ApeGeomInstance::Clone(uint32_t flags)
     FinishRootClone(*copy, *this, flags);
     return copy;
 }
+// @func 0x005A3448 ApeLightInstance::OnBoundsChanged
+void ApeLightInstance::OnBoundsChanged()
+{
+    SyncLightRecord(*this);
+    std::vector<ApeLightAnim>* anims = GetLightAnimManager().list;
+    if (anims && m_animSlot != 0xFFFF && m_lightType == 2)
+        (*anims)[m_animSlot].bounds = m_worldBounds;
+    ApeObj::OnBoundsChanged();
+}
+
 // @func 0x005A2E50 ApeLightInstance::Clone
 ApeObj* ApeLightInstance::Clone(uint32_t flags)
 {
@@ -1025,6 +1036,65 @@ float ApeSplineInstance::FindClosestParam(const Vec3& worldPoint, uint32_t* outS
     return GetSplineDef()->m_spline.FindClosestParam(local, outSegment, outDistance);
 }
 
+namespace {
+
+// Distance from `point` to the spline of a spline instance (searched in
+// the instance's local space) and the parameter of the closest point.
+float SplineDistance(const ApeSplineInstance& spline, const Vec3& point, float& outParam)
+{
+    Vec3 local;
+    Matrix34InvTransformPoint(local, point, spline.GetWorld());
+    float distance = 0.0f;
+    const auto* def = static_cast<const ApeSplineDef*>(spline.GetDef());
+    outParam = def->m_spline.FindClosestParam(local, nullptr, &distance);
+    return distance;
+}
+
+} // namespace
+
+// @func 0x005A8F60 FindClosestSpline
+int FindClosestSpline(const ApeTArray<ApeSplineInstance*>& splines, const Vec3& point, float* outParam,
+                      float* outDistance, ApeSplineFilter filter, void* filterArg)
+{
+    int best = -1;
+    float bestDistance = FLT_MAX;
+    float bestParam = 0.0f;
+    for (uint32_t i = 0; i < splines.Count(); ++i) {
+        ApeSplineInstance* spline = splines[i];
+        if (!spline || (filter && !filter(spline, filterArg)))
+            continue;
+        float param;
+        const float distance = SplineDistance(*spline, point, param);
+        if (distance < bestDistance) {
+            best = int(i);
+            bestDistance = distance;
+            bestParam = param;
+        }
+    }
+    if (outParam)
+        *outParam = bestParam;
+    if (outDistance)
+        *outDistance = bestDistance;
+    return best;
+}
+
+// @func 0x005A90F8 CollectSplinesNear
+int CollectSplinesNear(ApeTArray<ApeSplineInstance*>& out, const Vec3& point, ApeSplineFilter filter,
+                       void* filterArg, float maxDistance)
+{
+    int added = 0;
+    ApeTListAllocator<ApeSplineInstance>::GetAllocator().ForEach([&](ApeSplineInstance* spline) {
+        if (filter && !filter(spline, filterArg))
+            return;
+        float param;
+        if (SplineDistance(*spline, point, param) < maxDistance) {
+            out.PushBack(spline);
+            ++added;
+        }
+    });
+    return added;
+}
+
 // --- chunk handlers --------------------------------------------------------------------------
 
 // Geometry instances are only registered by name in the "named" draw mode.
@@ -1038,8 +1108,7 @@ int LoadGeomInstanceChunk(iff::IffReader* reader, void* arg)
     return 1;
 }
 
-// TODO(0x005A358C LoadLightInstanceChunk): same as the other instance types
-// once the light instance construction (0x005A2BA8 family) is ported.
+// @func 0x005A358C LoadLightInstanceChunk
 int LoadLightInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeLightInstance* obj = LoadInstance<ApeLightInstance>(reader, static_cast<ApeObj*>(arg));
@@ -1047,8 +1116,7 @@ int LoadLightInstanceChunk(iff::IffReader* reader, void* arg)
     return 1;
 }
 
-// TODO(0x005A4918 LoadEmitterInstanceChunk): emitter instances also set up
-// their particle system after loading; not ported.
+// @func 0x005A4918 LoadEmitterInstanceChunk
 int LoadEmitterInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeEmitterInstance* obj = LoadInstance<ApeEmitterInstance>(reader, static_cast<ApeObj*>(arg));
@@ -1056,8 +1124,7 @@ int LoadEmitterInstanceChunk(iff::IffReader* reader, void* arg)
     return 1;
 }
 
-// TODO(0x005A600C LoadCameraInstanceChunk): not compared in detail with the
-// console version yet.
+// @func 0x005A600C LoadCameraInstanceChunk
 int LoadCameraInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeCameraInstance* obj = LoadInstance<ApeCameraInstance>(reader, static_cast<ApeObj*>(arg));

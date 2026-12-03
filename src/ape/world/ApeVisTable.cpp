@@ -331,6 +331,53 @@ void MoveLightRecord(uint16_t index, uint16_t from)
         record.owner->m_visSlot = index;
 }
 
+// @func 0x005A31C8 SyncLightRecord
+void SyncLightRecord(ApeLightInstance& light)
+{
+    ApeLightTable& table = GetLightTable();
+    if (light.m_visSlot == 0xFFFF && light.IsVisible() && table.localCount < table.globalNext) {
+        uint16_t slot;
+        if (light.m_lightType == 2)
+            slot = table.localCount++;
+        else if (light.m_lightType == 0 || light.m_lightType == 1)
+            slot = table.globalNext--;
+        else
+            slot = 0xFFFF;
+        if (slot != 0xFFFF) {
+            light.m_visSlot = slot;
+            ApeLightRecord& record = table.records[slot];
+            record.bounds = kWorldEmptySphere;
+            record.lightGroupMask = 0;
+            record.owner = &light;
+        }
+    }
+    if (light.m_visSlot == 0xFFFF)
+        return;
+
+    ApeLightRecord& record = table.records[light.m_visSlot];
+    const bool visible = light.IsVisible();
+    record.bounds = light.m_worldBounds;
+    // Hidden lights reach no object.
+    record.lightGroupMask = visible ? light.m_lightGroupMask : 0;
+    record.priority = light.m_priority;
+    const bool active = visible && light.GetRefCount() > 0;
+    record.flags3E = uint8_t((record.flags3E & ~kLightRecord_Active) | (active ? kLightRecord_Active : 0));
+    record.type = uint8_t(light.m_lightType);
+    record.color[0] = light.m_color.x;
+    record.color[1] = light.m_color.y;
+    record.color[2] = light.m_color.z;
+    if (light.m_lightModel == 0) {
+        record.attenuation = {light.m_atten[0], light.m_atten[1], light.m_atten[2], light.m_intensity};
+    } else {
+        record.attenuation = {light.m_atten[1], light.m_intensity / (light.m_atten[1] - light.m_atten[0]), 0.0f,
+                              light.m_intensity};
+    }
+    if (const auto* def = static_cast<const ApeLightDef*>(light.GetDef())) {
+        record.fadeDistSq = def->m_fadeDist * def->m_fadeDist;
+        record.fadeScale = 1.0f / ((def->m_fadeDist * 2.0f - def->m_fadeRange) * def->m_fadeRange);
+    }
+}
+
 // @func 0x005A21B4 ApeLightInstance::~ApeLightInstance
 // @func 0x005A22AC ApeLightInstance::~ApeLightInstance (deleting)
 ApeLightInstance::~ApeLightInstance()

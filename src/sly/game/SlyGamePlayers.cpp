@@ -64,7 +64,7 @@ constexpr uint32_t kTypeBit_Controllable = 3;
 uint32_t CharacterPackGroup(entity::EntityDef* def, uint32_t index)
 {
     auto* character = static_cast<entity::CharacterDef*>(def);
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(character->LinkedDef(index)));
+    return character->LinkedName(index);
 }
 
 // World transform of the goal's checkpoint point for `index`, if the goal
@@ -383,7 +383,7 @@ void SlyGame::SwitchPlayerCharacter(GamePlayer& player, uint32_t defName, const 
             auto* newCharacterDef = static_cast<entity::CharacterDef*>(newDef);
             for (uint32_t i = 0; i < 4; ++i) {
                 uint32_t group = CharacterPackGroup(oldDef, i);
-                if (group && newCharacterDef->FindLinkedDef(static_cast<entity::CharacterDef*>(oldDef)->LinkedDef(i)) == -1)
+                if (group && newCharacterDef->FindLinkedName(static_cast<entity::CharacterDef*>(oldDef)->LinkedName(i)) == -1)
                     game::CancelStreamGroup(group);
             }
             PhysicsMemoryGarbageCollect();

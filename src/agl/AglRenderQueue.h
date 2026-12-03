@@ -44,6 +44,9 @@ void FlipFrameScratch();
 // already there).
 const void* KeepForFrame(const void* data, size_t size);
 
+// Skinned draws: moves the draw to the skeleton's root bone and stores the
+// bone palette (frame scratch, root relative) in the draw request.
+void SetDrawBonePalette(AglDrawParams& params, const ape::Matrix34* bones, uint32_t count);
 // A new render item for one mesh part drawn with `material` (frame scratch).
 AglRenderItem* BuildRenderItem(AglSubMesh* mesh, AglMaterial* material, const AglDrawParams& params);
 // Builds the light set of a draw (frame scratch) from its selected lights,

@@ -78,6 +78,11 @@ ape::Vec3 BodyAngularVelocity(const PhysicsBody* body)
     physics::Body* b = AsBody(body);
     return b ? b->AngularVelocity() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
 }
+float BodyWorldGravity(const PhysicsBody* body)
+{
+    physics::Body* b = AsBody(body);
+    return (b && b->GetWorld()) ? b->GetWorld()->Gravity() : 0.0f;
+}
 float BodyMass(const PhysicsBody* body)
 {
     physics::Body* b = AsBody(body);

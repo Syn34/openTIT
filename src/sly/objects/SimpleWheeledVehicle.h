@@ -37,9 +37,9 @@ struct SimpleWheeledVehicleSettings {
     ape::Vec3 colSize{};                // 0x320 "ColSize": box size of the body
     float field_330 = 0.2f;             // 0x330 attribute 0x08DE1355
     float field_334 = 0.1f;             // 0x334 attribute 0xFA3B9D65
-    float wheelValues[4] = {};          // 0x338 attributes 0x3FE174A3, 0xBCA380E0, 0xF8352638, 0x0EC601EB
-    uint32_t wheelNames[4] = {};        // 0x348 attributes 0x507A8FF1, 0xBF2DCF52, 0x1184692A, 0x1F5F1D39
-    uint32_t wheelNames2[4] = {};       // 0x358 attributes 0x4ACDEE8F, 0x0F464474, 0x2A1BBECC, 0x19B27BD7
+    float wheelValues[4] = {0.1f, 0.1f, 0.1f, 0.1f};   // 0x338 attributes 0x3FE174A3, 0xBCA380E0, 0xF8352638, 0x0EC601EB
+    uint32_t wheelNames[4] = {0xCA2D9292u, 0xCA2D9298u, 0x5410B5F5u, 0x5410B5FBu};   // 0x348 attributes 0x507A8FF1, 0xBF2DCF52, 0x1184692A, 0x1F5F1D39
+    uint32_t wheelNames2[4] = {0x5E850934u, 0x5E85093Au, 0xED7EE313u, 0xED7EE319u};   // 0x358 attributes 0x4ACDEE8F, 0x0F464474, 0x2A1BBECC, 0x19B27BD7
     uint32_t turboScript = 0;           // 0x368 "TurboScript"
     uint32_t hornScript = 0;            // 0x36C "HornScript"
     uint32_t gunScript = 0;             // 0x370 attribute 0xAEFB8B49 (states "On"/"End")
@@ -51,9 +51,9 @@ struct SimpleWheeledVehicleSettings {
     float field_388 = 0.5f;             // 0x388 attribute 0xB2858F69
     float turboMaxAcceleration = 20.0f; // 0x38C "TurboMaxAcceleration"
     bool turboEnabled = false;          // 0x390 "TurboEnabled"
-    float handling[10] = {};            // 0x394 attributes 0xF477B0AC .. 0xE0C6D2DD
+    float handling[10] = {5.0f, 0.3f, 15.0f, 25.0f, 12.0f, 9.0f, 2.0f, 60.0f, 40.0f, 10.0f};   // 0x394 attributes 0xF477B0AC .. 0xE0C6D2DD
     float turboPowerThreshold = 0.0f;   // 0x3BC "TurboPowerThreshold"
-    float field_3C0[5] = {};            // 0x3C0 attributes 0x834837A3 .. 0x0FCF303D
+    float field_3C0[5] = {15.0f, 50.0f, 45.0f, 240.0f, 720.0f};   // 0x3C0 attributes 0x834837A3 .. 0x0FCF303D
     float field_3D4[3] = {};            // 0x3D4 NOTE: not copied by the constructor
     ape::Vec3 field_3E0{};              // 0x3E0 attribute 0x118A5989
     float probeMinSpeed = -1.0f;        // 0x3F0 attribute 0xF62C2C29: probe ahead above this speed
@@ -66,9 +66,29 @@ struct SimpleWheeledVehicleSettings {
     bool autoCollect = true;            // 0x40C "AutoCollect"
 };
 
+// Description of the simple wheeled vehicle definitions (0x410 bytes on the
+// console; the defaults are set by the factory 0x00245A30, which also adds
+// the registry bit 0x2000). NOTE: its parser (0x00244CF8) and the factory
+// are not ported yet.
+struct SimpleWheeledVehicleDefDesc : VehicleDefDesc {
+    static constexpr uint32_t kTypeBit = 0x2000;
+    SimpleWheeledVehicleDefDesc(const entity::EntityDefDesc& loader, const char* geomName, const char* templateName,
+                                const VehicleCameraBlock& cameraDefaults)
+        : VehicleDefDesc(loader, geomName, templateName, cameraDefaults)
+    {
+        registryFlags |= kTypeBit;
+    }
+
+    char bodyName[0x20] = {};               // 0x2A9 "colDefName"
+    SimpleWheeledVehicleSettings settings;  // 0x2D0
+};
+
 // Definition (vtable 0x00B1BC00).
 class SimpleWheeledVehicleDef : public VehicleDef {
 public:
+    // Copies the description; the template body is cloned on the first
+    // spawn (0x00244980).
+    explicit SimpleWheeledVehicleDef(const SimpleWheeledVehicleDefDesc& desc);
     ~SimpleWheeledVehicleDef() override;
     entity::Entity* Spawn(entity::EntityPlacement* placement) override;   // slot 7
 

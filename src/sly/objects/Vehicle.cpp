@@ -10,8 +10,14 @@
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehicleTuning.h"
 
+#include "ape/core/ApeString.h"
+#include "ape/xml/ApeXml.h"
+#include "sly/tuning/CameraTuning.h"
+
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace sly {
 namespace objects {
@@ -64,6 +70,371 @@ VehicleDef::~VehicleDef()
 const char* VehicleDef::GetDisplayName() const
 {
     return (displayName && *displayName) ? displayName : name;
+}
+
+// ===========================================================================
+// Vehicle definition description
+
+namespace {
+
+// Elements and attributes of the vehicle definitions.
+constexpr uint32_t kElem_Camera = 0x760CB725u;          // "Camera"
+constexpr uint32_t kElem_Damage = 0x77C17F6Fu;          // "Damage"
+constexpr uint32_t kElem_HeadingInterp = 0xF44CC376u;   // "HeadingInterp"
+constexpr uint32_t kElem_HeadingReturn = 0x0329C992u;   // "HeadingReturn"
+constexpr uint32_t kAttr_DeathAnim = 0x63C00A65u;       // "DeathAnim"
+constexpr uint32_t kAttr_InvulnerableTime = 0x4AC3BE7Au;
+constexpr uint32_t kAttr_Flag298 = 0xBA6158CDu;         // NOTE: name unknown
+constexpr uint32_t kAttr_Team = 0x00273A5Du;            // "Team"
+constexpr uint32_t kAttr_ClassBit5 = 0x4F07753Bu;       // NOTE: name unknown
+constexpr uint32_t kAttr_OffsetPos = 0x313AB0C1u;       // "OffsetPos"
+constexpr uint32_t kAttr_Behavior = 0x88B4A252u;        // "behavior"
+constexpr uint32_t kAttr_FOV = 0x000110ADu;             // "FOV"
+
+// "Team" values, by team number (0x00AD3C58).
+constexpr uint32_t kTeamNames[4] = {0xD9D3D8ABu /* Friendly */, 0x6C486CDAu /* Hostile */,
+                                    0x98B9A9A7u /* Neutral */, 0x001F336Du /* Boss */};
+// "behavior" values, by VehicleCameraBlock::Behavior (0x00F64A38).
+constexpr uint32_t kBehaviorNames[4] = {0x8999B0E7u /* Normal */, 0x86DF6221u /* default */,
+                                        0x04157519u /* Havok */, 0x047FCB98u /* Ortho */};
+
+constexpr float kZeroVec[3] = {0.0f, 0.0f, 0.0f};
+
+void ReadFloat(ape::xml::XmlElement* elem, uint32_t attr, float& value)
+{
+    elem->GetFloat(attr, &value, value);
+}
+
+void ReadVec3(ape::xml::XmlElement* elem, uint32_t attr, ape::Vec3& value)
+{
+    float v[3] = {value.x, value.y, value.z};
+    elem->GetVec3(attr, v, v);
+    value = {v[0], v[1], v[2], value.pad};
+}
+
+ape::Vec3 TuningVec(const ape::TuningVec3& var)
+{
+    const float* v = var.Get();
+    return {v[0], v[1], v[2], 0.0f};
+}
+
+char* CopyDisplayName(const char* text, uint32_t size)
+{
+    if (!size || !text)
+        return nullptr;
+    char* copy = static_cast<char*>(std::malloc(size));
+    ape::StrNCopy(copy, text, size);
+    return copy;
+}
+
+} // namespace
+
+// @func 0x002266C0 VehicleCameraBlock::VehicleCameraBlock
+VehicleCameraBlock::VehicleCameraBlock()
+{
+    ortho.offset = {0.0f, 2.0f, 0.0f, 0.0f};
+    ortho.up = {0.0f, 0.0f, 1.0f, 0.0f};
+    ortho.fov = -1.0f;
+
+    chase.fov = g_cameraVehicleFOV;
+    chase.localLookAtOffset = TuningVec(g_cameraVehicleLocalLookAtOffset);
+    chase.horzInputRotScalar = g_cameraVehicleHorzInputRotScalar;
+    chase.horzInputRotInterp = g_cameraVehicleHorzInputRotInterp;
+    chase.lookAtXZInterp = g_cameraVehicleLookAtXZInterp;
+    chase.lookAtYUpInterp = g_cameraVehicleLookAtYUpInterp;
+    chase.lookAtYDownInterp = g_cameraVehicleLookAtYDownInterp;
+    chase.gimbalRadius = g_cameraVehicleGimbalRadius;
+    chase.vertGimbalMin = g_cameraVehicleVertGimbalMin;
+    chase.vertGimbalMax = g_cameraVehicleVertGimbalMax;
+    chase.vertGimbalRestShift = g_cameraVehicleVertGimbalRestShift;
+    chase.gimbalOffset = TuningVec(g_cameraVehicleGimbalOffset);
+    chase.vertInputRotScalar = g_cameraVehicleVertInputRotScalar;
+    chase.vertInputRotAccelInterp = g_cameraVehicleVertInputRotAccelInterp;
+    chase.vertInputRotVelInterp = g_cameraVehicleVertInputRotVelInterp;
+    chase.gimbalReturnInterp = g_cameraVehicleGimbalReturnInterp;
+    chase.colRadius = g_cameraVehicleColRadius;
+    chase.colFractHS = g_cameraVehicleColFractHS;
+    chase.colInterp = g_cameraVehicleColInterp;
+    chase.colConeMin = g_cameraVehicleColConeMin;
+    chase.colMomentMax = g_cameraVehicleColMomentMax;
+    chase.colRetract = g_cameraVehicleColRetract;
+    chase.headingReturnMinTimeDefault = g_cameraVehicleHeadingReturnMinTimeDefault;
+    chase.headingReturnMinTimeFwd = g_cameraVehicleHeadingReturnMinTimeFwd;
+    chase.headingReturnMinTimeReverse = g_cameraVehicleHeadingReturnMinTimeReverse;
+    chase.headingReturnLowMaxRotSpeed = g_cameraVehicleHeadingReturnLowMaxRotSpeed;
+    chase.headingReturnHighMaxRotSpeed = g_cameraVehicleHeadingReturnHighMaxRotSpeed;
+    chase.headingReturnLowAngle = g_cameraVehicleHeadingReturnLowAngle;
+    chase.headingReturnHighAngle = g_cameraVehicleHeadingReturnHighAngle;
+    chase.headingReturnFullSpeedElapsedTime = g_cameraVehicleHeadingReturnFullSpeedElapsedTime;
+
+    follow.LoadDefaults();
+
+    havok[1].field_24 = 50.0f;
+    havok[1].field_2C = 4.5f;
+}
+
+// @func 0x0075C364 VehicleDefDesc::VehicleDefDesc
+VehicleDefDesc::VehicleDefDesc(const entity::EntityDefDesc& loader, const char* geom, const char* tmpl,
+                               const VehicleCameraBlock& cameraDefaults)
+    : ScriptedEntityDefDesc(entity::kDefClass_Scripted, loader), camera(cameraDefaults)
+{
+    geomName = geom;
+    templateName = tmpl;
+    damageFlags = 0x8200;
+    for (int i = 0; i < 5; ++i)
+        stageHealth[i] = float(((damageFlags >> 4) & 0xF) - i);
+    registryFlags |= VehicleDef::kTypeBit;
+}
+
+VehicleDefDesc::~VehicleDefDesc()
+{
+    std::free(displayName);
+}
+
+void VehicleDefDesc::SetDisplayName(const char* text)
+{
+    std::free(displayName);
+    displayName = nullptr;
+    displayNameSize = uint32_t(std::strlen(text) + 1);
+    displayName = CopyDisplayName(text, displayNameSize);
+}
+
+void VehicleDefDesc::InheritFrom(const VehicleDef& parent)
+{
+    std::memcpy(targetingFlags, parent.targetingFlags, sizeof(targetingFlags));
+    damage.collisionScale = parent.collisionScale;
+    damage.collisionMax = parent.collisionMax;
+    damage.collisionThreshold = parent.collisionThreshold;
+    damage.impactScale = parent.impactScale;
+    damage.blastScale = parent.blastScale;
+    damage.meleeScale = parent.meleeScale;
+    damage.projectileScale = parent.projectileScale;
+    damage.meleeScaleSpecial = parent.meleeScaleSpecial;
+    camera = parent.camera;
+    aimOffset = parent.aimOffset;
+    destroyAnim = parent.destroyAnim;
+    hitInvulnerableTime = parent.hitInvulnerableTime;
+    flag298 = parent.flag2D8;
+    std::free(displayName);
+    displayNameSize = parent.displayNameSize;
+    displayName = CopyDisplayName(parent.displayName, displayNameSize);
+    team = parent.team;
+    classBit5 = (parent.defFlags & 0x80000000u) != 0;
+}
+
+// @func 0x00226FA8 VehicleDefDesc::Parse
+void VehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                           const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    (void)root;   // only quoted by the warnings (stripped)
+    ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
+
+    // What the element leaves out: a vehicle parent's values, else the
+    // tuning defaults. A parent of another class only earns a warning.
+    VehicleDefDesc defaults(loader, "", "", VehicleCameraBlock());
+    if (parent && (parent->registryFlags & VehicleDef::kTypeBit))
+        defaults.InheritFrom(static_cast<const VehicleDef&>(*parent));
+
+    if (!geomName || !*geomName)
+        geomName = defaults.geomName;
+    if (!templateName || !*templateName)
+        templateName = defaults.templateName;
+
+    std::memcpy(targetingFlags, defaults.targetingFlags, sizeof(targetingFlags));
+    if (const char* text = elem->GetString("targetingFlags")) {
+        int values[6];
+        if (std::sscanf(text, "%d,%d,%d,%d,%d,%d", &values[0], &values[1], &values[2], &values[3], &values[4],
+                        &values[5]) == 6) {
+            for (int i = 0; i < 6; ++i)
+                targetingFlags[i] = uint8_t(values[i]);
+        }
+        // else: warning (stripped)
+    }
+
+    elem->GetHash(kAttr_DeathAnim, &destroyAnim, defaults.destroyAnim);
+    elem->GetFloat(kAttr_InvulnerableTime, &hitInvulnerableTime, defaults.hitInvulnerableTime);
+    elem->GetBool(kAttr_Flag298, &flag298, defaults.flag298);
+
+    if (const char* text = elem->GetString("playerName")) {
+        SetDisplayName(text);
+    } else {
+        std::free(displayName);
+        displayName = nullptr;
+        if (defaults.displayNameSize && defaults.displayName) {
+            displayNameSize = defaults.displayNameSize;
+            displayName = CopyDisplayName(defaults.displayName, displayNameSize);
+        }
+    }
+
+    uint32_t teamName = 0;
+    if (elem->GetHash(kAttr_Team, &teamName, 0) == ape::xml::kQuery_Ok) {
+        for (uint32_t i = 0; i < 4; ++i) {
+            if (kTeamNames[i] == teamName) {
+                team = i;
+                break;
+            }
+        }
+        // An unknown team earns a warning (stripped).
+    }
+    elem->GetBool(kAttr_ClassBit5, &classBit5, defaults.classBit5);
+
+    damage = defaults.damage;
+    camera = defaults.camera;
+    aimOffset = defaults.aimOffset;
+
+    for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        const uint32_t name = child->IsValid() ? child->GetNameHash() : 0;
+        if (name == kElem_Camera) {
+            ParseCamera(child);
+        } else if (name == kElem_Damage) {
+            ReadFloat(child, 0x9AB17C61u, damage.collisionScale);
+            ReadFloat(child, 0x4AD59CEFu, damage.collisionMax);
+            ReadFloat(child, 0x9FF13A0Au, damage.collisionThreshold);
+            ReadFloat(child, 0x824F3B6Fu, damage.impactScale);
+            ReadFloat(child, 0xAD6099F3u, damage.blastScale);
+            ReadFloat(child, 0x825857B0u, damage.meleeScale);
+            ReadFloat(child, 0x86D97BF8u, damage.projectileScale);
+            ReadFloat(child, 0x0E2D1692u, damage.meleeScaleSpecial);
+        }
+    }
+    flags[0] = true;
+}
+
+// The <Camera> element: the aim point, the behavior and that behavior's
+// settings (part of 0x00226FA8).
+void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
+{
+    ReadVec3(elem, kAttr_OffsetPos, aimOffset);
+    uint32_t behaviorName = 0;
+    if (elem->GetHash(kAttr_Behavior, &behaviorName, 0) == ape::xml::kQuery_Ok) {
+        for (int32_t i = 0; i < 4; ++i) {
+            if (kBehaviorNames[i] == behaviorName)
+                camera.behavior = i;
+        }
+    }
+
+    switch (camera.behavior) {
+    case VehicleCameraBlock::kNormal: {
+        VehicleChaseCameraDesc& c = camera.chase;
+        ReadFloat(elem, kAttr_FOV, c.fov);
+        ReadVec3(elem, 0x8F9D2CF0u, c.localLookAtOffset);         // "LocalLookAtOffset"
+        ReadFloat(elem, 0x926B1348u, c.horzInputRotScalar);
+        ReadFloat(elem, 0x81FE2A70u, c.horzInputRotInterp);
+        ReadFloat(elem, 0x238FD5A8u, c.lookAtXZInterp);
+        ReadFloat(elem, 0x44BEE5F6u, c.lookAtYUpInterp);
+        ReadFloat(elem, 0xDF8310FDu, c.lookAtYDownInterp);
+        ReadFloat(elem, 0xEF5ED774u, c.gimbalRadius);
+        ReadFloat(elem, 0x2808107Fu, c.vertGimbalMin);
+        ReadFloat(elem, 0x28080F91u, c.vertGimbalMax);
+        ReadFloat(elem, 0x864E9D9Bu, c.vertGimbalRestShift);
+        ReadVec3(elem, 0xEA87CF75u, c.gimbalOffset);              // "GimbalOffset"
+        ReadFloat(elem, 0x109E476Au, c.vertInputRotScalar);
+        ReadFloat(elem, 0x935F311Eu, c.vertInputRotAccelInterp);
+        ReadFloat(elem, 0xB1275893u, c.vertInputRotVelInterp);
+        ReadFloat(elem, 0x9134FDA6u, c.gimbalReturnInterp);
+        ReadFloat(elem, 0x2060DDF2u, c.colRadius);
+        ReadFloat(elem, 0x8DC57651u, c.colFractHS);
+        ReadFloat(elem, 0x11C3A874u, c.colInterp);
+        ReadFloat(elem, 0xEAAC3ACFu, c.colConeMin);
+        ReadFloat(elem, 0x8661F9E4u, c.colMomentMax);
+        ReadFloat(elem, 0xF3738581u, c.colRetract);
+        for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
+            if (!child->IsValid() || child->GetNameHash() != kElem_HeadingReturn)
+                continue;
+            ReadFloat(child, 0xEE54A942u, c.headingReturnMinTimeDefault);
+            ReadFloat(child, 0x44B11134u, c.headingReturnMinTimeFwd);
+            ReadFloat(child, 0xD3CF25E3u, c.headingReturnMinTimeReverse);
+            ReadFloat(child, 0x39D67A60u, c.headingReturnLowMaxRotSpeed);
+            ReadFloat(child, 0xF2721B32u, c.headingReturnHighMaxRotSpeed);
+            ReadFloat(child, 0xC213B9FFu, c.headingReturnLowAngle);
+            ReadFloat(child, 0x7CE4E051u, c.headingReturnHighAngle);
+            ReadFloat(child, 0xBD2D6031u, c.headingReturnFullSpeedElapsedTime);
+        }
+        break;
+    }
+    case VehicleCameraBlock::kDefault: {
+        camera::CameraSettings& c = camera.follow;
+        ReadFloat(elem, 0x98596F83u, c.interp);                   // "CamInterp"
+        ReadFloat(elem, kAttr_FOV, c.fov);
+        ReadVec3(elem, 0xFD50EAC3u, c.posAdjust);                 // "PosAdjust"
+        ReadFloat(elem, 0xC1AF1C10u, c.posAdjustTime);
+        ReadFloat(elem, 0xEF5ED774u, c.gimbalRadius);
+        ReadFloat(elem, 0x7D74DC12u, c.angleHome);
+        ReadFloat(elem, 0xFBCA089Fu, c.angleMin);
+        ReadFloat(elem, 0xFBCA07B1u, c.angleMax);
+        ReadFloat(elem, 0xB3E244E4u, c.lookAheadXZ);
+        ReadFloat(elem, 0x47DE0237u, c.lookAheadY);
+        ReadFloat(elem, 0x057EB549u, c.targetYMinSoft);
+        ReadFloat(elem, 0x057E9877u, c.targetYMaxSoft);
+        ReadFloat(elem, 0x926B1348u, c.horzInputRotScalar);
+        ReadFloat(elem, 0x238FD5A8u, c.lookAtXZInterp);
+        ReadFloat(elem, 0x44BEE5F6u, c.lookAtYUpInterp);
+        ReadFloat(elem, 0xDF8310FDu, c.lookAtYDownInterp);
+        ReadFloat(elem, 0x109E476Au, c.vertInputRotScalar);
+        ReadFloat(elem, 0xB1275893u, c.vertInputRotVelInterp);
+        ReadFloat(elem, 0x2060DDF2u, c.colRadius);
+        elem->GetInt(0x6EAA19FEu, &c.lookAheadVelMode, c.lookAheadVelMode);   // "LookAheadVelMode"
+        for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
+            if (!child->IsValid() || child->GetNameHash() != kElem_HeadingInterp)
+                continue;
+            ReadFloat(child, 0x5D292C24u, c.headingMaxRate);        // "MaxRate"
+            ReadFloat(child, 0x670E4A47u, c.headingLowSpeedInterp);
+            ReadFloat(child, 0x1FA9EB19u, c.headingHighSpeedInterp);
+            ReadFloat(child, 0xC3124173u, c.headingLowSpeed);
+            ReadFloat(child, 0x7DE367C5u, c.headingHighSpeed);
+        }
+        break;
+    }
+    case VehicleCameraBlock::kHavok: {
+        constexpr uint32_t kGroupAttrs[2][6] = {
+            {0xA117656Fu, 0xF70DCF7Du, 0x9F357DFAu, 0xA81FA1A8u, 0xEC94C55Fu, 0x10F07034u},
+            {0x8357A0C1u, 0x07C4FAEBu, 0x3E8921E8u, 0xC11A0216u, 0xFD4BF0CDu, 0x21A79BA2u},
+        };
+        for (int g = 0; g < 2; ++g) {
+            VehicleHavokCameraGroup& group = camera.havok[g];
+            ReadVec3(elem, kGroupAttrs[g][0], group.field_00);
+            ReadVec3(elem, kGroupAttrs[g][1], group.field_10);
+            ReadFloat(elem, kGroupAttrs[g][2], group.field_20);
+            ReadFloat(elem, kGroupAttrs[g][3], group.field_24);
+            ReadFloat(elem, kGroupAttrs[g][4], group.field_28);
+            ReadFloat(elem, kGroupAttrs[g][5], group.field_2C);
+        }
+        break;
+    }
+    case VehicleCameraBlock::kOrtho:
+        ReadVec3(elem, 0x8ACA5893u, camera.ortho.offset);         // "Offset"
+        ReadVec3(elem, 0xA93285B8u, camera.ortho.up);
+        ReadFloat(elem, kAttr_FOV, camera.ortho.fov);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x00226A28 VehicleDef::VehicleDef
+VehicleDef::VehicleDef(const VehicleDefDesc& desc)
+    : ScriptedEntityDef(desc)
+{
+    collisionScale = desc.damage.collisionScale;
+    collisionMax = desc.damage.collisionMax;
+    collisionThreshold = desc.damage.collisionThreshold;
+    impactScale = desc.damage.impactScale;
+    blastScale = desc.damage.blastScale;
+    meleeScale = desc.damage.meleeScale;
+    projectileScale = desc.damage.projectileScale;
+    meleeScaleSpecial = desc.damage.meleeScaleSpecial;
+    camera = desc.camera;
+    aimOffset = desc.aimOffset;
+    destroyAnim = desc.destroyAnim;
+    hitInvulnerableTime = desc.hitInvulnerableTime;
+    flag2D8 = desc.flag298;
+    displayName = nullptr;
+    displayNameSize = desc.displayNameSize;
+    team = desc.team;
+    defFlags = (defFlags & 0x7FFFFFFFu) | (desc.classBit5 ? 0x80000000u : 0u);
+    std::memcpy(targetingFlags, desc.targetingFlags, sizeof(targetingFlags));
+    if (displayNameSize)
+        displayName = CopyDisplayName(desc.displayName, displayNameSize);
 }
 
 // ===========================================================================

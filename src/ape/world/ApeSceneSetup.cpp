@@ -1,10 +1,14 @@
 // openTIT - Scene set-up passes (see ApeSceneSetup.h).
 #include "ape/world/ApeSceneSetup.h"
 
+#include "agl/AglRenderTarget.h"
+#include "agl/AglResources.h"
+#include "agl/AglParticleEmitter.h"
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/sys/ApeFrameClock.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
@@ -12,6 +16,7 @@
 #include "ape/world/ApeWorldMath.h"
 
 #include <cfloat>
+#include <cmath>
 
 namespace ape::world {
 
@@ -336,14 +341,34 @@ void DestroyProcAnimManager()
 {
 }
 
-// TODO(0x00583518 UpdateLightLinks) per-frame light link refresh.
-void UpdateLightLinks()
+// Scene load preparation of a loaded hierarchy (siblings and children
+// included): emitters drawing world space particles get a definition of
+// their own, and camera-facing children cancel their parent's rotation so
+// they stay aligned with the world.
+// @func 0x0058E680 PrepareSceneHierarchy
+void PrepareSceneHierarchy(ApeScene* scene, ApeObj* obj)
 {
-}
+    if (obj->GetType() == kObjType_EmitterInstance) {
+        auto* def = static_cast<ApeEmitterDef*>(obj->GetDef());
+        if (def->m_particleDef->flags2A & agl::kEmitFlag_WorldSpace) {
+            ApeEmitterDef* copy = def->Clone(false);
+            obj->SetDef(copy);
+            copy->Release();
+        }
+    }
+    if (ApeObj* sibling = obj->GetNextSibling())
+        PrepareSceneHierarchy(scene, sibling);
+    if (ApeObj* child = obj->GetFirstChild())
+        PrepareSceneHierarchy(scene, child);
 
-// TODO(0x005832FC UpdateObjectLightLink)
-void UpdateObjectLightLink(ApeObj* /*obj*/)
-{
+    const ApeObj* parent = obj->GetParent();
+    if (!(obj->m_flags & kObjFlag_C0) || !parent)
+        return;
+    const Matrix34& p = parent->GetWorld();
+    obj->m_local.xAxis = {p.xAxis.x, p.yAxis.x, p.zAxis.x, 0.0f};
+    obj->m_local.yAxis = {p.xAxis.y, p.yAxis.y, p.zAxis.y, 0.0f};
+    obj->m_local.zAxis = {p.xAxis.z, p.yAxis.z, p.zAxis.z, 0.0f};
+    obj->MarkDirty();
 }
 
 // TODO(0x0058EA70 SetupSceneRenderNodes) render node / name map set-up of
@@ -358,15 +383,95 @@ void BuildInstanceBatches()
 {
 }
 
-// TODO(0x005908A0 SetupSceneViews)
+// @func 0x005908A0 SetupSceneViews
 void SetupSceneViews()
 {
+    // Scales the geometry definitions' near fade ranges and LOD distances
+    // by the current view's factors (render target +0x48 and +0x44; the LOD
+    // distances also stop at the far plane), except for definitions used by
+    // instances of draw bucket 1 (at most 32 are remembered). Then every
+    // geometry instance takes its draw distance from its definition.
+    const agl::AglRenderTarget* view = agl::GetCurrentView();
+    constexpr size_t kMaxExcluded = 32;
+    const ApeDef* excluded[kMaxExcluded];
+    size_t excludedCount = 0;
+    ForEachInstance<ApeGeomInstance>([&](ApeGeomInstance* obj) {
+        if (obj->m_lodField == 1 && excludedCount < kMaxExcluded)
+            excluded[excludedCount++] = obj->GetDef();
+    });
+
+    const float zFar = view->zFar;
+    ApeTListAllocator<ApeGeomDef>::GetAllocator().ForEach([&](ApeGeomDef* def) {
+        for (size_t i = 0; i < excludedCount; ++i) {
+            if (excluded[i] == def)
+                return;
+        }
+        const float fade = def->m_nearZFadeRange * view->field_48;
+        def->m_nearZFadeRange = std::fmin(fade, 100.0f) > 1e-5f ? std::fmin(fade, 100.0f) : 1e-5f;
+        for (uint8_t lod = 0; lod < def->m_lodCount; ++lod)
+            def->m_lods[lod].switchDist = std::fmin(def->m_lods[lod].switchDist * view->field_44, zFar);
+    });
+
+    ForEachInstance<ApeGeomInstance>([](ApeGeomInstance* obj) {
+        const auto* def = static_cast<const ApeGeomDef*>(obj->GetDef());
+        const float drawDist = def->m_lods[def->m_lodCount - 1].switchDist + def->GetSphere().w;
+        obj->m_drawDistSq = drawDist * drawDist;
+        obj->OnBoundsChanged();
+    });
 }
 
-// TODO(0x0058DBE8 FinishSceneBounds) bounds of the shadow casting render
-// nodes (0x0118E0B0).
+Aabb g_opaqueGeometryBounds;
+
+namespace {
+
+// The object is drawn in the main opaque bucket: no bucket override, and
+// every part's material picks bucket 0 (no own bucket, no blending, and
+// the object fully opaque).
+bool DrawsOpaque(const ApeRenderObj& obj)
+{
+    bool opaque = obj.m_lodField == 0;
+    const ApeDef* def = obj.GetDef();
+    if (!def)
+        return opaque;
+    const auto* mesh = reinterpret_cast<const agl::AglTopology*>(static_cast<const ApeGeomDef*>(def)->m_lods[0].mesh);
+    if (!mesh)
+        return opaque;
+    for (uint16_t i = 0; i < mesh->meshCount; ++i) {
+        const agl::AglMaterial* material = mesh->meshes[i].material;
+        if (!material)
+            continue;
+        uint8_t bucket = material->field_2D;
+        if (bucket == 0)
+            bucket = material->blendEnable ? 4 : (obj.m_byteA8 != 0xFF ? 6 : 0);
+        if (bucket != 0)
+            opaque = false;
+    }
+    return opaque;
+}
+
+} // namespace
+
+// @func 0x0058DBE8 FinishSceneBounds
 void FinishSceneBounds(ApeScene* /*scene*/)
 {
+    // Ground plan (x/z) of the visible opaque geometry of the draw table.
+    float minX = FLT_MAX, minZ = FLT_MAX;
+    float maxX = -FLT_MAX, maxZ = -FLT_MAX;
+    const ApeVisTable& table = GetVisTable();
+    for (uint16_t i = 0; i < table.geomCount; ++i) {
+        const ApeRenderObj* obj = table.records[i].owner;
+        if (!obj || !DrawsOpaque(*obj) || !obj->IsVisible())
+            continue;
+        Aabb box;
+        AabbTransform(box, obj->GetDef()->GetBounds(), obj->GetWorld());
+        minX = std::fmin(minX, box.min.x);
+        minZ = std::fmin(minZ, box.min.z);
+        maxX = std::fmax(maxX, box.max.x);
+        maxZ = std::fmax(maxZ, box.max.z);
+    }
+    // The height range is fixed.
+    g_opaqueGeometryBounds.min = {minX, -1.0f, minZ, 0.0f};
+    g_opaqueGeometryBounds.max = {maxX, 10.0f, maxZ, 0.0f};
 }
 
 // Releases the instance batches built by BuildInstanceBatches (inline part

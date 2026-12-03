@@ -692,6 +692,11 @@ public:
     float ScoreTargetPoint(const ape::Vec3& point, const ape::Vec3& direction) const;
     // Counter attack cool-down ran out and the player is close (0x00046638).
     bool CounterAttackReady(float dt);
+    // Once the current clip is done (or the idle clip plays): plays a turn
+    // clip toward the side of `facing` while it is more than
+    // Entity.Bismarque.TurnAnimMinAngle off the forward axis, else the idle
+    // clip of the state (0x000463A8).
+    void UpdateTurnClip();
 
     // Step list of the current phase for the current mode.
     const BismarqueStepList& CurrentSteps() const;

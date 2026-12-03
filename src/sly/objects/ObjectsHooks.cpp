@@ -23,6 +23,9 @@
 #include "sly/game/SoundZones.h"
 
 #include "ape/world/ApeBase.h"
+#include "ape/world/ApeEmitterCull.h"
+#include "ape/world/ApeRenderPasses.h"
+#include "sly/game/GameScripts.h"
 
 namespace sly {
 namespace objects {
@@ -328,8 +331,20 @@ void* EntityStartScript(Entity* entity, void* script)
     return nullptr;
 }
 
-// TODO(0x005A4890 emitter camera list): the emitter instance does not model it.
-void EmitterSetCameraList(ape::world::ApeObj* emitter, bool cameras) { (void)emitter; (void)cameras; }
+void EmitterSetCameraList(ape::world::ApeObj* emitter, const ape::world::ApeEmitterCullList* list)
+{
+    static_cast<ape::world::ApeEmitterInstance*>(emitter)->SetCullList(list);
+}
+
+// NOTE: the console list is an engine global next to the render passes; the
+// world module does not expose it yet, so the game keeps its own (no boxes).
+const ape::world::ApeEmitterCullList* LevelEmitterCullList()
+{
+    static ape::world::ApeEmitterCullList list;
+    return &list;
+}
+
+bool LevelHasCameraInstances() { return !ape::world::CameraInstanceList().empty(); }
 
 void ScriptInstanceSetPaused(void* instance, bool paused)
 {
@@ -337,7 +352,10 @@ void ScriptInstanceSetPaused(void* instance, bool paused)
     (void)paused;
 }
 
-Entity* ScriptGetEntityVar(void* instance, uint32_t varName) { (void)instance; (void)varName; return nullptr; }
+Entity* ScriptGetEntityVar(void* instance, uint32_t varName)
+{
+    return GetScriptEntityVar(static_cast<ape::ApeAnimScriptInstance*>(instance), varName);
+}
 void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity) { (void)instance; (void)varName; (void)entity; }
 void ScriptSetState(void* instance, uint32_t stateName) { (void)instance; (void)stateName; }
 void ScriptSetTriggerVar(void* instance, Entity* trigger) { (void)instance; (void)trigger; }

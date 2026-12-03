@@ -71,6 +71,10 @@ ape::Vec3 BodyCenterOfMass(const PhysicsBody* body);
 // Linear (+0x1B0) and angular (+0x1C0) velocity of the motion.
 ape::Vec3 BodyLinearVelocity(const PhysicsBody* body);
 ape::Vec3 BodyAngularVelocity(const PhysicsBody* body);
+// Gravity of the body's physics world along its up axis (hkpWorld::
+// m_gravity, world +0x10; the console takes the vector's length); 0 out of a
+// world.
+float BodyWorldGravity(const PhysicsBody* body);
 // Mass of the body (hkpMotion::getMass 0x00922918: 1 / inverse mass, 0 for
 // infinite mass).
 float BodyMass(const PhysicsBody* body);

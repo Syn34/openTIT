@@ -109,6 +109,9 @@ public:
     // Starts a new frame: the next vertex area, and (for a ring list) an
     // empty packet stream.
     void BeginFrame();
+    // End of the render frame: no more vertices are written until the next
+    // BeginFrame.
+    void CloseVertexArea();
     // Forgets the recorded state so the next packets are always written.
     void InvalidateCache();
     // Starts drawing 'view' (the view being rendered when null). 'flags'

@@ -55,6 +55,8 @@ DECLARE_DEF_FACTORY(CreatePushBlockTriggerDef);
 DECLARE_DEF_FACTORY(CreateFxTriggerDef);
 DECLARE_DEF_FACTORY(CreateCameraTriggerDef);
 DECLARE_DEF_FACTORY(CreateWeatherTriggerDef);
+DECLARE_DEF_FACTORY(CreateWheeledVehicleDef);   // sly/objects/WheeledVehicle.h
+DECLARE_DEF_FACTORY(CreateHoverVehicleDef);     // sly/objects/HoverVehicle.h
 #undef DECLARE_DEF_FACTORY
 } // namespace objects
 
@@ -128,7 +130,7 @@ const DefClass kDefClasses[] = {
     {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
     {0xAEF4C388u, CreateBreakableChainDef},             // "BreakableChain"
-    {0xA8F71270u, nullptr},                              // 0x0023FA28
+    {0xA8F71270u, objects::CreateHoverVehicleDef},       // "HoverVehicle"
     {0xA7CFB837u, CreateAlterEgoBentleyDef},
     {0xBC13B5BCu, CreateProjectileMineDef},
     {0xB9F78EFDu, CreateProjectileDef},
@@ -171,7 +173,7 @@ const DefClass kDefClasses[] = {
     {0x6E2FB705u, objects::CreateJobTriggerDef},
     {0x6927A078u, CreateInteractivePropBDef},
     {0x633A7385u, CreateSoundActorB17728Def},
-    {0x5EFDA0B2u, nullptr},                              // 0x0022F630
+    {0x5EFDA0B2u, objects::CreateWheeledVehicleDef},     // "WheeledVehicle"
     {0x75F206BDu, objects::CreateCameraTriggerDef},
     {0x71FE40F4u, CreateTargetableDefA},
     {0x707C673Cu, objects::CreateWeatherTriggerDef},

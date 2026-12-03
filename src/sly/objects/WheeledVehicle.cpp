@@ -9,6 +9,14 @@
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehiclePhysics.h"
 
+#include "agl/AglResources.h"
+#include "agl/AglTexture.h"
+#include "ape/core/ApeString.h"
+#include "ape/world/ApeDef.h"
+#include "ape/xml/ApeXml.h"
+
+#include <cstring>
+
 namespace sly {
 namespace objects {
 
@@ -227,7 +235,7 @@ void WheeledVehicle::SetTransform(const ape::Matrix34& m)
 // @func 0x0023C614 WheeledVehicle::GetAimPoint
 ape::Vec3 WheeledVehicle::GetAimPoint()
 {
-    const ape::Vec3& offset = wheeledDef->aimOffset;
+    const ape::Vec3& offset = wheeledDef->settings.aimOffset;
     return {transform.translation.x + offset.x, transform.translation.y + offset.y,
             transform.translation.z + offset.z, 0.0f};
 }
@@ -312,7 +320,7 @@ void WheeledVehicle::OnHitReaction()
     StopDriving();
     // The hit pushes the vehicle along the definition's direction (in the
     // vehicle's frame), scaled by its mass.
-    const ape::Vec3& push = wheeledDef->hitImpulse;
+    const ape::Vec3& push = wheeledDef->settings.hitImpulse;
     if (!IsZero(push)) {
         const ape::Matrix34& m = transform;
         const ape::Vec3 dir{m.xAxis.x * push.x + m.yAxis.x * push.y + m.zAxis.x * push.z,
@@ -350,11 +358,11 @@ void WheeledVehicle::OnContact(const void* event)
     // Hitting the static world: the impact sound and the contact effect,
     // each limited by its own interval.
     if (layer == kLayer_Static && !otherEntity) {
-        if (impactSoundTimer >= wheeledDef->impactSoundInterval && speed > wheeledDef->impactSoundSpeed) {
+        if (impactSoundTimer >= wheeledDef->settings.sounds.impactSoundInterval && speed > wheeledDef->settings.sounds.impactSoundSpeed) {
             impactSoundTimer = 0.0f;
             entity::PlayEntitySound(impactSound, nullptr, nullptr);
         }
-        if (contactEffectTimer >= wheeledDef->contactEffectInterval && speed >= wheeledDef->contactEffectSpeed) {
+        if (contactEffectTimer >= wheeledDef->settings.contactEffectInterval && speed >= wheeledDef->settings.contactEffectSpeed) {
             contactEffectPoint = AddedContactPosition(event);
             contactEffectNormal = AddedContactNormal(event);
             wheeledFlags |= kWheeled_ContactEffect;
@@ -367,12 +375,12 @@ void WheeledVehicle::OnContact(const void* event)
 
     // Driving fast, contacts with anything but the static layers can be
     // dropped so the vehicle ploughs through.
-    if (wheeledDef->limitContacts) {
-        const float dropSpeedSq = wheeledDef->contactDropSpeedSq;
+    if (wheeledDef->settings.limitContacts) {
+        const float dropSpeedSq = wheeledDef->settings.contactDropSpeedSq;
         const ape::Vec3 v = GetVelocity();
         if (dropSpeedSq >= 0.0f && v.z * v.z + v.x * v.x + v.y * v.y > dropSpeedSq &&
-            contactDropTimer >= wheeledDef->contactDropInterval &&
-            (wheeledDef->contactDropAlways || !VehicleFlagB0(vehicle)) && layer != kLayer_Static &&
+            contactDropTimer >= wheeledDef->settings.contactDropInterval &&
+            (wheeledDef->settings.contactDropAlways || !VehicleFlagB0(vehicle)) && layer != kLayer_Static &&
             layer != kLayer_3) {
             AddedContactReject(event);
             return;
@@ -490,8 +498,280 @@ void ResolveWheeledVehicleDefLinks(WheeledVehicleDefLink* link)
         link->def = vehicleDef;
         if (!vehicleDef)
             return;   // (the console warns with the name)
-        link = &vehicleDef->linkedDef;
+        link = &vehicleDef->settings.linkedDef;
     }
+}
+
+// ===========================================================================
+// Definition
+
+namespace {
+
+// Child elements of a wheeled vehicle definition.
+constexpr uint32_t kElem_Sounds = 0x92234D44u;
+constexpr uint32_t kElem_Controls = 0x0CDB36B6u;
+constexpr uint32_t kElem_Effects = 0xBD7C04E2u;
+constexpr uint32_t kElem_Chassis = 0x56D96206u;          // "Chassis"
+constexpr uint32_t kElem_Engine = 0x7A2AEE42u;
+constexpr uint32_t kElem_Transmission = 0x8396A9E4u;
+constexpr uint32_t kElem_Body = 0xC539E29Cu;             // NOTE: name unknown (chassisColDefName, hit reactions)
+constexpr uint32_t kElem_DriverInput = 0xCB932C82u;      // "driverInput"
+constexpr uint32_t kElem_Steering = 0x833E1871u;         // "Steering"
+constexpr uint32_t kElem_Brake = 0x03C8530Bu;            // "brake"
+constexpr uint32_t kElem_Aerodynamics = 0x9B104075u;     // "Aerodynamics"
+constexpr uint32_t kElem_VelocityDamper = 0x8D8E0AAAu;   // "VelocityDamper"
+constexpr uint32_t kElem_TyreMarks = 0x2F963EAEu;        // "TyreMarks"
+constexpr uint32_t kElem_Disguise = 0x3F2950FFu;         // "Disguise"
+constexpr uint32_t kElem_Collision = 0x169B5712u;        // "Collision"
+constexpr uint32_t kElem_5F0 = 0x27AFC5F7u;              // NOTE: name unknown
+constexpr uint32_t kElem_Reorient = 0x13A2F438u;         // "Reorient"
+constexpr uint32_t kElem_Combat = 0x76D1F2F4u;           // "Combat"
+constexpr uint32_t kAttr_Script = 0x9178C4CBu;           // "script"
+
+constexpr float kDegToRad = 0.0174532925f;
+constexpr float kMphToMetresPerSecond = 0.44704f;
+
+void ReadFloat(ape::xml::XmlElement* elem, uint32_t attr, float& value)
+{
+    elem->GetFloat(attr, &value, value);
+}
+
+void ReadVec3(ape::xml::XmlElement* elem, uint32_t attr, ape::Vec3& value)
+{
+    float v[3] = {value.x, value.y, value.z};
+    elem->GetVec3(attr, v, v);
+    value = {v[0], v[1], v[2], value.pad};
+}
+
+// The effects of `from` added to `to` with its hashes and value.
+void CopyEffects(WheeledVehicleEffectsDesc& to, const WheeledVehicleEffectsDesc& from)
+{
+    if (&to == &from)
+        return;
+    std::memcpy(to.hashes, from.hashes, sizeof(to.hashes));
+    to.field_2C = from.field_2C;
+    WheeledVehicleEffectsDesc::AppendEffects(to.effects, from.effects, false);
+}
+
+// The shift points of `from` with its gears appended to those of `to`.
+void CopyTransmission(WheeledVehicleTransmissionDesc& to, const WheeledVehicleTransmissionDesc& from)
+{
+    if (&to == &from)
+        return;
+    to.downshiftRPM = from.downshiftRPM;
+    to.upshiftRPM = from.upshiftRPM;
+    to.clutchDelayTime = from.clutchDelayTime;
+    to.reverseGearRatio = from.reverseGearRatio;
+    for (float ratio : from.gearRatios)
+        to.gearRatios.PushBack(ratio);
+}
+
+} // namespace
+
+// @func 0x0075CBEC WheeledVehicleDefDesc::WheeledVehicleDefDesc
+WheeledVehicleDefDesc::WheeledVehicleDefDesc(const entity::EntityDefDesc& loader, const char* geom,
+                                             const char* tmpl, const VehicleCameraBlock& cameraDefaults)
+    : VehicleDefDesc(loader, geom, tmpl, cameraDefaults)
+{
+    registryFlags |= WheeledVehicleDef::kTypeBit;
+}
+
+void WheeledVehicleDefDesc::InheritFrom(const WheeledVehicleDef& parent)
+{
+    settings = parent.settings;
+    CopyEffects(effects, parent.effects);
+    chassis.CopyFrom(parent.chassis);
+    CopyTransmission(transmission, parent.transmission);
+}
+
+// @func 0x0022DFD8 WheeledVehicleDefDesc::Parse
+void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                  const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    VehicleDefDesc::Parse(root, elem, loader, parent);
+
+    // What the element leaves out: a wheeled parent's settings, else the
+    // defaults. A parent of another class only earns a warning.
+    WheeledVehicleDefDesc defaults(loader, loader.geomName, loader.templateName, VehicleCameraBlock());
+    if (parent && (parent->registryFlags & WheeledVehicleDef::kTypeBit))
+        defaults.InheritFrom(static_cast<const WheeledVehicleDef&>(*parent));
+    settings = defaults.settings;
+    CopyEffects(effects, defaults.effects);
+    chassis.CopyFrom(defaults.chassis);
+    CopyTransmission(transmission, defaults.transmission);
+
+    WheeledVehicleSettings& s = settings;
+    for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        if (!child->IsValid())
+            continue;
+        switch (child->GetNameHash()) {
+        case kElem_Sounds:
+            s.sounds.Parse(root, child);
+            break;
+        case kElem_Controls:
+            s.controls.Parse(root, child);
+            break;
+        case kElem_Effects:
+            effects.Parse(root, child);
+            break;
+        case kElem_Chassis:
+            chassis.Parse(root, child);
+            break;
+        case kElem_Engine:
+            s.engine.Parse(root, child);
+            break;
+        case kElem_Transmission:
+            transmission.Parse(root, child);
+            break;
+        case kElem_Body:
+            if (const char* name = child->GetString("chassisColDefName"))
+                ape::StrNCopy(s.chassisColDefName, name, 0x20);
+            ReadVec3(child, 0x9D34EB3Bu, s.field_3A0);
+            child->GetHash(0x60A7CE08u, &s.field_3B0, s.field_3B0);
+            ReadFloat(child, 0x88D30792u, s.field_3B4);
+            ReadVec3(child, 0xCC0D6864u, s.aimOffset);
+            ReadVec3(child, 0x118A5989u, s.hitImpulse);
+            child->GetBool(0x87D992E4u, &s.limitContacts, s.limitContacts);
+            break;
+        case kElem_DriverInput:
+            ReadFloat(child, 0x6D8739A3u, s.slopeChangePointX);
+            ReadFloat(child, 0x72CCD0E7u, s.initialSlope);
+            ReadFloat(child, 0x4CB13E10u, s.deadzone);
+            child->GetBool(0x0BBF1633u, &s.autoReverse, s.autoReverse);
+            break;
+        case kElem_Steering:
+            ReadFloat(child, 0x8A11092Eu, s.field_4B4);
+            if (child->GetFloat(0xDA300C1Eu, &s.maxSteeringAngle, s.maxSteeringAngle) == ape::xml::kQuery_Ok)
+                s.maxSteeringAngle *= kDegToRad;
+            break;
+        case kElem_Brake:
+            ReadFloat(child, 0xB00CD06Bu, s.wheelsMinTimeToBlock);
+            break;
+        case kElem_Aerodynamics:
+            ReadFloat(child, 0x1BA1E05Eu, s.airDensity);
+            ReadFloat(child, 0x2C8D3E81u, s.frontalArea);
+            ReadFloat(child, 0x98BD8F61u, s.dragCoefficient);
+            ReadFloat(child, 0x8361512Au, s.liftCoefficient);
+            ReadVec3(child, 0x54BE2A18u, s.field_560);
+            ReadVec3(child, 0x5196205Bu, s.field_570);
+            ReadFloat(child, 0x90C9F34Eu, s.field_580);
+            if (s.field_580 > 0.0f)
+                s.field_584 = ape::FastCos(s.field_580 * kDegToRad);
+            break;
+        case kElem_VelocityDamper:
+            ReadFloat(child, 0xCB727319u, s.normalSpinDamping);
+            ReadFloat(child, 0x3FE3D40Eu, s.collisionSpinDamping);
+            ReadFloat(child, 0x945A7179u, s.collisionThreshold);
+            break;
+        case kElem_TyreMarks:
+            ReadFloat(child, 0xF69E13BFu, s.minTyremarkEnergy);
+            ReadFloat(child, 0x6CA14B51u, s.maxTyremarkEnergy);
+            child->GetInt(0x9318184Eu, &s.field_5A4, s.field_5A4);
+            ReadFloat(child, 0xE65EDF26u, s.field_5AC);
+            ReadFloat(child, 0xE8727A38u, s.field_5B0);
+            child->GetHash(0xA3E926E0u, &s.tyremarkTexture, s.tyremarkTexture);
+            break;
+        case kElem_Disguise:
+            child->GetHash(0x000107E5u, &s.linkedDef.name, s.linkedDef.name);   // "def"
+            ReadFloat(child, 0x00573D73u, s.field_5BC);
+            ReadFloat(child, 0x5EEC96C0u, s.field_5C0);
+            ReadFloat(child, 0x1D6C16D5u, s.jumpHeight);
+            child->GetBool(0x6AC01BD5u, &s.field_5C8, s.field_5C8);
+            break;
+        case kElem_Collision:
+            child->GetHash(kAttr_Script, &s.collisionScript, s.collisionScript);
+            ReadFloat(child, 0xD7D971C4u, s.contactEffectInterval);
+            ReadFloat(child, 0x5C5F952Fu, s.contactEffectSpeed);
+            ReadFloat(child, 0x2AA46FC8u, s.field_5DC);
+            ReadVec3(child, 0x25CD67C9u, s.field_5E0);
+            break;
+        case kElem_5F0:
+            child->GetHash(kAttr_Script, &s.script5F0, s.script5F0);
+            ReadFloat(child, 0xD7D971C4u, s.field_5F4);
+            break;
+        case kElem_Reorient:
+            child->GetBool(0x8DC875B2u, &s.reorient, s.reorient);
+            break;
+        case kElem_Combat:
+            ReadFloat(child, 0xDE42FB0Cu, s.contactDropInterval);
+            ReadFloat(child, 0xDE326D35u, s.contactDropSpeedSq);   // "MinSpeed"
+            if (s.contactDropSpeedSq >= 0.0f) {
+                const float speed = s.contactDropSpeedSq * kMphToMetresPerSecond;
+                s.contactDropSpeedSq = speed * speed;
+            }
+            child->GetBool(0x28CC0379u, &s.contactDropAlways, s.contactDropAlways);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// @func 0x0022D44C WheeledVehicleDef::WheeledVehicleDef
+WheeledVehicleDef::WheeledVehicleDef(const WheeledVehicleDefDesc& desc)
+    : VehicleDef(desc)
+{
+    settings = desc.settings;
+    CopyEffects(effects, desc.effects);
+    chassis.CopyFrom(desc.chassis);
+    CopyTransmission(transmission, desc.transmission);
+
+    // The geometry of each axle and wheel.
+    auto findGeom = [](uint32_t name) -> ape::world::ApeDef* {
+        return name ? *ape::world::GetDefMap(ape::world::kObjType_GeomDef).Find(name) : nullptr;
+    };
+    for (WheeledVehicleAxleDesc& axle : chassis.axles) {
+        axle.geomDef = findGeom(axle.geomName);
+        for (WheeledVehicleWheelDesc& wheel : axle.wheels) {
+            wheel.geomDef = findGeom(wheel.geomName);
+            wheel.physicsObject = nullptr;
+        }
+    }
+
+    // Tyre marks: an alpha blended, double sided sprite material of the
+    // texture (the default texture when it is missing, with a warning).
+    agl::AglTexture* texture = settings.tyremarkTexture ? agl::FindTexture(settings.tyremarkTexture) : nullptr;
+    if (!texture)
+        texture = agl::GetDefaultTexture(0);
+    tyremarkMaterial = agl::CreateSpriteMaterial(texture);
+    if (!tyremarkMaterial)
+        return;
+    tyremarkMaterial->blendEnable = true;
+    tyremarkMaterial->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
+    tyremarkMaterial->blendEquation = agl::gpu::BlendEquation::Add;
+    tyremarkMaterial->blendDst = agl::gpu::BlendFactor::OneMinusSrcAlpha;
+    tyremarkMaterial->depthTest = true;
+    tyremarkMaterial->cullFrontFace = 0;
+    tyremarkMaterial->depthFunc = agl::gpu::CompareFunc::LEqual;
+}
+
+// @func 0x0022DD9C WheeledVehicleDef::~WheeledVehicleDef
+// @func 0x0022DF78 WheeledVehicleDef::~WheeledVehicleDef (deleting)
+WheeledVehicleDef::~WheeledVehicleDef()
+{
+    BodyRemoveReference(settings.bodyTemplate);
+    settings.bodyTemplate = nullptr;
+    for (WheeledVehicleAxleDesc& axle : chassis.axles) {
+        for (WheeledVehicleWheelDesc& wheel : axle.wheels) {
+            if (wheel.physicsObject) {
+                PhysicsRemoveReference(wheel.physicsObject);
+                wheel.physicsObject = nullptr;
+            }
+        }
+    }
+    if (tyremarkMaterial) {
+        tyremarkMaterial->Release();
+        tyremarkMaterial = nullptr;
+    }
+}
+
+// @func 0x0022F630 CreateWheeledVehicleDef
+entity::EntityDef* CreateWheeledVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                           const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    WheeledVehicleDefDesc desc(loader, loader.geomName, loader.templateName, VehicleCameraBlock());
+    desc.Parse(root, elem, loader, parent);
+    return new WheeledVehicleDef(desc);
 }
 
 } // namespace objects

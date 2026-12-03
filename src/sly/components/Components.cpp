@@ -1,5 +1,7 @@
 // openTIT - Entity components built from component descriptions.
 #include "sly/components/Components.h"
+#include "sly/entity/EntityDef.h"
+#include "ape/world/ApeBase.h"
 #include "sly/entity/Awards.h"
 #include "sly/game/goals/JobManager.h"
 #include "ape/core/ApeString.h"
@@ -214,6 +216,42 @@ AnimMapComponent::AnimMapComponent(const AnimMapComponentDesc* desc)
 // @func 0x00287CB4 AnimMapComponent::~AnimMapComponent (deleting)
 AnimMapComponent::~AnimMapComponent() = default;
 
+// @func 0x00288974 AnimMapComponent::FindClip
+void* AnimMapComponent::FindClip(uint32_t name) const
+{
+    const auto* animMap = static_cast<const anim::AnimMap*>(map);
+    if (!animMap)
+        return nullptr;
+    // One clip of a motion: the first, or a random one for random motions.
+    auto pickClip = [](const anim::AnimMapMotion* motion, uint32_t count) -> void* {
+        uint32_t index = 0;
+        if (motion->find == anim::AnimMapMotion::kFind_Random && count > 1)
+            index = uint32_t(ape::RandomInt(ape::g_gameRandom, 0, int(count) - 1));
+        return motion->clips[index];
+    };
+    // The first motion of that name with clips in `set`; null when none.
+    auto findMotion = [name](const anim::AnimMapSet* set) -> const anim::AnimMapMotion* {
+        for (uint32_t i = 0; i < set->motionCount; ++i) {
+            if (set->motionNames[i] == name && (set->motions[i]->fileCount >> 4) > 0)
+                return set->motions[i];
+        }
+        return nullptr;
+    };
+    for (uint32_t i = 0; i < animMap->setCount; ++i) {
+        if (animMap->setNames[i] != animSet)
+            continue;
+        if (const anim::AnimMapMotion* motion = findMotion(animMap->sets[i])) {
+            if (void* clip = pickClip(motion, motion->fileCount >> 4))
+                return clip;
+        }
+    }
+    // Fall back to the map's first set.
+    if (animMap->setCount == 0 || animMap->setNames[0] == animSet)
+        return nullptr;
+    const anim::AnimMapMotion* motion = findMotion(animMap->sets[0]);
+    return motion ? pickClip(motion, motion->fileCount >> 4) : nullptr;
+}
+
 // ===========================================================================
 // IK
 // ===========================================================================
@@ -309,6 +347,16 @@ void IKComponent::AnimLookAtSet(anim::AnimController* controller, entity::Entity
 }
 
 // ===========================================================================
+
+// @func 0x0029394C IKComponent::CanSolve
+bool IKComponent::CanSolve() const
+{
+    const auto* controller = static_cast<const anim::AnimController*>(owner->animController);
+    if (!controller)
+        return true;
+    constexpr uint16_t kBoth = anim::AnimController::kFlag_20 | anim::AnimController::kFlag_40;
+    return (controller->flags & kBoth) == kBoth;
+}
 // RadarBlip
 // ===========================================================================
 
@@ -435,6 +483,30 @@ MoverComponent::~MoverComponent() = default;
 // ===========================================================================
 // Inventory
 // ===========================================================================
+
+// @func 0x0026621C SpawnInventoryItemEntity
+void SpawnInventoryItemEntity(InventoryEntry& entry, entity::Entity* owner, uint32_t defName)
+{
+    if (!owner || defName == 0)
+        return;
+    ape::Matrix34 identity{};
+    identity.xAxis.x = identity.yAxis.y = identity.zAxis.z = 1.0f;
+    entity::EntityPlacement placement(nullptr, nullptr, nullptr, identity, ape::world::kWorldUnitScale, true,
+                                      false, 0);
+    entry.entity = entity::SpawnEntity(defName, placement);
+    if (!entry.entity)
+        return;
+    entity::EntityChildLink link;
+    link.offset = entry.item->attachedOffset;
+    link.rotation = entry.item->attachedRot;
+    link.partName = entry.item->hash20;
+    link.flags = 0;
+    link.child = entry.entity;
+    link.parentBone = -1;
+    link.childBone = -1;
+    owner->AttachChild(link);
+    entry.entity->SetVisible(true, true, true, true);
+}
 
 // @func 0x0025E7E4 InventoryComponent::InventoryComponent
 InventoryComponent::InventoryComponent(const InventoryComponentDesc* inventoryDesc)

@@ -9,6 +9,7 @@
 #include "sly/anim/AnimLayer.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/ComponentHooks.h"
+#include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 
 #include "sly/knowledge/Knowledge.h"
@@ -729,6 +730,15 @@ uint32_t AnimComponent::SlotClipName(uint32_t anim) const
 {
     const LayerSlot* slot = FindSlot(anim);
     return slot && slot->clip ? slot->clip->nameHash : 0;
+}
+
+// @func 0x00298AC8 AnimComponent::LayerRootMotion
+void AnimComponent::LayerRootMotion(float dt, ape::Matrix34& out, uint32_t anim) const
+{
+    if (!controller)
+        return;
+    if (anim::AnimLayer* layer = controller->FindLayer(anim))
+        entity::AnimLayerRootMotion(layer, dt, out);
 }
 
 // @func 0x0029879C AnimComponent::IsDone

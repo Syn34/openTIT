@@ -17,6 +17,7 @@
 namespace ape::world {
 
 class ApeRenderObj;
+class ApeLightInstance;
 struct AglLightLink;
 struct AglMesh;
 
@@ -78,8 +79,8 @@ struct alignas(16) ApeLightRecord {
     float color[3] = {};            // 0x20
     uint32_t lightGroupMask = 0;    // 0x2C lights only reach objects sharing a bit
     ApeRenderObj* owner = nullptr;  // 0x30
-    uint32_t field_34 = 0;
-    uint32_t field_38 = 0;
+    float fadeDistSq = 0.0f;        // 0x34 definition's fade distance squared
+    float fadeScale = 0.0f;         // 0x38 1 / ((2 * fadeDist - fadeRange) * fadeRange)
     uint8_t priority = 0;           // 0x3C higher wins when an object has too many lights
     uint8_t type = 0;               // 0x3D light type (2: point light)
     // 0x3E: bit 7 (kLightRecord_Active) travels with the record and puts
@@ -111,6 +112,10 @@ struct ApeLightTable {
 ApeLightTable& GetLightTable();
 // Replaces light record 'index' with record 'from' (or clears it).
 void MoveLightRecord(uint16_t index, uint16_t from);
+// Gives a visible light a record (local lights from the front, the others
+// from the back, while there is room) and copies the light's bounds,
+// group mask, priority, type, colour, attenuation and fade into it.
+void SyncLightRecord(ApeLightInstance& light);
 
 // Frame stamps of the last change to the global (ambient/directional) and
 // the local lights (0x010C5A84 and 0x010C5A88), set from the current stamp

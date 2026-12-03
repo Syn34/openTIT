@@ -54,6 +54,61 @@ void ApeTagData::Release()
     }
 }
 
+namespace {
+
+// Bytes (and alignment) of a value of each tag type (0x00F88714).
+uint32_t TagValueSize(uint32_t type)
+{
+    static const uint8_t kSizes[4] = {4, 4, 4, 0};
+    return type < 4 ? kSizes[type] : 0;
+}
+
+uint32_t AlignUp(uint32_t value, uint32_t alignment)
+{
+    return alignment ? (value + alignment - 1) & ~(alignment - 1) : value;
+}
+
+} // namespace
+
+// @func 0x00557CFC CreateTagData
+ApeTagData* CreateTagData(uint32_t field04, uint32_t id, uint32_t count, const ApeTagParam* params)
+{
+    auto* table = new ApeTagData();
+    table->field_04 = field04;
+    table->id = id;
+    table->count = uint16_t(count);
+
+    // Value offsets, each value aligned to its size.
+    std::vector<uint16_t> offsets(count);
+    uint32_t valuesSize = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t size = TagValueSize(params[i].type);
+        valuesSize = AlignUp(valuesSize, size);
+        offsets[i] = uint16_t(valuesSize);
+        valuesSize += size;
+    }
+    // Packed layout: keys, value offsets, values (each part 4-byte aligned).
+    const uint32_t offsetsAt = AlignUp(count * 4, 4);
+    const uint32_t valuesAt = offsetsAt + AlignUp(count * 2, 4);
+    table->size = valuesAt + (AlignUp(valuesSize, 4) & 0xFFFF);
+    if (table->size == 0)
+        return table;
+
+    table->data = static_cast<uint8_t*>(SysAlloc(16, table->size, 0, 0));
+    auto* keys = reinterpret_cast<uint32_t*>(table->data);
+    auto* valueOffsets = reinterpret_cast<uint16_t*>(table->data + offsetsAt);
+    uint8_t* values = table->data + valuesAt;
+    for (uint32_t i = 0; i < count; ++i) {
+        keys[i] = params[i].key;
+        valueOffsets[i] = offsets[i];
+        std::memcpy(values + offsets[i], &params[i].value, TagValueSize(params[i].type));
+    }
+    table->keys = keys;
+    table->valueOffsets = valueOffsets;
+    table->values = values;
+    return table;
+}
+
 void AssignTagData(ApeTagData*& slot, ApeTagData* value)
 {
     if (slot == value)

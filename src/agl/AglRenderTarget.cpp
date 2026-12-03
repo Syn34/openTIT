@@ -670,6 +670,7 @@ void AglRenderTarget::PublishViewConstants()
     c.viewRotationT = RigidInverse(view);
     c.previousCamera = previousCamera;
     c.cameraRotation = cameraRotation;
+    c.yawRotation = yawRotation;
     for (int i = 0; i < 2; ++i) {
         const AglFog& f = fog[i];
         c.fogColor[i] = { f.field_10[0], f.field_10[1], f.field_10[2], f.field_10[3] };

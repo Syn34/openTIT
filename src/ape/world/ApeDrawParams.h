@@ -30,7 +30,7 @@ struct ApeDrawParams {
     uint32_t passMask = 0xFFFFFFFFu;
     const float* bonePalette = nullptr;    // 0x50 skinning matrices
     const void* extraData = nullptr;       // 0x54 per-class item data (render item +0x40)
-    uint8_t field_58 = 0;                  // copied to the render item (+0x46)
+    uint8_t boneCount = 0;                 // 0x58 entries of bonePalette (render item +0x46)
     uint8_t extraSize = 0;                 // 0x59 bytes of extraData
     // 0x5C: the instance lights in object space, built by the renderer for
     // the draw.

@@ -394,5 +394,19 @@ void ControlPlayerComponent::EnableAction(uint32_t action, bool enable)
     }
 }
 
+// @func 0x0027C348 StickQuadrant
+uint32_t StickQuadrant(const ape::Vec3& direction, float magnitude, float threshold, const ape::Matrix34& frame,
+                       bool& moving)
+{
+    moving = magnitude >= threshold;
+    if (!moving)
+        return 0;
+    const float side = direction.x * frame.xAxis.x + direction.y * frame.xAxis.y + direction.z * frame.xAxis.z;
+    const float ahead = direction.x * frame.zAxis.x + direction.y * frame.zAxis.y + direction.z * frame.zAxis.z;
+    if (std::fabs(side) > std::fabs(ahead))
+        return side < 0.0f ? 3u : 1u;
+    return ahead < 0.0f ? 2u : 0u;
+}
+
 } // namespace components
 } // namespace sly

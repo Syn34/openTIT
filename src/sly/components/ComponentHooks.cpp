@@ -22,6 +22,11 @@
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
 #include "sly/components/Components.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/TunableBlocks.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeInstances.h"
 
 namespace sly {
 namespace components {
@@ -178,19 +183,38 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj*) {}
 // TODO(entity class with type bit 2, word +0x18C)
 void EntityTypeBit2MarkFloating(entity::Entity*) {}
 
-// TODO(0x00261878.. physics component, type 0): not ported.
-void* PhysicsComponentBody(entity::EntityComponent*) { return nullptr; }
-uint32_t PhysicsComponentFilterInfo(entity::EntityComponent*) { return 0; }
+// The physics component (type 0, entity slot 16; sly/components/PhysicsComponent).
+namespace {
+const PhysicsComponent* AsPhysics(const entity::EntityComponent* component)
+{
+    return static_cast<const PhysicsComponent*>(component);
+}
+} // namespace
+void* PhysicsComponentBody(entity::EntityComponent* physics)
+{
+    return physics ? AsPhysics(physics)->body : nullptr;
+}
+uint32_t PhysicsComponentFilterInfo(entity::EntityComponent* physics)
+{
+    return physics ? AsPhysics(physics)->filterInfo : 0;
+}
 ape::Vec3 PhysicsComponentPosition(entity::EntityComponent* physics)
 {
-    if (physics && physics->owner)
-        return physics->owner->Position();
-    return {0.0f, 0.0f, 0.0f, 0.0f};
+    return physics ? AsPhysics(physics)->position : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
 }
-bool PhysicsComponentHasSupport(entity::EntityComponent*) { return false; }
-ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
-// TODO(0x0026A42C)
-ape::Vec3 PhysicsComponentUp(entity::EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
+bool PhysicsComponentHasSupport(entity::EntityComponent* physics)
+{
+    return physics && AsPhysics(physics)->body != nullptr;
+}
+ape::Vec3 PhysicsComponentSupportOffset(entity::EntityComponent* physics)
+{
+    return physics ? AsPhysics(physics)->supportOffset : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+}
+// 0x0026A42C is PhysicsComponent::CollisionSize (its y is the collision height).
+ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics)
+{
+    return physics ? AsPhysics(physics)->CollisionSize() : ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+}
 
 // TODO(radar component 0x18, byte +0x922)
 void RadarRequestRefresh(entity::EntityComponent* radar)
@@ -251,8 +275,14 @@ entity::Entity* GameCameraEntity()
 {
     return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;
 }
-// TODO(0x00564FF8 / 0x005A1524 render call buffer)
-void QueueObjectDraw(ape::world::ApeObj*) {}
+// Draw function 0x005A1524 (ape::world::DrawObjectCallback). NOTE: the console records the draw on the world's render call buffer; the
+// PC renderer draws at once. The objects queued here are render objects
+// (geometry instances).
+void QueueObjectDraw(ape::world::ApeObj* object)
+{
+    if (object)
+        ape::world::DrawObjectCallback(static_cast<ape::world::ApeRenderObj*>(object));
+}
 // TODO(frame capture): the presented frame is not copied anywhere yet.
 void RequestFrameCapture(agl::AglTexture*) {}
 
@@ -324,13 +354,12 @@ void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
     static_cast<entity::PhysicalEntity*>(projectile)->field_250[3] = tag;
 }
 
-// TODO(CharacterDef +0x510 shoulder settings block): entity::CharacterDef
-// declares the block as a plain TunableBlock; until it is typed the shoulder
-// camera keeps its own defaults.
+// The shoulder settings block of the character's definition (CharacterDef +0x510).
 const camera::ShoulderSettings* CharacterShoulderSettings(const entity::Entity* character)
 {
-    (void)character;
-    return nullptr;
+    if (!character || !character->def)
+        return nullptr;
+    return &static_cast<const entity::CharacterDef*>(character->def)->shoulder.settings;
 }
 // NOTE: stands in for the group of the object entity slot 36 returns; the
 // weapon component uses the render id for the same purpose.
@@ -349,6 +378,52 @@ bool EntityShootingIgnored(const entity::Entity* entity)
 {
     (void)entity;
     return false;
+}
+
+// TODO(0x005ACF90 / 0x005AD0A0 projector pool of the world renderer): the
+// pool is not ported; the records are kept here so the projector components
+// (and the sentry light cone built on them) keep working.
+namespace {
+constexpr int kRenderProjectorCount = 0x40;
+RenderProjector g_renderProjectors[kRenderProjectorCount];
+} // namespace
+int RenderProjectorAlloc(int32_t projection)
+{
+    for (int i = 0; i < kRenderProjectorCount; ++i) {
+        RenderProjector& record = g_renderProjectors[i];
+        if (record.flags & RenderProjector::kFlag_InUse)
+            continue;
+        record = RenderProjector{};
+        record.flags = RenderProjector::kFlag_InUse | RenderProjector::kFlag_Shown;
+        record.projection = projection;
+        // Default colour of the console pool (global 0x01164CA0).
+        record.color[0] = record.color[1] = record.color[2] = 0x80;
+        record.color[3] = 0xFF;
+        return i;
+    }
+    return -1;
+}
+void RenderProjectorRelease(int32_t& handle)
+{
+    if (RenderProjector* record = RenderProjectorGet(handle)) {
+        record->flags = 0;
+        record->texture = nullptr;
+    }
+    handle = -1;
+}
+RenderProjector* RenderProjectorGet(int32_t handle)
+{
+    if (handle < 0 || handle >= kRenderProjectorCount)
+        return nullptr;
+    return &g_renderProjectors[handle];
+}
+// TODO(0x00F64A54 light volume call buffer, created by 0x0028BDB0): the PC
+// renderer is synchronous, so the call runs at once.
+void QueueLightVolumeCall(void (*fn)(void* data), const void* data, size_t size)
+{
+    (void)size;
+    if (fn)
+        fn(const_cast<void*>(data));
 }
 } // namespace components
 } // namespace sly
