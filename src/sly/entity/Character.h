@@ -14,6 +14,7 @@
 #include "sly/camera/CameraSettings.h"
 #include "sly/entity/Abilities.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/TunableBlocks.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/gameplay/StateMachine.h"
 
@@ -22,58 +23,6 @@ namespace ape::world { class ApeSplineInstance; }
 
 namespace sly {
 namespace entity {
-
-// Base of the small tunable blocks embedded in definitions and characters
-// (console vtable 0x00B0DB3C: destructor plus two callbacks, code at
-// 0x0073799C-0x007379F4).
-class TunableBlock {
-public:
-    // @func 0x0073799C TunableBlock::~TunableBlock
-    // @func 0x007379AC TunableBlock::~TunableBlock (deleting)
-    virtual ~TunableBlock() = default;
-    // Slot 2: takes the values from the tuning variables.
-    // @func 0x007379F0 TunableBlock::LoadDefaults
-    virtual void LoadDefaults() {}
-    // Slot 3: refreshes the block after the tuning changed; the blocks that
-    // read tuning variables reload them. True when handled.
-    // @func 0x007379F4 TunableBlock::Reload
-    virtual bool Reload() { return true; }
-};
-
-// Follow-camera settings of a character definition (vtable 0x00B14108;
-// the settings sit at +0x10).
-class CameraSettingsBlock : public TunableBlock {
-public:
-    // The Camera.Default.* values except the field-of-view rate, the
-    // heading rate and the look-ahead mode, which keep their own (0x00119C00).
-    void LoadDefaults() override;
-    ~CameraSettingsBlock() override;
-    bool Reload() override;
-
-    camera::CameraSettings settings;   // +0x10
-};
-
-// Damage settings of a character (vtable 0x00B0DB6C, Entity.Character.Damage.*).
-class DamageSettings : public TunableBlock {
-public:
-    ~DamageSettings() override;
-    void LoadDefaults() override;
-    bool Reload() override;
-
-    float impactScalarDyn = 0.0f;      // +0x04 (character +0x1F0)
-    float impactScalarKey = 0.0f;
-    float melee = 0.0f;
-    float blast = 0.0f;
-    float environment = 0.0f;
-    float environmentFire = 0.0f;
-    float environmentElectric = 0.0f;
-    float environmentPoisonDuration = 0.0f;
-    float projectile = 0.0f;
-    bool projectileReflect = false;
-    bool projectileRandomReflect = false;
-    float projectileAngle = 0.0f;
-    float projectileVelScalar = 0.0f;
-};
 
 // Something that drives a character (AI, player input, scripted control):
 // the control components of sly/components (ControlComponent).
@@ -544,85 +493,163 @@ struct CharacterSidleQuery {
 // sphere comes within the radius of the point (0x001976A8).
 bool CharacterSidleSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query);
 
-// Character definition (0x5A0 bytes on the console). The tunable blocks are
-// kept opaque; the camera block holds the CameraSettings the follow camera
-// takes (+0x3F0).
+// Class bit of the character definitions (EntityDefDesc::classBits).
+constexpr uint32_t kDefClass_Character = 0x00000008;
+
+// Character teams ("Team" attribute: Friendly, Hostile, Neutral, Boss); the
+// team goes into entity flag bits 22-23.
+enum CharacterTeam : uint32_t {
+    kTeam_Friendly = 0,
+    kTeam_Hostile  = 1,
+    kTeam_Neutral  = 2,
+    kTeam_Boss     = 3,
+};
+
+// Description of a character definition (ScriptedEntityDefDesc + 0xFC
+// bytes). The tunable blocks are owned by whoever builds the description
+// (the factory keeps them on its stack); the description only points at them.
+struct CharacterDefDesc : ScriptedEntityDefDesc {
+    // The defaults (0x00119FF0 / 0x0011A42C): class bits Scripted|Character,
+    // 100 health, the Hostile team, the outline colour 19,19,19,255, root
+    // motion forwarded, the abilities Turn/Walk/Run/Jump, the item and
+    // treasure attach points of the tuning and a power recharge rate of 25.
+    explicit CharacterDefDesc(const EntityDefDesc& loader);
+    // 0x0011A5CC
+    ~CharacterDefDesc();
+    CharacterDefDesc(const CharacterDefDesc&) = delete;
+    CharacterDefDesc& operator=(const CharacterDefDesc&) = delete;
+
+    // Reads the scripted attributes, then the character's: the parent
+    // definition, when it is a character, supplies the defaults and its
+    // blocks are copied into the given ones before the child elements
+    // "Movement", "Damage", "DefaultCam", "FollowCam", "ShoulderCam" and
+    // "Disguise" override them (0x0011BD90).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+               const EntityDef* parent, MoveSettingsBlock* moveBlock, DamageSettings* damageBlock,
+               CameraSettingsBlock* cameraBlock, SettingsBlockB14120* followBlock,
+               ShoulderSettingsBlock* shoulderBlock, DisguiseSettingsBlock* disguiseBlock);
+
+    uint32_t characterName = 0;         // 0x7C "type"
+    const char* animPrefix = "";        // 0x80 "animPrefix" (default: the definition name)
+    uint32_t team = kTeam_Hostile;      // 0x84 CharacterTeam
+    MoveSettingsBlock* move = nullptr;          // 0x88
+    DamageSettings* damage = nullptr;           // 0x8C
+    DisguiseSettingsBlock* disguise = nullptr;  // 0x90
+    CameraSettingsBlock* camera = nullptr;      // 0x94
+    SettingsBlockB14120* follow = nullptr;      // 0x98
+    ShoulderSettingsBlock* shoulder = nullptr;  // 0x9C
+    uint32_t abilityBits[4] = {0xF, 0, 0, 0};   // 0xA0 bit per ability
+    uint32_t footstepSound = 0;         // 0xB0 "FootstepSound"
+    uint32_t pitchedFootstepSound = 0;  // 0xB4 attribute 0xC1BC1681
+    uint8_t outlineColor[4] = {0x19, 0x19, 0x19, 0xFF};   // 0xB8 "OutlineColor"
+    bool forwardRootMotion = true;      // 0xBC attribute 0x69DAD22A
+    uint32_t playerNameSize = 0;        // 0xC0 bytes of playerName with the terminator
+    char* playerName = nullptr;         // 0xC4 owned ("playerName")
+    uint32_t linkedNames[4] = {};       // 0xC8
+    bool allowPlayerInteraction = false;   // 0xD8 attribute 0xF5BB8312
+    ape::Vec3 targetingOffset{3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};   // 0xE0 "TargetingOffset"
+    uint32_t aimArcName = 0;            // 0xF0 "AimArcObjName"
+    uint32_t aimEndName = 0;            // 0xF4 "AimEndObjName"
+    uint32_t collectFreezeScreen = 0;   // 0xF8 "CollectFreezeScreen"
+    uint32_t collectCamAnim = 0;        // 0xFC "CollectCamAnim"
+    uint32_t itemAttachPart = 0;        // 0x100 attribute 0xA29CDE95
+    ape::Vec3 itemAttachOffset{};       // 0x110 attribute 0x6D6BBAB5
+    ape::Vec3 itemAttachRotation{};     // 0x120 attribute 0x811DDED5 (degrees in the XML, radians here)
+    uint32_t treasurePart = 0;          // 0x130 "TreasureApproachPart"
+    ape::Vec3 treasureOffset{};         // 0x140 "TreasureApproachOffset"
+    ape::Vec3 treasureRotation{};       // 0x150 "TreasureApproachRot" (radians)
+    float powerRecharge = 25.0f;        // 0x160 "PowerRechargeRate"
+    uint32_t animSetCarry = 0;          // 0x164 "AnimSetCarry"
+    uint32_t animSetCombat = 0;         // 0x168 "AnimSetCombat"
+    uint32_t animSetIdle = 0;           // 0x16C "AnimSetIdle"
+    uint32_t animSetShoot = 0;          // 0x170 "AnimSetShoot"
+    uint32_t animSetSneak = 0;          // 0x174 "AnimSetSneak"
+
+    // Takes a copy of `name` as the player name (null: none).
+    void SetPlayerName(const char* name);
+};
+
+// Character definition (vtable 0x00B14138, 0x630 bytes on the console).
 class CharacterDef : public ScriptedEntityDef {
 public:
+    // Copies the description: the blocks are loaded from the tuning, then
+    // replaced by the description's; animation sets left at 0 are named
+    // after the prefix ("<prefix>_Sneak", ...) (0x0011A608, thunk 0x0011BBA4).
+    explicit CharacterDef(const CharacterDefDesc& desc);
     ~CharacterDef() override;
     // Slot 7: a Character with four state layers of 0x80 bytes (0x00121968).
     Entity* Spawn(EntityPlacement* placement) override;
     // Definition slot 2: the player name when set, else the definition name.
     const char* GetDisplayName() const override;
-    // Linked definitions (up to four, null terminated) (0x00121B40 / 0x00121B68).
-    EntityDef* LinkedDef(uint32_t index) const;
-    int FindLinkedDef(const EntityDef* linked) const;
+    // Linked definition names (up to four, zero terminated) (0x00121B40 / 0x00121B68).
+    uint32_t LinkedName(uint32_t index) const;
+    int FindLinkedName(uint32_t name) const;
+    // NOTE: kept for callers that still treat the linked names as pointers;
+    // they wrap LinkedName / FindLinkedName.
+    EntityDef* LinkedDef(uint32_t index) const
+    {
+        return reinterpret_cast<EntityDef*>(static_cast<uintptr_t>(LinkedName(index)));
+    }
+    int FindLinkedDef(const EntityDef* linked) const
+    {
+        return FindLinkedName(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(linked)));
+    }
 
     // Character bounds from the physics component description, else the
     // entity default (slot 3, 0x0011F010; also AI characters' slot 3).
     //
     void GetBounds(ape::Aabb& out) const override;
-    // Alternate model of a skin mode (variants 1-5), 0 for the default.
+    // Animation set of a skin mode (variants 1-5), 0 for the default.
     uint32_t SkinModel(int mode) const;
 
     uint32_t characterName = 0;     // 0x0C0 "Sly", "Bentley", "Murray", ...
-    char animPrefix[0x20] = {};     // 0x0C4 prefix of clip names without an animation map
-    // 0x0F0 carry block: part (+0x174), offset (+0x180) and Euler angles in
-    // degrees (+0x190) of a carried entity, and the drop settings (+0x1C0)
-    // handed to the carried entity's listener.
-    TunableBlock block_F0;          // 0x0F0
-    uint32_t carryPart = 0;         // 0x174
-    ape::Vec3 carryOffset{};        // 0x180
-    ape::Vec3 carryAngles{};        // 0x190
-    uint8_t dropSettings[0x10] = {};   // 0x1C0 NOTE: contents unknown
+    char animPrefix[0x20] = {};     // 0x0C4 prefix of clip and script names
+    // 0x0E4 the team (CharacterTeam), entity flag bits 22-23.
+    uint32_t flags_E4 = kTeam_Hostile;
+    MoveSettingsBlock move;         // 0x0F0 (carry attach point at +0x84..+0xA0)
     DamageSettings damage;          // 0x2D0 copied into each character
-    TunableBlock block_304;         // 0x304
-    // HUD prompts shown for a player character (0x2C-byte records at
-    // +0x318, count at +0x3C8).
-    struct HudPrompt {
-        uint32_t hudName;           // +0x00 HUD element
-        float time;                 // +0x04 how long it shows (0: stays)
-        bool fromStart;             // +0x08 shown even without the override flag
-        char text[0x23];            // +0x09 optional text
-    };
-    HudPrompt hudPrompts[4] = {};   // 0x318
-    uint32_t hudPromptCount = 0;    // 0x3C8
-    // 0x3D4 non-zero: opens the character-restricted sound actors
-    // (SoundActorB17728) whoever the character is. NOTE: name from use.
-    uint32_t field_3D4 = 0;
-    // 0x3D0 non-zero: a player may take this disguise off while moving on a
-    // track (layer 0 state 1). NOTE: name from use.
-    bool trackDisguiseToggle = false;
+    DisguiseSettingsBlock disguise; // 0x304 (HUD prompts at +0x318)
     CameraSettingsBlock cameraBlock;   // 0x3E0 (settings at +0x3F0)
-    TunableBlock block_470;         // 0x470
-    TunableBlock block_510;         // 0x510
+    SettingsBlockB14120 followBlock;   // 0x470
+    ShoulderSettingsBlock shoulder;    // 0x510 (settings at +0x520)
     uint32_t abilityBits[4] = {};   // 0x550 abilities the character starts with
+    // 0x560..0x570 animation sets of the skin modes 3, 2, 1, 4, 5: Sneak,
+    // Combat, Idle, Carry and Shoot.
+    uint32_t skinModels[5] = {};
     uint32_t footstepSound = 0;     // 0x574 sound of Character::sounds[0]
     uint32_t pitchedFootstepSound = 0;   // 0x578 sound of Character::sounds[1]
-    uint8_t tint[4] = {};           // 0x57C base tint of the model (opacity colour)
-    // 0x560..0x570: models of skin variants 3, 2, 1, 4, 5 (in that order).
-    uint32_t skinModels[5] = {};
-    bool forwardRootMotion = false; // 0x580 bit 0 (animation controller flag 0x200). NOTE: name guessed
+    uint8_t tint[4] = {};           // 0x57C "OutlineColor", the character's opacity colour
+    bool forwardRootMotion = false; // 0x580 (animation controller flag 0x200). NOTE: name guessed
+    uint32_t playerNameSize = 0;    // 0x584
+    char* playerName = nullptr;     // 0x588 owned ("playerName")
+    uint32_t linkedNames[4] = {};   // 0x58C NOTE: what links them is not known
     bool allowPlayerInteraction = false;   // 0x59C interaction kind 3 allowed
-    // 0x5A0 local aim point (x at the float maximum: none). NOTE: what fills
-    // it is not identified.
+    // 0x5A0 local aim point ("TargetingOffset"; x at the float maximum: none).
     ape::Vec3 aimOffset{3.4028235e38f, 0.0f, 0.0f, 0.0f};
     uint32_t aimArcName = 0;        // 0x5B0 aim UI object names
     uint32_t aimEndName = 0;        // 0x5B4
+    uint32_t collectFreezeScreen = 0;   // 0x5B8
+    uint32_t collectCamAnim = 0;    // 0x5BC
+    uint32_t itemAttachPart = 0;    // 0x5C0
+    ape::Vec3 itemAttachOffset{};   // 0x5D0
+    ape::Vec3 itemAttachRotation{}; // 0x5E0 radians
     // 0x5F0..0x610: where the character holds a treasure it returns: part,
-    // offset and Euler angles in radians. NOTE: their parser is not ported.
+    // offset and Euler angles in radians.
     uint32_t treasurePart = 0;      // 0x5F0
     ape::Vec3 treasureOffset{};     // 0x600
     ape::Vec3 treasureAngles{};     // 0x610
     // 0x620 power recharge rate given to the player block of a player
     // character (GamePlayer::meterRate).
     float powerRecharge = 0.0f;
-    // 0x0E4: two bits that go into entity flag bits 22-23. NOTE: meaning
-    // unknown (players have them cleared by the entity constructor).
-    uint32_t flags_E4 = 0;
-    char* playerName = nullptr;     // 0x588 owned ("playerName")
-    EntityDef* linkedDefs[4] = {};  // 0x58C NOTE: what links them is not known
+
+protected:
+    // NOTE: for subclasses whose console constructors are not ported yet.
+    CharacterDef() = default;
 };
+
+// Factory of CharacterDef (element "Character" 0x0353CB09, 0x0011E2B8).
+EntityDef* CreateCharacterDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+                              const EntityDef* parent);
 
 } // namespace entity
 } // namespace sly

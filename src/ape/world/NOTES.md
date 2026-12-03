@@ -158,3 +158,16 @@
   0x005A7B38, CreateSplineInstance 0x005A7CB4, Clone 0x005A7E80, ApeSplineDef::Clone 0x0059F248
   (ApeSpline::CopyFrom). CreateLightInstance 0x005A2BA8 (light clone 0x005A2E50 still needs the
   light set-up 0x005A2528). AddHierarchyToScene 0x0058E990.
+
+## Draw records and end of frame (worker C, round 3)
+* `UpdateProcAnims` 0x00596A8C is complete: phases 0/2 update emitters, refresh the queued draw records
+  (`FlushVisRecordUpdates`, queue 0x0116BD08 with object flag 0x0200 `kObjFlag_VisQueued`), skin the
+  queued skeletons and collect the visible objects of the dynamic list (last to first) into
+  `GetVisibleDynamicObjectList` (0x011944D8); phases 1/2 advance EngineConfig +0x60 (= `g_lightChangeStamp`).
+* `FillVisRecord` 0x00579C50: `ApeVisRecord` fields are named (bounds, half extents, region mask, draw
+  distance, near fade, LOD distances, flags `kVisRecord_*`, light link / light group mask / shadow mesh /
+  shadow cull distance, which the console keeps in the fourth lanes of the matrix rows).
+* Geometry / emitter `OnBoundsChanged` 0x005A0CD4 / 0x005A46FC: immediate refresh while a scene loads
+  (`IsSceneLoading`, 0x0119300E), queued otherwise, then the base render node update.
+* `ApeEmitterInstance::SetCullList` 0x005A4890 (`ApeEmitterCull.h`: the game's cull box set; the volumes
+  at +8 go to the emitter's `SetCullVolumes`).

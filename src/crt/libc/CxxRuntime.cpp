@@ -92,6 +92,22 @@ std::terminate_handler SetTerminateHandler(std::terminate_handler handler)
     Abort();
 }
 
+// The library's exception base class (std::exception, vtable 0x00F2D1E0).
+// Nothing in the game throws; the class exists for the allocation failure
+// report. what() gives an empty message.
+class Exception {
+public:
+    // @func 0x0073188C Exception::~Exception
+    // @func 0x00731898 Exception::~Exception (copy called by the derived classes)
+    // @func 0x0073185C Exception::~Exception (deleting)
+    virtual ~Exception() = default;
+    // @func 0x00731850 Exception::what
+    virtual const char* what() const { return ""; }
+    // Slot 3. NOTE: empty in the library; its purpose is not known.
+    // @func 0x00731858 Exception::Slot3
+    virtual void Slot3() {}
+};
+
 // @func 0x007318A4 PureVirtualCalled
 // Target of every pure virtual slot (__cxa_pure_virtual).
 [[noreturn]] void PureVirtualCalled()

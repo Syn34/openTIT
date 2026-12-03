@@ -50,7 +50,12 @@ public:
     bool finished = false;    // +0x08
 };
 
-// One queued camera shake (0x60 bytes).
+// One queued camera shake (0x60 bytes). Its values: [0] elapsed time,
+// [1] duration, [2] magnitude, [3] start magnitude (FxShakeFalloff
+// "ToStart"), [4] fall-off curve (an FxShakeFalloff hash), [5] time the
+// fall-off starts, [6..8] pitch / yaw / roll amplitudes in degrees,
+// [9..11] their frequencies in Hz, [12] range around `position` (0: felt
+// everywhere); `radius` is the inner radius felt at full strength.
 using CameraShake = gameplay::CameraShakeParams;
 
 struct FxEffectDesc;
@@ -100,8 +105,23 @@ public:
     // Queues a camera shake (at most 16) (0x002F2140).
     void AddCameraShake(const CameraShake& shake);
 
+    // Per-frame update (0x002EED60), skipped while effects are paused:
+    // finished effects are deleted, the others step with the frame time
+    // scaled by their own time scale; then the camera shakes run and the
+    // camera roll (cameraRoll degrees about the view axis) is applied to
+    // the main view.
+    void Update(float dt);
+    // Shakes the main view with the strongest queued shake (pitch, yaw and
+    // roll oscillations), then advances every shake and drops the finished
+    // ones (0x002EE7D0).
+    void UpdateCameraShakes(float dt);
+    // The strongest queued shake: its index and intensity (both 0 without
+    // shakes) (0x002EE488).
+    void StrongestShake(uint32_t& index, float& intensity) const;
+
     ape::ApeTHandleList<FxEffect*> effects;     // +0x00
     ape::ApeTArray<CameraShake> shakes;         // +0x24
+    float cameraRoll = 0.0f;                    // +0x38 degrees. NOTE: nothing ported sets it
 };
 
 FxManager* GetFxManager();

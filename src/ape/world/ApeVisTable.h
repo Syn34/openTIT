@@ -93,7 +93,8 @@ ApeLightTable& GetLightTable();
 void MoveLightRecord(uint16_t index, uint16_t from);
 
 // Frame stamps of the last change to the local / global lights (0x010C5A84
-// and 0x010C5A88), set from the current stamp (0x010C5A80) when a light of
+// and 0x010C5A88), set from the current stamp (0x010C5A80, EngineConfig +0x60: the engine
+// frame counter that UpdateProcAnims advances) when a light of
 // that kind goes away. NOTE: names inferred from the light destructor.
 extern uint32_t g_lightChangeStamp;
 extern uint32_t g_localLightsChanged;
@@ -119,6 +120,8 @@ void FillVisRecord(ApeVisRecord& record, ApeRenderObj& obj);
 // Gives a geometry or emitter instance its record now (when it is visible
 // and has none) and refreshes it.
 void RefreshVisRecord(ApeRenderObj& obj);
+// OnBoundsChanged of geometry and emitter instances.
+void RefreshVisRecordOnBoundsChange(ApeRenderObj& obj);
 // Objects whose record is refreshed at the end of the frame (0x0116BD08);
 // the object flag 0x0200 marks them while queued.
 void QueueVisRecordUpdate(ApeRenderObj& obj);

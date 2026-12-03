@@ -656,10 +656,10 @@ void Character::SetCarried(Entity* entity, const uint32_t* part, const ape::Vec3
         carried = entity;
         EntityChildLink link;
         link.child = entity;
-        link.partName = part ? *part : charDef->carryPart;
-        const ape::Vec3& at = offset ? *offset : charDef->carryOffset;
+        link.partName = part ? *part : charDef->move.carryAttachBone;
+        const ape::Vec3& at = offset ? *offset : charDef->move.carryAttachOffset;
         link.offset = { at.x, at.y, at.z, link.offset.pad };
-        link.rotation = rotation ? *rotation : QuatFromEulerDegrees(charDef->carryAngles);
+        link.rotation = rotation ? *rotation : QuatFromEulerDegrees(charDef->move.carryAttachRot);
         link.flags = kChild_RestoreState | (parentRotation ? kChild_ParentRotation : 0u);
         EntityAttachChild(this, link);
 
@@ -693,7 +693,7 @@ void Character::DropCarried(bool release)
         return;
     EntityListener* listener = held->listener;
     if (listener)
-        ListenerOnDropped(listener, DefOf(this)->dropSettings);
+        ListenerOnDropped(listener, DefOf(this)->move.carryDamageVelocity);
     SetCarried(nullptr, nullptr, nullptr, nullptr, true);
     if (!listener && release)
         held->Release(true);
@@ -1534,7 +1534,7 @@ bool Character::CanToggleDisguise()
         if (classBits & kClass_Disguised) {
             // A disguised player only where the job's disguise allows it.
             const auto* disguise = static_cast<const CharacterDef*>(FindEntityDef(game::RunningLevelJobValue()));
-            return disguise && disguise->trackDisguiseToggle;
+            return disguise && disguise->disguise.trackToggle;
         }
         return true;
     }
@@ -1600,8 +1600,8 @@ void Character::ShowHudPrompts(bool show)
     if (!(classBits & 1) || IsGameTimeFrozen())
         return;
     const CharacterDef* charDef = DefOf(this);
-    for (uint32_t i = 0; i < charDef->hudPromptCount; ++i) {
-        const CharacterDef::HudPrompt& prompt = charDef->hudPrompts[i];
+    for (uint32_t i = 0; i < charDef->disguise.hudPromptCount; ++i) {
+        const DisguiseSettingsBlock::HudPrompt& prompt = charDef->disguise.hudPrompts[i];
         void* element = FindHudElement(prompt.hudName);
         if (!element)
             continue;
@@ -1618,8 +1618,8 @@ void Character::ShowHudPrompts(bool show)
 void Character::CheckPermanentPrompts()
 {
     const CharacterDef* charDef = DefOf(this);
-    for (uint32_t i = 0; i < charDef->hudPromptCount; ++i) {
-        const float time = promptTime < 0.0f ? charDef->hudPrompts[i].time : promptTime;
+    for (uint32_t i = 0; i < charDef->disguise.hudPromptCount; ++i) {
+        const float time = promptTime < 0.0f ? charDef->disguise.hudPrompts[i].time : promptTime;
         if (time == 0.0f) {
             flags3C8 |= kFlag3C8_Bit1;
             return;

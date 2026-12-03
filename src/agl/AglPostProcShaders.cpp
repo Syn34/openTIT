@@ -7,6 +7,10 @@
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/math/ApeMatrixOps.h"
+
+#include <algorithm>
 
 namespace agl {
 
@@ -249,15 +253,50 @@ void LoadStencilShadowShaders()
 // Technique of the thermal vision object class (vtable 0x00B24190).
 class ThermalObjectTechnique : public AglTechnique {
 public:
-    // TODO(0x0054CE80 ThermalObjectTechnique::BeginMaterial)
-    // TODO(0x0054D23C ThermalObjectTechnique::Draw): world x view-projection
-    // upload and the object space eye position ("gps_vObjSpcEyePos").
+    void BeginMaterial(AglMaterial* material) override;
+    void Draw(AglRenderItem* item) override;
     // @func 0x007A343C ThermalObjectTechnique::~ThermalObjectTechnique
     // @func 0x007A3D00 ThermalObjectTechnique::~ThermalObjectTechnique (deleting)
     ~ThermalObjectTechnique() override = default;
     // @func 0x007A3CFC ThermalObjectTechnique::End
     void End(AglMaterial* /*material*/) override {}
 };
+
+// @func 0x0054CE80 ThermalObjectTechnique::BeginMaterial
+// Material constants 0..12 go to fragment constants 1..4 as (c0 c1 c2 c3),
+// (c4 c5 0 0), (c6 c7 c8 0) and (c9 c10 c11 c12); all zero for a material
+// without constants.
+void ThermalObjectTechnique::BeginMaterial(AglMaterial* material)
+{
+    float c[13] = {};
+    if (material->constants) {
+        // NOTE: the console reads 13 constants whatever the block's size.
+        const int count = std::min<int>(13, material->constantCapacity);
+        for (int i = 0; i < count; ++i)
+            c[i] = material->constants[i];
+    }
+    const float v1[4] = { c[0], c[1], c[2], c[3] };
+    const float v2[4] = { c[4], c[5], 0.0f, 0.0f };
+    const float v3[4] = { c[6], c[7], c[8], 0.0f };
+    const float v4[4] = { c[9], c[10], c[11], c[12] };
+    SetShaderConstant(1, v1);
+    SetShaderConstant(2, v2);
+    SetShaderConstant(3, v3);
+    SetShaderConstant(4, v4);
+}
+
+// @func 0x0054D23C ThermalObjectTechnique::Draw
+// The clip matrix, the eye position in the item's space
+// ("gps_vObjSpcEyePos", fragment constant 0, w = 1), then the mesh.
+void ThermalObjectTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ape::Vec3 eye;
+    ape::Matrix34InvTransformPoint(eye, GetViewConstants().viewRotationT.translation, ItemMatrix(item));
+    const float eyeConstant[4] = { eye.x, eye.y, eye.z, 1.0f };
+    SetShaderConstant(0, eyeConstant);
+    item->geometry->Draw(item);
+}
 
 // Programs of the thermal object class (0x00F67508): plain and with
 // normals, each with a skinned vertex program.

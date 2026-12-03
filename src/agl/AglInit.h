@@ -79,8 +79,10 @@ struct AglParticleGeometry {
     uint32_t vertexCapacity = 0;        // +0xD0
     uint32_t indexCount = 0;            // +0xD4
     uint32_t stride = 0;                // +0xD8
-    uint32_t field_DC = 0;              // +0xDC copy of the vertex byte size
-    uint32_t field_E0 = 0;              // +0xE0 copy of the index byte size
+    // Lowest free space seen at the end of a frame (start at the buffer
+    // sizes; statistics only).
+    uint32_t minFreeVertexBytes = 0;    // +0xDC
+    uint32_t minFreeIndexBytes = 0;     // +0xE0
     // Fill state of the frame being built (+0xE4..+0xFC).
     uint32_t frame = 0;                 // +0xE4 buffer pair in use
     uint8_t* vertexBase = nullptr;      // +0xE8
@@ -95,6 +97,9 @@ struct AglParticleGeometry {
 };
 // Starts filling the other buffer pair (once per frame).
 void FlipParticleGeometry();
+// Ends the frame's particle geometry: records the free space left and stops
+// filling until the next flip.
+void CloseParticleGeometry();
 AglParticleGeometry* GetParticleGeometry();
 
 } // namespace agl

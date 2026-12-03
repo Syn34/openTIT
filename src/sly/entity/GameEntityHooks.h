@@ -58,7 +58,7 @@ void GameWorldRequestTravel(const TravelRequest& request);
 void InteractionSetActive(EntityComponent* interaction, bool active);
 // Interaction component flag word +0x7C bit 19: the contextual prompt stays hidden.
 void InteractionSetAlwaysHideContextual(EntityComponent* interaction, bool hide);
-// Word +0x3D4 of a character definition (not modelled yet).
+// Word +0x3D4 of a character definition: its disguise episode.
 uint32_t CharacterDefWord3D4(const EntityDef* def);
 // FX component (type 0x17, components::FxComponent): current mode (bits
 // 25-29 of +0x18; 1 cloak, 6 glow, 7 slow time, ...) and a mode request

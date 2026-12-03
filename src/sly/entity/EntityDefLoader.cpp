@@ -10,6 +10,7 @@
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/entity/ActorDefs.h"
+#include "sly/entity/Character.h"
 #include "sly/entity/LaserFieldEntity.h"
 #include "sly/entity/MiscEntities.h"
 #include "sly/entity/WestBoss.h"
@@ -147,7 +148,7 @@ const DefClass kDefClasses[] = {
     {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, nullptr},                              // 0x0001BFE0
     {0x03D1DEA1u, CreateChainDef},                       // "Chain"
-    {0x0353CB09u, nullptr},                              // "Character" 0x0011E2B8
+    {0x0353CB09u, CreateCharacterDef},                   // "Character"
     {0x0026B78Du, CreateSafeDef},
     {0x002678F2u, CreateRopeDef},                        // "Rope"
     {0x109C1EFAu, CreateProjectileBDef},

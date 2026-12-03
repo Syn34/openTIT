@@ -1,15 +1,70 @@
-// openTIT - The tunable blocks of a character definition besides the camera
-// and damage settings (Character.h): movement, shoulder camera, disguise and
-// one more. Each loads its values from the tuning variables and reloads them
-// when the tuning changes (constructed by the character definition, 0x0001BFE0
-// / 0x0011A608 / 0x0011E2B8).
+// openTIT - The tunable blocks of a character definition: movement, damage,
+// disguise, default camera, follow camera and shoulder camera. Each loads its
+// values from the tuning variables and reloads them when the tuning changes;
+// a character definition may override any value from its XML (constructed by
+// the character definition, 0x0001BFE0 / 0x0011A608 / 0x0011E2B8).
 #pragma once
 
+#include "ape/math/ApeMath.h"
 #include "sly/camera/CameraModes.h"
-#include "sly/entity/Character.h"
+#include "sly/camera/CameraSettings.h"
+
+#include <cstdint>
 
 namespace sly {
 namespace entity {
+
+// Base of the small tunable blocks embedded in definitions and characters
+// (console vtable 0x00B0DB3C: destructor plus two callbacks, code at
+// 0x0073799C-0x007379F4).
+class TunableBlock {
+public:
+    // @func 0x0073799C TunableBlock::~TunableBlock
+    // @func 0x007379AC TunableBlock::~TunableBlock (deleting)
+    virtual ~TunableBlock() = default;
+    // Slot 2: takes the values from the tuning variables.
+    // @func 0x007379F0 TunableBlock::LoadDefaults
+    virtual void LoadDefaults() {}
+    // Slot 3: refreshes the block after the tuning changed; the blocks that
+    // read tuning variables reload them. True when handled.
+    // @func 0x007379F4 TunableBlock::Reload
+    virtual bool Reload() { return true; }
+};
+
+// Follow-camera settings of a character definition (vtable 0x00B14108;
+// the settings sit at +0x10).
+class CameraSettingsBlock : public TunableBlock {
+public:
+    // The Camera.Default.* values except the field-of-view rate, the
+    // heading rate and the look-ahead mode, which keep their own (0x00119C00).
+    void LoadDefaults() override;
+    ~CameraSettingsBlock() override;
+    bool Reload() override;
+
+    camera::CameraSettings settings;   // +0x10
+};
+
+// Damage settings of a character (vtable 0x00B0DB6C, Entity.Character.Damage.*).
+class DamageSettings : public TunableBlock {
+public:
+    ~DamageSettings() override;
+    void LoadDefaults() override;
+    bool Reload() override;
+
+    float impactScalarDyn = 0.0f;      // +0x04 (character +0x1F0)
+    float impactScalarKey = 0.0f;
+    float melee = 0.0f;
+    float blast = 0.0f;
+    float environment = 0.0f;
+    float environmentFire = 0.0f;
+    float environmentElectric = 0.0f;
+    float environmentPoisonDuration = 0.0f;
+    float projectile = 0.0f;
+    bool projectileReflect = false;
+    bool projectileRandomReflect = false;
+    float projectileAngle = 0.0f;
+    float projectileVelScalar = 0.0f;
+};
 
 // Movement settings (vtable 0x00B0DB54, Entity.Character.Move.* and the
 // carry tuning; 0x1E0 bytes).
@@ -106,7 +161,8 @@ public:
     float aimDodgeCooldownTime = 0.0f;     // +0x1DC
 };
 
-// Over-the-shoulder camera settings (vtable 0x00B0DB84; the settings sit at +0x10).
+// Over-the-shoulder camera settings (vtable 0x00B0DB84, 0x40 bytes; the
+// settings sit at +0x10).
 class ShoulderSettingsBlock : public TunableBlock {
 public:
     ~ShoulderSettingsBlock() override;
@@ -116,15 +172,36 @@ public:
     camera::ShoulderSettings settings;   // +0x10
 };
 
-// Settings block of vtable 0x00B0DB9C: only the disguise expiration rate
-// (+0xC8) comes from the tuning. NOTE: the rest of the block is not decoded.
+// Disguise settings of a character definition (vtable 0x00B0DB9C, 0xD4
+// bytes): only the expiration rate comes from the tuning; the rest is the
+// "Disguise" element of the definition, including the HUD prompts a player
+// wearing it is shown.
 class DisguiseSettingsBlock : public TunableBlock {
 public:
     ~DisguiseSettingsBlock() override;
     void LoadDefaults() override;
     bool Reload() override;
 
-    float disguiseExpirationRate = 0.0f;   // +0xC8
+    // HUD prompt ("HudObj" children of the "HUD" element, 0x2C bytes).
+    struct HudPrompt {
+        uint32_t hudName = 0;       // +0x00 HUD element ("name")
+        float time = -1.0f;         // +0x04 "DisplayTime" (0: stays)
+        bool fromStart = true;      // +0x08 "Display": shown even without the override flag
+        char text[0x23] = {};       // +0x09 optional text ("string")
+    };
+
+    // +0x04..+0x10 four names. NOTE: attributes 0x9B5B959B, 0xA0406394,
+    // 0xB2E545F5 and 0x434E626E; readers not identified.
+    uint32_t names[4] = {};
+    HudPrompt hudPrompts[4];        // +0x14
+    uint32_t hudPromptCount = 0;    // +0xC4
+    float disguiseExpirationRate = 0.0f;   // +0xC8 "ExpirationRate"
+    // +0xCC (attribute 0x94F099D7): a player may take this disguise off
+    // while moving on a track (layer 0 state 1). NOTE: name from use.
+    bool trackToggle = false;
+    // +0xD0 "DisguiseEpisode": episode the disguise belongs to; non-zero
+    // also opens the character-restricted sound actors.
+    uint32_t episode = 0;
 };
 
 // Follow camera settings (vtable 0x00B14120): the Camera.Follow.* tuning

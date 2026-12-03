@@ -48,8 +48,7 @@ public:
     ApeScene& operator=(const ApeScene&) = delete;
 
     // Slots 4 and 8: empty in the base scene; the level scene waits there
-    // for its SPU visibility jobs (0x00599804 / 0x00599FA8, console
-    // specific). NOTE: their arguments are unknown.
+    // for its visibility jobs. NOTE: their arguments are unknown.
     // @func 0x0058AC6C ApeScene::VirtualSlot4
     virtual void VirtualSlot4() {}
     // @func 0x0058C538 ApeScene::VirtualSlot8
@@ -105,6 +104,14 @@ public:
     // @func 0x007A9BDC ApeLevelScene::~ApeLevelScene
     // @func 0x007A9D48 ApeLevelScene::~ApeLevelScene (deleting)
     ~ApeLevelScene() override = default;
+    // Slots 4 and 8: wait until the scene's visibility jobs are done (the
+    // console sleeps 300 us at a time while their counters at 0x0117E200 /
+    // 0x0118BF80 are non-zero, when jobs are enabled at 0x00F88944). The PC
+    // runs that work synchronously, so there is never anything to wait for.
+    // @func 0x00599804 ApeLevelScene::VirtualSlot4
+    void VirtualSlot4() override {}
+    // @func 0x00599FA8 ApeLevelScene::VirtualSlot8
+    void VirtualSlot8() override {}
     // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
     void VirtualSlot12() override {}
     // @func 0x0059AF54 ApeLevelScene::VirtualSlot15
@@ -119,6 +126,8 @@ void InstallSceneObjectHook();
 ApeScene* CreateScene(uint32_t createFlags);
 // Registered scene in slot `index` (0..7), or null.
 ApeScene* GetScene(int index);
+// True while a scene is being created and loaded (0x0119300E).
+bool IsSceneLoading();
 // Loads the scene file at `path` into `scene` (the texture folder is the
 // file's "levels/" prefix). `flag` is passed to the IFF reader as its
 // flag bit 0 (NOTE: meaning unknown). False when the file cannot be opened.

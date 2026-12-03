@@ -67,7 +67,7 @@ Character::Character(const objects::ScriptedInstanceDesc& desc) : ScriptedEntity
     restoreTransform.zAxis = desc.transform.zAxis;
 
     flags = (flags & ~0x00C00000u) | ((charDef->flags_E4 & 3u) << 22);
-    if (charDef->field_3D4 != 0)
+    if (charDef->disguise.episode != 0)
         classBits |= kClass_20;
     else
         classBits &= ~uint64_t(kClass_20);
@@ -330,17 +330,17 @@ const char* CharacterDef::GetDisplayName() const
     return (playerName && *playerName) ? playerName : name;
 }
 
-// @func 0x00121B40 CharacterDef::LinkedDef
-EntityDef* CharacterDef::LinkedDef(uint32_t index) const
+// @func 0x00121B40 CharacterDef::LinkedName
+uint32_t CharacterDef::LinkedName(uint32_t index) const
 {
-    return index < 4 ? linkedDefs[index] : nullptr;
+    return index < 4 ? linkedNames[index] : 0;
 }
 
-// @func 0x00121B68 CharacterDef::FindLinkedDef
-int CharacterDef::FindLinkedDef(const EntityDef* linked) const
+// @func 0x00121B68 CharacterDef::FindLinkedName
+int CharacterDef::FindLinkedName(uint32_t name) const
 {
-    for (int i = 0; i < 4 && linkedDefs[i]; ++i) {
-        if (linkedDefs[i] == linked)
+    for (int i = 0; i < 4 && linkedNames[i]; ++i) {
+        if (linkedNames[i] == name)
             return i;
     }
     return -1;

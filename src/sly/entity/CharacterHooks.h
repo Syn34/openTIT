@@ -181,9 +181,10 @@ void ListenerSetTransform(class EntityListener* listener, const ape::Matrix34& t
 // Physics component (entity slot 16) placed at a transform (0x00261304).
 void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& transform);
 // Listener slot 37 (+0x94): the entity is heavy to carry; slot 51 (+0xCC):
-// it was dropped, with the carrier's drop settings.
+// it was dropped, with the velocity the carrier gives a dropped object
+// (its movement block's carryDamageVelocity).
 bool ListenerIsHeavy(EntityListener* listener);
-void ListenerOnDropped(EntityListener* listener, const uint8_t* dropSettings);
+void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity);
 // Per-part alpha buffer of a geometry instance (0x004A783C) and its LOD
 // field (0x00583E54).
 void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha);

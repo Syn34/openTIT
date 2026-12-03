@@ -599,6 +599,28 @@ public:
     // Ends the running job instance, first updating its episode's flag 0x20
     // (0x002E5060).
     void FinishJobInstance();
+    // Once every goal of the local player is complete (and the end was not
+    // handled yet, player flag 0x80): the job's outro cutscene is queued
+    // with the player character and the outro value bound, a carried
+    // entity is dropped and removed, and the game world switches to the
+    // job end state (layer 1 to 11, layer 2 to 0) (0x002E4750).
+    void CheckJobEnd();
+    // Announces the local player's goals whose save word asks for it (bit
+    // 27, cleared here) and that belong to the running job: an active goal
+    // shows its description on the goal ticker (or an empty ticker) and,
+    // when it has a description, refreshes the players' radar paths. The
+    // in-game HUD is hidden while a time source drives the view
+    // (0x002E4AAC).
+    void UpdateGoalHud();
+    // Per-frame goal update (0x002E4040): every goal that is active or has
+    // a status change pending (save word bit 26) gets a frame event (event
+    // 6 with `dt`) and, while flag bit 27 is set, refreshes its progress
+    // counter on the HUD. A pending change is turned into an announcement
+    // (bit 27, see UpdateGoalHud); a goal that just completed shows its
+    // counter and, unless another goal was started this frame, starts the
+    // first waiting goal with flag 0x08 whose prerequisites are complete:
+    // it becomes the tracked goal and the player respawns for it.
+    void UpdateGoals(float dt);
     // The job with value `value` (0: the current job) has its episode's
     // flag 0x20; the running level's own job counts as flagged (0x002E2740).
     bool IsJobValueFlagged(uint32_t value) const;

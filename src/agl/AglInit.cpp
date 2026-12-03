@@ -133,6 +133,24 @@ void FlipParticleGeometry()
     geometry->indexEnd = geometry->indexBase + geometry->indexBytes / sizeof(uint16_t);
 }
 
+// @func 0x00510554 CloseParticleGeometry
+void CloseParticleGeometry()
+{
+    AglParticleGeometry* geometry = g_particleGeometry;
+    if (!geometry)
+        return;
+    const uint32_t freeVertexBytes = uint32_t(geometry->vertexEnd - geometry->vertexCursor);
+    const uint32_t freeIndexBytes = uint32_t(geometry->indexEnd - geometry->indexCursor) * sizeof(uint16_t);
+    geometry->minFreeVertexBytes = std::min(geometry->minFreeVertexBytes, freeVertexBytes);
+    geometry->minFreeIndexBytes = std::min(geometry->minFreeIndexBytes, freeIndexBytes);
+    geometry->vertexEnd = nullptr;
+    geometry->indexEnd = nullptr;
+    geometry->vertexCursor = nullptr;
+    geometry->vertexBase = nullptr;
+    geometry->indexCursor = nullptr;
+    geometry->indexBase = nullptr;
+}
+
 void SetDisplayImages(const AglTextureImage* mono, const AglTextureImage* stereo)
 {
     g_displayImages[0] = mono;
@@ -345,8 +363,8 @@ void InitParticleSystem()
     geometry->indexBytes = (vertices * 3) & ~1u;
     geometry->indexCount = vertices * 3 / 2;
     geometry->stride = kParticleStride;
-    geometry->field_DC = geometry->vertexBytes;
-    geometry->field_E0 = geometry->indexBytes;
+    geometry->minFreeVertexBytes = geometry->vertexBytes;
+    geometry->minFreeIndexBytes = geometry->indexBytes;
     VertexDeclInit(&geometry->decl, kParticleStreams, kParticleStride);
     for (int buffer = 0; buffer < 2; ++buffer) {
         MemBlockAlloc(&geometry->vertices[buffer], geometry->vertexBytes, 0x80, gpu::MemoryLocation::Main, 2);

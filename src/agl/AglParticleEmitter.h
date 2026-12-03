@@ -178,6 +178,9 @@ public:
         }
     }
 
+    // Boxes that hide the particles inside them (null for none).
+    void SetCullVolumes(const struct AglParticleCullVolumes* volumes) { m_cullVolumes = volumes; }
+
     // Bits of m_flags.
     enum Flags : uint8_t {
         kFlag_AdditiveBlend  = 0x02,   // the sprite material uses blend mode 3

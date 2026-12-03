@@ -63,7 +63,7 @@ void Component15Reset(EntityComponent* component) { (void)component; }
 void EntityAttachChild(Entity* parent, const EntityChildLink& link) { parent->AttachChild(link); }
 int PhysicsCompMovementMode(const EntityComponent* component) { (void)component; return 0; }
 bool ListenerIsHeavy(EntityListener* listener) { (void)listener; return false; }
-void ListenerOnDropped(EntityListener* listener, const uint8_t* dropSettings) { (void)listener; (void)dropSettings; }
+void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity) { (void)listener; (void)dropVelocity; }
 void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha) { (void)object; (void)buffer; (void)alpha; }
 int32_t RenderObjectLodField(const ape::world::ApeObj* object) { (void)object; return 0; }
 void ListenerOnContact(EntityListener* listener, const void* event) { (void)listener; (void)event; }

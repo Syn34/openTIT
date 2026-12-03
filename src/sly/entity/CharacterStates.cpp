@@ -124,7 +124,7 @@ bool Character::IsDisguised() const
     const game::Job* episode = jobs ? jobs->CurrentEpisode() : nullptr;
     if (!(classBits & kClass_Disguised) || ((flags >> 22) & 3) != 1 || !episode)
         return false;
-    return static_cast<const CharacterDef*>(def)->field_3D4 == episode->field_2D4;
+    return static_cast<const CharacterDef*>(def)->disguise.episode == episode->field_2D4;
 }
 
 // @func 0x00129D94 Character::StoreRestorePoint
@@ -224,8 +224,8 @@ void Character::RefreshHudPrompts()
         return;
     static const uint8_t kNoTint[4] = { 0, 0, 0, 0 };
     const CharacterDef* charDef = static_cast<const CharacterDef*>(def);
-    for (uint32_t i = 0; i < charDef->hudPromptCount; ++i) {
-        const CharacterDef::HudPrompt& prompt = charDef->hudPrompts[i];
+    for (uint32_t i = 0; i < charDef->disguise.hudPromptCount; ++i) {
+        const DisguiseSettingsBlock::HudPrompt& prompt = charDef->disguise.hudPrompts[i];
         hud::HudObject* element = hud::Find(prompt.hudName);
         if (!element)
             continue;

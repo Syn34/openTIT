@@ -24,6 +24,7 @@ namespace ape::world {
 
 struct AglLightLink;
 class ApeSplineDef;
+struct ApeEmitterCullList;   // ApeEmitterCull.h
 
 // Level record of a placed instance (0x74 bytes in the file).
 struct ApeInstanceRecord {
@@ -203,6 +204,8 @@ public:
     ~ApeGeomInstance() override;
     void Release() override;
     void SetDef(ApeDef* def) override;
+    // Refreshes or queues the draw record, then updates the render node.
+    void OnBoundsChanged() override;
     ApeObj* Clone(uint32_t flags) override;
     // Also refreshes the draw distance (last LOD distance plus radius).
     void SetBoundingRadius(float radius) override;
@@ -247,15 +250,21 @@ public:
     // Takes the emitter definition: world space emitters follow this
     // instance's world matrix; the draw distance is the emitter's far cull.
     void SetDef(ApeDef* def) override;
+    // Refreshes or queues the draw record, then updates the render node.
+    void OnBoundsChanged() override;
     // Copies the instance. kClone_Def, or kClone_04 for a world space
     // emitter, gives the copy its own definition (flag 0x20: with its own
     // colour property).
     ApeObj* Clone(uint32_t flags) override;
 
-    // 0x154: the camera instance list the emitter is drawn for (weather
-    // effects, 0x005A4890), copied by Clone. NOTE: not modelled further.
-    const void* m_cameraList = nullptr;
+    // Gives the emitter a set of cull boxes (null for none): particles
+    // inside them are not drawn (weather kept out of interiors).
+    void SetCullList(const struct ApeEmitterCullList* list);
+
+    // 0x154: the cull box set the emitter uses, copied by Clone.
+    const struct ApeEmitterCullList* m_cameraList = nullptr;
 };
+
 
 class ApeCameraInstance : public ApeRenderObj {
 public:

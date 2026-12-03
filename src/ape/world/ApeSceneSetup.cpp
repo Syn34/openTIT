@@ -7,6 +7,7 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/world/ApeWorldMath.h"
 
@@ -270,29 +271,49 @@ namespace {
 uint32_t s_emitterUpdateFrame = 0xFFFFFFFF;   // 0x01194568
 } // namespace
 
-// TODO(0x00596A8C UpdateProcAnims) end of frame world work. Ported so far:
-// the emitter update (once per world update; the console splits lists of
-// more than 0x200 definitions between two worker threads) and the skinning
-// of the queued skeletons. Still open: the draw records of the objects
-// queued in the list at 0x0116BD08 (record set-up 0x00579C50), the copy of
-// the dynamic lighting list (0x011944C4) into the list at 0x011944D8, and
-// the frame counter at EngineConfig +0x60 (phases 1 and 2).
+ApeTArray<ApeObj*>& GetVisibleDynamicObjectList()
+{
+    static ApeTArray<ApeObj*> s_list(64);
+    return s_list;
+}
+
+// @func 0x00596A8C UpdateProcAnims
+// End of frame world work. Phases 0 and 2 update the emitters (once per
+// world update; the console splits lists of more than 0x200 definitions
+// between two worker threads), refresh the queued draw records, skin the
+// queued skeletons and collect the visible objects of the dynamic object
+// list (last to first) for the renderer; phases 1 and 2 advance the engine
+// frame stamp (g_lightChangeStamp).
 void UpdateProcAnims(int phase)
 {
-    if (phase != 0 && phase != 2)
-        return;
-    if (s_emitterUpdateFrame != s_lastUpdateFrame) {
-        s_emitterUpdateFrame = s_lastUpdateFrame;
-        UpdateEmitterDefs(s_worldFrameTime, GetEmitterDefArray(), GetEmitterDefCount());
+    if (phase == 0 || phase == 2) {
+        if (s_emitterUpdateFrame != s_lastUpdateFrame) {
+            s_emitterUpdateFrame = s_lastUpdateFrame;
+            UpdateEmitterDefs(s_worldFrameTime, GetEmitterDefArray(), GetEmitterDefCount());
+        }
+        FlushVisRecordUpdates();
+
+        for (uint32_t i = 0; i < g_skeletonQueue.count; ++i) {
+            ApeSkeleton* skeleton = g_skeletonQueue.items[i];
+            if (!skeleton)
+                continue;
+            skeleton->ComputeSkinMatrices(skeleton->skin);
+            skeleton->flags &= ~kSkelFlag_Queued;
+        }
+        g_skeletonQueue.count = 0;
+
+        ApeTArray<ApeObj*>& visible = GetVisibleDynamicObjectList();
+        visible.Clear();
+        ApeTArray<ApeObj*>& dynamic = GetDynamicObjectList();
+        for (int i = int(dynamic.Count()) - 1; i >= 0; --i) {
+            if (dynamic[size_t(i)]->IsVisible())
+                visible.PushBack(dynamic[size_t(i)]);
+        }
     }
-    for (uint32_t i = 0; i < g_skeletonQueue.count; ++i) {
-        ApeSkeleton* skeleton = g_skeletonQueue.items[i];
-        if (!skeleton)
-            continue;
-        skeleton->ComputeSkinMatrices(skeleton->skin);
-        skeleton->flags &= ~kSkelFlag_Queued;
-    }
-    g_skeletonQueue.count = 0;
+    // The frame stamp (EngineConfig +0x60) the light bookkeeping compares
+    // against.
+    if (phase == 1 || phase == 2)
+        ++g_lightChangeStamp;
 }
 
 // TODO(0x0059845C ApeProceduralMatrixAnimMgr::Advance)

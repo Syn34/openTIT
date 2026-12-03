@@ -1,5 +1,7 @@
 // openTIT - Job manager lookups and progress accessors.
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/Upgrades.h"
+#include "sly/entity/Character.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/RadarComponent.h"
 
@@ -15,8 +17,14 @@
 #include "sly/game/goals/Goal.h"
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/GameEvent.h"
+#include "sly/gameplay/Minigame.h"
+#include "sly/tuning/GoalTuning.h"
+#include "ape/level/ApeGui.h"
 
 #include <cstdio>
+#include <vector>
+#include <cstring>
 
 namespace sly {
 namespace game {
@@ -1242,6 +1250,235 @@ void JobManager::OnGoalFailed(Goal* goal, uint8_t player)
     }
     lastEventEntity = nullptr;
     failingGoal = goal;
+}
+
+// @func 0x002E4750 JobManager::CheckJobEnd
+void JobManager::CheckJobEnd()
+{
+    constexpr uint32_t kVar_Player = 0x8CD18EE1u;      // NOTE: variable name unknown
+    constexpr uint32_t kVar_OutroValue = 0xB2E59A9Fu;  // NOTE: variable name unknown
+    constexpr uint32_t kTypeBit_Character = 3;
+
+    GamePlayer& player = g_game->Player(0);
+    const uint32_t goalCount = player.goals.Count();
+    uint32_t complete = 0;
+    for (uint32_t i = 0; i < goalCount; ++i) {
+        uint32_t word = 0;
+        std::memcpy(&word, &player.field_20074[player.goals[i]->saveSlot * 4], sizeof(word));
+        if ((word >> 28) == goals::kGoal_Complete)
+            ++complete;
+    }
+    if ((player.flags & GamePlayer::kFlag_80) || goalCount == 0 || complete != goalCount)
+        return;
+
+    // The running job's own outro settings win over its episode's.
+    uint32_t cutscene = currentJob ? currentJob->field_2DC : 0;
+    if (instance->field_1E0)
+        cutscene = instance->field_1E0;
+    uint32_t outroValue = currentJob ? currentJob->field_2E0 : 0;
+    if (instance->field_1E4)
+        outroValue = instance->field_1E4;
+    instance->field_194 = 0;
+
+    std::vector<TextField> bindings;
+    bindings.reserve(2);
+    AddEntityBinding(bindings, kVar_Player, reinterpret_cast<WorldObject*>(player.character));
+    AddUIntBinding(bindings, kVar_OutroValue, outroValue);
+    g_game->StopReturnTreasure(true);
+
+    entity::Entity* character = player.character;
+    if (character && character->HasTypeBit(kTypeBit_Character)) {
+        auto* carrier = static_cast<entity::Character*>(character);
+        if (entity::Entity* carried = carrier->carried) {
+            carrier->SetCarried(nullptr, nullptr, nullptr, nullptr, true);
+            carried->Release(true);
+        }
+    }
+    g_game->QueueCutscene(cutscene, 0, false, bindings.data(), bindings.size(), int32_t(outroValue), nullptr, true,
+                          instance->field_1F9 != 0, false);
+    player.flags |= GamePlayer::kFlag_80;
+    g_game->ChangeState(1, 11);
+    g_game->ChangeState(2, 0);
+}
+
+// @func 0x002E4AAC JobManager::UpdateGoalHud
+void JobManager::UpdateGoalHud()
+{
+    constexpr uint32_t kGoalTicker = 0x937B5F0Au;          // console global 0x00F64CCC. NOTE: name unknown
+    constexpr uint32_t kSave_Announce = 0x08000000u;       // goal save word bit 27
+    static const uint8_t kWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+
+    ape::ApeGuiObject* gui = ape::FindGuiObject("InGame.HUD", nullptr);
+    if (!gui)
+        return;
+    GamePlayer& player = g_game->Player(0);
+    for (uint32_t i = 0; i < player.goals.Count(); ++i) {
+        Goal* goal = player.goals[i];
+        uint8_t* slot = &player.field_20074[goal->saveSlot * 4];
+        uint32_t word = 0;
+        std::memcpy(&word, slot, sizeof(word));
+        if (!(word & kSave_Announce) || !IsGoalLive(goal))
+            continue;
+        if (goal->status == goals::kGoal_Active) {
+            if (hud::HudObject* ticker = hud::Find(kGoalTicker)) {
+                if (!goal->showDescription) {
+                    hud::SetFieldText(ticker, "", 0);
+                    ticker->Show(true, true, false);
+                } else {
+                    const char* text = goal->GetDescription();
+                    if (text && text[0])
+                        ticker->ShowText(g_goalTickerDisplayTime, ape::TempFormat("%s", text), true, false, nullptr,
+                                         kWhite);
+                }
+            }
+            if (goal->showDescription) {
+                for (uint32_t p = 0; p < g_game->localPlayerCount; ++p) {
+                    entity::Entity* character = g_game->Player(int(p)).character;
+                    if (!character)
+                        continue;
+                    if (auto* radar = static_cast<components::RadarComponent*>(entity::EntityTargeting(character)))
+                        radar->RequestRefresh(false);
+                }
+            }
+        }
+        word &= ~kSave_Announce;
+        std::memcpy(slot, &word, sizeof(word));
+    }
+    gui->SetVisible(g_game->timeSource == nullptr);
+}
+
+namespace {
+
+constexpr uint32_t kSave_StatusChanged = 0x04000000u;   // goal save word bit 26
+constexpr uint32_t kSave_Announce = 0x08000000u;        // goal save word bit 27
+constexpr uint32_t kGoalFlag_AutoStart = 0x08u;          // NOTE: name assumed
+constexpr uint32_t kJobFlag_ShowCounters = 1u << 27;    // see SetGoalCountersSuppressed. NOTE: polarity unclear
+constexpr uint32_t kJobFlag_GoalStarted = 1u << 28;
+const uint8_t kCounterWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+
+uint32_t ReadSaveWord(const uint8_t* slot)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, slot, sizeof(word));
+    return word;
+}
+
+// The goal's progress counter element shows "done" or "done/total" (a
+// two-field element takes the total in its second field).
+void ShowGoalCounter(Goal* goal)
+{
+    goals::GoalProgress progress;
+    if (goal->status != goals::kGoal_Active || !goal->GetProgress(&progress) || !progress.name)
+        return;
+    hud::HudObject** found = hud::Hud().objects.Find(progress.name);
+    hud::HudObject* counter = found ? *found : nullptr;
+    if (!counter || !(counter->typeFlags & hud::kHud_Object))
+        return;
+    const char* text;
+    const char* second = nullptr;
+    if (progress.total == 0) {
+        text = ape::TempFormat("%d", progress.done);
+    } else if (counter->def && counter->def->textFieldCount > 1) {
+        text = ape::TempFormat("%d", progress.done);
+        second = ape::TempFormat("%d", progress.total);
+    } else {
+        (void)ape::TempHexString(counter->RegisteredName());   // compiled-out warning
+        text = ape::TempFormat("%d/%d", progress.done, progress.total);
+    }
+    if (counter->stateFlags & hud::HudObject::kState_Shown)
+        hud::SetFieldText(counter, text, 0);
+    else
+        counter->ShowText(-1.0f, text, true, false, nullptr, kCounterWhite);
+    if (second)
+        counter->SetFieldText(second, 1);
+}
+
+// The goal's prerequisites (up to four goal names) are complete; names not
+// in the list do not hold it back.
+bool PrerequisitesComplete(const ape::ApeTArray<Goal*>& list, const Goal* goal)
+{
+    for (uint32_t name : goal->field_8E4) {
+        if (!name)
+            break;
+        for (uint32_t i = 0; i < list.Count(); ++i) {
+            if (list[i]->nameHash == name) {
+                if (list[i]->status != goals::kGoal_Complete)
+                    return false;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+// @func 0x002E4040 JobManager::UpdateGoals
+void JobManager::UpdateGoals(float dt)
+{
+    GamePlayer& player = g_game->Player(0);
+    bool started = false;
+    for (uint32_t i = 0; i < player.goals.Count(); ++i) {
+        Goal* goal = player.goals[i];
+        uint8_t* slot = &player.field_20074[goal->saveSlot * 4];
+        const uint32_t word = ReadSaveWord(slot);
+
+        if (!started && ((word >> 28) == goals::kGoal_Active || (word & kSave_StatusChanged))) {
+            components::BinocucomComponent* gadget =
+                player.character ? static_cast<components::BinocucomComponent*>(entity::EntityGadget(player.character))
+                                 : nullptr;
+            if ((flags & kJobFlag_ShowCounters) && (!gadget || gadget->IsPutAway()))
+                ShowGoalCounter(goal);
+            GameEvent frame;
+            InitEvent06(frame, dt, reinterpret_cast<WorldObject*>(player.character));
+            goal->Update(0, frame);
+        }
+
+        uint32_t current = ReadSaveWord(slot);
+        if (g_game->cutsceneQueue.Count() != 0 || !(current & kSave_StatusChanged))
+            continue;
+        current = (current & ~kSave_StatusChanged) | kSave_Announce;
+        std::memcpy(slot, &current, sizeof(current));
+        if (goal->status != goals::kGoal_Complete)
+            continue;
+
+        goals::GoalProgress progress;
+        if (goal->GetProgress(&progress))
+            hud::ShowByName(progress.name, true, true, false);
+        if (started)
+            continue;
+
+        // Start the first waiting goal whose prerequisites are now done.
+        for (uint32_t j = 0; j < player.goals.Count(); ++j) {
+            Goal* next = player.goals[j];
+            if (next->status >= goals::kGoal_Active || !(next->flags & kGoalFlag_AutoStart) ||
+                !PrerequisitesComplete(player.goals, next))
+                continue;
+            // A goal of the level being played starts here; one in another
+            // level is left for the level change.
+            if (!next->Field960() || next->Field960() == g_game->pendingLevelHash) {
+                next->SetFlags(next->flags & ~0x7u);
+                next->Reset(false, -1);
+                next->ReapplyHints(nullptr);
+            }
+            trackedGoal = next;
+            started = true;
+            RespawnForGoal(next, 0);
+            flags |= kJobFlag_GoalStarted;
+            // NOTE: the console reads the progress record of the player's
+            // profile (index +0x00) into its pending pair; the port keeps one record.
+            g_game->progress.GetNotifyPair(&g_game->pendingCounts[1]);
+            if (g_game->minigame)
+                g_game->minigame->Slot18();
+            break;
+        }
+    }
+
+    if (flags & kJobFlag_GoalStarted) {
+        if ((g_game->stateFlags & 0x80) && g_game->subState == 0)
+            g_game->subState = 2;
+        flags &= ~kJobFlag_GoalStarted;
+    }
 }
 
 } // namespace game

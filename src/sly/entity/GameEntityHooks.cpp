@@ -1,6 +1,7 @@
 // openTIT - Stubs for GameEntityHooks.h.
 #include "sly/game/AudioVoices.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/entity/Character.h"
 
 #include <cstdlib>
 
@@ -27,7 +28,10 @@ bool MinigameFlag30()
     return minigame && (minigame->runFlags & gameplay::Minigame::kRun_Started);
 }
 GameCamera* MainGameCamera() { return nullptr; }
-uint32_t CharacterDefWord3D4(const EntityDef* def) { (void)def; return 0; }
+uint32_t CharacterDefWord3D4(const EntityDef* def)
+{
+    return static_cast<const CharacterDef*>(def)->disguise.episode;
+}
 uint32_t FxCurrentMode(EntityComponent* fx)
 {
     return static_cast<components::FxComponent*>(fx)->CurrentMode();

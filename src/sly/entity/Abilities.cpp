@@ -141,6 +141,15 @@ uint32_t AbilityHash(int index)
     return kAbilities[index].nameHash;
 }
 
+bool AbilityKnownByDefault(int index)
+{
+    static constexpr int kKnown[] = {0, 1, 2, 3, 14, 15, 16, 37, 45, 72};
+    for (int known : kKnown)
+        if (known == index)
+            return true;
+    return false;
+}
+
 // @func 0x0012A71C AbilityControlMask
 uint32_t AbilityControlMask(const AbilitySet& set, int moveState)
 {

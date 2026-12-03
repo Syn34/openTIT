@@ -6,6 +6,7 @@
 
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
+#include "ape/memory/ApeTArray.h"
 
 #include <cstdint>
 
@@ -71,6 +72,9 @@ float GetWorldFrameTime();
 
 // Per-frame procedural animation update (phase as for agl::EndFrame).
 void UpdateProcAnims(int phase);
+// Visible objects of the dynamic object list, collected by UpdateProcAnims
+// (0x011944D8).
+ApeTArray<ApeObj*>& GetVisibleDynamicObjectList();
 // Procedural animation manager and light list of the level (0x01194EC4,
 // 0x01194ED0).
 void CreateProcAnimManager();

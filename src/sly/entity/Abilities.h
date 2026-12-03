@@ -30,6 +30,12 @@ const AbilityInfo& GetAbility(int index);
 // Index of the ability with that name hash, -1 if none (0 is never found).
 int FindAbility(uint32_t nameHash);
 uint32_t AbilityHash(int index);
+// Whether a character definition grants the ability unless its "Abilities"
+// element says otherwise: Turn, Walk, Run, Jump, Skid, Combat, CombatStrafe,
+// Detach, InteractTreasure and Rewind. (On the console this is the byte in
+// front of each table entry, which AbilityInfo::field_18 of the previous
+// entry overlaps.)
+bool AbilityKnownByDefault(int index);
 
 // Per-character state byte of an ability.
 enum AbilityState : uint8_t {

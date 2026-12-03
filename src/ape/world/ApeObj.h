@@ -60,6 +60,7 @@ enum ApeCloneFlags : uint32_t {
 enum ApeObjFlags : uint32_t {
     kObjFlag_C0          = 0x00C0,  // NOTE: copied from the instance data
     kObjFlag_0100        = 0x0100,  // NOTE: selects the skinned bounds path of UpdateWorld
+    kObjFlag_VisQueued   = 0x0200,  // draw record refresh queued (ApeVisTable.h)
     kObjFlag_InDirtyList = 0x0400,  // root is queued in the dirty root list
     kObjFlag_Dirty       = 0x0800,  // world transform needs recomputing
     kObjFlag_1000        = 0x1000,  // NOTE: only copied by CopyFrom

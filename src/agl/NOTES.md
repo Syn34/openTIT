@@ -388,3 +388,27 @@ The full link was failing because of files outside `src/agl`: missing
   wrap tables at 0x010F117E..), translucent bucket draw 0x00514074 -> 0x00513B78 (depth pre-pass per sort
   group, needs 0x00538FA0).
 * 0x0059D6BC: process class 1 emitters always update and are prewarmed.
+
+## Scene draw buckets (worker C, round 3)
+* `AglInit.cpp`: `InitRenderScratch` 0x0050E410 (sizes from EngineConfig +0x144/+0x148/+0x1A8 are only
+  recorded; the render thread's stereo layout 0x010DDB88) and `CreateSceneBuckets` 0x0050D744: the 17
+  static buckets (0x010DC84C..0x010DD334, names at +0x10 from the static constructor 0x0052E164) are
+  registered as scene buckets 0..16 in console order: Opaque, Panorama, PreShadow, Translucent0-2,
+  ZTranslucent, WaterResolve, ScreenWarp, Effects1, PostShadow1/2, UI, PostPrim, Occluder, MotionTrail,
+  ThermalVision. Capacities from `EngineConfig::capacities_1AC` (default 0x800); Opaque writes stencil
+  0xFF, Translucent0 0x20. `kMaxSceneBuckets` is now 32.
+* Bucket classes (`AglDrawBucket.h`): `AglOpaqueBucket` (0x00B23410, key 0x007A1120: distance step
+  capped by the view light limit = EngineConfig +0x30 (`GetViewLightLimit`), material sort key, texture
+  serial, mesh serial), `AglTranslucentBucket` (0x00B23434 and the UI class 0x00B23480, key 0x007A1290:
+  view depth + sort bias / 2), `AglZTranslucentBucket` (0x00B23458, Draw 0x00514074 -> depth pre-pass per
+  run of equal keys 0x00513B78 with built-in material 2 and `AglSubMesh::DrawDepthPrepass` 0x00538FA0),
+  `AglScreenEffectBucket` (0x00B23CA8, Draw 0x00514B0C only when render target field_100 bit 3 is set:
+  alpha mask pass 0x00514200 with built-in material 0 and `maskColor` (+0xB0, vertex constant 4), then
+  0x00514838: item screen rectangles 0x005145C0 copied into the frame copy (`CopySurfaceRect`
+  0x00536C3C from `GetFrameColorSurface` 0x00537CB8), the whole frame above 90% coverage or 96
+  rectangles, then the items). Bucket slot 2 is now `AddItem(item, requestKey)`; the request key is
+  (sort bias << 8 | bucket). The key functions (0x007A1xxx) are outside the counted range (untagged).
+* `UploadWorldViewProj` and `ItemMatrix` (AglShaderClasses.cpp) are now shared (AglShaderClass.h).
+* `CloseParticleGeometry` 0x00510554 (free-space low watermarks `minFreeVertexBytes` /
+  `minFreeIndexBytes`, old field_DC/field_E0); its caller 0x005105E0 is not ported.
+* `ThermalObjectTechnique::BeginMaterial` 0x0054CE80 / `Draw` 0x0054D23C.

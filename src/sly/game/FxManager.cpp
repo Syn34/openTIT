@@ -4,6 +4,14 @@
 #include "sly/game/FxEffects.h"
 
 #include "agl/AglRenderThread.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "sly/game/SlyGame.h"
+
+#include <cmath>
+#include <cstring>
 
 #include "platform/Platform.h"
 #include "sly/entity/Entity.h"
@@ -165,6 +173,142 @@ void FxManager::AddCameraShake(const CameraShake& shake)
         return;
     }
     shakes.PushBack(shake);
+}
+
+// @func 0x002EE488 FxManager::StrongestShake
+void FxManager::StrongestShake(uint32_t& index, float& intensity) const
+{
+    index = 0;
+    intensity = 0.0f;
+    for (uint32_t i = 0; i < shakes.Count(); ++i) {
+        const CameraShake& shake = shakes[i];
+        const float elapsed = shake.values[0];
+        const float duration = shake.values[1];
+        const float range = shake.values[12];
+
+        // Distance attenuation around the shake's centre, felt by the
+        // first player's character.
+        float strength = 1.0f;
+        entity::Entity* character = g_game->Player(0).character;
+        if (range > 0.0f && character) {
+            const ape::Vec3 at = character->HasTypeBit(0) ? character->GetAimPoint() : character->transform.translation;
+            const float dx = at.x - shake.position.x;
+            const float dy = at.y - shake.position.y;
+            const float dz = at.z - shake.position.z;
+            const float distanceSq = dx * dx + dy * dy + dz * dz;
+            if (distanceSq > range * range) {
+                strength = 0.0f;
+            } else if (shake.radius >= 0.0f && range - shake.radius > 0.0f) {
+                const float beyond = std::sqrt(distanceSq) - shake.radius;
+                if (beyond > 0.0f)
+                    strength -= beyond / (range - shake.radius);
+            }
+        }
+
+        float value = shake.values[2] * strength;
+        const float fadeStart = shake.values[5];
+        if (fadeStart < elapsed) {
+            uint32_t curve = 0;
+            std::memcpy(&curve, &shake.values[4], sizeof(curve));
+            const float t = (elapsed - fadeStart) / (duration - fadeStart);
+            float fade;
+            switch (curve) {
+            case kShakeFalloff_Exponential: fade = t * t; break;
+            case kShakeFalloff_ToStart:
+                value -= shake.values[3];
+                fade = 1.0f - t;
+                break;
+            case kShakeFalloff_Smooth: fade = ape::FastSin(t * 3.14159265f); break;
+            case kShakeFalloff_Linear: fade = t; break;
+            default: fade = 0.0f; break;
+            }
+            fade = fade <= 1.0f ? fade : 1.0f;   // NaN gives 1
+            fade = fade >= 0.0f ? fade : 0.0f;
+            value *= 1.0f - fade;
+            if (curve == kShakeFalloff_ToStart)
+                value += shake.values[3];
+        }
+        if (value > intensity) {
+            index = i;
+            intensity = value;
+        }
+    }
+}
+
+// @func 0x002EE7D0 FxManager::UpdateCameraShakes
+void FxManager::UpdateCameraShakes(float dt)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    constexpr float kTwoPi = 6.2831853f;
+    if (shakes.Count() != 0 && g_game && g_game->mainView) {
+        uint32_t index = 0;
+        float intensity = 0.0f;
+        StrongestShake(index, intensity);
+        const CameraShake& shake = shakes[index];
+        const float time = shake.values[0];
+        const float pitch = shake.values[6] * kDegToRad * ape::FastSin(shake.values[9] * time * kTwoPi) * intensity;
+        const float yaw = shake.values[7] * kDegToRad * ape::FastSin(shake.values[10] * time * kTwoPi) * intensity;
+        const float roll = shake.values[8] * kDegToRad * ape::FastSin(shake.values[11] * time * kTwoPi) * intensity;
+
+        // NOTE: the console's axis constants 0x01164B50/60/70 are taken to
+        // be +X, +Y and +Z.
+        ape::Matrix34 view = g_game->mainView->view;
+        ape::Matrix34 rotation{};
+        ape::MatrixAxisAngle(pitch, rotation, {1.0f, 0.0f, 0.0f, 0.0f});
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PostMultiply(view, rotation);
+        ape::MatrixAxisAngle(yaw, rotation, {0.0f, 1.0f, 0.0f, 0.0f});
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PostMultiply(view, rotation);
+        ape::MatrixAxisAngle(roll, rotation, {0.0f, 0.0f, 1.0f, 0.0f});
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PostMultiply(view, rotation);
+        g_game->mainView->SetViewMatrix(view);
+    }
+
+    // Advance the shakes; a finished one is replaced by the last.
+    for (uint32_t i = 0; i < shakes.Count(); ++i) {
+        shakes[i].values[0] += dt;
+        if (shakes[i].values[0] < shakes[i].values[1])
+            continue;
+        const uint32_t last = shakes.Count() - 1u;
+        if (i != last)
+            shakes[i] = shakes[last];
+        shakes.PopBack();
+        --i;
+    }
+}
+
+// @func 0x002EED60 FxManager::Update
+void FxManager::Update(float dt)
+{
+    if (g_fxPaused)
+        return;
+    int32_t i = effects.FirstIndex();
+    while (i != effects.kNone) {
+        FxEffect*& effect = effects.At(i);
+        if (effect->IsFinished()) {
+            const uint32_t next = effects.Erase(effects.HandleAt(i));
+            if (effect) {
+                delete effect;
+                effect = nullptr;
+            }
+            i = (effects.Count() && (next >> 16) != 0xFFFFu) ? int32_t(next >> 16) : effects.kNone;
+            continue;
+        }
+        effect->Slot2(dt * effect->value);
+        i = effects.NextIndex(i);
+    }
+
+    UpdateCameraShakes(dt);
+    if (std::fabs(cameraRoll) > 1e-5f && g_game && g_game->mainView) {
+        ape::Matrix34 view = g_game->mainView->view;
+        ape::Matrix34 rotation{};
+        ape::MatrixAxisAngle(cameraRoll * 0.017453292f, rotation, {0.0f, 0.0f, 1.0f, 0.0f});
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PostMultiply(view, rotation);
+        g_game->mainView->SetViewMatrix(view);
+    }
 }
 
 // Bones that get a slow-time trail towards their child, sorted (0x00AD9700).

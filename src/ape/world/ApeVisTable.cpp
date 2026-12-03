@@ -5,6 +5,15 @@
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeRenderNode.h"
+#include "ape/world/ApeScene.h"
+#include "ape/world/ApeSkeleton.h"
+
+#include "agl/AglParticleProps.h"
+#include "ape/math/ApeBounds.h"
+#include "ape/math/ApeMatrixOps.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace ape::world {
 
@@ -121,6 +130,153 @@ void ApeRenderObj::SyncVisRecord()
     world.zAxis = { m_world.zAxis.x, m_world.zAxis.y, m_world.zAxis.z, world.zAxis.pad };
     world.translation = { m_world.translation.x, m_world.translation.y, m_world.translation.z,
                           world.translation.pad };
+}
+
+// @func 0x00579C50 FillVisRecord
+void FillVisRecord(ApeVisRecord& record, ApeRenderObj& obj)
+{
+    const ApeDef* def = obj.GetDef();
+    const bool visible = obj.IsVisible();
+    const bool shadow = visible && (obj.m_flags142 & 0x80) && (obj.m_flags142 & 0x40);
+    const bool custom = (obj.m_flags & kObjFlag_C0) == kObjFlag_C0 || obj.m_renderCallback;
+
+    const Matrix34& world = obj.GetWorld();
+    record.world.xAxis = { world.xAxis.x, world.xAxis.y, world.xAxis.z, record.world.xAxis.pad };
+    record.world.yAxis = { world.yAxis.x, world.yAxis.y, world.yAxis.z, record.world.yAxis.pad };
+    record.world.zAxis = { world.zAxis.x, world.zAxis.y, world.zAxis.z, record.world.zAxis.pad };
+    record.world.translation = { world.translation.x, world.translation.y, world.translation.z,
+                                 record.world.translation.pad };
+    record.bounds = obj.m_worldBounds;
+    record.regionMask = obj.m_regionMask;
+    record.drawDistSq = obj.m_drawDistSq;
+
+    uint16_t flags = 0;
+    if (visible)
+        flags |= kVisRecord_Visible;
+    if (def)
+        flags |= kVisRecord_HasDef;
+    if (obj.IsDynamic())
+        flags |= kVisRecord_Dynamic;
+    if (obj.GetSkeleton())
+        flags |= kVisRecord_Skeleton;
+    if (obj.m_lightGroupMask)
+        flags |= kVisRecord_LightGroup;
+    if (shadow)
+        flags |= kVisRecord_Shadow;
+    if (custom)
+        flags |= kVisRecord_Custom;
+    record.flags = flags;
+    record.lightGroupMask = obj.m_lightGroupMask;
+    record.lightLink = obj.m_lightLink;
+
+    // Half size of the definition's box (of the bounding sphere's box
+    // without one); a skeleton can reach further by its root offset.
+    Aabb box;
+    if (def)
+        box = def->GetBounds();
+    else
+        AabbFromSphere(box, obj.m_worldBounds);
+    float half[3] = { (box.max.x - box.min.x) * 0.5f, (box.max.y - box.min.y) * 0.5f,
+                      (box.max.z - box.min.z) * 0.5f };
+    if (flags & kVisRecord_Skeleton) {
+        const ApeSkeleton* skeleton = obj.GetSkeleton();
+        Vec3 offset = skeleton->bones[0].local->translation;
+        Matrix34RotateVectorInPlace(offset, world);
+        const float grow = std::max(offset.z, std::max(offset.x, offset.y));
+        for (float& h : half)
+            h += grow;
+    }
+    record.halfExtents[0] = half[0];
+    record.halfExtents[1] = half[1];
+    record.halfExtents[2] = half[2];
+
+    record.lodDist[1] = 0.0f;
+    record.byteA8 = obj.m_byteA8;
+    record.lodDist[2] = 0.0f;
+    if (!def) {
+        record.nearFadeDist = 0.0f;
+        record.nearFadeRange = 0;
+        record.minNearFadeAlpha = 0;
+        record.lodCount = 1;
+        record.lodDist[0] = 1.0f;
+    } else if (def->GetType() == kObjType_GeomDef) {
+        const auto* geom = static_cast<const ApeGeomDef*>(def);
+        record.lodDist[0] = 0.0f;
+        record.nearFadeDist = geom->m_nearZFadeDist;
+        record.nearFadeRange = uint16_t(int64_t(geom->m_nearZFadeRange / 100.0f * 65535.0f));
+        record.minNearFadeAlpha = uint16_t(int64_t(geom->m_minNearFadeAlpha * 65535.0f));
+        record.lodCount = geom->m_lodCount;
+        for (int i = 0; i < 3 && i < geom->m_lodCount; ++i)
+            record.lodDist[i] = geom->m_lods[i].switchDist;
+    } else {
+        // Emitters: one "LOD" up to the far cull distance of their properties.
+        const auto* emitter = static_cast<const ApeEmitterDef*>(def);
+        record.nearFadeDist = 0.0f;
+        record.nearFadeRange = 0;
+        record.minNearFadeAlpha = 0;
+        record.lodCount = 1;
+        record.lodDist[0] = -emitter->m_particleDef->emitterFarCull;
+    }
+
+    record.shadowMesh = nullptr;
+    if (shadow && def) {
+        const auto* geom = static_cast<const ApeGeomDef*>(def);
+        record.shadowMesh = geom->m_lods[geom->m_shadowLod].mesh;
+        record.shadowZCullDist = geom->m_shadowZCullDist;
+    }
+}
+
+void RefreshVisRecord(ApeRenderObj& obj)
+{
+    if (obj.m_visSlot == 0xFFFF && obj.IsVisible())
+        AllocVisRecord(obj);
+    if (obj.m_visSlot != 0xFFFF)
+        FillVisRecord(GetVisTable().records[obj.m_visSlot], obj);
+}
+
+namespace {
+// NOTE: the console's queue has a fixed capacity (objects past it are not
+// queued); this one grows.
+std::vector<ApeRenderObj*> g_visUpdateQueue;   // 0x0116BD08
+} // namespace
+
+void QueueVisRecordUpdate(ApeRenderObj& obj)
+{
+    g_visUpdateQueue.push_back(&obj);
+    obj.m_flags |= kObjFlag_VisQueued;
+}
+
+void FlushVisRecordUpdates()
+{
+    for (ApeRenderObj* obj : g_visUpdateQueue) {
+        RefreshVisRecord(*obj);
+        obj->m_flags &= ~kObjFlag_VisQueued;
+    }
+    g_visUpdateQueue.clear();
+}
+
+// Objects changed while a scene loads refresh their record at once; later
+// changes are queued for the end of the frame (once per object). Then the
+// bounds go to the render node as for every object.
+void RefreshVisRecordOnBoundsChange(ApeRenderObj& obj)
+{
+    if (IsSceneLoading())
+        RefreshVisRecord(obj);
+    else if (!(obj.m_flags & kObjFlag_VisQueued))
+        QueueVisRecordUpdate(obj);
+    obj.ApeObj::OnBoundsChanged();
+}
+
+// @func 0x005A0CD4 ApeGeomInstance::OnBoundsChanged
+void ApeGeomInstance::OnBoundsChanged()
+{
+    RefreshVisRecordOnBoundsChange(*this);
+}
+
+// @func 0x005A46FC ApeEmitterInstance::OnBoundsChanged
+void ApeEmitterInstance::OnBoundsChanged()
+{
+    RefreshVisRecordOnBoundsChange(*this);
 }
 
 // @func 0x005A0158 ApeGeomInstance::~ApeGeomInstance

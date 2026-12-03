@@ -943,7 +943,7 @@ void SoundActorB17728::UpdateOpen(bool& open)
         if (!playerDef || !(playerDef->classBits & 0x08))
             return;
         const auto* character = static_cast<const CharacterDef*>(playerDef);
-        open = character->characterName == d->requiredCharacter || character->field_3D4 != 0;
+        open = character->characterName == d->requiredCharacter || character->disguise.episode != 0;
         return;
     }
 }

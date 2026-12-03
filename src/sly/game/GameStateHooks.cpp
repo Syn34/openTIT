@@ -4,6 +4,8 @@
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/FxManager.h"
 #include "sly/levels/ARServer.h"
 #include "sly/components/Components.h"
 #include "sly/game/hud/HudCostumeWheel.h"
@@ -20,16 +22,32 @@ void UpdateGadgetViewEntities(float) {}
 void PostUpdateGadgetViewEntities(float) {}
 void CharacterPreUpdate(entity::Entity*) {}
 void UpdateEconomyTimers(float) {}
-void JobManagerUpdateGoals(float) {}
-void JobManagerUpdateGoalHud() {}
-void JobManagerCheckJobEnd() {}
+void JobManagerUpdateGoals(float dt)
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->UpdateGoals(dt);
+}
+void JobManagerUpdateGoalHud()
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->UpdateGoalHud();
+}
+void JobManagerCheckJobEnd()
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->CheckJobEnd();
+}
 void JobManagerStartLevelGoals() {}
 void AnimStreamerUpdate(void*, float) {}
 void AnimStreamerEndFrame(void*) {}
 uint32_t AnimStreamerBytesQueued(void*) { return 0; }
 uint32_t AnimStreamerField118(void*) { return 0; }
 void AnimFinishPoses() {}
-void FxManagerUpdate(float) {}
+void FxManagerUpdate(float dt)
+{
+    if (game::FxManager* fx = game::GetFxManager())
+        fx->Update(dt);
+}
 void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
 void ResetEntities(bool) {}
 void WorldClearLevelObjects() {}

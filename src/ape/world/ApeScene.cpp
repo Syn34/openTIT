@@ -24,8 +24,8 @@ namespace ape::world {
 namespace {
 ApeScene* s_scenes[ApeScene::kMaxScenes] = {};   // 0x01193060
 uint8_t s_sceneCount = 0;                         // 0x01193080
-// Set while a scene is being created/loaded (0x0119300E). NOTE: its
-// readers are not ported.
+// Set while a scene is being created/loaded (0x0119300E): draw records
+// are then refreshed at once instead of at the end of the frame.
 bool s_sceneLoading = false;
 // Set while DestroyScene releases objects (0x0116BD05). NOTE: its readers
 // are not ported.
@@ -193,6 +193,11 @@ ApeScene* CreateScene(uint32_t createFlags)
     iff::BeginLoadedObjectList(&scene->m_loadedObjects);
     g_levelInstanceOffset = kWorldZero;
     return scene;
+}
+
+bool IsSceneLoading()
+{
+    return s_sceneLoading;
 }
 
 ApeScene* GetScene(int index)

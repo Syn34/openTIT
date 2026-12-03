@@ -8,6 +8,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeEmitterCull.h"
 #include "ape/world/ApeRegions.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeWorldHooks.h"
@@ -585,6 +586,13 @@ ApeObj* ApeGeomInstance::Clone(uint32_t flags)
     CloneChildren(*copy, *this, flags);
     FinishRootClone(*copy, *this, flags);
     return copy;
+}
+// @func 0x005A4890 ApeEmitterInstance::SetCullList
+void ApeEmitterInstance::SetCullList(const ApeEmitterCullList* list)
+{
+    m_cameraList = list;
+    auto* def = static_cast<ApeEmitterDef*>(GetDef());
+    def->m_particleBuffer->SetCullVolumes(list ? &list->volumes : nullptr);
 }
 
 // @func 0x005A42D0 ApeEmitterInstance::Clone
