@@ -5,6 +5,7 @@
 // the rest keep their offset.
 #pragma once
 
+#include "ape/container/ApeTSortedMap.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 
@@ -193,6 +194,14 @@ struct WheeledVehicleWheelDesc {
     float field_EC = 3.0f;          // +0xEC
     ape::ApeTArray<WheeledVehicleEffectDesc> effects[5];   // +0xF0 (0x14 bytes each)
 };
+
+// Wheel descriptions registered by name hash (the vehicle code's file-local
+// map 0x01056C00, 4 entries to start with, bucket allocated): a named wheel
+// of a definition can be inherited by later wheels.
+ape::ApeTSortedMap<WheeledVehicleWheelDesc*>& WheelDescRegistry();
+// Deletes every registered wheel description and empties the registry
+// (0x00234558; run when the level's entities are unloaded).
+void ClearWheelDescRegistry();
 
 } // namespace objects
 } // namespace sly

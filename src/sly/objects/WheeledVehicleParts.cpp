@@ -1,6 +1,7 @@
 // openTIT - Wheeled vehicle definition parts (see WheeledVehicleParts.h).
 #include "sly/objects/WheeledVehicleParts.h"
 
+#include "ape/memory/ApeAllocator.h"
 #include "ape/xml/ApeXml.h"
 
 #include <cstring>
@@ -237,6 +238,24 @@ void WheeledVehicleWheelDesc::CopyFrom(const WheeledVehicleWheelDesc& other)
     field_EC = other.field_EC;
     for (int i = 0; i < 5; ++i)
         WheeledVehicleEffectsDesc::AppendEffects(effects[i], other.effects[i], false);
+}
+
+ape::ApeTSortedMap<WheeledVehicleWheelDesc*>& WheelDescRegistry()
+{
+    static ape::ApeTSortedMap<WheeledVehicleWheelDesc*> registry(4, ape::GetBucketAllocator());
+    return registry;
+}
+
+// @func 0x00234558 ClearWheelDescRegistry
+void ClearWheelDescRegistry()
+{
+    ape::ApeTSortedMap<WheeledVehicleWheelDesc*>& registry = WheelDescRegistry();
+    auto* entries = registry.Data();
+    for (uint16_t i = 0; i < registry.Count(); ++i) {
+        delete entries[i].value;
+        entries[i].value = nullptr;
+    }
+    registry.Clear();
 }
 
 } // namespace objects

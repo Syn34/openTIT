@@ -385,6 +385,13 @@ public:
     // The current record, else the first non-debug record that lists the
     // running level (0x002DDD24).
     Job* CurrentEpisode() const;
+    // The current episode's hideout level, 0 without an episode.
+    // @func 0x00787534 JobManager::CurrentHideoutLevel
+    uint32_t CurrentHideoutLevel() const
+    {
+        const Job* episode = CurrentEpisode();
+        return episode ? episode->nameHash : 0;
+    }
     // 0x35C-byte record whose id (+0x2D4) is `id`, or null (0x002DABCC).
     Job* FindJobById(uint32_t id) const;
     // Its index, or -1.

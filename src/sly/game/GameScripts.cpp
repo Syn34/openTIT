@@ -4,6 +4,8 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
+#include "sly/levels/GameServices.h"
+#include "sly/levels/ScriptServices.h"
 
 namespace sly {
 
@@ -108,6 +110,17 @@ bool SetScriptObjectVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash, 
         return false;
     static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetObject(object);
     return true;
+}
+
+// @func 0x004A66D0 GetScriptEntityVar
+entity::Entity* GetScriptEntityVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash)
+{
+    if (!instance)
+        return nullptr;
+    ape::ApeRefCounted* object = instance->ResolveObject(varHash, false);
+    if (!object || levels::WorldObjectUserTag(object) != levels::kUserTag_EntityAlt)
+        return nullptr;
+    return static_cast<entity::Entity*>(levels::WorldObjectUserData(object));
 }
 
 // @func 0x004A674C SetScriptIntVar

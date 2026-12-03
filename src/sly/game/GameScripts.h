@@ -10,6 +10,8 @@ class ApeAnimScriptInstance;
 class ApeRefCounted;
 }
 
+namespace sly { namespace entity { class Entity; } }
+
 namespace sly {
 
 // New instance of `script` with its "this" variable bound to `object`
@@ -38,6 +40,9 @@ ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slo
 // Binds the object variable `varHash` of the instance; false if it is
 // missing or not an object variable.
 bool SetScriptObjectVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash, ape::ApeRefCounted* object);
+// The entity the object variable `varHash` refers to (its scene object
+// carries the entity as "Entity" user data), else null.
+entity::Entity* GetScriptEntityVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash);
 // Sets the int variable `varHash`; false if missing or of another type.
 bool SetScriptIntVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash, int32_t value);
 

@@ -474,6 +474,10 @@ public:
     void LeaveStack();
 
     bool Suppressed() const { return (stateFlags & kState_Suppressed) != 0; }
+    // The element is in animation state 5 (see animState). NOTE: the state's
+    // meaning is not known (kHudStateNames ends at 4, the outro).
+    // @func 0x0078751C HudObject::InState5
+    bool InState5() const { return (animState >> 1) == 5; }
 
     enum StateFlags : uint32_t {
         kState_Suppressed = 0x02000000,   // bit 25: show/hide requests are ignored
