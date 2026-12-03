@@ -234,8 +234,8 @@ namespace {
 
 // Queues one mesh part, in the request's bucket, else the material's, else
 // by transparency: blended materials (4), faded instances (6), opaque (0).
-// NOTE: the console also hands the buckets the key (sort bias << 8 |
-// bucket); the bucket classes compute their own keys.
+// The bucket gets the request key (sort bias << 8 | bucket index) and
+// computes its own sort key from it.
 void QueuePart(AglSubMesh* mesh, AglMaterial* material, const AglDrawParams& params)
 {
     AglRenderItem* item = BuildRenderItem(mesh, material, params);
@@ -246,7 +246,7 @@ void QueuePart(AglSubMesh* mesh, AglMaterial* material, const AglDrawParams& par
             bucket = material->blendEnable ? 4 : (params.alpha != 0xFF ? 6 : 0);
     }
     if (AglDrawBucket* target = GetSceneBucket(bucket))
-        target->AddUnsorted(item);
+        target->AddItem(item, (uint32_t(int32_t(params.sortBias)) << 8) | bucket);
 }
 
 // Only materials with flag 0x20 are drawn by the scene.

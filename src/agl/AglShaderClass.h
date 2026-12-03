@@ -12,6 +12,7 @@
 #pragma once
 
 #include "agl/AglShader.h"
+#include "ape/math/ApeMath.h"
 
 #include "ape/memory/ApeTArray.h"
 
@@ -105,6 +106,11 @@ void ApplyFog(int layer, bool enable, uint32_t colorConstant);
 // ApplyFog for a render item: layer from item flag 0x40, enabled by
 // material flag 0x40 (NOTE: "receives fog").
 void ApplyItemFog(const AglRenderItem* item, uint32_t colorConstant);
+// Uploads world x view-projection of a render item, transposed, to the four
+// vertex constant registers starting at 'reg'.
+void UploadWorldViewProj(const AglRenderItem* item, uint32_t reg);
+// The world matrix of a render item.
+ape::Matrix34 ItemMatrix(const AglRenderItem* item);
 
 // Description of a material as stored in level data (the parts SetupMaterial reads).
 // NOTE: the material header chunk ("MTLH", 0x0051C704) names the texture

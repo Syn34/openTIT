@@ -63,7 +63,7 @@ void QueueMeshDrawWithMaterials(AglTopology* mesh, AglDrawParams& params, AglMat
 // --- scene buckets ---
 // The renderer's draw buckets in creation order (count at 0x010DDA8C,
 // pointers after it on the console). Index 0 is the main opaque bucket.
-constexpr int kMaxSceneBuckets = 16;
+constexpr int kMaxSceneBuckets = 32;
 void RegisterSceneBucket(AglDrawBucket* bucket);
 AglDrawBucket* GetSceneBucket(int index);
 int GetSceneBucketCount();

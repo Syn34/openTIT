@@ -61,7 +61,10 @@ public:
     // facing the camera and scaled with the distance.
     void RenderInstance() override;
     // Slot 16: messages of the aim state machine (state 0 idle, 1 aiming,
-    // 2 super shot, 3 dodge).
+    // 2 super shot, 3 dodge). The aim is held with the lock-on input, the
+    // super shot with the aim input; a super shot marks targets in slow
+    // motion while its input is held (draining the player's power meter),
+    // then turns onto each marked target and shoots it.
     virtual bool OnAimMessage(const Message& message);
 
     // -- target --------------------------------------------------------------
@@ -131,6 +134,19 @@ public:
     bool TryAimDodge();
     // Pad rumble for a player character.
     void Rumble(float intensity, float duration) const;
+
+    // -- aim states (parts of OnAimMessage) -------------------------------------
+    void EnterAimState(int state);
+    void ExitAimState(int state, int nextState);
+    bool UpdateIdle(float dt);
+    bool UpdateAiming(float dt);
+    bool UpdateSuperShot(float dt);
+    bool UpdateDodge(float dt);
+    // Fire and charge input of the idle and aiming states.
+    void UpdateFireInput(float dt);
+    // The owner may start aiming (or a super shot) in its current state.
+    bool AimAllowed();
+    bool SuperShotAllowed();
 
     // -- slow motion ----------------------------------------------------------
     // Slows the game down to `scale` (<= 0: 1) while the character and the

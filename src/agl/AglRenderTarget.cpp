@@ -788,7 +788,8 @@ float g_groupAnimationScale[8] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0
 
 // The light limit of the display settings, clamped to 63, published at the
 // start of every view as integer and float (EngineConfig 0x010C5A54 /
-// 0x010C5A50). NOTE: their readers are not identified.
+// 0x010C5A50). The float also caps the distance step of the opaque bucket's
+// sort keys.
 int32_t g_viewLightLimit = 0;
 float g_viewLightLimitF = 0.0f;
 
@@ -809,6 +810,11 @@ void UpdateFogConstants(AglFog& fog)
 }
 
 } // namespace
+
+float GetViewLightLimit()
+{
+    return g_viewLightLimitF;
+}
 
 // @func 0x00521D20 AglRenderTarget::BeginRender
 // NOTE: the console stores the render copy as the rendering target (its

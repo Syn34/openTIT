@@ -64,32 +64,12 @@ ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y -
 float Length(const ape::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 float Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
-// Shortest rotation turning direction `from` into direction `to` (both
-// normalised here). Opposite directions turn half way round an axis
-// perpendicular to `from`. NOTE: the engine's helper 0x0074D4B8 (not
-// ported in this module).
+// Shortest rotation turning direction `from` into direction `to` (the
+// engine's ape::QuatRotationArc, 0x0074D4B8).
 ape::Quat RotationArc(const ape::Vec3& from, const ape::Vec3& to)
 {
-    const float fromLength = Length(from);
-    const float toLength = Length(to);
-    const ape::Vec3 a = {from.x / fromLength, from.y / fromLength, from.z / fromLength, 0.0f};
-    const ape::Vec3 b = {to.x / toLength, to.y / toLength, to.z / toLength, 0.0f};
-    const float w = 1.0f + Dot(a, b);
     ape::Quat q;
-    if (std::fabs(w) > 0.001f) {
-        q = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, w};
-    } else if (a.x > a.y) {
-        const float length = std::sqrt(a.x * a.x + a.z * a.z);
-        if (length < 0.0001f)
-            return {0.0f, 0.0f, 0.0f, 1.0f};
-        q = {-a.z / length, 0.0f, a.x / length, 0.0f};
-    } else {
-        const float length = std::sqrt(a.y * a.y + a.z * a.z);
-        if (length < 0.0001f)
-            return {0.0f, 0.0f, 0.0f, 1.0f};
-        q = {0.0f, a.z / length, -a.y / length, 0.0f};
-    }
-    ape::QuatNormalize(q, q);
+    ape::QuatRotationArc(q, from, to);
     return q;
 }
 
@@ -131,7 +111,7 @@ void TurnPartToward(ape::world::ApeObj* part, const ape::Quat& wanted)
 // NOTE: the console builds the control base from a temporary copy of the
 // description, whose destruction takes the description's name out of the
 // component template table; the port does not copy it.
-SplineFollowerComponent::SplineFollowerComponent(const entity::ComponentDesc* desc) : ControlComponent(desc) {}
+SplineFollowerComponent::SplineFollowerComponent(const entity::ComponentDesc* desc) : SplineControlBase(desc) {}
 
 // @func 0x00280780 SplineFollowerComponent::~SplineFollowerComponent
 // @func 0x002808B4 SplineFollowerComponent::~SplineFollowerComponent (deleting)

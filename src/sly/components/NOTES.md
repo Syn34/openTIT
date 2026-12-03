@@ -212,10 +212,12 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   (base +0x18, vtable 0x00B1D0BC, thunks 0x002C9660 / 0x002C9CE4 / 0x002C9C98); the port keeps
   the machine as the member `AimMachine`. The firing machine (+0x270, vtable 0x00B1D040,
   0x002CB8A0 / 0x002CB098) is `FireMachine`.
-* The aim-state handler 0x002C7340 (slot 16, 9 KB) is TODO; its structure is summarised above
-  the stub. Without it the component never enters the aim states on its own.
+* The aim-state handler 0x002C7340 (slot 16, 9 KB) is ported as OnAimMessage plus one helper
+  per state. Inputs: kInput_LockOn (L1 "ShootAim") held field_84 s enters aiming, released
+  field_88 s leaves it; kInput_Aim (R2) is the super shot (ability 0x43 "SuperShot"); kInput_Fire
+  fires, kInput_Bit30 held charges. The super shot steps (layer 1, 0..9) are named in the source.
 * Ability indices used: 0x42 ShootAim, 0x56 ShootingAutoFire, 0x57 ShootingChargeShot,
-  0x58 ShootingTripleShot, 0x59/0x5A ShootingUpgrade1/2 (0x43 is read by the TODO handler).
+  0x58 ShootingTripleShot, 0x59/0x5A ShootingUpgrade1/2, 0x43 SuperShot.
 * Hooks: CharacterShoulderSettings (CharacterDef +0x510 block untyped), ShooterCollisionGroup,
   CountsAsCrackShotKill, EntityShootingIgnored. The spine aim writes `AnimBoneOverride`
   records into AnimController::boneOverrides (+0x70); nothing consumes them yet.

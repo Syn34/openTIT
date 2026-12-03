@@ -1059,6 +1059,8 @@ bool SetupWarpMaterial(AglMaterial* material, const AglMaterialDesc* desc)
     return true;
 }
 
+} // namespace
+
 // Uploads world x view-projection of a render item, transposed, to the
 // four vertex constant registers starting at 'reg' (inlined into the
 // technique Draw functions on the console).
@@ -1082,6 +1084,8 @@ void UploadWorldViewProj(const AglRenderItem* item, uint32_t reg)
             transposed[c * 4 + r] = mvp[r][c];
     Cmd().SetVertexProgramConstants(reg, 16, transposed);
 }
+
+namespace {
 
 // --- per-item state shared by the technique Draw functions --------------------------
 // (inlined into every Draw on the console)
@@ -1147,6 +1151,8 @@ void EndItemAlpha(const AglRenderItem* item)
         Cmd().SetBlendEnable(false);
 }
 
+} // namespace
+
 // The item's world transform as a matrix.
 ape::Matrix34 ItemMatrix(const AglRenderItem* item)
 {
@@ -1157,6 +1163,8 @@ ape::Matrix34 ItemMatrix(const AglRenderItem* item)
     m.translation = { item->position[0], item->position[1], item->position[2], 0.0f };
     return m;
 }
+
+namespace {
 
 void Mul4(float out[4], const float a[4], const float b[4])
 {

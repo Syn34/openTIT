@@ -853,6 +853,13 @@ ShoulderCameraMode::~ShoulderCameraMode()
     }
 }
 
+// @func 0x00761730 ShoulderCameraMode::SetFov
+void ShoulderCameraMode::SetFov(float fov)
+{
+    const float capped = 179.0f - fov >= 0.0f ? fov : 179.0f;   // NaN gives 179
+    settings.fov = capped - 1.0f >= 0.0f ? capped : 1.0f;
+}
+
 // TODO(0x00107890 ShoulderCameraMode::Update)
 void ShoulderCameraMode::Update(float /*dt*/, CameraViewState& /*view*/) {}
 

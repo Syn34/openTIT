@@ -76,7 +76,7 @@ void DrawObjectOutline(ApeRenderObj* object, const ApeDrawParams& params, Outlin
         item->field_40 = agl::KeepForFrame(&extra, sizeof(extra));
         item->flags = uint8_t((item->flags & ~agl::kItemFlag_ExtraSizeMask) | agl::ItemExtraSizeBits(sizeof(extra)));
         if (bucket)
-            bucket->AddUnsorted(item);
+            bucket->AddItem(item);
     }
 }
 

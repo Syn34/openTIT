@@ -40,7 +40,26 @@ struct SplineFollowerSettings {
     uint32_t scriptA0;           // +0x58
 };
 
-class SplineFollowerComponent : public ControlComponent {
+// The control base the spline follower derives from (vtable 0x00B1C478):
+// a controller with nothing to bind or update whose slot 17 answers false.
+// NOTE: the console class name is unknown; only the spline follower is
+// built on it.
+class SplineControlBase : public ControlComponent {
+public:
+    explicit SplineControlBase(const entity::ComponentDesc* desc) : ControlComponent(desc) {}
+    // @func 0x00763CCC SplineControlBase::~SplineControlBase
+    // @func 0x00763DC8 SplineControlBase::~SplineControlBase (deleting)
+    ~SplineControlBase() override = default;
+    // @func 0x00763EE8 SplineControlBase::OnOwnerSpawned
+    void OnOwnerSpawned(entity::Entity* owner) override { (void)owner; }
+    // @func 0x00763EEC SplineControlBase::Update
+    void Update(float dt) override { (void)dt; }
+    // Slot 17 (+0x44).
+    // @func 0x00763EF0 SplineControlBase::Flag24
+    virtual bool Flag24() const { return false; }
+};
+
+class SplineFollowerComponent : public SplineControlBase {
 public:
     // Flag word +0x94 (the top 13 bits are cleared by the constructor).
     enum Flags : uint32_t {
@@ -69,7 +88,7 @@ public:
     // facing part.
     void Update(float dt) override;
     // Slot 17 (+0x44): a one-way run has reached the end of the spline.
-    virtual bool Flag24() const;
+    bool Flag24() const override;
 
     // Takes the settings: random speed and values from their ranges, the
     // spline, the flags, the owner moved to its start instance, and the

@@ -103,6 +103,8 @@ public:
     // Makes `kind` use a copy of `range`, or its own range again for null;
     // with `refresh` the lists are rebuilt at once (0x00271CB0).
     void SetRange(uint32_t kind, const TargetingRange* range, bool refresh);
+    // Measures from the camera (kFlag_UseCamera) or not.
+    void SetUseCamera(bool on);
 
     // Flags (+0x18).
     enum Flags : uint32_t {

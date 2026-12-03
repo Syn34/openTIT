@@ -53,6 +53,11 @@ public:
     // skinned), binds the vertex streams and the fragment program and issues
     // the draw (console vtable slot 4 of the platform submesh).
     virtual void Draw(const struct AglRenderItem* item);
+    // Draw for the depth pre-pass of the ZTranslucent bucket: the same as
+    // Draw, except that meshes drawn through their GPU side buffers ask for
+    // the position-only path.
+    void DrawDepthPrepass(const struct AglRenderItem* item);
+    void DrawWithPlatformFlags(const struct AglRenderItem* item, uint32_t platformFlags);
     // Claims the next vertex stream slot (vertices + streamIndex). The
     // first pass named this Lock; the counter at 0x6D is the number of
     // vertex streams (the sphere/quad builders use it as the stream index).

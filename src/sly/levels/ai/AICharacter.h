@@ -12,6 +12,7 @@ namespace ai {
 // NOTE: class name unknown.
 class AICharacter : public entity::Character {
 public:
+    explicit AICharacter(const objects::ScriptedInstanceDesc& desc) : entity::Character(desc) {}
     // @func 0x00733EFC AICharacter::~AICharacter
     // @func 0x00738864 AICharacter::~AICharacter (deleting)
     ~AICharacter() override = default;
@@ -27,9 +28,9 @@ public:
 class AICharacterDef : public entity::CharacterDef {
 public:
     ~AICharacterDef() override;
-    // TODO(0x0001C984 AICharacterDef::Spawn): fills the spawn parameters
-    // (0x000DFDF8) and builds an AICharacter through the character
-    // constructor 0x00121BB8.
+    // Slot 7: like CharacterDef::Spawn, with the AI type bit added and an
+    // AICharacter built.
+    entity::Entity* Spawn(entity::EntityPlacement* placement) override;
 };
 
 // Turns the AI highlight of `entity` on or off: a draw callback on its

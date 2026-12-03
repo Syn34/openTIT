@@ -1,12 +1,16 @@
 // openTIT - Draw buckets and the per-item draw loop (0x00512940-0x00513984).
 #include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
+#include "agl/AglDisplay.h"
 
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
+#include "agl/AglTexture.h"
+#include "ape/math/ApeMatrixOps.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace agl {
@@ -275,9 +279,15 @@ void EndBucketDraw()
     stencil.writeMask = 0;
 }
 
-AglDrawBucket::AglDrawBucket(uint32_t capacity) : m_capacity(capacity)
+AglDrawBucket::AglDrawBucket(uint32_t capacity, const char* name) : m_name(name), m_capacity(capacity)
 {
     m_items.reserve(capacity);
+}
+
+void AglDrawBucket::SetCapacity(uint32_t capacity)
+{
+    m_capacity = capacity;
+    m_items.reserve(capacity + 1);   // room for the terminator
 }
 
 // @func 0x0079ECC4 AglDrawBucket::~AglDrawBucket
@@ -309,10 +319,50 @@ void AglDrawBucket::Add(AglRenderItem* item, uint32_t key)
     m_items.push_back({ key, item });
 }
 
-// @func 0x00513868 AglDrawBucket::AddUnsorted
-void AglDrawBucket::AddUnsorted(AglRenderItem* item)
+// @func 0x00513868 AglDrawBucket::AddItem
+void AglDrawBucket::AddItem(AglRenderItem* item, uint32_t /*requestKey*/)
 {
     m_items.push_back({ 0, item });
+}
+
+// Key of an opaque item (most significant first): 6 bits of distance from
+// the camera in half units, capped by the view's light limit, 12 bits of the
+// material's sort key, 8 bits of its texture's serial and 6 bits of the
+// mesh serial.
+// NOTE: key function 0x007A1120 sits in the compiler generated range that
+// is not counted; the console takes the square root with the bit trick
+// (half the exponent of the double); std::sqrt picks the same steps up to
+// rounding at their edges.
+void AglOpaqueBucket::AddItem(AglRenderItem* item, uint32_t /*requestKey*/)
+{
+    const ape::Vec3& eye = GetViewConstants().viewRotationT.translation;
+    const float dx = item->position[0] - eye.x;
+    const float dy = item->position[1] - eye.y;
+    const float dz = item->position[2] - eye.z;
+    const float distanceSq = dx * dx + dy * dy + dz * dz;
+    const float distance = distanceSq >= 1e-5f ? std::sqrt(distanceSq) : 0.0f;
+    const float step = std::min(distance * 2.0f, GetViewLightLimit());
+
+    const uint32_t key = (uint32_t(int32_t(step)) << 26) |
+                         ((uint32_t(item->material->sortKey) << 14) & 0x03FFC000u) |
+                         ((uint32_t(item->material->textureSortKey) << 6) & 0x00003FC0u) |
+                         (item->geometry->serial & 0x3Fu);
+    m_items.push_back({ key, item });
+}
+
+// Key of a blended item: its view space depth (negative in front of the
+// camera) moved by half a unit per step of the request's sort bias, in
+// thousandths, so that farther items get smaller keys and draw first.
+// NOTE: key functions 0x007A1290 (also used by the UI bucket's class) and
+// 0x007A1400 (ZTranslucent) are identical; neither is counted.
+void AglTranslucentBucket::AddItem(AglRenderItem* item, uint32_t requestKey)
+{
+    const ape::Matrix34& view = GetViewConstants().view;
+    const float* p = item->position;
+    const float depth = view.xAxis.z * p[0] + view.yAxis.z * p[1] + view.zAxis.z * p[2] + view.translation.z;
+    const int8_t sortBias = int8_t((requestKey >> 8) & 0xFF);
+    const int32_t units = int32_t((float(sortBias) * 0.5f + depth - 50.0f) * -1000.0f);
+    m_items.push_back({ 0x00FFFFFFu - uint32_t(units), item });
 }
 
 // @func 0x0051300C AglDrawBucket::Terminate
@@ -385,6 +435,203 @@ void AglDrawBucket::Draw()
         EndBucketDraw();
     }
     m_after.Run();
+}
+
+// @func 0x00514074 AglZTranslucentBucket::Draw
+void AglZTranslucentBucket::Draw()
+{
+    if (m_flags & 0x80)
+        return;
+    RunBeforeCallbacks();
+    if (HasItems())
+        DrawWithDepthPrepass();
+    RunAfterCallbacks();
+}
+
+namespace {
+
+// Ends the technique of the last item drawn and forgets the material and
+// technique, so the next item applies its own again.
+void ResetItemDrawState()
+{
+    EndCurrentTechnique();
+    g_itemDraw = AglItemDrawState();
+}
+
+// Item loop of the depth-only passes: the technique 'material' picks for each
+// item (programs bound when they change), the item's clip matrix in vertex
+// constants 0-3, then the mesh.
+template <class DrawMesh>
+void DrawItemsWithMaterial(const AglBucketEntry* first, const AglBucketEntry* last, AglMaterial* material,
+                           DrawMesh drawMesh)
+{
+    for (const AglBucketEntry* entry = first; entry != last; ++entry) {
+        AglRenderItem* item = entry->item;
+        AglTechnique* technique = material->shaderClass->SelectTechnique(material, item);
+        BindTechniquePrograms(technique);
+        UploadWorldViewProj(item, 0);
+        drawMesh(item);
+    }
+}
+
+} // namespace
+
+// @func 0x00513B78 AglZTranslucentBucket::DrawWithDepthPrepass
+// The items are taken in runs of equal keys. Each run is first drawn with
+// colour writes, blending and alpha test off and depth writes on (when a
+// depth target is bound), back faces culled, through the third built-in
+// material; then its items are drawn normally, so that only their nearest
+// surfaces blend into the frame.
+void AglZTranslucentBucket::DrawWithDepthPrepass()
+{
+    AglMaterial* depthMaterial = GetBuiltinMaterial(2);
+    const AglBucketEntry* run = m_items.data();
+    while (run->item) {
+        const AglBucketEntry* runEnd = run + 1;
+        while (runEnd->item && runEnd->key == run->key)
+            ++runEnd;
+
+        gpu::CommandList& cmd = Cmd();
+        const bool depthEnabled = GetRenderState().depthEnabled;
+        cmd.SetColorMask(0);
+        cmd.SetDepthTestEnable(depthEnabled);
+        cmd.SetDepthFunc(gpu::CompareFunc::LEqual);
+        cmd.SetDepthMask(depthEnabled);
+        cmd.SetCullFaceEnable(true);
+        cmd.SetFrontFace(gpu::FrontFace::CCW);
+        cmd.SetAlphaTestEnable(false);
+        cmd.SetBlendEnable(false);
+        DrawItemsWithMaterial(run, runEnd, depthMaterial,
+                              [](AglRenderItem* item) { item->geometry->DrawDepthPrepass(item); });
+        cmd.SetColorMask(gpu::kColorMask_All);
+        InvalidateRenderState();
+
+        for (const AglBucketEntry* entry = run; entry != runEnd; ++entry)
+            DrawRenderItem(entry->item);
+        ResetItemDrawState();
+        run = runEnd;
+    }
+}
+
+// @func 0x00514B0C AglScreenEffectBucket::Draw
+void AglScreenEffectBucket::Draw()
+{
+    const AglRenderTarget* view = GetRenderingView();
+    if (!view || !(view->field_100 & 8) || (m_flags & 0x80))
+        return;
+    RunBeforeCallbacks();
+    if (HasItems()) {
+        DrawMask();
+        DrawItems();
+    }
+    RunAfterCallbacks();
+}
+
+// @func 0x00514200 AglScreenEffectBucket::DrawMask
+// Destination alpha is cleared, then every item writes 'maskColor' into it
+// (alpha writes only, no blending, no depth writes) through the first
+// built-in material.
+void AglScreenEffectBucket::DrawMask()
+{
+    ClearTargets(1.0f, gpu::kClear_A, 0, 0, 0xFF);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetColorMask(gpu::kColorMask_A);
+    cmd.SetBlendEnable(false);
+    cmd.SetDepthMask(false);
+    cmd.SetVertexProgramConstants(4, 4, &maskColor.x);
+
+    std::vector<AglBucketEntry>::const_iterator end = m_items.begin();
+    while (end != m_items.end() && end->item)
+        ++end;
+    DrawItemsWithMaterial(m_items.data(), m_items.data() + (end - m_items.begin()), GetBuiltinMaterial(0),
+                          [](AglRenderItem* item) { item->geometry->Draw(item); });
+
+    cmd.SetColorMask(gpu::kColorMask_All);
+    InvalidateRenderState();
+}
+
+namespace {
+
+// A screen rectangle in pixels.
+struct ScreenRect {
+    int32_t x0, y0, x1, y1;
+};
+constexpr uint32_t kMaxCopyRects = 96;
+
+} // namespace
+
+// @func 0x005145C0 ItemScreenRect
+// Screen rectangle (in pixels) of the bounding sphere of an item's mesh;
+// all zero when the sphere has no size.
+void ItemScreenRect(const AglRenderItem* item, float* x0, float* y0, float* x1, float* y1)
+{
+    const ape::Matrix34 world = ItemMatrix(item);
+    const AglSubMesh* mesh = item->geometry;
+    const ape::Vec3 localCentre = { mesh->boundCenter[0], mesh->boundCenter[1], mesh->boundCenter[2], 0.0f };
+    ape::Vec3 centre;
+    ape::Matrix34TransformPoint(centre, localCentre, world);
+    ape::Vec3 scale;
+    ape::Matrix34GetScale(world, scale);
+    const float radius = std::max(std::max(scale.x, scale.y), scale.z) * mesh->boundRadius;
+    if (radius == 0.0f) {
+        *x0 = *y0 = *x1 = *y1 = 0.0f;
+        return;
+    }
+    const ape::Vec4 sphere = { centre.x, centre.y, centre.z, radius };
+    ape::SphereScreenRect(sphere, GetViewConstants().view, GetRenderingView()->projection, x0, y0, x1, y1);
+    const float width = float(GetDisplaySettings().width);
+    const float height = float(GetDisplaySettings().height);
+    *x0 *= width;
+    *y0 *= height;
+    *x1 *= width;
+    *y1 *= height;
+}
+
+// @func 0x00514838 AglScreenEffectBucket::DrawItems
+// The frame behind the items is copied into the frame copy texture: only the
+// screen rectangles of the items when they cover at most 90% of the screen
+// (and there are at most 96 of them), the whole frame otherwise. Then the
+// items are drawn reading it.
+void AglScreenEffectBucket::DrawItems()
+{
+    ++g_bucketDrawCounter;
+    ScreenRect rects[kMaxCopyRects] = {};
+    uint32_t rectCount = 0;
+    float coveredArea = 0.0f;
+    bool copyAll = false;
+    for (const AglBucketEntry& entry : m_items) {
+        if (!entry.item)
+            break;
+        float x0, y0, x1, y1;
+        ItemScreenRect(entry.item, &x0, &y0, &x1, &y1);
+        if (!(x1 > x0 && y1 > y0))
+            continue;
+        if (rectCount == kMaxCopyRects) {
+            copyAll = true;
+            break;
+        }
+        rects[rectCount++] = { int32_t(x0), int32_t(y0), int32_t(x1), int32_t(y1) };
+        coveredArea += (x1 - x0) * (y1 - y0);
+    }
+    const AglDisplaySettings& display = GetDisplaySettings();
+    const double screenArea = double(uint32_t(display.width) * uint32_t(display.height));
+    if (copyAll || coveredArea > screenArea * 0.9) {
+        FrameCopyImage();
+    } else {
+        const AglTextureImage* image = GetDisplayImage();
+        const AglSurface* source = GetFrameColorSurface();
+        for (uint32_t i = 0; i < rectCount; ++i) {
+            const ScreenRect& r = rects[i];
+            CopySurfaceRect(image, source, r.x0, r.y0, uint32_t(r.x1 - r.x0), uint32_t(r.y1 - r.y0));
+        }
+    }
+
+    for (const AglBucketEntry& entry : m_items) {
+        if (!entry.item)
+            break;
+        DrawRenderItem(entry.item);
+    }
+    EndBucketDraw();
 }
 
 } // namespace agl

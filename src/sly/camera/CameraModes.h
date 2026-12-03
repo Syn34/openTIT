@@ -302,6 +302,8 @@ public:
     void Activate() override;
     void ActivateFrom(const CameraViewState& previous) override;
     bool Tick(float dt, CameraViewState& view) override;
+    // Field of view in degrees, kept within 1..179.
+    void SetFov(float fov);
 
     ShoulderSettings settings;         // 0x10
     Entity* target = nullptr;          // 0x40 (not counted)

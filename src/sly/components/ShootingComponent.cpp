@@ -5,6 +5,7 @@
 #include "sly/anim/AnimLayer.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/CombatComponent.h"
 #include "sly/components/CombatDefs.h"
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/ComponentTuning.h"
@@ -19,9 +20,11 @@
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/GameMath.h"
+#include "sly/game/GamePlayer.h"
 #include "sly/game/GameScripts.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/objects/CharacterMoveTuning.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/save/GameSettings.h"
 
@@ -1329,26 +1332,533 @@ bool ShootingComponent::AimMachine::OnMessage(const Message& message)
     return component->OnAimMessage(message);
 }
 
-// TODO(0x002C7340 ShootingComponent::OnAimMessage): not ported yet. What is
-// known of it: layer 0 holds the aim state (0 idle, 1 aiming, 2 super shot,
-// 3 dodge). Entering 1 clears field_26C, re-ranges the targeting component
-// (0x007616FC), calls BeginAim(field_C0), starts "<prefix>_OnEnterAim..."
-// (0x00AD55F0) and picks CurrentAttack(); entering 2 does the same with
-// BeginAim(field_158), "<prefix>_OnEnterSuperShot", ExitSlowMotion,
-// ShowMarkerCounter(true), ClearMarkers and ShowLockHud(true); entering 3
-// sets class bit 0x80, cancels the attack and plays the additive dodge clip
-// 0xC9C4A7A6 with a rumble (1.0, 0.5). Exits run EndAim unless the next
-// state keeps aiming. Updates of state 1 run UpdateAimInput, the charge
-// (Charge input / ShootingChargeShot / ShootingAutoFire against field_14C),
-// the cooldown (field_C4) and the switch to the super shot (ability 0x43,
-// a meter of the player record against field_1A4); state 2 runs a sub
-// state on layer 1 (0..9: slow motion field_178, marking up to maxMarkers
-// targets with AddMarker / SetLockHudState, steering onto each marker with
-// SteerAimToLockPoint and firing FireSuperShot at them, field_210 limits).
+namespace {
+
+// Aim states (layer 0 of the aim machine).
+enum AimState : int { kAim_Idle = 0, kAim_Aiming = 1, kAim_SuperShot = 2, kAim_Dodge = 3 };
+// Steps of the super shot (layer 1).
+enum SuperShotStep : int {
+    kShot_Start = 0,        // slow motion, camera zoom
+    kShot_Mark = 1,         // marking targets while the aim input is held
+    kShot_Release = 2,      // marking over: release slow motion and zoom
+    kShot_ReleaseClip = 3,  // optional release animation
+    kShot_NextTarget = 4,   // pick the next marked target
+    kShot_Steer = 5,        // turning onto it
+    kShot_Fire = 6,         // requesting the shot
+    kShot_Fired = 7,        // waiting for the shot to leave
+    kShot_Finish = 8,       // normal speed again, optional end animation
+    kShot_Recover = 9,      // free aim until the state may be left
+};
+
+constexpr int kAbility_SuperShot = 0x43;
+// Character movement states (its layer 0) aiming may start in (names as in
+// CharacterMethods.cpp).
+constexpr uint32_t kMove_Idle = 0;
+constexpr uint32_t kMove_Rail = 3;
+constexpr uint32_t kMove_2 = 2;                         // NOTE: holds the cooldown, meaning unknown
+// Combat state word (CombatComponent::field_28).
+constexpr uint32_t kCombat_Attacking = 0x80000000u;
+constexpr uint32_t kCombat_Bit30 = 0x40000000u;          // NOTE: holds the cooldown, meaning unknown
+// Owner script states when the aim / super shot states are left.
+constexpr uint32_t kState_AimLeft = 0x441E3C88u;         // NOTE: name unknown
+constexpr uint32_t kState_SuperShotLeft = 0xAA4A0DF8u;   // NOTE: name unknown
+constexpr float kOnTargetAngle = 3.0f * kDegToRad;
+
+// The clip name prefix of a character (its definition's animPrefix).
+// NOTE: an out-of-line inline helper on the console.
+// @func 0x0074C5D4 CharacterAnimPrefix
+const char* CharacterAnimPrefix(const entity::Entity* character)
+{
+    return static_cast<const entity::CharacterDef*>(character->def)->animPrefix;
+}
+
+void StartCharacterScript(entity::Entity* character, const char* name)
+{
+    character->StartScriptByName(name, 0, true);
+}
+
+// The power meter set to `value` without regenerating this frame.
+void SetMeterHeld(GamePlayer& player, float value)
+{
+    player.meter = value;
+    player.flags |= GamePlayer::kFlag_MeterHold;
+}
+
+bool MovementAllowsAim(const entity::Entity* character)
+{
+    const uint8_t move = character->GetState(0);
+    return move == kMove_Idle || move == kMove_Rail;
+}
+
+uint32_t CombatWord(const entity::Entity* character)
+{
+    const auto* combat = static_cast<const CombatComponent*>(entity::EntityComponent03(character));
+    return combat ? combat->field_28 : 0u;
+}
+
+// The aim turned by `pitch` about its side axis, then by `yaw` about the
+// world up.
+Vec3 TurnAim(const Vec3& aim, float yaw, float pitch)
+{
+    Matrix34 rotation;
+    ape::MatrixAxisAngle(pitch, rotation, Normalized(Cross(aim, kUp)));
+    Vec3 direction = aim;
+    ape::Matrix34RotateVectorInPlace(direction, rotation);
+    ape::MatrixAxisAngle(yaw, rotation, kUp);
+    ape::Matrix34RotateVectorInPlace(direction, rotation);
+    return direction;
+}
+
+} // namespace
+
+// @func 0x002C7340 ShootingComponent::OnAimMessage
 bool ShootingComponent::OnAimMessage(const Message& message)
 {
-    (void)message;
+    switch (message.type) {
+    case gameplay::StateMachine::kMsg_Enter:
+        if (message.layer == 0)
+            EnterAimState(aim.GetState(0));
+        return true;
+    case gameplay::StateMachine::kMsg_Exit:
+        if (message.layer == 0)
+            ExitAimState(aim.GetState(0), message.newState);
+        return true;
+    case gameplay::StateMachine::kMsg_Update:
+        switch (aim.GetState(0)) {
+        case kAim_Idle: return UpdateIdle(message.dt);
+        case kAim_Aiming: return UpdateAiming(message.dt);
+        case kAim_SuperShot: return UpdateSuperShot(message.dt);
+        case kAim_Dodge: return UpdateDodge(message.dt);
+        default: return true;
+        }
+    default:
+        return true;
+    }
+}
+
+void ShootingComponent::EnterAimState(int state)
+{
+    auto* combat = entity::EntityComponent03(character);
+    switch (state) {
+    case kAim_Idle:
+        field_26C = 0.0f;
+        targeting->SetUseCamera(false);
+        targeting->Update(0.0f);
+        attack = CurrentAttack();
+        break;
+    case kAim_Aiming:
+        if (combat)
+            combat->ResetState();
+        field_26C = 0.0f;
+        targeting->SetUseCamera(true);
+        targeting->Update(0.0f);
+        BeginAim(field_C0);
+        StartCharacterScript(character, ape::TempFormat("%s_OnEnterAim", CharacterAnimPrefix(character)));
+        attack = CurrentAttack();
+        break;
+    case kAim_SuperShot:
+        if (combat)
+            combat->ResetState();
+        targeting->SetUseCamera(true);
+        targeting->Update(0.0f);
+        BeginAim(field_158);
+        StartCharacterScript(character, ape::TempFormat("%s_OnEnterSuperShot", CharacterAnimPrefix(character)));
+        ExitSlowMotion();
+        ShowMarkerCounter(true);
+        ClearMarkers();
+        ShowLockHud(true);
+        attack = CurrentAttack();
+        break;
+    case kAim_Dodge:
+        if (combat)
+            combat->ResetState();
+        BeginAim(true);
+        break;
+    default:
+        break;
+    }
+}
+
+void ShootingComponent::ExitAimState(int state, int nextState)
+{
+    // The aim mode stays on when another aiming state follows.
+    const bool keepAim = nextState == kAim_Aiming || nextState == kAim_SuperShot || nextState == kAim_Dodge;
+    switch (state) {
+    case kAim_Aiming:
+        if (ownerScript)
+            ownerScript->SetStateAndUpdate(kState_AimLeft);
+        if (!keepAim)
+            EndAim();
+        break;
+    case kAim_SuperShot:
+        ShowMarkerCounter(false);
+        ClearMarkers();
+        ShowLockHud(false);
+        ExitSlowMotion();
+        if (ownerScript)
+            ownerScript->SetStateAndUpdate(kState_SuperShotLeft);
+        if (!keepAim)
+            EndAim();
+        SetTarget(nullptr);
+        break;
+    case kAim_Dodge:
+        if (!keepAim)
+            EndAim();
+        character->SetClassBit(kClass_Aiming, false);
+        break;
+    default:
+        break;
+    }
+}
+
+bool ShootingComponent::AimAllowed()
+{
+    return canAim && !cooldownRunning && (character->classBits & kClass_Player) && MovementAllowsAim(character);
+}
+
+bool ShootingComponent::SuperShotAllowed()
+{
+    if (!(input.flags & Input::kInput_Aim) || !canAim || !canAttack || cooldownRunning)
+        return false;
+    if (!static_cast<entity::Character*>(character)->AbilityUsable(kAbility_SuperShot))
+        return false;
+    // Enough power: the share field_1A4 of the meter.
+    const GamePlayer& player = g_game->players[character->PlayerSlot()];
+    if (!(player.meter + 0.001f >= ape::Saturate(field_1A4) * player.meterMax))
+        return false;
+    return MovementAllowsAim(character);
+}
+
+void ShootingComponent::UpdateFireInput(float dt)
+{
+    auto* shooter = static_cast<entity::Character*>(character);
+    if (field_B8 || phase == kPhase_Idle) {
+        attackRequested = attackRequested || (input.flags & Input::kInput_Fire) ||
+                          ((input.flags & Input::kInput_Bit30) && shooter->AbilityUsable(kAbility_ShootingAutoFire));
+    }
+    if (!shooter->AbilityUsable(kAbility_ShootingChargeShot))
+        return;
+
+    // Holding (bit 30) without pressing charges the shot; letting go of a
+    // full charge fires it.
+    const bool pressed = (input.flags & Input::kInput_Fire) != 0;
+    const bool held = (input.flags & Input::kInput_Bit30) != 0;
+    if (pressed && held) {
+        chargeTime = 0.0f;
+    } else if (held) {
+        if (chargeTime < field_14C && chargeTime + dt >= field_14C)
+            SetChargeEffect(true);
+        chargeTime += dt;
+        if (shooter->AbilityUsable(kAbility_ShootingAutoFire) && chargeTime > field_14C)
+            attackRequested = false;
+    } else if (phase == kPhase_Idle && chargeTime > field_14C) {
+        chargeTime = 0.0f;
+        SetChargeEffect(false);
+        charging = true;
+        attackRequested = true;
+    }
+}
+
+bool ShootingComponent::UpdateIdle(float dt)
+{
+    auto* shooter = static_cast<entity::Character*>(character);
+    // Holding the lock-on input for field_84 seconds starts aiming.
+    field_26C = (input.flags & Input::kInput_LockOn) ? field_26C + dt : 0.0f;
+    if ((field_26C >= field_84 || lockOnAlways) && AimAllowed() &&
+        (lockOnAlways || shooter->AbilityUsable(kAbility_ShootAim))) {
+        aim.SetState(0, kAim_Aiming);
+        return false;
+    }
+    if (SuperShotAllowed()) {
+        aim.SetState(0, kAim_SuperShot);
+        return false;
+    }
+
+    // The cooldown after an interrupted super shot ends once the aim input
+    // is let go.
+    if (cooldownRunning && !(input.flags & Input::kInput_Aim) && character->GetState(0) != kMove_2 &&
+        !(CombatWord(character) & kCombat_Bit30) && cooldownTimer >= cooldownLength) {
+        cooldownRunning = false;
+        cooldownTimer = 0.0f;
+    }
+    if (canAttack && !(CombatWord(character) & kCombat_Attacking))
+        UpdateFireInput(dt);
+
+    // Shots from the hip turn the aim onto the best target.
+    if (!attackRequested)
+        return true;
+    SetTarget(FindAutoTarget(-1.0f));
+    if (!target)
+        return true;
+    const Vec3 toTarget = Sub(target->GetAimPoint(), character->GetAimPoint());
+    if (!(LengthSq(toTarget) > 0.01f))
+        return true;
+    SetAimDirection(toTarget);
+    aimChanged = shooter->AbilityUsable(kAbility_ShootingAutoFire) ? (aimChanged || attackStarted) : true;
     return true;
+}
+
+bool ShootingComponent::UpdateAiming(float dt)
+{
+    character->SetClassBit(kClass_Aiming, true);
+    // Letting go of the lock-on input for field_88 seconds stops aiming.
+    field_26C = (input.flags & Input::kInput_LockOn) ? 0.0f : field_26C + dt;
+    if ((!lockOnAlways && field_26C >= field_88) || !canAim || cooldownRunning ||
+        (!lockOnAlways && !static_cast<entity::Character*>(character)->AbilityUsable(kAbility_ShootAim))) {
+        aim.SetState(0, kAim_Idle);
+        return false;
+    }
+    if (SuperShotAllowed()) {
+        aim.SetState(0, kAim_SuperShot);
+        return false;
+    }
+    const bool done = UpdateAimInput(dt);
+    if (canAttack && !(CombatWord(character) & kCombat_Attacking))
+        UpdateFireInput(dt);
+    return done;
+}
+
+bool ShootingComponent::UpdateDodge(float dt)
+{
+    (void)dt;
+    character->SetClassBit(kClass_Aiming, true);
+    if (aim.TimeInState(0) < objects::g_characterOutlineDamageTime.Get()) {
+        const ape::xml::Color8 tint = objects::g_characterOutlineColorDamage.Get();
+        const uint8_t color[4] = {tint.r, tint.g, tint.b, tint.a};
+        character->SetTint(objects::g_characterOutlineWidthDamage.Get(), color, true);
+    }
+    auto* anim = static_cast<AnimComponent*>(character->GetCharacterComponent());
+    if (aim.FramesInState(0) == 0) {
+        CancelAttack();
+        anim->StopSecondary(0);
+        anim->PlayAdditiveAnim(kClip_AimDodge, 0, false);
+        Rumble(1.0f, 0.5f);
+        return true;
+    }
+    if (!anim->IsSecondaryDone(0, false))
+        return true;
+
+    // Dodge over: back to aiming, a super shot or idle.
+    if (((input.flags & Input::kInput_LockOn) || lockOnAlways) && AimAllowed())
+        aim.SetState(0, kAim_Aiming);
+    else if (SuperShotAllowed())
+        aim.SetState(0, kAim_SuperShot);
+    else
+        aim.SetState(0, kAim_Idle);
+    return false;
+}
+
+bool ShootingComponent::UpdateSuperShot(float dt)
+{
+    if (markers.Count())
+        entity::AddToInstanceRenderList(this);
+    character->SetClassBit(kClass_Aiming, true);
+    if (!canAim || cooldownRunning || !canAttack) {
+        aim.SetState(0, kAim_Idle);
+        return false;
+    }
+
+    GamePlayer& player = g_game->players[character->PlayerSlot()];
+    switch (aim.GetState(1)) {
+    case kShot_Start:
+        EnterSlowMotion(field_178);
+        field_190 = aimDirection;
+        if (cameraMode && field_1BC > 0.0f)
+            cameraMode->SetFov(field_1BC);
+        field_1B0 = 0;
+        field_214 = -1.0f;
+        aim.SetState(1, kShot_Mark);
+        return false;
+
+    case kShot_Mark: {
+        // The meter drains over field_18C seconds of real time.
+        SetMeterHeld(player, ape::Clamp(player.meter - player.meterMax * dt / (field_18C * timeScale), 0.0f,
+                                        player.meterMax));
+        if (!(input.flags & Input::kInput_Aim)) {
+            StartCharacterScript(character,
+                                 ape::TempFormat("%s_OnSuperShotReleaseFire", CharacterAnimPrefix(character)));
+            aim.SetState(1, kShot_Release);
+            return false;
+        }
+        if (markers.Count() >= maxMarkers || player.meter <= 0.0f) {
+            StartCharacterScript(character, ape::TempFormat("%s_OnSuperShotAutoFire", CharacterAnimPrefix(character)));
+            aim.SetState(1, kShot_Release);
+            return false;
+        }
+        if (!MovementAllowsAim(character)) {
+            cooldownTimer = 0.0f;
+            cooldownRunning = true;
+            aim.SetState(0, kAim_Idle);
+            return true;
+        }
+
+        // Aim at real-time speed (field_1C8 / field_1CC), within field_1A0
+        // of the direction the super shot started in.
+        float yaw = field_1C8;
+        float pitch = field_1CC;
+        if (g_game->settings.flags & GameSettings::kFlag_InvertCameraX)
+            yaw = -yaw;
+        if (g_game->settings.flags & GameSettings::kFlag_InvertCameraY)
+            pitch = -pitch;
+        if (target && targetSlowdown > 0.0f) {
+            yaw *= targetSlowdown;
+            pitch *= targetSlowdown;
+        }
+        const float realDt = dt * (1.0f / timeScale);
+        Vec3 direction = TurnAim(aimDirection, input.stick[0] * realDt * yaw, input.stick[1] * realDt * pitch);
+        if (field_1A0 > 0.0f) {
+            Vec3 limited;
+            camera::RotateTowards(field_1A0, limited, field_190, direction);
+            direction = limited;
+        }
+        SetAimDirection(direction);
+
+        // Targets under the aim are marked once the camera has blended in.
+        SetTarget(FindAutoTarget(field_15C));
+        if (target && aim.TimeInState(1) > cameraBlendIn && AddMarker(target)) {
+            SetLockHudState(markers.Count(), false);
+            StartCharacterScript(character, ape::TempFormat("%s_OnSuperShotTargetLocked%d",
+                                                            CharacterAnimPrefix(character), markers.Count()));
+        }
+        if (aim.TimeInState(1) >= field_20C && !ape::NearlyEqual(timeScale, field_17C, 1e-5f))
+            EnterSlowMotion(field_17C);
+        return true;
+    }
+
+    case kShot_Release:
+        hasTarget = false;
+        SetMeterHeld(player, 0.0f);
+        EnterSlowMotion(slowMotionScale);
+        if (cameraMode && field_1C0 > 0.0f)
+            cameraMode->SetFov(field_1C0);
+        aim.SetState(1, kShot_ReleaseClip);
+        return false;
+
+    case kShot_ReleaseClip:
+        if (field_204 && markers.Count()) {
+            auto* anim = static_cast<AnimComponent*>(character->GetCharacterComponent());
+            // The steering waits for the clip (field_214, in game time).
+            if (anim->PlayAnim(1.0f / slowMotionScale, 0.0f, 0.0f, 0.0f, field_204, 0, false, -1))
+                field_214 = anim->LayerDuration(0) * (1.0f / anim->LayerSpeed(0));
+        }
+        aim.SetState(1, kShot_NextTarget);
+        return false;
+
+    case kShot_NextTarget:
+        if (!markers.Count()) {
+            EnterSlowMotion(1.0f);
+            aim.SetState(1, kShot_Finish);
+            return false;
+        }
+        SetTarget(FirstMarked());
+        lockPoint = target->GetAimPoint();
+        steerTime = 0.0f;
+        steerLength = AngleToPoint(lockPoint) / field_200;
+        field_1F0 = aimDirection;
+        aim.SetState(1, kShot_Steer);
+        return false;
+
+    case kShot_Steer: {
+        SetTarget(FirstMarked());
+        lockPoint = target->GetAimPoint();
+        const float angle = SteerAimToLockPoint(dt);
+        if (field_214 > 0.0f && aim.TimeInState(1) < field_214)
+            return true;
+        field_214 = -1.0f;
+        if (angle <= kOnTargetAngle) {
+            aim.SetState(1, kShot_Fire);
+            return false;
+        }
+
+        // Targets that take too long to reach are given up, and so are
+        // those a climbing character cannot turn to.
+        bool giveUp = false;
+        entity::GameCamera* camera = Camera();
+        // NOTE: the camera's +0xD4 (cullDistance) is its time scale.
+        if (camera && aim.TimeInState(1) * camera->cullDistance > steerLength * 2.0f) {
+            giveUp = true;
+        } else {
+            entity::EntityComponent* physics = character->GetComponent00();
+            if (!physics || entity::PhysicsCompMovementMode(physics) != 3)
+                return true;
+            const Matrix34& frame = character->transform;
+            if (AngleBetween(frame.zAxis, aimDirection) >= climbTurnRate) {
+                giveUp = true;
+            } else {
+                const Vec3 toPoint = Sub(lockPoint, frame.translation);
+                const float elevation =
+                    crt::ATan2F(toPoint.y, std::sqrt(toPoint.x * toPoint.x + toPoint.z * toPoint.z));
+                giveUp = elevation < pitchRange[0] || elevation > pitchRange[1];
+            }
+        }
+        if (!giveUp)
+            return true;
+        PopMarker();
+        aim.SetState(1, kShot_NextTarget);
+        return false;
+    }
+
+    case kShot_Fire:
+        SetMeterHeld(player, 0.0f);
+        if (!target) {
+            aim.SetState(1, kShot_NextTarget);
+            return false;
+        }
+        lockPoint = target->GetAimPoint();
+        SteerAimToLockPoint(dt);
+        if (attackRequested || phase != kPhase_Idle)
+            return true;
+        attackRequested = true;
+        attackFired = false;
+        PopMarker();
+        SetLockHudState(markers.Count(), true);
+        ++field_1B0;
+        StartCharacterScript(character, ape::TempFormat("%s_OnSuperShotTargetShot%d", CharacterAnimPrefix(character),
+                                                        field_1B0));
+        aim.SetState(1, kShot_Fired);
+        return true;
+
+    case kShot_Fired:
+        SetMeterHeld(player, 0.0f);
+        if (target) {
+            SteerAimToLockPoint(dt);
+            if (!attackFired && phase != kPhase_Idle)
+                return true;
+        }
+        aim.SetState(1, kShot_NextTarget);
+        return false;
+
+    case kShot_Finish:
+        SetMeterHeld(player, 0.0f);
+        if (field_208 && field_1B0) {
+            auto* anim = static_cast<AnimComponent*>(character->GetCharacterComponent());
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, field_208, 0, false, -1);
+        }
+        aim.SetState(1, kShot_Recover);
+        return false;
+
+    case kShot_Recover: {
+        SetMeterHeld(player, 0.0f);
+        float yaw = yawRate;
+        float pitch = pitchRate;
+        if (target && targetSlowdown > 0.0f) {
+            yaw *= targetSlowdown;
+            pitch *= targetSlowdown;
+        }
+        const float realDt = dt * (1.0f / timeScale);
+        SetAimDirection(TurnAim(aimDirection, input.stick[0] * realDt * yaw, input.stick[1] * realDt * pitch));
+        if (aim.TimeInState(1) < field_210)
+            return true;
+        if ((input.flags & Input::kInput_LockOn) && canAim && !cooldownRunning)
+            aim.SetState(0, kAim_Aiming);
+        else
+            aim.SetState(0, kAim_Idle);
+        return false;
+    }
+
+    default:
+        return true;
+    }
 }
 
 // -- firing machine -------------------------------------------------------------------

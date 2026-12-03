@@ -256,6 +256,8 @@ struct alignas(16) AglViewConstants {
 };
 
 const AglViewConstants& GetViewConstants();
+// The light limit of the view being drawn (min(maxLights, 63)), as a float.
+float GetViewLightLimit();
 
 // The render target the render thread is drawing (0x010DDA74), and its
 // render copy, which holds the state being drawn.

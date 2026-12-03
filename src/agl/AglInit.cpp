@@ -4,6 +4,7 @@
 
 #include "agl/AglDeferred.h"
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
 #include "agl/AglState.h"
 #include "agl/gpu/CommandList.h"
 #include "agl/AglDrawList.h"
@@ -22,6 +23,7 @@
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeWorldHooks.h"
 
+#include <algorithm>
 #include <atomic>
 
 namespace agl {
@@ -168,6 +170,36 @@ AglTexture* GetDisplayTexture(bool stereo)
     return g_displayTextures[stereo ? 1 : 0];
 }
 
+// @func 0x00537CB8 GetFrameColorSurface
+// NOTE: the console picks the surface from its display record (0x010F0E20):
+// the flagged back buffer's own surface, else the current display buffer of
+// the output mode; the port's equivalent is the bound colour target.
+const AglSurface* GetFrameColorSurface()
+{
+    return GetRenderState().colorTargets[0];
+}
+
+// @func 0x00536C3C CopySurfaceRect
+void CopySurfaceRect(const AglTextureImage* image, const AglSurface* source, int32_t x, int32_t y, uint32_t width,
+                     uint32_t height)
+{
+    if (!image || !source)
+        return;
+    gpu::cmd::CopyImage copy{};
+    copy.dst = image->mem.Ptr();
+    copy.dstPitch = image->desc.pitch;
+    copy.dstX = uint16_t(x);
+    copy.dstY = uint16_t(y);
+    copy.src = source->Ptr();
+    copy.srcPitch = source->pitch;
+    copy.srcX = uint16_t(x);
+    copy.srcY = uint16_t(source->y + y);
+    copy.width = uint16_t(width);
+    copy.height = uint16_t(height);
+    copy.bytesPerPixel = uint8_t(GetFormatInfo(image->format).bitsPerPixel / 8);
+    Cmd().CopyImage(copy);
+}
+
 // @func 0x00536D4C CopyFrameToDisplayImage
 const AglTextureImage* CopyFrameToDisplayImage()
 {
@@ -175,19 +207,10 @@ const AglTextureImage* CopyFrameToDisplayImage()
     // NOTE: the console's source is the render surface record at 0x010F10C4
     // (taken here to be the bound colour target); its source offset is half
     // the surface's offset plus `y` rows.
-    const AglSurface* source = GetRenderState().colorTargets[0];
+    const AglSurface* source = GetFrameColorSurface();
     if (!image || !source)
         return image;
-    gpu::cmd::CopyImage copy{};
-    copy.dst = image->mem.Ptr();
-    copy.dstPitch = image->desc.pitch;
-    copy.src = source->Ptr();
-    copy.srcPitch = source->pitch;
-    copy.srcY = source->y;
-    copy.width = source->width;
-    copy.height = source->height;
-    copy.bytesPerPixel = uint8_t(GetFormatInfo(image->format).bitsPerPixel / 8);
-    Cmd().CopyImage(copy);
+    CopySurfaceRect(image, source, 0, 0, source->width, source->height);
     return image;
 }
 
@@ -333,14 +356,107 @@ void InitParticleSystem()
     g_particleJobCounter.store(0);
 }
 
-// TODO(0x0050E410 InitRenderScratch): render thread scratch buffers
-// (EngineConfig +0x144/+0x148), the render stack (0x010DD718), the view
-// constant block set-up 0x0050D744, 0x00546EF4, a 0x50-byte block at
-// 0x00F66FB8 and the stereo layout (0x0053C9F8). Console specific for the
-// most part; the PC renderer allocates its own.
+namespace {
+
+// The renderer's draw buckets (static objects 0x010DC84C..0x010DD334 on the
+// console), in scene bucket order.
+AglOpaqueBucket g_opaqueBucket(0, "Opaque");
+AglTranslucentBucket g_panoramaBucket(0, "Panorama");
+AglTranslucentBucket g_preShadowBucket(0, "PreShadow");
+AglTranslucentBucket g_translucent0Bucket(0, "Translucent0");
+AglTranslucentBucket g_translucent1Bucket(0, "Translucent1");
+AglTranslucentBucket g_translucent2Bucket(0, "Translucent2");
+AglZTranslucentBucket g_zTranslucentBucket(0, "ZTranslucent");
+AglScreenEffectBucket g_waterResolveBucket(0, "WaterResolve");
+AglScreenEffectBucket g_screenWarpBucket(0, "ScreenWarp");
+AglTranslucentBucket g_effects1Bucket(0, "Effects1");
+AglOpaqueBucket g_postShadow1Bucket(0, "PostShadow1");
+AglOpaqueBucket g_postShadow2Bucket(0, "PostShadow2");
+AglTranslucentBucket g_uiBucket(0, "UI");
+AglOpaqueBucket g_postPrimBucket(0, "PostPrim");
+AglOpaqueBucket g_occluderBucket(0, "Occluder");
+AglOpaqueBucket g_motionTrailBucket(0, "MotionTrail");
+AglOpaqueBucket g_thermalVisionBucket(0, "ThermalVision");
+
+struct SceneBucketSetup {
+    AglDrawBucket* bucket;
+    int capacitySlot;          // index into EngineConfig::capacities_1AC
+    uint8_t stencilWriteMask;
+};
+
+// NOTE: PostShadow1 and PostShadow2 share capacity slot 10 and Occluder
+// reads slot 0 like Opaque; that is how the console reads them.
+const SceneBucketSetup kSceneBuckets[] = {
+    { &g_opaqueBucket, 0, 0xFF },
+    { &g_panoramaBucket, 1, 0 },
+    { &g_preShadowBucket, 2, 0 },
+    { &g_translucent0Bucket, 3, 0x20 },
+    { &g_translucent1Bucket, 4, 0 },
+    { &g_translucent2Bucket, 5, 0 },
+    { &g_zTranslucentBucket, 6, 0 },
+    { &g_waterResolveBucket, 7, 0 },
+    { &g_screenWarpBucket, 8, 0 },
+    { &g_effects1Bucket, 9, 0 },
+    { &g_postShadow1Bucket, 10, 0 },
+    { &g_postShadow2Bucket, 10, 0 },
+    { &g_uiBucket, 11, 0 },
+    { &g_postPrimBucket, 12, 0 },
+    { &g_occluderBucket, 0, 0 },
+    { &g_motionTrailBucket, 13, 0 },
+    { &g_thermalVisionBucket, 14, 0 },
+};
+
+uint32_t g_largestBucketCapacity = 0;   // 0x010DDAD8
+
+// Sizes InitRenderScratch read from the engine configuration. The PC keeps
+// its frame scratch and render stack in growable arenas (AglRenderQueue), so
+// they are only recorded.
+struct RenderScratchSizes {
+    uint32_t frameScratch = 0;        // 0x010DD608: two halves of this size (0x010DD60C/0x010DD610)
+    uint32_t ioFrameScratch = 0;      // 0x010DD704: second pair in IO mapped memory (0x010DD708/0x010DD70C)
+    uint32_t renderStack = 0;         // stack allocator at 0x010DD718
+};
+RenderScratchSizes g_renderScratchSizes;
+
+// Stereo layout of the render thread's views (0x010DDB88).
+AglStereoLayout g_renderStereoLayout;
+
+} // namespace
+
+// @func 0x0050D744 CreateSceneBuckets
+void CreateSceneBuckets()
+{
+    for (const SceneBucketSetup& setup : kSceneBuckets) {
+        RegisterSceneBucket(setup.bucket);
+        const int16_t configured = int16_t(ape::g_engineConfig.capacities_1AC[setup.capacitySlot]);
+        const uint32_t capacity = uint32_t(ConfiguredSize(configured, 0x800));
+        setup.bucket->SetCapacity(capacity);
+        setup.bucket->m_stencilWriteMask = setup.stencilWriteMask;
+        g_largestBucketCapacity = std::max(g_largestBucketCapacity, capacity);
+    }
+}
+
+uint32_t LargestBucketCapacity()
+{
+    return g_largestBucketCapacity;
+}
+
+// @func 0x0050E410 InitRenderScratch
+// Render thread memory (frame scratch, render stack), the draw buckets, the
+// post-process buffers and the render thread's stereo layout.
+// NOTE: the console also clears three flags at 0x010DDAD4..0x010DDAD6 and
+// 0x010DDBB0 and allocates a zeroed 0x50-byte block (0x00F66FB8) whose
+// readers are not ported.
 void InitRenderScratch()
 {
+    const ape::EngineConfig& config = ape::g_engineConfig;
+    g_renderScratchSizes.frameScratch = uint32_t(ConfiguredSize(int32_t(config.field_144), 0x40000));
+    g_renderScratchSizes.ioFrameScratch = uint32_t(ConfiguredSize(int32_t(config.field_148), 0));
+    g_renderScratchSizes.renderStack = uint32_t(ConfiguredSize(int32_t(config.field_1A8), 0x8000));
+
+    CreateSceneBuckets();
     InitPostProcBuffers();
+    SetStereoLayout(g_renderStereoLayout, 0x7FA, 0x7FB, 1.5f, 1.25f, 0xF0);
 }
 
 // @func 0x0054BF24 InitStencilShadows

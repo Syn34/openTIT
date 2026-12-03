@@ -60,6 +60,12 @@ const AglTextureImage* GetEyeDepthImage();
 // Copies the colour target into the display image of the current output
 // mode and returns that image (null without display images).
 const AglTextureImage* CopyFrameToDisplayImage();
+// The colour surface frame copies read from (the frame being drawn).
+struct AglSurface;
+const AglSurface* GetFrameColorSurface();
+// Copies a rectangle of 'source' into the same place of 'image'.
+void CopySurfaceRect(const AglTextureImage* image, const AglSurface* source, int32_t x, int32_t y, uint32_t width,
+                     uint32_t height);
 
 // Double buffered particle quad geometry (0x280-byte console object at
 // 0x010DDBBC): vertices of 24 bytes (position, colour, texture coordinate)

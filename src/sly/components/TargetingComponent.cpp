@@ -438,6 +438,15 @@ const TargetingRange* TargetingComponent::RangeOf(uint32_t kind) const
     return lists[kind]->range;
 }
 
+// @func 0x007616FC TargetingComponent::SetUseCamera
+void TargetingComponent::SetUseCamera(bool on)
+{
+    if (on)
+        targetingFlags |= kFlag_UseCamera;
+    else
+        targetingFlags &= ~kFlag_UseCamera;
+}
+
 // @func 0x00271CB0 TargetingComponent::SetRange
 void TargetingComponent::SetRange(uint32_t kind, const TargetingRange* range, bool refresh)
 {

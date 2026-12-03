@@ -116,15 +116,17 @@ constexpr uint32_t kMaxMeshBones = 64;
 bool g_usePlatformMeshPath = false;
 
 // TODO(0x005382C0 AglSubMesh::DrawPlatform) draw of meshes whose vertices
-// are skinned into the GPU side buffers (platformData).
-void DrawPlatformMesh(const AglSubMesh& /*mesh*/, const AglRenderItem* /*item*/)
+// are skinned into the GPU side buffers (platformData). 'flags' is
+// kPlatformDraw_DepthOnly for the depth pre-pass.
+constexpr uint32_t kPlatformDraw_DepthOnly = 0x40000000;
+void DrawPlatformMesh(const AglSubMesh& /*mesh*/, const AglRenderItem* /*item*/, uint32_t /*flags*/)
 {
 }
 
 } // namespace
 
-// @func 0x00538B44 AglSubMesh::Draw
-void AglSubMesh::Draw(const AglRenderItem* item)
+// Shared body of Draw and DrawDepthPrepass (two copies on the console).
+void AglSubMesh::DrawWithPlatformFlags(const AglRenderItem* item, uint32_t platformFlags)
 {
     gpu::CommandList& cmd = Cmd();
 
@@ -142,7 +144,7 @@ void AglSubMesh::Draw(const AglRenderItem* item)
     }
 
     if (platformData && g_usePlatformMeshPath) {
-        DrawPlatformMesh(*this, item);
+        DrawPlatformMesh(*this, item, platformFlags);
         return;
     }
 
@@ -154,6 +156,18 @@ void AglSubMesh::Draw(const AglRenderItem* item)
         cmd.DrawArrays(prim, 0, vertexCount);
     else
         cmd.DrawIndexArray(prim, indexCount, static_cast<gpu::IndexType>(field_3C), indices.Ptr());
+}
+
+// @func 0x00538B44 AglSubMesh::Draw
+void AglSubMesh::Draw(const AglRenderItem* item)
+{
+    DrawWithPlatformFlags(item, 0);
+}
+
+// @func 0x00538FA0 AglSubMesh::DrawDepthPrepass
+void AglSubMesh::DrawDepthPrepass(const AglRenderItem* item)
+{
+    DrawWithPlatformFlags(item, kPlatformDraw_DepthOnly);
 }
 
 AglSubMesh* AglSubMesh::Create()

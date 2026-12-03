@@ -3,7 +3,11 @@
 
 #include "sly/levels/ai/AIController.h"
 
+#include "sly/objects/EntityPlacements.h"
+
+#include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeRenderOutline.h"
 
 namespace sly {
 namespace levels {
@@ -29,14 +33,41 @@ void AICharacter::SetActive(bool active)
 // @func 0x0001BF7C AICharacterDef::~AICharacterDef (deleting)
 AICharacterDef::~AICharacterDef() = default;
 
-namespace {
-// TODO(0x0001CDA4 AI highlight draw callback): draws the object tinted with
-// the highlight colour (console global 0x01164CA0) through 0x00572420, and
-// removes itself while that colour is fully transparent.
-void DrawAIHighlight(ape::world::ApeRenderObj* object, void* entity)
+// @func 0x0001C984 AICharacterDef::Spawn
+entity::Entity* AICharacterDef::Spawn(entity::EntityPlacement* placement)
 {
-    (void)object;
-    (void)entity;
+    objects::ScriptedInstanceDesc desc(4, 0x80, InstanceName(placement), this, nullptr, "",
+                                       ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true, false, false,
+                                       true, false, true, false, false, 0, 0xFF, 0);
+    desc.typeBits[0] |= 0x18;   // character + AI character
+    placement->FillInstanceDesc(desc);
+    auto* character = new AICharacter(desc);
+    character->OnSpawn();
+    return character;
+}
+
+namespace {
+// Draws one frame of the AI highlight: the object again as an additive
+// overlay in the render-object colour, skipped while that colour is fully
+// transparent. The callback is one-shot and removes itself afterwards;
+// SetAIHighlight re-arms it. The callback context is the draw request
+// (its draw parameters at +8).
+// @func 0x0001CDA4 DrawAIHighlight
+void DrawAIHighlight(ape::world::ApeRenderObj* object, void* context)
+{
+    struct HighlightContext {
+        uint32_t field_0;
+        uint32_t field_4;
+        const ape::world::ApeDrawParams* drawParams;   // +8
+    };
+    const uint8_t color[4] = {ape::world::g_defaultObjectColor[0], ape::world::g_defaultObjectColor[1],
+                              ape::world::g_defaultObjectColor[2], ape::world::g_defaultObjectColor[3]};
+    if (color[3] != 0) {
+        const auto* ctx = static_cast<const HighlightContext*>(context);
+        const float width = ape::world::kWorldUnitScale.x;   // 1.0 (first float of 0x01164B30)
+        ape::world::DrawObjectOutline(object, *ctx->drawParams, ape::world::OutlineStyle::Overlay, color, width);
+    }
+    object->SetRenderCallback(0, nullptr, nullptr, false);
 }
 } // namespace
 

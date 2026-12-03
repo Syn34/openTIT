@@ -16,18 +16,47 @@
 namespace ape::world {
 
 class ApeRenderObj;
+struct AglLightLink;
+struct AglMesh;
+
+// Bits of ApeVisRecord::flags.
+enum ApeVisRecordFlags : uint16_t {
+    kVisRecord_Visible    = 0x001,
+    kVisRecord_HasDef     = 0x002,
+    kVisRecord_Dynamic    = 0x004,  // the owner is in the dynamic object list
+    kVisRecord_Skeleton   = 0x008,  // the owner has a posed skeleton
+    kVisRecord_LightGroup = 0x010,  // the owner has a light group mask
+    // NOTE: visible, instance flag 0x10 and a skinned mesh (ApeRenderObj
+    // m_flags142 bits 7 and 6); the record then carries the shadow mesh.
+    kVisRecord_Shadow     = 0x080,
+    // NOTE: both object flags 0xC0, or a per-object draw callback.
+    kVisRecord_Custom     = 0x100,
+};
 
 struct alignas(16) ApeVisRecord {
-    Matrix34 world;                 // 0x00 (the fourth lanes stay 0)
-    Vec4 field_40 = {};             // NOTE: renderer data, zero when the record is set up
-    uint8_t field_50[0x0C] = {};
-    uint32_t field_5C = 0;
+    // 0x00: world transform. The console keeps four more values in the
+    // fourth lanes of its rows (light link 0x0C, light group mask 0x1C,
+    // shadow mesh 0x2C, shadow cull distance 0x3C); they are separate
+    // members at the end here.
+    Matrix34 world;
+    Vec4 bounds = {};               // 0x40 world bounding sphere of the owner
+    float halfExtents[3] = {};      // 0x50 half size of the definition box (grown for skeletons)
+    uint32_t regionMask = 0;        // 0x5C
     ApeRenderObj* owner = nullptr;  // 0x60 (0xFEEDF00D in a cleared record on the console)
-    uint32_t field_64 = 0;
-    uint8_t field_68[0x14] = {};
-    uint16_t field_7C = 0;
-    uint8_t field_7E = 0;
-    uint8_t field_7F = 0;
+    float drawDistSq = 0.0f;        // 0x64
+    float nearFadeDist = 0.0f;      // 0x68 geometry definition's near z fade
+    uint16_t nearFadeRange = 0;     // 0x6C fade range / 100 as 0..65535
+    uint16_t minNearFadeAlpha = 0;  // 0x6E 0..65535
+    // 0x70: switch distances of the first three LODs (geometry), the far
+    // cull distance in [0] (emitters) or 1 in [0] without a definition.
+    float lodDist[3] = {};
+    uint16_t flags = 0;             // 0x7C ApeVisRecordFlags
+    uint8_t byteA8 = 0;             // 0x7E copy of ApeObj::m_byteA8
+    uint8_t lodCount = 0;           // 0x7F
+    AglLightLink* lightLink = nullptr;   // console 0x0C
+    uint32_t lightGroupMask = 0;                // console 0x1C
+    AglMesh* shadowMesh = nullptr;       // console 0x2C
+    float shadowZCullDist = 0.0f;               // console 0x3C
 };
 
 struct ApeVisTable {
@@ -84,5 +113,16 @@ void LinkVisRecord(uint16_t index);
 void MoveVisRecord(uint16_t index, uint16_t from);
 // Releases the record of a geometry or emitter instance.
 void ReleaseVisRecord(ApeRenderObj& obj);
+// Fills a record from its owner: transform, bounds, flags, fade and LOD
+// distances of the definition.
+void FillVisRecord(ApeVisRecord& record, ApeRenderObj& obj);
+// Gives a geometry or emitter instance its record now (when it is visible
+// and has none) and refreshes it.
+void RefreshVisRecord(ApeRenderObj& obj);
+// Objects whose record is refreshed at the end of the frame (0x0116BD08);
+// the object flag 0x0200 marks them while queued.
+void QueueVisRecordUpdate(ApeRenderObj& obj);
+// Refreshes the records of the queued objects and empties the queue.
+void FlushVisRecordUpdates();
 
 } // namespace ape::world
