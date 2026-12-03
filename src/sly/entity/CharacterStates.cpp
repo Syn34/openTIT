@@ -356,5 +356,24 @@ bool CharacterSidleSplineFilter(ape::world::ApeSplineInstance* spline, const Cha
     return std::acos(cosine) * 57.2957795f <= kMaxAngleDeg;
 }
 
+// @func 0x0019FB9C CharacterCrawlSplineFilter
+bool CharacterCrawlSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query)
+{
+    constexpr int kKind_Crawl = 16;
+    const ape::world::ApeObj* parent = spline->GetParent();
+    if ((parent && !parent->IsVisible()) || !spline->IsVisible())
+        return false;
+    if (spline->GetKind() != kKind_Crawl)
+        return false;
+
+    const ape::Sphere& local = spline->GetDef()->GetSphere();
+    ape::Vec3 centre;
+    ape::Matrix34TransformPoint(centre, {local.x, local.y, local.z, 0.0f}, spline->GetWorld());
+    const float dx = centre.x - query->point.x;
+    const float dy = centre.y - query->point.y;
+    const float dz = centre.z - query->point.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz) - local.w <= query->radius;
+}
+
 } // namespace entity
 } // namespace sly

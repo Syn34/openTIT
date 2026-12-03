@@ -492,6 +492,10 @@ struct CharacterSidleQuery {
 // flag 6, under any other parent only while it is visible) whose bounding
 // sphere comes within the radius of the point (0x001976A8).
 bool CharacterSidleSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query);
+// Accepts a visible crawl spline (kind 16) whose parent, if any, is visible
+// and whose bounding sphere comes within the radius of the point (the
+// direction is not used) (0x0019FB9C).
+bool CharacterCrawlSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSidleQuery* query);
 
 // Class bit of the character definitions (EntityDefDesc::classBits).
 constexpr uint32_t kDefClass_Character = 0x00000008;

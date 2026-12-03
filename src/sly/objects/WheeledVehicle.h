@@ -35,8 +35,24 @@ struct RaycastVehicle;
 
 // Definition (vtable 0x00B1B710). Only the fields the ported entity code
 // reads are modelled, with their offsets.
+class WheeledVehicleDef;
+// A wheeled vehicle definition named in another one (name hash, resolved on
+// first use).
+struct WheeledVehicleDefLink {
+    uint32_t name = 0;
+    WheeledVehicleDef* def = nullptr;
+};
+// Resolves `link` and, through each definition found, the link it holds in
+// turn, until one is resolved already or names nothing. A name that is not a
+// wheeled vehicle definition stays unresolved (the console warns)
+// (0x0022D3B4).
+void ResolveWheeledVehicleDefLinks(WheeledVehicleDefLink* link);
+
 class WheeledVehicleDef : public VehicleDef {
 public:
+    // Type bit of the wheeled vehicle definitions (EntityDef::registryFlags).
+    static constexpr uint32_t kTypeBit = 0x800;
+
     PhysicsBody* bodyTemplate = nullptr;   // 0x3D4 chassis template (cloned per vehicle)
     float impactSoundSpeed = 0.0f;         // 0x328 separating speed of a hit that plays the impact sound
     float impactSoundInterval = 0.0f;      // 0x32C time between impact sounds
@@ -49,6 +65,9 @@ public:
     float contactDropInterval = 0.0f;      // 0x63C
     float contactDropSpeedSq = -1.0f;      // 0x640 negative: never
     bool contactDropAlways = false;        // 0x644 also while the wheels touch the ground
+    // 0x5F8 another wheeled vehicle definition this one names. NOTE: its
+    // attribute and role are not identified.
+    WheeledVehicleDefLink linkedDef;
 };
 
 class WheeledVehicle : public VehicleEntity, public entity::EntityInterface17C, public entity::EntityInterface180 {
@@ -101,6 +120,17 @@ public:
 
     // The chassis body of the vehicle instance (null without one).
     PhysicsBody* Chassis() const;
+    // Picks the state of the vehicle's own script from whether a wheel
+    // touches the ground and field_3CC / field_3D4; leaving some states
+    // passes through their exit state first (0x002360A8).
+    void UpdateScriptState();
+    // The same for the rider's script (+0x300), which takes state
+    // 0x7D22E5CD while contactDropTimer is zero (0x00235DC0).
+    void UpdateRiderScriptState();
+    // Called by the update (0x00238F78) and empty in the shipped game.
+    // NOTE: name guessed (a stripped debug display, by the look of it).
+    // @func 0x00236310 WheeledVehicle::DebugDisplay
+    void DebugDisplay() const {}
     // No wheel touches anything (false without a vehicle) (0x00235D48).
     bool IsAirborne() const;
 
@@ -145,7 +175,8 @@ public:
     ape::ApeAnimScriptInstance* script2EC = nullptr;   // 0x2EC
     uint32_t field_2F0 = 0;                         // 0x2F0
     uint32_t field_2F4 = 0;                         // 0x2F4
-    ape::ApeAnimScriptInstance* script300 = nullptr;   // 0x300
+    ape::ApeAnimScriptInstance* script300 = nullptr;   // 0x300 the rider's script
+    uint32_t riderScriptState = 0;                  // 0x304 its state
     ape::ApeAnimScriptInstance* script308 = nullptr;   // 0x308
     hud::HudObject* hudElement = nullptr;           // 0x310
     uint32_t voices[3] = {};                        // 0x360 engine/skid/horn voices (NOTE: roles assumed)
@@ -166,6 +197,10 @@ public:
     entity::EntityComponent* padController = nullptr;   // 0x3BC "TmpControl"
     entity::EntityComponent* extController = nullptr;   // 0x3C0 "TmpExtControl"
     uint32_t field_3C4 = 0;                         // 0x3C4
+    // 0x3CC / 0x3D4: non-zero values pick the script states of
+    // UpdateScriptState. NOTE: their writers (the update) are not ported.
+    float field_3CC = 0.0f;
+    float field_3D4 = 0.0f;
     float contactEffectTimer = 0.0f;                // 0x3E4
     float field_3E8 = -1.0f;                        // 0x3E8
     float contactDropTimer = 0.0f;                  // 0x3EC

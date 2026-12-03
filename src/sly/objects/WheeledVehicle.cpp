@@ -408,5 +408,91 @@ void WheeledVehicle::StopContactListening(PhysicsBody* other)
     BodyRemoveContactListener(other, static_cast<entity::EntityInterface17C*>(this));
 }
 
+namespace {
+
+// Driving states of the vehicle's and the rider's scripts: three on the
+// ground, three in the air, the rider's "out" state, and the exit states some
+// of them pass through when left. NOTE: only "Idle" is a known name.
+constexpr uint32_t kDrive_Ground = ape::AnimHash("Idle");
+constexpr uint32_t kDrive_Ground3D4 = 0x594B024Bu;
+constexpr uint32_t kDrive_Ground3CC = 0xCE2E6B3Du;
+constexpr uint32_t kDrive_Air = 0x0D94B291u;
+constexpr uint32_t kDrive_Air3D4 = 0xAB6ADA7Au;
+constexpr uint32_t kDrive_Air3CC = 0xE15D38C8u;
+constexpr uint32_t kDrive_RiderOut = 0x7D22E5CDu;
+
+struct DriveExit {
+    uint32_t state;
+    uint32_t exit;
+};
+constexpr DriveExit kDriveExits[5] = {
+    {kDrive_Ground3CC, 0x9B04BE36u}, {kDrive_Ground3D4, 0x273F0E72u}, {kDrive_Air3CC, 0x4090D96Fu},
+    {kDrive_Air3D4, 0x32AB4EB3u},    {kDrive_RiderOut, 0x7A29A6B4u},
+};
+
+uint32_t DriveState(bool airborne, float field3CC, float field3D4)
+{
+    if (field3CC != 0.0f)
+        return airborne ? kDrive_Air3CC : kDrive_Ground3CC;
+    if (field3D4 != 0.0f)
+        return airborne ? kDrive_Air3D4 : kDrive_Ground3D4;
+    return airborne ? kDrive_Air : kDrive_Ground;
+}
+
+// Moves `state` to `target`, through the exit state of the state left (the
+// first `exits` entries of kDriveExits apply); `apply` sets each new state.
+template <class Apply>
+void ChangeDriveState(uint32_t& state, uint32_t target, int exits, Apply apply)
+{
+    if (target != state) {
+        for (int i = 0; i < exits; ++i) {
+            if (state == kDriveExits[i].state) {
+                state = kDriveExits[i].exit;
+                apply(state);
+                break;
+            }
+        }
+    }
+    if (state != target) {
+        state = target;
+        apply(state);
+    }
+}
+
+} // namespace
+
+// @func 0x002360A8 WheeledVehicle::UpdateScriptState
+void WheeledVehicle::UpdateScriptState()
+{
+    const uint32_t target = DriveState(IsAirborne(), field_3CC, field_3D4);
+    ChangeDriveState(scriptState, target, 4, [this](uint32_t state) { SetTimeScale(state, true); });
+}
+
+// @func 0x00235DC0 WheeledVehicle::UpdateRiderScriptState
+void WheeledVehicle::UpdateRiderScriptState()
+{
+    const uint32_t target =
+        contactDropTimer == 0.0f ? kDrive_RiderOut : DriveState(IsAirborne(), field_3CC, field_3D4);
+    ChangeDriveState(riderScriptState, target, 5, [this](uint32_t state) {
+        if (script300)
+            script300->SetStateAndUpdate(state);
+    });
+}
+
+// @func 0x0022D3B4 ResolveWheeledVehicleDefLinks
+void ResolveWheeledVehicleDefLinks(WheeledVehicleDefLink* link)
+{
+    while (link && !link->def && link->name) {
+        entity::EntityDef* def = entity::FindEntityDef(link->name);
+        auto* vehicleDef = (def && (def->registryFlags & WheeledVehicleDef::kTypeBit))
+                               ? static_cast<WheeledVehicleDef*>(def)
+                               : nullptr;
+        link->def = vehicleDef;
+        if (!vehicleDef)
+            return;   // (the console warns with the name)
+        link = &vehicleDef->linkedDef;
+    }
+}
+
 } // namespace objects
 } // namespace sly

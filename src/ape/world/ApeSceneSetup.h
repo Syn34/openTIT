@@ -75,8 +75,8 @@ void UpdateProcAnims(int phase);
 // Visible objects of the dynamic object list, collected by UpdateProcAnims
 // (0x011944D8).
 ApeTArray<ApeObj*>& GetVisibleDynamicObjectList();
-// Procedural animation manager and light list of the level (0x01194EC4,
-// 0x01194ED0).
+// Procedural animation manager and animated light list of the level
+// (0x01194EC4, 0x01194ED0; the light list lives in ApeLightAnim.cpp).
 void CreateProcAnimManager();
 void DestroyProcAnimManager();
 void ReleaseLightList();

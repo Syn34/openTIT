@@ -227,6 +227,9 @@ public:
 
     // Takes the light parameters of the definition (defaults without one).
     void SetDef(ApeDef* def) override;
+    // Copy with the same definition and light parameters; animated copies
+    // join the animated light list unless kClone_NoLightSetup is given.
+    ApeObj* Clone(uint32_t flags) override;
     // NOTE: slot 15 is a debug walk; lights also dump their skeleton.
     void VirtualSlot15(int count, int arg) override;
 
@@ -238,6 +241,7 @@ public:
     uint32_t m_lightModel = 1;            // 0x174
     float m_intensity = 1.0f;             // 0x178 (the definition's value squared)
     uint8_t m_priority = 0x7F;            // 0x17C
+    uint16_t m_animSlot = 0xFFFF;         // 0x17E slot in the animated light list (ApeLightAnim.h)
     float m_atten[3] = {0.0f, 1.0f, 0.0f}; // 0x180
 };
 

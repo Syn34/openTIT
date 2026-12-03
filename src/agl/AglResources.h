@@ -18,6 +18,7 @@
 #include <vector>
 
 namespace ape::iff { class IffReader; }
+namespace ape::world { class ApeLightInstance; }
 
 namespace agl {
 
@@ -162,9 +163,19 @@ struct AglLight {
     // (objects are spread over EngineConfig +0x99 frames).
     uint8_t updatePhase = 0;
     uint8_t lightCount = 0;                      // +0xD6 entries used
-    uint8_t field_D7 = 0;
-    int32_t field_D8 = -1;
-    uint8_t field_DC[0xF0 - 0xDC] = {};
+    // +0xD7: entries taken by the global (directional) lights; the local
+    // lights follow them.
+    uint8_t globalCount = 0;
+    // +0xD8: light change stamp (ape::world::g_lightChangeStamp) of the
+    // last update by the world's light linking (ape/world/ApeLightLink.cpp).
+    uint32_t linkStamp = 0xFFFFFFFFu;
+    // Light sources of the selection (+0xDC ambient light instance, +0xE0
+    // one word per entry: the global entries hold light instances, the
+    // local ones light record numbers + 1, 0 for none). The port keeps the
+    // two kinds in separate arrays.
+    const ape::world::ApeLightInstance* ambientLight = nullptr;
+    const ape::world::ApeLightInstance* globalLights[kMaxLights] = {};
+    uint16_t localLights[kMaxLights] = {};
 };
 AglLight* CreateLight();
 void FreeLight(AglLight* light);

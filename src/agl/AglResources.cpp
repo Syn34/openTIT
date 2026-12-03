@@ -317,8 +317,8 @@ AglLight* CreateLight()
     const uint32_t phases = std::max<uint32_t>(1, ape::g_engineConfig.field_099);
     light->updatePhase = static_cast<uint8_t>(nextPhase++ % phases);
     light->lightCount = 0;
-    light->field_D7 = 0;
-    light->field_D8 = -1;
+    light->globalCount = 0;
+    light->linkStamp = 0xFFFFFFFFu;
     return light;
 }
 

@@ -9,6 +9,7 @@
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeEmitterCull.h"
+#include "ape/world/ApeLightAnim.h"
 #include "ape/world/ApeRegions.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeWorldHooks.h"
@@ -406,11 +407,12 @@ void ApeGeomInstance::Release()
     ReleaseInstance(this);
 }
 
-// TODO(0x005A22FC ApeLightInstance::Release): the console version also
-// gives back the instance's slot in the active light list (0x01194EC0,
-// index at offset 0x17E); that list is not ported.
+// @func 0x005A22FC ApeLightInstance::Release
 void ApeLightInstance::Release()
 {
+    // The last reference also gives the slot in the animated light list back.
+    if (GetRefCount() <= 1)
+        RemoveLightFromAnimList(*this);
     ReleaseInstance(this);
 }
 
@@ -587,6 +589,28 @@ ApeObj* ApeGeomInstance::Clone(uint32_t flags)
     FinishRootClone(*copy, *this, flags);
     return copy;
 }
+// @func 0x005A2E50 ApeLightInstance::Clone
+ApeObj* ApeLightInstance::Clone(uint32_t flags)
+{
+    ApeLightInstance* copy = CreateLightInstance(m_def);
+    copy->CopyRenderFrom(*this, 0);
+    copy->m_lightType = m_lightType;
+    copy->m_color.x = m_color.x;
+    copy->m_color.y = m_color.y;
+    copy->m_color.z = m_color.z;
+    copy->m_lightModel = m_lightModel;
+    copy->m_intensity = m_intensity;
+    copy->m_priority = m_priority;
+    copy->m_atten[0] = m_atten[0];
+    copy->m_atten[1] = m_atten[1];
+    copy->m_atten[2] = m_atten[2];
+    CloneChildren(*copy, *this, flags);
+    FinishRootClone(*copy, *this, flags);
+    if (!(flags & kClone_NoLightSetup))
+        AddLightToAnimList(*copy);
+    return copy;
+}
+
 // @func 0x005A4890 ApeEmitterInstance::SetCullList
 void ApeEmitterInstance::SetCullList(const ApeEmitterCullList* list)
 {

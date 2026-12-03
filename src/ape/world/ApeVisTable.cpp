@@ -319,8 +319,8 @@ void MoveLightRecord(uint16_t index, uint16_t from)
     if (record.owner)
         record.owner->m_visSlot = 0xFFFF;
     if (index == from) {
-        record.field_00 = {};
-        record.field_2C = 0;
+        record.bounds = {};
+        record.lightGroupMask = 0;
         record.owner = nullptr;
         return;
     }

@@ -326,12 +326,6 @@ void ApplyProcAnims(float /*dt*/)
 {
 }
 
-// TODO(0x00597158 UpdateLightAnimations) the animated lights of the light
-// list (0x01194ED0).
-void UpdateLightAnimations(float /*dt*/)
-{
-}
-
 // TODO(0x0059541C ApeProceduralMatrixAnimMgr::Create)
 void CreateProcAnimManager()
 {
@@ -339,16 +333,6 @@ void CreateProcAnimManager()
 
 // TODO(0x00596770 ApeProceduralMatrixAnimMgr::Destroy)
 void DestroyProcAnimManager()
-{
-}
-
-// TODO(0x00591A30 SetupLightList) builds the active light list (0x01194ED0).
-void SetupLightList()
-{
-}
-
-// TODO(0x005965BC ReleaseLightList)
-void ReleaseLightList()
 {
 }
 

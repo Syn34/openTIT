@@ -12,6 +12,7 @@
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/SplineKinds.h"
 #include "sly/objects/ChainTuning.h"
 #include "sly/objects/EntityPlacements.h"
 
@@ -243,6 +244,20 @@ RopeEntity::RopeEntity(const objects::RopeInstanceDesc& desc)
     if (spline) {
         spline->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag));
         spline->field_118 = this;
+    }
+}
+
+// @func 0x001BD540 RopeEntity::RecloneSpline
+void RopeEntity::RecloneSpline()
+{
+    ape::world::ApeObj* old = spline;
+    spline = old->Clone(5);
+    if (old)
+        old->Release();
+    if (spline) {
+        static_cast<ape::world::ApeSplineInstance*>(spline)->SetKind(uint8_t(SplineKindOf(*spline)));
+        spline->field_118 = this;
+        spline->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag));
     }
 }
 

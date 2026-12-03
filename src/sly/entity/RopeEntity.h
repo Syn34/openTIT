@@ -55,6 +55,10 @@ public:
     // Slot 22: the segments follow the entity's visibility.
     void SetVisible(bool visible, bool immediate, bool children, bool components) override;
 
+    // Swaps the spline instance for a fresh clone of it (kind and owner tag
+    // set again) and lets the old one go; the "SetGravity" script command
+    // does it (0x001BD540).
+    void RecloneSpline();
     // Segment objects' slot 13 (0x001BD2B0).
     void SetSegmentsSlot13(uint8_t value, bool recurse);
     // Pushes the segment at `along` (0..1 of the rope) by the part of

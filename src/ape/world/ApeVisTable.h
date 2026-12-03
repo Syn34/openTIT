@@ -8,6 +8,7 @@
 // with the last record of its kind.
 #pragma once
 
+#include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -72,35 +73,57 @@ ApeVisTable& GetVisTable();
 // Light records (0x011945A0): 0x40 bytes each, local lights packed at the
 // front, ambient and directional lights at the back.
 struct alignas(16) ApeLightRecord {
-    Vec4 field_00 = {};             // NOTE: renderer data, zero when the record is set up
-    uint8_t field_10[0x1C] = {};
-    uint32_t field_2C = 0;
+    Sphere bounds = {};             // 0x00 light position and range (zero when the record is set up)
+    Vec4 attenuation = {};          // 0x10 copied to the lit objects' light data
+    float color[3] = {};            // 0x20
+    uint32_t lightGroupMask = 0;    // 0x2C lights only reach objects sharing a bit
     ApeRenderObj* owner = nullptr;  // 0x30
     uint32_t field_34 = 0;
     uint32_t field_38 = 0;
-    uint8_t field_3C = 0;
-    uint8_t field_3D = 0;
-    uint8_t flags3E = 0;            // bit 7 travels with the record, the rest stays with the slot
+    uint8_t priority = 0;           // 0x3C higher wins when an object has too many lights
+    uint8_t type = 0;               // 0x3D light type (2: point light)
+    // 0x3E: bit 7 (kLightRecord_Active) travels with the record and puts
+    // the light into the light grid; the rest stays with the slot.
+    uint8_t flags3E = 0;
+};
+constexpr uint8_t kLightRecord_Active = 0x80;
+
+// The local lights sorted into an 8x8 grid over the level (rebuilt by
+// UpdateLightLinks, ApeLightLink.h).
+struct ApeLightGridCells {
+    static constexpr int kSize = 8;
+    static constexpr int kMaxEntries = 1024;
+    struct Cell {
+        uint16_t first = 0;         // index into lights
+        uint16_t count = 0;
+    };
+    Cell cells[kSize][kSize];       // 0x011945B0, [x][z]
+    uint16_t lights[kMaxEntries] = {};   // 0x011946B0 light record numbers
+    uint32_t stamp = 0;             // 0x01194EB0 g_lightChangeStamp of the last rebuild
 };
 
 struct ApeLightTable {
     std::vector<ApeLightRecord> records;
     uint16_t localCount = 0;        // 0x011945A4
     uint16_t globalNext = 0;        // 0x011945A6 (counts down)
+    ApeLightGridCells grid;
 };
 ApeLightTable& GetLightTable();
 // Replaces light record 'index' with record 'from' (or clears it).
 void MoveLightRecord(uint16_t index, uint16_t from);
 
-// Frame stamps of the last change to the local / global lights (0x010C5A84
-// and 0x010C5A88), set from the current stamp (0x010C5A80, EngineConfig +0x60: the engine
-// frame counter that UpdateProcAnims advances) when a light of
-// that kind goes away. NOTE: names inferred from the light destructor.
+// Frame stamps of the last change to the global (ambient/directional) and
+// the local lights (0x010C5A84 and 0x010C5A88), set from the current stamp
+// (0x010C5A80, EngineConfig +0x60: the engine frame counter that
+// UpdateProcAnims advances) when a light of that kind goes away; the light
+// linking (ApeLightLink.cpp) redoes an object's selection when they are
+// newer than its own stamp.
 extern uint32_t g_lightChangeStamp;
 extern uint32_t g_localLightsChanged;
 extern uint32_t g_globalLightsChanged;
 // Stamp of the last request to re-evaluate every object's lights
-// (0x010C5A8C). NOTE: its readers are not ported.
+// (0x010C5A8C): distant objects refresh their global light data when it
+// is newer than their light link stamp.
 extern uint32_t g_allLightsChanged;
 // Marks all lights as changed now.
 void MarkAllLightsChanged();
