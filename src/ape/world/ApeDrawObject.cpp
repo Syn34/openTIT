@@ -20,10 +20,17 @@
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldHooks.h"
+#include "ape/world/ApeWorldInit.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+
+// The light volume renderer's callback list (sly/components/ProjectorComponent.h;
+// 0x0119582C on the console, where it belongs to the world renderer).
+namespace sly::components {
+agl::AglRenderCallbackList& LightVolumeRenderCallbacks();
+}
 
 namespace ape::world {
 
@@ -226,9 +233,9 @@ void DrawMotionTrailMask(ApeRenderObj* obj)
     agl::AglPostProcChain* chain = agl::GetRenderingView()->postProc;
     auto* trail = static_cast<agl::AglMotionTrailEffect*>(chain->effects[agl::AglPostProcChain::kMotionTrail]);
     const Vec3& position = BaseWorldMatrix(*obj).translation;
-    trail->field_40[0] = position.x;
-    trail->field_40[1] = position.y;
-    trail->field_40[2] = position.z;
+    trail->targetPosition[0] = position.x;
+    trail->targetPosition[1] = position.y;
+    trail->targetPosition[2] = position.z;
 
     // The mask is drawn without ink outlines.
     agl::AglOutlineSystem& outlines = agl::GetOutlineSystem();
@@ -331,6 +338,43 @@ void DrawVisibleDynamicObjects()
     ApeTArray<ApeObj*>& visible = GetVisibleDynamicObjectList();
     for (int i = int(visible.Count()) - 1; i >= 0; --i)
         DrawRenderObject(static_cast<ApeRenderObj*>(visible[size_t(i)]), kDrawObject_Force);
+}
+
+namespace {
+agl::AglRenderCallbackList g_worldDebugCallbacks;   // 0x011957E8
+
+// TODO(0x005754E0): draws the first kind of queued world debug shapes.
+void DrawWorldDebugShapesA() {}
+// TODO(0x0057328C): draws the second kind of queued world debug shapes
+// (records of 0x230 bytes at 0x00F88970, user clip planes, waits on the
+// SPU job flag 0x01195880).
+void DrawWorldDebugShapesB() {}
+} // namespace
+
+agl::AglRenderCallbackList& WorldDebugRenderCallbacks()
+{
+    return g_worldDebugCallbacks;
+}
+
+// @func 0x00575C34 DrawWorldAfterInstances
+// NOTE: on the console the light volume list (0x0119582C) is only run with
+// debug drawing enabled (engine configuration +0x052), as here; no writer of
+// that flag has been found, so its name may be wrong.
+void DrawWorldAfterInstances()
+{
+    if (!WorldDebugDrawReady())
+        return;
+    const agl::AglRenderTarget* view = agl::GetRenderingView();
+    if (!view || !(view->field_100 & 2) || !view->mainView)
+        return;
+    g_worldDebugCallbacks.Run();
+    if (!g_engineConfig.debugDrawEnabled)
+        return;
+    if (WorldDebugShapeCount(1) > 0)
+        DrawWorldDebugShapesA();
+    if (WorldDebugShapeCount(2) > 0)
+        DrawWorldDebugShapesB();
+    sly::components::LightVolumeRenderCallbacks().Run();
 }
 
 } // namespace ape::world

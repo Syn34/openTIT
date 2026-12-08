@@ -6,6 +6,18 @@
 #include "sly/levels/script/ScriptVars.h"
 #include "sly/levels/LevelServices.h"
 
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeBase.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/Projectiles.h"
+#include "sly/game/EntityPartFrame.h"
+
+#include <cstring>
+
 namespace sly {
 namespace levels {
 
@@ -907,13 +919,14 @@ public:
     explicit FireProjectileCommand(XmlElement* element);
     ~FireProjectileCommand() override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
 
 private:
     uint32_t m_refObject = 0;                          // +0x0C "RefObject"
     uint32_t m_entity = 0;                             // +0x10 "Entity"
-    uint32_t m_field14 = 0;                            // +0x14 attribute 0xAA44DED3
+    uint32_t m_field14 = 0;                            // +0x14 attribute 0xAA44DED3: the source part
     ape::Vec3 m_offset = {0.0f, 0.0f, 0.0f, 0.0f};     // +0x20 "Offset"
-    uint32_t m_field30 = 0;                            // +0x30 attribute 0x0FDC3B3E
+    uint32_t m_field30 = 0;                            // +0x30 attribute 0x0FDC3B3E: point instance aimed at
     uint32_t m_tgtObject = 0;                          // +0x34 "TgtObject"
     uint32_t m_tgtEntity = 0;                          // +0x38 "TgtEntity"
     uint32_t m_tgtPart = 0;                            // +0x3C "TgtPart"
@@ -921,7 +934,7 @@ private:
     uint32_t m_projectileDef = 0;                      // +0x50 "ProjectileDef"
     float m_speed = 50.0f;                             // +0x54 "speed"
     ape::Vec3 m_launchAngle = {0.0f, 0.0f, 0.0f, 0.0f};// +0x60 "LaunchAngle" (degrees in data)
-    uint32_t m_field70 = 0;                            // +0x70 attribute 0xEAC031A0
+    uint32_t m_field70 = 0;                            // +0x70 attribute 0xEAC031A0: script started on the source
     uint32_t m_projectileObj = 0;                      // +0x74 "ProjectileObj"
     float m_lifetimeMax = 0.0f;                        // +0x78 "LifetimeMax"
     float m_field7C = 0.0f;                            // +0x7C attribute 0x26055815
@@ -931,7 +944,7 @@ private:
     bool m_hasField7C = false;                         // +0x89
     bool m_hasField80 = false;                         // +0x8A
     bool m_hasField84 = false;                         // +0x8B
-    bool m_flag8C = false;                             // +0x8C attribute 0x8C63F207
+    bool m_flag8C = false;                             // +0x8C attribute 0x8C63F207: aim at a target frame
 };
 
 // @func 0x00077FE0 FireProjectileCommand::FireProjectileCommand
@@ -975,7 +988,93 @@ ApeAnimScriptCommand* FireProjectileCommand::Create(XmlElement* element) const
     return new FireProjectileCommand(element);
 }
 
-// TODO(0x00078540 FireProjectileCommand::Execute)
+namespace {
+constexpr uint32_t kProjectileDefFlag = 0x2000u;   // EntityDef::classBits: physical entity definitions
+constexpr uint32_t kTypeBit_ProjectileB = 16;      // NOTE: assumed from the three curve values written
+constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
+const ape::Quat kIdentityQuat = {0.0f, 0.0f, 0.0f, 1.0f};   // console global 0x01164C90
+
+entity::Entity* EntityFromObjectVar(ApeAnimScriptInstance* instance, uint32_t varHash)
+{
+    ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, varHash);
+    return var ? entity::EntityFromWorldObject(var->GetSceneObject(), false, false) : nullptr;
+}
+
+entity::Entity* ObjectOrNamedEntity(ApeAnimScriptInstance* instance, uint32_t varHash, uint32_t name)
+{
+    if (entity::Entity* found = EntityFromObjectVar(instance, varHash))
+        return found;
+    return name ? entity::FindEntity(name) : nullptr;
+}
+} // namespace
+
+// @func 0x00078540 FireProjectileCommand::Execute
+// Fires a projectile of ProjectileDef from the source entity's part (turned
+// by LaunchAngle and moved by Offset) along the part's z axis at `speed`.
+// With the aim flag the shot starts unturned at the part and aims at the
+// target frame: the point instance named by attribute 0x0FDC3B3E, else the
+// target entity's part. The projectile gets the optional lifetime and curve
+// values and goes into ProjectileObj; a script can be started for the source.
+void FireProjectileCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    entity::Entity* source = ObjectOrNamedEntity(instance, m_refObject, m_entity);
+    entity::EntityDef* def = entity::FindEntityDef(m_projectileDef);
+    if (!def || !(def->classBits & kProjectileDefFlag)) {
+        ape::TempHexString(m_projectileDef);   // NOTE: the console formats the name for a warning only
+        return;
+    }
+    if (!source)
+        return;
+
+    ape::Quat turn;
+    ape::QuatFromEuler(m_launchAngle.x, m_launchAngle.y, m_launchAngle.z, turn);
+    const ape::Matrix34 muzzle = EntityPartFrame(source, m_field14, m_offset, ape::world::kWorldZero, turn);
+
+    ape::Matrix34 launch = muzzle;
+    ape::Matrix34 aim = ape::world::kWorldIdentity;
+    if (m_flag8C) {
+        launch = ape::world::kWorldIdentity;
+        launch.translation = muzzle.translation;
+        if (m_field30 != 0) {
+            if (WorldObject* point = FindPointInstance(m_field30))
+                aim = PointInstanceTransform(point);
+        } else if (m_tgtObject != 0 || m_tgtEntity != 0) {
+            entity::Entity* target = ObjectOrNamedEntity(instance, m_tgtObject, m_tgtEntity);
+            aim = EntityPartFrame(target, m_tgtPart, m_tgtOffset, ape::world::kWorldZero, kIdentityQuat);
+        }
+    }
+    // An aim frame left at identity means "no aim frame".
+    const bool hasAim = !ape::Matrix34Identical(aim, ape::world::kWorldIdentity);
+
+    entity::Entity* spawned =
+        entity::SpawnProjectile(m_speed, def, source, launch, muzzle.zAxis, components::ShooterCollisionGroup(source),
+                                nullptr, hasAim ? &aim : nullptr, true);
+    if (spawned) {
+        auto* projectile = static_cast<entity::PhysicalEntity*>(spawned);
+        if (m_hasLifetimeMax) {
+            // NOTE: the word at +0x264 holds the lifetime as a float here.
+            std::memcpy(&projectile->field_264, &m_lifetimeMax, sizeof(m_lifetimeMax));
+        }
+        if (spawned->HasTypeBit(kTypeBit_ProjectileB)) {
+            auto* curved = static_cast<entity::ProjectileB*>(spawned);
+            if (m_hasField7C)
+                curved->sideScale = m_field7C;
+            if (m_hasField80)
+                curved->forwardScale = m_field80;
+            if (m_hasField84)
+                curved->field_2A0 = m_field84;
+        }
+        if (m_projectileObj != 0)
+            SetScriptObjectVar(instance, m_projectileObj, spawned->object);
+    }
+
+    if (m_field70 != 0) {
+        if (ApeAnimScriptInstance* script = ApeAnimScriptInstance::Create(m_field70)) {
+            script->SetRemoveWhenFinished(true);
+            SetScriptObjectVar(script, kVar_This, source->object);
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 

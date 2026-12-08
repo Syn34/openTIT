@@ -143,6 +143,15 @@ void NullDevice::Run(const CommandList& list, int depth)
                 else
                     m_state.enabledAttributes |= 1u << c.index;
             },
+            [&](const cmd::InlineVertexFormat& c) {
+                if (c.index >= kMaxVertexAttributes) {
+                    Report("inline vertex attribute out of range");
+                    return;
+                }
+                if (c.size == 0 || c.size > 4 || c.stride < c.size)
+                    Report("invalid inline vertex format");
+                m_state.enabledAttributes |= 1u << c.index;
+            },
             [&](const cmd::Surface& c) {
                 m_state.surface = true;
                 m_state.surfaceDesc = c.desc;

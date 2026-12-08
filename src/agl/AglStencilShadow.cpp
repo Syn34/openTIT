@@ -1,6 +1,17 @@
 // openTIT - Agl stencil shadows: shared geometry and settings.
 #include "agl/AglStencilShadow.h"
 
+#include "agl/AglDrawBucket.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglInit.h"
+#include "agl/AglParticleEmitter.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglPostProc.h"
+#include "agl/AglPostProcShaders.h"
+#include "agl/AglRenderTarget.h"
+#include "agl/AglShader.h"
+#include "agl/AglState.h"
+#include "agl/AglVideo.h"
 #include "ape/memory/ApeMem.h"
 
 #include <cmath>
@@ -189,6 +200,122 @@ void DestroyRenderHook()
 bool IsRenderHookEnabled()
 {
     return g_renderHookEnabled;
+}
+
+// @func 0x00517FB8 ComposeStencilShadows
+// Lays the half resolution shadow buffer over the view: the copy pass with
+// additive colour (source weighted one, destination by the source alpha),
+// alpha left alone.
+void ComposeStencilShadows()
+{
+    BindViewTargets();
+    gpu::CommandList& cmd = Cmd();
+    cmd.InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+    BindPassPrograms(GetPassShaders().copy);
+    ApiBegin2DPass(false, 0);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One,
+                     gpu::BlendFactor::SrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    cmd.SetColorMask(gpu::kColorMask_RGB);
+    ApiBindTexture(&GetPostProcBuffers().halfImage, 0, 1);
+    ApiCommitDrawState();
+    ApiSetDefault3DState();
+    cmd.SetColorMask(gpu::kColorMask_All);
+}
+
+// @func 0x005181E0 DownsampleShadowDepth
+// Copies the depth of the eye being drawn into the half resolution depth
+// buffer the stencil shadows are drawn against: the depth down sampling
+// pass writes depth only (no colour, no blending, no stencil, no culling,
+// depth test always).
+void DownsampleShadowDepth()
+{
+    static const float kTexelOffset[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x010F0C90
+    const AglTextureImage* depth = GetEyeDepthImage();
+    SetRenderTargets(GetPostProcBuffers().halfDepth, nullptr, 0);
+    BindPassPrograms(GetPassShaders().downSampleDepth);
+
+    gpu::CommandList& cmd = Cmd();
+    const bool depthBound = GetRenderState().depthEnabled;
+    cmd.SetVertexProgramConstants(1, 4, kTexelOffset);
+    cmd.SetBlendEnable(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetDepthMask(depthBound);
+    cmd.SetDepthTestEnable(depthBound);
+    cmd.SetDepthFunc(gpu::CompareFunc::Always);
+    cmd.SetStencilTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+    cmd.SetColorMask(0);
+    ApiBindTexture(depth, 0, 0);
+    ApiCommitDrawState();
+    ApiSetDefault3DState();
+    InvalidateRenderState();
+    cmd.SetColorMask(gpu::kColorMask_All);
+}
+
+// @func 0x00518490 BeginStencilShadowPass
+// Starts the stencil shadow pass (GPU time stamp 0x7FA): the half
+// resolution depth is filled and the half resolution shadow buffer cleared
+// to opaque black with blending on. NOTE: while skipping is allowed the
+// pass only runs when its GPU time was over budget, as on the console.
+void BeginStencilShadowPass()
+{
+    AglStereoLayout& budget = GetStencilShadowBudget();
+    UpdateStereoLayout(budget);
+    if (!IsStencilShadowSkipAllowed() || budget.overBudget) {
+        DownsampleShadowDepth();
+        SetColorTarget(GetPostProcBuffers().halfSurface, 0);
+        Cmd().InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+        ClearTargets(1.0f, gpu::kClear_Color, 0xFF000000u, 0, 0xFF);
+        Cmd().SetBlendEnable(true);
+    }
+    Cmd().SetTimeStamp(0x7FA);
+}
+
+// @func 0x00518180 EndStencilShadowPass
+// Ends the pass (time stamp 0x7FB) and lays the shadows over the view,
+// unless the pass was skipped.
+void EndStencilShadowPass()
+{
+    Cmd().SetTimeStamp(0x7FB);
+    if (IsStencilShadowSkipAllowed() && !GetStencilShadowBudget().overBudget)
+        return;
+    ComposeStencilShadows();
+    InvalidateRenderState();
+}
+
+// @func 0x00518574 ResolveBackBufferAfterEmitters
+void ResolveBackBufferAfterEmitters()
+{
+    const AglRenderTarget* rendering = GetRenderingView();
+    const AglRenderTarget* view = rendering ? rendering->renderCopy : nullptr;
+    AglRenderSurface* backBuffer = GetBackBuffer();
+    // (field_94's sign bit: the frame is being drawn into the resolve copy)
+    if (!view || !backBuffer || view->surface != backBuffer || backBuffer->field_94 < 0)
+        return;
+    ResolveBackBuffer(3);   // colour and depth
+    FinishBackBufferResolve();
+    SetViewportRect(view->viewport);
+    InvalidateMaterialStateCache();
+}
+
+// @func 0x0051A918 DrawHudScene
+// NOTE: the console waits for the SPU particle jobs (0x010DDC00) before the
+// mesh emitters and replays the draw list with an identity transform
+// context.
+void DrawHudScene()
+{
+    constexpr int kUiBucket = 12;        // creation order of CreateSceneBuckets
+    constexpr int kPostPrimBucket = 13;
+    ClearTargets(1.0f, gpu::kClear_Depth, 0xFFFFFFFFu, 0, 0xFF);
+    if (AglDrawBucket* ui = GetSceneBucket(kUiBucket))
+        ui->Draw();
+    DrawMeshEmitters();
+    DrawSpriteEmitters(3);
+    ReplayMainDrawList();
+    if (AglDrawBucket* postPrim = GetSceneBucket(kPostPrimBucket))
+        postPrim->Draw();
 }
 
 // Hooks of the game's scene draw (0x003E3428) that the shipped build left

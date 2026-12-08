@@ -700,7 +700,7 @@ void BlastCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* 
         if (fromPlayer)
             hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
     }
-    BroadcastBlast(hit);
+    levels::BroadcastBlast(hit);
 }
 
 // ---------------------------------------------------------------------------

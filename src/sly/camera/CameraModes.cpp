@@ -1,8 +1,10 @@
 // openTIT - The simpler camera modes (see CameraModes.h).
 #include "sly/camera/CameraModes.h"
+#include "sly/camera/FollowCameraMode.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "ape/level/ApeGui.h"
 
@@ -669,6 +671,29 @@ void DefaultCameraMode::UpdateCollisionFilter()
         SetPhantomCollisionFilter(phantomA, filter);
     if (phantomB)
         SetPhantomCollisionFilter(phantomB, filter);
+}
+
+// @func 0x00108480 FollowCameraMode::LoadTargetSettings
+void FollowCameraMode::LoadTargetSettings()
+{
+    constexpr uint32_t kTypeBit_Character = 3;
+    const entity::Entity* character = target && target->HasTypeBit(kTypeBit_Character) ? target : nullptr;
+    if (character) {
+        settings = static_cast<const entity::CharacterDef*>(character->def)->followBlock;
+    } else {
+        settings.LoadDefaults();
+    }
+    gimbalReturn = (settings.gimbalReturn & 1) != 0;
+    changedA |= 0xFFFFu;
+    changedB |= 0x1Fu;
+}
+
+// @func 0x001088E4 FollowCameraMode::SetTarget
+void FollowCameraMode::SetTarget(Entity* entity)
+{
+    AssignEntity(target, entity);
+    if (entity)
+        LoadTargetSettings();
 }
 
 // @func 0x000FEACC DefaultCameraMode::LoadTargetSettings

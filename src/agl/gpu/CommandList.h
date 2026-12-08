@@ -87,6 +87,8 @@ struct FragmentProgramAddress { GpuPtr ucode; };
 // --- vertex input and drawing ---
 struct VertexAttribute   { uint8_t index; uint16_t frequency; uint8_t stride; uint8_t size;
                            VertexAttribType type; GpuPtr memory; };
+// Attribute format of vertices embedded in the list (DrawInline).
+struct InlineVertexFormat { uint8_t index; uint8_t stride; uint8_t size; VertexAttribType type; };
 struct InvalidateVertexCache {};
 struct DrawArrays        { PrimitiveType primitive; uint32_t first; uint32_t count; };
 struct DrawIndexed       { PrimitiveType primitive; uint32_t count; IndexType indexType; GpuPtr indices; };
@@ -130,7 +132,7 @@ using Command = std::variant<
     cmd::InvalidateTextureCache,
     cmd::VertexProgram, cmd::VertexConstants, cmd::TransformBranchBits, cmd::FragmentProgram,
     cmd::FragmentProgramAddress,
-    cmd::VertexAttribute, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInline,
+    cmd::VertexAttribute, cmd::InlineVertexFormat, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInline,
     cmd::Reference, cmd::WaitLabel, cmd::WriteLabel, cmd::TimeStamp, cmd::ZPassPixelCountEnable,
     cmd::ClearReport, cmd::GetReport, cmd::ReportLocation, cmd::Call, cmd::Return, cmd::Jump, cmd::Nop,
     cmd::Flip, cmd::InlineTransfer, cmd::CopyImage, cmd::ScaleImage>;
@@ -228,6 +230,8 @@ public:
     void SetVertexAttribute(uint8_t index, uint16_t frequency, uint8_t stride, uint8_t size,
                             VertexAttribType type, GpuPtr memory);
     void DisableVertexAttribute(uint8_t index);
+    // Format of attribute 'index' in the vertices of DrawInlineArray.
+    void SetInlineVertexFormat(uint8_t index, uint8_t stride, uint8_t size, VertexAttribType type);
     void InvalidateVertexCache();
     void DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count);
     void DrawIndexArray(PrimitiveType primitive, uint32_t count, IndexType indexType, GpuPtr indices);

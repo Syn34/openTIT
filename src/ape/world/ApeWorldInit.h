@@ -3,6 +3,8 @@
 // locators).
 #pragma once
 
+#include <cstdint>
+
 namespace ape::world {
 
 // Sets up every world object type; called once at engine start.
@@ -23,5 +25,11 @@ void InitEmitterInstances();
 void InitCameraInstances();
 void InitPointInstances();
 void InitSplineInstances();
+
+// World debug drawing (0x0119509C): set up only when the engine
+// configuration enables debug drawing (InitWorldDebugMaterials), and its
+// queued shape counters (0x011957E0..0x011957E4).
+bool WorldDebugDrawReady();
+uint16_t WorldDebugShapeCount(int index);
 
 } // namespace ape::world

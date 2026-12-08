@@ -15,6 +15,7 @@
 #pragma once
 
 #include "sly/entity/ActorEntities.h"
+#include "sly/game/GameMath.h"
 #include "sly/game/Tween.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
 #include "sly/gameplay/StateMachine.h"
@@ -84,33 +85,38 @@ struct MegaKnightFloorRipple {
     float cooldown = 0.0f;                         // +0x1C
 };
 
-// The platform object of the fight (0x70 bytes, boss +0x368): a geometry
-// object with two anim scripts.
+// The laser beam of the fight (0x70 bytes, boss +0x368): geometry object
+// 0x6F3D51EA stretched from field_10 towards `position`, with an anim script
+// at each end. NOTE: named "platform" before its update was decoded; it is
+// the beam the knight sweeps over the arena.
 struct MegaKnightPlatform {
     // 0x00303D38: takes (or instantiates) geometry 0x6F3D51EA and starts the
     // scripts.
     explicit MegaKnightPlatform(MegaKnight* owner);
     ~MegaKnightPlatform();
     // 0x00308F5C: stops the scripts and switches the boss's platform script
-    // state; `full` also shows the object and resets the motion values.
+    // state; `full` also shows the object and resets the hit values.
     void Reset(bool full);
-    // 0x0030A53C: per-frame motion of the platform. TODO.
+    // 0x0030A53C: lays the beam, cuts the ropes it crosses and places its
+    // object and end scripts.
     void Update(float dt);
+    // 0x00309AC8: the beam against the world (see the definition).
+    void UpdateBeam(float dt, ape::Matrix34& frame, ape::Vec3& scale);
 
     ape::world::ApeObj* object = nullptr;            // +0x00
     MegaKnight* boss = nullptr;                      // +0x04
-    ape::Vec3 field_10{};                            // +0x10
-    ape::Vec3 position{};                            // +0x20 (starts at console global 0x01164B30)
-    ape::Vec3 field_30{};                            // +0x30
-    float field_40 = 0.0f;                           // +0x40
+    ape::Vec3 field_10{};                            // +0x10 start of the beam
+    ape::Vec3 position{};                            // +0x20 where the beam aims (starts at console global 0x01164B30)
+    ape::Vec3 field_30{};                            // +0x30 end of the beam (stopped at what it hits)
+    float field_40 = 0.0f;                           // +0x40 drawn part of the beam (0..1)
     float height = 1.0f;                             // +0x44 height of the object's world box
-    float field_48 = 0.0f;                           // +0x48
-    float field_4C = 0.0f;                           // +0x4C
-    ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};            // +0x50
-    ape::ApeAnimScriptInstance* scriptB = nullptr;   // +0x60 script 0x048D2280
-    ape::ApeAnimScriptInstance* scriptA = nullptr;   // +0x64 script 0x454F68A7
-    bool field_68 = false;                           // +0x68
-    bool field_69 = false;                           // +0x69
+    float field_48 = 0.0f;                           // +0x48 damage to the player
+    float field_4C = 0.0f;                           // +0x4C knock-back of the player
+    ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};            // +0x50 direction the player is knocked
+    ape::ApeAnimScriptInstance* scriptB = nullptr;   // +0x60 script 0x048D2280 (at the start)
+    ape::ApeAnimScriptInstance* scriptA = nullptr;   // +0x64 script 0x454F68A7 (at the end)
+    bool field_68 = false;                           // +0x68 the player was hurt by this sweep
+    bool field_69 = false;                           // +0x69 hurt with reaction 0x2DA0A51D
 };
 
 // Camera controller of the fight (0xCC bytes, boss +0x290): a fixed camera
@@ -136,78 +142,132 @@ struct MegaKnightCamera {
     ApproachFloat hitFraction;                          // +0xC0
 };
 
-// A stamp that landed (0x90 bytes): the stamp entity and its shadow /
-// effect entity. NOTE: only the two entity slots are decoded.
+// One missile of the knight's volleys (0x90 bytes; "stamp" in the
+// original's data names). A reticle on the ground marks where it will come
+// down. States: 1 rising (a missile fired from launchPoint straight up),
+// 2 waiting, 3 falling (a missile fired from params.field_34 above the
+// target down onto it while the reticle grows and turns), 4 landed (a
+// scorch mark may be left on the ground; the record is then dropped).
 struct MegaKnightStampRecord {
-    uint8_t data_00[0x60] = {};
-    entity::Entity* entity = nullptr;      // +0x60
-    entity::Entity* effect = nullptr;      // +0x64
-    uint8_t data_68[0x28] = {};
+    enum State : int32_t { kRising = 1, kWaiting = 2, kFalling = 3, kLanded = 4 };
+
+    // 0x003081C8: enters `state`, firing or dropping the missile.
+    void SetState(int32_t newState);
+    // 0x003087C0: spawns the reticle (reticleDef) at `position`, scaled to
+    // Missile.ReticleScaleMin and, with Missile.ReticleRotRandom, turned at
+    // random; nothing when there already is one.
+    void SpawnReticle(const ape::Vec3& position);
+    // 0x00308C98: runs the state timers; while falling the reticle turns by
+    // Missile.ReticleRotSpeed and grows from ReticleScaleMin to
+    // ReticleScaleMax over ReticleScaleTime, and the missile's end lands it.
+    void Update(float dt);
+    // Takes `missile` as the record's missile (the previous one released,
+    // the new one referenced and given the player's render id).
+    void ReplaceMissile(entity::Entity* missile);
+
+    MegaKnight* boss = nullptr;                 // +0x00
+    ape::Vec3 launchPoint{};                    // +0x10 (0, 5, 0) when made by DropStamp
+    ape::Vec3 target{};                         // +0x20 point on the ground it comes down on
+    MegaKnightMoveParams params;                // +0x30 field_30 radius, field_34 drop height,
+                                                //       field_38 rise time, field_3C wait time
+    entity::EntityDef* missileDef = nullptr;    // +0x50
+    entity::EntityDef* reticleDef = nullptr;    // +0x54
+    int32_t state = 0;                          // +0x58
+    float timer = 0.0f;                         // +0x5C time in the state
+    entity::Entity* entity = nullptr;           // +0x60 the missile
+    entity::Entity* effect = nullptr;           // +0x64 the reticle
+    ape::Vec3 requestedPoint{};                 // +0x70 point asked for (before spreading out)
+    bool field_80 = false;                      // +0x80 NOTE: set once the record is made, never read here
+    uint32_t ownerRenderId = 0;                 // +0x84 the player's render id (given to the missiles)
+    bool leaveScorch = false;                   // +0x88 a landed missile leaves entity 0x5F9739CF
+    uint32_t serial = 0;                        // +0x8C running number (console global 0x0106A3FC)
 };
 
-// A stamp waiting to come down (0x70 bytes).
+// A stamp set being played (0x70 bytes): the stamps of the set come down one
+// after another, placed in `transform`, each followed by its delay.
 struct MegaKnightPendingStamp {
+    // 0x0030AFF0: counts the delay down and drops the next stamps; true once
+    // the set is played out (or empty).
+    bool Update(float dt);
+
     struct MegaKnightStampManager* owner = nullptr;   // +0x00
-    uint32_t kind = 0;                     // +0x04
-    ape::Matrix34 transform{};             // +0x10 where it comes down
-    float timer = 0.0f;                    // +0x50
-    float delay = 1.0f;                    // +0x54 (1 when not positive)
-    float duration = 1.0f;                 // +0x58 (1 when not positive)
-    float field_5C = 0.0f;                 // +0x5C
-    uint32_t field_60 = 0;                 // +0x60
-    bool flag = false;                     // +0x64
+    const MegaKnightStampSet* set = nullptr;  // +0x04
+    ape::Matrix34 transform{};                // +0x10 frame the stamp offsets / angles are in
+    uint32_t index = 0;                       // +0x50 next stamp of the set
+    float offsetScale = 1.0f;                 // +0x54 scales the stamp distances (1 when not positive)
+    float delayScale = 1.0f;                  // +0x58 scales the stamp delays (1 when not positive)
+    float countdown = 0.0f;                   // +0x5C
+    const MegaKnightMoveParams* params = nullptr;   // +0x60 missile values of the stamps
+    bool scorch = false;                      // +0x64 stamps with their flag leave scorch marks
 };
 
-// The stamp manager (0xC0 bytes, boss +0x294): the knight's feet coming down
-// (stamp sets from the definition) and the stamps on the ground.
+// The stamp manager (0xC0 bytes, boss +0x294): the knight's missiles. It
+// plays stamp sets, fires volleys at the player (aimed ahead of where the
+// player runs) and keeps the missiles in flight.
 struct MegaKnightStampManager {
     // 0x00304D94
     explicit MegaKnightStampManager(MegaKnight* owner);
     ~MegaKnightStampManager();
-    // 0x0030B4AC: releases the landed stamps' entities and forgets every
-    // stamp.
+    // 0x0030B4AC: releases the missiles' entities and forgets every
+    // missile and stamp set.
     void Clear();
     // Clear() after resetting the counters (inline at its users).
     void Reset();
-    // 0x0030BE48: queues a stamp.
-    void QueueStamp(float delay, float duration, uint32_t kind, const ape::Matrix34& transform,
-                    uint32_t field60, bool flag);
-    // Idle phase test: nothing falling, at most `count` stamps landed, none
-    // queued.
+    // 0x0030BE48: queues stamp set `set` to be played in `transform`.
+    // NOTE: the console takes two more arguments it does not use.
+    void QueueStamp(const MegaKnightStampSet* set, float offsetScale, float delayScale,
+                    const MegaKnightMoveParams* params, const ape::Matrix34& transform, bool scorch);
+    // 0x0030A900: drops a missile on the ground under `point` (cast from
+    // 25 above playerPosition's height, the ground must be within 1 of
+    // height 0), first pushed out of the other missiles' radii when
+    // `spreadOut`; `alternate` uses the second missile definition, whose
+    // missiles leave scorch marks.
+    void DropStamp(const MegaKnightMoveParams& params, const ape::Vec3& point, bool spreadOut, bool alternate);
+    // Idle phase test: no volley running, at most `count` missiles in
+    // flight, no stamp set queued.
     bool Settled(uint32_t count) const;
-    // 0x0030B6D8: drops the queued stamps when due and lands the falling
-    // ones. TODO.
+    // 0x0030B6D8: follows the player, fires the volley's next missile when
+    // due, and updates the missiles and stamp sets (dropping finished ones).
     void Update(float dt);
     void ClearPending();
 
     MegaKnight* boss = nullptr;                          // +0x00
-    ape::Vec3 field_10{};                                // +0x10
-    ape::Vec3 field_20{};                                // +0x20
-    int32_t field_30 = 0;                                // +0x30
-    ape::ApeTArray<MegaKnightStampRecord*> landed;       // +0x34
-    ape::ApeTArray<MegaKnightPendingStamp*> pending;     // +0x48
-    int32_t falling = 0;                                 // +0x5C
+    ape::Vec3 playerPosition{};                          // +0x10 tracking field_1C0
+    ape::Vec3 aimPoint{};                                // +0x20 player position plus the lead
+    float volleyTimer = 0.0f;                            // +0x30
+    ape::ApeTArray<MegaKnightStampRecord*> landed;       // +0x34 missiles in flight
+    ape::ApeTArray<MegaKnightPendingStamp*> pending;     // +0x48 stamp sets being played
+    int32_t volleyShots = 0;                             // +0x5C missiles left in the volley
     int32_t field_60 = 0;                                // +0x60
     ape::Vec3 field_70{};                                // +0x70
     ape::Vec3 field_80{};                                // +0x80
-    uint32_t field_90[5] = {};                           // +0x90
-    float leadDist = 0.0f;                               // +0xA4 "Missile.LeadDist"
+    // +0x90 missile values of the volleys: field_40 is the time between
+    // shots, field_44 the lead distance ("Missile.LeadDist").
+    MegaKnightMoveParams volleyParams;
     entity::EntityDef* stampDef = nullptr;               // +0xB0 definition 0xD4A3F67A
     entity::EntityDef* stampDefB = nullptr;              // +0xB4 definition 0xB267EAFB
-    entity::EntityDef* effectDef = nullptr;              // +0xB8 definition 0x8F7C1D39
+    entity::EntityDef* effectDef = nullptr;              // +0xB8 definition 0x8F7C1D39 (the reticle)
 };
 
-// Tracking block at +0x1B0 (built by 0x00768298, outside this module): the
-// player's position history and debounced player state flags.
+// Tracking block at +0x1B0: the player's position history and debounced
+// player state flags.
 struct MegaKnightTracking {
+    // 0x00768298: zero vectors, no bone or camera, an empty history of 16
+    // records and the debounced states with their hold times (0.75 s,
+    // 0.5 s, 0.5 s, 1 s, the others none).
+    MegaKnightTracking();
     ape::Vec3 anchor{};                 // +0x1B0 copied to the boss's focus point by idle phases
     ape::Vec3 field_1C0{};              // +0x1C0
     ape::Vec3 field_1D0{};              // +0x1D0
     int32_t bone = 0;                   // +0x1E0 boss bone 0x0021C5E0
     entity::GameCamera* camera = nullptr;   // +0x1E4 the game camera
     int32_t field_1E8 = -1;             // +0x1E8
-    uint8_t history[0x24] = {};         // +0x1EC ring of 16-byte records (capacity 16)
-    ape::Vec3 field_210{};              // +0x210
+    // +0x1EC the player's last 16 velocities (y dropped), fed by the stamp
+    // manager; +0x210 their average.
+    static constexpr uint32_t kHistoryCapacity = 16;
+    ape::Vec3 velocityStorage[kHistoryCapacity] = {};
+    Vec3History velocities;
+    ape::Vec3 averageVelocity{};        // +0x210
     DelayedState state220;              // +0x220 (0.75 s)
     DelayedState fightActive;           // +0x22C (0.5 s) NOTE: name from its uses
     DelayedState state238;              // +0x238 (0.5 s)
@@ -220,7 +280,21 @@ struct MegaKnightTracking {
 // The mega knight boss entity.
 class MegaKnight : public entity::ActorEntity {
 public:
+    // 0x00305A44: the helper objects (camera controller on the definition's
+    // camera 0x001EFED1, stamp manager, platform), the twelve phases, the arm
+    // marker spawners, the level's ropes, arms, shoulder and heart targets,
+    // the floor ripple, the bones, the boss scripts and the aim pose hook;
+    // the boss listens to three game events.
+    explicit MegaKnight(const objects::ActorInstanceDesc& desc);
     ~MegaKnight() override;
+    // The character component's pose hook (0x003120F8): runs the aim IK.
+    static void AimPoseHook(void* boss);
+    // 0x00311A60: turns the aim bone towards the smoothed look-at point
+    // (yaw and pitch, clamped, scaled by glow.value).
+    void UpdateAimIK();
+    // Puts the state block (+0x298..+0x2BD) back to its start values: all
+    // three arms intact, nothing running (0x00768478).
+    void ResetStateBlock();
     bool Update(float dt) override;                         // slot 4
     bool PostUpdate(float dt) override;                     // slot 5
     bool Release(bool kill) override;                       // slot 10
@@ -241,6 +315,10 @@ public:
     void SwitchPhase(uint32_t phase);
     // 0x0030932C / 0x0030912C helpers: forwards an event to the running phase.
     void PhaseEventA();
+    // 0x0030912C: the first rope the segment [from, to] cuts plays the cut
+    // sound script, tells the running phase (OnEventB) and puts the rope's
+    // interaction into state 4.
+    void CheckRopeCut(const ape::Vec3& from, const ape::Vec3& to);
     // 0x0030C3F0 / 0x0030C2B4: marks an entity as a target on the player's
     // targeting gadget (with a marker offset) / takes the mark off.
     void AddMarkedTarget(entity::Entity* target, const ape::Vec3& offset);
@@ -324,7 +402,7 @@ public:
     // Arm marker spawners (second half of the fight at 0x2F0, first half at 0x2FC).
     Spawner* armSpawners[2][3] = {};                   // 0x2F0
     entity::Entity* ropes[3] = {};                     // 0x308
-    entity::Entity* field_314[4] = {};                 // 0x314
+    entity::Entity* field_314[3] = {};                 // 0x314 the three arm entities (0xCB89BB10, ..0F, ..0E)
     entity::Entity* armTargets[2] = {};                // 0x320 / 0x324 NOTE: marked while arms 0 / 2 stand
     entity::Entity* field_328 = nullptr;               // 0x328
     MegaKnightObjectPair pair32C;                      // 0x32C
@@ -340,9 +418,12 @@ public:
     ape::ApeAnimScriptInstance* scripts3B0[3] = {};    // 0x3B0
     int32_t field_3BC = -1;                            // 0x3BC bone the player reaches from rope 0
     int32_t field_3C0 = -1;                            // 0x3C0 bone the player reaches from rope 2
+    int32_t field_3C4 = -1;                            // 0x3C4 bone 0x8C7522BE
+    int32_t field_3C8 = -1;                            // 0x3C8
+    int32_t field_3CC = -1;                            // 0x3CC bone 0x8C7522C4
     ApproachVec3 lookAt;                               // 0x3D0 target (+0x3E0): point the boss looks at; rate (+0x3F0) IKBlend
-    FloatTween glow;                                   // 0x400 NOTE: name assumed (0..1 blend)
-    int32_t targetArm = 0;                             // 0x424
+    FloatTween glow;                                   // 0x400 NOTE: name assumed (0..1 blend); its value weights the aim IK
+    int32_t targetArm = 0;                             // 0x424 NOTE: a bone (0x7ECCF86D) the laser starts from
     bool field_428 = false;                            // 0x428
     bool tooCloseLinePlayed = false;                   // 0x42C
     bool fightLinePlayed = false;                      // 0x42D

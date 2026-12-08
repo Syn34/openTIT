@@ -3,6 +3,7 @@
 #include "sly/levels/GameServices.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/EntityHits.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/Upgrades.h"
 #include "sly/game/goals/JobManager.h"
@@ -41,6 +42,11 @@ WorldObject* EntityFromWorldObject(ape::ApeRefCounted* object, bool searchParent
     return nullptr;
 }
 WorldObject* FindPointInstance(uint32_t nameHash) { (void)nameHash; return nullptr; }
+ape::world::ApeObj* FindPointObject(uint32_t nameHash)
+{
+    // Point instances are world objects.
+    return reinterpret_cast<ape::world::ApeObj*>(FindPointInstance(nameHash));
+}
 void WorldObjectSetUserData(WorldObject* object, uint32_t tag, void* data) { (void)object; (void)tag; (void)data; }
 uint32_t WorldObjectUserTag(const ape::ApeRefCounted* object) { (void)object; return 0; }
 void* WorldObjectUserData(const ape::ApeRefCounted* object) { (void)object; return nullptr; }
@@ -132,7 +138,7 @@ WorldObject* EntityVarValue(ape::ApeAnimScriptVar* var)
 }
 void GoalSetComplete(uint32_t goal, bool complete, bool notify) { (void)goal; (void)complete; (void)notify; }
 void GlobalToggleOn() {}
-void BroadcastBlast(entity::EntityHitRecord& hit) { (void)hit; }
+void BroadcastBlast(entity::EntityHitRecord& hit) { entity::BroadcastBlast(hit); }
 
 const audio::MixState* FindMixState(uint32_t nameHash) { return audio::FindMixState(nameHash); }
 audio::SoundName* FindSoundName(uint32_t soundHash, uint32_t bankHash) { return audio::CreateSoundName(soundHash, bankHash); }

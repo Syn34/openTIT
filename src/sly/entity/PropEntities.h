@@ -939,6 +939,7 @@ public:
 
     // Bits of linkedFlags.
     enum LinkedFlags : uint32_t {
+        kLinked_Dropped   = 0x08000000u,   // bit 27: an interactive prop let go of it. NOTE: name from use
         kLinked_Placement = 0x10000000u,   // bit 28: the placement's flag
         kLinked_OnProp    = 0x20000000u,   // bit 29: hangs from an interactive prop
         kLinked_Collected = 0x40000000u,   // bit 30: a player took it

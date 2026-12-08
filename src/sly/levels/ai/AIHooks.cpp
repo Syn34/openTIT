@@ -45,6 +45,8 @@ RaceTracker* SpawnerRaceTracker(const SpawnerRef*) { return nullptr; }
 void SpawnerSetRaceTracker(SpawnerRef*, RaceTracker*) {}
 bool SpawnerArea(const SpawnerRef*, ape::Vec3&, float&) { return false; }
 ape::world::ApeSplineInstance* NextLevelSplineInstance(ape::world::ApeSplineInstance*) { return nullptr; }
+// @func 0x003DD238 RacerCollisionGroup
+// Made on first use from the physics world's collision group counter.
 uint32_t RacerCollisionGroup()
 {
     static uint32_t s_group = 0;

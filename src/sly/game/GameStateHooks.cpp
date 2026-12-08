@@ -2,9 +2,11 @@
 // unported modules (see GameStateHooks.h).
 #include "agl/AglParticleEmitter.h"
 #include "agl/AglRenderThread.h"
+#include "sly/anim/AnimController.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/gameplay/MinigameClasses.h"
 #include "sly/game/SlyGameRender.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/EntityModuleApi.h"
@@ -41,12 +43,16 @@ void JobManagerCheckJobEnd()
     if (game::JobManager* jobs = game::GetJobManager())
         jobs->CheckJobEnd();
 }
-void JobManagerStartLevelGoals() {}
+void JobManagerStartLevelGoals()
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->StartLevelGoals();
+}
 void AnimStreamerUpdate(void*, float) {}
 void AnimStreamerEndFrame(void*) {}
 uint32_t AnimStreamerBytesQueued(void*) { return 0; }
 uint32_t AnimStreamerField118(void*) { return 0; }
-void AnimFinishPoses() {}
+void AnimFinishPoses() { anim::FinishPendingPoses(); }
 void FxManagerUpdate(float dt)
 {
     if (game::FxManager* fx = game::GetFxManager())
@@ -187,7 +193,7 @@ void WorldObjectDrawCallback(void*, bool) {}
 void HudDrawWorldElements() {}
 void TimeSourceDraw(void*) {}
 void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
-void MinigameEndFrame(void*) {}
+void MinigameEndFrame(void*) { gameplay::SystemCrackerEndFrame(); }
 void ARDrawTargets() { levels::ARDrawTargetImages(); }
 void AbortSystemDialog() {}
 void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
@@ -258,12 +264,11 @@ void SetLevelAiSwitches(bool, bool b, bool, bool d)
     agl::SetSingleSpriteEmitterList(d);
 }
 bool LevelOutlinesLate() { return g_levelOutlinesLate; }
-// Stands for 0x003DD974 (not ported): its split views and ripple grid
-// pass are not ported; the plain scene view is drawn.
+// The minigame's render-thread views (0x003DD974): the System Cracker's
+// layered views when it ran this frame, otherwise the plain scene view.
 void MinigameRenderViews(gameplay::Minigame*, agl::AglRenderTarget* view)
 {
-    if (g_game)
-        DrawSceneView(*g_game, view);
+    gameplay::SystemCrackerRenderViews(view);
 }
 // Stands for 0x005AC54C (not ported yet): nothing is drawn.
 void RenderInstancePassViews() {}

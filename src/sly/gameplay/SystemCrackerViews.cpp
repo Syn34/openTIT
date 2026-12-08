@@ -215,12 +215,29 @@ void DrawSystemCrackerTopLayer()
     DrawBucket(kBucket_UI);
 }
 
+// Bottom layer: the game's plain scene draw (0x0048C874, which runs the
+// renderer's full scene draw 0x00518E78).
+// NOTE: 0x00518E78 (agl, 6 KB, interleaved with SPU jobs) is not ported;
+// the PC uses the game's full scene draw, which draws the same buckets.
+// 0x0048C874 itself belongs to the game module and is tagged there once
+// ported; this is a stand-in.
+void DrawSystemCrackerBottomLayer()
+{
+    DrawFullScene();
+}
+
+// @func 0x003E4310 DrawSystemCrackerCompLayer
+// The composite layer starts from a cleared colour and depth buffer (depth
+// 1.0, white, stencil 0) and then draws the scene like the bottom layer.
+void DrawSystemCrackerCompLayer()
+{
+    agl::ClearTargets(1.0f, 1, 0xFFFFFFFFu, 0, 0xFF);
+    DrawSystemCrackerBottomLayer();
+}
+
 // @func 0x003DCB40 MinigameB20630::CreateLayerViews
-// NOTE: the bottom layer draws with 0x0048C874 (the game's main scene draw
-// 0x00518E78) and the composite layer with 0x003E4310 (depth clear, then
-// the same); neither is ported, so those two views get no scene draw yet.
-// The console also sets bit 4 of the bottom layer's stereo flags (+0x6F0,
-// meaning unknown).
+// NOTE: the console also sets bit 4 of the bottom layer's stereo flags
+// (+0x6F0, meaning unknown).
 void MinigameB20630::CreateLayerViews()
 {
     const agl::AglDisplaySettings& display = agl::GetDisplaySettings();
@@ -240,7 +257,7 @@ void MinigameB20630::CreateLayerViews()
     bottomLayer = agl::AglRenderTarget::CreatePrimary(2, false);
     if (bottomLayer) {
         std::snprintf(bottomLayer->name, sizeof(bottomLayer->name), "%s", "SystemCracker: BottomLayer");
-        bottomLayer->drawScene = nullptr;
+        bottomLayer->drawScene = &DrawSystemCrackerBottomLayer;
         bottomLayer->field_100 = 0;
     }
 
@@ -248,7 +265,7 @@ void MinigameB20630::CreateLayerViews()
     if (compLayer) {
         std::snprintf(compLayer->name, sizeof(compLayer->name), "%s", "SystemCracker: CompLayer");
         compLayer->field_100 = 0;
-        compLayer->drawScene = nullptr;
+        compLayer->drawScene = &DrawSystemCrackerCompLayer;
     }
     layerViewsCreated = true;
 }

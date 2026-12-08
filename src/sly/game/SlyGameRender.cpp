@@ -682,6 +682,16 @@ void DrawFullScene()
         view->RunPostProcess(kRunAllPostEffects);
 }
 
+// @func 0x0048C874 DrawRendererScene
+// The renderer's own full scene draw (the System Cracker's bottom layer).
+// NOTE: on the console this only calls agl's scene draw 0x00518E78 (not
+// ported, interleaved with SPU jobs); it draws the same buckets as the
+// game's full scene draw, which stands in for it here.
+void DrawRendererScene()
+{
+    DrawFullScene();
+}
+
 // @func 0x0048C8A0 DrawHudLayerScene
 void DrawHudLayerScene()
 {

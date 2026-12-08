@@ -39,9 +39,10 @@ struct RayHit {
     void* body = nullptr;             // the hit physics::WorldObject
 };
 
-// Casts a ray from `from` to `to` and reports every hit (in no particular
-// order), at most `maxHits`; returns the number reported.
-int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, RayHit* hits, int maxHits);
+// Casts a ray from `from` to `to` and reports every hit accepted by
+// `filterInfo` (0 accepts everything), nearest first, at most `maxHits`;
+// returns the number reported.
+int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, RayHit* hits, int maxHits, uint32_t filterInfo = 0);
 // Casts a ray and reports the nearest hit accepted by `filterInfo` (a
 // collision filter word; 0 accepts everything). False when nothing is hit.
 bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayHit& hit);

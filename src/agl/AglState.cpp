@@ -319,36 +319,63 @@ void BindVertexArrays(const AglVertexDecl* decl, gpu::GpuPtr base)
     }
 }
 
+namespace {
+
+// The full screen quad every 2D pass draws (0x00F671E4): a quad strip of
+// clip space positions (x, y, 0, 1) with their texture coordinates.
+struct ScreenQuadVertex {
+    float position[4];
+    float uv[2];
+};
+const ScreenQuadVertex kScreenQuad[4] = {
+    { { -1.0f, 1.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } },
+    { { 1.0f, 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f } },
+    { { -1.0f, -1.0f, 0.0f, 1.0f }, { 0.0f, 1.0f } },
+    { { 1.0f, -1.0f, 0.0f, 1.0f }, { 1.0f, 1.0f } },
+};
+
+// Its inline vertex layout (0x00F67924, copied to 0x010F1020 by the display
+// start-up): position in attribute 0, texture coordinate in attribute 8.
+const AglVertexStream kScreenQuadStreams[] = {
+    { 0, uint8_t(gpu::VertexAttribType::Float), 4, 0, 0, false },
+    { 8, uint8_t(gpu::VertexAttribType::Float), 2, 16, 0, false },
+    { 0, 0, 0, 0, 0, false },
+};
+constexpr uint16_t kScreenQuadAttributes = (1u << 0) | (1u << 8);
+
+} // namespace
+
 // @func 0x0053539C AglRenderState::CommitDrawState
+// Draws the full screen quad of a 2D pass with the program and textures set
+// up by the caller: the fragment program is committed, the vertex input is
+// switched to the quad's inline layout when a mesh draw (or a state reset)
+// changed it, and the quad is drawn.
 void CommitDrawState()
 {
     gpu::CommandList& cmd = Cmd();
     CommitFragmentProgram();
 
-    if (!g_state.vertexLayoutDirty)
-        return;
-    g_state.vertexLayoutDirty = false;
-    const uint16_t provided = g_state.attributeMask;
-    for (uint32_t i = 0; i < g_state.streamCount; ++i) {
-        const AglVertexStream& stream = g_state.streams[i];
-        const uint32_t attribute = stream.attribute + stream.attributeOffset;
-        if (stream.skip || !(provided & (1u << attribute)))
-            continue;
-        gpu::GpuPtr memory = g_state.vertexBuffer;
-        memory.data = static_cast<const uint8_t*>(memory.data) + stream.offset;
-        memory.location = gpu::MemoryLocation::Main;
-        cmd.SetVertexAttribute(static_cast<uint8_t>(attribute), 0, static_cast<uint8_t>(g_state.vertexStride),
-                               stream.size, static_cast<gpu::VertexAttribType>(stream.type), memory);
-    }
-    // Attributes enabled by the previous layout but not by this one.
-    uint16_t stale = static_cast<uint16_t>((g_state.enabledAttributes | provided) ^ provided);
-    for (int attribute = gpu::kMaxVertexAttributes - 1; stale != 0 && attribute >= 0; --attribute) {
-        if (stale & (1u << attribute)) {
-            stale = static_cast<uint16_t>(stale & ~(1u << attribute));
-            cmd.DisableVertexAttribute(static_cast<uint8_t>(attribute));
+    if (g_state.boundVertexBuffer || g_state.vertexLayoutDirty) {
+        g_state.boundVertexBuffer = nullptr;
+        g_state.vertexLayoutDirty = false;
+        for (const AglVertexStream* stream = kScreenQuadStreams; stream->size != 0; ++stream) {
+            const uint32_t attribute = stream->attribute + stream->attributeOffset;
+            if (stream->skip || !(kScreenQuadAttributes & (1u << attribute)))
+                continue;
+            cmd.SetInlineVertexFormat(uint8_t(attribute), uint8_t(sizeof(ScreenQuadVertex)), stream->size,
+                                      static_cast<gpu::VertexAttribType>(stream->type));
         }
+        // Attributes the meshes left enabled that the quad does not feed.
+        uint16_t stale = uint16_t((g_state.meshAttributes | kScreenQuadAttributes) ^ kScreenQuadAttributes);
+        for (int attribute = gpu::kMaxVertexAttributes - 1; stale != 0 && attribute >= 0; --attribute) {
+            if (stale & (1u << attribute)) {
+                stale = uint16_t(stale & ~(1u << attribute));
+                cmd.DisableVertexAttribute(uint8_t(attribute));
+            }
+        }
+        g_state.meshAttributes = kScreenQuadAttributes;
     }
-    g_state.enabledAttributes = provided;
+    cmd.DrawInlineArray(gpu::PrimitiveType::QuadStrip, uint32_t(sizeof(kScreenQuad) / 4), kScreenQuad);
 }
 
 // @func 0x00537B7C FindVertexStream

@@ -56,6 +56,10 @@ void ClearRenderPasses();
 // for pass `passKey` (0x005AC470).
 void ForEachPassView(uint32_t passKey, void (*fn)(void* object, bool arg), bool arg);
 
+// Render thread: draws the views of the last finished frame made for the
+// main pass (key 0) into their pass targets (0x005AC54C).
+void RenderInstancePassViews();
+
 // Camera instances of the loaded level (0x01193088, count 0x0119308C).
 std::vector<ApeCameraInstance*>& CameraInstanceList();
 // Level unload (0x005A5864).

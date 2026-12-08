@@ -8,6 +8,12 @@
 #include "sly/entity/Entity.h"
 #include "sly/entity/SpawnDefs.h"
 #include "sly/game/ObjectHelpers.h"
+#include "sly/entity/ActorDefs.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/RopeEntity.h"
+#include "sly/levels/script/ScriptVars.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/tuning/SpawnRopeTuning.h"
 
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
@@ -17,6 +23,7 @@
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
 
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -326,16 +333,17 @@ public:
     explicit SpawnRopeCommand(XmlElement* element);
     ~SpawnRopeCommand() override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
 
 private:
     uint32_t m_ropeDef = 0;           // +0x0C "RopeDef"
     uint32_t m_object = 0;            // +0x10 "object"
     uint32_t m_start = 0;             // +0x14 "Start"
     uint32_t m_end = 0;               // +0x18 "end"
-    uint32_t m_hash1C = 0;            // +0x1C attribute 0x03FCC956
-    uint32_t m_hash20 = 0;            // +0x20 attribute 0xBFA06A67
-    uint32_t m_hash24 = 0;            // +0x24 attribute 0x230121E0
-    uint32_t m_hash28 = 0;            // +0x28 attribute 0x02F0137B
+    uint32_t m_hash1C = 0;            // +0x1C attribute 0x03FCC956: entity the length is measured to
+    uint32_t m_hash20 = 0;            // +0x20 attribute 0xBFA06A67: start instance (no start entity)
+    uint32_t m_hash24 = 0;            // +0x24 attribute 0x230121E0: end instance (no end entity)
+    uint32_t m_hash28 = 0;            // +0x28 attribute 0x02F0137B: length instance
     uint32_t m_startPart = 0;         // +0x2C "StartPart"
     uint32_t m_endPart = 0;           // +0x30 "EndPart"
     ape::Vec3 m_startOffset = kZero;  // +0x40 "StartOffset"
@@ -377,8 +385,126 @@ ApeAnimScriptCommand* SpawnRopeCommand::Create(XmlElement* element) const
     return new SpawnRopeCommand(element);
 }
 
-// TODO(0x00095580 SpawnRopeCommand::Execute) "Rope_%s": creates the rope entity between the
-// two attach points.
+namespace {
+constexpr uint32_t kRopeDefTypeBit = 0x1000;   // EntityDef::typeBits of rope definitions
+
+// The entity in the object variable `varHash`, else the live entity named
+// by the same hash. False when the hash names something that is not found.
+bool RopeAnchorEntity(ApeAnimScriptInstance* instance, uint32_t varHash, entity::Entity*& out)
+{
+    out = nullptr;
+    if (varHash == 0)
+        return true;
+    if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, varHash))
+        out = entity::EntityFromWorldObject(var->GetSceneObject(), false, false);
+    if (!out)
+        out = entity::FindEntity(varHash);
+    return out != nullptr;
+}
+
+// A placed instance of that name, else a point instance.
+ape::world::ApeObj* RopeAnchorInstance(uint32_t name)
+{
+    if (name == 0)
+        return nullptr;
+    if (ape::world::ApeObj* object = ape::world::FindInstance(name, 0))
+        return object;
+    return FindPointObject(name);
+}
+
+float Distance(const ape::Vec3& a, const ape::Vec3& b)
+{
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+} // namespace
+
+// @func 0x00095580 SpawnRopeCommand::Execute
+// Spawns a rope of RopeDef from the start object to the end object (the
+// objects of the Start / end entities, else the instances named by the
+// attributes 0xBFA06A67 / 0x230121E0), optionally on child parts. Its
+// length (attribute 0xE97A4F3A, else the distance from the start to the
+// length object) is capped by Entity.SpawnRope.RangeMax and sets the segment
+// count. The rope goes into the "object" variable.
+void SpawnRopeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    entity::EntityDef* def = m_ropeDef ? entity::FindEntityDef(m_ropeDef) : nullptr;
+    if (!def || !(def->typeBits & kRopeDefTypeBit)) {
+        ape::TempHexString(m_ropeDef);   // NOTE: the console formats the name for a warning only
+        return;
+    }
+
+    entity::Entity* startEntity = nullptr;
+    entity::Entity* endEntity = nullptr;
+    entity::Entity* lengthEntity = nullptr;
+    if (!RopeAnchorEntity(instance, m_start, startEntity)) {
+        ape::TempHexString(m_start);
+        return;
+    }
+    if (!RopeAnchorEntity(instance, m_end, endEntity)) {
+        ape::TempHexString(m_end);
+        return;
+    }
+    // A missing length entity falls back to the end entity.
+    if (!RopeAnchorEntity(instance, m_hash1C, lengthEntity))
+        lengthEntity = endEntity;
+
+    ape::world::ApeObj* start = startEntity ? startEntity->object : nullptr;
+    ape::world::ApeObj* end = endEntity ? endEntity->object : nullptr;
+    ape::world::ApeObj* lengthObject = lengthEntity ? lengthEntity->object : nullptr;
+    if (!start)
+        start = RopeAnchorInstance(m_hash20);
+    if (!end)
+        end = RopeAnchorInstance(m_hash24);
+    if (!lengthObject) {
+        lengthObject = RopeAnchorInstance(m_hash28);
+        if (!lengthObject)
+            lengthObject = end;
+    }
+    if (!start) {
+        ape::TempHexString(m_start ? m_start : m_hash20);   // NOTE: warnings only
+        return;
+    }
+    if (!end) {
+        ape::TempHexString(m_end ? m_end : m_hash24);
+        return;
+    }
+    if (!lengthObject) {
+        ape::TempHexString(m_hash1C ? m_hash1C : m_hash28);
+        return;
+    }
+
+    float length = m_length;
+    if (length <= 0.0f)
+        length = Distance(lengthObject->GetLocal().translation, start->GetLocal().translation);
+    const float rangeMax = float(g_spawnRopeRangeMax);
+    if (length > rangeMax)
+        length = rangeMax;
+
+    if (m_startPart)
+        start = FindInHierarchy(start, m_startPart);
+    if (m_endPart)
+        end = FindInHierarchy(end, m_endPart);
+    if (!start)
+        return;   // NOTE: the console would use the missing part
+
+    const auto* ropeDef = static_cast<const entity::EntityDefRope*>(def);
+    int segments = int(length / (ropeDef->segmentLength * ropeDef->tension) + 0.5f);
+    if (segments < 1)
+        segments = 1;
+
+    const char* name = m_entityName[0] != '\0' ? m_entityName : ape::TempFormat("Rope_%s", start->GetName());
+    objects::RopePlacement placement(name, def, start, start->GetWorld(), ape::world::kWorldUnitScale, true, false, 0,
+                                     end, m_startOffset, m_endOffset, uint32_t(segments), false);
+    entity::Entity* spawned = def->Spawn(&placement);
+    if (!spawned)
+        return;
+    auto* rope = static_cast<entity::RopeEntity*>(spawned);
+    rope->ropeFlags &= uint16_t(~entity::RopeEntity::kRope_2000);
+    rope->SetRopeObjectVisible(true);
+    if (m_object != 0)
+        SetScriptObjectVar(instance, m_object, rope->object);
+}
 
 // ---------------------------------------------------------------------------
 // Hash 0x34F5E762 (name unknown): shows a text on a HUD object.

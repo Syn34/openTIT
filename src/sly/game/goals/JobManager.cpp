@@ -73,6 +73,7 @@ bool TakeRespawnOverride(ape::Matrix34*, bool* wasSet)
     return false;
 }
 void CharacterSnapToGround(entity::Entity*) {}
+void CharacterAttachToWall(entity::Entity*) {}
 void GameCameraReset() {}
 void GameWorldUseAssociatedPlayer(Goal* goal)
 {
@@ -135,8 +136,10 @@ void TargetingSetEnabled(void* targeting, bool enabled)
     if (targeting)
         static_cast<components::RadarComponent*>(targeting)->RequestRefresh(enabled);
 }
-// TODO(job manager +0x40 object, word +0x44)
-int SafeSourceState(const void*) { return 0; }
+int SafeSourceState(const void* source)
+{
+    return static_cast<const entity::InteractionComponent*>(source)->state & 7;
+}
 
 // @func 0x002E1220 JobManager::FindEpisode
 Episode* JobManager::FindEpisode(uint32_t nameHash) const

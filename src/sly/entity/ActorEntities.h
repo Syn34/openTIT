@@ -16,8 +16,10 @@ namespace sly::camera { class CameraMode; }
 namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
                          struct SoundActorB16B48InstanceDesc; struct SoundActorB17728InstanceDesc;
                          struct SoundActorB17270InstanceDesc; struct SoundActorB16DB0InstanceDesc;
+                         struct TweenActorInstanceDesc;
                          struct TriggerVolume; }
 namespace sly::hud { class HudObject; }
+namespace agl { class AglMaterial; }
 namespace ape { class ApeAnimScriptInstance; class ApeAnimScriptFloatVar; }
 
 namespace sly {
@@ -517,6 +519,15 @@ public:
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
     // Spawns the entity of definition `attachedDef` and attaches it (0x001F50E4).
     void SpawnAttached();
+    // State machine messages: only updates do anything (0x001F70B4).
+    bool OnMessage(const Message& message) override;
+    // Update of the use states (0x001F69B0). State 1: on its first frame
+    // the user turns to face the prop and plays 0xBDBF4061; once the clip
+    // passes field_1F8 the attached entity is let go of when the script
+    // allows it (state 3), else a timed prop knocks the user away (state 2);
+    // a finished clip ends the use (state 0). State 2 waits field_200
+    // seconds. False when the state changed.
+    bool UpdateUseState();
 
     ape::Matrix34 userTransform{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
                                 {0.0f, 0.0f, 0.0f, 1.0f}};   // 0x1B0 (identity)
@@ -1363,6 +1374,12 @@ void AssociateTeleporter(ape::setting::Setting* setting, const char* objectName,
 // CamPopTime).
 class TweenActor : public ActorEntity {
 public:
+    // The aim limits, flight time and camera FOV from the description (the
+    // Entity.TgtRange tunables where it leaves them at zero), the two
+    // definitions it fires and offers, the reticle HUD with its four parts
+    // (hidden) and material, the lock-on HUD, and the lock-on phantom
+    // (0x001EBDF0).
+    explicit TweenActor(const objects::TweenActorInstanceDesc& desc);
     ~TweenActor() override;
     bool Update(float dt) override;
     bool PostUpdate(float dt) override;
@@ -1403,7 +1420,9 @@ public:
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
 
     GameCamera* camera = nullptr;             // 0x1F0 game camera the mode was pushed on
-    uint32_t field_1F8 = 0;                   // 0x1F8 NOTE: must be set for interactions; role unknown
+    // 0x1F8 physical entity definition (names[0], else the definition's
+    // field_134); must be set for interactions. NOTE: read as what is fired.
+    EntityDef* field_1F8 = nullptr;
     camera::CameraMode* cameraMode = nullptr; // 0x1F4
     Entity* field_358 = nullptr;              // 0x358 entity using the actor (non-null while a reset is pending)
     // 0x1FC aim angle the user's bones are turned by (radians, cleared when
@@ -1467,8 +1486,97 @@ public:
     float aimSpeed[2] = {};                   // 0x200
     float aimAngles[2] = {};                  // 0x208
     FloatTween tween_220;                     // 0x220 the aim acceleration ramp
-    float field_304 = 0.0f;                   // 0x304 NOTE: sine of the aim pitch
-    uint32_t field_324 = 0;                   // 0x324 NOTE: must be set for interactions; role unknown
+    float aimAngleMin[2] = {};                // 0x210 yaw/pitch limits in degrees
+    float aimAngleMax[2] = {};                // 0x218
+    ape::Vec4 rotation_250{0.0f, 0.0f, 0.0f, 1.0f};   // 0x250
+    uint32_t field_260[7] = {};               // 0x260..0x278
+    float flightDuration = 0.0f;              // 0x27C
+    ape::Matrix34 homeFrame{};                // 0x2A0 the placement transform
+    // 0x2E0 the aim frame (starts as the placement transform); its forward
+    // axis' y (0x304) is the sine of the aim pitch.
+    ape::Matrix34 aimFrame{};
+    float cameraFov = 0.0f;                   // 0x320 CamFOVAim or CamFOVDefault (field_114[5])
+    // 0x324 / 0x328 definitions with type bit 12 (names[1] or the
+    // definition's field_150; names[2] when the definition's field_154 is
+    // set); 0x324 must be set for interactions. NOTE: roles unknown.
+    EntityDef* field_324 = nullptr;
+    EntityDef* field_328 = nullptr;
+    // 0x344 segments of the rope (field_334). NOTE: set by the actor's
+    // state update (0x001F08C0, not ported).
+    uint32_t ropeSegmentCount = 0;
+    // Spawns a rope from definition field_324 (named "<actor>_Rope", cull
+    // distance 4 x Entity.CullDistDefault): `segments` segments laid from
+    // `startOffset` (on `source`) to `endOffset` on `endObject`, placed at
+    // `frame`; tweenFlags bit 18 is handed on as its flag (0x001EFDE8).
+    // NOTE: the console fills the placement from `def` but spawns through
+    // field_324; every caller passes field_324 for both.
+    Entity* SpawnRopePiece(EntityDef* def, uint32_t segments, const ape::Matrix34& frame,
+                           ape::world::ApeObj* endObject, ape::world::ApeObj* source,
+                           const ape::Vec3& startOffset, const ape::Vec3& endOffset);
+    // Cuts the rope at `segment` (kept two segments from either end): the
+    // rope is hidden, two pieces are spawned in field_33C taking over the
+    // segments on each side, the cut script 0x88F3C164 gets the cut frame,
+    // the fade tween restarts and field_32C / field_330 are let go of; the
+    // interaction ends (0x001F46D4).
+    void CutRope(uint32_t segment);
+    // Cuts the shown rope at the first segment that comes within
+    // sqrt(maxDistSq) of the segment [from, to]; true when it was cut
+    // (0x001F4DC0).
+    bool CutRopeIfHit(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to);
+    // The same with Entity.TgtRange.CutRope.ColSizeSqr (0x001F4F38).
+    // NOTE: reached through a function pointer; the caller is not known.
+    void CutRopeAlong(const ape::Vec3& from, const ape::Vec3& to);
+    // 0x1B0 where the user stands: the definition's offset (field_180) and
+    // angles (field_190, radians) in the actor's frame, dropped onto the
+    // ground below. NOTE: name from use.
+    ape::Matrix34 userFrame{};
+    // The frame shots leave from: the camera's forward axis with the world
+    // up and their cross product, at the user's position raised by
+    // Entity.TgtRange.FireOffset.y and moved by its x/z in the user's frame
+    // pitched by the aim (0x001F02A8). Needs a user and the camera mode.
+    ape::Matrix34 FireFrame() const;
+    // Recomputes userFrame: placed in the actor's frame, then a ray from 2
+    // units above it to 2 units below (collision filter 13) puts it on the
+    // ground when it hits (0x001EF330).
+    void UpdateUserFrame();
+    // Sweeps the lock-on phantom (field 0x354) from `origin` along the unit
+    // vector `direction` for Entity.TgtRange.RangeMax. The distance from
+    // `origin` to the first contact not on the actor itself goes to
+    // `distance`, and `hitTarget` is set once the sweep touches an entity
+    // whose world object carries the target name field_348. Returns true when
+    // anything was touched; the outputs are left alone otherwise (the caller
+    // presets RangeMax and false) (0x001EEF20).
+    bool SweepLockOn(const ape::Vec3& origin, const ape::Vec3& direction, float& distance, bool& hitTarget);
+    // Starts script field_390[2] for the user (its "this"), unless the
+    // user's prop 0x366FD481 already exists (0x001F0694).
+    void StartUserPropScript();
+    // The rope segment closest to [from, to] within sqrt(maxDistSq), or -1
+    // (the shared loop of the two above).
+    int FindRopeSegmentNear(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to);
+    // 0x348 names[3]: the instance name (world object +0xCC) of the target
+    // the lock-on test reports; the mega knight fight sets it on its ropes.
+    uint32_t field_348 = 0;
+    // @func 0x001EBDE4 TweenActor::SetTargetName
+    void SetTargetName(uint32_t name) { field_348 = name; }
+    hud::HudObject* reticleHud = nullptr;     // 0x34C HUD element names[8]
+    uint32_t field_390[4] = {};               // 0x390 names[4..7] (0x398 defaults to 0xF0223814)
+    // 0x3B4 material 0x9F2A3C90 of the first reticle part (its UV offsets
+    // are reset to Entity.TgtRange.MatOffset when the parts are shown).
+    agl::AglMaterial* reticleMaterial = nullptr;
+    float field_3B8 = 0.0f;                   // 0x3B8
+    float chargeTime = 0.0f;                  // 0x3BC description field_108
+    float field_3C0 = 0.0f;                   // 0x3C0
+    float field_3C4 = 0.0f;                   // 0x3C4
+    float field_3D0 = 0.0f;                   // 0x3D0 description field_110
+    // Shows or hides the four reticle parts; shown, the material's UV
+    // offsets restart at Entity.TgtRange.MatOffset (0x001EFA5C).
+    void SetReticlePartsVisible(bool visible);
+    // Plays the reticle HUD's intro (show) or outro, at a speed matching the
+    // charge time, with its intro/outro scripts when tweenFlags bit 26 is
+    // set; tweenFlags bit 19 records it. Without `force` nothing is played
+    // when it is already in that state. The reticle parts are hidden either
+    // way (0x001EFB30).
+    void ShowReticleHud(bool show, bool force);
     // Shows the HUD element (timed or not, `flag` handed on) or hides it
     // (its outro; `hideObject` also hides its scene object at once), unless
     // tweenFlags bit 26 keeps it away (0x001EF980).
@@ -1481,7 +1589,7 @@ public:
     Entity* field_338 = nullptr;              // 0x338
     Entity* field_33C[2] = {};                // 0x33C
     IntTween tween_36C;                       // 0x36C
-    ape::ApeTArray<void*> field_3A0;          // 0x3A0
+    ape::ApeTArray<ape::world::ApeObj*> reticleParts;   // 0x3A0 parts 0x2C33A9C1..C4 of the reticle HUD
 };
 
 // Safe (vtable 0x00B18038, 0x270 bytes; destructor 0x00756CD4; the

@@ -47,6 +47,28 @@ struct LaunchAtAngleQuery {
 // the angle is vertical.
 bool LaunchAtAngle(const LaunchAtAngleQuery& query, ape::Vec3& direction, float& speed, ape::Vec3& aimPoint);
 
+// Launch at a fixed speed at a target, both possibly moving: each pass aims
+// at where the target will be (relative to the shooter's own motion) after
+// the previous pass's flight time. Without gravity the shot flies straight;
+// with gravity the low arc refines its elevation from the vertical speed
+// the flight time needs, the high arc starts straight up and refines it from
+// the higher root of the flight equation. A resting target and shooter get
+// the closed-form arc in one pass.
+struct LaunchAtSpeedQuery {
+    ape::Vec3 from{};             // +0x00
+    ape::Vec3 shooterVelocity{};  // +0x10
+    ape::Vec3 target{};           // +0x20
+    ape::Vec3 targetVelocity{};   // +0x30
+    float speed = 0.0f;           // +0x40
+    float gravity = 0.0f;         // +0x44 vertical acceleration (negative downwards, 0: none)
+    uint32_t passes = 0;          // +0x48
+    bool highArc = false;         // +0x4C
+};
+// The launch direction (unit; times `speed` gives the velocity) and the
+// flight time. False when the target is out of reach (straight up when the
+// query has no passes) (0x004A2690).
+bool LaunchAtSpeed(const LaunchAtSpeedQuery& query, ape::Vec3& direction, float& flightTime);
+
 // Direction `wanted` turned about the up axis so that its heading is at most
 // `maxAngle` radians (clamped to [0, pi]) from the heading of `reference`;
 // its pitch is kept. A zero angle takes the reference heading; degenerate

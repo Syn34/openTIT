@@ -32,7 +32,11 @@ public:
     uint8_t AttackSlot(uint32_t kind) const;
     // NOTE: the mode requests once listed here (0x00276558/0x00275110) belong
     // to the FX component (FxComponent.h).
-    // TODO(0x002766A8 CombatComponent slot 4), TODO(0x002794F0 CombatComponent::Update).
+    // TODO(0x002794F0 CombatComponent::Update).
+    // Slot 4: back to idle: a reaction that drives an FX mode ends it, the
+    // hit volumes go, the attack's layer and every animation sound stop,
+    // the combat script ends and the combat state is cleared (0x002766A8).
+    void ResetState() override;
     // Runs `scriptHash` from the owner's script library as the combat script
     // (one frame of it at once) and returns it. A running script is sent to
     // "End" and let go first when a new one starts or `restart` is set; a
@@ -42,6 +46,16 @@ public:
     ape::ApeAnimScriptInstance* PlayScript(uint32_t scriptHash, bool restart);
     // Pad rumble for a player character owner (0x00279414).
     void Rumble(float strength, float duration) const;
+    // Hit volumes: every one is taken out of its physics world and dropped
+    // (0x00275030), or only the one of `attack` (0x0027B530).
+    void RemoveAllHitVolumes();
+    void RemoveHitVolume(uint32_t attack);
+    int HitVolumeCount() const { return int((field_28 >> 7) & 0xF); }
+    // The first target of the owner's targeting list (kind 0) that the
+    // attack being performed would finish: an opposing character whose aim
+    // point the hit volume touches, whose health is at most the attack's
+    // minimum damage and whose AI takes hits (0x00279158).
+    entity::Entity* FindFinishableTarget() const;
 
     uint32_t state = 0;                   // 0x18 combat state block
     uint32_t field_1C = 0;                // 0x1C
@@ -53,7 +67,14 @@ public:
     CombatAttack* attacks[kAttackCount] = {};   // 0x48 attack records (registry 0x0105752C)
     uint32_t field_60[4] = {};            // 0x60
     ape::ApeTSortedMap<CombatReaction*> reactions{0x10};   // 0x70 reaction type -> reaction
-    uint32_t field_88[6] = {};            // 0x88
+    // 0x88 the attack being performed (CombatAttack*) and 0x8C the hit
+    // reaction being played (CombatReaction*). NOTE: kept as an array for
+    // the users that clear them by index.
+    void* field_88[2] = {};
+    // 0x90 Havok phantoms of the attacks' hit volumes; their count is bits
+    // 7-10 of field_28.
+    static constexpr int kMaxHitVolumes = 4;
+    void* hitVolumes[kMaxHitVolumes] = {};
     ape::ApeTArray<uint32_t> field_A0{4}; // 0xA0 NOTE: element type unknown (4 bytes)
     ape::ApeAnimScriptInstance* script = nullptr;   // 0xB4 let go with the component
     uint32_t voice = 0;                   // 0xB8

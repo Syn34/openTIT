@@ -9,6 +9,8 @@
 #include "agl/AglRenderQueue.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglPostProc.h"
+#include "agl/AglRenderThread.h"
+#include "agl/gpu/Device.h"
 #include "agl/AglState.h"
 #include "agl/AglTexture.h"
 
@@ -247,6 +249,41 @@ void SetStereoLayout(AglStereoLayout& layout, int32_t a, int32_t b, float x, flo
     layout.field_8 = x;
     layout.field_C = y;
     layout.field_10 = c;
+}
+
+// @func 0x0053CA20 UpdateStereoLayout
+// Measures the work between the two time stamps (the display's frame time
+// for the frame stamps; times above 30 ms are ignored as hitches) and,
+// outside stereo output, flags it from the high mark until it falls to the
+// low mark again. Each decision holds for field_10 frames.
+void UpdateStereoLayout(AglStereoLayout& layout)
+{
+    layout.frameTimeMs = float(GetGpuFrameTimeMs());
+    if (--layout.countdown > 0)
+        return;
+    float ms = float(GetGpuFrameTimeMs());
+    if (layout.field_0 != 0x7FC) {
+        ms = 0.0f;
+        if (gpu::Device* device = gpu::GetDevice()) {
+            const uint64_t a = device->GetTimeStamp(uint32_t(layout.field_4));
+            const uint64_t b = device->GetTimeStamp(uint32_t(layout.field_0));
+            ms = float(a > b ? a - b : b - a) / 1000000.0f;
+            if (ms > 30.0f)
+                ms = 0.0f;
+        }
+    }
+    if (GetDisplaySettings().stereoOutput) {
+        layout.overBudget = false;
+        return;
+    }
+    if (ms >= layout.field_8) {
+        layout.overBudget = true;
+        layout.countdown = layout.field_10;
+    }
+    if (ms <= layout.field_C) {
+        layout.overBudget = false;
+        layout.countdown = layout.field_10;
+    }
 }
 
 // --- construction --------------------------------------------------------

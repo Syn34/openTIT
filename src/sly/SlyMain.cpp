@@ -1,6 +1,8 @@
 // openTIT - Game entry point: engine configuration, boot sequence and main loop.
 #include "sly/SlyApp.h"
+#include "sly/SlySystemPoll.h"
 #include "sly/LoadingScreen.h"
+#include "sly/game/SlyGameRender.h"
 
 #include "agl/AglOutline.h"
 #include "agl/AglRenderThread.h"
@@ -62,13 +64,6 @@ void PostFrameUpdate()
     agl::FinishDisplayFrame();
 }
 
-// Game side of the render frame (SlyGame, not reconstructed yet).
-// TODO(0x00458710) draws the frame's views; TODO(0x004586E8) sets the flag
-// at 0x010BD6C0 once; TODO(0x00457BFC) draws the main view (and its post
-// processing) of the current eye.
-void DrawGameViews(SlyGame* game) { (void)game; }
-void MarkFirstFrameDrawn(SlyGame* game) { (void)game; }
-void DrawGameMainView(SlyGame* game) { (void)game; }
 // TODO(0x0051038C): switches the renderer to the second stereo eye.
 void BeginSecondEye() {}
 
@@ -77,17 +72,17 @@ void BeginSecondEye() {}
 void RenderFrame(void* userdata)
 {
     agl::BeginRenderFrame();
-    DrawGameViews(g_app.game);
-    MarkFirstFrameDrawn(g_app.game);
+    DrawGadgetViews(*g_app.game);
+    MarkFirstFrameDrawn();
     if (levels::ai::AIManager* ai = levels::ai::GetAIManager())
         ai->NotifyListener();
     // NOTE: EngineConfig +0x022 also selects the stereo path here: the
     // main view is drawn once per eye.
     if (ape::g_engineConfig.field_022) {
-        DrawGameMainView(g_app.game);
+        DrawMainViews(*g_app.game);
         BeginSecondEye();
     }
-    DrawGameMainView(g_app.game);
+    DrawMainViews(*g_app.game);
     agl::EndRenderFrame();
 }
 
@@ -153,6 +148,8 @@ void ConfigureEngine(ape::EngineConfig& c)
     ape::g_engineFlag_10F0EA8 = false;
 }
 
+} // namespace
+
 // Pumps system events and folds the resulting flags into g_appState.
 // Returns false when the application must stop. Inline after every boot
 // step in the original; the loading screen calls the out-of-line copy.
@@ -172,6 +169,8 @@ bool PollSystemState()
         return false;
     return true;
 }
+
+namespace {
 
 void ReleasePendingObject()
 {

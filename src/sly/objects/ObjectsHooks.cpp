@@ -64,11 +64,22 @@ public:
     // @func 0x0075A778 TriggerPhantomListener::~TriggerPhantomListener (listener thunk)
     // @func 0x0075A6FC TriggerPhantomListener::~TriggerPhantomListener (listener thunk, deleting)
     ~TriggerPhantomListener() override = default;
+    // Console collidable-added callback (two identical copies, one per
+    // listener interface): the owner entity of the collidable is reported
+    // as entering when the trigger (the phantom's "OwnerPtr") listens; the
+    // event remembers whether it was accepted so that only accepted
+    // overlaps report a leave.
+    // @func 0x0075A79C TriggerPhantomListener::OverlapAdded
+    // @func 0x0075A940 TriggerPhantomListener::OverlapAdded (listener copy)
     void OverlapAdded(physics::Phantom&, physics::WorldObject& other) override
     {
         if (Entity* entity = CollidableOwner(&other))
             PostTriggerReport(m_trigger, entity, true);
     }
+    // Console collidable-removed callback (two identical copies): the owner
+    // is reported as leaving.
+    // @func 0x0075AAE4 TriggerPhantomListener::OverlapRemoved
+    // @func 0x0075AC7C TriggerPhantomListener::OverlapRemoved (listener copy)
     void OverlapRemoved(physics::Phantom&, physics::WorldObject& other) override
     {
         if (Entity* entity = CollidableOwner(&other))

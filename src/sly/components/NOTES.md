@@ -120,9 +120,12 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   `PlayerProgress::costume`), cloned from a placed instance or made from the geometry
   definition, posed like the owner every frame (world callback list 2).
 * `CombatComponent.*` (type 3): constructor (attack/reaction registry lookups), destructor,
-  state block, attack slot table (0x00276978), mode requests (0x00276558). The mode switch
-  0x00275110, slot 4 0x002766A8 and Update 0x002794F0 are TODO. The deferred-switch global
-  0x0105BC20 has no known writer.
+  state block, attack slot table (0x00276978), mode requests (0x00276558), ResetState (slot 4,
+  0x002766A8), the hit volume list (+0x90, count in field_28 bits 7-10: 0x00275030 /
+  0x0027B530) and FindFinishableTarget (0x00279158). field_88/field_8C are the attack and the
+  hit reaction being played. Update 0x002794F0 and the attack's hit test 0x00278830 (Havok
+  shape casts through 0x00277C90) are TODO. The deferred-switch global 0x0105BC20 has no known
+  writer.
 * `SimplePhysics.*` (type 0x1F): destructor, state (phantom in/out of the world), centre
   offset; the constructor 0x00256FD0 builds Havok objects and is not ported, so the factory
   still returns null for the type.

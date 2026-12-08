@@ -61,6 +61,8 @@ struct AglPassShaders {
 
 AglPassShaders& GetPassShaders();
 
+// Makes a pass's vertex and fragment program current.
+void BindPassPrograms(const AglShaderPair& pair);
 // Raises a fragment program's register count to at least 'count'.
 void EnsureFragmentRegisters(AglFragmentProgram* fp, uint8_t count);
 

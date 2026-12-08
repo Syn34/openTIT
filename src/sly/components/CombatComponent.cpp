@@ -1,5 +1,11 @@
 // openTIT - <Combat> component (0x0025FE94, 0x00274AC0-0x00274C94).
 #include "sly/components/CombatComponent.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/components/FxComponent.h"
+#include "sly/components/SimplePhysics.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/Character.h"
@@ -83,6 +89,129 @@ ape::ApeAnimScriptInstance* CombatComponent::PlayScript(uint32_t scriptHash, boo
     script->SetRemoveWhenFinished(false);
     script->Update(0.0167f);
     return script;
+}
+
+namespace {
+// A hit volume leaves its world and is let go; the reference the volume
+// still holds for its creator goes as well.
+void DropHitVolume(void* phantom)
+{
+    PhysicsWorldRemovePhantom(PhantomWorld(phantom), phantom);
+    HavokRelease(phantom);
+    if (HavokReferenceCount(phantom) > 0)
+        HavokRelease(phantom);
+}
+} // namespace
+
+// The last volume moves into the freed slot.
+// @func 0x0027B530 CombatComponent::RemoveHitVolume
+void CombatComponent::RemoveHitVolume(uint32_t attack)
+{
+    const int count = HitVolumeCount();
+    for (int i = 0; i < count; ++i) {
+        if (HitVolumeAttack(hitVolumes[i]) != attack)
+            continue;
+        DropHitVolume(hitVolumes[i]);
+        const int last = count - 1;
+        field_28 = (field_28 & ~(0xFu << 7)) | (uint32_t(last) << 7);
+        hitVolumes[i] = hitVolumes[last];
+        hitVolumes[last] = nullptr;
+        return;
+    }
+}
+
+// @func 0x00275030 CombatComponent::RemoveAllHitVolumes
+void CombatComponent::RemoveAllHitVolumes()
+{
+    while (int count = HitVolumeCount()) {
+        DropHitVolume(hitVolumes[0]);
+        const int last = count - 1;
+        field_28 = (field_28 & ~(0xFu << 7)) | (uint32_t(last) << 7);
+        hitVolumes[0] = hitVolumes[last];
+        hitVolumes[last] = nullptr;
+    }
+}
+
+// @func 0x002766A8 CombatComponent::ResetState
+void CombatComponent::ResetState()
+{
+    // Hit reactions whose FX mode (slow time, freeze, ...) ends with them.
+    // NOTE: the reaction type names are not known.
+    constexpr uint32_t kFxReactions[] = {0x2DA0A51Du, 0x0020EE36u, 0x00011A6Bu, 0x8CFF6308u};
+    constexpr uint32_t kState_Reacting = 0x20000000u;   // field_28 bit 29
+    constexpr uint32_t kState_Attacking = 0x80000000u;  // field_28 bit 31
+    constexpr uint32_t kComp_Fx = 0x17;
+
+    const auto* reaction = static_cast<const CombatReaction*>(field_88[1]);
+    if ((field_28 & kState_Reacting) && reaction) {
+        if (entity::EntityComponent* fx = owner->GetComponent(kComp_Fx, nullptr)) {
+            for (uint32_t type : kFxReactions) {
+                if (reaction->type == type) {
+                    static_cast<FxComponent*>(fx)->SetMode(0);
+                    break;
+                }
+            }
+        }
+    }
+    RemoveAllHitVolumes();
+
+    if (auto* anim = static_cast<AnimComponent*>(owner->GetCharacterComponent())) {
+        if (field_28 & kState_Attacking)
+            anim->StopLayer(static_cast<const CombatAttack*>(field_88[0])->layer);
+        while (anim->soundCount > 0) {
+            audio::StopVoice(anim->sounds[0].voice, true);
+            --anim->soundCount;
+            anim->sounds[0] = anim->sounds[anim->soundCount];
+            anim->sounds[anim->soundCount] = AnimComponent::AttachedSound{};
+        }
+    }
+    PlayScript(0, true);
+
+    // Combat state: everything but the hit volume count (bits 7-10) and the
+    // low bits goes; bit 16 is set again.
+    field_28 = (field_28 & ~(0xFFFE0000u | 0xF800u | 0x60u)) | 0x10000u;
+    state &= 0x001FFFFFu;
+    field_1C = 0;
+    field_20 = 0;
+    field_24 = 0;
+    field_2C[0] = 0;
+    field_2C[1] = 0;
+    field_2C[2] = 0;
+    field_2C[3] = 0;
+    field_88[0] = nullptr;
+    field_88[1] = nullptr;
+}
+
+// @func 0x00279158 CombatComponent::FindFinishableTarget
+entity::Entity* CombatComponent::FindFinishableTarget() const
+{
+    constexpr uint32_t kTypeBit_Character = 3;
+    constexpr uint32_t kTypeBit_AimPoint = 0;   // entities with their own aim point
+    constexpr float kDefaultRadius = 0.5f;
+    const auto* attack = static_cast<const CombatAttack*>(field_88[0]);
+    if (!attack)
+        return nullptr;
+    const auto* targeting = static_cast<const TargetingComponent*>(entity::EntityComponent01(owner));
+    if (!targeting)
+        return nullptr;
+    auto team = [](const entity::Entity* e) { return (e->flags >> 22) & 3u; };
+    for (entity::Entity* target = targeting->NextTarget(0, nullptr); target; target = targeting->NextTarget(0, target)) {
+        if (!target->HasTypeBit(kTypeBit_Character) || team(target) == team(owner))
+            continue;
+        const ape::Vec3 point = target->HasTypeBit(kTypeBit_AimPoint) ? target->GetAimPoint()
+                                                                      : target->transform.translation;
+        float radius = kDefaultRadius;
+        if (entity::EntityComponent* physics = target->GetComponent00())
+            radius = static_cast<PhysicsComponent*>(physics)->CollisionSize().x;
+        if (attack->HitVolumeTouches(radius, owner->transform, point) <= 0)
+            continue;
+        if (static_cast<const entity::ScriptedEntity*>(target)->health > attack->damageMin)
+            continue;
+        if (!target->listener || ListenerHitLocked(target->listener))
+            continue;
+        return target;
+    }
+    return nullptr;
 }
 
 // @func 0x00279414 CombatComponent::Rumble

@@ -324,7 +324,7 @@ static void DrawLightVolume(const ape::Matrix34& world, agl::AglTexture* texture
         for (int c = 0; c < 4; ++c)
             constants[c * 4 + r] = row[c];   // transposed for the vertex program
     }
-    cmd.SetVertexProgramConstants(0, 4, constants);
+    cmd.SetVertexProgramConstants(0, 16, constants);   // four registers of four floats
 
     if (texture)
         agl::BindTexture(&texture->image, 0, 0);
@@ -378,7 +378,14 @@ static void DrawLightVolumes(void*)
 // @func 0x0028BDB0 LightVolumeLevelStart
 void LightVolumeLevelStart()
 {
-    g_worldCallbacks.Insert(&DrawLightVolumes, nullptr, 0, 0);
+    // NOTE: the console inserts the callback every level start into the
+    // world renderer's list, which the world empties when a level loads.
+    // This list is never emptied, so the callback is added only once.
+    static bool s_callbackAdded = false;
+    if (!s_callbackAdded) {
+        g_worldCallbacks.Insert(&DrawLightVolumes, nullptr, 0, 0);
+        s_callbackAdded = true;
+    }
     // NOTE: the console allocates fresh buffers every level start from the
     // level heap; the PC keeps the first ones and empties them.
     if (!g_draws) {

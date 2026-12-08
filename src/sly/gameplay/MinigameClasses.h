@@ -191,6 +191,10 @@ public:
 
 // Scene draw of the System Cracker's top layer view (0x003E3428).
 void DrawSystemCrackerTopLayer();
+// Scene draws of the bottom layer (the game's main scene draw, 0x0048C874)
+// and of the composite layer (depth and colour cleared first, 0x003E4310).
+void DrawSystemCrackerBottomLayer();
+void DrawSystemCrackerCompLayer();
 // End of the main thread's frame: hands the frame's layer views to the
 // render thread (0x003DDA50).
 void SystemCrackerEndFrame();

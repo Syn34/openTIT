@@ -462,6 +462,11 @@ void CommandList::DisableVertexAttribute(uint8_t index)
     Push(cmd::VertexAttribute{index, 0, 0, 0, VertexAttribType::Float, GpuPtr{}});
 }
 
+void CommandList::SetInlineVertexFormat(uint8_t index, uint8_t stride, uint8_t size, VertexAttribType type)
+{
+    Push(cmd::InlineVertexFormat{index, stride, size, type});
+}
+
 // @func 0x005E3014 cellGcmSetInvalidateVertexCache
 void CommandList::InvalidateVertexCache()
 {

@@ -372,12 +372,14 @@ void InitTextureSystem()
 }
 
 // @func 0x00542804 CreateDisplayTexture
-// Wraps the display image of the current output mode in a texture.
-void CreateDisplayTexture()
+// Wraps the display image of the current output mode in a texture (once) and
+// returns that texture; null while the display set-up has no image.
+AglTexture* CreateDisplayTexture()
 {
     const int mode = GetDisplaySettings().stereoOutput ? 1 : 0;
     if (!g_displayTextures[mode] && g_displayImages[mode])
         g_displayTextures[mode] = TextureCreateFromImage(*g_displayImages[mode], nullptr);
+    return g_displayTextures[mode];
 }
 
 // @func 0x00542704 RegisterTextureImageChunks
@@ -547,8 +549,12 @@ struct RenderScratchSizes {
 };
 RenderScratchSizes g_renderScratchSizes;
 
-// Stereo layout of the render thread's views (0x010DDB88).
+// GPU time monitor of the render thread's stencil shadow pass (0x010DDB88;
+// "stereo layout" is a misnomer kept from the first pass).
 AglStereoLayout g_renderStereoLayout;
+// 0x010DDBB0: lets the stencil shadow pass be skipped while its time stays
+// under budget. Cleared at start-up; NOTE: its writer is not identified.
+bool g_stencilShadowSkipAllowed = false;
 
 } // namespace
 
@@ -604,8 +610,8 @@ uint32_t LargestBucketCapacity()
 // Render thread memory (frame scratch, render stack), the draw buckets, the
 // post-process buffers and the render thread's stereo layout.
 // NOTE: the console also clears three flags at 0x010DDAD4..0x010DDAD6 and
-// 0x010DDBB0 and allocates a zeroed 0x50-byte block (0x00F66FB8) whose
-// readers are not ported.
+// allocates a zeroed 0x50-byte block (0x00F66FB8) whose readers are not
+// ported.
 void InitRenderScratch()
 {
     const ape::EngineConfig& config = ape::g_engineConfig;
@@ -613,9 +619,20 @@ void InitRenderScratch()
     g_renderScratchSizes.ioFrameScratch = uint32_t(ConfiguredSize(int32_t(config.field_148), 0));
     g_renderScratchSizes.renderStack = uint32_t(ConfiguredSize(int32_t(config.field_1A8), 0x8000));
 
+    g_stencilShadowSkipAllowed = false;
     CreateSceneBuckets();
     InitPostProcBuffers();
     SetStereoLayout(g_renderStereoLayout, 0x7FA, 0x7FB, 1.5f, 1.25f, 0xF0);
+}
+
+AglStereoLayout& GetStencilShadowBudget()
+{
+    return g_renderStereoLayout;
+}
+
+bool IsStencilShadowSkipAllowed()
+{
+    return g_stencilShadowSkipAllowed;
 }
 
 // @func 0x0054BF24 InitStencilShadows

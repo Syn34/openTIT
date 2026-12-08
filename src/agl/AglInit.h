@@ -17,13 +17,20 @@ bool AglInit();
 bool InitDisplay();
 void InitTextureSystem();
 void RegisterTextureImageChunks();
-void CreateDisplayTexture();
+class AglTexture;
+// The display image of the current output mode as a texture (created once).
+AglTexture* CreateDisplayTexture();
 bool InitMaterialSystem();
 void RegisterShadowEdgeChunk();
 void InitMeshSystem();
 bool InitDrawList();
 void InitParticleSystem();
 void InitRenderScratch();
+// GPU time monitor of the stencil shadow pass (0x010DDB88), and whether the
+// pass may be skipped while it stays under budget (0x010DDBB0).
+struct AglStereoLayout;
+AglStereoLayout& GetStencilShadowBudget();
+bool IsStencilShadowSkipAllowed();
 // Configured size of one half of the render thread's frame scratch.
 uint32_t FrameScratchCapacity();
 void InitStencilShadows();

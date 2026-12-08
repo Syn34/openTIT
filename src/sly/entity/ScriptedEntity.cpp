@@ -9,9 +9,13 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/objects/EntityPlacements.h"
 #include "sly/levels/ai/AITuning.h"
+#include "sly/game/GameMessages.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include <vector>
 
@@ -112,6 +116,139 @@ void FlushDeferredHits()
         }
     }
     DeferredHits().clear();
+}
+
+namespace {
+
+// Message every entity caught in a blast receives before the hit itself.
+// NOTE: the AI reads the same message as an alarm / "was hit" signal.
+constexpr uint32_t kMsg_CaughtInBlast = 0xF00B0E9Bu;
+// Entity type bit 6: the entity takes the blast but its body is not pushed.
+// NOTE: the meaning of the type is not known.
+constexpr uint32_t kTypeBit_NoBlastPush = 6;
+
+float SquaredDistanceToBox(const ape::Vec3& p, const ape::Aabb& box)
+{
+    auto axis = [](float v, float lo, float hi) {
+        if (v < lo)
+            return (v - lo) * (v - lo);
+        if (v > hi)
+            return (v - hi) * (v - hi);
+        return 0.0f;
+    };
+    return axis(p.x, box.min.x, box.max.x) + axis(p.y, box.min.y, box.max.y) + axis(p.z, box.min.z, box.max.z);
+}
+
+bool SameTeamCharacters(const Entity* a, const Entity* b)
+{
+    if (!a->HasTypeBit(3) || !b->HasTypeBit(3))
+        return false;
+    return ((a->flags >> 22) & 3u) == ((b->flags >> 22) & 3u);
+}
+
+} // namespace
+
+// @func 0x000E1C28 BroadcastBlast
+// The physics broadphase is asked for everything overlapping the blast's
+// bounds; collidables of the blast's own collision group (+0x64) are left
+// out. Each scripted entity owning a body or phantom there gets a
+// "caught in blast" message and the category 2 hit, once, carrying its
+// direction and distance from the centre; characters of the source's team
+// only get pushed. Bodies without a scripted owner are pushed when they are
+// dynamic. A sphere blast only reaches what lies within the outer radius
+// (the centre's distance from the entity's or body's bounds counts), and its
+// push fades from full strength at the inner radius to nothing at the outer.
+void BroadcastBlast(EntityHitRecord& hit)
+{
+    EntityHitRecord::Blast& blast = hit.data.blast;
+    ape::Vec3 halfExtents{};
+    std::memcpy(&halfExtents, blast.field_20, sizeof(halfExtents));
+    const bool sphere = halfExtents.x == 0.0f && halfExtents.y == 0.0f && halfExtents.z == 0.0f;
+    if (sphere && blast.outerRadius <= 0.0f)
+        return;
+
+    physics::World* world = physics::CurrentWorld();
+    if (!world)
+        return;
+
+    const ape::Vec3 centre = hit.vec10;
+    const float radius = blast.outerRadius;
+    ape::Vec3 extent = sphere ? ape::Vec3{radius, radius, radius, 0.0f} : halfExtents;
+    const ape::Aabb area{{centre.x - extent.x, centre.y - extent.y, centre.z - extent.z, 0.0f},
+                         {centre.x + extent.x, centre.y + extent.y, centre.z + extent.z, 0.0f}};
+    std::vector<physics::WorldObject*> found;
+    world->QueryAabb(area, true, found);
+
+    const uint32_t ownGroup = hit.data.raw[17];   // +0x64 collision group of the blast
+    std::vector<Entity*> alreadyHit;
+
+    for (physics::WorldObject* object : found) {
+        if (ownGroup != 0 && physics::FilterGroup(object->FilterInfo()) == ownGroup)
+            continue;
+        physics::Body* body = object->Type() == physics::ObjectType::Body ? object->AsBody() : nullptr;
+
+        Entity* owner = reinterpret_cast<Entity*>(
+            static_cast<uintptr_t>(object->GetProperty(physics::kProp_OwnerPtr, 0)));
+        ScriptedEntity* target = owner && owner->HasTypeBit(1) ? static_cast<ScriptedEntity*>(owner) : nullptr;
+        if (!target) {
+            // Only dynamic bodies are pushed without an entity to hit.
+            if (!body || !body->IsDynamic())
+                continue;
+        }
+
+        ape::Vec3 offset{};
+        if (body)
+            offset = body->CenterOfMass();
+        else
+            offset = target->Position();
+        offset = {offset.x - centre.x, offset.y - centre.y, offset.z - centre.z, 0.0f};
+        if (blast.field_38 != 0)   // +0x38: ignore height
+            offset.y = 0.0f;
+        const float distSq = offset.x * offset.x + offset.y * offset.y + offset.z * offset.z;
+
+        if (sphere && distSq > radius * radius) {
+            // The centre is farther than the radius from the owner's origin;
+            // the blast may still reach its bounds.
+            const ape::Aabb bounds = target ? target->GetBounds(true) : body->WorldBounds();
+            if (SquaredDistanceToBox(centre, bounds) > radius * radius)
+                continue;
+        }
+
+        const float distance = std::sqrt(distSq);
+        ape::Vec3 direction{0.0f, 1.0f, 0.0f, 0.0f};   // straight up from the centre itself
+        if (distance > 0.0f) {
+            const float inv = 1.0f / distance;
+            direction = {offset.x * inv, offset.y * inv, offset.z * inv, 0.0f};
+        }
+
+        bool push = true;
+        if (target && !(hit.source && SameTeamCharacters(hit.source, target))) {
+            if (std::find(alreadyHit.begin(), alreadyHit.end(), target) != alreadyHit.end())
+                continue;
+            PostGameMessage(nullptr, target, kMsg_CaughtInBlast, 0, true);
+            alreadyHit.push_back(target);
+            blast.pushDirection = direction;
+            blast.distance = distance;
+            hit.flags &= ~EntityHitRecord::kHit_Fatal;
+            target->OnHitCategory2(hit);
+            push = (hit.flags & EntityHitRecord::kHit_Fatal) == 0;   // a killed entity is not pushed
+        }
+
+        if (!push || !body || blast.force == 0.0f)
+            continue;
+        if (target && target->HasTypeBit(kTypeBit_NoBlastPush))
+            continue;
+        float strength = 1.0f;
+        if (sphere) {
+            if (distance >= blast.outerRadius)
+                strength = 0.0f;
+            else if (distance > blast.innerRadius && blast.outerRadius > blast.innerRadius)
+                strength = (blast.outerRadius - distance) / (blast.outerRadius - blast.innerRadius);
+        }
+        const float scale = blast.force * strength;
+        body->Activate();
+        body->ApplyLinearImpulse({direction.x * scale, direction.y * scale, direction.z * scale, 0.0f});
+    }
 }
 
 // @func 0x000C2E8C ScriptedEntityDef::ScriptedEntityDef

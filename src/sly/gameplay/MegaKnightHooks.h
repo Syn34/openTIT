@@ -99,6 +99,10 @@ void MKClearCharacterHooks(entity::Entity* boss);
 void MKStopListening(entity::Entity* boss);
 // Local transform of a spawner's spawn point (its placed instance, +0x10).
 ape::Matrix34 MKSpawnPointTransform(const Spawner* spawner);
+// Entity listener (+0xF4) virtual slot 32 (+0x80): the entity takes the
+// laser beam's hits. NOTE: the listener interface is not decoded that far;
+// false until it is.
+bool MKListenerTakesBeamHits(entity::Entity* target);
 } // namespace gameplay
 } // namespace sly
 

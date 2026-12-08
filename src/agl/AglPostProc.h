@@ -163,29 +163,54 @@ private:
 };
 
 // Smears the previous frames along the camera motion.
-class AglMotionTrailEffect : public AglFadingEffect {
+// Smears a ghost image of the objects in the motion trail bucket along their
+// screen motion. Each fixed time step the accumulated trail is shifted back
+// along the motion and dimmed into the other history buffer, the bucket
+// objects are drawn into it when the motion is long enough, and the result
+// is smeared along the motion back into the current buffer; every frame the
+// current buffer is blended over the view.
+class AglMotionTrailEffect : public AglFadingEffect {     // vtable 0x00B24038
 public:
     AglMotionTrailEffect();
     // @func 0x0079E6CC AglMotionTrailEffect::~AglMotionTrailEffect
     // @func 0x007A36BC AglMotionTrailEffect::~AglMotionTrailEffect (deleting)
     ~AglMotionTrailEffect() override = default;
     void Apply() override;
-
-    float timeStep = 0.016f;       // 0x14
-    float field_18 = 0.016f;
-    float field_1C = 0.1f;
-    uint32_t field_20 = 0;
-    float velocity[4] = {};        // 0x30
-    float field_40[4] = {};
-    float tint[4] = { 1.0f, 1.0f, 1.0f, 0.75f };   // 0x60
-    float field_70[4] = {};
-    float field_80 = 0.55f;
-    float field_84 = 1.0f;
-    float field_88 = 0.000049f;
-    float tuning[5] = {};          // 0x8C..0x9C
-
     void Init() override;
     void LoadTuning() override;
+    // Lays the current history buffer over the view (slot 8, 0x00543C44).
+    void Render() override;
+    // Fills the trail depth buffer from the eye's depth (slot 9, 0x00543F40).
+    virtual void CopyDepth();
+    // One time step: 'screenDelta' is the motion in screen units (slot 10,
+    // 0x00544120); 'firstStep' is set on the first step of the frame.
+    virtual void DrawStep(const float screenDelta[4], bool firstStep);
+
+    float timeStep = 0.016f;       // 0x14 seconds per trail step
+    float field_18 = 0.016f;       // shortest step the game may ask for
+    float field_1C = 0.1f;         // longest step; older motion is dropped
+    float accumulatedTime = 0.0f;  // 0x20 time not yet turned into steps
+    float position[4] = {};        // 0x30 world position the trail has reached
+    float targetPosition[4] = {};  // 0x40 world position it moves towards
+    float tint[4] = { 1.0f, 1.0f, 1.0f, 0.75f };   // 0x60 kept of the trail per step
+    float field_70[4] = {};        // composite colour scale over the view
+    float field_80 = 0.55f;        // how far the history shifts back per step
+    float field_84 = 1.0f;         // length of the smear per step
+    float field_88 = 0.000049f;    // squared screen motion below which nothing new is drawn
+    AglSurface* depth = nullptr;   // 0x8C eighth resolution depth
+    AglSurface* targets[2] = {};   // 0x90 history buffers
+    AglTextureImage* images[2] = {};   // 0x98
+    uint32_t current = 0;          // 0xA0 history buffer shown
+    // The left eye's starting state, replayed for the right eye (0xA4..0xD0).
+    bool savedRestart = false;
+    float savedPosition[4] = {};
+    float savedTarget[4] = {};
+    float savedAccumulated = 0.0f;
+
+private:
+    // Picks the eye's first history buffer and saves / restores the state
+    // the steps start from, so both eyes draw the same trail (0x00543AAC).
+    void SelectEyeBuffers();
 };
 
 // The post-process work buffers (0x01164038..0x0116407C, 0x011640D0..
@@ -214,14 +239,6 @@ void CreatePostProcBuffers();
 void InitPostProcBuffers();
 void ShutdownPostProcBuffers();
 
-// Game tunables read by the effects (0x01164040..0x0116407C).
-// NOTE: 0x005467DC stores the post-process buffer pointers (AglPostProcBuffers)
-// in this range, so the effects' LoadTuning functions most likely copy
-// buffer pointers, not tunables.
-struct AglPostProcTuning {
-    float values[16] = {};
-};
-AglPostProcTuning& GetPostProcTuning();
 
 // Engine-side bases of the effects (Apply is pure in several of them on
 // the console; the game derives the final classes, whose destructors are in
@@ -231,9 +248,32 @@ public:
     using AglPostProcEffect::AglPostProcEffect;
     ~AglGodRaysBase() override;
 
-    uint8_t flags14 = 0;           // 0x14 bit 6: the main view must run its post effects
+    // Projects the sun sphere (centre, radius in w) to texture space: the
+    // centre (x, y in [0, 1], y down) and the projected radius.
+    static void ProjectSun(const float sphere[4], float outCenter[4], float* outRadius);
+    // Fraction of the sun's screen square inside the visible rectangle (0
+    // when the sun is behind the camera or outside the depth range).
+    float ComputeSunVisibility() const;
+    // Projects the sun, decides whether it is visible and eases the
+    // visibility towards its new target.
+    void UpdateSunVisibility();
+
+    // 0x14 bit 6: the main view runs the god rays (and its post effects),
+    // bit 7: the sun is visible this frame.
+    uint8_t flags14 = 0;
+    float screenRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };   // 0x18 x0, y0, x1, y1 the sun may show in
+    float sun[4] = {};             // 0x30 world position and radius of the sun
+    float sunScreen[4] = {};       // 0x40 its projected centre (texture space)
+    float sunScreenRadius = 0.0f;  // 0x50
+    float visibility = 0.0f;       // 0x54 eased towards targetVisibility
+    float targetVisibility = 0.0f; // 0x58
+    float scatter[4] = {};         // 0x60 scatter pass parameters (w is scaled by the visibility)
+    uint8_t color[4] = {};         // 0x70 ray colour
     // Written by the game's god ray fade (sly::GodRayFade).
     float strength = 1.0f;         // 0x74 0..1 NOTE: default not confirmed
+    // 0x78 bit 6: the light sources were drawn this frame (the rays are
+    // scattered on the next one), bit 7: rays have been scattered.
+    uint8_t flags78 = 0;
 };
 class AglBlurBase : public AglPostProcEffect {           // vtable 0x00B23514
 public:
@@ -250,10 +290,13 @@ public:
     ~AglDofBase() override;
 
     // Settings written by the game (level defaults, DoF animations).
-    bool nearBlur = false;         // 0x14 NOTE: name guessed
+    bool nearBlur = false;         // 0x14 picks the "_NB" fragment programs NOTE: name guessed
     float focusDistance = 0.0f;    // 0x18
     float focusRange = 1.0f;       // 0x1C clamped to 0.01..999 by the game
     float intensity = 0.0f;        // 0x20
+    // World space direction of the directional variant; the zero vector
+    // selects the plain depth blur (nobody in the game is seen setting it).
+    float direction[3] = {};       // 0x30
     uint8_t quality = 1;           // 0x40 1..4 NOTE: sample count
     float viewNear = 0.0f;         // 0x44 clip planes of the view being drawn (set by Apply)
     float viewFar = 0.0f;          // 0x48
@@ -289,7 +332,7 @@ public:
     // Takes over the enable flag and the bloom parameters of `other`.
     virtual void CopyBloomSettings(const AglBloomBase& other);
 
-    float threshold[3] = {};       // 0x20 colour threshold, 0..1 per channel
+    float threshold[3] = {};       // 0x20 colour threshold, 0..255 per channel
     float intensity = 0.0f;        // 0x30
     uint8_t passes = 0;            // 0x34
 };
@@ -323,7 +366,24 @@ class AglBloomEffect : public AglBloomBase {             // vtable 0x00B23F38
 public:
     AglBloomEffect() : AglBloomBase("Bloom") {}
     ~AglBloomEffect() override;
+    // Blooms the frame into itself (0x0053DF98).
+    void Apply() override;
 };
+
+// One bloom pass: the parts of 'source' brighter than 'threshold' (0..255
+// per channel) are down sampled into the quarter buffers, blurred and added
+// to 'target' with intensity / 24 as their weight. Used by the bloom effect
+// and by the game's glow of its additive emitters.
+struct AglBloomPass {
+    float threshold[3] = {};                 // 0x00
+    float intensity = 0.0f;                  // 0x10
+    const AglTextureImage* source = nullptr; // 0x14
+    const AglSurface* target = nullptr;      // 0x18
+};
+// Draws the pass (0x0053D1B0).
+void DrawBloomPass(const AglBloomPass& pass);
+// Draws the pass unless its intensity is below 0.01 (0x0053DF38).
+void ApplyBloomPass(const AglBloomPass& pass);
 class AglDesaturationEffect : public AglDesaturationBase {   // vtable 0x00B240B0
 public:
     AglDesaturationEffect() : AglDesaturationBase("Desaturation") {}
@@ -344,8 +404,22 @@ public:
     ~AglGodRaysEffect() override = default;
     void Init() override;
     void LoadTuning() override;
+    void Apply() override;
 
-    float tuning[7] = {};          // 0x84..0x9C
+    // The passes (console vtable slots 8 to 15, which the game could
+    // override; the PC calls them directly).
+    void DownsampleDepth();
+    void DrawSources(int target);
+    void BlurSmall();
+    void BeginScatter();
+    void CopyBuffer(int source, int target);
+    void AddRays();
+    void Composite(float intensity);
+
+    // Work buffers taken from the post-process buffers by LoadTuning.
+    AglSurface* depth = nullptr;            // 0x84 quarter resolution depth
+    AglSurface* targets[3] = {};            // 0x88 quarter buffers 0, 2, 3
+    AglTextureImage* images[3] = {};        // 0x94 their texture images
 };
 
 // Effects whose set-up only marks them initialised.
@@ -358,6 +432,7 @@ public:
     void Init() override;
     // Draws the blur once it is strong enough to see (0x0053EC58).
     void Apply() override;
+    void Render() override;
 };
 class AglDofEffect : public AglDofBase {
 public:
@@ -368,6 +443,9 @@ public:
     void Init() override;
     // Takes the clip planes of the view being drawn, then draws (0x00540D1C).
     void Apply() override;
+    void Render() override;
+    // Blends the blurred frame over the frame by depth.
+    void Compose(const AglTextureImage* blurred);
 };
 
 class AglBloomNoiseEffect : public AglBloomNoiseBase {

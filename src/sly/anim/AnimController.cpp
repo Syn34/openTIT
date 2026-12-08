@@ -36,6 +36,63 @@ ape::ApeTSortedMap<void*>& AnimClips()
     return clips;
 }
 
+ape::ApeTArray<LoadedAnimation>& LoadedAnimations()
+{
+    static ape::ApeTArray<LoadedAnimation> loaded;
+    return loaded;
+}
+
+// @func 0x0034A3D4 UnloadAnimation
+bool UnloadAnimation(uint32_t name)
+{
+    ape::ApeTArray<LoadedAnimation>& loaded = LoadedAnimations();
+    uint32_t index = 0;
+    while (index < loaded.Count() && loaded[index].name != name)
+        ++index;
+    if (index == loaded.Count())
+        return false;
+
+    if (auto* clip = static_cast<const HkaAnimationBinding*>(*AnimClips().Find(name))) {
+        for (AnimController* controller : AnimControllers())
+            controller->RemoveClipControls(clip);
+    }
+    LoadedAnimation& record = loaded[index];
+    if (record.skeleton && *AnimSkeletons().Find(record.skeletonName) == record.skeleton)
+        AnimSkeletons().Remove(record.skeletonName);
+    AnimClips().Remove(name);
+    HkRemoveReference(record.resource);
+    loaded.RemoveAtSwap(index);   // the last record takes the freed slot
+    return true;
+}
+
+// @func 0x0034A1FC AnimController::RemoveClipControls
+void AnimController::RemoveClipControls(const HkaAnimationBinding* binding)
+{
+    if (!layers)
+        return;
+    for (AnimLayer* layer : *layers) {
+        if (HkaAnimatedSkeleton* skeleton = layer->skeleton) {
+            bool sawSpecial = false;
+            for (int i = 0; i < skeleton->controlCount; ++i) {
+                HkaAnimationControl* control = skeleton->controls[i];
+                const HkaAnimationBinding* clip = control->binding;
+                if (clip && clip->animation && clip->animation->type == HkaAnimation::kType_Special)
+                    sawSpecial = true;
+                if (binding && binding != clip)
+                    continue;
+                if (layer->control == control)
+                    layer->control = nullptr;
+                if (layer->secondary == control)
+                    layer->secondary = nullptr;
+                HkSkeletonRemoveControl(skeleton, control);
+                --i;
+            }
+            skeleton->field_24 = (binding && sawSpecial) ? skeleton->controlCount : 0;
+        }
+        flags &= uint16_t(~kFlag_PoseDirty);
+    }
+}
+
 // @func 0x0034A398 FindAnimClip
 void* FindAnimClip(uint32_t name)
 {
@@ -431,6 +488,46 @@ void BuildPendingPoses(float dt, const ape::ApeTArray<AnimController*>& list)
         if (controller->flags & AnimController::kFlag_PoseDirty)
             controller->BuildPose(dt);
     }
+}
+
+// TODO(0x0034E4C8 AnimController::ApplyPose): copies the Havok pose into
+// the object's skeleton (or its bone objects), then runs the pose hook,
+// applies the bone overrides (+0x70), IK goals, foot chains and look-at,
+// and updates the attached objects. The Havok pose access is not modelled;
+// only the pose hook runs, at the point the console runs it.
+void AnimController::ApplyPose()
+{
+    if (!pose || !IsAnimatedThisFrame())
+        return;
+    if (poseHook)
+        poseHook(poseHookArg);
+}
+
+namespace {
+void FinishPose(AnimController* controller)
+{
+    if (controller->flags & AnimController::kFlag_PoseDirty)
+        controller->ApplyPose();
+    controller->flags &= uint16_t(~(AnimController::kFlag_PoseDirty | AnimController::kFlag_NoLod));
+}
+} // namespace
+
+// @func 0x0034F3A0 FinishPendingPoses
+void FinishPendingPoses()
+{
+    if (!Anim().enabled)
+        return;
+    for (AnimController* controller : AnimControllers())
+        FinishPose(controller);
+}
+
+// @func 0x0034F460 FinishPendingPoses (list)
+void FinishPendingPoses(const ape::ApeTArray<AnimController*>& list)
+{
+    if (!Anim().enabled)
+        return;
+    for (AnimController* controller : list)
+        FinishPose(controller);
 }
 
 // @func 0x0034F518 AnimController::AddListener

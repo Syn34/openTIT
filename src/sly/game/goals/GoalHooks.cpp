@@ -2,6 +2,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/game/goals/GoalHooks.h"
+#include "sly/game/goals/GoalTypes.h"
 #include "sly/components/RadarComponent.h"
 
 #include "sly/game/hud/HudType8000.h"
@@ -223,6 +224,13 @@ gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void*
         return new gameplay::PenguinSumoMinigame(game, config, kGoalScriptLibrary, owner);
     case MinigameKind::PenguinWhack:
         return new gameplay::WhackPenguinMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::PenguinBalance:
+        return new gameplay::PenguinBalanceMinigame(game, config, kGoalScriptLibrary, owner);
+    case MinigameKind::Fencing:
+        return new gameplay::FencingMinigame(game, config, kGoalScriptLibrary, 0, owner);
+    case MinigameKind::Fishing:
+        return new gameplay::FishingMinigame(game, static_cast<const FishingConfig*>(config),
+                                             kGoalScriptLibrary, owner);
     default:
         // TODO: the other minigame constructors are not ported yet.
         return nullptr;

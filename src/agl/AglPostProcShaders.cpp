@@ -130,6 +130,26 @@ AglPassShaders& GetPassShaders()
     return g_shaders;
 }
 
+// Makes a pass's programs current: the vertex program's pre-recorded load
+// block is called when the program changes, the fragment program is
+// committed with the next draw (inlined into each pass on the console).
+void BindPassPrograms(const AglShaderPair& pair)
+{
+    AglRenderState& state = GetRenderState();
+    if (state.vertexProgram != pair.vertex) {
+        state.vertexProgram = pair.vertex;
+        state.boundVertexBuffer = nullptr;
+        if (pair.vertex && state.vertexProgramBlock != &pair.vertex->commands) {
+            state.vertexProgramBlock = &pair.vertex->commands;
+            Cmd().Call(pair.vertex->commands);
+        }
+    }
+    if (state.fragmentProgram != pair.fragment) {
+        state.fragmentProgram = pair.fragment;
+        state.fragmentProgramDirty = true;
+    }
+}
+
 void EnsureFragmentRegisters(AglFragmentProgram* fp, uint8_t count)
 {
     if (!fp)

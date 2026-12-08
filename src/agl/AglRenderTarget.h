@@ -86,14 +86,24 @@ enum AglProjectionType : uint8_t {
 
 // Five stereo layout values of the main view (0x6F8); NOTE: their meaning
 // is not known (defaults 2044, 2046, 16.0, 10.0, 240).
+// NOTE: despite the name (kept from the first pass) this is a GPU time
+// monitor: field_0/field_4 are the time stamp slots around the measured
+// work (0x7FC = the whole frame, whose time the display measures itself),
+// field_8/field_C the high and low marks in milliseconds and field_10 the
+// number of frames a decision holds.
 struct AglStereoLayout {
     int32_t field_0 = 0;
     int32_t field_4 = 0;
     float field_8 = 0.0f;
     float field_C = 0.0f;
     int32_t field_10 = 0;
+    int64_t countdown = 0;       // +0x18 frames until the time is checked again
+    bool overBudget = false;     // +0x20 the time reached the high mark (until it falls to the low one)
+    float frameTimeMs = 0.0f;    // +0x24 GPU time of the last frame
 };
 void SetStereoLayout(AglStereoLayout& layout, int32_t a, int32_t b, float x, float y, int32_t c);
+// Re-evaluates the measured GPU time once the hold time has run out.
+void UpdateStereoLayout(AglStereoLayout& layout);
 
 class AglRenderTarget : public AglResource {
 public:

@@ -32,8 +32,8 @@ namespace levels {
 // ---------------------------------------------------------------------------
 // Entities
 
-// Sends a blast hit (category 2) to every entity within its outer radius
-// (0x000E1C28, not ported: nothing is hit yet).
+// Sends a blast hit (category 2) to every entity within its outer radius;
+// forwards to entity::BroadcastBlast (0x000E1C28).
 void BroadcastBlast(entity::EntityHitRecord& hit);
 
 // Live entity with that name hash (entity list 0x01013B34; an entity counts
@@ -61,6 +61,8 @@ float EntityTimeScale(const WorldObject* entity);
 WorldObject* EntityFromWorldObject(ape::ApeRefCounted* object, bool searchParents, bool searchLinks);
 // Point instance of the loaded level with that name hash (instance list 0x00F8F154).
 WorldObject* FindPointInstance(uint32_t nameHash);
+// The same as the world object it is (its world transform at +0x50).
+ape::world::ApeObj* FindPointObject(uint32_t nameHash);
 // Attaches user data to a world object (+0x114 tag, +0x118 pointer).
 void WorldObjectSetUserData(WorldObject* object, uint32_t tag, void* data);
 // World object user data: tag (+0x114) and pointer (+0x118).

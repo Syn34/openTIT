@@ -581,6 +581,28 @@ bool ObjectVisible(const ape::world::ApeObj* object);
 // 0x00365A54: enables or disables every element (slot 6); disabling also
 // drops the text override.
 void SetAllEnabled(bool enabled, bool flag);
+// Per-frame update of the HUD around the world update: BeginFrame updates
+// the elements of the update list and the game's screen and menu elements
+// and animates them (0x00365F28); EndFrame, after the entities, places
+// their objects and applies their poses (0x00366710).
+void BeginFrame(float dt);
+void EndFrame(float dt);
+// The menu element and its two prompt elements are updated (0x00365CF4).
+void UpdateMenuElement(HudObject* menu, float dt);
+// The game's screen and menu elements by their fixed names (null when
+// missing or of the wrong kind).
+HudObject* SwitchScreenElement();
+HudObject* PlainLoadingScreenElement();
+HudObject* PauseScreenElement();
+HudObject* LoadingScreenElement();
+HudObject* CutsceneScreenElement();
+HudObject* FailPromptElement();
+HudObject* SlyWheelElement();
+HudObject* MurrayWheelElement();
+HudObject* BentleyWheelElement();
+HudObject* OtherWheelElement();
+HudObject* QuickMenuElement();
+HudObject* PromptElement();
 
 // A temporary restyling of an element's first label (0x0106C330).
 struct HudTextOverride {

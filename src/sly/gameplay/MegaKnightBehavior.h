@@ -169,7 +169,8 @@ public:
     ~MegaKnightDef() override;                      // 0x00303A4C / 0x00303CEC
     // 0x0030743C: reads the cameras, behaviours and stamp sets.
     void LoadLists(XmlElement* element);
-    // TODO(0x003072A8 MegaKnightDef::Spawn): needs the boss constructor 0x00305A44.
+    // Slot 7 (0x003072A8): a MegaKnight (entity type bit 18).
+    entity::Entity* Spawn(entity::EntityPlacement* placement) override;
     // Fight cameras (named; MegaKnight::SetCamera).
     ape::ApeTArray<MegaKnightCameraDef*> cameras{0x10};   // +0x130
     ape::ApeTArray<MegaKnightBehavior*> behaviors{0x10};  // +0x144

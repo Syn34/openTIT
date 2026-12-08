@@ -1,5 +1,9 @@
 // openTIT - Mega knight boss entity (0x0030C018-0x0031158C).
 #include "sly/gameplay/MegaKnight.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/game/GameMessages.h"
+#include "sly/tuning/TargetRangeTuning.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -25,13 +29,32 @@
 #include "ape/world/ApeBase.h"
 #include "sly/tuning/MegaKnightDragonTuning.h"
 
+#include "sly/entity/EntityHooks.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/EntityHits.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+
+namespace sly::levels::ai {
+// Signed angle about the up axis (0x00016680, sly/levels/ai/AIController.h).
+float SignedAngle(const ape::Vec3& from, const ape::Vec3& to);
+// Physics body helpers of sly/levels/ai/AIHooks.h.
+ape::Vec3 BodyVelocity(sly::entity::EntityComponent* body);
+void BodySetVelocity(sly::entity::EntityComponent* body, const ape::Vec3& velocity, float dt);
+void BodySetRequestFlags(sly::entity::EntityComponent* body, uint32_t bits);
+void CharacterMarkAIJump(sly::entity::Entity* character);
+}
 
 namespace sly {
 namespace gameplay {
 
 namespace {
+const ape::Vec3 kMKUp = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
 // Marker record values of the boss's marked targets.
 constexpr uint32_t kMarkerType_Boss = 0x7DDC7E2Du;
 } // namespace
@@ -206,13 +229,64 @@ void MegaKnightCamera::SetCamera(float ease, const MegaKnightCameraDef* def, boo
     Update(0.0f);
 }
 
-// TODO(0x00304FD0 MegaKnightCamera::Update): blends the four values and
-// frames the boss and the player (vector code the disassembler cannot
-// follow).
+// @func 0x00304FD0 MegaKnightCamera::Update
+// Advances the four framing blends and places the fixed camera: it sits
+// blends[0] back from the tracking anchor (raised by blends[1]) on the line
+// to the point blends[3] ahead of the boss (raised by blends[2]), pulled in
+// to the first level geometry of collision layer 1 in between, never lower
+// than Camera.MinHeight, and looks at that point.
 void MegaKnightCamera::Update(float dt)
 {
+    constexpr uint32_t kCameraRayFilter = 0x10;
+    constexpr uint32_t kCameraBlockLayer = 1;
+    if (!mode)
+        return;
     for (FloatTween& t : blends)
         t.Update(dt);
+
+    const MegaKnightTracking& tracking = boss->tracking;
+    const ape::Vec3& forward = boss->transform.zAxis;
+    const float inv = 1.0f / std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+    const float ahead = blends[3].value;
+    const ape::Vec3& bossPos = boss->transform.translation;
+    const ape::Vec3 lookAt{bossPos.x + forward.x * inv * ahead, bossPos.y + forward.y * inv * ahead + blends[2].value,
+                           bossPos.z + forward.z * inv * ahead, 0.0f};
+    const ape::Vec3 anchor{tracking.anchor.x, tracking.anchor.y + blends[1].value, tracking.anchor.z, 0.0f};
+
+    ape::Vec3 toLook{lookAt.x - anchor.x, lookAt.y - anchor.y, lookAt.z - anchor.z, 0.0f};
+    float len = std::sqrt(toLook.x * toLook.x + toLook.y * toLook.y + toLook.z * toLook.z);
+    const float back = blends[0].value;
+    ape::Vec3 eye{anchor.x - toLook.x / len * back, anchor.y - toLook.y / len * back,
+                  anchor.z - toLook.z / len * back, 0.0f};
+
+    // Pulled in to the first level geometry (no owning entity) on layer 1.
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(anchor, eye, hits, 8, kCameraRayFilter);
+    float fraction = 1.0f;
+    for (int i = 0; i < count; ++i) {
+        if (hits[i].entity)
+            continue;
+        if (hits[i].collisionLayer == kCameraBlockLayer)
+            fraction = hits[i].fraction;
+        break;
+    }
+    if (fraction != 1.0f)
+        eye = {anchor.x + (eye.x - anchor.x) * fraction, anchor.y + (eye.y - anchor.y) * fraction,
+               anchor.z + (eye.z - anchor.z) * fraction, 0.0f};
+    eye.y = std::max(eye.y, g_megaKnightCameraMinHeight.Get());
+
+    // Looking from the eye at the point ahead of the boss.
+    ape::Vec3 z{lookAt.x - eye.x, lookAt.y - eye.y, lookAt.z - eye.z, 0.0f};
+    len = std::sqrt(z.x * z.x + z.y * z.y + z.z * z.z);
+    z = {z.x / len, z.y / len, z.z / len, 0.0f};
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    frame.zAxis = z;
+    frame.xAxis = {kMKUp.y * z.z - kMKUp.z * z.y, kMKUp.z * z.x - kMKUp.x * z.z, kMKUp.x * z.y - kMKUp.y * z.x, 0.0f};
+    frame.yAxis = {z.y * frame.xAxis.z - z.z * frame.xAxis.y, z.z * frame.xAxis.x - z.x * frame.xAxis.z,
+                   z.x * frame.xAxis.y - z.y * frame.xAxis.x, 0.0f};
+    ape::Matrix34NormalizeAxes(frame);
+    frame.translation = {eye.x, eye.y, eye.z, 1.0f};
+    mode->transform = frame;
 }
 
 // ===========================================================================
@@ -222,7 +296,7 @@ void MegaKnightCamera::Update(float dt)
 MegaKnightStampManager::MegaKnightStampManager(MegaKnight* owner)
     : boss(owner), landed(0x200), pending(0)
 {
-    leadDist = g_megaKnightMissileLeadDist.Get();
+    volleyParams.field_44 = g_megaKnightMissileLeadDist.Get();
     entity::EntityDef* def = entity::FindEntityDef(0xD4A3F67Au);
     if (def && (def->classBits & 0x2000))
         stampDef = def;
@@ -260,14 +334,12 @@ void MegaKnightStampManager::Clear()
 
 void MegaKnightStampManager::Reset()
 {
-    field_30 = 0;
-    falling = 0;
+    volleyTimer = 0.0f;
+    volleyShots = 0;
     field_60 = 0;
     Clear();
 }
 
-// TODO(0x0030B6D8 MegaKnightStampManager::Update)
-void MegaKnightStampManager::Update(float dt) { (void)dt; }
 
 void MegaKnightStampManager::ClearPending()
 {
@@ -278,24 +350,379 @@ void MegaKnightStampManager::ClearPending()
 
 bool MegaKnightStampManager::Settled(uint32_t count) const
 {
-    return falling == 0 && count >= landed.Count() && pending.Count() == 0;
+    return volleyShots == 0 && count >= landed.Count() && pending.Count() == 0;
 }
 
 // @func 0x0030BE48 MegaKnightStampManager::QueueStamp
-void MegaKnightStampManager::QueueStamp(float delay, float duration, uint32_t kind, const ape::Matrix34& transform,
-                                        uint32_t field60, bool flag)
+void MegaKnightStampManager::QueueStamp(const MegaKnightStampSet* set, float offsetScale, float delayScale,
+                                        const MegaKnightMoveParams* params, const ape::Matrix34& transform,
+                                        bool scorch)
 {
-    MegaKnightPendingStamp* p = new MegaKnightPendingStamp();
+    auto* p = new MegaKnightPendingStamp();
     p->owner = this;
-    p->kind = kind;
+    p->set = set;
     p->transform = transform;
-    p->timer = 0.0f;
-    p->delay = delay <= 0.0f ? 1.0f : delay;
-    p->duration = duration <= 0.0f ? 1.0f : duration;
-    p->field_5C = 0.0f;
-    p->field_60 = field60;
-    p->flag = flag;
+    p->index = 0;
+    p->offsetScale = offsetScale <= 0.0f ? 1.0f : offsetScale;
+    p->delayScale = delayScale <= 0.0f ? 1.0f : delayScale;
+    p->countdown = 0.0f;
+    p->params = params;
+    p->scorch = scorch;
     pending.PushBack(p);
+}
+
+namespace {
+
+constexpr float kMKGroundProbeUp = 25.0f;     // the ground casts start this far above
+constexpr float kMKGroundProbeLength = 50.0f;
+constexpr uint32_t kMKGroundFilter = 0xD;
+constexpr uint32_t kMKScorchDef = 0x5F9739CFu;
+
+uint32_t s_stampSerial = 0;   // console global 0x0106A3FC
+
+// The game's shared random generator (console globals 0x01160008 /
+// 0x01164888). NOTE: kept local here; the sequence matches the console's
+// step but not its shared state.
+uint32_t s_mkRandomSeed = 0x12345678u;
+uint32_t MKRandom16()
+{
+    auto rotl = [](uint32_t v, int n) { return (v << n) | (v >> (32 - n)); };
+    const uint32_t step = (rotl(s_mkRandomSeed, 4) + rotl(s_mkRandomSeed, 16)) ^ 0x87654321u;
+    s_mkRandomSeed = rotl(step, 16);
+    return step & 0xFFFFu;
+}
+float MKRandomUnit() { return float(MKRandom16()) * (1.0f / 65536.0f); }   // [0, 1)
+float MKRandomSigned() { return MKRandomUnit() * 2.0f - 1.0f; }            // [-1, 1)
+
+// Releases a missile or reticle: the record's reference, then (while it is
+// still in the world) the entity itself.
+void MKReleaseEntity(entity::Entity*& e, bool onlyWhileAlive)
+{
+    if (!e)
+        return;
+    e->Release(false);
+    if (!onlyWhileAlive || e->IsAlive())
+        e->Release(true);
+    e = nullptr;
+}
+
+} // namespace
+
+// @func 0x0030A900 MegaKnightStampManager::DropStamp
+void MegaKnightStampManager::DropStamp(const MegaKnightMoveParams& params, const ape::Vec3& point, bool spreadOut,
+                                       bool alternate)
+{
+    constexpr float kSettled = 1e-5f;
+    float x = point.x, z = point.z;
+
+    // Push the point out of the radii of the missiles already on their way,
+    // in up to five passes, until a pass moves it no more.
+    if (spreadOut) {
+        for (int pass = 0; pass < 5; ++pass) {
+            const float startX = x, startZ = z;
+            for (uint32_t i = 0; i < landed.Count(); ++i) {
+                const MegaKnightStampRecord* other = landed[i];
+                float dx = x - other->target.x, dz = z - other->target.z;
+                float distance;
+                if (std::fabs(dx) < kSettled && std::fabs(dz) < kSettled) {
+                    // On top of it: leave in a random direction. NOTE: the
+                    // console then counts the distance as 1.
+                    do {
+                        dx = MKRandomSigned();
+                        dz = MKRandomSigned();
+                    } while (std::fabs(dx) < kSettled && std::fabs(dz) < kSettled);
+                    const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+                    dx *= inv;
+                    dz *= inv;
+                    distance = 1.0f;
+                } else {
+                    distance = std::sqrt(dx * dx + dz * dz);
+                    dx /= distance;
+                    dz /= distance;
+                }
+                const float minDistance = other->params.field_30 + params.field_30;
+                if (distance < minDistance) {
+                    x += (minDistance - distance) * dx;
+                    z += (minDistance - distance) * dz;
+                }
+            }
+            if (std::fabs(x - startX) < kSettled && std::fabs(z - startZ) < kSettled)
+                break;
+        }
+    }
+
+    // Find the ground under it; it must lie near height 0.
+    const float top = playerPosition.y + kMKGroundProbeUp;
+    physics::RayHit hit;
+    if (!physics::CastRayClosest({x, top, z, 0.0f}, {x, top - kMKGroundProbeLength, z, 0.0f}, kMKGroundFilter, hit))
+        return;
+    const float groundY = top - hit.fraction * kMKGroundProbeLength;
+    if (std::fabs(groundY) > 1.0f)
+        return;
+
+    auto* stamp = new MegaKnightStampRecord();
+    stamp->boss = boss;
+    stamp->launchPoint = {kMKUp.x * 5.0f, kMKUp.y * 5.0f, kMKUp.z * 5.0f, 0.0f};
+    // NOTE: the target sits at height 0.5 whatever the ground height.
+    stamp->target = {x, 0.5f, z, 0.0f};
+    stamp->params = params;
+    stamp->missileDef = alternate ? stampDefB : stampDef;
+    stamp->reticleDef = effectDef;
+    stamp->leaveScorch = alternate;
+    stamp->serial = s_stampSerial++;
+    stamp->SpawnReticle({x, g_megaKnightMissileReticleHeight.Get(), z, 0.0f});
+    stamp->SetState(MegaKnightStampRecord::kFalling);
+    stamp->requestedPoint = {point.x, point.y, point.z, 0.0f};
+    stamp->field_80 = true;
+    entity::Entity* player = MKPlayerCharacter();
+    stamp->ownerRenderId = player ? player->GetRenderId() : 0;
+    landed.PushBack(stamp);
+}
+
+// @func 0x0030B6D8 MegaKnightStampManager::Update
+void MegaKnightStampManager::Update(float dt)
+{
+    constexpr float kFullSpeed = 9.5f;       // average speed that gets the full lead
+    constexpr float kVolleyProbeUp = 2.0f;
+    constexpr float kVolleyMaxGround = 4.0f;
+    MegaKnightTracking& tracking = boss->tracking;
+
+    // The player's velocity on the ground plane, averaged over 16 frames.
+    entity::Entity* player = MKPlayerCharacter();
+    ape::Vec3 velocity = player ? player->GetVelocity() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    velocity.y = 0.0f;
+    PushAndAverage(tracking.averageVelocity, tracking.velocities, velocity);
+    playerPosition = tracking.field_1C0;
+
+    // Volleys run only while the player is not on an arm.
+    if (!tracking.state220.Get() || boss->tracking.onArm[0].Get() || boss->tracking.onArm[1].Get() ||
+        boss->tracking.onArm[2].Get())
+        volleyShots = 0;
+
+    // Aim ahead of the player along its facing, up to the lead distance at
+    // full speed.
+    const ape::Vec3& avg = tracking.averageVelocity;
+    float speedFraction = 0.0f;
+    if (avg.x != 0.0f || avg.y != 0.0f || avg.z != 0.0f)
+        speedFraction = std::clamp(std::sqrt(avg.x * avg.x + avg.y * avg.y + avg.z * avg.z) / kFullSpeed, 0.0f, 1.0f);
+    ape::Vec3 facing{0.0f, 0.0f, 0.0f, 0.0f};
+    if (player) {
+        const ape::Vec3& f = player->transform.zAxis;
+        const float inv = 1.0f / std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+        facing = {f.x * inv, f.y * inv, f.z * inv, 0.0f};
+    }
+    const float lead = volleyParams.field_44 * speedFraction;
+    aimPoint = {playerPosition.x + facing.x * lead, playerPosition.y + facing.y * lead,
+                playerPosition.z + facing.z * lead, 0.0f};
+
+    // The volley's next shot, on the ground under the aim point.
+    if (volleyShots != 0) {
+        volleyTimer += dt;
+        if (volleyTimer >= volleyParams.field_40) {
+            const float top = aimPoint.y + kVolleyProbeUp;
+            physics::RayHit hit;
+            if (physics::CastRayClosest({aimPoint.x, top, aimPoint.z, 0.0f},
+                                        {aimPoint.x, top - kMKGroundProbeLength, aimPoint.z, 0.0f},
+                                        kMKGroundFilter, hit)) {
+                const float groundY = top - hit.fraction * kMKGroundProbeLength;
+                if (std::fabs(groundY) <= kVolleyMaxGround)
+                    DropStamp(volleyParams, {aimPoint.x, 0.5f, aimPoint.z, 0.0f}, true, false);
+            }
+            volleyTimer = 0.0f;
+            --volleyShots;
+        }
+    }
+
+    // Missiles: a landed one is dropped with its entities.
+    for (uint32_t i = 0; i < landed.Count();) {
+        MegaKnightStampRecord* stamp = landed[i];
+        stamp->Update(dt);
+        if (stamp->state != MegaKnightStampRecord::kLanded) {
+            ++i;
+            continue;
+        }
+        MKReleaseEntity(stamp->entity, true);
+        MKReleaseEntity(stamp->effect, false);
+        delete stamp;
+        landed.RemoveAt(i);
+    }
+
+    // Stamp sets: a played-out one is dropped.
+    for (uint32_t i = 0; i < pending.Count();) {
+        MegaKnightPendingStamp* set = pending[i];
+        if (!set->Update(dt)) {
+            ++i;
+            continue;
+        }
+        delete set;
+        pending.RemoveAt(i);
+    }
+}
+
+// @func 0x0030AFF0 MegaKnightPendingStamp::Update
+bool MegaKnightPendingStamp::Update(float dt)
+{
+    constexpr float kDegToRad = 0.0174533f;
+    if (!set || set->stamps.Count() == 0)
+        return true;
+    countdown -= dt;
+    if (countdown > 0.0f)
+        return false;
+
+    for (;;) {
+        const MegaKnightStamp& stamp = set->stamps[index];
+        const bool scorchThis = stamp.flag && scorch;
+        if (stamp.type == MegaKnightStamp::kOffset) {
+            // An offset (a, b) on the frame's x/z plane.
+            ape::Vec3 point{offsetScale * stamp.a, 0.0f, offsetScale * stamp.b, 0.0f};
+            ape::Matrix34TransformPointInPlace(point, transform);
+            owner->DropStamp(*params, point, false, scorchThis);
+        } else if (stamp.type == MegaKnightStamp::kAngle) {
+            // Distance b along the frame's forward axis turned by a degrees.
+            ape::Vec3 offset{0.0f, 0.0f, offsetScale * stamp.b, 0.0f};
+            ape::Matrix34 turn = ape::world::kWorldIdentity;
+            ape::Matrix34RotationY(stamp.a * kDegToRad, turn);
+            ape::Matrix34RotateVectorInPlace(offset, turn);
+            ape::Matrix34RotateVectorInPlace(offset, transform);
+            const ape::Vec3 point{transform.translation.x + offset.x, transform.translation.y + offset.y,
+                                  transform.translation.z + offset.z, 0.0f};
+            owner->DropStamp(*params, point, false, scorchThis);
+        }
+        // Every stamp (pauses too) is followed by its delay.
+        countdown = delayScale * stamp.delay;
+        if (++index >= set->stamps.Count())
+            return true;
+        if (countdown != 0.0f)
+            return false;
+    }
+}
+
+// @func 0x003081C8 MegaKnightStampRecord::SetState
+void MegaKnightStampRecord::SetState(int32_t newState)
+{
+    state = newState;
+    switch (newState) {
+    case kRising: {
+        const ape::Vec3 to{launchPoint.x + kMKUp.x, launchPoint.y + kMKUp.y, launchPoint.z + kMKUp.z, 0.0f};
+        ReplaceMissile(MKFireProjectile(boss, missileDef, launchPoint, to));
+        break;
+    }
+    case kWaiting:
+        MKReleaseEntity(entity, true);
+        break;
+    case kFalling: {
+        const float h = params.field_34;
+        const ape::Vec3 from{target.x + kMKUp.x * h, target.y + kMKUp.y * h, target.z + kMKUp.z * h, 0.0f};
+        ReplaceMissile(MKFireProjectile(boss, missileDef, from, target));
+        break;
+    }
+    case kLanded:
+        // A missile that leaves a scorch mark puts entity 0x5F9739CF on the
+        // ground below it (one of the boss's spawned entities).
+        if (leaveScorch && entity) {
+            const ape::Vec3& p = entity->transform.translation;
+            physics::RayHit hit;
+            if (physics::CastRayClosest({p.x, kMKGroundProbeUp, p.z, 0.0f},
+                                        {p.x, kMKGroundProbeUp - kMKGroundProbeLength, p.z, 0.0f}, kMKGroundFilter,
+                                        hit) &&
+                boss->spawned.Count() < boss->spawned.Capacity()) {
+                constexpr float kScorchLift = 0.1f;
+                ape::Matrix34 frame = ape::world::kWorldIdentity;
+                frame.translation = {p.x, kMKGroundProbeUp - hit.fraction * kMKGroundProbeLength + kScorchLift, p.z,
+                                     1.0f};
+                if (entity::Entity* scorch = boss->SpawnAt(kMKScorchDef, frame)) {
+                    scorch->AddRef();
+                    boss->spawned.PushBack(scorch);
+                }
+            }
+        }
+        MKReleaseEntity(entity, true);
+        break;
+    default:
+        break;
+    }
+}
+
+void MegaKnightStampRecord::ReplaceMissile(entity::Entity* missile)
+{
+    if (missile == entity)
+        return;
+    MKReleaseEntity(entity, true);
+    if (missile) {
+        missile->AddRef();
+        if (ownerRenderId)
+            missile->SetRenderId(ownerRenderId);
+    }
+    entity = missile;
+}
+
+// @func 0x003087C0 MegaKnightStampRecord::SpawnReticle
+void MegaKnightStampRecord::SpawnReticle(const ape::Vec3& position)
+{
+    if (effect)
+        return;
+    if (!reticleDef)
+        return;
+    entity::EntityPlacement placement(nullptr, nullptr);
+    placement.AdoptDef(reticleDef);
+    placement.transform = ape::world::kWorldIdentity;
+    placement.transform.translation = {position.x, position.y, position.z, 1.0f};
+    effect = entity::SpawnFromDef(reticleDef, placement);
+    if (!effect)
+        return;
+    effect->AddRef();
+    const float scale = g_megaKnightMissileReticleScaleMin.Get();
+    effect->SetScale({scale, scale, scale, 0.0f}, false);
+    if (g_megaKnightMissileReticleRotRandom.Get()) {
+        constexpr float kTwoPi = 6.28319f;
+        ape::Matrix34 frame = effect->transform;
+        ape::Matrix34 turn = ape::world::kWorldIdentity;
+        ape::Matrix34RotationY(MKRandomUnit() * kTwoPi, turn);
+        ape::Matrix34PreMultiply(frame, turn);
+        effect->SetTransform(frame);
+    }
+}
+
+// @func 0x00308C98 MegaKnightStampRecord::Update
+void MegaKnightStampRecord::Update(float dt)
+{
+    timer += dt;
+    switch (state) {
+    case kRising:
+        if (timer >= params.field_38) {
+            timer = 0.0f;
+            SetState(kWaiting);
+        }
+        break;
+    case kWaiting:
+        if (timer >= params.field_3C) {
+            timer = 0.0f;
+            SetState(kFalling);
+        }
+        break;
+    case kFalling:
+        if (!entity) {
+            SetState(kLanded);
+            break;
+        }
+        if (effect) {
+            // NOTE: the turn is per frame, not scaled by dt.
+            const float t = std::clamp(timer / g_megaKnightMissileReticleScaleTime.Get(), 0.0f, 1.0f);
+            ape::Matrix34 frame = effect->transform;
+            ape::Matrix34 turn = ape::world::kWorldIdentity;
+            ape::Matrix34RotationY(g_megaKnightMissileReticleRotSpeed.Get(), turn);
+            ape::Matrix34PreMultiply(frame, turn);
+            effect->SetTransform(frame);
+            const float scale = (1.0f - t) * g_megaKnightMissileReticleScaleMin.Get() +
+                                t * g_megaKnightMissileReticleScaleMax.Get();
+            effect->SetScale({scale, scale, scale, 0.0f}, false);
+        }
+        if (!entity->IsAlive())
+            SetState(kLanded);
+        break;
+    default:
+        break;
+    }
 }
 
 // ===========================================================================
@@ -408,10 +835,138 @@ MegaKnightPlatform::~MegaKnightPlatform()
     scriptA = nullptr;
 }
 
+// @func 0x00309AC8 MegaKnightPlatform::UpdateBeam
+// The beam runs from field_10 towards `position`, field_40 of the way. A ray
+// along it stops at the first thing in the way (skipping collision layers
+// 5, 6 and 16 and up, and two entity definitions); field_30 becomes the
+// beam's end. The player in the way of a full beam is hurt once (field_68);
+// two marked definitions, or entities whose listener asks for it, take a
+// hit. The beam's object is laid along it: `frame` gets the y axis along
+// the beam and the midpoint, `scale` stretches y to its length.
+void MegaKnightPlatform::UpdateBeam(float dt, ape::Matrix34& frame, ape::Vec3& scale)
+{
+    constexpr float kParallel = 1e-5f;
+    constexpr uint32_t kScriptBeamOn = 0x000009DFu;
+    constexpr uint32_t kScriptBeamOff = 0x0001314Fu;
+    constexpr uint32_t kSkipDefs[2] = {0x2BC17B90u, 0x7B8FCB32u};
+    constexpr uint32_t kHitDefs[2] = {0xFA7E7B09u, 0xFA7E7B0Au};
+    constexpr uint32_t kBeamHitReaction = 0x044DC6ABu;
+    constexpr uint32_t kPlayerHitReaction = 0x2DA0A51Du;
+    constexpr float kBeamHitDamage = 100.0f;
+    constexpr float kBeamHitKnockback = 10.0f;
+
+    ape::Vec3 dir{position.x - field_10.x, position.y - field_10.y, position.z - field_10.z, 0.0f};
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    float reach = field_40 * length;
+    dir = {dir.x / length, dir.y / length, dir.z / length, 0.0f};
+    field_30 = {field_10.x + dir.x * reach, field_10.y + dir.y * reach, field_10.z + dir.z * reach, 0.0f};
+
+    // The frame: y along the beam, x across it (from the world z axis, or
+    // the world up axis when the beam runs along z).
+    auto cross = [](const ape::Vec3& a, const ape::Vec3& b) {
+        return ape::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+    };
+    const ape::Vec3 worldZ{0.0f, 0.0f, 1.0f, 0.0f};   // console global 0x01164B70
+    frame.yAxis = dir;
+    const float along = dir.z;
+    if (std::fabs(std::fabs(along) - 1.0f) >= kParallel && std::fabs(along + 1.0f) >= kParallel)
+        frame.xAxis = cross(dir, worldZ);
+    else
+        frame.xAxis = cross(kMKUp, dir);
+    frame.zAxis = cross(frame.xAxis, frame.yAxis);
+    ape::Matrix34NormalizeAxes(frame);
+
+    // What the beam runs into.
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(field_10, field_30, hits, 8);   // nearest first
+    for (int i = 0; i < count; ++i) {
+        const physics::RayHit& hit = hits[i];
+        if (hit.collisionLayer >= 16 || hit.collisionLayer == 5 || hit.collisionLayer == 6)
+            continue;
+        entity::Entity* target = hit.entity;
+        if (target && target->def &&
+            (target->def->nameHash == kSkipDefs[0] || target->def->nameHash == kSkipDefs[1]))
+            continue;
+        reach *= hit.fraction;
+        field_30 = {field_10.x + dir.x * reach, field_10.y + dir.y * reach, field_10.z + dir.z * reach, 0.0f};
+        if (!target)
+            break;
+        if (target->classBits & 1) {
+            // The player: hurt once, by a full beam only.
+            entity::Entity* player = MKPlayerCharacter();
+            if (player && player->IsAlive() && !static_cast<entity::ScriptedEntity*>(player)->IsDead() &&
+                field_40 >= 1.0f && !field_68) {
+                boss->HurtPlayer(boss, field_69 ? kPlayerHitReaction : 0u, field_48, dt, up, field_4C);
+                boss->PhaseEventA();
+                field_68 = true;
+            }
+        } else if (target->HasTypeBit(1)) {
+            const uint32_t name = target->def ? target->def->nameHash : 0;
+            const bool marked = name == kHitDefs[0] || name == kHitDefs[1] || MKListenerTakesBeamHits(target);
+            if (marked) {
+                entity::EntityHitRecord beamHit;
+                beamHit.source = boss;
+                beamHit.reaction = kBeamHitReaction;
+                beamHit.damageBits = 0x80;
+                beamHit.flags = uint16_t(3u << 13);
+                if (boss && (boss->classBits & 1))
+                    beamHit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+                beamHit.vec10 = field_30;
+                beamHit.data.knock.amount = kBeamHitDamage;
+                beamHit.data.knock.knockback = kBeamHitKnockback;
+                static_cast<entity::ScriptedEntity*>(target)->OnHitCategory3(beamHit);
+            }
+        }
+        break;
+    }
+
+    // The beam's scripts: on at full length; growing turns the end on and
+    // the start off; gone, the start is off.
+    if (field_40 == 1.0f) {
+        SetScriptStateOnce(scriptA, kScriptBeamOn);
+    } else if (field_40 > 0.0f) {
+        SetScriptStateOnce(scriptB, kScriptBeamOn);
+        SetScriptStateOnce(scriptA, kScriptBeamOff);
+    } else {
+        SetScriptStateOnce(scriptB, kScriptBeamOff);
+    }
+
+    frame.translation = {field_10.x + dir.x * reach * 0.5f, field_10.y + dir.y * reach * 0.5f,
+                         field_10.z + dir.z * reach * 0.5f, 1.0f};
+    scale = {1.0f, reach / height, 1.0f, 0.0f};
+}
+
+// @func 0x0030A53C MegaKnightPlatform::Update
+// Lays the beam, lets it cut the ropes it crosses, places its object and
+// hands the start (scriptB) and the end (scriptA) to the scripts' matrix
+// variable.
+void MegaKnightPlatform::Update(float dt)
+{
+    constexpr uint32_t kScriptVarFrame = 0x00012B91u;
+    field_30 = position;
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    ape::Vec3 scale{1.0f, 1.0f, 1.0f, 0.0f};
+    UpdateBeam(dt, frame, scale);
+    boss->CheckRopeCut(field_10, field_30);
+    if (object) {
+        object->SetLocalTransform(frame);
+        object->SetScale(scale, false);
+    }
+    auto runScript = [&](ape::ApeAnimScriptInstance* script, const ape::Vec3& at) {
+        if (!script)
+            return;
+        ape::Matrix34 place = ape::world::kWorldIdentity;
+        place.translation = {at.x, at.y, at.z, 1.0f};
+        ape::ApeAnimScriptVar* var = script->FindVar(kScriptVarFrame);
+        if (var && var->GetType() == ape::AnimScriptVarType::Matrix)
+            static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(place);
+        script->Update(dt);
+    };
+    runScript(scriptB, field_10);
+    runScript(scriptA, field_30);
+}
+
 // @func 0x00308F5C MegaKnightPlatform::Reset
-// TODO(0x0030A53C MegaKnightPlatform::Update): moves the platform along the
-// arms and runs the laser hits (vector code).
-void MegaKnightPlatform::Update(float dt) { (void)dt; }
 
 void MegaKnightPlatform::Reset(bool full)
 {
@@ -440,6 +995,236 @@ void MegaKnightPlatform::Reset(bool full)
 
 // ===========================================================================
 // The boss
+
+// @func 0x00768298 MegaKnightTracking::MegaKnightTracking
+MegaKnightTracking::MegaKnightTracking()
+{
+    velocities.begin = velocities.write = velocities.oldest = velocityStorage;
+    velocities.end = velocityStorage + kHistoryCapacity;
+    velocities.capacity = kHistoryCapacity;
+    velocities.count = 0;
+    state220.Init(0, 0.75f);
+    fightActive.Init(0, 0.5f);
+    state238.Init(0, 0.5f);
+    state244.Init(0, 1.0f);
+    state250.Init(0, 0.0f);
+    for (DelayedState& arm : onArm)
+        arm.Init(0, 0.0f);
+    ropesHeld.Init(0, 0.0f);
+}
+
+// @func 0x00768478 MegaKnight::ResetStateBlock
+void MegaKnight::ResetStateBlock()
+{
+    field_298 = false;
+    secondHalf = false;
+    currentAnim = 0;
+    currentCamera = 0;
+    armIntact[0] = armIntact[1] = armIntact[2] = true;
+    resetRequested = false;
+    field_2A8 = 0;
+    hitCount = 0;
+    field_2B0 = false;
+    behavior = nullptr;
+    behaviorAction = 0;
+    skipBlend = false;
+    restartBehavior = false;
+}
+
+namespace {
+
+constexpr uint32_t kMKDefaultCamera = 0x001EFED1u;
+constexpr uint32_t kMKListenKeyA = 0x8C627C0Fu;
+constexpr uint32_t kMKListenKeyB = 0xA07A77E3u;
+constexpr uint32_t kMKListenTweenActors = 0x55B67D7Cu;   // the tween actor definition type (the ropes)
+constexpr uint32_t kMKVarThis = 0x0027469Eu;             // "this"
+constexpr uint32_t kMKScriptStart = 0x04B6FB5Bu;
+// Arm marker spawners per arm: second half, first half (see armSpawners).
+constexpr uint32_t kMKArmSpawners[3][2] = {
+    {0x4AC14321u, 0x4AC14322u},
+    {0x4AC1420Au, 0x4AC1420Bu},
+    {0x4AC143DBu, 0x4AC143DCu},
+};
+constexpr uint32_t kMKRopes[3] = {0x4EB5D4EAu, 0x6499934Eu, 0x4EB5D4E9u};
+constexpr uint32_t kMKArms[3] = {0xCB89BB10u, 0xCB89BB0Fu, 0xCB89BB0Eu};
+constexpr uint32_t kMKArmTarget = 0x6D208C40u;       // descendant of each arm the player aims at
+constexpr uint32_t kMKShoulderA[2] = {0x5F7669AFu, 0x94A063DAu};
+constexpr uint32_t kMKShoulderB[2] = {0x64590F24u, 0x2C126D05u};
+constexpr uint32_t kMKHeart = 0xB40786B3u;
+constexpr uint32_t kMKFloorRings = 0x6EDD2164u;
+constexpr uint32_t kMKScript3AC = 0x2244FD46u;
+constexpr uint32_t kMKScripts3B0[3] = {0xC914BA97u, 0xC7787EE5u, 0x59D8F96Cu};
+
+// A level entity by name, kept only when it has entity type bit `typeBit`.
+entity::Entity* FindEntityOfType(uint32_t name, uint32_t typeBit)
+{
+    entity::Entity* e = entity::FindEntity(name);
+    return e && e->HasTypeBit(typeBit) ? e : nullptr;
+}
+
+// A boss script bound to the boss's object and started in its first state;
+// the boss releases it itself.
+ape::ApeAnimScriptInstance* StartBossScript(MegaKnight* boss, uint32_t scriptName)
+{
+    ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(scriptName, 0, true);
+    if (!script)
+        return nullptr;
+    auto* instance = new ape::ApeAnimScriptInstance(script);
+    instance->SetRemoveWhenFinished(false);
+    ape::ApeAnimScriptVar* self = instance->FindVar(kMKVarThis);
+    if (self && self->GetType() == ape::AnimScriptVarType::Object)
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(MKObjectScriptRef(boss->object));
+    instance->SetStateAndUpdate(kMKScriptStart);
+    return instance;
+}
+
+} // namespace
+
+// @func 0x00305A44 MegaKnight::MegaKnight
+MegaKnight::MegaKnight(const objects::ActorInstanceDesc& desc)
+    : ActorEntity(desc), spawned(0x40), retiredArmObjects(8), markedTargets(3)
+{
+    ResetStateBlock();
+    BindTracking();
+
+    const auto* bossDef = static_cast<const MegaKnightDef*>(def);
+    const MegaKnightCameraDef* defaultCamera = nullptr;
+    for (uint32_t i = 0; i < bossDef->cameras.Count(); ++i) {
+        if (bossDef->cameras[i]->name == kMKDefaultCamera) {
+            defaultCamera = bossDef->cameras[i];
+            break;
+        }
+    }
+    cameraController = new MegaKnightCamera(this, tracking.camera, defaultCamera);
+    stampManager = new MegaKnightStampManager(this);
+
+    phases[kMKPhase_Idle] = new MKPhaseIdle(this);
+    phases[kMKPhase_Laser] = new MKPhaseLaser(this);
+    phases[kMKPhase_LaserQuick] = new MKPhaseLaserQuick(this);
+    phases[kMKPhase_MonitorPlatform] = new MKPhaseMonitorPlatform(this);
+    phases[kMKPhase_ShootPlatform] = new MKPhaseShootPlatform(this);
+    phases[kMKPhase_BlockShot] = new MKPhaseBlockShot(this);
+    phases[kMKPhase_RopeAttached] = new MKPhaseRopeAttached(this);
+    phases[kMKPhase_GroundSmash] = new MKPhaseGroundSmash(this);
+    phases[kMKPhase_ShoulderHit] = new MKPhaseShoulderHit(this);
+    phases[kMKPhase_Struggle] = new MKPhaseStruggle(this);
+    phases[kMKPhase_TargetHit] = new MKPhaseTargetHit(this);
+    phases[kMKPhase_TowerShake] = new MKPhaseTowerShake(this);
+    // NOTE: the console then compares the phase ids pairwise (a debug check
+    // whose result is unused).
+
+    for (int arm = 0; arm < 3; ++arm) {
+        for (int half = 0; half < 2; ++half)
+            armSpawners[half][arm] = g_spawnManager ? g_spawnManager->FindSpawner(kMKArmSpawners[arm][half]) : nullptr;
+    }
+    ClearArmMarkers();
+
+    // The ropes are tween actors (type bit 67).
+    for (int i = 0; i < 3; ++i)
+        ropes[i] = FindEntityOfType(kMKRopes[i], 67);
+
+    armTargets[0] = armTargets[1] = field_328 = nullptr;
+    for (int arm = 0; arm < 3; ++arm)
+        field_314[arm] = entity::FindEntity(kMKArms[arm]);
+    if (field_314[2])
+        field_328 = field_314[2]->FindDescendant(kMKArmTarget);
+    if (field_314[1])
+        armTargets[1] = field_314[1]->FindDescendant(kMKArmTarget);
+    if (field_314[0])
+        armTargets[0] = field_314[0]->FindDescendant(kMKArmTarget);
+
+    // Shoulder targets (scripted entities), shown.
+    for (int i = 0; i < 2; ++i) {
+        pair32C.objects[i] = FindEntityOfType(kMKShoulderA[i], 1);
+        pair32C.shown[i] = true;
+        pair338.objects[i] = FindEntityOfType(kMKShoulderB[i], 1);
+        pair338.shown[i] = true;
+    }
+    heartTarget = entity::FindEntity(kMKHeart);
+    if (heartTarget)
+        heartTarget->SetVisible(false, true, true, true);
+
+    entity::CharacterCompSetPoseHook(GetCharacterComponent(), &MegaKnight::AimPoseHook, this);
+    floorRipple.Init(this, kMKFloorRings);
+    targetArm = FindBone(0x7ECCF86Du);
+    platform = new MegaKnightPlatform(this);
+
+    script3AC = StartBossScript(this, kMKScript3AC);
+    for (int i = 0; i < 3; ++i)
+        scripts3B0[i] = StartBossScript(this, kMKScripts3B0[i]);
+
+    field_3BC = FindBone(0x0B8C956Du);
+    field_3C0 = FindBone(0x0B8C9573u);
+    field_3C4 = FindBone(0x8C7522BEu);
+    field_3CC = FindBone(0x8C7522C4u);
+    field_3C8 = -1;
+    tooCloseLinePlayed = false;
+    fightLinePlayed = false;
+    offPlatformTimer = float(g_megaKnightTimeOffPlatformVODelay);
+
+    RegisterListener(this, kMKListenKeyA, true);
+    RegisterListener(this, kMKListenKeyB, true);
+    RegisterListener(this, kMKListenTweenActors, true);
+}
+
+// @func 0x003072A8 MegaKnightDef::Spawn
+entity::Entity* MegaKnightDef::Spawn(entity::EntityPlacement* placement)
+{
+    objects::ActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x40000u;   // type bit 18
+    placement->FillInstanceDesc(desc);
+    auto* boss = new MegaKnight(desc);
+    boss->OnSpawn();
+    return boss;
+}
+
+// @func 0x003120F8 MegaKnight::AimPoseHook
+void MegaKnight::AimPoseHook(void* boss)
+{
+    static_cast<MegaKnight*>(boss)->UpdateAimIK();
+}
+
+// @func 0x00311A60 MegaKnight::UpdateAimIK
+// Turns the aim bone (targetArm) towards the smoothed look-at point: a yaw
+// about the world up axis and a pitch about the world x axis, each clamped
+// to +-0.75 rad, scaled by the IK weight (glow.value) and handed to the
+// animation controller as pose overrides in the bone's own space.
+void MegaKnight::UpdateAimIK()
+{
+    constexpr float kMaxTurn = 0.75f;
+    ape::world::ApeSkeletonBone* bone = GetBone(targetArm);
+    if (!bone)
+        return;
+    const ape::Matrix34& boneFrame = *bone->model;
+    ape::Vec3 toTarget{lookAt.current.x - boneFrame.translation.x, lookAt.current.y - boneFrame.translation.y,
+                       lookAt.current.z - boneFrame.translation.z, 0.0f};
+    if (toTarget.x == 0.0f && toTarget.y == 0.0f && toTarget.z == 0.0f)
+        return;
+
+    // NOTE: the console compares sines here: sin(IKHeightMod) against the
+    // sine of the target direction's y (itself the sine of the elevation).
+    const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.y * toTarget.y + toTarget.z * toTarget.z);
+    const float pitch = std::clamp(ape::FastSin(g_megaKnightIKHeightMod.Get()) - ape::FastSin(toTarget.y / length),
+                                   -kMaxTurn, kMaxTurn);
+
+    // Yaw: the flattened direction against the boss's forward axis.
+    toTarget.y = 0.0f;
+    const float flat = 1.0f / std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+    toTarget.x *= flat;
+    toTarget.z *= flat;
+    const float yaw = std::clamp(levels::ai::SignedAngle(toTarget, transform.zAxis), -kMaxTurn, kMaxTurn);
+
+    auto addTurn = [&](ape::Vec3 axis, float angle) {
+        ape::Matrix34InvRotateVectorInPlace(axis, *GetBone(targetArm)->model);
+        const float inv = 1.0f / std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+        const float half = angle * glow.value * 0.5f;
+        const float s = ape::FastSin(half);
+        const ape::Vec4 rotation{axis.x * inv * s, axis.y * inv * s, axis.z * inv * s, ape::FastCos(half)};
+        entity::AnimControllerAddBonePose(animController, targetArm, {0.0f, 0.0f, 0.0f, 0.0f}, rotation);
+    };
+    addTurn({0.0f, 1.0f, 0.0f, 0.0f}, yaw);     // console global 0x01164B60
+    addTurn({1.0f, 0.0f, 0.0f, 0.0f}, pitch);   // console global 0x01164B50
+}
 
 // @func 0x0030CB10 MegaKnight::~MegaKnight
 // @func 0x0030CC8C MegaKnight::~MegaKnight (deleting)
@@ -532,6 +1317,23 @@ void MegaKnight::PhaseEventA()
     if (MegaKnightPhase* current = CurrentPhase())
         current->OnEventA();
     sly::StartObjectScript(0xEB4F48A0u, nullptr, 0, true);
+}
+
+// @func 0x0030912C MegaKnight::CheckRopeCut
+void MegaKnight::CheckRopeCut(const ape::Vec3& from, const ape::Vec3& to)
+{
+    constexpr uint32_t kRopeCutScript = 0xF7919930u;
+    for (entity::Entity* rope : ropes) {
+        if (!rope)
+            continue;
+        auto* tween = static_cast<entity::TweenActor*>(rope);
+        if (!tween->CutRopeIfHit(float(g_tgtRangeCutRopeColSizeSqr), from, to))
+            continue;
+        sly::StartObjectScript(kRopeCutScript, nullptr, 0, true);
+        if (MegaKnightPhase* current = CurrentPhase())
+            current->OnEventB();
+        MKSetInteractionState(rope, 4);
+    }
 }
 
 // @func 0x0030C3F0 MegaKnight::AddMarkedTarget
@@ -710,8 +1512,104 @@ bool MegaKnight::Update(float dt)
     return true;
 }
 
-// TODO(0x0030EEE0 MegaKnight::UpdateTracking)
-void MegaKnight::UpdateTracking(float dt) { (void)dt; }
+// @func 0x0030EEE0 MegaKnight::UpdateTracking
+// Follows the player: its position (anchor), the ground under it
+// (field_1C0), whether it stands on the arena floor (state220: ground close
+// below and lower than StateValues.GroundHeightLimit) or up high
+// (fightActive), whether it is near each rope's bucket (onArm, within
+// ArrowBucketRadius), whether one of the ropes is in state 9 (ropesHeld),
+// and whether the tracking bone sees the ground point (state244, field_1D0
+// the point the view reaches).
+void MegaKnight::UpdateTracking(float dt)
+{
+    constexpr float kProbeUp = 2.0f;
+    constexpr float kProbeLength = 22.0f;
+    constexpr uint32_t kGroundFilter = 0xD;
+    constexpr float kOnGround = 0.25f;     // hit fraction: ground close below
+    constexpr float kInAir = 0.85f;        // hit fraction: far above the ground
+    constexpr float kBucketHalfHeight = 1.5f;
+    constexpr float kSeen = 0.95f;
+    constexpr int kRopeHeldState = 9;
+
+    entity::Entity* player = MKPlayerCharacter();
+    MegaKnightTracking& t = tracking;
+    if (!player) {
+        t.anchor = {0.0f, 0.0f, 0.0f, 0.0f};
+        t.field_1C0 = t.anchor;
+        return;
+    }
+    const ape::Vec3& p = player->transform.translation;
+    t.anchor = {p.x, p.y, p.z, 0.0f};
+    t.field_1C0 = t.anchor;
+
+    // The ground under the player.
+    const float top = p.y + kProbeUp;
+    physics::RayHit ground;
+    float fraction = 1.0f;
+    if (physics::CastRayClosest({p.x, top, p.z, 0.0f}, {p.x, top - kProbeLength, p.z, 0.0f}, kGroundFilter, ground)) {
+        fraction = ground.fraction;
+        t.field_1C0 = {p.x, top - fraction * kProbeLength, p.z, 0.0f};
+    }
+    const float limit = g_megaKnightStateValuesGroundHeightLimit.Get();
+    t.state220.Request(fraction <= kOnGround && t.anchor.y < limit, dt);
+    if (fraction <= kOnGround && t.anchor.y >= limit) {
+        // Up high: at once when it was not already.
+        if (t.fightActive.Get())
+            t.fightActive.Request(1, dt);
+        else
+            t.fightActive.Force(1);
+    } else if (fraction < kInAir) {
+        t.fightActive.Request(0, dt);
+    }
+
+    // Near the ropes' buckets (only while up high). NOTE: ropes 1 and 2 feed
+    // onArm[2] and onArm[1].
+    DelayedState* const bucketState[3] = {&t.onArm[0], &t.onArm[2], &t.onArm[1]};
+    const float radius = g_megaKnightArrowBucketRadius.Get();
+    for (int i = 0; i < 3; ++i) {
+        entity::Entity* rope = ropes[i];
+        bool near = false;
+        if (rope && t.fightActive.Get()) {
+            const ape::Vec3& r = rope->transform.translation;
+            const float y = std::clamp(t.anchor.y, r.y - kBucketHalfHeight, r.y + kBucketHalfHeight);
+            const float dx = t.anchor.x - r.x, dy = y - r.y, dz = t.anchor.z - r.z;
+            near = dx * dx + dy * dy + dz * dz <= radius * radius;
+        }
+        bucketState[i]->Request(near, dt);
+    }
+
+    // A rope in use.
+    t.ropesHeld.Request(0, 0.0f);
+    for (entity::Entity* rope : ropes) {
+        if (rope && rope->GetState(0) == kRopeHeldState) {
+            t.ropesHeld.Request(1, 0.0f);
+            break;
+        }
+    }
+
+    // Line of sight from the ground point to the tracking bone.
+    ape::Matrix34 bone = ape::world::kWorldIdentity;
+    BoneWorldTransform(t.bone, bone);
+    t.field_1D0 = t.field_1C0;
+    const ape::Vec3& eye = bone.translation;
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(t.field_1C0, eye, hits, 8);
+    bool seen = true;
+    if (count > 0 && hits[0].fraction < kSeen) {
+        // NOTE: the console measures the hit fraction from the ground point
+        // but lays it off from the bone.
+        ape::Vec3 dir{t.field_1C0.x - eye.x, t.field_1C0.y - eye.y, t.field_1C0.z - eye.z, 0.0f};
+        float reach = 0.0f;
+        if (dir.x != 0.0f || dir.y != 0.0f || dir.z != 0.0f) {
+            const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            dir = {dir.x / len, dir.y / len, dir.z / len, 0.0f};
+            reach = len * hits[0].fraction;
+        }
+        t.field_1D0 = {eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach, 0.0f};
+        seen = false;
+    }
+    t.state244.Request(seen, dt);
+}
 
 // @func 0x003117E0 MegaKnight::OnArmDestroyed
 void MegaKnight::OnArmDestroyed(uint32_t arm)
@@ -915,19 +1813,221 @@ void MegaKnight::SelectBehavior()
     behaviorAction = 0;
 }
 
-// TODO(0x00309440 MegaKnight::HurtPlayer): damage, knock-back and hit
-// reaction of the player (vector code).
+// @func 0x00309440 MegaKnight::HurtPlayer
+// Hits the player with a knockback hit from the boss (reaction `flags`,
+// `damage` along `direction`); a player still standing afterwards is then
+// thrown: its states reset, its body stopped and launched along `direction`
+// (up when zero) with `impulse`. NOTE: `source` is not used, the boss is
+// the hit's source; `dt` goes to the body's velocity change.
 void MegaKnight::HurtPlayer(entity::Entity* source, uint32_t flags, float damage, float dt,
                             const ape::Vec3& direction, float impulse)
 {
-    (void)source; (void)flags; (void)damage; (void)dt; (void)direction; (void)impulse;
+    (void)source;
+    if (damage == 0.0f)
+        return;
+    entity::Entity* player = MKPlayerCharacter();
+    if (!player || !player->IsAlive() || static_cast<entity::ScriptedEntity*>(player)->IsDead())
+        return;
+
+    entity::EntityHitRecord hit;
+    hit.source = this;
+    hit.reaction = flags;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (classBits & 1)
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = direction;
+    hit.data.knock.amount = damage;
+    hit.data.knock.knockback = impulse;
+    static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+
+    if (!player->IsAlive() || static_cast<entity::ScriptedEntity*>(player)->IsDead())
+        return;
+    entity::EntityComponent* body = player->GetComponent00();
+    if (!body || !(impulse > 0.0f))
+        return;
+    ape::Vec3 push = direction;
+    if (push.x == 0.0f && push.y == 0.0f && push.z == 0.0f)
+        push = kMKUp;
+
+    player->SetState(0, 0);
+    player->SetState(1, 2);
+    // Cancel the body's motion, then launch it.
+    const ape::Vec3 velocity = levels::ai::BodyVelocity(body);
+    static_cast<components::PhysicsComponent*>(body)->StopMotion();
+    levels::ai::BodySetVelocity(body, {-velocity.x, -velocity.y, -velocity.z, 0.0f}, dt);
+    entity::PhysicsCompSetTarget(body, {push.x * impulse, push.y * impulse, push.z * impulse, 0.0f});
+    levels::ai::BodySetRequestFlags(body, 0x40000000u);   // a launch is pending
+    player->SetState(0, 1);
+    player->SetState(1, 1);
+    levels::ai::CharacterMarkAIJump(player);
 }
 
-// TODO(0x0030E1E0 MegaKnight::ChooseNextPhase): runs the behaviour lists
-// (camera, stamp and move actions) and returns the phase they ask for.
+// @func 0x0030E1E0 MegaKnight::ChooseNextPhase
+// The player up high gets the monitor-platform phase, and in the second
+// half a shown rope the rope phase. Otherwise the running behaviour's
+// actions are played from behaviorAction on (wrapping) until one asks for a
+// phase: cameras switch at once, stamp moves queue a stamp set around the
+// player, moves start a volley, and pauses, counts, lasers and ground smashes
+// set up their phase. After ten actions without a phase the boss idles one
+// second. With a restart pending the list first skips to its next camera
+// action.
 uint32_t MegaKnight::ChooseNextPhase()
 {
-    return kMKPhase_Idle;
+    constexpr int kMaxActions = 10;
+    constexpr uint32_t kVolleyScript = 0xE9A7A1FBu;
+    constexpr float kDegToRad = 0.0174533f;
+
+    if (tracking.fightActive.Get())
+        return kMKPhase_MonitorPlatform;
+
+    int32_t next = -1;
+    // NOTE: only the first rope there is is looked at.
+    for (entity::Entity* rope : ropes) {
+        if (!rope)
+            continue;
+        if (static_cast<entity::TweenActor*>(rope)->RopeShown() && secondHalf)
+            next = kMKPhase_RopeAttached;
+        break;
+    }
+
+    auto* running = static_cast<MegaKnightBehavior*>(behavior);
+    if (running && running->actions.Count() != 0 && next == -1 && !g_megaKnightStateLocked.Get()) {
+        const uint32_t count = running->actions.Count();
+        uint32_t index = uint32_t(behaviorAction);
+        if (restartBehavior) {
+            while (index != 0 && running->actions[index]->Kind() != 7) {
+                if (++index >= count) {
+                    index = 0;
+                    break;
+                }
+            }
+            restartBehavior = false;
+        }
+
+        auto* idle = static_cast<MKPhaseIdle*>(phases[kMKPhase_Idle]);
+        bool chosen = false;
+        for (int iteration = 0; !chosen;) {
+            MegaKnightAction* action = running->actions[index];
+            switch (action->Kind()) {
+            case 7: {   // camera
+                auto* camera = static_cast<MegaKnightCameraAction*>(action);
+                SetCamera(camera->easeIn, camera->name, true);
+                break;
+            }
+            case 5:     // count: wait for the stamps
+            case 6: {   // pause
+                if (action->Kind() == 5 && stampManager) {
+                    const uint32_t stamps = uint32_t(static_cast<MegaKnightCountAction*>(action)->count);
+                    if (stampManager->volleyShots != 0 || stampManager->landed.Count() > stamps ||
+                        stampManager->pending.Count() != 0) {
+                        idle->waitForStamps = true;
+                        idle->stampCount = stamps;
+                    }
+                }
+                // NOTE: both read the action's word at +0x04 as the idle time
+                // (the count action's count, always 0, as a float).
+                if (action->Kind() == 6) {
+                    idle->duration = static_cast<MegaKnightPauseAction*>(action)->time;
+                } else {
+                    const int32_t bits = static_cast<MegaKnightCountAction*>(action)->count;
+                    std::memcpy(&idle->duration, &bits, sizeof bits);
+                }
+                next = kMKPhase_Idle;
+                chosen = true;
+                break;
+            }
+            case 3: {   // a stamp set around the player
+                if (!stampManager)
+                    break;
+                auto* move = static_cast<MegaKnightStampMoveAction*>(action);
+                const auto* knightDef = static_cast<const MegaKnightDef*>(def);
+                const MegaKnightStampSet* set = nullptr;
+                for (MegaKnightStampSet* candidate : knightDef->stampSets)
+                    if (candidate && candidate->nameHash == move->target) {
+                        set = candidate;
+                        break;
+                    }
+                if (!set)
+                    break;
+                entity::Entity* player = MKPlayerCharacter();
+                ape::Matrix34 frame = player ? player->transform : ape::world::kWorldIdentity;
+                if (move->stamp.type == MegaKnightStamp::kOffset) {
+                    ape::Vec3 offset{move->field_08 * move->stamp.a, 0.0f, move->field_08 * move->stamp.b, 0.0f};
+                    ape::Matrix34TransformPointInPlace(offset, frame);
+                    frame.translation = {offset.x, offset.y, offset.z, frame.translation.pad};
+                } else if (move->stamp.type == MegaKnightStamp::kAngle) {
+                    ape::Matrix34 turn = ape::world::kWorldIdentity;
+                    ape::Matrix34RotationY(move->stamp.a * kDegToRad, turn);
+                    ape::Matrix34 turned = frame;
+                    ape::Matrix34MulRotation(turned, turn, frame);
+                    ape::Vec3 offset{0.0f, 0.0f, move->field_08 * move->stamp.b, 0.0f};
+                    ape::Matrix34RotateVectorInPlace(offset, turned);
+                    turned.translation = {frame.translation.x + offset.x, frame.translation.y + offset.y,
+                                          frame.translation.z + offset.z, frame.translation.pad};
+                    frame = turned;
+                }
+                stampManager->QueueStamp(set, move->field_08, move->field_0C, &move->params, frame, move->field_64);
+                break;
+            }
+            case 2: {   // a volley at the player
+                if (!stampManager)
+                    break;
+                if (stampManager->volleyShots != 0 || stampManager->landed.Count() != 0 ||
+                    stampManager->pending.Count() != 0) {
+                    // Busy: idle until the missiles are down, then this action again.
+                    idle->waitForStamps = true;
+                    idle->stampCount = 0;
+                    next = kMKPhase_Idle;
+                    chosen = true;
+                    index = index == 0 ? count - 1 : index - 1;
+                    break;
+                }
+                auto* move = static_cast<MegaKnightMoveAction*>(action);
+                if (move->field_04 == 0)
+                    break;
+                stampManager->volleyShots = int32_t(move->field_04);
+                stampManager->field_60 = int32_t(move->field_04);
+                stampManager->field_70 = move->positionA;
+                stampManager->field_80 = move->positionB;
+                stampManager->volleyParams = move->params;
+                StartObjectScript(kVolleyScript, nullptr, 0, true);
+                break;
+            }
+            case 1:     // laser
+                static_cast<MKPhaseLaser*>(phases[kMKPhase_Laser])->duration =
+                    static_cast<MegaKnightLaserAction*>(action)->time;
+                next = kMKPhase_Laser;
+                chosen = true;
+                break;
+            case 0:     // ground smash, while an outer arm stands
+                if (armIntact[0] || armIntact[2]) {
+                    auto* smash = static_cast<MKPhaseGroundSmash*>(phases[kMKPhase_GroundSmash]);
+                    const char* sequence = static_cast<MegaKnightGroundSmashAction*>(action)->sequence;
+                    smash->pattern.Clear();
+                    for (const char* c = sequence; *c; ++c)
+                        smash->pattern.PushBack(*c);
+                    std::strcpy(smash->patternText, sequence);
+                    smash->patternIndex = 0;
+                    smash->field_59 = false;
+                    next = kMKPhase_GroundSmash;
+                    chosen = true;
+                }
+                break;
+            default:
+                break;
+            }
+            if (++index >= count)
+                index = 0;
+            if (!chosen && ++iteration >= kMaxActions) {
+                idle->duration = 1.0f;
+                next = kMKPhase_Idle;
+                chosen = true;
+            }
+        }
+        behaviorAction = int32_t(index);
+    }
+    return next == -1 ? uint32_t(kMKPhase_Idle) : uint32_t(next);
 }
 
 // @func 0x00307CC8 MegaKnight::SpawnAt

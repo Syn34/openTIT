@@ -5,7 +5,11 @@
 #include "ape/world/ApeSceneSetup.h"
 
 #include "agl/AglPrimitives.h"
+#include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
+#include "agl/AglSceneDraw.h"
+#include "agl/AglShadowMap.h"
+#include "agl/AglTexture.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
 #include "ape/core/ApeSystem.h"
@@ -130,13 +134,85 @@ void InitWorldShadowMaterial()
     s_shadowVolumeBox = agl::CreateBoxMesh(base, true);
 }
 
-// TODO(0x005868D0 InitWorldShadowMaps) shadow map render target and
-// cascades (installed as the render hook when none is set).
+// Shadow map state the world's shadow casters use (0x0118E080).
+struct WorldShadowState {
+    agl::AglRenderTarget* target = nullptr;      // +0x04 the shared depth target
+    agl::AglShadowSettings* settings = nullptr;  // +0x08
+    uint16_t cascadeCount = 0;                   // +0x0C
+    bool field_20 = false;                       // +0x20
+};
+WorldShadowState s_shadowState;
+// Configured limit read with the shadow maps (0x00F88940; engine
+// configuration +0x1F8, 256 by default). NOTE: purpose not identified.
+uint32_t s_shadowConfigLimit = 0x100;
+
+// Two shadow cascades share one 1024x2048 depth target: the near quarter
+// of the shadow range in the top half, the rest in the bottom half. The
+// settings object that owns them becomes the renderer's hook (the level's
+// sun light) unless a hook is installed already.
+// @func 0x005868D0 InitWorldShadowMaps
 void InitWorldShadowMaps()
 {
+    s_shadowConfigLimit = g_engineConfig.field_1F8 ? g_engineConfig.field_1F8 : 0x100;
+
+    agl::AglShadowSettings* settings = dynamic_cast<agl::AglShadowSettings*>(agl::GetRenderHook());
+    if (!settings) {
+        constexpr uint16_t kCascadeSize = 0x400;
+        agl::AglTexture* depth = agl::TextureCreateDepthTarget(kCascadeSize, 2 * kCascadeSize, 4);
+        agl::AglRenderTarget* target = agl::AglRenderTarget::CreateForTexture(depth);
+        target->field_100 = 0;
+        target->flags |= 0x10;   // NOTE: render target flag 0x10, meaning unknown
+        target->drawScene = &agl::DrawScene;
+
+        struct CascadeSetup {
+            float splitStart, splitEnd;
+            uint16_t y;
+        };
+        const CascadeSetup kSetups[2] = {
+            { 0.0f, 0.25f, 0 },
+            { 0.25f, 1.0f, kCascadeSize },
+        };
+        agl::AglShadowMap* cascades[2] = {};
+        for (int i = 0; i < 2; ++i) {
+            agl::AglShadowMap* cascade = new agl::AglShadowMap;
+            cascade->splitStart = kSetups[i].splitStart;
+            cascade->splitEnd = kSetups[i].splitEnd;
+            cascade->viewport[0] = 0;
+            cascade->viewport[1] = kSetups[i].y;
+            cascade->viewport[2] = kCascadeSize;
+            cascade->viewport[3] = kCascadeSize;
+            cascade->depthMin = -50.0f;
+            cascade->depthMax = 150.0f;
+            cascade->field_600 = 1.0f;
+            cascades[i] = cascade;
+        }
+
+        auto* sun = new agl::AglSunShadowSettings;
+        sun->SetRange(50.0f);
+        sun->renderTarget = target;
+        sun->field_58 = 5.0f;
+        sun->SetCascades(cascades, 2);
+        agl::SetRenderHook(sun);
+        settings = sun;
+    }
+
+    s_shadowState.target = settings ? settings->renderTarget : nullptr;
+    s_shadowState.settings = settings;
+    s_shadowState.cascadeCount = settings ? settings->cascadeCount : 0;
+    s_shadowState.field_20 = false;
 }
 
 } // namespace
+
+bool WorldDebugDrawReady()
+{
+    return s_worldDebug.initialised;
+}
+
+uint16_t WorldDebugShapeCount(int index)
+{
+    return index >= 0 && index < 3 ? s_worldDebug.counts[index] : 0;
+}
 
 // @func 0x00588478 InitGeomDefs
 void InitGeomDefs()

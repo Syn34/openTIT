@@ -247,6 +247,22 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
     return BoxBox(pa, pb, normal, depth);
 }
 
+ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, const ape::Vec3& point)
+{
+    Placed p = Place(shape, frame);
+    if (p.kind == ShapeKind::Box) {
+        ape::Vec3 local = InverseTransformPoint(p.frame, point);
+        ape::Vec3 clamped = V(std::clamp(local.x, -p.half.x, p.half.x), std::clamp(local.y, -p.half.y, p.half.y),
+                              std::clamp(local.z, -p.half.z, p.half.z));
+        return TransformPoint(p.frame, clamped);
+    }
+    ape::Vec3 d = VSub(point, p.frame.translation);
+    float dist = std::sqrt(Dot(d, d));
+    if (dist <= p.radius)
+        return V(point.x, point.y, point.z);
+    return VAdd(p.frame.translation, Scale(d, p.radius / dist));
+}
+
 bool ShapeOverlapsAabb(const Shape& shape, const ape::Matrix34& frame, const ape::Aabb& box)
 {
     Shape boxShape = Shape::MakeBox(Scale(VSub(box.max, box.min), 0.5f));

@@ -46,8 +46,8 @@ void GadgetSetMeterVariant(entity::EntityComponent* gadget, bool on);
 bool AiDebugMeterSwitch();
 // State of a character's state machine layer (entity virtual slot 8).
 int CharacterState(const entity::Entity* character, uint32_t layer);
-// The camera mode of type 1 follows `target` (0x001088E4; the mode class is
-// not ported).
+// The camera mode of type 1 follows `target` (camera::FollowCameraMode::
+// SetTarget, 0x001088E4; no such mode is ever made in the shipped game).
 void CameraMode1SetTarget(void* mode, entity::Entity* target);
 // A character is thrown (0x0012B908) or dropped (0x0012BB9C) towards a
 // point.
@@ -69,8 +69,9 @@ float VehicleDefCameraFov(const void* def);
 void DefaultSpawnTransform(int slot, ape::Matrix34* out);
 // Shows or hides the AI entities (0x0048A068).
 void SetAiEntitiesVisible(bool visible);
-// HUD per-frame steps around the world update (0x00365F28 before the
-// first callback list runs, 0x00366710 after the entities). Not ported.
+// HUD per-frame steps around the world update (hud::BeginFrame 0x00365F28
+// before the first callback list runs, hud::EndFrame 0x00366710 after the
+// entities).
 void HudFrameBegin(float dt);
 // 0x00599024: stores `mask` in three engine bytes (0x01194550, 0x01194570,
 // 0x010DDA70) read by the world's emitter and light updates and the
@@ -78,15 +79,25 @@ void HudFrameBegin(float dt);
 void SetEngineUpdateMasks(uint8_t mask);
 void HudFrameEnd(float dt);
 
-// Loading screen GUI (objects 0x00F558E8..0x00F558F0): 0x000AC39C hides it
-// and plays its closing state, 0x000AC698 shows it over a fresh render
-// target ("RenderTarget_LoadingScreenGUI"), 0x000AC83C names the resource of
-// that target the main loop releases once the frame is done with it.
+// Loading screen GUI (objects 0x00F558E8..0x00F558F0, sly/LoadingScreen.cpp):
+// LoadingScreenGuiHide (0x000AC39C) hides it and clears its labels;
+// 0x000AC698 shows it over a fresh render target
+// ("RenderTarget_LoadingScreenGUI"), 0x000AC83C names the resource of that
+// target the main loop releases once the frame is done with it (both not
+// ported: they need the display texture of the agl layer).
 void LoadingScreenGuiHide();
 void LoadingScreenGuiShow();
 void* LoadingScreenGuiResource();
 // The loading screen thread exists (its id, 0x00F9CDE8, is not zero).
 bool LoadingScreenThreadRunning();
+// The application's system poll (0x0045C6AC): false when it must stop.
+bool AppPollSystemState();
+// Callback run while the main thread blocks on a load (the loading screen
+// sets its pump while it runs; null clears it). NOTE: the console keeps it
+// in an engine wait record (0x011DE094 +0x14); nothing in the port calls
+// RunLoadingScreenPump yet.
+void SetLoadingScreenPump(void (*pump)());
+void RunLoadingScreenPump();
 // The physics memory system collects its free blocks (Havok
 // hkMemorySystem::getInstance() 0x007D3B80, virtual slot 16).
 void PhysicsMemoryGarbageCollect();

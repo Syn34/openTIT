@@ -23,6 +23,7 @@ using entity::GameCamera;
 
 // Value of virtual slot 2 (GetType).
 enum CameraModeType : int32_t {
+    kCamMode_Follow       = 1,   // NOTE: class stripped from the shipped game (see FollowCameraMode)
     kCamMode_Spline       = 2,
     kCamMode_Fixed        = 3,
     kCamMode_Binocucom    = 6,

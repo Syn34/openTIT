@@ -1371,32 +1371,49 @@ AglAnimationClock& GetAnimationClock()
 // both, 2 and 5 extra parameters returned in 'params' (x, y). Each
 // transform is a 2D matrix stored as three rows: u axis, v axis and the
 // scroll offset, wrapped into (-1, 1).
+// One scrolling texture coordinate transform: the rotation by 'angle',
+// scaled by 'scale', with the offset (du, dv) moved through the rotation
+// and wrapped into (-1, 1) in the third row (inlined in each helper that
+// builds them on the console).
+static void BuildScrollTransform(ape::Matrix34& m, float du, float dv, float angle, const ape::Vec3& scale)
+{
+    static const ape::Vec3 kZAxis = { 0.0f, 0.0f, 1.0f, 0.0f };   // 0x01164B70
+    ape::MatrixAxisAngle(angle, m, kZAxis);
+    const float u = m.xAxis.x * du + m.yAxis.x * dv + m.translation.x;
+    const float v = m.xAxis.y * du + m.yAxis.y * dv + m.translation.y;
+    const float w = m.xAxis.z * du + m.yAxis.z * dv + m.translation.z;
+    ape::Matrix34ScaleAxes(m, scale);
+    m.zAxis.x = u - std::trunc(u);
+    m.zAxis.y = v - std::trunc(v);
+    m.zAxis.z = w;
+}
+
 void BuildWarpMatrices(const AglMaterial* material, ape::Matrix34& a, ape::Matrix34& b, float params[4])
 {
     const float* c = material->constants;
     auto constant = [c](int index) { return c ? c[index] : 0.0f; };
     const float time = GetAnimationClock().time;
     const ape::Vec3 scale = { constant(6), constant(7), 0.0f, 0.0f };
-    static const ape::Vec3 kZAxis = { 0.0f, 0.0f, 1.0f, 0.0f };   // 0x01164B70
-
-    auto build = [&](ape::Matrix34& m, float speedU, float speedV, float angle) {
-        const float du = time * speedU;
-        const float dv = time * speedV;
-        ape::MatrixAxisAngle(angle, m, kZAxis);
-        const float u = m.xAxis.x * du + m.yAxis.x * dv + m.translation.x;
-        const float v = m.xAxis.y * du + m.yAxis.y * dv + m.translation.y;
-        const float w = m.xAxis.z * du + m.yAxis.z * dv + m.translation.z;
-        ape::Matrix34ScaleAxes(m, scale);
-        m.zAxis.x = u - std::trunc(u);
-        m.zAxis.y = v - std::trunc(v);
-        m.zAxis.z = w;
-    };
-    build(a, constant(0), constant(1), constant(8));
-    build(b, constant(3), constant(4), constant(9));
+    BuildScrollTransform(a, time * constant(0), time * constant(1), constant(8), scale);
+    BuildScrollTransform(b, time * constant(3), time * constant(4), constant(9), scale);
     params[0] = constant(2);
     params[1] = constant(5);
     params[2] = 0.0f;
     params[3] = 0.0f;
+}
+
+// @func 0x005C6EB8 BuildHeightFogLayers
+// The scrolling transforms of the second and third height fog layers:
+// material constants 0/1 and 6/7 are their scroll speeds, 2 and 8 their
+// rotation angles, 12/13 the u/v scale shared by both.
+static void BuildHeightFogLayers(const AglMaterial* material, ape::Matrix34& a, ape::Matrix34& b)
+{
+    const float* c = material->constants;
+    auto constant = [c](int index) { return c ? c[index] : 0.0f; };
+    const float time = GetAnimationClock().time;
+    const ape::Vec3 scale = { constant(12), constant(13), 0.0f, 0.0f };
+    BuildScrollTransform(a, time * constant(0), time * constant(1), constant(2), scale);
+    BuildScrollTransform(b, time * constant(6), time * constant(7), constant(8), scale);
 }
 
 namespace {
@@ -2052,8 +2069,8 @@ public:
 };
 
 class SlyCharacterCollectibleTechnique : public AglTechnique {
-    // TODO(0x005C2880 SlyCharacterCollectibleTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABD5C SlyCharacterCollectibleTechnique::~SlyCharacterCollectibleTechnique
@@ -2095,8 +2112,8 @@ public:
 };
 
 class SlyHeightFogTechnique : public AglTechnique {
-    // TODO(0x005C7210 SlyHeightFogTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     // @func 0x007ABD9C SlyHeightFogTechnique::~SlyHeightFogTechnique
     // @func 0x007AF2F8 SlyHeightFogTechnique::~SlyHeightFogTechnique (deleting)
@@ -2106,8 +2123,8 @@ public:
 };
 
 class SlyMirrorTechnique : public AglTechnique {
-    // TODO(0x005C8338 SlyMirrorTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     // @func 0x007ABDAC SlyMirrorTechnique::~SlyMirrorTechnique
     // @func 0x007AF3B4 SlyMirrorTechnique::~SlyMirrorTechnique (deleting)
     ~SlyMirrorTechnique() override = default;
@@ -2183,8 +2200,8 @@ public:
 };
 
 class SlyTerrainSnowTechnique : public AglTechnique {
-    // TODO(0x005CE6A0 SlyTerrainSnowTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     // @func 0x007ABE1C SlyTerrainSnowTechnique::~SlyTerrainSnowTechnique
     // @func 0x007AFD0C SlyTerrainSnowTechnique::~SlyTerrainSnowTechnique (deleting)
@@ -2194,8 +2211,8 @@ public:
 };
 
 class SlyTerrainSnowDecalTechnique : public AglTechnique {
-    // TODO(0x005CFDC0 SlyTerrainSnowDecalTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     // @func 0x007ABE2C SlyTerrainSnowDecalTechnique::~SlyTerrainSnowDecalTechnique
     // @func 0x007AFDC8 SlyTerrainSnowDecalTechnique::~SlyTerrainSnowDecalTechnique (deleting)
@@ -2225,8 +2242,8 @@ public:
 };
 
 class SlyWater2Technique : public AglTechnique {
-    // TODO(0x005D3750 SlyWater2Technique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABE5C SlyWater2Technique::~SlyWater2Technique
@@ -2235,8 +2252,8 @@ public:
 };
 
 class SlyWater3Technique : public AglTechnique {
-    // TODO(0x005D5220 SlyWater3Technique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABE6C SlyWater3Technique::~SlyWater3Technique
@@ -2297,6 +2314,15 @@ static float MaterialConstant(const AglMaterial* material, int index)
     if (!material->constants || index >= int(material->constantCapacity))
         return 0.0f;
     return material->constants[index];
+}
+
+// A material constant slot that holds an integer.
+static uint32_t MaterialConstantBits(const AglMaterial* material, int index)
+{
+    const float value = MaterialConstant(material, index);
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
 }
 
 // NOTE: materials whose word 0x78 top nibble is 2 (the default) get 1.0 in
@@ -2969,6 +2995,43 @@ void SlyHeightFogTechnique::BeginMaterial(AglMaterial* material)
     UploadHeightFogWaves(material);
 }
 
+// @func 0x005C7210 SlyHeightFogTechnique::Draw
+// The fog volume is drawn with the view-projection in vertex constants 0..3
+// and its world matrix in 4..7. Layered materials get the scrolling
+// transforms of their extra layers (fragment constants 3..5 and 6..8).
+// Fragment constant 1 = (constant 15, constant 14, layer, constant 16):
+// three-layer materials pick a layer by the distance from the camera,
+// d^0.2 - 1 clamped to [0, constant 17 (an integer)], else layer 0.
+void SlyHeightFogTechnique::Draw(AglRenderItem* item)
+{
+    Cmd().SetVertexProgramConstants(0, 16, &GetViewConstants().viewProjT.rows[0].x);
+    UploadWorldMatrixTransposed(item, 4);
+    ApplyItemFogCached(item, 0x20);
+
+    const AglMaterial* material = item->material;
+    if (item->lightMask & 1) {
+        ape::Matrix34 layers[2];
+        BuildHeightFogLayers(material, layers[0], layers[1]);
+        UploadWarpRows(layers[0], 3);
+        UploadWarpRows(layers[1], 6);
+    }
+    float layer = 0.0f;
+    if (item->lightMask & 2) {
+        const ape::Vec3& eye = GetRenderingView()->camera.translation;
+        const float dx = eye.x - item->position[0];
+        const float dy = eye.y - item->position[1];
+        const float dz = eye.z - item->position[2];
+        const float distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1.0f);
+        // NOTE: the console approximates the power with a bit pattern trick.
+        const float lastLayer = float(MaterialConstantBits(material, 17));
+        layer = std::clamp(std::pow(distance, 0.2f) - 1.0f, 0.0f, lastLayer);
+    }
+    const float params[4] = { MaterialConstant(material, 15), MaterialConstant(material, 14), layer,
+                              MaterialConstant(material, 16) };
+    SetShaderConstant(1, params);
+    FinishItemDraw(item, 2);
+}
+
 // @func 0x005B6420 WaterTechnique::End
 void WaterTechnique::End(AglMaterial* material)
 {
@@ -3027,6 +3090,38 @@ void SlyCharacterEyeTechnique::BeginMaterial(AglMaterial* material)
 void SlyCharacterEyeTechnique::End(AglMaterial* material)
 {
     (void)material;
+}
+
+// @func 0x005BFB50 SlyCharacterFurTechnique::GetShellCount
+// Number of fur shells to draw for an item at its distance from the camera
+// (view depth), and the alpha of the shells. Material constant 19 holds the
+// full shell count as an integer. Up to 2 units away every shell is drawn
+// at half alpha; towards 4 units the count drops to four less and the alpha
+// rises to one; beyond 12 units the remaining shells fade out until 30.
+uint16_t GetFurShellCount(const AglRenderItem* item, float* alpha)
+{
+    const ape::Matrix34& view = GetViewConstants().view;
+    const float depth = -(item->position[0] * view.xAxis.z + item->position[1] * view.yAxis.z +
+                          item->position[2] * view.zAxis.z + view.translation.z);
+
+    uint32_t shells = 0;
+    if (const float* constants = item->material->constants)
+        std::memcpy(&shells, &constants[19], sizeof(shells));
+    shells &= 0xFFFF;
+    const float full = float(shells);
+    const float reduced = float(shells >= 4 ? shells - 4 : 0);
+
+    float count;
+    if (depth >= 12.0f) {
+        const float fade = std::clamp((depth - 12.0f) / 18.0f, 0.0f, 1.0f);
+        count = reduced - reduced * fade;
+        *alpha = 1.0f;
+    } else {
+        const float t = std::clamp((depth - 2.0f) * 0.5f, 0.0f, 1.0f);
+        count = (reduced - full) * t + full;
+        *alpha = t * 0.5f + 0.5f;
+    }
+    return uint16_t(int64_t(count));
 }
 
 // @func 0x005BFB08 SlyCharacterFurTechnique::BeginMaterial
@@ -6294,6 +6389,361 @@ void SlyWaterTechnique::Draw(AglRenderItem* item)
     UploadItemViewSpace(item);
     ApplyItemStencilRef(item, 0x20);
     item->geometry->Draw(item);
+}
+
+namespace {
+
+// The draw shared by the second and third generation water: vertex
+// constants 0..3 the world x view-projection (or, for items with light
+// mask bit 0x10, the view-projection with the world matrix in 4..7), 8
+// and 9 the eye and the view direction in the item's space, 0xC the item's
+// up axis in its own space. Mask bits 0x28 put the local eye in fragment
+// constant 2, bit 0x20 adds the vertex lights, bit 0x08 the material's
+// detail constants ('detail'). The stencil reference carries bit 0x20.
+void DrawWaterItem(AglRenderItem* item, void (*detail)(const AglMaterial* material))
+{
+    gpu::CommandList& cmd = Cmd();
+    const AglViewConstants& view = GetViewConstants();
+    if (item->lightMask & 0x10) {
+        cmd.SetVertexProgramConstants(0, 16, &view.viewProjT.rows[0].x);
+        UploadWorldMatrixTransposed(item, 4);
+    } else {
+        UploadWorldViewProj(item, 0);
+    }
+    ApplyItemFogCached(item, 0x20);
+
+    const ape::Matrix34 world = ItemMatrix(item);
+    ape::Vec3 eye;
+    ape::Matrix34InvTransformPoint(eye, view.viewRotationT.translation, world);
+    ape::Vec3 viewDirection;
+    ape::Matrix34InvRotateVector(viewDirection, view.viewRotationT.zAxis, world);
+    const float eyeValue[4] = { eye.x, eye.y, eye.z, 1.0f };
+    const float directionValue[4] = { viewDirection.x, viewDirection.y, viewDirection.z, 1.0f };
+    cmd.SetVertexProgramConstants(8, 4, eyeValue);
+    cmd.SetVertexProgramConstants(9, 4, directionValue);
+    if (item->lightMask & 0x28)
+        SetShaderConstant(2, eyeValue);
+    if (item->lightMask & 0x20)
+        UploadLightBlock(item, false, 0);
+    if (item->lightMask & 0x08)
+        detail(item->material);
+
+    // NOTE: the console sets up (0, 0, -1) here but rotates the item's own
+    // Y axis.
+    const ape::Vec3 up = { item->axisY[0], item->axisY[1], item->axisY[2], 0.0f };
+    ape::Vec3 localUp;
+    ape::Matrix34InvRotateVector(localUp, up, world);
+    const float upValue[4] = { localUp.x, localUp.y, localUp.z, 1.0f };
+    cmd.SetVertexProgramConstants(0xC, 4, upValue);
+
+    ApplyItemStencilRef(item, 0x20);
+    item->geometry->Draw(item);
+}
+
+// Second generation water detail: fragment constant 3 = material
+// constants 21..24.
+void UploadWater2Detail(const AglMaterial* material)
+{
+    const float detail[4] = { MaterialConstant(material, 21), MaterialConstant(material, 22),
+                              MaterialConstant(material, 23), MaterialConstant(material, 24) };
+    SetShaderConstant(3, detail);
+}
+
+} // namespace
+
+// @func 0x005D4FF0 UploadWater3Refraction
+// The two scrolling refraction layers: fragment constants 3 and 4 =
+// (time * speed u, time * speed v, strength, 1) from material constants
+// 21..23 and 24..26, the strength scaled from a 640 pixel wide screen to
+// the real one; the frame copy goes to texture unit 5.
+static void UploadWater3Refraction(const AglMaterial* material)
+{
+    const float time = GetAnimationClock().time;
+    // NOTE: the console divides by the screen width kept in the engine
+    // configuration (+0x004); the display width stands in for it.
+    const float widthScale = 640.0f / float(GetDisplaySettings().width);
+    const float layers[2][4] = {
+        { time * MaterialConstant(material, 21), time * MaterialConstant(material, 22),
+          MaterialConstant(material, 23) * widthScale, 1.0f },
+        { time * MaterialConstant(material, 24), time * MaterialConstant(material, 25),
+          MaterialConstant(material, 26) * widthScale, 1.0f },
+    };
+    SetShaderConstant(3, layers[0]);
+    SetShaderConstant(4, layers[1]);
+    // NOTE: the console only binds the texture and its LOD range (no
+    // address/filter state) when the cached unit 5 texture differs.
+    if (const AglTextureImage* frame = FrameCopyImage())
+        BindTexture(frame, 5, 0);
+}
+
+// @func 0x005D3750 SlyWater2Technique::Draw
+void SlyWater2Technique::Draw(AglRenderItem* item)
+{
+    DrawWaterItem(item, &UploadWater2Detail);
+}
+
+// @func 0x005D5220 SlyWater3Technique::Draw
+void SlyWater3Technique::Draw(AglRenderItem* item)
+{
+    DrawWaterItem(item, &UploadWater3Refraction);
+}
+
+namespace {
+
+// Material constant slots of the drifting snow layer of the terrain snow
+// materials: the scroll offset and the animation time of its last update
+// are kept in the material itself.
+struct SnowDriftLayout {
+    int scroll;          // u, v offset (written back)
+    int lastTime;        // animation time of the last update (written back)
+    int speed;           // u, v scroll speed per 60 Hz frame while the camera is still
+    int movingSpeed;     // the same while the camera moves
+    int extraDistance;   // added to the mesh's bounding radius ...
+    int extraRange;      // ... with this, for the range of the drift
+};
+
+// Per technique: when the camera last moved was checked.
+struct SnowDriftCamera {
+    float checkedTime = 0.0f;
+    bool moved = false;
+};
+
+// Advances the drift once per animation step (wrapping each offset back
+// by one when it passes 1), returns the offset in 'scroll' and whether the
+// item's mesh is within range of the camera along the view direction.
+bool UpdateSnowDrift(AglRenderItem* item, const SnowDriftLayout& layout, SnowDriftCamera& camera, float scroll[2])
+{
+    AglMaterial* material = item->material;
+    const AglAnimationClock& clock = GetAnimationClock();
+    const AglViewConstants& view = GetViewConstants();
+    if (camera.checkedTime != clock.time) {
+        camera.checkedTime = clock.time;
+        camera.moved = !ape::Matrix34Equal(0.005f, view.previousCamera, view.viewRotationT);
+    }
+    float u = MaterialConstant(material, layout.scroll);
+    float v = MaterialConstant(material, layout.scroll + 1);
+    if (MaterialConstant(material, layout.lastTime) != clock.time) {
+        *material->GetConstant(layout.lastTime) = clock.time;
+        const int speed = camera.moved ? layout.movingSpeed : layout.speed;
+        const float frames = clock.lastStep * clock.field_C * 60.0f;
+        u += frames * MaterialConstant(material, speed);
+        v += frames * MaterialConstant(material, speed + 1);
+        if (u > 1.0f)
+            u -= 1.0f;
+        if (v > 1.0f)
+            v -= 1.0f;
+        *material->GetConstant(layout.scroll) = u;
+        *material->GetConstant(layout.scroll + 1) = v;
+    }
+    scroll[0] = u;
+    scroll[1] = v;
+
+    const AglSubMesh* mesh = item->geometry;
+    const ape::Matrix34 world = ItemMatrix(item);
+    ape::Vec3 eye;
+    ape::Matrix34InvTransformPoint(eye, view.viewRotationT.translation, world);
+    ape::Vec3 forward;
+    ape::Matrix34InvRotateVector(forward, view.viewRotationT.zAxis, world);
+    // The camera looks down its negative Z axis.
+    const float depth = -((mesh->boundCenter[0] - eye.x) * forward.x + (mesh->boundCenter[1] - eye.y) * forward.y +
+                          (mesh->boundCenter[2] - eye.z) * forward.z);
+    const float range = mesh->boundRadius + MaterialConstant(material, layout.extraDistance) +
+                        MaterialConstant(material, layout.extraRange);
+    return depth <= range;
+}
+
+// An RGB colour packed in the low three bytes of a material constant, as
+// (r, g, b, 1).
+void UnpackMaterialRgb(const AglMaterial* material, int index, float out[4])
+{
+    const uint32_t packed = MaterialConstantBits(material, index);
+    out[0] = float((packed >> 16) & 0xFF) / 255.0f;
+    out[1] = float((packed >> 8) & 0xFF) / 255.0f;
+    out[2] = float(packed & 0xFF) / 255.0f;
+    out[3] = 1.0f;
+}
+
+} // namespace
+
+// @func 0x005CE6A0 SlyTerrainSnowTechnique::Draw
+// Light mask bit 0x04: the local eye in fragment constant 2 and the snow
+// colour (constant 10) in 3; bit 0x01: the vertex lights; bit 0x02: the
+// drifting snow (constants 15/16 offset, 17 time, 13/14 and 5/6 speeds,
+// 11/12 range), its offset in vertex constant 8 and fragment constant 1 =
+// (constant 7 within range else 0, 1 / constant 9, -constant 8 / constant 9,
+// 0). Item alpha in fragment constant 0.
+void SlyTerrainSnowTechnique::Draw(AglRenderItem* item)
+{
+    static SnowDriftCamera s_camera;   // 0x00F8B0E8 / 0x00F8B0EC
+    static const SnowDriftLayout kLayout = { 15, 17, 13, 5, 11, 12 };
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+    const AglMaterial* material = item->material;
+    if (item->lightMask & 0x04) {
+        UploadLocalEye(item, 2);
+        float color[4];
+        UnpackMaterialRgb(material, 10, color);
+        SetShaderConstant(3, color);
+    }
+    if (item->lightMask & 0x01)
+        UploadLightBlock(item, false, 0);
+    if (item->lightMask & 0x02) {
+        float scroll[2];
+        const bool inRange = UpdateSnowDrift(item, kLayout, s_camera, scroll);
+        const float offset[4] = { scroll[0], scroll[1], 0.0f, 0.0f };
+        Cmd().SetVertexProgramConstants(8, 4, offset);
+        const float range = MaterialConstant(material, 9);
+        const float fade[4] = { inRange ? MaterialConstant(material, 7) : 0.0f, 1.0f / range,
+                                -MaterialConstant(material, 8) / range, 0.0f };
+        SetShaderConstant(1, fade);
+    }
+    FinishItemDraw(item, 0);
+}
+
+// @func 0x005CFDC0 SlyTerrainSnowDecalTechnique::Draw
+// Light mask bit 0x01: the local eye in fragment constant 3, the colour
+// (constant 7) in 4 and the vertex lights; bit 0x02: the drifting snow
+// (constants 18/19 offset, 20 time, 16/17 and 2/3 speeds, 14/15 range),
+// its offset in fragment constant 1 and (constant 4 within range else 0,
+// constant 5, constant 6, 0) in 2. Item alpha in fragment constant 0.
+void SlyTerrainSnowDecalTechnique::Draw(AglRenderItem* item)
+{
+    static SnowDriftCamera s_camera;   // 0x00F8B0F0 / 0x00F8B0F4
+    static const SnowDriftLayout kLayout = { 18, 20, 16, 2, 14, 15 };
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+    const AglMaterial* material = item->material;
+    if (item->lightMask & 0x01) {
+        UploadLocalEye(item, 3);
+        float color[4];
+        UnpackMaterialRgb(material, 7, color);
+        SetShaderConstant(4, color);
+        UploadLightBlock(item, false, 0);
+    }
+    if (item->lightMask & 0x02) {
+        float scroll[2];
+        const bool inRange = UpdateSnowDrift(item, kLayout, s_camera, scroll);
+        const float offset[4] = { scroll[0], scroll[1], 0.0f, 0.0f };
+        SetShaderConstant(1, offset);
+        const float params[4] = { inRange ? MaterialConstant(material, 4) : 0.0f, MaterialConstant(material, 5),
+                                  MaterialConstant(material, 6), 0.0f };
+        SetShaderConstant(2, params);
+    }
+    FinishItemDraw(item, 0);
+}
+
+// @func 0x005C8338 SlyMirrorTechnique::Draw
+// Vertex constants 4..7 = the reflection texture projection: the item's
+// world matrix times the 4x4 matrix in material constants 3..18, mapped
+// from clip space to texture space, transposed. Fragment constant 2 = the
+// material colour; the environment basis goes to fragment constants 3..6
+// for per-pixel lit items, else to vertex constants 0xA..0xD; lit items
+// also get the light constants. Item alpha in fragment constant 1.
+void SlyMirrorTechnique::Draw(AglRenderItem* item)
+{
+    // Clip space to texture coordinates (0x01197260).
+    static const ape::Matrix44 kClipToTexture = { {
+        { 0.5f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, -0.5f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.5f, 0.0f },
+        { 0.5f, 0.5f, 0.5f, 1.0f },
+    } };
+    const AglMaterial* material = item->material;
+    ape::Matrix44 reflection;
+    for (int row = 0; row < 4; ++row) {
+        ape::Vec4& r = reflection.rows[row];
+        r.x = MaterialConstant(material, 3 + row * 4);
+        r.y = MaterialConstant(material, 4 + row * 4);
+        r.z = MaterialConstant(material, 5 + row * 4);
+        r.w = MaterialConstant(material, 6 + row * 4);
+    }
+    UploadWorldViewProj(item, 0);
+
+    // The item's affine world matrix (rows x, y, z, translation) times the
+    // reflection matrix.
+    const float* itemRows[4] = { item->axisX, item->axisY, item->axisZ, item->position };
+    ape::Matrix44 worldReflection;
+    for (int row = 0; row < 4; ++row) {
+        const float* in = itemRows[row];
+        const float w = row == 3 ? 1.0f : 0.0f;
+        const ape::Vec4* m = reflection.rows;
+        worldReflection.rows[row] = {
+            in[0] * m[0].x + in[1] * m[1].x + in[2] * m[2].x + w * m[3].x,
+            in[0] * m[0].y + in[1] * m[1].y + in[2] * m[2].y + w * m[3].y,
+            in[0] * m[0].z + in[1] * m[1].z + in[2] * m[2].z + w * m[3].z,
+            in[0] * m[0].w + in[1] * m[1].w + in[2] * m[2].w + w * m[3].w,
+        };
+    }
+    ape::Matrix44 projection;
+    ape::Matrix44Mul(projection, worldReflection, kClipToTexture);
+    float transposed[16];
+    for (int col = 0; col < 4; ++col) {
+        transposed[col * 4 + 0] = (&projection.rows[0].x)[col];
+        transposed[col * 4 + 1] = (&projection.rows[1].x)[col];
+        transposed[col * 4 + 2] = (&projection.rows[2].x)[col];
+        transposed[col * 4 + 3] = (&projection.rows[3].x)[col];
+    }
+    Cmd().SetVertexProgramConstants(4, 16, transposed);
+    SetShaderConstant(2, material->color0);
+
+    ApplyItemFogCached(item, 0x20);
+    if (item->lightMask & kItemLight_Lit)
+        UploadItemLights(item, 0x10);
+    UploadEnvBasis(item, IsPerPixelLit(item), 3, 0xA);
+    FinishItemDraw(item, 1);
+}
+
+// @func 0x005C2880 SlyCharacterCollectibleTechnique::Draw
+// Collectibles are lit by a fixed light shining from the camera (ambient
+// 0.5, colour 0.6, direction (0, 0, 1) in view space; 0x01196F80, set up
+// by the static initialiser of the shader classes). Vertex constants 7..9
+// = the item's normalized rotation times the view rotation, 0xA = the eye
+// in the item's space. Lit items get the light's ambient and colour (times
+// the material colour) and its direction in the item's space in constants
+// 0x10..0x12 (fragment constants when per pixel, else vertex constants),
+// and with mask bit 0x04 the local eye in fragment constant 1. Item alpha
+// in fragment constant 2.
+void SlyCharacterCollectibleTechnique::Draw(AglRenderItem* item)
+{
+    static const float kAmbient[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+    static const float kColor[4] = { 0.6f, 0.6f, 0.6f, 1.0f };
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+
+    const AglViewConstants& view = GetViewConstants();
+    ape::Matrix34 world{};
+    ape::Matrix34NormalizeAxes(world, ItemMatrix(item));
+    ape::Matrix34 rotation{};
+    ape::Matrix34MulRotationKeepTranslation(rotation, world, view.view);
+    ape::Vec3 eye;
+    ape::Matrix34InvTransformPoint(eye, view.viewRotationT.translation, world);
+    const float eyeValue[4] = { eye.x, eye.y, eye.z, 1.0f };
+    UploadWarpRowsVertex(rotation, 7);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(0xA, 4, eyeValue);
+
+    if (item->lightMask & kItemLight_Lit) {
+        const float* tint = item->material->color0;
+        float block[3][4];
+        Mul4(block[0], kAmbient, tint);
+        Mul4(block[1], kColor, tint);
+        // The light's view space direction (0, 0, 1) is the camera's Z axis.
+        ape::Vec3 direction;
+        ape::Matrix34InvRotateVector(direction, view.viewRotationT.zAxis, world);
+        block[2][0] = direction.x;
+        block[2][1] = direction.y;
+        block[2][2] = direction.z;
+        block[2][3] = 1.0f;
+        if (item->lightMask & kItemLight_PerPixel) {
+            for (uint32_t i = 0; i < 3; ++i)
+                SetShaderConstant(0x10 + i, block[i]);
+        } else {
+            cmd.SetVertexProgramConstants(0x10, 12, block[0]);
+        }
+        if (item->lightMask & kItemLight_Eye)
+            SetShaderConstant(1, eyeValue);
+    }
+    FinishItemDraw(item, 2);
 }
 
 // @func 0x005D7438 ShoTextureWarpTechnique::BeginMaterial

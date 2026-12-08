@@ -1274,5 +1274,145 @@ bool AnyUpdatingElementVisible()
     return false;
 }
 
+// -- per-frame update of the HUD ------------------------------------------------
+
+namespace {
+
+// Elements of the game screens and menus that the frame updates besides
+// the update list (console globals 0x00F64CF0..0x00F64D4C). NOTE: their
+// names are unknown; see sly/game/SlyGameStates.h.
+constexpr uint32_t kElem_SwitchScreen = 0x63C9F89Bu;        // 0x00F64CF0
+constexpr uint32_t kElem_PlainLoadingScreen = 0x436FF9ABu;  // 0x00F64CF4
+constexpr uint32_t kElem_CutsceneScreen = 0xB04A42B6u;      // 0x00F64CF8
+constexpr uint32_t kElem_PauseScreen = 0xC2AB44C8u;         // 0x00F64CFC
+constexpr uint32_t kElem_LoadingScreen = 0xD25005CAu;       // 0x00F64D00
+constexpr uint32_t kElem_FailPrompt = 0x0B253467u;          // 0x00F64D04
+constexpr uint32_t kElem_Wheels[4] = {0xCE17199Bu, 0xD5F9E8E5u, 0x87D9CFF2u, 0xB4ACB011u};   // 0x00F64D2C..
+constexpr uint32_t kElem_QuickMenu = 0x5CB6389Bu;           // 0x00F64D48
+constexpr uint32_t kElem_Prompt = 0xA6910223u;              // 0x00F64D4C
+constexpr uint32_t kElem_SuspendExemptA = 0xB4D251F9u;      // 0x00F64CE4
+constexpr uint32_t kElem_SuspendExemptB = 0x8182782Eu;      // 0x00F64CE8
+
+// Updates an element and adds its animation controller to `controllers`.
+void UpdateAndCollect(HudObject* element, float dt, ape::ApeTArray<anim::AnimController*>& controllers)
+{
+    if (!element)
+        return;
+    element->Update(dt);
+    if (element->animController)
+        controllers.PushBack(element->animController);
+}
+
+// The end of the frame for an element: its object takes its new world
+// transform and its animation controller builds and applies the pose.
+void FinishElement(HudObject* element, float dt)
+{
+    if (!element)
+        return;
+    if (element->object)
+        element->object->UpdateWorld(false, false);
+    if (anim::AnimController* controller = element->animController) {
+        controller->BuildPose(dt);
+        controller->ApplyPose();
+    }
+}
+
+} // namespace
+
+// Out-of-line lookups of the screen and menu elements above.
+// @func 0x007721D8 hud::SwitchScreenElement
+HudObject* SwitchScreenElement() { return FindTyped(kElem_SwitchScreen, kHud_Type2); }
+// @func 0x00772258 hud::PlainLoadingScreenElement
+HudObject* PlainLoadingScreenElement() { return FindTyped(kElem_PlainLoadingScreen, kHud_Type2); }
+// @func 0x007722D8 hud::PauseScreenElement
+HudObject* PauseScreenElement() { return FindTyped(kElem_PauseScreen, kHud_Type2); }
+// @func 0x00772358 hud::LoadingScreenElement
+HudObject* LoadingScreenElement() { return FindTyped(kElem_LoadingScreen, kHud_Type2); }
+// @func 0x007723D8 hud::CutsceneScreenElement
+HudObject* CutsceneScreenElement() { return FindTyped(kElem_CutsceneScreen, kHud_Type2); }
+// @func 0x00772458 hud::FailPromptElement
+HudObject* FailPromptElement() { return FindTyped(kElem_FailPrompt, kHud_Type40); }
+// @func 0x007724D8 hud::SlyWheelElement
+HudObject* SlyWheelElement() { return FindTyped(kElem_Wheels[0], kHud_Type400); }
+// @func 0x00772558 hud::MurrayWheelElement
+HudObject* MurrayWheelElement() { return FindTyped(kElem_Wheels[1], kHud_Type400); }
+// @func 0x007725D8 hud::BentleyWheelElement
+HudObject* BentleyWheelElement() { return FindTyped(kElem_Wheels[2], kHud_Type400); }
+// @func 0x00772658 hud::OtherWheelElement
+HudObject* OtherWheelElement() { return FindTyped(kElem_Wheels[3], kHud_Type400); }
+// @func 0x007726D8 hud::QuickMenuElement
+HudObject* QuickMenuElement() { return FindTyped(kElem_QuickMenu, kHud_Type10000); }
+// @func 0x00772758 hud::PromptElement
+HudObject* PromptElement() { return FindTyped(kElem_Prompt, kHud_Type20000); }
+
+// The menu element and the elements showing its "back" and "select"
+// prompts (named by its definition).
+// @func 0x00365CF4 hud::UpdateMenuElement
+void UpdateMenuElement(HudObject* menu, float dt)
+{
+    menu->Update(dt);
+    const HudObjectDef::MenuDef& def = menu->def->menu;
+    if (HudObject* back = Find(def.backButton))
+        back->Update(dt);
+    if (HudObject* select = Find(def.selectButton))
+        select->Update(dt);
+}
+
+// @func 0x00365F28 hud::BeginFrame
+void BeginFrame(float dt)
+{
+    ape::ApeTArray<anim::AnimController*> controllers(0x20);
+    auto& list = Hud().updateList;
+    for (uint32_t i = 0; i < list.Count(); ++i)
+        UpdateAndCollect(list.Data()[i].value, dt, controllers);
+
+    UpdateAndCollect(SwitchScreenElement(), dt, controllers);
+    UpdateAndCollect(PlainLoadingScreenElement(), dt, controllers);
+    UpdateAndCollect(PauseScreenElement(), dt, controllers);
+    UpdateAndCollect(LoadingScreenElement(), dt, controllers);
+    UpdateAndCollect(CutsceneScreenElement(), dt, controllers);
+    if (HudObject* failPrompt = FailPromptElement()) {
+        failPrompt->Update(dt);
+        // NOTE: the console then collects the cutscene screen's controller
+        // again instead of the fail prompt's.
+        HudObject* cutscene = CutsceneScreenElement();
+        if (cutscene && cutscene->animController)
+            controllers.PushBack(cutscene->animController);
+    }
+    if (HudObject* menu = FindActiveType200()) {
+        UpdateMenuElement(menu, dt);
+        if (menu->animController)
+            controllers.PushBack(menu->animController);
+    }
+    UpdateAndCollect(SlyWheelElement(), dt, controllers);
+    UpdateAndCollect(MurrayWheelElement(), dt, controllers);
+    UpdateAndCollect(BentleyWheelElement(), dt, controllers);
+    UpdateAndCollect(OtherWheelElement(), dt, controllers);
+    UpdateAndCollect(QuickMenuElement(), dt, controllers);
+    UpdateAndCollect(PromptElement(), dt, controllers);
+    UpdateAndCollect(Find(kElem_SuspendExemptA), dt, controllers);
+    UpdateAndCollect(Find(kElem_SuspendExemptB), dt, controllers);
+    UpdateAndCollect(Find(g_busyElementName), dt, controllers);
+
+    anim::AnimFrameHook();
+    anim::BuildPendingPoses(dt, controllers);
+    anim::FinishPendingPoses(controllers);
+}
+
+// @func 0x00366710 hud::EndFrame
+void EndFrame(float dt)
+{
+    auto& list = Hud().updateList;
+    for (uint32_t i = 0; i < list.Count(); ++i)
+        FinishElement(list.Data()[i].value, dt);
+    FinishElement(SwitchScreenElement(), dt);
+    FinishElement(PlainLoadingScreenElement(), dt);
+    FinishElement(CutsceneScreenElement(), dt);
+    FinishElement(PauseScreenElement(), dt);
+    FinishElement(LoadingScreenElement(), dt);
+    FinishElement(FailPromptElement(), dt);
+    FinishElement(PromptElement(), dt);
+}
+
 } // namespace hud
 } // namespace sly

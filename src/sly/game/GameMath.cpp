@@ -35,6 +35,111 @@ int SolveQuadratic(float a, float b, float c, float roots[2])
     return 2;
 }
 
+// @func 0x004A2690 LaunchAtSpeed
+bool LaunchAtSpeed(const LaunchAtSpeedQuery& q, ape::Vec3& direction, float& flightTime)
+{
+    constexpr float kEpsilon = 1e-05f;
+    auto nearlyZero = [](const ape::Vec3& v) {
+        return std::fabs(v.x) < kEpsilon && std::fabs(v.y) < kEpsilon && std::fabs(v.z) < kEpsilon;
+    };
+    const bool resting = nearlyZero(q.targetVelocity) && nearlyZero(q.shooterVelocity);
+    ape::Vec3 dir = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    flightTime = 0.0f;
+    float angle = 0.0f;   // elevation of the gravity passes
+
+    for (uint32_t pass = 0; pass < q.passes; ++pass) {
+        const float t = flightTime;
+        const float dx = q.target.x + q.targetVelocity.x * t - q.shooterVelocity.x * t - q.from.x;
+        const float dy = q.target.y + q.targetVelocity.y * t - q.shooterVelocity.y * t - q.from.y;
+        const float dz = q.target.z + q.targetVelocity.z * t - q.shooterVelocity.z * t - q.from.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+
+        if (q.gravity == 0.0f) {
+            // Straight at the aimed point.
+            flightTime = distance / q.speed;
+            if (distance >= kEpsilon)
+                dir = {dx / distance, dy / distance, dz / distance, 0.0f};
+            if (resting) {
+                direction = dir;
+                return distance >= kEpsilon;
+            }
+            continue;
+        }
+
+        float hx = dx, hz = dz;
+        const float horizontal = std::sqrt(dx * dx + dz * dz);
+        if (horizontal >= kEpsilon) {
+            hx /= horizontal;
+            hz /= horizontal;
+        }
+
+        if (resting) {
+            // tan(elevation) = (v^2 -+ sqrt(v^4 - g (g x^2 + 2 y v^2))) / (g x), g the drop.
+            const float drop = -q.gravity;
+            const float v2 = q.speed * q.speed;
+            const float discriminant = v2 * v2 - drop * (drop * horizontal * horizontal + 2.0f * dy * v2);
+            if (discriminant < 0.0f)
+                return false;
+            const float root = std::sqrt(discriminant);
+            const float elevation = std::atan2(q.highArc ? v2 + root : v2 - root, drop * horizontal);
+            const float c = ape::FastCos(elevation);
+            const float s = ape::FastSin(elevation);
+            if (std::fabs(c) >= kEpsilon) {
+                flightTime = horizontal / (q.speed * c);
+            } else {
+                // Straight up or down: the time from the vertical motion alone.
+                float roots[2] = {0.0f, 0.0f};
+                const int count = SolveQuadratic(0.5f * q.gravity, s * q.speed, -dy, roots);
+                // NOTE: the console reads a root even when there is none.
+                flightTime = count > 0 ? roots[q.highArc ? count - 1 : 0] : 0.0f;
+            }
+            direction = {c * hx, s, c * hz, 0.0f};
+            return true;
+        }
+
+        if (!q.highArc) {
+            if (pass == 0) {
+                flightTime = distance / q.speed;
+                angle = distance >= kEpsilon ? std::asin(dy / distance) : 0.0f;
+            }
+            if (horizontal >= kEpsilon) {
+                // The vertical speed this flight time needs, as an elevation.
+                const float vertical = dy / flightTime - 0.5f * q.gravity * flightTime;
+                if (std::fabs(vertical) <= q.speed) {
+                    angle = std::asin(vertical / q.speed);
+                } else {
+                    if (pass >= q.passes - 1)
+                        return false;
+                    angle = std::asin(std::clamp(vertical / q.speed, -1.0f, 1.0f));
+                }
+                // The time to cover the horizontal distance at that elevation.
+                const float across = std::max(flightTime * q.speed * ape::FastCos(angle), 0.01f);
+                flightTime *= horizontal / across;
+            }
+        } else {
+            if (pass == 0)
+                angle = 1.5708f;
+            const float vertical = q.speed * ape::FastSin(angle);
+            const float discriminant = 2.0f * q.gravity * dy + vertical * vertical;
+            if (discriminant < 0.0f)
+                return false;
+            const float apex = -vertical / q.gravity;
+            const float spread = std::sqrt(discriminant) / q.gravity;
+            const float t = std::max(apex - spread, apex + spread);
+            const float across = horizontal / t;
+            flightTime = t;
+            angle = std::atan2(vertical, across);
+            // The last pass rejects a shot that needs much more than the speed.
+            if (pass >= q.passes - 1 && std::sqrt(across * across + vertical * vertical) / q.speed > 1.05f)
+                return false;
+        }
+        const float c = ape::FastCos(angle);
+        dir = {c * hx, ape::FastSin(angle), c * hz, 0.0f};
+    }
+    direction = dir;
+    return true;
+}
+
 // @func 0x004A3068 LaunchVelocity
 void LaunchVelocity(float time, ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to,
                     const ape::Vec3& gravity)

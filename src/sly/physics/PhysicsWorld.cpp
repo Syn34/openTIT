@@ -282,6 +282,26 @@ ape::Aabb Phantom::WorldBounds() const
     return m_kind == PhantomKind::Aabb ? m_box : m_shape.WorldBounds(m_transform);
 }
 
+int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out)
+{
+    out.clear();
+    if (m_kind == PhantomKind::Aabb) {
+        // An AABB phantom sweeps its box, keeping its size.
+        ape::Vec3 half = Scale(VSub(m_box.max, m_box.min), 0.5f);
+        m_box.min = VSub(position, half);
+        m_box.max = VAdd(position, half);
+        if (!m_world)
+            return 0;
+        ape::Matrix34 frame = IdentityFrame();
+        frame.translation = position;
+        return m_world->CastShapeAll(Shape::MakeBox(half), frame, to, m_filterInfo, this, out);
+    }
+    m_transform.translation = position;
+    if (!m_world)
+        return 0;
+    return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
+}
+
 void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> listener)
 {
     RemoveListener(key);
@@ -665,6 +685,81 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
         return free;
     }
     return 1.0f;
+}
+
+int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
+                        const WorldObject* ignore, std::vector<ShapeCastResult>& out) const
+{
+    out.clear();
+    if (shape.kind == ShapeKind::None)
+        return 0;
+
+    ape::Vec3 move = VSub(to, from.translation);
+    auto frameAt = [&](float t) {
+        ape::Matrix34 frame = from;
+        frame.translation = VAdd(from.translation, Scale(move, t));
+        return frame;
+    };
+    // The swept bounds: the shape's bounds at both ends.
+    ape::Aabb start = shape.WorldBounds(from), end = shape.WorldBounds(frameAt(1.0f));
+    ape::Aabb swept{ V(std::min(start.min.x, end.min.x), std::min(start.min.y, end.min.y),
+                       std::min(start.min.z, end.min.z)),
+                     V(std::max(start.max.x, end.max.x), std::max(start.max.y, end.max.y),
+                       std::max(start.max.z, end.max.z)) };
+
+    float length = std::sqrt(Dot(move, move));
+    float stepLength = std::max(shape.BoundingRadius() * 0.5f, 0.05f);
+    int steps = std::clamp((int)std::ceil(length / stepLength), 1, 256);
+
+    for (Body* body : m_bodies) {
+        if (body == ignore || body->GetShape().kind == ShapeKind::None)
+            continue;
+        if (filterInfo && !FilterAccepts(filterInfo, body->FilterInfo()))
+            continue;
+        if (!ape::AabbOverlaps(swept, body->WorldBounds()))
+            continue;
+        auto touches = [&](float t) { return ShapesOverlap(shape, frameAt(t), body->GetShape(), body->Transform()); };
+
+        // March to the first touching step, then bisect for the first touch.
+        float hitAt = -1.0f;
+        if (touches(0.0f)) {
+            hitAt = 0.0f;
+        } else {
+            float free = 0.0f;
+            for (int i = 1; i <= steps; ++i) {
+                float t = (float)i / (float)steps;
+                if (!touches(t)) {
+                    free = t;
+                    continue;
+                }
+                float blocked = t;
+                for (int k = 0; k < 10; ++k) {
+                    float mid = 0.5f * (free + blocked);
+                    if (touches(mid))
+                        blocked = mid;
+                    else
+                        free = mid;
+                }
+                hitAt = blocked;
+                break;
+            }
+        }
+        if (hitAt < 0.0f)
+            continue;
+
+        ShapeCastResult hit;
+        hit.fraction = hitAt;
+        hit.object = body;
+        ape::Matrix34 frame = frameAt(hitAt);
+        ShapesOverlap(shape, frame, body->GetShape(), body->Transform(), &hit.normal, nullptr);
+        ape::Vec3 centre = shape.hasOffset ? TransformPoint(Concatenate(shape.offset, frame), V(0.0f, 0.0f, 0.0f))
+                                           : frame.translation;
+        hit.position = ClosestPointOnShape(body->GetShape(), body->Transform(), centre);
+        out.push_back(hit);
+    }
+    std::sort(out.begin(), out.end(),
+              [](const ShapeCastResult& a, const ShapeCastResult& b) { return a.fraction < b.fraction; });
+    return (int)out.size();
 }
 
 void World::RegisterNamedBody(Body* body)

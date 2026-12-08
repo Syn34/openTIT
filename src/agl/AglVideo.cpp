@@ -479,6 +479,26 @@ void CreateStereoDisplayImages(AglRenderSurface* backBuffer, AglSurface* capture
     (void)backBuffer;
 }
 
+AglTextureImage* GetFrameImage()
+{
+    const AglRenderSurface* backBuffer = GetBackBuffer();
+    if (!backBuffer)
+        return nullptr;
+    const AglVideoOutput& out = g_videoOutput;
+    if (ResolvesFrame(*backBuffer))
+        return out.resolveImage;
+    const uint32_t index = SurfaceDisplayIndex(*backBuffer) & 1;
+    if (GetDisplaySettings().stereoOutput)
+        return IsDrawingLeftEye() ? out.leftEyeImages[index] : out.rightEyeImages[index];
+    return out.colorImages[index];
+}
+
+AglSurface* GetFrameDepth()
+{
+    const AglRenderSurface* backBuffer = GetBackBuffer();
+    return backBuffer ? DisplayDepth(*backBuffer) : nullptr;
+}
+
 // @func 0x005356F4 GetBackBufferTargets
 void GetBackBufferTargets(AglSurface** color, AglSurface** depth)
 {
@@ -492,6 +512,22 @@ void GetBackBufferTargets(AglSurface** color, AglSurface** depth)
     *depth = DisplayDepth(*backBuffer);
 }
 
+// @func 0x00513038 BindViewTargets
+// Binds the colour buffer and depth of the surface the view being drawn
+// renders to (the back buffer's display views for the back buffer).
+void BindViewTargets()
+{
+    const AglRenderTarget* view = GetRenderingTarget();
+    const AglRenderSurface* surface = view ? view->surface : nullptr;
+    if (!surface)
+        return;
+    if (surface == GetBackBuffer()) {
+        BindBackBufferTargets();
+        return;
+    }
+    SetRenderTargets(DisplayDepth(*surface), DisplayColor(*surface, SurfaceDisplayIndex(*surface)), 0);
+}
+
 // @func 0x0053585C BindBackBufferTargets
 void BindBackBufferTargets()
 {
@@ -499,6 +535,31 @@ void BindBackBufferTargets()
     AglSurface* depth = nullptr;
     GetBackBufferTargets(&color, &depth);
     SetRenderTargets(depth, color, 0);
+}
+
+uint32_t SurfaceAntialias(const AglRenderSurface& surface)
+{
+    return (surface.flags >> 22) & 7;
+}
+
+// TODO(0x005358A8 ResolveBackBuffer): for a multisampled back buffer
+// (field_89 set, field_8A clear) the console draws the samples into the
+// resolve surfaces with the resolve shaders (0x00534F80, 0x00534BAC,
+// 0x00534DB4) and resets the cached render state; the PC back buffer has
+// one sample, so nothing is done.
+void ResolveBackBuffer(uint32_t mask)
+{
+    (void)mask;
+}
+
+// @func 0x00535C84 FinishBackBufferResolve
+void FinishBackBufferResolve()
+{
+    if (AglRenderSurface* backBuffer = GetBackBuffer()) {
+        if (SurfaceAntialias(*backBuffer) > 1)
+            backBuffer->field_88 = 1;
+    }
+    BindBackBufferTargets();
 }
 
 } // namespace agl

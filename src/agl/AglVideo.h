@@ -73,6 +73,7 @@ struct AglVideoOutput {
     AglTextureImage* eyeDepthImages[2] = {};      // +0x68 left, right
     AglTextureImage* leftEyeImages[2] = {};       // +0x70 per display buffer
     AglTextureImage* rightEyeImages[2] = {};      // +0x78
+    AglTextureImage* resolveImage = nullptr;      // +0x80 resolved frame while the back buffer resolves
 };
 AglVideoOutput& GetVideoOutput();
 
@@ -146,8 +147,24 @@ bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffer
 // Texture images of the display surfaces.
 void CreateDisplayImages();
 void CreateStereoDisplayImages(AglRenderSurface* backBuffer, AglSurface* captureSurface);
+// Texture image of the colour buffer the frame is being drawn into (the
+// eye being drawn in frame packed mode, the resolve image while resolving),
+// and the depth surface of the layout being drawn.
+AglTextureImage* GetFrameImage();
+AglSurface* GetFrameDepth();
 // The back buffer surfaces of the display buffer and eye being drawn.
 void GetBackBufferTargets(AglSurface** color, AglSurface** depth);
 void BindBackBufferTargets();
+// Multisample anti-aliasing mode of a render surface (flags bits 22..24;
+// 1 = one sample).
+uint32_t SurfaceAntialias(const AglRenderSurface& surface);
+// Resolves the multisampled back buffer ('mask': 1 colour, 2 depth) into
+// its single sample copy.
+void ResolveBackBuffer(uint32_t mask);
+// After a resolve: marks a multisampled back buffer resolved and binds the
+// back buffer targets again.
+void FinishBackBufferResolve();
+// Binds the targets of the surface the view being drawn renders to.
+void BindViewTargets();
 
 } // namespace agl

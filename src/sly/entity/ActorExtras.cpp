@@ -571,7 +571,7 @@ bool TweenActor::UserReady()
 // @func 0x001F0218 TweenActor::AimPitch
 float TweenActor::AimPitch() const
 {
-    return std::asin(field_304) + float(g_tgtRangeAimOffsetVisual) * 0.01745329238474369f;
+    return std::asin(aimFrame.zAxis.y) + float(g_tgtRangeAimOffsetVisual) * 0.01745329238474369f;
 }
 
 // @func 0x001EF980 TweenActor::ShowHud

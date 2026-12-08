@@ -1,6 +1,7 @@
 // openTIT - The game's own anim script variable types.
 #include "sly/levels/script/ScriptVars.h"
 
+#include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
 
@@ -171,6 +172,17 @@ void RegisterScriptVars()
     prototypes.Add(kElemLaser, new ScriptLaserVar());
     prototypes.Add(kElemLaserField, new ScriptLaserFieldVar());
     prototypes.Add(kElemLaserGroup, new ScriptLaserGroupVar());
+}
+
+// @func 0x00767CB8 SetScriptObjectVar
+// NOTE: an out-of-line inline helper; the dragon boss binds its body parts'
+// script variables with it.
+void SetScriptObjectVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash,
+                        ape::world::ApeObj* object)
+{
+    ape::ApeAnimScriptVar* var = instance->FindVar(varHash);
+    if (var && var->GetType() == ape::AnimScriptVarType::Object)
+        static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(object);
 }
 
 } // namespace levels

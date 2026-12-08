@@ -8,7 +8,7 @@
 #include <cstdint>
 
 namespace ape { namespace xml { class XmlElement; } }
-namespace sly { namespace entity { struct ComponentDesc; class Entity; class EntityComponent; class EntityDef; } }
+namespace sly { namespace entity { struct ComponentDesc; class Entity; class EntityComponent; class EntityDef; class EntityListener; } }
 namespace ape::world { class ApeObj; }
 namespace ape::anim { class AnimClipManager; }
 namespace agl { class AglMaterial; }
@@ -249,6 +249,9 @@ void RadarGuideHide(entity::Entity* guide);
 // Byte 0x0106C3B4 of the HUD module: the radar leaves the coin counter
 // alone while it is set. NOTE: meaning unknown.
 bool HudCoinCounterLocked();
+// The AI controller listening to an entity ignores hits until its state
+// changes (AIController::kF1_HitLocked, +0x131 bit 4).
+bool ListenerHitLocked(const entity::EntityListener* listener);
 // The radar button of the owner's controller (the input source depends on
 // the owner's entity type: entity +0x17C, +0x3B8, +0x190 or +0x264, flag
 // bits of its state). False when the owner has no such source.

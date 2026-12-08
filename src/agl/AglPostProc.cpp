@@ -5,6 +5,12 @@
 #include "agl/AglInit.h"
 #include "agl/AglState.h"
 #include "agl/AglTexture.h"
+#include "agl/AglVideo.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "agl/AglPostProcShaders.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -87,8 +93,7 @@ void AglThermalVisionEffect::Apply()
             if (!*texture)
                 *texture = fallback;
     }
-    CreateDisplayTexture();
-    AglTexture* display = GetDisplayTexture(GetDisplaySettings().stereoOutput);
+    AglTexture* display = CreateDisplayTexture();
     field_14 = display;
     if (!display)
         return;
@@ -203,9 +208,189 @@ AglMotionTrailEffect::AglMotionTrailEffect()
     fadingIn = false;
 }
 
+// @func 0x00544870 AglMotionTrailEffect::Apply
+// Shows last frame's trail, then turns the time since into fixed steps: the
+// trail position moves towards the target one step at a time and every
+// step draws the screen motion of that move. Time beyond the longest step
+// is dropped by moving the starting point forward first.
 void AglMotionTrailEffect::Apply()
 {
-    // TODO(0x00544870 AglMotionTrailEffect::Apply)
+    if (!IsActive())
+        return;
+    const float dt = ape::GetFrameClock().deltaTime;
+    UpdateFade(dt);
+    Init();
+    SelectEyeBuffers();
+    Render();
+
+    accumulatedTime += dt;
+    if (accumulatedTime > field_1C) {
+        const float skipped = (accumulatedTime - field_1C) / accumulatedTime;
+        for (int i = 0; i < 3; ++i)
+            position[i] += (targetPosition[i] - position[i]) * skipped;
+    }
+    bool firstStep = true;
+    while (accumulatedTime > timeStep) {
+        const float t = timeStep / accumulatedTime;
+        const ape::Vec3 from = { position[0], position[1], position[2], 0.0f };
+        const ape::Vec3 to = { position[0] + (targetPosition[0] - position[0]) * t,
+                               position[1] + (targetPosition[1] - position[1]) * t,
+                               position[2] + (targetPosition[2] - position[2]) * t, 0.0f };
+        float screenTo[4];
+        float screenFrom[4];
+        GetRenderingView()->WorldToScreen(screenTo, to);
+        GetRenderingView()->WorldToScreen(screenFrom, from);
+        const float delta[4] = { screenTo[0] - screenFrom[0], screenTo[1] - screenFrom[1], 0.0f, 0.0f };
+        DrawStep(delta, firstStep);
+        firstStep = false;
+        accumulatedTime -= timeStep;
+        position[0] = to.x;
+        position[1] = to.y;
+        position[2] = to.z;
+    }
+    BindViewTargets();
+}
+
+// @func 0x00543AAC AglMotionTrailEffect::SelectEyeBuffers
+void AglMotionTrailEffect::SelectEyeBuffers()
+{
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    const bool rightEye = GetStereoMode() == kAglStereo_Right;
+    images[0] = &buffers.eighthImages[rightEye ? 1 : 0];
+    targets[0] = buffers.eighthViews[rightEye ? 1 : 0];
+    if (!GetDisplaySettings().stereoOutput)
+        return;
+    if (rightEye) {
+        fadingIn = savedRestart;
+        std::copy(savedPosition, savedPosition + 3, position);
+        std::copy(savedTarget, savedTarget + 3, targetPosition);
+        accumulatedTime = savedAccumulated;
+    } else {
+        savedRestart = fadingIn;
+        std::copy(position, position + 3, savedPosition);
+        std::copy(targetPosition, targetPosition + 3, savedTarget);
+        savedAccumulated = accumulatedTime;
+    }
+}
+
+// @func 0x00543C44 AglMotionTrailEffect::Render
+// A freshly enabled trail first empties its history and starts at the
+// target. The history is then blended over the view, scaled by field_70.
+void AglMotionTrailEffect::Render()
+{
+    static const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x01164BC0
+    gpu::CommandList& cmd = Cmd();
+    if (fadingIn) {
+        SetRenderTargets(nullptr, targets[current], 0);
+        cmd.SetClearColor(0);
+        cmd.SetClearDepthStencil(0xFFFFFF00u);
+        cmd.SetStencilMask(0xFF);
+        cmd.ClearSurface(gpu::kClear_Color);
+        cmd.SetStencilMask(GetRenderState().stencilFront.writeMask);
+        std::copy(targetPosition, targetPosition + 3, position);
+        fadingIn = false;
+    }
+    BindViewTargets();
+    BindPassPrograms(GetPassShaders().copyScale);
+    cmd.SetVertexProgramConstants(0, 4, kZero);
+    SetShaderConstant(0, field_70);
+    Begin2DPass(false, 0);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindTexture(images[current], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
+// @func 0x00543F40 AglMotionTrailEffect::CopyDepth
+// A point sampled stretch of the eye's depth image into the trail depth.
+void AglMotionTrailEffect::CopyDepth()
+{
+    const AglTextureImage* source = GetEyeDepthImage();
+    if (!source || !source->surface || !depth)
+        return;
+    gpu::cmd::ScaleImage scale{};
+    scale.dst = depth->Ptr();
+    scale.dstPitch = depth->pitch;
+    scale.dstWidth = depth->width;
+    scale.dstHeight = depth->height;
+    scale.src = source->surface->Ptr();
+    scale.srcPitch = source->surface->pitch;
+    scale.srcWidth = source->surface->width;
+    scale.srcHeight = source->surface->height;
+    scale.bytesPerPixel = 4;
+    scale.filter = false;
+    Cmd().ScaleImage(scale);
+}
+
+namespace {
+
+// Index of the motion trail bucket in the scene buckets (creation order of
+// CreateSceneBuckets; 0x010DDACC on the console).
+constexpr int kMotionTrailBucket = 15;
+
+// The trail passes draw the plain full screen quad over everything and
+// sample their history with a transparent border.
+void SetTrailPassState(const AglTextureImage* history)
+{
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetDepthMask(false);
+    cmd.SetDepthTestEnable(false);
+    cmd.SetStencilTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+    BindTexture(history, 0, 1);
+    cmd.SetTextureAddress(0, gpu::TextureWrap::Border, gpu::TextureWrap::Border, gpu::TextureWrap::ClampToEdge, 0,
+                          0, 0);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
+} // namespace
+
+// @func 0x00544120 AglMotionTrailEffect::DrawStep
+// 1. the current history, shifted back along the motion and scaled by
+//    'tint', goes into the other buffer;
+// 2. when the motion is long enough the motion trail bucket is drawn into
+//    it against the trail depth (filled on the frame's first step);
+// 3. the other buffer is smeared along the motion back into the current one.
+void AglMotionTrailEffect::DrawStep(const float screenDelta[4], bool firstStep)
+{
+    const uint32_t other = current ^ 1;
+    gpu::CommandList& cmd = Cmd();
+
+    SetRenderTargets(nullptr, targets[other], 0);
+    cmd.SetClearColor(0);
+    cmd.SetClearDepthStencil(0xFFFFFF00u);
+    cmd.SetStencilMask(0xFF);
+    cmd.ClearSurface(gpu::kClear_Color);
+    cmd.SetStencilMask(GetRenderState().stencilFront.writeMask);
+    BindPassPrograms(GetPassShaders().copyScale);
+    const float shift[4] = { 0.0f, 0.0f, -screenDelta[0] * field_80, -screenDelta[1] * field_80 };
+    cmd.SetVertexProgramConstants(0, 4, shift);
+    SetShaderConstant(0, tint);
+    SetTrailPassState(images[current]);
+
+    const float moved = screenDelta[0] * screenDelta[0] + screenDelta[1] * screenDelta[1];
+    if (moved > field_88) {
+        if (firstStep)
+            CopyDepth();
+        InvalidateRenderState();
+        SetRenderTargets(depth, targets[other], 0);
+        cmd.InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+        if (AglDrawBucket* trailObjects = GetSceneBucket(kMotionTrailBucket))
+            trailObjects->Draw();
+    }
+
+    const float velocity[4] = { screenDelta[0] * field_84, screenDelta[1] * field_84, screenDelta[2] * field_84,
+                                screenDelta[3] * field_84 };
+    SetRenderTargets(nullptr, targets[current], 0);
+    BindPassPrograms(GetPassShaders().motionTrailSmear);
+    SetShaderConstant(0, velocity);
+    SetTrailPassState(images[other]);
 }
 
 // @func 0x00543BAC AglMotionTrailEffect::Init
@@ -219,23 +404,19 @@ void AglMotionTrailEffect::Init()
 }
 
 // @func 0x00543C04 AglMotionTrailEffect::LoadTuning
+// Takes the work buffers: the eighth resolution depth, the first eighth
+// buffer and the first quarter buffer viewed at eighth size.
 void AglMotionTrailEffect::LoadTuning()
 {
-    const float* t = GetPostProcTuning().values;
-    tuning[3] = t[8];    // 0x98 <- 0x01164060
-    tuning[1] = t[9];    // 0x90 <- 0x01164064
-    tuning[4] = t[12];   // 0x9C <- 0x01164070
-    tuning[2] = t[13];   // 0x94 <- 0x01164074
-    tuning[0] = t[15];   // 0x8C <- 0x0116407C
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    depth = buffers.eighthDepthView;
+    targets[0] = buffers.eighthViews[0];
+    images[0] = &buffers.eighthImages[0];
+    targets[1] = buffers.eighthOfQuarterView;
+    images[1] = &buffers.eighthOfQuarterImage;
 }
 
 // --- god rays, blur, depth of field ---------------------------------------
-
-AglPostProcTuning& GetPostProcTuning()
-{
-    static AglPostProcTuning tuning;
-    return tuning;
-}
 
 // @func 0x005428B0 AglGodRaysEffect::Init
 void AglGodRaysEffect::Init()
@@ -248,16 +429,17 @@ void AglGodRaysEffect::Init()
 }
 
 // @func 0x00542908 AglGodRaysEffect::LoadTuning
+// Takes the work buffers: the quarter resolution depth and quarter buffers
+// 0, 2 and 3 with their texture images.
 void AglGodRaysEffect::LoadTuning()
 {
-    const float* t = GetPostProcTuning().values;
-    tuning[0] = t[14];   // 0x84 <- 0x01164078
-    tuning[1] = t[1];    // 0x88 <- 0x01164044
-    tuning[4] = t[0];    // 0x94 <- 0x01164040
-    tuning[2] = t[5];    // 0x8C <- 0x01164054
-    tuning[5] = t[4];    // 0x98 <- 0x01164050
-    tuning[3] = t[7];    // 0x90 <- 0x0116405C
-    tuning[6] = t[6];    // 0x9C <- 0x01164058
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    depth = buffers.quarterDepth;
+    const int used[3] = { 0, 2, 3 };
+    for (int i = 0; i < 3; ++i) {
+        targets[i] = buffers.quarterViews[used[i]];
+        images[i] = &buffers.quarterImages[used[i]];
+    }
 }
 
 namespace {
@@ -270,6 +452,479 @@ bool g_bloomNoiseTuningLoaded = false;  // 0x00F679FF
 void AglBlurEffect::Init()
 {
     g_blurInitialised = true;
+}
+
+namespace {
+
+// Starts a full screen pass drawing into 'target' with 'pair' (inlined into
+// every effect pass on the console).
+void BeginPostPass(const AglSurface* target, const AglShaderPair& pair)
+{
+    SetColorTarget(target, 0);
+    Cmd().InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+    BindPassPrograms(pair);
+}
+
+// Draws the full screen quad reading 'source' in texture unit 0.
+void DrawPostQuad(const AglTextureImage* source, int sampler, bool disableBlend)
+{
+    Begin2DPass(disableBlend, 0);
+    BindTexture(source, 0, sampler);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
+} // namespace
+
+// @func 0x0053E3B8 AglBlurEffect::Render
+// Blurs the frame: a 4x down sample into quarter buffer 1, the 11-tap
+// horizontal blur into buffer 0 and the vertical one back into buffer 1,
+// then the result is scaled up over the frame with 'amount' as its alpha.
+// The depth target is unbound while the passes run and restored after.
+void AglBlurEffect::Render()
+{
+    SetDepthTarget(nullptr);
+    AglTextureImage* frame = GetFrameImage();
+    if (!frame)
+        return;
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    const AglPassShaders& shaders = GetPassShaders();
+
+    BeginPostPass(buffers.quarterViews[1], shaders.downSample4x);
+    DrawPostQuad(frame, 1, true);
+
+    BeginPostPass(buffers.quarterViews[0], shaders.blur11H);
+    UploadBlurKernelH();
+    DrawPostQuad(&buffers.quarterImages[1], 0, true);
+
+    BeginPostPass(buffers.quarterViews[1], shaders.blur11V);
+    UploadBlurKernelV();
+    DrawPostQuad(&buffers.quarterImages[0], 0, true);
+
+    BeginPostPass(frame->surface, shaders.upSample4x);
+    const float blend[4] = { 1.0f, 1.0f, 1.0f, amount };
+    SetShaderConstant(0, blend);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    DrawPostQuad(&buffers.quarterImages[1], 1, false);
+
+    SetDepthTarget(GetFrameDepth());
+    SetColorTarget(frame->surface, 0);
+}
+
+// @func 0x0053D1B0 DrawBloomPass
+// The depth target is unbound first. Threshold down sample into quarter
+// buffer 1, one round of the separable 11-tap blur (through buffer 0), then
+// buffer 1 is scaled up and added to the target; the view's targets are
+// bound again at the end.
+void DrawBloomPass(const AglBloomPass& pass)
+{
+    if (GetRenderState().depthTarget)
+        SetDepthTarget(nullptr);
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    const AglPassShaders& shaders = GetPassShaders();
+
+    BeginPostPass(buffers.quarterViews[1], shaders.bloomDownSample4x);
+    const float threshold[4] = { pass.threshold[0] / 255.0f, pass.threshold[1] / 255.0f,
+                                 pass.threshold[2] / 255.0f, 0.0f };
+    SetShaderConstant(0, threshold);
+    DrawPostQuad(pass.source, 1, true);
+
+    BeginPostPass(buffers.quarterViews[0], shaders.blur11H);
+    UploadBlurKernelH();
+    DrawPostQuad(&buffers.quarterImages[1], 0, true);
+    BeginPostPass(buffers.quarterViews[1], shaders.blur11V);
+    UploadBlurKernelV();
+    DrawPostQuad(&buffers.quarterImages[0], 0, true);
+
+    BeginPostPass(pass.target, shaders.bloomUpSample4x);
+    const float weight[4] = { 1.0f, 1.0f, 1.0f, pass.intensity / 6.0f * 0.25f };
+    SetShaderConstant(0, weight);
+    gpu::CommandList& cmd = Cmd();
+    Begin2DPass(false, 0);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::One);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindTexture(&buffers.quarterImages[1], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
+    BindViewTargets();
+}
+
+namespace {
+bool g_bloomUsed = false;   // 0x00F67948 NOTE: set on first use, never read here
+}
+
+// @func 0x0053DF38 ApplyBloomPass
+void ApplyBloomPass(const AglBloomPass& pass)
+{
+    if (pass.intensity < 0.01f)
+        return;
+    g_bloomUsed = true;
+    DrawBloomPass(pass);
+}
+
+// @func 0x0053DF98 AglBloomEffect::Apply
+void AglBloomEffect::Apply()
+{
+    if (!IsActive())
+        return;
+    AglTextureImage* frame = GetFrameImage();
+    if (!frame)
+        return;
+    AglBloomPass pass;
+    for (int i = 0; i < 3; ++i)
+        pass.threshold[i] = threshold[i];
+    pass.intensity = intensity;
+    pass.source = frame;
+    pass.target = frame->surface;
+    ApplyBloomPass(pass);
+}
+
+// @func 0x005402E4 AglDofEffect::Render
+// Blurs the frame into the quarter buffers (a 4x down sample, then
+// 'quality' rounds of the separable 11-tap blur), restores the targets that
+// were bound and composes the blurred image with the frame by depth.
+void AglDofEffect::Render()
+{
+    AglRenderState& state = GetRenderState();
+    const AglSurface* savedDepth = state.depthTarget;
+    const AglSurface* savedColor = state.colorTargets[0];
+    SetDepthTarget(nullptr);
+    AglTextureImage* frame = GetFrameImage();
+    if (!frame)
+        return;
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    const AglPassShaders& shaders = GetPassShaders();
+
+    BeginPostPass(buffers.quarterViews[1], shaders.downSample4x);
+    DrawPostQuad(frame, 1, true);
+    for (uint8_t round = 0; round < quality; ++round) {
+        BeginPostPass(buffers.quarterViews[0], shaders.blur11H);
+        DrawPostQuad(&buffers.quarterImages[1], 0, true);
+        BeginPostPass(buffers.quarterViews[1], shaders.blur11V);
+        DrawPostQuad(&buffers.quarterImages[0], 0, true);
+    }
+
+    SetDepthTarget(savedDepth);
+    SetColorTarget(savedColor, 0);
+    Compose(&buffers.quarterImages[1]);
+}
+
+// @func 0x0053F8A8 AglDofEffect::Compose
+// Blends 'blurred' over the frame with the DoF program, which weighs it by
+// each pixel's depth (frame depth in texture unit 1). With a zero direction
+// the plain program gets the focus and the near/far reconstruction terms;
+// otherwise the directional program reconstructs view space positions with
+// the texture-to-view matrix and gets the direction in view space. The
+// '_NB' variants are used while nearBlur is set.
+void AglDofEffect::Compose(const AglTextureImage* blurred)
+{
+    constexpr float kEpsilon = 1e-5f;
+    const bool directional = std::fabs(direction[0]) >= kEpsilon || std::fabs(direction[1]) >= kEpsilon ||
+                             std::fabs(direction[2]) >= kEpsilon;
+
+    float depthParams[4] = { focusDistance, focusRange, 1.0f, 1.0f };
+    float clipToView[4][4] = {};
+    float viewDirection[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    if (!directional) {
+        depthParams[2] = 1.0f / viewNear;
+        depthParams[3] = (viewNear - viewFar) / (viewFar * viewNear);
+    } else if (const AglRenderTarget* view = GetRenderingView()) {
+        // Texture coordinates (u, v, depth) to clip space (0x01164800).
+        static const ape::Matrix44 kTexToClip = { {
+            { 2.0f, 0.0f, 0.0f, 0.0f },
+            { 0.0f, -2.0f, 0.0f, 0.0f },
+            { 0.0f, 0.0f, 1.0f, 0.0f },
+            { -1.0f, 1.0f, 0.0f, 1.0f },
+        } };
+        ape::Matrix44 inverseProjection;
+        ape::Matrix44SetInverse(inverseProjection, view->projection);
+        ape::Matrix44 texToView;
+        ape::Matrix44Mul(texToView, kTexToClip, inverseProjection);
+        // The program takes the matrix by columns.
+        for (int row = 0; row < 4; ++row) {
+            clipToView[row][0] = (&texToView.rows[0].x)[row];
+            clipToView[row][1] = (&texToView.rows[1].x)[row];
+            clipToView[row][2] = (&texToView.rows[2].x)[row];
+            clipToView[row][3] = (&texToView.rows[3].x)[row];
+        }
+
+        // The direction the blur runs against, rotated into the camera frame.
+        const ape::Matrix34& toCamera = view->view;
+        const float dx = -direction[0], dy = -direction[1], dz = -direction[2];
+        viewDirection[0] = toCamera.xAxis.x * dx + toCamera.yAxis.x * dy + toCamera.zAxis.x * dz;
+        viewDirection[1] = toCamera.xAxis.y * dx + toCamera.yAxis.y * dy + toCamera.zAxis.y * dz;
+        viewDirection[2] = toCamera.xAxis.z * dx + toCamera.yAxis.z * dy + toCamera.zAxis.z * dz;
+    }
+
+    const AglPassShaders& shaders = GetPassShaders();
+    const int variant = (nearBlur ? 1 : 0) | (directional ? 2 : 0);
+    BindPassPrograms(AglShaderPair{ shaders.dofVP, shaders.dofFP[variant] });
+    const float color[4] = { 1.0f, 1.0f, 1.0f, intensity };
+    SetShaderConstant(0, color);
+    SetShaderConstant(1, depthParams);
+    if (directional) {
+        for (int row = 0; row < 4; ++row)
+            SetShaderConstant(2 + row, clipToView[row]);
+        SetShaderConstant(6, viewDirection);
+    }
+
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    Begin2DPass(false, 0);
+    BindTexture(blurred, 0, 1);
+    BindTexture(GetEyeDepthImage(), 1, 0);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
+// --- god rays ------------------------------------------------------------------
+
+// @func 0x0051E8E0 AglGodRaysBase::ProjectSun
+// The radius is measured to the point one radius along the camera's up
+// axis from the centre.
+void AglGodRaysBase::ProjectSun(const float sphere[4], float outCenter[4], float* outRadius)
+{
+    const AglRenderTarget* view = GetRenderingView();
+    if (!view)
+        return;
+    const ape::Matrix44& viewProj = view->viewProj;
+    const ape::Vec3& up = view->camera.yAxis;
+
+    ape::Vec4 center = { sphere[0], sphere[1], sphere[2], 1.0f };
+    ape::Vec4MulMatrix44InPlace(center, viewProj);
+    const float centerScale = 1.0f / center.w;
+    const float cx = (center.x * centerScale + 1.0f) * 0.5f;
+    const float cy = 1.0f - (center.y * centerScale + 1.0f) * 0.5f;
+    outCenter[0] = cx;
+    outCenter[1] = cy;
+    outCenter[2] = (center.z * centerScale + 1.0f) * 0.5f;
+    outCenter[3] = (center.w * centerScale + 1.0f) * 0.5f;
+
+    ape::Vec4 edge = { sphere[0] + up.x * sphere[3], sphere[1] + up.y * sphere[3], sphere[2] + up.z * sphere[3], 1.0f };
+    ape::Vec4MulMatrix44InPlace(edge, viewProj);
+    const float edgeScale = 1.0f / edge.w;
+    const float dx = cx - (edge.x * edgeScale + 1.0f) * 0.5f;
+    const float dy = cy - (1.0f - (edge.y * edgeScale + 1.0f) * 0.5f);
+    *outRadius = std::sqrt(dx * dx + dy * dy);
+}
+
+// @func 0x0051EB20 AglGodRaysBase::ComputeSunVisibility
+// The sun's square on screen (twice the projected radius on each side, in
+// pixels) clipped to the visible rectangle, as a fraction of its area.
+float AglGodRaysBase::ComputeSunVisibility() const
+{
+    const AglDisplaySettings& display = GetDisplaySettings();
+    const float width = float(display.width);
+    const float height = float(display.height);
+    const float radius = sunScreenRadius * height;
+    const float x = sunScreen[0] * width;
+    const float y = sunScreen[1] * height;
+
+    const float left = std::max(x - radius, screenRect[0] * width);
+    const float right = std::min(x + radius, screenRect[2] * width);
+    const float top = std::max(y - radius, screenRect[1] * height);
+    const float bottom = std::min(y + radius, screenRect[3] * height);
+    const float visibleWidth = left < right ? right - left : 0.0f;
+    const float visibleHeight = top < bottom ? bottom - top : 0.0f;
+
+    const AglRenderTarget* view = GetRenderingView();
+    if (!view)
+        return 0.0f;
+    // The camera looks down its negative Z axis.
+    const ape::Vec3& forward = view->camera.zAxis;
+    const ape::Vec3& eye = view->camera.translation;
+    const float facing = -forward.x * (sun[0] - eye.x) - forward.y * (sun[1] - eye.y) - forward.z * (sun[2] - eye.z);
+    if (sunScreen[2] >= 0.0f && sunScreen[2] <= 1.0f && facing > 0.0f)
+        return visibleWidth * visibleHeight / (4.0f * radius * radius);
+    return 0.0f;
+}
+
+// @func 0x0051ED00 AglGodRaysBase::UpdateSunVisibility
+// A visible sun counts at least half; the visibility rises at two units
+// per second and falls at 0.7.
+void AglGodRaysBase::UpdateSunVisibility()
+{
+    ProjectSun(sun, sunScreen, &sunScreenRadius);
+    float target = ComputeSunVisibility();
+    bool visible = false;
+    if ((flags14 & 0x40) && target > 0.0f) {
+        visible = true;
+        target = target * 0.5f + 0.5f;
+    } else {
+        target = 0.0f;
+    }
+    flags14 = uint8_t(visible ? (flags14 | 0x80) : (flags14 & ~0x80));
+    targetVisibility = target;
+
+    const float dt = ape::GetFrameClock().deltaTime;
+    if (visibility < target)
+        visibility += std::min(target - visibility, dt * 2.0f);
+    else if (visibility > target)
+        visibility -= std::min(visibility - target, dt * 0.7f);
+}
+
+// @func 0x005437F0 AglGodRaysEffect::Apply
+// The rays take two frames: one draws the light sources (the sky bucket)
+// over the down sampled depth, the next scatters them radially from the
+// sun; every frame lays the latest rays over the view.
+void AglGodRaysEffect::Apply()
+{
+    if (!IsActive())
+        return;
+    Init();
+    UpdateSunVisibility();
+    if (!(flags14 & 0x80)) {
+        flags78 = uint8_t(flags78 & ~0xC0);
+        if (visibility > 0.0f)
+            Composite(visibility * strength);
+        return;
+    }
+    if (!(flags78 & 0x40)) {
+        DownsampleDepth();
+        DrawSources(2);
+        flags78 = uint8_t(flags78 | 0x40);
+    } else {
+        BeginScatter();
+        CopyBuffer(2, 0);
+        CopyBuffer(0, 2);
+        CopyBuffer(2, 1);
+        ApiSetDefault3DState();
+        flags78 = uint8_t((flags78 & ~0x40) | 0x80);
+    }
+    if (flags78 & 0x80)
+        Composite(strength);
+    else if (visibility > 0.0f)
+        Composite(visibility * strength);
+}
+
+// @func 0x00542960 AglGodRaysEffect::DownsampleDepth
+// Fills the quarter resolution depth from the depth of the eye being drawn
+// (depth only, test always), with buffer 0 bound as colour.
+void AglGodRaysEffect::DownsampleDepth()
+{
+    static const float kTexelOffset[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x01164850
+    const AglTextureImage* source = GetEyeDepthImage();
+    SetRenderTargets(depth, targets[0], 0);
+    BindPassPrograms(GetPassShaders().downSampleDepth);
+
+    gpu::CommandList& cmd = Cmd();
+    const bool depthBound = GetRenderState().depthEnabled;
+    cmd.SetVertexProgramConstants(1, 4, kTexelOffset);
+    cmd.SetBlendEnable(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetDepthMask(depthBound);
+    cmd.SetDepthTestEnable(depthBound);
+    cmd.SetDepthFunc(gpu::CompareFunc::Always);
+    cmd.SetStencilTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+    cmd.SetColorMask(0);
+    BindTexture(source, 0, 0);
+    CommitDrawState();
+    SetDefault3DState();
+    cmd.SetColorMask(gpu::kColorMask_All);
+}
+
+// @func 0x00542C50 AglGodRaysEffect::DrawSources
+// Clears buffer 'target' to black and draws the sky bucket (scene bucket
+// 1) into it against the quarter resolution depth.
+void AglGodRaysEffect::DrawSources(int target)
+{
+    SetColorTarget(targets[target], 0);
+    gpu::CommandList& cmd = Cmd();
+    cmd.InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+    cmd.SetClearColor(0);
+    cmd.SetClearDepthStencil(0xFFFFFF00u);
+    cmd.SetStencilMask(0xFF);
+    cmd.ClearSurface(gpu::kClear_Color);
+    cmd.SetStencilMask(GetRenderState().stencilFront.writeMask);
+    if (AglDrawBucket* sky = GetSceneBucket(1))
+        sky->Draw();
+}
+
+// @func 0x00542D2C AglGodRaysEffect::BlurSmall
+// The separable 3-tap blur: buffer 0 into buffer 2 and back.
+void AglGodRaysEffect::BlurSmall()
+{
+    const AglPassShaders& shaders = GetPassShaders();
+    BeginPostPass(targets[1], shaders.blur3H);
+    DrawPostQuad(images[0], 0, true);
+    BeginPostPass(targets[0], shaders.blur3V);
+    DrawPostQuad(images[1], 0, true);
+}
+
+// @func 0x00542EE8 AglGodRaysEffect::BeginScatter
+// Sets up the radial scatter pass the following buffer copies draw with:
+// the sun's screen position, the scatter parameters (the last one scaled
+// by the visibility) and the ray colour.
+void AglGodRaysEffect::BeginScatter()
+{
+    SetDepthTarget(nullptr);
+    BindPassPrograms(GetPassShaders().godRaysScatter);
+    SetShaderConstant(0, sunScreen);
+    const float params[4] = { scatter[0], scatter[1], scatter[2], scatter[3] * visibility };
+    SetShaderConstant(1, params);
+    const float tint[4] = { color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f };
+    SetShaderConstant(2, tint);
+    Begin2DPass(true, 0);
+}
+
+// @func 0x00543304 AglGodRaysEffect::CopyBuffer
+// Draws buffer 'source' into buffer 'target' with the current pass.
+void AglGodRaysEffect::CopyBuffer(int source, int target)
+{
+    SetColorTarget(targets[target], 0);
+    Cmd().InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+    BindTexture(images[source], 0, 1);
+    CommitDrawState();
+}
+
+// @func 0x005433AC AglGodRaysEffect::AddRays
+// Adds the rays in buffer 2 to the view, weighted by their alpha.
+void AglGodRaysEffect::AddRays()
+{
+    BindViewTargets();
+    Cmd().InvalidateTextureCache(gpu::TextureCacheKind::Fragment);
+    BindPassPrograms(GetPassShaders().copy);
+    Begin2DPass(false, 0);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::One);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindTexture(images[1], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
+// @func 0x00543530 AglGodRaysEffect::Composite
+// Scales the rays in buffer 2 up over the view, added with 'intensity' as
+// their alpha.
+void AglGodRaysEffect::Composite(float intensity)
+{
+    static const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x01164BC0
+    BindViewTargets();
+    BindPassPrograms(GetPassShaders().copyScale);
+    Cmd().SetVertexProgramConstants(0, 4, kZero);
+    const float weight[4] = { 1.0f, 1.0f, 1.0f, intensity };
+    SetShaderConstant(0, weight);
+    Begin2DPass(false, 0);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::One);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindTexture(images[1], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
 }
 
 // @func 0x0053F874 AglDofEffect::Init

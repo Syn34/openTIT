@@ -1,5 +1,14 @@
 // openTIT - Scripted actors (see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "sly/entity/EntityTuning.h"
+#include <cstdio>
+#include "agl/AglResources.h"
+#include "sly/game/GameScripts.h"
+#include "sly/game/ObjectHelpers.h"
+#include "sly/game/hud/HudHooks.h"
+#include "sly/objects/VehiclePhysics.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/entity/ActorHooks.h"
 #include "sly/entity/RopeEntity.h"
 #include "sly/game/hud/HudManager.h"
@@ -33,6 +42,8 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GameEvent.h"
+#include "sly/components/AnimComponent.h"
 #include "sly/game/GameMath.h"
 #include "sly/levels/ai/AIHooks.h"
 
@@ -1237,6 +1248,390 @@ ObjectActor::~ObjectActor()
         object_1F4->Release();
 }
 
+namespace {
+
+constexpr uint32_t kTweenReticleHud = 0x2AC9ADE1u;      // NOTE: the lock-on HUD element (+0x350)
+constexpr uint32_t kTweenReticlePart = 0x2C33A9C1u;     // first of the four reticle parts (+i)
+constexpr uint32_t kTweenReticleMaterial = 0x9F2A3C90u;
+constexpr uint32_t kTweenDefaultName398 = 0xF0223814u;
+constexpr uint32_t kTweenFiredDefClass = kDefClass_Physical;
+constexpr uint32_t kTweenOfferedDefType = 0x1000u;      // definition type bit 12
+constexpr uint32_t kTweenPhantomLayer = 6;
+
+// A definition by name when it has the given class bits (or type bits);
+// otherwise none (the console prints the name in a warning).
+EntityDef* FindDefWithClass(uint32_t name, uint32_t classBits)
+{
+    EntityDef* def = FindEntityDef(name);
+    return def && (def->classBits & classBits) ? def : nullptr;
+}
+EntityDef* FindDefWithType(uint32_t name, uint32_t typeBits)
+{
+    EntityDef* def = FindEntityDef(name);
+    return def && (def->typeBits & typeBits) ? def : nullptr;
+}
+
+} // namespace
+
+// @func 0x001EBDF0 TweenActor::TweenActor
+TweenActor::TweenActor(const objects::TweenActorInstanceDesc& desc) : ActorEntity(desc)
+{
+    const float* angleMin = g_tgtRangeAimRotAngleMin.Get();
+    const float* angleMax = g_tgtRangeAimRotAngleMax.Get();
+    aimAngleMin[0] = desc.field_D0[0] != 0.0f ? desc.field_D0[0] : angleMin[0];
+    aimAngleMin[1] = desc.field_D0[1] != 0.0f ? desc.field_D0[1] : angleMin[1];
+    aimAngleMax[0] = desc.field_D8[0] != 0.0f ? desc.field_D8[0] : angleMax[0];
+    aimAngleMax[1] = desc.field_D8[1] != 0.0f ? desc.field_D8[1] : angleMax[1];
+    flightDuration = desc.field_10C > 0.0f ? desc.field_10C : float(g_tgtRangeFlightDuration);
+    homeFrame = desc.transform;
+    aimFrame = desc.transform;
+    cameraFov = desc.field_114[5] ? float(g_tgtRangeCamFOVAim) : float(g_tgtRangeCamFOVDefault);
+
+    field_390[0] = desc.names[4];
+    field_390[1] = desc.names[5];
+    field_390[2] = desc.names[6] ? desc.names[6] : kTweenDefaultName398;
+    field_390[3] = desc.names[7];
+    chargeTime = desc.field_108;
+    field_3D0 = desc.field_110;
+
+    // Option bytes 0..7 of the description become tween flags 30, 27..23,
+    // 18 and 16; the other bits start clear.
+    static constexpr uint32_t kOptionBits[8] = {30, 27, 26, 25, 24, 23, 18, 16};
+    tweenFlags = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (desc.field_114[i])
+            tweenFlags |= 1u << kOptionBits[i];
+    }
+    field_348 = desc.names[3];
+
+    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    field_1F8 = FindDefWithClass(desc.names[0] ? desc.names[0] : tweenDef->field_134, kTweenFiredDefClass);
+    if (const uint32_t offered = desc.names[1] ? desc.names[1] : tweenDef->field_150)
+        field_324 = FindDefWithType(offered, kTweenOfferedDefType);
+    if (tweenDef->field_154)
+        field_328 = FindDefWithType(desc.names[2], kTweenOfferedDefType);
+
+    reticleHud = hud::Find(desc.names[8]);
+    if (reticleHud) {
+        for (uint32_t i = 0; i < 4; ++i) {
+            ape::world::ApeObj* part = FindInHierarchy(reticleHud->object, kTweenReticlePart + i);
+            if (!part)
+                continue;
+            if (!reticleMaterial)
+                reticleMaterial = FindMaterialInHierarchy(part, kTweenReticleMaterial);
+            part->SetVisible(false, false);
+            reticleParts.PushBack(part);
+        }
+    }
+    hudElement = hud::Find(kTweenReticleHud);
+
+    phantom = objects::CreateSpherePhantom(float(g_tgtRangeLockOnTargetRadius),
+                                           physics::MakeFilterInfo(kTweenPhantomLayer, GetRenderId()));
+}
+
+// @func 0x001EC5C8 TweenActorDef::Spawn
+// Description defaults: no aim limits or names of its own but the
+// definition's names[5] (field_1A4), option bytes 1, 3 and 4 set; type bit
+// 67 marks the entity as a tween actor.
+Entity* TweenActorDef::Spawn(EntityPlacement* placement)
+{
+    objects::TweenActorInstanceDesc desc(InstanceName(placement), this);
+    desc.names[5] = field_1A4;
+    desc.field_114[1] = desc.field_114[3] = desc.field_114[4] = true;
+    desc.typeBits[2] |= 0x8u;
+    placement->FillInstanceDesc(desc);
+    auto* actor = new TweenActor(desc);
+    actor->OnSpawn();
+    return actor;
+}
+
+// @func 0x001EFA5C TweenActor::SetReticlePartsVisible
+void TweenActor::SetReticlePartsVisible(bool visible)
+{
+    for (size_t i = 0; i < reticleParts.Count(); ++i)
+        reticleParts[i]->SetVisible(visible, false);
+    if (visible && reticleMaterial && reticleMaterial->anim) {
+        reticleMaterial->anim->u.value = float(g_tgtRangeMatOffset);
+        reticleMaterial->anim->v.value = float(g_tgtRangeMatOffset);
+    }
+}
+
+// @func 0x001EFB30 TweenActor::ShowReticleHud
+void TweenActor::ShowReticleHud(bool show, bool force)
+{
+    constexpr uint32_t kShown = 0x00080000u;               // tween flag 19
+    constexpr uint32_t kScripted = 0x04000000u;            // tween flag 26
+    constexpr uint32_t kIntroScript = 0xEAD85853u;
+    constexpr uint32_t kOutroScript = 0x9E42A8A2u;
+    const bool shown = (tweenFlags & kShown) != 0;
+    if (shown != show || force) {
+        if (reticleHud) {
+            const float rate = chargeTime / float(g_tgtRangeChargeSpeed);
+            if (show) {
+                reticleHud->animSpeed = float(g_tgtRangeReticleStartSpeed) * rate;
+                reticleHud->ShowText(-1.0f, nullptr, true, false);
+            } else {
+                reticleHud->animSpeed = float(g_tgtRangeReticleEndSpeed) * rate;
+                reticleHud->Show(true, false, false);
+            }
+            if (tweenFlags & kScripted)
+                StartObjectScript(show ? kIntroScript : kOutroScript, hud::ObjectScriptRef(reticleHud->object), 0, true);
+        }
+        tweenFlags = show ? (tweenFlags | kShown) : (tweenFlags & ~kShown);
+    }
+    for (size_t i = 0; i < reticleParts.Count(); ++i)
+        reticleParts[i]->SetVisible(false, false);
+}
+
+// @func 0x001EFDE8 TweenActor::SpawnRopePiece
+Entity* TweenActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments, const ape::Matrix34& frame,
+                                   ape::world::ApeObj* endObject, ape::world::ApeObj* source,
+                                   const ape::Vec3& startOffset, const ape::Vec3& endOffset)
+{
+    char name[0x40];
+    std::snprintf(name, sizeof(name), "%s_Rope", GetDebugName());
+    const bool ropeFlag = (tweenFlags & 0x00040000u) != 0;   // tween flag 18 (option byte 6)
+    objects::RopePlacement placement(name, pieceDef, source, frame, ape::Vec3{1.0f, 1.0f, 1.0f, 0.0f}, true, false, 0,
+                                     endObject, startOffset, endOffset, segments, ropeFlag);
+    placement.field_7C = 4.0f * float(g_entityCullDistDefault);
+    return field_324->Spawn(&placement);
+}
+
+// @func 0x001F46D4 TweenActor::CutRope
+void TweenActor::CutRope(uint32_t segment)
+{
+    constexpr uint32_t kCutScript = 0x88F3C164u;
+    constexpr uint32_t kCutFrameVar = 0x7729DA2Fu;
+    for (Entity*& piece : field_33C) {
+        if (piece)
+            piece->Release(true);
+        piece = nullptr;
+    }
+    auto* rope = static_cast<RopeEntity*>(field_334);
+    if (!rope || !field_330)
+        return;
+
+    rope->SetRopeObjectVisible(false);
+    rope->SetRenderObjectVisible(false);
+    tweenFlags &= ~0x10000000u;   // the rope is no longer shown
+    rope->SetSegmentsSlot13(0, true);
+    SetVisible(true, true, true, true);
+
+    // Leave at least two segments on either side.
+    uint32_t cut = segment;
+    if (cut <= 1)
+        cut = 2;
+    else if (cut > ropeSegmentCount - 1)
+        cut = ropeSegmentCount - 2;
+
+    auto segmentFrame = [](const RopeEntity::Segment& seg) {
+        ape::Matrix34 m;
+        m.xAxis = seg.xAxis;
+        m.yAxis = seg.axis;
+        m.zAxis = seg.zAxis;
+        m.translation = seg.position;
+        return m;
+    };
+    const ape::Matrix34 endFrame = segmentFrame(rope->SegmentAt(int(ropeSegmentCount)));
+    const ape::Matrix34 cutFrame = segmentFrame(rope->SegmentAt(int(cut)));
+
+    if (ape::ApeAnimScriptInstance* script = StartObjectScript(kCutScript, nullptr, 0, true)) {
+        ape::ApeAnimScriptVar* var = script->FindVar(kCutFrameVar);
+        if (var && var->GetType() == ape::AnimScriptVarType::Matrix)
+            static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(cutFrame);
+    }
+
+    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    ape::world::ApeObj* anchor = field_330->object;
+    field_33C[0] = SpawnRopePiece(field_324, cut, transform, anchor, nullptr, tweenDef->field_160, tweenDef->field_170);
+    field_33C[1] = SpawnRopePiece(field_324, ropeSegmentCount - cut, endFrame, anchor, nullptr, tweenDef->field_160,
+                                  tweenDef->field_170);
+    auto* upper = static_cast<RopeEntity*>(field_33C[0]);
+    auto* lower = static_cast<RopeEntity*>(field_33C[1]);
+
+    // The upper piece takes the segments above the cut, the lower one those
+    // below it, from the free end up.
+    auto copySegment = [](RopeEntity::Segment& to, const RopeEntity::Segment& from) {
+        to.xAxis = from.xAxis;
+        to.axis = from.axis;
+        to.zAxis = from.zAxis;
+        to.position = from.position;
+        to.push = from.push;
+    };
+    for (uint32_t i = 0; i < cut; ++i)
+        copySegment(upper->SegmentAt(int(i)), rope->SegmentAt(int(i)));
+    uint32_t j = 0;
+    for (uint32_t i = ropeSegmentCount - 1; i >= cut; --i) {
+        copySegment(lower->SegmentAt(int(j++)), rope->SegmentAt(int(i)));
+        if (i == 0)
+            break;
+    }
+    for (RopeEntity* piece : {upper, lower}) {
+        piece->ropeFlags |= RopeEntity::kRope_8000;
+        piece->ropeFlags &= ~RopeEntity::kRope_Anchored;
+    }
+
+    // The pieces fade out.
+    tween_36C.from = 0xFF;
+    tween_36C.to = 0;
+    tween_36C.SetDuration(float(g_tgtRangeCutRopeFadeout));
+    tween_36C.elapsed = 0.0f;
+
+    ReleaseOwned(field_32C);
+    if (field_330) {
+        if (ape::world::ApeObj* object = field_330->object) {
+            if (ape::world::ApeObj* parent = object->GetParent())
+                parent->DetachChild(object);
+        }
+        field_330->SetVisible(false, true, true, true);
+        field_330->Release(false);
+        field_330->Release(true);
+        field_330 = nullptr;
+    }
+
+    if (EntityComponent* interaction = EntityInteraction(this)) {
+        tweenFlags &= ~0x00100000u;
+        InteractionStop(interaction);
+        SetComponentsOption(0x1B, true);
+        static_cast<InteractionComponent*>(interaction)->SetState(0);
+    }
+}
+
+int TweenActor::FindRopeSegmentNear(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
+{
+    auto* rope = static_cast<RopeEntity*>(field_334);
+    if (!rope || !(tweenFlags & 0x10000000u))
+        return -1;
+    for (uint32_t i = 0; i + 1 < rope->segmentCount; ++i) {
+        const ape::Vec3 top = rope->SegmentAt(int(i)).position;
+        const ape::Vec3 bottom = rope->SegmentAt(int(i + 1)).position;
+        if (SegmentSegmentDistanceSq(from, to, top, bottom) <= maxDistSq)
+            return int(i);
+    }
+    return -1;
+}
+
+// @func 0x001F4DC0 TweenActor::CutRopeIfHit
+bool TweenActor::CutRopeIfHit(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
+{
+    const int segment = FindRopeSegmentNear(maxDistSq, from, to);
+    if (segment < 0)
+        return false;
+    auto* rope = static_cast<RopeEntity*>(field_334);
+    if (!rope->IsRopeObjectVisible() || !(rope->flags & kEnt_Visible))
+        return false;
+    CutRope(uint32_t(segment));
+    return true;
+}
+
+// @func 0x001F4F38 TweenActor::CutRopeAlong
+void TweenActor::CutRopeAlong(const ape::Vec3& from, const ape::Vec3& to)
+{
+    CutRopeIfHit(float(g_tgtRangeCutRopeColSizeSqr), from, to);
+}
+
+// @func 0x001EF330 TweenActor::UpdateUserFrame
+void TweenActor::UpdateUserFrame()
+{
+    constexpr float kProbeAbove = 2.0f;
+    constexpr float kProbeLength = 4.0f;
+    constexpr uint32_t kGroundFilter = 0xD;
+    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    ape::Quat rotation;
+    ape::QuatFromEuler(tweenDef->field_190.x, tweenDef->field_190.y, tweenDef->field_190.z, rotation);
+    ape::Matrix34 local;
+    ape::Matrix34FromQuat(local, rotation, tweenDef->field_180);
+    userFrame = transform;
+    ape::Matrix34PreMultiply(userFrame, local);
+
+    ape::Vec3& position = userFrame.translation;
+    const ape::Vec3 from{position.x, position.y + kProbeAbove, position.z, 0.0f};
+    const ape::Vec3 to{from.x, from.y - kProbeLength, from.z, 0.0f};
+    physics::RayHit hit;
+    if (physics::CastRayClosest(from, to, kGroundFilter, hit))
+        position.y = from.y - hit.fraction * kProbeLength;
+}
+
+// @func 0x001EEF20 TweenActor::SweepLockOn
+bool TweenActor::SweepLockOn(const ape::Vec3& origin, const ape::Vec3& direction, float& distance, bool& hitTarget)
+{
+    auto* lockOn = static_cast<physics::WorldObject*>(phantom);
+    if (!lockOn || !lockOn->GetWorld() || lockOn->Type() != physics::ObjectType::Phantom)
+        return false;
+
+    const float range = float(g_tgtRangeRangeMax);
+    const ape::Vec3 to{origin.x + direction.x * range, origin.y + direction.y * range,
+                       origin.z + direction.z * range, 0.0f};
+    std::vector<physics::ShapeCastResult> hits;
+    lockOn->AsPhantom()->LinearCastAll(origin, to, hits);   // nearest first
+
+    bool touched = false;
+    for (const physics::ShapeCastResult& hit : hits) {
+        // Only bodies carry an owner; phantoms and level geometry have none.
+        Entity* owner = nullptr;
+        if (hit.object && hit.object->Type() == physics::ObjectType::Body)
+            owner = reinterpret_cast<Entity*>((uintptr_t)hit.object->GetProperty(physics::kProp_OwnerPtr, 0));
+        if (!touched && owner != this) {
+            const float dx = hit.position.x - origin.x, dy = hit.position.y - origin.y,
+                        dz = hit.position.z - origin.z;
+            distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            touched = true;
+        }
+        if (owner && field_348 && owner->object && owner->object->GetNameHash() == field_348) {
+            hitTarget = true;
+            break;
+        }
+    }
+    return touched;
+}
+
+// @func 0x001F02A8 TweenActor::FireFrame
+ape::Matrix34 TweenActor::FireFrame() const
+{
+    const float* fireOffset = g_tgtRangeFireOffset.Get();
+    // The user's frame pitched by the aim; its position stays, raised.
+    ape::Matrix34 pitched = field_358->transform;
+    ape::Matrix34 pitch = ape::world::kWorldIdentity;
+    ape::Matrix34RotationX(-AimPitch(), pitch);
+    const ape::Vec3 base = pitched.translation;
+    ape::Matrix34PreMultiply(pitched, pitch);
+    const ape::Vec3 origin{base.x, base.y + fireOffset[1], base.z, 0.0f};
+    const float ox = fireOffset[0], oz = fireOffset[2];
+    const ape::Vec3 firePoint{origin.x + pitched.xAxis.x * ox + pitched.zAxis.x * oz,
+                              origin.y + pitched.xAxis.y * ox + pitched.zAxis.y * oz,
+                              origin.z + pitched.xAxis.z * ox + pitched.zAxis.z * oz, 0.0f};
+
+    const ape::Vec3& forward = static_cast<const camera::FixedCameraMode*>(cameraMode)->transform.zAxis;
+    const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    frame.yAxis = up;
+    frame.zAxis = {forward.x, forward.y, forward.z, 0.0f};
+    ape::Vec3 side{up.y * forward.z - up.z * forward.y, up.z * forward.x - up.x * forward.z,
+                   up.x * forward.y - up.y * forward.x, 0.0f};
+    const float inv = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    frame.xAxis = {side.x * inv, side.y * inv, side.z * inv, 0.0f};
+    frame.translation = firePoint;
+    return frame;
+}
+
+// @func 0x001F0694 TweenActor::StartUserPropScript
+void TweenActor::StartUserPropScript()
+{
+    constexpr uint32_t kUserProp = 0x366FD481u;
+    constexpr uint32_t kVarThis = 0x0027469Eu;   // "this"
+    if (!field_358 || FindEntity(kUserProp))
+        return;
+    ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(field_390[2], 0, true);
+    if (!script)
+        return;
+    auto* instance = new ape::ApeAnimScriptInstance(script);
+    ape::ApeAnimScriptVar* self = instance->FindVar(kVarThis);
+    if (self && self->GetType() == ape::AnimScriptVarType::Object)
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(EntityWorldObjectRef(field_358));
+    instance->SetRemoveWhenFinished(true);
+    ape::ApeAnimScriptInstance::Register(instance);
+}
+
 // @func 0x001ED5F4 TweenActor::~TweenActor
 // @func 0x001ED72C TweenActor::~TweenActor (deleting)
 // @func 0x001ED774 TweenActor::~TweenActor (deleting thunk, +0x180)
@@ -1291,7 +1686,6 @@ bool TweenActor::InteractionBegin(Entity* /*user*/)
     return true;
 }
 
-// TODO(0x001EDD84 TweenActor::TakeUser)
 // @func 0x001EDD84 TweenActor::TakeUser
 void TweenActor::TakeUser(Entity* user)
 {
@@ -1522,6 +1916,103 @@ bool InteractivePropB::Release(bool kill)
             attached->Release(true);
     }
     return ActorEntity::Release(kill);
+}
+
+// @func 0x001F70B4 InteractivePropB::OnMessage
+bool InteractivePropB::OnMessage(const Message& message)
+{
+    if (message.type == kMsg_Update)
+        return UpdateUseState();
+    return true;
+}
+
+// @func 0x001F69B0 InteractivePropB::UpdateUseState
+bool InteractivePropB::UpdateUseState()
+{
+    constexpr uint32_t kUseClip = 0xBDBF4061u;
+    constexpr uint32_t kVar_Usable = 0xDD61613Cu;     // see CanInteractWith
+    constexpr uint32_t kReleaseScriptState = 0x69290FD4u;
+    constexpr uint32_t kKnockEvent = 0x10BD7285u;
+    Entity* user = InteractionUser(EntityInteraction(this));
+    if (user && !user->HasTypeBit(3))
+        user = nullptr;
+
+    const int state = GetState(0);
+    if (state == 2) {
+        if (TimeInState(0) < field_200)
+            return true;
+        SetState(0, 0);
+        return false;
+    }
+    if (state != 1 || !user)   // NOTE: the console does not check for a missing user
+        return true;
+
+    auto* anim = static_cast<components::AnimComponent*>(user->GetCharacterComponent());
+    if (FramesInState(0) == 0) {
+        // The user turns to face the prop (on the ground plane) and starts
+        // the use clip.
+        ape::Vec3 toProp{Position().x - user->Position().x, 0.0f, Position().z - user->Position().z, 0.0f};
+        const float inv = 1.0f / std::sqrt(toProp.x * toProp.x + toProp.z * toProp.z);
+        toProp = {toProp.x * inv, 0.0f, toProp.z * inv, 0.0f};
+        const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+        ape::Vec3 side{up.y * toProp.z - up.z * toProp.y, up.z * toProp.x - up.x * toProp.z,
+                       up.x * toProp.y - up.y * toProp.x, 0.0f};
+        const float sideInv = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+        ape::Matrix34 facing;
+        facing.xAxis = {side.x * sideInv, side.y * sideInv, side.z * sideInv, 0.0f};
+        facing.yAxis = up;
+        facing.zAxis = toProp;
+        facing.translation = user->Position();
+        user->SetTransform(facing);
+        anim->StopLayer(0);
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kUseClip, 0, false, -1);
+    }
+
+    const float progress = anim->LayerTime(false, 0) / anim->LayerDuration(0);
+    if (progress >= field_1F8) {
+        if (attached && animScript) {
+            ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_Usable);
+            if (var && var->GetType() == ape::AnimScriptVarType::Int && var->GetInt() != 0) {
+                // The prop lets go of what hangs from it.
+                DetachChild(attached);
+                auto* linked = static_cast<TargetableCLinked*>(attached);
+                linked->linkedFlags &= ~TargetableCLinked::kLinked_OnProp;
+                linked->linkedFlags |= TargetableCLinked::kLinked_Dropped;
+                attached->Release(false);
+                attached = nullptr;
+                SetTimeScale(kReleaseScriptState, true);
+                SetState(0, 3);
+                return false;
+            }
+        }
+        if (useTime > 0.0f) {
+            // A timed prop knocks the user away from it.
+            ape::Vec3 away{user->Position().x - Position().x, user->Position().y - Position().y,
+                           user->Position().z - Position().z, 0.0f};
+            const float inv = 1.0f / std::sqrt(away.x * away.x + away.y * away.y + away.z * away.z);
+            EntityHitRecord hit;
+            hit.source = this;
+            hit.reaction = field_204;
+            hit.damageBits = 0;
+            hit.flags = uint16_t(3u << 13);
+            if (classBits & 1)
+                hit.flags |= EntityHitRecord::kHit_FromPlayer;
+            hit.vec10 = {away.x * inv, away.y * inv, away.z * inv, 0.0f};
+            hit.data.knock.amount = useTime;
+            hit.data.knock.knockback = 0.0f;
+            static_cast<ScriptedEntity*>(user)->OnHitCategory3(hit);
+            GameEvent event{};
+            InitEvent1C(event, kKnockEvent, 0, 0);
+            g_game->RecordEvent(0, event);
+            SetState(0, 2);
+            return false;
+        }
+    }
+    if (!anim->IsDone(0, false))
+        return true;
+    static_cast<Character*>(user)->LeaveInteractState();
+    SetState(0, 0);
+    return false;
 }
 
 // @func 0x001F66E8 InteractivePropB::InteractionBegin

@@ -1,5 +1,6 @@
 // openTIT - Application lifecycle.
 #include "sly/SlyApp.h"
+#include "sly/LoadingScreen.h"
 #include "sly/frame/FrameServices.h"
 
 #include "ape/core/ApeString.h"
@@ -18,10 +19,11 @@ SlyApp g_app;
 int32_t g_appState = kAppState_Starting;
 uint32_t g_systemEventFlags = 0;
 
-// TODO: hooks of the original start-up/shutdown that belong to other
-// modules: 0x000AC03C (game side teardown before the engine's) and the NP
-// manager callback registered at the end of AppInit.
-static void GameTeardown() {}
+// Game side teardown before the engine's: the loading screen thread and its
+// resources go first (0x000AC03C).
+// TODO: the NP manager callback registered at the end of AppInit is not
+// reconstructed.
+static void GameTeardown() { LoadingScreenShutdown(); }
 
 // The GUI renders into the full display (no viewport) and is shut down
 // with the application.

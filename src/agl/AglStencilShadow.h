@@ -100,4 +100,24 @@ void SceneDrawBeginHook();
 void SceneDrawSetupHook();
 void SceneDrawOpaqueDoneHook();
 
+// Lays the half resolution stencil shadow buffer over the view being drawn.
+void ComposeStencilShadows();
+// Start and end of the stencil shadow pass of a view.
+void BeginStencilShadowPass();
+void EndStencilShadowPass();
+// Fills the half resolution depth buffer from the depth of the eye being drawn.
+void DownsampleShadowDepth();
+
+// Called by the game's scene draws after the mesh emitters: when the view
+// being drawn renders into the back buffer (and is not drawing the resolve
+// copy) the back buffer is resolved, its targets bound again with the
+// view's viewport, and the cached material blend/depth state is dropped
+// (0x00518574).
+void ResolveBackBufferAfterEmitters();
+
+// The renderer's HUD scene (drawScene of the HUD 3D view, through the
+// game's 0x0048C91C): depth cleared, the UI bucket, the mesh and sprite
+// emitters, the game's draw list and the post-primitive bucket (0x0051A918).
+void DrawHudScene();
+
 } // namespace agl

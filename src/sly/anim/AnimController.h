@@ -99,6 +99,8 @@ struct alignas(16) BonePivot {
 
 class AnimController {
 public:
+    using PoseHook = void (*)(void* arg);
+
     // Flag word (+0x28).
     enum Flags : uint16_t {
         kFlag_20         = 1u << 5,    // NOTE: set by the constructor, meaning unknown
@@ -111,7 +113,8 @@ public:
         kFlag_AlwaysAnimate = 1u << 12,
         kFlag_2000       = 1u << 13,   // NOTE: set by the constructor, meaning unknown
         kFlag_Running    = 1u << 14,
-        kFlag_NoLod      = 1u << 15,   // animate even when not drawn and far away
+        kFlag_NoLod      = 1u << 15,   // animate even when not drawn and far away (set by the constructor,
+                                       // cleared at the end of every frame: the first frame always animates)
     };
 
     // A (callback, context) pair registered by a component for the
@@ -159,6 +162,21 @@ public:
     void UpdateLayers(float dt);
     // 0x0034D1A8 (TODO): blends the sampled layers into the object's skeleton.
     void BuildPose(float dt);
+    // 0x0034E4C8 (TODO): writes the built pose into the object's skeleton
+    // (bone matrices, attached objects, IK fix-ups).
+    void ApplyPose();
+
+    // Installs (or with null clears) the pose hook. NOTE: inlined into its
+    // callers on the console (no address of its own).
+    void SetPoseHook(PoseHook hook, void* arg)
+    {
+        poseHook = hook;
+        poseHookArg = hook ? arg : nullptr;
+    }
+
+    // Removes the controls playing `binding` (every control when null) from
+    // the layers' skeletons (0x0034A1FC).
+    void RemoveClipControls(const HkaAnimationBinding* binding);
 
     // 0x0034F518 / 0x0034F580: event listeners.
     void AddListener(void* callback, void* context);
@@ -199,8 +217,11 @@ public:
     uint8_t phase = 0;                        // +0x2A frames left until the next LOD update
     float lodDistance = 0.0f;                 // +0x2C beyond it, animate on the phase only (< 0: default)
     float cullDistance = 0.0f;                // +0x30 hidden objects animate within it (0 = never)
-    uint32_t field_34 = 0;
-    uint32_t field_38 = 0;
+    // +0x34 / +0x38: called with its argument once the pose is in the
+    // object's skeleton and before the bone overrides are applied
+    // (gameplay code aims bones here). Null when unused.
+    PoseHook poseHook = nullptr;
+    void* poseHookArg = nullptr;
     AnimEventCallback eventCallback = nullptr;    // +0x3C
     void* eventUserData = nullptr;            // +0x40
     Listener listeners[kMaxListeners] = {};   // +0x44 (a fixed pool on the console)
@@ -316,6 +337,27 @@ void BuildPendingPoses(float dt);
 void AnimFrameHook();
 // 0x0034E364: the same for the controllers of `list`.
 void BuildPendingPoses(float dt, const ape::ApeTArray<AnimController*>& list);
+// End of the animation frame: every controller whose pose was built
+// applies it, and the per-frame flags are cleared (0x0034F3A0 for every
+// controller, 0x0034F460 for the controllers of `list`).
+void FinishPendingPoses();
+void FinishPendingPoses(const ape::ApeTArray<AnimController*>& list);
+
+// A loaded animation file (0x0106BC00, 16-byte records): the clip
+// registered under `name`, the file's resource (a counted Havok object) and
+// the skeleton binding it registered under `skeletonName`, if any.
+struct LoadedAnimation {
+    uint32_t name = 0;              // +0x00
+    void* resource = nullptr;       // +0x04
+    uint32_t skeletonName = 0;      // +0x08
+    void* skeleton = nullptr;       // +0x0C
+};
+ape::ApeTArray<LoadedAnimation>& LoadedAnimations();
+// Unloads the animation registered as `name`: every controller stops its
+// controls of the clip, the clip (and the skeleton binding it registered)
+// leave the registries and the resource is released. False when no such
+// animation is loaded (0x0034A3D4).
+bool UnloadAnimation(uint32_t name);
 
 // Animation clips by name hash (0x0106BBE8).
 ape::ApeTSortedMap<void*>& AnimClips();

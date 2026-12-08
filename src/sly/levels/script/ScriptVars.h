@@ -16,6 +16,8 @@
 
 #include <cstdint>
 
+namespace ape { namespace world { class ApeObj; } }
+
 namespace sly {
 
 class WorldObject;
@@ -167,6 +169,12 @@ T HandleVarValue(ape::ApeAnimScriptInstance* instance, uint32_t varHash)
     auto* var = FindTypedVar<ScriptHandleVar<T, kType>>(instance, varHash, kType);
     return var ? var->GetValue() : T{};
 }
+
+// Points the instance's object variable `varHash` at `object` (counted),
+// releasing what it held; nothing happens when the instance has no object
+// variable of that name (0x00767CB8).
+void SetScriptObjectVar(ape::ApeAnimScriptInstance* instance, uint32_t varHash,
+                        ape::world::ApeObj* object);
 
 // Adds the eight prototypes under their element names.
 void RegisterScriptVars();

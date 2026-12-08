@@ -279,6 +279,15 @@ private:
     std::vector<std::pair<const void*, std::unique_ptr<EntityListener>>> m_entityListeners;
 };
 
+// One contact of a linear shape cast (an hkpRootCdPoint of the all-hits
+// collector hkpAllCdPointCollector on the console).
+struct ShapeCastResult {
+    float fraction = 1.0f;                        // along the cast where the shape first touches
+    ape::Vec3 position{ 0.0f, 0.0f, 0.0f, 0.0f }; // contact point on the hit object
+    ape::Vec3 normal{ 0.0f, 1.0f, 0.0f, 0.0f };   // from the hit object towards the cast shape
+    WorldObject* object = nullptr;                // the hit body
+};
+
 // -- phantoms ----------------------------------------------------------------------
 
 class PhantomListener {
@@ -311,6 +320,13 @@ public:
 
     // Objects overlapping the phantom after the last update.
     const std::vector<WorldObject*>& Overlaps() const { return m_overlaps; }
+
+    // Moves the phantom to `position` and sweeps its shape from there to `to`
+    // against the bodies of its world its filter word accepts, collecting
+    // every contact (nearest first); returns the count, 0 when the phantom is
+    // not in a world (hkpShapePhantom::setPositionAndLinearCast with an
+    // hkpAllCdPointCollector).
+    int LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out);
 
     void SetListener(const void* key, std::unique_ptr<PhantomListener> listener);
     void RemoveListener(const void* key);
@@ -389,6 +405,14 @@ public:
     // Moves `body`'s shape from `from` towards `to` against the other bodies;
     // returns the reached fraction (1 when the way is free).
     float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const;
+    // Moves `shape` (placed with its owner's frame `from`) to the position
+    // `to` and reports every body it touches on the way whose filter word is
+    // accepted against `filterInfo` (0 accepts everything), one contact per
+    // body at its first touch, nearest first; `ignore` is skipped. Returns the
+    // number of contacts (hkpShapePhantom::setPositionAndLinearCast with an
+    // all-hits collector on the console).
+    int CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
+                     const WorldObject* ignore, std::vector<ShapeCastResult>& out) const;
 
     // Template bodies of the level's physics data, by name (the bodies of the
     // level's Havok packfile on the console).
@@ -421,6 +445,8 @@ void DestroyWorld();
 bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                    ape::Vec3* normal = nullptr, float* depth = nullptr);
 bool ShapeOverlapsAabb(const Shape& shape, const ape::Matrix34& frame, const ape::Aabb& box);
+// Point of the placed shape closest to `point` (the point itself when inside).
+ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, const ape::Vec3& point);
 // Ray [from, to] against a placed shape; fraction and normal of the entry point.
 bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, const ape::Matrix34& frame,
               float& fraction, ape::Vec3& normal);

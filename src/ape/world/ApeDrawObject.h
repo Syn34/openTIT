@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace agl { class AglRenderTarget; }
+namespace agl { class AglRenderTarget; struct AglRenderCallbackList; }
 
 namespace ape::world {
 
@@ -96,5 +96,13 @@ void BeginDynamicObjectView(agl::AglRenderTarget* target);
 void EndDynamicObjectView(agl::AglRenderTarget* target);
 // Forced draw of the visible dynamic objects, last to first.
 void DrawVisibleDynamicObjects();
+
+// The world's callbacks run after the instances of the main view
+// (0x011957E8), before the debug shapes.
+agl::AglRenderCallbackList& WorldDebugRenderCallbacks();
+// Render thread, after the world instances of a view: for the main view,
+// while world debug drawing is set up, the debug callbacks, the queued
+// debug shapes and the light volume callbacks (0x00575C34).
+void DrawWorldAfterInstances();
 
 } // namespace ape::world

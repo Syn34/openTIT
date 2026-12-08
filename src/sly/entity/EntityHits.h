@@ -93,5 +93,11 @@ void DropDeferredHits(const ScriptedEntity* target);
 // queue (0x000CF214).
 void FlushDeferredHits();
 
+// Sends a blast hit (category 2) to every scripted entity in its area and
+// pushes the dynamic bodies there (0x000E1C28). The area is a sphere of
+// blast.outerRadius around vec10 or, when the four words at +0x20 hold a
+// non-zero vector, the box of those half extents around vec10.
+void BroadcastBlast(EntityHitRecord& hit);
+
 } // namespace entity
 } // namespace sly

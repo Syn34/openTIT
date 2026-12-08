@@ -233,3 +233,20 @@
   (0x003B6C30 / 0x003B39A8 / 0x003B4670) are not ported.
 * Penguin balance (`PenguinBalance.cpp`): constructor 0x003F834C, montage hooks 0x003FE750 /
   0x003FE918; the game (slots 20/21/28/34) is not ported.
+
+## Round 7 (worker A)
+* System Cracker: the composite layer's scene draw 0x003E4310 (`DrawSystemCrackerCompLayer`:
+  colour/depth clear, then the bottom layer's draw). The bottom layer draw 0x0048C874 (game
+  module, wrapper of agl's 0x00518E78) has an untagged stand-in `DrawSystemCrackerBottomLayer`
+  that runs `sly::DrawFullScene` (same buckets); both are installed by CreateLayerViews now.
+* Mega knight: the constructor 0x00305A44 (phases, camera controller on camera 0x001EFED1,
+  stamp manager, platform, arm spawners, ropes = tween actors (type bit 67), arms 0x314..0x31C
+  with their aim targets 0x320..0x328, shoulder pairs, heart, floor ripple, bones, boss scripts,
+  three listener keys), `MegaKnightDef::Spawn` 0x003072A8 (type bit 18), the tracking block
+  constructor 0x00768298 (`history` is now a 16-record ring), `ResetStateBlock` 0x00768478, the
+  aim pose hook 0x003120F8 (its body 0x00311A60 `UpdateAimIK` is still a TODO) and
+  `CheckRopeCut` 0x0030912C. `field_314` is three arm entities (was [4]); `targetArm` (+0x424)
+  is a bone. `MKClearCharacterHooks` / `MKStopListening` are real now.
+* Not done: the dragon constructor 0x002F6578 (needs DragonBodyPart's name/hash/bone fields and
+  its constructor 0x00767C20, list B) and `DragonBossDef::Spawn` 0x002F7BC4; the stamp/missile
+  record runtime 0x003081C8 / 0x003087C0 / 0x00308C98 / 0x0030B6D8.

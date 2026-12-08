@@ -91,6 +91,7 @@ public:
     void PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera, const ape::Matrix34& toRadar,
                    bool project) const;
 
+    // @func 0x00772808 HudType8000::Blocked
     bool Blocked() const { return (stateWord & (kF_Blocked | kF_Suppressed)) != 0; }
 
     uint32_t clips[5] = {};          // +0xA4 clip per state

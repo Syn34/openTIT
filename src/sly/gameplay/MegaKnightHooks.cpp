@@ -4,6 +4,8 @@
 #include "sly/components/RadarComponent.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/game/GameMessages.h"
 
 namespace sly {
 namespace gameplay {
@@ -77,8 +79,11 @@ entity::GameCamera* MKGameCamera() { return nullptr; }
 void MKRippleKnock(entity::Entity*) {}
 void MKCameraRemoveMode(entity::GameCamera*, void*) {}
 void MKClearPlayerTargetingFlag(entity::Entity*) {}
-void MKClearCharacterHooks(entity::Entity*) {}
-void MKStopListening(entity::Entity*) {}
+void MKClearCharacterHooks(entity::Entity* boss)
+{
+    entity::CharacterCompSetPoseHook(boss->GetCharacterComponent(), nullptr, nullptr);
+}
+void MKStopListening(entity::Entity* boss) { UnregisterListener(boss, true); }
 } // namespace gameplay
 } // namespace sly
 
@@ -91,5 +96,10 @@ ape::Matrix34 MKSpawnPointTransform(const Spawner*)
                          {0.0f, 0.0f, 0.0f, 0.0f}};
 }
 
+bool MKListenerTakesBeamHits(entity::Entity* target)
+{
+    (void)target;
+    return false;
+}
 } // namespace gameplay
 } // namespace sly

@@ -31,13 +31,13 @@ RayHit ToRayHit(const RayResult& result)
 
 } // namespace
 
-int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, RayHit* hits, int maxHits)
+int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, RayHit* hits, int maxHits, uint32_t filterInfo)
 {
     World* world = CurrentWorld();
     if (!world || maxHits <= 0)
         return 0;
     std::vector<RayResult> results((size_t)maxHits);
-    int count = world->CastRayAll(from, to, 0, results.data(), maxHits);
+    int count = world->CastRayAll(from, to, filterInfo, results.data(), maxHits);
     for (int i = 0; i < count; ++i)
         hits[i] = ToRayHit(results[(size_t)i]);
     return count;

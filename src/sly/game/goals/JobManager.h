@@ -378,6 +378,15 @@ public:
     // Lets every goal of the player prepare its scripts and reapply its
     // hints while a job runs (0x002DFEFC).
     void PrepareGoalScripts() const;
+    // Level start of the goals (0x002DF198): the players go to the
+    // checkpoints of their first open goal, the current episode's clue
+    // bottle and mask spawners fire for what is still missing, a hub's
+    // entities of the index table that were found play their "found"
+    // state, the goals are restored, the player is attached to the tracked
+    // goal's checkpoint (path or wall), the coin counter shows, the safe
+    // and the job-end entity are found and bound, and the bottle counter
+    // and the follow element are refreshed.
+    void StartLevelGoals();
     // Stores the running job's value in the profile record (0x002DFFDC).
     void SetRunningJobValue(uint32_t value) const;
     // Masks collected over every active record (0x002DDC5C).
@@ -722,6 +731,10 @@ bool TakeRespawnOverride(ape::Matrix34* out, bool* wasSet);
 // Character entity is put on its path after a teleport (0x0012BF70).
 // NOTE: used for the checkpoints' "attachToSpline" option.
 void CharacterSnapToGround(entity::Entity* character);
+// Character entity holds on to the wall at its position (0x001662F4, used
+// for the checkpoints' "attachToWallAtCheckPoint" option). NOTE: not
+// ported by the character module yet.
+void CharacterAttachToWall(entity::Entity* character);
 // The active game camera resets behind the player (game world +0x1281E0,
 // camera of slot +0x159, virtual slot 7).
 void GameCameraReset();
@@ -831,7 +844,8 @@ void GameWorldSetStateData(const char* message, uint32_t player);
 uint32_t LiveJobId();
 // 0x0029D838 on a targeting component.
 void TargetingSetEnabled(void* targeting, bool enabled);
-// Word +0x44 bits 0-2 of the job manager's object +0x40 (a safe state).
+// State of the job manager's safe (+0x40, the safe entity's interaction
+// component: its state word +0x44, bits 0-2).
 int SafeSourceState(const void* source);
 
 } // namespace game

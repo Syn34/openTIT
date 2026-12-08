@@ -21,6 +21,7 @@
 
 #include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIBehaviours.h"
+#include "sly/levels/ai/AIController.h"
 #include "sly/components/Components.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/entity/Character.h"
@@ -233,6 +234,11 @@ void RadarGuideHide(entity::Entity* guide)
 }
 // TODO(0x0106C3B4): the HUD byte is not modelled.
 bool HudCoinCounterLocked() { return false; }
+bool ListenerHitLocked(const entity::EntityListener* listener)
+{
+    const auto* controller = dynamic_cast<const levels::ai::AIController*>(listener);
+    return controller && (controller->flags1 & levels::ai::AIController::kF1_HitLocked);
+}
 // TODO(controller components): the radar button state is not wired.
 bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
 int16_t* ProfileRadarActivations(uint8_t profile)

@@ -12,6 +12,11 @@
 #include "sly/game/SpawnManager.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/game/goals/Goal.h"
+#include "sly/game/PlayerAbilities.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudType8000.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/entity/Entity.h"
 #include "sly/levels/GameServices.h"
 
 #include <vector>
@@ -565,6 +570,187 @@ void JobManager::PrepareGoalScripts() const
             goal->PrepareScripts();
             goal->ReapplyHints(nullptr);
         }
+    }
+}
+
+namespace {
+
+// 0x01068420: while set, the hub's found entities do not play their
+// "found" state. NOTE: a debug byte; nothing in the port sets it.
+bool g_hubEntitiesIgnoreFound = false;
+
+// Callbacks bound at level start. The bottle group reports the index of
+// the spawner whose bottle was picked up (0x002E70B8); the safe asks
+// whether it may open (0x002E74C8) and stores its state when the
+// interaction ends (0x002E7588).
+void BottleCollectedCallback(Spawner*, int32_t spawnerIndex, void* context)
+{
+    static_cast<JobManager*>(context)->OnBottleCollected(uint32_t(spawnerIndex));
+}
+bool SafeCanStartCallback(entity::InteractionComponent*, void* context)
+{
+    // NOTE: the console hands the safe's owner entity to the prompt; the
+    // port's prompt goes to the local player.
+    return static_cast<JobManager*>(context)->CanOpenSafe(0);
+}
+void SafeEndedCallback(entity::InteractionComponent* safe, void* context)
+{
+    static_cast<JobManager*>(context)->StoreSafeState(safe->state);
+}
+
+} // namespace
+
+// @func 0x002DF198 JobManager::StartLevelGoals
+void JobManager::StartLevelGoals()
+{
+    constexpr uint32_t kGroup_Bottles = 0xFE71E1BBu;     // NOTE: group names unknown
+    constexpr uint32_t kGroup_Masks = 0xCE33CC21u;
+    constexpr uint32_t kEntity_Safe = 0x8624AF0Bu;       // NOTE: entity names unknown
+    constexpr uint32_t kEntity_JobEnd = 0xE07DD018u;
+    constexpr uint32_t kState_Found = 0x3032DD97u;       // NOTE: state names unknown
+    constexpr uint32_t kState_JobRunning = 0xA772696Eu;
+    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;   // "CoinCounter" (0x00F64CDC)
+    constexpr uint32_t kGoalFlag_HasAssociatedPlayer = 0x20;
+    constexpr uint32_t kTypeBit_Climber = 3;             // Entity::typeBits[0] bit 3
+    constexpr uint32_t kTypeBit_JobEndListener = 65;     // Entity::typeBits[2] bit 1
+    constexpr uint32_t kDisplay_FollowElement = 0x02000000u;   // GameSettings display bit 25
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};      // 0x01164CA4
+
+    // Players start at the checkpoints of their first open goal.
+    // NOTE: the console does this for every local player block; the port
+    // models the local player's goal list only.
+    if (trackedGoal && (trackedGoal->flags & kGoalFlag_HasAssociatedPlayer))
+        GameWorldUseAssociatedPlayer(trackedGoal);
+    Goal* firstOpen = nullptr;
+    for (uint32_t i = 0; i < PlayerGoalCount() && !firstOpen; ++i) {
+        Goal* goal = PlayerGoalListAt(i);
+        if (goal->GetStatus() != goals::kGoal_Complete)
+            firstOpen = goal;
+    }
+    PlacePlayerForGoal(firstOpen);
+    PlaceCompanionsForGoal(firstOpen);
+
+    PlayerProgress& progress = CurrentProgress();
+    Job* episode = CurrentEpisode();
+
+    // Clue bottles still missing in the current episode.
+    SpawnGroup* bottles = g_spawnManager ? g_spawnManager->FindGroup(kGroup_Bottles) : nullptr;
+    if (bottles && episode && episode->bottleSlot != 0xFF) {
+        bottles->onSpawnData = this;
+        bottles->onSpawn = &BottleCollectedCallback;
+        const uint8_t slot = episode->bottleSlot;
+        if (slot >= PlayerProgress::kEpisodeSlots) {
+            ape::TempFormat("Episode Index is out of bounds '%i'! Range is [0 - %i]! Have an engineer increase if "
+                            "needed!",
+                            slot, PlayerProgress::kEpisodeSlots);
+        } else {
+            const uint32_t found = progress.bottleBits[slot];
+            for (int32_t i = 0; i < g_defaultBottleCount && i < bottles->spawnerCount; ++i) {
+                if (!(found & (1u << i)))
+                    bottles->ActivateSpawner(i);
+            }
+        }
+    }
+
+    // Masks still missing.
+    SpawnGroup* masks = g_spawnManager ? g_spawnManager->FindGroup(kGroup_Masks) : nullptr;
+    if (masks && episode) {
+        for (Spawner* spawner = masks->firstSpawner; spawner; spawner = spawner->nextInGroup)
+            ActivateMaskSpawner(spawner, progress.maskBits);
+    }
+
+    // In the episode's hub, the entities of the index table already found
+    // in this episode play their "found" state.
+    if (episode && episode->levelHub != 0 && episode->levelHub == RunningLevel()) {
+        const uint8_t foundBits = progress.entityBits[episode->episode];
+        ape::ApeTSortedMap<uint8_t*>& indices = EpisodeEntityIndices();
+        const auto* entries = indices.Data();
+        for (uint16_t i = 0; i < indices.Count(); ++i) {
+            const bool found = (foundBits & (1u << *entries[i].value)) && !g_hubEntitiesIgnoreFound;
+            entity::Entity* hubEntity = entity::FindEntity(entries[i].key);
+            if (hubEntity && found)
+                hubEntity->SetScriptState(kState_Found);
+        }
+    }
+
+    RestoreGoals(true, false);
+
+    // The player is put on a path or a wall at the tracked goal's checkpoint
+    // when the goal asks for it; otherwise a climbing character leaves its
+    // states.
+    entity::Entity* player = PlayerEntity();
+    if (player && player->HasTypeBit(kTypeBit_Climber) && trackedGoal) {
+        int index = trackedGoal->CheckpointIndexOf(player);
+        if (index == -1)
+            index = PlayerCharacterSlot();
+        const uint8_t bit = uint8_t(1u << (index & 7));
+        const goals::GoalBlob& attachToPath = trackedGoal->blobs[1];   // "attachToSplineAtCheckPoint"
+        const goals::GoalBlob& attachToWall = trackedGoal->blobs[3];   // "attachToWallAtCheckPoint"
+        if (attachToPath.data && (attachToPath.data[index >> 3] & bit)) {
+            CharacterSnapToGround(player);
+        } else if (attachToWall.data && (attachToWall.data[index >> 3] & bit)) {
+            CharacterAttachToWall(player);
+        } else if (player->GetState(0) != 0 || player->GetState(1) == 10) {
+            player->SetState(0, 0);
+            player->SetState(1, 0);
+        }
+    }
+
+    if (!components::HudCoinCounterLocked()) {
+        if (hud::HudObject* coins = hud::Find(kHud_CoinCounter)) {
+            const PlayerProfileRef profile{PlayerBlockProfile(0)};
+            coins->ShowText(-1.0f, ape::TempFormat("%d", profile.GetField70()), true, false, nullptr, kNoTint);
+        }
+    }
+
+    // The safe: its interaction asks the job manager whether it may open
+    // and reports its state back. Its state follows the debug switch or
+    // the episode's record, and the record takes the result.
+    safeSource = nullptr;
+    if (entity::Entity* safeEntity = entity::FindEntity(kEntity_Safe)) {
+        auto* safe = static_cast<entity::InteractionComponent*>(entity::EntityInteraction(safeEntity));
+        safeSource = safe;
+        if (safe) {
+            safe->canStart = &SafeCanStartCallback;
+            safe->canStartContext = this;
+            safe->onEnded = &SafeEndedCallback;
+            safe->onEndedContext = this;
+            bool opened;
+            if (g_debugOpenSafes == 1)
+                opened = false;
+            else if (g_debugOpenSafes > 1)
+                opened = true;
+            else
+                opened = episode && (progress.episodes[episode->episode].flags & 7) == 3;
+            if (g_debugOpenSafes > 0 || episode) {
+                if (opened) {
+                    safe->interactFlags |= entity::InteractionComponent::kFlag_Withdrawn;
+                    safe->SetState(entity::InteractionComponent::kState_Disabled);
+                } else {
+                    safe->SetState(entity::InteractionComponent::kState_Available);
+                }
+                if (episode) {
+                    EpisodeProgress& record = progress.episodes[episode->episode];
+                    record.flags = uint16_t((record.flags & ~7u) | (uint32_t(safe->state) & 7u));
+                }
+            }
+        }
+    }
+
+    // The entity told when a job ends knows a job is running.
+    field_44 = nullptr;
+    if (entity::Entity* listener = entity::FindEntity(kEntity_JobEnd)) {
+        if (listener->HasTypeBit(kTypeBit_JobEndListener))
+            field_44 = listener;
+    }
+    if (field_44 && instance)
+        field_44->SetScriptState(kState_JobRunning);
+
+    UpdateBottleHud(false);
+    if (hud::HudType8000* follow = hud::HudType8000::FollowElement()) {
+        follow->stateWord &= ~uint32_t(hud::HudType8000::kF_Suppressed);
+        if (g_game && (g_game->settings.flags & kDisplay_FollowElement))
+            hud::HudType8000::ShowElement(follow);
     }
 }
 
