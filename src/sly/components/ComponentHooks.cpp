@@ -1,5 +1,6 @@
 // openTIT - Component hooks (stubs).
 #include "sly/components/ComponentHooks.h"
+#include "ape/world/ApeProcAnim.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/RadarComponent.h"
@@ -205,11 +206,10 @@ void ReleaseInteractionBody(void*) {}
 void* ContactRemovedEventBody(const void*, int) { return nullptr; }
 // TODO(0x0091ECA8)
 void RigidBodySetPositionAndRotation(void*, const ape::Vec3&, const ape::Vec4&) {}
-// TODO(0x0057C408 render node animation, engine side)
-void RenderNodeAnimate(float, void*, ape::Matrix34& out)
+// The engine's procedural animation (ape/world/ApeProcAnim.h, 0x0057C408).
+void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out)
 {
-    out = {};
-    out.xAxis.x = out.yAxis.y = out.zAxis.z = 1.0f;
+    ape::world::AnimateProcAnim(*static_cast<ape::world::ApeRenderNode*>(renderNode), dt, out);
 }
 // TODO(0x007EE08C on +0x19B)
 void RigidBodySetHalf19B(void*, float) {}
@@ -442,43 +442,6 @@ bool EntityShootingIgnored(const entity::Entity* entity)
     return false;
 }
 
-// TODO(0x005ACF90 / 0x005AD0A0 projector pool of the world renderer): the
-// pool is not ported; the records are kept here so the projector components
-// (and the sentry light cone built on them) keep working.
-namespace {
-constexpr int kRenderProjectorCount = 0x40;
-RenderProjector g_renderProjectors[kRenderProjectorCount];
-} // namespace
-int RenderProjectorAlloc(int32_t projection)
-{
-    for (int i = 0; i < kRenderProjectorCount; ++i) {
-        RenderProjector& record = g_renderProjectors[i];
-        if (record.flags & RenderProjector::kFlag_InUse)
-            continue;
-        record = RenderProjector{};
-        record.flags = RenderProjector::kFlag_InUse | RenderProjector::kFlag_Shown;
-        record.projection = projection;
-        // Default colour of the console pool (global 0x01164CA0).
-        record.color[0] = record.color[1] = record.color[2] = 0x80;
-        record.color[3] = 0xFF;
-        return i;
-    }
-    return -1;
-}
-void RenderProjectorRelease(int32_t& handle)
-{
-    if (RenderProjector* record = RenderProjectorGet(handle)) {
-        record->flags = 0;
-        record->texture = nullptr;
-    }
-    handle = -1;
-}
-RenderProjector* RenderProjectorGet(int32_t handle)
-{
-    if (handle < 0 || handle >= kRenderProjectorCount)
-        return nullptr;
-    return &g_renderProjectors[handle];
-}
 // QueueLightVolumeCall lives with the light volume renderer
 // (ProjectorLightVolumes.cpp).
 } // namespace components

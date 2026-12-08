@@ -1,6 +1,7 @@
 // openTIT - <Projector> component (0x0025CF78-0x0025DD58 constructor and mesh
 // builders, 0x00289AA8-0x0028BD40 methods, 0x0028BF1C/0x0028D6F8 light
 // volume helpers).
+#include "ape/world/ApeProjectors.h"
 #include "sly/components/ProjectorComponent.h"
 
 #include "sly/components/ComponentHooks.h"
@@ -12,10 +13,12 @@
 
 #include "agl/AglTexture.h"
 #include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
 #include "crt/libc/Libc.h"
 
 #include <cmath>
+#include <utility>
 
 namespace sly {
 namespace components {
@@ -210,7 +213,7 @@ ProjectorComponent::ProjectorComponent(const ProjectorComponentDesc* desc)
     flickerMax = desc->flicker110;
     flickerPeriod = desc->flickerPeriod;
 
-    recordHandle = RenderProjectorAlloc(static_cast<int32_t>(desc->projection));
+    ape::world::AllocProjector(static_cast<int32_t>(desc->projection), recordHandle);
     flickerTimer = 0.0f;
     flickerRate = 0.0f;
     flicker = 1.0f;
@@ -313,7 +316,7 @@ ProjectorComponent::~ProjectorComponent()
         QueueLightVolumeCall(&LightVolumeMesh::FreeBuffers, &volume, sizeof(volume));
         volume = LightVolumeMesh{};
     }
-    RenderProjectorRelease(recordHandle);
+    ape::world::ReleaseProjector(recordHandle);
     if (owner) {
         if (auto* controller = static_cast<anim::AnimController*>(owner->animController))
             controller->RemoveListener(reinterpret_cast<void*>(&AnimEventCallback), this);
@@ -328,7 +331,7 @@ ProjectorComponent::~ProjectorComponent()
 
 RenderProjector* ProjectorComponent::Record() const
 {
-    return RenderProjectorGet(recordHandle);
+    return ape::world::GetProjector(recordHandle);
 }
 
 // ===========================================================================
@@ -363,6 +366,102 @@ void ProjectorComponent::RemoveFromDrawList()
             return;
         }
     }
+}
+
+// Part of 0x0028D7B0: the drawn projectors whose pool record the world
+// queued this frame move to the front of the list, in queue order, and
+// take the strength they were queued with; the others are dropped.
+void ProjectorComponent::MatchDrawListToQueue()
+{
+    const ape::world::ApeProjectorQueue& queue = ape::world::GetProjectorQueue();
+    uint32_t placed = 0;
+    for (const ape::world::ApeProjectorQueue::Entry& entry : queue.entries) {
+        for (uint32_t j = placed; j < g_drawnCount; ++j) {
+            if (g_drawn[j]->Record() != entry.projector)
+                continue;
+            std::swap(g_drawn[placed], g_drawn[j]);
+            g_drawn[placed]->PlaceLightVolume(entry.intensity);
+            ++placed;
+            break;
+        }
+    }
+    g_drawnCount = placed;
+}
+
+namespace {
+// Frame of a light volume part: its sub-object, its bone, or the origin.
+ape::Matrix34 VolumePartFrame(const entity::Entity* owner, ape::world::ApeObj* object, int32_t bone)
+{
+    if (object)
+        return object->GetWorld();
+    if (bone >= 0)
+        return owner->BoneTransform(bone, true, true);
+    ape::Matrix34 identity{};
+    identity.xAxis.x = identity.yAxis.y = identity.zAxis.z = 1.0f;
+    return identity;
+}
+} // namespace
+
+// Part of 0x0028D7B0: fills the frame of the light volume the renderer
+// draws (see LightVolumeDraw for what the pad lanes carry).
+void ProjectorComponent::PlaceLightVolume(float intensity)
+{
+    draw.alpha = intensity * (flickerEnable ? flicker : 1.0f);
+
+    if (sourceKind == kProjectorSource_1 || sourceKind == kProjectorSource_2) {
+        // A tube along the projection: the unit volume scaled to the
+        // projection's extent at the near plane and its depth, placed at
+        // the near plane of the projector's frame.
+        const RenderProjector* record = Record();
+        const ape::Vec3 extent = {record->width * sourceScale, record->height * sourceScale,
+                                  record->farZ - record->nearZ, 0.0f};
+        ape::Matrix34 frame;
+        ape::Matrix34FromScale(frame, extent);
+
+        ape::Matrix44 lookAt{};
+        ape::MatrixLookAt(lookAt, record->eye, record->target, record->up);
+        ape::Matrix34 view{};
+        ape::Vec3* rows[4] = {&view.xAxis, &view.yAxis, &view.zAxis, &view.translation};
+        for (int i = 0; i < 4; ++i)
+            *rows[i] = {lookAt.rows[i].x, lookAt.rows[i].y, lookAt.rows[i].z, 0.0f};
+        ape::Matrix34 projector;
+        ape::Matrix34InverseRigid(projector, view);
+        // The view looks down -z: step forward to the near plane.
+        projector.translation = Sub(projector.translation, Scale(projector.zAxis, record->nearZ));
+        ape::Matrix34PostMultiply(frame, projector);
+
+        const float farRatio = sourceKind == kProjectorSource_1 ? record->farZ / record->nearZ : 1.0f;
+        draw.frame = frame;
+        draw.frame.xAxis.pad = farRatio;
+        draw.frame.yAxis.pad = record->farZ - record->nearZ;
+        return;
+    }
+
+    // A cone from the source part's point to the target point: the target
+    // part's axes, the target point as the rim centre, the apex in the pads.
+    const ape::Vec3 apex = TransformPoint(sourceOffset, VolumePartFrame(self->owner, sourceObject, sourceBone));
+    ape::Matrix34 frame;
+    if (sourceFixed) {
+        frame = fixedTargetFrame;
+    } else {
+        frame = VolumePartFrame(self->owner, targetObject, targetBone);
+        // NOTE: the target point offset is the console's +0x1B4 (sourceVec).
+        frame.translation = TransformPoint(sourceVec, frame);
+    }
+    draw.frame = frame;
+    draw.frame.xAxis.pad = apex.x;
+    draw.frame.yAxis.pad = apex.y;
+    draw.frame.zAxis.pad = apex.z;
+    draw.frame.translation.pad = sourceRadius * scale;
+}
+
+// @func 0x0028D7B0 InstanceRenderPassDone
+void PlaceLightVolumes(const agl::AglRenderTarget* view)
+{
+    ape::world::SubmitProjectors(view);
+    if (ProjectorComponent::DrawnCount() == 0)
+        return;
+    ProjectorComponent::MatchDrawListToQueue();
 }
 
 // ===========================================================================

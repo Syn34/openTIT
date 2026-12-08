@@ -119,7 +119,7 @@ void DrawSceneOutlines()
 
 // @func 0x00518E78 DrawScene
 // The renderer's full scene: opaque buckets (with the stencil shadow
-// volumes of a back buffer view between them), the projected lights, the
+// volumes of a back buffer view between them), the instance batches, the
 // blended buckets with the outlines (order chosen by the level switch),
 // the mesh emitters, the back buffer resolve, the render hook, the effects
 // and emitters, the screen space buckets, the draw list, the first
@@ -147,7 +147,7 @@ void DrawScene()
     DrawSceneBucket(kBucket_PostShadow2);
 
     if (view && (view->field_100 & 0x10))
-        ape::world::DrawViewProjectedLights();
+        ape::world::DrawViewInstanceBatches();
     if (switches.renderHookEarly)
         CallRenderHook();
 

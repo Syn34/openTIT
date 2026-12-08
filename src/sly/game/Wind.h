@@ -11,7 +11,7 @@
 namespace sly {
 
 class WorldObject;
-namespace entity { class Entity; }
+namespace entity { class Entity; class EntityDef; }
 
 enum WindState : int32_t {
     kWind_Off       = 0,
@@ -157,8 +157,9 @@ float GlobalWindStrength();
 void SetGlobalWindStrength(float strength);
 // Clears the cached wind globals (resources looked up by name hash).
 void ResetWindGlobals();
-// Look up the two entity definitions the wind code uses (cached).
-void CacheWindResourceA();
-void CacheWindResourceB();
+// Look up the two entity definitions the wind code uses (cached) and
+// return them. NOTE: B (0x02D45643) is also what El Jefe's roar spawns.
+entity::EntityDef* CacheWindResourceA();
+entity::EntityDef* CacheWindResourceB();
 
 } // namespace sly

@@ -1110,19 +1110,6 @@ agl::AglTopology* GeomTopology(ape::world::ApeObj* object, int lod)
         return nullptr;
     return reinterpret_cast<agl::AglTopology*>(def->m_lods[lod].mesh);
 }
-
-// The replacement material list travels through the entities' per-part
-// alpha buffer, which the console holds as 32-bit words (one pointer each).
-// NOTE: the port's buffer API still takes 32-bit words, so the pointer
-// array is handed over as raw words (sizeof(void*) / 4 per part).
-const uint32_t* MaterialWords(const std::vector<agl::AglMaterial*>& materials)
-{
-    return reinterpret_cast<const uint32_t*>(materials.data());
-}
-uint32_t MaterialWordCount(const std::vector<agl::AglMaterial*>& materials)
-{
-    return static_cast<uint32_t>(materials.size() * (sizeof(agl::AglMaterial*) / sizeof(uint32_t)));
-}
 } // namespace
 
 // @func 0x00070BB8 CrossfadeCommand::Execute
@@ -1180,7 +1167,7 @@ void CrossfadeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
                 replacements[i] = replacement;
             }
             character->BeginFade(m_duration, m_fromAlpha, m_toAlpha, m_flag23C, m_flag23B,
-                                 MaterialWords(replacements), MaterialWordCount(replacements));
+                                 replacements.data(), static_cast<uint32_t>(replacements.size()));
         }
     }
 
@@ -1217,7 +1204,7 @@ void CrossfadeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
             replacements[i] = replacement;
         }
         static_cast<entity::PropObjectEntity*>(child)->SetAlphaBuffer(
-            MaterialWords(replacements), static_cast<int>(MaterialWordCount(replacements)));
+            replacements.data(), static_cast<int>(replacements.size()));
     }
 }
 

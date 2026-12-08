@@ -2,6 +2,7 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/ProjectorComponent.h"
 #include "sly/components/SimplePhysics.h"
+#include "sly/components/WeaponComponent.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/components/Components.h"
 #include "sly/entity/Entity.h"
@@ -13,19 +14,162 @@
 #include "ape/anim/ApeAnimScript.h"
 
 #include "ape/world/ApeObj.h"
+#include "sly/game/hud/HudHooks.h"
+#include "sly/frame/FrameServices.h"
+#include "agl/AglDisplay.h"
+#include "agl/AglResources.h"
+#include "ape/core/ApeSystem.h"
+#include "ape/sys/ApeCallBuffer.h"
+#include "ape/world/ApeWorldHooks.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeRenderNode.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeDef.h"
+#include "ape/core/ApeString.h"
+#include "sly/entity/EntityDef.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeTags.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/objects/Trigger.h"
 
 #include <vector>
 
 namespace sly {
 namespace entity {
 
-// TODO(0x000D2F04 EntitySetUpObject)
-void EntitySetUpObject(Entity*, const EntityInstanceDesc&) {}
-// TODO(0x000D1B10 EntityApplyAttachments)
-void EntityApplyAttachments(Entity*, const EntityInstanceDesc&) {}
+namespace {
+
+constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+// Entity flag bit 9: the entity made its animation controller itself.
+constexpr uint32_t kEntityFlag_OwnsAnimController = 0x00000200u;
+
+// Definition flags read while the world object is set up.
+// NOTE: named after what this function does with them.
+constexpr uint32_t kDefFlag_SharePlacedObject = EntityDef::kDefFlag_Desc2;      // use the placed object itself
+constexpr uint32_t kDefFlag_OwnGeometryDef    = EntityDef::kDefFlag_Desc3;      // copies get their own definition
+constexpr uint32_t kDefFlag_StaticProcAnim    = EntityDef::kDefFlag_SleepsAway; // see the clone below
+constexpr uint32_t kDefFlag_NoRenderRefs      = EntityDef::kDefFlag_Desc7;
+
+// Animation events of the entity's controller go to its OnAnimEvent.
+// NOTE: the console controller passes the annotation text as a 32-bit word.
+void ForwardAnimEvent(uint32_t event, bool fromAnnotation, void* entity)
+{
+    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, entity);
+}
+
+} // namespace
+
+// @func 0x000D2F04 EntitySetUpObject
+// Gives a new entity its world object. In order of preference: the placed
+// object of the description, the definition's template object, the level
+// object named by the description's geometry name; a placed object is used
+// as is when the description keeps it in place (kDesc_Bit14) or the
+// definition shares it, otherwise it is hidden and the entity gets a copy.
+// Without any object a new instance of the definition's geometry (or the
+// geometry named by the description) is made. The object is tagged with
+// its entity, shown or hidden as placed, scaled, and either moved to the
+// entity or (kept in place) gives the entity its transform. kDesc_Bit16
+// gives geometry an animation controller bound to the definition's skeleton.
+void EntitySetUpObject(Entity* entity, const EntityInstanceDesc& desc)
+{
+    EntityDef* def = entity->def;
+    const auto defHas = [def](uint32_t flag) { return def && def->HasFlag(flag); };
+    const char* geomName = static_cast<const char*>(desc.field_28);
+    const bool hasGeomName = geomName && geomName[0] != '\0';
+
+    ape::world::ApeObj* source = desc.sourceObject;
+    ape::world::ApeDef* geomDef = nullptr;
+    uint32_t objectHash = 0;
+    uint32_t geomHash = 0;
+    if (!source && def) {
+        source = def->templateObject;
+        geomDef = def->geomDef;
+        objectHash = def->templateNameHash;
+        geomHash = def->geomNameHash;
+    }
+    if (!source && objectHash == 0 && hasGeomName)
+        objectHash = ape::HashNameNoCase(geomName);
+    if (!geomDef && geomHash == 0 && hasGeomName)
+        geomHash = ape::HashNameNoCase(geomName);
+    if (!source && objectHash != 0)
+        source = ape::world::FindGeomInstance(objectHash);
+
+    bool copied = false;
+    if (source) {
+        if ((desc.flags & EntityInstanceDesc::kDesc_Bit14) || defHas(kDefFlag_SharePlacedObject)) {
+            entity->object = source;
+            source->AddRef();
+            entity->flags |= kEnt_RestoreObject;
+        } else {
+            // The placed object only serves as the template of the copy.
+            source->SetVisible(false, true);
+            copied = true;
+            uint32_t cloneFlags = ape::world::kClone_Children | ape::world::kClone_04 | ape::world::kClone_NoProcAnim;
+            if (defHas(kDefFlag_StaticProcAnim)) {
+                cloneFlags |= ape::world::kClone_Def;
+                if (ape::world::ApeRenderNode* node = source->GetRenderNode())
+                    ape::world::GetRenderNodeBounds(node)->flags1C |= ape::world::kRenderNodeBounds_ProcAnimOff;
+            }
+            entity->object = source->Clone(cloneFlags);
+            if (entity->object)
+                entity->object->SetName(desc.name, true);
+        }
+    } else {
+        if (!geomDef && geomHash != 0)
+            geomDef = ape::world::FindDef(geomHash, ape::world::kObjType_GeomDef);
+        if (geomDef) {
+            const bool ownDef = defHas(kDefFlag_OwnGeometryDef);
+            entity->object = ape::world::CreateGeomInstance(geomDef, ownDef);
+            if (ownDef)
+                entity->object->GetDef()->SetName("", true);
+            entity->object->SetName(desc.name, true);
+        }
+    }
+
+    ape::world::ApeObj* object = entity->object;
+    if (!object)
+        return;   // NOTE: the console prints the missing name here
+    object->field_118 = entity;
+    object->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
+    object->SetVisible((desc.flags & EntityInstanceDesc::kDesc_PlacementBit31) != 0, true);
+    entity->SetAlpha(0xFF, true, true, false);
+    object->SetScale(desc.scale, false);
+    if (desc.flags & EntityInstanceDesc::kDesc_Bit14) {
+        // Kept in place: the object's placement becomes the entity's.
+        entity->transform = object->m_local;
+        entity->objectRestoreTransform = object->m_local;
+    } else {
+        object->m_local = entity->transform;
+        object->MarkDirty();
+    }
+    entity->lastPosition = entity->transform.translation;
+    if (defHas(kDefFlag_NoRenderRefs))
+        ClearRenderRefs(object, true);
+    if (copied)
+        ape::world::RegisterProcAnims(object);
+
+    if (!(desc.flags & EntityInstanceDesc::kDesc_Bit16) || object->GetType() != ape::world::kObjType_GeomInstance)
+        return;
+    auto* controller = new anim::AnimController(object);
+    entity->animController = controller;
+    controller->eventCallback = ForwardAnimEvent;
+    controller->eventUserData = entity;
+    if (desc.flags & EntityInstanceDesc::kDesc_Bit15)
+        controller->flags |= anim::AnimController::kFlag_AlwaysAnimate;
+    else
+        controller->flags &= ~anim::AnimController::kFlag_AlwaysAnimate;
+    controller->cullDistance = def->field_84;
+    entity->flags |= kEntityFlag_OwnsAnimController;
+    controller->flags |= anim::AnimController::kFlag_DistanceLod;
+    controller->lodDistance = desc.field_88;
+    controller->boneMap = def->boneMap;
+    if (def->havokSkeleton != 0) {
+        if (void* skeleton = anim::FindAnimSkeleton(def->havokSkeleton))
+            controller->BindSkeleton(static_cast<const anim::HkaSkeleton*>(skeleton), false);
+    }
+}
+// EntityApplyAttachments (0x000D1B10) lives in Entity.cpp.
 
 // CreateComponent (0x002635E8) lives in sly/components/ComponentFactory.cpp.
 // The projector component lives in sly/components/ProjectorComponent.h.
@@ -54,9 +198,10 @@ ape::Vec3 CenterComponentOffset(EntityComponent* component)
 {
     return static_cast<components::SimplePhysicsComponent*>(component)->CenterOffset();
 }
-// TODO(0x00296D48 WeaponComponent::ShotDirection): not ported; the direction
-// is left as it is.
-bool WeaponShotDirection(EntityComponent*, ape::Vec3&, Entity*, uint32_t) { return false; }
+bool WeaponShotDirection(EntityComponent* weapon, ape::Vec3& direction, Entity* at, uint32_t point)
+{
+    return static_cast<components::WeaponComponent*>(weapon)->ShotDirection(direction, at, point);
+}
 
 // TODO(world object as script reference)
 ape::ApeRefCounted* EntityWorldObjectRef(Entity*) { return nullptr; }
@@ -102,7 +247,13 @@ void GameWorldForgetEntity(Entity* entity)
         g_game->ForgetEntity(entity);
 }
 // TODO(watcher slot 74): the watcher classes are not ported.
-void WatcherEntityReleased(void*, Entity*) {}
+// The watchers are the trigger volumes the entity is in (they add
+// themselves on entry); a released entity leaves them without the leave
+// notifications (trigger slot 74).
+void WatcherEntityReleased(void* watcher, Entity* entity)
+{
+    static_cast<objects::TriggerBase*>(watcher)->RemoveOccupant(entity);
+}
 // TODO(spawner slot 8 0x00455F54): sly::Spawner is reached as an opaque pointer here.
 void SpawnerEntityReleased(void*, Entity*) {}
 // TODO(0x01019BE0 / 0x0101DBF0 target tables)
@@ -242,10 +393,59 @@ void MeshSetTint(ape::world::AglMesh* mesh, const uint8_t color[4], float amount
     (void)mesh; (void)color; (void)amount;
 }
 
-// TODO(0x000D8C18 QueueObjectFlash)
+// @func 0x000D8C18 QueueObjectFlash
+// Every geometry instance of the hierarchy is drawn once more this frame in
+// `color`: each part with the renderer's built-in overlay material of the
+// same culling (single or double sided), in draw mode 3, or with `additive`
+// mode 10 after the instance is queued for the overlay pass as well.
 void QueueObjectFlash(ape::world::ApeObj* object, const uint8_t color[4], bool additive)
 {
-    (void)object; (void)color; (void)additive;
+    if (object->GetType() == ape::world::kObjType_GeomInstance) {
+        FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
+        if (buffers && buffers->current) {
+            ape::ApeCallBuffer* calls = buffers->current;
+            auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+            // In stereo the second LOD of a skinned object gives the part
+            // layout. NOTE: the draw itself still asks for LOD 0.
+            int lodIndex = 0;
+            if (ape::g_engineConfig.field_022 && object->GetSkeleton() && def->m_lodCount > 1)
+                lodIndex = 1;
+            ape::world::AglMesh* mesh = def->m_lods[lodIndex].mesh;
+            const uint8_t partCount = uint8_t(ape::world::g_worldRenderHooks.getMeshPartCount(mesh));
+            agl::AglMaterial* singleSided = agl::GetBuiltinMaterial(0);
+            agl::AglMaterial* doubleSided = agl::GetBuiltinMaterial(1);
+
+            ape::world::ApeDrawRequest request;
+            request.obj = static_cast<ape::world::ApeRenderObj*>(object);
+            request.flags = 0xFFFFFFFFu;
+            request.lod = 0;
+            request.alpha = 0xFF;
+            request.materialMode = partCount;
+            auto** parts = static_cast<agl::AglMaterial**>(calls->AllocData(partCount * sizeof(agl::AglMaterial*)));
+            request.materials = parts;
+            const auto* topology = reinterpret_cast<const agl::AglTopology*>(mesh);
+            for (uint8_t i = 0; i < partCount; ++i) {
+                const agl::AglMaterial* own = topology->meshes[i].material;
+                agl::AglMaterial* replacement = nullptr;
+                if (singleSided && own->cullFrontFace == singleSided->cullFrontFace)
+                    replacement = singleSided;
+                if (doubleSided && own->cullFrontFace == doubleSided->cullFrontFace)
+                    replacement = doubleSided;
+                parts[i] = replacement;
+            }
+            request.bucket = 3;
+            if (additive) {
+                hud::HudQueueObjectDraw2(object, true);
+                request.bucket = 10;
+            }
+            for (int i = 0; i < 4; ++i)
+                request.extraData[i] = color[i];
+            request.extraSize = 4;
+            calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
+        }
+    }
+    for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling())
+        QueueObjectFlash(child, color, additive);
 }
 
 // The tag table builder is ape::world::CreateTagData (0x00557CFC); the

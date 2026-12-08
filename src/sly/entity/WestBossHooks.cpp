@@ -1,6 +1,8 @@
 // openTIT - TODO stubs for the West boss hooks (see WestBossHooks.h).
 #include "sly/entity/WestBossHooks.h"
 #include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/Character.h"
+#include "sly/components/PhysicsComponent.h"
 
 namespace sly {
 namespace entity {
@@ -40,11 +42,13 @@ void ProjectileSetLifetime(Entity* projectile, float seconds)
     (void)seconds;
 }
 
-// TODO(0x00124D58 character definition swap, 0x00261328 body mode)
 void CharacterSwapForBossEnd(Entity* character, EntityDef* def)
 {
-    (void)character;
-    (void)def;
+    auto* player = static_cast<Character*>(character);
+    player->SwapCharacter(def, false);
+    player->SetState(0, 1);
+    if (EntityComponent* body = player->GetComponent00())
+        static_cast<components::PhysicsComponent*>(body)->SetMovementMode(components::kPhysMode_Air);
 }
 
 // TODO: the push velocity of StepPushPlayer (boss definition +0x2E8..+0x2F8),

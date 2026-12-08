@@ -193,6 +193,18 @@ public:
         MarkDirty();
     }
     const Matrix34& GetWorld() const { return m_world; }
+    // Sets the world transform directly (after the local one was set to
+    // match) and marks it up to date.
+    // @func 0x0077CE28 ApeObj::SetWorldTransform
+    void SetWorldTransform(const Matrix34& world)
+    {
+        m_world.xAxis = {world.xAxis.x, world.xAxis.y, world.xAxis.z, m_world.xAxis.pad};
+        m_world.yAxis = {world.yAxis.x, world.yAxis.y, world.yAxis.z, m_world.yAxis.pad};
+        m_world.zAxis = {world.zAxis.x, world.zAxis.y, world.zAxis.z, m_world.zAxis.pad};
+        m_world.translation = {world.translation.x, world.translation.y, world.translation.z,
+                               m_world.translation.pad};
+        m_flags = uint16_t(m_flags & ~kObjFlag_Dirty);
+    }
     const Vec3& GetScale() const { return m_scale; }
     // @func 0x0074CB1C ApeObj::GetDef
     ApeDef* GetDef() const { return m_def; }
@@ -208,6 +220,13 @@ public:
     uint16_t GetRenderNodeIndex() const { return m_renderNode; }
     void SetRenderNodeIndex(uint16_t index) { m_renderNode = index; }
     void SetRoot(ApeObj* root) { m_root = root; }
+    // The pointer attached under 'key', null when another key (or none) is
+    // attached.
+    // @func 0x0074C68C ApeObj::GetUserData
+    void* GetUserData(uint32_t key) const
+    {
+        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(field_114)) == key ? field_118 : nullptr;
+    }
 
     // -- data -----------------------------------------------------------------
     Matrix34 m_local;                     // 0x010
@@ -228,8 +247,10 @@ public:
     int16_t m_parentBone = 0;             // 0x108 bone of the parent's skeleton, -1 for none
     ApeObj* m_nextSibling = nullptr;      // 0x10C (holds a reference)
     ApeObj* m_firstChild = nullptr;       // 0x110 (holds a reference)
-    void* field_114 = nullptr;            // NOTE: cleared by the constructor only
-    void* field_118 = nullptr;            // NOTE: cleared by the constructor only
+    // 0x114 / 0x118: a key and a pointer the game attaches to the object
+    // (GetUserData). NOTE: only the constructor and game code write them.
+    void* field_114 = nullptr;
+    void* field_118 = nullptr;
 };
 
 // Roots with a pending world update (0x0116BD00) and the flag that stops new

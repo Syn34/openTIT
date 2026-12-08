@@ -42,6 +42,10 @@ enum class ShapeKind : uint8_t {
     None,     // collides with nothing (bodies used only for their transform)
     Sphere,   // `radius` around the shape origin
     Box,      // `halfExtents` around the shape origin
+    // `radius` around the segment from (0, -halfExtents.y, 0) to
+    // (0, +halfExtents.y, 0) (hkpCapsuleShape; MakeCapsule places a capsule
+    // between any two points with `offset`).
+    Capsule,
 };
 
 // A collision shape in the local space of its owner. `offset` places the
@@ -57,6 +61,8 @@ struct Shape {
 
     static Shape MakeSphere(float radius);
     static Shape MakeBox(const ape::Vec3& halfExtents);
+    // A capsule of `radius` around the segment from `a` to `b` (local space).
+    static Shape MakeCapsule(const ape::Vec3& a, const ape::Vec3& b, float radius);
     // Bounds of the shape placed at `frame` (the owner's world transform).
     ape::Aabb WorldBounds(const ape::Matrix34& frame) const;
     // Bounds in the owner's local space.

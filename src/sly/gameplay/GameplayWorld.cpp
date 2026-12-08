@@ -6,6 +6,9 @@
 #include "ape/world/ApeBase.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/Subtitles.h"
 
@@ -14,6 +17,7 @@
 #include "sly/game/SlyGame.h"
 #include "sly/gameplay/Minigame.h"
 #include "sly/game/WorldInterface.h"
+#include "sly/objects/Trigger.h"
 
 namespace sly {
 namespace gameplay {
@@ -38,7 +42,7 @@ bool EntityIsActor(const WorldObject* entity) { return entity && AsEntity(entity
 bool EntityIsCharacter(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(3); }
 bool EntityHasController(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(4); }
 bool EntityShowsWhenControlled(const WorldObject*) { return false; }
-bool EntityHasUpdateHook(const WorldObject*) { return false; }
+bool EntityIsTrigger(const WorldObject* entity) { return entity && AsEntity(entity)->HasTypeBit(22); }
 bool EntityIsShown(const WorldObject*) { return true; }
 bool EntityHasCollision(const WorldObject*) { return true; }
 bool EntityIsInWorld(const WorldObject* entity) { return SpawnedIsAlive(entity); }
@@ -46,16 +50,36 @@ void EntitySetShown(WorldObject*, bool) {}
 void EntitySetSequenceControlled(WorldObject*, bool) {}
 void EntitySetCollision(WorldObject*, bool) {}
 void EntitySetVisibility(WorldObject*, bool, bool, bool, bool) {}
-void EntitySetUpdating(WorldObject*, bool) {}
-void EntitySetTarget(WorldObject*, WorldObject*) {}
-void EntityEnableUpdate(WorldObject*, bool) {}
+void TriggerSetEnabled(WorldObject* trigger, bool enabled)
+{
+    if (trigger)
+        static_cast<objects::TriggerBase*>(AsEntity(trigger))->SetEnabled(enabled);
+}
+void EntitySetVisibleNow(WorldObject* entity, bool visible)
+{
+    if (entity)
+        AsEntity(entity)->SetVisibilityDeferred(visible, false);
+}
 void EntityDespawn(WorldObject*) {}
 void EntityPlayAnimation(WorldObject*, uint32_t, bool) {}
 bool EntityRenderFlag12(const WorldObject*) { return false; }
 bool EntityRenderFlag10(const WorldObject*) { return false; }
 void EntitySetRenderFlag12(WorldObject*, bool) {}
 void EntitySetRenderFlag10(WorldObject*, bool) {}
-void EntityApplySequenceAnimSet(WorldObject*) {}
+// A disguised player character (character type bit, class bits 0x20 and
+// player) turns back into Sly when a sequence takes it over.
+void EntityApplySequenceAnimSet(WorldObject* object)
+{
+    constexpr uint32_t kChar_Sly = 0x00014120u;
+    constexpr uint32_t kType_Character = 0x8u;
+    auto* entity = reinterpret_cast<entity::Entity*>(object);
+    if (!entity || !(entity->typeBits[0] & kType_Character) || !(entity->classBits & entity::kClass_20))
+        return;
+    entity::EntityDef* sly = entity::FindEntityDef(kChar_Sly);
+    if (!sly || !(sly->classBits & kType_Character) || !(entity->classBits & 1))
+        return;
+    static_cast<entity::Character*>(entity)->SwapCharacter(sly, false);
+}
 void EntityResetPose(WorldObject*) {}
 void CharacterSuspendAi(WorldObject*, bool) {}
 void EntityAttach(WorldObject*, WorldObject*) {}
@@ -284,10 +308,21 @@ void CharacterReturnToIdle(WorldObject*) {}
 void CharacterResetAnimState(WorldObject*) {}
 int CharacterStateId(WorldObject*) { return 0; }
 void CharacterStopAction(WorldObject*) {}
-void CharacterSwapAnimSet(WorldObject*, void*, bool) {}
+// The "animation set" of a character is its definition: the swap is a
+// character swap, animated (keeping the state) when temporary.
+void CharacterSwapAnimSet(WorldObject* character, void* animSet, bool temporary)
+{
+    reinterpret_cast<entity::Character*>(character)->SwapCharacter(static_cast<entity::EntityDef*>(animSet),
+                                                                    temporary);
+}
 void MountSwapAnimSet(WorldObject*, void*, bool) {}
-void* FindAnimSet(uint32_t) { return nullptr; }
-void CharacterRefreshBody(WorldObject*) {}
+void* FindAnimSet(uint32_t nameHash) { return entity::FindEntityDef(nameHash); }
+void CharacterRefreshBody(WorldObject* character)
+{
+    auto* entity = reinterpret_cast<entity::Entity*>(character);
+    if (entity::EntityComponent* body = entity->GetComponent00())
+        static_cast<components::PhysicsComponent*>(body)->SetMovementMode(components::kPhysMode_Ground);
+}
 void CharacterEnableDefaultState(WorldObject*, bool) {}
 void VehicleEnableControl(WorldObject*, bool) {}
 void RiderEnableControl(WorldObject*, bool) {}

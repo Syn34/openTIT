@@ -8,6 +8,7 @@
 #include "sly/components/DeferredReleases.h"
 #include "sly/components/FxComponent.h"
 #include "sly/components/ProjectorComponent.h"
+#include "sly/game/hud/HudHooks.h"
 
 #include "sly/game/SlyGame.h"
 #include "sly/objects/Trigger.h"
@@ -106,13 +107,19 @@ void EntityPostUpdateDone() { components::FlushDeferredReleases(); }
 // (The deferred releases are emptied by ResetEntityModule, 0x000CE110.)
 void EntityModuleLevelStartHooks() { components::LightVolumeLevelStart(); }
 
-// TODO(0x0028D7B0)
-void InstanceRenderPassDone(void* renderContext) { (void)renderContext; }
+// Places the projectors' light volumes for the view (0x0028D7B0).
+void InstanceRenderPassDone(void* renderContext)
+{
+    components::PlaceLightVolumes(static_cast<const agl::AglRenderTarget*>(renderContext));
+}
 // Frame start of the projectors' light volumes (0x0028E320).
 void ListDPassBegin() { components::QueueLightVolumes(); }
 
-// TODO(0x004A6DF0)
-void QueueObjectRenderRefresh(ape::world::ApeObj* object, bool recurse) { (void)object; (void)recurse; }
+// The game world's second draw queue (0x004A6DF0).
+void QueueObjectRenderRefresh(ape::world::ApeObj* object, bool recurse)
+{
+    hud::HudQueueObjectDraw2(object, recurse);
+}
 
 uint32_t GameWorldCurrentLevel() { return 0; }
 void GameWorldRequestTravel(const TravelRequest& request) { (void)request; }

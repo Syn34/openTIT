@@ -21,6 +21,10 @@
 #include "sly/game/SlyGame.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/world/ApeDefTypes.h"
+#include "ape/spline/ApeSpline.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/game/SplineKinds.h"
+#include "sly/components/RadarComponent.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/game/SlyGameRender.h"
@@ -94,10 +98,144 @@ void MsDecibelAI::SetSplineStretch(uint32_t from, uint32_t to)
     stretchEnd = stretchTo ? spline->FindClosestParam(stretchTo->GetLocal().translation, nullptr, nullptr) : 1.0f;
 }
 
-// TODO(0x00053A80 MsDecibelAI::SetPhase)
+namespace {
+constexpr uint32_t kBone_LaneRoot = 0x047052BEu;        // NOTE: bone name unknown
+constexpr int kLaneBones = 37;
+constexpr float kLaneOffsets[5] = {-2.0f, -4.0f, 0.0f, 4.0f, 8.0f};
+constexpr uint32_t kScriptState_Rig1 = 0x8839CACCu;     // NOTE: names unknown
+constexpr uint32_t kScriptState_Rig2 = 0x8839CACDu;
+} // namespace
+
+// @func 0x000533A0 MsDecibelAI::BuildLaneSplines
+void MsDecibelAI::BuildLaneSplines()
+{
+    if (!laneRig || !laneRig->object)
+        return;
+    const ape::Matrix34& rigFrame = laneRig->transform;
+    for (int lane = 0; lane < 5; ++lane) {
+        ape::world::ApeSkeleton* skeleton = laneRig->object->GetSkeleton();
+        ape::world::ApeSplineDef* def = stageObjectsA[lane];
+        if (!skeleton || !def)
+            continue;
+        const int root = skeleton->FindBone(kBone_LaneRoot);
+        ape::SplinePoint* points = def->m_spline.GetPoints();
+        ape::Vec3 previous = {0.0f, 0.0f, 0.0f, 0.0f};   // console global 0x01164B40
+        float length = 0.0f;
+        for (int i = 0; i < kLaneBones; ++i) {
+            // The rig's bones from the far end of the chain to its root.
+            ape::Matrix34 bone = laneRig->object->GetSkeleton()->model[root + (kLaneBones - 1) - i];
+            ape::Matrix34PostMultiply(bone, rigFrame);
+            ape::SplinePoint& point = points[i];
+            point.position = {bone.translation.x + bone.xAxis.x * kLaneOffsets[lane] + bone.yAxis.x * 0.2f,
+                              bone.translation.y + bone.xAxis.y * kLaneOffsets[lane] + bone.yAxis.y * 0.2f,
+                              bone.translation.z + bone.xAxis.z * kLaneOffsets[lane] + bone.yAxis.z * 0.2f, 0.0f};
+            float step = 0.0f;
+            if (i > 0) {
+                ape::Vec3 d;
+                ape::Vec3Sub(d, point.position, previous);
+                step = ape::Vec3Length(d);
+            }
+            length += step;
+            previous = point.position;
+            const float handle = step / 3.0f;
+            point.inTangent = {bone.zAxis.x * handle, bone.zAxis.y * handle, bone.zAxis.z * handle, 0.0f};
+            point.outTangent = {-bone.zAxis.x * handle, -bone.zAxis.y * handle, -bone.zAxis.z * handle, 0.0f};
+        }
+        def->UpdateBounds(false);
+        def->m_spline.SetLength(length);
+    }
+}
+
+// @func 0x00053A80 MsDecibelAI::SetPhase
 void MsDecibelAI::SetPhase(int newPhase)
 {
     phase = newPhase;
+    patternStep = 0;
+    float threshold = g_msDecibelHealth;
+
+    // A platform phase: the rig shows, its lanes are rebuilt and made into
+    // spline instances, and the intro (state 3) starts.
+    auto startPlatform = [this](Entity* rig, uint32_t scriptState) {
+        laneRig = rig;
+        laneRig->SetVisible(true, true, true, true);
+        laneRig->SetScriptState(scriptState);
+        BuildLaneSplines();
+        for (int i = 0; i < 5; ++i) {
+            ape::world::ApeSplineInstance* lane = CreateTaggedSplineInstance(stageObjectsA[i], laneTags);
+            stageObjectsB[i] = lane;
+            if (lane)
+                lane->SetBoundingRadius(100.0f);
+        }
+        SetState(3);
+    };
+
+    switch (newPhase) {
+    case 0:
+        SetState(1);
+        break;
+    case 1:
+        SetState(2);
+        break;
+    case 2:
+        pattern = 0;
+        SetState(9);
+        break;
+    case 3:
+        startPlatform(stageEntities[0], kScriptState_Rig1);
+        threshold = g_msDecibelPlatform1HealthThreshold;
+        break;
+    case 4:
+        pattern = 1;
+        threshold = g_msDecibelPlatform1HealthThreshold;
+        SetState(9);
+        break;
+    case 5:
+        SetState(1);
+        threshold = g_msDecibelPlatform2HealthThreshold;
+        break;
+    case 6:
+        field_144 = 0;
+        field_148 = 0;
+        SetState(2);
+        threshold = g_msDecibelPlatform2HealthThreshold;
+        break;
+    case 7:
+        pattern = 2;
+        threshold = g_msDecibelPlatform2HealthThreshold;
+        SetState(9);
+        break;
+    case 8:
+        startPlatform(stageEntities[1], kScriptState_Rig2);
+        threshold = g_msDecibelPlatform3HealthThreshold;
+        break;
+    case 9: {
+        // The final phase: its first pattern and the strafe camera.
+        pattern = 3;
+        SetState(NextPatternState());
+        threshold = g_msDecibelPlatform3HealthThreshold;
+        Entity* player = PlayerCharacter();
+        entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+        fightCamera = new camera::StrafeCameraMode(transform.translation.y, gameCamera, player, entity);
+        if (gameCamera)
+            gameCamera->PushMode(0.0f, fightCamera, false);
+        break;
+    }
+    default:
+        break;
+    }
+
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    body->health = std::fmin(threshold, body->maxHealth);
+    if (state != 0)
+        hud::SetContextByString(character, "MsDecibel");
+
+    Entity* player = PlayerCharacter();
+    if (player && player->HasTypeBit(3)) {
+        if (auto* radar = static_cast<components::RadarComponent*>(entity::EntityTargeting(player))) {
+            radar->ClearTargets();
+            radar->SetHudHidden(true);
+        }
+    }
 }
 
 namespace {

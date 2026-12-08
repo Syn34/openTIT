@@ -140,15 +140,6 @@ public:
     // crossfades (one per part, `count` entries, copied; kept until the fade
     // ends). Ignored while a set is already held.
     void SetAlphaBuffer(agl::AglMaterial* const* materials, int count);
-    // NOTE: transitional overload for callers that still pass the material
-    // pointers packed into 32-bit words; remove once the CrossfadeCommand
-    // passes the material array directly.
-    template <typename Word, typename = std::enable_if_t<std::is_same_v<Word, uint32_t>>>
-    void SetAlphaBuffer(const Word* materialWords, int wordCount)
-    {
-        SetAlphaBuffer(reinterpret_cast<agl::AglMaterial* const*>(materialWords),
-                       int(wordCount * sizeof(uint32_t) / sizeof(agl::AglMaterial*)));
-    }
     // Opacity while faded with a holder: `fading` keeps the alpha buffer
     // and forces LOD field 6 (the old value is restored when it ends).
     void SetFadeAlpha(bool fading, uint8_t alpha, bool immediate);

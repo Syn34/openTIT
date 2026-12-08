@@ -1,5 +1,7 @@
 // openTIT - Agl post-process chain: the screen effects applied after a render target's scene.
 #include "agl/AglPostProc.h"
+#include "ape/sys/ApeGeometry.h"
+#include "agl/AglPrimitives.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglInit.h"
@@ -181,6 +183,149 @@ void AglScreenWarpEffect::Apply()
     UpdateGrid();
     DrawGrid();
     bufferIndex ^= 1;
+}
+
+namespace {
+
+// One grid vertex (0x18 bytes): screen position, colour and frame copy
+// coordinates, the layout of the debug vertex declaration.
+struct WarpVertex {
+    float position[3];
+    uint8_t color[4];
+    float uv[2];
+};
+static_assert(sizeof(WarpVertex) == 0x18, "warp vertices use the debug vertex layout");
+
+// The engine's quick sine for angles in [-pi, pi]: a parabola refined once.
+float WarpSin(float angle)
+{
+    float y = angle * 1.27323954f - 0.405284735f * angle * std::fabs(angle);
+    return 0.225f * (y * std::fabs(y) - y) + y;
+}
+
+float WrapToPi(float angle)
+{
+    constexpr float kPi = 3.14159265f;
+    constexpr float kTwoPi = 6.28318531f;
+    const float offset = angle >= 0.0f ? kPi : -kPi;
+    const float shifted = angle + offset;
+    return shifted - std::trunc(shifted / kTwoPi) * kTwoPi - offset;
+}
+
+} // namespace
+
+// @func 0x00544B4C AglScreenWarpEffect::BuildGrid
+// The index buffer is one triangle strip: each row of quads zig-zags
+// between the vertices of the next row and its own, and rows are joined
+// with two degenerate indices.
+void AglScreenWarpEffect::BuildGrid()
+{
+    if (gridBuilt)
+        return;
+    gridBuilt = true;
+    gridVertexCount = uint32_t(columns) * rows;
+    const uint32_t vertexBytes = gridVertexCount * uint32_t(sizeof(WarpVertex));
+    MemBlockAlloc(&blocks[0], vertexBytes, 0x80, gpu::MemoryLocation::Main, 2);
+    MemBlockAlloc(&blocks[1], vertexBytes, 0x80, gpu::MemoryLocation::Main, 2);
+    gridIndexCount = 2u * columns * rows + 2u * rows - 2u * columns - 4u;
+    MemBlockAlloc(&blocks[2], gridIndexCount * 2, 0x80, gpu::MemoryLocation::Main, 2);
+
+    auto* out = static_cast<uint16_t*>(blocks[2].data);
+    uint16_t next = columns;   // first vertex of the next row
+    uint16_t own = 0;          // first vertex of this row
+    for (uint32_t row = 0; row < lastRow; ++row) {
+        for (uint32_t c = 0; c < columns; ++c) {
+            *out++ = next++;
+            *out++ = own++;
+        }
+        if (row != uint32_t(lastRow) - 1) {
+            *out++ = uint16_t(own - 1);
+            *out++ = next;
+        }
+    }
+}
+
+// @func 0x00544E08 AglScreenWarpEffect::UpdateGrid
+// Positions run from the top left corner across to rect[0] and down to
+// rect[5] (screen pixels, at the near plane); the frame copy coordinates do
+// the same in display units. Inner vertices move their coordinates by
+// amplitude / grid size times the quick sine of
+// (row fraction * pi + column fraction) * time * strength.x across, and the
+// quick cosine of (column fraction * pi + row fraction) * time * strength.y
+// down.
+void AglScreenWarpEffect::UpdateGrid()
+{
+    auto* vertex = static_cast<WarpVertex*>(blocks[bufferIndex & 1].data);
+    const AglDisplaySettings& display = GetDisplaySettings();
+    const float width = display.width;
+    const float height = display.height;
+    const float stepX = (rect[0] - corner[0]) / float(lastColumn);
+    const float stepY = (rect[5] - corner[1]) / float(lastRow);
+    const float u0 = corner[0] / width;
+    const float v0 = corner[1] / height;
+    const float stepU = (rect[0] / width - u0) / float(lastColumn);
+    const float stepV = (rect[5] / height - v0) / float(lastRow);
+    const float depth = -GetRenderingView()->zNear;
+    const float swayX = amplitude[0] / float(columns);
+    const float swayY = amplitude[1] / float(rows);
+    const float time = GetAnimationClock().time;
+    constexpr float kPi = 3.14159265f;
+    constexpr float kHalfPi = 1.57079633f;
+    constexpr float kTwoPi = 6.28318531f;
+
+    for (uint32_t r = 0; r < rows; ++r) {
+        for (uint32_t c = 0; c < columns; ++c, ++vertex) {
+            vertex->position[0] = corner[0] + float(c) * stepX;
+            vertex->position[1] = corner[1] + float(r) * stepY;
+            vertex->position[2] = depth;
+            float du = 0.0f;
+            float dv = 0.0f;
+            if (c != 0 && r != 0 && c != lastColumn && r != lastRow) {
+                const float across = float(c) / float(lastColumn);
+                const float down = float(r) / float(lastRow);
+                du = swayX * WarpSin(WrapToPi((down * kPi + across) * time * strength[0]));
+                float angle = WrapToPi((across * kPi + down) * time * strength[1]) + kHalfPi;
+                if (angle > kPi)
+                    angle -= kTwoPi;
+                dv = swayY * WarpSin(angle);
+            }
+            vertex->uv[0] = u0 + float(c) * stepU + du;
+            vertex->uv[1] = v0 + float(r) * stepV + dv;
+            std::copy(color, color + 4, vertex->color);
+        }
+    }
+}
+
+// @func 0x0054522C AglScreenWarpEffect::DrawGrid
+// The warp programs draw the grid with an orthographic projection of the
+// view's viewport, without blending, depth or culling, over the frame copy
+// (linear filtered).
+void AglScreenWarpEffect::DrawGrid()
+{
+    BindPassPrograms(GetPassShaders().warp);
+    const AglRenderTarget* view = GetRenderingView();
+    const uint16_t* viewport = view->viewport;
+    ape::Matrix44 ortho;
+    ape::MatrixOrtho(float(viewport[0]), float(viewport[0]) + float(viewport[2]),
+                     float(viewport[1]) + float(viewport[3]), float(viewport[1]), view->zNear, view->zFar, ortho);
+    float constants[16];
+    for (int row = 0; row < 4; ++row) {
+        const float* m = &ortho.rows[row].x;
+        for (int col = 0; col < 4; ++col)
+            constants[col * 4 + row] = m[col];
+    }
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(0, 4, constants);
+    cmd.SetBlendEnable(false);
+    cmd.SetDepthTestEnable(false);
+    cmd.SetDepthMask(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+
+    BindTexture(CopyFrameToDisplayImage(), 0, 1);
+    BindVertexArrays(GetDebugVertexDecl(true), blocks[bufferIndex & 1].Ptr());
+    CommitFragmentProgram();
+    cmd.DrawIndexArray(gpu::PrimitiveType::TriangleStrip, gridIndexCount, gpu::IndexType::U16, blocks[2].Ptr());
 }
 
 // --- motion trail ------------------------------------------------------------

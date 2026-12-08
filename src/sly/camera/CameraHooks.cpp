@@ -1,5 +1,6 @@
 // openTIT - Stubs for the calls the camera code makes into unported systems.
 #include "sly/camera/CameraHooks.h"
+#include "ape/world/ApeInstances.h"
 #include "sly/entity/Character.h"
 
 #include "sly/entity/CharacterHooks.h"
@@ -122,7 +123,13 @@ bool PadButtonPressed(void* pad, uint32_t mask) { (void)pad; (void)mask; return 
 bool IsGameTimeFrozen() { return false; }
 bool IsShooterSplineForcedToEnd() { return false; }
 
-void DebugDrawSpline(ape::world::ApeObj* spline, const uint8_t color[4]) { (void)spline; (void)color; }
+// NOTE: the console call also passes a segment count (8) and a second
+// colour; the engine's spline debug drawing is compiled out.
+void DebugDrawSpline(ape::world::ApeObj* spline, const uint8_t color[4])
+{
+    if (spline)
+        static_cast<ape::world::ApeSplineInstance*>(spline)->DebugDraw(nullptr, color);
+}
 
 // The game's damped approach (sly/game/GameMath.h, 0x004A8778).
 float DampedApproach(float value, float target, float dt, const float damping[3], float* velocity)

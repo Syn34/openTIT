@@ -29,6 +29,13 @@
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/levels/ai/AICharacter.h"
+#include <cstdio>
+#include "ape/world/ApeBase.h"
+#include "sly/anim/AnimController.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/FileStreaming.h"
+#include "sly/objects/Trigger.h"
 #include <cstring>
 #include "sly/objects/CharacterMoveTuning.h"
 
@@ -1802,10 +1809,222 @@ void Character::RemoveCharacterWatcher(CharacterWatcher* watcher)
     }
 }
 
-// TODO(0x00124D58 Character::SwapCharacter)
+// The world object setup and the attachment records live with the entity
+// code (EntityHooks.cpp); swaps apply the definition's records directly.
+void EntityApplyAttachments(Entity* entity, EntityAttachmentList* attachments);
+
+namespace {
+
+// Layer 0 state 5 (the animated character swap) keeps its request here.
+// NOTE: the state itself is not ported; the layout is the console's
+// (+0x30..+0x40 of the 0x80 bytes of state data).
+struct SwapStateData {
+    uint8_t field_00[0x30];
+    EntityDef* newDef;       // +0x30
+    uint32_t outAnim;        // +0x34 played leaving the old character
+    uint32_t inAnim;         // +0x38 played entering the new one
+    uint32_t field_3C;
+    uint32_t flags;          // +0x40 bits 22-29 the state the swap began in, bit 31 the new one is a disguise
+};
+constexpr int kState_SwapCharacter = 5;
+constexpr uint32_t kSwap_StateShift = 22;
+constexpr uint32_t kSwap_StateMask = 0xFFu << kSwap_StateShift;
+constexpr uint32_t kSwap_ToDisguise = 0x80000000u;
+
+// Components that belong to the character definition (they are replaced on
+// a swap); the controllers, AI, physics etc. stay.
+bool IsCharacterDefComponent(uint32_t type)
+{
+    switch (type) {
+    case 0x01: case 0x02: case 0x03: case 0x0D: case 0x0F: case 0x10:
+    case 0x11: case 0x17: case 0x24: case 0x25: case 0x2D:
+        return true;
+    default:
+        return false;
+    }
+}
+
+constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+constexpr int kAbility_PlayDead = 70;
+constexpr int kLayer1_PlayDead = 15;
+
+} // namespace
+
+// @func 0x00124D58 Character::SwapCharacter
+// Turns the character into another character definition. With `keepState`
+// the swap is animated: layer 0 enters the swap state, which is handed the
+// new definition and the leave / enter animations (the disguise's own when
+// one is taken off or put on). Otherwise the swap happens now: the
+// definition's components, world object, animation controller and children
+// are dropped, the new definition's stream group is loaded and its world
+// object, components, abilities, damage settings, attachments and lifetime
+// script are set up; the animation of layer 0 carries on in the new body.
 void Character::SwapCharacter(EntityDef* newDef, bool keepState)
 {
-    (void)newDef; (void)keepState;
+    const auto* oldDef = static_cast<const CharacterDef*>(def);
+    const auto* toDef = static_cast<const CharacterDef*>(newDef);
+    ShowHudPrompts(false);
+
+    if (keepState) {
+        const uint8_t previous = GetState(0);
+        SetState(0, kState_SwapCharacter);
+        auto* data = reinterpret_cast<SwapStateData*>(StateData(0));
+        data->newDef = newDef;
+        data->flags = (data->flags & ~(kSwap_StateMask | kSwap_ToDisguise)) | (uint32_t(previous) << kSwap_StateShift);
+        if (toDef->disguise.episode != 0)
+            data->flags |= kSwap_ToDisguise;
+        data->outAnim = oldDef->disguise.episode != 0 ? oldDef->disguise.names[2] : toDef->disguise.names[0];
+        data->inAnim = toDef->disguise.episode != 0 ? toDef->disguise.names[1] : oldDef->disguise.names[3];
+        return;
+    }
+
+    // Remember what layer 0 was playing.
+    uint32_t playingClip = 0;
+    bool playingLoops = false;
+    if (auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent())) {
+        playingClip = anim->SlotClipName(0);
+        if (playingClip != 0)
+            playingLoops = anim->IsLoopingLayer(0);
+        anim->StopLayer(0);
+        anim->SetController(nullptr);
+    }
+
+    // The old body goes.
+    if (animController) {
+        delete static_cast<anim::AnimController*>(animController);
+        animController = nullptr;
+    }
+    if (object) {
+        object->SetVisible(false, true);
+        object->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
+        object->field_118 = nullptr;
+        object->Release();
+        object = nullptr;
+    }
+    for (ape::world::ApeObj** aimObject : {&aimArcObject, &aimEndObject}) {
+        if (*aimObject) {
+            (*aimObject)->Release();
+            *aimObject = nullptr;
+        }
+    }
+    if (components) {
+        for (size_t i = 0; i < components->Count();) {
+            EntityComponent* component = (*components)[i];
+            if (component && IsCharacterDefComponent(component->type)) {
+                delete component;
+                components->RemoveAt(i);
+            } else {
+                ++i;
+            }
+        }
+    }
+    cachedComponents[1] = nullptr;
+    cachedComponents[2] = nullptr;
+    // Attached children go too, except those attached for good (link flag
+    // bit 27) and entities of type bit 0x100 of the third word.
+    if (children) {
+        for (size_t i = children->Count(); i-- > 0;) {
+            const EntityChildLink& link = (*children)[i];
+            Entity* child = link.child;
+            if (!child || (link.flags & 0x08000000u) || (child->typeBits[2] & 0x100u))
+                continue;
+            child->SetAttachParent(nullptr);
+            child->Release(true);
+            children->RemoveAtSwap(i);
+        }
+    }
+
+    g_game->ForgetEntity(this);
+    if (animScript) {
+        animScript->SetRemoveWhenFinished(true);
+        animScript = nullptr;
+    }
+    game::LoadStreamGroupNow(newDef->nameHash);
+    // A stream group the item wheel left behind is dropped now.
+    if (field_49C != 0) {
+        if (game::CancelStreamGroup(field_49C))
+            PhysicsMemoryGarbageCollect();
+        field_49C = 0;
+    }
+
+    // The new body.
+    def = newDef;
+    char name[0x40];
+    std::snprintf(name, sizeof(name), "Player%02d_Controllable", g_game->Player(PlayerSlot()).padIndex + 1);
+    {
+        EntityInstanceDesc desc(-1.0f, -1.0f, 4, 0x80, name, newDef, nullptr, "", ape::world::kWorldIdentity,
+                                ape::world::kWorldUnitScale, true, false, false, true, false, false, false, false,
+                                0, 0xFF, 0);
+        EntitySetUpObject(this, desc);
+    }
+    flags = (flags & ~0x00C00000u) | ((toDef->flags_E4 & 3u) << 22);
+    classBits |= 1;
+
+    if (newDef->componentDescs) {
+        for (ComponentDesc* componentDesc : *newDef->componentDescs) {
+            if (!componentDesc || !IsCharacterDefComponent(componentDesc->type))
+                continue;
+            componentDesc->owner = this;
+            EntityComponent* component = AddComponent(componentDesc, true);
+            componentDesc->owner = nullptr;
+            if (componentDesc->type == kComp_Character)
+                cachedComponents[1] = component && component->type == kComp_Character ? component : nullptr;
+            else if (componentDesc->type == kComp_01)
+                cachedComponents[2] = component && component->type == kComp_01 ? component : nullptr;
+        }
+    }
+    if (components) {
+        for (EntityComponent* component : *components)
+            component->OnOwnerSpawned(this);
+    }
+    if (aiController)
+        aiController->OnOwnerSpawned(this);
+    InitAnimation();
+    if (playingClip != 0) {
+        if (auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent()))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, playingClip, 0, playingLoops, -1);
+    }
+    RefreshAbilities();
+    FindAimUiObjects();
+    damage.impactScalarDyn = toDef->damage.impactScalarDyn;
+    damage.impactScalarKey = toDef->damage.impactScalarKey;
+    damage.melee = toDef->damage.melee;
+    damage.blast = toDef->damage.blast;
+    damage.environment = toDef->damage.environment;
+    damage.environmentFire = toDef->damage.environmentFire;
+    damage.environmentElectric = toDef->damage.environmentElectric;
+    damage.environmentPoisonDuration = toDef->damage.environmentPoisonDuration;
+    damage.projectile = toDef->damage.projectile;
+    damage.projectileReflect = toDef->damage.projectileReflect;
+    damage.projectileRandomReflect = toDef->damage.projectileRandomReflect;
+    damage.projectileAngle = toDef->damage.projectileAngle;
+    damage.projectileVelScalar = toDef->damage.projectileVelScalar;
+    EntityApplyAttachments(this, newDef->attachments);
+    g_game->UpdateReturnTreasurePlacement();
+    if (toDef->lifetimeScript)
+        StartLifetimeScript(toDef->lifetimeScript->GetNameHash());
+    if (listener)
+        static_cast<levels::ai::PlayerAI*>(listener)->RefreshComponents();
+    g_game->ShowPlayerHudScreen(PlayerSlot(), newDef->GetDisplayName(), true);
+
+    // The triggers the character is in hear about the new body.
+    if (!watchers)
+        watchers = new ape::ApeTArray<void*>();
+    for (void* watcher : *watchers) {
+        if (watcher)
+            static_cast<objects::TriggerBase*>(watcher)->OnStay(this);
+    }
+
+    if (toDef->disguise.episode != 0)
+        classBits |= kClass_20;
+    else
+        classBits &= ~uint64_t(kClass_20);
+    UpdateTint(0.0f, true);
+    ApplyProfileCostume(true);
+    ShowHudPrompts(true);
+    // Playing dead ends when the new character cannot.
+    if (GetState(0) == 0 && GetState(1) == kLayer1_PlayDead && !abilities.IsUsable(kAbility_PlayDead))
+        SetState(1, 0);
 }
 
 // @func 0x00128E2C Character::SetVisible

@@ -113,7 +113,7 @@ ape::ApeAnimScriptInstance* StartBoundScript(Entity* entity, ape::ApeAnimScriptL
     auto* instance = new ape::ApeAnimScriptInstance(script);
     ape::ApeAnimScriptVar* self = instance->FindVar(kScriptVar_This);
     if (self && self->GetType() == ape::AnimScriptVarType::Object)
-        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(entity::EntityWorldObjectRef(entity));
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetSceneObject(entity->object);
     return instance;
 }
 

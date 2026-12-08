@@ -14,6 +14,8 @@
 
 namespace agl {
 
+class AglTexture;
+
 // Base of all effects (console vtable slots: 2 SetEnabled, 3 IsActive,
 // 4 Apply, 5 CopySettings).
 class AglPostProcEffect {
@@ -153,13 +155,19 @@ public:
     uint8_t lastRow = 0;                     // 0x1699
     AglMemBlock blocks[3];                   // 0x16A4 NOTE: contents not decoded
 
+    bool gridBuilt = false;                  // 0x1690
+    uint32_t gridIndexCount = 0;             // 0x169C
+    uint32_t gridVertexCount = 0;            // 0x16A0
+
 private:
-    // TODO(0x00544B4C): builds the grid's GPU vertex/index blocks.
-    void BuildGrid() {}
-    // TODO(0x00544E08): displaces the grid vertices for this frame.
-    void UpdateGrid() {}
-    // TODO(0x0054522C): draws the warped grid over the frame copy.
-    void DrawGrid() {}
+    // Allocates the two vertex buffers (written on alternate frames) and
+    // the index buffer of the columns x rows vertex grid, once.
+    void BuildGrid();
+    // Fills this frame's vertex buffer: the grid spans the warped area;
+    // inner vertices sample the frame copy displaced by two sine waves.
+    void UpdateGrid();
+    // Draws the grid over a copy of the frame.
+    void DrawGrid();
 };
 
 // Smears the previous frames along the camera motion.
@@ -349,11 +357,18 @@ public:
     struct Layer {
         float values[6] = {};
     };
-    Layer layers[3];               // 0x14
+    Layer layers[3];               // 0x14 (value 4 is an angle in radians)
     uint8_t field_5C[4] = {};      // 0x5C
-    float field_60[8] = {};        // 0x60..0x7C
+    float field_60 = 0.0f;         // 0x60
+    float field_64 = 0.0f;         // 0x64
+    AglTexture* noiseTexture = nullptr;          // 0x68
+    float field_6C = 0.0f;         // 0x6C
+    float field_70 = 0.0f;         // 0x70
+    float field_74 = 0.0f;         // 0x74
+    float field_78 = 0.0f;         // 0x78
+    float field_7C = 0.0f;         // 0x7C
     float field_80 = 0.0f;         // 0x80
-    float field_84 = 0.0f;         // 0x84
+    AglTexture* noiseTexture2 = nullptr;         // 0x84
     float field_90 = 0.0f;         // 0x90
     float field_94 = 0.0f;         // 0x94
     float field_98 = 0.0f;         // 0x98

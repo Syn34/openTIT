@@ -15,6 +15,14 @@
 #include "sly/components/ComponentHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeObj.h"
+
+#include <vector>
 
 namespace sly {
 namespace components {
@@ -92,28 +100,43 @@ ape::ApeAnimScriptInstance* CombatComponent::PlayScript(uint32_t scriptHash, boo
 }
 
 namespace {
-// A hit volume leaves its world and is let go; the reference the volume
-// still holds for its creator goes as well.
-void DropHitVolume(void* phantom)
+// A hit volume leaves its world and the component's reference goes.
+void DropHitVolume(HitVolume* volume)
 {
-    PhysicsWorldRemovePhantom(PhantomWorld(phantom), phantom);
-    HavokRelease(phantom);
-    if (HavokReferenceCount(phantom) > 0)
-        HavokRelease(phantom);
+    if (physics::World* world = volume->GetWorld())
+        world->Remove(volume);
+    volume->RemoveReference();
+}
+
+constexpr int32_t kCombatMode_HitVolumes = 0x1;        // EntityComp.Combat.Mode bit 0
+constexpr int32_t kCombatMode_PlayerLineOfSight = 0x2; // bit 1
+constexpr int32_t kCombatMode_AiLineOfSight = 0x4;     // bit 2
+constexpr uint64_t kClass_Player = 1;
+// CombatAttack::flags bits read by the hit volumes.
+constexpr uint32_t kAttackFlag_ThroughWalls = 0x20;     // bit 5: no line-of-sight test
+constexpr uint32_t kAttackFlag_RepeatHits = 0x100;      // bit 8
+constexpr uint32_t kAttackFlag_OwnLayer = 0x2000;       // bit 13
+// Collision layers of attacks and of the attacker's centre ray.
+constexpr uint32_t kLayer_PlayerAttack = 10, kLayer_EnemyAttack = 11;
+constexpr uint32_t kLayer_Player = 8, kLayer_Enemy = 9;
+
+void SetHitVolumeCount(uint32_t& word, int count)
+{
+    word = (word & ~(0xFu << 7)) | (uint32_t(count) << 7);
 }
 } // namespace
 
 // The last volume moves into the freed slot.
 // @func 0x0027B530 CombatComponent::RemoveHitVolume
-void CombatComponent::RemoveHitVolume(uint32_t attack)
+void CombatComponent::RemoveHitVolume(uint32_t part)
 {
     const int count = HitVolumeCount();
     for (int i = 0; i < count; ++i) {
-        if (HitVolumeAttack(hitVolumes[i]) != attack)
+        if (hitVolumes[i]->part != part)
             continue;
         DropHitVolume(hitVolumes[i]);
         const int last = count - 1;
-        field_28 = (field_28 & ~(0xFu << 7)) | (uint32_t(last) << 7);
+        SetHitVolumeCount(field_28, last);
         hitVolumes[i] = hitVolumes[last];
         hitVolumes[last] = nullptr;
         return;
@@ -126,10 +149,159 @@ void CombatComponent::RemoveAllHitVolumes()
     while (int count = HitVolumeCount()) {
         DropHitVolume(hitVolumes[0]);
         const int last = count - 1;
-        field_28 = (field_28 & ~(0xFu << 7)) | (uint32_t(last) << 7);
+        SetHitVolumeCount(field_28, last);
         hitVolumes[0] = hitVolumes[last];
         hitVolumes[last] = nullptr;
     }
+}
+
+// @func 0x00278830 CombatComponent::AddHitVolume
+void CombatComponent::AddHitVolume(const CombatAttack::VolumeShape& shape, const HitVolumeDamage& damage,
+                                   const ape::Matrix34& offset, uint32_t part, HitVolumeFilter filter,
+                                   void* filterData)
+{
+    if (!(g_combatMode.Get() & kCombatMode_HitVolumes) || HitVolumeCount() >= kMaxHitVolumes)
+        return;
+    if (shape.extent[0] == 0.0f && shape.extent[1] == 0.0f && shape.extent[2] == 0.0f)
+        return;
+    physics::World* world = physics::CurrentWorld();
+    if (!world)
+        return;
+
+    // A locator of the owner's definition places the volume on its bone;
+    // otherwise `part` names the bone.
+    ape::Matrix34 local = offset;
+    int bone = -1;
+    const ape::world::ApeLocator* locator = nullptr;
+    if (owner->object) {
+        if (const ape::world::ApeDef* def = owner->object->GetDef(); def && def->m_locators)
+            locator = def->m_locators->Find(part);
+    }
+    if (locator) {
+        ape::Matrix34PostMultiply(local, locator->transform);
+        bone = locator->bone;
+    } else {
+        bone = owner->FindBone(part);
+    }
+    ape::Matrix34 frame = owner->BoneTransform(bone, true, true);
+    ape::Vec3 point;
+    ape::Matrix34TransformPoint(point, local.translation, frame);
+    frame.translation = point;
+    ape::Matrix34 rotation = local;
+    rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Matrix34PreMultiply(frame, rotation);
+
+    const bool player = (owner->classBits & kClass_Player) != 0;
+    entity::EntityComponent* physics = owner->GetComponent00();
+    const uint32_t ownerFilter = physics ? static_cast<PhysicsComponent*>(physics)->filterInfo
+                                         : (player ? kLayer_Player : kLayer_Enemy);
+    const CombatAttack* attack = damage.attack;
+    uint32_t layer = (attack && (attack->flags & kAttackFlag_OwnLayer)) ? (ownerFilter & 0x1Fu)
+                                                                         : (player ? kLayer_PlayerAttack : kLayer_EnemyAttack);
+    if (!player && owner->listener) {
+        if (auto* controller = dynamic_cast<levels::ai::AIController*>(owner->listener))
+            layer = uint32_t(controller->AttackCollisionLayer());
+    }
+
+    bool repeatHits = false, lineOfSight = false;
+    uint8_t attackType = 0;
+    if (attack) {
+        repeatHits = (attack->flags & kAttackFlag_RepeatHits) != 0;
+        if (!(attack->flags & kAttackFlag_ThroughWalls))
+            lineOfSight = (g_combatMode.Get() & (player ? kCombatMode_PlayerLineOfSight : kCombatMode_AiLineOfSight)) != 0;
+        attackType = uint8_t((attack->flags >> 26) & 0xF);
+    }
+
+    auto* volume = new HitVolume(this, shape, frame);
+    volume->SetFilterInfo((ownerFilter & 0xFFFF0000u) | (layer & 0x1Fu));
+    volume->repeatHits = repeatHits;
+    volume->needsLineOfSight = lineOfSight;
+    volume->attackType = attackType;
+    volume->filter = filter;
+    volume->filterData = filterData;
+    volume->part = part;
+    volume->bone = int16_t(bone);
+    volume->localOffset = local;
+    volume->owner = owner;
+    volume->damage = damage;
+
+    hitVolumes[HitVolumeCount()] = volume;
+    SetHitVolumeCount(field_28, HitVolumeCount() + 1);
+    world->Add(volume);
+
+    for (entity::Entity*& hit : hitEntities)
+        hit = nullptr;
+}
+
+// @func 0x00278000 CombatComponent::UpdateHitVolumes
+bool CombatComponent::UpdateHitVolumes(float dt, const ape::Matrix34* offset, const CombatAttack::VolumeShape* shape)
+{
+    const int count = HitVolumeCount();
+    if (count == 0)
+        return false;
+    if (shape) {
+        for (int i = 0; i < count; ++i) {
+            HitVolume* volume = hitVolumes[i];
+            const CombatAttack::VolumeShape& now = volume->volumeShape;
+            if (now.shape == shape->shape && now.extent[0] == shape->extent[0] &&
+                now.extent[1] == shape->extent[1] && now.extent[2] == shape->extent[2])
+                continue;
+            volume->SetShape(MakeHitVolumeShape(*shape));
+            volume->volumeShape = *shape;
+        }
+    }
+
+    // The attacker's centre (the line-of-sight rays start there): the
+    // physics component's support point, or the owner's position.
+    ape::Vec3 centre = owner->transform.translation;
+    if (entity::EntityComponent* component = owner->GetComponent00()) {
+        auto* physics = static_cast<PhysicsComponent*>(component);
+        centre = physics->position;
+        if (physics->body) {
+            const float height = physics->CollisionSize().y;
+            centre.x += physics->supportOffset.x * height;
+            centre.y += physics->supportOffset.y * height;
+            centre.z += physics->supportOffset.z * height;
+        }
+    }
+    const uint32_t rayLayer = (owner->classBits & kClass_Player) ? kLayer_Player : kLayer_Enemy;
+
+    bool touched = false;
+    std::vector<physics::ShapeCastResult> results;
+    for (int i = 0; i < count; ++i) {
+        HitVolume* volume = hitVolumes[i];
+        if (offset)
+            volume->localOffset = *offset;
+
+        // The offset's rotation on the bone's unscaled axes, at the offset
+        // point on the bone.
+        ape::Matrix34 bone = volume->owner->BoneTransform(volume->bone, true, false);
+        ape::Vec3 point;
+        ape::Matrix34TransformPoint(point, volume->localOffset.translation, bone);
+        bone.translation = point;
+        ape::Matrix34 frame;
+        ape::Vec3 scale;
+        ape::Matrix34Decompose(bone, frame, scale);
+        ape::Matrix34 rotation = volume->localOffset;
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PreMultiply(frame, rotation);
+
+        // What the volume touches where it stands, then it moves on.
+        HitVolumeContacts contacts;
+        contacts.volume = volume;
+        contacts.from = volume->Transform();
+        contacts.to = frame;
+        contacts.attackerCentre = centre;
+        contacts.filterInfo = (volume->FilterInfo() & 0xFFFF0000u) | rayLayer;
+        contacts.dt = dt;
+        const ape::Vec3 at = volume->Transform().translation;
+        volume->LinearCastAll(at, at, results);
+        for (const physics::ShapeCastResult& contact : results)
+            contacts.AddContact(contact);
+        volume->SetTransform(frame);
+        touched = touched || contacts.accepted > 0;
+    }
+    return touched;
 }
 
 // @func 0x002766A8 CombatComponent::ResetState

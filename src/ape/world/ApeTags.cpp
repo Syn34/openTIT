@@ -223,4 +223,68 @@ void ReleaseCachedTags()
     }
 }
 
+namespace {
+
+// Value of 'key' in table 'set' (keys ascending), or null.
+const uint8_t* FindTagValue(const ApeTagBlock* tags, int set, uint32_t key)
+{
+    if (set < 0)
+        return nullptr;
+    const ApeTagData& table = *tags->entries[set];
+    for (uint16_t i = 0; i < table.count; ++i) {
+        if (table.keys[i] == key)
+            return table.values + table.valueOffsets[i];
+        if (key < table.keys[i])
+            break;
+    }
+    return nullptr;
+}
+
+template <size_t N>
+bool CopyTagValue(const ApeTagBlock* tags, int set, uint32_t key, void* out)
+{
+    const uint8_t* value = FindTagValue(tags, set, key);
+    if (!value)
+        return false;
+    std::memcpy(out, value, N);
+    return true;
+}
+
+} // namespace
+
+// @func 0x00799C90 ReadTagFloat
+bool ReadTagFloat(const ApeTagBlock* tags, int set, uint32_t key, float* out)
+{
+    return CopyTagValue<sizeof(float)>(tags, set, key, out);
+}
+
+// @func 0x00799D2C ReadTagColor
+bool ReadTagColor(const ApeTagBlock* tags, int set, uint32_t key, uint8_t out[4])
+{
+    return CopyTagValue<4>(tags, set, key, out);
+}
+
+// @func 0x00799DE0 ReadTagByte
+bool ReadTagByte(const ApeTagBlock* tags, int set, uint32_t key, uint8_t* out)
+{
+    return CopyTagValue<1>(tags, set, key, out);
+}
+
+// @func 0x00799E74 ReadTagUInt
+bool ReadTagUInt(const ApeTagBlock* tags, int set, uint32_t key, uint32_t* out)
+{
+    return CopyTagValue<sizeof(uint32_t)>(tags, set, key, out);
+}
+
+int FindTagSet(const ApeTagBlock* tags, uint32_t id)
+{
+    if (!tags)
+        return -1;
+    for (int i = 0; i < ApeTagBlock::kMaxEntries && tags->entries[i]; ++i) {
+        if (tags->entries[i]->id == id)
+            return i;
+    }
+    return -1;
+}
+
 } // namespace ape::world

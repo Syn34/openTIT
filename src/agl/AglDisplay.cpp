@@ -1,5 +1,6 @@
 // openTIT - Agl display settings and frame command buffer housekeeping.
 #include "agl/AglDisplay.h"
+#include "agl/AglState.h"
 
 #include "agl/gpu/Device.h"
 
@@ -151,6 +152,22 @@ bool OnFrameCommandOverflow(gpu::CommandList& list, size_t commandsNeeded)
 bool OnBlockCommandOverflow(gpu::CommandList& list, size_t commandsNeeded)
 {
     return true;
+}
+
+// @func 0x00537DD4 ReserveCommandBlock
+AglCommandBlock ReserveCommandBlock()
+{
+    AglCommandBlock block;
+    block.commands = std::make_shared<gpu::CommandList>("AglCommandBlock");
+    Cmd().Call(*block.commands);
+    return block;
+}
+
+// @func 0x00537D5C CallCommandBlock
+void CallCommandBlock(const AglCommandBlock& block)
+{
+    if (block.commands)
+        Cmd().Call(*block.commands);
 }
 
 } // namespace agl

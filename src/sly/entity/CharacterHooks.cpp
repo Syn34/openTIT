@@ -20,6 +20,8 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/levels/ai/AIController.h"
+#include "sly/game/GameMath.h"
+#include "ape/world/ApeInstances.h"
 
 namespace sly {
 namespace entity {
@@ -82,8 +84,14 @@ void EntityAttachChild(Entity* parent, const EntityChildLink& link) { parent->At
 int PhysicsCompMovementMode(const EntityComponent* component) { return int(PhysicsOf(component)->MovementMode()); }
 bool ListenerIsHeavy(EntityListener* listener) { (void)listener; return false; }
 void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity) { (void)listener; (void)dropVelocity; }
-void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha) { (void)object; (void)materials; (void)alpha; }
-int32_t RenderObjectLodField(const ape::world::ApeObj* object) { (void)object; return 0; }
+void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha)
+{
+    sly::QueueObjectFadeDraw(object, materials, alpha);
+}
+int32_t RenderObjectLodField(const ape::world::ApeObj* object)
+{
+    return object ? static_cast<const ape::world::ApeRenderObj*>(object)->m_lodField : 0;
+}
 void ListenerOnContact(EntityListener* listener, const void* event) { (void)listener; (void)event; }
 void ListenerSetTransform(EntityListener* listener, const ape::Matrix34& transform)
 {
@@ -95,7 +103,11 @@ void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& tr
 {
     (void)component; (void)transform;
 }
-void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value) { (void)object; (void)value; }
+void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value)
+{
+    if (object)
+        static_cast<ape::world::ApeRenderObj*>(object)->SetLodField(uint32_t(value));
+}
 void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* entity) { (void)list; (void)fn; (void)owner; (void)entity; }
 void GameWorldDequeueCallbacks(int list, void* owner) { (void)list; (void)owner; }
 // TODO(0x003F2990): minigame code outside the entity module.
@@ -228,54 +240,10 @@ void PhysicsCompSetTarget(EntityComponent* component, const ape::Vec3& point)
     PhysicsCompSetMovementMode(component, components::kPhysMode_Air);
 }
 
-// @func 0x00261328 PhysicsComponent::SetMovementMode
-// Crawling and playing dead use bodies of their own (the component's extra
-// bodies 2 and 1): the body leaves the world, is swapped, takes the
-// standing height of the mode's capsule and goes back in; returning to the
-// ground or the air from them brings the standing body back. Entering the
-// air also sets input flag bit 29. Mode 0 takes the body out of the world,
-// any other mode puts it in. The vertical speed and flag bits 26-27 and
-// input flag bit 30 are reset. Without a body only the mode bits change.
-// NOTE: after a swap the console re-places the new body at the character's
-// frame (0x00260D70, Havok character body setup), not ported; the PC's
-// extra bodies are never created.
+// The movement mode switch is PhysicsComponent::SetMovementMode.
 void PhysicsCompSetMovementMode(EntityComponent* component, uint32_t mode)
 {
-    auto* pc = PhysicsOf(component);
-    if (pc->body) {
-        auto swapBody = [pc](physics::Body* newBody, float standHeight) {
-            pc->SetBodyEnabled(false);
-            pc->body = newBody;
-            pc->standHeight = standHeight;
-            pc->SetBodyEnabled(true);
-        };
-        switch (mode) {
-        case components::kPhysMode_PlayDead:
-            // NOTE: the console reads the second component of the tuning here
-            // and the first for crawling.
-            swapBody(pc->extraBodies[2], components::g_characterMoveGroundPlayDeadColSize.Get()[1]);
-            break;
-        case components::kPhysMode_Crawl:
-            swapBody(pc->extraBodies[1], components::g_characterMoveGroundCrawlColSize.Get()[0]);
-            break;
-        case components::kPhysMode_Air:
-        case components::kPhysMode_Ground: {
-            if (mode == components::kPhysMode_Air)
-                pc->input.flags |= 0x20000000u;
-            const uint32_t current = pc->MovementMode();
-            if (current == components::kPhysMode_Crawl || current == components::kPhysMode_PlayDead)
-                swapBody(pc->extraBodies[0], pc->colSize.y);
-            break;
-        }
-        default:
-            break;
-        }
-        pc->SetBodyEnabled(mode != components::kPhysMode_None);
-    }
-    pc->flags = (pc->flags & ~(components::PhysicsComponent::kFlag_ModeMask | 0x0C000000u)) |
-                     ((mode & 7u) << 28);
-    pc->verticalSpeed = 0.0f;
-    pc->input.flags &= ~0x40000000u;
+    PhysicsOf(component)->SetMovementMode(mode);
 }
 void* GadgetAbilityList() { return nullptr; }
 int GadgetAbilityCount(void* list) { (void)list; return 0; }

@@ -1,5 +1,6 @@
 // openTIT - Agl render context: the command list being recorded and the GPU state shadow.
 #include "agl/AglState.h"
+#include "agl/AglTexture.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
@@ -249,6 +250,59 @@ void BindTexture(const AglTextureImage* texture, uint32_t unit, int sampler)
                          minFilter ? static_cast<gpu::TextureMinFilter>(minFilter) : gpu::TextureMinFilter::Linear,
                          magFilter ? static_cast<gpu::TextureMagFilter>(magFilter) : gpu::TextureMagFilter::Linear,
                          1);
+}
+
+// @func 0x0079E2B8 SetDepthBias
+void SetDepthBias(float factor, float units)
+{
+    gpu::CommandList& cmd = Cmd();
+    if ((factor == 0.0f && units == 0.0f) || !g_state.depthEnabled || !g_state.depthTarget) {
+        cmd.SetPolygonOffset(false, 0.0f, 0.0f);
+        return;
+    }
+    float depthRange;
+    switch (g_state.depthTarget->format) {
+    case kAglFmt_ShadowZ16:
+    case kAglFmt_Z16:
+        depthRange = 65536.0f;
+        break;
+    case kAglFmt_ShadowZ24S8:
+    case kAglFmt_D24S8:
+        depthRange = 16777216.0f;
+        break;
+    default:
+        // NOTE: the console sets a "warned" flag (0x011DE2C4) here; the
+        // message itself was stripped.
+        cmd.SetPolygonOffset(false, 0.0f, 0.0f);
+        return;
+    }
+    cmd.SetPolygonOffset(true, factor, units * depthRange);
+}
+
+// @func 0x0079DF78 BindTextureSampling
+// NOTE: the console picks the minification filter from its table by the
+// texture's sampler[1] and the magnification filter from a 3-wide table by
+// sampler[2] and sampler[1]; the PC state keeps one entry per sampler, so
+// sampler[1] selects both.
+void BindTextureSampling(const AglTexture& texture, uint32_t unit)
+{
+    gpu::CommandList& cmd = Cmd();
+    const uint8_t u = static_cast<uint8_t>(unit);
+    const AglTextureImage* image = &texture.image;
+    if (g_state.textures[unit] != image) {
+        g_state.textures[unit] = image;
+        cmd.SetTexture(u, image->desc);
+        cmd.SetTextureControl(u, true, 0, static_cast<uint16_t>((image->desc.mipmaps - 1) * 0x100), 0);
+    }
+    const int sampler = texture.sampler[1] & 1;
+    const uint8_t minFilter = g_state.samplerMinFilter[sampler];
+    const uint8_t magFilter = g_state.samplerMagFilter[sampler];
+    cmd.SetTextureFilter(u, 0,
+                         minFilter ? static_cast<gpu::TextureMinFilter>(minFilter) : gpu::TextureMinFilter::Linear,
+                         magFilter ? static_cast<gpu::TextureMagFilter>(magFilter) : gpu::TextureMagFilter::Linear,
+                         1);
+    cmd.SetTextureAddress(u, static_cast<gpu::TextureWrap>(texture.sampler[3]),
+                          static_cast<gpu::TextureWrap>(texture.sampler[4]), gpu::TextureWrap::ClampToEdge, 0, 0, 0);
 }
 
 // @func 0x00531F80 AglRenderState::Clear

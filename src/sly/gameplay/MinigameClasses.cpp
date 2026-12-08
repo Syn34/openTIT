@@ -1,5 +1,7 @@
 // openTIT - Minigame destructors and small overrides (see MinigameClasses.h).
 #include "sly/gameplay/MinigameClasses.h"
+#include "sly/game/FxManager.h"
+#include "ape/world/ApeObj.h"
 
 #include "sly/gameplay/GameplayWorld.h"
 
@@ -44,9 +46,22 @@ BartenderMinigame::~BartenderMinigame() = default;
 // @func 0x0077E8AC FishingMinigame::~FishingMinigame (deleting)
 FishingMinigame::~FishingMinigame() = default;
 
-// @func 0x0077B194 MinigameB20488::~MinigameB20488
-// @func 0x0077E92C MinigameB20488::~MinigameB20488 (deleting)
-MinigameB20488::~MinigameB20488() = default;
+
+MinigameB204E8* MinigameB204E8::s_active = nullptr;
+
+// @func 0x003D1E4C MinigameB204E8::~MinigameB204E8
+// @func 0x003D1F1C MinigameB204E8::~MinigameB204E8 (deleting)
+MinigameB204E8::~MinigameB204E8()
+{
+    s_active = nullptr;
+    GetGame()->RemoveCallback(0, this, nullptr);
+    if (field_1FC) {
+        game::GetFxManager()->KillEntityEffects(field_1FC);
+        field_1FC->flags2 |= entity::kEnt2_NoUpdate;
+    }
+    field_104 = nullptr;
+    field_74 = nullptr;
+}
 
 // @func 0x0077E9AC MinigameB204E8::Slot22
 bool MinigameB204E8::Slot22() { return false; }
@@ -70,6 +85,17 @@ MinigameListener::~MinigameListener()
 // @func 0x0077EC98 FencingMinigame::~FencingMinigame (thunk, +0x38)
 // @func 0x0077EC1C FencingMinigame::~FencingMinigame (deleting thunk, +0x38)
 FencingMinigame::~FencingMinigame() = default;
+
+// @func 0x003D8A80 QteMinigame::Slot10
+void QteMinigame::Slot10(bool paused)
+{
+    if (!paused)
+        return;
+    for (size_t i = 0; i < field_70.Count(); ++i) {
+        if (field_70[i].field_00 == 0 && field_70[i].object)
+            field_70[i].object->SetVisible(false, true);
+    }
+}
 
 // @func 0x003DC91C FencingMinigame::Slot10
 void FencingMinigame::Slot10(bool /*paused*/) {}

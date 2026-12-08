@@ -93,8 +93,8 @@
   least covering them), global ambient/directional light (0x00590DA0, `g_sceneLighting`,
   EngineConfig block 0x010C5AD0 on the console), dynamic objects (0x00590FEC, 0x00591178),
   empty geometry hiding (0x0058F8C4, through two new mesh hooks), object lighting
-  (0x0058FADC). TODO stubs: render nodes 0x0058EA70, instance batching 0x00595968 (geometry
-  instances sharing a definition merged into batches; table 0x0116BF00, 0x110-byte records),
+  (0x0058FADC). TODO stubs: render nodes 0x0058EA70 (instance batching 0x00595968 is now
+  ported, ApeInstanceBatches.h),
   ProcAnim manager create/destroy/update (0x0059541C, 0x00596770, 0x00596A8C), light list
   0x00591A30/0x005965BC, light links 0x00583518/0x005832FC, views 0x005908A0, shadow bounds
   0x0058DBE8.
@@ -183,14 +183,34 @@
   console; the PC always takes the base CPU walks. Not ported: level slot 2 0x00599154 (alternate shadow record
   list for job walks), level slot 5 0x00599864 (SPU draw jobs + outline queue), base slot 12 0x0058D6E0.
 * The walk: dynamic records skipped, region mask, draw distance (zoomed), flags 3, frustum sphere then box,
-  occluder volumes (builder 0x005792F0 is a TODO stub, so there are none yet), LOD + near/far fade, then the
+  occluder volumes (BuildOccluderVolumes 0x005792F0: the nearest on-screen occluder quads, at most 64; for
+  a reflection view quads between the camera and the mirror are skipped), LOD + near/far fade, then the
   decal projector receivers. Output entries are `ApeVisibleDraw` (+0x04 is the record, +0x0A upper bits
   `kVisibleDraw_*`).
 * 0x01193088 is the level's particle cull box list (`ApeEmitterCullList` = `ApeLevelCullBoxes`, selection
   0x005843C0), not a camera instance list; its producer is not ported.
 * `ApeProjectors.h/.cpp`: projector pool 0x011950A0 (alloc 0x005ACF90, release 0x005AD0A0, swap remove
   0x007A9530), per-frame queue (submit 0x005AC840, max 12; snapshot 0x005ACDE4), frame records 0x01195120 with
-  receivers, decal draw records (0x0059AB34 / 0x0059A84C / 0x00572D20). The decal SPU job (0x0056F2C8) that turns
-  a record into geometry has no PC version, and the render pass 0x0057328C is still a stub.
+  receivers, decal draw records (0x0059AB34 / 0x0059A84C / 0x00572D20). The decal SPU job (0x0056F2C8, an
+  embedded 150 KB SPU image writing the draw's command block) runs on the CPU as BuildDecalGeometry: receiver
+  submeshes reaching the projector frustum become `ApeDecalPiece`s (skinned receivers left out; the decal
+  program's constant registers 0..7 are the port's choice).
+* `ApeProjectedLights.h/.cpp`: the passes run by DrawWorldAfterInstances: projected light textures
+  (0x005754E0; deferred: the projector box marks the stencil, outside 0x00574370 / inside 0x00573600 marking,
+  then a lighting pass reading the eye depth image) and decals (0x0057328C with 0x00572908 / 0x00572728).
+  0x0116BE80 (screen texture space -> clip) is assumed to be the inverse of the projector bias.
 * Reflection pass creator 0x005A9DB0 + 0x005AC7AC (`CreateReflectionPass`/`CreateInstancePass`);
-  SetupInstancePasses (0x004F23C4) still needs a mesh part material lookup.
+  SetupInstancePasses (0x004F23C4, ape/level) gives reflection-tagged instances their pass.
+* `ApeInstanceBatches.h/.cpp`: instance batching (0x00595968, candidate test 0x0059578C) and the batch
+  renderer 0x00575D18 (the "projected lights" pass of earlier notes; called through 0x00576BB4).
+* `ApeProcAnim.h/.cpp`: the procedural animation record is the render node (0xA0 bytes): frame at 0x00,
+  inline channel block at 0x40, rotation/translation channels at 0x80/0x84, spline part (`ApeSplineAnim`,
+  0x70-byte pool block) at 0x88, driven transform at 0x8C, root 0x98, flags 0x9C. The render node table IS
+  the ApeProceduralMatrixAnimMgr's table (0x01194EC4: table, block pool, update mask bit): only animated
+  objects get nodes (Create 0x0059541C collects the visible tagged geometry hierarchies, RegisterProcAnims
+  0x005A0394 adds copies). Ported: tag parsers (0x00593DA8 / 0x00593630 / 0x00592DA8 / 0x00592890; keys
+  "{X,Y,Z}Angle*", "{X,Y,Z}Pos*", FollowPath: Path/StartTime/Duration/Delay, LinkRadius, UpdateOffscreen,
+  Disabled), build 0x005947D0, spline advance 0x0057BA40 (+0x0057A770 / 0x0057AF20), hierarchy refreshes
+  0x005922A8 / 0x00597814, Advance 0x0059845C / Apply 0x005981D4 (+0x00597C9C), Destroy 0x00596770.
+  The SPU job of Advance is not in the PPU binary: the PC Advance culls groups like the animated lights
+  (same radius fields in ApeRenderNodeBounds) and queues them for Apply's PPU path.

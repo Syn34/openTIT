@@ -1,5 +1,11 @@
 // openTIT - Standard enemy behaviour (vtable 0x00B0E5B8).
 #include "sly/levels/ai/AIBehaviours.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/anim/AnimController.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/game/SlyGame.h"
 
 #include "ape/core/ApeString.h"
 #include "sly/game/GameEvent.h"
@@ -18,6 +24,10 @@
 #include "ape/world/ApeInstances.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
+#include "ape/world/ApeProjectors.h"
+#include "sly/objects/Vehicle.h"
+#include "sly/components/ProjectorComponent.h"
+#include "sly/components/CombatComponent.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/AudioSystem.h"
 #include "ape/world/ApeObj.h"
@@ -33,6 +43,26 @@ namespace levels {
 namespace ai {
 
 namespace {
+// States Think leaves alone (spawning, scripted, caught-up, knocked-out and
+// dying states).
+bool ThinkLeavesStateAlone(int s)
+{
+    return (s >= 0x1C && s <= 0x1E) || s == 0x24 || s == 0x25 || s == 0x28 || s == 0x2B || s == 0x2C ||
+           (s >= 0x37 && s <= 0x3E);
+}
+// Reaction states in which only a helpless enemy may be interrupted.
+bool InReactionState(int s)
+{
+    return s >= 0x29 && s <= 0x3A;
+}
+constexpr uint32_t kReaction_20EE36 = 0x0020EE36u;     // NOTE: reaction names unknown
+constexpr uint32_t kReaction_2DA0A51D = 0x2DA0A51Du;   // staggers (state 0x35) and calls for help
+constexpr uint8_t kEA_Bit4 = 0x10;   // NOTE: a grounded enemy with it set is knocked down
+constexpr uint32_t kClip_ProjectileHit = 0x0BB060B5u;
+constexpr uint32_t kClip_DeathFromStagger = 0x8182BC9Au;
+} // namespace
+
+namespace {
 
 constexpr uint32_t kClip_EventAlert = 0x1DE2AB30u;   // NOTE: clip names unknown
 constexpr uint32_t kClip_DodgeA = 0xE22B711Au;
@@ -41,6 +71,7 @@ constexpr uint32_t kScriptState_Alarm = 0x39F5F435u;
 constexpr uint32_t kGroup_Enemies = 0xCB186A06u;
 constexpr uint32_t kEvent_CallForHelp = 0x752CA457u;
 
+constexpr int kState_Caught = 0x0B;
 constexpr int kState_Alarmed = 0x12;
 constexpr int kState_Dodge = 0x1A;
 constexpr int kState_TurnInPlace = 0x22;
@@ -206,7 +237,7 @@ void EnemyAI::SetActive(bool active)
         aimWeight = 0.0f;
         idleTimer = 0.0f;
         field_1A0 = 0.0f;
-        field_1A4 = 0.0f;
+        fallTime = 0.0f;
         patrolInteractionTime = 0.0f;
         field_1B0 = 0.0f;
         field_181 = 0;
@@ -359,6 +390,150 @@ void EnemyAI::CallForHelp()
     if (!AITargetingSuppressed())
         BroadcastInRange(entity, PropFloat(settings, AIProp::Enemy_CallForHelpDist), kGroup_Enemies,
                          kEvent_CallForHelp, 0);
+}
+
+namespace {
+constexpr uint32_t kClip_DisguiseSuspicious = 0x45382B9Cu;   // NOTE: names from use
+constexpr uint32_t kClip_DisguiseReaction = 0xCF24F066u;
+constexpr uint32_t kScriptState_Noticed = 0x68B70100u;
+
+// The point lies in the upright cylinder of `radius` reaching `height` up
+// from `base` (only its horizontal distance counts with `flat`).
+bool InCylinder(const ape::Vec3& point, const ape::Vec3& base, float radius, float height, bool flat)
+{
+    float dy = point.y - base.y;
+    if (!(dy >= 0.0f) || !(dy <= height))
+        return false;
+    if (flat)
+        dy = 0.0f;
+    const float dx = point.x - base.x;
+    const float dz = point.z - base.z;
+    return dx * dx + dy * dy + dz * dz < radius * radius;
+}
+
+// The character's combat component (component 3) is attacking.
+bool IsAttacking(const Entity* character)
+{
+    auto* combat = static_cast<const components::CombatComponent*>(entity::EntityComponent03(character));
+    return combat && (combat->field_28 & 0x80000000u);
+}
+} // namespace
+
+// @func 0x0003AA78 EnemyAI::UpdateTargetInfo
+void EnemyAI::UpdateTargetInfo(float dt)
+{
+    // NOTE: the game world's halfword +0x128214 (CrittersMayNotCharge) also
+    // holds the enemies' perception.
+    if (ThinkLeavesStateAlone(state) || CrittersMayNotCharge() || IsHelpless() || state == 0x26 || state == 0x27 ||
+        AITargetingSuppressed() || state == kState_Caught)
+        return;
+    AIController::UpdateTargetInfo(dt);
+
+    Entity* candidate = target ? target : entity::PlayerEntity(0);
+    if (!candidate)
+        return;
+    auto* targetCharacter = candidate->HasTypeBit(3) ? static_cast<entity::Character*>(candidate) : nullptr;
+    auto* targetVehicle = candidate->HasTypeBit(74) ? static_cast<objects::VehicleEntity*>(candidate) : nullptr;
+    if (PropBool(settings, AIProp::Enemy_CombatAlways) || (enemyFlagsB & kEB_Bit1)) {
+        SetTarget(candidate);
+        return;
+    }
+
+    const ape::Vec3 point = candidate->GetCenter();
+    const ape::Vec3 self = entity->GetCenter();
+    const ape::Vec3 toTarget = {point.x - self.x, point.y - self.y, point.z - self.z, 0.0f};
+    const float distSq = ape::Vec3LengthSq(toTarget);
+
+    if (flags0 & kF0_Bit0) {
+        const float range = PropFloat(settings, AIProp::Enemy_VisionDistanceCombat);
+        if (distSq < range * range && toTarget.y < PropFloat(settings, AIProp::Enemy_FarAttackHeightMax) &&
+            TestLineOfSight(entity->GetCenter(), candidate->GetCenter(), candidate))
+            SetTarget(candidate);
+        return;
+    }
+    if (!PropBool(settings, AIProp::Enemy_Awareness))
+        return;
+    const float attackRange = std::max(PropFloat(settings, AIProp::Enemy_RangedAttackRange),
+                                       PropFloat(settings, AIProp::Enemy_FarAttackRange));
+    if (attackRange > 0.0f && distSq > attackRange * attackRange)
+        return;
+
+    const bool flat = (flags1 & kF1_FlatFacing) != 0;
+    bool seen = false;
+    if (GetAIManager()->targetingPause <= 0.0f) {   // no smoke in the way
+        if (PropBool(settings, AIProp::Enemy_Heavy)) {
+            // The cylinder below the flashlight (component 0x14, a projector).
+            auto* light = static_cast<components::ProjectorComponent*>(entity::EntityComponent14(character));
+            if (const components::RenderProjector* record = light ? light->Record() : nullptr) {
+                const float height = PropFloat(settings, AIProp::Enemy_LightCylinderHeight);
+                const ape::Vec3 base = {record->eye.x, record->eye.y - height, record->eye.z, 0.0f};
+                if (InCylinder(point, base, record->width * 0.5f, height, flat))
+                    seen = TestLineOfSight(character->GetCenter(), point, candidate);
+            }
+        } else {
+            // The vision cone from the vision bone; its axes follow the bone
+            // only while kF0_Messaged is set, else the body's facing.
+            const ape::Matrix34 bone = character->BoneTransform(visionBone, true, true);
+            ape::Matrix34 eye = bone;
+            if (!(flags0 & kF0_Messaged)) {
+                eye = transform;
+                eye.translation = bone.translation;
+            }
+            if (InVisionCone(eye, point, PropFloat(settings, AIProp::Enemy_VisionDistance),
+                             PropFloat(settings, AIProp::Enemy_VisionHeightMin),
+                             PropFloat(settings, AIProp::Enemy_VisionHeightMax),
+                             PropFloat(settings, AIProp::Enemy_VisionFOVAngle),
+                             PropBool(settings, AIProp::Enemy_VisionHeightsRelativeToBase)))
+                seen = TestLineOfSight(eye.translation, point, candidate);
+        }
+    }
+    // Felt: anything too close, unless disguised or attacking.
+    bool tooClose = false;
+    if (!seen && !(targetCharacter && (targetCharacter->IsDisguised() || IsAttacking(targetCharacter)))) {
+        tooClose = InCylinder(point, transform.translation, PropFloat(settings, AIProp::Enemy_TooCloseCylinderRadius),
+                              PropFloat(settings, AIProp::Enemy_TooCloseCylinderHeight), flat);
+        seen = tooClose;
+    }
+
+    if (!seen) {
+        // A suspicious enemy gives up once the target is out of reach or
+        // behind it.
+        field_1A0 -= dt;
+        if (field_1A0 <= 0.0f && (state == 0x0E || state == 0x0F)) {
+            ape::Vec3 direction = toTarget;
+            ape::Vec3Normalize(direction);
+            if (distSq > 144.0f || ape::Vec3Dot(direction, transform.zAxis) < 0.0f)
+                SetState(0x10);
+        }
+        return;
+    }
+
+    SetTarget(candidate);
+    if (InReactionState(state) && !IsHelpless())
+        return;
+    if (targetCharacter && targetCharacter->IsDisguised()) {
+        if (!targetCharacter->IsVariant04318BE6())
+            return;
+        if (CharacterHasClip(characterComp, kClip_DisguiseSuspicious)) {
+            if (state != 0x0E && state != 0x0F && state != 0x10 && !IsCalm())
+                SetState(0x0E);
+            return;
+        }
+        if (CharacterHasClip(characterComp, kClip_DisguiseReaction)) {
+            if (field_1A0 <= 0.0f) {
+                field_1A0 = 3.0f;
+                proxyClip = kClip_DisguiseReaction;
+                SetState(0x0D);
+            }
+            return;
+        }
+    } else if (targetVehicle && targetVehicle->IsPlayerTeamVehicle() && !tooClose) {
+        return;   // the player's own vehicles are only felt, not seen
+    }
+    EntitySetScriptState(entity, kScriptState_Noticed);
+    Engage(candidate);
+    if (state != 0x1F)
+        SetState(0x11);
 }
 
 // @func 0x0003A92C EnemyAI::UpdateMovement
@@ -1708,6 +1883,145 @@ bool ClaimOffScreen(const AISurroundRecord* record)
 
 } // namespace
 
+
+// @func 0x00035DE0 EnemyAI::Think
+bool EnemyAI::Think(float dt)
+{
+    Entity* player = PlayerCharacter();
+    if (state == kState_Caught)
+        return true;
+    if (ThinkLeavesStateAlone(state))
+        return false;
+    if (flags1 & kF1_Hit)
+        return ReactToHit(player);
+
+    // Falls: a long drop kills, otherwise the falling state takes over.
+    // While pushed (kEA_Bit1) the first 1.2 s of the state do not count.
+    const bool pushHolds = (enemyFlagsA & kEA_Bit1) && !(stateTime > 1.2f);
+    if (body && BodyIsEnabled(body) && state != 0x14 && state != 0x1F) {
+        if (state == 0x20 || state == 0x2A || state == 0x2E || state == 0x2F) {
+            if (BodyHeightAboveGround(body) > g_aiFatalFallDist.Get()) {
+                fallTime += dt;
+                if (fallTime > 0.15f && !pushHolds) {
+                    SetState(0x39);
+                    return true;
+                }
+            } else {
+                fallTime = 0.0f;
+            }
+        }
+        // NOTE: class bit 0x4000 of the character keeps it out of the fall.
+        if (state != 0x35 && state != 0x20 && BodyMotionType(body) == 2 && BodyHeightAboveGround(body) > 2.0f &&
+            !(character->classBits & 0x4000u) && !pushHolds)
+            SetState(0x20);
+    }
+
+    // A scare / confuse / shrink reaction is running.
+    if (reactionTime > 0.0f && state != 0x27 && !ThinkLeavesStateAlone(state) &&
+        !(InReactionState(state) && !IsHelpless()) && state != 0x23 && state != 0x1F)
+        SetState(0x27);
+
+    // Answer a call for help: into combat against the player.
+    if (!field_181)
+        return false;
+    if (InReactionState(state) && !IsHelpless())
+        return false;
+    field_181 = 0;
+    if ((flags0 & kF0_Bit0) || ThinkLeavesStateAlone(state) || !TargetReachable())
+        return false;
+    Engage(player);
+    SetState(0x13);
+    return true;
+}
+
+// Part of 0x00035DE0.
+bool EnemyAI::ReactToHit(Entity* player)
+{
+    flags1 &= static_cast<uint8_t>(~kF1_Hit);
+    field_1B0 = 0.25f;   // further hits are ignored for a moment
+    StartOneShotScript(0xAFA028E8u);
+    if (flags1 & kF1_Bit3)   // hit by the player
+        StartOneShotScript(0x88845A44u);
+    const bool heavy = PropBool(settings, AIProp::Enemy_Heavy);
+    if (lastHitReaction == kReaction_20EE36)
+        StartOneShotScript(heavy ? 0x227A010Cu : 0x54426E9Bu);
+    const ape::Vec3 awayFromHit = {-hitDirection.x, -hitDirection.y, -hitDirection.z, 0.0f};
+
+    auto done = [this]() {
+        field_180 = 0;
+        return true;
+    };
+
+    if (lastHitReaction == kReaction_2DA0A51D) {
+        CallForHelp();
+        // Staggers; a second one while dead drops the body.
+        SetState(CharacterHealth(character) <= 0.0f && state == 0x35 ? 0x20 : 0x35);
+        return done();
+    }
+
+    if (CharacterHealth(character) <= 0.0f) {
+        if (flags1 & kF1_Bit3)
+            StartOneShotScript(0x5A69FB25u);
+        FaceDirection(awayFromHit);
+        if (state == 0x2A) {
+            SetState(0x38);
+            PlayClip(kClip_DeathFromStagger);
+        } else {
+            SetState(heavy ? 0x38 : 0x37);
+        }
+        return done();
+    }
+
+    if (state == 0x31 && heavy) {
+        SetState(0x36);
+        return done();
+    }
+    // Hit while knocked down or stunned: the attacker gets fought.
+    if ((state == 0x31 || state == 0x33) && !AITargetingSuppressed())
+        Engage(player);
+
+    const int s = state;
+    const bool grounded = body && BodyMotionType(body) == 1;
+    if (flags0 & kF0_Bit0) {
+        if (!heavy) {
+            SetState(((enemyFlagsA & kEA_Bit4) && grounded) || IsHeavy() ? 0x31 : 0x2A);
+        } else {
+            if (!(enemyFlagsB & kEB_Bit1))
+                field_1C = 0x13;
+            if (s == 0x29 && targetDist < PropFloat(settings, AIProp::Enemy_CounterAttackRange) &&
+                (stateRepeat >= 1 || Chance(0.5f))) {
+                SetState(0x15);   // counter attack
+            } else if (s == 0x2A) {
+                SetState(0x2A);
+            } else if (enemyFlagsA & kEA_Knockdown) {
+                SetState(0x31);
+            } else if ((enemyFlagsB & kEB_Projectile) && CharacterHasClip(characterComp, kClip_ProjectileHit)) {
+                CharacterPlayClip(characterComp, kClip_ProjectileHit);
+                EntitySetScriptState(entity, kClip_ProjectileHit);
+            } else {
+                SetState(0x29);
+            }
+        }
+        FaceDirection(awayFromHit);
+        return done();
+    }
+
+    // Not engaged: caught off guard.
+    if ((enemyFlagsA & kEA_Bit1) && IsHeavy()) {
+        SetState(0x21);
+    } else if (field_180 && s != kState_Caught) {
+        SetState(0x2B);   // a silent attack knocks it out
+        FaceDirection(hitDirection);
+    } else {
+        enemyFlagsA |= kEA_Knockdown;
+        SetState(((enemyFlagsA & kEA_Bit4) && grounded) || IsHeavy() ? 0x31 : 0x2A);
+        if (!heavy)
+            FaceDirection(awayFromHit);
+    }
+    enemyFlagsA &= static_cast<uint8_t>(~kEA_Bit1);
+    return done();
+}
+
 // @func 0x00034598 EnemyAI::ChooseState
 void EnemyAI::ChooseState()
 {
@@ -2269,6 +2583,221 @@ void EnemyAI::TryPatrolInteraction(uint32_t clip)
     if (CanStartPatrolInteraction(other, clip) && other->CanStartPatrolInteraction(this, clip)) {
         StartPatrolInteraction(other, clip);
         other->StartPatrolInteraction(this, clip);
+    }
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+namespace {
+// Enemy messages. NOTE: the names are not in the binary; named after their effect.
+constexpr uint32_t kMsg_PlayerCaught = 0x9A986484u;
+constexpr uint32_t kMsg_Noise = 0x795BCF46u;          // heard within Enemy.AudioAlertHeightMin..Max
+constexpr uint32_t kMsg_LoudNoise = 0x39EE3E3Au;      // heard at any height
+constexpr uint32_t kMsg_LookAtOn = 0xB3A6D826u;
+constexpr uint32_t kMsg_LookAtOff = 0xFA81ADEBu;
+constexpr uint32_t kMsg_LookAtStop = 0x10B77E74u;     // look-at off, its blend left alone
+constexpr uint32_t kMsg_AimOn = 0x55787B52u;
+constexpr uint32_t kMsg_AimOff = 0x34E65E6Du;
+constexpr uint32_t kMsg_AimPitchOff = 0x15C24576u;
+constexpr uint32_t kMsg_Scared = 0x04861257u;
+constexpr uint32_t kMsg_Shrunk = 0x777262D9u;
+constexpr uint32_t kMsg_Attacked = 0xE0622733u;
+constexpr uint32_t kMsg_LostSight = 0xDF139DC2u;
+constexpr uint32_t kMsg_KillSilent = 0x99E069BFu;
+constexpr uint32_t kMsg_KillInstant = 0x0023335Eu;
+constexpr uint32_t kMsg_Knockout = 0x0026E045u;
+constexpr uint32_t kMsg_Die = 0x8DFDD786u;
+constexpr uint32_t kMsg_State28 = 0x0E85C14Bu;
+constexpr uint32_t kMsg_State2D = 0x782B4B5Au;
+constexpr uint32_t kBone_Head = 0x0021C5E0u;
+constexpr uint32_t kClip_Knockout = 0x8182BC9Au;
+constexpr int kState_Investigate = 7;
+constexpr int kState_Search = 8;
+constexpr int kState_Knockout = 0x38;
+
+// Takes control away from a caught player: a character's controller is
+// switched off and reset, a vehicle disabled.
+void FreezeCaughtPlayer(Entity* player)
+{
+    if (player->HasTypeBit(3)) {
+        if (entity::EntityComponent* controller = static_cast<entity::Character*>(player)->controller) {
+            controller->SetOption(false);
+            controller->ResetState();
+        }
+    } else if (EntityHoldsAttention(player)) {
+        VehicleSetEnabled(player, false);
+    }
+}
+
+// States in which a noise is ignored. NOTE: grouped from the console's
+// range tests.
+bool IgnoresNoise(int s)
+{
+    if (s <= 0x1B)
+        return false;
+    if (s <= 0x1E)
+        return true;
+    if (s <= 0x23)
+        return false;
+    return s == 0x24 || s == 0x25 || s == 0x28 || s == 0x2B || s == 0x2C || (s >= 0x37 && s <= 0x3E);
+}
+
+void SetLookAtBlend(Entity* e, float blend)
+{
+    auto* controller = static_cast<anim::AnimController*>(e->animController);
+    if (controller && controller->lookAt)
+        controller->lookAt->blendTarget = blend;
+}
+} // namespace
+
+// @func 0x00031008 EnemyAI::OnMessage
+void EnemyAI::OnMessage(const entity::EntityMessage& msg)
+{
+    if (state == kState_Caught)
+        return;
+    switch (msg.id) {
+    case kMsg_PlayerCaught: {
+        if (Entity* player = PlayerCharacter())
+            FreezeCaughtPlayer(player);
+        // A fixed camera from the current view onto the enemy's head.
+        if (entity::GameCamera* camera = g_game ? g_game->camera : nullptr) {
+            entity::CameraView view;
+            camera->GetView(view);
+            const ape::Matrix34 head = character->BoneTransformByName(kBone_Head, true, true);
+            const ape::Vec3& eye = view.transform.translation;
+            ape::Vec3 dir = {head.translation.x - eye.x, head.translation.y - eye.y, head.translation.z - eye.z, 0.0f};
+            float inverse = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            dir = {dir.x * inverse, dir.y * inverse, dir.z * inverse, 0.0f};
+            ape::Vec3 side = {dir.z, 0.0f, -dir.x, 0.0f};
+            inverse = 1.0f / std::sqrt(side.x * side.x + side.z * side.z);
+            side = {side.x * inverse, 0.0f, side.z * inverse, 0.0f};
+            ape::Matrix34 frame;
+            frame.xAxis = side;
+            frame.yAxis = {dir.y * side.z - dir.z * side.y, dir.z * side.x - dir.x * side.z,
+                           dir.x * side.y - dir.y * side.x, 0.0f};
+            frame.zAxis = dir;
+            frame.translation = {eye.x, eye.y, eye.z, 0.0f};
+            camera->PushMode(2.0f, new camera::FixedCameraMode(camera, frame, view.field_40, nullptr), false);
+        }
+        if (state == kState_Caught)
+            return;
+        Engage(PlayerCharacter());
+        SetState(kState_Caught);
+        return;
+    }
+    case kMsg_Noise:
+    case kMsg_LoudNoise: {
+        if (!PropBool(settings, AIProp::Enemy_Awareness) || !(PropFloat(settings, AIProp::Enemy_AudioAlertRadius) > 0.0f) ||
+            g_cheatUndetectable)
+            return;
+        const ape::Vec3 source = msg.sender->transform.translation;
+        const float dy = source.y - transform.translation.y;
+        if (msg.id != kMsg_LoudNoise &&
+            !(dy > PropFloat(settings, AIProp::Enemy_AudioAlertHeightMin) &&
+              dy < PropFloat(settings, AIProp::Enemy_AudioAlertHeightMax)))
+            return;
+        field_F0 = source;
+        field_1C8 = 0;
+        if (IgnoresNoise(state) || (flags0 & kF0_Bit0))
+            return;
+        field_1C = kState_Search;
+        if (state == 0x1F)
+            return;
+        if ((state >= 0x29 && state <= 0x3A) || IsHelpless())
+            return;
+        if (!IsCalm()) {
+            SetState(kState_Investigate);
+        } else if (state != kState_Investigate) {
+            PickSearchPoint();
+            SetState(kState_Search);
+        }
+        return;
+    }
+    case kEvent_CallForHelp: {
+        Entity* caller = msg.sender;
+        if ((flags0 & kF0_Bit0) || caller == entity || !PropBool(settings, AIProp::Enemy_RespondToDistressCall))
+            return;
+        field_181 = 1;
+        if (!caller)
+            return;
+        const float dy = caller->transform.translation.y - transform.translation.y;
+        if (dy < PropFloat(settings, AIProp::Enemy_CallForHelpHeightMin) ||
+            dy > PropFloat(settings, AIProp::Enemy_CallForHelpHeightMax))
+            field_181 = 0;
+        return;
+    }
+    case kMsg_LookAtOn:
+        enemyFlagsB |= kEB_LookAt;
+        SetLookAtBlend(entity, 1.0f);
+        return;
+    case kMsg_LookAtOff:
+        enemyFlagsB &= uint8_t(~kEB_LookAt);
+        SetLookAtBlend(entity, 0.0f);
+        return;
+    case kMsg_LookAtStop:
+        enemyFlagsB &= uint8_t(~kEB_LookAt);
+        return;
+    case kMsg_AimOn:
+        enemyFlagsB |= kEB_Aim | kEB_AimPitch;
+        return;
+    case kMsg_AimOff:
+        enemyFlagsB &= uint8_t(~(kEB_Aim | kEB_AimPitch));
+        return;
+    case kMsg_AimPitchOff:
+        enemyFlagsB &= uint8_t(~kEB_AimPitch);
+        return;
+    case kMsg_Scared:
+        reactionTime = g_aiScareTime;
+        return;
+    case kMsg_Shrunk:
+        shrinkTimer = g_aiShrinkTime;
+        if (EntityComponent* pieces = entity::EntityComponent14(character))
+            pieces->SetVisible(false, true);
+        return;
+    case kMsg_Attacked:
+        OnAttacked(msg.sender);
+        return;
+    case kMsg_LostSight:
+        if (!IsTargetVisible())
+            SetState(field_1C);
+        return;
+    case kMsg_KillSilent:
+        flags1 |= kF1_Bit3;
+        [[fallthrough]];
+    case kMsg_KillInstant:
+        Kill();
+        entity->SetBusyFlag(true);
+        entity->flags2 |= entity::kEnt2_NoUpdate;
+        return;
+    case kMsg_Knockout:
+        flags1 |= kF1_Bit3;
+        SetState(kState_Knockout);
+        if (static_cast<components::AnimComponent*>(characterComp)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Knockout,
+                                                                               0, false, -1))
+            currentClip = kClip_Knockout;
+        return;
+    case kMsg_Die:
+        if (state != kState_DeathA)
+            SetState(kState_DeathA);
+        return;
+    case kEvent_Pushed:
+        SetState(0x2A);
+        return;
+    case kMsg_State28:
+        SetState(0x28);
+        return;
+    case kMsg_State2D:
+        SetState(0x2D);
+        return;
+    default:
+        AIController::OnMessage(msg);
+        return;
     }
 }
 

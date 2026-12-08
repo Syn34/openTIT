@@ -55,9 +55,6 @@ bool PhysicsWorldPresent(void* physicsWorld) { (void)physicsWorld; return false;
 void PhysicsWorldAddPhantom(void* physicsWorld, void* phantom) { (void)physicsWorld; (void)phantom; }
 void PhysicsWorldRemovePhantom(void* physicsWorld, void* phantom) { (void)physicsWorld; (void)phantom; }
 void HavokRelease(void* object) { (void)object; }
-void* PhantomWorld(void* phantom) { (void)phantom; return nullptr; }
-int HavokReferenceCount(const void* object) { (void)object; return 0; }
-uint32_t HitVolumeAttack(const void* phantom) { (void)phantom; return 0; }
 
 } // namespace components
 } // namespace sly

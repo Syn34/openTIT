@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace agl { class AglMaterial; class AglSubMesh; }
+namespace agl { namespace gpu { class CommandList; } class AglMaterial; class AglShaderClass; class AglSubMesh; struct AglVertexDecl; }
 
 namespace ape::world {
 
@@ -33,6 +33,17 @@ void InitSplineInstances();
 // queued shape counters (0x011957E0..0x011957E4).
 bool WorldDebugDrawReady();
 uint16_t WorldDebugShapeCount(int index);
+
+// The parts of the world debug drawing the projector passes use: the
+// projected decal material (0x00F8896C, drawn with its class 0x00F88964),
+// the projected light texture class (0x00F88968) and the position-only
+// vertex layout (0x0116BE00). Null before InitWorldDebugMaterials.
+agl::AglMaterial* WorldDecalMaterial();
+agl::AglShaderClass* WorldLightTextureClass();
+const agl::AglVertexDecl& WorldPositionDecl();
+// The program blocks of the decal material's two techniques (0x01195900 /
+// 0x01195940), recorded by RecordWorldDebugPrograms.
+const agl::gpu::CommandList& WorldDecalProgramBlock(int technique);
 
 // The untextured box (0x00F8895C) and its stencil-only material
 // (0x00F88960) the world draws volumes with; null before InitWorld.

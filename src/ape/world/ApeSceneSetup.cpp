@@ -4,15 +4,22 @@
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglParticleEmitter.h"
+#include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/sys/ApeFrameClock.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeScene.h"
 #include "ape/world/ApeShadowCasters.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeEmitterCull.h"
+#include "ape/world/ApeVisibility.h"
+#include "ape/world/ApeTags.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/world/ApeWorldMath.h"
 
@@ -267,10 +274,63 @@ void SetupObjectLighting()
     ForEachInstance<ApeEmitterInstance>([](ApeEmitterInstance* obj) { UpdateObjectLightLink(obj); });
 }
 
-// TODO(0x005A5130 SetupCameraInstances) camera instance frustum and look-at
-// set-up after a level load.
-void SetupCameraInstances()
+namespace {
+constexpr uint32_t kCullBoxTagSet = 0x6D9FF6F9u;   // NOTE: name unknown
+constexpr uint32_t kCullBoxRangeKey = 0xDD759EC7u; // NOTE: name unknown
+
+bool IsCullBoxPoint(const ApeObj& point)
 {
+    return FindTagSet(point.GetTags(), kCullBoxTagSet) >= 0;
+}
+} // namespace
+
+// @func 0x005A5130 BuildLevelCullBoxes
+// The level's particle cull boxes are its point instances with the cull box
+// tag set: each one's definition box placed with the point's world
+// transform (axes normalised; the half extents take the transform's scale,
+// measured along its columns). The first box's tags give the range within
+// which boxes count (75 by default).
+void BuildLevelCullBoxes()
+{
+    ApeLevelCullBoxes& list = GetLevelCullBoxes();
+    ApeTFreeList<ApePointInstance>& pool = ApeTListAllocator<ApePointInstance>::GetAllocator();
+    bool first = true;
+    pool.ForEach([&](ApePointInstance* point) {
+        if (!IsCullBoxPoint(*point))
+            return;
+        if (first) {
+            float range = 75.0f;
+            const int set = FindTagSet(point->GetTags(), kCullBoxTagSet);
+            ReadTagFloat(point->GetTags(), set, kCullBoxRangeKey, &range);
+            list.range = range;
+            first = false;
+        }
+    });
+    list.boxes.clear();
+    pool.ForEach([&](ApePointInstance* point) {
+        if (!IsCullBoxPoint(*point) || !point->GetDef())
+            return;
+        const Aabb& bounds = point->GetDef()->m_bounds;
+        Vec3 center;
+        AabbCenter(bounds, center);
+        Matrix34 offset;
+        Matrix34FromTranslation(offset, center);
+        ApeWorldCullBox box;
+        Matrix34Mul(box.boxToWorld, offset, point->GetWorld());
+        const Matrix34& m = box.boxToWorld;
+        auto columnLength = [&](int c) {
+            const float x = (&m.xAxis.x)[c];
+            const float y = (&m.yAxis.x)[c];
+            const float z = (&m.zAxis.x)[c];
+            return std::sqrt(x * x + y * y + z * z);
+        };
+        const float scale[3] = { columnLength(0), columnLength(1), columnLength(2) };
+        Matrix34NormalizeAxes(box.boxToWorld);
+        box.halfExtents[0] = (bounds.max.x - bounds.min.x) * 0.5f * scale[0];
+        box.halfExtents[1] = (bounds.max.y - bounds.min.y) * 0.5f * scale[1];
+        box.halfExtents[2] = (bounds.max.z - bounds.min.z) * 0.5f * scale[2];
+        list.boxes.push_back(box);
+    });
 }
 
 namespace {
@@ -322,25 +382,8 @@ void UpdateProcAnims(int phase)
         ++g_lightChangeStamp;
 }
 
-// TODO(0x0059845C ApeProceduralMatrixAnimMgr::Advance)
-void AdvanceProcAnims(float /*dt*/)
-{
-}
-
-// TODO(0x005981D4 ApeProceduralMatrixAnimMgr::Apply)
-void ApplyProcAnims(float /*dt*/)
-{
-}
-
-// TODO(0x0059541C ApeProceduralMatrixAnimMgr::Create)
-void CreateProcAnimManager()
-{
-}
-
-// TODO(0x00596770 ApeProceduralMatrixAnimMgr::Destroy)
-void DestroyProcAnimManager()
-{
-}
+// The procedural animation manager (Create/Destroy/Advance/Apply) lives in
+// ApeProcAnim.cpp.
 
 // Scene load preparation of a loaded hierarchy (siblings and children
 // included): emitters drawing world space particles get a definition of
@@ -372,16 +415,73 @@ void PrepareSceneHierarchy(ApeScene* scene, ApeObj* obj)
     obj->MarkDirty();
 }
 
-// TODO(0x0058EA70 SetupSceneRenderNodes) render node / name map set-up of
-// the geometry instances.
-void SetupSceneRenderNodes(ApeScene* /*scene*/)
+namespace {
+bool TrySetLightGroupMaskVisitor(ApeObj* obj, void* mask)
 {
+    if (obj->GetType() != kObjType_GeomInstance)
+        return true;
+    return static_cast<ApeRenderObj*>(obj)->TrySetLightGroupMask(uint32_t(reinterpret_cast<uintptr_t>(mask)));
 }
+} // namespace
 
-// TODO(0x00595968 BuildInstanceBatches) merges geometry instances sharing
-// a definition into instanced batches (table 0x0116BF00, count 0x0116E100).
-void BuildInstanceBatches()
+// @func 0x0058EA70 ApplyInstanceTemplates
+// A geometry instance named after its definition is the template of the
+// other instances of that definition: each of them (once, flag 0x20 of
+// m_flags142) takes over the template's render settings (keeping its own
+// definition, name, transform and tags, and its light group with transform
+// flag 0x02, which then also goes to its geometry children) and copies of
+// the template's children; the template is hidden. Instances that copy a
+// template not drawn by name leave the instance name map.
+// NOTE: with several instances of the same name the map's lookup decides
+// which one is the template, as on the console.
+void ApplyInstanceTemplates(ApeScene* scene)
 {
+    ApeTFreeList<ApeGeomInstance>& pool = ApeTListAllocator<ApeGeomInstance>::GetAllocator();
+    ApeTSortedMap<ApeGeomInstance*> byName(uint16_t(pool.UsedCount()));
+    pool.ForEach([&](ApeGeomInstance* instance) {
+        if (instance->GetDef())
+            byName.Add(instance->GetNameHash(), instance);
+    });
+
+    pool.ForEach([&](ApeGeomInstance* instance) {
+        if (instance->m_flags142 & 0x20)
+            return;
+        const uint32_t defName = instance->GetDef()->m_nameHash;
+        ApeGeomInstance* source = *byName.Find(defName);
+        if (source && source != instance && instance->GetNameHash() != defName &&
+            source->GetNameHash() == source->GetDef()->m_nameHash) {
+            const bool visible = instance->IsVisible();
+            const bool flag4000 = (instance->m_flags & kObjFlag_4000) != 0;
+            if (instance->IsRegistered() && source->GetDrawMode() != kDrawMode_Named) {
+                ApeTSortedMap<ApeObj*>& names = GetInstanceMap(kObjType_GeomInstance);
+                if (*names.Find(instance->GetNameHash()) == instance)
+                    names.Remove(instance->GetNameHash());
+                instance->SetRegistered(false);
+            }
+            const bool keepLightGroup = (instance->m_xformFlags & kXform_02) != 0;
+            uint32_t skip = ApeObj::kCopy_SkipDef | ApeObj::kCopy_SkipTransform | 0x10 | ApeObj::kCopy_SkipName;
+            if (instance->GetTags())
+                skip |= ApeObj::kCopy_SkipTags;
+            if (keepLightGroup)
+                skip |= 0x40;
+            instance->CopyRenderFrom(*source, skip);
+
+            for (ApeObj* child = source->GetFirstChild(); child; child = child->GetNextSibling()) {
+                ApeObj* copy = child->Clone(kClone_Children | kClone_04 | kClone_NoLightSetup);
+                instance->AttachChild(copy, -1);
+                copy->Release();
+            }
+            AddHierarchyToScene(scene, instance->GetFirstChild());
+            instance->SetVisible(visible, true);
+            instance->SetFlag4000(flag4000, true);
+            if (keepLightGroup)
+                instance->ForEachInHierarchy(&TrySetLightGroupMaskVisitor,
+                                             reinterpret_cast<void*>(uintptr_t(instance->m_lightGroupMask)), false);
+            PrepareSceneHierarchy(scene, instance);
+            source->SetVisible(false, true);
+        }
+        instance->m_flags142 |= 0x20;
+    });
 }
 
 // @func 0x005908A0 SetupSceneViews
@@ -472,12 +572,6 @@ void FinishSceneBounds(ApeScene* /*scene*/)
     Aabb& bounds = GetWorldShadowState().worldBounds;
     bounds.min = {minX, -1.0f, minZ, 0.0f};
     bounds.max = {maxX, 10.0f, maxZ, 0.0f};
-}
-
-// Releases the instance batches built by BuildInstanceBatches (inline part
-// of DestroyScene on the console; the batch table is not ported yet).
-void ReleaseInstanceBatches()
-{
 }
 
 } // namespace ape::world

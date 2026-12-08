@@ -195,6 +195,26 @@ public:
     // (0x00272F5C).
     int HitVolumeTouches(float radius, const ape::Matrix34& frame, const ape::Vec3& point) const;
 
+    // Accessors the combat update uses.
+    // Clip `index` of the attack: 0 AnimCS, 1 AnimCL, 2 AnimW, 3 AnimA, 4 AnimF.
+    uint32_t Anim(int index) const;
+    // The registered attack named by follow-up `index` (0x00760858).
+    CombatAttack* NextAttack(int index) const;
+    // Hit volume size / offset at the start (0) or the end (1) of the attack.
+    ape::Vec3 ColSize(int index) const;
+    ape::Vec3 ColOffset(int index) const;
+    // Rotation of the hit volume (quaternion from ColAngles) (0x0076097C).
+    ape::Vec4 ColRotation() const;
+
+    // Shape description of a hit volume (16 bytes): the shape and its
+    // extents (sphere and box: the three size components; capsule: the
+    // first two) (0x007608C4).
+    struct VolumeShape {
+        int32_t shape = 0;
+        float extent[3] = {};
+    };
+    static VolumeShape MakeVolumeShape(int32_t shape, const ape::Vec3& size);
+
     char name[0x20] = {};                // +0x04
     uint32_t nameHash = 0;               // +0x24
     uint32_t animCS = 0;                 // +0x28

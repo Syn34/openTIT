@@ -843,7 +843,7 @@ void SeqEnableScriptedEntitiesCommand::Execute()
         if (entity == nullptr || !EntityHasController(entity))
             continue;
         if (EntityControllerIsScripted(entity))
-            EntityEnableUpdate(entity, m_enable);
+            EntitySetVisibleNow(entity, m_enable);
     }
     MarkStarted();
 }
@@ -1128,9 +1128,11 @@ SeqSetEntityUpdateCommand::~SeqSetEntityUpdateCommand() = default;
 void SeqSetEntityUpdateCommand::Execute()
 {
     if (WorldObject* entity = FindSequenceEntity(m_entityHash)) {
-        if (EntityHasUpdateHook(entity))
-            EntitySetUpdating(entity, m_update);
-        EntityEnableUpdate(entity, m_update);
+        // NOTE: despite the command's name this enables/disables a trigger
+        // and shows/hides the entity.
+        if (EntityIsTrigger(entity))
+            TriggerSetEnabled(entity, m_update);
+        EntitySetVisibleNow(entity, m_update);
     }
     MarkStarted();
 }

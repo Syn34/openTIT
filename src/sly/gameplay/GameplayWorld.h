@@ -40,8 +40,8 @@ bool EntityIsCharacter(const WorldObject* entity);   // bit 3 (0x08)
 bool EntityHasController(const WorldObject* entity); // bit 4 (0x10)
 // field_C8 bit 8: the entity should be shown when a sequence takes it over.
 bool EntityShowsWhenControlled(const WorldObject* entity);
-// field_C0 bit 22: the entity implements virtual slot 76 (SetUpdating).
-bool EntityHasUpdateHook(const WorldObject* entity);
+// Type bit 22 (+0xC0 bit 22): the entity is a trigger volume.
+bool EntityIsTrigger(const WorldObject* entity);
 
 // field_AC bit 1 / bit 3 / bit 18.
 bool EntityIsShown(const WorldObject* entity);
@@ -57,13 +57,11 @@ void EntitySetCollision(WorldObject* entity, bool enabled);
 // Virtual slot 22 (0x58): visibility of the entity and its parts.
 void EntitySetVisibility(WorldObject* entity, bool visible, bool shadows,
                          bool children, bool effects);
-// Virtual slot 76 (0x130) and 0x000DD02C: toggles per-frame updating.
-void EntitySetUpdating(WorldObject* entity, bool updating);
-// Virtual slot 71 (0x11C) with an entity, on the arena watchers of the
-// Bentley vs Penelope fight. NOTE: taken to be the AI controller's
-// SetTarget; not wired up yet.
-void EntitySetTarget(WorldObject* entity, WorldObject* target);
-void EntityEnableUpdate(WorldObject* entity, bool enable);
+// Trigger virtual slot 76 (0x130): TriggerBase::SetEnabled.
+void TriggerSetEnabled(WorldObject* trigger, bool enabled);
+// Shows or hides the entity at once (Entity::SetVisibilityDeferred 0x000DD02C
+// with `deferred` false).
+void EntitySetVisibleNow(WorldObject* entity, bool visible);
 // Virtual slot 88 (0x160): plays the death/despawn animation, then removes.
 void EntityDespawn(WorldObject* entity);
 // Virtual slot 32 (0x80): plays an animation by name hash.
@@ -354,11 +352,12 @@ void CharacterResetAnimState(WorldObject* character);
 int CharacterStateId(WorldObject* character);
 // Character virtual slot 7 (0x1C) with two zero arguments.
 void CharacterStopAction(WorldObject* character);
-// 0x00124D58 / 0x00238270: replaces the animation set of a character or
-// mount; a temporary set is dropped again when the sequence ends.
+// 0x00124D58 / 0x00238270: replaces the "animation set" (the entity
+// definition) of a character or mount; a temporary one is dropped again when
+// the sequence ends (characters swap with their state kept).
 void CharacterSwapAnimSet(WorldObject* character, void* animSet, bool temporary);
 void MountSwapAnimSet(WorldObject* mount, void* animSet, bool temporary);
-// 0x000C9FC8: animation set resource by name hash.
+// 0x000C9FC8: the entity definition of that name (FindEntityDef).
 void* FindAnimSet(uint32_t nameHash);
 // Character slot 16 body + 0x00261328.
 void CharacterRefreshBody(WorldObject* character);

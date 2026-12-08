@@ -292,8 +292,10 @@ public:
     // NOTE: the "Heavy" enemy setting.
     // @func 0x00738510 AIController::IsHeavy
     virtual bool IsHeavy() { return false; }
-    // @func 0x007386C0 AIController::Slot45
-    virtual int Slot45() { return 0x0B; }
+    // Slot 45 (+0xB4): collision layer of the character's combat hit
+    // volumes (CombatComponent::AddHitVolume).
+    // @func 0x007386C0 AIController::AttackCollisionLayer
+    virtual int AttackCollisionLayer() { return 0x0B; }
     // @func 0x007386C8 AIController::Slot46
     virtual int Slot46() { return 0; }
     // @func 0x00738718 AIController::Slot50

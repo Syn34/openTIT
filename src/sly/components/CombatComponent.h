@@ -5,6 +5,7 @@
 #pragma once
 
 #include "sly/components/CombatDefs.h"
+#include "sly/components/CombatHitVolume.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/entity/Entity.h"
 
@@ -47,9 +48,25 @@ public:
     // Pad rumble for a player character owner (0x00279414).
     void Rumble(float strength, float duration) const;
     // Hit volumes: every one is taken out of its physics world and dropped
-    // (0x00275030), or only the one of `attack` (0x0027B530).
+    // (0x00275030), or only the one following `part` (0x0027B530).
     void RemoveAllHitVolumes();
-    void RemoveHitVolume(uint32_t attack);
+    void RemoveHitVolume(uint32_t part);
+    // Puts a hit volume of `shape` on the owner's locator or bone `part`,
+    // placed by `offset` relative to it, dealing `damage` (0x00278830).
+    // Nothing happens while Combat.Mode bit 0 is clear, with four volumes
+    // already up or for a shape of no size. The volume takes the owner's
+    // collision group; its layer is the attack layer (10 for players, 11
+    // otherwise, or the owner's own layer for attacks with flag bit 13) or,
+    // for AI characters, the one their controller asks for. The entities
+    // hit so far are forgotten.
+    void AddHitVolume(const CombatAttack::VolumeShape& shape, const HitVolumeDamage& damage,
+                      const ape::Matrix34& offset, uint32_t part, HitVolumeFilter filter = nullptr,
+                      void* filterData = nullptr);
+    // Moves every hit volume with its bone (optionally with a new `offset`
+    // and, for all of them, a new `shape`) and lets each hit what it
+    // touches; true when any volume touched something (0x00278000).
+    bool UpdateHitVolumes(float dt, const ape::Matrix34* offset = nullptr,
+                          const CombatAttack::VolumeShape* shape = nullptr);
     int HitVolumeCount() const { return int((field_28 >> 7) & 0xF); }
     // The first target of the owner's targeting list (kind 0) that the
     // attack being performed would finish: an opposing character whose aim
@@ -71,11 +88,12 @@ public:
     // reaction being played (CombatReaction*). NOTE: kept as an array for
     // the users that clear them by index.
     void* field_88[2] = {};
-    // 0x90 Havok phantoms of the attacks' hit volumes; their count is bits
-    // 7-10 of field_28.
+    // 0x90 the attacks' hit volumes; their count is bits 7-10 of field_28.
     static constexpr int kMaxHitVolumes = 4;
-    void* hitVolumes[kMaxHitVolumes] = {};
-    ape::ApeTArray<uint32_t> field_A0{4}; // 0xA0 NOTE: element type unknown (4 bytes)
+    HitVolume* hitVolumes[kMaxHitVolumes] = {};
+    // 0xA0 entities the hit volumes have hit (each once; nulled when a new
+    // volume comes up).
+    ape::ApeTArray<entity::Entity*> hitEntities{4};
     ape::ApeAnimScriptInstance* script = nullptr;   // 0xB4 let go with the component
     uint32_t voice = 0;                   // 0xB8
 };

@@ -316,6 +316,10 @@ public:
     // there set it up, falling back to the default class.
     void Setup(struct AglMaterialDesc* desc);
 
+    // Sets or clears kFlag_20 (an inline helper of the game code).
+    // @func 0x0074CB70 AglMaterial::SetFlag20
+    void SetFlag20(bool on) { flags = uint8_t(on ? (flags | kFlag_20) : (flags & ~kFlag_20)); }
+
     enum BlendMode {
         kBlend_None = 0,         // opaque (or an unrecognised combination)
         kBlend_Alpha = 2,        // src alpha, 1 - src alpha

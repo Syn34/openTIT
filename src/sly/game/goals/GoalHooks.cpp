@@ -214,6 +214,12 @@ constexpr uint32_t kGoalScriptLibrary = 0x7719A548u;
 gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void* config, Goal* owner)
 {
     switch (kind) {
+    case MinigameKind::Bartender: {
+        // The bartender game also needs the goal's <SLOT> list.
+        auto* goal = static_cast<GoalBartenderGame*>(owner);
+        return new gameplay::BartenderMinigame(game, static_cast<const GoalBartenderGame::Config*>(config),
+                                               &goal->entries, kGoalScriptLibrary, owner);
+    }
     case MinigameKind::PenguinDodge:
         return new gameplay::PenguinDodgeMinigame(game, config, kGoalScriptLibrary, owner);
     case MinigameKind::PenguinPunch:

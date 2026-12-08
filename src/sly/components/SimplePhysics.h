@@ -48,13 +48,6 @@ bool PhysicsWorldPresent(void* physicsWorld);
 void PhysicsWorldAddPhantom(void* physicsWorld, void* phantom);
 void PhysicsWorldRemovePhantom(void* physicsWorld, void* phantom);
 void HavokRelease(void* object);
-// A phantom's world (hkpPhantom::m_world, +0x08) and a Havok object's
-// reference count (hkReferencedObject::m_referenceCount, +0x06).
-void* PhantomWorld(void* phantom);
-int HavokReferenceCount(const void* object);
-// The attack a combat hit volume (a game phantom class) belongs to (+0x188).
-// NOTE: the phantom class is not identified.
-uint32_t HitVolumeAttack(const void* phantom);
 
 } // namespace components
 } // namespace sly

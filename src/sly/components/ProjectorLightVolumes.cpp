@@ -25,6 +25,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeCallBuffer.h"
 #include "ape/world/ApeBase.h"
+#include "ape/world/ApeProjectors.h"
 
 #include <algorithm>
 #include <cmath>
@@ -418,11 +419,12 @@ void QueueLightVolumeCall(void (*fn)(void* data), const void* data, size_t size)
 }
 
 // @func 0x0028E320 QueueLightVolumes
-// NOTE: the console first snapshots the world's projector pool for the
-// render thread (0x005ACDE4, not ported) and skips the queueing while bit 6
+// The world's queued projectors are first copied into the frame records
+// for the render thread. NOTE: the console skips the queueing while bit 6
 // of the game flags 0x010B7820 is set (meaning unknown, not modelled).
 void QueueLightVolumes()
 {
+    ape::world::BeginProjectorFrame();
     if (g_releases)
         g_releases->Execute(true);
     if (!g_draws)

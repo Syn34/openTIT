@@ -7,6 +7,15 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeWorldHooks.h"
+#include "ape/sys/ApeCallBuffer.h"
+#include "ape/core/ApeSystem.h"
+#include "agl/AglResources.h"
+#include "sly/frame/FrameServices.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudHooks.h"
 #include "sly/entity/Entity.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -695,6 +704,64 @@ ape::Vec3 ScreenPointToWorld(const ape::Matrix34& camera, float fovY, float dept
     ape::Vec4 world;
     ape::Vec4MulMatrix44(world, clip, unproject);
     return {world.x, world.y, world.z, 0.0f};
+}
+
+// @func 0x004A783C QueueObjectFadeDraw
+void QueueObjectFadeDraw(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha)
+{
+    hud::HudQueueObjectDraw2(object, true);
+    if (alpha == 0xFF)
+        return;
+    FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
+    if (!buffers || !buffers->current)
+        return;
+    ape::ApeCallBuffer* calls = buffers->current;
+    auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
+    auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+    // In stereo the second LOD of a skinned object gives the part layout.
+    // NOTE: the draw itself still asks for LOD 0.
+    int lodIndex = 0;
+    if (ape::g_engineConfig.field_022 && object->GetSkeleton() && def->m_lodCount > 1)
+        lodIndex = 1;
+    ape::world::AglMesh* mesh = def->m_lods[lodIndex].mesh;
+    const auto& hooks = ape::world::g_worldRenderHooks;
+    const uint8_t partCount = uint8_t(hooks.getMeshPartCount(mesh));
+
+    ape::world::ApeDrawRequest request;
+    request.obj = renderObj;
+    request.bucket = 6;
+    request.flags = 0xFFFFFFFFu;
+    request.lod = 0;
+    request.alpha = 0xFF;
+    request.materialMode = partCount;
+    request.extraSize = 0;
+    auto** parts = static_cast<agl::AglMaterial**>(calls->AllocData(partCount * sizeof(agl::AglMaterial*)));
+    request.materials = parts;
+    if (materials) {
+        request.alpha = uint8_t(0xFF - alpha);
+        for (uint8_t i = 0; i < partCount; ++i)
+            parts[i] = materials[i];
+    } else {
+        agl::AglMaterial* singleSided = agl::GetBuiltinMaterial(0);
+        agl::AglMaterial* doubleSided = agl::GetBuiltinMaterial(1);
+        auto* topology = reinterpret_cast<agl::AglTopology*>(mesh);
+        for (uint8_t i = 0; i < partCount; ++i) {
+            const agl::AglMaterial* own = topology->meshes[i].material;
+            agl::AglMaterial* replacement = nullptr;
+            if (singleSided && own->cullFrontFace == singleSided->cullFrontFace)
+                replacement = singleSided;
+            if (doubleSided && own->cullFrontFace == doubleSided->cullFrontFace)
+                replacement = doubleSided;
+            parts[i] = replacement;
+        }
+        const uint8_t* white = ape::world::g_defaultObjectColor;
+        request.extraData[0] = white[0];
+        request.extraData[1] = white[1];
+        request.extraData[2] = white[2];
+        request.extraData[3] = uint8_t(0xFF - alpha);
+        request.extraSize = 4;
+    }
+    calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
 }
 
 } // namespace sly

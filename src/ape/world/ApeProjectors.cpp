@@ -6,6 +6,7 @@
 #include "agl/AglTexture.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeVisTable.h"
@@ -33,37 +34,12 @@ std::vector<ApeProjectorFrame> s_frames;    // 0x01195120
 uint16_t s_frameLightCount = 0;             // 0x011957E2
 std::vector<ApeDecalDraw> s_decalDraws;     // 0x00F88970
 
-// Clip space [-1, 1] to texture space [0, 1] with V flipped. NOTE: the
-// console multiplies with the start-up matrix at 0x0116BEC0, assumed to be
-// the same bias the projector techniques use.
-const Matrix44 kClipToTexture = { {
-    { 0.5f, 0.0f, 0.0f, 0.0f },
-    { 0.0f, -0.5f, 0.0f, 0.0f },
-    { 0.0f, 0.0f, 0.5f, 0.0f },
-    { 0.5f, 0.5f, 0.5f, 1.0f },
-} };
-
 const Matrix44 kIdentity44 = { {
     { 1.0f, 0.0f, 0.0f, 0.0f },
     { 0.0f, 1.0f, 0.0f, 0.0f },
     { 0.0f, 0.0f, 1.0f, 0.0f },
     { 0.0f, 0.0f, 0.0f, 1.0f },
 } };
-
-// Look-at frame and projection of a projector.
-void BuildProjectorMatrices(const ApeProjector& projector, Matrix44& lookAt, Matrix44& projection)
-{
-    lookAt = kIdentity44;
-    MatrixLookAt(lookAt, projector.eye, projector.target, projector.up);
-    lookAt.rows[0].w = lookAt.rows[1].w = lookAt.rows[2].w = 0.0f;
-    lookAt.rows[3].w = 1.0f;
-    if (projector.projection == 0) {
-        MatrixPerspective(projector.width, projector.height, projector.nearZ, projector.farZ, projection);
-    } else {
-        MatrixOrtho(-0.5f * projector.width, 0.5f * projector.width, -0.5f * projector.height,
-                    0.5f * projector.height, projector.nearZ, projector.farZ, projection);
-    }
-}
 
 // @func 0x007A9530 RemoveProjectorRecord
 // Removes record 'index' by moving the last record (and its handle) into
@@ -84,6 +60,32 @@ void RemoveProjectorRecord(int32_t index)
 }
 
 } // namespace
+
+// Clip space [-1, 1] to texture space [0, 1] with V flipped. NOTE: the
+// console multiplies with the start-up matrix at 0x0116BEC0, assumed to be
+// the same bias the projector techniques use.
+const Matrix44 kClipToTexture = { {
+    { 0.5f, 0.0f, 0.0f, 0.0f },
+    { 0.0f, -0.5f, 0.0f, 0.0f },
+    { 0.0f, 0.0f, 0.5f, 0.0f },
+    { 0.5f, 0.5f, 0.5f, 1.0f },
+} };
+
+// Look-at frame and projection of a projector.
+void BuildProjectorMatrices(const ApeProjector& projector, Matrix44& lookAt, Matrix44& projection)
+{
+    lookAt = kIdentity44;
+    MatrixLookAt(lookAt, projector.eye, projector.target, projector.up);
+    lookAt.rows[0].w = lookAt.rows[1].w = lookAt.rows[2].w = 0.0f;
+    lookAt.rows[3].w = 1.0f;
+    if (projector.projection == 0) {
+        MatrixPerspective(projector.width, projector.height, projector.nearZ, projector.farZ, projection);
+    } else {
+        MatrixOrtho(-0.5f * projector.width, 0.5f * projector.width, -0.5f * projector.height,
+                    0.5f * projector.height, projector.nearZ, projector.farZ, projection);
+    }
+}
+
 
 // @func 0x005ACF90 AllocProjector
 void AllocProjector(int32_t projection, int32_t& handle)
@@ -310,39 +312,102 @@ void FillProjectorView(const ApeProjector& projector, float intensity, ApeDecalD
     }
 }
 
+// The world matrix a receiver is drawn with: its draw record's (or the
+// object's own when it has no record).
+static const Matrix34& ReceiverWorld(const ApeRenderObj& obj)
+{
+    ApeVisTable& table = GetVisTable();
+    return obj.m_visSlot != 0xFFFF && obj.m_visSlot < table.records.size() ? table.records[obj.m_visSlot].world
+                                                                           : obj.GetWorld();
+}
+
+static Matrix44 AffineToMatrix44(const Matrix34& m)
+{
+    return { {
+        { m.xAxis.x, m.xAxis.y, m.xAxis.z, 0.0f },
+        { m.yAxis.x, m.yAxis.y, m.yAxis.z, 0.0f },
+        { m.zAxis.x, m.zAxis.y, m.zAxis.z, 0.0f },
+        { m.translation.x, m.translation.y, m.translation.z, 1.0f },
+    } };
+}
+
 // @func 0x0059A84C BuildReceiverMatrices
-// The view-projection of every receiver: its draw record's world matrix
-// (or the object's own when it has no record) times the frame's
-// view-projection; empty entries get the identity.
+// The view-projection of every receiver: its world matrix times the
+// frame's view-projection; empty entries get the identity.
 static void BuildReceiverMatrices(const std::vector<const ApeVisibleDraw*>& receivers, size_t count,
                                   std::vector<Matrix44>& out)
 {
     const Matrix44& viewProj = agl::GetViewConstants().viewProj;
-    ApeVisTable& table = GetVisTable();
     out.assign(count, kIdentity44);
     for (size_t i = 0; i < count; ++i) {
         const ApeVisibleDraw* draw = receivers[i];
         if (!draw || !draw->obj)
             continue;
-        const ApeRenderObj* obj = draw->obj;
-        const Matrix34& world = obj->m_visSlot != 0xFFFF && obj->m_visSlot < table.records.size()
-                                    ? table.records[obj->m_visSlot].world
-                                    : obj->GetWorld();
-        const Matrix44 world44 = { {
-            { world.xAxis.x, world.xAxis.y, world.xAxis.z, 0.0f },
-            { world.yAxis.x, world.yAxis.y, world.yAxis.z, 0.0f },
-            { world.zAxis.x, world.zAxis.y, world.zAxis.z, 0.0f },
-            { world.translation.x, world.translation.y, world.translation.z, 1.0f },
-        } };
-        Matrix44Mul(out[i], world44, viewProj);
+        Matrix44Mul(out[i], AffineToMatrix44(ReceiverWorld(*draw->obj)), viewProj);
+    }
+}
+
+// @func 0x0056F2C8 BuildDecalGeometry
+// The decal job, run on the CPU. On the console 0x0056F2C8 hands the draw
+// record to an SPU program (an embedded 150 KB image) that writes the
+// draw's command block; this version gathers the same geometry as pieces
+// the render pass draws: every submesh of a receiver's LOD mesh whose
+// bounding sphere reaches the projector's frustum, with the receiver's
+// clip transform and its transform into the projector's texture space.
+// NOTE: skinned receivers are left out (their posed vertices are only
+// produced on the GPU); the SPU program's own per-triangle culling is not
+// known and not reproduced - the projector frustum is applied per pixel by
+// the user clip planes of the pass anyway.
+void BuildDecalGeometry(ApeDecalDraw& draw)
+{
+    draw.pieces.clear();
+    const ApeProjectorFrame* frame = draw.source;
+    if (!frame)
+        return;
+    agl::AglFrustum projectorFrustum;
+    agl::FrustumFromMatrix(&projectorFrustum, draw.projectorViewProj);
+
+    const size_t count = std::min<size_t>(draw.receiverCount, frame->receivers.size());
+    for (size_t i = 0; i < count && i < draw.receiverMatrices.size(); ++i) {
+        const ApeVisibleDraw* receiver = frame->receivers[i];
+        if (!receiver || !receiver->obj)
+            continue;
+        ApeRenderObj* obj = receiver->obj;
+        auto* def = static_cast<ApeGeomDef*>(obj->GetDef());
+        if (!def || obj->GetSkeleton() || receiver->lod >= def->m_lodCount)
+            continue;
+        const auto* topology = reinterpret_cast<const agl::AglTopology*>(def->m_lods[receiver->lod].mesh);
+        if (!topology)
+            continue;
+        const Matrix34& world = ReceiverWorld(*obj);
+        Matrix44 toTexture;
+        Matrix44Mul(toTexture, AffineToMatrix44(world), draw.textureMatrix);
+        // Spheres are scaled by the largest axis of the world matrix.
+        const auto axisLength = [](const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+        const float scale =
+            std::max(axisLength(world.xAxis), std::max(axisLength(world.yAxis), axisLength(world.zAxis)));
+        for (uint16_t m = 0; m < topology->meshCount; ++m) {
+            const agl::AglSubMesh* mesh = topology->meshes[m].mesh;
+            if (!mesh || mesh->vertexCount == 0)
+                continue;
+            const float* c = mesh->boundCenter;
+            const Vec4 sphere = {
+                c[0] * world.xAxis.x + c[1] * world.yAxis.x + c[2] * world.zAxis.x + world.translation.x,
+                c[0] * world.xAxis.y + c[1] * world.yAxis.y + c[2] * world.zAxis.y + world.translation.y,
+                c[0] * world.xAxis.z + c[1] * world.yAxis.z + c[2] * world.zAxis.z + world.translation.z,
+                mesh->boundRadius * scale,
+            };
+            if (mesh->boundRadius > 0.0f &&
+                agl::FrustumTestSphere(projectorFrustum, sphere) == agl::AglFrustumSide::Outside)
+                continue;
+            draw.pieces.push_back(ApeDecalPiece{ mesh, draw.receiverMatrices[i], toTexture });
+        }
     }
 }
 
 // @func 0x0059AB34 BuildDecalDraw
-// NOTE: on the console the record is the input of the decal SPU job
-// (0x0056F2C8), which clips the receivers against the projector and
-// records the draw's command block; that job has no PC version yet, so
-// the record carries no geometry.
+// The record is then handed to the decal job (BuildDecalGeometry), which
+// picks the receiver geometry to draw.
 bool BuildDecalDraw(const ApeProjectorFrame& frame, ApeDecalDraw& out)
 {
     const size_t count = std::min<size_t>(frame.receivers.size(), kMaxProjectorReceivers);
@@ -354,6 +419,7 @@ bool BuildDecalDraw(const ApeProjectorFrame& frame, ApeDecalDraw& out)
     out.intensity = frame.intensity;
     out.receiverCount = uint32_t(count);
     out.source = &frame;
+    BuildDecalGeometry(out);
     return true;
 }
 

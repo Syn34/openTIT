@@ -329,10 +329,10 @@ void AglDrawBucket::AddItem(AglRenderItem* item, uint32_t /*requestKey*/)
 // the camera in half units, capped by the view's light limit, 12 bits of the
 // material's sort key, 8 bits of its texture's serial and 6 bits of the
 // mesh serial.
-// NOTE: key function 0x007A1120 sits in the compiler generated range that
-// is not counted; the console takes the square root with the bit trick
-// (half the exponent of the double); std::sqrt picks the same steps up to
-// rounding at their edges.
+// NOTE: the console takes the square root with the bit trick (half the
+// exponent of the double); std::sqrt picks the same steps up to rounding at
+// their edges.
+// @func 0x007A1120 AglOpaqueBucket::AddItem
 void AglOpaqueBucket::AddItem(AglRenderItem* item, uint32_t /*requestKey*/)
 {
     const ape::Vec3& eye = GetViewConstants().viewRotationT.translation;
@@ -353,8 +353,10 @@ void AglOpaqueBucket::AddItem(AglRenderItem* item, uint32_t /*requestKey*/)
 // Key of a blended item: its view space depth (negative in front of the
 // camera) moved by half a unit per step of the request's sort bias, in
 // thousandths, so that farther items get smaller keys and draw first.
-// NOTE: key functions 0x007A1290 (also used by the UI bucket's class) and
-// 0x007A1400 (ZTranslucent) are identical; neither is counted.
+// The console has two identical copies (the second for the ZTranslucent
+// bucket; the first is also used by the UI bucket's class).
+// @func 0x007A1290 AglTranslucentBucket::AddItem
+// @func 0x007A1400 AglZTranslucentBucket::AddItem
 void AglTranslucentBucket::AddItem(AglRenderItem* item, uint32_t requestKey)
 {
     const ape::Matrix34& view = GetViewConstants().view;

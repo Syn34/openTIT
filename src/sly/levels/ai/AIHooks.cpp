@@ -1,6 +1,7 @@
 // openTIT - Level AI hooks: TODO stubs returning "nothing there".
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/ai/AITuning.h"
 #include "sly/game/WorldInterface.h"
 
 #include "sly/game/hud/HudManager.h"
@@ -282,6 +283,7 @@ void* NavAgentCurrentPoint(NavAgent*) { return nullptr; }
 void NavAgentPathStep(NavAgent*, float, NavPathStep&) {}
 ape::Vec3 NavAgentNextPoint(NavAgent*) { return {}; }
 float NavAgentPathLength(NavAgent*) { return 0.0f; }
+// @func 0x00734CB8 ProxyPointTransform
 ape::Matrix34 ProxyPointTransform(const AIProxyPoint* point)
 {
     return point ? InstanceTransform(point->object) : ape::Matrix34{};
@@ -330,7 +332,9 @@ void ReleaseAnimScript(ape::ApeAnimScriptInstance*) {}
 uint32_t Pad0ButtonsDown() { return 0; }
 bool RenderZoomActive() { return false; }
 float RenderZoom() { return 1.0f; }
-bool AITargetingSuppressed() { return false; }
+// The value of the "Cheat.Undetectable" tuning switch (its object is at
+// 0x00F9BBE0).
+bool AITargetingSuppressed() { return g_cheatUndetectable.Get(); }
 void GameStateNotify()
 {
     if (game::JobManager* manager = game::GetJobManager())

@@ -56,11 +56,9 @@ bool LightContains(EntityComponent* light, Entity* entity)
     return static_cast<components::ProjectorComponent*>(light)->ContainsEntity(entity);
 }
 
-// TODO(0x00296910 WeaponComponent launch direction)
 bool SkinLaunchDirection(EntityComponent* skin, ape::Vec3& direction)
 {
-    (void)skin; (void)direction;
-    return false;
+    return static_cast<components::WeaponComponent*>(skin)->LaunchDirection(direction, nullptr);
 }
 
 // TODO(0x0046B5F8 SlyGame::QueueCallback list 3, callback 0x001E9C64)

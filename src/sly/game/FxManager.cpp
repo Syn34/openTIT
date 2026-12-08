@@ -3,6 +3,7 @@
 
 #include "sly/game/FxEffects.h"
 
+#include "agl/AglRenderQueue.h"
 #include "agl/AglRenderThread.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/math/ApeMath.h"
@@ -30,14 +31,7 @@ namespace {
 
 // Draw callback of the "Effects1" bucket: nothing in this build.
 // @func 0x002EF4DC FxDrawEffectsCallback
-void FxDrawEffectsCallback() {}
-
-// TODO(0x0051A79C): inserts a callback (with three arguments and a
-// priority) into the named draw bucket of the renderer.
-void AddDrawBucketCallback(const char* bucket, void (*callback)(), int priority)
-{
-    (void)bucket; (void)callback; (void)priority;
-}
+void FxDrawEffectsCallback(void* /*arg*/) {}
 
 } // namespace
 
@@ -64,7 +58,7 @@ FxManager::FxManager() : effects(0x80)
     shakes.Init(kMaxShakes, nullptr, false);
     s_fxManager = this;
     effects.SetGrowable(false);
-    AddDrawBucketCallback("Effects1", &FxDrawEffectsCallback, 0);
+    agl::AddSceneBucketCallback("Effects1", &FxDrawEffectsCallback, nullptr, 0, 0);
 }
 
 // @func 0x002EE3C8 FxManager::~FxManager

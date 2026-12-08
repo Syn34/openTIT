@@ -2,6 +2,7 @@
 #include "sly/levels/ai/AIBehaviours.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/levels/ai/AIHooks.h"
@@ -24,7 +25,17 @@
 #include "sly/game/goals/Goal.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/WorldInterface.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeBase.h"
+#include "sly/game/Wind.h"
+#include "sly/game/AudioSystem.h"
+#include "ape/sys/ApeGeometry.h"
+#include "sly/levels/GameServices.h"
+#include "sly/components/PhysicsComponent.h"
 #include <algorithm>
+#include <vector>
 #include <cstdlib>
 
 #include <cstring>
@@ -260,6 +271,94 @@ void ElJefeAI::KnockOutSpawned()
     spawned[spawnedCount] = nullptr;
 }
 
+namespace {
+constexpr uint32_t kGridScript_Land = 0x80F43146u;      // NOTE: script state names unknown
+constexpr uint32_t kGridScript_Burn = 0x2D0C9231u;
+constexpr uint32_t kGridScript_BurnOut = 0x083FFBADu;
+constexpr uint32_t kReaction_Knockdown = 0x2DA0A51Du;
+} // namespace
+
+// @func 0x0004B640 ElJefeAI::UpdateGridAttack
+void ElJefeAI::UpdateGridAttack(float dt)
+{
+    Entity* player = PlayerCharacter();
+    if (!player)
+        return;
+    const ape::Vec3 playerPos = player->transform.translation;
+    const ape::Vec3 origin = transform.translation;
+    const float damageTime = g_elJefeGridAttackDamageDuration;
+    const float landTime = damageTime + float(g_elJefeGridAttackArcDuration);
+
+    for (GridCell& cell : gridCells) {
+        const float t = cell.timer;
+        if (!(t > 0.0f))
+            continue;
+
+        if (t < damageTime) {
+            // Burning: the flames die down half a second before the end.
+            if (t >= 0.5f && t - dt < 0.5f)
+                cell.effect->SetTimeScale(kGridScript_BurnOut, true);
+            ape::Vec3 offset;
+            ape::Vec3Sub(offset, playerPos, cell.position);
+            if (ape::Vec3LengthSq(offset) < 1.5f * 1.5f) {
+                entity::EntityHitRecord hit;
+                hit.source = character;
+                hit.reaction = kReaction_Knockdown;
+                hit.damageBits = 0;
+                hit.flags = uint16_t(3u << 13);
+                if (character && (character->classBits & 1))
+                    hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+                hit.vec10 = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+                hit.data.knock.amount = g_elJefeGridAttackDamage;
+                hit.data.knock.knockback = 0.0f;
+                static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+            }
+        } else if (t < landTime) {
+            // Landing: the cell catches fire.
+            if (t - dt < damageTime)
+                cell.effect->SetTimeScale(kGridScript_Burn, true);
+        } else {
+            // In flight: from El Jefe to the cell on an arc as high as half
+            // the distance, facing along its path.
+            const float u = (t - landTime) / float(g_elJefeGridAttackTellDuration);
+            ape::Vec3 toCell;
+            ape::Vec3Sub(toCell, cell.position, origin);
+            const float distance = ape::Vec3Length(toCell);
+            ape::Vec3 point = {cell.position.x * (1.0f - u) + origin.x * u,
+                               cell.position.y * (1.0f - u) + origin.y * u,
+                               cell.position.z * (1.0f - u) + origin.z * u, 0.0f};
+            const ape::Vec3 previous = cell.effect->transform.translation;
+            point.y += distance * ape::FastSin(u * 3.14159f) * 0.5f;
+
+            ape::Matrix34 frame;
+            ape::Matrix34FromRotationTranslation(frame, transform, point);
+            if (std::fabs(previous.x - point.x) >= 1e-05f || std::fabs(previous.y - point.y) >= 1e-05f ||
+                std::fabs(previous.z - point.z) >= 1e-05f) {
+                ape::Vec3 ahead;
+                ape::Vec3Sub(ahead, point, previous);
+                ape::Vec3Normalize(ahead);
+                ape::Vec3 up;
+                ape::Vec3Cross(up, ahead, frame.xAxis);
+                ape::Vec3Normalize(up);
+                frame.zAxis = ahead;
+                frame.yAxis = up;
+                ape::Vec3Cross(frame.xAxis, up, ahead);
+            }
+            if (cell.timer - dt < landTime) {
+                cell.effect->SetTimeScale(kGridScript_Land, true);
+                frame.translation = cell.position;
+            }
+            cell.effect->SetTransform(frame);
+        }
+
+        cell.timer -= dt;
+        if (cell.timer < 0.0f) {
+            cell.effect->Release(true);
+            cell.effect = nullptr;
+        }
+    }
+}
+
 // @func 0x0004B4A8 ElJefeAI::UpdateLightning
 void ElJefeAI::UpdateLightning(float dt)
 {
@@ -283,6 +382,265 @@ constexpr int kState_TowerDown = 0x10;
 constexpr int kState_Dizzy = 0x12;
 constexpr int kState_Finale = 0x14;
 } // namespace
+
+namespace {
+constexpr uint32_t kDef_ElectricOrb = 0xFA5F7DA4u;
+constexpr float kGridSpacing = 4.1f;
+// The grid's corner cell "A0" relative to El Jefe.
+constexpr float kGridOriginX = 12.3f;
+constexpr float kGridOriginZ = 8.2f;
+} // namespace
+
+namespace {
+constexpr int kState_BeamWide = 9;
+constexpr uint32_t kTypeBit_BeamTarget = 5;   // scripted entities (as for the arena boxes)
+} // namespace
+
+// @func 0x0004BCF0 ElJefeAI::AddBeamHitVolume
+void ElJefeAI::AddBeamHitVolume(uint32_t bone)
+{
+    auto* combat = static_cast<components::CombatComponent*>(entity::EntityComponent03(entity));
+    components::CombatAttack::VolumeShape box;
+    box.shape = components::CombatAttack::kShape_Box;
+    box.extent[0] = 0.5f;
+    box.extent[1] = 13.0f;
+    box.extent[2] = state == kState_BeamWide ? 3.0f : 1.0f;
+    if (!combat)
+        return;
+    components::HitVolumeDamage damage;
+    damage.reaction = kReaction_Knockdown;
+    damage.damage = g_elJefeElectricBeamDamage;
+    // Hanging from the bone. NOTE: the rotation is the console identity
+    // matrix 0x01164C50 (assumed).
+    ape::Matrix34 offset = ape::world::kWorldIdentity;
+    offset.translation = {0.0f, -13.0f, 0.0f, 0.0f};
+    combat->AddHitVolume(box, damage, offset, bone);
+}
+
+// NOTE: the console passes a second argument that is not used.
+// @func 0x0004BE50 ElJefeAI::UpdateElectricBeam
+void ElJefeAI::UpdateElectricBeam(float dt, uint32_t bone, bool restartVolume)
+{
+    if (auto* combat = static_cast<components::CombatComponent*>(entity::EntityComponent03(entity))) {
+        combat->UpdateHitVolumes(dt);
+        if (restartVolume) {
+            combat->RemoveHitVolume(bone);
+            AddBeamHitVolume(bone);
+        }
+    }
+
+    entity::EntityHitRecord hit;
+    hit.source = character;
+    hit.reaction = kReaction_Knockdown;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (character && (character->classBits & 1))
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    hit.data.knock.amount = g_elJefeElectricBeamDamage;
+    hit.data.knock.knockback = 0.0f;
+
+    const ape::world::ApeSkeletonBone* skeletonBone = character ? character->GetBoneByName(bone) : nullptr;
+    physics::World* world = physics::CurrentWorld();
+    if (!skeletonBone || !world)
+        return;
+    ape::Matrix34 frame = *skeletonBone->model;
+    ape::Matrix34PostMultiply(frame, character->transform);
+
+    const float range = g_elJefeElectricBeamRange;
+    const float radiusSq = float(g_elJefeElectricBeamRadius) * float(g_elJefeElectricBeamRadius);
+    const ape::Vec3 start = frame.translation;
+    const ape::Vec3 end = {start.x - frame.yAxis.x * range, start.y - frame.yAxis.y * range,
+                           start.z - frame.yAxis.z * range, 0.0f};
+    const ape::Aabb box{{start.x - range, start.y - range, start.z - range, 0.0f},
+                        {start.x + range, start.y + range, start.z + range, 0.0f}};
+    std::vector<physics::WorldObject*> objects;
+    world->QueryAabb(box, false, objects);
+    for (physics::WorldObject* object : objects) {
+        physics::Body* body = object->AsBody();
+        if (!body)
+            continue;
+        Entity* target = physics::OwnerEntity(body);
+        if (!target || !target->HasTypeBit(kTypeBit_BeamTarget))
+            continue;
+        const ape::Vec3 closest = ClosestPointOnSegment(start, end, body->Position());
+        const float dx = closest.x - body->Position().x;
+        const float dz = closest.z - body->Position().z;
+        if (dx * dx + dz * dz < radiusSq)
+            static_cast<entity::ScriptedEntity*>(target)->OnHitCategory3(hit);
+    }
+}
+
+namespace {
+constexpr uint32_t kReaction_FireRing = 0x0020EE36u;
+constexpr uint32_t kTypeBit_HitPlayer = 1;   // the player must be a scripted entity
+constexpr float kFireRingPush = 10.0f;
+} // namespace
+
+// NOTE: large rings also stop at FireRingRange (LargeFireRingRange is not
+// read).
+// @func 0x0004C478 ElJefeAI::UpdateFireRings
+void ElJefeAI::UpdateFireRings(float dt)
+{
+    Entity* player = PlayerCharacter();
+    if (!player || !player->HasTypeBit(kTypeBit_HitPlayer))
+        return;
+    for (FireRing& ring : fireRings) {
+        if (!ring.active)
+            continue;
+        ring.radius += dt * (ring.large ? g_elJefeLargeFireRingSpeed : g_elJefeFireRingSpeed);
+        if (ring.radius > g_elJefeFireRingRange) {
+            ring.active = false;
+            continue;
+        }
+        const float height = ring.large ? g_elJefeLargeFireRingHeight : g_elJefeFireRingHeight;
+        const float band = ring.large ? g_elJefeLargeFireRingRadius : g_elJefeFireRingRadius;
+        const float damage = ring.large ? g_elJefeLargeFireRingDamage : g_elJefeFireRingDamage;
+        const float impulse = ring.large ? g_elJefeLargeFireRingImpulse : g_elJefeFireRingImpulse;
+        const ape::Vec3 centre = InstancePosition(proxyPoint->object);
+
+        // The point of the ring nearest the player (flat).
+        const ape::Vec3 playerPos = player->transform.translation;
+        float dx = playerPos.x - centre.x, dz = playerPos.z - centre.z;
+        const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+        const ape::Vec3 onRing = {centre.x + dx * inv * ring.radius, centre.y, centre.z + dz * inv * ring.radius, 0.0f};
+
+        entity::EntityHitRecord hit;
+        hit.source = character;
+        hit.reaction = kReaction_FireRing;
+        hit.damageBits = 0;
+        hit.flags = uint16_t(3u << 13);
+        if (character && (character->classBits & 1))
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.vec10 = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+        hit.data.knock.amount = damage;
+        hit.data.knock.knockback = impulse;
+        const float rise = playerPos.y - onRing.y;
+        dx = playerPos.x - onRing.x;
+        dz = playerPos.z - onRing.z;
+        if (rise > -0.5f && rise < height && dx * dx + dz * dz < band * band)
+            static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+
+        // Bodies on the ring's band.
+        physics::World* world = physics::CurrentWorld();
+        if (!world)
+            continue;
+        const ape::Aabb box{{centre.x - ring.radius, centre.y - ring.radius, centre.z - ring.radius, 0.0f},
+                            {centre.x + ring.radius, centre.y + ring.radius, centre.z + ring.radius, 0.0f}};
+        std::vector<physics::WorldObject*> objects;
+        world->QueryAabb(box, false, objects);
+        for (physics::WorldObject* object : objects) {
+            physics::Body* body = object->AsBody();
+            if (!body)
+                continue;
+            Entity* owner = physics::OwnerEntity(body);
+            auto* scripted = owner && owner->HasTypeBit(kTypeBit_Scripted) ? static_cast<entity::ScriptedEntity*>(owner)
+                                                                          : nullptr;
+            if (!scripted && !body->IsDynamic())
+                continue;
+            const ape::Vec3 offset = {body->Position().x - centre.x, body->Position().y - centre.y,
+                                      body->Position().z - centre.z, 0.0f};
+            const float flatSq = offset.x * offset.x + offset.z * offset.z;
+            const float inner = ring.radius - band, outer = ring.radius + band;
+            if (!(flatSq > inner * inner && flatSq < outer * outer && offset.y > -1.0f && offset.y < height))
+                continue;
+            if (scripted && !scripted->IsInvulnerable() && !(scripted->stateFlags & 0x00010000u) &&
+                spawnedCount + 1 < kMaxSpawned) {
+                spawned[spawnedCount] = scripted;
+                scripted->AddRef();
+                scripted->stateFlags |= 0x00010000u;   // collected
+                ++spawnedCount;
+            }
+            // NOTE: the console scales the whole offset by its flat length.
+            ape::Vec3 push = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+            if (flatSq > 0.0f) {
+                const float scale = 1.0f / std::sqrt(flatSq);
+                push = {offset.x * scale, offset.y * scale, offset.z * scale, 0.0f};
+            }
+            body->ApplyLinearImpulse({push.x * kFireRingPush, push.y * kFireRingPush, push.z * kFireRingPush, 0.0f});
+        }
+    }
+}
+
+// @func 0x00050EB8 ElJefeAI::UpdateState
+void ElJefeAI::UpdateState(float dt)
+{
+    stateTime += dt;
+    switch (state) {
+    case 0:
+    case 1:
+    case 2: {
+        transform.translation = InstancePosition(proxyPoint->object);
+        if (IsTowerName(towerName) || field_6DC == 1)
+            return;
+        Entity* trigger = proxyTriggers[field_6DC];
+        if (trigger && entity::TriggerOccupantCount(trigger) != 0)
+            SetState(kState_TowerDown);
+        return;
+    }
+    case 0x0E: {
+        // The grid attack: every wave puts electric orbs on the pattern's
+        // cells ("A0".."Z9": column letter along z, row digit along x;
+        // "P" the player's cell, "." ends the wave).
+        entity::EntityDef* orbDef = entity::FindEntityDef(kDef_ElectricOrb);
+        const ape::Vec3 origin = {transform.translation.x - kGridOriginX, transform.translation.y,
+                                  transform.translation.z - kGridOriginZ, 0.0f};
+        const char* gridPattern = stage3Arena ? g_elJefeGridPatternTower3.Get() : g_elJefeGridPatternTower2.Get();
+        gridTimer -= dt;
+        if (gridTimer > 0.0f)
+            return;
+        field_6F0 = int32_t(std::strlen(gridPattern)) / 2;
+        for (; field_6EC < field_6F0; ++field_6EC) {
+            const char letter = gridPattern[field_6EC * 2];
+            if (letter == '.') {
+                ++field_6EC;
+                break;
+            }
+            ape::Vec3 position;
+            if (letter == 'P') {
+                Entity* player = PlayerCharacter();
+                if (!player)
+                    break;
+                position = {player->transform.translation.x, transform.translation.y,
+                            player->transform.translation.z, 0.0f};
+            } else {
+                const int row = gridPattern[field_6EC * 2 + 1] - '0';
+                const int column = letter - 'A';
+                position = {origin.x + float(row) * kGridSpacing, origin.y, origin.z + float(column) * kGridSpacing,
+                            0.0f};
+            }
+            for (int i = 0; i < kGridCells; ++i) {
+                GridCell& cell = gridCells[i];
+                if (cell.timer > 0.0f)
+                    continue;
+                cell.timer = float(g_elJefeGridAttackArcDuration) + float(g_elJefeGridAttackTellDuration) +
+                             float(g_elJefeGridAttackDamageDuration);
+                cell.position = position;
+                // The orb starts at El Jefe (UpdateGridAttack throws it).
+                const char* name = ape::TempFormat("INST_ElectricOrb_%d", i);
+                entity::EntityPlacement placement(name, orbDef, nullptr, transform, ape::world::kWorldUnitScale,
+                                                  true, false, 0);
+                cell.effect = orbDef ? orbDef->Spawn(&placement) : nullptr;
+                break;
+            }
+        }
+        gridTimer = g_elJefeGridAttackRate;
+        return;
+    }
+    case kState_Dizzy: {
+        float stunned = g_elJefeStunnedTimeTower1;
+        if (towerName == kTower1 + 1)
+            stunned = g_elJefeStunnedTimeTower2;
+        else if (towerName == kTower3)
+            stunned = g_elJefeStunnedTimeTower3;
+        if (stateTime >= stunned)
+            SetState(0x13);
+        return;
+    }
+    default:
+        return;
+    }
+}
 
 // @func 0x0004E728 ElJefeAI::OnDamaged
 void ElJefeAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
@@ -737,20 +1095,23 @@ void ElJefeAI::Attach(Entity* attached)
     field_41C = nullptr;
     camera = nullptr;
     reflectedHits = 0;
-    field_6F4 = 0;
+    tintTimer = 0.0f;
     towerName = 0;
     patternPos = 0;
     field_715 = false;
     field_716 = 0;
     stage1Arena = stage2Reached = stage3Arena = stage2Cleared = stage3Reached = false;
-    field_711 = field_712 = field_713 = 0;
+    field_711 = field_713 = 0;
+    towerScriptOn = false;
     field_6F9 = field_6FA = 0;
     lightningTimer = ape::RandomRange(g_elJefeLightningMinTime, g_elJefeLightningMaxTime, ape::g_gameRandom);
     auto* body = static_cast<entity::ScriptedEntity*>(character);
     body->maxHealth = g_elJefeHealth;
     body->health = std::fmax(float(g_elJefeHealth), 0.0f);
-    for (Record450& record : field_450)
-        record.words[0] = record.words[1] = 0;
+    for (GridCell& cell : gridCells) {
+        cell.timer = 0.0f;
+        cell.effect = nullptr;
+    }
     std::fill(std::begin(spawned), std::end(spawned), nullptr);
     spawnedCount = 0;
 
@@ -812,6 +1173,585 @@ void ElJefeAI::Attach(Entity* attached)
     }
     EntitySetTransform(entity, transform);
     SetState(4);
+}
+
+namespace {
+constexpr uint32_t kBone_BeamLeft = 0x92915E04u;    // NOTE: bone names not in the binary
+constexpr uint32_t kBone_BeamRight = 0x92915E05u;
+constexpr uint32_t kEnt_OutOfPlayA = 0x40u;          // Entity::flags bits 6 and 5
+constexpr uint32_t kEnt_OutOfPlayB = 0x20u;
+constexpr uint32_t kTypeBit_PlayerScripted = 1;
+constexpr uint32_t kTypeBit_PlayerCharacter = 3;
+constexpr uint32_t kTrigger_Stage1Arena = 0x7FE237B9u;
+constexpr uint32_t kTrigger_Stage2Arena = 0x2C2FD77Du;
+constexpr uint32_t kTrigger_Stage3Arena = 0x2C2FD77Eu;
+constexpr uint32_t kScriptState_Tower = 0x864CBFBBu;     // NOTE: script state names unknown
+constexpr uint32_t kScriptState_TowerOff = 0xC19E1056u;
+constexpr int kSkin_ElJefeFight = 2;                     // NOTE: Character::skinMode value given to the player
+
+// Whether `name` is a trigger volume holding someone.
+Entity* OccupiedTrigger(uint32_t name)
+{
+    Entity* trigger = entity::FindEntity(name);
+    if (trigger && trigger->HasTypeBit(kTypeBit_Trigger) && entity::TriggerOccupantCount(trigger) != 0)
+        return trigger;
+    return nullptr;
+}
+
+void HideNamed(uint32_t name)
+{
+    if (Entity* prop = entity::FindEntity(name))
+        prop->SetVisible(false, true, true, true);
+}
+
+// The command word of fight stage `index` (Entity.ElJefe.Stage<index + 1>).
+uint32_t StageCommand(int index)
+{
+    return index >= 0 && index < 20 ? kStageCommands[index]->Get() : 0u;
+}
+
+// Target settings of the fight's strafe camera.
+void SetStrafeTarget(camera::StrafeSettings& target, float interp, float gimbalRadius, float angle, float yOffset)
+{
+    target.interp = interp;
+    target.gimbalRadius = std::max(gimbalRadius, 0.1f);
+    target.angleHome = std::clamp(angle, -89.9f, 89.9f);
+    target.posAdjust = {0.0f, yOffset, 0.45f, target.posAdjust.pad};
+}
+} // namespace
+
+// @func 0x0004CCF8 ElJefeAI::Update
+void ElJefeAI::Update(float dt)
+{
+    UpdateFireRings(dt);
+    beamTimer += dt;
+    bool newBeamVolume = false;
+    if (beamTimer > 0.5f) {
+        newBeamVolume = true;
+        beamTimer = 0.0f;
+    }
+    if (field_6F9)
+        UpdateElectricBeam(dt, kBone_BeamLeft, newBeamVolume);
+    if (field_6FA)
+        UpdateElectricBeam(dt, kBone_BeamRight, newBeamVolume);
+    UpdateGridAttack(dt);
+    if ((character->flags & (kEnt_OutOfPlayA | kEnt_OutOfPlayB)) && state != kState_TowerDown)
+        return;
+    UpdateLightning(dt);
+    KnockOutSpawned();
+    AIController::Update(dt);
+
+    Entity* player = PlayerCharacter();
+    if (!player || !player->HasTypeBit(kTypeBit_PlayerScripted) || !player->HasTypeBit(kTypeBit_PlayerCharacter))
+        return;
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    if (!gameCamera)
+        return;
+    SetTarget(player);
+    auto* playerCharacter = static_cast<entity::Character*>(player);
+
+    // The strafe camera while a tower is ready.
+    if (TowerReady()) {
+        playerCharacter->skinMode = kSkin_ElJefeFight;
+        if (!camera) {
+            camera = new camera::StrafeCameraMode(InstancePosition(proxyPoint->object).y, gameCamera, player, entity);
+            gameCamera->PushMode(1.0f, camera, false);
+        }
+        if (playerCharacter->reference1AC != entity)
+            playerCharacter->SetReference1AC(entity);
+        camera::StrafeSettings& target = static_cast<camera::StrafeCameraMode*>(camera)->target;
+        switch (state) {
+        case 6:
+            SetStrafeTarget(target, g_elJefeFireRingCamInterp, g_elJefeFireRingCamGimbalRadius, g_elJefeFireRingCamAngle,
+                            g_elJefeFireRingCamTargetYOffset);
+            break;
+        case 5:
+            SetStrafeTarget(target, g_elJefeFireBallCamInterp, g_elJefeFireBallCamGimbalRadius, g_elJefeFireBallCamAngle,
+                            g_elJefeFireBallCamTargetYOffset);
+            break;
+        case 8: case 9: case 12: case 13: case 14:
+            SetStrafeTarget(target, g_elJefeElectricCamInterp, g_elJefeElectricCamGimbalRadius, g_elJefeElectricCamAngle,
+                            g_elJefeElectricCamTargetYOffset);
+            break;
+        case kState_Dizzy: {
+            // From the stunned settings up close to the tower settings 10 m away.
+            ape::Vec3 offset;
+            ape::Vec3Sub(offset, player->transform.translation, transform.translation);
+            const float t = std::clamp((ape::Vec3LengthSq(offset) - 2.0f) / 100.0f, 0.0f, 1.0f);
+            auto lerp = [t](float from, float to) { return (to - from) * t + from; };
+            SetStrafeTarget(target, g_elJefeStunnedCamInterp, lerp(g_elJefeStunnedCamGimbalRadius, g_elJefeTowerCamGimbalRadius),
+                            lerp(g_elJefeStunnedCamAngle, g_elJefeTowerCamAngle),
+                            lerp(g_elJefeStunnedCamTargetYOffset, g_elJefeTowerCamTargetYOffset));
+            break;
+        }
+        default:
+            SetStrafeTarget(target, g_elJefeTowerCamInterp, g_elJefeTowerCamGimbalRadius, g_elJefeTowerCamAngle,
+                            g_elJefeTowerCamTargetYOffset);
+            break;
+        }
+    } else {
+        playerCharacter->SetReference1AC(nullptr);
+        if (camera) {
+            gameCamera->RemoveMode(1.0f, camera);
+            delete camera;
+            camera = nullptr;
+        }
+    }
+
+    // A spline camera on top looks at him in the first stage and before
+    // the first tower (unless DisableDualTargetCam).
+    if (camera::CameraMode* top = gameCamera->TopMode(); top && top->GetType() == camera::kCamMode_Spline) {
+        auto* spline = static_cast<camera::SplineCameraMode*>(top);
+        const bool dualTarget = field_6DC == 1 || (StageCommand(stageIndex + 1) == kTower1 && field_6DC == 2 &&
+                                                   !stage1Arena && !g_elJefeDisableDualTargetCam);
+        spline->SetLookAt(dualTarget ? character : nullptr);
+    }
+
+    if (tintTimer > 0.0f) {
+        tintTimer -= dt;
+        if (tintTimer <= 0.0f)
+            character->SetTint(7.25f, static_cast<entity::Character*>(character)->opacityColor, false);
+    }
+
+    if (state != kState_TowerDown &&
+        !(StageCommand(stageIndex + 1) == kTower1 && field_6DC == 2 && !stage1Arena)) {
+        // Face the target (flat).
+        const ape::Vec3 at = GetTargetPosition();
+        const float dx = at.x - transform.translation.x, dz = at.z - transform.translation.z;
+        const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+        facing = {dx * inv, 0.0f, dz * inv, facing.pad};
+    }
+
+    // The player entering the arenas brings up their props and triggers.
+    if (!stage1Arena && OccupiedTrigger(kTrigger_Stage1Arena)) {
+        stage1Arena = true;
+        HideNamed(kProp_19F541C3);
+        HideNamed(kProp_8BD1C3E8);
+        SetTriggerEnabled(stageTriggers[0], true);
+    }
+    if (!stage2Reached && OccupiedTrigger(kTrigger_Stage2Arena)) {
+        stage2Reached = true;
+        SetTriggerEnabled(stageTriggers[1], true);
+        HideNamed(kProp_19F541C4);
+    }
+    if (!stage3Arena && OccupiedTrigger(kTrigger_Stage3Arena)) {
+        stage3Arena = true;
+        SetTriggerEnabled(stageTriggers[2], true);
+        HideNamed(kProp_19F541C5);
+    }
+
+    // The stage of the trigger holding the player (or whose tower is
+    // ready) and of the current step becomes current.
+    if (state != kState_TowerDown) {
+        if (field_41C && entity::TriggerOccupantCount(field_41C->trigger) == 0)
+            field_41C = nullptr;
+        for (Stage& stage : stages) {
+            if (!stage.trigger)
+                continue;
+            if (entity::TriggerOccupantCount(stage.trigger) == 0 && !TowerReady())
+                continue;
+            if (stage.field_0C == field_6DC)
+                field_41C = &stage;
+        }
+        if (field_41C) {
+            stageIndex = int32_t(field_41C->field_10);
+            towerName = StageCommand(stageIndex);
+        }
+    }
+
+    if (state == 0 && field_41C)
+        ChooseState();
+    const bool onTower = state != kState_TowerDown && IsTowerName(towerName);
+    flags0 = uint8_t((flags0 & ~kF0_Bit0) | (onTower ? kF0_Bit0 : 0));
+    if (!onTower) {
+        if (towerScriptOn) {
+            character->SetTimeScale(kScriptState_TowerOff, false);
+            towerScriptOn = false;
+        }
+        return;
+    }
+    if (state == 0 && TowerReady())
+        SetState(1);
+    switch (state) {
+    case 1: case 6: case kState_TowerDown: case 17: case kState_Dizzy: case 19: case kState_Finale:
+        if (towerScriptOn) {
+            character->SetTimeScale(kScriptState_TowerOff, false);
+            towerScriptOn = false;
+        }
+        return;
+    default:
+        break;
+    }
+    if (!towerScriptOn) {
+        character->SetTimeScale(kScriptState_Tower, false);
+        towerScriptOn = true;
+    }
+    ape::Vec3 offset;
+    ape::Vec3Sub(offset, player->transform.translation, character->transform.translation);
+    const float reach = g_elJefePairedActionDist;
+    if (ape::Vec3LengthSq(offset) < reach * reach)
+        SetState(17);
+}
+
+namespace {
+constexpr uint32_t kMsg_LargeFireRing = 0xC9BB4E06u;   // NOTE: message names not in the binary
+constexpr uint32_t kMsg_FireRing = 0xC8F8B5C1u;
+constexpr uint32_t kMsg_Roar = 0xB3AAC82Du;
+constexpr uint32_t kMsg_BeamLeftOn = 0x5B418AE5u;
+constexpr uint32_t kMsg_BeamRightOn = 0x0D4632DEu;
+constexpr uint32_t kMsg_BeamsOn = 0xD06C2A35u;
+constexpr uint32_t kMsg_BeamsOff = 0x4E14CDF5u;
+constexpr uint32_t kMsg_StepFlag = 0x3D90781Eu;
+constexpr uint32_t kMsg_PairedActionHit = 0x2D8C39A0u;
+constexpr uint32_t kMsg_DizzyRecover = 0x2CEDC177u;
+constexpr uint32_t kMsg_ClearArenaA = 0xCD260EF9u;
+constexpr uint32_t kMsg_ClearArenaB = 0xCD260EF7u;
+// One-shot taunt scripts of the three arenas.
+constexpr uint32_t kScript_TauntStage1 = 0x2E985EA8u;
+constexpr uint32_t kScript_TauntStage2 = 0x2E985EA9u;
+constexpr uint32_t kScript_TauntStage3 = 0x2E985EAAu;
+constexpr uint32_t kSound_Spark = 0x6BF02F96u;
+constexpr uint32_t kSoundKind_AsGiven = 0xF59E7E78u;
+constexpr uint32_t kBone_SparkHand = 0xCAE61AE8u;
+} // namespace
+
+// @func 0x0004DC28 ElJefeAI::OnMessage
+void ElJefeAI::OnMessage(const entity::EntityMessage& msg)
+{
+    switch (msg.id) {
+    case kMsg_LargeFireRing:
+    case kMsg_FireRing: {
+        if (!field_711) {
+            StartOneShotScript(stage3Arena ? kScript_TauntStage3
+                                           : stage2Reached ? kScript_TauntStage2 : kScript_TauntStage1);
+            field_711 = 1;
+        }
+        for (FireRing& ring : fireRings) {
+            if (ring.active)
+                continue;
+            ring.radius = 0.0f;
+            ring.active = true;
+            ring.large = msg.id == kMsg_LargeFireRing;
+            break;
+        }
+        break;
+    }
+    case kMsg_Roar: {
+        // A player near him is thrown back (less hard from above).
+        Entity* player = PlayerCharacter();
+        if (!player || !player->HasTypeBit(kTypeBit_PlayerScripted) || !player->HasTypeBit(kTypeBit_PlayerCharacter))
+            break;
+        const ape::Vec3 centre = player->GetCenter();
+        const float dx = centre.x - transform.translation.x, dz = centre.z - transform.translation.z;
+        const float rise = centre.y - transform.translation.y;
+        const float reach = g_elJefePairedActionDist;
+        if (!(dx * dx + dz * dz < reach * reach))
+            break;
+        float strength = g_elJefeRoarKnockback;
+        if (rise > 1.5f)
+            strength *= 0.5f;
+        // NOTE: the console lifts by half the sum of the flat offsets.
+        const float up = (dx + dz) * 0.5f;
+        const float inv = strength / std::sqrt(dx * dx + up * up + dz * dz);
+        static_cast<entity::Character*>(player)->Launch({dx * inv, up * inv, dz * inv, 0.0f});
+        break;
+    }
+    case kMsg_BeamLeftOn:
+        AddBeamHitVolume(kBone_BeamLeft);
+        field_6F9 = 1;
+        break;
+    case kMsg_BeamRightOn:
+        AddBeamHitVolume(kBone_BeamRight);
+        field_6FA = 1;
+        break;
+    case kMsg_BeamsOn:
+        AddBeamHitVolume(kBone_BeamLeft);
+        field_6F9 = 1;
+        AddBeamHitVolume(kBone_BeamRight);
+        field_6FA = 1;
+        break;
+    case kMsg_BeamsOff:
+        if (auto* combat = static_cast<components::CombatComponent*>(entity::EntityComponent03(entity)))
+            combat->RemoveAllHitVolumes();
+        field_6F9 = 0;
+        field_6FA = 0;
+        break;
+    case kMsg_StepFlag:
+        field_713 = 1;
+        break;
+    case kMsg_PairedActionHit: {
+        Entity* player = PlayerCharacter();
+        if (!player || !player->HasTypeBit(kTypeBit_PlayerScripted))
+            break;
+        if (!static_cast<entity::ScriptedEntity*>(player)->Damage(g_elJefePairedActionDamage, nullptr, 0)) {
+            player->SetState(0, 2);
+            player->SetState(1, 1);
+        }
+        break;
+    }
+    case kMsg_DizzyRecover: {
+        // A spark flies off his hand (with a sound in the third arena, once).
+        if (!dizzyStarted)
+            break;
+        if (stage3Arena && !field_716) {
+            audio::SoundName* sound = audio::CreateSoundName(kSound_Spark, 0);
+            entity->PlaySound(sound, kSoundKind_AsGiven, 0, false, false, 0, 0);
+            audio::SoundNameRelease(sound);
+        }
+        const ape::Matrix34 hand = character->BoneTransformByName(kBone_SparkHand, true, true);
+        const ape::Vec3 velocity = {hand.yAxis.x * 2.0f + hand.zAxis.x * 10.0f, hand.yAxis.y * 2.0f + hand.zAxis.y * 10.0f,
+                                    hand.yAxis.z * 2.0f + hand.zAxis.z * 10.0f, 0.0f};
+        entity::EntityDef* sparkDef = CacheWindResourceB();
+        entity::EntityPlacement placement("", sparkDef, nullptr, hand, ape::world::kWorldUnitScale, true, false, 0);
+        Entity* spark = sparkDef ? sparkDef->Spawn(&placement) : nullptr;
+        if (spark)
+            spark->SetVelocity(velocity);
+        dizzyStarted = false;
+        break;
+    }
+    case kMsg_ClearArenaA:
+        ClearArenaBox({-85.0f, 315.0f, -16.0f, 0.0f}, {-40.0f, 330.0f, 40.0f, 0.0f}, true);
+        break;
+    case kMsg_ClearArenaB:
+        ClearArenaBox({-65.0f, 310.0f, -75.0f, 0.0f}, {-35.0f, 325.0f, -47.0f, 0.0f}, true);
+        ClearArenaBox({-70.0f, 310.0f, -45.0f, 0.0f}, {-53.0f, 325.0f, -26.0f, 0.0f}, false);
+        field_715 = true;
+        break;
+    default:
+        break;
+    }
+    AIController::OnMessage(msg);
+}
+
+namespace {
+constexpr uint64_t kClass_InFight = 0x4000;               // NOTE: class bit 14, set on every state entry
+constexpr uint32_t kScriptState_68D061C6 = 0x68D061C6u;   // NOTE: script states sent to his character
+constexpr uint32_t kScriptState_E698D665 = 0xE698D665u;
+constexpr uint32_t kScriptState_083FFBAD = 0x083FFBADu;
+constexpr uint32_t kStateScript_Dizzy = 0x70B28CB9u;
+constexpr uint32_t kCutsceneLibrary = 0x7719A548u;
+constexpr uint32_t kSound_Recover = 0xA182BCA2u;
+constexpr uint32_t kProp_Finale = 0x1CD5794Fu;
+constexpr uint32_t kPoint_Stage4Start = 0xF7BA6309u;
+constexpr float kPairedActionDistance = 3.52f;   // the player stands this far in front of him
+} // namespace
+
+// @func 0x0004F7A8 ElJefeAI::EnterState
+void ElJefeAI::EnterState()
+{
+    AIController::EnterState();
+    character->classBits |= kClass_InFight;
+    auto* anim = static_cast<components::AnimComponent*>(characterComp);
+    auto playAnim = [this, anim](uint32_t clip) {
+        if (anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0))
+            currentClip = clip;
+    };
+    auto queueCutscene = [](uint32_t script) {
+        g_game->QueueCutscene(script, kCutsceneLibrary, true, nullptr, 0, 0, nullptr, false, false, false);
+    };
+
+    switch (state) {
+    case 0:
+        if (field_6DC == 2) {
+            SetFacing(transform.zAxis);
+            PlayClip(0xFE3DFF87u);
+        } else {
+            PlayClip(0x002237D4u);
+        }
+        break;
+    case 1:
+        PlayClip(0x1A681903u);
+        break;
+    case 3:
+        PlayClip(0x8A125153u);
+        break;
+    case 4:
+        PlayClip(0xC7C0889Eu);
+        break;
+    case 5:
+        // The stage move of the current command.
+        switch (towerName) {
+        case 0x75DCAF1Fu: playAnim(0xC4228DBDu); break;
+        case 0x75742F36u:
+        case 0x194665B8u: playAnim(0x75F95999u); break;
+        case 0x75742F35u: playAnim(0x75F95998u); break;
+        case 0x75742F34u: playAnim(0x75F95997u); break;
+        case 0x75742F33u: PlayClip(0x75F95996u); break;
+        case 0x75742F32u: PlayClip(0x75F95995u); break;
+        case 0x0A211E20u: playAnim(field_6DC == 1 ? 0x47674742u : 0xC423021Cu); break;
+        default: playAnim(0x30ED773Cu); break;
+        }
+        break;
+    case 6:
+        playAnim(0x382BBD81u);
+        break;
+    case 7:
+        playAnim(0x0A330B4Du);
+        break;
+    case 8:
+        playAnim(0x50CB99D3u);
+        break;
+    case 9: {
+        // The beam sweeps towards the side the target is on.
+        (void)GetTargetPosition();
+        const float length = std::sqrt(transform.zAxis.x * transform.zAxis.x + transform.zAxis.z * transform.zAxis.z);
+        const ape::Vec3 forward = {transform.zAxis.x / length, 0.0f, transform.zAxis.z / length, 0.0f};
+        const float degrees = SignedAngle(forward, facing) * 57.2958f;
+        playAnim(degrees < 0.0f ? 0x44A85456u : 0x50B8978Du);
+        AddBeamHitVolume(kBone_BeamLeft);
+        field_6F9 = 1;
+        break;
+    }
+    case 10:
+        playAnim(0x8084BC8Eu);
+        break;
+    case 12:
+        playAnim(0xE837C6D6u);
+        break;
+    case 13:
+        playAnim(0x1C1F303Fu);
+        break;
+    case 14:
+        playAnim(0xB6926707u);
+        field_6EC = 0;
+        gridTimer = 0.0f;
+        break;
+    case 15:
+        playAnim(0x60BA4BF8u);
+        break;
+    case kState_TowerDown: {
+        Entity* player = PlayerCharacter();
+        entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+        if (!player || !gameCamera)
+            break;
+        character->SetTimeScale(kScriptState_68D061C6, true);
+        character->SetTimeScale(kScriptState_E698D665, true);
+        if (camera::CameraMode* top = gameCamera->TopMode(); top && top->GetType() == camera::kCamMode_Default)
+            static_cast<camera::DefaultCameraMode*>(top)->LoadTargetSettings();
+        if (camera) {
+            gameCamera->RemoveMode(1.0f, camera);
+            delete camera;
+            camera = nullptr;
+        }
+        // Back on his proxy point with his body off.
+        transform = InstanceTransform(proxyPoint->object);
+        entity->SetTransform(transform);
+        static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(false);
+        switch (field_6DC) {
+        case 0:
+            queueCutscene(0x363128E9u);
+            ElJefeDisableArenaTriggers();
+            break;
+        case 2:
+            queueCutscene(0x363128EBu);
+            ShowStage1Props();
+            break;
+        case 5:
+            queueCutscene(0x363128EEu);
+            EnterStage3();
+            break;
+        case 4:
+            // NOTE: the console copies the point's matrix at +0x10.
+            if (WorldObject* start = FindPointInstance(kPoint_Stage4Start))
+                transform = InstanceTransform(start);
+            [[fallthrough]];
+        default: {
+            // The traverse clip of the stage ("Traverse_<n>").
+            const uint32_t clip = ape::HashNameNoCase(ape::TempFormat("Traverse_%d", int(field_6DC + 1)));
+            playAnim(clip);
+            break;
+        }
+        }
+        field_711 = 0;
+        for (FireRing& ring : fireRings)
+            ring.active = false;
+        towerName = 0;
+        field_41C = nullptr;
+        ++field_6DC;
+        patternPos = 0;
+        break;
+    }
+    case 17: {
+        // The paired action: he turns a quarter to the right on his point,
+        // the player faces him 3.52 m in front, the grid and the rings go
+        // and the camera cuts to his view before the tower's cut scene.
+        ape::Matrix34 frame = InstanceTransform(proxyPoint->object);
+        ape::Matrix34 turn;
+        ape::MatrixAxisAngle(-1.5708f, turn, {0.0f, 1.0f, 0.0f, 0.0f});   // console global 0x01164B60
+        turn.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PreMultiply(frame, turn);
+        transform = frame;
+        entity->SetTransform(transform);
+        character->SetTimeScale(kScriptState_68D061C6, true);
+        character->SetTimeScale(kScriptState_E698D665, true);
+        character->SetTimeScale(kScriptState_083FFBAD, true);
+        if (Entity* player = PlayerCharacter()) {
+            const ape::Matrix34& his = character->transform;
+            ape::Matrix34 facingHim;
+            facingHim.xAxis = {-his.xAxis.x, -his.xAxis.y, -his.xAxis.z, 0.0f};
+            facingHim.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+            facingHim.zAxis = {-his.zAxis.x, -his.zAxis.y, -his.zAxis.z, 0.0f};
+            facingHim.translation = {his.translation.x + his.zAxis.x * kPairedActionDistance,
+                                     his.translation.y + his.zAxis.y * kPairedActionDistance,
+                                     his.translation.z + his.zAxis.z * kPairedActionDistance, 0.0f};
+            player->SetTransform(facingHim);
+        }
+        playAnim(0x5FA49E2Au);
+        for (GridCell& cell : gridCells) {
+            cell.timer = 0.0f;
+            if (cell.effect) {
+                cell.effect->Release(true);
+                cell.effect = nullptr;
+            }
+        }
+        for (FireRing& ring : fireRings)
+            ring.active = false;
+        if (entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr) {
+            camera::CameraViewState view;
+            view.transform = frame;
+            view.fov = gameCamera->fov;
+            view.focusDistance = 7.5f;
+            gameCamera->SetView(view, false);
+        }
+        g_game->cutsceneHudLocked = true;
+        switch (towerName) {
+        case kTower1: queueCutscene(0xAEB17845u); break;
+        case kTower1 + 1: queueCutscene(0x277D908Du); break;
+        case kTower3: queueCutscene(0x277D908Eu); break;
+        default: break;
+        }
+        break;
+    }
+    case kState_Dizzy:
+        playAnim(0x91AA4D2Cu);
+        character->SetTimeScale(kScriptState_68D061C6, true);
+        character->SetTimeScale(kScriptState_E698D665, true);
+        StartStateScript(kStateScript_Dizzy);
+        break;
+    case 19:
+        // Back on his feet; the first time in the third arena silently.
+        if (stage3Arena && !field_716) {
+            field_716 = 1;
+        } else {
+            audio::SoundName* sound = audio::CreateSoundName(kSound_Recover, 0);
+            entity->PlaySound(sound, kSoundKind_AsGiven, 0, false, false, 0, 0);
+            audio::SoundNameRelease(sound);
+        }
+        playAnim(0x50B2C131u);
+        break;
+    case kState_Finale:
+        if (Entity* prop = entity::FindEntity(kProp_Finale))
+            prop->SetVisible(false, true, true, true);
+        PostEntityKilledEvent(character, nullptr, 0);
+        ++field_6DC;
+        playAnim(0xBC03F3C8u);
+        break;
+    case 21:
+        PlayClip(0x45C135F2u);
+        break;
+    default:
+        break;
+    }
 }
 
 } // namespace ai

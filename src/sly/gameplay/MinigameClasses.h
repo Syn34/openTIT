@@ -20,13 +20,15 @@
 
 namespace agl { class AglRenderTarget; class AglTexture; }
 namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
-namespace ape::world { class ApeObj; }
+namespace ape::world { class ApeObj; struct ApeSkeletonBone; }
 
 namespace sly {
 class SpawnGroup;
+class WorldObject;
 namespace camera { class FixedCameraMode; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
+namespace physics { class Body; }
 namespace entity { class EntityDef; struct EntityMessage; }
 namespace gameplay {
 
@@ -272,6 +274,13 @@ public:
     // shows; when it returns the capture text is put away.
     void SetHudHidden(bool hidden) override;
 
+    // Slot 20 (0x003B39A8): a new round: the counters clear, the player
+    // gives up targeting and its body, the capture texts show the catch
+    // count, the spawn group starts making catches, the fish gets its
+    // capsule body (in the pond frame raised by the visual offset) and is
+    // spawned there, and the fixed camera of the start camera definition
+    // eases in looking at the fish.
+    void Reset() override;
     // 0x003B3298: the fish plays its slow or fast swim clip (by its speed)
     // whenever the last one ended and, unless the game holds it, its script
     // follows with the matching state.
@@ -291,59 +300,155 @@ public:
     // point at the camera offset from the fish.
     void UpdateCamera(float dt);
 
-    // A hooked catch. NOTE: only the entity at +0x20 is read here.
+    // Something to catch (0x40-byte records, one per entity the spawn
+    // group made).
     struct Catch {
-        uint8_t field_00[0x20] = {};
-        entity::Entity* entity = nullptr;   // +0x20
+        // States of a catch (+0x30).
+        enum State : uint32_t {
+            kFree = 0,     // swims about and may be hooked
+            kStunned = 1,  // got away: not offered until `timer` runs out
+            kLanded = 2,   // landed: swings onto the fish over the landing time, then goes
+        };
+        // +0x00 / +0x10: when landed, the catch's rotation and its offset in
+        // the fish's frame (the swing onto the fish starts from them).
+        ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
+        ape::Vec3 offset{};
+        entity::Entity* entity = nullptr;   // +0x20 (holds a reference)
+        // +0x24: hooked, the time it has been tracked (up to the track time
+        // track_E965B9B4); stunned / landed, the time left.
+        float timer = 0.0f;
+        float speedScale = 1.0f;            // +0x28 root motion scale (eases to the target)
+        float targetSpeedScale = 1.0f;      // +0x2C 1, or the track speed scale while hooked
+        uint32_t state = kFree;             // +0x30 State
+        uint8_t field_34[0x0C] = {};
     };
+    // 0x003B34B0: the fish follows its physics body (when the body is in
+    // the world) and the detect point follows the fish's detect part; the
+    // fish's component 0xA848D08E shows while nothing is hooked; with a
+    // catch hooked the line object of the fish's script is stretched to
+    // reach it (its length variable, default 5) and the line update
+    // callback is queued.
+    void UpdateFishPosition();
+    // 0x003B5170: the point of `target` the fish goes for: the move block's
+    // offset +0xF0 in the target's frame plus the offset +0xE0 in the spawn
+    // group's frame. Zero without a target.
+    ape::Vec3 GrabPoint(entity::Entity* target) const;
+    // 0x003B55B8: the free catch whose grab point is nearest to `point` in
+    // the ground plane, within the tracking distance; null when none.
+    Catch* FindNearestCatch(const ape::Vec3& point);
+    // 0x003B4EC0: attaches `catchEntity` to the fish where it is now
+    // (keeping its own rotation); `offset` (optional) receives the offset in
+    // the fish's frame.
+    void AttachCatch(entity::Entity* catchEntity, ape::Vec3* offset);
+    // 0x003B6C30: the game is lost once the goal failed (the fish hears of
+    // it, a hooked catch gets away); updates move the fish by the player's
+    // input and queue the rod callback (and the capture prompt unless the
+    // screen fades); late updates count down to the moment the director
+    // script starts the game (once enough catches exist and nothing else
+    // runs), then place the fish, the camera and run the catching logic.
+    bool OnMessage(const Message& message) override;
+    // Slot 21 (0x003B4670): the game ends: the prompts go, the fish is
+    // removed, its body leaves the physics world, the catches are let go,
+    // the spawn group stops, the fishing camera leaves (over the ease-out
+    // time) and the player gets back their targeting, activity and body;
+    // the capture texts and the health meter return.
+    void Slot21() override;
+    // 0x003B6760: the fish's physics body swims by the left stick (or the
+    // pad's motion with the motion setting), scaled per axis between the
+    // input ranges (faster with button 0x200), in the body's frame.
+    void SteerFish();
+    // 0x003B5720: hooking, reeling and landing. Without a hooked catch the
+    // nearest free one in reach is hooked. The hooked catch is tracked while
+    // it stays in reach until the track time is up (the band follows the
+    // share of it); then the player has the reaction time to press button
+    // 0x80 (landing it) or it gets away. The other catches swim at their
+    // speed scale, lifted towards the pond by the move offset as their timer
+    // runs; stunned ones recover, landed ones swing onto the fish and are
+    // then removed (the goal event goes out once enough are landed).
+    void UpdateCatching(float dt);
+    // 0x003B8338: callback list 0 entry queued every update.
+    static void RodCallback(void* unused, void* context);
+    // 0x003B7050: the rod follows the pad's motion (not ported).
+    void UpdateRod();
+    // 0x003B77D8: the spawn group made `object`: it becomes a catch (up to
+    // 0x20), referenced and listening to the fishing messages.
+    static void OnCatchSpawned(WorldObject* object, void* minigame);
+    // 0x003B8314: callback list 1 entry queued while a catch is hooked.
+    static void LineCallback(void* unused, void* context);
+    // 0x003B7998: lays the line's bones between the fish and the catch.
+    void UpdateLine();
 
-    ape::ApeTArray<void*> field_38;    // +0x38 (capacity 0x20)
-    ape::Vec3 field_50{};              // +0x50
+    ape::ApeTArray<Catch> catchList;   // +0x38 (capacity 0x20)
+    ape::Vec3 detectPoint{};           // +0x50 world position of the lure's detect part
     const goals::FishingConfig* config = nullptr;   // +0x60
     camera::FixedCameraMode* cameraMode = nullptr;   // +0x64 follows the fish
-    entity::Entity* fish = nullptr;    // +0x68
-    uint32_t field_6C = 0;
-    uint32_t field_70 = 0;
-    uint32_t field_74 = 0;
-    uint32_t field_78 = 0;
-    // +0x7C: while set the fish's script is left to the game. NOTE: set by
-    // the reel-in code (not ported).
+    // +0x68 the player's fish (spawned from the configuration's entity
+    // definition).
+    entity::Entity* fish = nullptr;
+    // +0x6C the hkpCharacterRigidBody wrapping the fish body on the console
+    // (the port uses a plain body; always null).
+    void* field_6C = nullptr;
+    physics::Body* fishBody = nullptr; // +0x70 the fish's physics body (the fish follows it)
+    ape::world::ApeObj* detectObject = nullptr;   // +0x74 object of the fish named by the detect part
+    ape::world::ApeSkeletonBone* detectBone = nullptr;   // +0x78 bone of that name (preferred)
+    // +0x7C: while set the fish's script is left to the game (set when a
+    // catch is hooked, cleared by EndCatch).
     uint32_t holdFishScript = 0;
-    void* field_80 = nullptr;          // +0x80
+    SpawnGroup* spawnGroup = nullptr;  // +0x80 makes the catches (its level object gives the pond frame)
     Catch* hooked = nullptr;           // +0x84
     int32_t trackBand = -1;            // +0x88 current tracking band (-1: none)
-    uint32_t field_8C = 0;
+    float reactionTime = 0.0f;         // +0x8C time since the landing prompt showed
     uint32_t catches = 0;              // +0x90 fish landed so far
-    bool field_94 = false;             // +0x94 bit 31
-    uint8_t field_95 = 0;
-    uint32_t field_98 = 0;
-    ape::Vec4 field_A0{};              // +0xA0 NOTE: copied from the console global 0x01164C80 (value not recovered)
+    bool lost = false;                 // +0x94 bit 31: the goal failed
+    bool started = false;              // +0x95 the director script was started
+    float startDelay = 0.0f;           // +0x98 countdown before the start
+    // +0xA0 NOTE: copied by Reset from the local player's application input
+    // block (app +0xE0 + index * 0x2EC0, not modelled in AppPlayer); no user
+    // is ported.
+    ape::Vec4 field_A0{};
 };
 
-// Minigame of vtable 0x00B20488 (constructor 0x003B835C).
-// NOTE: which game it is is not known.
-class MinigameB20488 : public Minigame {
-public:
-    ~MinigameB20488() override;
-    ape::ApeTArray<void*> field_68;   // +0x68
-};
+// The hideout minigame (vtable 0x00B20488) is HideoutMinigame
+// (sly/gameplay/HideoutMinigame.h).
 
 // Minigame of vtable 0x00B204E8 (constructor 0x003C6CC0): three extra
 // queries that answer "no". NOTE: meanings unknown.
 class MinigameB204E8 : public Minigame {
 public:
+    // The instance is no longer the active one (0x00F65844), its callback
+    // list 0 entry goes, the effects of the entity at +0x1FC are killed and
+    // that entity stops updating.
+    ~MinigameB204E8() override;
     virtual bool Slot22();
     virtual bool Slot23();
     virtual bool Slot24();
+
+    // 0x00F65844: the running instance. NOTE: set by the constructor (not
+    // ported).
+    static MinigameB204E8* s_active;
+
+    void* field_74 = nullptr;          // +0x74 NOTE: dropped (not released) on destruction
+    void* field_104 = nullptr;         // +0x104 NOTE: likewise
+    entity::Entity* field_1FC = nullptr;   // +0x1FC an entity whose effects the minigame drives
 };
 
 // The quick time event minigame (vtable 0x00B20558, constructor 0x003D3704).
 class QteMinigame : public Minigame {
 public:
     ~QteMinigame() override;
+    // Slot 10 (0x003D8A80): pausing hides the objects of the free prompt
+    // records (resuming leaves them to the game).
+    void Slot10(bool paused) override;
+    // A prompt record of +0x70 (0x4C bytes).
+    struct Prompt {
+        uint32_t field_00 = 0;               // +0x00 NOTE: non-zero records keep their object
+        uint8_t field_04[0x24] = {};
+        ape::world::ApeObj* object = nullptr;   // +0x28
+        uint8_t field_2C[0x20] = {};
+    };
     std::vector<uint8_t> field_40;    // +0x40 compact array
     std::vector<uint8_t> field_58;    // +0x58 compact array
-    ape::ApeTArray<void*> field_70;   // +0x70
+    ape::ApeTArray<Prompt> field_70;  // +0x70
     std::vector<uint8_t> field_170;   // +0x170 compact array
     ape::ApeTArray<void*> field_188;  // +0x188
 };

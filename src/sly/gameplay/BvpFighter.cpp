@@ -4,6 +4,7 @@
 #include "sly/gameplay/BvpTuning.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/PenguinMinigames.h"
+#include "sly/objects/Trigger.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/EntityDef.h"
@@ -330,9 +331,12 @@ void BvpBattle::UpdateIntro()
 
     stopped = false;
     for (uint32_t name : {kEntity_WatcherA, kEntity_WatcherB}) {
+        // The watchers are trigger volumes: enabled, with Bentley entered
+        // into them straight away.
         if (entity::Entity* watcher = entity::FindEntity(name)) {
-            EntitySetUpdating(reinterpret_cast<WorldObject*>(watcher), true);
-            EntitySetTarget(reinterpret_cast<WorldObject*>(watcher), bentley->actor);
+            auto* trigger = static_cast<objects::TriggerBase*>(watcher);
+            trigger->SetEnabled(true);
+            trigger->OnEnter(AsBattleEntity(bentley->actor));
         }
     }
     for (EnemySlot& slot : enemies) {

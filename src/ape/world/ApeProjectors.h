@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace agl {
+class AglSubMesh;
 class AglTexture;
 }
 
@@ -99,6 +100,15 @@ std::vector<ApeProjectorFrame>& GetProjectorFrames();
 uint16_t LightProjectorCount();
 uint16_t DecalProjectorCount();
 
+// One piece of receiver geometry a decal is drawn on: a submesh with its
+// clip transform and its projector texture transform (object space in,
+// both row-vector matrices).
+struct ApeDecalPiece {
+    const agl::AglSubMesh* mesh = nullptr;
+    Matrix44 clipMatrix;     // object -> frame clip space
+    Matrix44 textureMatrix;  // object -> projector texture space
+};
+
 // The decal draw record the render thread draws (0x230 bytes on the
 // console, filled by the decal SPU job from these inputs).
 struct ApeDecalDraw {
@@ -116,14 +126,25 @@ struct ApeDecalDraw {
     float intensity = 0.0f;                  // +0x180
     uint32_t receiverCount = 0;              // +0x188
     const ApeProjectorFrame* source = nullptr;   // +0x230 (relative to the record start)
+    // What the decal job produced: the receiver geometry to draw (the
+    // console job records it as a command block, +0x00 / +0x04).
+    std::vector<ApeDecalPiece> pieces;
 };
 // The decal draws of the frame (0x00F88970, count 0x01195870).
 std::vector<ApeDecalDraw>& GetDecalDraws();
 // Builds the decal draw of one projector frame record; false when it has
 // no receivers (0x0059AB34).
 bool BuildDecalDraw(const ApeProjectorFrame& frame, ApeDecalDraw& out);
+// Runs the decal job of a draw on the CPU: collects the receiver geometry
+// the projector reaches (0x0056F2C8 submits the SPU job on the console).
+void BuildDecalGeometry(ApeDecalDraw& draw);
 // Fills the projector part of a decal draw (0x00572D20).
 void FillProjectorView(const ApeProjector& projector, float intensity, ApeDecalDraw& out);
+// Clip space to texture space ([0, 1], V flipped; 0x0116BEC0).
+extern const Matrix44 kClipToTexture;
+// The look-at frame and the projection (perspective or orthographic) of a
+// projector.
+void BuildProjectorMatrices(const ApeProjector& projector, Matrix44& lookAt, Matrix44& projection);
 // The frustum a projector covers (look-at frame, perspective or
 // orthographic projection).
 void BuildProjectorFrustum(const ApeProjector& projector, agl::AglFrustum& out);

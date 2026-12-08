@@ -414,7 +414,7 @@ void HoverVehicle::StartTurboScript()
     turboScript = new ape::ApeAnimScriptInstance(script);
     ape::ApeAnimScriptVar* self = turboScript->FindVar(kScriptVar_This);
     if (self && self->GetType() == ape::AnimScriptVarType::Object)
-        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(entity::EntityWorldObjectRef(this));
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetSceneObject(object);
     turboScript->SetRemoveWhenFinished(false);
     ape::ApeAnimScriptInstance::Register(turboScript);
     turboScript->Update(1.0f / 60.0f);

@@ -26,6 +26,7 @@
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeEmitterCull.h"
+#include "ape/world/ApeVisibility.h"
 #include "ape/world/ApeRenderPasses.h"
 #include "sly/game/GameScripts.h"
 
@@ -349,12 +350,10 @@ void EmitterSetCameraList(ape::world::ApeObj* emitter, const ape::world::ApeEmit
     static_cast<ape::world::ApeEmitterInstance*>(emitter)->SetCullList(list);
 }
 
-// NOTE: the console list is an engine global next to the render passes; the
-// world module does not expose it yet, so the game keeps its own (no boxes).
+// The level's particle cull boxes (0x01193088), refreshed by the render passes.
 const ape::world::ApeEmitterCullList* LevelEmitterCullList()
 {
-    static ape::world::ApeEmitterCullList list;
-    return &list;
+    return &ape::world::GetLevelCullBoxes();
 }
 
 bool LevelHasCameraInstances() { return !ape::world::CameraInstanceList().empty(); }

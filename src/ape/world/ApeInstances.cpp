@@ -1,5 +1,6 @@
 // openTIT - Placed world objects: render object base and instance types.
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeProcAnim.h"
 #include "ape/world/ApeRenderNode.h"
 
 #include "agl/AglParticleEmitter.h"
@@ -19,6 +20,7 @@
 
 #include <cfloat>
 #include <cstring>
+#include <initializer_list>
 
 namespace ape::world {
 
@@ -568,10 +570,23 @@ ApeSplineInstance* CreateSplineInstance(ApeDef* def)
     return obj;
 }
 
-// TODO(0x005A0394 RegisterProcAnims) walks the hierarchy with the ProcAnim
-// candidate callback (0x005A9914).
-void RegisterProcAnims(ApeObj* /*root*/)
+// @func 0x005A0394 RegisterProcAnims
+// A new root hierarchy (a copy) gets nodes for its animated objects, hidden
+// ones included, and its world transforms are brought up to date.
+void RegisterProcAnims(ApeObj* root)
 {
+    if (root->GetParent() || !GetProcAnimManager().table)
+        return;
+    ProcAnimCandidates list;
+    list.includeHidden = true;
+    list.objects.reserve(0x20);
+    list.groupSizes.reserve(0x20);
+    CollectProcAnimCandidates(*root, list);
+    if (list.objects.empty())
+        return;
+    GetProcAnimManager().BuildNodes(list, true);
+    root->MarkDirty();
+    RefreshProcAnimHierarchyScaled(*root);
 }
 
 // @func 0x005A089C ApeGeomInstance::Clone
@@ -955,15 +970,6 @@ ApeSplineInstance::~ApeSplineInstance()
     m_propertyIndex = -1;
 }
 
-namespace {
-// The procedural animation block of a render node (ApeRenderNode::field_88,
-// 0x70 bytes). NOTE: only the two spline property references are known.
-struct ProcAnimNodeBlock {
-    uint8_t field_00[0x64];
-    const ApeSplineProperty* splines[2];   // +0x64 / +0x68 records the animation follows
-};
-} // namespace
-
 // @func 0x005A8C30 ApeSplineInstance::SetPropertyIndex
 void ApeSplineInstance::SetPropertyIndex(int32_t index)
 {
@@ -975,10 +981,10 @@ void ApeSplineInstance::SetPropertyIndex(int32_t index)
     const ApeRenderNode* node = GetRenderNodeOf(*this);
     if (!node || !node->field_88 || !previous)
         return;
-    auto* block = static_cast<ProcAnimNodeBlock*>(node->field_88);
-    for (const ApeSplineProperty*& spline : block->splines) {
-        if (spline == previous)
-            spline = next;
+    ApeSplineAnim* spline = node->field_88;
+    for (const ApeSplineProperty** record : { &spline->followed, &spline->aim }) {
+        if (*record == previous)
+            *record = next;
     }
 }
 

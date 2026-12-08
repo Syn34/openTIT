@@ -14,6 +14,9 @@ namespace agl {
 struct AglStencilShadowSettings {
     float coneCos = 1.0f;          // 0x010DFA00: cosine of the shadow cone angle
     float intensity = 1.0f;        // 0x010DF9E8: 0..1
+    // 0x010DFA10: the level's shadow direction (ShadowVector), set with the
+    // other level shadow settings. NOTE: the reader is not identified.
+    ape::Vec4 direction{ 0.0f, -1.0f, 0.0f, 0.0f };
     ape::Vec4 circle[8] = {};      // 0x010DFA40: unit circle (radius 0.5) in the xz plane
     AglMemBlock quad;              // 0x010DF8BC: full-screen quad (triangle strip)
     AglVertexDecl quadDecl;        // 0x010DF960

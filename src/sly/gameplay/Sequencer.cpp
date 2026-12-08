@@ -484,7 +484,7 @@ void RegisterSequenceEntity(Sequence* owner, WorldObject* entity,
             EntitySetShown(entity, true);
     }
 
-    EntityEnableUpdate(entity, true);
+    EntitySetVisibleNow(entity, true);
     EntitySetSequenceControlled(entity, true);
 }
 

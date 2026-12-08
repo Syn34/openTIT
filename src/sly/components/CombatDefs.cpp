@@ -235,6 +235,59 @@ const CombatAttack* CombatAttack::ResolveUpgrade(const entity::Entity* attacker)
     return this;
 }
 
+// @func 0x00760840 CombatAttack::Anim
+uint32_t CombatAttack::Anim(int index) const
+{
+    const uint32_t anims[] = {animCS, animCL, animW, animA, animF};
+    return anims[index];
+}
+
+// @func 0x00760858 CombatAttack::NextAttack
+CombatAttack* CombatAttack::NextAttack(int index) const
+{
+    return *CombatAttacks().Find(nextAttacks[index]);
+}
+
+// @func 0x00760898 CombatAttack::ColSize
+ape::Vec3 CombatAttack::ColSize(int index) const
+{
+    return index ? colSizeEnd : colSizeStart;
+}
+
+// @func 0x00760950 CombatAttack::ColOffset
+ape::Vec3 CombatAttack::ColOffset(int index) const
+{
+    return index ? colOffsetEnd : colOffset;
+}
+
+// @func 0x0076097C CombatAttack::ColRotation
+ape::Vec4 CombatAttack::ColRotation() const
+{
+    return colRotation;
+}
+
+// @func 0x007608C4 CombatAttack::MakeVolumeShape
+CombatAttack::VolumeShape CombatAttack::MakeVolumeShape(int32_t shape, const ape::Vec3& size)
+{
+    VolumeShape out;
+    out.shape = shape;
+    switch (shape) {
+    case kShape_Sphere:
+    case kShape_Box:
+        out.extent[0] = size.x;
+        out.extent[1] = size.y;
+        out.extent[2] = size.z;
+        break;
+    case kShape_Capsule:
+        out.extent[0] = size.x;
+        out.extent[1] = size.y;
+        break;
+    default:
+        break;
+    }
+    return out;
+}
+
 // @func 0x00272F5C CombatAttack::HitVolumeTouches
 int CombatAttack::HitVolumeTouches(float radius, const ape::Matrix34& frame, const ape::Vec3& point) const
 {

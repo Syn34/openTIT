@@ -145,8 +145,8 @@ agl::AglRenderCallbackList& WorldDebugRenderCallbacks();
 // while world debug drawing is set up, the debug callbacks, the queued
 // debug shapes and the light volume callbacks (0x00575C34).
 void DrawWorldAfterInstances();
-// Projected light pass of a view that asks for it (render target field_100
-// bit 4), called by agl's scene draw (0x00576BB4).
-void DrawViewProjectedLights();
+// Instance batch pass of a view that asks for it (render target field_100
+// bit 4), called by agl's scene draw (0x00576BB4; ApeInstanceBatches.h).
+void DrawViewInstanceBatches();
 
 } // namespace ape::world

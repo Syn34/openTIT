@@ -31,6 +31,7 @@
 #include "agl/AglRenderTarget.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeProcAnim.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -423,9 +424,10 @@ void ShootingComponent::RenderInstance()
         frame.zAxis = Scale(view.zAxis, -1.0f);
         frame.translation = marker.entity->GetAimPoint();
         marker.effect->SetVisible(true, true);
-        // TODO(0x0057C408 render node animation): an animated effect's node
-        // supplies a local frame; the port uses the identity.
+        // An animated effect's render node supplies a local frame.
         Matrix34 local = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 0}};
+        if (ape::world::ApeRenderNode* node = marker.effect->GetRenderNode())
+            ape::world::AnimateProcAnim(*node, g_game->FrameTime(), local);
         ape::Matrix34PreMultiply(frame, local);
         marker.effect->SetLocalTransform(frame);
 

@@ -18,7 +18,7 @@ namespace ape::iff {
 struct IffReader;
 }
 
-namespace agl { class AglRenderTarget; }
+namespace agl { class AglMaterial; class AglRenderTarget; }
 namespace ape { class ApeSpline; struct SplinePoint; }
 
 namespace ape::world {
@@ -344,6 +344,14 @@ public:
     float FindClosestParam(const Vec3& worldPoint, uint32_t* outSegment, float* outDistance) const;
 
     ApeSplineDef* GetSplineDef() const;
+    // Debug drawing of the spline with a material and colour; compiled out
+    // of the shipped game (the camera debug view still calls it).
+    // @func 0x005A8384 ApeSplineInstance::DebugDraw
+    void DebugDraw(const agl::AglMaterial* material, const uint8_t color[4]) const
+    {
+        (void)material;
+        (void)color;
+    }
 
     // Kind of the spline from its property record (0x005A8BA8), 0 without one.
     uint8_t GetKind() const;

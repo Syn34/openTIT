@@ -1,9 +1,11 @@
 // openTIT - Render node table shared by the world objects and the renderer.
 #include "ape/world/ApeRenderNode.h"
+#include "ape/world/ApeProcAnim.h"
 
 #include "ape/world/ApeObj.h"
 
 #include <cstring>
+#include <initializer_list>
 
 namespace ape::world {
 
@@ -55,12 +57,14 @@ void ReleaseRenderNode(uint16_t index)
 // @func 0x0057CDB8 ClearRenderNodeRefs
 void ClearRenderNodeRefs(ApeRenderNode* node)
 {
-    if (node->field_80)
-        *node->field_80 = Vec3{0.0f, 0.0f, 0.0f, node->field_80->pad};
-    if (Vec3* v = static_cast<Vec3*>(node->field_84))
-        *v = Vec3{0.0f, 0.0f, 0.0f, v->pad};
+    // The channel times (the first three words) start over.
+    for (ApeProcAnimChannels* channels : { node->field_80, node->field_84 }) {
+        if (channels)
+            channels->time[0] = channels->time[1] = channels->time[2] = 0.0f;
+    }
+    // The spline part starts over from the beginning of its path.
     if (node->field_88)
-        *reinterpret_cast<void**>(static_cast<uint8_t*>(node->field_88) + 0x40) = nullptr;
+        node->field_88->param = 0.0f;
 }
 
 } // namespace ape::world

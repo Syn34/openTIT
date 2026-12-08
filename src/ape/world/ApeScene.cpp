@@ -200,6 +200,16 @@ bool IsSceneLoading()
     return s_sceneLoading;
 }
 
+void SetSceneReleasingObjects(bool releasing)
+{
+    s_sceneDestroying = releasing;
+}
+
+bool IsSceneReleasingObjects()
+{
+    return s_sceneDestroying;
+}
+
 ApeScene* GetScene(int index)
 {
     return (index >= 0 && index < ApeScene::kMaxScenes) ? s_scenes[index] : nullptr;
@@ -255,7 +265,7 @@ void FinishSceneLoad(ApeScene* scene)
     iff::BeginLoadedObjectList(nullptr);
     UpdateWorldTransforms(true);
     if (scene->m_flags & ApeScene::kFlag_20) {
-        SetupSceneRenderNodes(scene);
+        ApplyInstanceTemplates(scene);
         BuildInstanceBatches();
         if (!(scene->m_flags & ApeScene::kFlag_10)) {
             CreateProcAnimManager();

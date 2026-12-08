@@ -576,7 +576,7 @@ void SoundActorB16B48::UpdateTouch(float dt)
         EntitySetStateTime(this, 0, 0.0f);
         if (ape::ApeAnimScriptVar* var = animScript ? animScript->FindVar(kVar_LightToucher) : nullptr) {
             if (var->GetType() == ape::AnimScriptVarType::Object)
-                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetObject(EntityWorldObjectRef(toucher));
+                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(toucher ? toucher->object : nullptr);
         }
         return;
     }
@@ -1627,7 +1627,7 @@ void TweenActor::StartUserPropScript()
     auto* instance = new ape::ApeAnimScriptInstance(script);
     ape::ApeAnimScriptVar* self = instance->FindVar(kVarThis);
     if (self && self->GetType() == ape::AnimScriptVarType::Object)
-        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(EntityWorldObjectRef(field_358));
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetSceneObject(field_358 ? field_358->object : nullptr);
     instance->SetRemoveWhenFinished(true);
     ape::ApeAnimScriptInstance::Register(instance);
 }

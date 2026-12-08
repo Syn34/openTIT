@@ -87,29 +87,7 @@ void AglDrawList::ReplayStatePacket()
 {
     Read(kHeaderBytes, 4);
     const uint8_t state = ReadValue<uint8_t>();
-    gpu::CommandList& cmd = Cmd();
-    const AglRenderState& st = GetRenderState();
-    if (state == 0 || !st.depthEnabled || !st.depthTarget) {
-        cmd.SetPolygonOffset(false, 0.0f, 0.0f);
-        return;
-    }
-    float depthRange;
-    switch (st.depthTarget->format) {
-    case kAglFmt_ShadowZ16:
-    case kAglFmt_Z16:
-        depthRange = 65536.0f;
-        break;
-    case kAglFmt_ShadowZ24S8:
-    case kAglFmt_D24S8:
-        depthRange = 16777216.0f;
-        break;
-    default:
-        // NOTE: the console sets a "warned" flag (0x011DE2C4) here; the
-        // message itself was stripped.
-        cmd.SetPolygonOffset(false, 0.0f, 0.0f);
-        return;
-    }
-    cmd.SetPolygonOffset(true, 0.0f, depthRange * -0.0001f);
+    SetDepthBias(0.0f, state != 0 ? -0.0001f : 0.0f);
 }
 
 // @func 0x00515018 AglDrawList::ReplayLineWidthPacket
@@ -303,9 +281,10 @@ void AglDrawList::Replay(AglDrawReplayContext& context)
         case kAglDraw_Texture: {
             int slot = 0;
             AglTexture* texture = ReadTexturePacket(&slot);
-            // NOTE: the console binds with the texture's own filter and
-            // wrap settings (0x0079DF78); BindTexture uses the sampler defaults.
-            BindTexture(texture ? &texture->image : nullptr, uint32_t(slot), 0);
+            if (texture)
+                BindTextureSampling(*texture, uint32_t(slot));
+            else
+                BindTexture(nullptr, uint32_t(slot), 0);
             break;
         }
         case kAglDraw_Scissor: {
@@ -388,7 +367,7 @@ void AglDrawList::Replay(AglDrawReplayContext& context)
         technique->End(material);
     if (m_state != 0) {
         m_state = 0;
-        cmd.SetPolygonOffset(false, 0.0f, 0.0f);
+        SetDepthBias(0.0f, 0.0f);
     }
     ResetVertexArrays();
 }

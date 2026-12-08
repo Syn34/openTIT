@@ -147,9 +147,7 @@ void PhysicsComponent::SetBodyEnabled(bool enable)
     flags = enable ? (flags | kFlag_BodyEnabled) : (flags & ~kFlag_BodyEnabled);
 }
 
-// The movement mode switch (0x00261328). NOTE: its @func tag stays on the
-// entity hook PhysicsCompSetMovementMode (sly/entity/CharacterHooks.cpp)
-// until that hook forwards here.
+// @func 0x00261328 PhysicsComponent::SetMovementMode
 // Crawling and playing dead use bodies of their own (the component's extra
 // bodies 2 and 1): the body leaves the world, is swapped, takes the
 // standing height of the mode's capsule and goes back in; returning to the

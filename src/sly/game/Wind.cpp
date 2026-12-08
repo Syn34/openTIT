@@ -324,17 +324,19 @@ void SetGlobalWindStrength(float strength)
 
 // The two cached entity definitions are looked up on first use.
 // @func 0x004AE3D0 CacheWindResourceA
-void CacheWindResourceA()
+entity::EntityDef* CacheWindResourceA()
 {
     if (!g_windResourceA)
         g_windResourceA = entity::FindEntityDef(0x42361175u);
+    return static_cast<entity::EntityDef*>(g_windResourceA);
 }
 
 // @func 0x004AE414 CacheWindResourceB
-void CacheWindResourceB()
+entity::EntityDef* CacheWindResourceB()
 {
     if (!g_windResourceB)
         g_windResourceB = entity::FindEntityDef(0x02D45643u);
+    return static_cast<entity::EntityDef*>(g_windResourceB);
 }
 
 // @func 0x004AE458 ResetWindGlobals

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace ape { struct Matrix44; }
 
@@ -71,5 +72,21 @@ float GetDisplayGamma();
 bool OnFrameCommandOverflow(gpu::CommandList& list, size_t commandsNeeded);
 // Overflow handler of pre-recorded blocks (vertex program loads): ignored.
 bool OnBlockCommandOverflow(gpu::CommandList& list, size_t commandsNeeded);
+
+// --- recorded command blocks ---
+
+// Commands recorded apart from the frame and spliced into it: the console
+// leaves a hole in the frame's command buffer (jumped over) that is filled
+// later, possibly by an SPU job, and jumps into finished blocks from
+// wherever they are needed. The PC records a block as its own list and
+// calls it from the frame list.
+struct AglCommandBlock {
+    std::shared_ptr<gpu::CommandList> commands;
+};
+// Reserves a block at the current position of the frame: the block's
+// commands, recorded afterwards, run there (0x00537DD4).
+AglCommandBlock ReserveCommandBlock();
+// Runs a recorded block at the current position of the frame (0x00537D5C).
+void CallCommandBlock(const AglCommandBlock& block);
 
 } // namespace agl

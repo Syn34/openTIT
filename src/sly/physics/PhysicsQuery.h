@@ -56,5 +56,13 @@ bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterI
 int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity** out, int maxCount,
                       bool includePhantoms = true);
 
+// The bodies (and, with `includePhantoms`, phantoms) themselves whose
+// bounds overlap the box [min, max], whether or not an entity owns them
+// (the same broadphase query as QueryAabbEntities, for callers that need the
+// collidable: its shape, filter word or owner via OwnerEntity). Fills at
+// most `maxCount` and returns how many.
+int QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, WorldObject** out, int maxCount,
+                     bool includePhantoms = false);
+
 } // namespace physics
 } // namespace sly

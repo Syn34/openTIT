@@ -32,6 +32,10 @@ struct PassView {
 
 // A render pass (0x0C bytes on the console).
 struct RenderPass {
+    // Unused: no blocks or view yet, nothing recorded.
+    // @func 0x007372DC RenderPass::RenderPass
+    RenderPass() : blocks(nullptr), view(nullptr), active(false), wasActive(false) {}
+
     PassBlocks* blocks = nullptr;             // +0x00
     PassView* view = nullptr;                 // +0x04
     bool active = false;                      // +0x08 recorded this frame

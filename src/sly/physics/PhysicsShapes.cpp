@@ -24,12 +24,13 @@ const ape::Vec3& Axis(const ape::Matrix34& m, int axis)
     return axis == 0 ? m.xAxis : (axis == 1 ? m.yAxis : m.zAxis);
 }
 
-// A shape resolved to world space: a sphere centre, or a box frame.
+// A shape resolved to world space: a sphere centre, a box frame or a
+// capsule frame (its segment runs along the frame's y axis).
 struct Placed {
     ShapeKind kind;
-    ape::Matrix34 frame;   // box frame (axes unit length) / sphere centre in translation
+    ape::Matrix34 frame;   // box/capsule frame (axes unit length) / sphere centre in translation
     float radius;
-    ape::Vec3 half;
+    ape::Vec3 half;        // box half extents; capsule half segment length in y
 };
 
 Placed Place(const Shape& shape, const ape::Matrix34& owner)
@@ -37,9 +38,71 @@ Placed Place(const Shape& shape, const ape::Matrix34& owner)
     Placed p;
     p.kind = shape.kind == ShapeKind::None ? ShapeKind::Sphere : shape.kind;
     p.frame = shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
-    p.radius = shape.kind == ShapeKind::Sphere ? shape.radius : 0.0f;
+    p.radius = shape.kind == ShapeKind::Sphere || shape.kind == ShapeKind::Capsule ? shape.radius : 0.0f;
     p.half = shape.halfExtents;
     return p;
+}
+
+// End points of a placed capsule's segment.
+void CapsuleSegment(const Placed& c, ape::Vec3& a, ape::Vec3& b)
+{
+    ape::Vec3 along = Scale(c.frame.yAxis, c.half.y);
+    a = VSub(c.frame.translation, along);
+    b = VAdd(c.frame.translation, along);
+}
+
+// Point of the segment [a, b] nearest to `point`.
+ape::Vec3 ClosestOnSegment(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& point)
+{
+    ape::Vec3 ab = VSub(b, a);
+    float lenSq = Dot(ab, ab);
+    float t = lenSq > 1e-12f ? std::clamp(Dot(VSub(point, a), ab) / lenSq, 0.0f, 1.0f) : 0.0f;
+    return VAdd(a, Scale(ab, t));
+}
+
+// Nearest points of the segments [p1, q1] and [p2, q2].
+void ClosestSegmentPoints(const ape::Vec3& p1, const ape::Vec3& q1, const ape::Vec3& p2, const ape::Vec3& q2,
+                          ape::Vec3& c1, ape::Vec3& c2)
+{
+    ape::Vec3 d1 = VSub(q1, p1), d2 = VSub(q2, p2), r = VSub(p1, p2);
+    float a = Dot(d1, d1), e = Dot(d2, d2), f = Dot(d2, r);
+    float s = 0.0f, t = 0.0f;
+    if (a <= 1e-12f && e <= 1e-12f) {
+        c1 = p1;
+        c2 = p2;
+        return;
+    }
+    if (a <= 1e-12f) {
+        t = std::clamp(f / e, 0.0f, 1.0f);
+    } else {
+        float c = Dot(d1, r);
+        if (e <= 1e-12f) {
+            s = std::clamp(-c / a, 0.0f, 1.0f);
+        } else {
+            float b = Dot(d1, d2);
+            float denom = a * e - b * b;
+            s = denom > 1e-12f ? std::clamp((b * f - c * e) / denom, 0.0f, 1.0f) : 0.0f;
+            t = (b * s + f) / e;
+            if (t < 0.0f) {
+                t = 0.0f;
+                s = std::clamp(-c / a, 0.0f, 1.0f);
+            } else if (t > 1.0f) {
+                t = 1.0f;
+                s = std::clamp((b - c) / a, 0.0f, 1.0f);
+            }
+        }
+    }
+    c1 = VAdd(p1, Scale(d1, s));
+    c2 = VAdd(p2, Scale(d2, t));
+}
+
+// A sphere of a capsule's radius at `centre`.
+Placed SphereAt(const Placed& capsule, const ape::Vec3& centre)
+{
+    Placed sphere = capsule;
+    sphere.kind = ShapeKind::Sphere;
+    sphere.frame.translation = centre;
+    return sphere;
 }
 
 bool SphereSphere(const Placed& a, const Placed& b, ape::Vec3* normal, float* depth)
@@ -139,6 +202,108 @@ bool BoxBox(const Placed& a, const Placed& b, ape::Vec3* normal, float* depth)
     return true;
 }
 
+// Capsule `c` against sphere, box or capsule `o`; the normal points from
+// `o` to the capsule. The capsule is treated as the sphere at the point of
+// its segment nearest to the other shape.
+bool CapsuleOther(const Placed& c, const Placed& o, ape::Vec3* normal, float* depth)
+{
+    ape::Vec3 a, b;
+    CapsuleSegment(c, a, b);
+    if (o.kind == ShapeKind::Sphere)
+        return SphereSphere(SphereAt(c, ClosestOnSegment(a, b, o.frame.translation)), o, normal, depth);
+    if (o.kind == ShapeKind::Capsule) {
+        ape::Vec3 oa, ob, nearC, nearO;
+        CapsuleSegment(o, oa, ob);
+        ClosestSegmentPoints(a, b, oa, ob, nearC, nearO);
+        return SphereSphere(SphereAt(c, nearC), SphereAt(o, nearO), normal, depth);
+    }
+    // Box: alternate between the box point nearest to the segment point and
+    // the segment point nearest to that box point (converges quickly for a
+    // convex box).
+    ape::Vec3 onSegment = ClosestOnSegment(a, b, o.frame.translation);
+    for (int i = 0; i < 4; ++i) {
+        ape::Vec3 local = InverseTransformPoint(o.frame, onSegment);
+        ape::Vec3 clamped = V(std::clamp(local.x, -o.half.x, o.half.x), std::clamp(local.y, -o.half.y, o.half.y),
+                              std::clamp(local.z, -o.half.z, o.half.z));
+        onSegment = ClosestOnSegment(a, b, TransformPoint(o.frame, clamped));
+    }
+    return SphereBox(SphereAt(c, onSegment), o, normal, depth);
+}
+
+// Ray against a sphere (start inside: no hit, as Havok).
+bool RaySphere(const ape::Vec3& from, const ape::Vec3& to, const ape::Vec3& centre, float radius, float& fraction,
+               ape::Vec3& normal)
+{
+    ape::Vec3 dir = VSub(to, from);
+    ape::Vec3 rel = VSub(from, centre);
+    float a = Dot(dir, dir);
+    float b = Dot(rel, dir);
+    float c = Dot(rel, rel) - radius * radius;
+    if (a < 1e-12f || c < 0.0f)
+        return false;
+    float disc = b * b - a * c;
+    if (disc < 0.0f)
+        return false;
+    float t = (-b - std::sqrt(disc)) / a;
+    if (t < 0.0f || t > 1.0f)
+        return false;
+    fraction = t;
+    ape::Vec3 n = VSub(VAdd(from, Scale(dir, t)), centre);
+    float len = std::sqrt(Dot(n, n));
+    normal = len > 1e-6f ? Scale(n, 1.0f / len) : V(0.0f, 1.0f, 0.0f);
+    return true;
+}
+
+// Ray against a capsule: the side (a cylinder in the capsule's frame) and
+// the two end spheres; the nearest hit wins.
+bool RayCapsule(const ape::Vec3& from, const ape::Vec3& to, const Placed& c, float& fraction, ape::Vec3& normal)
+{
+    ape::Vec3 a, b;
+    CapsuleSegment(c, a, b);
+    const ape::Vec3 fromAxis = VSub(from, ClosestOnSegment(a, b, from));
+    if (Dot(fromAxis, fromAxis) < c.radius * c.radius)
+        return false;   // starts inside
+    bool hit = false;
+    float best = 2.0f;
+    ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
+    float t;
+    ape::Vec3 n;
+    if (RaySphere(from, to, a, c.radius, t, n) && t < best) {
+        best = t;
+        bestNormal = n;
+        hit = true;
+    }
+    if (RaySphere(from, to, b, c.radius, t, n) && t < best) {
+        best = t;
+        bestNormal = n;
+        hit = true;
+    }
+    // Side: in the capsule frame the cylinder is x^2 + z^2 = r^2, |y| <= h.
+    ape::Vec3 o = InverseTransformPoint(c.frame, from);
+    ape::Vec3 d = InverseRotateVector(c.frame, VSub(to, from));
+    float qa = d.x * d.x + d.z * d.z;
+    if (qa > 1e-12f) {
+        float qb = o.x * d.x + o.z * d.z;
+        float qc = o.x * o.x + o.z * o.z - c.radius * c.radius;
+        float disc = qb * qb - qa * qc;
+        if (disc >= 0.0f) {
+            t = (-qb - std::sqrt(disc)) / qa;
+            float y = o.y + d.y * t;
+            if (t >= 0.0f && t <= 1.0f && std::fabs(y) <= c.half.y && t < best) {
+                best = t;
+                ape::Vec3 local = V(o.x + d.x * t, 0.0f, o.z + d.z * t);
+                bestNormal = RotateVector(c.frame, Scale(local, 1.0f / c.radius));
+                hit = true;
+            }
+        }
+    }
+    if (hit) {
+        fraction = best;
+        normal = bestNormal;
+    }
+    return hit;
+}
+
 } // namespace
 
 ape::Matrix34 IdentityFrame()
@@ -192,6 +357,31 @@ Shape Shape::MakeBox(const ape::Vec3& halfExtents)
     return shape;
 }
 
+Shape Shape::MakeCapsule(const ape::Vec3& a, const ape::Vec3& b, float radius)
+{
+    Shape shape;
+    shape.kind = ShapeKind::Capsule;
+    shape.radius = radius;
+    ape::Vec3 axis = VSub(b, a);
+    float length = std::sqrt(Dot(axis, axis));
+    shape.halfExtents = V(0.0f, length * 0.5f, 0.0f);
+    ape::Vec3 centre = Scale(VAdd(a, b), 0.5f);
+    ape::Vec3 dir = length > 1e-6f ? Scale(axis, 1.0f / length) : V(0.0f, 1.0f, 0.0f);
+    // A capsule centred on the origin along y needs no placement.
+    const bool alongY = std::fabs(dir.x) < 1e-6f && std::fabs(dir.z) < 1e-6f;
+    if (alongY && Dot(centre, centre) < 1e-12f)
+        return shape;
+    shape.hasOffset = true;
+    ape::Vec3 side = std::fabs(dir.x) < 0.9f ? V(1.0f, 0.0f, 0.0f) : V(0.0f, 0.0f, 1.0f);
+    ape::Vec3 z = Cross(side, dir);
+    z = Scale(z, 1.0f / std::sqrt(Dot(z, z)));
+    shape.offset.xAxis = Cross(dir, z);
+    shape.offset.yAxis = dir;
+    shape.offset.zAxis = z;
+    shape.offset.translation = centre;
+    return shape;
+}
+
 ape::Aabb Shape::LocalBounds() const
 {
     return WorldBounds(IdentityFrame());
@@ -211,6 +401,10 @@ ape::Aabb Shape::WorldBounds(const ape::Matrix34& frame) const
             extent.y += std::fabs(axis.y) * h;
             extent.z += std::fabs(axis.z) * h;
         }
+    } else if (p.kind == ShapeKind::Capsule) {
+        const ape::Vec3& axis = p.frame.yAxis;
+        extent = V(std::fabs(axis.x) * p.half.y + p.radius, std::fabs(axis.y) * p.half.y + p.radius,
+                   std::fabs(axis.z) * p.half.y + p.radius);
     } else {
         extent = V(p.radius, p.radius, p.radius);
     }
@@ -225,6 +419,7 @@ float Shape::BoundingRadius() const
     switch (kind) {
     case ShapeKind::Sphere: return centre + radius;
     case ShapeKind::Box: return centre + std::sqrt(Dot(halfExtents, halfExtents));
+    case ShapeKind::Capsule: return centre + halfExtents.y + radius;
     default: return centre;
     }
 }
@@ -233,6 +428,15 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
                    ape::Vec3* normal, float* depth)
 {
     Placed pa = Place(a, frameA), pb = Place(b, frameB);
+    if (pa.kind == ShapeKind::Capsule)
+        return CapsuleOther(pa, pb, normal, depth);
+    if (pb.kind == ShapeKind::Capsule) {
+        if (!CapsuleOther(pb, pa, normal, depth))
+            return false;
+        if (normal)
+            *normal = Scale(*normal, -1.0f);
+        return true;
+    }
     if (pa.kind == ShapeKind::Sphere && pb.kind == ShapeKind::Sphere)
         return SphereSphere(pa, pb, normal, depth);
     if (pa.kind == ShapeKind::Sphere)
@@ -255,6 +459,11 @@ ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, co
         ape::Vec3 clamped = V(std::clamp(local.x, -p.half.x, p.half.x), std::clamp(local.y, -p.half.y, p.half.y),
                               std::clamp(local.z, -p.half.z, p.half.z));
         return TransformPoint(p.frame, clamped);
+    }
+    if (p.kind == ShapeKind::Capsule) {
+        ape::Vec3 a, b;
+        CapsuleSegment(p, a, b);
+        p.frame.translation = ClosestOnSegment(a, b, point);
     }
     ape::Vec3 d = VSub(point, p.frame.translation);
     float dist = std::sqrt(Dot(d, d));
@@ -314,26 +523,10 @@ bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, co
     if (shape.kind == ShapeKind::None)
         return false;
     Placed p = Place(shape, frame);
-    if (p.kind == ShapeKind::Sphere) {
-        ape::Vec3 dir = VSub(to, from);
-        ape::Vec3 rel = VSub(from, p.frame.translation);
-        float a = Dot(dir, dir);
-        float b = Dot(rel, dir);
-        float c = Dot(rel, rel) - p.radius * p.radius;
-        if (a < 1e-12f || c < 0.0f)
-            return false;
-        float disc = b * b - a * c;
-        if (disc < 0.0f)
-            return false;
-        float t = (-b - std::sqrt(disc)) / a;
-        if (t < 0.0f || t > 1.0f)
-            return false;
-        fraction = t;
-        ape::Vec3 n = VSub(VAdd(from, Scale(dir, t)), p.frame.translation);
-        float len = std::sqrt(Dot(n, n));
-        normal = len > 1e-6f ? Scale(n, 1.0f / len) : V(0.0f, 1.0f, 0.0f);
-        return true;
-    }
+    if (p.kind == ShapeKind::Sphere)
+        return RaySphere(from, to, p.frame.translation, p.radius, fraction, normal);
+    if (p.kind == ShapeKind::Capsule)
+        return RayCapsule(from, to, p, fraction, normal);
     ape::Aabb local{ Scale(p.half, -1.0f), V(p.half.x, p.half.y, p.half.z) };
     ape::Vec3 localNormal;
     if (!RayAabb(InverseTransformPoint(p.frame, from), InverseTransformPoint(p.frame, to), local, fraction,

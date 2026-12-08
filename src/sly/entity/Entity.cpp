@@ -812,6 +812,88 @@ void Entity::AttachChild(const EntityChildLink& link)
     children->PushBack(record);
 }
 
+static bool MatchObjectName(ape::world::ApeObj* object, void* arg);   // below
+
+// @func 0x000D1B10 EntityApplyAttachments
+// Spawns the entities an attachment list asks for and attaches them to
+// `entity`. Each record names an entity definition; the entity is spawned
+// from the level placement of its instance name (the override name, else the
+// definition name) when there is one, else from a fresh placement of the
+// definition. It starts at the record's offset and rotation relative to the
+// parent: its frame, or the parent object named by the record's part when
+// the parent has no skeleton (with a skeleton the attachment link places it
+// on the bone). The link keeps the child's state on detach and takes the
+// record's top flag byte; the child's own records are applied in turn.
+// Finally the parent's world object is brought up to date.
+// NOTE: records whose name starts with "Trigger" stand for trigger volumes
+// built from the level's physics bodies of that name; the level physics
+// world is not ported, so they are skipped.
+void EntityApplyAttachments(Entity* entity, EntityAttachmentList* attachments)
+{
+    if (!entity)
+        return;
+    if (attachments) {
+        for (const EntityAttachmentDesc& record : *attachments) {
+            if (ape::StrNCaseCompare(record.name, "Trigger", 7) == 0)
+                continue;
+            const uint32_t defName = ape::HashNameNoCase(record.name);
+            const uint32_t overrideName = ape::HashNameNoCase(record.nameOverride);
+            if (defName == 0)
+                continue;
+            EntityDef* childDef = FindEntityDef(defName);
+            if (!childDef)
+                continue;
+
+            EntityPlacement freshPlacement(record.name, childDef);
+            EntityPlacement* placement = &freshPlacement;
+            if (EntityPlacement* named = FindEntityPlacement(overrideName != 0 ? overrideName : defName)) {
+                // The level placement is reused with the definition's frame.
+                named->sourceObject = nullptr;
+                named->transform = freshPlacement.transform;
+                named->field_60 = freshPlacement.field_60;
+                named->def = childDef;
+                placement = named;
+            }
+
+            // The frame the record's offset is relative to.
+            ape::world::ApeObj* parentObject = entity->object;
+            if (record.part == 0 || !parentObject) {
+                placement->transform = entity->transform;
+            } else if (!parentObject->GetSkeleton()) {
+                NameSearch search{record.part, nullptr};
+                parentObject->ForEachInHierarchy(MatchObjectName, &search, false);
+                placement->transform = search.found ? search.found->GetWorld() : entity->transform;
+            }
+            ape::Matrix34 local;
+            ape::Matrix34FromQuat(local, record.rotation, record.offset);
+            ape::Matrix34PreMultiply(placement->transform, local);
+            if (overrideName != 0)
+                ape::StrCopyBounded(placement->name, record.nameOverride, sizeof(placement->name));
+
+            EntityChildLink link;
+            // NOTE: the link name holds the definition name and the override
+            // name back to back (0x40 bytes each).
+            std::memcpy(link.name, record.name, sizeof(record.name));
+            std::memcpy(link.name + sizeof(record.name), record.nameOverride, sizeof(record.nameOverride));
+            link.offset = record.offset;
+            link.rotation = record.rotation;
+            link.partName = record.part;
+            link.childPartName = record.field_A8;
+            link.flags = (record.flags & 0xFF000000u) | kChild_KeepOnDetach;
+            link.child = childDef->Spawn(placement);
+            entity->AttachChild(link);
+            EntityApplyAttachments(link.child, record.children);
+        }
+    }
+    if (entity->object)
+        entity->object->UpdateWorld(false, false);
+}
+
+void EntityApplyAttachments(Entity* entity, const EntityInstanceDesc& desc)
+{
+    EntityApplyAttachments(entity, desc.attachments);
+}
+
 // @func 0x000D72C0 Entity::DetachChild
 void Entity::DetachChild(Entity* child)
 {

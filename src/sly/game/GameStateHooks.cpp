@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "ape/world/ApeRegions.h"
 #include "agl/AglSceneDraw.h"
 #include "agl/AglParticleEmitter.h"
 #include "agl/AglRenderThread.h"
@@ -64,7 +65,7 @@ void FxManagerUpdate(float dt)
 }
 void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
 void ResetEntities(bool unload) { entity::ResetEntityModule(unload); }
-void WorldClearLevelObjects() {}
+void WorldClearLevelObjects() { ape::world::ClearQuadList(); }
 void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
 void AnimStreamingShutdown() {}
 void AnimStreamerDestroy(void*) {}

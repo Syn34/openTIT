@@ -18,13 +18,13 @@
 
 #include <cstdint>
 
-namespace ape::world { class ApeObj; }
-namespace agl { class AglTexture; struct AglRenderCallbackList; }
+namespace ape::world { class ApeObj; struct ApeProjector; }
+namespace agl { class AglTexture; struct AglRenderCallbackList; class AglRenderTarget; }
 
 namespace sly {
 namespace components {
 
-struct RenderProjector;
+using RenderProjector = ape::world::ApeProjector;
 
 // Index mesh of a light volume (0x40 bytes on the console). The two vertex
 // buffers (24 bytes per vertex) are filled by the light volume renderer.
@@ -78,6 +78,11 @@ agl::AglRenderCallbackList& LightVolumeRenderCallbacks();
 // Frame start of the projectors' light volumes (0x0028E320): runs the queued
 // releases, then queues a draw of every drawn projector's volume.
 void QueueLightVolumes();
+// After the instance render pass of the main view (0x0028D7B0): queues the
+// world's visible projectors (ape::world::SubmitProjectors) and keeps only
+// the drawn projectors whose record made it into the queue, in queue order;
+// each gets its volume's frame and strength for the light volume renderer.
+void PlaceLightVolumes(const agl::AglRenderTarget* view);
 
 class ProjectorComponent : public entity::EntityComponent {
 public:
@@ -130,6 +135,11 @@ public:
     static void ResetDrawList();
     static uint32_t DrawnCount();
     static ProjectorComponent* Drawn(uint32_t index);
+    // Keeps the drawn projectors whose record is in the world's projector
+    // queue, in queue order (part of 0x0028D7B0).
+    static void MatchDrawListToQueue();
+    // The volume's frame for the light volume renderer (part of 0x0028D7B0).
+    void PlaceLightVolume(float intensity);
 
     // -- the description's values -------------------------------------------
     uint32_t projection = 0;             // 0x18 ProjectionKind
@@ -170,6 +180,7 @@ public:
     ProjectorComponent* self = this;     // 0x140
     ape::world::ApeObj* targetObject = nullptr;   // 0x144 "TargetPart" sub-object
     int32_t targetBone = -1;             // 0x148 "TargetPart" bone
+    ape::Matrix34 fixedTargetFrame{};    // 0x150 part source: target frame used while sourceFixed
     bool sourceFixed = false;            // 0x190 NOTE: never set here; stops the target tracking
     uint32_t sourceKind = kProjectorSource_None;   // 0x194 ProjectorSourceKind
     float fadeDist = 0.0f;               // 0x198 base light fade distance

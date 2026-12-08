@@ -2,6 +2,7 @@
 // ported yet. Each is a TODO stub until its owner exists.
 #pragma once
 
+#include "ape/world/ApeProjectors.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstddef>
@@ -303,39 +304,10 @@ bool CountsAsCrackShotKill(entity::Entity* target);
 bool EntityShootingIgnored(const entity::Entity* entity);
 
 // -- projector pool ------------------------------------------------------------------
-// Record of the world renderer's projector pool (0x40 records of 0x80 bytes,
-// array at 0x011950A0 +0x0C, enabled by the byte 0x0119509C), filled each
-// frame by the projector components.
-struct RenderProjector {
-    enum Flags : uint8_t {
-        kFlag_Shown   = 0x01,
-        kFlag_Option  = 0x02,   // render option 0xB1DE6A64. NOTE: meaning unknown
-        kFlag_InUse   = 0x04,
-    };
-    uint8_t flags = 0;                   // +0x00
-    int32_t projection = 0;              // +0x04 ProjectionKind
-    ape::Vec3 eye{};                     // +0x10 projection frame (look-at form)
-    ape::Vec3 target{};                  // +0x20
-    ape::Vec3 up{};                      // +0x30
-    ape::Vec3 lightDirection{};          // +0x40
-    float nearZ = 0.0f;                  // +0x50
-    float farZ = 0.0f;                   // +0x54
-    float width = 0.0f;                  // +0x58
-    float height = 0.0f;                 // +0x5C
-    agl::AglTexture* texture = nullptr;  // +0x60
-    uint8_t color[4] = {};               // +0x64 RGBA
-    float cullDist = 0.0f;               // +0x68
-    float cullRange = 0.0f;              // +0x6C
-    float field_70 = 0.0f;               // +0x70 NOTE: meaning unknown
-    float field_74 = 0.0f;               // +0x74 NOTE: meaning unknown
-};
-// 0x005ACF90: takes a cleared record of the pool for a projection kind;
-// -1 when the pool is off or full.
-int RenderProjectorAlloc(int32_t projection);
-// 0x005AD0A0: gives the record back (texture dropped) and sets the handle to -1.
-void RenderProjectorRelease(int32_t& handle);
-// The record behind a handle, null for -1.
-RenderProjector* RenderProjectorGet(int32_t handle);
+// The projector components own records of the world renderer's projector
+// pool (ape/world/ApeProjectors.h: AllocProjector / ReleaseProjector /
+// GetProjector).
+using RenderProjector = ape::world::ApeProjector;
 // Light volume renderer's call buffer (0x00F64A54): `fn` runs on a copy of
 // `data` once the renderer is done with the frame.
 void QueueLightVolumeCall(void (*fn)(void* data), const void* data, size_t size);

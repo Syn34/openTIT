@@ -10,6 +10,7 @@
 
 namespace agl {
 class AglEmitProperties;
+class AglMaterial;
 class AglEmitter;
 struct AglLight;
 }
@@ -64,6 +65,10 @@ public:
     ApeGeomLod* SelectLod(ApeDrawParams& params);
     // Copy with duplicated meshes and a shared skeleton.
     ApeGeomDef* Clone() const;
+    // The pieces of a LOD's mesh and the material of one of them (inline
+    // helpers of the game code).
+    uint16_t GetLodMeshCount(int lod) const;
+    agl::AglMaterial* GetLodMaterial(int lod, int index) const;
 
     uint8_t m_lodCount = 0;            // 0x70
     uint8_t m_shadowType = 0;          // 0x71

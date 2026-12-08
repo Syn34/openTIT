@@ -25,7 +25,7 @@ ape::ApeAnimScriptInstance* Entity::StartScript(ape::ApeAnimScript* script, uint
     ape::ApeAnimScriptVar* self = instance->FindVar(kVar_This);
     if (self && self->GetType() == ape::AnimScriptVarType::Object) {
         auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(self);
-        objectVar->SetObject(EntityWorldObjectRef(this));
+        objectVar->SetSceneObject(object);
         // NOTE: the console keeps the animation controller pointer here.
         objectVar->SetField24(0);
     }

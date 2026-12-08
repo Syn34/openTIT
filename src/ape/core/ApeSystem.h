@@ -49,6 +49,9 @@ struct EngineConfig {
     uint32_t field_0A4 = 0;           // +0x0A4
     uint32_t field_0A8 = 0;           // +0x0A8
     float    field_0AC = 0.0f;        // +0x0AC
+    // +0x0E0: six RGBA colours reset at every level start and overridden by
+    // the level look object (ApeLevelScene.cpp). NOTE: reader not identified.
+    float    levelColors[6][4] = {};
     uint32_t field_144 = 0;           // +0x144 Agl render thread scratch size (0x40000)
     uint32_t field_148 = 0;           // +0x148 Agl second (IO mapped) scratch size
     uint32_t field_14C = 0;           // +0x14C draw list vertex count (0x6000)

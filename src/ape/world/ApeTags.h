@@ -89,6 +89,15 @@ void AssignTagBlock(ApeTagBlock*& slot, ApeTagBlock* value);
 // Chunk handler for "TAG2": `arg` is the object (ApeBase) being loaded.
 int Tag2ChunkHandler(iff::IffReader* reader, void* arg);
 
+// Typed reads of parameter 'key' from table 'set' of a block (set < 0:
+// none). Each returns true and fills 'out' when the key is present.
+bool ReadTagFloat(const ApeTagBlock* tags, int set, uint32_t key, float* out);
+bool ReadTagColor(const ApeTagBlock* tags, int set, uint32_t key, uint8_t out[4]);
+bool ReadTagByte(const ApeTagBlock* tags, int set, uint32_t key, uint8_t* out);
+bool ReadTagUInt(const ApeTagBlock* tags, int set, uint32_t key, uint32_t* out);
+// Index of the table with set id 'id' in the block, -1 without one.
+int FindTagSet(const ApeTagBlock* tags, uint32_t id);
+
 // Registers the tag chunk handlers and creates the shared tag table cache.
 bool InitTagSystem();
 // Releases every table held by the shared cache.

@@ -49,6 +49,11 @@ enum GameEventType : uint32_t {
 // 32-byte event record. The three ids default to values taken from the
 // source object when the caller passes 0.
 struct GameEvent {
+    // Clears the header fields (type to source); the arguments are left to
+    // the event's init function (the port zeroes them too).
+    // @func 0x00734FC0 GameEvent::GameEvent
+    GameEvent() : type(0), time(0), groupId(0), objectId(0), ownerId(0), source(nullptr) {}
+
     uint32_t type = 0;              // +0x00 GameEventType
     uint32_t time = 0;              // +0x04 SlyGame::EventTime() when filled
     uint32_t groupId = 0;           // +0x08 source->field_D8->field_34

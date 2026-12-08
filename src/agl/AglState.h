@@ -122,6 +122,13 @@ void SetDefault3DState();
 void Begin2DPass(bool disableBlend, uint32_t clearConstant);
 // Binds 'texture' to 'unit' with clamp addressing and the filter of sampler 'sampler'.
 void BindTexture(const AglTextureImage* texture, uint32_t unit, int sampler);
+// Binds a texture's image to 'unit' (when it changed) with the texture's
+// own sampling values (filter choice and s/t wrap modes; r clamps).
+void BindTextureSampling(const class AglTexture& texture, uint32_t unit);
+// Polygon offset for the bound depth target: 'units' is in fractions of
+// the depth range (scaled by 2^16 or 2^24 for the target's format). Off
+// when both values are zero or no depth target of a known format is bound.
+void SetDepthBias(float factor, float units);
 // Clears the bound targets.
 void ClearTargets(float depth, uint32_t mask, uint32_t color, uint32_t stencil, uint32_t stencilMask);
 // Commits deferred program and vertex stream state before a draw.

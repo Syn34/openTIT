@@ -736,7 +736,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 // @func 0x0032A27C GoalBartenderGame::InstallMinigame
 void GoalBartenderGame::InstallMinigame()
 {
-    // NOTE: the console also hands over `entries` (+0xCB0).
+    // CreateMinigame takes the <SLOT> list (`entries`) from the goal.
     GameInstallMinigame(game, CreateMinigame(MinigameKind::Bartender, game, &config, this));
 }
 

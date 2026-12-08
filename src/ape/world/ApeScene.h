@@ -108,11 +108,6 @@ protected:
     friend bool LoadSceneFile(ApeScene* scene, const char* path, bool flag);
     friend void FinishSceneLoad(ApeScene* scene);
     friend void DestroyScene(ApeScene* scene);
-// Adds `object`, its following siblings and all their descendants to the
-// scene's object list (each holding a reference) and marks them with the
-// scene's slot.
-void AddHierarchyToScene(ApeScene* scene, ApeObj* object);
-
     char m_name[32] = {};               // 0x04 file the scene was loaded from
     ApeTArray<ApeSceneObject> m_objects; // 0x24 (capacity 0x4000)
     uint8_t m_slot = 0;                 // 0x38 1-based index in the scene table, 0 for none
@@ -121,6 +116,11 @@ void AddHierarchyToScene(ApeScene* scene, ApeObj* object);
     uint8_t m_byte41 = 0xFF;            // 0x41 NOTE: meaning unknown
     ApeTArray<void*> m_loadedObjects;   // 0x44
 };
+
+// Adds `object`, its following siblings and all their descendants to the
+// scene's object list (each holding a reference) and marks them with the
+// scene's slot.
+void AddHierarchyToScene(ApeScene* scene, ApeObj* object);
 
 // The level scene class (console vtable 0x00B24770). Its query virtuals are
 // not ported.
@@ -169,6 +169,10 @@ ApeScene* GetScene(int index);
 int GetSceneCount();
 // True while a scene is being created and loaded (0x0119300E).
 bool IsSceneLoading();
+// Set while the world releases objects in bulk (scene destruction, the
+// instances absorbed by the instance batches; 0x0116BD05).
+void SetSceneReleasingObjects(bool releasing);
+bool IsSceneReleasingObjects();
 // Loads the scene file at `path` into `scene` (the texture folder is the
 // file's "levels/" prefix). `flag` is passed to the IFF reader as its
 // flag bit 0 (NOTE: meaning unknown). False when the file cannot be opened.

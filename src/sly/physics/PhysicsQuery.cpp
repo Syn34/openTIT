@@ -75,5 +75,18 @@ int QueryAabbEntities(const ape::Vec3& min, const ape::Vec3& max, entity::Entity
     return count;
 }
 
+int QueryAabbObjects(const ape::Vec3& min, const ape::Vec3& max, WorldObject** out, int maxCount,
+                     bool includePhantoms)
+{
+    World* world = CurrentWorld();
+    if (!world || maxCount <= 0)
+        return 0;
+    std::vector<WorldObject*> objects;
+    world->QueryAabb({ min, max }, includePhantoms, objects);
+    const int count = std::min(maxCount, int(objects.size()));
+    std::copy_n(objects.begin(), count, out);
+    return count;
+}
+
 } // namespace physics
 } // namespace sly

@@ -9,6 +9,7 @@
 #include <cstdint>
 
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
+namespace agl { class AglMaterial; }
 
 namespace sly {
 namespace entity { class Entity; }
@@ -160,5 +161,12 @@ ape::world::ApeSplineInstance* FindSplineInHierarchy(ape::world::ApeObj* first, 
 // one (0x004A2560). Entities keep theirs as their "render id" (slots 25/26);
 // the bodies of one group do not collide with each other.
 uint32_t NewCollisionSystemGroup();
+
+// Queues the draws of a fading geometry instance (0x004A783C): the object
+// and its children as usual, and unless `alpha` is 255 a second pass in
+// bucket 6 with `materials` (one per mesh part) at 255 - alpha, or without
+// materials the built-in vertex colour materials (single or double sided
+// like each part) tinted white with that alpha.
+void QueueObjectFadeDraw(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha);
 
 } // namespace sly

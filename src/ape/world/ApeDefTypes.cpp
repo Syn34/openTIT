@@ -1,6 +1,8 @@
 // openTIT - The world definition types and their level chunk handlers.
 #include "ape/world/ApeDefTypes.h"
 
+#include "agl/AglResources.h"
+
 #include "agl/AglParticleEmitter.h"
 
 #include "ape/core/ApeString.h"
@@ -166,6 +168,19 @@ void ApeGeomDef::VirtualSlot6(int value)
     for (uint32_t i = 0; i < m_lodCount; ++i)
         if (g_worldRenderHooks.meshSlot6)
             g_worldRenderHooks.meshSlot6(m_lods[i].mesh, value - 1);
+}
+
+
+// @func 0x0074CB24 ApeGeomDef::GetLodMeshCount
+uint16_t ApeGeomDef::GetLodMeshCount(int lod) const
+{
+    return reinterpret_cast<const agl::AglTopology*>(m_lods[lod].mesh)->meshCount;
+}
+
+// @func 0x0074CB40 ApeGeomDef::GetLodMaterial
+agl::AglMaterial* ApeGeomDef::GetLodMaterial(int lod, int index) const
+{
+    return reinterpret_cast<const agl::AglTopology*>(m_lods[lod].mesh)->meshes[index].material;
 }
 
 // @func 0x005858D4 ApeGeomDef::Clone

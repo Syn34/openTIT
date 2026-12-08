@@ -15,7 +15,7 @@
 #include <array>
 #include <vector>
 
-namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; }
+namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; class ApeSplineDef; struct ApeTagData; }
 namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace sly::hud { class HudObject; }
 namespace sly::entity { class GameCamera; class ActorEntity; class EntityDef; struct EntityHitRecord; }
@@ -462,9 +462,26 @@ public:
     void SetTarget(Entity* target) override;
     void UpdateMovement(float dt) override;
     float GravitySpeed() override;
+    // Slot 70: after the base, the perception of the target (or the
+    // player): engaged enemies keep a target they can see within the combat
+    // vision distance; aware ones notice it in their vision cone (heavies:
+    // in the cylinder under their flashlight), or anything not disguised and
+    // not attacking that comes within the too-close cylinder. Noticing
+    // engages (state 0x11) unless a disguise only makes the enemy suspicious
+    // (state 0x0E) or plays a clip at it (state 0x0D); a suspicious enemy
+    // gives up once the target is far or behind it (0x0003AA78).
+    void UpdateTargetInfo(float dt) override;
 
     void OnProxyPointReached() override;
     void OnNavGoalChanged() override;
+    // Slot 12: nothing while caught-up (state 11); the player-caught message
+    // takes the player's control away, frames the enemy's head with a fixed
+    // camera and engages (state 11); noises are investigated (searching from
+    // where they came from, the quiet one only within the hearing height);
+    // calls for help are answered within the help height; script messages
+    // switch the look-at, aim and aim pitch, scare / shrink reactions, kills
+    // and forced states; the rest goes to the base (0x00031008).
+    void OnMessage(const entity::EntityMessage& msg) override;
     // Slot 63: walks to the nearest point of the link's landing edge (its
     // start edge when crossed in reverse) (0x0003B984).
     void OnPlatformLink(const NavJumpLink* link, bool reversed) override;
@@ -510,6 +527,14 @@ public:
     // (0x00036DF0).
     void EnterState() override;
     void ExitState() override;
+    // Slot 54: reactions that override the state machine: a hit (knock-down,
+    // stagger, counter attack or death, by health, weight and whether the
+    // enemy was engaged), fatal and ordinary falls, the scare / confuse /
+    // shrink reaction (state 0x27) and answering a call for help (combat);
+    // true when it chose a state (0x00035DE0).
+    bool Think(float dt) override;
+    // Part of Think: the reaction to the hit taken since the last update.
+    bool ReactToHit(Entity* player);
     // Slot 53: the state that follows the current one once its clip ends
     // (or a rethink is forced): the taunt, the player-down reaction, idle
     // and patrol, turret and cover, the search after an alert, chase and
@@ -552,8 +577,8 @@ public:
     Entity* faceEntity = nullptr;     // +0x13C entity the enemy keeps facing (cleared when the call for help ends)
     float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
-    uint8_t field_180 = 0;            // +0x180
-    uint8_t field_181 = 0;            // +0x181
+    uint8_t field_180 = 0;            // +0x180 hit by a silent attack (kind 8): a non-engaged enemy is knocked out
+    uint8_t field_181 = 0;            // +0x181 a call for help was heard (answered by Think)
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
     uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
     uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
@@ -564,8 +589,8 @@ public:
     float field_190 = 0.0f;           // +0x190 height of the entity when a knock-down / fall state began
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation; turret attack interval)
     float idleTimer = 0.0f;           // +0x19C PatrolIdleMinTime..MaxTime when idling on patrol or as a turret
-    float field_1A0 = 0.0f;           // +0x1A0
-    float field_1A4 = 0.0f;           // +0x1A4
+    float field_1A0 = 0.0f;           // +0x1A0 suspicion time left (3 s after the disguise clip 0xCF24F066)
+    float fallTime = 0.0f;            // +0x1A4 time spent higher than AI.FatalFallDist above the ground
     float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
     float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
@@ -1038,8 +1063,33 @@ public:
     // +0x41C NOTE: read as a stage record (ChooseState tests its point);
     // writer not ported.
     Stage* field_41C = nullptr;
-    int32_t field_6EC = 0;              // +0x6EC NOTE: compared with field_6F0 in state 14
-    int32_t field_6F0 = 0;              // +0x6F0
+    // +0x420 the fire rings (five 8-byte records): a ring grows from his
+    // proxy point until it passes FireRingRange.
+    struct FireRing {
+        bool active = false;            // +0x00
+        bool large = false;             // +0x01 the Large* tunings apply
+        float radius = 0.0f;            // +0x04
+    };
+    static constexpr int kFireRings = 5;
+    FireRing fireRings[kFireRings];
+    // Grows the fire rings; the player inside a ring's band (FireRingRadius
+    // either side of it, up to FireRingHeight above its centre) is knocked
+    // down; dynamic bodies there get a push of 10 away from the centre and
+    // the scripted entities among them are collected into `spawned`
+    // (0x0004C478). Nothing while the player is no scripted entity.
+    void UpdateFireRings(float dt);
+    // +0x6EC / +0x6F0 the grid attack (state 14): the next cell of the
+    // tower's grid pattern (two characters per cell) and the cell count.
+    int32_t field_6EC = 0;
+    int32_t field_6F0 = 0;
+    float gridTimer = 0.0f;             // +0x6E8 time to the next wave of the grid pattern
+    // Slot 57: on the stage points (states 0-2) he stands on his proxy point
+    // and starts the stage move (16) once the player is in the stage's
+    // proxy trigger (outside the towers); the grid attack (14) throws the
+    // next wave of the tower's grid pattern every GridAttackRate seconds;
+    // dizzy (18) he recovers (19) after the tower's stunned time
+    // (0x00050EB8).
+    void UpdateState(float dt) override;
     bool field_715 = false;             // +0x715 NOTE: with field_6DC 1 the stage moves end in state 16
     uint8_t field_6F9 = 0;              // +0x6F9 cleared on every state exit
     uint8_t field_6FA = 0;              // +0x6FA cleared on every state exit
@@ -1112,15 +1162,65 @@ public:
     Entity* proxyTriggers[20] = {};     // +0x134 "Trigger_ProxyPt_ElJefe02".. (by number - 2)
     Entity* towerTriggers[3] = {};      // +0x184 stage triggers whose stage is a tower
     int32_t towerStages[3] = {};        // +0x6D0 the stage of each tower
-    // +0x450 twenty 0x20-byte records whose first two words attach clears.
-    // NOTE: their use is not known.
-    struct Record450 {
-        uint32_t words[2] = {};
-        uint8_t field_08[0x18] = {};
+    // +0x450 the cells of the grid attack (twenty 0x20-byte records): a
+    // fire ball spawned at El Jefe arcs onto the cell, then the cell burns.
+    // `timer` counts the three phases down: the throw (GridAttackTellDuration),
+    // the arc landing (GridAttackArcDuration) and the damage
+    // (GridAttackDamageDuration).
+    struct GridCell {
+        float timer = 0.0f;                 // +0x00 > 0 while the cell is active
+        Entity* effect = nullptr;           // +0x04 the spawned fire ball entity
+        uint32_t field_08[2] = {};
+        ape::Vec3 position{};               // +0x10 where it lands
     };
-    Record450 field_450[20];
-    uint32_t field_6F4 = 0;
-    uint8_t field_711 = 0, field_712 = 0, field_716 = 0;
+    static constexpr int kGridCells = 20;
+    GridCell gridCells[kGridCells];
+    // Advances the grid attack cells: the fire balls fly from El Jefe to
+    // their cells on an arc, land (script state 0x80F43146), burn (0x2D0C9231,
+    // then 0x083FFBAD half a second before the end) and hurt the player
+    // standing within 1.5 m with a knockback hit (0x0004B640).
+    void UpdateGridAttack(float dt);
+    // The electric beam: a box hit volume 26 m long (13 below the bone and
+    // 0.5 x 1 wide, 0.5 x 3 in state 9) on bone `bone`, knocking down with
+    // ElectricBeamDamage (0x0004BCF0).
+    void AddBeamHitVolume(uint32_t bone);
+    // Each frame of the beam: the combat hit volumes move (a new one is put
+    // on `bone` with `restartVolume`), and every scripted entity with a
+    // body within ElectricBeamRadius (measured flat) of the beam, which
+    // runs ElectricBeamRange down the bone's y axis, takes a knockdown hit
+    // (0x0004BE50).
+    void UpdateElectricBeam(float dt, uint32_t bone, bool restartVolume);
+    // +0x6F4 counts down to a tint flash of El Jefe (7.25, his opacity
+    // colour). NOTE: the writer is not ported.
+    float tintTimer = 0.0f;
+    float beamTimer = 0.0f;             // +0x6FC a new beam hit volume every half second
+    uint8_t field_711 = 0, field_716 = 0;
+    bool towerScriptOn = false;         // +0x712 his tower script state (0x864CBFBB) is set
+    // Slot 4: fire rings, beams (field_6F9 / field_6FA: bones 0x92915E04 /
+    // 0x92915E05), grid attack; unless the character is out of play (flags
+    // bits 5/6, outside state 16) the lightning, the collected entities'
+    // knock-outs and the base update. With the player a scripted character:
+    // the strafe camera between him and the player while a tower is ready
+    // (settings by state), a spline camera on top looks at him in the
+    // right stages, the tint timer, the stage props and triggers that come
+    // with the player entering the arena triggers, the stage whose trigger
+    // holds the player (or whose tower is ready) becomes current, facing the
+    // target, and on a tower the paired action (state 17) once the player
+    // is within PairedActionDist (0x0004CCF8).
+    void Update(float dt) override;
+    // Messages (then the base handling): the large / small fire ring
+    // (the first one plays the stage's taunt), the roar throwing a nearby
+    // player back, the beams on and off, the paired action's damage, the
+    // spark thrown when he recovers from dizziness, the arena boxes cleared
+    // and the step flag 0x713 (0x0004DC28).
+    void OnMessage(const entity::EntityMessage& msg) override;
+    // Slot 56: the clip (or one-shot setup) of each state: the stage moves
+    // and attacks of the current tower command, the beams (9), the grid
+    // attack's reset (14), the tower going down (16: camera and body off,
+    // the stage's cut scene or set-up, the next stage), the paired action
+    // (17: both characters placed, the camera cut, the tower's cut scene),
+    // dizzy (18), the finale (20) (0x0004F7A8).
+    void EnterState() override;
     bool stage1Arena = false;           // +0x70C
     bool stage2Reached = false;         // +0x70D
     bool stage2Cleared = false;         // +0x70F
@@ -1164,7 +1264,10 @@ public:
     // and `to` (their closest spline parameters; 0 and 1 without them)
     // (0x0005BA08, set by a level script command).
     void SetSplineStretch(uint32_t from, uint32_t to);
-    // Switches the fight phase. TODO(0x00053A80): not ported.
+    // Switches the fight phase: the state it starts in, the attack pattern,
+    // the platform rig and its lanes (phases 3 and 8), the strafe camera of
+    // the final phase (9) and her health capped at the phase's threshold;
+    // the player's radar is cleared and hidden (0x00053A80).
     void SetPhase(int phase);
     // Catches the fight up with the tracked goal of the job manager: each of
     // the fight's goals stands for a phase (and one for state 25)
@@ -1199,10 +1302,24 @@ public:
     // +0x6DC entities the fight spawned (released, killing them, on detach).
     static constexpr int kMaxSpawned = 256;
     Entity* spawned[kMaxSpawned] = {};
-    // +0x13DC / +0x13F0 two sets of five stage objects (counted references).
-    // NOTE: their roles are not known.
-    ape::world::ApeObj* stageObjectsA[5] = {};
+    // +0x13DC / +0x13F0 the five lanes of the platform set-up: spline
+    // definitions rebuilt along the platform rig's bone chain and the spline
+    // instances made of them (counted references).
+    ape::world::ApeSplineDef* stageObjectsA[5] = {};
     ape::world::ApeObj* stageObjectsB[5] = {};
+    // +0x6D8 the platform rig of the running platform phase (one of
+    // stageEntities).
+    Entity* laneRig = nullptr;
+    // +0x140C tags the lane spline instances carry. NOTE: set by Attach (not
+    // ported).
+    ape::world::ApeTagData* laneTags = nullptr;
+    uint32_t field_144 = 0;         // +0x144 NOTE: cleared when phase 6 starts
+    uint32_t field_148 = 0;         // +0x148 NOTE: cleared when phase 6 starts
+    // Rebuilds the five lane splines along the rig's chain of 37 bones
+    // (from bone 0x047052BE + 36 down to it), each offset sideways by -2, -4,
+    // 0, 4 or 8 m and 0.2 m up, with tangents along the bones' z axes a third
+    // of the distance to the previous point long (0x000533A0).
+    void BuildLaneSplines();
     float musicNoteTime = 0.0f;     // +0x1410 time the final phase's notes have been flying
     entity::EntityDef* musicNoteDef = nullptr;   // +0x1414 NOTE: set by Attach (not ported)
     // Spawns a music note (an entity of musicNoteDef named

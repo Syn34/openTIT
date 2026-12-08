@@ -12,6 +12,7 @@
 #include "agl/AglSceneDraw.h"
 #include "agl/AglShadowMap.h"
 #include "agl/AglTexture.h"
+#include "agl/AglShader.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
 #include "ape/core/ApeSystem.h"
@@ -107,10 +108,32 @@ bool InitWorldDebugMaterials()
     return true;
 }
 
-// TODO(0x00586BF4 RecordWorldDebugPrograms) pre-recorded program blocks of
-// the debug materials.
+agl::gpu::CommandList s_decalProgramBlocks[2] = {
+    agl::gpu::CommandList("WorldDecalProgram0"),   // 0x01195900 (size at 0x01195980)
+    agl::gpu::CommandList("WorldDecalProgram1"),   // 0x01195940 (size at 0x01195982)
+};
+
+// @func 0x00586BF4 RecordWorldDebugPrograms
+// Records, for the decal material's first two techniques, a block that
+// loads the technique's vertex program and binds its fragment program; the
+// decal draws call these instead of binding the programs themselves. The
+// console records them by pointing the render context at the blocks
+// (0x0052F778); the state cache it updates on the way is not kept here.
 void RecordWorldDebugPrograms()
 {
+    agl::AglShaderClass* shaderClass = s_worldDebug.material ? s_worldDebug.material->shaderClass : nullptr;
+    for (int i = 0; i < 2; ++i) {
+        agl::gpu::CommandList& block = s_decalProgramBlocks[i];
+        block.Reset();
+        if (!shaderClass || uint32_t(i) >= shaderClass->GetTechniqueCount())
+            continue;
+        const agl::AglTechnique* technique = shaderClass->GetTechnique(uint32_t(i));
+        if (technique->vertexProgram)
+            block.Call(technique->vertexProgram->commands);
+        if (technique->fragmentProgram)
+            block.SetFragmentProgram(technique->fragmentProgram->desc);
+        block.Return();
+    }
 }
 
 // Material and box mesh of the world's shadow volume / occluder drawing
@@ -195,6 +218,26 @@ void InitWorldShadowMaps()
 }
 
 } // namespace
+
+agl::AglMaterial* WorldDecalMaterial()
+{
+    return s_worldDebug.material;
+}
+
+agl::AglShaderClass* WorldLightTextureClass()
+{
+    return s_worldDebug.solidClass;
+}
+
+const agl::AglVertexDecl& WorldPositionDecl()
+{
+    return s_worldDebug.decl;
+}
+
+const agl::gpu::CommandList& WorldDecalProgramBlock(int technique)
+{
+    return s_decalProgramBlocks[technique & 1];
+}
 
 agl::AglMaterial* WorldShadowVolumeMaterial()
 {

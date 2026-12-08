@@ -89,11 +89,13 @@ void AdvanceProcAnims(float dt);
 void ApplyProcAnims(float dt);
 void UpdateLightAnimations(float dt);
 
-// Post-load set-up of the camera instances (end of a level load).
-void SetupCameraInstances();
+// Builds the level's particle cull boxes from its tagged point instances
+// (end of a level load).
+void BuildLevelCullBoxes();
 
-// Passes of the scene load not ported yet (see ApeSceneSetup.cpp).
-void SetupSceneRenderNodes(ApeScene* scene);
+// Geometry instances of a definition take over the settings and children
+// of the instance named after the definition (scene load).
+void ApplyInstanceTemplates(ApeScene* scene);
 // Per-object preparation of a loaded hierarchy (see ApeSceneSetup.cpp).
 void PrepareSceneHierarchy(ApeScene* scene, ApeObj* obj);
 void BuildInstanceBatches();
