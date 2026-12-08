@@ -5,15 +5,18 @@
 // sly/levels/ScriptServices.h).
 #pragma once
 
+#include "sly/game/GameMessages.h"
 #include "sly/game/Tween.h"
 #include "sly/gameplay/Sequencer.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeTArray.h"
 
 namespace ape::world { class ApePointInstance; }
+namespace ape { class ApeAnimScriptInstance; }
 
 namespace sly {
-namespace entity { class EntityDef; }
+namespace entity { class EntityDef; class Entity; struct EntityMessage; }
+namespace physics { class Phantom; }
 namespace gameplay {
 
 // Scripted camera that turns from a start point towards a target
@@ -138,6 +141,65 @@ private:
     float m_elapsed = 0.0f;             // +0x28
     FloatTween timer;                   // +0x2C progress tween
     ape::ApeTArray<Actor> m_actors;     // +0x50
+};
+
+// The Paris chase steering QTE of the prologue ("ParisChaseQTE", vtable
+// 0x00B21178 with a listener base at +0x0C, 0xA0 bytes): the player swerves
+// the time machine van (and Sly and Murray riding it) sideways with the
+// sticks while the listener group 0x08F26945 has switched steering on; the
+// camera rolls with the swerve, and a sphere phantom swept along the van's
+// path smashes what it touches (camera shake and rumble, or "Bump" clips).
+// A face button pressed while steering plays one of the steering script's
+// states. The command ends once steering was switched off, the van is
+// back in its lane and the stick is let go.
+class SeqParisChaseQteCommand : public SequenceCommand, public GameEventListener {
+public:
+    // One rider (0x28 bytes): its name ("TimeMachine", "Sly", "Murray", for
+    // the clip names) and its two sequence entities: the one moved (and
+    // animated) and the one whose frame it follows.
+    struct Rider {
+        char name[0x20] = {};                 // +0x00
+        entity::Entity* moved = nullptr;      // +0x20
+        entity::Entity* anchor = nullptr;     // +0x24
+    };
+
+    // 0x004360CC: listens to the group 0x08F26945 and puts the van phantom
+    // (a sphere of Goal.ParisChase.VanColsize) into the physics world.
+    SeqParisChaseQteCommand(uint32_t scriptName, bool turnClips, bool bumpClips);
+    // 0x00436374: stops listening, takes the phantom out and drops the
+    // riders and the script.
+    ~SeqParisChaseQteCommand() override;
+    // 0x004365E4: finds the three riders' entity pairs (both must exist).
+    void Execute() override;
+    // 0x00436E98: one frame of steering; true when the QTE is over.
+    bool Update(float dt) override;
+    // Console slot 4 (0x004378DC) and listener slot 2 (0x00437978): message
+    // 0x2BB3C007 switches steering on, 0x4FE5ADE2 off (and lets the
+    // command end).
+    void OnGameMessage(const entity::EntityMessage& msg) override;
+    void HandleSteeringMessage(const entity::EntityMessage& msg);
+
+private:
+    // 0x00436A90: sweeps the phantom from the van's last position to its
+    // current one; every target (type bit 1) it touches that is not a rider
+    // takes its full health as damage. True when something was hit.
+    bool SweepVan();
+
+    uint32_t m_scriptName = 0;                // +0x14 script of the button states
+    ape::ApeAnimScriptInstance* m_script = nullptr;   // +0x18
+    physics::Phantom* m_phantom = nullptr;    // +0x1C
+    ape::ApeTArray<Rider> m_riders{8};        // +0x20
+    FloatTween m_tween;                       // +0x34 NOTE: not used by the ported functions
+    ape::Vec3 m_sweepFrom{};                  // +0x60 van position the frame before
+    ape::Vec3 m_sweepTo{};                    // +0x70 van position this frame
+    float m_deviation = 0.0f;                 // +0x80 sideways offset of the van
+    float m_lastInput = 0.0f;                 // +0x84
+    float m_shakeCooldown = 0.0f;             // +0x88
+    float m_roll = 0.0f;                      // +0x8C camera roll (degrees)
+    bool m_steering = false;                  // +0x90
+    bool m_ending = false;                    // +0x91
+    bool m_turnClips = false;                 // +0x92 Sly turns when the stick changes side
+    bool m_bumpClips = false;                 // +0x93 hits play "Bump" clips instead of shaking
 };
 
 // Shows or hides the conversation screen of a character's binocucom with

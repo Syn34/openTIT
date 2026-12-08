@@ -41,10 +41,10 @@ void UpdateAllInstanceWorlds();
 void ComputeLightGrid();
 // Takes the global ambient and directional light from the light instances.
 void UpdateSceneLighting();
-// x/z extent of the visible opaque geometry of the draw table, y fixed to
-// [-1, 10] (0x01191FB0), set by FinishSceneBounds at the end of a scene
-// load. NOTE: its readers are not ported.
-extern Aabb g_opaqueGeometryBounds;
+// The x/z extent of the visible opaque geometry of the draw table (y fixed
+// to [-1, 10]) is set by FinishSceneBounds at the end of a scene load into
+// the world shadow state (WorldShadowState::worldBounds, 0x0118E0B0), where
+// the shadow cascades read it.
 // Empties g_sceneObjectBounds.
 void ResetSceneObjectBounds();
 // Puts dynamic geometry/emitter instances (and with `recurse` their

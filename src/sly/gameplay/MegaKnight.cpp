@@ -33,6 +33,9 @@
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/entity/EntityHits.h"
+#include "sly/entity/Character.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/game/goals/JobManager.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 
@@ -1777,6 +1780,306 @@ void MegaKnight::RestartFight()
         SetCamera(1.0f, 0, false);
     }
     ResetArena(this, 0x5850F805u);
+}
+
+// @func 0x0030FD68 MegaKnight::StartFight
+void MegaKnight::StartFight()
+{
+    constexpr float kMaxHealth = 100.0f;
+    constexpr int kAbilityBlockedInFight = 54;   // NOTE: which ability is not known
+    constexpr uint32_t kArmClipIntact = 0x798D3062u;
+    constexpr uint32_t kArmClipMiddle = 0x451F0E5Bu;
+    constexpr uint32_t kRopeTargets[2] = {0x5F7669AFu, 0x64590F24u};
+    constexpr uint32_t kScriptStateFight = 0x8C991A36u;
+
+    hud::SetContextByString(this, "Mega");
+    health = std::min(std::max(maxHealth, 0.0f), kMaxHealth);
+    hud::SnapMeterA();
+    if (auto* player = static_cast<entity::Character*>(MKPlayerCharacter()))
+        player->SetAbilityBlocked(kAbilityBlockedInFight, true);
+
+    ResetStateBlock();
+    field_298 = true;
+    secondHalf = true;
+    SelectBehavior();
+
+    auto playArmClip = [](entity::Entity* arm, uint32_t clip) {
+        if (arm)
+            hud::PlayHudClip(static_cast<anim::AnimController*>(arm->animController), clip, 1.0f, false);
+    };
+    playArmClip(field_314[0], kArmClipIntact);
+    playArmClip(field_314[2], kArmClipIntact);
+    playArmClip(field_314[1], kArmClipMiddle);
+
+    // The ropes are put away and shown (twice over on the console, around
+    // clearing the arm markers).
+    for (int pass = 0; pass < 2; ++pass) {
+        for (entity::Entity* rope : ropes) {
+            if (!rope)
+                continue;
+            static_cast<entity::TweenActor*>(rope)->PutAwayProps();
+            rope->SetVisible(true, false, false, false);
+        }
+        tracking.ropesHeld.Force(0);
+        if (pass == 0)
+            ClearArmMarkers();
+    }
+    if (ropes[0])
+        static_cast<entity::TweenActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
+    if (ropes[2])
+        static_cast<entity::TweenActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
+
+    pair32C.Show(false, secondHalf);
+    pair338.Show(false, secondHalf);
+    pair32C.Show(true, true);
+    pair338.Show(true, true);
+    heartTarget->SetVisible(false, true, true, true);
+    game::SetPlayersTargeting(false);
+
+    tracking.state220.Force(1);
+    tracking.fightActive.Force(0);
+    tracking.state250.Force(0);
+    for (DelayedState& bucket : tracking.onArm)
+        bucket.Force(0);
+    if (platform)
+        platform->Reset(false);
+    SetCamera(0.0f, kMKDefaultCamera, true);
+    for (MegaKnightPhase* phase : phases)
+        if (phase)
+            phase->enterCount = 0;
+
+    if (MegaKnightCamera* camera = cameraController) {
+        if (!camera->gameCamera->HasMode(reinterpret_cast<const camera::CameraMode*>(camera->mode)))
+            camera->gameCamera->PushMode(-1.0f, reinterpret_cast<camera::CameraMode*>(camera->mode), false);
+        camera->SetCamera(0.0f, nullptr, true);
+    }
+
+    for (uint32_t i = 0; i < spawned.Count(); ++i) {
+        entity::Entity* e = spawned[i];
+        e->Release(false);
+        if (e->IsAlive())
+            e->Release(true);
+    }
+    spawned.Clear();
+    field_428 = false;
+    MKSetPlayerRadarPathsVisible(true);
+    entity::Entity* player = MKPlayerCharacter();
+    if (player && entity::EntityTargeting(player))
+        MKSetPlayerTargetingFlag(player);
+    SetScriptState(kScriptStateFight);
+
+    const ape::Vec3 at = player ? player->transform.translation : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    lookAt.target = {at.x, at.y, at.z, lookAt.target.pad};
+    lookAt.current = {at.x, at.y, at.z, lookAt.current.pad};
+    if (auto* idle = static_cast<MKPhaseIdle*>(phases[kMKPhase_Idle])) {
+        SwitchPhase(kMKPhase_Idle);
+        idle->duration = g_megaKnightStartIdle.Get();
+        SetCamera(1.0f, 0, false);
+    }
+}
+
+// @func 0x003104D0 MegaKnight::StartFinalHalf
+void MegaKnight::StartFinalHalf()
+{
+    constexpr float kHalfHealth = 50.0f;
+    constexpr uint32_t kLevelEntities[2] = {0x1055C71Eu, 0x07AAE853u};
+    constexpr uint32_t kRopeTargets[2] = {0x94A063DAu, 0x2C126D05u};
+    constexpr uint32_t kScriptStateFinal = 0x8C991A37u;
+    constexpr uint32_t kAnimLayers[3] = {0x96E357C7u, 0x897BBE0Eu, 0};
+
+    StartFight();
+    for (entity::Entity* rope : ropes)
+        if (rope)
+            MKSetInteractionState(rope, 0);
+    fightLinePlayed = false;
+    // The arm bodies leave the world.
+    if (parts && parts->Count() >= 2) {
+        for (uint32_t i = 0; i < 2; ++i) {
+            void* body = (*parts)[i].body;
+            if (body && entity::RigidBodyInWorld(body))
+                entity::RigidBodyRemoveFromWorld(body);
+        }
+    }
+
+    hud::SetContextByString(this, "Mega");
+    health = std::min(std::max(maxHealth, 0.0f), kHalfHealth);
+    hud::SnapMeterA();
+    for (uint32_t name : kLevelEntities) {
+        entity::Entity* e = entity::FindEntity(name);
+        if (e && e->IsAlive())
+            e->Release(true);
+    }
+    pair32C.Show(false, secondHalf);
+    pair338.Show(false, secondHalf);
+    pair32C.Show(true, false);
+    pair338.Show(true, false);
+    for (entity::Entity* rope : ropes) {
+        if (!rope)
+            continue;
+        static_cast<entity::TweenActor*>(rope)->PutAwayProps();
+        rope->SetVisible(true, false, false, false);
+    }
+    tracking.ropesHeld.Force(0);
+    if (ropes[0])
+        static_cast<entity::TweenActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
+    if (ropes[2])
+        static_cast<entity::TweenActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
+    while (markedTargets.Count() != 0)
+        RemoveMarkedTarget(markedTargets[0]);
+    game::SetPlayersTargeting(false);
+    secondHalf = false;
+    SelectBehavior();
+    MKSetPlayerRadarPathsVisible(true);
+    SetScriptState(kScriptStateFinal);
+    if (auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent()))
+        for (uint32_t layer : kAnimLayers)
+            anim->StopLayer(layer);
+    currentAnim = 0;
+    if (auto* idle = static_cast<MKPhaseIdle*>(phases[kMKPhase_Idle])) {
+        SwitchPhase(kMKPhase_Idle);
+        idle->duration = g_megaKnightStartIdle.Get();
+        SetCamera(1.0f, 0, false);
+    }
+}
+
+// @func 0x00310980 MegaKnight::HandleMessage
+void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
+{
+    constexpr uint32_t kMsg_Ignored1 = 0x8D3A9BB0u;
+    constexpr uint32_t kMsg_Ignored2 = 0x7258FFCDu;
+    constexpr uint32_t kMsg_StartFight = 0x41E42CF8u;
+    constexpr uint32_t kMsg_StartFinalHalf = 0x41E42CF9u;
+    constexpr uint32_t kMsg_HidePair32C = 0xED5492E1u;
+    constexpr uint32_t kMsg_HidePair338 = 0xBD942A62u;
+    constexpr uint32_t kMsg_PhaseEventD = 0xD39C61BEu;
+    constexpr uint32_t kMsg_PhaseEventC = 0x39F6520Du;
+    constexpr uint32_t kMsg_RippleClipA = 0x2C2AB0A4u;
+    constexpr uint32_t kMsg_RippleClipB = 0x2C249EFFu;
+    constexpr uint32_t kMsg_Hit = 0x2CEDC177u;
+    constexpr uint32_t kMsg_RopeTaken = 0x757B7C42u;
+    constexpr uint32_t kMsg_BucketEnter = 0x57C66C13u;
+    constexpr uint32_t kMsg_BucketLeave = 0xEE3E52C5u;
+    // Senders: the middle rope's bucket and the outer ones (two names each).
+    constexpr uint32_t kSender_Middle = 0x6499934Eu;
+    constexpr uint32_t kSender_SideA[2] = {0x4EB5D4ECu, 0x4EB5D4EAu};
+    constexpr uint32_t kSender_SideB[2] = {0x4EB5D4EBu, 0x4EB5D4E9u};
+    constexpr uint32_t kPickupDef = 0x02D45643u;   // NOTE: cached as the wind module's resource B on the console
+    static const char* const kPhaseNames[kMKPhase_Count] = {
+        "Idle", "Laser", "LaserQuick", "GroundSmash", "MonitorPlatform", "ShootPlatform",
+        "BlockShot", "RopeAttached", "ShoulderHit", "Struggle", "TargetHit", "TowerShake"};
+
+    auto runningPhase = [this]() -> MegaKnightPhase* {
+        const uint32_t index = GetState(0);
+        return index < kMKPhase_Count ? phases[index] : nullptr;
+    };
+    auto isSide = [](uint32_t name, const uint32_t (&names)[2]) { return name == names[0] || name == names[1]; };
+
+    switch (msg.id) {
+    case kMsg_Ignored1:
+    case kMsg_Ignored2:
+        return;
+    case kMsg_StartFight:
+        StartFight();
+        return;
+    case kMsg_StartFinalHalf:
+        StartFinalHalf();
+        return;
+    case kMsg_HidePair32C:
+        pair32C.Show(false, true);
+        return;
+    case kMsg_HidePair338:
+        pair338.Show(false, true);
+        return;
+    case kMsg_PhaseEventD:
+        if (MegaKnightPhase* phase = runningPhase())
+            phase->OnEventD();
+        return;
+    case kMsg_PhaseEventC:
+        if (MegaKnightPhase* phase = runningPhase())
+            phase->OnEventC();
+        sly::StartObjectScript(0xBB6BD5ADu, nullptr, 0, true);
+        return;
+    case kMsg_RippleClipA:
+    case kMsg_RippleClipB:
+        if (floorRipple.entity && floorRipple.entity->GetCharacterComponent())
+            MKPlayClip(floorRipple.entity, msg.id == kMsg_RippleClipA ? 0xEA9170ABu : 0xEFFE78B0u, 1.0f, 0.0f, false);
+        return;
+    case kMsg_Hit: {
+        // A chance (Phase1/2HealthPercent) of a pickup where the boss stands.
+        if (!msg.sender)
+            return;
+        const int32_t percent = std::min(std::max(int32_t(secondHalf ? g_megaKnightPhase1HealthPercent.Get()
+                                                                     : g_megaKnightPhase2HealthPercent.Get()),
+                                                  0),
+                                         100);
+        if (percent < int32_t(MKRandom16() % 100))
+            return;
+        SpawnAt(kPickupDef, transform);
+        return;
+    }
+    case kMsg_RopeTaken: {
+        if (!msg.sender)
+            return;
+        const uint32_t name = msg.sender->nameHash;
+        if (name == kSender_Middle) {
+            if (!armIntact[0] && !armIntact[2])
+                resetRequested = true;
+            static_cast<entity::TweenActor*>(ropes[1])->PutAwayProps();
+            return;
+        }
+        if (!isSide(name, kSender_SideA) && !isSide(name, kSender_SideB))
+            return;
+        // A side rope taken: the boss's line for the first and second time,
+        // then the rope phase.
+        ++field_2A8;
+        if (field_2A8 == 1)
+            sly::StartObjectScript(secondHalf ? 0xC1CF6318u : 0xC1CF6319u, nullptr, 0, true);
+        else if (field_2A8 == 2)
+            sly::StartObjectScript(secondHalf ? 0xC9810877u : 0xC9810878u, nullptr, 0, true);
+        SwitchPhase(kMKPhase_RopeAttached);
+        return;
+    }
+    case kMsg_BucketEnter:
+    case kMsg_BucketLeave: {
+        if (!msg.sender)
+            return;
+        const bool entering = msg.id == kMsg_BucketEnter;
+        const uint32_t name = msg.sender->nameHash;
+        int32_t bucket;
+        if (name == kSender_Middle)
+            bucket = 1;
+        else if (isSide(name, kSender_SideA))
+            bucket = 0;
+        else if (isSide(name, kSender_SideB))
+            bucket = 2;
+        else
+            return;
+        tracking.state250.Request(entering, 0.0f);
+        if (!entering) {
+            tracking.field_1E8 = -1;
+            MKSetPlayerRadarPathsVisible(true);
+            return;
+        }
+        if (bucket == 1 && !armIntact[0] && !armIntact[2] && !field_2B0) {
+            sly::StartObjectScript(0xB9105A82u, nullptr, 0, true);
+            field_2B0 = true;
+        }
+        tracking.field_1E8 = bucket;
+        MKSetPlayerRadarPathsVisible(false);
+        return;
+    }
+    default:
+        // Debug: a message named after a phase forces it (StateLocked is
+        // lifted for the switch and set again).
+        for (int i = 0; i < kMKPhase_Count; ++i) {
+            if (!phases[i] || msg.id != ape::HashNameNoCase(kPhaseNames[i]))
+                continue;
+            g_megaKnightStateLocked.SetBool(false);
+            SwitchPhase(uint32_t(i));
+            g_megaKnightStateLocked.SetBool(true);
+        }
+        return;
+    }
 }
 
 // @func 0x003059EC MegaKnight::BindTracking

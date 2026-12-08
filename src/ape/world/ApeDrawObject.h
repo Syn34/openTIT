@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace agl { class AglRenderTarget; struct AglRenderCallbackList; }
+namespace agl { class AglRenderTarget; struct AglRenderCallbackList; class AglMaterial; }
 
 namespace ape::world {
 
@@ -82,6 +82,39 @@ void DrawEmitterCallback(ApeEmitterInstance* emitter);
 // Draws a geometry object with LOD 'lod' of its definition, alpha and
 // draw bucket given (the visibility job's draws and the motion trail mask).
 void DrawObjectLod(ApeRenderObj* obj, uint8_t lod, uint8_t alpha, uint8_t bucket);
+// How DrawObjectWithMaterials picks the materials of the mesh parts.
+enum ApeDrawMaterialMode : uint8_t {
+    kDrawMaterials_Own = 0,       // the mesh's own materials (DrawObjectLod)
+    kDrawMaterials_Single = 1,    // materials[0] for every part (own ones when null)
+    kDrawMaterials_PerPart = 2,   // materials[i] for part i
+};
+// Flags of DrawObjectWithMaterials.
+enum ApeDrawMaterialFlags : uint32_t {
+    kDrawMaterials_KeepOutlines = 0x02,   // the ink outlines stay on for the draw
+};
+// DrawObjectLod with other materials and per-item data (copied to the
+// render items): the ink outlines are off unless the flags keep them.
+void DrawObjectWithMaterials(ApeRenderObj* obj, uint8_t lod, uint8_t alpha, uint8_t bucket,
+                             agl::AglMaterial* const* materials, uint8_t mode, uint32_t flags,
+                             const void* extraData, uint8_t extraSize);
+// A draw of one object queued on a render call buffer (24 bytes, copied
+// into the buffer; run by DrawRequestCallback on the render thread). Used
+// by the game for flashes and material overrides of geometry.
+struct ApeDrawRequest {
+    ApeRenderObj* obj = nullptr;                    // +0x00
+    int32_t bucket = 0;                             // +0x04 draw bucket override
+    agl::AglMaterial* const* materials = nullptr;   // +0x08
+    uint32_t flags = 0;                             // +0x0C ApeDrawMaterialFlags
+    uint8_t extraData[4] = {};                      // +0x10 per-item data (e.g. a colour)
+    uint8_t lod = 0;                                // +0x14
+    uint8_t alpha = 0xFF;                           // +0x15
+    uint8_t materialMode = kDrawMaterials_Own;      // +0x16 ApeDrawMaterialMode
+    uint8_t extraSize = 0;                          // +0x17 bytes of extraData used
+};
+// Call buffer function of an ApeDrawRequest: the object's lights are
+// brought up to date and it is drawn as the request says.
+void DrawRequestCallback(void* request);
+
 // Draw bucket of the motion trail mask.
 constexpr uint8_t kMotionTrailMaskBucket = 15;
 // Draws the object into the motion trail mask (bucket 15, LOD 0, no ink
@@ -104,5 +137,8 @@ agl::AglRenderCallbackList& WorldDebugRenderCallbacks();
 // while world debug drawing is set up, the debug callbacks, the queued
 // debug shapes and the light volume callbacks (0x00575C34).
 void DrawWorldAfterInstances();
+// Projected light pass of a view that asks for it (render target field_100
+// bit 4), called by agl's scene draw (0x00576BB4).
+void DrawViewProjectedLights();
 
 } // namespace ape::world

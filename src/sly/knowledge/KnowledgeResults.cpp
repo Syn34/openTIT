@@ -8,7 +8,16 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/FxManager.h"
 #include "sly/levels/ai/AIController.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/game/GameMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeObj.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace sly {
@@ -651,8 +660,158 @@ ape::Vec3 TargetOffset(const KRef* ref)
 }
 } // namespace fire_projectile
 
-// TODO(0x00398040 RFireProjectile::Execute)
-bool RFireProjectileExecute(KRef*, KnowledgeData*) { return false; }
+namespace {
+// Definition class bit of projectiles (physical entities).
+constexpr uint32_t kDefClass_Projectile = 0x2000;
+// Events the owner gets about its shot. NOTE: names unknown.
+constexpr uint32_t kEvent_ProjectileFired = 0xC6006C85u;
+constexpr uint32_t kEvent_ProjectileFailed = 0xF9986B66u;
+constexpr float kFireEpsilon = 1e-5f;
+
+ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+ape::Vec3 Normalized(const ape::Vec3& v)
+{
+    const float inv = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+// v by the rotation part of m.
+ape::Vec3 Rotate(const ape::Matrix34& m, const ape::Vec3& v)
+{
+    return {m.xAxis.x * v.x + m.yAxis.x * v.y + m.zAxis.x * v.z, m.xAxis.y * v.x + m.yAxis.y * v.y + m.zAxis.y * v.z,
+            m.xAxis.z * v.x + m.yAxis.z * v.y + m.zAxis.z * v.z, 0.0f};
+}
+
+// The frame the shot leaves from: the attach locator or bone of the owner
+// (moved by the offset fields and re-orthogonalised around its z axis),
+// else the owner's own transform.
+ape::Matrix34 MuzzleFrame(const KRef* ref, Entity* owner, uint32_t attach)
+{
+    if (attach == 0)
+        return owner->transform;
+
+    ape::Vec3 offset = {fire_projectile::XOffset(ref), fire_projectile::YOffset(ref), fire_projectile::ZOffset(ref), 0.0f};
+    ape::Matrix34 frame;
+    ape::world::ApeDef* def = owner->object ? owner->object->GetDef() : nullptr;
+    ape::world::ApeLocator* locator = def && def->m_locators ? def->m_locators->Find(attach) : nullptr;
+    if (locator) {
+        frame = owner->BoneTransform(locator->bone, true, true);
+        ape::Vec3 local;
+        ape::Matrix34TransformPoint(local, offset, locator->transform);
+        offset = local;
+    } else {
+        frame = owner->BoneTransformByName(attach, true, true);
+    }
+    const ape::Vec3 shift = Rotate(frame, offset);
+    frame.translation = {frame.translation.x + shift.x, frame.translation.y + shift.y,
+                         frame.translation.z + shift.z, frame.translation.pad};
+    frame.xAxis = Cross(frame.yAxis, frame.zAxis);
+    frame.yAxis = Cross(frame.zAxis, frame.xAxis);
+    ape::Matrix34NormalizeAxes(frame);
+    return frame;
+}
+} // namespace
+
+// Fires a projectile of the definition named by field 1 from the owner (a
+// character): from its attach bone (field 0, offset by fields 2-4) or its
+// origin. A direction (fields 12-14, in the muzzle frame) shoots that way.
+// Without one, a projectile with gravity is launched at the AI target
+// (aligned with the muzzle's y axis, flipped by field 7): on an arc of the
+// angle in field 9, else straight on the high or low arc (field 5); target
+// offset in fields 15-17, lead with field 8. A projectile without gravity
+// flies along the muzzle's z axis (field 6, or no AI) or at the AI target's
+// position (moved by the target offset in a frame facing it). The owner
+// hears whether the shot was fired; a fired shot homes on a player target
+// and the AI is told.
+// @func 0x00398040 RFireProjectile::Execute
+bool RFireProjectileExecute(KRef* ref, KnowledgeData* list)
+{
+    const KRuntime* runtime = RuntimeOf(ref, list);
+    Entity* owner = IsCharacter(list->owner) ? list->owner : nullptr;
+    auto* def = static_cast<entity::PhysicalEntityDef*>(entity::FindEntityDef(runtime->payload.fire.projectile));
+    if (!def || !(def->classBits & kDefClass_Projectile)) {
+        // The console's report is compiled out.
+        ape::TempFormat("RFireProjectile: Fail to find the projectile def (%s) to fire",
+                        fire_projectile::ProjDefName(ref));
+        return false;
+    }
+    if (!owner)
+        return false;
+    auto* ai = static_cast<levels::ai::AIController*>(owner->listener);
+
+    uint32_t group = 0;
+    if (EntityComponent* body = owner->GetComponent00())
+        group = components::PhysicsComponentFilterInfo(body) >> 16;
+
+    const ape::Matrix34 muzzle = MuzzleFrame(ref, owner, runtime->payload.fire.bone);
+    const float speed = def->field_DC;
+    ape::Vec3 direction = {fire_projectile::DirX(ref), fire_projectile::DirY(ref), fire_projectile::DirZ(ref), 0.0f};
+    const bool hasDirection = std::fabs(direction.x) >= kFireEpsilon || std::fabs(direction.y) >= kFireEpsilon ||
+                              std::fabs(direction.z) >= kFireEpsilon;
+
+    Entity* projectile = nullptr;
+    if (hasDirection) {
+        direction = Rotate(muzzle, direction);
+        if (direction.x * direction.x + direction.y * direction.y + direction.z * direction.z >= kFireEpsilon)
+            direction = Normalized(direction);
+        projectile = entity::SpawnProjectile(speed, def, owner, muzzle, direction, group, nullptr, nullptr, true);
+    } else if (def->gravityScale != 0.0f) {
+        Entity* target = ai ? ai->target : nullptr;
+        if (ai && target && (target->typeBits[0] & 1u)) {
+            entity::ProjectileLaunch launch;
+            launch.def = def;
+            launch.owner = owner;
+            launch.muzzle = ape::world::kWorldIdentity;
+            const float flip = fire_projectile::InvertBoneOrient(ref) ? -1.0f : 1.0f;
+            OrientAlong({muzzle.yAxis.x * flip, muzzle.yAxis.y * flip, muzzle.yAxis.z * flip, 0.0f}, launch.muzzle);
+            launch.muzzle.translation = muzzle.translation;
+            launch.target = target;
+            launch.targetOffset = fire_projectile::TargetOffset(ref);
+            launch.group = group;
+            launch.leadTarget = fire_projectile::PredictTargetPos(ref);
+            const float angle = runtime->payload.fire.angle;
+            if (angle <= 0.0f) {
+                launch.angleOrSpeed = speed;
+                projectile = LaunchDirectProjectile(launch, fire_projectile::UseHighArc(ref));
+            } else {
+                launch.angleOrSpeed = angle;
+                launch.maxRange = def->field_C4 * speed;
+                projectile = entity::LaunchAimedProjectile(launch);
+            }
+        }
+    } else if (fire_projectile::UseBoneOrient(ref) || !ai) {
+        projectile = entity::SpawnProjectile(speed, def, owner, muzzle, muzzle.zAxis, group, nullptr, nullptr, true);
+    } else {
+        const ape::Vec3& from = muzzle.translation;
+        ape::Vec3 aim = ai->GetTargetPosition();
+        const ape::Vec3 offset = fire_projectile::TargetOffset(ref);
+        if (offset.x != 0.0f || offset.y != 0.0f || offset.z != 0.0f) {
+            // The offset is given in a frame facing the target from the muzzle.
+            ape::Matrix34 facing;
+            facing.zAxis = Normalized({aim.x - from.x, aim.y - from.y, aim.z - from.z, 0.0f});
+            facing.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};
+            facing.xAxis = Cross(facing.yAxis, facing.zAxis);
+            const ape::Vec3 shift = Rotate(facing, offset);
+            aim = {aim.x + shift.x, aim.y + shift.y, aim.z + shift.z, 0.0f};
+        }
+        direction = Normalized({aim.x - from.x, aim.y - from.y, aim.z - from.z, 0.0f});
+        projectile = entity::SpawnProjectile(speed, def, owner, muzzle, direction, group, nullptr, nullptr, true);
+    }
+
+    if (!projectile) {
+        SendGameEvent(owner, owner, kEvent_ProjectileFailed, 0, true);
+        return false;
+    }
+    SendGameEvent(owner, owner, kEvent_ProjectileFired, 0, true);
+    if (ai) {
+        Entity* target = ai->target;
+        static_cast<entity::PhysicalEntity*>(projectile)->SetTarget(target && (target->typeBits[0] & 1u) ? target : nullptr);
+        ai->Slot50();   // NOTE: tells the AI it fired
+    }
+    return false;
+}
 
 // @func 0x00398D54 RFireWeapon::Link
 void RFireWeaponLink(KRef*, KnowledgeData*) {}

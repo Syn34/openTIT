@@ -17,6 +17,7 @@
 #include <cstdint>
 
 namespace ape { class ApeAnimScriptInstance; }
+namespace sly { class WindSystem; }
 namespace ape { namespace xml { class XmlElement; } }
 
 namespace sly {
@@ -26,14 +27,26 @@ class DragonBoss;
 struct DragonPhase;
 struct DragonThread;
 
-// One animated body part of the dragon (0x48 bytes; constructor 0x00767C20
-// outside this range).
+// One animated body part of the dragon (0x48 bytes): the three heads, the
+// root and the laser.
 struct DragonBodyPart {
-    uint32_t field_24 = 0;                          // +0x24 NOTE: bone/part id handed to effects
-    uint32_t field_28 = 0;                          // +0x28
+    // 0x00767C20: copies the name (and keeps its hash), the animation layer,
+    // bone, part id and neck bone; the part starts available and alive.
+    DragonBodyPart(const char* partName, uint32_t layer, int32_t bone, uint32_t partId, uint32_t neckBoneName);
+
+    char name[0x20] = {};                           // +0x00 "HeadA", "Root", ...
+    // +0x20 HashNameNoCase(name); 0x0416F661 ("HeadA") / 0x0416F663
+    // ("HeadC") pick the second and third group of six bound objects.
+    uint32_t nameHash = 0;
+    uint32_t field_24 = 0;                          // +0x24 part id handed to effects (the head's name hash, 0 for root/laser)
+    uint32_t field_28 = 0;                          // +0x28 animation layer of a head (0x5DF8CDD3 + i)
+    uint32_t neckBone = 0;                          // +0x2C name hash of the neck bone ("NeckA_1", ...)
+    int32_t field_30 = -1;                          // +0x30 bone the part's fireballs leave from
     ape::ApeAnimScriptInstance* script = nullptr;   // +0x34
     DragonBoss* dragon = nullptr;                   // +0x38
-    bool available = false;                         // +0x44 not used by a thread right now
+    uint32_t field_3C = 0;                          // +0x3C copied by the flame action (its field_28)
+    int32_t field_40 = 0;                           // +0x40 reset to 1 with field_3C when the part recovers
+    bool available = true;                          // +0x44 not used by a thread right now
     bool alive = true;                              // +0x45
     bool busy = false;                              // +0x46
     bool field_47 = false;                          // +0x47
@@ -46,11 +59,17 @@ struct DragonBodyPart {
 };
 
 // The dragon entity (vtable 0x00B1D7C0, 0x470 bytes; an actor entity). Its
-// constructor, definition and update are not ported; the members the
-// sequencer uses are modelled.
+// update is not ported; the members the sequencer uses are modelled.
 class DragonBoss : public entity::ActorEntity {
 public:
     static constexpr int kHeadCount = 3;
+
+    // 0x002F6578: builds the body parts and their scripts, finds the head
+    // entities and models, the breath / wind instances, the flame triggers,
+    // spawners, finisher points and platforms of the level, spawns a hidden
+    // target guide per head, makes the (disabled) wind field and starts the
+    // idle clip.
+    explicit DragonBoss(const objects::ActorInstanceDesc& desc);
 
     // Deletes the body parts' scripts; the arrays release themselves.
     ~DragonBoss() override;
@@ -68,6 +87,7 @@ public:
     void Interface17CSlot5(const void* event) override;
 
     int32_t mode = 0;                         // +0x1B0 (1: the head models get states too)
+    float field_1B8 = 0.0f;                   // +0x1B8 2 in mode 1
     DragonPhase* currentPhase = nullptr;      // +0x1BC
     entity::EntityDef* projectileDef = nullptr;     // +0x1CC "ProjectilePhase%i_NumHeads%i"
     entity::EntityDef* projectileDefAlt = nullptr;  // +0x1D0 definition 0x1AA5830E
@@ -75,11 +95,21 @@ public:
     DragonBodyPart* randomPartB = nullptr;    // +0x1C8 part picked for random threads 0x0416F652
     ape::Vec3 homingSource{};                 // +0x1E0 NOTE: where the homing fireballs wait (name from use)
     bool field_1F0 = false;                   // +0x1F0 NOTE: while set the held fireballs are destroyed
-    void* field_200 = nullptr;                // +0x200 NOTE: while set no phase runs
+    float field_1F4 = 0.0f;                   // +0x1F4 1 when mode 2 starts without the mode 1 intro
+    bool field_1F8 = false;                   // +0x1F8 set with field_1F4
+    int32_t field_200 = 0;                    // +0x200 NOTE: while set no phase runs (3 when a mode starts)
+    int32_t field_210 = 0;                    // +0x210 6 in mode 1, 8 in mode 2
+    void* field_214 = nullptr;                // +0x214
+    // +0x218 cleared once the contextual help line (0xCC1574B5) has played
+    // for an interrupted flame. NOTE: the constructor clears it as well, so
+    // the line only plays once something else sets it.
+    bool field_218 = false;
+    bool field_219 = false;                   // +0x219
     DragonBodyPart root;                      // +0x21C
     DragonBodyPart laser;                     // +0x264
     DragonBodyPart headParts[kHeadCount];     // +0x2AC
     DragonBodyPart* heads[kHeadCount] = {};   // +0x384
+    void* field_390 = nullptr;                // +0x390
     // Per head: two attached models that receive the head's states
     // (+0x394 + i*8, +0x398 + i*8; the first only in mode 1).
     void* headModelA[kHeadCount] = {};
@@ -87,20 +117,38 @@ public:
     // Per head (+0x3B8): an entity shown while the head is targetable.
     // NOTE: its class is not identified (transform at +0x160, flag +0x1BC).
     entity::Entity* headTargets[kHeadCount] = {};
-    // Arrays released with the dragon (+0x3C4 .. +0x44C). NOTE: element
-    // types partly unknown: +0x3C4/+0x3D8 world objects, +0x3EC bodies,
-    // +0x41C spawners.
-    ape::ApeTArray<void*> objectsA;           // +0x3C4
-    ape::ApeTArray<void*> objectsB;           // +0x3D8
-    ape::ApeTArray<void*> bodies;             // +0x3EC
-    ape::ApeTArray<void*> field_408;          // +0x408
-    ape::ApeTArray<void*> spawners;           // +0x41C
-    ape::ApeTArray<void*> field_430;          // +0x430
-    ape::ApeTArray<void*> field_44C;          // +0x44C
-    // +0x400 object owned by the dragon, deleted on release. NOTE: type unknown.
-    class DragonOwnedObject* ownedObject = nullptr;
+    // Per head (+0x3AC): the head's actor entity (0x37C9BF3C + i). Its
+    // projectile filter reports hits (NotifyHeadEvent); actor flag bit 30
+    // is set while the head's flame runs.
+    entity::ActorEntity* headEntities[kHeadCount] = {};
+    // Arrays released with the dragon (+0x3C4 .. +0x44C).
+    ape::ApeTArray<void*> objectsA{6};        // +0x3C4 wind instances "INST_DragonWind1..6"
+    ape::ApeTArray<void*> objectsB{18};       // +0x3D8 breath instances "INST_DragonBreath1..18"
+    ape::ApeTArray<void*> bodies{18};         // +0x3EC flame trigger entities "TriggerFlame01_01..18"
+    ape::ApeTArray<void*> field_408{16};      // +0x408 spawners 0x5E747DE4..0x5E747DEC
+    ape::ApeTArray<void*> spawners{9};        // +0x41C NOTE: not filled by the constructor
+    ape::ApeTArray<void*> field_430{3};       // +0x430 finisher points "spawn_finisher_interact_01..03"
+    ape::ApeTArray<void*> field_44C{64};      // +0x44C platform entities "INST_ENPlatformAA1".."AD10"
+    // +0x400 the dragon's wind field (made disabled), deleted on release.
+    WindSystem* wind = nullptr;
+    void* field_404 = nullptr;                // +0x404
+    bool field_444 = false;                   // +0x444
+    void* field_448 = nullptr;                // +0x448
+    uint64_t field_460 = 0;                   // +0x460
 
     int HeadIndex(const DragonBodyPart* part) const;
+    // 0x00301868: starts the first mode of the fight: the encounter and the
+    // heads (Phase1.HeadHP) are reset, the HUD meter shows "Dragon", the
+    // intro help plays once, the spawners empty, the mode 1 clip loops and
+    // the health is set from the living heads (plus three).
+    void StartMode1();
+    // 0x00301428: the same for the second mode (Phase2.HeadHP, its own clip
+    // once, the head models released or the mode 2 start flags set).
+    void StartMode2();
+    // 0x003011E0: the living enemies of the dragon's spawners go: those
+    // without an AI take their full health as damage, the others (unless
+    // their AI is in state 13) run the death script 0x61D2ACD0.
+    void KillSpawnedEnemies();
     // Plays `clip` on the dragon (layer 0) and on each living head that is
     // not used by a thread (on the head's layer, field_28) (0x002F63E0).
     void PlayClip(float blend, uint32_t clip, bool loop);
@@ -114,11 +162,17 @@ public:
     // and number of living heads (and its projectile definitions); then
     // runs the phase.
     void UpdatePhase(float dt);
-    // Tells the listeners of group 0xA07A77E3 that one of the three head
-    // entities (by name) sent message 0x8024237B, with the head's index
-    // (0x0FFFFFFF for other entities). False without an entity.
-    // NOTE: no direct caller; probably handed out as a callback.
-    static bool NotifyHeadEvent(entity::Entity* head);
+    // 0x002FBF00: fires a fireball of `kind` (0x952A45AC A, 0x952A45AD B: a
+    // pair to either side, 0x952A45AE C: led ahead of the running player,
+    // 0x0969AF51 homing) of definition `def` from `frame`, aimed past
+    // homingSource; only a homing fireball is handed back (aimed at the
+    // player). Nothing without a player body.
+    entity::Entity* SpawnFireball(const ape::Matrix34& frame, uint32_t kind, entity::EntityDef* def);
+    // Projectile filter of the head entities (their +0x1A0): tells the
+    // listeners of group 0xA07A77E3 that one of the three heads (by name)
+    // was hit (message 0x8024237B with the head's index, 0x0FFFFFFF for
+    // other entities); the hit always goes through. False without an entity.
+    static bool NotifyHeadEvent(entity::ActorEntity* head, entity::EntityHitRecord& hit);
 };
 
 // A projectile of `def` that `owner` holds at the position of `frame`
@@ -209,7 +263,7 @@ public:
     // reference each).
     ape::ApeTArray<void*> projectiles;
     ape::Vec3 holdDirection{};              // +0x30 unit vector from the part towards homingSource
-    void* field_40 = nullptr;               // +0x40
+    int32_t splitCount = 0;                 // +0x40 counts the missed fireballs' splits (0..2)
 };
 
 // World transform of skeleton bone `bone` of `entity` (its model matrix
@@ -422,13 +476,6 @@ struct DragonPhase {
     void Reset(bool rearm);
 };
 
-// Object owned by the dragon (+0x400). NOTE: only its virtual destructor
-// is known.
-class DragonOwnedObject {
-public:
-    virtual ~DragonOwnedObject() = default;
-};
-
 // The dragon definition (vtable 0x00B1D5C8); only the phases are modelled.
 // The dragon boss definition (vtable 0x00B1D5C8, 0x150 bytes; element
 // 0xF8ADA400): the actor definition plus the fight's phases (<Phase>
@@ -438,7 +485,8 @@ public:
     explicit DragonBossDef(const entity::ActorDefDesc& desc) : ActorDef(desc) {}
     // Frees the phases.
     ~DragonBossDef() override;
-    // TODO(0x002F7BC4 DragonBossDef::Spawn): needs the boss constructor 0x002F6578.
+    // Slot 7 (0x002F7BC4): a dragon for the placement (type bit 19).
+    entity::Entity* Spawn(entity::EntityPlacement* placement) override;
 
     ape::ApeTArray<DragonPhase*> phases{0x20};   // +0x130
 };
@@ -448,13 +496,19 @@ entity::EntityDef* CreateDragonBossDef(ape::xml::XmlElement* root, ape::xml::Xml
                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 // Hooks into the (unported) dragon entity / projectile code.
-// Head target entity: active flag (+0x1BC bit 31) and, when `placement` is
-// given, its local transform (+0x160).
+// Head target guide (a ScriptedObjectB193C8): shown flag (+0x1BC bit 7) and,
+// when `placement` is given, its anchor (+0x160).
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement);
 // A body of the dragon (+0x3EC array) is switched off (its slot 76).
 void DragonBodyDisable(void* body);
+// Head entity (an actor): actor flag bit 30 (no interactions). Set while
+// the head's flame runs, cleared for the flame itself.
+void DragonHeadSetFlag30(entity::ActorEntity* head, bool on);
 // Head model virtual slot 32 (+0x80): plays a state.
 void DragonModelSetState(void* model, uint32_t state);
+// Sets a script variable of type 15 (its +0x14 field) to one of the
+// dragon's bodies. NOTE: the variable type is not modelled.
+void DragonSetScriptBodyVar(ape::ApeAnimScriptInstance* script, uint32_t var, void* body);
 // Sets an object variable of a script instance (reference counted).
 void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object);
 

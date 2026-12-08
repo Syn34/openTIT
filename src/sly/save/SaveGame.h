@@ -41,6 +41,9 @@ int32_t DeleteGame();
 int32_t ContinueGame(void* out);
 // Free space the first save needs, in KiB: -2 = not queried yet, -1 = querying.
 int32_t RequiredSpace();
+// Whether the pause menu offers "Continue" (dimmed otherwise). NOTE:
+// always false in the shipped game (0x000AF274).
+bool ContinueSaveAvailable();
 int32_t SaveSettings(const void* data);
 int32_t LoadSettings(void* out);
 

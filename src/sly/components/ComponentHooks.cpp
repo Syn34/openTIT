@@ -8,6 +8,7 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/entity/GameCamera.h"
 
@@ -62,18 +63,20 @@ void DequeueWorldCallback(int list, void*, void* context, entity::Entity* owner)
         g_game->RemoveCallback(list, context, owner);
 }
 
-// TODO(0x00367900 / 0x00362BEC / 0x00257910 / 0x0046B7A4): HUD element
-// instancing and the marker material override need the HUD and GUI ports.
-void* HudCloneObject(uint32_t, uint32_t) { return nullptr; }
-uint32_t HudObjectAnimState(void*) { return 0; }
-void HudObjectHideNow(void*) {}
-void HudObjectShow(void*, bool, bool, bool) {}
-void HudObjectSetActive(void*, bool) {}
-void MarkerSetColorOverride(void* hudObject, MarkerColorOverride& record, bool enable)
+// HUD elements of the markers (0x00367900, 0x00362BEC, 0x0036325C, slot SetActive).
+void* HudCloneObject(uint32_t source, uint32_t name) { return hud::CloneElementByName(source, name); }
+uint32_t HudObjectAnimState(void* object) { return static_cast<hud::HudObject*>(object)->animState >> 1; }
+void HudObjectHideNow(void* object) { static_cast<hud::HudObject*>(object)->HideNow(); }
+void HudObjectShow(void* object, bool a, bool intro, bool b) { static_cast<hud::HudObject*>(object)->Show(a, intro, b); }
+void HudObjectSetActive(void* object, bool active) { static_cast<hud::HudObject*>(object)->SetActive(active); }
+void GameWorldForgetColorOverride(MarkerColorOverride& record)
 {
-    record.hudObject = enable ? hudObject : nullptr;
+    if (g_game)
+        g_game->RemoveCallback(6, &record, nullptr);
 }
-void GameWorldForgetColorOverride(MarkerColorOverride&) {}
+// TODO(0x002BB768 QueueMaterialOverrideDraw): needs the world draw request
+// (0x005A1584, ape/world).
+void QueueMaterialOverrideDraw(ape::world::ApeObj*, agl::AglMaterial*) {}
 void MaterialRelease(void*) {}
 
 // TODO(slot 24 / gadget +0xF4)
@@ -191,6 +194,9 @@ const PhysicsComponent* AsPhysics(const entity::EntityComponent* component)
     return static_cast<const PhysicsComponent*>(component);
 }
 } // namespace
+// The rigid body of the character body (+0x20); the port's component holds
+// the body itself.
+// @func 0x00252940 PhysicsComponent::GetRigidBody
 void* PhysicsComponentBody(entity::EntityComponent* physics)
 {
     return physics ? AsPhysics(physics)->body : nullptr;

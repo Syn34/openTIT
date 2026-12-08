@@ -10,14 +10,29 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeSkeleton.h"
 #include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/Projectiles.h"
+#include "sly/entity/EntityHooks.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/tuning/MegaKnightDragonTuning.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/game/GameMessages.h"
+#include "sly/game/GameScripts.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
+#include "sly/game/Wind.h"
+#include "sly/entity/MiscEntities.h"
+#include "sly/levels/GameServices.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/levels/LevelServices.h"
+#include "sly/levels/script/ScriptVars.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "ape/world/ApeInstances.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -141,6 +156,376 @@ int DragonBoss::HeadIndex(const DragonBodyPart* part) const
         if (heads[i] == part)
             return i;
     return -1;
+}
+
+// ===========================================================================
+// Construction
+
+// @func 0x00767C20 DragonBodyPart::DragonBodyPart
+DragonBodyPart::DragonBodyPart(const char* partName, uint32_t layer, int32_t bone, uint32_t partId,
+                               uint32_t neckBoneName)
+    : field_24(partId), field_28(layer), neckBone(neckBoneName), field_30(bone)
+{
+    ape::StrCopy(name, partName);
+    nameHash = ape::HashNameNoCase(name);
+}
+
+namespace {
+// The head entities in the level (also the names NotifyHeadEvent knows).
+constexpr uint32_t kHeadEntityNames[DragonBoss::kHeadCount] = {0x37C9BF3Cu, 0x37C9BF3Du, 0x37C9BF3Eu};
+// Per head: the two models that mirror its states.
+constexpr uint32_t kHeadModelNames[DragonBoss::kHeadCount][2] = {
+    {0x897983F0u, 0x897983F6u}, {0x897987B1u, 0x897987B7u}, {0x89798B72u, 0x89798B78u}};
+
+constexpr uint32_t kScript_Root = 0x7C9E2F53u;
+constexpr uint32_t kScript_Head = 0x7576A015u;
+constexpr uint32_t kScript_Laser = 0x96C0E3B0u;
+constexpr uint32_t kVar_Dragon = 0x0027469Eu;      // object: the dragon's world object
+constexpr uint32_t kVar_Layer = 0x044DDD31u;       // int: the part's animation layer
+constexpr uint32_t kVar_PartId = 0x00255BF3u;      // int: the part id
+constexpr uint32_t kVar_NeckBone = 0x5F4494D2u;    // int: the neck bone name
+constexpr uint32_t kVar_HeadObject = 0x929EB5C3u;  // object: the head entity's world object
+constexpr uint32_t kVar_PartSpeed = 0xE9BEF0B6u;   // float
+constexpr uint32_t kVar_HeadMaterial = 0xE6048E1Fu;
+constexpr uint32_t kHeadMaterial0 = 0xEB54E7AAu;   // + head index
+constexpr uint32_t kVar_WindObject0 = 0xC4CFC3B8u; // + index, root script: the wind instances
+constexpr uint32_t kState_Start = 0x04B6FB5Bu;
+constexpr uint32_t kSpawnerFirst = 0x5E747DE4u, kSpawnerLast = 0x5E747DECu;
+constexpr uint32_t kHeadTargetDef = 0x8E908AB0u;
+constexpr uint32_t kHiddenTimeScale = 0x8B3BD7A1u;  // value handed to SetTimeScale, as for the radar guides
+constexpr uint32_t kIdleClip = 0x7990C48Au;
+constexpr uint32_t kDragonListenGroup = 0xA07A77E3u;
+constexpr uint32_t kWindName = 0x1D4EA02Cu;
+
+// Typed lookup the constructor repeats for each name: the descendant only
+// when it is an actor (type bit 2).
+entity::Entity* FindActorDescendant(entity::Entity* root, uint32_t name)
+{
+    entity::Entity* found = root->FindDescendant(name);
+    return found && found->HasTypeBit(2) ? found : nullptr;
+}
+
+entity::Entity* FindEntityWithTypeBit(uint32_t name, uint32_t typeBit)
+{
+    entity::Entity* found = entity::FindEntity(name);
+    return found && found->HasTypeBit(typeBit) ? found : nullptr;
+}
+
+// A part script instance: kept after it finishes, bound to the dragon's
+// object, with the part's layer and id and a speed of 1.
+ape::ApeAnimScriptInstance* MakePartScript(uint32_t scriptName, ape::world::ApeObj* dragonObject,
+                                           const DragonBodyPart& part)
+{
+    ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(scriptName, 0, true);
+    if (!script)
+        return nullptr;
+    auto* instance = new ape::ApeAnimScriptInstance(script);
+    instance->SetRemoveWhenFinished(false);
+    levels::SetScriptObjectVar(instance, kVar_Dragon, dragonObject);
+    SetIntVar(instance, kVar_Layer, int32_t(part.field_28));
+    SetIntVar(instance, kVar_PartId, int32_t(part.field_24));
+    return instance;
+}
+
+// Hides an instance found by name and keeps it in `list`; `first`..`last`
+// numbers the format.
+void CollectHiddenInstances(ape::ApeTArray<void*>& list, const char* format, uint32_t first, uint32_t last)
+{
+    for (uint32_t i = first; i <= last; ++i) {
+        ape::world::ApeGeomInstance* instance =
+            ape::world::FindAnyGeomInstance(ape::HashNameNoCase(ape::TempFormat(format, i)));
+        if (!instance)
+            continue;
+        list.PushBack(instance);
+        instance->SetVisible(false, true);
+    }
+}
+
+void CollectEntities(ape::ApeTArray<void*>& list, const char* format, uint32_t first, uint32_t last,
+                     uint32_t typeBit)
+{
+    for (uint32_t i = first; i <= last; ++i)
+        if (entity::Entity* found = FindEntityWithTypeBit(ape::HashNameNoCase(ape::TempFormat(format, i)), typeBit))
+            list.PushBack(found);
+}
+} // namespace
+
+// @func 0x002F6578 DragonBoss::DragonBoss
+DragonBoss::DragonBoss(const objects::ActorInstanceDesc& desc)
+    : ActorEntity(desc),
+      root("Root", 0, 0, 0, 0),
+      laser("Laser", 0, 0, 0, 0),
+      headParts{{"HeadA", 0x5DF8CDD3u, FindBone(0x5F3E2FBDu), 0x0416F661u, ape::HashNameNoCase("NeckA_1")},
+                {"HeadB", 0x5DF8CDD4u, FindBone(0x5F3EA41Cu), 0x0416F662u, ape::HashNameNoCase("NeckB_1")},
+                {"HeadC", 0x5DF8CDD5u, FindBone(0x5F3F187Bu), 0x0416F663u, ape::HashNameNoCase("NeckC_1")}}
+{
+    maxHealth = 100.0f;
+    for (int i = 0; i < kHeadCount; ++i) {
+        heads[i] = &headParts[i];
+        heads[i]->dragon = this;
+    }
+
+    for (int i = 0; i < kHeadCount; ++i) {
+        headModelA[i] = FindActorDescendant(this, kHeadModelNames[i][0]);
+        headModelB[i] = FindActorDescendant(this, kHeadModelNames[i][1]);
+    }
+    // The head entities report projectile hits and refuse interactions.
+    for (int i = 0; i < kHeadCount; ++i) {
+        auto* head = static_cast<entity::ActorEntity*>(FindActorDescendant(this, kHeadEntityNames[i]));
+        headEntities[i] = head;
+        if (!head)
+            continue;
+        head->projectileFilter = &DragonBoss::NotifyHeadEvent;
+        head->SetRenderId(GetRenderId());
+        head->actorFlags |= 0x40000000u;
+    }
+
+    // Part scripts: the root, each head (with its entity, neck bone and
+    // material) and the laser, all started in their first state.
+    if (ape::ApeAnimScriptInstance* script = MakePartScript(kScript_Root, object, root)) {
+        SetFloatVar(script, kVar_PartSpeed, 1.0f);
+        script->SetStateAndUpdate(kState_Start);
+        root.script = script;
+    }
+    for (int i = 0; i < kHeadCount; ++i) {
+        ape::ApeAnimScriptInstance* script = MakePartScript(kScript_Head, object, *heads[i]);
+        if (!script)
+            continue;
+        if (headEntities[i])
+            levels::SetScriptObjectVar(script, kVar_HeadObject, headEntities[i]->object);
+        SetIntVar(script, kVar_NeckBone, int32_t(heads[i]->neckBone));
+        SetFloatVar(script, kVar_PartSpeed, 1.0f);
+        if (void* material = levels::FindLiveMaterial(kHeadMaterial0 + uint32_t(i))) {
+            if (ape::ApeAnimScriptVar* var = script->FindVar(kVar_HeadMaterial))
+                if (var->GetType() == ape::AnimScriptVarType::Material)
+                    static_cast<ape::ApeAnimScriptMaterialVar*>(var)->SetMaterial(material);
+        }
+        script->SetStateAndUpdate(kState_Start);
+        heads[i]->script = script;
+    }
+    if (ape::ApeAnimScriptInstance* script = MakePartScript(kScript_Laser, object, laser)) {
+        SetFloatVar(script, kVar_PartSpeed, 1.0f);
+        script->SetStateAndUpdate(kState_Start);
+        laser.script = script;
+    }
+
+    // The breath wind, made switched off. NOTE: the console takes the frame
+    // from its identity matrix with the z axis replaced by the global axis
+    // vector 0x01164B70 (taken here to be +z, i.e. identity).
+    ape::Matrix34 windFrame;
+    ape::Matrix34FromTranslation(windFrame, {0.0f, 0.0f, 0.0f, 0.0f});
+    const objects::WindFieldParams windParams(kWindName, 0, windFrame, g_dragonBossWindStr.Get(),
+                                              g_dragonBossRampUp.Get(), g_dragonBossRampDown.Get(), 0.0f,
+                                              g_dragonBossAirDampeningTime.Get(),
+                                              g_dragonBossAirDampeningPercent.Get(), true);
+    wind = objects::WindFieldCreate(windParams);
+    if (wind)
+        wind->SetEnabled(false);
+
+    // Level pieces the fight drives.
+    CollectHiddenInstances(objectsB, "INST_DragonBreath%i", 1, 18);
+    for (uint32_t i = 1; i <= 18; ++i) {
+        const char* format = i <= 9 ? "TriggerFlame0%i_01" : "TriggerFlame%i_01";
+        if (entity::Entity* trigger = FindEntityWithTypeBit(ape::HashNameNoCase(ape::TempFormat(format, i)), 27))
+            bodies.PushBack(trigger);
+    }
+    CollectHiddenInstances(objectsA, "INST_DragonWind%i", 1, 6);
+    for (uint32_t i = 0; i < objectsA.Count(); ++i)
+        levels::SetScriptObjectVar(root.script, kVar_WindObject0 + i, static_cast<ape::world::ApeObj*>(objectsA[i]));
+    for (uint32_t name = kSpawnerFirst; name <= kSpawnerLast; ++name)
+        if (Spawner* spawner = g_spawnManager ? g_spawnManager->FindSpawner(name) : nullptr)
+            field_408.PushBack(spawner);
+    for (uint32_t i = 1; i <= 3; ++i)
+        if (ape::world::ApeObj* point =
+                levels::FindPointObject(ape::HashNameNoCase(ape::TempFormat("spawn_finisher_interact_0%i", i))))
+            field_430.PushBack(point);
+
+    // A hidden target guide per head, at its finisher point.
+    entity::EntityDef* targetDef = entity::FindEntityDef(kHeadTargetDef);
+    // NOTE: definition registry flag 0x80, as for the radar's guides.
+    if (targetDef && (targetDef->registryFlags & 0x80u) != 0) {
+        for (int i = 0; i < kHeadCount; ++i) {
+            ape::Matrix34 frame;
+            ape::Matrix34FromTranslation(frame, {0.0f, 0.0f, 0.0f, 0.0f});
+            if (auto* point = static_cast<ape::world::ApeObj*>(field_430.Count() > uint32_t(i) ? field_430[i] : nullptr))
+                frame.translation = {point->GetWorld().translation.x, point->GetWorld().translation.y,
+                                     point->GetWorld().translation.z, frame.translation.pad};
+            objects::PlacementB193A8 placement(targetDef->name, targetDef, frame, false, nullptr, false);
+            entity::Entity* target = targetDef->Spawn(&placement);
+            headTargets[i] = target;
+            if (!target)
+                continue;
+            target->SetVisible(false, true, true, true);
+            auto* guide = static_cast<entity::ScriptedObjectB193C8*>(target);
+            guide->SetAnchor(frame);
+            if (target->object)
+                target->object->SetVisible(false, true);
+            target->SetTimeScale(kHiddenTimeScale, true);
+            guide->guideFlags &= ~entity::ScriptedObjectB193C8::kGuide_Shown;
+        }
+    }
+
+    CollectEntities(field_44C, "INST_ENPlatformAA%i", 1, 4, 1);
+    CollectEntities(field_44C, "INST_ENPlatformAB%i", 1, 20, 1);
+    CollectEntities(field_44C, "INST_ENPlatformAC%i", 1, 18, 1);
+    CollectEntities(field_44C, "INST_ENPlatformAD%i", 1, 10, 1);
+
+    PlayClip(0.0f, kIdleClip, true);
+    RegisterListener(this, kDragonListenGroup, true);
+}
+
+namespace {
+constexpr uint32_t kMode1Clip = 0x1E9C9280u;
+constexpr uint32_t kMode2Clip = 0xA4F1083Fu;
+constexpr uint32_t kMode1Slot32Value = 0x29E5A3CCu;   // NOTE: value handed to virtual slot 32
+constexpr uint32_t kMode2Slot32Value = 0x2B9A7C6Bu;
+constexpr uint32_t kIntroHelpScript = 0x749321C8u;
+constexpr uint64_t kPlatformClassBit = 0x40000u;   // cleared on every platform when a mode starts
+constexpr int32_t kModeStartHold = 3;
+} // namespace
+
+// The parts both mode starts share: platforms, encounter, heads, the head
+// alive tunings, and the phase state cleared.
+static void ResetForMode(DragonBoss& dragon, int32_t headHP)
+{
+    for (void* platform : dragon.field_44C)
+        static_cast<entity::Entity*>(platform)->SetClassBits(kPlatformClassBit, false, false);
+    dragon.ResetEncounter();
+    for (DragonBodyPart* head : dragon.heads) {
+        head->field_3C = uint32_t(headHP);
+        head->field_40 = headHP;
+        head->alive = true;
+        head->available = true;
+        head->busy = false;
+    }
+    g_dragonBossHead1Alive.SetBool(true);
+    g_dragonBossHead2Alive.SetBool(true);
+    g_dragonBossHead3Alive.SetBool(true);
+}
+
+static void EmptySpawners(DragonBoss& dragon)
+{
+    for (void* entry : dragon.field_408) {
+        auto* spawner = static_cast<Spawner*>(entry);
+        spawner->DespawnAll(true);
+        spawner->Deactivate(false);
+    }
+}
+
+static void ClearPhaseState(DragonBoss& dragon)
+{
+    dragon.field_448 = nullptr;
+    dragon.mode = 0;
+    dragon.field_1B8 = 0.0f;
+    dragon.currentPhase = nullptr;
+    dragon.randomPartA = nullptr;
+    dragon.randomPartB = nullptr;
+    dragon.projectileDef = nullptr;
+    dragon.projectileDefAlt = nullptr;
+    dragon.homingSource = {0.0f, 0.0f, 0.0f, 0.0f};
+    dragon.field_1F0 = false;
+    dragon.field_1F4 = 0.0f;
+    dragon.field_1F8 = false;
+    dragon.field_200 = 0;
+}
+
+// Health from the living heads (plus `bonus`): a sixth of the maximum each.
+static void SetHealthFromHeads(DragonBoss& dragon, int bonus)
+{
+    int count = bonus;
+    for (DragonBodyPart* head : dragon.heads)
+        if (head->alive)
+            ++count;
+    dragon.health = std::min(float(count) * (1.0f / 6.0f) * 100.0f, dragon.maxHealth);
+    hud::SnapMeterA();
+}
+
+// @func 0x00301868 DragonBoss::StartMode1
+void DragonBoss::StartMode1()
+{
+    ResetForMode(*this, int32_t(g_dragonBossPhase1HeadHP));
+    hud::SetContextByString(this, "Dragon");
+    hud::UpdateMeterA();
+    SetTimeScale(kMode1Slot32Value, true);
+    if (g_dragonBossContextualHelpEnabled.Get() && !field_218) {
+        StartObjectScript(kIntroHelpScript, nullptr, 0, true);
+        field_218 = true;
+    }
+    EmptySpawners(*this);
+    PlayClip(g_dragonBossDefaultAnimBlend.Get(), kMode1Clip, true);
+    ClearPhaseState(*this);
+    field_219 = true;
+    field_1B8 = 2.0f;
+    field_200 = kModeStartHold;
+    mode = 1;
+    field_210 = 6;
+    SetHealthFromHeads(*this, 3);
+}
+
+// @func 0x00301428 DragonBoss::StartMode2
+void DragonBoss::StartMode2()
+{
+    ResetForMode(*this, int32_t(g_dragonBossPhase2HeadHP));
+    if (!field_219) {
+        hud::SetContextByString(this, "Dragon");
+        hud::UpdateMeterA();
+    }
+    SetTimeScale(kMode2Slot32Value, true);
+    EmptySpawners(*this);
+    PlayClip(g_dragonBossDefaultAnimBlend.Get(), kMode2Clip, false);
+    ClearPhaseState(*this);
+    mode = 2;
+    field_200 = kModeStartHold;
+    if (field_219) {
+        // Coming from mode 1: the first head models are let go.
+        for (void*& model : headModelA) {
+            if (model)
+                static_cast<entity::Entity*>(model)->SetTimeScale(1, true);
+            model = nullptr;
+        }
+    } else {
+        field_1F8 = true;
+        field_1F4 = 1.0f;
+    }
+    field_210 = 8;
+    SetHealthFromHeads(*this, mode == 1 ? 3 : 0);
+}
+
+// @func 0x003011E0 DragonBoss::KillSpawnedEnemies
+void DragonBoss::KillSpawnedEnemies()
+{
+    constexpr uint32_t kDeathScript = 0x61D2ACD0u;
+    constexpr int32_t kAIState_Dying = 13;   // NOTE: name from use
+    for (void* entry : field_408) {
+        for (WorldObject* object : static_cast<Spawner*>(entry)->spawned) {
+            auto* enemy = reinterpret_cast<entity::ScriptedEntity*>(object);
+            if (!enemy->IsAlive())
+                continue;
+            auto* ai = static_cast<levels::ai::AIController*>(enemy->listener);
+            if (!ai) {
+                // NOTE: the console passes an undefined source.
+                enemy->Damage(enemy->maxHealth, nullptr, 0);
+                continue;
+            }
+            if (ai->state == kAIState_Dying)
+                continue;
+            if (ape::ApeAnimScriptInstance* script = StartObjectScript(kDeathScript, entity::WorldObjectRef(enemy->object), 0, true)) {
+                levels::SetScriptObjectVar(script, kVar_Dragon, enemy->object);
+                script->Update(0.0f);
+            }
+        }
+    }
+}
+
+// @func 0x002F7BC4 DragonBossDef::Spawn
+entity::Entity* DragonBossDef::Spawn(entity::EntityPlacement* placement)
+{
+    objects::ActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x80000u;   // type bit 19
+    placement->FillInstanceDesc(desc);
+    auto* dragon = new DragonBoss(desc);
+    dragon->OnSpawn();
+    return dragon;
 }
 
 // ===========================================================================
@@ -277,8 +662,8 @@ bool DragonBoss::Release(bool kill)
         hud::SetContext(this, 0);
         hud::UpdateMeterA();
         UnregisterListener(this, true);
-        delete ownedObject;
-        ownedObject = nullptr;
+        delete wind;
+        wind = nullptr;
     }
     return ActorEntity::Release(kill);
 }
@@ -295,14 +680,14 @@ void DragonBoss::OnHitCategory3(entity::EntityHitRecord& hit) { (void)hit; }
 void DragonBoss::OnHitCategory4(entity::EntityHitRecord& hit) { (void)hit; }
 
 // @func 0x00302CF0 DragonBoss::NotifyHeadEvent
-bool DragonBoss::NotifyHeadEvent(entity::Entity* head)
+bool DragonBoss::NotifyHeadEvent(entity::ActorEntity* head, entity::EntityHitRecord& hit)
 {
+    (void)hit;
     if (!head)
         return false;
-    constexpr uint32_t kHeadNames[kHeadCount] = {0x37C9BF3Cu, 0x37C9BF3Du, 0x37C9BF3Eu};
     uint32_t index = 0x0FFFFFFFu;
     for (uint32_t i = 0; i < kHeadCount; ++i) {
-        if (head->nameHash == kHeadNames[i]) {
+        if (head->nameHash == kHeadEntityNames[i]) {
             index = i;
             break;
         }
@@ -400,16 +785,205 @@ DragonFlameAction::~DragonFlameAction()
     effect = nullptr;
 }
 
-// TODO(0x002F9CA0 DragonFlameAction::Start)
+// @func 0x002F9CA0 DragonFlameAction::Start
+// The head's target goes away and its flag 30 follows the attack: the
+// wind-up (kind 8) plays state 0x09544C16 (phase 1), the flame (9) marks
+// the part busy and plays 0x94EEF450 (phase 2), the end (10) frees the part
+// and plays 0x9F104FB6 when the flame had really burnt (field_47, which it
+// clears), else 0x5762718F (phase 8). The countdown restarts at field_1C.
 void DragonFlameAction::Start()
 {
+    constexpr uint32_t kStateWindUp = 0x09544C16u;
+    constexpr uint32_t kStateFlame = 0x94EEF450u;
+    constexpr uint32_t kStateEndBurnt = 0x9F104FB6u;
+    constexpr uint32_t kStateEnd = 0x5762718Fu;
+
     DragonAction::Start();
+    field_24 = field_1C;
+    auto setTargetFlag = [this](bool on) {
+        for (int i = 0; i < DragonBoss::kHeadCount; ++i)
+            if (dragon->heads[i] == part)
+                DragonHeadSetFlag30(dragon->headEntities[i], on);
+    };
+    switch (kind) {
+    case 8:   // wind-up
+        dragon->SetHeadTargetActive(false, part);
+        setTargetFlag(true);
+        part->SetState(kStateWindUp);
+        phase = 1;
+        break;
+    case 9:   // flame
+        dragon->SetHeadTargetActive(false, part);
+        setTargetFlag(false);
+        part->busy = true;
+        part->SetState(kStateFlame);
+        phase = 2;
+        break;
+    case 10:  // end
+        part->busy = false;
+        dragon->SetHeadTargetActive(false, part);
+        setTargetFlag(true);
+        if (part->field_47) {
+            part->SetState(kStateEndBurnt);
+            phase = 8;
+            part->field_47 = false;
+        } else {
+            part->SetState(kStateEnd);
+            phase = 8;
+        }
+        break;
+    default:
+        break;
+    }
+    field_28 = part->field_3C;
 }
 
-// TODO(0x002FA680 DragonFlameAction::Update)
+// @func 0x002FA680 DragonFlameAction::Update
+// Steps the part's script and the flame effect, then runs the attack:
+//   1 wind-up: once the clip ends, binds the part's group of six dragon
+//     objects and bodies to its script, done;
+//   2 flame: burns for field_24 seconds, restarting the effect whenever the
+//     part's field_3C changes; when field_3C drops to 0 the flame is
+//     interrupted (phase 6), when the time is up or the dragon stops the
+//     fireballs the part plays the end state (phase 3);
+//   3 end: done when the clip ends;
+//   4/5 a second flame clip, interrupted like phase 2 when the part dies;
+//   6 hurt: when the clip ends the part recovers and the countdown starts;
+//   7 recovery: after field_20 seconds the part is restored, done (8).
 void DragonFlameAction::Update(float dt)
 {
-    DragonAction::Update(dt);
+    constexpr uint32_t kStateHurt = 0x1D033C7Du;
+    constexpr uint32_t kStateRecover = 0x42FCDB09u;
+    constexpr uint32_t kStateFlameEnd = 0xE0E8884Cu;
+    constexpr uint32_t kStateFlameLoop = 0x1FAFDA65u;
+    constexpr uint32_t kStateEnd = 0x5762718Fu;
+    constexpr uint32_t kHelpLine = 0xCC1574B5u;
+    constexpr uint32_t kGroupA = 0x0416F661u;
+    constexpr uint32_t kGroupB = 0x0416F663u;
+    constexpr uint32_t kVar_Object0 = 0x575B1FCDu;
+    constexpr uint32_t kVar_Body0 = 0x7D33120Au;
+    constexpr uint32_t kGroupSize = 6;
+
+    if (part)
+        StepScript(part->script, dt * speed);
+    if (effect) {
+        effect->Update(dt);
+        if (effect->IsFinished(false)) {
+            delete effect;
+            effect = nullptr;
+        }
+    }
+
+    auto clipRunning = [this]() { return part->script && !part->script->IsFinished(false); };
+    auto setTargetFlag = [this](bool on) {
+        for (int i = 0; i < DragonBoss::kHeadCount; ++i)
+            if (dragon->heads[i] == part)
+                DragonHeadSetFlag30(dragon->headEntities[i], on);
+    };
+    // An interrupted head: it can be targeted again and plays its hurt
+    // state; the first time the contextual help line is started.
+    auto interrupt = [&]() {
+        dragon->SetHeadTargetActive(true, part);
+        part->SetState(kStateHurt);
+        if (dragon->HeadIndex(part) >= 0 && g_dragonBossContextualHelpEnabled.Get() && dragon->field_218) {
+            StartObjectScript(kHelpLine, nullptr, 0, true);
+            dragon->field_218 = false;
+        }
+        phase = 6;
+    };
+
+    switch (phase) {
+    case 1: { // wind-up
+        if (clipRunning())
+            return;
+        const uint32_t first = part->nameHash == kGroupA ? kGroupSize
+                             : part->nameHash == kGroupB ? 2 * kGroupSize : 0;
+        for (uint32_t k = 0; k < kGroupSize; ++k) {
+            const uint32_t i = first + k;
+            auto* object = static_cast<ape::world::ApeObj*>(i < dragon->objectsB.Count() ? dragon->objectsB[i] : nullptr);
+            DragonSetScriptObject(part->script, kVar_Object0 + k, object);
+            DragonSetScriptBodyVar(part->script, kVar_Body0 + k, i < dragon->bodies.Count() ? dragon->bodies[i] : nullptr);
+        }
+        phase = 8;
+        return;
+    }
+    case 2:   // flame
+        field_24 -= dt;
+        if (field_24 > 0.0f && !dragon->field_1F0) {
+            if (part->field_3C != field_28) {
+                field_28 = part->field_3C;
+                StartEffect();
+            }
+            if (part->field_3C != 0 || field_14)
+                return;
+            delete effect;
+            effect = nullptr;
+            field_14 = true;
+            part->busy = false;
+            setTargetFlag(true);
+            interrupt();
+            return;
+        }
+        field_24 = 0.0f;
+        delete effect;
+        effect = nullptr;
+        part->busy = false;
+        setTargetFlag(true);
+        part->SetState(kStateFlameEnd);
+        phase = 3;
+        return;
+    case 3:   // end
+        if (clipRunning())
+            return;
+        phase = 8;
+        return;
+    case 4:
+        if (clipRunning())
+            return;
+        part->busy = true;
+        part->SetState(kStateFlameLoop);
+        phase = 5;
+        return;
+    case 5:
+        if (!clipRunning()) {
+            part->busy = false;
+            part->SetState(kStateEnd);
+            phase = 8;
+            return;
+        }
+        if (part->alive || field_14)
+            return;
+        field_14 = true;
+        part->busy = false;
+        interrupt();
+        return;
+    case 6:   // hurt
+        if (clipRunning())
+            return;
+        dragon->SetHeadTargetActive(true, part);
+        part->SetState(kStateRecover);
+        part->field_47 = true;
+        phase = 7;
+        field_24 = field_20;
+        return;
+    case 7:   // recovery
+        field_24 -= dt;
+        if (field_24 > 0.0f) {
+            dragon->SetHeadTargetActive(true, part);
+            return;
+        }
+        part->field_3C = 1;
+        part->field_40 = 1;
+        part->alive = true;
+        part->busy = false;
+        part->available = false;
+        part->field_47 = false;
+        dragon->SetHeadTargetActive(false, part);
+        phase = 8;
+        return;
+    default:
+        return;
+    }
 }
 
 // @func 0x002FB460 DragonFlameAction::IsDone
@@ -528,10 +1102,120 @@ void DragonHomingAction::OnProjectileEvent(void* projectile, uint32_t event)
         OnProjectileResult(event == kEvent_ProjectileMissed ? 2 : 1);
 }
 
-// TODO(0x002FC600 DragonHomingAction::OnProjectileResult)
+// @func 0x002FBF00 DragonBoss::SpawnFireball
+entity::Entity* DragonBoss::SpawnFireball(const ape::Matrix34& frame, uint32_t kind, entity::EntityDef* def)
+{
+    constexpr uint32_t kFireballA = 0x952A45ACu;
+    constexpr uint32_t kFireballB = 0x952A45ADu;
+    constexpr uint32_t kFireballC = 0x952A45AEu;
+    constexpr uint32_t kFireballHoming = 0x0969AF51u;
+    constexpr float kArenaHalfX = 16.0f;
+    constexpr float kArenaHalfZ = 12.0f;
+
+    entity::Entity* player = entity::PlayerEntity(0);
+    if (!player || !player->HasTypeBit(3) || !player->GetComponent00())
+        return nullptr;
+
+    // Aimed along the line from the frame through homingSource, past it by
+    // the depth offset and raised.
+    const ape::Vec3& from = frame.translation;
+    ape::Vec3 dir{homingSource.x - from.x, homingSource.y - from.y, homingSource.z - from.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+    const float* depth = g_dragonBossFireballDepthOffset.Get();
+    const ape::Vec3 target{homingSource.x + dir.x * depth[2], homingSource.y + dir.y * depth[2] + depth[1],
+                           homingSource.z + dir.z * depth[2], 0.0f};
+    const bool phase1 = mode == 1;
+
+    if (kind == kFireballA) {
+        const float speed = phase1 ? g_dragonBossPhase1FireballASpeed.Get() : g_dragonBossPhase2FireballASpeed.Get();
+        DragonSpawnHeldProjectile(speed, this, def, frame, target);
+        return nullptr;
+    }
+    if (kind == kFireballB) {
+        // A pair, either side along the world x axis.
+        const float side = g_dragonBossFireballBTargetOffset.Get();
+        const float speed = phase1 ? g_dragonBossPhase1FireballBSpeed.Get() : g_dragonBossPhase2FireballBSpeed.Get();
+        DragonSpawnHeldProjectile(speed, this, def, frame, {target.x + side, target.y, target.z, 0.0f});
+        DragonSpawnHeldProjectile(speed, this, def, frame, {target.x - side, target.y, target.z, 0.0f});
+        return nullptr;
+    }
+    if (kind == kFireballC) {
+        // Led ahead of the player's ground velocity (with ProjectileB
+        // definitions, by their lead time), kept over the arena.
+        ape::Vec3 aim = target;
+        ape::Vec3 velocity = player->GetVelocity();
+        velocity.y = 0.0f;
+        if (projectileDef && (projectileDef->classBits & 0x10000u)) {
+            const float lead = static_cast<entity::ProjectileBDef*>(projectileDef)->field_19C;
+            aim = {aim.x + velocity.x * lead, aim.y + velocity.y * lead, aim.z + velocity.z * lead, 0.0f};
+        }
+        aim.x = std::clamp(aim.x, -kArenaHalfX, kArenaHalfX);
+        aim.z = std::clamp(aim.z, -kArenaHalfZ, kArenaHalfZ);
+        const float speed = phase1 ? g_dragonBossPhase1FireballCSpeed.Get() : g_dragonBossPhase2FireballCSpeed.Get();
+        DragonSpawnHeldProjectile(speed, this, def, frame, aim);
+        return nullptr;
+    }
+    if (kind == kFireballHoming) {
+        const float speed = phase1 ? g_dragonBossPhase1FireballASpeed.Get() : g_dragonBossPhase2FireballASpeed.Get();
+        entity::Entity* fireball = DragonSpawnHeldProjectile(speed, this, def, frame, target);
+        if (!fireball)
+            return nullptr;
+        static_cast<entity::PhysicalEntity*>(fireball)->SetTarget(player);
+        return fireball;
+    }
+    return nullptr;
+}
+
+// @func 0x002FC600 DragonHomingAction::OnProjectileResult
+// A fireball reported back: a new homing fireball leaves the part's bone
+// (moved along the bone's x axis by FireballSrcOffset) and is held. After a
+// miss the new one splits off sideways (HomingUpDir, every third one not,
+// every other mirrored) and flies faster (MIRVSpeedMultiplier). Either way
+// its flight starts MIRVStartTime of the way in. The hold direction is
+// renewed from the bone towards homingSource.
 void DragonHomingAction::OnProjectileResult(int result)
 {
-    (void)result;
+    constexpr int kMissed = 2;
+    constexpr float kZero = 1e-5f;
+
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    DragonBoneTransform(dragon, part->field_30, frame);
+    const float src = g_dragonBossFireballSrcOffset.Get();
+    frame.translation = {frame.translation.x + frame.xAxis.x * src, frame.translation.y + frame.xAxis.y * src,
+                         frame.translation.z + frame.xAxis.z * src, frame.translation.pad};
+
+    entity::Entity* spawned = dragon->SpawnFireball(frame, 0x0969AF51u, dragon->projectileDefAlt);
+    if (spawned && spawned->HasTypeBit(16)) {
+        auto* fireball = static_cast<entity::ProjectileB*>(spawned);
+        fireball->AddRef();
+        projectiles.PushBack(fireball);
+        float duration = fireball->field_2A0;
+        if (result == kMissed) {
+            const float* up = g_dragonBossHomingUpDir.Get();
+            ape::Vec3 side{up[0], up[1], up[2], 0.0f};
+            if (std::fabs(side.x) < kZero && std::fabs(side.y) < kZero && std::fabs(side.z) < kZero)
+                side = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+            const float len = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+            side = {side.x * len, side.y * len, side.z * len, 0.0f};
+            if (splitCount == 1)
+                fireball->SetField280(side);
+            else if (splitCount == 2)
+                fireball->SetField280({-side.x, side.y, side.z, 0.0f});
+            if (++splitCount == 3)
+                splitCount = 0;
+            fireball->field_2A0 *= g_dragonBossMIRVSpeedMultiplier.Get();
+            duration = fireball->field_2A0;
+        }
+        fireball->field_290 = std::clamp(g_dragonBossMIRVStartTime.Get() * duration, 0.0f, duration);
+    }
+
+    ape::Matrix34 bone = ape::world::kWorldIdentity;
+    DragonBoneTransform(dragon, part->field_30, bone);
+    ape::Vec3 toSource{dragon->homingSource.x - bone.translation.x, dragon->homingSource.y - bone.translation.y,
+                       dragon->homingSource.z - bone.translation.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(toSource.x * toSource.x + toSource.y * toSource.y + toSource.z * toSource.z);
+    holdDirection = {toSource.x * inv, toSource.y * inv, toSource.z * inv, 0.0f};
 }
 
 // @func 0x002FBB30 DragonHomingAction::IsDone
@@ -1119,12 +1803,24 @@ void DragonPhase::Reset(bool rearm)
 // Hooks (the dragon entity and its models are not ported).
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement)
 {
-    (void)target;
-    (void)active;
-    (void)placement;
+    auto* guide = static_cast<entity::ScriptedObjectB193C8*>(target);
+    if (active)
+        guide->guideFlags |= entity::ScriptedObjectB193C8::kGuide_Shown;
+    else
+        guide->guideFlags &= ~entity::ScriptedObjectB193C8::kGuide_Shown;
+    if (placement)
+        guide->SetAnchor(*placement);
 }
 
 void DragonBodyDisable(void* body) { (void)body; }
+
+void DragonHeadSetFlag30(entity::ActorEntity* head, bool on)
+{
+    if (on)
+        head->actorFlags |= 0x40000000u;
+    else
+        head->actorFlags &= ~0x40000000u;
+}
 
 void DragonModelSetState(void* model, uint32_t state)
 {
@@ -1132,13 +1828,17 @@ void DragonModelSetState(void* model, uint32_t state)
     (void)state;
 }
 
+void DragonSetScriptBodyVar(ape::ApeAnimScriptInstance* script, uint32_t var, void* body)
+{
+    (void)script;
+    (void)var;
+    (void)body;
+}
+
 void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object)
 {
-    if (!script)
-        return;
-    ape::ApeAnimScriptVar* found = script->FindVar(var);
-    if (found && found->GetType() == ape::AnimScriptVarType::Object)
-        static_cast<ape::ApeAnimScriptObjectVar*>(found)->SetSceneObject(object);
+    if (script)
+        levels::SetScriptObjectVar(script, var, object);
 }
 
 } // namespace gameplay

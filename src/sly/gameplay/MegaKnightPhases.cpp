@@ -13,6 +13,7 @@
 #include "sly/gameplay/Sequencer.h"
 #include "sly/tuning/MegaKnightDragonTuning.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -334,11 +335,135 @@ void MKPhaseLaser::UpdateFocus()
 // @func 0x0031321C MKPhaseLaser::IsDone
 bool MKPhaseLaser::IsDone() { return GetState(0) == 5; }
 
-// TODO(0x003132B0 MKPhaseLaser::UpdatePhase)
+namespace {
+
+// Where the beam leaves the boss: Laser.EmitOffset on the target arm bone.
+ape::Vec3 LaserEmitPoint(MegaKnight* boss)
+{
+    ape::Matrix34 bone = ape::world::kWorldIdentity;
+    boss->BoneWorldTransform(boss->targetArm, bone);
+    const float* o = g_megaKnightLaserEmitOffset.Get();
+    return {o[0] * bone.xAxis.x + o[1] * bone.yAxis.x + o[2] * bone.zAxis.x + bone.translation.x,
+            o[0] * bone.xAxis.y + o[1] * bone.yAxis.y + o[2] * bone.zAxis.y + bone.translation.y,
+            o[0] * bone.xAxis.z + o[1] * bone.yAxis.z + o[2] * bone.zAxis.z + bone.translation.z, 0.0f};
+}
+
+// Moves the beam's aim point towards the tracked point (overshot along the
+// floor by Laser.Overshoot) at the sweep's speed. The sweep blends to
+// TrackingSpeedFar while the aim is farther than TrackingSpeedInterpDist,
+// else to TrackingSpeedClose, over the part of TrackingSpeedInterp the
+// change still needs.
+void SweepLaserTowardsPlayer(MegaKnight* boss, FloatTween& sweep, float dt)
+{
+    const ape::Vec3 emit = LaserEmitPoint(boss);
+    const ape::Vec3& tracked = boss->tracking.field_1C0;
+    float dx = tracked.x - emit.x, dz = tracked.z - emit.z;
+    const float flat = 1.0f / std::sqrt(dx * dx + dz * dz);
+    dx *= flat;
+    dz *= flat;
+    const float overshoot = g_megaKnightLaserOvershoot.Get();
+    const ape::Vec3 aim{tracked.x + dx * overshoot, tracked.y, tracked.z + dz * overshoot, 0.0f};
+
+    ape::Vec3& at = boss->platform->position;
+    ape::Vec3 dir{aim.x - at.x, aim.y - at.y, aim.z - at.z, 0.0f};
+    float distance = 0.0f;
+    if (dir.x != 0.0f || dir.y != 0.0f || dir.z != 0.0f) {
+        distance = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        dir = {dir.x / distance, dir.y / distance, dir.z / distance, 0.0f};
+    }
+
+    const float far = g_megaKnightLaserTrackingSpeedFar.Get();
+    const float close = g_megaKnightLaserTrackingSpeedClose.Get();
+    const float wanted = distance > g_megaKnightLaserTrackingSpeedInterpDist.Get() ? far : close;
+    if (sweep.to != wanted) {
+        const float progress = (sweep.value - close) / (far - close);
+        sweep.to = wanted;
+        sweep.from = sweep.value;
+        sweep.elapsed = 0.0f;
+        sweep.SetDuration(g_megaKnightLaserTrackingSpeedInterp.Get() * (wanted == far ? 1.0f - progress : progress));
+    }
+    sweep.Update(dt);
+    const float step = sweep.value * dt;
+    if (step < distance)
+        at = {at.x + dir.x * step, at.y + dir.y * step, at.z + dir.z * step, at.pad};
+    else
+        at = {aim.x, aim.y, aim.z, at.pad};
+}
+
+// Drawn part of the beam after `time` seconds of emitting.
+float LaserEmitFraction(float time)
+{
+    return std::min(std::max(time / g_megaKnightLaserEmitDuration.Get(), 0.0f), 1.0f);
+}
+
+} // namespace
+
+// @func 0x003132B0 MKPhaseLaser::UpdatePhase
+// Intro: the boss's line for this round (by enterCount) and the intro clip.
+// Loop: the beam (normal damage, reaction 0x2DA0A51D) grows out over
+// Laser.EmitDuration and sweeps after the player until the time is up, the
+// phase is interrupted or the player is up high. EndLaser: the beam
+// shrinks back. Exit: the exit clip, then done.
 bool MKPhaseLaser::UpdatePhase(float dt)
 {
-    (void)dt;
-    return true;
+    constexpr uint32_t kClipLoop = 0x30C5A1C2u;
+    constexpr uint32_t kClipExit = 0x54274DDDu;
+    constexpr uint32_t kIntroLines[3] = {0xECD49BCBu, 0xCF83B893u, 0xC2031B02u};
+
+    MegaKnightPlatform* beam = boss->platform;
+    const bool upHigh = boss->tracking.fightActive.Get();
+    beam->field_10 = LaserEmitPoint(boss);
+    const bool entered = FramesInState(0) == 0;
+    const float time = TimeInState(0);
+
+    switch (GetState(0)) {
+    case 1:   // Intro
+        if (entered && enterCount >= 1 && enterCount <= 3)
+            StartObjectScript(kIntroLines[enterCount - 1], nullptr, 0, true);
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 2);
+        return false;
+    case 2:   // Loop
+        if (entered) {
+            boss->PlayAnim(kClipLoop, 1.0f, true);
+            beam->Reset(true);
+            beam->field_48 = g_megaKnightLaserDamageNormal.Get();
+            beam->position = {target.x, target.y, target.z, beam->position.pad};
+            beam->field_69 = true;
+            beam->field_40 = 0.0f;
+        }
+        beam->field_40 = LaserEmitFraction(time);
+        SweepLaserTowardsPlayer(boss, sweep, dt);
+        if (upHigh || interrupted || time > duration) {
+            SetState(0, 3);
+            return false;
+        }
+        return true;
+    case 3:   // EndLaser
+        if (entered)
+            beam->field_40 = 1.0f;
+        beam->field_40 = 1.0f - LaserEmitFraction(time);
+        if (time < g_megaKnightLaserEmitDuration.Get())
+            return true;
+        SetState(0, 4);
+        return false;
+    case 4:   // Exit
+        if (entered) {
+            boss->PlayAnim(kClipExit, 1.0f, false);
+            beam->Reset(false);
+        }
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 5);
+        return false;
+    case 5:   // Done
+        if (entered)
+            beam->Reset(false);
+        return true;
+    default:
+        return true;
+    }
 }
 
 // ===========================================================================
@@ -395,11 +520,78 @@ void MKPhaseLaserQuick::UpdateFocus()
 // @func 0x003141A8 MKPhaseLaserQuick::IsDone
 bool MKPhaseLaserQuick::IsDone() { return GetState(0) == 5; }
 
-// TODO(0x00314248 MKPhaseLaserQuick::UpdatePhase)
+// @func 0x00314248 MKPhaseLaserQuick::UpdatePhase
+// A short burst straight at the player (half a unit past the player's
+// position, raised half a unit) with the quick damage: the beam grows out
+// over Laser.EmitDuration and is held until two seconds have passed, unless
+// the player gets back on the arena floor, up high or out of sight, or the
+// phase is interrupted; then it shrinks back and the exit clip plays.
 bool MKPhaseLaserQuick::UpdatePhase(float dt)
 {
     (void)dt;
-    return true;
+    constexpr uint32_t kClipLoop = 0x30C5A1C2u;
+    constexpr uint32_t kClipExit = 0x54274DDDu;
+    constexpr float kRaise = 0.5f;
+    constexpr float kPast = 0.5f;
+    constexpr float kHoldTime = 2.0f;
+
+    const MegaKnightTracking& t = boss->tracking;
+    const bool abort = t.state220.Get() || t.fightActive.Get() || !t.state244.Get();
+    MegaKnightPlatform* beam = boss->platform;
+    beam->field_10 = LaserEmitPoint(boss);
+    const ape::Vec3 aim{t.anchor.x, t.anchor.y + kRaise, t.anchor.z, 0.0f};
+    const ape::Vec3 emit = LaserEmitPoint(boss);
+    ape::Vec3 dir{aim.x - emit.x, aim.y - emit.y, aim.z - emit.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    beam->position = {aim.x + dir.x * inv * kPast, aim.y + dir.y * inv * kPast, aim.z + dir.z * inv * kPast,
+                      beam->position.pad};
+
+    const bool entered = FramesInState(0) == 0;
+    const float time = TimeInState(0);
+    switch (GetState(0)) {
+    case 1:   // Intro
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 2);
+        return false;
+    case 2:   // Loop
+        if (entered) {
+            boss->PlayAnim(kClipLoop, 1.0f, true);
+            beam->Reset(true);
+            beam->field_48 = g_megaKnightLaserDamageQuick.Get();
+            beam->field_40 = 0.0f;
+        }
+        beam->field_40 = LaserEmitFraction(time);
+        if (time < g_megaKnightLaserEmitDuration.Get())
+            return true;
+        if (!abort && !interrupted && !(time > kHoldTime))
+            return true;
+        SetState(0, 3);
+        return false;
+    case 3:   // LaserEnd
+        if (entered)
+            beam->field_40 = 1.0f;
+        beam->field_40 = 1.0f - LaserEmitFraction(time);
+        if (time < g_megaKnightLaserEmitDuration.Get())
+            return true;
+        SetState(0, 4);
+        return false;
+    case 4:   // Exit
+        if (entered) {
+            boss->PlayAnim(kClipExit, 1.0f, false);
+            beam->Reset(false);
+        }
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 5);
+        return false;
+    case 5:   // Done
+        if (entered)
+            beam->Reset(false);
+        return true;
+    default:
+        return true;
+    }
 }
 
 // ===========================================================================
@@ -551,11 +743,106 @@ bool MKPhaseMonitorPlatform::Query17() const { return true; }
 // @func 0x0031573C MKPhaseMonitorPlatform::IsDone
 bool MKPhaseMonitorPlatform::IsDone() { return GetState(0) == 4; }
 
-// TODO(0x003157D8 MKPhaseMonitorPlatform::UpdatePhase)
+// @func 0x003157D8 MKPhaseMonitorPlatform::UpdatePhase
+// The beam's aim follows the player (one unit past, raised half a unit).
+// After the start clip the boss watches: when the player comes down it
+// idles 0.75 s with the default camera; otherwise, once the watch time for
+// the number of outer arms still standing has passed (StateValues.
+// MonitorPlatform.Phase1/2ArmN) or the platform was hit (event C), it
+// shakes the tower while an outer arm stands (only if the player is at an
+// intact arm's bucket with no rope held, or after event C), or shoots the
+// platform when no arm stands (unless a rope is held and no event came).
 bool MKPhaseMonitorPlatform::UpdatePhase(float dt)
 {
     (void)dt;
-    return true;
+    constexpr float kRaise = 0.5f;
+    constexpr float kPast = 1.0f;
+    constexpr float kIdleAfter = 0.75f;
+
+    MegaKnightTracking& t = boss->tracking;
+    const bool upHigh = t.fightActive.Get();
+    const bool ropeHeld = t.ropesHeld.Get();
+    MegaKnightPlatform* beam = boss->platform;
+    beam->field_10 = LaserEmitPoint(boss);
+    const ape::Vec3 aim{t.anchor.x, t.anchor.y + kRaise, t.anchor.z, 0.0f};
+    const ape::Vec3 emit = LaserEmitPoint(boss);
+    ape::Vec3 dir{aim.x - emit.x, aim.y - emit.y, aim.z - emit.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    beam->position = {aim.x + dir.x * inv * kPast, aim.y + dir.y * inv * kPast, aim.z + dir.z * inv * kPast,
+                      beam->position.pad};
+
+    const bool entered = FramesInState(0) == 0;
+    switch (GetState(0)) {
+    case 1:   // Idle_Start
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 2);
+        return false;
+    case 2: { // Idle_Loop
+        if (entered)
+            boss->PlayAnim(anims[1], 1.0f, true);
+        if (!upHigh) {
+            if (auto* idle = static_cast<MKPhaseIdle*>(boss->phases[kMKPhase_Idle])) {
+                boss->SwitchPhase(kMKPhase_Idle);
+                idle->duration = kIdleAfter;
+                boss->SetCamera(1.0f, 0, false);
+            }
+            SetState(0, 4);
+            return false;
+        }
+        const float watch[3] = {
+            boss->secondHalf ? g_megaKnightStateValuesMonitorPlatformPhase1Arm0.Get()
+                             : g_megaKnightStateValuesMonitorPlatformPhase2Arm0.Get(),
+            boss->secondHalf ? g_megaKnightStateValuesMonitorPlatformPhase1Arm1.Get()
+                             : g_megaKnightStateValuesMonitorPlatformPhase2Arm1.Get(),
+            boss->secondHalf ? g_megaKnightStateValuesMonitorPlatformPhase1Arm2.Get()
+                             : g_megaKnightStateValuesMonitorPlatformPhase2Arm2.Get(),
+        };
+        const bool outerArmStands = boss->armIntact[0] || boss->armIntact[2];
+        const int standing = (boss->armIntact[0] ? 1 : 0) + (boss->armIntact[2] ? 1 : 0);
+        if (!(TimeInState(0) >= watch[standing]) && !eventC)
+            return true;
+
+        // The bucket the player is at (ropes 0, 2, 1 in that order).
+        int bucket = -1;
+        if (t.onArm[0].Get())
+            bucket = 0;
+        else if (t.onArm[1].Get())
+            bucket = 2;
+        else if (t.onArm[2].Get())
+            bucket = 1;
+        bool atIntactArm = false;
+        if (bucket == 0 || bucket == 2)
+            atIntactArm = boss->armIntact[bucket] && !ropeHeld;
+        else if (bucket == 1)
+            atIntactArm = outerArmStands && !ropeHeld;
+
+        if (outerArmStands) {
+            if (!atIntactArm && !eventC)
+                return true;
+            boss->SwitchPhase(kMKPhase_TowerShake);
+        } else {
+            if (!eventC && ropeHeld)
+                return true;
+            boss->SwitchPhase(kMKPhase_ShootPlatform);
+        }
+        SetState(0, 4);
+        return false;
+    }
+    case 3:   // Idle_End
+        if (entered)
+            boss->PlayAnim(anims[2], 1.0f, false);
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 4);
+        return false;
+    case 4:   // Done
+        if (entered)
+            beam->Reset(false);
+        return true;
+    default:
+        return true;
+    }
 }
 
 // ===========================================================================
@@ -617,11 +904,120 @@ bool MKPhaseShootPlatform::Query17() const { return GetState(0) < 2; }
 // @func 0x003164D8 MKPhaseShootPlatform::IsDone
 bool MKPhaseShootPlatform::IsDone() { return GetState(0) == 4; }
 
-// TODO(0x00316698 MKPhaseShootPlatform::UpdatePhase)
+namespace {
+
+// Leaves the phase for the idle phase for `duration` seconds with the
+// default camera (when there is an idle phase).
+void IdleAfterwards(MegaKnight* boss, float duration)
+{
+    auto* idle = static_cast<MKPhaseIdle*>(boss->phases[kMKPhase_Idle]);
+    if (!idle)
+        return;
+    boss->SwitchPhase(kMKPhase_Idle);
+    idle->duration = duration;
+    boss->SetCamera(1.0f, 0, false);
+}
+
+// The beam's aim one unit past the player (raised half a unit).
+void AimBeamAtPlayer(MegaKnight* boss, float past)
+{
+    constexpr float kRaise = 0.5f;
+    const MegaKnightTracking& t = boss->tracking;
+    MegaKnightPlatform* beam = boss->platform;
+    beam->field_10 = LaserEmitPoint(boss);
+    const ape::Vec3 aim{t.anchor.x, t.anchor.y + kRaise, t.anchor.z, 0.0f};
+    const ape::Vec3 emit = LaserEmitPoint(boss);
+    ape::Vec3 dir{aim.x - emit.x, aim.y - emit.y, aim.z - emit.z, 0.0f};
+    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    beam->position = {aim.x + dir.x * inv * past, aim.y + dir.y * inv * past, aim.z + dir.z * inv * past,
+                      beam->position.pad};
+}
+
+} // namespace
+
+// @func 0x00316698 MKPhaseShootPlatform::UpdatePhase
+// The boss fires at the platform the player stands on: after the start-up
+// clip (idling half a second if the player came down meanwhile) the shot
+// clip plays with the glow up and the beam out (platform damage, a knock
+// along the floor away from the boss plus straight up with
+// StateValues.ShootPlatform.ImpulseStr; the arm markers go away). Then the
+// beam shrinks and the glow fades; an aborted shot (a rope let go of the
+// platform, event A) puts the player back on the floor states and idles,
+// otherwise the boss goes back to watching the platform.
 bool MKPhaseShootPlatform::UpdatePhase(float dt)
 {
     (void)dt;
-    return true;
+    constexpr float kIdleAfter = 0.5f;
+    MegaKnightTracking& t = boss->tracking;
+    const bool upHigh = t.fightActive.Get();
+    MegaKnightPlatform* beam = boss->platform;
+    AimBeamAtPlayer(boss, 1.0f);
+
+    const bool entered = FramesInState(0) == 0;
+    const float time = TimeInState(0);
+    switch (GetState(0)) {
+    case 1:   // start-up
+        if (!upHigh) {
+            IdleAfterwards(boss, kIdleAfter);
+            SetState(0, 4);
+            return false;
+        }
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 2);
+        return false;
+    case 2:   // shot
+        if (entered) {
+            boss->PlayAnim(anims[1], 1.0f, false);
+            boss->BlendGlowTo(1.0f);
+            beam->Reset(true);
+            beam->field_4C = g_megaKnightStateValuesShootPlatformImpulseStr.Get();
+            ape::Vec3 away{0.0f, 0.0f, 0.0f, 0.0f};
+            if (entity::Entity* player = MKPlayerCharacter()) {
+                const ape::Vec3& p = player->transform.translation;
+                const ape::Vec3& b = boss->transform.translation;
+                away = {p.x - b.x, 0.0f, p.z - b.z, 0.0f};
+            }
+            const float inv = 1.0f / std::sqrt(away.x * away.x + away.z * away.z);
+            beam->up = {away.x * inv, 1.0f, away.z * inv, 0.0f};
+            beam->field_48 = g_megaKnightLaserDamagePlatform.Get();
+            beam->field_40 = 0.0f;
+            for (uint32_t arm = 0; arm < 3; ++arm)
+                boss->SetArmMarker(arm, false);
+        }
+        beam->field_40 = LaserEmitFraction(time);
+        if (!MKClipDone(boss))
+            return true;
+        SetState(0, 3);
+        return false;
+    case 3:   // end
+        if (entered)
+            beam->field_40 = 1.0f;
+        beam->field_40 = 1.0f - LaserEmitFraction(time);
+        if (time < g_megaKnightLaserEmitDuration.Get())
+            return true;
+        beam->field_40 = 0.0f;
+        beam->Reset(false);
+        boss->BlendGlowTo(0.0f);
+        if (aborted) {
+            IdleAfterwards(boss, kIdleAfter);
+            t.state220.Force(1);
+            t.fightActive.Force(0);
+            t.state250.Force(0);
+            for (DelayedState& bucket : t.onArm)
+                bucket.Force(0);
+        } else {
+            boss->SwitchPhase(kMKPhase_MonitorPlatform);
+        }
+        SetState(0, 4);
+        return false;
+    case 4:   // Done
+        if (entered)
+            beam->Reset(false);
+        return true;
+    default:
+        return true;
+    }
 }
 
 // ===========================================================================
@@ -735,11 +1131,142 @@ void MKPhaseRopeAttached::UpdateFocus()
 // @func 0x0031786C MKPhaseRopeAttached::IsDone
 bool MKPhaseRopeAttached::IsDone() { return GetState(0) == 5; }
 
-// TODO(0x003179B8 MKPhaseRopeAttached::UpdatePhase)
+// @func 0x003179B8 MKPhaseRopeAttached::UpdatePhase
+// The laser cutter: while the player rides a rope the beam cuts along the
+// rope's spline. The camera eases from the framing it had on entry to the
+// LaserCutter framing as the player climbs towards the boss's bone.
+// Charge: the charge clip. Cut: the beam grows out and runs along the path
+// over the arm-dependent cut time; a successful cut (field_61) hands the rope
+// to the shoulder hit; running out of time, an event B held for
+// CutCancelDelay or the clip ending stop the cut. Shrink: the beam shrinks
+// back, then the platform watch (player up high) or a short idle. Release:
+// the release clip, then done.
 bool MKPhaseRopeAttached::UpdatePhase(float dt)
 {
-    (void)dt;
-    return true;
+    constexpr uint32_t kCamera_OnRope = 0x001EFED1u;
+    constexpr float kRecoverDelay = 0.75f;
+    constexpr float kIdleAfter = 0.5f;
+
+    MegaKnight* b = boss;
+    MegaKnightTracking& t = b->tracking;
+
+    // How far the player has climbed: 0 at the start, 1 at the bone.
+    float remaining = distance;
+    if (field_74 != -1) {
+        ape::Matrix34 bone = ape::world::kWorldIdentity;
+        b->BoneWorldTransform(field_74, bone);
+        const float dx = t.anchor.x - bone.translation.x;
+        const float dy = t.anchor.y - bone.translation.y;
+        const float dz = t.anchor.z - bone.translation.z;
+        remaining = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    const float climbed = std::min(std::max(1.0f - remaining / distance, 0.0f), 1.0f);
+    const float kept = 1.0f - climbed;
+    const float framing[4] = {
+        kept * field_9C + climbed * g_megaKnightStateValuesLaserCutterCamDistFromPlayer.Get(),
+        kept * field_A0 + climbed * g_megaKnightStateValuesLaserCutterCamHeightAbovePlayer.Get(),
+        kept * field_A4 + climbed * g_megaKnightStateValuesLaserCutterCamHeightAboveBoss.Get(),
+        kept * field_A8 + climbed * g_megaKnightStateValuesLaserCutterCamDistInFrontOfBoss.Get(),
+    };
+
+    // Camera switch when the player grabs or lets go; after letting go the
+    // LaserCutter framing waits a moment before it is taken up again.
+    const bool onRope = t.state220.Get() != 0;
+    if (onRope != field_B0) {
+        field_B0 = onRope;
+        if (onRope) {
+            b->SetCamera(-1.0f, kCamera_OnRope, true);
+        } else {
+            b->SetCamera(-1.0f, kCamera_Default, true);
+            field_B4 = kRecoverDelay;
+        }
+    }
+    field_B4 -= dt;
+    if (field_B4 <= 0.0f)
+        field_B4 = 0.0f;
+
+    MegaKnightPlatform* beam = b->platform;
+    beam->field_10 = LaserEmitPoint(b);
+    if (spline)
+        spline->EvaluatePosition(reversed ? 1.0f - field_68 : field_68, laserPoint, false);
+    beam->position = {laserPoint.x, laserPoint.y, laserPoint.z, beam->position.pad};
+
+    const bool entered = FramesInState(0) == 0;
+    const float time = TimeInState(0);
+    switch (GetState(0)) {
+    case 1:   // Charge
+        if (!MKClipDone(b))
+            return true;
+        SetState(0, 2);
+        return false;
+    case 2: { // Cut
+        if (entered) {
+            b->PlayAnim(rope != 0 ? 0xAB0238B8u : 0x87E29325u, 1.0f, true);
+            beam->Reset(true);
+            beam->field_48 = g_megaKnightLaserDamageNormal.Get();
+            beam->field_40 = 0.0f;
+        }
+        if (!field_B0 && field_B4 == 0.0f) {
+            MegaKnightCamera* camera = b->cameraController;
+            const float ease = g_megaKnightStateValuesLaserCutterCamEaseIn.Get();
+            for (int i = 0; i < 4; ++i) {
+                FloatTween& blend = camera->blends[i];
+                blend.from = blend.value;
+                blend.to = framing[i];
+                blend.elapsed = 0.0f;
+                blend.SetDuration(ease);
+                blend.easing = kEase_Cosine;
+            }
+            camera->Update(0.0f);
+        }
+        beam->field_40 = LaserEmitFraction(time);
+        field_68 = std::min(std::max(time / field_6C, 0.0f), 1.0f);
+        if (field_61) {
+            // Cut through: the shoulder hit takes over on this side.
+            SetState(0, 5);
+            if (auto* hit = static_cast<MKPhaseShoulderHit*>(b->phases[kMKPhase_ShoulderHit]))
+                hit->side = rope;
+            for (entity::Entity* r : b->ropes) {
+                if (!r)
+                    continue;
+                static_cast<entity::TweenActor*>(r)->PutAwayProps();
+                r->SetVisible(true, false, false, false);
+            }
+            t.ropesHeld.Force(0);
+            b->SwitchPhase(kMKPhase_ShoulderHit);
+            return true;
+        }
+        const bool cancelled = eventB && time - eventTime >= g_megaKnightStateValuesLaserCutterCutCancelDelay.Get();
+        if (time >= field_6C || cancelled || MKClipDone(b)) {
+            SetState(0, 3);
+            return false;
+        }
+        return true;
+    }
+    case 3:   // Shrink
+        if (entered)
+            beam->field_40 = 1.0f;
+        beam->field_40 = 1.0f - LaserEmitFraction(time);
+        if (time < g_megaKnightLaserEmitDuration.Get())
+            return true;
+        if (t.fightActive.Get())
+            b->SwitchPhase(kMKPhase_MonitorPlatform);
+        else
+            IdleAfterwards(b, kIdleAfter);
+        SetState(0, 5);
+        return false;
+    case 4:   // Release
+        if (entered) {
+            b->PlayAnim(rope != 0 ? 0x45F899A7u : 0xB216AB54u, 1.0f, false);
+            beam->Reset(false);
+        }
+        if (!MKClipDone(b))
+            return true;
+        SetState(0, 5);
+        return false;
+    default:
+        return true;
+    }
 }
 
 // ===========================================================================

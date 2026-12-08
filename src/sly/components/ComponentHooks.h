@@ -74,6 +74,10 @@ void MarkerSetColorOverride(void* hudObject, MarkerColorOverride& record, bool e
 // 0x0046B7A4 on the game world (list 6, callback 0x00F357E0): forgets a
 // colour override record; the copied material is released by slot 2.
 void GameWorldForgetColorOverride(MarkerColorOverride& record);
+// 0x002BB768: queues draw requests (world call buffer, 0x18-byte request
+// 0x005A1584) for the geometry of `object` and its geometry children whose
+// mesh material is flagged, every mesh drawn with `material` and its colour.
+void QueueMaterialOverrideDraw(ape::world::ApeObj* object, agl::AglMaterial* material);
 void MaterialRelease(void* material);
 
 // -- entities ------------------------------------------------------------------------

@@ -1,7 +1,9 @@
 // openTIT - Stubs for CharacterHooks.h.
+#include "sly/anim/AnimController.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/components/ComponentTuning.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/entity/Awards.h"
 #include "sly/entity/EntityHits.h"
@@ -171,9 +173,13 @@ void PlayerBlockSetValue10D8(uint32_t player, uint32_t value) { (void)player; (v
 void InteractionWithdraw(EntityComponent* interaction) { static_cast<InteractionComponent*>(interaction)->Withdraw(); }
 bool CharacterWantsToLeave(Entity*) { return false; }
 bool CharacterCompHasController(EntityComponent* component) { (void)component; return false; }
+// Installs (or with a null hook clears) the pose hook of the character
+// component's animation controller; nothing without a controller.
 void CharacterCompSetPoseHook(EntityComponent* component, void (*hook)(void*), void* arg)
 {
-    (void)component; (void)hook; (void)arg;
+    anim::AnimController* controller = static_cast<components::AnimComponent*>(component)->controller;
+    if (controller)
+        controller->SetPoseHook(hook, arg);
 }
 float PlayerBlockBusyTime(uint32_t player) { (void)player; return 0.0f; }
 void GameWorldDequeueSafeCallback(Entity* safe) { (void)safe; }
@@ -215,7 +221,63 @@ void SetAnimScriptKeepAlive(void* script, bool keep) { (void)script; (void)keep;
 bool IgnoresKillOrder(Entity* entity) { (void)entity; return false; }
 void* EntityPlayDirectorScriptInstance(Entity* entity, uint32_t script) { (void)entity; (void)script; return nullptr; }
 void CullManagerRelease(uint32_t handle) { (void)handle; }
-void PhysicsCompSetTarget(EntityComponent* component, const ape::Vec3& point) { (void)component; (void)point; }
+void PhysicsCompSetTarget(EntityComponent* component, const ape::Vec3& point)
+{
+    auto* pc = PhysicsOf(component);
+    pc->field_2A0 = {point.x, point.y, point.z, pc->field_2A0.pad};
+    pc->flags |= 0x00800000u;
+    PhysicsCompSetMovementMode(component, components::kPhysMode_Air);
+}
+
+// @func 0x00261328 PhysicsComponent::SetMovementMode
+// Crawling and playing dead use bodies of their own (the component's extra
+// bodies 2 and 1): the body leaves the world, is swapped, takes the
+// standing height of the mode's capsule and goes back in; returning to the
+// ground or the air from them brings the standing body back. Entering the
+// air also sets input flag bit 29. Mode 0 takes the body out of the world,
+// any other mode puts it in. The vertical speed and flag bits 26-27 and
+// input flag bit 30 are reset. Without a body only the mode bits change.
+// NOTE: after a swap the console re-places the new body at the character's
+// frame (0x00260D70, Havok character body setup), not ported; the PC's
+// extra bodies are never created.
+void PhysicsCompSetMovementMode(EntityComponent* component, uint32_t mode)
+{
+    auto* pc = PhysicsOf(component);
+    if (pc->body) {
+        auto swapBody = [pc](physics::Body* newBody, float standHeight) {
+            pc->SetBodyEnabled(false);
+            pc->body = newBody;
+            pc->standHeight = standHeight;
+            pc->SetBodyEnabled(true);
+        };
+        switch (mode) {
+        case components::kPhysMode_PlayDead:
+            // NOTE: the console reads the second component of the tuning here
+            // and the first for crawling.
+            swapBody(pc->extraBodies[2], components::g_characterMoveGroundPlayDeadColSize.Get()[1]);
+            break;
+        case components::kPhysMode_Crawl:
+            swapBody(pc->extraBodies[1], components::g_characterMoveGroundCrawlColSize.Get()[0]);
+            break;
+        case components::kPhysMode_Air:
+        case components::kPhysMode_Ground: {
+            if (mode == components::kPhysMode_Air)
+                pc->input.flags |= 0x20000000u;
+            const uint32_t current = pc->MovementMode();
+            if (current == components::kPhysMode_Crawl || current == components::kPhysMode_PlayDead)
+                swapBody(pc->extraBodies[0], pc->colSize.y);
+            break;
+        }
+        default:
+            break;
+        }
+        pc->SetBodyEnabled(mode != components::kPhysMode_None);
+    }
+    pc->flags = (pc->flags & ~(components::PhysicsComponent::kFlag_ModeMask | 0x0C000000u)) |
+                     ((mode & 7u) << 28);
+    pc->verticalSpeed = 0.0f;
+    pc->input.flags &= ~0x40000000u;
+}
 void* GadgetAbilityList() { return nullptr; }
 int GadgetAbilityCount(void* list) { (void)list; return 0; }
 uint32_t GadgetAbility(void* list, int index) { (void)list; (void)index; return 0; }

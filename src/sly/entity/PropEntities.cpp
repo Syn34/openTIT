@@ -325,8 +325,13 @@ void TargetableB::Interface17CSlot5(const void* event) { (void)event; }
 void TargetableB::OnSpawn()
 {
     Entity::OnSpawn();
+    SpawnStackLevel(0);
+}
+
+void TargetableB::SpawnStackLevel(int32_t level)
+{
     for (TargetStackInfo* info : Def()->entries) {
-        if (info->field_38 != 0)
+        if (info->field_38 != level)
             continue;
         EntityPlacement placement;
         placement.bits84 = (placement.bits84 & ~0x60000000u) | 0x80000000u | (0xFFu << 21);
@@ -340,8 +345,8 @@ void TargetableB::OnSpawn()
         if (!child)
             continue;   // NOTE: the console does not check
         child->stackInfo = info;
-        child->SetVisible(false, true, true, true);
         child->object->UpdateWorld(false, false);
+        child->SetVisible(false, true, true, true);
         children.PushBack(child);
         if (ape::world::ApeObj* holderParent = holderObject->GetParent()) {
             child->stackOffset = holderObject->GetLocal().translation;
@@ -361,15 +366,19 @@ void TargetableB::OnSpawn()
 // TODO(0x00191128 TargetableB::PlaceOnStack)
 void TargetableB::PlaceOnStack() {}
 
-// TODO(0x00191944 TargetableB::DetachChild)
+// @func 0x00191944 TargetableB::DetachChild
 void TargetableB::DetachChild(TargetableB* child)
 {
+    bool removed = false;
     for (uint32_t i = 0; i < children.Count(); ++i) {
         if (children[i] == child) {
             children.RemoveAtSwap(i);
+            removed = true;
             break;
         }
     }
+    if (removed && children.Count() == 0)
+        SpawnStackLevel(++stackLevel);
 }
 
 // @func 0x0016EC4C CompoundEntity::~CompoundEntity

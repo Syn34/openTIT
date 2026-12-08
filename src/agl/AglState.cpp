@@ -378,6 +378,36 @@ void CommitDrawState()
     cmd.DrawInlineArray(gpu::PrimitiveType::QuadStrip, uint32_t(sizeof(kScreenQuad) / 4), kScreenQuad);
 }
 
+// @func 0x007A31CC DrawInlineVertices
+void DrawInlineVertices(gpu::PrimitiveType primitive, uint32_t vertexCount, const void* vertices,
+                        const AglVertexDecl& decl)
+{
+    gpu::CommandList& cmd = Cmd();
+    CommitFragmentProgram();
+
+    if (g_state.boundVertexBuffer || g_state.vertexLayoutDirty) {
+        g_state.boundVertexBuffer = nullptr;
+        g_state.vertexLayoutDirty = false;
+        const uint16_t attributes = decl.attributeMask;
+        for (const AglVertexStream* stream = decl.streams; stream->size != 0; ++stream) {
+            const uint32_t attribute = stream->attribute + stream->attributeOffset;
+            if (stream->skip || !(attributes & (1u << attribute)))
+                continue;
+            cmd.SetInlineVertexFormat(uint8_t(attribute), uint8_t(decl.stride), stream->size,
+                                      static_cast<gpu::VertexAttribType>(stream->type));
+        }
+        uint16_t stale = uint16_t((g_state.meshAttributes | attributes) ^ attributes);
+        for (int attribute = gpu::kMaxVertexAttributes - 1; stale != 0 && attribute >= 0; --attribute) {
+            if (stale & (1u << attribute)) {
+                stale = uint16_t(stale & ~(1u << attribute));
+                cmd.DisableVertexAttribute(uint8_t(attribute));
+            }
+        }
+        g_state.meshAttributes = attributes;
+    }
+    cmd.DrawInlineArray(primitive, vertexCount * decl.stride / 4, vertices);
+}
+
 // @func 0x00537B7C FindVertexStream
 const AglVertexStream* FindVertexStream(const AglVertexStream* streams, uint32_t attribute,
                                         uint32_t attributeOffset)

@@ -113,8 +113,10 @@
   LINS/LINH, EINS/EINH, CAMI/CMIH, PNTC/PNTH, SPIS/SPIH, regions "PVS "/PVSH/PVSR, occluder
   quads OCCP/OCCH/OCCV/OCHT/OCFT/OCNT, locators LOCA/LCRH/LCRD). SystemInit flag 2 runs it
   (flag 4 is the Agl init 0x0050F520). The emitter definition chunk 0x0059DB28 is a skipping
-  stub (particle systems); the GPU parts of InitWorld (0x00586DB4, 0x00586BF4, 0x00586B3C,
-  0x005868D0) are stubs.
+  stub (particle systems); the GPU parts of InitWorld (0x00586DB4, 0x00586BF4, 0x00586B3C)
+  are stubs. InitWorldShadowMaps 0x005868D0 creates the sun's shadow settings
+  (agl::AglSunShadowSettings, two cascades sharing a 1024x2048 depth target) and installs them
+  as the render hook.
 * The scene virtuals (vtables 0x00B24728/0x00B24770) are the SPU render job set-up
   (0x005894F8 copies the view into the job block 0x0117E280, 0x00589BC8 walks the
   visibility table, 0x00599804/0x00599FA8 wait on SPU job counters): console specific.

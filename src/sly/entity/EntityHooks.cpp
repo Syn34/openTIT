@@ -281,6 +281,7 @@ uint8_t PhysicsCompSurface(const EntityComponent*) { return 0; }
 void CharacterGroundSurface(Entity*, uint8_t*) {}
 // TODO(listener slot 46)
 bool ListenerSlot46(EntityListener*) { return false; }
+bool ListenerSlot32(EntityListener*) { return false; }
 
 // TODO(anim controller +0x70 pose overrides): the controller is not modelled here.
 void AnimControllerAddBonePose(void*, int32_t, const ape::Vec3&, const ape::Vec4&) {}

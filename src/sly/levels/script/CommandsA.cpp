@@ -5,9 +5,15 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/CharacterHooks.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/PropObjectEntity.h"
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/game/SlyGame.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeDefTypes.h"
+#include "agl/AglDisplay.h"
+#include "agl/AglResources.h"
+#include "agl/AglShaderClass.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
@@ -15,6 +21,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace sly {
 namespace levels {
@@ -1061,7 +1068,7 @@ CrossfadeCommand::CrossfadeCommand(XmlElement* element)
     element->GetBool(kAttrCrossfadeFlag23C, &m_flag23C, m_flag23C);
     element->GetBool(kAttrCrossfadeFlag23D, &m_flag23D, m_flag23D);
     element->GetHash(kAttrDefaultMat, &m_defaultMat, m_defaultMat);
-    element->GetHash(kAttrCrossfade230, &m_field230, m_field230);
+    element->GetHash(kAttrCrossfade230, &m_keepShaderClass, m_keepShaderClass);
 
     int32_t fromAlpha = 0, toAlpha = 0;
     element->GetInt(kAttrFromAlpha, &fromAlpha, 0xFF);
@@ -1090,7 +1097,129 @@ ApeAnimScriptCommand* CrossfadeCommand::Create(XmlElement* element) const
     return new CrossfadeCommand(element);
 }
 
-// TODO(0x00070BB8 CrossfadeCommand::Execute) builds the cross-fade materials.
+namespace {
+// Entity type bit of the prop objects (held objects get their own buffer).
+constexpr uint32_t kTypeBit_PropObject = 70;
+
+// The mesh list of a geometry LOD (the world layer's opaque mesh is the
+// renderer's topology).
+agl::AglTopology* GeomTopology(ape::world::ApeObj* object, int lod)
+{
+    auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+    if (!def)
+        return nullptr;
+    return reinterpret_cast<agl::AglTopology*>(def->m_lods[lod].mesh);
+}
+
+// The replacement material list travels through the entities' per-part
+// alpha buffer, which the console holds as 32-bit words (one pointer each).
+// NOTE: the port's buffer API still takes 32-bit words, so the pointer
+// array is handed over as raw words (sizeof(void*) / 4 per part).
+const uint32_t* MaterialWords(const std::vector<agl::AglMaterial*>& materials)
+{
+    return reinterpret_cast<const uint32_t*>(materials.data());
+}
+uint32_t MaterialWordCount(const std::vector<agl::AglMaterial*>& materials)
+{
+    return static_cast<uint32_t>(materials.size() * (sizeof(agl::AglMaterial*) / sizeof(uint32_t)));
+}
+} // namespace
+
+// @func 0x00070BB8 CrossfadeCommand::Execute
+// Starts a timed fade of a character in which every part of its mesh is
+// drawn with a replacement material: the "Material" From -> To table names
+// it, parts whose material is drawn by the 0x11CCCBF1 shader class keep
+// their own one, others fall back to "DefaultMat". A part without any
+// replacement cancels the command. Without a table or default material the
+// character just fades. Prop objects the character holds get their
+// replacement materials from the "EntityChild" table naming them.
+void CrossfadeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (m_object == 0)
+        return;
+    ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object);
+    if (!var)
+        return;
+    entity::Entity* target = entity::EntityFromWorldObject(var->GetSceneObject(), false, false);
+    if (!target || !target->HasTypeBit(3))
+        return;
+    auto* character = static_cast<entity::Character*>(target);
+    if ((character->flags3C8 & entity::Character::kFlag3C8_Opaque) || !character->object)
+        return;
+
+    if (!m_defaultMaterial && m_defaultMat != 0)
+        m_defaultMaterial = agl::FindLiveMaterial(m_defaultMat);
+
+    if (!m_defaultMaterial && m_materials.IsEmpty()) {
+        character->BeginFade(m_duration, m_fromAlpha, m_toAlpha, m_flag23C, m_flag23B, nullptr, 0);
+    } else if (character->object->GetDef()) {
+        // Skinned geometry draws its second LOD in stereo output.
+        auto* def = static_cast<ape::world::ApeGeomDef*>(character->object->GetDef());
+        int lod = 0;
+        if (agl::GetDisplaySettings().stereoOutput && character->object->GetSkeleton() && def->m_lodCount > 1)
+            lod = 1;
+        if (agl::AglTopology* topology = GeomTopology(character->object, lod)) {
+            std::vector<agl::AglMaterial*> replacements(topology->meshCount, nullptr);
+            for (uint16_t i = 0; i < topology->meshCount; ++i) {
+                agl::AglMaterial* original = topology->meshes[i].material;
+                agl::AglMaterial* replacement = nullptr;
+                if (uint32_t to = m_materials.Find(original->nameHash))
+                    replacement = agl::FindLiveMaterial(to);
+                if (!replacement && m_keepShaderClass != 0) {
+                    agl::AglMaterial* live = agl::FindLiveMaterial(original->nameHash);
+                    if (live && live->shaderClass && live->shaderClass->GetNameHash() == m_keepShaderClass)
+                        replacement = live;
+                }
+                if (!replacement)
+                    replacement = m_defaultMaterial;
+                if (!replacement) {
+                    // "Material %s has no matching cross fade material!"
+                    // (the console's report is compiled out).
+                    return;
+                }
+                replacements[i] = replacement;
+            }
+            character->BeginFade(m_duration, m_fromAlpha, m_toAlpha, m_flag23C, m_flag23B,
+                                 MaterialWords(replacements), MaterialWordCount(replacements));
+        }
+    }
+
+    // The held prop objects.
+    if (!character->children)
+        return;
+    for (entity::EntityChildLink& link : *character->children) {
+        entity::Entity* child = link.child;
+        if (!child || !child->HasTypeBit(kTypeBit_PropObject) || !child->object)
+            continue;
+        agl::AglTopology* topology = GeomTopology(child->object, 0);
+        if (!topology)
+            continue;
+
+        ChildRemap* remap = nullptr;
+        for (int k = 0; k < m_childCount; ++k) {
+            if (m_children[k].name == child->object->GetNameHash()) {
+                remap = &m_children[k];
+                break;
+            }
+        }
+
+        std::vector<agl::AglMaterial*> replacements(topology->meshCount, nullptr);
+        for (uint16_t i = 0; i < topology->meshCount; ++i) {
+            if (!remap) {
+                replacements[i] = m_defaultMaterial;
+                continue;
+            }
+            agl::AglMaterial* replacement = nullptr;
+            if (uint32_t to = remap->materials.Find(topology->meshes[i].material->nameHash))
+                replacement = agl::FindLiveMaterial(to);
+            if (!replacement && m_flag23D)
+                replacement = m_defaultMaterial;
+            replacements[i] = replacement;
+        }
+        static_cast<entity::PropObjectEntity*>(child)->SetAlphaBuffer(
+            MaterialWords(replacements), static_cast<int>(MaterialWordCount(replacements)));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Damage

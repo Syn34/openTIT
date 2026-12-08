@@ -155,7 +155,16 @@ The full link was failing because of files outside `src/agl`: missing
   IFF chunk handlers (texture header/file/default, topology header, include, index
   buffer, bone table).
 * `AglStencilShadow.h/.cpp`, `AglShadowMap.h/.cpp`: stencil shadow geometry/settings,
-  shadow cascade settings and the shadow map base object (fields mostly unnamed).
+  shadow cascade settings and the shadow map objects. The cascade pipeline is ported:
+  install (surface views and depth textures), per-view fitting (`PrepareView` 0x0052CD5C:
+  slice corners or bounding sphere, texel snapping, depth range from the scene box,
+  light view-projection, screen-to-shadow matrix), the cascade pass (`RenderCascades`,
+  caster state, `DrawCasters`) and the deferred shadow pass (`DrawShadows` /
+  `DrawDeferredShadowPass`, stencil masked). Not ported: the caster volume of the
+  shadow map class (slot 7, 0x0052D0F0), the debug view (0x0052C6B8 / 0x0052BC9C) and
+  whatever fills the cascades' caster lists (SPU caster job; world side 0x0058CD44..).
+  The scene's call of `AglShadowSettings::PrepareView` is ApeScene slot 15 (0x00598E60,
+  not ported).
 
 ### Changes to earlier files
 

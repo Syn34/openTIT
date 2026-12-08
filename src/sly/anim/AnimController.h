@@ -30,17 +30,38 @@ class AnimLayer;
 using AnimEventCallback = void (*)(uint32_t event, bool fromAnnotation, void* userData);
 
 // Records of the controller's helper arrays (see AnimController::records60..).
-// NOTE: layouts unknown beyond their sizes and the owned object.
-// 0xE0-byte records (+0x60), found by name: a point held in the record's
-// frame and a weight that moves towards its target.
+// 0xE0-byte records (+0x60): the two-joint IK solvers (<JointTwoSolver>),
+// found by name: a chain of three joints (and an effector joint for layer
+// targets) bent towards a point held in the record's frame, with a weight
+// that moves towards its target. NOTE: the solve state between +0x50 and
+// +0xB0 is only initialised here; the pose code that uses it is not ported.
 struct alignas(16) AnimRecordE0 {
-    uint32_t name = 0;                // +0x00
-    uint8_t data_04[0xC4] = {};
-    float weight = 0.0f;              // +0xC8 current weight
-    float targetWeight = 0.0f;        // +0xCC
+    uint32_t name = 0;                // +0x00 solver name hash
+    int16_t joints[5] = {-1, -1, -1, -1, -1};   // +0x10 first, second, end joint (bone indices)
+    ape::Vec3 axis{};                 // +0x20 bend axis
+    float maxAngle = -1.0f;           // +0x30
+    float minAngle = 1.0f;            // +0x34
+    float gain[3] = {1.0f, 1.0f, 1.0f};   // +0x38
+    ape::Vec3 field_50{};             // +0x50
+    ape::Vec4 field_60{0.0f, 0.0f, 0.0f, 1.0f};   // +0x60 rotation
+    ape::Vec3 field_70{};             // +0x70
+    ape::Vec4 field_80{0.0f, 0.0f, 0.0f, 1.0f};   // +0x80 rotation
+    bool enabled = true;              // +0x90
+    bool targetsLayer = false;        // +0x91 target type 1 (a layer)
+    int32_t effector = -1;            // +0xA0 effector joint (layer targets)
+    ape::Vec4 field_B0{0.0f, 0.0f, 0.0f, 1.0f};   // +0xB0 rotation
+    uint32_t layer = 0;               // +0xC0
+    uint32_t targetType = 0;          // +0xC4
+    float weight = 1.0f;              // +0xC8 current weight
+    float targetWeight = 1.0f;        // +0xCC
     ape::Vec3 localPoint{};           // +0xD0
 };
-struct alignas(16) AnimRecord20 { uint8_t data[0x20]; };
+// 0x20-byte records (+0x64): the three-joint IK solvers (<JointThreeSolver>):
+// four joints and a bend axis.
+struct alignas(16) AnimRecord20 {
+    int16_t joints[4] = {-1, -1, -1, -1};   // +0x00 first, second, third, end joint
+    ape::Vec3 axis{};                 // +0x10
+};
 // Object owned by a 0x140-byte record (deleted through its virtual
 // destructor, slot 1).
 class AnimRecordObject {
@@ -173,6 +194,16 @@ public:
         poseHook = hook;
         poseHookArg = hook ? arg : nullptr;
     }
+
+    // Adds a two-joint IK solver (0x00351B60) / a three-joint IK solver
+    // (0x00351F30) over the joints named in the rig's skeleton; nothing
+    // without a rig or when a joint is missing (the effector joint only
+    // counts for layer targets, target type 1).
+    void AddJointTwoSolver(const char* name, uint32_t targetType, const char* firstJoint, const char* secondJoint,
+                           const char* endJoint, const char* effectorJoint, const ape::Vec3& axis, float gain,
+                           float minAngle, float maxAngle, uint32_t layer);
+    void AddJointThreeSolver(const char* firstJoint, const char* secondJoint, const char* thirdJoint,
+                             const char* endJoint, const ape::Vec3& axis);
 
     // Removes the controls playing `binding` (every control when null) from
     // the layers' skeletons (0x0034A1FC).

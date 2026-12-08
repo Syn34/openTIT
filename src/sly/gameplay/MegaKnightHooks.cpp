@@ -79,6 +79,7 @@ entity::GameCamera* MKGameCamera() { return nullptr; }
 void MKRippleKnock(entity::Entity*) {}
 void MKCameraRemoveMode(entity::GameCamera*, void*) {}
 void MKClearPlayerTargetingFlag(entity::Entity*) {}
+void MKSetPlayerTargetingFlag(entity::Entity*) {}
 void MKClearCharacterHooks(entity::Entity* boss)
 {
     entity::CharacterCompSetPoseHook(boss->GetCharacterComponent(), nullptr, nullptr);
@@ -98,8 +99,7 @@ ape::Matrix34 MKSpawnPointTransform(const Spawner*)
 
 bool MKListenerTakesBeamHits(entity::Entity* target)
 {
-    (void)target;
-    return false;
+    return target && target->listener && entity::ListenerSlot32(target->listener);
 }
 } // namespace gameplay
 } // namespace sly

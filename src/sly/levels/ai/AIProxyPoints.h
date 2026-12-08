@@ -82,6 +82,11 @@ void SetAIProxyPointTable(AIProxyPointTable* table);
 // the original).
 void EvalBezier(float t, ape::Vec3& out, const ape::Vec3& start, const ape::Vec3& control1,
                 const ape::Vec3& end, const ape::Vec3& control2);
+// Debug outline of a quad (four corners, two colours, a flag and a count).
+// NOTE: empty in the shipped game; the one caller (0x00146B90) gates it on
+// a debug switch.
+void DebugDrawQuad(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c, const ape::Vec3& d,
+                   const uint8_t* color, bool flag, const uint8_t* color2, uint32_t count);
 
 } // namespace levels
 } // namespace sly

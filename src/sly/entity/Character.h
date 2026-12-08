@@ -208,6 +208,15 @@ public:
     // Throws the character with a velocity (physics steering vector plus
     // the launch flag of the movement state).
     void Launch(const ape::Vec3& velocity);
+    // Throws the character at a point (0x0012B908); the second form only
+    // when it stands on the ground or climbs (0x0012BB9C).
+    void ThrowTowards(const ape::Vec3& target);
+    void DropTowards(const ape::Vec3& target);
+    // After a teleport: crawl on a nearby crawl spline when the character
+    // can, else fall (0x0012BF70).
+    void SettleAfterTeleport();
+    // Starts using `partner`'s interaction (0x0012D0F0).
+    void BeginInteraction(Entity* partner);
 
     // The binocucom can be brought out: it is put away, the ability is
     // usable, nothing is carried, no attack or shot is running and the

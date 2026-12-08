@@ -12,7 +12,9 @@
 #include <cstdint>
 #include <vector>
 
-namespace agl { class AglMaterial; class AglResource; class AglTexture; }
+#include "ape/math/ApeMath.h"
+
+namespace agl { class AglMaterial; class AglRenderTarget; class AglResource; class AglTexture; }
 
 namespace ape {
 namespace world {
@@ -30,11 +32,26 @@ struct ApeInstanceRenderPass {
     uint32_t textureCount = 0;                  // +0x28
 };
 
-// A view the render thread produced for a pass (0x70 bytes; only the first
-// two words are read here).
+// What a pass view draws into its target (virtual slot 14 of the console
+// object). NOTE: the class is not identified; the pass recorder (0x005AA998,
+// not ported) stores it.
+class ApeRenderPassSource {
+public:
+    virtual ~ApeRenderPassSource() = default;
+    virtual void DrawPass() = 0;
+};
+
+// A view the render thread produced for a pass (0x70 bytes).
 struct ApeRenderPassView {
     uint32_t passKey = 0;                       // +0x00 0: the main pass
     void* object = nullptr;                     // +0x04
+    ApeRenderPassSource* source = nullptr;      // +0x08 draws the pass
+    agl::AglRenderTarget* target = nullptr;     // +0x0C the pass render target
+    // The instance's local bounds and transform: only the pixels covered by
+    // this box are redrawn by the pass.
+    Vec3 boundsMin{};                           // +0x10
+    Vec3 boundsMax{};                           // +0x20
+    Matrix34 transform{};                       // +0x30
 };
 
 struct ApeRenderPassTable {
@@ -55,6 +72,20 @@ void ClearRenderPasses();
 // Calls fn(view.object, arg) for each view of the last finished frame made
 // for pass `passKey` (0x005AC470).
 void ForEachPassView(uint32_t passKey, void (*fn)(void* object, bool arg), bool arg);
+
+class ApeRenderObj;
+
+// Clips the convex polygon 'in' (count points) to the positive side of
+// 'plane' (normal, distance) into 'out'; returns the new point count (at
+// most count + 1).
+uint32_t ClipPolygonToPlane(const Vec4& plane, const Vec3* in, uint32_t count, Vec3* out);
+// Points the reflection target 'target' at the mirror image of what 'view'
+// sees in the reflecting face of 'obj' (its local z = 0 rectangle) on
+// 'plane', fitted to the part of the face inside the view, and records the
+// pass view for the render thread. Nothing happens when the face is out of
+// view. 'farMargin' is added to the distance of the face for the far plane.
+void RecordReflectionPassView(const agl::AglRenderTarget& view, agl::AglRenderTarget& target, const Vec4& plane,
+                              ApeRenderObj& obj, ApeRenderPassSource* source, float farMargin);
 
 // Render thread: draws the views of the last finished frame made for the
 // main pass (key 0) into their pass targets (0x005AC54C).

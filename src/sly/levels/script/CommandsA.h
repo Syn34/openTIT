@@ -7,6 +7,8 @@
 
 #include "sly/levels/script/ScriptCommand.h"
 
+namespace agl { class AglMaterial; }
+
 namespace sly {
 namespace levels {
 
@@ -328,6 +330,7 @@ public:
     explicit CrossfadeCommand(XmlElement* element);
     ~CrossfadeCommand() override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
 
     static constexpr int kMaxChildren = 4;
 
@@ -342,15 +345,17 @@ private:
     ChildRemap m_children[kMaxChildren];       // "EntityChild" children
     uint32_t m_object = 0;                     // +0x224 "object"
     uint32_t m_defaultMat = 0;                 // +0x228 "DefaultMat"
-    uint32_t m_field22C = 0;                   // +0x22C NOTE: runtime only
-    uint32_t m_field230 = 0;                   // +0x230 attribute 0x11CCCBF1
+    agl::AglMaterial* m_defaultMaterial = nullptr; // +0x22C "DefaultMat", looked up on first use
+    uint32_t m_keepShaderClass = 0;            // +0x230 attribute 0x11CCCBF1: parts drawn with
+                                               // this shader class keep their own material
     float m_duration = 0.0f;                   // +0x234 "duration"
     uint8_t m_fromAlpha = 0xFF;                // +0x238 "FromAlpha"
     uint8_t m_toAlpha = 0xFF;                  // +0x239 "ToAlpha"
     uint8_t m_childCount = 0;                  // +0x23A
-    bool m_flag23B = true;                     // +0x23B attribute 0x16C2F884
-    bool m_flag23C = false;                    // +0x23C attribute 0xF9D05ED8
-    bool m_flag23D = false;                    // +0x23D attribute 0xC1DF2672
+    bool m_flag23B = true;                     // +0x23B attribute 0x16C2F884 (fade stops at the target)
+    bool m_flag23C = false;                    // +0x23C attribute 0xF9D05ED8 (fade also tints)
+    bool m_flag23D = false;                    // +0x23D attribute 0xC1DF2672: unmatched parts of the
+                                               // held objects use the default material
 };
 
 // "Damage": damages an entity.

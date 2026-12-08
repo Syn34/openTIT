@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+namespace agl { class AglMaterial; class AglSubMesh; }
+
 namespace ape::world {
 
 // Sets up every world object type; called once at engine start.
@@ -31,5 +33,10 @@ void InitSplineInstances();
 // queued shape counters (0x011957E0..0x011957E4).
 bool WorldDebugDrawReady();
 uint16_t WorldDebugShapeCount(int index);
+
+// The untextured box (0x00F8895C) and its stencil-only material
+// (0x00F88960) the world draws volumes with; null before InitWorld.
+agl::AglMaterial* WorldShadowVolumeMaterial();
+agl::AglSubMesh* WorldShadowVolumeBox();
 
 } // namespace ape::world

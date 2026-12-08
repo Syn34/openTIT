@@ -19,6 +19,9 @@ void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, uint
 void AnimEventKnowledgeReleaseSlot(uint32_t userData);
 // The holder's empty fourth callback (0x0006528C).
 void AnimEventKnowledgeUnusedCallback();
+// The pose callback an enemy installs on its character (user data: the
+// EnemyAI) (0x00065404).
+void EnemyPoseCallback(void* enemy);
 
 } // namespace ai
 } // namespace levels

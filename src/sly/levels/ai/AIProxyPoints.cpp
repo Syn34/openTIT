@@ -104,5 +104,12 @@ void EvalBezier(float t, ape::Vec3& out, const ape::Vec3& start, const ape::Vec3
     out.z = wEnd * end.z + wControl2 * control2.z + wStart * start.z + wControl1 * control1.z;
 }
 
+// @func 0x00064D30 DebugDrawQuad
+void DebugDrawQuad(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c, const ape::Vec3& d,
+                   const uint8_t* color, bool flag, const uint8_t* color2, uint32_t count)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)color; (void)flag; (void)color2; (void)count;
+}
+
 } // namespace levels
 } // namespace sly

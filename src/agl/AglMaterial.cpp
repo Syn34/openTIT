@@ -731,7 +731,7 @@ int MaterialHeaderChunkHandler(ape::iff::IffReader* reader, void* arg)
         reader->ReadU32(&desc.textureHash);
     }
     desc.paramCount = static_cast<uint8_t>(reader->GetChunkRemaining() / 4);
-    for (uint8_t i = 0; i < desc.paramCount && i < 24; ++i)
+    for (uint8_t i = 0; i < desc.paramCount && i < AglMaterialDesc::kMaxParams; ++i)
         reader->ReadU32(reinterpret_cast<uint32_t*>(&desc.params[i]));
     material->Setup(&desc);
     return 1;

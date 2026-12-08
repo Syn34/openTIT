@@ -271,8 +271,12 @@ struct ProjectileLaunch {
     // +0x78: the elevation angle (radians) of an aimed launch, or the speed
     // of a direct one.
     float angleOrSpeed = 0.0f;
-    // +0x7C: the horizontal reach of an aimed launch (0: unlimited).
-    float maxRange = 0.0f;
+    // +0x7C: the horizontal reach of an aimed launch (0: unlimited), or for
+    // a direct launch (first byte) whether it takes the high arc.
+    union {
+        float maxRange = 0.0f;
+        bool highArc;
+    };
 };
 
 // Velocity of an aimed launch: unit direction and speed.
@@ -293,6 +297,18 @@ bool SolveAimedLaunch(LaunchSolution& out, const ProjectileLaunch& launch);
 // the solved arc, aimed at the aim point (shown by the carried marker).
 // Null when nothing was spawned or there was no solution (0x000EEE80).
 Entity* LaunchAimedProjectile(const ProjectileLaunch& launch);
+// Direction of a direct launch ("launch type 2") at the request's speed
+// (angleOrSpeed) that meets the aim point under the projectile's fall
+// acceleration; with `leadTarget` both the target's and the owner's
+// velocities are taken into account. False without gravity or when the aim
+// point is out of reach (0x000EE310).
+bool SolveDirectLaunch(ape::Vec3& direction, const ProjectileLaunch& launch);
+// Fires the projectile of a direct launch: without owner, definition or
+// target it just leaves the muzzle; otherwise it flies the solved direction
+// at the definition's speed (field_DC), its marker on the aim point (with
+// `leadTarget`, twice as far along the shot). Null when nothing was spawned
+// or there was no solution (0x000EE710).
+Entity* LaunchDirectProjectile(const ProjectileLaunch& launch);
 
 } // namespace entity
 } // namespace sly

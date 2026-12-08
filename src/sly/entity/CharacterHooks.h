@@ -310,8 +310,11 @@ void* EntityPlayDirectorScriptInstance(Entity* entity, uint32_t script);
 // Cull manager (0x00F64C38): gives a handle back (0x002F20A4).
 void CullManagerRelease(uint32_t handle);
 // Physics component steering point (+0x2A0, flag 0x800000 of +0x1A0, then
-// 0x00261328 with 2).
+// the air movement mode).
 void PhysicsCompSetTarget(EntityComponent* component, const ape::Vec3& point);
+// Switches the physics component (a components::PhysicsComponent) to a
+// movement mode (components::PhysicsMovementMode, 0x00261328).
+void PhysicsCompSetMovementMode(EntityComponent* component, uint32_t mode);
 // Attaches the entity a spawn produced with the attach record the spawn
 // parameters carry (Entity::AttachChild 0x000D15C0).
 void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* child);

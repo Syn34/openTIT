@@ -191,8 +191,8 @@ void RenderInstancePassViews();
 // Level switch b (0x010DDAD5): the ink outlines are drawn after the
 // translucent and z-translucent buckets instead of right after Translucent0.
 bool LevelOutlinesLate();
-// The HUD 3D view's usual drawScene (0x0048C91C, which runs the renderer's
-// sorted HUD scene draw 0x0051A918; not ported).
+// The HUD 3D view's usual drawScene (0x0048C91C): the renderer's sorted HUD
+// scene draw (agl::DrawHudScene, 0x0051A918).
 void HudViewDrawScene();
 // The AR server's target images (0x000AB7B0).
 void ARDrawTargets();

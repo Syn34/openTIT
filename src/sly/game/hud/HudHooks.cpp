@@ -9,6 +9,11 @@
 #include "sly/game/goals/JobManager.h"
 
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/sys/ApeCallBuffer.h"
+#include "sly/frame/FrameServices.h"
 
 namespace sly {
 namespace hud {
@@ -92,8 +97,25 @@ void UpgradeClearNew(uint32_t index) { UpgradeStateOf(index) &= uint8_t(~kUpgrad
 
 namespace sly {
 namespace hud {
-// TODO(0x004A6CF8 world draw call buffer)
-void HudQueueObjectDraw(ape::world::ApeObj* object, bool recurse) { (void)object; (void)recurse; }
+// Geometry and emitter instances are drawn by the renderer when it runs the
+// open pass's call buffer; other objects only pass the request on to their
+// children.
+// @func 0x004A6CF8 HudQueueObjectDraw
+void HudQueueObjectDraw(ape::world::ApeObj* object, bool recurse)
+{
+    if (!object)
+        return;
+    ape::ApeCallBuffer* calls = (g_game && g_game->openPassBuffers) ? g_game->openPassBuffers->current : nullptr;
+    const uint32_t type = object->GetType();
+    if (calls && (type == ape::world::kObjType_GeomInstance || type == ape::world::kObjType_EmitterInstance)) {
+        calls->Push([](void* obj) { ape::world::DrawObjectCallback(static_cast<ape::world::ApeRenderObj*>(obj)); },
+                    object);
+    }
+    if (!recurse)
+        return;
+    for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling())
+        HudQueueObjectDraw(child, recurse);
+}
 } // namespace hud
 } // namespace sly
 

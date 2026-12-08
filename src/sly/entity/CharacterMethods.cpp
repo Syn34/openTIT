@@ -13,13 +13,18 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/math/ApeBounds.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/Components.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/GameShellHooks.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
@@ -1418,6 +1423,159 @@ void Character::Launch(const ape::Vec3& velocity)
         data->timer = -1.0f;
         data->flags |= kLaunch_Pending;
     }
+}
+
+namespace {
+constexpr uint32_t kLaunch_Ballistic = 0x00400000u;
+constexpr uint32_t kLaunch_100 = 0x00000100u;
+constexpr uint32_t kLayer1_Thrown = 0x80000000u;
+constexpr uint32_t kClip_Thrown = 0x0022EC2Eu;
+} // namespace
+
+// @func 0x0012B908 Character::ThrowTowards
+// The character is thrown at `target`: the physics component goes into the
+// air steering to it (a player's stick pushes the point along the stick by
+// ThrownXZPushImpulse once it is deflected past ThrownXZPushJoyMin), both
+// state layers go to state 1, the movement state starts a ballistic flight
+// of ThrownBallisticTime (when positive), layer 1 is marked thrown and the
+// thrown clip plays.
+void Character::ThrowTowards(const ape::Vec3& target)
+{
+    EntityComponent* physics = GetComponent00();
+    if (!physics)
+        return;
+    PhysicsCompSetMovementMode(physics, components::kPhysMode_Air);
+
+    ape::Vec3 point = target;
+    if (classBits & 1) {
+        const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+        if (input->magnitude >= objects::g_characterThrownXZPushJoyMin.Get()) {
+            const float push = input->magnitude * objects::g_characterThrownXZPushImpulse.Get();
+            point.x += input->move.x * push;
+            point.y += input->move.y * push;
+            point.z += input->move.z * push;
+        }
+    }
+    auto* pc = static_cast<components::PhysicsComponent*>(physics);
+    pc->field_2A0 = {point.x, point.y, point.z, pc->field_2A0.pad};
+    pc->flags |= 0x00800000u;
+
+    SetState(0, 1);
+    SetState(1, 1);
+    const float ballisticTime = objects::g_characterThrownBallisticTime.Get();
+    if (ballisticTime > 0.0f) {
+        if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0))) {
+            data->flags |= kLaunch_Pending;
+            data->timer = ballisticTime;
+            data->flags |= kLaunch_Ballistic | kLaunch_100;
+        }
+    }
+    if (auto* layer1 = reinterpret_cast<uint32_t*>(EntityStateData(this, 1)))
+        *layer1 |= kLayer1_Thrown;
+    if (auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent()))
+        anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, kClip_Thrown, 0, false, -1);
+}
+
+namespace {
+// Ability 42 ("Crawl").
+constexpr int kAbility_Crawl = 42;
+constexpr uint32_t kLaunch_Placed200000 = 0x00200000u;   // NOTE: meaning unknown
+constexpr uint32_t kLaunch_Placed400000 = 0x00400000u;   // NOTE: meaning unknown
+
+// Layer 1 data of the crawl state.
+struct CrawlStateData {
+    uint8_t field_00[0x18];
+    ape::world::ApeSplineInstance* spline;   // +0x18
+    float t;                                 // +0x1C spline parameter
+    uint8_t field_20[4];
+    uint32_t kindWord;                       // +0x24 kind in the top byte, bit 23 cleared on attaching
+};
+
+} // namespace
+
+// @func 0x0012BF70 Character::SettleAfterTeleport
+// A character that can crawl and stands by a crawl spline starts crawling
+// on it; any other is dropped into the air (falling state, launch flags).
+void Character::SettleAfterTeleport()
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics)
+        return;
+    if (AbilityUsable(kAbility_Crawl)) {
+        CharacterSidleQuery query;
+        query.point = transform.translation;
+        query.direction = {0.0f, 0.0f, 0.0f, 0.0f};
+        query.radius = objects::g_characterAttachCrawlRadiusMax.Get();
+        query.limitAngle = false;
+        float t = 0.0f;
+        float distance = 0.0f;
+        auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+            return CharacterCrawlSplineFilter(candidate, static_cast<const CharacterSidleQuery*>(user));
+        };
+        ape::world::ApeSplineInstance* spline =
+            ape::world::FindClosestSpline(transform.translation, &t, &distance, filter, &query);
+        if (spline && distance <= objects::g_characterAttachCrawlRadiusMax.Get()) {
+            SetState(0, 0);
+            SetState(1, 10);
+            SetState(2, 0);
+            physics->SetBodyEnabled(true);
+            PhysicsCompSetMovementMode(physics, components::kPhysMode_Crawl);
+            if (auto* data = reinterpret_cast<CrawlStateData*>(EntityStateData(this, 1))) {
+                data->spline = spline;
+                data->t = t;
+                data->kindWord = (data->kindWord & 0x007FFFFFu) | (uint32_t(spline->GetKind()) << 24);
+            }
+            return;
+        }
+    }
+    PhysicsCompSetMovementMode(physics, components::kPhysMode_Air);
+    SetState(0, 1);
+    SetState(1, 0);
+    if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0)))
+        data->flags |= kLaunch_Placed200000 | kLaunch_Placed400000;
+}
+
+// @func 0x0012D0F0 Character::BeginInteraction
+// The character starts using `partner`'s interaction: a player shows the
+// character hint, an interaction with flag bit 29 switches the character's
+// physics off, the layers go to the interaction states (0, 6, 1) and the
+// partner is kept (referenced) in the layer 1 state data.
+void Character::BeginInteraction(Entity* partner)
+{
+    // NOTE: name from use; the interaction flag bit is not named elsewhere.
+    constexpr uint32_t kInteraction_NoUserPhysics = 0x20000000u;
+    if (!partner)
+        return;
+    auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(partner));
+    if (!interaction)
+        return;
+    if (classBits & 1)
+        ShowCharacterHint();
+    if (auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00())) {
+        if (interaction->interactFlags & kInteraction_NoUserPhysics) {
+            physics->SetOption(false);
+            physics->SetBodyEnabled(false);
+        }
+    }
+    SetState(0, 0);
+    SetState(1, 6);
+    SetState(2, 1);
+    if (auto* data = reinterpret_cast<Entity**>(EntityStateData(this, 1)))
+        *data = partner;
+    partner->AddRef();
+}
+
+// @func 0x0012BB9C Character::DropTowards
+// Only a character on the ground or climbing (movement modes 1 and 3) is
+// thrown towards `target`.
+void Character::DropTowards(const ape::Vec3& target)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics)
+        return;
+    const uint32_t mode = physics->MovementMode();
+    if (mode == components::kPhysMode_Ground || mode == components::kPhysMode_Climb)
+        ThrowTowards(target);
 }
 
 // @func 0x0012E41C Character::ClearGadgetAbilities

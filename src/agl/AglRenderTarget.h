@@ -38,6 +38,15 @@ struct alignas(16) AglFrustum {
 // Extracts the clip planes of a (row-vector) view-projection matrix.
 void FrustumFromMatrix(AglFrustum* frustum, const ape::Matrix44& viewProj);
 
+// Where a sphere lies against the planes of a frustum.
+enum class AglFrustumSide { Outside, Inside, Crossing };
+AglFrustumSide FrustumTestSphere(const AglFrustum& frustum, const ape::Vec4& sphere);
+// True unless an oriented box is wholly outside one of the frustum's
+// planes. The box has its centre at 'center', the axes of 'axes' (rows
+// x, y, z; the translation is not used) and the half sizes 'halfExtents'.
+bool FrustumIntersectsBox(const AglFrustum& frustum, const ape::Vec3& center, const float halfExtents[3],
+                          const ape::Matrix34& axes);
+
 // Smallest sphere around a slice of a view frustum between zNear and
 // zFar (camera looks down -z). 'corners' are opposite corners of the near
 // (0, 1) and far (2, 3) rectangles; the result is (0, 0, -centerZ, radius).
@@ -218,6 +227,9 @@ public:
     AglFog fog[2];                           // 0x80
     int32_t field_100 = -1;
     AglFrustum frustum;                      // 0x110
+    // 0x1F0: the mirror plane (normal, distance) of a planar reflection
+    // view, set by the world's reflection pass recorder.
+    ape::Vec4 clipPlane{};
     AglRenderSurface* surface = nullptr;     // 0x200: where the scene is drawn
     AglTexture* texture = nullptr;           // 0x204: render texture owning 'surface' (referenced)
     AglRenderCallbackList callbacks[2];      // 0x208: before / after the scene

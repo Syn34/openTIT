@@ -51,6 +51,8 @@ void SkinRequestFire(EntityComponent* skin)
         static_cast<components::WeaponComponent*>(skin)->flags |= components::WeaponComponent::kFlag_FireOnce;
 }
 bool EntityHasAttachPoint(Entity*, uint32_t) { return true; }
+// TODO(0x000EE710 direct launch, type 2): not ported in the entity module.
+Entity* LaunchDirectProjectile(const entity::ProjectileLaunch&, bool) { return nullptr; }
 void AIAddMeleeAttack(Entity* attacker, Entity* target, uint32_t bone, const MeleeAttackParams& params)
 {
     levels::ai::AIManager* manager = levels::ai::GetAIManager();

@@ -170,7 +170,7 @@ bool ElJefeAI::TowerReady() const
         return false;
     if (static_cast<entity::ScriptedEntity*>(player)->IsDead() || state == 0x10)
         return false;
-    if (stages[stageIndex].field_08[1] != field_6DC)
+    if (stages[stageIndex].field_0C != field_6DC)
         return false;
     switch (towerName) {
     case 0x93D8EE68u: return stage1Arena;
@@ -299,6 +299,68 @@ void ElJefeAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
     if (CharacterPlayClip(characterComp, clip))
         currentClip = clip;
     flags1 |= kF1_Hit;
+}
+
+// @func 0x00051B5C ElJefeAI::Slot50
+void ElJefeAI::Slot50()
+{
+    Stage& stage = stages[stageIndex];
+    AIProxyPointTable* table = GetAIProxyPointTable();
+    switch (towerName) {
+    case 0x8FA5D8C3u: {   // a random point of the chain
+        const int steps = ape::RandomInt(ape::g_gameRandom, 0, stage.head->childCount);
+        stage.point = stage.head;
+        for (int i = 0; i < steps; ++i)
+            stage.point = table->AtIndex(stage.point->prev);
+        break;
+    }
+    case 0x13234CFFu:
+    case 0x0A211E20u:
+    case 0x75742F32u:
+    case 0x75742F33u:
+    case 0x75742F34u:
+    case 0x75742F35u:
+    case 0x75742F36u:
+    case 0x75DCAF1Fu:     // the next point (the chain wraps)
+        if (field_713) {
+            field_713 = 0;
+            break;
+        }
+        stage.point = table->AtIndex(stage.point->prev);
+        break;
+    case 0xDD291809u:
+    case 0x194665B8u:     // the next point, none past the end
+        if (stage.point)
+            stage.point = stage.point->prev == stage.point->head ? nullptr : table->AtIndex(stage.point->prev);
+        break;
+    case 0x78348FE9u:
+        stage.point = nullptr;
+        break;
+    case 0x5E71DA39u: {   // the point nearest the target
+        const ape::Vec3 goal = AIController::GetTargetPosition();
+        auto distanceTo = [&goal](const AIProxyPoint* point) {
+            const ape::Vec3 at = InstancePosition(point->object);
+            const float dx = at.x - goal.x;
+            const float dy = at.y - goal.y;
+            const float dz = at.z - goal.z;
+            return std::sqrt(dx * dx + dy * dy + dz * dz);
+        };
+        AIProxyPoint* point = stage.head;
+        stage.point = point;
+        float best = distanceTo(point);
+        while (point->prev != point->head) {
+            point = table->AtIndex(point->prev);
+            const float distance = distanceTo(point);
+            if (best > distance) {
+                best = distance;
+                stage.point = point;
+            }
+        }
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 // @func 0x0004F530 ElJefeAI::Think

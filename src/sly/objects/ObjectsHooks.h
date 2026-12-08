@@ -206,6 +206,27 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity);
 void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate);
 bool WindFieldHasEntity(const WindSystem* field, const Entity* entity);
 void WindFieldSetEnabled(WindSystem* field, bool enabled);
+// Parameters of a wind field made from code rather than a trigger (the
+// dragon boss's breath wind): name, frame and strength / ramp tuning.
+struct WindFieldParams {
+    // 0x00767F08: fills every field.
+    WindFieldParams(uint32_t nameHash, uint32_t field04, const ape::Matrix34& frame, float strength, float rampUp,
+                    float rampDown, float field5C, float airDampeningTime, float airDampeningPercent, bool field68);
+
+    uint32_t name = 0;                // +0x00
+    uint32_t field_04 = 0;            // +0x04
+    ape::Matrix34 frame{};            // +0x10 (rows copied without their fourth component)
+    float strength = 0.0f;            // +0x50
+    float rampUp = 0.0f;              // +0x54
+    float rampDown = 0.0f;            // +0x58
+    float field_5C = 0.0f;            // +0x5C
+    float airDampeningTime = 0.0f;    // +0x60
+    float airDampeningPercent = 0.0f; // +0x64
+    bool field_68 = false;            // +0x68
+};
+// A wind field (0xB0 bytes) built from such parameters (0x004ACD68 with a
+// parameter block). Null until the wind field module is ported.
+WindSystem* WindFieldCreate(const WindFieldParams& params);
 // Occupant capacity of wind triggers (global 0x00F64A30).
 uint16_t WindTriggerCapacity();
 

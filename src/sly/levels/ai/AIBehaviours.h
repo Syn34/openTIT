@@ -17,8 +17,9 @@
 
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
 namespace sly::hud { class HudObject; }
-namespace sly::entity { class GameCamera; class ActorEntity; struct EntityHitRecord; }
+namespace sly::entity { class GameCamera; class ActorEntity; class EntityDef; struct EntityHitRecord; }
 namespace sly::camera { class CameraMode; class StrafeCameraMode; }
+namespace sly { class WindSystem; }
 
 namespace sly {
 namespace levels {
@@ -384,6 +385,18 @@ public:
     // The target is within the longer of the ranged and far attack ranges
     // and, when the settings ask for it, in sight (0x00034444).
     bool TargetInAttackRange();
+    // May attack the target now: always without one; against a player (or
+    // an entity without AI) with Enemy.AttackControllerUseTimer only while
+    // on screen, one attack every AI.AttackFrequency seconds among all
+    // enemies; against characters of type bit 4 one time in four
+    // (0x00033568).
+    bool AttackAllowed();
+    // Picks the next point to search around the attach position and makes it
+    // home: search step (field_1C8) 0 the attach position itself, 1 a random
+    // horizontal direction Enemy.SearchRange away, later ones that direction
+    // turned by 90 degrees each time; snapped to the nav mesh. Heavy enemies
+    // keep the attach position with a leash of 5 (0x00030CE0).
+    void PickSearchPoint();
     void TickEntity(float dt) override;
     float AgentRadius() override;
     float Slot16() override;
@@ -409,6 +422,9 @@ public:
     // Byte +0x1D1.
     enum EnemyFlagsB : uint8_t {
         kEB_Bit1      = 0x02,   // in combat range checks
+        kEB_AimPitch  = 0x08,   // the aim follows the target's height
+        kEB_Aim       = 0x10,   // bend the spine towards the target
+        kEB_LookAt    = 0x20,   // the head looks at the target
         kEB_FarSearch = 0x40,   // nav search radius 500 instead of 50
     };
     // Byte +0x1D2.
@@ -493,6 +509,18 @@ public:
     // (0x00036DF0).
     void EnterState() override;
     void ExitState() override;
+    // Slot 53: the state that follows the current one once its clip ends
+    // (or a rethink is forced): the taunt, the player-down reaction, idle
+    // and patrol, turret and cover, the search after an alert, chase and
+    // attack choices by range, and the knock-down / stun / sleep chains
+    // (0x00034598).
+    void ChooseState() override;
+    // Slot 57: per-state timers and checks: turret attack and cover timers,
+    // the patrol idle timer and following an entity, the chase (attack, or
+    // give up and search once the player has been out of sight too long),
+    // easing back into cover and to the spawn point, landing from falls and
+    // knock-downs, stun and sleep times (0x00039670).
+    void UpdateState(float dt) override;
     // Script commands: "Idle", "follow" (an entity), "gotopos", walk a
     // proxy point patrol, "anim", "Turn", "Attack", guard, "return", and
     // forced states (stunned, knocked down, dead...) (0x00032A78).
@@ -509,6 +537,13 @@ public:
     // otherwise damage to the character, and the attacker becomes the
     // target (0x00031E58).
     void OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info) override;
+    // Pose callback of the character (installed through the anim event
+    // listener): the head looks at the target, the aim weight eases in or
+    // out, the aim pitch follows the target's height (plus
+    // Enemy.TorsoIKAngleOffset) and the three spine bones (0xB3521F35..37)
+    // each get a third of the pitch, weighted, as rotation overrides of the
+    // next pose (0x00033F10).
+    void UpdateAimPose();
     // Claims the best free surround record around the player (part of Update).
     void ClaimSurroundRecord(float dt);
 
@@ -536,7 +571,9 @@ public:
     // last patrol interaction).
     float patrolInteractionTime = 0.0f;
     float field_1B8 = 0.0f;           // +0x1B8 time engaged without a surround record
-    ape::Vec3 field_1BC{};            // +0x1BC
+    float aimPitch = 0.0f;            // +0x1BC pitch (radians) to the target the spine bends by
+    float field_1C0 = 0.0f;           // +0x1C0
+    float aimWeight = 0.0f;           // +0x1C4 0..1, eases in while aiming (2 per second)
     // +0x1A8 shrink time left (AI.ShrinkTime when shrunk): the scale eases
     // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
     float shrinkTimer = 0.0f;
@@ -643,7 +680,7 @@ struct BismarqueStepList {
 };
 struct BismarquePhase {         // 0x74 bytes
     float healthScale = 1.0f;   // +0x00 Bismarque's health in this phase (times Entity.Bismarque.Health)
-    void* const* field_04 = nullptr;   // +0x04 NOTE: QTE pattern lists (count at +0x0C)
+    void* const* qteSets = nullptr;    // +0x04 the QTE pattern sets (BismarqueAI::QtePatternSet), count at +0x0C
     uint32_t field_08 = 0;
     uint16_t field_0C = 0;      // +0x0C
     uint16_t field_0E = 0;
@@ -682,6 +719,9 @@ public:
     ape::Vec3 GetTargetPosition() override;
     bool Think(float dt) override;
     float GravitySpeed() override;
+    // Slot 5: the base update, then the blizzard wind field follows the
+    // character, and the target is always the player (0x0003F8B0).
+    void Update(float dt) override;
 
     // Moves the two ground markers to their anchors (0x0004399C).
     void UpdateMarkers();
@@ -690,6 +730,11 @@ public:
     // Weight of moving to `point` facing `direction`: lower distance and
     // turning count better with the default (negative) weights (0x00044318).
     float ScoreTargetPoint(const ape::Vec3& point, const ape::Vec3& direction) const;
+    // Walks the travel spline from the point nearest Bismarque both ways in
+    // steps of half a metre (16 each) and makes home the last point found
+    // that scores better than the starting one; field_240 takes the tangent
+    // of the last point tried (0x000443F8).
+    void PickTravelPoint();
     // Counter attack cool-down ran out and the player is close (0x00046638).
     bool CounterAttackReady(float dt);
     // Once the current clip is done (or the idle clip plays): plays a turn
@@ -708,6 +753,11 @@ public:
     void EnterStepState();
 
     uint32_t modeFlags = 0;                // +0x204 bit 30 mode C, bit 31 mode B
+    // Where the player character (when it has type bit 1) will be `dt`
+    // seconds from now, extrapolated with field_210 (NOTE: read as the
+    // player's velocity; its writer is not ported); the origin without a
+    // player (0x007353C8).
+    ape::Vec3 PredictPlayerPosition(float dt) const;
     // +0x220 two cull manager handles (each a 16-bit handle and an in-use half).
     struct CullHandle {
         uint16_t handle;
@@ -715,7 +765,9 @@ public:
     };
     CullHandle cullHandles[2] = {};
     AICameraMode* fightCamera = nullptr;   // +0x26C
-    class AIOwnedObject* effectObject = nullptr;   // +0x284 deleted on detach (virtual slot 1)
+    // +0x284 the blizzard: a wind field that follows the character (deleted
+    // on detach).
+    WindSystem* blizzard = nullptr;
     uint32_t field_2B8 = 0;                // +0x2B8
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
@@ -729,9 +781,26 @@ public:
     template <size_t N> struct Record { uint8_t bytes[N]; };
     // +0x134 the buttons of the QTE game (0x70 bytes each). NOTE: only the
     // fields used by the ported code are named.
+    // One button of a QTE pattern (0x14 bytes).
     struct QteKey {
-        uint32_t field_00;
+        uint32_t kind;                        // +0x00 which button (0-3, picks the template and script)
         float time;                           // +0x04 when the button is due
+        uint32_t field_08;
+        uint32_t field_0C;
+        uint8_t field_10;                     // +0x10 NOTE: handed to the button script (0x71FE8003)
+        uint8_t field_11[3];
+    };
+    // A QTE pattern: its keys in order.
+    struct QteKeyList {
+        const QteKey* keys;                   // +0x00
+        uint32_t field_04;
+        uint16_t count;                       // +0x08
+    };
+    // The patterns one QTE round picks from (one at random).
+    struct QtePatternSet {
+        const QteKeyList* const* patterns;    // +0x00
+        uint32_t field_04;
+        uint16_t count;                       // +0x08
     };
     struct QteButton {
         ape::Vec3 position;                   // +0x00 where it starts moving
@@ -739,7 +808,8 @@ public:
         ape::Vec3 target;                     // +0x30 where it moves to
         const QteKey* key;                    // +0x40
         ape::world::ApeObj* object;           // +0x44 the button's object
-        uint8_t field_48[8];
+        ape::world::ApeObj* locator;          // +0x48 the child named after the button's kind
+        float locatorZ;                       // +0x4C the locator's local z
         ape::ApeAnimScriptInstance* script;   // +0x50
         float interpTime;                     // +0x54
         float delay;                          // +0x58
@@ -752,6 +822,17 @@ public:
     // first anchor (their targets along the detect bar by their key time),
     // one after another (the last first, `skip` buttons fewer) (0x00043784).
     void RestartQteButtons(int skip);
+    // A new QTE round: the buttons still out fly off to the end of the
+    // detect bar one after another, the first QTE trigger is enabled, the
+    // effect script goes to its QTE state (0x8C0A3A7E), a random pattern of
+    // the phase's QTE set field_2B0 is made into buttons (template clones
+    // with their script), the ground markers are shown at their anchors and
+    // the new buttons are brought in (0x00043BC0).
+    void StartQteRound();
+    // +0x2A0 button templates by key kind (3, 1, 2, 0). NOTE: writer not ported.
+    ape::world::ApeObj* qteTemplates[4] = {};
+    int32_t qteSet = 0;                    // +0x2B0 QTE pattern set of the phase. NOTE: writer not ported
+    int32_t qteSetCount = 0;               // +0x2B4 number of QTE sets of the phase
     // In state 0x19 and with no cutscene queued: hides (or shows) the two
     // ground markers and switches the attack effect scripts to their hidden
     // (0x8C3F8D2E) or shown (0x28298107) state (0x00041A08).
@@ -826,18 +907,63 @@ public:
     // Slot 19: distance the current clip's root motion still covers (0x00048F48).
     float FacingLockRadius() override;
     Entity* qteTriggers[2] = {};           // +0x2BC
+    // Slot 58: leaving the QTE game (25) or its failure state (27) ends the
+    // effect script's state, gives the player back to its own controller and
+    // idles its AI; the QTE game also closes its HUD element, disables the
+    // QTE triggers, hides the markers, releases the buttons, enables the
+    // 0x2C4 trigger and the player's follow element and marks the player
+    // (class bit 0). States 0, 3, 13, 18, 20 and the QTE game clear the
+    // flags0 bits 2 and 4 (0x00048750).
+    void ExitState() override;
+    // Slot 53: the state after the one that ended (once the clip is done):
+    // most attack states end their step (AdvanceStep, some first clearing
+    // the flags0 bits 2 and 4), the multi-clip attack (11) replays state 9
+    // for each clip set of the step, others chain to their follow-up state;
+    // state 21 freezes the root motion; unknown states reset the clip loops
+    // (0x00042E30).
+    void ChooseState() override;
+    // Ends the current step: the flags0 bits 2 and 4 are cleared first
+    // (inline in ChooseState).
+    void EndStep();
+    // The spline the next travel step follows becomes the current one
+    // (+0x2D8 / +0x2F0) (inline in ChooseState).
+    void TakeNextTravelSpline();
+    ape::world::ApeObj* nextTravelSpline = nullptr;   // +0x2D0 NOTE: writer not ported
+    ape::world::ApeObj* travelSpline = nullptr;       // +0x2D8
+    float travelLength = 0.0f;             // +0x2F0 length of travelSpline (0 without)
+    int32_t qteHudState = 0;               // +0x288 NOTE: 2/3 play the HUD element's state 4 first
+    hud::HudObject* qteHud = nullptr;      // +0x28C NOTE: writer not ported
+    Entity* qteEndTrigger = nullptr;       // +0x2C4 NOTE: writer not ported
     ape::world::ApeObj* playfieldCentre = nullptr;   // +0x25C
     int32_t clipEntry = 0;                 // +0x258 entry of the current step's clip sets
     ape::ApeAnimScriptInstance* effectScript = nullptr;   // +0x270
     void* phaseSpline = nullptr;           // +0x2D4
     float phaseTimer = 0.0f;               // +0x2FC
-    ape::Vec3 field_210{};                 // +0x210
+    ape::Vec3 field_210{};                 // +0x210 velocity PredictPlayerPosition extrapolates with
     uint16_t field_220 = 0, field_222 = 0; // +0x220
     uint16_t field_224 = 0, field_226 = 0; // +0x224
     uint32_t field_230 = 0;                // +0x230
     ape::Vec3 field_240{0.0f, 0.0f, 1.0f, 0.0f};   // +0x240 a direction (the engine's default forward)
     float qteIntroDelay = 0.0f;            // +0x2C8 Entity.Bismarque.QTE.Game.IntroDelayTimeMax
-    uint32_t field_308 = 0;                // +0x308 flag bits 29-31 cleared
+    // +0x308 beatdown flags: bit 31 a punch landed (damage pending), bit 30
+    // the next punch comes from the other side, bit 29 the health loot was
+    // thrown.
+    uint32_t field_308 = 0;
+    enum BeatdownFlags : uint32_t {
+        kBeat_Landed   = 0x80000000u,
+        kBeat_LeftSide = 0x40000000u,
+        kBeat_Looted   = 0x20000000u,
+    };
+    float punchCooldown = 0.0f;            // +0x2F4
+    Entity* beatdownPuncher = nullptr;     // +0x300 the player who landed the last punch
+    float beatdownDamage = 0.0f;           // +0x304 damage of the pending punch
+    // While beaten down: the player's punch buttons (pad 0 bits 4/5), once
+    // the cool-down is over, or `forced`, play the next punch clip (sides
+    // alternate) and make the player character play the matching idle
+    // clip; the first unforced punch throws out the health loot; the punch
+    // lands with Entity.Bismarque.BeatdownSmackDamage (1000 when forced)
+    // (0x000460A0).
+    void BeatdownPunch(float dt, bool forced);
 };
 class ElJefeAI : public AIController {
 public:
@@ -849,7 +975,9 @@ public:
     struct Stage {
         uint32_t field_00 = 0;
         AIProxyPoint* point = nullptr;   // +0x04 where El Jefe stands
-        uint32_t field_08[3] = {};
+        AIProxyPoint* head = nullptr;    // +0x08 first point of the stage's chain
+        uint32_t field_0C = 0;           // +0x0C compared with field_6DC
+        uint32_t field_10 = 0;
     };
     static constexpr int kMaxStages = 0x34;   // NOTE: count assumed (stages run up to +0x600)
     static constexpr int kMaxSpawned = 0x80;  // NOTE: capacity assumed (array runs up to +0x91C)
@@ -899,7 +1027,14 @@ public:
     void UpdateLightning(float dt);
     uint32_t field_6DC = 0;             // +0x6DC compared with the current stage's word +0x0C
     float lightningTimer = 0.0f;        // +0x700
-    uint32_t towerName = 0;             // +0x708 0x93D8EE68 / 69 / 6A: towers 1-3
+    // +0x708 0x93D8EE68 / 69 / 6A: towers 1-3; other values say how the
+    // stage point moves on (see Slot50).
+    uint32_t towerName = 0;
+    // Slot 50: moves the current stage's point along its chain as the
+    // command in towerName says: to a random point, the next one (wrapping;
+    // skipped once after field_713), the next one or none at the end, none,
+    // or the one nearest the target (0x00051B5C).
+    void Slot50() override;
     bool stage3Arena = false;           // +0x70E
     Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
     bool stage1Arena = false;           // +0x70C
@@ -985,6 +1120,19 @@ public:
     ape::world::ApeObj* stageObjectsA[5] = {};
     ape::world::ApeObj* stageObjectsB[5] = {};
     float musicNoteTime = 0.0f;     // +0x1410 time the final phase's notes have been flying
+    entity::EntityDef* musicNoteDef = nullptr;   // +0x1414 NOTE: set by Attach (not ported)
+    // Spawns a music note (an entity of musicNoteDef named
+    // "INST_Shield_<state time>") at `frame`, flying along its z axis at
+    // `speed`; it is kept (counted) until detach. Nothing happens once 256
+    // are kept (0x00058488).
+    void SpawnMusicNote(const ape::Matrix34& frame, float speed);
+    // The final phase's note shield: every Entity.MsDecibel.ShieldSpawnRate
+    // sixtieths of a second a note leaves from 7.2 units above her, turned
+    // about the up axis by ShieldOffset1 plus ShieldSpinRate degrees per
+    // second of the state, at ShieldSpeedBase plus a speed that swings
+    // between ShieldSpeedAddMin and Max over ShieldCycleDuration (times
+    // ShieldSpread) (0x0005A388).
+    void SpawnShieldNotes();
     // The final phase's music notes: dead ones are dropped (released), a
     // live one within 1.5 units of the player hits the player (impact of
     // Entity.MsDecibel.Final.MusicNoteDamage away from Ms Decibel's

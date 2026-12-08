@@ -11,6 +11,7 @@
 #pragma once
 
 #include "ape/memory/ApeTArray.h"
+#include "ape/world/ApeShadowCasters.h"
 
 #include <cstdint>
 
@@ -21,6 +22,8 @@ class ApeStringPool;
 namespace ape::world {
 
 class ApeObj;
+class ApeRenderObj;
+struct ApeVisRecord;
 
 // An object a scene owns: everything created while its files were loaded
 // (definitions, instances, textures, materials). The console keeps plain
@@ -59,9 +62,19 @@ public:
     // Slot 14. NOTE: one of the SPU render job virtuals on the console
     // (0x00598B3C, not ported).
     virtual void VirtualSlot14() {}
-    // TODO(0x00598E60 ApeScene::VirtualSlot15) last render virtual of the
-    // base scene; the level scene replaces it with an empty one.
-    virtual void VirtualSlot15() {}
+
+    // Shadow casters (ApeShadowCasters.h/.cpp).
+    // Slot 10: tests the draw records of 'count' instances against the
+    // cascades of the world's shadow map and queues the casters.
+    virtual void GatherShadowCasters(ApeRenderObj* const* objects, uint32_t count);
+    // Slot 11: the same for 'count' consecutive draw records.
+    virtual void GatherShadowCasters(const ApeVisRecord* records, uint32_t count);
+    // Slot 13: the caster test of one group of cascades.
+    virtual ApeShadowCasterJob BeginShadowCasterJob(uint32_t cascadesPerJob, uint32_t jobIndex);
+    // Slot 15: once per frame for the main view: fits the cascades to
+    // 'view' and gathers their casters. The level scene replaces it with an
+    // empty one and runs the base version from its own draw.
+    virtual void UpdateShadowCasters(agl::AglRenderTarget* view);
 
     bool OwnsRegions() const { return (m_flags & kFlag_OwnsRegions) != 0; }
     uint8_t GetSlot() const { return m_slot; }
@@ -114,8 +127,13 @@ public:
     void VirtualSlot8() override {}
     // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
     void VirtualSlot12() override {}
-    // @func 0x0059AF54 ApeLevelScene::VirtualSlot15
-    void VirtualSlot15() override {}
+    // The console hands the caster test to SPU jobs; the PC runs it on the
+    // CPU, one cascade at a time.
+    void GatherShadowCasters(ApeRenderObj* const* objects, uint32_t count) override;
+    void GatherShadowCasters(const ApeVisRecord* records, uint32_t count) override;
+    ApeShadowCasterJob BeginShadowCasterJob(uint32_t cascadesPerJob, uint32_t jobIndex) override;
+    // @func 0x0059AF54 ApeLevelScene::UpdateShadowCasters
+    void UpdateShadowCasters(agl::AglRenderTarget*) override {}
 };
 
 // Makes objects owned by a scene leave it when they are destroyed (installs

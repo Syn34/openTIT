@@ -381,6 +381,21 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity) { (void)field; (void)
 void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate) { (void)field; (void)entity; (void)immediate; }
 bool WindFieldHasEntity(const WindSystem* field, const Entity* entity) { (void)field; (void)entity; return false; }
 void WindFieldSetEnabled(WindSystem* field, bool enabled) { (void)field; (void)enabled; }
+WindSystem* WindFieldCreate(const WindFieldParams& params) { (void)params; return nullptr; }
+
+// @func 0x00767F08 WindFieldParams::WindFieldParams
+WindFieldParams::WindFieldParams(uint32_t nameHash, uint32_t field04, const ape::Matrix34& frameIn, float strengthIn,
+                                 float rampUpIn, float rampDownIn, float field5C, float airDampeningTimeIn,
+                                 float airDampeningPercentIn, bool field68)
+    : name(nameHash), field_04(field04), strength(strengthIn), rampUp(rampUpIn), rampDown(rampDownIn),
+      field_5C(field5C), airDampeningTime(airDampeningTimeIn), airDampeningPercent(airDampeningPercentIn),
+      field_68(field68)
+{
+    frame.xAxis = {frameIn.xAxis.x, frameIn.xAxis.y, frameIn.xAxis.z, frame.xAxis.pad};
+    frame.yAxis = {frameIn.yAxis.x, frameIn.yAxis.y, frameIn.yAxis.z, frame.yAxis.pad};
+    frame.zAxis = {frameIn.zAxis.x, frameIn.zAxis.y, frameIn.zAxis.z, frame.zAxis.pad};
+    frame.translation = {frameIn.translation.x, frameIn.translation.y, frameIn.translation.z, frame.translation.pad};
+}
 uint16_t WindTriggerCapacity() { return 0x20; }
 
 void EntitySetVisibilityDeferred(Entity* entity, bool visible, bool deferred) { (void)entity; (void)visible; (void)deferred; }

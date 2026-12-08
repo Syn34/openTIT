@@ -2029,8 +2029,8 @@ public:
 };
 
 class SlyCharacterEyeTechnique : public AglTechnique {
-    // TODO(0x005BE100 SlyCharacterEyeTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABD1C SlyCharacterEyeTechnique::~SlyCharacterEyeTechnique
@@ -2357,13 +2357,13 @@ const ape::Matrix44 kTextureBias = { {
 } };
 
 // @func 0x005B0CF0 BuildProjectorMatrix
-// Texture projection of a projector at 'eye' looking at 'target': item space
-// to projector view, projection and texture space, stored transposed (as
-// vertex constants). 'localDirection' receives the projector's backward
-// axis (from the target to the eye) in the item's space.
+// Texture projection of a projector at 'eye' looking at 'target': object
+// space (transform 'world') to projector view, projection and texture
+// space, stored transposed (as vertex constants). 'localDirection' receives
+// the projector's backward axis (from the target to the eye) in object space.
 void BuildProjectorMatrix(ape::Vec3& localDirection, float transposed[16], const ape::Vec3& eye,
                           const ape::Vec3& target, const ape::Vec3& up, const ape::Matrix44& projection,
-                          const AglRenderItem* item, const ape::Matrix44& bias)
+                          const ape::Matrix34& world, const ape::Matrix44& bias)
 {
     ape::Matrix44 view{};
     ape::MatrixLookAt(view, eye, target, up);
@@ -2371,16 +2371,16 @@ void BuildProjectorMatrix(ape::Vec3& localDirection, float transposed[16], const
         view.rows[i].w = 0.0f;
     view.rows[3].w = 1.0f;
 
-    ape::Matrix44 world{};
-    world.rows[0] = { item->axisX[0], item->axisX[1], item->axisX[2], 0.0f };
-    world.rows[1] = { item->axisY[0], item->axisY[1], item->axisY[2], 0.0f };
-    world.rows[2] = { item->axisZ[0], item->axisZ[1], item->axisZ[2], 0.0f };
-    world.rows[3] = { item->position[0], item->position[1], item->position[2], 1.0f };
+    ape::Matrix44 world44{};
+    world44.rows[0] = { world.xAxis.x, world.xAxis.y, world.xAxis.z, 0.0f };
+    world44.rows[1] = { world.yAxis.x, world.yAxis.y, world.yAxis.z, 0.0f };
+    world44.rows[2] = { world.zAxis.x, world.zAxis.y, world.zAxis.z, 0.0f };
+    world44.rows[3] = { world.translation.x, world.translation.y, world.translation.z, 1.0f };
 
     ape::Matrix44 projToTexture, viewToTexture, worldToTexture;
     ape::Matrix44Mul(projToTexture, projection, bias);
     ape::Matrix44Mul(viewToTexture, view, projToTexture);
-    ape::Matrix44Mul(worldToTexture, world, viewToTexture);
+    ape::Matrix44Mul(worldToTexture, world44, viewToTexture);
     for (int r = 0; r < 4; ++r) {
         const ape::Vec4& row = worldToTexture.rows[r];
         transposed[0 * 4 + r] = row.x;
@@ -2391,7 +2391,15 @@ void BuildProjectorMatrix(ape::Vec3& localDirection, float transposed[16], const
 
     // The view matrix's third column is its backward axis in world space.
     const ape::Vec3 backward = { view.rows[0].z, view.rows[1].z, view.rows[2].z, 0.0f };
-    ape::Matrix34InvRotateVector(localDirection, backward, ItemMatrix(item));
+    ape::Matrix34InvRotateVector(localDirection, backward, world);
+}
+
+// The same for a render item (the item's transform).
+void BuildProjectorMatrix(ape::Vec3& localDirection, float transposed[16], const ape::Vec3& eye,
+                          const ape::Vec3& target, const ape::Vec3& up, const ape::Matrix44& projection,
+                          const AglRenderItem* item, const ape::Matrix44& bias)
+{
+    BuildProjectorMatrix(localDirection, transposed, eye, target, up, projection, ItemMatrix(item), bias);
 }
 
 // @func 0x005B0FB0 ProjTxrTechnique::Draw
@@ -3084,6 +3092,105 @@ void SlyCharacter2Technique::End(AglMaterial* material)
 void SlyCharacterEyeTechnique::BeginMaterial(AglMaterial* material)
 {
     (void)material;
+}
+
+// @func 0x005BE100 SlyCharacterEyeTechnique::Draw
+// Character eyes: two texture projectors (iris and highlight) defined in
+// the eye's space by the material constants, projected onto the eye with
+// the item's unscaled transform. Material constants:
+//   0, 2      fragment constant 3 (x, y)
+//   1, 21..23 field of view, near, far and aspect of both projectors
+//   3..11     projector A: position, target, up vector
+//   12..20    projector B: position, target, up vector
+//   24, 25    vertex constant 13
+//   26, 27    rotations about Z (vertex constants 0x21..0x23, 0x24..0x26)
+//   28..31    vertex constant 14
+// Fragment constant 0 is projector B's target, 1 the eye in the item's
+// space; fragment constant 3's z fades from 1 to 0 as the eye goes from 3
+// to 6 units (scaled by the view's zoom) away from the camera.
+void SlyCharacterEyeTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+    if (item->lightMask & kItemLight_Lit)
+        UploadLightBlock(item, false, 0);
+
+    const ape::Matrix34 world = ItemMatrix(item);
+    ape::Matrix34 unscaled{};
+    ape::Vec3 scale{};
+    ape::Matrix34Decompose(world, unscaled, scale);
+    UploadLocalEye(item, 1);
+
+    const float* constants = item->material->constants;
+    auto constant = [constants](int index) { return constants ? constants[index] : 0.0f; };
+    auto vec = [&](int first) { return ape::Vec3{ constant(first), constant(first + 1), constant(first + 2), 0.0f }; };
+
+    const ape::Vec3 targetB = vec(15);
+    const float targetValue[4] = { targetB.x, targetB.y, targetB.z, 1.0f };
+    SetShaderConstant(0, targetValue);
+
+    // The projectors' points and up vectors in world space.
+    auto toWorldPoint = [&](const ape::Vec3& p) {
+        ape::Vec3 out{};
+        ape::Matrix34TransformPoint(out, p, unscaled);
+        return out;
+    };
+    auto toWorldVector = [&](const ape::Vec3& v) {
+        ape::Vec3 out = v;
+        ape::Matrix34RotateVectorInPlace(out, unscaled);
+        return out;
+    };
+    const ape::Vec3 eyeA = toWorldPoint(vec(3)), targetA = toWorldPoint(vec(6)), upA = toWorldVector(vec(9));
+    const ape::Vec3 eyeB = toWorldPoint(vec(12)), targetBWorld = toWorldPoint(vec(15)),
+                    upB = toWorldVector(vec(18));
+
+    gpu::CommandList& cmd = Cmd();
+    ape::Matrix44 projection{};
+    ape::Vec3 direction{};
+    float textureMatrix[16];
+
+    ape::MatrixPerspectiveFov(constant(1), constant(23), constant(21), constant(22), projection);
+    BuildProjectorMatrix(direction, textureMatrix, eyeA, targetA, upA, projection, unscaled, kTextureBias);
+    cmd.SetVertexProgramConstants(4, 16, textureMatrix);
+    const float directionA[4] = { direction.x, direction.y, direction.z, 1.0f };
+    cmd.SetVertexProgramConstants(8, 4, directionA);
+
+    ape::MatrixPerspectiveFov(constant(1), constant(23), constant(21), constant(22), projection);
+    BuildProjectorMatrix(direction, textureMatrix, eyeB, targetBWorld, upB, projection, unscaled, kTextureBias);
+    cmd.SetVertexProgramConstants(9, 16, textureMatrix);
+
+    const float params13[4] = { constant(24), constant(25), 0.0f, 0.0f };
+    cmd.SetVertexProgramConstants(0xD, 4, params13);
+    const float params14[4] = { constant(28), constant(29), constant(30), constant(31) };
+    cmd.SetVertexProgramConstants(0xE, 4, params14);
+
+    auto uploadRotation = [&cmd](float radians, uint32_t reg) {
+        ape::Matrix34 rotation{};
+        ape::Matrix34RotationZ(radians, rotation);
+        const ape::Vec3* rows[3] = { &rotation.xAxis, &rotation.yAxis, &rotation.zAxis };
+        for (uint32_t i = 0; i < 3; ++i) {
+            const float row[4] = { rows[i]->x, rows[i]->y, rows[i]->z, 0.0f };
+            cmd.SetVertexProgramConstants(reg + i, 4, row);
+        }
+    };
+    uploadRotation(constant(26), 0x21);
+    uploadRotation(constant(27), 0x24);
+
+    // Fade with the view distance of the eye.
+    const ape::Matrix34& view = GetViewConstants().view;
+    const float viewZ = item->position[0] * view.xAxis.z + item->position[1] * view.yAxis.z +
+                        item->position[2] * view.zAxis.z + view.translation.z;
+    const float distance = -(viewZ * GetViewConstants().zoom);
+    float fade = 1.0f;
+    if (distance > 3.0f)
+        fade = std::clamp((6.0f - distance) / 3.0f, 0.0f, 1.0f);
+    const float params3[4] = { constant(0), constant(2), fade, 0.0f };
+    SetShaderConstant(3, params3);
+
+    BeginItemAlpha(item, 2);
+    ApplyItemStencilRef(item, 0x40);
+    DrawItemGeometry(item);
+    EndItemAlpha(item);
 }
 
 // @func 0x005BF144 SlyCharacterEyeTechnique::End
@@ -4917,7 +5024,7 @@ public:
     // @func 0x007B0034 SlyWater2Class::~SlyWater2Class (deleting)
     ~SlyWater2Class() override = default;
     AglTechnique* SelectTechnique(AglMaterial* material, AglRenderItem* item) override;
-    // TODO(0x005D4198 SlyWater2Class::SetupMaterial)
+    bool SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc) override;
     SlyWater2Class() : AglShaderClass("SlyWater2") {}
     void CreateTechniques() override;
 };
@@ -4934,7 +5041,7 @@ public:
     // @func 0x007B00EC SlyWater3Class::~SlyWater3Class (deleting)
     ~SlyWater3Class() override = default;
     AglTechnique* SelectTechnique(AglMaterial* material, AglRenderItem* item) override;
-    // TODO(0x005D5C80 SlyWater3Class::SetupMaterial)
+    bool SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc) override;
     SlyWater3Class() : AglShaderClass("SlyWater3") {}
     void CreateTechniques() override;
 };
@@ -6027,6 +6134,108 @@ bool SlyWaterClass::SetupMaterial(AglMaterial* material, const AglMaterialDesc* 
     SetConstantBits(material, 15, ParamBitsOr(desc, 15, 1));
     if (AglTexture* foam = FindTexture(desc->detailHash))
         AddRepeated(material, foam);
+    return true;
+}
+
+// Texture coordinate wrap of a stored wrap setting: 0 repeat, 1 clamp,
+// anything else mirror.
+static uint16_t WrapFromSetting(int32_t setting)
+{
+    if (setting == 0)
+        return static_cast<uint16_t>(gpu::TextureWrap::Wrap);
+    if (setting == 1)
+        return static_cast<uint16_t>(gpu::TextureWrap::ClampToEdge);
+    return static_cast<uint16_t>(gpu::TextureWrap::Mirror);
+}
+
+// Texture of the SlyWater2/3 layers: default filtering for all three
+// sampler settings (flag 1 of the sampler word).
+static void UseDefaultFiltering(AglTexture* texture)
+{
+    texture->sampler[0] = 1;
+    texture->sampler[1] = 1;
+    texture->sampler[2] = 1;
+    texture->sampler[6] |= 1;
+}
+
+// Texture layers shared by SlyWater2 and SlyWater3 after the warp layer:
+// the first detail texture repeated, the normal map with the wrap modes
+// stored in params 18/19 and, if present (or with 'defaultThird'), a
+// third repeated layer. Missing textures use default texture 5.
+static void AddWaterLayers(AglMaterial* material, const AglMaterialDesc* desc, bool defaultThird)
+{
+    AglTexture* detail = FindTexture(desc->detailHash);
+    if (!detail)
+        detail = GetDefaultTexture(5);
+    AddRepeated(material, detail);
+
+    AglTexture* normals = FindTexture(desc->detail2Hash);
+    if (!normals)
+        normals = GetDefaultTexture(5);
+    normals->SetWrap(WrapFromSetting(int32_t(desc->ParamBits(18))), WrapFromSetting(int32_t(desc->ParamBits(19))), 1);
+    UseDefaultFiltering(normals);
+    material->AddTexture(normals);
+
+    AglTexture* third = FindTexture(desc->textureHash);
+    if (!third && defaultThird)
+        third = GetDefaultTexture(5);
+    if (third) {
+        UseDefaultFiltering(third);
+        AddRepeated(material, third);
+    }
+}
+
+// Constant 'index' from parameter 'index' (or the default).
+static void SetParamConstant(AglMaterial* material, const AglMaterialDesc* desc, uint32_t index, float fallback)
+{
+    *material->GetConstant(index) = ParamOr(desc, index, fallback);
+}
+
+// @func 0x005D4198 SlyWater2Class::SetupMaterial
+// The texture warp set-up, the water layers and constants 10..32 from the
+// parameters of the same index. Blended water sorts in group 3.
+bool SlyWater2Class::SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc)
+{
+    if (!g_textureWarp.SetupWarp(material, desc))
+        return false;
+    AddWaterLayers(material, desc, false);
+
+    struct Default { uint32_t index; float value; };
+    static const Default kDefaults[] = {
+        {10, 16.0f}, {11, 4.0f}, {12, 1.0f}, {13, 1.0f}, {14, 1.0f},
+        {16, 1.0f}, {21, 1.33f}, {22, 1.0f}, {23, 1.0f}, {24, 0.0f}, {17, 1.0f}, {20, 1.0f},
+        {25, 0.1f}, {26, 1.0f}, {27, 1.0f}, {28, 0.1f}, {29, 1.0f}, {30, 1.0f}, {31, 30.0f}, {32, 15.0f},
+    };
+    for (const Default& d : kDefaults)
+        SetParamConstant(material, desc, d.index, d.value);
+    SetConstantBits(material, 15, ParamBitsOr(desc, 15, 1));
+    // NOTE: bit 31 of the material's blend word, read as blending on.
+    if (material->blendEnable)
+        material->field_2D = 3;
+    return true;
+}
+
+// @func 0x005D5C80 SlyWater3Class::SetupMaterial
+// As SlyWater2 with other defaults, two more constants (33, 34) and a
+// default third layer.
+bool SlyWater3Class::SetupMaterial(AglMaterial* material, const AglMaterialDesc* desc)
+{
+    if (!g_textureWarp.SetupWarp(material, desc))
+        return false;
+    AddWaterLayers(material, desc, true);
+
+    struct Default { uint32_t index; float value; };
+    static const Default kDefaults[] = {
+        {10, 16.0f}, {11, 4.0f}, {12, 1.0f}, {13, 1.0f}, {14, 1.0f},
+        {16, 1.0f}, {21, 0.25f}, {22, 0.8f}, {23, 0.0675f}, {24, -0.25f}, {25, 0.8f}, {26, 0.0675f},
+        {17, 1.0f}, {20, 1.0f}, {27, 0.1f}, {28, 1.0f}, {29, 1.0f}, {30, 0.1f}, {31, 1.0f}, {32, 1.0f},
+        {33, 30.0f}, {34, 15.0f},
+    };
+    for (const Default& d : kDefaults)
+        SetParamConstant(material, desc, d.index, d.value);
+    SetConstantBits(material, 15, ParamBitsOr(desc, 15, 1));
+    if (material->blendEnable)
+        material->field_2D = 3;
     return true;
 }
 

@@ -93,6 +93,7 @@ void MKRippleKnock(entity::Entity* entity);
 void MKCameraRemoveMode(entity::GameCamera* camera, void* mode);
 // Player targeting gadget byte +0x922 bit 3 (cleared when the boss goes).
 void MKClearPlayerTargetingFlag(entity::Entity* player);
+void MKSetPlayerTargetingFlag(entity::Entity* player);
 // Character component +0x24 -> words +0x34/+0x38 cleared on release.
 void MKClearCharacterHooks(entity::Entity* boss);
 // 0x0048F298(this, 1): stops listening to game events.
@@ -100,8 +101,7 @@ void MKStopListening(entity::Entity* boss);
 // Local transform of a spawner's spawn point (its placed instance, +0x10).
 ape::Matrix34 MKSpawnPointTransform(const Spawner* spawner);
 // Entity listener (+0xF4) virtual slot 32 (+0x80): the entity takes the
-// laser beam's hits. NOTE: the listener interface is not decoded that far;
-// false until it is.
+// laser beam's hits (entity::ListenerSlot32).
 bool MKListenerTakesBeamHits(entity::Entity* target);
 } // namespace gameplay
 } // namespace sly

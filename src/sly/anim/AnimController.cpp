@@ -65,6 +65,65 @@ bool UnloadAnimation(uint32_t name)
     return true;
 }
 
+namespace {
+int32_t FindBoneNamed(const HkaSkeleton* skeleton, const char* name);   // below
+} // namespace
+
+// @func 0x00351B60 AnimController::AddJointTwoSolver
+void AnimController::AddJointTwoSolver(const char* name, uint32_t targetType, const char* firstJoint,
+                                       const char* secondJoint, const char* endJoint, const char* effectorJoint,
+                                       const ape::Vec3& axis, float gain, float minAngle, float maxAngle,
+                                       uint32_t layer)
+{
+    if (!rig || !rig->skeleton)
+        return;
+    const HkaSkeleton* skeleton = rig->skeleton;
+    AnimRecordE0 solver;
+    solver.name = ape::HashNameNoCase(name);
+    solver.targetType = targetType;
+    solver.axis = {axis.x, axis.y, axis.z, 0.0f};
+    solver.joints[0] = int16_t(FindBoneNamed(skeleton, firstJoint));
+    solver.joints[1] = int16_t(FindBoneNamed(skeleton, secondJoint));
+    solver.joints[2] = int16_t(FindBoneNamed(skeleton, endJoint));
+    solver.gain[0] = solver.gain[1] = solver.gain[2] = gain;
+    solver.minAngle = minAngle;
+    solver.maxAngle = maxAngle;
+    solver.targetsLayer = targetType == 1;
+    solver.effector = FindBoneNamed(skeleton, effectorJoint);
+    solver.layer = layer;
+    solver.weight = gain;
+    solver.targetWeight = gain;
+    if (solver.joints[0] == -1 || solver.joints[1] == -1 || solver.joints[2] == -1)
+        return;
+    if (targetType == 1 && solver.effector == -1)
+        return;
+    if (!records60)
+        records60 = new ape::ApeTArray<AnimRecordE0>();
+    records60->PushBack(solver);
+}
+
+// @func 0x00351F30 AnimController::AddJointThreeSolver
+void AnimController::AddJointThreeSolver(const char* firstJoint, const char* secondJoint, const char* thirdJoint,
+                                         const char* endJoint, const ape::Vec3& axis)
+{
+    if (!rig || !rig->skeleton)
+        return;
+    const HkaSkeleton* skeleton = rig->skeleton;
+    AnimRecord20 solver;
+    solver.joints[0] = int16_t(FindBoneNamed(skeleton, firstJoint));
+    solver.joints[1] = int16_t(FindBoneNamed(skeleton, secondJoint));
+    solver.joints[2] = int16_t(FindBoneNamed(skeleton, thirdJoint));
+    solver.joints[3] = int16_t(FindBoneNamed(skeleton, endJoint));
+    for (int16_t joint : solver.joints) {
+        if (joint == -1)
+            return;
+    }
+    solver.axis = {axis.x, axis.y, axis.z, 0.0f};
+    if (!records64)
+        records64 = new ape::ApeTArray<AnimRecord20>();
+    records64->PushBack(solver);
+}
+
 // @func 0x0034A1FC AnimController::RemoveClipControls
 void AnimController::RemoveClipControls(const HkaAnimationBinding* binding)
 {

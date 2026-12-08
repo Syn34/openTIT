@@ -126,6 +126,11 @@ void BindTexture(const AglTextureImage* texture, uint32_t unit, int sampler);
 void ClearTargets(float depth, uint32_t mask, uint32_t color, uint32_t stencil, uint32_t stencilMask);
 // Commits deferred program and vertex stream state before a draw.
 void CommitDrawState();
+// Draws 'vertexCount' vertices of layout 'decl' straight from CPU memory
+// (inline in the command buffer) after committing the fragment program;
+// the vertex input switches to the layout when a mesh draw changed it.
+void DrawInlineVertices(gpu::PrimitiveType primitive, uint32_t vertexCount, const void* vertices,
+                        const struct AglVertexDecl& decl);
 // The fragment program part of it: binds the current fragment program when
 // it changed and uploads its changed constants (also run by mesh draws).
 void CommitFragmentProgram();

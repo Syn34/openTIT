@@ -2,6 +2,8 @@
 // unported modules (see GameStateHooks.h).
 #include "agl/AglParticleEmitter.h"
 #include "agl/AglRenderThread.h"
+#include "agl/AglStencilShadow.h"
+#include "ape/world/ApeRenderPasses.h"
 #include "sly/anim/AnimController.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
@@ -270,9 +272,10 @@ void MinigameRenderViews(gameplay::Minigame*, agl::AglRenderTarget* view)
 {
     gameplay::SystemCrackerRenderViews(view);
 }
-// Stands for 0x005AC54C (not ported yet): nothing is drawn.
-void RenderInstancePassViews() {}
-// Stands for 0x0048C91C / 0x0051A918 (not ported yet): nothing is drawn.
-void HudViewDrawScene() {}
+// The engine's instance render pass views (0x005AC54C).
+void RenderInstancePassViews() { ape::world::RenderInstancePassViews(); }
+// The HUD 3D view's drawScene: the renderer's sorted HUD scene.
+// @func 0x0048C91C HudViewDrawScene
+void HudViewDrawScene() { agl::DrawHudScene(); }
 
 } // namespace sly

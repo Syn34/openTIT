@@ -127,6 +127,10 @@ void BodyRequestVelocity(EntityComponent*, const ape::Vec3&) {}
 void BodyRequestStop(EntityComponent*) {}
 void BodyRequestHold(EntityComponent*) {}
 ape::Vec3 BodyGroundNormal(EntityComponent*) { return {0.0f, 1.0f, 0.0f, 0.0f}; }
+float BodyHeightAboveGround(EntityComponent* body)
+{
+    return body ? static_cast<components::PhysicsComponent*>(body)->HeightAboveGround() : 0.0f;
+}
 void SendGameEvent(Entity* sender, Entity* receiver, uint32_t event, uint32_t data, bool immediate)
 {
     PostGameMessage(sender, receiver, event, data, immediate);
@@ -210,6 +214,11 @@ float CharacterLayerSpeed(EntityComponent* character, uint32_t layer)
 {
     return character ? AnimOf(character)->LayerSpeed(layer) : 1.0f;
 }
+void CharacterSetLayerSpeed(EntityComponent* character, uint32_t layer, float speed)
+{
+    if (character)
+        AnimOf(character)->SetLayerSpeed(speed, layer);
+}
 bool CharacterHasClip(EntityComponent* character, uint32_t clipHash)
 {
     return character && AnimOf(character)->HasClip(clipHash);
@@ -246,6 +255,9 @@ void NavAgentSetPosition(NavAgent*, const ape::Vec3&) {}
 void* NavAgentCurrentPoint(NavAgent*) { return nullptr; }
 void NavAgentPathStep(NavAgent*, float, NavPathStep&) {}
 ape::Vec3 NavAgentNextPoint(NavAgent*) { return {}; }
+float NavAgentPathLength(NavAgent*) { return 0.0f; }
+// TODO(the proxy point instances are not bound to world objects in this port)
+ape::Matrix34 ProxyPointTransform(const AIProxyPoint*) { return ape::Matrix34{}; }
 
 void KnowledgeLevelStart() { knowledge::KnowledgeLevelStart(); }
 void KnowledgeLevelEnd() { knowledge::KnowledgeLevelEnd(); }
@@ -279,6 +291,8 @@ bool HudObjectPausesAI(const hud::HudObject* element)
 ape::ApeRefCounted* EntityScriptObject(const Entity*) { return nullptr; }
 void ReleaseAnimScript(ape::ApeAnimScriptInstance*) {}
 
+// TODO(the pad records of the app object 0x010B19E0 are not modelled)
+uint32_t Pad0ButtonsDown() { return 0; }
 bool RenderZoomActive() { return false; }
 float RenderZoom() { return 1.0f; }
 bool AITargetingSuppressed() { return false; }

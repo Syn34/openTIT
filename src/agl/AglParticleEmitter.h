@@ -363,6 +363,7 @@ void QueueEmitterDraw(AglEmitter* emitter, const ape::Matrix34& matrix, const Ag
 // Level switch that sends every sprite emitter to the additive list
 // (0x010F0A41, set with the level's AI switches).
 void SetSingleSpriteEmitterList(bool single);
+bool IsSingleSpriteEmitterList();
 
 // Multiplies an RGBA tint by the light reaching 'position' (ambient plus
 // the local lights, point lights attenuated by distance), each channel

@@ -9,6 +9,15 @@
 #include "sly/game/GameMessages.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/levels/LevelServices.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/SlyGame.h"
+#include "sly/entity/ActorVariants.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/RadarComponent.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/world/ApeObj.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -53,6 +62,135 @@ Spawner* FindHuntSpawner(uint32_t base, int index)
 }
 
 } // namespace
+
+namespace {
+// Messages the hunt handles.
+constexpr uint32_t kMsg_Caught = 0xA850C638u;        // sender: the hidden entity
+constexpr uint32_t kMsg_PlacePlayer = 0x7D22CF63u;
+constexpr uint32_t kMsg_DropPrompt = 0x6335A926u;
+// Camera message after the snap behind the player. NOTE: name unknown.
+constexpr uint32_t kMsg_CameraSnapped = 0xCBF1C4F3u;
+// The hint script's state is this minus the entities still hidden.
+constexpr uint32_t kHintStateBase = 0xAE7BA83Fu;
+// Type bit 64: actors that take button presses (ActorB17990).
+constexpr uint32_t kPressButtonsTypeBit = 64;
+constexpr uint32_t kFirstPressButton = 0x10;
+// The four button prompts (HUD element, state animation) and their buttons.
+constexpr uint32_t kPromptElements[4] = {0xE573C33Au, 0xF92BBACFu, 0xDD6C1E82u, 0x392E4B66u};
+constexpr uint32_t kPromptClips[4] = {0xB3C5E8CEu, 0xD5B26659u, 0xBAAB5A86u, 0x02759C22u};
+constexpr int kPromptState = 3;
+const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+} // namespace
+
+// @func 0x00336AE8 GoalSpawnerHunt::HandleMessage
+void GoalSpawnerHunt::HandleMessage(const GoalMessage& msg)
+{
+    entity::Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+
+    if (msg.id == kMsg_PlacePlayer) {
+        if (player)
+            levels::EntityPlace(reinterpret_cast<WorldObject*>(player), playerTransform, nullptr);
+        return;
+    }
+    if (msg.id == kMsg_DropPrompt) {
+        if (hudElement) {
+            hudElement->SetStateAnim(kPromptState, 0, false);
+            hudElement->PlayIntro(false, false);
+            hudElement = nullptr;
+        }
+        return;
+    }
+    if (msg.id != kMsg_Caught) {
+        Goal::HandleMessage(msg);
+        return;
+    }
+    if (status != kGoal_Active)
+        return;
+
+    auto* sender = static_cast<entity::Entity*>(msg.sender);
+    if (sender && !caught) {
+        auto* targeting = player ? static_cast<components::RadarComponent*>(entity::EntityTargeting(player)) : nullptr;
+        for (int i = 0; i < remaining; ++i) {
+            if (spawned[i] == sender) {
+                caught = sender;
+                break;
+            }
+        }
+        if (caught) {
+            if (entity::EntityComponent* physics = caught->GetComponent00())
+                static_cast<components::PhysicsComponent*>(physics)->SetBodyEnabled(false);
+            caught->AddRef();
+        }
+        // The radar stops pointing at the hidden entities.
+        if (targeting) {
+            for (int i = 0; i < remaining; ++i)
+                targeting->RemovePathsFor(spawned[i]->nameHash);
+        }
+    }
+    if (!caught)
+        return;
+
+    auto* presser = caught->HasTypeBit(kPressButtonsTypeBit) ? static_cast<entity::ActorB17990*>(caught) : nullptr;
+    const int prompt = ape::RandomInt(ape::g_gameRandom, 0, 3);
+
+    if (!hudTaken) {
+        if (player && entity::EntityTargeting(player))
+            PlayerTargeting29F428(true);
+        if (game::JobManager* jobs = game::GetJobManager())
+            jobs->SetGoalCountersSuppressed(false);
+        g_game->ResetPlayerHud();
+        hudTaken = true;
+    }
+
+    if (player) {
+        // The player stands at the marker object nearest to the catch (or
+        // at the catch itself) and the camera snaps behind.
+        caughtTransform = caught->transform;
+        const ape::Vec3& at = caughtTransform.translation;
+        const ape::world::ApeObj* nearest = nullptr;
+        float best = 3.4028235e38f;
+        for (int i = 0; i < markerCount; ++i) {
+            const auto* marker = static_cast<const ape::world::ApeObj*>(markerObjects[i]);
+            const ape::Vec3& p = marker->GetWorld().translation;
+            const float dx = p.x - at.x, dy = p.y - at.y, dz = p.z - at.z;
+            const float distanceSq = dx * dx + dy * dy + dz * dz;
+            if (distanceSq < best) {
+                best = distanceSq;
+                nearest = marker;
+            }
+        }
+        playerTransform = caughtTransform;
+        if (nearest) {
+            playerTransform = nearest->GetWorld();
+            levels::EntityPlace(reinterpret_cast<WorldObject*>(player), playerTransform, nullptr);
+        }
+
+        entity::GameCamera* camera = g_game->camera;
+        entity::EntityChildLink link;
+        link.child = camera;
+        player->AttachChild(link);
+        player->UpdateChildTransforms();
+        if (camera) {
+            camera->RestartBlend(-1.0f);
+            camera->resetTimer = 0.1f;
+            PostGameMessage(player, camera, kMsg_CameraSnapped, 0, true);
+        }
+        player->DetachChild(camera);
+    }
+
+    if (hintScript)
+        hintScript->SetStateAndUpdate(kHintStateBase - uint32_t(remaining));
+    if (g_spawnManager)
+        g_spawnManager->DeactivateOutOfRange();
+    if (presser)
+        presser->SetPressButtons(kFirstPressButton << prompt);
+    hudElement = hud::Find(kPromptElements[prompt]);
+    if (hudElement) {
+        hudElement->stateFlags |= hud::HudObject::kState_Shown;
+        hudElement->SetStateAnim(kPromptState, kPromptClips[prompt], true);
+        hudElement->ShowTimed(-1.0f, nullptr, false, nullptr, kNoTint);
+    }
+}
 
 // @func 0x003373E8 GoalSpawnerHunt::Create
 Goal* GoalSpawnerHunt::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
@@ -216,6 +354,140 @@ void GoalSpawnerHunt::CollectMarkers(GoalMarkerList* list)
     }
 }
 
+void GoalSpawnerHunt::SpawnHuntedEntities()
+{
+    for (int i = 0; i < remaining; ++i) {
+        entity::SpawnRequest request;
+        request.group.defName = field_A2C;
+        request.group.minCount = 1;
+        request.group.maxCount = 1;
+        entity::SpawnedEntities made(4);
+        entity::SpawnRequestAt(levels::IdentityTransform(), request, 0, &made);
+        spawned[i] = made.Count() != 0 ? made[0] : nullptr;   // NOTE: the console reads entry 0 unchecked
+    }
+    if (field_A24 > 0)
+        field_A24 = kSpawnerCount - 1;
+    PlaceSpawned();
+}
+
+void GoalSpawnerHunt::ReleaseCaught()
+{
+    if (caught) {
+        if (entity::EntityComponent* physics = caught->GetComponent00())
+            static_cast<components::PhysicsComponent*>(physics)->SetBodyEnabled(true);
+        caught->Release(false);
+        caught = nullptr;
+    }
+    if (g_spawnManager)
+        g_spawnManager->ReactivatePending();
+    GiveHudBack();
+}
+
+namespace {
+constexpr uint32_t kEvent_Tick = 6;
+constexpr uint32_t kEvent_Message = 0x1C;
+constexpr uint32_t kEventMsg_Escaped = 0xDC84CBCBu;
+constexpr uint32_t kEventMsg_Counted = 0x5F88AC32u;
+// Hint script states (the first two minus the entities still hidden).
+constexpr uint32_t kHintStateEscapedBase = 0x572A9DCEu;
+constexpr uint32_t kHintStateCountedBase = 0x6AD2BD20u;
+constexpr uint32_t kHintStateAlerted = 0xF6F9BFE9u;
+// AI controller state of a hidden entity that noticed the player.
+constexpr int32_t kAIState_Alerted = 12;
+// Voice lines for 1..4 entities left (slot 32 of the player).
+constexpr uint32_t kRemainingLines[kSpawnerCount] = {0x27382D84u, 0x272A1603u, 0x271BFE82u, 0x85638B92u, 0};
+constexpr uint32_t kCaughtLine = 0x72C92D3Au;
+} // namespace
+
+// @func 0x003379A0 GoalSpawnerHunt::Update
+uint8_t GoalSpawnerHunt::Update(int playerIndex, const GameEvent& e)
+{
+    if (status != kGoal_Active)
+        return Goal::Update(playerIndex, e);
+    entity::Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+
+    if (e.type == kEvent_Tick) {
+        if (field_A49) {
+            SpawnHuntedEntities();
+            field_A49 = false;
+        }
+        if (field_A4A) {
+            if (remaining > 0 && kRemainingLines[remaining - 1] && player)
+                player->SetTimeScale(kRemainingLines[remaining - 1], true);
+            field_A4A = false;
+        }
+        if (field_A48) {
+            // The entity caught last frame leaves the hunt.
+            auto* targeting = player ? static_cast<components::RadarComponent*>(entity::EntityTargeting(player)) : nullptr;
+            --remaining;
+            entity::Entity* found = spawned[remaining];
+            if (targeting)
+                targeting->RemovePathsFor(found->nameHash);
+            found->Release(true);
+            spawned[remaining] = nullptr;
+            PlaceSpawned();
+            field_A48 = false;
+            if (remaining == 0)
+                SetStatus(kGoal_Complete, false);
+        }
+        for (int i = 0; i < remaining; ++i) {
+            entity::Entity* hidden = spawned[i];
+            auto* ai = hidden ? dynamic_cast<levels::ai::AIController*>(hidden->listener) : nullptr;
+            if (ai && ai->state == kAIState_Alerted && hintScript)
+                hintScript->SetStateAndUpdate(kHintStateAlerted);
+        }
+    } else if (e.type == kEvent_Message && caught) {
+        entity::GameCamera* camera = g_game->camera;
+        if (uint32_t(e.arg0) == kEventMsg_Escaped) {
+            // The entity runs off ahead of where it was caught (snapped to
+            // the navigation mesh) and the player is put back.
+            if (auto* ai = dynamic_cast<levels::ai::AIController*>(caught->listener)) {
+                ape::Matrix34 ahead = caughtTransform;
+                const ape::Vec3& forward = caughtTransform.zAxis;
+                const ape::Vec3 point = {caughtTransform.translation.x + forward.x * field_AB0,
+                                         caughtTransform.translation.y + forward.y * field_AB0,
+                                         caughtTransform.translation.z + forward.z * field_AB0, 0.0f};
+                const ape::Vec3 snapped = ai->NavSnapPoint(point);
+                ahead.translation = {snapped.x, snapped.y, snapped.z, ahead.translation.pad};
+                levels::EntityPlace(reinterpret_cast<WorldObject*>(caught), ahead, nullptr);
+            }
+            if (player) {
+                levels::EntityPlace(reinterpret_cast<WorldObject*>(player), caughtTransform, nullptr);
+                player->UpdateChildTransforms();
+                if (camera) {
+                    camera->RestartBlend(-1.0f);
+                    camera->resetTimer = 0.1f;
+                    PostGameMessage(player, camera, kMsg_CameraSnapped, 0, true);
+                }
+                player->DetachChild(camera);
+            }
+            if (hintScript)
+                hintScript->SetStateAndUpdate(kHintStateEscapedBase - uint32_t(remaining));
+            ReleaseCaught();
+        } else if (uint32_t(e.arg0) == kEventMsg_Counted) {
+            if (player) {
+                player->SetTimeScale(kCaughtLine, true);
+                levels::EntityPlace(reinterpret_cast<WorldObject*>(player), caughtTransform, nullptr);
+                player->UpdateChildTransforms();
+                player->DetachChild(camera);
+                g_game->AttachCameraToPlayer(0);
+                if (camera) {
+                    camera->RestartBlend(-1.0f);
+                    camera->resetTimer = 0.1f;
+                }
+            }
+            if (hintScript)
+                hintScript->SetStateAndUpdate(kHintStateCountedBase - uint32_t(remaining));
+            caught->SetVisible(true, true, true, true);
+            if (entity::EntityComponent* component = caught->GetComponent0D())
+                component->SetOption(true);
+            field_A48 = true;   // removed on the next frame
+            ReleaseCaught();
+        }
+    }
+    return Goal::Update(playerIndex, e);
+}
+
 // @func 0x00338ABC GoalSpawnerHunt::SetStatus
 void GoalSpawnerHunt::SetStatus(uint8_t newStatus, bool force)
 {
@@ -226,23 +498,10 @@ void GoalSpawnerHunt::SetStatus(uint8_t newStatus, bool force)
         if (status != newStatus)
             remaining = kSpawnerCount;
         field_A4A = true;
-        if (!field_A28) {
+        if (!field_A28)
             field_A49 = true;
-        } else {
-            // One entity of the hunted definition per remaining slot.
-            for (int i = 0; i < remaining; ++i) {
-                entity::SpawnRequest request;
-                request.group.defName = field_A2C;
-                request.group.minCount = 1;
-                request.group.maxCount = 1;
-                entity::SpawnedEntities made(4);
-                entity::SpawnRequestAt(levels::IdentityTransform(), request, 0, &made);
-                spawned[i] = made.Count() != 0 ? made[0] : nullptr;   // NOTE: the console reads entry 0 unchecked
-            }
-            if (field_A24 > 0)
-                field_A24 = kSpawnerCount - 1;
-            PlaceSpawned();
-        }
+        else
+            SpawnHuntedEntities();
         field_A48 = false;
     }
     Goal::SetStatus(newStatus, force);

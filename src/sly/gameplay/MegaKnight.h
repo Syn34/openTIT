@@ -298,6 +298,11 @@ public:
     bool Update(float dt) override;                         // slot 4
     bool PostUpdate(float dt) override;                     // slot 5
     bool Release(bool kill) override;                       // slot 10
+    // Slot 43 (0x00310980): fight start / final half, shoulder target
+    // pairs, events for the running phase, the arms' and ropes' reports
+    // (voice lines, the rope phase, the rope bucket the player is at), a
+    // chance of a pickup when hit, and debug messages naming a phase.
+    void HandleMessage(const entity::EntityMessage& msg) override;
     // The boss takes no hits through the hit categories.
     void OnHitCategory0(entity::EntityHitRecord& hit) override;
     void OnHitCategory1(entity::EntityHitRecord& hit) override;
@@ -357,6 +362,17 @@ public:
     // phase. NOTE: which reset is which half of the fight is not known.
     void ResetFight();
     void RestartFight();
+    // 0x0030FD68: the fight (re)starts: the boss HUD and health, the state
+    // block in the second half, arm clips, ropes back and named, the
+    // shoulder/heart targets, the player's states, the beam, the fight
+    // camera, the spawned entities cleared, and the start idle.
+    void StartFight();
+    // 0x003104D0: the fight's final half: StartFight, then the ropes'
+    // interactions back to state 0, half health, two level entities gone,
+    // the other shoulder targets and rope names, no marked targets,
+    // secondHalf cleared and the boss's anim layers stopped. NOTE: this is
+    // where secondHalf goes false, so the flag's name is likely backwards.
+    void StartFinalHalf();
     // 0x003059EC: the tracking block follows the game camera and the
     // tracking bone.
     void BindTracking();

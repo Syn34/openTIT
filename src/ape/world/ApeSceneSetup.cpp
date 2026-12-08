@@ -10,6 +10,7 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeShadowCasters.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldHooks.h"
@@ -420,8 +421,6 @@ void SetupSceneViews()
     });
 }
 
-Aabb g_opaqueGeometryBounds;
-
 namespace {
 
 // The object is drawn in the main opaque bucket: no bucket override, and
@@ -470,8 +469,9 @@ void FinishSceneBounds(ApeScene* /*scene*/)
         maxZ = std::fmax(maxZ, box.max.z);
     }
     // The height range is fixed.
-    g_opaqueGeometryBounds.min = {minX, -1.0f, minZ, 0.0f};
-    g_opaqueGeometryBounds.max = {maxX, 10.0f, maxZ, 0.0f};
+    Aabb& bounds = GetWorldShadowState().worldBounds;
+    bounds.min = {minX, -1.0f, minZ, 0.0f};
+    bounds.max = {maxX, 10.0f, maxZ, 0.0f};
 }
 
 // Releases the instance batches built by BuildInstanceBatches (inline part

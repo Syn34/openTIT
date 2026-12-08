@@ -10,7 +10,7 @@
 namespace ape { class ApeLevelDef; }
 namespace sly {
 namespace audio { struct SoundName; }
-namespace entity { class Entity; class EntityComponent; }
+namespace entity { class Entity; class EntityComponent; struct ProjectileLaunch; }
 
 namespace knowledge {
 
@@ -97,6 +97,11 @@ struct MeleeAttackParams {
     uint32_t field_38 = 0;       // rule field 8
 };
 void AIAddMeleeAttack(Entity* attacker, Entity* target, uint32_t bone, const MeleeAttackParams& params);
+
+// Direct projectile launch ("launch type 2", 0x000EE710): the shot flies
+// straight at the launch's speed (angleOrSpeed) towards the aim point, on
+// the high arc with `highArc`. Null when nothing was spawned.
+Entity* LaunchDirectProjectile(const entity::ProjectileLaunch& launch, bool highArc);
 
 } // namespace knowledge
 } // namespace sly

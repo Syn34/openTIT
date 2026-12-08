@@ -3,6 +3,7 @@
 #include "ape/world/ApeWorldInit.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/world/ApeShadowCasters.h"
 
 #include "agl/AglPrimitives.h"
 #include "agl/AglRenderTarget.h"
@@ -134,18 +135,6 @@ void InitWorldShadowMaterial()
     s_shadowVolumeBox = agl::CreateBoxMesh(base, true);
 }
 
-// Shadow map state the world's shadow casters use (0x0118E080).
-struct WorldShadowState {
-    agl::AglRenderTarget* target = nullptr;      // +0x04 the shared depth target
-    agl::AglShadowSettings* settings = nullptr;  // +0x08
-    uint16_t cascadeCount = 0;                   // +0x0C
-    bool field_20 = false;                       // +0x20
-};
-WorldShadowState s_shadowState;
-// Configured limit read with the shadow maps (0x00F88940; engine
-// configuration +0x1F8, 256 by default). NOTE: purpose not identified.
-uint32_t s_shadowConfigLimit = 0x100;
-
 // Two shadow cascades share one 1024x2048 depth target: the near quarter
 // of the shadow range in the top half, the rest in the bottom half. The
 // settings object that owns them becomes the renderer's hook (the level's
@@ -153,7 +142,7 @@ uint32_t s_shadowConfigLimit = 0x100;
 // @func 0x005868D0 InitWorldShadowMaps
 void InitWorldShadowMaps()
 {
-    s_shadowConfigLimit = g_engineConfig.field_1F8 ? g_engineConfig.field_1F8 : 0x100;
+    SetShadowRecordLimit(g_engineConfig.field_1F8 ? g_engineConfig.field_1F8 : 0x100);
 
     agl::AglShadowSettings* settings = dynamic_cast<agl::AglShadowSettings*>(agl::GetRenderHook());
     if (!settings) {
@@ -196,13 +185,24 @@ void InitWorldShadowMaps()
         settings = sun;
     }
 
-    s_shadowState.target = settings ? settings->renderTarget : nullptr;
-    s_shadowState.settings = settings;
-    s_shadowState.cascadeCount = settings ? settings->cascadeCount : 0;
-    s_shadowState.field_20 = false;
+    WorldShadowState& state = GetWorldShadowState();
+    state.target = settings ? settings->renderTarget : nullptr;
+    state.settings = settings;
+    state.cascadeCount = settings ? settings->cascadeCount : 0;
+    state.useObjectList = false;
 }
 
 } // namespace
+
+agl::AglMaterial* WorldShadowVolumeMaterial()
+{
+    return s_shadowVolumeMaterial;
+}
+
+agl::AglSubMesh* WorldShadowVolumeBox()
+{
+    return s_shadowVolumeBox;
+}
 
 bool WorldDebugDrawReady()
 {

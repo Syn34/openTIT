@@ -527,6 +527,11 @@ void SetSingleSpriteEmitterList(bool single)
     g_singleSpriteEmitterList = single;
 }
 
+bool IsSingleSpriteEmitterList()
+{
+    return g_singleSpriteEmitterList;
+}
+
 // @func 0x00527FEC QueueEmitterDraw
 void QueueEmitterDraw(AglEmitter* emitter, const ape::Matrix34& matrix, const AglLight* light, int sortKey)
 {

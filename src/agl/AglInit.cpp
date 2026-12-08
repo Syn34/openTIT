@@ -1,5 +1,6 @@
 // openTIT - Agl start-up: the graphics layer's part of SystemInit (flag 4).
 #include "agl/AglInit.h"
+#include "agl/AglSceneDraw.h"
 #include "agl/AglRenderQueue.h"
 
 #include "agl/AglDeferred.h"
@@ -609,11 +610,12 @@ uint32_t LargestBucketCapacity()
 // @func 0x0050E410 InitRenderScratch
 // Render thread memory (frame scratch, render stack), the draw buckets, the
 // post-process buffers and the render thread's stereo layout.
-// NOTE: the console also clears three flags at 0x010DDAD4..0x010DDAD6 and
-// allocates a zeroed 0x50-byte block (0x00F66FB8) whose readers are not
-// ported.
+// The scene draw's level switches (0x010DDAD4..0x010DDAD6) start cleared.
+// NOTE: the console also allocates a zeroed 0x50-byte block (0x00F66FB8)
+// whose readers are not ported.
 void InitRenderScratch()
 {
+    SetSceneSwitches(false, false, false);
     const ape::EngineConfig& config = ape::g_engineConfig;
     g_renderScratchSizes.frameScratch = uint32_t(ConfiguredSize(int32_t(config.field_144), 0x40000));
     g_renderScratchSizes.ioFrameScratch = uint32_t(ConfiguredSize(int32_t(config.field_148), 0));

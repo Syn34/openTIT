@@ -673,5 +673,61 @@ Entity* LaunchAimedProjectile(const ProjectileLaunch& launch)
     return projectile;
 }
 
+// @func 0x000EE310 SolveDirectLaunch
+bool SolveDirectLaunch(ape::Vec3& direction, const ProjectileLaunch& launch)
+{
+    const ape::Vec3 aim = LaunchAimPoint(launch);
+    const auto* def = static_cast<const PhysicalEntityDef*>(launch.def);
+    if (!def->collisionShape)
+        return false;
+    const float gravity = def->FallAcceleration();
+    if (std::fabs(gravity) <= 0.0f)
+        return false;
+
+    const ape::Vec3 still{0.0f, 0.0f, 0.0f, 0.0f};
+    LaunchAtSpeedQuery query;
+    query.from = launch.muzzle.translation;
+    query.shooterVelocity = launch.leadTarget ? launch.owner->GetVelocity() : still;
+    query.target = aim;
+    query.targetVelocity = launch.leadTarget ? launch.target->GetVelocity() : still;
+    query.speed = launch.angleOrSpeed;
+    query.gravity = gravity;
+    query.passes = 7;
+    query.highArc = launch.highArc;
+    float flightTime = 0.0f;
+    return LaunchAtSpeed(query, direction, flightTime);
+}
+
+// @func 0x000EE710 LaunchDirectProjectile
+Entity* LaunchDirectProjectile(const ProjectileLaunch& launch)
+{
+    if (!launch.owner || !launch.target || !launch.def) {
+        return SpawnProjectile(0.0f, launch.def, launch.owner, launch.muzzle, {0.0f, 0.0f, 1.0f, 0.0f},
+                               launch.group, nullptr, nullptr, true);
+    }
+    ape::Vec3 direction;
+    if (!SolveDirectLaunch(direction, launch))
+        return nullptr;
+    const auto* def = static_cast<const PhysicalEntityDef*>(launch.def);
+    Entity* spawned = SpawnProjectile(def->field_DC, launch.def, launch.owner, launch.muzzle, direction, launch.group,
+                                      nullptr, nullptr, true);
+    if (!spawned)
+        return nullptr;
+
+    auto* projectile = static_cast<PhysicalEntity*>(spawned);
+    const ape::Vec3& from = launch.muzzle.translation;
+    ape::Vec3 aimPoint = LaunchAimPoint(launch);
+    if (launch.leadTarget) {
+        const float dx = aimPoint.x - from.x, dy = aimPoint.y - from.y, dz = aimPoint.z - from.z;
+        const float reach = std::sqrt(dx * dx + dy * dy + dz * dz) * 2.0f;
+        aimPoint = {from.x + direction.x * reach, from.y + direction.y * reach, from.z + direction.z * reach, 0.0f};
+    }
+    ape::Matrix34 aim = kIdentityFrame;
+    aim.translation = {aimPoint.x, aimPoint.y, aimPoint.z, 1.0f};
+    projectile->SetCarriedTransform(aim);
+    projectile->launchPoint = from;
+    return projectile;
+}
+
 } // namespace entity
 } // namespace sly

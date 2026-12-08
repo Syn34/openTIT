@@ -1,5 +1,6 @@
 // openTIT - Agl render targets: a camera, its projection and viewport, and the surface it renders to.
 #include "agl/AglRenderTarget.h"
+#include "agl/AglSceneDraw.h"
 #include "agl/AglOutline.h"
 
 #include "agl/AglDisplay.h"
@@ -12,6 +13,7 @@
 #include "agl/AglRenderThread.h"
 #include "agl/gpu/Device.h"
 #include "agl/AglState.h"
+#include "agl/AglStencilShadow.h"
 #include "agl/AglTexture.h"
 
 #include "ape/core/ApeString.h"
@@ -166,6 +168,41 @@ void FrustumFromMatrix(AglFrustum* frustum, const ape::Matrix44& m)
         const float* comp1[4] = { &group1[0].x, &group1[1].x, &group1[2].x, &group1[3].x };
         frustum->soa[4 + i] = { comp1[0][i], comp1[1][i], comp1[2][i], comp1[3][i] };
     }
+}
+
+// The six real planes of the frustum (the transposed copies hold the same
+// planes plus two that contain everything).
+AglFrustumSide FrustumTestSphere(const AglFrustum& frustum, const ape::Vec4& sphere)
+{
+    bool crossing = false;
+    for (const ape::Vec4& p : frustum.planes) {
+        const float d = p.x * sphere.x + p.y * sphere.y + p.z * sphere.z + p.w;
+        if (d + sphere.w < 0.0f)
+            return AglFrustumSide::Outside;
+        if (d < sphere.w)
+            crossing = true;
+    }
+    return crossing ? AglFrustumSide::Crossing : AglFrustumSide::Inside;
+}
+
+// @func 0x007A6EFC FrustumIntersectsBox
+// Per plane: the box is outside when its centre lies further behind the
+// plane than the box's extent along the plane normal.
+bool FrustumIntersectsBox(const AglFrustum& frustum, const ape::Vec3& center, const float halfExtents[3],
+                          const ape::Matrix34& axes)
+{
+    const ape::Vec3* boxAxes[3] = { &axes.xAxis, &axes.yAxis, &axes.zAxis };
+    for (const ape::Vec4& p : frustum.planes) {
+        const float d = p.x * center.x + p.y * center.y + p.z * center.z + p.w;
+        float extent = 0.0f;
+        for (int i = 0; i < 3; ++i) {
+            const ape::Vec3& a = *boxAxes[i];
+            extent += std::fabs(p.x * a.x + p.y * a.y + p.z * a.z) * halfExtents[i];
+        }
+        if (d + extent < 0.0f)
+            return false;
+    }
+    return true;
 }
 
 // @func 0x0052B210 FrustumSliceSphere
@@ -369,7 +406,7 @@ void InitView(AglRenderTarget* rt)
     rt->callbacks[1].count = 0;
     rt->techniqueOverride = nullptr;
     rt->postProc = new AglViewPostProcChain();
-    rt->drawScene = nullptr;
+    rt->drawScene = &DrawViewScene;
     rt->field_100 = -1;
 }
 
@@ -870,8 +907,9 @@ void AglRenderTarget::BeginRender()
     view->ApplyViewport();
 
     // NOTE: the console also resets the render thread's stack allocator
-    // (0x010DD718) and a counter at 0x010DF8A0 here, and BeginRender and
-    // EndRender both advance the counter at 0x010DDA78 (GetFrame()).
+    // (0x010DD718) here, and BeginRender and EndRender both advance the
+    // counter at 0x010DDA78 (GetFrame()).
+    GetStencilShadowCasters().clear();
     EndBucketDraw();
     for (int i = 0; i < GetSceneBucketCount(); ++i) {
         if (AglDrawBucket* bucket = GetSceneBucket(i))

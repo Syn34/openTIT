@@ -26,6 +26,12 @@ public:
     void SetEnabled(bool enabled) override;
     // Slot 78: rebuilds the phantom shape from the cached bounds (empty here).
     virtual void RebuildVolume();
+    // Shared by the sound triggers' rebuilds: an AABB phantom spans the
+    // inner box at the trigger's position; otherwise a shape phantom takes a
+    // sphere of the inner radius or a box of the inner box's half size
+    // (placed at `boxPosition`).
+    void RebuildPhantomShape(float innerRadius, const ape::Vec3& innerMin, const ape::Vec3& innerMax,
+                             const ape::Vec3& boxPosition);
     // Slot 79: whether a point is inside the volume.
     virtual bool IsInside(const ape::Vec3& point) const;
     // Reads the volume shape into the polling data (0x0020FFC0).
@@ -99,6 +105,9 @@ private:
     ape::Vec3 m_innerMax{};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: falloff distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: falloff distance past m_innerMin (negative)
+    // 0x250 where a box phantom is put by RebuildVolume. NOTE: written by
+    // the shape set-up (not ported).
+    ape::Vec3 m_boxPosition{};
     float m_falloff = 0.0f;               // 0x260 0 inside, 1 at the edge of the falloff
     // Sound volume the sound plays in. NOTE: set by the shape set-up (not ported).
     audio::AudioBus* m_soundVolume = nullptr; // 0x264
@@ -167,6 +176,9 @@ private:
     ape::Vec3 m_innerMax{};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: fade distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: fade distance past m_innerMin (negative)
+    // 0x250 where a box phantom is put by RebuildVolume. NOTE: written by
+    // the shape set-up (not ported).
+    ape::Vec3 m_boxPosition{};
     bool m_fades = false;                 // 0x264: the zone fades in over a distance
     bool m_linked = false;                // 0x265
     SoundZoneTrigger* m_next = nullptr;   // 0x268

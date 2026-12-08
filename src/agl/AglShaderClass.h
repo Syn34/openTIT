@@ -145,7 +145,8 @@ struct AglMaterialDesc {
     uint8_t field_55[3] = {};
     // 0x58: class specific parameters. Some classes store integers here
     // (read them with ParamBits()).
-    mutable float params[24] = {};       // 0x58..0xB7
+    static constexpr int kMaxParams = 36;
+    mutable float params[kMaxParams] = {};   // 0x58..0xE7 (the console record is 0xE8 bytes)
 
     uint32_t ParamBits(int index) const;
 };

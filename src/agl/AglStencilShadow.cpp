@@ -119,18 +119,24 @@ void ReleaseStencilShadowGroup(AglStencilShadowGroup* group)
     while (AglStencilShadowEdges* block = group->edges) {
         group->edges = block->next;
         if (AglStencilShadowEdgeData* data = block->data) {
-            ape::MemFree(data->field_800C);
-            ape::MemFree(data->field_8014);
-            if (data->field_8004)
-                ape::MemFree(data->field_8004);
-            if (data->field_8010)
-                ape::MemFree(data->field_8010);
+            ape::MemFree(data->positions);
+            ape::MemFree(data->indices);
+            if (data->faceNormals)
+                ape::MemFree(data->faceNormals);
+            if (data->posedPositions)
+                ape::MemFree(data->posedPositions);
             delete data;
             block->data = nullptr;
         }
         delete block;
     }
     delete group;
+}
+
+std::vector<AglStencilShadowCaster>& GetStencilShadowCasters()
+{
+    static std::vector<AglStencilShadowCaster> casters;
+    return casters;
 }
 
 void FreeStencilShadowQuad()
@@ -288,8 +294,7 @@ void EndStencilShadowPass()
 // @func 0x00518574 ResolveBackBufferAfterEmitters
 void ResolveBackBufferAfterEmitters()
 {
-    const AglRenderTarget* rendering = GetRenderingView();
-    const AglRenderTarget* view = rendering ? rendering->renderCopy : nullptr;
+    const AglRenderTarget* view = GetRenderingView();
     AglRenderSurface* backBuffer = GetBackBuffer();
     // (field_94's sign bit: the frame is being drawn into the resolve copy)
     if (!view || !backBuffer || view->surface != backBuffer || backBuffer->field_94 < 0)

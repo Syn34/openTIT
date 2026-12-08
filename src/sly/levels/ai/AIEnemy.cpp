@@ -19,6 +19,11 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/AudioSystem.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/anim/AnimController.h"
+#include "agl/AglRenderTarget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -196,7 +201,9 @@ void EnemyAI::SetActive(bool active)
         field_180 = 0;
         flags1 &= static_cast<uint8_t>(~kF1_Bit3);
         enemyFlagsB &= 0xC3u;
-        field_1BC = ape::Vec3{};
+        aimPitch = 0.0f;
+        field_1C0 = 0.0f;
+        aimWeight = 0.0f;
         idleTimer = 0.0f;
         field_1A0 = 0.0f;
         field_1A4 = 0.0f;
@@ -438,6 +445,57 @@ float EnemyAI::NavSearchRadius()
     return (enemyFlagsB & kEB_FarSearch) ? 500.0f : 50.0f;
 }
 
+// @func 0x00033F10 EnemyAI::UpdateAimPose
+void EnemyAI::UpdateAimPose()
+{
+    if (target) {
+        if (enemyFlagsB & kEB_LookAt) {
+            if (auto* controller = static_cast<anim::AnimController*>(entity->animController))
+                controller->SetLookAtTarget(target->GetCenter());
+        }
+        if (enemyFlagsB & kEB_Aim) {
+            aimWeight = std::min(aimWeight + lastDt * 2.0f, 1.0f);
+            if (enemyFlagsB & kEB_AimPitch) {
+                ape::Vec3 toTarget;
+                ape::Vec3Sub(toTarget, target->GetCenter(), entity->GetCenter());
+                const float sine = toTarget.y / std::sqrt(ape::Vec3LengthSq(toTarget));
+                // NOTE: the console takes the sine of the ratio (not its arc sine).
+                aimPitch = ape::FastSin(sine) + PropFloat(settings, AIProp::Enemy_TorsoIKAngleOffset) * 0.0174533f;
+            }
+        } else {
+            aimWeight = std::max(aimWeight - lastDt * 2.0f, 0.0f);
+        }
+    }
+    if (!(aimWeight > 0.0f))
+        return;
+
+    // A third of the pitch for each spine bone, about the bone's own x axis.
+    static const uint32_t kSpineBones[3] = {0xB3521F35u, 0xB3521F36u, 0xB3521F37u};
+    const float angle = aimPitch / 3.0f * aimWeight * 0.5f;
+    for (uint32_t boneName : kSpineBones) {
+        ape::world::ApeSkeleton* skeleton = entity->object ? entity->object->GetSkeleton() : nullptr;
+        const int bone = skeleton ? skeleton->FindBone(boneName) : -1;
+        if (bone < 0)
+            continue;
+        // NOTE: console constant 0x01164B80, assumed the x axis.
+        ape::Vec3 axis = {1.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34InvRotateVectorInPlace(axis, skeleton->model[bone]);
+        const float inverseLength = 1.0f / std::sqrt(ape::Vec3LengthSq(axis));
+        const float sine = ape::FastSin(angle);
+        anim::AnimBoneOverride entry;
+        entry.bone = bone;
+        entry.mode = 1;
+        entry.flags = 0;
+        entry.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        entry.rotation = {axis.x * inverseLength * sine, axis.y * inverseLength * sine, axis.z * inverseLength * sine,
+                          ape::FastCos(angle)};
+        auto* controller = static_cast<anim::AnimController*>(entity->animController);
+        if (!controller->boneOverrides)
+            controller->boneOverrides = new ape::ApeTArray<anim::AnimBoneOverride>();
+        controller->boneOverrides->PushBack(entry);
+    }
+}
+
 // @func 0x00034444 EnemyAI::TargetInAttackRange
 bool EnemyAI::TargetInAttackRange()
 {
@@ -448,6 +506,67 @@ bool EnemyAI::TargetInAttackRange()
     if (!PropBool(settings, AIProp::Enemy_AttackRequiresLOS))
         return true;
     return TestLineOfSight(entity->GetCenter(), target->GetCenter(), target);
+}
+
+namespace {
+// The point is inside the main view's frustum, with a margin of 2 units.
+bool InMainViewFrustum(const ape::Vec3& point)
+{
+    constexpr float kMargin = 2.0f;
+    if (!g_game || !g_game->mainView)
+        return false;
+    for (const ape::Vec4& plane : g_game->mainView->frustum.planes) {
+        if (plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w + kMargin < 0.0f)
+            return false;
+    }
+    return true;
+}
+} // namespace
+
+// @func 0x00033568 EnemyAI::AttackAllowed
+bool EnemyAI::AttackAllowed()
+{
+    if (!target)
+        return true;
+    const bool playerControlled = (target->classBits & 1u) || !target->listener;
+    if (playerControlled && PropBool(settings, AIProp::Enemy_AttackControllerUseTimer)) {
+        if (!InMainViewFrustum(transform.translation))
+            return false;
+        AIManager* manager = GetAIManager();
+        if (!manager || manager->attackRecovery >= 0.0f)
+            return false;
+        manager->attackRecovery = g_aiAttackFrequency.Get();
+        return true;
+    }
+    if (!(target->typeBits[0] & 0x10u))
+        return true;
+    return ape::RandomUnit(ape::g_gameRandom) < 0.25f;
+}
+
+// @func 0x00030CE0 EnemyAI::PickSearchPoint
+void EnemyAI::PickSearchPoint()
+{
+    ape::Vec3 goal = field_F0;
+    if (PropBool(settings, AIProp::Enemy_Heavy)) {
+        leashRadius = 5.0f;
+    } else {
+        leashRadius = 1.0f;
+        if (int32_t(field_1C8) > 0) {
+            if (field_1C8 == 1) {
+                float dir[2];
+                ape::RandomDirection2D(-1.0f, 1.0f, ape::g_gameRandom, dir);
+                field_160 = {dir[0], 0.0f, dir[1], 0.0f};
+            } else {
+                ape::Matrix34 turn;
+                ape::MatrixAxisAngle(1.5707964f, turn, {0.0f, 1.0f, 0.0f, 0.0f});
+                ape::Matrix34RotateVectorInPlace(field_160, turn);
+            }
+            const float range = PropFloat(settings, AIProp::Enemy_SearchRange);
+            goal = {goal.x + field_160.x * range, goal.y + field_160.y * range, goal.z + field_160.z * range, 0.0f};
+        }
+        goal = NavSnapPoint(goal);
+    }
+    SetHomePosition(goal);
 }
 
 namespace {
@@ -1559,6 +1678,571 @@ void EnemyAI::ExitState()
     }
     enemyFlagsB &= static_cast<uint8_t>(~0x3Cu);
     EntityClearAnimLookTarget(entity);
+}
+
+namespace {
+
+constexpr uint32_t kClip_HeavyRangedTurn = 0x4E7EE4FAu;
+constexpr uint32_t kClip_Collapse = 0x8182BC9Au;
+constexpr uint32_t kClip_GetupB = 0x6E1178B4u;
+constexpr uint32_t kVoice_JobFail = 0xCB18A821u;     // NOTE: tracked voice waited for in state 0x0B
+
+// Away from the cover spot (the spawn point, more than 2 m) while the
+// player stands in front of it: the enemy has to move back behind it.
+bool CoverOvertaken(const EnemyAI& enemy)
+{
+    const ape::Matrix34 home = enemy.entity->RestoreTransform();
+    ape::Vec3 toHome;
+    ape::Vec3Sub(toHome, home.translation, enemy.transform.translation);
+    ape::Vec3 toPlayer;
+    ape::Vec3Sub(toPlayer, GetAIManager()->lastPlayerPosition, enemy.transform.translation);
+    toPlayer.y = 0.0f;
+    return ape::Vec3LengthSq(toHome) > 4.0f && ape::Vec3Dot(toPlayer, home.zAxis) > 0.0f;
+}
+
+// The surround record the enemy holds is off screen.
+bool ClaimOffScreen(const AISurroundRecord* record)
+{
+    return record && !record->onScreen;
+}
+
+} // namespace
+
+// @func 0x00034598 EnemyAI::ChooseState
+void EnemyAI::ChooseState()
+{
+    // A new state whose clip starts from its first loop.
+    auto choose = [this](int next) {
+        SetState(next);
+        CharacterResetClipLoops(characterComp);
+    };
+
+    if (state == 0x1D) {   // proxy point clip: just play it again
+        CharacterResetClipLoops(characterComp);
+        PlayClip(proxyClip);
+        return;
+    }
+    if ((flags0 & kF0_Bit0) && !(flags1 & kF1_Bit1))
+        RefreshTarget();
+    if (Entity* player = PlayerCharacter()) {
+        if (CharacterIsDead(player) && (flags0 & kF0_Bit0)) {
+            SetState(0x1C);
+            return;
+        }
+    }
+    // A pending taunt is played from the combat states.
+    if (enemyFlagsA & kEA_Taunt) {
+        enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
+        switch (state) {
+        case 2: case 3: case 0x13: case 0x14: case 0x15: case 0x17: case 0x18: case 0x19:
+            SetState(0x1B);
+            return;
+        default:
+            break;
+        }
+    }
+
+    const bool engaged = (flags0 & kF0_Bit0) != 0;
+    switch (state) {
+    case 0:     // idle
+        if (engaged)
+            choose(0x13);
+        else
+            SetState(0);
+        return;
+    case 1:     // walking home
+        if (engaged)
+            choose(0x13);
+        else if (IsWithinLeash())
+            choose(0);
+        return;
+
+    case 2:     // turret
+        if (PropBool(settings, AIProp::Enemy_Cover) && CoverOvertaken(*this)) {
+            choose(5);
+            return;
+        }
+        if ((!PropBool(settings, AIProp::Enemy_Cover) || PropBool(settings, AIProp::Enemy_AttackRequiresLOS)) &&
+            TargetInAttackRange() && AttackAllowed()) {
+            choose(3);
+            return;
+        }
+        PlayClip(kClip_Idle);
+        return;
+    case 3:     // turret attack done
+        choose(PropBool(settings, AIProp::Enemy_Cover) && CoverOvertaken(*this) ? 5 : 2);
+        return;
+    case 4:
+    case 5:
+        choose(2);
+        return;
+    case 6:     // running back to the turret spot
+        if (IsWithinLeash())
+            choose(2);
+        return;
+
+    case 7:     // heard something
+        if (!PropBool(settings, AIProp::Enemy_AudioAlertInvestigate)) {
+            choose(9);
+            return;
+        }
+        PickSearchPoint();
+        {
+            ape::Vec3 toPoint;
+            ape::Vec3Sub(toPoint, homePosition, transform.translation);
+            const float distSq = ape::Vec3LengthSq(toPoint);
+            if (distSq > leashRadius * leashRadius) {
+                choose(8);
+            } else if (distSq <= 1e-05f) {
+                choose(9);
+            } else {
+                field_1C = 9;      // look around once turned to it
+                SetFacing(toPoint);
+                choose(kState_TurnInPlace);
+            }
+        }
+        return;
+    case 8:     // running to a search point
+        if (IsWithinLeash())
+            choose(field_1C8 == 2 ? 10 : 9);
+        else if (NavAgentPathLength(navAgent) > NavSearchRadius())
+            SetState(10);   // too far to walk: give up the search
+        return;
+    case 9:     // looking around at a search point; three points, then done
+        if (PropBool(settings, AIProp::Enemy_Heavy)) {
+            SetState(10);
+        } else if (field_1C8 >= 2) {
+            choose(10);
+        } else {
+            ++field_1C8;
+            if (PropBool(settings, AIProp::Enemy_Heavy)) {
+                SetState(9);
+            } else {
+                PickSearchPoint();
+                choose(8);
+            }
+        }
+        return;
+    case 10:    // search over: back to the patrol or home
+        choose(PropBool(settings, AIProp::Enemy_Patrol) && proxyPoint ? 0x0C : 0);
+        return;
+    case 0x0B:
+        PlayClip(kClip_Idle);
+        return;
+    case 0x0C:  // patrolling
+        if (engaged) {
+            SetState(0x13);
+        } else if (IsWithinLeash()) {
+            AIProxyPoint* reached = proxyPoint;
+            AdvancePatrol();
+            ReturnToProxyPoint();
+            if (proxyPoint == reached) {
+                // End of the patrol: this point becomes the spawn point.
+                ape::Matrix34 home = ProxyPointTransform(reached);
+                home.translation = homePosition;
+                entity->objectRestoreTransform = home;
+                field_1C = 0;
+                SetState(0);
+            }
+        }
+        return;
+    case 0x0E:
+    case 0x0F:
+        choose(0x0F);
+        return;
+    case 0x11:
+        SetState(0x14);
+        return;
+
+    case 0x13:  // chasing the target
+        if (IsWithinLeash()) {
+            AIManager* manager = GetAIManager();
+            if (manager->timeSinceSeen > PropFloat(settings, AIProp::Enemy_LoseTargetTime) &&
+                target == PlayerCharacter()) {
+                // Lost the player: search around the last sighting.
+                field_1C8 = 0;
+                field_F0 = manager->lastPlayerPosition;
+                PickSearchPoint();
+                OnAlarm();
+                stateAfterTurn = 8;
+                return;
+            }
+        } else if (NavAgentPathLength(navAgent) > NavSearchRadius()) {
+            OnAlarm();
+            return;
+        }
+        if (PropFloat(settings, AIProp::Enemy_FarAttackRange) > 0.0f && IsTargetVisible() &&
+            stateTime + stateRandom > PropFloat(settings, AIProp::Enemy_RangedAttackChaseFrequency) &&
+            AttackAllowed()) {
+            if (PropBool(settings, AIProp::Enemy_Heavy)) {
+                // Heavies fire while running when they already face the target
+                // (within 10 degrees).
+                ape::Vec3 toTarget;
+                ape::Vec3Sub(toTarget, GetTargetPosition(), transform.translation);
+                toTarget.y = 0.0f;
+                ape::Vec3Normalize(toTarget);
+                const float cosine = ape::Vec3Dot(toTarget, transform.zAxis);
+                if (std::fabs((cosine - 1.0f) * -3.14159274f) < 0.174533f) {
+                    stateTime = 0.0f;
+                    stateRandom = ape::RandomUnit(ape::g_gameRandom);
+                    PlayClip(kClip_HeavyRangedTurn);
+                    return;
+                }
+            }
+            choose(0x14);
+            return;
+        }
+        if (PropBool(settings, AIProp::Enemy_Heavy))
+            PlayClip(kClip_Run);
+        return;
+
+    case 0x14:  // attack / counter-attack done
+    case 0x15:
+        if (enemyFlagsB & kEB_Bit1) {
+            if (PropBool(settings, AIProp::Enemy_Cover)) {
+                choose(2);
+            } else {
+                moveClip = kClip_Run;
+                choose(6);
+            }
+            return;
+        }
+        if (targetDist < PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMin) &&
+            !PropBool(settings, AIProp::Enemy_Heavy)) {
+            choose(0x17);   // too close: back off
+            return;
+        }
+        if (!IsHeavy() && (currentClip == PropHash(settings, AIProp::Enemy_CombatAttackFarAnim) ||
+                           currentClip == PropHash(settings, AIProp::Enemy_CombatAttackRangedAnim))) {
+            choose(0x19);
+            return;
+        }
+        if (targetDist > PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMax) || ClaimOffScreen(claimSlot))
+            choose(0x13);
+        else
+            choose(0x19);
+        return;
+    case 0x16:  // circling / waiting at range
+    case 0x17:
+    case 0x18:
+    case 0x19:
+        if (targetDist < PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMax) && IsTargetVisible()) {
+            if (AttackAllowed())
+                choose(0x14);
+            else if (ClaimOffScreen(claimSlot))
+                choose(0x13);
+            else
+                choose(0x19);
+        } else {
+            choose(0x13);
+        }
+        return;
+
+    case 0x1C:
+    case 0x24:
+    case 0x28:
+    case 0x2C:
+    case 0x31:
+    case 0x33:
+    case 0x3A:
+        return;     // these states end on their own (UpdateState / scripts)
+    case 0x1F:
+        SetState(0x20);
+        return;
+    case 0x23:
+        SetState(0x1F);
+        return;
+    case 0x25:
+    case 0x35:
+        choose(0x20);
+        return;
+    case 0x26:
+        if (CharacterHasClip(characterComp, kClip_GetupB))
+            choose(0x27);
+        else
+            SetState(0x26);
+        return;
+    case 0x27:
+        if (IsWithinLeash())
+            choose(0x27);
+        return;
+    case 0x29:  // blocked: counter when close enough
+        choose(targetDist < PropFloat(settings, AIProp::Enemy_CounterAttackRange) ? 0x15 : 0x14);
+        return;
+    case 0x2A:
+        if (!(enemyFlagsA & kEA_Bit1))
+            SetState(0x2E);
+        return;
+    case 0x2B:
+        if (!(enemyFlagsA & kEA_Bit7))
+            SetState(0x2D);
+        return;
+    case 0x2D:  // sneak attack failed: fight the player
+        Engage(PlayerCharacter());
+        choose(0x14);
+        return;
+    case 0x2E:
+    case 0x30:
+        SetState((enemyFlagsA & 0x20) ? 0x31 : 0x36);
+        return;
+    case 0x2F:
+        choose(0x30);
+        return;
+    case 0x32:
+        SetState(0x33);
+        return;
+    case 0x36:  // getting up
+        if (PropBool(settings, AIProp::Enemy_Cover) && !(enemyFlagsB & 0x01))
+            choose(4);
+        else if (engaged && !IsHeavy())
+            choose(0x16);
+        else
+            choose(field_1C);
+        return;
+    case 0x37:
+        choose(0x38);
+        return;
+    case 0x38:
+    case 0x39:
+        choose(0x3A);
+        return;
+
+    default:
+        // Airborne bodies fall; otherwise the state queued after a turn, or
+        // the base state.
+        if (body && BodyMotionType(body) == 2 && BodyHeightAboveGround(body) > 2.0f)
+            choose(0x20);
+        else if (stateAfterTurn != -1)
+            choose(stateAfterTurn);
+        else
+            choose(field_1C);
+        return;
+    }
+}
+
+// @func 0x00039670 EnemyAI::UpdateState
+void EnemyAI::UpdateState(float dt)
+{
+    stateTime += dt;
+    // Movement mode of the body: 1 on the ground, 2 in the air.
+    const bool bodyOnGround = body && BodyMotionType(body) == 1;
+
+    switch (state) {
+    case 0: {   // idle: slide the last bit onto the spawn point
+        ape::Vec3 toHome;
+        ape::Vec3Sub(toHome, entity->RestoreTransform().translation, transform.translation);
+        toHome.y = 0.0f;
+        if (ape::Vec3LengthSq(toHome) > 1e-05f) {
+            ape::Vec3 step;
+            ape::Vec3Scale(step, toHome, 0.2f);
+            ape::Vec3 position;
+            ape::Vec3Add(position, transform.translation, step);
+            SetPosition(position);
+        }
+        TryPatrolInteraction(kClip_PatrolInteraction);
+        return;
+    }
+    case 2: {   // turret
+        const bool cover = PropBool(settings, AIProp::Enemy_Cover);
+        if (attackTimer > 0.0f) {
+            attackTimer -= dt;
+            if (attackTimer <= 0.0f)
+                SetState(cover && !(enemyFlagsB & 0x01) ? 4 : 3);
+        }
+        if (!PropBool(settings, AIProp::Enemy_Cover) || !target)
+            return;
+        if (PropBool(settings, AIProp::Enemy_AttackRequiresLOS) && TargetInAttackRange() && AttackAllowed()) {
+            SetState(3);
+            return;
+        }
+        idleTimer -= dt;
+        if (idleTimer < 0.0f && !(enemyFlagsB & 0x01)) {
+            // Peek out when the target is in front of the cover and not close.
+            ape::Vec3 toTarget;
+            ape::Vec3Sub(toTarget, target->Position(), transform.translation);
+            if (ape::Vec3Dot(toTarget, entity->objectRestoreTransform.zAxis) > 0.0f && targetDist > 7.0f)
+                SetState(4);
+        }
+        return;
+    }
+    case 3:
+        if (enemyFlagsA & kEA_Taunt)
+            ChooseState();
+        return;
+    case 5: {   // into cover: ease onto the spot at the end of the clip
+        const float progress = CharacterClipProgress(characterComp);
+        if (!(progress > 0.9f))
+            return;
+        const ape::Vec3& home = entity->objectRestoreTransform.translation;
+        const float dx = home.x - transform.translation.x;
+        const float dz = home.z - transform.translation.z;
+        if (dx * dx + dz * dz > 1e-05f) {
+            const float t = std::clamp((CharacterClipProgress(characterComp) - 0.9f) * 10.0f, 0.0f, 1.0f);
+            transform.translation.x += dx * t;
+            transform.translation.z += dz * t;
+        }
+        return;
+    }
+    case 0x0B:  // waiting for the voice-over before the job fails
+        if (stateTime > 1.0f && (stateTime > 3.0f || !audio::IsTrackedVoicePlaying(kVoice_JobFail)))
+            GameStateNotify();
+        return;
+    case 0x0C:  // patrol
+        if (!followEntity) {
+            if (idleTimer > 0.0f) {
+                idleTimer -= dt;
+                if (idleTimer < 0.0f) {
+                    proxyClip = PropHash(settings, AIProp::Enemy_IdleAnimClip);
+                    SetState(0x0D);
+                }
+            }
+        } else {
+            // Following an entity: walk, run to catch up or idle when close
+            // and it stands still.
+            homePosition = followEntity->Position();
+            if ((flags0 & kF0_NavMoving) && navAgent) {
+                NavAgentRequestGoal(navAgent, homePosition);
+                homePosition = NavAgentGoal(navAgent);
+            }
+            ape::Vec3 delta;
+            ape::Vec3Sub(delta, followEntity->Position(), transform.translation);
+            const float dist = std::sqrt(ape::Vec3LengthSq(delta));
+            uint32_t clip = kClip_WalkHome;
+            if (dist > followDistance + 5.0f) {
+                CharacterSetLayerSpeed(characterComp, 0, 1.0f);
+                clip = kClip_Run;
+            } else if (dist < followDistance &&
+                       (ape::Vec3LengthSq(followEntity->GetVelocity()) < 1e-05f || dist < followDistance * 0.5f)) {
+                clip = PropHash(settings, AIProp::Enemy_IdleAnimClip);
+            } else {
+                CharacterSetLayerSpeed(characterComp, 0, dist / followDistance);
+            }
+            if (clip != moveClip) {
+                moveClip = clip;
+                if (CharacterPlayClip(characterComp, clip))
+                    currentClip = clip;
+            }
+        }
+        TryPatrolInteraction(kClip_PatrolInteraction);
+        return;
+    case 0x13: {   // chase
+        homePosition = claimSlot ? claimSlot->lastGoodPoint : GetTargetPosition();
+        if ((flags0 & kF0_NavMoving) && navAgent) {
+            NavAgentRequestGoal(navAgent, homePosition);
+            homePosition = NavAgentGoal(navAgent);
+        }
+        if (IsWithinLeash()) {
+            if (IsTargetVisible() && AttackAllowed()) {
+                SetState(0x14);
+                return;
+            }
+            AIManager* manager = GetAIManager();
+            if (manager->timeSinceSeen > PropFloat(settings, AIProp::Enemy_LoseTargetTime) &&
+                target == PlayerCharacter()) {
+                EntitySetScriptState(entity, kScriptState_Alarm);
+                Disengage();
+                field_1C8 = 0;
+                field_F0 = manager->lastPlayerPosition;
+                PickSearchPoint();
+                SetState(8);
+            } else {
+                SetState(0x19);
+            }
+        } else if (IsTargetVisible() && targetDist < PropFloat(settings, AIProp::Enemy_OptimalTargetRangeMax) &&
+                   AttackAllowed()) {
+            SetState(0x14);
+        }
+        return;
+    }
+    case 0x1F:
+    case 0x37:  // thrown / launched: the body came to rest
+        if (bodyOnGround && bodyMotion == 2)
+            SetState(state == 0x1F ? 0x21 : 0x38);
+        return;
+    case 0x20:  // falling
+        if (bodyOnGround)
+            SetState(0x21);
+        if (stateTime > 2.0f)
+            SetState(0x39);
+        return;
+    case 0x24:
+        if (body) {
+            const float height = BodyHeightAboveGround(body);
+            if (height > 0.0f && height < 4.0f)
+                SetState(0x25);
+        }
+        return;
+    case 0x25:
+        if (bodyOnGround)
+            SetState(0x21);
+        return;
+    case 0x27:  // scared / confused for reactionTime
+        if (reactionTime > 0.0f) {
+            reactionTime -= dt;
+            if (reactionTime <= 0.0f) {
+                if (stateScript) {
+                    // NOTE: flag 0x200 of the script instance (+0x88), read
+                    // as "remove once finished".
+                    stateScript->SetRemoveWhenFinished(true);
+                    stateScript = nullptr;
+                }
+                SetTarget(PlayerCharacter());
+                SetState(field_1C);
+            }
+        }
+        return;
+    case 0x2A:  // knocked down
+    case 0x2F: {
+        field_190 = std::max(field_190, transform.translation.y);
+        if (!bodyOnGround || !(bodyMotion == 2 || stateTime > 0.7f))
+            return;
+        if (state == 0x2F) {
+            SetState(0x30);
+            return;
+        }
+        if ((enemyFlagsA & kEA_Bit1) && !(enemyFlagsA & kEA_Bit0)) {
+            // Thrown into something: the impact hurts (once).
+            EntityDamage(character, g_aiImpactDamage.Get(), PlayerCharacter(), 0);
+            flags1 &= static_cast<uint8_t>(~kF1_Hit);
+            enemyFlagsA |= kEA_Bit0;
+        }
+        if (CharacterIsDead(character)) {
+            SetState(0x38);
+            if (CharacterPlayClip(characterComp, kClip_Collapse))
+                currentClip = kClip_Collapse;
+        } else {
+            SetState(IsHeavy() ? 0x36 : 0x2E);
+        }
+        return;
+    }
+    case 0x2B:  // sneak attack window
+        if (stateTime > g_aiSneakAttackWindow.Get())
+            SetState((enemyFlagsA & kEA_Bit7) ? 0x2C : 0x2D);
+        return;
+    case 0x31:  // stunned
+        if (stateTime + stateRandom >= PropFloat(settings, AIProp::Enemy_StunTime)) {
+            Entity* player = PlayerCharacter();
+            if (!IsHeavy() && player && !g_cheatUndetectable.Get()) {
+                SetTarget(player);
+                PickSearchPoint();
+                field_1C = 8;
+            }
+            SetState(0x36);
+        }
+        return;
+    case 0x33: {   // asleep
+        const float sleepTime = PropFloat(settings, AIProp::Enemy_SleepTime);
+        if (sleepTime > 0.0f && stateTime + stateRandom >= sleepTime)
+            SetState(0x34);
+        return;
+    }
+    case 0x3B:
+        if (IsWithinLeash())
+            SetState(0x1C);
+        return;
+    default:
+        return;
+    }
 }
 
 // @func 0x00039470 EnemyAI::TryPatrolInteraction

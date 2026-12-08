@@ -4,6 +4,8 @@
 #include "ape/world/ApeInstances.h"
 
 #include "sly/levels/ai/AIHooks.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/game/goals/Goal.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/entity/EntityHits.h"
@@ -14,6 +16,7 @@
 #include "sly/levels/ai/AITuning.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/EntityDef.h"
 
 #include "sly/game/SlyGame.h"
 #include "agl/AglRenderTarget.h"
@@ -536,6 +539,52 @@ void MsDecibelAI::GlassBlock::Bind(int row, int column, int rowBase)
         arm->SetVisible(false, true, true, true);
     }
     state = 4;
+}
+
+// @func 0x0005A388 MsDecibelAI::SpawnShieldNotes
+void MsDecibelAI::SpawnShieldNotes()
+{
+    constexpr float kDegrees = 0.0174533f;
+    const float swing = std::fabs(ape::FastSin(stateTime / g_msDecibelShieldCycleDuration * 3.14159274f));
+    const float speedAdd =
+        swing * (g_msDecibelShieldSpeedAddMax - g_msDecibelShieldSpeedAddMin) + g_msDecibelShieldSpeedAddMin;
+    // NOTE: the console works out three speeds and three angle offsets but
+    // only spawns the first note.
+    const float speed = g_msDecibelShieldSpeedBase + speedAdd * g_msDecibelShieldSpread;
+    if (!(musicNoteTime > g_msDecibelShieldSpawnRate / 60.0f))
+        return;
+    musicNoteTime = 0.0f;
+
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    ape::Matrix34 frame;
+    frame.xAxis = {1.0f, 0.0f, 0.0f, 0.0f};
+    frame.yAxis = up;
+    frame.zAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+    frame.translation = {transform.translation.x + up.x * 7.2f, transform.translation.y + up.y * 7.2f,
+                         transform.translation.z + up.z * 7.2f, 0.0f};
+    ape::Matrix34 spin;
+    ape::MatrixAxisAngle(g_msDecibelShieldOffset1 * kDegrees + g_msDecibelShieldSpinRate * kDegrees * stateTime, spin,
+                         up);
+    spin.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Matrix34PreMultiply(frame, spin);
+    ape::Matrix34NormalizeAxes(frame);
+    SpawnMusicNote(frame, speed);
+}
+
+// @func 0x00058488 MsDecibelAI::SpawnMusicNote
+void MsDecibelAI::SpawnMusicNote(const ape::Matrix34& frame, float speed)
+{
+    if (releasedCount >= kMaxReleased || !musicNoteDef)
+        return;
+    const char* name = ape::TempFormat("INST_Shield_%f", stateTime);
+    entity::EntityPlacement placement(name, musicNoteDef, nullptr, frame, ape::world::kWorldUnitScale, true, false, 0);
+    Entity* note = musicNoteDef->Spawn(&placement);
+    if (!note)
+        return;
+    note->SetVelocity({frame.zAxis.x * speed, frame.zAxis.y * speed, frame.zAxis.z * speed, 0.0f});
+    note->SetBusyFlag(true);
+    note->AddRef();
+    releasedOnDetach[releasedCount++] = note;
 }
 
 // @func 0x00058848 MsDecibelAI::RaiseGlassBlocks

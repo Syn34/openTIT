@@ -8,6 +8,8 @@
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/knowledge/Knowledge.h"
+#include "sly/levels/ai/AIAnimEventKnowledge.h"
+#include "sly/levels/ai/AIBehaviours.h"
 
 namespace sly {
 namespace levels {
@@ -97,6 +99,12 @@ void AnimEventKnowledgeReleaseSlot(uint32_t userData)
 // nothing; the port's clip manager takes no such callback.
 // @func 0x0006528C AnimEventKnowledgeUnusedCallback
 void AnimEventKnowledgeUnusedCallback() {}
+
+// @func 0x00065404 EnemyPoseCallback
+void EnemyPoseCallback(void* enemy)
+{
+    static_cast<EnemyAI*>(enemy)->UpdateAimPose();
+}
 
 } // namespace ai
 } // namespace levels

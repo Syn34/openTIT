@@ -9,12 +9,20 @@
 #include "ape/world/ApeObj.h"
 #include "sly/entity/Entity.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace sly {
+
+// @func 0x004A2560 NewRenderId
+uint32_t NewCollisionSystemGroup()
+{
+    physics::World* world = physics::CurrentWorld();
+    return world ? world->NewCollisionGroup() : 0;
+}
 
 // @func 0x004A25B0 SolveQuadratic
 int SolveQuadratic(float a, float b, float c, float roots[2])

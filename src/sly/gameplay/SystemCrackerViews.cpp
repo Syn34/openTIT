@@ -16,6 +16,7 @@
 #include "agl/AglPrimitives.h"
 #include "agl/AglRenderQueue.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglSceneDraw.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
@@ -148,13 +149,10 @@ static void DrawSystemCrackerVirtualPlane(const agl::AglRenderTarget& view)
 // Like the game's full scene, with the virtual plane laid down first, the
 // depth bias cleared before each translucent group, the mesh emitters and
 // the screen warp bucket added, and the UI bucket drawn last (after the
-// post-processing). With bloom running the additive sprite emitters must
-// not write alpha (the bloom reads it).
-// NOTE: when the level switch 0x010DDAD6 is set and bloom is off the
-// console draws the additive emitters into the half resolution buffer and
-// composites them (0x00518490 / 0x0053DF38 with the bloom threshold and
-// intensity / 0x00518180, not ported); the PC always takes the masked path.
-// The surface rebind after the mesh emitters (0x00518574) is not ported.
+// post-processing). The additive sprite emitters do not write alpha while
+// the bloom runs (it reads alpha) or without the level's emitter glow
+// switch; otherwise they go into the half resolution buffer, which is
+// bloomed into itself with the bloom effect's threshold and intensity.
 void DrawSystemCrackerTopLayer()
 {
     agl::AglRenderTarget* view = agl::GetRenderingView();
@@ -197,14 +195,33 @@ void DrawSystemCrackerTopLayer()
     }
 
     agl::DrawMeshEmitters();
+    agl::ResolveBackBufferAfterEmitters();
     agl::CallRenderHook();
     DrawBucket(kBucket_Effects1);
     agl::DrawSpriteEmitters(1);   // blended list
 
-    agl::gpu::CommandList& cmd = agl::Cmd();
-    cmd.SetColorMask(agl::gpu::kColorMask_RGB);
-    agl::DrawSpriteEmitters(2);   // additive list
-    cmd.SetColorMask(agl::gpu::kColorMask_All);
+    agl::AglBloomEffect* bloom = nullptr;
+    if (view->postProc)
+        bloom = static_cast<agl::AglBloomEffect*>(view->postProc->effects[agl::AglPostProcChain::kBloom]);
+    if ((bloom && bloom->IsActive()) || !agl::GetSceneSwitches().emitterGlow) {
+        agl::gpu::CommandList& cmd = agl::Cmd();
+        cmd.SetColorMask(agl::gpu::kColorMask_RGB);
+        agl::DrawSpriteEmitters(2);   // additive list
+        cmd.SetColorMask(agl::gpu::kColorMask_All);
+    } else {
+        agl::BeginStencilShadowPass();
+        if (agl::DrawSpriteEmitters(2) && bloom) {
+            agl::AglPostProcBuffers& buffers = agl::GetPostProcBuffers();
+            agl::AglBloomPass pass;
+            for (int i = 0; i < 3; ++i)
+                pass.threshold[i] = bloom->threshold[i];
+            pass.intensity = bloom->intensity;
+            pass.source = &buffers.halfImage;
+            pass.target = buffers.halfSurface;
+            agl::ApplyBloomPass(pass);
+        }
+        agl::EndStencilShadowPass();
+    }
 
     DrawBucket(kBucket_ScreenWarp);
     agl::ReplayMainDrawList();
@@ -215,15 +232,11 @@ void DrawSystemCrackerTopLayer()
     DrawBucket(kBucket_UI);
 }
 
-// Bottom layer: the game's plain scene draw (0x0048C874, which runs the
-// renderer's full scene draw 0x00518E78).
-// NOTE: 0x00518E78 (agl, 6 KB, interleaved with SPU jobs) is not ported;
-// the PC uses the game's full scene draw, which draws the same buckets.
-// 0x0048C874 itself belongs to the game module and is tagged there once
-// ported; this is a stand-in.
+// Bottom layer: the renderer's full scene draw (0x00518E78; the console
+// goes through the game's one-line wrapper 0x0048C874).
 void DrawSystemCrackerBottomLayer()
 {
-    DrawFullScene();
+    agl::DrawScene();
 }
 
 // @func 0x003E4310 DrawSystemCrackerCompLayer

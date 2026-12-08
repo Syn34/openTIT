@@ -1115,8 +1115,12 @@ public:
     // Descendant of `object` (or itself) whose definition's model name is
     // `model` (0x001918B0).
     static ape::world::ApeObj* FindObjectByModel(ape::world::ApeObj* object, uint32_t model);
-    // Takes `child` off this entity's child list and settles it (0x00191944).
+    // Takes `child` off this entity's child list; once the last one has
+    // gone the stacking records of the next level are spawned (0x00191944).
     void DetachChild(TargetableB* child);
+    // Spawns a stacked target for every stacking record of `level` (its
+    // field_38), on the object of its model below this one.
+    void SpawnStackLevel(int32_t level);
     // Slot 2: spawns a stacked target for every stacking record of the
     // definition that asks for one (field_38 zero), on the object of its
     // model below this one (0x001962F0).
@@ -1142,6 +1146,7 @@ public:
     TargetableA* holder = nullptr;           // 0x298
     bool stacking = false;                   // 0x29C
     bool freezeWhenOrphaned = false;         // 0x2A0 NOTE: stops updating when its parent goes away
+    int32_t stackLevel = 0;                  // 0x2AC level of the stacking records spawned last
     bool flashVisible = false;               // 0x2B0 visibility before the flash pass
     bool flashing = false;                   // 0x2B1
     float flashTime = 0.0f;                  // 0x2B4

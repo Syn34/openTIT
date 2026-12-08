@@ -38,6 +38,18 @@ public:
     // Slot 26: starting the goal listens to the hunt messages and (when the
     // hunt was armed) spawns the five entities and hides them.
     void SetStatus(uint8_t newStatus, bool force) override;
+    // Slot 1: while running, a hidden entity reporting itself caught
+    // (0xA850C638) stops, the player is put at the nearest marker object
+    // with the camera snapped behind, and a random button prompt shows;
+    // 0x7D22CF63 puts the player back at that place, 0x6335A926 takes the
+    // prompt away.
+    void HandleMessage(const GoalMessage& msg) override;
+    // Slot 3: while running, each frame spawns the pending entities, plays
+    // the remaining-count voice line, finishes a catch (the goal completes
+    // once none is left) and switches the hint script when a hidden entity
+    // is alerted; event 0x1C ends a catch: 0xDC84CBCB lets the entity
+    // escape ahead of where it was caught, 0x5F88AC32 counts it.
+    uint8_t Update(int player, const GameEvent& e) override;
 
     // 0x00337690: picks the next spawner (a random neighbour of the
     // previous one, the last spawner the first time) and moves every
@@ -62,6 +74,7 @@ public:
     ape::Vec3 offset{};                 // +0xA50 attribute 0x4A4D4D4D
     bool field_A60 = false;             // +0xA60 attribute 0x9446A097
     entity::Entity* caught = nullptr;   // +0xA64 the entity being caught
+    ape::Matrix34 caughtTransform{};    // +0xA70 where it was caught
     float field_AB0 = 8.0f;             // +0xAB0 attribute 0x0A1A79FB
     char markerBase[0x20] = {};         // +0xAB4 attribute 0xBFB1D754
     void* markerObjects[32] = {};       // +0xAD4
@@ -72,6 +85,11 @@ public:
 
 private:
     void GiveHudBack();
+    // One entity of the hunted definition per remaining slot, then placed.
+    void SpawnHuntedEntities();
+    // Lets go of the caught entity: its body is woken, the reference
+    // dropped, the spawners reactivated and the HUD given back.
+    void ReleaseCaught();
 };
 
 } // namespace goals

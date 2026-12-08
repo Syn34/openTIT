@@ -22,6 +22,11 @@
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/objects/VehicleTuning.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <cmath>
 #include <cstring>
@@ -813,10 +818,83 @@ void SimpleWheeledVehicle::UpdateDriving(float dt) { (void)dt; }
 // suspension and the grounded flags (bad instruction data).
 void SimpleWheeledVehicle::UpdateWheels(float dt) { (void)dt; }
 
-// TODO(0x00248E00 SimpleWheeledVehicle::ProbeAhead): sweeps the probe
-// phantom ahead of the vehicle when it is faster than probeMinSpeed
-// (Ghidra drops the result handling as unreachable).
-void SimpleWheeledVehicle::ProbeAhead(float dt) { (void)dt; }
+// @func 0x00248E00 SimpleWheeledVehicle::ProbeAhead
+// Above probeMinSpeed (or probeMinSpeed2 for entities whose listener asks
+// for it; never backwards unless probeReversing) the probe sphere is swept
+// from half the body height over the next two frames of motion. Every
+// entity of type bit 1 it touches takes an impact hit (Vehicle.
+// SimpleWheeled.CollisionDamage / CollisionImpulse, along the backward
+// axis); a player's vehicle rumbles the pad when the hit cost health.
+void SimpleWheeledVehicle::ProbeAhead(float dt)
+{
+    constexpr float kSweepFrames = 2.0f;
+    const SimpleWheeledVehicleDef* wheeledDef = WheeledDef();
+    auto* probe = static_cast<physics::WorldObject*>(phantom);
+    if (!wheeledDef || !probe || !probe->GetWorld() || probe->Type() != physics::ObjectType::Phantom)
+        return;
+    const SimpleWheeledVehicleSettings& s = wheeledDef->settings;
+    if (s.probeMinSpeed <= 0.0f && s.probeMinSpeed2 <= 0.0f)
+        return;
+
+    const ape::Vec3 velocity = GetVelocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const float forward = velocity.x * transform.zAxis.x + velocity.y * transform.zAxis.y + velocity.z * transform.zAxis.z;
+    if (forward < 0.0f && !s.probeReversing)
+        return;
+    const bool fastA = s.probeMinSpeed >= 0.0f && speed >= s.probeMinSpeed;
+    const bool fastB = s.probeMinSpeed2 >= 0.0f && speed >= s.probeMinSpeed2;
+    if (!fastA && !fastB)
+        return;
+
+    const float lift = s.colSize.y * 0.5f;
+    const ape::Vec3 from{transform.translation.x + transform.yAxis.x * lift,
+                         transform.translation.y + transform.yAxis.y * lift,
+                         transform.translation.z + transform.yAxis.z * lift, 0.0f};
+    const ape::Vec3 step = GetVelocity();
+    const ape::Vec3 to{from.x + step.x * dt * kSweepFrames, from.y + step.y * dt * kSweepFrames,
+                       from.z + step.z * dt * kSweepFrames, 0.0f};
+    std::vector<physics::ShapeCastResult> hits;
+    probe->AsPhantom()->LinearCastAll(from, to, hits);
+
+    for (const physics::ShapeCastResult& contact : hits) {
+        auto* other = reinterpret_cast<entity::Entity*>(
+            (uintptr_t)(contact.object ? contact.object->GetProperty(physics::kProp_OwnerPtr, 0) : 0));
+        if (!other || other == this || !other->HasTypeBit(1))
+            continue;
+        const bool fastEnough = other->listener && entity::ListenerSlot32(other->listener) ? fastB : fastA;
+        if (!fastEnough)
+            continue;
+
+        entity::EntityHitRecord hit;
+        hit.source = this;
+        hit.reaction = 0;
+        hit.damageBits = 0;
+        hit.flags = uint16_t(1u << 13);
+        if (classBits & 1)
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.vec10 = transform.translation;
+        hit.data.impact.direction = {-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
+        hit.data.impact.direction2 = velocity;
+        hit.data.impact.damage = g_vehicleSimpleWheeledCollisionDamage.Get();
+        hit.data.impact.push = g_vehicleSimpleWheeledCollisionImpulse.Get();
+        hit.data.impact.flags_48 = 0x80000000u;
+        hit.data.impact.linked = nullptr;
+
+        auto* target = static_cast<entity::ScriptedEntity*>(other);
+        target->AddRef();
+        const float healthBefore = target->health;
+        target->OnHitCategory1(hit);
+        target->Release(false);
+        const float strength = g_vehicleSimpleWheeledCollisionRumbleStrength.Get();
+        const float duration = g_vehicleSimpleWheeledCollisionRumbleDuration.Get();
+        if (target->health < healthBefore && strength > 0.0f && duration > 0.0f && (classBits & 1) && g_game) {
+            const uint32_t player = (flags >> 24) & 0xFF;
+            const uint8_t pad = g_game->players[player].padIndex;
+            if (pad < kLocalPlayerCount)
+                GetAppRuntime().players[pad].Rumble(strength, duration);
+        }
+    }
+}
 
 // @func 0x00248470 SimpleWheeledVehicle::IntegrateBody
 // Hands the frame's motion to the body. Linear: the world's gravity (times

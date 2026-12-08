@@ -11,6 +11,10 @@
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/RopeEntity.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/SlyGame.h"
 #include "sly/levels/script/ScriptVars.h"
 #include "sly/objects/EntityPlacements.h"
 #include "sly/tuning/SpawnRopeTuning.h"
@@ -260,12 +264,14 @@ public:
     explicit SpawnDebrisCommand(XmlElement* element);
     ~SpawnDebrisCommand() override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
 
 private:
     // One "Chunk" child (0x30 bytes on the console).
     struct Chunk {
         uint32_t def = 0;                    // +0x00 "def"
-        uint32_t hash04 = 0;                 // +0x04 attribute 0x63BBEE91
+        uint32_t hash04 = 0;                 // +0x04 attribute 0x63BBEE91: object variable that
+                                             //       receives the chunk
         uint32_t part = 0;                   // +0x08 "part"
         ape::Vec3 offsetPos = kZero;         // +0x10 "OffsetPos"
         ape::Vec4 rotation = kIdentityQuat;  // +0x20 "OffsetRot" (degrees in data)
@@ -321,8 +327,152 @@ ApeAnimScriptCommand* SpawnDebrisCommand::Create(XmlElement* element) const
     return new SpawnDebrisCommand(element);
 }
 
-// TODO(0x00094378 SpawnDebrisCommand::Execute) "Can't find system group for entity with RB
-// '%s'...": spawns each chunk's entity and applies impulse/spin through Havok.
+namespace {
+// Definition class bit of the TargetableC family (the debris chunks).
+constexpr uint32_t kDefClass_TargetableC = 0x20;
+// Game flag (+0x1C bit 4) that suppresses debris. NOTE: meaning unknown.
+constexpr uint8_t kGameFlag1C_NoDebris = 0x10;
+// Below this an impulse (or distance) counts as zero.
+constexpr float kDebrisEpsilon = 1e-5f;
+
+// `frame` moved to the reference object's part: a locator, a bone, or (on an
+// object without skeleton) the child object of that name.
+ape::Matrix34 DebrisPartFrame(ape::world::ApeObj* reference, uint32_t part, const ape::Matrix34& frame)
+{
+    ape::Matrix34 result = frame;
+    ape::world::ApeSkeleton* skeleton = reference->GetSkeleton();
+    ape::world::ApeDef* def = reference->GetDef();
+    ape::world::ApeLocatorSet* locators = def ? def->m_locators : nullptr;
+    if (skeleton && locators) {
+        if (ape::world::ApeLocator* locator = locators->Find(part)) {
+            ape::Matrix34PreMultiply(result, skeleton->model[locator->bone]);
+            ape::Matrix34PreMultiply(result, locator->transform);
+            return result;
+        }
+    }
+    if (skeleton) {
+        const int bone = skeleton->FindBone(part);
+        if (bone >= 0)
+            ape::Matrix34PreMultiply(result, skeleton->model[bone]);
+        return result;
+    }
+    if (reference->m_firstChild) {
+        if (ape::world::ApeObj* child = FindInHierarchy(reference, part))
+            ape::Matrix34NormalizeAxes(result, child->GetWorld());
+    }
+    return result;
+}
+
+ape::Vec3 RandomUnitDirection()
+{
+    ape::Vec3 dir = {ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom), ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom),
+                     ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom), 0.0f};
+    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    return ScaledVec(dir, inv);
+}
+} // namespace
+
+// @func 0x00094378 SpawnDebrisCommand::Execute
+// Spawns every chunk whose definition is a TargetableC entity in the
+// reference object's frame (at its part when given, offset and rotated by
+// the chunk). Each chunk flies away from the impulse origin (the reference
+// frame at the 0x76D0D5A8 offset) with impulse +- ImpulseRand (a random
+// direction when it sits on the origin) and spins by up to +-spin per axis.
+// The chunks share the reference entity's collision system group so they
+// do not collide with it or each other; a new group is made (and given to
+// the reference entity) when it has none.
+// NOTE: the random draws use the game generator through RandomRange; the
+// console interleaves the generator steps differently, so the values differ.
+void SpawnDebrisCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    if (g_game && (g_game->flags1C & kGameFlag1C_NoDebris))
+        return;
+
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    ape::world::ApeObj* reference = nullptr;
+    entity::Entity* referenceEntity = nullptr;
+    if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_refObject)) {
+        reference = var->GetSceneObject();
+        if (reference) {
+            referenceEntity = entity::EntityFromWorldObject(reference, false, false);
+            ape::Matrix34NormalizeAxes(frame, reference->GetWorld());
+        }
+    }
+
+    // The collision system group of the chunks.
+    uint32_t group = referenceEntity ? referenceEntity->GetRenderId() : 0;
+    if (reference && group == 0 &&
+        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(reference->field_114)) == entity::kUserTag_ReleasedEntity)
+        group = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(reference->field_118));
+    if (group == 0 || group == 0xFFFFFFFFu) {
+        // "Can't find system group for entity with RB '%s'. This is a
+        // potential Havok spike!" (the console's report is compiled out).
+        if (uint32_t fresh = NewCollisionSystemGroup())
+            group = fresh;
+        if (referenceEntity)
+            referenceEntity->SetRenderId(group);
+    }
+
+    ape::Vec3 origin;
+    ape::Matrix34TransformPoint(origin, m_impulseOffset, frame);
+
+    for (const Chunk& chunk : m_chunks) {
+        entity::EntityDef* def = entity::FindEntityDef(chunk.def);
+        if (!def || !(def->classBits & kDefClass_TargetableC))
+            continue;
+        const auto* targetDef = static_cast<const entity::TargetableDefC*>(def);
+
+        objects::TargetableCPlacement placement(100.0f, "", def, nullptr, ape::world::kWorldIdentity,
+                                                ape::world::kWorldUnitScale, true,
+                                                (targetDef->hitFlags & 0x80000000u) != 0);
+        placement.flags |= kDefClass_TargetableC;
+        placement.settings.field_20 = 0.0f;
+        placement.field_114 = -1.0f;
+        placement.field_118 = 3.4028235e38f;
+        placement.field_11C = true;
+
+        // The chunk's frame.
+        ape::Matrix34 chunkFrame;
+        ape::Matrix34FromQuat(chunkFrame, chunk.rotation, chunk.offsetPos);
+        ape::Matrix34 partFrame = frame;
+        if (chunk.part != 0 && reference)
+            partFrame = DebrisPartFrame(reference, chunk.part, frame);
+        ape::Matrix34 world = partFrame;
+        ape::Matrix34PreMultiply(world, chunkFrame);
+        ape::Matrix34NormalizeAxes(world);
+        placement.transform = world;
+
+        // Linear velocity away from the impulse origin.
+        const float impulse = m_impulse + ape::RandomRange(-m_impulseRand, m_impulseRand, ape::g_gameRandom);
+        ape::Vec3 velocity = kZero;
+        if (std::fabs(impulse) >= kDebrisEpsilon) {
+            const ape::Vec3& at = world.translation;
+            const ape::Vec3 away = {at.x - origin.x, at.y - origin.y, at.z - origin.z, 0.0f};
+            const float distance = std::sqrt(away.x * away.x + away.y * away.y + away.z * away.z);
+            velocity = distance >= kDebrisEpsilon ? ScaledVec(away, impulse / distance)
+                                                  : ScaledVec(RandomUnitDirection(), impulse);
+        }
+        placement.settings.field_00 = velocity;
+        // Angular velocity.
+        placement.settings.rotation = {ape::RandomRange(-m_spin.x, m_spin.x, ape::g_gameRandom),
+                                       ape::RandomRange(-m_spin.y, m_spin.y, ape::g_gameRandom),
+                                       ape::RandomRange(-m_spin.z, m_spin.z, ape::g_gameRandom), 0.0f};
+
+        entity::Entity* spawned = def->Spawn(&placement);
+        if (!spawned)
+            continue;
+        spawned->SetBusyFlag(true);
+        spawned->SetRenderId(group);
+        if (chunk.hash04 != 0) {
+            // NOTE: the console also stores the entity's animation controller
+            // in the variable (as SpawnEntity does); the port's variable has no room.
+            if (FindObjectVar(instance, chunk.hash04))
+                SetScriptObjectVar(instance, chunk.hash04, spawned->object);
+            else
+                ape::TempHexString(chunk.hash04);   // NOTE: the console formats it for a warning only
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // "SpawnRope" (NOTE: name from a hash match)

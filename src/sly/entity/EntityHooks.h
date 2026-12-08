@@ -257,6 +257,10 @@ void CharacterGroundSurface(Entity* entity, uint8_t* surface);
 // Listener (+0xF4) slot 46 (+0xB8). NOTE: meaning unknown; when it answers,
 // the entity's sounds get register 3 = 9.
 bool ListenerSlot46(class EntityListener* listener);
+// Listener (+0xF4) slot 32 (+0x80). NOTE: meaning unknown (vehicles probe
+// such entities at their second speed, the mega knight's beam hits them);
+// answers no until the listener classes are decoded.
+bool ListenerSlot32(class EntityListener* listener);
 
 // Adds a pose override for `bone` (translation, rotation) to the animation
 // controller's override list (+0x70, 0x30-byte records, flag 1; the list is

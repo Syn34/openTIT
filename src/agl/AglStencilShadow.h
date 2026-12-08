@@ -29,21 +29,32 @@ void BuildStencilShadowCircle();
 void InitStencilShadowQuad();
 
 // A group of stencil shadow casters (0x14 bytes on the console, kept in the
-// array 0x010DFA24). NOTE: only the start-up creates one; the field meanings
-// are guesses from their initial values and from the release code.
+// array 0x010DFA24). NOTE: only the start-up creates one (a blob group
+// without mesh data).
 //
-// The group's edges live in a chain of blocks. Each block points to its
-// edge data (0x8018 bytes on the console), whose tail holds the buffers
-// that the release frees.
+// The group's meshes live in a chain of blocks. Each block points to the
+// edge data of one mesh (0x8018 bytes on the console), whose tail holds the
+// buffers that the release frees.
 struct AglStencilShadowEdgeData {
-    void* field_8004 = nullptr;    // +0x8004
-    void* field_800C = nullptr;    // +0x800C
-    void* field_8010 = nullptr;    // +0x8010
-    void* field_8014 = nullptr;    // +0x8014
+    static constexpr int kMaxEdges = 0x2000;
+    // +0x0000: the mesh; a skinned one (bone weights at AglSubMesh +0x48)
+    // is posed into posedPositions before its volume is built.
+    const struct AglSubMesh* mesh = nullptr;
+    // +0x0004: the edges shared by two triangles, one word each: bits
+    // 18..31 index-list offset of the first triangle, bits 4..17 that of
+    // the second, bits 2..3 and 0..1 the corners of the edge's two ends in
+    // the first triangle.
+    uint32_t edges[kMaxEdges] = {};
+    ape::Vec4* faceNormals = nullptr;          // +0x8004: one per triangle (bind pose)
+    uint16_t edgeCount = 0;                    // +0x8008
+    ape::Vec4* positions = nullptr;            // +0x800C: bind pose vertex positions
+    ape::Vec4* posedPositions = nullptr;       // +0x8010: skinned positions (skinned meshes)
+    uint16_t* indices = nullptr;               // +0x8014: triangle list
+    uint16_t indexCount = 0;                   // +0x8018
 };
 struct AglStencilShadowEdges {
     AglStencilShadowEdgeData* data = nullptr;   // +0x00
-    uint16_t count = 0;                         // +0x04
+    uint16_t count = 0;                         // +0x04 triangles of the volume last built for it
     uint8_t field_6 = 0;
     AglStencilShadowEdges* next = nullptr;      // +0x08
 };
@@ -51,14 +62,31 @@ struct AglStencilShadowGroup {
     int16_t refCount = 1;                     // +0x00
     uint32_t field_4 = 0;
     AglStencilShadowEdges* edges = nullptr;   // +0x08 first block of the chain
-    bool active = false;                      // +0x0C (kept in the group list when released)
-    float field_10 = 5.0f;                    // +0x10 NOTE: probably an extrusion distance
+    // +0x0C: a blob caster: its volume is a cone under a circle instead of
+    // the extruded silhouette of its meshes. Blob groups stay in the group
+    // list when released.
+    bool active = false;
+    float extrusion = 5.0f;                   // +0x10 length of the volume along the light
 };
 // Drops a reference to 'group'. The last one frees its edge blocks and the
 // group, and takes an inactive group out of the group list.
 void ReleaseStencilShadowGroup(AglStencilShadowGroup* group);
 // Shared geometry plus the default caster group.
 void InitStencilShadowSystem();
+
+// A caster queued for this view's stencil shadow volumes (0x70-byte records
+// at 0x010DDCA0, count 0x010DF8A0, emptied by BeginRender). NOTE: nothing in
+// the shipped game queues one, so the volumes are never drawn.
+struct AglStencilShadowCaster {
+    ape::Matrix34 world;                      // +0x00
+    ape::Vec3 lightDirection{};               // +0x40 world space
+    float scale = 1.0f;                       // +0x50 mesh scale / blob size
+    AglStencilShadowGroup* group = nullptr;   // +0x54
+    const float (*boneMatrices)[12] = nullptr; // +0x58 3x4 rows per bone (skinned meshes)
+    bool zPass = true;                        // +0x5D no far caps: count where the volume is in front
+    int32_t pass = 0;                         // +0x60 1: drawn before PostShadow1, 0: after
+};
+std::vector<AglStencilShadowCaster>& GetStencilShadowCasters();
 std::vector<AglStencilShadowGroup*>& GetStencilShadowGroups();
 
 // Renderer settings set together with the shadow settings (0x00F66FC8, 0x00F66FCC).

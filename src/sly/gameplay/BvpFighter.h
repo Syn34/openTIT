@@ -21,11 +21,17 @@
 #include <cstdint>
 #include <vector>
 
+namespace ape { namespace world { class ApeObj; } }
+
 namespace sly {
 
 class WorldObject;
+namespace entity { class GameCamera; }
+namespace camera { class FixedCameraMode; }
 
 namespace gameplay {
+
+class BvpFighter;
 
 // The battle object both fighters belong to (fighter +0x5C, vtable
 // 0x00B20338, 0x1E0 bytes): the Bentley vs Penelope minigame.
@@ -55,28 +61,29 @@ public:
     // Blends the camera to the super attack framing.
     void SetSuperCamera(bool snap);
 
+    // An enemy of the battle and whether it was already sent to attack.
     struct EnemySlot {
         WorldObject* actor = nullptr;   // +0x00
-        uint32_t field_04 = 0;          // +0x04
+        bool commanded = false;         // +0x04
     };
 
     WorldObject* owner = nullptr;                   // +0x38
-    uint32_t field_3C = 0;                          // +0x3C
-    uint32_t field_40 = 0;                          // +0x40
-    uint32_t field_44 = 0;                          // +0x44
-    ape::Vec3 field_50 = {0.0f, 0.0f, 0.0f, 0.0f};  // +0x50
-    uint32_t field_60 = 0;                          // +0x60
-    uint32_t field_64 = 0;                          // +0x64
-    uint32_t field_68 = 0;                          // +0x68
-    uint32_t field_6C = 0;                          // +0x6C
+    ape::world::ApeObj* centrePoint = nullptr;      // +0x3C point instance 0x61E15ACC: the arena centre
+    ape::world::ApeObj* bentleyHockeyPoint = nullptr;    // +0x40 point instance 0x8D140B9E
+    ape::world::ApeObj* penelopeHockeyPoint = nullptr;   // +0x44 point instance 0xA2629236
+    ape::Vec3 centre = {0.0f, 0.0f, 0.0f, 0.0f};    // +0x50 local position of the centre point
+    entity::GameCamera* camera = nullptr;           // +0x60
+    camera::FixedCameraMode* battleCamera = nullptr;     // +0x64 mode pushed on the camera
+    BvpFighter* bentley = nullptr;                  // +0x68
+    BvpFighter* penelope = nullptr;                 // +0x6C
     std::vector<EnemySlot> enemies;                 // +0x70 (count +0x78)
     // Camera distances above/from the player, focal distances and FOV, in
     // that order (+0x84, 0x24 bytes each).
     FloatTween cameraParams[kCameraParamCount];
-    uint32_t field_1C8 = 0;                         // +0x1C8
+    int32_t hockeyPresses = 0;                      // +0x1C8 presses of the hockey fight button
     int32_t cameraMode = kCamera_None;              // +0x1CC
-    bool field_1D0 = false;                         // +0x1D0
-    bool field_1D1 = false;                         // +0x1D1
+    bool dodgeHintShown = false;                    // +0x1D0 Bentley has the power to dodge (line played)
+    bool superHintShown = false;                    // +0x1D1 Bentley has the power for a super move
     bool stopped = false;                           // +0x1D2
     bool controlPenelope = false;                   // +0x1D3
     bool field_1D4 = false;                         // +0x1D4

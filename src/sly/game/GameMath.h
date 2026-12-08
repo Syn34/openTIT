@@ -156,4 +156,9 @@ void TriangulatePolygonXZ(const ape::ApeTArray<ape::Vec3>& polygon, ape::ApeTArr
 // all their descendants (depth first).
 ape::world::ApeSplineInstance* FindSplineInHierarchy(ape::world::ApeObj* first, uint32_t nameHash);
 
+// A fresh collision system group of the level's physics world, 0 without
+// one (0x004A2560). Entities keep theirs as their "render id" (slots 25/26);
+// the bodies of one group do not collide with each other.
+uint32_t NewCollisionSystemGroup();
+
 } // namespace sly

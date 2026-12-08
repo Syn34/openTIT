@@ -1,7 +1,17 @@
 // openTIT - Bismarque boss behaviour (vtable 0x00B0E888), partial.
 #include "sly/levels/ai/AIBehaviours.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/game/Wind.h"
+#include "sly/components/ComponentHooks.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeSceneSetup.h"
+#include "sly/game/GameScripts.h"
+#include "sly/game/ObjectHelpers.h"
+#include "ape/world/ApeInstances.h"
 
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeDefTypes.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/game/SlyGame.h"
@@ -83,6 +93,25 @@ ape::Vec3 BismarqueAI::GetTargetPosition()
     return AIController::GetTargetPosition();
 }
 
+// @func 0x0003F8B0 BismarqueAI::Update
+void BismarqueAI::Update(float dt)
+{
+    AIController::Update(dt);
+    if (blizzard) {
+        ape::Matrix34 frame = character->transform;
+        if (ape::Matrix34HasScale(1e-05f, frame))
+            ape::Matrix34NormalizeAxes(frame);
+        blizzard->SetTransform(frame);
+        blizzard->Update(dt);
+    }
+    // Bismarque only ever fights the player.
+    Entity* player = PlayerCharacter();
+    if (target != player) {
+        DropTarget();
+        SetTarget(player);
+    }
+}
+
 // @func 0x0004377C BismarqueAI::Think
 bool BismarqueAI::Think(float dt)
 {
@@ -114,6 +143,45 @@ void BismarqueAI::SetMarkersVisible(bool first, bool second)
         markers[0]->SetVisible(first, true);
     if (markers[1])
         markers[1]->SetVisible(second, true);
+}
+
+// @func 0x000443F8 BismarqueAI::PickTravelPoint
+void BismarqueAI::PickTravelPoint()
+{
+    auto* spline = static_cast<ape::world::ApeSplineInstance*>(travelSpline);
+    if (!spline)
+        return;
+    const float step = 0.5f / travelLength;
+    uint32_t segment = 0;
+    const float start = spline->FindClosestParam(transform.translation, &segment, nullptr);
+    ape::Vec3 best;
+    ape::Vec3 tangent;
+    spline->Evaluate(start, best, tangent, segment, false);
+    // NOTE: the score to beat stays the starting point's.
+    const float startScore = ScoreTargetPoint(best, tangent);
+    float ahead = start;
+    float behind = start;
+    for (int i = 0; i < 16; ++i) {
+        ape::Vec3 point;
+        ahead += step;
+        if (ahead >= 1.0f)
+            ahead -= 1.0f;
+        spline->Evaluate(ahead, point, tangent, segment, false);
+        if (startScore < ScoreTargetPoint(point, tangent))
+            best = point;
+        behind -= step;
+        if (behind < 0.0f)
+            behind += 1.0f;
+        spline->Evaluate(behind, point, tangent, segment, false);
+        if (startScore < ScoreTargetPoint(point, tangent))
+            best = point;
+    }
+    field_240 = tangent;
+    homePosition = best;
+    if ((flags0 & kF0_NavMoving) && navAgent) {
+        NavAgentRequestGoal(navAgent, homePosition);
+        homePosition = NavAgentGoal(navAgent);
+    }
 }
 
 // @func 0x00044318 BismarqueAI::ScoreTargetPoint
@@ -269,6 +337,16 @@ void BismarqueAI::ClearAttack()
     thrownBarriers.Clear();
 }
 
+// @func 0x007353C8 BismarqueAI::PredictPlayerPosition
+ape::Vec3 BismarqueAI::PredictPlayerPosition(float dt) const
+{
+    Entity* player = PlayerCharacter();
+    ape::Vec3 at = (player && player->HasTypeBit(1)) ? player->transform.translation : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    if (dt > 0.0f)
+        at = {at.x + field_210.x * dt, at.y + field_210.y * dt, at.z + field_210.z * dt, at.pad};
+    return at;
+}
+
 // @func 0x00040208 BismarqueAI::ThrowBarriers
 void BismarqueAI::ThrowBarriers()
 {
@@ -280,6 +358,113 @@ void BismarqueAI::ThrowBarriers()
     Entity* player = PlayerCharacter();
     if (player && player->HasTypeBit(3))
         static_cast<entity::Character*>(player)->SetReference1AC(nullptr);
+}
+
+// @func 0x000460A0 BismarqueAI::BeatdownPunch
+void BismarqueAI::BeatdownPunch(float dt, bool forced)
+{
+    constexpr uint32_t kClip_PunchRight = 0x70B11DC9u;   // NOTE: clip names unknown
+    constexpr uint32_t kClip_PunchLeft = 0x24A8169Au;
+    constexpr uint32_t kCommand_Idle = 0x9EA78345u;
+    Entity* player = PlayerCharacter();
+    const bool punchPressed = (Pad0ButtonsDown() & 0x30u) != 0;
+    punchCooldown -= dt;
+    if (!forced && !(punchPressed && punchCooldown <= 0.0f))
+        return;
+
+    const bool left = (field_308 & kBeat_LeftSide) != 0;
+    const uint32_t clip = left ? kClip_PunchLeft : kClip_PunchRight;
+    if (CharacterPlayClip(characterComp, clip))
+        currentClip = clip;
+    if (auto* playerAI = player ? dynamic_cast<AIController*>(player->listener) : nullptr)
+        playerAI->OnScriptCommand(kCommand_Idle, left ? 0x202272F9u : 0xE4824D4Au, 0, 0.0f);
+    field_308 ^= kBeat_LeftSide;
+    punchCooldown = g_bismarqueBeatdownPunchCooldownTimeMax;
+
+    if (!(field_308 & kBeat_Looted) && !forced) {
+        // The first punch knocks the health loot out of him.
+        field_308 |= kBeat_Looted;
+        ThrowCollectibleParams loot;
+        InitThrowCollectibleParams(loot);
+        const float* offset = g_bismarqueHealthSpawnOffset.Get();
+        loot.offset = {offset[0], offset[1], offset[2], 0.0f};
+        loot.spawner = AsWorldObject(character);
+        // NOTE: the top byte of the player's flag word, read as its index.
+        loot.playerIndex = int8_t(player->flags >> 24);
+        loot.flag2D = true;
+        loot.flag2E = true;
+        ThrowCollectibles(loot);
+    }
+    beatdownPuncher = player;
+    beatdownDamage = forced ? 1000.0f : g_bismarqueBeatdownSmackDamage;
+    field_308 |= kBeat_Landed;
+    if (effectScript)
+        effectScript->SetStateAndUpdate(0x8178FFDCu);
+}
+
+// @func 0x00043BC0 BismarqueAI::StartQteRound
+void BismarqueAI::StartQteRound()
+{
+    // The buttons still out leave towards the end of the bar.
+    const int oldCount = int(qteButtons.Count());
+    for (int i = 0; i < oldCount; ++i) {
+        QteButton& button = qteButtons[i];
+        button.interpTime = g_bismarqueQTEButtonToGrizzOutroInterpTimeMax;
+        button.delay = g_bismarqueQTEButtonToGrizzOutroDelayTimeMax * float(oldCount - i - 1);
+        const ape::Vec3& at = button.object->GetWorld().translation;
+        button.position = {at.x, at.y, at.z, button.position.pad};
+        button.target = {at.x + g_bismarqueQTEButtonToGrizzEndXOffset, at.y, at.z, button.target.pad};
+        button.done = true;
+    }
+    field_2B8 = 0;
+    SetQteTriggersEnabled(true, false);
+    if (effectScript)
+        effectScript->SetStateAndUpdate(0x8C0A3A7Eu);
+    qteHudState = 4;
+    qteSetCount = 0;
+
+    if (pattern) {
+        const BismarquePhase& current = pattern->phases[phase];
+        qteSetCount = current.field_0C;
+        const auto* set = qteSetCount ? static_cast<const QtePatternSet*>(current.qteSets[qteSet]) : nullptr;
+        if (set && set->count) {
+            const QteKeyList* keys = set->patterns[ape::RandomInt(ape::g_gameRandom, 0, set->count - 1)];
+            for (uint32_t k = 0; k < keys->count; ++k) {
+                const QteKey& key = keys->keys[k];
+                // Template and locator name by the button's kind.
+                static const uint32_t kLocators[4] = {0x78C44B5Du, 0xADAA869Eu, 0xA52B5E59u, 0x814373A2u};
+                static const int kTemplates[4] = {3, 1, 2, 0};
+                if (key.kind > 3)
+                    continue;
+                ape::world::ApeObj* source = qteTemplates[kTemplates[key.kind]];
+                if (!source || !anchors[0] || !anchors[1])
+                    continue;
+                QteButton button{};
+                button.key = &key;
+                button.object = source->Clone(5);
+                button.locator = FindInHierarchy(button.object, kLocators[key.kind]);
+                button.locatorZ = button.locator->GetLocal().translation.z;
+                button.script = StartObjectScript(0x4838D5DCu, components::WorldObjectScriptRef(button.object), 0, true);
+                ape::world::AddToDynamicObjects(button.object, true);
+                if (ape::ApeAnimScriptInstance* script = button.script) {
+                    script->SetRemoveWhenFinished(false);   // NOTE: flag 0x200 of +0x88 cleared
+                    auto setInt = [script](uint32_t name, int32_t value) {
+                        ape::ApeAnimScriptVar* var = script->FindVar(name);
+                        if (var && var->GetType() == ape::AnimScriptVarType::Int)
+                            static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
+                    };
+                    setInt(0x3257B96Cu, int32_t(key.kind));
+                    setInt(0x71FE8003u, key.field_10 != 0);
+                    script->Update(0.0f);
+                }
+                qteButtons.PushBack(button);
+            }
+        }
+    }
+
+    SetMarkersVisible(true, false);
+    UpdateMarkers();
+    RestartQteButtons(oldCount);
 }
 
 // @func 0x00043784 BismarqueAI::RestartQteButtons
@@ -305,6 +490,199 @@ void BismarqueAI::RestartQteButtons(int skip)
         if (button.script)
             button.script->SetStateAndUpdate(0x9020A4D6u);
         ++placed;
+    }
+}
+
+namespace {
+constexpr uint32_t kCmd_Idle = 0x002237D4u;            // "Idle"
+constexpr uint32_t kScript_QteGameEnd = 0x10853AC7u;   // NOTE: effect script state names unknown
+constexpr uint32_t kScript_QteFailEnd = 0x8EE99063u;
+constexpr uint32_t kHudClip_QteClose = 0x2DBFDC05u;
+constexpr int kState_QteGame = 25;
+constexpr int kState_QteFail = 27;
+
+// The player character (type bits 1 and 3) gets its own controller back
+// and its AI is told to idle.
+void ReturnPlayerControl(Entity* player)
+{
+    if (!player)
+        return;
+    if (player->listener)
+        static_cast<AIController*>(player->listener)->OnScriptCommand(kCmd_Idle, 0, 0, 0.0f);
+    auto* character = static_cast<entity::Character*>(player);
+    if (character->field_17C)
+        character->field_17C->SetOption(false);
+    character->field_17C = character->controller;
+    if (entity::EntityComponent* controller = character->controller) {
+        controller->SetOption(true);
+        controller->ResetState();
+    }
+}
+} // namespace
+
+// @func 0x00048750 BismarqueAI::ExitState
+void BismarqueAI::ExitState()
+{
+    Entity* player = PlayerCharacter();
+    if (player && !(player->HasTypeBit(1) && player->HasTypeBit(3)))
+        player = nullptr;
+
+    switch (state) {
+    case kState_QteFail:
+        if (effectScript)
+            effectScript->SetStateAndUpdate(kScript_QteFailEnd);
+        ReturnPlayerControl(player);
+        break;
+    case kState_QteGame:
+        if (effectScript)
+            effectScript->SetStateAndUpdate(kScript_QteGameEnd);
+        ReturnPlayerControl(player);
+        if (qteHud) {
+            if (qteHudState == 2 || qteHudState == 3)
+                qteHud->SetStateAnim(4, kHudClip_QteClose, false);
+            qteHud->Show(false, true, false);
+        }
+        qteHudState = 0;
+        SetQteTriggersEnabled(false, false);
+        SetMarkersVisible(false, false);
+        field_2B8 = 0;
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        for (QteButton& button : qteButtons)
+            ReleaseQteButton(button);
+        qteButtons.Clear();
+        if (qteEndTrigger)
+            entity::TriggerSetEnabled(qteEndTrigger, true);
+        if (player) {
+            goals::PlayerTargeting29F428(false);
+            player->classBits |= 1;
+        }
+        break;
+    case 20:
+    case 18:
+    case 13:
+    case 3:
+    case 0:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        break;
+    default:
+        break;
+    }
+}
+
+void BismarqueAI::EndStep()
+{
+    flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+    AdvanceStep();
+}
+
+void BismarqueAI::TakeNextTravelSpline()
+{
+    travelLength = 0.0f;
+    travelSpline = nextTravelSpline;
+    if (nextTravelSpline) {
+        auto* def = static_cast<ape::world::ApeSplineDef*>(nextTravelSpline->GetDef());
+        travelLength = def ? def->m_spline.GetLength() : 0.0f;
+    }
+}
+
+// @func 0x00042E30 BismarqueAI::ChooseState
+void BismarqueAI::ChooseState()
+{
+    constexpr uint32_t kClip_QteGame = 0x04B4B51Au;      // NOTE: clip name unknown
+    constexpr uint32_t kScript_StepsRestart = 0xB454D2CAu;
+    if (characterComp && !CharacterClipFinished(characterComp))
+        return;
+
+    switch (state) {
+    case 1:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        counterCooldown = g_bismarqueCounterAttackDelayTimeMax;
+        SetState(0);
+        break;
+    case 2:
+        SetState(3);
+        break;
+    case 5:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        SetState(6);
+        break;
+    case 6:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        SetState(7);
+        break;
+    case 7:
+        TakeNextTravelSpline();
+        EndStep();
+        break;
+    case 9:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        SetState(0x0A);
+        break;
+    case 0x0A:
+        flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
+        SetState(0x0B);
+        break;
+    case 0x0B:
+        // The next clip set of the step, or the step ends.
+        ++clipEntry;
+        if (pattern && uint32_t(clipEntry) < CurrentStep().entryCount) {
+            SetState(9);
+        } else {
+            TakeNextTravelSpline();
+            EndStep();
+        }
+        break;
+    case 0x0C:
+        SetState(0x0D);
+        break;
+    case 0x10:
+    case 0x1F:
+        EndStep();
+        break;
+    case 0x11:
+        SetState(0x12);
+        break;
+    case 0x13:
+        SetState(0x14);
+        break;
+    case 0x15:
+        // Root motion stops moving and turning the character.
+        if (character) {
+            character->rootMotionScale = {0.0f, 0.0f, 0.0f, character->rootMotionScale.pad};
+            character->rootMotionWeight = 0.0f;
+            character->flags2 |= entity::kEnt2_RootMotionDamped;
+        }
+        SetState(0x16);
+        break;
+    case 0x16:
+        break;
+    case 0x19:
+        PlayClip(kClip_QteGame);
+        break;
+    case 0x24:
+        SetState(0x25);
+        break;
+    case 0x26:
+        if (effectScript)
+            effectScript->SetStateAndUpdate(kScript_StepsRestart);
+        stepIndex = 0;
+        EnterStepState();
+        break;
+    case 0x27:
+        SetState(0x28);
+        break;
+    case 4:
+    case 0x0E:
+    case 0x0F:
+    case 0x21:
+    case 0x22:
+    case 0x23:
+    case 0x28:
+        AdvanceStep();
+        break;
+    default:
+        CharacterResetClipLoops(characterComp);
+        break;
     }
 }
 
@@ -502,8 +880,8 @@ void BismarqueAI::Detach()
     if (player && player->HasTypeBit(1) && player->HasTypeBit(3))
         static_cast<entity::Character*>(player)->SetReference1AC(nullptr);
     UnregisterListener(entity, true);
-    delete effectObject;
-    effectObject = nullptr;
+    delete blizzard;
+    blizzard = nullptr;
     for (ape::world::ApeObj*& marker : markers) {
         if (marker) {
             marker->Release();

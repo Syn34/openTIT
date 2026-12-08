@@ -329,6 +329,8 @@ int BodyMotionType(EntityComponent* body);
 void BodyRequestVelocity(EntityComponent* body, const ape::Vec3& velocity);
 // 0x0026D824: normal of the ground under the body.
 ape::Vec3 BodyGroundNormal(EntityComponent* body);
+// 0x0026D880: height of the body above the ground below it.
+float BodyHeightAboveGround(EntityComponent* body);
 // Hold request: zero velocity, identity orientation, factor +0x80 = 1 and
 // flag bit 26 instead of bit 25 (word +0xA8).
 void BodyRequestHold(EntityComponent* body);
@@ -404,6 +406,8 @@ bool CharacterClipFinished(EntityComponent* character);
 float CharacterClipProgress(EntityComponent* character);
 // 0x00298B44: the character has a clip of that name.
 bool CharacterHasClip(EntityComponent* character, uint32_t clipHash);
+// 0x00276E4C: playback speed of animation layer `layer`.
+void CharacterSetLayerSpeed(EntityComponent* character, uint32_t layer, float speed);
 // Character entity +0x15C: health.
 float CharacterHealth(const Entity* character);
 // Scripted entity virtual slot 80 (IsDead) of the character.
@@ -478,6 +482,11 @@ struct NavPathStep {
 };
 void NavAgentPathStep(NavAgent* agent, float lookahead, NavPathStep& step);
 ape::Vec3 NavAgentNextPoint(NavAgent* agent);
+// 0x006C19C4: length of the agent's current path (NavPower path at +0xB0
+// of the agent's internal record). NOTE: read as the distance still to walk.
+float NavAgentPathLength(NavAgent* agent);
+// World transform of a proxy point's instance (its world object +0x50).
+ape::Matrix34 ProxyPointTransform(const AIProxyPoint* point);
 
 // Entities with type bit 9: heading (+0x1E4, radians about the up axis)
 // and its weight (+0x224) the movement takes.
@@ -532,6 +541,9 @@ ape::ApeRefCounted* EntityScriptObject(const Entity* entity);
 void ReleaseAnimScript(ape::ApeAnimScriptInstance* instance);
 
 // -- game ---------------------------------------------------------------------------
+// Buttons of pad 0 (the pad record 0x010B1A90) both pressed (+0x08) and
+// held (+0x0C).
+uint32_t Pad0ButtonsDown();
 // The local player's character (game world +0x1078) if it is a player
 // character (type bit 1 of +0xC0), else null (AIController.cpp).
 Entity* PlayerCharacter();

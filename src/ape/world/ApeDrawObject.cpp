@@ -226,6 +226,56 @@ void DrawObjectLod(ApeRenderObj* obj, uint8_t lod, uint8_t alpha, uint8_t bucket
     RunRenderCallback(obj, params);
 }
 
+// @func 0x005A0E68 DrawObjectWithMaterials
+void DrawObjectWithMaterials(ApeRenderObj* obj, uint8_t lod, uint8_t alpha, uint8_t bucket,
+                             agl::AglMaterial* const* materials, uint8_t mode, uint32_t flags,
+                             const void* extraData, uint8_t extraSize)
+{
+    agl::AglOutlineSystem& outlines = agl::GetOutlineSystem();
+    const bool outlinesEnabled = outlines.enabled;
+    const bool keepOutlines = (flags & kDrawMaterials_KeepOutlines) != 0;
+    if (!keepOutlines)
+        outlines.enabled = false;
+
+    ApeDrawParams params;
+    BuildObjectDrawParams(params, obj, alpha, bucket);
+    params.extraData = extraData;
+    params.extraSize = extraSize;
+    if (auto* def = static_cast<ApeGeomDef*>(obj->GetDef())) {
+        // NOTE: as in DrawObjectLod, skinned objects use the next LOD when
+        // EngineConfig +0x022 is set and there is one.
+        if (g_engineConfig.field_022 && obj->GetSkeleton() && lod + 1 < def->m_lodCount)
+            ++lod;
+        auto* mesh = reinterpret_cast<agl::AglTopology*>(def->m_lods[lod].mesh);
+        if (mode != kDrawMaterials_Single)
+            agl::QueueMeshDrawWithMaterials(mesh, params, materials);
+        else if (agl::AglMaterial* material = materials ? materials[0] : nullptr)
+            agl::QueueMeshDrawWithMaterial(mesh, params, material);
+        else
+            agl::QueueMeshDraw(mesh, params);
+        StampDrawnFrame(obj);
+    }
+    RunRenderCallback(obj, params);
+
+    if (!keepOutlines)
+        outlines.enabled = outlinesEnabled;
+}
+
+// @func 0x005A1584 DrawRequestCallback
+void DrawRequestCallback(void* data)
+{
+    const auto* request = static_cast<const ApeDrawRequest*>(data);
+    ApeRenderObj* obj = request->obj;
+    UpdateLightLinks();
+    UpdateObjectLightLink(obj);
+    const auto bucket = uint8_t(request->bucket);
+    if (request->materialMode == kDrawMaterials_Own)
+        DrawObjectLod(obj, request->lod, request->alpha, bucket);
+    else
+        DrawObjectWithMaterials(obj, request->lod, request->alpha, bucket, request->materials,
+                                request->materialMode, request->flags, request->extraData, request->extraSize);
+}
+
 // @func 0x005A13A0 DrawMotionTrailMask
 void DrawMotionTrailMask(ApeRenderObj* obj)
 {
@@ -343,13 +393,33 @@ void DrawVisibleDynamicObjects()
 namespace {
 agl::AglRenderCallbackList g_worldDebugCallbacks;   // 0x011957E8
 
-// TODO(0x005754E0): draws the first kind of queued world debug shapes.
+// TODO(0x005754E0): NOTE: not debug shapes: builds, per queued light, an
+// orthographic or perspective projection looking along the light
+// (0x0056A0D0 look-at, 0x0056A358 / 0x0056A2D8) and draws the receivers
+// through 0x00574370 (4.4 KB, projected light textures); flag 0x01195988.
 void DrawWorldDebugShapesA() {}
-// TODO(0x0057328C): draws the second kind of queued world debug shapes
-// (records of 0x230 bytes at 0x00F88970, user clip planes, waits on the
-// SPU job flag 0x01195880).
+// TODO(0x0057328C): NOTE: not debug shapes: projected decals. Waits for the
+// SPU job flag 0x01195880, then for each record of 0x230 bytes at
+// 0x00F88970 (count 0x01195870) that holds geometry it binds the record's
+// texture and eight vertex constant blocks (0x00572728, user clip planes
+// set up by 0x00572908) and calls the record's pre-built command block
+// (0x00537D5C); afterwards clip planes off, depth func LEqual.
 void DrawWorldDebugShapesB() {}
 } // namespace
+
+// TODO(0x00575D18 DrawProjectedLights): 3.7 KB render thread pass over the
+// projected light records at 0x01170050.. (texture filter, eight vertex
+// constant blocks, an indexed draw per record, then a pre-built command
+// block); not ported.
+static void DrawProjectedLights()
+{
+}
+
+// @func 0x00576BB4 DrawViewProjectedLights
+void DrawViewProjectedLights()
+{
+    DrawProjectedLights();
+}
 
 agl::AglRenderCallbackList& WorldDebugRenderCallbacks()
 {

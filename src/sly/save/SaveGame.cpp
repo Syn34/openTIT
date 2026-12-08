@@ -360,6 +360,12 @@ int32_t ContinueGame(void* out)
     return PollOperation([] { RunWorker(ContinueWorker); });
 }
 
+// @func 0x000AF274 ContinueSaveAvailable
+bool ContinueSaveAvailable()
+{
+    return false;
+}
+
 // @func 0x000AF27C RequiredSpace
 int32_t RequiredSpace()
 {

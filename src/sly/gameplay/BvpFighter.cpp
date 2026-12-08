@@ -8,6 +8,17 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/GameScripts.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/levels/ai/AIController.h"
+#include "ape/world/ApeObj.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,18 +119,270 @@ void BvpBattle::SetHudHidden(bool hidden)
 // @func 0x003B0784 BvpBattle::Reset
 void BvpBattle::Reset()
 {
-    field_1D0 = false;
-    field_1D1 = false;
+    dodgeHintShown = false;
+    superHintShown = false;
     stopped = false;
     SetState(0, kPhase_Intro);
 }
 
 // TODO(0x003B0BA8 BvpBattle::UpdateIntro): sets up the fighters and actors.
 void BvpBattle::UpdateIntro() {}
-// TODO(0x003B2718 BvpBattle::HandleFight)
-bool BvpBattle::HandleFight(const Message&) { return true; }
-// TODO(0x003B1E88 BvpBattle::HandleHockeyFight)
-bool BvpBattle::HandleHockeyFight(const Message&) { return true; }
+
+namespace {
+entity::Entity* AsBattleEntity(WorldObject* object) { return reinterpret_cast<entity::Entity*>(object); }
+
+constexpr uint32_t kScript_FightStart = 0x0102C4E7u;
+constexpr uint32_t kScript_DodgeReady = 0x34E9B2DAu;
+constexpr uint32_t kScript_SuperReady = 0x35BFFA7Eu;
+constexpr uint32_t kScript_SuperLost = 0xDA149B59u;
+constexpr uint32_t kScript_DodgeLost = 0xD93E53B5u;
+constexpr uint32_t kScript_HockeyStart = 0xE2FFC9CAu;
+constexpr uint32_t kScript_HockeyEnd = 0xD5C6317Au;
+constexpr uint32_t kScript_HockeyFailed = 0x25B8CAF8u;
+constexpr uint32_t kCmd_Attack = 0x73B1E248u;      // AI script command "Attack"
+constexpr uint32_t kClip_HockeyCamera = 0xE2E56CB8u;
+constexpr uint32_t kButtonHockey = 0x20u;
+// Fighter states the hockey fight switches to.
+constexpr int kFighter_HockeyFight = 9;
+constexpr int kPenelope_HockeyWon = 10;
+constexpr int kBentley_HockeyLost = 11;
+constexpr int kBattle_Won = 3;
+
+} // namespace
+
+// @func 0x003B2718 BvpBattle::HandleFight
+// Enter: the fight's start script. Update: keeps ChaseDistMax above
+// ChaseDistMin, swaps the fighters' actors when the ControlPenelope tuning
+// changes, plays the power lines, runs the fighters, ends the battle when
+// Bentley's victim is gone or dead, sends idle enemies at Bentley, blends
+// the camera parameters and frames both fighters from behind Bentley.
+bool BvpBattle::HandleFight(const Message& message)
+{
+    if (message.type == kMsg_Enter) {
+        StartObjectScript(kScript_FightStart, nullptr, 0, true);
+        return true;
+    }
+    if (message.type != kMsg_Update || stopped)
+        return true;
+    const float dt = message.dt;
+
+    if (float(g_bvpChaseDistMin) >= float(g_bvpChaseDistMax))
+        g_bvpChaseDistMax.SetFloat(float(g_bvpChaseDistMin) + 1.0f);
+
+    // The player switched sides: the fighters trade actors and prefixes.
+    const bool controlTuning = bool(g_bvpControlPenelope);
+    if (controlTuning != controlPenelope) {
+        controlPenelope = controlTuning;
+        std::swap(bentley->actor, penelope->actor);
+        std::swap(bentley->partnerActor, penelope->partnerActor);
+        bentley->opponent = penelope;
+        penelope->opponent = bentley;
+        char prefix[0x20];
+        ape::StrCopy(prefix, bentley->actorPrefixA);
+        ape::StrCopy(bentley->actorPrefixA, penelope->actorPrefixA);
+        ape::StrCopy(penelope->actorPrefixA, prefix);
+        ape::StrCopy(prefix, bentley->actorPrefixB);
+        ape::StrCopy(bentley->actorPrefixB, penelope->actorPrefixB);
+        ape::StrCopy(penelope->actorPrefixB, prefix);
+    }
+
+    // Lines for gaining the dodge / super move power (and losing the latter).
+    if (bentley->power >= float(g_bvpBentleyDodgePowerCost) && !dodgeHintShown) {
+        StartObjectScript(kScript_DodgeReady, nullptr, 0, true);
+        dodgeHintShown = true;
+    }
+    const bool superReady = bentley->power >= float(g_bvpBentleySuperMovePowerCost);
+    if (superReady && !superHintShown) {
+        StartObjectScript(kScript_SuperReady, nullptr, 0, true);
+        superHintShown = true;
+    } else if (!superReady && superHintShown) {
+        StartObjectScript(kScript_SuperLost, nullptr, 0, true);
+        superHintShown = false;
+    }
+
+    if (bentley)
+        bentley->Update(dt);
+    if (penelope && bool(g_bvpEnablePenelope) && !bool(g_bvpControlPenelope))
+        penelope->Update(dt);
+
+    auto* victim = static_cast<entity::ScriptedEntity*>(AsBattleEntity(bentley->victim));
+    if (!victim->IsAlive() || victim->IsDead()) {
+        GameEvent event;
+        InitEvent0E(event, reinterpret_cast<uintptr_t>(this));
+        GetGame()->RecordEvent(0, event);
+        stopped = true;
+        return true;
+    }
+
+    // Enemies: the gone ones are released, the others told once to attack
+    // Bentley's actor when their AI is running.
+    const uint32_t bentleyName = ape::HashNameNoCase(AsBattleEntity(bentley->actor)->GetDebugName());
+    for (size_t i = 0; i < enemies.size();) {
+        EnemySlot& slot = enemies[i];
+        entity::Entity* enemy = AsBattleEntity(slot.actor);
+        if (!enemy->IsAlive()) {
+            enemy->Release(false);
+            slot = enemies.back();
+            enemies.pop_back();
+            continue;
+        }
+        if (!slot.commanded) {
+            auto* ai = static_cast<levels::ai::AIController*>(enemy->listener);
+            if (ai && ai->state != 0) {
+                ai->OnScriptCommand(kCmd_Attack, 0, bentleyName, 0.0f);
+                slot.commanded = true;
+            }
+        }
+        ++i;
+    }
+
+    for (FloatTween& param : cameraParams)
+        param.Update(dt);
+
+    // Framing: the parameters blend from their near to their far values with
+    // the fighters' distance across the arena.
+    const ape::Matrix34 bentleyFrame = EntityTransform(bentley->actor);
+    const ape::Vec3 from = bentleyFrame.translation;
+    const ape::Vec3 to = EntityPosition(penelope->actor);
+    const float baseY = centre.y;
+    const ape::Vec3 offset{to.x - from.x, baseY - baseY, to.z - from.z, 0.0f};
+    const float distance = std::sqrt(offset.y * offset.y + offset.x * offset.x + offset.z * offset.z);
+    float length = distance;
+    if (int32_t(g_bvpCamMode) == 1) {
+        // NOTE: the console then normalises with the length of Bentley's z axis.
+        const ape::Vec3& z = bentleyFrame.zAxis;
+        length = std::sqrt(z.x * z.x + z.y * z.y + z.z * z.z);
+    }
+    const float inv = 1.0f / length;
+    const ape::Vec3 dir{offset.x * inv, offset.y * inv, offset.z * inv, 0.0f};
+    const float span = float(g_bvpBattlefieldRadius) * 2.0f;
+    float t = distance / span;
+    // NOTE: as on the console, a value past 1 becomes the span and a
+    // negative one the radius.
+    if (1.0f - t < 0.0f)
+        t = span;
+    if (t < 0.0f)
+        t = float(g_bvpBattlefieldRadius);
+    auto blend = [t](const FloatTween& near, const FloatTween& far) { return t * far.value + (1.0f - t) * near.value; };
+    const float height = blend(cameraParams[0], cameraParams[1]);
+    const float back = blend(cameraParams[2], cameraParams[3]);
+    const float focusHeight = blend(cameraParams[4], cameraParams[5]);
+    const float focusAhead = blend(cameraParams[6], cameraParams[7]);
+
+    const ape::Vec3 eye{from.x - dir.x * back, baseY - dir.y * back + height, from.z - dir.z * back, 0.0f};
+    const ape::Vec3 focus{from.x + dir.x * focusAhead, baseY + dir.y * focusAhead + focusHeight,
+                          from.z + dir.z * focusAhead, 0.0f};
+    ape::Vec3 forward{focus.x - eye.x, focus.y - eye.y, focus.z - eye.z, 0.0f};
+    const float invForward = 1.0f / std::sqrt(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+    forward = {forward.x * invForward, forward.y * invForward, forward.z * invForward, 0.0f};
+    // NOTE: the console's up vector is the global axis 0x01164B60 (+y).
+    const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Matrix34 view;
+    ape::Matrix34FromTranslation(view, {0.0f, 0.0f, 0.0f, 0.0f});
+    view.zAxis = forward;
+    view.xAxis = {up.y * forward.z - up.z * forward.y, up.z * forward.x - up.x * forward.z,
+                  up.x * forward.y - up.y * forward.x, 0.0f};
+    view.yAxis = {forward.y * view.xAxis.z - forward.z * view.xAxis.y,
+                  forward.z * view.xAxis.x - forward.x * view.xAxis.z,
+                  forward.x * view.xAxis.y - forward.y * view.xAxis.x, 0.0f};
+    ape::Matrix34NormalizeAxes(view);
+    view.translation = {eye.x, eye.y, eye.z, view.translation.pad};
+    battleCamera->transform.xAxis = {view.xAxis.x, view.xAxis.y, view.xAxis.z, battleCamera->transform.xAxis.pad};
+    battleCamera->transform.yAxis = {view.yAxis.x, view.yAxis.y, view.yAxis.z, battleCamera->transform.yAxis.pad};
+    battleCamera->transform.zAxis = {view.zAxis.x, view.zAxis.y, view.zAxis.z, battleCamera->transform.zAxis.pad};
+    battleCamera->transform.translation = {eye.x, eye.y, eye.z, battleCamera->transform.translation.pad};
+    battleCamera->fov = cameraParams[8].value;
+    return true;
+}
+
+// @func 0x003B1E88 BvpBattle::HandleHockeyFight
+// Enter: the default camera at once, the hint flags dropped (with their
+// lines), both fighters to their hockey fight state at their marks, every
+// enemy removed and the camera's hockey clip. Update: counts the presses of
+// the button, runs the fighters and, once both clips are done, hands the
+// camera back; enough presses win the battle, too few cost Bentley damage
+// and return to the fight. Exit: the end script.
+bool BvpBattle::HandleHockeyFight(const Message& message)
+{
+    if (message.type == kMsg_Exit) {
+        StartObjectScript(kScript_HockeyEnd, nullptr, 0, true);
+        return true;
+    }
+    if (message.type == kMsg_Enter) {
+        SetDefaultCamera(true);
+        if (dodgeHintShown) {
+            StartObjectScript(kScript_DodgeLost, nullptr, 0, true);
+            dodgeHintShown = false;
+        }
+        if (superHintShown) {
+            StartObjectScript(kScript_SuperLost, nullptr, 0, true);
+            superHintShown = false;
+        }
+        StartObjectScript(kScript_HockeyStart, nullptr, 0, true);
+        auto placeAt = [](BvpFighter* fighter, ape::world::ApeObj* mark) {
+            fighter->SetState(0, kFighter_HockeyFight);
+            if (mark) {
+                entity::Entity* actor = AsBattleEntity(fighter->actor);
+                actor->SetTransform(mark->GetWorld());
+                if (actor->object)
+                    actor->object->MarkDirty();
+            }
+        };
+        placeAt(bentley, bentleyHockeyPoint);
+        placeAt(penelope, penelopeHockeyPoint);
+        for (EnemySlot& slot : enemies) {
+            entity::Entity* enemy = AsBattleEntity(slot.actor);
+            enemy->Release(false);
+            if (enemy->IsAlive())
+                enemy->Release(true);
+        }
+        enemies.clear();
+        camera->SetActiveVisual(true);
+        camera->flags |= 0x2000u | 0x4000u | 0x8000u;
+        camera->PlayClipByHash(1.0f, 0.25f, 0.0f, kClip_HockeyCamera, 0, false);
+        return true;
+    }
+    if (message.type != kMsg_Update)
+        return true;
+
+    const float dt = message.dt;
+    const AppPlayer& pad = GetAppRuntime().players[GetGame()->players[0].padIndex % kLocalPlayerCount];
+    if (pad.inputFlags & pad.inputMask & kButtonHockey)
+        ++hockeyPresses;
+    bentley->Update(dt);
+    penelope->Update(dt);
+
+    for (BvpFighter* fighter : {bentley, penelope}) {
+        auto* anim = static_cast<components::AnimComponent*>(AsBattleEntity(fighter->actor)->GetCharacterComponent());
+        if (!anim->IsDone(0, false))
+            return true;
+        fighter->clipDone = true;
+    }
+
+    const bool won = hockeyPresses >= int32_t(g_bvpHockeyFightSuccess1);
+    // The camera leaves its clip without a blend of its own.
+    const float blend = camera->animBlendTime;
+    camera->animBlendTime = 0.5f;
+    camera->flags &= ~0x2000u;
+    camera->SetActiveVisual(false);
+    camera->animBlendTime = blend;
+
+    if (won) {
+        hud::ResetHudElements(true);
+        GameEvent event;
+        InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+        GetGame()->RecordEvent(0, event);
+        SetState(0, kBattle_Won);
+        return true;
+    }
+    StartObjectScript(kScript_HockeyFailed, nullptr, 0, true);
+    bentley->DamageVictim(float(g_bvpPenHockeyAttackDamage));
+    bentley->SetState(0, kBentley_HockeyLost);
+    penelope->SetState(0, kPenelope_HockeyWon);
+    SetDefaultCamera(true);
+    SetState(0, kPhase_Fight);
+    return true;
+}
 
 void BvpBattle::BlendCamera(const float targets[kCameraParamCount], float time, bool snap)
 {

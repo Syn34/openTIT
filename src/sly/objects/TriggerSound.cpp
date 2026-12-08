@@ -3,6 +3,8 @@
 
 #include "sly/objects/TriggerTuning.h"
 #include "sly/objects/TriggerTypes.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioTuning.h"
@@ -49,11 +51,37 @@ AmbientSoundTrigger::~AmbientSoundTrigger()
     RebuildVolume();
 }
 
-// TODO(0x002108A8 AmbientSoundTrigger::RebuildVolume): the phantom shape of
-// the sound volume (vector code) is not ported.
+void PolledTrigger::RebuildPhantomShape(float innerRadius, const ape::Vec3& innerMin, const ape::Vec3& innerMax,
+                                        const ape::Vec3& boxPosition)
+{
+    physics::WorldObject* object = VolumeObject(Volume());
+    if (!object || object->Type() != physics::ObjectType::Phantom)
+        return;
+    physics::Phantom* phantom = object->AsPhantom();
+    const ape::Vec3& at = Position();
+    if (UsesListener()) {
+        ape::Aabb box;
+        box.min = {at.x + innerMin.x, at.y + innerMin.y, at.z + innerMin.z, 0.0f};
+        box.max = {at.x + innerMax.x, at.y + innerMax.y, at.z + innerMax.z, 0.0f};
+        phantom->SetBox(box);
+        return;
+    }
+    if (m_shapeKind == kVolumeShape_Sphere) {
+        phantom->SetShape(physics::Shape::MakeSphere(innerRadius));
+    } else if (m_shapeKind == kVolumeShape_Box) {
+        // NOTE: the console's box keeps a convex radius of 0.05.
+        phantom->SetShape(physics::Shape::MakeBox({(innerMax.x - innerMin.x) * 0.5f, (innerMax.y - innerMin.y) * 0.5f,
+                                                   (innerMax.z - innerMin.z) * 0.5f, 0.0f}));
+        ape::Matrix34 frame = phantom->Transform();
+        frame.translation = {boxPosition.x, boxPosition.y, boxPosition.z, frame.translation.pad};
+        phantom->SetTransform(frame);
+    }
+}
+
+// @func 0x002108A8 AmbientSoundTrigger::RebuildVolume
 void AmbientSoundTrigger::RebuildVolume()
 {
-    PolledTrigger::RebuildVolume();
+    RebuildPhantomShape(m_innerRadius, m_innerMin, m_innerMax, m_boxPosition);
 }
 
 // @func 0x0075AF24 SoundZoneTrigger::~SoundZoneTrigger
@@ -63,10 +91,13 @@ SoundZoneTrigger::~SoundZoneTrigger()
     RebuildVolume();
 }
 
-// TODO(0x00213398 SoundZoneTrigger::RebuildVolume): not ported.
+// @func 0x00213398 SoundZoneTrigger::RebuildVolume
+// The phantom shape, then the zone forgets this trigger as an active one.
 void SoundZoneTrigger::RebuildVolume()
 {
-    PolledTrigger::RebuildVolume();
+    RebuildPhantomShape(m_innerRadius, m_innerMin, m_innerMax, m_boxPosition);
+    if (m_linked && ZoneDef() && ZoneDef()->zone)
+        UnlinkActive();
 }
 
 // @func 0x0020FD30 PolledTrigger::IsInside
