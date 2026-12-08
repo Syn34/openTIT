@@ -139,6 +139,10 @@ public:
     // Turns the actor part of the way (`blend`, 0..1) towards facing
     // `direction` across the floor (0x003AC8C0).
     void TurnTowards(const ape::Vec3& direction, float blend);
+    // Turns the actor part of the way (`blend`, 0..1) towards the opponent
+    // across the floor; the actor is only moved when its facing changes
+    // (0x003AC560). `dt` is not used.
+    void TurnToOpponent(float dt, float blend);
     // Moves the actor by the root motion of its clip over `dt`, scaled
     // (0x003ACB90).
     void ApplyRootMotion(float dt, float scale);

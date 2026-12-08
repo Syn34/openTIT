@@ -803,7 +803,7 @@ void SetLightSettingCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*
             ApplyPresetMode1(*light, m_setting);
     }
     if (m_hasDirection)
-        light->direction = m_direction;
+        light->sunDirection = m_direction;
 }
 
 

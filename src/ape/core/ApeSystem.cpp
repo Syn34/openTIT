@@ -47,6 +47,20 @@ bool SystemInit(uint32_t flags)
     return true;
 }
 
+// @func 0x005DB4BC SystemShutdown
+// Tears the engine down in the reverse order of SystemInit; stops at the
+// first subsystem that fails.
+bool SystemShutdown()
+{
+    FrameClock& clock = GetFrameClock();
+    if (clock.scratchStack) {
+        delete clock.scratchStack;
+        clock.scratchStack = nullptr;
+    }
+    return ApeDebug::Shutdown() && world::ShutdownWorld() && agl::AglShutdown() && CoreSystemShutdown() &&
+           PlatformSystemShutdown();
+}
+
 // @func 0x004A8AC0 PreGameInitHook
 void PreGameInitHook()
 {

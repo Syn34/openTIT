@@ -76,6 +76,12 @@ void* s_aiManager = nullptr;               // 0x00F6578C
 const char* s_scriptFileName = "Knowledge";// 0x00F65790 name from the 'KNOH' chunk
 char s_scriptFileNameBuffer[0x41];         // 0x0106CFA0
 
+// @func 0x00398E64 StaticInit_KnowledgeCore
+// Compiler-generated initialiser of this file's statically built arrays: a
+// file-local zero vector from a shared header (0x0106CF88) and the grow step
+// (16) of eleven compact arrays whose headers sit at 0x0106CF70..0x0106CF84.
+// NOTE: the arrays themselves are std::vector members of the port's classes.
+
 int16_t FindSorted(const std::vector<std::pair<uint32_t, int16_t>>& table, uint32_t hash)
 {
     auto it = std::lower_bound(table.begin(), table.end(), std::make_pair(hash, (int16_t)INT16_MIN));

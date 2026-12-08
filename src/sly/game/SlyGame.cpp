@@ -1,5 +1,6 @@
 // openTIT - Game world object: the parts owned by the game shell.
 #include "sly/game/SlyGame.h"
+#include "sly/game/EntityModuleApi.h"
 
 #include "ape/core/ApeSystem.h"
 #include "ape/level/ApeLevelDef.h"
@@ -69,8 +70,8 @@ SlyGame::~SlyGame()
         delete returnTreasure;
         returnTreasure = nullptr;
     }
-    // NOTE: 0x000CE5B0 (not ported) runs here; the cursor block 0x010B7834
-    // is freed by its owner in the port.
+    // NOTE: the cursor block 0x010B7834 is freed by its owner in the port.
+    entity::ShutDownEntityModule();
     for (ape::ApeTArray<WorldCallback>& list : callbackLists)
         list.Clear();
 

@@ -182,6 +182,18 @@ void TimeSourceDraw(void* timeSource);
 // The minigame's own view (0x003DD2A0) and its end of frame (0x003DDA50).
 void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
 void MinigameEndFrame(void* minigame);
+// Render thread: the minigame's views (0x003DD974); the plain scene view of
+// `view` unless the minigame splits it.
+void MinigameRenderViews(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
+// Render thread: the instance render pass views of the last frame
+// (reflections, 0x005AC54C).
+void RenderInstancePassViews();
+// Level switch b (0x010DDAD5): the ink outlines are drawn after the
+// translucent and z-translucent buckets instead of right after Translucent0.
+bool LevelOutlinesLate();
+// The HUD 3D view's usual drawScene (0x0048C91C, which runs the renderer's
+// sorted HUD scene draw 0x0051A918; not ported).
+void HudViewDrawScene();
 // The AR server's target images (0x000AB7B0).
 void ARDrawTargets();
 
@@ -240,6 +252,8 @@ void ControlTick(entity::Entity* character, float dt);
 // 0x00F39E88 (0x007DD950) and a fresh error handler (vtable 0x00B21B00,
 // 0x28 bytes, ctor 0x007DE2B4) replacing the old one (0x011E289C).
 void PhysicsLevelInit();
+// Havok report callback (0x0049B4DC): ignores the message.
+void HavokReport(const char* message, void* context);
 // The animation streaming module's level start (0x00341A78), the streamer
 // (0x70 bytes, ctor 0x003430F8; also kept in 0x00F64C98) and its level
 // start (0x003451C0), the clip module's (0x00348B54), and the level's

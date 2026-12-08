@@ -40,6 +40,10 @@ bool FrameScratchContains(const void* p);
 void* AllocRenderStack(size_t size);
 // Starts a new frame: the half used two frames ago is recycled.
 void FlipFrameScratch();
+// Frees the scratch memory of both halves (renderer shutdown).
+void ReleaseFrameScratch();
+// End of render frame statistics of the frame scratch (peak use).
+void ReportRenderBufferUse();
 // Copies `size` bytes into frame scratch (or returns `data` when it is
 // already there).
 const void* KeepForFrame(const void* data, size_t size);

@@ -18,6 +18,7 @@
 #include "sly/components/OffscreenMarker.h"
 #include "sly/components/FacePlayer.h"
 #include "sly/components/FxComponent.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/components/ProcAnim.h"
 #include "sly/components/ProcEyes.h"
 #include "sly/components/ProjectorComponent.h"
@@ -64,6 +65,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
     if (!desc)
         return nullptr;
     switch (desc->type) {
+    case kCompDesc_Physics:
+        return new PhysicsComponent(static_cast<PhysicsComponentDesc*>(desc));
     case kCompDesc_Targeting:
         return new TargetingComponent(static_cast<TargetingComponentDesc*>(desc));
     case kCompDesc_Combat:

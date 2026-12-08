@@ -53,4 +53,25 @@ struct GadgetCamera {
 // Records the frame's render work (0x0045A9B8).
 void SubmitFrame(SlyGame& game);
 
+// -- render thread: replaying last frame's passes ------------------------------
+// The binocucom's two gadget views (0x00458710).
+void DrawGadgetViews(SlyGame& game);
+// Notes that a frame was drawn (0x004586E8).
+void MarkFirstFrameDrawn();
+// Every other view of the frame: the split or main scene, the AR view, the
+// HUD and post-HUD layers and the GUI (0x00457BFC).
+void DrawMainViews(SlyGame& game);
+// One scene view: the held frame, or the scene and world passes around the
+// level scene (0x0045717C).
+void DrawSceneView(SlyGame& game, agl::AglRenderTarget* target);
+
+// drawScene functions of the game's views (run by AglRenderTarget::EndRender
+// on the rendering view).
+// The full scene: buckets, ink outlines, effects, UI and post-processing (0x0048C948).
+void DrawFullScene();
+// HUD layer: cleared, the draw list and the UI bucket (0x0048C8A0).
+void DrawHudLayerScene();
+// The binocucom halves and window silhouettes (0x0049B008).
+void DrawGadgetScene();
+
 } // namespace sly

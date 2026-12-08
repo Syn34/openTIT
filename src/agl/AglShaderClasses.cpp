@@ -14,6 +14,7 @@
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
+#include "agl/AglStencilShadow.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
@@ -1780,8 +1781,8 @@ void SprParticleTechnique::Draw(AglRenderItem* item)
 }
 
 class ProjTxrTechnique : public AglTechnique {
-    // TODO(0x005B0FB0 ProjTxrTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     // @func 0x007ABBDC ProjTxrTechnique::~ProjTxrTechnique
     // @func 0x007AD514 ProjTxrTechnique::~ProjTxrTechnique (deleting)
     ~ProjTxrTechnique() override = default;
@@ -2031,8 +2032,8 @@ public:
 };
 
 class SlyCharacterFurFinTechnique : public AglTechnique {
-    // TODO(0x005C13DC SlyCharacterFurFinTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABD3C SlyCharacterFurFinTechnique::~SlyCharacterFurFinTechnique
@@ -2318,6 +2319,85 @@ void ProjTxrTechnique::BeginMaterial(AglMaterial* material)
 {
     const float value[4] = {MaterialSwitchValue(material), 0.0f, 0.0f, 0.0f};
     SetShaderConstant(0, value);
+}
+
+// Row-vector texture bias: clip space [-1, 1] to texture space [0, 1] with
+// V flipped (0x01196A00, filled by the static initialisers).
+const ape::Matrix44 kTextureBias = { {
+    { 0.5f, 0.0f, 0.0f, 0.0f },
+    { 0.0f, -0.5f, 0.0f, 0.0f },
+    { 0.0f, 0.0f, 0.5f, 0.0f },
+    { 0.5f, 0.5f, 0.5f, 1.0f },
+} };
+
+// @func 0x005B0CF0 BuildProjectorMatrix
+// Texture projection of a projector at 'eye' looking at 'target': item space
+// to projector view, projection and texture space, stored transposed (as
+// vertex constants). 'localDirection' receives the projector's backward
+// axis (from the target to the eye) in the item's space.
+void BuildProjectorMatrix(ape::Vec3& localDirection, float transposed[16], const ape::Vec3& eye,
+                          const ape::Vec3& target, const ape::Vec3& up, const ape::Matrix44& projection,
+                          const AglRenderItem* item, const ape::Matrix44& bias)
+{
+    ape::Matrix44 view{};
+    ape::MatrixLookAt(view, eye, target, up);
+    for (int i = 0; i < 3; ++i)
+        view.rows[i].w = 0.0f;
+    view.rows[3].w = 1.0f;
+
+    ape::Matrix44 world{};
+    world.rows[0] = { item->axisX[0], item->axisX[1], item->axisX[2], 0.0f };
+    world.rows[1] = { item->axisY[0], item->axisY[1], item->axisY[2], 0.0f };
+    world.rows[2] = { item->axisZ[0], item->axisZ[1], item->axisZ[2], 0.0f };
+    world.rows[3] = { item->position[0], item->position[1], item->position[2], 1.0f };
+
+    ape::Matrix44 projToTexture, viewToTexture, worldToTexture;
+    ape::Matrix44Mul(projToTexture, projection, bias);
+    ape::Matrix44Mul(viewToTexture, view, projToTexture);
+    ape::Matrix44Mul(worldToTexture, world, viewToTexture);
+    for (int r = 0; r < 4; ++r) {
+        const ape::Vec4& row = worldToTexture.rows[r];
+        transposed[0 * 4 + r] = row.x;
+        transposed[1 * 4 + r] = row.y;
+        transposed[2 * 4 + r] = row.z;
+        transposed[3 * 4 + r] = row.w;
+    }
+
+    // The view matrix's third column is its backward axis in world space.
+    const ape::Vec3 backward = { view.rows[0].z, view.rows[1].z, view.rows[2].z, 0.0f };
+    ape::Matrix34InvRotateVector(localDirection, backward, ItemMatrix(item));
+}
+
+// @func 0x005B0FB0 ProjTxrTechnique::Draw
+// Material constants: projector position (0..2), target (3..5), up
+// vector (6..8), near and far plane (9, 10), vertical field of view (11)
+// and aspect (12); a material without constants projects from the origin.
+// The texture projection goes to vertex constants 4..7, the projector's
+// direction in the item's space to 8; lit materials also get the light
+// block.
+void ProjTxrTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+
+    const AglMaterial* material = item->material;
+    auto constant = [material](int index) { return material->constants ? material->constants[index] : 0.0f; };
+    const ape::Vec3 eye = { constant(0), constant(1), constant(2), 0.0f };
+    const ape::Vec3 target = { constant(3), constant(4), constant(5), 0.0f };
+    const ape::Vec3 up = { constant(6), constant(7), constant(8), 0.0f };
+    ape::Matrix44 projection{};
+    ape::MatrixPerspectiveFov(constant(11), constant(12), constant(9), constant(10), projection);
+
+    ape::Vec3 direction;
+    float textureMatrix[16];
+    BuildProjectorMatrix(direction, textureMatrix, eye, target, up, projection, item, kTextureBias);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetVertexProgramConstants(4, 16, textureMatrix);
+    const float localDirection[4] = { direction.x, direction.y, direction.z, 1.0f };
+    cmd.SetVertexProgramConstants(8, 4, localDirection);
+
+    UploadMaterialVertexLights(item);
+    item->geometry->Draw(item);
 }
 
 // @func 0x005B1E88 DiffuseTechnique::BeginMaterial
@@ -2609,6 +2689,40 @@ void SlyCharacterFurFinTechnique::BeginMaterial(AglMaterial* material)
 {
     const float fin[4] = {MaterialConstant(material, 0), MaterialConstant(material, 1), 0.0f, 0.0f};
     Cmd().SetVertexProgramConstants(7, 4, fin);
+}
+
+// @func 0x005C13DC SlyCharacterFurFinTechnique::Draw
+// The fins are lit by the level's sun: vertex constant 5 its colour, 6 its
+// direction in the item's space (both zero without a sun). Lit items also
+// get the light block (vertex constants from 0x10) and the eye in the
+// item's space in vertex constant 4.
+void SlyCharacterFurFinTechnique::Draw(AglRenderItem* item)
+{
+    static const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x01164BC0
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+
+    gpu::CommandList& cmd = Cmd();
+    if (const AglRenderHook* sun = GetRenderHook()) {
+        ape::Vec3 direction;
+        ape::Matrix34InvRotateVector(direction, sun->sunDirection, ItemMatrix(item));
+        cmd.SetVertexProgramConstants(5, 4, sun->sunColor);
+        const float localDirection[4] = { direction.x, direction.y, direction.z, 1.0f };
+        cmd.SetVertexProgramConstants(6, 4, localDirection);
+    } else {
+        cmd.SetVertexProgramConstants(5, 4, kZero);
+        cmd.SetVertexProgramConstants(6, 4, kZero);
+    }
+
+    if (item->lightMask & kItemLight_Lit) {
+        UploadLightBlock(item, false, 0);
+        ape::Vec3 eye;
+        ape::Matrix34InvTransformPoint(eye, GetViewConstants().viewRotationT.translation, ItemMatrix(item));
+        const float localEye[4] = { eye.x, eye.y, eye.z, 1.0f };
+        cmd.SetVertexProgramConstants(4, 4, localEye);
+    }
+    ApplyItemStencilRef(item);
+    item->geometry->Draw(item);
 }
 
 // @func 0x005C38C0 SlyDecalTechnique::BeginMaterial

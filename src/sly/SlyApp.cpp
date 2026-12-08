@@ -3,6 +3,7 @@
 #include "sly/frame/FrameServices.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/core/ApeSystem.h"
 #include "ape/input/ApeInputDevice.h"
 #include "ape/input/ApeInputMgr.h"
 #include "ape/level/ApeGui.h"
@@ -18,12 +19,22 @@ int32_t g_appState = kAppState_Starting;
 uint32_t g_systemEventFlags = 0;
 
 // TODO: hooks of the original start-up/shutdown that belong to other
-// modules: 0x004D35AC (GUI system setup, argument 0), 0x004D39B0 (GUI
-// teardown), 0x000AC03C and 0x005DB4BC (engine and system-utility teardown)
-// and the NP manager callback registered at the end of AppInit.
-static void GuiSystemSetup() {}
-static void GuiSystemTeardown() {}
-static void EngineTeardown() {}
+// modules: 0x000AC03C (game side teardown before the engine's) and the NP
+// manager callback registered at the end of AppInit.
+static void GameTeardown() {}
+
+// The GUI renders into the full display (no viewport) and is shut down
+// with the application.
+static void GuiSystemSetup() { ape::InitGuiRendering(nullptr); }
+static void GuiSystemTeardown() { ape::ShutdownGui(); }
+
+// Game teardown, then the engine's own (ape::SystemShutdown, which shuts
+// the world down).
+static void EngineTeardown()
+{
+    GameTeardown();
+    ape::SystemShutdown();
+}
 
 
 // @func 0x00463000 AppInit

@@ -141,6 +141,12 @@ void CommandList::SetDepthBounds(float zMin, float zMax)
     Push(cmd::DepthBounds{zMin, zMax});
 }
 
+// @func 0x005E403C cellGcmSetZcullEnable
+void CommandList::SetZcullEnable(bool depth, bool stencil)
+{
+    Push(cmd::ZcullEnable{depth, stencil});
+}
+
 void CommandList::SetStencilTestEnable(bool enable)
 {
     Push(cmd::StencilTestEnable{enable});
@@ -601,6 +607,13 @@ void CommandList::CopyImage(const cmd::CopyImage& copy)
     if (copy.width == 0 || copy.height == 0)
         return;
     Push(copy);
+}
+
+void CommandList::ScaleImage(const cmd::ScaleImage& scale)
+{
+    if (scale.dstWidth == 0 || scale.dstHeight == 0 || scale.srcWidth == 0 || scale.srcHeight == 0)
+        return;
+    Push(scale);
 }
 
 } // namespace agl::gpu

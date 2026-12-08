@@ -4,12 +4,17 @@
 
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/game/SlyGame.h"
+#include "ape/world/ApeObj.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace sly {
 namespace levels {
@@ -634,8 +639,69 @@ ApeAnimScriptCommand* BlastCommand::Create(XmlElement* element) const
     return new BlastCommand(element);
 }
 
-// TODO(0x0006E1BC BlastCommand::Execute) Ghidra cannot decode it; it starts by
-// looking up the "this" object variable.
+namespace {
+constexpr uint32_t kVar_This = 0x0027469Eu;            // "this"
+constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;  // NOTE: name not known (CombatComponent reads it too)
+} // namespace
+
+// @func 0x0006E1BC BlastCommand::Execute
+// A blast at OffsetPos (in RefObject's frame when it is set): the script's
+// own entity, or the player given by attribute 0xC831C860, is its source;
+// it counts as the player's when the source, or the owner of the projectile
+// or owned object that is the source, is a player.
+void BlastCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    entity::Entity* source = nullptr;
+    if (ape::ApeAnimScriptObjectVar* self = FindObjectVar(instance, kVar_This))
+        source = entity::EntityFromWorldObject(self->GetSceneObject(), false, false);
+    if (m_field4C != -1)
+        source = g_game->players[m_field4C].character;
+
+    ape::Vec3 centre = m_offsetPos;
+    if (ape::ApeAnimScriptObjectVar* ref = FindObjectVar(instance, m_refObject)) {
+        if (ape::world::ApeObj* object = ref->GetSceneObject()) {
+            const ape::Matrix34& m = object->GetWorld();
+            centre = {m.xAxis.x * m_offsetPos.x + m.yAxis.x * m_offsetPos.y + m.zAxis.x * m_offsetPos.z + m.translation.x,
+                      m.xAxis.y * m_offsetPos.x + m.yAxis.y * m_offsetPos.y + m.zAxis.y * m_offsetPos.z + m.translation.y,
+                      m.xAxis.z * m_offsetPos.x + m.yAxis.z * m_offsetPos.y + m.zAxis.z * m_offsetPos.z + m.translation.z,
+                      0.0f};
+        }
+    }
+
+    entity::EntityHitRecord hit;
+    hit.source = source;
+    hit.reaction = m_reactType;
+    hit.damageBits = uint16_t(m_damageTypeMask);
+    hit.flags = 2u << 13;
+    hit.vec10 = centre;
+    auto& blast = hit.data.blast;
+    std::memcpy(blast.field_20, &m_direction, sizeof(m_direction));   // +0x20 blast direction
+    blast.outerRadius = m_radiusMax;
+    blast.innerRadius = m_radiusMin;
+    // +0x38: the "ignore height" byte. NOTE: EntityHitRecord keeps the word
+    // unnamed; the flag goes in as 0/1.
+    blast.field_38 = m_ignoreHeight ? 1u : 0u;
+    blast.damage = m_damage;
+    blast.force = m_impulse;
+    blast.pushDirection = {0.0f, 1.0f, 0.0f, 0.0f};                      // console global 0x01164B60
+    blast.distance = 0.0f;
+    hit.data.raw[17] = uint32_t(ResolveInt(instance, kVar_CollisionGroup, 0));   // +0x64
+
+    if (source) {
+        bool fromPlayer = (source->classBits & 1) != 0;
+        if (source->typeBits[0] & 0x1000) {
+            if (entity::Entity* owner = entity::HitSourceOwner(source, entity::kHitOwner_Owner))
+                fromPlayer = fromPlayer || (owner->classBits & 1);
+        }
+        if (source->typeBits[0] & 0x2000) {
+            if (entity::Entity* owner = static_cast<entity::PhysicalEntity*>(source)->owner)
+                fromPlayer = fromPlayer || (owner->classBits & 1);
+        }
+        if (fromPlayer)
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    }
+    BroadcastBlast(hit);
+}
 
 // ---------------------------------------------------------------------------
 // Camera commands. The game camera is the entity at world +0x1281E0.

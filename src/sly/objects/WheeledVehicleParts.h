@@ -188,7 +188,7 @@ struct WheeledVehicleWheelDesc {
     float width = 0.2f;             // +0x68 "Width"
     float friction = 1.5f;          // +0x6C "Friction"
     float field_70 = -1.0f;         // +0x70 attribute 0xB41852CC
-    float field_74 = 0.25f;         // +0x74 attribute 0x0BAD15C7
+    float viscosityFriction = 0.25f;  // +0x74 attribute 0x0BAD15C7 (the vehicle data's)
     float maxFriction = 3.0f;       // +0x78 "maxFriction" (1.5 * 2 on the console)
     float slipAngle = 0.0f;         // +0x7C "slipAngle" (radians; degrees in the XML)
     float forceFeedbackMultiplier = 0.1f;      // +0x80
@@ -203,8 +203,8 @@ struct WheeledVehicleWheelDesc {
     float highAngle = -1.0f;        // +0x98 attribute 0x7CE4E051
     float highFriction = -1.0f;     // +0x9C attribute 0xFD66764B
     float highMaxFriction = -1.0f;  // +0xA0 attribute 0xCD348F4D
-    bool field_A4 = false;          // +0xA4 attribute 0x049A10B7 (summed per axle side by the chassis)
-    float field_A8 = 0.2f;          // +0xA8 attribute 0xA4B1B821
+    bool steers = false;            // +0xA4 attribute 0x049A10B7: the wheel steers (also splits the wheelbase sums of the chassis)
+    float torqueRatio = 0.2f;       // +0xA8 attribute 0xA4B1B821: the wheel's share of the engine torque
     float maxBreakingTorque = 1500.0f;      // +0xAC
     float minPedalInputToBlock = 0.9f;      // +0xB0
     bool isConnectedToHandbrake = false;    // +0xB4
@@ -243,7 +243,7 @@ struct WheeledVehicleChassisDesc {
     WheeledVehicleChassisDesc& operator=(const WheeledVehicleChassisDesc&) = delete;
     // Reads the attributes and up to two <Axle> children, then the average
     // wheel radius (0.4 without wheels) and the difference between the mean
-    // hardpoint z of the wheels with field_A4 and that of the others (the
+    // hardpoint z of the wheels with steers and that of the others (the
     // wheelbase, by the look of it) (0x0022C840). `root` is not used.
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
     // Takes the values of `other` and appends copies of its axles and their

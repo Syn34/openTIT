@@ -82,7 +82,7 @@ void SaveSunLight()
         return;
     if (std::fabs(levels::SunLightRange(*light) - 75.0f) < kEpsilon)
         levels::SunLightSetRange(*light, 50.0f);
-    float* color = light->color;
+    float* color = light->sunColor;
     if (std::fabs(color[0] - 0.5f) < 0.002f && std::fabs(color[1] - 0.5f) < 0.002f &&
         std::fabs(color[2] - 0.5f) < 0.002f && std::fabs(color[3] - 1.0f) < 0.002f) {
         color[0] = 0.0f;
@@ -92,7 +92,7 @@ void SaveSunLight()
     }
 
     const LevelParams* params = g_game->levelParams;
-    g_sun.direction = light->direction;
+    g_sun.direction = light->sunDirection;
     g_sun.field_40 = light->field_40;
     g_sun.intensity = light->intensity;
     g_sun.range = levels::SunLightRange(*light);
@@ -119,9 +119,9 @@ void RestoreSunLight()
     levels::SunLightSettings* light = levels::GetSunLightSettings();
     if (!light)
         return;
-    light->direction.x = g_sun.direction.x;
-    light->direction.y = g_sun.direction.y;
-    light->direction.z = g_sun.direction.z;
+    light->sunDirection.x = g_sun.direction.x;
+    light->sunDirection.y = g_sun.direction.y;
+    light->sunDirection.z = g_sun.direction.z;
     light->field_40 = g_sun.field_40;
     light->intensity = g_sun.intensity;
     levels::SunLightSetRange(*light, g_sun.range);
@@ -224,9 +224,9 @@ void UpdateSunAnimation(float dt)
         turn.xAxis.z * d.x + turn.yAxis.z * d.y + turn.zAxis.z * d.z + turn.translation.z, 0.0f};
     if (light) {
         const ape::Vec3 direction = Normalized(turned);
-        light->direction.x = direction.x;
-        light->direction.y = direction.y;
-        light->direction.z = direction.z;
+        light->sunDirection.x = direction.x;
+        light->sunDirection.y = direction.y;
+        light->sunDirection.z = direction.z;
     }
     g_sun.lastState = uint8_t(state);
 }

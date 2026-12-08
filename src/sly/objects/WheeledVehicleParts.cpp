@@ -242,12 +242,12 @@ void WheeledVehicleWheelDesc::CopySettings(const WheeledVehicleWheelDesc& other,
     width = other.width;
     friction = other.friction;
     field_70 = other.field_70;
-    field_74 = other.field_74;
+    viscosityFriction = other.viscosityFriction;
     maxFriction = other.maxFriction;
     slipAngle = other.slipAngle;
     forceFeedbackMultiplier = other.forceFeedbackMultiplier;
-    field_A4 = other.field_A4;
-    field_A8 = other.field_A8;
+    steers = other.steers;
+    torqueRatio = other.torqueRatio;
     maxBreakingTorque = other.maxBreakingTorque;
     minPedalInputToBlock = other.minPedalInputToBlock;
     isConnectedToHandbrake = other.isConnectedToHandbrake;
@@ -277,10 +277,10 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     // Child blocks. NOTE: their element names are not in the executable.
     constexpr uint32_t kElem_Brake = 0x7F6C5CB0u;        // maxBreakingTorque, minPedalInputToBlock, ...
     constexpr uint32_t kElem_Wheel = 0x79A1966Bu;        // Radius, Mass, Width, Friction, ...
-    constexpr uint32_t kElem_A8 = 0x46286C9Fu;           // field_A8
+    constexpr uint32_t kElem_A8 = 0x46286C9Fu;           // torqueRatio
     constexpr uint32_t kElem_Effects = 0xE0443947u;      // the five effect lists
     constexpr uint32_t kElem_Suspension = 0xBEB63158u;   // hardpoint, direction, spring, damping
-    constexpr uint32_t kElem_A4 = 0xB97C70ACu;           // field_A4
+    constexpr uint32_t kElem_A4 = 0xB97C70ACu;           // steers
     constexpr uint32_t kElem_Body = 0x8FC9A63Bu;         // placement, rigid body and geometry names
     constexpr uint32_t kElem_Friction = 0xD9BA76FAu;     // "Friction" (child of kElem_Wheel)
     constexpr uint32_t kEffectLists[5] = {0x5B4BB0FFu, 0xDE9690C9u, 0x488150E6u, 0x3DE7EC56u, 0xB8B2C293u};
@@ -309,7 +309,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             ReadFloat(child, 0x04EC35A6u, width);
             ReadFloat(child, 0xD9BA76FAu, friction);
             ReadFloat(child, 0xB41852CCu, field_70);
-            ReadFloat(child, 0x0BAD15C7u, field_74);
+            ReadFloat(child, 0x0BAD15C7u, viscosityFriction);
             ReadFloat(child, 0xA0B01C3Eu, maxFriction);
             ReadFloat(child, 0xE1A2F911u, forceFeedbackMultiplier);
             ReadFloat(child, 0xEE45655Eu, maxContactBodyAcceleration);
@@ -334,7 +334,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             break;
         }
         case kElem_A8:
-            ReadFloat(child, 0xA4B1B821u, field_A8);
+            ReadFloat(child, 0xA4B1B821u, torqueRatio);
             break;
         case kElem_Effects:
             for (ape::xml::XmlElement* item = child->FirstChildElement(); item; item = item->NextSiblingElement()) {
@@ -359,7 +359,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             ReadFloat(child, 0x0B8D54C7u, dampingRelaxation);
             break;
         case kElem_A4:
-            child->GetBool(0x049A10B7u, &field_A4, field_A4);
+            child->GetBool(0x049A10B7u, &steers, steers);
             break;
         case kElem_Body: {
             child->GetBool(0x87905FBFu, &field_28, field_28);
@@ -438,7 +438,7 @@ void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlE
     wheelCount = 0;
     averageRadius = 0.0f;
     field_A0 = 0.0f;
-    // Hardpoint z sums of the wheels with and without field_A4.
+    // Hardpoint z sums of the wheels with and without steers.
     float flaggedZ = 0.0f, otherZ = 0.0f;
     uint32_t flaggedCount = 0, otherCount = 0;
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
@@ -449,7 +449,7 @@ void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlE
         axle.Parse(root, child, &averageRadius);
         wheelCount += uint32_t(axle.wheels.size());
         for (const WheeledVehicleWheelDesc& wheel : axle.wheels) {
-            if (wheel.field_A4) {
+            if (wheel.steers) {
                 ++flaggedCount;
                 flaggedZ += wheel.hardpointChassisSpace.z;
             } else {

@@ -11,6 +11,9 @@
 // stands for.
 #pragma once
 
+#include <vector>
+
+#include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -41,6 +44,37 @@ PhysicsBody* FindWorldBody(const char* name);
 // getCinfo 0x0091D208 + constructor 0x0091E100), named `name` (0x007CE950).
 // The new body is not in a world.
 PhysicsBody* CloneBody(const PhysicsBody* source, const char* name);
+// The game has a physics world (game world +0x1281D4 -> +0x04).
+bool GamePhysicsWorldExists();
+// Gravity of the game physics world (hkpWorld::m_gravity).
+ape::Vec3 WorldGravityVector();
+// A fresh collision system group of the game physics world (the group
+// filter's counter, physics world +0x74 -> +0x30, incremented first).
+uint32_t NewCollisionGroup();
+// Construction values of a wheeled vehicle's chassis body.
+struct ChassisBodyInfo {
+    uint32_t filterInfo = 0;   // filter word of the chassis shape (layer 12 in its group)
+    float mass = 750.0f;
+    float friction = 0.4f;     // NOTE: the two cinfo floats after the mass (Havok field order assumed)
+    float restitution = 0.4f;
+    ape::Vec3 centerOfMass{};  // in the body's frame
+};
+// A new body (not in a world) from the construction info of `source` with
+// `info`, named like the source. On the console its shape is a list shape
+// of the source's shape (filter word `info.filterInfo`) and an empty,
+// disabled box (layer 26), with box inertia (hkpListShape 0x008947A0,
+// hkpBoxShape 0x00899720, child filter words 0x00893AF0, 0x008938D8).
+PhysicsBody* CreateChassisBody(const PhysicsBody* source, const ChassisBodyInfo& info);
+// A new body (not in a world) from the construction info of `source` with
+// the filter word `filterInfo`, a dynamic motion and the source's name.
+PhysicsBody* CloneBodyFiltered(const PhysicsBody* source, uint32_t filterInfo);
+// A new body (not in a world) from the construction info of `source` with a
+// sphere of `radius` as its shape (hkpSphereShape 0x0089FE70), named `name`.
+PhysicsBody* CloneBodyAsSphere(const PhysicsBody* source, float radius, const char* name);
+// Box of the body's shape in its own frame (the shape's getAabb, virtual
+// slot 5 of the shape at +0x10, with an identity transform and no
+// tolerance).
+ape::Aabb BodyShapeLocalBounds(const PhysicsBody* body);
 // Takes a body out of its world when it is in one (hkpWorld::removeEntity
 // 0x0092FFC8) and drops the reference (0x007D4EA8).
 void ReleaseBody(PhysicsBody* body);
@@ -180,7 +214,7 @@ int VehicleWheelCount(const RaycastVehicle* vehicle);
 // names a contact body at +0x24).
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index);
 // Takes the vehicle out of the world (its virtual slot 11) and drops the
-// reference.
+// reference (the port deletes the instance and its components).
 void ReleaseVehicle(RaycastVehicle* vehicle);
 
 // -- simple bodies of components ------------------------------------------------------
@@ -213,6 +247,34 @@ void BodySetMaxLinearSpeed(PhysicsBody* body, float speed);
 void BodyReleaseAttached(PhysicsBody* body);
 // The surface material user property of a body (0x2CC3F147); 0 without one.
 uint8_t BodySurfaceMaterial(const PhysicsBody* body);
+
+// -- ground support (hkpCharacterRigidBody) ------------------------------------
+// The simple wheeled vehicle drives its body as a character rigid body: each
+// step it asks which contacts support the body and blends them into one
+// ground surface.
+enum class SupportState : int32_t {
+    Unsupported = 0,   // nothing below the body
+    Sliding = 1,       // on a slope too steep to stand on
+    Supported = 2,
+};
+// One supporting contact (hkpCharacterRigidBody::SupportInfo, 0x40 bytes).
+struct SupportPoint {
+    ape::Vec3 position{};   // contact point
+    ape::Vec3 normal{};     // separating normal, pointing away from the ground
+    float distance = 0.0f;  // separation along the normal
+};
+// The blended ground (hkpSurfaceInfo).
+struct GroundInfo {
+    SupportState state = SupportState::Unsupported;
+    ape::Vec3 normal{0.0f, 1.0f, 0.0f, 0.0f};
+    float distanceExcess = 0.0f;   // how far the body floats above the surface
+};
+// The contacts supporting the body over a step of `dt` seconds and how they
+// support it (getSupportInfo, vtable slot 5). `points` is replaced.
+SupportState BodySupportPoints(PhysicsBody* body, float dt, std::vector<SupportPoint>& points);
+// The ground blended from `points` (getGround, slot 6, using the velocities
+// of dynamic supporting bodies).
+GroundInfo BodyGround(PhysicsBody* body, const std::vector<SupportPoint>& points, SupportState state);
 
 } // namespace objects
 } // namespace sly

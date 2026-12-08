@@ -256,6 +256,10 @@ void CameraModeDelete(void* mode);
 camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,
                                         ape::world::ApeObj* positionSpline, ape::world::ApeObj* targetSpline);
 
+// Resets a camera mode of type 1 (the mode class is not identified;
+// 0x00108480, camera module).
+void CameraModeType1Reset(camera::CameraMode* mode);
+
 // Hit record an entity receives through its virtual slot 86 (record vtable
 // 0x00B0DADC, the same layout as gameplay::HitInfo).
 struct EntityHit {

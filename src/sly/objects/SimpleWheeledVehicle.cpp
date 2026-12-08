@@ -5,6 +5,8 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/xml/ApeXml.h"
 
 #include <algorithm>
 #include <iterator>
@@ -23,6 +25,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace sly {
 namespace objects {
@@ -132,6 +135,118 @@ SimpleWheeledVehicleDef::SimpleWheeledVehicleDef(const SimpleWheeledVehicleDefDe
     std::copy(std::begin(keep3D4), std::end(keep3D4), settings.field_3D4);
     bodyTemplate = nullptr;
     ape::StrNCopy(bodyName, desc.bodyName, sizeof(bodyName));
+}
+
+namespace attr {
+// Attribute names of the settings (hashes; the quoted names are recovered).
+constexpr uint32_t kMass = 0x0023FEF4u;                  // "Mass"
+constexpr uint32_t kColSize = 0x63662D61u;               // "ColSize"
+constexpr uint32_t kField330 = 0x08DE1355u;
+constexpr uint32_t kField334 = 0xFA3B9D65u;
+constexpr uint32_t kWheelValues[4] = {0x3FE174A3u, 0xBCA380E0u, 0xF8352638u, 0x0EC601EBu};
+constexpr uint32_t kWheelNames[4] = {0x507A8FF1u, 0xBF2DCF52u, 0x1184692Au, 0x1F5F1D39u};
+constexpr uint32_t kWheelNames2[4] = {0x4ACDEE8Fu, 0x0F464474u, 0x2A1BBECCu, 0x19B27BD7u};
+constexpr uint32_t kTurboScript = 0x21EB6449u;           // "TurboScript"
+constexpr uint32_t kHornScript = 0x6B85440Eu;            // "HornScript"
+constexpr uint32_t kGunScript = 0xAEFB8B49u;
+constexpr uint32_t kGravityScaler = 0xCEDD3816u;         // "GravityScaler"
+constexpr uint32_t kMaxSpeed = 0x48110963u;              // "MaxSpeed"
+constexpr uint32_t kField37C = 0x34FDB56Bu;
+constexpr uint32_t kMaxAcceleration = 0xD7899FC4u;       // "maxAcceleration"
+constexpr uint32_t kTurboMaxSpeed = 0x8659C161u;         // "TurboMaxSpeed"
+constexpr uint32_t kField388 = 0xB2858F69u;
+constexpr uint32_t kTurboMaxAcceleration = 0x80BF8E06u;  // "TurboMaxAcceleration"
+constexpr uint32_t kTurboEnabled = 0x48BC6763u;          // "TurboEnabled"
+constexpr uint32_t kHandling[10] = {0xF477B0ACu, 0x985F9B85u, 0x985F5D44u, 0x739DB6CFu, 0x7701A7E3u,
+                                    0xB4DA8649u, 0x69458C5Cu, 0xBCED0D42u, 0x2D820FE8u, 0xE0C6D2DDu};
+constexpr uint32_t kTurboPowerThreshold = 0xF153D684u;   // "TurboPowerThreshold"
+constexpr uint32_t kField3C0[5] = {0x834837A3u, 0x281281D6u, 0xC6B383E2u, 0xDF855E88u, 0x0FCF303Du};
+constexpr uint32_t kField3E0 = 0x118A5989u;
+constexpr uint32_t kProbeMinSpeed = 0xF62C2C29u;
+constexpr uint32_t kProbeMinSpeed2 = 0x45E5E8A8u;
+constexpr uint32_t kProbeReversing = 0x1F25286Du;
+constexpr uint32_t kHudElement = 0x6350BDB4u;
+constexpr uint32_t kField400 = 0xC4EC7385u;
+constexpr uint32_t kDisguiseDef = 0x2909A286u;           // "DisguiseDef"
+constexpr uint32_t kField408 = 0xD5494862u;
+constexpr uint32_t kAutoCollect = 0x02C8247Bu;           // "AutoCollect"
+} // namespace attr
+
+void SimpleWheeledVehicleSettings::Parse(ape::xml::XmlElement* e)
+{
+    e->GetFloat(attr::kMass, &mass, mass);
+    mass = std::max(mass, 0.0f);
+    const ape::Vec3 colSizeDefault = colSize;
+    e->GetVec3(attr::kColSize, &colSize.x, &colSizeDefault.x);
+    e->GetFloat(attr::kField330, &field_330, field_330);
+    e->GetFloat(attr::kField334, &field_334, field_334);
+    for (int i = 0; i < 4; ++i)
+        e->GetFloat(attr::kWheelValues[i], &wheelValues[i], wheelValues[i]);
+    for (int i = 0; i < 4; ++i)
+        e->GetHash(attr::kWheelNames[i], &wheelNames[i], wheelNames[i]);
+    for (int i = 0; i < 4; ++i)
+        e->GetHash(attr::kWheelNames2[i], &wheelNames2[i], wheelNames2[i]);
+    e->GetHash(attr::kTurboScript, &turboScript, turboScript);
+    e->GetHash(attr::kHornScript, &hornScript, hornScript);
+    e->GetHash(attr::kGunScript, &gunScript, gunScript);
+    e->GetFloat(attr::kGravityScaler, &gravityScaler, gravityScaler);
+    e->GetFloat(attr::kMaxSpeed, &maxSpeed, maxSpeed);
+    e->GetFloat(attr::kField37C, &field_37C, field_37C);
+    e->GetFloat(attr::kMaxAcceleration, &maxAcceleration, maxAcceleration);
+    e->GetFloat(attr::kTurboMaxSpeed, &turboMaxSpeed, turboMaxSpeed);
+    e->GetFloat(attr::kField388, &field_388, field_388);
+    e->GetFloat(attr::kTurboMaxAcceleration, &turboMaxAcceleration, turboMaxAcceleration);
+    e->GetBool(attr::kTurboEnabled, &turboEnabled, turboEnabled);
+    for (int i = 0; i < 10; ++i)
+        e->GetFloat(attr::kHandling[i], &handling[i], handling[i]);
+    e->GetFloat(attr::kTurboPowerThreshold, &turboPowerThreshold, turboPowerThreshold);
+    for (int i = 0; i < 5; ++i)
+        e->GetFloat(attr::kField3C0[i], &field_3C0[i], field_3C0[i]);
+    const ape::Vec3 field3E0Default = field_3E0;
+    e->GetVec3(attr::kField3E0, &field_3E0.x, &field3E0Default.x);
+    e->GetFloat(attr::kProbeMinSpeed, &probeMinSpeed, probeMinSpeed);
+    e->GetFloat(attr::kProbeMinSpeed2, &probeMinSpeed2, probeMinSpeed2);
+    e->GetBool(attr::kProbeReversing, &probeReversing, probeReversing);
+    e->GetHash(attr::kHudElement, &hudElement, hudElement);
+    e->GetFloat(attr::kField400, &field_400, field_400);
+    e->GetHash(attr::kDisguiseDef, &disguiseDef, disguiseDef);
+    e->GetHash(attr::kField408, &field_408, field_408);
+    e->GetBool(attr::kAutoCollect, &autoCollect, autoCollect);
+}
+
+// @func 0x00244CF8 SimpleWheeledVehicleDefDesc::Parse
+void SimpleWheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent)
+{
+    VehicleDefDesc::Parse(root, elem, loader, parent);
+
+    // The defaults: those of a simple wheeled parent (all but its two unused
+    // blocks), else the description's own.
+    SimpleWheeledVehicleDefDesc defaults(loader, "", "", VehicleCameraBlock());
+    if (parent && (parent->registryFlags & kTypeBit)) {
+        const SimpleWheeledVehicleSettings& from = static_cast<const SimpleWheeledVehicleDef*>(parent)->settings;
+        const SimpleWheeledVehicleSettings fresh = defaults.settings;
+        defaults.settings = from;
+        std::copy(std::begin(fresh.field_314), std::end(fresh.field_314), defaults.settings.field_314);
+        std::copy(std::begin(fresh.field_3D4), std::end(fresh.field_3D4), defaults.settings.field_3D4);
+    }
+    // NOTE: a parent of another kind makes the console look up the
+    // document path for a warning that is compiled out.
+    settings = defaults.settings;
+
+    if (const char* name = elem->GetString("colDefName"))
+        ape::StrNCopy(bodyName, name, sizeof(bodyName));
+    settings.Parse(elem);
+}
+
+// @func 0x00245A30 CreateSimpleWheeledVehicleDef
+entity::EntityDef* CreateSimpleWheeledVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                                 const entity::EntityDefDesc& loader,
+                                                 const entity::EntityDef* parent)
+{
+    SimpleWheeledVehicleDefDesc desc(loader, loader.geomName, loader.templateName, VehicleCameraBlock());
+    desc.Parse(root, elem, loader, parent);
+    return new SimpleWheeledVehicleDef(desc);
 }
 
 // @func 0x00244BEC SimpleWheeledVehicleDef::~SimpleWheeledVehicleDef
@@ -403,16 +518,16 @@ void SimpleWheeledVehicle::ResetState()
     spawnDelay = 0.0f;
     std::fill(std::begin(field_1B4), std::end(field_1B4), 0.0f);
     std::fill(std::begin(field_1C4), std::end(field_1C4), 0.0f);
-    field_1E0 = {0.0f, 1.0f, 0.0f, 0.0f};
-    field_1F0 = 0.0f;
-    field_1F8[0] = field_1F8[1] = 0.0f;
+    groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};
+    groundDistance = 0.0f;
+    airTime = stepSide = 0.0f;
     field_200 = 90.0f;
     velocity = {0.0f, 0.0f, 0.0f, 0.0f};
     field_4A0 = {0.0f, 0.0f, 0.0f, 0.0f};
     impulse = {0.0f, 0.0f, 0.0f, 0.0f};
     driveMode = kDrive_Idle;
     wallNormal = {0.0f, 0.0f, 0.0f, 0.0f};
-    field_4E0 = {0.0f, 0.0f, 0.0f, 0.0f};
+    lastWallNormal = {0.0f, 0.0f, 0.0f, 0.0f};
     field_500 = kVehicleIdentity;
     grounded[0] = grounded[1] = false;
     turbo = false;
@@ -527,6 +642,105 @@ void SimpleWheeledVehicle::UpdateGun(float dt)
     }
 }
 
+// @func 0x0024C230 SimpleWheeledVehicle::PostUpdate
+bool SimpleWheeledVehicle::PostUpdate(float dt)
+{
+    // The body may not change speed faster than this (m/s per second).
+    constexpr float kMaxAcceleration = 5.0f;
+    if (!VehicleEntity::PostUpdate(dt))
+        return false;
+
+    if (GamePhysicsWorldExists()) {
+        SyncFromBody();
+        if (body) {
+            velocity = field_4A0;
+            const ape::Vec3 now = BodyLinearVelocity(body);
+            const ape::Vec3 change = {now.x - field_4A0.x, now.y - field_4A0.y, now.z - field_4A0.z, 0.0f};
+            field_4A0 = {now.x, now.y, now.z, 0.0f};
+            const float acceleration =
+                std::sqrt(change.x * change.x + change.y * change.y + change.z * change.z) / dt;
+            if (acceleration > kMaxAcceleration) {
+                const float scale = kMaxAcceleration / acceleration;
+                field_4A0 = {velocity.x + change.x * scale, velocity.y + change.y * scale,
+                             velocity.z + change.z * scale, 0.0f};
+                BodySetLinearVelocity(body, field_4A0);
+            }
+        }
+        ProbeGround(dt);
+    }
+
+    chassis = transform;
+    const float lengthSq = wallNormal.x * wallNormal.x + wallNormal.y * wallNormal.y + wallNormal.z * wallNormal.z;
+    if (lengthSq < 1e-5f) {
+        lastWallNormal = wallNormal;
+    } else {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        lastWallNormal = {wallNormal.x * inv, wallNormal.y * inv, wallNormal.z * inv, 0.0f};
+    }
+    wallNormal = {0.0f, 0.0f, 0.0f, 0.0f};
+    return true;
+}
+
+// @func 0x0024BD80 SimpleWheeledVehicle::ProbeGround
+// Asks the body which contacts support it: supported or sliding, the
+// ground's normal and distance come from the blended contacts and the air
+// time starts over; unsupported, the air time grows. A contact outside the
+// sphere at the bottom of the chassis that faces up (within 15 degrees of
+// the vehicle's up axis) and lies above the vehicle's origin is a raised
+// step; stepSide records whether it was ahead (-1) or behind (+1).
+void SimpleWheeledVehicle::ProbeGround(float dt)
+{
+    if (!def || !shape)
+        return;
+    std::vector<SupportPoint> supports;
+    SupportState state = BodySupportPoints(body, dt, supports);
+    if (state != SupportState::Unsupported) {
+        const SimpleWheeledVehicleSettings& s = WheeledDef()->settings;
+        const float halfWidth = std::fmin(s.colSize.x, s.colSize.z) * 0.5f;
+        const float centreHeight = halfWidth - s.field_330;
+        const float radius = halfWidth + 0.05f;
+        const ape::Vec3& up = transform.yAxis;
+        const ape::Vec3& origin = transform.translation;
+        const ape::Vec3 centre = {origin.x + up.x * centreHeight, origin.y + up.y * centreHeight,
+                                  origin.z + up.z * centreHeight, 0.0f};
+        const float maxTilt = ape::FastCos(0.2617994f);   // 15 degrees
+        for (const SupportPoint& p : supports) {
+            const ape::Vec3 d = {p.position.x - centre.x, p.position.y - centre.y, p.position.z - centre.z, 0.0f};
+            if (d.x * d.x + d.y * d.y + d.z * d.z <= radius * radius)
+                continue;
+            const float facing = up.x * p.normal.x + up.y * p.normal.y + up.z * p.normal.z;
+            if (facing <= maxTilt || p.position.y < origin.y)
+                continue;
+            const ape::Vec3& forward = transform.zAxis;
+            stepSide = (forward.x * d.x + forward.y * d.y + forward.z * d.z) > 0.0f ? -1.0f : 1.0f;
+        }
+        if (supports.empty())
+            state = SupportState::Unsupported;
+    }
+    if (state != SupportState::Unsupported) {
+        const GroundInfo ground = BodyGround(body, supports, state);
+        groundNormal = ground.normal;
+        groundDistance = ground.distanceExcess;
+        state = ground.state;
+    }
+    switch (state) {
+    case SupportState::Supported:
+        grounded[0] = true;
+        grounded[1] = false;
+        airTime = 0.0f;
+        break;
+    case SupportState::Sliding:
+        grounded[0] = false;
+        grounded[1] = true;
+        airTime = 0.0f;
+        break;
+    default:
+        grounded[0] = grounded[1] = false;
+        airTime += dt;
+        break;
+    }
+}
+
 // @func 0x0024B064 SimpleWheeledVehicle::SyncFromBody
 void SimpleWheeledVehicle::SyncFromBody()
 {
@@ -584,7 +798,7 @@ bool SimpleWheeledVehicle::Update(float dt)
     }
     UpdateScriptState();
     UpdateTurboScript();
-    UpdateSounds(dt);
+    IntegrateBody(dt);
     helpText.Update(dt);
     if (g_game)
         g_game->AddCallback(0, reinterpret_cast<void*>(&SimpleWheeledVehicle::QueuedUpdateTransform), this, this);
@@ -604,9 +818,70 @@ void SimpleWheeledVehicle::UpdateWheels(float dt) { (void)dt; }
 // (Ghidra drops the result handling as unreachable).
 void SimpleWheeledVehicle::ProbeAhead(float dt) { (void)dt; }
 
-// TODO(0x00248470 SimpleWheeledVehicle::UpdateSounds): engine sounds and
-// collision rumble (bad instruction data).
-void SimpleWheeledVehicle::UpdateSounds(float dt) { (void)dt; }
+// @func 0x00248470 SimpleWheeledVehicle::IntegrateBody
+// Hands the frame's motion to the body. Linear: the world's gravity (times
+// GravityScaler) and this frame's impulses (over the mass) are added to the
+// body velocity kept in field_4A0. On firm ground gravity only pulls the
+// body down by the distance it floats above the surface (at most one frame
+// of gravity); sliding, gravity acts along the slope. Angular: the rotation
+// from the current transform to the chassis orientation, as Euler rates
+// over the frame.
+void SimpleWheeledVehicle::IntegrateBody(float dt)
+{
+    constexpr float kMinStep = 0.001f;
+    if (!def || dt <= kMinStep || !shape || !body || !BodyInWorld(body))
+        return;
+    const SimpleWheeledVehicleSettings& s = WheeledDef()->settings;
+    const ape::Vec3 g = WorldGravityVector();
+    const ape::Vec3 gravity = {g.x * s.gravityScaler, g.y * s.gravityScaler, g.z * s.gravityScaler, 0.0f};
+
+    if (grounded[0]) {
+        const float settle = std::fmax(0.0f, std::fmin(std::fabs(gravity.y) * dt, groundDistance / dt));
+        field_4A0.y -= settle;
+    } else {
+        ape::Vec3 step = {gravity.x * dt, gravity.y * dt, gravity.z * dt, 0.0f};
+        if (grounded[1]) {
+            const ape::Vec3& n = groundNormal;
+            const float along = step.x * n.x + step.y * n.y + step.z * n.z;
+            step = {step.x - n.x * along, step.y - n.y * along, step.z - n.z * along, 0.0f};
+        }
+        field_4A0 = {field_4A0.x + step.x, field_4A0.y + step.y, field_4A0.z + step.z, 0.0f};
+    }
+
+    const float impulseSq = impulse.x * impulse.x + impulse.y * impulse.y + impulse.z * impulse.z;
+    if (impulseSq > 0.0f && s.mass > kMinStep) {
+        field_4A0 = {field_4A0.x + impulse.x / s.mass, field_4A0.y + impulse.y / s.mass,
+                     field_4A0.z + impulse.z / s.mass, 0.0f};
+        impulse = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+    BodySetLinearVelocity(body, {field_4A0.x, field_4A0.y, field_4A0.z, 0.0f});
+
+    // Rotation still to do: chassis * inverse(current).
+    ape::Quat wanted;
+    ape::Quat current;
+    ape::QuatFromMatrix34(wanted, chassis);
+    ape::QuatFromMatrix34(current, transform);
+    const float normSq = current.x * current.x + current.y * current.y + current.z * current.z + current.w * current.w;
+    const ape::Quat inverse = {-current.x / normSq, -current.y / normSq, -current.z / normSq, current.w / normSq};
+    ape::Quat& q = wanted;
+    ape::QuatMulInPlace(q, inverse);
+
+    const float pitch = std::asin(2.0f * (q.x * q.y + q.z * q.w));
+    float yaw;
+    float bank;
+    if (std::fabs(pitch) >= 3.14159265f) {
+        // NOTE: the console guards the gimbal case with pi (not pi/2), so
+        // this branch never runs in practice.
+        const float a = std::atan2(q.x, q.w);
+        yaw = pitch >= 0.0f ? a : -a;
+        bank = 0.0f;
+    } else {
+        yaw = std::atan2(2.0f * (q.y * q.w - q.x * q.z), 1.0f - 2.0f * q.y * q.y - 2.0f * q.z * q.z);
+        bank = std::atan2(2.0f * (q.x * q.w - q.y * q.z), 1.0f - 2.0f * q.x * q.x - 2.0f * q.z * q.z);
+    }
+    const float invDt = 1.0f / dt;
+    BodySetAngularVelocity(body, {bank * invDt, yaw * invDt, pitch * invDt, 0.0f});
+}
 
 // TODO(0x0024C860 SimpleWheeledVehicle::PlaceWheels): wheel bone
 // transforms (bad instruction data).

@@ -20,6 +20,9 @@
 namespace sly {
 
 namespace {
+// @func 0x0032120C StaticInit_TrackPlayer
+// Compiler-generated initialiser of this file: only the file-local zero
+// vector pulled in from a shared header (0x0106B250).
 ape::world::ApeObj* FindPoint(uint32_t name)
 {
     return name ? ape::world::FindObject(name, ape::world::kObjType_PointInstance) : nullptr;

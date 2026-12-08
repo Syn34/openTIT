@@ -1205,7 +1205,7 @@ void AIController::UpdateMovement(float dt)
 
 // Anim sets of the AI: 256 slots, the AI control types and one sync type,
 // with the anim event knowledge callbacks. NOTE: the console also installs
-// an empty callback (field 0x11C, 0x0006528C).
+// an empty callback (field 0x11C, AnimEventKnowledgeUnusedCallback).
 AIAnimClipHolder::AIAnimClipHolder()
     : clips(0x100, kAIControlTypes, kAIControlTypeCount, kAISyncTypes, 1, AnimEventKnowledgeUserData, nullptr,
             AnimEventKnowledgeAcquireSlot, AnimEventKnowledgeReleaseSlot)

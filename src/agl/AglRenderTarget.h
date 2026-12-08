@@ -273,5 +273,10 @@ AglRenderSurface* GetBackBuffer();
 void SetBackBuffer(AglRenderSurface* surface);
 // Binds the surface and viewport of the view being drawn.
 void ApplyRenderingViewport();
+// Starts drawing 'target' (its render copy's BeginRender).
+void StartView(AglRenderTarget* target);
+// Ends drawing 'target' (its render copy's EndRender) and waits for the
+// outline draw jobs of the view.
+void FinishView(AglRenderTarget* target, void (*done)(AglRenderTarget* target));
 
 } // namespace agl

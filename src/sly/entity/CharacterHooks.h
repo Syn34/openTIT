@@ -65,9 +65,11 @@ void CharacterCompSendAnimEvent(EntityComponent* component, uint32_t event);
 bool CharacterCompHasController(EntityComponent* component);
 void CharacterCompSetPoseHook(EntityComponent* component, void (*hook)(void* arg), void* arg);
 
-// Surface axes of the physics component by its movement mode (+0x1A0 bits
-// 28-30: ground, water, wall climbing through component 0x2C) (0x0026A42C /
-// 0x0026D8F4).
+// Collision capsule size (`UpVector`) and offset (`SideVector`) of the
+// physics component for its movement mode (+0x1A0 bits 28-30: crawling,
+// playing dead, wall climbing through component 0x2C)
+// (components::PhysicsComponent::CollisionSize 0x0026A42C / CollisionOffset
+// 0x0026D8F4). NOTE: the hook names predate that reading.
 ape::Vec3 PhysicsCompUpVector(EntityComponent* component);
 // The movement mode itself (+0x1A0 bits 28-30).
 int PhysicsCompMovementMode(const EntityComponent* component);

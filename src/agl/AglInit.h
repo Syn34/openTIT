@@ -24,8 +24,14 @@ void InitMeshSystem();
 bool InitDrawList();
 void InitParticleSystem();
 void InitRenderScratch();
+// Configured size of one half of the render thread's frame scratch.
+uint32_t FrameScratchCapacity();
 void InitStencilShadows();
 bool InitOutlines();
+// Sizes the render surface pool from the engine configuration (once).
+void EnsureRenderSurfacePool();
+// Releases the renderer's global resources (engine shutdown).
+bool AglShutdown();
 
 // Pool sizes the start-up read from the engine configuration. The PC
 // resource classes allocate from the heap, so these are informational.
@@ -63,6 +69,10 @@ const AglTextureImage* CopyFrameToDisplayImage();
 // The colour surface frame copies read from (the frame being drawn).
 struct AglSurface;
 const AglSurface* GetFrameColorSurface();
+// The surface holding the finished frame (frame captures read it).
+const AglSurface* GetCaptureSourceSurface();
+// Copies 'source' into 'target', stretching it when the sizes differ.
+void CopySurface(const AglSurface* source, AglSurface* target);
 // Copies a rectangle of 'source' into the same place of 'image'.
 void CopySurfaceRect(const AglTextureImage* image, const AglSurface* source, int32_t x, int32_t y, uint32_t width,
                      uint32_t height);

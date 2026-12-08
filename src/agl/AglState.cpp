@@ -7,6 +7,7 @@
 #include "agl/AglResources.h"
 #include "agl/AglShader.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglVideo.h"
 
 #include "ape/math/ApeMath.h"
 
@@ -448,14 +449,36 @@ void ApplyParticleStencilMask(bool masked)
     cmd.SetStencilFunc(front.func, front.ref, front.mask);
 }
 
-// TODO(0x0053B668 AglRenderSurface::Bind)
-// The console version also chooses the buffers of the current eye for the
-// back buffer in stereo mode and enables multisampling for it.
+// @func 0x0053B668 AglRenderSurface::Bind
+// The back buffer binds the surfaces of the display buffer (and eye) being
+// drawn, or its multisampled pair in AA modes 2 and 4 while the frame is
+// not being resolved; other surfaces bind their colour buffer and depth
+// with multisampling off.
 void BindRenderSurface(const AglRenderSurface* surface, bool clear)
 {
     if (!surface)
         return;
-    SetRenderTargets(surface->depth, surface->color, 0);
+    if (surface == GetBackBuffer()) {
+        const uint32_t aaMode = SurfaceAAMode(*surface);
+        if (aaMode == 2 || aaMode == 4) {
+            if (surface->field_88 == 0 && surface->field_89 != 0 && surface->field_8A == 0) {
+                const AglBackBufferViews& views = GetBackBufferViews();
+                const bool stereo = GetDisplaySettings().stereoOutput;
+                SetRenderTargets(stereo ? views.stereoMsaaDepth : views.msaaDepth,
+                                 stereo ? views.stereoMsaaColor : views.msaaColor, 0);
+                Cmd().SetAntiAliasingControl(true, false, false, 0xFFFF);
+            } else {
+                BindBackBufferTargets();
+            }
+        } else if (aaMode == 1) {
+            BindBackBufferTargets();
+        }
+        // NOTE: AA modes 0 and 3 leave the targets as they are, as on the console.
+    } else {
+        Cmd().SetAntiAliasingControl(false, false, false, 0xFFFF);
+        const AglSurface* color = SurfaceDisplayIndex(*surface) != 0 ? surface->color2 : surface->color;
+        SetRenderTargets(surface->depth, color, 0);
+    }
     gpu::CommandList& cmd = Cmd();
     cmd.SetColorMask(surface->colorMask);
     cmd.SetDepthTestEnable(g_state.depthEnabled);

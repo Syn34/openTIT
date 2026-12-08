@@ -64,12 +64,15 @@ struct SimpleWheeledVehicleSettings {
     uint32_t disguiseDef = 0;           // 0x404 "DisguiseDef" (hash match): definition the costume button swaps to
     uint32_t field_408 = 0;             // 0x408 attribute 0xD5494862
     bool autoCollect = true;            // 0x40C "AutoCollect"
+
+    // Reads every attribute, keeping the current value as the default;
+    // the mass is clamped at zero (the inlined part of 0x00244CF8).
+    void Parse(ape::xml::XmlElement* e);
 };
 
 // Description of the simple wheeled vehicle definitions (0x410 bytes on the
 // console; the defaults are set by the factory 0x00245A30, which also adds
-// the registry bit 0x2000). NOTE: its parser (0x00244CF8) and the factory
-// are not ported yet.
+// the registry bit 0x2000).
 struct SimpleWheeledVehicleDefDesc : VehicleDefDesc {
     static constexpr uint32_t kTypeBit = 0x2000;
     SimpleWheeledVehicleDefDesc(const entity::EntityDefDesc& loader, const char* geomName, const char* templateName,
@@ -79,9 +82,20 @@ struct SimpleWheeledVehicleDefDesc : VehicleDefDesc {
         registryFlags |= kTypeBit;
     }
 
+    // Reads the vehicle attributes, then the settings; what the element
+    // leaves out comes from a simple wheeled `parent`, else from the
+    // defaults (a parent of another kind only earns a warning) (0x00244CF8).
+    void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const entity::EntityDefDesc& loader,
+               const entity::EntityDef* parent);
+
     char bodyName[0x20] = {};               // 0x2A9 "colDefName"
     SimpleWheeledVehicleSettings settings;  // 0x2D0
 };
+
+// Factory of the "SimpleWheeledVehicle" definition element (0x00245A30).
+entity::EntityDef* CreateSimpleWheeledVehicleDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                                 const entity::EntityDefDesc& loader,
+                                                 const entity::EntityDef* parent);
 
 // Definition (vtable 0x00B1BC00).
 class SimpleWheeledVehicleDef : public VehicleDef {
@@ -134,6 +148,10 @@ public:
     ~SimpleWheeledVehicle() override;
 
     bool Update(float dt) override;                       // slot 4
+    // Slot 5: after the base, the transform follows the body, the body's
+    // acceleration is limited, the ground is probed and the transform and
+    // the wall contacts of the frame are kept for the next update.
+    bool PostUpdate(float dt) override;
     bool Release(bool kill) override;                     // slot 10
     void ResetState() override;                           // slot 11
     void UpdateTransform(float dt = 0.0f) override;       // slot 12
@@ -188,20 +206,23 @@ public:
     float field_1B0 = 0.0f;                     // 0x1B0
     float field_1B4[4] = {};                    // 0x1B4
     float field_1C4[4] = {};                    // 0x1C4
-    ape::Vec3 field_1E0{};                      // 0x1E0 NOTE: reset to the world up axis
-    float field_1F0 = 0.0f;                     // 0x1F0
-    bool grounded[2] = {};                      // 0x1F4 NOTE: front/rear axle on the ground
-    float field_1F8[2] = {};                    // 0x1F8
+    ape::Vec3 groundNormal{};                   // 0x1E0 normal of the supporting surface (world up after a reset)
+    float groundDistance = 0.0f;                // 0x1F0 how far the body floats above that surface
+    // 0x1F4: the body stands on the ground ([0], supported) or slides on a
+    // slope too steep to stand on ([1]); neither while airborne.
+    bool grounded[2] = {};
+    float airTime = 0.0f;                       // 0x1F8 seconds without support
+    float stepSide = 0.0f;                      // 0x1FC -1: the last raised contact was ahead, +1: behind
     float field_200 = 90.0f;                    // 0x200
     Wheel wheels[4];                            // 0x210
     ape::Matrix34 chassis = kVehicleIdentity;   // 0x450 transform at the last reset
-    ape::Vec3 velocity{};                       // 0x490 velocity without a body in the world
-    ape::Vec3 field_4A0{};                      // 0x4A0
+    ape::Vec3 velocity{};                       // 0x490 velocity without a body in the world; the last frame's with one
+    ape::Vec3 field_4A0{};                      // 0x4A0 the body's velocity (after the acceleration limit); gravity and impulses are added to it
     ape::Vec3 impulse{};                        // 0x4B0 impulses received this frame
     bool turbo = false;                         // 0x4C0
     DriveMode driveMode = kDrive_Idle;          // 0x4C1
     ape::Vec3 wallNormal{};                     // 0x4D0 sum of the steep contact normals
-    ape::Vec3 field_4E0{};                      // 0x4E0
+    ape::Vec3 lastWallNormal{};                 // 0x4E0 wallNormal of the last frame, normalised (zero: none)
     entity::Entity* target = nullptr;           // 0x4F0 what the gun aims at
     hud::HudObject* hudElement = nullptr;      // 0x4F4
     float field_4F8 = 0.0f;                     // 0x4F8
@@ -228,6 +249,7 @@ private:
     void MarkWheelMaterials();                  // 0x00245F70
     void CreateBody();                          // TODO(0x00247068)
     void SyncFromBody();                        // 0x0024B064
+    void ProbeGround(float dt);                 // 0x0024BD80
     void UpdateGun(float dt);                   // 0x0024A2E0
     void UpdateTurboScript();                   // 0x00248958
     void UpdateScriptState();                   // 0x00248BB0
@@ -240,7 +262,7 @@ private:
     void UpdateDriving(float dt);               // TODO(0x0024A4D0)
     void UpdateWheels(float dt);                // TODO(0x00249C18)
     void ProbeAhead(float dt);                  // TODO(0x00248E00)
-    void UpdateSounds(float dt);                // TODO(0x00248470)
+    void IntegrateBody(float dt);               // 0x00248470
     void PlaceWheels();                         // TODO(0x0024C860)
 };
 

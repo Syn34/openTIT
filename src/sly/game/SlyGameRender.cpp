@@ -14,6 +14,16 @@
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglStencilShadow.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglOutline.h"
+#include "agl/AglParticleEmitter.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglState.h"
+#include "ape/level/ApeGuiMovie.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeLightLink.h"
+#include "ape/world/ApeObj.h"
+#include "sly/game/hud/HudManager.h"
 #include "ape/level/ApeGui.h"
 #include "ape/level/ApeLevelScene.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -428,6 +438,278 @@ void SubmitFrame(SlyGame& game)
         game.RunCallbacks(5, 0.0f, false);
     }
     QueueEndOfFrameCallback(FlipFrameRecords, &g_frameRecords);
+}
+
+// ---------------------------------------------------------------------------
+// Render thread: the views of the frame replay what the game thread
+// recorded into the passes last frame.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Last frame's work of `pass`, if it was recorded: its part of the frame's
+// draw list and its call buffer block.
+void ReplayPass(const RenderPass& pass)
+{
+    if (!pass.wasActive)
+        return;
+    if (pass.view->previousStart != 0)
+        agl::GetDrawList().AppendList(pass.view->previousList, uint32_t(pass.view->previousStart), kPassTag);
+    if (pass.blocks->previous)
+        GetGameFrameBuffers()->previous->ExecuteBlock(*pass.blocks->previous);
+}
+
+// A view that only shows `pass`. NOTE: the console hands StartView and
+// FinishView the render copy (whose render copy is itself); the port's
+// StartView takes the owner.
+void DrawPassView(agl::AglRenderTarget* target, const RenderPass& pass)
+{
+    agl::StartView(target);
+    ReplayPass(pass);
+    agl::FinishView(target, nullptr);
+}
+
+// The record the game thread finished last frame.
+const FrameRecord& PreviousFrameRecord()
+{
+    return g_frameRecords.entries[g_frameRecords.index ^ 1];
+}
+
+// Set once a frame was drawn (0x010BD6C0). NOTE: nothing reads it here.
+bool g_frameDrawn = false;
+
+// drawScene of the HUD 3D view while its second layer is drawn.
+void SetHudDrawScene(agl::AglRenderTarget* target, void (*drawScene)())
+{
+    target->renderCopy->drawScene = drawScene;
+}
+
+} // namespace
+
+// @func 0x0045717C SlyGame::DrawSceneView
+void DrawSceneView(SlyGame& game, agl::AglRenderTarget* target)
+{
+    void* held = PreviousFrameRecord().heldFrame;
+    agl::StartView(target);
+    if (held) {
+        static_cast<ape::GuiMovie*>(held)->Draw();
+    } else {
+        ReplayPass(g_passScene);
+        if (game.levelWorld)
+            game.levelWorld->RenderScene();
+        ReplayPass(g_passWorld);
+    }
+    agl::FinishView(target, nullptr);
+}
+
+// @func 0x004586E8 MarkFirstFrameDrawn
+void MarkFirstFrameDrawn()
+{
+    if (!g_frameDrawn)
+        g_frameDrawn = true;
+}
+
+// Only while a binocucom exists, its views drew last frame and one of the
+// two gadget passes was recorded.
+// @func 0x00458710 SlyGame::DrawGadgetViews
+void DrawGadgetViews(SlyGame& game)
+{
+    const bool gadgetExists = ActiveBinocucom() != nullptr;
+    const bool viewsDrew = (PreviousFrameRecord().flags & 0x80) != 0;
+    const bool recorded = g_passGadget[0].wasActive || g_passGadget[1].wasActive;
+    if (!(gadgetExists && viewsDrew && recorded))
+        return;
+    ape::world::UpdateLightLinks();
+    for (int i = 0; i < 2; ++i) {
+        if (game.gadgetViews[i] && ActiveBinocucom())
+            DrawPassView(game.gadgetViews[i], g_passGadget[i]);
+    }
+}
+
+// The order of the views: the scene (split screen views, or the main view,
+// or the minigame's views), the AR view (unless the HUD element type 0x200
+// is showing its object), the 3D HUD background drawn into the dynamic
+// object view of the HUD 3D target, the post-HUD 3D and 2D views, the GUI
+// on the display, then the two 3D HUD layers (the second one with the plain
+// HUD scene draw). On the start screens only the logo (or the cleared split
+// views) and the GUI are drawn.
+// @func 0x00457BFC SlyGame::DrawMainViews
+void DrawMainViews(SlyGame& game)
+{
+    agl::AglRenderTarget* display = ape::GetGuiRenderTarget();
+    const bool startScreens = (g_gameStartScreensEnabled.Get() || g_gameLanguageSelectEnabled.Get()) &&
+                              game.previousMainState == 0 && game.GetState(0) == 0 && game.GetState(1) < 6;
+    if (startScreens) {
+        if (game.splitScreenCount == 0) {
+            agl::StartView(game.mainView);
+            // NOTE: the tint's colour is the engine colour 0x01164CA0,
+            // assumed white (see sly/levels/NOTES.md).
+            const uint8_t color[4] = {0xFF, 0xFF, 0xFF, game.logoAlpha};
+            game.DrawScreenQuad(game.mainView, game.logoMaterial, color);
+            agl::FinishView(game.mainView, nullptr);
+        } else {
+            for (uint32_t i = 0; i < game.splitScreenCount; ++i) {
+                agl::StartView(game.splitViews[i]);
+                agl::FinishView(game.splitViews[i], nullptr);
+            }
+        }
+        DrawPassView(display, g_passGui);
+        return;
+    }
+
+    // The scene.
+    const bool held = game.HoldsFrame();
+    if (!held)
+        RenderInstancePassViews();
+    if (!held && game.splitScreenCount != 0) {
+        game.SetSplitScreen(game.splitScreenCount);
+        for (uint32_t i = 0; i < game.splitScreenCount; ++i)
+            DrawSceneView(game, game.splitViews[i]);
+    } else if (game.minigame && (game.minigame->flags1C & 0x100)) {
+        MinigameRenderViews(game.minigame, game.mainView);
+    } else {
+        DrawSceneView(game, game.mainView);
+        levels::ARSetCameraSource(game.mainView);
+    }
+
+    if (game.arServer) {
+        hud::HudObject* element = hud::FindActiveType200();
+        const bool elementShown = element && element->object && element->object->IsVisible();
+        if (!elementShown)
+            DrawPassView(levels::ARRenderTarget(), g_passAr);
+    }
+
+    // The 3D HUD behind the scene goes into the HUD view's dynamic objects.
+    if (game.levelWorld && game.levelWorld->scene) {
+        agl::AglRenderTarget* hud = game.hud3dView;
+        ape::world::BeginDynamicObjectView(hud);
+        ape::world::DrawVisibleDynamicObjects();
+        ReplayPass(g_passHudBackground);
+        ape::world::EndDynamicObjectView(hud);
+    }
+    if (g_passPostHud3d.wasActive)
+        DrawPassView(game.postHud3dView, g_passPostHud3d);
+    // NOTE: the console copies the frame into its stereo / HUD output
+    // surface here (0x0053BC14); the PC has no such surface.
+    if (g_passPostHud2d.wasActive)
+        DrawPassView(game.postHud2dView, g_passPostHud2d);
+    DrawPassView(display, g_passGui);
+
+    agl::AglRenderTarget* hud = game.hud3dView;
+    if (g_passHud3dB.wasActive) {
+        SetHudDrawScene(hud, &DrawHudLayerScene);
+        DrawPassView(hud, g_passHud3dB);
+        SetHudDrawScene(hud, &HudViewDrawScene);
+    }
+    if (g_passHud3dA.wasActive)
+        DrawPassView(hud, g_passHud3dA);
+}
+
+// ---------------------------------------------------------------------------
+// drawScene functions. The buckets are drawn by index (AglInit.cpp's
+// creation order).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+enum SceneBucket : int {
+    kBucket_Opaque = 0,
+    kBucket_Panorama = 1,
+    kBucket_PreShadow = 2,
+    kBucket_Translucent0 = 3,
+    kBucket_Translucent1 = 4,
+    kBucket_Translucent2 = 5,
+    kBucket_ZTranslucent = 6,
+    kBucket_Effects1 = 9,
+    kBucket_PostShadow1 = 10,
+    kBucket_PostShadow2 = 11,
+    kBucket_UI = 12,
+    kBucket_PostPrim = 13,
+};
+
+void DrawBucket(int index)
+{
+    if (agl::AglDrawBucket* bucket = agl::GetSceneBucket(index))
+        bucket->Draw();
+}
+
+constexpr uint32_t kClearColorDepth = 1;
+constexpr uint32_t kRunAllPostEffects = 0xFFFFFFFFu;
+
+void ClearView()
+{
+    agl::ClearTargets(1.0f, kClearColorDepth, 0xFFFFFFFFu, 0, 0xFF);
+}
+
+// The opaque part of a scene: opaque, panorama, pre-shadow and the two
+// post-shadow buckets.
+void DrawOpaqueBuckets()
+{
+    DrawBucket(kBucket_Opaque);
+    DrawBucket(kBucket_Panorama);
+    DrawBucket(kBucket_PreShadow);
+    DrawBucket(kBucket_PostShadow1);
+    DrawBucket(kBucket_PostShadow2);
+}
+
+} // namespace
+
+// @func 0x0048C948 DrawFullScene
+void DrawFullScene()
+{
+    ClearView();
+    DrawOpaqueBuckets();
+    if (LevelOutlinesLate()) {
+        DrawBucket(kBucket_Translucent0);
+        DrawBucket(kBucket_Translucent1);
+        DrawBucket(kBucket_ZTranslucent);
+        agl::GetOutlineSystem().Draw();
+        DrawBucket(kBucket_Translucent2);
+    } else {
+        DrawBucket(kBucket_Translucent0);
+        agl::GetOutlineSystem().Draw();
+        DrawBucket(kBucket_Translucent1);
+        DrawBucket(kBucket_Translucent2);
+        DrawBucket(kBucket_ZTranslucent);
+    }
+    agl::CallRenderHook();
+    DrawBucket(kBucket_Effects1);
+    DrawBucket(kBucket_UI);
+    agl::DrawSpriteEmitters(3);
+    agl::ReplayMainDrawList();
+    DrawBucket(kBucket_PostPrim);
+    if (agl::AglRenderTarget* view = agl::GetRenderingView())
+        view->RunPostProcess(kRunAllPostEffects);
+}
+
+// @func 0x0048C8A0 DrawHudLayerScene
+void DrawHudLayerScene()
+{
+    ClearView();
+    agl::ReplayMainDrawList();
+    DrawBucket(kBucket_UI);
+}
+
+// Like the full scene without the clear, the render hook and the sprite
+// emitters; the depth bias is switched off before the translucent buckets
+// and again before the effects (inlined zero depth bias), and the UI comes
+// after the post-processing.
+// @func 0x0049B008 DrawGadgetScene
+void DrawGadgetScene()
+{
+    DrawOpaqueBuckets();
+    agl::GetOutlineSystem().Draw();
+    agl::Cmd().SetPolygonOffset(false, 0.0f, 0.0f);
+    DrawBucket(kBucket_Translucent0);
+    DrawBucket(kBucket_Translucent1);
+    DrawBucket(kBucket_Translucent2);
+    agl::Cmd().SetPolygonOffset(false, 0.0f, 0.0f);
+    DrawBucket(kBucket_Effects1);
+    agl::ReplayMainDrawList();
+    DrawBucket(kBucket_PostPrim);
+    if (agl::AglRenderTarget* view = agl::GetRenderingView())
+        view->RunPostProcess(kRunAllPostEffects);
+    DrawBucket(kBucket_UI);
 }
 
 } // namespace sly

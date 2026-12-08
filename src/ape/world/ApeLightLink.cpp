@@ -233,6 +233,8 @@ void FillGlobalLightData(ApeRenderObj& obj)
     }
 }
 
+} // namespace
+
 // Fills the local entries of the light data from the light records.
 // @func 0x00582A84 FillLocalLightData
 void FillLocalLightData(ApeRenderObj& obj)
@@ -258,6 +260,8 @@ void FillLocalLightData(ApeRenderObj& obj)
         link.attenuation[i][3] = record.attenuation.w;
     }
 }
+
+namespace {
 
 // Full re-evaluation: new selection and fresh light data.
 void RelinkObject(ApeRenderObj& obj)

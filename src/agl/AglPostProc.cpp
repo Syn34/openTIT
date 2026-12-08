@@ -415,12 +415,23 @@ void ShutdownPostProcBuffers()
     g_postProcBuffersCreated = false;
 }
 
+namespace {
+
+// @func 0x0053EC4C LoadBlurShaders
+// Empty in the shipped build. NOTE: named after its place in the loader
+// sequence, between depth of field and desaturation, where the blur effects
+// sit in the effect list.
+void LoadBlurShaders() {}
+
+} // namespace
+
 // @func 0x0051FF1C InitPostProcShaders
 void InitPostProcShaders()
 {
     LoadThermalVisionShaders();
     LoadBloomShaders();
     LoadDofShaders();
+    LoadBlurShaders();
     LoadMonochromeShaders();
     LoadWarpShaders();
     InitGodRaysShaders();

@@ -417,13 +417,7 @@ RenderProjector* RenderProjectorGet(int32_t handle)
         return nullptr;
     return &g_renderProjectors[handle];
 }
-// TODO(0x00F64A54 light volume call buffer, created by 0x0028BDB0): the PC
-// renderer is synchronous, so the call runs at once.
-void QueueLightVolumeCall(void (*fn)(void* data), const void* data, size_t size)
-{
-    (void)size;
-    if (fn)
-        fn(const_cast<void*>(data));
-}
+// QueueLightVolumeCall lives with the light volume renderer
+// (ProjectorLightVolumes.cpp).
 } // namespace components
 } // namespace sly

@@ -139,7 +139,7 @@ public:
     void Slot2(float dt) override;
     void KillIfAttachedTo(ape::world::ApeObj* object) override;
     void SetValueIfAttachedTo(ape::world::ApeObj* object, float newValue) override;
-    // Advances the shake by `dt` and poses the bone (0x002F4A38, TODO).
+    // Advances the shake by `dt` and poses the bone (0x002F4A38, partly ported).
     void Tick(float dt);
 
     ape::world::ApeObj* attachedTo = nullptr;          // +0x0C
@@ -186,8 +186,7 @@ public:
 
     explicit FxTrailEffect(const FxEffectDesc& desc);
     ~FxTrailEffect() override;
-    // Slot 2: samples the bones at the trail frame rate and ages the trail
-    // (0x002F27D0, partly ported).
+    // Slot 2: samples the bones at the trail frame rate and ages the trail.
     void Slot2(float dt) override;
     // Slot 3: draws the ribbon (and the debug outline).
     void Update() override;
@@ -203,8 +202,7 @@ public:
     ape::Vec4 rotations[2] = {};                  // +0x50 last bone rotations (quaternions)
     ape::Vec3 pivotPositions[2] = {};             // +0x70 last pivot positions
     ape::Vec3 hints[2] = {};                      // +0x90
-    float field_B0 = 0.0f;                        // +0xB0
-    float field_B4 = 0.0f;                        // +0xB4
+    float edgeSpeed[2] = {};                      // +0xB0 distance each edge travels per sample
     float frameInterval = 1.0f;                   // +0xB8 seconds per sample
     float lifetime = 0.0f;                        // +0xBC seconds left (FLT_MAX: endless)
     float stepTime = 0.0f;                        // +0xC0 time not yet sampled
@@ -255,7 +253,8 @@ public:
     // Slot 2: while the entity's combat component has bit 31 of its word
     // +0x28 set the reveal is cleared for three more frames, otherwise at once.
     void Slot2(float dt) override;
-    // Slot 3 (0x002ECE10): draws the revealed triangles. TODO (render code).
+    // Slot 3 (0x002ECE10): draws the revealed triangles (the innermost
+    // `reveal` share) at the bone or entity frame times the offset.
     void Update() override;
 
     ape::world::ApeDef* geomDef = nullptr;      // +0x0C
@@ -272,7 +271,7 @@ public:
 
 private:
     // 0x002EC2F8: copies the vertices of the definition's first mesh and
-    // turns its strip into a triangle list. TODO (mesh layout not modelled).
+    // turns its strip into a triangle list sorted from the centre outwards.
     void CopyMesh(ape::world::ApeDef* def);
 };
 
@@ -336,7 +335,7 @@ private:
 void ApplyMotionTrailState();
 
 // Draws `object` into the motion trail mask this frame: 0x005A1548 pushed
-// on the game world's draw call buffer (+0x1285E8). TODO stub.
+// on the game world's draw call buffer (+0x1285E8).
 void QueueMotionTrailDraw(ape::world::ApeObj* object);
 
 } // namespace game

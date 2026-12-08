@@ -1,5 +1,7 @@
 // openTIT - Stubs for CharacterHooks.h.
 #include "sly/components/AnimComponent.h"
+#include "sly/components/Components.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/entity/Awards.h"
 #include "sly/entity/EntityHits.h"
@@ -37,8 +39,22 @@ void CharacterCompResetPose(EntityComponent* component)
     static_cast<components::AnimComponent*>(component)->StopLayer(0);
 }
 void CharacterCompSetAnimController(EntityComponent* component, void* controller) { (void)component; (void)controller; }
-uint32_t PhysicsCompCollisionGroup(EntityComponent* component) { (void)component; return 0; }
-void* PhysicsCompRigidBody(EntityComponent* component) { (void)component; return nullptr; }
+namespace {
+components::PhysicsComponent* PhysicsOf(EntityComponent* component)
+{
+    return static_cast<components::PhysicsComponent*>(component);
+}
+const components::PhysicsComponent* PhysicsOf(const EntityComponent* component)
+{
+    return static_cast<const components::PhysicsComponent*>(component);
+}
+} // namespace
+uint32_t PhysicsCompCollisionGroup(EntityComponent* component) { return PhysicsOf(component)->filterInfo >> 16; }
+void* PhysicsCompRigidBody(EntityComponent* component)
+{
+    physics::Body* body = PhysicsOf(component)->body;
+    return body ? static_cast<physics::WorldObject*>(body) : nullptr;
+}
 void RigidBodySetCollisionGroup(void* body, uint32_t group) { RigidBodySetFilterGroup(body, group); }
 ape::Vec3 CharacterCompVelocity(EntityComponent* component) { (void)component; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
 float CharacterCompTurnRate(EntityComponent* component) { (void)component; return 0.0f; }
@@ -55,13 +71,13 @@ void RigidBodySetGravityFactor(void* body, float factor)
 
 void PhysicsCompReset(EntityComponent* component) { (void)component; }
 void PhysicsCompResetAfterSwap(EntityComponent* component) { (void)component; }
-void PhysicsCompSetDisabled(EntityComponent* component, bool disabled) { (void)component; (void)disabled; }
+void PhysicsCompSetDisabled(EntityComponent* component, bool disabled) { PhysicsOf(component)->SetBodyEnabled(!disabled); }
 void CharacterCompSendAnimEvent(EntityComponent* component, uint32_t event) { (void)component; (void)event; }
 void Component10SetHidden(EntityComponent* component, bool hidden) { (void)component; (void)hidden; }
 void Component24Reset(EntityComponent* component) { (void)component; }
 void Component15Reset(EntityComponent* component) { (void)component; }
 void EntityAttachChild(Entity* parent, const EntityChildLink& link) { parent->AttachChild(link); }
-int PhysicsCompMovementMode(const EntityComponent* component) { (void)component; return 0; }
+int PhysicsCompMovementMode(const EntityComponent* component) { return int(PhysicsOf(component)->MovementMode()); }
 bool ListenerIsHeavy(EntityListener* listener) { (void)listener; return false; }
 void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity) { (void)listener; (void)dropVelocity; }
 void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha) { (void)object; (void)buffer; (void)alpha; }
@@ -111,17 +127,13 @@ void RecordMeleeHit(Entity* victim, const EntityHitRecord& hit)
 bool ListenerIgnoresDamage(EntityListener* listener) { (void)listener; return false; }
 void GameWorldPlayerDamaged(uint32_t player) { (void)player; }
 void GameWorldNpcDamaged(Entity* entity) { (void)entity; }
-ape::Vec3 PhysicsCompUpVector(EntityComponent* component) { (void)component; return { 0.0f, 1.0f, 0.0f, 0.0f }; }
-ape::Vec3 PhysicsCompSideVector(EntityComponent* component) { (void)component; return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-// TODO(0x0026A540 PhysicsComponent::BodyPosition): the physics component is
-// not ported; its owner's position stands in (no centre offset).
-ape::Vec3 PhysicsCompBodyPosition(EntityComponent* component)
+ape::Vec3 PhysicsCompUpVector(EntityComponent* component) { return PhysicsOf(component)->CollisionSize(); }
+ape::Vec3 PhysicsCompSideVector(EntityComponent* component) { return PhysicsOf(component)->CollisionOffset(); }
+ape::Vec3 PhysicsCompBodyPosition(EntityComponent* component) { return PhysicsOf(component)->BodyCenter(); }
+void* AnimMapFindClip(EntityComponent* animMap, uint32_t name)
 {
-    if (component && component->owner)
-        return component->owner->transform.translation;
-    return { 0.0f, 0.0f, 0.0f, 0.0f };
+    return static_cast<components::AnimMapComponent*>(animMap)->FindClip(name);
 }
-void* AnimMapFindClip(EntityComponent* animMap, uint32_t name) { (void)animMap; (void)name; return nullptr; }
 void EntityRootMotionDelta(Entity* entity, ape::Matrix34& out, bool consume)
 {
     (void)entity; (void)consume;

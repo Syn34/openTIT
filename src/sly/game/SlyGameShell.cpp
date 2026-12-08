@@ -2,6 +2,7 @@
 // display, the cutscene queue, GUI helpers used by the menus, player blocks.
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/SlyGameRender.h"
 
 #include "agl/AglDisplay.h"
 #include <algorithm>
@@ -600,10 +601,6 @@ void CheckPreorderUnlock()
     plat::Log(plat::LogLevel::Info, "Preorder loot unlock key detected & validated: %s\n",
               g_preorderUnlocked ? "YES" : "no");
 }
-
-// TODO(0x0049B008 DrawGadgetScene): the scene draw of the gadget views (the
-// binocucom's two halves and the window silhouettes). Not ported.
-void DrawGadgetScene() {}
 
 // The gadget view images (0x010BD5E8, four records set up once).
 agl::AglTextureImage g_gadgetImages[4];

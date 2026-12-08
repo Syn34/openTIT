@@ -150,6 +150,11 @@ void NullDevice::Run(const CommandList& list, int depth)
                     Report("empty render surface");
             },
             [&](const cmd::ClearSurface&) { ++m_stats.clears; },
+            [&](const cmd::ZcullEnable& c) {
+                ++m_stats.stateChanges;
+                if ((c.depth || c.stencil) && !m_state.surfaceDesc.depth.data && m_state.surface)
+                    Report("z-cull enabled without a depth target");
+            },
             [&](const cmd::DrawArrays& c) { ValidateDraw(c.primitive, c.count); },
             [&](const cmd::DrawIndexed& c) {
                 if (c.indices.IsNull())
@@ -199,6 +204,10 @@ void NullDevice::Run(const CommandList& list, int depth)
             [&](const cmd::CopyImage& c) {
                 if (c.dst.IsNull() || c.src.IsNull())
                     Report("image copy with null memory");
+            },
+            [&](const cmd::ScaleImage& c) {
+                if (c.dst.IsNull() || c.src.IsNull())
+                    Report("scaled image copy with null memory");
             },
             [&](const auto&) { ++m_stats.stateChanges; },
         }, command);

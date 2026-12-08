@@ -132,6 +132,7 @@ WorldObject* EntityVarValue(ape::ApeAnimScriptVar* var)
 }
 void GoalSetComplete(uint32_t goal, bool complete, bool notify) { (void)goal; (void)complete; (void)notify; }
 void GlobalToggleOn() {}
+void BroadcastBlast(entity::EntityHitRecord& hit) { (void)hit; }
 
 const audio::MixState* FindMixState(uint32_t nameHash) { return audio::FindMixState(nameHash); }
 audio::SoundName* FindSoundName(uint32_t soundHash, uint32_t bankHash) { return audio::CreateSoundName(soundHash, bankHash); }

@@ -8,6 +8,11 @@
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
 #include "sly/levels/ai/AIPriorityTargets.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/levels/script/ScriptVars.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/SoundEntity.h"
+#include "sly/game/AudioVoices.h"
 
 namespace sly {
 namespace levels {
@@ -129,6 +134,7 @@ public:
     PlaySoundCommand();
     explicit PlaySoundCommand(XmlElement* element);
     ~PlaySoundCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     void Link() override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
@@ -156,7 +162,7 @@ private:
     uint32_t m_part = 0;                      // +0x50 "part"
     uint32_t m_exclusivityGroup = 0;          // +0x54 "ExclusivityGroup"
     int32_t m_exclusivityPriority = 0;        // +0x58 "ExclusivityGroupPriority"
-    bool m_playing = false;                   // +0x5C bit 31 (runtime)
+    bool m_nameVarRead = false;               // +0x5C bit 31 (runtime): SoundNameVar was looked up
     bool m_flag5D = false;                    // +0x5D attribute 0xC6C71707
 };
 
@@ -216,8 +222,97 @@ ApeAnimScriptCommand* PlaySoundCommand::Create(XmlElement* element) const
     return new PlaySoundCommand(element);
 }
 
-// TODO(0x00083DC4 PlaySoundCommand::Execute) "PlaySound fails to find sound %s (in bank %s)
-// for script %s state %s": 3D/attached sound start through the audio system.
+// @func 0x00083DC4 PlaySoundCommand::Execute
+// Plays the sound on the entity found by RefObject (by entity name with the
+// 0x6334AE6F flag), at the RefObject object's offset position, or flat at
+// the command's volume. The flags 0xD547CE43 / 0xFFB20224 also alert the
+// enemies (a plain noise / a loud bottle noise); the sound is skipped while
+// its category 0x9A0F95CA is playing. A sound variable named by 0x3404783C
+// takes the new voice (its old one is stopped).
+void PlaySoundCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    audio::SoundParams params;
+    params.exclusiveGroup = m_exclusivityGroup;
+    params.exclusivePriority = m_exclusivityPriority;
+    audio::VoiceId voice = 0;
+
+    entity::Entity* target = nullptr;
+    ape::ApeRefCounted* object = nullptr;
+    if (m_flag4E) {
+        target = reinterpret_cast<entity::Entity*>(FindEntity(m_refObject));
+        if (!target)
+            object = instance->ResolveObject(m_refObject, true);
+    } else {
+        object = instance->ResolveObject(m_refObject, false);
+        target = reinterpret_cast<entity::Entity*>(EntityFromObject(object));
+    }
+    if (m_flag4C && target)
+        ai::AlertEnemies(target, ai::kNoise_Normal, false);
+    if (m_flag4D && target)
+        ai::AlertEnemies(target, ai::kNoise_Bottle, true);
+
+    auto releaseBuses = [&params]() {
+        audio::SetRequestBusA(params, nullptr);
+        audio::SetRequestBusB(params, nullptr);
+    };
+    if (m_soundName != 0 && !audio::SoundNameHasDef(m_sound)) {
+        // NOTE: the console's warning also names the bank, script and state.
+        ScriptWarning("PlaySound fails to find sound %s", m_soundName);
+        releaseBuses();
+        return;
+    }
+    if (m_hash48 != 0 && audio::IsCategoryPlayingByHash(m_hash48)) {
+        releaseBuses();
+        return;
+    }
+    // A sound named through a variable is looked up the first time only.
+    if (m_soundNameVar != 0 && !m_nameVarRead) {
+        m_nameVarRead = true;
+        ApeAnimScriptVar* var = instance->FindVar(m_soundNameVar);
+        if (var && var->GetType() == AnimScriptVarType::Int && var->GetInt() != 0) {
+            audio::SoundNameRelease(m_sound);
+            m_sound = audio::CreateSoundName(uint32_t(var->GetInt()), 0);
+        }
+    }
+
+    if (target) {
+        if (target->HasTypeBit(entity::SoundEntity::kTypeBit)) {
+            static_cast<entity::SoundEntity*>(target)->Play();
+        } else {
+            const uint32_t attach = (target->classBits & 1) ? m_attachTypePlayer : m_attachType;
+            if (audio::SoundNameHasDef(m_sound)) {
+                if (m_flag5D) {
+                    params.velocity[0] = target->velocity.x;
+                    params.velocity[1] = target->velocity.y;
+                    params.velocity[2] = target->velocity.z;
+                    params.flags |= audio::kPlay_Doppler;
+                }
+                voice = target->PlaySound(m_sound, &params, attach, m_part, m_useSurfaceData, true, 0);
+            }
+        }
+    } else if (object) {
+        const ape::Matrix34 m = ObjectLocalTransform(object);
+        params.position[0] = m.xAxis.x * m_offsetPos.x + m.yAxis.x * m_offsetPos.y + m.zAxis.x * m_offsetPos.z + m.translation.x;
+        params.position[1] = m.xAxis.y * m_offsetPos.x + m.yAxis.y * m_offsetPos.y + m.zAxis.y * m_offsetPos.z + m.translation.y;
+        params.position[2] = m.xAxis.z * m_offsetPos.x + m.yAxis.z * m_offsetPos.y + m.zAxis.z * m_offsetPos.z + m.translation.z;
+        params.flags |= audio::kPlay_Positional;
+        voice = audio::PlaySoundWithParams(m_sound, &params);
+    } else {
+        params.volume = m_volume;
+        params.flags |= audio::kPlay_Volume;
+        voice = audio::PlaySoundWithParams(m_sound, &params);
+    }
+
+    if (m_hash44 != 0) {
+        ApeAnimScriptVar* var = instance->FindVar(m_hash44);
+        if (var && int(var->GetType()) == kVarType_Sound) {
+            auto* soundVar = static_cast<ScriptSoundVar*>(var);
+            audio::StopVoice(soundVar->GetVoice(), true);
+            soundVar->SetVoice(voice);
+        }
+    }
+    releaseBuses();
+}
 
 // ---------------------------------------------------------------------------
 // Hash 0xF7E87759 (name unknown): hands a list of text messages to a

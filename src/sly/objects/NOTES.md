@@ -131,7 +131,7 @@
   Entity slot 70 now takes a name hash and returns a body (`Slot70(uint32_t)`).
 * Not ported (TODO stubs): the hover flight model 0x002418B0/0x00241500/0x002430C8, the
   SimpleWheeled body build 0x00247068, driving 0x0024A4D0, wheels 0x00249C18/0x0024C860,
-  probe 0x00248E00, sounds 0x00248470, definition swap 0x0024B1E8, its state handler slot 9
+  probe 0x00248E00, definition swap 0x0024B1E8, its state handler slot 9
   (0x0024E6EC/0x0024DF08), SetTransform/SetVelocity/PostUpdate/OnHitReaction (bad instruction
   data), the definition parsers (0x0023E590, 0x00244CF8; HoverVehicleSettings::Parse holds the
   hover attribute part) and the whole WheeledVehicle kind (0x00229CC4-0x0023E0F0).
@@ -186,3 +186,33 @@
   AlignBody 0x002430C8 (tilt with the acceleration when the flight model is off).
   `SimpleWheeledVehicle.*`: definition ctor 0x00244980; its parser 0x00244CF8 and factory
   0x00245A30 are still TODO.
+
+## Vehicles (worker A, round 5)
+* `WheeledVehicleDef`: bounds (slot 3, the chassis template's shape box), the physics templates
+  0x0022FAA0 (chassis body with the chassis mass/friction/centre of mass in a fresh collision
+  group, layer 12; one template body per wheel "rbDefName", layer 14) and Spawn 0x00234324.
+* `VehicleKit.h` (new): the raycast vehicle kit as plain data (vehicle data, analog driver input,
+  steering, engine, transmission, brakes, suspension, aerodynamics, velocity damper, wheel collide,
+  tyre marks, driver status) = `RaycastVehicle`. `WheeledVehicle::CreateVehicleComponents`
+  0x002331C0 / `SetUpVehicleComponents` 0x00232F00 and the helpers 0x00232B60 (data),
+  0x002329DC (steering), 0x002327A8 (transmission; Havok's primary ratio formula, top speed in mph
+  = engine field_34[0]), 0x00232650 (brakes), 0x00232360 (suspension). Per-wheel arrays are indexed
+  axle * axleCount + wheel like on the console. The VehiclePhysics vehicle queries now read it.
+* WheeledVehicle: CreateControllers 0x0023099C, CreateEffectInstances 0x00231208 (emitter clones
+  "%s_clone", rate/speed saved and zeroed), CreateWheels 0x00231470 (Part = one wheel; parts is a
+  deque), StartScripts 0x00231928 (gun/turbo/horn scripts = effects hashes 2/3/4; the old
+  "rider script" +0x300 is the turbo script), CreateTriggerProxy 0x00230CA0 ("vehicle trigger
+  proxy" sphere). Renamed: field_4B4 -> maxSpeedFullSteeringAngle, field_560 -> extraGravity,
+  field_5A4 -> tyremarkPoints, field_5DC/5E0 -> triggerProxyRadius/Offset, wheel field_74 ->
+  viscosityFriction, field_A4 -> steers, field_A8 -> torqueRatio.
+* SimpleWheeled: parser 0x00244CF8 + factory 0x00245A30 (wired, element 0xA273E6E4), PostUpdate
+  0x0024C230 (acceleration limit 5 m/s^2).
+* SimpleWheeled round 6: the body is an hkpCharacterRigidBody (+0x19C and +0x1A0 hold the same
+  object). ProbeGround 0x0024BD80 = getSupportInfo (vtable slot 5) + getGround (slot 6): grounded[0]
+  supported, grounded[1] sliding, airTime (+0x1F8), groundNormal/groundDistance (+0x1E0/+0x1F0),
+  stepSide (+0x1FC). IntegrateBody 0x00248470 (old TODO name "UpdateSounds"): gravity and impulses
+  into field_4A0 -> setLinearVelocity(v, dt) 0x009D2460, the rotation to `chassis` as Euler rates ->
+  setAngularVelocity 0x009D2378. The PC support query (VehiclePhysics BodySupportPoints/BodyGround)
+  is a ray cast down through the shape, not Havok's.
+* CameraBehaviorTrigger::OnExit 0x002194DC (definition +0xB0 behaviour kind added; ApplyBehavior
+  0x00218DD8 still TODO: it copies blocks into camera mode internals).

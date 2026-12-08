@@ -25,10 +25,16 @@ class WorldObject;
 struct TextField;
 namespace audio { struct MixState; struct SoundName; }
 
+namespace entity { struct EntityHitRecord; }
+
 namespace levels {
 
 // ---------------------------------------------------------------------------
 // Entities
+
+// Sends a blast hit (category 2) to every entity within its outer radius
+// (0x000E1C28, not ported: nothing is hit yet).
+void BroadcastBlast(entity::EntityHitRecord& hit);
 
 // Live entity with that name hash (entity list 0x01013B34; an entity counts
 // while bit 18 of its flags +0xAC is set; name hash at +0xA8).

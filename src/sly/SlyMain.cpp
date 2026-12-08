@@ -2,6 +2,7 @@
 #include "sly/SlyApp.h"
 #include "sly/LoadingScreen.h"
 
+#include "agl/AglOutline.h"
 #include "agl/AglRenderThread.h"
 #include "ape/file/ApeFile.h"
 #include "ape/file/AsyncFile.h"
@@ -11,6 +12,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "platform/Platform.h"
+#include "sly/levels/ai/AIController.h"
 
 #include <cstdint>
 #include <cstring>
@@ -54,20 +56,39 @@ void AdvanceFrameRing(SlyGame* game)
     ring->current = ring->buffers[ring->index];
 }
 
-// TODO(0x0051096C) wraps 0x0053C4A0 with a "running" flag at 0x010C5A71.
+// After an overlapped frame (agl::FinishDisplayFrame, 0x0051096C).
 void PostFrameUpdate()
 {
+    agl::FinishDisplayFrame();
 }
 
-// TODO(0x0049AE40 RenderFrame): render-thread entry, draws the game world.
+// Game side of the render frame (SlyGame, not reconstructed yet).
+// TODO(0x00458710) draws the frame's views; TODO(0x004586E8) sets the flag
+// at 0x010BD6C0 once; TODO(0x00457BFC) draws the main view (and its post
+// processing) of the current eye.
+void DrawGameViews(SlyGame* game) { (void)game; }
+void MarkFirstFrameDrawn(SlyGame* game) { (void)game; }
+void DrawGameMainView(SlyGame* game) { (void)game; }
+// TODO(0x0051038C): switches the renderer to the second stereo eye.
+void BeginSecondEye() {}
+
+// @func 0x0049AE40 RenderFrame
+// Render thread entry: one frame of the game world.
 void RenderFrame(void* userdata)
 {
-}
-
-// TODO(0x004FD214) constructor of the object at 0x011DE300; only built when
-// SlyApp::field_0B is set.
-void ConstructOptionalProfiler()
-{
+    agl::BeginRenderFrame();
+    DrawGameViews(g_app.game);
+    MarkFirstFrameDrawn(g_app.game);
+    if (levels::ai::AIManager* ai = levels::ai::GetAIManager())
+        ai->NotifyListener();
+    // NOTE: EngineConfig +0x022 also selects the stereo path here: the
+    // main view is drawn once per eye.
+    if (ape::g_engineConfig.field_022) {
+        DrawGameMainView(g_app.game);
+        BeginSecondEye();
+    }
+    DrawGameMainView(g_app.game);
+    agl::EndRenderFrame();
 }
 
 // Fills g_engineConfig with the values this game ships with. Inline at the
@@ -312,7 +333,7 @@ int SlyMain(int argc, char** argv)
 
     agl::RenderThreadCreate(RenderFrame, nullptr);
     if (g_app.field_0B)
-        ConstructOptionalProfiler();
+        agl::GetOutlineSystem().enabled = false;
 
     ape::PreGameInitHook();
     LoadingScreenStart(true);

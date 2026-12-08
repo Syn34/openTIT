@@ -10,6 +10,8 @@
 
 #include "sly/game/GameMath.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/objects/Vehicle.h"
 
 namespace sly {
 namespace camera {
@@ -28,11 +30,27 @@ ape::Vec4 SpotlightCameraRotation(entity::Entity* spotlight)
     return static_cast<entity::SearchlightActor*>(spotlight)->Field150();
 }
 bool IsCharacterEntity(const entity::Entity* entity) { (void)entity; return false; }
-bool IsVehicleEntity(const entity::Entity* entity) { (void)entity; return false; }
+// The entity's copy of the definition's registry word (+0xC8) carries the
+// vehicle bit.
+bool IsVehicleEntity(const entity::Entity* entity)
+{
+    return (entity->typeBits[2] & objects::VehicleDef::kTypeBit) != 0;
+}
+
+static const objects::VehicleDef* VehicleDefOf(entity::Entity* vehicle)
+{
+    return static_cast<const objects::VehicleDef*>(vehicle->def);
+}
 bool Component03Flag31(entity::Entity* entity) { (void)entity; return false; }
 const CameraSettings* CharacterCameraSettings(entity::Entity* character) { (void)character; return nullptr; }
-const CameraSettings* VehicleCameraSettings(entity::Entity* vehicle) { (void)vehicle; return nullptr; }
-const OrthoCameraDesc* VehicleOrthoCamera(entity::Entity* vehicle) { (void)vehicle; return nullptr; }
+const CameraSettings* VehicleCameraSettings(entity::Entity* vehicle)
+{
+    return &VehicleDefOf(vehicle)->camera.follow;
+}
+const OrthoCameraDesc* VehicleOrthoCamera(entity::Entity* vehicle)
+{
+    return &VehicleDefOf(vehicle)->camera.ortho;
+}
 
 float CameraInstanceFov(ape::world::ApeObj* camera) { (void)camera; return 0.0f; }
 
@@ -51,7 +69,14 @@ bool AnimReachedEnd(void* playing) { (void)playing; return false; }
 
 void ResetObjectPivot(ape::world::ApeObj* object) { (void)object; }
 
-const VehicleCameraDesc* VehicleCameraData(entity::Entity* vehicle) { (void)vehicle; return nullptr; }
+// The chase camera block of the definition. Its layout matches the struct
+// the camera reads (objects::VehicleChaseCameraDesc mirrors it field by field).
+static_assert(sizeof(objects::VehicleChaseCameraDesc) == sizeof(VehicleCameraDesc),
+              "vehicle chase camera layouts differ");
+const VehicleCameraDesc* VehicleCameraData(entity::Entity* vehicle)
+{
+    return reinterpret_cast<const VehicleCameraDesc*>(&VehicleDefOf(vehicle)->camera.chase);
+}
 
 void* CreateSpherePhantom(float radius, uint32_t filterInfo) { (void)radius; (void)filterInfo; return nullptr; }
 void DestroyPhantom(void* phantom) { (void)phantom; }

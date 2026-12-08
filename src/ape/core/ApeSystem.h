@@ -26,9 +26,6 @@ struct EngineConfig {
     bool     field_025 = false;       // +0x025
     float    field_038 = 0.0f;        // +0x038
     float    lodYInfluence = 1.0f;    // +0x03C weight of height differences in LOD distances
-    // +0x050: set by the render thread while it draws a frame
-    // (agl::BeginRenderFrame .. agl::EndRenderFrame).
-    bool     renderFrameActive = false;
     bool     debugDrawEnabled = false;   // +0x052 world debug shapes (regions, occluders)
     // Shader archive: an already open stream (+0x054) or a path (+0x058,
     // "System\\Shaders.Zip" when null). Read by the Agl start-up.
@@ -106,6 +103,9 @@ extern bool g_engineFlag_10F0EA8;     // set by the -t switch, cleared by main
 
 // Brings up the requested engine subsystems. Returns false on failure.
 bool SystemInit(uint32_t flags);
+// Shuts every engine subsystem down (debug drawing, world, Agl, core,
+// platform). Returns false when one of them fails.
+bool SystemShutdown();
 
 // Empty hooks kept by the shipping build around game init/shutdown.
 void PreGameInitHook();

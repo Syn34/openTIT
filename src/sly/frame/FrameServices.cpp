@@ -7,6 +7,10 @@
 
 namespace sly {
 
+// @func 0x0042AD9C StaticInit_FrameServices
+// Compiler-generated initialiser of this file: empty (nothing needs dynamic
+// construction).
+
 void FrameBufferPair::Swap()
 {
     previous = current;

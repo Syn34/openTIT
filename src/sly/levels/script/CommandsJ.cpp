@@ -3,9 +3,15 @@
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "ape/core/ApeString.h"
+
+#include <cmath>
 #include "sly/game/Upgrades.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/LevelServices.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/objects/Vehicle.h"
 
 namespace sly {
 namespace levels {
@@ -43,6 +49,8 @@ constexpr uint32_t kAttrLaserGroup = AnimHash("LaserGroup");
 constexpr uint32_t kAttrHudObj = AnimHash("HudObj");
 
 const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};
+// Physics component flag (+0x1A0): steer with field_2A0 on the next step.
+constexpr uint32_t kPhysicsSteerPending = 0x00800000u;
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -53,6 +61,7 @@ public:
     ImpulseCommand();
     explicit ImpulseCommand(XmlElement* element);
     ~ImpulseCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
@@ -93,7 +102,86 @@ ApeAnimScriptCommand* ImpulseCommand::Create(XmlElement* element) const
     return new ImpulseCommand(element);
 }
 
-// TODO(0x0007F980 ImpulseCommand::Execute)
+// @func 0x0007F980 ImpulseCommand::Execute
+// The impulse is given in the entity's frame (RandomDir scales each axis by
+// a random unit direction). Characters steer their physics component with
+// it, relative to their current velocity (vertically only with bit 29,
+// horizontally unless bit 28); rigid bodies and vehicles are pushed at their
+// centre (bits 29 / 28 cancel the current vertical / horizontal velocity
+// first), or with "angular" get it as a rotational impulse.
+void ImpulseCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    entity::Entity* target = nullptr;
+    if (m_object) {
+        if (ape::ApeAnimScriptObjectVar* var = FindObjectVar(instance, m_object))
+            target = entity::EntityFromWorldObject(var->GetSceneObject(), false, false);
+    }
+    if (!target && m_entity)
+        target = reinterpret_cast<entity::Entity*>(FindEntity(m_entity));
+    if (!target)
+        return;
+
+    const ape::Matrix34& frame = target->transform;
+    ape::Vec3 impulse = {
+        frame.xAxis.x * m_impulse.x + frame.yAxis.x * m_impulse.y + frame.zAxis.x * m_impulse.z,
+        frame.xAxis.y * m_impulse.x + frame.yAxis.y * m_impulse.y + frame.zAxis.y * m_impulse.z,
+        frame.xAxis.z * m_impulse.x + frame.yAxis.z * m_impulse.y + frame.zAxis.z * m_impulse.z,
+        0.0f};
+    if (m_randomDir) {
+        const float x = ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom);
+        const float y = ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom);
+        const float z = ape::RandomRange(-1.0f, 1.0f, ape::g_gameRandom);
+        const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
+        impulse.x *= x * inv;
+        impulse.y *= y * inv;
+        impulse.z *= z * inv;
+    }
+
+    // Cancels the parts of `velocity` the bits ask for.
+    auto cancelVelocity = [this, &impulse](const ape::Vec3& velocity) {
+        if (m_bit29)
+            impulse.y -= velocity.y;
+        if (m_bit28) {
+            impulse.x -= velocity.x;
+            impulse.z -= velocity.z;
+        }
+    };
+
+    if (target->HasTypeBit(3)) {
+        auto* physics = static_cast<components::PhysicsComponent*>(target->GetComponent00());
+        if (!physics || m_angular)
+            return;
+        const ape::Vec3& velocity = physics->field_250;
+        if (m_bit29)
+            impulse.y += velocity.y;
+        if (!m_bit28) {
+            impulse.x += velocity.x;
+            impulse.z += velocity.z;
+        }
+        // The physics component's steering vector (flag bit 23).
+        physics->field_2A0 = impulse;
+        physics->flags |= kPhysicsSteerPending;
+    } else if (target->HasTypeBit(5)) {
+        auto* body = static_cast<entity::TargetableCBase*>(target);
+        if (m_angular) {
+            body->ApplyImpulse(impulse);
+            return;
+        }
+        cancelVelocity(body->GetVelocity());
+        const float mass = body->Mass();
+        body->ApplyPointImpulse({impulse.x * mass, impulse.y * mass, impulse.z * mass, 0.0f}, body->Position());
+    } else if (target->HasTypeBit(64 + 10)) {
+        auto* vehicle = static_cast<objects::VehicleEntity*>(target);
+        if (m_angular) {
+            vehicle->SetAngularVelocity(impulse);
+            return;
+        }
+        cancelVelocity(vehicle->GetVelocity());
+        const float mass = vehicle->GetMass();
+        const ape::Vec3 centre = vehicle->GetCenterOfMass();
+        vehicle->ApplyPointImpulse({impulse.x * mass, impulse.y * mass, impulse.z * mass, 0.0f}, centre);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // InputMover

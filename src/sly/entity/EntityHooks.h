@@ -46,7 +46,7 @@ ape::Vec3 CenterComponentOffset(EntityComponent* component);
 // (direction untouched) without a target (0x00296D48).
 bool WeaponShotDirection(EntityComponent* weapon, ape::Vec3& direction, Entity* at, uint32_t point);
 // Projector component (type 0x14, vtable 0x00B1C680, constructor 0x0025D370;
-// not ported): its offset from the owner (+0x70) and angles in degrees
+// components::ProjectorComponent): its offset from the owner (+0x70) and angles in degrees
 // (+0x90), its pose (+0x60 position, +0x80 rotation, +0xAC set), opacity
 // (+0xA8, re-applied through bit 7 of +0x1C8 when it changes) and its alpha
 // byte +0x4B (mirrored into the projector table 0x011950AC, entry +0xF0,

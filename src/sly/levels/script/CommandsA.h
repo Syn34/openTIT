@@ -163,6 +163,7 @@ public:
     BlastCommand();
     explicit BlastCommand(XmlElement* element);
     ~BlastCommand() override;
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
     // Damage types that can be switched off in a "DamageTypes" child.

@@ -1,6 +1,8 @@
 // openTIT - Agl stencil shadows: shared geometry and settings.
 #include "agl/AglStencilShadow.h"
 
+#include "ape/memory/ApeMem.h"
+
 #include <cmath>
 
 namespace agl {
@@ -85,6 +87,46 @@ std::vector<AglStencilShadowGroup*>& GetStencilShadowGroups()
     return groups;
 }
 
+// @func 0x005084CC ReleaseStencilShadowGroup
+void ReleaseStencilShadowGroup(AglStencilShadowGroup* group)
+{
+    if (--group->refCount > 0)
+        return;
+
+    if (!group->active) {
+        std::vector<AglStencilShadowGroup*>& groups = GetStencilShadowGroups();
+        for (size_t i = 0; i < groups.size(); ++i) {
+            if (groups[i] == group) {
+                // Unordered removal: the last entry takes the free slot.
+                groups[i] = groups.back();
+                groups.pop_back();
+                break;
+            }
+        }
+    }
+
+    while (AglStencilShadowEdges* block = group->edges) {
+        group->edges = block->next;
+        if (AglStencilShadowEdgeData* data = block->data) {
+            ape::MemFree(data->field_800C);
+            ape::MemFree(data->field_8014);
+            if (data->field_8004)
+                ape::MemFree(data->field_8004);
+            if (data->field_8010)
+                ape::MemFree(data->field_8010);
+            delete data;
+            block->data = nullptr;
+        }
+        delete block;
+    }
+    delete group;
+}
+
+void FreeStencilShadowQuad()
+{
+    MemBlockFree(&g_settings.quad);
+}
+
 // @func 0x00527484 InitStencilShadowSystem
 void InitStencilShadowSystem()
 {
@@ -131,6 +173,17 @@ void EndRenderHookFrame()
 {
     if (g_renderHookEnabled && g_renderHook)
         g_renderHook->OnRenderEnd();
+}
+
+AglRenderHook* GetRenderHook()
+{
+    return g_renderHook;
+}
+
+void DestroyRenderHook()
+{
+    delete g_renderHook;
+    g_renderHook = nullptr;
 }
 
 bool IsRenderHookEnabled()

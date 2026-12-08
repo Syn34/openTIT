@@ -15,8 +15,15 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/entity/Entity.h"
 
+#include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/world/ApeDefTypes.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace sly {
 namespace levels {
@@ -85,6 +92,158 @@ void MsDecibelAI::SetPhase(int newPhase)
     phase = newPhase;
 }
 
+namespace {
+const char* PatternString(int pattern)
+{
+    static const ape::TuningString* const kPatterns[] = {
+        &g_msDecibelPatternPlatform1, &g_msDecibelPatternPlatform2, &g_msDecibelPatternPlatform3,
+        &g_msDecibelPatternFinal1,    &g_msDecibelPatternFinal2,    &g_msDecibelPatternFinal3,
+        &g_msDecibelPatternFinal4,
+    };
+    constexpr int kCount = int(sizeof kPatterns / sizeof kPatterns[0]);
+    // NOTE: the console indexes the table without a bound check.
+    return kPatterns[pattern >= 0 && pattern < kCount ? pattern : kCount - 1]->Get();
+}
+} // namespace
+
+int MsDecibelAI::NextPatternState()
+{
+    const char* letters = PatternString(pattern);
+    int next = 12;
+    if (patternStep < int(std::strlen(letters))) {
+        switch (letters[patternStep]) {
+        case 'W': next = 16; break;
+        case 'M': next = 13; break;
+        case 'H': next = 7; break;
+        case 'B': next = 11; break;
+        default: break;
+        }
+    }
+    ++patternStep;
+    return next;
+}
+
+// @func 0x00057848 MsDecibelAI::ChooseState
+void MsDecibelAI::ChooseState()
+{
+    constexpr uint32_t kClip_Intro = 0x0464F605u;   // NOTE: clip names unknown
+    constexpr uint32_t kClip_Open = 0x03DD24DCu;
+    switch (state) {
+    case 3:
+        // The intro pose, unless a cut-scene is queued; she faces along her
+        // patrol point.
+        if (g_game && g_game->cutsceneQueue.Count() != 0)
+            break;
+        if (CharacterPlayClip(characterComp, kClip_Intro))
+            currentClip = kClip_Intro;
+        SetFacing(InstanceTransform(proxyPoint->object).zAxis);
+        turnRate = 360.0f;
+        break;
+    case 5:
+        if (CharacterPlayClip(characterComp, kClip_Open))
+            currentClip = kClip_Open;
+        break;
+    case 6:
+        hitsTaken = 0;
+        patternStep = 0;
+        SetState(NextPatternState());
+        break;
+    case 7: case 8: case 9: case 10: case 11:
+    case 15:
+        SetState(NextPatternState());
+        break;
+    case 12: SetState(5); break;
+    case 13: SetState(14); break;
+    case 16: SetState(17); break;
+    case 18: SetState(19); break;
+    case 20:
+    case 22: SetState(18); break;
+    case 21:
+        // On to the next pattern.
+        ++pattern;
+        patternStep = 0;
+        SetState(NextPatternState());
+        break;
+    case 23:
+        SyncPhaseWithGoal();
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x0005B430 MsDecibelAI::ExitState
+void MsDecibelAI::ExitState()
+{
+    Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+    if (player && !player->HasTypeBit(1))
+        player = nullptr;
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    switch (state) {
+    case 23:
+        if (g_game && g_game->cutsceneQueue.Count() == 0) {
+            transform = InstanceTransform(proxyPoint->object);
+            entity->SetTransform(transform);
+            BodySetEnabled(body, true);
+        }
+        break;
+    case 19:
+        if (finalCamera) {
+            if (gameCamera)
+                gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
+            finalCamera = nullptr;
+        }
+        field_184C = 0;
+        break;
+    case 5:
+        // NOTE: Entity::SetCullDistance on the console; the camera notes
+        // read it as the time scale.
+        entity->SetCullDistance(1.0f, false);
+        break;
+    case 3: {
+        constexpr uint32_t kScriptState_Fight = 0x879F2BDAu;   // NOTE: name unknown
+        stageEntities[0]->SetVisible(false, true, true, true);
+        stageEntities[1]->SetVisible(false, true, true, true);
+        for (ape::world::ApeObj* object : stageObjectsB)
+            object->SetVisible(false, false);
+        for (Entity* spawn : spawned)
+            spawn->SetScriptState(kScriptState_Fight);   // NOTE: as on the console, empty slots included
+        if (introCamera) {
+            if (gameCamera)
+                gameCamera->RemoveMode(1.0f, introCamera);
+            introCamera = nullptr;
+        }
+        break;
+    }
+    case 2: {
+        constexpr uint32_t kScriptState_Down = 0x03D3BE2Du;   // NOTE: name unknown
+        for (auto& row : glassBlocks[phase >= 6 ? 1 : 0]) {
+            for (GlassBlock& glass : row) {
+                if (!glass.block)
+                    continue;
+                glass.block->SetScriptState(kScriptState_Down);
+                glass.block->SetFlag80(true, -1);
+                glass.block->SetVisibilityDeferred(false, false);
+                glass.arm->SetVisibilityDeferred(false, false);
+                glass.arm->SetVisible(false, true, true, true);
+            }
+        }
+        break;
+    }
+    case 0:
+        entity->SetVisible(true, true, true, true);
+        entity->SetTimeScale(0x1D6F9964u, false);   // NOTE: slot 32 given a hash here
+        break;
+    default:
+        break;
+    }
+    if (player && gameCamera) {
+        camera::CameraMode* top = gameCamera->TopMode();
+        if (top && top->GetType() == camera::kCamMode_Default)
+            static_cast<camera::DefaultCameraMode*>(top)->LoadTargetSettings();
+    }
+}
+
 // @func 0x000544B8 MsDecibelAI::CheckCounterAttack
 void MsDecibelAI::CheckCounterAttack()
 {
@@ -97,8 +256,8 @@ void MsDecibelAI::CheckCounterAttack()
     const float dz = player->transform.translation.z - Position().z;
     if (std::sqrt(dz * dz + dx * dx) >= g_msDecibelPlatformCounterAttackDist)
         return;
-    if (counterAttacks > 0)
-        --counterAttacks;
+    if (patternStep > 0)
+        --patternStep;
     SetState(9);
 }
 
@@ -122,8 +281,8 @@ void MsDecibelAI::KeepPlayerOnPlatform()
     const float dz = position.z - Position().z;
     if (std::sqrt(dx * dx + dz * dz) >= g_msDecibelPlatformCounterAttackDist)
         return;
-    if (counterAttacks > 0)
-        --counterAttacks;
+    if (patternStep > 0)
+        --patternStep;
     SetState(9);
 }
 
@@ -166,6 +325,136 @@ void MsDecibelAI::UpdateShockWave(float dt)
     hit.data.knock.amount = g_msDecibelFinalShockWaveDamage;
     hit.data.knock.knockback = 0.0f;
     static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+}
+
+// @func 0x00055E10 MsDecibelAI::MoveJumboTron
+void MsDecibelAI::MoveJumboTron(float dt)
+{
+    if (!g_game || !g_game->camera || !jumboTron || !spline)
+        return;
+    Entity* player = g_game->PlayerCharacter(0);
+    ape::Vec3 focus{};
+    if (g_msDecibelJumboTronPosTypeCamera.Get() && g_game->mainView) {
+        const ape::Matrix34& camera = g_game->mainView->camera;
+        const float offset = g_msDecibelJumboTronCamOffset.Get();
+        focus = {camera.translation.x + camera.zAxis.x * offset, camera.translation.y + camera.zAxis.y * offset,
+                 camera.translation.z + camera.zAxis.z * offset, 0.0f};
+    } else if (player && player->HasTypeBit(1)) {
+        focus = player->transform.translation;
+    }
+    const float closest = spline->FindClosestParam(focus, nullptr, nullptr);
+    const float maxStep = g_msDecibelJumboTronMaxSpeed.Get() * dt / spline->GetSplineDef()->m_spline.GetLength();
+    const float target = std::clamp(closest, stretchStart, stretchEnd);
+    jumboTronParam += std::clamp(target - jumboTronParam, -maxStep, maxStep);
+    if (started) {
+        jumboTronParam = target;
+        started = false;
+    }
+
+    ape::Vec3 position, tangent;
+    spline->Evaluate(jumboTronParam, position, tangent, false);
+    tangent.y = 0.0f;
+    const float inv = 1.0f / std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
+    tangent = {tangent.x * inv, 0.0f, tangent.z * inv, 0.0f};
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    ape::Matrix34 frame;
+    ape::Vec3Cross(frame.xAxis, up, tangent);
+    frame.yAxis = up;
+    frame.zAxis = tangent;
+    frame.translation = position;
+    jumboTron->SetTransform(frame);
+}
+
+// @func 0x000560A0 MsDecibelAI::UpdateMusicNotes
+void MsDecibelAI::UpdateMusicNotes(float dt)
+{
+    musicNoteTime += dt;
+    Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+    if (!player || !player->HasTypeBit(1))
+        return;   // NOTE: the console goes on with no player and reads through null
+    const ape::Vec3 target = player->GetCenter();
+    constexpr float kHitRadiusSq = 1.5f * 1.5f;
+    for (int i = 0; i < releasedCount; ++i) {
+        Entity* note = releasedOnDetach[i];
+        if (!note->IsAlive()) {
+            // Gone: forget it (the last note takes its place).
+            note->Release(false);
+            releasedOnDetach[i] = releasedOnDetach[--releasedCount];
+            --i;
+            continue;
+        }
+        if (state == 5)
+            continue;
+        const ape::Vec3 at = note->GetCenter();
+        const float dx = at.x - target.x, dy = at.y - target.y, dz = at.z - target.z;
+        if (!(dx * dx + dy * dy + dz * dz < kHitRadiusSq))
+            continue;
+        const ape::Vec3& from = Position();
+        float ax = from.x - target.x, az = from.z - target.z;
+        const float inv = 1.0f / std::sqrt(ax * ax + az * az);
+        ax *= inv;
+        az *= inv;
+        entity::EntityHitRecord hit;
+        hit.source = entity;
+        hit.reaction = 0x34F5E34Cu;
+        hit.damageBits = 0;
+        hit.flags = uint16_t(1u << 13);   // impact
+        if (entity && (entity->classBits & 1))
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.vec10 = from;
+        hit.data.impact.direction = {ax, 0.0f, az, 0.0f};
+        hit.data.impact.direction2 = {0.0f, 0.0f, 0.0f, 0.0f};
+        hit.data.impact.damage = g_msDecibelFinalMusicNoteDamage;
+        hit.data.impact.push = 0.0f;
+        hit.data.impact.flags_48 = 0;
+        hit.data.impact.linked = nullptr;
+        static_cast<entity::ScriptedEntity*>(player)->OnHitCategory1(hit);
+    }
+}
+
+// @func 0x00057270 MsDecibelAI::OnMessage
+void MsDecibelAI::OnMessage(const entity::EntityMessage& msg)
+{
+    // NOTE: the message names are not in the binary.
+    constexpr uint32_t kMsg_ShockWave = 0x4A6B8FC0u;
+    constexpr uint32_t kMsg_ShockWave2 = 0xB94DFB74u;
+    constexpr uint32_t kMsg_FlagOff = 0xBAC4B348u;
+    constexpr uint32_t kMsg_FlagOn = 0x4A1B522Du;
+    constexpr uint32_t kMsg_PreviousPoint = 0xF1BD7912u;
+    constexpr uint32_t kMsg_FinalPoint = 0xCE762E1Cu;
+    constexpr uint32_t kFinalPointKey = 0x2F700979u;
+
+    auto moveTo = [this](AIProxyPoint* point) {
+        proxyPoint = point;
+        transform = InstanceTransform(point->object);
+        entity->SetTransform(transform);
+    };
+    switch (msg.id) {
+    case kMsg_ShockWave:
+    case kMsg_ShockWave2:
+        shockWaveActive = true;
+        shockWaveRadius = 0.0f;
+        break;
+    case kMsg_FlagOff:
+        field_1850 = false;
+        break;
+    case kMsg_FlagOn:
+        field_1850 = true;
+        break;
+    case kMsg_PreviousPoint:
+        if (AIProxyPoint* point = GetAIProxyPointTable()->AtIndex(proxyPoint->prev))
+            moveTo(point);
+        break;
+    case kMsg_FinalPoint:
+        if (AIProxyPoint* point = GetAIProxyPointTable()->Find(kFinalPointKey))
+            moveTo(point);
+        if (phase != kPhase_Ground)
+            SetPhase(kPhase_Ground);
+        break;
+    default:
+        break;
+    }
+    AIController::OnMessage(msg);
 }
 
 // @func 0x00054110 MsDecibelAI::SyncPhaseWithGoal
@@ -217,7 +506,7 @@ void MsDecibelAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* inf
     dodgeSide = (ape::g_gameRandom.seed & 1u) != 0;
     ape::RandomUnit(ape::g_gameRandom);
     if (info->hitSource) {
-        const uint32_t side = info->hitSource->flags48 >> 30;
+        const uint32_t side = info->hitSource->SwingSide();
         if (side == 2)
             dodgeSide = true;
         else if (side == 1)
@@ -304,9 +593,9 @@ void MsDecibelAI::Detach()
         ReleaseCameraMode(fightCamera);
         fightCamera = nullptr;
     }
-    if (field_1854 && field_1854->IsAlive())
-        field_1854->Release(true);
-    field_1854 = nullptr;
+    if (jumboTron && jumboTron->IsAlive())
+        jumboTron->Release(true);
+    jumboTron = nullptr;
     if (AIManager* manager = GetAIManager())
         manager->listener = nullptr;
     field_1880 = 0;

@@ -209,6 +209,25 @@ void AglOutlineSystem::Init()
     pendingJobs.store(0);
 }
 
+// @func 0x0050F9A4 AglOutlineSystem::Shutdown
+void AglOutlineSystem::Shutdown()
+{
+    field_04.Release();   // the console only empties it (it never holds storage)
+    jobs.Clear(true);
+    if (geometry) {
+        for (AglMemBlock& block : geometry->vertices)
+            MemBlockFree(&block);
+        delete geometry;
+        geometry = nullptr;
+    }
+    // NOTE: the console releases the material without checking it, so
+    // Init must have run.
+    if (material) {
+        material->Release();
+        material = nullptr;
+    }
+}
+
 // @func 0x004FDBB8 AglOutlineSystem::Queue
 void AglOutlineSystem::Queue(const AglOutline* outline, const ape::world::ApeDrawParams& params)
 {

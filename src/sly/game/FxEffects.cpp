@@ -3,6 +3,8 @@
 
 #include "agl/AglDrawList.h"
 #include "agl/AglPostProc.h"
+#include "agl/AglPrimitives.h"
+#include "agl/AglState.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -10,7 +12,10 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeBucketAlloc.h"
 #include "ape/core/ApeString.h"
+#include "ape/sys/ApeCallBuffer.h"
 #include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
@@ -18,12 +23,15 @@
 #include "sly/components/CombatComponent.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/SlyGame.h"
+#include "sly/frame/FrameServices.h"
 #include "sly/tuning/FxTuning.h"
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <utility>
 
 namespace sly {
 namespace game {
@@ -349,8 +357,8 @@ FxTrailEffect::FxTrailEffect(const FxEffectDesc& baseDesc)
         points[0].edge[e] = PlaceEdgePoint(offsets[e], scale, frame);
         points[0].edge[e].w = 0.0f;
     }
-    field_B0 = 0.0f;
-    field_B4 = 0.0f;
+    edgeSpeed[0] = 0.0f;
+    edgeSpeed[1] = 0.0f;
     for (int e = 0; e < 2; ++e)
         hints[e] = desc.hints[e];
     end = 1;
@@ -419,12 +427,80 @@ void FxTrailEffect::PushPoint(const ape::Vec3& a, const ape::Vec3& b)
         start = 0;
 }
 
-// TODO(0x002F27D0 FxTrailEffect::Slot2): the sampling and ageing are
-// ported; while attached, the console blends each intermediate sample
-// between the previous and the current bone frames (rotations slerped the
-// way the hints ask, at most FX.Trail.HintAngleMin apart, pivots lerped,
-// point acceleration limited by pointAccel) and fades the new points in by
-// alphaSteps / fadeTime. Here every sample takes the current pose.
+namespace {
+
+ape::Vec3 Sub3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f};
+}
+ape::Vec3 Cross3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+float Dot3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+ape::Vec3 Lerp3(const ape::Vec3& a, const ape::Vec3& b, float t)
+{
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 0.0f};
+}
+
+// Spherical interpolation from one bone rotation to the next, set up once per
+// update and evaluated for every intermediate sample.
+struct TrailSlerp {
+    ape::Quat from{};
+    ape::Quat perp{};   // unit quaternion orthogonal to `from`, towards the target
+    float angle = 0.0f;
+
+    TrailSlerp() = default;
+    // Takes the short way from `from` to `to`, unless `hinted` and the bone
+    // turned by at least the hint angle with its edge swinging against
+    // `hint` (both world directions): then it goes round the other side.
+    TrailSlerp(const ape::Quat& fromRotation, ape::Quat to, bool hinted, const ape::Vec3& swing,
+               const ape::Vec3& hint)
+        : from(fromRotation)
+    {
+        float cosAngle = from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w;
+        if (cosAngle < 0.0f) {
+            to = {-to.x, -to.y, -to.z, -to.w};
+            cosAngle = -cosAngle;
+        }
+        angle = std::acos(std::max(-1.0f, std::min(cosAngle, 1.0f)));
+        if (hinted && angle >= g_fXTrailHintAngleMin.Get() * kDegToRad && Dot3(hint, swing) < 0.0f) {
+            to = {-to.x, -to.y, -to.z, -to.w};
+            cosAngle = -cosAngle;
+            angle = kPi - angle;
+        }
+        perp = {to.x - from.x * cosAngle, to.y - from.y * cosAngle, to.z - from.z * cosAngle,
+                to.w - from.w * cosAngle};
+        if (angle >= kTrailEpsilon) {
+            const float inv = 1.0f / std::sqrt(perp.x * perp.x + perp.y * perp.y + perp.z * perp.z + perp.w * perp.w);
+            perp = {perp.x * inv, perp.y * inv, perp.z * inv, perp.w * inv};
+        }
+    }
+
+    ape::Quat At(float t) const
+    {
+        const float c = ape::FastCos(t * angle);
+        const float s = ape::FastSin(t * angle);
+        return {from.x * c + perp.x * s, from.y * c + perp.y * s, from.z * c + perp.z * s, from.w * c + perp.w * s};
+    }
+
+    static constexpr float kDegToRad = 0.0174533f;
+    static constexpr float kPi = 3.14159f;
+};
+
+} // namespace
+
+// @func 0x002F27D0 FxTrailEffect::Slot2
+// Samples the two edges at the trail frame rate. While attached, every
+// sample between the last update and this one gets its own pose: the bone
+// rotation slerped from the previous one (the way the hints ask) and the
+// pivot moved linearly, so fast swings still make a smooth ribbon. Each
+// edge's travel per sample may change by at most pointAccel, and a point's
+// alpha weight grows with that travel (alphaSteps) and falls off over the
+// last fadeTime seconds of a finite trail.
 void FxTrailEffect::Slot2(float dt)
 {
     stepTime += dt;
@@ -448,37 +524,94 @@ void FxTrailEffect::Slot2(float dt)
         Detach();
 
     const uint16_t last = uint16_t((end > 0 ? end : capacity) - 1);
+    ape::Vec3 previous[2];
+    for (int e = 0; e < 2; ++e) {
+        const ape::Vec4& p = points[last].edge[e];
+        previous[e] = {p.x, p.y, p.z, 0.0f};
+    }
     if (flags & kFlag_Detached) {
         // The trail stays where it was let go and runs out its life.
-        const ape::Vec3 a = {points[last].edge[0].x, points[last].edge[0].y, points[last].edge[0].z, 0.0f};
-        const ape::Vec3 b = {points[last].edge[1].x, points[last].edge[1].y, points[last].edge[1].z, 0.0f};
         sampleCount += uint32_t(steps);
         for (; steps > 0; --steps)
-            PushPoint(a, b);
+            PushPoint(previous[0], previous[1]);
         lifetime -= dt;
         return;
     }
 
+    // The current pose of both edges.
     attachedTo->UpdateWorld(false, false);
     const ape::Matrix34 world = attachedTo->GetWorld();
-    ape::Vec3 edges[2];
+    ape::Matrix34 frame[2];
+    ape::Vec3 scale[2];
+    ape::Quat rotation[2];
+    ape::Vec3 pivot[2];
     for (int e = 0; e < 2; ++e) {
-        ape::Matrix34 frame;
-        ape::Vec3 scale;
-        ape::Matrix34Decompose(EdgeFrame(world, e), frame, scale);
-        ape::QuatFromMatrix34(rotations[e], frame);
-        pivotPositions[e] = ScaledPoint(pivots[e], scale, frame);
-        const ape::Vec4 p = PlaceEdgePoint(offsets[e], scale, frame);
-        edges[e] = {p.x, p.y, p.z, 0.0f};
+        ape::Matrix34Decompose(EdgeFrame(world, e), frame[e], scale[e]);
+        ape::QuatFromMatrix34(rotation[e], frame[e]);
+        pivot[e] = ScaledPoint(pivots[e], scale[e], frame[e]);
     }
-    for (; steps > 0; --steps)
-        PushPoint(edges[0], edges[1]);
 
-    if (lifetime < FLT_MAX) {
-        lifetime -= dt;
-        if ((flags & kFlag_DetachOnExpiry) && lifetime < 0.0f)
-            Detach();
+    // How each edge swung about its pivot since the last update (arm from
+    // the pivot to the edge point, old pose against new), and the hint
+    // directions in world space; together they pick the slerp direction.
+    TrailSlerp slerp[2];
+    for (int e = 0; e < 2; ++e) {
+        const ape::Vec3 arm = Sub3(offsets[e], pivots[e]);
+        ape::Matrix34 oldFrame;
+        ape::Matrix34FromQuat(oldFrame, rotations[e], pivotPositions[e]);
+        const ape::Vec3 oldArm = Sub3(ScaledPoint(arm, scale[e], oldFrame), pivotPositions[e]);
+        const ape::Vec4 edgePoint = PlaceEdgePoint(offsets[e], scale[e], frame[e]);
+        const ape::Vec3 newArm = Sub3({edgePoint.x, edgePoint.y, edgePoint.z, 0.0f}, pivot[e]);
+        ape::Vec3 hint = hints[e];
+        ape::Matrix34RotateVectorInPlace(hint, world);
+        const bool hinted = (flags & (e == 0 ? kFlag_Hint0 : kFlag_Hint1)) != 0;
+        slerp[e] = TrailSlerp(rotations[e], rotation[e], hinted, Cross3(oldArm, newArm), hint);
+        rotations[e] = rotation[e];
     }
+
+    // Alpha fade over the end of a finite trail.
+    const float stepFraction = steps != 0 ? 1.0f / float(steps) : 1.0f;
+    float fade = 1.0f;
+    float fadeStep = 0.0f;
+    if (std::max(lifetime - dt, 0.0f) < fadeTime) {
+        fade = lifetime / fadeTime;
+        fadeStep = -(stepFraction * dt) / fadeTime;
+    }
+
+    float t = 0.0f;
+    for (; steps > 0; --steps) {
+        fade += fadeStep;
+        const float alpha = std::max(0.0f, std::min(fade, 1.0f));
+        t += stepFraction;
+        for (int e = 0; e < 2; ++e) {
+            ape::Matrix34 sampleFrame;
+            ape::Matrix34FromQuat(sampleFrame, slerp[e].At(t), Lerp3(pivotPositions[e], pivot[e], t));
+            const ape::Vec3 p = ScaledPoint(Sub3(offsets[e], pivots[e]), scale[e], sampleFrame);
+
+            // Travel per sample, its change limited to pointAccel.
+            float change = ape::Vec3Length(Sub3(p, previous[e])) - edgeSpeed[e];
+            const float size = std::fabs(change);
+            if (size > pointAccel)
+                change *= pointAccel / size;
+            edgeSpeed[e] += change;
+            previous[e] = p;
+
+            const float weight = std::min(edgeSpeed[e] * alphaSteps, 1.0f) * alpha;
+            points[end].edge[e] = {p.x, p.y, p.z, weight};
+        }
+        if (++end >= capacity)
+            end = 0;
+        if (end == start)
+            ++start;
+        if (start >= capacity)
+            start = 0;
+    }
+    for (int e = 0; e < 2; ++e)
+        pivotPositions[e] = pivot[e];
+
+    lifetime -= dt;
+    if (!(flags & kFlag_Detached) && (flags & kFlag_DetachOnExpiry) && lifetime < 0.0f)
+        Detach();
 }
 
 // @func 0x002F3C60 FxTrailEffect::Update
@@ -611,8 +744,68 @@ FxGeoDisplayEffect::FxGeoDisplayEffect(const FxEffectDesc& baseDesc)
     }
 }
 
-// TODO(0x002EC2F8 FxGeoDisplayEffect::CopyMesh): AglMesh vertex/strip data.
-void FxGeoDisplayEffect::CopyMesh(ape::world::ApeDef*) {}
+namespace {
+
+// The effect's copy of a mesh vertex (32 bytes).
+struct FxGeoVertex {
+    float position[3];
+    float pad;
+    uint8_t color[4];
+    float uv[2];
+    float pad2;
+};
+static_assert(sizeof(FxGeoVertex) == 32, "geometry display vertices are 32 bytes");
+
+} // namespace
+
+// The triangle list is ordered by the distance of each triangle's centre
+// from the mesh origin, so revealing a share of the triangles grows the
+// shape outwards.
+// @func 0x002EC2F8 FxGeoDisplayEffect::CopyMesh
+void FxGeoDisplayEffect::CopyMesh(ape::world::ApeDef* def)
+{
+    auto* geom = static_cast<ape::world::ApeGeomDef*>(def);
+    auto* topology = reinterpret_cast<agl::AglTopology*>(geom->m_lods[0].mesh);
+    const agl::AglSubMesh* mesh = topology ? topology->meshes[0].mesh : nullptr;
+    if (!mesh)
+        return;
+
+    vertexCount = mesh->vertexCount;
+    auto* out = static_cast<FxGeoVertex*>(std::malloc(sizeof(FxGeoVertex) * vertexCount));
+    vertices = out;
+    const agl::AglVertexDecl* decl = mesh->vertexDecl;
+    const agl::AglVertexStream* position = agl::FindVertexStream(decl->streams, 0, 0);
+    const agl::AglVertexStream* color = agl::FindVertexStream(decl->streams, 3, 0);
+    const agl::AglVertexStream* uv = agl::FindVertexStream(decl->streams, 8, 0);
+    const auto* in = static_cast<const uint8_t*>(mesh->vertices.data);
+    for (uint32_t i = 0; i < vertexCount; ++i, in += decl->stride) {
+        std::memcpy(out[i].position, in + position->offset, sizeof(out[i].position));
+        std::memcpy(out[i].color, in + color->offset, sizeof(out[i].color));
+        std::memcpy(out[i].uv, in + uv->offset, sizeof(out[i].uv));
+    }
+
+    // The strip's triangles, sorted by the squared distance of their centre.
+    stripLength = mesh->indexCount;
+    const uint32_t triangleCount = stripLength > 2 ? stripLength - 2 : 0;
+    indices = static_cast<uint16_t*>(std::malloc(sizeof(uint16_t) * 3 * triangleCount));
+    const auto* strip = static_cast<const uint16_t*>(mesh->indices.data);
+    std::vector<std::pair<float, uint32_t>> order;
+    order.reserve(triangleCount);
+    for (uint32_t t = 0; t < triangleCount; ++t) {
+        float centre[3];
+        for (int c = 0; c < 3; ++c)
+            centre[c] = (out[strip[t]].position[c] + out[strip[t + 1]].position[c] + out[strip[t + 2]].position[c]) / 3.0f;
+        order.emplace_back(centre[0] * centre[0] + centre[1] * centre[1] + centre[2] * centre[2], t);
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (uint32_t i = 0; i < triangleCount; ++i) {
+        const uint32_t t = order[i].second;
+        indices[i * 3 + 0] = strip[t];
+        indices[i * 3 + 1] = strip[t + 1];
+        indices[i * 3 + 2] = strip[t + 2];
+    }
+}
 
 // @func 0x002ECC14 FxGeoDisplayEffect::~FxGeoDisplayEffect
 // @func 0x002ECCB8 FxGeoDisplayEffect::~FxGeoDisplayEffect (deleting)
@@ -641,10 +834,64 @@ void FxGeoDisplayEffect::Slot2(float)
     }
 }
 
-// TODO(0x002ECE10 FxGeoDisplayEffect::Update): draws (stripLength - 2) *
-// reveal triangles of the copied mesh with the definition's texture at the
-// bone (or entity) frame times the offset.
-void FxGeoDisplayEffect::Update() {}
+// @func 0x002ECE10 FxGeoDisplayEffect::Update
+void FxGeoDisplayEffect::Update()
+{
+    if (!entity || !geomDef)
+        return;
+    const int count = int(float(int(stripLength) - 2) * reveal);
+    if (count < 1)
+        return;
+
+    // One alpha blended, double sided material without depth writes shared
+    // by every geometry display (0x01068B70, created on first use).
+    static agl::AglMaterial* s_material = nullptr;
+    if (!s_material)
+        s_material = agl::CreateSpriteMaterial(agl::GetDefaultTexture(agl::kAglTex_White));
+    s_material->blendEnable = true;
+    s_material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
+    s_material->blendEquation = agl::gpu::BlendEquation::Add;
+    s_material->blendDst = agl::gpu::BlendFactor::OneMinusSrcAlpha;
+    s_material->cullFrontFace = 0;
+    s_material->depthTest = false;
+
+    agl::AglDrawList& list = agl::GetDrawList();
+    list.SetMaterial(s_material, 0);
+
+    // The offset placed on the bone (its model frame carried by the entity,
+    // at the entity's position when boneFlag is set) or on the entity.
+    ape::Matrix34 frame = entity->transform;
+    if (bone) {
+        ape::Matrix34 boneFrame = *bone->model;
+        ape::Matrix34PostMultiply(boneFrame, entity->transform);
+        if (boneFlag)
+            boneFrame.translation = entity->transform.translation;
+        frame = boneFrame;
+    }
+    ape::Matrix34 world = offset;
+    ape::Matrix34PostMultiply(world, frame);
+    list.SetWorldMatrix(world, 0);
+
+    auto* geom = static_cast<ape::world::ApeGeomDef*>(geomDef);
+    const auto* topology = reinterpret_cast<const agl::AglTopology*>(geom->m_lods[0].mesh);
+    list.SetTexture(topology->meshes[0].material->textures[0], 0, 0);
+
+    agl::AglDrawPrimitive primitive;
+    list.AllocPrimitive(&primitive, uint8_t(agl::gpu::PrimitiveType::Triangles), uint32_t(count) * 3, 0);
+    const auto* source = static_cast<const FxGeoVertex*>(vertices);
+    agl::AglDrawVertex* out = primitive.vertices;
+    for (int i = 0; i < count * 3; ++i, ++out) {
+        const FxGeoVertex& v = source[indices[i]];
+        out->position[0] = v.position[0];
+        out->position[1] = v.position[1];
+        out->position[2] = v.position[2];
+        out->uv[0] = v.uv[0];
+        out->uv[1] = v.uv[1];
+        // NOTE: the console's colour constant 0x01164CA0 is assumed white.
+        out->color[0] = out->color[1] = out->color[2] = out->color[3] = 0xFF;
+    }
+    list.EndPrimitive();
+}
 
 // @func 0x002ED6F4 FxDelayEffect::FxDelayEffect
 FxDelayEffect::FxDelayEffect(const FxDelayDesc& desc)
@@ -911,10 +1158,28 @@ void ApplyMotionTrailState()
     g_motionTrailDirty = false;
 }
 
-// TODO(0x005A1548 world object draw into the motion trail mask)
+namespace {
+
+// Render-thread side of QueueMotionTrailDraw: the object's lights are
+// brought up to date before it is drawn into the mask.
+// @func 0x005A1548 DrawObjectIntoMotionTrailMask
+void DrawObjectIntoMotionTrailMask(void* arg)
+{
+    auto* object = static_cast<ape::world::ApeRenderObj*>(arg);
+    ape::world::UpdateLightLinks();
+    ape::world::UpdateObjectLightLink(object);
+    ape::world::DrawMotionTrailMask(object);
+}
+
+} // namespace
+
+// Records the mask draw in the call buffer of the open render pass.
 void QueueMotionTrailDraw(ape::world::ApeObj* object)
 {
-    (void)object;
+    FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
+    if (!buffers || !buffers->current)
+        return;
+    buffers->current->Push(&DrawObjectIntoMotionTrailMask, static_cast<ape::world::ApeRenderObj*>(object));
 }
 
 } // namespace game

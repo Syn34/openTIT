@@ -153,6 +153,17 @@ Behavioural notes:
 | 0x0072B878 | OpenForStream | _Fopen (open file for a new stream) | FileDesc.cpp |
 | 0x0072D458 | ScanSetContains | (scanf %[ set membership) | Stdio.cpp |
 | 0x0072DB48 | LongDoubleScale | _LDscale | Math.cpp |
+| 0x0072B094 | FloatNormalize | _FDnorm (normalise a zero-exponent float) | ExtFloat.cpp |
+| 0x0072B198 | ExtFromDouble | (extended format: from double) | ExtFloat.cpp |
+| 0x0072B244 | ExtMultiply | (extended format: multiply) | ExtFloat.cpp |
+| 0x0072B360 | ExtSubtractAligned | (extended format: subtract aligned mantissas) | ExtFloat.cpp |
+| 0x0072B49C | ExtAdd | (extended format: add) | ExtFloat.cpp |
+| 0x0072B538 | ExtScaleByPowerOfTen | (extended format: times 10^n) | ExtFloat.cpp |
+| 0x0072B750 | ExtToDouble | (extended format: to double, ERANGE) | ExtFloat.cpp |
+| 0x0072AFE4 | ScaleByPowerOfTen | (double times 10^n through the extended format) | ExtFloat.cpp |
+| 0x00721740 | ClassifyNumberPrefix | (strtod: sign / 0x / inf / nan prefix) | NumberScan.cpp |
+| 0x0072104C | ScanDecimalDigits | (strtod: decimal digits to base-10^9 words) | NumberScan.cpp |
+| 0x0072207C | ScanHexDigits | (strtod: hex digits to 28-bit words) | NumberScan.cpp |
 | 0x005E61D4 | FloatTruncate | _FDint (drop fraction bits of a float) | FloatMath.cpp |
 | 0x005E6154 | FloorF | floorf | FloatMath.cpp |
 
@@ -166,16 +177,14 @@ per printf variant); each copy is tagged on the shared C++ function.
 | 0x0071F978 / 0x0071FA10 / 0x0071FAF8 | `_Fofind` / `_Fofree` / `_Foprep` (allocate, free, open a FILE) | Host `fopen`/`fclose` own FILE objects. |
 | 0x00720544 | `_Fwprep` (prepare stream for writing) | No host equivalent short of writing. |
 | 0x007206E4 | `_Scanf` engine head (also holds the `strtod` worker at 0x00720CAC) | Host `vfscanf`/`vsscanf`/`strtod`. |
-| 0x0072104C / 0x00721740 / 0x0072207C | `strtod` digit scanners (decimal/hex, also hold the `strtoll` worker at 0x00721548) | Host `strtod`. |
 | 0x00724CE4 | `_Putfld` (printf conversion dispatcher) | Host printf. |
 | 0x00725FC0-0x007265F0 | SPU printf server (attach/detach group/thread, init, finalize, service thread) | SPU support, no PC equivalent. |
 | 0x00726E50 | empty function called during start-up/shutdown | Identity not established. |
 | 0x00727198 / 0x00727214 | heap lock destroy / create | Host heap is thread safe. |
 | 0x00727250-0x0072A744 | dlmalloc mspace internals (`segment_holding`, `init_top`, `init_bins`, malloc/free/realloc/memalign bodies, `create_mspace`) | Host allocator. |
 | 0x0072A958 / 0x0072A97C | heap shutdown / initialisation | Host allocator. |
-| 0x0072AFE4, 0x0072B094-0x0072B750 | extended-precision helpers for `strtod` (unpack, multiply, add, subtract, scale by 10^n, pack) and `_FDnorm` | Host `strtod`. |
 | 0x0072B8E8 / 0x0072BCF8 / 0x0072CD10 / 0x0072D504 | scanf field converters (`_Getfld`, `_Getfloat`, `_Getint`, `_Getstr`) | Host scanf. |
-| 0x0072DB70 | printf/scanf floating-point helper (exact identity unconfirmed) | Host printf/scanf. |
+| 0x0072DB70 | printf floating-point digit generator (`%e/%f/%g/%a` of a double into a digit buffer of the printf field state; uses the ExtFloat helpers) | Host printf. |
 | 0x0071A080-0x0071A214 | WwsJob named-object registry, SPU job image accessors and the job exception handler printout | SPU job manager support, not libc. |
 
 ## C++ runtime support (`CxxRuntime.cpp`)

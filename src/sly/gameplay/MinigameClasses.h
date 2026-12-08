@@ -16,13 +16,14 @@
 
 #include <vector>
 
+namespace agl { class AglRenderTarget; class AglTexture; }
 namespace ape { class ApeGuiFile; }
 namespace ape::world { class ApeObj; }
 
 namespace sly {
 class SpawnGroup;
 namespace camera { class FixedCameraMode; }
-namespace goals { class PenguinGameGoal; }
+namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace gameplay {
 
@@ -60,11 +61,59 @@ public:
     std::vector<std::array<uint8_t, 8>> field_100;   // +0x100 pool (capacity at +0x110)
 };
 
-// The fishing minigame (vtable 0x00B20428, constructor 0x003B3148).
+// The fishing minigame (vtable 0x00B20428, constructor 0x003B3148): the
+// player hooks a fish and reels it in while its pull moves through the
+// configured tracking bands; the director script and the scripts of the
+// fish and of the hooked catch follow the game's states.
 class FishingMinigame : public Minigame {
 public:
+    // 0x003B3148: driven by the goal's lifetime script from the shared goal
+    // script library.
+    FishingMinigame(SlyGame* game, const goals::FishingConfig* config, uint32_t scriptLibrary, void* owner);
     ~FishingMinigame() override;
-    ape::ApeTArray<void*> field_38;   // +0x38
+    // Slot 15 (0x003B6F68): with the game HUD hidden the capture text
+    // shows; when it returns the capture text is put away.
+    void SetHudHidden(bool hidden) override;
+
+    // 0x003B3298: the fish plays its slow or fast swim clip (by its speed)
+    // whenever the last one ended and, unless the game holds it, its script
+    // follows with the matching state.
+    void UpdateFishAnimation();
+    // 0x003B4D24: the tracking band of `percent` (how far into the reel-in
+    // the pull is); entering a new band switches the fish, the catch and
+    // the director script to the band's state.
+    void SetTrackBand(float percent);
+    // 0x003B4A44: the catch is over: landed (`caught`) or lost (`snapped`:
+    // the line broke, `tooFast`: reeled too hard, else by the band reached).
+    void EndCatch(bool caught, bool snapped, bool tooFast);
+
+    // A hooked catch. NOTE: only the entity at +0x20 is read here.
+    struct Catch {
+        uint8_t field_00[0x20] = {};
+        entity::Entity* entity = nullptr;   // +0x20
+    };
+
+    ape::ApeTArray<void*> field_38;    // +0x38 (capacity 0x20)
+    ape::Vec3 field_50{};              // +0x50
+    const goals::FishingConfig* config = nullptr;   // +0x60
+    uint32_t field_64 = 0;             // +0x64
+    entity::Entity* fish = nullptr;    // +0x68
+    uint32_t field_6C = 0;
+    uint32_t field_70 = 0;
+    uint32_t field_74 = 0;
+    uint32_t field_78 = 0;
+    // +0x7C: while set the fish's script is left to the game. NOTE: set by
+    // the reel-in code (not ported).
+    uint32_t holdFishScript = 0;
+    void* field_80 = nullptr;          // +0x80
+    Catch* hooked = nullptr;           // +0x84
+    int32_t trackBand = -1;            // +0x88 current tracking band (-1: none)
+    uint32_t field_8C = 0;
+    uint32_t catches = 0;              // +0x90 fish landed so far
+    bool field_94 = false;             // +0x94 bit 31
+    uint8_t field_95 = 0;
+    uint32_t field_98 = 0;
+    ape::Vec4 field_A0{};              // +0xA0 NOTE: copied from the console global 0x01164C80 (value not recovered)
 };
 
 // Minigame of vtable 0x00B20488 (constructor 0x003B835C).
@@ -99,25 +148,55 @@ public:
 // constructor 0x003D8B34).
 class FencingMinigame : public Minigame, public MinigameListener {
 public:
+    // 0x003D8B34: `config` is the goal's configuration block (+0xA14 of the
+    // fencing goal); the goal passes its script library and no script.
+    FencingMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, uint32_t scriptName, void* owner);
     ~FencingMinigame() override;
     // Slots 10 and 12: nothing (own copies of the base behaviour).
     void Slot10(bool paused) override;
     void Slot12() override;
     // Slot 14: answers "no" (the base says yes).
     bool Slot14() override;
+
+    uint32_t field_40 = 0;             // +0x40
+    uint32_t field_44 = 0;             // +0x44
+    const void* config = nullptr;      // +0x64 the goal's configuration
 };
 
 // Minigame of vtable 0x00B20630 (constructor 0x003DCCB4, scripted UI
-// "Scripts/UI/%s.xml").
+// "Scripts/UI/%s.xml"). It is the System Cracker hacking game: its views are
+// named "SystemCracker: TopLayer/BottomLayer/CompLayer" and its top layer
+// uses the Mechanic.SystemCracker tunables (SystemCrackerViews.cpp).
 class MinigameB20630 : public Minigame {
 public:
+    // 0x003DCB40: the three layer views. The top layer draws into a screen
+    // sized texture (sharing the back buffer's depth) with the System
+    // Cracker scene draw; the bottom and composite layers are views of
+    // pass 2 drawing into the back buffer.
+    void CreateLayerViews();
+
     // Slots 11 and 12: own copies of the base behaviour (true / nothing).
     bool Slot11() override;
     void Slot12() override;
     // Slot 16: true while the global value 0x010854AC is not above zero.
     // NOTE: the value's meaning is unknown.
     bool Slot16() override;
+
+    agl::AglTexture* topLayerTexture = nullptr;       // +0x124
+    agl::AglRenderTarget* topLayer = nullptr;         // +0x128
+    agl::AglRenderTarget* bottomLayer = nullptr;      // +0x12C
+    agl::AglRenderTarget* compLayer = nullptr;        // +0x130
+    bool layerViewsCreated = false;                   // +0x134
 };
+
+// Scene draw of the System Cracker's top layer view (0x003E3428).
+void DrawSystemCrackerTopLayer();
+// End of the main thread's frame: hands the frame's layer views to the
+// render thread (0x003DDA50).
+void SystemCrackerEndFrame();
+// Render thread: the views of the frame, layered or the plain scene view
+// of `view` (0x003DD974).
+void SystemCrackerRenderViews(agl::AglRenderTarget* view);
 
 // Minigame of vtable 0x00B206A8 (constructor 0x0047C8A0).
 class MinigameB206A8 : public Minigame {
@@ -291,7 +370,16 @@ public:
 // Penguin balance (vtable 0x00B20850, constructor 0x003F834C).
 class PenguinBalanceMinigame : public PenguinMinigame {
 public:
+    // 0x003F834C. `config` is the goal's configuration (MinigameConfig
+    // words: 0 the director script, 16 a factor read into field_104).
+    PenguinBalanceMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinBalanceMinigame() override;
+    // Slot 23 (0x003FE750): a montage round starts: the counter and banner
+    // texts show, the start script runs, the stand-in shows (its hidden
+    // part stays hidden) and the game camera is pushed.
+    void Slot23() override;
+    // Slot 24 (0x003FE918): a running game puts all of that away again.
+    void Slot24() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
     void Slot12() override;
     void SetHudHidden(bool hidden) override;
@@ -300,8 +388,33 @@ public:
     bool Slot26() override;
     bool Slot27() override;
     bool Slot29() override;
+
+    const uint32_t* config = nullptr;  // +0x58 the goal's configuration words
+    bool field_5C = false;             // +0x5C bit 31
+    uint8_t field_5D = 0;
+    uint32_t field_60 = 0;
+    uint32_t field_64 = 0;
+    uint32_t field_68 = 0;
+    float field_70 = 1.0f;
+    float field_74 = 1.0f;
+    uint32_t field_78 = 0;
+    uint32_t field_7C = 0;
+    ape::Vec3 field_E0{};              // +0xE0
+    ape::Vec4 field_F0{0.0f, 0.0f, 0.0f, 1.0f};   // +0xF0 a rotation (identity)
+    uint32_t field_100 = 0;
+    float field_104 = 1.0f;            // +0x104 configuration word 16
+    uint32_t field_108 = 0;
+    uint32_t field_10C = 0;
     ape::ApeTArray<void*> field_110;   // +0x110
+    uint32_t field_124 = 0;
+    uint32_t field_128 = 0;
+    entity::Entity* standIn = nullptr; // +0x12C the player, or the montage's copy of it
+    uint32_t field_130 = 0;
+    uint8_t field_160[4] = {};
+    uint32_t field_164 = 0;
     uint8_t flags[4] = {};             // +0x168
+    uint32_t field_16C = 0;
+    uint8_t field_174 = 0;
 };
 
 // Configuration of the dodge game (goal configuration words 0-18).

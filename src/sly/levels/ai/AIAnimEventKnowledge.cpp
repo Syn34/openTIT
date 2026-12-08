@@ -93,6 +93,11 @@ void AnimEventKnowledgeReleaseSlot(uint32_t userData)
     knowledge::Library()->Remove(userData);
 }
 
+// The fourth callback of the AI's clip holder (holder field 0x11C) does
+// nothing; the port's clip manager takes no such callback.
+// @func 0x0006528C AnimEventKnowledgeUnusedCallback
+void AnimEventKnowledgeUnusedCallback() {}
+
 } // namespace ai
 } // namespace levels
 } // namespace sly

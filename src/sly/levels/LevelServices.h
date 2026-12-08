@@ -8,6 +8,7 @@
 
 #include "ape/math/ApeMath.h"
 #include "ape/xml/ApeXml.h"
+#include "agl/AglStencilShadow.h"
 
 #include <cstdint>
 
@@ -74,6 +75,8 @@ ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t na
 bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object);
 // World position of an object (+0x40).
 ape::Vec3 ObjectWorldPosition(const ape::ApeRefCounted* object);
+// The object's local transform (ApeObj +0x10).
+ape::Matrix34 ObjectLocalTransform(const ape::ApeRefCounted* object);
 // Animation controller an object variable carries (+0x24, set by the
 // entity code), or null.
 void* ObjectVarAnimController(const ape::ApeAnimScriptObjectVar* var);
@@ -461,8 +464,13 @@ void SentryLightReverse(WorldObject* light);
 void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t mode, const ape::Vec3& position);
 
 // ---------------------------------------------------------------------------
-// Sun light / shadow settings (render object 0x00F66FD0)
+// Sun light / shadow settings: the renderer's hook object (agl::AglRenderHook,
+// console pointer 0x00F66FD0). The world creates it with its shadow maps
+// (0x005868D0, an AglShadowSettings subclass with vtable 0x00B24228) and
+// installs it as the render hook; the game reaches it through the hook.
 
+// One shadow cascade: an agl::AglShadowMap of the hook (+0x04 / +0x08).
+// NOTE: only the fields the game sets are modelled here.
 struct SunLightCascade {
     float splitStart = 0.0f;   // +0x04
     float splitEnd = 0.0f;     // +0x08
@@ -470,21 +478,26 @@ struct SunLightCascade {
     float depthMax = 0.0f;     // +0x18
     float field_600 = 0.0f;    // +0x600 NOTE: set to 1 with the default splits
 };
-struct SunLightSettings {
+// The direction (+0x20) and colour (+0x30) are the hook's own sunDirection
+// and sunColor (engine default colour 0.5/0.5/0.5/1).
+struct SunLightSettings : agl::AglRenderHook {
     enum : uint8_t { kFlag_Dirty = 0x20 };   // +0x60 bit 5: settings changed
     SunLightCascade* cascade[2] = {};   // +0x04, +0x08
-    ape::Vec3 direction{};              // +0x20
-    float color[4] = {};                // +0x30 NOTE: engine default 0.5/0.5/0.5/1
     float field_40 = 0.0f;              // +0x40
     float intensity = 0.0f;             // +0x44
+    float range = 50.0f;                // +0x54 shadow range
     float field_58 = 0.0f;              // +0x58
     int32_t mode = 0;                   // +0x5C shadow mode (0 or 1)
     uint8_t flags = 0;                  // +0x60
     float value100 = 0.0f;              // +0x100 NOTE: meaning unknown
     float value108 = 0.0f;              // +0x108 NOTE: meaning unknown
     float value10C = 0.0f;              // +0x10C NOTE: meaning unknown
+
+    // Virtual slots 6 and 7 (AglShadowSettings 0x007A2330 / 0x007A2328).
+    virtual void SetRange(float value) { range = value; }
+    virtual float Range() const { return range; }
 };
-// The level's settings, or null.
+// The installed hook when it is the level's sun light, or null.
 SunLightSettings* GetSunLightSettings();
 // Virtual slot 6 of the settings object: the shadow range.
 void SunLightSetRange(SunLightSettings& light, float range);

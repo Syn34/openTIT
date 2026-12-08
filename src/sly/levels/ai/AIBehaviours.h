@@ -888,6 +888,12 @@ public:
     // Knocks the first collected entity out (a plain hit from El Jefe) and
     // lets go of it; the last one takes its place (0x0004B33C).
     void KnockOutSpawned();
+    // Runs the current letter of a tower attack pattern and moves on to the
+    // next one (wrapping); each letter starts an attack state, two of them
+    // with their clip played at `speed` (0x0004E9E8). Without a tower ready
+    // he goes back to state 0.
+    void RunPatternStep(float speed, const char* pattern);
+    int32_t patternPos = 0;             // +0x6E0 letter of the pattern played next
     // Counts the lightning timer down; when it runs out a random one of the
     // ten lightning scripts plays and the timer is re-armed (0x0004B4A8).
     void UpdateLightning(float dt);
@@ -918,6 +924,10 @@ public:
     float GravitySpeed() override;
     void OnTauntChance() override;
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
+    // Messages: the shock wave starts (two messages), the platform flag
+    // (+0x1850) goes on or off, and she moves to the previous patrol point or
+    // to the final phase's point (entering phase 9); then the base handling.
+    void OnMessage(const entity::EntityMessage& msg) override;
     // Slot 49: hits only count while she is open to them (state 5, or state
     // 12 after three seconds) and come from the right attack (flag bit 12,
     // category 1); outside phase 9 they hurt her character. The side she
@@ -957,6 +967,16 @@ public:
     void UpdateShockWave(float dt);
     float shockWaveRadius = 0.0f;   // +0x183C
     bool shockWaveActive = false;   // +0x1840
+    bool field_1850 = false;        // +0x1850 NOTE: set and cleared by level messages, meaning unknown
+    // Slot 58: leaving a state: the intro (3) hides the stage set-up, takes
+    // the fight's spawned entities to script state 0x879F2BDA and drops the
+    // intro camera; the glass block state (2) puts the blocks down; the
+    // final camera (19) goes; the open pose (5) restores the time scale;
+    // leaving state 23 puts her on her patrol point; state 0 shows her.
+    // Afterwards a default camera on top of the camera stack reloads its
+    // target settings (0x0005B430).
+    void ExitState() override;
+    Entity* stageEntities[2] = {};  // +0x6D0 / +0x6D4 NOTE: shown by the intro, roles unknown
     // +0x6DC entities the fight spawned (released, killing them, on detach).
     static constexpr int kMaxSpawned = 256;
     Entity* spawned[kMaxSpawned] = {};
@@ -964,16 +984,47 @@ public:
     // NOTE: their roles are not known.
     ape::world::ApeObj* stageObjectsA[5] = {};
     ape::world::ApeObj* stageObjectsB[5] = {};
-    // +0x1418 entities released without killing on detach (count +0x1818).
+    float musicNoteTime = 0.0f;     // +0x1410 time the final phase's notes have been flying
+    // The final phase's music notes: dead ones are dropped (released), a
+    // live one within 1.5 units of the player hits the player (impact of
+    // Entity.MsDecibel.Final.MusicNoteDamage away from Ms Decibel's
+    // position) (0x000560A0).
+    void UpdateMusicNotes(float dt);
+    // +0x1418 entities released without killing on detach (count +0x1818):
+    // the music notes of the final phase.
     static constexpr int kMaxReleased = 256;
     Entity* releasedOnDetach[kMaxReleased] = {};
     int32_t releasedCount = 0;      // +0x1818
+    camera::CameraMode* introCamera = nullptr;    // +0x1404
+    camera::CameraMode* finalCamera = nullptr;    // +0x1844 removed when state 19 ends
     AICameraMode* fightCamera = nullptr;   // +0x1848
-    Entity* field_1854 = nullptr;   // +0x1854 released (killed) on detach when still alive
+    uint32_t field_184C = 0;        // +0x184C cleared with the final camera
+    // +0x1854 the stage's video screen ("JumboTron") that slides along the
+    // fight spline; released (killed) on detach when still alive.
+    Entity* jumboTron = nullptr;
+    float jumboTronParam = 0.0f;    // +0x1858 its spline parameter
+    // Slides the video screen along the fight spline towards the point
+    // closest to the player (or to a point in front of the camera with
+    // Entity.MsDecibel.JumboTron.PosTypeCamera), at most
+    // Entity.MsDecibel.JumboTron.MaxSpeed per second and within the stretch;
+    // it faces along the spline, upright (0x00055E10).
+    void MoveJumboTron(float dt);
     uint32_t field_1880 = 0;        // +0x1880
 
     int32_t phase = 0;         // +0x134
-    int32_t counterAttacks = 0;   // +0x138 NOTE: counted down by CheckCounterAttack, never below 0
+    // +0x138 position in the current attack pattern; the counter attack
+    // steps it back once so the interrupted attack comes again.
+    int32_t patternStep = 0;
+    // +0x13C attack pattern in use (Entity.MsDecibel.Pattern_*: Platform1-3,
+    // Final1-4).
+    int32_t pattern = 0;
+    // The state of the pattern's next letter (W 16, M 13, H 7, B 11, anything
+    // else or the end 12), stepping on.
+    int NextPatternState();
+    // Slot 53: the state after the one that just ended (the pattern's next
+    // attack, the follow-ups of the multi-part attacks, the cut-scene
+    // intro (3) and the open pose (5)) (0x00057848).
+    void ChooseState() override;
     // One glass block of the stage (0x14 bytes): the block and the arm that
     // raises it ("INST_GlassBlockA<row><column>" / "INST_GlassBlockArmA..").
     struct GlassBlock {
@@ -1002,7 +1053,8 @@ public:
     float stretchEnd = 1.0f;                            // +0x186C
     int32_t hitsTaken = 0;     // +0x181C
     bool dodgeSide = false;    // +0x1820
-    bool started = false;      // +0x1870
+    // +0x1870 set by Start(): the screen snaps to its place on the next move.
+    bool started = false;
 };
 class ParadoxAI : public AIController {
 public:

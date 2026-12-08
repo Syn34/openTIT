@@ -488,6 +488,34 @@ void BvpFighter::KeepInArena(float radius, const ape::Vec3& centre)
     }
 }
 
+// @func 0x003AC560 BvpFighter::TurnToOpponent
+void BvpFighter::TurnToOpponent(float /*dt*/, float blend)
+{
+    const ape::Matrix34 current = EntityTransform(actor);
+    const ape::Vec3 target = EntityPosition(opponent->actor);
+    ape::Vec3 forward = {target.x - current.translation.x, 0.0f, target.z - current.translation.z, 0.0f};
+    if (forward.x != 0.0f || forward.z != 0.0f) {
+        const float inv = 1.0f / std::sqrt(forward.x * forward.x + forward.z * forward.z);
+        forward = {forward.x * inv, 0.0f, forward.z * inv, 0.0f};
+    }
+    ape::Matrix34 wanted = FloorFrame(forward, current.translation);
+    ape::Matrix34NormalizeAxes(wanted);
+
+    const float t = std::clamp(blend, 0.0f, 1.0f);
+    ape::Quat from;
+    ape::Quat to;
+    ape::QuatFromMatrix34(from, current);
+    ape::QuatFromMatrix34(to, wanted);
+    ape::Quat turned;
+    ape::QuatSlerp(turned, from, to, t);
+    ape::Matrix34 frame;
+    ape::Matrix34FromQuat(frame, turned, current.translation);
+    ape::Matrix34NormalizeAxes(frame);
+    frame.translation = current.translation;
+    if (!ape::Matrix34RotationEqual(1e-5f, frame, current))
+        EntityMoveTo(actor, frame);
+}
+
 // @func 0x003AC8C0 BvpFighter::TurnTowards
 void BvpFighter::TurnTowards(const ape::Vec3& direction, float blend)
 {

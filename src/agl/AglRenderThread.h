@@ -5,6 +5,8 @@
 // WaitRenderStart (main -> render) and WaitRenderComplete (render -> main).
 #pragma once
 
+#include <thread>
+
 #include <cstdint>
 
 namespace agl {
@@ -26,6 +28,13 @@ void EndFrame(int phase);
 // Start of a render frame: advances the renderer clocks, resets the GPU
 // state and binds the back buffer, starts the draw list's frame.
 void BeginRenderFrame();
+// End of a render frame: closes the frame's vertex buffers, unbinds every
+// texture and vertex attribute, serves a pending frame capture and
+// submits the GPU frame.
+void EndRenderFrame();
+// Main thread end of an overlapped frame: frame pacing and the measured
+// frame time.
+void FinishDisplayFrame();
 // GPU side of the frame start: gamma, render state reset, stereo eye and
 // (with 'clearBackBuffer') a full clear of the back buffer.
 void BeginGpuFrame(bool clearBackBuffer);
@@ -36,6 +45,27 @@ void BeginBackBufferFrame();
 // platform part, which has nothing to do). Always true.
 bool AglUpdate();
 bool AglPlatformUpdate();
+// Platform part of the renderer shutdown (closes the GPU device).
+bool AglPlatformShutdown();
+// Closes the frame's command list and submits it (end of EndRenderFrame).
+void SubmitGpuFrame();
+// Prints the GPU state when a flip is overdue.
+void ReportGpuStall(uint32_t swapLabel);
+// Records the thread that drives the GPU from now on (the calling thread
+// for a default id). While none is set, FlushRendering flips the queued
+// frame itself.
+void SetGpuContextOwner(std::thread::id owner = std::thread::id());
+// Display refreshes each frame stays on screen (0x010F0E68; 2 runs at 30 Hz).
+void SetDisplayFrameInterval(uint32_t interval);
+// Display refresh rate in Hz (set by the video mode selection).
+void SetDisplayRefreshRate(float hz);
+// Clears the flip label count and the pending frame (display start-up).
+void ResetDisplayFlipState();
+// Value the GPU writes into the flip label at the last queued flip.
+int32_t GetFlipLabelValue();
+uint32_t GetDisplayFrameInterval();
+// GPU time of the previous frame in milliseconds (0 when unknown or above 30).
+uint32_t GetGpuFrameTimeMs();
 uint32_t GetAglUpdateCount();
 // Seconds the renderer has run (0x010DD9E0), the sum of the frame times.
 float GetRenderTime();

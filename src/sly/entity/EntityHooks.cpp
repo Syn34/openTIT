@@ -1,5 +1,6 @@
 // openTIT - Entity layer calls into systems that are not ported yet (see EntityHooks.h).
 #include "sly/components/AnimComponent.h"
+#include "sly/components/ProjectorComponent.h"
 #include "sly/components/SimplePhysics.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/components/Components.h"
@@ -13,7 +14,10 @@
 
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeBase.h"
+#include "ape/world/ApeTags.h"
 #include "sly/physics/PhysicsWorld.h"
+
+#include <vector>
 
 namespace sly {
 namespace entity {
@@ -24,12 +28,28 @@ void EntitySetUpObject(Entity*, const EntityInstanceDesc&) {}
 void EntityApplyAttachments(Entity*, const EntityInstanceDesc&) {}
 
 // CreateComponent (0x002635E8) lives in sly/components/ComponentFactory.cpp.
-// TODO(0x0025D370 ProjectorComponent): the projector component is not ported.
-ape::Vec3 ProjectorOffset(const EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
-ape::Vec3 ProjectorAngles(const EntityComponent*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
-void ProjectorSetPose(EntityComponent*, const ape::Vec3&, const ape::Vec4&) {}
-void ProjectorSetAlpha(EntityComponent*, float) {}
-void ProjectorSetAlphaByte(EntityComponent*, uint8_t) {}
+// The projector component lives in sly/components/ProjectorComponent.h.
+ape::Vec3 ProjectorOffset(const EntityComponent* projector)
+{
+    return static_cast<const components::ProjectorComponent*>(projector)->BaseOffset();
+}
+ape::Vec3 ProjectorAngles(const EntityComponent* projector)
+{
+    return static_cast<const components::ProjectorComponent*>(projector)->BaseAngles();
+}
+void ProjectorSetPose(EntityComponent* projector, const ape::Vec3& position, const ape::Vec4& rotation)
+{
+    static_cast<components::ProjectorComponent*>(projector)->SetPose(position, rotation);
+}
+// The opacity is the projection scale (+0xA8).
+void ProjectorSetAlpha(EntityComponent* projector, float alpha)
+{
+    static_cast<components::ProjectorComponent*>(projector)->SetScale(alpha);
+}
+void ProjectorSetAlphaByte(EntityComponent* projector, uint8_t alpha)
+{
+    static_cast<components::ProjectorComponent*>(projector)->SetColorAlpha(alpha);
+}
 ape::Vec3 CenterComponentOffset(EntityComponent* component)
 {
     return static_cast<components::SimplePhysicsComponent*>(component)->CenterOffset();
@@ -234,11 +254,18 @@ void QueueObjectFlash(ape::world::ApeObj* object, const uint8_t color[4], bool a
     (void)object; (void)color; (void)additive;
 }
 
-// TODO(0x00557CFC CreateTagData)
+// The tag table builder is ape::world::CreateTagData (0x00557CFC); the
+// arguments keep their console order (TagParam::field_08 is the value type,
+// 0 = a four-byte value).
 ape::world::ApeTagData* CreateTagData(uint32_t id, uint32_t type, uint32_t count, const TagParam* params)
 {
-    (void)id; (void)type; (void)count; (void)params;
-    return nullptr;
+    std::vector<ape::world::ApeTagParam> converted(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        converted[i].key = params[i].key;
+        converted[i].value = params[i].value;
+        converted[i].type = params[i].field_08;
+    }
+    return ape::world::CreateTagData(id, type, count, converted.data());
 }
 
 // TODO(0x004A22D8 CreateSplineInstance)

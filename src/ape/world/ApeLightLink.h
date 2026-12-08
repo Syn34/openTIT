@@ -23,6 +23,9 @@ void UpdateLightLinks();
 // Brings the object's light selection and light data up to date; creates
 // the light link on first use (0x005832FC).
 void UpdateObjectLightLink(ApeRenderObj* obj);
+// Refills the object's local light entries from the light records (the
+// selection is kept).
+void FillLocalLightData(ApeRenderObj& obj);
 // Forces the global light selection of a link to be redone.
 void InvalidateLightSelection(AglLightLink* link);
 

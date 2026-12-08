@@ -596,5 +596,8 @@ void AnimController::SetFootIkEnabled(uint32_t name, bool enabled)
     }
 }
 
+// @func 0x0034CC30 AnimFrameHook
+void AnimFrameHook() {}
+
 } // namespace anim
 } // namespace sly

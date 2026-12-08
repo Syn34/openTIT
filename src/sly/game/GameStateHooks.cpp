@@ -1,9 +1,13 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
 #include "agl/AglParticleEmitter.h"
+#include "agl/AglRenderThread.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/game/SlyGameRender.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/EntityModuleApi.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/FxManager.h"
 #include "sly/levels/ARServer.h"
@@ -49,7 +53,7 @@ void FxManagerUpdate(float dt)
         fx->Update(dt);
 }
 void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
-void ResetEntities(bool) {}
+void ResetEntities(bool unload) { entity::ResetEntityModule(unload); }
 void WorldClearLevelObjects() {}
 void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
 void AnimStreamingShutdown() {}
@@ -178,6 +182,8 @@ void GadgetsDraw() {}
 void AiNotifyMainView(agl::AglRenderTarget*) {}
 void WorldPrepareView(agl::AglRenderTarget*) {}
 void WorldObjectDrawCallback(void*, bool) {}
+// Empty on the console as well.
+// @func 0x00365A50 HudDrawWorldElements
 void HudDrawWorldElements() {}
 void TimeSourceDraw(void*) {}
 void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
@@ -191,14 +197,29 @@ void SetAppLoading(bool on)
 {
     GetAppRuntime().loading = on;
 }
-void SetFrameInterval(uint32_t) {}
-uint32_t DefaultFrameInterval() { return 0; }
+void SetFrameInterval(uint32_t interval)
+{
+    agl::SetDisplayFrameInterval(interval);
+}
+// The default interval is a byte (0x010B7850) that nothing in the shipped
+// game writes, so it stays 0: no pacing, the game runs at the display rate.
+static uint8_t g_defaultFrameInterval = 0;
+uint32_t DefaultFrameInterval() { return g_defaultFrameInterval; }
 void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
 
 // TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
 // 0x0034A8DC): the animation streaming and clip modules' level set-up.
 void PhysicsLevelInit() {}
+
+// The report function PhysicsLevelInit hands to Havok's base system
+// (descriptor 0x00F39E88): the release build drops every message.
+// @func 0x0049B4DC HavokReport
+void HavokReport(const char* message, void* context)
+{
+    (void)message;
+    (void)context;
+}
 // The map element's show (0x00386560) and hide (0x00386140).
 void MapScreenShow(hud::HudObject* map)
 {
@@ -225,8 +246,28 @@ void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
 gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
 void SetEntitySuspendDistance(float) {}
-// TODO: the first three switches (0x010DDAD4..6) have no ported reader yet;
+// TODO: the first and third switches (0x010DDAD4, 0x010DDAD6) have no
+// ported reader yet; the second orders the outline draw (DrawFullScene) and
 // the fourth selects the single sprite emitter list (0x010F0A41).
-void SetLevelAiSwitches(bool, bool, bool, bool d) { agl::SetSingleSpriteEmitterList(d); }
+namespace {
+bool g_levelOutlinesLate = false;   // 0x010DDAD5
+} // namespace
+void SetLevelAiSwitches(bool, bool b, bool, bool d)
+{
+    g_levelOutlinesLate = b;
+    agl::SetSingleSpriteEmitterList(d);
+}
+bool LevelOutlinesLate() { return g_levelOutlinesLate; }
+// Stands for 0x003DD974 (not ported): its split views and ripple grid
+// pass are not ported; the plain scene view is drawn.
+void MinigameRenderViews(gameplay::Minigame*, agl::AglRenderTarget* view)
+{
+    if (g_game)
+        DrawSceneView(*g_game, view);
+}
+// Stands for 0x005AC54C (not ported yet): nothing is drawn.
+void RenderInstancePassViews() {}
+// Stands for 0x0048C91C / 0x0051A918 (not ported yet): nothing is drawn.
+void HudViewDrawScene() {}
 
 } // namespace sly

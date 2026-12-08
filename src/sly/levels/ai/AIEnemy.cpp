@@ -831,9 +831,9 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
         break;
     case 1:
         if (const AIHitSource* attack = info->hitSource) {
-            if (((attack->flags44 >> 26) & 0xF) == 8)
+            if (attack->AttackKind() == 8)
                 field_180 = 1;
-            const uint32_t side = attack->flags48 >> 30;
+            const uint32_t side = attack->SwingSide();
             if (side == 2)
                 enemyFlagsB |= kEB_HitSide;
             else if (side == 1)

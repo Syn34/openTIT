@@ -259,17 +259,17 @@ ProjectorComponent::ProjectorComponent(const ProjectorComponentDesc* desc)
     lightTargetOffset = desc->vec70;
 
     // Light source.
-    sourceTexture = agl::FindTexture(desc->sourceTexture);
-    sourceColor = desc->sourceNormColor;
-    lightFadeDist = desc->fadeDist;
-    lightFadeRange = desc->fadeRange;
+    draw.texture = agl::FindTexture(desc->sourceTexture);
+    draw.color = desc->sourceNormColor;
+    draw.fadeDist = desc->fadeDist;
+    draw.fadeRange = desc->fadeRange;
     if (desc->valueE0 < 12)
-        segments = 12;
+        draw.segments = 12;
     else if (desc->valueE0 > 32)
-        segments = 32;
+        draw.segments = 32;
     else
-        segments = static_cast<uint16_t>(desc->valueE0);
-    rings = sourceTexture ? 8 : 2;
+        draw.segments = static_cast<uint16_t>(desc->valueE0);
+    draw.rings = draw.texture ? 8 : 2;
     self = this;
     sourceKind = desc->sourceKind;
     fadeDist = desc->fadeDist;
@@ -284,13 +284,13 @@ ProjectorComponent::ProjectorComponent(const ProjectorComponentDesc* desc)
         sourceRadius = desc->sourceRadius;
         sourceOffset = desc->sourceOffsetPos;
         sourceVec = desc->sourceVec;
-        BuildConeMesh(volume, rings, segments);
+        BuildConeMesh(volume, draw.rings, draw.segments);
         break;
     case kProjectorSource_1:
     case kProjectorSource_2:
         sourceScale = desc->sourceScale;
         sourceFlags |= kFlag_FrameDirty | kFlag_ShapeDirty;
-        BuildTubeMesh(volume, rings, segments);
+        BuildTubeMesh(volume, draw.rings, draw.segments);
         break;
     default:
         break;
@@ -318,9 +318,9 @@ ProjectorComponent::~ProjectorComponent()
         if (auto* controller = static_cast<anim::AnimController*>(owner->animController))
             controller->RemoveListener(reinterpret_cast<void*>(&AnimEventCallback), this);
     }
-    agl::MemBlockFree(&volume2.indices);
-    agl::MemBlockFree(&volume2.vertices[1]);
-    agl::MemBlockFree(&volume2.vertices[0]);
+    agl::MemBlockFree(&draw.mesh.indices);
+    agl::MemBlockFree(&draw.mesh.vertices[1]);
+    agl::MemBlockFree(&draw.mesh.vertices[0]);
     agl::MemBlockFree(&volume.indices);
     agl::MemBlockFree(&volume.vertices[1]);
     agl::MemBlockFree(&volume.vertices[0]);
@@ -415,7 +415,7 @@ void ProjectorComponent::SetAlert(bool alert)
     color = alert ? alertColor : normColor;
     if (RenderProjector* record = Record())
         CopyColor(record->color, color);
-    sourceColor = alert ? sourceAlertColor : sourceNormColor;
+    draw.color = alert ? sourceAlertColor : sourceNormColor;
     alerted = alert;
 }
 
@@ -450,8 +450,8 @@ void ProjectorComponent::SetLength(float length)
     if (RenderProjector* record = Record())
         record->farZ = record->nearZ + length;
     const float ratio = depth > 0.0f ? length / depth : length;
-    lightFadeDist = fadeDist * ratio;
-    lightFadeRange = fadeRange * ratio;
+    draw.fadeDist = fadeDist * ratio;
+    draw.fadeRange = fadeRange * ratio;
 }
 
 void ProjectorComponent::SetPose(const ape::Vec3& newPosition, const ape::Vec4& newRotation)
@@ -546,8 +546,8 @@ void ProjectorComponent::Update(float dt)
         const float distance = std::sqrt(Dot(toTarget, toTarget));
         record->farZ = record->nearZ + distance;
         const float ratio = depth > 0.0f ? distance / depth : distance;
-        lightFadeDist = fadeDist * ratio;
-        lightFadeRange = fadeRange * ratio;
+        draw.fadeDist = fadeDist * ratio;
+        draw.fadeRange = fadeRange * ratio;
     }
 
     // Projection frame: from the projector along its z axis, y up.

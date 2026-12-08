@@ -47,6 +47,8 @@ struct DepthFunc         { CompareFunc func; };
 struct DepthMask         { bool write; };
 struct DepthBoundsTestEnable { bool enable; };
 struct DepthBounds       { float zMin, zMax; };
+// Hierarchical depth / stencil culling (a performance hint).
+struct ZcullEnable       { bool depth, stencil; };
 struct StencilTestEnable { bool enable; };
 struct StencilMask       { uint32_t mask; };
 struct StencilFunc       { CompareFunc func; int32_t ref; uint32_t mask; };
@@ -108,13 +110,18 @@ struct InlineTransfer    { GpuPtr dst; uint32_t dwordCount; size_t dataOffset; }
 struct CopyImage         { GpuPtr dst; uint32_t dstPitch; uint16_t dstX, dstY;
                            GpuPtr src; uint32_t srcPitch; uint16_t srcX, srcY;
                            uint16_t width, height; uint8_t bytesPerPixel; };
+// Whole-image copy that stretches the source over the destination (the
+// console's scaled image transfer). 'filter' selects bilinear filtering.
+struct ScaleImage        { GpuPtr dst; uint32_t dstPitch; uint16_t dstWidth, dstHeight;
+                           GpuPtr src; uint32_t srcPitch; uint16_t srcWidth, srcHeight;
+                           uint8_t bytesPerPixel; bool filter; };
 
 } // namespace cmd
 
 using Command = std::variant<
     cmd::AlphaTestEnable, cmd::AlphaFunc, cmd::BlendEnable, cmd::BlendEnableMrt, cmd::BlendFunc,
     cmd::BlendEquationCmd, cmd::BlendColor, cmd::ColorMaskCmd, cmd::ColorMaskMrt,
-    cmd::DepthTestEnable, cmd::DepthFunc, cmd::DepthMask, cmd::DepthBoundsTestEnable, cmd::DepthBounds,
+    cmd::DepthTestEnable, cmd::DepthFunc, cmd::DepthMask, cmd::DepthBoundsTestEnable, cmd::DepthBounds, cmd::ZcullEnable,
     cmd::StencilTestEnable, cmd::StencilMask, cmd::StencilFunc, cmd::StencilOpCmd,
     cmd::CullFaceEnable, cmd::CullFaceCmd, cmd::FrontFaceCmd, cmd::PolygonOffset, cmd::LineWidth,
     cmd::RestartIndexEnable, cmd::RestartIndex, cmd::UserClipPlaneControl, cmd::AntiAliasingControl,
@@ -126,7 +133,7 @@ using Command = std::variant<
     cmd::VertexAttribute, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInline,
     cmd::Reference, cmd::WaitLabel, cmd::WriteLabel, cmd::TimeStamp, cmd::ZPassPixelCountEnable,
     cmd::ClearReport, cmd::GetReport, cmd::ReportLocation, cmd::Call, cmd::Return, cmd::Jump, cmd::Nop,
-    cmd::Flip, cmd::InlineTransfer, cmd::CopyImage>;
+    cmd::Flip, cmd::InlineTransfer, cmd::CopyImage, cmd::ScaleImage>;
 
 class CommandList {
 public:
@@ -168,6 +175,7 @@ public:
     void SetDepthMask(bool write);
     void SetDepthBoundsTestEnable(bool enable);
     void SetDepthBounds(float zMin, float zMax);
+    void SetZcullEnable(bool depth, bool stencil);
     void SetStencilTestEnable(bool enable);
     void SetStencilMask(uint32_t mask);
     void SetStencilFunc(CompareFunc func, int32_t ref, uint32_t mask);
@@ -243,6 +251,7 @@ public:
     bool Flip(uint8_t buffer);
     void InlineTransfer(GpuPtr dst, const uint32_t* data, uint32_t dwordCount);
     void CopyImage(const cmd::CopyImage& copy);
+    void ScaleImage(const cmd::ScaleImage& scale);
 
 private:
     bool Push(const Command& command);

@@ -99,6 +99,19 @@ uint32_t StrToUL(const char* s, char** end, int base);
 long long StrToLL(const char* s, char** end, int base);
 unsigned long long StrToULL(const char* s, char** end, int base);
 double StrToD(const char* s, char** end);
+// Floating point parser front end (NumberScan.cpp).
+enum NumberPrefix : int {
+    kNumber_Invalid  = 0,
+    kNumber_Decimal  = 1,
+    kNumber_Hex      = 2,
+    kNumber_Infinity = 3,
+    kNumber_NaN      = 4,
+    kNumber_KindMask = 7,
+    kNumber_Negative = 8,
+};
+int ClassifyNumberPrefix(const char** cursor, const char** end);
+int ScanDecimalDigits(const char* start, const char* s, char** end, int32_t* words, int maxWords);
+int ScanHexDigits(const char* start, const char* s, char** end, int32_t* words, int maxWords);
 
 int AtExit(void (*func)());
 void RunAtExitHandlers();
@@ -212,6 +225,25 @@ short LongDoubleScale(double* value, long exponent);
 // zero). Returns kFloat_Finite if bits were dropped, kFloat_Zero if the value
 // was already exact (or zero), kFloat_Inf / kFloat_NaN for those values.
 short FloatTruncate(float* value, short fractionBits);
+
+// _FDnorm(): normalises the fraction of a zero-exponent float in place and
+// returns the exponent the value needs (1 when nothing had to move).
+short FloatNormalize(float* value);
+
+// Extended precision format of the number conversions (ExtFloat.cpp):
+// value = mantissa * 2^(exponent - 0x3FFF - 63), mantissa normalised (bit 63
+// set) or zero. Always a magnitude.
+struct ExtFloat {
+    int32_t exponent;
+    uint64_t mantissa;
+};
+ExtFloat ExtFromDouble(double value);
+ExtFloat ExtMultiply(ExtFloat a, ExtFloat b);
+ExtFloat ExtAdd(ExtFloat a, ExtFloat b);
+ExtFloat ExtSubtractAligned(ExtFloat a, ExtFloat b);
+ExtFloat ExtScaleByPowerOfTen(ExtFloat value, int power);
+double ExtToDouble(ExtFloat value, int* flags);
+double ScaleByPowerOfTen(double value, int power, int* flags);
 
 // single precision libm (FloatMath.cpp)
 float SqrtF(float x);

@@ -7,6 +7,7 @@
 
 #include "sly/components/DeferredReleases.h"
 #include "sly/components/FxComponent.h"
+#include "sly/components/ProjectorComponent.h"
 
 #include "sly/game/SlyGame.h"
 #include "sly/objects/Trigger.h"
@@ -100,15 +101,15 @@ void EntityJobSelectForPostUpdate(std::vector<Entity*>& out) { EntityJobSelectFo
 // The trigger report queue lives in sly/objects/Trigger.cpp.
 void FlushTriggerReports() { objects::FlushTriggerReports(); }
 void EntityPostUpdateDone() { components::FlushDeferredReleases(); }
-// TODO(0x0028BDB0): the targeting render callback (0x0028CF58 on the render
-// callback list 0x0119582C) and two linear allocators (0x8A0 / 0x1600 bytes,
-// 0x00F64A50 / 0x00F64A54).
-void EntityModuleLevelStartHooks() { components::ResetDeferredReleases(); }
+// The projectors' light volume renderer (0x0028BDB0): its draw callback on
+// the world renderer's callback list and its draw/release call buffers.
+// (The deferred releases are emptied by ResetEntityModule, 0x000CE110.)
+void EntityModuleLevelStartHooks() { components::LightVolumeLevelStart(); }
 
 // TODO(0x0028D7B0)
 void InstanceRenderPassDone(void* renderContext) { (void)renderContext; }
-// TODO(0x0028E320)
-void ListDPassBegin() {}
+// Frame start of the projectors' light volumes (0x0028E320).
+void ListDPassBegin() { components::QueueLightVolumes(); }
 
 // TODO(0x004A6DF0)
 void QueueObjectRenderRefresh(ape::world::ApeObj* object, bool recurse) { (void)object; (void)recurse; }

@@ -414,28 +414,41 @@ public:
     const PropertyBlock* settings = nullptr;
 };
 
-// The object a hit came from, as far as the AI reads it. NOTE: class unknown.
-struct AIHitSource {
-    uint8_t field_00[0x44];
-    uint32_t flags44;            // +0x44 bits 26-29: kind of the attack (8: NOTE: an attack that does not alert)
-    uint32_t flags48;            // +0x48 bits 30-31: Ms Decibel's dodge side (2 one way, 1 the other)
-};
-
-// Damage description handed to OnDamaged.
+// Damage description handed to OnDamaged: the hit record the entity
+// received (entity::EntityHitRecord, 0x80 bytes), read through the fields
+// the AI uses. The category (flags bits 13-15) selects the payload:
+//   0 collision  +0x20 contact normal
+//   1 impact     +0x20 direction away from the source, +0x48 bit 31 knocks
+//                down, bits 30-31 the swing side; +0x4C the linked record
+//                of the swing (hitSource)
+//   2 blast      +0x10 blast centre
+//   3 knockback  +0x10 direction
+//   4 projectile +0x20 direction, +0x3C knocks down
 struct AIDamageInfo {
-    uint32_t field_00 = 0;
+    uint32_t field_00 = 0;       // +0x00 (the record's vtable on the console)
     Entity* source = nullptr;    // +0x04
     uint32_t reaction = 0;       // +0x08 reaction hash (stun, shrink, scare, confuse...)
-    uint16_t field_0C = 0;       // +0x0C NOTE: bit 8 marks a hit with a position
+    uint16_t field_0C = 0;       // +0x0C damage bits. NOTE: bit 8 also read as "has a position"
     uint16_t flags = 0;          // +0x0E bit 12 from a player; bits 13-15 the category (EntityHitRecord)
-    ape::Vec3 position{};        // +0x10 where the hit landed (see field_0C)
+    ape::Vec3 position{};        // +0x10 categories 2 and 3 (see above)
     ape::Vec3 direction{};       // +0x20 direction of the hit (categories 0, 1 and 4)
     uint8_t field_30[0xC] = {};  // +0x30
     bool knockdown = false;      // +0x3C category 4: the hit knocks down
-    uint8_t field_3D[0xB] = {};  // +0x3D
-    int32_t field_48 = 0;        // +0x48 category 1: bit 31 knocks down (not heavies)
-    const AIHitSource* hitSource = nullptr;   // +0x4C
+    uint8_t field_3D[7] = {};    // +0x3D
+    // +0x44 bits 26-29 of a linked swing record: kind of the attack (8: NOTE:
+    // an attack that does not alert). Category 1 records keep the push
+    // strength here.
+    uint32_t flags44 = 0;
+    // +0x48 category 1: bit 31 knocks down (not heavies); bits 30-31 the side
+    // of the swing (2 one way, 1 the other).
+    int32_t field_48 = 0;
+    const AIDamageInfo* hitSource = nullptr;   // +0x4C category 1: the linked swing record
+
+    uint32_t SwingSide() const { return uint32_t(field_48) >> 30; }
+    uint32_t AttackKind() const { return (flags44 >> 26) & 0xF; }
 };
+// The record a category 1 hit links to (the swing it came from).
+using AIHitSource = AIDamageInfo;
 
 // One active melee attack volume (0x50 bytes on the console; sixteen in a
 // pool). NOTE: the port names them "sightings" after an older reading; an

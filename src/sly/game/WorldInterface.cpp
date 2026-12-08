@@ -12,6 +12,13 @@ bool WorldObjectIsGroup(const WorldObject* object) { (void)object; return false;
 
 uint32_t WorldObjectNameHash(const WorldObject* object) { (void)object; return 0; }
 ape::Vec3 InstancePosition(const WorldObject* instance) { (void)instance; return ape::Vec3{}; }
+ape::Matrix34 InstanceTransform(const WorldObject* instance)
+{
+    ape::Matrix34 m{};
+    m.xAxis.x = m.yAxis.y = m.zAxis.z = 1.0f;
+    m.translation = InstancePosition(instance);
+    return m;
+}
 ape::Vec3 CharacterPosition(const WorldObject* character) { (void)character; return ape::Vec3{}; }
 
 bool SpawnedIsAlive(const WorldObject* object) { (void)object; return false; }

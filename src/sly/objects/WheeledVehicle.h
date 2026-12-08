@@ -11,10 +11,14 @@
 //
 // Ported: destruction and release, the body interface (slots 34-36, 71,
 // 94-99), the reactions to destruction and hits, contact bookkeeping and the
-// controller hand-over, the definition. TODO: definition slots 3 (bounds of
-// the chassis template, 0x0022F860) and 7 (Spawn, 0x00234324), the constructor 0x00233728 (vehicle set-up 0x002331C0, wheels/parts
-// 0x0023099C-0x00232F00), Update 0x00238F78, PostUpdate 0x0023C168, the
-// transform reset 0x002300D0 and the vehicle components (0x0023D800..).
+// controller hand-over, the definition with its bounds, physics templates
+// and Spawn, the vehicle kit set-up (VehicleKit.h, 0x002331C0/0x00232F00 and
+// the component helpers), wheels, effects, scripts, controllers and the
+// trigger proxy. TODO: the constructor 0x00233728 (its Havok part: the
+// chassis clone, the vehicle instance and the part constraints), Update
+// 0x00238F78, PostUpdate 0x0023C168, the transform reset 0x002300D0 and the
+// game's driver input / kit component overrides (0x0023D800, 0x0023DF90,
+// 0x0023E0F0).
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -23,9 +27,11 @@
 #include "sly/objects/WheeledVehicleParts.h"
 
 #include <cstdint>
+#include <deque>
 #include <vector>
 
-namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; }
+namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeAnimScriptState; class ApeRefCounted; }
+namespace ape::world { class ApeDef; class ApeObj; struct ApeSkeletonBone; }
 namespace sly { namespace hud { class HudObject; } namespace audio { struct SoundName; } }
 namespace agl { class AglMaterial; }
 
@@ -34,6 +40,11 @@ namespace objects {
 
 struct PhysicsBody;
 struct RaycastVehicle;
+struct VehicleKitData;
+struct VehicleSteering;
+struct VehicleTransmission;
+struct VehicleBrake;
+struct VehicleSuspension;
 
 class WheeledVehicleDef;
 // A wheeled vehicle definition named in another one (name hash, resolved on
@@ -74,7 +85,7 @@ struct WheeledVehicleSettings {
     bool autoReverse = true;                   // 0x4AC / 0x4EC
     // <Steering>.
     float maxSteeringAngle = 0.6109f;          // 0x4B0 / 0x4F0 radians (35 degrees; degrees in the XML)
-    float field_4B4 = 31.2f;                   // 0x4B4 / 0x4F4 attribute 0x8A11092E. NOTE: 70 mph in m/s, a speed of full steering?
+    float maxSpeedFullSteeringAngle = 31.2f;   // 0x4B4 / 0x4F4 attribute 0x8A11092E (the steering component's; 70 mph in m/s)
     WheeledVehicleEngineDesc engine;           // 0x4B8 / 0x4F8 <Engine>
     // <brake>.
     float wheelsMinTimeToBlock = 1000.0f;      // 0x544 / 0x584
@@ -83,7 +94,7 @@ struct WheeledVehicleSettings {
     float frontalArea = 1.0f;                  // 0x554 / 0x594
     float dragCoefficient = 0.7f;              // 0x558 / 0x598
     float liftCoefficient = -0.3f;             // 0x55C / 0x59C
-    ape::Vec3 field_560{0.0f, -5.0f, 0.0f, 0.0f};   // 0x560 / 0x5A0 attribute 0x54BE2A18. NOTE: extra gravity?
+    ape::Vec3 extraGravity{0.0f, -5.0f, 0.0f, 0.0f};   // 0x560 / 0x5A0 attribute 0x54BE2A18 (the aerodynamics component's)
     ape::Vec3 field_570{0.0f, -5.0f, 0.0f, 0.0f};   // 0x570 / 0x5B0 attribute 0x5196205B
     float field_580 = -1.0f;                   // 0x580 / 0x5C0 attribute 0x90C9F34E (degrees)
     float field_584 = 1.0f;                    // 0x584 / 0x5C4 cosine of field_580 when that is positive
@@ -94,7 +105,7 @@ struct WheeledVehicleSettings {
     // <TyreMarks>.
     float minTyremarkEnergy = 100.0f;          // 0x59C / 0x5DC
     float maxTyremarkEnergy = 1000.0f;         // 0x5A0 / 0x5E0
-    int32_t field_5A4 = 128;                   // 0x5A4 / 0x5E4 attribute 0x9318184E
+    int32_t tyremarkPoints = 128;              // 0x5A4 / 0x5E4 attribute 0x9318184E: points of each wheel's tyre mark strip
     uint32_t tyremarkTexture = 0;              // 0x5A8 / 0x5E8 attribute 0xA3E926E0 (texture name hash)
     float field_5AC = 20.0f;                   // 0x5AC / 0x5EC attribute 0xE65EDF26
     float field_5B0 = -0.3f;                   // 0x5B0 / 0x5F0 attribute 0xE8727A38
@@ -108,8 +119,8 @@ struct WheeledVehicleSettings {
     uint32_t collisionScript = 0;              // 0x5D0 / 0x610 "script"
     float contactEffectInterval = 0.0f;        // 0x5D4 / 0x614 attribute 0xD7D971C4
     float contactEffectSpeed = 0.0f;           // 0x5D8 / 0x618 attribute 0x5C5F952F
-    float field_5DC = -1.0f;                   // 0x5DC / 0x61C attribute 0x2AA46FC8
-    ape::Vec3 field_5E0{};                     // 0x5E0 / 0x620 attribute 0x25CD67C9
+    float triggerProxyRadius = -1.0f;          // 0x5DC / 0x61C attribute 0x2AA46FC8: sphere the triggers see (none unless positive)
+    ape::Vec3 triggerProxyOffset{};            // 0x5E0 / 0x620 attribute 0x25CD67C9: its offset from the chassis (world axes)
     // Element 0x27AFC5F7.
     uint32_t script5F0 = 0;                    // 0x5F0 / 0x630 "script"
     float field_5F4 = 0.0f;                    // 0x5F4 / 0x634 attribute 0xD7D971C4
@@ -157,6 +168,18 @@ public:
     // Releases the chassis template, the wheels' physics objects and the
     // tyre mark material (0x0022DD9C).
     ~WheeledVehicleDef() override;
+    // Slot 3: the box of the chassis template's shape (the entity default
+    // until the template exists) (0x0022F860).
+    void GetBounds(ape::Aabb& out) const override;
+    // Slot 7: makes the physics templates, then the vehicle (0x00234324).
+    entity::Entity* Spawn(entity::EntityPlacement* placement) override;
+
+    // Makes the chassis template from the level body named in the settings
+    // (with the chassis mass, friction and centre of mass) and a template
+    // body for each wheel from its "rbDefName"; both only once. The
+    // template bodies leave the level's world. `collisionGroup` keeps the
+    // chassis and its wheels from colliding with each other (0x0022FAA0).
+    void ResolvePhysicsTemplates(uint32_t collisionGroup);
 
     WheeledVehicleSettings settings;           // 0x2EC (the plain fields)
     WheeledVehicleEffectsDesc effects;         // 0x338
@@ -223,9 +246,9 @@ public:
     // touches the ground and field_3CC / field_3D4; leaving some states
     // passes through their exit state first (0x002360A8).
     void UpdateScriptState();
-    // The same for the rider's script (+0x300), which takes state
-    // 0x7D22E5CD while contactDropTimer is zero (0x00235DC0).
-    void UpdateRiderScriptState();
+    // The same for the turbo script (+0x300), which takes state
+    // 0x7D22E5CD ("StartOff") while contactDropTimer is zero (0x00235DC0).
+    void UpdateTurboScriptState();
     // Called by the update (0x00238F78) and empty in the shipped game.
     // NOTE: name guessed (a stripped debug display, by the look of it).
     // @func 0x00236310 WheeledVehicle::DebugDisplay
@@ -236,21 +259,36 @@ public:
     // One attached part (+0x2A4, 0x80 bytes): a body held to the chassis by a
     // constraint, with five lists of owned effect records (0x14 bytes, the
     // object at +0x08) and an owned buffer.
+    // An effect of the definition playing on the vehicle (0x14 bytes): the
+    // emitter instance (null when the emitter is missing) with its own copy
+    // of the emitter definition, whose emit rate and speed are kept here and
+    // zeroed until the effect is driven.
     struct PartEffect {
-        uint32_t field_00 = 0;
-        uint32_t field_04 = 0;
-        ape::ApeRefCounted* object = nullptr;   // +0x08
-        uint32_t field_0C = 0;
-        uint32_t field_10 = 0;
+        const WheeledVehicleEffectDesc* desc = nullptr;   // +0x00
+        ape::world::ApeDef* emitterDef = nullptr;         // +0x04 the instance's definition
+        ape::world::ApeObj* object = nullptr;             // +0x08 the emitter instance
+        float emitRate = -1.0f;                           // +0x0C the desc's rate, else the emitter's
+        float speed = -1.0f;                              // +0x10 the desc's speed, else the emitter's
     };
+    // One effect record per description: an emitter instance of the named
+    // emitter, with its own definition ("<name>_clone") and switched on, its
+    // emit rate and speed moved into the record (0x00231208).
+    static void CreateEffectInstances(ape::ApeTArray<PartEffect>& out,
+                                      const ape::ApeTArray<WheeledVehicleEffectDesc>& descs);
+    // One wheel of the vehicle (+0x2A4, 0x80 bytes): its five effect lists
+    // (those of the wheel description), the instance of its geometry, the
+    // physics body held to the chassis by a constraint (NOTE: not set where
+    // the wheels are made; the kinds with wheel bodies fill them), the two
+    // bones it may drive with a scratch buffer, and its top spin speed.
     struct Part {
-        std::vector<PartEffect> effects[5];         // +0x00, +0x14, +0x28, +0x3C, +0x50 (arrays)
-        ape::ApeRefCounted* field_64 = nullptr;     // +0x64 owned
+        ape::ApeTArray<PartEffect> effects[5];      // +0x00 (0x14 bytes each)
+        ape::world::ApeObj* geometry = nullptr;     // +0x64 instance of the wheel's geometry
         void* constraint = nullptr;                 // +0x68 holds the body to the chassis
         PhysicsBody* body = nullptr;                // +0x6C
-        uint32_t field_70[2] = {};
-        void* buffer = nullptr;                     // +0x78 owned (ape::MemFree)
-        uint32_t field_7C = 0;
+        ape::world::ApeSkeletonBone* bone = nullptr;    // +0x70 the wheel desc's field_20
+        ape::world::ApeSkeletonBone* bone2 = nullptr;   // +0x74 the wheel desc's field_24
+        void* buffer = nullptr;                     // +0x78 0x40 bytes (16-aligned) when a bone is named
+        float maxSpinSpeed = 3000.0f;               // +0x7C radians per second at the top speed
     };
 
     const WheeledVehicleDef* wheeledDef = nullptr;  // 0x18C
@@ -264,19 +302,21 @@ public:
     void* field_270 = nullptr;                      // 0x270 physics object (reference) of the vehicle
     int32_t contactCount = 0;                       // 0x274 contact points touching the chassis
     ape::Vec3 contactNormalSum{};                   // 0x280 sum of their normals
-    PhysicsBody* extraBody = nullptr;               // 0x2A0
-    std::vector<Part> parts;                        // 0x2A4 (array of 0x80-byte records)
-    ape::ApeTArray<ape::ApeRefCounted*> ownedObjects{4};   // 0x2B8
+    PhysicsBody* triggerProxy = nullptr;               // 0x2A0
+    std::deque<Part> parts;                         // 0x2A4 the wheels (array of 0x80-byte records)
+    ape::ApeTArray<ape::world::ApeObj*> ownedObjects{4};   // 0x2B8 one axle geometry instance per axle (null without one)
     ape::ApeTArray<PartEffect> effects{0x14};       // 0x2CC
     entity::Entity* rider = nullptr;                // 0x2E0 NOTE: released (not killed) with the vehicle
     uint32_t field_2E4 = 0;                         // 0x2E4
     uint32_t field_2E8 = 0;                         // 0x2E8
-    ape::ApeAnimScriptInstance* script2EC = nullptr;   // 0x2EC
-    uint32_t field_2F0 = 0;                         // 0x2F0
-    uint32_t field_2F4 = 0;                         // 0x2F4
-    ape::ApeAnimScriptInstance* script300 = nullptr;   // 0x300 the rider's script
-    uint32_t riderScriptState = 0;                  // 0x304 its state
-    ape::ApeAnimScriptInstance* script308 = nullptr;   // 0x308
+    ape::ApeAnimScriptInstance* gunScript = nullptr;   // 0x2EC (effects hash 2, states "On"/"End")
+    ape::ApeAnimScriptState* gunOnState = nullptr;     // 0x2F0
+    ape::ApeAnimScriptState* gunEndState = nullptr;    // 0x2F4
+    ape::ApeAnimScript* collisionScript = nullptr;     // 0x2F8 the <Collision> script
+    ape::ApeAnimScript* script2FC = nullptr;           // 0x2FC the script of element 0x27AFC5F7
+    ape::ApeAnimScriptInstance* turboScript = nullptr; // 0x300 (effects hash 3)
+    uint32_t turboScriptState = 0;                     // 0x304 its state
+    ape::ApeAnimScriptInstance* hornScript = nullptr;  // 0x308 (effects hash 4)
     hud::HudObject* hudElement = nullptr;           // 0x310
     uint32_t voices[3] = {};                        // 0x360 engine/skid/horn voices (NOTE: roles assumed)
     uint32_t field_36C = 0;                         // 0x36C
@@ -300,7 +340,8 @@ public:
     // UpdateScriptState. NOTE: their writers (the update) are not ported.
     float field_3CC = 0.0f;
     float field_3D4 = 0.0f;
-    float contactEffectTimer = 0.0f;                // 0x3E4
+    float timer3E0 = 0.0f;                          // 0x3E0 starts at settings.field_5F4
+    float contactEffectTimer = 0.0f;                // 0x3E4 starts at settings.contactEffectInterval
     float field_3E8 = -1.0f;                        // 0x3E8
     float contactDropTimer = 0.0f;                  // 0x3EC
     uint32_t scriptState = 0;                       // 0x3F4 state of the entity's own script
@@ -313,12 +354,56 @@ public:
     };
 
 protected:
+    friend class WheeledVehicleDef;
     // TODO(0x00233728 WheeledVehicle::WheeledVehicle): the chassis clone, the
     // vehicle instance, its wheels and parts, sounds and controllers. Only
     // the members are set up here.
-    explicit WheeledVehicle(WheeledVehicleDef* def) : VehicleEntity(def), wheeledDef(def) {}
+    WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement)
+        : VehicleEntity(def), wheeledDef(def)
+    {
+        (void)placement;
+    }
 
 private:
+    // Gives the vehicle instance its components (data, analog driver input
+    // knowing this vehicle, steering, engine, transmission, brakes,
+    // suspension, aerodynamics, velocity damper, wheel raycasts, driver
+    // status), fills them from the definition and makes the chassis this
+    // entity's body (owner, contact and entity listeners) (0x002331C0).
+    void CreateVehicleComponents(RaycastVehicle& instance);
+    // Fills the components from the definition; the tyre marks are made
+    // anew (0x00232F00).
+    void SetUpVehicleComponents(RaycastVehicle& instance);
+    // The chassis frame, torque, inertia and friction settings and one
+    // parameter set per wheel (0x00232B60).
+    void SetUpVehicleData(const ape::Vec3& gravity, VehicleKitData& data) const;
+    // Steering angle limits and which wheels steer (0x002329DC).
+    void SetUpSteering(const VehicleKitData& data, VehicleSteering& steering) const;
+    // Shift points, gears, the torque share of each wheel and the primary
+    // ratio for the top speed (0x002327A8).
+    void SetUpTransmission(const VehicleKitData& data, VehicleTransmission& transmission) const;
+    // Brake torque and blocking of each wheel (0x00232650).
+    void SetUpBrakes(const VehicleKitData& data, VehicleBrake& brake) const;
+    // Hardpoint, direction, length and spring of each wheel (0x00232360).
+    void SetUpSuspension(const VehicleKitData& data, VehicleSuspension& suspension) const;
+
+    // The player's pad controller ("TmpControl", players' vehicles only)
+    // and the script controller ("TmpExtControl"); the pad drives when
+    // there is one (0x0023099C).
+    void CreateControllers();
+
+    // One wheel record per wheel of the definition (geometry instance,
+    // bones, effects, top spin speed) and one geometry instance per axle
+    // (0x00231470).
+    void CreateWheels();
+    // The gun, turbo and horn script instances of the effects block (the
+    // latter two registered and run for a frame), the collision scripts and
+    // the two effect timers (0x00231928).
+    void StartScripts();
+    // The "vehicle trigger proxy": a sphere body made like the chassis, at
+    // the chassis plus the definition's offset, owned by this entity, when
+    // the definition gives it a radius (0x00230CA0).
+    void CreateTriggerProxy();
     // Drops the attached parts and the owned objects (0x002349E0).
     void ReleaseParts();
     // Zero driver input, the gun stops, the throttle and steering go and the

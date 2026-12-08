@@ -433,7 +433,7 @@ static void UpdateFrameSystems(SlyGame& game, float dt)
     if (minigameRuns())
         game.minigame->LateUpdate(dt);
     if (!(debugFlags & 0x10)) {
-        // NOTE: the console calls an empty animation hook (0x0034CC30) first.
+        anim::AnimFrameHook();
         anim::BuildPendingPoses(dt);
         AnimFinishPoses();
     }

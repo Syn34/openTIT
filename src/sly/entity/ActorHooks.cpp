@@ -2,6 +2,7 @@
 #include "sly/entity/ActorHooks.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/BallRoll.h"
+#include "sly/components/ProjectorComponent.h"
 
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
@@ -37,14 +38,22 @@ void SkinSetTarget(EntityComponent* skin, Entity* target)
         static_cast<components::WeaponComponent*>(skin)->SetTarget(target, false);
 }
 
-// TODO(0x0028BC28 / 0x0028A590 / 0x00289DC4 / 0x0028A300 light component)
-void LightSetHalfAngle(EntityComponent* light, float degrees) { (void)light; (void)degrees; }
-void LightSetLength(EntityComponent* light, float length) { (void)light; (void)length; }
-void LightSetAlert(EntityComponent* light, bool alert) { (void)light; (void)alert; }
+// The light cone is the projector component (sly/components/ProjectorComponent.h).
+void LightSetHalfAngle(EntityComponent* light, float degrees)
+{
+    static_cast<components::ProjectorComponent*>(light)->SetConeAngle(degrees);
+}
+void LightSetLength(EntityComponent* light, float length)
+{
+    static_cast<components::ProjectorComponent*>(light)->SetLength(length);
+}
+void LightSetAlert(EntityComponent* light, bool alert)
+{
+    static_cast<components::ProjectorComponent*>(light)->SetAlert(alert);
+}
 bool LightContains(EntityComponent* light, Entity* entity)
 {
-    (void)light; (void)entity;
-    return false;
+    return static_cast<components::ProjectorComponent*>(light)->ContainsEntity(entity);
 }
 
 // TODO(0x00296910 WeaponComponent launch direction)

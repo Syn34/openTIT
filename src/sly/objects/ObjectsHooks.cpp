@@ -404,6 +404,9 @@ void CameraModeDelete(void* mode) { (void)mode; }
 // TODO(0x0021B2FC) entity virtual slot 86 (hit reaction) not ported.
 void EntityTakeHit(Entity* target, EntityHit& hit) { (void)target; (void)hit; }
 
+// TODO(0x00108480 camera mode type 1 reset): the mode class is not ported.
+void CameraModeType1Reset(camera::CameraMode* mode) { (void)mode; }
+
 // The "Spline" camera mode's full constructor (0x00108AF8, camera module)
 // reads the per-spline tags itself.
 camera::CameraMode* NewSplineCameraMode(entity::GameCamera* camera, Entity* target,

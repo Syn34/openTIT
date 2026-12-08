@@ -2,17 +2,23 @@
 #include "sly/objects/WheeledVehicle.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/components/ControlComponents.h"
 #include "ape/memory/ApeMem.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/objects/VehicleHooks.h"
+#include "sly/objects/VehicleKit.h"
 #include "sly/objects/VehiclePhysics.h"
 
 #include "agl/AglResources.h"
 #include "agl/AglTexture.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeDef.h"
+#include "agl/AglParticleProps.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
 #include "ape/xml/ApeXml.h"
 
 #include <cstring>
@@ -48,6 +54,261 @@ ape::Vec3 Negated(const ape::Vec3& v)
 }
 
 } // namespace
+
+// ===========================================================================
+// The vehicle kit
+
+namespace {
+
+// Collision layer of the wheel raycasts.
+constexpr uint32_t kLayer_WheelRaycast = 0xD;
+
+// Index of a wheel in the per-wheel component arrays. NOTE: the console
+// steps by the axle count per axle, which is the running wheel index for
+// the two two-wheeled axles every definition has.
+size_t WheelSlot(size_t axle, size_t wheel, size_t axleCount)
+{
+    return axle * axleCount + wheel;
+}
+
+} // namespace
+
+// @func 0x00232B60 WheeledVehicle::SetUpVehicleData
+void WheeledVehicle::SetUpVehicleData(const ape::Vec3& gravity, VehicleKitData& data) const
+{
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    data.gravity = gravity;
+    // The kit's frame is up, forward, right: the chassis y, z and -x axes.
+    data.up = {chassis.axisY.x, chassis.axisY.y, chassis.axisY.z, 0.0f};
+    data.forward = {chassis.axisZ.x, chassis.axisZ.y, chassis.axisZ.z, 0.0f};
+    data.right = {-chassis.axisX.x, -chassis.axisX.y, -chassis.axisX.z, 0.0f};
+    data.frictionEqualizer = chassis.frictionEqualizer;
+    data.torqueRollFactor = chassis.torqueRollFactor;
+    data.torquePitchFactor = chassis.torquePitchFactor;
+    data.torqueYawFactor = chassis.torqueYawFactor;
+    data.chassisUnitInertiaYaw = chassis.chassisUnitInertiaYaw;
+    data.chassisUnitInertiaRoll = chassis.chassisUnitInertiaRoll;
+    data.chassisUnitInertiaPitch = chassis.chassisUnitInertiaPitch;
+    data.extraTorqueFactor = chassis.extraTorqueFactor;
+    data.maxVelocityForPositionalFriction = chassis.maxVelocityForPositionalFriction;
+    data.maxFrictionSolverMassRatio = chassis.maxFrictionSolverMassRatio;
+    data.normalClippingAngleCos = chassis.normalClippingAngleCos;
+
+    data.numWheels = int8_t(chassis.wheelCount);
+    data.wheels.resize(size_t(data.numWheels));
+    const size_t axleCount = chassis.axles.size();
+    data.numWheelsPerAxle.assign(axleCount, 0);
+    for (size_t a = 0; a < axleCount; ++a) {
+        const WheeledVehicleAxleDesc& axle = chassis.axles[a];
+        for (size_t w = 0; w < axle.wheels.size(); ++w) {
+            const WheeledVehicleWheelDesc& desc = axle.wheels[w];
+            VehicleKitData::Wheel& wheel = data.wheels[WheelSlot(a, w, axleCount)];
+            wheel.axle = int8_t(a);
+            wheel.friction = desc.friction;
+            wheel.slipAngle = desc.slipAngle;
+            wheel.radius = desc.radius;
+            wheel.width = desc.width;
+            wheel.mass = desc.mass;
+            wheel.viscosityFriction = desc.viscosityFriction;
+            wheel.maxFriction = desc.maxFriction;
+            wheel.forceFeedbackMultiplier = desc.forceFeedbackMultiplier;
+            wheel.maxContactBodyAcceleration = desc.maxContactBodyAcceleration;
+        }
+        data.numWheelsPerAxle[a] = int8_t(axle.wheels.size());
+    }
+}
+
+// @func 0x002329DC WheeledVehicle::SetUpSteering
+void WheeledVehicle::SetUpSteering(const VehicleKitData& data, VehicleSteering& steering) const
+{
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    steering.doesWheelSteer.resize(size_t(data.numWheels));
+    steering.maxSteeringAngle = wheeledDef->settings.maxSteeringAngle;
+    steering.maxSpeedFullSteeringAngle = wheeledDef->settings.maxSpeedFullSteeringAngle;
+    const size_t axleCount = chassis.axles.size();
+    for (size_t a = 0; a < axleCount; ++a) {
+        const WheeledVehicleAxleDesc& axle = chassis.axles[a];
+        for (size_t w = 0; w < axle.wheels.size(); ++w)
+            steering.doesWheelSteer[WheelSlot(a, w, axleCount)] = axle.wheels[w].steers ? 1 : 0;
+    }
+}
+
+// @func 0x002327A8 WheeledVehicle::SetUpTransmission
+void WheeledVehicle::SetUpTransmission(const VehicleKitData& data, VehicleTransmission& transmission) const
+{
+    const WheeledVehicleTransmissionDesc& desc = wheeledDef->transmission;
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    const WheeledVehicleEngineDesc& engine = wheeledDef->settings.engine;
+    transmission.downshiftRPM = desc.downshiftRPM;
+    transmission.upshiftRPM = desc.upshiftRPM;
+    transmission.clutchDelayTime = desc.clutchDelayTime;
+    transmission.reverseGearRatio = desc.reverseGearRatio;
+
+    const uint32_t gears = desc.gearRatios.Count();
+    transmission.gearsRatio.resize(gears);
+    transmission.wheelsTorqueRatio.resize(size_t(data.numWheels));
+    for (uint32_t i = 0; i < gears; ++i)
+        transmission.gearsRatio[i] = desc.gearRatios[i];
+    // NOTE: the console reads the last gear even when there is none.
+    const float topGear = gears ? transmission.gearsRatio[gears - 1] : 1.0f;
+    // The engine's first unnamed value is the top speed (mph).
+    transmission.primaryTransmissionRatio =
+        PrimaryTransmissionRatio(engine.field_34[0], chassis.averageRadius, engine.maxRPM, topGear);
+
+    const size_t axleCount = chassis.axles.size();
+    for (size_t a = 0; a < axleCount; ++a) {
+        const WheeledVehicleAxleDesc& axle = chassis.axles[a];
+        for (size_t w = 0; w < axle.wheels.size(); ++w)
+            transmission.wheelsTorqueRatio[WheelSlot(a, w, axleCount)] = axle.wheels[w].torqueRatio;
+    }
+}
+
+// @func 0x00232650 WheeledVehicle::SetUpBrakes
+void WheeledVehicle::SetUpBrakes(const VehicleKitData& data, VehicleBrake& brake) const
+{
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    brake.wheelsMinTimeToBlock = wheeledDef->settings.wheelsMinTimeToBlock;
+    brake.wheels.resize(size_t(data.numWheels));
+    const size_t axleCount = chassis.axles.size();
+    for (size_t a = 0; a < axleCount; ++a) {
+        const WheeledVehicleAxleDesc& axle = chassis.axles[a];
+        for (size_t w = 0; w < axle.wheels.size(); ++w) {
+            const WheeledVehicleWheelDesc& desc = axle.wheels[w];
+            VehicleBrake::Wheel& wheel = brake.wheels[WheelSlot(a, w, axleCount)];
+            wheel.maxBreakingTorque = desc.maxBreakingTorque;
+            wheel.isConnectedToHandbrake = desc.isConnectedToHandbrake;
+            wheel.minPedalInputToBlock = desc.minPedalInputToBlock;
+        }
+    }
+}
+
+// @func 0x00232360 WheeledVehicle::SetUpSuspension
+void WheeledVehicle::SetUpSuspension(const VehicleKitData& data, VehicleSuspension& suspension) const
+{
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    suspension.wheels.resize(size_t(data.numWheels));
+    suspension.springs.resize(size_t(data.numWheels));
+    const size_t axleCount = chassis.axles.size();
+    for (size_t a = 0; a < axleCount; ++a) {
+        const WheeledVehicleAxleDesc& axle = chassis.axles[a];
+        for (size_t w = 0; w < axle.wheels.size(); ++w) {
+            const WheeledVehicleWheelDesc& desc = axle.wheels[w];
+            const size_t slot = WheelSlot(a, w, axleCount);
+            VehicleSuspension::Wheel& wheel = suspension.wheels[slot];
+            wheel.length = desc.springLength;
+            wheel.hardpointChassisSpace = {desc.hardpointChassisSpace.x, desc.hardpointChassisSpace.y,
+                                           desc.hardpointChassisSpace.z, 0.0f};
+            wheel.directionChassisSpace = {desc.directionChassisSpace.x, desc.directionChassisSpace.y,
+                                           desc.directionChassisSpace.z, 0.0f};
+            VehicleSuspension::Spring& spring = suspension.springs[slot];
+            spring.strength = desc.springStrength;
+            spring.dampingCompression = desc.dampingCompression;
+            spring.dampingRelaxation = desc.dampingRelaxation;
+        }
+    }
+}
+
+// @func 0x00232F00 WheeledVehicle::SetUpVehicleComponents
+void WheeledVehicle::SetUpVehicleComponents(RaycastVehicle& instance)
+{
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    VehicleKitData& data = *instance.data;
+    SetUpVehicleData(WorldGravityVector(), data);
+
+    VehicleDriverInput& input = *instance.driverInput;
+    input.slopeChangePointX = s.slopeChangePointX;
+    input.initialSlope = s.initialSlope;
+    input.deadZone = s.deadzone;
+    input.autoReverse = s.autoReverse;
+
+    SetUpSteering(data, *instance.steering);
+
+    VehicleEngine& engine = *instance.engine;
+    engine.minRPM = s.engine.minRPM;
+    engine.optRPM = s.engine.optimalRPM;
+    engine.maxRPM = s.engine.maxRPM;
+    engine.maxTorque = s.engine.maxTorque;
+    engine.torqueFactorAtMinRPM = s.engine.torqueFactorAtMinRPM;
+    engine.torqueFactorAtMaxRPM = s.engine.torqueFactorAtMaxRPM;
+    engine.resistanceFactorAtMinRPM = s.engine.resistanceFactorAtMinRPM;
+    engine.resistanceFactorAtOptRPM = s.engine.resistanceFactorAtOptimalRPM;
+    engine.resistanceFactorAtMaxRPM = s.engine.resistanceFactorAtMaxRPM;
+    engine.clutchSlipRPM = s.engine.clutchSlipRPM;
+
+    SetUpTransmission(data, *instance.transmission);
+    SetUpBrakes(data, *instance.brake);
+    SetUpSuspension(data, *instance.suspension);
+
+    VehicleAerodynamics& aero = *instance.aerodynamics;
+    aero.airDensity = s.airDensity;
+    aero.frontalArea = s.frontalArea;
+    aero.dragCoefficient = s.dragCoefficient;
+    aero.liftCoefficient = s.liftCoefficient;
+    aero.extraGravity = {s.extraGravity.x, s.extraGravity.y, s.extraGravity.z, 0.0f};
+
+    // The wheel raycasts share the vehicle's collision group.
+    instance.wheelCollide->filterInfo = (collisionGroup << 16) | kLayer_WheelRaycast;
+
+    VehicleVelocityDamper& damper = *instance.velocityDamper;
+    damper.normalSpinDamping = s.normalSpinDamping;
+    damper.collisionSpinDamping = s.collisionSpinDamping;
+    damper.collisionThreshold = s.collisionThreshold;
+
+    instance.tyremarks = std::make_unique<VehicleTyremarks>(data, s.tyremarkPoints);
+    instance.tyremarks->minTyremarkEnergy = s.minTyremarkEnergy;
+    instance.tyremarks->maxTyremarkEnergy = s.maxTyremarkEnergy;
+}
+
+// @func 0x002331C0 WheeledVehicle::CreateVehicleComponents
+// NOTE: the console then initialises the vehicle instance (its virtual slot
+// 9, hkpVehicleInstance::init), which the port's kit has no counterpart for.
+void WheeledVehicle::CreateVehicleComponents(RaycastVehicle& instance)
+{
+    instance.data = std::make_unique<VehicleKitData>();
+    instance.driverInput = std::make_unique<VehicleDriverInput>();
+    instance.driverInput->owner = this;
+    instance.steering = std::make_unique<VehicleSteering>();
+    instance.engine = std::make_unique<VehicleEngine>();
+    instance.transmission = std::make_unique<VehicleTransmission>();
+    instance.brake = std::make_unique<VehicleBrake>();
+    instance.suspension = std::make_unique<VehicleSuspension>();
+    instance.aerodynamics = std::make_unique<VehicleAerodynamics>();
+    instance.velocityDamper = std::make_unique<VehicleVelocityDamper>();
+    instance.wheelCollide = std::make_unique<VehicleWheelCollide>();
+    instance.driverStatus = std::make_unique<VehicleDriverStatus>();
+    SetUpVehicleComponents(instance);
+
+    if (PhysicsBody* chassis = instance.chassis) {
+        BodySetOwner(chassis, static_cast<Entity*>(this));
+        BodyAddContactListener(chassis, static_cast<entity::EntityInterface17C*>(this));
+        BodyAddEntityListener(chassis, static_cast<entity::EntityInterface180*>(this));
+    }
+}
+
+// @func 0x0023099C WheeledVehicle::CreateControllers
+void WheeledVehicle::CreateControllers()
+{
+    constexpr uint32_t kControlType_VehiclePad = 0x09;
+    constexpr uint32_t kControlType_External = 0x0A;
+    if (classBits & 1) {
+        components::ControlComponentDesc desc;
+        desc.name = ape::HashNameNoCase("TmpControl");
+        desc.type = kControlType_VehiclePad;
+        desc.value = PlayerPadIndex(PlayerSlot());
+        entity::RegisterComponentTemplate(desc.name, &desc);
+        padController = AddComponent(&desc, false);
+        padController->OnOwnerSpawned(this);
+    }
+    controller = padController;
+
+    components::CodeComponentDesc ext;
+    ext.name = ape::HashNameNoCase("TmpExtControl");
+    ext.type = kControlType_External;
+    entity::RegisterComponentTemplate(ext.name, &ext);
+    extController = AddComponent(&ext, false);
+    if (!controller)
+        controller = extController;
+}
 
 PhysicsBody* WheeledVehicle::Chassis() const
 {
@@ -111,22 +372,163 @@ void WheeledVehicle::StopDriving()
     SetAngularVelocity(kZero);
 }
 
+// @func 0x00231208 WheeledVehicle::CreateEffectInstances
+void WheeledVehicle::CreateEffectInstances(ape::ApeTArray<PartEffect>& out,
+                                           const ape::ApeTArray<WheeledVehicleEffectDesc>& descs)
+{
+    for (const WheeledVehicleEffectDesc& desc : descs) {
+        PartEffect effect;
+        effect.desc = &desc;
+        ape::world::ApeDef* source = *ape::world::GetDefMap(ape::world::kObjType_EmitterDef).Find(desc.field_20);
+        if (source) {
+            ape::world::ApeEmitterInstance* emitter = ape::world::CreateEmitterInstance(source, true);
+            ape::world::ApeDef* own = emitter->GetDef();
+            own->SetName(ape::TempFormat("%s_clone", own->GetName()), true);
+            emitter->SetVisible(true, true);
+            effect.object = emitter;
+            effect.emitterDef = own;
+            if (agl::AglEmitProperties* props = static_cast<ape::world::ApeEmitterDef*>(own)->m_particleDef) {
+                // The effect starts silent; a negative value in the
+                // description keeps the emitter's own.
+                effect.emitRate = desc.field_38 >= 0.0f ? desc.field_38 : props->emitRate;
+                props->emitRate = 0.0f;
+                effect.speed = desc.field_3C >= 0.0f ? desc.field_3C
+                                                     : (props->velocity ? props->velocity->speed : 0.0f);
+                if (props->velocity)
+                    props->velocity->speed = 0.0f;
+            }
+        }
+        out.PushBack(effect);
+    }
+}
+
+// @func 0x00230CA0 WheeledVehicle::CreateTriggerProxy
+// NOTE: the console also clears the body's halfword +0x1FE (a Havok field
+// not identified).
+void WheeledVehicle::CreateTriggerProxy()
+{
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    if (!(s.triggerProxyRadius > 0.0f))
+        return;
+    PhysicsBody* chassis = Chassis();
+    triggerProxy = CloneBodyAsSphere(chassis, s.triggerProxyRadius, "vehicle trigger proxy");
+    if (!triggerProxy)
+        return;
+    ape::Matrix34 at = BodyTransform(chassis);
+    at.translation.x += s.triggerProxyOffset.x;
+    at.translation.y += s.triggerProxyOffset.y;
+    at.translation.z += s.triggerProxyOffset.z;
+    BodySetTransform(triggerProxy, at);
+    BodySetLinearVelocity(triggerProxy, kZero);
+    BodySetAngularVelocity(triggerProxy, kZero);
+    BodySetOwner(triggerProxy, static_cast<Entity*>(this));
+    BodyAddContactListener(triggerProxy, static_cast<entity::EntityInterface17C*>(this));
+    BodyAddEntityListener(triggerProxy, static_cast<entity::EntityInterface180*>(this));
+}
+
+// @func 0x00231470 WheeledVehicle::CreateWheels
+void WheeledVehicle::CreateWheels()
+{
+    constexpr float kMphToMetresPerSecond = 0.44704f;
+    constexpr float kTwoPi = 6.2831855f;
+    const WheeledVehicleChassisDesc& chassis = wheeledDef->chassis;
+    if (!chassis.axles.empty())
+        ownedObjects.SetCapacity(uint32_t(chassis.axles.size()));
+
+    // The engine's first unnamed value is the top speed (mph).
+    const float topSpeed = wheeledDef->settings.engine.field_34[0] * kMphToMetresPerSecond;
+    for (const WheeledVehicleAxleDesc& axle : chassis.axles) {
+        for (const WheeledVehicleWheelDesc& desc : axle.wheels) {
+            Part& wheel = parts.emplace_back();
+            if (desc.geomDef)
+                wheel.geometry = ape::world::CreateGeomInstance(desc.geomDef, false);
+            wheel.bone = GetBoneByName(desc.field_20);
+            wheel.bone2 = GetBoneByName(desc.field_24);
+            if (wheel.bone || wheel.bone2)
+                wheel.buffer = ape::MemAlloc(0x40, 0, 16);
+            for (int i = 0; i < 5; ++i)
+                CreateEffectInstances(wheel.effects[i], desc.effects[i]);
+            // Revolutions per second at the top speed, in radians.
+            wheel.maxSpinSpeed = topSpeed * (1.0f / (desc.radius * kTwoPi)) * kTwoPi;
+        }
+        ownedObjects.PushBack(axle.geomDef ? ape::world::CreateGeomInstance(axle.geomDef, false) : nullptr);
+    }
+}
+
+namespace {
+
+constexpr uint32_t kScriptVar_This = 0x0027469Eu;   // "this"
+constexpr uint32_t kGunState_On = 0x000009DFu;      // "On"
+constexpr uint32_t kGunState_End = 0x00010CBBu;     // "End"
+
+// A new instance of the library's script `name` with its "this" variable
+// bound to `entity`; null when the library has no such script.
+ape::ApeAnimScriptInstance* NewBoundScript(Entity* entity, ape::ApeAnimScriptLibrary* library, uint32_t name)
+{
+    ape::ApeAnimScript* script = library->FindScript(name);
+    if (!script)
+        return nullptr;
+    auto* instance = new ape::ApeAnimScriptInstance(script);
+    ape::ApeAnimScriptVar* self = instance->FindVar(kScriptVar_This);
+    if (self && self->GetType() == ape::AnimScriptVarType::Object)
+        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(entity::EntityWorldObjectRef(entity));
+    return instance;
+}
+
+// Registers a script instance that stays when finished and runs it for a
+// frame.
+void RunScript(ape::ApeAnimScriptInstance* instance, bool update)
+{
+    instance->SetRemoveWhenFinished(false);
+    ape::ApeAnimScriptInstance::Register(instance);
+    if (update)
+        instance->Update(1.0f / 60.0f);
+}
+
+} // namespace
+
+// @func 0x00231928 WheeledVehicle::StartScripts
+void WheeledVehicle::StartScripts()
+{
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    if (ape::ApeAnimScriptLibrary* library = ape::ApeAnimScriptLibrary::Get(0)) {
+        const uint32_t* hashes = wheeledDef->effects.hashes;
+        gunScript = NewBoundScript(this, library, hashes[2]);
+        if (gunScript) {
+            ape::ApeAnimScript* script = gunScript->GetScript();
+            gunOnState = script ? script->FindState(kGunState_On) : nullptr;
+            gunEndState = script ? script->FindState(kGunState_End) : nullptr;
+            RunScript(gunScript, false);
+        }
+        turboScript = NewBoundScript(this, library, hashes[3]);
+        if (turboScript)
+            RunScript(turboScript, true);
+        hornScript = NewBoundScript(this, library, hashes[4]);
+        if (hornScript)
+            RunScript(hornScript, true);
+        collisionScript = library->FindScript(s.collisionScript);
+        script2FC = library->FindScript(s.script5F0);
+    }
+    timer3E0 = s.field_5F4;
+    contactEffectTimer = s.contactEffectInterval;
+}
+
 // @func 0x002349E0 WheeledVehicle::ReleaseParts
 void WheeledVehicle::ReleaseParts()
 {
     for (Part& part : parts) {
-        if (part.field_64) {
-            part.field_64->Release();
-            part.field_64 = nullptr;
+        if (part.geometry) {
+            part.geometry->Release();
+            part.geometry = nullptr;
         }
-        for (std::vector<PartEffect>& list : part.effects) {
+        for (ape::ApeTArray<PartEffect>& list : part.effects) {
             for (PartEffect& effect : list) {
                 if (effect.object) {
                     effect.object->Release();
                     effect.object = nullptr;
                 }
             }
-            list.clear();
+            list.Clear();
         }
         if (part.constraint)
             ReleaseConstraint(part.constraint);
@@ -138,7 +540,7 @@ void WheeledVehicle::ReleaseParts()
         part.buffer = nullptr;
     }
     parts.clear();
-    for (ape::ApeRefCounted*& object : ownedObjects) {
+    for (ape::world::ApeObj*& object : ownedObjects) {
         if (object) {
             object->Release();
             object = nullptr;
@@ -161,9 +563,9 @@ bool WheeledVehicle::Release(bool kill)
         if (padController && padController != controller)
             delete padController;
         padController = nullptr;
-        if (extraBody) {
-            ReleaseBody(extraBody);
-            extraBody = nullptr;
+        if (triggerProxy) {
+            ReleaseBody(triggerProxy);
+            triggerProxy = nullptr;
         }
         if (vehicle) {
             PhysicsRemoveReference(field_26C);
@@ -181,19 +583,19 @@ bool WheeledVehicle::Release(bool kill)
         }
         effects.Clear();
         // The scripts finish on their own once the vehicle is gone.
-        if (script2EC) {
-            script2EC->SetRemoveWhenFinished(true);
-            script2EC = nullptr;
-            field_2F0 = 0;
-            field_2F4 = 0;
+        if (gunScript) {
+            gunScript->SetRemoveWhenFinished(true);
+            gunScript = nullptr;
+            gunOnState = nullptr;
+            gunEndState = nullptr;
         }
-        if (script300) {
-            script300->SetRemoveWhenFinished(true);
-            script300 = nullptr;
+        if (turboScript) {
+            turboScript->SetRemoveWhenFinished(true);
+            turboScript = nullptr;
         }
-        if (script308) {
-            script308->SetRemoveWhenFinished(true);
-            script308 = nullptr;
+        if (hornScript) {
+            hornScript->SetRemoveWhenFinished(true);
+            hornScript = nullptr;
         }
         ReleaseParts();
         field_2E8 = 0;
@@ -476,14 +878,14 @@ void WheeledVehicle::UpdateScriptState()
     ChangeDriveState(scriptState, target, 4, [this](uint32_t state) { SetTimeScale(state, true); });
 }
 
-// @func 0x00235DC0 WheeledVehicle::UpdateRiderScriptState
-void WheeledVehicle::UpdateRiderScriptState()
+// @func 0x00235DC0 WheeledVehicle::UpdateTurboScriptState
+void WheeledVehicle::UpdateTurboScriptState()
 {
     const uint32_t target =
         contactDropTimer == 0.0f ? kDrive_RiderOut : DriveState(IsAirborne(), field_3CC, field_3D4);
-    ChangeDriveState(riderScriptState, target, 5, [this](uint32_t state) {
-        if (script300)
-            script300->SetStateAndUpdate(state);
+    ChangeDriveState(turboScriptState, target, 5, [this](uint32_t state) {
+        if (turboScript)
+            turboScript->SetStateAndUpdate(state);
     });
 }
 
@@ -640,7 +1042,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             child->GetBool(0x0BBF1633u, &s.autoReverse, s.autoReverse);
             break;
         case kElem_Steering:
-            ReadFloat(child, 0x8A11092Eu, s.field_4B4);
+            ReadFloat(child, 0x8A11092Eu, s.maxSpeedFullSteeringAngle);
             if (child->GetFloat(0xDA300C1Eu, &s.maxSteeringAngle, s.maxSteeringAngle) == ape::xml::kQuery_Ok)
                 s.maxSteeringAngle *= kDegToRad;
             break;
@@ -652,7 +1054,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             ReadFloat(child, 0x2C8D3E81u, s.frontalArea);
             ReadFloat(child, 0x98BD8F61u, s.dragCoefficient);
             ReadFloat(child, 0x8361512Au, s.liftCoefficient);
-            ReadVec3(child, 0x54BE2A18u, s.field_560);
+            ReadVec3(child, 0x54BE2A18u, s.extraGravity);
             ReadVec3(child, 0x5196205Bu, s.field_570);
             ReadFloat(child, 0x90C9F34Eu, s.field_580);
             if (s.field_580 > 0.0f)
@@ -666,7 +1068,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         case kElem_TyreMarks:
             ReadFloat(child, 0xF69E13BFu, s.minTyremarkEnergy);
             ReadFloat(child, 0x6CA14B51u, s.maxTyremarkEnergy);
-            child->GetInt(0x9318184Eu, &s.field_5A4, s.field_5A4);
+            child->GetInt(0x9318184Eu, &s.tyremarkPoints, s.tyremarkPoints);
             ReadFloat(child, 0xE65EDF26u, s.field_5AC);
             ReadFloat(child, 0xE8727A38u, s.field_5B0);
             child->GetHash(0xA3E926E0u, &s.tyremarkTexture, s.tyremarkTexture);
@@ -682,8 +1084,8 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             child->GetHash(kAttr_Script, &s.collisionScript, s.collisionScript);
             ReadFloat(child, 0xD7D971C4u, s.contactEffectInterval);
             ReadFloat(child, 0x5C5F952Fu, s.contactEffectSpeed);
-            ReadFloat(child, 0x2AA46FC8u, s.field_5DC);
-            ReadVec3(child, 0x25CD67C9u, s.field_5E0);
+            ReadFloat(child, 0x2AA46FC8u, s.triggerProxyRadius);
+            ReadVec3(child, 0x25CD67C9u, s.triggerProxyOffset);
             break;
         case kElem_5F0:
             child->GetHash(kAttr_Script, &s.script5F0, s.script5F0);
@@ -763,6 +1165,63 @@ WheeledVehicleDef::~WheeledVehicleDef()
         tyremarkMaterial->Release();
         tyremarkMaterial = nullptr;
     }
+}
+
+// @func 0x0022F860 WheeledVehicleDef::GetBounds
+void WheeledVehicleDef::GetBounds(ape::Aabb& out) const
+{
+    if (!settings.bodyTemplate) {
+        EntityDef::GetBounds(out);
+        return;
+    }
+    out = BodyShapeLocalBounds(settings.bodyTemplate);
+}
+
+// @func 0x0022FAA0 WheeledVehicleDef::ResolvePhysicsTemplates
+void WheeledVehicleDef::ResolvePhysicsTemplates(uint32_t collisionGroup)
+{
+    // Collision layers of the chassis and of the wheels.
+    constexpr uint32_t kLayer_Chassis = 0xC;
+    constexpr uint32_t kLayer_Wheel = 0xE;
+
+    if (!settings.bodyTemplate) {
+        if (PhysicsBody* source = FindWorldBody(settings.chassisColDefName)) {
+            RemoveBodyFromWorld(source);
+            ChassisBodyInfo info;
+            info.filterInfo = (collisionGroup << 16) | kLayer_Chassis;
+            info.mass = chassis.chassisMass;
+            info.friction = chassis.field_68;
+            info.restitution = chassis.field_80;
+            info.centerOfMass = chassis.field_70;
+            settings.bodyTemplate = CreateChassisBody(source, info);
+        }
+    }
+
+    for (WheeledVehicleAxleDesc& axle : chassis.axles) {
+        for (WheeledVehicleWheelDesc& wheel : axle.wheels) {
+            if (wheel.physicsObject)
+                continue;
+            PhysicsBody* source = FindWorldBody(wheel.rbDefName);
+            if (!source)
+                continue;
+            RemoveBodyFromWorld(source);
+            wheel.physicsObject = CloneBodyFiltered(source, (collisionGroup << 16) | kLayer_Wheel);
+        }
+    }
+}
+
+// @func 0x00234324 WheeledVehicleDef::Spawn
+// NOTE: as for the other vehicle kinds, the console builds the scripted
+// spawn description first (0x000DFDF8, flags 0xC00 added) and lets the
+// placement complete it; the port passes the placement to the constructor.
+// Every spawn takes a new collision group, though only the first one builds
+// the templates.
+Entity* WheeledVehicleDef::Spawn(entity::EntityPlacement* placement)
+{
+    ResolvePhysicsTemplates(NewCollisionGroup());
+    auto* vehicle = new WheeledVehicle(this, *placement);
+    vehicle->OnSpawn();
+    return vehicle;
 }
 
 // @func 0x0022F630 CreateWheeledVehicleDef

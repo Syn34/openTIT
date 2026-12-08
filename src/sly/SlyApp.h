@@ -32,7 +32,7 @@ struct SlyApp {
     bool     optO = false;            // +0x08 -o
     bool     field_09 = false;        // +0x09
     bool     optV = false;            // +0x0A -v  (disables a debug feature in Init)
-    bool     field_0B = false;        // +0x0B gates a profiler-style object in main
+    bool     field_0B = false;        // +0x0B turns the ink outlines off (no switch sets it)
     uint32_t levelNameHash = 0;       // +0x0C -l <level>
     uint32_t episodeNameHash = 0;     // +0x10 -e <episode>
     uint32_t jobNameHash = 0;         // +0x14 -j <job>

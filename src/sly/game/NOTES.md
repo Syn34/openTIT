@@ -468,7 +468,7 @@
 * `CreateGadgetViews` 0x00467050: one 512x512 colour/depth pair, four views (512, the two 256
   halves, 128), targets Binoc_Left/Binoc_Right/WindowSilhouette. SlyGame gained
   `silhouetteView` (+0x128180) and `gadgetTextures[4]` (+0x128194). The targets' scene draw
-  0x0049B008 is still a TODO stub (`DrawGadgetScene`).
+  0x0049B008 (`DrawGadgetScene`) is in SlyGameRender.cpp with the other render-thread view draws.
 * Agl: `FrameCopyImage` 0x00512940 (cached per bucket draw) and `CopyFrameToDisplayImage`
   0x00536D4C. NOTE: the console's source surface record 0x010F10C4 is taken to be the bound
   colour target.

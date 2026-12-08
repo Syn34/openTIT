@@ -17,6 +17,8 @@ int32_t AnimEventKnowledgeUserData(ape::xml::XmlElement* element, ape::anim::Ani
 void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, uint32_t user);
 // The slot's copy of the list goes back to the knowledge library.
 void AnimEventKnowledgeReleaseSlot(uint32_t userData);
+// The holder's empty fourth callback (0x0006528C).
+void AnimEventKnowledgeUnusedCallback();
 
 } // namespace ai
 } // namespace levels

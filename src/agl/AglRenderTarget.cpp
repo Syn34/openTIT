@@ -1,5 +1,6 @@
 // openTIT - Agl render targets: a camera, its projection and viewport, and the surface it renders to.
 #include "agl/AglRenderTarget.h"
+#include "agl/AglOutline.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawBucket.h"
@@ -860,6 +861,33 @@ void AglRenderTarget::BeginRender()
     if (view->frameCount == 0)
         view->previousCamera = view->camera;
     ++view->frameCount;
+}
+
+namespace {
+
+// TODO(0x005380D0 RecordJobView): stores the view's viewport, transposed
+// view-projection matrix and screen scale/offset in the next slot of the
+// view table the SPU jobs read (0x01151A80); the PC has no such jobs.
+void RecordJobView(const AglRenderTarget* view)
+{
+    (void)view;
+}
+
+} // namespace
+
+// @func 0x00548508 StartView
+void StartView(AglRenderTarget* target)
+{
+    AglRenderTarget* view = target->renderCopy;
+    view->BeginRender();
+    RecordJobView(view);
+}
+
+// @func 0x00548550 FinishView
+void FinishView(AglRenderTarget* target, void (*done)(AglRenderTarget* target))
+{
+    target->renderCopy->EndRender(done);
+    GetOutlineSystem().WaitForDrawJobs();
 }
 
 // @func 0x00522140 AglRenderTarget::EndRender

@@ -1,11 +1,16 @@
 // openTIT - <Physics> component (see PhysicsComponent.h).
 #include "sly/components/PhysicsComponent.h"
 
+#include "sly/components/ComponentDescs.h"
 #include "sly/components/ComponentTuning.h"
+#include "sly/entity/PhysicsHooks.h"
 #include "sly/components/WallClimb.h"
 #include "sly/physics/PhysicsWorld.h"
 
+#include "ape/math/ApeMatrixOps.h"
+
 #include <cfloat>
+#include <iterator>
 
 namespace sly {
 namespace components {
@@ -28,6 +33,87 @@ const WallClimbComponent* WallClimbOf(const entity::Entity* owner)
 }
 
 } // namespace
+
+namespace {
+
+// Collision layer of each <PHYSICS> collision type (0x00F64A48).
+constexpr uint32_t kCollisionTypeLayers[] = {8, 9, 0, 0, 0, 0, 0};
+
+} // namespace
+
+// @func 0x00261FE0 PhysicsComponent::PhysicsComponent
+// NOTE: the Havok part (one capsule shape per movement mode sized from the
+// collision tuning, the hkpCharacterRigidBody, the ground phantom, the
+// contact listener and the initial placement through slot 4) is not
+// ported: the component starts without a body.
+PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
+    : EntityComponent(desc)
+{
+    physicsWorldOwner = desc->world;
+
+    input.groundGravityEffect = g_physicsInputGroundGravityEffect;
+    input.groundFrictionStatic = g_physicsInputGroundFrictionStatic;
+    input.groundFrictionDyn = g_physicsInputGroundFrictionDyn;
+    input.airFrictionXZ = g_physicsInputAirFrictionXZ;
+    input.airFrictionY = g_physicsInputAirFrictionY;
+    input.airRayRange = g_physicsInputAirRayRange;
+    input.groundSlopeMax = g_physicsInputGroundSlopeMax;
+    input.wallSlopeMin = g_physicsInputWallSlopeMin;
+    input.impactDamageScalarObj = g_physicsInputImpactDamageScalarObj;
+    input.impactDamageScalarChar = g_physicsInputImpactDamageScalarChar;
+    input.impactDamageSpeedMin = g_physicsInputImpactDamageSpeedMin;
+    input.impactDamageVelRatioMin = g_physicsInputImpactDamageVelRatioMin;
+
+    // Body off, mode 0, the description's collision type in bits 24-25.
+    flags = (desc->field60 & 3u) << 24;
+    mass = desc->mass;
+    colSize = desc->size;
+    colOffset = desc->offset;
+    standHeight = desc->size.y;
+    position = desc->transform.translation;
+    ape::QuatFromMatrix34(rotation, desc->transform);
+    if (const physics::World* world = physics::CurrentWorld())
+        gravity = {0.0f, world->Gravity(), 0.0f, 0.0f};
+
+    // The owner's collision group keeps its parts from colliding with each
+    // other; an owner without one gets a fresh group.
+    uint32_t group = owner ? owner->GetRenderId() : 0;
+    if (int32_t(group) <= 0) {
+        group = entity::PhysicsWorldNewCollisionGroup();
+        if (owner)
+            owner->SetRenderId(group);
+    }
+    const uint32_t type = desc->field60 < std::size(kCollisionTypeLayers) ? desc->field60 : 0;
+    filterInfo = physics::MakeFilterInfo(kCollisionTypeLayers[type], group);
+}
+
+// @func 0x00269348 PhysicsComponent::~PhysicsComponent
+// @func 0x002695D8 PhysicsComponent::~PhysicsComponent (deleting)
+PhysicsComponent::~PhysicsComponent()
+{
+    if (body && IsBodyEnabled()) {
+        if (physics::World* world = physics::CurrentWorld()) {
+            if (body->InWorld())
+                world->Remove(body);
+            if (groundPhantom && groundPhantom->InWorld())
+                world->Remove(groundPhantom);
+        }
+    }
+    flags &= ~kFlag_BodyEnabled;
+    // NOTE: the console also takes these bodies off the game world's body
+    // list (0x00346698), which is not ported.
+    for (physics::Body*& extra : extraBodies) {
+        if (!extra)
+            continue;
+        extra->RemoveContactListener(this);
+        extra->RemoveReference();
+        extra = nullptr;
+    }
+    if (groundPhantom) {
+        groundPhantom->RemoveReference();
+        groundPhantom = nullptr;
+    }
+}
 
 // @func 0x0026D7B0 PhysicsComponent::SetOption
 void PhysicsComponent::SetOption(bool value)
@@ -136,6 +222,14 @@ void PhysicsComponent::StopMotion()
     velocity = {0.0f, 0.0f, 0.0f, 0.0f};
     field_260 = velocity;
     field_250 = field_260;
+}
+
+// @func 0x0074C394 PhysicsComponent::ScaledGravity
+ape::Vec3 PhysicsComponent::ScaledGravity() const
+{
+    const float scalar = g_physicsGravityScalar;
+    return {gravity.x * scalar * gravityFactor, gravity.y * scalar * gravityFactor,
+            gravity.z * scalar * gravityFactor, 0.0f};
 }
 
 // @func 0x0026EEB4 PhysicsComponent::OnBodyContact

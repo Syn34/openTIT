@@ -15,6 +15,9 @@
 #include "sly/entity/EntityDef.h"
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeObj.h"
+#include "sly/components/AnimComponent.h"
+
+#include <cstring>
 
 #include <cmath>
 
@@ -175,6 +178,54 @@ bool ElJefeAI::TowerReady() const
     case 0x93D8EE6Au: return stage3Arena;
     default:          return false;
     }
+}
+
+// @func 0x0004E9E8 ElJefeAI::RunPatternStep
+void ElJefeAI::RunPatternStep(float speed, const char* pattern)
+{
+    if (!TowerReady()) {
+        SetState(0);
+        return;
+    }
+    auto* anim = static_cast<components::AnimComponent*>(characterComp);
+    // Letters with a clip of their own play it (and remember it) before the state starts.
+    auto playClip = [this, anim](uint32_t clip) {
+        if (anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0)) {
+            currentClip = clip;
+            return true;
+        }
+        return false;
+    };
+    const int length = int(std::strlen(pattern));
+    // NOTE: the states' names are not known; the letters are those of the patterns.
+    switch (pattern[patternPos]) {
+    case 'C':
+    case 'I': {
+        playClip(pattern[patternPos] == 'C' ? 0xB9266263u : 0xFF7A8BB6u);
+        static_cast<components::AnimComponent*>(character->GetCharacterComponent())->SetLayerSpeed(speed, 0);
+        SetState(2);
+        break;
+    }
+    case 'E': SetState(8); break;
+    case 'F': SetState(5); break;
+    case 'G': SetState(13); break;
+    case 'K': SetState(10); break;
+    case 'L': SetState(6); break;
+    case 'M': SetState(12); break;
+    case 'Q':
+        SetState(11);
+        playClip(0x01D0C221u);
+        break;
+    case 'S': SetState(7); break;
+    case 'T': SetState(3); break;
+    case 'W':
+        SetState(11);
+        playClip(0x389DE322u);
+        break;
+    default:
+        break;
+    }
+    patternPos = (patternPos + 1) % length;
 }
 
 // @func 0x0004B33C ElJefeAI::KnockOutSpawned

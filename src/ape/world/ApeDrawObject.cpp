@@ -1,15 +1,19 @@
 // openTIT - Drawing single render objects (see ApeDrawObject.h).
 #include "ape/world/ApeDrawObject.h"
 
+#include "agl/AglOutline.h"
+#include "agl/AglPostProc.h"
 #include "agl/AglRenderQueue.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglRenderThread.h"
 #include "agl/AglResources.h"
 #include "ape/core/ApeString.h"
+#include "ape/core/ApeSystem.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeDrawParams.h"
+#include "ape/world/ApeEmitterCull.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeLightLink.h"
 #include "ape/world/ApeSceneSetup.h"
@@ -17,6 +21,7 @@
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldHooks.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -97,15 +102,17 @@ const Matrix34& GetDrawMatrix(const ApeRenderObj& obj)
     return s_drawMatrix;
 }
 
-// @func 0x0058303C SubmitRenderObject
-void SubmitRenderObject(ApeRenderObj* obj)
+namespace {
+
+// The draw request of an object: its draw matrix, lights, sort and tint
+// settings and skin palette, with the given alpha and bucket.
+void BuildObjectDrawParams(ApeDrawParams& params, ApeRenderObj* obj, uint8_t alpha, uint8_t bucket)
 {
-    ApeDrawParams params;
     params.matrix = (obj->m_flags & kObjFlag_C0) ? GetDrawMatrix(*obj) : BaseWorldMatrix(*obj);
     params.light = reinterpret_cast<const agl::AglLight*>(obj->m_lightLink);
     params.sortBias = int8_t(obj->m_sortOffset);
-    params.alpha = obj->m_byteA8;
-    params.bucket = obj->m_lodField;
+    params.alpha = alpha;
+    params.bucket = bucket;
     params.itemFlags = uint8_t(((obj->m_flags & kObjFlag_4000) ? 0x80 : 0) |
                                ((obj->m_flags141 & 0x01) ? 0x40 : 0) |
                                ((obj->m_flags142 & 0x80) ? 0x10 : 0));
@@ -118,20 +125,117 @@ void SubmitRenderObject(ApeRenderObj* obj)
     params.lightSet = nullptr;
     if (const ApeSkeleton* skeleton = obj->GetSkeleton())
         agl::SetDrawBonePalette(params, skeleton->skin, skeleton->numBones);
+}
 
-    if (obj->GetDef()->VirtualSlot5(&params)) {
-        // Drawn: the object (and its hierarchy's root) remember the frame.
-        const uint32_t frame = agl::GetFrame();
-        obj->SetFrameStamp(frame);
-        if (obj->GetParent())
-            obj->GetRoot()->SetFrameStamp(frame);
+// The object (and its hierarchy's root) remember the frame they were drawn in.
+void StampDrawnFrame(ApeRenderObj* obj)
+{
+    const uint32_t frame = agl::GetFrame();
+    obj->SetFrameStamp(frame);
+    if (obj->GetParent())
+        obj->GetRoot()->SetFrameStamp(frame);
+}
+
+void RunRenderCallback(ApeRenderObj* obj, const ApeDrawParams& params)
+{
+    if (!obj->m_renderCallback)
+        return;
+    ApeRenderCallbackArgs args;
+    args.params = &params;
+    args.context = obj->m_renderContext;
+    obj->m_renderCallback(obj, &args);
+}
+
+} // namespace
+
+// @func 0x0058303C SubmitRenderObject
+void SubmitRenderObject(ApeRenderObj* obj)
+{
+    ApeDrawParams params;
+    BuildObjectDrawParams(params, obj, obj->m_byteA8, obj->m_lodField);
+    if (obj->GetDef()->VirtualSlot5(&params))
+        StampDrawnFrame(obj);
+    RunRenderCallback(obj, params);
+}
+
+namespace {
+
+// The emitter's bounds lie wholly inside one of its cull boxes.
+bool EmitterInsideCullBox(const ApeEmitterInstance& emitter)
+{
+    const ApeEmitterCullList* list = emitter.m_cameraList;
+    if (!list)
+        return false;
+    const Sphere& bounds = emitter.m_worldBounds;
+    const Vec3 center = {bounds.x, bounds.y, bounds.z, 0.0f};
+    for (uint16_t i = 0; i < list->volumes.count; ++i) {
+        const agl::AglParticleCullBox& box = list->volumes.boxes[i];
+        Vec3 local;
+        Matrix34TransformPoint(local, center, box.worldToBox);
+        if (std::fabs(local.x) <= box.halfExtents[0] - bounds.w &&
+            std::fabs(local.y) <= box.halfExtents[1] - bounds.w &&
+            std::fabs(local.z) <= box.halfExtents[2] - bounds.w)
+            return true;
     }
-    if (obj->m_renderCallback) {
-        ApeRenderCallbackArgs args;
-        args.params = &params;
-        args.context = obj->m_renderContext;
-        obj->m_renderCallback(obj, &args);
+    return false;
+}
+
+} // namespace
+
+// @func 0x0058C53C SubmitEmitterInstance
+void SubmitEmitterInstance(ApeEmitterInstance* emitter)
+{
+    ApeDrawParams params;
+    BuildObjectDrawParams(params, emitter, emitter->m_byteA8, emitter->m_lodField);
+    if (EmitterInsideCullBox(*emitter))
+        return;
+    if (ApeDef* def = emitter->GetDef()) {
+        def->VirtualSlot5(&params);
+        StampDrawnFrame(emitter);
     }
+}
+
+// @func 0x005A48DC DrawEmitterCallback
+void DrawEmitterCallback(ApeEmitterInstance* emitter)
+{
+    UpdateLightLinks();
+    UpdateObjectLightLink(emitter);
+    SubmitEmitterInstance(emitter);
+}
+
+// @func 0x0058AC70 DrawObjectLod
+void DrawObjectLod(ApeRenderObj* obj, uint8_t lod, uint8_t alpha, uint8_t bucket)
+{
+    ApeDrawParams params;
+    BuildObjectDrawParams(params, obj, alpha, bucket);
+    if (auto* def = static_cast<ApeGeomDef*>(obj->GetDef())) {
+        // NOTE: with EngineConfig +0x022 set, skinned objects use the next
+        // LOD when there is one.
+        if (g_engineConfig.field_022 && obj->GetSkeleton() && lod + 1 < def->m_lodCount)
+            ++lod;
+        agl::QueueMeshDraw(reinterpret_cast<agl::AglTopology*>(def->m_lods[lod].mesh), params);
+        StampDrawnFrame(obj);
+    }
+    RunRenderCallback(obj, params);
+}
+
+// @func 0x005A13A0 DrawMotionTrailMask
+void DrawMotionTrailMask(ApeRenderObj* obj)
+{
+    // The motion trail effect of the view centres on the object.
+    agl::AglPostProcChain* chain = agl::GetRenderingView()->postProc;
+    auto* trail = static_cast<agl::AglMotionTrailEffect*>(chain->effects[agl::AglPostProcChain::kMotionTrail]);
+    const Vec3& position = BaseWorldMatrix(*obj).translation;
+    trail->field_40[0] = position.x;
+    trail->field_40[1] = position.y;
+    trail->field_40[2] = position.z;
+
+    // The mask is drawn without ink outlines.
+    agl::AglOutlineSystem& outlines = agl::GetOutlineSystem();
+    const bool outlinesEnabled = outlines.enabled;
+    outlines.enabled = false;
+    DrawObjectLod(obj, 0, 0xFF, kMotionTrailMaskBucket);
+    outlines.enabled = outlinesEnabled;
 }
 
 // @func 0x00583864 DrawRenderObject
@@ -171,6 +275,54 @@ void DrawRenderObject(ApeRenderObj* obj, uint32_t flags)
 void DrawObjectCallback(ApeRenderObj* obj)
 {
     DrawRenderObject(obj, 0);
+}
+
+std::vector<ApeVisibleDraw>& GetVisibleDrawList()
+{
+    static std::vector<ApeVisibleDraw> s_list;   // 0x0116E110
+    return s_list;
+}
+
+// @func 0x0058AF94 DrawVisibleObjects
+void DrawVisibleObjects()
+{
+    for (const ApeVisibleDraw& draw : GetVisibleDrawList()) {
+        if (draw.obj)
+            DrawObjectLod(draw.obj, draw.lod, draw.alpha, draw.obj->m_lodField);
+    }
+}
+
+// @func 0x0058B05C UpdateVisibleObjectLights
+void UpdateVisibleObjectLights()
+{
+    for (const ApeVisibleDraw& draw : GetVisibleDrawList()) {
+        if (!draw.obj)
+            continue;
+        switch (draw.lightMode & 3) {
+        case kVisibleLights_LocalOnly:
+            FillLocalLightData(*draw.obj);
+            break;
+        case kVisibleLights_None:
+            break;
+        default:
+            UpdateObjectLightLink(draw.obj);
+            break;
+        }
+    }
+}
+
+// @func 0x00599044 BeginDynamicObjectView
+void BeginDynamicObjectView(agl::AglRenderTarget* target)
+{
+    if (GetVisibleDynamicObjectList().Count() != 0)
+        agl::StartView(target);
+}
+
+// @func 0x00599108 EndDynamicObjectView
+void EndDynamicObjectView(agl::AglRenderTarget* target)
+{
+    if (GetVisibleDynamicObjectList().Count() != 0)
+        agl::FinishView(target, nullptr);
 }
 
 // @func 0x00599080 DrawVisibleDynamicObjects

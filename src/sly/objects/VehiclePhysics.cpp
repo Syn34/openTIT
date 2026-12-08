@@ -1,9 +1,13 @@
 // openTIT - Stubs for VehiclePhysics.h (no physics layer yet). The operations
 // that the entity module's physics hooks already cover forward there.
 #include "sly/objects/VehiclePhysics.h"
+#include "sly/objects/VehicleKit.h"
 
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
+
+#include <cmath>
 
 namespace sly {
 namespace objects {
@@ -27,6 +31,70 @@ PhysicsBody* FindWorldBody(const char* name)
 PhysicsBody* CloneBody(const PhysicsBody* source, const char* name)
 {
     return static_cast<PhysicsBody*>(entity::RigidBodyClone(Raw(source), name));
+}
+
+bool GamePhysicsWorldExists() { return physics::CurrentWorld() != nullptr; }
+
+ape::Vec3 WorldGravityVector()
+{
+    physics::World* world = physics::CurrentWorld();
+    return {0.0f, world ? world->Gravity() : -9.81f, 0.0f, 0.0f};
+}
+
+uint32_t NewCollisionGroup() { return physics::EnsureWorld().NewCollisionGroup(); }
+
+PhysicsBody* CreateChassisBody(const PhysicsBody* source, const ChassisBodyInfo& info)
+{
+    physics::Body* src = AsBody(source);
+    if (!src)
+        return nullptr;
+    physics::BodyInfo cinfo = src->Info();
+    cinfo.filterInfo = info.filterInfo;
+    cinfo.motionType = physics::MotionType::Dynamic;
+    cinfo.mass = info.mass;
+    cinfo.friction = info.friction;
+    cinfo.restitution = info.restitution;
+    // NOTE: the PC bodies keep their centre of mass at the shape centre, so
+    // info.centerOfMass and the empty second child have nothing to set.
+    auto* body = new physics::Body(cinfo);
+    body->SetName(src->Name());
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+
+PhysicsBody* CloneBodyFiltered(const PhysicsBody* source, uint32_t filterInfo)
+{
+    physics::Body* src = AsBody(source);
+    if (!src)
+        return nullptr;
+    physics::BodyInfo cinfo = src->Info();
+    cinfo.filterInfo = filterInfo;
+    cinfo.motionType = physics::MotionType::Dynamic;
+    auto* body = new physics::Body(cinfo);
+    body->SetName(src->Name());
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+
+PhysicsBody* CloneBodyAsSphere(const PhysicsBody* source, float radius, const char* name)
+{
+    physics::Body* src = AsBody(source);
+    if (!src)
+        return nullptr;
+    physics::BodyInfo cinfo = src->Info();
+    cinfo.shape = physics::Shape::MakeSphere(radius);
+    auto* body = new physics::Body(cinfo);
+    body->SetName(name);
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+
+ape::Aabb BodyShapeLocalBounds(const PhysicsBody* body)
+{
+    physics::Body* b = AsBody(body);
+    if (!b) {
+        ape::Aabb box;
+        ape::AabbFromPoint(box, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        return box;
+    }
+    return b->GetShape().LocalBounds();
 }
 
 void ReleaseBody(PhysicsBody* body)
@@ -183,12 +251,37 @@ void BodySetFixed(PhysicsBody* body) { entity::RigidBodySetMotionType(body, enti
 
 void ReleaseConstraint(void* constraint) { PhysicsRemoveReference(constraint); }
 
-PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle) { (void)vehicle; return nullptr; }
-void VehicleClearDriverInput(RaycastVehicle* vehicle) { (void)vehicle; }
-bool VehicleFlagB0(const RaycastVehicle* vehicle) { (void)vehicle; return false; }
-int VehicleWheelCount(const RaycastVehicle* vehicle) { (void)vehicle; return -1; }
+PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle) { return vehicle ? vehicle->chassis : nullptr; }
+void VehicleClearDriverInput(RaycastVehicle* vehicle)
+{
+    if (vehicle && vehicle->driverStatus)
+        *vehicle->driverStatus = VehicleDriverStatus();
+}
+bool VehicleFlagB0(const RaycastVehicle* vehicle) { return vehicle && vehicle->flagB0; }
+int VehicleWheelCount(const RaycastVehicle* vehicle)
+{
+    return (vehicle && vehicle->data) ? vehicle->data->numWheels : -1;
+}
+// NOTE: no wheel raycasts on the PC yet, so no wheel touches anything.
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
-void ReleaseVehicle(RaycastVehicle* vehicle) { PhysicsRemoveReference(vehicle); }
+void ReleaseVehicle(RaycastVehicle* vehicle) { delete vehicle; }
+
+// Havok's formula: the wheels' rpm at the top speed (mph -> km/h -> m/s ->
+// rpm) in the top gear must be the engine's maximum.
+float PrimaryTransmissionRatio(float topSpeed, float wheelRadius, float maxRPM, float topGearRatio)
+{
+    constexpr float kMphToKmh = 1.605f;
+    constexpr float kTwoPi = 6.2831855f;
+    const float wheelRPM = topSpeed * kMphToKmh / 3.6f / wheelRadius * 60.0f / kTwoPi;
+    return maxRPM / wheelRPM / topGearRatio;
+}
+
+VehicleTyremarks::VehicleTyremarks(const VehicleKitData& data, int points)
+    : pointsPerWheel(points), strips(size_t(data.numWheels > 0 ? data.numWheels : 0))
+{
+    for (std::vector<ape::Vec3>& strip : strips)
+        strip.reserve(size_t(points > 0 ? points : 0));
+}
 
 PhysicsBody* CreateSphereBody(const char* name, const SphereBodyInfo& info) { (void)name; (void)info; return nullptr; }
 void BodySetCollisionFilterInfo(PhysicsBody* body, uint32_t filterInfo) { (void)body; (void)filterInfo; }
@@ -201,6 +294,66 @@ void BodySetMaxLinearSpeed(PhysicsBody* body, float speed)
 }
 void BodyReleaseAttached(PhysicsBody* body) { (void)body; }
 uint8_t BodySurfaceMaterial(const PhysicsBody* body) { (void)body; return 0; }
+
+// NOTE: the PC physics world has no character rigid body; the support is
+// found with a ray down from the body's origin through the bottom of its
+// shape. Surfaces steeper than 60 degrees (Havok's default maximum slope)
+// only let the body slide.
+SupportState BodySupportPoints(PhysicsBody* body, float dt, std::vector<SupportPoint>& points)
+{
+    constexpr float kProbeMargin = 0.1f;        // reach below the shape
+    constexpr float kMaxSlopeCos = 0.5f;        // cos(60 degrees)
+    constexpr int kMaxHits = 8;
+    (void)dt;
+    points.clear();
+    physics::Body* b = AsBody(body);
+    if (!b || !b->InWorld())
+        return SupportState::Unsupported;
+
+    const ape::Vec3 origin = b->Position();
+    const float below = std::fmax(0.0f, -b->GetShape().LocalBounds().min.y);
+    const float reach = below + kProbeMargin;
+    const ape::Vec3 end = {origin.x, origin.y - reach, origin.z, 0.0f};
+    physics::RayHit hits[kMaxHits];
+    const int count = physics::CastRayAll(origin, end, hits, kMaxHits);
+    const physics::RayHit* nearest = nullptr;
+    for (int i = 0; i < count; ++i) {
+        if (hits[i].body == static_cast<void*>(static_cast<physics::WorldObject*>(b)) || hits[i].normal.y <= 0.0f)
+            continue;
+        if (!nearest || hits[i].fraction < nearest->fraction)
+            nearest = &hits[i];
+    }
+    if (!nearest)
+        return SupportState::Unsupported;
+
+    const float travelled = reach * nearest->fraction;
+    SupportPoint point;
+    point.position = {origin.x, origin.y - travelled, origin.z, 0.0f};
+    point.normal = nearest->normal;
+    point.distance = travelled - below;
+    points.push_back(point);
+    return nearest->normal.y >= kMaxSlopeCos ? SupportState::Supported : SupportState::Sliding;
+}
+
+GroundInfo BodyGround(PhysicsBody* body, const std::vector<SupportPoint>& points, SupportState state)
+{
+    (void)body;
+    GroundInfo ground;
+    ground.state = state;
+    if (points.empty())
+        return ground;
+    ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
+    float distance = 0.0f;
+    for (const SupportPoint& p : points) {
+        sum = {sum.x + p.normal.x, sum.y + p.normal.y, sum.z + p.normal.z, 0.0f};
+        distance += p.distance;
+    }
+    const float length = std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+    if (length > 1e-6f)
+        ground.normal = {sum.x / length, sum.y / length, sum.z / length, 0.0f};
+    ground.distanceExcess = std::fmax(0.0f, distance / float(points.size()));
+    return ground;
+}
 
 } // namespace objects
 } // namespace sly

@@ -8,16 +8,24 @@
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
 #include "agl/AglOcclusion.h"
+#include "agl/AglOutline.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
+#include "agl/AglStencilShadow.h"
+#include "agl/AglTypes.h"
+#include "agl/AglVideo.h"
+#include "agl/gpu/Device.h"
 
 #include "ape/sys/ApeFrameClock.h"
 
 #include "ape/core/ApeThread.h"
 
+#include "platform/Platform.h"
+
 #include <condition_variable>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 
@@ -182,10 +190,18 @@ void AdvanceFrame()
     ++g_frames.frame;
 }
 
-// TODO(0x0053BF70 WaitForDisplayFlip) frame pacing: waits on the time base
-// until the queued flips have been displayed.
+// Display side helpers of EndDisplayFrame, defined further down.
+static void FinishQueuedFrame();
+
+// @func 0x0053BF70 WaitForDisplayFlip
+// Outside the frame loop (FlushRendering): when no thread has taken over
+// the GPU context, the main thread finishes the queued frame itself (swap
+// label, wait for the last flip, GPU frame time) and flips it.
+// NOTE: the console runs the label/wait/timing part twice in a row; the
+// second pass finds nothing left to wait for.
 static void WaitForDisplayFlip()
 {
+    FinishQueuedFrame();
 }
 
 // @func 0x005126E4 FlushRendering
@@ -254,6 +270,15 @@ uint32_t g_aglUpdateCount = 0;   // 0x010C5A68
 uint32_t GetAglUpdateCount()
 {
     return g_aglUpdateCount;
+}
+
+// @func 0x0053B558 AglPlatformShutdown
+// The console stops the renderer's SPU job chain and frees the command
+// buffer and IO mapped memory; on the PC the GPU device is closed.
+bool AglPlatformShutdown()
+{
+    gpu::ShutdownDevice();
+    return true;
 }
 
 // @func 0x0053B650 AglPlatformUpdate
@@ -330,10 +355,349 @@ void BeginRenderFrame()
     // and the particle quads go to the other buffer pair.
     FlipFrameScratch();
     FlipParticleGeometry();
-    // NOTE: the console also flips the buffers of the optional profiler
-    // object (0x011DE300), which has no PC counterpart.
+    GetOutlineSystem().BeginFrame();
     GetDrawList().BeginFrame();
     RefreshOcclusionQueryState();
+}
+
+namespace {
+
+// GPU time stamp slots of the frame timing, one per display buffer: the
+// start of the frame (written after the flip) and its end.
+constexpr uint32_t kFrameStartStamp = 0x7FC;
+constexpr uint32_t kFrameEndStamp = 0x7FE;
+// Label the main thread writes for the GPU ("PPU swap label").
+constexpr uint8_t kSwapLabel = 0xFB;
+// Label the GPU writes around each flip (AGL_PS3_GCM_LABEL_INDEX_FRAME_FLIP).
+constexpr uint8_t kFlipLabel = 0x40;
+// Frame times above this are not reported (loading hitches and the like).
+constexpr uint32_t kMaxReportedGpuFrameMs = 30;
+// A flip that is not shown within this time gets a stall report.
+constexpr float kGpuStallSeconds = 2.0f;
+constexpr uint64_t kFlipPollUsec = 300;
+
+// Frame hand-over between the render thread and the display.
+struct DisplayFrameState {
+    bool frameSubmitted = false;       // 0x010F0F98: a frame was submitted and waits for its flip
+    uint32_t gpuFrameTimeMs = 0;       // 0x010F0F9C GPU time of the previous frame
+    // 0x010F0E04: flip label value. Every flip writes the flip label twice
+    // (when the GPU reaches the flip and after it), counting up from 0; the
+    // display waits for the GPU to catch up with it before the next flip.
+    uint32_t flipLabelValue = 0;
+    uint32_t frameInterval = 1;        // 0x010F0E68 display refreshes per frame (2 = 30 Hz)
+    uint32_t lastPacedVBlank = 0;      // 0x00F6791C refresh at which the last frame was let through
+    uint32_t lastFrameVBlank = 0;      // 0x010F0E64 refresh count when the last frame ended
+    uint32_t swapLabelRequested = 0;   // 0x01163FBC
+    uint32_t swapLabelWritten = 0;     // 0x01163FC0
+    float refreshRate = 60.0f;         // 0x010C5A34 display refresh rate in Hz
+    std::thread::id contextOwner;      // 0x010F0EB8 thread that took the GPU context (none by default)
+};
+DisplayFrameState g_display;
+
+// The console read the display's vertical blank counter. The PC derives it
+// from the system clock at the display refresh rate.
+uint32_t VBlankCount()
+{
+    const double seconds = double(plat::GetSystemTimeUsec()) / 1000000.0;
+    return uint32_t(uint64_t(seconds * double(g_display.refreshRate)));
+}
+
+// The display buffer the back buffer draws into (bits 30..31 of its flags).
+uint32_t CurrentDisplayBuffer()
+{
+    const AglRenderSurface* backBuffer = GetBackBuffer();
+    return backBuffer ? SurfaceDisplayIndex(*backBuffer) : 0;
+}
+
+// The main thread's swap label is handed to the GPU when it changed.
+void PublishSwapLabel()
+{
+    if (g_display.swapLabelWritten == g_display.swapLabelRequested)
+        return;
+    if (gpu::Device* device = gpu::GetDevice())
+        device->SetLabel(kSwapLabel, g_display.swapLabelRequested);
+    g_display.swapLabelWritten = g_display.swapLabelRequested;
+}
+
+// Waits until the GPU has reached the flip queued last (the first of its
+// two flip label writes); a wait of more than two seconds is reported (and
+// the report repeated every two seconds).
+void WaitForQueuedFlip()
+{
+    gpu::Device* device = gpu::GetDevice();
+    if (!device)
+        return;
+    uint64_t waitStart = plat::GetSystemTimeUsec();
+    while (device->GetLabel(kFlipLabel) < g_display.flipLabelValue - 1) {
+        plat::SleepUsec(kFlipPollUsec);
+        const uint64_t now = plat::GetSystemTimeUsec();
+        if (float(now - waitStart) / 1000000.0f > kGpuStallSeconds) {
+            ReportGpuStall(g_display.flipLabelValue - 1);
+            waitStart = now;
+        }
+    }
+}
+
+// Ends the frame's GPU timing and takes the GPU time of the frame before
+// (the other display buffer's stamps, which are complete by now).
+void MeasureGpuFrameTime()
+{
+    Cmd().SetTimeStamp(kFrameEndStamp + CurrentDisplayBuffer());
+    gpu::Device* device = gpu::GetDevice();
+    if (!device) {
+        g_display.gpuFrameTimeMs = 0;
+        return;
+    }
+    const uint32_t previous = CurrentDisplayBuffer() ^ 1u;
+    const uint64_t end = device->GetTimeStamp(kFrameEndStamp + previous);
+    const uint64_t start = device->GetTimeStamp(kFrameStartStamp + previous);
+    const uint64_t elapsedNs = end > start ? end - start : start - end;
+    const uint64_t elapsedMs = elapsedNs / 1000000;
+    g_display.gpuFrameTimeMs = elapsedMs > kMaxReportedGpuFrameMs ? 0 : uint32_t(elapsedMs);
+}
+
+// Before a flip the GPU must have finished the previous one: its flip label
+// has to reach the value written last. When it already has, the flip waits
+// for the next display refresh so that one refresh never shows two flips. A
+// GPU that does not get there within two seconds is reported (repeatedly).
+void WaitForPreviousFlip()
+{
+    const uint32_t expected = g_display.flipLabelValue;
+    gpu::Device* device = gpu::GetDevice();
+    if (expected == 0 || !device)
+        return;
+    if (device->GetLabel(kFlipLabel) == expected) {
+        // NOTE: the console polls the time of the last flip until it changes.
+        const uint32_t refresh = VBlankCount();
+        while (VBlankCount() == refresh)
+            plat::SleepUsec(kFlipPollUsec);
+        return;
+    }
+    uint64_t waitStart = plat::GetSystemTimeUsec();
+    while (device->GetLabel(kFlipLabel) < expected) {
+        plat::SleepUsec(kFlipPollUsec);
+        const uint64_t now = plat::GetSystemTimeUsec();
+        if (float(now - waitStart) / 1000000.0f > kGpuStallSeconds) {
+            ReportGpuStall(expected);
+            waitStart = now;
+        }
+    }
+}
+
+// @func 0x00531A40 FlipDisplayBuffer
+// Queues the flip to the display buffer the frame was drawn into, with the
+// flip label written when the GPU gets there and again once the flip has
+// happened, submits the frame and moves the back buffer to the other
+// display buffer, whose GPU timing starts here.
+// NOTE: after submitting, the console also swaps the double buffered SPU
+// job memory and command ring statistics, and (re)allocates the stereo/HUD
+// frame memory when the output layout changed; neither exists on PC.
+void FlipDisplayBuffer()
+{
+    WaitForPreviousFlip();
+
+    gpu::CommandList& cmd = Cmd();
+    cmd.WriteBackEndLabel(kFlipLabel, ++g_display.flipLabelValue);
+    if (!cmd.Flip(uint8_t(CurrentDisplayBuffer())))
+        return;
+    cmd.WaitFlip();
+    cmd.WriteBackEndLabel(kFlipLabel, ++g_display.flipLabelValue);
+    gpu::Flush(cmd);
+
+    uint32_t next = CurrentDisplayBuffer() ^ 1u;
+    if (AglRenderSurface* backBuffer = GetBackBuffer()) {
+        backBuffer->flags = (backBuffer->flags & ~(3u << kSurfaceDisplayIndexShift)) |
+                            (next << kSurfaceDisplayIndexShift);
+    } else {
+        next = 0;
+    }
+    cmd.SetTimeStamp(kFrameStartStamp + next);
+}
+
+// Holds the frame rate to one frame every 'frameInterval' display
+// refreshes: waits for the refresh after the last let-through one plus the
+// interval minus one.
+void PaceToFrameInterval()
+{
+    const uint32_t interval = g_display.frameInterval;
+    if (interval <= 1)
+        return;
+    const uint32_t target = g_display.lastPacedVBlank + interval - 1;
+    uint32_t now = VBlankCount();
+    while (now <= target) {
+        // Sleep until the counter moves on.
+        const uint32_t seen = now;
+        while ((now = VBlankCount()) == seen)
+            plat::SleepUsec(kFlipPollUsec);
+    }
+    g_display.lastPacedVBlank = now;
+}
+
+// The measured frame time is the number of refreshes since the last frame
+// ended, in seconds (one refresh for the first frame).
+void PublishMeasuredFrameTime()
+{
+    const uint32_t now = VBlankCount();
+    const float refreshes = g_display.lastFrameVBlank != 0 ? float(now - g_display.lastFrameVBlank) : 1.0f;
+    ape::g_measuredFrameTime = refreshes / g_display.refreshRate;
+    g_display.lastFrameVBlank = now;
+}
+
+bool g_displayFrameActive = false;   // 0x010C5A71
+
+} // namespace
+
+static void FinishQueuedFrame()
+{
+    if (g_display.contextOwner != std::thread::id())
+        return;
+    PublishSwapLabel();
+    if (g_display.flipLabelValue != 0) {
+        WaitForQueuedFlip();
+        MeasureGpuFrameTime();
+    } else {
+        g_display.gpuFrameTimeMs = 0;
+    }
+    FlipDisplayBuffer();
+}
+
+namespace {
+
+// @func 0x0053C4A0 EndDisplayFrame
+// Display side of a submitted frame: the GPU gets the swap label, the
+// previous flip must have been shown, the GPU frame time is measured, the
+// new frame is flipped, the frame rate is held to the frame interval and
+// the measured frame time published for the next frame.
+// NOTE: after pacing the console also applies pending video/stereo mode
+// changes (0x00535D28), which the PC display does not have.
+void EndDisplayFrame()
+{
+    if (!g_display.frameSubmitted)
+        return;
+    g_display.frameSubmitted = false;
+    PublishSwapLabel();
+
+    if (g_display.flipLabelValue != 0) {
+        WaitForQueuedFlip();
+        MeasureGpuFrameTime();
+    } else {
+        g_display.gpuFrameTimeMs = 0;
+    }
+
+    FlipDisplayBuffer();
+    PaceToFrameInterval();
+    PublishMeasuredFrameTime();
+}
+
+} // namespace
+
+// @func 0x0052F91C ReportGpuStall
+// Diagnostic printout when a flip has not been shown for two seconds. The
+// console dumps the command buffer pointers and the GPU labels; the PC
+// prints the equivalent device state.
+void ReportGpuStall(uint32_t swapLabel)
+{
+    std::printf("=== RSX Potential Locks ===================================\n");
+    gpu::CommandList& cmd = Cmd();
+    std::printf("* Current    GcmCtxt: %s (%zu commands)\n", cmd.GetName(), cmd.GetCommandCount());
+    std::printf("PPU Swap Label: %d\n", int(swapLabel));
+    if (gpu::Device* device = gpu::GetDevice()) {
+        std::printf("RSX reference: %u\n", device->GetReference());
+        std::printf("RSX[AGL_PS3_GCM_LABEL_INDEX_FRAME_FLIP]: %d\n", int(device->GetLabel(kFlipLabel)));
+        std::printf("RSX swap label: %u\n", device->GetLabel(kSwapLabel));
+    }
+}
+
+// @func 0x0053BE94 SubmitGpuFrame
+// Closes the frame's command list and hands it to the GPU; the display
+// side (EndDisplayFrame) flips it.
+// NOTE: the console first copies the frame into the stereo/HUD output
+// surface (0x0053BC14) and swaps the halves of its double buffered command
+// memory; the PC list is simply submitted.
+void SubmitGpuFrame()
+{
+    gpu::Flush(Cmd());
+    g_display.frameSubmitted = true;
+}
+
+// @func 0x005DBC18 SetGpuContextOwner
+void SetGpuContextOwner(std::thread::id owner)
+{
+    g_display.contextOwner = owner == std::thread::id() ? std::this_thread::get_id() : owner;
+}
+
+void SetDisplayRefreshRate(float hz)
+{
+    g_display.refreshRate = hz;
+}
+
+void ResetDisplayFlipState()
+{
+    g_display.flipLabelValue = 0;
+    g_display.frameSubmitted = false;
+}
+
+// @func 0x00533778 GetFlipLabelValue
+int32_t GetFlipLabelValue()
+{
+    return int32_t(g_display.flipLabelValue);
+}
+
+void SetDisplayFrameInterval(uint32_t interval)
+{
+    g_display.frameInterval = interval;
+}
+
+uint32_t GetDisplayFrameInterval()
+{
+    return g_display.frameInterval;
+}
+
+uint32_t GetGpuFrameTimeMs()
+{
+    return g_display.gpuFrameTimeMs;
+}
+
+// @func 0x0051096C FinishDisplayFrame
+void FinishDisplayFrame()
+{
+    g_displayFrameActive = true;
+    EndDisplayFrame();
+    g_displayFrameActive = false;
+}
+
+// @func 0x005105E0 EndRenderFrame
+void EndRenderFrame()
+{
+    // The per-frame vertex buffers are closed (their free space is
+    // recorded) and the scratch use reported.
+    CloseParticleGeometry();
+    GetDrawList().CloseVertexArea();
+    ReportRenderBufferUse();
+    GetOutlineSystem().EndFrame();
+
+    // Nothing stays bound into the next frame: texture units 0..7 and all
+    // vertex attributes are switched off and the binding caches forgotten.
+    gpu::CommandList& cmd = Cmd();
+    for (uint32_t unit = 0; unit < kMaxBoundTextures; ++unit)
+        BindTexture(nullptr, unit, 0);
+    for (uint8_t attribute = 0; attribute < gpu::kMaxVertexAttributes; ++attribute)
+        cmd.DisableVertexAttribute(attribute);
+    AglRenderState& state = GetRenderState();
+    state.boundVertexBuffer = nullptr;
+    state.meshAttributes = 0;
+    state.field_10A4 = 0;
+
+    // A frame capture requested by the game (ScheduleDeferredRelease) is
+    // served now that the frame is complete.
+    // NOTE: the console calls it a release slot, but the object is the
+    // surface that receives a copy of the finished frame.
+    if (void* captureTarget = TakeDeferredRelease())
+        CopySurface(GetCaptureSourceSurface(), static_cast<AglSurface*>(captureTarget));
+
+    SubmitGpuFrame();
+    EndRenderHookFrame();
+    g_frameStarted = false;
 }
 
 } // namespace agl

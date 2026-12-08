@@ -2,10 +2,14 @@
 #include "agl/AglRenderQueue.h"
 
 #include "agl/AglDrawBucket.h"
+#include "agl/AglInit.h"
 #include "agl/AglOutline.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 
+#include "crt/libc/Libc.h"
+
+#include <algorithm>
 #include <cmath>
 
 #include <cstring>
@@ -32,6 +36,16 @@ public:
         return p;
     }
 
+    // Bytes handed out since the last Reset (blocks skipped at the end of a
+    // block count as used).
+    size_t BytesUsed() const
+    {
+        size_t used = m_used;
+        for (size_t i = 0; i < m_block && i < m_blocks.size(); ++i)
+            used += m_blocks[i].size;
+        return used;
+    }
+
     bool Contains(const void* p) const
     {
         const auto* bytes = static_cast<const uint8_t*>(p);
@@ -47,6 +61,13 @@ public:
     {
         m_block = 0;
         m_used = 0;
+    }
+
+    // Returns every block.
+    void Free()
+    {
+        m_blocks.clear();
+        Reset();
     }
 
 private:
@@ -100,6 +121,30 @@ void FlipFrameScratch()
 {
     g_frameScratchIndex ^= 1;
     g_frameScratch[g_frameScratchIndex].Reset();
+}
+
+// @func 0x0050CC10 ReportRenderBufferUse
+// End of render frame statistics of the frame scratch: the peak use, with
+// a message each time it grows by another 32 KB.
+// NOTE: the console also checks its second, IO mapped scratch ("Vertex
+// Buffer") and flips the scratch halves here; the PC has no second scratch
+// and flips in BeginRenderFrame.
+void ReportRenderBufferUse()
+{
+    static uint32_t peak = 0;   // 0x010DD71C
+    const uint32_t used = uint32_t(g_frameScratch[g_frameScratchIndex].BytesUsed());
+    if ((used >> 15) > (peak >> 15)) {
+        const int32_t freeBytes = int32_t(FrameScratchCapacity()) - int32_t(used) - 0x8000;
+        crt::Printf("AglRenderBuffer: DataBuffer: Peak: %5dk Free:%5d\n", int(used >> 10), int(freeBytes >> 10));
+    }
+    peak = std::max(peak, used);
+}
+
+void ReleaseFrameScratch()
+{
+    for (ScratchArena& arena : g_frameScratch)
+        arena.Free();
+    g_frameScratchIndex = 0;
 }
 
 // @func 0x004FD1E0 AllocRenderStack

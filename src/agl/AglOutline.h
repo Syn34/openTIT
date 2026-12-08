@@ -176,6 +176,8 @@ public:
 
     // Shared material, geometry buffers and job list (InitOutlines).
     void Init();
+    // Frees what Init created (renderer shutdown).
+    void Shutdown();
     // Queues the outline jobs of one draw of 'outline' (0x004FDBB8).
     void Queue(const AglOutline* outline, const ape::world::ApeDrawParams& params);
     // Queues a job for every batch of 'data' that is in range (0x004FD2E0).

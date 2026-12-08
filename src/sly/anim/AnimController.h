@@ -311,6 +311,9 @@ AnimSettings& Anim();
 
 // 0x0034E2BC: builds the pose of every controller sampled this frame.
 void BuildPendingPoses(float dt);
+// Per-frame animation hook run before the poses are built; empty in the
+// shipped game (0x0034CC30).
+void AnimFrameHook();
 // 0x0034E364: the same for the controllers of `list`.
 void BuildPendingPoses(float dt, const ape::ApeTArray<AnimController*>& list);
 

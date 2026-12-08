@@ -1,0 +1,304 @@
+// openTIT - The System Cracker hacking game's layer views (MinigameB20630).
+//
+// The game draws its board in three views: the top layer renders the scene
+// into a screen sized texture, the bottom layer and the composite layer are
+// extra views of render pass 2 on the back buffer. Before its buckets the
+// top layer lays a horizontal "virtual plane" into the depth buffer
+// (Mechanic.SystemCracker.CamToVirtPlaneDist below the camera), so nothing
+// beneath the board shows through.
+#include "sly/gameplay/MinigameClasses.h"
+
+#include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglOutline.h"
+#include "agl/AglParticleEmitter.h"
+#include "agl/AglPostProc.h"
+#include "agl/AglPrimitives.h"
+#include "agl/AglRenderQueue.h"
+#include "agl/AglRenderTarget.h"
+#include "agl/AglResources.h"
+#include "agl/AglShaderClass.h"
+#include "agl/AglState.h"
+#include "agl/AglStencilShadow.h"
+#include "agl/AglDrawList.h"
+#include "agl/AglTexture.h"
+#include "agl/gpu/CommandList.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/GameStateHooks.h"
+#include "sly/gameplay/BvpTuning.h"
+#include "sly/gameplay/WaveDistortion.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/SlyGameRender.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace sly {
+namespace gameplay {
+
+namespace {
+
+// Scene buckets in creation order (see agl CreateSceneBuckets).
+enum SceneBucket {
+    kBucket_Opaque = 0,
+    kBucket_Panorama = 1,
+    kBucket_PreShadow = 2,
+    kBucket_Translucent0 = 3,
+    kBucket_Translucent1 = 4,
+    kBucket_Translucent2 = 5,
+    kBucket_ZTranslucent = 6,
+    kBucket_ScreenWarp = 8,
+    kBucket_Effects1 = 9,
+    kBucket_PostShadow1 = 10,
+    kBucket_PostShadow2 = 11,
+    kBucket_UI = 12,
+    kBucket_PostPrim = 13,
+};
+
+void DrawBucket(int index)
+{
+    if (agl::AglDrawBucket* bucket = agl::GetSceneBucket(index))
+        bucket->Draw();
+}
+
+// The polygon offset (depth bias) back to zero before a group of buckets.
+void ClearDepthBias()
+{
+    agl::Cmd().SetPolygonOffset(false, 0.0f, 0.0f);
+}
+
+// Post effects run in a second pass after the others: blur, radial blur
+// and desaturation.
+constexpr uint32_t kLatePostEffects = (1u << agl::AglPostProcChain::kBlur) |
+                                      (1u << agl::AglPostProcChain::kRadialBlur) |
+                                      (1u << agl::AglPostProcChain::kDesaturation);
+
+// Vertex of the built-in debug layout (position, colour, uv).
+struct PlaneVertex {
+    float position[3];
+    uint8_t color[4];
+    float uv[2];
+};
+static_assert(sizeof(PlaneVertex) == 24, "debug vertex layout");
+
+// The plane's normal (0x01089F60, set up on first use): world up.
+const ape::Vec3 kVirtualPlaneNormal = {0.0f, 1.0f, 0.0f, 0.0f};
+
+} // namespace
+
+// @func 0x003E2E38 DrawSystemCrackerVirtualPlane
+// Depth only: the four rays from the camera through the corners of the near
+// plane are cut with the horizontal plane CamToVirtPlaneDist below the
+// camera, and that quad is drawn with the debug material, colour writes,
+// blending and culling off (depth writes only with a depth target).
+static void DrawSystemCrackerVirtualPlane(const agl::AglRenderTarget& view)
+{
+    const ape::Vec3& eye = view.camera.translation;
+    const ape::Vec3& n = kVirtualPlaneNormal;
+    const float distance = g_mechanicSystemCrackerCamToVirtPlaneDist;
+    const ape::Vec3 onPlane = {eye.x - n.x * distance, eye.y - n.y * distance, eye.z - n.z * distance, 0.0f};
+    const ape::Vec4 plane = {n.x, n.y, n.z, -(n.x * onPlane.x + n.y * onPlane.y + n.z * onPlane.z)};
+
+    // Near plane corners in world space.
+    ape::Vec4 corners[4] = {
+        {-1.0f, -1.0f, 0.0f, 1.0f},
+        { 1.0f, -1.0f, 0.0f, 1.0f},
+        { 1.0f,  1.0f, 0.0f, 1.0f},
+        {-1.0f,  1.0f, 0.0f, 1.0f},
+    };
+    ape::Matrix44 clipToWorld;
+    ape::Matrix44SetInverse(clipToWorld, view.viewProj);
+    for (ape::Vec4& corner : corners) {
+        ape::Vec4MulMatrix44InPlace(corner, clipToWorld);
+        const float invW = 1.0f / corner.w;
+        corner = {corner.x * invW, corner.y * invW, corner.z * invW, corner.w * invW};
+    }
+
+    agl::AglMaterial* material = agl::GetDebugMaterial(0);
+    agl::BindTechniquePrograms(material->shaderClass->GetTechnique(0));
+
+    agl::gpu::CommandList& cmd = agl::Cmd();
+    cmd.SetCullFaceEnable(false);
+    cmd.SetBlendEnable(false);
+    cmd.SetDepthMask(agl::GetRenderState().depthEnabled);
+    cmd.SetColorMask(0);
+
+    PlaneVertex quad[4];
+    for (int i = 0; i < 4; ++i) {
+        const ape::Vec3 through = {corners[i].x, corners[i].y, corners[i].z, 0.0f};
+        ape::Vec3 hit = {0.0f, 0.0f, 0.0f, 0.0f};   // stays at the origin for a ray along the plane
+        SegmentPlaneIntersection(plane, eye, through, hit);
+        quad[i] = {{hit.x, hit.y, hit.z}, {0xFF, 0x00, 0x00, 0xFF}, {0.0f, 0.0f}};
+    }
+
+    cmd.SetVertexProgramConstants(0, 16, &view.viewProjT.rows[0].x);
+    // The inline draw copies the vertices; the bound layout only supplies
+    // the attribute formats.
+    const agl::AglVertexDecl* decl = agl::GetDebugVertexDecl(false);
+    agl::BindVertexArrays(decl, agl::gpu::GpuPtr{quad, agl::gpu::MemoryLocation::Main});
+    agl::CommitFragmentProgram();
+    cmd.DrawInlineArray(agl::gpu::PrimitiveType::TriangleFan, sizeof(quad) / 4, quad);
+
+    cmd.SetColorMask(agl::gpu::kColorMask_All);
+    agl::InvalidateRenderState();
+}
+
+// @func 0x003E3428 DrawSystemCrackerTopLayer
+// Like the game's full scene, with the virtual plane laid down first, the
+// depth bias cleared before each translucent group, the mesh emitters and
+// the screen warp bucket added, and the UI bucket drawn last (after the
+// post-processing). With bloom running the additive sprite emitters must
+// not write alpha (the bloom reads it).
+// NOTE: when the level switch 0x010DDAD6 is set and bloom is off the
+// console draws the additive emitters into the half resolution buffer and
+// composites them (0x00518490 / 0x0053DF38 with the bloom threshold and
+// intensity / 0x00518180, not ported); the PC always takes the masked path.
+// The surface rebind after the mesh emitters (0x00518574) is not ported.
+void DrawSystemCrackerTopLayer()
+{
+    agl::AglRenderTarget* view = agl::GetRenderingView();
+    if (!view)
+        return;
+
+    agl::ClearTargets(1.0f, agl::gpu::kClear_Depth | agl::gpu::kClear_Stencil | agl::gpu::kClear_Color, 0, 0, 0xFF);
+    agl::SceneDrawBeginHook();
+    agl::SceneDrawSetupHook();
+    DrawSystemCrackerVirtualPlane(*view);
+
+    DrawBucket(kBucket_Opaque);
+    DrawBucket(kBucket_Panorama);
+    DrawBucket(kBucket_PreShadow);
+    DrawBucket(kBucket_PostShadow1);
+    DrawBucket(kBucket_PostShadow2);
+
+    agl::AglOutlineSystem& outlines = agl::GetOutlineSystem();
+    if (LevelOutlinesLate()) {
+        ClearDepthBias();
+        DrawBucket(kBucket_Translucent0);
+        DrawBucket(kBucket_Translucent1);
+        ClearDepthBias();
+        DrawBucket(kBucket_ZTranslucent);
+        outlines.Draw();
+        ClearDepthBias();
+        DrawBucket(kBucket_Translucent2);
+        ClearDepthBias();
+    } else {
+        ClearDepthBias();
+        DrawBucket(kBucket_Translucent0);
+        ClearDepthBias();
+        outlines.Draw();
+        ClearDepthBias();
+        DrawBucket(kBucket_Translucent1);
+        DrawBucket(kBucket_Translucent2);
+        ClearDepthBias();
+        DrawBucket(kBucket_ZTranslucent);
+        ClearDepthBias();
+    }
+
+    agl::DrawMeshEmitters();
+    agl::CallRenderHook();
+    DrawBucket(kBucket_Effects1);
+    agl::DrawSpriteEmitters(1);   // blended list
+
+    agl::gpu::CommandList& cmd = agl::Cmd();
+    cmd.SetColorMask(agl::gpu::kColorMask_RGB);
+    agl::DrawSpriteEmitters(2);   // additive list
+    cmd.SetColorMask(agl::gpu::kColorMask_All);
+
+    DrawBucket(kBucket_ScreenWarp);
+    agl::ReplayMainDrawList();
+    DrawBucket(kBucket_PostPrim);
+    view->RunPostProcess(~kLatePostEffects);
+    view->RunPostProcess(kLatePostEffects);
+    agl::SceneDrawOpaqueDoneHook();
+    DrawBucket(kBucket_UI);
+}
+
+// @func 0x003DCB40 MinigameB20630::CreateLayerViews
+// NOTE: the bottom layer draws with 0x0048C874 (the game's main scene draw
+// 0x00518E78) and the composite layer with 0x003E4310 (depth clear, then
+// the same); neither is ported, so those two views get no scene draw yet.
+// The console also sets bit 4 of the bottom layer's stereo flags (+0x6F0,
+// meaning unknown).
+void MinigameB20630::CreateLayerViews()
+{
+    const agl::AglDisplaySettings& display = agl::GetDisplaySettings();
+    agl::AglRenderSurface* backBuffer = agl::GetBackBuffer();
+    topLayerTexture = agl::TextureCreateColorTarget(display.width, display.height, 3,
+                                                    backBuffer ? backBuffer->depth : nullptr);
+
+    topLayer = agl::AglRenderTarget::CreateForTexture(topLayerTexture);
+    if (topLayer) {
+        std::snprintf(topLayer->name, sizeof(topLayer->name), "%s", "SystemCracker: TopLayer");
+        if (topLayer->surface)
+            std::memcpy(topLayer->surface->clearColor, display.defaultFogColor, sizeof(display.defaultFogColor));
+        topLayer->drawScene = &DrawSystemCrackerTopLayer;
+        topLayer->field_100 = 0;   // no screen effects
+    }
+
+    bottomLayer = agl::AglRenderTarget::CreatePrimary(2, false);
+    if (bottomLayer) {
+        std::snprintf(bottomLayer->name, sizeof(bottomLayer->name), "%s", "SystemCracker: BottomLayer");
+        bottomLayer->drawScene = nullptr;
+        bottomLayer->field_100 = 0;
+    }
+
+    compLayer = agl::AglRenderTarget::CreatePrimary(2, false);
+    if (compLayer) {
+        std::snprintf(compLayer->name, sizeof(compLayer->name), "%s", "SystemCracker: CompLayer");
+        compLayer->field_100 = 0;
+        compLayer->drawScene = nullptr;
+    }
+    layerViewsCreated = true;
+}
+
+// -- layer view hand-over between the threads ----------------------------------
+
+namespace {
+// The layer views of one frame (0x14 bytes on the console, two of them at
+// 0x01089D08 with the write and read pointers after them).
+struct SystemCrackerFrameViews {
+    uint32_t field_00 = 0;
+    agl::AglRenderTarget* topLayer = nullptr;      // +0x04
+    agl::AglRenderTarget* bottomLayer = nullptr;   // +0x08
+    agl::AglRenderTarget* compLayer = nullptr;     // +0x0C
+    bool layered = false;                          // +0x10 bit 6: draw the three layers
+};
+SystemCrackerFrameViews g_frameViews[2];
+SystemCrackerFrameViews* g_writeViews = &g_frameViews[0];   // 0x01089D30 filled by the main thread
+SystemCrackerFrameViews* g_readViews = nullptr;             // 0x01089D34 drawn by the render thread
+} // namespace
+
+// @func 0x003DDA50 SystemCrackerEndFrame
+// The frame's layer views go to the render thread; the other record is
+// filled next.
+void SystemCrackerEndFrame()
+{
+    g_readViews = g_writeViews;
+    g_writeViews = g_writeViews == &g_frameViews[0] ? &g_frameViews[1] : &g_frameViews[0];
+}
+
+// @func 0x003DD974 SystemCrackerRenderViews
+// Render thread: without layers this frame the plain scene view of `view`;
+// otherwise the scene views of the top and bottom layers' render copies,
+// then the composite layer runs the ripple grid.
+void SystemCrackerRenderViews(agl::AglRenderTarget* view)
+{
+    const SystemCrackerFrameViews* views = g_readViews;
+    if (!g_game)
+        return;
+    if (!views || !views->layered) {
+        DrawSceneView(*g_game, view);
+        return;
+    }
+    agl::AglRenderTarget* comp = views->compLayer->renderCopy;
+    DrawSceneView(*g_game, views->topLayer->renderCopy);
+    DrawSceneView(*g_game, views->bottomLayer->renderCopy);
+    agl::StartView(comp);
+    RippleGridExecute();
+    agl::FinishView(comp, nullptr);
+}
+
+} // namespace gameplay
+} // namespace sly

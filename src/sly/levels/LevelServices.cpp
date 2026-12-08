@@ -66,6 +66,7 @@ void CharacterBeginInteraction(WorldObject* character, uint32_t interactionId) {
 ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t nameHash) { (void)object; (void)nameHash; return nullptr; }
 bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
 ape::Vec3 ObjectWorldPosition(const ape::ApeRefCounted* object) { (void)object; return ape::Vec3{}; }
+ape::Matrix34 ObjectLocalTransform(const ape::ApeRefCounted* object) { (void)object; return IdentityTransform(); }
 void* ObjectVarAnimController(const ape::ApeAnimScriptObjectVar* var) { (void)var; return nullptr; }
 void BinocucomSetObjectMaterial(void* binocucom, ape::ApeRefCounted* geometry, uint32_t material)
 {
@@ -358,9 +359,12 @@ void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t m
         manager->AddSmoke(radius, duration, mode != 0, position);
 }
 
-SunLightSettings* GetSunLightSettings() { return nullptr; }
-void SunLightSetRange(SunLightSettings& light, float range) { (void)light; (void)range; }
-float SunLightRange(const SunLightSettings& light) { (void)light; return 0.0f; }
+SunLightSettings* GetSunLightSettings()
+{
+    return dynamic_cast<SunLightSettings*>(agl::GetRenderHook());
+}
+void SunLightSetRange(SunLightSettings& light, float range) { light.SetRange(range); }
+float SunLightRange(const SunLightSettings& light) { return light.Range(); }
 void SunLightRestoreDefaults() { RestoreSunLight(); }
 
 bool TargetingAddMarker(void* targeting, const TargetingMarker& desc)

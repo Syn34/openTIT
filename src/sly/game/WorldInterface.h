@@ -24,6 +24,8 @@ uint32_t WorldObjectKey(const WorldObject* object);
 
 // World position of a placed level instance (instance->field_80).
 ape::Vec3 InstancePosition(const WorldObject* instance);
+// World transform of a level instance.
+ape::Matrix34 InstanceTransform(const WorldObject* instance);
 // World position of a character (character->field_90).
 ape::Vec3 CharacterPosition(const WorldObject* character);
 

@@ -10,21 +10,28 @@
 #include "agl/AglDrawList.h"
 #include "agl/AglOcclusion.h"
 #include "agl/AglParticleProps.h"
+#include "agl/AglOutline.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglPostProcShaders.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglRenderThread.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglStencilShadow.h"
 #include "agl/AglTexture.h"
+#include "agl/AglVideo.h"
+#include "agl/gpu/Device.h"
 
 #include "ape/core/ApeSystem.h"
 #include "ape/file/ZipArchive.h"
 #include "ape/sys/ApeIff.h"
+#include "ape/sys/ApePlatform.h"
+#include "platform/Platform.h"
 #include "ape/world/ApeWorldHooks.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 
 namespace agl {
 
@@ -46,6 +53,11 @@ AglParticleGeometry* g_particleGeometry = nullptr;   // 0x010DDBBC
 // Cleared when the particle system starts (0x010DDC00, written with an
 // atomic store). NOTE: probably the particle job's completion counter.
 std::atomic<uint32_t> g_particleJobCounter{0};
+
+// GPU memory budgets: the RSX video memory left to the game and the default
+// size of the GPU-visible main memory heap (engine config +0x1D0).
+constexpr size_t kVideoMemorySize = 0x0F900000;
+constexpr int32_t kMappedHeapSize = 0x01000000;
 
 constexpr const char* kDefaultShaderArchive = "System\\Shaders.Zip";
 constexpr const char* kShaderMountPrefix = "System\\Shaders\\";
@@ -218,6 +230,52 @@ void CopySurfaceRect(const AglTextureImage* image, const AglSurface* source, int
     Cmd().CopyImage(copy);
 }
 
+// @func 0x00537C18 GetCaptureSourceSurface
+// NOTE: the console picks the surface holding the finished frame from its
+// display record: the resolve surface while the back buffer renders
+// multisampled (field_94 bit 6), else the current display buffer of the
+// output mode (mono, or the left/right image of the stereo layout). On the
+// PC the back buffer's colour surface is the finished frame.
+const AglSurface* GetCaptureSourceSurface()
+{
+    const AglRenderSurface* backBuffer = GetBackBuffer();
+    return backBuffer ? backBuffer->color : nullptr;
+}
+
+// @func 0x00537118 CopySurface
+// Same-sized surfaces are copied as they are; otherwise the source is
+// stretched over the target with filtering.
+void CopySurface(const AglSurface* source, AglSurface* target)
+{
+    if (!source || !target)
+        return;
+    const uint8_t bytesPerPixel = uint8_t(GetFormatInfo(target->format).bitsPerPixel / 8);
+    if (source->width == target->width && source->height == target->height) {
+        gpu::cmd::CopyImage copy{};
+        copy.dst = target->Ptr();
+        copy.dstPitch = target->pitch;
+        copy.src = source->Ptr();
+        copy.srcPitch = source->pitch;
+        copy.width = source->width;
+        copy.height = source->height;
+        copy.bytesPerPixel = bytesPerPixel;
+        Cmd().CopyImage(copy);
+        return;
+    }
+    gpu::cmd::ScaleImage scale{};
+    scale.dst = target->Ptr();
+    scale.dstPitch = target->pitch;
+    scale.dstWidth = target->width;
+    scale.dstHeight = target->height;
+    scale.src = source->Ptr();
+    scale.srcPitch = source->pitch;
+    scale.srcWidth = source->width;
+    scale.srcHeight = source->height;
+    scale.bytesPerPixel = bytesPerPixel;
+    scale.filter = true;
+    Cmd().ScaleImage(scale);
+}
+
 // @func 0x00536D4C CopyFrameToDisplayImage
 const AglTextureImage* CopyFrameToDisplayImage()
 {
@@ -232,11 +290,64 @@ const AglTextureImage* CopyFrameToDisplayImage()
     return image;
 }
 
-// TODO(0x0053AC38 InitDisplay): video mode selection (resolution, 3D TV
-// detection, gamma), display buffer allocation and the GPU context set-up.
-// The PC device needs none of it; the display images stay unset.
+void EnsureRenderSurfacePool()
+{
+    // Created on first use, by the back buffer or by the Agl start-up.
+    static bool created = false;   // 0x00F670D9
+    if (created)
+        return;
+    created = true;
+    g_poolSizes.renderTargets = ConfiguredSize(int16_t(ape::g_engineConfig.renderTargetCapacity), 0x400);
+}
+
+// @func 0x0053AC38 InitDisplay
+// Brings up the GPU device and the display: the GPU memory budgets, the
+// video mode, the back buffer with its display views, the display buffers
+// and the texture images of the display surfaces.
+// NOTE: the console also loads the GCM module, maps an IO area for libgcm
+// (engine config +0x1D8, 2 MB by default), creates the command ring buffer,
+// the frame label block, SPURS for the GPU-side jobs, the stereo/HUD frame
+// memory (two output-sized buffers in a linear allocator) and clears the
+// RSX labels 0x7E..0x92. The PC device owns its command submission and has
+// no SPUs, so none of that exists here.
 bool InitDisplay()
 {
+    const ape::EngineConfig& config = ape::g_engineConfig;
+    // The frame command lists are unbounded on PC (the console's command
+    // area was 0x11000 bytes).
+    if (!gpu::InitDevice(0)) {
+        std::fprintf(stderr, "Error initializing the GPU device\n");
+        plat::ExitProcess(-1);
+    }
+
+    // GPU memory: video memory and the GPU-visible main memory heap.
+    ape::InitHeapA(nullptr, kVideoMemorySize);
+    ape::InitHeapB(nullptr, size_t(ConfiguredSize(int32_t(config.field_1D0), kMappedHeapSize)));
+
+    if (gpu::Device* device = gpu::GetDevice())
+        device->SetFlipMode(gpu::FlipMode::VSync);
+    SelectVideoMode();
+
+    AglDisplaySettings& display = GetDisplaySettings();
+    AglVideoOutput& out = GetVideoOutput();
+    SetStereoEnabled(display.stereoOutput);
+    out.stereoWidth = out.width3D;
+    out.stereoHeight = out.height3D;
+    out.eyeWidth = out.width3D;
+    out.eyeHeight = out.height3D == kStereoFramePackedHeight ? kStereoEyeHeight : out.height3D;
+    out.screenSizeInches = 40.0f;
+    out.eyeDistanceCm = 6.4f;
+    SetStereoSeparation(4.0f);
+    SetStereoConvergence(0.01f);
+    // NOTE: with a 3D TV the console asks for its screen size here and turns
+    // 3D off ("cellVideoOutGetScreenSize: Failed - Not set in UI?") when the
+    // user never entered it; the PC display offers no 3D mode.
+
+    CreateDisplaySurfaces();
+    ConfigureVideoOut(out.resolutionId, false, true);
+    CreateDisplayImages();
+    Cmd().SetZcullEnable(true, true);
+    ResetDisplayFlipState();
     return true;
 }
 
@@ -454,6 +565,36 @@ void CreateSceneBuckets()
     }
 }
 
+// @func 0x0050FB5C AglShutdown
+// Releases what AglInit set up, roughly in reverse order: occlusion queries,
+// the outline renderer, the render hook, the stencil shadow quad and caster
+// group, the post-process buffers, the render scratch and finally the
+// platform side (GPU device).
+// NOTE: the console also clears a field of the render thread's stereo layout
+// (+0x20, beyond the part the port models), frees the zeroed 0x50-byte
+// block of InitRenderScratch and the memory of two pools (0x010DDC88
+// deferred objects, 0x00F8F11C); the PC pools allocate from the heap.
+bool AglShutdown()
+{
+    ShutdownOcclusionQueries();
+    GetOutlineSystem().Shutdown();
+    DestroyRenderHook();
+    FreeStencilShadowQuad();
+    std::vector<AglStencilShadowGroup*>& shadowGroups = GetStencilShadowGroups();
+    if (!shadowGroups.empty())
+        ReleaseStencilShadowGroup(shadowGroups.front());
+    ShutdownPostProcBuffers();
+    ReleaseFrameScratch();
+    g_renderScratchSizes = RenderScratchSizes();
+    AglPlatformShutdown();
+    return true;
+}
+
+uint32_t FrameScratchCapacity()
+{
+    return g_renderScratchSizes.frameScratch;
+}
+
 uint32_t LargestBucketCapacity()
 {
     return g_largestBucketCapacity;
@@ -495,11 +636,7 @@ bool AglInit()
         display.maxLights = 20;
 
     const ape::EngineConfig& config = ape::g_engineConfig;
-    static bool renderTargetPoolCreated = false;
-    if (!renderTargetPoolCreated) {
-        renderTargetPoolCreated = true;
-        g_poolSizes.renderTargets = ConfiguredSize(int16_t(config.renderTargetCapacity), 0x400);
-    }
+    EnsureRenderSurfacePool();
 
     RegisterTextureImageChunks();
     if (!InitMaterialSystem())

@@ -19,7 +19,7 @@
 #include <cstdint>
 
 namespace ape::world { class ApeObj; }
-namespace agl { class AglTexture; }
+namespace agl { class AglTexture; struct AglRenderCallbackList; }
 
 namespace sly {
 namespace components {
@@ -45,6 +45,39 @@ struct LightVolumeMesh {
     // call buffer so the renderer is done with them first).
     static void FreeBuffers(void* mesh);
 };
+
+// What the light volume renderer draws for one projector (0x98 bytes, kept
+// in the component from +0x1D0 and copied into the light volume call
+// buffer each frame).
+struct LightVolumeDraw {
+    // +0x00 Frame of a tube volume (its z axis runs against the beam). The
+    // pad lanes carry values: tube volumes keep the far end's radius ratio in
+    // xAxis.pad and the volume's length in yAxis.pad; cone volumes keep the
+    // apex in the three axis pads and the rim radius in translation.pad,
+    // with the rim circle's two axes in xAxis / zAxis and its centre in
+    // translation.
+    ape::Matrix34 frame{};
+    float alpha = 1.0f;                  // +0x40 visibility times flicker
+    LightVolumeMesh mesh;                // +0x44 view of the component's mesh
+    float fadeDist = 0.0f;               // +0x84 distance along the beam where the fade starts
+    float fadeRange = 0.0f;              // +0x88 length of the fade
+    agl::AglTexture* texture = nullptr;  // +0x8C
+    ape::xml::Color8 color{};            // +0x90
+    uint16_t segments = 12;              // +0x94 around the volume (12..32)
+    uint16_t rings = 2;                  // +0x96 along it (8 with a texture)
+};
+
+// The light volume renderer: the draw and release call buffers and the
+// callback that draws the queued volumes after the world's instances.
+// Level start (0x0028BDB0): creates the buffers and registers the callback.
+void LightVolumeLevelStart();
+// The world renderer's callback list the light volumes are drawn from.
+// NOTE: on the console the list lives in the world renderer (0x0119582C,
+// run by 0x00575C34, not ported); it is kept here until that code is.
+agl::AglRenderCallbackList& LightVolumeRenderCallbacks();
+// Frame start of the projectors' light volumes (0x0028E320): runs the queued
+// releases, then queues a draw of every drawn projector's volume.
+void QueueLightVolumes();
 
 class ProjectorComponent : public entity::EntityComponent {
 public:
@@ -160,13 +193,7 @@ public:
     // kept apart (zero) here.
     ape::Vec3 targetOffset{};
     uint8_t sourceFlags = 0;             // 0x1C8 Flags
-    LightVolumeMesh volume2;             // 0x214 NOTE: only released here, built elsewhere
-    float lightFadeDist = 0.0f;          // 0x254 current fade distances
-    float lightFadeRange = 0.0f;         // 0x258
-    agl::AglTexture* sourceTexture = nullptr;     // 0x25C
-    ape::xml::Color8 sourceColor{};      // 0x260
-    uint16_t segments = 12;              // 0x264 around the volume (12..32)
-    uint16_t rings = 2;                  // 0x266 along it (8 with a source texture)
+    LightVolumeDraw draw;                // 0x1D0 light volume as drawn
     bool visible = true;                 // 0x270
     bool checkAlert = false;             // 0x271
     bool alerted = false;                // 0x272

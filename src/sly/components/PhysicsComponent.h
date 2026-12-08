@@ -6,10 +6,12 @@
 // with a ground phantom (+0x30): each frame it picks the movement mode
 // (ground, air, climbing, crawling, ...), sizes the collision capsule for
 // it, keeps the body on its support and reports touched bodies to the
-// owner. The construction, the per-frame step (slots 6/7, 0x00269860 /
-// 0x0026C920 with its core 0x0026B670) and the contact callbacks
-// (0x0026E6C0, 0x0026E2F8) are built on Havok internals and are not ported;
-// the class carries the state the rest of the game reads.
+// owner. The Havok part of the construction (capsule shapes per movement
+// mode, the character rigid body, the ground phantom), the per-frame step
+// (slots 6/7, 0x00269860 / 0x0026C920 with its core 0x0026B670), slot 4
+// (0x00261878, places the body) and the contact callbacks (0x0026E6C0,
+// 0x0026E2F8) are built on Havok internals and are not ported; the class
+// carries the state the rest of the game reads.
 #pragma once
 
 #include "sly/entity/Entity.h"
@@ -36,9 +38,23 @@ enum PhysicsMovementMode : uint32_t {
     kPhysMode_7         = 7,
 };
 
+struct PhysicsComponentDesc;
+
 class PhysicsComponent : public entity::EntityComponent {
 public:
-    explicit PhysicsComponent(const entity::ComponentDesc* desc) : EntityComponent(desc) {}
+    // Takes the collision settings, mass and placement from the <PHYSICS>
+    // description and the owner's collision group (a new one when the owner
+    // has none yet).
+    explicit PhysicsComponent(const PhysicsComponentDesc* desc);
+    // Takes the body out of the world and drops the bodies and the phantom.
+    ~PhysicsComponent() override;
+
+    // Slots 2/3: the blocks other systems read directly: the motion state
+    // (velocity onwards, +0x40) and the ground state (+0x110).
+    // @func 0x00762E4C PhysicsComponent::DataBlockA
+    void* DataBlockA() override { return &velocity; }
+    // @func 0x00762E58 PhysicsComponent::DataBlockB
+    void* DataBlockB() override { return &hasGround; }
 
     // Slot 11: switching the component off resets it but keeps its
     // movement mode.
@@ -67,6 +83,9 @@ public:
     float HeightAboveGround() const;
     // Stops the character: clears the velocity and its two copies.
     void StopMotion();
+    // Gravity acting on the body: the world's gravity scaled by the global
+    // EntityComp.Physics.GravityScalar tuning and the body's own factor.
+    ape::Vec3 ScaledGravity() const;
 
     // Slot 17 (and the listener base's slot 27): the body touched another
     // rigid body; keyframed and fixed bodies are reported to the owner.
@@ -82,21 +101,57 @@ public:
     void* listenerBase = nullptr;          // 0x18 Havok listener vtable (not modelled)
     void* physicsWorldOwner = nullptr;     // 0x1C NOTE: object whose +0x04 is the Havok world
     physics::Body* body = nullptr;         // 0x20 the character rigid body's body
+    // 0x24: further bodies of the component (released with it).
+    // NOTE: their role is not known; the Havok construction fills them.
+    physics::Body* extraBodies[3] = {};
     physics::Phantom* groundPhantom = nullptr;   // 0x30
     ape::Vec3 velocity = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x40
+    ape::Vec4 field_50 = {0.0f, 0.0f, 0.0f, 1.0f};   // 0x50 NOTE: an orientation (identity quaternion)
+    ape::Matrix34 field_60 = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},
+                              {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};   // 0x60 identity
+    ape::Vec3 field_A0 = {0.0f, 0.0f, 0.0f, 0.0f};   // 0xA0
+    ape::Vec4 field_B0 = {0.0f, 0.0f, 0.0f, 1.0f};   // 0xB0 identity quaternion
+    float gravityFactor = 1.0f;            // 0xC0 scales the gravity acting on this body
+    float field_C4 = 1.0f;                 // 0xC4
+    uint32_t field_C8 = 0;                 // 0xC8
+    // 0xCC: this component's copy of the EntityComp.Physics.Input tuning,
+    // taken at construction.
+    struct Input {
+        float groundGravityEffect = 0.0f;  // 0xCC
+        float groundFrictionStatic = 0.0f; // 0xD0
+        float groundFrictionDyn = 0.0f;    // 0xD4
+        float field_D8 = 1.0f;             // 0xD8
+        float field_DC = 1.0f;             // 0xDC
+        float airFrictionXZ = 0.0f;        // 0xE0
+        float airFrictionY = 0.0f;         // 0xE4
+        uint32_t flags = 0x08800000u;      // 0xE8 NOTE: meaning of the bits unknown
+        float airRayRange = 0.0f;          // 0xEC
+        float groundSlopeMax = 0.0f;       // 0xF0 degrees
+        float wallSlopeMin = 0.0f;         // 0xF4 degrees
+        float impactDamageScalarObj = 0.0f;    // 0xF8
+        float impactDamageScalarChar = 0.0f;   // 0xFC
+        float impactDamageSpeedMin = 0.0f;     // 0x100
+        float impactDamageVelRatioMin = 0.0f;  // 0x104
+    } input;
     bool hasGround = false;                // 0x110 bit 31: the ground fields below are valid
     ape::Vec3 groundPoint = {0.0f, 0.0f, 0.0f, 0.0f};    // 0x120
     ape::Vec3 groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x130
-    uint32_t flags = 0;                    // 0x1A0 Flags + movement mode
+    float field_148 = 0.5f;                // 0x148
+    int32_t field_144 = -1;                // 0x144
+    uint32_t flags = 0;                    // 0x1A0 Flags + movement mode; bits 24-25 the desc's collision type
     float verticalSpeed = 0.0f;            // 0x1A4 NOTE: positive while rising
+    float mass = 100.0f;                   // 0x1A8
     uint32_t filterInfo = 0;               // 0x1AC collision filter word
     ape::Vec3 colSize = {0.0f, 0.0f, 0.0f, 0.0f};        // 0x1B0 standing capsule size
     ape::Vec3 colOffset = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x1C0
+    float standHeight = 0.0f;              // 0x1D0 height of the standing capsule (colSize.y)
     ape::Vec3 position = {0.0f, 0.0f, 0.0f, 0.0f};       // 0x1E0
     ape::Vec4 rotation = {0.0f, 0.0f, 0.0f, 1.0f};       // 0x1F0 quaternion
     ape::Vec3 supportOffset = {0.0f, 0.0f, 0.0f, 0.0f};  // 0x210 in units of the collision height
     ape::Vec3 field_250 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x250 NOTE: a velocity copy
     ape::Vec3 field_260 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x260 NOTE: a velocity copy
+    ape::Vec3 gravity = {0.0f, -9.81f, 0.0f, 0.0f};      // 0x290 the physics world's gravity
+    ape::Vec3 field_2A0 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x2A0
 };
 
 // Reports a keyframed or fixed body the character touched to its owner

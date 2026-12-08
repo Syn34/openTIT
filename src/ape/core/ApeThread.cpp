@@ -33,6 +33,12 @@ void UnregisterRenderThread()
     g_renderThread = std::thread::id();
 }
 
+// @func 0x005DB070 CurrentThreadId
+std::thread::id CurrentThreadId()
+{
+    return std::this_thread::get_id();
+}
+
 // @func 0x005DB0A8 IsMainThread
 bool IsMainThread()
 {

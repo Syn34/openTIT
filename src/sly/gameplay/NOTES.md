@@ -216,3 +216,20 @@
   (real), EntityListenerAllowsSettle/EntityListenerPlaced (stubs: listener slots 36/13),
   CharacterSettle/CharacterStoreRestore. `EntityAttachDesc` gained `flag29` (+0xB0 bit 29).
   `LevelServices::FindEntityDefByName/EntityDefNameOf` now use the entity definition table.
+
+## Round 6 (worker A)
+* MinigameB20630 is the System Cracker hacking game (`SystemCrackerViews.cpp`): layer views
+  0x003DCB40 ("SystemCracker: TopLayer/BottomLayer/CompLayer", members +0x124..+0x134), the top
+  layer's scene draw 0x003E3428 (virtual depth plane 0x003E2E38 at CamToVirtPlaneDist below the
+  camera, then the buckets/outlines/emitters/post-processing), the frame view hand-over 0x003DDA50
+  and the render-thread views 0x003DD974. Not ported: the main-thread view set-up 0x003DD2A0
+  (fills the layer record; until then the plain scene view is drawn), the bottom/composite scene
+  draws 0x0048C874 / 0x003E4310 (both end in agl's 0x00518E78), the half resolution additive
+  emitter path (0x00518490 / 0x0053DF38 / 0x00518180) and the constructor 0x003DCCB4.
+* Fishing (`FishingMinigame.cpp`): constructor 0x003B3148 (goal config = goals::FishingConfig),
+  slot 15 0x003B6F68, fish swim clip/state 0x003B3298, tracking bands 0x003B4D24 (band 3 has no
+  state; the lowest bound is the word before trackThresholds, zero), EndCatch 0x003B4A44. Fencing
+  constructor 0x003D8B34 (script library 0x7719A548, no script name). Slots 9/20/21 of fishing
+  (0x003B6C30 / 0x003B39A8 / 0x003B4670) are not ported.
+* Penguin balance (`PenguinBalance.cpp`): constructor 0x003F834C, montage hooks 0x003FE750 /
+  0x003FE918; the game (slots 20/21/28/34) is not ported.

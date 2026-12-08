@@ -16,6 +16,7 @@
 #include "sly/entity/WestBoss.h"
 #include "sly/gameplay/DragonSequence.h"
 #include "sly/gameplay/MegaKnightBehavior.h"
+#include "sly/levels/ai/AICharacter.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHooks.h"
@@ -57,6 +58,7 @@ DECLARE_DEF_FACTORY(CreateCameraTriggerDef);
 DECLARE_DEF_FACTORY(CreateWeatherTriggerDef);
 DECLARE_DEF_FACTORY(CreateWheeledVehicleDef);   // sly/objects/WheeledVehicle.h
 DECLARE_DEF_FACTORY(CreateHoverVehicleDef);     // sly/objects/HoverVehicle.h
+DECLARE_DEF_FACTORY(CreateSimpleWheeledVehicleDef);   // sly/objects/SimpleWheeledVehicle.h
 #undef DECLARE_DEF_FACTORY
 } // namespace objects
 
@@ -125,7 +127,7 @@ const DefClass kDefClasses[] = {
     {0x9F7993AFu, objects::CreateFilteredTriggerDef},
     {0x942B64F0u, CreateSoundActorB17270Def},
     {0xA5900924u, objects::CreateUpdateEnableTriggerDef},
-    {0xA273E6E4u, nullptr},                              // 0x00245A30
+    {0xA273E6E4u, objects::CreateSimpleWheeledVehicleDef},   // "SimpleWheeledVehicle"
     {0xA0C4F7BCu, objects::CreateDeathTriggerDef},
     {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
@@ -148,7 +150,7 @@ const DefClass kDefClasses[] = {
     {0x00227313u, CreateTargetableDefC},                 // "Item"
     {0xFDC69C0Fu, nullptr},                              // 0x002183FC
     {0xF8ADA400u, gameplay::CreateDragonBossDef},
-    {0xF004220Bu, nullptr},                              // 0x0001BFE0
+    {0xF004220Bu, levels::ai::CreateAICharacterDef},     // the AI character
     {0x03D1DEA1u, CreateChainDef},                       // "Chain"
     {0x0353CB09u, CreateCharacterDef},                   // "Character"
     {0x0026B78Du, CreateSafeDef},
