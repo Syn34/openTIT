@@ -147,6 +147,55 @@ void PhysicsComponent::SetBodyEnabled(bool enable)
     flags = enable ? (flags | kFlag_BodyEnabled) : (flags & ~kFlag_BodyEnabled);
 }
 
+// The movement mode switch (0x00261328). NOTE: its @func tag stays on the
+// entity hook PhysicsCompSetMovementMode (sly/entity/CharacterHooks.cpp)
+// until that hook forwards here.
+// Crawling and playing dead use bodies of their own (the component's extra
+// bodies 2 and 1): the body leaves the world, is swapped, takes the
+// standing height of the mode's capsule and goes back in; returning to the
+// ground or the air from them brings the standing body back. Entering the
+// air also sets input flag bit 29. The vertical speed, flag bits 26-27 and
+// input flag bit 30 are reset. Without a body only the mode bits change.
+// NOTE: after a swap the console re-places the new body at the character's
+// frame (0x00260D70, Havok character body setup), not ported; the PC's
+// extra bodies are never created.
+void PhysicsComponent::SetMovementMode(uint32_t mode)
+{
+    if (body) {
+        const auto swapBody = [this](physics::Body* newBody, float height) {
+            SetBodyEnabled(false);
+            body = newBody;
+            standHeight = height;
+            SetBodyEnabled(true);
+        };
+        switch (mode) {
+        case kPhysMode_PlayDead:
+            // NOTE: the console reads the second component of the tuning
+            // here and the first for crawling.
+            swapBody(extraBodies[2], g_characterMoveGroundPlayDeadColSize.Get()[1]);
+            break;
+        case kPhysMode_Crawl:
+            swapBody(extraBodies[1], g_characterMoveGroundCrawlColSize.Get()[0]);
+            break;
+        case kPhysMode_Air:
+        case kPhysMode_Ground: {
+            if (mode == kPhysMode_Air)
+                input.flags |= 0x20000000u;
+            const uint32_t current = MovementMode();
+            if (current == kPhysMode_Crawl || current == kPhysMode_PlayDead)
+                swapBody(extraBodies[0], colSize.y);
+            break;
+        }
+        default:
+            break;
+        }
+        SetBodyEnabled(mode != kPhysMode_None);
+    }
+    flags = (flags & ~(kFlag_ModeMask | 0x0C000000u)) | ((mode & 7u) << 28);
+    verticalSpeed = 0.0f;
+    input.flags &= ~0x40000000u;
+}
+
 // @func 0x0026A42C PhysicsComponent::CollisionSize
 ape::Vec3 PhysicsComponent::CollisionSize() const
 {

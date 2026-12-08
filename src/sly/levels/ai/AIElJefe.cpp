@@ -5,6 +5,10 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/game/SlyGame.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/components/CombatComponent.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/ai/AITuning.h"
 #include "sly/entity/ScriptedEntity.h"
@@ -16,6 +20,12 @@
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeObj.h"
 #include "sly/components/AnimComponent.h"
+#include "ape/core/ApeString.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/WorldInterface.h"
+#include <algorithm>
+#include <cstdlib>
 
 #include <cstring>
 
@@ -363,6 +373,149 @@ void ElJefeAI::Slot50()
     }
 }
 
+// @func 0x0004EF38 ElJefeAI::ChooseState
+void ElJefeAI::ChooseState()
+{
+    constexpr uint32_t kClip_Dizzy = 0x9E2FFF07u;   // NOTE: clip name unknown
+    if (CrittersMayNotCharge() || state == 0x14 || state == 0x15)
+        return;
+    Entity* player = PlayerCharacter();
+    if (!player || CharacterIsDead(player)) {
+        SetState(0x15);
+        return;
+    }
+    switch (state) {
+    case 0x12:   // dizzy: the loop starts over
+        if (CharacterPlayClip(characterComp, kClip_Dizzy))
+            currentClip = kClip_Dizzy;
+        CharacterResetClipLoops(characterComp);
+        return;
+    case 0x0E:
+        if (field_6EC >= field_6F0)
+            SetState(0x0F);
+        else
+            CharacterResetClipLoops(characterComp);
+        return;
+    case 0x0D:
+        SetState(0x0E);
+        return;
+    case 8:
+        SetState(9);
+        return;
+    default:
+        break;
+    }
+
+    auto runTower = [this](int tower) {
+        switch (tower) {
+        case 1: RunPatternStep(g_elJefeTower1IdleSpeedMul, g_elJefeTower1Pattern.Get()); break;
+        case 2: RunPatternStep(g_elJefeTower2IdleSpeedMul, g_elJefeTower2Pattern.Get()); break;
+        default: RunPatternStep(g_elJefeTower3IdleSpeedMul, g_elJefeTower3Pattern.Get()); break;
+        }
+    };
+    if (!field_41C) {
+        if (stage1Arena)
+            runTower(1);
+        else if (stage2Reached)
+            runTower(2);
+        else if (stage3Arena)
+            runTower(3);
+        else
+            SetState(field_6DC == 2 || field_6DC == 5 || field_6DC == 7 ? 0 : 4);
+        return;
+    }
+    switch (towerName) {
+    case 0x93D8EE68u: runTower(1); return;
+    case 0x93D8EE69u: runTower(2); return;
+    case 0x93D8EE6Au: runTower(3); return;
+    case 0x002237D4u:   // "idle"
+        SetState(4);
+        return;
+    case 0x0A211E20u:
+    case 0xDD291809u:
+    case 0x8FA5D8C3u:
+    case 0x5E71DA39u:
+    case 0x194665B8u:
+    case 0x13234CFFu:
+    case 0x75742F32u:
+    case 0x75742F33u:
+    case 0x75742F34u:
+    case 0x75742F35u:
+    case 0x75742F36u:
+    case 0x75DCAF1Fu:
+    case 0x78348FE9u:   // stage point moves (see Slot50)
+        if (field_6DC == 1 && field_715)
+            SetState(0x10);
+        else if (!field_41C->point && towerName == 0x194665B8u)
+            SetState(4);
+        else
+            SetState(5);
+        return;
+    default:
+        return;
+    }
+}
+
+// @func 0x000515A4 ElJefeAI::ExitState
+void ElJefeAI::ExitState()
+{
+    switch (state) {
+    case 5:
+        if (!stage2Cleared && field_6DC == 4) {
+            stage2Cleared = true;
+            ClearArenaBox({-90.0f, 250.0f, 50.0f, 0.0f}, {-30.0f, 318.0f, 90.0f, 0.0f}, true);
+        }
+        break;
+    case 6:
+        if (Entity* player = PlayerCharacter()) {
+            (void)player;
+            entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+            camera::CameraMode* top = gameCamera ? gameCamera->TopMode() : nullptr;
+            if (top && top->GetType() == camera::kCamMode_Default)
+                static_cast<camera::DefaultCameraMode*>(top)->LoadTargetSettings();
+        }
+        break;
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+        character->SetTimeScale(0xE698D665u, true);   // NOTE: slot 32 given a hash here
+        break;
+    case 0x10: {   // on to the next point of the patrol
+        proxyPoint = GetAIProxyPointTable()->AtIndex(proxyPoint->prev);
+        transform = InstanceTransform(proxyPoint->object);
+        entity->SetTransform(transform);
+        BodySetEnabled(body, true);
+        if (field_6DC == 2) {
+            SetNamedTriggerEnabled(0x3211271Cu, false);
+        } else if (field_6DC == 5) {
+            SetNamedTriggerEnabled(0x5A9A051Bu, false);
+            SetNamedTriggerEnabled(0x7C90A6D8u, false);
+        } else if (field_6DC == 7) {
+            SetNamedTriggerEnabled(0xABCF39F0u, false);
+            SetNamedTriggerEnabled(0xABCF39F1u, false);
+        }
+        break;
+    }
+    case 0x11:
+        character->SetTimeScale(0xF2DD6E88u, true);
+        GameWorldSetBossFlag(false);
+        break;
+    case 0x12:
+        if (stateScript) {
+            stateScript->SetRemoveWhenFinished(true);   // NOTE: flag 0x200 of +0x88
+            stateScript = nullptr;
+        }
+        break;
+    default:
+        break;
+    }
+    if (EntityComponent* combat = entity::EntityComponent03(entity))
+        static_cast<components::CombatComponent*>(combat)->RemoveAllHitVolumes();
+    field_6F9 = 0;
+    field_6FA = 0;
+}
+
 // @func 0x0004F530 ElJefeAI::Think
 bool ElJefeAI::Think(float dt)
 {
@@ -447,6 +600,219 @@ ape::Vec3 ElJefeAI::GetTargetPosition()
 
 // @func 0x0004E9D4 ElJefeAI::OnTauntChance
 void ElJefeAI::OnTauntChance() {}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+namespace {
+constexpr uint32_t kTypeBit_TriggerVolume = 22;
+constexpr uint32_t kTower2 = 0x93D8EE69u;
+constexpr uint32_t kProp_19F541C5 = 0x19F541C5u;
+constexpr uint32_t kTrigger_ABCF39F0 = 0xABCF39F0u;
+constexpr uint32_t kTrigger_ABCF39F1 = 0xABCF39F1u;
+// Checkpoints of the tracked job the fight can be resumed at.
+constexpr uint32_t kCheckpoint_Tower3 = 0xF3555D26u;
+constexpr uint32_t kCheckpoint_Tower2 = 0x984BCF72u;
+constexpr uint32_t kCheckpoint_Tower1 = 0x984BCF53u;
+constexpr uint32_t kCheckpoint_AfterTower2 = 0x8302C745u;
+constexpr uint32_t kCheckpoint_AfterTower1 = 0x8302C744u;
+// Game world flags1C bit 4. NOTE: set while the arena of a checkpoint is
+// restored; meaning unknown.
+constexpr uint8_t kGameFlag_RestoringArena = 0x10;
+
+const ape::TuningHash* const kStageCommands[20] = {
+    &g_elJefeStage1,  &g_elJefeStage2,  &g_elJefeStage3,  &g_elJefeStage4,  &g_elJefeStage5,
+    &g_elJefeStage6,  &g_elJefeStage7,  &g_elJefeStage8,  &g_elJefeStage9,  &g_elJefeStage10,
+    &g_elJefeStage11, &g_elJefeStage12, &g_elJefeStage13, &g_elJefeStage14, &g_elJefeStage15,
+    &g_elJefeStage16, &g_elJefeStage17, &g_elJefeStage18, &g_elJefeStage19, &g_elJefeStage20,
+};
+
+bool StartsWith(const char* name, const char* prefix)
+{
+    return std::strncmp(name, prefix, std::strlen(prefix)) == 0;
+}
+uint32_t NumberAt(const char* text) { return uint32_t(std::strtoul(text, nullptr, 10)); }
+} // namespace
+
+// @func 0x00049E78 ElJefeAI::EnterStage2Done
+// The second tower is down: its health threshold, the lift platform at its
+// top position, the pieces of the tower removed, the damaged platform
+// spawned (its "broken" clip at the end), the passage trigger on, the cliff
+// of tower 2 off and the boxes of the way up cleared.
+void ElJefeAI::EnterStage2Done()
+{
+    EnterStage2();
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * g_elJefeTower2Threshold;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+
+    if (Entity* lift = entity::FindEntity(0x2091D1DFu)) {
+        if (ape::world::ApeObj* top = ape::world::FindObject(0xF48AAA07u, ape::world::kObjType_PointInstance))
+            lift->SetTransform(top->GetLocal());
+        lift->PlayClipByHash(1.0f, 0.0f, 0.0f, 0x6DAB9926u, 0, true);
+    }
+    static constexpr uint32_t kTowerPieces[9] = {0xFA70B91Eu, 0x0FD55B2Cu, 0x0FD55B2Du, 0x0FD55B47u, 0x0FD55B48u,
+                                                 0x0FD55B4Bu, 0x0FD55B66u, 0x0FD55B6Au, 0x579024CDu};
+    for (uint32_t name : kTowerPieces) {
+        if (Entity* piece = entity::FindEntity(name)) {
+            piece->SetVisible(false, true, true, true);
+            piece->Release(true);
+        }
+    }
+    entity::EntityDef* platformDef = entity::FindEntityDef(0x8FE20319u);
+    ape::world::ApeObj* platformPoint = ape::world::FindObject(0x3A2498ACu, ape::world::kObjType_PointInstance);
+    if (platformDef && platformPoint) {
+        entity::EntityPlacement placement("INST_DamagedPlatformA", platformDef, nullptr, platformPoint->GetLocal(),
+                                          {1.0f, 1.0f, 1.0f, 0.0f}, true, false, 0);
+        if (Entity* platform = entity::SpawnFromDef(platformDef, placement)) {
+            platform->PlayClipByHash(1.0f, 0.0f, 0.0f, 0x5F01C1BFu, 0, false);
+            platform->SetAnimElapsed(1.0f, true, 0);
+        }
+    }
+    ClearArenaBox({-90.0f, 318.0f, 50.0f, 0.0f}, {-30.0f, 340.0f, 90.0f, 0.0f}, false);
+    EnterStage3();
+}
+
+// @func 0x0004A5A8 ElJefeAI::Attach
+void ElJefeAI::Attach(Entity* attached)
+{
+    AIController::Attach(attached);
+    std::fill(std::begin(proxyTriggers), std::end(proxyTriggers), nullptr);
+    std::fill(std::begin(towerTriggers), std::end(towerTriggers), nullptr);
+    std::fill(std::begin(stageTriggers), std::end(stageTriggers), nullptr);
+    std::fill(std::begin(towerStages), std::end(towerStages), 0);
+    for (Stage& stage : stages)
+        stage = Stage{};
+
+    // The arena's trigger volumes, by name.
+    ape::ApeTArray<Entity*> triggers(4);
+    entity::CollectEntitiesOfType(kTypeBit_TriggerVolume, triggers);
+    AIProxyPointTable* table = GetAIProxyPointTable();
+    for (uint16_t i = 0; i < triggers.Count(); ++i) {
+        Entity* trigger = triggers[i];
+        const char* name = trigger->GetDebugName();
+        if (StartsWith(name, "Trigger_ProxyPt_ElJefe")) {
+            const uint32_t number = NumberAt(name + 22);
+            if (number >= 2 && number < 22)
+                proxyTriggers[number - 2] = trigger;
+        } else if (StartsWith(name, "Trigger_EJA_S")) {
+            // "Trigger_EJA_Sgg_nn": stage nn of group gg, standing on the
+            // proxy point "SAIProxyPt_EJA_nn_A".
+            const uint32_t number = NumberAt(name + 16);
+            if (number < 1 || number > uint32_t(kMaxStages))
+                continue;
+            const int index = int(number) - 1;
+            Stage& stage = stages[index];
+            stage.trigger = trigger;
+            AIProxyPoint* point =
+                table ? table->Find(ape::HashNameNoCase(ape::TempFormat("SAIProxyPt_EJA_%02d_A", number))) : nullptr;
+            stage.point = point;
+            stage.head = point;
+            stage.field_0C = uint32_t((name[13] - '0') * 10 + (name[14] - '0') - 1);
+            stage.field_10 = uint32_t(index);
+            if (index < 20) {
+                const uint32_t command = kStageCommands[index]->Get();
+                if (command >= kTower1 && command <= kTower3) {
+                    towerTriggers[command - kTower1] = trigger;
+                    towerStages[command - kTower1] = index;
+                }
+            }
+        } else if (StartsWith(name, "TriggerCliff_Tower")) {
+            const uint32_t number = NumberAt(name + 19);
+            if (number >= 1 && number <= 3)
+                stageTriggers[number - 1] = trigger;
+            SetTriggerEnabled(trigger, false);
+        } else if (trigger->nameHash == kTrigger_F6CB1B5C) {
+            SetTriggerEnabled(trigger, false);
+        }
+    }
+
+    field_6DC = 0;
+    stageIndex = 0;
+    field_41C = nullptr;
+    camera = nullptr;
+    reflectedHits = 0;
+    field_6F4 = 0;
+    towerName = 0;
+    patternPos = 0;
+    field_715 = false;
+    field_716 = 0;
+    stage1Arena = stage2Reached = stage3Arena = stage2Cleared = stage3Reached = false;
+    field_711 = field_712 = field_713 = 0;
+    field_6F9 = field_6FA = 0;
+    lightningTimer = ape::RandomRange(g_elJefeLightningMinTime, g_elJefeLightningMaxTime, ape::g_gameRandom);
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    body->maxHealth = g_elJefeHealth;
+    body->health = std::fmax(float(g_elJefeHealth), 0.0f);
+    for (Record450& record : field_450)
+        record.words[0] = record.words[1] = 0;
+    std::fill(std::begin(spawned), std::end(spawned), nullptr);
+    spawnedCount = 0;
+
+    // Resuming at a checkpoint: the arena as it was when it was reached.
+    g_game->flags1C |= kGameFlag_RestoringArena;
+    const goals::Goal* job = game::GetJobManager() ? game::GetJobManager()->trackedGoal : nullptr;
+    switch (job ? job->nameHash : 0u) {
+    case kCheckpoint_Tower3:
+        EnterStage2Done();
+        SetNamedTriggerEnabled(kTrigger_ABCF39F0, false);
+        SetNamedTriggerEnabled(kTrigger_ABCF39F1, false);
+        stage3Arena = true;
+        SetTriggerEnabled(stageTriggers[2], true);
+        SetNamedVisible(kProp_19F541C5, false);
+        stageIndex = towerStages[2];
+        field_6DC = 7;
+        towerName = kTower3;
+        field_41C = &stages[towerStages[2]];
+        break;
+    case kCheckpoint_Tower2:
+        EnterStage2();
+        stageIndex = towerStages[1];
+        field_6DC = 5;
+        towerName = kTower2;
+        field_41C = &stages[towerStages[1]];
+        break;
+    case kCheckpoint_Tower1:
+        EnterStage1Arena();
+        stageIndex = towerStages[0];
+        towerName = kTower1;
+        field_6DC = 2;
+        field_41C = &stages[towerStages[0]];
+        break;
+    case kCheckpoint_AfterTower2:
+        EnterStage2Done();
+        field_6DC = 6;
+        stageIndex = towerStages[1] + 1;
+        break;
+    case kCheckpoint_AfterTower1:
+        EnterStage1();
+        field_6DC = 3;
+        stageIndex = towerStages[0] + 1;
+        break;
+    default:
+        break;
+    }
+    g_game->flags1C &= uint8_t(~kGameFlag_RestoringArena);
+    hud::SetContextByString(character, "ElJefe");
+
+    // He starts field_6DC points along his patrol chain.
+    for (uint32_t i = 0; i < field_6DC && proxyPoint; ++i)
+        proxyPoint = table->AtIndex(proxyPoint->prev);
+    if (proxyPoint) {
+        const ape::Matrix34 at = InstanceTransform(proxyPoint->object);
+        transform.xAxis = {at.xAxis.x, at.xAxis.y, at.xAxis.z, transform.xAxis.pad};
+        transform.yAxis = {at.yAxis.x, at.yAxis.y, at.yAxis.z, transform.yAxis.pad};
+        transform.zAxis = {at.zAxis.x, at.zAxis.y, at.zAxis.z, transform.zAxis.pad};
+        transform.translation = {at.translation.x, at.translation.y, at.translation.z, transform.translation.pad};
+    }
+    EntitySetTransform(entity, transform);
+    SetState(4);
+}
 
 } // namespace ai
 } // namespace levels

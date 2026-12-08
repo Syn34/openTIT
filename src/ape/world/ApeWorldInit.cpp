@@ -1,6 +1,7 @@
 // openTIT - Start-up of the world object module: object pools, name maps and
 // the level chunk handlers of every definition and instance type.
 #include "ape/world/ApeWorldInit.h"
+#include "ape/world/ApeProjectors.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "ape/world/ApeShadowCasters.h"
@@ -68,8 +69,9 @@ struct WorldDebugDraw {
     agl::AglShaderClass* solidClass = nullptr;
     agl::AglMaterial* material = nullptr;
     agl::AglVertexDecl decl;
-    // NOTE: the console also sets up a 0x40-entry pool (0x011950A0) with
-    // three counters for the queued debug shapes; their type is not known.
+    // NOTE: the console also sets up the projector pool (0x011950A0, 0x40
+    // records) here and clears the frame's projector counters
+    // (ApeProjectors.h, kept there).
     uint16_t counts[3] = {};
 };
 WorldDebugDraw s_worldDebug;
@@ -209,9 +211,16 @@ bool WorldDebugDrawReady()
     return s_worldDebug.initialised;
 }
 
+// The three counters are the frame's projector counts (0x011957E0 all,
+// 0x011957E2 light textures, 0x011957E4 decals; ApeProjectors.h).
 uint16_t WorldDebugShapeCount(int index)
 {
-    return index >= 0 && index < 3 ? s_worldDebug.counts[index] : 0;
+    switch (index) {
+    case 0: return uint16_t(GetProjectorFrames().size());
+    case 1: return LightProjectorCount();
+    case 2: return DecalProjectorCount();
+    default: return 0;
+    }
 }
 
 // @func 0x00588478 InitGeomDefs

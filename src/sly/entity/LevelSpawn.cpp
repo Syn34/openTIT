@@ -12,6 +12,7 @@
 #include "sly/entity/SoundEntity.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "sly/objects/Trigger.h"
+#include "sly/objects/TriggerSound.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeBase.h"
@@ -262,10 +263,28 @@ void SpawnRopes()
     }
 }
 
-// The sound triggers set up their shapes once everything exists (0x00225E8C,
-// sound trigger module).
-// TODO(0x00225E8C sound trigger shape set-up)
-void SetUpSoundTriggerShapes() {}
+// @func 0x00225E8C SetUpSoundTriggerShapes
+// The sound triggers set up their shapes once everything exists: the
+// ambient sounds' volumes grow by their falloff, the zones' by their fade,
+// the ambient sounds find the zone they play in (with the zones' final
+// volumes), then both read their polling shapes.
+void SetUpSoundTriggerShapes()
+{
+    ape::ApeTArray<Entity*> sounds(4);
+    ape::ApeTArray<Entity*> zones(4);
+    CollectEntitiesOfType(0x19, sounds);
+    CollectEntitiesOfType(0x1A, zones);
+    for (Entity* sound : sounds)
+        static_cast<objects::AmbientSoundTrigger*>(sound)->SetUpShape();
+    for (Entity* zone : zones)
+        static_cast<objects::SoundZoneTrigger*>(zone)->SetUpShape();
+    for (Entity* sound : sounds)
+        static_cast<objects::AmbientSoundTrigger*>(sound)->FindSoundVolume();
+    for (Entity* sound : sounds)
+        static_cast<objects::AmbientSoundTrigger*>(sound)->SetupShape();
+    for (Entity* zone : zones)
+        static_cast<objects::SoundZoneTrigger*>(zone)->SetupShape();
+}
 
 } // namespace
 

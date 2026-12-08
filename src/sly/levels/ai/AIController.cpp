@@ -1385,14 +1385,14 @@ void AIManager::RestartAttackRecovery()
 void AIManager::NotifyListener()
 {
     if (listener)
-        listener->OnNotify();
+        listener->OnRenderFrame();
 }
 
 // @func 0x0001BEE8 AIManager::NotifyListener (value)
-void AIManager::NotifyListener(uint32_t value)
+void AIManager::NotifyListener(agl::AglRenderTarget* mainView)
 {
     if (listener)
-        listener->OnValue(value);
+        listener->OnMainView(mainView);
 }
 
 void AIManager::ResetSightings()

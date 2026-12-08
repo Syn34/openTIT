@@ -54,7 +54,7 @@ ape::ApeAnimScriptInstance* StartPowerUpScript(uint32_t name, CompoundEntity* ow
         return nullptr;
     if (ape::ApeAnimScriptVar* self = script->FindVar(kVar_This)) {
         if (self->GetType() == ape::AnimScriptVarType::Object)
-            static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(WorldObjectRef(owner->object));
+            static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetSceneObject(owner->object);
     }
     return script;
 }

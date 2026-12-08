@@ -10,6 +10,8 @@
 #include "sly/gameplay/PenguinMinigames.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/entity/EntityInterfaces.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/goals/GoalTypes.h"
 
 #include <array>
 #include <cstring>
@@ -17,7 +19,7 @@
 #include <vector>
 
 namespace agl { class AglRenderTarget; class AglTexture; }
-namespace ape { class ApeGuiFile; }
+namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
 namespace ape::world { class ApeObj; }
 
 namespace sly {
@@ -25,6 +27,7 @@ class SpawnGroup;
 namespace camera { class FixedCameraMode; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
+namespace entity { class EntityDef; struct EntityMessage; }
 namespace gameplay {
 
 // Game-side event listener base (vtable 0x00B21A30, destructor 0x0048F6B0):
@@ -38,27 +41,221 @@ public:
 };
 
 // The bartender minigame (vtable 0x00B20220 + contact listener 0x00B2028C at
-// +0x38, entity listener 0x00B202B4 at +0x3C, event listener 0x00B202D8 at
-// +0x40; constructor 0x003A3B30). NOTE: the members Minigame still carries
-// for the bartender (Minigame.h) belong here.
+// +0x38, entity listener 0x00B202B4 at +0x3C, game event listener 0x00B202D8
+// at +0x40; constructor 0x003A3B30). The player slides a beer along the
+// bar from one of the goal's <SLOT>s to the customer sitting there; the
+// customers (three sizes) arrive at random free slots, want a number of
+// beers within their patience and leave. A beer that lands anywhere but in
+// a waiting customer's hand is a miss; enough misses lose the game, enough
+// served customers win it. The sequencer enables the controls step by step
+// in the tutorial (SeqMinigameControlCommand).
 class BartenderMinigame : public Minigame,
                           public entity::EntityInterface17C,
                           public entity::EntityInterface180,
-                          public MinigameListener {
+                          public GameEventListener {
 public:
-    ~BartenderMinigame() override;
-    // Slot 15: while the game HUD is hidden the minigame's own element shows
-    // and the player entity is woken up (0x003A9160); showing the HUD again
-    // hides the element and puts the player to rest.
-    void SetHudHidden(bool hidden) override;
+    using Config = goals::GoalBartenderGame::Config;
+    using SlotEntry = goals::GoalBartenderGame::Entry;
 
-    std::vector<uint8_t> field_48;     // +0x48 compact array
-    ape::ApeTArray<void*> field_60;    // +0x60
-    std::vector<uint8_t> field_74;     // +0x74 compact array
-    ape::ApeTArray<void*> field_8C;    // +0x8C
-    ape::ApeTArray<void*> field_AC;    // +0xAC
-    ape::ApeTArray<void*> field_C0;    // +0xC0
-    std::vector<std::array<uint8_t, 8>> field_100;   // +0x100 pool (capacity at +0x110)
+    // Bits of `controls` (+0x1A8), set by the sequencer.
+    enum Controls : uint32_t {
+        kControl_SpawnCustomers = 0x1,
+        kControl_Move           = 0x2,
+        kControl_Throw          = 0x4,
+        // Thrown beers are not marked as "served" (property 0x516CC502).
+        // NOTE: name from use; the tutorial throws before this is enabled.
+        kControl_Bit3           = 0x8,
+        kControl_All            = 0xF,
+    };
+    // Bits of `gameFlags` (+0x1AC).
+    enum GameFlags : uint32_t {
+        kGame_PlayerDisarmed = 0x20000000,   // the player's targets were cleared
+        kGame_Won            = 0x40000000,
+        kGame_Lost           = 0x80000000,
+    };
+    // What the bartender is doing (+0x17C).
+    enum PlayerState : int32_t {
+        kPlayer_Idle     = 0,
+        kPlayer_Moving   = 1,   // sliding to the target slot
+        kPlayer_Throwing = 2,
+    };
+    // What a seat's customer is doing.
+    enum SeatState : int32_t {
+        kSeat_Arriving = 0,   // intro clip
+        kSeat_Waiting  = 1,   // waiting for a beer (the patience runs)
+        kSeat_Leaving  = 2,   // outro clip, then the seat cools down
+        kSeat_Drinking = 3,   // drinking the beer it caught
+    };
+    // A queued input command (8 bytes, ring at +0x100).
+    struct Command {
+        enum Type : int32_t { kMoveLeft = 0, kMoveRight = 1, kThrow = 2 };
+        int32_t type = kMoveLeft;
+        bool flag = false;   // kThrow: the beer is "served" (bit 31 of the second word)
+    };
+    static constexpr int kCommandCapacity = 16;
+    // One <SLOT> along the bar (0x50 bytes).
+    struct Seat {
+        ape::world::ApeObj* stand = nullptr;      // +0x00 point: where the bartender and the customer stand
+        ape::world::ApeObj* target = nullptr;     // +0x04 point the beers are slid towards
+        ape::world::ApeObj* marker = nullptr;     // +0x08 the slot's marker in the marker geometry
+        ape::world::ApeObj* beerParts[3] = {};    // +0x0C beers still wanted, in the thought bubble
+        const Config::Customer* customerType = nullptr;   // +0x18 null while free
+        int32_t state = kSeat_Waiting;            // +0x1C SeatState
+        entity::Entity* customer = nullptr;       // +0x20
+        entity::Entity* heldBeer = nullptr;       // +0x24 the beer in the customer's hand
+        ape::world::ApeObj* bubble = nullptr;     // +0x28 the customer's thought bubble (a clone)
+        ape::world::ApeObj* fillA = nullptr;      // +0x2C patience fills of the bubble
+        ape::world::ApeObj* fillB = nullptr;      // +0x30
+        ape::world::ApeObj* partC = nullptr;      // +0x34 NOTE: looked up but never used
+        ape::world::ApeObj* partD = nullptr;      // +0x38 NOTE: looked up but never used
+        float cooldown = 0.0f;                    // +0x3C after a customer left: time until the slot is free again
+        float patience = 0.0f;                    // +0x40 time waited
+        float patienceLimit = 0.0f;               // +0x44
+        uint32_t beersWanted = 0;                 // +0x48
+        int32_t beersInFlight = 0;                // +0x4C thrown at this slot and not landed yet
+        // 0x003A67C0: both patience fills show `ratio` (0..1).
+        void SetPatienceFill(float ratio);
+    };
+
+    // 0x003A3B30
+    BartenderMinigame(SlyGame* game, const Config* config, const ape::ApeTArray<SlotEntry>* slots,
+                      uint32_t scriptLibrary, void* owner);
+    ~BartenderMinigame() override;
+
+    // Slot 9 (0x003A8C30): the update runs the bartender, the customers,
+    // the beers and the scoring; the late update only the scoring.
+    bool OnMessage(const Message& message) override;
+    // Slot 12 (0x003A92A0): draws the impatience text over every impatient
+    // customer's thought bubble.
+    void Slot12() override;
+    // Slot 15: while the game HUD is hidden the score element shows and
+    // the misses popup is enabled (0x003A9160).
+    void SetHudHidden(bool hidden) override;
+    // Slot 20 (0x003A4030): builds the seats, the camera, the bartender and
+    // the HUD for a new game.
+    void Reset() override;
+    // Slot 21 (0x003A52D0): takes everything down again.
+    void Slot21() override;
+    // Contact listener slot 5 (0x003A96F8, thunk 0x003A9C1C): a thrown beer
+    // touched something.
+    void Interface17CSlot5(const void* event) override;
+    // Entity listener slot 6 (0x003A9C44, copy 0x003A9D7C): a beer's body
+    // is being deleted.
+    void Interface180Slot6(void* body) override;
+    // Event listener slot 2 (0x003AA9F0, copy 0x003AAA64): the bartender's
+    // throw clip events (pick up the beer, let go of it).
+    void OnGameMessage(const entity::EntityMessage& msg) override;
+
+    // Sequencer control (SeqMinigameControlCommand).
+    // @func 0x003A4010 BartenderMinigame::DisableControls
+    void DisableControls() { controls = 0; }
+    // @func 0x003A4000 BartenderMinigame::EnableAllControls
+    void EnableAllControls() { controls |= kControl_All; }
+    // @func 0x003AAAE0 BartenderMinigame::EnableMoving
+    void EnableMoving() { controls |= kControl_Move; }
+    // @func 0x003AAAF0 BartenderMinigame::EnableThrowing
+    void EnableThrowing() { controls |= kControl_Throw; }
+    // 0x003AAB08: shows the score element.
+    void ShowScore();
+    // 0x003AAB54: enables the misses popup.
+    void ShowMisses();
+
+private:
+    // 0x003A3F90: the fill geometry's U channel is driven by the game.
+    static void BindFill(ape::world::ApeObj* fill);
+    // 0x003A5108: a beer's body stops reporting to the minigame; the beer goes.
+    void ReleaseBeer(entity::Entity* beer);
+    // 0x003A57E8: the served count changed.
+    void OnServedChanged();
+    // 0x003A5A00: beers that landed anywhere are taken away.
+    void ProcessSpilledBeers();
+    // 0x003A5D80: beers that reached a customer.
+    void ProcessCaughtBeers();
+    // 0x003A6880: the customers' patience and clips.
+    void UpdateSeats(float dt);
+    // 0x003A7264: size of the next customer (by the difficulty).
+    int RandomCustomerType() const;
+    // 0x003A7368: customers sit down at free slots.
+    void SpawnCustomers();
+    // 0x003A7CF8: input, the command queue and the bartender's movement.
+    void UpdateBartender(float dt);
+    // 0x003A95F4: a beer touched a customer (queued for ProcessCaughtBeers).
+    void AddCaughtBeer(entity::Entity* beer, entity::Entity* customer);
+    // 0x003A9EF8: the beer leaves the bartender's hand towards the slot.
+    void ThrowBeer();
+    // 0x003AA638: a new beer appears in the bartender's hand.
+    void SpawnBeerInHand();
+    // Command ring helpers (inline on the console).
+    bool PushCommand(int32_t type, bool flag = false);
+    void PopCommand();
+    // Clip on layer 0 of an entity (through its animation component when it
+    // has one); `duration` > 0 fits the clip into that time.
+    static void PlayClip(entity::Entity* entity, uint32_t clip, float duration, float blend, bool loop,
+                         uint32_t layer = 0, float speed = -1.0f);
+    void UpdateDifficulty();
+
+public:
+    // A body of a thrown beer and its entity (sorted map at +0x48 on the console).
+    struct LiveBeer {
+        void* body = nullptr;
+        entity::Entity* beer = nullptr;
+    };
+    // A beer that touched a customer (+0x60).
+    struct CaughtBeer {
+        entity::Entity* beer = nullptr;
+        entity::Entity* customer = nullptr;
+    };
+    // A beer that touched the world, by its name hash (sorted map at +0x74).
+    struct SpilledBeer {
+        uint32_t name = 0;
+        entity::Entity* beer = nullptr;
+    };
+
+    std::vector<LiveBeer> liveBeers;           // +0x48
+    std::vector<CaughtBeer> caughtBeers;       // +0x60
+    std::vector<SpilledBeer> spilledBeers;     // +0x74
+    std::vector<Seat> seats;                   // +0x8C
+    entity::EntityDef* customerDefs[3] = {};   // +0xA0 by customer type
+    std::vector<uint32_t> freeSeats;           // +0xAC seat indices
+    std::vector<uint32_t> occupiedSeats;       // +0xC0 seat indices
+    const Config* config = nullptr;            // +0xD4
+    const ape::ApeTArray<SlotEntry>* slots = nullptr;   // +0xD8
+    camera::FixedCameraMode* cameraMode = nullptr;      // +0xDC
+    entity::EntityDef* beerDef = nullptr;      // +0xE0
+    ape::ApeGuiObject* impatienceGui = nullptr;    // +0xE4 "InGame.BartenderMinigame"
+    ape::ApeGuiObject* impatienceText = nullptr;   // +0xE8 its text child
+    ape::world::ApeObj* bubbleTemplate = nullptr;  // +0xEC thought bubble cloned for every seat
+    ape::world::ApeObj* markers = nullptr;         // +0xF0 slot marker geometry
+    hud::HudObject* scoreHud = nullptr;        // +0xF4
+    hud::HudObject* missesHud = nullptr;       // +0xF8 popup showing the misses
+    Command commands[kCommandCapacity];        // +0x100 ring (pointers and count up to +0x117)
+    uint32_t commandRead = 0;
+    uint32_t commandCount = 0;
+    ape::Vec4 moveRotFrom{0.0f, 0.0f, 0.0f, 1.0f};   // +0x120 quaternions of the slide
+    ape::Vec4 moveRotTo{0.0f, 0.0f, 0.0f, 1.0f};     // +0x130
+    ape::Vec3 movePosFrom{};                   // +0x140
+    ape::Vec3 movePosTo{};                     // +0x150
+    float moveElapsed = 0.0f;                  // +0x160
+    float moveDuration = 0.0f;                 // +0x164
+    entity::Entity* beerInHand = nullptr;      // +0x170
+    entity::Entity* bartender = nullptr;       // +0x174
+    float repeatTimer = 0.0f;                  // +0x178 stick/d-pad key repeat
+    int32_t playerState = kPlayer_Idle;        // +0x17C PlayerState
+    // +0x180: key repeat stages and the thrown beer's flag.
+    bool leftHeld = false;                     // bit 31: first step done
+    bool leftRepeating = false;                // bit 30
+    bool rightHeld = false;                    // bit 29
+    bool rightRepeating = false;               // bit 28
+    bool throwServed = false;                  // bit 27: the beer being thrown is "served"
+    uint32_t currentSlot = 0;                  // +0x190
+    uint32_t targetSlot = 0;                   // +0x194
+    uint32_t difficulty = 0;                   // +0x198 threshold block in use (0..4)
+    uint32_t served = 0;                       // +0x19C customers that got all their beers
+    uint32_t misses = 0;                       // +0x1A0
+    uint32_t customersPresent = 0;             // +0x1A4
+    uint32_t controls = 0;                     // +0x1A8 Controls
+    uint32_t gameFlags = 0;                    // +0x1AC GameFlags
+    ape::ApeAnimScriptIntVar* missesVar = nullptr;   // +0x1B0 director script variable 0x6CA5F0FA
 };
 
 // The fishing minigame (vtable 0x00B20428, constructor 0x003B3148): the
@@ -86,6 +283,13 @@ public:
     // 0x003B4A44: the catch is over: landed (`caught`) or lost (`snapped`:
     // the line broke, `tooFast`: reeled too hard, else by the band reached).
     void EndCatch(bool caught, bool snapped, bool tooFast);
+    // 0x003B5388: the fish, the hooked catch and the director script get
+    // the track value (configuration track_E965B9B4) and the track state.
+    void PublishTrackValue();
+    // 0x003B6420: the camera eases its field of view (wider while a catch
+    // is hooked) and slides along its view axis to stay level with the
+    // point at the camera offset from the fish.
+    void UpdateCamera(float dt);
 
     // A hooked catch. NOTE: only the entity at +0x20 is read here.
     struct Catch {
@@ -96,7 +300,7 @@ public:
     ape::ApeTArray<void*> field_38;    // +0x38 (capacity 0x20)
     ape::Vec3 field_50{};              // +0x50
     const goals::FishingConfig* config = nullptr;   // +0x60
-    uint32_t field_64 = 0;             // +0x64
+    camera::FixedCameraMode* cameraMode = nullptr;   // +0x64 follows the fish
     entity::Entity* fish = nullptr;    // +0x68
     uint32_t field_6C = 0;
     uint32_t field_70 = 0;

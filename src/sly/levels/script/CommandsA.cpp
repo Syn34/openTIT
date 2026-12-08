@@ -192,7 +192,7 @@ void ActivateInteractionCommand::Execute(ApeAnimScriptInstance* instance, ApeAni
     WorldObject* player = PlayerEntity();
     // "ForcePlayer" makes the player character take the interaction at once.
     if (m_forcePlayer && m_activate && player && EntityIsCharacter(player))
-        CharacterBeginInteraction(player, InteractionComponentId(interaction));
+        CharacterBeginInteraction(player, InteractionOwner(interaction));
     if (m_activate)
         InteractionActivate(interaction, player);
     else

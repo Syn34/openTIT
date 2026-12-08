@@ -1,5 +1,7 @@
 // openTIT - Level AI hooks: TODO stubs returning "nothing there".
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/game/WorldInterface.h"
 
 #include "sly/game/hud/HudManager.h"
 
@@ -18,6 +20,11 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/anim/AnimController.h"
+#include "sly/camera/CameraMode.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/SpawnManager.h"
 
 namespace sly {
 namespace levels {
@@ -30,7 +37,11 @@ float PropFloat(const PropertyBlock*, AIProp) { return 0.0f; }
 ape::Vec3 PropVec3(const PropertyBlock*, AIProp) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
 
 const PropertyBlock* FindSettingObject(uint32_t) { return nullptr; }
-ape::world::ApeSplineInstance* FindLevelSplineInstance(uint32_t) { return nullptr; }
+ape::world::ApeSplineInstance* FindLevelSplineInstance(uint32_t nameHash)
+{
+    return static_cast<ape::world::ApeSplineInstance*>(
+        ape::world::FindObject(nameHash, ape::world::kObjType_SplineInstance));
+}
 void EntitySetMoveHeading(Entity*, float, float) {}
 bool CharacterSpawnerSettings(const Entity*, uint32_t[3], const PropertyBlock*[3]) { return false; }
 
@@ -67,7 +78,7 @@ void EntitySetTransform(Entity* entity, const ape::Matrix34& transform)
     if (entity)
         entity->transform = transform;
 }
-void EntitySetEngaged(Entity*, bool) {}
+void EntitySetEngaged(Entity* entity, bool engaged) { entity->SetBusyFlag(engaged); }
 void EntityResetAnimMode(Entity*) {}
 ape::Matrix34 EntityBoneTransform(Entity* entity, uint32_t boneHash)
 {
@@ -75,7 +86,10 @@ ape::Matrix34 EntityBoneTransform(Entity* entity, uint32_t boneHash)
 }
 void EntityRootMotion(Entity* entity, float dt, ape::Matrix34& delta) { entity->RootMotionDelta(delta, false, 0, dt); }
 void* EntityRigidBody(Entity*) { return nullptr; }
-void* FindSpawnerByName(uint32_t) { return nullptr; }
+void* FindSpawnerByName(uint32_t nameHash)
+{
+    return g_spawnManager ? g_spawnManager->FindSpawner(nameHash) : nullptr;
+}
 bool CrittersMayNotCharge() { return false; }
 ape::world::ApeObj* SpawnerAltObject(const Entity*) { return nullptr; }
 ape::Vec3 SpawnerSpawnPosition(const Entity*) { return {0.0f, 0.0f, 0.0f, 0.0f}; }
@@ -101,7 +115,19 @@ bool PhysicsRayCastStatic(const ape::Vec3& from, const ape::Vec3& to, float& fra
     }
     return false;
 }
-void AnimControllerSetEngaged(Entity*, bool) {}
+// NOTE: the console only ever engages; letting go just clears the flag.
+void AnimControllerSetEngaged(Entity* entity, bool engaged)
+{
+    auto* controller = static_cast<anim::AnimController*>(entity->animController);
+    if (!controller)
+        return;
+    if (engaged) {
+        controller->flags |= anim::AnimController::kFlag_AlwaysAnimate;
+        controller->flags &= ~anim::AnimController::kFlag_DistanceLod;
+    } else {
+        controller->flags &= ~anim::AnimController::kFlag_AlwaysAnimate;
+    }
+}
 // TODO(the global record table 0x011950A0 is not ported)
 void EnemyMarkComponent14Record(Entity*, EntityComponent*) {}
 void CharacterClearAIHold(Entity* character)
@@ -256,8 +282,10 @@ void* NavAgentCurrentPoint(NavAgent*) { return nullptr; }
 void NavAgentPathStep(NavAgent*, float, NavPathStep&) {}
 ape::Vec3 NavAgentNextPoint(NavAgent*) { return {}; }
 float NavAgentPathLength(NavAgent*) { return 0.0f; }
-// TODO(the proxy point instances are not bound to world objects in this port)
-ape::Matrix34 ProxyPointTransform(const AIProxyPoint*) { return ape::Matrix34{}; }
+ape::Matrix34 ProxyPointTransform(const AIProxyPoint* point)
+{
+    return point ? InstanceTransform(point->object) : ape::Matrix34{};
+}
 
 void KnowledgeLevelStart() { knowledge::KnowledgeLevelStart(); }
 void KnowledgeLevelEnd() { knowledge::KnowledgeLevelEnd(); }
@@ -277,7 +305,14 @@ void AIObjectPoolReset()
     if (ape::anim::AnimClipManager* clips = AIAnimClips())
         clips->Clear();
 }
-void ReleaseCameraMode(AICameraMode*) {}
+void ReleaseCameraMode(AICameraMode* mode)
+{
+    if (!mode)
+        return;
+    if (g_game && g_game->camera)
+        g_game->camera->RemoveMode(1.0f, mode);
+    delete mode;
+}
 // TODO(Character +0x2C6): the ability states are opaque here.
 void CharacterClearFlag2C6Bit6(Entity*) {}
 void GameWorldSetBossFlag(bool) {}

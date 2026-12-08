@@ -321,6 +321,20 @@ public:
     // Objects overlapping the phantom after the last update.
     const std::vector<WorldObject*>& Overlaps() const { return m_overlaps; }
 
+    // Volume growth of the sound triggers (their phantoms take in the
+    // sound's falloff). On the console the phantom leaves its world, gets a
+    // new shape and enters again; here the overlaps follow at the next step.
+    // A sphere phantom in a world grows by `extra` (nothing below 1e-5);
+    // returns its old radius, 0 when it is no sphere phantom in a world
+    // (0x0044DD50).
+    float GrowSphere(float extra);
+    // A box phantom in a world: `oldMin`/`oldMax` receive its box (-/+ the
+    // half extents); unless both offsets are (nearly) zero the box grows by
+    // `minOffset` (added to the minimum corner) and `maxOffset`, keeping
+    // the rest in place, with the phantom moved to the new centre
+    // (0x0044DED8). False when it is no box phantom in a world.
+    bool GrowBox(const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ape::Vec3& oldMin, ape::Vec3& oldMax);
+
     // Moves the phantom to `position` and sweeps its shape from there to `to`
     // against the bodies of its world its filter word accepts, collecting
     // every contact (nearest first); returns the count, 0 when the phantom is

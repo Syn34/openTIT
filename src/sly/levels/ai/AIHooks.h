@@ -17,6 +17,7 @@ class WorldObject;
 namespace levels { struct NavJumpLink; }
 namespace entity { class Entity; class EntityComponent; struct EntityMessage; }
 namespace hud { class HudObject; }
+namespace camera { class CameraMode; }
 
 namespace levels {
 struct AIProxyPoint;
@@ -499,7 +500,7 @@ void BroadcastInRange(Entity* sender, float range, uint32_t group, uint32_t even
 
 // Camera mode objects the bosses create: removed from the camera manager
 // (game world +0x1281E0, 0x000FBB88 with a 1 s blend) and deleted.
-class AICameraMode;
+using AICameraMode = camera::CameraMode;
 void ReleaseCameraMode(AICameraMode* mode);
 // An object a boss owns and deletes through its virtual destructor (slot 1).
 // NOTE: the class is not identified.

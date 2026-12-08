@@ -146,17 +146,17 @@ void Character::StoreRestorePoint()
 
 // @func 0x00129488 Character::BeginFade
 void Character::BeginFade(float duration, uint8_t fromAlpha, uint8_t toAlpha, bool tint, bool stopAtEnd,
-                          const uint32_t* alphas, uint32_t count)
+                          agl::AglMaterial* const* materials, uint32_t count)
 {
     if (flags3C8 & kFlag3C8_Opaque)
         return;
-    if (alphas) {
+    if (materials) {
         if (fadeBuffer) {
             ape::MemFree(fadeBuffer);
             fadeBuffer = nullptr;
         }
-        auto* copy = static_cast<uint32_t*>(ape::MemAlloc(size_t(count) * sizeof(uint32_t), 0, 0x10));
-        std::copy_n(alphas, count, copy);
+        auto* copy = static_cast<agl::AglMaterial**>(ape::MemAlloc(size_t(count) * sizeof(agl::AglMaterial*), 0, 0x10));
+        std::copy_n(materials, count, copy);
         fadeBuffer = copy;
     }
     fadeDuration = duration;

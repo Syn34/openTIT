@@ -5,6 +5,9 @@
 #pragma once
 
 #include "sly/objects/Trigger.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/camera/CameraSettings.h"
+#include "sly/entity/TunableBlocks.h"
 
 #include <cstdint>
 
@@ -13,26 +16,51 @@ namespace objects {
 
 constexpr uint32_t kDefClass_CameraBehaviorTrigger = 0x01000000;
 
-// TODO(0x002183FC CreateCameraBehaviorTriggerDef, 0x00217470 parser,
-// 0x00216AB0 definition constructor): the behaviour parameters are camera
-// module blocks (0x000FD7AC) that are not ported.
+// Parameters of the "Track" behaviour (0x30-byte block): the track camera's
+// target field of view (negative: unchanged), offset position and offset
+// rotation (radians; FLT_MAX: unchanged).
+struct TrackCameraParams {
+    float fov = -1.0f;                                                   // +0x00
+    ape::Vec3 offsetPos{3.40282347e+38f, 3.40282347e+38f, 3.40282347e+38f, 0.0f};   // +0x10
+    float offsetRot[2] = {3.40282347e+38f, 3.40282347e+38f};            // +0x20
+};
+
+// What the parser fills (0x00217470): the trigger settings, the behaviour
+// and the parameters of each kind, all starting at the tuning defaults.
+struct CameraBehaviorTriggerDefDesc : TriggerDefDesc {
+    CameraBehaviorTriggerDefDesc(const EntityDefDesc& loader);
+
+    uint32_t behavior = 0;                          // +0x54
+    camera::CameraSettings overrideSettings;        // +0x60 (overrideMask: the attributes given)
+    entity::SettingsBlockB14120 follow;             // +0xE0 the Camera.Follow.* values
+    camera::VehicleChaseSettings vehicle;           // +0x180 fov..colRetract
+    TrackCameraParams track;                        // +0x210
+};
+
 class CameraBehaviorTriggerDef : public TriggerDef {
 public:
-    // Behaviour kinds (name hashes; the names are not recovered).
-    static constexpr uint32_t kBehavior_Type1Mode = 0x7BF02FB1u;    // resets the type 1 camera mode on leaving
-    static constexpr uint32_t kBehavior_Vehicle = 0x3F2F1B0Cu;      // the vehicle camera takes its target settings again
-    static constexpr uint32_t kBehavior_Override = 0x86DF6221u;     // a default camera settings override (block 0)
+    // Behaviour kinds (name hashes; the names are not recovered). Each
+    // changes the deepest camera mode of its kind while a player is inside.
+    static constexpr uint32_t kBehavior_Type1Mode = 0x7BF02FB1u;    // the Follow mode's settings (characters)
+    static constexpr uint32_t kBehavior_Vehicle = 0x3F2F1B0Cu;      // the vehicle camera's target settings (vehicles)
+    static constexpr uint32_t kBehavior_Track = 0x04C5F92Bu;        // the track camera's offsets (characters)
+    static constexpr uint32_t kBehavior_Override = 0x86DF6221u;     // a default camera settings override
 
-    using TriggerDef::TriggerDef;
+    // 0x00216AB0: the block of the behaviour kind is kept.
+    explicit CameraBehaviorTriggerDef(const CameraBehaviorTriggerDefDesc& desc);
     ~CameraBehaviorTriggerDef() override;
     Entity* Spawn(EntityPlacement* placement) override;
 
-    uint32_t behavior = 0;                // 0xB0 NOTE: set by the parser (not ported)
-    // Camera module parameter blocks the parser allocates (0xB4..0xC0).
-    // NOTE: which camera behaviour each slot holds is not known beyond the
-    // first being the settings override of kBehavior_Override.
-    void* m_behaviorBlocks[4] = {};
+    uint32_t behavior = 0;                                // 0xB0
+    camera::CameraSettings* overrideSettings = nullptr;   // 0xB4 kBehavior_Override
+    entity::SettingsBlockB14120* follow = nullptr;        // 0xB8 kBehavior_Type1Mode
+    camera::VehicleChaseSettings* vehicle = nullptr;      // 0xBC kBehavior_Vehicle
+    TrackCameraParams* track = nullptr;                   // 0xC0 kBehavior_Track
 };
+
+// 0x002183FC
+EntityDef* CreateCameraBehaviorTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+                                          const EntityDefDesc& loader, const EntityDef* parent);
 
 class CameraBehaviorTrigger : public TriggerBase {
 public:
@@ -48,8 +76,8 @@ public:
     void OnExit(Entity* entity) override;
 
 private:
-    // TODO(0x00218DD8): applies the definition's behaviour to the camera.
-    void ApplyBehavior(Entity* entity) { (void)entity; }
+    // Applies the definition's behaviour to the camera (0x00218DD8).
+    void ApplyBehavior(Entity* entity);
 };
 
 } // namespace objects

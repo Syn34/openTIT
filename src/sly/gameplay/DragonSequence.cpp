@@ -76,6 +76,7 @@ constexpr uint32_t kAttr_FireOnce = 0x64FDE756;
 constexpr uint32_t kAttr_Time     = 0xB7EA3D94;
 constexpr uint32_t kAttr_State    = 0x9178C4CB;
 constexpr uint32_t kVar_Speed     = 0xE9BEF0B6;
+constexpr uint32_t kVar_This      = 0x0027469Eu;   // "this"
 constexpr uint32_t kState_Idle    = 0x002237D4;
 
 // Thread body part names.
@@ -509,7 +510,12 @@ void DragonBoss::KillSpawnedEnemies()
             }
             if (ai->state == kAIState_Dying)
                 continue;
-            if (ape::ApeAnimScriptInstance* script = StartObjectScript(kDeathScript, entity::WorldObjectRef(enemy->object), 0, true)) {
+            // The death script runs on the enemy's world object ("this").
+            if (ape::ApeAnimScriptInstance* script = StartObjectScript(kDeathScript, nullptr, 0, true)) {
+                if (ape::ApeAnimScriptVar* self = script->FindVar(kVar_This)) {
+                    if (self->GetType() == ape::AnimScriptVarType::Object)
+                        static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetSceneObject(enemy->object);
+                }
                 levels::SetScriptObjectVar(script, kVar_Dragon, enemy->object);
                 script->Update(0.0f);
             }

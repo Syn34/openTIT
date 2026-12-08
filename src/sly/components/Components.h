@@ -223,6 +223,10 @@ public:
     // Message 0x2FE47F7F: on to the next point (wrapping around on a looping
     // path, stopping at the last one going forward) after a new random pause.
     void Advance();
+    // Slot 6: after the pause, the owner moves towards the current point at
+    // `speed` (keeping its rotation); on arrival it is put on the point and,
+    // with flag30, goes on to the next one (0x002BA230).
+    void Update(float dt) override;
 
     static constexpr int kMaxPoints = 8;
     uint32_t pathType = 0;           // 0x18

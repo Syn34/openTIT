@@ -3,6 +3,11 @@
 #include "sly/gameplay/MinigameClasses.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "sly/game/GameMath.h"
+#include "sly/camera/CameraModes.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/goals/GoalTypes.h"
@@ -152,6 +157,56 @@ void FishingMinigame::EndCatch(bool caught, bool snapped, bool tooFast)
 
     trackBand = -1;
     hooked = nullptr;
+}
+
+// @func 0x003B5388 FishingMinigame::PublishTrackValue
+void FishingMinigame::PublishTrackValue()
+{
+    constexpr uint32_t kVar_Track = 0xE965B9B4u;
+    constexpr uint32_t kState_Track = 0xAAC9DC92u;
+    auto publish = [this](ape::ApeAnimScriptInstance* target) {
+        if (!target)
+            return;
+        ape::ApeAnimScriptVar* var = target->FindVar(kVar_Track);
+        if (var && var->GetType() == ape::AnimScriptVarType::Float)
+            static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(config->track_E965B9B4);
+        target->SetStateAndUpdate(kState_Track);
+    };
+    publish(ScriptOf(fish));
+    if (hooked)
+        publish(ScriptOf(hooked->entity));
+    publish(script);
+}
+
+// @func 0x003B6420 FishingMinigame::UpdateCamera
+void FishingMinigame::UpdateCamera(float dt)
+{
+    constexpr float kSettled = 1e-5f;
+    camera::FixedCameraMode* mode = cameraMode;
+    if (!mode)
+        return;
+    float targetFov = hooked ? config->camera_0460BCBD : config->fov;
+    if (std::fabs(mode->fov - targetFov) >= kSettled)
+        targetFov = ApproachExp(mode->fov, targetFov, config->fovInterp, dt);
+    mode->fov = targetFov;
+
+    ape::Matrix34 view = mode->transform;
+    const ape::Vec3 offset = {config->cameraOffset[0], config->cameraOffset[1], config->cameraOffset[2], 0.0f};
+    ape::Vec3 focus{};
+    ape::Matrix34TransformPoint(focus, offset, fish ? fish->transform : ape::world::kWorldIdentity);
+    // The point of the camera's view line through the focus at the
+    // camera's height.
+    const ape::Vec3& axis = view.zAxis;
+    const float along = (view.translation.y - focus.y) / axis.y;
+    const ape::Vec3 target = {focus.x + axis.x * along, focus.y + axis.y * along, focus.z + axis.z * along, 0.0f};
+    const ape::Vec3& at = view.translation;
+    if (std::fabs(target.x - at.x) >= kSettled || std::fabs(at.y - target.y) >= kSettled ||
+        std::fabs(at.z - target.z) >= kSettled) {
+        ape::Vec3 moved{};
+        ApproachExp3(moved, config->panInterp, dt, at, target);
+        view.translation = {moved.x, moved.y, moved.z, view.translation.pad};
+    }
+    mode->transform = view;
 }
 
 } // namespace gameplay

@@ -3,6 +3,11 @@
 
 #include "sly/gameplay/BvpTuning.h"
 #include "sly/gameplay/GameplayWorld.h"
+#include "sly/gameplay/PenguinMinigames.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/game/hud/HudMeter.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -125,8 +130,222 @@ void BvpBattle::Reset()
     SetState(0, kPhase_Intro);
 }
 
-// TODO(0x003B0BA8 BvpBattle::UpdateIntro): sets up the fighters and actors.
-void BvpBattle::UpdateIntro() {}
+namespace {
+
+entity::Entity* AsBattleEntity(WorldObject* object);
+
+// Arena points.
+constexpr uint32_t kPoint_Centre = 0x61E15ACCu;
+constexpr uint32_t kPoint_PlayerStand = 0x61E15ACDu;
+constexpr uint32_t kPoint_BentleyHockey = 0x8D140B9Eu;
+constexpr uint32_t kPoint_PenelopeHockey = 0xA2629236u;
+constexpr uint32_t kPoint_BentleyStart = 0xDFFEDE1Du;
+constexpr uint32_t kPoint_PenelopeStart = 0xCD5A1DDEu;
+// The two mechs and the parts of them the fighters drive.
+constexpr uint32_t kDef_BentleyMech = 0xACA05094u;
+constexpr uint32_t kDef_PenelopeMech = 0xF33B6D29u;
+constexpr uint32_t kPart_BentleyPilot = 0xF9F8A58Du;
+constexpr uint32_t kPart_PenelopePilot = 0x488FA1E0u;
+// Components of Penelope's pilot switched off for the fight.
+constexpr uint32_t kComp_PilotA = 0xAF05502Fu;
+constexpr uint32_t kComp_PilotB = 0xAF0AC49Du;
+// The player character turns into this definition for the fight.
+constexpr uint32_t kDef_PlayerFight = 0xFEE2E46Au;
+constexpr uint32_t kClip_PlayerWatch = 0x9C2E354Du;
+constexpr uint32_t kMeter_Bentley = 0x1D88DEE8u;
+// Arena entities that start following Bentley.
+constexpr uint32_t kEntity_WatcherA = 0x53CDAF63u;
+constexpr uint32_t kEntity_WatcherB = 0xD18A6B1Eu;
+// Time the game camera keeps restarting its blend after the cut.
+constexpr float kCameraResetTime = 0.1f;
+
+entity::Entity* SpawnMech(uint32_t def, entity::EntityPlacement& placement)
+{
+    return entity::SpawnEntity(def, placement);
+}
+
+// The fighter's victim: the second spawn of the mech's definition (an
+// actor), hidden.
+WorldObject* HiddenVictim(entity::Entity* spawned)
+{
+    if (!spawned)
+        return nullptr;
+    spawned->SetVisible(false, true, true, true);
+    return spawned->HasTypeBit(1) ? reinterpret_cast<WorldObject*>(spawned) : nullptr;
+}
+
+// A fighter's actor stands at a start point, turned like the point.
+void PlaceAtPoint(BvpFighter* fighter, uint32_t pointName)
+{
+    ape::world::ApeObj* point = penguin::FindPoint(pointName);
+    if (!point)
+        return;
+    entity::Entity* actor = AsBattleEntity(fighter->actor);
+    ape::Matrix34 m{};
+    ape::Matrix34FromRotationTranslation(m, actor->transform, point->GetWorld().translation);
+    actor->SetTransform(m);
+    if (actor->object)
+        actor->object->MarkDirty();
+}
+
+} // namespace
+
+// @func 0x003B0BA8 BvpBattle::UpdateIntro
+// Builds the fight on the first update: the arena points, both mechs
+// (each with a hidden twin as the damage victim) and their fighters facing
+// each other at the start points, the player character turned into the
+// fight's character watching from the side, the health meters, a fixed
+// camera replacing the whole camera stack, the arena watchers, no enemies
+// left from before and the default battle framing; then the fight starts.
+void BvpBattle::UpdateIntro()
+{
+    centrePoint = penguin::FindPoint(kPoint_Centre);
+    bentleyHockeyPoint = penguin::FindPoint(kPoint_BentleyHockey);
+    penelopeHockeyPoint = penguin::FindPoint(kPoint_PenelopeHockey);
+    if (centrePoint) {
+        const ape::Vec3& at = centrePoint->GetLocal().translation;
+        centre = {at.x, at.y, at.z, centre.pad};
+    }
+
+    // Bentley's mech.
+    entity::EntityPlacement bentleyPlacement("", nullptr, nullptr, ape::world::kWorldIdentity,
+                                             ape::world::kWorldUnitScale, true, false, 0);
+    ape::StrCopy(bentleyPlacement.name, "BentleyMech_01");
+    entity::Entity* bentleyMech = SpawnMech(kDef_BentleyMech, bentleyPlacement);
+    entity::Entity* bentleyTwin = SpawnMech(kDef_BentleyMech, bentleyPlacement);
+    entity::Entity* bentleyPilot = nullptr;
+    if (bentleyMech) {
+        if (auto* body = static_cast<components::PhysicsComponent*>(bentleyMech->GetComponent00()))
+            body->SetBodyEnabled(true);
+        bentleyPilot = bentleyMech->FindDescendant(kPart_BentleyPilot);
+    }
+    auto* newBentley = new BvpBentley(this, reinterpret_cast<WorldObject*>(bentleyMech),
+                                      reinterpret_cast<WorldObject*>(bentleyPilot), HiddenVictim(bentleyTwin));
+    newBentley->power = 0.5f;
+    newBentley->turnRate.Clear();
+    newBentley->turnRate.current = g_bvpBentleyTurnSpeed;
+    newBentley->turnRate.target = g_bvpBentleyTurnSpeed;
+    ape::StrCopy(newBentley->actorPrefixA, "BentleyMech");
+    ape::StrCopy(newBentley->actorPrefixB, "BentleyNoChair");
+    bentley = newBentley;
+
+    // Penelope's mech; her victim is a hidden second Bentley mech.
+    entity::EntityPlacement penelopePlacement("", nullptr, nullptr, ape::world::kWorldIdentity,
+                                              ape::world::kWorldUnitScale, true, false, 0);
+    ape::StrCopy(penelopePlacement.name, "PenelopeMech_01");
+    entity::Entity* penelopeMech = SpawnMech(kDef_PenelopeMech, penelopePlacement);
+    entity::Entity* penelopeTwin = SpawnMech(kDef_BentleyMech, bentleyPlacement);
+    entity::Entity* penelopePilot = nullptr;
+    if (penelopeMech) {
+        if (auto* body = static_cast<components::PhysicsComponent*>(penelopeMech->GetComponent00()))
+            body->SetBodyEnabled(true);
+        penelopePilot = penelopeMech->FindDescendant(kPart_PenelopePilot);
+        if (penelopePilot) {
+            for (uint32_t id : {kComp_PilotA, kComp_PilotB}) {
+                if (entity::EntityComponent* component = penelopePilot->FindComponentById(id))
+                    component->SetOption(false);
+            }
+        }
+    }
+    auto* newPenelope = new BvpPenelope(this, reinterpret_cast<WorldObject*>(penelopeMech),
+                                        reinterpret_cast<WorldObject*>(penelopePilot), HiddenVictim(penelopeTwin));
+    newPenelope->power = 0.0f;
+    newPenelope->stateTimer = 0.0f;
+    newPenelope->dodged = false;
+    ape::StrCopy(newPenelope->actorPrefixA, "BlackKnight");
+    ape::StrCopy(newPenelope->actorPrefixB, "Penelope");
+    newPenelope->nonLethal = true;
+    penelope = newPenelope;
+
+    PlaceAtPoint(bentley, kPoint_BentleyStart);
+    PlaceAtPoint(penelope, kPoint_PenelopeStart);
+    bentley->opponent = penelope;
+    penelope->opponent = bentley;
+    newBentley->Start();
+    newPenelope->Start();
+    penelope->FaceOpponent();
+    bentley->FaceOpponent();
+
+    // The player character becomes the fight's character and watches from
+    // the side (without targeting or body, with an extra reference).
+    SlyGame* world = GetGame();
+    entity::Entity* player = world->PlayerCharacter();
+    if (player && player->HasTypeBit(3)) {
+        if (entity::EntityDef* fightDef = entity::FindEntityDef(kDef_PlayerFight))
+            static_cast<entity::Character*>(player)->SwapCharacter(fightDef, false);
+        // NOTE: the console requests the screen named by the string at
+        // 0x00ADF374 (not readable in the reference); taken as empty here.
+        hud::RequestScreen(false, "");
+        hud::UpdateMeterB();
+        player->SetActive(true);
+    }
+    if ((player = world->PlayerCharacter()) != nullptr) {
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(player))
+            targeting->SetOption(false);
+        player->AddRef();
+        player->SetActive(true);
+        if (auto* anim = static_cast<components::AnimComponent*>(player->GetCharacterComponent()))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PlayerWatch, 0, true, -1);
+        ape::Matrix34 stand = player->transform;
+        stand.translation = {centre.x, centre.y, centre.z, stand.translation.pad};
+        if (ape::world::ApeObj* point = penguin::FindPoint(kPoint_PlayerStand))
+            stand = point->GetWorld();
+        player->SetTransform(stand);
+        if (auto* body = static_cast<components::PhysicsComponent*>(player->GetComponent00()))
+            body->SetBodyEnabled(false);
+    }
+
+    // Health meters: Bentley's victim gets a meter of its own, Penelope's
+    // takes meter A.
+    auto victimOf = [](const BvpFighter* fighter) {
+        entity::Entity* victim = AsBattleEntity(fighter->victim);
+        return victim && victim->HasTypeBit(1) ? victim : nullptr;
+    };
+    if (bentley->actor && AsBattleEntity(bentley->actor)->HasTypeBit(1)) {
+        hud::AddMeterFor(victimOf(bentley), kMeter_Bentley);
+        hud::SnapMeterOf(victimOf(bentley));
+        hud::SetSecondFillOf(victimOf(bentley), 1.0f);
+    }
+    if (penelope->actor && AsBattleEntity(penelope->actor)->HasTypeBit(1)) {
+        hud::SetContext(nullptr, 0);
+        hud::UpdateMeterA();
+        hud::SetContextByString(AsBattleEntity(penelope->victim), "Knight");
+        hud::SnapMeterA();
+    }
+
+    // A fixed camera where the game camera is, alone on the stack.
+    camera = world->camera;
+    if (camera) {
+        camera->ResetObjectTransform();
+        camera->RestartBlend(-1.0f);
+        camera->resetTimer = kCameraResetTime;
+        auto* mode = new camera::FixedCameraMode(camera, camera->transform, g_bvpCamFOV, nullptr);
+        mode->dofIterations = 1;
+        battleCamera = mode;
+        camera->ResetObjectTransform();
+        while (camera::CameraMode* top = camera->TopMode())
+            camera->RemoveMode(-1.0f, top);
+        camera->PushMode(-1.0f, battleCamera, false);
+    }
+
+    stopped = false;
+    for (uint32_t name : {kEntity_WatcherA, kEntity_WatcherB}) {
+        if (entity::Entity* watcher = entity::FindEntity(name)) {
+            EntitySetUpdating(reinterpret_cast<WorldObject*>(watcher), true);
+            EntitySetTarget(reinterpret_cast<WorldObject*>(watcher), bentley->actor);
+        }
+    }
+    for (EnemySlot& slot : enemies) {
+        entity::Entity* enemy = AsBattleEntity(slot.actor);
+        enemy->Release(false);
+        if (enemy->flags & entity::kEnt_Alive)
+            enemy->Release(true);
+    }
+    enemies.clear();
+
+    SetDefaultCamera(true);
+    SetState(0, kPhase_Fight);
+}
 
 namespace {
 entity::Entity* AsBattleEntity(WorldObject* object) { return reinterpret_cast<entity::Entity*>(object); }

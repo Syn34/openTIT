@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "agl/AglSceneDraw.h"
 #include "agl/AglParticleEmitter.h"
 #include "agl/AglRenderThread.h"
 #include "agl/AglStencilShadow.h"
@@ -8,6 +9,7 @@
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/levels/ai/AIController.h"
 #include "sly/gameplay/MinigameClasses.h"
 #include "sly/game/SlyGameRender.h"
 #include "sly/game/SlyGame.h"
@@ -187,8 +189,16 @@ entity::Entity* GadgetViewEntity(void*, uint32_t) { return nullptr; }
 agl::AglMaterial* GadgetViewMaterial(void*, uint32_t) { return nullptr; }
 bool GadgetsActive() { return false; }
 void GadgetsDraw() {}
-void AiNotifyMainView(agl::AglRenderTarget*) {}
-void WorldPrepareView(agl::AglRenderTarget*) {}
+void AiNotifyMainView(agl::AglRenderTarget* view)
+{
+    if (levels::ai::AIManager* ai = levels::ai::GetAIManager())
+        ai->NotifyListener(view);
+}
+void WorldPrepareView(agl::AglRenderTarget* view)
+{
+    if (view)
+        ape::world::PrepareReflectionPasses(*view);
+}
 void WorldObjectDrawCallback(void*, bool) {}
 // Empty on the console as well.
 // @func 0x00365A50 HudDrawWorldElements
@@ -254,18 +264,15 @@ void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
 gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
 void SetEntitySuspendDistance(float) {}
-// TODO: the first and third switches (0x010DDAD4, 0x010DDAD6) have no
-// ported reader yet; the second orders the outline draw (DrawFullScene) and
-// the fourth selects the single sprite emitter list (0x010F0A41).
-namespace {
-bool g_levelOutlinesLate = false;   // 0x010DDAD5
-} // namespace
-void SetLevelAiSwitches(bool, bool b, bool, bool d)
+// The first three are the renderer's scene switches (0x010DDAD4..6: render
+// hook early, outlines late, emitter glow); the fourth selects the single
+// sprite emitter list (0x010F0A41).
+void SetLevelAiSwitches(bool a, bool b, bool c, bool d)
 {
-    g_levelOutlinesLate = b;
+    agl::SetSceneSwitches(a, b, c);
     agl::SetSingleSpriteEmitterList(d);
 }
-bool LevelOutlinesLate() { return g_levelOutlinesLate; }
+bool LevelOutlinesLate() { return agl::GetSceneSwitches().outlinesLate; }
 // The minigame's render-thread views (0x003DD974): the System Cracker's
 // layered views when it ran this frame, otherwise the plain scene view.
 void MinigameRenderViews(gameplay::Minigame*, agl::AglRenderTarget* view)

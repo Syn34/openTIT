@@ -333,7 +333,10 @@ void SequenceAddArcQte(float value, float arcAngle, float lookTime, int32_t play
 {
     gameplay::AddSequenceCommand(new gameplay::SeqArcQteCommand(value, arcAngle, lookTime, playerNum));
 }
-void SequenceAddParisChaseQte(uint32_t hash, bool flag10, bool flag11) { (void)hash; (void)flag10; (void)flag11; }
+void SequenceAddParisChaseQte(uint32_t hash, bool flag10, bool flag11)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqParisChaseQteCommand(hash, flag10, flag11));
+}
 void SequenceAddSpawnEntity(void* def, const char* entityName, WorldObject* point, uint32_t hash60, uint32_t part,
                             const ape::Vec3& offsetPos, const ape::Vec3& offsetRot, const bool flags[6])
 {

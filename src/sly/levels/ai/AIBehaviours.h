@@ -15,7 +15,8 @@
 #include <array>
 #include <vector>
 
-namespace ape::world { class ApeObj; class ApeSplineInstance; }
+namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; }
+namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace sly::hud { class HudObject; }
 namespace sly::entity { class GameCamera; class ActorEntity; class EntityDef; struct EntityHitRecord; }
 namespace sly::camera { class CameraMode; class StrafeCameraMode; }
@@ -694,9 +695,32 @@ struct BismarquePhase {         // 0x74 bytes
     uint32_t splineName = 0;    // +0x6C level spline of the phase (when it has normal steps)
     float field_70 = 0.0f;      // +0x70 scaled by Entity.Bismarque.Health into BismarqueAI +0x2FC
 };
-struct BismarquePattern {       // NOTE: only the phase table is known
-    uint8_t header[0x58];
-    BismarquePhase phases[1];   // +0x58, one per fight phase
+// Bismarque's fight description: the component of type 0x30 his character
+// returns from virtual slot 17.
+struct BismarquePattern : entity::EntityComponent {
+    static constexpr uint32_t kComponentType = 0x30;
+    // A level data list: entries and their count.
+    template <class T> struct List {
+        const T* items = nullptr;   // +0x00
+        uint32_t field_04 = 0;
+        uint16_t count = 0;         // +0x08
+        uint16_t field_0A = 0;
+        uint32_t field_0C = 0;
+        uint32_t field_10 = 0;
+    };
+    // Two point instances (by name) making one retreat point.
+    struct RetreatPointNames {
+        uint32_t point = 0;
+        uint32_t partner = 0;
+    };
+    uint8_t field_18[0x08];
+    List<uint32_t> spawnerNames;           // +0x20 spawners the attacks use
+    List<RetreatPointNames> retreatPoints; // +0x34
+    uint8_t field_48[0x10];
+    BismarquePhase phases[3];              // +0x58, one per fight phase
+    uint32_t field_1B4 = 0;
+    uint32_t travelSplineName = 0;         // +0x1B8 level spline of the travel steps
+    uint32_t attackDefNames[3] = {};       // +0x1BC entity definitions of the attacks
 };
 
 class BismarqueAI : public AIController {
@@ -764,7 +788,19 @@ public:
         int16_t used;
     };
     CullHandle cullHandles[2] = {};
-    AICameraMode* fightCamera = nullptr;   // +0x26C
+    AICameraMode* fightCamera = nullptr;   // +0x26C the strafe camera mode of the fight
+    // Slot 2: sets up the fight: listener groups, health, the playfield
+    // centre, the blizzard (off), the pattern and its spawners, retreat
+    // points and travel spline, the QTE HUD, markers, button templates and
+    // triggers, the strafe camera, then the first phase (or a debug jump
+    // to the minigame or beatdown states) and the two hand bones (0x0003E4D8).
+    void Attach(Entity* entity) override;
+    int32_t bones[2] = {-1, -1};           // +0x228 bones 0x7BF1ACBB / 0x7BF1ACC1 of the character
+    EntityComponent* fxComponent = nullptr;     // +0x268 the character's FX power component (type 0x17)
+    // +0x274 entity definitions 0x3F039EAC, 0x28CF76CC and 0xF393A4E2.
+    // NOTE: names not known.
+    entity::EntityDef* spawnDefs[3] = {};
+    entity::EntityDef* attackDefs[3] = {};      // +0x2DC the pattern's attackDefNames
     // +0x284 the blizzard: a wind field that follows the character (deleted
     // on detach).
     WindSystem* blizzard = nullptr;
@@ -837,7 +873,9 @@ public:
     // ground markers and switches the attack effect scripts to their hidden
     // (0x8C3F8D2E) or shown (0x28298107) state (0x00041A08).
     void SetFightVisualsHidden(bool hidden);
-    ape::ApeTArray<Record<4>> list148{0x40, nullptr, true};   // +0x148
+    // +0x148 the spawners of the pattern (one per spawner name) and the
+    // indices into it that are free (+0x15C).
+    ape::ApeTArray<void*> spawners{0x40, nullptr, true};       // +0x148
     ape::ApeTArray<uint32_t> freeIds{0x40, nullptr, true};    // +0x15C ids returned by ClearAttackRecords
     // +0x170 records of what the attack spawned. NOTE: only the fields
     // ClearAttackRecords reads are named.
@@ -855,7 +893,7 @@ public:
     // word not read here).
     struct RetreatPoint {
         ape::world::ApeObj* object;
-        uint32_t field_04;
+        ape::world::ApeObj* partner;    // NOTE: the second point of the pair, not read here
     };
     ape::ApeTArray<RetreatPoint> retreatPoints{8};      // +0x184
     // The retreat point farthest from the player and Bismarque together (on
@@ -973,13 +1011,13 @@ public:
     bool IsBoss() override;
     // One fight stage (0x14 bytes from +0x19C).
     struct Stage {
-        uint32_t field_00 = 0;
+        Entity* trigger = nullptr;       // +0x00 the stage's trigger volume ("Trigger_EJA_S..")
         AIProxyPoint* point = nullptr;   // +0x04 where El Jefe stands
         AIProxyPoint* head = nullptr;    // +0x08 first point of the stage's chain
         uint32_t field_0C = 0;           // +0x0C compared with field_6DC
         uint32_t field_10 = 0;
     };
-    static constexpr int kMaxStages = 0x34;   // NOTE: count assumed (stages run up to +0x600)
+    static constexpr int kMaxStages = 32;     // +0x19C..+0x41B (cleared as one block on attach)
     static constexpr int kMaxSpawned = 0x80;  // NOTE: capacity assumed (array runs up to +0x91C)
 
     // Slot 49: during a tower fight his own reflected projectiles count
@@ -997,7 +1035,31 @@ public:
     void OnTauntChance() override;
 
     Stage stages[kMaxStages];           // +0x19C
-    uint32_t field_41C = 0;             // +0x41C
+    // +0x41C NOTE: read as a stage record (ChooseState tests its point);
+    // writer not ported.
+    Stage* field_41C = nullptr;
+    int32_t field_6EC = 0;              // +0x6EC NOTE: compared with field_6F0 in state 14
+    int32_t field_6F0 = 0;              // +0x6F0
+    bool field_715 = false;             // +0x715 NOTE: with field_6DC 1 the stage moves end in state 16
+    uint8_t field_6F9 = 0;              // +0x6F9 cleared on every state exit
+    uint8_t field_6FA = 0;              // +0x6FA cleared on every state exit
+    // Slot 58: leaving the first walk of stage 4 collects the entities of
+    // its arena box (once); leaving state 16 steps to the next proxy point,
+    // stands him on it with his body on and switches off the stage's trigger
+    // volumes; states 9-12 and 17 reset his time scale (17 also clears the
+    // boss flag), 18 lets its script finish, 6 makes a default camera on top
+    // reload its target settings. Every exit drops his hit volumes
+    // (0x000515A4).
+    void ExitState() override;
+    // Slot 53: nothing while the game holds the AI back (game world
+    // +0x128214) or once he has won (20) or lost (21); without a living
+    // player state 21; the dizzy state (18) plays its loop again, state 14
+    // repeats until field_6EC reaches field_6F0 (then 15), 13 goes on to 14
+    // and 8 to 9; otherwise the tower pattern of the current tower (or of
+    // the stage arena reached) runs its next letter, a stage move command
+    // walks (state 5, or 4 / 16 at the ends) and other stages idle (0 or 4)
+    // (0x0004EF38).
+    void ChooseState() override;
     int32_t stageIndex = 0;             // +0x704
     // Stage set-ups of the arena (NOTE: names from their effects: the
     // trigger volumes, props and tower health thresholds they switch).
@@ -1036,7 +1098,29 @@ public:
     // or the one nearest the target (0x00051B5C).
     void Slot50() override;
     bool stage3Arena = false;           // +0x70E
-    Entity* stageTriggers[2] = {};      // +0x190 / +0x194 trigger volumes switched per stage
+    // +0x190.. the cliff trigger volumes of the towers ("TriggerCliff_Tower1"
+    // to 3), switched per stage.
+    Entity* stageTriggers[3] = {};
+    // Slot 2: collects the arena's trigger volumes by name (proxy point
+    // triggers, the stage triggers "Trigger_EJA_Sgg_nn" with their proxy
+    // points "SAIProxyPt_EJA_nn_A", the tower cliffs), resets the fight,
+    // restores the arena of the checkpoint the tracked job was saved at,
+    // and puts him on his proxy point in state 4 (0x0004A5A8).
+    void Attach(Entity* entity) override;
+    // The arena after the second tower (0x00049E78).
+    void EnterStage2Done();
+    Entity* proxyTriggers[20] = {};     // +0x134 "Trigger_ProxyPt_ElJefe02".. (by number - 2)
+    Entity* towerTriggers[3] = {};      // +0x184 stage triggers whose stage is a tower
+    int32_t towerStages[3] = {};        // +0x6D0 the stage of each tower
+    // +0x450 twenty 0x20-byte records whose first two words attach clears.
+    // NOTE: their use is not known.
+    struct Record450 {
+        uint32_t words[2] = {};
+        uint8_t field_08[0x18] = {};
+    };
+    Record450 field_450[20];
+    uint32_t field_6F4 = 0;
+    uint8_t field_711 = 0, field_712 = 0, field_716 = 0;
     bool stage1Arena = false;           // +0x70C
     bool stage2Reached = false;         // +0x70D
     bool stage2Cleared = false;         // +0x70F
@@ -1146,7 +1230,50 @@ public:
     camera::CameraMode* introCamera = nullptr;    // +0x1404
     camera::CameraMode* finalCamera = nullptr;    // +0x1844 removed when state 19 ends
     AICameraMode* fightCamera = nullptr;   // +0x1848
-    uint32_t field_184C = 0;        // +0x184C cleared with the final camera
+    Entity* field_184C = nullptr;   // +0x184C the satellite the final camera frames (cleared with it)
+    // +0x182C the four satellites of the final phase. NOTE: writer not ported.
+    Entity* satellites[4] = {};
+    // The final phase's satellite camera: with the player within
+    // Entity.MsDecibel.Final.SatCamDist of the nearest satellite, a fixed
+    // camera frames the satellite, Ms Decibel and the player from the side
+    // (SatCamOffsetY up, backed off by SatCamOffsetZ plus the player's
+    // distance from the satellite line times SatCamZMulSly and the line's
+    // length times SatCamZMulSpread); it is replaced when the nearest
+    // satellite changes and removed when none is close (0x00059E48).
+    void UpdateSatelliteCamera();
+    // The fight's set-up (from the first update): the stage entities and the
+    // four satellites ("8FA1420B".."0E" with type bit 1) are looked up, the
+    // stage objects made, the phase caught up with the job's goal, and she
+    // stands on the patrol point of the phase (unless in phase 9)
+    // (0x00055A60).
+    void SetUpFight();
+    // Spawns the video screen ("JumboTron", entity definition 0x459E5C35)
+    // and takes the fight spline (0x2102BA9E) with the parameters of its
+    // stretch; the screen's view (the game world's silhouette view), camera,
+    // geometry and material are looked up, the controller becomes the AI
+    // manager's render listener and its render pass starts clean (0x00055558).
+    void SpawnStage();
+    // Slot 8: records the screen's view of the frame from the stage camera
+    // with the main view's depth range and aspect (0x000570A4).
+    void OnMainView(agl::AglRenderTarget* view) override;
+    // Slot 9 (render thread): draws last frame's screen view (0x00057178).
+    void OnRenderFrame() override;
+    // The screen's view pass: the background gradient, the singer drawn
+    // with her own light groups, and the view's texture put on the screen
+    // material (0x00056ED0).
+    void RecordScreenView(const agl::AglRenderTarget& mainView);
+    // The screen can show a view: view, stage camera, screen material and
+    // screen entity are all there.
+    bool ScreenViewReady() const;
+    Entity* screenEntity = nullptr;                  // +0x1828 child 0x4245F7C0 of field_1824
+    agl::AglRenderTarget* screenView = nullptr;      // +0x1874 the game world's silhouette view
+    ape::world::ApeObj* screenGeom = nullptr;        // +0x1878 geometry 0xA5C3BEA6
+    agl::AglMaterial* screenMaterial = nullptr;      // +0x187C its material 0xE0228A41
+    ape::world::ApeCameraDef* stageCamera = nullptr; // +0x1880 camera definition 0x55519E27
+    Entity* singer = nullptr;                        // +0x1884 entity 0xFB7FA14D shown on the screen
+    bool field_140 = false;         // +0x140 set by SetUpFight
+    bool field_6CE = false;         // +0x6CE NOTE: set unless the phase is 3 or 8
+    Entity* field_1824 = nullptr;   // +0x1824 entity 0x03C5B722
     // +0x1854 the stage's video screen ("JumboTron") that slides along the
     // fight spline; released (killed) on detach when still alive.
     Entity* jumboTron = nullptr;
@@ -1157,7 +1284,6 @@ public:
     // Entity.MsDecibel.JumboTron.MaxSpeed per second and within the stretch;
     // it faces along the spline, upright (0x00055E10).
     void MoveJumboTron(float dt);
-    uint32_t field_1880 = 0;        // +0x1880
 
     int32_t phase = 0;         // +0x134
     // +0x138 position in the current attack pattern; the counter attack
@@ -1185,6 +1311,11 @@ public:
         // counted from 0) and its arm, marks both busy and hides them; the
         // block starts down (0x00052080).
         void Bind(int row, int column, int rowBase);
+        // The block's cycle: down (0) until its timer runs out, then it
+        // leaves its arm and resonates (1, wobbling up and down), shatters
+        // back onto the arm (2), is reset (3, unless all reset at once) and
+        // goes down again with a new random timer (0x00052250).
+        void Update(float dt);
     };
     static constexpr int kGlassRows = 5;
     static constexpr int kGlassColumns = 7;
@@ -1253,6 +1384,25 @@ public:
     // (created on the fight camera when missing, following the player's
     // height); in any other state it is removed (0x0005C848).
     void UpdateStrafeCamera();
+    // Slot 5: the base update; then, with a player and a game camera (it
+    // becomes the fight camera), a queued command runs (one think late), the
+    // spline movement and the strafe camera update; the attack tell slows
+    // Paradox, the player and the fight camera's clip to
+    // Entity.Paradox.Attack.TellTimeScale; a hidden HUD bar comes back after
+    // field_1C8 seconds (going on from state 7 to 8, or from state 10 to the
+    // phase cut scene); the player is held still and the QTE input is read
+    // (0x0005D728).
+    void Update(float dt) override;
+    // The spline movement (phase splines in phaseObjects, current one
+    // traversalStep): in states 0 and 12 Paradox stands a quarter along the
+    // spline facing along it; in state 1 he jumps from the previous spline
+    // onto it in an arc; grinding (2, 3) he slides along at
+    // Entity.Paradox.GrindSpeed, jumping to the next spline once he is
+    // Entity.Paradox.GrindJumpLead along (state 3, the jump clip by
+    // direction), turned on his side; in other states he stands on the
+    // spline with the player four metres ahead, facing him (0x0005CA28).
+    void UpdateSplineMove(float dt);
+    ape::world::ApeSplineInstance* PhaseSpline(int index) const;
 
     // Phase 1 begins: the five objects named by the arena entity's script
     // (object variables 0x11A825BA, 0x7D63B6B9, 0xE91F47B8, 0x54DAD8B7,
@@ -1315,7 +1465,8 @@ public:
 
     int32_t phase = 0;            // +0x134
     int32_t traversalStep = 0;    // +0x138 arena traversal steps played this phase
-    uint32_t field_13C = 0;       // +0x13C
+    float splineParam = 0.0f;     // +0x13C where Paradox is on the current phase spline (0..1)
+    ape::Vec3 grindJumpFrom{};    // +0x150 where the jump to the next spline started
     int32_t phaseObjectCount = 0;               // +0x140
     ape::ApeRefCounted* phaseObjects[8] = {};   // +0x160 NOTE: capacity assumed
     entity::GameCamera* fightCamera = nullptr;          // +0x1A0 attached to the player during the fight
@@ -1323,11 +1474,11 @@ public:
     camera::CameraMode* cameraMode = nullptr;          // +0x1A8 the phase camera (PlayCamera)
     Entity* arena = nullptr;      // +0x1AC NOTE: the entity whose script names the phase objects
     float field_1BC = 1.0f;       // +0x1BC
-    uint32_t field_1C0 = 0;       // +0x1C0
+    float tellTime = 0.0f;        // +0x1C0 attack tell: Paradox and the player play slowed down while positive
     float field_1C8 = 1.0f;       // +0x1C8
     float field_1C4 = 0.0f;       // +0x1C4 set to -field_1BC when the bar hides
     float field_1CC = 5.0f;       // +0x1CC
-    uint32_t field_1D0 = 0;       // +0x1D0
+    float playerHoldTime = 0.0f;  // +0x1D0 the player's body is held still while positive
     uint32_t field_1D4 = 1;       // +0x1D4
     float field_1D8 = 0.0f;       // +0x1D8 value of the last 0xCC65890A command
     uint32_t field_1DC = 0;       // +0x1DC

@@ -119,7 +119,12 @@ void CloneGeomTemplates(ApeLevelWorld& world, const ApeLevelDef& level)
     (void)world; (void)level;
 }
 // TODO(0x004F23C4 LevelWorld::SetupInstancePasses) gives geometry instances
-// with a reflection tag their render pass (0x005AC7AC).
+// with a reflection tag their render pass: after ResetFrameCounters, every
+// geometry instance (slot 3 called first) whose tag block holds the table
+// with id 0x87905FBF and whose definition has a LOD mesh part with a
+// material of shader class 0xD4A448DF gets world::CreateInstancePass(0,
+// world source (+0x00), instance, that material, the table). Needs a mesh
+// part material lookup in the world render hooks.
 void SetupInstancePasses(ApeLevelWorld& world, const ApeLevelDef& level, void* arg)
 {
     (void)world; (void)level; (void)arg;
@@ -205,7 +210,7 @@ void ApeLevelWorld::Update(float dt, agl::AglRenderTarget* view)
 void ApeLevelWorld::RenderScene()
 {
     if (scene)
-        scene->VirtualSlot14();
+        scene->DrawView();
 }
 
 // @func 0x004EFF08 ApeLevelWorld::Destroy

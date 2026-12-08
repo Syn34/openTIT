@@ -121,6 +121,23 @@ public:
     // names the submesh after the topology.
     void AddMesh(AglSubMesh* mesh, AglMaterial* material);
 
+    // Materials already copied while cloning topologies: each source
+    // material gets one copy shared by every clone made with the map
+    // (0xA0 entries, count at +0x500).
+    struct MaterialCloneMap {
+        static constexpr int kMaxEntries = 0xA0;
+        struct Entry {
+            const AglMaterial* source = nullptr;
+            AglMaterial* clone = nullptr;
+        };
+        Entry entries[kMaxEntries];
+        int32_t count = 0;
+    };
+    // A new topology sharing the submeshes of 'source', drawn with copies
+    // of its materials (taken from / added to 'materials'), with its flags,
+    // bounds, name, shadow settings and a copy of its outline style.
+    static AglTopology* Clone(const AglTopology& source, MaterialCloneMap& materials);
+
     static constexpr int kInlineMeshes = 4;    // entries stored in the object itself
     static constexpr int kMeshBlock = 40;      // entries of the block used beyond that
 

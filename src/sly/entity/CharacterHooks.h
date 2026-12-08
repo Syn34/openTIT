@@ -12,6 +12,7 @@
 #include <cstdint>
 
 namespace ape::world { class ApeObj; }
+namespace agl { class AglMaterial; }
 namespace ape { class ApeAnimScript; class ApeAnimScriptInstance; class ApeRefCounted; }
 
 namespace sly {
@@ -187,9 +188,11 @@ void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& tr
 // (its movement block's carryDamageVelocity).
 bool ListenerIsHeavy(EntityListener* listener);
 void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity);
-// Per-part alpha buffer of a geometry instance (0x004A783C) and its LOD
-// field (0x00583E54).
-void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha);
+// Queues the fade draw of a geometry instance (0x004A783C): with
+// `materials` (one per mesh part) each part is drawn with its replacement
+// material, otherwise with the built-in fade materials and the alpha. Also
+// its LOD field (0x00583E54).
+void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha);
 void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value);
 int32_t RenderObjectLodField(const ape::world::ApeObj* object);   // bits 18-23 of +0x140
 // Game world callback lists (0x0046B5F8): `fn(owner, entity)` runs later.
@@ -280,8 +283,9 @@ float SkinShotInterval(EntityComponent* skin);
 void SkinSetLevel(EntityComponent* skin, uint32_t level);
 int32_t SkinVariant(EntityComponent* skin);
 void SkinSetVariant(EntityComponent* skin, int32_t variant);
-// Counted reference to a world object for an object variable.
-ape::ApeRefCounted* WorldObjectRef(ape::world::ApeObj* object);
+// NOTE: a world object bound to a script's object variable goes through
+// ApeAnimScriptObjectVar::SetSceneObject (the console keeps world objects
+// and other counted objects in the variable's one pointer).
 // Flag 0x400 of an anim script instance (+0x88). NOTE: read as "keep alive".
 void SetAnimScriptKeepAlive(void* script, bool keep);
 // Scripted entity virtual slot 80 (base 0x00737758): the entity ignores kill orders.

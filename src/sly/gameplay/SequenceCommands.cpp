@@ -4,6 +4,7 @@
 #include "ape/core/ApeString.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/gameplay/Minigame.h"
+#include "sly/gameplay/MinigameClasses.h"
 
 #include <cmath>
 #include <cstring>
@@ -852,12 +853,12 @@ void SeqEnableScriptedEntitiesCommand::Execute()
 // ---------------------------------------------------------------------------
 
 // @func 0x00437D58 SeqMinigameControlCommand::SeqMinigameControlCommand
-SeqMinigameControlCommand::SeqMinigameControlCommand(bool resetAll, bool resetScore,
-                                                     bool resetTimer, bool showIntro,
-                                                     bool startPlayer, bool resetRound)
-    : SequenceCommand(false), m_resetAll(resetAll), m_resetScore(resetScore),
-      m_resetTimer(resetTimer), m_showIntro(showIntro), m_startPlayer(startPlayer),
-      m_resetRound(resetRound)
+SeqMinigameControlCommand::SeqMinigameControlCommand(bool disableControls, bool enableMoving,
+                                                     bool enableThrowing, bool showScore,
+                                                     bool showMisses, bool enableAll)
+    : SequenceCommand(false), m_disableControls(disableControls), m_enableMoving(enableMoving),
+      m_enableThrowing(enableThrowing), m_showScore(showScore), m_showMisses(showMisses),
+      m_enableAll(enableAll)
 {
 }
 
@@ -870,21 +871,23 @@ void SeqMinigameControlCommand::Execute()
 {
     // NOTE: not marked as started; the command is non-blocking and deleted
     // right after this call.
-    Minigame* game = ActiveMinigame();
-    if (game == nullptr || !game->AcceptsScriptControl())
+    // Only the bartender minigame accepts sequencer control.
+    Minigame* active = ActiveMinigame();
+    if (active == nullptr || !active->AcceptsScriptControl())
         return;
-    if (m_resetAll)
-        game->ClearRequests();
-    if (m_resetScore)
-        game->RequestScoreReset();
-    if (m_resetTimer)
-        game->RequestTimerReset();
-    if (m_showIntro)
-        game->PlayIntro();
-    if (m_startPlayer)
-        game->StartPlayer();
-    if (m_resetRound)
-        game->RequestFullReset();
+    auto* game = static_cast<BartenderMinigame*>(active);
+    if (m_disableControls)
+        game->DisableControls();
+    if (m_enableMoving)
+        game->EnableMoving();
+    if (m_enableThrowing)
+        game->EnableThrowing();
+    if (m_showScore)
+        game->ShowScore();
+    if (m_showMisses)
+        game->ShowMisses();
+    if (m_enableAll)
+        game->EnableAllControls();
 }
 
 // ---------------------------------------------------------------------------

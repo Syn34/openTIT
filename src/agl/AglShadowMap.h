@@ -79,6 +79,9 @@ public:
     void DrawDeferredShadowPass(uint32_t variantFlags, float strength);
     // Light space boxes of the casters, drawn over the view (debug view).
     void DrawDebugView();
+    // Marks the pixels inside a box (min, max) placed with 'transform' in
+    // the stencil (front faces behind the scene count up, back faces down).
+    void DrawCasterBox(const ape::Aabb& box, const ape::Matrix34& transform) const;
 
     // Slots 6/7: the shadow range (distance covered by the cascades).
     // @func 0x007A2330 AglShadowSettings::SetRange
@@ -204,7 +207,9 @@ public:
     virtual void Slot4();
     // Slot 5: makes the caster programs current (static or skinned).
     virtual void Slot5() = 0;
-    virtual void Slot7();
+    // Slot 7: refines the light frustum just fitted to the view slice whose
+    // corners (camera space) are given; empty in the base classes.
+    virtual void RefineLightFrustum(const ape::Vec4 corners[8], const ape::Matrix34& camera);
 };
 
 // Base of the shadow map object (vtable 0x00B24130); the shadow map class
@@ -285,6 +290,9 @@ public:
     ~AglShadowMap() override = default;
     // Slot 5 (0x0052D938): the static caster programs.
     void Slot5() override { BindCasterPrograms(nullptr); }
+    // Turns and stretches the light projection so the far end of the view
+    // slice fills the shadow map along the view direction.
+    void RefineLightFrustum(const ape::Vec4 corners[8], const ape::Matrix34& camera) override;
 
     float field_600 = 1.0f;          // 0x600: filter radius in texels of the deferred shadow
 };

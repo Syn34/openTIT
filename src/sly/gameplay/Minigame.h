@@ -19,14 +19,6 @@ namespace goals { struct GoalMarkerList; }
 
 namespace gameplay {
 
-// Bits of Minigame::resetRequests, consumed by the minigame's update.
-// NOTE: names are guesses from the script commands that set them.
-enum MinigameRequest : uint32_t {
-    kMinigameRequest_Score = 0x2,
-    kMinigameRequest_Timer = 0x4,
-    kMinigameRequest_All   = 0xF,
-};
-
 // Base of every minigame (vtable 0x00B21AA0; constructor 0x0047C5D8 builds
 // a state machine of four layers with 0x100 bytes of state data each).
 // Slots 10-21 are the minigame interface; their names are guesses where the
@@ -99,31 +91,16 @@ public:
     uint8_t runFlags = 0;              // +0x34 RunFlags (top byte of a flag word)
     uint8_t field_36 = 0;              // +0x36 (see PenguinMinigame slots 29/30)
 
-    // NOTE: the members below belong to the bartender minigame (0x003A4000..);
-    // they stay here until that class is ported.
-    // 0x003A4010
-    void ClearRequests();
-    // 0x003A4000 / 0x003AAAE0 / 0x003AAAF0
-    void RequestFullReset();
-    void RequestScoreReset();
-    void RequestTimerReset();
-    // 0x003AAB08: replays the intro animation of the minigame's GUI.
-    void PlayIntro();
-    // 0x003AAB54: wakes the player entity of the minigame up.
-    void StartPlayer();
-
-    // field_1C bit 6: the minigame accepts sequencer control.
+    // flags1C bit 6: the minigame accepts sequencer control (only the
+    // bartender minigame sets it; SeqMinigameControlCommand).
     bool AcceptsScriptControl() const { return (flags1C & 0x40u) != 0; }
 
     uint32_t flags1C = 0;              // +0x1C
-    void* introGui = nullptr;          // +0xF4
-    WorldObject* player = nullptr;     // +0xF8
     // NOTE: cleared when the Bentley alter ego dies while flags1C bit 5 is set.
     uint8_t field_105 = 0;             // +0x105
     // NOTE: set by the minigame figures (TargetableA) when flags1C bit 8 is
     // set; read by a subclass not identified yet.
     uint8_t field_135 = 0;             // +0x135
-    uint32_t resetRequests = 0;        // +0x1A8 MinigameRequest bits
 };
 
 } // namespace gameplay

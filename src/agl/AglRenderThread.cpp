@@ -6,6 +6,7 @@
 
 #include "agl/AglDeferred.h"
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
 #include "agl/AglDrawList.h"
 #include "agl/AglOcclusion.h"
 #include "agl/AglOutline.h"
@@ -698,6 +699,23 @@ void EndRenderFrame()
     SubmitGpuFrame();
     EndRenderHookFrame();
     g_frameStarted = false;
+}
+
+// @func 0x0051038C BeginSecondEye
+void BeginSecondEye()
+{
+    AglRenderSurface* backBuffer = GetBackBuffer();
+    if (!backBuffer)
+        return;
+    if (SurfaceAntialias(*backBuffer) != 0 && !backBuffer->field_88 && backBuffer->field_89) {
+        ResolveBackBuffer(3);
+        FinishBackBufferResolve();
+        InvalidateMaterialStateCache();
+    }
+    backBuffer->field_88 = 0;
+    SetStereoMode(kAglStereo_Right);
+    BindRenderSurface(backBuffer, true);
+    InvalidateRenderState();
 }
 
 } // namespace agl

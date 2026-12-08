@@ -26,6 +26,7 @@
 #include <cstdint>
 
 namespace ape { class ApeAnimScriptInstance; }
+namespace agl { class AglRenderTarget; }
 namespace ape::anim { class AnimClipManager; }
 
 namespace sly {
@@ -254,10 +255,13 @@ public:
     // Slots whose callers are not ported; named by their slot number.
     // NOTE: meanings unknown. Behaviours override some of them (see
     // AIBehaviours.h).
-    // @func 0x007383F8 AIController::Slot8
-    virtual void Slot8() {}
-    // @func 0x007383FC AIController::Slot9
-    virtual void Slot9() {}
+    // Slots 8/9: the render hooks of the controller the AI manager lists as
+    // its render listener: the game thread's main view of the frame (to
+    // record extra views), then on the render thread (to draw them).
+    // @func 0x007383F8 AIController::OnMainView
+    virtual void OnMainView(agl::AglRenderTarget* view) { (void)view; }
+    // @func 0x007383FC AIController::OnRenderFrame
+    virtual void OnRenderFrame() {}
     // NOTE: radius of the nav agent (critters answer their avoidance radius,
     // heavy enemies a larger value).
     // @func 0x00738410 AIController::AgentRadius
@@ -479,15 +483,6 @@ struct AIAttackDesc {
     uint32_t reaction = 0;
 };
 
-// Listener of the AI manager's threat notifications (manager +0x24).
-// NOTE: owner and name unknown; the character module and the game loop use it.
-class AIThreatListener {
-public:
-    virtual ~AIThreatListener() = default;
-    virtual void OnValue(uint32_t value) { (void)value; }   // slot 8
-    virtual void OnNotify() {}                             // slot 9
-};
-
 // The level's AI manager (console pointer 0x00F557F0).
 class AIManager {
 public:
@@ -564,9 +559,11 @@ public:
     bool ConsumeChaseVO();
     // Restarts the recovery time after the player was attacked (0x0001BE8C).
     void RestartAttackRecovery();
-    // Forwards to the threat listener (slots 9/8) (0x0001BEA0 / 0x0001BEE8).
+    // Forwards the frame's render hooks to the listener: the render thread's
+    // frame (slot 9, 0x0001BEA0) and the game thread's main view (slot 8,
+    // 0x0001BEE8).
     void NotifyListener();
-    void NotifyListener(uint32_t value);
+    void NotifyListener(agl::AglRenderTarget* mainView);
 
     // Eight records at +0x50, one per compass direction around the player
     // (Init points `direction` 45 degrees apart); see AISurroundRecord.
@@ -583,7 +580,9 @@ public:
     // them still answers slot 23). NOTE: name assumed.
     bool alert = false;
     float killHeight = 0.0f;                           // +0x20 below this the AI snaps back to its entity
-    AIThreatListener* listener = nullptr;              // +0x24 cleared by Init
+    // +0x24 the controller that gets the render hooks (slots 8/9; Ms
+    // Decibel's video screen), cleared by Init.
+    AIController* listener = nullptr;
     float targetingPause = 0.0f;                       // +0x28 no new targets while positive
     float timeSinceSeen = 0.0f;                        // +0x2C
     ape::Vec3 lastPlayerPosition{};                    // +0x30

@@ -2,6 +2,7 @@
 #include "sly/entity/PropObjectEntity.h"
 
 #include "sly/entity/CharacterHooks.h"
+#include "sly/game/GameMath.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
 
@@ -288,7 +289,7 @@ void PropObjectEntity::OnSpawn()
 {
     StateMachine::Begin();
     if (renderId == 0 || renderId == 0xFFFFFFFFu)
-        renderId = NewRenderId();
+        renderId = sly::NewCollisionSystemGroup();
     SetRenderId(renderId);
     if (components) {
         for (EntityComponent* component : *components)
@@ -463,13 +464,14 @@ void PropObjectEntity::Interface17CSlot5(const void* event)
 }
 
 // @func 0x000DF330 PropObjectEntity::SetAlphaBuffer
-void PropObjectEntity::SetAlphaBuffer(const uint32_t* values, int count)
+void PropObjectEntity::SetAlphaBuffer(agl::AglMaterial* const* materials, int count)
 {
-    if (!values || alphaBuffer)
+    if (!materials || alphaBuffer)
         return;
-    alphaBuffer = static_cast<uint32_t*>(ape::MemAlloc(static_cast<size_t>(count) * 4, ape::kMemClass_Default, 0x10));
+    alphaBuffer = static_cast<agl::AglMaterial**>(
+        ape::MemAlloc(static_cast<size_t>(count) * sizeof(agl::AglMaterial*), ape::kMemClass_Default, 0x10));
     for (int i = 0; i < count; ++i)
-        alphaBuffer[i] = values[i];
+        alphaBuffer[i] = materials[i];
 }
 
 // @func 0x000DF3CC PropObjectEntity::SetFadeAlpha

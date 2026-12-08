@@ -74,5 +74,9 @@ constexpr int kMaxSceneBuckets = 32;
 void RegisterSceneBucket(AglDrawBucket* bucket);
 AglDrawBucket* GetSceneBucket(int index);
 int GetSceneBucketCount();
+// Adds a callback run before the items of the scene bucket named 'name'
+// (case-insensitive), in priority order; nothing happens when there is no
+// such bucket.
+void AddSceneBucketCallback(const char* name, void (*fn)(void*), void* arg, uint32_t pass, int8_t priority);
 
 } // namespace agl

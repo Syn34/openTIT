@@ -421,21 +421,21 @@ private:
     bool m_enable = false;   // +0x09
 };
 
-// Sends reset requests to the active minigame (0x00B211D8).
+// Drives the controls and HUD of the active (bartender) minigame (0x00B211D8).
 class SeqMinigameControlCommand : public SequenceCommand {
 public:
-    SeqMinigameControlCommand(bool resetAll, bool resetScore, bool resetTimer, bool showIntro,
-                              bool startPlayer, bool resetRound);
+    SeqMinigameControlCommand(bool disableControls, bool enableMoving, bool enableThrowing, bool showScore,
+                              bool showMisses, bool enableAll);
     ~SeqMinigameControlCommand() override;
     void Execute() override;
 
 private:
-    bool m_resetAll = false;     // +0x08 bit 23
-    bool m_resetScore = false;   // bit 22
-    bool m_resetTimer = false;   // bit 21
-    bool m_showIntro = false;    // bit 20
-    bool m_startPlayer = false;  // bit 19
-    bool m_resetRound = false;   // bit 18
+    bool m_disableControls = false;     // +0x08 bit 23
+    bool m_enableMoving = false;   // bit 22
+    bool m_enableThrowing = false;   // bit 21
+    bool m_showScore = false;    // bit 20
+    bool m_showMisses = false;  // bit 19
+    bool m_enableAll = false;   // bit 18
 };
 
 // Sets the HUD timer (0x00B21220).

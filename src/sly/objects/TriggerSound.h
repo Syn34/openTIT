@@ -88,6 +88,12 @@ public:
     // the edge of the falloff); the audio code uses it instead of the
     // sound's distance model. Computed by the last parameter update.
     virtual float AttenuationAt(const ape::Vec3& point) const;
+    // Level set-up (0x00211E40): the volume grows by the sound's falloff
+    // and the inner/falloff shape is recorded (see the members below).
+    void SetUpShape();
+    // Level set-up (0x00211780): a sound restricted to its zone plays in the
+    // smallest sound zone whose volume holds the trigger's position.
+    void FindSoundVolume();
 
 private:
     AmbientSoundTriggerDef* SoundDef() const { return static_cast<AmbientSoundTriggerDef*>(def); }
@@ -97,19 +103,19 @@ private:
     void ComputeSoundParams(ape::Vec3& position, float& volume, float& spread);
 
     uint32_t m_voice = 0;                 // 0x1E4
-    // Volume shape of the sound. NOTE: filled by the shape set-up
-    // (0x002108A8 / 0x00211780, not ported); zero until then.
+    // Volume shape of the sound, filled by SetUpShape.
     float m_innerRadius = 0.0f;           // 0x1E8 sphere: full volume inside
     float m_outerRadius = 0.0f;           // 0x1EC sphere: silent beyond
     ape::Vec3 m_innerMin{};               // 0x1F0 box: full volume inside (local space)
     ape::Vec3 m_innerMax{};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: falloff distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: falloff distance past m_innerMin (negative)
-    // 0x250 where a box phantom is put by RebuildVolume. NOTE: written by
-    // the shape set-up (not ported).
+    ape::Vec3 m_falloffBoxMin{};          // 0x210 box: inner box grown by the falloff
+    ape::Vec3 m_falloffBoxMax{};          // 0x220
+    // 0x250 where a box phantom is put by RebuildVolume (SetUpShape).
     ape::Vec3 m_boxPosition{};
     float m_falloff = 0.0f;               // 0x260 0 inside, 1 at the edge of the falloff
-    // Sound volume the sound plays in. NOTE: set by the shape set-up (not ported).
+    // Sound zone the sound plays in (FindSoundVolume).
     audio::AudioBus* m_soundVolume = nullptr; // 0x264
 };
 
@@ -158,6 +164,9 @@ public:
     // How far outside the volume a point is for the audio occlusion: 0 or 1
     // for hard-edged volumes, 1 - fade weight for fading boxes and spheres.
     float Exclusion(const ape::Vec3& point) const;
+    // Level set-up (0x00214640): the volume grows by the zone's fade
+    // distance and the fade shape is recorded.
+    void SetUpShape();
 
 private:
     SoundZoneTriggerDef* ZoneDef() const { return static_cast<SoundZoneTriggerDef*>(def); }
@@ -169,15 +178,16 @@ private:
     float ComputeFadeWeight(const ape::Vec3& listener) const;
 
     float m_weight = 0.0f;                // 0x1E4
-    // Fade shape. NOTE: filled by the shape set-up (0x00213398, not ported).
+    // Fade shape, filled by SetUpShape.
     float m_innerRadius = 0.0f;           // 0x1E8 sphere: full weight inside
     float m_outerRadius = 0.0f;           // 0x1EC sphere: zero weight beyond
     ape::Vec3 m_innerMin{};               // 0x1F0 box: full weight inside (local space)
     ape::Vec3 m_innerMax{};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: fade distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: fade distance past m_innerMin (negative)
-    // 0x250 where a box phantom is put by RebuildVolume. NOTE: written by
-    // the shape set-up (not ported).
+    ape::Vec3 m_falloffBoxMin{};          // 0x210 box: inner box grown by the fade distance
+    ape::Vec3 m_falloffBoxMax{};          // 0x220
+    // 0x250 where a box phantom is put by RebuildVolume (SetUpShape).
     ape::Vec3 m_boxPosition{};
     bool m_fades = false;                 // 0x264: the zone fades in over a distance
     bool m_linked = false;                // 0x265

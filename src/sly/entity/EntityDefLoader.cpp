@@ -9,6 +9,7 @@
 // definition. Factories not ported yet are listed with their console address
 // and leave the definition out.
 #include "sly/entity/ActorDefLoaders.h"
+#include "sly/objects/TriggerCameraBehavior.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/LaserFieldEntity.h"
@@ -148,7 +149,7 @@ const DefClass kDefClasses[] = {
     {0xE65DDB0Fu, objects::CreateAmbientSoundTriggerDef},
     {0xDF511592u, CreateSoundActorB16678Def},
     {0x00227313u, CreateTargetableDefC},                 // "Item"
-    {0xFDC69C0Fu, nullptr},                              // 0x002183FC
+    {0xFDC69C0Fu, objects::CreateCameraBehaviorTriggerDef},
     {0xF8ADA400u, gameplay::CreateDragonBossDef},
     {0xF004220Bu, levels::ai::CreateAICharacterDef},     // the AI character
     {0x03D1DEA1u, CreateChainDef},                       // "Chain"

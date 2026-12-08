@@ -108,12 +108,6 @@ void SpawnerEntityReleased(void*, Entity*) {}
 // TODO(0x01019BE0 / 0x0101DBF0 target tables)
 void ClearEntityFromTargetTables(Entity*) {}
 
-// TODO(0x004A2560 NewRenderId)
-uint32_t NewRenderId()
-{
-    static uint32_t s_next = 1;
-    return s_next++;
-}
 // TODO(0x002EF7B8 CullManager::Update)
 void CullManagerUpdate(ape::world::ApeObj*) {}
 

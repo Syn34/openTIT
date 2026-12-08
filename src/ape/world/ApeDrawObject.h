@@ -30,14 +30,22 @@ struct ApeRenderCallbackArgs {
 // One object the visibility walk found visible this frame (16 bytes on the
 // console, in the buffer at 0x0116E110 whose end is published at
 // 0x01180C1C).
+struct ApeVisRecord;
 struct ApeVisibleDraw {
-    ApeRenderObj* obj = nullptr;   // +0x00 null entries are skipped
-    uint32_t field_4 = 0;
+    ApeRenderObj* obj = nullptr;          // +0x00 null entries are skipped
+    const ApeVisRecord* record = nullptr; // +0x04 the draw record it came from
     uint8_t lod = 0;               // +0x08 LOD of the definition to draw
     uint8_t alpha = 0xFF;          // +0x09 after the distance fades
     // +0x0A bits 0-1: how the object's lights are refreshed (0/1: full
-    // update, 2: only the local light data, 3: not at all).
+    // update, 2: only the local light data, 3: not at all); the upper bits
+    // are ApeVisibleDrawFlags.
     uint8_t lightMode = 0;
+};
+// Upper bits of ApeVisibleDraw::lightMode set by the geometry walk.
+enum ApeVisibleDrawFlags : uint8_t {
+    kVisibleDraw_HasDef       = 0x04,
+    kVisibleDraw_Skeleton     = 0x08,
+    kVisibleDraw_HasLightLink = 0x10,
 };
 // Light refresh modes of ApeVisibleDraw::lightMode.
 enum ApeVisibleLightMode : uint8_t {
@@ -46,8 +54,8 @@ enum ApeVisibleLightMode : uint8_t {
     kVisibleLights_LocalOnly = 2,
     kVisibleLights_None = 3,
 };
-// The visible objects of the frame. NOTE: filled by the visibility job
-// (0x00599864, an SPU job on the console), which is not ported yet.
+// The visible geometry of the frame, filled by the geometry visibility walk
+// (ApeVisibility.h).
 std::vector<ApeVisibleDraw>& GetVisibleDrawList();
 // Draws every object of the visible list with its LOD and alpha.
 void DrawVisibleObjects();

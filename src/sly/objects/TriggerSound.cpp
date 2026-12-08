@@ -8,6 +8,8 @@
 
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioTuning.h"
+#include "sly/game/AudioVoices.h"
+#include "sly/game/SoundZones.h"
 
 #include "ape/math/ApeBounds.h"
 #include "ape/xml/ApeXml.h"
@@ -98,6 +100,163 @@ void SoundZoneTrigger::RebuildVolume()
     RebuildPhantomShape(m_innerRadius, m_innerMin, m_innerMax, m_boxPosition);
     if (m_linked && ZoneDef() && ZoneDef()->zone)
         UnlinkActive();
+}
+
+namespace {
+
+// A trigger's volume phantom, or null.
+physics::Phantom* VolumePhantom(const TriggerVolume* volume)
+{
+    physics::WorldObject* object = VolumeObject(volume);
+    return object && object->Type() == physics::ObjectType::Phantom ? object->AsPhantom() : nullptr;
+}
+
+ape::Vec3 Add(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
+ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+ape::Vec3 Scaled(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+ape::Vec3 FromArray(const float v[3]) { return {v[0], v[1], v[2], 0.0f}; }
+
+} // namespace
+
+// Shared by the two shape set-ups: grows the volume by the falloff offsets
+// (`minOffset` is added to the minimum corner, so it is negative or zero)
+// and records the inner box. An AABB volume takes the local bounds as the
+// inner box and is re-boxed around the trigger; a box phantom lends the
+// trigger its frame first and grows in place. Returns false when the
+// volume is neither.
+static bool GrowVolumeBox(entity::Entity& trigger, physics::Phantom* phantom, bool aabbVolume,
+                          const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ape::Vec3& innerMin,
+                          ape::Vec3& innerMax, ape::Vec3& boxPosition)
+{
+    if (aabbVolume) {
+        const ape::Aabb local = trigger.GetBounds(false);
+        innerMin = local.min;
+        innerMax = local.max;
+        const ape::Vec3& at = trigger.transform.translation;
+        ape::Aabb grown;
+        grown.min = Add(Add(at, innerMin), minOffset);
+        grown.max = Add(Add(at, innerMax), maxOffset);
+        phantom->SetBox(grown);
+        return true;
+    }
+    trigger.transform = phantom->Transform();
+    boxPosition = trigger.transform.translation;
+    return phantom->GrowBox(minOffset, maxOffset, innerMin, innerMax);
+}
+
+// @func 0x00211E40 AmbientSoundTrigger::SetUpShape
+// A sphere volume grows by the sound's maximum distance (by the distance at
+// the wet range fraction when that is above 1); the old radius is the
+// inner radius. A box grows by the sound's box falloff (scaled by the wet
+// range when above 1). Without a sound definition the defaults apply
+// (maximum distance 0, no box falloff).
+void AmbientSoundTrigger::SetUpShape()
+{
+    audio::SoundDef fallback;
+    fallback.maxDistance = 0.0f;
+    const audio::SoundDef* sound = audio::SoundNameDef(SoundDef()->soundName);
+    if (!sound)
+        sound = &fallback;
+    physics::Phantom* phantom = VolumePhantom(m_volume);
+    if (!phantom)
+        return;
+    m_shapeKind = kVolumeShape_None;
+    if (!m_aabbVolume) {
+        m_shapeKind = VolumeGetShapeKind(m_volume);
+        if (m_shapeKind == kVolumeShape_Sphere) {
+            const float extra = sound->wetRange > 1.0f
+                                    ? sound->minDistance + (sound->maxDistance - sound->minDistance) * sound->wetRange
+                                    : sound->maxDistance;
+            m_innerRadius = phantom->GrowSphere(extra);
+            m_outerRadius = m_innerRadius + sound->maxDistance;
+            return;
+        }
+        if (m_shapeKind != kVolumeShape_Box)
+            return;
+    }
+    m_shapeKind = kVolumeShape_Box;
+    const ape::Vec3 boxMin = FromArray(sound->boxMin);
+    const ape::Vec3 boxMax = FromArray(sound->boxMax);
+    const float scale = sound->wetRange > 1.0f ? sound->wetRange : 1.0f;
+    GrowVolumeBox(*this, phantom, m_aabbVolume, Scaled(boxMin, -scale), Scaled(boxMax, scale), m_innerMin,
+                  m_innerMax, m_boxPosition);
+    m_falloffBoxMin = Sub(m_innerMin, boxMin);
+    m_falloffBoxMax = Add(m_innerMax, boxMax);
+    m_falloffMax = Sub(m_falloffBoxMax, m_innerMax);
+    m_falloffMin = Sub(m_falloffBoxMin, m_innerMin);
+}
+
+// @func 0x00211780 AmbientSoundTrigger::FindSoundVolume
+// Candidates are the sound zones whose world bounds hold the position and
+// whose shape volume touches a unit sphere there; the one with the
+// smallest bounds wins.
+void AmbientSoundTrigger::FindSoundVolume()
+{
+    physics::WorldObject* own = VolumeObject(m_volume);
+    if (!own || !own->InWorld())
+        return;
+    const audio::SoundDef* sound = audio::SoundNameDef(SoundDef()->soundName);
+    m_soundVolume = nullptr;
+    if (!sound || !sound->zoned)
+        return;
+    const ape::Vec3 at = transform.translation;
+    ape::ApeTArray<Entity*> zones(4);
+    entity::CollectEntitiesOfType(0x1A, zones);
+    const physics::Shape probe = physics::Shape::MakeSphere(1.0f);
+    ape::Matrix34 probeFrame = physics::IdentityFrame();
+    probeFrame.translation = at;
+    float best = 3.40282347e+38f;
+    for (Entity* zone : zones) {
+        const ape::Aabb bounds = zone->GetBounds(true);
+        if (!ape::AabbContainsPoint(bounds, at))
+            continue;
+        physics::Phantom* phantom = VolumePhantom(static_cast<SoundZoneTrigger*>(zone)->Volume());
+        if (!phantom || !phantom->InWorld() || phantom->Kind() != physics::PhantomKind::Shape)
+            continue;
+        if (!physics::ShapesOverlap(probe, probeFrame, phantom->GetShape(), phantom->Transform()))
+            continue;
+        const ape::Vec3 size = Sub(bounds.max, bounds.min);
+        const float sizeSq = size.x * size.x + size.y * size.y + size.z * size.z;
+        if (sizeSq < best) {
+            best = sizeSq;
+            m_soundVolume = audio::EntityAudioBus(zone);
+        }
+    }
+}
+
+// @func 0x00214640 SoundZoneTrigger::SetUpShape
+// Like the ambient sound's set-up with the zone's radius as the falloff on
+// every side; the zone fades when that radius is not zero and the volume
+// is a sphere or a box.
+void SoundZoneTrigger::SetUpShape()
+{
+    const audio::SoundZone* zone = ZoneDef() ? ZoneDef()->zone : nullptr;
+    const float fade = zone ? zone->radius : 0.0f;
+    if (physics::Phantom* phantom = VolumePhantom(m_volume)) {
+        m_shapeKind = kVolumeShape_None;
+        bool box = m_aabbVolume;
+        if (!box) {
+            m_shapeKind = VolumeGetShapeKind(m_volume);
+            box = m_shapeKind == kVolumeShape_Box;
+            if (m_shapeKind == kVolumeShape_Sphere) {
+                m_innerRadius = phantom->GrowSphere(fade);
+                m_outerRadius = m_innerRadius + fade;
+            }
+        }
+        if (box) {
+            m_shapeKind = kVolumeShape_Box;
+            const ape::Vec3 minOffset = {-fade, -fade, -fade, 0.0f};
+            const ape::Vec3 maxOffset = {fade, fade, fade, 0.0f};
+            GrowVolumeBox(*this, phantom, m_aabbVolume, minOffset, maxOffset, m_innerMin, m_innerMax,
+                          m_boxPosition);
+            m_falloffBoxMin = Add(m_innerMin, minOffset);
+            m_falloffBoxMax = Add(m_innerMax, maxOffset);
+            m_falloffMax = Sub(m_falloffBoxMax, m_innerMax);
+            m_falloffMin = Sub(m_falloffBoxMin, m_innerMin);
+        }
+    }
+    m_fades = zone && std::fabs(fade) >= 1e-5f &&
+              (m_shapeKind == kVolumeShape_Sphere || m_shapeKind == kVolumeShape_Box);
 }
 
 // @func 0x0020FD30 PolledTrigger::IsInside

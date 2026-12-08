@@ -3,6 +3,7 @@
 
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/CharacterHooks.h"
+#include "sly/game/GameMath.h"
 #include "sly/entity/PhysicsHooks.h"
 
 #include "ape/container/ApeTSortedMap.h"
@@ -286,7 +287,7 @@ Entity::Entity(const EntityInstanceDesc& desc)
 
     renderId = desc.renderId;
     if (renderId == 0xFFFFFFFFu || renderId == 0)
-        renderId = NewRenderId();
+        renderId = sly::NewCollisionSystemGroup();
 
     if (def) {
         if (def->HasFlag(EntityDef::kDefFlag_Desc5))
@@ -428,7 +429,7 @@ void Entity::OnSpawn()
 {
     StateMachine::Begin();
     if (renderId == 0 || renderId == 0xFFFFFFFFu)
-        renderId = NewRenderId();
+        renderId = sly::NewCollisionSystemGroup();
     SetRenderId(renderId);
     ForEachComponent(this, [this](EntityComponent* c) { c->OnOwnerSpawned(this); });
     UpdateTransform();

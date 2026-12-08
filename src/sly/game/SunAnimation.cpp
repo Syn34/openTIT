@@ -131,11 +131,11 @@ void RestoreSunLight()
         light->value100 = 20.0f;
         light->value108 = 0.1f;
         light->value10C = 0.4f;
-        light->cascade[0]->depthMin = -50.0f;
-        light->cascade[0]->depthMax = 150.0f;
+        light->cascades[0]->depthMin = -50.0f;
+        light->cascades[0]->depthMax = 150.0f;
     } else if (light->mode == 1) {
-        levels::SunLightCascade* nearCascade = light->cascade[0];
-        levels::SunLightCascade* farCascade = light->cascade[1];
+        levels::SunLightCascade* nearCascade = light->cascades[0];
+        levels::SunLightCascade* farCascade = light->cascades[1];
         nearCascade->splitStart = 0.0f;
         nearCascade->splitEnd = 0.25f;
         nearCascade->field_600 = 1.0f;

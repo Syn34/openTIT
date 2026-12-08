@@ -448,7 +448,7 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
         switch (setup.launchType) {
         case 1:
         case 2:
-            TrackShot(SpawnLaunchedProjectile(setup.launchType, this, point, at, muzzle));
+            TrackShot(SpawnLaunchedProjectile(setup.launchType, this, point, at, muzzle, shot.speed));
             break;
         case 3:
             if (spread == 0)
@@ -574,6 +574,96 @@ ape::Matrix34 WeaponComponent::AttachedTransform() const
     else
         out.translation = end;
     return out;
+}
+
+// The shared body of LaunchDirection / ShotDirection (`shotRules` picks the
+// latter's fallbacks).
+bool WeaponComponent::SolveShotDirection(ape::Vec3& out, entity::Entity* at, uint32_t point, bool shotRules) const
+{
+    const WeaponFirePoint& setup = points[point];
+    ape::Matrix34 aim = kIdentity;
+    Shot shot;
+    shot.frame = kIdentity;
+    shot.aim = &aim;
+    shot.speed = 0.0f;
+    shot.aimReady = false;
+    MuzzleFrame(shot, point, nullptr);
+    if (!at)
+        at = target;
+    const ape::Matrix34& muzzle = shot.frame;
+    if (!(flags & kFlag_FireAlways) && !(at && (at->flags & entity::kEnt_Alive))) {
+        if (!shotRules)
+            return false;
+        out = muzzle.zAxis;
+        return true;
+    }
+
+    auto makeLaunch = [&](entity::ProjectileLaunch& launch) {
+        launch.def = weapons[point].projectile;
+        launch.owner = owner;
+        launch.muzzle = muzzle;
+        launch.target = at;
+        launch.targetOffset = {0.0f, 0.0f, 0.0f, 0.0f};
+        launch.group = ownerGroup;
+    };
+    switch (setup.launchType) {
+    case 1: {   // aimed: the elevation is the override, else the point's
+        if (!weapons[point].projectile)
+            return false;
+        entity::ProjectileLaunch launch;
+        makeLaunch(launch);
+        launch.angleOrSpeed = field_4D4 > 0.0f ? field_4D4 : setup.aimed.launchAngle;
+        launch.maxRange = setup.aimed.maxRange;
+        launch.leadTarget = setup.aimed.predictPos;
+        entity::LaunchSolution solution;
+        if (!entity::SolveAimedLaunch(solution, launch))
+            return false;
+        out = solution.direction;
+        return true;
+    }
+    case 2: {   // direct, at the muzzle speed
+        if (!weapons[point].projectile)
+            return false;
+        entity::ProjectileLaunch launch;
+        makeLaunch(launch);
+        launch.angleOrSpeed = shot.speed;
+        launch.leadTarget = setup.direct.predictPos;
+        launch.highArc = setup.direct.flag1;
+        return entity::SolveDirectLaunch(out, launch);
+    }
+    case 3:
+        return false;
+    default: {   // towards the aim frame
+        // NOTE: the console reads the aim from a separate frame that only
+        // AimFrame fills; when the muzzle already worked the aim out it
+        // reads that frame unset. The port uses the shared aim frame.
+        if (!shot.aimReady)
+            AimFrame(aim, point, at);
+        ape::Vec3 direction = {aim.translation.x - muzzle.translation.x, aim.translation.y - muzzle.translation.y,
+                               aim.translation.z - muzzle.translation.z, 0.0f};
+        const float lengthSq = ape::Vec3LengthSq(direction);
+        if (lengthSq >= 1e-05f) {
+            const float inverse = 1.0f / std::sqrt(lengthSq);
+            direction = {direction.x * inverse, direction.y * inverse, direction.z * inverse, 0.0f};
+        }
+        out = direction;
+        if (shotRules && !(flags & 0x08000000u))
+            out = muzzle.zAxis;
+        return true;
+    }
+    }
+}
+
+// @func 0x00296910 WeaponComponent::LaunchDirection
+bool WeaponComponent::LaunchDirection(ape::Vec3& out, entity::Entity* at) const
+{
+    return SolveShotDirection(out, at, nextWeapon, false);
+}
+
+// @func 0x00296D48 WeaponComponent::ShotDirection
+bool WeaponComponent::ShotDirection(ape::Vec3& out, entity::Entity* at, uint32_t point) const
+{
+    return SolveShotDirection(out, at, point, true);
 }
 
 } // namespace components

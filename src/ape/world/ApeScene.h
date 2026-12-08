@@ -6,8 +6,9 @@
 // global slot table.
 //
 // Loading (LoadSceneFile), the post-load set-up (FinishSceneLoad) and
-// destruction are ported; the render/query virtuals of the scene classes
-// (console vtables 0x00B24728 and 0x00B24770) are not.
+// destruction are ported, and so is the per-view draw (ApeVisibility.cpp);
+// the query virtual (slot 12) of the scene classes (console vtables
+// 0x00B24728 and 0x00B24770) is not.
 #pragma once
 
 #include "ape/memory/ApeTArray.h"
@@ -50,18 +51,31 @@ public:
     ApeScene(const ApeScene&) = delete;
     ApeScene& operator=(const ApeScene&) = delete;
 
+    // The per-view draw (ApeVisibility.cpp). Slot 2: fills the geometry
+    // visibility context from the view being drawn.
+    virtual void BuildVisibilityContext();
+    // Slot 3: the geometry walk (fills the visible geometry list).
+    virtual void CullGeometry();
     // Slots 4 and 8: empty in the base scene; the level scene waits there
-    // for its visibility jobs. NOTE: their arguments are unknown.
-    // @func 0x0058AC6C ApeScene::VirtualSlot4
-    virtual void VirtualSlot4() {}
-    // @func 0x0058C538 ApeScene::VirtualSlot8
-    virtual void VirtualSlot8() {}
+    // for its geometry / emitter visibility jobs.
+    // @func 0x0058AC6C ApeScene::WaitForGeometryJobs
+    virtual void WaitForGeometryJobs() {}
+    // Slot 5: draws the visible geometry (DrawVisibleObjects).
+    virtual void DrawVisibleGeometry();
+    // Slot 6: refreshes the lights of the visible geometry.
+    virtual void UpdateGeometryLights();
+    // Slot 7: the emitter walk (fills the visible emitter list).
+    virtual void CullEmitters();
+    // @func 0x0058C538 ApeScene::WaitForEmitterJobs
+    virtual void WaitForEmitterJobs() {}
+    // Slot 9: refreshes the lights of the visible emitters.
+    virtual void UpdateEmitterLights();
     // Slot 12. NOTE: a query virtual of the scene (0x0058D6E0, not ported);
     // the level scene replaces it with an empty one.
     virtual void VirtualSlot12() {}
-    // Slot 14. NOTE: one of the SPU render job virtuals on the console
-    // (0x00598B3C, not ported).
-    virtual void VirtualSlot14() {}
+    // Slot 14: once per render frame, for the view being drawn: visibility,
+    // lights and the draws of the visible geometry and emitters.
+    virtual void DrawView();
 
     // Shadow casters (ApeShadowCasters.h/.cpp).
     // Slot 10: tests the draw records of 'count' instances against the
@@ -121,10 +135,17 @@ public:
     // console sleeps 300 us at a time while their counters at 0x0117E200 /
     // 0x0118BF80 are non-zero, when jobs are enabled at 0x00F88944). The PC
     // runs that work synchronously, so there is never anything to wait for.
-    // @func 0x00599804 ApeLevelScene::VirtualSlot4
-    void VirtualSlot4() override {}
-    // @func 0x00599FA8 ApeLevelScene::VirtualSlot8
-    void VirtualSlot8() override {}
+    // @func 0x00599804 ApeLevelScene::WaitForGeometryJobs
+    void WaitForGeometryJobs() override {}
+    // @func 0x00599FA8 ApeLevelScene::WaitForEmitterJobs
+    void WaitForEmitterJobs() override {}
+    // The walks and light refreshes choose between the SPU jobs and the
+    // base versions (ApeVisibility.cpp).
+    void CullGeometry() override;
+    void UpdateGeometryLights() override;
+    void CullEmitters() override;
+    void UpdateEmitterLights() override;
+    void DrawView() override;
     // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
     void VirtualSlot12() override {}
     // The console hands the caster test to SPU jobs; the PC runs it on the
@@ -144,6 +165,8 @@ void InstallSceneObjectHook();
 ApeScene* CreateScene(uint32_t createFlags);
 // Registered scene in slot `index` (0..7), or null.
 ApeScene* GetScene(int index);
+// Number of registered scenes (0x01193080).
+int GetSceneCount();
 // True while a scene is being created and loaded (0x0119300E).
 bool IsSceneLoading();
 // Loads the scene file at `path` into `scene` (the texture folder is the

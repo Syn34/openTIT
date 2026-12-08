@@ -72,7 +72,10 @@ bool TakeRespawnOverride(ape::Matrix34*, bool* wasSet)
     *wasSet = false;
     return false;
 }
-void CharacterSnapToGround(entity::Entity*) {}
+void CharacterSnapToGround(entity::Entity* character)
+{
+    static_cast<entity::Character*>(character)->SettleAfterTeleport();
+}
 void CharacterAttachToWall(entity::Entity*) {}
 void GameCameraReset() {}
 void GameWorldUseAssociatedPlayer(Goal* goal)

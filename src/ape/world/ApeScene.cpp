@@ -205,6 +205,11 @@ ApeScene* GetScene(int index)
     return (index >= 0 && index < ApeScene::kMaxScenes) ? s_scenes[index] : nullptr;
 }
 
+int GetSceneCount()
+{
+    return s_sceneCount;
+}
+
 // @func 0x005904EC LoadSceneFile
 bool LoadSceneFile(ApeScene* scene, const char* path, bool flag)
 {

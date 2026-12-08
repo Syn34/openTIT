@@ -476,6 +476,33 @@ void MoverComponent::Advance()
     pauseTimer = ape::RandomRange(pauseDelayMin, pauseDelayMax, ape::g_gameRandom);
 }
 
+// @func 0x002BA230 MoverComponent::Update
+void MoverComponent::Update(float dt)
+{
+    if (current == -1)
+        return;
+    if (pauseTimer > 0.0f) {
+        pauseTimer -= dt;
+        return;
+    }
+    const ape::Vec3& goal = points[current];
+    const ape::Vec3& at = owner->Position();
+    const ape::Vec3 delta = {goal.x - at.x, goal.y - at.y, goal.z - at.z, 0.0f};
+    const float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+    const float step = speed * dt;
+    ape::Matrix34 frame = owner->transform;
+    if (distance > 0.0f && distance > step) {
+        const float scale = step / distance;
+        frame.translation = {at.x + delta.x * scale, at.y + delta.y * scale, at.z + delta.z * scale, 0.0f};
+        owner->SetTransform(frame);
+        return;
+    }
+    frame.translation = {goal.x, goal.y, goal.z, 0.0f};
+    owner->SetTransform(frame);
+    if (flag30)
+        Advance();
+}
+
 // @func 0x002B9FF8 MoverComponent::~MoverComponent
 // @func 0x002BA0F4 MoverComponent::~MoverComponent (deleting)
 MoverComponent::~MoverComponent() = default;

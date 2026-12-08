@@ -12,6 +12,7 @@
 #include "ape/level/ApeGui.h"
 #include "ape/level/ApeGuiScript.h"
 #include "ape/sys/ApeFrameClock.h"
+#include "ape/world/ApeRenderPasses.h"
 #include "ape/xml/ApeStringTable.h"
 #include "sly/SlyApp.h"
 #include "sly/LoadingScreen.h"
@@ -342,8 +343,7 @@ static void UpdateTransition(SlyGame& game)
             agl::GetDisplaySettings().postProcessEnabled = false;
             game.transitionTime = 0.0f;
             game.transition = 0x10;
-            // NOTE: the console also clears a word of the frame setup
-            // (0x00F88958, not modelled).
+            ape::world::SetReflectionPassesEnabled(false);
         }
         break;
     case 2: {

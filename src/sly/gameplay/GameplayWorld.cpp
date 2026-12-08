@@ -47,6 +47,7 @@ void EntitySetSequenceControlled(WorldObject*, bool) {}
 void EntitySetCollision(WorldObject*, bool) {}
 void EntitySetVisibility(WorldObject*, bool, bool, bool, bool) {}
 void EntitySetUpdating(WorldObject*, bool) {}
+void EntitySetTarget(WorldObject*, WorldObject*) {}
 void EntityEnableUpdate(WorldObject*, bool) {}
 void EntityDespawn(WorldObject*) {}
 void EntityPlayAnimation(WorldObject*, uint32_t, bool) {}

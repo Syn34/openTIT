@@ -42,6 +42,12 @@ struct RenderPass {
     // End of frame: the blocks and views move on (queued per used pass).
     void EndFrame();
 };
+// Queues the end-of-frame flip of a pass that has been opened at least once.
+void QueuePassFlip(RenderPass& pass);
+// Render thread: last frame's work of `pass`, if it was recorded.
+void ReplayPass(const RenderPass& pass);
+// Render thread: a view that only shows `pass`.
+void DrawPassView(agl::AglRenderTarget* target, const RenderPass& pass);
 
 // The camera of one of the binocucom's views: its transform (+0x70) and
 // field of view (+0xB0).

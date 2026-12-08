@@ -82,7 +82,7 @@ void EntityAttachChild(Entity* parent, const EntityChildLink& link) { parent->At
 int PhysicsCompMovementMode(const EntityComponent* component) { return int(PhysicsOf(component)->MovementMode()); }
 bool ListenerIsHeavy(EntityListener* listener) { (void)listener; return false; }
 void ListenerOnDropped(EntityListener* listener, const ape::Vec3& dropVelocity) { (void)listener; (void)dropVelocity; }
-void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, const void* buffer, uint8_t alpha) { (void)object; (void)buffer; (void)alpha; }
+void ObjectApplyAlphaBuffer(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha) { (void)object; (void)materials; (void)alpha; }
 int32_t RenderObjectLodField(const ape::world::ApeObj* object) { (void)object; return 0; }
 void ListenerOnContact(EntityListener* listener, const void* event) { (void)listener; (void)event; }
 void ListenerSetTransform(EntityListener* listener, const ape::Matrix34& transform)
@@ -216,7 +216,6 @@ void SkinSetVariant(EntityComponent* skin, int32_t variant)
     if (skin)
         static_cast<components::WeaponComponent*>(skin)->SetVariant(variant);
 }
-ape::ApeRefCounted* WorldObjectRef(ape::world::ApeObj* object) { (void)object; return nullptr; }
 void SetAnimScriptKeepAlive(void* script, bool keep) { (void)script; (void)keep; }
 bool IgnoresKillOrder(Entity* entity) { (void)entity; return false; }
 void* EntityPlayDirectorScriptInstance(Entity* entity, uint32_t script) { (void)entity; (void)script; return nullptr; }

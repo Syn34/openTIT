@@ -24,6 +24,11 @@
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/entity/CharacterHooks.h"
 #include "ape/core/ApeString.h"
+#include "sly/game/GameMath.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/entity/ScriptedEntity.h"
 
 #include <cmath>
 #include <cstring>
@@ -900,6 +905,187 @@ void BismarqueAI::Detach()
     if (player && player->HasTypeBit(1))
         goals::PlayerTargeting29F428(false);
     AIController::Detach();
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+namespace {
+// Listener groups of the fight.
+constexpr uint32_t kListen_Game = 0x846BF162u;
+constexpr uint32_t kListen_Bismarque = 0xD765879Au;
+constexpr uint32_t kPoint_PlayfieldCentre = 0x075A938Bu;
+constexpr uint32_t kHudContext_Bismarque = 0x869F408Fu;
+constexpr uint32_t kHud_QteGame = 0x82E4A579u;
+constexpr uint32_t kGeom_MarkerA = 0x8C6DAA6Fu;
+constexpr uint32_t kGeom_MarkerB = 0xF1D6E7EBu;
+constexpr uint32_t kHud_AnchorA = 0x3F5208CCu;
+constexpr uint32_t kHud_AnchorB = 0xCF6FD02Cu;
+// The QTE button templates, by key kind 0..3.
+constexpr uint32_t kGeom_QteTemplates[4] = {0x39D56C70u, 0x39D56C6Cu, 0x39D56C67u, 0x39D56C6Bu};
+constexpr uint32_t kEntity_QteTriggerA = 0xDAA26238u;
+constexpr uint32_t kEntity_QteTriggerB = 0xDAA26237u;
+constexpr uint32_t kEntity_QteEndTrigger = 0x431E9133u;
+constexpr uint32_t kSpawnDefNames[3] = {0x3F039EACu, 0x28CF76CCu, 0xF393A4E2u};
+constexpr uint32_t kHandBones[2] = {0x7BF1ACBBu, 0x7BF1ACC1u};
+constexpr uint32_t kCutsceneLibrary = 0x7719A548u;
+constexpr uint32_t kCutscene_ToBeatdown = 0x141B942Bu;
+constexpr uint32_t kCutscene_ToBeatdownFinal = 0x1F5E180Bu;
+constexpr int kState_Minigame = 0x17;
+constexpr int kState_Beatdown = 0x1A;
+// Trigger entities carry entity type bit 23 (the end trigger bit 24).
+constexpr int kTypeBit_QteTrigger = 23;
+constexpr int kTypeBit_EndTrigger = 24;
+
+// A hidden copy (with its children) of a level geometry instance, kept up
+// to date with the dynamic objects; the original is hidden.
+ape::world::ApeObj* CloneHiddenGeometry(uint32_t nameHash)
+{
+    ape::world::ApeObj* original = ape::world::FindInstance(nameHash, 0);
+    if (!original)
+        return nullptr;
+    original->SetVisible(false, true);
+    ape::world::ApeObj* copy = original->Clone(ape::world::kClone_Children | 0x04u);
+    if (copy)
+        ape::world::AddToDynamicObjects(copy, true);
+    return copy;
+}
+// A level geometry instance, hidden.
+ape::world::ApeObj* FindHiddenGeometry(uint32_t nameHash)
+{
+    ape::world::ApeObj* object = ape::world::FindInstance(nameHash, 0);
+    if (object)
+        object->SetVisible(false, true);
+    return object;
+}
+Entity* FindTypedEntity(uint32_t nameHash, int typeBit)
+{
+    Entity* found = entity::FindEntity(nameHash);
+    return found && found->HasTypeBit(typeBit) ? found : nullptr;
+}
+} // namespace
+
+// @func 0x0003E4D8 BismarqueAI::Attach
+void BismarqueAI::Attach(Entity* attached)
+{
+    AIController::Attach(attached);
+    EntitySetEngaged(entity, true);
+    AnimControllerSetEngaged(entity, true);
+    RegisterListener(entity, kListen_Game, true);
+    RegisterListener(entity, kListen_Bismarque, true);
+
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    body->maxHealth = g_bismarqueHealth;
+    body->health = std::fmax(float(g_bismarqueHealth), 0.0f);
+
+    playfieldCentre = ape::world::FindObject(kPoint_PlayfieldCentre, ape::world::kObjType_PointInstance);
+    CreateNavAgent();
+    hud::SetContext(character, kHudContext_Bismarque);
+
+    // The blizzard blows towards Bismarque; it starts off.
+    WindFieldDesc wind;
+    wind.name = 0;
+    wind.kind = 2;
+    ape::Matrix34FromTranslation(wind.frame, {0.0f, 0.0f, 0.0f, 0.0f});
+    wind.strength = g_bismarqueWindStrength;
+    wind.rampUp = g_bismarqueWindRampUp;
+    wind.rampDown = g_bismarqueWindRampDown;
+    wind.field_5C = 0.0f;
+    wind.airDampeningTime = g_bismarqueWindAirDampeningTime;
+    wind.airDampeningPercent = g_bismarqueWindAirDampeningPercent;
+    wind.field_68 = true;
+    blizzard = new WindSystem(wind);
+    blizzard->SetEnabled(false);
+
+    EntityComponent* patternComponent = character->GetComponent0D();
+    pattern = (patternComponent && patternComponent->type == BismarquePattern::kComponentType)
+                  ? static_cast<const BismarquePattern*>(patternComponent)
+                  : nullptr;
+    fxComponent = character->GetComponent(entity::kComp_17);
+    effectScript = static_cast<ape::ApeAnimScriptInstance*>(character->GetAnimScript());
+    for (int i = 0; i < 3; ++i)
+        spawnDefs[i] = entity::FindEntityDef(kSpawnDefNames[i]);
+    field_230 = NewCollisionSystemGroup();
+
+    if (pattern) {
+        // The spawners the attacks draw from, all free to begin with.
+        for (uint16_t i = 0; i < pattern->spawnerNames.count; ++i) {
+            const uint32_t name = pattern->spawnerNames.items[i];
+            if (!name)
+                continue;
+            void* spawner = FindSpawnerByName(name);
+            freeIds.PushBack(spawners.Count());
+            spawners.PushBack(spawner);
+        }
+        nextTravelSpline = FindLevelSplineInstance(pattern->travelSplineName);
+        for (int i = 0; i < 3; ++i)
+            attackDefs[i] = entity::FindEntityDef(pattern->attackDefNames[i]);
+        TakeNextTravelSpline();
+        for (uint16_t i = 0; i < pattern->retreatPoints.count; ++i) {
+            const BismarquePattern::RetreatPointNames& names = pattern->retreatPoints.items[i];
+            if (!names.point || !names.partner)
+                continue;
+            ape::world::ApeObj* point = ape::world::FindObject(names.point, ape::world::kObjType_PointInstance);
+            ape::world::ApeObj* partner = ape::world::FindObject(names.partner, ape::world::kObjType_PointInstance);
+            if (point && partner)
+                retreatPoints.PushBack({point, partner});
+        }
+    }
+
+    // The QTE game: its HUD element with the two anchors, the ground
+    // markers and the button templates.
+    qteHud = hud::Find(kHud_QteGame);
+    if (qteHud) {
+        markers[0] = CloneHiddenGeometry(kGeom_MarkerA);
+        markers[1] = CloneHiddenGeometry(kGeom_MarkerB);
+        anchors[0] = FindInHierarchy(qteHud->object, kHud_AnchorA);
+        anchors[1] = FindInHierarchy(qteHud->object, kHud_AnchorB);
+        for (int kind = 0; kind < 4; ++kind)
+            qteTemplates[kind] = FindHiddenGeometry(kGeom_QteTemplates[kind]);
+    }
+    qteTriggers[0] = FindTypedEntity(kEntity_QteTriggerA, kTypeBit_QteTrigger);
+    qteTriggers[1] = FindTypedEntity(kEntity_QteTriggerB, kTypeBit_QteTrigger);
+    // NOTE: the console also clears the "players only" flag of both triggers
+    // (TriggerBase word +0x19C bit 30) and bit 28 of their word +0x1B4 (a
+    // trigger subclass field); the port leaves the trigger flags alone.
+    qteEndTrigger = FindTypedEntity(kEntity_QteEndTrigger, kTypeBit_EndTrigger);
+
+    // The strafe camera keeps the player and Bismarque in view.
+    Entity* player = PlayerCharacter();
+    if (!fightCamera) {
+        Entity* subject = (player && player->HasTypeBit(1) && player->HasTypeBit(3)) ? player : nullptr;
+        fightCamera = new camera::StrafeCameraMode(transform.translation.y, g_game->camera, subject, character);
+        g_game->camera->PushMode(-1.0f, fightCamera, false);
+    }
+    if (player && player->HasTypeBit(1)) {
+        if (auto* radar = static_cast<components::RadarComponent*>(entity::EntityTargeting(player)))
+            radar->ignoreEntities = true;
+    }
+
+    StartPhase();
+    if (g_bismarqueDebugToBeatdownFinalState) {
+        g_game->QueueCutscene(kCutscene_ToBeatdownFinal, kCutsceneLibrary, true, nullptr, 0, 0, nullptr, false,
+                              false, false);
+        SetState(kState_Beatdown);
+    } else if (g_bismarqueDebugToBeatdownState) {
+        g_game->QueueCutscene(kCutscene_ToBeatdown, kCutsceneLibrary, true, nullptr, 0, 0, nullptr, false, false,
+                              false);
+        SetState(kState_Beatdown);
+    } else if (g_bismarqueDebugToMinigameState) {
+        SetState(kState_Minigame);
+    } else {
+        stepIndex = 0;
+        EnterStepState();
+    }
+    for (int i = 0; i < 2; ++i) {
+        cullHandles[i].used = 0;
+        bones[i] = character->FindBone(kHandBones[i]);
+    }
 }
 
 } // namespace ai

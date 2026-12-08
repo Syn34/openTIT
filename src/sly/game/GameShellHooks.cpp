@@ -4,6 +4,8 @@
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
+#include "sly/SlySystemPoll.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/goals/JobManager.h"
@@ -34,8 +36,14 @@ void CameraMode1SetTarget(void* mode, entity::Entity* target)
 {
     static_cast<camera::FollowCameraMode*>(mode)->SetTarget(target);
 }
-void CharacterThrowTowards(entity::Entity*, const ape::Vec3&) {}
-void CharacterDropTowards(entity::Entity*, const ape::Vec3&) {}
+void CharacterThrowTowards(entity::Entity* character, const ape::Vec3& target)
+{
+    static_cast<entity::Character*>(character)->ThrowTowards(target);
+}
+void CharacterDropTowards(entity::Entity* character, const ape::Vec3& target)
+{
+    static_cast<entity::Character*>(character)->DropTowards(target);
+}
 void Component24Restart(entity::EntityComponent*, bool) {}
 int VehicleDefCameraKind(const void*) { return 1; }
 float VehicleDefCameraFov(const void*) { return 55.0f; }
@@ -44,9 +52,7 @@ void SetEngineUpdateMasks(uint8_t mask) { ape::world::SetUpdateMasks(mask); }
 void HudFrameEnd(float dt) { hud::EndFrame(dt); }
 void LoadingScreenGuiShow() {}
 void* LoadingScreenGuiResource() { return nullptr; }
-// TODO(0x0045C6AC): SlyMain's PollSystemState is file-local; until it is
-// shared the loading screen does not poll the system while it runs.
-bool AppPollSystemState() { return true; }
+bool AppPollSystemState() { return PollSystemState(); }
 
 namespace {
 void (*g_loadingScreenPump)() = nullptr;   // 0x011DE094 +0x14 (wait callback record)

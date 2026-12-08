@@ -68,6 +68,11 @@ public:
     void SetBodyEnabled(bool enabled);
 
     PhysicsMovementMode MovementMode() const { return PhysicsMovementMode((flags >> 28) & 7u); }
+    // Switches the movement mode: crawling and playing dead swap in bodies
+    // of their own, returning to the ground or the air brings the standing
+    // body back; mode 0 takes the body out of the world, any other puts it
+    // in. Resets the vertical speed and the mode's transient flags.
+    void SetMovementMode(uint32_t mode);
 
     // Size and offset of the collision capsule for the current movement
     // mode.

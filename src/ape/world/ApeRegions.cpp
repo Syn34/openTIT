@@ -1,5 +1,6 @@
 // openTIT - Visibility regions and portal quads of a level.
 #include "ape/world/ApeRegions.h"
+#include "ape/world/ApeVisibility.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/memory/ApeMem.h"
@@ -19,6 +20,19 @@ namespace ape::world {
 
 ApeRegionSet* g_regionSet = nullptr;
 ApeQuadList g_quads;
+
+// @func 0x00579BCC ClearQuadList
+void ClearQuadList()
+{
+    if (g_quads.quads) {
+        MemFree(g_quads.quads);
+        g_quads.quads = nullptr;
+    }
+    g_quads.count = 0;
+    GetOccluderVolumes().clear();
+    g_worldCounter44B0 = 0;
+    g_worldCounter3000 = 0;
+}
 uint16_t g_worldCounter44B0 = 0;
 uint16_t g_worldCounter3000 = 0;
 

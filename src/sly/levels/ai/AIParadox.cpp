@@ -8,6 +8,10 @@
 #include "sly/game/SlyGame.h"
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/levels/ai/AITuning.h"
@@ -20,6 +24,7 @@
 #include "sly/anim/AnimController.h"
 #include "sly/anim/AnimLayer.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/game/AppRuntime.h"
 
 #include <cmath>
@@ -152,12 +157,12 @@ void ParadoxAI::Attach(Entity* attached)
     hud::SetContext(character, 0xFB7FA14Du);
     RegisterListener(entity, 0xF11D508Eu, true);
     pendingCommand = 0;
-    field_1D0 = 0;
+    playerHoldTime = 0.0f;
     field_1DC = 0;
     traversalStep = 0;
     phaseObjectCount = 0;
-    field_13C = 0;
-    field_1C0 = 0;
+    splineParam = 0.0f;
+    tellTime = 0.0f;
     strafeMode = nullptr;
     cameraMode = nullptr;
     field_1E0 = -1;
@@ -247,6 +252,186 @@ uint32_t PhaseSequence(int phase)
     return phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
 }
 } // namespace
+
+// NOTE: phase 3 keeps spline instances in the phase object list.
+ape::world::ApeSplineInstance* ParadoxAI::PhaseSpline(int index) const
+{
+    return reinterpret_cast<ape::world::ApeSplineInstance*>(phaseObjects[index]);
+}
+
+namespace {
+constexpr float kSplineStandParam = 0.25f;
+constexpr uint32_t kClip_GrindJumpDown = 0x1F78BD35u;
+constexpr uint32_t kClip_GrindJumpUp = 0xCFF54A8Eu;
+
+// Frame facing along `tangent`, upright: x is the horizontal side.
+ape::Matrix34 FrameAlong(const ape::Vec3& tangent, const ape::Vec3& position)
+{
+    ape::Vec3 side = {tangent.z, 0.0f, -tangent.x, 0.0f};
+    const float inverse = 1.0f / std::sqrt(side.x * side.x + side.z * side.z);
+    side = {side.x * inverse, 0.0f, side.z * inverse, 0.0f};
+    ape::Matrix34 frame;
+    frame.xAxis = side;
+    frame.yAxis = {tangent.y * side.z - tangent.z * side.y, tangent.z * side.x - tangent.x * side.z,
+                   tangent.x * side.y - tangent.y * side.x, 0.0f};
+    frame.zAxis = {tangent.x, tangent.y, tangent.z, 0.0f};
+    frame.translation = {position.x, position.y, position.z, 0.0f};
+    return frame;
+}
+
+void SetFrameKeepPads(ape::Matrix34& out, const ape::Matrix34& in)
+{
+    out.xAxis = {in.xAxis.x, in.xAxis.y, in.xAxis.z, out.xAxis.pad};
+    out.yAxis = {in.yAxis.x, in.yAxis.y, in.yAxis.z, out.yAxis.pad};
+    out.zAxis = {in.zAxis.x, in.zAxis.y, in.zAxis.z, out.zAxis.pad};
+    out.translation = {in.translation.x, in.translation.y, in.translation.z, out.translation.pad};
+}
+} // namespace
+
+// @func 0x0005CA28 ParadoxAI::UpdateSplineMove
+void ParadoxAI::UpdateSplineMove(float dt)
+{
+    Entity* player = PlayerCharacter();
+    if (phaseObjectCount <= 0)
+        return;
+    ape::Vec3 position{}, tangent{};
+    PhaseSpline(traversalStep)->Evaluate(kSplineStandParam, position, tangent, false);
+
+    switch (state) {
+    case 0:
+    case 12:
+        SetFrameKeepPads(transform, FrameAlong(tangent, position));
+        return;
+    case 1: {
+        // Jumping over from the previous spline: an arc at least two metres
+        // high, timed by the jump clip.
+        ape::Vec3 from{};
+        PhaseSpline(traversalStep - 1)->EvaluatePosition(kSplineStandParam, from, false);
+        const ape::Vec3 delta = {position.x - from.x, position.y - from.y, position.z - from.z, 0.0f};
+        const float duration = static_cast<components::AnimComponent*>(characterComp)->LayerDuration(0);
+        const float height = delta.y >= 2.0f ? delta.y : 2.0f;
+        float s = (stateTime - 0.32f) / (duration - 0.72f);
+        s = std::fmax(0.0f, std::fmin(1.0f, s));
+        transform.translation.x = from.x + delta.x * s;
+        transform.translation.y = from.y + delta.y * s + ape::FastSin(s * 3.1415927f) * height;
+        transform.translation.z = from.z + delta.z * s;
+        SetFacing(s < 1.0f ? delta : tangent);
+        return;
+    }
+    case 2:
+    case 3: {
+        // Grinding along the spline.
+        auto* def = static_cast<ape::world::ApeSplineDef*>(PhaseSpline(traversalStep)->GetDef());
+        splineParam += g_paradoxGrindSpeed / def->m_spline.GetLength() * dt;
+        if (splineParam > g_paradoxGrindJumpLead && state == 2 && traversalStep + 1 < phaseObjectCount) {
+            // Over to the next spline: the jump goes down or up.
+            ++traversalStep;
+            ape::world::ApeSplineInstance* next = PhaseSpline(traversalStep);
+            splineParam = next->FindClosestParam(transform.translation, nullptr, nullptr);
+            ape::Vec3 landing{};
+            next->EvaluatePosition(splineParam, landing, false);
+            grindJumpFrom = transform.translation;
+            SetState(3);
+            const uint32_t clip = landing.z < grindJumpFrom.z ? kClip_GrindJumpDown : kClip_GrindJumpUp;
+            if (static_cast<components::AnimComponent*>(characterComp)->PlayAnim(1.0f, kSplineStandParam, 0.0f, 0.0f,
+                                                                                   clip, 0, false, -1))
+                currentClip = clip;
+        }
+        splineParam = std::fmin(splineParam, 1.0f);
+        PhaseSpline(traversalStep)->Evaluate(splineParam, position, tangent, false);
+        if (state == 3) {
+            // The jump blends height and depth over from where it started.
+            float s = (static_cast<components::AnimComponent*>(characterComp)->Progress(0) - 0.27f) / 0.46f;
+            s = std::fmax(0.0f, std::fmin(1.0f, s));
+            position.z = (position.z - grindJumpFrom.z) * s + grindJumpFrom.z;
+            position.y = (position.y - grindJumpFrom.y) * s + grindJumpFrom.y;
+        }
+        // On his side: a quarter turn about the vertical.
+        ape::Matrix34 frame = FrameAlong(tangent, position);
+        ape::Matrix34 turn;
+        ape::MatrixAxisAngle(-1.5707964f, turn, {0.0f, 1.0f, 0.0f, 0.0f});
+        turn.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PreMultiply(frame, turn);
+        SetFrameKeepPads(transform, frame);
+        return;
+    }
+    default: {
+        // Standing on the spline, the player four metres ahead facing him.
+        const ape::Matrix34 frame = FrameAlong(tangent, position);
+        SetFrameKeepPads(transform, frame);
+        ape::Matrix34 facingBack;
+        facingBack.xAxis = {-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f};
+        facingBack.yAxis = frame.yAxis;
+        facingBack.zAxis = {-tangent.x, -tangent.y, -tangent.z, 0.0f};
+        facingBack.translation = {position.x + tangent.x * 4.0f, position.y + tangent.y * 4.0f,
+                                  position.z + tangent.z * 4.0f, 0.0f};
+        if (player)
+            player->SetTransform(facingBack);
+        return;
+    }
+    }
+}
+
+// @func 0x0005D728 ParadoxAI::Update
+void ParadoxAI::Update(float dt)
+{
+    AIController::Update(dt);
+    Entity* player = PlayerCharacter();
+    if (!player || !g_game || !g_game->camera)
+        return;
+    fightCamera = g_game->camera;
+    if (pendingCommand) {
+        // Commands run one think after they came in.
+        if (!hasPendingCommand) {
+            RunCommand(pendingCommand, pendingValue);
+            pendingCommand = 0;
+        } else {
+            hasPendingCommand = false;
+        }
+    }
+    UpdateSplineMove(dt);
+    UpdateStrafeCamera();
+    if (field_1FD && stateTime > field_1D8 + 1.0f) {
+        settled = 1;
+        field_1FD = false;
+    }
+
+    // The attack tell slows everything down.
+    float speed = 1.0f;
+    if (tellTime > 0.0f) {
+        tellTime -= dt;
+        speed = g_paradoxAttackTellTimeScale >= 0.01f ? float(g_paradoxAttackTellTimeScale) : 0.01f;
+    }
+    static_cast<components::AnimComponent*>(character->GetCharacterComponent())->SetLayerSpeed(speed, 0);
+    static_cast<components::AnimComponent*>(player->GetCharacterComponent())->SetLayerSpeed(speed, 0);
+    if (auto* controller = static_cast<anim::AnimController*>(fightCamera->animController)) {
+        if (anim::AnimLayer* layer = controller->FindLayer(0))
+            layer->SetPlaybackSpeed(speed);
+    }
+
+    if (field_1FF) {
+        field_1C4 += dt;
+        if (field_1C4 > field_1C8) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+            if (state == 7) {
+                field_1E8 = 0xB3AA2A42u;
+                SetState(8);
+            } else if (state == 10) {
+                EntitySetScriptState(player, 0x24099D19u);
+                const uint32_t sequence = PhaseSequence(phase);
+                gameplay::StopSequenceByName(sequence);
+                g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+                SetState(6);
+            }
+        }
+    }
+    if (playerHoldTime > 0.0f) {
+        playerHoldTime -= dt;
+        static_cast<components::PhysicsComponent*>(player->GetComponent00())->StopMotion();
+    }
+    HandleQteInput();
+}
 
 // @func 0x0005FAF8 ParadoxAI::ChooseState
 void ParadoxAI::ChooseState()
@@ -397,13 +582,13 @@ void ParadoxAI::HandleQteInput()
         return;
     if (button != field_1E0) {
         if (g_paradoxPunishIncorrectInput)
-            field_1C0 = 0;
+            tellTime = 0.0f;
         return;
     }
     StartOneShotScript(0x3DD810B9u);
     bars[field_1E0]->Show(true, true, false);
     field_1E0 = -1;
-    field_1C0 = 0;
+    tellTime = 0.0f;
     if (!g_paradoxCameraUseRandom)
         return;
     const anim::AnimController* controller = static_cast<const anim::AnimController*>(fightCamera->animController);
@@ -687,7 +872,7 @@ void ParadoxAI::ExitState()
         gameplay::StopSequenceByName(PhaseSequence(phase));
         break;
     case 6:
-        field_1C0 = 0;
+        tellTime = 0.0f;
         break;
     default:
         break;

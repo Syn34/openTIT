@@ -282,6 +282,40 @@ ape::Aabb Phantom::WorldBounds() const
     return m_kind == PhantomKind::Aabb ? m_box : m_shape.WorldBounds(m_transform);
 }
 
+// @func 0x0044DD50 Phantom::GrowSphere
+float Phantom::GrowSphere(float extra)
+{
+    if (!m_world || m_kind != PhantomKind::Shape || m_shape.kind != ShapeKind::Sphere)
+        return 0.0f;
+    const float oldRadius = m_shape.radius;
+    if (std::fabs(extra) < 1e-5f)
+        return oldRadius;
+    m_shape = Shape::MakeSphere(oldRadius + extra);
+    return oldRadius;
+}
+
+// @func 0x0044DED8 Phantom::GrowBox
+bool Phantom::GrowBox(const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ape::Vec3& oldMin, ape::Vec3& oldMax)
+{
+    if (!m_world || m_kind != PhantomKind::Shape || m_shape.kind != ShapeKind::Box)
+        return false;
+    const ape::Vec3 half = m_shape.halfExtents;
+    oldMax = {half.x, half.y, half.z, 0.0f};
+    oldMin = {-half.x, -half.y, -half.z, 0.0f};
+    auto nearlyZero = [](const ape::Vec3& v) {
+        return std::fabs(v.x) < 1e-5f && std::fabs(v.y) < 1e-5f && std::fabs(v.z) < 1e-5f;
+    };
+    if (nearlyZero(minOffset) && nearlyZero(maxOffset))
+        return true;
+    const ape::Vec3 lo = VAdd(oldMin, minOffset);
+    const ape::Vec3 hi = VAdd(oldMax, maxOffset);
+    // NOTE: the console's new box keeps a convex radius of 0.05.
+    m_shape = Shape::MakeBox(Scale(VSub(hi, lo), 0.5f));
+    const ape::Vec3 centre = Scale(VAdd(hi, lo), 0.5f);
+    m_transform.translation = TransformPoint(m_transform, centre);
+    return true;
+}
+
 int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out)
 {
     out.clear();

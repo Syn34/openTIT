@@ -121,7 +121,36 @@ void HudQueueObjectDraw(ape::world::ApeObj* object, bool recurse)
 
 namespace sly {
 namespace hud {
-// TODO(0x004A6DF0 world draw call buffer)
-void HudQueueObjectDraw2(ape::world::ApeObj* object, bool recurse) { (void)object; (void)recurse; }
+// Geometry with a non-zero alpha (+0xA8) is queued as a draw request at
+// that alpha in its own bucket; emitter instances as emitter draws.
+// @func 0x004A6DF0 HudQueueObjectDraw2
+void HudQueueObjectDraw2(ape::world::ApeObj* object, bool recurse)
+{
+    if (!object)
+        return;
+    ape::ApeCallBuffer* calls = (g_game && g_game->openPassBuffers) ? g_game->openPassBuffers->current : nullptr;
+    const uint32_t type = object->GetType();
+    if (calls && type == ape::world::kObjType_GeomInstance && int8_t(object->m_byteA8) > 0) {
+        auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
+        ape::world::ApeDrawRequest request;
+        request.obj = renderObj;
+        request.bucket = renderObj->m_lodField;
+        request.materials = nullptr;
+        request.flags = 0xFFFFFFFFu;
+        request.lod = 0;
+        request.alpha = object->m_byteA8;
+        request.materialMode = ape::world::kDrawMaterials_Own;
+        request.extraSize = 0;
+        calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
+    } else if (calls && type == ape::world::kObjType_EmitterInstance) {
+        calls->Push([](void* obj) {
+            ape::world::DrawEmitterCallback(static_cast<ape::world::ApeEmitterInstance*>(obj));
+        }, object);
+    }
+    if (!recurse)
+        return;
+    for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling())
+        HudQueueObjectDraw2(child, recurse);
+}
 } // namespace hud
 } // namespace sly

@@ -2039,8 +2039,8 @@ public:
 };
 
 class SlyCharacterFurTechnique : public AglTechnique {
-    // TODO(0x005BFD20 SlyCharacterFurTechnique::Draw)
 public:
+    void Draw(AglRenderItem* item) override;
     void BeginMaterial(AglMaterial* material) override;
     void End(AglMaterial* material) override;
     // @func 0x007ABD2C SlyCharacterFurTechnique::~SlyCharacterFurTechnique
@@ -3229,6 +3229,112 @@ uint16_t GetFurShellCount(const AglRenderItem* item, float* alpha)
         *alpha = t * 0.5f + 0.5f;
     }
     return uint16_t(int64_t(count));
+}
+
+// @func 0x005BFD20 SlyCharacterFurTechnique::Draw
+// Fur: the surface with the class's base programs, then the shells with the
+// shell programs (techniques 10 on), each shell a copy of the mesh pushed
+// out along its normals and blended over it with depth writes off.
+// Material constants:
+//   0..2, 9   vertex constant 4: shell direction and the fur length (the
+//             length times the shell alpha times the shell's place, 0..1)
+//   7, 8      vertex constant 5;  13, 14 vertex constant 8
+//   10..12    fragment constant 0 = (place, (10 + (1 - 10) * place) * 12, 12, 11)
+//   15..18    lit: fragment constant 1 = (colour 16 * 17, 15); colour 18
+//             tints the ambient cube (vertex constants 0x25..0x2A)
+// Vertex constants 6 and 7 hold the sun's colour and its direction in the
+// item's space; lit items also get the light block (0x10), the eye in the
+// item's space (9) and the world matrix (0x21..0x24). The program variant
+// is the skinned flag plus, for lit items, 2 + twice the light count.
+void SlyCharacterFurTechnique::Draw(AglRenderItem* item)
+{
+    UploadWorldViewProj(item, 0);
+    ApplyItemFogCached(item, 0x20);
+
+    const AglMaterial* material = item->material;
+    auto constant = [material](int index) { return MaterialConstant(material, index); };
+    gpu::CommandList& cmd = Cmd();
+    const float params5[4] = { constant(7), constant(8), 0.0f, 0.0f };
+    cmd.SetVertexProgramConstants(5, 4, params5);
+    const float params8[4] = { constant(13), constant(14), 0.0f, 0.0f };
+    cmd.SetVertexProgramConstants(8, 4, params8);
+
+    // NOTE: the console reads the sun from the render hook without checking
+    // that one is installed.
+    static const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (const AglRenderHook* sun = GetRenderHook()) {
+        ape::Vec3 direction;
+        ape::Matrix34InvRotateVector(direction, sun->sunDirection, ItemMatrix(item));
+        cmd.SetVertexProgramConstants(6, 4, sun->sunColor);
+        const float localDirection[4] = { direction.x, direction.y, direction.z, 1.0f };
+        cmd.SetVertexProgramConstants(7, 4, localDirection);
+    } else {
+        cmd.SetVertexProgramConstants(6, 4, kZero);
+        cmd.SetVertexProgramConstants(7, 4, kZero);
+    }
+
+    uint32_t variant = IsCharacterSkinned(item) ? 1u : 0u;
+    if (item->lightMask & kItemLight_Lit) {
+        variant = ((uint32_t(item->lights->variant) << 1) | variant) + 2;
+        UploadLightBlock(item, false, 0);
+        ape::Vec3 eye;
+        ape::Matrix34InvTransformPoint(eye, GetViewConstants().viewRotationT.translation, ItemMatrix(item));
+        const float localEye[4] = { eye.x, eye.y, eye.z, 1.0f };
+        cmd.SetVertexProgramConstants(9, 4, localEye);
+        UploadWorldMatrixTransposed(item, 0x21);
+
+        float tint[4];
+        UnpackMaterialColor(material, 18, tint);
+        const AglViewConstants& view = GetViewConstants();
+        for (uint32_t i = 0; i < 6; ++i) {
+            const ape::Vec4& a = view.ambient[i];
+            const float value[4] = { a.x * tint[0], a.y * tint[1], a.z * tint[2], a.w * tint[3] };
+            cmd.SetVertexProgramConstants(0x25 + i, 4, value);
+        }
+        const uint32_t packed = MaterialConstantBits(material, 16);
+        const float scale = constant(17) * (1.0f / 255.0f);
+        const float sheen[4] = { float((packed >> 16) & 0xFF) * scale, float((packed >> 8) & 0xFF) * scale,
+                                 float(packed & 0xFF) * scale, constant(15) };
+        SetShaderConstant(1, sheen);
+    }
+
+    // The surface.
+    AglShaderClass* shaderClass = material->shaderClass;
+    BindTechniquePrograms(shaderClass->GetTechnique(variant));
+    ApplyItemStencilRef(item);
+    item->geometry->Draw(item);
+
+    // The shells.
+    BindTechniquePrograms(shaderClass->GetTechnique(variant + 10));
+    cmd.SetDepthTestEnable(GetRenderState().depthEnabled);
+    cmd.SetDepthMask(false);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    cmd.SetCullFaceEnable(true);
+    cmd.SetFrontFace(gpu::FrontFace::CCW);
+
+    float shellAlpha = 0.0f;
+    const uint16_t shells = GetFurShellCount(item, &shellAlpha);
+    if (shells > 0) {
+        const float length = constant(9) * shellAlpha;
+        const float baseFade = constant(10);
+        ApplyItemFogCached(item, 0x20);
+        for (uint16_t i = 0; i < shells; ++i) {
+            // NOTE: the console works the place out again as offset / length,
+            // which is not a number for fur of zero length.
+            const float place = float(i) / float(shells);
+            const float offset[4] = { constant(0), constant(1), constant(2), length * place };
+            cmd.SetVertexProgramConstants(4, 4, offset);
+            const float shell[4] = { place, (baseFade + (1.0f - baseFade) * place) * constant(12), constant(12),
+                                     constant(11) };
+            SetShaderConstant(0, shell);
+            item->geometry->Draw(item);
+        }
+    }
+    InvalidateMaterialStateCache();
+    EndBucketDraw();
 }
 
 // @func 0x005BFB08 SlyCharacterFurTechnique::BeginMaterial

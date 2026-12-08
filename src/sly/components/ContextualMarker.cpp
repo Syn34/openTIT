@@ -4,6 +4,13 @@
 
 #include "ape/world/ApeObj.h"
 #include "sly/components/ComponentHooks.h"
+#include <cmath>
+#include <algorithm>
+#include "sly/components/ComponentTuning.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "agl/AglRenderTarget.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/EntityPartFrame.h"
 
 namespace sly {
 namespace components {
@@ -60,9 +67,56 @@ void ContextualMarkerComponent::Update(float dt)
         entity::AddToInstanceRenderList(this);
 }
 
-// TODO(0x0027BE38 ContextualMarkerComponent::RenderInstance): needs the
-// attach transform (0x0049FFE0) and the camera of the game world.
-void ContextualMarkerComponent::RenderInstance() {}
+// @func 0x0027BE38 ContextualMarkerComponent::RenderInstance
+// The scale runs from ScaleMin at ScaleDistMin to ScaleMax at ScaleDistMax
+// from the main camera (negative values take the
+// EntityComp.ContextualMarker.* tuning), widened by the camera's field of
+// view through ScaleFactorFOV.
+void ContextualMarkerComponent::RenderInstance()
+{
+    ape::Matrix34 frame = EntityAttachFrame(owner, static_cast<const ape::world::ApeLocator*>(locator), bone,
+                                            attachObject, attachOffset, attachCameraOffset, attachRot);
+    ape::Matrix34 animation;
+    animation.xAxis = {1.0f, 0.0f, 0.0f, 0.0f};
+    animation.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};
+    animation.zAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+    animation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (void* node = geometry->GetRenderNode())
+        RenderNodeAnimate(g_game ? g_game->FrameTime() : 0.0f, node, animation);
+    ape::Matrix34PreMultiply(frame, animation);
+    if (applyRotation) {
+        geometry->SetLocalTransform(frame);
+    } else {
+        geometry->SetPosition(frame.translation);
+    }
+
+    agl::AglRenderTarget* view = g_game ? g_game->mainView : nullptr;
+    const ape::Vec3 eye = view ? view->camera.translation : ape::Vec3{};
+    const float dx = frame.translation.x - eye.x;
+    const float dy = frame.translation.y - eye.y;
+    const float dz = frame.translation.z - eye.z;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const float minScale = scaleMin >= 0.0f ? scaleMin : g_contextualMarkerScaleMin.Get();
+    const float maxScale = scaleMax >= 0.0f ? scaleMax : g_contextualMarkerScaleMax.Get();
+    const float minDistance = scaleDistMin >= 0.0f ? scaleDistMin : g_contextualMarkerScaleDistMin.Get();
+    const float maxDistance = scaleDistMax >= 0.0f ? scaleDistMax : g_contextualMarkerScaleDistMax.Get();
+    float scale = minScale;
+    if (distance > minDistance)
+        scale = minScale + (maxScale - minScale) * (distance - minDistance) / (maxDistance - minDistance);
+    scale = std::min(scale, maxScale);
+    const float fovFactor = hasScaleFactorFOV ? scaleFactorFOV : g_contextualMarkerScaleFactorFOV.Get();
+    if (std::fabs(fovFactor) > 0.01f && view) {
+        // NOTE: the console turns the field of view to degrees and back.
+        const float wide = std::tan(view->fov * 57.2958f * 0.5f * 0.0174533f) * 2.0f - 1.0f;
+        scale = std::max(scale * (wide * fovFactor + 1.0f), 0.01f);
+    }
+    const ape::Vec3& current = geometry->GetScale();
+    if (!(std::fabs(current.x - scale) < 1e-05f) || !(std::fabs(current.y - scale) < 1e-05f) ||
+        !(std::fabs(current.z - scale) < 1e-05f)) {
+        geometry->SetScale({scale, scale, scale, 0.0f}, false);
+    }
+    geometry->UpdateWorld(false, false);
+}
 
 // @func 0x0025FA1C ContextualMarkerComponent::SetOption
 void ContextualMarkerComponent::SetOption(bool on)

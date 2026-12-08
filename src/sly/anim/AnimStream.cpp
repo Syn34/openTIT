@@ -395,6 +395,59 @@ bool RegisterAnimAnimations(const char*, uint32_t, void*, uint32_t, bool) { retu
 // bone name fix-up (vector code).
 bool RegisterAnimSkeletonMaps(const char*, uint32_t, void*, uint32_t) { return false; }
 
+namespace {
+
+// Name of the physics resource being read ('HVKH'; the console keeps it in
+// a lazily cleared 0x41-byte buffer, the name from its second byte) and the
+// two places that point at it (0x00F64CA4 / 0x00F64CA8).
+char g_physicsResourceName[0x41];
+const char* g_pendingPhysicsName = nullptr;
+const char* g_pendingPhysicsName2 = nullptr;
+
+// TODO(0x00346C68 PhysicsGroupChunk): parses the group and builds the
+// physics resource of the pending name in the physics world manager.
+int PhysicsGroupChunk(ape::iff::IffReader* reader, void*)
+{
+    g_pendingPhysicsName = nullptr;
+    g_pendingPhysicsName2 = nullptr;
+    reader->ParseChunks(nullptr);
+    g_pendingPhysicsName = nullptr;
+    return 1;
+}
+// TODO(0x00346F84 PhysicsDataChunk): loads the Havok packfile into the
+// physics world manager.
+int PhysicsDataChunk(ape::iff::IffReader*, void*)
+{
+    g_pendingPhysicsName = nullptr;
+    return 1;
+}
+// TODO(0x0034714C PhysicsDebugChunk)
+int PhysicsDebugChunk(ape::iff::IffReader*, void*) { return 1; }
+
+} // namespace
+
+// @func 0x00346EA8 PhysicsNameChunk
+int PhysicsNameChunk(ape::iff::IffReader* reader, void*)
+{
+    uint8_t version = 0;   // NOTE: read and ignored
+    reader->ReadU8(&version);
+    for (int i = 0; i < 0x40; ++i)
+        reader->ReadU8(reinterpret_cast<uint8_t*>(&g_physicsResourceName[1 + i]));
+    g_pendingPhysicsName = &g_physicsResourceName[1];
+    g_pendingPhysicsName2 = &g_physicsResourceName[1];
+    return 1;
+}
+
+// @func 0x00346BB0 RegisterPhysicsChunkHandlers
+void RegisterPhysicsChunkHandlers()
+{
+    using ape::iff::MakeId;
+    ape::iff::RegisterChunkHandler(MakeId('H', 'V', 'K', 'F'), PhysicsGroupChunk, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'V', 'K', 'H'), PhysicsNameChunk, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('H', 'V', 'K', 'D'), PhysicsDataChunk, 0, nullptr, 0);
+    ape::iff::RegisterChunkHandler(MakeId('G', 'B', 'E', 'D'), PhysicsDebugChunk, 0, nullptr, 0);
+}
+
 // @func 0x003489F4 RegisterAnimChunkHandlers
 void RegisterAnimChunkHandlers()
 {

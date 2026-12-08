@@ -139,6 +139,10 @@ bool AnimSkeletonMapDataChunk(ape::iff::IffReader* reader);
 // (skeleton maps) and "HKA?" (animations) chunks, F/H/D = group, name,
 // data (0x003489F4, part of the game's construction).
 void RegisterAnimChunkHandlers();
+// The chunk handlers of the 'HVK*' physics resources (group 'HVKF', name
+// 'HVKH', data 'HVKD', and 'GBED') (0x00346BB0). NOTE: the data goes to the
+// physics world manager (0x00F64C98); only the name chunk is ported.
+void RegisterPhysicsChunkHandlers();
 
 // 0x0034A5E4: keeps the resource and registers its first skeleton under
 // `nameHash`. False when the resource holds no animation container.

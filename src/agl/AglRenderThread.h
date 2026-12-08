@@ -35,6 +35,11 @@ void EndRenderFrame();
 // Main thread end of an overlapped frame: frame pacing and the measured
 // frame time.
 void FinishDisplayFrame();
+// Stereo frames: after the left eye, resolves a multisampled back buffer
+// that still needs it, switches the projection to the right eye, binds the
+// back buffer (now the right eye's surfaces) and forgets the cached render
+// state.
+void BeginSecondEye();
 // GPU side of the frame start: gamma, render state reset, stereo eye and
 // (with 'clearBackBuffer') a full clear of the back buffer.
 void BeginGpuFrame(bool clearBackBuffer);

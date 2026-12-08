@@ -6,6 +6,7 @@
 #include "agl/AglOutline.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
+#include "ape/core/ApeString.h"
 
 #include "crt/libc/Libc.h"
 
@@ -399,6 +400,18 @@ AglDrawBucket* GetSceneBucket(int index)
 int GetSceneBucketCount()
 {
     return g_sceneBucketCount;
+}
+
+// @func 0x0051A79C AddSceneBucketCallback
+void AddSceneBucketCallback(const char* name, void (*fn)(void*), void* arg, uint32_t pass, int8_t priority)
+{
+    for (int i = 0; i < GetSceneBucketCount(); ++i) {
+        AglDrawBucket* bucket = GetSceneBucket(i);
+        if (bucket && bucket->Name() && ape::StrCaseCompare(bucket->Name(), name) == 0) {
+            bucket->m_before.Insert(fn, arg, pass, priority);
+            return;
+        }
+    }
 }
 
 } // namespace agl

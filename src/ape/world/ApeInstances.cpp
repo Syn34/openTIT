@@ -1,5 +1,6 @@
 // openTIT - Placed world objects: render object base and instance types.
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeRenderNode.h"
 
 #include "agl/AglParticleEmitter.h"
 
@@ -754,6 +755,19 @@ void ApeLightInstance::VirtualSlot15(int count, int arg)
         DumpSkeleton(GetSkeleton(), count - 2);
 }
 
+// @func 0x005A458C ApeEmitterInstance::VirtualSlot15
+void ApeEmitterInstance::VirtualSlot15(int count, int arg)
+{
+    // NOTE: at depth 0 (and at -1 for an emitter drawn this frame) the
+    // console only fetches the names of the emitter, the instance and the
+    // definition (stripped debug output).
+    if (count < 1)
+        return;
+    ApeObj::VirtualSlot15(count - 1, arg | 1);
+    if (count - 1 > 0 && GetSkeleton())
+        DumpSkeleton(GetSkeleton(), count - 2);
+}
+
 // @func 0x005A5C28 ApeCameraInstance::SetDef
 void ApeCameraInstance::SetDef(ApeDef* def)
 {
@@ -939,6 +953,33 @@ ApeSplineInstance::~ApeSplineInstance()
             moved->m_propertyIndex = m_propertyIndex;
     }
     m_propertyIndex = -1;
+}
+
+namespace {
+// The procedural animation block of a render node (ApeRenderNode::field_88,
+// 0x70 bytes). NOTE: only the two spline property references are known.
+struct ProcAnimNodeBlock {
+    uint8_t field_00[0x64];
+    const ApeSplineProperty* splines[2];   // +0x64 / +0x68 records the animation follows
+};
+} // namespace
+
+// @func 0x005A8C30 ApeSplineInstance::SetPropertyIndex
+void ApeSplineInstance::SetPropertyIndex(int32_t index)
+{
+    ApeTArray<ApeSplineProperty>& table = GetSplinePropertyTable();
+    const ApeSplineProperty* previous =
+        m_propertyIndex >= 0 && size_t(m_propertyIndex) < table.Count() ? &table[size_t(m_propertyIndex)] : nullptr;
+    const ApeSplineProperty* next = index >= 0 && size_t(index) < table.Count() ? &table[size_t(index)] : nullptr;
+    m_propertyIndex = index;
+    const ApeRenderNode* node = GetRenderNodeOf(*this);
+    if (!node || !node->field_88 || !previous)
+        return;
+    auto* block = static_cast<ProcAnimNodeBlock*>(node->field_88);
+    for (const ApeSplineProperty*& spline : block->splines) {
+        if (spline == previous)
+            spline = next;
+    }
 }
 
 // @func 0x005A8BA8 ApeSplineInstance::GetKind

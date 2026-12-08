@@ -1,16 +1,20 @@
 // openTIT - Agl shadow maps: cascade settings and the shadow map object.
 #include "agl/AglShadowMap.h"
 
+#include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
 #include "agl/AglPostProcShaders.h"
 #include "agl/AglResources.h"
+#include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
 #include "agl/AglVideo.h"
 #include "ape/math/ApeBounds.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 namespace agl {
@@ -104,8 +108,8 @@ void AglShadowCaster::Slot4()
 {
 }
 
-// @func 0x007A22D0 AglShadowCaster::Slot7
-void AglShadowCaster::Slot7()
+// @func 0x007A22D0 AglShadowCaster::RefineLightFrustum
+void AglShadowCaster::RefineLightFrustum(const ape::Vec4* /*corners*/, const ape::Matrix34& /*camera*/)
 {
 }
 
@@ -464,12 +468,136 @@ void AglShadowSettings::ComposeShadows()
     InvalidateRenderState();
 }
 
-// TODO(0x0052C6B8 AglShadowSettings::DrawDebugView) draws, for every
-// cascade, the boxes of the casters of its bound list (0x1A0..0x200) as
-// seen from the light (look-at along the sun direction), through the debug
-// box drawer 0x0052BC9C.
+// @func 0x0052BC9C AglShadowSettings::DrawCasterBox
+// The box is drawn as one triangle strip with the first technique of
+// built-in material 2, colour writes off and depth tested (less, no
+// writes): front faces failing the depth test wrap the stencil up, back
+// faces down, so the pixels inside the box keep a non-zero count.
+// NOTE: the console draws both sides in one pass with two-sided stencil;
+// the port's command list has one stencil state, so it draws the front and
+// the back faces in two culled passes. The state left behind is the
+// console's (depth test equal with writes, blending on, front face CW).
+void AglShadowSettings::DrawCasterBox(const ape::Aabb& box, const ape::Matrix34& transform) const
+{
+    const ape::Vec3& a = box.min;
+    const ape::Vec3& b = box.max;
+    // Fourteen corners covering the six faces as a strip.
+    const float strip[14][3] = {
+        { b.x, b.y, a.z }, { a.x, b.y, a.z }, { b.x, b.y, b.z }, { a.x, b.y, b.z },
+        { a.x, a.y, b.z }, { a.x, b.y, a.z }, { a.x, a.y, a.z }, { b.x, b.y, a.z },
+        { b.x, a.y, a.z }, { b.x, b.y, b.z }, { b.x, a.y, b.z }, { a.x, a.y, b.z },
+        { b.x, a.y, a.z }, { a.x, a.y, a.z },
+    };
+
+    const AglRenderTarget* view = GetRenderingView();
+    if (!view)
+        return;
+    const ape::Matrix44 clip = Transposed(AffineTimes(transform, view->viewProj));
+
+    gpu::CommandList& cmd = Cmd();
+    AglRenderState& state = GetRenderState();
+    AglStencilState& front = state.stencilFront;
+    auto setStencil = [&](gpu::StencilOp depthFail, uint32_t writeMask) {
+        front.fail = gpu::StencilOp::Keep;
+        front.depthFail = depthFail;
+        front.depthPass = gpu::StencilOp::Keep;
+        front.func = gpu::CompareFunc::Always;
+        front.ref = 0;
+        front.mask = 0;
+        front.writeMask = writeMask;
+        cmd.SetStencilOp(front.fail, front.depthFail, front.depthPass);
+        cmd.SetStencilFunc(front.func, front.ref, front.mask);
+        cmd.SetStencilMask(front.writeMask);
+        state.stencilBack = front;
+    };
+
+    cmd.SetStencilTestEnable(true);
+    cmd.SetDepthTestEnable(state.depthEnabled);
+    cmd.SetDepthFunc(gpu::CompareFunc::Less);
+    cmd.SetDepthMask(false);
+    cmd.SetBlendEnable(false);
+    cmd.SetColorMask(0);
+
+    const AglMaterial* material = GetBuiltinMaterial(2);
+    if (material && material->shaderClass)
+        BindTechniquePrograms(material->shaderClass->GetTechnique(0));
+    cmd.SetVertexProgramConstants(0, 16, &clip.rows[0].x);
+
+    cmd.SetCullFaceEnable(true);
+    cmd.SetCullFace(gpu::CullFace::Back);
+    setStencil(gpu::StencilOp::IncrWrap, 0xFF);
+    DrawInlineVertices(gpu::PrimitiveType::TriangleStrip, 14, strip, *GetShadowCasterVertexDecl());
+    cmd.SetCullFace(gpu::CullFace::Front);
+    setStencil(gpu::StencilOp::DecrWrap, 0xFF);
+    DrawInlineVertices(gpu::PrimitiveType::TriangleStrip, 14, strip, *GetShadowCasterVertexDecl());
+    cmd.SetCullFace(gpu::CullFace::Back);
+
+    cmd.SetStencilTestEnable(false);
+    setStencil(gpu::StencilOp::Keep, 0);
+    cmd.SetDepthTestEnable(state.depthEnabled);
+    cmd.SetDepthFunc(gpu::CompareFunc::Equal);
+    cmd.SetDepthMask(state.depthEnabled);
+    cmd.SetBlendEnable(true);
+    cmd.SetColorMask(gpu::kColorMask_All);
+    cmd.SetCullFaceEnable(true);
+    cmd.SetFrontFace(gpu::FrontFace::CW);
+}
+
+// @func 0x0052C6B8 AglShadowSettings::DrawDebugView
+// Every caster of every cascade as a box seen from the light: the corners
+// of its definition's box are turned into the light's orientation (a look
+// from the origin along the sun direction, with Y up unless the sun is
+// vertical, then X), their bounds taken there and drawn with the
+// instance's transform followed by the light's inverse orientation.
+// NOTE: as on the console, the box is built from the untransformed corners
+// and the instance transform applied before the inverse orientation.
 void AglShadowSettings::DrawDebugView()
 {
+    const ape::Vec3 origin = { 0.0f, 0.0f, 0.0f, 0.0f };
+    const ape::Vec3 kUp = { 0.0f, 1.0f, 0.0f, 0.0f };
+    const ape::Vec3 kAlternateUp = { 1.0f, 0.0f, 0.0f, 0.0f };
+    const float facing = sunDirection.x * kUp.x + sunDirection.y * kUp.y + sunDirection.z * kUp.z;
+    const ape::Vec3& up = std::fabs(std::fabs(facing) - 1.0f) < 1e-5f ? kAlternateUp : kUp;
+    ape::Matrix44 lightView{};
+    ape::MatrixLookAt(lightView, origin, sunDirection, up);
+    lightView.rows[0].w = lightView.rows[1].w = lightView.rows[2].w = 0.0f;
+    lightView.rows[3].w = 1.0f;
+
+    // The inverse orientation: the transposed rotation with the negated
+    // translation turned back.
+    ape::Matrix34 lightToWorld{};
+    const ape::Vec4* r = lightView.rows;
+    lightToWorld.xAxis = { r[0].x, r[1].x, r[2].x, 0.0f };
+    lightToWorld.yAxis = { r[0].y, r[1].y, r[2].y, 0.0f };
+    lightToWorld.zAxis = { r[0].z, r[1].z, r[2].z, 0.0f };
+    const ape::Vec3 t = { -r[3].x, -r[3].y, -r[3].z, 0.0f };
+    lightToWorld.translation = { t.x * lightToWorld.xAxis.x + t.y * lightToWorld.yAxis.x + t.z * lightToWorld.zAxis.x,
+                                 t.x * lightToWorld.xAxis.y + t.y * lightToWorld.yAxis.y + t.z * lightToWorld.zAxis.y,
+                                 t.x * lightToWorld.xAxis.z + t.y * lightToWorld.yAxis.z + t.z * lightToWorld.zAxis.z,
+                                 0.0f };
+
+    for (uint8_t c = 0; c < cascadeCount; ++c) {
+        for (const AglShadowCasterRecord& caster : cascades[c]->casterRecords) {
+            if (!caster.localBounds || !caster.world)
+                continue;
+            const ape::Aabb& local = *caster.localBounds;
+            ape::Aabb box{ { FLT_MAX, FLT_MAX, FLT_MAX, 0.0f }, { -FLT_MAX, -FLT_MAX, -FLT_MAX, 0.0f } };
+            for (int i = 0; i < 8; ++i) {
+                const float x = (i & 1) ? local.min.x : local.max.x;
+                const float y = (i & 2) ? local.min.y : local.max.y;
+                const float z = (i & 4) ? local.min.z : local.max.z;
+                const float lx = x * r[0].x + y * r[1].x + z * r[2].x + r[3].x;
+                const float ly = x * r[0].y + y * r[1].y + z * r[2].y + r[3].y;
+                const float lz = x * r[0].z + y * r[1].z + z * r[2].z + r[3].z;
+                box.min = { std::min(box.min.x, lx), std::min(box.min.y, ly), std::min(box.min.z, lz), 0.0f };
+                box.max = { std::max(box.max.x, lx), std::max(box.max.y, ly), std::max(box.max.z, lz), 0.0f };
+            }
+            ape::Matrix34 transform{};
+            ape::Matrix34MulRotationKeepTranslation(transform, *caster.world, lightToWorld);
+            ape::Matrix34TransformPoint(transform.translation, caster.world->translation, lightToWorld);
+            DrawCasterBox(box, transform);
+        }
+    }
 }
 
 // @func 0x0054CB58 AglSunShadowSettings::DrawShadows
@@ -812,8 +940,7 @@ void AglShadowMapBase::FitLightFrustum(const ape::Vec3& lightDirection, int32_t 
     depthExtent = std::fabs(zFar - zNear);
     ape::Matrix44Mul(lightViewProj, lightView, ortho);
     FrustumFromMatrix(&lightFrustum, lightViewProj);
-    // NOTE: the shadow map class then builds its caster volume from the
-    // slice corners (vtable slot 7, 0x0052D0F0, not ported).
+    RefineLightFrustum(corners, view.camera);
 }
 
 // @func 0x0052BB60 AglShadowMapBase::UpdateLightMatrices
@@ -884,6 +1011,108 @@ void AglShadowSettings::PrepareView(const AglRenderTarget& view, const ape::Vec3
 
     for (uint8_t i = 0; i < cascadeCount; ++i)
         cascades[i]->PrepareView(*this, info, worldBounds);
+}
+
+namespace {
+
+ape::Matrix44 Affine44(const ape::Matrix34& a)
+{
+    ape::Matrix44 m;
+    m.rows[0] = { a.xAxis.x, a.xAxis.y, a.xAxis.z, 0.0f };
+    m.rows[1] = { a.yAxis.x, a.yAxis.y, a.yAxis.z, 0.0f };
+    m.rows[2] = { a.zAxis.x, a.zAxis.y, a.zAxis.z, 0.0f };
+    m.rows[3] = { a.translation.x, a.translation.y, a.translation.z, 1.0f };
+    return m;
+}
+
+} // namespace
+
+// @func 0x0052D0F0 AglShadowMap::RefineLightFrustum
+// The slice corners are projected into the light's clip space. The line
+// from the middle of the near end (corners 0 and 2) to the middle of the
+// far end (4 and 6) gives the view direction there; the rectangle along
+// it that holds all eight points is moved, turned and scaled onto the
+// [-1, 1] square (its first side along x), and the light projection takes
+// that mapping on. When the view looks along the light (the direction is
+// shorter than 0.001) the axis-aligned box of the far corners is used.
+void AglShadowMap::RefineLightFrustum(const ape::Vec4 corners[8], const ape::Matrix34& camera)
+{
+    const ape::Matrix44 cameraToLight = AffineTimes(camera, lightViewProj);
+    float px[8], py[8];
+    for (int i = 0; i < 8; ++i) {
+        ape::Vec4 p = { corners[i].x, corners[i].y, corners[i].z, 1.0f };
+        ape::Vec4MulMatrix44InPlace(p, cameraToLight);
+        const float inv = 1.0f / p.w;
+        px[i] = p.x * inv;
+        py[i] = p.y * inv;
+    }
+
+    const float nearX = (px[0] + px[2]) * 0.5f, nearY = (py[0] + py[2]) * 0.5f;
+    float dx = (px[4] + px[6]) * 0.5f - nearX;
+    float dy = (py[4] + py[6]) * 0.5f - nearY;
+    const float length = std::sqrt(dx * dx + dy * dy);
+
+    // The rectangle: corner 'origin', 'side' (mapped onto x) and 'span'
+    // (from the far corner of the other side back to 'origin').
+    float originX, originY, sideX, sideY, spanX, spanY;
+    if (std::fabs(length) >= 0.001f) {
+        dx /= length;
+        dy /= length;
+        float minAlong = kFloatMax, maxAlong = -kFloatMax, minAcross = kFloatMax, maxAcross = -kFloatMax;
+        for (int i = 0; i < 8; ++i) {
+            const float rx = px[i] - nearX, ry = py[i] - nearY;
+            const float along = ry * dy + rx * dx;
+            const float across = ry * dx - dy * rx;
+            minAlong = std::min(minAlong, along);
+            maxAlong = std::max(maxAlong, along);
+            minAcross = std::min(minAcross, across);
+            maxAcross = std::max(maxAcross, across);
+        }
+        auto pointAt = [&](float along, float across, float& x, float& y) {
+            x = nearX + dx * along - dy * across;
+            y = nearY + dy * along + dx * across;
+        };
+        float sideEndX, sideEndY, farX, farY;
+        pointAt(minAlong, minAcross, originX, originY);
+        pointAt(minAlong, maxAcross, sideEndX, sideEndY);
+        pointAt(maxAlong, minAcross, farX, farY);
+        sideX = sideEndX - originX;
+        sideY = sideEndY - originY;
+        spanX = originX - farX;
+        spanY = originY - farY;
+    } else {
+        float minX = kFloatMax, maxX = -kFloatMax, minY = kFloatMax, maxY = -kFloatMax;
+        for (int i = 4; i < 8; ++i) {
+            minX = std::min(minX, px[i]);
+            maxX = std::max(maxX, px[i]);
+            minY = std::min(minY, py[i]);
+            maxY = std::max(maxY, py[i]);
+        }
+        originX = maxX;
+        originY = maxY;
+        sideX = 0.0f;
+        sideY = minY - maxY;
+        spanX = maxX - minX;
+        spanY = 0.0f;
+    }
+    const float sideLength = std::sqrt(sideX * sideX + sideY * sideY);
+    const float spanLength = std::sqrt(spanX * spanX + spanY * spanY);
+    const float angle = std::atan2(sideY / sideLength, sideX / sideLength);
+
+    ape::Matrix34 toOrigin{}, turn{}, scale{}, recenter{};
+    ape::Matrix34FromTranslation(toOrigin, ape::Vec3{ -originX, -originY, 0.0f, 0.0f });
+    ape::Matrix34RotationZ(-angle, turn);
+    ape::Matrix34FromScale(scale, ape::Vec3{ 2.0f / sideLength, 2.0f / spanLength, 1.0f, 0.0f });
+    ape::Matrix34FromTranslation(recenter, ape::Vec3{ -1.0f, 1.0f, 0.0f, 0.0f });
+    ape::Matrix44 fit, step;
+    ape::Matrix44Mul(step, Affine44(toOrigin), Affine44(turn));
+    ape::Matrix44Mul(fit, step, Affine44(scale));
+    ape::Matrix44Mul(step, fit, Affine44(recenter));
+
+    ape::Matrix44 refined;
+    ape::Matrix44Mul(refined, lightViewProj, step);
+    lightViewProj = refined;
+    FrustumFromMatrix(&lightFrustum, lightViewProj);
 }
 
 // @func 0x0052D08C AglShadowMap::AglShadowMap

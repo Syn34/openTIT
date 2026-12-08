@@ -9,6 +9,7 @@
 #include "ape/math/ApeMath.h"
 #include "ape/xml/ApeXml.h"
 #include "agl/AglStencilShadow.h"
+#include "agl/AglShadowMap.h"
 
 #include <cstdint>
 
@@ -54,16 +55,18 @@ void LaserFieldSetEnabled(LaserField* field, bool enable, bool immediate);
 // Interaction components (EntityInteraction 0x000D951C)
 
 void* EntityInteractionComponent(WorldObject* entity);
-// Component id (+0x08) of an interaction component.
+// Component id (+0x04) of an interaction component.
 uint32_t InteractionComponentId(const void* interaction);
+// The entity an interaction component belongs to (+0x08).
+WorldObject* InteractionOwner(const void* interaction);
 // 0x002B72DC: offers the interaction (to `player`, may be null).
 void InteractionActivate(void* interaction, WorldObject* player);
 // 0x002B719C: withdraws it.
 void InteractionDeactivate(void* interaction);
 // Bit 28 of the component word +0x7C.
 void InteractionSetCancelAllowed(void* interaction, bool allowed);
-// 0x0012D0F0: the player character starts the interaction with that id.
-void CharacterBeginInteraction(WorldObject* character, uint32_t interactionId);
+// 0x0012D0F0: the player character starts the interaction of `partner`.
+void CharacterBeginInteraction(WorldObject* character, WorldObject* partner);
 
 // ---------------------------------------------------------------------------
 // World objects
@@ -469,34 +472,12 @@ void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t m
 // (0x005868D0, an AglShadowSettings subclass with vtable 0x00B24228) and
 // installs it as the render hook; the game reaches it through the hook.
 
-// One shadow cascade: an agl::AglShadowMap of the hook (+0x04 / +0x08).
-// NOTE: only the fields the game sets are modelled here.
-struct SunLightCascade {
-    float splitStart = 0.0f;   // +0x04
-    float splitEnd = 0.0f;     // +0x08
-    float depthMin = 0.0f;     // +0x14
-    float depthMax = 0.0f;     // +0x18
-    float field_600 = 0.0f;    // +0x600 NOTE: set to 1 with the default splits
-};
-// The direction (+0x20) and colour (+0x30) are the hook's own sunDirection
-// and sunColor (engine default colour 0.5/0.5/0.5/1).
-struct SunLightSettings : agl::AglRenderHook {
-    enum : uint8_t { kFlag_Dirty = 0x20 };   // +0x60 bit 5: settings changed
-    SunLightCascade* cascade[2] = {};   // +0x04, +0x08
-    float field_40 = 0.0f;              // +0x40
-    float intensity = 0.0f;             // +0x44
-    float range = 50.0f;                // +0x54 shadow range
-    float field_58 = 0.0f;              // +0x58
-    int32_t mode = 0;                   // +0x5C shadow mode (0 or 1)
-    uint8_t flags = 0;                  // +0x60
-    float value100 = 0.0f;              // +0x100 NOTE: meaning unknown
-    float value108 = 0.0f;              // +0x108 NOTE: meaning unknown
-    float value10C = 0.0f;              // +0x10C NOTE: meaning unknown
-
-    // Virtual slots 6 and 7 (AglShadowSettings 0x007A2330 / 0x007A2328).
-    virtual void SetRange(float value) { range = value; }
-    virtual float Range() const { return range; }
-};
+// One shadow cascade of the hook (+0x04 / +0x08).
+using SunLightCascade = agl::AglShadowMap;
+// The sun light hook itself: the world's AglSunShadowSettings. Its
+// direction (+0x20) and colour (+0x30) are the hook's sunDirection and
+// sunColor (engine default colour 0.5/0.5/0.5/1).
+using SunLightSettings = agl::AglSunShadowSettings;
 // The installed hook when it is the level's sun light, or null.
 SunLightSettings* GetSunLightSettings();
 // Virtual slot 6 of the settings object: the shadow range.

@@ -2,6 +2,7 @@
 #include "sly/entity/EntityDef.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/components/Binocucom.h"
@@ -61,7 +62,14 @@ void InteractionSetCancelAllowed(void* interaction, bool allowed)
     auto* comp = static_cast<entity::InteractionComponent*>(interaction);
     comp->interactFlags = allowed ? (comp->interactFlags | (1u << 28)) : (comp->interactFlags & ~(1u << 28));
 }
-void CharacterBeginInteraction(WorldObject* character, uint32_t interactionId) { (void)character; (void)interactionId; }
+WorldObject* InteractionOwner(const void* interaction)
+{
+    return reinterpret_cast<WorldObject*>(static_cast<const entity::InteractionComponent*>(interaction)->owner);
+}
+void CharacterBeginInteraction(WorldObject* character, WorldObject* partner)
+{
+    reinterpret_cast<entity::Character*>(character)->BeginInteraction(reinterpret_cast<entity::Entity*>(partner));
+}
 
 ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t nameHash) { (void)object; (void)nameHash; return nullptr; }
 bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
@@ -349,7 +357,10 @@ void* EntityCarryComponent(WorldObject* entity) { (void)entity; return nullptr; 
 bool CarryCanTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; return false; }
 void CarryTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; }
 
-void* FindSplineDefByName(uint32_t nameHash) { (void)nameHash; return nullptr; }
+void* FindSplineDefByName(uint32_t nameHash)
+{
+    return ape::world::FindObject(nameHash, ape::world::kObjType_SplineInstance);
+}
 void SentryLightSetSpline(WorldObject* light, void* spline) { (void)light; (void)spline; }
 void SentryLightReverse(WorldObject* light) { (void)light; }
 void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t mode, const ape::Vec3& position)

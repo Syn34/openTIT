@@ -9,6 +9,7 @@
 // ported code touches are modelled.
 #pragma once
 
+#include <type_traits>
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/camera/CameraSettings.h"
@@ -20,6 +21,7 @@
 
 namespace sly::camera { class DefaultCameraMode; }
 namespace ape::world { class ApeSplineInstance; }
+namespace agl { class AglMaterial; }
 
 namespace sly {
 namespace entity {
@@ -274,12 +276,26 @@ public:
     // Records the transform, the two state layers and (on a rail) the spline
     // and parameter as the restore point (+0x240..) (0x00129D94).
     void StoreRestorePoint();
-    // Starts a timed fade from `fromAlpha` to `toAlpha` (0x00129488); `alphas`
-    // (count bytes, copied) is the per-part alpha buffer. `tint` also fades
-    // the opacity tint; `stopAtEnd` ends the fade at the target opacity.
-    // Nothing happens while the character is forced opaque.
+    // Starts a timed fade from `fromAlpha` to `toAlpha` (0x00129488).
+    // `materials` (copied, `count` entries) holds one replacement material
+    // per mesh part of the geometry, drawn while the fade runs (the
+    // CrossfadeCommand); without it the plain opacity fade is used. `tint`
+    // also fades the opacity tint; `stopAtEnd` ends the fade at the target
+    // opacity. Nothing happens while the character is forced opaque.
     void BeginFade(float duration, uint8_t fromAlpha, uint8_t toAlpha, bool tint, bool stopAtEnd,
-                   const uint32_t* alphas, uint32_t count);
+                   agl::AglMaterial* const* materials, uint32_t count);
+    // NOTE: transitional overload for callers that still pass the material
+    // pointers packed into 32-bit words (`wordCount` words); remove once the
+    // CrossfadeCommand passes the material array directly.
+    // (A template so that a plain nullptr still picks the material overload.)
+    template <typename Word, typename = std::enable_if_t<std::is_same_v<Word, uint32_t>>>
+    void BeginFade(float duration, uint8_t fromAlpha, uint8_t toAlpha, bool tint, bool stopAtEnd,
+                   const Word* materialWords, uint32_t wordCount)
+    {
+        BeginFade(duration, fromAlpha, toAlpha, tint, stopAtEnd,
+                  reinterpret_cast<agl::AglMaterial* const*>(materialWords),
+                  uint32_t(wordCount * sizeof(uint32_t) / sizeof(agl::AglMaterial*)));
+    }
     // Advances the timed fade (0x001295E8).
     void UpdateTimedFade(float dt);
     // Restarts or re-shows the HUD prompts of a disguised character (0x001299D8).
@@ -444,7 +460,7 @@ public:
     audio::SoundName* sounds[7] = {};
     uint8_t flags3C8 = 0;                           // 0x3C8 Flags3C8
     uint8_t fadeColor[4] = {0, 0, 0, 0xFF};         // 0x3C9 flash colour of the fade (opaque black)
-    void* fadeBuffer = nullptr;                     // 0x3D0 owned per-part alpha buffer
+    agl::AglMaterial** fadeBuffer = nullptr;        // 0x3D0 owned replacement material per mesh part
     float fadeDuration = 0.0f;                      // 0x3D4 timed fade (BeginFade)
     float fadeElapsed = 0.0f;                       // 0x3D8
     uint8_t fadeFrom = 0xFF;                        // 0x3DC

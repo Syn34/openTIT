@@ -1,7 +1,11 @@
 // openTIT - Instance render passes and the camera instance list.
 #include "ape/world/ApeRenderPasses.h"
+#include "ape/world/ApeVisibility.h"
 
 #include "agl/AglDisplay.h"
+#include "ape/world/ApeTags.h"
+#include "agl/AglSceneDraw.h"
+#include "agl/AglInit.h"
 #include "agl/AglDrawBucket.h"
 #include "agl/AglRenderQueue.h"
 #include "agl/AglRenderTarget.h"
@@ -20,6 +24,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 namespace ape {
 namespace world {
@@ -34,6 +39,131 @@ std::vector<ApeCameraInstance*>& CameraInstanceList()
 {
     static std::vector<ApeCameraInstance*> list;
     return list;
+}
+
+namespace {
+
+// Reflection tag names (hashes) and their defaults.
+constexpr uint32_t kTagFarDistance = 0xBCDD903Eu;   // default 30
+constexpr uint32_t kTagRange       = 0x3D63A767u;   // default 50
+constexpr uint32_t kTagFogEnable[2] = { 0x2781B8AFu, 0x2781B8B0u };   // default off
+constexpr uint32_t kTagFogStart[2]  = { 0xCE12C35Cu, 0xCE12C35Du };   // default 10
+constexpr uint32_t kTagFogEnd[2]    = { 0x37BFDA6Fu, 0x37BFDA70u };   // default 100
+constexpr uint32_t kTagFogColor[2]  = { 0xBBDF536Bu, 0xBBDF536Cu };   // default colour
+
+// The value bytes of tag 'key' (keys are sorted ascending), or null.
+const uint8_t* FindTagValue(const ApeTagData* tags, uint32_t key)
+{
+    if (!tags)
+        return nullptr;
+    for (uint16_t i = 0; i < tags->count; ++i) {
+        if (tags->keys[i] == key)
+            return tags->values + tags->valueOffsets[i];
+        if (tags->keys[i] > key)
+            break;
+    }
+    return nullptr;
+}
+
+float TagFloat(const ApeTagData* tags, uint32_t key, float fallback)
+{
+    const uint8_t* value = FindTagValue(tags, key);
+    if (!value)
+        return fallback;
+    float result;
+    std::memcpy(&result, value, sizeof(result));
+    return result;
+}
+
+} // namespace
+
+// @func 0x005A9DB0 CreateReflectionPass
+// NOTE: the console takes the pass slot without checking the table size.
+ApeInstanceRenderPass* CreateReflectionPass(ApeRenderPassSource* source, ApeRenderObj* obj,
+                                            agl::AglMaterial* material, const ApeTagData* tags)
+{
+    ApeRenderPassTable& table = GetRenderPassTable();
+    if (table.passCount >= ApeRenderPassTable::kMaxPasses)
+        return nullptr;
+    ApeInstanceRenderPass& pass = table.passes[table.passCount++];
+
+    // Texture size: the display size cut down to the aspect of the face
+    // (the definition box seen along z).
+    const Aabb& bounds = obj->GetDef()->GetBounds();
+    const float width = bounds.max.x - bounds.min.x;
+    const float height = bounds.max.y - bounds.min.y;
+    const float aspect = height / width;
+    const agl::AglDisplaySettings& display = agl::GetDisplaySettings();
+    uint32_t texWidth = display.width;
+    uint32_t texHeight = display.height;
+    if (width < height) {
+        texWidth = std::min<uint32_t>(uint32_t(float(texHeight) * (1.0f / aspect)), display.width);
+        texHeight = uint32_t(float(texWidth) * aspect);
+    } else {
+        texHeight = std::min<uint32_t>(uint32_t(float(texWidth) * aspect), display.height);
+        texWidth = uint32_t(float(texHeight) * (1.0f / aspect));
+    }
+
+    // Three textures, each half the size of the previous one. They are
+    // views of the display image, drawn with a view of the back buffer's
+    // depth.
+    agl::AglRenderSurface* backBuffer = agl::GetBackBuffer();
+    const agl::AglTextureImage* displayImage = agl::GetDisplayImage();
+    for (int i = 0; i < ApeInstanceRenderPass::kMaxTextures; ++i) {
+        agl::AglSurface* depth = backBuffer ? agl::SurfaceCreateView(backBuffer->depth, uint16_t(texWidth),
+                                                                      uint16_t(texHeight), 0)
+                                            : nullptr;
+        agl::AglSurface* color = displayImage ? agl::SurfaceCreateView(displayImage->surface, uint16_t(texWidth),
+                                                                       uint16_t(texHeight), 0)
+                                              : nullptr;
+        agl::TextureFromSurface(&pass.images[i], color);
+        pass.textures[i] = agl::TextureCreateFromImage(pass.images[i], depth);
+        texWidth = std::max<uint32_t>(texWidth / 2, 1);
+        texHeight = std::max<uint32_t>(texHeight / 2, 1);
+    }
+
+    float farDistance = TagFloat(tags, kTagFarDistance, 30.0f);
+    float range = TagFloat(tags, kTagRange, 50.0f);
+
+    agl::AglRenderTarget* target = agl::AglRenderTarget::CreateForTexture(pass.textures[0]);
+    std::snprintf(target->name, sizeof(target->name), "%s", "Reflection");
+    target->field_100 = 0;
+    target->drawScene = agl::DrawScene;
+    target->SetProjectionType(agl::kAglProjection_Oblique);
+    const uint8_t* defaultColor = display.defaultWarpColor;
+    for (int layer = 0; layer < 2; ++layer) {
+        agl::AglFog& fog = target->fog[layer];
+        const uint8_t* enable = FindTagValue(tags, kTagFogEnable[layer]);
+        fog.enable = enable ? *enable != 0 : false;
+        fog.start = TagFloat(tags, kTagFogStart[layer], 10.0f);
+        fog.end = TagFloat(tags, kTagFogEnd[layer], 100.0f);
+        const uint8_t* color = FindTagValue(tags, kTagFogColor[layer]);
+        if (!color)
+            color = defaultColor;
+        for (int c = 0; c < 4; ++c) {
+            fog.color[c] = color[c];
+            fog.field_10[c] = float(color[c]) * (1.0f / 255.0f);
+        }
+    }
+
+    pass.target = target;
+    pass.source = source;
+    pass.object = obj;
+    pass.material = material;
+    pass.kind = 0;
+    pass.farDistance = farDistance;
+    pass.range = range;
+    pass.textureCount = ApeInstanceRenderPass::kMaxTextures;
+    obj->SetVisible(false, true);
+    return &pass;
+}
+
+// @func 0x005AC7AC CreateInstancePass
+void CreateInstancePass(uint32_t kind, ApeRenderPassSource* source, ApeRenderObj* obj,
+                        agl::AglMaterial* material, const ApeTagData* tags)
+{
+    if (kind == 0)
+        CreateReflectionPass(source, obj, material, tags);
 }
 
 // @func 0x005AC64C ClearRenderPasses
@@ -403,10 +533,149 @@ void RecordReflectionPassView(const agl::AglRenderTarget& view, agl::AglRenderTa
     record.transform = world;
 }
 
+namespace {
+
+// 0x00F88958: the reflection passes are updated (on at start).
+bool g_reflectionPassesEnabled = true;
+// 0x01196981: set once a texture warp pass was in view. NOTE: no reader of
+// it has been found.
+bool g_warpPassSeen = false;
+
+// @func 0x005AB5F0 SelectReflectionTexture
+// The size the instance's face covers on the view's surface (the width of
+// its projected rectangle times the surface width) picks the smallest
+// texture of the pass that is still at least that wide (they are listed
+// largest first).
+agl::AglTexture* SelectReflectionTexture(agl::AglTexture* const* textures, uint32_t count, const ApeRenderObj& obj,
+                                         const agl::AglRenderTarget& view)
+{
+    const Aabb& box = obj.GetDef()->GetBounds();
+    Matrix44 faceToClip;
+    Matrix44Mul(faceToClip, ToMatrix44(obj.m_world), view.viewProj);
+    float minX = FLT_MAX, maxX = -FLT_MAX;
+    for (int i = 0; i < 4; ++i) {
+        const Vec3 corner = { (i & 2) ? box.max.x : box.min.x, (i & 1) ? box.max.y : box.min.y, 0.0f, 0.0f };
+        Vec4 p{};
+        Matrix44TransformPoint(p, corner, faceToClip);
+        const float x = p.x / p.w;
+        minX = std::min(minX, x);
+        maxX = std::max(maxX, x);
+    }
+    const auto surfaceWidth = float(int32_t(view.surface->width));
+    const auto covered = uint64_t(int64_t((maxX - minX) * surfaceWidth));
+    const uint32_t wanted = covered > 1 ? uint32_t(covered) : 1u;
+
+    uint32_t index = 0;
+    while (index < count && textures[index]->width >= wanted)
+        ++index;
+    if (index > 0)
+        --index;
+    if (count > 0 && index > count - 1)
+        index = count - 1;
+    return textures[index];
+}
+
+// @func 0x005AA718 SetReflectionMaterial
+// The material shows the reflection texture in slot 1 and gets the view
+// projection it was rendered with in constants 3..18.
+void SetReflectionMaterial(agl::AglMaterial* material, agl::AglTexture* texture, const Matrix44& viewProj)
+{
+    material->SetTexture(texture, 1);
+    const float* m = &viewProj.rows[0].x;
+    for (uint32_t i = 0; i < 16; ++i)
+        *material->GetConstant(3 + i) = m[i];
+}
+
+} // namespace
+
+void SetReflectionPassesEnabled(bool enabled)
+{
+    g_reflectionPassesEnabled = enabled;
+}
+
+bool AreReflectionPassesEnabled()
+{
+    return g_reflectionPassesEnabled;
+}
+
+// @func 0x005AB908 UpdateReflectionPass
+// The mirror plane runs through the instance's bounds centre along its
+// local z axis, facing the camera. A single sided material seen from
+// behind shows default texture 5 instead. The far plane margin shrinks to
+// a fifth between 40% and 100% of the pass's range.
+void UpdateReflectionPass(agl::AglRenderTarget& view, ApeInstanceRenderPass& pass)
+{
+    ApeRenderObj* obj = pass.object;
+    if (!obj || !obj->GetDef())
+        return;
+    const Vec3& eye = view.camera.translation;
+    const Sphere& bounds = obj->m_worldBounds;
+    const Vec3 toEye = { eye.x - bounds.x, eye.y - bounds.y, eye.z - bounds.z, 0.0f };
+    const Vec3& axis = obj->m_world.zAxis;
+    const float side = (axis.x * toEye.x + axis.y * toEye.y + axis.z * toEye.z) > 0.0f ? 1.0f : -1.0f;
+    Vec4 plane = { axis.x * side, axis.y * side, axis.z * side, 0.0f };
+    plane.w = -(plane.x * bounds.x + plane.y * bounds.y + plane.z * bounds.z);
+
+    agl::AglMaterial* material = pass.material;
+    // NOTE: the console also falls back when |side| < 0.01, which never
+    // happens with a side of +-1.
+    if (material->cullFrontFace != 0 && side < 0.0f) {
+        material->SetTexture(agl::GetDefaultTexture(5), 1);
+        return;
+    }
+
+    auto* target = static_cast<agl::AglRenderTarget*>(pass.target);
+    target->SetTexture(SelectReflectionTexture(pass.textures, pass.textureCount, *obj, view));
+
+    const float distance = std::sqrt(toEye.x * toEye.x + toEye.y * toEye.y + toEye.z * toEye.z);
+    const float fade = std::clamp((distance - pass.range * 0.4f) / (pass.range - pass.range * 0.4f), 0.0f, 1.0f);
+    const float farMargin = (1.0f - fade * 0.8f) * pass.farDistance;
+    RecordReflectionPassView(view, *target, plane, *obj, pass.source, farMargin);
+    SetReflectionMaterial(material, target->texture, target->viewProj);
+}
+
+// @func 0x005AC280 PrepareReflectionPasses
+// Texture warp passes in view only raise a flag.
+void PrepareReflectionPasses(agl::AglRenderTarget& view)
+{
+    ApeRenderPassTable& table = GetRenderPassTable();
+    table.viewCounts[table.bank] = 0;
+    if (!g_reflectionPassesEnabled)
+        return;
+    view.UpdateMatrices(false);
+    const Vec3& eye = view.camera.translation;
+    for (uint32_t i = 0; i < table.passCount; ++i) {
+        ApeInstanceRenderPass& pass = table.passes[i];
+        ApeRenderObj* obj = pass.object;
+        if (!obj || !obj->GetDef())
+            continue;
+        const Sphere& bounds = obj->m_worldBounds;
+        const float dx = eye.x - bounds.x, dy = eye.y - bounds.y, dz = eye.z - bounds.z;
+        if (dx * dx + dy * dy + dz * dz > pass.range * pass.range)
+            continue;
+        const Aabb& box = obj->GetDef()->GetBounds();
+        const float halfExtents[3] = { (box.max.x - box.min.x) * 0.5f, (box.max.y - box.min.y) * 0.5f,
+                                       (box.max.z - box.min.z) * 0.5f };
+        const Vec3 center = { bounds.x, bounds.y, bounds.z, 0.0f };
+        if (!agl::FrustumIntersectsBox(view.frustum, center, halfExtents, obj->m_world))
+            continue;
+        if (pass.kind != 0) {
+            g_warpPassSeen = true;
+            continue;
+        }
+        UpdateReflectionPass(view, pass);
+    }
+}
+
 // @func 0x005A5864 ClearCameraInstanceList
+// NOTE: the list this frees (0x01193088) is the level's particle cull
+// boxes (ApeVisibility.h, GetLevelCullBoxes); the camera instance vector
+// is the older reading of it and is cleared as well.
 void ClearCameraInstanceList()
 {
     std::vector<ApeCameraInstance*>().swap(CameraInstanceList());
+    ApeLevelCullBoxes& cullBoxes = GetLevelCullBoxes();
+    std::vector<ApeWorldCullBox>().swap(cullBoxes.boxes);
 }
 
 } // namespace world

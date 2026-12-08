@@ -78,8 +78,8 @@ void SpawnerEntityReleased(void* spawner, Entity* entity);
 void ClearEntityFromTargetTables(Entity* entity);
 
 // -- render ids --------------------------------------------------------------
-// Allocates a fresh render/visibility id (0x004A2560).
-uint32_t NewRenderId();
+// The "render id" of an entity is a collision system group of the physics
+// world: sly::NewCollisionSystemGroup() (0x004A2560, sly/game/GameMath.h).
 // Pushes the cull distance of an object to the cull manager at 0x00F64C38 (0x002EF7B8).
 void CullManagerUpdate(ape::world::ApeObj* object);
 

@@ -97,6 +97,9 @@ struct ApeQuadList {
 extern ApeQuadList g_quads;
 
 ApeQuad* FindQuad(uint32_t nameHash);
+// Frees the occluder quads and forgets the occluder volumes built from
+// them (level unload, 0x00579BCC).
+void ClearQuadList();
 
 // Chunk handlers.
 int LoadRegionSetChunk(iff::IffReader* reader, void* arg);   // "numRegions"
@@ -107,8 +110,10 @@ int LoadQuadNameHashesChunk(iff::IffReader* reader, void* arg);
 int LoadQuadFlagsChunk(iff::IffReader* reader, void* arg);
 int LoadQuadNamesChunk(iff::IffReader* reader, void* arg);
 
-// Per-level counters cleared when the quad list is replaced (0x011944B0,
-// 0x01193000). NOTE: their meaning is unknown.
+// Per-level counters cleared when the quad list is replaced (0x011944B0:
+// the count of the occluder volumes built from the quads, ApeVisibility.h;
+// 0x01193000, also cleared by the volume builder). NOTE: the PC keeps the
+// volumes in a vector; the counters are only cleared.
 extern uint16_t g_worldCounter44B0;
 extern uint16_t g_worldCounter3000;
 

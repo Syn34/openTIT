@@ -284,6 +284,12 @@ void RigidBodyRemoveContactListener(void* body, void* listener)
         b->RemoveContactListener(listener);
 }
 
+void RigidBodyRemoveEntityListener(void* body, void* listener)
+{
+    if (physics::Body* b = ToBody(body))
+        b->RemoveEntityListener(listener);
+}
+
 void RigidBodyApplyHardKeyFrame(void* body, const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
 {
     if (physics::Body* b = ToBody(body))

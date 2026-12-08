@@ -21,6 +21,8 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/SoundZones.h"
+#include "sly/game/Wind.h"
+#include "sly/objects/TriggerEnv.h"
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeEmitterCull.h"
@@ -372,16 +374,49 @@ void ScriptSetState(void* instance, uint32_t stateName) { (void)instance; (void)
 void ScriptSetTriggerVar(void* instance, Entity* trigger) { (void)instance; (void)trigger; }
 int VolumeShapeType(const TriggerVolume* volume) { return VolumeGetType(volume); }
 ape::Matrix34 VolumeWorldTransform(const TriggerVolume* volume) { return VolumeGetTransform(volume); }
-// TODO(0x004ACD68) wind fields: the wind module only has the system part so far.
-WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def) { (void)transform; (void)def; return nullptr; }
-void WindFieldDestroy(WindSystem* field) { (void)field; }
-void WindFieldSetTransform(WindSystem* field, const ape::Matrix34& transform) { (void)field; (void)transform; }
-void WindFieldUpdate(WindSystem* field, float dt) { (void)field; (void)dt; }
+// The wind field of a wind trigger (inline in the trigger's constructor
+// 0x00224448): its definition's group, type, strength and ramps; the air
+// dampening is on when either of its values is set.
+WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def)
+{
+    const auto* wind = static_cast<const WindTriggerDef*>(def);
+    WindFieldDesc desc;
+    desc.name = wind->windGroup;
+    desc.kind = wind->windType;
+    desc.frame = transform;
+    desc.strength = wind->strength;
+    desc.rampUp = wind->field_C0;
+    desc.rampDown = wind->field_C4;
+    desc.field_5C = wind->field_C8;
+    desc.airDampeningTime = wind->airDampeningTime;
+    desc.airDampeningPercent = wind->airDampening;
+    desc.field_68 = wind->airDampening != 0.0f || wind->airDampeningTime != 0.0f;
+    return new WindSystem(desc);
+}
+void WindFieldDestroy(WindSystem* field) { delete field; }
+void WindFieldSetTransform(WindSystem* field, const ape::Matrix34& transform) { field->SetTransform(transform); }
+void WindFieldUpdate(WindSystem* field, float dt) { field->Update(dt); }
 bool WindFieldAddEntity(WindSystem* field, Entity* entity) { (void)field; (void)entity; return false; }
 void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate) { (void)field; (void)entity; (void)immediate; }
 bool WindFieldHasEntity(const WindSystem* field, const Entity* entity) { (void)field; (void)entity; return false; }
-void WindFieldSetEnabled(WindSystem* field, bool enabled) { (void)field; (void)enabled; }
-WindSystem* WindFieldCreate(const WindFieldParams& params) { (void)params; return nullptr; }
+void WindFieldSetEnabled(WindSystem* field, bool enabled) { field->SetEnabled(enabled); }
+// A wind field from a parameter block (the dragon's breath; 0x004ACD68 is
+// the field's constructor, sly/game/Wind.h).
+WindSystem* WindFieldCreate(const WindFieldParams& params)
+{
+    WindFieldDesc desc;
+    desc.name = params.name;
+    desc.kind = params.field_04;
+    desc.frame = params.frame;
+    desc.strength = params.strength;
+    desc.rampUp = params.rampUp;
+    desc.rampDown = params.rampDown;
+    desc.field_5C = params.field_5C;
+    desc.airDampeningTime = params.airDampeningTime;
+    desc.airDampeningPercent = params.airDampeningPercent;
+    desc.field_68 = params.field_68;
+    return new WindSystem(desc);
+}
 
 // @func 0x00767F08 WindFieldParams::WindFieldParams
 WindFieldParams::WindFieldParams(uint32_t nameHash, uint32_t field04, const ape::Matrix34& frameIn, float strengthIn,

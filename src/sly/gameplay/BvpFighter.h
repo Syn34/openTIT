@@ -206,6 +206,10 @@ public:
 
     bool HasSuperMovePower();
     bool HasDodgePower();
+
+    // +0xAC NOTE: set to Mechanic.BvP.BentleyTurnSpeed by the battle's set-up
+    // (BvpFighter::stateTimer has the same offset on the console).
+    ApproachFloat turnRate;
 };
 
 class BvpPenelope : public BvpFighter {

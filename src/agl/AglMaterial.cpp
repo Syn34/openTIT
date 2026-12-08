@@ -1,5 +1,6 @@
 // openTIT - Agl materials: construction, textures and the constant block.
 #include "agl/AglResources.h"
+#include "agl/AglOutline.h"
 
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
@@ -15,6 +16,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <new>
 
 namespace agl {
 
@@ -189,6 +191,58 @@ AglMaterial* AglMaterial::Clone(const AglMaterial& source)
     material->shaderClass = source.shaderClass;
     material->CopyFrom(source);
     return material;
+}
+
+// @func 0x005095C0 AglTopology::Clone
+// NOTE: the console takes the topology from the pool directly and counts a
+// reference on the shared +0x58 block (the stencil shadow group); the PC
+// shares the pointer. The map is not bounds checked on the console.
+AglTopology* AglTopology::Clone(const AglTopology& source, MaterialCloneMap& materials)
+{
+    AglTopology* topology = Create();
+    for (uint16_t i = 0; i < source.meshCount; ++i) {
+        const MeshEntry& entry = source.meshes[i];
+        AglMaterial* copy = nullptr;
+        for (int m = 0; m < materials.count; ++m) {
+            if (materials.entries[m].source == entry.material && materials.entries[m].clone) {
+                copy = materials.entries[m].clone;
+                break;
+            }
+        }
+        if (copy) {
+            topology->AddMesh(entry.mesh, copy);
+            continue;
+        }
+        copy = AglMaterial::Clone(*entry.material);
+        topology->AddMesh(entry.mesh, copy);
+        copy->Release();   // the topology holds it now
+        if (materials.count < MaterialCloneMap::kMaxEntries) {
+            materials.entries[materials.count] = { entry.material, copy };
+            ++materials.count;
+        }
+    }
+
+    constexpr uint8_t kCopiedFlags = 0x80 | 0x40 | 0x20;
+    topology->flags = uint8_t((topology->flags & ~kCopiedFlags) | (source.flags & kCopiedFlags));
+    for (int i = 0; i < 3; ++i)
+        topology->boundCenter[i] = source.boundCenter[i];
+    topology->boundRadius = source.boundRadius;
+    topology->hash = source.hash;
+    topology->name = source.name;
+    topology->lodOwner = source.lodOwner;
+    topology->lod = source.lod;
+
+    if (const AglOutline* outline = source.outline) {
+        void* storage = ape::MemAlloc(sizeof(AglOutline));
+        AglOutline* copy = new (storage) AglOutline();
+        copy->topology = topology;
+        for (int c = 0; c < 4; ++c)
+            copy->color[c] = outline->color[c];
+        copy->width = outline->width;
+        copy->data = outline->data.Get();
+        topology->outline = copy;
+    }
+    return topology;
 }
 
 // @func 0x0050061C AglMaterial::GetBlendMode

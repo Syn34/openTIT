@@ -59,6 +59,10 @@ void EntitySetVisibility(WorldObject* entity, bool visible, bool shadows,
                          bool children, bool effects);
 // Virtual slot 76 (0x130) and 0x000DD02C: toggles per-frame updating.
 void EntitySetUpdating(WorldObject* entity, bool updating);
+// Virtual slot 71 (0x11C) with an entity, on the arena watchers of the
+// Bentley vs Penelope fight. NOTE: taken to be the AI controller's
+// SetTarget; not wired up yet.
+void EntitySetTarget(WorldObject* entity, WorldObject* target);
 void EntityEnableUpdate(WorldObject* entity, bool enable);
 // Virtual slot 88 (0x160): plays the death/despawn animation, then removes.
 void EntityDespawn(WorldObject* entity);

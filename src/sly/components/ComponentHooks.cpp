@@ -29,6 +29,11 @@
 #include "sly/entity/TunableBlocks.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeInstances.h"
+#include "agl/AglResources.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeWorldHooks.h"
+#include "ape/sys/ApeCallBuffer.h"
+#include "sly/frame/FrameServices.h"
 
 namespace sly {
 namespace components {
@@ -74,9 +79,48 @@ void GameWorldForgetColorOverride(MarkerColorOverride& record)
     if (g_game)
         g_game->RemoveCallback(6, &record, nullptr);
 }
-// TODO(0x002BB768 QueueMaterialOverrideDraw): needs the world draw request
-// (0x005A1584, ape/world).
-void QueueMaterialOverrideDraw(ape::world::ApeObj*, agl::AglMaterial*) {}
+// The geometry of `object` is redrawn with `material` on every part when the
+// first part of its top LOD has a flagged material (kFlag_20); geometry
+// children are handled the same way.
+// @func 0x002BB768 QueueMaterialOverrideDraw
+void QueueMaterialOverrideDraw(ape::world::ApeObj* object, agl::AglMaterial* material)
+{
+    const auto& hooks = ape::world::g_worldRenderHooks;
+    auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+    ape::world::AglMesh* mesh = def->m_lods[0].mesh;
+    const bool flagged = (hooks.getMeshPartMaterialFlags(mesh, 0) & agl::AglMaterial::kFlag_20) != 0;
+    FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
+    if (flagged && buffers && buffers->current) {
+        ape::ApeCallBuffer* calls = buffers->current;
+        auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
+        const uint16_t partCount = hooks.getMeshPartCount(mesh);
+
+        ape::world::ApeDrawRequest request;
+        request.obj = renderObj;
+        request.bucket = renderObj->m_lodField;
+        auto** materials = static_cast<agl::AglMaterial**>(calls->AllocData(partCount * sizeof(agl::AglMaterial*)));
+        for (uint16_t i = 0; i < partCount; ++i)
+            materials[i] = material;
+        request.materials = materials;
+        request.flags = 0xFFFFFFFFu;
+        // The draw carries the material colour as RGBA bytes.
+        for (int i = 0; i < 4; ++i)
+            request.extraData[i] = uint8_t(int(material->color0[i] * 255.0f));
+        request.extraSize = 4;
+        request.lod = 0;
+        request.alpha = 0xFF;
+        // NOTE: the console stores the part count in the mode byte (every
+        // entry is the same material, so any count above one draws per part).
+        request.materialMode = uint8_t(partCount);
+        calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
+    }
+    for (ape::world::ApeObj* child = object->GetFirstChild(); child; ) {
+        ape::world::ApeObj* next = child->GetNextSibling();
+        if (child->GetType() == ape::world::kObjType_GeomInstance)
+            QueueMaterialOverrideDraw(child, material);
+        child = next;
+    }
+}
 void MaterialRelease(void*) {}
 
 // TODO(slot 24 / gadget +0xF4)
@@ -333,11 +377,11 @@ ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point)
 }
 // Launch type 1 (aimed, 0x000EEE80): the weapon's projectile flies the arc
 // at the point's launch angle (or the weapon's field_4D4 when positive) onto
-// the target. TODO(0x000EE710 direct launch, type 2).
+// the target. Type 2 (direct, 0x000EE710): it is shot at the muzzle speed.
 entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
-                                        entity::Entity* target, const ape::Matrix34& muzzle)
+                                        entity::Entity* target, const ape::Matrix34& muzzle, float muzzleSpeed)
 {
-    if (!weapon || launchType != 1)
+    if (!weapon || (launchType != 1 && launchType != 2))
         return nullptr;
     const WeaponComponent* gun = static_cast<const WeaponComponent*>(weapon);
     const WeaponFirePoint& setup = gun->points[point];
@@ -348,6 +392,12 @@ entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent*
     launch.target = target;
     launch.targetOffset = {0.0f, 0.0f, 0.0f, 0.0f};
     launch.group = gun->ownerGroup;
+    if (launchType == 2) {
+        launch.angleOrSpeed = muzzleSpeed;
+        launch.leadTarget = setup.direct.predictPos;
+        launch.highArc = setup.direct.flag1;
+        return entity::LaunchDirectProjectile(launch);
+    }
     launch.angleOrSpeed = gun->field_4D4 > 0.0f ? gun->field_4D4 : setup.aimed.launchAngle;
     launch.maxRange = setup.aimed.maxRange;
     launch.leadTarget = setup.aimed.predictPos;

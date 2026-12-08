@@ -64,9 +64,6 @@ void PostFrameUpdate()
     agl::FinishDisplayFrame();
 }
 
-// TODO(0x0051038C): switches the renderer to the second stereo eye.
-void BeginSecondEye() {}
-
 // @func 0x0049AE40 RenderFrame
 // Render thread entry: one frame of the game world.
 void RenderFrame(void* userdata)
@@ -80,7 +77,7 @@ void RenderFrame(void* userdata)
     // main view is drawn once per eye.
     if (ape::g_engineConfig.field_022) {
         DrawMainViews(*g_app.game);
-        BeginSecondEye();
+        agl::BeginSecondEye();
     }
     DrawMainViews(*g_app.game);
     agl::EndRenderFrame();

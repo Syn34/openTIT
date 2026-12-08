@@ -762,9 +762,9 @@ void SetLightSettingCommand::ApplyPresetMode0(SunLightSettings& light, uint32_t 
     SunLightSetRange(light, 75.0f);
     light.value108 = 0.035f;
     light.value10C = 0.4f;
-    if (light.cascade[0]) {
-        light.cascade[0]->depthMin = -60.0f;
-        light.cascade[0]->depthMax = 140.0f;
+    if (light.cascades[0]) {
+        light.cascades[0]->depthMin = -60.0f;
+        light.cascades[0]->depthMax = 140.0f;
     }
 }
 
@@ -774,8 +774,8 @@ void SetLightSettingCommand::ApplyPresetMode1(SunLightSettings& light, uint32_t 
     if (setting == kLightPreset_67430483 || setting == kLightPreset_466CDEF5)
         return;
     if (setting == kLightPreset_9535758E) {
-        SunLightCascade* nearCascade = light.cascade[0];
-        SunLightCascade* farCascade = light.cascade[1];
+        SunLightCascade* nearCascade = light.cascades[0];
+        SunLightCascade* farCascade = light.cascades[1];
         SunLightSetRange(light, 60.0f);
         nearCascade->splitStart = 0.0f;
         nearCascade->splitEnd = 1.0f;

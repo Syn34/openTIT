@@ -173,3 +173,24 @@
   (`IsSceneLoading`, 0x0119300E), queued otherwise, then the base render node update.
 * `ApeEmitterInstance::SetCullList` 0x005A4890 (`ApeEmitterCull.h`: the game's cull box set; the volumes
   at +8 go to the emitter's `SetCullVolumes`).
+
+## Visibility walks, per-view draw, projectors (worker C, round 12)
+* `ApeVisibility.h/.cpp`: the scene's per-view draw `ApeScene::DrawView` (slot 14, 0x00598B3C) and the level
+  scene's (0x0059AD20: base draw, shadow caster record choice + `UpdateShadowCasters`, decal draws). The scene
+  virtual slots are named now: 2 BuildVisibilityContext (0x005894F8), 3 CullGeometry (0x00589BC8), 4/8
+  WaitFor*Jobs, 5 DrawVisibleGeometry, 6 UpdateGeometryLights, 7 CullEmitters (0x0058B4B8), 9 UpdateEmitterLights
+  (0x0058C8D8). The level scene versions (0x005996BC, 0x00599E40, 0x00599D14, 0x0059A008) pick SPU jobs on the
+  console; the PC always takes the base CPU walks. Not ported: level slot 2 0x00599154 (alternate shadow record
+  list for job walks), level slot 5 0x00599864 (SPU draw jobs + outline queue), base slot 12 0x0058D6E0.
+* The walk: dynamic records skipped, region mask, draw distance (zoomed), flags 3, frustum sphere then box,
+  occluder volumes (builder 0x005792F0 is a TODO stub, so there are none yet), LOD + near/far fade, then the
+  decal projector receivers. Output entries are `ApeVisibleDraw` (+0x04 is the record, +0x0A upper bits
+  `kVisibleDraw_*`).
+* 0x01193088 is the level's particle cull box list (`ApeEmitterCullList` = `ApeLevelCullBoxes`, selection
+  0x005843C0), not a camera instance list; its producer is not ported.
+* `ApeProjectors.h/.cpp`: projector pool 0x011950A0 (alloc 0x005ACF90, release 0x005AD0A0, swap remove
+  0x007A9530), per-frame queue (submit 0x005AC840, max 12; snapshot 0x005ACDE4), frame records 0x01195120 with
+  receivers, decal draw records (0x0059AB34 / 0x0059A84C / 0x00572D20). The decal SPU job (0x0056F2C8) that turns
+  a record into geometry has no PC version, and the render pass 0x0057328C is still a stub.
+* Reflection pass creator 0x005A9DB0 + 0x005AC7AC (`CreateReflectionPass`/`CreateInstancePass`);
+  SetupInstancePasses (0x004F23C4) still needs a mesh part material lookup.

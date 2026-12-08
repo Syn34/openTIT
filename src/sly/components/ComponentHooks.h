@@ -134,9 +134,11 @@ entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entit
 // the weapon component), and the launches of the aimed (1, 0x000EEE80) and
 // direct (2, 0x000EE710) launch types from the weapon's point `point`.
 ape::Matrix34 WeaponAimFrame(entity::EntityComponent* weapon, uint32_t point);
-// `muzzle` is the frame the shot leaves from (the weapon's muzzle frame).
+// `muzzle` is the frame the shot leaves from (the weapon's muzzle frame);
+// `muzzleSpeed` is the speed of a direct launch.
 entity::Entity* SpawnLaunchedProjectile(int launchType, entity::EntityComponent* weapon, uint32_t point,
-                                        entity::Entity* target, const ape::Matrix34& muzzle);
+                                        entity::Entity* target, const ape::Matrix34& muzzle,
+                                        float muzzleSpeed = 0.0f);
 // A homing shot (0x000EDE30 with a target entity): towards `target`.
 entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entity::Entity* owner,
                                       const ape::Matrix34& transform, const ape::Vec3& velocity, uint32_t group,

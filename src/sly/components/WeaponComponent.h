@@ -139,6 +139,20 @@ public:
     // and scattered at random; plus the launch speed (weapon override, point
     // override, else the projectile definition's) (0x00250F40).
     void MuzzleFrame(Shot& shot, uint32_t point, const ape::Vec3* origin) const;
+
+    // The direction the next point (nextWeapon) must shoot in to reach `at`
+    // (else the target): by its launch type an aimed (ballistic) or direct
+    // launch solution, nothing for homing shots (type 3), else towards the
+    // aim frame. False without a live target (unless kFlag_FireAlways) or
+    // a solution (0x00296910).
+    bool LaunchDirection(ape::Vec3& out, entity::Entity* at) const;
+    // The same for point `point`, except that without a live target the
+    // muzzle's z axis is the answer, and the aim direction is replaced by the
+    // muzzle's z axis while flag bit 27 is clear (0x00296D48).
+    bool ShotDirection(ape::Vec3& out, entity::Entity* at, uint32_t point) const;
+
+private:
+    bool SolveShotDirection(ape::Vec3& out, entity::Entity* at, uint32_t point, bool shotRules) const;
 };
 
 } // namespace components

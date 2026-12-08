@@ -23,6 +23,11 @@
 #include "ape/world/ApeDefTypes.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/camera/CameraModes.h"
+#include "sly/game/SlyGameRender.h"
+#include "sly/game/ObjectHelpers.h"
+#include "sly/game/hud/HudHooks.h"
+#include "agl/AglResources.h"
+#include "agl/AglSceneDraw.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -196,7 +201,7 @@ void MsDecibelAI::ExitState()
                 gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
             finalCamera = nullptr;
         }
-        field_184C = 0;
+        field_184C = nullptr;
         break;
     case 5:
         // NOTE: Entity::SetCullDistance on the console; the camera notes
@@ -517,6 +522,67 @@ void MsDecibelAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* inf
     }
 }
 
+// @func 0x00052250 MsDecibelAI::GlassBlock::Update
+void MsDecibelAI::GlassBlock::Update(float dt)
+{
+    if (!block)
+        return;
+    timer -= dt;
+    switch (state) {
+    case 0:   // down: its time comes
+        if (timer < 0.0f) {
+            arm->DetachChild(block);
+            state = 1;
+            timer = g_msDecibelGlassResonateTime;
+            EntitySetScriptState(block, 0x1A4E47B3u);
+            if (PlayerPlayingScript())
+                EntitySetScriptState(block, 0x84AEED65u);
+        }
+        break;
+    case 1: {   // resonating around its rest position
+        const ape::Vec3 rest = block->objectRestoreTransform.translation;
+        if (timer >= 0.0f) {
+            const float wobble = ape::FastSin(timer * g_msDecibelGlassResonateFrequency * 3.14159274f);
+            ape::Matrix34 frame = block->transform;
+            frame.translation = {rest.x, rest.y, wobble * g_msDecibelGlassResonateAmplitude + rest.z, 0.0f};
+            block->SetTransform(frame);
+            break;
+        }
+        // Shatters back onto the arm.
+        entity::EntityChildLink link;
+        link.offset = {0.0f, 18.0f, 0.0f, 0.0f};
+        link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+        link.partName = 0xA2255F9Du;
+        link.child = block;
+        arm->AttachChild(link);
+        state = 2;
+        timer = g_msDecibelGlassResetTime;
+        EntitySetScriptState(block, PlayerPlayingScript() ? 0x964D4422u : 0xF499EED6u);
+        EntitySetScriptState(block, 0xA53D8DB9u);
+        EntitySetScriptState(arm, 0x00201CA2u);
+        break;
+    }
+    case 2:   // shattered: reset
+        if (timer < 0.0f && !g_msDecibelGlassResetAllAtOnce) {
+            EntitySetScriptState(block, 0x04A4252Fu);
+            EntitySetScriptState(arm, 0x00000A9Bu);
+            state = 3;
+            timer = 0.5f;
+        }
+        break;
+    case 3:   // back down, next time at random (or left to the sequences)
+        if (timer < 0.0f) {
+            state = 0;
+            timer = g_msDecibelGlassUseSequences
+                        ? 128.0f
+                        : ape::RandomUnit(ape::g_gameRandom) * g_msDecibelGlassShatterTimeVariance;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 // @func 0x00052080 MsDecibelAI::GlassBlock::Bind
 void MsDecibelAI::GlassBlock::Bind(int row, int column, int rowBase)
 {
@@ -539,6 +605,223 @@ void MsDecibelAI::GlassBlock::Bind(int row, int column, int rowBase)
         arm->SetVisible(false, true, true, true);
     }
     state = 4;
+}
+
+namespace {
+// The render pass of the video screen's view (0x00F9C01C).
+RenderPass g_screenPass;
+
+// Back to an unused pass: nothing recorded this frame or the last one.
+void ResetPass(RenderPass& pass)
+{
+    pass.wasActive = false;
+    pass.active = false;
+    if (pass.view)
+        *pass.view = PassView{};
+    if (PassBlocks* blocks = pass.blocks) {
+        for (ape::DeferredBlock& block : blocks->blocks)
+            block = ape::DeferredBlock{};
+        blocks->previous = blocks->current == &blocks->blocks[0] ? &blocks->blocks[1] : &blocks->blocks[0];
+    }
+}
+} // namespace
+
+// @func 0x00055558 MsDecibelAI::SpawnStage
+void MsDecibelAI::SpawnStage()
+{
+    if (entity::EntityDef* screenDef = entity::FindEntityDef(0x459E5C35u)) {
+        ape::Matrix34 at;
+        ape::Matrix34FromTranslation(at, {0.0f, 0.0f, 0.0f, 0.0f});
+        entity::EntityPlacement placement("INST_JumboTronA0", screenDef, nullptr, at, {1.0f, 1.0f, 1.0f, 0.0f}, true,
+                                          false, 0);
+        jumboTron = entity::SpawnFromDef(screenDef, placement);
+    }
+
+    spline = FindLevelSplineInstance(0x2102BA9Eu);
+    jumboTronParam = 0.0f;
+    if (spline) {
+        stretchStart = stretchFrom ? spline->FindClosestParam(stretchFrom->GetLocal().translation, nullptr, nullptr)
+                                   : 0.0f;
+        stretchEnd = stretchTo ? spline->FindClosestParam(stretchTo->GetLocal().translation, nullptr, nullptr) : 1.0f;
+    }
+
+    screenView = g_game->silhouetteView;
+    stageCamera = static_cast<ape::world::ApeCameraDef*>(
+        ape::world::FindDef(0x55519E27u, ape::world::kObjType_CameraDef));
+    screenGeom = ape::world::FindGeomInstance(0xA5C3BEA6u);
+    if (screenGeom)
+        screenMaterial = FindMaterialInHierarchy(screenGeom, 0xE0228A41u);
+    singer = nullptr;
+    if (AIManager* manager = GetAIManager())
+        manager->listener = this;
+    ResetPass(g_screenPass);
+    if (field_1824) {
+        screenEntity = field_1824->FindDescendant(0x4245F7C0u);
+        screenEntity->object->SetBoundingRadius(40.0f);
+    }
+    singer = entity::FindEntity(0xFB7FA14Du);
+}
+
+bool MsDecibelAI::ScreenViewReady() const
+{
+    return screenView && stageCamera && screenMaterial && screenEntity;
+}
+
+// @func 0x00056ED0 MsDecibelAI::RecordScreenView
+void MsDecibelAI::RecordScreenView(const agl::AglRenderTarget& mainView)
+{
+    if (!ScreenViewReady())
+        return;
+    screenView->drawScene = &agl::DrawScene;
+    screenView->SetFar(mainView.zFar);
+    screenView->SetNear(mainView.zNear);
+    screenView->SetAspect(mainView.aspect);
+    screenView->SetFov(stageCamera->m_fov);
+    screenView->SetCameraMatrix(stageCamera->m_transform);
+
+    g_screenPass.Begin(screenView, 0xFF);
+    const ape::xml::Color8 top = g_msDecibelJumboTronBGColor0.Get();
+    const ape::xml::Color8 bottom = g_msDecibelJumboTronBGColor1.Get();
+    const uint8_t topBytes[4] = {top.r, top.g, top.b, top.a};
+    const uint8_t bottomBytes[4] = {bottom.r, bottom.g, bottom.b, bottom.a};
+    g_game->DrawScreenGradient(screenView, topBytes, bottomBytes);
+    // The singer is lit by the screen's own light groups.
+    ape::world::ApeObj* body = singer ? singer->object : nullptr;
+    if (body && body->GetType() == ape::world::kObjType_GeomInstance) {
+        auto* renderObj = static_cast<ape::world::ApeRenderObj*>(body);
+        renderObj->SetLightGroupMask(0xD000u);
+        if (renderObj->m_flags142 & 0x80) {
+            renderObj->m_flags142 &= uint8_t(~0x80);
+            renderObj->OnBoundsChanged();
+        }
+        hud::HudQueueObjectDraw2(body, true);
+    }
+    screenMaterial->SetTexture(screenView->texture, 0);
+    g_screenPass.End();
+}
+
+// @func 0x000570A4 MsDecibelAI::OnMainView
+void MsDecibelAI::OnMainView(agl::AglRenderTarget* view)
+{
+    RecordScreenView(*view);
+    QueuePassFlip(g_screenPass);
+}
+
+// @func 0x00057178 MsDecibelAI::OnRenderFrame
+void MsDecibelAI::OnRenderFrame()
+{
+    if (!g_screenPass.wasActive || !ScreenViewReady())
+        return;
+    DrawPassView(screenView, g_screenPass);
+}
+
+// @func 0x00055A60 MsDecibelAI::SetUpFight
+void MsDecibelAI::SetUpFight()
+{
+    field_140 = true;
+    field_1824 = entity::FindEntity(0x03C5B722u);
+    for (int i = 0; i < 4; ++i) {
+        Entity* satellite = entity::FindEntity(0x8FA1420Bu + uint32_t(i));
+        satellites[i] = satellite && satellite->HasTypeBit(1) ? satellite : nullptr;
+    }
+    SpawnStage();
+    field_6CE = false;
+    SyncPhaseWithGoal();
+    if (phase != 3 && phase != 8)
+        field_6CE = true;
+    if (!proxyPoint)
+        return;
+    // One patrol point per phase that has one.
+    int steps = phase;
+    if (phase >= 2)
+        --steps;
+    if (phase >= 4)
+        --steps;
+    if (phase >= 7)
+        --steps;
+    if (phase > 5)
+        --steps;
+    AIProxyPointTable* table = GetAIProxyPointTable();
+    for (int i = 0; i < steps; ++i)
+        proxyPoint = table->AtIndex(proxyPoint->prev);
+    if (phase == 9)
+        return;
+    transform = InstanceTransform(proxyPoint->object);
+    entity->SetTransform(transform);
+}
+
+// @func 0x00059E48 MsDecibelAI::UpdateSatelliteCamera
+void MsDecibelAI::UpdateSatelliteCamera()
+{
+    Entity* player = PlayerCharacter();
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    if (!player || !gameCamera)
+        return;
+    Entity* nearest = nullptr;
+    float nearestSq = 99999.0f;
+    for (Entity* satellite : satellites) {
+        if (!satellite)
+            continue;
+        ape::Vec3 delta;
+        ape::Vec3Sub(delta, satellite->Position(), player->Position());
+        const float distSq = ape::Vec3LengthSq(delta);
+        if (nearestSq > distSq) {
+            nearestSq = distSq;
+            nearest = satellite;
+        }
+    }
+    const float maxDist = g_msDecibelFinalSatCamDist;
+    if (!nearest || !(nearestSq < maxDist * maxDist)) {
+        field_184C = nullptr;
+        if (finalCamera) {
+            gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
+            finalCamera = nullptr;
+        }
+        return;
+    }
+
+    const ape::Vec3 satellite = nearest->Position();
+    const ape::Vec3& self = transform.translation;
+    const ape::Vec3& at = player->Position();
+    ape::Vec3 line = {satellite.x - self.x, satellite.y - self.y, satellite.z - self.z, 0.0f};
+    const ape::Vec3 centre = {(satellite.x + self.x + at.x) * 0.333333f, (satellite.y + self.y + at.y) * 0.333333f,
+                              (satellite.z + self.z + at.z) * 0.333333f, 0.0f};
+    const float length = std::sqrt(ape::Vec3LengthSq(line));
+    const ape::Vec3 onLine = ClosestPointOnSegment(satellite, self, at);
+    ape::Vec3 offLine;
+    ape::Vec3Sub(offLine, at, onLine);
+    const float spread = std::sqrt(ape::Vec3LengthSq(offLine));
+    line = {line.x / length, line.y / length, line.z / length, 0.0f};
+    // The line runs to the left of the current view.
+    const agl::AglRenderTarget* view = g_game->mainView;
+    if (view && ape::Vec3Dot(line, view->camera.xAxis) > 0.0f)
+        line = {-line.x, -line.y, -line.z, 0.0f};
+    const float backOff = spread * g_msDecibelFinalSatCamZMulSly + length * g_msDecibelFinalSatCamZMulSpread +
+                          g_msDecibelFinalSatCamOffsetZ;
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    ape::Vec3 side;
+    ape::Vec3Cross(side, line, up);
+    const float lift = g_msDecibelFinalSatCamOffsetY;
+    const ape::Vec3 eye = {centre.x + up.x * lift - side.x * backOff, centre.y + up.y * lift - side.y * backOff,
+                           centre.z + up.z * lift - side.z * backOff, 0.0f};
+    ape::Vec3 forward = {centre.x - eye.x, centre.y - eye.y, centre.z - eye.z, 0.0f};
+    const float inverse = 1.0f / std::sqrt(ape::Vec3LengthSq(forward));
+    forward = {forward.x * inverse, forward.y * inverse, forward.z * inverse, 0.0f};
+    ape::Matrix34 frame;
+    frame.xAxis = line;
+    ape::Vec3Cross(frame.yAxis, forward, line);
+    frame.zAxis = forward;
+    frame.translation = eye;
+
+    if (finalCamera && field_184C == nearest) {
+        static_cast<camera::FixedCameraMode*>(finalCamera)->SetView(frame);
+        return;
+    }
+    field_184C = nearest;
+    if (finalCamera)
+        gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
+    finalCamera = new camera::FixedCameraMode(gameCamera, frame, 53.5f, nullptr);
+    gameCamera->PushMode(g_msDecibelFinalSatCamInterp, finalCamera, false);
 }
 
 // @func 0x0005A388 MsDecibelAI::SpawnShieldNotes
@@ -647,7 +930,7 @@ void MsDecibelAI::Detach()
     jumboTron = nullptr;
     if (AIManager* manager = GetAIManager())
         manager->listener = nullptr;
-    field_1880 = 0;
+    stageCamera = nullptr;
     AIController::Detach();
 }
 

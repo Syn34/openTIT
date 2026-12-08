@@ -19,6 +19,7 @@
 #include "ape/level/ApeLevelDef.h"
 #include "ape/level/ApeLevelScene.h"
 #include "ape/tuning/ApeTuning.h"
+#include "ape/world/ApeRenderPasses.h"
 #include "sly/LoadingScreen.h"
 #include "sly/SlyApp.h"
 #include "sly/anim/AnimController.h"
@@ -622,7 +623,7 @@ void UpdateLoadingDone(SlyGame& game)
         return;
     SetAppLoading(false);
     agl::GetDisplaySettings().postProcessEnabled = true;
-    // NOTE: the console also sets a word of the frame setup (0x00F88958).
+    ape::world::SetReflectionPassesEnabled(true);
     if (game.StateData(1)[0] == 0) {
         if (auto* plain = static_cast<hud::HudScreen*>(hud::FindType2(kScreen_PlainLoading)))
             plain->Close();

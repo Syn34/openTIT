@@ -103,12 +103,6 @@ void PassEndFrame(void* pass)
     static_cast<RenderPass*>(pass)->EndFrame();
 }
 
-// A pass that was used at least once flips at the end of the frame.
-void QueuePassFlip(RenderPass& pass)
-{
-    if (pass.blocks)
-        QueueEndOfFrameCallback(PassEndFrame, &pass);
-}
 
 agl::AglDrawList* FrameDrawList(SlyGame& game)
 {
@@ -116,6 +110,13 @@ agl::AglDrawList* FrameDrawList(SlyGame& game)
 }
 
 } // namespace
+
+// A pass that was used at least once flips at the end of the frame.
+void QueuePassFlip(RenderPass& pass)
+{
+    if (pass.blocks)
+        QueueEndOfFrameCallback(PassEndFrame, &pass);
+}
 
 // @func 0x00737278 RenderPass::EndFrame
 void RenderPass::EndFrame()
@@ -447,6 +448,8 @@ void SubmitFrame(SlyGame& game)
 
 namespace {
 
+} // namespace
+
 // Last frame's work of `pass`, if it was recorded: its part of the frame's
 // draw list and its call buffer block.
 void ReplayPass(const RenderPass& pass)
@@ -468,6 +471,8 @@ void DrawPassView(agl::AglRenderTarget* target, const RenderPass& pass)
     ReplayPass(pass);
     agl::FinishView(target, nullptr);
 }
+
+namespace {
 
 // The record the game thread finished last frame.
 const FrameRecord& PreviousFrameRecord()

@@ -225,7 +225,7 @@ struct WindFieldParams {
     bool field_68 = false;            // +0x68
 };
 // A wind field (0xB0 bytes) built from such parameters (0x004ACD68 with a
-// parameter block). Null until the wind field module is ported.
+// parameter block).
 WindSystem* WindFieldCreate(const WindFieldParams& params);
 // Occupant capacity of wind triggers (global 0x00F64A30).
 uint16_t WindTriggerCapacity();

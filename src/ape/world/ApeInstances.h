@@ -263,6 +263,8 @@ public:
     // Copies the instance. kClone_Def, or kClone_04 for a world space
     // emitter, gives the copy its own definition (flag 0x20: with its own
     // colour property).
+    // Slot 15: the debug walk (children, skeleton dump).
+    void VirtualSlot15(int count, int arg) override;
     ApeObj* Clone(uint32_t flags) override;
 
     // Gives the emitter a set of cull boxes (null for none): particles
@@ -348,6 +350,11 @@ public:
     // Bit 6 of the property record's flag byte (0x005A8BE4). NOTE: meaning
     // unknown (critters may perch on such a spline under a hidden parent).
     bool GetPropertyFlag6() const;
+
+    // Points the instance at property record 'index' (-1 for none); a
+    // procedural animation of the instance that followed the old record
+    // follows the new one.
+    void SetPropertyIndex(int32_t index);
 
     // 0x11C index into the spline property table, -1 for none. NOTE: set
     // by the level loader (not ported).
