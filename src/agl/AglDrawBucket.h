@@ -66,9 +66,9 @@ public:
     AglRenderCallbackList m_after;          // 0x58
     uint32_t m_capacity = 0;                // 0x9C
     uint32_t m_peakCount = 0;               // 0xA0
-    // NOTE: 0xA4 holds the storage size in bytes and 0xA8 four bytes copied
-    // from per-class globals (0x01164CA0..) when the buckets are created;
-    // nothing in the bucket code reads them.
+    // NOTE: 0xA4 holds the storage size in bytes (not modelled).
+    uint8_t m_debugColor[4] = {};           // 0xA8 colour from the engine table (agl/AglColors.h),
+                                            // set by CreateSceneBuckets; nothing reads it
 
 protected:
     // The before / after callbacks of a bucket whose Draw does its own item

@@ -81,10 +81,10 @@ void HudFrameEnd(float dt);
 
 // Loading screen GUI (objects 0x00F558E8..0x00F558F0, sly/LoadingScreen.cpp):
 // LoadingScreenGuiHide (0x000AC39C) hides it and clears its labels;
-// 0x000AC698 shows it over a fresh render target
-// ("RenderTarget_LoadingScreenGUI"), 0x000AC83C names the resource of that
-// target the main loop releases once the frame is done with it (both not
-// ported: they need the display texture of the agl layer).
+// LoadingScreenGuiShow (LoadingScreenPrepareGui, 0x000AC698) shows it over
+// a fresh render target ("RenderTarget_LoadingScreenGUI");
+// LoadingScreenGuiResource (LoadingScreenGuiImage, 0x000AC83C) names the
+// image of that target the main loop releases once the frame is done with it.
 void LoadingScreenGuiHide();
 void LoadingScreenGuiShow();
 void* LoadingScreenGuiResource();

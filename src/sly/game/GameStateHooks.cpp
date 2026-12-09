@@ -12,6 +12,7 @@
 #include "sly/game/GameStateHooks.h"
 #include "sly/levels/ai/AIController.h"
 #include "sly/gameplay/MinigameClasses.h"
+#include "sly/gameplay/HideoutMinigame.h"
 #include "sly/game/SlyGameRender.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/EntityModuleApi.h"
@@ -176,8 +177,8 @@ bool GuiMovieFinished(void* movie)
 }
 void ResetMovieMemory() {}
 bool MovieSystemBusy() { return false; }
-bool MovieFramesReleased() { return false; }
-void SetMovieReleased(bool) {}
+bool MovieFramesReleased() { return agl::WantsMovieMemory(); }
+void SetMovieReleased(bool released) { agl::SetMovieMemoryRequested(released); }
 void* ActiveBinocucom() { return nullptr; }
 bool GadgetViewOpen(void*) { return false; }
 const GadgetCamera* GadgetViewCamera(void*, uint32_t) { return nullptr; }
@@ -263,7 +264,13 @@ void AnimStreamerLevelStart() {}
 void AnimClipsLevelStart() {}
 void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
-gameplay::Minigame* CreateLevelMode1(SlyGame&, const void*) { return nullptr; }
+// The hideout game mode (0x660 bytes, constructor 0x003B835C) on the
+// level's hideout mechanic block; it has no owner.
+gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params)
+{
+    const auto* levelParams = static_cast<const LevelParams*>(params);
+    return new gameplay::HideoutMinigame(&game, levelParams, &levelParams->mechanic.hideout, nullptr);
+}
 void SetEntitySuspendDistance(float) {}
 // The first three are the renderer's scene switches (0x010DDAD4..6: render
 // hook early, outlines late, emitter glow); the fourth selects the single

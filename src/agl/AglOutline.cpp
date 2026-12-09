@@ -2,6 +2,8 @@
 #include "agl/AglOutline.h"
 
 #include "agl/AglRenderQueue.h"
+#include "agl/AglState.h"
+#include "agl/AglDrawBucket.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -309,13 +311,29 @@ void AglOutlineSystem::Draw()
     DrawLines();
 }
 
-// TODO(0x00516CD0 DrawOutlineLines): binds the LineOutline programs and the
-// geometry buffer's vertex attributes, sets vertex constant 6 to
-// {0.05, 0, 1 / zFar, (zFar - zNear) / (zNear * zFar)} and has SPU jobs
-// (0x00516970 / 0x0051669C) write the draw commands for the generated
-// lines. Nothing to draw until the outline geometry is generated.
+// Sets up the line pass: the LineOutline programs, vertex constant 6 =
+// {0.05, 0, 1 / zNear, (zNear - zFar) / (zNear * zFar)} of the view being
+// drawn; the render state is forgotten after. (The console also binds the
+// geometry buffer's vertex layout here; on the PC a draw of the buffer
+// would pass the layout itself, see DrawInlineVertices.)
+// NOTE: the console then starts SPU jobs (0x00516970 / 0x0051669C) that
+// write one line draw per generated edge set into the command buffer; the
+// PC generates no outline geometry yet (GenerateOutlineGeometry), so there
+// is nothing to draw.
+// @func 0x00516CD0 DrawOutlineLines
 void AglOutlineSystem::DrawLines()
 {
+    if (jobs.Count() == 0 || !material || !geometry)
+        return;
+    BindTechniquePrograms(material->shaderClass->GetTechnique(0));
+    const AglRenderTarget* view = GetRenderingView();
+    const float zNear = view ? view->zNear : 1.0f;
+    const float zFar = view ? view->zFar : 100.0f;
+    const float depthParams[4] = { 0.05f, 0.0f, 1.0f / zNear, (zNear - zFar) / (zNear * zFar) };
+    Cmd().SetVertexProgramConstants(6, 4, depthParams);
+    CommitFragmentProgram();
+    pendingDrawJobs.store(0);
+    InvalidateRenderState();
 }
 
 // @func 0x005244A8 AglOutlineSystem::WaitForDrawJobs

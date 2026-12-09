@@ -18,6 +18,7 @@
 namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; class ApeSplineDef; struct ApeTagData; }
 namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace sly::hud { class HudObject; }
+namespace sly { class Spawner; }
 namespace sly::entity { class GameCamera; class ActorEntity; class EntityDef; struct EntityHitRecord; }
 namespace sly::camera { class CameraMode; class StrafeCameraMode; }
 namespace sly { class WindSystem; }
@@ -71,9 +72,9 @@ public:
     void ExitState() override;
     void OnProxyPointReached() override;
     bool UsesNavigation() override;
-    // Slot 52: empty for critters.
-    // @func 0x0001ECC4 CritterAI::Slot52
-    void Slot52() override {}
+    // Slot 52: critters ignore body contacts.
+    // @func 0x0001ECC4 CritterAI::OnContact
+    void OnContact(physics::ContactPointEvent& event) override { (void)event; }
 
     void TickEntity(float dt) override;
     void OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value) override;
@@ -383,6 +384,12 @@ public:
 // combat settings.
 class EnemyAI : public AIController {
 public:
+    // Slot 52: a shrunk enemy touched by the player gets the squash
+    // message from the player (0xB939F916); in state 40 contacts are
+    // disabled; thrown (state 42) it hits the other entity (a non-player
+    // gets the message from it), is told once when kEA_Bit1 is set, and
+    // turns to face the first wall it hits (0x00033BB0).
+    void OnContact(physics::ContactPointEvent& event) override;
     // The target is within the longer of the ranged and far attack ranges
     // and, when the settings ask for it, in sight (0x00034444).
     bool TargetInAttackRange();
@@ -712,11 +719,16 @@ struct BismarquePhase {         // 0x74 bytes
     uint16_t field_0E = 0;
     uint8_t field_10[8];
     BismarqueStepList normal;   // +0x18
-    uint8_t field_24[0x1C];
+    uint8_t field_24[0x08];
+    // +0x2C names of the barrier attack's parts that spawn the alternative
+    // barrier (BismarqueAI::attackDefs[2]); the other parts spawn attackDefs[1].
+    BismarqueStepList altBarrierParts;     // items are uint32_t names
+    uint8_t field_38[0x08];
     BismarqueStepList modeB;    // +0x40 controller mode bit 31
     uint8_t field_4C[0x08];
     BismarqueStepList modeC;    // +0x54 controller mode bit 30 (wins over bit 31)
-    uint8_t field_60[0x0C];
+    uint8_t field_60[0x08];
+    uint32_t stalactiteCount = 0;   // +0x68 ground markers BismarqueAI::SpawnStalactiteMarkers places
     uint32_t splineName = 0;    // +0x6C level spline of the phase (when it has normal steps)
     float field_70 = 0.0f;      // +0x70 scaled by Entity.Bismarque.Health into BismarqueAI +0x2FC
 };
@@ -741,7 +753,16 @@ struct BismarquePattern : entity::EntityComponent {
     uint8_t field_18[0x08];
     List<uint32_t> spawnerNames;           // +0x20 spawners the attacks use
     List<RetreatPointNames> retreatPoints; // +0x34
-    uint8_t field_48[0x10];
+    // +0x48 parts of the barrier attack entity (attackDefNames[0]) where
+    // the barriers spawn.
+    struct NameList {
+        const uint32_t* items = nullptr;
+        uint32_t field_04 = 0;
+        uint16_t count = 0;         // +0x08
+        uint16_t field_0A = 0;
+        uint32_t field_0C = 0;
+    };
+    NameList barrierParts;
     BismarquePhase phases[3];              // +0x58, one per fight phase
     uint32_t field_1B4 = 0;
     uint32_t travelSplineName = 0;         // +0x1B8 level spline of the travel steps
@@ -750,6 +771,11 @@ struct BismarquePattern : entity::EntityComponent {
 
 class BismarqueAI : public AIController {
 public:
+    // Slot 52: the player's body passes through his while he charges
+    // (states 13/14); running into a wall (static geometry, layers 1 and
+    // 23, steeper than 60 degrees) ends the charge run (3 -> 4, 13 -> 14)
+    // (0x00048D30).
+    void OnContact(physics::ContactPointEvent& event) override;
     // Empty lists and pool, no attack running, the counter attack and QTE
     // intro timers at their tuning maxima (0x000175FC).
     BismarqueAI();
@@ -807,12 +833,24 @@ public:
     // player's velocity; its writer is not ported); the origin without a
     // player (0x007353C8).
     ape::Vec3 PredictPlayerPosition(float dt) const;
-    // +0x220 two cull manager handles (each a 16-bit handle and an in-use half).
-    struct CullHandle {
-        uint16_t handle;
-        int16_t used;
-    };
-    CullHandle cullHandles[2] = {};
+    // +0x220 effect manager handles of the two foot trails (the ice
+    // skating ribbons; the low half is cleared when one ends).
+    uint32_t footTrails[2] = {};
+    // Slot 7: the boss meters show (hidden in states 23-25); a queued hit
+    // is applied (stopping at the phase's health threshold, which in the
+    // beatdown state 27 ends the phase: the phase script's state, and
+    // state 28 or, after the last phase, 30); the foot trails follow his
+    // feet while they are at the ice level (0x0003FAE8).
+    void TickEntity(float dt) override;
+    // +0x2FC..+0x308 a hit waiting for TickEntity. NOTE: the writer is not
+    // ported.
+    float phaseHealthThreshold = 0.0f;     // +0x2FC
+    Entity* queuedHitSource = nullptr;     // +0x300
+    float queuedHitAmount = 0.0f;          // +0x304
+    bool hitQueued = false;                // +0x308 bit 31
+    // +0x270 the script whose states mark the beatdown phases. NOTE: the
+    // writer is not ported.
+    ape::ApeAnimScriptInstance* phaseScript = nullptr;
     AICameraMode* fightCamera = nullptr;   // +0x26C the strafe camera mode of the fight
     // Slot 2: sets up the fight: listener groups, health, the playfield
     // centre, the blizzard (off), the pattern and its spawners, retreat
@@ -820,7 +858,7 @@ public:
     // triggers, the strafe camera, then the first phase (or a debug jump
     // to the minigame or beatdown states) and the two hand bones (0x0003E4D8).
     void Attach(Entity* entity) override;
-    int32_t bones[2] = {-1, -1};           // +0x228 bones 0x7BF1ACBB / 0x7BF1ACC1 of the character
+    int32_t bones[2] = {-1, -1};           // +0x228 the feet: bones 0x7BF1ACBB / 0x7BF1ACC1 of the character
     EntityComponent* fxComponent = nullptr;     // +0x268 the character's FX power component (type 0x17)
     // +0x274 entity definitions 0x3F039EAC, 0x28CF76CC and 0xF393A4E2.
     // NOTE: names not known.
@@ -900,13 +938,13 @@ public:
     void SetFightVisualsHidden(bool hidden);
     // +0x148 the spawners of the pattern (one per spawner name) and the
     // indices into it that are free (+0x15C).
-    ape::ApeTArray<void*> spawners{0x40, nullptr, true};       // +0x148
+    ape::ApeTArray<Spawner*> spawners{0x40, nullptr, true};    // +0x148
     ape::ApeTArray<uint32_t> freeIds{0x40, nullptr, true};    // +0x15C ids returned by ClearAttackRecords
-    // +0x170 records of what the attack spawned. NOTE: only the fields
-    // ClearAttackRecords reads are named.
+    // +0x170 the stalactite ground markers placed at spawners
+    // (SpawnStalactiteMarkers); a record holds its spawner slot until cleared.
     struct AttackRecord {
-        uint8_t field_00[0x10];
-        uint32_t field_10;
+        ape::Vec3 field_00;                   // +0x00 zero when created
+        Spawner* spawner;                     // +0x10
         uint32_t field_14;                    // +0x14 non-zero: the id is not recycled
         Entity* entity;                       // +0x18
         uint32_t field_1C;
@@ -925,12 +963,46 @@ public:
     // the ground plane) that lies ahead of Bismarque; a random one when none
     // does; null without points (0x000447E8).
     RetreatPoint* PickRetreatPoint();
-    ape::ApeTArray<Record<0x20>> list198{4};             // +0x198
+    // +0x198 health pickups dropped where Bismarque stood (message
+    // 0xC3BDFD8D): the spot and the spawned spawnDefs[2] entity.
+    struct DroppedPickup {
+        ape::Vec3 position;
+        Entity* entity;
+        uint8_t field_14[0x0C];
+    };
+    ape::ApeTArray<DroppedPickup> droppedPickups{4};
+    // Where a ray from one metre above `point` straight down (20 m, layer
+    // filter 5) first hits; one metre above `point` when nothing is hit
+    // (0x00040AE8).
+    static ape::Vec3 GroundBelow(const ape::Vec3& point);
+    // A ground marker for a falling stalactite near where the player will be
+    // (Stalactite.PredictFutureTime ahead, a metre off in a random
+    // direction), pushed clear of the other markers (Stalactite.Diameter)
+    // and kept in the playfield; its record holds the drop point
+    // Stalactite.GroundOffset above the ground (inlined in OnMessage).
+    void AddStalactiteMarker();
+    // Slot 12: the fight script's messages: stalactite markers (placed,
+    // turned mid / end coloured, dropped, spawner driven), the blizzard on
+    // and off, the barrier attack and its throw, barriers and stalactites
+    // going away, the effect phase script, skate blur, the fight visuals,
+    // repelling the player, health loot and pickups; then the base
+    // (0x00041B78).
+    void OnMessage(const entity::EntityMessage& msg) override;
     // +0x1AC pool of ten 16-byte records (begin/end/cursor, capacity +0x1BC).
     std::vector<std::array<uint8_t, 16>> pool1AC;
     // +0x1C4 ice barriers spawned this attack, waiting to be thrown.
     ape::ApeTArray<Entity*> pendingBarriers{0x40, nullptr, true};
-    ape::ApeTArray<Record<4>> list1D8{0x40, nullptr, true};   // +0x1D8
+    // +0x1D8 barriers of the current attack that are the alternative kind.
+    ape::ApeTArray<Entity*> altBarriers{0x40, nullptr, true};
+    // Places Entity.Bismarque phase's stalactiteCount ground markers
+    // (spawnDefs[1]) below the free spawners nearest the player, each
+    // taking its spawner slot into an attack record (0x000404E0).
+    void SpawnStalactiteMarkers();
+    // Starts the ice barrier attack: spawns the attack entity (attackDefs[0])
+    // above Bismarque (Entity.Bismarque.IceBarrier.YOffset) and a barrier at
+    // each of its parts, then repels the player and enters the first step's
+    // state (0x00041314).
+    void StartBarrierAttack();
     // +0x1EC ice barriers being thrown, each with its throw delay.
     struct ThrownBarrier {
         Entity* entity;
@@ -1236,6 +1308,24 @@ void ElJefeDisableArenaTriggers();
 class MsDecibelAI : public AIController {
 public:
     ~MsDecibelAI() override;
+    // Slot 2: binds the two glass block sets (groups from
+    // Entity.MsDecibel.Glass.Row1-7), shows the two platform rigs, makes the
+    // five lane spline definitions ("Spline_Rail_Music<n>", 37 points) with
+    // their instances (tags of spline 0xD7B5B5E2), spawns the 256 lane notes
+    // ("INST_MusicNoteA<n>"), resets the fight and enters state 0
+    // (0x00052748).
+    void Attach(Entity* entity) override;
+    // Slot 56: per state the clip she plays; the intro (3) also resets the
+    // lane notes, the shield burst (4) fires sixteen notes, the bounce
+    // states keep her root motion vertical, the charge (18) lets the players
+    // target again, the cut scene (23) stops her body and the end (25)
+    // hides her and posts the fight's last goal event (0x00058A00).
+    void EnterState() override;
+    // Slot 57: the glass sequence (2), the lanes (3), the shield (4), the
+    // beatdown time (5), the note spray (10), the projectile volley (14),
+    // the trunk swipe (17) and the final dash at the satellites (19, 20)
+    // (0x0005A6A0).
+    void UpdateState(float dt) override;
     void TickEntity(float dt) override;
     bool IsEngaged() override;
     bool IsBoss() override;
@@ -1299,7 +1389,7 @@ public:
     // target settings (0x0005B430).
     void ExitState() override;
     Entity* stageEntities[2] = {};  // +0x6D0 / +0x6D4 NOTE: shown by the intro, roles unknown
-    // +0x6DC entities the fight spawned (released, killing them, on detach).
+    // +0x6DC the lane notes ("INST_MusicNoteA<n>"; released, killing them, on detach).
     static constexpr int kMaxSpawned = 256;
     Entity* spawned[kMaxSpawned] = {};
     // +0x13DC / +0x13F0 the five lanes of the platform set-up: spline
@@ -1310,18 +1400,33 @@ public:
     // +0x6D8 the platform rig of the running platform phase (one of
     // stageEntities).
     Entity* laneRig = nullptr;
-    // +0x140C tags the lane spline instances carry. NOTE: set by Attach (not
-    // ported).
+    // +0x140C tags the lane spline instances carry (those of spline 0xD7B5B5E2).
     ape::world::ApeTagData* laneTags = nullptr;
-    uint32_t field_144 = 0;         // +0x144 NOTE: cleared when phase 6 starts
-    uint32_t field_148 = 0;         // +0x148 NOTE: cleared when phase 6 starts
+    float glassSequenceTime = 0.0f; // +0x144 time since the last glass group shattered (state 2)
+    int32_t glassGroup = 0;         // +0x148 glass group (0..2) shattering next
+    // The lane notes (+0x6DC spawned): a ring of the notes travelling down
+    // the lanes from noteTail to noteHead.
+    float noteSpawnTimer = 0.0f;    // +0x6C8 time since the last beat
+    uint8_t noteHead = 0;           // +0x6CC
+    uint8_t noteTail = 0;           // +0x6CD
+    float noteTime[256] = {};       // +0xADC seconds each note has travelled
+    int32_t noteLane[256] = {};     // +0xEDC lane of each note
+    uint8_t field_12DC[256] = {};   // +0x12DC NOTE: cleared on launch, never read here
+    // +0x1408 the lane the music camera follows (the player's spline, then the middle lane).
+    ape::world::ApeSplineInstance* cameraLane = nullptr;
+    bool field_1821 = false;        // +0x1821 NOTE: cleared by Attach
+    // Launches the next lane note on `lane` with `time` already travelled.
+    void LaunchNote(int lane, float time);
+    // The final dash hits a satellite: her character takes damage, the
+    // satellite is detached and destroyed and state 21 starts.
+    void CrashIntoSatellite(int index);
     // Rebuilds the five lane splines along the rig's chain of 37 bones
     // (from bone 0x047052BE + 36 down to it), each offset sideways by -2, -4,
     // 0, 4 or 8 m and 0.2 m up, with tangents along the bones' z axes a third
     // of the distance to the previous point long (0x000533A0).
     void BuildLaneSplines();
     float musicNoteTime = 0.0f;     // +0x1410 time the final phase's notes have been flying
-    entity::EntityDef* musicNoteDef = nullptr;   // +0x1414 NOTE: set by Attach (not ported)
+    entity::EntityDef* musicNoteDef = nullptr;   // +0x1414 definition 0x6ED5FCC6
     // Spawns a music note (an entity of musicNoteDef named
     // "INST_Shield_<state time>") at `frame`, flying along its z axis at
     // `speed`; it is kept (counted) until detach. Nothing happens once 256
@@ -1348,7 +1453,7 @@ public:
     camera::CameraMode* finalCamera = nullptr;    // +0x1844 removed when state 19 ends
     AICameraMode* fightCamera = nullptr;   // +0x1848
     Entity* field_184C = nullptr;   // +0x184C the satellite the final camera frames (cleared with it)
-    // +0x182C the four satellites of the final phase. NOTE: writer not ported.
+    // +0x182C the four satellites of the final phase (SetUpFight).
     Entity* satellites[4] = {};
     // The final phase's satellite camera: with the player within
     // Entity.MsDecibel.Final.SatCamDist of the nearest satellite, a fixed
@@ -1358,6 +1463,30 @@ public:
     // length times SatCamZMulSpread); it is replaced when the nearest
     // satellite changes and removed when none is close (0x00059E48).
     void UpdateSatelliteCamera();
+    // The platform phases' lanes: the rig's lane lights, the lane splines
+    // rebuilt, the lane attacks and the intro camera (0x00054880).
+    void UpdatePlatformLanes(float dt);
+    // Slot 4: keeps the player as her (counted) target; nothing while there
+    // is none, while her character is out of play (flags bits 5/6, unless
+    // in state 23) or in state 25. Base update, music notes and screen,
+    // the fight's set-up two frames in; then the strafe camera of the
+    // platform phases (2, 4, 7: shield settings, or the stunned ones by the
+    // player's distance in state 5) and the final phase (9: the bounce
+    // settings in states 11/12), her cull distance, the shock wave, the
+    // counter attack checks, the win state (24) once the player is dead,
+    // standing on her patrol point, facing the player and catching up with
+    // the goal. While the game holds the AI back (or in state 23) only the
+    // intro's lanes run (state 3) (0x00056468).
+    void Update(float dt) override;
+    // Slot 54: a hit (kF1_Hit) stops the player's scripted animation and
+    // sends her script 0x04190F85; in the final phase enough hits make her
+    // charge (state 18). Otherwise a platform phase whose health threshold
+    // she has fallen to ends: the phase's goal event is posted, her health
+    // capped, she steps back to the previous patrol point, the fight camera
+    // goes and the cut scene state (23) starts (phases 4 and 7 with their
+    // jump-off point and clip); above the threshold she staggers (state 5)
+    // (0x00057E30).
+    bool Think(float dt) override;
     // The fight's set-up (from the first update): the stage entities and the
     // four satellites ("8FA1420B".."0E" with type bit 1) are looked up, the
     // stage objects made, the phase caught up with the job's goal, and she
@@ -1389,7 +1518,9 @@ public:
     ape::world::ApeCameraDef* stageCamera = nullptr; // +0x1880 camera definition 0x55519E27
     Entity* singer = nullptr;                        // +0x1884 entity 0xFB7FA14D shown on the screen
     bool field_140 = false;         // +0x140 set by SetUpFight
-    bool field_6CE = false;         // +0x6CE NOTE: set unless the phase is 3 or 8
+    // +0x6CE set by SetUpFight unless the fight resumed in a platform phase:
+    // the platform intro then plays (lights scroll in, lanes hidden).
+    bool playPlatformIntro = false;
     Entity* field_1824 = nullptr;   // +0x1824 entity 0x03C5B722
     // +0x1854 the stage's video screen ("JumboTron") that slides along the
     // fight spline; released (killed) on detach when still alive.
@@ -1530,6 +1661,12 @@ public:
     // the only phase object, Paradox's health drops to a third and state 4
     // begins (0x0005DBA0).
     void StartPhaseThree();
+    // The grind version of phase 3: the player's body stops, Paradox starts
+    // GrindInitialLead along the first of the eleven grind splines
+    // (0x48A30841..49, 0xCBBE000F/10, the phase objects), his health drops
+    // to a third and state 2 begins (0x0005DD20). NOTE: the caller is not
+    // known.
+    void StartGrindPhase();
     // Phase 2: the player's body stops, the five objects named by the arena
     // script's variables 0xF9E58103, 0x65A11202, 0xD15CA301, 0xB6B2CE06 and
     // 0x226E5F05 become the phase objects, Paradox's health drops to two
@@ -1569,6 +1706,16 @@ public:
     void EnterState() override;
     // Hides the HUD bar of field_1D4 once (states 5, 7, 9, 10).
     void HideCurrentBar();
+    // Shows HUD bar `bar` (-1: none) as the QTE prompt in the clash state 6,
+    // putting back a hidden bar first and dropping the old prompt.
+    void ShowPromptBar(int32_t bar);
+    // Slot 12: nothing without a player character (type bit 1); the fight
+    // scripts drive the bars (which bar is current, prompts, hide/show
+    // and their timings), the phases (start one to three, the grind phase,
+    // the end of the phase sequence with its "phase done" game event),
+    // camera clips, the player's clips and damage, the test sequence, phase
+    // splines, and the lose state 13; then the base handles it (0x0005ECB8).
+    void OnMessage(const entity::EntityMessage& msg) override;
     // Slot 58: states 7, 9 and 10 end after field_1CC seconds (9 also plays
     // the phase cut scene), state 4 ends when the fight camera's clip is
     // done; in state 0 (not in phase 3) the player coming near makes the
@@ -1585,7 +1732,7 @@ public:
     float splineParam = 0.0f;     // +0x13C where Paradox is on the current phase spline (0..1)
     ape::Vec3 grindJumpFrom{};    // +0x150 where the jump to the next spline started
     int32_t phaseObjectCount = 0;               // +0x140
-    ape::ApeRefCounted* phaseObjects[8] = {};   // +0x160 NOTE: capacity assumed
+    ape::ApeRefCounted* phaseObjects[16] = {};  // +0x160 (room up to +0x1A0)
     entity::GameCamera* fightCamera = nullptr;          // +0x1A0 attached to the player during the fight
     camera::StrafeCameraMode* strafeMode = nullptr;    // +0x1A4
     camera::CameraMode* cameraMode = nullptr;          // +0x1A8 the phase camera (PlayCamera)

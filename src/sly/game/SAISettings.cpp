@@ -166,11 +166,10 @@ SettingVec3Param ShakeMinDistance("ShakeMinDistance", kParam_Optional, 0.08f, 0.
 SettingVec3Param ShakeMaxDistance("ShakeMaxDistance", kParam_Optional, 0.015f, 0.09f, 0.35f);
 
 SAI_PARAM(NumOfSide, "NumOfSide", kDTD_Int1, Int(12));
-// NOTE: the defaults are copied from the engine colour globals 0x01164CA0 and
-// 0x01164CAC, which are filled at start-up elsewhere; their values are not
-// known here (0x01164CA0 is assumed to be the default object colour).
-SettingColorParam Color("Color", kParam_Optional, 0x80, 0x80, 0x80, 0x80);
-SettingColorParam AlertColor("AlertColor", kParam_Optional, 0, 0, 0, 0);
+// The defaults are copied from the engine colour globals 0x01164CA0 (white)
+// and 0x01164CAC (red).
+SettingColorParam Color("Color", kParam_Optional, 0xFF, 0xFF, 0xFF, 0xFF);
+SettingColorParam AlertColor("AlertColor", kParam_Optional, 0xFF, 0, 0, 0xFF);
 
 SAI_PARAM(GroupActivationTrigger, "ActivationTrigger", kDTD_String, Str(nullptr));
 SAI_PARAM(GroupStartEnabled, "StartEnabled", kDTD_Bool, Bool(true));

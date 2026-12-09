@@ -1,5 +1,7 @@
 // openTIT - Small math helpers of the game layer.
 #include "sly/game/GameMath.h"
+#include "agl/gpu/GpuTypes.h"
+#include "agl/AglDrawList.h"
 
 #include "agl/AglDisplay.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -762,6 +764,41 @@ void QueueObjectFadeDraw(ape::world::ApeObj* object, agl::AglMaterial* const* ma
         request.extraSize = 4;
     }
     calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
+}
+
+// @func 0x004A75A8 DrawTrianglesXZ
+void DrawTrianglesXZ(const ape::ApeTArray<ape::Vec3>& triangles, const uint8_t color[4], agl::AglMaterial* material)
+{
+    const uint16_t count = triangles.Count();
+    if (!material || count == 0)
+        return;
+    float minX = triangles[0].x, maxX = minX, minZ = triangles[0].z, maxZ = minZ;
+    for (const ape::Vec3& p : triangles) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minZ = std::min(minZ, p.z);
+        maxZ = std::max(maxZ, p.z);
+    }
+    if (!g_game || !g_game->frameRing || !g_game->frameRing->current)
+        return;
+    agl::AglDrawList& list = *g_game->frameRing->current;
+    list.SetMaterial(material, 0);
+    list.SetWorldMatrix(ape::world::kWorldIdentity, 0);   // console global 0x01164BD0
+    agl::AglDrawPrimitive primitive;
+    list.AllocPrimitive(&primitive, uint8_t(agl::gpu::PrimitiveType::Triangles), count, 0);
+    const float width = maxX - minX, depth = maxZ - minZ;
+    agl::AglDrawVertex* out = primitive.vertices;
+    for (const ape::Vec3& p : triangles) {
+        out->position[0] = p.x;
+        out->position[1] = p.y;
+        out->position[2] = p.z;
+        out->uv[0] = (p.x - minX) / width;
+        out->uv[1] = (p.z - minZ) / depth;
+        for (int c = 0; c < 4; ++c)
+            out->color[c] = color[c];
+        ++out;
+    }
+    list.EndPrimitive();
 }
 
 } // namespace sly

@@ -6,9 +6,12 @@
 // the arcade cabinet or looks at the collected treasures. The director
 // script's object variables are the camera targets of those views.
 //
-// Ported so far: the constructor, the round set-up (Reset, slot 20) with its
-// helpers, the shutdown (slot 21) and the pause hook (slot 10). The update
-// (OnMessage 0x003C98F8) and its view handlers are not ported.
+// Layer 0 states: 0 opening (start movie), 1 a view takes input (the
+// current view's update runs), 2 the ThiefNet shop (HUD 0x800), 3 the level
+// board, 4 the episode select (HUD 0x1000), 5 the job list (HUD 0x2000),
+// 6 / 7 NOTE: unidentified menus, 8 the costume select, 9 the treasure room,
+// 10 the camera moves to another view (or to one of the menus: the state
+// data's action runs when it arrives).
 #pragma once
 
 #include "sly/gameplay/Minigame.h"
@@ -20,9 +23,11 @@
 
 namespace ape::world { class ApeObj; }
 namespace sly {
+struct AppPlayer;
 namespace audio { struct SoundName; }
 namespace camera { class CameraMode; }
 namespace entity { class Entity; }
+namespace game { struct Episode; }
 namespace gameplay {
 
 class HideoutMinigame : public Minigame {
@@ -56,9 +61,9 @@ public:
         static constexpr uint32_t kState_Selectable = 0xACC3FD87u;
         static constexpr uint32_t kState_Unavailable = 0x5F9B8391u;
         // Flags (+0x68).
-        static constexpr uint8_t kFlag_Active = 0x80;   // set when the hideout opens
+        static constexpr uint8_t kFlag_PlayState = 0x80;   // the state's clip plays at the next update
 
-        uint32_t state = kState_Selectable;         // +0x00
+        uint32_t state = kState_Selectable;         // +0x00 the character's clip (name hash)
         uint32_t field_04[3] = {};
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10 rotation of the entity when placed
         ape::Vec4 targetRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x20
@@ -82,18 +87,174 @@ public:
     struct ViewTarget {
         ape::Vec3 position{};
         ape::Vec3 target{};
-        uint32_t field_20 = 0;
+        float time = 0.0f;   // +0x20 time since the move started
     };
 
     // One of the five costumes' presentation records (0x30 bytes).
     struct CostumeSlot {
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x00 the costume entity's rotation
         ape::Vec4 targetRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10
-        uint32_t field_20 = 0;
-        uint16_t field_24 = 0;
-        uint16_t field_26 = 0;
+        // +0x20: the costume entity while it turns from `rotation` to
+        // `targetRotation` (cleared when the turn ends), +0x24 its sound.
+        entity::Entity* turning = nullptr;
+        uint32_t voice = 0;                                // +0x24 audio::VoiceId
         audio::SoundName* sound = nullptr;                 // +0x28 sound 0x97DD65BB
     };
+
+    // The hideout's inputs (+0x5F0 / +0x5FC). Each is one pad button (see
+    // kInputButtons); the last two are read straight from the pad without
+    // latching. NOTE: names unknown.
+    enum HideoutInput {
+        kInput_0, kInput_1, kInput_2, kInput_3, kInput_4, kInput_5, kInput_6,
+        kInput_7,   // button 0x10, only with the second pad connected
+        kInput_8, kInput_9,
+        kInput_RawButton80,   // +0x5FA
+        kInput_RawButton10,   // +0x5FB (second pad only)
+        kInputCount
+    };
+
+    // 0x003BE554: latches the presses of this frame (the latched inputs
+    // stay set until ReadInput takes them).
+    void LatchInput(const AppPlayer& pad);
+    // 0x003C6900: the inputs of this frame: none while the input delay
+    // runs, else the latched and new presses; any input restarts the delay
+    // (Mechanic.Hideout.InputDelayTime). The latches are cleared.
+    void ReadInput(const AppPlayer& pad, float dt);
+    // 0x003BB8AC: every station character but `except` gets a new target
+    // for `view` (0 / 1: its first / second point; 2: the level select,
+    // its third point, or the fourth for Sly and Bentley in view mode 3 with
+    // flag 24; 3: the fourth point, Murray stays while no job is open and
+    // Sly and Bentley stay without flag 24; 4: the fifth point; others: the
+    // origin); the move starts from where the character stands now and takes
+    // the mechanic's +0x00 time.
+    void PlaceStations(int view, entity::Entity* except);
+    // The hideout's views (+0x608 is the current one; the view blocks of
+    // the mechanic are in this order). NOTE: names from the hideout tunables
+    // that switch views 2 and 3 (Van, Arcade); view 4 is assumed to be the
+    // ThiefNet laptop.
+    enum View : int32_t {
+        kView_Character = 0, kView_Costume = 1, kView_Van = 2, kView_Arcade = 3, kView_ThiefNet = 4,
+    };
+    // Layer 0 state data while the view changes (state 10).
+    struct ViewChange {
+        uint32_t scriptState;      // +0x00 the director script state played first
+        int32_t nextView;          // +0x04 the view the camera goes to
+        int32_t action;            // +0x08 Action run when the camera arrives (0: enter nextView)
+        game::Episode* job;        // +0x0C kAction_StartJob: the job to start
+        bool reenter;              // +0x10 the view is entered again (from one of its menus)
+    };
+    ViewChange& ChangeData() { return *reinterpret_cast<ViewChange*>(StateData(0)); }
+    int32_t NextView() { return ChangeData().nextView; }
+    // What happens when the camera arrives (0x003BDD28 RunAction).
+    enum Action : int32_t {
+        kAction_None = 0,
+        kAction_Travel = 1,         // the travel dialog for the level's DestLevel
+        kAction_StartJob = 2,       // ViewChange::job starts
+        kAction_Shop = 3,           // the ThiefNet shop (state 2)
+        kAction_LevelBoard = 4,     // state 3
+        kAction_EpisodeSelect = 5,  // state 4
+        kAction_JobList = 6,        // state 5
+        kAction_State6 = 7,
+        kAction_State7 = 8,
+        kAction_CostumeSelect = 9,  // state 8
+        kAction_Treasures = 10,     // state 9
+    };
+
+    // Slot 9 (0x003C98F8): the hideout's update (see the layer 0 states).
+    bool OnMessage(const Message& message) override;
+    // The configuration block of a view (the director script states of
+    // its transitions).
+    const LevelParams::StationView& ViewConfig(int view) const;
+    // 0x003C60C8: the view switches left / right (inputs 0 / 1, or forced
+    // while flags618 bits 25..27 are set): the current view is left, the
+    // camera moves (state 10). False when nothing switched.
+    bool SwitchViews();
+    // 0x003BDD28: runs an Action.
+    void RunAction(int action);
+    // Menu updates: 0x003C95A8 the ThiefNet shop (state 2), 0x003C9160 the
+    // episode select (state 4), 0x003C8CD8 the job list (state 5). Back
+    // (input 8) closes the menu; once its element is hidden the camera
+    // returns to the level board (or flips to the other page). True when the
+    // state changed.
+    bool UpdateShop();
+    bool UpdateEpisodeSelect();
+    bool UpdateJobList();
+    // View updates while the view takes input (state 1) and the states
+    // that share them. TODO: not ported (stubs).
+    void UpdateCharacterView(float dt);      // 0x003C3810 view 0
+    bool UpdateCostumeView(float dt);        // 0x003C25C8 view 1, state 8
+    bool UpdateLevelView(float dt);          // 0x003C1820 view 2, state 3
+    void UpdateArcadeView(float dt);         // 0x003C0CE8 view 3
+    bool UpdateTreasureView(float dt);       // 0x003BEDA0 view 4, state 9
+    bool UpdateState6(float dt);             // 0x003C7950
+    bool UpdateState7(float dt);             // 0x003C6EA8
+    // Entering views 0 / 4 (0x003BD7D8 / 0x003BC0B8) and the character
+    // select's selection (0x003BCB20).
+    void ShowCharacterSelect();
+    void ShowTreasureView();
+    void SelectStation(uint32_t from, uint32_t to, int32_t fromPage, int32_t toPage);
+    // Part of OnMessage: the camera came back to the character select from
+    // one of its menus (hints, selection, pending notification prompts).
+    void ReenterCharacterSelect();
+
+    // Leaving a view (picked by the current view when the view changes):
+    // 0x003C5588 the ThiefNet view (its camera mode +0x5EC goes; towards the
+    // arcade the characters are marked 0xBA291C90 and Sly's 0xFE11127C part
+    // is hidden), 0x003C5878 the arcade (its camera goes, Sly's part shows;
+    // towards the van the gang is marked 0x32A3716C while no job is open),
+    // 0x003C5B54 the van (towards the arcade the gang, or only Sly / Murray
+    // without the board, is marked 0xBA291C90), 0x003C5E38 the costumes
+    // (towards the van the gang but Bentley is marked 0x32A3716C). Entity
+    // 0x155B95D2 plays its idle clip when leaving the costumes or ThiefNet;
+    // with the board 0x27EAE169 Bentley's station is marked 0xB6162705
+    // towards the van.
+    void LeaveThiefNetView();
+    void LeaveArcadeView();
+    void LeaveVanView();
+    void LeaveCostumeView();
+    // Marks every station character but `skip` with `state` (then the
+    // selectable check of RefreshStationStates); `needEntity` skips the
+    // stations without a character.
+    void MarkStations(uint32_t state, entity::Entity* skip, bool needEntity);
+    // Marks the station of `character` with `state`.
+    void MarkStation(entity::Entity* character, uint32_t state);
+
+    // 0x003B8980: game callback: with the SD HUD layout the camera takes
+    // the 4:3 field of view (Mechanic.Hideout.43FOV).
+    static void ApplySdFov(void* context, entity::Entity* owner);
+    // 0x003B8AD0: ApeObj::ForEachInHierarchy visitor (`dt` points at the
+    // frame time): an object with a procedural animation takes its animated
+    // frame (the world frame when it follows a spline, else the local one).
+    static bool AnimateObject(ape::world::ApeObj* object, void* dt);
+
+    // 0x003BC718: the level select comes up: the board page's state plays,
+    // the characters but Murray take their places, Bentley's station is
+    // marked 0x32A3716C unless the board is the 0x27EAE169 one, the status
+    // element names the episode, and the time travel hint shows once.
+    void ShowLevelSelect();
+    // 0x003BC8F0: the costume select comes up: the stations' states are
+    // refreshed, the characters take their places, the status element tells
+    // whether costumes are available and the costume panel names the
+    // selected costume.
+    void ShowCostumeSelect();
+    // The stations' selectable states (part of Reset and ShowCostumeSelect).
+    void RefreshStationStates();
+    // 0x003C1658: the level view object starts from where it is and heads
+    // for the board point of the current page (the origin without one).
+    void RetargetLevelView();
+    // 0x003C1450: the 3D HUD element `hudName` is moved over the instance
+    // `instanceName` as the main camera sees it (keeping its depth).
+    static void PinHudToInstance(uint32_t hudName, uint32_t instanceName);
+    // 0x003BC6A8: the director script plays the state of the level board
+    // page `page` (0 and 1; others play nothing).
+    void PlayLevelPageState(int previousPage, int page);
+    // 0x003BC538: the treasure status element names the arcade (on while a
+    // job waits, off without one, ping pong while playing it) and the arcade
+    // view object shows.
+    void ShowArcadeStatus();
+    // 0x003C3784: the HUD element 0x8D2C4D64 plays its state 0x72BAA908 and
+    // shows.
+    static void ShowHint8D2C();
 
     // 0x003B8C50: binds the director script's camera variable and each
     // station's variable (+0xF4 of its configuration) to their entities,
@@ -128,42 +289,52 @@ public:
     ViewTarget characterView;                     // +0x90 (+0xB0 is the blend time, 0.25)
     float characterBlend = 0.25f;                 // +0xB0
     ape::world::ApeObj* upgradeMarker = nullptr;  // +0xB4 copy of geometry 0x98A083BF (a new upgrade waits)
-    uint32_t field_B8 = 0;
+    // +0xB8: the prompt shown in the hint element 0x8D2C4D64 when the
+    // character select was entered (2 ThiefNet, 3 replay, 4 time travel,
+    // 6 arcade unlocked; 0 none). The views do not switch during prompt 6.
+    int32_t promptKind = 0;
     // Costumes (+0xC0).
     uint32_t selectedCostume = 0;                 // +0xC0
     uint32_t field_C4 = 0;
     ViewTarget costumeView;                       // +0xD0 (+0xE0 target)
     float costumeScale = 1.0f;                    // +0xF0
     float costumeTargetScale = 1.0f;              // +0xF4
-    uint32_t field_F8 = 0;
+    float costumeTime = 0.0f;                     // +0xF8 time since the costume view started moving
     float costumeBlend = 0.25f;                   // +0xFC
     float field_100[2] = {};                      // +0x100 NOTE: copied from the console global 0x01164AFC
     CostumeSlot costumeSlots[5];                  // +0x110
-    uint32_t field_200 = 0;
-    uint32_t field_204 = 0;
+    float costumeTurnTime = 0.0f;                 // +0x200 the costumes' turn (CostumeSlot::turning)
+    float costumeTurnDuration = 0.0f;             // +0x204
     // Level select (+0x210).
-    uint32_t field_210 = 0;
+    int32_t boardZoomed = 0;                      // +0x210 1 while the camera is on a board page
     int32_t levelPage = 0;                        // +0x214 -1 / 0 / 1: which board camera point
     ViewTarget levelView;                         // +0x220
     // Arcade (+0x250).
-    uint32_t field_250 = 0;
+    // +0x250: what the arcade view points at: 0 the arcade cabinet, 2 the
+    // ping pong table (offered with kFlag24: Sly and Bentley are there).
+    int32_t arcadeChoice = 0;
     uint32_t field_254 = 0;
     camera::CameraMode* arcadeCamera = nullptr;   // +0x258
     ape::Matrix34 field_260{};                    // +0x260 (identity)
     ape::Vec3 field_2E0{};
     uint32_t field_2F0[3] = {};
-    ViewTarget arcadeView;                        // +0x300
+    ViewTarget arcadeView;                        // +0x300 (time: +0x320)
     bool field_324 = false;
     // Treasures (+0x330).
-    uint32_t field_330[3] = {};
+    uint32_t field_330 = 0;
+    // +0x334 / +0x338: the treasure shown (group and index in `treasures`).
+    uint32_t treasureGroup = 0;
+    uint32_t treasureIndex = 0;
     bool field_33C = false;
     uint32_t field_340 = 0;
     uint32_t field_344 = 0;
-    uint8_t field_348[0x140] = {};
+    // +0x348: the first object of each treasure spawner of the
+    // configuration (Mechanic::treasures), null where none was spawned.
+    entity::Entity* treasures[Mechanic::kTreasureGroups][Mechanic::kTreasuresPerGroup] = {};
     bool field_488 = false;
-    ape::Vec3 field_490{};
-    ape::Vec3 field_4A0{};
-    uint32_t field_4B0[3] = {};
+    ViewTarget treasureView;                      // +0x490 the hidden view object over the treasure
+    float treasureViewBlend = 0.25f;              // +0x4B0
+    uint32_t field_4B4[2] = {};
     ape::world::ApeObj* shownTreasure = nullptr;  // +0x4BC
     uint32_t field_4C0 = 0;
     ape::Matrix34 field_4D0{};
@@ -181,14 +352,23 @@ public:
     ape::Vec4 field_5D0{0.0f, 0.0f, 0.0f, 1.0f};
     uint32_t field_5E0 = 0;
     uint32_t field_5E8 = 0;
-    uint32_t field_5EC = 0;
-    uint8_t field_5F0[0x18] = {};
-    uint32_t field_608[3] = {};
+    camera::CameraMode* thiefNetCamera = nullptr;  // +0x5EC
+    // +0x5F0: the hideout's inputs pressed this frame (HideoutInput), and
+    // +0x5FC the presses latched since the last read.
+    bool pressed[kInputCount] = {};
+    bool latched[kInputCount] = {};
+    int32_t view = kView_Character;               // +0x608 the current View
+    float inputDelay = 0.0f;                      // +0x60C inputs are ignored until it runs out
+    float stationBlendTime = 0.0f;                // +0x610 the mechanic's +0x00 time, set by PlaceStations
     audio::SoundName* hubSound = nullptr;                // +0x614 sound 0x0DF282B2
     // +0x618 flag word. Bit 24 is set by the constructor; bit 25: the
     // hideout opened during a job (bit 27: after a job ended, the progress
     // flag 0x149 was set); bit 23: the gang is not complete at the level
     // select (the van is not there); bits 25..28 are cleared on shutdown.
+    // Bits 25..27 make the views switch by themselves (SwitchViews); bit 28:
+    // entity 0xDBC6BC18 plays its talking clip (while dialogue plays);
+    // bits 29..31: a menu was closed with one of its buttons and the camera
+    // moves on once the menu's element is hidden.
     uint32_t flags618 = 0;
     // +0x61C..+0x628: the arcade configuration's four last hashes.
     uint32_t arcadeHashes[4] = {};

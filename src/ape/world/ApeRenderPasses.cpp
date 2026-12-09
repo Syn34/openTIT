@@ -2,6 +2,7 @@
 #include "ape/world/ApeRenderPasses.h"
 #include "ape/world/ApeVisibility.h"
 
+#include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
 #include "ape/world/ApeTags.h"
 #include "agl/AglSceneDraw.h"
@@ -130,7 +131,7 @@ ApeInstanceRenderPass* CreateReflectionPass(ApeRenderPassSource* source, ApeRend
     target->field_100 = 0;
     target->drawScene = agl::DrawScene;
     target->SetProjectionType(agl::kAglProjection_Oblique);
-    const uint8_t* defaultColor = display.defaultWarpColor;
+    const uint8_t* defaultColor = agl::kColorWhite;
     for (int layer = 0; layer < 2; ++layer) {
         agl::AglFog& fog = target->fog[layer];
         const uint8_t* enable = FindTagValue(tags, kTagFogEnable[layer]);
@@ -243,7 +244,7 @@ void DrawPassBoundsBox(const Vec3& boundsMin, const Vec3& boundsMax, const Matri
     }
     item->geometry = mesh;
     item->material = material;
-    std::memcpy(item->field_48, agl::GetDisplaySettings().defaultWarpColor, sizeof(item->field_48));
+    std::memcpy(item->field_48, agl::kColorWhite, sizeof(item->field_48));
 
     agl::AglTechnique* technique = material->shaderClass->GetTechnique(0);
     agl::ApplyMaterial(material, technique);

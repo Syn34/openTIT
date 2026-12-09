@@ -16,6 +16,7 @@
 #include "sly/levels/ai/AITuning.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/entity/Entity.h"
+#include "sly/entity/Character.h"
 #include "sly/entity/EntityDef.h"
 
 #include "sly/game/SlyGame.h"
@@ -32,6 +33,11 @@
 #include "sly/game/hud/HudHooks.h"
 #include "agl/AglResources.h"
 #include "agl/AglSceneDraw.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/levels/GameServices.h"
+#include "sly/components/PhysicsComponent.h"
+#include "ape/world/ApeTags.h"
+#include "agl/AglResources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -194,8 +200,8 @@ void MsDecibelAI::SetPhase(int newPhase)
         threshold = g_msDecibelPlatform2HealthThreshold;
         break;
     case 6:
-        field_144 = 0;
-        field_148 = 0;
+        glassSequenceTime = 0.0f;
+        glassGroup = 0;
         SetState(2);
         threshold = g_msDecibelPlatform2HealthThreshold;
         break;
@@ -863,10 +869,10 @@ void MsDecibelAI::SetUpFight()
         satellites[i] = satellite && satellite->HasTypeBit(1) ? satellite : nullptr;
     }
     SpawnStage();
-    field_6CE = false;
+    playPlatformIntro = false;
     SyncPhaseWithGoal();
     if (phase != 3 && phase != 8)
-        field_6CE = true;
+        playPlatformIntro = true;
     if (!proxyPoint)
         return;
     // One patrol point per phase that has one.
@@ -1070,6 +1076,894 @@ void MsDecibelAI::Detach()
         manager->listener = nullptr;
     stageCamera = nullptr;
     AIController::Detach();
+}
+
+namespace {
+constexpr uint32_t kTypeBit_PlayerScripted = 1;
+constexpr uint32_t kTypeBit_PlayerCharacter = 3;
+constexpr uint32_t kEnt_OutOfPlay = 0x40u | 0x20u;   // Entity::flags bits 6 and 5
+constexpr int kState_Intro = 3;
+constexpr int kState_Stunned = 5;
+constexpr int kState_CounterAttack = 9;
+constexpr int kState_Bounce1 = 11, kState_Bounce2 = 12;
+constexpr int kState_Lost = 22;
+constexpr int kState_Cutscene = 23;
+constexpr int kState_Won = 24;
+constexpr int kState_Gone = 25;
+constexpr int kState_Charge = 18;
+constexpr int kPhase_Final = 9;
+// The player ability blocked during the fight (character +0x2C6).
+// NOTE: which ability index 0x36 is is not known.
+constexpr int kAbility_BlockedInFight = 0x36;
+
+bool IsPlatformPhase(int phase) { return phase == 2 || phase == 4 || phase == 7; }
+
+void SetStrafeTarget(camera::StrafeSettings& target, float interp, float gimbalRadius, float angle, float yOffset)
+{
+    target.interp = interp;
+    target.gimbalRadius = std::max(gimbalRadius, 0.1f);
+    target.angleHome = std::clamp(angle, -89.9f, 89.9f);
+    target.posAdjust = {0.0f, yOffset, 0.45f, target.posAdjust.pad};
+}
+} // namespace
+
+namespace {
+constexpr uint32_t kScriptState_NoteLaunch = 0x76F894FCu;   // NOTE: script state names unknown
+constexpr uint32_t kScriptState_NoteFade = 0x879F2BDAu;
+constexpr uint32_t kScriptState_NoteHit = 0x00011773u;
+constexpr uint32_t kReaction_NoteKnockback = 0x2DA0A51Du;
+constexpr float kLaneVisibleRadius = 100.0f;
+
+// The glass group (0..2) of each block: character `row` of the tuning
+// string of its column.
+const ape::TuningString* const kGlassColumnStrings[7] = {
+    &g_msDecibelGlassRow1, &g_msDecibelGlassRow2, &g_msDecibelGlassRow3, &g_msDecibelGlassRow4,
+    &g_msDecibelGlassRow5, &g_msDecibelGlassRow6, &g_msDecibelGlassRow7,
+};
+
+// The V scroll of every animated material of the rig's geometry.
+void SetLaneLights(Entity* rig, float offset)
+{
+    if (!rig || !rig->object)
+        return;
+    auto* def = static_cast<ape::world::ApeGeomDef*>(rig->object->GetDef());
+    if (!def)
+        return;
+    for (int lod = 0; lod < def->m_lodCount; ++lod) {
+        for (uint16_t i = 0; i < def->GetLodMeshCount(lod); ++i) {
+            agl::AglMaterial* material = def->GetLodMaterial(lod, i);
+            if (!material || !material->anim)
+                continue;
+            material->anim->v.SetManual();
+            material->anim->v.value = offset;
+        }
+    }
+}
+
+// The state hash the entity's script is in. NOTE: entity slot 33
+// (Entity::GetHudScript) returns it on the console; the port's version
+// returns null for now.
+uint32_t ScriptStateOf(Entity* e)
+{
+    return uint32_t(reinterpret_cast<uintptr_t>(e->GetHudScript()));
+}
+
+Entity* FightPlayer()
+{
+    Entity* player = PlayerCharacter();
+    if (player && !(player->HasTypeBit(1) && player->HasTypeBit(3)))
+        return nullptr;
+    return player;
+}
+
+float Clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
+} // namespace
+
+// @func 0x00052748 MsDecibelAI::Attach
+void MsDecibelAI::Attach(Entity* attached)
+{
+    AIController::Attach(attached);
+    for (int set = 0; set < 2; ++set) {
+        for (int row = 0; row < kGlassRows; ++row) {
+            for (int column = 0; column < kGlassColumns; ++column) {
+                GlassBlock& glass = glassBlocks[set][row][column];
+                glass.field_10 = uint32_t(kGlassColumnStrings[column]->Get()[row] - '1');
+                glass.Bind(row, column, set == 0 ? 0 : 10);
+            }
+        }
+    }
+    glassSequenceTime = 0.0f;
+    glassGroup = 0;
+    musicNoteDef = entity::FindEntityDef(0x6ED5FCC6u);
+    musicNoteTime = 0.0f;
+    releasedCount = 0;
+    noteSpawnTimer = 0.0f;
+
+    // The two platform rigs start hidden, visible from far away.
+    stageEntities[0] = entity::FindEntity(0x7B564BF7u);
+    stageEntities[1] = entity::FindEntity(0x7B564BF8u);
+    if (stageEntities[0] && stageEntities[1]) {
+        for (Entity* rig : stageEntities)
+            rig->SetVisible(false, true, true, true);
+        for (Entity* rig : stageEntities)
+            rig->object->SetBoundingRadius(kLaneVisibleRadius);
+    }
+    laneRig = nullptr;
+    introCamera = nullptr;
+    cameraLane = nullptr;
+
+    // The five lane splines (rebuilt along the rig by BuildLaneSplines).
+    for (int lane = 0; lane < 5; ++lane) {
+        ape::world::ApeSplineDef* def = ape::world::ApeTDefList<ape::world::ApeSplineDef>::Create();
+        stageObjectsA[lane] = def;
+        ape::world::ApeSplineDefHeader header{};
+        ape::StrNCopy(header.name, ape::TempFormat("Spline_%s_Music%d", "Rail", lane), 0x1F);
+        header.flags |= 2;
+        header.numPoints = 37;
+        if (def)
+            def->InitFromHeader(header);
+    }
+    laneTags = nullptr;
+    if (ape::world::ApeObj* tagged = ape::world::FindObject(0xD7B5B5E2u, ape::world::kObjType_SplineInstance)) {
+        const ape::world::ApeTagBlock* tags = tagged->GetTags();
+        const int set = ape::world::FindTagSet(tags, 0x922D3BD1u);
+        if (set >= 0)
+            laneTags = tags->entries[set];
+    }
+    for (int lane = 0; lane < 5; ++lane) {
+        ape::world::ApeSplineInstance* instance = CreateTaggedSplineInstance(stageObjectsA[lane], laneTags);
+        stageObjectsB[lane] = instance;
+        if (instance) {
+            instance->SetBoundingRadius(kLaneVisibleRadius);
+            instance->SetVisible(false, false);
+        }
+    }
+
+    // The lane notes.
+    entity::EntityDef* noteDef = entity::FindEntityDef(0xEF3D5BAAu);
+    for (int i = 0; i < kMaxSpawned; ++i) {
+        spawned[i] = nullptr;
+        if (!noteDef)
+            continue;   // NOTE: the console spawns through the missing definition
+        entity::EntityPlacement placement(ape::TempFormat("INST_MusicNoteA%d", i), noteDef, nullptr,
+                                          ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true, false, 0);
+        spawned[i] = noteDef->Spawn(&placement);
+    }
+
+    shockWaveActive = false;
+    field_1824 = nullptr;
+    screenEntity = nullptr;
+    for (Entity*& satellite : satellites)
+        satellite = nullptr;
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    body->maxHealth = g_msDecibelHealth;
+    body->health = std::fmax(float(g_msDecibelHealth), 0.0f);
+    phase = -1;
+    patternStep = 0;
+    pattern = 0;
+    state = 0;
+    field_1821 = false;
+    hitsTaken = 0;
+    fightCamera = nullptr;
+    jumboTron = nullptr;
+    spline = nullptr;
+    stretchFrom = stretchTo = nullptr;
+    stretchStart = 0.0f;
+    stretchEnd = 1.0f;
+    field_140 = false;
+    field_1850 = false;
+    EnterState();
+}
+
+void MsDecibelAI::LaunchNote(int lane, float time)
+{
+    if (Entity* note = spawned[noteHead])
+        note->SetScriptState(kScriptState_NoteLaunch);
+    noteTime[noteHead] = time;
+    noteLane[noteHead] = lane;
+    field_12DC[noteHead] = 0;
+    ++noteHead;
+}
+
+// @func 0x00054880 MsDecibelAI::UpdatePlatformLanes
+void MsDecibelAI::UpdatePlatformLanes(float dt)
+{
+    float speed = g_msDecibelMusicSpeed;
+    float tempo = g_msDecibelMusicTempoBPM;
+    float introScale = 1.0f;
+    float introLength = 7.6f;
+    if (phase == 8) {
+        speed = g_msDecibelMusicSpeed2;
+        tempo = g_msDecibelMusicTempoBPM2;
+        introScale = g_msDecibelMusicIntroSpeedScale;
+        introLength = 3.0f;
+    }
+
+    // During the intro the rig's lights scroll in and the lanes are hidden.
+    const bool intro = stateTime < introLength && playPlatformIntro;
+    if (intro) {
+        dt *= introScale;
+        SetLaneLights(laneRig, stateTime / introLength * -0.5f);
+    } else {
+        SetLaneLights(laneRig, -0.5f);
+    }
+    for (ape::world::ApeObj* lane : stageObjectsB) {
+        if (lane)
+            lane->SetVisible(!intro, false);
+    }
+    BuildLaneSplines();
+
+    // A note on every beat, on a random lane, while the ring has room.
+    noteSpawnTimer += dt;
+    if (noteSpawnTimer > 60.0f / tempo) {
+        noteSpawnTimer = 0.0f;
+        if (uint8_t(noteHead + 1) != noteTail)
+            LaunchNote(ape::RandomInt(ape::g_gameRandom, 0, 4), 0.0f);
+    }
+
+    Entity* player = FightPlayer();
+    if (!player)
+        return;   // NOTE: the console reads through the missing player
+    const ape::Vec3 playerCenter = player->GetCenter();
+    // NOTE: the console also asks each lane for the parameter closest to the
+    // player and drops the answers.
+
+    // The music camera follows the lane the player grinds along, a look-
+    // ahead further down the middle lane; it goes once the player is back
+    // on the ground.
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    if (gameCamera && g_msDecibelMusicCamEnabled) {
+        auto* body = static_cast<components::PhysicsComponent*>(player->GetComponent00());
+        if (body && body->MovementMode() == components::kPhysMode_Ground) {
+            if (introCamera) {
+                gameCamera->RemoveMode(g_msDecibelMusicCamInterp, introCamera);
+                introCamera = nullptr;
+                cameraLane = nullptr;
+            }
+        } else {
+            float param = 0.0f;
+            if (ape::world::ApeSplineInstance* attachedLane =
+                    static_cast<entity::Character*>(player)->AttachedSpline(&param, nullptr, nullptr))
+                cameraLane = attachedLane;
+            if (cameraLane && stageObjectsB[2]) {
+                cameraLane = static_cast<ape::world::ApeSplineInstance*>(stageObjectsB[2]);
+                const ape::Vec3 playerPos = player->Position();
+                const float length = cameraLane->GetSplineDef()->m_spline.GetLength();
+                const float t = Clamp01(cameraLane->FindClosestParam(playerPos, nullptr, nullptr) +
+                                        g_msDecibelMusicCamLookAhead / length);
+                ape::Vec3 lookAt;
+                cameraLane->EvaluatePosition(t, lookAt, false);
+                if (g_msDecibelMusicCamUsePlayerY)
+                    lookAt.y = playerPos.y;
+                lookAt.y += g_msDecibelMusicCamHeight;
+                ape::Vec3 dir = {lookAt.x - playerPos.x, lookAt.y - playerPos.y, lookAt.z - playerPos.z, 0.0f};
+                const float inv = 1.0f / std::sqrt(ape::Vec3LengthSq(dir));
+                dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+                const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+                ape::Matrix34 frame;
+                ape::Vec3Cross(frame.xAxis, up, dir);
+                const float invX = 1.0f / std::sqrt(ape::Vec3LengthSq(frame.xAxis));
+                frame.xAxis = {frame.xAxis.x * invX, frame.xAxis.y * invX, frame.xAxis.z * invX, 0.0f};
+                ape::Vec3Cross(frame.yAxis, dir, frame.xAxis);
+                frame.zAxis = dir;
+                const float radius = g_msDecibelMusicCamGimbalRadius;
+                const float lift = g_msDecibelMusicCamTargetYOffset;
+                frame.translation = {playerPos.x + up.x * lift - dir.x * radius,
+                                     playerPos.y + up.y * lift - dir.y * radius,
+                                     playerPos.z + up.z * lift - dir.z * radius, 0.0f};
+                if (!introCamera) {
+                    introCamera = new camera::FixedCameraMode(gameCamera, frame, 55.0f, nullptr);
+                    gameCamera->PushMode(g_msDecibelMusicCamInterp, introCamera, false);
+                } else {
+                    static_cast<camera::FixedCameraMode*>(introCamera)->SetView(frame);
+                }
+            }
+        }
+    }
+
+    // The notes travel from the far end of their lane to its start, fade
+    // near the end and knock back a player they touch.
+    if (!stageObjectsA[1])
+        return;
+    const float laneLength = stageObjectsA[1]->m_spline.GetLength();
+    const float travelTime = laneLength / speed;
+    const float fadeParam = Clamp01(g_msDecibelMusicFadeDist / laneLength);
+    for (uint8_t i = noteTail; i != noteHead; ++i) {
+        noteTime[i] += dt;
+        const float param = 1.0f - Clamp01(noteTime[i] / travelTime);
+        if (param == 0.0f) {
+            ++noteTail;
+            continue;
+        }
+        Entity* note = spawned[i];
+        auto* lane = static_cast<ape::world::ApeSplineInstance*>(stageObjectsB[noteLane[i]]);
+        if (!note || !lane)
+            continue;
+        ape::Vec3 position, tangent;
+        lane->Evaluate(param, position, tangent, false);
+        const float inv = 1.0f / std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
+        tangent = {tangent.x * inv, 0.0f, tangent.z * inv, 0.0f};
+        const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+        ape::Matrix34 frame;
+        ape::Vec3Cross(frame.xAxis, up, tangent);
+        frame.yAxis = up;
+        frame.zAxis = tangent;
+        frame.translation = position;
+        note->SetTransform(frame);
+        if (fadeParam > param) {
+            if (ScriptStateOf(note) != kScriptState_NoteFade)
+                note->SetScriptState(kScriptState_NoteFade);
+            continue;
+        }
+        const float dx = playerCenter.x - position.x, dy = playerCenter.y - position.y,
+                    dz = playerCenter.z - position.z;
+        if (!(dx * dx + dy * dy + dz * dz < 2.25f))
+            continue;
+        entity::EntityHitRecord hit;
+        hit.source = character;
+        hit.reaction = kReaction_NoteKnockback;
+        hit.damageBits = 0;
+        hit.flags = uint16_t(3u << 13);
+        if (character && (character->classBits & 1))
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.vec10 = up;
+        hit.data.knock.amount = 1000.0f;
+        hit.data.knock.knockback = 0.0f;
+        static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+        note->SetScriptState(kScriptState_NoteHit);
+    }
+}
+
+// @func 0x00058A00 MsDecibelAI::EnterState
+void MsDecibelAI::EnterState()
+{
+    AIController::EnterState();
+    // NOTE: class bit 14 of her character (0x00735E34); meaning unknown.
+    character->SetClassBit(0x4000, true);
+
+    auto playClip = [this](uint32_t clip) {
+        if (CharacterPlayClip(characterComp, clip))
+            currentClip = clip;
+    };
+    auto faceAlongPatrolPoint = [this]() {
+        SetFacing(InstanceTransform(proxyPoint->object).zAxis);
+        turnRate = 360.0f;
+    };
+    // The bounces of the platform phases keep her root motion vertical.
+    auto verticalRootMotion = [this]() {
+        if (IsPlatformPhase(phase) && state != kState_Cutscene) {
+            character->rootMotionScale = {0.0f, 1.0f, 0.0f, character->rootMotionScale.pad};
+            character->rootMotionWeight = 1.0f;
+            character->flags2 |= entity::kEnt2_RootMotionDamped;
+        }
+    };
+
+    switch (state) {
+    case 0:
+        entity->SetVisible(false, true, true, true);
+        break;
+    case 1:
+        PlayClip(phase == 0 || phase == 4 || phase == 5 ? 0x00288AF9u : 0x002237D4u);
+        break;
+    case 2:
+        RaiseGlassBlocks();
+        PlayClip(0x040C0F5Cu);
+        faceAlongPatrolPoint();
+        break;
+    case kState_Intro: {
+        if (!g_game || g_game->cutsceneQueue.Count() == 0) {
+            playClip(0x0464F605u);
+            faceAlongPatrolPoint();
+        }
+        noteHead = noteTail = 0;
+        if (playPlatformIntro) {
+            // The lanes come in empty: one note waits on each.
+            for (int lane = 0; lane < 5; ++lane) {
+                if (stageObjectsB[lane])
+                    stageObjectsB[lane]->SetVisible(false, false);
+                if (uint8_t(noteHead + 1) != noteTail)
+                    LaunchNote(lane, 0.0f);
+            }
+            break;
+        }
+        // Resumed on the platform: the lanes are already full of notes, one
+        // per beat back to the fade distance.
+        float speed = g_msDecibelMusicSpeed, tempo = g_msDecibelMusicTempoBPM, length = 190.0f;
+        if (phase == 8) {
+            speed = g_msDecibelMusicSpeed2;
+            tempo = g_msDecibelMusicTempoBPM2;
+            length = 170.0f;
+        }
+        const float beat = 60.0f / tempo;
+        for (float time = (1.0f - g_msDecibelMusicFadeDist / length) * (length / speed); time > 0.0f; time -= beat) {
+            if (uint8_t(noteHead + 1) != noteTail)
+                LaunchNote(ape::RandomInt(ape::g_gameRandom, 0, 4), time);
+        }
+        break;
+    }
+    case 4: {
+        // The shield burst: eight pairs of notes around her.
+        playClip(0xA5A75A0Au);
+        turnRate = 360.0f;
+        const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+        for (float angle = 0.0f; angle < 6.28319f; angle += 0.785398f) {
+            ape::Matrix34 frame = transform;
+            frame.translation = {transform.translation.x + transform.yAxis.x * 7.2f,
+                                 transform.translation.y + transform.yAxis.y * 7.2f,
+                                 transform.translation.z + transform.yAxis.z * 7.2f, 0.0f};
+            ape::Matrix34 spin;
+            ape::MatrixAxisAngle(angle, spin, up);
+            spin.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+            ape::Matrix34PreMultiply(frame, spin);
+            ape::Matrix34NormalizeAxes(frame);
+            SpawnMusicNote(frame, g_msDecibelShieldSpeedBase);
+            frame.translation = {transform.translation.x + frame.yAxis.x * 4.0f,
+                                 transform.translation.y + frame.yAxis.y * 4.0f,
+                                 transform.translation.z + frame.yAxis.z * 4.0f, 0.0f};
+            SpawnMusicNote(frame, g_msDecibelShieldSpeedBase * 2.0f);
+        }
+        break;
+    }
+    case kState_Stunned: hitsTaken = 0; break;
+    case 6: playClip(0xB4A7A4E8u); break;
+    case 7: playClip(phase == kPhase_Final ? 0xA1055A87u : 0xEC6B870Bu); break;
+    case 8: playClip(0x3578AF28u); break;
+    case kState_CounterAttack: playClip(0x01C0DB48u); break;
+    case 10: playClip(0xAA06D7F2u); break;
+    case kState_Bounce1:
+        playClip(0x7466C1DDu);
+        verticalRootMotion();
+        break;
+    case kState_Bounce2:
+        playClip(phase == kPhase_Final ? 0xA1651283u : 0x1D4AC6D0u);
+        verticalRootMotion();
+        break;
+    case 13: playClip(0xC6BC5FF9u); break;
+    case 14:
+        turnRate = phase == kPhase_Final ? float(g_msDecibelFinalProjectileRotationRate)
+                                         : float(g_msDecibelPlatformProjectileRotationRate);
+        playClip(0xBC13580Du);
+        break;
+    case 15: playClip(0x92742232u); break;
+    case 16: playClip(0xFC7BF819u); break;
+    case 17: playClip(0x002889C9u); break;
+    case kState_Charge:
+        game::SetPlayersTargeting(true);
+        playClip(0x6894CFF0u);
+        break;
+    case 19: playClip(0x98018D36u); break;
+    case 20: playClip(0x9804CE94u); break;
+    case 21:
+        if (Entity* player = FightPlayer())
+            static_cast<entity::Character*>(player)->StopScriptedAnimation();
+        playClip(0x80C62EA1u);
+        break;
+    case kState_Lost: playClip(0xBE1B8E9Au); break;
+    case kState_Cutscene:
+        static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(false);
+        break;
+    case kState_Won: playClip(0x45C135F2u); break;
+    case kState_Gone:
+        entity->SetScriptState(0xB39ED94Du);
+        entity->SetVisible(false, true, true, true);
+        if (fightCamera) {
+            if (entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr)
+                gameCamera->RemoveMode(0.0f, fightCamera);
+            delete fightCamera;
+            fightCamera = nullptr;
+        }
+        PostTowerDownEvent(character, character->def ? character->def->nameHash : 0, 0x03FCC956u);
+        break;
+    default:
+        break;
+    }
+}
+
+void MsDecibelAI::CrashIntoSatellite(int index)
+{
+    Entity* satellite = satellites[index];
+    static_cast<entity::ScriptedEntity*>(character)->Damage(g_msDecibelPlatform3HealthThreshold / 2.5f, satellite, 0);
+    hud::SnapMeterA();
+    if (satellite->attachParent)
+        satellite->attachParent->DetachChild(satellite);
+    static_cast<entity::ScriptedEntity*>(satellite)->Damage(1000.0f, nullptr, 0);
+    satellites[index] = nullptr;
+    SetState(21);
+}
+
+// @func 0x0005A6A0 MsDecibelAI::UpdateState
+void MsDecibelAI::UpdateState(float dt)
+{
+    stateTime += dt;
+    Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+    if (!player || !player->HasTypeBit(1))
+        return;
+    const ape::Vec3& self = transform.translation;
+    const ape::Vec3& at = player->Position();
+    const float dx = at.x - self.x, dz = at.z - self.z;
+    const float distSq = dx * dx + (at.y - self.y) * (at.y - self.y) + dz * dz;
+    const float dist = std::sqrt(distSq);
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+
+    switch (state) {
+    case 2: {
+        // Every GlassShatterSequenceTime the next glass group shatters,
+        // block after block a frame apart.
+        glassSequenceTime += dt;
+        bool pulse = false;
+        if (glassSequenceTime > g_msDecibelGlassShatterSequenceTime) {
+            glassSequenceTime = 0.0f;
+            pulse = true;
+            glassGroup = (glassGroup + 1) % 3;
+            StartOneShotScript(0xCC08F963u);
+            entity->SetScriptState(0x504F7839u);
+        }
+        float stagger = 0.0f;
+        for (auto& row : glassBlocks[phase == 6 ? 1 : 0]) {
+            for (GlassBlock& glass : row) {
+                if (pulse && glass.field_10 == uint32_t(glassGroup)) {
+                    glass.timer = stagger;
+                    stagger += 1.0f / 60.0f;
+                }
+                glass.Update(dt);
+            }
+        }
+        break;
+    }
+    case kState_Intro:
+        UpdatePlatformLanes(dt);
+        break;
+    case 4:
+        SpawnShieldNotes();
+        break;
+    case kState_Stunned: {
+        // The beatdown: she stays open for the phase's time.
+        turnRate = 360.0f;
+        entity->SetCullDistance(player->cullDistance, false);
+        float beatdown = g_msDecibelBeatdownTime1;
+        if (phase == 4)
+            beatdown = g_msDecibelBeatdownTime2;
+        else if (phase == 7)
+            beatdown = g_msDecibelBeatdownTime3;
+        if (stateTime > beatdown) {
+            patternStep = 0;
+            SetState(kState_CounterAttack);
+        }
+        break;
+    }
+    case 10: {
+        // Sliding forward at 8 m/s spraying notes in every direction.
+        const ape::Vec3& z = transform.zAxis;
+        transform.translation = {self.x + z.x * 8.0f * dt, self.y + z.y * 8.0f * dt, self.z + z.z * 8.0f * dt,
+                                 transform.translation.pad};
+        if (!(musicNoteTime > 0.05f))
+            break;
+        musicNoteTime = 0.0f;
+        ape::Matrix34 frame = transform;
+        frame.translation = {self.x + transform.yAxis.x * -1.3f + z.x * 2.8f,
+                             self.y + transform.yAxis.y * -1.3f + z.y * 2.8f,
+                             self.z + transform.yAxis.z * -1.3f + z.z * 2.8f, 0.0f};
+        ape::Matrix34 spin;
+        ape::MatrixAxisAngle(ape::RandomUnit(ape::g_gameRandom) * 6.28319f, spin, up);
+        spin.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PreMultiply(frame, spin);
+        ape::Matrix34NormalizeAxes(frame);
+        SpawnMusicNote(frame, 3.0f);
+        break;
+    }
+    case 14: {
+        // The volley: notes from her trunk bone towards the player, spread
+        // by six degrees, fast enough to cover the distance.
+        const float speed = dist * 1.5f + (ape::RandomUnit(ape::g_gameRandom) * 10.0f - 5.0f);
+        if (musicNoteTime > 1.0f / 30.0f) {
+            ape::Matrix34 frame = character->BoneTransformByName(0x899A0533u, true, true);
+            musicNoteTime = 0.0f;
+            constexpr float kSpread = 0.10472f;
+            const float angle = -kSpread + 2.0f * kSpread * ape::RandomUnit(ape::g_gameRandom) + 1.5708f;
+            ape::Matrix34 spin;
+            ape::MatrixAxisAngle(angle, spin, up);
+            spin.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+            ape::Matrix34PreMultiply(frame, spin);
+            ape::Matrix34NormalizeAxes(frame);
+            SpawnMusicNote(frame, speed);
+        }
+        if (stateTime > g_msDecibelProjectileTime)
+            SetState(15);
+        break;
+    }
+    case 17:
+        // The trunk swipe (8) when the player comes close; on with the
+        // pattern after five seconds.
+        if (dist < g_msDecibelFinalTrunkSwipeDist)
+            SetState(8);
+        if (stateTime > 5.0f)
+            SetState(NextPatternState());
+        break;
+    case kState_Charge:
+        UpdateSatelliteCamera();
+        break;
+    case 19: {
+        // The dash: she stops when the player gets too far off her line
+        // (or close and off it), hits a player within 5 m and crashes into
+        // a satellite she reaches.
+        UpdateSatelliteCamera();
+        const float invFlat = 1.0f / std::sqrt(dx * dx + dz * dz);
+        const ape::Vec3 toPlayer = {dx * invFlat, 0.0f, dz * invFlat, 0.0f};
+        const float cosine = std::clamp(ape::Vec3Dot(toPlayer, transform.zAxis), -1.0f, 1.0f);
+        const float angle = std::fabs(std::acos(cosine) * 57.2958f);
+        const float closeDist = g_msDecibelFinalDashCloseDist;
+        if (angle > g_msDecibelFinalDashStopAngle ||
+            (distSq < closeDist * closeDist && angle > g_msDecibelFinalDashCloseAngle)) {
+            SetState(20);
+            break;
+        }
+        if (dist < 5.0f) {
+            entity::EntityHitRecord hit;
+            hit.source = entity;
+            hit.reaction = 0;
+            hit.damageBits = 0;
+            hit.flags = uint16_t(1u << 13);
+            if (entity && (entity->classBits & 1))
+                hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+            hit.vec10 = self;
+            hit.data.impact.direction = toPlayer;
+            hit.data.impact.direction2 = {0.0f, 0.0f, 0.0f, 0.0f};
+            hit.data.impact.damage = 30.0f;
+            hit.data.impact.push = 0.0f;
+            hit.data.impact.flags_48 = 0;
+            hit.data.impact.linked = nullptr;
+            static_cast<entity::ScriptedEntity*>(player)->OnHitCategory1(hit);
+            SetState(kState_Lost);
+            break;
+        }
+        float nearestPlayerSq = 999999.0f, nearestSelfSq = 999999.0f;
+        for (int i = 0; i < 4; ++i) {
+            Entity* satellite = satellites[i];
+            if (!satellite)
+                continue;
+            ape::Vec3 toSatellite, fromSelf;
+            ape::Vec3Sub(toSatellite, satellite->Position(), at);
+            ape::Vec3Sub(fromSelf, satellite->Position(), self);
+            const float playerSq = ape::Vec3LengthSq(toSatellite);
+            const float selfSq = ape::Vec3LengthSq(fromSelf);
+            if (nearestPlayerSq > playerSq) {
+                nearestPlayerSq = playerSq;
+                nearestSelfSq = selfSq;
+            }
+            if (selfSq < 25.0f) {
+                CrashIntoSatellite(i);
+                return;
+            }
+        }
+        // The player hides by a satellite closer than she is: she stops.
+        if (nearestPlayerSq < 9.0f && nearestSelfSq < distSq)
+            SetState(20);
+        break;
+    }
+    case 20:
+        for (int i = 0; i < 4; ++i) {
+            Entity* satellite = satellites[i];
+            if (!satellite)
+                continue;
+            ape::Vec3 fromSelf;
+            ape::Vec3Sub(fromSelf, satellite->Position(), self);
+            if (ape::Vec3LengthSq(fromSelf) < 25.0f) {
+                CrashIntoSatellite(i);
+                break;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x00056468 MsDecibelAI::Update
+void MsDecibelAI::Update(float dt)
+{
+    entity::Entity* player = PlayerCharacter();
+    if (player && !(player->HasTypeBit(kTypeBit_PlayerScripted) && player->HasTypeBit(kTypeBit_PlayerCharacter)))
+        player = nullptr;
+    if (target != player) {
+        if (target)
+            target->Release(false);
+        if (player)
+            player->AddRef();
+    }
+    target = player;
+    if (!player)
+        return;
+    if ((character->flags & kEnt_OutOfPlay) && state != kState_Cutscene)
+        return;
+    if (state == kState_Gone)
+        return;
+    AIController::Update(dt);
+    UpdateMusicNotes(dt);
+    MoveJumboTron(dt);
+    if (!field_140) {
+        // The fight is set up on the third frame.
+        if (patternStep == 2)
+            SetUpFight();
+        else
+            ++patternStep;
+        return;
+    }
+    entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr;
+    if (!gameCamera)
+        return;
+    auto* playerCharacter = static_cast<entity::Character*>(player);
+    if (phase != -1 && playerCharacter->abilities.IsUsable(kAbility_BlockedInFight))
+        playerCharacter->abilities.state[kAbility_BlockedInFight] |= entity::kAbility_Blocked;
+    SetTarget(player);
+
+    // The fight camera.
+    if (fightCamera) {
+        auto* strafe = static_cast<camera::StrafeCameraMode*>(fightCamera);
+        strafe->SetSubject(player);
+        strafe->current.height = player->transform.translation.y;
+        strafe->target.height = player->transform.translation.y;
+        if (state == kState_Stunned) {
+            // From the stunned settings up close to the shield settings 10 m away.
+            ape::Vec3 offset;
+            ape::Vec3Sub(offset, player->transform.translation, transform.translation);
+            const float t = std::clamp((ape::Vec3LengthSq(offset) - 2.0f) / 100.0f, 0.0f, 1.0f);
+            auto lerp = [t](float from, float to) { return (to - from) * t + from; };
+            SetStrafeTarget(strafe->target, g_msDecibelPlatformStunnedCamInterp,
+                            lerp(g_msDecibelPlatformStunnedCamGimbalRadius, g_msDecibelPlatformShieldCamGimbalRadius),
+                            lerp(g_msDecibelPlatformStunnedCamAngle, g_msDecibelPlatformShieldCamAngle),
+                            lerp(g_msDecibelPlatformStunnedCamTargetYOffset, g_msDecibelPlatformShieldCamTargetYOffset));
+        } else if (IsPlatformPhase(phase) && state != kState_Cutscene) {
+            SetStrafeTarget(strafe->target, g_msDecibelPlatformShieldCamInterp, g_msDecibelPlatformShieldCamGimbalRadius,
+                            g_msDecibelPlatformShieldCamAngle, g_msDecibelPlatformShieldCamTargetYOffset);
+        } else if (phase == kPhase_Final) {
+            if (state == kState_Bounce1 || state == kState_Bounce2)
+                SetStrafeTarget(strafe->target, g_msDecibelFinalBounceCamInterp, g_msDecibelFinalBounceCamGimbalRadius,
+                                g_msDecibelFinalBounceCamAngle, g_msDecibelFinalBounceCamTargetYOffset);
+            else
+                SetStrafeTarget(strafe->target, g_msDecibelFinalCamInterp, g_msDecibelFinalCamGimbalRadius,
+                                g_msDecibelFinalCamAngle, g_msDecibelFinalCamTargetYOffset);
+        } else {
+            gameCamera->RemoveMode(0.0f, fightCamera);
+            delete fightCamera;
+            fightCamera = nullptr;
+        }
+    } else if ((IsPlatformPhase(phase) && state != kState_Cutscene) || phase == kPhase_Final) {
+        fightCamera = new camera::StrafeCameraMode(transform.translation.y, gameCamera, player, entity);
+        gameCamera->PushMode(1.0f, fightCamera, false);
+    }
+
+    if (g_game->cutsceneQueue.Count() != 0 || state == kState_Cutscene) {
+        if (state == kState_Intro)
+            UpdatePlatformLanes(dt);
+        return;
+    }
+    entity->SetCullDistance(state == kState_CounterAttack || state == kState_Stunned ? player->cullDistance : 1.0f,
+                            false);
+    if (shockWaveActive)
+        UpdateShockWave(dt);
+    if (IsPlatformPhase(phase)) {
+        if (state != kState_Cutscene)
+            CheckCounterAttack();
+    } else if (phase == kPhase_Final) {
+        KeepPlayerOnPlatform();
+    }
+    if (static_cast<entity::ScriptedEntity*>(player)->IsDead() && state != kState_Lost && state != kState_Won &&
+        state != kState_Bounce1 && state != kState_Bounce2) {
+        if (phase == kPhase_Final || (IsPlatformPhase(phase) && state != kState_Cutscene))
+            SetState(kState_Won);
+    }
+
+    // Outside the final phase she stands on her patrol point (at her height).
+    if (proxyPoint && phase != kPhase_Final && state != kState_Bounce1 && state != kState_Cutscene &&
+        state != kState_Bounce2) {
+        const ape::Vec3 at = InstancePosition(proxyPoint->object);
+        transform.translation = {at.x, transform.translation.y, at.z, transform.translation.pad};
+        ape::Matrix34 frame;
+        ape::Matrix34FromRotationTranslation(frame, character->transform, transform.translation);
+        entity->SetTransform(frame);
+    }
+
+    if (state != 2 && state != kState_Intro) {
+        facing = {player->transform.translation.x - transform.translation.x,
+                  player->transform.translation.y - transform.translation.y,
+                  player->transform.translation.z - transform.translation.z, facing.pad};
+        if (!(flags1 & kF1_FreeFacing) && ((flags1 & kF1_FlatFacing) || !CanPitch()))
+            facing.y = 0.0f;
+        const float inv = 1.0f / std::sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
+        facing = {facing.x * inv, facing.y * inv, facing.z * inv, facing.pad};
+    }
+    if (state == kState_Cutscene || g_game->cutsceneQueue.Count() != 0)
+        return;
+    SyncPhaseWithGoal();
+}
+
+namespace {
+constexpr uint32_t kScriptState_Hit = 0x04190F85u;    // NOTE: script state names unknown
+constexpr uint32_t kClip_Stagger = 0x2E19AE0Cu;
+constexpr uint32_t kClip_StaggerOtherSide = 0xD90D3BF7u;
+} // namespace
+
+// @func 0x00057E30 MsDecibelAI::Think
+bool MsDecibelAI::Think(float dt)
+{
+    (void)dt;
+    if (state == kState_Gone)
+        return false;
+    entity::Entity* player = PlayerCharacter();
+    if (player && !(player->HasTypeBit(kTypeBit_PlayerScripted) && player->HasTypeBit(kTypeBit_PlayerCharacter)))
+        player = nullptr;
+    if (!(flags1 & kF1_Hit))
+        return false;
+    if (player)
+        static_cast<entity::Character*>(player)->StopScriptedAnimation();
+    flags1 &= ~kF1_Hit;
+    entity->SetScriptState(kScriptState_Hit);
+    if (phase == kPhase_Final && hitsTaken >= g_msDecibelFinalHitsToCharge) {
+        SetState(kState_Charge);
+        return true;
+    }
+
+    // The phase's health threshold, goal event and, for the second and
+    // third platforms, the jump-off point and clip of the cut scene.
+    float threshold = 0.0f;
+    uint32_t goalEvent = 0, jumpClip = 0, jumpPoint = 0;
+    switch (phase) {
+    case 9: goalEvent = 0x03FCC956u; break;
+    case 8: goalEvent = 0x0464F605u; break;
+    case 7:
+        threshold = g_msDecibelPlatform3HealthThreshold;
+        goalEvent = 0x040C0F5Cu;
+        jumpClip = 0xF1BD7912u;
+        jumpPoint = 0x110CDBABu;
+        break;
+    case 4:
+        threshold = g_msDecibelPlatform2HealthThreshold;
+        goalEvent = 0x0464F605u;
+        jumpClip = 0xF1BD7911u;
+        jumpPoint = 0x110CDBAAu;
+        break;
+    case 2:
+        threshold = g_msDecibelPlatform1HealthThreshold;
+        goalEvent = 0x040C0F5Cu;
+        break;
+    default:
+        break;
+    }
+
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    if (!(body->health <= threshold)) {
+        if (state != kState_Stunned)
+            SetState(kState_Stunned);
+        auto* anim = static_cast<components::AnimComponent*>(characterComp);
+        const uint32_t clip = dodgeSide ? kClip_StaggerOtherSide : kClip_Stagger;
+        if (anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0))
+            currentClip = clip;
+        return false;
+    }
+
+    if (goalEvent)
+        PostTowerDownEvent(character, character->def ? character->def->nameHash : 0, goalEvent);
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, threshold));
+    if (proxyPoint)
+        proxyPoint = GetAIProxyPointTable()->AtIndex(proxyPoint->prev);
+    if (fightCamera) {
+        if (entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr)
+            gameCamera->RemoveMode(0.0f, fightCamera);
+        delete fightCamera;
+        fightCamera = nullptr;
+    }
+    SetState(kState_Cutscene);
+    if (jumpClip) {
+        // NOTE: the console copies the point's matrix at +0x10.
+        if (WorldObject* point = FindPointInstance(jumpPoint)) {
+            transform = InstanceTransform(point);
+            entity->SetTransform(transform);
+        }
+        auto* anim = static_cast<components::AnimComponent*>(characterComp);
+        if (anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, jumpClip, 0, false, 0))
+            currentClip = jumpClip;
+    }
+    return true;
 }
 
 } // namespace ai

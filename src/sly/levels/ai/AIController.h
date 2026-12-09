@@ -30,6 +30,7 @@ namespace agl { class AglRenderTarget; }
 namespace ape::anim { class AnimClipManager; }
 
 namespace sly {
+namespace physics { struct ContactPointEvent; }
 namespace levels {
 struct AIProxyPoint;
 struct NavJumpLink;
@@ -304,8 +305,11 @@ public:
     // backwards). NOTE: name from the enemy override.
     // @func 0x0073871C AIController::ApplyPush
     virtual void ApplyPush(const ape::Vec3& velocity) { (void)velocity; }
-    // @func 0x00738720 AIController::Slot52
-    virtual void Slot52() {}
+    // Slot 52 (+0xD0): the character's body touched another body (the
+    // controller may disable the contact). NOTE: the dispatcher (the
+    // character body's contact listener) is not ported.
+    // @func 0x00738720 AIController::OnContact
+    virtual void OnContact(physics::ContactPointEvent& event) { (void)event; }
     // Slot 63 (+0xFC): the path crosses platform jump link `link` (in its
     // reverse direction when `reversed`).
     // @func 0x0073874C AIController::OnPlatformLink

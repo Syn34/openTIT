@@ -1,6 +1,7 @@
 // openTIT - Screen effects the game world animates: the colour fade of the
 // "Common.Fade" GUI object and the depth of field, blur, desaturation and
 // bloom noise effects of the main view's post-process chain.
+#include "agl/AglColors.h"
 #include "sly/game/SlyGame.h"
 
 #include "agl/AglDrawList.h"
@@ -514,7 +515,7 @@ void SlyGame::ShowPickup(uint32_t player, uint32_t pickupType, float amount)
 {
     if (player == 0xFFFFFFFFu)
         return;
-    const uint8_t* tint = agl::GetDisplaySettings().defaultFogColor;
+    const uint8_t* tint = agl::kColorClear;
     switch (pickupType) {
     case kPickupHealth:
         hud::SnapMeterB();

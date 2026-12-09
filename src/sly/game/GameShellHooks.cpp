@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game shell's calls into unported modules
 // (see GameShellHooks.h).
+#include "sly/LoadingScreen.h"
 #include "sly/camera/FollowCameraMode.h"
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeSceneSetup.h"
@@ -50,8 +51,8 @@ float VehicleDefCameraFov(const void*) { return 55.0f; }
 void HudFrameBegin(float dt) { hud::BeginFrame(dt); }
 void SetEngineUpdateMasks(uint8_t mask) { ape::world::SetUpdateMasks(mask); }
 void HudFrameEnd(float dt) { hud::EndFrame(dt); }
-void LoadingScreenGuiShow() {}
-void* LoadingScreenGuiResource() { return nullptr; }
+void LoadingScreenGuiShow() { LoadingScreenPrepareGui(); }
+void* LoadingScreenGuiResource() { return LoadingScreenGuiImage(); }
 bool AppPollSystemState() { return PollSystemState(); }
 
 namespace {

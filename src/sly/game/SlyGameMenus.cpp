@@ -202,7 +202,7 @@ constexpr uint32_t kGameMsg_Paused = 0x2EB3CC8Bu;
 constexpr uint32_t kPauseAllGroupsButMenu = 0xFFBFFFFFu;
 // Map / status element (type 0x10000, name in 0x00F64D48). NOTE: name unknown.
 constexpr uint32_t kMapElement = 0x5CB6389Bu;
-// The engine colours (0x01164CA0 assumed white, 0x01164CA4 transparent).
+// The engine colours (0x01164CA0 white, 0x01164CA4 transparent).
 constexpr ape::xml::Color8 kMenuWhite{0xFF, 0xFF, 0xFF, 0xFF};
 const uint8_t kMenuClear[4] = {0, 0, 0, 0};
 

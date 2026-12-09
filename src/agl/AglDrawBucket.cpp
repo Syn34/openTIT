@@ -138,9 +138,9 @@ void BindTechniquePrograms(const AglShader* technique)
 
 // Fixed-function state of a material, the technique's programs, then the
 // technique's own set-up.
-// NOTE: stand-in for the material apply function 0x0079CD0C (outside this
-// range, not tagged here): the console version also binds the material's
-// textures.
+// The material's textures go to units 0.. with their own sampling; then the
+// technique's programs are bound and it sets up the material.
+// @func 0x0079CD0C ApplyMaterial
 void ApplyMaterial(AglMaterial* material, AglTechnique* technique)
 {
     if (material->anim)
@@ -153,6 +153,10 @@ void ApplyMaterial(AglMaterial* material, AglTechnique* technique)
         c.cullFrontFace != material->cullFrontFace) {
         SetDepthStateCached(material->depthFunc, material->depthTest);
         SetCullStateCached(material->cullFrontFace);
+    }
+    for (int unit = material->textureCount - 1; unit >= 0; --unit) {
+        if (const AglTexture* texture = material->textures[unit])
+            BindTextureSampling(*texture, uint32_t(unit));
     }
     if (!technique && material->shaderClass && material->shaderClass->GetTechniqueCount() != 0)
         technique = material->shaderClass->GetTechnique(0);

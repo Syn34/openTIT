@@ -1,5 +1,6 @@
 // openTIT - Return-treasure microgame.
 #include "sly/gameplay/ReturnTreasure.h"
+#include "agl/AglColors.h"
 #include "sly/components/RadarComponent.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -242,7 +243,7 @@ void ReturnTreasureMicrogame::Start(float limit, entity::Entity* newCarrier, ent
         timerHud = hud::Find(kHud_Timer);
         if (timerHud) {
             timerHud->ShowText(-1.0f, ape::TempFormat("%2.2f", timeLeft), true, false, nullptr,
-                               agl::GetDisplaySettings().defaultFogColor);
+                               agl::kColorClear);
         }
     }
 }
@@ -427,7 +428,7 @@ void ReturnTreasureMicrogame::Update(float dt)
     timeLeft = std::max(timeLeft - dt, 0.0f);
     if (timerHud) {
         const char* text = ape::TempFormat("%2.2f", timeLeft);
-        const uint8_t* tint = agl::GetDisplaySettings().defaultFogColor;
+        const uint8_t* tint = agl::kColorClear;
         const bool visible = HudShown(timerHud) && timerHud->object && hud::ObjectVisible(timerHud->object);
         // Below the count-down start time every new second replays the intro.
         if (!visible || (secondsBefore <= g_returnTreasureCountDownStartTime.Get() &&

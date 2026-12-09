@@ -148,14 +148,28 @@ size_t SysBlockSize(const void* ptr)
     return header->magic == kBlockMagic ? header->size : 0;
 }
 
+// One-time start of the memory system on the first allocation: reports
+// the memory size and warns when less than 170 MB is available (a console
+// devkit with GCM debugging on). NOTE: the console then touches the whole
+// heap once (malloc, clear, free all but 6 MB); the PC skips that. The
+// global memory stack is the PC's own addition.
+// @func 0x0056C2E4 MemSystemInit
 void MemSystemInit()
 {
     if (s_memSystemStarted)
         return;
     s_memSystemStarted = true;
-    // NOTE: the console version (0x0056C2E4) queries the user memory size,
-    // prints it, warns when less than 170 MB is available and pre-touches the
-    // whole heap once. None of that is meaningful on PC.
+    const plat::MemoryInfo memory = plat::GetMemoryInfo();
+    const uint32_t totalMb = uint32_t(memory.total >> 20);
+    const uint32_t availableMb = uint32_t(memory.available >> 20);
+    plat::Log(plat::LogLevel::Info, "  totalUserMemory:       %3uMb\n", totalMb);
+    plat::Log(plat::LogLevel::Info, "  available_user_memory: %3uMb\n", availableMb);
+    if (memory.available != 0 && availableMb < 170) {
+        plat::Log(plat::LogLevel::Warning,
+                  "*******************************************************************************\n"
+                  "* Low available memory, do you have GCM Debug enabled? \n"
+                  "*******************************************************************************\n");
+    }
     detail::CreateGlobalMemStack();
 }
 

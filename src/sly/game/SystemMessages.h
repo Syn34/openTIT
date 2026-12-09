@@ -36,5 +36,8 @@ bool QuerySaveSpace(int64_t* required, int64_t* freeKB);
 void CloseSystemMessage();
 // Answer callback of the dialogs.
 void OnSystemMessageAnswer(int result, void* userdata);
+// Name of a FIOS (file streaming library) result code for the file error
+// messages; unknown codes are printed into a static buffer (0x004911C0).
+const char* FiosErrorName(int32_t code);
 
 } // namespace sly

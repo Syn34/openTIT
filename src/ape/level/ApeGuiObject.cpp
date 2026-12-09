@@ -15,7 +15,7 @@ namespace ape {
 namespace {
 
 // Engine defaults the constructors copy (0x01164BD0 identity, 0x01164B30
-// unit scale, 0x01164CA0 default colour; see ApeInstances for the colour).
+// unit scale, 0x01164CA0 default colour: the engine white, agl/AglColors.h).
 Matrix34 IdentityTransform()
 {
     Matrix34 m{};
@@ -25,7 +25,7 @@ Matrix34 IdentityTransform()
     return m;
 }
 constexpr Vec3 kUnitScale = { 1.0f, 1.0f, 1.0f, 0.0f };
-constexpr xml::Color8 kDefaultColor = { 0x80, 0x80, 0x80, 0x80 };
+constexpr xml::Color8 kDefaultColor = { 0xFF, 0xFF, 0xFF, 0xFF };
 constexpr Vec3 kZAxis = { 0.0f, 0.0f, 1.0f, 0.0f };   // 0x01164B70
 
 constexpr uint32_t kBlendShift = 22, kBlendMask = 0x3u;

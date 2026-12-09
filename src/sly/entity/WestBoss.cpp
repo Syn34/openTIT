@@ -5,6 +5,7 @@
 
 #include "sly/camera/CameraModes.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/CombatDefs.h"
 #include "sly/entity/ActorHooks.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
@@ -564,18 +565,18 @@ void WestBossEntity::OnHitCategory0(EntityHitRecord& hit) { (void)hit; }
 // @func 0x000BD6D0 WestBossEntity::OnHitCategory1
 void WestBossEntity::OnHitCategory1(EntityHitRecord& hit)
 {
-    const EntityHitRecord* linked = hit.data.impact.linked;
+    const components::CombatAttack* linked = hit.data.impact.linked;
     if (!linked)
         return;
     if ((hit.damageBits & 4u) != 0) {
         hitFlags |= 0x80000000u;
         return;
     }
-    switch (linked->data.impact.flags_48 >> 30) {
-    case 1:
+    switch (linked->hitDirection) {
+    case components::CombatAttack::kHit_Left:
         hitFlags |= 0x40000000u;
         break;
-    case 2:
+    case components::CombatAttack::kHit_Right:
         hitFlags |= 0x20000000u;
         break;
     default:

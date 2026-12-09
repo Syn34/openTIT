@@ -30,6 +30,7 @@ namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace physics { class Body; }
 namespace entity { class EntityDef; struct EntityMessage; }
+namespace camera { class CameraMode; }
 namespace gameplay {
 
 // Game-side event listener base (vtable 0x00B21A30, destructor 0x0048F6B0):
@@ -411,25 +412,131 @@ public:
 // The hideout minigame (vtable 0x00B20488) is HideoutMinigame
 // (sly/gameplay/HideoutMinigame.h).
 
-// Minigame of vtable 0x00B204E8 (constructor 0x003C6CC0): three extra
-// queries that answer "no". NOTE: meanings unknown.
-class MinigameB204E8 : public Minigame {
+// The ping pong sub game of the hideout (vtable 0x00B204E8, constructor
+// 0x003C6CC0): Sly and Bentley play at the hideout's table. Each player is
+// either driven by a pad (human) or by the computer; a ball record at +0x190
+// does the ball physics. The update runs from slot 25 (the base OnMessage
+// is kept).
+class PingPongMinigame : public Minigame {
 public:
+    // The ball (record of 0x70 bytes at +0x190). Gravity pulls it at
+    // 10 units/s^2; the table surface is at height 1.
+    struct Ball {
+        enum State : int32_t {
+            kState_None = 0,
+            kState_Hidden = 1,     // out of play: hidden
+            kState_Held = 2,       // in a player's hand (moved by the player)
+            kState_Dropping = 3,   // falls until it meets the table
+            kState_Bouncing = 4,   // bounces on the table until it stops
+            kState_Flying = 5,     // free flight after a shot
+            kState_Arc = 6,        // follows an arc from `arcFrom` to `arcTo`
+        };
+        // 0x003CB968: steps the ball by `dt` (scaled by `timeScale`).
+        void Update(float dt);
+        // 0x003CB808 free flight (the floor stops it), 0x003CB260 arc,
+        // 0x003CB430 bouncing, 0x003CB618 dropping.
+        void UpdateFlying(float dt);
+        void UpdateArc(float dt);
+        void UpdateBouncing(float dt);
+        void UpdateDropping(float dt);
+        // One gravity step of position and velocity.
+        void Integrate(float dt);
+        // The entity moves to `position`, keeping its rotation.
+        void PlaceEntity();
+
+        int32_t state = kState_None;     // +0x00
+        uint8_t field_04[0x1C] = {};
+        ape::Vec3 position{};            // +0x20
+        ape::Vec3 velocity{};            // +0x30
+        ape::Vec3 arcFrom{};             // +0x40
+        ape::Vec3 arcTo{};               // +0x50
+        float arcTime = 0.0f;            // +0x60
+        float arcDuration = 0.0f;        // +0x64
+        float timeScale = 1.0f;          // +0x68 >1.8 shows the fast trail
+        entity::Entity* entity = nullptr;   // +0x6C
+    };
+    // One side of the table (0x90 bytes at +0x70 / +0x100).
+    struct Player {
+        PingPongMinigame* owner = nullptr;   // +0x00
+        void* field_04 = nullptr;            // +0x04 NOTE: dropped (not released) on destruction
+        float field_08 = 0.53f;              // +0x08 NOTE: constants of the constructor
+        float field_0C = 1.0f;               // +0x0C
+        uint8_t field_10[0x30] = {};
+        // +0x40..+0x48: the side's point objects (set up by 0x003D28C8).
+        // NOTE: the update needs all three.
+        void* points[3] = {};
+        // +0x4C: the player's state; 7 and 8 end the rally (NOTE: names
+        // unknown).
+        int32_t state = 0;
+        int32_t field_50 = 0;                // +0x50 set to 1 / 4 by Reset
+        int32_t side = 0;                    // +0x54 0 / 1
+        uint8_t field_58[4] = {};
+        bool human = false;                  // +0x5C driven by a pad
+        bool field_5D = false;
+        bool field_5E = false;               // +0x5E set on the second player while the first serves (NOTE)
+        float stateTime = 0.0f;              // +0x60 time in `state`
+        float field_64 = 0.0f;
+        float field_68 = 0.5f;               // +0x68
+        void* field_6C = nullptr;            // +0x6C NOTE: needed by the update
+        Ball* ball = nullptr;                // +0x70 the ball record (+0x190)
+        uint32_t field_74 = 0;
+        Player* opponent = nullptr;          // +0x78
+        uint8_t field_7C[0x14] = {};
+    };
+
+    // 0x003C6CC0: a sub game of `game` with the director script `scriptName`
+    // of `scriptLibrary`; becomes the active instance.
+    PingPongMinigame(SlyGame* game, uint32_t scriptLibrary, uint32_t scriptName, void* owner);
     // The instance is no longer the active one (0x00F65844), its callback
-    // list 0 entry goes, the effects of the entity at +0x1FC are killed and
-    // that entity stops updating.
-    ~MinigameB204E8() override;
+    // list 0 entry goes, the effects of the ball entity are killed and the
+    // ball stops updating.
+    ~PingPongMinigame() override;
+    // Slot 21 (0x003D3190): the table camera mode goes, the paddles' and
+    // characters' effects are killed (the paddles stop updating) and the
+    // score elements hide.
+    void Slot21() override;
     virtual bool Slot22();
     virtual bool Slot23();
     virtual bool Slot24();
+    // Slot 25 (0x003D280C): the update: the director script's start state
+    // plays once, then the camera, the players, the ball and the score
+    // elements update and the paddle attachment callback is queued.
+    virtual void Update25(float dt);
+    // 0x003D2514: each player updates (pad or computer) while its points
+    // are set up; the time in an unchanged state grows. NOTE: while the
+    // first player is in state 7 or 8 the update stops after it (and the
+    // words +0x50 / +0x54 are cleared).
+    void UpdatePlayers(float dt);
+    // 0x003D26B8 table camera, 0x003D2020 score elements (both ported);
+    // TODO: 0x003D1AD8 human player, 0x003CF648 computer player.
+    static void UpdateHuman(Player& player, float dt);
+    static void UpdateComputer(Player& player, float dt);
+    void UpdateCamera();
+    void UpdateBall(float dt);
+    void UpdateScore(float dt);
+    // 0x003D35E8: game callback queued by the update (0x003D33AC paddles).
+    static void AttachPaddlesCallback(void* context, entity::Entity* owner);
+    // 0x003D33AC: the paddles follow the characters' hands.
+    void AttachPaddles();
 
-    // 0x00F65844: the running instance. NOTE: set by the constructor (not
-    // ported).
-    static MinigameB204E8* s_active;
+    // 0x00F65844: the running instance.
+    static PingPongMinigame* s_active;
 
-    void* field_74 = nullptr;          // +0x74 NOTE: dropped (not released) on destruction
-    void* field_104 = nullptr;         // +0x104 NOTE: likewise
-    entity::Entity* field_1FC = nullptr;   // +0x1FC an entity whose effects the minigame drives
+    camera::CameraMode* tableCamera = nullptr;   // +0x38 pushed by Reset
+    uint32_t field_3C[5] = {};
+    int32_t scores[2] = {};                      // +0x50 / +0x54 points of the players; 11 wins
+    entity::Entity* characters[2] = {};          // +0x58 / +0x5C the players' characters
+    entity::Entity* paddles[2] = {};             // +0x60 / +0x64
+    Player* players[2] = {};                     // +0x68 / +0x6C
+    Player playerA;                              // +0x70
+    Player playerB;                              // +0x100
+    Ball ball;                                   // +0x190 (+0x1FC the ball entity)
+    void* tablePoints[5] = {};                   // +0x200..+0x210
+    ape::ApeAnimScriptInstance* director = nullptr;   // +0x214 NOTE: the script whose start state plays
+    bool started = false;                        // +0x218
+    float field_21C = 0.0f;                      // +0x21C set to 1 while a player serves (states 1 / 2)
+    float winPulseTime = 0.0f;                   // +0x220 phase of the winner's score pulse (0..1)
+    ape::Vec3 scoreScale{};                      // +0x230 the score elements' field scale
 };
 
 // The quick time event minigame (vtable 0x00B20558, constructor 0x003D3704).

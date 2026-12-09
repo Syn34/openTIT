@@ -81,6 +81,7 @@ public:
     bool HasMode(const CameraMode* mode) const;
     // Mode pushed just before `mode`, or null when it is the oldest or absent.
     CameraMode* ModeBelow(const CameraMode* mode) const;
+    // @func 0x0074C470 GameCamera::TopMode
     CameraMode* TopMode() const { return modeCount ? modes[modeCount - 1] : nullptr; }
     // Pushes a mode and blends to it over `blendTime` (0x000FC040).
     void PushMode(float blendTime, CameraMode* mode, bool keepOnTop);

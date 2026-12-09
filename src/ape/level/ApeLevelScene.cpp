@@ -20,6 +20,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/core/ApeString.h"
 #include "agl/AglPostProc.h"
+#include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglShadowMap.h"
 #include "agl/AglStencilShadow.h"
@@ -144,11 +145,10 @@ constexpr float kDefaultLevelColors[6][4] = {
     { 0.18f, 0.13f, 0.03f, 1.0f }, { 0.27f, 0.13f, 0.17f, 1.0f }, { 0.13f, 0.09f, 0.03f, 1.0f },
     { 0.22f, 0.2f, 0.17f, 1.0f },  { 0.21f, 0.18f, 0.15f, 1.0f }, { 0.21f, 0.18f, 0.15f, 1.0f },
 };
-// The engine colour the defaults start from (console global 0x01164CA0,
-// agl::AglDisplaySettings::defaultWarpColor).
+// The engine colour the defaults start from (white, 0x01164CA0).
 void DefaultColor(uint8_t out[4])
 {
-    const uint8_t* color = agl::GetDisplaySettings().defaultWarpColor;
+    const uint8_t* color = agl::kColorWhite;
     for (int i = 0; i < 4; ++i)
         out[i] = color[i];
 }

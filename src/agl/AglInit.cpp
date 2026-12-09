@@ -1,5 +1,6 @@
 // openTIT - Agl start-up: the graphics layer's part of SystemInit (flag 4).
 #include "agl/AglInit.h"
+#include "agl/AglColors.h"
 #include "agl/AglSceneDraw.h"
 #include "agl/AglRenderQueue.h"
 
@@ -514,28 +515,29 @@ struct SceneBucketSetup {
     AglDrawBucket* bucket;
     int capacitySlot;          // index into EngineConfig::capacities_1AC
     uint8_t stencilWriteMask;
+    const uint8_t* debugColor;  // entry of the engine colour table
 };
 
 // NOTE: PostShadow1 and PostShadow2 share capacity slot 10 and Occluder
 // reads slot 0 like Opaque; that is how the console reads them.
 const SceneBucketSetup kSceneBuckets[] = {
-    { &g_opaqueBucket, 0, 0xFF },
-    { &g_panoramaBucket, 1, 0 },
-    { &g_preShadowBucket, 2, 0 },
-    { &g_translucent0Bucket, 3, 0x20 },
-    { &g_translucent1Bucket, 4, 0 },
-    { &g_translucent2Bucket, 5, 0 },
-    { &g_zTranslucentBucket, 6, 0 },
-    { &g_waterResolveBucket, 7, 0 },
-    { &g_screenWarpBucket, 8, 0 },
-    { &g_effects1Bucket, 9, 0 },
-    { &g_postShadow1Bucket, 10, 0 },
-    { &g_postShadow2Bucket, 10, 0 },
-    { &g_uiBucket, 11, 0 },
-    { &g_postPrimBucket, 12, 0 },
-    { &g_occluderBucket, 0, 0 },
-    { &g_motionTrailBucket, 13, 0 },
-    { &g_thermalVisionBucket, 14, 0 },
+    { &g_opaqueBucket, 0, 0xFF, kColorRed },
+    { &g_panoramaBucket, 1, 0, kColorWhite },
+    { &g_preShadowBucket, 2, 0, kColorGreen },
+    { &g_translucent0Bucket, 3, 0x20, kColorPurple },
+    { &g_translucent1Bucket, 4, 0, kColorPurple },
+    { &g_translucent2Bucket, 5, 0, kColorPurple },
+    { &g_zTranslucentBucket, 6, 0, kColorPink },
+    { &g_waterResolveBucket, 7, 0, kColorPurple },
+    { &g_screenWarpBucket, 8, 0, kColorPurple },
+    { &g_effects1Bucket, 9, 0, kColorPurple },
+    { &g_postShadow1Bucket, 10, 0, kColorBlue },
+    { &g_postShadow2Bucket, 10, 0, kColorBlue },
+    { &g_uiBucket, 11, 0, kColorWhite },
+    { &g_postPrimBucket, 12, 0, kColorWhite },
+    { &g_occluderBucket, 0, 0, kColorWhite },
+    { &g_motionTrailBucket, 13, 0, kColorWhite },
+    { &g_thermalVisionBucket, 14, 0, kColorWhite },
 };
 
 uint32_t g_largestBucketCapacity = 0;   // 0x010DDAD8
@@ -568,6 +570,7 @@ void CreateSceneBuckets()
         const uint32_t capacity = uint32_t(ConfiguredSize(configured, 0x800));
         setup.bucket->SetCapacity(capacity);
         setup.bucket->m_stencilWriteMask = setup.stencilWriteMask;
+        std::copy(setup.debugColor, setup.debugColor + 4, setup.bucket->m_debugColor);
         g_largestBucketCapacity = std::max(g_largestBucketCapacity, capacity);
     }
 }

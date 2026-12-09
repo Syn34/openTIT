@@ -5,6 +5,12 @@
 #include "sly/LoadingScreen.h"
 
 #include "agl/AglRenderThread.h"
+#include "ape/core/ApeString.h"
+#include "ape/core/ApeSystem.h"
+#include "agl/AglVideo.h"
+#include "agl/AglInit.h"
+#include "agl/AglTexture.h"
+#include "agl/AglRenderTarget.h"
 #include "ape/level/ApeGui.h"
 #include "platform/Platform.h"
 #include "sly/game/AppRuntime.h"
@@ -110,6 +116,46 @@ void LoadingScreenInit(bool firstBoot)
     s.gui = ape::FindGuiObject("Common.Loading", nullptr);
     s.hintText = ape::FindGuiObject("HintText.Clip.text", s.gui);
     s.topText = ape::FindGuiObject("TopText.Clip.text", s.gui);
+}
+
+namespace {
+agl::AglRenderTarget* g_guiTarget = nullptr;      // 0x00F558E4
+agl::AglTextureImage* g_guiImage = nullptr;       // 0x00F55904
+constexpr float kReferenceWidth = 1280.0f;        // the GUI is laid out for 1280 pixels
+} // namespace
+
+// NOTE: the console sizes the target from the engine configuration's
+// render size (+0x04/+0x06); the port takes the video output's 2D mode.
+// @func 0x000AC698 LoadingScreenPrepareGui
+void LoadingScreenPrepareGui()
+{
+    LoadingScreenInit(false);
+    LoadingScreenState& s = State();
+    if (!s.gui)
+        return;
+    s.gui->SetVisible(true);
+    if (g_guiTarget) {
+        g_guiTarget->Release();
+        g_guiTarget = nullptr;
+    }
+    g_guiTarget = agl::AglRenderTarget::CreateForTexture(agl::CreateDisplayTexture());
+    ape::StrCopyBounded(g_guiTarget->name, "RenderTarget_LoadingScreenGUI", sizeof(g_guiTarget->name));
+    g_guiTarget->SetProjectionType(agl::kAglProjection_Ortho);
+    const agl::AglVideoOutput& video = agl::GetVideoOutput();
+    const uint16_t viewport[4] = {0, 0, video.width2D, video.height2D};
+    g_guiTarget->SetViewport(viewport);
+    g_guiTarget->CopyToRenderCopy();
+    const float scaleX = ape::g_engineConfig.field_022 ? float(video.width2D) / kReferenceWidth : 1.0f;
+    s.gui->SetScale({scaleX, 1.0f, 1.0f, 0.0f});
+}
+
+// @func 0x000AC83C LoadingScreenGuiImage
+agl::AglTextureImage* LoadingScreenGuiImage()
+{
+    // NOTE: the console does not check for a missing target.
+    const bool ready = g_guiTarget && g_guiTarget->renderCopy && g_guiTarget->renderCopy->texture;
+    g_guiImage = ready ? &g_guiTarget->renderCopy->texture->image : nullptr;
+    return g_guiImage;
 }
 
 // Application shut-down: the music is unloaded and the GUI forgotten.

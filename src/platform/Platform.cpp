@@ -8,6 +8,14 @@
 #include <filesystem>
 #include <thread>
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace plat {
 
 // ---------------------------------------------------------------------------
@@ -204,6 +212,30 @@ void ExitProcess(int code)
 {
     std::fflush(nullptr);
     std::exit(code);
+}
+
+MemoryInfo GetMemoryInfo()
+{
+    MemoryInfo info;
+#if defined(_WIN32)
+    MEMORYSTATUSEX status = {};
+    status.dwLength = sizeof(status);
+    if (GlobalMemoryStatusEx(&status)) {
+        info.total = status.ullTotalPhys;
+        info.available = status.ullAvailPhys;
+    }
+#elif defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    if (pageSize > 0 && pages > 0)
+        info.total = uint64_t(pages) * uint64_t(pageSize);
+#if defined(_SC_AVPHYS_PAGES)
+    const long freePages = sysconf(_SC_AVPHYS_PAGES);
+    if (pageSize > 0 && freePages > 0)
+        info.available = uint64_t(freePages) * uint64_t(pageSize);
+#endif
+#endif
+    return info;
 }
 
 // ---------------------------------------------------------------------------

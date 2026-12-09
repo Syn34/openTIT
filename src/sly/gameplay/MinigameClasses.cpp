@@ -1,5 +1,15 @@
 // openTIT - Minigame destructors and small overrides (see MinigameClasses.h).
 #include "sly/gameplay/MinigameClasses.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraMode.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/levels/LevelServices.h"
+#include "ape/math/ApeMath.h"
+#include "ape/world/ApeSkeleton.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/game/GameScripts.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "sly/game/FxManager.h"
 #include "ape/world/ApeObj.h"
 
@@ -47,28 +57,360 @@ BartenderMinigame::~BartenderMinigame() = default;
 FishingMinigame::~FishingMinigame() = default;
 
 
-MinigameB204E8* MinigameB204E8::s_active = nullptr;
+PingPongMinigame* PingPongMinigame::s_active = nullptr;
 
-// @func 0x003D1E4C MinigameB204E8::~MinigameB204E8
-// @func 0x003D1F1C MinigameB204E8::~MinigameB204E8 (deleting)
-MinigameB204E8::~MinigameB204E8()
+// @func 0x003D1E4C PingPongMinigame::~PingPongMinigame
+// @func 0x003D1F1C PingPongMinigame::~PingPongMinigame (deleting)
+PingPongMinigame::~PingPongMinigame()
 {
     s_active = nullptr;
     GetGame()->RemoveCallback(0, this, nullptr);
-    if (field_1FC) {
-        game::GetFxManager()->KillEntityEffects(field_1FC);
-        field_1FC->flags2 |= entity::kEnt2_NoUpdate;
+    if (ball.entity) {
+        game::GetFxManager()->KillEntityEffects(ball.entity);
+        ball.entity->flags2 |= entity::kEnt2_NoUpdate;
     }
-    field_104 = nullptr;
-    field_74 = nullptr;
+    playerB.field_04 = nullptr;
+    playerA.field_04 = nullptr;
 }
 
-// @func 0x0077E9AC MinigameB204E8::Slot22
-bool MinigameB204E8::Slot22() { return false; }
-// @func 0x0077E9B4 MinigameB204E8::Slot23
-bool MinigameB204E8::Slot23() { return false; }
-// @func 0x0077E9BC MinigameB204E8::Slot24
-bool MinigameB204E8::Slot24() { return false; }
+// @func 0x003C6CC0 PingPongMinigame::PingPongMinigame
+PingPongMinigame::PingPongMinigame(SlyGame* gameIn, uint32_t scriptLibraryIn, uint32_t scriptNameIn, void* ownerIn)
+    : Minigame(gameIn, scriptLibraryIn, scriptNameIn, ownerIn)
+{
+    // NOTE: the console also fills the ball record with its defaults
+    // (positions from the zero vector 0x01164B40, two scales of 1); the ball
+    // record is not modelled.
+    playerA.owner = this;
+    playerB.owner = this;
+    players[0] = &playerA;
+    players[1] = &playerB;
+    s_active = this;
+}
+
+// @func 0x003D3190 PingPongMinigame::Slot21
+void PingPongMinigame::Slot21()
+{
+    constexpr uint32_t kHud_ScoreA = 0xB94C1CBCu;
+    constexpr uint32_t kHud_ScoreB = 0xB514C1E5u;
+    if (entity::GameCamera* camera = GetGame()->camera) {
+        if (camera->HasMode(tableCamera))
+            camera->RemoveMode(-1.0f, tableCamera);
+        delete tableCamera;
+        tableCamera = nullptr;
+    }
+    game::FxManager* fx = game::GetFxManager();
+    for (entity::Entity*& paddle : paddles) {
+        if (paddle) {
+            fx->KillEntityEffects(paddle);
+            paddle->flags2 |= entity::kEnt2_NoUpdate;
+        }
+    }
+    for (entity::Entity* character : characters) {
+        if (character)
+            fx->KillEntityEffects(character);
+    }
+    paddles[0] = nullptr;
+    paddles[1] = nullptr;
+    hud::ShowByName(kHud_ScoreA, false, true, false);
+    hud::ShowByName(kHud_ScoreB, false, true, false);
+    // The score elements get back the scale Reset saved.
+    hud::SetFieldScale(hud::Find(kHud_ScoreA), scoreScale, 0);
+    hud::SetFieldScale(hud::Find(kHud_ScoreB), scoreScale, 0);
+}
+
+// @func 0x003D280C PingPongMinigame::Update25
+void PingPongMinigame::Update25(float dt)
+{
+    constexpr uint32_t kState_Start = 0xB0520D85u;
+    if (!started) {
+        started = true;
+        if (director)
+            director->SetStateAndUpdate(kState_Start);
+    }
+    UpdateCamera();
+    UpdatePlayers(dt);
+    UpdateBall(dt);
+    UpdateScore(dt);
+    g_game->AddCallback(0, reinterpret_cast<void*>(&PingPongMinigame::AttachPaddlesCallback), this, nullptr);
+}
+
+// @func 0x003D2514 PingPongMinigame::UpdatePlayers
+void PingPongMinigame::UpdatePlayers(float dt)
+{
+    auto update = [dt](Player& player) {
+        if (!player.field_04 || !player.points[0] || !player.points[1] || !player.points[2] || !player.field_6C)
+            return;
+        const int32_t before = player.state;
+        if (player.human)
+            UpdateHuman(player, dt);
+        else
+            UpdateComputer(player, dt);
+        if (player.state == before)
+            player.stateTime += dt;
+    };
+    auto rallyOver = [](const Player& player) { return player.state == 7 || player.state == 8; };
+    const bool wasOver = rallyOver(*players[0]);
+    update(*players[0]);
+    update(*players[1]);
+    // A new rally started: the words +0x50 / +0x54 are cleared.
+    if (wasOver && !rallyOver(*players[0])) {
+        scores[0] = 0;
+        scores[1] = 0;
+    }
+}
+
+// TODO(0x003D1AD8 PingPongMinigame::UpdateHuman)
+void PingPongMinigame::UpdateHuman(Player& player, float dt) { (void)player; (void)dt; }
+// TODO(0x003CF648 PingPongMinigame::UpdateComputer)
+void PingPongMinigame::UpdateComputer(Player& player, float dt) { (void)player; (void)dt; }
+// @func 0x003D26B8 PingPongMinigame::UpdateCamera
+// The table camera follows the level's "table" camera record (hash
+// 0x8080B444). Camera records look down -Z, so the X and Z axes flip.
+// Without the record the view is the identity with the record's (NOTE:
+// then unset) field of view.
+void PingPongMinigame::UpdateCamera()
+{
+    constexpr uint32_t kCamera_Table = 0x8080B444u;
+    if (GetGame()->camera == nullptr)
+        return;
+    auto* mode = static_cast<camera::FixedCameraMode*>(tableCamera);
+    float fov = mode->fov;
+    ape::Matrix34 view{};
+    view.xAxis.x = view.yAxis.y = view.zAxis.z = 1.0f;
+    if (const ape::Matrix34* m = CameraObjectMatrix(levels::FindCameraInstance(kCamera_Table), &fov)) {
+        view = *m;
+        ape::Vec3Scale(view.xAxis, m->xAxis, -1.0f);
+        ape::Vec3Scale(view.zAxis, m->zAxis, -1.0f);
+    }
+    mode->fov = fov;
+    mode->transform = view;
+}
+void PingPongMinigame::UpdateBall(float dt) { ball.Update(dt); }
+
+namespace {
+constexpr float kBallGravity = -10.0f;
+constexpr float kTableHeight = 1.0f;
+constexpr float kBounceDamping = -0.9f;
+constexpr uint32_t kScript_BallBounce = 0x1BE27372u;   // the bounce sound
+} // namespace
+
+void PingPongMinigame::Ball::Integrate(float dt)
+{
+    // Constant acceleration: x += v dt + a dt^2 / 2, v += a dt.
+    position.x += velocity.x * dt;
+    position.y += velocity.y * dt + 0.5f * kBallGravity * dt * dt;
+    position.z += velocity.z * dt;
+    velocity.y += kBallGravity * dt;
+}
+
+void PingPongMinigame::Ball::PlaceEntity()
+{
+    ape::Matrix34 world;
+    ape::Matrix34FromRotationTranslation(world, entity->transform, position);
+    entity->SetTransform(world);
+}
+
+// @func 0x003CB968 PingPongMinigame::Ball::Update
+// In flight the ball's look follows its speed (scripts 0x0020D05C fast,
+// 0x87E69C4E normal); out of play it hides (script 0x03C28089).
+void PingPongMinigame::Ball::Update(float dt)
+{
+    constexpr uint32_t kScript_Fast = 0x0020D05Cu;
+    constexpr uint32_t kScript_Normal = 0x87E69C4Eu;
+    constexpr uint32_t kScript_Hidden = 0x03C28089u;
+    auto setScriptState = [this](uint32_t hash) {
+        if (entity->GetScriptStateHash() != hash)
+            entity->SetScriptState(hash);
+    };
+    dt *= timeScale;
+    switch (state) {
+    case kState_Flying:
+        setScriptState(timeScale > 1.8f ? kScript_Fast : kScript_Normal);
+        entity->SetVisible(true, true, true, true);
+        UpdateFlying(dt);
+        break;
+    case kState_Arc:
+        UpdateArc(dt);
+        break;
+    case kState_Bouncing:
+        entity->SetVisible(true, true, true, true);
+        UpdateBouncing(dt);
+        break;
+    case kState_Dropping:
+        entity->SetVisible(true, true, true, true);
+        UpdateDropping(dt);
+        break;
+    case kState_Hidden:
+        entity->SetVisible(false, true, true, true);
+        setScriptState(kScript_Hidden);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x003CB808 PingPongMinigame::Ball::UpdateFlying
+// The floor (height 0) stops the fall; the table does not.
+void PingPongMinigame::Ball::UpdateFlying(float dt)
+{
+    Integrate(dt);
+    if (position.y < 0.0f)
+        position.y = 0.0f;
+    PlaceEntity();
+}
+
+// @func 0x003CB260 PingPongMinigame::Ball::UpdateArc
+// A lob: the ball goes straight from `arcFrom` to `arcTo` over
+// `arcDuration`, lifted by a parabola one unit high at the middle; the
+// velocity is the step's displacement. At the end it pops up (2.5 units/s),
+// bounces (sound) and flies on.
+void PingPongMinigame::Ball::UpdateArc(float dt)
+{
+    arcTime += dt;
+    const float t = arcTime / arcDuration;
+    if (t > 1.0f) {
+        velocity.y = 2.5f;
+        state = kState_Flying;
+        StartObjectScript(kScript_BallBounce, nullptr, 0, true);
+        return;
+    }
+    const float centered = t * 2.0f - 1.0f;
+    const float lift = 1.0f - centered * centered;
+    const ape::Vec3& previous = entity->transform.translation;
+    position.x = arcFrom.x + (arcTo.x - arcFrom.x) * t;
+    position.y = arcFrom.y + (arcTo.y - arcFrom.y) * t + lift;
+    position.z = arcFrom.z + (arcTo.z - arcFrom.z) * t;
+    const float invDt = 1.0f / dt;
+    velocity.x = (position.x - previous.x) * invDt;
+    velocity.y = (position.y - previous.y) * invDt;
+    velocity.z = (position.z - previous.z) * invDt;
+    PlaceEntity();
+}
+
+// @func 0x003CB430 PingPongMinigame::Ball::UpdateBouncing
+// On the table the ball stops sliding and bounces back up with 90 % of its
+// speed; bounces faster than 0.5 units/s are heard.
+void PingPongMinigame::Ball::UpdateBouncing(float dt)
+{
+    Integrate(dt);
+    if (position.y < kTableHeight) {
+        position.y = kTableHeight;
+        velocity.x = 0.0f;
+        if (velocity.y < 0.0f) {
+            velocity.y *= kBounceDamping;
+            if (velocity.y > 0.5f)
+                StartObjectScript(kScript_BallBounce, nullptr, 0, true);
+        }
+    }
+    PlaceEntity();
+}
+
+// @func 0x003CB618 PingPongMinigame::Ball::UpdateDropping
+// The first touch of the table bounces (sound) and the ball goes on
+// bouncing.
+void PingPongMinigame::Ball::UpdateDropping(float dt)
+{
+    Integrate(dt);
+    if (position.y < kTableHeight && velocity.y < 0.0f) {
+        position.y = kTableHeight;
+        velocity.x = 0.0f;
+        velocity.y *= kBounceDamping;
+        StartObjectScript(kScript_BallBounce, nullptr, 0, true);
+        state = kState_Bouncing;
+    }
+    PlaceEntity();
+}
+// @func 0x003D2020 PingPongMinigame::UpdateScore
+// The score elements show both scores. The first to 11 points wins the
+// game: the winner goes to state 7, the loser to state 8, and the winner's
+// score pulses (two beats a second). NOTE: the console also formats a
+// debug read-out of the scores and serve states that nothing draws.
+void PingPongMinigame::UpdateScore(float dt)
+{
+    constexpr uint32_t kHud_ScoreA = 0xB94C1CBCu;
+    constexpr uint32_t kHud_ScoreB = 0xB514C1E5u;
+    constexpr int32_t kWinningScore = 11;
+    constexpr int32_t kState_Won = 7;
+    constexpr int32_t kState_Lost = 8;
+
+    auto serving = [](const Player* player) { return player->state == 1 || player->state == 2; };
+    if (serving(players[0])) {
+        players[1]->field_5E = true;
+        field_21C = 1.0f;
+    }
+    if (serving(players[1]))
+        field_21C = 1.0f;
+
+    hud::HudObject* scoreHud[2] = {hud::Find(kHud_ScoreA), hud::Find(kHud_ScoreB)};
+    for (int i = 0; i < 2; ++i) {
+        if (scoreHud[i] != nullptr)
+            scoreHud[i]->SetFieldText(ape::TempFormat("%d", scores[i]), 0);
+    }
+
+    int winner = -1;
+    if (scores[0] == kWinningScore)
+        winner = 0;
+    else if (scores[1] == kWinningScore)
+        winner = 1;
+    if (winner < 0) {
+        winPulseTime = 0.0f;
+        hud::SetFieldScale(scoreHud[0], scoreScale, 0);
+        hud::SetFieldScale(scoreHud[1], scoreScale, 0);
+        return;
+    }
+
+    Player* won = players[winner];
+    Player* lost = players[1 - winner];
+    if (won->state != kState_Won) {
+        won->state = kState_Won;
+        won->stateTime = 0.0f;
+        lost->state = kState_Lost;
+        lost->stateTime = 0.0f;
+    }
+    winPulseTime += dt;
+    if (winPulseTime > 1.0f)
+        winPulseTime -= 1.0f;
+    const float pulse = ape::FastCos(winPulseTime * 3.1415f * 4.0f) * 0.4f + 1.4f;
+    const ape::Vec3 scale = {pulse * scoreScale.x, pulse * scoreScale.y, 1.0f, 0.0f};
+    hud::SetFieldScale(scoreHud[winner], scale, 0);
+}
+// @func 0x003D35E8 PingPongMinigame::AttachPaddlesCallback
+// The game hands the queued minigame back as the second argument.
+void PingPongMinigame::AttachPaddlesCallback(void* context, entity::Entity* owner)
+{
+    (void)context;
+    reinterpret_cast<PingPongMinigame*>(owner)->AttachPaddles();
+}
+// @func 0x003D33AC PingPongMinigame::AttachPaddles
+// Each paddle goes to its character's paddle hand bone (hash 0xAACCC4A2);
+// the second player, and a character without that bone, use bone
+// 0x0408E092. The paddle is then shown.
+void PingPongMinigame::AttachPaddles()
+{
+    constexpr uint32_t kBone_PaddleHand = 0xAACCC4A2u;
+    constexpr uint32_t kBone_Fallback = 0x0408E092u;
+    for (int i = 0; i < 2; ++i) {
+        entity::Entity* character = characters[i];
+        entity::Entity* paddle = paddles[i];
+        character->object->UpdateWorld(false, false);
+        character->object->GetSkeleton()->UpdateModel();
+        ape::world::ApeSkeletonBone* bone = character->GetBoneByName(kBone_PaddleHand);
+        if (bone == nullptr || i == 1)
+            bone = character->GetBoneByName(kBone_Fallback);
+        ape::Matrix34 world;
+        ape::world::Matrix34Mul(world, *bone->model, character->transform);
+        if (paddle != nullptr)
+            paddle->SetTransform(world);
+        paddle->SetVisible(true, true, true, true);
+    }
+}
+
+// @func 0x0077E9AC PingPongMinigame::Slot22
+bool PingPongMinigame::Slot22() { return false; }
+// @func 0x0077E9B4 PingPongMinigame::Slot23
+bool PingPongMinigame::Slot23() { return false; }
+// @func 0x0077E9BC PingPongMinigame::Slot24
+bool PingPongMinigame::Slot24() { return false; }
 
 // @func 0x0077B384 QteMinigame::~QteMinigame
 // @func 0x0077E9C4 QteMinigame::~QteMinigame (deleting)

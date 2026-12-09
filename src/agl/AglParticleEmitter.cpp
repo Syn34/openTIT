@@ -58,9 +58,8 @@ void TransformVector(const ape::Matrix34& m, const float in[3], float out[3])
     out[2] = m.xAxis.z * x + m.yAxis.z * y + m.zAxis.z * z;
 }
 
-// Colour of the particles before fading and lighting. NOTE: the console
-// reads the engine colour at 0x01164CA0, assumed opaque white (see
-// sly/levels/NOTES.md).
+// Colour of the particles before fading and lighting: the engine white
+// (0x01164CA0, agl/AglColors.h).
 constexpr uint8_t kParticleBaseTint[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
 
 void CopyXYZ(ape::Vec3& out, const ape::Vec3& in)

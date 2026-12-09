@@ -30,6 +30,14 @@
 #include "sly/camera/CameraModes.h"
 #include "sly/entity/ScriptedEntity.h"
 
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/FxEffects.h"
+#include "sly/game/hud/HudMeter.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/EntityPartFrame.h"
 #include <cmath>
 #include <cstring>
 
@@ -338,7 +346,7 @@ void BismarqueAI::ClearAttack()
             KillBarrier(thrown.entity);
     }
     pendingBarriers.Clear();
-    list1D8.Clear();
+    altBarriers.Clear();
     thrownBarriers.Clear();
 }
 
@@ -842,7 +850,7 @@ void BismarqueAI::PlayStepClip(int which)
 void BismarqueAI::ClearAttackRecords()
 {
     for (AttackRecord& record : attackRecords) {
-        if (!record.field_14 && !record.field_10)
+        if (!record.field_14 && !record.spawner)
             continue;
         if (record.entity) {
             record.entity->Release(true);
@@ -852,6 +860,128 @@ void BismarqueAI::ClearAttackRecords()
             freeIds.PushBack(record.id);
     }
     attackRecords.Clear();
+}
+
+// @func 0x000404E0 BismarqueAI::SpawnStalactiteMarkers
+void BismarqueAI::SpawnStalactiteMarkers()
+{
+    if (!pattern)
+        return;
+    Entity* player = PlayerCharacter();
+    const ape::Vec3 playerAt =
+        (player && player->HasTypeBit(1)) ? player->transform.translation : ape::world::kWorldZero;
+    const uint32_t count = pattern->phases[phase].stalactiteCount;
+    for (uint32_t n = 0; n < count; ++n) {
+        // The free spawner nearest the player.
+        int best = -1;
+        float bestDistSq = 3.40282e+38f;
+        for (size_t i = 0; i < freeIds.Count(); ++i) {
+            Spawner* spawner = spawners[freeIds[i]];
+            if (!spawner)
+                continue;
+            const ape::Vec3 at = SpawnerTransform(spawner).translation;
+            const float dx = playerAt.x - at.x, dy = playerAt.y - at.y, dz = playerAt.z - at.z;
+            const float distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = int(i);
+            }
+        }
+        if (best < 0)
+            continue;
+
+        const uint32_t id = freeIds[best];
+        Spawner* spawner = spawners[id];
+        // The marker goes on the ground below the spawner.
+        Entity* marker = nullptr;
+        if (entity::EntityDef* markerDef = spawnDefs[1]) {
+            ape::Matrix34 frame = ape::world::kWorldIdentity;
+            frame.translation = SpawnerTransform(spawner).translation;
+            frame.translation.y -= float(g_bismarqueStalactiteGroundOffset);
+            entity::EntityPlacement placement(markerDef->name, markerDef, nullptr, frame,
+                                              ape::world::kWorldUnitScale, true, false, 0);
+            marker = markerDef->Spawn(&placement);
+        }
+        if (marker) {
+            const float* scale = g_bismarqueStalactiteGroundMarkerScale.Get();
+            marker->SetScale(ape::Vec3{scale[0], scale[1], scale[2], 0.0f}, true);
+            if (auto* object = static_cast<ape::world::ApeRenderObj*>(marker->object)) {
+                const ape::xml::Color8 color = g_bismarqueStalactiteGroundMarkerColorStart.Get();
+                std::memcpy(object->m_color, &color, sizeof(object->m_color));
+            }
+        }
+        // Take the spawner slot (the last free id fills the gap).
+        freeIds.RemoveAtSwap(size_t(best));
+
+        AttackRecord record{};
+        record.field_00 = ape::world::kWorldZero;
+        record.spawner = spawner;
+        record.entity = marker;
+        record.id = id;
+        attackRecords.PushBack(record);
+    }
+}
+
+// @func 0x00041314 BismarqueAI::StartBarrierAttack
+void BismarqueAI::StartBarrierAttack()
+{
+    pendingBarriers.Clear();
+    altBarriers.Clear();
+    thrownBarriers.Clear();
+    stepIndex = 0;
+    if (field_200) {
+        field_200->Release(true);
+        field_200 = nullptr;
+    }
+    const BismarquePhase& current = pattern->phases[phase];
+    entity::EntityDef* attackDef = attackDefs[0];
+    if (!attackDef)
+        return;
+
+    // The attack entity: Bismarque's frame (the playfield centre's when there
+    // is one), raised by the barrier offset.
+    ape::Matrix34 frame = playfieldCentre ? playfieldCentre->GetLocal() : transform;
+    frame.translation = transform.translation;
+    frame.translation.y += float(g_bismarqueIceBarrierYOffset);
+    {
+        entity::EntityPlacement placement("FromTarget", attackDef, nullptr, frame, ape::world::kWorldUnitScale,
+                                          true, false, 0);
+        placement.field_88 = field_230;
+        field_200 = SpawnFromDef(attackDef, placement);
+    }
+    if (field_200) {
+        if (field_200->object)
+            field_200->object->UpdateWorld(false, false);
+        // A barrier at every part; the parts the phase lists get the
+        // alternative barrier.
+        for (uint16_t i = 0; i < pattern->barrierParts.count; ++i) {
+            const uint32_t part = pattern->barrierParts.items[i];
+            bool alternative = false;
+            for (uint16_t k = 0; k < current.altBarrierParts.count; ++k) {
+                if (reinterpret_cast<const uint32_t*>(current.altBarrierParts.steps)[k] == part) {
+                    alternative = true;
+                    break;
+                }
+            }
+            entity::EntityDef* def = alternative ? attackDefs[2] : attackDefs[1];
+            if (!def)
+                continue;
+            const ape::Matrix34 at =
+                EntityPartFrame(field_200, part, ape::world::kWorldZero, ape::world::kWorldZero,
+                                ape::Quat{0.0f, 0.0f, 0.0f, 1.0f});
+            entity::EntityPlacement placement("FromTarget", def, nullptr, at, ape::world::kWorldUnitScale, true,
+                                              false, 0);
+            placement.field_88 = field_230;
+            Entity* barrier = SpawnFromDef(def, placement);
+            if (!barrier)
+                continue;
+            if (alternative)
+                altBarriers.PushBack(barrier);
+            pendingBarriers.PushBack(barrier);
+        }
+    }
+    RepelPlayer();
+    EnterStepState();
 }
 
 // @func 0x00048F48 BismarqueAI::FacingLockRadius
@@ -876,9 +1006,10 @@ namespace ai {
 // @func 0x0003F4E0 BismarqueAI::Detach
 void BismarqueAI::Detach()
 {
-    for (CullHandle& cull : cullHandles) {
-        entity::CullManagerRelease(cull.handle);
-        cull.used = 0;
+    for (uint32_t& trail : footTrails) {
+        if (game::FxManager* fx = game::GetFxManager())
+            fx->StopEffect(trail);
+        trail &= 0xFFFF0000u;
     }
     DropTarget();
     Entity* player = PlayerCharacter();
@@ -1018,7 +1149,7 @@ void BismarqueAI::Attach(Entity* attached)
             const uint32_t name = pattern->spawnerNames.items[i];
             if (!name)
                 continue;
-            void* spawner = FindSpawnerByName(name);
+            auto* spawner = static_cast<Spawner*>(FindSpawnerByName(name));
             freeIds.PushBack(spawners.Count());
             spawners.PushBack(spawner);
         }
@@ -1083,8 +1214,148 @@ void BismarqueAI::Attach(Entity* attached)
         EnterStepState();
     }
     for (int i = 0; i < 2; ++i) {
-        cullHandles[i].used = 0;
+        footTrails[i] &= 0xFFFF0000u;
         bones[i] = character->FindBone(kHandBones[i]);
+    }
+}
+
+// @func 0x00048D30 BismarqueAI::OnContact
+void BismarqueAI::OnContact(physics::ContactPointEvent& event)
+{
+    constexpr uint32_t kLayer_Player = 8;
+    constexpr uint32_t kLayer_Static = 1, kLayer_StaticB = 0x17;
+    entity::EntityComponent* physicsComponent = character ? character->GetComponent00() : nullptr;
+    const physics::Body* mine =
+        physicsComponent ? static_cast<components::PhysicsComponent*>(physicsComponent)->body : nullptr;
+    // The other body, and the contact normal seen from it.
+    const physics::Body* other = event.bodies[0];
+    float normalY = event.normal.y;
+    if (event.bodies[0] == mine)
+        other = event.bodies[1];
+    else
+        normalY = -normalY;
+    const uint32_t layer = other ? physics::FilterLayer(other->FilterInfo()) : 0;
+    if (layer == kLayer_Player && state > 12 && state <= 14)
+        event.disabled = true;
+    if ((layer == kLayer_Static || layer == kLayer_StaticB) && std::fabs(normalY) < 0.5f) {
+        if (state == 3)
+            SetState(4);
+        else if (state == 13)
+            SetState(14);
+    }
+}
+
+namespace {
+constexpr int kState_PhaseWon = 0x1B;      // NOTE: names from the transitions
+constexpr int kState_NextPhase = 0x1C;
+constexpr int kState_FightWon = 0x1E;
+constexpr uint32_t kPhaseScript_Phase0 = 0x648476DAu;
+constexpr uint32_t kPhaseScript_Phase1 = 0xB52E54DBu;
+constexpr uint32_t kPhaseScript_Phase2 = 0x05D832DCu;
+constexpr uint32_t kEvent_BeatdownDone = 0x95A9D9BAu;
+constexpr uint32_t kTrailTexture = 0x54A4C219u;
+} // namespace
+
+// @func 0x0003FAE8 BismarqueAI::TickEntity
+void BismarqueAI::TickEntity(float dt)
+{
+    (void)dt;
+    auto* meterA = static_cast<hud::HudMeter*>(hud::Hud().meterA);
+    auto* meterB = static_cast<hud::HudMeter*>(hud::Hud().meterB);
+    const bool hideMeters = state == 0x17 || state == 0x18 || state == 0x19;
+    for (hud::HudMeter* meter : {meterB, meterA}) {
+        if (!meter)
+            continue;
+        if (hideMeters)
+            meter->Hide();
+        else
+            meter->Show();
+    }
+
+    if (hitQueued) {
+        hitQueued = false;
+        auto* body = static_cast<entity::ScriptedEntity*>(character);
+        float amount = queuedHitAmount;
+        const bool phaseOver = body->health - amount <= phaseHealthThreshold;
+        if (phaseOver)
+            amount = body->health - phaseHealthThreshold;
+        body->Damage(amount, queuedHitSource, 0);
+        hud::SnapMeterA();
+        if (phaseOver && state == kState_PhaseWon) {
+            switch (phase) {
+            case 0:
+                if (phaseScript)
+                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase0);
+                break;
+            case 1:
+                if (phaseScript)
+                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase1);
+                break;
+            case 2: {
+                if (phaseScript)
+                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase2);
+                GameEvent event{};
+                InitEvent1C(event, kEvent_BeatdownDone, 0, 0);
+                g_game->RecordEvent(0xFFFFFFFFu, event);
+                break;
+            }
+            default:
+                break;
+            }
+            SetState(phase < 2 ? kState_NextPhase : kState_FightWon);
+        }
+    }
+
+    // The foot trails: on while the foot is within WorldIcePosThreshold of
+    // the ice level, two edge points Width apart around the foot's offset.
+    game::FxManager* fx = game::GetFxManager();
+    for (int i = 0; i < 2; ++i) {
+        game::FxEffect** found = fx ? fx->effects.Get(footTrails[i]) : nullptr;
+        auto* trail = found ? static_cast<game::FxTrailEffect*>(*found) : nullptr;
+        const ape::Matrix34 foot = character->BoneTransform(bones[i], true, true);
+        const bool onIce = g_bismarqueFootTrailEnable &&
+                           std::fabs(g_bismarqueFootTrailWorldIcePos - foot.translation.y) <
+                               g_bismarqueFootTrailWorldIcePosThreshold;
+        if (!onIce) {
+            if (trail) {
+                trail->Detach();
+                footTrails[i] &= 0xFFFF0000u;
+            }
+            continue;
+        }
+        const float* offset = i == 0 ? g_bismarqueFootTrailOffsetLeft.Get() : g_bismarqueFootTrailOffsetRight.Get();
+        const float halfWidth = g_bismarqueFootTrailWidth * 0.5f;
+        const ape::Vec3 inner = {offset[0] - halfWidth, offset[1], offset[2], 0.0f};
+        const ape::Vec3 outer = {offset[0] + halfWidth, offset[1], offset[2], 0.0f};
+        if (trail) {
+            trail->offsets[0] = inner;
+            trail->offsets[1] = outer;
+            continue;
+        }
+        game::FxTrailDesc desc;
+        desc.kind = game::kFx_Trail;
+        desc.timeScale = 1.0f;
+        desc.object = character->object;
+        desc.length = g_bismarqueFootTrailLength;
+        desc.lifetime = -1.0f;
+        desc.texture = kTrailTexture;
+        desc.wrap = 1.0f;
+        const ape::xml::Color8 color = g_bismarqueFootTrailColor.Get();
+        desc.color[0] = color.r;
+        desc.color[1] = color.g;
+        desc.color[2] = color.b;
+        desc.color[3] = color.a;
+        desc.blendMode = 3;
+        desc.bones[0] = desc.bones[1] = 0;
+        desc.offsets[0] = inner;
+        desc.offsets[1] = outer;
+        desc.alphaSpeed = g_bismarqueFootTrailAlphaSpeed;
+        desc.pointAccelMax = -1.0f;
+        desc.fadeTime = 0.0f;
+        desc.frameRate = g_bismarqueFootTrailFPS;
+        desc.strips = 1;
+        if (fx)
+            fx->Play(desc, &footTrails[i]);
     }
 }
 

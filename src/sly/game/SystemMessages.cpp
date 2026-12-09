@@ -8,6 +8,8 @@
 #include "sly/save/SaveGame.h"
 #include "platform/Platform.h"
 
+#include <cstdio>
+
 namespace sly {
 
 namespace {
@@ -105,6 +107,34 @@ bool QuerySaveSpace(int64_t* required, int64_t* freeKB)
     *required = needed;
     *freeKB = ape::GetHddFreeSizeKB();
     return true;
+}
+
+// @func 0x004911C0 FiosErrorName
+const char* FiosErrorName(int32_t code)
+{
+    // CELL_FIOS_ERROR_* run from 0x80010701 up.
+    static const char* const kErrors[] = {
+        "CELL_FIOS_ERROR_INPROGRESS",    "CELL_FIOS_ERROR_UNKNOWNCALLBACKEVENT",
+        "CELL_FIOS_ERROR_NOTREADY",      "CELL_FIOS_ERROR_TIMEOUT",
+        "CELL_FIOS_ERROR_BADPATH",       "CELL_FIOS_ERROR_BADHANDLE",
+        "CELL_FIOS_ERROR_BADPARAM",      "CELL_FIOS_ERROR_CANCELLED",
+        "CELL_FIOS_ERROR_EOF",           "CELL_FIOS_ERROR_NOMEM",
+        "CELL_FIOS_ERROR_BADOFFSET",     "CELL_FIOS_ERROR_BADCALLBACK",
+        "CELL_FIOS_ERROR_PLATFORM",      "CELL_FIOS_ERROR_ACCESS",
+        "CELL_FIOS_ERROR_DECOMPRESSION", "CELL_FIOS_ERROR_READONLY",
+        "CELL_FIOS_ERROR_NOBLOCK",       "CELL_FIOS_ERROR_NOPATH",
+        "CELL_FIOS_ERROR_MEDIAGONE",     "CELL_FIOS_ERROR_CANTIMMED",
+    };
+    constexpr int32_t kFirstError = int32_t(0x80010701u);
+    if (code == 0)
+        return "CELL_FIOS_NOERROR";
+    const int64_t index = int64_t(code) - kFirstError;
+    if (index >= 0 && index < int64_t(sizeof(kErrors) / sizeof(kErrors[0])))
+        return kErrors[index];
+    static char unknown[32];   // 0x00F65EF4
+    std::snprintf(unknown, sizeof(unknown), "Unknown code 0x%08x", uint32_t(code));
+    unknown[sizeof(unknown) - 1] = '\0';
+    return unknown;
 }
 
 } // namespace sly

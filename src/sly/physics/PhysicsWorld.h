@@ -90,6 +90,16 @@ ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b);
 constexpr uint32_t FilterLayer(uint32_t info) { return info & 0x1Fu; }
 constexpr uint32_t FilterGroup(uint32_t info) { return info >> 16; }
 constexpr uint32_t MakeFilterInfo(uint32_t layer, uint32_t group) { return (layer & 0x1Fu) | (group << 16); }
+// The full filter word (hkpGroupFilter::calcFilterInfo): the layer, the
+// system group (bits 16-31), the sub-system id (bits 5-9) and the sub-system
+// it does not collide with (bits 10-14). NOTE: the PC filter only looks at
+// the layer and the system group.
+// @func 0x0074E3E0 CalcFilterInfo
+constexpr uint32_t CalcFilterInfo(uint32_t layer, uint32_t systemGroup, uint32_t subSystemId,
+                                  uint32_t subSystemDontCollideWith)
+{
+    return layer | (systemGroup << 16) | (subSystemId << 5) | (subSystemDontCollideWith << 10);
+}
 
 // -- world objects ---------------------------------------------------------------
 

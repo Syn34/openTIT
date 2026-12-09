@@ -69,7 +69,7 @@
   arguments; the affected parsers (Blast, GadgetTurret, Gadget, HudHealthMeter, EnableSpawner
   defaults, IfCollected/IfJob enums, FadeDesaturation blend modes) were decoded from the
   disassembly.
-* Default colours 0x01164CA0/0x01164CA8 are start-up globals; assumed opaque white/black.
+* Default colours 0x01164CA0/0x01164CA8 are start-up globals: opaque white (confirmed in agl) / black (assumed).
   Default direction 0x01164B70 assumed (0,0,1). Default quaternion assumed identity.
 * `CharacterSpecialCommand` (0xB8B01DB7): the console stores the default direction, not
   the value read (kept). A "CharSpecialCmd" hash match exists but breaks the sort order.
@@ -95,7 +95,6 @@
   * Default globals assumed: 0x01164AF4 Vec2 (1,1), 0x01164AFC Vec2 (0,0), 0x01164B90
     light direction (0,-1,0), 0x01164CA4 marker colour transparent black, 0x01164C90
     identity quaternion. The capacity global 0x00F65C7C (QueueCutscene texts) assumed 16.
-    Note that agl/AglDisplay.h lists 0x01164CA0 as (0x80,0x80,0x80,0xFF), not white.
   * Exact-copy groups: 0x0009A398 (SeqActivateMixState::Link) = 0x0006BB10, and
     0x0009CF8C / 0x000A555C (SeqEnqueueSound / SeqSetMusic Link) = 0x000740B0. They are
     separate classes, each tagged on its own Link. 0x000891E4 equals 0x004384E8 (other

@@ -1,5 +1,6 @@
 // openTIT - Agl render targets: a camera, its projection and viewport, and the surface it renders to.
 #include "agl/AglRenderTarget.h"
+#include "agl/AglColors.h"
 #include "agl/AglSceneDraw.h"
 #include "agl/AglOutline.h"
 
@@ -122,11 +123,10 @@ void InitResourceHeader(AglRenderTarget* rt)
     rt->field_C = 0;
     std::memset(rt->viewport, 0, sizeof(rt->viewport));
     std::memset(rt->scissor, 0, sizeof(rt->scissor));
-    const AglDisplaySettings& display = GetDisplaySettings();
     for (AglFog& fog : rt->fog) {
         fog.enable = false;
         fog.field_1 = 1;
-        std::memcpy(fog.color, display.defaultFogColor, sizeof(fog.color));
+        std::memcpy(fog.color, kColorClear, sizeof(fog.color));
         fog.end = 50.0f;
     }
     for (AglRenderCallbackList& list : rt->callbacks)

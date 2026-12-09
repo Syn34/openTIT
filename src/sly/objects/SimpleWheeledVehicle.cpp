@@ -814,8 +814,12 @@ bool SimpleWheeledVehicle::Update(float dt)
 // turbo and power use from the controller input (2.9 KB of vector code).
 void SimpleWheeledVehicle::UpdateDriving(float dt) { (void)dt; }
 
-// TODO(0x00249C18 SimpleWheeledVehicle::UpdateWheels): wheel ground probes,
-// suspension and the grounded flags (bad instruction data).
+// TODO(0x00249C18 SimpleWheeledVehicle::UpdateWheels): NOTE: despite the
+// name, 0x00249C18 is the target HUD element: it follows the gun's target
+// (+0x4F0) while 0x002496C0 accepts it, keeps the target's transform
+// (+0x500), projects the aim point to the screen and switches the element
+// script between 0xD66F128B and 0xF7BC9E12 (lock gained / lost). The wheel
+// update proper has not been identified.
 void SimpleWheeledVehicle::UpdateWheels(float dt) { (void)dt; }
 
 // @func 0x00248E00 SimpleWheeledVehicle::ProbeAhead

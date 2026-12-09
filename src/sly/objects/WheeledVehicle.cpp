@@ -3,6 +3,7 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/components/CombatComponent.h"
 #include "sly/components/ControlComponents.h"
 #include "ape/memory/ApeMem.h"
 #include "sly/entity/EntityHooks.h"
@@ -21,6 +22,8 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/xml/ApeXml.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace sly {
@@ -781,7 +784,7 @@ void WheeledVehicle::OnContact(const void* event)
         const float dropSpeedSq = wheeledDef->settings.contactDropSpeedSq;
         const ape::Vec3 v = GetVelocity();
         if (dropSpeedSq >= 0.0f && v.z * v.z + v.x * v.x + v.y * v.y > dropSpeedSq &&
-            contactDropTimer >= wheeledDef->settings.contactDropInterval &&
+            turbo >= wheeledDef->settings.contactDropInterval &&
             (wheeledDef->settings.contactDropAlways || !VehicleFlagB0(vehicle)) && layer != kLayer_Static &&
             layer != kLayer_3) {
             AddedContactReject(event);
@@ -882,7 +885,7 @@ void WheeledVehicle::UpdateScriptState()
 void WheeledVehicle::UpdateTurboScriptState()
 {
     const uint32_t target =
-        contactDropTimer == 0.0f ? kDrive_RiderOut : DriveState(IsAirborne(), field_3CC, field_3D4);
+        turbo == 0.0f ? kDrive_RiderOut : DriveState(IsAirborne(), field_3CC, field_3D4);
     ChangeDriveState(turboScriptState, target, 5, [this](uint32_t state) {
         if (turboScript)
             turboScript->SetStateAndUpdate(state);
@@ -1231,6 +1234,305 @@ entity::EntityDef* CreateWheeledVehicleDef(ape::xml::XmlElement* root, ape::xml:
     WheeledVehicleDefDesc desc(loader, loader.geomName, loader.templateName, VehicleCameraBlock());
     desc.Parse(root, elem, loader, parent);
     return new WheeledVehicleDef(desc);
+}
+
+
+// -- pieces of the update -------------------------------------------------------------
+
+// @func 0x00239C50 PushAndAverage (float history)
+float PushAndAverage(FloatHistory& history, float sample)
+{
+    auto advance = [&history](float* p) { return p + 1 < history.end ? p + 1 : history.begin; };
+    if (history.capacity == 0)
+        return sample;   // NOTE: the console's histories are always sized
+    if (history.count == history.capacity) {
+        --history.count;
+        history.oldest = advance(history.oldest);
+    }
+    ++history.count;
+    float* slot = history.write;
+    history.write = advance(slot);
+    *slot = sample;
+
+    float sum = 0.0f;
+    float samples = 0.0f;
+    float* p = history.oldest;
+    do {
+        sum += *p;
+        samples += 1.0f;
+        p = advance(p);
+    } while (p != history.write);
+    return samples > 1.0f ? sum / samples : sum;
+}
+
+namespace {
+
+void SmoothVec3(ape::Vec3& average, Vec3History& history, const ape::Vec3& sample)
+{
+    if (history.capacity == 0)
+        average = sample;   // NOTE: unsized history (see the header)
+    else
+        PushAndAverage(average, history, sample);
+}
+
+float LengthSq(const ape::Vec3& v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+
+// Unit vector of v when it is long enough to have a direction.
+void NormalizeIfLong(ape::Vec3& v)
+{
+    constexpr float kMinLengthSq = 1e-5f;
+    const float lengthSq = LengthSq(v);
+    if (lengthSq > kMinLengthSq) {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        v.x *= inv;
+        v.y *= inv;
+        v.z *= inv;
+    }
+}
+
+} // namespace
+
+// @func 0x00239DA4 WheeledVehicle::UpdateMotionHistory
+void WheeledVehicle::UpdateMotionHistory()
+{
+    PhysicsBody* chassis = vehicle ? VehicleChassis(vehicle) : nullptr;
+    if (!chassis)
+        return;
+    SmoothVec3(velocity, velocityHistory, BodyLinearVelocity(chassis));
+    SmoothVec3(angularVelocity, angularHistory, BodyAngularVelocity(chassis));
+    SmoothVec3(field_250, field_240History, field_240);
+    averageSpeed = PushAndAverage(speedHistory, std::sqrt(LengthSq(field_240)));
+}
+
+// @func 0x00239AA0 WheeledVehicle::UpdateGroundNormal
+// The chassis contacts give one direction, the wheels touching the ground
+// the other (their contact normals point into the ground, so they are
+// summed negated); each is made a unit vector and the two are added up.
+void WheeledVehicle::UpdateGroundNormal()
+{
+    ape::Vec3 wheels = kZero;
+    const int wheelCount = VehicleWheelCount(vehicle);
+    for (int i = 0; i < wheelCount; ++i) {
+        if (!VehicleWheelInContact(vehicle, i))
+            continue;
+        const ape::Vec3 n = VehicleWheelContactNormal(vehicle, i);
+        wheels.x -= n.x;
+        wheels.y -= n.y;
+        wheels.z -= n.z;
+    }
+
+    constexpr float kMinLengthSq = 1e-5f;
+    groundNormal = {contactNormalSum.x, contactNormalSum.y, contactNormalSum.z, groundNormal.pad};
+    NormalizeIfLong(groundNormal);
+    if (LengthSq(wheels) > kMinLengthSq) {
+        NormalizeIfLong(wheels);
+        groundNormal.x += wheels.x;
+        groundNormal.y += wheels.y;
+        groundNormal.z += wheels.z;
+        NormalizeIfLong(groundNormal);
+    }
+}
+
+// @func 0x0023A6F0 WheeledVehicle::ExtraGravity
+ape::Vec3 WheeledVehicle::ExtraGravity() const
+{
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    const int wheelCount = VehicleWheelCount(vehicle);
+    int touching = 0;
+    for (int i = 0; i < wheelCount; ++i) {
+        if (VehicleWheelInContact(vehicle, i))
+            ++touching;
+    }
+    const float grounded = wheelCount > 0 ? float(touching) / float(wheelCount) : 0.0f;
+    const float airborne = 1.0f - grounded;
+
+    const ape::Vec3 gravity = WorldGravityVector();
+    ape::Vec3 g{gravity.x + airborne * s.field_570.x + grounded * s.extraGravity.x,
+                gravity.y + airborne * s.field_570.y + grounded * s.extraGravity.y,
+                gravity.z + airborne * s.field_570.z + grounded * s.extraGravity.z, 0.0f};
+
+    // On the ground and not too steep: pull along the vehicle's own up axis
+    // (with the strength of the vertical part) so that it holds to slopes.
+    const ape::Vec3& up = transform.yAxis;
+    if (grounded != 0.0f && s.field_580 >= 0.0f && s.field_584 < std::fabs(up.y)) {
+        const float strength = g.y;
+        g = {strength * up.x, strength * up.y, strength * up.z, 0.0f};
+    }
+    return {g.x - gravity.x, g.y - gravity.y, g.z - gravity.z, 0.0f};
+}
+
+// @func 0x00238DC8 WheeledVehicle::UpdateRamAttack
+void WheeledVehicle::UpdateRamAttack()
+{
+    auto* combat = static_cast<components::CombatComponent*>(entity::EntityComponent03(this));
+    if (!combat)
+        return;
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    bool ramming = false;
+    if (s.contactDropSpeedSq >= 0.0f) {
+        const ape::Vec3 v = GetVelocity();
+        ramming = s.contactDropSpeedSq < LengthSq(v) && s.contactDropInterval <= turbo &&
+                  (s.contactDropAlways || !VehicleFlagB0(vehicle));
+    }
+    if (ramming) {
+        // Combat state mode (top three bits) 1.
+        uint32_t& state = *static_cast<uint32_t*>(combat->DataBlockA());
+        state = (state & 0x1FFFFFFFu) | (1u << 29);
+        return;
+    }
+    combat->field_88[0] = nullptr;   // no attack being performed
+    combat->field_28 &= ~(0x80000000u | 0x01FE0000u);
+    combat->RemoveAllHitVolumes();
+}
+
+// @func 0x00238CA0 WheeledVehicle::UpdateTimer3E8
+// field_3E8 is negative while the timer is idle. With settings.field_5C8
+// it starts when field_3CC or field_3D4 is non-zero and the speed
+// (field_240) is above field_5BC; without it the call reports at once when
+// field_3DC has reached field_5C0 and the speed is at most field_5BC.
+bool WheeledVehicle::UpdateTimer3E8(float dt)
+{
+    const WheeledVehicleSettings& s = wheeledDef->settings;
+    const float threshold = s.field_5BC;
+    if (threshold < 0.0f)
+        return false;
+    const float speedSq = LengthSq(field_240);
+    if (field_3E8 < 0.0f) {
+        if (s.field_5C8) {
+            if ((field_3CC != 0.0f || field_3D4 != 0.0f) && threshold * threshold < speedSq)
+                field_3E8 = 0.0f;
+        } else if (s.field_5C0 <= field_3DC && threshold * threshold >= speedSq) {
+            return true;
+        }
+    } else {
+        field_3E8 += dt;
+    }
+    return s.field_5C0 <= field_3E8;
+}
+
+namespace {
+
+// Boost action bit of the controller's input record (word +0x24).
+constexpr uint32_t kAction_Boost = 0x00010000u;
+
+uint32_t InputActions(entity::EntityComponent* controller)
+{
+    if (!controller)
+        return 0;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(controller->DataBlockB());
+    return input ? input->actions[0] : 0;
+}
+
+} // namespace
+
+// @func 0x0023B628 WheeledVehicle::UpdateTurbo
+void WheeledVehicle::UpdateTurbo(float dt)
+{
+    if (!(vehicleFlags & kVehicle_Enabled) || !wheeledDef->settings.controls.flag44)
+        return;
+    const WheeledVehicleEngineDesc& engine = wheeledDef->settings.engine;
+    const float startCost = engine.field_34[2];
+    const float costPerSecond = engine.field_34[3];
+    const float minTime = engine.field_34[6];
+    const float maxTime = engine.field_34[7];
+    const float readyPower = engine.field_34[8];
+
+    const uint32_t player = PlayerSlot();
+    const bool boost = (InputActions(controller) & kAction_Boost) != 0;
+    const float power = PlayerPower(player);
+
+    if (wheeledFlags & kWheeled_TurboReady) {
+        if (power <= 0.0f)
+            wheeledFlags &= ~kWheeled_TurboReady;
+    } else if (!boost && readyPower <= power) {
+        wheeledFlags |= kWheeled_TurboReady;
+    }
+
+    const bool wasOn = turbo != 0.0f;
+    bool on = false;
+    if (wheeledFlags & kWheeled_TurboReady) {
+        if (wasOn && maxTime > 0.0f && maxTime < turboTime)
+            wheeledFlags &= ~kWheeled_TurboReady;   // ran too long
+        else if (wasOn && minTime > turboTime)
+            on = true;                              // held on for the minimum time
+        else
+            on = boost;
+    }
+
+    turbo = on ? 1.0f : 0.0f;
+    if (!on) {
+        turboTime = 0.0f;
+        return;
+    }
+    const float cost = (wasOn ? 0.0f : startCost) + costPerSecond * dt;
+    PlayerSetPower(player, std::max(power - cost, 0.0f));
+    PlayerMarkPowerUsed(player);
+    turboTime += dt;
+}
+
+// @func 0x0023B9D8 WheeledVehicle::UpdateRiderLean
+void WheeledVehicle::UpdateRiderLean()
+{
+    enum Lean : int { kLean_Straight = 0, kLean_Left = 1, kLean_Right = 2, kLean_Special = 3 };
+    constexpr int kRider_Riding = 4;
+    if (!rider || rider->GetState(0) != kRider_Riding)
+        return;
+    const bool special = (wheeledFlags & kWheeled_80000000) != 0;
+    switch (rider->GetState(1)) {
+    case kLean_Straight:
+        if (special)
+            rider->SetState(1, kLean_Special);
+        else if (steering > 0.0f)
+            rider->SetState(1, kLean_Right);
+        else if (steering < 0.0f)
+            rider->SetState(1, kLean_Left);
+        break;
+    case kLean_Left:
+        if (special)
+            rider->SetState(1, kLean_Special);
+        else if (steering > 0.0f)
+            rider->SetState(1, kLean_Right);
+        break;
+    case kLean_Right:
+        if (special)
+            rider->SetState(1, kLean_Special);
+        else if (steering < 0.0f)
+            rider->SetState(1, kLean_Left);
+        break;
+    case kLean_Special:
+        if (field_3C4 == 1)
+            rider->SetState(1, kLean_Straight);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x0023B870 WheeledVehicle::UpdateGun
+void WheeledVehicle::UpdateGun()
+{
+    constexpr uint32_t kAction_Shoot = 0x00001000u;
+    target = nullptr;
+    if (!(vehicleFlags & kVehicle_Enabled))
+        return;
+    const bool firing = (InputActions(controller) & kAction_Shoot) != 0;
+    if (skin) {
+        if (entity::EntityComponent* list = entity::EntityComponent01(this)) {
+            for (Entity* e = Component01Next(list, nullptr); e; e = Component01Next(list, e)) {
+                if (e != this) {
+                    target = e;
+                    break;
+                }
+            }
+        }
+        SkinSetFiring(skin, firing);
+        SkinSetTarget(skin, target);
+    }
+    if (gunScript) {
+        ape::ApeAnimScriptState* state = firing ? gunOnState : gunEndState;
+        if (state != gunScript->GetState())
+            gunScript->SetState(state);
+    }
 }
 
 } // namespace objects

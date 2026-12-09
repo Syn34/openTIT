@@ -297,7 +297,7 @@ ApeGuiObject* CreateGuiObject(xml::XmlDocument* doc, xml::XmlElement* element, A
     desc.name = name;
     desc.transform = IdentityTransform();
     desc.scale = { 1.0f, 1.0f, 1.0f, 0.0f };
-    desc.color = { 0x80, 0x80, 0x80, 0x80 };
+    desc.color = { 0xFF, 0xFF, 0xFF, 0xFF };   // engine white (0x01164CA0)
     GuiObjectDesc defaults = desc;   // defaults of the common attributes
     bool cloneChildren = true;
 

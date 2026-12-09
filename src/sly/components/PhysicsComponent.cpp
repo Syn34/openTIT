@@ -89,6 +89,8 @@ PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
 
 // @func 0x00269348 PhysicsComponent::~PhysicsComponent
 // @func 0x002695D8 PhysicsComponent::~PhysicsComponent (deleting)
+// @func 0x00269620 PhysicsComponent::~PhysicsComponent (deleting, listener thunk -0x18)
+// @func 0x0026966C PhysicsComponent::~PhysicsComponent (listener thunk -0x18)
 PhysicsComponent::~PhysicsComponent()
 {
     if (body && IsBodyEnabled()) {

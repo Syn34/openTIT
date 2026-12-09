@@ -52,6 +52,13 @@ bool AglUpdate();
 bool AglPlatformUpdate();
 // Platform part of the renderer shutdown (closes the GPU device).
 bool AglPlatformShutdown();
+// Movie frame memory: the game asks for it while a full screen movie plays
+// (0x01163F80); the console sets the memory up at the next flip, but only
+// for a mono output of at most 720 lines. The PC renderer needs no such
+// memory, the request is only recorded.
+void SetMovieMemoryRequested(bool requested);
+// True when the request stands and the output allows it.
+bool WantsMovieMemory();
 // Closes the frame's command list and submits it (end of EndRenderFrame).
 void SubmitGpuFrame();
 // Prints the GPU state when a flip is overdue.

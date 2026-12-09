@@ -1,5 +1,6 @@
 // openTIT - Level AI hooks: TODO stubs returning "nothing there".
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/entity/Character.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/ai/AITuning.h"
 #include "sly/game/WorldInterface.h"
@@ -25,6 +26,7 @@
 #include "sly/camera/CameraMode.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GameEvent.h"
 #include "sly/game/SpawnManager.h"
 
 namespace sly {
@@ -181,7 +183,17 @@ bool AttackerComponentFlag(Entity*, bool* hasComponent)
     return false;
 }
 void EntityDamage(Entity*, float, Entity*, int) {}
-void PostTowerDownEvent(Entity*, uint32_t, uint32_t) {}
+// Event kind 1 from the entity with the definition name as its group and
+// the argument as its object (0x00464ED4), recorded for every player
+// (0x00482D14).
+void PostTowerDownEvent(Entity* entity, uint32_t defName, uint32_t argument)
+{
+    if (!g_game)
+        return;
+    GameEvent event{};
+    InitEvent01(event, AsWorldObject(entity), defName, argument, 0, 0, 0);
+    g_game->RecordEvent(0xFFFFFFFFu, event);
+}
 uint32_t EntityMoveName(Entity*) { return 0; }
 void Component24Reset(EntityComponent*) {}
 void BodyClearRequestBit31(EntityComponent*) {}
@@ -316,7 +328,12 @@ void ReleaseCameraMode(AICameraMode* mode)
     delete mode;
 }
 // TODO(Character +0x2C6): the ability states are opaque here.
-void CharacterClearFlag2C6Bit6(Entity*) {}
+// Byte +0x2C6 is the state of ability 0x36; bit 6 blocks it.
+void CharacterClearFlag2C6Bit6(Entity* character)
+{
+    if (character)
+        static_cast<entity::Character*>(character)->abilities.state[0x36] &= uint8_t(~entity::kAbility_Blocked);
+}
 void GameWorldSetBossFlag(bool) {}
 void HudSetContext(Entity* entity, const char* name) { hud::SetContextByString(entity, name); }
 void HudSetContext(Entity* entity, uint32_t nameHash) { hud::SetContext(entity, nameHash); }

@@ -5,6 +5,7 @@
 #include "ape/math/ApeMatrixOps.h"
 
 #include "sly/anim/AnimLayer.h"
+#include "sly/anim/AnimStream.h"
 #include "sly/entity/EntityHooks.h"
 
 #include "ape/core/ApeString.h"
@@ -754,6 +755,87 @@ void AnimController::SetFootIkEnabled(uint32_t name, bool enabled)
 
 // @func 0x0034CC30 AnimFrameHook
 void AnimFrameHook() {}
+
+// -- module start and end --------------------------------------------------------------
+
+namespace {
+AnimHoldListener* g_holdListener = nullptr;   // 0x00F64C9C
+
+template <class Record, class Free>
+void FreeRecords(ape::ApeTSortedMap<Record>& map, Free freeEntries)
+{
+    for (uint16_t i = 0; i < map.Count(); ++i) {
+        if (map.Data()[i].value)
+            freeEntries(map.Data()[i].value);
+    }
+    map.Clear();
+}
+
+void ReleaseResources(ape::ApeTArray<void*>& resources)
+{
+    for (void* resource : resources)
+        HkRemoveReference(resource);
+    resources.Clear();
+}
+} // namespace
+
+// @func 0x007718B0 AnimHoldListener::OnOverflow
+// @func 0x007718F8 AnimHoldListener::OnOverflow (control listener thunk)
+void AnimHoldListener::OnOverflow(HkaAnimationControl& control)
+{
+    control.playbackSpeed = 0.0f;
+    control.localTime = (control.binding && control.binding->animation) ? control.binding->animation->duration : 0.0f;
+}
+
+// @func 0x00771938 AnimHoldListener::OnUnderflow
+// @func 0x00771948 AnimHoldListener::OnUnderflow (control listener thunk)
+void AnimHoldListener::OnUnderflow(HkaAnimationControl& control)
+{
+    control.playbackSpeed = 0.0f;
+    control.localTime = 0.0f;
+}
+
+AnimHoldListener* HoldListener() { return g_holdListener; }
+
+// @func 0x00348B54 InitAnimModule
+void InitAnimModule()
+{
+    Anim().enabled = true;
+    g_holdListener = new AnimHoldListener();
+}
+
+// @func 0x00348BFC ShutDownAnimModule
+void ShutDownAnimModule()
+{
+    delete g_holdListener;
+    g_holdListener = nullptr;
+
+    AnimClips().Clear();
+    for (LoadedAnimation& record : LoadedAnimations())
+        HkRemoveReference(record.resource);
+    LoadedAnimations().Clear();
+
+    AnimSkeletons().Clear();
+    ReleaseResources(AnimSkeletonResources());
+    ControlListeners().Clear();
+    ReleaseResources(AnimSkeletonMapResources());
+
+    FreeRecords(AnimTrees(), [](void* p) {
+        auto* tree = static_cast<AnimTree*>(p);
+        delete[] tree->layers;
+        delete tree;
+    });
+    FreeRecords(AnimBlendMaps(), [](void* p) {
+        auto* map = static_cast<AnimBlendMap*>(p);
+        delete[] map->transitions;
+        delete map;
+    });
+    FreeRecords(BoneWeightLists(), [](BoneWeightList* list) {
+        delete[] list->entries;
+        delete list;
+    });
+    Anim().enabled = false;
+}
 
 } // namespace anim
 } // namespace sly

@@ -1,6 +1,8 @@
 // openTIT - Collision reports, edge grab, Havok defaults and animation IK tuning variables (defaults; Scripts/Tuning.xml may override them).
 #include "sly/tuning/PhysicsDebugTuning.h"
 
+#include <cstdint>
+
 namespace sly {
 
 // @func 0x00355FF8 StaticInit_PhysicsDebugTuning
@@ -32,5 +34,14 @@ ape::TuningFloat g_animationIKLookAtAngVelocityMax("Animation.IK.LookAt.AngVeloc
 ape::TuningFloat g_animationIKTwoJointSolverInterp("Animation.IK.TwoJointSolver.Interp", 0.2f);
 ape::TuningFloat g_animationIKFootSolverMaxSlope("Animation.IK.FootSolver.MaxSlope", 50.0f);
 ape::TuningInt g_animationIKFootSolverMode("Animation.IK.FootSolver.Mode", 1);
+
+// @func 0x00355FE4 CompareInt32
+// Sort callback ordering two 32-bit values by their difference. NOTE: no
+// reference to it survives in the binary; it sits between the animation
+// tuning and the IK code.
+int CompareInt32(const void* a, const void* b)
+{
+    return int(*static_cast<const int32_t*>(a) - *static_cast<const int32_t*>(b));
+}
 
 } // namespace sly

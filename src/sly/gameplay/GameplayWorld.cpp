@@ -4,6 +4,7 @@
 #include "sly/gameplay/GameplayWorld.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeBase.h"
+#include "ape/world/ApeDefTypes.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/Entity.h"
 #include "sly/entity/Character.h"
@@ -379,7 +380,16 @@ ape::Matrix34 CameraManagerTransform()
 }
 float CameraManagerFov() { return 53.5f; }
 void SetCameraView(const CameraView&) {}
-const ape::Matrix34* CameraObjectMatrix(const WorldObject*, float*) { return nullptr; }
+// The camera records of the level (0x00F8F134 map) are camera definitions.
+const ape::Matrix34* CameraObjectMatrix(const WorldObject* camera, float* fov)
+{
+    if (camera == nullptr)
+        return nullptr;
+    const auto* def = reinterpret_cast<const ape::world::ApeCameraDef*>(camera);
+    if (fov != nullptr)
+        *fov = def->m_fov;
+    return &def->m_transform;
+}
 const ape::Matrix34* LocatorMatrix(const WorldObject*) { return nullptr; }
 const uint8_t* DefaultCameraColor()
 {

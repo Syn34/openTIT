@@ -406,6 +406,39 @@ void* FindAnimSkeleton(uint32_t name);    // 0x00348ECC
 struct BoneWeightList;
 BoneWeightList* FindBoneWeightList(uint32_t name);   // 0x003489B0
 
+// Control listener the animation module keeps one of (0x00F64C9C; 0x10
+// bytes, a counted Havok object with two listener interfaces, vtables
+// 0x00B1F4F4 / 0x00B1F51C / 0x00B1F530): a control that runs past the end of
+// its clip stops there, one that runs back past its start stops at the
+// start (playback speed 0 either way).
+class AnimHoldListener {
+public:
+    // @func 0x0076EB78 AnimHoldListener::~AnimHoldListener
+    // @func 0x00771AEC AnimHoldListener::~AnimHoldListener (control listener thunk)
+    // @func 0x00771B1C AnimHoldListener::~AnimHoldListener (animation listener thunk)
+    // @func 0x00771958 AnimHoldListener::~AnimHoldListener (deleting)
+    // @func 0x007719DC AnimHoldListener::~AnimHoldListener (control listener thunk, deleting)
+    // @func 0x00771A64 AnimHoldListener::~AnimHoldListener (animation listener thunk, deleting)
+    virtual ~AnimHoldListener() = default;
+    // Control listener: the control looped forward / backward.
+    virtual void OnOverflow(HkaAnimationControl& control);
+    virtual void OnUnderflow(HkaAnimationControl& control);
+    // Animation listener slot: nothing.
+    // @func 0x0077072C AnimHoldListener::OnAnimationEvent
+    virtual void OnAnimationEvent() {}
+};
+// The module's hold listener (null outside InitAnimModule..ShutDownAnimModule).
+AnimHoldListener* HoldListener();
+
+// Start of the main game state: animation runs and the hold listener is
+// made (0x00348B54).
+void InitAnimModule();
+// End of the main game state: the hold listener goes, every loaded
+// animation, skeleton and skeleton map resource is released, the anim
+// trees, blend maps and bone weight lists are freed and the registries
+// emptied; animation stops (0x00348BFC).
+void ShutDownAnimModule();
+
 // 0x0034F600: depth first search below `root` for the object named `name`.
 ape::world::ApeObj* FindDescendant(ape::world::ApeObj* root, uint32_t name);
 

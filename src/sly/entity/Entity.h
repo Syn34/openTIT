@@ -374,7 +374,12 @@ public:
     virtual void SetTint(float amount, const uint8_t color[4], bool immediate);
     virtual void SetHighlight(bool on, bool children);             // slot 31
     virtual void SetTimeScale(uint32_t value, bool children);      // slot 32
-    virtual void* GetHudScript();                                  // slot 33
+    // Slot 33: hash of the state the anim script (slot 68) is in, 0 without
+    // a script or state.
+    virtual uint32_t GetScriptStateHash();                         // slot 33
+    // NOTE: transitional spelling for levels/ai/AIMsDecibel.cpp; use
+    // GetScriptStateHash.
+    void* GetHudScript() { return reinterpret_cast<void*>(uintptr_t(GetScriptStateHash())); }
     virtual ape::world::ApeObj* GetRenderObject();                 // slot 36 (+0x90)
     // Slot 37 (+0x94): world object (and bone, -1 for the whole object)
     // that a Havok collidable belongs to; null when it is not one of the
@@ -549,6 +554,7 @@ public:
     // Sets or clears EntityClassBits, optionally on all attached children.
     void SetClassBits(uint64_t bits, bool on, bool children);
     // @func 0x0074B684 Entity::SetClassBit
+    // @func 0x00735E34 Entity::SetClassBit (out-of-line copy specialised for bit 0x4000)
     void SetClassBit(uint64_t bits, bool on) { classBits = on ? (classBits | bits) : (classBits & ~bits); }
     void SetScale(const ape::Vec3& scale, bool children);
     void SetLocalTransform(const ape::Matrix34& transform);

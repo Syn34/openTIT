@@ -207,7 +207,7 @@ public:
     static constexpr uint16_t kMaxJobs = 0x100;
 
 private:
-    // Draws the generated lines (0x00516CD0, not ported).
+    // Draws the generated lines (0x00516CD0).
     void DrawLines();
 };
 

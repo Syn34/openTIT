@@ -152,6 +152,10 @@ float PolygonAreaXZ(const ape::Vec3* points, uint32_t count);
 // polygon repeats its first point at the end; three points per triangle
 // are appended to `triangles`.
 void TriangulatePolygonXZ(const ape::ApeTArray<ape::Vec3>& polygon, ape::ApeTArray<ape::Vec3>& triangles);
+// Draws such triangles in world space with `material` in one colour,
+// their texture mapped flat over the triangles' XZ bounds, into the
+// frame's draw list (0x004A75A8). NOTE: the caller is not known.
+void DrawTrianglesXZ(const ape::ApeTArray<ape::Vec3>& triangles, const uint8_t color[4], agl::AglMaterial* material);
 
 // Spline instance named `nameHash` among `first`, its following siblings and
 // all their descendants (depth first).

@@ -17,7 +17,7 @@
 namespace ape::input { class ApeInputDevice; }
 
 namespace agl { class AglEmitProperties; class AglRenderTarget; }
-namespace ape::world { class ApeObj; }
+namespace ape::world { class ApeObj; class ApeDef; }
 
 namespace ape {
 
@@ -56,28 +56,41 @@ private:
     bool m_fromWorld = false;
 };
 
-// "SpawnObject".
+// "SpawnObject": puts a new copy of an object (or a new instance of a
+// definition) into an object variable, placed at a target object (its bone
+// or child "part", then its locator).
 class ApeAnimScriptSpawnObjectCommand : public ApeAnimScriptCommand {
 public:
     ApeAnimScriptSpawnObjectCommand() = default;
     explicit ApeAnimScriptSpawnObjectCommand(xml::XmlElement* element);
     ~ApeAnimScriptSpawnObjectCommand() override;
+    // The variable's previous object is detached and dropped first.
+    void Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* state) override;
     xml::XmlElement* CreateDebugElement() const override;
     ApeAnimScriptCommand* Create(xml::XmlElement* element) const override;
 
 private:
+    // A copy of the object named 'name' ("%s_clone"), or without one a new
+    // instance of the geometry or emitter definition of that name
+    // ("%s_inst"). Children are renamed "chNN_<name>". The source and the
+    // definition found are remembered in 'sourceCache' / 'defCache'.
+    static world::ApeObj* SpawnClone(ApeAnimScriptInstance* instance, uint32_t name, world::ApeObj** sourceCache,
+                                     world::ApeDef** defCache, bool cloneDef, bool hideSource, bool cloneFlag20);
+
     uint32_t m_def = 0;           // "def"/"defHash"
-    uint32_t m_object = 0;
+    uint32_t m_object = 0;        // object variable that receives the copy
     uint32_t m_target = 0;        // "Target"/"TargetHash"
     uint32_t m_part = 0;          // "part"
     uint32_t m_locator = 0;       // "Locator"/0xABA3F684
-    uint32_t m_field20 = 0;
-    uint32_t m_field24 = 0;
+    // NOTE: neither cache holds a reference; the console only drops the
+    // definition once its reference count reads zero.
+    world::ApeObj* m_sourceCache = nullptr;    // 0x20
+    world::ApeDef* m_defCache = nullptr;       // 0x24
     bool m_cloneDef = false;      // "CloneDef"
-    bool m_hideDef = false;       // "HideDef"
+    bool m_hideDef = false;       // "HideDef": the source object is hidden
     bool m_translationOnly = false; // "TranslationOnly"
     bool m_inheritScale = false;  // "InheritScale"
-    bool m_flag11605B48 = false;  // NOTE: name unknown
+    bool m_flag11605B48 = false;  // NOTE: name unknown; clone flag 0x20
     uint8_t m_visible = 2;        // "visible": 0/1, 2 = keep the def's setting
 };
 

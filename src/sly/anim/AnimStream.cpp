@@ -184,6 +184,12 @@ ape::ApeTArray<void*>& AnimSkeletonResources()
     return resources;
 }
 
+ape::ApeTArray<void*>& AnimSkeletonMapResources()
+{
+    static ape::ApeTArray<void*> resources;
+    return resources;
+}
+
 namespace {
 
 bool ParseGroup(ape::iff::IffReader* reader, int kind)

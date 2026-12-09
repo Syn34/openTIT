@@ -88,18 +88,20 @@ public:
     ~AglThermalVisionBase() override;
     void Apply() override;
 
+    // The pass samples field_14 (the frame, unit 0), field_1C (tiled noise,
+    // unit 1) and field_18 (unit 2); all are AglTexture*.
     void* field_14 = nullptr;
     void* field_18 = nullptr;
     void* field_1C = nullptr;
-    uint8_t field_20 = 1;
-    uint8_t color[4] = { 0x00, 0x80, 0xFF, 0xFF };   // 0x21
-    float field_30 = 0.005f;
+    uint8_t field_20 = 1;          // monochrome: draws with the "_MN" fragment program
+    uint8_t color[4] = { 0x00, 0x80, 0xFF, 0xFF };   // 0x21 gps_vColorTint
+    float field_30 = 0.005f;       // 0x30..0x3C: gps_vVisionParams (0x30 the vision offset)
     float field_34[3] = {};
     float noiseOffset[2] = {};     // 0x40 random texture offset of the frame
-    float gridSize[2] = { 8.0f, 8.0f };   // 0x48
-    float field_50[2] = { 0.75f, 1.0f };
+    float gridSize[2] = { 8.0f, 8.0f };   // 0x48 (vertex constant 1 with noiseOffset)
+    float field_50[2] = { 0.75f, 1.0f };  // 0x50..0x5C: gps_vNoiseParams
     float field_58[2] = {};
-    float field_60[2] = { 0.75f, 1.0f };
+    float field_60[2] = { 0.75f, 1.0f };  // 0x60..0x6C: gps_vScanLineParams (0x68 the frequency)
     float field_68 = 840.0f;
     float field_6C = 0.0f;
 };
@@ -113,8 +115,9 @@ public:
     void Apply() override;
 
 private:
-    // TODO(0x00545B60): the thermal vision passes.
-    void DrawPasses() {}
+    // Copies the frame into field_14 and draws it back through the thermal
+    // vision programs, alpha blended (0x00545B60).
+    void DrawPasses();
 };
 
 // A new random noise texture offset in [0, 1) x [0, 1) (shared by the bloom
@@ -353,26 +356,31 @@ public:
     // Takes over the enable flag and the noise parameters of `other`.
     virtual void CopyNoiseSettings(const AglBloomNoiseBase& other);
 
-    // NOTE: parameter blocks, meanings unknown.
+    // One scrolling noise layer: values 0/1 scale the texture coordinates,
+    // 2/3 scroll speeds (per second of total game time), 4 the rotation in
+    // radians, 5 the layer's weight (gps_vIndirectMtxN, gps_vWeights).
     struct Layer {
         float values[6] = {};
     };
-    Layer layers[3];               // 0x14 (value 4 is an angle in radians)
-    uint8_t field_5C[4] = {};      // 0x5C
-    float field_60 = 0.0f;         // 0x60
-    float field_64 = 0.0f;         // 0x64
-    AglTexture* noiseTexture = nullptr;          // 0x68
+    Layer layers[3];               // 0x14
+    uint8_t field_5C[4] = {};      // 0x5C noise colour (gps_vNoiseColorTint)
+    float field_60 = 0.0f;         // 0x60 scale of the colour's rgb
+    float field_64 = 0.0f;         // 0x64 scale of its alpha (times pulseAmount)
+    AglTexture* noiseTexture = nullptr;          // 0x68 texture unit 0
+    // Screen mask (gps_vMaskParamsX / Y): x = field_7C / field_80 and
+    // y = field_6C / field_70 (both times pulseAmount), z = field_74 /
+    // field_78 times the total game time.
     float field_6C = 0.0f;         // 0x6C
     float field_70 = 0.0f;         // 0x70
     float field_74 = 0.0f;         // 0x74
     float field_78 = 0.0f;         // 0x78
     float field_7C = 0.0f;         // 0x7C
     float field_80 = 0.0f;         // 0x80
-    AglTexture* noiseTexture2 = nullptr;         // 0x84
-    float field_90 = 0.0f;         // 0x90
+    AglTexture* noiseTexture2 = nullptr;         // 0x84 texture unit 1
+    float field_90 = 0.0f;         // 0x90..0x98 bloom threshold, 0..255 per channel
     float field_94 = 0.0f;         // 0x94
     float field_98 = 0.0f;         // 0x98
-    float field_A0 = 0.0f;         // 0xA0
+    float field_A0 = 0.0f;         // 0xA0 bloom intensity (no bloom when <= 0)
     float pulseAmount = 0.0f;      // 0xA4 ramped by the game's noise pulse
 };
 
@@ -383,6 +391,9 @@ public:
     ~AglBloomEffect() override;
     // Blooms the frame into itself (0x0053DF98).
     void Apply() override;
+    // Adds the blurred image in quarter buffer 0 to the bound target with
+    // intensity / 24 as its weight (console vtable slot 7 of the effect).
+    void AddBlurredImage();
 };
 
 // One bloom pass: the parts of 'source' brighter than 'threshold' (0..255
@@ -472,6 +483,10 @@ public:
     void LoadTuning() override;
     // While on: the tuning is read again, then the effect draws (0x00542598).
     void Apply() override;
+    // With a bloom intensity the frame's bloom is blurred into quarter
+    // buffer 1 first. The noise layers are then drawn into quarter buffer
+    // 0 (over the bloom) and the result is blended over the view.
+    void Render() override;
     // Picks a new random offset into the noise texture.
     void RandomizeOffset();
 

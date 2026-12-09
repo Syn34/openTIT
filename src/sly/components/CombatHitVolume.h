@@ -43,6 +43,8 @@ using HitVolumeFilter = bool (*)(entity::Entity* attacker, const physics::ShapeC
 class HitVolume : public physics::Phantom {
 public:
     HitVolume(CombatComponent* combat, const CombatAttack::VolumeShape& shape, const ape::Matrix34& frame);
+    // Lets the list of touched bodies go (0x00761A68; deleting 0x00765BEC).
+    ~HitVolume() override;
 
     CombatComponent* combat = nullptr;              // +0x160
     CombatAttack::VolumeShape volumeShape;          // +0x164
@@ -80,7 +82,14 @@ struct HitVolumeContacts {
     uint32_t filterInfo = 0;                        // +0x240 for the line-of-sight ray
     float dt = 0.0f;                                // +0x244
     bool hitEntity = false;                         // +0x1A0
-    int accepted = 0;                               // contacts kept (the collector's hit list)
+    // +0x10 the contacts kept (the all-hits collector's list).
+    std::vector<physics::ShapeCastResult> hits;
+
+    // Lets the kept contacts go (0x00760760; deleting 0x00765CD4).
+    ~HitVolumeContacts();
+    // Forgets the kept contacts (0x007623F8).
+    // @func 0x007623F8 HitVolumeContacts::Reset
+    void Reset() { hits.clear(); }
 
     // One contact (0x002D41F0): skipped when the volume's filter refuses
     // it, the body was already hit, or it lies outside the sector of a

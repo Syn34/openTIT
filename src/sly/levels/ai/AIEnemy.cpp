@@ -35,6 +35,10 @@
 #include "sly/anim/AnimController.h"
 #include "agl/AglRenderTarget.h"
 
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/game/GameMessages.h"
 #include <algorithm>
 #include <cmath>
 
@@ -2798,6 +2802,39 @@ void EnemyAI::OnMessage(const entity::EntityMessage& msg)
     default:
         AIController::OnMessage(msg);
         return;
+    }
+}
+
+// @func 0x00033BB0 EnemyAI::OnContact
+void EnemyAI::OnContact(physics::ContactPointEvent& event)
+{
+    constexpr uint32_t kMsg_Squash = 0xB939F916u;   // NOTE: message name not known
+    constexpr int kState_Grabbed = 0x28;
+    constexpr int kState_Thrown = 0x2A;
+    constexpr uint8_t kEA_WallHit = 0x04;
+    constexpr uint64_t kClass_Player = 1;
+    const physics::Body* mine = body ? static_cast<components::PhysicsComponent*>(body)->body : nullptr;
+    const physics::Body* other = event.bodies[0] == mine ? event.bodies[1] : event.bodies[0];
+    Entity* otherEntity = physics::OwnerEntity(other);
+
+    if (shrinkTimer > g_aiShrinkTime * 0.1f) {
+        Entity* player = PlayerCharacter();
+        if (otherEntity && player && player->HasTypeBit(1) && otherEntity == player)
+            PostGameMessage(otherEntity, entity, kMsg_Squash, 0, true);
+    }
+    if (state == kState_Grabbed)
+        event.disabled = true;
+    if (state != kState_Thrown || (enemyFlagsA & kEA_WallHit))
+        return;
+    if (otherEntity && !(otherEntity->classBits & kClass_Player))
+        PostGameMessage(entity, otherEntity, kMsg_Squash, 0, true);
+    if ((enemyFlagsA & kEA_Bit1) && !(enemyFlagsA & kEA_Bit0)) {
+        PostGameMessage(otherEntity, entity, kMsg_Squash, 0, true);
+        enemyFlagsA |= kEA_Bit0;
+    }
+    if (std::fabs(event.normal.y) < 0.5f) {
+        FaceDirection(event.normal);
+        enemyFlagsA |= kEA_WallHit;
     }
 }
 

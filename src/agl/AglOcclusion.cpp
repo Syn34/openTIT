@@ -1,7 +1,10 @@
 // openTIT - Agl occlusion queries: how much of a sphere is visible, measured by the GPU.
 #include "agl/AglOcclusion.h"
 
+#include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglRenderQueue.h"
 #include "agl/AglPrimitives.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglRenderThread.h"
@@ -10,6 +13,7 @@
 #include "agl/AglState.h"
 #include "agl/gpu/Device.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace agl {
@@ -77,32 +81,25 @@ void EndQueryState()
     cmd.SetFrontFace(gpu::FrontFace::CCW);
 }
 
-// Draws the query sphere with its transform.
-// TODO(0x00527708 AglOcclusionQuery::DrawMesh)
-// The console version selects the material's technique, calls its program
-// block and uploads transform * viewProj into vertex constants 0..3 before
-// the draw; the rest of the listing could not be recovered.
+// Draws the query mesh with its transform through its material's
+// technique: a render item like a scene draw's (white, opaque, no pass
+// mask), world x view-projection in vertex constants 0..3.
+// @func 0x00527708 AglOcclusionQuery::DrawMesh
 void DrawQueryMesh(const AglOcclusionQuery& query)
 {
-    const AglSubMesh* mesh = query.mesh;
-    if (!mesh || !mesh->vertices.data)
+    AglSubMesh* mesh = query.mesh;
+    auto* material = mesh ? static_cast<AglMaterial*>(mesh->owner) : nullptr;
+    if (!material)
         return;
-    const ape::Matrix34& t = query.transform;
-    const ape::Matrix44 world = {
-        { { t.xAxis.x, t.xAxis.y, t.xAxis.z, 0.0f }, { t.yAxis.x, t.yAxis.y, t.yAxis.z, 0.0f },
-          { t.zAxis.x, t.zAxis.y, t.zAxis.z, 0.0f }, { t.translation.x, t.translation.y, t.translation.z, 1.0f } }
-    };
-    ape::Matrix44 mvp;
-    ape::Matrix44Mul(mvp, world, GetViewConstants().viewProj);
-    float transposed[16];
-    for (int r = 0; r < 4; ++r)
-        for (int c = 0; c < 4; ++c)
-            transposed[c * 4 + r] = (&mvp.rows[r].x)[c];
-    gpu::CommandList& cmd = Cmd();
-    cmd.SetVertexProgramConstants(0, 16, transposed);
-    const uint32_t stride = mesh->vertexDecl ? mesh->vertexDecl->stride : 24;
-    cmd.SetVertexAttribute(0, 0, static_cast<uint8_t>(stride), 3, gpu::VertexAttribType::Float, mesh->vertices.Ptr());
-    cmd.DrawArrays(static_cast<gpu::PrimitiveType>(mesh->primitive), 0, mesh->vertexCount);
+    AglDrawParams params;
+    params.matrix = query.transform;
+    std::copy(kColorWhite, kColorWhite + 4, params.tint);
+    params.passMask = 0;
+    AglRenderItem* item = BuildRenderItem(mesh, material, params);
+    AglTechnique* technique = material->shaderClass->SelectTechnique(material, item);
+    BindTechniquePrograms(technique);
+    UploadWorldViewProj(item, 0);
+    mesh->Draw(item);
 }
 
 } // namespace

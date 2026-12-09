@@ -23,6 +23,7 @@
 
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
+#include "sly/game/GameMath.h"
 #include "sly/objects/Vehicle.h"
 #include "sly/objects/WheeledVehicleParts.h"
 
@@ -37,6 +38,20 @@ namespace agl { class AglMaterial; }
 
 namespace sly {
 namespace objects {
+
+// Fixed capacity ring of recent floats (the float form of Vec3History;
+// storage owned by the caller).
+struct FloatHistory {
+    float* begin = nullptr;
+    float* end = nullptr;      // one past the storage
+    float* write = nullptr;    // next slot to fill
+    float* oldest = nullptr;
+    uint32_t capacity = 0;
+    uint32_t count = 0;
+};
+// Adds a sample (dropping the oldest when full) and returns the average of
+// the samples kept (0x00239C50).
+float PushAndAverage(FloatHistory& history, float sample);
 
 struct PhysicsBody;
 struct RaycastVehicle;
@@ -247,7 +262,7 @@ public:
     // passes through their exit state first (0x002360A8).
     void UpdateScriptState();
     // The same for the turbo script (+0x300), which takes state
-    // 0x7D22E5CD ("StartOff") while contactDropTimer is zero (0x00235DC0).
+    // 0x7D22E5CD ("StartOff") while turbo is zero (0x00235DC0).
     void UpdateTurboScriptState();
     // Called by the update (0x00238F78) and empty in the shipped game.
     // NOTE: name guessed (a stripped debug display, by the look of it).
@@ -293,8 +308,18 @@ public:
 
     const WheeledVehicleDef* wheeledDef = nullptr;  // 0x18C
     ape::Vec3 upVector{};                           // 0x190 (slot 72) NOTE: written by the update
-    ape::Vec3 velocity{};                           // 0x200 linear velocity at the last update
+    // 0x1A0..0x1FF: recent samples behind the smoothed values below (the
+    // storage is sized by the constructor, TODO(0x00233728); an unsized
+    // history keeps the last raw value).
+    Vec3History velocityHistory;              // 0x1A0 chassis linear velocity
+    Vec3History angularHistory;               // 0x1B8 chassis angular velocity
+    Vec3History field_240History;             // 0x1D0 field_240
+    FloatHistory speedHistory;                      // 0x1E8 length of field_240
+    ape::Vec3 velocity{};                           // 0x200 linear velocity, averaged over the history
     ape::Vec3 angularVelocity{};                    // 0x210
+    ape::Vec3 field_240{};                          // 0x240 NOTE: a velocity; written by the unported update
+    ape::Vec3 field_250{};                          // 0x250 field_240 averaged
+    float averageSpeed = 0.0f;                      // 0x260 length of field_240 averaged
     uint32_t field_260 = 0;                         // 0x260
     RaycastVehicle* vehicle = nullptr;              // 0x264
     uint32_t collisionGroup = 0;                    // 0x268 from the spawn description (+0xC8)
@@ -302,6 +327,7 @@ public:
     void* field_270 = nullptr;                      // 0x270 physics object (reference) of the vehicle
     int32_t contactCount = 0;                       // 0x274 contact points touching the chassis
     ape::Vec3 contactNormalSum{};                   // 0x280 sum of their normals
+    ape::Vec3 groundNormal{};                       // 0x290 unit normal of what the chassis and wheels touch (see UpdateGroundNormal)
     PhysicsBody* triggerProxy = nullptr;               // 0x2A0
     std::deque<Part> parts;                         // 0x2A4 the wheels (array of 0x80-byte records)
     ape::ApeTArray<ape::world::ApeObj*> ownedObjects{4};   // 0x2B8 one axle geometry instance per axle (null without one)
@@ -317,6 +343,7 @@ public:
     ape::ApeAnimScriptInstance* turboScript = nullptr; // 0x300 (effects hash 3)
     uint32_t turboScriptState = 0;                     // 0x304 its state
     ape::ApeAnimScriptInstance* hornScript = nullptr;  // 0x308 (effects hash 4)
+    entity::Entity* target = nullptr;               // 0x30C what the gun aims at
     hud::HudObject* hudElement = nullptr;           // 0x310
     uint32_t voices[3] = {};                        // 0x360 engine/skid/horn voices (NOTE: roles assumed)
     uint32_t field_36C = 0;                         // 0x36C
@@ -340,17 +367,21 @@ public:
     // UpdateScriptState. NOTE: their writers (the update) are not ported.
     float field_3CC = 0.0f;
     float field_3D4 = 0.0f;
+    float field_3DC = 0.0f;                         // 0x3DC NOTE: compared with settings.field_5C0 (a time)
     float timer3E0 = 0.0f;                          // 0x3E0 starts at settings.field_5F4
     float contactEffectTimer = 0.0f;                // 0x3E4 starts at settings.contactEffectInterval
     float field_3E8 = -1.0f;                        // 0x3E8
-    float contactDropTimer = 0.0f;                  // 0x3EC
+    float turbo = 0.0f;                             // 0x3EC 1 while the turbo is on, else 0 (see UpdateTurbo)
+    float turboTime = 0.0f;                         // 0x3F0 seconds the turbo has been on
     uint32_t scriptState = 0;                       // 0x3F4 state of the entity's own script
     ape::Vec3 contactEffectPoint{};                 // 0x410
     ape::Vec3 contactEffectNormal{};                // 0x420
     uint32_t wheeledFlags = 0x10000000;             // 0x440 WheeledFlags
 
     enum WheeledFlags : uint32_t {
+        kWheeled_TurboReady = 0x10000000,      // bit 28: the turbo may start (cleared when the power runs out)
         kWheeled_ContactEffect = 0x20000000,   // bit 29: play the contact effect at contactEffectPoint
+        kWheeled_80000000 = 0x80000000,        // bit 31: NOTE: puts the rider in its layer 1 state 3
     };
 
 protected:
@@ -412,6 +443,44 @@ private:
     void StopSounds();
     // Puts the chassis and wheels back at the entity's transform.
     void ResetTransforms();   // TODO(0x002300D0)
+
+    // Pieces of the update (0x0023C168, not ported as a whole).
+    // Pushes this frame's chassis velocities, field_240 and its length into
+    // their histories and keeps the averages (0x00239DA4).
+    void UpdateMotionHistory();
+    // groundNormal from the chassis contacts and the wheels' contact
+    // normals (0x00239AA0).
+    void UpdateGroundNormal();
+    // Extra gravity for the aerodynamics component: the world gravity plus
+    // a blend of the two definition vectors by the share of wheels on the
+    // ground, turned along the vehicle's up axis while some wheel touches
+    // and the up axis is within settings.field_580 of the vertical; less
+    // the world gravity again (0x0023A6F0).
+    ape::Vec3 ExtraGravity() const;
+    // The ram attack: while faster than the <Combat> minimum speed (and the
+    // contact drop interval has run, with the wheels' state allowing it)
+    // the combat state is put in mode 1; otherwise the attack ends and its
+    // hit volumes go (0x00238DC8).
+    void UpdateRamAttack();
+    // Timer of settings.field_5BC/5C0: runs once started, true when it
+    // reaches field_5C0 seconds (0x00238CA0). NOTE: purpose unknown.
+    bool UpdateTimer3E8(float dt);
+    // The turbo (<Controls> flag44, enabled vehicles only): held boost turns
+    // it on while the power meter has charge; starting costs engine
+    // field_34[2] and every second on field_34[3] of the power. It stops
+    // when the boost is let go after the minimum time (engine field_34[6]),
+    // after the maximum time (field_34[7], when positive) or when the power
+    // is gone; it is ready again once the meter is back at field_34[8]
+    // with the boost released (0x0023B628).
+    void UpdateTurbo(float dt);
+    // The rider's lean (its state machine layer 1 while it rides, layer 0
+    // state 4): 0 straight, 1 / 2 steering one way or the other, 3 while
+    // bit 31 of the flags is set, until field_3C4 is 1 (0x0023B9D8).
+    void UpdateRiderLean();
+    // The gun of an enabled vehicle: the first target of the targeting list
+    // other than the vehicle itself, firing while the shoot action is held,
+    // and the gun script's "On"/"End" state to match (0x0023B870).
+    void UpdateGun();
 };
 
 } // namespace objects

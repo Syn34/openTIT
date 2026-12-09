@@ -97,6 +97,14 @@ void AbortMessageDialog();
 // ---------------------------------------------------------------------------
 [[noreturn]] void ExitProcess(int code);
 
+// Physical memory of the machine in bytes (sys_memory_get_user_memory_size
+// on the console); zero where the host does not tell.
+struct MemoryInfo {
+    uint64_t total = 0;
+    uint64_t available = 0;
+};
+MemoryInfo GetMemoryInfo();
+
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------

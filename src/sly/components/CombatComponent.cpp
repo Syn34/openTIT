@@ -268,6 +268,7 @@ bool CombatComponent::UpdateHitVolumes(float dt, const ape::Matrix34* offset, co
 
     bool touched = false;
     std::vector<physics::ShapeCastResult> results;
+    HitVolumeContacts contacts;
     for (int i = 0; i < count; ++i) {
         HitVolume* volume = hitVolumes[i];
         if (offset)
@@ -287,8 +288,8 @@ bool CombatComponent::UpdateHitVolumes(float dt, const ape::Matrix34* offset, co
         ape::Matrix34PreMultiply(frame, rotation);
 
         // What the volume touches where it stands, then it moves on.
-        HitVolumeContacts contacts;
         contacts.volume = volume;
+        contacts.hitEntity = false;
         contacts.from = volume->Transform();
         contacts.to = frame;
         contacts.attackerCentre = centre;
@@ -299,7 +300,8 @@ bool CombatComponent::UpdateHitVolumes(float dt, const ape::Matrix34* offset, co
         for (const physics::ShapeCastResult& contact : results)
             contacts.AddContact(contact);
         volume->SetTransform(frame);
-        touched = touched || contacts.accepted > 0;
+        touched = touched || !contacts.hits.empty();
+        contacts.Reset();
     }
     return touched;
 }

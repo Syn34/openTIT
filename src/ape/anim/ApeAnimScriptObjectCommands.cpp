@@ -19,6 +19,8 @@
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeSceneSetup.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -300,8 +302,199 @@ ApeAnimScriptCommand* ApeAnimScriptSpawnObjectCommand::Create(xml::XmlElement* e
     return new ApeAnimScriptSpawnObjectCommand(element);
 }
 
-// TODO(0x004C2394 ApeAnimScriptSpawnObjectCommand::SpawnClone) creates "%s_clone"/"%s_inst" entities.
-// TODO(0x004C27E0 ApeAnimScriptSpawnObjectCommand::Execute) needs the entity spawner.
+namespace {
+
+// Renames the descendants of a spawned object "ch00_<name>", "ch01_<name>"...
+struct ChildRenaming {
+    world::ApeObj* root;
+    uint32_t next;
+};
+
+// @func 0x004CF214 RenameSpawnedChild
+bool RenameSpawnedChild(world::ApeObj* child, void* arg)
+{
+    auto* renaming = static_cast<ChildRenaming*>(arg);
+    const uint32_t index = renaming->next++;
+    child->SetName(TempFormat("ch%02x_%s", index, renaming->root->GetName()), true);
+    return true;
+}
+
+void RenameSpawnedChildren(world::ApeObj* root)
+{
+    if (!root->GetFirstChild())
+        return;
+    ChildRenaming renaming = { root, 0 };
+    root->ForEachInHierarchy(RenameSpawnedChild, &renaming, false);
+}
+
+// Hierarchy search by name hash (objects without a stored hash compare the
+// hash of their name).
+struct ChildSearch {
+    uint32_t nameHash;
+    world::ApeObj* found;
+};
+
+bool MatchChildName(world::ApeObj* object, void* arg)
+{
+    auto* search = static_cast<ChildSearch*>(arg);
+    uint32_t hash = object->GetNameHash();
+    if (hash != search->nameHash && hash == 0)
+        hash = HashNameNoCase(object->GetName());
+    if (hash != search->nameHash)
+        return true;
+    search->found = object;
+    return false;
+}
+
+// The world object behind an object variable or operand.
+world::ApeObj* ResolveWorldObject(ApeAnimScriptInstance* instance, uint32_t name)
+{
+    ApeAnimScriptVar* var = instance->FindVar(name);
+    if (var && var->GetType() == AnimScriptVarType::Object) {
+        if (world::ApeObj* object = static_cast<ApeAnimScriptObjectVar*>(var)->GetSceneObject())
+            return object;
+    }
+    return WorldObjectOf(instance->ResolveObject(name, false));
+}
+
+world::ApeObj* FindInstanceOfType(uint32_t name, uint32_t type)
+{
+    world::ApeObj** found = world::GetInstanceMap(type).Find(name);
+    return found ? *found : nullptr;
+}
+
+world::ApeDef* FindDefOfType(uint32_t name, uint32_t type)
+{
+    world::ApeDef** found = world::GetDefMap(type).Find(name);
+    return found ? *found : nullptr;
+}
+
+} // namespace
+
+// @func 0x004C2394 ApeAnimScriptSpawnObjectCommand::SpawnClone
+world::ApeObj* ApeAnimScriptSpawnObjectCommand::SpawnClone(ApeAnimScriptInstance* instance, uint32_t name,
+                                                           world::ApeObj** sourceCache, world::ApeDef** defCache,
+                                                           bool cloneDef, bool hideSource, bool cloneFlag20)
+{
+    if (!*defCache) {
+        // An existing object: the variable of that name, else an instance
+        // (geometry, emitter, light, then spline).
+        world::ApeObj*& source = *sourceCache;
+        if (!source) {
+            ApeAnimScriptVar* var = instance->FindVar(name);
+            if (var && var->GetType() == AnimScriptVarType::Object)
+                source = static_cast<ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+        }
+        if (!source)
+            source = world::FindGeomInstance(name);
+        for (uint32_t type : { world::kObjType_EmitterInstance, world::kObjType_LightInstance,
+                               world::kObjType_SplineInstance }) {
+            if (!source)
+                source = FindInstanceOfType(name, type);
+        }
+        if (source) {
+            if (hideSource)
+                source->SetVisible(false, false);
+            uint32_t flags = world::kClone_Children | world::kClone_04 | world::kClone_NoProcAnim;
+            if (cloneDef)
+                flags |= world::kClone_Def;
+            if (cloneFlag20)
+                flags |= 0x20;
+            world::ApeObj* clone = source->Clone(flags);
+            if (!clone)
+                return nullptr;   // NOTE: the console does not check
+            clone->SetName(TempFormat("%s_clone", source->GetName()), true);
+            RenameSpawnedChildren(clone);
+            return clone;
+        }
+    }
+
+    // A definition (geometry, emitter or spline) to make a new instance of.
+    world::ApeDef*& def = *defCache;
+    for (uint32_t type : { world::kObjType_GeomDef, world::kObjType_EmitterDef, world::kObjType_SplineDef }) {
+        if (!def)
+            def = FindDefOfType(name, type);
+    }
+    if (!def)
+        return nullptr;
+    world::ApeObj* instanceObject = nullptr;
+    if (def->GetType() == world::kObjType_GeomDef)
+        instanceObject = world::CreateGeomInstance(def, cloneDef);
+    else if (def->GetType() == world::kObjType_EmitterDef)
+        instanceObject = world::CreateEmitterInstance(def, cloneDef);
+    if (!instanceObject)
+        return nullptr;
+    instanceObject->SetName(TempFormat("%s_inst", def->GetName()), true);
+    RenameSpawnedChildren(instanceObject);
+    return instanceObject;
+}
+
+// @func 0x004C27E0 ApeAnimScriptSpawnObjectCommand::Execute
+void ApeAnimScriptSpawnObjectCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)
+{
+    ApeAnimScriptVar* var = instance->FindVar(m_object);
+    if (!var || var->GetType() != AnimScriptVarType::Object)
+        return;
+    auto* objectVar = static_cast<ApeAnimScriptObjectVar*>(var);
+    if (world::ApeObj* previous = objectVar->GetSceneObject()) {
+        if (world::ApeObj* parent = previous->GetParent())
+            parent->DetachChild(previous);
+        objectVar->SetSceneObject(nullptr);
+    }
+    objectVar->SetField24(0);
+
+    if (m_defCache && m_defCache->GetRefCount() == 0)
+        m_defCache = nullptr;
+    world::ApeObj* spawned =
+        SpawnClone(instance, m_def, &m_sourceCache, &m_defCache, m_cloneDef, m_hideDef, m_flag11605B48);
+    if (!spawned)
+        return;
+    objectVar->SetSceneObject(spawned);
+    spawned->Release();   // the variable keeps the only reference
+    world::AddToDynamicObjects(spawned, true);
+
+    world::ApeObj* target = m_target ? ResolveWorldObject(instance, m_target) : nullptr;
+    if (target) {
+        // Placement: the target's world transform, moved onto its bone (or
+        // child object) "part" and then onto its locator.
+        const Matrix34& targetWorld = target->GetWorld();
+        Matrix34 placed = targetWorld;
+        if (m_part) {
+            if (world::ApeSkeleton* skeleton = target->GetSkeleton()) {
+                const int bone = skeleton->FindBone(m_part);
+                if (bone != -1)
+                    world::Matrix34Mul(placed, *skeleton->bones[bone].model, targetWorld);
+            } else {
+                ChildSearch search = { m_part, nullptr };
+                target->ForEachInHierarchy(MatchChildName, &search, false);
+                if (search.found)
+                    placed = search.found->GetWorld();
+            }
+        }
+        if (m_locator && target->GetDef()) {
+            if (world::ApeLocatorSet* locators = target->GetDef()->m_locators) {
+                if (const world::ApeLocator* locator = locators->Find(m_locator)) {
+                    const Matrix34 attached = placed;
+                    world::Matrix34Mul(placed, locator->transform, attached);
+                }
+            }
+        }
+        // Only the position follows the attachment when asked to, or for
+        // objects flagged by their instance data.
+        if (m_translationOnly || (spawned->m_flags & world::kObjFlag_C0)) {
+            placed.xAxis = targetWorld.xAxis;
+            placed.yAxis = targetWorld.yAxis;
+            placed.zAxis = targetWorld.zAxis;
+        }
+        if (!m_inheritScale)
+            Matrix34NormalizeAxes(placed);
+        spawned->SetLocalTransform(placed);
+        spawned->UpdateWorld(false, false);
+    }
+
+    if (m_visible < 2)
+        spawned->SetVisible(m_visible != 0, false);
+}
 
 // @func 0x004C30B4 ApeAnimScriptSpawnObjectCommand::CreateDebugElement
 xml::XmlElement* ApeAnimScriptSpawnObjectCommand::CreateDebugElement() const
@@ -1498,9 +1691,10 @@ ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand(xml::XmlElement
     ReadNumberOrVar(element, "amplitudeY", &m_amplitude[0], &m_amplitudeVar[1], -1.0f);
     ReadNumberOrVar(element, "frequencyX", &m_frequency[0], &m_frequencyVar[0], -1.0f);
     ReadNumberOrVar(element, "frequencyY", &m_frequency[1], &m_frequencyVar[1], -1.0f);
-    // NOTE: the default is the engine colour at 0x01164CA8, assumed white.
-    const xml::Color8 white = {0xFF, 0xFF, 0xFF, 0xFF};
-    element->GetColor(0x911282D5u, &m_color, &white);
+    // Default: the engine black (0x01164CA8), which the apply step reads
+    // as "no colour given".
+    const xml::Color8 black = {0x00, 0x00, 0x00, 0xFF};
+    element->GetColor(0x911282D5u, &m_color, &black);
     element->GetBool(0xBB15F792u, &m_flagB8, false);
     if (const char* src = element->GetString("SrcBlend"))
         m_srcBlend = ParseBlendFactor(src);
@@ -1605,9 +1799,9 @@ void ApeAnimScriptSetPostProcCommand::ApplyBloom(ApeAnimScriptInstance* instance
         bloom->intensity = m_intensity;
 
     // The threshold: the "threshold" colour when it is not black, else the
-    // channels given as numbers (over the engine default colour, NOTE:
-    // assumed white).
-    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    // channels given as numbers (the others zero: they start from the
+    // engine black, 0x01164CA8).
+    uint8_t rgb[3] = {0x00, 0x00, 0x00};
     bool setThreshold = false;
     if (m_thresholdColor.r || m_thresholdColor.g || m_thresholdColor.b) {
         rgb[0] = m_thresholdColor.r;
@@ -1663,11 +1857,10 @@ void ApeAnimScriptSetPostProcCommand::ApplyDesaturation(ApeAnimScriptInstance* i
         desat->blendModeB = uint32_t(m_blendMode);
 
     // The tint: the "tint" colour when it is not black, else the channels
-    // given as numbers (on top of the engine default colour, 0x01164CA8,
-    // NOTE: assumed white).
+    // given as numbers (on top of the engine black, 0x01164CA8).
     for (int i = 0; i < 4; ++i)
         Resolve(instance, m_tintVar[i], m_tint[i]);
-    uint8_t rgb[3] = {0xFF, 0xFF, 0xFF};
+    uint8_t rgb[3] = {0x00, 0x00, 0x00};
     bool setColor = false;
     if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
         rgb[0] = m_tintColor.r;
@@ -1701,8 +1894,8 @@ void ApeAnimScriptSetPostProcCommand::ApplyScreenWarp(ApeAnimScriptInstance* ins
     }
 
     // Tint as for the desaturation; the alpha only comes from the colour.
-    // NOTE: the default colour (0x01164CA8) is assumed white.
-    uint8_t rgba[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    // The channels start from the engine black (0x01164CA8, opaque).
+    uint8_t rgba[4] = {0x00, 0x00, 0x00, 0xFF};
     bool setColor = false;
     if (m_tintColor.r || m_tintColor.g || m_tintColor.b) {
         rgba[0] = m_tintColor.r;

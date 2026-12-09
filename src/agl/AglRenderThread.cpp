@@ -548,6 +548,22 @@ bool g_displayFrameActive = false;   // 0x010C5A71
 
 } // namespace
 
+namespace {
+bool g_movieMemoryRequested = false;   // 0x01163F80
+}
+
+void SetMovieMemoryRequested(bool requested)
+{
+    g_movieMemoryRequested = requested;
+}
+
+// @func 0x005319CC WantsMovieMemory
+bool WantsMovieMemory()
+{
+    const AglDisplaySettings& display = GetDisplaySettings();
+    return g_movieMemoryRequested && !display.stereoOutput && display.height <= 720;
+}
+
 static void FinishQueuedFrame()
 {
     if (g_display.contextOwner != std::thread::id())

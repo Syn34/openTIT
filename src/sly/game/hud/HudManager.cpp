@@ -668,7 +668,7 @@ void ResetTextOverride(HudTextOverride& state)
     state.owner = owner;
     state.element = element;
     for (uint8_t& c : state.savedColor)
-        c = 0xFF;   // NOTE: engine colour table entry 0 (0x01164CA0), assumed opaque white
+        c = 0xFF;   // engine colour table entry 0 (0x01164CA0): opaque white
     state.savedScale = zero;
     if (state.owner)
         state.owner->Refresh();

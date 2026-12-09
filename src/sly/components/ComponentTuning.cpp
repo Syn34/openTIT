@@ -90,7 +90,7 @@ ape::TuningHash g_binocucomDefaultAlertScript("EntityComp.Binocucom.DefaultAlert
 ape::TuningHash g_binocucomDefaultFullReticleScript("EntityComp.Binocucom.DefaultFullReticleScript", 0x3BCAF3E3u);  // 01058F0C
 ape::TuningHash g_binocucomDefaultPartialReticleScript("EntityComp.Binocucom.DefaultPartialReticleScript", 0xE5D56D95u);  // 01058F58
 ape::TuningHash g_binocucomDefaultCenteredNGReticleScript("EntityComp.Binocucom.DefaultCenteredNGReticleScript", 0x307D7DC5u);  // 01058FA4
-ape::TuningColor g_binocucomVisionNormalColorTint("EntityComp.Binocucom.Vision.Normal.colorTint", { 255, 255, 255, 255 });  // 01058FF0 NOTE: console global 0x01164CA0, assumed white
+ape::TuningColor g_binocucomVisionNormalColorTint("EntityComp.Binocucom.Vision.Normal.colorTint", { 255, 255, 255, 255 });  // 01058FF0 NOTE: engine colour 0x01164CA0 (white)
 ape::TuningFloat g_binocucomVisionNormalVisionOffset("EntityComp.Binocucom.Vision.Normal.visionOffset", 0.0f);  // 0105903C
 ape::TuningFloat g_binocucomVisionNormalScanLineFreq("EntityComp.Binocucom.Vision.Normal.scanLineFreq", 1100.0f);  // 01059088
 ape::TuningBool g_binocucomVisionNormalMono("EntityComp.Binocucom.Vision.Normal.mono", false);  // 010590D4

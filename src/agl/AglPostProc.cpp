@@ -3,6 +3,7 @@
 #include "ape/sys/ApeGeometry.h"
 #include "agl/AglPrimitives.h"
 
+#include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglInit.h"
 #include "agl/AglState.h"
@@ -106,6 +107,54 @@ void AglThermalVisionEffect::Apply()
     InvalidateRenderState();
 }
 
+// @func 0x00545B60 AglThermalVisionEffect::DrawPasses
+void AglThermalVisionEffect::DrawPasses()
+{
+    static const float kZero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // 0x01164BC0
+    gpu::CommandList& cmd = Cmd();
+
+    // The frame drawn so far becomes the source image.
+    AglTexture* frame = static_cast<AglTexture*>(field_14);
+    if (const AglSurface* target = GetRenderState().colorTargets[0])
+        CopySurfaceRect(&frame->image, target, 0, 0, target->width, target->height);
+
+    const AglPassShaders& shaders = GetPassShaders();
+    BindPassPrograms(AglShaderPair{ shaders.thermalVisionVP, shaders.thermalVisionFP[field_20 ? 1 : 0] });
+    cmd.SetVertexProgramConstants(0, 4, kZero);
+    const float noise[4] = { noiseOffset[0], noiseOffset[1], gridSize[0], gridSize[1] };
+    cmd.SetVertexProgramConstants(1, 4, noise);
+
+    constexpr float kByteToUnit = 1.0f / 255.0f;
+    const float tint[4] = { color[0] * kByteToUnit, color[1] * kByteToUnit, color[2] * kByteToUnit,
+                            color[3] * kByteToUnit };
+    const float vision[4] = { field_30, field_34[0], field_34[1], field_34[2] };
+    const float noiseParams[4] = { field_50[0], field_50[1], field_58[0], field_58[1] };
+    const float scanLines[4] = { field_60[0], field_60[1], field_68, field_6C };
+    SetShaderConstant(0, tint);         // gps_vColorTint
+    SetShaderConstant(1, vision);       // gps_vVisionParams
+    SetShaderConstant(2, noiseParams);  // gps_vNoiseParams
+    SetShaderConstant(3, scanLines);    // gps_vScanLineParams
+
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    Begin2DPass(false, 0);
+
+    // Frame and overlay clamp with the second sampler's filter; the noise
+    // tiles (repeats in s and t) with the first one's.
+    BindTexture(&frame->image, 0, 1);
+    if (const AglTexture* noiseTexture = static_cast<const AglTexture*>(field_1C)) {
+        BindTexture(&noiseTexture->image, 1, 0);
+        cmd.SetTextureAddress(1, gpu::TextureWrap::Wrap, gpu::TextureWrap::Wrap, gpu::TextureWrap::ClampToEdge, 0,
+                              0, 0);
+    }
+    if (const AglTexture* overlay = static_cast<const AglTexture*>(field_18))
+        BindTexture(&overlay->image, 2, 1);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
 // --- screen warp -----------------------------------------------------------
 
 // @func 0x0051F1C0 AglScreenWarpEffect::AglScreenWarpEffect
@@ -113,7 +162,7 @@ AglScreenWarpEffect::AglScreenWarpEffect()
     : AglOwningEffect("ScreenWarp")
 {
     const AglDisplaySettings& display = GetDisplaySettings();
-    std::copy(display.defaultWarpColor, display.defaultWarpColor + 4, color);
+    std::copy(kColorWhite, kColorWhite + 4, color);
     field_166C = 1;
     corner[0] = 0.0f;
     corner[1] = 0.0f;
@@ -713,6 +762,23 @@ void ApplyBloomPass(const AglBloomPass& pass)
     DrawBloomPass(pass);
 }
 
+// @func 0x0053CBD0 AglBloomEffect::AddBlurredImage
+void AglBloomEffect::AddBlurredImage()
+{
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::One);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindPassPrograms(GetPassShaders().bloomApply);
+    const float weight[4] = { 1.0f, 1.0f, 1.0f, intensity / 6.0f * 0.25f };
+    SetShaderConstant(0, weight);
+    Begin2DPass(false, 0);
+    BindTexture(&GetPostProcBuffers().quarterImages[0], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
 // @func 0x0053DF98 AglBloomEffect::Apply
 void AglBloomEffect::Apply()
 {
@@ -1111,6 +1177,109 @@ void NextNoiseOffset(float out[2])
 void AglBloomNoiseEffect::RandomizeOffset()
 {
     NextNoiseOffset(noiseOffset);
+}
+
+namespace {
+
+// The constants of one noise layer: a 2x3 texture coordinate transform
+// (rotated, scaled and scrolled by the time; the scroll offset wraps into
+// [0, 1)) in three consecutive slots.
+void SetNoiseLayerConstants(const AglBloomNoiseBase::Layer& layer, float time, uint32_t firstSlot)
+{
+    static const ape::Vec3 kZAxis = { 0.0f, 0.0f, 1.0f, 0.0f };   // 0x01164B70
+    const float* v = layer.values;
+    ape::Matrix34 m;
+    ape::MatrixAxisAngle(v[4], m, kZAxis);
+    const float scrollX = v[2] * time;
+    const float scrollY = v[3] * time;
+    ape::Vec3 offset = { m.xAxis.x * scrollX + m.yAxis.x * scrollY, m.xAxis.y * scrollX + m.yAxis.y * scrollY,
+                         m.xAxis.z * scrollX + m.yAxis.z * scrollY, 0.0f };
+    offset.x -= std::trunc(offset.x);
+    offset.y -= std::trunc(offset.y);
+    ape::Matrix34ScaleAxes(m, ape::Vec3{ v[0], v[1], 0.0f, 0.0f });
+    const float row0[4] = { m.xAxis.x, m.xAxis.y, m.xAxis.z, 0.0f };
+    const float row1[4] = { m.yAxis.x, m.yAxis.y, m.yAxis.z, 0.0f };
+    const float row2[4] = { offset.x, offset.y, offset.z, 0.0f };
+    SetShaderConstant(firstSlot + 0, row0);
+    SetShaderConstant(firstSlot + 1, row1);
+    SetShaderConstant(firstSlot + 2, row2);
+}
+
+} // namespace
+
+// @func 0x00540DD8 AglBloomNoiseEffect::Render
+void AglBloomNoiseEffect::Render()
+{
+    SetDepthTarget(nullptr);
+    AglPostProcBuffers& buffers = GetPostProcBuffers();
+    const AglPassShaders& shaders = GetPassShaders();
+    gpu::CommandList& cmd = Cmd();
+
+    // The bloom: threshold down sample of the frame into quarter buffer 1
+    // and one round of the separable blur (through buffer 0).
+    const bool bloom = field_A0 > 0.0f;
+    if (bloom) {
+        BeginPostPass(buffers.quarterViews[1], shaders.bloomNoiseDownSample);
+        const float threshold[4] = { field_90 / 255.0f, field_94 / 255.0f, field_98 / 255.0f, 0.0f };
+        SetShaderConstant(0, threshold);
+        DrawPostQuad(GetFrameImage(), 1, true);
+        BeginPostPass(buffers.quarterViews[0], shaders.blur11H);
+        UploadBlurKernelH();
+        DrawPostQuad(&buffers.quarterImages[1], 0, true);
+        BeginPostPass(buffers.quarterViews[1], shaders.blur11V);
+        UploadBlurKernelV();
+        DrawPostQuad(&buffers.quarterImages[0], 0, true);
+    }
+
+    // The noise pass into quarter buffer 0: rgb = src + dst * src alpha,
+    // alpha = src.
+    const float time = ape::GetFrameClock().totalTime;
+    const float bloomWeight = field_A0 / 6.0f * 0.25f;
+    BeginPostPass(buffers.quarterViews[0],
+                  AglShaderPair{ shaders.bloomNoiseVP, bloom ? shaders.bloomNoiseFP : shaders.bloomNoiseNoBloomFP });
+    Begin2DPass(true, 0);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::One, gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::One,
+                     gpu::BlendFactor::Zero);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    const AglTexture* noiseTextures[2] = { noiseTexture, noiseTexture2 };
+    for (uint32_t unit = 0; unit < 2; ++unit) {
+        if (!noiseTextures[unit])
+            continue;
+        BindTexture(&noiseTextures[unit]->image, unit, 1);
+        cmd.SetTextureAddress(uint8_t(unit), gpu::TextureWrap::Wrap, gpu::TextureWrap::Wrap,
+                              gpu::TextureWrap::ClampToEdge, 0, 0, 0);
+    }
+    if (bloom)
+        BindTexture(&buffers.quarterImages[1], 2, 1);
+
+    constexpr float kByteToUnit = 1.0f / 255.0f;
+    const float weights[4] = { layers[0].values[5], layers[1].values[5], layers[2].values[5], bloomWeight };
+    const float tint[4] = { field_5C[0] * kByteToUnit * field_60, field_5C[1] * kByteToUnit * field_60,
+                            field_5C[2] * kByteToUnit * field_60, field_5C[3] * kByteToUnit * field_64 * pulseAmount };
+    const float maskX[4] = { field_7C * pulseAmount, field_6C * pulseAmount, field_74 * time, 0.0f };
+    const float maskY[4] = { field_80 * pulseAmount, field_70 * pulseAmount, field_78 * time, 0.0f };
+    SetShaderConstant(9, weights);    // gps_vWeights
+    SetShaderConstant(10, tint);      // gps_vNoiseColorTint
+    SetShaderConstant(11, maskX);     // gps_vMaskParamsX
+    SetShaderConstant(12, maskY);     // gps_vMaskParamsY
+    for (uint32_t i = 0; i < 3; ++i)
+        SetNoiseLayerConstants(layers[i], time, i * 3);   // gps_vIndirectMtx1..3
+    CommitDrawState();
+    SetDefault3DState();
+
+    // Premultiplied blend of the noise buffer over the view; its targets
+    // (depth included) stay bound afterwards.
+    BindViewTargets();
+    BindPassPrograms(shaders.copy);
+    Begin2DPass(false, 0);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::One, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::One,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindTexture(&buffers.quarterImages[0], 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
 }
 
 // --- chain -------------------------------------------------------------------

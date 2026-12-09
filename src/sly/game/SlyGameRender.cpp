@@ -547,8 +547,7 @@ void DrawMainViews(SlyGame& game)
     if (startScreens) {
         if (game.splitScreenCount == 0) {
             agl::StartView(game.mainView);
-            // NOTE: the tint's colour is the engine colour 0x01164CA0,
-            // assumed white (see sly/levels/NOTES.md).
+            // The tint is the engine colour 0x01164CA0 (white).
             const uint8_t color[4] = {0xFF, 0xFF, 0xFF, game.logoAlpha};
             game.DrawScreenQuad(game.mainView, game.logoMaterial, color);
             agl::FinishView(game.mainView, nullptr);

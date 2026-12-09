@@ -264,6 +264,12 @@ int VehicleWheelCount(const RaycastVehicle* vehicle)
 }
 // NOTE: no wheel raycasts on the PC yet, so no wheel touches anything.
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
+ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index)
+{
+    (void)vehicle;
+    (void)index;
+    return {0.0f, 0.0f, 0.0f, 0.0f};
+}
 void ReleaseVehicle(RaycastVehicle* vehicle) { delete vehicle; }
 
 // Havok's formula: the wheels' rpm at the top speed (mph -> km/h -> m/s ->

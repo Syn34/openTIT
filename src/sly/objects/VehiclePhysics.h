@@ -213,6 +213,9 @@ int VehicleWheelCount(const RaycastVehicle* vehicle);
 // Wheel `index` touches something (its wheel info +0x48 + index * 0xE0
 // names a contact body at +0x24).
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index);
+// Contact normal of wheel `index` (its wheel info +0x80; it points into the
+// ground).
+ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index);
 // Takes the vehicle out of the world (its virtual slot 11) and drops the
 // reference (the port deletes the instance and its components).
 void ReleaseVehicle(RaycastVehicle* vehicle);

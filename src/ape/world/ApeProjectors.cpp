@@ -1,6 +1,7 @@
 // openTIT - World projectors (see ApeProjectors.h).
 #include "ape/world/ApeProjectors.h"
 
+#include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglResources.h"
 #include "agl/AglTexture.h"
@@ -104,7 +105,7 @@ void AllocProjector(int32_t projection, int32_t& handle)
     ApeProjector& record = pool.records[index];
     record = ApeProjector{};
     record.projection = projection;
-    const uint8_t* color = agl::GetDisplaySettings().defaultWarpColor;
+    const uint8_t* color = agl::kColorWhite;
     std::copy(color, color + 4, record.color);
     record.flags = ApeProjector::kFlag_InUse | ApeProjector::kFlag_Shown;
     handle = index;

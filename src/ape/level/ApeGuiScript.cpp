@@ -18,7 +18,7 @@ constexpr float kUnset = 3.4028235e38f;   // FLT_MAX: "from" not given, use the 
 constexpr float kDegToRad = 0.017453292f;
 constexpr float kRadToDeg = 57.295776f;
 constexpr Vec3 kZAxis = { 0.0f, 0.0f, 1.0f, 0.0f };
-constexpr xml::Color8 kDefaultColor = { 0x80, 0x80, 0x80, 0x80 };
+constexpr xml::Color8 kDefaultColor = { 0xFF, 0xFF, 0xFF, 0xFF };   // engine white (0x01164CA0)
 
 constexpr uint32_t Hash(const char* name)
 {

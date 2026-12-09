@@ -1220,13 +1220,13 @@ uint8_t EntityGeomByteA8(const Entity* entity)
     return GeomByteA8(object);
 }
 
-// @func 0x000DA7C8 Entity::GetHudScript
-// NOTE: returns field +0x08 of the anim script's +0x04 object (the script's
-// owner record); its type is not modelled, so null is returned until anim
-// scripts expose it.
-void* Entity::GetHudScript()
+// @func 0x000DA7C8 Entity::GetScriptStateHash
+uint32_t Entity::GetScriptStateHash()
 {
-    return nullptr;
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+    if (script == nullptr || script->GetState() == nullptr)
+        return 0;
+    return script->GetState()->GetNameHash();
 }
 
 // Only characters have a separate render object.

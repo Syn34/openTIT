@@ -26,8 +26,10 @@
 #include "sly/components/AnimComponent.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/game/AppRuntime.h"
+#include "sly/game/GameEvent.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace sly {
 namespace levels {
@@ -220,6 +222,29 @@ void ParadoxAI::StartPhaseThree()
     const float cap = body->maxHealth * 0.333f;
     body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
     SetState(4);
+}
+
+// @func 0x0005DD20 ParadoxAI::StartGrindPhase
+void ParadoxAI::StartGrindPhase()
+{
+    static constexpr uint32_t kGrindSplines[] = {
+        0x48A30841u, 0x48A30842u, 0x48A30843u, 0x48A30844u, 0x48A30845u, 0x48A30846u,
+        0x48A30847u, 0x48A30848u, 0x48A30849u, 0xCBBE000Fu, 0xCBBE0010u,
+    };
+    phase = 3;
+    Entity* player = PlayerCharacter();
+    if (player && !player->HasTypeBit(1))
+        player = nullptr;
+    BodySync(player ? player->GetComponent00() : nullptr);
+    phaseObjectCount = 0;
+    traversalStep = 0;
+    splineParam = g_paradoxGrindInitialLead;
+    for (uint32_t name : kGrindSplines)
+        phaseObjects[phaseObjectCount++] = static_cast<ape::ApeRefCounted*>(FindSplineDefByName(name));
+    auto* body = static_cast<entity::ScriptedEntity*>(character);
+    const float cap = body->maxHealth * 0.333f;
+    body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
+    SetState(2);
 }
 
 // @func 0x0005BFD0 ParadoxAI::PlayClashPair
@@ -710,6 +735,169 @@ void ParadoxAI::HideCurrentBar()
     // NOTE: the console passes an unset register as ShowText's flag.
     bar->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
     hud::PlayHudClip(bar->animController, kHideClips[field_1D4], 1.0f, true);
+}
+
+void ParadoxAI::ShowPromptBar(int32_t bar)
+{
+    if (state != 6)
+        return;
+    if (field_1FF) {
+        field_1FF = false;
+        bars[field_1D4]->Show(true, true, false);
+    }
+    field_1FD = false;
+    if (field_1E0 != -1)
+        bars[field_1E0]->Show(false, true, false);
+    field_1E0 = bar;
+    if (bar != -1) {
+        static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // engine colour 0x01164CA4
+        bars[bar]->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+    }
+}
+
+// @func 0x0005ECB8 ParadoxAI::OnMessage
+void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
+{
+    Entity* player = PlayerCharacter();
+    if (!player || !player->HasTypeBit(1))
+        return;
+    float value;
+    std::memcpy(&value, &msg.argument, sizeof(value));
+    auto* self = static_cast<entity::ScriptedEntity*>(character);
+    auto* playerEntity = static_cast<entity::ScriptedEntity*>(player);
+
+    switch (msg.id) {
+    case 0x8EF8C28Fu:   // which bar is current
+        if (field_1FF) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+        }
+        if (msg.argument == 0x767FB0D0u)
+            field_1D4 = 2;
+        else if (msg.argument == 0x58u)
+            field_1D4 = 0;
+        else if (msg.argument == 0x87EBFA08u)
+            field_1D4 = 3;
+        else
+            field_1D4 = 1;
+        break;
+    case 0xC29A66F0u:   // prompt bars 0-3
+        ShowPromptBar(0);
+        field_1E8 = msg.argument;
+        break;
+    case 0x71954585u:
+        ShowPromptBar(1);
+        field_1E8 = msg.argument;
+        break;
+    case 0x55D5A938u:
+        ShowPromptBar(2);
+        field_1E8 = msg.argument;
+        break;
+    case 0xE9A57870u:
+        ShowPromptBar(3);
+        field_1E8 = msg.argument;
+        break;
+    case 0x6EFBD12Bu:   // a random prompt bar
+        ShowPromptBar(ape::RandomInt(ape::g_gameRandom, 0, 3));
+        field_1E8 = msg.argument;
+        break;
+    case 0x51B7B11Du:
+        HideCurrentBar();
+        field_1E8 = msg.argument;
+        break;
+    case 0x5944459Fu:
+        if (field_1FF) {
+            field_1FF = false;
+            bars[field_1D4]->Show(true, true, false);
+        }
+        break;
+    case 0x1FD78F97u:   // the prompt was answered
+        if (field_1E0 != -1) {
+            bars[field_1E0]->Show(true, true, false);
+            field_1E0 = -1;
+            tellTime = 0.0f;
+            SetState(8);
+        }
+        break;
+    case 0xEE1B3532u:   // the attack tell starts while a prompt shows
+        if (field_1E0 != -1)
+            tellTime = field_1BC;
+        break;
+    case 0xD6F80AE3u:
+        field_1FC = true;
+        break;
+    case 0x2DF03D35u:
+        field_1BC = value;
+        break;
+    case 0x65FA9638u:
+        field_1C8 = value;
+        break;
+    case 0x7F2181B1u:
+        field_1CC = value;
+        break;
+    case 0xC464D6B8u:
+        PlayCamera(msg.argument, 0.5f);
+        break;
+    case 0x26472A8Cu:   // a clip on the player
+        static_cast<components::AnimComponent*>(player->GetCharacterComponent())
+            ->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, msg.argument, 0, false, -1);
+        break;
+    case 0x0020CF1Eu:   // the player dies
+        playerEntity->Damage(10000.0f, nullptr, 0);
+        break;
+    case 0x663B72DBu:   // Paradox hits the player; a fatal hit loses the fight
+        if (playerEntity->health <= float(g_paradoxDamageToSly))
+            SetState(13);
+        else
+            playerEntity->Damage(float(g_paradoxDamageToSly), nullptr, 0);
+        break;
+    case 0xC2973A15u:   // the player hits Paradox
+        self->Damage(float(g_paradoxDamageToParadox), nullptr, 0);
+        hud::SnapMeterA();
+        break;
+    case 0x0020CF7Bu:
+        SetState(13);
+        break;
+    case 0xDC851392u:   // a phase spline by name
+        phaseObjects[phaseObjectCount++] =
+            reinterpret_cast<ape::ApeRefCounted*>(FindLevelSplineInstance(msg.argument));
+        break;
+    case 0x6B52B944u: { // play the phase's cut scene
+        field_1FE = true;
+        const uint32_t sequence = PhaseSequence(phase);
+        gameplay::StopSequenceByName(sequence);
+        g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
+        SetState(6);
+        break;
+    }
+    case 0x7148897Cu: { // the phase sequence is over
+        FinishPhaseSequence();
+        GameEvent event{};
+        const uint32_t defName = character->def ? character->def->nameHash : 0;
+        InitEvent01(event, AsWorldObject(character), defName, 0x644237FAu, 0, 0, 0);
+        g_game->RecordEvent(0xFFFFFFFFu, event);
+        field_1DC = 0;
+        traversalStep = 0;
+        phaseObjectCount = 0;
+        SetState(12);
+        break;
+    }
+    case 0xB29AE497u:
+        StartPhaseThree();
+        break;
+    case 0x906E7485u:
+        StartGrindPhase();
+        break;
+    case 0x906E7484u:
+        StartPhaseTwo();
+        break;
+    case 0x906E7483u:
+        StartPhaseOne();
+        break;
+    default:
+        break;
+    }
+    AIController::OnMessage(msg);
 }
 
 // @func 0x00060238 ParadoxAI::EnterState

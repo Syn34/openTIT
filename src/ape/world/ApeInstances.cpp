@@ -28,7 +28,7 @@ uint32_t g_renderFrameCounter = 0;
 uint32_t g_renderWriteBuffer = 0;
 uint32_t g_renderReadBuffer = 0;
 Vec3 g_levelInstanceOffset = {0.0f, 0.0f, 0.0f, 0.0f};
-uint8_t g_defaultObjectColor[4] = {0x80, 0x80, 0x80, 0x80};
+uint8_t g_defaultObjectColor[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // engine white, agl::kColorWhite
 
 namespace {
 

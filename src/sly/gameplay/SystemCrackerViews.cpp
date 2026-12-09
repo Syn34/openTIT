@@ -7,6 +7,7 @@
 // (Mechanic.SystemCracker.CamToVirtPlaneDist below the camera), so nothing
 // beneath the board shows through.
 #include "sly/gameplay/MinigameClasses.h"
+#include "agl/AglColors.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawBucket.h"
@@ -262,7 +263,7 @@ void MinigameB20630::CreateLayerViews()
     if (topLayer) {
         std::snprintf(topLayer->name, sizeof(topLayer->name), "%s", "SystemCracker: TopLayer");
         if (topLayer->surface)
-            std::memcpy(topLayer->surface->clearColor, display.defaultFogColor, sizeof(display.defaultFogColor));
+            std::memcpy(topLayer->surface->clearColor, agl::kColorClear, sizeof(agl::kColorClear));   // 0x01164CA4
         topLayer->drawScene = &DrawSystemCrackerTopLayer;
         topLayer->field_100 = 0;   // no screen effects
     }

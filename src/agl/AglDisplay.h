@@ -11,8 +11,9 @@ namespace ape { struct Matrix44; }
 
 namespace agl {
 
-// Output settings chosen at start-up (globals 0x010C5A24..0x010C5A4C and
-// the default colors at 0x01164CA0).
+// Output settings chosen at start-up (globals 0x010C5A24..0x010C5A4C). The
+// default colours once listed here (0x01164CA0/0x01164CA4) are the engine
+// colour table, agl/AglColors.h.
 struct AglDisplaySettings {
     uint16_t width = 1280;                  // 0x010C5A24
     uint16_t height = 720;                  // 0x010C5A26
@@ -25,8 +26,6 @@ struct AglDisplaySettings {
     uint16_t maxLights = 63;                // 0x010C5A4C
     bool postProcessEnabled = true;         // 0x00F66FC0
     uint8_t debugFlags = 0;                 // 0x010C5AB8 (bit 4 disables post-processing)
-    uint8_t defaultWarpColor[4] = { 0x80, 0x80, 0x80, 0xFF };   // 0x01164CA0
-    uint8_t defaultFogColor[4] = { 0x80, 0x80, 0x80, 0xFF };    // 0x01164CA4
 };
 
 AglDisplaySettings& GetDisplaySettings();

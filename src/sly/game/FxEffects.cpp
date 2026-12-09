@@ -887,7 +887,7 @@ void FxGeoDisplayEffect::Update()
         out->position[2] = v.position[2];
         out->uv[0] = v.uv[0];
         out->uv[1] = v.uv[1];
-        // NOTE: the console's colour constant 0x01164CA0 is assumed white.
+        // The console's colour constant 0x01164CA0 is white.
         out->color[0] = out->color[1] = out->color[2] = out->color[3] = 0xFF;
     }
     list.EndPrimitive();

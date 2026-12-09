@@ -52,6 +52,10 @@ HitVolume::HitVolume(CombatComponent* combatComponent, const CombatAttack::Volum
 {
 }
 
+// @func 0x00761A68 HitVolume::~HitVolume
+// @func 0x00765BEC HitVolume::~HitVolume (deleting)
+HitVolume::~HitVolume() = default;
+
 // @func 0x002D41F0 HitVolumeContacts::AddContact
 void HitVolumeContacts::AddContact(const physics::ShapeCastResult& contact)
 {
@@ -124,10 +128,8 @@ void HitVolumeContacts::AddContact(const physics::ShapeCastResult& contact)
         hit.data.impact.damage = damage.damage;
         hit.data.impact.push = damage.impulse;
         hit.data.impact.flags_48 = (damage.sideA ? 0x80000000u : 0u) | (damage.sideB ? 0x40000000u : 0u);
-        // NOTE: the console links the attack itself (receivers read its
-        // hit direction +0x48 and type +0x44); EntityHitRecord declares the
-        // field as another hit record.
-        hit.data.impact.linked = reinterpret_cast<const entity::EntityHitRecord*>(damage.attack);
+        // Receivers read the attack's hit direction and type.
+        hit.data.impact.linked = damage.attack;
         static_cast<entity::ScriptedEntity*>(target)->OnHitCategory1(hit);
 
         // Each entity is hit once per attack.
@@ -147,8 +149,12 @@ void HitVolumeContacts::AddContact(const physics::ShapeCastResult& contact)
 
     if (!volume->repeatHits)
         volume->touched.push_back(body);
-    ++accepted;
+    hits.push_back(contact);
 }
+
+// @func 0x00760760 HitVolumeContacts::~HitVolumeContacts
+// @func 0x00765CD4 HitVolumeContacts::~HitVolumeContacts (deleting)
+HitVolumeContacts::~HitVolumeContacts() = default;
 
 } // namespace components
 } // namespace sly

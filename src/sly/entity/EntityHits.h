@@ -13,6 +13,7 @@
 #include <cstdint>
 
 namespace sly {
+namespace components { class CombatAttack; }
 namespace entity {
 
 class Entity;
@@ -47,9 +48,9 @@ struct EntityHitRecord {
         float damage;                    // +0x40
         float push;                      // +0x44 push strength
         uint32_t flags_48;               // bits 30/31 only: a side (1 or 2) or 0
-        // +0x4C NOTE: a record whose flags_48 gives the side of the swing
-        // (read as another hit record; the furnace and the AI read it).
-        const EntityHitRecord* linked;
+        // +0x4C the melee attack that hit (its hit direction gives the
+        // side of the swing), or null.
+        const components::CombatAttack* linked;
     };
     struct Collision {                   // category 0
         // +0x20 contact normal, pointing from the receiver's body to the other one.

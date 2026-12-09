@@ -263,7 +263,7 @@ private:
     // Not ported yet (vector code; see the TODOs in the .cpp).
     void UpdateDriving(float dt);               // TODO(0x0024A4D0)
     void UpdateWheels(float dt);                // TODO(0x00249C18)
-    void ProbeAhead(float dt);                  // TODO(0x00248E00)
+    void ProbeAhead(float dt);                  // 0x00248E00
     void IntegrateBody(float dt);               // 0x00248470
     void PlaceWheels();                         // TODO(0x0024C860)
 };
