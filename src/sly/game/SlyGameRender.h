@@ -86,4 +86,11 @@ void DrawHudLayerScene();
 // The binocucom halves and window silhouettes (0x0049B008).
 void DrawGadgetScene();
 
+// Dark screen pass: blends the frame towards black with the eye depth
+// ("Game.DarkScreen.*" distance, ramp, minimum).
+void SetupDarkScreenPass(SlyGame& game);
+// Work after the main view's post-processing: the dark screen (when
+// enabled) and the queued ripple grid draw.
+void DrawPostProcessOverlays();
+
 } // namespace sly

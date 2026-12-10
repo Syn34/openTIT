@@ -630,15 +630,11 @@ void SlyGame::AttachCameraTo(GamePlayer& player)
     entity::Entity* character = player.character;
     if (!character)
         return;
-    // NOTE: the console constructor of the vehicle mode (0x0010DE30) takes
-    // the target; the port's VehicleCameraMode gets it through SetTarget.
     camera::CameraMode* mode = nullptr;
     if (character->HasTypeBit(kType_Vehicle)) {
         switch (VehicleDefCameraKind(character->def)) {
         case 0: {
-            auto* vehicle = new camera::VehicleCameraMode(camera);
-            vehicle->SetTarget(character);
-            mode = vehicle;
+            mode = new camera::VehicleCameraMode(camera, character);
             break;
         }
         case 1: {

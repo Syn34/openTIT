@@ -76,7 +76,10 @@ void CharacterSnapToGround(entity::Entity* character)
 {
     static_cast<entity::Character*>(character)->SettleAfterTeleport();
 }
-void CharacterAttachToWall(entity::Entity*) {}
+void CharacterAttachToWall(entity::Entity* character)
+{
+    static_cast<entity::Character*>(character)->AttachToWall();
+}
 void GameCameraReset() {}
 void GameWorldUseAssociatedPlayer(Goal* goal)
 {

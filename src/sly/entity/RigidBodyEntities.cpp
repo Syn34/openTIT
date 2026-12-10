@@ -4,6 +4,9 @@
 // the console; they differ only in the definition block they read, the
 // state their Release enters and a few details noted per function.
 #include "sly/entity/PropEntities.h"
+#include "sly/objects/ChainTuning.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/GameEvent.h"
 
 #include "ape/container/ApeAVLMulti.h"
 #include "sly/components/ComponentDescs.h"
@@ -1803,6 +1806,49 @@ bool PushBlock::Release(bool kill)
         }
     }
     return ScriptedEntity::Release(kill);
+}
+
+// @func 0x001B76DC PushBlock::Break
+void PushBlock::Break(bool feedback)
+{
+    constexpr int kState_Broken = 4;
+    constexpr uint32_t kAnimState_Break = 0xB2CC0DA9u;
+
+    SetState(0, kState_Broken);
+    if (levels::NavManager* nav = levels::GetNavManager())
+        levels::RemoveNavObstacle(*nav, navObstacle);
+    hasNavObstacle = false;
+
+    if (feedback) {
+        GameEvent event{};
+        InitEvent15(event, reinterpret_cast<WorldObject*>(this), 0, 0, 0);
+        g_game->RecordEvent(0, event);
+
+        game::CameraShake shake;
+        shake.values[0] = 0.0f;
+        shake.values[1] = objects::g_pushBlockCamShakeDuration.Get();
+        shake.values[2] = objects::g_pushBlockCamShakeMagnitude.Get();
+        shake.values[3] = objects::g_pushBlockCamShakeRampUpStartMagnitude.Get();
+        const uint32_t falloff = objects::g_pushBlockCamShakeFOModeHash.Get();
+        std::memcpy(&shake.values[4], &falloff, sizeof(falloff));
+        shake.values[5] = objects::g_pushBlockCamShakeFOStartTime.Get();
+        shake.values[6] = objects::g_pushBlockCamShakePitch.Get();
+        shake.values[7] = objects::g_pushBlockCamShakeYaw.Get();
+        shake.values[8] = objects::g_pushBlockCamShakeRoll.Get();
+        shake.values[9] = objects::g_pushBlockCamShakePitchFrequency.Get();
+        shake.values[10] = objects::g_pushBlockCamShakeYawFrequency.Get();
+        shake.values[11] = objects::g_pushBlockCamShakeRollFrequency.Get();
+        shake.values[12] = 0.0f;
+        shake.position = {0.0f, 0.0f, 0.0f, 0.0f};
+        shake.radius = -1.0f;
+        game::GetFxManager()->AddCameraShake(shake);
+    }
+
+    if (animScript)
+        animScript->SetStateAndUpdate(kAnimState_Break);
+    for (Piece* piece : pieces)
+        if (piece)
+            piece->OnOwnerBroken(0, 1);
 }
 
 // @func 0x001B7974 PushBlock::SetLocked

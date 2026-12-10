@@ -49,6 +49,27 @@ enum class ShapeKind : uint8_t {
     // A static triangle mesh (`mesh`; hkpMoppBvTreeShape over an
     // hkpSimpleMeshShape / hkpStorageExtendedMeshShape on the console).
     Mesh,
+    // `radius` around the y axis between y = -halfExtents.y and +halfExtents.y
+    // (hkpCylinderShape; MakeCylinder places one between any two points).
+    Cylinder,
+    // A convex hull (`hull`; hkpConvexVerticesShape).
+    ConvexHull,
+};
+
+// A convex hull in the shape's local space: its corners, the outward face
+// planes (normal in xyz, w the offset: dot(n, p) + w <= 0 inside) and the
+// faces cut into triangles (index triples, for closest points and the wind).
+struct ConvexHull {
+    std::vector<ape::Vec3> vertices;
+    std::vector<ape::Vec4> planes;
+    std::vector<uint32_t> triangles;
+    ape::Aabb bounds{};
+    float radius = 0.0f;   // largest vertex distance from the origin
+
+    // Fills `triangles` (from `planes`, or from the vertices alone when no
+    // planes are given; then `planes` too), `bounds` and `radius`. False
+    // when the corners do not make a solid hull.
+    bool Finish();
 };
 
 // Triangles of a mesh shape in the shape's local space. Each triangle keeps
@@ -80,6 +101,7 @@ struct Shape {
     ape::Vec3 halfExtents{ 0.0f, 0.0f, 0.0f, 0.0f };
     bool hasOffset = false;
     std::shared_ptr<const TriangleMesh> mesh;   // ShapeKind::Mesh only
+    std::shared_ptr<const ConvexHull> hull;     // ShapeKind::ConvexHull only
     ape::Matrix34 offset{ { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f },
                           { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
 
@@ -89,6 +111,10 @@ struct Shape {
     static Shape MakeCapsule(const ape::Vec3& a, const ape::Vec3& b, float radius);
     // A static mesh shape (none for an empty mesh).
     static Shape MakeMesh(std::shared_ptr<const TriangleMesh> mesh);
+    // A cylinder of `radius` whose axis runs from `a` to `b` (local space).
+    static Shape MakeCylinder(const ape::Vec3& a, const ape::Vec3& b, float radius);
+    // A convex hull shape (none for a hull without triangles).
+    static Shape MakeConvexHull(std::shared_ptr<const ConvexHull> hull);
     // Bounds of the shape placed at `frame` (the owner's world transform).
     ape::Aabb WorldBounds(const ape::Matrix34& frame) const;
     // Bounds in the owner's local space.
@@ -165,6 +191,8 @@ public:
 
     // hkpWorldObject properties: 64-bit values keyed by name hashes.
     bool HasProperty(uint32_t key) const;
+    // The value stored under `key`, null when the object has none.
+    const uint64_t* FindProperty(uint32_t key) const;
     uint64_t GetProperty(uint32_t key, uint64_t fallback = 0) const;
     // Adds or replaces.
     void SetProperty(uint32_t key, uint64_t value);

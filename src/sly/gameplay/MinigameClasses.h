@@ -1016,6 +1016,18 @@ public:
     int32_t highScoreRank = 0;     // +0x68
     char initials[5] = {};         // +0x70 four letters being entered and a NUL
     bool newHighScore = false;     // +0x76
+    // Closes the paused overlay (0x003DEBF8): HUD element 0x2508CAD1 off,
+    // the hidden HUD items back on, blur and desaturation ramp out over the
+    // pause outro time (same as MinigameB20748::CloseOverlay).
+    void CloseOverlay();
+    // Opens the paused overlay (0x003DE790): blur and desaturation ramp in
+    // over the pause outro time, HUD element 0x2508CAD1 comes up and the
+    // visible elements 0xC0E4A7C9, 0xA9A7866C and meter B are hidden (kept
+    // in overlayItems).
+    void OpenOverlay();
+    bool overlayShown = false;     // +0x75
+    ape::ApeTArray<hud::HudObject*> overlayItems;  // +0x78 HUD elements hidden while the overlay is up
+    uint8_t backdropSlot = 0;      // +0xFC desaturation fade of the overlay backdrop
     float rankFieldScale[3] = {};  // +0x100 HUD scale of the new entry's score field
     ape::Vec3 field_110{};         // +0x110 cleared by EnterHighScore
     uint32_t field_6C = 0;   // +0x6C NOTE: initials cursor? cleared with the initials
@@ -1258,6 +1270,12 @@ struct HackShooterWave {
     // purpose is unknown.
     // @func 0x003EFE34 HackShooterWave::Slot2
     virtual void Slot2() {}
+    // Spawner slot 6 (Activate): always succeeds, nothing to start.
+    // @func 0x0077EDCC HackShooterWave::Activate
+    virtual bool Activate() { return true; }
+    // Spawner slot 7 (Deactivate): nothing to stop.
+    // @func 0x0077EDD4 HackShooterWave::Deactivate
+    virtual void Deactivate(bool immediate) { (void)immediate; }
     // Builds the wave from its description (0x003EE968): the spawn
     // schedule (entries kept with their chance, repeats either at fixed
     // times or chained one after another), the groups and the
@@ -1637,8 +1655,11 @@ public:
     void Slot30(bool value) override;
     // 0x003FF82C: game callback running FollowStandIn on the game.
     static void FollowCallback(void* context, entity::Entity* owner);
-    // TODO(0x003FEAB0 PenguinBalanceMinigame::FollowStandIn): places the
-    // prop (+0x128) at a bone of the stand-in (3.4 KB, not ported).
+    // 0x003FEAB0, after every frame: the board object's pivot turns by the
+    // rotation field_F0 (field_160[2]); then either the prop (+0x128) is
+    // put on the stand-in's carry bone and shown with it (field_160[3]), or
+    // the stand-in's two balance bones lean: their y axes turn towards the
+    // camera's up direction rolled by `tilt` (one bone each way).
     void FollowStandIn();
     // 0x003FA970: the game is won. Outside the montage the job's win
     // counter goes up, the result text shows it and (once) the won
@@ -1669,7 +1690,10 @@ public:
     uint32_t field_124 = 0;
     entity::Entity* prop = nullptr;    // +0x128 NOTE: a prop placed on the stand-in (FollowStandIn)
     entity::Entity* standIn = nullptr; // +0x12C the player, or the montage's copy of it
-    uint32_t field_130 = 0;
+    float tilt = 0.0f;                 // +0x130 balance angle (radians) the stand-in leans by
+    // +0x160: [1] the win was recorded, [2] the balance board's pivot
+    // follows field_F0, [3] the prop rides on the stand-in (else the
+    // stand-in's balance bones lean, see FollowStandIn).
     uint8_t field_160[4] = {};
     uint32_t field_164 = 0;
     uint8_t flags[4] = {};             // +0x168

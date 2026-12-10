@@ -86,6 +86,22 @@ const VehicleCameraDesc* VehicleCameraData(entity::Entity* vehicle);
 // it to the game physics world (hkpSphereShape 0x0089FE70, hkpSimpleShapePhantom
 // 0x0092A718, addPhantom 0x00931D10).
 void* CreateSpherePhantom(float radius, uint32_t filterInfo);
+// Camera collision body of the vehicle camera: a dynamic sphere of `radius`
+// (mass 1, almost no friction, no restitution) with the collision filter
+// word, added to the game physics world at rest at `position`. On the
+// console an hkpCharacterRigidBody (0x009D32E0) whose rigid body
+// (0x009D19C8) goes into the world (hkpWorld::addEntity 0x0092F2A8).
+void* CreateCameraCollisionBody(float radius, uint32_t filterInfo, const ape::Vec3& position);
+// Position of a Havok entity (hkpRigidBody::getPosition 0x00748C2C); zero without one.
+ape::Vec3 HavokEntityPosition(void* entity);
+// Moves a Havok entity (hkpRigidBody::setPosition 0x0091E8C8).
+void SetHavokEntityPosition(void* entity, const ape::Vec3& position);
+// Wakes a Havok entity (0x0091A4C8) and gives it a linear velocity (motion slot 17).
+void SetHavokEntityVelocity(void* entity, const ape::Vec3& velocity);
+// Collision group the vehicle camera shares with its vehicle: that of a
+// wheeled vehicle's chassis, a new group for a wheeled vehicle without one,
+// 0 for anything else (hkpGroupFilter::getNewSystemGroup on the console).
+uint32_t VehicleCameraCollisionGroup(entity::Entity* vehicle);
 // Takes a phantom out of its world (0x00931F00) and drops the reference (0x007D4EA8).
 void DestroyPhantom(void* phantom);
 // Removes a Havok entity from its world (0x0092FFC8 via 0x009D19C8) and drops it.

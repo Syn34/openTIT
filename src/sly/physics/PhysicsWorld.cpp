@@ -79,20 +79,24 @@ void WorldObject::RemoveReference()
         delete this;
 }
 
-bool WorldObject::HasProperty(uint32_t key) const
+// @func 0x0074C738 WorldObject::FindProperty
+const uint64_t* WorldObject::FindProperty(uint32_t key) const
 {
     for (const auto& property : m_properties)
         if (property.first == key)
-            return true;
-    return false;
+            return &property.second;
+    return nullptr;
+}
+
+bool WorldObject::HasProperty(uint32_t key) const
+{
+    return FindProperty(key) != nullptr;
 }
 
 uint64_t WorldObject::GetProperty(uint32_t key, uint64_t fallback) const
 {
-    for (const auto& property : m_properties)
-        if (property.first == key)
-            return property.second;
-    return fallback;
+    const uint64_t* value = FindProperty(key);
+    return value ? *value : fallback;
 }
 
 void WorldObject::SetProperty(uint32_t key, uint64_t value)

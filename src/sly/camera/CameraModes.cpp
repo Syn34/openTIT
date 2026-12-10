@@ -34,6 +34,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include "sly/components/PhysicsComponent.h"
 #include "sly/objects/Vehicle.h"
 
@@ -2678,11 +2679,11 @@ void VehicleCameraMode::LoadTargetSettings()
 {
     const VehicleCameraDesc* desc = (target && IsVehicleEntity(target)) ? VehicleCameraData(target) : nullptr;
     if (!desc) {
-        targetSettings.LoadTuningDefaults();
+        settings.LoadTuningDefaults();
         return;
     }
     constexpr float kDegToRad = 0.017453292f;
-    VehicleChaseSettings& t = targetSettings;
+    VehicleChaseSettings& t = settings;
     t.fov = desc->fov;
     t.localLookAtOffset = desc->localLookAtOffset;
     float* const values20[] = { &t.horzInputRotScalar, &t.horzInputRotInterp, &t.lookAtXZInterp,
@@ -2759,6 +2760,424 @@ void VehicleCameraMode::EaseFlagged(float rate, float dt, uint32_t* dirtyBits, u
     } else {
         word &= ~mask;
     }
+}
+
+// @func 0x0010DE30 VehicleCameraMode::VehicleCameraMode
+// Both settings blocks start from the tuning variables (the heading return
+// angles kept as sines); a vehicle target replaces the live ones with its
+// definition's. The collision phantom and body are spheres of colRadius in
+// the vehicle's collision group on layer 16, so the camera never collides
+// with its own vehicle.
+// NOTE: the console builds the body as an hkpCharacterRigidBody (mass 1,
+// friction 1e-5, no speed limit) and then sets the rigid body's +0x90
+// (0x0091D69C) to 0, read here as the restitution.
+VehicleCameraMode::VehicleCameraMode(GameCamera* owner, Entity* vehicle) : CameraMode(owner)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    for (VehicleChaseSettings* block : {&settings, &goalSettings}) {
+        block->LoadTuningDefaults();
+        block->headingReturnMinTimeDefault = g_cameraVehicleHeadingReturnMinTimeDefault;
+        block->headingReturnMinTimeFwd = g_cameraVehicleHeadingReturnMinTimeFwd;
+        block->headingReturnMinTimeReverse = g_cameraVehicleHeadingReturnMinTimeReverse;
+        block->headingReturnLowMaxRotSpeed = g_cameraVehicleHeadingReturnLowMaxRotSpeed;
+        block->headingReturnHighMaxRotSpeed = g_cameraVehicleHeadingReturnHighMaxRotSpeed;
+        block->headingReturnLowSin = ape::FastSin(g_cameraVehicleHeadingReturnLowAngle * kDegToRad);
+        block->headingReturnHighSin = ape::FastSin(g_cameraVehicleHeadingReturnHighAngle * kDegToRad);
+        block->headingReturnFullSpeedElapsedTime = g_cameraVehicleHeadingReturnFullSpeedElapsedTime;
+    }
+    flags1E4 = (flags1E4 | kFlag_Restart) & ~kFlag_Collided;
+
+    if (vehicle && IsVehicleEntity(vehicle)) {
+        easingBits = 0;
+        SetTarget(vehicle);
+    }
+
+    const uint32_t filter = physics::MakeFilterInfo(16, VehicleCameraCollisionGroup(vehicle));
+    phantom = CreateSpherePhantom(settings.colRadius, filter);
+    body = CreateCameraCollisionBody(settings.colRadius, filter, {0.0f, 0.0f, 0.0f, 0.0f});
+}
+
+// @func 0x0010EDD8 VehicleCameraMode::Update
+// First stage: the view starts as the camera body's view (looking from the
+// body at the followed point; kept in bodyView for the last stage), every
+// flagged setting eases toward its goal, and the followed point eases toward
+// the look-at offset placed in the vehicle's heading frame (separate rates
+// across, up and down). After a restart everything snaps: the followed
+// point to its goal, the camera onto the gimbal at rest. Without stick input
+// while going forward the camera keeps looking from where it is now;
+// otherwise from the old direction. A target that is no longer a live
+// vehicle is dropped.
+void VehicleCameraMode::Update(float dt, CameraViewState& view)
+{
+    view.fov = 50.0f;
+    view.transform = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 0}};
+    if (!target)
+        return;
+    if (!IsVehicleEntity(target) || !target->IsAlive()) {
+        AssignEntity(target, nullptr);
+        return;
+    }
+
+    if (!(flags1E4 & kFlag_Restart)) {
+        const ape::Vec3 position = HavokEntityPosition(body);
+        const ape::Vec3 toFocus = Normalized(
+            {position.x - lookAt.x, position.y - lookAt.y, position.z - lookAt.z, 0.0f});
+        LookAlong({-toFocus.x, -toFocus.y, -toFocus.z, 0.0f}, view.transform);
+        SetXYZ(view.transform.translation, position);
+    }
+    bodyView = view.transform;
+
+    // Live settings toward their goals (bit i for the i-th value).
+    const float rate = g_cameraVehicleInterp;
+    VehicleChaseSettings& s = settings;
+    const VehicleChaseSettings& g = goalSettings;
+    EaseFlagged(g.fov, rate, dt, &easingBits, 0, s.fov);
+    EaseFlagged(rate, dt, &easingBits, 1, s.localLookAtOffset, g.localLookAtOffset);
+    float* const live1[] = {&s.horzInputRotScalar, &s.horzInputRotInterp, &s.lookAtXZInterp, &s.lookAtYUpInterp,
+                            &s.lookAtYDownInterp, &s.gimbalRadius, &s.vertGimbalMin, &s.vertGimbalMax,
+                            &s.vertGimbalRestShift};
+    const float goal1[] = {g.horzInputRotScalar, g.horzInputRotInterp, g.lookAtXZInterp, g.lookAtYUpInterp,
+                           g.lookAtYDownInterp, g.gimbalRadius, g.vertGimbalMin, g.vertGimbalMax,
+                           g.vertGimbalRestShift};
+    for (uint32_t i = 0; i < 9; ++i)
+        EaseFlagged(goal1[i], rate, dt, &easingBits, 2 + i, *live1[i]);
+    EaseFlagged(rate, dt, &easingBits, 11, s.gimbalOffset, g.gimbalOffset);
+    float* const live2[] = {&s.vertInputRotScalar, &s.vertInputRotAccelInterp, &s.vertInputRotVelInterp,
+                            &s.gimbalReturnInterp, &s.colRadius, &s.colFractHS, &s.colInterp, &s.colConeMin,
+                            &s.colMomentMax, &s.colRetract, &s.headingReturnMinTimeDefault,
+                            &s.headingReturnMinTimeFwd, &s.headingReturnMinTimeReverse,
+                            &s.headingReturnLowMaxRotSpeed, &s.headingReturnHighMaxRotSpeed, &s.headingReturnLowSin,
+                            &s.headingReturnHighSin, &s.headingReturnFullSpeedElapsedTime};
+    const float goal2[] = {g.vertInputRotScalar, g.vertInputRotAccelInterp, g.vertInputRotVelInterp,
+                           g.gimbalReturnInterp, g.colRadius, g.colFractHS, g.colInterp, g.colConeMin,
+                           g.colMomentMax, g.colRetract, g.headingReturnMinTimeDefault, g.headingReturnMinTimeFwd,
+                           g.headingReturnMinTimeReverse, g.headingReturnLowMaxRotSpeed,
+                           g.headingReturnHighMaxRotSpeed, g.headingReturnLowSin, g.headingReturnHighSin,
+                           g.headingReturnFullSpeedElapsedTime};
+    for (uint32_t i = 0; i < 18; ++i)
+        EaseFlagged(goal2[i], rate, dt, &easingBits, 12 + i, *live2[i]);
+    view.fov = s.fov;
+
+    // The vehicle's heading frame (its forward flattened), at its centre of
+    // mass, carries the look-at offset.
+    const ape::Matrix34 vehicleFrame = target->transform;
+    const ape::Vec3 velocity = target->GetVelocity();
+    const ape::Vec3& forward = vehicleFrame.zAxis;
+    const bool notForward = velocity.x * forward.x + velocity.y * forward.y + velocity.z * forward.z <= 0.0f;
+    ape::Matrix34 heading = vehicleFrame;
+    heading.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    heading.zAxis.y = 0.0f;
+    LookAlong(heading.zAxis, heading);
+    const ape::Vec3 center = static_cast<objects::VehicleEntity*>(target)->GetCenterOfMass();
+    SetXYZ(heading.translation, center);
+    SetXYZ(lookAtGoal, s.localLookAtOffset);
+    Matrix34TransformPointInPlace(lookAtGoal, heading);
+
+    if (flags1E4 & kFlag_Restart) {
+        SetXYZ(lookAt, lookAtGoal);
+        headingSpeed = 0.0f;
+        pitchSpeed = 0.0f;
+        pitchSmoothed = 0.0f;
+        pitch = 0.0f;
+        const float angle = (s.vertGimbalRestShift - 1.0f) * 1.5707964f;
+        const float up = s.gimbalRadius * ape::FastSin(angle);
+        const float behind = -(s.gimbalRadius * ape::FastCos(angle));
+        gimbalLocal = {0.0f, up, behind, gimbalLocal.pad};
+        ape::Vec3 eye = {0.0f, up, behind, 0.0f};
+        Matrix34TransformPointInPlace(eye, heading);
+        SetXYZ(cameraPosition, eye);
+        LookAlong({lookAt.x - eye.x, lookAt.y - eye.y, lookAt.z - eye.z, 0.0f}, view.transform);
+        SetXYZ(back, ScaledVec(view.transform.zAxis, -1.0f));
+    } else {
+        const ape::Vec3 followed = lookAt;
+        ape::Vec3 eased;
+        ApproachExp3(eased, s.lookAtXZInterp, dt, followed, lookAtGoal);
+        SetXYZ(lookAt, eased);
+        const float yRate = lookAtGoal.y >= followed.y ? s.lookAtYUpInterp : s.lookAtYDownInterp;
+        lookAt.y = ApproachExp(followed.y, lookAtGoal.y, yRate, dt);
+    }
+
+    bool freeLook = true;
+    if (target->classBits & 1u) {
+        // NOTE: the console subtracts analog 24 from each stick axis, past
+        // the pad's analog count (always 0 here).
+        void* pad = PlayerPad(target);
+        const float turn = PadAxis(pad, 2) - PadAxis(pad, 24);
+        const float tilt = PadAxis(pad, 3) - PadAxis(pad, 24);
+        freeLook = !notForward && turn == 0.0f && tilt == 0.0f;
+    }
+    if (freeLook) {
+        LookAlong({lookAt.x - cameraPosition.x, lookAt.y - cameraPosition.y, lookAt.z - cameraPosition.z, 0.0f},
+                  view.transform);
+        SetXYZ(back, ScaledVec(view.transform.zAxis, -1.0f));
+    } else {
+        LookAlong(ScaledVec(back, -1.0f), view.transform);
+    }
+    SetXYZ(view.transform.translation,
+           {lookAt.x + back.x * s.gimbalRadius, lookAt.y + back.y * s.gimbalRadius,
+            lookAt.z + back.z * s.gimbalRadius, 0.0f});
+
+    if (flags1E4 & kFlag_Restart) {
+        flags1E4 &= ~kFlag_Restart;
+        SetHavokEntityPosition(body, view.transform.translation);
+        bodyView = view.transform;
+    }
+}
+
+// @func 0x0010F990 VehicleCameraMode::UpdateStage2
+// Turns the gimbal. Horizontally the right stick drives headingSpeed (an
+// eased, squared response); once the stick has been left alone longer than
+// the heading return time for the way the vehicle moves (standing, forward,
+// reversing; negative never returns) the camera instead swings back behind
+// the vehicle, no faster than a speed that grows with the vehicle's pitch
+// and over headingReturnFullSpeedElapsedTime. While the phantom cast is
+// hitting something, turning further into the hit stops. Vertically the
+// stick drives the pitch within the gimbal limits, and the pitch eases back
+// to rest while driving forward untouched. The camera ends up gimbalRadius
+// from the followed point, facing it.
+void VehicleCameraMode::UpdateStage2(float dt, CameraViewState& view)
+{
+    if (!target)
+        return;
+    constexpr float kDegToRad = 0.017453292f;
+    const VehicleChaseSettings& s = settings;
+
+    float turn = 0.0f;
+    float tilt = 0.0f;
+    if (target->classBits & 1u) {
+        void* pad = PlayerPad(target);
+        const uint32_t options = g_game ? g_game->settings.flags : 0;
+        turn = PadAxis(pad, 2) - PadAxis(pad, 24);
+        if (options & GameSettings::kFlag_InvertCameraX)
+            turn = -turn;
+        tilt = PadAxis(pad, 3) - PadAxis(pad, 24);
+        if (options & GameSettings::kFlag_InvertCameraY)
+            tilt = -tilt;
+    }
+
+    // The camera's heading frame: right, world up, flattened forward.
+    const ape::Vec3 worldUp = {0.0f, 1.0f, 0.0f, 0.0f};
+    const ape::Vec3 right = Normalized(Cross(worldUp, ScaledVec(back, -1.0f)));
+    const ape::Vec3 flatForward = Cross(right, worldUp);
+
+    const ape::Vec3 velocity = target->GetVelocity();
+    const ape::Vec3& vehicleForward = target->transform.zAxis;
+    const bool notForward = velocity.x * vehicleForward.x + velocity.y * vehicleForward.y +
+                                velocity.z * vehicleForward.z <= 0.0f;
+    const float speedSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+    const float returnAfter = speedSq > 1.0f
+                                  ? (notForward ? s.headingReturnMinTimeReverse : s.headingReturnMinTimeFwd)
+                                  : s.headingReturnMinTimeDefault;
+
+    if (!(flags1E4 & kFlag_Collided) && std::fabs(turn) < 0.1f && std::fabs(tilt) < 0.1f)
+        idleTime += dt;
+    else
+        idleTime = 0.0f;
+
+    float turnRadians;
+    if (returnAfter >= 0.0f && returnAfter < idleTime) {
+        // Swing back behind the vehicle.
+        returnTime += dt;
+        const ape::Vec3 side = Normalized(Cross(worldUp, vehicleForward));
+        const ape::Vec3 behindAxis = Cross(side, worldUp);
+        const float cosine = std::clamp(flatForward.x * behindAxis.x + flatForward.y * behindAxis.y +
+                                            flatForward.z * behindAxis.z, -1.0f, 1.0f);
+        const float angle = crt::ACosF(cosine);
+        const float pitchBlend = std::clamp((std::fabs(vehicleForward.y) - s.headingReturnLowSin) /
+                                                (s.headingReturnHighSin - s.headingReturnLowSin), 0.0f, 1.0f);
+        const float ramp = std::clamp(returnTime / s.headingReturnFullSpeedElapsedTime, 0.0f, 1.0f);
+        const float maxSpeed = s.headingReturnLowMaxRotSpeed * (1.0f - pitchBlend) +
+                               s.headingReturnHighMaxRotSpeed * pitchBlend;
+        const float step = std::min(ramp * maxSpeed * dt, angle);
+        const float sideOf = flatForward.z * behindAxis.x - flatForward.x * behindAxis.z;
+        const float sign = float((sideOf > 1e-05f) - (sideOf < -1e-05f));
+        turnRadians = step * sign;
+    } else {
+        returnTime = 0.0f;
+        headingSpeed = ApproachExp(headingSpeed, -(turn * std::fabs(turn)) * s.horzInputRotScalar * dt,
+                                   s.horzInputRotInterp, dt);
+        if (flags1E4 & kFlag_Collided) {
+            // Stop turning toward the side the hits came from.
+            const ape::Vec3 flatNormal = Cross(Cross(worldUp, hitNormal), worldUp);
+            const float flatSq = flatNormal.x * flatNormal.x + flatNormal.y * flatNormal.y +
+                                 flatNormal.z * flatNormal.z;
+            if (flatSq > 0.0001f) {
+                const ape::Vec3 n = ScaledVec(flatNormal, 1.0f / std::sqrt(flatSq));
+                const ape::Vec3 lateral = Normalized(Cross(worldUp, back));
+                const float sign = float((turn * std::fabs(turn) > 1e-05f) - (turn * std::fabs(turn) < -1e-05f));
+                if (sign * (lateral.x * n.x + lateral.y * n.y + lateral.z * n.z) > 0.01f)
+                    headingSpeed = 0.0f;
+            }
+        }
+        turnRadians = headingSpeed * kDegToRad;
+    }
+
+    ape::Matrix34 rotation;
+    ape::MatrixAxisAngle(turnRadians, rotation, worldUp);
+    const ape::Vec3 turned = {rotation.xAxis.x * back.x + rotation.yAxis.x * back.y + rotation.zAxis.x * back.z,
+                              rotation.xAxis.y * back.x + rotation.yAxis.y * back.y + rotation.zAxis.y * back.z,
+                              rotation.xAxis.z * back.x + rotation.yAxis.z * back.y + rotation.zAxis.z * back.z,
+                              0.0f};
+    const ape::Vec3 horizontalEye = {lookAt.x + turned.x * s.gimbalRadius, lookAt.y + turned.y * s.gimbalRadius,
+                                     lookAt.z + turned.z * s.gimbalRadius, 0.0f};
+
+    // Pitch: stick driven, or back to rest while driving forward untouched.
+    const float tiltInput = tilt * std::fabs(tilt);
+    float wanted;
+    if (speedSq > 0.1f && !notForward && turn == 0.0f && tilt == 0.0f) {
+        pitchSpeed = 0.0f;
+        wanted = ApproachExp(pitch, tiltInput, s.gimbalReturnInterp, dt);
+    } else {
+        pitchSpeed = ApproachExp(pitchSpeed, tiltInput * s.vertInputRotScalar, s.vertInputRotAccelInterp, dt);
+        wanted = pitch + pitchSpeed * dt;
+    }
+    pitch = std::max(s.vertGimbalMin, std::min(wanted, s.vertGimbalMax));
+    pitchSmoothed = ApproachExp(pitchSmoothed, pitch, s.vertInputRotVelInterp, dt);
+
+    const float angle = (pitchSmoothed - 1.0f + s.vertGimbalRestShift) * 1.5707964f;
+    const float up = s.gimbalRadius * ape::FastSin(angle);
+    const float behind = -(s.gimbalRadius * ape::FastCos(angle));
+    gimbalLocal = {0.0f, up, behind, gimbalLocal.pad};
+    // NOTE: the gimbal offset is placed in the heading frame from before
+    // this frame's turn, as on the console.
+    const ape::Vec3 gimbal = {worldUp.x * up + flatForward.x * behind, worldUp.y * up + flatForward.y * behind,
+                              worldUp.z * up + flatForward.z * behind, 0.0f};
+    const ape::Vec3 eye = {horizontalEye.x + gimbal.x, horizontalEye.y + gimbal.y, horizontalEye.z + gimbal.z, 0.0f};
+    LookAlong({lookAt.x - eye.x, lookAt.y - eye.y, lookAt.z - eye.z, 0.0f}, view.transform);
+
+    SetXYZ(back, ScaledVec(view.transform.zAxis, -1.0f));
+    const ape::Vec3 position = {lookAt.x + back.x * s.gimbalRadius, lookAt.y + back.y * s.gimbalRadius,
+                                lookAt.z + back.z * s.gimbalRadius, 0.0f};
+    SetXYZ(view.transform.translation, position);
+    SetXYZ(cameraPosition, position);
+}
+
+// @func 0x001104B8 VehicleCameraMode::Collide
+// Sweeps the phantom (radius colRadius) from the look-at goal to the view
+// position and works through the hits, nearest first. For each hit point
+// the closest point of the sweep segment is found; when the hit is closer
+// to the segment than colRadius:
+//   * beyond colFractHS along the segment, the camera is pushed straight
+//     off the hit (these pushes are averaged and eased in at colInterp);
+//   * nearer the start, the segment is bent away from the hit, harder near
+//     the start (colConeMin at the start, the lever capped at colMomentMax)
+//     and pulled in by colRetract; these bends are averaged and never point
+//     back toward the look-at point.
+// A bend with a sideways part stops the stick turn. hitNormal receives the
+// mean hit normal. Without hits nothing moves and false is returned.
+bool VehicleCameraMode::Collide(float dt, CameraViewState& view)
+{
+    const VehicleChaseSettings& s = settings;
+    if (s.colRadius == 0.0f || !target)
+        return false;
+
+    ape::Vec3& eye = view.transform.translation;
+    const ape::Vec3 from = lookAtGoal;
+    std::vector<physics::ShapeCastResult> hits;
+    auto* sweep = static_cast<physics::Phantom*>(static_cast<physics::WorldObject*>(phantom));
+    if (sweep)
+        sweep->LinearCastAll(from, eye, hits);
+    hitNormal = {0.0f, 0.0f, 0.0f, hitNormal.pad};
+    if (hits.empty())
+        return false;
+
+    ape::Vec3 push = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec3 bend = {0.0f, 0.0f, 0.0f, 0.0f};
+    int pushes = 0;
+    int bends = 0;
+    for (const physics::ShapeCastResult& hit : hits) {
+        hitNormal = {hitNormal.x + hit.normal.x, hitNormal.y + hit.normal.y, hitNormal.z + hit.normal.z,
+                     hitNormal.pad};
+        const ape::Vec3 segment = {eye.x - from.x, eye.y - from.y, eye.z - from.z, 0.0f};
+        const float length = ape::Vec3Length(segment);
+        const ape::Vec3 dir = length > 0.0f ? ScaledVec(segment, 1.0f / length) : ape::Vec3{back.x, back.y, back.z, 0.0f};
+        const ape::Vec3 closest = ClosestPointOnSegment(from, eye, hit.position);
+        const float along = dir.x * (closest.x - from.x) + dir.y * (closest.y - from.y) + dir.z * (closest.z - from.z);
+        const float fraction = length > 0.0f ? along / length : 0.0f;
+        const ape::Vec3 away = {closest.x - hit.position.x, closest.y - hit.position.y, closest.z - hit.position.z,
+                                0.0f};
+        const float distance = ape::Vec3Length(away);
+        if (distance >= s.colRadius)
+            continue;
+        if (fraction >= s.colFractHS) {
+            const float depth = s.colRadius - distance;
+            const ape::Vec3 n = ScaledVec(away, 1.0f / distance);
+            push = {push.x + closest.x + n.x * depth - eye.x, push.y + closest.y + n.y * depth - eye.y,
+                    push.z + closest.z + n.z * depth - eye.z, 0.0f};
+            ++pushes;
+            continue;
+        }
+        const ape::Vec3 n = distance > 0.0f ? ScaledVec(away, 1.0f / distance) : dir;
+        const float cone = fraction * (1.0f - s.colConeMin) + s.colConeMin;
+        const float lever = std::min(fraction > 0.0f ? 1.0f / fraction : 1e8f, s.colMomentMax);
+        const float amount = (s.colRadius - distance) * cone * lever;
+        bend = {bend.x + amount * (n.x + s.colRetract * dir.x), bend.y + amount * (n.y + s.colRetract * dir.y),
+                bend.z + amount * (n.z + s.colRetract * dir.z), 0.0f};
+        const float backward = dir.x * bend.x + dir.y * bend.y + dir.z * bend.z;
+        if (backward < 0.0f)
+            bend = {bend.x - dir.x * backward, bend.y - dir.y * backward, bend.z - dir.z * backward, 0.0f};
+        ++bends;
+    }
+    const ape::Vec3 meanNormal = Normalized(hitNormal);
+    SetXYZ(hitNormal, meanNormal);
+    if (pushes)
+        push = ScaledVec(push, 1.0f / float(pushes));
+    if (bends)
+        bend = ScaledVec(bend, 1.0f / float(bends));
+
+    // Sideways part of the bend, seen from the followed point.
+    const float dx = eye.x - lookAt.x;
+    const float dz = eye.z - lookAt.z;
+    const float horizontal = std::sqrt(dx * dx + dz * dz);
+    if (horizontal > 0.0f) {
+        ape::Matrix34 toLocal;
+        ape::MatrixAxisAngle(-crt::ATan2F(dz, dx), toLocal, {0.0f, 1.0f, 0.0f, 0.0f});
+        const float sideways = toLocal.xAxis.z * bend.x + toLocal.zAxis.z * bend.z;
+        if (crt::ATan2F(sideways, horizontal) != 0.0f)
+            headingSpeed = 0.0f;
+    }
+
+    ape::Vec3 eased;
+    ApproachExp3(eased, s.colInterp, dt, pushOffset, push);
+    SetXYZ(pushOffset, eased);
+    eye.x += pushOffset.x + bend.x;
+    eye.y += pushOffset.y + bend.y;
+    eye.z += pushOffset.z + bend.z;
+    return true;
+}
+
+// @func 0x00110E08 VehicleCameraMode::UpdateStage3
+// Keeps the wanted view out of the level, then gives the camera body the
+// velocity that carries it from its view to the wanted position within this
+// frame (none for tiny steps or frames). The player sees the body's view.
+// NOTE: for a player's vehicle the console eases the stored velocity toward
+// the new one while the sticks rest and nothing was hit, but the new value
+// is already stored at that point, so the easing changes nothing; it is
+// left out.
+void VehicleCameraMode::UpdateStage3(float dt, CameraViewState& view)
+{
+    if (!target)
+        return;
+    if (Collide(dt, view))
+        flags1E4 |= kFlag_Collided;
+    else
+        flags1E4 &= ~kFlag_Collided;
+    const ape::Vec3& wanted = view.transform.translation;
+    SetXYZ(cameraPosition, wanted);
+
+    const ape::Vec3 step = {wanted.x - bodyView.translation.x, wanted.y - bodyView.translation.y,
+                            wanted.z - bodyView.translation.z, 0.0f};
+    const bool moves = std::fabs(step.x) >= 0.01f || std::fabs(step.y) >= 0.01f || std::fabs(step.z) >= 0.01f;
+    if (dt >= 0.001f && moves)
+        bodyVelocity = {step.x / dt, step.y / dt, step.z / dt, bodyVelocity.pad};
+    else
+        bodyVelocity = {0.0f, 0.0f, 0.0f, bodyVelocity.pad};
+    SetHavokEntityVelocity(body, {bodyVelocity.x, bodyVelocity.y, bodyVelocity.z, 0.0f});
+
+    SetXYZ(view.transform.xAxis, bodyView.xAxis);
+    SetXYZ(view.transform.yAxis, bodyView.yAxis);
+    SetXYZ(view.transform.zAxis, bodyView.zAxis);
+    SetXYZ(view.transform.translation, bodyView.translation);
 }
 
 // ===========================================================================
@@ -3024,8 +3443,285 @@ void OrbitCameraMode::SetTarget(Entity* entity)
     AssignEntity(target, entity);
 }
 
-// TODO(0x00114650 OrbitCameraMode::Update)
-void OrbitCameraMode::Update(float /*dt*/, CameraViewState& /*view*/) {}
+namespace {
+
+// @func 0x00748C50 OrbitFloor
+// Rounds toward minus infinity (floats past 2^23 are already whole).
+float OrbitFloor(float value)
+{
+    return std::floor(value);
+}
+
+// @func 0x00748CD0 OrbitTuningComponent
+// Component `index` of a three-component tuning value.
+float OrbitTuningComponent(const ape::TuningVec3& tuning, int index)
+{
+    return tuning.Get()[index];
+}
+
+// Wraps an angle into [0, 2pi).
+float OrbitWrapTwoPi(float angle)
+{
+    constexpr float kTwoPi = 6.2831855f;
+    return angle - OrbitFloor(angle / kTwoPi) * kTwoPi;
+}
+
+// Coefficients of a damped spring pulling toward zero: a = -k x - d v.
+struct OrbitSpring {
+    float stiffness;
+    float damping;
+    float Accel(float x, float v) const { return -stiffness * x - damping * v; }
+};
+
+// One fourth-order Runge-Kutta step of a damped spring that pulls the
+// displacement `x` (velocity `v`) toward zero. Returns the new displacement
+// and updates v.
+float OrbitStepSpringAxis(float x, float& v, float dt, const OrbitSpring& spring)
+{
+    const float h = dt * 0.5f;
+    const float x1 = x, v1 = v, a1 = spring.Accel(x1, v1);
+    const float x2 = x + v1 * h, v2 = v + a1 * h, a2 = spring.Accel(x2, v2);
+    const float x3 = x + v2 * h, v3 = v + a2 * h, a3 = spring.Accel(x3, v3);
+    const float x4 = x + v3 * dt, v4 = v + a3 * dt, a4 = spring.Accel(x4, v4);
+    v = v + dt * ((a1 + 2.0f * (a2 + a3) + a4) / 6.0f);
+    return x + dt * ((v1 + 2.0f * (v2 + v3) + v4) / 6.0f);
+}
+
+// @func 0x00748D88 OrbitStepSpring2
+// The spring step for a 2D displacement (both axes share the coefficients).
+void OrbitStepSpring2(float outPos[2], float velocity[2], const float pos[2], float dt, const OrbitSpring& spring)
+{
+    for (int i = 0; i < 2; ++i)
+        outPos[i] = OrbitStepSpringAxis(pos[i], velocity[i], dt, spring);
+}
+
+// @func 0x00748F18 OrbitStepSpring1
+// The spring step for a scalar displacement.
+void OrbitStepSpring1(float& outPos, float& velocity, float pos, float dt, const OrbitSpring& spring)
+{
+    outPos = OrbitStepSpringAxis(pos, velocity, dt, spring);
+}
+
+} // namespace
+
+// @func 0x00114650 OrbitCameraMode::Update
+void OrbitCameraMode::Update(float dt, CameraViewState& view)
+{
+    if (!target || !target->IsAlive()) {
+        SetTarget(nullptr);
+        return;
+    }
+    constexpr float kPi = 3.1415927f;
+    constexpr float kTwoPi = 6.2831855f;
+    constexpr float kDegToRad = 0.017453292f;
+
+    // Right stick of the player who controls the target; the buttons toggle
+    // bit 26 (0x2000) and cycle the style (0x800).
+    float input[2] = {0.0f, 0.0f};   // yaw, pitch
+    if (target->classBits & 1u) {
+        void* pad = PlayerPad(target);
+        // NOTE: the console subtracts analog 24 from both axes; that index is
+        // past the last analog and always reads 0.
+        input[0] = PadAxis(pad, 2);
+        input[1] = PadAxis(pad, 3);
+        const uint32_t options = g_game ? g_game->settings.flags : 0;
+        if (options & GameSettings::kFlag_InvertCameraX)
+            input[0] = -input[0];
+        if (options & GameSettings::kFlag_InvertCameraY)
+            input[1] = -input[1];
+        if (PadButtonPressed(pad, 0x2000u))
+            toggle26 = !toggle26;
+        if (PadButtonPressed(pad, 0x800u))
+            style = OrbitStyle((style + 1) % 2);
+    }
+
+    // With the stick at rest a moving target swings the camera back behind
+    // it (yaw only while it moves fast enough; pitch to the style's default).
+    const float joyMin = g_cameraOrbitRotJoyMin;
+    if (std::fabs(input[0]) >= joyMin || std::fabs(input[1]) >= joyMin) {
+        returning[0] = returning[1] = false;
+    } else {
+        const ape::Vec3 velocity = target->GetVelocity();
+        if (std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z) >= g_cameraOrbitRotVelMin) {
+            restAngle[0] = OrbitWrapTwoPi(crt::ATan2F(velocity.x, velocity.z));
+            const ape::TuningVec3& restLimit = style == kOrbit_Sprint ? g_cameraOrbitModeSprintGimbalLimit
+                                                                      : g_cameraOrbitModeStandardGimbalLimit;
+            restAngle[1] = OrbitTuningComponent(restLimit, 2) * kDegToRad;
+            returning[0] = returning[1] = true;
+        } else {
+            returning[0] = false;
+        }
+    }
+
+    const ape::Vec3 position = target->GetLocatorPosition(nullptr);
+
+    // Look-ahead point in the character's heading frame (world up, facing
+    // flattened onto the ground). The held height follows the character
+    // unless it is in the air.
+    const float* styleLookAhead = (style == kOrbit_Sprint ? g_cameraOrbitModeSprintLookAhead
+                                                          : g_cameraOrbitModeStandardLookAhead).Get();
+    ape::Vec3 lookAheadTarget = {0.0f, styleLookAhead[1], 0.0f, 0.0f};
+    if (target->HasTypeBit(3)) {
+        bool airborne = false;
+        if (target->GetState(0) == 1) {
+            uint32_t stateFlags = 0;
+            if (const uint8_t* data = target->StateData(0))
+                std::memcpy(&stateFlags, data + 0x30, sizeof(stateFlags));
+            // NOTE: state data flag and class bits 0x100000/0x200000 as in the
+            // follow camera; their meaning is unknown.
+            airborne = (stateFlags & 0x80000000u) && target->GetState(1) != 2 &&
+                       !(target->classBits & 0x100000u) && !(target->classBits & 0x200000u);
+        }
+        if (!airborne)
+            referenceY = position.y;
+
+        const ape::Vec3 worldUp = {0.0f, 1.0f, 0.0f, 0.0f};
+        const ape::Matrix34& frame = target->transform;
+        ape::Vec3 side;
+        // Upright enough: flatten the facing; tipped over (wall, ceiling):
+        // the body's up axis gives the heading instead.
+        if (ape::AngleFromCosine(std::fabs(frame.yAxis.y)) < 0.7853982f)
+            ape::Vec3Cross(side, worldUp, frame.zAxis);
+        else
+            ape::Vec3Cross(side, worldUp, frame.yAxis);
+        ape::Vec3Normalize(side);
+        ape::Vec3 forward;
+        ape::Vec3Cross(forward, side, worldUp);
+        lookAheadTarget = {side.x * styleLookAhead[0] + styleLookAhead[1] * worldUp.x + forward.x * styleLookAhead[2],
+                           side.y * styleLookAhead[0] + styleLookAhead[1] * worldUp.y + forward.y * styleLookAhead[2],
+                           side.z * styleLookAhead[0] + styleLookAhead[1] * worldUp.z + forward.z * styleLookAhead[2],
+                           0.0f};
+    }
+
+    const float* soft = (style == kOrbit_Sprint ? g_cameraOrbitModeSprintYLimitSoft
+                                                : g_cameraOrbitModeStandardYLimitSoft).Get();
+    const float focusY = position.y + std::clamp(referenceY - position.y, soft[0], soft[1]);
+
+    if (snap) {
+        focus = {position.x, focusY, position.z, focus.pad};
+        xzOffset[0] = xzOffset[1] = 0.0f;
+        xzVelocity[0] = xzVelocity[1] = 0.0f;
+        yOffset = yVelocity = 0.0f;
+        lookAhead = lookAheadTarget;
+        const float* limit = (style == kOrbit_Sprint ? g_cameraOrbitModeSprintGimbalLimit
+                                                     : g_cameraOrbitModeStandardGimbalLimit).Get();
+        gimbalLimit = {limit[0] * kDegToRad, limit[1] * kDegToRad, limit[2] * kDegToRad, 0.0f};
+        pitch = std::clamp(pitch, gimbalLimit.x, gimbalLimit.y);
+        angularVelocity[0] = angularVelocity[1] = 0.0f;
+        restAngle[0] = restAngle[1] = 0.0f;
+        const float* offset = (style == kOrbit_Sprint ? g_cameraOrbitModeSprintGimbalOffset
+                                                      : g_cameraOrbitModeStandardGimbalOffset).Get();
+        gimbalOffset = {offset[0], offset[1], offset[2], 0.0f};
+        radius = style == kOrbit_Sprint ? g_cameraOrbitModeSprintRadius : g_cameraOrbitModeStandardRadius;
+        fov = style == kOrbit_Sprint ? g_cameraOrbitModeSprintFOV : g_cameraOrbitModeStandardFOV;
+        snap = false;
+        returning[0] = returning[1] = false;
+    } else {
+        // Focus trails the target on springs: x/z around the target, y
+        // around the held height, then kept inside the hard height band.
+        const bool sprintNow = style == kOrbit_Sprint;
+        const OrbitSpring xzSpring = {sprintNow ? float(g_cameraOrbitModeSprintXZSpring) : float(g_cameraOrbitModeStandardXZSpring),
+                                      sprintNow ? float(g_cameraOrbitModeSprintXZDamping) : float(g_cameraOrbitModeStandardXZDamping)};
+        const float xzStart[2] = {focus.x - position.x, focus.z - position.z};
+        OrbitStepSpring2(xzOffset, xzVelocity, xzStart, dt, xzSpring);
+        const OrbitSpring ySpring = {g_cameraOrbitYSpring, g_cameraOrbitYDamping};
+        OrbitStepSpring1(yOffset, yVelocity, focus.y - focusY, dt, ySpring);
+        focus.x = position.x + xzOffset[0];
+        focus.y = focusY + yOffset;
+        focus.z = position.z + xzOffset[1];
+        const float* hardNow = (sprintNow ? g_cameraOrbitModeSprintYLimitHard : g_cameraOrbitModeStandardYLimitHard).Get();
+        focus.y = position.y + std::clamp(focus.y - position.y, hardNow[0], hardNow[1]);
+
+        const float* limit = (sprintNow ? g_cameraOrbitModeSprintGimbalLimit : g_cameraOrbitModeStandardGimbalLimit).Get();
+        const ape::Vec3 limitTarget = {limit[0] * kDegToRad, limit[1] * kDegToRad, limit[2] * kDegToRad, 0.0f};
+        const float* interpLimit = g_cameraOrbitInterpLimit.Get();
+        ape::Vec3 eased;
+        ApproachWithProfile3(dt, eased, gimbalLimit, limitTarget, {interpLimit[0], interpLimit[1], interpLimit[2]}, nullptr);
+        gimbalLimit = {eased.x, eased.y, eased.z, gimbalLimit.pad};
+
+        // Yaw and pitch: stick acceleration, or a spring back to the rest
+        // angle, with damping and a top speed.
+        float* angles[2] = {&yaw, &pitch};
+        const float* retSpring = g_cameraOrbitRotRetSpring.Get();
+        const float* rotDamping = g_cameraOrbitRotDamping.Get();
+        const float* rotAccel = g_cameraOrbitRotAccel.Get();
+        const float* rotVelMax = g_cameraOrbitRotVelMax.Get();
+        for (int axis = 0; axis < 2; ++axis) {
+            float& angle = *angles[axis];
+            float& velocity = angularVelocity[axis];
+            // NOTE: the console passes dt as the rate and the damping as the
+            // time to ApproachExp (swapped arguments); kept as is.
+            if (returning[axis]) {
+                float diff = restAngle[axis] - angle;
+                if (diff > kPi)
+                    diff -= kTwoPi;
+                else if (diff < -kPi)
+                    diff += kTwoPi;
+                velocity += diff * retSpring[axis] * dt;
+                velocity = ApproachExp(velocity, 0.0f, dt, rotDamping[axis]);
+            } else if (std::fabs(input[axis]) >= joyMin) {
+                velocity += input[axis] * (rotAccel[axis] * kDegToRad) * dt;
+            } else {
+                velocity = ApproachExp(velocity, 0.0f, dt, rotDamping[axis]);
+            }
+            const float maxSpeed = rotVelMax[axis] * kDegToRad;
+            velocity = std::clamp(velocity, -maxSpeed, maxSpeed);
+            angle = OrbitWrapTwoPi(angle + velocity * dt);
+            if (axis == 1) {
+                if (angle > kPi)
+                    angle -= kTwoPi;
+                const float limited = std::clamp(angle, gimbalLimit.x, gimbalLimit.y);
+                if (limited != angle) {
+                    velocity = 0.0f;
+                    angle = limited;
+                }
+            }
+        }
+
+        // Offset, radius, field of view and look-ahead ease to the style's.
+        const float* offset = (sprintNow ? g_cameraOrbitModeSprintGimbalOffset : g_cameraOrbitModeStandardGimbalOffset).Get();
+        const ape::Vec3 offsetTarget = {offset[0], offset[1], offset[2], 0.0f};
+        const float* interpOffset = g_cameraOrbitInterpOffset.Get();
+        ApproachWithProfile3(dt, eased, gimbalOffset, offsetTarget, {interpOffset[0], interpOffset[1], interpOffset[2]}, nullptr);
+        gimbalOffset = {eased.x, eased.y, eased.z, gimbalOffset.pad};
+        const float* interpRad = g_cameraOrbitInterpRad.Get();
+        radius = ApproachWithProfile(radius, sprintNow ? g_cameraOrbitModeSprintRadius : g_cameraOrbitModeStandardRadius, dt,
+                                     {interpRad[0], interpRad[1], interpRad[2]}, nullptr);
+        const float* interpFov = g_cameraOrbitInterpFOV.Get();
+        fov = ApproachWithProfile(fov, sprintNow ? g_cameraOrbitModeSprintFOV : g_cameraOrbitModeStandardFOV, dt,
+                                  {interpFov[0], interpFov[1], interpFov[2]}, nullptr);
+        const float* interpLookAhead = g_cameraOrbitInterpLookAhd.Get();
+        ApproachWithProfile3(dt, eased, lookAhead, lookAheadTarget,
+                             {interpLookAhead[0], interpLookAhead[1], interpLookAhead[2]}, nullptr);
+        lookAhead = {eased.x, eased.y, eased.z, lookAhead.pad};
+    }
+
+    // Camera: `radius` behind along -z, pitched about x, moved by the gimbal
+    // offset, turned by yaw about y, around the focus; looking at the focus
+    // plus the look-ahead with the world up.
+    ape::Vec3 eye = {0.0f, 0.0f, -radius, 0.0f};
+    ape::Matrix34 rotation;
+    ape::Matrix34RotationX(pitch, rotation);
+    ape::Matrix34TransformPointInPlace(eye, rotation);
+    eye = {eye.x + gimbalOffset.x, eye.y + gimbalOffset.y, eye.z + gimbalOffset.z, 0.0f};
+    ape::Matrix34RotationY(yaw, rotation);
+    ape::Matrix34TransformPointInPlace(eye, rotation);
+    eye = {focus.x + eye.x, focus.y + eye.y, focus.z + eye.z, 0.0f};
+
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Vec3 forward = {focus.x + lookAhead.x - eye.x, focus.y + lookAhead.y - eye.y, focus.z + lookAhead.z - eye.z, 0.0f};
+    ape::Vec3Normalize(forward);
+    ape::Vec3 side;
+    ape::Vec3Cross(side, up, forward);
+    ape::Vec3Normalize(side);
+    ape::Vec3 cameraUp;
+    ape::Vec3Cross(cameraUp, forward, side);
+    view.transform.xAxis = {side.x, side.y, side.z, view.transform.xAxis.pad};
+    view.transform.yAxis = {cameraUp.x, cameraUp.y, cameraUp.z, view.transform.yAxis.pad};
+    view.transform.zAxis = {forward.x, forward.y, forward.z, view.transform.zAxis.pad};
+    view.transform.translation = {eye.x, eye.y, eye.z, view.transform.translation.pad};
+    view.fov = fov;
+}
 
 // ===========================================================================
 // Strafe

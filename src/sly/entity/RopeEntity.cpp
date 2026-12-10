@@ -11,6 +11,9 @@
 #include "ape/world/ApeTags.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/entity/Character.h"
+#include "sly/components/ComponentHooks.h"
+#include "ape/math/ApeMath.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/SplineKinds.h"
 #include "sly/objects/ChainTuning.h"
@@ -291,6 +294,10 @@ RopeEntity::~RopeEntity()
             renderObject->Release();
         }
     }
+    if (solver) {
+        ape::MemFree(solver->nodes, 0);
+        delete solver;
+    }
     if (g_game)
         g_game->RemoveCallback(kCallbackList_Transform, this, this);
 }
@@ -298,9 +305,8 @@ RopeEntity::~RopeEntity()
 // @func 0x001BD10C RopeEntity::PostUpdate
 bool RopeEntity::PostUpdate(float dt)
 {
-    (void)dt;
     if (objects::g_ropeUpdateMode.Get() & 3)
-        Simulate();
+        Simulate(dt);
     ropeFlags &= ~kRope_Pending;
     return true;
 }
@@ -376,10 +382,263 @@ RopeEntity::Segment& RopeEntity::SegmentAt(int index)
     return segments[index];
 }
 
-// TODO(0x001BC5C8 RopeEntity::Simulate)
-void RopeEntity::Simulate() {}
-// TODO(0x001BBC40 RopeEntity::ApplySolver)
-void RopeEntity::ApplySolver() {}
+namespace {
+// One sub step loop of the rope solver over `job` (0x001BC0F0; the console
+// copies the nodes into a scratch buffer, the port works in place). Springs
+// along each segment (stiffer when stretched or compressed as tuned) with
+// damping along the segment, then gravity and wind, pinned ends held,
+// semi-implicit integration with world damping, and the node directions
+// and distances refreshed for the next step.
+void StepRopeSolver(RopeEntity::SolverJob& job)
+{
+    using Node = RopeEntity::SolverNode;
+    Node* nodes = job.nodes;
+    const uint32_t count = job.segmentCount;
+    for (uint32_t step = 0; step < job.steps; ++step) {
+        for (uint32_t i = 0; i < count; ++i) {
+            Node& a = nodes[i];
+            Node& b = nodes[i + 1];
+            const ape::Vec3& dir = a.direction;
+            const float stretch = Dot(Sub(b.position, a.position), dir) - job.segmentLength;
+            const float spring = stretch * (stretch >= 0.0f ? job.springStretched : job.springCompressed);
+            const float closing = Dot(Sub(b.velocity, a.velocity), dir);
+            const ape::Vec3 damping = Scale(dir, closing * job.dampingLocal);
+            const float massA = a.Mass();
+            const float massB = b.Mass();
+            a.force = {a.force.x + dir.x * spring + damping.x * massA, a.force.y + dir.y * spring + damping.y * massA,
+                       a.force.z + dir.z * spring + damping.z * massA, massA};
+            b.force = {b.force.x - dir.x * spring - damping.x * massB, b.force.y - dir.y * spring - damping.y * massB,
+                       b.force.z - dir.z * spring - damping.z * massB, massB};
+        }
+        for (uint32_t i = 0; i <= count; ++i) {
+            Node& n = nodes[i];
+            const float mass = n.Mass();
+            n.force.x += job.gravity.x * mass + job.wind.x;
+            n.force.y += job.gravity.y * mass + job.wind.y;
+            n.force.z += job.gravity.z * mass + job.wind.z;
+        }
+        if (job.startPinned)
+            nodes[0].force = {0.0f, 0.0f, 0.0f, 1.0f};
+        if (job.endPinned)
+            nodes[count].force = {0.0f, 0.0f, 0.0f, 1.0f};
+        for (uint32_t i = 0; i <= count; ++i) {
+            Node& n = nodes[i];
+            const float invMass = 1.0f / n.Mass();
+            ape::Vec3 v = {n.velocity.x + n.force.x * invMass, n.velocity.y + n.force.y * invMass,
+                           n.velocity.z + n.force.z * invMass, n.velocity.pad};
+            v.x -= v.x * job.dampingWorld;
+            v.y -= v.y * job.dampingWorld;
+            v.z -= v.z * job.dampingWorld;
+            n.velocity = v;
+            n.force.x = n.force.y = n.force.z = 0.0f;
+            n.position.x += v.x * job.stepTime;
+            n.position.y += v.y * job.stepTime;
+            n.position.z += v.z * job.stepTime;
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            ape::Vec3 d = Sub(nodes[i + 1].position, nodes[i].position);
+            const float length = std::sqrt(Dot(d, d));
+            if (length >= 1e-5f)
+                d = Scale(d, 1.0f / length);
+            nodes[i].direction = {d.x, d.y, d.z, length};
+        }
+    }
+}
+
+// Rider weight added to the nodes either side of a character on the rope.
+constexpr float kRiderMass = 100.0f;
+// Character states that let a rider shake the rope: on a spline (layer 0)
+// and moving along it (layer 1). NOTE: names of the states are guesses.
+constexpr uint8_t kCharState_OnSpline = 3;
+constexpr uint8_t kCharSubState_Moving = 2;
+} // namespace
+
+// @func 0x001BC5C8 RopeEntity::Simulate
+// NOTE: the console builds the job on the frame stack each frame and runs it
+// on the PPU (mode 1) or as an SPU job (2: waited for, 3: taken over by the
+// queued UpdateTransform); the port always solves at once.
+void RopeEntity::Simulate(float dt)
+{
+    if (dt < 1e-5f || !splineDef)
+        return;
+    const auto* ropeDef = static_cast<const EntityDefRope*>(def);
+
+    // Characters riding the rope: where along it (in segments), -1 if not.
+    const int playerCount = g_game->localPlayerCount;
+    float riderAt[SlyGame::kMaxPlayers];
+    int riders = 0;
+    for (int p = 0; p < playerCount; ++p) {
+        riderAt[p] = -1.0f;
+        auto* character = static_cast<Character*>(g_game->Player(p).character);
+        if (!character || !character->HasTypeBit(3) || character->GetState(0) != kCharState_OnSpline)
+            continue;
+        float t = 0.0f;
+        if (character->AttachedSpline(&t, nullptr, nullptr) != spline)
+            continue;
+        riderAt[p] = t * float(segmentCount);
+        ++riders;
+    }
+
+    const int32_t mode = objects::g_ropeUpdateMode.Get();
+    // Mode bit 2: idle ropes (no rider, no update requested) sleep.
+    if ((mode & 4) && !(ropeFlags & kRope_Pending) && riders == 0)
+        return;
+
+    if (!solver)
+        solver = new SolverJob();
+    SolverJob& job = *solver;
+    if (!job.nodes || job.segmentCount != segmentCount) {
+        ape::MemFree(job.nodes, 0);
+        job.nodes = static_cast<SolverNode*>(
+            ape::MemAlloc((size_t(segmentCount) + 1) * sizeof(SolverNode), ape::kMemClass_Default, 16));
+    }
+    std::memset(static_cast<void*>(job.nodes), 0, (size_t(segmentCount) + 1) * sizeof(SolverNode));
+    job.segmentCount = segmentCount;
+    job.steps = uint32_t(std::max(int(dt * float(objects::g_ropeSolverFreqMin.Get()) + 0.5f), 1));
+    job.startPinned = (ropeFlags & kRope_StartPinned) != 0;
+    job.endPinned = (ropeFlags & kRope_Anchored) != 0;
+    job.stepTime = dt / float(job.steps);
+    job.segmentLength = ropeDef->segmentLength;
+    job.springStretched = ropeDef->springRetract;
+    job.springCompressed = ropeDef->springExtend;
+    job.dampingLocal = ropeDef->dampingLocal;
+    job.dampingWorld = ropeDef->dampingWorld;
+    for (uint32_t i = 0; i <= segmentCount; ++i) {
+        SolverNode& node = job.nodes[i];
+        node.position = segments[i].position;
+        node.velocity = segments[i].push;
+        node.direction = {-segments[i].axis.x, -segments[i].axis.y, -segments[i].axis.z, 1.0f};
+        node.force.pad = ropeDef->segmentMass;
+    }
+
+    ape::Vec3 gravity = kZero;
+    if (!(ropeFlags & kRope_NoGravity))
+        gravity = Scale(components::PhysicsWorldGravity(), objects::g_ropeGravityScalar.Get());
+    job.gravity = Scale(gravity, job.stepTime);
+
+    // Riders weigh the rope down and shake it with their footsteps (their
+    // facing times the footstep scalar, flipped while bit 0x20000000 is
+    // set), or with their weight when not walking along it.
+    const float* footstep = objects::g_ropeFootstepScalar.Get();
+    for (int p = 0; p < playerCount; ++p) {
+        const float at = riderAt[p];
+        if (!(at >= 0.0f))
+            continue;
+        const int index = int(at);
+        const float frac = at - float(index);
+        const float near = 1.0f - frac;
+        auto* character = static_cast<Character*>(g_game->Player(p).character);
+        job.nodes[index].Mass() += near * kRiderMass;
+        if (uint32_t(index) < segmentCount)
+            job.nodes[index + 1].Mass() += frac * kRiderMass;
+        if (!(character->classBits & 0x30000000u))
+            continue;
+        ape::Vec3 impulse;
+        if (character->GetState(0) == kCharState_OnSpline && character->GetState(1) == kCharSubState_Moving) {
+            const float sign = (character->classBits & 0x20000000u) ? -1.0f : 1.0f;
+            impulse = Scale(character->transform.xAxis, footstep[1] * sign);
+        } else {
+            impulse = Scale(gravity, footstep[0]);
+        }
+        SolverNode& a = job.nodes[index];
+        const float wa = near * kRiderMass / a.Mass();
+        a.velocity = {a.velocity.x + impulse.x * wa, a.velocity.y + impulse.y * wa, a.velocity.z + impulse.z * wa, 0.0f};
+        if (uint32_t(index) < segmentCount) {
+            SolverNode& b = job.nodes[index + 1];
+            const float wb = frac * kRiderMass / b.Mass();
+            b.velocity = {b.velocity.x + impulse.x * wb, b.velocity.y + impulse.y * wb, b.velocity.z + impulse.z * wb,
+                          b.velocity.pad};
+        }
+    }
+
+    // Pinned ends move straight to where their holder is.
+    if (ropeFlags & kRope_StartPinned) {
+        const ape::Matrix34& holder = object ? object->GetWorld() : transform;
+        ape::Vec3 target;
+        ape::Matrix34TransformPoint(target, startOffset, holder);
+        job.nodes[0].velocity = Scale(Sub(target, job.nodes[0].position), 1.0f / dt);
+    }
+    if ((ropeFlags & kRope_Anchored) && renderObject) {
+        ape::Vec3 target;
+        ape::Matrix34TransformPoint(target, endOffset, renderObject->GetWorld());
+        SolverNode& end = job.nodes[segmentCount];
+        end.velocity = Scale(Sub(target, end.position), 1.0f / dt);
+    }
+
+    // Wind: a sum of three sines of the game time, blowing along the wind
+    // heading.
+    const float time = g_game->TimeInState(0);
+    const float* freq = objects::g_ropeWindFreq.Get();
+    const float* magnitude = objects::g_ropeWindMagnitude.Get();
+    float strength = 0.0f;
+    for (int i = 0; i < 3; ++i)
+        strength += magnitude[i] * (ape::FastSin(time * freq[i]) * 0.5f + 0.5f);
+    const float heading = objects::g_ropeWindHeading.Get() * 0.017453292f;
+    job.wind = {ape::FastCos(heading) * strength * job.stepTime, 0.0f, ape::FastSin(heading) * strength * job.stepTime,
+                0.0f};
+
+    StepRopeSolver(job);
+    if ((mode & 3) == 3)
+        g_game->AddCallback(kCallbackList_Transform, reinterpret_cast<void*>(&RopeQueuedUpdateTransform), this, this);
+    else
+        ApplySolver();
+}
+
+// @func 0x001BBC40 RopeEntity::ApplySolver
+void RopeEntity::ApplySolver()
+{
+    if (!solver || !solver->nodes)
+        return;
+    const auto* ropeDef = static_cast<const EntityDefRope*>(def);
+    const SolverNode* nodes = solver->nodes;
+    ape::SplinePoint* points = splineDef->m_spline.GetPoints();
+    const float handle = objects::g_ropeSplineHandleLen.Get();
+    float length = 0.0f;
+    for (uint32_t i = 0; i <= segmentCount; ++i) {
+        const SolverNode& node = nodes[i];
+        Segment& segment = segments[i];
+        segment.position = {node.position.x, node.position.y, node.position.z, segment.position.pad};
+        segment.push = {node.velocity.x, node.velocity.y, node.velocity.z, segment.push.pad};
+        if (i < segmentCount) {
+            // Rebuild the frame around the new direction, keeping the old Z.
+            segment.axis = {-node.direction.x, -node.direction.y, -node.direction.z, segment.axis.pad};
+            segment.xAxis = Cross(segment.axis, segment.zAxis);
+            segment.zAxis = Cross(segment.xAxis, segment.axis);
+            ape::Matrix34& frame = *reinterpret_cast<ape::Matrix34*>(&segment);
+            ape::Matrix34NormalizeAxes(frame);
+            // The geometry hangs from the top, inset by the thickness and
+            // half the spacing, stretched to the node distance.
+            ape::Matrix34 local;
+            local.xAxis = segment.xAxis;
+            local.yAxis = segment.axis;
+            local.zAxis = segment.zAxis;
+            local.translation = Sub(Sub(segment.position, Scale(segment.zAxis, ropeDef->thickness)),
+                                    Scale(segment.axis, ropeDef->spacingHalf));
+            segment.object->SetLocalTransform(local);
+            const ape::Vec3 scale = {ropeDef->segmentScale.x,
+                                     ropeDef->segmentScale.y * const_cast<SolverNode&>(node).Length() / ropeDef->segmentLength,
+                                     ropeDef->segmentScale.z, 0.0f};
+            segment.object->SetScale(scale, false);
+        }
+        ape::SplinePoint& point = points[i];
+        point.position = node.position;
+        if (i != 0) {
+            const SolverNode& prev = nodes[i - 1];
+            point.inTangent = Scale(prev.direction, -prev.direction.pad * handle);
+        } else {
+            point.inTangent = kZero;
+        }
+        point.outTangent = i < segmentCount ? Scale(node.direction, node.direction.pad * handle) : kZero;
+        length += node.direction.pad;
+    }
+    splineDef->m_spline.SetLength(length);
+    splineDef->UpdateBounds(true);
+    if (object) {
+        const ape::Vec3& a = segments[0].position;
+        const ape::Vec3& b = segments[segmentCount].position;
+        Position() = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, Position().pad};
+    }
+}
 
 // @func 0x001BD614 RopeQueuedUpdateTransform
 void RopeQueuedUpdateTransform(void* owner, Entity* rope)

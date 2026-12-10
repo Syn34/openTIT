@@ -40,6 +40,7 @@
 #include "sly/game/SlyGame.h"
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/tuning/GameTuning.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/game/GameEvent.h"
 #include "sly/game/GameMessages.h"
@@ -3237,6 +3238,56 @@ MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* owne
 void MinigameB20630::RememberFigure(uint32_t model, float health)
 {
     figureHealth[model] = health;
+}
+
+// @func 0x003DE790 MinigameB20630::OpenOverlay
+void MinigameB20630::OpenOverlay()
+{
+    constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
+    constexpr uint32_t kHud_C0E4A7C9 = 0xC0E4A7C9u;
+    constexpr uint32_t kHud_A9A7866C = 0xA9A7866Cu;
+    constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
+    if (overlayShown)
+        return;
+    const float intro = g_gamePauseScreenBlurOutroDuration.Get();
+    g_game->blur.Start(0.0f, g_gamePauseScreenBlurIntensity.Get(), intro, uint32_t(g_gamePauseScreenBlurDepth.Get()),
+                       false);
+    backdropSlot = uint8_t(g_game->desaturation.Set(0.0f, 1.0f, intro, kWhite, g_gamePauseScreenDesatColor.Get(), 2,
+                                                    0, false, -1));
+    hud::ShowTextByName(-1.0f, kHud_PauseOverlay, nullptr, true, false);
+
+    auto hideVisible = [this](hud::HudObject* element) {
+        if (!element || !element->object || !element->object->IsVisible())
+            return;
+        element->SetActive(false);
+        overlayItems.PushBack(element);
+    };
+    for (uint32_t name : {kHud_C0E4A7C9, kHud_A9A7866C}) {
+        hud::HudObject** found = hud::Hud().objects.Find(name);
+        hideVisible(found ? *found : nullptr);
+    }
+    hideVisible(hud::Hud().meterB);
+    overlayShown = true;
+}
+
+// @func 0x003DEBF8 MinigameB20630::CloseOverlay
+void MinigameB20630::CloseOverlay()
+{
+    constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
+    constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
+    if (overlayShown) {
+        hud::ShowByName(kHud_PauseOverlay, false, true, false);
+        for (size_t i = 0; i < overlayItems.Count(); ++i)
+            overlayItems[i]->SetActive(true);
+        overlayItems.Clear();
+
+        const float outro = g_gamePauseScreenBlurOutroDuration.Get();
+        g_game->blur.Start(g_gamePauseScreenBlurIntensity.Get(), 0.0f, outro,
+                           uint32_t(g_gamePauseScreenBlurDepth.Get()), true);
+        g_game->desaturation.Set(1.0f, 0.0f, outro, g_gamePauseScreenDesatColor.Get(), kWhite, 2, 0, true,
+                                 backdropSlot);
+    }
+    overlayShown = false;
 }
 
 // @func 0x003DDBB8 MinigameB20630::EnterHighScore

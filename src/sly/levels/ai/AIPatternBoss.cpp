@@ -3,6 +3,10 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/game/ObjectHelpers.h"
+#include "sly/game/SlyGame.h"
+#include "ape/anim/ApeAnimScriptObjectCommands.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeRegions.h"
@@ -12,6 +16,9 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
+#include "sly/levels/ai/AIComponent.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/physics/PhysicsQuery.h"
 
 #include <cfloat>
 #include <cmath>
@@ -51,7 +58,7 @@ void PatternBossAI::Attach(Entity* newEntity)
     state = kState_Intro;
     field_1C = kState_Intro;
     flags1 |= kF1_Hit;
-    field_160 = 0;
+    hitCount = 0;
     g_patternBossEntity = newEntity;
     bossHome = entity->transform.translation;
     invArenaHeight = 1.0f;
@@ -203,6 +210,406 @@ void PatternBossAI::RunPatternStep(uint32_t step)
     case 0x002237D4u:   // "Idle"
     default:
         SetState(2);
+        break;
+    }
+}
+
+namespace {
+constexpr uint32_t kBone_Shove = 0x001F31A2u;          // NOTE: bone name unknown
+constexpr float kShoveRadius = 7.0f;
+constexpr float kShoveDepth = 4.0f;                    // half extent of the query box on z
+constexpr int kMaxShoveBodies = 64;                    // NOTE: the console's result array grows
+} // namespace
+
+// @func 0x00029118 PatternBossAI::ShoveNearbyEntities
+// Physical entities (type bit 0x2000) that are not hidden (0x40) or excluded
+// (0x800) and stand within the radius are pushed away from the bone, harder
+// the closer they are, with a random push along z.
+void PatternBossAI::ShoveNearbyEntities()
+{
+    if (!entity)
+        return;
+    // NOTE: without the bone the console measures from the world origin.
+    ape::Vec3 origin{0.0f, 0.0f, 0.0f, 0.0f};
+    const int bone = entity->FindBone(kBone_Shove);
+    if (bone >= 0) {
+        ape::Matrix34 frame;
+        ape::world::Matrix34Mul(frame, *entity->GetBone(bone)->model, entity->transform);
+        origin = frame.translation;
+    }
+
+    const ape::Vec3 boxMin{origin.x - kShoveRadius, origin.y - kShoveRadius, origin.z - kShoveDepth, 0.0f};
+    const ape::Vec3 boxMax{origin.x + kShoveRadius, origin.y + kShoveRadius, origin.z + kShoveDepth, 0.0f};
+    physics::WorldObject* bodies[kMaxShoveBodies];
+    const int count = physics::QueryAabbObjects(boxMin, boxMax, bodies, kMaxShoveBodies, false);
+    for (int i = 0; i < count; ++i) {
+        Entity* other = physics::OwnerEntity(bodies[i]);
+        if (!other)
+            continue;
+        const uint32_t types = other->typeBits[0];
+        if ((types & 0x40u) || (types & 0x800u) || !(types & 0x2000u))
+            continue;
+        const float dx = other->transform.translation.x - origin.x;
+        const float dy = other->transform.translation.y - origin.y;
+        const float dz = other->transform.translation.z - origin.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(distance < kShoveRadius))
+            continue;
+        const float strength = (kShoveRadius - distance) + 0.2f;
+        const float inv = 1.0f / distance;
+        ape::Vec3 force{};
+        force.x = dx * inv * strength * 100.0f;
+        force.y = dy * inv * 1.4f * strength * 100.0f;
+        force.z = ape::RandomUnit(ape::g_gameRandom) * 10.0f;
+        static_cast<entity::PhysicalEntity*>(other)->Shove(force);
+    }
+}
+
+namespace {
+constexpr float kBeamMaxLength = 40.0f;
+constexpr float kBeamDepth = 4.0f;                     // extra reach of the query box on z
+constexpr int kMaxBeamBodies = 64;                     // NOTE: the console's result array grows
+constexpr uint32_t kReaction_Fire = 0x0020EE36u;       // "Fire"
+constexpr uint32_t kScriptVar_BeamMesh = 0xAADDAFA5u;  // NOTE: var names unknown
+constexpr uint32_t kScriptVar_BeamEnd = 0xDC8D2627u;
+} // namespace
+
+// @func 0x00029868 PatternBossAI::UpdateBeam
+// The boss's beam runs from its effect bone along the bone's z axis, at most
+// 40 units. The first non-hidden entity (type bit 0x2) in its path stops it
+// and takes a "Fire" hit of strength field_158; physical entities (type bit
+// 0x2000) standing closer than the beam's end (measured on the ground plane)
+// are killed outright. The beam length is kept in field_15C and fed to the
+// effect script: the beam mesh is scaled to it and the end point var is set.
+void PatternBossAI::UpdateBeam()
+{
+    ape::Vec3 origin{0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec3 end{0.0f, 0.0f, kBeamMaxLength, 0.0f};
+    const int bone = entity->FindBone(kBone_Effect);
+    if (bone >= 0) {
+        ape::Matrix34 frame;
+        ape::world::Matrix34Mul(frame, *entity->GetBone(bone)->model, entity->transform);
+        origin = frame.translation;
+        end = {origin.x + frame.zAxis.x * kBeamMaxLength, origin.y + frame.zAxis.y * kBeamMaxLength,
+               origin.z + frame.zAxis.z * kBeamMaxLength, 0.0f};
+    }
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript());
+
+    const float halfWidth = field_154 * 0.5f;
+    const ape::Vec3 boxMin{std::min(origin.x, end.x), std::min(origin.y - halfWidth, end.y + halfWidth),
+                           std::min(origin.z - kBeamDepth, end.z + kBeamDepth), 0.0f};
+    const ape::Vec3 boxMax{std::max(origin.x, end.x), std::max(origin.y - halfWidth, end.y + halfWidth),
+                           std::max(origin.z - kBeamDepth, end.z + kBeamDepth), 0.0f};
+    ape::Vec3 dir{end.x - origin.x, end.y - origin.y, end.z - origin.z, 0.0f};
+    const float invLen = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    dir.x *= invLen;
+    dir.y *= invLen;
+    dir.z *= invLen;
+
+    physics::WorldObject* bodies[kMaxBeamBodies];
+    const int count = physics::QueryAabbObjects(boxMin, boxMax, bodies, kMaxBeamBodies, false);
+    Entity* victims[kMaxBeamBodies];
+    int victimCount = 0;
+    Entity* blocker = nullptr;
+    float length = kBeamMaxLength;
+    for (int i = 0; i < count; ++i) {
+        Entity* other = physics::OwnerEntity(bodies[i]);
+        if (other) {
+            const uint32_t types = other->typeBits[0];
+            if ((types & 0x40u) || (types & 0x800u))
+                continue;
+            if (types & 0x2000u) {
+                victims[victimCount++] = other;
+                continue;
+            }
+        }
+        if (other == entity)
+            continue;
+        // NOTE: the console measures to the body's own position; the owner's
+        // translation stands in for it (bodies without an owner are skipped).
+        if (!other)
+            continue;
+        const ape::Vec3& p = other->transform.translation;
+        const float dx = p.x - origin.x, dy = p.y - origin.y, dz = p.z - origin.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz) + 1.0f;
+        if (distance < length) {
+            length = distance;
+            blocker = (other->typeBits[0] & 0x2u) ? other : nullptr;
+        }
+    }
+
+    if (blocker) {
+        entity::EntityHitRecord hit;
+        hit.source = entity;
+        hit.reaction = kReaction_Fire;
+        hit.damageBits = 0;
+        hit.flags = uint16_t(3u << 13);
+        if (entity->classBits & 1)
+            hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.vec10 = dir;
+        hit.data.knock.amount = field_158;
+        hit.data.knock.knockback = 0.0f;
+        static_cast<entity::ScriptedEntity*>(blocker)->OnHitCategory3(hit);
+    }
+    for (int i = 0; i < victimCount; ++i) {
+        auto* victim = static_cast<entity::ScriptedEntity*>(victims[i]);
+        const float dx = victim->transform.translation.x - origin.x;
+        const float dz = victim->transform.translation.z - origin.z;
+        if (std::sqrt(dx * dx + dz * dz) < length)
+            victim->Damage(victim->maxHealth, entity, 0);
+    }
+
+    field_15C = length;
+    if (!script)
+        return;
+    ape::ApeAnimScriptVar* mesh = script->FindVar(kScriptVar_BeamMesh);
+    if (mesh) {
+        if (ape::ApeRefCounted* object = static_cast<ape::ApeAnimScriptObjectVar*>(mesh)->GetObject()) {
+            const ape::Vec3 scale{field_154, length * invArenaHeight, field_154, 0.0f};
+            if (auto setScale = ape::GetAnimScriptObjectHooks().setObjectScale)
+                setScale(object, scale, false);
+        }
+    }
+    if (ape::ApeAnimScriptVar* endVar = script->FindVar(kScriptVar_BeamEnd))
+        static_cast<ape::ApeAnimScriptVec3Var*>(endVar)->SetVec3({0.0f, 0.0f, field_15C, 0.0f});
+}
+
+namespace {
+constexpr uint32_t kScriptVar_Hit = 0x00011773u;       // int var the effect script sets to 1 on a hit
+constexpr uint32_t kClip_Idle = 0x002237D4u;           // "Idle"
+constexpr uint32_t kClip_Hit = 0xB2110AE7u;            // NOTE: clip names unknown
+constexpr uint32_t kClip_Stagger = 0xB1D6C698u;
+constexpr int kHitsToStagger = 7;
+constexpr float kVulnerableTime = 5.0f;
+constexpr float kWakeTime = 1.0f;
+} // namespace
+
+// Moves on to the next attack: the next step of the pattern when there is
+// one, else the state `fallback`.
+void PatternBossAI::NextStep(int fallback)
+{
+    if (pattern)
+        RunPatternStep(pattern[patternCursor]);
+    else
+        SetState(fallback);
+}
+
+// The boss stands open to hits (states 2, 6 and 9). Each hit flagged by the
+// effect script plays the hit reaction; the seventh staggers it and starts
+// the count again. When a reaction ends it goes back to idling; while one
+// plays the loop effect may start. After five seconds it moves on.
+void PatternBossAI::UpdateVulnerable(ape::ApeAnimScriptIntVar* hitVar, int next)
+{
+    auto* anim = static_cast<components::AnimComponent*>(characterComp);
+    if (hitVar && hitVar->GetInt() == 1) {
+        if (anim && !hitReacting) {
+            if (++hitCount >= kHitsToStagger) {
+                hitReacting = true;
+                hitCount = 0;
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Stagger, 0, false, 0);
+            } else {
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Hit, 0, false, 0);
+            }
+        }
+        hitVar->SetInt(0);
+    }
+    if (anim->IsDone(0, false)) {
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Idle, 0, false, 0);
+        hitReacting = false;
+    } else if (hitReacting) {
+        if (field_178 || ape::RandomUnit(ape::g_gameRandom) > 0.6f)
+            SetLoopScript(true);
+    }
+    if (stateTime > kVulnerableTime)
+        NextStep(next);
+}
+
+// @func 0x0002A1B0 PatternBossAI::UpdateState
+// States: 0 waits until its effect bone is on screen, 1 wakes up, 2/6/9 stand
+// open to hits, 4/7/10 wind up an attack (until the clip ends), 5/8/11 fire
+// the beam for the length of the clip, 12 is the death clip. Every frame ends
+// by shoving the entities next to it.
+void PatternBossAI::UpdateState(float dt)
+{
+    stateTime += dt;
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript());
+    auto* hitVar = static_cast<ape::ApeAnimScriptIntVar*>(script ? script->FindVar(kScriptVar_Hit) : nullptr);
+    auto* anim = static_cast<components::AnimComponent*>(characterComp);
+    auto clearHit = [&] {
+        if (hitVar)
+            hitVar->SetInt(0);
+        hitReacting = false;
+    };
+
+    switch (state) {
+    case kState_Intro: {
+        if (!sly::g_game->Player(0).character)
+            break;
+        ape::Vec3 point = entity->transform.translation;
+        const int bone = entity->FindBone(kBone_Effect);
+        if (bone >= 0) {
+            ape::Matrix34 frame;
+            ape::world::Matrix34Mul(frame, *entity->GetBone(bone)->model, entity->transform);
+            point = frame.translation;
+        }
+        const ape::Vec3 screen = sly::WorldToScreenPoint(point);
+        if (screen.x > 0.0f && screen.x < 1.0f && screen.y > 0.0f && screen.y < 1.0f)
+            SetState(1);
+        break;
+    }
+    case 1:
+        if (stateTime > kWakeTime) {
+            if (pattern) {
+                RunPatternStep(pattern[patternCursor]);
+            } else {
+                SetState(2);
+            }
+            SetLoopScript(false);
+        }
+        break;
+    case 3:
+        // NOTE: the console carries on into the vulnerable update after
+        // choosing the next state.
+        NextStep(2);
+        UpdateVulnerable(hitVar, 4);
+        break;
+    case 2: UpdateVulnerable(hitVar, 4); break;
+    case 6: UpdateVulnerable(hitVar, 7); break;
+    case 9: UpdateVulnerable(hitVar, 10); break;
+    case 4:
+    case 7:
+    case 10:
+        if (anim->IsDone(0, false)) {
+            SetState(state + 1);
+            clearHit();
+        }
+        break;
+    case 5:
+    case 8:
+    case 11:
+        UpdateBeam();
+        if (anim->IsDone(0, false)) {
+            NextStep(state == 11 ? 2 : state + 1);
+            clearHit();
+        }
+        break;
+    case kState_Dead:
+        // While the death clip plays the actor is flagged (actor flag bit 31).
+        if (!anim->IsDone(0, false) && entity->HasTypeBit(2))
+            static_cast<entity::ActorEntity*>(entity)->actorFlags |= 0x80000000u;
+        break;
+    default:
+        break;
+    }
+    ShoveNearbyEntities();
+    field_178 = false;
+}
+
+namespace {
+constexpr uint32_t kScriptVar_Firing = 0xAF864BE7u;    // int var: 1 while a beam attack runs
+constexpr uint32_t kClip_WindUp = 0x843F444Fu;         // NOTE: clip/script names unknown
+constexpr uint32_t kScript_WindUp = 0xD1A5513Eu;
+constexpr uint32_t kClip_Shoot = 0x04B38BFFu;          // "Shoot"
+constexpr uint32_t kClip_Beam2 = 0xFB4F8FFEu;
+constexpr uint32_t kClip_Beam3 = 0xFB497E59u;
+constexpr uint32_t kClip_Death = 0x03DE9A54u;
+constexpr uint32_t kEntity_Ghost1 = 0x7D43DBA2u;
+constexpr uint32_t kEntity_Ghost2 = 0x7D43DBA3u;
+constexpr uint64_t kClass_BossExposed = 1ull << 17;    // NOTE: name from use
+} // namespace
+
+// @func 0x00028048 PatternBossAI::EnterState
+// NOTE: state 3 (ghost spawn: one "GhostSpawn" ghost per player at the
+// effect bone, def 0xAA3315A3, unless one is already near) is not ported;
+// entering it does nothing here.
+void PatternBossAI::EnterState()
+{
+    stateTime = 0.0f;
+    stateRandom = ape::RandomUnit(ape::g_gameRandom);
+    flags1 &= ~kF1_ForceRethink;
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript());
+    auto* firingVar = static_cast<ape::ApeAnimScriptIntVar*>(script ? script->FindVar(kScriptVar_Firing) : nullptr);
+    auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent());
+    auto play = [anim](uint32_t clip) {
+        if (anim)
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0);
+    };
+    auto setFiring = [firingVar](int value) {
+        if (firingVar)
+            firingVar->SetInt(value);
+    };
+    // A beam attack: width and burn strength, its clip, firing flagged.
+    auto startBeam = [&](float width, float strength, uint32_t clip) {
+        field_158 = strength;
+        field_154 = width;
+        play(clip);
+        hitCount = 0;
+        setFiring(1);
+    };
+
+    switch (state) {
+    case kState_Intro: {
+        entity->classBits |= kClass_BossExposed;
+        HudSetContext(nullptr, "");   // NOTE: the console passes an empty name and no entity
+        hud::UpdateMeterA();
+        play(kClip_Idle);
+        // The attack pattern of the current level, if the patterns list one.
+        patternCount = 0;
+        pattern = nullptr;
+        patternCursor = 0;
+        const AIStatePatterns& patterns = PatternBossPatterns();
+        const uint32_t level = sly::g_game->pendingLevelHash;
+        for (uint32_t i = 0; i < patterns.levels.Count(); ++i) {
+            if (patterns.levels[i] == level) {
+                patternCount = patterns.count[i];
+                pattern = &patterns.states[patterns.first[i]];
+            }
+        }
+        break;
+    }
+    case 1:
+        SetLoopScript(true);
+        break;
+    case 2:
+    case 6:
+    case 9:
+        SetLoopScript(false);
+        entity->classBits &= ~kClass_BossExposed;
+        play(kClip_Idle);
+        hitCount = 0;
+        setFiring(0);
+        break;
+    case 3:
+        break;
+    case 4:
+    case 7:
+    case 10:
+        SetLoopScript(true);
+        entity->classBits |= kClass_BossExposed;
+        play(kClip_WindUp);
+        hitCount = 0;
+        setFiring(0);
+        if (ape::ApeAnimScriptInstance* windUp = ape::ApeAnimScriptInstance::Create(kScript_WindUp)) {
+            ape::ApeAnimScriptVar* self = windUp->FindVar(kScriptVar_This);
+            if (self)
+                static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetObject(EntityScriptObject(entity));
+            windUp->Update(1.0f / 60.0f);
+            windUp->SetRemoveWhenFinished(true);
+        }
+        break;
+    case 5: startBeam(0.5f, 0.2f, kClip_Shoot); break;
+    case 8: startBeam(1.0f, 0.4f, kClip_Beam2); break;
+    case 11: startBeam(2.0f, 1.0f, kClip_Beam3); break;
+    case kState_Dead:
+        play(kClip_Death);
+        for (uint32_t name : {kEntity_Ghost1, kEntity_Ghost2}) {
+            if (Entity* ghost = entity::FindEntity(name))
+                ghost->flags2 |= entity::kEnt2_NoUpdate;
+        }
+        setFiring(0);
+        g_patternBossEntity = nullptr;
+        break;
+    default:
         break;
     }
 }

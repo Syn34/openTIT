@@ -133,6 +133,8 @@ ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAn
 void EntitySetBusy(entity::Entity*, bool) {}
 // NOTE: world objects and script object references are separate classes in the port.
 ape::ApeRefCounted* EntityScriptObject(entity::Entity*) { return nullptr; }
+// NOTE: the pickup entity class is not ported; nothing is delayed.
+bool PickupDelayCollection(entity::Entity*, float) { return false; }
 uint32_t GadgetMode(entity::EntityComponent* gadget)
 {
     return gadget ? static_cast<BinocucomComponent*>(gadget)->Mode() : 0;

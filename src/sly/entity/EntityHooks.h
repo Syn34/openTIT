@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace ape::world { class ApeObj; struct AglMesh; class ApeSplineDef; struct ApeTagData; }
+namespace ape::world { class ApeObj; struct AglMesh; class ApeSplineDef; class ApeSplineInstance; struct ApeTagData; }
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; }
 
 namespace ape::xml { class XmlElement; }
@@ -254,6 +254,10 @@ uint8_t PhysicsCompSurface(const EntityComponent* physics);
 // the properties of the rail's spline (state data +0x30, 0x004A1440);
 // leaves `surface` alone without one.
 void CharacterGroundSurface(Entity* entity, uint8_t* surface);
+// The spline's surface properties (0x004A1440) carry the flag (bit 9 of
+// the property word) that keeps a character riding it from recording a
+// respawn point there. (sly::physics::ReadSplineSurface).
+bool SplineBlocksRespawn(ape::world::ApeSplineInstance* spline);
 // Listener (+0xF4) slot 46 (+0xB8). NOTE: meaning unknown; when it answers,
 // the entity's sounds get register 3 = 9.
 bool ListenerSlot46(class EntityListener* listener);

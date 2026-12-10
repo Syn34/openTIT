@@ -2785,6 +2785,18 @@ float ChassisSpeed(const PhysicsBody* chassis)
 }
 } // namespace
 
+// The game subclass destructors: the steering frees its last wheel angles
+// and the Havok part its per-wheel steer flags; the driver input holds no
+// arrays. Each comes as a plain and a deleting destructor (vtables
+// 0x00B1B940 / 0x00B1B960 slots 0 and 1).
+// @func 0x0075D220 VehicleSteering::~VehicleSteering
+// @func 0x0075D7B4 VehicleSteering::~VehicleSteering (deleting)
+VehicleSteering::~VehicleSteering() = default;
+
+// @func 0x0075D338 VehicleDriverInput::~VehicleDriverInput
+// @func 0x0075D908 VehicleDriverInput::~VehicleDriverInput (deleting)
+VehicleDriverInput::~VehicleDriverInput() = default;
+
 // @func 0x0023DF90 VehicleSteering::CalcSteering
 // NOTE: the default part (hkpVehicleDefaultSteering::calcSteering,
 // 0x009FD904) is written from the Havok behaviour, not decoded here.

@@ -7,10 +7,16 @@
 #include "sly/entity/Entity.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/SlyGame.h"
+#include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/gameplay/PenguinMinigames.h"
 #include "sly/game/Upgrades.h"
 #include "sly/game/goals/JobManager.h"
+#include <cmath>
 #include <cstdio>
 
 namespace sly {
@@ -164,8 +170,120 @@ void PenguinBalanceMinigame::FollowCallback(void* context, entity::Entity* owner
     static_cast<PenguinBalanceMinigame*>(context)->FollowStandIn();
 }
 
-// TODO(0x003FEAB0 PenguinBalanceMinigame::FollowStandIn)
-void PenguinBalanceMinigame::FollowStandIn() {}
+namespace {
+
+constexpr uint32_t kObj_BalanceBoard = 0x45A6A51Au;   // world object whose pivot turns
+constexpr uint32_t kBone_Carry = 0x03D69F9Cu;         // stand-in bone the prop rides on
+constexpr uint32_t kBone_LeanA = 0x7E956482u;         // the two balance bones
+constexpr uint32_t kBone_LeanB = 0x7E95647Cu;
+constexpr float kParallelLimit = 0.001f;
+constexpr float kAxisLimit = 0.0001f;
+const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};       // 0x01164B60
+
+// World transform of a bone of `owner`.
+ape::Matrix34 BoneWorld(const entity::Entity* owner, const ape::world::ApeSkeletonBone* bone)
+{
+    ape::Matrix34 world;
+    ape::world::Matrix34Mul(world, *bone->model, owner->transform);
+    return world;
+}
+
+// Shortest-arc rotation taking unit vector `from` onto unit vector `to`
+// (any half turn about an axis perpendicular to `from` when they are opposite).
+ape::Quat RotationBetween(const ape::Vec3& from, const ape::Vec3& to)
+{
+    const ape::Vec3 half = {from.x + to.x, from.y + to.y, from.z + to.z, 0.0f};
+    const float w = half.x * from.x + half.y * from.y + half.z * from.z;
+    if (std::fabs(w) > kParallelLimit) {
+        ape::Quat q = {from.y * to.z - from.z * to.y, from.z * to.x - from.x * to.z,
+                       from.x * to.y - from.y * to.x, w};
+        const float inv = 1.0f / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+    }
+    if (from.y < from.x) {
+        const float len = std::sqrt(from.z * from.z + from.x * from.x);
+        if (len < kAxisLimit)
+            return {0.0f, 0.0f, 0.0f, 1.0f};
+        return {-from.z / len, 0.0f, from.x / len, 0.0f};
+    }
+    const float len = std::sqrt(from.z * from.z + from.y * from.y);
+    if (len < kAxisLimit)
+        return {0.0f, 0.0f, 0.0f, 1.0f};
+    return {0.0f, from.z / len, -from.y / len, 0.0f};
+}
+
+// Turns the bone (its local rotation) so that its y axis points along
+// `direction` (world space).
+void LeanBone(const entity::Entity* owner, ape::world::ApeSkeletonBone* bone, const ape::Vec3& direction)
+{
+    const ape::Matrix34 world = BoneWorld(owner, bone);
+    ape::Vec3 target = direction;
+    ape::Vec3 axis = world.yAxis;
+    ape::Matrix34InvRotateVectorInPlace(target, world);
+    ape::Matrix34InvRotateVectorInPlace(axis, world);
+    const float axisInv = 1.0f / std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    const float targetInv = 1.0f / std::sqrt(target.x * target.x + target.y * target.y + target.z * target.z);
+    const ape::Vec3 from = {axis.x * axisInv, axis.y * axisInv, axis.z * axisInv, 0.0f};
+    const ape::Vec3 to = {target.x * targetInv, target.y * targetInv, target.z * targetInv, 0.0f};
+
+    ape::Matrix34 turn;
+    ape::Matrix34FromQuat(turn, RotationBetween(from, to), ape::world::kWorldZero);
+    ape::Matrix34 local;
+    ape::Matrix34MulRotation(local, turn, *bone->local);
+    local.translation = bone->local->translation;
+    *bone->local = local;
+}
+
+} // namespace
+
+// @func 0x003FEAB0 PenguinBalanceMinigame::FollowStandIn
+void PenguinBalanceMinigame::FollowStandIn()
+{
+    // The board: its own pivot (never the shared identity) turns by field_F0.
+    if (field_160[2]) {
+        ape::world::ApeObj* board = ape::world::FindInstance(kObj_BalanceBoard, 0);
+        if (board && board->m_pivot != &ape::world::kWorldIdentity) {
+            ape::Matrix34 turn;
+            ape::Matrix34FromQuat(turn, field_F0, ape::world::kWorldZero);
+            auto* pivot = const_cast<ape::Matrix34*>(board->m_pivot);
+            ape::Matrix34 turned;
+            ape::world::Matrix34Mul(turned, turn, *pivot);
+            *pivot = turned;
+            board->MarkDirty();
+            for (ape::world::ApeObj* o = board; o; o = o->GetParent())
+                o->MarkDirty();
+        }
+    }
+
+    if (field_160[3]) {
+        // The prop rides on the stand-in's carry bone.
+        const ape::Matrix34 world = BoneWorld(standIn, standIn->GetBoneByName(kBone_Carry));
+        if (prop) {
+            prop->SetTransform(world);
+            prop->SetVisible((standIn->flags & entity::kEnt_Visible) != 0, true, true, true);
+        }
+        return;
+    }
+
+    entity::GameCamera* camera = GetGame()->camera;
+    if (!camera)
+        return;
+    // The camera's up direction rolled by the tilt about its view.
+    const ape::Vec3 right = camera->transform.xAxis;
+    ape::world::ApeSkeletonBone* boneA = standIn->GetBoneByName(kBone_LeanA);
+    ape::world::ApeSkeletonBone* boneB = standIn->GetBoneByName(kBone_LeanB);
+    const float s = ape::FastSin(-tilt);
+    const float c = ape::FastCos(-tilt);
+    const ape::Vec3 lean = {right.x * s + kUp.x * c, right.y * s + kUp.y * c, right.z * s + kUp.z * c, 0.0f};
+    LeanBone(standIn, boneA, {-lean.x, -lean.y, -lean.z, 0.0f});
+    LeanBone(standIn, boneB, lean);
+
+    if (ape::world::ApeObj* object = standIn->object) {
+        object->MarkDirty();
+        if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton())
+            skeleton->flags |= ape::world::kSkelFlag_Dirty;
+    }
+}
 
 } // namespace gameplay
 } // namespace sly

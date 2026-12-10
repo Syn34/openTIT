@@ -15,6 +15,10 @@
 #include "sly/components/ComponentHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GamePlayer.h"
+#include "sly/game/AudioVoices.h"
+#include "ape/core/ApeString.h"
+#include "sly/entity/EntityDef.h"
 #include "sly/components/ComponentTuning.h"
 #include "sly/levels/ai/AIController.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -22,6 +26,8 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <vector>
 
 namespace sly {
@@ -75,17 +81,17 @@ CombatComponent::~CombatComponent()
 }
 
 // @func 0x00274EB0 CombatComponent::PlayScript
-ape::ApeAnimScriptInstance* CombatComponent::PlayScript(uint32_t scriptHash, bool restart)
+ape::ApeAnimScriptInstance* CombatComponent::PlayScript(ape::ApeAnimScript* combatScript, bool restart)
 {
     constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
-    if (script && (scriptHash != 0 || restart)) {
+    if (script && (combatScript || restart)) {
         script->SetState(kScriptState_End);
         script->SetRemoveWhenFinished(true);
         script = nullptr;
     }
-    if (scriptHash == 0)
+    if (!combatScript)
         return script;
-    script = owner->StartScript(scriptHash, 0, true);
+    script = owner->StartScript(combatScript, 0, true);
     if (!script)
         return nullptr;
     constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;   // NOTE: variable name not known
@@ -312,7 +318,7 @@ void CombatComponent::ResetState()
     // Hit reactions whose FX mode (slow time, freeze, ...) ends with them.
     // NOTE: the reaction type names are not known.
     constexpr uint32_t kFxReactions[] = {0x2DA0A51Du, 0x0020EE36u, 0x00011A6Bu, 0x8CFF6308u};
-    constexpr uint32_t kState_Reacting = 0x20000000u;   // field_28 bit 29
+    constexpr uint32_t kState_Reacting = 0x40000000u;   // field_28 bit 30
     constexpr uint32_t kState_Attacking = 0x80000000u;  // field_28 bit 31
     constexpr uint32_t kComp_Fx = 0x17;
 
@@ -339,19 +345,19 @@ void CombatComponent::ResetState()
             anim->sounds[anim->soundCount] = AnimComponent::AttachedSound{};
         }
     }
-    PlayScript(0, true);
+    PlayScript(nullptr, true);
 
     // Combat state: everything but the hit volume count (bits 7-10) and the
     // low bits goes; bit 16 is set again.
     field_28 = (field_28 & ~(0xFFFE0000u | 0xF800u | 0x60u)) | 0x10000u;
     state &= 0x001FFFFFu;
-    field_1C = 0;
-    field_20 = 0;
-    field_24 = 0;
-    field_2C[0] = 0;
-    field_2C[1] = 0;
-    field_2C[2] = 0;
-    field_2C[3] = 0;
+    queuedAttack = nullptr;
+    pendingReaction = nullptr;
+    field_24 = 0.0f;
+    phaseTime = 0.0f;
+    phaseMark = 0.0f;
+    phaseEnd = 0.0f;
+    freezeTimer = 0.0f;
     field_88[0] = nullptr;
     field_88[1] = nullptr;
 }
@@ -388,6 +394,75 @@ entity::Entity* CombatComponent::FindFinishableTarget() const
     return nullptr;
 }
 
+// @func 0x002727E0 CombatAttack::MeasureBounds
+void CombatAttack::MeasureBounds(const CombatComponent& combat, const VolumeShape& shape)
+{
+    if (boundsState >= uint32_t(g_combatRangeBBoxCache.Get()))
+        return;
+    const ape::Matrix34 ownerFrame = combat.owner->transform;
+    auto grow = [this](const ape::Vec3& lo, const ape::Vec3& hi) {
+        boundsMin.x = std::min(boundsMin.x, lo.x);
+        boundsMin.y = std::min(boundsMin.y, lo.y);
+        boundsMin.z = std::min(boundsMin.z, lo.z);
+        boundsMax.x = std::max(boundsMax.x, hi.x);
+        boundsMax.y = std::max(boundsMax.y, hi.y);
+        boundsMax.z = std::max(boundsMax.z, hi.z);
+    };
+    // Rotates a vector of the volume's frame into the owner's space.
+    auto toOwner = [&ownerFrame](const ape::Matrix34& frame, const ape::Vec3& v) {
+        ape::Vec3 out{};
+        out.x = frame.xAxis.x * v.x + frame.yAxis.x * v.y + frame.zAxis.x * v.z;
+        out.y = frame.xAxis.y * v.x + frame.yAxis.y * v.y + frame.zAxis.y * v.z;
+        out.z = frame.xAxis.z * v.x + frame.yAxis.z * v.y + frame.zAxis.z * v.z;
+        ape::Matrix34InvRotateVectorInPlace(out, ownerFrame);
+        return out;
+    };
+
+    for (int i = 0; i < combat.HitVolumeCount(); ++i) {
+        const HitVolume* volume = combat.hitVolumes[i];
+        // The volume's frame: its offset's point on the bone, the offset's
+        // rotation on the bone's axes.
+        ape::Matrix34 frame = combat.owner->BoneTransform(volume->bone, true, false);
+        ape::Vec3 point;
+        ape::Matrix34TransformPoint(point, volume->localOffset.translation, frame);
+        ape::Matrix34 rotation = volume->localOffset;
+        rotation.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        ape::Matrix34PreMultiply(frame, rotation);
+        frame.translation = point;
+        ape::Vec3 centre;
+        ape::Matrix34InvTransformPoint(centre, point, ownerFrame);
+
+        const float r = shape.extent[0];
+        switch (shape.shape) {
+        case kShape_Sphere:
+            grow({centre.x - r, centre.y - r, centre.z - r, 0.0f}, {centre.x + r, centre.y + r, centre.z + r, 0.0f});
+            break;
+        case kShape_Capsule: {
+            const float half = std::max((shape.extent[1] - r) * 0.5f, 0.001f);
+            const ape::Vec3 axis = toOwner(frame, {0.0f, half, 0.0f, 0.0f});
+            const ape::Vec3 a = {centre.x - axis.x, centre.y - axis.y, centre.z - axis.z, 0.0f};
+            const ape::Vec3 b = {centre.x + axis.x, centre.y + axis.y, centre.z + axis.z, 0.0f};
+            grow({a.x - r, a.y - r, a.z - r, 0.0f}, {a.x + r, a.y + r, a.z + r, 0.0f});
+            grow({b.x - r, b.y - r, b.z - r, 0.0f}, {b.x + r, b.y + r, b.z + r, 0.0f});
+            break;
+        }
+        case kShape_Box:
+            // The eight corners (sign table 0x01067F20, built on first use).
+            for (int corner = 0; corner < 8; ++corner) {
+                const float sx = (corner & 4) ? 1.0f : -1.0f;
+                const float sy = (corner & 2) ? 1.0f : -1.0f;
+                const float sz = (corner & 1) ? 1.0f : -1.0f;
+                const ape::Vec3 d = toOwner(frame, {sx * shape.extent[0], sy * shape.extent[1], sz * shape.extent[2], 0.0f});
+                const ape::Vec3 p = {centre.x + d.x, centre.y + d.y, centre.z + d.z, 0.0f};
+                grow(p, p);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 // @func 0x00279414 CombatComponent::Rumble
 void CombatComponent::Rumble(float strength, float duration) const
 {
@@ -398,6 +473,620 @@ void CombatComponent::Rumble(float strength, float duration) const
     const uint8_t pad = g_game->players[owner->PlayerSlot()].padIndex;
     if (pad < kLocalPlayerCount)   // NOTE: the console indexes the pad table unchecked
         GetAppRuntime().players[pad].Rumble(strength, duration);
+}
+
+namespace {
+// Hit reactions that put the owner into an FX mode while they run.
+// NOTE: the reaction type names are not known; the modes say what they are.
+constexpr uint32_t kReact_Electric = 0x2DA0A51Du;
+constexpr uint32_t kReact_Fire     = 0x0020EE36u;
+constexpr uint32_t kReact_Ice      = 0x00011A6Bu;
+constexpr uint32_t kReact_Poison   = 0x8CFF6308u;
+// Fallback death reaction of the owner's own table. NOTE: name not known.
+constexpr uint32_t kReact_DefaultDeath = 0x03DE9A54u;
+
+// Combat script states.
+constexpr uint32_t kScript_Start     = 0xBE54C60Eu;   // the attack starts
+constexpr uint32_t kScript_StartLoop = 0x717B5B58u;   // the start animation is over, charging
+constexpr uint32_t kScript_Windup    = 0x989ED0A3u;
+constexpr uint32_t kScript_Active    = 0x72C27306u;
+constexpr uint32_t kScript_Recover   = 0x3B0E0DD4u;
+constexpr uint32_t kScript_HitEnd    = 0x08207E72u;   // the active phase ended on a hit
+
+// Weapons that change what a melee hit does (definition name hashes).
+// NOTE: the weapon names are not known.
+constexpr uint32_t kWeapon_Electric = 0x635FB09Fu;   // hits shock (damage bit 11)
+constexpr uint32_t kWeapon_Plain    = 0xFE11127Cu;
+constexpr uint32_t kWeapon_400      = 0xCBEBC6C2u;   // damage bit 10
+
+constexpr uint32_t kComp_Fx = 0x17;
+constexpr uint32_t kTypeBit_Character = 3;
+// Owner flags (+0xAC) that keep the combat update from running.
+// NOTE: their meaning is not known (0x00760810 tests them).
+constexpr uint32_t kOwnerFlags_NoCombat = 0x20u | 0x40u;
+constexpr int kMovement_Air = 2;
+constexpr int kMovement_Wall = 6;
+
+constexpr float kFrame = 1.0f / 60.0f;
+
+// Rounds a phase length down to whole frames (unbounded lengths stay).
+float QuantizeToFrames(float time)
+{
+    if (!(time < FLT_MAX))
+        return FLT_MAX;
+    return float(int64_t(time / kFrame)) * kFrame;
+}
+
+ape::Vec3 Lerp(const ape::Vec3& a, const ape::Vec3& b, float t)
+{
+    ape::Vec3 out = a;
+    out.x = a.x + (b.x - a.x) * t;
+    out.y = a.y + (b.y - a.y) * t;
+    out.z = a.z + (b.z - a.z) * t;
+    return out;
+}
+
+// Length of the animation on `layer` at its current speed.
+float LayerLength(const AnimComponent* anim, uint32_t layer)
+{
+    return anim->LayerDuration(layer) * (1.0f / anim->LayerSpeed(layer));
+}
+} // namespace
+
+// @func 0x002794F0 CombatComponent::Update
+void CombatComponent::Update(float dt)
+{
+    entity::Entity* const self = owner;
+    auto* const character = (self && self->HasTypeBit(kTypeBit_Character))
+                                ? static_cast<entity::Character*>(self) : nullptr;
+    entity::EntityComponent* const physics = self->GetComponent00();
+    auto* const anim = static_cast<AnimComponent*>(self->GetCharacterComponent());
+    if (self->flags & kOwnerFlags_NoCombat)
+        return;
+
+    auto attack = [this]() { return static_cast<CombatAttack*>(field_88[0]); };
+    auto setAttack = [this](CombatAttack* a) { field_88[0] = a; };
+    auto reaction = [this]() { return static_cast<CombatReaction*>(field_88[1]); };
+    auto setBit = [this](uint32_t bit, bool on) { field_28 = on ? (field_28 | bit) : (field_28 & ~bit); };
+    auto ownReaction = [this](uint32_t type) { return *reactions.Find(type); };
+    auto isFxReaction = [](uint32_t type) {
+        return type == kReact_Electric || type == kReact_Fire || type == kReact_Ice || type == kReact_Poison;
+    };
+    auto stopLayer = [anim](uint32_t layer) {
+        if (layer)
+            anim->StopLayer(layer);
+    };
+    // Plays an attack animation on the attack's layer; a negative `length`
+    // is replaced by the animation's own length once it plays.
+    auto playAttackAnim = [this, anim, &attack](uint32_t clip, float duration, bool loop, float* length) {
+        const uint32_t layer = attack()->layer;
+        if (!clip || !anim->PlayAnim(1.0f, 0.25f, controlValue, duration, clip, layer, loop, -1))
+            return false;
+        if (length && *length < 0.0f)
+            *length = LayerLength(anim, layer);
+        return true;
+    };
+    // The player record paying for the owner's attacks, if it is a player.
+    auto payingPlayer = [character]() -> GamePlayer* {
+        if (!character || !(character->classBits & kClass_Player))
+            return nullptr;
+        return &g_game->players[character->PlayerSlot()];
+    };
+
+    // A new frame: not attacking until the phases say so, free to act.
+    field_28 = (field_28 & ~(kWord_Attacking | 0xF000u)) | kWord_Free;
+    phaseTime += dt;
+    freezeTimer += dt;
+
+    // -- a pending hit starts its reaction ----------------------------------------
+    if ((state & kState_HitPending) &&
+        (!(field_28 & kWord_Reacting) || phaseTime >= reaction()->Time(2))) {
+        CombatReaction* next = pendingReaction;
+        if (!next && (field_28 & kWord_Reacting))
+            next = *CombatReactions().Find(reaction()->reactionNext);
+        if (!next)
+            next = ownReaction(0);
+        if (next && (state & kState_Fatal)) {
+            CombatReaction* death = *CombatReactions().Find(next->reactionDeath);
+            if (!death)
+                death = ownReaction(kReact_DefaultDeath);
+            if (death)
+                next = death;
+        }
+        if (next) {
+            RemoveAllHitVolumes();
+            audio::StopVoice(voice, true);
+            field_88[1] = next;
+            const int movement = physics ? entity::PhysicsCompMovementMode(physics) : 0;
+            field_28 |= kWord_Reacting;
+            setBit(kWord_ReactAir, movement == kMovement_Air);
+            phaseTime = 0.0f;
+            phaseMark = next->Time(1);
+            phaseEnd = next->Time(0);
+            if (next->field_6C)
+                anim->StopLayer(next->field_6C);
+            const int animIndex = movement == kMovement_Air ? 1 : movement == kMovement_Wall ? 2 : 0;
+            const uint32_t clip = next->Anim(animIndex);
+            if (character)
+                character->EndScript19C();
+            const bool played = anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, -1);
+            if (!played && clip)
+                ape::TempFormat("Reaction '%s': failed to play anim %s", next->name, ape::TempHexString(clip));
+            if (phaseEnd < 0.0f)
+                phaseEnd = played ? LayerLength(anim, 0) : 0.0f;
+            Rumble(1.0f, 0.5f);
+            PlayScript(next->script, true);
+            if (auto* fx = static_cast<FxComponent*>(self->GetComponent(kComp_Fx, nullptr))) {
+                uint32_t mode = FxComponent::kMode_None;
+                switch (next->type) {
+                case kReact_Electric: mode = FxComponent::kMode_Electricity; break;
+                case kReact_Fire:     mode = FxComponent::kMode_Fire; break;
+                case kReact_Ice:      mode = FxComponent::kMode_Ice; break;
+                case kReact_Poison:   mode = (state & kState_Fatal) ? FxComponent::kMode_Poison : 0u; break;
+                default: break;
+                }
+                if (mode != FxComponent::kMode_None) {
+                    fx->SetMode(mode);
+                    fx->timeout = -1.0f;
+                }
+            }
+        }
+        state &= ~(kState_HitPending | kState_Fatal);
+    }
+
+    // -- the reaction runs ------------------------------------------------------
+    if (field_28 & kWord_Reacting) {
+        if (phaseTime >= phaseEnd) {
+            // Over: the FX mode it drove ends (unless the owner died), its
+            // loop animation plays and the default reaction is current.
+            field_28 &= ~(kWord_Reacting | kWord_ReactAir);
+            auto* fx = static_cast<FxComponent*>(self->GetComponent(kComp_Fx, nullptr));
+            const bool alive = !character || static_cast<entity::ScriptedEntity*>(character)->health > 0.0f;
+            if (fx && alive && isFxReaction(reaction()->type))
+                fx->SetMode(FxComponent::kMode_None);
+            if (const uint32_t loop = reaction()->Anim(3))
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, loop, 0, true, -1);
+            field_88[1] = ownReaction(0);
+        } else {
+            if ((field_28 & kWord_ReactAir) && (state & kState_Cancel)) {
+                // Touched ground: the landing reaction takes over.
+                if (CombatReaction* land = *CombatReactions().Find(reaction()->reactionLand)) {
+                    field_88[1] = land;
+                    field_28 &= ~kWord_ReactAir;
+                    if (land->field_6C)
+                        anim->StopLayer(land->field_6C);
+                    anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, land->Anim(0), 0, false, -1);
+                    PlayScript(land->script, false);
+                }
+            }
+            setBit(kWord_Free, phaseTime >= phaseMark);
+            if (phaseTime < reaction()->Time(2))
+                field_28 |= kWord_12;
+        }
+        // The request made meanwhile is kept for later.
+        if (QueuedKind() == 0)
+            SetQueuedKind(RequestedKind());
+    }
+    if ((field_28 & kWord_Reacting) ||
+        (character && static_cast<entity::ScriptedEntity*>(character)->health <= 0.0f)) {
+        state &= ~kState_Cancel;
+        return;
+    }
+
+    // -- cancel ---------------------------------------------------------------------
+    if (state & kState_Cancel) {
+        const uint32_t phase = Phase();
+        if (phase != 0 && phase != 5) {
+            RemoveAllHitVolumes();
+            PlayScript(nullptr, true);
+            SetPhase(0);
+            phaseTime = 0.0f;
+            setAttack(attack()->NextAttack(CombatAttack::kNext_Land));
+            if (attack()) {
+                state |= 1u << 29;
+            } else {
+                state = (state & 0x1FFFFFFFu) | (QueuedKind() << 29);
+                phaseEnd = FLT_MAX;
+            }
+        }
+    }
+
+    // -- the attack phases (a phase change may run the next phase at once) -----
+    bool done;
+    do {
+        done = true;
+        field_28 &= ~kWord_13;
+        // Whether something is requested; the queued kind stays unless
+        // nothing is (then it is the request, i.e. none).
+        auto noteRequest = [this, &setBit]() {
+            setBit(kWord_NoRequest, RequestedKind() == 0);
+            if ((field_28 & kWord_NoRequest) && QueuedKind() == 0)
+                SetQueuedKind(RequestedKind());
+        };
+        switch (Phase()) {
+        case 5: {   // combo window: a new request chains, else back to idle
+            field_28 &= ~(kWord_NoRequest | (7u << 25) | kWord_Held);
+            if (const uint32_t kind = RequestedKind()) {
+                CombatAttack* next = attack()->NextAttack(AttackSlot(kind));
+                if (!next)
+                    next = Attack(AttackSlot(kind));
+                if (next) {
+                    setAttack(next);
+                    SetPhase(0);
+                    phaseTime = 0.0f;
+                    phaseEnd = next->PhaseTime(0, 0);
+                    done = false;
+                }
+            } else if (phaseTime >= phaseEnd) {
+                SetPhase(0);
+                setAttack(nullptr);
+                done = false;
+                phaseTime = 0.0f;
+                phaseEnd = FLT_MAX;
+            }
+            field_28 |= kWord_Combo;
+            setBit(kWord_Free, done);
+            break;
+        }
+
+        case 4: {   // recovery: a queued attack chains once past the mark
+            setBit(kWord_NoRequest, RequestedKind() == 0);
+            if ((field_28 & kWord_NoRequest) && QueuedKind() == 0)
+                SetQueuedKind(RequestedKind() | (attack()->autoNext & 3));
+            // NOTE: when the queued kind has no attack, the console drops it
+            // and skips the end-of-phase test this frame.
+            bool chained = false;
+            bool dropped = false;
+            if (const uint32_t kind = QueuedKind(); kind && phaseTime >= phaseMark) {
+                CombatAttack* next = attack()->NextAttack(AttackSlot(kind));
+                if (!next)
+                    next = Attack(AttackSlot(kind));
+                if (next) {
+                    setAttack(next);
+                    phaseTime = 0.0f;
+                    SetPhase(0);
+                    phaseEnd = next->PhaseTime(0, 0);
+                    done = false;
+                    chained = true;
+                } else {
+                    SetQueuedKind(0);
+                    dropped = true;
+                }
+            }
+            if (!chained) {
+                if (!dropped && phaseTime >= phaseEnd) {
+                    SetPhase(5);
+                    phaseTime = 0.0f;
+                    phaseEnd = attack()->PhaseTime(5, 0);
+                    done = false;
+                    PlayScript(nullptr, true);
+                } else {
+                    if (attack()->Flag4A1B522D() && phaseTime < phaseMark)
+                        field_28 |= kWord_12;
+                    setBit(kWord_Free, phaseTime >= phaseMark);
+                }
+            }
+            setBit(kWord_Combo, !(attack()->flags & CombatAttack::kFlag_D679B744));
+            break;
+        }
+
+        case 3: {   // active: the hit volume grows and hits
+            noteRequest();
+            CombatAttack* const a = attack();
+            const float t = phaseEnd > 1e-5f ? std::min(1.0f, phaseTime / phaseEnd) : 0.0f;
+            const CombatAttack::VolumeShape shape =
+                CombatAttack::MakeVolumeShape(a->shape, Lerp(a->ColSize(0), a->ColSize(1), t));
+            ape::Matrix34 frame;
+            ape::Matrix34FromQuat(frame, a->ColRotation(), Lerp(a->ColOffset(0), a->ColOffset(1), t));
+            if (a->flags & CombatAttack::kFlag_559E77BA)
+                hitEntities.Clear();
+            bool endedByHit = false;
+            if (UpdateHitVolumes(dt, &frame, &shape)) {
+                // NOTE: the console leaves the whole update here when a hit
+                // moved the attack out of the active phase.
+                if (Phase() != 3)
+                    return;
+                if (a->flags & CombatAttack::kFlag_08207E72) {
+                    phaseTime = phaseEnd;
+                    endedByHit = true;
+                }
+            }
+            a->MeasureBounds(*this, shape);
+            if (phaseTime < phaseEnd) {
+                if (a->Flag4A1B522D())
+                    field_28 |= kWord_12;
+                field_28 &= ~kWord_Free;
+                setBit(kWord_14, a->Flag74E91E4E());
+                break;
+            }
+            // Over: on to the recovery.
+            RemoveAllHitVolumes();
+            a->boundsState = uint8_t(std::min<int>(a->boundsState + 1, 3));
+            field_28 &= ~kWord_Finishable;
+            SetPhase(4);
+            phaseTime -= phaseEnd;
+            if (script) {
+                if (endedByHit && script->GetScript() && script->GetScript()->FindState(kScript_HitEnd))
+                    script->SetState(kScript_HitEnd);
+                else
+                    script->SetState(kScript_Recover);
+            }
+            if (a->flags & CombatAttack::kFlag_501DA6AA)
+                stopLayer(a->layer);
+            float length = a->PhaseTime(4, 0);
+            if (length == 0.0f) {
+                phaseMark = 0.0f;
+            } else {
+                phaseEnd = length;
+                phaseMark = a->PhaseTime(4, 1);
+                length = 0.0f;
+                if (a->animF && anim->PlayAnim(1.0f, 0.0f, 0.0f, phaseEnd, a->animF, a->layer, false, -1)) {
+                    const float animLength = LayerLength(anim, a->layer);
+                    if (phaseMark < 0.0f)
+                        phaseMark = animLength;
+                    if (phaseEnd < 0.0f)
+                        phaseEnd = animLength;
+                    anim->SetLayerTime(phaseTime, false, a->layer);
+                    length = phaseEnd;
+                }
+            }
+            phaseEnd = QuantizeToFrames(length);
+            done = false;
+            break;
+        }
+
+        case 2: {   // windup: then the hit volume comes up
+            noteRequest();
+            if (phaseTime < phaseEnd) {
+                field_28 &= ~kWord_Free;
+                setBit(kWord_14, attack()->Flag74E91E4E());
+                break;
+            }
+            CombatAttack* const a = attack();
+            phaseTime -= phaseEnd;
+            SetPhase(3);
+            if (script)
+                script->SetState(kScript_Active);
+            float length = a->PhaseTime(3, 0);
+            if (length != 0.0f) {
+                const bool loop = (a->flags & CombatAttack::kFlag_501DA6AA) != 0;
+                phaseEnd = length;
+                if (a->animA && anim->PlayAnim(1.0f, 0.25f, controlValue, loop ? -1.0f : length, a->animA,
+                                               a->layer, loop, -1)) {
+                    if (phaseEnd < 0.0f)
+                        phaseEnd = loop ? FLT_MAX : LayerLength(anim, a->layer);
+                    anim->SetLayerTime(phaseTime, false, a->layer);
+                    length = phaseEnd;
+                } else if (length < 0.0f) {
+                    length = FLT_MAX;
+                }
+            }
+            const bool lasts = length > 0.0f;
+            phaseEnd = QuantizeToFrames(length);
+
+            // The hit volume, at its start size on the attack's bone.
+            const CombatAttack::VolumeShape shape = CombatAttack::MakeVolumeShape(a->shape, a->ColSize(0));
+            ape::Matrix34 frame;
+            ape::Matrix34FromQuat(frame, a->ColRotation(), a->ColOffset(0));
+            HitVolumeDamage damage;
+            damage.reaction = a->reactType;
+            damage.damageTypes = a->damageTypes;
+            damage.damage = a->Damage(1);
+            damage.impulse = a->Impulse(1);
+            damage.sideA = a->Flag621926AD();
+            damage.sideB = !(field_28 & kWord_Held);
+            damage.attack = a;
+            damage.hitScript = a->hitScript;
+            if (character) {
+                if (entity::Entity* weapon = character->WeaponEntity()) {
+                    const uint32_t weaponName = weapon->def ? weapon->def->nameHash : 0;
+                    if (weaponName == kWeapon_Electric) {
+                        damage.reaction = kReact_Electric;
+                        damage.damageTypes |= 0x800;
+                    } else if (weaponName == kWeapon_400) {
+                        damage.damageTypes |= 0x400;
+                    }
+                }
+            }
+            AddHitVolume(shape, damage, frame, a->colBoneName);
+            a->MeasureBounds(*this, shape);
+            if (!lasts) {
+                done = false;
+                break;
+            }
+            field_28 &= ~kWord_Free;
+            setBit(kWord_14, a->Flag74E91E4E());
+            break;
+        }
+
+        case 1: {   // start: charge into the charged attack, or wind up
+            CombatAttack* a = attack();
+            if (phaseEnd >= 0.0f && phaseTime >= phaseEnd && a->NextAttack(CombatAttack::kNext_Charge)) {
+                // Held long enough: the charged attack starts over.
+                a = a->NextAttack(CombatAttack::kNext_Charge);
+                if (character) {
+                    if (const CombatAttack* upgrade = a->ResolveUpgrade(character))
+                        a = const_cast<CombatAttack*>(upgrade);
+                }
+                setAttack(a);
+                if (PlayScript(a->script, true))
+                    script->SetState(kScript_Start);
+                phaseTime = 0.0f;
+                phaseEnd = a->PhaseTime(1, 0);
+                field_28 &= ~kWord_StartLoop;
+                phaseMark = a->PhaseTime(1, 1);
+                if (phaseMark == 0.0f) {
+                    if (a->animCL)
+                        anim->StopLayer(a->layer);
+                    field_28 |= kWord_StartLoop;
+                } else {
+                    playAttackAnim(a->animCS, phaseMark, false, &phaseMark);
+                }
+                done = false;
+                break;
+            }
+            const bool windup = (phaseEnd >= 0.0f && phaseTime >= phaseEnd) ||
+                                (HeldKind() == 0 && phaseTime >= phaseMark);
+            if (windup) {
+                phaseTime = 0.0f;
+                SetPhase(2);
+                if (character && a->Damage(1) > 0.0f) {
+                    // The target is warned (standard enemies may dodge).
+                    // NOTE: the console asks the character's virtual slot
+                    // 94 for the targeting component.
+                    if (auto* targeting = static_cast<const TargetingComponent*>(entity::EntityComponent01(character))) {
+                        entity::Entity* target = targeting->NextTarget(0, nullptr);
+                        if (target && target->listener) {
+                            if (auto* controller = dynamic_cast<levels::ai::AIController*>(target->listener))
+                                controller->OnAttacked(character);
+                        }
+                    }
+                }
+                if (script)
+                    script->SetState(kScript_Windup);
+                audio::StopVoice(voice, true);
+                if (field_28 & kWord_StartLoop)
+                    stopLayer(a->layer);
+                stopLayer(a->field_40);
+                phaseEnd = a->PhaseTime(2, 0);
+                if (phaseEnd != 0.0f && !playAttackAnim(a->animW, phaseEnd, false, &phaseEnd))
+                    phaseEnd = 0.0f;
+                // A finisher: time slows down on a target the attack would
+                // finish (not more often than FreezeTimeMin).
+                if ((a->flags & CombatAttack::kFlag_EC86D714) && freezeTimer >= g_combatFreezeTimeMin.Get()) {
+                    entity::Entity* target = FindFinishableTarget();
+                    setBit(kWord_Finishable, target != nullptr);
+                    if (target) {
+                        g_game->SetTimeScale(1, g_combatFreezeScalar.Get(),
+                                             phaseEnd + g_combatFreezeDuration.Get(), false);
+                        freezeTimer = 0.0f;
+                    }
+                }
+                done = false;
+                break;
+            }
+            // Released before the start window: an attack with switch
+            // EFF0622E is dropped.
+            if ((a->flags & CombatAttack::kFlag_EFF0622E) && HeldKind() == 0 && phaseTime < phaseMark) {
+                if (field_28 & kWord_StartLoop)
+                    stopLayer(a->layer);
+                setAttack(nullptr);
+                SetPhase(0);
+                phaseTime = 0.0f;
+                phaseEnd = 0.0f;
+                PlayScript(nullptr, true);
+            }
+            if (Phase() == 1 && character && character->StopAnim(attack()->layer, false) &&
+                !(field_28 & kWord_StartLoop)) {
+                // The start animation is over: the charge loop plays.
+                a = attack();
+                field_28 |= kWord_StartLoop;
+                if (a->animCL)
+                    anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, a->animCL, a->layer, true, -1);
+                if (script)
+                    script->SetState(kScript_StartLoop);
+                if (audio::SoundNameHasDef(a->sound)) {
+                    audio::StopVoice(voice, true);
+                    voice = audio::PlaySound(a->sound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+                }
+            }
+            field_28 &= ~kWord_Free;
+            field_28 |= kWord_Held;
+            if (Phase() == 1) {
+                const uint32_t bit = (field_28 & kWord_StartLoop) ? CombatAttack::kFlag_D305ED40
+                                                                  : CombatAttack::kFlag_D305ED47;
+                setBit(kWord_13, (attack()->flags & bit) != 0);
+            }
+            break;
+        }
+
+        case 0: {   // idle: start the requested (or automatic) attack
+            CombatAttack* a = attack();
+            phaseEnd = a ? a->PhaseTime(0, 0) : 0.0f;
+            if (const uint32_t kind = RequestedKind()) {
+                if (!a)
+                    a = queuedAttack;
+                if (!a) {
+                    setAttack(nullptr);
+                    a = Attack(AttackSlot(kind));
+                }
+                setAttack(a);
+            } else if (const uint32_t held = HeldKind()) {
+                // A held request starts attacks with switch 408701E0.
+                CombatAttack* candidate = a ? a : queuedAttack;
+                if (!candidate)
+                    candidate = Attack(AttackSlot(held));
+                a = attack();
+                if (candidate && (candidate->flags & CombatAttack::kFlag_408701E0)) {
+                    state = (state & 0x1FFFFFFFu) | (held << 29);
+                    setAttack(candidate);
+                    a = candidate;
+                }
+            }
+            if (!a)
+                break;
+            // An automatic attack (TimeAuto) waits for its time.
+            if (RequestedKind() == 0 && QueuedKind() == 0 && phaseTime < phaseEnd)
+                break;
+            CombatAttack* const sneak = a->NextAttack(CombatAttack::kNext_Sneak);
+            if (sneak && character && character->IdleStateValue(true))
+                a = sneak;
+            if (character) {
+                if (const CombatAttack* upgrade = a->ResolveUpgrade(character))
+                    a = const_cast<CombatAttack*>(upgrade);
+                if (GamePlayer* player = payingPlayer()) {
+                    // The power cost comes off the meter; an attack the
+                    // meter cannot pay does not start.
+                    // NOTE: the console leaves the meter negative then.
+                    const float left = player->meter - a->powerCost;
+                    player->HoldMeter(left);
+                    if (!(left >= 0.0f))
+                        break;
+                }
+            }
+            setAttack(a);
+            SetPhase(1);
+            queuedAttack = nullptr;
+            setBit(kWord_NoRequest, RequestedKind() == 0);
+            state &= 0x1FFFFFFFu;
+            SetQueuedKind(0);
+            field_28 &= ~(kWord_StartLoop | kWord_Finishable);
+            hitEntities.Clear();
+            controlValue = field_24;
+            if (PlayScript(a->script, true))
+                script->SetState(kScript_Start);
+            phaseTime = 0.0f;
+            phaseEnd = a->PhaseTime(1, 0);
+            phaseMark = a->PhaseTime(1, 1);
+            if (phaseMark == 0.0f) {
+                if (a->animCL)
+                    anim->StopLayer(a->layer);
+            } else {
+                playAttackAnim(a->animCS, phaseMark, false, &phaseMark);
+            }
+            // Attacking breaks the cloak.
+            if (auto* fx = static_cast<FxComponent*>(self->GetComponent(kComp_Fx, nullptr))) {
+                if (fx->CurrentMode() == FxComponent::kMode_Cloak)
+                    fx->SetMode(FxComponent::kMode_None);
+            }
+            done = false;
+            break;
+        }
+
+        default:
+            break;
+        }
+    } while (!done);
+
+    // Attacking in phases 1-4; a player's meter does not recharge meanwhile.
+    const uint32_t phase = Phase();
+    const bool attacking = phase > 0 && phase < 5;
+    setBit(kWord_Attacking, attacking);
+    if (attacking && attack()->powerCost > 0.0f) {
+        if (GamePlayer* player = payingPlayer())
+            player->HoldMeter(player->meter);
+    }
+    state &= ~kState_Cancel;
 }
 
 } // namespace components

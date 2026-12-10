@@ -12,6 +12,14 @@ FrameClock& GetFrameClock()
     return s_clock;
 }
 
+// An out-of-line copy of the clock getter that returns the frame delta
+// (the clock is built on first use).
+// @func 0x0074D778 FrameDeltaTime
+float FrameDeltaTime()
+{
+    return GetFrameClock().deltaTime;
+}
+
 // @func 0x005DBB60 RunFrameClockProgress
 void RunFrameClockProgress()
 {

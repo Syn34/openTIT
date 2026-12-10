@@ -232,7 +232,11 @@ void SkinSetScript(void* skin, uint32_t script, int partIndex)
 
 void SetGlobalValue0108562C(float value) { (void)value; }
 void EntitySetTimeScale(WorldObject* entity, float scale) { (void)entity; (void)scale; }
-void GameWorldSetTimeScale(int channel, float scale, float duration, bool flag) { (void)channel; (void)scale; (void)duration; (void)flag; }
+void GameWorldSetTimeScale(int channel, float scale, float duration, bool flag)
+{
+    if (g_game)
+        g_game->SetTimeScale(channel, scale, duration, flag);
+}
 void* RenderInstanceFindMaterial(ape::ApeRefCounted* object, uint32_t materialHash) { (void)object; (void)materialHash; return nullptr; }
 void* MaterialAnimData(void* material) { (void)material; return nullptr; }
 void MaterialAnimSetUSpeed(void* anim, float speed) { (void)anim; (void)speed; }

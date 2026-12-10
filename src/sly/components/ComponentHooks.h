@@ -88,6 +88,10 @@ ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAn
 ape::ApeRefCounted* EntityScriptObject(entity::Entity* entity);
 // Entity virtual slot 24 (+0x60): NOTE: busy / engaged flag (base 0x007377D8).
 void EntitySetBusy(entity::Entity* entity, bool busy);
+// A spawned pickup entity (type bit 0x40, class not ported): it cannot be
+// collected for `seconds` (+0x24C, +0x1B0 bit 6, +0x250 bit 27). True when
+// its definition's +0x1B4 is set. NOTE: field meanings from 0x00268300 only.
+bool PickupDelayCollection(entity::Entity* pickup, float seconds);
 // Gadget component (type 0x1A) word +0xF4 bits 20-27: the gadget mode.
 uint32_t GadgetMode(entity::EntityComponent* gadget);
 

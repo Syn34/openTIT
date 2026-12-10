@@ -41,14 +41,7 @@ ape::TuningFloat g_throwGlobalGravityScalar("Game.Economy.ThrowCollectible.Globa
 ape::TuningFloat g_throwCoinIncreasePercent("Game.Economy.ThrowCollectible.CoinIncreasePercent", 1.5f);
 ape::TuningFloat g_throwBoltIncreasePercent("Game.Economy.ThrowCollectible.BoltIncreasePercent", 2.0f);
 
-namespace {
-// 0x80-byte records (16 reserved) used by 0x004AE498/0x004AED50 and cleared by
-// ResetWindGlobals. NOTE: contents not identified.
-struct UnitRecord80 {
-    uint8_t bytes[0x80];
-};
-ape::ApeTArray<UnitRecord80> g_unitRecords(16);                      // 0x010C2480
-} // namespace
+ape::ApeTArray<CollectibleSpawnRequest> g_collectibleSpawnRequests(16);   // 0x010C2480
 
 ape::TuningBool g_debugDisplayMemory("Debug.Display.Memory", false);
 ape::TuningBool g_debugDisplayMemoryRsxMain("Debug.Display.Memory (RSX Main)", false);

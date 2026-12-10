@@ -439,6 +439,23 @@ public:
             scale *= timeRamp.value;
         return scale;
     }
+    // Sets game speed channel `channel` (0: +0x128588, 1: +0x128594): its
+    // scale, the value it heads for and the byte after them. NOTE: the
+    // combat update passes (slow-motion scale, duration, false), so the
+    // second value is probably a duration rather than a target.
+    // @func 0x00760B78 SlyGame::SetTimeScale
+    void SetTimeScale(int channel, float scale, float target, bool flag)
+    {
+        if (channel == 0) {
+            timeScaleA = scale;
+            timeScaleATarget = target;
+            field_128590 = flag;
+        } else {
+            timeScaleB = scale;
+            timeScaleBTarget = target;
+            field_12859C = flag;
+        }
+    }
     // @func 0x00787D44 SlyGame::EndSlowMotion
     void EndSlowMotion() { timeRamp.active = false; }
     // +0x1282D8 bit 31: the audio rate ramp.

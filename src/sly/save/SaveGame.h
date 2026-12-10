@@ -27,7 +27,10 @@ enum SaveResult : int32_t {
 // Why the last load failed (0 = no specific reason).
 enum SaveFailReason : int32_t {
     kSaveFail_None    = 0,
+    kSaveFail_Canceled  = 1,   // cloud: the network start dialog was cancelled
+    kSaveFail_NoCloudData = 2, // cloud: nothing stored for this account
     kSaveFail_NoData  = 3,
+    kSaveFail_NotSignedIn = 4, // cloud: account not signed in / restricted
     kSaveFail_Corrupt = 5,
 };
 
@@ -46,6 +49,14 @@ int32_t RequiredSpace();
 bool ContinueSaveAvailable();
 int32_t SaveSettings(const void* data);
 int32_t LoadSettings(void* out);
+
+// Cross-save ("cloud") transfers of the progress block. The console keeps
+// one copy per account in PSN title storage so the Vita version can pick it
+// up; the PC version keeps it in <data>/savedata/BCUS98247_CLOUD/. Same
+// polling contract as the other operations (kSave_Busy / Success / Failed);
+// both fail at once while the save system is unavailable.
+int32_t CloudUploadSave(const void* data, size_t size);
+int32_t CloudDownloadSave(void* out, size_t size);
 
 SaveFailReason GetLastSaveFailReason();
 bool IsSaveInProgress();           // drives the "saving" icon

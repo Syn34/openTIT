@@ -9,7 +9,15 @@
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/math/ApeMath.h"
 #include "sly/components/Components.h"
+#include "sly/components/FxComponent.h"
+#include "sly/components/ShootingComponent.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/game/SlyGame.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/objects/CharacterMoveTuning.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/goals/JobManager.h"
@@ -373,6 +381,313 @@ bool CharacterCrawlSplineFilter(ape::world::ApeSplineInstance* spline, const Cha
     const float dy = centre.y - query->point.y;
     const float dz = centre.z - query->point.z;
     return std::sqrt(dx * dx + dy * dy + dz * dz) - local.w <= query->radius;
+}
+
+namespace {
+
+// Class bits read by the message handler.
+constexpr uint64_t kClass_Player = 0x1;                 // class bit 0: a player character
+constexpr uint64_t kClass_HasTarget = 0x2;              // a combat target to show
+constexpr uint64_t kClass_Armed = 0x4;                  // a target / weapon out (meter variant)
+constexpr uint64_t kClass_MeterState = 0x8;             // the HUD meter's state
+constexpr uint64_t kClass_Poisoned = 0x40;              // the poison tint is shown
+constexpr uint64_t kClass_StateBusy = 0x8000;           // see HandleState16
+constexpr uint64_t kClass_Aiming = 0x80000;             // the shooting component aims
+constexpr uint64_t kClass_NoAutoTarget = 0x4000000;     // no automatic combat target
+constexpr uint64_t kClass_RequestGameState6 = 1ull << 38;   // NOTE: name from its use here
+
+// Entity flags read by the handler. NOTE: names unknown.
+constexpr uint32_t kEnt_20 = 0x20;
+constexpr uint32_t kEnt_40 = 0x40;
+
+// Abilities named after their use here. NOTE: guessed.
+constexpr int kAbility_TargetCombat = 16;   // a target gets the target marker
+constexpr int kAbility_PromptA = 50;        // prompts shown while busy and standing / walking
+constexpr int kAbility_PromptCarry = 51;    // ... while carrying a character
+constexpr int kAbility_PromptB = 52;
+constexpr int kAbility_Cloak = 56;          // the cloak power button
+constexpr int kAbility_SlowTime = 57;       // the slow time power button
+constexpr int kAbility_ManualTarget = 70;   // no automatic combat target
+constexpr int kAbilityTotal = 0x6B;
+
+// Controller actions of the power buttons.
+constexpr uint32_t kAction_Cloak = 14;
+constexpr uint32_t kAction_SlowTime = 28;
+constexpr uint32_t kComp_Fx = 0x17;
+
+constexpr uint32_t kReaction_Poison = 0x20CE2C3Au;
+constexpr float kPi2 = 6.2831855f;
+constexpr float kDegToRad = 0.017453292f;
+constexpr float kMinTargetDistance = 1e-5f;
+
+int TeamOfEntity(const Entity* e) { return int((e->flags >> 22) & 3); }
+
+// The fade, flash or tint flags of +0x3C8 ask for the instance render pass
+// (0x0074BB5C).
+bool NeedsInstanceRender(const Character* c)
+{
+    return (c->flags3C8 & 0x70) != 0;
+}
+
+// A power button: switches the fx component to `mode` when it is off, the
+// player has meter and the ability is usable, and back off when it is on.
+void TogglePower(components::FxComponent* fx, uint32_t mode, bool usable, float meter)
+{
+    const uint32_t current = fx->CurrentMode();
+    if (current == mode)
+        fx->SetMode(components::FxComponent::kMode_None);
+    else if (current == components::FxComponent::kMode_None && meter > 0.0f && usable)
+        fx->SetMode(mode);
+}
+
+// TODO(0x0012FE98): throw preview of a carried entity (aim arc and end
+// point objects, receptacle slots) - not ported.
+void UpdateThrowPreview(Character* c, float dt)
+{
+    (void)c;
+    (void)dt;
+}
+
+// TODO(0x0012EB80): ground surface / footing update of a player (4.9 KB,
+// needs the spline surface properties 0x004A1440) - not ported.
+void UpdateGroundSurface(Character* c, float dt)
+{
+    (void)c;
+    (void)dt;
+}
+
+} // namespace
+
+void Character::UpdateCombatTarget()
+{
+    using objects::g_characterCombatRadiusMin;
+    using objects::g_characterCombatRadiusMax;
+    const float rangeSq = g_characterCombatRadiusMin.Get() * g_characterCombatRadiusMin.Get();
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    Entity* best = nullptr;
+
+    // Look for a better target when automatic targeting is on.
+    if (!AbilityUsable(kAbility_ManualTarget) && !(classBits & kClass_NoAutoTarget)) {
+        levels::ai::AIManager* ai = levels::ai::GetAIManager();
+        auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
+        const bool enemyNear = ai && ai->FindNearestEnemy(g_characterCombatRadiusMax.Get(), Position(), true);
+        const bool stickPushed = input->magnitude >= objects::g_characterCombatTgtSwitchJoyMin.Get();
+        if (enemyNear && targeting && (!reference1A4 || stickPushed)) {
+            const ape::Matrix34 aim = targeting->AimFrame();
+            // The stick picks the direction while pushed, else the facing.
+            const ape::Vec3 dir = stickPushed ? input->move : transform.zAxis;
+            const float maxAngle = objects::g_characterCombatTgtSwitchAngleMax.Get() * kDegToRad;
+            const float angleWeight = objects::g_characterCombatTgtSwitchAngleWeight.Get();
+            float bestScore = 3.4028235e38f;
+            for (Entity* cand = targeting->NextTarget(0, nullptr); cand; cand = targeting->NextTarget(0, cand)) {
+                const ape::Vec3 point = cand->GetAimPoint();
+                const ape::Vec3 fromAim = {point.x - aim.translation.x, point.y - aim.translation.y,
+                                           point.z - aim.translation.z, 0.0f};
+                if (!cand->HasTypeBit(3) || TeamOfEntity(cand) == TeamOfEntity(this))
+                    continue;
+                if (fromAim.x * fromAim.x + fromAim.y * fromAim.y + fromAim.z * fromAim.z > rangeSq)
+                    continue;
+                if (!cand->listener || !cand->listener->AllowsInteraction())
+                    continue;
+                ape::Vec3 flat = {point.x - Position().x, 0.0f, point.z - Position().z, 0.0f};
+                const float dist = std::sqrt(flat.x * flat.x + flat.z * flat.z);
+                if (dist < kMinTargetDistance) {
+                    best = cand;
+                    bestScore = 0.0f;
+                    continue;
+                }
+                flat.x /= dist;
+                flat.z /= dist;
+                const float angle = ape::AngleFromCosine(flat.x * dir.x + flat.y * dir.y + flat.z * dir.z);
+                // Switching away from a target only within the angle limit.
+                if (reference1A4 && angle > maxAngle)
+                    continue;
+                const float near = std::min(dist / g_characterCombatRadiusMin.Get(), 1.0f);
+                const float score = (1.0f - angleWeight) * near + angleWeight * (angle / kPi2);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = cand;
+                }
+            }
+            // NOTE: Debug.Display.CharOpponent drew the candidates here.
+            if (best && best != reference1A4) {
+                SetReference1A4(best);
+                return;
+            }
+        }
+    }
+
+    // The current target goes when it died or left the outer radius.
+    if (!reference1A4)
+        return;
+    bool drop = !reference1A4->IsAlive();
+    if (!drop) {
+        // NOTE: slot 80; targets are characters (scripted entities).
+        auto* scripted = static_cast<ScriptedEntity*>(reference1A4);
+        if (scripted->IsDead()) {
+            drop = true;
+        } else {
+            const ape::Vec3& p = reference1A4->Position();
+            const float dx = p.x - Position().x, dy = p.y - Position().y, dz = p.z - Position().z;
+            const float r = g_characterCombatRadiusMax.Get();
+            drop = dx * dx + dy * dy + dz * dz >= r * r;
+        }
+    }
+    if (drop)
+        SetReference1A4(best);
+}
+
+// @func 0x001305C0 Character::OnMessage
+bool Character::OnMessage(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    const bool update = msg.type == StateMachine::kMsg_Update;
+    const float dt = update ? msg.dt : 0.0f;
+
+    // A player flagged for it hands over to the game's state 6.
+    if ((classBits & kClass_RequestGameState6) && (classBits & kClass_Player) && g_game->cutsceneQueue.Count() == 0 &&
+        g_game->requestedMainState == 1 && g_game->GetState(1) != 6) {
+        g_game->ChangeState(1, 6);
+        g_game->StateData(1)[0] = 1;
+        SetClassBit(kClass_RequestGameState6, false);
+        return true;
+    }
+
+    UpdateTimedFade(dt);
+    if (update && IsAlive() && NeedsInstanceRender(this))
+        AddToInstanceRenderList(this);
+    if (listener && !ListenerAllowsUpdate(listener))
+        return true;
+    if (update && field_17C)
+        field_17C->Update(dt);
+
+    switch (msg.type) {
+    case StateMachine::kMsg_Enter:
+    case StateMachine::kMsg_Exit:
+    case StateMachine::kMsg_LateUpdate:
+        return DispatchStateMessage(msg);
+    case StateMachine::kMsg_Update:
+        break;
+    default:
+        return true;
+    }
+
+    // The aim UI is shown again by the throw preview when needed.
+    if (aimArcObject)
+        aimArcObject->SetVisible(false, false);
+    if (aimEndObject)
+        aimEndObject->SetVisible(false, false);
+
+    if (!(classBits & kClass_Player)) {
+        if (reference1A4) {
+            reference1A4->Release(false);
+            reference1A4 = nullptr;
+        }
+        classBits &= ~kClass_Armed;
+    } else {
+        for (int i = 0; i < kAbilityTotal; ++i)
+            SetAbilityBits3(i, 0);
+        UpdateCombatTarget();
+        SetClassBit(kClass_Armed, reference1A4 != nullptr);
+        const bool marker = reference1AC ||
+                            ((classBits & kClass_Armed) && !(classBits & kClass_StateBusy) &&
+                             AbilityUsable(kAbility_TargetCombat));
+        SetClassBit(kClass_HasTarget, marker);
+        if (auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this))) {
+            if (shooting->aimChanged) {
+                SetClassBit(kClass_Aiming, shooting->aiming);
+                if (shooting->cooldownRunning)
+                    classBits |= kClass_Armed;
+                UpdateSkin(!shooting->cooldownRunning);
+            } else if (!shooting->aiming && shooting->attackDone && !(classBits & kClass_Armed)) {
+                classBits |= kClass_Armed;
+                UpdateSkin(true);
+            }
+        }
+    }
+    if (reference1AC && !reference1AC->IsAlive()) {
+        reference1AC->Release(false);
+        reference1AC = nullptr;
+    }
+
+    // Poison: damage over time; a dose that would kill arrives as a hit.
+    if (poisonTime > 0.0f) {
+        const float step = std::min(dt, poisonTime);
+        poisonTime -= step;
+        const float amount = poisonDamageRate * step;
+        if (amount >= health) {
+            EntityHitRecord hit;
+            hit.reaction = kReaction_Poison;
+            hit.vec10 = {0.0f, 0.0f, 0.0f, 0.0f};   // NOTE: console global 0x01164B40
+            hit.data.knock.amount = amount;
+            hit.data.knock.knockback = 0.0f;
+            OnHitCategory3(hit);
+        } else {
+            Damage(amount, nullptr, kReaction_Poison);
+        }
+        classBits |= kClass_Poisoned;
+    }
+    UpdateSkin(false);
+    if (classBits & kClass_Player) {
+        const uint8_t* color = opacityColor;
+        uint8_t poison[4];
+        if (classBits & kClass_Poisoned) {
+            const ape::xml::Color8 c = objects::g_characterOutlineColorPoison.Get();
+            poison[0] = c.r;
+            poison[1] = c.g;
+            poison[2] = c.b;
+            poison[3] = c.a;
+            color = poison;
+        }
+        SetTint(kOpacityTintAmount, color, false);
+    }
+    UpdateThrowPreview(this, dt);
+
+    // The state handlers, unless someone else drives the character.
+    const bool driven = (flags & (kEnt_20 | kEnt_40)) && !(flags & kEnt_4000) &&
+                        (field_17C != extController || field_17C == controller);
+    if (!driven) {
+        do {
+            if (msg.abort)
+                return false;
+        } while (!DispatchStateMessage(msg));
+    }
+    if (msg.abort)
+        return false;
+
+    if (classBits & kClass_StateBusy) {
+        const int state = GetState(0);
+        if (state == 0 || state == 1) {
+            SetAbilityBits3(kAbility_PromptA, 1);
+            SetAbilityBits3(kAbility_PromptB, 1);
+            if (carried && carried->HasTypeBit(3))
+                SetAbilityBits3(kAbility_PromptCarry, 1);
+        }
+    }
+
+    if (classBits & kClass_Player) {
+        auto* fx = static_cast<components::FxComponent*>(field_17C ? GetComponent(kComp_Fx) : nullptr);
+        if (fx) {
+            const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+            const float meter = g_game->players[PlayerSlot()].meter;
+            if (input->WentDown(kAction_Cloak))
+                TogglePower(fx, components::FxComponent::kMode_Cloak, AbilityUsable(kAbility_Cloak), meter);
+            if (input->WentDown(kAction_SlowTime))
+                TogglePower(fx, components::FxComponent::kMode_SlowTime, AbilityUsable(kAbility_SlowTime), meter);
+        }
+        UpdateDisguiseButton(dt);
+        UpdateTint(dt, false);
+        UpdateGroundSurface(this, dt);
+        g_game->SetPlayerMeterVariant(uint32_t(int8_t(flags >> 24)), (classBits & kClass_Armed) != 0);
+        g_game->SetPlayerMeterState(uint32_t(int8_t(flags >> 24)), (classBits & kClass_MeterState) != 0);
+    } else {
+        EndQueuedScripts();
+    }
+
+    if (field_1B4 > 0.0f)
+        field_1B4 -= dt;
+    field_3E8 = field_3E8 > dt ? field_3E8 - dt : 0.0f;
+    return true;
 }
 
 } // namespace entity

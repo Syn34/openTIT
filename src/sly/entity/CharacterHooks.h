@@ -228,6 +228,9 @@ float RigidBodyMass(void* body);
 void RecordMeleeHit(Entity* victim, const struct EntityHitRecord& hit);
 // AI listener byte +0x131 bit 3: the character ignores damage.
 bool ListenerIgnoresDamage(EntityListener* listener);
+// Listener (+0xF4) virtual slot 36 (+0x90): false stops the character's
+// message handling (Character::OnMessage). NOTE: meaning guessed.
+bool ListenerAllowsUpdate(EntityListener* listener);
 // Game world reactions to damage: a player (0x0047BC68) or a tracked NPC (0x0047C1F0).
 void GameWorldPlayerDamaged(uint32_t player);
 void GameWorldNpcDamaged(Entity* entity);

@@ -129,8 +129,16 @@ public:
     // The scripted attributes, then the two vectors (the second given in
     // degrees) (0x000CBF88).
     void Parse(ape::xml::XmlElement* elem);
+    // +0x110 (settings.field_20) is the spawner's word: SpawnProjectile
+    // (0x000EDE30) copies the definition's +0x148 there.
     PhysicalSettings settings;          // +0xF0
-    entity::Entity* owner = nullptr;    // +0x114 set by whoever launches the entity
+    // +0x114 set by whoever launches the entity (SpawnProjectile stores the
+    // shooter here; FillInstanceDesc copies it to the description's +0xF4).
+    // NOTE: the -1.0 / FLT_MAX / byte block at +0x114/+0x118/+0x11C seen in
+    // the economy spawner 0x004AE498 belongs to TargetableCPlacement (vtable
+    // 0x00B18B30, built at sp+0x150 there), not to this class (vtable
+    // 0x00B12CB8, 0x114 bytes + owner); both layouts are right as they are.
+    entity::Entity* owner = nullptr;
 };
 struct PhysicalInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;

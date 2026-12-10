@@ -278,7 +278,7 @@ void CameraBehaviorTrigger::ApplyBehavior(Entity* entity)
         if (!mode || !ownDef->vehicle)
             return;
         // Everything but the heading return.
-        camera::VehicleChaseSettings& target = mode->targetSettings;
+        camera::VehicleChaseSettings& target = mode->goalSettings;
         const camera::VehicleChaseSettings heading = target;
         target = *ownDef->vehicle;
         target.headingReturnMinTimeDefault = heading.headingReturnMinTimeDefault;

@@ -31,6 +31,8 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeTags.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/SplineSurface.h"
+#include "sly/entity/Character.h"
 #include "sly/objects/Trigger.h"
 
 #include <vector>
@@ -468,8 +470,25 @@ ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::wor
 
 // TODO(physics component +0x198): the physics component is not modelled here.
 uint8_t PhysicsCompSurface(const EntityComponent*) { return 0; }
-// TODO(0x004A1440 surface material properties)
-void CharacterGroundSurface(Entity*, uint8_t*) {}
+// Part of 0x000DB348 Entity::PlaySound: the rail's spline surface record;
+// its second byte is the sound surface (0 when the spline has no surface
+// tags, as the console copies the defaulted record either way).
+void CharacterGroundSurface(Entity* entity, uint8_t* surface)
+{
+    ape::world::ApeSplineInstance* spline =
+        static_cast<Character*>(entity)->AttachedSpline(nullptr, nullptr, nullptr);
+    if (!spline)
+        return;
+    physics::SplineSurface props;
+    physics::ReadSplineSurface(spline, &props);
+    *surface = props.field_01;
+}
+bool SplineBlocksRespawn(ape::world::ApeSplineInstance* spline)
+{
+    physics::SplineSurface props;
+    physics::ReadSplineSurface(spline, &props);
+    return (props.flags & physics::SplineSurface::kFlag_NoRespawn) != 0;
+}
 // TODO(listener slot 46)
 bool ListenerSlot46(EntityListener*) { return false; }
 bool ListenerSlot32(EntityListener*) { return false; }

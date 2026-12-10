@@ -153,6 +153,7 @@ void RecordMeleeHit(Entity* victim, const EntityHitRecord& hit)
         AwardTrophyByName(kTrophy_MeleeHit);
 }
 bool ListenerIgnoresDamage(EntityListener* listener) { (void)listener; return false; }
+bool ListenerAllowsUpdate(EntityListener* listener) { (void)listener; return true; }
 void GameWorldPlayerDamaged(uint32_t player) { (void)player; }
 void GameWorldNpcDamaged(Entity* entity) { (void)entity; }
 ape::Vec3 PhysicsCompUpVector(EntityComponent* component) { return PhysicsOf(component)->CollisionSize(); }

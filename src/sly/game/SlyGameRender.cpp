@@ -19,6 +19,9 @@
 #include "agl/AglParticleEmitter.h"
 #include "agl/AglRenderQueue.h"
 #include "agl/AglState.h"
+#include "agl/AglInit.h"
+#include "agl/AglShader.h"
+#include <algorithm>
 #include "ape/level/ApeGuiMovie.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeLightLink.h"
@@ -724,6 +727,58 @@ void DrawGadgetScene()
     if (agl::AglRenderTarget* view = agl::GetRenderingView())
         view->RunPostProcess(kRunAllPostEffects);
     DrawBucket(kBucket_UI);
+}
+
+// "Game.DarkScreen.*" values (sly/tuning/GameTuning.cpp).
+extern ape::TuningFloat g_gameDarkScreenDistance;
+extern ape::TuningFloat g_gameDarkScreenRamp;
+extern ape::TuningFloat g_gameDarkScreenMinValue;
+
+// @func 0x00466208 SetupDarkScreenPass
+// Blending keeps the frame scaled by the program's alpha; the eye depth is
+// the only texture. Constant 0 holds the camera's depth range, constant 1
+// the distance (>= 0), the ramp (>= 1e-5) and the minimum value (0..1).
+// NOTE: the console binds no program here; the dark screen programs are
+// loaded by the post-process code.
+void SetupDarkScreenPass(SlyGame& game)
+{
+    agl::gpu::CommandList& cmd = agl::Cmd();
+    cmd.SetDepthMask(false);
+    cmd.SetDepthTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(agl::gpu::BlendFactor::SrcAlpha, agl::gpu::BlendFactor::SrcAlpha,
+                     agl::gpu::BlendFactor::Zero, agl::gpu::BlendFactor::One);
+    cmd.SetBlendEquation(agl::gpu::BlendEquation::Add, agl::gpu::BlendEquation::Add);
+    agl::BindTexture(agl::GetEyeDepthImage(), 0, 0);
+
+    const agl::AglRenderTarget* camera = game.mainView->renderCopy;
+    const float zNear = camera->zNear;
+    const float zFar = camera->zFar;
+    const float depthParams[4] = { zNear, zFar, 1.0f / zNear, (zNear - zFar) / (zFar * zNear) };
+    agl::SetShaderConstant(0, depthParams);
+
+    const float distance = std::max(g_gameDarkScreenDistance.Get(), 0.0f);
+    const float ramp = std::max(g_gameDarkScreenRamp.Get(), 1e-5f);
+    float minValue = g_gameDarkScreenMinValue.Get();
+    if (minValue > 1.0f)
+        minValue = 1.0f;
+    if (minValue < 0.0f)
+        minValue = 0.0f;
+    const float params[4] = { distance, ramp, minValue, 0.0f };
+    agl::SetShaderConstant(1, params);
+
+    agl::CommitDrawState();
+    agl::SetDefault3DState();
+    agl::InvalidateRenderState();
+}
+
+// @func 0x00466574 DrawPostProcessOverlays
+void DrawPostProcessOverlays()
+{
+    if (g_gameDarkScreenEnabled.Get())
+        SetupDarkScreenPass(*g_game);
+    gameplay::RippleGridExecute();
 }
 
 } // namespace sly

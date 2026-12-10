@@ -16,6 +16,8 @@ namespace ape { namespace xml { class XmlElement; } }
 namespace sly {
 namespace components {
 
+class CombatComponent;
+
 // A hit reaction (0x80 bytes). Attribute names in quotes are recovered, the
 // others keep their hash.
 class CombatReaction {
@@ -57,6 +59,19 @@ public:
         kReact_AnimRot = 0x20000000u,
     };
 
+    // Times of the reaction (0x0074BFF8): 0 how long it lasts ("TimeMax";
+    // negative: the length of its animation), 1 when it may be left early
+    // ("TimeMin"), 2 how long it ignores a new hit (field_40).
+    float Time(int index) const;
+    // Animation `index`: 0 on the ground, 1 in the air, 2 on a wall, 3 the
+    // loop played once the reaction is over. NOTE: the console reads these
+    // with CombatAttack::Anim (0x00760840; same offsets).
+    uint32_t Anim(int index) const
+    {
+        const uint32_t anims[] = {animGnd, animAir, animWall, animLoop};
+        return anims[index];
+    }
+
     char name[0x20] = {};               // +0x04
     uint32_t nameHash = 0;              // +0x24
     uint32_t animGnd = 0;               // +0x28
@@ -74,7 +89,7 @@ public:
     uint32_t flags = 0;                 // +0x60 Flags
     float frictionScalar = 1.0f;        // +0x64
     ape::ApeAnimScript* script = nullptr;   // +0x68 resolved in the global library
-    uint32_t field_6C = 0;              // +0x6C
+    uint32_t field_6C = 0;              // +0x6C NOTE: an animation layer, stopped when the reaction starts
     uint32_t reactionNext = 0;          // +0x70
     uint32_t reactionDeath = 0;         // +0x74
     uint32_t reactionLand = 0;          // +0x78
@@ -198,8 +213,31 @@ public:
     // Accessors the combat update uses.
     // Clip `index` of the attack: 0 AnimCS, 1 AnimCL, 2 AnimW, 3 AnimA, 4 AnimF.
     uint32_t Anim(int index) const;
-    // The registered attack named by follow-up `index` (0x00760858).
+    // The registered attack named by follow-up `index` (0x00760858): 0-5
+    // the follow-up for attack slot 0-5 (only 0-2 can be given; 3-5, the
+    // movement mode 2 slots, stay empty), 6 AttackCharge, 7 AttackLand,
+    // 8 AttackSneak.
+    static constexpr int kNext_Charge = 6;
+    static constexpr int kNext_Land = 7;
+    static constexpr int kNext_Sneak = 8;
     CombatAttack* NextAttack(int index) const;
+    // Phase times (0x00760AE0), `bound` 0 / 1 of `phase`: 0 TimeAuto,
+    // 1 the start window (max / min), 2 TimeWindup, 3 TimeActive, 4 the
+    // recovery window (max / min), 5 TimeCombo. NOTE: the second value of
+    // phases 0 and 5 is never set by the parser (0).
+    float PhaseTime(int phase, int bound) const;
+    // Damage / impulse: 0 the maximum, 1 the minimum (0x00760B18 / 0x00760B30).
+    // @func 0x00760B18 CombatAttack::Damage
+    float Damage(int index) const { return index ? damageMin : damageMax; }
+    // @func 0x00760B30 CombatAttack::Impulse
+    float Impulse(int index) const { return index ? impulseMin : impulseMax; }
+    // Switch tests the combat update uses.
+    // @func 0x00760B00 CombatAttack::Flag4A1B522D
+    bool Flag4A1B522D() const { return (flags & kFlag_4A1B522D) != 0; }
+    // @func 0x00760B48 CombatAttack::Flag621926AD
+    bool Flag621926AD() const { return (flags & kFlag_621926AD) != 0; }
+    // @func 0x00760B60 CombatAttack::Flag74E91E4E
+    bool Flag74E91E4E() const { return (flags & kFlag_74E91E4E) != 0; }
     // Hit volume size / offset at the start (0) or the end (1) of the attack.
     ape::Vec3 ColSize(int index) const;
     ape::Vec3 ColOffset(int index) const;
@@ -214,6 +252,12 @@ public:
         float extent[3] = {};
     };
     static VolumeShape MakeVolumeShape(int32_t shape, const ape::Vec3& size);
+    // Grows the hit volume bounds (in the owner's space) by where `combat`'s
+    // hit volumes of `shape` are now: a sphere by its radius, a capsule by
+    // both end spheres, a box by its eight corners. Does nothing once the
+    // bounds were measured over EntityComp.Combat.RangeBBoxCache attacks
+    // (boundsState, raised by the combat update) (0x002727E0).
+    void MeasureBounds(const CombatComponent& combat, const VolumeShape& shape);
 
     char name[0x20] = {};                // +0x04
     uint32_t nameHash = 0;               // +0x24
@@ -262,8 +306,8 @@ public:
     ape::ApeAnimScript* hitScript = nullptr;  // +0x140
     float powerCost = 0.0f;              // +0x144
     Upgrade upgrades[kMaxUpgrades] = {}; // +0x148
-    // +0x44 bits 22-23: the bounds are measured. NOTE: written by the
-    // combat update, which is not ported.
+    // +0x44 bits 22-23: attacks the bounds were measured over (up to 3).
+    // Raised by the combat update each time an active phase ends.
     uint8_t boundsState = 0;
 };
 

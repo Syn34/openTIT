@@ -9,6 +9,7 @@
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/levels/nav/NavGraph.h"
+#include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
 
@@ -76,6 +77,31 @@ physics::Body* CloneNamed(const physics::Body& source, const char* name)
 constexpr uint32_t kNavMode_Static1 = 0x29846DDAu;
 constexpr uint32_t kNavMode_Static2 = 0x4438A28Fu;
 constexpr uint32_t kProp_StaticNav = 0x67E6342Bu;
+constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;   // the template chose its own layer
+constexpr uint32_t kPartFlag_Bit29 = 0x20000000u;        // NOTE: meaning unknown; puts the body on layer 5
+
+// Collision layer of a part's body (inline in 0x000C79C0): the template's
+// own layer property, else the part's layer name, else a layer by kind:
+// keyframed parts 3, bit 29 parts 5, massless bodies 2; bodies with mass
+// go by the part's field_70 (positive: 26 for bone-constrained parts,
+// otherwise 4; zero: 2; negative: 3).
+uint32_t PartCollisionLayer(const ActorPartDesc& part, const physics::Body& source)
+{
+    if (source.HasProperty(kProp_CollisionLayer))
+        return uint32_t(source.GetProperty(kProp_CollisionLayer, 0));
+    if (part.field_78)
+        return physics::CollisionLayerFromName(part.field_78);
+    if (part.partFlags & ActorDef::kPartFlag_Keyframed)
+        return 3;
+    if (part.partFlags & kPartFlag_Bit29)
+        return 5;
+    if (!(source.Mass() > 0.0f))
+        return 2;
+    const float kind = part.field_60[4];
+    if (kind > 0.0f)
+        return (part.partFlags & ActorDef::kPartFlag_BoneConstraint) ? 26 : 4;
+    return kind == 0.0f ? 2 : 3;
+}
 
 } // namespace
 
@@ -94,6 +120,8 @@ void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode)
         body->RemoveProperty(key);
     if (navMode == kNavMode_Static1 || navMode == kNavMode_Static2)
         body->SetProperty(kProp_StaticNav, 1);
+    body->SetFilterInfo(physics::MakeFilterInfo(PartCollisionLayer(part, *source),
+                                                physics::FilterGroup(body->FilterInfo())));
     return body;
 }
 
@@ -357,7 +385,8 @@ void RigidBodySetTransform(void* body, const ape::Matrix34& transform)
 // Without constraints only the body itself is woken.
 void RigidBodyWakeConnected(void* body)
 {
-    RigidBodyActivate(body);
+    if (physics::Body* b = ToBody(body))
+        physics::ActivateConstrainedBodies(b);
 }
 
 void RigidBodyClearHalfA6(void* body)

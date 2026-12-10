@@ -68,6 +68,13 @@ struct GamePlayer {
     // the maximum +0x64. Skipped once while kFlag_MeterHold is set; the flag
     // is cleared either way.
     void UpdateMeter(float dt);
+    // Sets the meter and holds its recharge for this frame.
+    // @func 0x0074E804 GamePlayer::HoldMeter
+    void HoldMeter(float value)
+    {
+        meter = value;
+        flags |= kFlag_MeterHold;
+    }
     // The running job's goal named `name` (Goal::nameHash), or null
     // (0x00465F30).
     goals::Goal* FindGoal(uint32_t name) const;

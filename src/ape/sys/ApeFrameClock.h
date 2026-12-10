@@ -39,6 +39,8 @@ extern float g_measuredFrameTime;
 void BeginClockFrame();
 
 FrameClock& GetFrameClock();
+// Seconds elapsed in the current frame (the clock's deltaTime).
+float FrameDeltaTime();
 // Runs the progress callback, if one is installed.
 void RunFrameClockProgress();
 

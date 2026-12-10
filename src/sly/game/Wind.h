@@ -12,6 +12,7 @@ namespace sly {
 
 class WorldObject;
 namespace entity { class Entity; class EntityDef; }
+namespace physics { class Body; class Action; }
 
 enum WindState : int32_t {
     kWind_Off       = 0,
@@ -28,9 +29,26 @@ struct WindDef {
 // The wind acting on one entity inside a wind field. On the console it is a
 // Havok unary action (0xA0 bytes) on the entity's rigid body (+0x18); this
 // port keeps only the game side.
+class WindSystem;
+
 class WindInstance {
 public:
     WindInstance();
+    // Wind on `owner` from `field` (0x004A9270): takes a reference on the
+    // owner (and, on the console, on the field), copies its position and
+    // starts fading in. `def` gives the fade times (the console reads them
+    // from the field, +0x64/+0x68).
+    WindInstance(entity::Entity* owner, WindSystem* field, const WindDef* def, float field24, float field28,
+                 float gustTime, float field98, bool gustEnabled);
+    // Drops the owner reference taken by the constructor above (0x004A948C;
+    // deleting form 0x004A9524).
+    ~WindInstance();
+    WindInstance(const WindInstance&) = delete;
+    WindInstance& operator=(const WindInstance&) = delete;
+
+    // The owner's body left the physics world: the instance leaves its
+    // field (0x004A9764, Havok entityRemovedCallback).
+    void OnBodyRemoved();
 
     // Switches state; fades are scaled by how far the weight has to move.
     void SetState(WindState newState);
@@ -39,15 +57,44 @@ public:
     // runs to its end state (0x004AC820).
     void Update(float dt);
 
+    // Starts pushing `body` (the owner's rigid body) with this wind: a
+    // world action applies it every physics step. On the console the
+    // instance itself is the hkpUnaryAction on the body (+0x18).
+    void AttachBody(physics::Body* body);
+    // Takes the action out of the body's world.
+    void DetachBody();
+    // The same wind on another body (hkpAction::clone, 0x004AC718): the
+    // copy keeps owner, field and the two coefficients, starts without
+    // gusts and is not added to any world. Null without a body.
+    WindInstance* Clone(physics::Body* newBody) const;
+    // One physics step of `dt` seconds: applies the wind in substeps of at
+    // most 1/15 s (0x004AC5D8, applyAction).
+    void ApplyAction(float dt);
+    // One substep: wind forces on every part of the body's shape, scaled by
+    // the fade, the field's strength and the gust, applied as impulses
+    // (0x004AC210).
+    void ApplyStep(float dt);
+
     entity::Entity* owner = nullptr;   // +0x1C
-    const WindDef* def = nullptr;   // +0x20
+    const WindDef* def = nullptr;   // +0x20 (console: the WindSystem itself)
+    WindSystem* field = nullptr;    // +0x20 field the instance belongs to (when known)
+    // +0x24 how much the body's own velocity counts against the wind
+    // (relative wind = wind - velocityDrag * point velocity); 0 ignores it.
+    float field_24 = 0.0f;
+    // +0x28 convex hulls are pushed as their bounding box scaled by this
+    // when it is positive (see ConvexHullBoxWind).
+    float field_28 = 0.0f;
     WindState state = kWind_Off;    // +0x2C
     FloatTween fade;                // +0x30 writes 'weight'
     FloatTween gust;                // +0x54
     ape::Vec3 position{};           // +0x80 copied from the owner each frame
     float weight = 0.0f;            // +0x90
     float gustTime = 0.0f;          // +0x94 seconds for a full gust ramp
+    float field_98 = 0.0f;          // +0x98 NOTE: meaning unknown
     bool gustEnabled = false;       // +0x9C
+    bool holdsOwnerRef = false;     // PC: the owner reference was taken (by the full constructor)
+    physics::Body* body = nullptr;  // +0x18 the body the wind pushes
+    physics::Action* action = nullptr;   // PC: world action while attached
 };
 
 // Settings of a wind field (the block 0x004ACD68 copies; the wind triggers
@@ -99,6 +146,11 @@ public:
     // away from (kind 1) / towards (kind 2) its origin; `out` is left alone
     // within 0.5 (squared) of the origin and for other kinds (0x004AD340).
     void DirectionAt(const ape::Vec3& point, ape::Vec3& out) const;
+
+    // Takes `wind` out of the active or fading list (unordered removal) and
+    // out of the physics world; the instance itself is not deleted
+    // (0x004A95FC).
+    void DetachInstance(WindInstance* wind);
 
     // Fades every source out (false) or back in (true).
     void SetEnabled(bool enabled);
@@ -161,5 +213,9 @@ void ResetWindGlobals();
 // return them. NOTE: B (0x02D45643) is also what El Jefe's roar spawns.
 entity::EntityDef* CacheWindResourceA();
 entity::EntityDef* CacheWindResourceB();
+// True when `entity` is a live player entity whose player plays Sly with
+// the wrench cane (extra 7) chosen on the extras page; pickpocketing then
+// gives bolts (CacheWindResourceA) with the bolt bonus.
+bool PlayerHasSlyWrench(const entity::Entity* entity);
 
 } // namespace sly

@@ -7,7 +7,24 @@
 #include "sly/game/WorldInterface.h"
 #include "sly/entity/Entity.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/entity/Character.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 
+#include "ape/math/ApeMath.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/EntityTuning.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/EntityPartFrame.h"
+#include "sly/game/GamePlayer.h"
+#include "sly/game/PlayerAbilities.h"
+#include "sly/levels/nav/NavGraph.h"
+#include "sly/physics/PhysicsWorld.h"
+
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -21,8 +38,12 @@ namespace {
 // (0x42361175 and 0x02D45643).
 void* g_windResourceA = nullptr;
 void* g_windResourceB = nullptr;
+// 0x00F65F74 the coin definition (0xF214F06E), cached by PlayerHasSlyWrench
+// and ThrowCollectibles.
+void* g_windResourceC = nullptr;
 uint32_t g_windGlobal74 = 0;
-uint32_t g_windGlobal80 = 0;
+// 0x00F65F80 seconds until a thrown health pickup may appear again.
+float g_healthSpawnCooldown = 0.0f;
 uint32_t g_windGlobal2488 = 0;
 
 void WarnInvalidState(WindState state)
@@ -43,6 +64,38 @@ void StartFade(FloatTween& fade, float from, float to, float duration)
 WindInstance::WindInstance()
 {
     fade.target = &weight;
+}
+
+// @func 0x004A9270 WindInstance::WindInstance
+WindInstance::WindInstance(entity::Entity* owner_, WindSystem* field_, const WindDef* def_, float field24,
+                           float field28, float gustTime_, float field98, bool gustEnabled_)
+    : owner(owner_), def(def_), field(field_), field_24(field24), field_28(field28), gustTime(gustTime_),
+      field_98(field98), gustEnabled(gustEnabled_)
+{
+    fade.target = &weight;
+    if (owner) {
+        owner->AddRef();
+        holdsOwnerRef = true;
+        position = owner->Position();
+    }
+    gust.value = 0.0f;
+    SetState(kWind_FadingIn);
+}
+
+// @func 0x004A948C WindInstance::~WindInstance
+// @func 0x004A9524 WindInstance::~WindInstance (deleting)
+WindInstance::~WindInstance()
+{
+    DetachBody();
+    if (owner && holdsOwnerRef)
+        owner->Release(false);
+}
+
+// @func 0x004A9764 WindInstance::OnBodyRemoved
+void WindInstance::OnBodyRemoved()
+{
+    if (field)
+        field->DetachInstance(this);
 }
 
 // @func 0x004A9130 WindInstance::SetState
@@ -97,6 +150,350 @@ void WindInstance::Update(float dt)
         if (fade.IsFinished())
             SetState(state == kWind_FadingIn ? kWind_On : kWind_Off);
     }
+}
+
+// -- wind forces on rigid bodies -----------------------------------------------
+//
+// The console walks the Havok shape tree of the body (0x004ABC28) and adds
+// up a drag-like force and its torque for every primitive: the wind at the
+// primitive (the field's direction there, less the body's own velocity when
+// velocityDrag is set) times the area it shows to the wind. The port walks
+// physics::Shape instead: spheres, boxes, capsules and triangle meshes, with
+// the shape offset standing in for the transform / translate shapes.
+
+namespace {
+
+ape::Vec3 WV(float x, float y, float z) { return {x, y, z, 0.0f}; }
+ape::Vec3 WAdd(const ape::Vec3& a, const ape::Vec3& b) { return WV(a.x + b.x, a.y + b.y, a.z + b.z); }
+ape::Vec3 WSub(const ape::Vec3& a, const ape::Vec3& b) { return WV(a.x - b.x, a.y - b.y, a.z - b.z); }
+ape::Vec3 WScale(const ape::Vec3& a, float s) { return WV(a.x * s, a.y * s, a.z * s); }
+float WDot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+ape::Vec3 WCross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return WV(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+// Unit vector, or the vector unchanged when its length is zero (the
+// console's masked reciprocal square root).
+ape::Vec3 WUnit(const ape::Vec3& a)
+{
+    const float lengthSq = WDot(a, a);
+    return lengthSq > 0.0f ? WScale(a, 1.0f / std::sqrt(lengthSq)) : a;
+}
+
+constexpr float kWindPi = 3.14159265f;
+
+// What one substep accumulates (the console's stack block handed down the
+// shape walk).
+struct WindStep {
+    WindInstance* wind = nullptr;   // +0x00
+    ape::Vec3 force{};              // +0x10
+    ape::Vec3 torque{};             // +0x20 about the centre of mass
+    physics::Body* body = nullptr;  // +0x30
+    float dt = 0.0f;                // +0x34
+    float hullBoxScale = 0.0f;      // +0x38 WindInstance::field_28
+    WindSystem* field = nullptr;    // +0x3C
+    float velocityDrag = 0.0f;      // +0x40 WindInstance::field_24
+};
+
+// The wind felt at `point`: the field's direction there, less the body's
+// velocity at the point scaled by velocityDrag.
+ape::Vec3 WindAt(const WindStep& step, const ape::Vec3& point)
+{
+    ape::Vec3 wind = WV(0.0f, 0.0f, 0.0f);
+    if (step.field)
+        step.field->DirectionAt(point, wind);
+    if (step.velocityDrag > 0.0f) {
+        const ape::Vec3 arm = WSub(point, step.body->CenterOfMass());
+        const ape::Vec3 velocity = WAdd(step.body->LinearVelocity(), WCross(step.body->AngularVelocity(), arm));
+        wind = WAdd(wind, WScale(velocity, -step.velocityDrag));
+    }
+    return wind;
+}
+
+void AddForceAt(WindStep& step, const ape::Vec3& force, const ape::Vec3& point)
+{
+    step.force = WAdd(step.force, force);
+    step.torque = WAdd(step.torque, WCross(WSub(point, step.body->CenterOfMass()), force));
+}
+
+ape::Matrix34 ShapeFrame(const physics::Shape& shape, const ape::Matrix34& frame)
+{
+    return shape.hasOffset ? physics::Concatenate(shape.offset, frame) : frame;
+}
+
+// A sphere of `radius` at the frame's origin: the wind times (2/3)·pi·r²,
+// applied half a radius upwind of the centre.
+// @func 0x004AB940 SphereWind
+void SphereWind(WindStep& step, float radius, const ape::Matrix34& frame)
+{
+    const ape::Vec3& centre = frame.translation;
+    const ape::Vec3 wind = WindAt(step, centre);
+    if (WDot(wind, wind) <= 0.0f)
+        return;
+    const ape::Vec3 point = WAdd(centre, WScale(WUnit(wind), -0.5f * radius));
+    AddForceAt(step, WScale(wind, 2.0944f * radius * radius), point);
+}
+
+// A box of `halfExtents` around the frame's origin. The wind is taken at
+// the centre; each of the three face pairs gets the push of the wind along
+// its normal times the face area, applied at the face centre on the
+// upwind side.
+// @func 0x004AA010 BoxWind
+void BoxWind(WindStep& step, const ape::Vec3& halfExtents, const ape::Matrix34& frame)
+{
+    const ape::Vec3 wind = WindAt(step, frame.translation);
+    const float half[3] = { halfExtents.x, halfExtents.y, halfExtents.z };
+    for (int axis = 0; axis < 3; ++axis) {
+        const float area = 4.0f * half[(axis + 1) % 3] * half[(axis + 2) % 3];
+        ape::Vec3 local = WV(0.0f, 0.0f, 0.0f);
+        (&local.x)[axis] = half[axis];
+        const ape::Vec3 normal = WUnit(physics::RotateVector(frame, local));
+        const float along = WDot(normal, wind);
+        // The face whose normal points against the wind.
+        const float side = along <= 0.0f ? 1.0f : -1.0f;
+        const ape::Vec3 point = physics::TransformPoint(frame, WScale(local, side));
+        AddForceAt(step, WScale(normal, area * along), point);
+    }
+}
+
+// The side of a cylinder of `radius` from `a` to `b` (world space): the
+// part of the wind across the axis times (pi/2)·length·r, applied 2r/pi
+// from the middle of the axis on the upwind side. Returns the unit axis
+// (a - b) and the wind at the middle; a zero-length segment only samples
+// the wind at `a`.
+// @func 0x004AA740 SegmentWind
+void SegmentWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float radius, ape::Vec3& outAxis,
+                 ape::Vec3& outWind)
+{
+    const ape::Vec3 span = WSub(a, b);
+    if (std::fabs(span.x) <= 1e-6f && std::fabs(span.y) <= 1e-6f && std::fabs(span.z) <= 1e-6f) {
+        outWind = WindAt(step, a);
+        outAxis = WV(0.0f, 0.0f, 0.0f);
+        return;
+    }
+    const ape::Vec3 middle = WAdd(b, WScale(span, 0.5f));
+    const float length = std::sqrt(WDot(span, span));
+    const ape::Vec3 axis = WScale(span, 1.0f / length);
+    outAxis = axis;
+    const ape::Vec3 wind = WindAt(step, middle);
+    outWind = wind;
+    const ape::Vec3 across = WSub(wind, WScale(axis, WDot(wind, axis)));
+    const ape::Vec3 force = WScale(across, kWindPi * 0.5f * length * radius);
+    const ape::Vec3 point = WAdd(middle, WScale(WUnit(across), -0.63662f * radius));
+    AddForceAt(step, force, point);
+}
+
+// A cylinder of `radius` from `a` to `b` (shape space): its side, plus the
+// end disc facing the wind (pi·r² times the wind along the axis, at that
+// end). NOTE: the port has no cylinder shapes, so nothing reaches this.
+// @func 0x004AB690 CylinderWind
+[[maybe_unused]] void CylinderWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float radius, const ape::Matrix34& frame)
+{
+    const ape::Vec3 worldA = physics::TransformPoint(frame, a);
+    const ape::Vec3 worldB = physics::TransformPoint(frame, b);
+    ape::Vec3 axis, wind;
+    SegmentWind(step, worldA, worldB, radius, axis, wind);
+    const float along = WDot(wind, axis);
+    AddForceAt(step, WScale(axis, kWindPi * radius * radius * along), along < 0.0f ? worldA : worldB);
+}
+
+// A capsule of `radius` around `a`..`b` (shape space): the cylinder side
+// plus the two hemispherical caps. The caps are integrated in a basis of
+// the wind direction and the axis; with the axis along the wind they add
+// up to the sphere's (2/3)·pi·r²·|wind|.
+// @func 0x004AAC60 CapsuleWind
+void CapsuleWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float radius, const ape::Matrix34& frame)
+{
+    const ape::Vec3 worldA = physics::TransformPoint(frame, a);
+    const ape::Vec3 worldB = physics::TransformPoint(frame, b);
+    ape::Vec3 axis, wind;
+    SegmentWind(step, worldA, worldB, radius, axis, wind);
+    const float speed = std::sqrt(WDot(wind, wind));
+    if (speed <= 0.0f)
+        return;
+
+    // Basis: upwind (against the wind), a side axis across both, and the
+    // third axis completing it.
+    const ape::Vec3 upwind = WUnit(WScale(wind, -1.0f));
+    const ape::Vec3 side = WUnit(WCross(upwind, axis));
+    const ape::Vec3 third = WCross(upwind, side);
+    const float cosine = -WDot(axis, upwind);   // axis . wind direction
+    const float sine = -WDot(axis, third);
+    float angle;
+    if (std::fabs(cosine) >= 1.0f)
+        angle = cosine > 0.0f ? 0.0f : kWindPi;
+    else
+        angle = std::acos(cosine);
+
+    const float k = 0.666667f * speed * radius * radius;
+    const float offset = -0.25f * radius;
+    auto inBasis = [&](float t, float u) { return WAdd(WScale(third, t), WScale(upwind, u)); };
+
+    // Cap at `a` (the axis points from b to a).
+    const ape::Vec3 forceA = WScale(inBasis(sine * sine, cosine * sine - angle), k);
+    const ape::Vec3 pointA = WAdd(worldA, WScale(inBasis(sine, cosine - 1.0f), offset));
+    // Cap at `b`.
+    const ape::Vec3 forceB = WScale(inBasis(-sine * sine, angle - kWindPi - cosine * sine), k);
+    const ape::Vec3 pointB = WAdd(worldB, WScale(inBasis(-sine, -cosine - 1.0f), offset));
+    AddForceAt(step, forceA, pointA);
+    AddForceAt(step, forceB, pointB);
+}
+
+// One triangle (shape space): the wind along its normal at the centroid
+// times its area, at the centroid. Both faces push.
+// @func 0x004AB2B0 TriangleWind
+void TriangleWind(WindStep& step, const ape::Vec3& v0, const ape::Vec3& v1, const ape::Vec3& v2,
+                  const ape::Matrix34& frame)
+{
+    const ape::Vec3 e1 = WSub(v1, v0);
+    const ape::Vec3 e2 = WSub(v2, v0);
+    const ape::Vec3 cross = WCross(e1, e2);
+    const float area = 0.5f * std::sqrt(WDot(cross, cross));
+    const ape::Vec3 normal = physics::RotateVector(frame, WUnit(cross));
+    const ape::Vec3 centroid = physics::TransformPoint(frame, WAdd(v0, WScale(WAdd(e1, e2), 0.333333f)));
+    const ape::Vec3 wind = WindAt(step, centroid);
+    AddForceAt(step, WScale(normal, area * WDot(wind, normal)), centroid);
+}
+
+// A convex hull pushed as its local bounding box, scaled by
+// WindStep::hullBoxScale (used when that is positive). NOTE: the port has
+// no convex hull shapes, so nothing reaches this.
+// @func 0x004AA4D0 ConvexHullBoxWind
+[[maybe_unused]] void ConvexHullBoxWind(WindStep& step, const ape::Aabb& localBounds, const ape::Matrix34& frame)
+{
+    const ape::Vec3 half = WScale(WSub(localBounds.max, localBounds.min), 0.5f);
+    ape::Matrix34 boxFrame = physics::IdentityFrame();
+    boxFrame.translation = WSub(localBounds.max, half);
+    BoxWind(step, WScale(half, step.hullBoxScale), physics::Concatenate(boxFrame, frame));
+}
+
+// Walks a shape placed at `frame`, adding the wind on each primitive.
+// The console recurses through lists, MOPP / BV trees, meshes and the
+// transform / translate wrappers; here the shape's offset is the only
+// wrapper and meshes are walked triangle by triangle.
+// @func 0x004ABC28 ShapeWind
+void ShapeWind(WindStep& step, const physics::Shape& shape, const ape::Matrix34& frame)
+{
+    const ape::Matrix34 placed = ShapeFrame(shape, frame);
+    switch (shape.kind) {
+    case physics::ShapeKind::Sphere:
+        SphereWind(step, shape.radius, placed);
+        break;
+    case physics::ShapeKind::Box:
+        BoxWind(step, shape.halfExtents, placed);
+        break;
+    case physics::ShapeKind::Capsule:
+        CapsuleWind(step, WV(0.0f, -shape.halfExtents.y, 0.0f), WV(0.0f, shape.halfExtents.y, 0.0f), shape.radius,
+                    placed);
+        break;
+    case physics::ShapeKind::Mesh:
+        if (shape.mesh) {
+            for (size_t i = 0; i < shape.mesh->triangles.size(); ++i) {
+                ape::Vec3 a, b, c;
+                shape.mesh->Corners(i, a, b, c);
+                TriangleWind(step, a, b, c, placed);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// The world action that runs a wind instance every physics step.
+class WindAction : public physics::Action {
+public:
+    explicit WindAction(WindInstance* wind) : m_wind(wind) {}
+    void Apply(physics::World&, float dt) override { m_wind->ApplyAction(dt); }
+
+private:
+    WindInstance* m_wind;
+};
+
+} // namespace
+
+void WindInstance::AttachBody(physics::Body* newBody)
+{
+    DetachBody();
+    body = newBody;
+    if (!body)
+        return;
+    action = new WindAction(this);
+    physics::World* world = body->GetWorld();
+    (world ? *world : physics::EnsureWorld()).AddAction(action);
+}
+
+void WindInstance::DetachBody()
+{
+    if (action) {
+        if (body && body->GetWorld())
+            body->GetWorld()->RemoveAction(action);   // the world deletes it
+        else
+            physics::EnsureWorld().RemoveAction(action);
+        action = nullptr;
+    }
+}
+
+// @func 0x004AC718 WindInstance::Clone
+WindInstance* WindInstance::Clone(physics::Body* newBody) const
+{
+    if (!newBody)
+        return nullptr;
+    auto* copy = new WindInstance(owner, field, def, field_24, field_28, 0.0f, 0.0f, false);
+    copy->body = newBody;
+    // NOTE: the console also copies the action's user data (+0x10).
+    return copy;
+}
+
+// @func 0x004AC5D8 WindInstance::ApplyAction
+void WindInstance::ApplyAction(float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // Substeps of at most 1/15 s (the small epsilons keep rounding from
+    // adding a sliver of a step).
+    const float steps = dt / 0.0666667f;
+    int count = int(steps);
+    if (steps - float(count) > 1e-5f)
+        ++count;
+    const float stepTime = dt / float(count) + 1e-5f;
+    for (float remaining = dt; remaining > 0.0f; remaining -= std::min(stepTime, remaining))
+        ApplyStep(std::min(stepTime, remaining));
+}
+
+// @func 0x004AC210 WindInstance::ApplyStep
+void WindInstance::ApplyStep(float dt)
+{
+    if (!body)
+        return;
+    WindStep step;
+    step.wind = this;
+    step.body = body;
+    step.dt = dt;
+    step.hullBoxScale = field_28;
+    step.field = field;
+    step.velocityDrag = field_24;
+    step.force = WV(0.0f, 0.0f, 0.0f);
+    step.torque = WV(0.0f, 0.0f, 0.0f);
+    ShapeWind(step, body->GetShape(), body->Transform());
+
+    float scale = weight * (field ? field->strength : 0.0f);
+    // While the gust is up the push drops towards field_98 of itself.
+    if (gustEnabled && owner && (owner->flags & entity::kEnt_Alive) && (owner->classBits & 1u) &&
+        owner->GetComponent00()) {
+        const float keep = std::clamp(field_98, 0.0f, 1.0f);
+        scale *= 1.0f - gust.value * (1.0f - keep);
+    }
+
+    // hkpMotion::applyForce / applyTorque: impulses over the substep.
+    if (!body->IsDynamic())
+        return;
+    body->ApplyLinearImpulse(WScale(step.force, scale * dt));
+    // NOTE: the port's bodies have no inertia tensor; the angular impulse
+    // uses the same solid-sphere inertia as Body::ApplyPointImpulse.
+    const float radius = std::max(body->GetShape().BoundingRadius(), 0.1f);
+    const float inertia = 0.4f * body->Mass() * radius * radius;
+    body->SetAngularVelocity(WAdd(body->AngularVelocity(), WScale(step.torque, scale * dt / inertia)));
 }
 
 namespace {
@@ -273,6 +670,22 @@ bool WindSystem::HasSourceFor(const entity::Entity* owner) const
     return false;
 }
 
+// @func 0x004A95FC WindSystem::DetachInstance
+void WindSystem::DetachInstance(WindInstance* wind)
+{
+    for (std::vector<WindInstance*>* list : {&active, &fading}) {
+        for (size_t i = 0; i < list->size(); ++i) {
+            if ((*list)[i] == wind) {
+                (*list)[i] = list->back();
+                list->pop_back();
+                // NOTE: the console also removes the Havok action from its
+                // body's world here; the port has no action to remove.
+                return;
+            }
+        }
+    }
+}
+
 // @func 0x004ACB90 RemoveFromPointerArray
 void RemoveFromPointerArray(std::vector<WindSystem*>& array, WindSystem* value)
 {
@@ -297,11 +710,241 @@ void InitThrowCollectibleParams(ThrowCollectibleParams& params)
     params.offset.z = offset[2];
 }
 
-// TODO(0x004AED50 ThrowCollectibles): picks the count, then spawns and
-// launches the collectible entities around the spawner.
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kTwoPi = 6.28318531f;
+
+entity::EntityDef* CoinDef()
+{
+    if (!g_windResourceC)
+        g_windResourceC = entity::FindEntityDef(0xF214F06Eu);
+    return static_cast<entity::EntityDef*>(g_windResourceC);
+}
+
+// Health of a scripted character as a fraction of its maximum (1 without a
+// maximum).
+float HealthFraction(const entity::Entity* character)
+{
+    const auto* scripted = static_cast<const entity::ScriptedEntity*>(character);
+    return scripted->maxHealth > 0.0f ? scripted->health / scripted->maxHealth : 1.0f;
+}
+
+// Decides whether a health pickup joins the throw: only while the player is
+// hurt, with a chance that grows below Game.Economy.HealthThreshold, and at
+// most once per Game.Economy.HealthSpawnDelayTimeMax.
+bool RollHealthSpawn(const GamePlayer& player)
+{
+    if (g_healthSpawnCooldown > 0.0f)
+        return false;
+    const entity::Entity* character = player.character;
+    // NOTE: entity type bit 1 = scripted entity (health at +0x158/+0x15C).
+    if (!character || !character->HasTypeBit(1))
+        return false;
+    const float health = HealthFraction(character);
+    if (health >= 1.0f)
+        return false;
+    const float chance = health <= g_economyHealthThreshold.Get() ? g_economyLowChanceHealthSpawns.Get()
+                                                                  : g_economyHighChanceHealthSpawns.Get();
+    if (ape::RandomUnit(ape::g_gameRandom) > chance)
+        return false;
+    g_healthSpawnCooldown = g_economyHealthSpawnDelayTimeMax.Get();
+    return true;
+}
+
+// Raises a count by `bonus` (a factor), adding at least one.
+uint32_t ApplyCountBonus(uint32_t count, float bonus)
+{
+    const float extra = std::max(1.0f, float(int32_t(count)) * bonus);
+    return count + uint32_t(int32_t(extra));
+}
+
+// Velocity that throws a collectible from `from` so that it lands on `to`,
+// peaking Game.Economy.ThrowCollectible.OverShootOffset above the landing
+// height. Horizontal velocity stays zero when the arc cannot reach.
+ape::Vec3 LaunchVelocity(const ape::Vec3& from, const ape::Vec3& to)
+{
+    const physics::World* world = physics::CurrentWorld();
+    const float gravity = (world ? world->Gravity() : -9.81f) * g_throwGlobalGravityScalar.Get();
+    const float rise = to.y - from.y;
+
+    ape::Vec3 velocity{};
+    velocity.y = std::sqrt(std::max(0.0f, -2.0f * (rise + g_throwOverShootOffset.Get()) * gravity));
+
+    // Time at which the arc comes back down to the landing height:
+    // 0.5 g t^2 + vy t - rise = 0.
+    const float a = 0.5f * gravity;
+    const float discriminant = velocity.y * velocity.y + 4.0f * a * rise;
+    if (discriminant < 0.0f)
+        return velocity;
+    const float centre = velocity.y / (2.0f * a);
+    const float spread = std::sqrt(discriminant) / (2.0f * a);
+    const float time = std::fabs(spread) < 0.0001f ? -centre : std::max(spread - centre, -centre - spread);
+    velocity.x = (to.x - from.x) / time;
+    velocity.z = (to.z - from.z) / time;
+    return velocity;
+}
+
+} // namespace
+
+// @func 0x004AED50 ThrowCollectibles
+// Queues the collectibles a spawner throws to a player: coins (bolts while
+// the player plays Sly with the wrench cane), and possibly one health
+// pickup. They leave the spawner's attach point and are thrown onto the nav
+// mesh in a ring between the spawner and the player.
 void ThrowCollectibles(const ThrowCollectibleParams& params)
 {
-    (void)params;
+    auto* spawner = reinterpret_cast<entity::Entity*>(params.spawner);
+    if (!spawner)
+        return;
+    GamePlayer& player = g_game->players[params.playerIndex];
+    if (!player.character || !player.character->IsAlive())
+        return;
+
+    // Where the collectibles come from: the attach point named by the
+    // request (locator, bone or child object), moved by the request offset.
+    ape::Matrix34 frame{};
+    frame.xAxis.x = frame.yAxis.y = frame.zAxis.z = 1.0f;
+    if (spawner->IsAlive()) {
+        const ape::world::ApeLocator* locator = nullptr;
+        int bone = -1;
+        const ape::world::ApeObj* object = nullptr;
+        if (params.locator) {
+            if (ape::world::ApeDef* def = spawner->object ? spawner->object->GetDef() : nullptr) {
+                if (def->m_locators)
+                    locator = def->m_locators->Find(params.locator);
+            }
+            if (!locator) {
+                bone = spawner->FindBone(params.locator);
+                if (bone == -1)
+                    object = entity::EntityFindObject(spawner, params.locator);
+            }
+        }
+        const ape::Vec3 zero{};
+        const ape::Quat noRotation{0.0f, 0.0f, 0.0f, 1.0f};
+        frame = EntityAttachFrame(spawner, locator, bone, object, params.offset, zero, noRotation);
+    }
+    ape::Matrix34NormalizeAxes(frame);
+    const ape::Vec3 origin = frame.translation;
+
+    // A point just past the player, seen horizontally from the spawner.
+    const ape::Vec3& playerPos = player.character->Position();
+    ape::Vec3 toPlayer{playerPos.x - origin.x, 0.0f, playerPos.z - origin.z, 0.0f};
+    const float lengthSq = toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z;
+    if (lengthSq > 1e-05f) {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        toPlayer.x *= inv;
+        toPlayer.z *= inv;
+    }
+    const float adjust = g_throwPlayerPosAdjustFactor.Get();
+    const ape::Vec3 pastPlayer{playerPos.x + toPlayer.x * adjust, playerPos.y, playerPos.z + toPlayer.z * adjust, 0.0f};
+
+    // The ring is centred on the nav mesh under the spawner (or the point
+    // nearest the player when the spawner is off the mesh). Too far away and
+    // nothing is thrown.
+    const levels::NavManager* nav = levels::GetNavManager();
+    ape::Vec3 centre{};
+    if (nav && !levels::IsNearNavMesh(*nav, origin, 2.0f, -3.0f, 3.0f, &centre))
+        centre = levels::SnapToNavMesh(*nav, pastPlayer);
+    const float dx = origin.x - centre.x, dy = origin.y - centre.y, dz = origin.z - centre.z;
+    const float maxDist = g_throwMaxNoSpawnDist.Get();
+    if (dx * dx + dy * dy + dz * dz > maxDist * maxDist)
+        return;
+
+    // Coins, or bolts with the bolt bonus; the coin bonus comes from the
+    // request scale or the "coin increase" ability.
+    entity::EntityDef* collectibleDef = CoinDef();
+    float bonus = 1.0f;
+    if (PlayerHasSlyWrench(player.character)) {
+        collectibleDef = CacheWindResourceA();
+        bonus = g_throwBoltIncreasePercent.Get();
+    } else if (params.scale > 1.0f) {
+        bonus = params.scale;
+    } else if (game::PlayerProfileRef{player.index}.HasAbility(game::kAbility_CoinIncrease)) {
+        bonus = g_throwCoinIncreasePercent.Get();
+    }
+
+    // Everything thrown shares the spawner's collision group.
+    uint32_t group = spawner->GetRenderId();
+    if (group == 0 || group == 0xFFFFFFFFu) {
+        group = entity::PhysicsWorldNewCollisionGroup();
+        spawner->SetRenderId(group);
+    }
+    entity::EntityDef* healthDef = CacheWindResourceB();
+
+    uint32_t minCount = uint32_t(params.minCount);
+    uint32_t maxCount = uint32_t(params.maxCount);
+    if (params.countSource)
+        entity::LookupEntityKeyPair(params.countSource, minCount, maxCount);
+    if (maxCount > 1 && bonus > 1.0f) {
+        minCount = ApplyCountBonus(minCount, bonus);
+        maxCount = ApplyCountBonus(maxCount, bonus);
+    }
+    const int count = collectibleDef ? ape::RandomInt(ape::g_gameRandom, int(minCount), int(maxCount)) : 0;
+    const bool mayAddHealth = params.flag2C || params.flag2D;
+
+    // NOTE: the console draws both start angles in one generator call (the
+    // second from its intermediate value) and scales by 1/65536; the x offset
+    // uses the cosine of the first and the z offset the sine of the second.
+    float angleX = ape::RandomUnit(ape::g_gameRandom) * kPi;
+    float angleZ = ape::RandomUnit(ape::g_gameRandom) * kTwoPi - kPi;
+    float radius = g_throwSpawnRangeDistInit.Get();
+
+    const int total = count + (mayAddHealth ? 1 : 0);
+    int spawned = 0;
+    for (int attempt = 0; attempt < total && attempt < g_throwMaxSpawnAttempts.Get(); ++attempt) {
+        const bool isHealth = mayAddHealth && spawned >= count;
+        entity::EntityDef* def = isHealth ? healthDef : collectibleDef;
+        if (!def)
+            continue;
+        if (isHealth && !params.flag2D && !RollHealthSpawn(player))
+            return;
+
+        // Landing point on the ring (or the point past the player).
+        ape::Vec3 landing;
+        if (params.flag2E) {
+            landing = pastPlayer;
+        } else {
+            landing = {centre.x + ape::FastCos(angleX) * radius, centre.y, centre.z + ape::FastSin(angleZ) * radius, 0.0f};
+            if (nav)
+                landing = levels::SnapToNavMesh(*nav, landing);
+        }
+
+        CollectibleSpawnRequest request;
+        request.frame = frame;
+        request.def = def;
+        request.collisionGroup = group;
+        request.spawner = params.spawner;
+        request.delay = ape::RandomRange(g_throwSpawnDelayTimeMin.Get(), g_throwSpawnDelayTimeMax.Get(), ape::g_gameRandom);
+        request.flag70 = params.flag2E || params.flag2F;
+        // NOTE: definition class bit 0x20 marks the physical collectibles
+        // that are thrown and spun; the others just appear.
+        if (def->classBits & 0x20u) {
+            const float* spin = g_throwSpawnRandAngVel.Get();
+            const float* jitter = g_throwSpawnRandAngInstVel.Get();
+            request.angularVelocity.x = spin[0] + ape::RandomRange(-jitter[0], jitter[0], ape::g_gameRandom);
+            request.angularVelocity.y = spin[1] + ape::RandomRange(-jitter[1], jitter[1], ape::g_gameRandom);
+            request.angularVelocity.z = spin[2] + ape::RandomRange(-jitter[2], jitter[2], ape::g_gameRandom);
+            request.launchVelocity = LaunchVelocity(origin, landing);
+        }
+        g_collectibleSpawnRequests.PushBack(request);
+
+        if (!isHealth)
+            ++spawned;
+        // Step around the ring. NOTE: the console adds DeltaRangeAngle (34,
+        // in degrees) to the radian angles as is, and wraps the first angle
+        // by pi only.
+        const float step = g_throwDeltaRangeAngle.Get();
+        angleX += step;
+        if (angleX > kPi)
+            angleX -= kPi;
+        angleZ += step;
+        if (angleZ > kPi)
+            angleZ -= kTwoPi;
+        radius += g_throwDeltaRangeDist.Get();
+        if (radius > g_throwSpawnRangeDistMax.Get())
+            radius -= g_throwSpawnRangeDistMax.Get() - g_throwSpawnRangeDistMin.Get();
+    }
 }
 
 void SetDefaultWindDirection(const ape::Vec3& direction)
@@ -339,6 +982,28 @@ entity::EntityDef* CacheWindResourceB()
     return static_cast<entity::EntityDef*>(g_windResourceB);
 }
 
+// @func 0x004AEBE0 PlayerHasSlyWrench
+bool PlayerHasSlyWrench(const entity::Entity* entity)
+{
+    constexpr uint32_t kCane_Wrench = 0xCBEBC6C2u;   // damage type of extra 7
+    constexpr uint32_t kCharacter_Sly = 0x14120u;    // CharacterDef::characterName
+    if (!entity || !entity->IsAlive())
+        return false;
+    const int8_t slot = static_cast<int8_t>(entity->flags >> 24);
+    if (slot == -1)
+        return false;
+    // NOTE: the console looks this definition up here and never uses it.
+    if (!g_windResourceC)
+        g_windResourceC = entity::FindEntityDef(0xF214F06Eu);
+    const GamePlayer& player = g_game->players[slot];
+    if (game::ProfileProgress(player.index).caneDamageType != kCane_Wrench)
+        return false;
+    const entity::EntityDef* def = player.character ? player.character->def : nullptr;
+    if (!def || !(def->classBits & entity::kDefClass_Character))
+        return false;
+    return static_cast<const entity::CharacterDef*>(def)->characterName == kCharacter_Sly;
+}
+
 // @func 0x004AE458 ResetWindGlobals
 void ResetWindGlobals()
 {
@@ -346,7 +1011,7 @@ void ResetWindGlobals()
     g_windGlobal2488 = 0;
     g_windResourceA = nullptr;
     g_windResourceB = nullptr;
-    g_windGlobal80 = 0;
+    g_healthSpawnCooldown = 0.0f;
 }
 
 } // namespace sly

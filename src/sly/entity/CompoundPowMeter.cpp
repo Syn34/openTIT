@@ -6,6 +6,9 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/world/ApeObj.h"
 #include "sly/game/SlyGame.h"
+#include "sly/entity/AlterEgoBentley.h"
+#include "sly/objects/CharacterMoveTuning.h"
+#include "sly/gameplay/Minigame.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
 
@@ -29,6 +32,72 @@ constexpr uint32_t kBombIcons[2][3] = {
     {0x894E7ECFu, 0x894E8290u, 0x894E8651u},
 };
 } // namespace
+
+// @func 0x001753C0 CompoundEntity::SetPower
+void CompoundEntity::SetPower(uint32_t pips)
+{
+    constexpr uint32_t kMaxLevel = 10;
+    constexpr uint32_t kScript_LevelUpPlayer1 = 0x9E447FFDu;   // NOTE: script names unknown
+    constexpr uint32_t kScript_LevelUpPlayer2 = 0xE6CC47D7u;
+    constexpr float kPulseFrequency = 4.0f;
+    auto* meter = static_cast<hud::HudPowMeter*>(hud::Hud().powMeter);
+
+    // Pips [gainFrom, gainTo) are new this call.
+    const bool gained = pips > powPips;
+    uint32_t gainFrom = gained ? powPips : 0;
+    uint32_t gainTo = gained ? pips : 0;
+    powPips = pips;
+
+    if (powPips >= pipsPerLevel || objects::g_alterEgoLevelUpCheat) {
+        if (meter) {
+            if (partLevel + 1 < kMaxLevel)
+                meter->PlayIntroScript();
+            ++partLevel;
+            if (gameplay::Minigame* minigame = g_game->minigame) {
+                // NOTE: marks that the Bentley levelled up in this minigame.
+                if (minigame->flags1C & 0x20u)
+                    minigame->field_105 = 1;
+            }
+            if (partLevel > kMaxLevel) {
+                partLevel = kMaxLevel;
+            } else {
+                RefreshPowMeter();
+                hud::PlayGlobalScriptWithLevel(playerIndex == 0 ? kScript_LevelUpPlayer1 : kScript_LevelUpPlayer2,
+                                               int32_t(partLevel));
+            }
+        }
+        const bool maxed = partLevel >= kMaxLevel;
+        if (!objects::g_alterEgoLevelUpCheat && !maxed)
+            powPips -= pipsPerLevel;
+        else if (!maxed)
+            powPips = 0;
+        parts[partLevel]->Enter(this);
+        gainFrom = 0;
+        gainTo = powPips;
+        if (meter)
+            meter->PlayPipScript(int(pipsPerLevel) - 1);
+        RefreshPowMeter();
+    }
+
+    if (meter) {
+        if (partLevel >= kMaxLevel) {
+            for (int i = 0; i < 6; ++i)
+                meter->PlayPipScript(i);
+        } else if (powPips == 0) {
+            meter->PlayIntroScript();
+        } else {
+            for (uint32_t i = gainFrom; i < gainTo; ++i)
+                meter->PlayPipScript(int(i));
+        }
+    }
+    if (gained) {
+        pulseBase = pulseScale;
+        pulseTimer = pulseTime;
+        pulseFrequency = kPulseFrequency;
+    }
+    if (meter)
+        meter->SetPipCount(partLevel == kMaxLevel ? 5 : int(powPips));
+}
 
 // @func 0x0016BA60 CompoundEntity::RefreshPowMeter
 void CompoundEntity::RefreshPowMeter()

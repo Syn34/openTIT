@@ -104,6 +104,7 @@ public:
         kDefFlag_FollowObject   = 1u << 22,  // NOTE: actors always follow their object
         kDefFlag_CarryOnly      = 1u << 23,  // kind 2 only while a carry slot is free
         kDefFlag_FullNavMask    = 1u << 24,  // obstacles block every agent (mask 0xFFFF)
+        kDefFlag_NoRespawnPoint = 1u << 25,  // characters standing on the actor record no respawn point
         kDefFlag_Field26        = 1u << 26,  // new actors refuse interactions (ActorEntity::kActorFlag_NoInteraction)
         kDefFlag_KeepListeners  = 1u << 27,  // NOTE: deleted bodies keep the actor as contact listener
         kDefFlag_HitByCharacters = 1u << 28, // contacts with characters count as hits

@@ -22,6 +22,9 @@
 #include "sly/game/PlayerAbilities.h"
 #include "sly/game/Wind.h"
 #include "ape/sys/ApeGeometry.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/EntityTuning.h"
+#include "sly/entity/SpawnDefs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -698,6 +701,122 @@ void InventoryComponent::RecordPickpocketedDef(uint32_t defName)
         AwardTrophyByName(kAward_PickpocketDefs2);
     else if (kinds == g_inventoryPickpocketAward1NumDefs.Get())
         AwardTrophyByName(kAward_PickpocketDefs1);
+}
+
+// @func 0x00268300 InventoryComponent::UseItem
+bool InventoryComponent::UseItem(entity::Entity* user, bool refuseLootTables)
+{
+    constexpr uint32_t kType_Character = 0x08;
+    constexpr uint32_t kType_Pickup = 0x40;
+    constexpr int kAbility_HolderBonus = 0x35;   // NOTE: ability name unknown
+    constexpr uint32_t kThrowVolume = 0x693B0159u;
+    static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B40
+
+    InventoryEntry* entry = entries[selectedEntry];
+    if (entry->noCurrent)
+        return false;
+    entity::Entity* holder = owner;
+    const InventoryHeldSlot& slotRecord = entry->slots[entry->current];
+    const InventorySlotDesc* slot = slotRecord.slot;
+    if (slot && refuseLootTables && slot->IsLootTable())
+        return false;
+    entity::Entity* shown = entry->held[entry->current].entity;
+    if (shown)
+        shown->SetVisible(false, true, true, true);
+
+    bool result = false;
+    if (slot) {
+        // Spawn frame: the shown entity (else the holder) with unit axes.
+        entity::SpawnFrame frame((shown ? shown : holder)->transform);
+        ape::Matrix34NormalizeAxes(frame.transform);
+
+        uint32_t defName = slot->GetEntityDefName(int(slotRecord.field_04));
+        int32_t minCount = slot->countMin;
+        int32_t maxCount = slot->countMax;
+        // Raises a count by `percent` of itself, at least by one.
+        auto boost = [](int32_t count, float percent) {
+            return count + int32_t(std::max(1.0f, float(uint32_t(count)) * percent));
+        };
+        if (uint32_t(maxCount) > 1 && !slot->IsLootTable()) {
+            if (PlayerHasSlyWrench(user)) {
+                if (entity::EntityDef* bolts = CacheWindResourceA()) {
+                    defName = bolts->nameHash;
+                    minCount = boost(minCount, GlobalWindStrength());
+                    maxCount = boost(maxCount, GlobalWindStrength());
+                }
+            } else {
+                if (holder && (holder->typeBits[0] & kType_Character) &&
+                    static_cast<entity::Character*>(holder)->abilities.IsUsable(kAbility_HolderBonus)) {
+                    minCount = maxCount + 1;
+                    maxCount *= 2;
+                }
+                if (user && (user->classBits & 1) &&
+                    game::PlayerProfileRef{g_game->players[int8_t(user->flags >> 24)].index}.HasAbility(1)) {
+                    const float percent = g_inventoryCoinIncreasePickpocketPercent.Get();
+                    minCount = boost(minCount, percent);
+                    maxCount = boost(maxCount, percent);
+                }
+            }
+        }
+
+        if (defName != 0) {
+            entity::SpawnRequest request;
+            request.group.defName = defName;
+            request.group.minCount = minCount;
+            request.group.maxCount = maxCount;
+            const bool loot = slot->IsLootTable();
+            if (loot)
+                RecordPickpocketedDef(defName);
+            entity::SpawnedEntities spawned(4);
+            if (user) {
+                // Thrown towards the user, flattened.
+                ape::Vec3 dir = {user->Position().x - holder->Position().x, 0.0f,
+                                 user->Position().z - holder->Position().z, 0.0f};
+                const bool zero = std::fabs(dir.x - kZero.x) < 1e-5f && std::fabs(dir.y - kZero.y) < 1e-5f &&
+                                  std::fabs(dir.z - kZero.z) < 1e-5f;
+                if (!zero) {
+                    const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+                    dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+                }
+                entity::SpawnRequestThrown(frame, request, kThrowVolume, dir, holder, &spawned);
+            } else {
+                entity::SpawnRequestAt(frame, request, entity::EntityModuleTag(), &spawned);
+            }
+            result = loot && spawned.Count() != 0;
+            for (entity::Entity* pickup : spawned) {
+                if (pickup && (pickup->typeBits[0] & kType_Pickup)) {
+                    if (PickupDelayCollection(pickup, g_inventoryPickpocketNoCollectTime.Get()))
+                        result = true;
+                }
+            }
+        }
+    }
+
+    // Next held entity, or the entry is used up.
+    if (++entry->current < entry->slots.Count()) {
+        if (entity::Entity* next = entry->held[entry->current].entity)
+            next->SetVisible(true, true, true, true);
+        return result;
+    }
+    entry->noCurrent = true;
+    ++selectedEntry;
+    if (entity::Entity* itemEntity = entry->entity) {
+        const InventoryItemDesc* item = entry->item;
+        const uint32_t itemDefName = itemEntity->def ? itemEntity->def->nameHash : 0;
+        const bool keep = item->group && item->group->flag28;
+        if (item->hash2C != 0 && itemDefName == item->hash2C && !keep) {
+            // The item entity changes into its used-up form.
+            if (itemEntity->IsAlive())
+                itemEntity->Release(true);
+            if (item->hash28 != 0)
+                SpawnInventoryItemEntity(*entry, holder, item->hash28);
+        }
+    }
+    if (selectedEntry >= entries.Count()) {
+        if (EntityComponent* interaction = entity::EntityInteraction(holder))
+            static_cast<entity::InteractionComponent*>(interaction)->SetState(4);
+    }
+    return result;
 }
 
 // @func 0x00268CC8 InventoryComponent::DropRemaining

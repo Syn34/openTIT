@@ -5,6 +5,10 @@
 // component and the game world's profile records are reached through
 // CharacterHooks.h.
 #include "sly/entity/Character.h"
+#include "sly/entity/PropObjectEntity.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/levels/ai/AIController.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/RopeEntity.h"
@@ -607,8 +611,8 @@ void Character::ResetState()
     }
     for (EntityComponent* props = GetComponent(kComp_Props); props; props = GetComponent(kComp_Props, props))
         Component15Reset(props);
-    field_1B4 = 0;
-    field_1B8 = 0;
+    field_1B4 = 0.0f;
+    poisonTime = 0.0f;
     if (aimArcObject)
         aimArcObject->SetVisible(false, false);
     if (aimEndObject)
@@ -784,7 +788,7 @@ void Character::ResetFade()
             flags3C8 |= kFlag3C8_Opaque;
         }
     }
-    field_1B8 = 0;
+    poisonTime = 0.0f;
     classBits &= ~uint64_t(0x40);
 }
 
@@ -1926,6 +1930,153 @@ bool Character::HandleState16(const StateMessage& msg)
         classBits &= ~uint64_t(0x80);
     else if (msg.type == gameplay::StateMachine::kMsg_Update)
         classBits |= 0x80;
+    return true;
+}
+
+namespace {
+
+// Body property naming the "no respawn" surface flag (the prop object
+// attribute 0xA78B0427, PropObjectDef::propDefFlags bit 28).
+// NOTE: name descriptive.
+constexpr uint32_t kBodyProp_NoRespawn = 0xA78B0427u;
+constexpr uint32_t kPropDefFlag_NoRespawn = 0x10000000u;
+constexpr int kState0_Ground = 0;
+constexpr int kState0_RailRide = 3;
+constexpr int kState1_Stand = 0;
+constexpr int kState1_Ledge = 15;     // with a layer 2 state 1-5: hanging safely
+constexpr uint32_t kGroundRaysAll = 0xF;
+constexpr uint32_t kTypeBit_Actor0 = 0x4;         // typeBits[0]
+constexpr uint32_t kTypeBit_Scripted0 = 0x2;      // typeBits[0]
+constexpr uint32_t kTypeBit_Rope1 = 0x800;        // typeBits[1] NOTE: any rope class
+constexpr uint32_t kTypeBit_RopeGrab1 = 0x1000;   // typeBits[1] rope with RopeFlags kRope_1000
+constexpr uint32_t kTypeBit_PropObject2 = 0x40;   // typeBits[2]
+
+// An entity a character may record a respawn point on: alive (scripted
+// entities without the immortal state are refused), not flagged against it
+// by its actor or prop definition, and without a component of type 0x20.
+bool AllowsRespawnOn(const Entity* owner)
+{
+    if ((owner->typeBits[0] & kTypeBit_Scripted0) &&
+        !(static_cast<const ScriptedEntity*>(owner)->stateFlags & ScriptedEntity::kState_Immortal))
+        return false;
+    if ((owner->typeBits[0] & kTypeBit_Actor0) &&
+        (static_cast<const ActorDef*>(owner->def)->defFlags & ActorDef::kDefFlag_NoRespawnPoint))
+        return false;
+    if ((owner->typeBits[2] & kTypeBit_PropObject2) &&
+        (static_cast<const PropObjectDef*>(owner->def)->propDefFlags & kPropDefFlag_NoRespawn))
+        return false;
+    return EntityComponent20(owner) == nullptr;
+}
+
+} // namespace
+
+// @func 0x001233C0 Character::PostUpdate
+bool Character::PostUpdate(float dt)
+{
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+
+    auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
+    if (controller && !controller->Slot36()) {
+        // An AI drives the character: its rotation, the body's position.
+        auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+        if (physics && !controller->IsAlly()) {
+            const ape::Vec3 position = physics->CurrentFrame().translation;
+            transform = controller->transform;
+            transform.translation = position;
+        }
+        return true;
+    }
+
+    if (auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00())) {
+        ape::Matrix34 frame = physics->CurrentFrame();
+        const uint32_t mode = physics->MovementMode();
+        if (mode != components::kPhysMode_None && mode != components::kPhysMode_Climb &&
+            mode != components::kPhysMode_7) {
+            // The body sits on its collision offset; the character's frame
+            // is at its feet.
+            ape::Vec3 offset = physics->CollisionOffset();
+            Matrix34RotateVectorInPlace(offset, frame);
+            frame.translation.x -= offset.x;
+            frame.translation.y -= offset.y;
+            frame.translation.z -= offset.z;
+        }
+        transform = frame;
+
+        const int state0 = EntityGetState(this, 0);
+        if (state0 == kState0_RailRide) {
+            const int state1 = EntityGetState(this, 1);
+            ape::world::ApeSplineInstance* spline = AttachedSpline(nullptr, nullptr, nullptr);
+            if (state1 >= 0 && state1 <= 2 && spline && !SplineBlocksRespawn(spline)) {
+                // The rail may belong to a rope: only ropes one can stand on
+                // keep a respawn point.
+                Entity* owner = static_cast<Entity*>(spline->GetUserData(RopeEntity::kObjectTag));
+                if (!owner && spline->GetRoot())
+                    owner = static_cast<Entity*>(spline->GetRoot()->GetUserData(RopeEntity::kObjectTag));
+                bool allowed = true;
+                if (owner) {
+                    allowed = !(owner->typeBits[1] & kTypeBit_Rope1) && !EntityComponent20(owner);
+                    if (allowed && (owner->typeBits[1] & kTypeBit_RopeGrab1))
+                        allowed = (static_cast<RopeEntity*>(owner)->ropeFlags & RopeEntity::kRope_1000) != 0;
+                }
+                if (allowed)
+                    StoreRestorePoint();
+            }
+        } else if (state0 == kState0_Ground) {
+            const int state1 = EntityGetState(this, 1);
+            bool ledge = false;
+            if (state1 == kState1_Ledge) {
+                const int state2 = EntityGetState(this, 2);
+                ledge = state2 >= 1 && state2 <= 5;
+            }
+            // Standing or hanging safely for a while on gentle, solid
+            // ground that does not refuse respawn points.
+            bool safe = (ledge || state1 == kState1_Stand) &&
+                        TimeInState(1) >= objects::g_characterRespawnSafeTimeMin && physics->hasGround;
+            if (safe) {
+                const float slopeCos = std::clamp(physics->groundNormal.y, -1.0f, 1.0f);
+                safe = std::acos(slopeCos) <= objects::g_characterRespawnSafeAngleMax * 0.017453292f;
+            }
+            // NOTE: the console also refuses two further bits of its ground
+            // record (bits 27 and 29) that the PC model does not keep.
+            physics::Body* ground = safe ? physics->groundBody : nullptr;
+            if (!ground) {
+                safe = false;
+            } else if (ground->GetProperty(kBodyProp_NoRespawn, 0) != 0) {
+                safe = false;
+            } else if (auto* owner = reinterpret_cast<Entity*>(
+                           uintptr_t(ground->GetProperty(physics::kProp_OwnerPtr, 0)))) {
+                safe = AllowsRespawnOn(owner);
+            }
+            if (safe && (classBits & 1)) {
+                // The player also needs ground under all four probe rays.
+                ape::Vec3 normal{};
+                safe = objects::g_characterRespawnRaycastTest &&
+                       physics->ProbeGroundNormal(normal, objects::g_characterRespawnRaycastRadius) == kGroundRaysAll;
+            }
+            if (safe) {
+                restoreTransform = transform;
+                if (ledge) {
+                    restoreStates[0] = restoreStates[1] = 0;
+                    field_282[0] = field_282[1] = 0;
+                } else {
+                    restoreStates[0] = uint8_t(EntityGetState(this, 0));
+                    restoreStates[1] = uint8_t(EntityGetState(this, 1));
+                }
+                restoreGround = ground;
+            }
+        }
+    }
+
+    // NOTE: entity flags bits 5 and 6 are not named yet.
+    if ((classBits & 1) && !(flags & 0x40) && !(flags & 0x20)) {
+        if (flags3C8 & kFlag3C8_Bit1) {
+            ShowHudPrompts(true);
+            flags3C8 &= ~kFlag3C8_Bit1;
+        }
+        UpdateAbilityPrompts(dt);
+    }
+    ApplyProfileCostume(false);
     return true;
 }
 

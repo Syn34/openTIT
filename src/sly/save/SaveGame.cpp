@@ -6,6 +6,8 @@
 #include "ape/xml/ApeStringTable.h"
 #include "platform/Platform.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/save/GameSettings.h"
+#include "sly/trophy/TrophyManager.h"
 
 #include <atomic>
 #include <chrono>
@@ -297,6 +299,229 @@ void RequiredSpaceWorker()
     g_spaceQueryRunning = false;
 }
 
+
+// -- cross-save (cloud) ----------------------------------------------------------
+
+// Cloud transfer state (console 0x00F9D1AC): same values as SaveResult.
+std::atomic<int32_t> g_cloudState{ kSave_Idle };
+// Connection steps before a transfer starts (console 0x00F9D1B4).
+enum CloudConnectStep : int32_t {
+    kCloud_Failed       = -1,  // report failure and reset
+    kCloud_Start        = 0,   // open the network start dialog
+    kCloud_DialogClosed = 1,   // the dialog finished: check its result
+    kCloud_CheckSignIn  = 2,   // check the account is signed in
+    kCloud_StartWorker  = 3,   // start the transfer thread
+    kCloud_Waiting      = 4,   // dialog open or transfer running
+};
+std::atomic<int32_t> g_cloudConnect{ kCloud_Start };
+std::atomic<bool> g_cloudBusy{ false };              // 0x00F9D1C4
+int32_t g_cloudError = 0;                            // 0x00F9D1BC console error code
+
+const char* const kCloudDir = "BCUS98247_CLOUD";
+constexpr int kCloudTrophyCount = 50;
+
+// The console stores the uploading account's online id (+0x0C) and a bit
+// set of the trophies it had (+0xFC8, two words) inside the progress block.
+// The port's progress block does not reserve those bytes, so the PC file
+// carries them in a header in front of the block.
+struct CloudHeader {
+    char ownerId[0x14];
+    uint32_t trophyBits[2];
+};
+
+// NOTE: the console uses the PSN online id of the signed-in user. The PC
+// version has a single local profile.
+const char* LocalOnlineId()
+{
+    return "local";
+}
+
+fs::path CloudFile()
+{
+    return SaveRoot() / kCloudDir / kGameFile;
+}
+
+// The console converts the progress block between its own big-endian layout
+// and the Vita's little-endian one around every transfer (one swap per
+// field, 0x000AF8E4). The PC block is stored in host order and the cloud
+// file is written and read by the same build, so there is nothing to swap.
+// @func 0x000AF8E4 ConvertCloudByteOrder
+void ConvertCloudByteOrder(void* /*block*/)
+{
+}
+
+// System event listener registered while connecting: the network start
+// dialog finishing moves the connection on to checking its result.
+// @func 0x000B0D34 CloudSystemEvent
+void CloudSystemEvent(uint32_t event, uint32_t /*param*/, void* /*userdata*/)
+{
+    constexpr uint32_t kNetStartDialogFinished = 0x802;
+    if (event == kNetStartDialogFinished)
+        g_cloudConnect = kCloud_DialogClosed;
+}
+
+void CloudFail(SaveFailReason reason, int32_t code)
+{
+    g_failReason = reason;
+    g_cloudError = code;
+    g_cloudConnect = kCloud_Failed;
+}
+
+// @func 0x000B0D4C CloudUploadWorker
+// Stores the block with the owner's id and the trophies unlocked so far.
+void CloudUploadWorker()
+{
+    CloudHeader header{};
+    ape::StrCopyBounded(header.ownerId, LocalOnlineId(), sizeof(header.ownerId));
+    if (const TrophyManager* trophies = TrophyManager::Instance()) {
+        for (int i = 0; i < kCloudTrophyCount; ++i) {
+            if (trophies->IsUnlocked(static_cast<uint32_t>(i)))
+                header.trophyBits[i / 32] |= 1u << (i % 32);
+        }
+    }
+    std::vector<uint8_t> file(sizeof(header) + kSaveGameSize);
+    std::memcpy(file.data(), &header, sizeof(header));
+    std::memcpy(file.data() + sizeof(header), g_buffer, kSaveGameSize);
+    g_cloudState = WriteFile(CloudFile(), file.data(), file.size()) ? kSave_Success : kSave_Failed;
+}
+
+// @func 0x000B0FF8 CloudDownloadWorker
+// Fetches the stored block; it is only accepted from the same account.
+// Trophies the stored copy had but this profile lacks are unlocked.
+void CloudDownloadWorker()
+{
+    std::vector<uint8_t> file(sizeof(CloudHeader) + kSaveGameSize);
+    FILE* f = std::fopen(CloudFile().string().c_str(), "rb");
+    if (!f) {
+        g_failReason = kSaveFail_NoCloudData;
+        g_cloudState = kSave_Failed;
+        return;
+    }
+    const bool complete = std::fread(file.data(), 1, file.size(), f) == file.size();
+    std::fclose(f);
+
+    CloudHeader header;
+    std::memcpy(&header, file.data(), sizeof(header));
+    header.ownerId[sizeof(header.ownerId) - 1] = '\0';
+    if (!complete || std::strcmp(header.ownerId, LocalOnlineId()) != 0) {
+        g_cloudState = kSave_Failed;
+        return;
+    }
+    std::memcpy(g_buffer, file.data() + sizeof(header), kSaveGameSize);
+
+    if (TrophyManager* trophies = TrophyManager::Instance()) {
+        for (int i = 0; i < kCloudTrophyCount; ++i) {
+            if ((header.trophyBits[i / 32] & (1u << (i % 32))) && !trophies->IsUnlocked(static_cast<uint32_t>(i)))
+                trophies->RequestUnlock(i);
+        }
+    }
+    g_cloudState = kSave_Success;
+}
+
+// Steps the connection a transfer needs: network start dialog, sign-in
+// check, then the transfer thread. Called every poll while a transfer is busy.
+// NOTE: the PC version has no network start dialog and its local profile is
+// always signed in, so it goes straight to starting the worker.
+// @func 0x000AF5FC CloudConnectStep
+void CloudConnectStep(bool upload)
+{
+    switch (g_cloudConnect.load()) {
+    case kCloud_Failed:
+        g_cloudConnect = kCloud_Start;
+        g_cloudState = kSave_Failed;
+        break;
+    case kCloud_Start:
+        if (!plat::RegisterSystemCallback(3, CloudSystemEvent, nullptr)) {
+            CloudFail(kSaveFail_NoData, 0);
+            break;
+        }
+        g_cloudConnect = kCloud_CheckSignIn;
+        break;
+    case kCloud_DialogClosed:
+        // The dialog cannot be cancelled on PC: carry on to the sign-in check.
+        g_cloudConnect = kCloud_CheckSignIn;
+        break;
+    case kCloud_CheckSignIn:
+        g_cloudConnect = kCloud_StartWorker;
+        break;
+    case kCloud_StartWorker:
+        RunWorker(upload ? CloudUploadWorker : CloudDownloadWorker);
+        g_cloudConnect = kCloud_Waiting;
+        break;
+    default:
+        break;
+    }
+}
+
+// Starts a transfer: clears the connection state and marks it busy.
+void BeginCloudTransfer()
+{
+    g_cloudConnect = kCloud_Start;
+    g_failReason = kSaveFail_None;
+    g_cloudState = kSave_Busy;
+    g_cloudBusy = true;
+}
+
+} // namespace
+
+// @func 0x000AFE94 CloudUploadSave
+int32_t CloudUploadSave(const void* data, size_t size)
+{
+    if (!SaveSystemAvailable())
+        return kSave_Failed;
+    const int32_t state = g_cloudState.load();
+    switch (state) {
+    case kSave_Idle:
+        BeginCloudTransfer();
+        g_saveInProgress = true;
+        std::memcpy(g_buffer, data, size < kSaveGameSize ? size : kSaveGameSize);
+        ConvertCloudByteOrder(g_buffer);
+        CloudConnectStep(true);
+        return kSave_Busy;
+    case kSave_Busy:
+        CloudConnectStep(true);
+        return kSave_Busy;
+    case kSave_Success:
+    case kSave_Failed:
+        g_cloudState = kSave_Idle;
+        g_cloudBusy = false;
+        g_saveInProgress = false;
+        return state;
+    default:
+        return state;
+    }
+}
+
+// @func 0x000AFFD0 CloudDownloadSave
+int32_t CloudDownloadSave(void* out, size_t size)
+{
+    if (!SaveSystemAvailable())
+        return kSave_Failed;
+    const int32_t state = g_cloudState.load();
+    switch (state) {
+    case kSave_Idle:
+        BeginCloudTransfer();
+        CloudConnectStep(false);
+        return kSave_Busy;
+    case kSave_Busy:
+        CloudConnectStep(false);
+        return kSave_Busy;
+    case kSave_Success:
+        ConvertCloudByteOrder(g_buffer);
+        std::memcpy(out, g_buffer, size < kSaveGameSize ? size : kSaveGameSize);
+        g_cloudBusy = false;
+        g_cloudState = kSave_Idle;
+        return kSave_Success;
+    case kSave_Failed:
+        g_cloudState = kSave_Idle;
+        g_cloudBusy = false;
+        return kSave_Failed;
+    default:
+        return state;
+    }
+}
+
+namespace {
 } // namespace
 
 // @func 0x000AED78 SaveGameToList

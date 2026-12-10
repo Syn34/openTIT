@@ -1,6 +1,8 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
 #include "sly/physics/PhysicsResources.h"
+#include "sly/save/SaveGame.h"
+#include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
 #include "ape/world/ApeRegions.h"
 #include "agl/AglSceneDraw.h"
@@ -57,8 +59,19 @@ void JobManagerStartLevelGoals()
     if (game::JobManager* jobs = game::GetJobManager())
         jobs->StartLevelGoals();
 }
-void AnimStreamerUpdate(void*, float) {}
-void AnimStreamerEndFrame(void*) {}
+// Game update (0x0049287C / 0x004928F4 in 0x00491710): the level's physics
+// world steps once per frame, and the ray casts queued during the frame run
+// after the entity post-updates.
+void AnimStreamerUpdate(void*, float dt)
+{
+    if (physics::World* world = physics::CurrentWorld())
+        world->StepFrame(dt);
+}
+void AnimStreamerEndFrame(void*)
+{
+    if (physics::World* world = physics::CurrentWorld())
+        world->RunQueuedRayCasts();
+}
 uint32_t AnimStreamerBytesQueued(void*) { return 0; }
 uint32_t AnimStreamerField118(void*) { return 0; }
 void AnimFinishPoses() { anim::FinishPendingPoses(); }
@@ -274,10 +287,9 @@ void MapScreenHide(hud::HudObject* map)
     if (map && (map->typeFlags & hud::kHud_Type10000))
         static_cast<hud::HudType10000*>(map)->Hide(false, false);
 }
-// TODO(0x000AFE94 / 0x000AFFD0): the online storage transfers are not
-// ported; every transfer fails.
-int32_t CloudUploadGame(const void*, size_t) { return 3; }
-int32_t CloudDownloadGame(void*, size_t) { return 3; }
+// The online storage transfers (0x000AFE94 / 0x000AFFD0, save/SaveGame.cpp).
+int32_t CloudUploadGame(const void* data, size_t size) { return sly::CloudUploadSave(data, size); }
+int32_t CloudDownloadGame(void* out, size_t size) { return sly::CloudDownloadSave(out, size); }
 void ControlTick(entity::Entity*, float) {}
 
 void AnimStreamingLevelInit() {}
@@ -289,7 +301,15 @@ void* CreateAnimStreamer()
     physics::SetLevelResourceManager(manager);
     return manager;
 }
-void AnimStreamerLevelStart() {}
+// Level start (0x0047CD20 in 0x0047C8A0), after the HVKF chunks are loaded:
+// trigger bodies become phantoms and the static bodies enter the world.
+// NOTE: the console reads the gravity the manager already holds; the PC
+// manager takes it as an argument, so the Havok default is passed.
+void AnimStreamerLevelStart()
+{
+    if (physics::ResourceManager* manager = physics::LevelResourceManager())
+        manager->SetUpLevel(ape::Vec3{ 0.0f, -9.81f, 0.0f, 0.0f });
+}
 void AnimClipsLevelStart() { anim::InitAnimModule(); }   // 0x00348B54
 void AnimLoadFile(const char* path, uint32_t id) { anim::LoadAnimationFromPath(path, id); }
 void AnimLoadSkeletonFile(const char* path, uint32_t id) { anim::LoadSkeletonFromPath(path, id); }

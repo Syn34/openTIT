@@ -13,6 +13,7 @@
 
 #include "ape/math/ApeMath.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sly {
@@ -402,6 +403,100 @@ bool WallClimbComponent::FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3
     // NOTE: the original calls the owner's slot 16 here too (result unused).
     const ape::Vec3 position = owner->transform.translation;
     return FindWall(position, grab, outPoint, outNormal, outLedge, outSurface);
+}
+
+// @func 0x002CDD68 WallClimbComponent::FindCornerWall
+bool WallClimbComponent::FindCornerWall(int side, float firstStep, float maxDistance, ape::Vec3* outPoint,
+                                        ape::Vec3* outNormal)
+{
+    constexpr float kStep = 0.5f;
+    constexpr float kHitsNeeded = 1.5f;   // three hits of kStep
+    const ape::Matrix34& frame = owner->transform;
+    ape::Vec3 direction{0.0f, 0.0f, 0.0f, 0.0f};
+    switch (side) {
+    case 0: direction = frame.yAxis; break;
+    case 1: direction = {-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f}; break;
+    case 2: direction = {-frame.yAxis.x, -frame.yAxis.y, -frame.yAxis.z, 0.0f}; break;
+    case 3: direction = frame.xAxis; break;
+    default: break;
+    }
+    const float height = offset30.y;
+    const ape::Vec3 start{frame.translation.x + frame.yAxis.x * height, frame.translation.y + frame.yAxis.y * height,
+                          frame.translation.z + frame.yAxis.z * height, 0.0f};
+
+    // How far the character's body can go that way. NOTE: the console casts
+    // the body's collidable and keeps the nearest contact with a rigid body
+    // that has an owner; World::LinearCast stops at any other body.
+    void* bodyObject = CharacterBody();
+    const physics::World* world = physics::CurrentWorld();
+    physics::Body* body = bodyObject ? static_cast<physics::WorldObject*>(bodyObject)->AsBody() : nullptr;
+    if (world && body) {
+        ape::Matrix34 from = frame;
+        from.translation = start;
+        const ape::Vec3 to{start.x + direction.x * maxDistance, start.y + direction.y * maxDistance,
+                           start.z + direction.z * maxDistance, 0.0f};
+        const float fraction = world->LinearCast(*body, from, to);
+        maxDistance = std::min(maxDistance, maxDistance * fraction);
+    }
+    if (maxDistance < firstStep)
+        return false;
+
+    float hits = 0.0f;
+    for (float distance = firstStep; distance < maxDistance; distance += kStep) {
+        // NOTE: the probes start from the owner's origin (FindWall raises
+        // them to the reference height itself), the cast from that height.
+        const ape::Vec3& origin = frame.translation;
+        const ape::Vec3 probe{origin.x + direction.x * distance, origin.y + direction.y * distance,
+                              origin.z + direction.z * distance, 0.0f};
+        if (FindWall(probe, true, outPoint, outNormal, nullptr, nullptr))
+            hits += kStep;
+        if (hits >= kHitsNeeded) {
+            if (outPoint) {
+                outPoint->x -= frame.yAxis.x * height;
+                outPoint->y -= frame.yAxis.y * height;
+                outPoint->z -= frame.yAxis.z * height;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// @func 0x002CE360 WallClimbComponent::ProbeOpenDirections
+void WallClimbComponent::ProbeOpenDirections(bool open[4])
+{
+    open[0] = open[1] = open[2] = open[3] = false;
+    const ape::Matrix34& frame = owner->transform;
+    const ape::Vec3& x = frame.xAxis;
+    const ape::Vec3& y = frame.yAxis;
+    const ape::Vec3& z = frame.zAxis;
+    const float h = offset30.y, w = offset30.x;
+    const ape::Vec3 reference{frame.translation.x + y.x * h, frame.translation.y + y.y * h,
+                              frame.translation.z + y.z * h, 0.0f};
+    const ape::Vec3 starts[4] = {
+        {reference.x + y.x * h, reference.y + y.y * h, reference.z + y.z * h, 0.0f},   // up
+        {reference.x - x.x * w, reference.y - x.y * w, reference.z - x.z * w, 0.0f},   // left
+        {reference.x - y.x * h, reference.y - y.y * h, reference.z - y.z * h, 0.0f},   // down
+        {reference.x + x.x * w, reference.y + x.y * w, reference.z + x.z * w, 0.0f},   // right
+    };
+    const float length = maxDistance + offset30.z;
+
+    // NOTE: the console fits the box phantom round the four rays (0.1
+    // wider) and casts them against its overlaps with the character body's
+    // filter word; casting into the world with that filter finds the same
+    // bodies.
+    void* body = CharacterBody();
+    const uint32_t filterInfo = body ? entity::RigidBodyFilterInfo(body) : 0;
+    for (int i = 0; i < 4; ++i) {
+        const ape::Vec3 to{starts[i].x + z.x * length, starts[i].y + z.y * length, starts[i].z + z.z * length, 0.0f};
+        physics::RayHit hits[8];
+        const int count = physics::CastRayAll(starts[i], to, hits, 8, filterInfo);
+        for (int j = 0; j < count && !open[i]; ++j) {
+            const auto* object = static_cast<const physics::WorldObject*>(hits[j].body);
+            if (object && object->Type() == physics::ObjectType::Body && object->GetProperty(kProp_Climbable, 0) != 0)
+                open[i] = true;
+        }
+    }
 }
 
 // @func 0x002CEF30 WallClimbComponent::RefreshClimbFrame

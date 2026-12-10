@@ -52,6 +52,11 @@ public:
     // NOTE: name descriptive; the player AI calls it.
     void SetTransformAll(const ape::Matrix34& transform);
     void ApplyVisibility(bool visible) override;
+    // Slot 5: after the scripted reactions, takes the transform back from
+    // the AI controller or the physics body, records a respawn point while
+    // the character stands safely (or rides a rail), then updates the HUD
+    // ability prompts and the costume of the player (0x001233C0).
+    bool PostUpdate(float dt) override;
     // Characters never ask anything of an interaction partner.
     // @func 0x00127ECC Character::InteractionNeeds
     uint32_t InteractionNeeds(int kind, Entity* other) override { (void)kind; (void)other; return 0; }
@@ -264,6 +269,135 @@ public:
     bool HandleState39(const StateMessage& msg) { (void)msg; return true; }
     // @func 0x0015E2B8 Character::HandleState46
     bool HandleState46(const StateMessage& msg) { (void)msg; return true; }
+    // Entry 4: plays the clip of the layer 1 sub-state (0-4) once, on its
+    // first frame (0x00139868). NOTE: what the state is (some idle/emote) is
+    // not established.
+    bool HandleState4(const StateMessage& msg);
+    // Entry 45: riding a vehicle seat (layer 0 data +0x30: the seat object,
+    // whose root carries the vehicle entity). Layer 2 step 0 plays
+    // "Vehicle_<vehicle>_Land" (looking up the Land/Idle/Jump clips into the
+    // layer 1 data), step 1 loops the idle and lets the rider aim and shoot.
+    // The body always takes the seat's orientation (0x0015DF18).
+    bool HandleState45(const StateMessage& msg);
+    // Entry 25: falling. An air jump (ability 3, jump pressed early enough:
+    // move.airJumpTimeMax) restarts layer 0; holding the glide button
+    // (ability 8) glides (layer 1 state 5); otherwise the fall clip plays and
+    // turns into the long fall (Entity.Character.Move.Air.FallLong*)
+    // (0x00149B08).
+    bool HandleState25(const StateMessage& msg);
+    // Entry 24: the roar (meter special attack). Spends
+    // Entity.Character.Roar.PowerUsage of the player's power once the attack
+    // reaches phase 3 and widens the default camera while it plays
+    // (0x00149668).
+    bool HandleState24(const StateMessage& msg);
+    // Wall climbing helpers of the climb states 49-53. `open` holds one flag
+    // per quadrant (0: stick y < 0, 1: +x, 2: +y, 3: -x): the climb may move
+    // that way.
+    // Moves the physics target frame along its own x/y axes by the
+    // animation's root motion over dt (only in open directions with no
+    // contact) and makes it the wall climb frame (0x0015FCF8).
+    void ApplyClimbRootMotion(const bool open[4], float dt);
+    // Picks the next climb sub-state (layer 1) from the stick and the wall
+    // contacts: an interactive climbable target, an attack, a jump off, a
+    // ledge climb or drop, going round a corner, moving or idling. True when
+    // the state was changed (0x00160000).
+    bool UpdateClimbTransitions(const bool open[4]);
+    // Entry 49: getting onto the wall (0x00160A80). Plays the grab clip (a
+    // corner variant when a side is closed but a wall goes on round the
+    // corner), follows its root motion and goes to the climb idle when it
+    // ends; losing the wall drops into the air state.
+    bool HandleState49(const StateMessage& msg);
+    // Entry 7: wall climbing (0x0013AEA0). The climb's own steps are the
+    // layer 1 sub-states, run through entries 48 + step (the 11 entries at
+    // 0x00F64900, the tail of the state table). Entering pushes the
+    // WallClimb camera override, the climb-jump action restarts the grab
+    // timer, leaving runs "<def>_OnWallClimbEnd".
+    bool HandleState7(const StateMessage& msg);
+    // Entry 31: hovering (0x0014F520) while the jump button is held and the
+    // power meter lasts (Entity.Character.Move.Air.Hover.* tunings).
+    bool HandleState31(const StateMessage& msg);
+    // Entry 9: the jump (0x0013B768): layer 2 steps 0 decide (plain jump,
+    // super jump charge, or a poisoned failed jump), 1 launch, 2 charge,
+    // 3 poisoned.
+    bool HandleState9(const StateMessage& msg);
+    // Entry 6: curling into the ball of the <BallRoll> component (type
+    // 0x2D) (0x0013A538): layer 1 steps 0 curl up, 1 roll, 2 leave.
+    bool HandleState6(const StateMessage& msg);
+    // Entry 5: swapping disguise (0x00139B90): layer 1 steps 0 start (the
+    // body is turned upright), 1 turn and swap the definition at half of
+    // Entity.Character.Disguise.SwapTime, 2 come out and fall back to the
+    // air state.
+    bool HandleState5(const StateMessage& msg);
+    // Entry 17: attaching to a sidle spline (0x00140C18): the body eases
+    // from where it stood to its place on the spline over at most
+    // Entity.Character.Attach.SidleInterpTimeMax, then becomes the rail
+    // state (layer 0 state 3, layer 1 state 10).
+    bool HandleState17(const StateMessage& msg);
+    // Entry 10: landing (0x0013BF08): layer 2 step 0 the landing clip by
+    // stick speed, step 1 the hard landing (with the camera's
+    // Entity.Character.Move.Ground.LandHardFOV); moving, jumping or
+    // attacking cut the landing short once LandTimeMin has passed.
+    bool HandleState10(const StateMessage& msg);
+    bool DispatchClimbStep(const StateMessage& msg);
+    // Entry 56: on an interactive climbable object (the wall climb
+    // component's target): layer 2 step 0 offers its interaction (the body
+    // goes off when the interaction takes it), step 1 stays until the
+    // interaction stops or the player presses a leave button (layer 1 state
+    // 0); leaving layer 1 ends the interaction and puts the body back at the
+    // character's frame (0x00164808).
+    bool HandleState56(const StateMessage& msg);
+    // Entry 21: a two-step item use on layer 2: step 0 plays the wind-up
+    // (two variants by ability 53) until it ends or half a second passed,
+    // step 1 uses the carried entity's item component and plays out; then
+    // layer 2 goes to step 2 when the use succeeded, else layer 1 to state 0
+    // (0x00145F00).
+    bool HandleState21(const StateMessage& msg);
+    // Entry 28: a ground attack in progress. Faces the attack target (the
+    // counted references +0x1AC/+0x1A4) or keeps the facing, passes the
+    // attack's velocity switches to the physics input and ends (layer 1
+    // state 0) once the combat component stops attacking (0x0014CB70).
+    bool HandleState28(const StateMessage& msg);
+    // Entry 54: attack from the wall: on the first frame it queues the
+    // "<definition>_Attack_WallClimb" attack, afterwards it waits for the
+    // attack to end and goes back to climbing (layer 1 state 1). Falls when
+    // the climb frame is lost (0x00164210).
+    bool HandleState54(const StateMessage& msg);
+    // Entry 55: hit while on the wall: the attack is cancelled and the
+    // reaction plays; a player flashes the damage outline (poison / ice
+    // colours) for Entity.Character.Outline.DamageTime (0x001644C8).
+    bool HandleState55(const StateMessage& msg);
+    // Entry 57: pushing off the wall: entering layer 1 state 1 takes the
+    // character's transform as the climb frame; the push-off clip then
+    // drives the physics frame by its root motion (the camera's look-at
+    // height follows quickly) until it ends and the character falls
+    // (0x00164D80).
+    bool HandleState57(const StateMessage& msg);
+    // Entry 58: dropping off the wall: as entry 57 with its own clip, and
+    // the game camera restarts its blend (WallClimb.Cam.DetachEase)
+    // (0x00165198).
+    bool HandleState58(const StateMessage& msg);
+    // Shared body of entries 57 and 58.
+    bool RunWallReleaseState(const StateMessage& msg, uint32_t clip, bool detachCamera);
+    // The state table part of OnMessage: an enter message of layer 0 goes to
+    // the handler of its new state, any other message to the handler of the
+    // current layer 0 state; states without a ported handler count as handled.
+    bool DispatchStateMessage(const StateMessage& msg);
+    // Slot 9 of the state machine (0x001305C0): every state change and
+    // update. A player flagged with class bit 38 asks the game for state 6
+    // instead. Otherwise the timed fade runs, the listener may veto, the
+    // controller updates and enter/exit/late messages go to the state
+    // table. The update message also: hides the aim UI, picks the combat
+    // target of a player (Entity.Character.Combat.*), runs the poison
+    // damage, the model variant and the opacity tint, the throw preview,
+    // the state handlers (repeated until one returns true), the ability
+    // prompts, the cloak / slow time power buttons, the disguise button,
+    // the tint and the HUD meter; NPCs end their queued scripts.
+    bool OnMessage(const StateMessage& msg) override;
+    // Combat target of a player: keeps the current one (+0x1A4) while it is
+    // alive and in range, else looks for a new one among the targeting
+    // component's targets (distance and stick-direction score) (part of
+    // 0x001305C0).
+    void UpdateCombatTarget();
 
     // Shows (or hides) the definition's HUD prompts of a player character
     // (0x001231B8).
@@ -408,8 +542,11 @@ public:
     Entity* carried = nullptr;                      // 0x1A8 entity held in the hands (counted)
     Entity* reference1AC = nullptr;                 // 0x1AC counted
     int32_t skinMode = kSkin_Default;               // 0x1B0 SkinMode
-    uint32_t field_1B4 = 0;                         // 0x1B4 cleared by ResetState
-    uint32_t field_1B8 = 0;                         // 0x1B8 cleared by ResetState / ResetFade
+    float field_1B4 = 0.0f;                         // 0x1B4 cleared by ResetState; counts down in OnMessage. NOTE: role unknown
+    // 0x1B8 poison left (seconds): while it runs the character takes
+    // poisonDamageRate per second (see OnMessage); cleared by ResetState / ResetFade.
+    float poisonTime = 0.0f;
+    float poisonDamageRate = 0.0f;                  // 0x1BC
     // 0x1C0 pitch step of the footstep sound (-12..12, a random walk; the
     // pitch is 127 per step).
     int32_t footstepStep = 0;
@@ -427,7 +564,11 @@ public:
     // 0x240 restore point (StoreRestorePoint).
     ape::Matrix34 restoreTransform{};
     uint8_t restoreStates[2] = {};                  // 0x280 layers 0 and 1
-    ape::world::ApeSplineInstance* restoreSpline = nullptr;   // 0x284 rail, when on one
+    uint8_t field_282[2] = {};                      // 0x282 NOTE: cleared with the states on a ledge point
+    union {
+        ape::world::ApeSplineInstance* restoreSpline = nullptr;   // 0x284 rail, when on one
+        physics::Body* restoreGround;               // 0x284 body stood on, for a ground point
+    };
     float restoreSplineT = 0.0f;                    // 0x288
     AbilitySet abilities;                           // 0x290
     // The ability is learned and not blocked by script.
@@ -478,7 +619,7 @@ public:
     // 0x3E5 bit 7: the timed fade also fades the opacity tint; bit 6: it
     // ends at the target opacity.
     uint8_t fadeFlags = 0x40;
-    uint32_t field_3E8 = 0;                         // 0x3E8 NOTE: role unknown
+    float field_3E8 = 0.0f;                         // 0x3E8 counts down to 0 in OnMessage. NOTE: role unknown
     // 0x3EC / 0x410: eight directions around the character, 45 degrees
     // apart in the ground plane starting at +Z, each with a word cleared at
     // construction. NOTE: readers not identified (spots around the character

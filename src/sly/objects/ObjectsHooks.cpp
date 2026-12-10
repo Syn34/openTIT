@@ -23,6 +23,7 @@
 #include "sly/game/SlyGame.h"
 #include "sly/game/SoundZones.h"
 #include "sly/game/Wind.h"
+#include "sly/components/ComponentHooks.h"
 #include "sly/objects/TriggerEnv.h"
 
 #include "ape/world/ApeBase.h"
@@ -513,11 +514,13 @@ static bool TransferWindEntity(WindSystem* from, Entity* entity, WindSystem* to)
 
 // @func 0x004ADD68 WindFieldAddEntity
 // Puts `entity` under the field. An instance still fading out of this field
-// fades back in; one already active is refused. An instance owned by another
-// field of the same group moves over (0x004ADAF8). Otherwise a new instance
-// is made and fades in. NOTE: the console also refuses entities without a
-// rigid body (physics component slot 0x40 / 0x90, it adds a Havok action on
-// the body); the PC model keeps only the game side, see WindInstance.
+// fades back in; one already active is refused. Entities without a rigid
+// body are refused. An instance owned by another field of the same group
+// moves over (0x004ADAF8). Otherwise a new instance is made on the body (its
+// coefficients and gust settings come from the field) and fades in.
+// NOTE: entities without the physics component flag (+0xC0 bit 3) ask the
+// entity for its body directly on the console (vtable slot 36, refused when
+// +0xC0 bit 13 is set); the port only takes bodies from the physics component.
 bool WindFieldAddEntity(WindSystem* field, Entity* entity)
 {
     if (!field || !entity)
@@ -526,8 +529,19 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity)
         if (wind->owner == entity)
             return false;
 
-    WindInstance* wind = TakeInstance(field->fading, entity);
-    if (!wind && field->group) {
+    if (WindInstance* wind = TakeInstance(field->fading, entity)) {
+        wind->def = WindFieldDef(field);
+        wind->SetState(kWind_FadingIn);
+        field->active.push_back(wind);
+        return true;
+    }
+
+    entity::EntityComponent* physicsComponent = entity->GetComponent00();
+    auto* body = static_cast<physics::Body*>(physicsComponent ? components::PhysicsComponentBody(physicsComponent) : nullptr);
+    if (!body)
+        return false;
+
+    if (field->group) {
         for (WindSystem* other : field->group->fields) {
             if (other == field || !other->HasSourceFor(entity))
                 continue;
@@ -536,14 +550,10 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity)
             break;
         }
     }
-    if (!wind) {
-        wind = new WindInstance();
-        wind->owner = entity;
-        wind->gustTime = field->airDampeningTime;
-        wind->gustEnabled = field->field_78;
-    }
-    wind->def = WindFieldDef(field);
-    wind->SetState(kWind_FadingIn);
+
+    auto* wind = new WindInstance(entity, field, WindFieldDef(field), field->field_6C, 0.0f, field->airDampeningTime,
+                                  field->airDampeningPercent, field->field_78);
+    wind->AttachBody(body);   // activates the body's world action (hkpWorld::addAction)
     field->active.push_back(wind);
     return true;
 }
@@ -556,16 +566,27 @@ void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate)
 {
     if (!field)
         return;
-    if (WindInstance* wind = TakeInstance(field->active, entity)) {
-        if (immediate) {
-            delete wind;
-        } else {
+    auto find = [entity](const std::vector<WindInstance*>& list) -> WindInstance* {
+        for (WindInstance* wind : list)
+            if (wind->owner == entity)
+                return wind;
+        return nullptr;
+    };
+    if (WindInstance* wind = find(field->active)) {
+        if (!immediate) {
+            TakeInstance(field->active, entity);
             wind->SetState(kWind_FadingOut);
             field->fading.push_back(wind);
+            return;
         }
+        field->DetachInstance(wind);
+        delete wind;   // also takes its action out of the body's world
         return;
     }
-    delete TakeInstance(field->fading, entity);
+    if (WindInstance* wind = find(field->fading)) {
+        field->DetachInstance(wind);
+        delete wind;
+    }
 }
 
 bool WindFieldHasEntity(const WindSystem* field, const Entity* entity)

@@ -326,6 +326,18 @@ public:
     ape::Matrix34 EntryAttachFrame(uint32_t index) const;
     // The first entry's attach frame, identity without entries (0x002691A4).
     ape::Matrix34 FirstEntryAttachFrame() const;
+    // Takes the next item from the selected entry for `user` (a pickpocket;
+    // may be null): the shown held entity is hidden and the slot's
+    // definition is spawned at it (thrown towards the user, else placed),
+    // with the slot's count range raised by the bolt bonus (Sly with the
+    // wrench: bolts instead), by a holder that can use ability 0x35 or by
+    // ability 1 of the user's player. Loot-table slots refuse with
+    // `refuseLootTables` and record the pickpocketed definition otherwise.
+    // Then the next held entity is shown; when the entry runs out, its item
+    // entity may be swapped (item hash2C -> hash28) and the last entry
+    // puts the interaction into state 4. True when a loot pickup was
+    // spawned that counts (0x00268300).
+    bool UseItem(entity::Entity* user, bool refuseLootTables);
 
     const InventoryComponentDesc* desc = nullptr;   // 0x18
     ape::ApeTArray<InventoryEntry*> entries;        // 0x1C

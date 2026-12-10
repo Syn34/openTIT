@@ -33,18 +33,30 @@ public:
     uint8_t AttackSlot(uint32_t kind) const;
     // NOTE: the mode requests once listed here (0x00276558/0x00275110) belong
     // to the FX component (FxComponent.h).
-    // TODO(0x002794F0 CombatComponent::Update).
+    // Slot 6: the combat state machine (0x002794F0). A pending hit starts
+    // the hit reaction it names (or the default one); a reaction runs its
+    // course (switching to its landing reaction on touching ground) and
+    // ends in its loop animation. Otherwise the attack being performed goes
+    // through its phases: 1 start (charge), 2 windup, 3 active (the hit
+    // volume grows from ColSize/ColOffset start to end and hits what it
+    // touches), 4 recovery (a queued attack may chain), 5 combo window;
+    // phase 0 starts the attack requested in the state block.
+    void Update(float dt) override;
+    // The attack in slot `slot`; null for slot 0xFF (none). NOTE: the
+    // console indexes the table unchecked.
+    // @func 0x00760BC8 CombatComponent::Attack
+    CombatAttack* Attack(int slot) const { return slot < kAttackCount ? attacks[slot] : nullptr; }
     // Slot 4: back to idle: a reaction that drives an FX mode ends it, the
     // hit volumes go, the attack's layer and every animation sound stop,
     // the combat script ends and the combat state is cleared (0x002766A8).
     void ResetState() override;
-    // Runs `scriptHash` from the owner's script library as the combat script
-    // (one frame of it at once) and returns it. A running script is sent to
-    // "End" and let go first when a new one starts or `restart` is set; a
-    // zero hash keeps the current one (0x00274EB0). The script's int
+    // Runs `combatScript` as the combat script (one frame of it at once)
+    // and returns it. A running script is sent to "End" and let go first
+    // when a new one starts or `restart` is set; no script keeps the
+    // current one (0x00274EB0). The script's int
     // variable 0x25431D90 receives the collision group of the owner's
     // physics component.
-    ape::ApeAnimScriptInstance* PlayScript(uint32_t scriptHash, bool restart);
+    ape::ApeAnimScriptInstance* PlayScript(ape::ApeAnimScript* combatScript, bool restart);
     // Pad rumble for a player character owner (0x00279414).
     void Rumble(float strength, float duration) const;
     // Hit volumes: every one is taken out of its physics world and dropped
@@ -74,12 +86,54 @@ public:
     // minimum damage and whose AI takes hits (0x00279158).
     entity::Entity* FindFinishableTarget() const;
 
+    // 0x18 combat state block, written by the character code: bits 29-31
+    // the attack kind requested (0 none), bits 26-28 a held request, bit 25
+    // a hit is pending, bit 24 the hit is fatal, bit 23 cancel the attack
+    // (also: landed, for a reaction in the air).
+    enum StateBits : uint32_t {
+        kState_Cancel     = 1u << 23,
+        kState_Fatal      = 1u << 24,
+        kState_HitPending = 1u << 25,
+    };
+    uint32_t RequestedKind() const { return state >> 29; }
+    uint32_t HeldKind() const { return (state >> 26) & 7; }
+    // 0x28 combat word: bit 31 attacking, 30 reacting, 29 the reaction
+    // started in the air, 28 nothing requested, 25-27 the queued attack
+    // kind, 17-24 the attack phase, 16 free to act, 15 combo window, 14 /
+    // 13 / 12 attack switches passed to the character code, 11 the start
+    // loop is playing, 7-10 the hit volume count, 6 a finishable target was
+    // found, 5 the attack was held.
+    enum WordBits : uint32_t {
+        kWord_Attacking   = 1u << 31,
+        kWord_Reacting    = 1u << 30,
+        kWord_ReactAir    = 1u << 29,
+        kWord_NoRequest   = 1u << 28,
+        kWord_Free        = 1u << 16,
+        kWord_Combo       = 1u << 15,
+        kWord_14          = 1u << 14,
+        kWord_13          = 1u << 13,
+        kWord_12          = 1u << 12,
+        kWord_StartLoop   = 1u << 11,
+        kWord_Finishable  = 1u << 6,
+        kWord_Held        = 1u << 5,
+    };
+    uint32_t Phase() const { return (field_28 >> 17) & 0xFF; }
+    void SetPhase(uint32_t phase) { field_28 = (field_28 & ~(0xFFu << 17)) | (phase << 17); }
+    uint32_t QueuedKind() const { return (field_28 >> 25) & 7; }
+    void SetQueuedKind(uint32_t kind) { field_28 = (field_28 & ~(7u << 25)) | ((kind & 7) << 25); }
+
     uint32_t state = 0;                   // 0x18 combat state block
-    uint32_t field_1C = 0;                // 0x1C
-    uint32_t field_20 = 0;                // 0x20
-    uint32_t field_24 = 0;                // 0x24
-    uint32_t field_28 = 0x10000;          // 0x28
-    uint32_t field_2C[5] = {};            // 0x2C
+    CombatAttack* queuedAttack = nullptr; // 0x1C attack to start next (taken over by phase 0)
+    CombatReaction* pendingReaction = nullptr;   // 0x20 reaction of the pending hit (null: default)
+    float field_24 = 0.0f;                // 0x24 control value of the attack animations
+    uint32_t field_28 = 0x10000;          // 0x28 WordBits
+    float phaseTime = 0.0f;               // 0x2C time in the phase / reaction
+    // 0x30 a phase mark: the start animation's length, the recovery
+    // window's minimum, the reaction's minimum.
+    float phaseMark = 0.0f;
+    float phaseEnd = 0.0f;                // 0x34 when the phase / reaction ends
+    float freezeTimer = 0.0f;             // 0x38 time since the last finisher slow motion
+    float controlValue = 0.0f;            // 0x3C field_24 when the attack started
     float value44 = 1.0f;                 // 0x44 CombatComponentDesc::value2C
     CombatAttack* attacks[kAttackCount] = {};   // 0x48 attack records (registry 0x0105752C)
     uint32_t field_60[4] = {};            // 0x60

@@ -245,7 +245,37 @@ uint32_t CombatAttack::Anim(int index) const
 // @func 0x00760858 CombatAttack::NextAttack
 CombatAttack* CombatAttack::NextAttack(int index) const
 {
-    return *CombatAttacks().Find(nextAttacks[index]);
+    uint32_t name = 0;
+    if (index < 3)
+        name = nextAttacks[index];
+    else if (index == kNext_Charge)
+        name = attackCharge;
+    else if (index == kNext_Land)
+        name = attackLand;
+    else if (index == kNext_Sneak)
+        name = attackSneak;
+    return *CombatAttacks().Find(name);
+}
+
+// @func 0x00760AE0 CombatAttack::PhaseTime
+float CombatAttack::PhaseTime(int phase, int bound) const
+{
+    switch (phase) {
+    case 0: return bound ? 0.0f : timeAuto;
+    case 1: return bound ? timeAMin : timeAMax;
+    case 2: return timeWindup[bound];
+    case 3: return timeActive[bound];
+    case 4: return bound ? timeBMin : timeBMax;
+    case 5: return bound ? 0.0f : timeCombo;
+    default: return 0.0f;
+    }
+}
+
+// @func 0x0074BFF8 CombatReaction::Time
+float CombatReaction::Time(int index) const
+{
+    const float times[] = {timeMax, timeMin, field_40};
+    return times[index];
 }
 
 // @func 0x00760898 CombatAttack::ColSize

@@ -755,6 +755,11 @@ public:
     // bits 30 (flag) and 31 (locked) of the state data. NOTE: the class is
     // inferred from the code address (scripts call it on "lockable" entities).
     void SetLocked(bool flag, bool locked);
+    // Breaks the block for good (state 4): its nav obstacle goes, and with
+    // `feedback` a break event is recorded and the camera shakes
+    // (Entity.PushBlock.CamShake*). The "break" animation state plays and the
+    // attached pieces are told (0x001B76DC).
+    void Break(bool feedback);
     // The nav obstacle handle (+0x24C) removes its obstacle when the block goes.
     ~PushBlock() override;
     // Slot 36: the rigid body.
@@ -772,6 +777,10 @@ public:
     // NOTE: element types unknown; both are only freed here.
     std::vector<uint8_t> field_184;     // 0x184 compact array (elements of field_18A >> 1 bytes)
     ape::ApeTArray<void*> field_19C;    // 0x19C
+    // NOTE: class unknown; Break calls their virtual slot 10 with (0, 1),
+    // modelled as OnOwnerBroken.
+    struct Piece { virtual ~Piece() = default; virtual void OnOwnerBroken(int a, int b) = 0; };
+    Piece* pieces[4] = {};              // 0x1B0
     ape::Vec3 savedVelocity{};          // 0x230
     void* rigidBody = nullptr;          // 0x240
     int16_t blockFlags = 0;             // 0x248 bit 15: locked
@@ -1462,7 +1471,7 @@ public:
     uint32_t field_1B8 = 0;        // 0x1B8
     uint32_t field_1E0[3] = {};    // 0x1E0
     uint32_t field_240 = 0;        // 0x240
-    uint32_t field_298 = 5;        // 0x298
+    uint32_t pipsPerLevel = 5;     // 0x298 POW pips that make a level
     uint32_t field_2E4 = 0;        // 0x2E4
     uint32_t field_2E8 = 0;        // 0x2E8
     uint32_t field_19C = 0;        // 0x19C the instance description's field_C8
@@ -1473,6 +1482,12 @@ public:
     // the pips on the POW meter; a hidden meter is switched on for the
     // script and off again (and off in a pause menu) (0x0016BA60).
     void RefreshPowMeter();
+    // Sets the POW pips (0x001753C0): a full meter (or the level-up cheat)
+    // raises the part level by one (intro script, level script of the
+    // player's row, the new power-up entered, the leftover pips kept;
+    // at level 10 the meter stays full). The newly gained pips play their
+    // pip scripts and a gain starts the scale pulse.
+    void SetPower(uint32_t pips);
     int32_t hudLevel = 0;          // 0x2A0 level the HUD scripts last showed
     int32_t lastLevel = 0;         // 0x2A4 level passed last time
     // Runs the HUD level scripts: 0x71BDF629 with the new and old level

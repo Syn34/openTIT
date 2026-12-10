@@ -41,6 +41,13 @@ struct LaunchAtAngleQuery {
     float maxRange = 0.0f;       // +0x34 horizontal reach (0: unlimited)
     float gravity = 0.0f;        // +0x38 (its magnitude is used)
     uint32_t passes = 0;         // +0x3C
+
+    LaunchAtAngleQuery() = default;
+    // @func 0x0074CD20 LaunchAtAngleQuery::LaunchAtAngleQuery
+    LaunchAtAngleQuery(const ape::Vec3& from_, const ape::Vec3& to_, const ape::Vec3& targetVelocity_,
+                       float angle_, float maxRange_, float gravity_, uint32_t passes_)
+        : from(from_), to(to_), targetVelocity(targetVelocity_), angle(angle_), maxRange(maxRange_),
+          gravity(gravity_), passes(passes_) {}
 };
 // Direction of the launch (cos(angle) times the horizontal unit direction,
 // sin(angle) up; multiply by `speed` for the velocity), its speed and the
@@ -64,6 +71,14 @@ struct LaunchAtSpeedQuery {
     float gravity = 0.0f;         // +0x44 vertical acceleration (negative downwards, 0: none)
     uint32_t passes = 0;          // +0x48
     bool highArc = false;         // +0x4C
+
+    LaunchAtSpeedQuery() = default;
+    // @func 0x0074CCA8 LaunchAtSpeedQuery::LaunchAtSpeedQuery
+    LaunchAtSpeedQuery(const ape::Vec3& from_, const ape::Vec3& shooterVelocity_, const ape::Vec3& target_,
+                       const ape::Vec3& targetVelocity_, float speed_, float gravity_, uint32_t passes_,
+                       bool highArc_)
+        : from(from_), shooterVelocity(shooterVelocity_), target(target_), targetVelocity(targetVelocity_),
+          speed(speed_), gravity(gravity_), passes(passes_), highArc(highArc_) {}
 };
 // The launch direction (unit; times `speed` gives the velocity) and the
 // flight time. False when the target is out of reach (straight up when the

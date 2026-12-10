@@ -3,6 +3,8 @@
 // unit with the wind code (0x004A8xxx-0x004AFD54).
 #pragma once
 
+#include "ape/math/ApeMath.h"
+#include "ape/memory/ApeTArray.h"
 #include "ape/tuning/ApeTuning.h"
 
 #include <cstdint>
@@ -50,5 +52,23 @@ extern ape::TuningString g_loadingScreenTextPrefix;
 extern uint32_t g_economyUnknown26B8[3];
 extern float g_economyUnknown1AA0;
 extern uint32_t g_economyUnknown1B84;
+
+class WorldObject;
+namespace entity { class EntityDef; }
+
+// One collectible waiting to be spawned (0x80 bytes on the console), queued
+// by ThrowCollectibles and consumed by the economy timers (0x004AE498).
+struct CollectibleSpawnRequest {
+    ape::Matrix34 frame{};               // +0x00 spawn frame (the spawner's attach point)
+    ape::Vec3 angularVelocity{};         // +0x40 random spin (physical collectibles only)
+    ape::Vec3 launchVelocity{};          // +0x50 ballistic launch towards the landing point
+    entity::EntityDef* def = nullptr;    // +0x60 what to spawn
+    uint32_t collisionGroup = 0;         // +0x64 the spawner's collision group
+    WorldObject* spawner = nullptr;      // +0x68
+    float delay = 0.0f;                  // +0x6C seconds before it appears
+    bool flag70 = false;                 // +0x70 ThrowCollectibleParams flag2E || flag2F
+};
+// The queued requests (16 reserved; 0x010C2480).
+extern ape::ApeTArray<CollectibleSpawnRequest> g_collectibleSpawnRequests;
 
 } // namespace sly

@@ -617,10 +617,18 @@ struct VehicleCameraDesc {
 };
 
 // "Vehicle" (type 7, vtable 0x00B13E00, 0x260 bytes): chase camera of the
-// driving sections. NOTE: only teardown and the blend helpers are ported.
+// driving sections. A point ahead of the vehicle is followed (lookAt); the
+// camera sits on a gimbal of radius gimbalRadius around it, turned by the
+// right stick and returned behind the vehicle after a while without input.
+// The view the player sees is that of a small dynamic sphere body pushed
+// toward the wanted camera position every frame (bodyView), so the camera
+// slides along walls instead of passing through them; a sphere phantom cast
+// from the look-at point keeps the wanted position out of the level first.
 class VehicleCameraMode : public CameraMode {
 public:
-    explicit VehicleCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Settings from the tuning variables, follows `vehicle` and builds the
+    // collision phantom and body (0x0010DE30).
+    explicit VehicleCameraMode(GameCamera* owner, Entity* vehicle = nullptr);
     ~VehicleCameraMode() override;
     // @func 0x00749800 VehicleCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Vehicle; }
@@ -628,6 +636,12 @@ public:
     const char* GetName() const override { return "Vehicle"; }
     // @func 0x00749814 VehicleCameraMode::GetTarget
     Entity* GetTarget() const override { return target; }
+    // Settings easing, look-at point and the gimbal at rest (0x0010EDD8).
+    void Update(float dt, CameraViewState& view) override;
+    // Stick input and the automatic heading return (0x0010F990).
+    void UpdateStage2(float dt, CameraViewState& view) override;
+    // Collision and the camera body; the view becomes the body's (0x00110E08).
+    void UpdateStage3(float dt, CameraViewState& view) override;
     // Follows `entity` and takes its camera settings (0x0010DD60).
     void SetTarget(Entity* entity);
     // Slot 7: restarts the follow state and puts the collision body into the
@@ -643,12 +657,38 @@ public:
     static void EaseFlagged(float rate, float dt, uint32_t* dirtyBits, uint32_t bit, ape::Vec3& value,
                             const ape::Vec3& target);
 
-    VehicleChaseSettings targetSettings;    // 0x10
-    VehicleChaseSettings current;           // 0xB8
-    uint32_t flags1E4 = 0;             // 0x1E4 bit 31 set on activation. NOTE: meaning unknown
+    enum : uint32_t {
+        kFlag_Restart  = 0x80000000u,   // snap the follow state at the next update
+        kFlag_Collided = 0x40000000u,   // the phantom cast hit something last frame
+    };
+
+    uint32_t easingBits = 0;           // 0x0C one bit per settings value still easing
+    VehicleChaseSettings settings;     // 0x10 values in use (eased toward goalSettings)
+    VehicleChaseSettings goalSettings; // 0xB8
+    ape::Vec3 lookAt{};                // 0x160 followed point
+    ape::Vec3 lookAtGoal{};            // 0x170 localLookAtOffset placed on the vehicle
+    ape::Vec3 cameraPosition{};        // 0x180 wanted camera position
+    ape::Vec3 pushOffset{};            // 0x190 eased push away from what the cast hit
+    ape::Vec3 back{};                  // 0x1A0 unit direction from lookAt to the camera
+    float headingSpeed = 0.0f;         // 0x1B0 stick turn speed (degrees per second)
+    ape::Vec3 gimbalLocal{};           // 0x1C0 camera offset in the heading frame
+    float pitchSpeed = 0.0f;           // 0x1D0 stick pitch speed
+    float pitchSmoothed = 0.0f;        // 0x1D4
+    float pitch = 0.0f;                // 0x1D8 between vertGimbalMin and vertGimbalMax
+    float idleTime = 0.0f;             // 0x1DC time without stick input
+    float returnTime = 0.0f;           // 0x1E0 time the heading return has been running
+    uint32_t flags1E4 = 0;             // 0x1E4 kFlag_*
+    ape::Vec3 hitNormal{};             // 0x1F0 mean normal of the last cast's hits
+    ape::Matrix34 bodyView = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 0}};   // 0x200
+    ape::Vec3 bodyVelocity{};          // 0x240 velocity given to the camera body
     Entity* target = nullptr;          // 0x250
-    void* phantom = nullptr;           // 0x254
-    void* body = nullptr;              // 0x258 NOTE: a Havok entity used for camera collision
+    void* phantom = nullptr;           // 0x254 sphere phantom of colRadius (physics::Phantom)
+    void* body = nullptr;              // 0x258 sphere body carrying the camera (physics::Body)
+
+private:
+    // Casts the phantom from lookAtGoal to the view position and moves the
+    // view out of what it hits; true when something was hit (0x001104B8).
+    bool Collide(float dt, CameraViewState& view);
 };
 
 // "Havok vehicle" (type 9, vtable 0x00B13E58, 0x110 bytes): uses Havok's
@@ -733,7 +773,9 @@ public:
 enum OrbitStyle : uint8_t { kOrbit_Standard = 0, kOrbit_Sprint = 1 };
 
 // "Orbit" (type 16, vtable 0x00B14020, 0xB0 bytes): orbits a target under
-// stick control. NOTE: the update (0x00114650) is not ported yet.
+// stick control (the free camera of the debug menu). The focus point trails
+// the target on springs; yaw and pitch turn with the right stick and swing
+// back behind a moving target when the stick is left alone.
 class OrbitCameraMode : public CameraMode {
 public:
     OrbitCameraMode(GameCamera* owner, Entity* target, OrbitStyle style);   // 0x00114298
@@ -742,6 +784,7 @@ public:
     int32_t GetType() const override { return kCamMode_Orbit; }
     // @func 0x007499BC OrbitCameraMode::GetName
     const char* GetName() const override { return "Orbit"; }
+    // 0x00114650
     void Update(float dt, CameraViewState& view) override;
     // @func 0x007499C8 OrbitCameraMode::GetTarget
     Entity* GetTarget() const override { return target; }
@@ -752,22 +795,30 @@ public:
     void SetTarget(Entity* entity);
 
     Entity* target = nullptr;            // 0x0C
-    Entity* field_10 = nullptr;          // 0x10
-    ape::Vec3 field_20{};                // 0x20
-    float field_30[2] = {};              // 0x30
-    float field_38[2] = {};              // 0x38
-    float field_40 = 0.0f;               // 0x40
-    float field_44 = 0.0f;               // 0x44
+    // 0x10 height the focus is held at while a character target is in the
+    // air (follows the target's height otherwise).
+    float referenceY = 0.0f;
+    ape::Vec3 focus{};                   // 0x20 smoothed point the camera orbits
+    float xzOffset[2] = {};              // 0x30 focus - target (x, z), on a spring
+    float xzVelocity[2] = {};            // 0x38
+    float yOffset = 0.0f;                // 0x40 focus height above the held height, on a spring
+    float yVelocity = 0.0f;              // 0x44
+    ape::Vec3 lookAhead{};               // 0x50 look-at point relative to the focus
     ape::Vec3 gimbalLimit{};             // 0x60 radians (min pitch, max pitch, default pitch)
     float yaw = 0.0f;                    // 0x70 radians, starts at the target's heading
     float pitch = 0.0f;                  // 0x74 radians
-    float field_78[2] = {};              // 0x78
-    float field_80[2] = {};              // 0x80
+    float angularVelocity[2] = {};       // 0x78 yaw, pitch (radians/s)
+    float restAngle[2] = {};             // 0x80 yaw, pitch the camera swings back to
     ape::Vec3 gimbalOffset{};            // 0x90
     float radius = 0.0f;                 // 0xA0
     float fov = 0.0f;                    // 0xA4
     bool snap = true;                    // 0xA8 bit 31
     OrbitStyle style = kOrbit_Standard;  // 0xA8 bits 29-30
+    // 0xA8 bits 27/28: pitch / yaw swing back to restAngle.
+    bool returning[2] = {};              // [0] yaw (bit 27), [1] pitch (bit 28)
+    // 0xA8 bit 26: toggled by the player's button 0x2000. NOTE: not read
+    // by the update; its use is unknown.
+    bool toggle26 = false;
 };
 
 // Blended settings of the strafe camera (console block of 0x40 bytes).

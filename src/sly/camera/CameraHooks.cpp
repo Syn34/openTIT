@@ -16,6 +16,9 @@
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/objects/Vehicle.h"
+#include "sly/objects/WheeledVehicle.h"
+#include "sly/objects/VehicleKit.h"
+#include "sly/objects/VehiclePhysics.h"
 
 namespace sly {
 namespace camera {
@@ -125,6 +128,52 @@ void StopHavokEntity(void* entity)
     if (physics::WorldObject* object = AsObject(entity))
         if (physics::Body* body = object->AsBody())
             body->SetLinearVelocity({0.0f, 0.0f, 0.0f, 0.0f});
+}
+void* CreateCameraCollisionBody(float radius, uint32_t filterInfo, const ape::Vec3& position)
+{
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeSphere(radius);
+    info.transform.translation = position;
+    info.motionType = physics::MotionType::Dynamic;
+    info.mass = 1.0f;
+    info.friction = 1e-05f;
+    info.restitution = 0.0f;
+    info.filterInfo = filterInfo;
+    auto* body = new physics::Body(info);
+    physics::EnsureWorld().Add(body);
+    body->SetLinearVelocity({0.0f, 0.0f, 0.0f, 0.0f});
+    return body;
+}
+ape::Vec3 HavokEntityPosition(void* entity)
+{
+    physics::Body* body = entity ? AsObject(entity)->AsBody() : nullptr;
+    return body ? body->Position() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+}
+void SetHavokEntityPosition(void* entity, const ape::Vec3& position)
+{
+    physics::Body* body = entity ? AsObject(entity)->AsBody() : nullptr;
+    if (!body)
+        return;
+    ape::Matrix34 transform = body->Transform();
+    transform.translation = {position.x, position.y, position.z, 0.0f};
+    body->SetTransform(transform);
+    body->Activate();
+}
+void SetHavokEntityVelocity(void* entity, const ape::Vec3& velocity)
+{
+    if (physics::Body* body = entity ? AsObject(entity)->AsBody() : nullptr)
+        body->SetLinearVelocity(velocity);
+}
+uint32_t VehicleCameraCollisionGroup(entity::Entity* vehicle)
+{
+    if (!vehicle || !(vehicle->typeBits[2] & objects::WheeledVehicleDef::kTypeBit))
+        return 0;
+    const auto* wheeled = static_cast<const objects::WheeledVehicle*>(vehicle);
+    if (!wheeled->vehicle)
+        return 0;
+    if (wheeled->vehicle->chassis)
+        return objects::BodyCollisionGroup(wheeled->vehicle->chassis);
+    return physics::EnsureWorld().NewCollisionGroup();
 }
 void RemoveHavokEntityFromWorld(void* entity) { RemoveFromWorld(AsObject(entity)); }
 void HavokRemoveReference(void* object)

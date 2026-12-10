@@ -9,8 +9,8 @@
 // vehicle definition (WheeledVehicle::SetUpVehicleComponents, 0x00232F00).
 //
 // The port keeps the same breakdown as plain data: each struct below holds
-// what the game writes into the matching Havok component; the simulation
-// itself (wheel raycasts, friction solver) is not part of the port yet.
+// what the game writes into the matching Havok component; StepVehicle
+// (VehicleSim.cpp) is the PC stand-in for the Havok simulation step.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -83,6 +83,7 @@ struct VehicleSteeringOutput {
 // Analog driver input (hkpVehicleDefaultAnalogDriverInput, 0x20 bytes; the
 // game subclass, vtable 0x00B1B960, also knows its vehicle entity).
 struct VehicleDriverInput {
+    ~VehicleDriverInput();
     // Filters the driver status into pedal and wheel inputs (the default
     // analog input), then the game's idle brake: a wheeled vehicle whose
     // <Controls> enable it (flag +0x37) and that stands with all wheels on
@@ -104,6 +105,7 @@ struct VehicleDriverInput {
 // Steering (hkpVehicleDefaultSteering; the game subclass, vtable
 // 0x00B1B940, keeps the last output for the wheel visuals).
 struct VehicleSteering {
+    ~VehicleSteering();
     // The default steering for `forwardSpeed` (main angle = input times the
     // maximum, reduced by (full-angle speed / speed)^2 above the full-angle
     // speed; steering wheels take it), then records the output.

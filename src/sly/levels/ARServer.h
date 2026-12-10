@@ -37,17 +37,23 @@ struct ARState {
 };
 ARState& GetARState();
 
-// Number of queued AR entries (0x00F9CDB0). NOTE: what the entries are is not
-// decoded; they are sent to the client by the server update.
-uint16_t& ARQueuedCount();
+// Number of queued deferred requests (the queue 0x00F9CDA8, count +8); the
+// server update sends the ones the client has not seen yet.
+uint16_t ARQueuedCount();
 
 class ARServer : public gameplay::DebugNetServer {
 public:
     ARServer();
     ~ARServer() override;
-    // TODO(0x000A9768 ARServer::Update): AR protocol and target view (8 KB).
+    // Slot 2 (0x000A9768): lays out and animates the AR target images,
+    // tracks the target (level, running job, tracked goal) and the
+    // collectibles found for it, then serves up to ten 4-byte commands of
+    // the client. The client is dropped when the keep-alive runs out.
+    void Update(float dt) override;
 
-    uint32_t field_24 = 0;   // +0x24
+    // +0x24 keep-alive countdown in updates: refreshed by every answered
+    // command (600, 3600 or 90), counted down while nothing arrives.
+    uint32_t keepAlive = 0;
 };
 
 // Forgets the queued entries (0x000A884C).

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <vector>
 
+namespace ape { class ApeAnimScriptIntVar; }
 namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; class ApeSplineDef; struct ApeTagData; }
 namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace sly::hud { class HudObject; }
@@ -272,13 +273,26 @@ public:
     // pattern step `step` that was due: "Shoot" 4, 0x040A726F 3, "Idle" 2,
     // 0xFB4F8FFE 7, 0xFB497E59 10, anything else "Idle" (0x000296BC).
     void RunPatternStep(uint32_t step);
+    // Knocks back the physical entities within 7 m of the boss's effect
+    // bone 0x001F31A2 (0x00029118).
+    void ShoveNearbyEntities();
+    // Traces the beam from the effect bone, burns what blocks it and kills
+    // physical entities under it; sizes the beam effect (0x00029868).
+    void UpdateBeam();
+    void EnterState() override;
+    void UpdateState(float dt) override;
+    // Next pattern step, or `fallback` without a pattern.
+    void NextStep(int fallback);
+    // States 2/6/9: takes hits, staggers on the seventh, moves on to `next`
+    // after five seconds (part of 0x0002A1B0).
+    void UpdateVulnerable(ape::ApeAnimScriptIntVar* hitVar, int next);
 
     ape::Vec3 bossHome{};                              // +0x140 where it stood when attached
     float invArenaHeight = 1.0f;                       // +0x150 one over the arena's top (instance 0xF857B41A)
     float field_154 = 1.0f;                            // +0x154
     float field_158 = 0.2f;                            // +0x158
     float field_15C = 40.0f;                           // +0x15C
-    uint32_t field_160 = 0;                            // +0x160
+    uint32_t hitCount = 0;                             // +0x160 hits taken while open (seven stagger it)
     ape::ApeAnimScriptInstance* loopScript = nullptr;   // +0x164
     // The attack pattern: step names (hashes) run in turn. NOTE: filled by
     // code not ported yet.
@@ -287,6 +301,8 @@ public:
     uint32_t patternCursor = 0;                        // +0x170
     uint32_t field_174 = 0;                            // +0x174
     bool field_178 = false;                            // +0x178
+    // NOTE: the console keeps this in the AIController byte at +0x133.
+    bool hitReacting = false;
 };
 
 // Racer (vtable 0x00B0E428, 0x170 bytes): spawned by a spawner that keeps

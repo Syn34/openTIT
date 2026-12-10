@@ -68,8 +68,11 @@ void PhysicsMemoryGarbageCollect() {}
 
 int32_t CharacterPower(const entity::Entity*) { return 0; }
 int32_t CharacterPowerMax(const entity::Entity*) { return 0; }
-// TODO(0x001753C0 Character::SetPower)
-void CharacterSetPower(entity::Entity*, int32_t) {}
+// Character::SetPower 0x001753C0 lives on the Bentley alter ego (CompoundEntity).
+void CharacterSetPower(entity::Entity* character, int32_t pips)
+{
+    static_cast<entity::CompoundEntity*>(character)->SetPower(uint32_t(pips));
+}
 // The characters with type bit 10 are the Bentley alter ego (CompoundEntity).
 int32_t CharacterBombs(const entity::Entity* character)
 {

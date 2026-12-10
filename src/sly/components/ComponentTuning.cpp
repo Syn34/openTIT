@@ -10,7 +10,9 @@ namespace sly {
 namespace components {
 
 // @func 0x002D6A40 StaticInit_ComponentTuning
-// Compiler-generated initialiser for the globals of the component module, in
+// @func 0x002D4B78 StaticDestroy_ComponentTuning
+// Compiler-generated initialiser (and finaliser, which destroys the same
+// globals in reverse order) for the globals of the component module, in
 // console order. Besides the tuning variables below it constructs the module's
 // registries, which live with the code that uses them:
 //   0x01056F04 component template table (cap 0x140, sly/entity RegisterComponentTemplate),
