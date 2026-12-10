@@ -13,12 +13,13 @@
 #include "sly/components/Components.h"
 
 #include <array>
+#include <cstring>
 #include <vector>
 
 namespace ape::world { class ApeObj; class ApeSplineInstance; class ApeCameraDef; class ApeSplineDef; struct ApeTagData; }
 namespace agl { class AglRenderTarget; class AglMaterial; }
 namespace sly::hud { class HudObject; }
-namespace sly { class Spawner; }
+namespace sly { class Spawner; class WorldObject; }
 namespace sly::entity { class GameCamera; class ActorEntity; class EntityDef; struct EntityHitRecord; }
 namespace sly::camera { class CameraMode; class StrafeCameraMode; }
 namespace sly { class WindSystem; }
@@ -704,6 +705,14 @@ struct BismarqueStep {          // 0x2C bytes
     };
     ClipSet entries[3] = {};
     uint32_t entryCount = 0;    // +0x28
+    // The wait and lunge steps (states 0 and 32) keep a time in seconds
+    // in the first word instead of a clip.
+    float Duration() const
+    {
+        float seconds;
+        std::memcpy(&seconds, &entries[0].clips[0], sizeof(seconds));
+        return seconds;
+    }
 };
 struct BismarqueStepList {
     const BismarqueStep* steps = nullptr;   // +0x00
@@ -945,7 +954,9 @@ public:
     struct AttackRecord {
         ape::Vec3 field_00;                   // +0x00 zero when created
         Spawner* spawner;                     // +0x10
-        uint32_t field_14;                    // +0x14 non-zero: the id is not recycled
+        // +0x14 the stalactite that fell (or the spawner's live object);
+        // set: the id is not recycled.
+        WorldObject* stalactite;
         Entity* entity;                       // +0x18
         uint32_t field_1C;
         uint32_t id;                          // +0x20
@@ -963,14 +974,15 @@ public:
     // the ground plane) that lies ahead of Bismarque; a random one when none
     // does; null without points (0x000447E8).
     RetreatPoint* PickRetreatPoint();
-    // +0x198 health pickups dropped where Bismarque stood (message
-    // 0xC3BDFD8D): the spot and the spawned spawnDefs[2] entity.
-    struct DroppedPickup {
+    // +0x198 shock-wave rings expanding from where Bismarque stood (message
+    // 0xC3BDFD8D, which also spawns the spawnDefs[2] effect entity there):
+    // UpdateState grows them by AttackRing.Speed and hits the player on the band.
+    struct AttackRing {
         ape::Vec3 position;
-        Entity* entity;
+        float radius;
         uint8_t field_14[0x0C];
     };
-    ape::ApeTArray<DroppedPickup> droppedPickups{4};
+    ape::ApeTArray<AttackRing> attackRings{4};
     // Where a ray from one metre above `point` straight down (20 m, layer
     // filter 5) first hits; one metre above `point` when nothing is hit
     // (0x00040AE8).
@@ -1050,6 +1062,17 @@ public:
     // (class bit 0). States 0, 3, 13, 18, 20 and the QTE game clear the
     // flags0 bits 2 and 4 (0x00048750).
     void ExitState() override;
+    // Slot 56: the set-up of each state (once per entry; a step state
+    // re-entered without a step change is skipped): the travel and retreat
+    // moves pick their goal and start walking, the attack states play their
+    // clip (some with the effect script's matching state), the QTE game
+    // takes over the player, the cutscene states queue their cutscene, the
+    // ground smash scales its root motion to reach the playfield centre
+    // (0x000449A8).
+    void EnterState() override;
+    float stepTimer = 0.0f;                // +0x2E8 time left in a timed step (wait, stun, barrier throw)
+    float field_2F8 = 0.0f;                // +0x2F8 NOTE: zeroed when the QTE fails
+    RetreatPoint* retreatTarget = nullptr; // +0x280 the retreat point of states 17/18
     // Slot 53: the state after the one that ended (once the clip is done):
     // most attack states end their step (AdvanceStep, some first clearing
     // the flags0 bits 2 and 4), the multi-clip attack (11) replays state 9

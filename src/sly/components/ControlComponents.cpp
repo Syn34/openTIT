@@ -2,6 +2,10 @@
 #include "sly/components/ControlComponents.h"
 
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/Character.h"
+#include "sly/components/PhysicsComponent.h"
+#include "ape/world/ApeObj.h"
+#include "sly/objects/WheeledVehicle.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
 #include "agl/AglRenderTarget.h"
@@ -10,6 +14,10 @@
 
 #include "ape/math/ApeMath.h"
 
+#include "sly/components/AnimComponent.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/game/GameMath.h"
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 
@@ -340,8 +348,254 @@ bool ControlScriptedComponent::FollowSpline(const Message& message)
     return true;
 }
 
+// @func 0x0027DEA8 ControlScriptedA::State1
+bool ControlScriptedA::State1(const Message& message)
+{
+    if (message.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+    auto* move = reinterpret_cast<MoveToState*>(machine.StateData(0));
+    auto* character = static_cast<entity::Character*>(owner);
+    const ape::Vec3& from = owner->transform.translation;
+    const ape::Vec3& to = move->target->GetLocal().translation;
+
+    // Steer along the ground towards the target.
+    const float dx = to.x - from.x, dz = to.z - from.z;
+    const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+    input.move = {dx * inv, 0.0f, dz * inv, 0.0f};
+    input.magnitude = move->magnitude;
+    // Action 3 (bits 6/7) is held while running; it went down when it was
+    // not held before.
+    const bool wentDown = move->run && !(input.actions[0] & 0x40u);
+    input.actions[0] = (input.actions[0] & ~0xC0u) | (move->run ? 0x40u : 0u) | (wentDown ? 0x80u : 0u);
+
+    const ape::Vec3 velocity = owner->GetVelocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const float dy = to.y - from.y;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const bool arrived = distance <= 0.25f || distance <= speed * message.dt ||
+                         (distance > move->lastDistance && move->lastDistance > 0.0f && distance < 1.0f);
+    if (!arrived) {
+        move->lastDistance = distance;
+        return true;
+    }
+
+    input.magnitude = 0.0f;
+    input.actions[0] &= ~0xC0u;
+    move->lastDistance = 0.0f;
+    if (move->restoreOwner) {
+        if (entity::EntityComponent* component = character->GetComponent194())
+            component->SetOption(true);
+        if (entity::EntityComponent* physics = character->GetComponent00()) {
+            physics->ResetState();
+            physics->SetOption(true);
+            static_cast<PhysicsComponent*>(physics)->SetBodyEnabled(true);
+        }
+        if (move->toAI)
+            character->UseAIController();
+        else
+            character->field_17C = character->controller;
+        owner->flags &= ~entity::kEnt_8000;
+    }
+    machine.SetState(0, 0);
+    return false;
+}
+
 // @func 0x0027DB68 ControlScriptedA::State2
 bool ControlScriptedA::State2(const Message& message) { return FollowSpline(message); }
+
+namespace {
+// Views of the owner's (a character's) layer 0 state data. NOTE: only the
+// fields read here are known; the character state machine fills them.
+constexpr size_t kOwnerJumpFlagsOffset = 0x30;   // jump state: flag word
+struct OwnerSplineRide {                         // spline state (3)
+    uint8_t unknown[0x30];
+    ape::world::ApeSplineInstance* spline;       // +0x30
+    float param;                                 // +0x38 owner's parameter on it
+};
+
+void OrOwnerJumpFlags(entity::Entity* owner, uint32_t bits)
+{
+    if (uint8_t* data = owner->StateData(0)) {
+        uint32_t word;
+        std::memcpy(&word, data + kOwnerJumpFlagsOffset, sizeof(word));
+        word |= bits;
+        std::memcpy(data + kOwnerJumpFlagsOffset, &word, sizeof(word));
+    }
+}
+} // namespace
+
+// Shared by the jump states of the A and B controllers: launches `owner`
+// on a ballistic arc onto `to` (horizontal speed ControlExt.JumpVel), plays
+// the jump clip and puts the owner in its jump state.
+void ControlScriptedComponent::LaunchOwnerTo(const ape::Vec3& to, uint32_t extraJumpFlags)
+{
+    auto* physics = static_cast<PhysicsComponent*>(owner->GetComponent00());
+    const ape::Vec3 from = physics->field_60.translation;
+    const float scale = g_physicsGravityScalar * physics->gravityFactor;
+    const ape::Vec3 gravity{physics->gravity.x * scale, physics->gravity.y * scale, physics->gravity.z * scale, 0.0f};
+    const ape::Vec3& here = owner->transform.translation;
+    const float dx = to.x - here.x, dz = to.z - here.z;
+    const float time = std::sqrt(dx * dx + dz * dz) / g_controlExtJumpVel;
+    ape::Vec3 velocity{};
+    LaunchVelocity(time, velocity, from, to, gravity);
+    physics->field_2A0 = velocity;
+    physics->flags |= 0x00800000u;   // NOTE: meaning of the bit unknown
+    physics->SetMovementMode(2);
+    // Read through block A (+0x40) on the console: +0xA8 into it.
+    // NOTE: bit 30 of the input flags marks a pending launch (inferred).
+    physics->input.flags |= 0x40000000u;
+    if (auto* anim = static_cast<AnimComponent*>(owner->GetCharacterComponent()))
+        anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, 0x0022EC2Eu, 0, false, -1);
+    owner->SetState(0, 1);
+    owner->SetState(1, 1);
+    OrOwnerJumpFlags(owner, 0x40000000u | extraJumpFlags);
+}
+
+// Clears the body's velocities and leaves the scripted state.
+bool ControlScriptedComponent::FinishJump()
+{
+    auto* physics = static_cast<PhysicsComponent*>(owner->GetComponent00());
+    physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+    physics->field_260 = physics->velocity;
+    physics->field_250 = physics->field_260;
+    machine.SetState(0, 0);
+    return false;
+}
+
+// @func 0x0027D6E8 ControlScriptedA::State3
+bool ControlScriptedA::State3(const Message& message)
+{
+    auto* jump = reinterpret_cast<JumpToState*>(machine.StateData(0));
+    if (message.type != gameplay::StateMachine::kMsg_Update || !jump->target)
+        return true;
+    if (machine.FramesInState(1) == 0)
+        LaunchOwnerTo(jump->target->GetLocal().translation, jump->jumpFlag ? 0x00100000u : 0u);
+    // Done once the owner is back on its feet (or caught a spline, state 3).
+    const bool landed = (owner->GetState(0) == 0 && owner->GetState(1) != 1) || owner->GetState(0) == 3;
+    return landed ? FinishJump() : true;
+}
+
+// @func 0x0027EE70 ControlScriptedB::State3
+bool ControlScriptedB::State3(const Message& message)
+{
+    auto* jump = reinterpret_cast<ControlScriptedA::JumpToState*>(machine.StateData(0));
+    if (message.type != gameplay::StateMachine::kMsg_Update || !jump->target)
+        return true;
+    if (machine.FramesInState(1) == 0)
+        LaunchOwnerTo(jump->target->GetLocal().translation, 0);
+    const bool landed = owner->GetState(0) == 0 && owner->GetState(1) != 1;
+    return landed ? FinishJump() : true;
+}
+
+// @func 0x0027D340 ControlScriptedA::State4
+bool ControlScriptedA::State4(const Message& message)
+{
+    if (message.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+    auto* climb = reinterpret_cast<JumpToState*>(machine.StateData(0));
+    if (owner->GetState(0) != 3) {
+        machine.SetState(0, 0);
+        return false;
+    }
+    const auto* ride = reinterpret_cast<const OwnerSplineRide*>(owner->StateData(0));
+    ape::world::ApeSplineInstance* spline = ride->spline;
+    if (machine.FramesInState(1) == 0) {
+        if (climb->target) {
+            climb->goalParam = spline->FindClosestParam(climb->target->GetLocal().translation, nullptr, nullptr);
+            // Rope / pole splines: keep half the owner's height off the ends.
+            const uint8_t kind = spline->GetKind();
+            if (kind >= 4 && kind <= 5) {
+                const auto* physics = static_cast<const PhysicsComponent*>(owner->GetComponent00());
+                float length = 1.0f;
+                if (const ape::world::ApeSplineDef* def = spline->GetSplineDef())
+                    length = def->m_spline.GetLength();
+                const float margin = std::min(physics->CollisionSize().y / length, 0.5f);
+                climb->goalParam = std::clamp(climb->goalParam, margin, 1.0f - margin);
+            }
+        }
+        climb->startParam = ride->param;
+    }
+    const float start = climb->startParam, goal = climb->goalParam, now = ride->param;
+    const bool passed = (goal >= start && now >= goal) || (goal <= start && now <= goal);
+    if (passed) {
+        machine.SetState(0, 0);
+        return false;
+    }
+    // Stick up or down along the spline's slope towards the goal.
+    const float step = goal > start ? 0.05f : -0.05f;
+    ape::Vec3 a{}, b{};
+    spline->EvaluatePosition(now, a, false);
+    spline->EvaluatePosition(now + step, b, false);
+    const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    input.stick.z = -dy / std::sqrt(dx * dx + dy * dy + dz * dz);
+    input.magnitude = 1.0f;
+    return true;
+}
+
+// @func 0x0027F630 ControlScriptedB::State1
+bool ControlScriptedB::State1(const Message& message)
+{
+    if (message.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+    auto* move = reinterpret_cast<ControlScriptedA::MoveToState*>(machine.StateData(0));
+    const ape::Vec3& from = owner->transform.translation;
+    const ape::Vec3& to = move->target->GetLocal().translation;
+    const ape::Vec3& forward = owner->transform.zAxis;
+
+    const float dx = to.x - from.x, dz = to.z - from.z;
+    const float inv = 1.0f / std::sqrt(dx * dx + dz * dz);
+    const float dirX = dx * inv, dirZ = dz * inv;
+    const float cosine = forward.x * dirX + forward.z * dirZ;
+    float steer = 0.0f;
+    if (cosine < 0.9999f) {
+        const float side = dirZ * forward.x - dirX * forward.z;
+        // Proportional while nearly facing the point.
+        float limit = 1.0f;
+        const float t = std::clamp((1.0f - cosine) * 0.5f, 0.0f, 1.0f);
+        if (t <= 0.05f)
+            limit = t * 0.6f / 0.05f + 0.4f;
+        // The turn the wheelbase allows this frame at the current speed.
+        auto* vehicle = owner->HasTypeBit(75) ? static_cast<objects::WheeledVehicle*>(owner) : nullptr;
+        const auto* def = static_cast<const objects::WheeledVehicleDef*>(vehicle->def);
+        const ape::Vec3 velocity = vehicle->GetVelocity();
+        const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+        const float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
+        const float wanted = std::asin(std::clamp(def->chassis.field_A0 * angle / (speed * message.dt), -1.0f, 1.0f));
+        // Steering range shrinks above the full-steering speed.
+        float maxAngle = def->settings.maxSteeringAngle;
+        const float ratio = def->settings.maxSpeedFullSteeringAngle / speed;
+        if (ratio < 1.0f)
+            maxAngle *= ratio * ratio;
+        const float base = def->settings.controls.values[2];
+        const float allowed = base + (1.0f - base) * wanted / maxAngle;
+        limit = std::clamp(limit, -allowed, allowed);
+        steer = side < 0.0f ? -limit : limit;
+    }
+    input.stick.x = steer;
+    // Throttle (action 1, bits 2/3) held; it went down when it was not held.
+    const uint32_t throttle = (input.actions[0] & 0x4u) ? 1u : 3u;
+    input.actions[0] = (input.actions[0] & ~0xCu) | (throttle << 2);
+
+    const ape::Vec3 velocity = owner->GetVelocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const float dy = to.y - from.y;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const bool arrived = distance <= 0.25f || distance <= speed * message.dt ||
+                         (distance > move->lastDistance && move->lastDistance > 0.0f && distance < 1.0f);
+    if (!arrived) {
+        move->lastDistance = distance;
+        return true;
+    }
+    input.magnitude = 0.0f;
+    input.actions[0] &= ~0xCu;
+    move->lastDistance = 0.0f;
+    if (move->restoreOwner) {
+        static_cast<objects::WheeledVehicle*>(owner)->GiveControlToPlayer();
+        owner->flags &= ~entity::kEnt_8000;
+    }
+    machine.SetState(0, 0);
+    return false;
+}
 
 // @func 0x0027F2C0 ControlScriptedB::State2
 bool ControlScriptedB::State2(const Message& message) { return FollowSpline(message); }

@@ -14,6 +14,7 @@
 #include "sly/physics/PhysicsWorld.h"
 
 #include <memory>
+#include <unordered_map>
 #include "sly/entity/Character.h"
 
 #include "sly/game/AudioVoices.h"
@@ -364,6 +365,12 @@ void ScriptInstanceSetPaused(void* instance, bool paused)
     (void)paused;
 }
 
+void ScriptInstanceSetStateAndUpdate(void* instance, uint32_t stateHash)
+{
+    (void)instance;
+    (void)stateHash;
+}
+
 Entity* ScriptGetEntityVar(void* instance, uint32_t varName)
 {
     return GetScriptEntityVar(static_cast<ape::ApeAnimScriptInstance*>(instance), varName);
@@ -392,12 +399,108 @@ WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def
     desc.field_68 = wind->airDampening != 0.0f || wind->airDampeningTime != 0.0f;
     return new WindSystem(desc);
 }
-void WindFieldDestroy(WindSystem* field) { delete field; }
+namespace {
+// Fade times handed to the instances of each field. On the console the
+// instance reads them straight out of the field (+0x64 ramp up, +0x68 ramp
+// down); the port keeps one WindDef per field.
+std::unordered_map<const WindSystem*, WindDef>& WindFieldDefs()
+{
+    static std::unordered_map<const WindSystem*, WindDef> defs;
+    return defs;
+}
+
+const WindDef* WindFieldDef(WindSystem* field)
+{
+    WindDef& def = WindFieldDefs()[field];
+    def.fadeInTime = field->rampUp;
+    def.fadeOutTime = field->rampDown;
+    return &def;
+}
+
+// Takes the instance of `entity` out of `list`; null if it has none.
+WindInstance* TakeInstance(std::vector<WindInstance*>& list, const Entity* entity)
+{
+    for (auto it = list.begin(); it != list.end(); ++it) {
+        if ((*it)->owner == entity) {
+            WindInstance* wind = *it;
+            *it = list.back();          // unordered removal, as on the console
+            list.pop_back();
+            return wind;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+void WindFieldDestroy(WindSystem* field)
+{
+    WindFieldDefs().erase(field);
+    delete field;
+}
 void WindFieldSetTransform(WindSystem* field, const ape::Matrix34& transform) { field->SetTransform(transform); }
 void WindFieldUpdate(WindSystem* field, float dt) { field->Update(dt); }
-bool WindFieldAddEntity(WindSystem* field, Entity* entity) { (void)field; (void)entity; return false; }
-void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate) { (void)field; (void)entity; (void)immediate; }
-bool WindFieldHasEntity(const WindSystem* field, const Entity* entity) { (void)field; (void)entity; return false; }
+// @func 0x004ADD68 WindFieldAddEntity
+// Puts `entity` under the field. An instance still fading out of this field
+// fades back in; one already active is refused. An instance owned by another
+// field of the same group moves over (0x004ADAF8). Otherwise a new instance
+// is made and fades in. NOTE: the console also refuses entities without a
+// rigid body (physics component slot 0x40 / 0x90, it adds a Havok action on
+// the body); the PC model keeps only the game side, see WindInstance.
+bool WindFieldAddEntity(WindSystem* field, Entity* entity)
+{
+    if (!field || !entity)
+        return false;
+    for (const WindInstance* wind : field->active)
+        if (wind->owner == entity)
+            return false;
+
+    WindInstance* wind = TakeInstance(field->fading, entity);
+    if (!wind && field->group) {
+        for (WindSystem* other : field->group->fields) {
+            if (other == field || !other->HasSourceFor(entity))
+                continue;
+            wind = TakeInstance(other->active, entity);
+            if (!wind)
+                wind = TakeInstance(other->fading, entity);
+            break;
+        }
+    }
+    if (!wind) {
+        wind = new WindInstance();
+        wind->owner = entity;
+        wind->gustTime = field->airDampeningTime;
+        wind->gustEnabled = field->field_78;
+    }
+    wind->def = WindFieldDef(field);
+    wind->SetState(kWind_FadingIn);
+    field->active.push_back(wind);
+    return true;
+}
+
+// @func 0x004AE160 WindFieldRemoveEntity
+// Takes `entity` out of the field: an active instance is deleted at once when
+// `immediate`, else it starts fading out and waits in the fading list (the
+// field's Update drops it once done); a fading instance is deleted.
+void WindFieldRemoveEntity(WindSystem* field, Entity* entity, bool immediate)
+{
+    if (!field)
+        return;
+    if (WindInstance* wind = TakeInstance(field->active, entity)) {
+        if (immediate) {
+            delete wind;
+        } else {
+            wind->SetState(kWind_FadingOut);
+            field->fading.push_back(wind);
+        }
+        return;
+    }
+    delete TakeInstance(field->fading, entity);
+}
+
+bool WindFieldHasEntity(const WindSystem* field, const Entity* entity)
+{
+    return field && field->HasSourceFor(entity);
+}
 void WindFieldSetEnabled(WindSystem* field, bool enabled) { field->SetEnabled(enabled); }
 // A wind field from a parameter block (the dragon's breath; 0x004ACD68 is
 // the field's constructor, sly/game/Wind.h).
@@ -463,6 +566,22 @@ void CameraModeDelete(void* mode) { (void)mode; }
 
 // TODO(0x0021B2FC) entity virtual slot 86 (hit reaction) not ported.
 void EntityTakeHit(Entity* target, EntityHit& hit) { (void)target; (void)hit; }
+bool ListenerHasDeathReactions(entity::EntityListener* listener) { (void)listener; return false; }
+void ListenerPlayReaction(entity::EntityListener* listener, uint32_t reaction, float value)
+{
+    (void)listener; (void)reaction; (void)value;
+}
+void CharacterSetDeathParams(Entity* character, float surfaceHeight, const bool flags[5], float damage, bool fall)
+{
+    (void)character; (void)surfaceHeight; (void)flags; (void)damage; (void)fall;
+}
+bool VolumeCastRay(const TriggerVolume* volume, const ape::Vec3& from, const ape::Vec3& to, float* hitFraction)
+{
+    (void)volume; (void)from; (void)to; (void)hitFraction;
+    return false;
+}
+bool EntityDefFlagBC100(const Entity* entity) { (void)entity; return false; }
+void EntitySetField254(Entity* entity, uint32_t value) { (void)entity; (void)value; }
 
 // TODO(0x00108480 camera mode type 1 reset): the mode class is not ported.
 void CameraModeType1Reset(camera::CameraMode* mode) { (void)mode; }

@@ -38,6 +38,9 @@
 #include "sly/game/GameEvent.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/game/EntityPartFrame.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/components/FxComponent.h"
+#include "sly/objects/ObjectsHooks.h"
 #include <cmath>
 #include <cstring>
 
@@ -582,6 +585,274 @@ void BismarqueAI::ExitState()
     }
 }
 
+namespace {
+// Clips and effect script states of EnterState. NOTE: only the idle clips
+// are known by role; the rest are named after the state that plays them.
+constexpr uint32_t kClip_Idle = 0x04B4B51Au;
+constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
+constexpr uint32_t kClip_IdleMove = 0x50292BA3u;        // states 18 and 20
+constexpr uint32_t kClip_State1 = 0x5A69F3D9u;
+constexpr uint32_t kClip_State2 = 0xFE3B4A0Au;          // also state 12
+constexpr uint32_t kClip_State4 = 0x756F42BAu;
+constexpr uint32_t kClip_State13 = 0xBBF65A5Du;
+constexpr uint32_t kClip_State14 = 0xCA841FD9u;
+constexpr uint32_t kClip_State15 = 0x114B8A33u;
+constexpr uint32_t kClip_State16 = 0x7BD5E7E9u;
+constexpr uint32_t kClip_Retreat = 0xDAB42407u;         // states 17 and 19
+constexpr uint32_t kClip_GroundSmash = 0x01E3739Bu;     // state 21
+constexpr uint32_t kClip_State22 = 0x42CE6658u;
+constexpr uint32_t kClip_QteFail = 0x7431285Cu;         // state 27
+constexpr uint32_t kClip_State31 = 0x10D5AAD1u;
+constexpr uint32_t kClip_State32 = 0xFFCBB967u;
+
+// The "talk" states 33-40: an effect script state and a clip each
+// (state 37 is the barrier throw, handled on its own as well).
+struct ScriptedClip {
+    uint32_t script;
+    uint32_t clip;
+};
+constexpr ScriptedClip kScriptedClips[8] = {
+    {0xDB4F3BD1u, 0x895D85C6u},   // 33
+    {0xE1DD78E9u, 0x421C984Bu},   // 34
+    {0x57DE3B80u, 0xFA453C1Bu},   // 35
+    {0x094D59C0u, 0xCD1EDFF4u},   // 36
+    {0x1DA2B46Fu, 0xD401F4BBu},   // 37
+    {0xDAB6E1B9u, 0xD1DC64EDu},   // 38
+    {0x27DF74B7u, 0x060EF9DFu},   // 39
+    {0xADF6D69Cu, 0xBE59B1C4u},   // 40
+};
+constexpr uint32_t kScript_State2 = 0xEC775DE5u;
+constexpr uint32_t kScript_State12 = 0xF8999493u;
+constexpr uint32_t kScript_State13 = 0x2666C6F6u;
+constexpr uint32_t kScript_State15 = 0x73A28C9Du;
+constexpr uint32_t kScript_GroundSmash = 0x4CB033CBu;
+constexpr uint32_t kScript_State23 = 0x04E9A74Eu;
+constexpr uint32_t kScript_State24 = 0xC1AA7316u;
+constexpr uint32_t kScript_QteFail = 0x7B8F05EAu;
+constexpr uint32_t kBarrierScript_Throw = 0xB4273E10u;
+constexpr uint32_t kCutscene_State23 = 0x4C79068Au;
+constexpr uint32_t kCutscene_State24 = 0x6DCC2BD6u;
+constexpr uint32_t kCutscene_State28 = 0x6AB56313u;
+constexpr uint32_t kCutsceneLib = 0x7719A548u;
+// Command the player's AI gets when the QTE fails. NOTE: names unknown.
+constexpr uint32_t kCmd_QteFail = 0x9EA78345u;
+constexpr uint32_t kCmd_QteFailArg = 0xCF635CA0u;
+} // namespace
+
+// @func 0x000449A8 BismarqueAI::EnterState
+void BismarqueAI::EnterState()
+{
+    AIController::EnterState();
+    // A step state entered again while its step is still current does not
+    // restart (currentAttack is -1 between attacks, which always passes).
+    if (currentAttack != -1 && currentAttack == state)
+        return;
+    currentAttack = state;
+
+    auto setScript = [this](uint32_t hash) {
+        if (effectScript)
+            effectScript->SetStateAndUpdate(hash);
+    };
+    auto useTravelSpline = [this](ape::world::ApeObj* spline) {
+        travelSpline = spline;
+        travelLength = 0.0f;
+        if (spline) {
+            auto* def = static_cast<ape::world::ApeSplineDef*>(spline->GetDef());
+            travelLength = def ? def->m_spline.GetLength() : 0.0f;
+        }
+    };
+    // Home at `goal`, moved onto the nav mesh while a nav path is followed.
+    auto walkTo = [this](const ape::Vec3& goal) {
+        homePosition = goal;
+        if ((flags0 & kF0_NavMoving) && navAgent) {
+            NavAgentRequestGoal(navAgent, goal);
+            homePosition = NavAgentGoal(navAgent);
+        }
+    };
+
+    switch (state) {
+    case 0:     // wait at a travel point
+        PickTravelPoint();
+        BeginMove();
+        PlayClip(kClip_Idle);
+        stepTimer = CurrentStep().Duration();
+        break;
+    case 1:
+        PlayClip(kClip_State1);
+        BeginMove();
+        break;
+    case 2:
+        setScript(kScript_State2);
+        PlayClip(kClip_State2);
+        break;
+    case 3: {   // walk at the player
+        Entity* player = PlayerCharacter();
+        SetHomePosition(player ? player->transform.translation : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        PlayClip(kClip_IdleState3);
+        BeginMove();
+        break;
+    }
+    case 4:
+        PlayClip(kClip_State4);
+        break;
+    case 5:     // travel along the phase spline with the step's clips
+    case 6:
+    case 7:
+        if (state == 5)
+            useTravelSpline(static_cast<ape::world::ApeObj*>(phaseSpline));
+        PlayClip(CurrentStep().entries[0].clips[state - 5]);
+        BeginMove();
+        break;
+    case 8:     // multi-clip attack: starts with the first clip set
+        clipEntry = 0;
+        useTravelSpline(static_cast<ape::world::ApeObj*>(phaseSpline));
+        BeginMove();
+        SetState(9);
+        break;
+    case 9:
+    case 10:
+    case 11:
+        PlayStepClip(state - 9);
+        BeginMove();
+        break;
+    case 12:
+        setScript(kScript_State12);
+        PlayClip(kClip_State2);
+        break;
+    case 13:    // charge run
+        setScript(kScript_State13);
+        PlayClip(kClip_State13);
+        BeginMove();
+        break;
+    case 14:
+        PlayClip(kClip_State14);
+        break;
+    case 15:
+        setScript(kScript_State15);
+        PlayClip(kClip_State15);
+        break;
+    case 16:
+        PlayClip(kClip_State16);
+        BeginMove();
+        break;
+    case 17:    // pick a retreat point, then as 18
+        retreatTarget = PickRetreatPoint();
+        PlayClip(kClip_Retreat);
+        [[fallthrough]];
+    case 18:    // walk to the retreat point
+        if (retreatTarget && retreatTarget->object)
+            walkTo(retreatTarget->object->GetWorld().translation);
+        PlayClip(kClip_IdleMove);
+        BeginMove();
+        break;
+    case 19:
+        PlayClip(kClip_Retreat);
+        break;
+    case 20:    // walk back to the playfield centre
+        walkTo(playfieldCentre->GetWorld().translation);
+        PlayClip(kClip_IdleMove);
+        BeginMove();
+        break;
+    case 21: {  // ground smash: the root motion's forward part is scaled to reach the centre
+        setScript(kScript_GroundSmash);
+        const ape::Vec3 centre = playfieldCentre->GetWorld().translation;
+        const ape::Vec3& at = transform.translation;
+        const float dx = centre.x - at.x, dy = centre.y - at.y, dz = centre.z - at.z;
+        const float distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq > 1e-05f) {
+            entity->rootMotionScale.x = 1.0f;
+            entity->rootMotionScale.y = 1.0f;
+            entity->rootMotionScale.z = g_bismarqueGroundSmashStartDist / std::sqrt(distSq);
+            entity->rootMotionWeight = 0.0f;
+            entity->flags2 |= entity::kEnt2_RootMotionDamped;
+        }
+        PlayClip(kClip_GroundSmash);
+        counterCooldown = 0.0f;
+        break;
+    }
+    case 22:
+        PlayClip(kClip_State22);
+        break;
+    case 23:    // cutscene states: next travel spline, pickups forgotten
+    case 24:
+        useTravelSpline(nextTravelSpline);
+        attackRings.Clear();
+        setScript(state == 23 ? kScript_State23 : kScript_State24);
+        g_game->QueueCutscene(state == 23 ? kCutscene_State23 : kCutscene_State24, kCutsceneLib, true, nullptr, 0,
+                              0, nullptr, false, false, false);
+        break;
+    case kState_QteGame: {
+        PickTravelPoint();
+        BeginMove();
+        PlayClip(kClip_Idle);
+        if (qteEndTrigger)
+            entity::TriggerSetEnabled(qteEndTrigger, false);
+        static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+        // NOTE: the console passes one more zero argument than the ported
+        // ShowText takes.
+        qteHud->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+        if (Entity* player = PlayerCharacter()) {
+            if (entity::EntityTargeting(player))
+                goals::PlayerTargeting29F428(true);
+        }
+        qteSet = 0;
+        qteIntroDelay = g_bismarqueQTEGameIntroDelayTimeMax;
+        StartQteRound();
+        break;
+    }
+    case 26:
+        break;
+    case kState_QteFail: {  // stunned: the player's AI takes over
+        Entity* player = PlayerCharacter();
+        PlayClip(kClip_QteFail);
+        field_308 &= ~(kBeat_LeftSide | kBeat_Looted);
+        stepTimer = g_bismarqueStunTime;
+        punchCooldown = 0.0f;
+        field_2F8 = 0.0f;
+        phaseTimer = g_bismarqueHealth * pattern->phases[phase].field_70;
+        setScript(kScript_QteFail);
+        auto* character = (player && player->HasTypeBit(3)) ? static_cast<entity::Character*>(player) : nullptr;
+        if (!character)
+            break;
+        if (character->field_17C)
+            character->field_17C->SetOption(false);
+        character->UseAIController();
+        if (entity::EntityComponent* controller = character->field_17C) {
+            controller->SetOption(true);
+            controller->ResetState();
+        }
+        if (character->listener)
+            static_cast<AIController*>(character->listener)->OnScriptCommand(kCmd_QteFail, kCmd_QteFailArg, 0, 0.0f);
+        break;
+    }
+    case 28:
+        g_game->QueueCutscene(kCutscene_State28, kCutsceneLib, true, nullptr, 0, 0, nullptr, false, false, false);
+        break;
+    case 31:
+        PlayClip(kClip_State31);
+        BeginMove();
+        break;
+    case 32:
+        PlayClip(kClip_State32);
+        stepTimer = CurrentStep().Duration();
+        break;
+    case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: {
+        const ScriptedClip& entry = kScriptedClips[state - 33];
+        setScript(entry.script);
+        PlayClip(entry.clip);
+        if (state == 37) {  // barrier throw wind-up: the pending barriers start their throw
+            stepTimer = g_bismarqueIceBarrierThrowRampupTimeMax;
+            for (Entity* barrier : pendingBarriers)
+                barrier->SetScriptState(kBarrierScript_Throw);
+        }
+        break;
+    }
+    default:    // 29, 30 and unknown states: the base set-up once more
+        AIController::EnterState();
+        break;
+    }
+}
+
 void BismarqueAI::EndStep()
 {
     flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
@@ -850,13 +1121,13 @@ void BismarqueAI::PlayStepClip(int which)
 void BismarqueAI::ClearAttackRecords()
 {
     for (AttackRecord& record : attackRecords) {
-        if (!record.field_14 && !record.spawner)
+        if (!record.stalactite && !record.spawner)
             continue;
         if (record.entity) {
             record.entity->Release(true);
             record.entity = nullptr;
         }
-        if (!record.field_14)
+        if (!record.stalactite)
             freeIds.PushBack(record.id);
     }
     attackRecords.Clear();
@@ -982,6 +1253,262 @@ void BismarqueAI::StartBarrierAttack()
     }
     RepelPlayer();
     EnterStepState();
+}
+
+// @func 0x00040AE8 BismarqueAI::GroundBelow
+ape::Vec3 BismarqueAI::GroundBelow(const ape::Vec3& point)
+{
+    constexpr uint32_t kGroundFilter = 5;
+    constexpr float kRayLength = 20.0f;
+    const ape::Vec3 from{point.x, point.y + 1.0f, point.z, 0.0f};
+    const ape::Vec3 to{from.x, from.y - kRayLength, from.z, 0.0f};
+    physics::RayHit hit;
+    if (!physics::CastRayClosest(from, to, kGroundFilter, hit))
+        return from;
+    return {from.x + (to.x - from.x) * hit.fraction, from.y + (to.y - from.y) * hit.fraction,
+            from.z + (to.z - from.z) * hit.fraction, 0.0f};
+}
+
+void BismarqueAI::AddStalactiteMarker()
+{
+    const ape::Vec3 predicted = PredictPlayerPosition(g_bismarqueStalactitePredictFutureTime);
+    float dir2[2] = {0.0f, 0.0f};
+    ape::RandomDirection2D(-1.0f, 1.0f, ape::g_gameRandom, dir2);
+    ape::Vec3 offset{dir2[0], 0.0f, dir2[1], 0.0f};
+    if (offset.x != 0.0f || offset.z != 0.0f) {
+        const float inv = 1.0f / std::sqrt(offset.x * offset.x + offset.z * offset.z);
+        offset.x *= inv;
+        offset.z *= inv;
+    }
+    ape::Vec3 at{predicted.x + offset.x, predicted.y, predicted.z + offset.z, 0.0f};
+
+    // Push the spot clear of the other markers and keep it in the
+    // playfield, until it settles (at most five rounds).
+    const float diameter = g_bismarqueStalactiteDiameter;
+    for (int round = 0; round < 5; ++round) {
+        ape::Vec3 moved = at;
+        for (const AttackRecord& record : attackRecords) {
+            float dx = moved.x - record.field_00.x, dz = moved.z - record.field_00.z;
+            float dist = dx * dx + dz * dz;
+            if (dist > 1e-05f) {
+                dist = std::sqrt(dist);
+                dx /= dist;
+                dz /= dist;
+            }
+            const float push = dist < diameter ? diameter - dist : 0.0f;
+            if (push > 0.0f) {
+                moved.x += dx * push;
+                moved.z += dz * push;
+            }
+        }
+        ClampToPlayfield(diameter * 0.5f, moved, attackRecords.Count());
+        const bool settled = moved.x == at.x && moved.z == at.z;
+        at = moved;
+        if (settled)
+            break;
+    }
+    at = GroundBelow(at);
+
+    AttackRecord record{};
+    const float groundY = at.y + float(g_bismarqueStalactiteGroundFudgeOffset);
+    record.field_00 = {at.x, groundY + float(g_bismarqueStalactiteGroundOffset), at.z, 0.0f};
+    if (entity::EntityDef* markerDef = spawnDefs[1]) {
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        frame.translation = {at.x, groundY, at.z, 0.0f};
+        entity::EntityPlacement placement(markerDef->name, markerDef, nullptr, frame, ape::world::kWorldUnitScale,
+                                          true, false, 0);
+        record.entity = markerDef->Spawn(&placement);
+        if (record.entity) {
+            const float* scale = g_bismarqueStalactiteGroundMarkerScale.Get();
+            record.entity->SetScale(ape::Vec3{scale[0], scale[1], scale[2], 0.0f}, true);
+            if (auto* object = static_cast<ape::world::ApeRenderObj*>(record.entity->object)) {
+                const ape::xml::Color8 color = g_bismarqueStalactiteGroundMarkerColorStart.Get();
+                std::memcpy(object->m_color, &color, sizeof(object->m_color));
+            }
+        }
+    }
+    attackRecords.PushBack(record);
+}
+
+namespace {
+void TintMarker(Entity* marker, const ape::TuningColor& tuning)
+{
+    if (!marker || !marker->object)
+        return;
+    const ape::xml::Color8 color = tuning.Get();
+    std::memcpy(static_cast<ape::world::ApeRenderObj*>(marker->object)->m_color, &color, 4);
+}
+} // namespace
+
+// @func 0x00041B78 BismarqueAI::OnMessage
+void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
+{
+    // NOTE: message names are not known.
+    switch (msg.id) {
+    case 0x98102843u:   // a stalactite marker near the player
+    case 0xC03E7705u:   // ... and all markers turn to the mid colour
+    case 0xAA1A52F3u:   // ... and all stalactites fall
+        AddStalactiteMarker();
+        if (msg.id == 0xC03E7705u) {
+            for (AttackRecord& record : attackRecords)
+                TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorMid);
+        } else if (msg.id == 0xAA1A52F3u) {
+            for (AttackRecord& record : attackRecords) {
+                TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorEnd);
+                entity::EntityDef* stalactiteDef = spawnDefs[0];
+                if (!stalactiteDef)
+                    continue;
+                ape::Matrix34 frame = ape::world::kWorldIdentity;
+                frame.translation = record.field_00;
+                entity::EntityPlacement placement("FromTarget", stalactiteDef, nullptr, frame,
+                                                  ape::world::kWorldUnitScale, true, false, 0);
+                record.stalactite = AsWorldObject(stalactiteDef->Spawn(&placement));
+            }
+        }
+        break;
+    case 0x027CF1EEu:   // markers below the spawners, mid colour
+    case 0x56A5B79Cu:   // ... the spawners drop their stalactites
+    case 0xC7E0BDFAu:   // ... markers only
+        SpawnStalactiteMarkers();
+        if (msg.id == 0x56A5B79Cu) {
+            for (AttackRecord& record : attackRecords) {
+                Spawner* spawner = record.spawner;
+                SpawnerDespawnAndReset(*spawner);
+                spawner->Activate();
+                spawner->Update(0.0f);
+                if (!spawner->spawned.empty())
+                    record.stalactite = spawner->spawned.front();
+                TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorEnd);
+            }
+        } else if (msg.id == 0x027CF1EEu) {
+            for (AttackRecord& record : attackRecords)
+                TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorMid);
+        }
+        break;
+    case 0xD24CF465u: { // a stalactite went away: free its record
+        WorldObject* gone = AsWorldObject(msg.sender);
+        if (!gone)
+            break;
+        for (size_t i = 0; i < attackRecords.Count(); ++i) {
+            AttackRecord& record = attackRecords[i];
+            bool match = false;
+            if (record.stalactite) {
+                match = record.stalactite == gone;
+            } else if (record.spawner) {
+                for (WorldObject* object : record.spawner->spawned)
+                    match = match || object == gone;
+            }
+            if (!match)
+                continue;
+            if (record.entity) {
+                record.entity->Release(true);
+                record.entity = nullptr;
+            }
+            freeIds.PushBack(record.id);
+            attackRecords.RemoveAtSwap(i);
+            break;
+        }
+        break;
+    }
+    case 0x3B186F5Fu: { // an alternative barrier went away
+        const int found = altBarriers.FindLast(msg.sender);
+        if (found >= 0)
+            altBarriers.RemoveAtSwap(size_t(found));
+        if (altBarriers.Count() == 0) {
+            // The last one: the attack is over.
+            ClearAttackRecords();
+            ClearAttack();
+            Entity* player = PlayerCharacter();
+            if (player && player->HasTypeBit(3))
+                static_cast<entity::Character*>(player)->SetReference1AC(nullptr);
+            if (player && !static_cast<entity::ScriptedEntity*>(player)->IsDead())
+                SetState(0x17);
+        } else if (state == 0x20 || state == 0x23) {
+            SetState(0x27);
+        }
+        break;
+    }
+    case 0xB32209EAu: { // the blizzard starts
+        if (!blizzard)
+            break;
+        blizzard->SetEnabled(true);
+        Entity* player = PlayerCharacter();
+        if (!blizzard->HasSourceFor(player))
+            objects::WindFieldAddEntity(blizzard, player);
+        break;
+    }
+    case 0xDA909E14u:   // the blizzard stops
+        if (blizzard)
+            blizzard->SetEnabled(false);
+        break;
+    case 0x60BB2C95u: { // the barrier attack (mode B)
+        ClearAttack();
+        modeFlags |= 0x80000000u;
+        StartBarrierAttack();
+        Entity* player = PlayerCharacter();
+        if (player && player->HasTypeBit(3))
+            static_cast<entity::Character*>(player)->SetReference1AC(character);
+        break;
+    }
+    case 0xEF5E0612u:   // the barriers are thrown (mode C)
+        ThrowBarriers();
+        modeFlags = (modeFlags & 0x7FFFFFFFu) | 0x40000000u;
+        break;
+    case 0x21FB919Bu:
+        if (phaseScript)
+            phaseScript->SetStateAndUpdate(0xD64585C4u);
+        break;
+    case 0x1F4BADC5u:
+        RepelPlayer();
+        break;
+    case 0x1C8EA8E5u:   // skate blur on
+    case 0x43FD3D0Fu: { // ... and off
+        const uint32_t mode = msg.id == 0x1C8EA8E5u ? 6u : 0u;
+        auto* fx = static_cast<components::FxComponent*>(fxComponent);
+        if (g_bismarqueEnableSkateBlur && fx && fx->CurrentMode() != mode)
+            fx->SetMode(mode);
+        break;
+    }
+    case 0x2EB3CC8Bu:
+    case 0x772EE2B4u:
+        SetFightVisualsHidden(true);
+        break;
+    case 0x560A2252u:
+        SetFightVisualsHidden(false);
+        break;
+    case 0xA576077Du: { // health loot
+        Entity* player = PlayerCharacter();
+        ThrowCollectibleParams params;
+        InitThrowCollectibleParams(params);
+        const float* offset = g_bismarqueHealthSpawnOffset.Get();
+        params.offset = {offset[0], offset[1], offset[2], 0.0f};
+        params.spawner = AsWorldObject(character);
+        // NOTE: the player index is the top byte of the player's flags word.
+        params.playerIndex = player ? int8_t(player->flags >> 24) : 0;
+        params.flag2D = true;
+        params.flag2E = true;
+        ThrowCollectibles(params);
+        break;
+    }
+    case 0xC3BDFD8Du: { // a shock-wave ring starts where Bismarque stands
+        AttackRing ring{};
+        ring.position = transform.translation;
+        ring.radius = 0.0f;
+        if (entity::EntityDef* ringDef = spawnDefs[2]) {
+            const char* name = ringDef->MakeInstanceName();
+            ape::Matrix34 frame;
+            ape::Matrix34FromRotationTranslation(frame, ape::world::kWorldIdentity, ring.position);
+            entity::EntityPlacement placement(name, ringDef, nullptr, frame, ape::world::kWorldUnitScale, true,
+                                              false, 0);
+            ringDef->Spawn(&placement);   // the ring's effect; not kept
+        }
+        attackRings.PushBack(ring);
+        break;
+    }
+    default:
+        break;
+    }
+    AIController::OnMessage(msg);
 }
 
 // @func 0x00048F48 BismarqueAI::FacingLockRadius

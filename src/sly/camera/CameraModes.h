@@ -426,11 +426,24 @@ public:
     // `maxAngle` radians off the view direction when that is positive
     // (0x0010C680). Null when there is none.
     Entity* FindTargetInView(float maxAngle) const;
+    // Casts a ray of Camera.Binocucom.CollisionRange through the reticle:
+    // the first entity hit (other than the player's gadget) becomes the
+    // target and sets the collision distance to its position; without one
+    // the first level body hit sets the distance (0 when nothing is hit).
+    // True when an entity was found (0x0010C970).
+    bool ProbeReticle();
+    // Hands the view on, eases the focus distance towards the reticle
+    // probe's distance and, on a restart with an auto-aim angle on the
+    // gadget, turns the view onto the nearest photo target (0x0010CF90).
+    void Update(float dt, CameraViewState& out) override;
 
     static constexpr uint16_t kZoom_Restart = 0x2000;
     Entity* player = nullptr;            // 0x0C
-    ape::Vec3 lookDirection{};           // 0x50 horizontal look direction
+    ape::Matrix34 view{};                // 0x30 orientation and eye (zAxis: look direction)
+    float fov = 0.0f;                    // 0x70 degrees
     Entity* target = nullptr;            // 0x90 entity being looked at
+    float collisionDistance = 0.0f;      // 0x94 distance found by ProbeReticle
+    float focusDistance = 0.0f;          // 0x98 eased towards collisionDistance
     int16_t zoomHolds = 0;               // 0xB4
     uint16_t zoomFlags = 0;              // 0xB6 bits 14-15 cleared by a new hold
     float savedFov = 0.0f;               // 0xB8

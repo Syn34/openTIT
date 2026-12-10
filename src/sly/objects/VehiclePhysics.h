@@ -71,6 +71,20 @@ PhysicsBody* CloneBodyFiltered(const PhysicsBody* source, uint32_t filterInfo);
 // A new body (not in a world) from the construction info of `source` with a
 // sphere of `radius` as its shape (hkpSphereShape 0x0089FE70), named `name`.
 PhysicsBody* CloneBodyAsSphere(const PhysicsBody* source, float radius, const char* name);
+// Construction values of a free-standing body built from a primitive shape.
+struct PrimitiveBodyInfo {
+    ape::Matrix34 transform{};          // world frame of the new body
+    float mass = 1.0f;
+    uint32_t filterInfo = 0;            // collision filter word
+    BodyMotion motion = BodyMotion::Dynamic;
+    const char* name = nullptr;         // optional (0x007CE950)
+};
+// A new body (not in a world) with a box of `halfExtents` as its shape
+// (hkpBoxShape 0x00899720 + hkpRigidBodyCinfo + hkpRigidBody 0x0091E100).
+PhysicsBody* CreateBoxBody(const ape::Vec3& halfExtents, const PrimitiveBodyInfo& info);
+// Same with a sphere of `radius` (hkpSphereShape 0x0089FE70), the shape the
+// Wheelchair constructor 0x00254CA0 actually builds.
+PhysicsBody* CreateSphereBody(float radius, const PrimitiveBodyInfo& info);
 // Box of the body's shape in its own frame (the shape's getAabb, virtual
 // slot 5 of the shape at +0x10, with an identity transform and no
 // tolerance).
@@ -122,6 +136,22 @@ void BodySetAngularVelocity(PhysicsBody* body, const ape::Vec3& velocity);
 void BodyApplyPointImpulse(PhysicsBody* body, const ape::Vec3& impulse, const ape::Vec3& point);
 // Moves the body (hkpRigidBody::setTransform 0x0091EAB8).
 void BodySetTransform(PhysicsBody* body, const ape::Matrix34& transform);
+
+// Wakes the body (hkpEntity::activate 0x0091A4C8).
+void BodyActivate(PhysicsBody* body);
+
+// -- actions ---------------------------------------------------------------------
+// The two Havok actions a wheeled vehicle keeps beside its vehicle instance
+// (+0x26C / +0x270: hkpUnaryAction subclasses that pull the airborne chassis
+// level, with their strength in the float at +0x40). They are opaque here.
+// The action is in the game physics world (hkpAction::m_world, +0x08).
+bool PhysicsActionInWorld(const void* action);
+// hkpWorld::addAction (0x0092E9D8) / removeAction (0x00933120) on the game
+// physics world.
+void AddPhysicsAction(void* action);
+void RemovePhysicsAction(void* action);
+// The strength the action pulls with (+0x40).
+void PhysicsActionSetStrength(void* action, float strength);
 
 // -- ownership and listeners -----------------------------------------------------
 // Marks the body as belonging to an entity (the "OwnerType" = "Entity" and
@@ -216,6 +246,21 @@ bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index);
 // Contact normal of wheel `index` (its wheel info +0x80; it points into the
 // ground).
 ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index);
+// Skid energy of wheel `index` (its wheel info +0xD8, signed).
+float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index);
+// World transform of wheel `index` (hkpVehicleInstance virtual slot 12,
+// the wheel's rotation and position, converted from an hkTransform).
+ape::Matrix34 VehicleWheelTransform(const RaycastVehicle* vehicle, int index);
+// Spin velocity of wheel `index` (its wheel info +0xC0, radians per second).
+float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index);
+// Forward speed of the vehicle in mph (hkpVehicleInstance virtual slot 15).
+float VehicleSpeedMph(const RaycastVehicle* vehicle);
+// The steering component's current wheel angle in radians (steering +0x1C,
+// signed). NOTE: name from use (it is compared with maxSteeringAngle).
+float VehicleSteeringAngle(const RaycastVehicle* vehicle);
+// Advances the tyre mark strips by `dt` (hkpTyremarksInfo virtual slot 4,
+// updateTyremarksInfo).
+void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt);
 // Takes the vehicle out of the world (its virtual slot 11) and drops the
 // reference (the port deletes the instance and its components).
 void ReleaseVehicle(RaycastVehicle* vehicle);
@@ -244,6 +289,8 @@ void BodyApplyTorque(PhysicsBody* body, float dt, const ape::Vec3& torque);
 void BodySetAngularDamping(PhysicsBody* body, float damping);
 // Speed limit of the motion (hkHalf +0x19A, 0x007EE08C).
 void BodySetMaxLinearSpeed(PhysicsBody* body, float speed);
+// The speed limit set with BodySetMaxLinearSpeed (decoded from +0x19A).
+float BodyMaxLinearSpeed(const PhysicsBody* body);
 // Drops the references a body hands out by index (0x0091A2CC count,
 // 0x0091A7D8 element, each released with 0x007D4EA8). NOTE: the list is not
 // identified (actions or constraints of the entity).

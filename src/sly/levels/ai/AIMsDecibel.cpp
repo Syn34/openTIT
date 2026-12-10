@@ -1145,7 +1145,7 @@ void SetLaneLights(Entity* rig, float offset)
 // returns null for now.
 uint32_t ScriptStateOf(Entity* e)
 {
-    return uint32_t(reinterpret_cast<uintptr_t>(e->GetHudScript()));
+    return e->GetScriptStateHash();
 }
 
 Entity* FightPlayer()

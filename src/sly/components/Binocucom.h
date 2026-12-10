@@ -113,6 +113,11 @@ public:
 
     // -- every binocucom ---------------------------------------------------------------
     static BinocucomComponent* First();
+    // Thermal vision (vision 1) while open: the four vision draw materials
+    // get the display texture and a fresh random noise offset, then every
+    // visible scanned object drawn this frame is drawn again (bucket 16)
+    // with its vision material (0x002AC808, from SlyGame::DrawMainView).
+    void DrawScanObjects();
     BinocucomComponent* Next() const { return next; }
     // Per-frame update of every binocucom and of its preview models
     // (0x002AA8A0), then their post update (0x002AA938).
@@ -296,6 +301,7 @@ private:
     // lines (0x002AC1E8).
     void Render8();
     void Render6();
+
     // Mode changes (0x002A2998 leaves `mode`, 0x002A1658 enters `mode`).
     void LeaveMode(uint32_t mode);
     void EnterMode(uint32_t mode);

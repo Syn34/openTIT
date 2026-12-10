@@ -32,6 +32,7 @@
 #include "sly/game/Localization.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/gameplay/BvpTuning.h"
+#include "sly/gameplay/MinigameClasses.h"
 #include "sly/levels/script/ScriptVars.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/world/ApeProcAnim.h"
@@ -1948,8 +1949,121 @@ void HideoutMinigame::UpdateArcadeView(float dt)
 bool HideoutMinigame::UpdateTreasureView(float dt) { (void)dt; return false; }
 // TODO(0x003C7950 HideoutMinigame::UpdateState6)
 bool HideoutMinigame::UpdateState6(float dt) { (void)dt; return false; }
-// TODO(0x003C6EA8 HideoutMinigame::UpdateState7)
-bool HideoutMinigame::UpdateState7(float dt) { (void)dt; return false; }
+// @func 0x003C6EA8 HideoutMinigame::UpdateState7
+// The ping pong table. First the prompt offers a game against the computer
+// (raw button 0x80) or, with a second pad connected, against the second
+// player (raw button 0x10); back returns to the arcade view. During the
+// game the sub game updates until back is pressed; then it ends, the
+// stations get their clips again and the camera returns to the view.
+bool HideoutMinigame::UpdateState7(float dt)
+{
+    constexpr uint32_t kState_ReturnToView = 0x9A4EB7C5u;   // director script states
+    constexpr uint32_t kState_StartPingPong = 0x27BFBB81u;
+    constexpr uint32_t kState_EndPingPong = 0x1A48C476u;
+    constexpr uint32_t kPromptState_Hide = 0x72BAA908u;     // prompt element script states
+    constexpr uint32_t kPromptState_Back = 0x760D227Au;
+    constexpr uint32_t kStation_PingPongEnd = 0xBA291C90u;  // the stations' clip afterwards
+    constexpr uint32_t kVar_Sly = 0x00014120u;
+    constexpr uint32_t kVar_Bentley = 0x1D8C2817u;
+    SlyGame* owner = GetGame();
+
+    auto returnToView = [this] {
+        SetState(0, 10);
+        SetState(1, 0);
+        ViewChange& change = ChangeData();
+        change.scriptState = kState_ReturnToView;
+        change.reenter = true;
+        change.nextView = view;
+        hud::ShowTextByName(0.0f, kHud_Buttons[0], "$HIDEOUT_BUTTON_LEFT", true, false, nullptr, kNoTintColor);
+        hud::ShowTextByName(0.0f, kHud_Buttons[1], "$HIDEOUT_BUTTON_RIGHT", true, false, nullptr, kNoTintColor);
+    };
+
+    if (field_254 == 0) {
+        hud::HudObject* prompt = hud::Find(kHud_Prompt);
+        const bool twoPads = owner->Player(1).Pad().IsPadConnected();
+        if (prompt && !(prompt->object && prompt->object->IsVisible())) {
+            prompt->SetFieldText("$HIDEOUT_PROMPT_PINGPONG", 0);
+            prompt->SetFieldText(twoPads ? "$BUTTON_X $HIDEOUT_PROMPT_PINGPONG_1P $BUTTON_TRIANGLE "
+                                           "$HIDEOUT_PROMPT_PINGPONG_2P $BUTTON_CIRCLE $STR_NO"
+                                         : "$BUTTON_X $HIDEOUT_PROMPT_PINGPONG_1P $BUTTON_CIRCLE $STR_NO",
+                                 1);
+            prompt->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTintColor);
+        }
+        const bool onePlayer = pressed[kInput_RawButton80];
+        if (onePlayer || pressed[kInput_RawButton10]) {
+            SetState(0, 10);
+            SetState(1, 0);
+            ChangeData().nextView = view;
+            ChangeData().action = kAction_State7;
+            if (prompt)
+                prompt->SetScriptState(kPromptState_Hide);
+            hud::ShowByName(kHud_Prompt, false, true, false);
+            field_254 = 1;
+            auto* game = new PingPongMinigame(g_game, 0, 0, nullptr);
+            subGame = game;
+            game->characters[0] = slyStation;
+            game->characters[1] = bentleyStation;
+            game->field_244 = !onePlayer;
+            game->Reset();
+            game->director = script;
+            if (!script)
+                return false;
+            if (onePlayer) {
+                // The director script follows the two characters.
+                if (ape::ApeAnimScriptObjectVar* var = ObjectVar(script, kVar_Sly))
+                    var->SetSceneObject(slyStation->object);
+                if (ape::ApeAnimScriptObjectVar* var = ObjectVar(script, kVar_Bentley))
+                    var->SetSceneObject(bentleyStation->object);
+            }
+            script->SetStateAndUpdate(kState_StartPingPong);
+            return false;
+        }
+        if (pressed[kInput_8]) {
+            returnToView();
+            arcadeChoice = 2;
+            if (prompt)
+                prompt->SetScriptState(kPromptState_Back);
+            hud::ShowByName(kHud_Prompt, false, true, false);
+            if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+                status->ShowText(-1.0f, "$HIDEOUT_PINGPONG", true, false, nullptr, kNoTintColor);
+        }
+        return false;
+    }
+    if (field_254 != 1)
+        return false;
+
+    auto* game = static_cast<PingPongMinigame*>(subGame);
+    if (game)
+        game->Update25(dt);
+    if (!pressed[kInput_8])
+        return false;
+    game->Slot21();
+    delete game;
+    subGame = nullptr;
+    if (script)
+        script->SetStateAndUpdate(kState_EndPingPong);
+    returnToView();
+    if (hud::HudObject* status = hud::Find(kHud_StatusElement)) {
+        game::Job* job = game::GetJobManager()->currentJob;
+        const bool noOpenJob = !job || job->IsCompleted();
+        status->ShowText(-1.0f, noOpenJob ? "$HIDEOUT_AREA_ARCADEON" : "$HIDEOUT_AREA_ARCADEOFF", true, false,
+                         nullptr, kNoTintColor);
+    }
+    arcadeChoice = 2;
+    game::JobManager* jobs = game::GetJobManager();
+    for (size_t i = 0; i < stations.Count(); ++i) {
+        Station& station = stations[i];
+        if (!station.entity)
+            continue;
+        station.state = kStation_PingPongEnd;
+        if (jobs->currentJob == jobs->LastStartedJob() &&
+            !jobs->HideoutCharacterSelectable(ape::HashNameNoCase(station.config->field_04)))
+            station.state = Station::kState_Unavailable;
+        station.flags |= Station::kFlag_PlayState;
+    }
+    PlaceStations(view, nullptr);
+    return true;
+}
 // @func 0x003BD7D8 HideoutMinigame::ShowCharacterSelect
 void HideoutMinigame::ShowCharacterSelect()
 {

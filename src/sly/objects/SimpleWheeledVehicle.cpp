@@ -17,11 +17,15 @@
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/entity/GameCamera.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/objects/VehicleTuning.h"
+#include "sly/objects/VehicleTargetMarker.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AppRuntime.h"
@@ -533,11 +537,11 @@ void SimpleWheeledVehicle::ResetState()
     driveMode = kDrive_Idle;
     wallNormal = {0.0f, 0.0f, 0.0f, 0.0f};
     lastWallNormal = {0.0f, 0.0f, 0.0f, 0.0f};
-    field_500 = kVehicleIdentity;
+    lockedFrame = kVehicleIdentity;
     grounded[0] = grounded[1] = false;
     turbo = false;
     target = nullptr;
-    field_4F8 = 0.0f;
+    lockedTarget = nullptr;
     helpText.owner = this;
     helpText.SetState(0, VehicleHelpText::kHelp_WaitDrive);
     for (Wheel& wheel : wheels)
@@ -793,7 +797,7 @@ bool SimpleWheeledVehicle::Update(float dt)
         }
         UpdateDriving(dt);
         UpdateGun(dt);
-        UpdateWheels(dt);
+        UpdateTargetMarker();
         if ((vehicleFlags & kVehicle_Enabled) && gunScript && (ControllerActions(controller) & kAction_Horn)) {
             ape::ApeAnimScriptState* state = gunScript->GetState();
             if (!state || state->GetNameHash() != kGunState_On)
@@ -814,13 +818,16 @@ bool SimpleWheeledVehicle::Update(float dt)
 // turbo and power use from the controller input (2.9 KB of vector code).
 void SimpleWheeledVehicle::UpdateDriving(float dt) { (void)dt; }
 
-// TODO(0x00249C18 SimpleWheeledVehicle::UpdateWheels): NOTE: despite the
-// name, 0x00249C18 is the target HUD element: it follows the gun's target
-// (+0x4F0) while 0x002496C0 accepts it, keeps the target's transform
-// (+0x500), projects the aim point to the screen and switches the element
-// script between 0xD66F128B and 0xF7BC9E12 (lock gained / lost). The wheel
-// update proper has not been identified.
-void SimpleWheeledVehicle::UpdateWheels(float dt) { (void)dt; }
+// The gun's target marker (the shared update, VehicleTargetMarker.cpp; its
+// @func tag sits there), at the definition's marker depth (0xC4EC7385).
+void SimpleWheeledVehicle::UpdateTargetMarker()
+{
+    const SimpleWheeledVehicleDef* wheeledDef = WheeledDef();
+    if (!wheeledDef)
+        return;
+    objects::UpdateTargetMarker(hudElement, this, target, skin, wheeledDef->settings.field_400,
+                                TargetMarkerLock{lockedTarget, lockedFrame});
+}
 
 // @func 0x00248E00 SimpleWheeledVehicle::ProbeAhead
 // Above probeMinSpeed (or probeMinSpeed2 for entities whose listener asks
@@ -1124,6 +1131,109 @@ void SimpleWheeledVehicle::OnHitReaction()
     spawnDelay = 0.5f;
     if (animScript)
         animScript->SetStateAndUpdate(kScript_HitReaction);
+}
+
+// @func 0x0024E6EC SimpleWheeledVehicle::OnMessage
+bool SimpleWheeledVehicle::OnMessage(const Message& message)
+{
+    bool dying = false;
+    switch (message.type) {
+    case kMsg_Enter: dying = message.newState == kState_Dying; break;
+    case kMsg_Exit: dying = message.state == kState_Dying; break;
+    case kMsg_Update: dying = GetState(0) == kState_Dying; break;
+    default: break;
+    }
+    return dying ? OnDyingMessage(message) : true;
+}
+
+namespace {
+constexpr uint32_t kDeath_Default = 0x03D3CDC0u;   // see TriggerDeath.h
+constexpr uint32_t kDeath_Water = 0x04E8CCF7u;
+constexpr uint64_t kClass_Player = 0x01;
+}
+
+// @func 0x0024DF08 SimpleWheeledVehicle::OnDyingMessage
+// The vehicle was killed by a death trigger. A player vehicle killed by a
+// default death freezes the game camera where it is, looking at the
+// vehicle; in water the vehicle stops dead, otherwise it rolls out
+// (10 units/s^2 of horizontal braking). After a short delay the death is
+// handed to the game (game layer 1 state 6) unless the game is already
+// failing or changing state, and the vehicle resets.
+bool SimpleWheeledVehicle::OnDyingMessage(const Message& message)
+{
+    auto* data = reinterpret_cast<DyingStateData*>(StateData(0));
+    if (message.type == kMsg_Enter) {
+        if (message.layer == 0)
+            data->cameraMode = nullptr;
+        return true;
+    }
+    if (message.type == kMsg_Exit) {
+        if (message.layer == 0 && data->cameraMode) {
+            data->cameraMode->camera->RemoveMode(0.75f, data->cameraMode);
+            delete data->cameraMode;
+            data->cameraMode = nullptr;
+        }
+        return true;
+    }
+    if (message.type != kMsg_Update)
+        return true;
+
+    const float dt = message.dt;
+    if (FramesInState(0) == 0) {
+        entity::GameCamera* camera = g_game->camera;
+        if (data->deathType == kDeath_Default && !data->cameraMode && (classBits & kClass_Player) && camera) {
+            camera::CameraMode* top = camera->TopMode();
+            if (top && top->GetType() == camera::kCamMode_Default) {
+                // Look from the camera's position at the vehicle.
+                const ape::Vec3 eye = camera->transform.translation;
+                const ape::Vec3 at = GetLocatorPosition(nullptr);
+                ape::Vec3 dir{at.x - eye.x, at.y - eye.y, at.z - eye.z, 0.0f};
+                ape::Vec3Normalize(dir);
+                const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
+                ape::Vec3 side;
+                ape::Vec3Cross(side, up, dir);
+                ape::Vec3Normalize(side);
+                ape::Vec3 viewUp;
+                ape::Vec3Cross(viewUp, dir, side);
+                ape::Matrix34 view{};
+                view.xAxis = side;
+                view.yAxis = viewUp;
+                view.zAxis = dir;
+                view.translation = eye;
+                auto* hold = new camera::FixedCameraMode(camera, view, -1.0f, this);
+                data->cameraMode = hold;
+                camera->PushMode(0.75f, hold, true);
+            }
+        }
+    } else {
+        const float delay = data->deathType == kDeath_Default ? 0.2f
+                          : data->deathType == kDeath_Water ? 0.5f : -1.0f;
+        if (delay >= 0.0f && TimeInState(0) > delay && GetState(1) != kLayer1_DeathReported &&
+            g_game->requestedMainState == 1) {
+            const uint8_t gameState = g_game->GetState(1);
+            game::JobManager* jobs = game::GetJobManager();
+            if (gameState != 3 && gameState != 6 && gameState != 5 && !(jobs && jobs->failingGoal)) {
+                SetState(1, kLayer1_DeathReported);
+                g_game->ChangeState(1, 6);
+                ResetState();
+            }
+        }
+    }
+
+    if (data->deathType == kDeath_Water) {
+        const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+        field_4A0 = zero;
+        SetVelocity(zero);
+        SetAngularVelocity(zero);
+    } else {
+        // Brake the horizontal motion; the vertical speed is kept.
+        const float brake = 10.0f * dt;
+        const float speed = std::sqrt(field_4A0.x * field_4A0.x + field_4A0.z * field_4A0.z);
+        const float scale = speed > brake ? (speed - brake) / speed : 0.0f;
+        field_4A0.x *= scale;
+        field_4A0.z *= scale;
+    }
+    return true;
 }
 
 } // namespace objects

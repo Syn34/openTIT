@@ -135,9 +135,9 @@ struct WheeledVehicleSoundsDesc {
 
     uint32_t field_00 = 0;      // +0x00 attribute 0x3A15BFAB (hash)
     uint32_t field_04 = 0;      // +0x04 attribute 0x736363FD (hash)
-    uint32_t field_08 = 0;      // +0x08 NOTE: not read
+    float field_08 = 0.0f;      // +0x08 NOTE: not read; lowest engine band speed (mph) of UpdateEngineSounds
     uint32_t field_0C = 0;      // +0x0C attribute 0x35453DCF (hash)
-    float field_10 = 0.0f;      // +0x10 attribute 0x7F549444
+    float field_10 = 0.0f;      // +0x10 attribute 0x7F549444: speed (mph) of engine band 1
     uint32_t field_14 = 0;      // +0x14 attribute 0x35454047 (hash)
     float field_18 = 0.0f;      // +0x18 attribute 0x52CCA2BC
     uint32_t field_1C = 0;      // +0x1C attribute 0x73609267 (hash)

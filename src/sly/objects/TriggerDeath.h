@@ -84,8 +84,17 @@ public:
     bool Update(float dt) override;
     void SetEnabled(bool enabled) override;
     bool IsDebugDisplayed() const override;
-    // TODO(0x0021C8B8 DeathTrigger::OnEnter) kills the character (2.5 KB of
-    // reaction selection); the base behaviour is kept until it is ported.
+    // Kills what enters (characters in the required physics state only):
+    // falls and physics deaths of characters with their own reactions play
+    // them, other characters go to the dying state with the trigger's flags
+    // and damage, and every other kind of death or entity takes a fatal hit.
+    void OnEnter(Entity* entity) override;
+
+private:
+    // The top of the volume, or for sphere and box volumes the height where
+    // a vertical ray through the character meets its surface.
+    float SurfaceHeight(const Entity* character) const;
+public:
 
 private:
     void* m_script = nullptr;                  // 0x1AC script instance of the definition

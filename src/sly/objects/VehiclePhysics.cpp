@@ -1,6 +1,7 @@
 // openTIT - Stubs for VehiclePhysics.h (no physics layer yet). The operations
 // that the entity module's physics hooks already cover forward there.
 #include "sly/objects/VehiclePhysics.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/objects/VehicleKit.h"
 
 #include "sly/entity/PhysicsHooks.h"
@@ -84,6 +85,36 @@ PhysicsBody* CloneBodyAsSphere(const PhysicsBody* source, float radius, const ch
     auto* body = new physics::Body(cinfo);
     body->SetName(name);
     return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+
+namespace {
+PhysicsBody* CreatePrimitiveBody(const physics::Shape& shape, const PrimitiveBodyInfo& info)
+{
+    physics::BodyInfo cinfo;
+    cinfo.shape = shape;
+    cinfo.transform = info.transform;
+    cinfo.mass = info.mass;
+    cinfo.filterInfo = info.filterInfo;
+    switch (info.motion) {
+    case BodyMotion::Keyframed: cinfo.motionType = physics::MotionType::Keyframed; break;
+    case BodyMotion::Fixed:     cinfo.motionType = physics::MotionType::Fixed; break;
+    default:                    cinfo.motionType = physics::MotionType::Dynamic; break;
+    }
+    auto* body = new physics::Body(cinfo);
+    if (info.name)
+        body->SetName(info.name);
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+} // namespace
+
+PhysicsBody* CreateBoxBody(const ape::Vec3& halfExtents, const PrimitiveBodyInfo& info)
+{
+    return CreatePrimitiveBody(physics::Shape::MakeBox(halfExtents), info);
+}
+
+PhysicsBody* CreateSphereBody(float radius, const PrimitiveBodyInfo& info)
+{
+    return CreatePrimitiveBody(physics::Shape::MakeSphere(radius), info);
 }
 
 ape::Aabb BodyShapeLocalBounds(const PhysicsBody* body)
@@ -171,6 +202,19 @@ void BodySetTransform(PhysicsBody* body, const ape::Matrix34& transform)
 {
     entity::RigidBodySetTransform(body, transform);
 }
+
+void BodyActivate(PhysicsBody* body)
+{
+    if (body)
+        entity::RigidBodyActivate(body);
+}
+
+// NOTE: the PC build makes no vehicle actions yet (the constructor's Havok
+// part is not ported); these keep the bookkeeping safe for a null action.
+bool PhysicsActionInWorld(const void* action) { (void)action; return false; }
+void AddPhysicsAction(void* action) { (void)action; }
+void RemovePhysicsAction(void* action) { (void)action; }
+void PhysicsActionSetStrength(void* action, float strength) { (void)action; (void)strength; }
 
 void BodySetOwner(PhysicsBody* body, void* owner)
 {
@@ -270,6 +314,30 @@ ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index)
     (void)index;
     return {0.0f, 0.0f, 0.0f, 0.0f};
 }
+float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return 0.0f; }
+ape::Matrix34 VehicleWheelTransform(const RaycastVehicle* vehicle, int index)
+{
+    (void)index;
+    const PhysicsBody* chassis = VehicleChassis(vehicle);
+    if (chassis)
+        return BodyTransform(chassis);
+    ape::Matrix34 identity;
+    ape::Matrix34FromTranslation(identity, {0.0f, 0.0f, 0.0f, 0.0f});
+    return identity;
+}
+float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return 0.0f; }
+float VehicleSpeedMph(const RaycastVehicle* vehicle)
+{
+    constexpr float kMetresPerSecondToMph = 1.0f / 0.44704f;
+    const PhysicsBody* chassis = VehicleChassis(vehicle);
+    if (!chassis)
+        return 0.0f;
+    const ape::Vec3 v = BodyLinearVelocity(chassis);
+    const ape::Vec3 forward = BodyTransform(chassis).zAxis;
+    return (v.x * forward.x + v.y * forward.y + v.z * forward.z) * kMetresPerSecondToMph;
+}
+float VehicleSteeringAngle(const RaycastVehicle* vehicle) { (void)vehicle; return 0.0f; }
+void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt) { (void)vehicle; (void)dt; }
 void ReleaseVehicle(RaycastVehicle* vehicle) { delete vehicle; }
 
 // Havok's formula: the wheels' rpm at the top speed (mph -> km/h -> m/s ->
@@ -298,6 +366,9 @@ void BodySetMaxLinearSpeed(PhysicsBody* body, float speed)
     if (body)
         entity::RigidBodySetHalf19A(body, speed);
 }
+// NOTE: the PC bodies keep no speed limit of their own; no limit reads as
+// the Havok default (200 m/s).
+float BodyMaxLinearSpeed(const PhysicsBody* body) { (void)body; return 200.0f; }
 void BodyReleaseAttached(PhysicsBody* body) { (void)body; }
 uint8_t BodySurfaceMaterial(const PhysicsBody* body) { (void)body; return 0; }
 

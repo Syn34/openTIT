@@ -862,5 +862,8 @@ void ActorEntity::OnStep(const void* contactEvent)
         ContactEventDisable(contactEvent);
 }
 
+// TODO(0x000E8E48 ActorEntity::OnSwingPush)
+void ActorEntity::OnSwingPush(const CharacterSwingContact& contact) { (void)contact; }
+
 } // namespace entity
 } // namespace sly

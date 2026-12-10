@@ -31,11 +31,16 @@ public:
     float timeOffset = 0.0f;                  // 0x34
     float timer = 0.0f;                       // 0x38 starts at timeOffset
     float period = 0.0f;                      // 0x3C on + off
-    // Working sets of the field update. NOTE: element meaning not decoded.
+    // An entity entered the field (or is in it again): new entities are
+    // recorded with their position, state 2 and a random 0-5 s phase;
+    // known ones go to state 1 (MagNet 0x002B2CF8, SpeedBoost 0x002B5358).
+    void AddEntity(entity::Entity* entity);
+
+    // Entities in the field, one entry per array each.
     ape::ApeTArray<entity::Entity*> affected;   // 0x40
-    ape::ApeTArray<ape::Vec3> impulses;         // 0x54
-    ape::ApeTArray<void*> field_68;             // 0x68
-    ape::ApeTArray<void*> field_7C;             // 0x7C
+    ape::ApeTArray<ape::Vec3> impulses;         // 0x54 NOTE: position when the entity entered
+    ape::ApeTArray<int32_t> states;             // 0x68 2: just entered, 1: seen again. NOTE: names assumed
+    ape::ApeTArray<float> phases;               // 0x7C random 0-5 s
 };
 
 class MagNetComponent : public PulseFieldComponent {

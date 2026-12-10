@@ -2,6 +2,8 @@
 // 0x002B2A70-0x002B6728).
 #include "sly/components/PulseField.h"
 
+#include "ape/math/ApeMath.h"
+
 namespace sly {
 namespace components {
 
@@ -22,6 +24,22 @@ PulseFieldComponent::PulseFieldComponent(const PulseFieldComponentDesc* desc)
 }
 
 PulseFieldComponent::~PulseFieldComponent() = default;
+
+// @func 0x002B2CF8 MagNetComponent::AddEntity
+// @func 0x002B5358 SpeedBoostComponent::AddEntity
+void PulseFieldComponent::AddEntity(entity::Entity* entity)
+{
+    for (uint32_t i = 0; i < affected.Count(); ++i) {
+        if (affected[i] == entity) {
+            states[i] = 1;
+            return;
+        }
+    }
+    affected.PushBack(entity);
+    impulses.PushBack(entity->Position());
+    states.PushBack(2);
+    phases.PushBack(ape::RandomUnit(ape::g_gameRandom) * 5.0f);
+}
 
 // @func 0x002560F0 MagNetComponent::MagNetComponent
 MagNetComponent::MagNetComponent(const MagNetComponentDesc* desc) : PulseFieldComponent(desc) {}

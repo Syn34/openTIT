@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "sly/components/Binocucom.h"
 #include "ape/world/ApeRegions.h"
 #include "agl/AglSceneDraw.h"
 #include "agl/AglParticleEmitter.h"
@@ -68,7 +69,9 @@ void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
 void ResetEntities(bool unload) { entity::ResetEntityModule(unload); }
 void WorldClearLevelObjects() { ape::world::ClearQuadList(); }
 void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
-void AnimStreamingShutdown() {}
+// The streaming module (0x00341D5C) is not ported; the clip module's
+// shutdown (0x00348BFC) is.
+void AnimStreamingShutdown() { anim::ShutDownAnimModule(); }
 void AnimStreamerDestroy(void*) {}
 void AnimClipsShutdown() {}
 void PhysicsLevelShutdown() {}
@@ -189,8 +192,8 @@ void GadgetViewGradient(void*, uint32_t, uint8_t top[4], uint8_t bottom[4])
 }
 entity::Entity* GadgetViewEntity(void*, uint32_t) { return nullptr; }
 agl::AglMaterial* GadgetViewMaterial(void*, uint32_t) { return nullptr; }
-bool GadgetsActive() { return false; }
-void GadgetsDraw() {}
+bool GadgetsActive() { return components::BinocucomComponent::First() != nullptr; }
+void GadgetsDraw() { components::BinocucomComponent::First()->DrawScanObjects(); }
 void AiNotifyMainView(agl::AglRenderTarget* view)
 {
     if (levels::ai::AIManager* ai = levels::ai::GetAIManager())
@@ -228,8 +231,7 @@ uint32_t DefaultFrameInterval() { return g_defaultFrameInterval; }
 void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
 
-// TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00348B54 / 0x00349EAC /
-// 0x0034A8DC): the animation streaming and clip modules' level set-up.
+// TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00349EAC / 0x0034A8DC): the animation streaming and clip modules' level set-up.
 void PhysicsLevelInit() {}
 
 // The report function PhysicsLevelInit hands to Havok's base system
@@ -261,7 +263,7 @@ void ControlTick(entity::Entity*, float) {}
 void AnimStreamingLevelInit() {}
 void* CreateAnimStreamer() { return nullptr; }
 void AnimStreamerLevelStart() {}
-void AnimClipsLevelStart() {}
+void AnimClipsLevelStart() { anim::InitAnimModule(); }   // 0x00348B54
 void AnimLoadFile(const char*, uint32_t) {}
 void AnimLoadSkeletonFile(const char*, uint32_t) {}
 // The hideout game mode (0x660 bytes, constructor 0x003B835C) on the

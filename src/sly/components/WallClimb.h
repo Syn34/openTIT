@@ -63,6 +63,21 @@ public:
     static bool SegmentsIntersect(const float a0[2], const float a1[2], const float b0[2], const float b1[2],
                                   float* out);
 
+    // Looks for a climbable wall ahead of a character standing at `position`:
+    // two sphere sweeps (0.3 to either side) along the owner's forward axis
+    // over the grab (`grab`) or maximum reach must both touch a climbable,
+    // roughly vertical surface facing the character; the wall line through
+    // the two touch points must face the character within the horizontal
+    // angle and cross the forward line. `outPoint` receives the crossing (at
+    // the contact reference height), `outNormal` the wall normal; `outLedge`
+    // is set when a touched body carries property 0x15E9DC74 and
+    // `outSurface` receives the body's surface material (0x002CCFF0).
+    bool FindWall(const ape::Vec3& position, bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal,
+                  bool* outLedge, uint8_t* outSurface);
+    // FindWall from the owner's position (0x002CD91C).
+    bool FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal, bool* outLedge,
+                       uint8_t* outSurface);
+
     float grabAngleH = 0.0f;             // 0x1C
     float grabDistance = 0.0f;           // 0x20
     float maxAngleV = 0.0f;              // 0x24

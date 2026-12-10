@@ -58,7 +58,7 @@ constexpr uint32_t kAttrName = AnimHash("name");
 constexpr uint32_t kAttrScale = AnimHash("Scale");
 constexpr uint32_t kAttrOffset = AnimHash("Offset");
 
-// Default colour of OverrideColor (console global 0x01164CA0, see NOTES.md).
+// Default colour of OverrideColor: engine colour white 0x01164CA0 (agl/AglColors.h).
 constexpr ape::xml::Color8 kDefaultColor = {0xFF, 0xFF, 0xFF, 0xFF};
 
 constexpr int kMaxPlayerNum = 8;

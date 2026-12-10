@@ -13,6 +13,7 @@
 #include "sly/game/SpawnManager.h"
 #include "sly/levels/ai/AIController.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeDef.h"
 
 #include "agl/AglResources.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -330,7 +331,11 @@ void VehicleSwapDef800(WorldObject* vehicle, void* def, bool deferred) { (void)v
 void VehicleSwapDef2000(WorldObject* vehicle, void* def, bool deferred) { (void)vehicle; (void)def; (void)deferred; }
 void CharacterResetAfterSwap(WorldObject* character) { (void)character; }
 
-WorldObject* FindCameraInstance(uint32_t nameHash) { (void)nameHash; return nullptr; }
+WorldObject* FindCameraInstance(uint32_t nameHash)
+{
+    ape::world::ApeDef** def = ape::world::GetDefMap(ape::world::kObjType_CameraDef).Find(nameHash);
+    return def ? reinterpret_cast<WorldObject*>(*def) : nullptr;
+}
 
 void EntityAttach(WorldObject* parent, const EntityAttachDesc& desc)
 {

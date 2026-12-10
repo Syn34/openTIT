@@ -39,7 +39,7 @@ constexpr uint32_t kAttrSpawnPt = AnimHash("SpawnPT");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrMount18 = 0xD7718094u;  // NOTE: name unknown; picks the second call
 
-constexpr ape::xml::Color8 kDefaultOutline = {0xFF, 0xFF, 0xFF, 0xFF};  // NOTE: console global 0x01164CA0
+constexpr ape::xml::Color8 kDefaultOutline = {0xFF, 0xFF, 0xFF, 0xFF};  // engine colour white 0x01164CA0 (agl/AglColors.h)
 
 // Bit 28 of the killable entity status word +0x178 switched by command 0x8B4BC0F7.
 constexpr uint32_t kStatusBit28 = 0x10000000u;

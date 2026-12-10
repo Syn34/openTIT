@@ -14,11 +14,12 @@
 // controller hand-over, the definition with its bounds, physics templates
 // and Spawn, the vehicle kit set-up (VehicleKit.h, 0x002331C0/0x00232F00 and
 // the component helpers), wheels, effects, scripts, controllers and the
-// trigger proxy. TODO: the constructor 0x00233728 (its Havok part: the
-// chassis clone, the vehicle instance and the part constraints), Update
-// 0x00238F78, PostUpdate 0x0023C168, the transform reset 0x002300D0 and the
-// game's driver input / kit component overrides (0x0023D800, 0x0023DF90,
-// 0x0023E0F0).
+// trigger proxy, PostUpdate 0x0023C168 with its pieces and the driver input
+// 0x00236348. TODO: the constructor 0x00233728 (its Havok part: the chassis
+// clone, the vehicle instance and the part constraints; the history rings
+// are sized), Update 0x00238F78 (phantom and world-lock work), the wheel
+// visuals 0x002371F8, the transform reset 0x002300D0 and the game's kit
+// component overrides (0x0023D800, 0x0023DF90, 0x0023E0F0).
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -60,6 +61,7 @@ struct VehicleSteering;
 struct VehicleTransmission;
 struct VehicleBrake;
 struct VehicleSuspension;
+struct VehicleEngine;
 
 class WheeledVehicleDef;
 // A wheeled vehicle definition named in another one (name hash, resolved on
@@ -211,6 +213,12 @@ class WheeledVehicle : public VehicleEntity, public entity::EntityInterface17C, 
 public:
     ~WheeledVehicle() override;
 
+    // Slot 4: the rider is spawned on the first update; the trigger proxy
+    // joins the physics world and follows the chassis; the controller runs,
+    // the disguise switch, the driver input and the physics actions that
+    // level the chassis during a big jump; then the script states and the
+    // target marker (0x00238F78).
+    bool Update(float dt) override;
     bool Release(bool kill) override;                     // slot 10
     void ResetState() override;                           // slot 11
     void SetTransform(const ape::Matrix34& m) override;   // slot 21
@@ -227,6 +235,10 @@ public:
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point) override;   // slot 97
     float GetMass() override;                             // slot 98
     void SetEnabled(bool on) override;                    // slot 99
+    // Slot 5: the engine sounds, air time, rider, gun, turbo, horn, reorient
+    // and the vehicle kit's per-frame settings while alive; then the wheel
+    // visuals, the chassis velocity from its motion and the histories.
+    bool PostUpdate(float dt) override;
     void OnDestroyed() override;                          // slot 100
     void OnHitReaction() override;                        // slot 101
     // Slot 102 and contact listener slot 5: a contact point of the chassis.
@@ -308,16 +320,19 @@ public:
 
     const WheeledVehicleDef* wheeledDef = nullptr;  // 0x18C
     ape::Vec3 upVector{};                           // 0x190 (slot 72) NOTE: written by the update
-    // 0x1A0..0x1FF: recent samples behind the smoothed values below (the
-    // storage is sized by the constructor, TODO(0x00233728); an unsized
-    // history keeps the last raw value).
+    // 0x1A0..0x1FF: recent samples behind the smoothed values below; the
+    // constructor gives each ring kHistoryLength slots (an unsized history
+    // keeps the last raw value).
+    static constexpr uint32_t kHistoryLength = 10;
     Vec3History velocityHistory;              // 0x1A0 chassis linear velocity
     Vec3History angularHistory;               // 0x1B8 chassis angular velocity
     Vec3History field_240History;             // 0x1D0 field_240
     FloatHistory speedHistory;                      // 0x1E8 length of field_240
     ape::Vec3 velocity{};                           // 0x200 linear velocity, averaged over the history
     ape::Vec3 angularVelocity{};                    // 0x210
-    ape::Vec3 field_240{};                          // 0x240 NOTE: a velocity; written by the unported update
+    ape::Vec3 lastPosition{};                       // 0x220 chassis position of the last PostUpdate
+    ape::Vec3 lastChassisVelocity{};                // 0x230 chassis velocity seen by the last UpdateWheelVisuals
+    ape::Vec3 field_240{};                          // 0x240 chassis velocity from its change of position (PostUpdate)
     ape::Vec3 field_250{};                          // 0x250 field_240 averaged
     float averageSpeed = 0.0f;                      // 0x260 length of field_240 averaged
     uint32_t field_260 = 0;                         // 0x260
@@ -334,7 +349,7 @@ public:
     ape::ApeTArray<PartEffect> effects{0x14};       // 0x2CC
     entity::Entity* rider = nullptr;                // 0x2E0 NOTE: released (not killed) with the vehicle
     uint32_t field_2E4 = 0;                         // 0x2E4
-    uint32_t field_2E8 = 0;                         // 0x2E8
+    ape::world::ApeObj* gunObject = nullptr;        // 0x2E8 the gun (effects hash 1), the skin's owner object
     ape::ApeAnimScriptInstance* gunScript = nullptr;   // 0x2EC (effects hash 2, states "On"/"End")
     ape::ApeAnimScriptState* gunOnState = nullptr;     // 0x2F0
     ape::ApeAnimScriptState* gunEndState = nullptr;    // 0x2F4
@@ -345,29 +360,39 @@ public:
     ape::ApeAnimScriptInstance* hornScript = nullptr;  // 0x308 (effects hash 4)
     entity::Entity* target = nullptr;               // 0x30C what the gun aims at
     hud::HudObject* hudElement = nullptr;           // 0x310
+    entity::Entity* lockedTarget = nullptr;         // 0x314 the target the HUD marker sits over
+    ape::Matrix34 lockedFrame{};                    // 0x320 its transform at the lock (translation: aim point)
     uint32_t voices[3] = {};                        // 0x360 engine/skid/horn voices (NOTE: roles assumed)
-    uint32_t field_36C = 0;                         // 0x36C
-    uint32_t field_370 = 0;                         // 0x370
+    uint32_t engineBand = 0;                        // 0x36C speed band of the engine loop (sounds384 index)
+    float engineStartTimer = 0.0f;                  // 0x370 time since the start sound began
     float impactSoundTimer = 0.0f;                  // 0x374
-    uint32_t field_378 = 0;                         // 0x378
-    bool field_37C = false;                         // 0x37C
+    float squealTimer = 0.0f;                       // 0x378 time since the full lock squeal
+    bool squealed = false;                          // 0x37C squeal played for this full lock
     audio::SoundName* engineSound = nullptr;        // 0x380 played on reset
     audio::SoundName* sounds384[4] = {};            // 0x384
     audio::SoundName* sound394 = nullptr;           // 0x394
     audio::SoundName* impactSound = nullptr;        // 0x398
     audio::SoundName* sounds39C[2] = {};            // 0x39C
-    float throttle = 0.0f;                          // 0x3A4 NOTE: cleared with the driver input
-    float steering = 0.0f;                          // 0x3A8
+    // The smoothed driver input handed to the driver status (UpdateDriverInput).
+    float steering = 0.0f;                          // 0x3A4 -1..1 (positionX)
+    float throttle = 0.0f;                          // 0x3A8 -1..1 (positionY: negative accelerates, positive brakes)
+    float stickFilterX = 0.0f;                      // 0x3AC NOTE: kept but not used further
+    float stickFilterY = 0.0f;                      // 0x3B0
     entity::EntityComponent* skin = nullptr;        // 0x3B4 the gun
     entity::EntityComponent* controller = nullptr;  // 0x3B8 the one driving the vehicle
     entity::EntityComponent* padController = nullptr;   // 0x3BC "TmpControl"
     entity::EntityComponent* extController = nullptr;   // 0x3C0 "TmpExtControl"
-    uint32_t field_3C4 = 0;                         // 0x3C4
+    // 0x3C4: 0 until the start sound has handed over to the engine loop,
+    // then 1 on the ground, 2 in the air.
+    uint32_t field_3C4 = 0;
+    float airTime = 0.0f;                           // 0x3C8 seconds in the air (capped at settings.field_3B4)
     // 0x3CC / 0x3D4: non-zero values pick the script states of
     // UpdateScriptState. NOTE: their writers (the update) are not ported.
-    float field_3CC = 0.0f;
-    float field_3D4 = 0.0f;
-    float field_3DC = 0.0f;                         // 0x3DC NOTE: compared with settings.field_5C0 (a time)
+    float field_3CC = 0.0f;                         // 0x3CC accelerate input (0 or 1)
+    float field_3D0 = 0.0f;                         // 0x3D0 seconds accelerate has been held
+    float field_3D4 = 0.0f;                         // 0x3D4 brake input (0 or 1; also turns the slope torque around)
+    float field_3D8 = 0.0f;                         // 0x3D8 seconds brake has been held
+    float field_3DC = 0.0f;                         // 0x3DC seconds with neither pedal
     float timer3E0 = 0.0f;                          // 0x3E0 starts at settings.field_5F4
     float contactEffectTimer = 0.0f;                // 0x3E4 starts at settings.contactEffectInterval
     float field_3E8 = -1.0f;                        // 0x3E8
@@ -376,7 +401,14 @@ public:
     uint32_t scriptState = 0;                       // 0x3F4 state of the entity's own script
     ape::Vec3 contactEffectPoint{};                 // 0x410
     ape::Vec3 contactEffectNormal{};                // 0x420
+    float field_430 = 0.0f;                         // 0x430 handed to the contact effect script (variable 0x112CB2A1)
     uint32_t wheeledFlags = 0x10000000;             // 0x440 WheeledFlags
+
+    // Storage of the histories (separate bucket blocks on the console).
+    ape::Vec3 velocitySamples[kHistoryLength] = {};
+    ape::Vec3 angularSamples[kHistoryLength] = {};
+    ape::Vec3 field_240Samples[kHistoryLength] = {};
+    float speedSamples[kHistoryLength] = {};
 
     enum WheeledFlags : uint32_t {
         kWheeled_TurboReady = 0x10000000,      // bit 28: the turbo may start (cleared when the power runs out)
@@ -393,7 +425,11 @@ protected:
         : VehicleEntity(def), wheeledDef(def)
     {
         (void)placement;
+        SizeHistories();
     }
+    // The part of the constructor that gives the four histories their
+    // storage (ten samples each).
+    void SizeHistories();
 
 private:
     // Gives the vehicle instance its components (data, analog driver input
@@ -444,7 +480,24 @@ private:
     // Puts the chassis and wheels back at the entity's transform.
     void ResetTransforms();   // TODO(0x002300D0)
 
-    // Pieces of the update (0x0023C168, not ported as a whole).
+    // Pieces of Update.
+    // Spawns the rider of settings.field_3B0 at the seat offset (player
+    // slot of the vehicle), riding (layer 0 state 4, layer 1 straight).
+    void SpawnRider(entity::EntityDef* riderDef);
+    // Adds the two levelling actions to the world while a big jump is
+    // marked (bit 31) and takes them out otherwise; their strength follows
+    // the chassis pitch (forward axis, 0.5) and roll (side axis, 0.1).
+    void UpdateLevellingActions();
+    // Rebuilds the vehicle as `newDef` (the <Disguise> definition): the
+    // definition's components, world object, parts, sounds, scripts and
+    // trigger proxy are dropped and made again from the new definition
+    // (0x00238270).
+    void ChangeDefinition(WheeledVehicleDef* newDef);
+    // The HUD marker (+0x310) over the gun's target (the shared update,
+    // VehicleTargetMarker.cpp, where its @func tag sits).
+    void UpdateTargetMarker();
+
+    // Pieces of the post update (0x0023C168).
     // Pushes this frame's chassis velocities, field_240 and its length into
     // their histories and keeps the averages (0x00239DA4).
     void UpdateMotionHistory();
@@ -474,13 +527,78 @@ private:
     // with the boost released (0x0023B628).
     void UpdateTurbo(float dt);
     // The rider's lean (its state machine layer 1 while it rides, layer 0
-    // state 4): 0 straight, 1 / 2 steering one way or the other, 3 while
+    // state 4): 0 straight, 1 / 2 by the sign of the throttle (accelerating
+    // or braking), 3 while
     // bit 31 of the flags is set, until field_3C4 is 1 (0x0023B9D8).
     void UpdateRiderLean();
     // The gun of an enabled vehicle: the first target of the targeting list
     // other than the vehicle itself, firing while the shoot action is held,
     // and the gun script's "On"/"End" state to match (0x0023B870).
     void UpdateGun();
+    // The chassis torque factors (the contact set while the chassis itself
+    // touches something) and each wheel's friction from its <Friction>
+    // curve over the tilt of the vehicle (0x0023AD48).
+    void UpdateChassisTuning(VehicleKitData& data) const;
+    // Starts a one-shot instance of the script of element 0x27AFC5F7 once
+    // timer3E0 has reached settings.field_5F4 (0x0023BCA0).
+    void SpawnScript2FC();
+    // Air time: counts up to settings.field_3B4 while no wheel touches,
+    // marking a big jump (bit 31) when it gets there; landing from one plays
+    // sounds39C[0] and the landing script (0x0023BE10).
+    void UpdateAirTime(float dt);
+    // Hands the start sound over to the engine loop when it ends or after
+    // sounds.field_38 seconds (0x0023BFB8).
+    void UpdateEngineStart(float dt);
+    // The transmission redone each frame: shift points, gears and the
+    // primary ratio for the top speed with the turbo's extra (0x0023A4B8).
+    void UpdateTransmission(const VehicleKitData& data, VehicleTransmission& transmission) const;
+    // Engine torque (turbo, steering and uphill extras) and the chassis
+    // speed limit (0x0023A918).
+    void UpdateEngine(VehicleEngine& engine, float dt) const;
+    // The engine loop by speed band, its pitch register, the full lock
+    // squeal and the skid loop (0x0023AF58).
+    void UpdateEngineSounds(float dt);
+    // Plays the <Collision> script at the point recorded by OnContact, in a
+    // frame built on the contact normal, with the state picked by the side
+    // of the vehicle that was hit (0x00239F20).
+    void PlayContactEffect();
+    // Puts the chassis upright `lift` metres up along the ground normal
+    // (more on steep ground), facing its flattened forward direction, and
+    // throws it up hard enough to rise `hopHeight` metres against the
+    // gravity the vehicle feels in the air (0x00236868).
+    void HopUpright(float lift, float hopHeight);
+    // <Reorient>: once field_3D0 or field_3D8 has passed a second at low
+    // speed, a vehicle tilted more than 60 degrees or not standing on all
+    // its wheels hops upright and resets (0x0023B3E8).
+    void UpdateReorient();
+    // Moves the entity onto the chassis body (smoothed by the chassis
+    // velocity for entities with flag 0x20 but not 0x40), seats the rider
+    // and drives the chassis effects by speed; then places each axle's wheels
+    // from the vehicle's wheel transforms (wheel geometry, or the bone
+    // buffer applied later by ApplyWheelBones), drives the wheel effect lists
+    // by spin and slip, and centres each axle geometry between its outer
+    // wheels (0x002371F8).
+    void UpdateWheelVisuals(float dt);
+    // Drives one effect list: effects whose range (+0x2C..+0x30) holds
+    // `value` scale emit rate / speed between the description's minimum and
+    // the record's value; each effect is placed at its offset in `frame`
+    // (0x00236DB8).
+    static void UpdateEffectList(ape::ApeTArray<PartEffect>& effects, const ape::Matrix34& frame,
+                                 float value, bool enabled);
+    // SlyGame callback queued by UpdateWheelVisuals when a bone buffer was
+    // written (0x0023DF48).
+    static void QueuedApplyWheelBones(void* unused, void* context);
+    // Copies the world placement in each wheel's bone buffer onto its bones,
+    // as local matrices under their parent bones: the whole frame onto
+    // `bone`, only the position onto `bone2`; then refreshes the world
+    // object and marks its skeleton dirty (0x0023D800).
+    void ApplyWheelBones();
+    // The pad (through the driving controller) to the driver status: the
+    // stick's x past the dead zone eases the steering, the accelerate and
+    // brake actions ease the throttle (rates from <Controls>), handbrake
+    // while braking, reverse on its action; and the pedal timers
+    // (0x00236348).
+    void UpdateDriverInput(float dt);
 };
 
 } // namespace objects

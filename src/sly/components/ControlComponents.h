@@ -4,7 +4,7 @@
 // machine.
 #pragma once
 
-namespace ape::world { class ApeSplineInstance; }
+namespace ape::world { class ApeSplineInstance; class ApeObj; }
 
 #include "sly/components/Components.h"
 #include "sly/gameplay/StateMachine.h"
@@ -150,6 +150,11 @@ protected:
     // reaches on the spline this frame at its speed; at the spline's end the
     // state goes back to 0 (false).
     bool FollowSpline(const Message& message);
+    // The jump states' launch (A and B state 3): ballistic arc onto `to`,
+    // jump clip, owner in its jump state (extra bits for its jump flags).
+    void LaunchOwnerTo(const ape::Vec3& to, uint32_t extraJumpFlags);
+    // The jump states' end: body velocities cleared, back to state 0 (false).
+    bool FinishJump();
 };
 
 // Type 8 (vtable 0x00B1C258, state machine 0x00B1C2A8, 0x70 bytes; two
@@ -163,13 +168,48 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027DEA8 / 0x0027D6E8 / 0x0027D340): the handlers of states
-    // 1, 3 and 4 (scripted movement, vector code).
-    bool State1(const Message& message) { (void)message; return true; }
+public:
+    // State data of layer 0 while walking to a point (state 1), filled by
+    // whoever starts the state. NOTE: 32-bit fields on the console.
+    struct MoveToState {
+        ape::world::ApeObj* target;   // +0x00 walks to its local position
+        float magnitude;              // +0x04 input magnitude while walking
+        bool run;                     // +0x08 holds action 3 while walking
+        uint8_t pad09[3];
+        float lastDistance;           // +0x0C distance of the previous frame (0: none)
+        bool restoreOwner;            // +0x10 on arrival: components and body back on, control handed back
+        bool toAI;                    // +0x11 ... to the AI controller (else the controller in charge)
+    };
+
+private:
+    // Walks the owner to the target point on the ground plane; it arrives
+    // within a quarter metre, within this frame's step, or when it starts
+    // moving away inside the last metre: the input stops, the owner is
+    // optionally restored, and the state goes back to 0 (false) (0x0027DEA8).
+    bool State1(const Message& message);
+public:
+    // State data of layer 0 while jumping to a point (state 3) or climbing
+    // a spline to a point (state 4). NOTE: 32-bit fields on the console
+    // (target +0x00, start/goal parameters +0x04/+0x08, flag +0x21).
+    struct JumpToState {
+        ape::world::ApeObj* target;   // lands on / climbs to its local position
+        float startParam;             // state 4: owner's spline parameter on entry
+        float goalParam;              // state 4: parameter closest to the target
+        bool jumpFlag;                // state 3: copied into bit 20 of the owner's jump flags
+    };
+private:
     // Follows the spline of the state data at the owner's speed (0x0027DB68).
     bool State2(const Message& message);
-    bool State3(const Message& message) { (void)message; return true; }
-    bool State4(const Message& message) { (void)message; return true; }
+    // Launches the owner on a ballistic jump onto the target (horizontal
+    // speed ControlExt.JumpVel), puts it in its jump state and waits for it
+    // to land or catch something; the body's velocities are then cleared
+    // and the state goes back to 0 (0x0027D6E8).
+    bool State3(const Message& message);
+    // While the owner rides a spline (its state 3), pushes the stick up or
+    // down the spline until the owner's parameter passes the one closest to
+    // the target (kept clear of the ends by half the owner's collision
+    // height on rope/pole splines); otherwise or then back to 0 (0x0027D340).
+    bool State4(const Message& message);
 };
 
 // Type 10 (vtable 0x00B1C328, state machine 0x00B1C378, 0x70 bytes; two
@@ -183,11 +223,19 @@ public:
     bool OnStateMessage(const Message& message) override;
 
 private:
-    // TODO(0x0027F630 / 0x0027EE70): the handlers of states 1 and 3.
-    bool State1(const Message& message) { (void)message; return true; }
+    // Drives the owning wheeled vehicle (type bit 75) to the target point of
+    // the state data (ControlScriptedA::MoveToState, of which the target,
+    // last distance and restore flag are used): full throttle (action 1),
+    // steering toward the point (proportional while nearly facing it, then
+    // limited by the turn the wheelbase allows at the current speed and the
+    // speed-dependent steering limit); arrival as for the A controller, the
+    // pad is handed back when the restore flag is set (0x0027F630).
+    bool State1(const Message& message);
     // Follows a spline like the A controller's state 2 (0x0027F2C0).
     bool State2(const Message& message);
-    bool State3(const Message& message) { (void)message; return true; }
+    // Jumps onto the target like the A controller's state 3 (no extra jump
+    // flag, done only once the owner is back on its feet) (0x0027EE70).
+    bool State3(const Message& message);
 };
 
 // Type 12 (vtable 0x00B1C3F8, state machine 0x00B1C444, no layers): updates

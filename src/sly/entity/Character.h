@@ -214,6 +214,8 @@ public:
     // when it stands on the ground or climbs (0x0012BB9C).
     void ThrowTowards(const ape::Vec3& target);
     void DropTowards(const ape::Vec3& target);
+    // Switches to the air movement state keeping the facing (0x0015F104).
+    void EnterAirState();
     // After a teleport: crawl on a nearby crawl spline when the character
     // can, else fall (0x0012BF70).
     void SettleAfterTeleport();
@@ -482,6 +484,25 @@ public:
 // Search for splines a character can take (rails, tracks, ...) around a
 // point: the spline module (0x005A90F8) collects the spline instances whose
 // kind is in `kindMask` and that CharacterSplineFilter accepts.
+// A character's contact with a swinging object (rope, chain or actor part),
+// built by the character's swing update (0x00137A28) and handed to the
+// object's entity.
+struct CharacterSwingContact {
+    Entity* character = nullptr;          // +0x00
+    float field_04 = 0.0f;                // +0x04
+    ape::Vec3 impulse{};                  // +0x10
+    ape::world::ApeObj* object = nullptr; // +0x20 object touched
+    float along = 0.0f;                   // +0x24 position along the object (0..1)
+    int32_t field_28 = 0;                 // +0x28
+};
+
+// 0x0012CEA8: the character pushes the object of `contact` (rope segment,
+// chain link or actor part) and the entity's listeners hear 0x2FBD3D56.
+void SwingContactPush(const CharacterSwingContact& contact);
+// 0x0012CFCC: the character touches it without pushing (chains play their
+// touch sound, ropes update) and the listeners hear 0x340866A4.
+void SwingContactTouch(const CharacterSwingContact& contact);
+
 struct CharacterSplineQuery {
     ape::Vec3 point;                              // +0x00
     float radius = 0.0f;                          // +0x10

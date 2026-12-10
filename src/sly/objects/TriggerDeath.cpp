@@ -2,7 +2,12 @@
 #include "sly/objects/TriggerDeath.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/GameEntityHooks.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/objects/ObjectsHooks.h"
 #include "sly/objects/TriggerTuning.h"
 #include "sly/objects/TriggerTypes.h"
 
@@ -192,6 +197,106 @@ bool DeathTrigger::Update(float dt)
         }
     }
     return TriggerBase::Update(dt);
+}
+
+float DeathTrigger::SurfaceHeight(const Entity* character) const
+{
+    const ape::Aabb box = VolumeGetAabb(m_volume);
+    float height = box.max.y;
+    const int type = VolumeGetType(m_volume);
+    if (type == 1 || type == 2) {   // shape phantoms
+        const float range = g_triggerDeathSurfaceRayRange.Get();
+        const ape::Vec3& p = character->transform.translation;
+        const ape::Vec3 from{p.x, p.y + range, p.z, 0.0f};
+        const ape::Vec3 to{p.x, p.y - range, p.z, 0.0f};
+        float fraction = 0.0f;
+        if (VolumeCastRay(m_volume, from, to, &fraction))
+            height = p.y + (0.5f - fraction) * 2.0f * range;
+    }
+    return height;
+}
+
+// @func 0x0021C8B8 DeathTrigger::OnEnter
+void DeathTrigger::OnEnter(Entity* entity)
+{
+    if (m_physicsState != -1) {
+        const int state = CharacterPhysicsState(entity);
+        if (state != -1 && state != m_physicsState)
+            return;   // not in the required physics state
+    }
+    TriggerBase::OnEnter(entity);
+    if (!entity)
+        return;
+
+    constexpr uint32_t kTypeBit_Physical = 1;
+    constexpr uint32_t kTypeBit_Character = 3;
+    constexpr uint32_t kTypeBit_13 = 13;
+    constexpr uint32_t kKind_Fall = 0;
+    constexpr uint32_t kKind_Physics = 1;
+    const ape::Vec3& position = entity->transform.translation;
+
+    if (entity->HasTypeBit(kTypeBit_Character)) {
+        if (m_deathKind == kKind_Fall || m_deathKind == kKind_Physics) {
+            const float surface = SurfaceHeight(entity);
+            entity::EntityListener* listener = entity->listener;
+            if (listener && !entity::ListenerIsAlly(listener) && ListenerHasDeathReactions(listener)) {
+                // The character plays the reaction itself.
+                constexpr uint32_t kReaction_Fall = 0x146D7244u;
+                constexpr uint32_t kReaction_Physics = 0xFB74B593u;
+                if (m_deathKind == kKind_Fall) {
+                    entity::PlayEntitySound(m_fallSound, &position, nullptr);
+                    ListenerPlayReaction(listener, kReaction_Fall, surface);
+                } else {
+                    ListenerPlayReaction(listener, kReaction_Physics, 0.0f);
+                }
+                return;
+            }
+
+            // Dying state (layer 0 state 2) with the fall (3) or physics (4)
+            // death, unless the character is already dying some other way.
+            constexpr int kState_Dying = 2;
+            if (entity::EntityGetState(entity, 0) == kState_Dying) {
+                const int how = entity::EntityGetState(entity, 1);
+                if (how == 1 || (how > 2 && how <= 5))
+                    return;
+            }
+            if (m_deathKind == kKind_Fall)
+                entity::PlayEntitySound(m_fallSound, &position, nullptr);
+            entity::EntitySetState(entity, 0, kState_Dying);
+            entity::EntitySetState(entity, 1, m_deathKind == kKind_Fall ? 3 : 4);
+            CharacterSetDeathParams(entity, surface, m_flags, m_damage, m_deathKind == kKind_Fall);
+            constexpr uint32_t kScriptState_Killed = 0xDC175839u;
+            if (m_script)
+                ScriptInstanceSetStateAndUpdate(m_script, kScriptState_Killed);
+            return;
+        }
+        // Any other death: a fatal hit of the death kind.
+        EntityHit hit;
+        hit.source = this;
+        hit.reactType = kDeathTypes[m_deathKind];
+        hit.fromPlayer = (classBits & 1) != 0;
+        hit.amount = static_cast<entity::ScriptedEntity*>(entity)->maxHealth;
+        EntityTakeHit(entity, hit);
+        return;
+    }
+
+    // Other physical entities take the hit pointing up.
+    if (!entity->HasTypeBit(kTypeBit_Physical) || EntityDefFlagBC100(entity))
+        return;
+    if (entity->HasTypeBit(kTypeBit_13))
+        EntitySetField254(entity, 4);
+    EntityHit hit;
+    hit.source = this;
+    hit.reactType = kDeathTypes[m_deathKind];
+    hit.fromPlayer = (classBits & 1) != 0;
+    hit.direction = {0.0f, 1.0f, 0.0f, 0.0f};
+    hit.amount = static_cast<entity::ScriptedEntity*>(entity)->maxHealth;
+    EntityTakeHit(entity, hit);
+    if (hit.accepted && m_deathKind == kKind_Fall) {
+        constexpr uint32_t kScript_FellIn = 0x5DF7BE29u;
+        entity::PlayEntitySound(m_fallSound2, &position, nullptr);
+        entity->StartScript(kScript_FellIn, 0, true);
+    }
 }
 
 // @func 0x0021D300 DeathTrigger::SetEnabled

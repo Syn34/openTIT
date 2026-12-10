@@ -18,6 +18,7 @@
 
 namespace ape { class ApeAnimScriptInstance; class ApeAnimScriptState; }
 namespace sly { namespace hud { class HudObject; } }
+namespace sly { namespace camera { class CameraMode; } }
 
 namespace sly {
 namespace objects {
@@ -176,6 +177,14 @@ public:
     // Slot 102 and contact listener slot 0: a contact point of the body.
     virtual void OnContact(const void* event);
     void OnStep(const void* event) override { OnContact(event); }
+    // Slot 9 of the state machine: layer 0 state kState_Dying runs
+    // OnDyingMessage; every other message is accepted as is.
+    bool OnMessage(const Message& message) override;
+
+    // Layer 0 states.
+    enum VehicleState : uint8_t { kState_Dying = 1 };
+    // Layer 1 state set when the death has been handed to the game.
+    static constexpr uint8_t kLayer1_DeathReported = 2;
 
     // Who drives the vehicle: a script through the external controller or
     // the player's pad again.
@@ -227,8 +236,8 @@ public:
     ape::Vec3 lastWallNormal{};                 // 0x4E0 wallNormal of the last frame, normalised (zero: none)
     entity::Entity* target = nullptr;           // 0x4F0 what the gun aims at
     hud::HudObject* hudElement = nullptr;      // 0x4F4
-    float field_4F8 = 0.0f;                     // 0x4F8
-    ape::Matrix34 field_500 = kVehicleIdentity;   // 0x500
+    entity::Entity* lockedTarget = nullptr;     // 0x4F8 the target the HUD marker sits over
+    ape::Matrix34 lockedFrame = kVehicleIdentity;   // 0x500 its transform at the lock (translation: aim point)
     void* phantom = nullptr;                    // 0x540 probe sphere
     float phantomRadius = 0.0f;                 // 0x544
     ape::ApeAnimScriptInstance* turboScript = nullptr;   // 0x548
@@ -262,10 +271,16 @@ private:
     static void QueuedUpdateTransform(void* unused, void* context);   // 0x0024C784
     // Not ported yet (vector code; see the TODOs in the .cpp).
     void UpdateDriving(float dt);               // TODO(0x0024A4D0)
-    void UpdateWheels(float dt);                // TODO(0x00249C18)
+    void UpdateTargetMarker();                  // 0x00249C18 (VehicleTargetMarker.h)
     void ProbeAhead(float dt);                  // 0x00248E00
     void IntegrateBody(float dt);               // 0x00248470
     void PlaceWheels();                         // TODO(0x0024C860)
+    // Layer 0 state data of kState_Dying.
+    struct DyingStateData {
+        uint32_t deathType;                     // +0x00 death trigger type hash
+        camera::CameraMode* cameraMode;         // +0x04 the camera hold pushed on entry
+    };
+    bool OnDyingMessage(const Message& message);   // 0x0024DF08
 };
 
 } // namespace objects

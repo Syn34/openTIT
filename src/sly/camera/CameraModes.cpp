@@ -21,6 +21,10 @@
 #include "sly/entity/GameCamera.h"
 #include "sly/game/SlyGame.h"
 #include "sly/tuning/CameraTuning.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/components/Binocucom.h"
 
 #include <cmath>
 
@@ -1089,7 +1093,7 @@ BinocucomCameraMode::~BinocucomCameraMode()
     ape::Matrix34 m = player->transform;
     const ape::Vec3& up = m.yAxis;
     ape::Vec3 side;
-    ape::Vec3Cross(side, up, lookDirection);
+    ape::Vec3Cross(side, up, view.zAxis);
     ape::Vec3Normalize(side);
     ape::Vec3 forward;
     ape::Vec3Cross(forward, side, up);
@@ -1137,6 +1141,85 @@ Entity* BinocucomCameraMode::FindTargetInView(float maxAngle) const
         }
     }
     return best;
+}
+
+// @func 0x0010C970 BinocucomCameraMode::ProbeReticle
+bool BinocucomCameraMode::ProbeReticle()
+{
+    target = nullptr;
+    collisionDistance = 0.0f;
+    const entity::EntityComponent* gadget = entity::EntityGadget(player);
+
+    // Ray from the eye through the reticle (its z is the clip depth).
+    const float* reticle = components::g_binocucomReticleOffset.Get();
+    const float screen[2] = {reticle[0], reticle[1]};
+    constexpr float kDegToRad = 0.017453292f;
+    const ape::Vec3 through = ScreenPointToWorld(view, fov * kDegToRad, reticle[2], screen);
+    const ape::Vec3& eye = view.translation;
+    ape::Vec3 direction{through.x - eye.x, through.y - eye.y, through.z - eye.z, 0.0f};
+    ape::Vec3Normalize(direction);
+    const float range = float(g_cameraBinocucomCollisionRange);
+    const ape::Vec3 end{eye.x + direction.x * range, eye.y + direction.y * range, eye.z + direction.z * range,
+                        0.0f};
+
+    constexpr int kMaxHits = 32;
+    physics::RayHit hits[kMaxHits];
+    const int count = physics::CastRayAll(eye, end, hits, kMaxHits, 0);   // nearest first
+    Entity* found = nullptr;
+    for (int i = 0; i < count && !found; ++i) {
+        const physics::RayHit& hit = hits[i];
+        constexpr uint32_t kFirstIgnoredLayer = 16;
+        if (!hit.body || hit.collisionLayer >= kFirstIgnoredLayer)
+            continue;
+        if (hit.entity && static_cast<const void*>(hit.entity) == static_cast<const void*>(gadget))
+            continue;
+        if (hit.entity) {
+            collisionDistance = hit.fraction * range;
+            found = hit.entity;
+        } else if (static_cast<const physics::WorldObject*>(hit.body)->Type() == physics::ObjectType::Body &&
+                   collisionDistance == 0.0f) {
+            collisionDistance = hit.fraction * range;   // the first solid surface
+        }
+    }
+    target = found;
+    if (found) {
+        const ape::Vec3& at = found->transform.translation;
+        const float dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+        collisionDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    return found != nullptr;
+}
+
+// @func 0x0010CF90 BinocucomCameraMode::Update
+void BinocucomCameraMode::Update(float dt, CameraViewState& out)
+{
+    out.transform = view;
+    out.fov = fov;
+    ProbeReticle();
+    out.focusDistance = ApproachExp(focusDistance, collisionDistance, float(g_cameraBinocucomDOFInterp), dt);
+    focusDistance = collisionDistance;
+
+    if (!(zoomFlags & kZoom_Restart))
+        return;
+    zoomFlags &= ~kZoom_Restart;
+    auto* gadget = static_cast<components::BinocucomComponent*>(entity::EntityGadget(player));
+    // field_A18: auto-aim cone (full angle) on opening the view; off when not positive.
+    if (!gadget || !(gadget->field_A18 > 0.0f))
+        return;
+    photoComponent->Update(0.0f);   // refresh the photo targets
+    Entity* aimAt = FindTargetInView(gadget->field_A18 * 0.5f);
+    if (!aimAt)
+        return;
+    const ape::Vec3 center = aimAt->GetCenter();
+    const ape::Vec3 toward{center.x - out.transform.translation.x, center.y - out.transform.translation.y,
+                           center.z - out.transform.translation.z, 0.0f};
+    if (!(toward.x * toward.x + toward.y * toward.y + toward.z * toward.z > 0.01f))
+        return;
+    LookAlong(toward, view);
+    out.transform.xAxis = view.xAxis;
+    out.transform.yAxis = view.yAxis;
+    out.transform.zAxis = view.zAxis;
+    out.transform.translation = view.translation;
 }
 
 // @func 0x0010D9B0 BinocucomCameraMode::HoldZoom

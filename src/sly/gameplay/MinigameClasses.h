@@ -14,22 +14,25 @@
 #include "sly/game/goals/GoalTypes.h"
 
 #include <array>
+#include <map>
 #include <cstring>
 
 #include <vector>
 
 namespace agl { class AglRenderTarget; class AglTexture; }
 namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
-namespace ape::world { class ApeObj; struct ApeSkeletonBone; }
+namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 
 namespace sly {
 class SpawnGroup;
 class WorldObject;
+struct AppPlayer;
 namespace camera { class FixedCameraMode; }
+namespace audio { struct SoundName; struct SoundRequest; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace physics { class Body; }
-namespace entity { class EntityDef; struct EntityMessage; }
+namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; }
 namespace camera { class CameraMode; }
 namespace gameplay {
 
@@ -414,7 +417,7 @@ public:
 
 // The ping pong sub game of the hideout (vtable 0x00B204E8, constructor
 // 0x003C6CC0): Sly and Bentley play at the hideout's table. Each player is
-// either driven by a pad (human) or by the computer; a ball record at +0x190
+// either driven by a pad or by the computer; a ball record at +0x190
 // does the ball physics. The update runs from slot 25 (the base OnMessage
 // is kept).
 class PingPongMinigame : public Minigame {
@@ -441,6 +444,9 @@ public:
         void UpdateDropping(float dt);
         // One gravity step of position and velocity.
         void Integrate(float dt);
+        // 0x003CBC24: spawns the ball entity (definition 0xBCA1B969) at the
+        // first serve point, without physics or targeting, active.
+        void Spawn(const ape::world::ApeObj* servePoint);
         // The entity moves to `position`, keeping its rotation.
         void PlaceEntity();
 
@@ -458,30 +464,94 @@ public:
     // One side of the table (0x90 bytes at +0x70 / +0x100).
     struct Player {
         PingPongMinigame* owner = nullptr;   // +0x00
-        void* field_04 = nullptr;            // +0x04 NOTE: dropped (not released) on destruction
-        float field_08 = 0.53f;              // +0x08 NOTE: constants of the constructor
-        float field_0C = 1.0f;               // +0x0C
-        uint8_t field_10[0x30] = {};
+        entity::Entity* character = nullptr; // +0x04 the player's character (not released)
+        // +0x08 how fast the character follows the ball; +0x0C NOTE: a
+        // second skill value. Losing a point raises both (0.02 / 0.1),
+        // winning one lowers them again (not below 0.3 / about 0.7).
+        float moveSpeed = 0.53f;
+        float field_0C = 1.0f;
+        ape::Vec3 position{};                // +0x10 where the character stands (on `path`)
+        ape::Vec3 velocity{};                // +0x20 the character's speed along `path`
+        ape::Vec3 restPoint{};               // +0x30 where the character waits (middle of `path`)
         // +0x40..+0x48: the side's point objects (set up by 0x003D28C8).
         // NOTE: the update needs all three.
-        void* points[3] = {};
+        ape::world::ApeObj* points[3] = {};
         // +0x4C: the player's state; 7 and 8 end the rally (NOTE: names
         // unknown).
         int32_t state = 0;
-        int32_t field_50 = 0;                // +0x50 set to 1 / 4 by Reset
+        int32_t nextState = 0;               // +0x50 state entered from state 0 (Reset: 1 / 4)
         int32_t side = 0;                    // +0x54 0 / 1
-        uint8_t field_58[4] = {};
-        bool human = false;                  // +0x5C driven by a pad
-        bool field_5D = false;
+        int32_t index = 0;                   // +0x58 0 / 1
+
+        // 0x003CCC68: the character goes to the point of `path` nearest to
+        // `target` and plays its side step (or idle) clip.
+        void MoveToward(const ape::Vec3& target);
+        // Plays `clip` on the character unless it is already the current
+        // one; a new clip waits until a non-looping one has finished.
+        void PlayClip(uint32_t clip, bool waitForEnd);
+        // Plays `clip` at once and makes it the current one.
+        void ForceClip(uint32_t clip);
+        // Ends the point: the next state is `next`, the ball is reset.
+        void EndPoint(int32_t next, bool receiving);
+
+        // State handlers (pad and computer players share them).
+        // 0x003CFA18 states 1-2: the ball sits in the hand for 0.3 s, then
+        // is tossed up (state 3).
+        void UpdateToss(float dt);
+        // 0x003D1268 state 1: the server wanders to a random spot of its
+        // side, settles, then takes the ball in hand (state 2).
+        void UpdateServe(float dt);
+        // 0x003D0598 state 3 (computer): follows the ball and returns it.
+        void UpdateRally(float dt);
+        // 0x003CDEA0: the paddle (`paddleFrame`) hits the ball toward
+        // `aim`: it flies in a 1 s arc to a spot of the far half of the
+        // table, chosen along the table's width.
+        void HitBall(const ape::Matrix34& paddleFrame, const ape::Vec3& aim);
+        // 0x003D03A0 state 4: walks back toward `restPoint`.
+        void UpdateReturn(float dt);
+        // 0x003D0158 state 5: the point is won (the score goes up), then
+        // serve.
+        void UpdatePointWon(float dt);
+        // 0x003CFF28 state 7 / 0x003CFD10 state 8: the game is won / lost.
+        void UpdateGameWon(float dt);
+        void UpdateGameLost(float dt);
+
+        // Pad player handlers (sounds for the first player, a rematch on
+        // the pad's cross button once the game is over).
+        // 0x003CCA60 state 5, 0x003CC720 state 7, 0x003CC420 state 8.
+        void UpdatePadPointWon(float dt);
+        void UpdatePadGameWon(float dt);
+        void UpdatePadGameLost(float dt);
+        // 0x003CF0F8 serve (1), 0x003CC068 toss (2), 0x003CE2C0 rally (3),
+        // 0x003CD4A0 waiting (4).
+        void UpdatePadServe(float dt);
+        void UpdatePadToss(float dt);
+        void UpdatePadRally(float dt);
+        void UpdatePadWait(float dt);
+        // The pad's swing buttons (part of 0x003CD4A0 and 0x003CE2C0).
+        void PadSwings();
+        // 0x003CD290: the pad's left stick (or the d-pad) moves the
+        // character along its path; `velocity` follows.
+        void PadMove(float dt);
+        // Both sides start the next game: `winner` serves.
+        static void StartRematch(Player& winner, Player& loser);
+        // The pad of this side (application player block).
+        AppPlayer& Pad() const;
+        bool computer = false;               // +0x5C played by the computer (else by a pad)
+        bool backhand = false;               // +0x5D the last swing was a backhand (a faster ball)
         bool field_5E = false;               // +0x5E set on the second player while the first serves (NOTE)
         float stateTime = 0.0f;              // +0x60 time in `state`
-        float field_64 = 0.0f;
-        float field_68 = 0.5f;               // +0x68
-        void* field_6C = nullptr;            // +0x6C NOTE: needed by the update
+        float swingTime = 0.0f;              // +0x64 time left in the current swing
+        float pathParam = 0.5f;              // +0x68 the character's place on `path`
+        ape::world::ApeSplineInstance* path = nullptr;   // +0x6C the side's movement spline
         Ball* ball = nullptr;                // +0x70 the ball record (+0x190)
-        uint32_t field_74 = 0;
+        bool field_74 = false;               // +0x74 NOTE: cleared when a rally starts
         Player* opponent = nullptr;          // +0x78
-        uint8_t field_7C[0x14] = {};
+        bool field_7C = false;               // +0x7C NOTE: cleared when a serve starts
+        uint8_t field_7D[3] = {};
+        uint32_t currentAnim = 0;            // +0x80 clip last played on the character
+        entity::Entity* paddle = nullptr;    // +0x84
+        uint8_t field_88[8] = {};
     };
 
     // 0x003C6CC0: a sub game of `game` with the director script `scriptName`
@@ -495,6 +565,13 @@ public:
     // characters' effects are killed (the paddles stop updating) and the
     // score elements hide.
     void Slot21() override;
+    // Slot 20 (0x003D2CD0): pushes the table camera, finds the table's
+    // points, sets up both sides and spawns the ball; the scores show 0.
+    void Reset() override;
+    // 0x003D28C8: side `index` is played by `character` along spline
+    // `pathName`; its paddle spawns at `home`.
+    void SetUpPlayer(int index, entity::Entity* character, uint32_t pathName, ape::world::ApeObj* home,
+                     ape::world::ApeObj* near, ape::world::ApeObj* far);
     virtual bool Slot22();
     virtual bool Slot23();
     virtual bool Slot24();
@@ -507,10 +584,9 @@ public:
     // first player is in state 7 or 8 the update stops after it (and the
     // words +0x50 / +0x54 are cleared).
     void UpdatePlayers(float dt);
-    // 0x003D26B8 table camera, 0x003D2020 score elements (both ported);
-    // TODO: 0x003D1AD8 human player, 0x003CF648 computer player.
-    static void UpdateHuman(Player& player, float dt);
+    // 0x003D1AD8 computer player (state machine), 0x003CF648 pad player.
     static void UpdateComputer(Player& player, float dt);
+    static void UpdateHuman(Player& player, float dt);
     void UpdateCamera();
     void UpdateBall(float dt);
     void UpdateScore(float dt);
@@ -518,6 +594,10 @@ public:
     static void AttachPaddlesCallback(void* context, entity::Entity* owner);
     // 0x003D33AC: the paddles follow the characters' hands.
     void AttachPaddles();
+
+    // 0x003CE128: a rally of Mechanic.PingPong.Award.NumHits returns
+    // marks the hideout; all Award.NumLevels marked give the trophy.
+    void CheckRallyAward();
 
     // 0x00F65844: the running instance.
     static PingPongMinigame* s_active;
@@ -531,33 +611,155 @@ public:
     Player playerA;                              // +0x70
     Player playerB;                              // +0x100
     Ball ball;                                   // +0x190 (+0x1FC the ball entity)
-    void* tablePoints[5] = {};                   // +0x200..+0x210
+    // +0x200..+0x210: the table's points (0xFE7A85EF, the two sides'
+    // 0x4B0DC7B7 / 0x4B0DC7B8, the serve points 0x55CF649C / 0x55CF649D).
+    ape::world::ApeObj* tablePoints[5] = {};
     ape::ApeAnimScriptInstance* director = nullptr;   // +0x214 NOTE: the script whose start state plays
     bool started = false;                        // +0x218
     float field_21C = 0.0f;                      // +0x21C set to 1 while a player serves (states 1 / 2)
     float winPulseTime = 0.0f;                   // +0x220 phase of the winner's score pulse (0..1)
     ape::Vec3 scoreScale{};                      // +0x230 the score elements' field scale
+    // +0x244 NOTE: without it the second player is also pad driven.
+    int32_t rallyHits = 0;                       // +0x240 returns in the current rally
+    bool field_244 = false;
+    bool field_245 = false;
+};
+
+// A shake prompt of the quick time events (record at QteMinigame +0x1CC):
+// the first pad's motion sensors must exceed `threshold` before `timeout`.
+struct QteShakeDetector {
+    // 0x003D360C: while time remains, a strong enough motion triggers (and
+    // restarts the timer); otherwise the timer runs.
+    void Update(float dt);
+
+    float threshold = 0.0f;   // +0x00 motion magnitude needed
+    float timeout = 0.0f;     // +0x04
+    float timer = 0.0f;       // +0x08
+    bool triggered = false;   // +0x0C
 };
 
 // The quick time event minigame (vtable 0x00B20558, constructor 0x003D3704).
+// The goal's configuration lists timed events; each event has a runtime
+// record (status, HUD prompt), each animation set a progress record, and the
+// controllable character's health picks one of the three prompt levels.
 class QteMinigame : public Minigame {
 public:
+    using Config = goals::GoalQteGame::Config;
+    using Event = goals::GoalQteGame::Event;
+
+    // 0x003D3704: `config` is the goal's configuration (the console copies
+    // it into the minigame; it is read only here and outlives the minigame).
+    QteMinigame(SlyGame* game, const Config* config, uint32_t scriptLibrary, void* owner);
     ~QteMinigame() override;
-    // Slot 10 (0x003D8A80): pausing hides the objects of the free prompt
-    // records (resuming leaves them to the game).
+    // Slot 10 (0x003D8A80): pausing hides the button objects of the button
+    // events (resuming leaves them to the game).
     void Slot10(bool paused) override;
-    // A prompt record of +0x70 (0x4C bytes).
-    struct Prompt {
-        uint32_t field_00 = 0;               // +0x00 NOTE: non-zero records keep their object
-        uint8_t field_04[0x24] = {};
-        ape::world::ApeObj* object = nullptr;   // +0x28
-        uint8_t field_2C[0x20] = {};
+    // Slot 21 (0x003D4934): tears down the button objects and scripts, the
+    // controllable, the HUD frame, the progress records and the sequence.
+    void Slot21() override;
+    // Slot 20 (0x003D3FD0): starts the sequence over: fresh event and set
+    // records, the controllable spawned as the player's character, the HUD
+    // frame, music, the director, the prompt HUD and the button objects.
+    void Reset() override;
+
+    // Runtime status of an event (+0x00 of its record at +0x188).
+    enum EventStatus : int32_t {
+        kStatus_Pending = 0,
+        kStatus_Active = 1,      // NOTE: inferred
+        kStatus_Succeeded = 2,
+        kStatus_Failed = 3,
     };
-    std::vector<uint8_t> field_40;    // +0x40 compact array
-    std::vector<uint8_t> field_58;    // +0x58 compact array
-    ape::ApeTArray<Prompt> field_70;  // +0x70
-    std::vector<uint8_t> field_170;   // +0x170 compact array
-    ape::ApeTArray<void*> field_188;  // +0x188
+    // Status of an animation set (AnimSetProgress::status).
+    enum SetStatus : int32_t {
+        kSet_Idle = 0,
+        kSet_Running = 1,
+        kSet_Completed = 2,      // every event of the set succeeded
+        kSet_Failed = 3,
+    };
+    // Bits of `flags` (+0x1C8).
+    enum Flags : uint32_t {
+        kFlag_Running     = 0x80000000u,   // NOTE: set by the constructor and every success
+        kFlag_Hit         = 0x40000000u,   // a button was hit (NOTE: cleared elsewhere)
+        kFlag_Missed      = 0x20000000u,   // an event was missed
+        kFlag_AnimsLocked = 0x04000000u,   // a set finished: no more character animations
+        kFlag_02000000    = 0x02000000u,
+        kFlag_01000000    = 0x01000000u,
+    };
+    // Bits of `buttonInput` (+0x1C0): one per GoalQteGame::Button; the high
+    // nibble repeats them for buttons held from an earlier frame.
+    static constexpr uint32_t kHeldShift = 4;
+
+    // The runtime record of an event (0x28 bytes on the console).
+    struct EventState {
+        int32_t status = kStatus_Pending;            // +0x00 EventStatus
+        uint32_t cutscene = 0;                       // +0x04 sequence event: the cutscene queued
+        uint8_t field_08[0x1C] = {};
+        ape::ApeGuiObject* prompt = nullptr;         // +0x24 HUD prompt
+        // NOTE: on the console these two live in the minigame's copy of the
+        // event (data words 6 and 7 of a button event).
+        ape::world::ApeObj* buttonObject = nullptr;
+        ape::ApeAnimScriptInstance* buttonScript = nullptr;
+    };
+    // Progress of an animation set (8 bytes, keyed by set id at +0x170).
+    struct AnimSetProgress {
+        uint32_t successes = 0;
+        int32_t status = kSet_Idle;
+    };
+
+    // 0x003D4C70: switches the director to the prompt level's reaction
+    // state (`previousLevel` says from which side it came) and plays the
+    // level's idle animation on the controllable.
+    void OnPromptLevelChanged(int previousLevel);
+    // 0x003D7408: the same for entering the current level without a change.
+    void PlayPromptLevelState();
+    // 0x003D7310: latches the face buttons of the first pad.
+    void LatchButtons();
+    // 0x003D5100: books the result of event `index` into its animation set;
+    // false when the event has no set (or the set already failed).
+    bool BookEventResult(uint32_t index);
+    // 0x003D5CC8: event `index` succeeded: rewards the controllable, picks
+    // the prompt level from its health and ends the minigame after the last
+    // event.
+    void OnEventSucceeded(int index);
+    // 0x003D54D8: event `index` (-1: a press outside any event) was missed:
+    // damages the controllable, plays the miss and rumbles the pad.
+    void OnEventFailed(int index);
+    // 0x003D58E8: button event `index` was hit in time: heals the
+    // controllable and plays the combo state of the run of hits.
+    void OnButtonSucceeded(int index);
+    // 0x003D6C18: event `index` comes up: a button event opens (or counts
+    // as hit when its time has passed), a shake starts the shake prompt, a
+    // sequence queues its cutscene (picked by the controllable's health),
+    // scripts, state changes and input switches run at once. An event of
+    // a set that has not failed is counted as hit straight away.
+    void StartEvent(uint32_t index);
+    void UpdatePromptLevel();
+    void FinishAfterEvent(int index);
+    void DropPrompt(uint32_t index);
+
+    const Config* config = nullptr;
+    std::vector<EventState> eventStates;                  // +0x188 one per event
+    std::map<int32_t, AnimSetProgress> setProgress;       // +0x170
+    entity::ScriptedEntity* controllable = nullptr;       // +0x19C
+    audio::SoundName* soundName = nullptr;                // +0x1A0 config.bgMusic
+    audio::SoundRequest* voice = nullptr;                 // +0x1A4 the music's request
+    uint16_t field_1A8 = 0;
+    uint16_t field_1AA = 0;
+    ape::ApeGuiObject* guiFrame = nullptr;                // +0x1AC config.guiParentFrame
+    int32_t promptLevel = 2;                              // +0x1B0 0 low, 1 medium, 2 high
+    float field_1B4 = 0.0f;                               // +0x1B4 config.field_10C
+    float field_1B8 = 0.0f;                               // +0x1B8 config.field_10C
+    int32_t field_1BC = -1;
+    uint32_t buttonInput = 0;                             // +0x1C0
+    int32_t comboCount = 0;                               // +0x1C4 hits since the last miss
+    uint32_t flags = kFlag_Running;                       // +0x1C8 Flags
+    QteShakeDetector shake;                               // +0x1CC
+    uint8_t field_1DC = 0;
+    uint8_t field_1DD = 0;
+    uint32_t field_1E0 = 0;
+    ape::ApeAnimScriptIntVar* eventVar = nullptr;         // +0x1E4 director variable 0x58203278 (event index)
+    int32_t field_1E8 = -1;
+    ape::world::ApeObj* promptParts[5] = {};             // +0x1EC parts of the prompt HUD element
 };
 
 // The fencing minigame (vtable 0x00B205B8 + listener 0x00B2061C at +0x38;
@@ -574,17 +776,48 @@ public:
     // Slot 14: answers "no" (the base says yes).
     bool Slot14() override;
 
-    uint32_t field_40 = 0;             // +0x40
-    uint32_t field_44 = 0;             // +0x44
+    // Slot 21 (0x003DAA70): the camera leaves the fencer (its mode removed),
+    // the listener stops and the fencer is sent to its end state, put to
+    // rest and released.
+    void Slot21() override;
+
+    entity::Entity* fencer = nullptr;      // +0x40 NOTE: the player's fencer
+    entity::Entity* opponent = nullptr;    // +0x44
+    entity::GameCamera* camera = nullptr;  // +0x48 attached to the fencer
+    camera::CameraMode* cameraMode = nullptr;   // +0x4C pushed on `camera`
     const void* config = nullptr;      // +0x64 the goal's configuration
+};
+
+// Spacing of the System Cracker's units (MinigameB20630 +0x140): positions
+// recorded this frame go into one list while queries read the other (the
+// lists swap between frames).
+struct CrowdSeparation {
+    static constexpr float kRadius = 5.0f;     // neighbours further away are ignored
+    static constexpr float kStrength = 3.0f;   // push at zero distance
+
+    // 0x003DC924: both lists empty, recording into the first.
+    void Reset();
+    // 0x003DC940: records a position for the next frame's queries.
+    void Add(const ape::Vec3& position);
+    // 0x003DC9F8: average push away from the recorded neighbours within
+    // kRadius, falling off linearly with distance (zero without any).
+    ape::Vec3 Separation(const ape::Vec3& position) const;
+
+    std::vector<ape::Vec3> lists[2];   // +0x00 / +0x14
+    int current = 0;                   // +0x28 list being recorded
+    int previous = 1;                  // +0x2C list queries read
 };
 
 // Minigame of vtable 0x00B20630 (constructor 0x003DCCB4, scripted UI
 // "Scripts/UI/%s.xml"). It is the System Cracker hacking game: its views are
 // named "SystemCracker: TopLayer/BottomLayer/CompLayer" and its top layer
 // uses the Mechanic.SystemCracker tunables (SystemCrackerViews.cpp).
-class MinigameB20630 : public Minigame {
+class MinigameB20630 : public Minigame, public GameEventListener {
 public:
+    // 0x003DCCB4: `desc` is the goal's data (its first word is kept); no
+    // director script. Accepts sequencer control (flags1C bit 8), listens
+    // to game event group 0x93BE1B3F and creates the layer views.
+    MinigameB20630(SlyGame* game, const uint32_t* desc, void* owner);
     // 0x003DCB40: the three layer views. The top layer draws into a screen
     // sized texture (sharing the back buffer's depth) with the System
     // Cracker scene draw; the bottom and composite layers are views of
@@ -598,11 +831,18 @@ public:
     // NOTE: the value's meaning is unknown.
     bool Slot16() override;
 
+    uint32_t field_50 = 0;                            // +0x50
+    uint32_t descWord = 0;                            // +0x54 first word of the goal's data
+    uint32_t field_58 = 0;
+    float field_5C = 1.0f;
+    float field_60 = 1.0f;
+    uint32_t field_64 = 0;
     agl::AglTexture* topLayerTexture = nullptr;       // +0x124
     agl::AglRenderTarget* topLayer = nullptr;         // +0x128
     agl::AglRenderTarget* bottomLayer = nullptr;      // +0x12C
     agl::AglRenderTarget* compLayer = nullptr;        // +0x130
     bool layerViewsCreated = false;                   // +0x134
+    CrowdSeparation crowd;                            // +0x140
 };
 
 // Scene draw of the System Cracker's top layer view (0x003E3428).

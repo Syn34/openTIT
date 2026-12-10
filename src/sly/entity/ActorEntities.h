@@ -250,8 +250,14 @@ public:
 };
 
 // Actor base (0x00B12898 + 0x00B12A44/0x00B12A6C at +0x17C/+0x180).
+struct CharacterSwingContact;
 class ActorEntity : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
+    // A character pushes one of the actor's parts (0x000E8E48, not ported).
+    void OnSwingPush(const CharacterSwingContact& contact);
+    // A character touches a part: nothing happens.
+    // @func 0x000E969C ActorEntity::OnSwingTouch
+    void OnSwingTouch(const CharacterSwingContact& contact) { (void)contact; }
     // Builds the actor and a copy of every definition part's rigid body,
     // placed at its bone, locator or offset (0x000E38F0, thunk 0x000E40B4).
     explicit ActorEntity(const objects::ActorInstanceDesc& desc);

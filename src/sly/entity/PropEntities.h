@@ -13,7 +13,7 @@
 
 #include <vector>
 
-namespace ape::world { class ApeObj; }
+namespace ape::world { class ApeObj; class ApeSplineDef; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
@@ -820,17 +820,33 @@ EntityDef* CreateChainDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem
 class ChainEntity : public Entity {
 public:
     static constexpr int kMaxLinks = 15;
+    // A link (0x60 bytes; the same layout as a rope segment).
     struct Link {
-        ape::world::ApeObj* object = nullptr;   // +0x00 counted reference
-        uint8_t field_04[0x5C] = {};
+        // +0x00 frame of the link: y points back to the previous spline
+        // point, the translation is the link's start.
+        ape::Matrix34 frame{};
+        ape::Vec3 push{};                         // +0x40 push gathered this frame
+        ape::world::ApeObj* object = nullptr;     // +0x50 counted reference
+        uint8_t field_54[0xC] = {};
     };
     ~ChainEntity() override;
     bool PostUpdate(float dt) override;
     bool Release(bool kill) override;
+    // 0x001A97D8: something touching the chain at `along` (0 start .. 1
+    // end) pushes the link there by `impulse`; `source` plays the chain's
+    // first sound.
+    void PushLink(Entity* source, const ape::Vec3& impulse, float along);
+    // 0x001A98B4: `source` plays the chain's second sound (the other kind
+    // of contact message; NOTE: the message kinds are not ported).
+    void PlayTouchSound(Entity* source);
+    // 0x001A8010: lays the links along the spline's control points (one
+    // link per pair) and moves their objects there.
+    void PlaceLinksOnSpline();
 
-    Link links[kMaxLinks];                       // 0x1B0
+    Link links[kMaxLinks];                       // 0x160 (objects from 0x1B0)
     uint16_t linkCount = 0;                      // 0x760
-    ape::world::ApeObj* spline = nullptr;        // 0x768 NOTE: the chain's spline instance
+    uint16_t pushLinkCount = 0;                  // 0x762 NOTE: links a push can reach
+    ape::world::ApeSplineDef* spline = nullptr;  // 0x768 the chain's spline (counted)
     ape::world::ApeObj* field_76C = nullptr;     // 0x76C
 };
 

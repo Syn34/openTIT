@@ -3,7 +3,7 @@
 // launches (one of six remote entity definitions) and the abilities it
 // blocks while it is busy.
 //
-// Only the bookkeeping is reconstructed; the constructor (0x00254CA0, bone
+// Only the bookkeeping and the destructor are reconstructed; the constructor (0x00254CA0, bone
 // look-ups for the arms and their IK chains), the update (0x002BCD90) and
 // the post-update (0x002BED28) are not ported, so the component factory
 // does not build the class yet.
@@ -16,8 +16,11 @@
 
 #include <cstdint>
 
+namespace ape { class ApeAnimScriptInstance; namespace world { class ApeObj; } }
+
 namespace sly {
 namespace entity { class EntityDef; }
+namespace objects { struct PhysicsBody; }
 namespace components {
 
 class WheelchairComponent : public entity::EntityComponent {
@@ -28,19 +31,24 @@ public:
 
     // One robotic arm (record at +0x60, stride 0x70).
     struct Arm {
-        float target[3] = {};             // +0x00 NOTE: a position the arm reaches for (role assumed)
+        float target[3] = {};             // +0x00 point the arm tip reaches for, in targetSpace
         uint32_t field_0C = 0;
-        uint32_t field_10 = 0;            // +0x10 set with the target
-        uint16_t field_14 = 0;            // +0x14 set with the target
+        ape::world::ApeObj* targetSpace = nullptr;   // +0x10 object the target is relative to (null: chair model space)
+        int16_t targetBone = -1;          // +0x14 bone of targetSpace's skeleton (-1: the object itself)
         uint8_t boneCount = 0;            // +0x16 bones of the IK chain found
-        uint8_t slaveCount = 0;           // +0x17
+        uint8_t slaveCount = 0;           // +0x17 follower bone pairs in followers[]
         int16_t rootBone = -1;            // +0x18
         int8_t users = 0;                 // +0x1A how many uses hold the arm
         uint8_t state = 0;                // +0x1B NOTE: 2 is tested by IsArmInState2
-        int16_t bones[16] = {};           // +0x1C IK chain
-        uint8_t field_3C[0x20] = {};
-        float valueA = 0.0f;              // +0x5C NOTE: meaning unknown
-        float valueB = 0.0f;              // +0x60 NOTE: meaning unknown
+        int16_t bones[16] = {};           // +0x1C IK chain (root to tip)
+        // +0x3C bones that keep their pose relative to another bone while
+        // the chain moves.
+        struct Follower {
+            int16_t bone = -1;
+            int16_t leader = -1;
+        } followers[8];
+        float weight = 0.0f;              // +0x5C how far the tip is pulled to the target (0: off)
+        float targetWeight = 0.0f;        // +0x60 weight the update eases towards
         uint8_t field_64[0x0C] = {};
     };
 
@@ -65,14 +73,14 @@ public:
     void AddArmUser(int arm) { ++arms[arm].users; }
     // @func 0x00254140 WheelchairComponent::RemoveArmUser
     void RemoveArmUser(int arm) { --arms[arm].users; }
-    // Sets an arm's value B, and value A too with `both` (0x00254108).
+    // Sets an arm's target weight, and its weight too with `both` (0x00254108).
     void SetArmValue(int arm, float value, bool both);
     // Arm state byte +0x1B is 2. NOTE: meaning of the state unknown.
     // @func 0x002BCA64 WheelchairComponent::IsArmInState2
     bool IsArmInState2(int arm) const { return arms[arm].state == 2; }
-    // Sets an arm's target position and the two values stored with it
+    // Sets an arm's target position and the space it is given in
     // (0x002BCA90).
-    void SetArmTarget(int arm, const ape::Vec3& target, uint32_t value10, uint16_t value14);
+    void SetArmTarget(int arm, const ape::Vec3& target, ape::world::ApeObj* space, int16_t bone);
     // A bomb pocketed with the remote: counts it in the owner's profile (up
     // to 255) and awards the trophy at
     // EntityComp.Wheelchair.Remote.BombPocket.AwardNumBombs (0x002BCADC).
@@ -84,11 +92,46 @@ public:
     // Flags (+0x180).
     enum Flags : uint32_t {
         kFlag_AbilitiesBlocked = 0x1,   // the chair blocked some of the owner's abilities
+        kFlag_ResetWheels      = 0x2,   // wheel hubs restart from identity turned by the camber
+        kFlag_WheelsActive     = 0x4,   // UpdatePose rolls the wheels
         kFlag_UseMask          = 0x78,  // bits 3-6. NOTE: meaning unknown
+        kFlag_AltWheels        = 0x80000000u,   // second entry of the Wheel.Radius/Camber tuning pairs
     };
 
-    uint8_t field_18[0x48] = {};
+    // A bone of the chair with an optional geometry and effect attached
+    // (record at +0x18, stride 0x24, one per arm).
+    struct Attachment {
+        // NOTE: these records are the wheels (bone = hub, parts = rim
+        // segments); the names of the first fields follow their use in UpdatePose.
+        float rollAngle = 0.0f;                   // +0x00 radians about the hub's x axis
+        float spinSpeed = 0.0f;                   // +0x04 radians per second (times the radius: ground speed)
+        float height = 0.0f;                      // +0x08 hub offset along world up
+        uint8_t field_0C[0x08] = {};
+        ape::world::ApeObj* geometry = nullptr;   // +0x14 geometry instance parented to the bone
+        int16_t bone = -1;                        // +0x18
+        int16_t firstPart = -1;                   // +0x1A NOTE: range of skeleton parts under the bone
+        int16_t lastPart = -1;                    // +0x1C
+        uint32_t fxHandle = 0;                    // +0x20 effect playing on the bone
+    };
+
+    // Slot 1: lets go of everything the chair holds (0x002BC728).
+    ~WheelchairComponent() override;
+
+    // Pose callback the chair queues on the world (list 0); the frame time
+    // arrives with the call and is handed on (0x002C0D94).
+    static void PoseCallback(void* unused, WheelchairComponent* component, float dt);
+    // Poses the chair's skeleton after animation: with flag 0x4 the wheels
+    // roll (rim segments squashed near the ground at speed), then each arm
+    // with a chain and a weight is pulled towards its target by a
+    // spring-and-angle chain solver run at Arm.SolverFPS, follower bones
+    // keep their pose relative to their leaders, and the skeleton and the
+    // owner's children are updated (0x002BF770).
+    void UpdatePose(float dt);
+
+    Attachment attachments[kArmCount];            // +0x18
     Arm arms[kArmCount];                          // +0x60
+    objects::PhysicsBody* body = nullptr;         // +0x140 the chair's rigid body
+    ape::ApeAnimScriptInstance* script = nullptr; // +0x144 the chair's animation script
     ape::ApeTArray<entity::Entity*> launched{4};  // +0x148 entities the chair launched
     uint8_t field_15C[0x14] = {};
     entity::EntityDef* remoteDef = nullptr;       // +0x170 definition of the chosen remote gadget

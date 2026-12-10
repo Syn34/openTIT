@@ -14,7 +14,7 @@
 namespace sly { namespace audio { struct SoundName; struct SoundZone; struct MixState; class AudioBus; } }
 namespace sly { namespace audio { struct SoundName; } class WindSystem; }
 
-namespace sly { namespace entity { class Entity; class EntityDef; class GameCamera; } }
+namespace sly { namespace entity { class Entity; class EntityDef; class GameCamera; class EntityListener; } }
 namespace sly { namespace camera { class CameraMode; } }
 namespace sly { namespace physics { class WorldObject; } }
 namespace ape { namespace world { struct ApeEmitterCullList; } }
@@ -170,6 +170,9 @@ void MixStatePop(MixState* mix, float fadeTime);      // 0x0044D614
 // instance; bit 9 of the instance word +0x88 pauses it.
 void* EntityStartScript(Entity* entity, void* script);
 void ScriptInstanceSetPaused(void* instance, bool paused);
+// ApeAnimScriptInstance::SetStateAndUpdate (0x004CF988) on an instance from
+// EntityStartScript.
+void ScriptInstanceSetStateAndUpdate(void* instance, uint32_t stateHash);
 // Hands an emitter instance the particle cull list it is drawn with, or none
 // (ApeEmitterInstance::SetCullList 0x005A4890). Weather emitters get the
 // level's list (0x01193088: the camera instance list plus its cull boxes).
@@ -297,6 +300,27 @@ struct EntityHit {
     float knockback = 0.0f;          // +0x24
 };
 void EntityTakeHit(Entity* target, EntityHit& hit);
+
+// -- death trigger reactions (DeathTrigger::OnEnter 0x0021C8B8) --------------------
+// Character listener (+0xF4) slot 30 (+0x78). NOTE: meaning unknown; true
+// when the character plays death reactions of its own (slot 41).
+bool ListenerHasDeathReactions(entity::EntityListener* listener);
+// Character listener slot 41 (+0xA4): plays reaction `reaction` (two zero
+// arguments) with `value` (the surface height for falls, else 0).
+void ListenerPlayReaction(entity::EntityListener* listener, uint32_t reaction, float value);
+// The character's death state block (entity +0x14 with the offset at +6):
+// the surface height (+0x48), the trigger's five flags (bits 29, 28, 25,
+// 24, 22 of +0x40) and the damage (+0x20 for falls, +0x00 otherwise).
+void CharacterSetDeathParams(Entity* character, float surfaceHeight, const bool flags[5], float damage, bool fall);
+// Where the segment from `from` to `to` enters the volume's shape (shape
+// virtual slot 6 in the phantom's frame); false when it misses.
+bool VolumeCastRay(const TriggerVolume* volume, const ape::Vec3& from, const ape::Vec3& to, float* hitFraction);
+// Definition word +0xBC bit 8 of an entity. NOTE: meaning unknown; such
+// entities are not killed by death triggers.
+bool EntityDefFlagBC100(const Entity* entity);
+// Word +0x254 of an entity of type bit 13 (set to 4 by death triggers).
+// NOTE: class and meaning unknown.
+void EntitySetField254(Entity* entity, uint32_t value);
 
 } // namespace objects
 } // namespace sly

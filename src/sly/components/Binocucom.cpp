@@ -37,6 +37,11 @@
 #include "ape/level/ApeGuiTypes.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/world/ApeDrawObject.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/sys/ApeCallBuffer.h"
+#include "sly/frame/FrameServices.h"
+#include "agl/AglInit.h"
 
 #include <cmath>
 #include <cstring>
@@ -1285,6 +1290,52 @@ void BinocucomComponent::Render6()
     }
     list->EndPrimitive();
 }
+// @func 0x002AC808 BinocucomComponent::DrawScanObjects
+void BinocucomComponent::DrawScanObjects()
+{
+    constexpr uint32_t kThermalVision = 1;
+    constexpr int32_t kScanBucket = 16;
+    if (visionIndex != kThermalVision || Mode() == 0 || scanObjects.Count() == 0)
+        return;
+    for (agl::AglMaterial* material : visionDrawMaterials) {
+        material->SetTexture(agl::CreateDisplayTexture(), 0);
+        // Two samples of the game generator: the stored value and the
+        // intermediate value of a double step (as RandomDirection2D takes them).
+        ape::RandomState& rng = ape::g_gameRandom;
+        auto rotl = [](uint32_t x, int n) { return (x << n) | (x >> (32 - n)); };
+        const uint32_t step1 = (rotl(rng.seed, 4) + rotl(rng.seed, 16)) ^ 0x87654321u;
+        const uint32_t step2 = (rotl(step1, 20) + step1) ^ 0x87654321u;
+        const float u = float(rng.value) / 65536.0f;
+        const float v = float(step1 & 0xFFFF) / 65536.0f;
+        rng.value = step2 & 0xFFFF;
+        rng.seed = rotl(step2, 16);
+        *material->GetConstant(0) = u;
+        *material->GetConstant(1) = v;
+    }
+    ape::ApeCallBuffer* calls = (g_game && g_game->openPassBuffers) ? g_game->openPassBuffers->current : nullptr;
+    if (!calls)
+        return;
+    for (const ScanObject& scan : scanObjects) {
+        // NOTE: the scanned objects are geometry instances; the list keeps
+        // them under the reference-counted base type.
+        auto* object = reinterpret_cast<ape::world::ApeRenderObj*>(scan.object);
+        if (!object->IsVisible() || !object->IsDrawnThisFrame())
+            continue;
+        ape::world::ApeDrawRequest request;
+        request.obj = object;
+        request.bucket = kScanBucket;
+        auto** materials = static_cast<agl::AglMaterial**>(calls->AllocData(sizeof(agl::AglMaterial*)));
+        materials[0] = visionDrawMaterials[scan.materialIndex];
+        request.materials = materials;
+        request.flags = 0;
+        request.lod = 0;
+        request.alpha = 0xFF;
+        request.materialMode = ape::world::kDrawMaterials_Single;
+        request.extraSize = 0;
+        calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));
+    }
+}
+
 // @func 0x002A2998 BinocucomComponent::LeaveMode
 // Leaving mode 0 opens the gadget: it joins the list of open binocucoms,
 // the owner (a character) hides unless viewing in view type 2, the radar is

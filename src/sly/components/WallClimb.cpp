@@ -7,6 +7,7 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include "ape/math/ApeMath.h"
 
@@ -260,6 +261,145 @@ void WallClimbComponent::OnBodyContactAdded(const void* event)
             return;
         }
     }
+}
+
+namespace {
+// User properties of level bodies the wall probe reads. NOTE: names
+// unknown; either of the first two makes a surface climbable.
+constexpr uint32_t kProp_Climbable = 0x418F096Fu;
+constexpr uint32_t kProp_ClimbLedge = 0x15E9DC74u;   // also reported through outLedge
+constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+constexpr float kSweepSideOffset = 0.3f;
+} // namespace
+
+// @func 0x002CCFF0 WallClimbComponent::FindWall
+bool WallClimbComponent::FindWall(const ape::Vec3& position, bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal,
+                                  bool* outLedge, uint8_t* outSurface)
+{
+    // NOTE: the original first calls the owner's slot 16 (result unused).
+    const ape::Matrix34& frame = owner->transform;
+    const ape::Vec3& right = frame.xAxis;
+    const ape::Vec3& up = frame.yAxis;
+    const ape::Vec3& forward = frame.zAxis;
+
+    bool ledge = false;
+    if (outSurface)
+        *outSurface = 0;
+
+    const float reach = grab ? grabDistance : maxDistance;
+    const float angle = grab ? grabAngleH : maxAngleH;
+
+    // Contact reference point: the character's position raised along its up axis.
+    const ape::Vec3 reference{position.x + up.x * offset30.y, position.y + up.y * offset30.y,
+                              position.z + up.z * offset30.y, 0.0f};
+
+    // Forward direction flattened onto the ground plane.
+    const float flatLenSq = forward.x * forward.x + forward.z * forward.z;
+    auto finish = [&](bool found) {
+        if (outLedge)
+            *outLedge = ledge;
+        return found;
+    };
+    if (std::fabs(flatLenSq) < kMinContactDistanceSq || !spherePhantom)
+        return finish(false);
+    const float flatInv = 1.0f / std::sqrt(flatLenSq);
+    const float flatX = forward.x * flatInv, flatZ = forward.z * flatInv;
+
+    auto* phantomObject = static_cast<physics::WorldObject*>(spherePhantom);
+    physics::Phantom* phantom = phantomObject->AsPhantom();
+
+    // Two sweeps, starting one sphere radius behind the reference and 0.3 to
+    // either side, each running the radius plus the reach along forward.
+    const ape::Vec3 base{reference.x - forward.x * radius, reference.y - forward.y * radius,
+                         reference.z - forward.z * radius, 0.0f};
+    const float sweepLength = radius + reach;
+    ape::Vec3 touch[2] = {{0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
+    bool touched[2] = {false, false};
+    const float maxNormalY = ape::FastSin(maxAngleV);
+
+    std::vector<physics::ShapeCastResult> hits;
+    for (int side = 0; side < 2; ++side) {
+        const float offset = side == 0 ? -kSweepSideOffset : kSweepSideOffset;
+        const ape::Vec3 from{base.x + right.x * offset, base.y + right.y * offset, base.z + right.z * offset, 0.0f};
+        const ape::Vec3 to{from.x + forward.x * sweepLength, from.y + forward.y * sweepLength,
+                           from.z + forward.z * sweepLength, 0.0f};
+        hits.clear();
+        if (phantom)
+            phantom->LinearCastAll(from, to, hits);   // nearest first
+
+        for (const physics::ShapeCastResult& hit : hits) {
+            if (!hit.object || hit.object->Type() != physics::ObjectType::Body)
+                continue;
+            const bool climbable = hit.object->GetProperty(kProp_Climbable, 0) != 0;
+            const bool isLedge = hit.object->GetProperty(kProp_ClimbLedge, 0) != 0;
+            if (!climbable && !isLedge) {
+                if (grab)
+                    break;   // grabbing stops at the first unclimbable surface
+                continue;
+            }
+            if (isLedge)
+                ledge = true;
+            if (outSurface)
+                *outSurface = uint8_t(hit.object->GetProperty(kProp_SurfaceMaterial, 0));
+
+            // The surface has to be close to vertical...
+            if (std::fabs(hit.normal.y) > maxNormalY)
+                continue;
+            // ...and face the character.
+            const float nInv = 1.0f / std::sqrt(hit.normal.x * hit.normal.x + hit.normal.z * hit.normal.z);
+            if (flatX * hit.normal.x * nInv + flatZ * hit.normal.z * nInv > 0.0f)
+                continue;
+            touched[side] = true;
+            touch[side] = hit.position;
+            break;
+        }
+    }
+    if (!touched[0] || !touched[1])
+        return finish(false);
+
+    // The wall line through both touch points; its normal is horizontal.
+    float dx = touch[0].x - touch[1].x, dy = touch[0].y - touch[1].y, dz = touch[0].z - touch[1].z;
+    const float lenSq = dx * dx + dy * dy + dz * dz;
+    if (lenSq < kMinContactDistanceSq)
+        return finish(false);
+    const float inv = 1.0f / std::sqrt(lenSq);
+    dx *= inv;
+    dy *= inv;
+    dz *= inv;
+    const ape::Vec3 worldUp{0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
+    ape::Vec3 normal{dy * worldUp.z - dz * worldUp.y, dz * worldUp.x - dx * worldUp.z,
+                     dx * worldUp.y - dy * worldUp.x, 0.0f};
+    const float nInv = 1.0f / std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+    normal.x *= nInv;
+    normal.y *= nInv;
+    normal.z *= nInv;
+    if (flatX * normal.x + flatZ * normal.z > -ape::FastCos(angle))
+        return finish(false);
+
+    // Where the forward line (seen from above) crosses the wall line.
+    const float wallA[2] = {touch[0].x, touch[0].z};
+    const float wallB[2] = {touch[1].x, touch[1].z};
+    const float lineA[2] = {reference.x, reference.z};
+    const float horizInv = 1.0f / std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    const float lineB[2] = {reference.x + forward.x * horizInv * sweepLength,
+                            reference.z + forward.z * horizInv * sweepLength};
+    float crossing[2] = {0.0f, 0.0f};   // console global 0x01164AFC
+    if (!SegmentsIntersect(wallA, wallB, lineA, lineB, crossing))
+        return finish(false);
+    if (outPoint)
+        *outPoint = {crossing[0], reference.y, crossing[1], 0.0f};
+    if (outNormal)
+        *outNormal = normal;
+    return finish(true);
+}
+
+// @func 0x002CD91C WallClimbComponent::FindWallAhead
+bool WallClimbComponent::FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal, bool* outLedge,
+                                       uint8_t* outSurface)
+{
+    // NOTE: the original calls the owner's slot 16 here too (result unused).
+    const ape::Vec3 position = owner->transform.translation;
+    return FindWall(position, grab, outPoint, outNormal, outLedge, outSurface);
 }
 
 } // namespace components

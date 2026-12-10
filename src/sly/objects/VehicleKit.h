@@ -172,6 +172,8 @@ struct VehicleDriverStatus {
     float positionY = 0.0f;                    // +0x08 throttle (negative: brake / reverse)
     bool handbrakeButtonPressed = false;       // +0x0C
     bool reverseButtonPressed = false;         // +0x0D
+    bool field_10 = false;                     // +0x10 NOTE: meaning unknown; set, the wheels are not placed
+    bool field_11 = false;                     // +0x11 NOTE: as field_10
 };
 
 // The vehicle instance (hkpVehicleInstance): the chassis body and the

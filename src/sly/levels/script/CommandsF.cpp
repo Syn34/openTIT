@@ -78,8 +78,8 @@ constexpr uint32_t kAttrProjectile77FB = 0x77FB0D02u;
 constexpr float kDegToRad = 0.017453292f;
 constexpr float kMinDuration = 1.0e-5f;
 
-// Default fade colours (console globals 0x01164CA0 / 0x01164CA8, filled at
-// start-up). NOTE: assumed to be opaque white and opaque black.
+// Default fade colours: the engine colour table entries white (0x01164CA0)
+// and opaque black (0x01164CA8), see agl/AglColors.h.
 constexpr Color8 kDefaultFromColor = {0xFF, 0xFF, 0xFF, 0xFF};
 constexpr Color8 kDefaultToColor = {0x00, 0x00, 0x00, 0xFF};
 constexpr float kFadeMinDuration = 1.0e-5f;

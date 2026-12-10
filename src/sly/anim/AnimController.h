@@ -411,7 +411,24 @@ BoneWeightList* FindBoneWeightList(uint32_t name);   // 0x003489B0
 // 0x00B1F4F4 / 0x00B1F51C / 0x00B1F530): a control that runs past the end of
 // its clip stops there, one that runs back past its start stops at the
 // start (playback speed 0 either way).
-class AnimHoldListener {
+// Empty Havok animation control listener base (vtable 0x00B1F4B8): every
+// notification does nothing. Its last two empty slots are shared with the
+// second interface of AnimHoldListener (vtable 0x00B1F528).
+class AnimControlListener {
+public:
+    // @func 0x007706D8 AnimControlListener::~AnimControlListener
+    virtual ~AnimControlListener() = default;
+    // @func 0x007706C8 AnimControlListener::OnOverflow
+    virtual void OnOverflow(HkaAnimationControl& control) { (void)control; }
+    // @func 0x007706CC AnimControlListener::OnUnderflow
+    virtual void OnUnderflow(HkaAnimationControl& control) { (void)control; }
+    // @func 0x007706D0 AnimControlListener::OnControlAdded
+    virtual void OnControlAdded() {}
+    // @func 0x007706D4 AnimControlListener::OnControlRemoved
+    virtual void OnControlRemoved() {}
+};
+
+class AnimHoldListener : public AnimControlListener {
 public:
     // @func 0x0076EB78 AnimHoldListener::~AnimHoldListener
     // @func 0x00771AEC AnimHoldListener::~AnimHoldListener (control listener thunk)
@@ -419,10 +436,10 @@ public:
     // @func 0x00771958 AnimHoldListener::~AnimHoldListener (deleting)
     // @func 0x007719DC AnimHoldListener::~AnimHoldListener (control listener thunk, deleting)
     // @func 0x00771A64 AnimHoldListener::~AnimHoldListener (animation listener thunk, deleting)
-    virtual ~AnimHoldListener() = default;
+    ~AnimHoldListener() override = default;
     // Control listener: the control looped forward / backward.
-    virtual void OnOverflow(HkaAnimationControl& control);
-    virtual void OnUnderflow(HkaAnimationControl& control);
+    void OnOverflow(HkaAnimationControl& control) override;
+    void OnUnderflow(HkaAnimationControl& control) override;
     // Animation listener slot: nothing.
     // @func 0x0077072C AnimHoldListener::OnAnimationEvent
     virtual void OnAnimationEvent() {}

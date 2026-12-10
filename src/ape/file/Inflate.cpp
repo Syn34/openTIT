@@ -38,6 +38,8 @@ uint32_t ReverseBits(uint32_t code, int length)
 
 } // namespace
 
+// zlib 1.2.3 inflate_table: builds the decoding table of one code.
+// @func 0x005DE7CC inflate_table
 bool Inflater::Huffman::Build(const uint8_t* lengths, int num)
 {
     std::memset(count, 0, sizeof(count));
@@ -269,6 +271,9 @@ size_t Inflater::Drain(uint8_t* dst, size_t bytes)
     return n;
 }
 
+// zlib 1.2.3 inflate (the stream state machine; zlib's separate fast path
+// inflate_fast 0x005DF294 has no own counterpart: its work is done in this loop).
+// @func 0x005DCAC8 inflate
 size_t Inflater::Read(uint8_t* dst, size_t bytes)
 {
     size_t produced = 0;

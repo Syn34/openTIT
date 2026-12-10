@@ -5,6 +5,10 @@
 // component and the game world's profile records are reached through
 // CharacterHooks.h.
 #include "sly/entity/Character.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/RopeEntity.h"
+#include "sly/game/GameMessages.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
@@ -1483,6 +1487,21 @@ void Character::ThrowTowards(const ape::Vec3& target)
         anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, kClip_Thrown, 0, false, -1);
 }
 
+// @func 0x0015F104 Character::EnterAirState
+// Puts the character into the air movement state (both layers restart, the
+// lower one in its first sub state) keeping its current facing as the
+// physics orientation, and marks the movement state ballistic.
+void Character::EnterAirState()
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    ape::QuatFromMatrix34(physics->field_50, transform);
+    physics->SetMovementMode(components::kPhysMode_Air);
+    SetState(0, 1);
+    SetState(1, 0);
+    if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0)))
+        data->flags |= kLaunch_Ballistic;
+}
+
 namespace {
 // Ability 42 ("Crawl").
 constexpr int kAbility_Crawl = 42;
@@ -1540,6 +1559,58 @@ void Character::SettleAfterTeleport()
     SetState(1, 0);
     if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0)))
         data->flags |= kLaunch_Placed200000 | kLaunch_Placed400000;
+}
+
+namespace {
+// The entity attached to the touched object, or to its parent.
+Entity* SwingContactEntity(const CharacterSwingContact& contact)
+{
+    constexpr uint32_t kTag = 0x02235C33u;   // HashNameNoCase("pEntity")
+    for (ape::world::ApeObj* object = contact.object; object; object = object->GetParent()) {
+        if (reinterpret_cast<uintptr_t>(object->field_114) == kTag && object->field_118)
+            return static_cast<Entity*>(object->field_118);
+        if (object != contact.object)
+            break;   // only the object and its parent are looked at
+    }
+    return nullptr;
+}
+constexpr uint32_t kTypeBit_Actor = 2;
+constexpr uint32_t kTypeBit_Chain = 43;
+constexpr uint32_t kTypeBit_Rope = 44;
+} // namespace
+
+// @func 0x0012CEA8 SwingContactPush
+// NOTE: the listener key is the entity's address and the argument the
+// contact's address (32-bit on the console; truncated here).
+void SwingContactPush(const CharacterSwingContact& contact)
+{
+    Entity* target = SwingContactEntity(contact);
+    if (!target)
+        return;
+    if (target->HasTypeBit(kTypeBit_Actor))
+        static_cast<ActorEntity*>(target)->OnSwingPush(contact);
+    else if (target->HasTypeBit(kTypeBit_Chain))
+        static_cast<ChainEntity*>(target)->PushLink(contact.character, contact.impulse, contact.along);
+    else if (target->HasTypeBit(kTypeBit_Rope))
+        static_cast<RopeEntity*>(target)->PushSegment(contact.impulse, contact.along);
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x2FBD3D56u,
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&contact)));
+}
+
+// @func 0x0012CFCC SwingContactTouch
+void SwingContactTouch(const CharacterSwingContact& contact)
+{
+    Entity* target = SwingContactEntity(contact);
+    if (!target)
+        return;
+    if (target->HasTypeBit(kTypeBit_Actor))
+        static_cast<ActorEntity*>(target)->OnSwingTouch(contact);
+    else if (target->HasTypeBit(kTypeBit_Chain))
+        static_cast<ChainEntity*>(target)->PlayTouchSound(contact.character);
+    else if (target->HasTypeBit(kTypeBit_Rope))
+        static_cast<RopeEntity*>(target)->RequestUpdate();
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x340866A4u,
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&contact)));
 }
 
 // @func 0x0012D0F0 Character::BeginInteraction

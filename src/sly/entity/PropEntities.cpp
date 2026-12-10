@@ -5,6 +5,9 @@
 
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/spline/ApeSpline.h"
+#include "ape/sys/ApeGeometry.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/EntityDef.h"
 #include <cstdio>
@@ -208,6 +211,47 @@ bool ChainEntity::PostUpdate(float /*dt*/)
 {
     // The links are placed by the physics step; nothing to do here.
     return true;
+}
+
+// @func 0x001A97D8 ChainEntity::PushLink
+void ChainEntity::PushLink(Entity* source, const ape::Vec3& impulse, float along)
+{
+    const uint32_t count = pushLinkCount;
+    const uint32_t index = std::min(static_cast<uint32_t>(along * static_cast<float>(count)), count - 1u);
+    Link& link = links[index];
+    link.push.x += impulse.x;
+    link.push.y += impulse.y;
+    link.push.z += impulse.z;
+    source->PlaySound(static_cast<const ChainDef*>(def)->sounds[0], nullptr, 0, 0, false, false, 0);
+}
+
+// @func 0x001A98B4 ChainEntity::PlayTouchSound
+void ChainEntity::PlayTouchSound(Entity* source)
+{
+    source->PlaySound(static_cast<const ChainDef*>(def)->sounds[1], nullptr, 0, 0, false, false, 0);
+}
+
+// @func 0x001A8010 ChainEntity::PlaceLinksOnSpline
+void ChainEntity::PlaceLinksOnSpline()
+{
+    const ape::SplinePoint* points = spline->m_spline.GetPoints();
+    ape::Vec3 start = points[0].position;
+    for (uint32_t i = 0; i < pushLinkCount; ++i) {
+        const ape::Vec3 end = points[i + 1].position;
+        ape::Matrix34& f = links[i].frame;
+        f.translation = {start.x, start.y, start.z, f.translation.pad};
+        // y runs back along the link; x and z are rebuilt around it from
+        // the previous z so the link keeps its roll.
+        const ape::Vec3 y = {start.x - end.x, start.y - end.y, start.z - end.z, f.yAxis.pad};
+        f.yAxis = y;
+        const ape::Vec3 z = f.zAxis;
+        const ape::Vec3 x = {y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x, f.xAxis.pad};
+        f.xAxis = x;
+        f.zAxis = {x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x, f.zAxis.pad};
+        ape::Matrix34NormalizeAxes(f);
+        links[i].object->SetLocalTransform(f);
+        start = end;
+    }
 }
 
 // @func 0x001A7FE8 ChainEntity::Release
