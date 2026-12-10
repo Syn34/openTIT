@@ -19,6 +19,16 @@
 #include "sly/game/LevelParams.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/SlyGameStateData.h"
+#include "sly/game/SlyGameStates.h"
+#include "sly/save/SaveGame.h"
+#include "sly/save/GameSettings.h"
+#include "sly/entity/Awards.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/components/CustomModel.h"
+#include "sly/components/Binocucom.h"
+#include "ape/math/ApeMatrixOps.h"
 
 #include <cstdio>
 #include <cstring>
@@ -27,6 +37,8 @@
 #include <cmath>
 
 namespace sly {
+
+extern bool g_settingsLoadFailed;   // SlyGameFrontEnd.cpp
 
 namespace {
 
@@ -1167,18 +1179,1373 @@ bool SlyGame::CanFocusMovie(const ape::GuiEvent& event)
     return true;
 }
 
-// TODO(0x004734E0 SlyGame::OnFrontEndMenuEvent): the front end menus'
-// event handling; not ported yet.
-bool SlyGame::OnFrontEndMenuEvent(const ape::GuiEvent&)
+namespace {
+
+// Pause menu pages (ActiveHideoutMenuGui()->nameHash) and the buttons on
+// them. NOTE: names from the menu numbers they open and the handlers they
+// reach.
+constexpr uint32_t kPausePage_Online = 0x03D3E615u;       // upload / download (menu 0x12)
+constexpr uint32_t kPausePage_Main = 0x04862DD6u;         // menu 4
+constexpr uint32_t kPausePage_Options = 0xE052127Eu;      // menu 5
+constexpr uint32_t kPausePage_Display = 0x1687C913u;      // menu 6
+constexpr uint32_t kPausePage_Controls = 0xD4484357u;     // menu 7
+constexpr uint32_t kPausePage_Audio = 0xBA25C2B5u;        // menu 8
+constexpr uint32_t kPausePage_Moves = 0xEFE49890u;        // menu 9
+constexpr uint32_t kPausePage_0A = 0x16884C62u;           // menu 0x0A (back only)
+constexpr uint32_t kPausePage_Extras = 0x4D0DB575u;       // menu 0x0C
+constexpr uint32_t kPausePage_ExtrasList = 0x7ABDE263u;   // menu 0x0D
+constexpr uint32_t kPausePage_Cinematics = 0xA6865016u;   // menu 0x0E
+constexpr uint32_t kPausePage_ChalkTalks = 0x3BB7AF0Cu;   // menu 0x0F
+constexpr uint32_t kPausePage_Costume = 0x06269C23u;      // debug costume / camera page
+
+constexpr uint32_t kButton_Download = 0x83C0B888u;
+constexpr uint32_t kButton_Upload = 0x95970201u;
+constexpr uint32_t kButton_Quit = 0x00261A4Fu;
+constexpr uint32_t kButton_Save = 0xB324F6EFu;
+constexpr uint32_t kButton_Load = 0x9CB01DD8u;
+constexpr uint32_t kButton_SkipCinematic = 0x67100D3Eu;
+constexpr uint32_t kButton_Safehouse = 0x632AC793u;
+constexpr uint32_t kButton_Resume = 0x0CD71CA7u;
+constexpr uint32_t kButton_Restart = 0x04A4252Fu;
+constexpr uint32_t kButton_Reset = 0x924C6881u;           // "reset to defaults" of the option pages
+constexpr uint32_t kButton_Moves = 0x28778BEFu;
+constexpr uint32_t kButton_Controls = 0x0CDB36B6u;
+constexpr uint32_t kButton_Audio = 0x03BBA3B6u;
+constexpr uint32_t kButton_Page0A = 0x0021C741u;
+constexpr uint32_t kButton_Display = 0x002143F2u;
+
+// More GUI events of the pause pages. NOTE: names from use; event 6 is the
+// back button here (OnGuiEvent sends it for a prompt's yes answer).
+constexpr uint32_t kGuiEvent_Back = kGuiEvent_Answer;
+constexpr uint32_t kGuiEvent_Start = 9;                   // the pause button: leave the menu
+constexpr uint32_t kGuiEvent_Right = 0x0A;
+constexpr uint32_t kGuiEvent_Left = 0x0B;
+constexpr uint32_t kGuiEvent_0E = 0x0E;
+
+// Menu pages (OpenMenu) and pause actions (+0x22), as in SlyGameMenuGate.cpp.
+constexpr int kPage_Settings = 0x0B;
+constexpr int kPage_Cinematics = 0x0E;
+constexpr int kPage_ChalkTalks = 0x0F;
+constexpr int kPage_Save = 0x10;
+constexpr int kPage_Load = 0x11;
+constexpr int kPage_Upload = 0x13;
+constexpr int kPage_Download = 0x14;
+constexpr int kPage_ClosePause = 0x17;
+constexpr int kPage_AutoSave = 0x1B;
+constexpr uint8_t kAction_None = 0;
+constexpr uint8_t kAction_QuitToFrontEnd = 1;
+constexpr uint8_t kAction_ReturnToHideout = 2;
+constexpr uint8_t kAction_RestartCheckpoint = 3;
+constexpr uint8_t kAction_SkipCinematic = 4;
+
+// The debug view of the costume page: a fixed camera looking at the
+// player from these Euler angles (degrees) and offset (0x010BE6C8..).
+const ape::Vec3 kCostumeViewAngles = {10.0f, 135.0f, 5.0f, 0.0f};
+const ape::Vec3 kCostumeViewOffset = {-1.25f, 0.25f, 4.5f, 0.0f};
+
+constexpr float kCostumeViewFov = 45.0f;
+constexpr float kCostumeViewBlend = 0.25f;
+constexpr float kDegToRad = 0.0174533f;
+
+// The pause pages' fades: "Game.Save.ColorStart" to ".ColorEnd".
+void PauseFade(SlyGame& game, bool hideWhenDone)
 {
+    game.screenFade.Start(g_gameSaveTransitionTime.Get(), g_gameSaveColorStart.Get(), g_gameSaveColorEnd.Get(),
+                          hideWhenDone, false);
+}
+
+hud::HudHideoutMenu* PauseMenuHud()
+{
+    return static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+}
+
+// The pause menu has finished opening (its HUD element is in state 5).
+bool PauseMenuReady()
+{
+    hud::HudHideoutMenu* menu = PauseMenuHud();
+    return menu && menu->InState5();
+}
+
+void SetVisibleIfFound(const char* name, ape::ApeGuiObject* screen, bool visible)
+{
+    if (ape::ApeGuiObject* object = ape::FindGuiObject(name, screen))
+        object->SetVisible(visible);
+}
+
+entity::Entity* PlayerEntity(const GamePlayer& player)
+{
+    entity::Entity* character = player.character;
+    return character && character->HasTypeBit(3) ? character : nullptr;
+}
+
+// The language switch on the game world's own fields.
+void ApplyGameLanguage(SlyGame& game, int32_t language)
+{
+    LocalizationState state;
+    state.strings = game.strings;
+    state.savedLanguage = game.settings.language;
+    state.saveDirty = game.field_1054[0] != 0;
+    SetLanguage(state, language);
+    game.strings = state.strings;
+    game.settings.language = state.savedLanguage;
+    game.field_1054[0] = state.saveDirty ? 1 : 0;
+}
+
+} // namespace
+
+void SlyGame::RefreshPauseMenu(uint32_t pad)
+{
+    ape::SendGuiEvent(kGuiEvent_Refresh, pad, ActiveHideoutMenuGui(), 0);
+}
+
+// Back out of an option page to the options list (menu 5), restoring the
+// focus there.
+void SlyGame::BackToPauseOptions()
+{
+    hud::PlayHudSound(field_128600);
+    savedFocusPending[1] = 1;
+    OpenMenu(5, 0);
+}
+
+// @func 0x00476C70 SlyGame::OnPauseMenuEvent
+// The pause menu pages' events. The pause button closes the menu (saving
+// changed settings or a pending profile first); then the open page (the
+// active hideout menu GUI) handles accept / back / left-right / show /
+// refresh for its buttons. True when the event was used up.
+bool SlyGame::OnPauseMenuEvent(const ape::GuiEvent& event)
+{
+    // Accept and back wait until the menu has finished its transition.
+    if (event.type == kGuiEvent_Accept || event.type == kGuiEvent_Back) {
+        hud::HudHideoutMenu* menu = PauseMenuHud();
+        if (menu && states::HideoutMenuEnabled(menu) && !menu->InState5())
+            return true;
+    }
+
+    switch (event.type) {
+    case kGuiEvent_ScreenClose:
+        break;
+    case kGuiEvent_ScreenOpen2:
+        field_22 = kAction_None;
+        break;
+    case kGuiEvent_ScreenOpen:
+        field_22 = kAction_None;
+        field_23 = 0;
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, event.object, 0);
+        break;
+    case kGuiEvent_Start:
+        if (PauseMenuReady() && field_23 == 0) {
+            if (field_1054[0] == 1) {
+                SaveSettings(&settings);
+                field_1054[0] = 0;
+                hud::ShowBusyElement();
+                OpenMenu(kPage_Settings, kPage_ClosePause);
+            } else if (field_1054[1] == 1) {
+                if (AutoSaveGame(&progress, kSaveGameSize) != kSave_Busy)
+                    AutoSaveGame(&progress, kSaveGameSize);
+                field_1054[1] = 0;
+                hud::ShowBusyElement();
+                OpenMenu(kPage_AutoSave, kPage_ClosePause);
+                field_1054[2] = 1;
+            } else {
+                OpenMenu(kPage_ClosePause, 0);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+
+    ape::ApeGuiObject* page = ActiveHideoutMenuGui();
+    if (!page)
+        return false;
+    switch (page->nameHash) {
+    case kPausePage_Online: return OnPauseOnlineEvent(event);
+    case kPausePage_Main: return OnPauseMainEvent(event);
+    case kPausePage_Extras: return OnPauseExtrasEvent(event);
+    case kPausePage_ExtrasList: return OnPauseExtrasListEvent(event);
+    case kPausePage_Cinematics:
+    case kPausePage_ChalkTalks: return OnPauseMoviesEvent(event);
+    case kPausePage_Costume: return OnPauseCostumeEvent(event);
+    case kPausePage_Options: return OnPauseOptionsEvent(event);
+    case kPausePage_0A:
+        if (event.type == kGuiEvent_Back)
+            BackToPauseOptions();
+        return false;
+    case kPausePage_Moves:
+        switch (event.type) {
+        case kGuiEvent_CanFocus:
+            return false;
+        case kGuiEvent_Back:
+            BackToPauseOptions();
+            break;
+        case kGuiEvent_Right:
+        case kGuiEvent_Left:
+            OnMovesPageEvent(event);
+            break;
+        case kGuiEvent_ScreenOpen:
+        case kGuiEvent_ScreenOpen2:
+            movesCategory = 0;
+            movesPage = 0;
+            field_1285C7 = 0;
+            RefreshPauseMenu(event.pad);
+            break;
+        case kGuiEvent_Refresh:
+            RefreshMovesPage(event.object);
+            break;
+        default:
+            break;
+        }
+        return false;
+    case kPausePage_Audio:
+    case kPausePage_Controls:
+    case kPausePage_Display:
+        return OnPauseSettingsPageEvent(page->nameHash, event);
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the online page (upload / download of the progress).
+bool SlyGame::OnPauseOnlineEvent(const ape::GuiEvent& event)
+{
+    constexpr uint8_t kMenu_OnlineConfirm = 0x12;   // NOTE: the page opened over this one
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        const uint32_t button = event.object->nameHash;
+        if (button == kButton_Download) {
+            PauseFade(*this, false);
+            ChangeState(2, 0);
+            OpenMenu(kPage_Download, 0);
+            field_23 = 1;
+        } else if (button == kButton_Upload && (stateFlags & 0x80)) {
+            PauseFade(*this, false);
+            ChangeState(2, 0);
+            RecordResumePoint();
+            OpenMenu(kPage_Upload, 0);
+            field_23 = 1;
+        }
+        break;
+    }
+    case kGuiEvent_Back:
+        if (menu == kPage_Upload || menu == kPage_Download)
+            break;
+        if (menu != kMenu_OnlineConfirm)
+            PauseFade(*this, true);
+        hud::PlayHudSound(field_128600);
+        savedFocusPending[1] = 1;
+        OpenMenu(4, 0);
+        break;
+    case kGuiEvent_ScreenOpen:
+        if (ape::ApeGuiObject* upload = ape::FindGuiObject("Menu.Menu.Upload", event.object)) {
+            upload->SetVisible(true);
+            upload->SetFlag30(true);
+        }
+        break;
+    default:
+        break;
+    }
     return false;
 }
 
-// TODO(0x00476C70 SlyGame::OnPauseMenuEvent): the pause menu pages' event
-// handling; not ported yet.
-bool SlyGame::OnPauseMenuEvent(const ape::GuiEvent&)
+// Part of 0x00476C70: the main pause page.
+bool SlyGame::OnPauseMainEvent(const ape::GuiEvent& event)
 {
-    return false;
+    game::JobManager* jobs = game::GetJobManager();
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        if (!PauseMenuReady())
+            return false;
+        hud::PlayHudSound(menuPageSound);
+        ape::ApeGuiObject* button = event.object;
+        if (!button)
+            return false;
+        switch (button->nameHash) {
+        case kPausePage_Online:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            OpenMenu(0x12, 0);
+            break;
+        case kButton_Quit:
+            OpenMenu(kPage_ClosePause, 0);
+            field_22 = kAction_QuitToFrontEnd;
+            break;
+        case kPausePage_Options:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            OpenMenu(5, 0);
+            break;
+        case kButton_Save:
+            field_23 = 1;
+            RecordResumePoint();
+            SaveGameToList(&progress, kSaveGameSize);
+            PauseFade(*this, false);
+            OpenMenu(kPage_Save, 0);
+            break;
+        case kButton_Load:
+            field_23 = 1;
+            LoadGameFromList(&progress);
+            PauseFade(*this, false);
+            OpenMenu(kPage_Load, 0);
+            break;
+        case kButton_SkipCinematic:
+            OpenMenu(kPage_ClosePause, 0);
+            field_22 = kAction_SkipCinematic;
+            break;
+        case kButton_Safehouse:
+            OpenMenu(kPage_ClosePause, 0);
+            if (jobs->CurrentHideoutLevel() != 0) {
+                field_22 = kAction_ReturnToHideout;
+                break;
+            }
+            if (levelParams->hashes158C[4] != 0) {
+                field_22 = kAction_ReturnToHideout;
+                break;
+            }
+            // NOTE: the console then closes the binocucom and asks for the
+            // hideout level directly (the hideout level is 0 on this path).
+            if (entity::Entity* character = PlayerEntity(players[0])) {
+                if (auto* gadget = static_cast<components::BinocucomComponent*>(entity::EntityGadget(character)))
+                    gadget->Open(false, 1, false);
+            }
+            RequestLevel(jobs->CurrentHideoutLevel(), false);
+            break;
+        case kPausePage_Extras:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            OpenMenu(0x0C, 0);
+            break;
+        case kButton_Resume:
+            OpenMenu(kPage_ClosePause, 0);
+            field_22 = kAction_None;
+            break;
+        case kButton_Restart:
+            OpenMenu(kPage_ClosePause, 0);
+            field_22 = kAction_RestartCheckpoint;
+            break;
+        default:
+            break;
+        }
+        if (menu == kPage_ClosePause) {
+            if (hud::HudHideoutMenu* hud = PauseMenuHud())
+                hud->SetGui(nullptr);
+        }
+        return true;
+    }
+    case kGuiEvent_Back:
+        if (PauseMenuReady() && field_23 == 0)
+            OpenMenu(kPage_ClosePause, 0);
+        return false;
+    case kGuiEvent_ScreenOpen:
+    case kGuiEvent_ScreenOpen2:
+    case kGuiEvent_Refresh: {
+        ape::ApeGuiObject* screen = event.object;
+        if (!screen)
+            return false;
+        // Back to the safehouse: not in it already or on the way there,
+        // unless the level forces the option.
+        if (ape::ApeGuiObject* safehouse = ape::FindGuiObject("Menu.SafeHouse", screen)) {
+            const uint32_t hideout = jobs->CurrentHideoutLevel();
+            safehouse->SetVisible(hideout != 0 && g_game->pendingLevelHash != jobs->CurrentHideoutLevel());
+            constexpr uint32_t kLevel_ForceSafehouse = (1u << 21) | (1u << 20);   // NOTE: names unknown
+            if (levelParams && (levelParams->flags & kLevel_ForceSafehouse))
+                safehouse->SetVisible(true);
+        }
+        const bool skippable = g_game->cutsceneQueue.Count() != 0 && !g_game->cutsceneHudLocked;
+        const bool inCutscene = resumeAfterCutscenes || cutscenePlaying;
+        SetVisibleIfFound("Menu.Reset", screen, !skippable && !g_game->LevelParamsMode1() && !inCutscene);
+        SetVisibleIfFound("Menu.SkipCinematic", screen, skippable && (flags2D & 0x20) && !inCutscene);
+        SetVisibleIfFound("Menu.Safehouse", screen, (flags2E & 0x80) != 0);
+        SetVisibleIfFound("Menu.Quit", screen, (flags2E & 0x40) != 0);
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the extras page (extras list, cinematics, chalk
+// talks). Leaving it saves the profile when extras were changed.
+bool SlyGame::OnPauseExtrasEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        const uint32_t button = event.object->nameHash;
+        int page = 0;
+        if (button == kPausePage_ExtrasList)
+            page = 0x0D;
+        else if (button == kPausePage_ChalkTalks)
+            page = kPage_ChalkTalks;
+        else if (button == kPausePage_Cinematics)
+            page = kPage_Cinematics;
+        if (page != 0) {
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[1] = event.object;
+            OpenMenu(page, 0);
+        }
+        return false;
+    }
+    case kGuiEvent_Back:
+        hud::PlayHudSound(field_128600);
+        savedFocusPending[1] = 1;
+        if ((stateFlags & 0x80) && field_1054[1] == 1) {
+            if (AutoSaveGame(&progress, kSaveGameSize) != kSave_Busy)
+                AutoSaveGame(&progress, kSaveGameSize);
+            field_1054[1] = 0;
+            hud::ShowBusyElement();
+            OpenMenu(kPage_AutoSave, 4);
+            field_1054[2] = 1;
+        } else {
+            OpenMenu(4, 0);
+        }
+        return false;
+    case kGuiEvent_Refresh:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the extras list.
+bool SlyGame::OnPauseExtrasListEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_Accept:
+        if (event.object->nameHash != kButton_Reset)
+            return false;
+        game::ProfileProgress(ActivePlayer().index).ClearExtras();
+        field_1054[1] = 1;
+        hud::PlayHudSound(menuPageSound);
+        RefreshPauseMenu(event.pad);
+        return false;
+    case kGuiEvent_Back:
+        hud::PlayHudSound(field_128600);
+        savedFocusPending[1] = 1;
+        OpenMenu(0x0C, 0);
+        return false;
+    case kGuiEvent_Right:
+    case kGuiEvent_Left:
+        OnExtrasPageAccept(event);
+        return false;
+    case kGuiEvent_Refresh:
+        RefreshExtrasPage(event.object);
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the cinematics / chalk talks lists. Accept plays the
+// focused movie (and the credits after the last one once every trophy is
+// won); a locked one only buzzes.
+bool SlyGame::OnPauseMoviesEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_CanFocus:
+        return false;
+    case kGuiEvent_Accept: {
+        ape::ApeTArray<game::Unlockable*> movies;
+        const bool cinematics = FrontEndSubStateIs(0x18) || menu == kPage_Cinematics;
+        game::CollectUnlockables(cinematics ? 0 : 1, movies);
+        const uint32_t index = field_1285C9;
+        if (index >= uint32_t(movies.Count()))
+            return false;
+        const game::Unlockable* movie = movies[index];
+        if (!game::IsUnlocked(uint32_t(movie->index)) && !movie->defaultUnlocked) {
+            hud::PlayHudSound(sliderStopSound);
+            return false;
+        }
+        MenuMovieList& list = g_menuMovies;
+        list = MenuMovieList{};
+        list.files[0] = movie->movieFile;
+        list.count = 1;
+        if (cinematics && index == uint32_t(movies.Count()) - 1 && TrophyTotal() == CountUnlockedTrophies()) {
+            list.files[1] = "Movies/CreditsEgypt.bik";
+            ++list.count;
+        }
+        // NOTE: the console also resets the list's colour (+0x24) to its
+        // default and clears flag bits 28/29 (+0x3C); unused by the port.
+        g_darkScreenWasOn = g_gameDarkScreenEnabled.Get();
+        g_gameDarkScreenEnabled.SetBool(false);
+        field_20 = 1;
+        screenFade.Start(g_gameFadeTime.Get(), ape::xml::Color8{0, 0, 0, 0}, ape::xml::Color8{0, 0, 0, 0xFF}, true,
+                         false);
+        return false;
+    }
+    case kGuiEvent_Back:
+        hud::PlayHudSound(field_128600);
+        savedFocusPending[1] = 1;
+        OpenMenu(0x0C, 0);
+        return false;
+    case kGuiEvent_Right:
+    case kGuiEvent_Left:
+        OnMoviesPageEvent(event);
+        return false;
+    case kGuiEvent_ScreenOpen:
+    case kGuiEvent_ScreenOpen2:
+        moviesPage = 0;
+        field_1285C9 = 0;
+        RefreshPauseMenu(event.pad);
+        return false;
+    case kGuiEvent_Refresh:
+        RefreshMoviesPage(event.object);
+        return false;
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: a debug page that cycles the player's costume
+// pieces (left / right on a "Group<n>" entry) and shows the player through
+// a fixed camera while open.
+bool SlyGame::OnPauseCostumeEvent(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kComponent_CustomModel = 0x15;
+    GamePlayer& player = ActivePlayer();
+    switch (event.type) {
+    case kGuiEvent_Right:
+    case kGuiEvent_Left: {
+        entity::Entity* character = PlayerEntity(player);
+        auto* custom = character ? static_cast<components::CustomModelComponent*>(
+                                       character->GetComponent(kComponent_CustomModel))
+                                 : nullptr;
+        if (!custom || !event.object || !event.object->parent)
+            return false;
+        int number = 0;
+        if (std::sscanf(event.object->parent->name, "Group%d", &number) != 1 || number < 1 ||
+            number - 1 >= custom->groupCount)
+            return false;
+        const components::CustomModelGroup& group = custom->groups[number - 1];
+        if (group.optionCount == 0)
+            return false;
+        // NOTE: the console scans eight choice records.
+        game::PlayerProgress& progress = game::ProfileProgress(player.index);
+        game::PlayerProgress::CostumeChoice* choice = nullptr;
+        for (game::PlayerProgress::CostumeChoice& c : progress.costume) {
+            if (c.slot == group.nameHash) {
+                choice = &c;
+                break;
+            }
+        }
+        if (!choice)
+            return false;
+        uint32_t current = 0;
+        while (current < group.optionCount && group.options[current].nameHash != choice->option)
+            ++current;
+        if (current >= group.optionCount)
+            current = 0;
+        uint32_t next;
+        if (event.type == kGuiEvent_Right)
+            next = current < group.optionCount - 1 ? current + 1 : 0;
+        else
+            next = current == 0 ? group.optionCount - 1 : current - 1;
+        choice->option = group.options[next].nameHash;
+        custom->Rebuild();
+        RefreshPauseMenu(event.pad);
+        return true;
+    }
+    case kGuiEvent_ScreenOpen: {
+        if (!camera)
+            return false;
+        entity::Entity* character = PlayerEntity(player);
+        if (!character)
+            return false;
+        ape::Matrix34 view = character->transform;
+        ape::Quat turn;
+        QuatFromEuler(kCostumeViewAngles.x * kDegToRad, kCostumeViewAngles.y * kDegToRad,
+                      kCostumeViewAngles.z * kDegToRad, turn);
+        ape::Matrix34 rotation;
+        Matrix34FromQuat(rotation, turn, ape::Vec3{});
+        Matrix34PreMultiply(view, rotation);
+        ape::Vec3 offset = kCostumeViewOffset;
+        Matrix34RotateVectorInPlace(offset, view);
+        ape::Vec3Sub(view.translation, character->GetLocatorPosition(nullptr), offset);
+        auto* mode = new camera::FixedCameraMode(camera, view, kCostumeViewFov, nullptr);
+        camera->PushMode(kCostumeViewBlend, mode, false);
+        return false;
+    }
+    case kGuiEvent_0E: {
+        if (!camera)
+            return false;
+        if (camera::CameraMode* mode = camera->TopMode()) {
+            camera->RemoveMode(kCostumeViewBlend, mode);
+            delete mode;
+        }
+        return false;
+    }
+    case kGuiEvent_Refresh: {
+        for (ape::ApeGuiObject* row = ape::FindGuiObject("Data.Group01", event.object); row; row = row->nextSibling)
+            row->SetVisible(false);
+        entity::Entity* character = PlayerEntity(player);
+        auto* custom = character ? static_cast<components::CustomModelComponent*>(
+                                       character->GetComponent(kComponent_CustomModel))
+                                 : nullptr;
+        if (!custom)
+            return false;
+        for (uint32_t i = 0; i < custom->groupCount; ++i) {
+            ape::ApeGuiObject* row = ape::FindGuiObject(ape::TempFormat("Data.Group%02d", i + 1), event.object);
+            if (!row)
+                continue;
+            const components::CustomModelGroup& group = custom->groups[i];
+            ape::ApeGuiObject* name = ape::FindGuiObject("Name", row);
+            if (name && name->GetType() == kGuiType_Label)
+                name->SetText(ape::TempFormat("%s:", group.name), false);
+            ape::ApeGuiObject* option = ape::FindGuiObject("Option", row);
+            if (option && option->GetType() == kGuiType_Label)
+                option->SetText(group.options[custom->selected[i]].name, false);
+            row->SetVisible(true);
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the options list.
+bool SlyGame::OnPauseOptionsEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        ape::ApeGuiObject* button = event.object;
+        if (!button)
+            return false;
+        hud::PlayHudSound(menuPageSound);
+        hud::PlayHudSound(menuOpenSound);
+        if (button->GetType() != kGuiType_Label)
+            return true;
+        int page = 0;
+        switch (button->nameHash) {
+        case kButton_Moves: page = 9; break;
+        case kButton_Controls: page = 7; break;
+        case kButton_Audio: page = 8; break;
+        case kButton_Page0A: page = 0x0A; break;
+        case kButton_Display: page = 6; break;
+        default: break;
+        }
+        if (page != 0) {
+            savedFocus[1] = button;
+            OpenMenu(page, 0);
+        }
+        return true;
+    }
+    case kGuiEvent_Back:
+        hud::PlayHudSound(field_128600);
+        savedFocusPending[0] = 1;
+        if (field_1054[0] == 1) {
+            SaveSettings(&settings);
+            field_1054[0] = 0;
+            hud::ShowBusyElement();
+            OpenMenu(kPage_Settings, 4);
+        } else {
+            OpenMenu(4, 0);
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+// Part of 0x00476C70: the audio, controls and display pages share their
+// layout: accept on "reset" restores the page's defaults, back returns to
+// the options list, left / right go to the page's handler, opening
+// refreshes and refresh fills the labels.
+bool SlyGame::OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_Accept:
+        if (!event.object || event.object->nameHash != kButton_Reset)
+            return false;
+        if (page == kPausePage_Audio) {
+            settings.ResetAudio();
+            audio::g_volumeSettings.sfxScale = settings.volumes[0];
+            audio::g_volumeSettings.masterScale = settings.volumes[1];
+            audio::g_volumeSettings.musicScale = settings.volumes[2];
+        } else if (page == kPausePage_Controls) {
+            settings.ResetControls();
+            for (AppPlayer& player : GetAppRuntime().players)
+                player.SetRumblePaused(!(settings.flags & GameSettings::kFlag_Vibration));
+        } else {
+            settings.ResetDisplay();
+            ApplyGameLanguage(*this, settings.language);
+            ApplyBrightness();
+            ApplyStereoOptions();
+        }
+        hud::PlayHudSound(menuPageSound);
+        field_1054[0] = 1;
+        RefreshPauseMenu(event.pad);
+        return false;
+    case kGuiEvent_Back:
+        BackToPauseOptions();
+        return false;
+    case kGuiEvent_Right:
+    case kGuiEvent_Left:
+        if (page == kPausePage_Audio)
+            OnAudioPageEvent(event);
+        else if (page == kPausePage_Controls)
+            OnControlsPageAccept(event);
+        else
+            OnDisplayPageEvent(event);
+        return false;
+    case kGuiEvent_ScreenOpen:
+    case kGuiEvent_ScreenOpen2:
+        if (page == kPausePage_Display)
+            ShowLanguageMenu(event.object, g_gameLanguageSelectInPauseEnabled.Get());
+        RefreshPauseMenu(event.pad);
+        return false;
+    case kGuiEvent_Refresh:
+        if (page == kPausePage_Audio)
+            RefreshAudioPage(event.object);
+        else if (page == kPausePage_Controls)
+            RefreshControlsPage(event.object);
+        else
+            RefreshDisplayPage(event.object);
+        return true;
+    default:
+        return false;
+    }
+}
+
+namespace {
+
+// Front end sub states (layer 1) the menu handler knows. NOTE: names from
+// the pages they show.
+enum FrontEndSubState : uint8_t {
+    kFront_Language = 0x03,
+    kFront_Title = 0x07,
+    kFront_Main = 0x08,
+    kFront_Continue = 0x09,
+    kFront_NewGame = 0x0A,
+    kFront_Load = 0x0B,
+    kFront_Online = 0x0C,
+    kFront_Options = 0x0D,
+    kFront_Download = 0x0F,
+    kFront_Display = 0x10,
+    kFront_Controls = 0x11,
+    kFront_Audio = 0x12,
+    kFront_Moves = 0x13,
+    kFront_Page14 = 0x14,
+    kFront_SaveSettings = 0x15,
+    kFront_Extras = 0x16,
+    kFront_ExtrasList = 0x17,
+    kFront_Cinematics = 0x18,
+    kFront_ChalkTalks = 0x19,
+    kFront_AutoSave = 0x1A,
+    kFront_Delete = 0x1B,
+    kFront_Debug1D = 0x1D,
+    kFront_LevelSelectA = 0x1E,
+    kFront_Servers = 0x1F,
+    kFront_ServerJoin = 0x20,
+    kFront_LevelSelectB = 0x21,
+};
+
+constexpr uint8_t kSubState_SystemMessage = 0x23;
+
+// Main menu buttons not shared with the pause menu.
+constexpr uint32_t kButton_NewGame = 0x98CFB172u;
+constexpr uint32_t kButton_DeleteSave = 0x77F979ABu;
+constexpr uint32_t kButton_Continue = kButton_Resume;   // 0x0CD71CA7, also "go" on the level pages
+// Title page buttons.
+constexpr uint32_t kTitle_LevelSelect = 0x26E3B129u;
+constexpr uint32_t kTitle_Debug1D = 0x08579DD1u;
+constexpr uint32_t kTitle_Main = 0xDDF22615u;
+constexpr uint32_t kTitle_Servers = 0xA1D8753Au;
+// Server list buttons.
+constexpr uint32_t kServers_Join = 0x76F894FCu;
+constexpr uint32_t kServers_Refresh = 0x6B7E1EBBu;
+constexpr uint32_t kServers_Entry = 0x1CC74C33u;
+// Levels the two level pages start. NOTE: names unknown.
+constexpr uint32_t kLevel_SelectA = 0x550D2F0Bu;
+constexpr uint32_t kLevel_SelectB = 0x27D2FA74u;
+
+constexpr uint32_t kGuiEvent_ShutdownScripts = 0x0E;
+
+// The language page lays its items out in a grid of up to this many.
+constexpr uint32_t kLanguageSlots = 16;
+
+void SetContinueLook(ape::ApeGuiObject* button, bool enabled)
+{
+    ape::xml::Color8 color = button->GetColor();
+    color.a = enabled ? 0xFF : 0x41;
+    button->SetColor(color);
+    button->SetFlag30(enabled);
+}
+
+} // namespace
+
+// Part of 0x004734E0: the language page. Its items are built when it
+// opens (one "Item%02d" clone of "Menu.Item" per language, laid out in a
+// centred grid that fits "Menu.Items"), removed when it closes; choosing
+// one switches the language and plays the page's shutdown script.
+bool SlyGame::OnFrontLanguageEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_ScreenClose: {
+        ape::ApeGuiObject* items = ape::FindGuiObject("Menu.Items", event.object);
+        if (items) {
+            while (items->firstChild)
+                delete items->firstChild;
+        }
+        return false;
+    }
+    case kGuiEvent_ScreenOpen: {
+        ape::ApeGuiObject* items = ape::FindGuiObject("Menu.Items", event.object);
+        ape::ApeGuiObject* item = items ? ape::FindGuiObject("Menu.Item", event.object) : nullptr;
+        if (!item)
+            return true;
+        float area[2];
+        float cell[2];
+        items->GetSize(area);
+        item->GetSize(cell);
+        const ape::Vec3 origin = item->GetPosition();
+        // Rows that fit, then the columns needed and the rows they use.
+        const uint32_t fit = std::max(1, int(area[1] / cell[1]));
+        const uint32_t columns = std::max(1u, (kLanguageSlots - 1 + fit) / fit);
+        const uint32_t rows = std::max(1u, (kLanguageSlots - 1 + columns) / columns);
+        const float left = float(columns - 1) * cell[0] * -0.5f;
+        const float top = float(rows - 1) * cell[1] * -0.5f;
+        while (items->firstChild)
+            delete items->firstChild;
+
+        // NOTE: the console walks all sixteen slots of its language table.
+        const uint32_t count = std::min<uint32_t>(kLanguageSlots, uint32_t(SupportedLanguageCount()));
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t column = i / rows;
+            const uint32_t row = i % rows;
+            ape::ApeGuiObject* entry = item->Clone(ape::TempFormat("Item%02d", i), items, item->owner, true);
+            if (!entry)
+                continue;
+            const int32_t language = SupportedLanguage(int(i));
+            ape::ApeGuiObject* name = ape::FindGuiObject("Name", entry);
+            if (name && name->GetType() == kGuiType_Label)
+                name->SetText(GetLanguageInfo(language).nativeName, false);
+            ape::Vec3 position = origin;
+            position.x = float(column) * cell[0] + left;
+            position.y = float(row) * cell[1] + top;
+            entry->SetPosition(position);
+            entry->SetVisible(true);
+            // The focus starts on the current language (else the first).
+            if (CurrentLanguage() == language || i == 0) {
+                menuFocus = entry;
+                savedFocus[0] = savedFocus[1] = nullptr;
+                savedFocusPending[0] = savedFocusPending[1] = 0;
+            }
+        }
+        if (menuFocus) {
+            const uint8_t pad = ActivePlayer().padIndex;
+            menuFocusPad = pad;
+            ape::SendGuiEvent(kGuiEvent_FocusGained, pad, menuFocus, 0);
+            ape::SetGuiSlot(pad, menuFocus);
+        }
+        return true;
+    }
+    case kGuiEvent_Accept: {
+        int number = 0;
+        if (!event.object || std::sscanf(event.object->name, "Item%d", &number) != 1)
+            return false;
+        const int32_t language = SupportedLanguage(number);
+        settings.language = uint8_t(language);
+        ApplyGameLanguage(*this, uint8_t(language));
+        ape::SendGuiEvent(kGuiEvent_ShutdownScripts, event.pad, ActiveHideoutMenuGui(), 0);
+        ape::ApeGuiObject* page = ActiveHideoutMenuGui();
+        if (!ape::PlayGuiScript(ape::TempFormat("%s_Shutdown", page->name), page, true, false) &&
+            !ape::PlayGuiScript("Default_Shutdown", ActiveHideoutMenuGui(), true, false))
+            return false;
+        menuFocus = nullptr;
+        // Without a settings file the title page comes next, else the
+        // health warning. NOTE: state names from SlyGameFrontEnd.
+        ChangeState(1, g_settingsLoadFailed ? 1 : 4);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+// Part of 0x004734E0: the main menu.
+bool SlyGame::OnFrontMainEvent(const ape::GuiEvent& event)
+{
+    field_44 = ContinueSaveAvailable() ? 1 : 0;
+    if (ape::ApeGuiObject* resume =
+            ape::FindGuiObject("FrontEnd.3DElements.MainPauseMenu.Menu.Menu.Continue", nullptr))
+        SetContinueLook(resume, field_44 != 0);
+
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        ape::ApeGuiObject* button = event.object;
+        if (!button)
+            return false;
+        if (button->GetType() != kGuiType_Label)
+            return true;
+        switch (button->nameHash) {
+        case kPausePage_Online:
+            savedFocus[0] = button;
+            ChangeState(1, kFront_Online);
+            break;
+        case kPausePage_Options:
+            savedFocus[0] = button;
+            ChangeState(1, kFront_Options);
+            break;
+        case kPausePage_Cinematics:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            ChangeState(1, kFront_Cinematics);
+            break;
+        case kButton_Load:
+            if (LoadGameFromList(&progress) == kSave_Busy)
+                LoadGameFromList(&progress);
+            PauseFade(*this, false);
+            ChangeState(1, kFront_Load);
+            break;
+        case kButton_NewGame:
+            PauseFade(*this, false);
+            ChangeState(1, kFront_NewGame);
+            ChangeState(2, 0);
+            break;
+        case kPausePage_ExtrasList:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            ChangeState(1, kFront_ExtrasList);
+            break;
+        case kButton_DeleteSave:
+            DeleteGame();
+            PauseFade(*this, false);
+            ChangeState(1, kFront_Delete);
+            break;
+        case kPausePage_Extras:
+            savedFocus[0] = button;
+            ChangeState(1, kFront_Extras);
+            break;
+        case kPausePage_ChalkTalks:
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            ChangeState(1, kFront_ChalkTalks);
+            break;
+        case kButton_Continue:
+            if (field_44 == 1) {
+                ContinueGame(&progress);
+                PauseFade(*this, false);
+                ChangeState(1, kFront_Continue);
+            }
+            break;
+        default:
+            break;
+        }
+        return true;
+    }
+    case kGuiEvent_Back:
+        ChangeState(1, kFront_Title);
+        return true;
+    case kGuiEvent_ScreenOpen:
+        if (ape::ApeGuiObject* unlockables = ape::FindGuiObject("Menu.Menu.Unlockables", event.object))
+            SetContinueLook(unlockables, (stateFlags & 0x80) != 0);
+        return false;
+    default:
+        return false;
+    }
+}
+
+// Part of 0x004734E0: the two level pages (0x1E, 0x21) and the server page
+// (0x20): "go" starts the level (0x1E/0x21 set the level first), the next
+// close of the screen leaves the front end.
+bool SlyGame::OnFrontLevelPageEvent(uint8_t sub, const ape::GuiEvent& event)
+{
+    uint8_t* started = sub == kFront_ServerJoin ? StateData(2) : StateData(1);
+    switch (event.type) {
+    case kGuiEvent_Accept:
+        if (!event.object || event.object->nameHash != kButton_Continue)
+            return false;
+        if (sub == kFront_LevelSelectA)
+            pendingLevel = kLevel_SelectA;
+        else if (sub == kFront_LevelSelectB)
+            pendingLevel = kLevel_SelectB;
+        *started = 1;
+        if (hud::HudHideoutMenu* hud = PauseMenuHud())
+            hud->SetGui(nullptr);
+        return true;
+    case kGuiEvent_Back:
+        ChangeState(1, sub == kFront_LevelSelectA ? kFront_Title : kFront_Servers);
+        return true;
+    case kGuiEvent_ScreenClose:
+        if (*started)
+            ChangeState(0, 1);
+        return false;
+    default:
+        return false;
+    }
+}
+
+// @func 0x004734E0 SlyGame::OnFrontEndMenuEvent
+// The front end menus' events, by front end sub state: the language
+// page, title and main menus, the online, option, extras and movie pages
+// and the debug level / server pages. True when the event was used up.
+bool SlyGame::OnFrontEndMenuEvent(const ape::GuiEvent& event)
+{
+    if (event.type == kGuiEvent_Accept || event.type == kGuiEvent_Back) {
+        hud::HudHideoutMenu* menu = PauseMenuHud();
+        if (menu && states::HideoutMenuEnabled(menu) && !menu->InState5())
+            return true;
+    }
+
+    const uint8_t sub = GetState(1);
+    switch (sub) {
+    case kFront_Language:
+        return OnFrontLanguageEvent(event);
+
+    case kFront_Title: {
+        if (event.type != kGuiEvent_Accept || !event.object)
+            return false;
+        switch (event.object->nameHash) {
+        case kTitle_LevelSelect: ChangeState(1, kFront_LevelSelectA); return true;
+        case kTitle_Debug1D: ChangeState(1, kFront_Debug1D); return true;
+        case kTitle_Main: ChangeState(1, kFront_Main); return true;
+        case kTitle_Servers: ChangeState(1, kFront_Servers); return true;
+        default: return false;
+        }
+    }
+
+    case kFront_Main:
+        return OnFrontMainEvent(event);
+
+    case kFront_Online:
+        switch (event.type) {
+        case kGuiEvent_Accept:
+            if (event.object && event.object->GetType() == kGuiType_Label &&
+                event.object->nameHash == kButton_Download) {
+                PauseFade(*this, false);
+                ChangeState(1, kFront_Download);
+            }
+            return true;
+        case kGuiEvent_Back:
+            savedFocusPending[0] = 1;
+            hud::PlayHudSound(field_128600);
+            ChangeState(1, kFront_Main);
+            return true;
+        case kGuiEvent_ScreenOpen:
+            if (ape::ApeGuiObject* upload = ape::FindGuiObject("Menu.Menu.Upload", event.object)) {
+                upload->SetVisible(false);
+                upload->SetFlag30(false);
+            }
+            return false;
+        default:
+            return false;
+        }
+
+    case kFront_Options:
+        switch (event.type) {
+        case kGuiEvent_Accept: {
+            ape::ApeGuiObject* button = event.object;
+            if (!button)
+                return false;
+            if (button->GetType() != kGuiType_Label)
+                return true;
+            uint8_t page = 0;
+            switch (button->nameHash) {
+            case kButton_Moves: page = kFront_Moves; break;
+            case kButton_Controls: page = kFront_Controls; break;
+            case kButton_Audio: page = kFront_Audio; break;
+            case kButton_Page0A: page = kFront_Page14; break;
+            case kButton_Display: page = kFront_Display; break;
+            default: break;
+            }
+            if (page != 0) {
+                savedFocus[1] = button;
+                ChangeState(1, page);
+            }
+            return true;
+        }
+        case kGuiEvent_Back:
+            savedFocusPending[0] = 1;
+            hud::PlayHudSound(field_128600);
+            if (field_1054[0] == 1) {
+                SaveSettings(&settings);
+                field_1054[0] = 0;
+                hud::ShowBusyElement();
+                ChangeState(1, kFront_SaveSettings);
+            } else {
+                ChangeState(1, kFront_Main);
+            }
+            return true;
+        default:
+            return false;
+        }
+
+    case 0x0E:
+        return false;
+
+    case kFront_Download:
+        UpdateCloudDownloadPage(true);
+        return false;
+
+    case kFront_Display:
+        if (GetState(2) == kSubState_SystemMessage) {
+            if (PollSystemMessage() != kSystemMessage_Open) {
+                screenFade.Stop();
+                ChangeState(2, 0);
+            }
+            return false;
+        }
+        [[fallthrough]];
+    case kFront_Controls:
+    case kFront_Audio:
+        return OnFrontSettingsPageEvent(sub, event);
+
+    case kFront_Moves:
+        switch (event.type) {
+        case kGuiEvent_CanFocus:
+            return false;
+        case kGuiEvent_Back:
+            savedFocusPending[1] = 1;
+            hud::PlayHudSound(field_128600);
+            ChangeState(1, kFront_Options);
+            return true;
+        case kGuiEvent_Right:
+        case kGuiEvent_Left:
+            OnMovesPageEvent(event);
+            return false;
+        case kGuiEvent_ScreenOpen:
+        case kGuiEvent_ScreenOpen2:
+            movesCategory = 0;
+            movesPage = 0;
+            field_1285C7 = 0;
+            RefreshPauseMenu(event.pad);
+            return false;
+        case kGuiEvent_Refresh:
+            RefreshMovesPage(event.object);
+            return false;
+        default:
+            return false;
+        }
+
+    case kFront_Page14:
+        if (event.type != kGuiEvent_Back)
+            return false;
+        savedFocusPending[1] = 1;
+        hud::PlayHudSound(field_128600);
+        ChangeState(1, kFront_Options);
+        return true;
+
+    case kFront_SaveSettings: {
+        const int8_t step = int8_t(GetState(2));
+        if (step == 4) {
+            hud::HideBusyElement();
+            ChangeState(1, kFront_Main);
+        } else if (step == 0) {
+            const int32_t result = SaveSettings(&settings);
+            if (result == kSave_Success || result == kSave_Failed)
+                ChangeState(2, 4);
+        }
+        return false;
+    }
+
+    case kFront_Extras:
+        switch (event.type) {
+        case kGuiEvent_Accept: {
+            ape::ApeGuiObject* button = event.object;
+            if (!button)
+                return false;
+            if (button->GetType() == kGuiType_Label) {
+                uint8_t page = 0;
+                if (button->nameHash == kPausePage_ExtrasList)
+                    page = kFront_ExtrasList;
+                else if (button->nameHash == kPausePage_ChalkTalks)
+                    page = kFront_ChalkTalks;
+                else if (button->nameHash == kPausePage_Cinematics)
+                    page = kFront_Cinematics;
+                if (page != 0) {
+                    savedFocus[1] = button;
+                    ChangeState(1, page);
+                }
+            }
+            return true;
+        }
+        case kGuiEvent_Back:
+            savedFocusPending[0] = 1;
+            hud::PlayHudSound(field_128600);
+            if ((stateFlags & 0x80) && field_1054[1] == 1) {
+                if (AutoSaveGame(&progress, kSaveGameSize) != kSave_Busy)
+                    AutoSaveGame(&progress, kSaveGameSize);
+                field_1054[1] = 0;
+                hud::ShowBusyElement();
+                ChangeState(1, kFront_AutoSave);
+                field_1054[2] = 1;
+            } else {
+                ChangeState(1, kFront_Main);
+            }
+            return true;
+        default:
+            return false;
+        }
+
+    case kFront_ExtrasList:
+        switch (event.type) {
+        case kGuiEvent_Accept:
+            if (event.object->nameHash != kButton_Reset)
+                return false;
+            game::ProfileProgress(ActivePlayer().index).ClearExtras();
+            hud::PlayHudSound(menuPageSound);
+            field_1054[1] = 1;
+            RefreshPauseMenu(event.pad);
+            return false;
+        case kGuiEvent_Back:
+            savedFocusPending[1] = 1;
+            hud::PlayHudSound(field_128600);
+            ChangeState(1, kFront_Extras);
+            return true;
+        case kGuiEvent_Right:
+        case kGuiEvent_Left:
+            OnExtrasPageAccept(event);
+            return false;
+        case kGuiEvent_ScreenOpen:
+        case kGuiEvent_ScreenOpen2:
+            RefreshPauseMenu(event.pad);
+            return false;
+        case kGuiEvent_Refresh:
+            RefreshExtrasPage(event.object);
+            return true;
+        default:
+            return false;
+        }
+
+    case kFront_Cinematics:
+    case kFront_ChalkTalks:
+        return OnFrontMoviesEvent(event);
+
+    case kFront_AutoSave: {
+        const int8_t step = int8_t(GetState(2));
+        if (step == 1) {
+            hud::HideBusyElement();
+            field_1054[2] = 0;
+            ChangeState(1, kFront_Main);
+        } else if (step == 0) {
+            const int32_t result = AutoSaveGame(&progress, kSaveGameSize);
+            if (result == kSave_Success || result == kSave_Failed)
+                ChangeState(2, 1);
+        }
+        return false;
+    }
+
+    case kFront_LevelSelectA:
+    case kFront_ServerJoin:
+    case kFront_LevelSelectB:
+        return OnFrontLevelPageEvent(sub, event);
+
+    case kFront_Servers:
+        switch (event.type) {
+        case kGuiEvent_Accept: {
+            ape::ApeGuiObject* button = event.object;
+            if (!button)
+                return false;
+            if (button->nameHash == kServers_Join) {
+                ChangeState(1, kFront_LevelSelectB);
+                return true;
+            }
+            if (button->nameHash == kServers_Refresh) {
+                ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, button, 0);
+                return true;
+            }
+            if (button->nameHash != kServers_Entry || !button->parent)
+                return false;
+            int number = 0;
+            if (std::sscanf(button->parent->name, "Server%d", &number) != 1)
+                return false;
+            ChangeState(1, kFront_ServerJoin);
+            *reinterpret_cast<int32_t*>(StateData(1)) = number - 1;   // the server chosen
+            return true;
+        }
+        case kGuiEvent_Back:
+            ChangeState(1, kFront_Title);
+            return true;
+        case kGuiEvent_ScreenOpen:
+            ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, event.object, 0);
+            return false;
+        default:
+            return false;
+        }
+
+    default:
+        return false;
+    }
+}
+
+// Part of 0x004734E0: the display / controls / audio pages of the front
+// end (as the pause ones, but a language change is applied on leaving the
+// display page).
+bool SlyGame::OnFrontSettingsPageEvent(uint8_t sub, const ape::GuiEvent& event)
+{
+    const uint32_t page = sub == kFront_Display ? kPausePage_Display
+                        : sub == kFront_Controls ? kPausePage_Controls
+                                                 : kPausePage_Audio;
+    switch (event.type) {
+    case kGuiEvent_Back:
+        savedFocusPending[1] = 1;
+        hud::PlayHudSound(field_128600);
+        if (sub == kFront_Display && field_1054[3] == 1) {
+            field_1054[3] = 0;
+            ApplyGameLanguage(*this, settings.language);
+        }
+        ChangeState(1, kFront_Options);
+        return true;
+    case kGuiEvent_ScreenOpen:
+    case kGuiEvent_ScreenOpen2:
+        if (sub == kFront_Display) {
+            ShowLanguageMenu(event.object, g_gameLanguageSelectEnabled.Get());
+            RefreshPauseMenu(event.pad);
+            return false;
+        }
+        RefreshPauseMenu(event.pad);
+        return false;
+    case kGuiEvent_Refresh:
+        if (sub == kFront_Display) {
+            RefreshDisplayPage(event.object);
+            return false;
+        }
+        return OnPauseSettingsPageEvent(page, event);
+    default:
+        return OnPauseSettingsPageEvent(page, event);
+    }
+}
+
+// Part of 0x004734E0: the front end's cinematics / chalk talk lists.
+// Accept plays the focused movie through the movie box (layer 2 state 1).
+bool SlyGame::OnFrontMoviesEvent(const ape::GuiEvent& event)
+{
+    switch (event.type) {
+    case kGuiEvent_Accept: {
+        ape::ApeTArray<game::Unlockable*> movies;
+        const bool cinematics = FrontEndSubStateIs(kFront_Cinematics) || menu == kPage_Cinematics;
+        game::CollectUnlockables(cinematics ? 0 : 1, movies);
+        const uint32_t index = field_1285C9;
+        if (index >= uint32_t(movies.Count()))
+            return false;
+        const game::Unlockable* movie = movies[index];
+        if (!game::IsUnlocked(uint32_t(movie->index)) && !movie->defaultUnlocked) {
+            hud::PlayHudSound(sliderStopSound);
+            return false;
+        }
+        ChangeState(2, 1);
+        auto* box = reinterpret_cast<ModalBoxData*>(StateData(1));
+        box->pages[0] = movie->movieFile;
+        box->pageCount = 1;
+        if (cinematics && index == uint32_t(movies.Count()) - 1 && TrophyTotal() == CountUnlockedTrophies())
+            box->pages[box->pageCount++] = "Movies/CreditsEgypt.bik";
+        box->page = 0;
+        // NOTE: the console also copies the box's default position and size
+        // (+0x24..+0x30) from a constant block.
+        box->flags &= ~(0x20000000u | 0x10000000u);
+        g_darkScreenWasOn = g_gameDarkScreenEnabled.Get();
+        g_gameDarkScreenEnabled.SetBool(false);
+        screenFade.Start(g_gameFadeTime.Get(), ape::xml::Color8{0, 0, 0, 0}, ape::xml::Color8{0, 0, 0, 0xFF}, true,
+                         false);
+        return false;
+    }
+    case kGuiEvent_Back:
+        savedFocusPending[1] = 1;
+        hud::PlayHudSound(field_128600);
+        ChangeState(1, kFront_Extras);
+        return true;
+    default:
+        return OnPauseMoviesEvent(event);
+    }
 }
 
 namespace {

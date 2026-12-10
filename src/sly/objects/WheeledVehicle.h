@@ -15,9 +15,7 @@
 // and Spawn, the vehicle kit set-up (VehicleKit.h, 0x002331C0/0x00232F00 and
 // the component helpers), wheels, effects, scripts, controllers and the
 // trigger proxy, PostUpdate 0x0023C168 with its pieces and the driver input
-// 0x00236348. TODO: the constructor 0x00233728 (its Havok part: the chassis
-// clone, the vehicle instance and the part constraints; the history rings
-// are sized), Update 0x00238F78 (phantom and world-lock work), the wheel
+// 0x00236348, the constructor 0x00233728. TODO: Update 0x00238F78 (phantom and world-lock work), the wheel
 // visuals 0x002371F8, the transform reset 0x002300D0 and the game's kit
 // component overrides (0x0023D800, 0x0023DF90, 0x0023E0F0).
 #pragma once
@@ -319,7 +317,7 @@ public:
     };
 
     const WheeledVehicleDef* wheeledDef = nullptr;  // 0x18C
-    ape::Vec3 upVector{};                           // 0x190 (slot 72) NOTE: written by the update
+    ape::Vec3 upVector{};                           // 0x190 (slot 72) half extents of the chassis shape's box (constructor)
     // 0x1A0..0x1FF: recent samples behind the smoothed values below; the
     // constructor gives each ring kHistoryLength slots (an unsized history
     // keeps the last raw value).
@@ -338,8 +336,8 @@ public:
     uint32_t field_260 = 0;                         // 0x260
     RaycastVehicle* vehicle = nullptr;              // 0x264
     uint32_t collisionGroup = 0;                    // 0x268 from the spawn description (+0xC8)
-    void* field_26C = nullptr;                      // 0x26C physics object (reference) of the vehicle
-    void* field_270 = nullptr;                      // 0x270 physics object (reference) of the vehicle
+    void* field_26C = nullptr;                      // 0x26C levelling action about the chassis z axis (hkpReorientAction)
+    void* field_270 = nullptr;                      // 0x270 levelling action about the chassis x axis
     int32_t contactCount = 0;                       // 0x274 contact points touching the chassis
     ape::Vec3 contactNormalSum{};                   // 0x280 sum of their normals
     ape::Vec3 groundNormal{};                       // 0x290 unit normal of what the chassis and wheels touch (see UpdateGroundNormal)
@@ -348,7 +346,7 @@ public:
     ape::ApeTArray<ape::world::ApeObj*> ownedObjects{4};   // 0x2B8 one axle geometry instance per axle (null without one)
     ape::ApeTArray<PartEffect> effects{0x14};       // 0x2CC
     entity::Entity* rider = nullptr;                // 0x2E0 NOTE: released (not killed) with the vehicle
-    uint32_t field_2E4 = 0;                         // 0x2E4
+    ape::world::ApeObj* hiddenObject = nullptr;     // 0x2E4 object of effects hash 0, hidden at spawn
     ape::world::ApeObj* gunObject = nullptr;        // 0x2E8 the gun (effects hash 1), the skin's owner object
     ape::ApeAnimScriptInstance* gunScript = nullptr;   // 0x2EC (effects hash 2, states "On"/"End")
     ape::ApeAnimScriptState* gunOnState = nullptr;     // 0x2F0
@@ -418,15 +416,13 @@ public:
 
 protected:
     friend class WheeledVehicleDef;
-    // TODO(0x00233728 WheeledVehicle::WheeledVehicle): the chassis clone, the
-    // vehicle instance, its wheels and parts, sounds and controllers. Only
-    // the members are set up here.
-    WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement)
-        : VehicleEntity(def), wheeledDef(def)
-    {
-        (void)placement;
-        SizeHistories();
-    }
+    // The chassis (a copy of the definition's chassis template named
+    // "<object>_chassis", in the vehicle's collision group) and the vehicle
+    // instance around it in the world at the entity's transform, the two
+    // levelling actions, effects, scripts, wheels, the hidden object and the
+    // gun, sounds, trigger proxy, power meter rate and controllers
+    // (0x00233728).
+    WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement);
     // The part of the constructor that gives the four histories their
     // storage (ten samples each).
     void SizeHistories();

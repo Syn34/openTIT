@@ -29,6 +29,7 @@
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/components/ComponentTuning.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/ComponentDescs.h"
 #include "sly/components/ShootingComponent.h"
 
 #include <cmath>
@@ -1978,6 +1979,242 @@ void SplineCameraMode::Activate()
     splineFlags |= 1u << 29;
 }
 
+// @func 0x00109B38 SplineCameraMode::Update
+// Places the camera on its position spline and aims it. Until the mode is
+// set up (splineFlags bit 30) it holds the last view. A target that is gone
+// or dead is dropped. Three placements:
+//  * bit 26 with a target spline: the camera sits at the target's position
+//    (height taken from the target spline at the position spline's closest
+//    parameter) shifted by tagOffset in the frame of the position spline's
+//    smoothed tangent, and looks at the target (or the tracked point
+//    between it and the look-at entity);
+//  * bit 27 with a target spline: t follows the target's closest parameter
+//    on the target spline (5 per second, wrapping on closed splines); the
+//    camera sits on the position spline at t looking at the target spline
+//    at t;
+//  * otherwise t eases towards the parameter closest to the target (or to
+//    the point targetBlend of the way from the target spline to the target)
+//    at most speedMax metres per second; the camera looks at the tracked
+//    point, and with a target spline pans towards it from the direction of
+//    the target spline (yaw, then pitch, damped and limited by the pan
+//    tuning).
+// The view is remembered and the focus distance is the tracked point's.
+void SplineCameraMode::Update(float dt, CameraViewState& view)
+{
+    constexpr uint32_t kFlag_Active = 1u << 30;
+    constexpr uint32_t kFlag_Placed = 1u << 29;
+    constexpr uint32_t kFlag_FollowTargetSpline = 1u << 27;
+    constexpr uint32_t kFlag_TangentOffset = 1u << 26;
+    constexpr float kEpsilon = 1e-5f;
+
+    if (!(splineFlags & kFlag_Active)) {
+        view = savedView;
+        return;
+    }
+    if (!target || !target->IsAlive()) {
+        AssignEntity(target, nullptr);
+        AssignEntity(lookAt, nullptr);
+        return;
+    }
+    view.fov = splineFov > 0.0f ? splineFov : 55.0f;
+
+    auto* positionPath = static_cast<ape::world::ApeSplineInstance*>(positionSpline);
+    auto* targetPath = static_cast<ape::world::ApeSplineInstance*>(targetSpline);
+    auto sub = [](const ape::Vec3& a, const ape::Vec3& b) {
+        return ape::Vec3{a.x - b.x, a.y - b.y, a.z - b.z, 0.0f};
+    };
+    auto length = [](const ape::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+    auto isClosed = [](ape::world::ApeSplineInstance* spline) {
+        return spline->GetSplineDef()->m_spline.IsClosed();
+    };
+    // On a closed spline a parameter more than half a lap away is taken
+    // from the other side.
+    auto unwrapTowards = [&](ape::world::ApeSplineInstance* spline, float param) {
+        if (isClosed(spline) && std::fabs(param - t) > 0.5f)
+            return std::pair<float, bool>(param < t ? param + 1.0f : param - 1.0f, true);
+        return std::pair<float, bool>(param, false);
+    };
+    ape::Vec3& eye = view.transform.translation;
+
+    if ((splineFlags & kFlag_TangentOffset) && targetPath) {
+        ape::Vec3 focus = target->GetLocatorPosition(nullptr);
+        const float param = positionPath->FindClosestParam(focus, nullptr, nullptr);
+        ape::Vec3 onPosition{}, onTarget{};
+        positionPath->EvaluatePosition(param, onPosition, false);
+        targetPath->EvaluatePosition(param, onTarget, false);
+        focus.y = onTarget.y;
+        ape::Vec3 tangent{};
+        positionPath->EvaluateTangent(param, tangent, false);
+        if (splineFlags & kFlag_Placed) {
+            SetXYZ(field_D0, tangent);
+            splineFlags &= ~kFlag_Placed;
+        }
+        field_D0.x += (tangent.x - field_D0.x) * 0.075f;
+        field_D0.y += (tangent.y - field_D0.y) * 0.075f;
+        field_D0.z += (tangent.z - field_D0.z) * 0.075f;
+        // Frame of the smoothed tangent (x = up x z, y = z x x, unnormalised).
+        // NOTE: the console transforms tagOffset with AltiVec code; taken as
+        // tagOffset expressed in this frame.
+        const ape::Vec3 z = field_D0;
+        const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+        const ape::Vec3 x = Cross(up, z);
+        const ape::Vec3 y = Cross(z, x);
+        const ape::Vec3 position = {
+            focus.x + x.x * tagOffset.x + y.x * tagOffset.y + z.x * tagOffset.z,
+            onPosition.y + x.y * tagOffset.x + y.y * tagOffset.y + z.y * tagOffset.z,
+            focus.z + x.z * tagOffset.x + y.z * tagOffset.y + z.z * tagOffset.z, 0.0f};
+        if (lookAt) {
+            UpdateTrackPoint(focus, view.transform);
+            SetXYZ(focus, trackPoint);
+        }
+        SetXYZ(eye, position);
+        LookAlong(Normalized(sub(focus, position)), view.transform);
+    } else if ((splineFlags & kFlag_FollowTargetSpline) && targetPath) {
+        const ape::Vec3 focus = target->GetLocatorPosition(nullptr);
+        const float param = targetPath->FindClosestParam(focus, nullptr, nullptr);
+        if (splineFlags & kFlag_Placed) {
+            splineFlags &= ~kFlag_Placed;
+            t = param;
+        } else {
+            const auto [goal, wrapped] = unwrapTowards(targetPath, param);
+            t += (goal - t) * (dt * 5.0f);
+            if (wrapped) {
+                if (t < 0.0f)
+                    t += 1.0f;
+                else if (t >= 1.0f)
+                    t -= 1.0f;
+                t = ape::Clamp(t, 0.0f, 1.0f);
+            }
+        }
+        ape::Vec3 aim{};
+        targetPath->EvaluatePosition(t, aim, false);
+        ape::Vec3 position{};
+        positionPath->EvaluatePosition(t, position, false);
+        SetXYZ(eye, position);
+        LookAlong(Normalized(sub(aim, position)), view.transform);
+    } else {
+        const ape::Vec3 targetPos = target->GetLocatorPosition(nullptr);
+        ape::Vec3 point = targetPos;
+        float param;
+        if (targetPath) {
+            ape::Vec3 onTarget{};
+            targetPath->EvaluatePosition(targetPath->FindClosestParam(point, nullptr, nullptr), onTarget, false);
+            point = {targetBlend * (targetPos.x - onTarget.x) + onTarget.x,
+                     targetBlend * (targetPos.y - onTarget.y) + onTarget.y,
+                     targetBlend * (targetPos.z - onTarget.z) + onTarget.z, 0.0f};
+            // NOTE: like Activate, the parameter is searched on the target
+            // spline and used on the position spline.
+            param = targetPath->FindClosestParam(point, nullptr, nullptr);
+        } else {
+            param = positionPath->FindClosestParam(point, nullptr, nullptr);
+        }
+        const auto [goal, wrapped] = unwrapTowards(positionPath, param);
+        // Largest step in parameter: speedMax metres per second.
+        const float splineLength = positionPath->GetSplineDef()->m_spline.GetLength();
+        const float maxStep = splineLength > kEpsilon ? speedMax / splineLength * dt : 1.0f;
+        float step = ApproachExp(t, goal, speedInterp, dt) - t;
+        if (std::fabs(step) > maxStep)
+            step = step > 0.0f ? maxStep : -maxStep;
+        float next = t + step;
+        if (wrapped) {
+            next += 1.0f;
+            next -= std::trunc(next);
+        } else {
+            next = ape::Clamp(next, 0.0f, 1.0f);
+        }
+        t = next;
+        ape::Vec3 position{};
+        positionPath->EvaluatePosition(t, position, false);
+        SetXYZ(eye, position);
+        UpdateTrackPoint(point, view.transform);
+        const ape::Vec3 toTrack = sub(trackPoint, position);
+        if (!targetPath) {
+            LookAlong(toTrack, view.transform);
+        } else if (!PanTowards(dt, param, position, toTrack, view)) {
+            return;   // degenerate directions: the view is left alone
+        }
+    }
+
+    savedView = view;
+    view.focusDistance = length(sub(trackPoint, eye));
+}
+
+// Pan of the spline camera with a target spline (part of 0x00109B38): the
+// frame looks from `position` at the target spline at `param`; the yaw
+// towards `toTrack` (horizontal angle, less panResistance, within
+// panAngleMaxH) and then the pitch (within panAngleMaxV) are eased in
+// with the pan damping, at most panSpeedMax degrees per second, and the
+// view looks along the turned frame. False when a direction is too short.
+bool SplineCameraMode::PanTowards(float dt, float param, const ape::Vec3& position, const ape::Vec3& toTrack,
+                                  CameraViewState& view)
+{
+    constexpr float kEpsilon = 1e-5f;
+    constexpr float kRadToDeg = 57.2958f;
+    constexpr float kDegToRad = 0.0174533f;
+    auto length = [](const ape::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+
+    const float maxTurn = panSpeedMax * dt;
+    ape::Vec3 aim{};
+    static_cast<ape::world::ApeSplineInstance*>(targetSpline)->EvaluatePosition(param, aim, false);
+    const ape::Vec3 toAim = {aim.x - position.x, aim.y - position.y, aim.z - position.z, 0.0f};
+    const float aimLength = length(toAim);
+    if (aimLength <= kEpsilon || length(toTrack) <= kEpsilon)
+        return false;
+
+    ape::Matrix34 frame = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };
+    const ape::Vec3 z = ScaledVec(toAim, 1.0f / aimLength);
+    ape::Vec3 x = Cross(frame.yAxis, z);
+    if (length(x) <= kEpsilon) {
+        x = Cross(toTrack, z);
+        if (length(x) <= kEpsilon)
+            return false;
+    }
+    x = Normalized(x);
+    SetXYZ(frame.xAxis, x);
+    SetXYZ(frame.yAxis, Cross(z, x));
+    SetXYZ(frame.zAxis, z);
+
+    // Signed horizontal angle from the aim direction to the tracked point.
+    float yaw = 0.0f;
+    const float aimFlat = std::sqrt(toAim.x * toAim.x + toAim.z * toAim.z);
+    if (aimFlat > kEpsilon) {
+        const float ax = toAim.x / aimFlat, az = toAim.z / aimFlat;
+        float bx = toTrack.x, bz = toTrack.z;
+        const float trackFlat = std::sqrt(bx * bx + bz * bz);
+        if (trackFlat > kEpsilon) {
+            bx /= trackFlat;
+            bz /= trackFlat;
+            yaw = std::acos(ape::Clamp(ax * bx + az * bz, -1.0f, 1.0f));
+        }
+        if (bx * az - bz * ax < 0.0f)
+            yaw = -yaw;
+    }
+    auto limit = [](float value, float max) {
+        return std::fabs(value) > max ? value * (max / std::fabs(value)) : value;
+    };
+    auto ease = [&](float& pan, float wanted, float damping) {
+        float step = BlendKeep(pan, wanted, damping, dt) - pan;
+        if (std::fabs(step) > maxTurn)
+            step *= maxTurn / std::fabs(step);
+        pan += step;
+    };
+
+    ease(panH, limit(yaw * kRadToDeg * (1.0f - panResistance), panAngleMaxH), panDampingH);
+    ape::Matrix34 turn;
+    ape::Matrix34RotationY(panH * kDegToRad, turn);
+    ape::Matrix34 turned;
+    ape::world::Matrix34Mul(turned, frame, turn);
+
+    ape::Vec3 local{};
+    ape::Matrix34InvTransformPoint(local, toTrack, turned);
+    const float pitch = -std::atan2(local.y, local.z);
+    ease(panV, limit(pitch * kRadToDeg * (1.0f - panResistance), panAngleMaxV), panDampingV);
+    ape::Matrix34RotationX(panV * kDegToRad, turn);
+    ape::Matrix34PreMultiply(turned, turn);
+    LookAlong(turned.zAxis, view.transform);
+    return true;
+}
+
 // @func 0x0010AD50 SplineCameraMode::UpdateStage2
 void SplineCameraMode::UpdateStage2(float dt, CameraViewState& view)
 {
@@ -2098,13 +2335,57 @@ const char* SplineCameraMode::GetDebugText()
 {
     return ape::TempFormat("Target: %s\nTgt Spline: %s\nPos Spline: %s\nT: %5.3f\npan: (%5.1f,%5.1f)",
                            target ? EntityName(target) : "<none>",
-                           targetSpline ? targetSpline->GetName() : "<none>", positionSpline->GetName(), t, panH,
-                           panV);
+                           targetSpline ? targetSpline->GetName() : "<none>", positionSpline->GetName(), t, panV,
+                           panH);
 }
 
 // ===========================================================================
 // Binocucom
 // ===========================================================================
+
+// @func 0x0010BD88 BinocucomCameraMode::BinocucomCameraMode
+BinocucomCameraMode::BinocucomCameraMode(GameCamera* owner, Entity* playerEntity,
+                                         const ape::world::ApeObj* viewPoint)
+    : CameraMode(owner), player(playerEntity)
+{
+    fov = float(g_cameraBinocucomFOVMax);
+    focusDistance = 25.0f;
+    // NOTE: field_A0 starts from the constant block 0x01164C90 (filled at
+    // static init; assumed to be the identity quaternion).
+    field_A0 = ape::Vec4{0.0f, 0.0f, 0.0f, 1.0f};
+    // Bits 10-12 of the flags carry the input mode; the hold bits start clear.
+    zoomFlags = uint16_t((int32_t(g_cameraBinocucomInputMode) & 7) << 10);
+    savedFov = owner->fov;
+
+    view = viewPoint ? viewPoint->GetWorld() : owner->transform;
+    constexpr uint32_t kHeadBone = 0x0021C5E0;
+    headBone = player->FindBone(kHeadBone);
+    if (headBone >= 0) {
+        // Eye at the head; keep the look direction but level it to world up.
+        const ape::Matrix34 head = player->BoneTransform(headBone, true, true);
+        view.translation = head.translation;
+        view.yAxis = ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+        ape::Vec3Cross(view.xAxis, view.yAxis, view.zAxis);
+        ape::Vec3Cross(view.zAxis, view.xAxis, view.yAxis);
+        ape::Matrix34NormalizeAxes(view);
+    } else {
+        const float up = float(g_cameraBinocucomOffsetY);
+        const float back = float(g_cameraBinocucomOffsetZ);
+        const ape::Vec3& pos = player->transform.translation;
+        view.translation = ape::Vec3{pos.x + view.yAxis.x * up - view.zAxis.x * back,
+                                     pos.y + view.yAxis.y * up - view.zAxis.y * back,
+                                     pos.z + view.yAxis.z * up - view.zAxis.z * back, 0.0f};
+    }
+
+    // Photo targets: a camera-based targeting component on the player.
+    components::TargetingComponentDesc desc(ape::HashNameNoCase("CompTargeting_Binocucom"));
+    desc.ranges[0].maxTargets = 32;
+    desc.ranges[0].radius = 200.0f;
+    desc.ranges[0].angle = 180.0f;
+    desc.useCamera = true;
+    desc.owner = player;
+    photoComponent = player->AddComponent(&desc, true);
+}
 
 // @func 0x0010C3C8 BinocucomCameraMode::~BinocucomCameraMode
 // @func 0x0010C60C BinocucomCameraMode::~BinocucomCameraMode (deleting)
@@ -2131,6 +2412,101 @@ BinocucomCameraMode::~BinocucomCameraMode()
     m.xAxis = { side.x, side.y, side.z, m.xAxis.pad };
     m.zAxis = { forward.x, forward.y, forward.z, m.zAxis.pad };
     EntitySetWorldTransform(player, m);
+}
+
+// @func 0x0010D258 BinocucomCameraMode::UpdateStage2
+void BinocucomCameraMode::UpdateStage2(float dt, CameraViewState& out)
+{
+    (void)out;
+    zoomFlags &= ~(kZoom_In | kZoom_Out);
+    if (zoomHolds > 0)
+        return;
+    constexpr float kDegToRad = 0.017453292f;
+    constexpr float kRadToDeg = 57.29578f;
+
+    // Sticks: right stick turns, left stick Y zooms.
+    void* pad = PlayerPad(player);
+    float pitchInput = PadAxis(pad, 3);
+    float yawInput = PadAxis(pad, 2);
+    const float zoomInput = -PadAxis(pad, 1);
+    const uint32_t options = g_game ? g_game->settings.flags : 0;
+    if (options & GameSettings::kFlag_InvertCameraY)
+        pitchInput = -pitchInput;
+    if (options & GameSettings::kFlag_InvertCameraX)
+        yawInput = -yawInput;
+    const float joyMin = g_cameraBinocucomInputJoyMin;
+    if (std::fabs(pitchInput) >= joyMin || std::fabs(yawInput) >= joyMin)
+        zoomFlags &= ~kZoom_InputModeMask;   // NOTE: the stick overrides the input mode bits
+
+    pitchInput *= std::fabs(pitchInput);
+    yawInput *= std::fabs(yawInput);
+    const float tilt = std::sqrt(pitchInput * pitchInput + yawInput * yawInput);
+    if (tilt > 0.9f)
+        fullStickTime += dt;
+    else if (tilt < 0.3f)
+        fullStickTime = 0.0f;
+
+    const float* speeds = fullStickTime < float(g_cameraBinocucomAngVelThresholdTime)
+                              ? g_cameraBinocucomAngularVelocity1.Get()
+                              : g_cameraBinocucomAngularVelocity2.Get();
+    float pitchSpeed = speeds[0] * kDegToRad;
+    float yawSpeed = speeds[1] * kDegToRad;
+    // Zoomed in turns slower, down to FOV.RotDamp at the narrowest view.
+    const float fovMin = g_cameraBinocucomFOVMin;
+    const float fovMax = g_cameraBinocucomFOVMax;
+    const float zoomed = (fovMax - fov) / (fovMax - fovMin);
+    const float rotDamp = g_cameraBinocucomFOVRotDamp;
+    const float zoomScale = (1.0f - zoomed) * (1.0f - rotDamp) + rotDamp;
+    pitchSpeed *= zoomScale;
+    yawSpeed *= zoomScale;
+
+    // Aim assist: with a photo target in the gadget's cone, turn at a fixed
+    // fraction of the base speed.
+    auto* gadget = static_cast<components::BinocucomComponent*>(entity::EntityGadget(player));
+    if (gadget && gadget->field_A10 > 0.0f && FindTargetInView(gadget->field_A14 * 0.5f)) {
+        const float* base = g_cameraBinocucomAngularVelocity1.Get();
+        pitchSpeed = gadget->field_A10 * base[0] * kDegToRad;
+        yawSpeed = gadget->field_A10 * base[1] * kDegToRad;
+        angularVelocity.x = std::clamp(angularVelocity.x, -pitchSpeed, pitchSpeed);
+        angularVelocity.y = std::clamp(angularVelocity.y, -yawSpeed, yawSpeed);
+        fullStickTime = 0.0f;
+    }
+    const float* damping = g_cameraBinocucomAngularDamping.Get();
+    angularVelocity.x = ApproachExp(angularVelocity.x, pitchInput * pitchSpeed, damping[0], dt);
+    angularVelocity.y = ApproachExp(angularVelocity.y, -(yawInput * yawSpeed), damping[1], dt);
+
+    // No pitching further past the limits.
+    const float pitch = std::asin(std::clamp(view.zAxis.y, -1.0f, 1.0f)) * kRadToDeg;
+    if (pitch < float(g_cameraBinocucomMinPitchAngle))
+        angularVelocity.x = std::min(angularVelocity.x, 0.0f);
+    else if (pitch > float(g_cameraBinocucomMaxPitchAngle))
+        angularVelocity.x = std::max(angularVelocity.x, 0.0f);
+
+    // Yaw about the world up axis, pitch about the view's own x axis.
+    const ape::Vec3 eye = view.translation;
+    ape::Matrix34 rotation;
+    ape::Matrix34RotationY(angularVelocity.y * dt, rotation);
+    ape::Matrix34 turned = view;
+    ape::Matrix34MulRotationKeepTranslation(turned, view, rotation);
+    view.xAxis = turned.xAxis;
+    view.yAxis = turned.yAxis;
+    view.zAxis = turned.zAxis;
+    ape::Matrix34RotationX(angularVelocity.x * dt, rotation);
+    ape::Matrix34PreMultiply(view, rotation);
+    view.translation = headBone >= 0 ? player->BoneTransform(headBone, true, true).translation : eye;
+
+    // Zoom.
+    const float zoomScaleRate = g_cameraBinocucomFOVScale;
+    if (zoomInput > 0.3f) {
+        if (fov > fovMin) {
+            zoomFlags |= kZoom_In;
+            fov *= 1.0f - zoomInput * zoomScaleRate;
+        }
+    } else if (zoomInput < -0.3f && fov < fovMax) {
+        zoomFlags |= kZoom_Out;
+        fov *= 1.0f - zoomInput * zoomScaleRate;
+    }
+    fov = std::max(fovMin, std::min(fov, fovMax));
 }
 
 // @func 0x0010D9A0 BinocucomCameraMode::Deactivate

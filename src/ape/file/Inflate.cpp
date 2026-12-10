@@ -87,6 +87,16 @@ bool Inflater::Huffman::Build(const uint8_t* lengths, int num)
 
 Inflater::Inflater() : m_window(kWindowSize) {}
 
+// @func 0x005DC7C0 inflateEnd (zlib 1.2.3)
+// zlib frees the window and the inflate state here; ours are owned members.
+Inflater::~Inflater()
+{
+    m_source = nullptr;
+}
+
+// @func 0x005DC638 inflateInit2_ (zlib 1.2.3)
+// The console calls this with negative windowBits (raw deflate), which is the
+// only mode Read() handles; InflateBuffer() strips a zlib header itself.
 void Inflater::Reset(Source source)
 {
     m_source = std::move(source);
@@ -253,6 +263,9 @@ bool Inflater::BeginBlock()
     }
 }
 
+// @func 0x005DC880 updatewindow (zlib 1.2.3)
+// zlib copies each finished output run into its 32 KiB history window; we
+// decode straight into the window, so this is where history is recorded.
 void Inflater::Emit(uint8_t byte)
 {
     m_window[m_windowPos] = byte;

@@ -1,7 +1,11 @@
 // openTIT - The binocucom gadget component (see Binocucom.h).
 #include "sly/components/Binocucom.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "sly/anim/AnimController.h"
+#include "sly/anim/AnimLayer.h"
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/ComponentTuning.h"
 #include "sly/components/TargetingComponent.h"
@@ -10,15 +14,26 @@
 #include "sly/game/GameScripts.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/AppRuntime.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/components/RadarComponent.h"
+#include "sly/components/OffscreenMarker.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/PlayerAbilities.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/game/AudioVoices.h"
 #include "sly/game/GameEvent.h"
 #include "sly/game/GameShellHooks.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
 #include "ape/level/ApeGuiScript.h"
 
 #include "agl/AglDisplay.h"
@@ -41,9 +56,11 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/sys/ApeCallBuffer.h"
 #include "sly/frame/FrameServices.h"
+#include "sly/objects/TypewriterLabel.h"
 #include "agl/AglInit.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace sly {
@@ -238,6 +255,86 @@ public:
     uint16_t Load() override { return ape::kGuiLoad_Loaded; }
     void Unload() override {}
 };
+
+
+// -- radar helpers (shared with the HUD radar 0x00382308) ------------------------------
+constexpr float kTwoPi = 6.28318548f;
+constexpr uint32_t kFirstRadarOrder = 500;
+constexpr uint32_t kRadarOrderStep = 5;
+constexpr uint32_t kMarkerKind_Follow = 7;
+// Goal marker flag (+0x78 bit 24): not shown on the radar. NOTE: name from use.
+constexpr uint32_t kMarkerFlag_NoRadar = 0x01000000u;
+// Entity class bits that keep an entity off the radar (the top 27 of the
+// console's 64-bit word). NOTE: names unknown.
+constexpr uint64_t kClass_NoRadar = 0xFFFFFFE000000000ull;
+constexpr uint32_t kRadarBottleGroup = 0xFE71E1BBu;
+constexpr uint32_t kRadarHideoutExit = 0x4C3087AFu;
+constexpr uint32_t kRadarHideoutColor = 0x632AC793u;   // NOTE: the pause menu's safehouse button hash
+constexpr uint32_t kAbility_SafeRadar = 2;             // NOTE: name from use
+// NOTE: console 0x01164B50/60/70 (filled at start up), taken to be the unit axes.
+const ape::Vec3 kRadarAxisX = {1.0f, 0.0f, 0.0f, 0.0f};
+const ape::Vec3 kRadarAxisY = {0.0f, 1.0f, 0.0f, 0.0f};
+const ape::Vec3 kRadarAxisZ = {0.0f, 0.0f, 1.0f, 0.0f};
+
+void HideRadarObject(ape::world::ApeObj* blip)
+{
+    if (blip)
+        blip->SetVisible(false, true);
+}
+
+void SetRadarColor(ape::world::ApeObj* blip, ape::xml::Color8 color)
+{
+    uint8_t* out = static_cast<ape::world::ApeRenderObj*>(blip)->m_color;
+    out[0] = color.r;
+    out[1] = color.g;
+    out[2] = color.b;
+    out[3] = color.a;
+}
+
+// @func 0x00760E54 RadarDefName
+// The name of an entity's definition (definition slot 4).
+uint32_t RadarDefName(const entity::Entity* e)
+{
+    return e->def->DefSlot4();
+}
+
+// @func 0x00760EA0 SetRadarAlpha
+// @func 0x00760FD8 CopyPhotoMarker
+// Copies a goal marker; of flags78 only the top 11 bits (the photo options)
+// follow, the rest of the destination's word is kept.
+void CopyPhotoMarker(goals::GoalMarker& to, const goals::GoalMarker& from)
+{
+    const uint32_t keep = to.flags78 & 0x001FFFFFu;
+    to = from;
+    to.flags78 = (from.flags78 & 0xFFE00000u) | keep;
+}
+
+// A blip's own opacity (0..1) on it and its children.
+void SetRadarAlpha(ape::world::ApeObj* blip, float alpha, bool recurse = true)
+{
+    blip->VirtualSlot13(uint8_t(int(alpha * 255.0f)), recurse);
+}
+
+// @func 0x00760F30 SetColorAlpha
+// NOTE: the console clamps to [0, 255] before scaling by 255.
+void SetColorAlpha(ape::xml::Color8& color, float alpha)
+{
+    color.a = uint8_t(int(ape::Clamp(alpha, 0.0f, 255.0f) * 255.0f));
+}
+
+// A blip's turn about the radar's axis: the angle between `forward` and
+// `direction`, negative when `direction` leans along `side`.
+void TurnRadarBlip(ape::Matrix34& blip, const ape::Vec3& forward, const ape::Vec3& side, const ape::Vec3& direction)
+{
+    const float cosine = ape::Vec3Dot(forward, direction);
+    const float lean = ape::Vec3Dot(side, direction);
+    float angle = ape::SafeACos(ape::Clamp(cosine, -1.0f, 1.0f));
+    if (lean > 0.0f)
+        angle = -angle;
+    ape::Matrix34 turn;
+    ape::MatrixAxisAngleTranslation(angle, turn, kRadarAxisZ, ape::Vec3{});
+    ape::Matrix34PreMultiply(blip, turn);
+}
 
 } // namespace
 
@@ -717,6 +814,69 @@ void BinocucomComponent::UpdatePowerUnlessPaused(float dt)
 {
     if (g_pauseCount == 0)
         UpdatePower(dt);
+}
+
+// @func 0x002A3EF8 BinocucomComponent::UpdateInput
+void BinocucomComponent::UpdateInput()
+{
+    if (!owner || int8_t(owner->flags >> 24) == -1 || !g_game)
+        return;
+    GamePlayer& player = g_game->Player(int8_t(owner->flags >> 24));
+    const AppPlayer& pad = player.Pad();
+
+    if (cameraMode) {
+        // Zoom sounds run while the view zooms in or out.
+        const bool zoomingIn = (cameraMode->zoomFlags & camera::BinocucomCameraMode::kZoom_In) != 0;
+        const bool zoomingOut = (cameraMode->zoomFlags & camera::BinocucomCameraMode::kZoom_Out) != 0;
+        if (zoomingIn && !(flags & kFlag_ZoomInSound))
+            voice8FC = audio::PlaySound(zoomInSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        else if (!zoomingIn && (flags & kFlag_ZoomInSound))
+            audio::StopVoice(voice8FC, true);
+        if (zoomingOut && !(flags & kFlag_16))
+            voice900 = audio::PlaySound(zoomOutSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        else if (!zoomingOut && (flags & kFlag_16))
+            audio::StopVoice(voice900, true);
+        flags = (flags & ~uint32_t(kFlag_ZoomInSound | kFlag_16)) | (zoomingIn ? kFlag_ZoomInSound : 0u) |
+                (zoomingOut ? kFlag_16 : 0u);
+    }
+
+    if (!cameraMode || Mode() != 3 || ViewType() != 0)
+        return;
+    constexpr uint32_t kButton_Photo = 0x200;
+    if (!(pad.inputFlags & pad.inputMask & kButton_Photo))
+        return;
+
+    if (!(flags & kFlag_PhotoReady)) {
+        if (g_uiBinocucomUsePhotoError)
+            ChangeMode(10);
+        return;
+    }
+
+    // Take the photo.
+    photoTimer = photoTime;
+    photoTargetName = photoTarget ? photoTarget->nameHash : 0;
+    if (photoTitle)
+        photoTitle->SetText(photoMarker.texts[2], false);
+    if (photoDate)
+        photoDate->SetText("", false);
+    if (entity::Entity* character = player.character) {
+        // The radar ends its sweep and its paths stay hidden during the photo.
+        if (auto* radar = static_cast<RadarComponent*>(entity::EntityTargeting(character))) {
+            radar->ClearTargets();
+            radar->SetPathsVisible(false);
+        }
+        constexpr uint32_t kTypeBit_Character = 3;
+        if (character->HasTypeBit(kTypeBit_Character))
+            static_cast<entity::Character*>(character)->StopScriptedAnimation();
+    }
+    g_game->PauseReturnTreasure(true);
+    ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
+    ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
+    constexpr uint32_t kScriptState_Photo = 0xDCAF8F93u;
+    if (g_gadgetScript)
+        g_gadgetScript->SetStateAndUpdate(kScriptState_Photo);
+    ChangeMode(6);
 }
 
 // @func 0x002A11D8 BinocucomComponent::AvailableProjectile
@@ -1689,7 +1849,7 @@ void BinocucomComponent::EnterMode(uint32_t mode)
             photoFraming = 0;
         else if (flags & kFlag_ZoomOut)
             photoFraming = 1;
-        else if (flags & kFlag_BadFraming)
+        else if (flags & kFlag_TargetSeen)
             photoFraming = 2;
         else
             photoFraming = 3;
@@ -1765,8 +1925,946 @@ void BinocucomComponent::UpdateCompass()
         channel.value = -angle / 6.28318548f;
     }
 }
-// TODO(0x002A9190 BinocucomComponent::UpdateView)
-void BinocucomComponent::UpdateView(float dt) { (void)dt; }
+// @func 0x002A44FC BinocucomComponent::UpdateTargetList
+// The photo checklist beside the view: one row (text, check box, check mark)
+// per photo marker of the tracked goal, at most 16. Rows past the first are
+// cloned from row 0 on first use ("Text%02d", "CheckBox%02d",
+// "CheckMark%02d"). The list is centred on the rows' rest heights
+// (TargetListYAdjust of its total height) and a row is ticked once its
+// marker no longer waits or its entity is the photo target. Only shown in
+// the plain view type while the UI group is visible and nothing pauses it.
+void BinocucomComponent::UpdateTargetList()
+{
+    constexpr int kMaxRows = 16;
+    for (int i = 0; i < kMaxRows; ++i) {
+        if (targetText[i])
+            targetText[i]->SetVisible(false);
+        if (checkBox[i])
+            checkBox[i]->SetVisible(false);
+        if (checkMark[i])
+            checkMark[i]->SetVisible(false);
+    }
+    if (!uiParentGroup || !uiParentGroup->IsVisible() || ViewType() != 0 || pauseCount > 0)
+        return;
+    game::JobManager* jobs = game::GetJobManager();
+    goals::Goal* goal = jobs ? jobs->trackedGoal : nullptr;
+    if (!goal)
+        return;
+
+    goals::GoalMarkerList list;
+    goal->CollectAllMarkers(&list);
+    const int rows = list.markers.Count() < kMaxRows ? int(list.markers.Count()) : kMaxRows;
+    const float spacing = g_uiBinocucomTargetListSpacing;
+
+    auto cloneRow = [](ape::ApeGuiObject*& row, ape::ApeGuiObject* first, const char* format, int index) {
+        if (row || !first)
+            return;
+        char name[0x40];
+        std::snprintf(name, sizeof(name), format, index);
+        row = first->Clone(name, first->parent, g_game ? g_game->guiCommon : nullptr, true);
+    };
+    auto rowHeight = [](ape::ApeGuiObject* text) {
+        float size[2] = {};
+        text->GetLayoutSize(size);
+        return size[1];
+    };
+    auto placeAt = [](ape::ApeGuiObject* object, float y) {
+        ape::Vec3 position = object->GetPosition();
+        position.y = y;
+        object->SetPosition(position);
+    };
+
+    // Fill the texts and measure the list.
+    float height = -spacing;
+    for (int i = 0; i < rows; ++i) {
+        const goals::GoalMarker& marker = list.markers[i];
+        if (marker.kind != goals::GoalMarker::kKind_Photo)
+            continue;
+        cloneRow(targetText[i], targetText[0], "Text%02d", i);
+        cloneRow(checkBox[i], checkBox[0], "CheckBox%02d", i);
+        cloneRow(checkMark[i], checkMark[0], "CheckMark%02d", i);
+        if (targetText[i]) {
+            targetText[i]->SetText(marker.texts[0], false);
+            height += rowHeight(targetText[i]) + spacing;
+        }
+    }
+
+    // Place and show the rows, top to bottom.
+    const float shift = height * g_uiBinocucomTargetListYAdjust;
+    float textY = targetTextY - shift;
+    float boxY = checkBoxY - shift;
+    float markY = checkMarkY - shift;
+    float step = 0.0f;
+    for (int i = 0; i < rows; ++i) {
+        const goals::GoalMarker& marker = list.markers[i];
+        if (marker.kind != goals::GoalMarker::kKind_Photo)
+            continue;
+        if (ape::ApeGuiObject* text = targetText[i]) {
+            text->SetVisible(true);
+            placeAt(text, textY);
+            step = rowHeight(text) + spacing;
+        }
+        if (ape::ApeGuiObject* box = checkBox[i]) {
+            box->SetVisible(true);
+            placeAt(box, boxY);
+        }
+        if (ape::ApeGuiObject* mark = checkMark[i]) {
+            const auto* target = static_cast<const entity::Entity*>(marker.entity);
+            const bool ticked = !marker.pending || (target && target->nameHash == photoTargetName);
+            mark->SetVisible(ticked);
+            placeAt(mark, markY);
+        }
+        textY += step;
+        boxY += step;
+        markY += step;
+    }
+}
+// @func 0x002A82B8 BinocucomComponent::SelectPhotoTarget
+// Scores every photo marker (kinds 2 and 3) of the tracked goal that has an
+// entity and lies within its cull distance of the camera:
+// TargetAngleWeight * cos(angle off the view axis) + TargetDistanceWeight *
+// distance. The best one in front of the camera that is not occluded
+// becomes the photo target (its marker kept in photoMarker; photoTarget is
+// cleared when there is none); the best one overall is kept in
+// nearestMarker (reset when there is none).
+void BinocucomComponent::SelectPhotoTarget()
+{
+    if (!owner || !g_game || !g_game->camera)
+        return;
+    game::JobManager* jobs = game::GetJobManager();
+    goals::Goal* goal = jobs ? jobs->trackedGoal : nullptr;
+    if (!goal)
+        return;
+    goals::GoalMarkerList list;
+    goal->CollectMarkers(&list);
+
+    const ape::Matrix34& view = g_game->camera->transform;
+    const float angleWeight = g_uiBinocucomTargetAngleWeight;
+    const float distanceWeight = g_uiBinocucomTargetDistanceWeight;
+    constexpr float kNoScore = -1000000.0f;
+    float bestScore = kNoScore;
+    float nearestScore = kNoScore;
+    const goals::GoalMarker* best = nullptr;
+    const goals::GoalMarker* nearest = nullptr;
+    entity::Entity* target = nullptr;
+
+    for (uint32_t i = 0; i < list.markers.Count(); ++i) {
+        const goals::GoalMarker& marker = list.markers[i];
+        auto* entity = static_cast<entity::Entity*>(marker.entity);
+        if (!entity || marker.kind < 2 || marker.kind > 3)
+            continue;
+        // The marker's offset in the entity's space, then relative to the camera.
+        const ape::Matrix34& frame = entity->transform;
+        ape::Vec3 delta{};
+        delta.x = frame.xAxis.x * marker.position[0] + frame.yAxis.x * marker.position[1] +
+                  frame.zAxis.x * marker.position[2] + frame.translation.x - view.translation.x;
+        delta.y = frame.xAxis.y * marker.position[0] + frame.yAxis.y * marker.position[1] +
+                  frame.zAxis.y * marker.position[2] + frame.translation.y - view.translation.y;
+        delta.z = frame.xAxis.z * marker.position[0] + frame.yAxis.z * marker.position[1] +
+                  frame.zAxis.z * marker.position[2] + frame.translation.z - view.translation.z;
+        const float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+        if (distance > marker.distCull)
+            continue;
+        const float cosine = (view.zAxis.x * delta.x + view.zAxis.y * delta.y + view.zAxis.z * delta.z) / distance;
+        const float score = distanceWeight * distance + angleWeight * cosine;
+        const bool occluded = (marker.flags74 >> 24) != 0;
+        if (score > bestScore && cosine >= 0.0f && !occluded) {
+            bestScore = score;
+            best = &marker;
+            target = entity;
+        }
+        if (score > nearestScore) {
+            nearestScore = score;
+            nearest = &marker;
+        }
+    }
+
+    const auto copyMarker = CopyPhotoMarker;
+    photoTarget = target;
+    if (best)
+        copyMarker(photoMarker, *best);
+    if (nearest) {
+        copyMarker(nearestMarker, *nearest);
+    } else {
+        // NOTE: the original takes the colour from a global default
+        // (0x01164CA4) and the position from a zero vector (0x01164B40).
+        goals::GoalMarker none;
+        none.flags78 = 0x80000000u;
+        none.field_7C = 1.0f;
+        copyMarker(nearestMarker, none);
+    }
+}
+// @func 0x002A51F0 BinocucomComponent::UpdateReticle
+// Frames the photo target in the plain in-game view and shows the matching
+// reticle at its place on screen. The framing goes through these stages
+// (each one sets its flag and needs the previous one):
+//  * kFlag_TargetSeen  - there is a photo target;
+//  * kFlag_OnScreen    - photo power is left (when power is used) and the
+//    marker lies within Max2DReticleDistance of the screen centre;
+//  * kFlag_InRange     - the marker faces the camera within its photo angle
+//    and the view's width at its depth is at most distMax;
+//  * then the width picks zoom in (> distMin), zoom out (<= distMaxClose)
+//    or, for a photo marker in between, kFlag_PhotoReady.
+// The reticle state only changes when the stage differs from last frame's.
+void BinocucomComponent::UpdateReticle()
+{
+    const uint32_t previous = flags;
+    const bool wasReady = (previous & kFlag_PhotoReady) != 0;
+    const bool wasInRange = (previous & kFlag_InRange) != 0;
+    const bool wasOnScreen = (previous & kFlag_OnScreen) != 0;
+    const bool wasSeen = (previous & kFlag_TargetSeen) != 0;
+    flags &= ~uint32_t(kFlag_PhotoReady | kFlag_InRange | kFlag_OnScreen | kFlag_TargetSeen | kFlag_ZoomIn |
+                       kFlag_ZoomOut);
+    if (!owner || !g_game || !g_game->camera)
+        return;
+    entity::GameCamera* camera = g_game->camera;
+
+    float screenSize[2];
+    ape::GetGuiScreenSize(screenSize);
+    for (ape::ApeGuiObject* object : {fullReticle, partialReticle, ngReticle})
+        if (object)
+            object->SetVisible(false);
+    if (!uiParentGroup || !uiParentGroup->IsVisible() || ViewType() != 0 || pauseCount > 0)
+        return;
+
+    ape::Vec3 screenPos{};          // reticle position, GUI units from the centre
+    float zoomFraction = 1.0f;      // how far the partial reticle's colour is towards the far colour
+    if (photoTarget) {
+        const ape::Matrix34& view = camera->transform;
+        flags |= kFlag_TargetSeen;
+
+        // The marker's frame: its rotation and offset on the target's bone.
+        ape::Matrix34 frame = photoTarget->BoneTransformByName(photoMarker.bone, true, true);
+        ape::Quat rotation;
+        ape::QuatFromEuler(photoMarker.angles[0], photoMarker.angles[1], photoMarker.angles[2], rotation);
+        ape::Matrix34 local;
+        ape::Matrix34FromQuat(local, rotation, ape::Vec3{});
+        local.translation = {photoMarker.offset[0], photoMarker.offset[1], photoMarker.offset[2], 0.0f};
+        ape::Matrix34PreMultiply(frame, local);
+
+        const ape::Vec3 target = {frame.translation.x, frame.translation.y, frame.translation.z, 0.0f};
+        const ape::Vec3 delta = {target.x - view.translation.x, target.y - view.translation.y,
+                                 target.z - view.translation.z, 0.0f};
+        const float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+
+        if (agl::AglRenderTarget* mainView = g_game->mainView) {
+            float projected[4];
+            mainView->WorldToScreen(projected, target);
+            screenPos = {(projected[0] - 0.5f) * screenSize[0], (projected[1] - 0.5f) * screenSize[1], 0.0f, 0.0f};
+        }
+        // Distance from the (offset) screen centre, in screen heights.
+        const float* centre = g_uiBinocucomScreenCenterOffset.Get();
+        const float dx = (screenPos.x - centre[0]) / screenSize[1];
+        const float dy = (screenPos.y - centre[1]) / screenSize[1];
+        const float dz = (screenPos.z - centre[2]) / screenSize[1];
+        const bool hasPower = std::fabs(g_powerMax) < kPowerEpsilon || g_power > 0.0f;
+        const bool centred = std::sqrt(dx * dx + dy * dy + dz * dz) <= g_uiBinocucomMax2DReticleDistance;
+        if (hasPower && centred) {
+            flags |= kFlag_OnScreen;
+            // Angle between the marker's facing axis and the way to the camera.
+            float cosine = -(frame.zAxis.x * delta.x + frame.zAxis.y * delta.y + frame.zAxis.z * delta.z) / distance;
+            cosine = std::clamp(cosine, -1.0f, 1.0f);
+            const float angle = std::acos(cosine) * 57.2957795f;
+            if (angle < photoMarker.angle) {
+                // Width of the view at the marker's depth.
+                entity::CameraView cameraView;
+                camera->GetView(cameraView);
+                const float halfFov = std::tan(cameraView.field_40 * 0.5f * 0.0174532925f);
+                const float depth = view.zAxis.x * delta.x + view.zAxis.y * delta.y + view.zAxis.z * delta.z;
+                const float width = depth * 2.0f * halfFov;
+                if (width <= photoMarker.distMax) {
+                    flags |= kFlag_InRange;
+                    if (width > photoMarker.distMin) {
+                        flags |= kFlag_ZoomIn;
+                        zoomFraction = (width - photoMarker.distMin) / (photoMarker.distMax - photoMarker.distMin);
+                    } else if (width <= photoMarker.distMaxClose) {
+                        flags |= kFlag_ZoomOut;
+                        zoomFraction = 1.0f - (width - photoMarker.distMinClose) /
+                                                  (photoMarker.distMaxClose - photoMarker.distMinClose);
+                    } else if (photoMarker.kind == goals::GoalMarker::kKind_Photo) {
+                        flags |= kFlag_PhotoReady;
+                    }
+                }
+            }
+        }
+    }
+
+    // The owner's off-screen marker points at the nearest photo marker while
+    // nothing is framed, and is off otherwise.
+    auto* marker = static_cast<OffscreenMarkerComponent*>(EntityComponent1E(owner));
+    auto retarget = [](entity::Entity*& slot, entity::Entity* entity) {
+        if (slot)
+            slot->Release(false);
+        slot = entity;
+        if (entity && entity->IsAlive())
+            entity->AddRef();
+    };
+    if (!(flags & kFlag_TargetSeen)) {
+        if (marker) {
+            marker->SetOption(true);
+            retarget(marker->target, static_cast<entity::Entity*>(nearestMarker.entity));
+            retarget(marker->target2, owner);
+        }
+        ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
+        ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
+        ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
+        return;
+    }
+    if (marker) {
+        marker->SetOption(false);
+        retarget(marker->target, nullptr);
+    }
+
+    const uint32_t options = photoMarker.flags74;
+    if (flags & kFlag_InRange) {
+        const bool ready = (flags & kFlag_PhotoReady) != 0;
+        if (!ready && (!wasInRange || wasReady))
+            SetReticlePartial();
+        if (ready) {
+            if (!wasReady)
+                SetReticleFull();
+            if (fullReticle && (options & kMarker_FullReticle)) {
+                fullReticle->SetVisible(true);
+                fullReticle->SetPosition(screenPos);
+            }
+            if (reticleTitle)
+                reticleTitle->SetText(photoMarker.texts[1], false);
+        } else if (partialReticle && (options & kMarker_PartialReticle)) {
+            // Near colour when framed, far colour when fully out of zoom.
+            const ape::xml::Color8 nearColor = g_uiBinocucomNearReticleColor.Get();
+            const ape::xml::Color8 farColor = g_uiBinocucomFarReticleColor.Get();
+            auto mix = [zoomFraction](uint8_t nearValue, uint8_t farValue) {
+                const float value = (farValue / 255.0f) * zoomFraction + (nearValue / 255.0f) * (1.0f - zoomFraction);
+                return static_cast<uint8_t>(static_cast<int>(value * 255.0f));
+            };
+            partialReticle->SetVisible(true);
+            partialReticle->SetColor({mix(nearColor.r, farColor.r), mix(nearColor.g, farColor.g),
+                                      mix(nearColor.b, farColor.b), mix(nearColor.a, farColor.a)});
+            partialReticle->SetPosition(screenPos);
+        }
+        return;
+    }
+
+    const bool onScreen = (flags & kFlag_OnScreen) != 0;
+    if (onScreen && (!wasOnScreen || wasInRange)) {
+        SetReticleNone();
+    } else if (wasSeen && (onScreen || !wasOnScreen)) {
+        // Seen again without having been centred: the reticle scripts stop.
+        ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
+        ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
+        ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
+    } else {
+        // Seen but not centred: the help text asks to move the view (fading in).
+        reticle = kReticle_Seen;
+        if (usage == 0) {
+            helpTextFade = 0.0f;
+            if (helpText) {
+                helpText->SetText(g_uiBinocucomCtrlHintMoveStr.Get(), false);
+                ape::xml::Color8 color = helpText->GetColor();
+                color.a = 0;
+                helpText->SetColor(color);
+            }
+        }
+    }
+    if (ngReticle && (options & kMarker_NGReticle)) {
+        ngReticle->SetVisible(true);
+        ngReticle->SetPosition(screenPos);
+    }
+}
+
+// @func 0x002A6498 BinocucomComponent::UpdateRadar
+// The radar panel of the in-game view: the sweep angle follows the sweep
+// geometry's UV animation; then (while the player, the camera and the
+// player's radar component are there and the gadget is shown) the blips,
+// placed relative to the camera's flat heading: the player's characters,
+// the radar component's goal markers (at the rim when out of range, the
+// followed entity turned to its heading), the safehouse exit, the clue
+// bottles still to find and the safe (with the safe radar ability), and
+// the AI characters in range by awareness.
+void BinocucomComponent::UpdateRadar()
+{
+    radarField8D0 = 0;
+    if (ViewType() != 0 || !g_uiBinocucomRadarEnabled || !owner || !g_game || !g_game->camera)
+        return;
+    SlyGame& game = *g_game;
+
+    // The sweep turns with the sweep geometry's U animation (in turns).
+    if (ape::world::ApeObj* sweep = FindInHierarchy(geometry, g_uiBinocucomRadarSweepAnimGeo.Get())) {
+        auto* def = static_cast<ape::world::ApeGeomDef*>(sweep->GetDef());
+        agl::AglMaterial* material = def ? def->GetLodMaterial(0, 0) : nullptr;
+        if (material && material->anim)
+            radarSweepAngle = kTwoPi * (1.0f - material->anim->u.value) + g_uiBinocucomRadarSweepAnimAngleOffset;
+    }
+
+    entity::Entity* player = game.players[0].character;
+    if (!player || !IsVisible())
+        return;
+    auto* radar = static_cast<RadarComponent*>(entity::EntityTargeting(player));
+    if (!radar)
+        return;
+    HideRadarObject(followBlip);
+    const ape::Vec3 playerPos = player->transform.translation;
+
+    // The camera's flat heading frame and its inverse.
+    ape::Matrix34 frame;
+    frame.xAxis = kRadarAxisX;
+    frame.yAxis = kRadarAxisY;
+    frame.zAxis = game.camera->transform.zAxis;
+    frame.translation = ape::Vec3{};
+    frame.zAxis.y = 0.0f;
+    ape::Vec3Normalize(frame.zAxis);
+    ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+    ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+    ape::Matrix34NormalizeAxes(frame);
+    ape::Matrix34 toPanel = frame;
+    ape::Matrix34InvertRigid(toPanel);
+
+    const float radius = g_uiBinocucomRadarWorldRadius;
+    const float* origin = g_uiBinocucomRadarOrigin.Get();
+    const float* basisX = g_uiBinocucomRadarBasisX.Get();
+    const float* basisY = g_uiBinocucomRadarBasisY.Get();
+    // The flat offset of `position` from the player in panel space, scaled
+    // by the radius; normalised (riding the rim) beyond it, which is returned.
+    auto panelOffset = [&](const ape::Vec3& position, ape::Vec3& offset, float& distance) {
+        ape::Vec3Sub(offset, position, playerPos);
+        offset.y = 0.0f;
+        distance = ape::Vec3Length(offset);
+        ape::Matrix34RotateVectorInPlace(offset, toPanel);
+        if (distance > radius) {
+            ape::Vec3Normalize(offset);
+            return true;
+        }
+        ape::Vec3ScaleInPlace(1.0f / radius, offset);
+        return false;
+    };
+    // The blip frame on the panel for an offset.
+    auto panelFrame = [&](const ape::Vec3& offset) {
+        ape::Matrix34 blip = ape::world::kWorldIdentity;
+        blip.translation = {origin[0] - basisX[0] * offset.x + basisY[0] * offset.z,
+                            origin[1] - basisX[1] * offset.x + basisY[1] * offset.z,
+                            origin[2] - basisX[2] * offset.x + basisY[2] * offset.z, 0.0f};
+        return blip;
+    };
+    uint32_t order = kFirstRadarOrder;
+    auto showBlip = [&order](ape::world::ApeObj* blip, const ape::Matrix34& at, ape::xml::Color8 color) {
+        blip->SetLocalTransform(at);
+        blip->SetVisible(true, true);
+        SetRadarColor(blip, color);
+        blip->VirtualSlot12(order, true);
+        order -= kRadarOrderStep;
+    };
+    const ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};   // NOTE: console 0x01164CA0, assumed white
+
+    // The player's characters; the first sits in the panel's centre.
+    // NOTE: shown blips fill the slots in order while missing characters
+    // hide the slot of their own index, as on the console.
+    uint32_t playerCount = 0;
+    for (int i = 0; i < SlyGame::kMaxPlayers; ++i) {
+        entity::Entity* character = game.pausedEntities[i];
+        if (!character || (character->classBits & kClass_NoRadar)) {
+            HideRadarObject(playerBlips[i]);
+            continue;
+        }
+        float alpha = 1.0f;
+        ape::Matrix34 at = character->transform;
+        PlaceRadarBlip(at, &alpha, frame, toPanel, i != 0);
+        ape::world::ApeObj* blip = playerBlips[playerCount];
+        blip->SetLocalTransform(at);
+        blip->SetVisible(IsVisible(), true);
+        SetRadarColor(blip, CharacterHudColor(RadarDefName(character), kWhite));
+        SetRadarAlpha(blip, alpha);
+        blip->VirtualSlot12(order, true);
+        order -= kRadarOrderStep;
+        ++playerCount;
+    }
+    const uint32_t playerOrder = order;
+
+    // The radar component's markers.
+    goals::GoalMarkerList found;
+    const ape::ApeTArray<goals::GoalMarker>& markers = found.markers;
+    const ape::xml::Color8 playerColor = CharacterHudColor(RadarDefName(player), kWhite);
+    radar->CollectGoalMarkers(&found);
+    radar->CollectTriggerMarkers(&found);
+    radar->CollectMarkers(&found);
+    const ape::Vec3 panelX = {basisX[0], basisX[1], basisX[2], 0.0f};
+    const ape::Vec3 panelY = {basisY[0], basisY[1], basisY[2], 0.0f};
+    const ape::Vec3 panelOrigin = {origin[0], origin[1], origin[2], 0.0f};
+    uint32_t goalCount = 0;
+    uint32_t edgeCount = 0;
+    for (uint32_t m = 0; m < markers.Count() && goalCount < 12 && edgeCount < 12; ++m) {
+        const goals::GoalMarker& marker = markers[m];
+        auto* target = static_cast<entity::Entity*>(marker.entity);
+        if ((marker.flags78 & kMarkerFlag_NoRadar) || !target)
+            continue;
+        ape::Vec3 offset;
+        float distance;
+        const bool atRim = panelOffset(target->Position(), offset, distance);
+        ape::Matrix34 at = panelFrame(offset);
+        const ape::xml::Color8 color =
+            marker.color[3] != 0 ? ape::xml::Color8{marker.color[0], marker.color[1], marker.color[2], marker.color[3]}
+                                 : playerColor;
+        if (marker.kind == kMarkerKind_Follow && followBlip) {
+            // The followed entity's blip points where it faces.
+            ape::Vec3 left;
+            ape::Vec3Negate(left, frame.xAxis);
+            TurnRadarBlip(at, frame.zAxis, left, target->transform.zAxis);
+            showBlip(followBlip, at, CharacterHudColor(RadarDefName(target), playerColor));
+        } else if (atRim) {
+            // At the rim the blip points away from the panel's centre.
+            ape::Vec3 outward;
+            ape::Vec3Sub(outward, at.translation, panelOrigin);
+            ape::Vec3Normalize(outward);
+            ape::Vec3 up = panelY, side = panelX;
+            ape::Vec3Normalize(side);
+            ape::Vec3Normalize(up);
+            TurnRadarBlip(at, up, side, outward);
+            showBlip(goalEdgeBlips[edgeCount++], at, color);
+        } else {
+            showBlip(goalBlips[goalCount++], at, color);
+        }
+    }
+    for (uint32_t i = edgeCount; i < 12; ++i)
+        HideRadarObject(goalEdgeBlips[i]);
+    for (uint32_t i = goalCount; i < 12; ++i)
+        HideRadarObject(goalBlips[i]);
+
+    // A blip at a fixed world position (in range or on the rim).
+    auto showFixed = [&](ape::world::ApeObj* blip, const ape::Vec3& position, ape::xml::Color8 color) {
+        ape::Vec3 offset;
+        float distance;
+        panelOffset(position, offset, distance);
+        showBlip(blip, panelFrame(offset), color);
+    };
+
+    // The safehouse exit.
+    if (void* exitPoint = FindPointInstance(kRadarHideoutExit)) {
+        if (hideoutBlip)
+            showFixed(hideoutBlip, PointInstanceTransform(exitPoint).translation,
+                      CharacterHudColor(kRadarHideoutColor, kWhite));
+    } else {
+        HideRadarObject(hideoutBlip);
+    }
+
+    // Clue bottles and the safe, for a player with the ability.
+    if (game::PlayerProfileRef{game.players[0].index}.HasAbility(kAbility_SafeRadar)) {
+        SpawnGroup* group = g_spawnManager ? g_spawnManager->FindGroup(kRadarBottleGroup) : nullptr;
+        uint32_t bottleCount = 0;
+        if (group) {
+            game::JobManager* jobs = game::GetJobManager();
+            const game::Job* episode = jobs ? jobs->CurrentEpisode() : nullptr;
+            const uint8_t slot = episode ? episode->bottleSlot : 0xFF;
+            if (slot != 0xFF && slot < game::PlayerProgress::kEpisodeSlots) {
+                const uint32_t collected = game::ProfileProgress(game.players[0].index).bottleBits[slot];
+                for (int32_t i = 0; i < group->spawnerCount && i < 32; ++i) {
+                    if (collected & (1u << i))
+                        continue;
+                    Spawner* spawner = group->FindSpawner(i);
+                    if (!spawner)
+                        continue;
+                    const auto* spawn = static_cast<const ape::Matrix34*>(spawner->SpawnTransform());
+                    ape::Vec3 offset;
+                    float distance;
+                    panelOffset(spawn->translation, offset, distance);
+                    if (distance > radius)
+                        continue;
+                    showBlip(bottleBlips[bottleCount++], panelFrame(offset), g_uiBinocucomRadarBottleColor.Get());
+                }
+            }
+        }
+        for (uint32_t i = bottleCount; i < 32; ++i)
+            HideRadarObject(bottleBlips[i]);
+        // NOTE: the console steps the draw order once more after the bottles.
+        order -= kRadarOrderStep;
+
+        game::JobManager* jobs = game::GetJobManager();
+        auto* safe = jobs ? static_cast<entity::EntityComponent*>(jobs->safeSource) : nullptr;
+        if (safe && game::SafeSourceState(safe) <= 1 && safe->owner && safeBlip)
+            showFixed(safeBlip, safe->owner->transform.translation, g_uiBinocucomRadarSafeColor.Get());
+        else
+            HideRadarObject(safeBlip);
+    } else {
+        HideRadarObject(safeBlip);
+    }
+
+    // AI characters in range, unless the radar ignores entities.
+    if (radar->ignoreEntities)
+        return;
+    uint32_t enemyCount = 0;
+    const uint32_t entityCount = entity::EntityCount(entity::kList_All);
+    for (uint32_t n = 0; n < entityCount && enemyCount < 12; ++n) {
+        entity::Entity* e = entity::EntityAt(entity::kList_All, n);
+        if (e->classBits & kClass_NoRadar)
+            continue;
+        const uint32_t awareness = (e->flags >> 22) & 3u;
+        if (awareness == 2)
+            continue;
+        ape::Vec3 flat;
+        ape::Vec3Sub(flat, e->transform.translation, playerPos);
+        flat.y = 0.0f;
+        if (ape::Vec3Length(flat) > radius)
+            continue;
+        // Entities with a goal marker already have their blip.
+        bool marked = false;
+        for (uint32_t m = 0; m < markers.Count() && !marked; ++m)
+            marked = markers[m].entity == e;
+        if (marked || !enemyBlips[enemyCount])
+            continue;
+
+        ape::Matrix34RotateVectorInPlace(flat, toPanel);
+        ape::Vec3ScaleInPlace(1.0f / radius, flat);
+        const ape::Matrix34 at = panelFrame(flat);
+        // Fainter the further above or below the player.
+        const float yMin = g_uiBinocucomRadarAlphaWorldYMin, yMax = g_uiBinocucomRadarAlphaWorldYMax;
+        const float height = ape::Clamp(std::fabs(e->transform.translation.y - playerPos.y), yMin, yMax);
+        const float aMin = g_uiBinocucomRadarAlphaMin, aMax = g_uiBinocucomRadarAlphaMax;
+        const float alpha = (yMax - height) / (yMax - yMin) * (aMax - aMin) + aMin;
+        ape::xml::Color8 color = CharacterHudColor(RadarDefName(e), g_uiBinocucomRadarEnemyColor2.Get());
+        SetColorAlpha(color, alpha);
+
+        if (awareness == 0) {
+            // An unaware character (top flag byte 0xFF) shows as a player blip.
+            if ((e->flags >> 24) != 0xFFu || playerCount >= SlyGame::kMaxPlayers)
+                continue;
+            float blipAlpha = 1.0f;
+            ape::Matrix34 placed = e->transform;
+            PlaceRadarBlip(placed, &blipAlpha, frame, toPanel, true);
+            ape::world::ApeObj* blip = playerBlips[playerCount++];
+            blip->SetLocalTransform(placed);
+            blip->SetVisible(IsVisible(), true);
+            SetRadarColor(blip, color);
+            SetRadarAlpha(blip, blipAlpha);
+            blip->VirtualSlot12(playerOrder, true);
+        } else if (awareness == 1 || awareness == 3) {
+            ape::world::ApeObj* blip = enemyBlips[enemyCount++];
+            blip->SetLocalTransform(at);
+            blip->SetVisible(true, true);
+            SetRadarColor(blip, color);
+            SetRadarAlpha(blip, alpha);
+            if (radar->ignoreEntities)
+                blip->SetVisible(false, true);
+            blip->VirtualSlot12(order, true);
+        }
+    }
+    for (uint32_t i = enemyCount; i < 12; ++i)
+        HideRadarObject(enemyBlips[i]);
+}
+
+// @func 0x002A9190 BinocucomComponent::UpdateView
+// Per-frame logic of an open binocucom. The view mode advances when its
+// clip or GUI script ends:
+//   1 show        -> 2 (opened with view type 1 or 2) or 3 when the clip ends
+//   2 intro view  -> 3 when the clip ends
+//   3 viewing     -> closes smoothly when asked to leave (kFlag_Leaving)
+//   4 / 5 hide    -> 5 / 0 when the clip ends (the HUD comes back unless a
+//                    cutscene is queued)
+//   6 photo flash -> 7 when the photo clip ends
+//   7 photo shown -> 8 when the start script ends
+//   8 photo held  -> 9 after photoTime
+//   9 photo away  -> 3 (locked gadget) or 5 when the end script ends; the
+//                    photo target is recorded, the markers are forgotten
+//  10 photo error -> 3 when the photo clip ends
+// While modes 2-4 run, the preview models go back to their idle clips.
+// Then, every frame: target selection, the zoom arrow and bar follow the
+// camera's field of view, radar, help text (photo error, reticle hint or the
+// tracked goal's cycling text), subtitle line, reticle, target list, input.
+void BinocucomComponent::UpdateView(float dt)
+{
+    PruneScanObjects();
+    if (Mode() == 0)
+        return;
+    if (geometryAnim)
+        geometryAnim->UpdateLayers(dt);
+    if (photoAnim)
+        photoAnim->UpdateLayers(dt);
+
+    auto clipPlaying = [](anim::AnimController* controller) {
+        if (!controller)
+            return false;
+        anim::AnimLayer* layer = controller->FindLayer(0);
+        return layer && !layer->IsDone(true);
+    };
+    auto photoScriptRunning = [this]() {
+        return photoJob && (photoJob->actions || photoJob->currentStep);
+    };
+    // The preview models return to their style's idle clip once their
+    // current clip has stopped.
+    auto idleModels = [this]() {
+        for (hud::HudModelSlot& slot : modelSlots) {
+            if (!slot.style || !slot.entity)
+                continue;
+            if (slot.entity->StopAnim(0, false))
+                slot.entity->PlayClipByHash(1.0f, 0.25f, 0.0f, slot.style->field_18, 0, true);
+        }
+    };
+
+    switch (Mode()) {
+    case 1:
+        if (!clipPlaying(geometryAnim))
+            ChangeMode(ViewType() >= 1 && ViewType() <= 2 ? 2 : 3);
+        break;
+    case 2:
+        idleModels();
+        if (!clipPlaying(geometryAnim))
+            ChangeMode(3);
+        break;
+    case 3:
+        idleModels();
+        if (flags & kFlag_Leaving) {
+            flags &= ~uint32_t(kFlag_Leaving);
+            Open(false, ViewType(), true);
+        }
+        break;
+    case 4:
+        idleModels();
+        if (!clipPlaying(geometryAnim))
+            ChangeMode(5);
+        break;
+    case 5:
+        if (!clipPlaying(geometryAnim)) {
+            if (g_game && g_game->cutsceneQueue.Count() == 0)
+                hud::SetAllEnabled(true, false);
+            ChangeMode(0);
+        }
+        break;
+    case 6:
+        if (!clipPlaying(photoAnim))
+            ChangeMode(7);
+        break;
+    case 7:
+        if (!photoScriptRunning())
+            ChangeMode(8);
+        break;
+    case 8:
+        photoTimer -= dt;
+        if (photoTimer <= 0.0f)
+            ChangeMode(9);
+        break;
+    case 9:
+        if (!photoScriptRunning())
+            FinishPhoto();
+        break;
+    case 10:
+        if (!clipPlaying(photoAnim))
+            ChangeMode(3);
+        break;
+    default:
+        break;
+    }
+
+    SelectPhotoTarget();
+    if (uiParentGroup && uiParentGroup->IsVisible())
+        UpdateViewUi(dt);
+    UpdateSubtitle(dt);
+    UpdateReticle();
+    UpdateTargetList();
+    UpdateInput();
+}
+
+// End of the photo (mode 9): back to viewing when scripts locked the gadget,
+// otherwise it is put away. The photographed target is recorded as a game
+// event, both photo markers are forgotten and the game world leaves the
+// photo state (AI entities visible, the treasure return HUD resumed).
+void BinocucomComponent::FinishPhoto()
+{
+    ChangeMode(IsLocked() ? 3 : 5);
+    if (photoTargetName != 0) {
+        if (owner && g_game) {
+            GameEvent event;
+            InitEvent07(event, reinterpret_cast<WorldObject*>(owner), photoTargetName);
+            g_game->RecordEvent(0xFFFFFFFFu, event);
+        }
+        photoTargetName = 0;
+    }
+    // NOTE: 0x00760FD8 copies a default marker in (photo options of flags78
+    // kept); the default's colour comes from 0x01164CA4 and its position
+    // from the zero vector 0x01164B40, as in SelectPhotoTarget.
+    auto resetMarker = [](goals::GoalMarker& marker) {
+        goals::GoalMarker none;
+        none.flags78 = 0x80000000u;
+        none.field_7C = 1.0f;
+        CopyPhotoMarker(marker, none);
+    };
+    resetMarker(photoMarker);
+    resetMarker(nearestMarker);
+    if (g_game) {
+        SetAiEntitiesVisible(true);
+        g_game->SetWorldFlags(0x2u | 0x4u, false);   // NOTE: the photo world flags, as in LeaveMode
+        g_game->SetReturnTreasureHudActive(true);
+        g_game->PauseReturnTreasure(false);
+    }
+}
+
+// The view's UI while it is shown (part of 0x002A9190).
+void BinocucomComponent::UpdateViewUi(float dt)
+{
+    UpdateCompass();
+    if (owner) {
+        // Zoom: where the camera's field of view sits between the widest
+        // (field_104) and narrowest (field_100) zoom, mapped onto the U
+        // offsets of the zoom arrow and the zoom bar textures.
+        float fov = 0.0f;
+        if (g_game && g_game->camera && g_game->camera->renderTarget)
+            fov = static_cast<agl::AglRenderTarget*>(g_game->camera->renderTarget)->fov * 57.2958f;
+        const float zoom = (fov - field_100) / (field_104 - field_100);
+        auto setU = [](agl::AglMaterial* material, float u) {
+            if (!material || !material->anim)
+                return;
+            agl::AglMaterialAnim::Channel& channel = material->anim->u;
+            channel.SetManual();
+            channel.value = u;
+        };
+        setU(reticleMaterial, float(g_uiBinocucomZoomArrowMinU) + zoom * (float(g_uiBinocucomZoomArrowMaxU) - float(g_uiBinocucomZoomArrowMinU)));
+        setU(meterMaterial, float(g_uiBinocucomZoomBarMinU) + zoom * (float(g_uiBinocucomZoomBarMaxU) - float(g_uiBinocucomZoomBarMinU)));
+    }
+    UpdateRadar();
+    if (ape::ApeGuiObject* readout = ape::FindGuiObject("BinocucomDisReadout", uiParentGroup))
+        readout->SetVisible(false);
+    if (ViewType() != 0)
+        return;
+
+    if (helpText && usage == 0)
+        UpdateHelpText(dt);
+    QueueWorldCallback(8, reinterpret_cast<void*>(&RenderCallback8), this, nullptr);
+    QueueWorldCallback(6, reinterpret_cast<void*>(&RenderCallback6), this, nullptr);
+    // The owner reports the time spent looking unless it is unaware (top
+    // byte of its flags all set).
+    if (owner && (owner->flags >> 24) != 0xFFu && g_game) {
+        GameEvent event;
+        InitEvent0A(event, dt, reinterpret_cast<WorldObject*>(owner));
+        g_game->RecordEvent(0xFFFFFFFFu, event);
+    }
+}
+
+// The help text of the plain photo view (part of 0x002A9190): a photo error
+// stays up for photoErrorTime, then the reticle's hint comes back; without
+// an error the tracked goal's cycling text fades out while a target is seen
+// and back in when it is lost (CtrlHintAlphaSpeed per second).
+void BinocucomComponent::UpdateHelpText(float dt)
+{
+    if (photoErrorTime > 0.0f) {
+        photoErrorTime -= dt;
+        if (photoErrorTime > 0.0f) {
+            const char* text = nullptr;
+            switch (photoFraming) {
+            case 0: text = g_uiBinocucomPhotoErrorZoomInStr.Get(); break;
+            case 1: text = g_uiBinocucomPhotoErrorZoomOutStr.Get(); break;
+            case 2: text = g_uiBinocucomPhotoErrorBadFramingStr.Get(); break;
+            case 3: text = g_uiBinocucomPhotoErrorNoItemsInViewStr.Get(); break;
+            default: break;
+            }
+            helpText->SetText(text, false);
+            ape::xml::Color8 color = helpText->GetColor();
+            SetColorAlpha(color, float(helpTextAlpha) / 255.0f);
+            helpText->SetColor(color);
+            return;
+        }
+        switch (reticle) {
+        case kReticle_Seen:
+            helpText->SetText(g_uiBinocucomCtrlHintMoveStr.Get(), false);
+            break;
+        case kReticle_None:
+        case kReticle_Partial:
+            helpText->SetText(g_uiBinocucomCtrlHintZoomInStr.Get(), false);
+            break;
+        case kReticle_Full:
+            helpText->SetText(g_uiBinocucomCtrlHintTakePhotoStr.Get(), false);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
+    photoErrorTime = 0.0f;
+    game::JobManager* jobs = game::GetJobManager();
+    goals::Goal* goal = jobs ? jobs->trackedGoal : nullptr;
+    if (!goal)
+        return;
+    if (!photoTarget && helpTextFade <= 0.0f) {
+        float fade = 0.0f;
+        const char* text = goal->CurrentCycleText(&fade);
+        helpText->SetText(text, false);
+        ape::xml::Color8 color = helpText->GetColor();
+        SetColorAlpha(color, float(helpTextAlpha) * fade / 255.0f);
+        helpText->SetColor(color);
+        return;
+    }
+    const float step = g_uiBinocucomCtrlHintAlphaSpeed * dt;
+    helpTextFade = ape::Clamp(helpTextFade + (photoTarget ? step : -step), 0.0f, 1.0f);
+    ape::xml::Color8 color = helpText->GetColor();
+    SetColorAlpha(color, float(helpTextAlpha) * helpTextFade / 255.0f);
+    helpText->SetColor(color);
+    if (helpTextFade <= 0.0f)
+        goal->ResetCycle();
+}
+
+// The subtitle line (part of 0x002A9190). A pending subtitle is shown in its
+// speaker's colour style and typed out, the preview models play the clips
+// that came with it (looping unless the model already shows that speaker).
+// A shown one stays up for field_190 seconds: once its sound is loaded the
+// typing is paced to the sound's length. The text moves up a line for every
+// line past MaxLines.
+void BinocucomComponent::UpdateSubtitle(float dt)
+{
+    auto* text = static_cast<objects::TypewriterLabel*>(subtitleText);
+    if (subtitlePending) {
+        if (subtitle) {
+            subtitle->SetVisible(true);
+            // NOTE: fallback colour 0x01164CC4 assumed white (as in Open).
+            ape::xml::Color8 color(0xFF, 0xFF, 0xFF, 0xFF);
+            if (hud::HudColorStyle* style = static_cast<hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(subtitleHash)))
+                color = ape::xml::Color8(style->colors[2][0], style->colors[2][1], style->colors[2][2], style->colors[2][3]);
+            field_190 = 1.0f;
+            if (text) {
+                text->SetColor(color);
+                text->SetTypedText(subtitleBuffer);
+                field_190 = float(text->glyphCount) * kRevealInterval + 0.01f;
+                text->revealInterval = kRevealInterval;
+            }
+        }
+        subtitleShown = true;
+        auto playTalk = [this](hud::HudModelSlot& slot, uint32_t clip) {
+            if (clip != 0 && slot.entity)
+                slot.entity->PlayClipByHash(1.0f, 0.25f, 0.0f, clip, 0, slot.styleName != subtitleHash);
+        };
+        playTalk(modelSlots[0], subtitle19C);
+        playTalk(modelSlots[1], subtitle1A0);
+        subtitlePending = false;
+    } else if (subtitleShown) {
+        if (subtitleSound && audio::IsRequestReady(subtitleSound)) {
+            const float duration =
+                std::max(audio::RequestDuration(subtitleSound) - g_uiBinocucomDisplayRateFudgeFactor, 0.5f);
+            if (text) {
+                // NOTE: with no glyphs the console divides by zero; the
+                // port keeps the text fully shown and the line up briefly.
+                if (text->glyphCount != 0) {
+                    text->revealInterval = duration / float(text->glyphCount);
+                    field_190 = duration;
+                } else {
+                    text->revealInterval = 0.0f;
+                    field_190 = 0.01f;
+                }
+            }
+            audio::Requests().Release(subtitleSound);
+            subtitleSound = nullptr;
+        }
+        field_190 -= dt;
+        if (field_190 <= 0.0f)
+            subtitleShown = false;
+    }
+
+    if (text) {
+        const uint32_t lines = uint32_t(text->progress[1]);
+        const float spacing = text->GetLineSpacing();
+        float y = field_B4;
+        const uint32_t maxLines = uint32_t(int32_t(g_uiBinocucomMaxLines));
+        if (lines > maxLines)
+            y -= float(lines - maxLines) * spacing;
+        ape::Vec3 position = text->GetPosition();
+        position.y = y;
+        text->SetPosition(position);
+    }
+}
 
 } // namespace components
 } // namespace sly

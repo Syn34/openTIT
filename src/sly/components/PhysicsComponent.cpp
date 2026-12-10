@@ -23,11 +23,12 @@
 namespace sly {
 namespace components {
 
-namespace {
-
 // Havok.Default.EnableCharacterPush (0x0106B9A4): characters may push each
-// other. NOTE: the default is not decoded; taken as off.
+// other (also read by physics::World::StepFrame). NOTE: the default is not
+// decoded; taken as off.
 ape::TuningBool g_havokEnableCharacterPush("Havok.Default.EnableCharacterPush", false);
+
+namespace {
 
 constexpr ape::Vec3 kWorldUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
 

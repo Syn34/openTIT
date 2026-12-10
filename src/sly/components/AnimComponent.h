@@ -74,8 +74,10 @@ public:
     // from `startTime`, blending over `blendTime`; with `duration` > 0 the
     // speed is chosen so that the rest of the clip takes that long. Sounds
     // attached for the layer (any layer for ~0u) are stopped first.
+    // `skeletonMap` names the skeleton map the layer is retargeted through
+    // (0 = none); `easeCurve` / `weightList` go to AnimLayer::Play.
     bool PlayClip(float speed, float startTime, float blendTime, float duration, uint32_t clip, uint32_t anim,
-                  bool loop, uint32_t listener);
+                  bool loop, uint32_t skeletonMap, int easeCurve = -1, uint32_t weightList = 0);
     // 0x00298270: plays the clip `clip` additively on the layer `anim` as its
     // secondary control (weighted by field_17C). False when there is no
     // controller or clip. NOTE: the last argument is not used.
@@ -115,8 +117,11 @@ public:
     // set does not know are played as plain animations. `speedScale` scales
     // the clip's speed; a non-zero `blendTime` is replaced by the clip's
     // blend-in; `duration` > 0 fits the playback into that time.
+    // `listener` is the skeleton map name hash for clips the set does not
+    // know; `easeCurve` / `weightList` likewise only apply to those (a set
+    // clip uses its blend type and channel map unless `weightList` is set).
     bool PlayAnim(float speedScale, float blendTime, float controlValue, float duration, uint32_t clip,
-                  uint32_t anim, bool loop, int listener);
+                  uint32_t anim, bool loop, int listener, int easeCurve = -1, uint32_t weightList = 0);
     // 0x0029817C: the same with the clip given by name.
     bool PlayAnimByName(float speedScale, float blendTime, float controlValue, float duration, const char* clip,
                         uint32_t anim, bool loop, int listener);
@@ -125,8 +130,8 @@ public:
     // first one's length; without both layers only `clipA` plays on a new
     // layer. Sounds attached for `animA` (every sound for ~0u) stop first.
     bool PlayBlend(float weightA, float weightB, float speed, float blendTime, float startTime, uint32_t clipA,
-                   uint32_t clipB, uint32_t animA, uint32_t animB, bool loop, uint32_t listenerA,
-                   uint32_t listenerB);
+                   uint32_t clipB, uint32_t animA, uint32_t animB, bool loop, uint32_t skeletonMapA,
+                   uint32_t skeletonMapB, int easeCurve = -1);
 
     // 0x00299674: runs the timed events of the clips playing on the
     // controller's first eight layers.

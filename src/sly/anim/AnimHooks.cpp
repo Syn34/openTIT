@@ -179,6 +179,31 @@ void HkAnimationSampleTracks(const HkaAnimation* animation, float time, HkQsTran
         LerpTransform(a[i], b[i], blend, out[i]);
 }
 
+void HkAnimationSampleFloatTracks(const HkaAnimation* animation, float time, float* out)
+{
+    const int32_t tracks = animation->floatTrackCount;
+    if (tracks <= 0)
+        return;
+    const int32_t frames = animation->frameCount;
+    if (frames <= 0 || static_cast<int32_t>(animation->floatFrames.size()) < frames * tracks) {
+        for (int32_t i = 0; i < tracks; ++i)
+            out[i] = 0.0f;
+        return;
+    }
+    float frame = 0.0f;
+    if (frames > 1 && animation->duration > 0.0f) {
+        const float t = std::min(std::max(time, 0.0f), animation->duration);
+        frame = t / animation->duration * float(frames - 1);
+    }
+    const int32_t first = std::min(static_cast<int32_t>(frame), frames - 1);
+    const int32_t second = std::min(first + 1, frames - 1);
+    const float blend = frame - float(first);
+    const float* a = &animation->floatFrames[size_t(first) * tracks];
+    const float* b = &animation->floatFrames[size_t(second) * tracks];
+    for (int32_t i = 0; i < tracks; ++i)
+        out[i] = a[i] + (b[i] - a[i]) * blend;
+}
+
 void HkControlUpdate(HkaAnimationControl* control, float dt)
 {
     // Ease.
@@ -219,6 +244,178 @@ void HkControlUpdate(HkaAnimationControl* control, float dt)
         if (last)
             break;
     }
+}
+
+namespace {
+ape::Vec3 RotateVector(const ape::Vec4& q, const ape::Vec3& v)
+{
+    const ape::Vec4 p{v.x, v.y, v.z, 0.0f};
+    const ape::Vec4 conj{-q.x, -q.y, -q.z, q.w};
+    const ape::Vec4 r = MulQuat(MulQuat(q, p), conj);
+    return {r.x, r.y, r.z, 0.0f};
+}
+} // namespace
+
+HkQsTransform HkQsMul(const HkQsTransform& a, const HkQsTransform& b)
+{
+    HkQsTransform out;
+    const ape::Vec3 scaled{b.translation.x * a.scale.x, b.translation.y * a.scale.y, b.translation.z * a.scale.z, 0.0f};
+    const ape::Vec3 moved = RotateVector(a.rotation, scaled);
+    out.translation = {a.translation.x + moved.x, a.translation.y + moved.y, a.translation.z + moved.z, 0.0f};
+    out.rotation = MulQuat(a.rotation, b.rotation);
+    NormalizeQuat(out.rotation);
+    out.scale = {a.scale.x * b.scale.x, a.scale.y * b.scale.y, a.scale.z * b.scale.z, 0.0f};
+    return out;
+}
+
+HkQsTransform HkQsMulInverseMul(const HkQsTransform& a, const HkQsTransform& b)
+{
+    auto safeInv = [](float v) { return std::fabs(v) > 1e-12f ? 1.0f / v : 0.0f; };
+    const ape::Vec4 inv{-a.rotation.x, -a.rotation.y, -a.rotation.z, a.rotation.w};
+    const ape::Vec3 delta{b.translation.x - a.translation.x, b.translation.y - a.translation.y,
+                          b.translation.z - a.translation.z, 0.0f};
+    const ape::Vec3 local = RotateVector(inv, delta);
+    HkQsTransform out;
+    out.translation = {local.x * safeInv(a.scale.x), local.y * safeInv(a.scale.y), local.z * safeInv(a.scale.z), 0.0f};
+    out.rotation = MulQuat(inv, b.rotation);
+    NormalizeQuat(out.rotation);
+    out.scale = {b.scale.x * safeInv(a.scale.x), b.scale.y * safeInv(a.scale.y), b.scale.z * safeInv(a.scale.z), 0.0f};
+    return out;
+}
+
+HkQsTransform HkQsBlendLayer(const HkQsTransform& base, const HkQsTransform& layer, float translationWeight,
+                             float rotationWeight)
+{
+    HkQsTransform out;
+    HkQsTransform lerped;
+    LerpTransform(base, layer, translationWeight, lerped);
+    out.translation = lerped.translation;
+    LerpTransform(base, layer, rotationWeight, lerped);
+    out.rotation = lerped.rotation;
+    out.scale = base.scale;
+    return out;
+}
+
+void HkPoseModelSpaceTransforms(const HkaPose* pose, std::vector<HkQsTransform>& out)
+{
+    const int32_t count = pose->BoneCount();
+    out.resize(size_t(count));
+    for (int32_t i = 0; i < count; ++i) {
+        const int32_t parent = pose->ParentOf(i);
+        out[size_t(i)] = (parent >= 0 && parent < i) ? HkQsMul(out[size_t(parent)], pose->local[size_t(i)])
+                                                     : pose->local[size_t(i)];
+    }
+}
+
+void HkPoseSetModelSpaceTransforms(HkaPose* pose, const std::vector<HkQsTransform>& model)
+{
+    const int32_t count = std::min(pose->BoneCount(), int32_t(model.size()));
+    for (int32_t i = 0; i < count; ++i) {
+        const int32_t parent = pose->ParentOf(i);
+        pose->local[size_t(i)] = (parent >= 0 && parent < i) ? HkQsMulInverseMul(model[size_t(parent)], model[size_t(i)])
+                                                             : model[size_t(i)];
+        pose->modelDirty[size_t(i)] = 1;
+    }
+}
+
+// @func 0x0076F618 HkQuatNormalizePositiveW
+ape::Vec4 HkQuatNormalizePositiveW(const ape::Vec4& q)
+{
+    const float lengthSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    // A zero quaternion stays zero (no division by zero).
+    float scale = lengthSq > 0.0f ? 1.0f / std::sqrt(lengthSq) : 0.0f;
+    if (q.w < 0.0f)
+        scale = -scale;
+    return {q.x * scale, q.y * scale, q.z * scale, q.w * scale};
+}
+
+// @func 0x0076F6B8 HkQsBlendAddMul
+void HkQsBlendAddMul(HkQsTransform& sum, const HkQsTransform& t, float weight)
+{
+    sum.translation.x += t.translation.x * weight;
+    sum.translation.y += t.translation.y * weight;
+    sum.translation.z += t.translation.z * weight;
+    sum.scale.x += t.scale.x * weight;
+    sum.scale.y += t.scale.y * weight;
+    sum.scale.z += t.scale.z * weight;
+    // Rotations are summed on the same hemisphere as the running sum.
+    const float dot = sum.rotation.x * t.rotation.x + sum.rotation.y * t.rotation.y + sum.rotation.z * t.rotation.z +
+                      sum.rotation.w * t.rotation.w;
+    const float w = dot < 0.0f ? -weight : weight;
+    sum.rotation.x += t.rotation.x * w;
+    sum.rotation.y += t.rotation.y * w;
+    sum.rotation.z += t.rotation.z * w;
+    sum.rotation.w += t.rotation.w * w;
+}
+
+// @func 0x0076F778 HkQsBlendNormalize
+void HkQsBlendNormalize(HkQsTransform& sum, float totalWeight)
+{
+    constexpr float kEpsilon = 1.1920929e-07f;
+    if (std::fabs(totalWeight) < kEpsilon) {
+        sum = HkQsTransform();
+        return;
+    }
+    const float inv = 1.0f / totalWeight;
+    sum.translation = {sum.translation.x * inv, sum.translation.y * inv, sum.translation.z * inv, 0.0f};
+    sum.scale = {sum.scale.x * inv, sum.scale.y * inv, sum.scale.z * inv, 0.0f};
+    ape::Vec4& q = sum.rotation;
+    const float lengthSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (lengthSq < kEpsilon) {
+        q = {0.0f, 0.0f, 0.0f, 1.0f};
+    } else {
+        const float invLength = 1.0f / std::sqrt(lengthSq);
+        q = {q.x * invLength, q.y * invLength, q.z * invLength, q.w * invLength};
+    }
+    const ape::Vec3& sc = sum.scale;
+    if (sc.x * sc.x + sc.y * sc.y + sc.z * sc.z < kEpsilon)
+        sum.scale = {1.0f, 1.0f, 1.0f, 0.0f};
+}
+
+namespace {
+HkQsTransform ModelTransform(const HkaPose& pose, int32_t bone)
+{
+    HkQsTransform model = pose.local[size_t(bone)];
+    for (int32_t parent = pose.ParentOf(bone); parent >= 0; parent = pose.ParentOf(parent))
+        model = HkQsMul(pose.local[size_t(parent)], model);
+    return model;
+}
+} // namespace
+
+// @func 0x0076F9E0 HkaPose::SetBoneModelSpace
+void HkaPose::SetBoneModelSpace(int32_t bone, const HkQsTransform& model, bool propagate)
+{
+    if (bone < 0 || bone >= BoneCount())
+        return;
+    // Without propagation the direct children keep their model frames.
+    std::vector<std::pair<int32_t, HkQsTransform>> children;
+    if (!propagate) {
+        for (int32_t child = bone + 1; child < BoneCount(); ++child)
+            if (ParentOf(child) == bone)
+                children.emplace_back(child, ModelTransform(*this, child));
+    }
+    const int32_t parent = ParentOf(bone);
+    SetBoneLocalSpace(bone, parent >= 0 ? HkQsMulInverseMul(ModelTransform(*this, parent), model) : model);
+    for (const auto& child : children)
+        SetBoneLocalSpace(child.first, HkQsMulInverseMul(model, child.second));
+}
+
+// @func 0x0076FF30 HkCcdIkSolver::AddConstraint
+void HkCcdIkSolver::AddConstraint(const Constraint& constraint)
+{
+    constraints.push_back(constraint);
+}
+
+// @func 0x0076EE7C HkPoseCopy
+void HkPoseCopy(HkaPose* dst, const HkaPose* src)
+{
+    if (!dst || !src || dst == src)
+        return;
+    dst->skeleton = src->skeleton;
+    dst->local = src->local;
+    dst->model = src->model;
+    dst->modelDirty = src->modelDirty;
+    dst->floats = src->floats;
 }
 
 // Havok hkaAnimatedSkeleton::stepDeltaTime: every control is updated.
@@ -315,6 +512,48 @@ void HkSkeletonSampleIntoPose(HkaAnimatedSkeleton* skeleton, HkaPose* pose)
         pose->SetBoneLocalSpace(bone, b.Result());
     }
 
+    // Float slots: weighted average of the normal controls' float tracks,
+    // the reference value filling up to the threshold like the bones.
+    const int32_t slotCount = int32_t(pose->floats.size());
+    if (slotCount > 0) {
+        std::vector<float> sum(size_t(slotCount), 0.0f), total(size_t(slotCount), 0.0f);
+        std::vector<float> values;
+        for (int32_t i = 0; i < skeleton->controlCount; ++i) {
+            const HkaAnimationControl& c = *skeleton->controls[i];
+            const float weight = ControlWeight(c);
+            if (weight <= 0.0f || !c.binding || !c.binding->animation ||
+                c.binding->blendHint == HkaAnimationBinding::kBlend_Additive)
+                continue;
+            const HkaAnimation* animation = c.binding->animation;
+            if (animation->floatTrackCount <= 0)
+                continue;
+            values.resize(size_t(animation->floatTrackCount));
+            HkAnimationSampleFloatTracks(animation, c.localTime, values.data());
+            const auto& map = c.binding->floatTrackToSlot;
+            for (int32_t track = 0; track < animation->floatTrackCount; ++track) {
+                const int32_t slot = map.empty() ? track : (track < int32_t(map.size()) ? map[track] : -1);
+                if (slot < 0 || slot >= slotCount)
+                    continue;
+                sum[size_t(slot)] += values[size_t(track)] * weight;
+                total[size_t(slot)] += weight;
+            }
+        }
+        for (int32_t slot = 0; slot < slotCount; ++slot) {
+            const float reference = (bones && bones->referenceFloats && slot < bones->referenceFloatCount)
+                                        ? bones->referenceFloats[slot]
+                                        : 0.0f;
+            float w = total[size_t(slot)];
+            float v = sum[size_t(slot)];
+            const float fill = skeleton->referencePoseWeightThreshold - w;
+            if (fill > 0.0f || w <= 0.0f) {
+                const float f = fill > 0.0f ? fill : 1.0f;
+                v += reference * f;
+                w += f;
+            }
+            pose->floats[size_t(slot)] = v / w;
+        }
+    }
+
     for (int32_t i = 0; i < skeleton->controlCount; ++i) {
         const HkaAnimationControl& c = *skeleton->controls[i];
         const float weight = ControlWeight(c);
@@ -376,7 +615,18 @@ HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t m
         EnsureTrackWeights(control, binding->animation->transformTrackCount);
     return control;
 }
-// hkaDefaultAnimationControl::addDefaultControlListener (0x00A4CC64).
+// Mapper data of a control (0x00A4CC64).
+void HkControlSetSkeletonMapper(HkaAnimationControl* control, HkaSkeletonMapper* mapper)
+{
+    if (!control)
+        return;
+    if (control->mapper)
+        HkRemoveReference(control->mapper);
+    control->mapper = mapper;
+    if (mapper)
+        HkAddReference(mapper);
+}
+// Adds a default control listener.
 void HkControlAddListener(HkaAnimationControl* control, void* listener)
 {
     if (!control || !listener)
@@ -424,6 +674,10 @@ void HkaPose::SetToReferencePose()
                        : HkQsTransform{};
         modelDirty[i] = 1;
     }
+    floats.assign(skeleton ? size_t(std::max(skeleton->floatSlotCount, 0)) : 0u, 0.0f);
+    for (size_t i = 0; i < floats.size(); ++i)
+        if (skeleton->referenceFloats && int32_t(i) < skeleton->referenceFloatCount)
+            floats[i] = skeleton->referenceFloats[i];
 }
 
 // Model frame of a bone = its local transform followed by its parent's model
@@ -490,11 +744,6 @@ namespace anim {
 HkStreamReader* HkNewBufferedReader(HkStreamReader* inner, int) { return inner; }
 // TODO(0x007D48C4 hkReferencedObject::addReference)
 void HkAddReference(void*) {}
-// TODO(0x00802E08 hkSerializeUtil::load)
-void* HkLoadResource(HkStreamReader*) { return nullptr; }
-// TODO(0x007FECB8 / 0x00A39858 / 0x00802B08 Havok resource contents)
-void* HkResourceRootContainer(void*) { return nullptr; }
-HkaAnimationContainer* HkResourceAnimationContainer(void*) { return nullptr; }
-HkaAnimationContainer* HkRootFindAnimationContainer(void*) { return nullptr; }
+// HkLoadResource and the resource content queries: HavokPackfile.cpp.
 } // namespace anim
 } // namespace sly

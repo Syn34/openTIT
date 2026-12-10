@@ -494,8 +494,9 @@ void ProjectorComponent::SetVisible(bool show, bool)
 }
 
 // @func 0x0028BD40 ProjectorComponent::AnimEventCallback
-void ProjectorComponent::AnimEventCallback(float value, void*, ProjectorComponent* projector, const char* event)
+void ProjectorComponent::AnimEventCallback(const char* event, void*, void* context, float value)
 {
+    auto* projector = static_cast<ProjectorComponent*>(context);
     if (!projector || !event || crt::StrCmp(event, kScaleEvent) != 0)
         return;
     if (projector->scale != value) {

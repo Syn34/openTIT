@@ -7,13 +7,15 @@
 // It is the radar: the constructor names its parts "RadarBlipPlayer_NN",
 // "RadarBlipEnemy_NN", "RadarBlipGoal_NN", "RadarBlipGoalEdge_NN",
 // "RadarBlipHideout", "RadarBlipFollow", "RadarBlipBottle_NN" and
-// "RadarBlipSafe_01". Its per-frame update (0x00382308, 7.5 KB) is not
-// ported yet.
+// "RadarBlipSafe_01". Its per-frame update is 0x00382308.
 #pragma once
 
 #include "sly/game/hud/HudManager.h"
 
 namespace sly {
+class SlyGame;
+namespace components { class RadarComponent; }
+namespace entity { class Entity; }
 namespace hud {
 
 class HudType8000 : public HudObject {
@@ -91,6 +93,9 @@ public:
     void PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera, const ape::Matrix34& toRadar,
                    bool project) const;
 
+    // 0x00382308: the radar's frame (blips, then the show / hide states).
+    void Update(float dt) override;
+
     // @func 0x00772808 HudType8000::Blocked
     bool Blocked() const { return (stateWord & (kF_Blocked | kF_Suppressed)) != 0; }
 
@@ -114,6 +119,14 @@ public:
 
 private:
     void HideParts();
+    // Parts of Update (0x00382308).
+    void UpdateBlips(SlyGame& game, entity::Entity* player, components::RadarComponent* radar);
+    void UpdateBottleBlips(SlyGame& game, const ape::Vec3& playerPos, const ape::Matrix34& toRadar, uint32_t order);
+    bool RadarOffset(const ape::Vec3& position, const ape::Vec3& player, const ape::Matrix34& toRadar,
+                     ape::Vec3& offset, float& distance) const;
+    ape::Matrix34 RadarBlipFrame(const ape::Vec3& offset) const;
+    void PlaceFixedBlip(ape::world::ApeObj* blip, const ape::Vec3& position, const ape::Vec3& player,
+                        const ape::Matrix34& toRadar, ape::xml::Color8 color, uint32_t order) const;
 };
 
 } // namespace hud

@@ -224,6 +224,9 @@ void RigidBodyRemoveEntityListener(void* body, void* listener);
 void RigidBodyActivate(void* body);
 // Wakes the body (0x0091A4C8) and applies a linear impulse (motion slot 21).
 void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse);
+// Wakes the body and applies `force` over `dt` seconds (hkpMotion::applyForce,
+// motion slot 24).
+void RigidBodyApplyForce(void* body, float dt, const ape::Vec3& force);
 // Wakes the body and applies `impulse` at the world point `point`
 // (hkpMotion::applyPointImpulse, motion slot 22).
 void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape::Vec3& point);

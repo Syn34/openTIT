@@ -25,6 +25,7 @@ constexpr uint32_t kSearchChunk = 0x400;
 std::vector<ZipArchive*> g_archives;
 size_t g_archivePeak = 0;
 
+// @func 0x005DBCB0 crc32 (zlib 1.2.3)
 uint32_t Crc32(uint32_t crc, const uint8_t* data, size_t length)
 {
     static const struct Table {

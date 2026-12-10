@@ -729,5 +729,21 @@ Entity* LaunchDirectProjectile(const ProjectileLaunch& launch)
     return projectile;
 }
 
+// @func 0x000EFE28 PhysicalEntity::Shove
+void PhysicalEntity::Shove(const ape::Vec3& force)
+{
+    constexpr float kShoveTime = 0.01f;
+    constexpr uint32_t kState_Shoved = 0x86E4250Fu;   // NOTE: name unknown
+    void* rigidBody = GetRenderObject();
+    RigidBodyActivate(rigidBody);
+    RigidBodyApplyForce(rigidBody, kShoveTime, {force.x, force.y, force.z, 0.0f});
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+    if (!script)
+        return;
+    const ape::ApeAnimScriptState* state = script->GetState();
+    if (!state || state->GetNameHash() != kState_Shoved)
+        script->SetStateAndUpdate(kState_Shoved);
+}
+
 } // namespace entity
 } // namespace sly

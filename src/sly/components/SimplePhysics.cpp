@@ -37,6 +37,22 @@ void SimplePhysicsComponent::ResetState()
         PhysicsWorldRemovePhantom(physicsWorld, phantom);
 }
 
+// @func 0x002BBE20 SimplePhysicsComponent::Update
+void SimplePhysicsComponent::Update(float dt)
+{
+    if (!(flags & kFlag_InWorld) || dt < 1e-5f || !PhysicsWorldPresent(physicsWorld))
+        return;
+    const ape::Matrix34& transform = owner->transform;
+    position = transform.translation;
+    position.pad = 0.0f;
+    ProxySetPosition(proxy, position);
+    // The phantom takes the owner's rotation and position (w lanes cleared).
+    ape::Matrix34 phantomTransform = transform;
+    phantomTransform.xAxis.pad = phantomTransform.yAxis.pad = phantomTransform.zAxis.pad = 0.0f;
+    phantomTransform.translation.pad = 0.0f;
+    PhantomSetTransform(ProxyShapePhantom(proxy), phantomTransform);
+}
+
 // @func 0x002BC124 SimplePhysicsComponent::PostUpdate
 void SimplePhysicsComponent::PostUpdate(float) {}
 
@@ -55,6 +71,8 @@ bool PhysicsWorldPresent(void* physicsWorld) { (void)physicsWorld; return false;
 void PhysicsWorldAddPhantom(void* physicsWorld, void* phantom) { (void)physicsWorld; (void)phantom; }
 void PhysicsWorldRemovePhantom(void* physicsWorld, void* phantom) { (void)physicsWorld; (void)phantom; }
 void HavokRelease(void* object) { (void)object; }
+void ProxySetPosition(void* proxy, const ape::Vec3& position) { (void)proxy; (void)position; }
+void PhantomSetTransform(void* phantom, const ape::Matrix34& transform) { (void)phantom; (void)transform; }
 
 } // namespace components
 } // namespace sly

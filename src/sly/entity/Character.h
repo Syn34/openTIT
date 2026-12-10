@@ -220,6 +220,13 @@ public:
     // After a teleport: crawl on a nearby crawl spline when the character
     // can, else fall (0x0012BF70).
     void SettleAfterTeleport();
+    // A checkpoint's "attachToWallAtCheckPoint": the wall climb component
+    // takes the character's frame and, when it finds a wall ahead, the
+    // character starts climbing (layer 0 state 7).
+    void AttachToWall();
+    // After being placed: takes a crawl spline, or else a rail-like spline
+    // of an allowed kind within `radius` (0x0012C968).
+    void SettleAfterMove(float radius, uint32_t controlMask);
     // Starts using `partner`'s interaction (0x0012D0F0).
     void BeginInteraction(Entity* partner);
 
@@ -261,6 +268,9 @@ public:
     // Shows (or hides) the definition's HUD prompts of a player character
     // (0x001231B8).
     void ShowHudPrompts(bool show);
+    // Per-frame HUD prompts of newly usable abilities (three slots, chosen
+    // by prompt variant and priority) and the second bar of meter B.
+    void UpdateAbilityPrompts(float dt);
     // @func 0x0012D354 Character::HideHudPrompts
     void HideHudPrompts() { ShowHudPrompts(false); }
     // Flags (flags3C8 bit 1) that some prompt stays up for good (0x0012E5E8).
@@ -432,17 +442,21 @@ public:
         uint8_t& state = abilities.state[index];
         state = uint8_t((state & ~kAbility_Blocked) | (blocked ? kAbility_Blocked : 0));
     }
-    // Bits 3-5 of the ability's state byte. NOTE: meaning unknown (a small
-    // per-ability counter or level).
+    // Bits 3-5 of the ability's state byte: the HUD prompt variant to show
+    // (0 none, 1 AbilityInfo::prompt, 2 altPrompt; see UpdateAbilityPrompts).
     // @func 0x0074BFE0 Character::SetAbilityBits3
     void SetAbilityBits3(int index, uint8_t value)
     {
         uint8_t& state = abilities.state[index];
         state = uint8_t((state & 0xC7) | ((value & 7) << 3));
     }
-    int16_t field_300 = -1;                         // 0x300 NOTE: reset with the abilities
-    int16_t field_308 = -1;                         // 0x308
-    int16_t field_310 = -1;                         // 0x310
+    // 0x2FC three HUD ability prompt slots (stride 8): time left and the
+    // ability shown (-1: free). See UpdateAbilityPrompts.
+    struct AbilityPromptSlot {
+        float timer = 0.0f;
+        int16_t ability = -1;
+    };
+    AbilityPromptSlot abilityPrompts[3];
     // 0x314 records of 0x10 bytes: in use (+0x00) and the script (+0x08);
     // the used records come first.
     bool animScriptUsed[8] = {};

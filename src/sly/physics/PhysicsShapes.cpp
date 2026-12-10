@@ -341,6 +341,358 @@ ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b)
     return out;
 }
 
+// -- triangle meshes ---------------------------------------------------------------
+
+void TriangleMesh::Finish()
+{
+    radius = 0.0f;
+    if (vertices.empty()) {
+        bounds = {};
+        return;
+    }
+    bounds.min = bounds.max = vertices.front();
+    for (const ape::Vec3& v : vertices) {
+        bounds.min = V(std::min(bounds.min.x, v.x), std::min(bounds.min.y, v.y), std::min(bounds.min.z, v.z));
+        bounds.max = V(std::max(bounds.max.x, v.x), std::max(bounds.max.y, v.y), std::max(bounds.max.z, v.z));
+        radius = std::max(radius, std::sqrt(Dot(v, v)));
+    }
+}
+
+void TriangleMesh::Corners(size_t index, ape::Vec3& a, ape::Vec3& b, ape::Vec3& c) const
+{
+    const Triangle& t = triangles[index];
+    a = vertices[t.v[0]];
+    b = vertices[t.v[1]];
+    c = vertices[t.v[2]];
+}
+
+int TriangleMesh::FindKey(uint32_t key) const
+{
+    for (size_t i = 0; i < triangles.size(); ++i)
+        if (triangles[i].key == key)
+            return int(i);
+    return -1;
+}
+
+namespace {
+
+// The mesh's frame in world space (owner frame and shape offset).
+ape::Matrix34 MeshFrame(const Shape& shape, const ape::Matrix34& owner)
+{
+    return shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
+}
+
+ape::Aabb TransformBounds(const ape::Aabb& box, const ape::Matrix34& frame)
+{
+    const ape::Vec3 centre = TransformPoint(frame, Scale(VAdd(box.min, box.max), 0.5f));
+    const ape::Vec3 half = Scale(VSub(box.max, box.min), 0.5f);
+    ape::Vec3 extent = V(0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 3; ++i) {
+        const ape::Vec3& axis = Axis(frame, i);
+        const float h = Component(half, i);
+        extent = VAdd(extent, V(std::fabs(axis.x) * h, std::fabs(axis.y) * h, std::fabs(axis.z) * h));
+    }
+    return { VSub(centre, extent), VAdd(centre, extent) };
+}
+
+// World box into the mesh's local space (conservative).
+ape::Aabb InverseTransformBounds(const ape::Aabb& box, const ape::Matrix34& frame)
+{
+    ape::Matrix34 inverse;
+    inverse.xAxis = V(frame.xAxis.x, frame.yAxis.x, frame.zAxis.x);
+    inverse.yAxis = V(frame.xAxis.y, frame.yAxis.y, frame.zAxis.y);
+    inverse.zAxis = V(frame.xAxis.z, frame.yAxis.z, frame.zAxis.z);
+    inverse.translation = V(0.0f, 0.0f, 0.0f);
+    inverse.translation = Scale(RotateVector(inverse, frame.translation), -1.0f);
+    return TransformBounds(box, inverse);
+}
+
+bool BoxesTouch(const ape::Aabb& a, const ape::Aabb& b)
+{
+    return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y &&
+           a.min.z <= b.max.z && a.max.z >= b.min.z;
+}
+
+ape::Aabb TriangleBounds(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c)
+{
+    return { V(std::min({ a.x, b.x, c.x }), std::min({ a.y, b.y, c.y }), std::min({ a.z, b.z, c.z })),
+             V(std::max({ a.x, b.x, c.x }), std::max({ a.y, b.y, c.y }), std::max({ a.z, b.z, c.z })) };
+}
+
+// Closest point of triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5).
+ape::Vec3 ClosestOnTriangle(const ape::Vec3& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c)
+{
+    const ape::Vec3 ab = VSub(b, a), ac = VSub(c, a), ap = VSub(p, a);
+    const float d1 = Dot(ab, ap), d2 = Dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f)
+        return a;
+    const ape::Vec3 bp = VSub(p, b);
+    const float d3 = Dot(ab, bp), d4 = Dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3)
+        return b;
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+        return VAdd(a, Scale(ab, d1 / (d1 - d3)));
+    const ape::Vec3 cp = VSub(p, c);
+    const float d5 = Dot(ab, cp), d6 = Dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6)
+        return c;
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+        return VAdd(a, Scale(ac, d2 / (d2 - d6)));
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+        return VAdd(b, Scale(VSub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+    const float denom = 1.0f / (va + vb + vc);
+    return VAdd(a, VAdd(Scale(ab, vb * denom), Scale(ac, vc * denom)));
+}
+
+ape::Vec3 Normalized(const ape::Vec3& v, const ape::Vec3& fallback)
+{
+    const float len = std::sqrt(Dot(v, v));
+    return len > 1e-8f ? Scale(v, 1.0f / len) : fallback;
+}
+
+// Segment [from, to] against triangle abc, both sides (Moller-Trumbore).
+bool SegmentTriangle(const ape::Vec3& from, const ape::Vec3& to, const ape::Vec3& a, const ape::Vec3& b,
+                     const ape::Vec3& c, float& fraction)
+{
+    const ape::Vec3 dir = VSub(to, from), e1 = VSub(b, a), e2 = VSub(c, a);
+    const ape::Vec3 p = Cross(dir, e2);
+    const float det = Dot(e1, p);
+    if (std::fabs(det) < 1e-12f)
+        return false;
+    const float inv = 1.0f / det;
+    const ape::Vec3 s = VSub(from, a);
+    const float u = Dot(s, p) * inv;
+    if (u < 0.0f || u > 1.0f)
+        return false;
+    const ape::Vec3 q = Cross(s, e1);
+    const float v = Dot(dir, q) * inv;
+    if (v < 0.0f || u + v > 1.0f)
+        return false;
+    const float t = Dot(e2, q) * inv;
+    if (t < 0.0f || t > 1.0f)
+        return false;
+    fraction = t;
+    return true;
+}
+
+// A primitive against one world-space triangle; the normal points from the
+// triangle to the primitive.
+bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c,
+                       ape::Vec3& normal, float& depth)
+{
+    const ape::Vec3 faceNormal = Normalized(Cross(VSub(b, a), VSub(c, a)), V(0.0f, 1.0f, 0.0f));
+    if (p.kind == ShapeKind::Sphere || p.kind == ShapeKind::Capsule) {
+        ape::Vec3 centre = p.frame.translation;
+        if (p.kind == ShapeKind::Capsule) {
+            ape::Vec3 s0, s1;
+            CapsuleSegment(p, s0, s1);
+            float t;
+            if (SegmentTriangle(s0, s1, a, b, c, t)) {
+                // The axis pierces the triangle: push out along the face
+                // normal by the deeper end.
+                const float d0 = Dot(VSub(s0, a), faceNormal), d1 = Dot(VSub(s1, a), faceNormal);
+                const bool up = std::fabs(d0) > std::fabs(d1) ? d0 > 0.0f : d1 > 0.0f;
+                normal = up ? faceNormal : Scale(faceNormal, -1.0f);
+                depth = p.radius + std::min(std::fabs(d0), std::fabs(d1));
+                return true;
+            }
+            // Nearest axis point: the end points against the face and the
+            // axis against the three edges.
+            float best = 3.4e38f;
+            auto consider = [&](const ape::Vec3& onAxis, const ape::Vec3& onTriangle) {
+                const ape::Vec3 d = VSub(onAxis, onTriangle);
+                const float distSq = Dot(d, d);
+                if (distSq < best) {
+                    best = distSq;
+                    centre = onAxis;
+                }
+            };
+            consider(s0, ClosestOnTriangle(s0, a, b, c));
+            consider(s1, ClosestOnTriangle(s1, a, b, c));
+            const ape::Vec3 corners[3] = { a, b, c };
+            for (int i = 0; i < 3; ++i) {
+                ape::Vec3 onAxis, onEdge;
+                ClosestSegmentPoints(s0, s1, corners[i], corners[(i + 1) % 3], onAxis, onEdge);
+                consider(onAxis, onEdge);
+            }
+        }
+        const ape::Vec3 closest = ClosestOnTriangle(centre, a, b, c);
+        const ape::Vec3 d = VSub(centre, closest);
+        const float distSq = Dot(d, d);
+        if (distSq > p.radius * p.radius)
+            return false;
+        const float dist = std::sqrt(distSq);
+        normal = dist > 1e-6f ? Scale(d, 1.0f / dist)
+                              : (Dot(VSub(centre, a), faceNormal) >= 0.0f ? faceNormal : Scale(faceNormal, -1.0f));
+        depth = p.radius - dist;
+        return true;
+    }
+
+    // Box: separating axes (face normal, three box axes, nine edge crosses);
+    // the axis of least overlap gives the push.
+    const ape::Vec3 corners[3] = { a, b, c };
+    const ape::Vec3 edges[3] = { VSub(b, a), VSub(c, b), VSub(a, c) };
+    ape::Vec3 axes[13];
+    int count = 0;
+    axes[count++] = faceNormal;
+    for (int i = 0; i < 3; ++i)
+        axes[count++] = Axis(p.frame, i);
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            const ape::Vec3 axis = Cross(Axis(p.frame, i), edges[j]);
+            const float len = std::sqrt(Dot(axis, axis));
+            if (len > 1e-6f)
+                axes[count++] = Scale(axis, 1.0f / len);
+        }
+    float bestDepth = 3.4e38f;
+    ape::Vec3 bestAxis = faceNormal;
+    const ape::Vec3& centre = p.frame.translation;
+    for (int k = 0; k < count; ++k) {
+        const ape::Vec3& axis = axes[k];
+        const float boxCentre = Dot(centre, axis);
+        const float boxRadius = std::fabs(Dot(p.frame.xAxis, axis)) * p.half.x +
+                                std::fabs(Dot(p.frame.yAxis, axis)) * p.half.y +
+                                std::fabs(Dot(p.frame.zAxis, axis)) * p.half.z;
+        float lo = Dot(corners[0], axis), hi = lo;
+        for (int i = 1; i < 3; ++i) {
+            const float d = Dot(corners[i], axis);
+            lo = std::min(lo, d);
+            hi = std::max(hi, d);
+        }
+        const float pushUp = hi - (boxCentre - boxRadius);     // move the box along +axis
+        const float pushDown = (boxCentre + boxRadius) - lo;   // move the box along -axis
+        if (pushUp <= 0.0f || pushDown <= 0.0f)
+            return false;
+        if (pushUp < bestDepth) {
+            bestDepth = pushUp;
+            bestAxis = axis;
+        }
+        if (pushDown < bestDepth) {
+            bestDepth = pushDown;
+            bestAxis = Scale(axis, -1.0f);
+        }
+    }
+    normal = bestAxis;
+    depth = bestDepth;
+    return true;
+}
+
+// A primitive against every triangle of a mesh; reports the deepest contact
+// (normal from the mesh to the primitive).
+bool PrimitiveMesh(const Shape& primitive, const ape::Matrix34& primitiveFrame, const Shape& meshShape,
+                   const ape::Matrix34& meshOwner, ape::Vec3* normal, float* depth)
+{
+    const TriangleMesh* mesh = meshShape.mesh.get();
+    if (!mesh || primitive.kind == ShapeKind::None)
+        return false;
+    const ape::Matrix34 frame = MeshFrame(meshShape, meshOwner);
+    const Placed p = Place(primitive, primitiveFrame);
+    const ape::Aabb local = InverseTransformBounds(primitive.WorldBounds(primitiveFrame), frame);
+    if (!BoxesTouch(local, mesh->bounds))
+        return false;
+    bool hit = false;
+    float bestDepth = -1.0f;
+    ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
+    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+        ape::Vec3 a, b, c;
+        mesh->Corners(i, a, b, c);
+        if (!BoxesTouch(local, TriangleBounds(a, b, c)))
+            continue;
+        ape::Vec3 n;
+        float d;
+        if (!PrimitiveTriangle(p, TransformPoint(frame, a), TransformPoint(frame, b), TransformPoint(frame, c), n,
+                               d))
+            continue;
+        if (!normal && !depth)
+            return true;
+        if (d > bestDepth) {
+            bestDepth = d;
+            bestNormal = n;
+            hit = true;
+        }
+    }
+    if (hit) {
+        if (normal)
+            *normal = bestNormal;
+        if (depth)
+            *depth = bestDepth;
+    }
+    return hit;
+}
+
+bool RayMesh(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, const ape::Matrix34& owner,
+             float& fraction, ape::Vec3& normal)
+{
+    const TriangleMesh* mesh = shape.mesh.get();
+    if (!mesh)
+        return false;
+    const ape::Matrix34 frame = MeshFrame(shape, owner);
+    const ape::Vec3 localFrom = InverseTransformPoint(frame, from), localTo = InverseTransformPoint(frame, to);
+    const ape::Aabb rayBox = TriangleBounds(localFrom, localTo, localTo);
+    if (!BoxesTouch(rayBox, mesh->bounds))
+        return false;
+    bool hit = false;
+    float best = 2.0f;
+    ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
+    const ape::Vec3 dir = VSub(localTo, localFrom);
+    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+        ape::Vec3 a, b, c;
+        mesh->Corners(i, a, b, c);
+        if (!BoxesTouch(rayBox, TriangleBounds(a, b, c)))
+            continue;
+        float t;
+        if (!SegmentTriangle(localFrom, localTo, a, b, c, t) || t >= best)
+            continue;
+        best = t;
+        bestNormal = Normalized(Cross(VSub(b, a), VSub(c, a)), V(0.0f, 1.0f, 0.0f));
+        if (Dot(bestNormal, dir) > 0.0f)
+            bestNormal = Scale(bestNormal, -1.0f);   // meshes are two-sided
+        hit = true;
+    }
+    if (!hit)
+        return false;
+    fraction = best;
+    normal = RotateVector(frame, bestNormal);
+    return true;
+}
+
+ape::Vec3 ClosestPointOnMesh(const Shape& shape, const ape::Matrix34& owner, const ape::Vec3& point)
+{
+    const TriangleMesh* mesh = shape.mesh.get();
+    const ape::Matrix34 frame = MeshFrame(shape, owner);
+    if (!mesh || mesh->triangles.empty())
+        return frame.translation;
+    const ape::Vec3 local = InverseTransformPoint(frame, point);
+    float best = 3.4e38f;
+    ape::Vec3 closest = local;
+    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+        ape::Vec3 a, b, c;
+        mesh->Corners(i, a, b, c);
+        const ape::Vec3 q = ClosestOnTriangle(local, a, b, c);
+        const ape::Vec3 d = VSub(q, local);
+        if (Dot(d, d) < best) {
+            best = Dot(d, d);
+            closest = q;
+        }
+    }
+    return TransformPoint(frame, closest);
+}
+
+} // namespace
+
+Shape Shape::MakeMesh(std::shared_ptr<const TriangleMesh> mesh)
+{
+    Shape shape;
+    if (!mesh || mesh->triangles.empty())
+        return shape;
+    shape.kind = ShapeKind::Mesh;
+    shape.mesh = std::move(mesh);
+    return shape;
+}
+
 Shape Shape::MakeSphere(float radius)
 {
     Shape shape;
@@ -389,6 +741,8 @@ ape::Aabb Shape::LocalBounds() const
 
 ape::Aabb Shape::WorldBounds(const ape::Matrix34& frame) const
 {
+    if (kind == ShapeKind::Mesh)
+        return mesh ? TransformBounds(mesh->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
     Placed p = Place(*this, frame);
     ape::Aabb box;
     ape::Vec3 extent;
@@ -420,6 +774,7 @@ float Shape::BoundingRadius() const
     case ShapeKind::Sphere: return centre + radius;
     case ShapeKind::Box: return centre + std::sqrt(Dot(halfExtents, halfExtents));
     case ShapeKind::Capsule: return centre + halfExtents.y + radius;
+    case ShapeKind::Mesh: return centre + (mesh ? mesh->radius : 0.0f);
     default: return centre;
     }
 }
@@ -427,6 +782,17 @@ float Shape::BoundingRadius() const
 bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                    ape::Vec3* normal, float* depth)
 {
+    if (a.kind == ShapeKind::Mesh || b.kind == ShapeKind::Mesh) {
+        if (a.kind == ShapeKind::Mesh && b.kind == ShapeKind::Mesh)
+            return false;   // static meshes never meet each other
+        if (b.kind == ShapeKind::Mesh)
+            return PrimitiveMesh(a, frameA, b, frameB, normal, depth);
+        if (!PrimitiveMesh(b, frameB, a, frameA, normal, depth))
+            return false;
+        if (normal)
+            *normal = Scale(*normal, -1.0f);
+        return true;
+    }
     Placed pa = Place(a, frameA), pb = Place(b, frameB);
     if (pa.kind == ShapeKind::Capsule)
         return CapsuleOther(pa, pb, normal, depth);
@@ -453,6 +819,8 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
 
 ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, const ape::Vec3& point)
 {
+    if (shape.kind == ShapeKind::Mesh)
+        return ClosestPointOnMesh(shape, frame, point);
     Placed p = Place(shape, frame);
     if (p.kind == ShapeKind::Box) {
         ape::Vec3 local = InverseTransformPoint(p.frame, point);
@@ -522,6 +890,8 @@ bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, co
 {
     if (shape.kind == ShapeKind::None)
         return false;
+    if (shape.kind == ShapeKind::Mesh)
+        return RayMesh(from, to, shape, frame, fraction, normal);
     Placed p = Place(shape, frame);
     if (p.kind == ShapeKind::Sphere)
         return RaySphere(from, to, p.frame.translation, p.radius, fraction, normal);

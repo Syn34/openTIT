@@ -22,10 +22,10 @@ ape::ApeTSortedMap<BoneWeightList*>& BoneWeightLists()
     return lists;
 }
 
-ape::ApeTSortedMap<void*>& ControlListeners()
+ape::ApeTSortedMap<void*>& SkeletonMappers()
 {
-    static ape::ApeTSortedMap<void*> listeners;
-    return listeners;
+    static ape::ApeTSortedMap<void*> mappers;
+    return mappers;
 }
 
 // @func 0x0034AAE0 StripBonePrefix
@@ -217,21 +217,22 @@ void AnimLayer::AddSecondaryControl(HkaAnimationBinding* binding, bool loop, flo
         SetBoneWeights(*BoneWeightLists().Find(weightList));
 }
 
-// @func 0x00350860 AnimLayer::AttachListener
-void AnimLayer::AttachListener(uint32_t listenerName)
+// @func 0x00350860 AnimLayer::SetSkeletonMap
+void AnimLayer::SetSkeletonMap(uint32_t mapName)
 {
     if (!control)
         return;
-    void* listener = nullptr;
-    if (listenerName) {
-        listener = *ControlListeners().Find(listenerName);
-        if (!listener)
+    HkaSkeletonMapper* mapper = nullptr;
+    if (mapName) {
+        mapper = static_cast<HkaSkeletonMapper*>(*SkeletonMappers().Find(mapName));
+        if (!mapper)
             return;
     }
+    // The newest control (the one just played) is retargeted.
     if (skeleton->controlCount > 0) {
         HkaAnimationControl* newest = skeleton->controls[skeleton->controlCount - 1];
         if (newest)
-            HkControlAddListener(newest, listener);
+            HkControlSetSkeletonMapper(newest, mapper);
     }
 }
 

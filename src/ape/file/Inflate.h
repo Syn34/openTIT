@@ -22,6 +22,7 @@ public:
     using Source = std::function<size_t(uint8_t* dst, size_t capacity)>;
 
     Inflater();
+    ~Inflater();
 
     // Starts a new raw deflate stream (no zlib/gzip header).
     void Reset(Source source);

@@ -131,5 +131,29 @@ BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, B
     return link;
 }
 
+// @func 0x003556AC ActivateConstrainedBodies
+// NOTE: the console walks the body's constraints and, for the partner of
+// each, looks for the same constraint among the partner's constraints,
+// waking the partner and stopping when found (else it recurses into the
+// partner). The constraint is always found, so only the partner of the
+// first constraint wakes; the PC function keeps that behaviour.
+void ActivateConstrainedBodies(Body* body)
+{
+    if (!body)
+        return;
+    body->Activate();
+    World* world = body->GetWorld();
+    if (!world)
+        return;
+    for (Constraint* constraint : world->Constraints()) {
+        if (!constraint->Involves(body))
+            continue;
+        Body* partner = constraint->BodyA() == body ? constraint->BodyB() : constraint->BodyA();
+        if (partner)
+            partner->Activate();
+        return;
+    }
+}
+
 } // namespace physics
 } // namespace sly

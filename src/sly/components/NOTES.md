@@ -204,8 +204,9 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   console's app record +0x5E38/+0x5E3C, 0x004645A0). Mode 10 stores the photo framing
   (+0x908: 0 zoom in, 1 zoom out, 2 bad framing, 3 nothing in view) used by the error text.
   PlaceRadarBlip (0x002A60A0) and the vision post effect (0x002A1290) are done; UpdateView
-  (0x002A9190) still needs 0x002A82B8/0x002A6498/0x002A51F0/0x002A44FC/0x002A3EF8 and the
-  0x80-byte target records at +0x1B0/+0x230 (reset by 0x00760FD8).
+  (0x002A9190) is done (worker B, round 12); the target records at +0x1B0/+0x230 are copied
+  with CopyPhotoMarker (0x00760FD8). The zoom arrow / bar materials (+0xD4 / +0xD0) get their
+  U offset from the camera's field of view; field_190 is the subtitle's time left on screen.
 * The turn axis of both radar blip placements (console global 0x01164B70, filled at start-up) is
   taken to be +Z, as elsewhere.
 

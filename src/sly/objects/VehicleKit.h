@@ -215,6 +215,22 @@ struct VehicleDriverStatus {
     bool field_11 = false;                     // +0x11 NOTE: as field_10
 };
 
+// What the PC simulation step keeps per wheel (hkpVehicleInstance::WheelInfo,
+// 0xE0 bytes each from instance +0x48 on the console).
+struct VehicleWheelState {
+    bool inContact = false;                    // the wheel ray hit something (+0x24 contact body)
+    ape::Vec3 contactPoint{};                  // where (world)
+    ape::Vec3 contactNormal{};                 // ground normal (+0x80)
+    float suspensionLength = 0.0f;             // current hardpoint-to-wheel-centre distance
+    float suspensionForce = 0.0f;              // spring force along the normal (newtons)
+    float steeringAngle = 0.0f;                // radians
+    float spinVelocity = 0.0f;                 // radians per second (+0xC0)
+    float spinAngle = 0.0f;                    // radians
+    float skidEnergy = 0.0f;                   // sliding energy this step, signed (+0xD8)
+    ape::Vec3 hardpoint{};                     // suspension hardpoint (world)
+    ape::Vec3 direction{};                     // suspension direction (world, unit)
+};
+
 // The vehicle instance (hkpVehicleInstance): the chassis body and the
 // components, each made by WheeledVehicle::CreateVehicleComponents.
 struct RaycastVehicle {
@@ -234,7 +250,25 @@ struct RaycastVehicle {
     std::unique_ptr<VehicleVelocityDamper> velocityDamper;   // +0x44
     std::unique_ptr<VehicleDriverStatus> driverStatus;       // +0x9C
     bool flagB0 = false;                                     // +0xB0 NOTE: meaning unknown
+
+    // Simulation state (PC step, see VehicleSim.cpp).
+    std::vector<VehicleWheelState> wheelStates;
+    float rpm = 0.0f;                                        // engine revolutions per minute
+    int gear = 0;                                            // current forward gear
+    bool reversing = false;
+    float clutchTimer = 0.0f;                                // seconds left of a gear change
+    float mainSteeringAngle = 0.0f;
+    void* stepAction = nullptr;                              // the world action while stepped
 };
+
+// One step of the raycast vehicle (hkpVehicleInstance::applyAction): wheel
+// rays and suspension, driver input, steering, engine and gearbox, brakes,
+// tyre friction, aerodynamics and spin damping, applied to the chassis.
+void StepVehicle(RaycastVehicle& vehicle, float dt);
+// Puts the vehicle into / takes it out of the game physics world's actions
+// (hkpWorld::addAction / removeAction).
+void AddVehicleToWorld(RaycastVehicle* vehicle);
+void RemoveVehicleFromWorld(RaycastVehicle* vehicle);
 
 } // namespace objects
 } // namespace sly

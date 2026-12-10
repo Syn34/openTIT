@@ -397,7 +397,6 @@ public:
 
 // "Spline" (type 2, vtable 0x00B13CF0, 0x150 bytes): moves along a position
 // spline while looking at a target, both tunable per spline through tags.
-// NOTE: construction (0x00108AF8) and the update (0x00109B38) are not ported yet.
 class SplineCameraMode : public CameraMode {
 public:
     explicit SplineCameraMode(GameCamera* owner) : CameraMode(owner) {}
@@ -418,6 +417,8 @@ public:
     Entity* GetTarget() const override { return target; }
     // Starts at the spline point closest to the target (0x0010B0E4).
     void Activate() override;
+    // Places and aims the camera along the splines (0x00109B38).
+    void Update(float dt, CameraViewState& view) override;
     // Lets the player look around with the right stick (0x0010AD50).
     void UpdateStage2(float dt, CameraViewState& view) override;
     // Draws the splines (flag bit 0) (0x0010B348).
@@ -434,6 +435,9 @@ public:
     // within 40 degrees of `point` seen from `view`'s position; without a
     // look-at entity trackPoint becomes `point` (0x00109878).
     void UpdateTrackPoint(const ape::Vec3& point, const ape::Matrix34& view);
+    // The pan towards the tracked point with a target spline (part of Update).
+    bool PanTowards(float dt, float param, const ape::Vec3& position, const ape::Vec3& toTrack,
+                    CameraViewState& view);
 
     Entity* target = nullptr;                          // 0x0C
     Entity* lookAt = nullptr;                          // 0x10
@@ -458,8 +462,8 @@ public:
     float easeOut = 0.0f;
     ape::Vec3 trackPoint{};                            // 0x50
     float t = 0.0f;                                    // 0x60
-    float panH = 0.0f;                                 // 0x90
-    float panV = 0.0f;                                 // 0x94
+    float panV = 0.0f;                                 // 0x90 pitch pan (degrees)
+    float panH = 0.0f;                                 // 0x94 yaw pan (degrees)
     float stickPitch = 0.0f;                           // 0xA0 degrees, from the right stick
     float stickYaw = 0.0f;                             // 0xA4 degrees
     // 0xB0: bit 31 stick panning locked, bit 30/28 stick panning allowed,
@@ -470,14 +474,8 @@ public:
     float field_80 = 0.0f;                             // 0x80
     ape::Vec3 tagOffset{};                             // 0xC0 tags 0x2F3F8EDB/DC/DD
     ape::Vec3 field_D0{};                              // 0xD0 starts as the z axis
-    ape::Matrix34 frame{};                             // 0xE0 starts as the identity
-    float viewFov = 55.0f;                             // 0x120
-    float focusDistance = 7.5f;                        // 0x124
-    bool field_128 = false;                            // 0x128
-    uint32_t field_12C[3] = {};                        // 0x12C
-    bool field_138 = false;                            // 0x138
-    uint32_t field_13C = 0;                            // 0x13C
-    uint8_t color[4] = {};                             // 0x140 (default colour 0x01164CA8)
+    // 0xE0 the last view placed (held while the mode is not set up).
+    CameraViewState savedView{};
 };
 
 // "Binocucom" (type 6, vtable 0x00B13DA0, 0x2B0 bytes): Bentley's binocucom
@@ -485,6 +483,12 @@ public:
 class BinocucomCameraMode : public CameraMode {
 public:
     explicit BinocucomCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Starts the view at `viewPoint`'s world transform, or at the camera's
+    // when there is none, then moves the eye to the player's head bone
+    // (levelled to the world up axis), or without one to a point offset
+    // from the player's position by Camera.Binocucom.OffsetY/OffsetZ.
+    // Adds the photo targeting component to the player (0x0010BD88).
+    BinocucomCameraMode(GameCamera* owner, Entity* player, const ape::world::ApeObj* viewPoint);
     // Drops the photo component, hides the photo GUI and turns the player
     // to where the binocucom looked (0x0010C3C8).
     ~BinocucomCameraMode() override;
@@ -518,18 +522,47 @@ public:
     // probe's distance and, on a restart with an auto-aim angle on the
     // gadget, turns the view onto the nearest photo target (0x0010CF90).
     void Update(float dt, CameraViewState& out) override;
+    // Turns the view with the right stick (squared response, faster after
+    // AngVelThresholdTime at full tilt, slower when zoomed in or when a
+    // photo target is in the gadget's assist cone), keeps the pitch inside
+    // the limits, keeps the eye at the head and zooms with the left stick
+    // (0x0010D258).
+    void UpdateStage2(float dt, CameraViewState& out) override;
 
     static constexpr uint16_t kZoom_Restart = 0x2000;
+    static constexpr uint16_t kZoom_In = 0x8000;       // zooming in this frame
+    static constexpr uint16_t kZoom_Out = 0x4000;      // zooming out this frame
+    static constexpr uint16_t kZoom_InputModeMask = 0x1C00;
+    // Six records of 0x50 bytes at 0xD0 set up by the constructor.
+    // NOTE: role unknown (ease/smoothing state); only the set fields are named.
+    struct Slot {
+        uint32_t pad00[4] = {};
+        float value10 = 1.0f;            // +0x10
+        int32_t index14 = -1;            // +0x14
+        uint32_t pad18[2] = {};
+        int32_t index20 = -1;            // +0x20
+        uint32_t pad24[7] = {};
+        uint32_t value40 = 0;            // +0x40
+        uint32_t value44 = 0;            // +0x44
+        uint32_t pad48[2] = {};
+    };
     Entity* player = nullptr;            // 0x0C
+    int32_t headBone = -1;               // 0x10 player's head bone (name hash 0x0021C5E0), -1 none
+    ape::Vec3 field_20{};                // 0x20
     ape::Matrix34 view{};                // 0x30 orientation and eye (zAxis: look direction)
     float fov = 0.0f;                    // 0x70 degrees
+    ape::Vec3 angularVelocity{};         // 0x80 x: pitch, y: yaw (radians per second)
     Entity* target = nullptr;            // 0x90 entity being looked at
     float collisionDistance = 0.0f;      // 0x94 distance found by ProbeReticle
     float focusDistance = 0.0f;          // 0x98 eased towards collisionDistance
+    ape::Vec4 field_A0{};                // 0xA0
+    uint32_t field_B0 = 0;               // 0xB0
     int16_t zoomHolds = 0;               // 0xB4
     uint16_t zoomFlags = 0;              // 0xB6 bits 14-15 cleared by a new hold
     float savedFov = 0.0f;               // 0xB8
+    float fullStickTime = 0.0f;          // 0xBC time the right stick has been held near full
     entity::EntityComponent* photoComponent = nullptr;   // 0xC0 added to the player
+    Slot slots[6];                       // 0xD0
 };
 
 // Settings of the vehicle chase camera (Camera.Vehicle.*; vehicle definitions

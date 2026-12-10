@@ -206,7 +206,8 @@ static bool s_noAnimBlend = false;
 
 // @func 0x00276EC0 AnimComponent::PlayClip
 bool AnimComponent::PlayClip(float speed, float startTime, float blendTime, float duration, uint32_t clip,
-                             uint32_t animName, bool loop, uint32_t listener)
+                             uint32_t animName, bool loop, uint32_t skeletonMap, int easeCurve,
+                             uint32_t weightList)
 {
     for (uint32_t i = 0; i < soundCount; ++i) {
         if (sounds[i].tag != animName && animName != ~0u)
@@ -224,11 +225,11 @@ bool AnimComponent::PlayClip(float speed, float startTime, float blendTime, floa
         blendTime = 0.0f;
     anim::AnimLayer* layer = controller->FindLayer(animName);
     if (!layer) {
-        layer = controller->Play(binding, speed, blendTime, startTime, loop, 0);
+        layer = controller->Play(binding, speed, blendTime, startTime, loop, skeletonMap, easeCurve, weightList);
     } else {
-        layer->Play(binding, speed, blendTime, startTime, loop);
+        layer->Play(binding, speed, blendTime, startTime, loop, easeCurve, weightList);
     }
-    layer->AttachListener(listener);
+    layer->SetSkeletonMap(skeletonMap);
     if (duration > 0.0f) {
         const float fitted = (layer->Duration() - startTime) / duration;
         if (anim::AnimLayer* named = controller->FindLayer(animName))
@@ -432,7 +433,7 @@ void AnimComponent::StopLayer(uint32_t anim)
 // @func 0x00277210 AnimComponent::PlayBlend
 bool AnimComponent::PlayBlend(float weightA, float weightB, float speed, float blendTime, float startTime,
                               uint32_t clipA, uint32_t clipB, uint32_t animA, uint32_t animB, bool loop,
-                              uint32_t listenerA, uint32_t listenerB)
+                              uint32_t skeletonMapA, uint32_t skeletonMapB, int easeCurve)
 {
     for (uint32_t i = 0; i < soundCount; ++i) {
         if (sounds[i].tag != animA && animA != ~0u)
@@ -456,18 +457,19 @@ bool AnimComponent::PlayBlend(float weightA, float weightB, float speed, float b
     anim::AnimLayer* layerA = controller->FindLayer(animA);
     anim::AnimLayer* layerB = layerA ? controller->FindLayer(animB) : nullptr;
     if (!layerA || !layerB) {
-        if (anim::AnimLayer* layer = controller->Play(bindingA, speed, blendTime, startTime, loop, 0))
-            layer->AttachListener(listenerA);
+        if (anim::AnimLayer* layer =
+                controller->Play(bindingA, speed, blendTime, startTime, loop, skeletonMapA, easeCurve, 0))
+            layer->SetSkeletonMap(skeletonMapA);
         return true;
     }
-    layerA->Play(bindingA, speed, blendTime, startTime, loop);
+    layerA->Play(bindingA, speed, blendTime, startTime, loop, easeCurve, 0);
     layerA->effectiveWeight = weightA;
     layerA->weight = weightA;
-    layerA->AttachListener(listenerA);
-    layerB->Play(bindingB, speed, blendTime, startTime, loop);
+    layerA->SetSkeletonMap(skeletonMapA);
+    layerB->Play(bindingB, speed, blendTime, startTime, loop, easeCurve, 0);
     layerB->effectiveWeight = weightB;
     layerB->weight = weightB;
-    layerB->AttachListener(listenerB);
+    layerB->SetSkeletonMap(skeletonMapB);
     // The second animation keeps pace with the first.
     layerB->SetPlaybackSpeed(layerB->Duration() / (speed * layerA->Duration()));
     return true;
@@ -475,7 +477,8 @@ bool AnimComponent::PlayBlend(float weightA, float weightB, float speed, float b
 
 // @func 0x002775A8 AnimComponent::PlayAnim
 bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlValue, float duration, uint32_t clip,
-                             uint32_t animName, bool loop, int listener)
+                             uint32_t animName, bool loop, int listener, int easeCurve,
+                             uint32_t weightList)
 {
     LayerSlot* slot = FindSlot(animName);
     ape::anim::AnimPlayDesc desc{};
@@ -492,7 +495,8 @@ bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlVal
             slot->clip = nullptr;
             slot->clipSet = nullptr;
         }
-        return PlayClip(speedScale, 0.0f, blendTime, duration, clip, animName, loop, uint32_t(listener));
+        return PlayClip(speedScale, 0.0f, blendTime, duration, clip, animName, loop, uint32_t(listener), easeCurve,
+                        weightList);
     }
 
     // The previous clip of the layer ends.
@@ -537,13 +541,14 @@ bool AnimComponent::PlayAnim(float speedScale, float blendTime, float controlVal
     if (desc.animCount == 2) {
         noteClip();
         PlayBlend(1.0f, desc.anims[1].weight, first.speed, first.blendIn, first.startTime, first.animHash,
-                  desc.anims[1].animHash, 0, desc.blendParam, first.loop, 0, 0);
+                  desc.anims[1].animHash, 0, desc.blendParam, first.loop, first.mapHash, desc.anims[1].mapHash,
+                  first.blendType);
     }
     noteClip();
     if (blendTime != 0.0f)
         blendTime = first.blendIn;
     if (!PlayClip(first.speed * speedScale, first.startTime, blendTime, duration, first.animHash, animName,
-                  first.loop, uint32_t(listener)))
+                  first.loop, first.mapHash, first.blendType, weightList ? weightList : desc.clip->channelMapHash))
         return false;
     if (clipDef->flags & ape::anim::kClip_ScaleExtMotion)
         owner->flags2 |= entity::kEnt2_RootMotionObjectScale;

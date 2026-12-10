@@ -3,12 +3,16 @@
 #include "sly/physics/PhysicsConstraints.h"
 
 #include "ape/math/ApeMatrixOps.h"
+#include "ape/tuning/ApeTuning.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
 namespace sly {
+namespace components {
+extern ape::TuningBool g_havokEnableCharacterPush;   // PhysicsComponent.cpp
+}
 namespace physics {
 
 namespace {
@@ -887,8 +891,8 @@ Body* World::FindNamedBody(const char* name) const
 }
 
 // @func 0x00346604 World::AddFrameBody
-// NOTE: the console appends every time and empties the list elsewhere (not
-// found); the PC list keeps each body once so it cannot grow unbounded.
+// NOTE: the console appends every time; StepFrame empties the list. The PC
+// list keeps each body once.
 void World::AddFrameBody(Body* body)
 {
     if (body && std::find(m_frameBodies.begin(), m_frameBodies.end(), body) == m_frameBodies.end())
@@ -907,6 +911,97 @@ void World::RemoveFrameBody(Body* body)
         return;
     *it = m_frameBodies.back();
     m_frameBodies.pop_back();
+}
+
+// @func 0x00345EB8 World::StepFrame
+// The push handling is off while Havok.Default.EnableCharacterPush is set.
+// NOTE: the character test is hkpMotion type 7 (MOTION_CHARACTER)
+// on the console; here a character body is one on the frame list.
+void World::StepFrame(float dt)
+{
+    constexpr float kMinStep = 1e-5f;
+    constexpr float kMaxSubStep = 1.0f / 15.0f;
+    if (dt >= kMinStep) {
+        std::vector<BodyContact> contacts;
+        const bool pushAllowed = components::g_havokEnableCharacterPush.Get();
+        for (Body* body : pushAllowed ? std::vector<Body*>() : m_frameBodies) {
+            contacts.clear();
+            ContactsOf(*body, contacts);
+            for (const BodyContact& contact : contacts) {
+                Body* other = contact.other;
+                if (std::find(m_frameBodies.begin(), m_frameBodies.end(), other) == m_frameBodies.end())
+                    continue;
+                const ape::Vec3 toOther = VSub(other->Position(), body->Position());
+                ape::Vec3 velocity = body->LinearVelocity();
+                if (Dot(velocity, toOther) < 0.0f)
+                    continue;   // moving away from the other character
+                velocity = VSub(velocity, Scale(contact.normal, Dot(velocity, contact.normal)));
+                body->SetLinearVelocity(velocity);
+            }
+        }
+
+        // Equal sub-steps: the count rounds up, the step gets a little slack
+        // so the last one is not a sliver.
+        const float exact = dt / kMaxSubStep;
+        int count = static_cast<int>(exact);
+        if (exact - static_cast<float>(count) > kMinStep)
+            ++count;
+        if (count < 1)
+            count = 1;
+        const float subStep = dt / static_cast<float>(count) + kMinStep;
+        for (float left = dt; left > 0.0f; left -= subStep)
+            Step(std::min(subStep, left));
+    }
+    m_frameBodies.clear();
+}
+
+// @func 0x00346734 World::QueueRayCast
+void World::QueueRayCast(const ape::Vec3& from, const ape::Vec3& to, bool shapeCollectionFilter, uint32_t filterInfo,
+                         uint32_t userData, RayResult* results, int capacity, bool firstHitOnly)
+{
+    QueuedRayCast cast;
+    cast.from = from;
+    cast.to = to;
+    cast.shapeCollectionFilter = shapeCollectionFilter;
+    cast.filterInfo = filterInfo;
+    cast.userData = userData;
+    cast.results = results;
+    cast.capacity = capacity;
+    cast.firstHitOnly = firstHitOnly;
+    m_rayQueue.push_back(cast);
+}
+
+// @func 0x0034688C World::RunQueuedRayCasts
+// The console hands the whole batch to the Havok job queue (one
+// collision query job, 64 commands per task) and waits for it.
+void World::RunQueuedRayCasts()
+{
+    for (const QueuedRayCast& cast : m_rayQueue) {
+        if (!cast.results || cast.capacity <= 0)
+            continue;
+        for (int i = 0; i < cast.capacity; ++i)
+            cast.results[i] = RayResult{};
+        const int limit = cast.firstHitOnly ? 1 : cast.capacity;
+        CastRayAll(cast.from, cast.to, cast.filterInfo, cast.results, limit);
+    }
+    m_rayQueue.clear();
+}
+
+// @func 0x003557B8 CollisionLayerFromName
+// NOTE: the layer names behind the hashes are not known.
+uint32_t CollisionLayerFromName(uint32_t nameHash)
+{
+    static constexpr uint32_t kLayerNames[] = {
+        0x03DE9E33, 0x9260C26E, 0x03FCEF54, 0x4FDDAF96, 0xA970EC1F, 0x77F51D7B, 0xA77EB5E9, 0xA5E5FC40,
+        0x8CD18EE1, 0x03F0D768, 0x0A210FE7, 0x3A00E74D, 0xB7BC028F, 0x4D0D4D5E, 0xD0F5D7B2, 0x16E57A97,
+        0x760CB725, 0x6E2FCD45, 0xA0D734D0, 0x8CC1BC14, 0x57C3E0EE, 0x6E2FC83F, 0x6E2F94E9, 0x34BCCF8D,
+        0x04E8CCF7, 0x05C3A339, 0x3ECC2A7C, 0x6A3FDA1F, 0x786E8593,
+    };
+    constexpr uint32_t kDefaultLayer = 23;
+    for (uint32_t layer = 0; layer < sizeof(kLayerNames) / sizeof(kLayerNames[0]); ++layer)
+        if (kLayerNames[layer] == nameHash)
+            return layer;
+    return kDefaultLayer;
 }
 
 World* CurrentWorld() { return g_world; }

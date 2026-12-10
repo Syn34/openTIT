@@ -13,12 +13,13 @@
 // +0xA08/+0xA0C). The view mode switches (0x002A1658 enter, 0x002A2998
 // leave), the render callbacks (0x002ABF18 / 0x002AC1E8) and the radar blip
 // placement (0x002A60A0) are ported; the per-frame view logic (0x002A9190 /
-// 0x002A6498) is not yet.
+// 0x002A6498) is ported too.
 #pragma once
 
 #include "sly/components/ComponentDescs2.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/hud/HudModelSlot.h"
+#include "sly/game/goals/Goal.h"
 
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTArray.h"
@@ -52,13 +53,17 @@ public:
         kFlag_WasVisible    = 1u << 6,    // the geometry was shown when the gadget was paused
         kFlag_ZoomOut       = 1u << 7,    // the target is too close (help text: zoom out)
         kFlag_ZoomIn        = 1u << 8,    // the target is too far (help text: zoom in)
-        kFlag_BadFraming    = 1u << 9,    // the target is badly framed (photo error text)
+        kFlag_TargetSeen    = 1u << 9,    // there is a photo target (framed badly unless the stages below are set)
+        kFlag_OnScreen      = 1u << 10,   // ... near the screen centre with power left
         kFlag_Locked        = 1u << 11,   // scripts locked the gadget (only a forced call opens/closes it)
         kFlag_Static        = 1u << 12,   // the view shows the static overlay (showStaticScript)
         kFlag_TargetingSet  = 1u << 13,   // the targeting component's option was changed while viewing
         kFlag_TargetingWas  = 1u << 14,   // ... and this was its previous value
         kFlag_Leaving       = 1u << 15,   // asked to leave the view at the next update
-        kFlag_16            = 1u << 16,   // NOTE: cleared on opening; meaning unknown
+        kFlag_16            = 1u << 16,   // the zoom-out sound plays (voice900); cleared on opening
+        kFlag_ZoomInSound   = 1u << 17,   // the zoom-in sound plays (voice8FC)
+        kFlag_InRange       = 1u << 18,   // ... facing the camera and zoomed in at least to distMax
+        kFlag_PhotoReady    = 1u << 19,   // a photo can be taken now (UpdateReticle)
         kModeShift          = 20,         // bits 20-27: view mode (0 = put away)
         kViewTypeShift      = 28,         // bits 28-31: view type the gadget was opened with
     };
@@ -140,7 +145,8 @@ public:
     Projectile* AvailableProjectile();
     // Reticle states (0x002A4D08 none, 0x002A4E7C full, 0x002A4FF0
     // partial): the help text and the reticle scripts follow.
-    enum Reticle : uint32_t { kReticle_None = 2, kReticle_Partial = 3, kReticle_Full = 4 };
+    // kReticle_Seen: a target is seen but not centred (help text: move).
+    enum Reticle : uint32_t { kReticle_Seen = 1, kReticle_None = 2, kReticle_Partial = 3, kReticle_Full = 4 };
     void SetReticleNone();
     void SetReticleFull();
     void SetReticlePartial();
@@ -219,6 +225,15 @@ public:
     uint32_t subtitle19C = 0;                   // 0x19C
     uint32_t subtitle1A0 = 0;                   // 0x1A0
     audio::SoundRequest* subtitleSound = nullptr;   // 0x1A4 (one reference held)
+    // 0x1A8 entity a photo is taken of (its name goes to photoTargetName).
+    // NOTE: set outside the ported code.
+    entity::Entity* photoTarget = nullptr;
+    // 0x1B0 the photo marker the view is aimed at (SelectPhotoTarget):
+    // texts[1] goes on the reticle title, texts[2] on the photo title.
+    goals::GoalMarker photoMarker;
+    // 0x230 the best scoring photo marker in range, aimed at or not.
+    goals::GoalMarker nearestMarker;
+    float photoTime = 0.0f;                     // 0x220 how long a taken photo stays up
     ape::ApeGuiObject* uiParentGroup = nullptr; // 0x2B0
     ape::ApeGuiObject* fullReticle = nullptr;   // 0x2B4
     ape::ApeGuiObject* partialReticle = nullptr;    // 0x2B8
@@ -238,6 +253,7 @@ public:
     // 0x39C the photo GUI script started by modes 7 and 9 (photo2DStartAnim /
     // photo2DEndAnim on the photo group); owned, dropped when they end.
     ape::GuiScriptPlayer* photoJob = nullptr;
+    float photoTimer = 0.0f;                    // 0x3A0 counts photoTime down while the photo shows
     float photoDisplayTime = 0.0f;              // 0x3A4
     float targetTextY = 0.0f;                   // 0x3A8 rest height of the target list's text
     float checkBoxY = 0.0f;                     // 0x3AC ... check box
@@ -247,6 +263,7 @@ public:
     ape::world::ApeObj* bicomText = nullptr;    // 0x3BC
     float helpTextFade = 0.0f;                  // 0x3C0 the help text fades in from 0
     uint8_t helpTextAlpha = 0;                  // 0x3C4 the help text's own opacity
+    uint32_t radarField8D0 = 0;                 // 0x8D0 NOTE: cleared by UpdateRadar; reader unknown
     float radarSweepAngle = 0.0f;               // 0x8D4 angle of the radar sweep (radians)
     audio::SoundName* showSound = nullptr;      // 0x8D8
     audio::SoundName* hideSound = nullptr;      // 0x8DC
@@ -265,6 +282,7 @@ public:
     // 3 nothing in view. 0x90C: time the error text stays up (1 s).
     uint32_t photoFraming = 0;
     float photoErrorTime = 0.0f;
+    uint32_t photoTargetName = 0;               // 0x910 recorded as a game event once the photo is done
     int32_t pauseCount = 0;                     // 0x914
     Projectile projectiles[8];                  // 0x918
     uint32_t visionIndex = 0;                   // 0x998 0 normal, 1 thermal
@@ -321,7 +339,34 @@ private:
                         const ape::Matrix34& toPanel, bool project) const;
     // Switches from the current mode to `mode`.
     void ChangeMode(uint32_t mode);
-    void UpdateView(float dt);       // TODO(0x002A9190)
+    // Per-frame input while viewing: zoom sounds follow the camera's zoom,
+    // and in the plain view (mode 3, view type 0) the photo button takes a
+    // photo (mode 6) or, when none can be taken and UsePhotoError is on,
+    // shows the photo error (mode 10) (0x002A3EF8).
+    void UpdateInput();
+    // Mode state machine and per-frame view logic (0x002A9190), split into
+    // the end of the photo (mode 9), the shown UI, the help text and the
+    // subtitle line.
+    void UpdateView(float dt);
+    void FinishPhoto();
+    void UpdateViewUi(float dt);
+    void UpdateHelpText(float dt);
+    void UpdateSubtitle(float dt);
+    // Photo marker options (GoalMarker::flags74) choosing which reticles show.
+    enum MarkerOptions : uint32_t {
+        kMarker_FullReticle    = 1u << 21,
+        kMarker_PartialReticle = 1u << 22,
+        kMarker_NGReticle      = 1u << 23,
+    };
+    // Frames the photo target and places the reticles (0x002A51F0).
+    void UpdateReticle();
+    // The radar sweep and blips of the in-game view (0x002A6498).
+    void UpdateRadar();
+    // The photo checklist rows (0x002A44FC).
+    void UpdateTargetList();
+    // Picks the photo marker the view is aimed at and the nearest one
+    // (0x002A82B8).
+    void SelectPhotoTarget();
     // Hierarchy walk of the geometry (0x002D6800): records the visibility
     // of every object by name, or puts the recorded visibility back.
     struct VisibilityWalk {

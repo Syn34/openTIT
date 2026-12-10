@@ -177,6 +177,13 @@ void AddPhysicsAction(void* action);
 void RemovePhysicsAction(void* action);
 // The strength the action pulls with (+0x40).
 void PhysicsActionSetStrength(void* action, float strength);
+// A levelling action on `body` (hkpReorientAction 0x009CE8A0, 0x50 bytes):
+// it turns the body about its local `rotationAxis` so that its local
+// `upAxis` points up, with `strength` and `damping`. Not in a world yet.
+void* CreateReorientAction(PhysicsBody* body, const ape::Vec3& rotationAxis, const ape::Vec3& upAxis,
+                           float strength, float damping);
+// Takes an action out of the world and drops it (the vehicle's release).
+void ReleasePhysicsAction(void* action);
 
 // -- ownership and listeners -----------------------------------------------------
 // Marks the body as belonging to an entity (the "OwnerType" = "Entity" and
@@ -287,7 +294,8 @@ float VehicleSteeringAngle(const RaycastVehicle* vehicle);
 // updateTyremarksInfo).
 void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt);
 // Takes the vehicle out of the world (its virtual slot 11) and drops the
-// reference (the port deletes the instance and its components).
+// reference (the port deletes the instance and its components, and the
+// chassis leaves the world with the instance's reference).
 void ReleaseVehicle(RaycastVehicle* vehicle);
 
 // -- simple bodies of components ------------------------------------------------------
@@ -317,8 +325,8 @@ void BodySetMaxLinearSpeed(PhysicsBody* body, float speed);
 // The speed limit set with BodySetMaxLinearSpeed (decoded from +0x19A).
 float BodyMaxLinearSpeed(const PhysicsBody* body);
 // Drops the references a body hands out by index (0x0091A2CC count,
-// 0x0091A7D8 element, each released with 0x007D4EA8). NOTE: the list is not
-// identified (actions or constraints of the entity).
+// 0x0091A7D8 element, each released with 0x007D4EA8): the constraints of
+// the entity.
 void BodyReleaseAttached(PhysicsBody* body);
 // The surface material user property of a body (0x2CC3F147); 0 without one.
 uint8_t BodySurfaceMaterial(const PhysicsBody* body);

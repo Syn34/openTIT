@@ -20,6 +20,7 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/math/ApeBounds.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/WallClimb.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/Components.h"
 #include "sly/components/AnimComponent.h"
@@ -28,6 +29,7 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMeter.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/entity/EntityHooks.h"
@@ -458,9 +460,8 @@ void Character::RefreshAbilities()
         if (charDef->abilityBits[i >> 5] & (1u << (i & 31)))
             abilities.state[i] |= kAbility_Available;
     }
-    field_300 = -1;
-    field_308 = -1;
-    field_310 = -1;
+    for (AbilityPromptSlot& slot : abilityPrompts)
+        slot.ability = -1;
 
     // Only players learn more than their definition gives them.
     if (!(classBits & 1))
@@ -1562,6 +1563,104 @@ void Character::SettleAfterTeleport()
 }
 
 namespace {
+// Spline kind groups tried in turn after the crawl check (console table
+// 0x00AC8C20), as control-mask bits.
+constexpr uint32_t kSettleKindGroups[2] = {0x0000F44Cu, 0x00000BB0u};
+constexpr uint32_t kControl_Crawl = 0x00010000u;
+// Layer 1 data of the spline-riding state (state 2).
+struct SplineRideStateData {
+    uint8_t field_00[0x30];
+    ape::Vec3 velocity;                      // +0x30 cleared on attaching
+    uint8_t field_40[0x20];
+    ape::world::ApeSplineInstance* spline;   // +0x60
+    uint8_t field_64[4];
+    float t;                                 // +0x68 spline parameter
+    uint32_t field_6C;                       // +0x6C cleared on attaching
+};
+} // namespace
+
+// @func 0x0012C968 Character::SettleAfterMove
+// Called after the game moved a character. When the allowed controls
+// (`controlMask` and the usable abilities) include crawling and a crawl
+// spline lies under the body within Attach.CrawlRadiusMax, the character
+// crawls on it. Otherwise each kind group is searched within `radius` for
+// the closest acceptable spline; the first found is ridden (state 2) from
+// its closest point (from its start for kinds 3, 8 and 11).
+void Character::SettleAfterMove(float radius, uint32_t controlMask)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics || !field_17C)
+        return;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const uint32_t allowed = controlMask & AbilityControlMask(abilities, GetState(0));
+
+    if (allowed & kControl_Crawl) {
+        const ape::Vec3 center = physics->BodyCenter();
+        const ape::Vec3 size = physics->CollisionSize();
+        const ape::Vec3& up = transform.yAxis;
+        CharacterSidleQuery query;
+        query.point = {center.x - up.x * size.y, center.y - up.y * size.y, center.z - up.z * size.y, 0.0f};
+        query.direction = input->move;
+        query.radius = objects::g_characterAttachCrawlRadiusMax.Get();
+        query.limitAngle = objects::g_characterAutoSidle.Get();
+        float t = 0.0f;
+        float distance = 0.0f;
+        auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+            return CharacterCrawlSplineFilter(candidate, static_cast<const CharacterSidleQuery*>(user));
+        };
+        ape::world::ApeSplineInstance* spline =
+            ape::world::FindClosestSpline(query.point, &t, &distance, filter, &query);
+        if (spline && distance <= objects::g_characterAttachCrawlRadiusMax.Get()) {
+            SetState(1, 10);
+            SetState(2, 0);
+            physics->SetBodyEnabled(true);
+            physics->SetMovementMode(components::kPhysMode_Crawl);
+            if (auto* data = reinterpret_cast<CrawlStateData*>(EntityStateData(this, 1))) {
+                data->spline = spline;
+                data->t = t;
+                data->kindWord = (data->kindWord & 0x007FFFFFu) | (uint32_t(spline->GetKind()) << 24);
+            }
+            return;
+        }
+    }
+
+    for (uint32_t group : kSettleKindGroups) {
+        const uint32_t kinds = group & allowed;
+        if (!kinds)
+            continue;
+        ape::ApeTArray<ape::world::ApeSplineInstance*> splines;
+        CharacterSplineQuery query;
+        query.point = transform.translation;
+        query.radius = radius;
+        query.character = this;
+        query.kindMask = kinds;
+        query.exclude = nullptr;
+        auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+            return CharacterSplineFilter(candidate, static_cast<const CharacterSplineQuery*>(user));
+        };
+        ape::world::CollectSplinesNear(splines, query.point, filter, &query, radius);
+        float t = 0.0f;
+        float distance = 0.0f;
+        const int index = ape::world::FindClosestSpline(splines, query.point, &t, &distance, nullptr, nullptr);
+        if (index < 0 || !(distance < radius) || !splines[size_t(index)])
+            continue;
+        ape::world::ApeSplineInstance* spline = splines[size_t(index)];
+        if (EntityComponent* component = GetComponent00())
+            static_cast<components::PhysicsComponent*>(component)->SetMovementMode(components::kPhysMode_Air);
+        SetState(0, 1);
+        SetState(1, 2);
+        if (auto* data = reinterpret_cast<SplineRideStateData*>(EntityStateData(this, 1))) {
+            const int kind = spline->GetKind();
+            data->spline = spline;
+            data->t = (kind == 3 || kind == 8 || kind == 11) ? 0.0f : t;
+            data->field_6C = 0;
+            data->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+        }
+        return;
+    }
+}
+
+namespace {
 // The entity attached to the touched object, or to its parent.
 Entity* SwingContactEntity(const CharacterSwingContact& contact)
 {
@@ -1848,6 +1947,167 @@ void Character::ShowHudPrompts(bool show)
             HudElementShow(element, time, prompt.text[0] ? prompt.text : nullptr);
         }
     }
+}
+
+// The HUD shows up to three prompts for abilities the player can use now
+// (e.g. "$BUTTON_X $STR_HOVER"). Each frame the best three candidates are
+// picked, slots whose prompt is no longer wanted are freed (counting one more
+// showing of that prompt in the profile), and free slots take the new ones.
+// Afterwards the second bar of meter B is shown while an ability that wants
+// it is usable, while Murray has a wheel choice, or while the character
+// holds something (layer 1 state 6, see below).
+// @func 0x001662F4 Character::AttachToWall
+void Character::AttachToWall()
+{
+    constexpr uint32_t kComp_WallClimb = 0x2C;
+    auto* climb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    if (!climb)
+        return;
+    EntityComponent* control = GetComponent00();
+    if (!control)
+        return;
+    // NOTE: the console asks the component for its first data block here
+    // and drops the answer.
+    (void)control->DataBlockA();
+    if (EntityComponent* physics = EntityComponent03(this))
+        physics->ResetState();
+    climb->grabTimer = -1.0f;
+    climb->climbFrame = transform;
+    ape::Vec3 point{};
+    ape::Vec3 normal{};
+    if (climb->FindWallAhead(true, &point, &normal, nullptr, nullptr))
+        EntitySetState(this, 0, 7);
+}
+
+// @func 0x001229C8 Character::UpdateAbilityPrompts
+void Character::UpdateAbilityPrompts(float dt)
+{
+    constexpr int kSlots = 3;
+    const uint8_t profile = PlayerProfileIndex(PlayerSlot() & 0xFF);
+    uint8_t* shownCount = ProfileAbilityPromptCounts(profile);
+    uint32_t hudNames[kSlots];
+    for (int s = 0; s < kSlots; ++s)
+        hudNames[s] = AbilityPromptHudName(s);
+
+    // Best candidates, best first (-1: none).
+    int16_t wanted[kSlots] = {-1, -1, -1};
+    if (!IsGameTimeFrozen() && (flags3C8 & 0x80)) {
+        // Prompts on screen time out.
+        for (AbilityPromptSlot& slot : abilityPrompts) {
+            if (slot.ability < 0)
+                continue;
+            slot.timer -= dt;
+            if (slot.timer <= 0.0f)
+                abilities.state[slot.ability] |= kAbility_PromptDone;
+        }
+
+        for (int i = 0; i < kAbilityCount; ++i) {
+            uint8_t& state = abilities.state[i];
+            const int variant = (state >> 3) & 7;
+            if (variant == 0) {
+                state &= uint8_t(~kAbility_PromptDone);
+                continue;
+            }
+            if (!abilities.IsUsable(i))
+                continue;
+            const AbilityInfo& info = GetAbility(i);
+            const char* text = AbilityPromptText(info, variant);
+            if (!text || !text[0] || (state & kAbility_PromptDone))
+                continue;
+            const int8_t maxShows = AbilityPromptMaxShows(info);
+            if (maxShows >= 0 && shownCount[i] >= maxShows)
+                continue;
+
+            // Higher variant first, then higher priority.
+            int pos = 0;
+            for (; pos < kSlots; ++pos) {
+                const int other = wanted[pos];
+                if (other < 0)
+                    break;
+                const int otherVariant = (abilities.state[other] >> 3) & 7;
+                if (variant > otherVariant)
+                    break;
+                if (AbilityPromptPriority(info) > AbilityPromptPriority(GetAbility(other)))
+                    break;
+            }
+            if (pos == kSlots)
+                continue;
+            for (int k = kSlots - 1; k > pos; --k)
+                wanted[k] = wanted[k - 1];
+            wanted[pos] = int16_t(i);
+        }
+    }
+
+    auto promptText = [this](int ability) {
+        return AbilityPromptText(GetAbility(ability), (abilities.state[ability] >> 3) & 7);
+    };
+
+    // Keep (and refresh the text of) running prompts that are still wanted;
+    // free the others.
+    bool placed[kSlots] = {};
+    for (int s = 0; s < kSlots; ++s) {
+        AbilityPromptSlot& slot = abilityPrompts[s];
+        if (slot.ability < 0)
+            continue;
+        int k = 0;
+        while (k < kSlots && wanted[k] != slot.ability)
+            ++k;
+        if (k < kSlots) {
+            if (slot.timer > 0.0f) {
+                hud::SetFieldTextByName(hudNames[s], promptText(wanted[k]), 0);
+                placed[k] = true;
+            }
+            continue;
+        }
+        if (hudNames[s] != 0)
+            hud::ShowByName(hudNames[s], false, true, false);
+        ++shownCount[slot.ability];
+        // Abilities 50-52 share their count: the middle one follows the
+        // larger of the other two. NOTE: which abilities these are is not
+        // decoded further.
+        if (slot.ability >= 50 && slot.ability <= 52)
+            shownCount[51] = std::max(shownCount[50], shownCount[52]);
+        slot.ability = -1;
+    }
+
+    // New prompts go into free slots.
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+    for (int k = 0; k < kSlots; ++k) {
+        const int ability = wanted[k];
+        if (ability < 0 || placed[k])
+            continue;
+        for (int s = 0; s < kSlots; ++s) {
+            AbilityPromptSlot& slot = abilityPrompts[s];
+            if (slot.ability >= 0)
+                continue;
+            if (hudNames[s] != 0)
+                hud::ShowTextByName(0.0f, hudNames[s], promptText(ability), true, false, nullptr, kNoTint);
+            slot.ability = int16_t(ability);
+            slot.timer = GetAbility(ability).range;
+            break;
+        }
+    }
+
+    hud::HudObject* meter = hud::Hud().meterB;
+    if (!meter)
+        return;
+    bool meterAbility = false;
+    for (int i = 0; i < kAbilityCount && !meterAbility; ++i)
+        meterAbility = AbilityShowsMeterBar(GetAbility(i)) && abilities.IsUsable(i);
+    bool showBar = meterAbility
+        || (DefOf(this)->characterName == kChar_Murray
+            && ProfileSelection(profile, kSel_Murray) != 0);
+    if (GetState(0) == 0 && GetState(1) == 6) {
+        // Layer 1 state 6 keeps the held entity first in its state data.
+        // NOTE: the two type bits (typeBits[2] bit 3, typeBits[1] bit 30)
+        // are not named yet.
+        if (auto* data = reinterpret_cast<Entity**>(EntityStateData(this, 1))) {
+            const Entity* held = *data;
+            if (held && ((held->typeBits[2] & 0x8) || (held->typeBits[1] & 0x40000000)))
+                showBar = true;
+        }
+    }
+    static_cast<hud::HudMeter*>(meter)->SetSecondBarVisible(showBar);
 }
 
 // @func 0x0012E5E8 Character::CheckPermanentPrompts

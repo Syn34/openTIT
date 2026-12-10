@@ -117,8 +117,15 @@ void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value)
 }
 void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* entity) { (void)list; (void)fn; (void)owner; (void)entity; }
 void GameWorldDequeueCallbacks(int list, void* owner) { (void)list; (void)owner; }
-// TODO(0x003F2990): minigame code outside the entity module.
-void MinigameTrackRewound() {}
+// The level's game mode is the hacking shooter here (the console calls
+// MinigameB20748::RewindToCheckpoint on it without checking).
+void MinigameTrackRewound()
+{
+    if (!g_game)
+        return;
+    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+        shooter->RewindToCheckpoint();
+}
 Entity* HitSourceOwner(Entity* source, HitOwnerKind kind) { (void)source; (void)kind; return nullptr; }
 bool ThrownBySelf(Entity* thrown, Entity* entity) { (void)thrown; (void)entity; return false; }
 void* HitOtherBody(const EntityHitRecord& hit) { (void)hit; return nullptr; }
@@ -285,6 +292,15 @@ void AnimControllerSetFlag(void* controller, uint16_t bit, bool on) { (void)cont
 void AnimControllerSetEventSink(void* controller, Entity* owner) { (void)controller; (void)owner; }
 
 uint8_t PlayerProfileIndex(uint32_t player) { (void)player; return 0; }
+// TODO(profile record +0xA4 ability prompt counts): the record field is not
+// part of game::PlayerProgress yet; one shared array until it is.
+uint8_t* ProfileAbilityPromptCounts(uint8_t profile)
+{
+    static uint8_t counts[8][kAbilityCount] = {};
+    return counts[profile & 7];
+}
+// TODO(0x00F64D1C ability prompt HUD names): who fills the globals is not known.
+uint32_t AbilityPromptHudName(int slot) { (void)slot; return 0; }
 bool ProfileAlternateCostume(uint8_t profile, uint32_t costume) { (void)profile; (void)costume; return false; }
 uint32_t ProfileSelection(uint8_t profile, uint32_t offset) { (void)profile; (void)offset; return 0; }
 bool LevelPlayerHasAbility(uint32_t player, int ability) { (void)player; (void)ability; return false; }
@@ -302,8 +318,12 @@ bool PhysicsWorldPresent() { return physics::CurrentWorld() != nullptr; }
 void EntityPlayDirectorScript(Entity* entity, uint32_t script) { (void)entity; (void)script; }
 void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* child) { (void)parent; (void)placement; (void)child; }
 
-// TODO(0x0012C968): character placement helper.
-void CharacterSettleAfterMove(Entity*, float, int32_t, int32_t) {}
+// Forwards to Character::SettleAfterMove (0x0012C968); `a` is not used.
+void CharacterSettleAfterMove(Entity* character, float time, int32_t a, int32_t b)
+{
+    (void)a;
+    static_cast<Character*>(character)->SettleAfterMove(time, uint32_t(b));
+}
 void CharacterStoreRestorePoint(Entity* character) { static_cast<Character*>(character)->StoreRestorePoint(); }
 
 // TODO(0x002775A8 / 0x002983C0 / 0x01052E28)

@@ -1,6 +1,9 @@
 // openTIT - The level parameters parser (0x00481A88 and its element
 // readers 0x0047F108-0x00481828).
 #include "sly/game/LevelParams.h"
+#include "sly/game/AlterEgoParams.h"
+#include "ape/world/ApeInstances.h"
+#include <algorithm>
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -291,9 +294,85 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
     element->GetHash(0x5449CB0Eu, &out.field_1524, 0);
 }
 
-// TODO(0x003F0990 ParseAlterEgoMechanic): the rest of the alter ego block
-// (outside this range).
-void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement*, LevelParams::Mechanic&) {}
+constexpr uint32_t kElem_Wave = 0x00288AF9u;
+constexpr uint32_t kElem_Tag = 0x6C345908u;
+constexpr uint32_t kElem_SpawnEvent = 0x04B6FB5Bu;
+constexpr uint32_t kElem_SpawnGroup = 0x9EAC827Eu;
+constexpr uint32_t kElem_Formation = 0x07009AE7u;
+constexpr uint32_t kElem_Member = 0x7A30D7E3u;
+
+// Reads every child named `name` of `element` with `read`.
+template <class Fn>
+void ForEachChild(XmlElement* element, uint32_t name, Fn read)
+{
+    for (XmlElement* child = element->FirstChildElement(name); child; child = child->NextSiblingElement(name))
+        read(child);
+}
+
+// @func 0x003F0990 ParseAlterEgoMechanic
+// The alter ego shooter's waves and tag points. Each wave is placed on the
+// mechanic's camera spline at the spot closest to its trigger point, and the
+// waves are kept in the order the camera reaches them.
+void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelParams::Mechanic& mechanic)
+{
+    auto* spline = static_cast<ape::world::ApeSplineInstance*>(
+        ape::world::FindObject(mechanic.spline, ape::world::kObjType_SplineInstance));
+    auto data = std::make_shared<AlterEgoWaves>();
+
+    for (XmlElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
+        if (child->GetNameHash() == kElem_Tag) {
+            uint32_t tag = 0;
+            child->GetHash(0x048C5D70u, &tag, 0);
+            data->tags.push_back(tag);
+            continue;
+        }
+        if (child->GetNameHash() != kElem_Wave)
+            continue;
+
+        AlterEgoWaveDesc& wave = data->waves.emplace_back();
+        child->GetHash(0x0024728Bu, &wave.name, wave.name);
+        child->GetHash(0xA19D58C3u, &wave.trigger, wave.trigger);
+        wave.setsSpeed = true;
+        child->GetFloat(0x443CE5D7u, &wave.speed, 1.0f);
+
+        ForEachChild(child, kElem_SpawnEvent, [&](XmlElement* e) {
+            wave.events.emplace_back().Parse(e);
+        });
+        ForEachChild(child, kElem_SpawnGroup, [&](XmlElement* e) {
+            AlterEgoGroupDesc& group = wave.groups.emplace_back();
+            e->GetHash(0x922D3BD1u, &group.spline, 0);
+            e->GetHash(kElem_Member, &group.entity, 0);
+            e->GetInt(0x89EBCF49u, &group.count, 10);
+        });
+        ForEachChild(child, kElem_Formation, [&](XmlElement* e) {
+            std::vector<uint32_t>& names = wave.formationNames.emplace_back();
+            ForEachChild(e, kElem_Member, [&](XmlElement* member) {
+                uint32_t name = 0;
+                member->GetHash(0x0024728Bu, &name, 0);
+                names.push_back(name);
+            });
+        });
+        for (const std::vector<uint32_t>& names : wave.formationNames) {
+            gameplay::HackShooterFormationDesc formation;
+            formation.names = names.data();
+            formation.count = static_cast<int32_t>(names.size());
+            wave.formations.push_back(formation);
+        }
+
+        if (spline) {
+            if (ape::world::ApeObj* trigger = ape::world::FindObject(wave.trigger, ape::world::kObjType_PointInstance)) {
+                const ape::Vec3 position = trigger->GetLocal().translation;
+                spline->UpdateWorld(false, false);
+                wave.splineParam = spline->FindClosestParam(position, nullptr, nullptr);
+            }
+        }
+    }
+
+    // NOTE: the console sorts with an exchange sort (not stable).
+    std::stable_sort(data->waves.begin(), data->waves.end(),
+                     [](const AlterEgoWaveDesc& a, const AlterEgoWaveDesc& b) { return a.splineParam < b.splineParam; });
+    mechanic.alterEgo = std::move(data);
+}
 
 } // namespace
 

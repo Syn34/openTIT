@@ -18,6 +18,7 @@ namespace anim {
 
 // hkaAnimation (the clip data).
 class HkStreamReader;
+struct HkaSkeletonMapper;
 
 // hkQsTransform: translation, rotation (quaternion x, y, z, w), scale.
 struct HkQsTransform {
@@ -56,7 +57,28 @@ struct HkaAnimation {
     int32_t transformTrackCount = 0;
     int32_t frameCount = 0;
     std::vector<HkQsTransform> frames;
+    // Float tracks (m_numberOfFloatTracks +0x14): `floatTrackCount` values
+    // per frame, frame-major like `frames` (Havok m_floats).
+    int32_t floatTrackCount = 0;
+    std::vector<float> floatFrames;
     std::vector<HkaAnnotation> annotations;
+
+    // PC copy of m_annotationTracks: named tracks (the flat list above is
+    // rebuilt from them by RebuildAnnotationList).
+    struct Track {
+        const char* name = nullptr;
+        std::vector<HkaAnnotation> annotations;
+    };
+    std::vector<Track> tracks;
+    // m_data of a quantized (type 4) clip, console +0x28: the raw data block
+    // with its header (u16 counts at +0x0C/+0x10/+0x12, u16 offsets
+    // +0x22/+0x24 of the static value region). NOTE: the PC runtime does not
+    // decode quantized clips yet; they sample as the reference pose.
+    std::vector<uint8_t> data;
+
+    // Flattens `tracks` into `annotations` (sorted by time, field_00 = the
+    // track index) and updates annotationTrackCount.
+    void RebuildAnnotationList();
 };
 
 // hkaAnimationBinding.
@@ -69,6 +91,8 @@ struct HkaAnimationBinding {
     int8_t blendHint = kBlend_Normal;   // +0x28 m_blendHint
     // PC: m_transformTrackToBoneIndices (empty: track i drives bone i).
     std::vector<int16_t> trackToBone;
+    // PC: m_floatTrackToFloatSlotIndices (empty: float track i drives slot i).
+    std::vector<int16_t> floatTrackToSlot;
 };
 
 
@@ -107,6 +131,8 @@ struct HkaAnimationControl {
     // PC storage behind the hkArrays above (kept in step with them).
     std::vector<uint8_t> trackWeightStorage;
     std::vector<void*> listenerStorage;
+    // +0x90 mapper data (PC: the skeleton mapper itself).
+    HkaSkeletonMapper* mapper = nullptr;
 
     // Duration of the bound clip (0 without a binding).
     float Duration() const { return binding ? binding->animation->duration : 0.0f; }
@@ -118,7 +144,8 @@ struct HkaBone {
     uint32_t lockTranslation = 0;       // +0x04
 };
 struct HkaSkeleton {
-    uint8_t field_00[0x0C] = {};        // +0x00 vtable, reference count, m_name
+    uint8_t field_00[0x08] = {};        // +0x00 vtable, reference count
+    const char* name = nullptr;         // +0x08 m_name
     const int16_t* parentIndices = nullptr;  // +0x0C m_parentIndices (data, -1 = root)
     int32_t parentCount = 0;            // +0x10 m_parentIndices (size)
     int32_t parentCapacity = 0;         // +0x14
@@ -127,6 +154,14 @@ struct HkaSkeleton {
     int32_t boneCapacity = 0;           // +0x20
     const HkQsTransform* referencePose = nullptr;  // +0x24 m_referencePose (data)
     int32_t referenceCount = 0;         // +0x28 m_referencePose (size)
+    int32_t referenceCapacity = 0;      // +0x2C
+    const float* referenceFloats = nullptr;  // +0x30 m_referenceFloats (data)
+    int32_t referenceFloatCount = 0;    // +0x34 (size)
+    int32_t referenceFloatCapacity = 0; // +0x38
+    // +0x3C m_floatSlots: names of the float tracks (camera depth of field
+    // and gameplay values driven by animation).
+    const char* const* floatSlots = nullptr;
+    int32_t floatSlotCount = 0;         // +0x40 (size)
 };
 
 // hkaAnimatedSkeleton: the controls blended into one pose.
@@ -155,6 +190,7 @@ struct HkaPose {
     std::vector<HkQsTransform> local;
     std::vector<ape::Matrix34> model;
     std::vector<uint8_t> modelDirty;
+    std::vector<float> floats;          // one value per float slot of the skeleton
 
     int32_t BoneCount() const { return static_cast<int32_t>(local.size()); }
     int32_t ParentOf(int32_t bone) const;
@@ -163,7 +199,39 @@ struct HkaPose {
     void SetBoneLocalSpace(int32_t bone, const HkQsTransform& transform);
     void SetToReferencePose();
     const ape::Matrix34& BoneModelSpace(int32_t bone);
+    // hkaPose::setBoneModelSpace (inlined copy 0x0076F9E0): the bone takes
+    // `model` in model space; with `propagate` its descendants move along
+    // (they keep their local transforms), otherwise its direct children
+    // keep their model-space frames.
+    void SetBoneModelSpace(int32_t bone, const HkQsTransform& model, bool propagate);
 };
+
+// hkaCcdIkSolver: chains (start bone .. end bone) whose end bone is pulled
+// towards a model-space target, `iterations` passes with `gain`
+// (constructor 0x00A3CBC0, solve 0x00A3CBE8).
+struct HkCcdIkSolver {
+    struct Constraint {           // hkaCcdIkSolver::IkConstraint (0x20 bytes)
+        int16_t startBone = -1;   // +0x00
+        int16_t endBone = -1;     // +0x02
+        ape::Vec3 targetMS{};     // +0x10
+    };
+    int32_t iterations = 8;
+    float gain = 0.5f;
+    std::vector<Constraint> constraints;
+    // hkArray<IkConstraint>::pushBack (inlined copy 0x0076FF30).
+    void AddConstraint(const Constraint& constraint);
+};
+
+// Inlined Havok math of the pose builder:
+// hkQuaternion normalize keeping w >= 0 (0x0076F618).
+ape::Vec4 HkQuatNormalizePositiveW(const ape::Vec4& q);
+// hkQsTransform::blendAddMul (0x0076F6B8): sum += t * weight, the rotation
+// flipped onto the sum's hemisphere first.
+void HkQsBlendAddMul(HkQsTransform& sum, const HkQsTransform& t, float weight);
+// hkQsTransform::blendNormalize (0x0076F778, called with weight 1):
+// divides by the total weight, renormalizes the rotation (identity when
+// degenerate) and resets a vanished scale to 1.
+void HkQsBlendNormalize(HkQsTransform& sum, float totalWeight = 1.0f);
 
 // -- Havok calls (TODO stubs in AnimHooks.cpp) ----------------------------------
 
@@ -183,7 +251,12 @@ uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt
 // loops (-1 for endless); `started` controls begin eased in at full
 // weight, the others eased out (weight 0) until they are eased in.
 HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t maxCycles, bool started = true);
-// hkaDefaultAnimationControl::addDefaultControlListener (0x00A4CC64).
+// Retargets a control through a skeleton mapper (0x00A4CC64): drops the
+// control's previous mapper data (+0x90) and builds a new 0x30-byte mapper
+// data object (mapper +0x08 plus three partition arrays). Null clears it.
+// NOTE: on PC the mapper is only stored; the sampler does not retarget yet.
+void HkControlSetSkeletonMapper(HkaAnimationControl* control, HkaSkeletonMapper* mapper);
+// Adds a default control listener (m_defaultListeners).
 void HkControlAddListener(HkaAnimationControl* control, void* listener);
 // Appends to m_defaultListeners (hkArray growth through 0x007CCD60).
 void HkControlPushListener(HkaAnimationControl* control, void* listener);
@@ -202,9 +275,29 @@ bool HkControlExtractedMotionDelta(HkaAnimationControl* control, float dt, ape::
 // track of `animation` at `time` (clamped to the clip), blended between the
 // two nearest key frames; `out` holds transformTrackCount entries.
 void HkAnimationSampleTracks(const HkaAnimation* animation, float time, HkQsTransform* out);
+// Samples every float track of the clip at `time` (linear between frames).
+void HkAnimationSampleFloatTracks(const HkaAnimation* animation, float time, float* out);
 // Havok hkaDefaultAnimationControl::update: advances the ease, the weight
 // and the local time (loops, cycle limit, listener callbacks) by `dt`.
 void HkControlUpdate(HkaAnimationControl* control, float dt);
+// hkQsTransform::setMul (a after b: b's frame expressed in a's parent) and
+// setMulInverseMul (b in the frame of a). Scale is treated per axis like
+// Havok does (no shear).
+HkQsTransform HkQsMul(const HkQsTransform& a, const HkQsTransform& b);
+HkQsTransform HkQsMulInverseMul(const HkQsTransform& a, const HkQsTransform& b);
+// Blend of the animation layers: translation lerped by `translationWeight`
+// (Vec4LerpPerLane), rotation interpolated by `rotationWeight` (the
+// shortest way, 0x007D02B0), scale kept from `base`.
+HkQsTransform HkQsBlendLayer(const HkQsTransform& base, const HkQsTransform& layer, float translationWeight,
+                             float rotationWeight);
+// Model-space transforms of every bone of a pose (hkaPose
+// getSyncedPoseModelSpace) / replaces the pose from model-space transforms
+// (setPoseModelSpace 0x00A56D28).
+void HkPoseModelSpaceTransforms(const HkaPose* pose, std::vector<HkQsTransform>& out);
+void HkPoseSetModelSpaceTransforms(HkaPose* pose, const std::vector<HkQsTransform>& model);
+// hkaPose assignment (0x0076EE7C, inlined into the game): `dst` takes the
+// skeleton and every transform of `src`.
+void HkPoseCopy(HkaPose* dst, const HkaPose* src);
 // hkReferencedObject::removeReference (0x007D4EA8) / addReference (0x007D48C4).
 void HkRemoveReference(void* object);
 void HkAddReference(void* object);
@@ -217,10 +310,14 @@ struct HkaAnimationContainer {
     uint32_t field_10 = 0;
     void** animations = nullptr;         // +0x14 hkaAnimation*
     int32_t numAnimations = 0;           // +0x18
+    uint32_t field_1C = 0;
+    HkaAnimationBinding** bindings = nullptr;   // +0x20 m_bindings
+    int32_t numBindings = 0;             // +0x24
 };
 // Loads a Havok resource (packfile or tagfile) from a stream
 // (hkSerializeUtil::load 0x00802E08 with its error details 0x007CE648 /
-// 0x007CEA58); null on failure. The caller owns a reference.
+// 0x007CEA58); null on failure. The caller owns a reference. PC: binary
+// packfiles only (HavokPackfile.cpp).
 void* HkLoadResource(HkStreamReader* stream);
 // Contents of a resource (its slot 7) as a root level container (class
 // from 0x007FECB8) or directly as an animation container (class from
@@ -230,6 +327,24 @@ HkaAnimationContainer* HkResourceAnimationContainer(void* resource);
 // hkRootLevelContainer::findObjectByType (0x00802B08) for the animation
 // container class (0x011F7EA4).
 HkaAnimationContainer* HkRootFindAnimationContainer(void* root);
+// hkaSkeletonMapper: maps the bones of skeleton A onto skeleton B. Only the
+// simple (one bone to one bone) mappings are touched by the game.
+struct HkaSimpleMapping {
+    int16_t boneA = -1;                 // +0x00
+    int16_t boneB = -1;                 // +0x02
+    uint8_t pad_04[0x0C] = {};
+    HkQsTransform aFromBTransform;      // +0x10
+};
+struct HkaSkeletonMapper {
+    uint8_t referencedObject[0x10] = {};
+    const HkaSkeleton* skeletonA = nullptr;     // +0x10 m_mapping.m_skeletonA
+    const HkaSkeleton* skeletonB = nullptr;     // +0x14 m_mapping.m_skeletonB
+    HkaSimpleMapping* simpleMappings = nullptr; // +0x18 (data)
+    int32_t simpleMappingCount = 0;             // +0x1C (size)
+};
+// hkRootLevelContainer::findObjectByType (0x00802B08) for the skeleton
+// mapper class (0x011F842C).
+HkaSkeletonMapper* HkRootFindSkeletonMapper(void* root);
 // Destroys a pose (its four hkArrays) and returns the 0x38 bytes to the
 // Havok heap of the thread's memory router.
 void HkPoseDelete(HkaPose* pose);

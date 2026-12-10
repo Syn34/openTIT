@@ -22,6 +22,7 @@
 namespace agl { class AglRenderTarget; class AglTexture; class AglMaterial; }
 namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
 namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
+namespace ape::xml { class XmlElement; }
 
 namespace sly {
 class SpawnGroup;
@@ -32,7 +33,7 @@ namespace audio { struct SoundName; struct SoundRequest; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace physics { class Body; }
-namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; class CompoundEntity; }
+namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; class CompoundEntity; class EntityComponent; }
 namespace camera { class CameraMode; }
 namespace gameplay {
 
@@ -1007,6 +1008,11 @@ public:
     // Always resets field_90 (0.6) and field_110. Answers whether the score
     // made the table.
     bool EnterHighScore();
+    // Sends the camera back (0x003F2990) to the nearest checkpoint that
+    // lies behind its current progress and more than 10 units away (the
+    // first checkpoint without one): rewinding stops at 80% of the way
+    // from the section start to it.
+    void RewindToCheckpoint();
     int32_t highScoreRank = 0;     // +0x68
     char initials[5] = {};         // +0x70 four letters being entered and a NUL
     bool newHighScore = false;     // +0x76
@@ -1043,34 +1049,200 @@ public:
     ape::ApeTArray<void*> field_924;   // +0x924
 };
 
-// One enemy of a hacking shooter formation. NOTE: only the entity is read
-// here; the rest of the record is filled by the unported wave setup.
+// One enemy of a hacking shooter formation. NOTE: only the fields read by
+// the ported code are named.
 struct HackShooterEnemy {
+    // Points around the target marker's ring.
+    static constexpr int kRingPoints = 25;
+    // `flags` bit: the enemy is shot down (no marker; it comes back once
+    // its health regrows to 1.5 while a neighbour still stands).
+    static constexpr uint32_t kFlag_Destroyed = 0x40000000u;
+
+    // Works out the marker ring (0x003EC3A0): at each ring point the
+    // neighbours in that direction (the two of its octant, weighted by
+    // how close the point's angle is to each) pull the shape outwards;
+    // the result scales with the health left, plus field_E0 and a slow
+    // wobble, is clamped and then smoothed with the points on either side.
+    // Nothing for a destroyed enemy.
+    void UpdateRing();
+
     entity::Entity* entity = nullptr;  // +0x00
+    float ringTargets[kRingPoints] = {};  // +0x04 unsmoothed ring radii
+    float ringRadii[kRingPoints] = {}; // +0x68 radius of the marker at each ring point
+    float ringBase = 1.0f;             // +0xCC ring weight before the neighbours
+    float startHealth = 0.0f;          // +0xD0 the entity's health when the formation was built
+    float phase = 0.0f;                // +0xD4 random in [0, 3)
+    float field_D8 = 0.0f;             // +0xD8 random in [0, 1)
+    uint8_t field_DC[0xE0 - 0xDC] = {};
+    float field_E0 = 0.0f;             // +0xE0 grows when a neighbour is hit (0.1) or removed (0.5)
+    float highlight = 0.0f;            // +0xE4 > 0: the marker's edge is drawn white (0.1 when hit)
+    // Neighbours in the formation's grid (null at an edge): +0xE8 up (+y),
+    // +0xEC down, +0xF0 left (-x), +0xF4 right, then the diagonals
+    // +0xF8 up-left, +0xFC up-right, +0x100 down-left, +0x104 down-right.
+    HackShooterEnemy* up = nullptr;
+    HackShooterEnemy* down = nullptr;
+    HackShooterEnemy* left = nullptr;
+    HackShooterEnemy* right = nullptr;
+    HackShooterEnemy* upLeft = nullptr;
+    HackShooterEnemy* upRight = nullptr;
+    HackShooterEnemy* downLeft = nullptr;
+    HackShooterEnemy* downRight = nullptr;
+    uint8_t field_108[4] = {};
+    uint32_t flags = 0;                // +0x10C
+    uint32_t field_110 = 0;            // +0x110
+    uint8_t field_114[0x11C - 0x114] = {};
 };
 
-// A formation of enemies inside a wave (wave +0xA4 entries).
+// The enemies of one formation in a wave description: entity names.
+struct HackShooterFormationDesc {
+    const uint32_t* names = nullptr;   // +0x00
+    int32_t count = 0;                 // +0x04
+};
+
+struct HackShooterWave;
+
+// A formation of enemies inside a wave (wave +0xA4 entries, 0x60 bytes).
 struct HackShooterFormation {
     // Draws the target marker of every enemy (0x003EE1F0): the enemies are
     // sorted by their distance in front of the camera and drawn nearest
-    // first, the nearest at twice the base size, shrinking towards the
-    // farthest. Nothing while `hidden`.
+    // first, the nearest raised 2 units above its enemy, the raise
+    // shrinking towards the farthest. Nothing while `hidden`.
     void DrawMarkers() const;
+    // Collects the named entities into enemy records (0x003EBE68): each
+    // entity is shown (its object hidden until the wave starts) and handed
+    // the wave, and the enemies are linked to the neighbours that sit
+    // one grid step (between 1.05 and 2.1 times the object's bounding
+    // radius) away along x or y, then diagonally through those links.
+    void Build(const HackShooterFormationDesc& desc, HackShooterWave* wave);
+    // Recomputes the box around the enemies (0x003EE560): x and y
+    // reach 3 units past the outermost enemies; z is the first enemy's.
+    void UpdateBounds();
+    // True when no enemy is near the screen (0x003EDB08): every enemy's
+    // screen position is outside [-0.5, 1.5] on x or y.
+    bool AllOffScreen() const;
+    // `hidden` from the box (0x003ECBB0): set when the projected box lies
+    // entirely left, right, above or below the screen.
+    void UpdateHidden();
+    // Marks `enemy` and every enemy linked to it hit (highlight 0.1), the
+    // destroyed ones excepted (0x003EC950).
+    void HighlightConnected(HackShooterEnemy* enemy);
+    // An enemy was hit (0x003ECA98): its connected group lights up and
+    // its neighbours' field_E0 grows by 0.1 (the upper one only while it
+    // is not destroyed).
+    void OnEnemyHit(HackShooterEnemy* enemy);
+    // Drops the enemy of `entity` (0x003ED8D0): the entity forgets the
+    // wave, the neighbours forget the enemy (and their field_E0 grows by
+    // 0.5) and the record leaves the list. NOTE: the record is not freed.
+    void RemoveEnemy(entity::Entity* entity);
+    // Per frame (0x003ECD50), unless the formation is off screen: each
+    // enemy's hit highlight fades, the nearest standing enemy to each ship
+    // may become its target (always when it has none, else with a 30%
+    // chance when closer), a health loss counts as a hit, health regrows
+    // slowly (0.0005 a frame, 0.005 while destroyed), an enemy at 1 health
+    // or less is destroyed and one regrown to 1.5 comes back while a
+    // neighbour stands; standing enemies update their ring and share
+    // their field_E0 with their standing neighbours.
+    void Update(float dt);
 
     ape::ApeTArray<HackShooterEnemy*> enemies;  // +0x00
-    uint8_t field_0C[0x55 - 0x14] = {};
+    uint32_t field_14 = 0;                      // +0x14
+    uint32_t color[3] = {};                     // +0x18 random 0..255 each
+    ape::Vec3 boundsMin{};                      // +0x30
+    ape::Vec3 boundsMax{};                      // +0x40
+    uint32_t field_50 = 0;                      // +0x50
+    uint8_t field_54 = 0;                       // +0x54
     bool hidden = false;                        // +0x55
 };
 
+// A timed spawn entry of a wave description (0x5C bytes). NOTE: the same
+// record doubles as the spline follower settings of the spawned entity
+// (components::SplineFollowerSettings has the same size and is filled
+// from it); the spawn fields sit in its padding.
+struct HackShooterEventDesc {
+    // Reads a spawn entry element (0x003F0530): point, entity and kind, the
+    // spline follower settings for the kinds 0xD3002C3D and 0x922D3BD1
+    // (0x922D3BD1 also names a spline), and for every kind the time and the
+    // chance (a percentage in the file).
+    void Parse(ape::xml::XmlElement* element);
+
+    uint32_t point = 0;                // +0x00 attribute 0x048C5D70: level point the entity spawns at
+    uint32_t entity = 0;               // +0x04 attribute 0x7A30D7E3: entity definition / placement spawned
+    // +0x08 attribute 0x87E5B3B6: the spawn's kind (0xD3002C3D / 0x922D3BD1
+    // follow a spline, 0x9260C26E plain). NOTE: the name is historical.
+    uint32_t defName = 0;
+    float time = 0.0f;                 // +0x0C when the first spawn happens
+    float chance = 1.0f;               // +0x10 probability that the entry is used at all
+    // The spline follower part (see components::SplineFollowerSettings).
+    uint32_t spline = 0;               // +0x14 attribute 0x922D3BD1 (kind 0x922D3BD1 only)
+    bool followFlag31 = false;         // +0x18 attribute 0x1F0FC3CA
+    bool field_19 = false;             // +0x19 attribute 0xD85F5582
+    bool followFlag27 = false;         // +0x1A attribute 0x19BBB415
+    bool screenAnchored = false;       // +0x1B attribute 0xF520E524
+    bool followFlag23 = false;         // +0x1C attribute 0x152D006A
+    bool chained = false;              // +0x1D attribute 0x6C345908: repeats wait for the previous spawn instead of a fixed time
+    bool playScriptA4 = false;         // +0x1E set when scriptA4 is given
+    bool playScriptA0 = false;         // +0x1F set when scriptA0 is given
+    int32_t count = 1;                 // +0x20 attribute 0xBA0E969C: number of spawns
+    float interval = 0.0f;             // +0x24 attribute 0x6C95A6E8: time between the spawns
+    float speedMin = 0.0f;             // +0x28 attribute 0xAF9EDCAB
+    float speedMax = 0.0f;             // +0x2C attribute 0xAF9EDBBD
+    float spinRateMin = 0.0f;          // +0x30 attribute 0xF72711F4
+    float spinRateMax = 0.0f;          // +0x34 attribute 0xF7271106
+    float value64Min = 0.0f;           // +0x38 attribute 0x313AA4BF
+    float value64Max = 0.0f;           // +0x3C attribute 0x313AA3D1
+    float chaseRange = 0.0f;           // +0x40 attribute 0xBD63705C
+    float chaseSpeed = 0.0f;           // +0x44 attribute 0x8732C520
+    uint32_t splineOnAlignX = 0;       // +0x48 attribute 0x63278722
+    uint32_t splineOnAlignY = 0;       // +0x4C attribute 0xD8B20AB6
+    uint32_t startInstance = 0;        // +0x50 attribute 0x048C5D70 (the point's attribute again)
+    uint32_t scriptA4 = 0;             // +0x54 attribute 0xDD79D113
+    uint32_t scriptA0 = 0;             // +0x58 attribute 0x8D14DBDF
+};
+
+// One scheduled spawn of a wave (wave +0x70 entries, 0x50 bytes).
+struct HackShooterSpawnEvent {
+    entity::Entity** notify = nullptr; // +0x00 told the spawned entity
+    entity::EntityComponent* follower = nullptr;  // +0x04 spline follower given to it
+    entity::Entity* spawned = nullptr; // +0x08 the entity it spawned
+    const HackShooterEventDesc* desc = nullptr;  // +0x0C
+    bool live = false;                 // +0x10 its entity is out
+    float time = 0.0f;                 // +0x14 when it happens (-100 for a chained repeat)
+    float delay = 0.0f;                // +0x18 chained: wait after the previous spawn
+    HackShooterSpawnEvent* next = nullptr;       // +0x1C chained: the spawn that follows this one
+    bool despawnOffScreen = false;     // +0x20
+    uint8_t field_21[0x50 - 0x21] = {};
+
+    // The spawned entity is gone from view (0x003EBD30): live and
+    // despawning off screen with the entity off screen (5% margin), or its
+    // screen position outside [-1, 2].
+    bool IsFarOffScreen() const;
+    // Takes on the entity spawned for this entry (0x003EBB20): it joins
+    // the shooter's collision group (its weapon's shots ignore the group)
+    // and, for the definitions 0xD3002C3D and 0x922D3BD1, follows a spline
+    // set up from the entry; `notify` gets the entity.
+    void Attach(entity::Entity* entity);
+};
+
+// A group record of a wave (wave +0x90 entries, 0x40 bytes). NOTE: the
+// wave update (0x003EF2B8) walks them without using them.
+struct HackShooterGroup {
+    uint8_t field_00[0x20] = {};
+    ape::ApeTArray<void*> members;     // +0x20
+};
+
 // Description of a wave handed to MinigameB20748::AddWave. NOTE: only the
-// fields read by AddWave are named.
+// fields read by the port are named.
 struct HackShooterWaveDesc {
     uint8_t field_00[8] = {};
     float splineParam = 0.0f;          // +0x08 where on the camera spline the wave waits
-    uint8_t field_0C[0x18 - 0x0C] = {};
+    int32_t eventCount = 0;            // +0x0C
+    int32_t groupCount = 0;            // +0x10
+    int32_t formationCount = 0;        // +0x14
     bool setsSpeed = false;            // +0x18
     float speed = 1.0f;                // +0x1C new minigame field_9C when setsSpeed
-    uint8_t field_20[0x2C - 0x20] = {};
+    uint32_t field_20 = 0;
+    const HackShooterEventDesc* events = nullptr;          // +0x24
+    const HackShooterFormationDesc* formations = nullptr;  // +0x28
     bool used = false;                 // +0x2C set once the wave is added
 };
 
@@ -1078,71 +1250,122 @@ struct HackShooterWaveDesc {
 // 0x00B20710 on the console, 0xC0 bytes). NOTE: the Spawner base is not
 // modelled; the wave is only built, drawn and deleted here.
 struct HackShooterWave {
-    virtual ~HackShooterWave() = default;
-    // Builds the formations from the description (0x003EE968, not ported).
+    // 0x003EE694 / 0x003EE91C (deleting): the spawn entries, groups and
+    // formations are freed; every spawned entity and enemy forgets the
+    // wave and stops updating (kEnt2_NoUpdate).
+    virtual ~HackShooterWave();
+    // Spawner slot 2: nothing to do (0x003EFE34). NOTE: the base slot's
+    // purpose is unknown.
+    // @func 0x003EFE34 HackShooterWave::Slot2
+    virtual void Slot2() {}
+    // Builds the wave from its description (0x003EE968): the spawn
+    // schedule (entries kept with their chance, repeats either at fixed
+    // times or chained one after another), the groups and the
+    // formations; each formation is then split into its connected parts
+    // (enemies linked through the grid neighbours), each part getting a
+    // random colour, and the formations' boxes are computed.
     void Setup(const HackShooterWaveDesc& desc);
+    // True when the wave is done with (0x003EFC28): active, its point
+    // and every live spawn far off screen (outside [-0.5, 1.5]), its
+    // groups empty and all its formations off screen.
+    bool IsFinished() const;
+    // Spawner slots 8 and 9 (0x003EFE40 / 0x003EFFA0, identical): `entity`
+    // went away. A spawn entry of it is dropped (its chained follower now
+    // waits from the current time), otherwise every formation drops it.
+    void OnSpawnedRemoved(entity::Entity* entity);
+    // Per frame (0x003EF2B8): spawns the entries whose time falls in this
+    // frame (an entity of the entry's definition at its level point, or
+    // through the level placement of that name); live spawns that came on
+    // screen may despawn off screen, become a ship's target (the first, or
+    // a closer one with a 30% chance) and are dropped once far off screen
+    // (a chained follower is then scheduled); then the formations update
+    // and the wave's clock advances. Nothing spawns or moves while dt is 0.
+    void Update(float dt);
 
     ape::Vec3 position{};                         // +0x60 point of the camera spline at the wave
-    ape::ApeTArray<void*> field_70;               // +0x70
-    ape::ApeTArray<void*> field_90;               // +0x90
+    ape::ApeTArray<HackShooterSpawnEvent*> events;   // +0x70
+    const HackShooterWaveDesc* desc = nullptr;    // +0x8C
+    ape::ApeTArray<HackShooterGroup*> groups;     // +0x90
     ape::ApeTArray<HackShooterFormation*> formations;   // +0xA4
-    uint32_t field_B8 = 0;                        // +0xB8
+    float time = 0.0f;                            // +0xB8 time since the wave started
     bool active = false;                          // +0xBC
 };
 
-// Something shown over the paused shooter (MinigameB20748 field_E8).
-// NOTE: only its virtual slot 5 (+0x14) is known: called with true when
-// the overlay closes.
-struct HackShooterOverlayItem {
-    virtual ~HackShooterOverlayItem() = default;
-    virtual void Close(bool immediate) { (void)immediate; }
-};
 
-// Time window during which an object was on screen (0x14 bytes).
-struct HackShooterScreenWindow {
-    // Tracks the object at time `now` (0x003F0118): while it has not left
-    // the screen yet, every call with the object inside the screen widens
-    // the window and answers true; once it has been seen and goes off
-    // screen the window is frozen. Afterwards the answer is whether `now`
-    // falls inside the window.
-    bool Update(float now);
+// A checkpoint of the shooter's camera spline (pooled 0x14-byte node). It
+// records the window of camera progress during which its level point was
+// on screen: the camera restarts from there (RewindToCheckpoint).
+struct HackShooterCheckpoint {
+    // Tracks the point at camera progress `now` (0x003F0118): while it has
+    // not left the screen yet, every call with the point inside the screen
+    // widens the window and answers true; once it has been seen and goes
+    // off screen the window is frozen. Afterwards the answer is whether
+    // `now` falls inside the window.
+    bool UpdateWindow(float now);
 
-    ape::world::ApeObj* object = nullptr;  // +0x00
-    float firstSeen = -1.0f;               // +0x04
-    float field_08 = 0.0f;                 // +0x08
-    float lastSeen = 0.0f;                 // +0x0C
-    bool frozen = false;                   // +0x10
+    ape::world::ApeObj* point = nullptr;   // +0x00 level point of the checkpoint
+    float start = -1.0f;               // +0x04 progress when the point came on screen
+    float field_08 = 0.0f;             // +0x08
+    float progress = 0.0f;             // +0x0C progress when it was last on screen
+    bool frozen = false;               // +0x10 the point has left the screen
 };
 
 // The hacking shooter: the level mode 4 minigame (vtable 0x00B20748,
 // constructor 0x003F02B8). Each player flies a CompoundEntity ship (the
 // globals 0x00F65820 / 0x00F65824) through waves along a camera spline.
 // NOTE: identification from the ship class (POW meter, part levels) and the
-// level mode table; the update (slot 9, 0x003F4198), the start (slot 20,
-// 0x003F2BA0) and slot 12 (0x003F0448) are not ported yet.
+// level mode table.
 class MinigameB20748 : public Minigame {
 public:
     // The description copied from the level parameters (+0x3C, 0x34 bytes).
+    // NOTE: 0x34 bytes on the console; the two lists are pointers here.
     struct Config {
         uint32_t field_00;
-        uint32_t cameraTarget;     // +0x04 (+0x40) name of the object the camera frames
+        uint32_t cameraTarget;     // +0x04 (+0x40) camera definition whose view the camera starts with
         uint32_t cameraSpline;     // +0x08 (+0x44) name of the spline the camera follows
-        uint32_t field_0C[6];
-        uint32_t field_24;         // +0x24 (+0x60)
-        uint32_t field_28;         // +0x28 (+0x64)
-        uint32_t nodeCount;        // +0x2C (+0x68) pooled 0x14-byte nodes in field_84
-        uint32_t field_30;
+        uint32_t field_0C[4];
+        // +0x1C (+0x58): the ships' speed scale. The config is handed to the
+        // ships as their tuning record (entity::CompoundEntity::Tuning).
+        float shipSpeedScale;
+        uint32_t field_20;
+        uint32_t waveCount;        // +0x24 (+0x60)
+        HackShooterWaveDesc* waves;   // +0x28 (+0x64)
+        uint32_t nodeCount;        // +0x2C (+0x68) checkpoints in `nodes`
+        const uint32_t* nodeNames; // +0x30 (+0x6C) level points of the checkpoints
     };
-    static_assert(sizeof(Config) == 0x34, "MinigameB20748::Config is 0x34 bytes");
 
     MinigameB20748(SlyGame* game, const Config* config, void* owner);
     ~MinigameB20748() override;
+    // States of layer 0. NOTE: names from what each state does.
+    enum State : uint8_t {
+        kState_Intro = 0,       // carried part levels and score handed to the ships
+        kState_Ready = 1,       // short wait, then play (or straight to a result)
+        kState_Play = 2,
+        kState_Lost = 3,        // the ships are destroyed outside the arcade
+        kState_RetryPrompt = 5, // arcade: confirm restarts, back leaves the level
+        kState_Initials = 6,    // a new high score: initials entry
+        kState_Exit = 7,        // the minigame hands back to the job flow
+        kState_Restart = 8,     // the outro cutscene, then play starts over
+    };
+    // Slot 9 (0x003F4198): every message first checks for the end of the
+    // game (the tracked goal 0x17538BF3 or a ship whose minigame is over:
+    // the camera turns to the ship); update messages then run the state.
+    bool OnMessage(const Message& message) override;
     // Slot 11: own copy of the base behaviour (true).
     bool Slot11() override;
     // Slot 17: no pause while a ship is in state 3 or 5.
     bool AllowsPause(bool forPrompt) override;
     // Slot 18: stores field_105 in the profile's byte +0x158.
     void Slot18() override;
+    // Slot 20 (0x003F2BA0): the minigame starts: the item collect HUD
+    // lifetime is saved and zeroed, the ring tables are filled, the overlay
+    // closes, every local player becomes an "AlterEgo_Bentley" ship facing
+    // along x (the second at the first one's position), the formation
+    // entities are hidden, the shooter camera mode goes on (along the
+    // config's spline, starting with its camera definition's view), the
+    // checkpoints and the two marker materials are made, and the score is
+    // reset (or carried over between levels) with the arcade table shown.
+    void Reset() override;
     // Slot 21: the minigame ends: pause backdrop off, waves deleted, camera
     // mode, sprite materials and node pool released, the ships' part levels
     // kept for the next level.
@@ -1156,6 +1379,27 @@ public:
     // Closes the paused overlay (0x003F2718): HUD element off, overlay items
     // closed, blur and desaturation ramp out over the pause outro time.
     void CloseOverlay();
+    // Opens the paused overlay (0x003F22F8): the carried part levels are
+    // forgotten, blur and desaturation ramp in over the pause outro time,
+    // the overlay HUD element comes up and the visible shooter HUD and
+    // meter B are hidden (kept in overlayItems). Element 0xC0E4A7C9 is
+    // hidden every time.
+    void OpenOverlay();
+    // Arcade levels: puts the score into the level's high score table
+    // (0x003F123C), moving the beaten rows down on the HUD board, and
+    // starts the initials entry; true for a new high score.
+    bool EnterHighScore();
+    // Per-frame initials entry of a new high score: up/down (or the stick,
+    // with a 0.4 s repeat) cycles the letter under the cursor through A..Z
+    // and space, confirm moves on, back steps back; the cursor letter blinks
+    // and the row's score pulses. The fourth letter ends the minigame
+    // (state 7) with the ships' scores cleared (0x003F1868).
+    void EnterInitials(float dt);
+    // Sends the camera back (0x003F2990) to the nearest checkpoint that
+    // lies behind its current progress and more than 10 units away (the
+    // first checkpoint without one): rewinding stops at 80% of the way
+    // from the section start to it.
+    void RewindToCheckpoint();
     // Position of an object, the origin without one (0x003F0264).
     static ape::Vec3 ObjectPosition(const ape::world::ApeObj* object);
     // The shared id (0x003F11F0): a new collision group of the game physics
@@ -1166,6 +1410,10 @@ public:
     // console also tests the second ship but compares the first ship's
     // health again, so only the first counts (0x003F4118).
     static bool ShipsDestroyed();
+    // The enemy each ship aims at and its distance (0x00F65828 / 0x00F6582C,
+    // 0x00F65830 / 0x00F65834).
+    static entity::Entity* s_targets[2];
+    static float s_targetDistances[2];
     // The two ships (0x00F65820 / 0x00F65824).
     static entity::CompoundEntity* s_ships[2];
     // An id taken lazily from a counter of the app's world (0x00F6581C,
@@ -1175,23 +1423,43 @@ public:
     static agl::AglMaterial* s_materials[2];
     // Part level of each ship carried over between levels (0x01085D50).
     static uint32_t s_savedPartLevels[2];
-    // field_A4 kept across the minigame (0x010BB84C).
+    // The score kept across the minigame (0x010BB84C).
     static uint32_t s_savedA4;
+    // Sine and cosine of the marker ring angles, i * 2pi / 25, the first
+    // angle repeated at the end (0x01089D40 / 0x01089DA8, filled by the start).
+    static float s_ringSin[HackShooterEnemy::kRingPoints + 1];
+    static float s_ringCos[HackShooterEnemy::kRingPoints + 1];
     // Item collect HUD lifetime replaced during the minigame (0x01089E10).
     static float s_savedHudCollectLifetime;
+    // Level the carried score was last taken into (0x00F65838).
+    static uint32_t s_scoreLevel;
 
     camera::CameraMode* cameraMode = nullptr;  // +0x38 shooter camera mode
     Config config{};                   // +0x3C
     ape::ApeTArray<HackShooterWave*> waves;    // +0x70
-    ape::ApeTArray<void*> nodes;       // +0x84 pooled nodes (BucketAlloc 0x14)
+    ape::ApeTArray<HackShooterCheckpoint*> nodes;   // +0x84 pooled checkpoints (BucketAlloc 0x14)
+    float field_98 = 0.0f;             // +0x98 -1 from the start
     float field_9C = 1.0f;             // +0x9C
     float field_A0 = 1.0f;             // +0xA0
-    uint32_t field_A4 = 0;             // +0xA4
+    uint32_t score = 0;                // +0xA4
+    int32_t highScoreRank = 0;         // +0xA8 row of the arcade table the score went to
+    uint32_t initialsCursor = 0;       // +0xAC
+    char initials[5] = {};             // +0xB0 four letters being entered and a NUL
     bool overlayShown = false;         // +0xB5 the paused overlay is up
-    uint8_t field_B8 = 0;              // +0xB8
-    uint32_t field_C0[3] = {};         // +0xC0
-    ape::ApeTArray<HackShooterOverlayItem*> overlayItems;  // +0xE8
+    bool newHighScore = false;         // +0xB6
+    uint8_t field_B7 = 0;              // +0xB7 the end-of-game goal was handled (slot 9)
+    uint8_t field_B8 = 0;              // +0xB8 1 from the start, cleared when play stops
+    float blinkTime = 0.0f;            // +0xBC 0.6 s blink cycle of the initials cursor
+    float rankFieldScale[3] = {};      // +0xC0 HUD scale of the new entry's score field
+    ape::Vec3 stickDir{};              // +0xD0 stick direction of the initials entry
+    float letterRepeat = 0.0f;         // +0xE0 stick repeat delay of the initials entry
+    uint8_t field_E4 = 0;              // +0xE4 the exit state handed over to the job flow
+    ape::ApeTArray<hud::HudObject*> overlayItems;  // +0xE8 HUD elements hidden while the overlay is up
+    uint16_t field_F0 = 0;             // +0xF0
+    uint32_t field_FC = 0;             // +0xFC
+    HackShooterCheckpoint* checkpoint = nullptr;  // +0x100 where the camera restarts
     uint8_t backdropSlot = 0;          // +0x104 desaturation slot of the pause backdrop
+    uint8_t field_106 = 0;             // +0x106
 };
 
 class PenguinMinigame;
@@ -1363,6 +1631,15 @@ public:
     bool Slot26() override;
     bool Slot27() override;
     bool Slot29() override;
+    // Slot 30: sets the byte +0x36 and hides the prop (+0x128) while it is
+    // set; with the per-frame flag (+0x163) the prop follow-up runs again
+    // after the frame (FollowCallback).
+    void Slot30(bool value) override;
+    // 0x003FF82C: game callback running FollowStandIn on the game.
+    static void FollowCallback(void* context, entity::Entity* owner);
+    // TODO(0x003FEAB0 PenguinBalanceMinigame::FollowStandIn): places the
+    // prop (+0x128) at a bone of the stand-in (3.4 KB, not ported).
+    void FollowStandIn();
     // 0x003FA970: the game is won. Outside the montage the job's win
     // counter goes up, the result text shows it and (once) the won
     // cutscene is queued; the counter goes away and the round-end script
@@ -1390,7 +1667,7 @@ public:
     uint32_t field_10C = 0;
     ape::ApeTArray<void*> field_110;   // +0x110
     uint32_t field_124 = 0;
-    uint32_t field_128 = 0;
+    entity::Entity* prop = nullptr;    // +0x128 NOTE: a prop placed on the stand-in (FollowStandIn)
     entity::Entity* standIn = nullptr; // +0x12C the player, or the montage's copy of it
     uint32_t field_130 = 0;
     uint8_t field_160[4] = {};

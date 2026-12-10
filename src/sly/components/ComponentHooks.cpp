@@ -12,6 +12,7 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/entity/GameCamera.h"
+#include "sly/camera/CameraModes.h"
 
 #include "ape/anim/ApeAnimClip.h"
 #include "sly/anim/AnimController.h"
@@ -321,11 +322,12 @@ int PlayerComponent25State(entity::Entity*) { return -1; }
 void OwnerSetStepCount(entity::Entity*, int32_t) {}
 // TODO(0x00F64C20 target list)
 bool BinocucomHasInFullView(const entity::Entity*) { return false; }
-// TODO(0x0010BD88 BinocucomCameraMode::BinocucomCameraMode): the camera
-// module's constructor is not ported.
-camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity*, entity::Entity*, ape::world::ApeObj*)
+camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity* camera, entity::Entity* player,
+                                                       ape::world::ApeObj* viewPoint)
 {
-    return nullptr;
+    if (!camera || !player)
+        return nullptr;
+    return new camera::BinocucomCameraMode(static_cast<entity::GameCamera*>(camera), player, viewPoint);
 }
 entity::Entity* GameCameraEntity()
 {

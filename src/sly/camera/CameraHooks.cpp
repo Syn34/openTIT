@@ -1,5 +1,7 @@
 // openTIT - Stubs for the calls the camera code makes into unported systems.
 #include "sly/camera/CameraHooks.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/SlyGame.h"
 #include "ape/world/ApeInstances.h"
 #include "sly/entity/Character.h"
 
@@ -180,15 +182,32 @@ float SafeAreaHeight() { return -1.0f; }
 bool IsDisplay4x3() { return false; }
 
 agl::AglRenderTarget* MainRenderTarget() { return nullptr; }
-void* PlayerPad(entity::Entity* entity) { (void)entity; return nullptr; }
+void* PlayerPad(entity::Entity* entity)
+{
+    if (!entity || !g_game)
+        return nullptr;
+    const int8_t slot = int8_t(entity->flags >> 24);
+    if (slot < 0 || slot >= int8_t(SlyGame::kMaxPlayers))
+        return nullptr;
+    return &g_game->Player(slot).Pad();
+}
 bool CameraStickControlsTarget(entity::Entity* entity)
 {
     if (!entity || !(entity->classBits & 1u))
         return false;
     return (entity->typeBits[2] & 0x400u) != 0;
 }
-float PadAxis(void* pad, int axis) { (void)pad; (void)axis; return 0.0f; }
-bool PadButtonPressed(void* pad, uint32_t mask) { (void)pad; (void)mask; return false; }
+float PadAxis(void* pad, int axis)
+{
+    return pad ? static_cast<const AppPlayer*>(pad)->GetAnalog(uint32_t(axis)) : 0.0f;
+}
+bool PadButtonPressed(void* pad, uint32_t mask)
+{
+    if (!pad)
+        return false;
+    const auto* player = static_cast<const AppPlayer*>(pad);
+    return (player->inputFlags & player->inputMask & mask) != 0;
+}
 
 bool IsGameTimeFrozen() { return false; }
 bool IsShooterSplineForcedToEnd() { return false; }

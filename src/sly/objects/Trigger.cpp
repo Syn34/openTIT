@@ -351,6 +351,7 @@ TriggerBase::TriggerBase(const TriggerInstanceDesc& desc, uint16_t capacity, boo
 TriggerBase::~TriggerBase()
 {
     NavRemoveObstacle(m_navHandle);
+    ReleaseTriggerWatcher(this);
 }
 
 int TriggerBase::FindOccupant(const Entity* entity) const

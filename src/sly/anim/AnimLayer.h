@@ -36,8 +36,9 @@ struct BoneWeightList {
 };
 // Bone weight lists by name hash (0x0106BBCC).
 ape::ApeTSortedMap<BoneWeightList*>& BoneWeightLists();
-// Control listeners by name hash (0x0106BC40).
-ape::ApeTSortedMap<void*>& ControlListeners();
+// Skeleton mappers (retargeting maps) by name hash (0x0106BC40), filled by
+// RegisterAnimSkeletonMaps 0x0034AB90.
+ape::ApeTSortedMap<void*>& SkeletonMappers();
 
 // Base layer (vtable 0x00B1F558, 0x2C bytes).
 class AnimLayer {
@@ -83,9 +84,11 @@ public:
     // weight list named `weightList` (0 = none).
     void AddSecondaryControl(HkaAnimationBinding* binding, bool loop, float speed, float time,
                              uint32_t weightList);
-    // 0x00350860: attaches the control listener named `listener` (0 = the
-    // null listener) to the newest control of the skeleton.
-    void AttachListener(uint32_t listener);
+    // 0x00350860: retargets the newest control of the skeleton through the
+    // skeleton map named `mapName` (SkeletonMappers(); 0 clears the map).
+    void SetSkeletonMap(uint32_t mapName);
+    // Former name, still used by entity/components callers.
+    void AttachListener(uint32_t mapName) { SetSkeletonMap(mapName); }
     // 0x003540BC: adds a listener object to the main control.
     void AddControlListener(void* listener);
 

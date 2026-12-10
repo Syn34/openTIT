@@ -189,7 +189,7 @@
 ## agent3, fourth pass
 * `hud/HudType8000.*`: element of type bit 0x8000 (vtable 0x00B1F9C8): its own show/hide state
   machine (0x003686D0-0x00368D78, flag word +0x214), Refresh/SetActive/destructor and slots 6-8.
-  Constructor 0x00357DC4 done elsewhere; PlaceBlip 0x00381ED0 done (agent3); Update 0x00382308 (7.5 KB) not ported.
+  Constructor 0x00357DC4 done elsewhere; PlaceBlip 0x00381ED0 done (agent3); Update 0x00382308 done (UpdateBlips / UpdateBottleBlips).
 * `hud::UpdateTextOverride` (0x00363B78) is the coin counter count-up ("Game.MonetaryCollect.
   CoinCounter.*" tuning); HudTextOverride fields renamed. `ProfileCoinCount` is a HudHooks stub
   (profile record +0x70).

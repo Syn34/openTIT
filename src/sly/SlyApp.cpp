@@ -12,6 +12,9 @@
 #include "ape/tuning/ApeTuning.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/FxEffects.h"
+
+namespace sly::entity { void RunListDComponents(); } // EntityRenderLists.cpp
 
 namespace sly {
 
@@ -67,16 +70,18 @@ bool AppInit(SlyApp& app)
     return true;
 }
 
-// TODO(0x000D0298) updates a list of registered objects (calls 0x0028E320
-// first, then virtual slot 9 on each entry of the list at 0x01013B70).
+// 0x000D0298 (entity::RunListDComponents): light volumes, then the
+// components of render list D.
 static void UpdateRegisteredObjects()
 {
+    entity::RunListDComponents();
 }
 
-// TODO(0x002F481C) forwards a value queued during the frame (0x01068840,
-// valid flag 0x01068841) to an object reached through the game world.
+// 0x002F481C (game::ApplyMotionTrailState): the motion trail switch queued
+// during the frame reaches the main view's effect.
 static void FlushQueuedWorldValue()
 {
+    game::ApplyMotionTrailState();
 }
 
 // @func 0x00458BAC AppEndFrame

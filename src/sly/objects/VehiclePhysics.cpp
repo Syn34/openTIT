@@ -5,10 +5,12 @@
 #include "sly/objects/VehicleKit.h"
 
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
 
 #include <cmath>
+#include <vector>
 
 namespace sly {
 namespace objects {
@@ -241,12 +243,107 @@ void BodyActivate(PhysicsBody* body)
         entity::RigidBodyActivate(body);
 }
 
-// NOTE: the PC build makes no vehicle actions yet (the constructor's Havok
-// part is not ported); these keep the bookkeeping safe for a null action.
-bool PhysicsActionInWorld(const void* action) { (void)action; return false; }
-void AddPhysicsAction(void* action) { (void)action; }
-void RemovePhysicsAction(void* action) { (void)action; }
-void PhysicsActionSetStrength(void* action, float strength) { (void)action; (void)strength; }
+namespace {
+
+// The vehicle keeps its levelling actions while they are out of the world,
+// so the world gets a small forwarding action it may own.
+struct ReorientAction;
+class ReorientStep : public physics::Action {
+public:
+    explicit ReorientStep(ReorientAction* action) : m_action(action) {}
+    void Apply(physics::World& world, float dt) override;
+private:
+    ReorientAction* m_action;
+};
+
+struct ReorientAction {
+    PhysicsBody* body = nullptr;
+    ape::Vec3 rotationAxis{};
+    ape::Vec3 upAxis{};
+    float strength = 0.0f;
+    float damping = 0.0f;
+    ReorientStep* step = nullptr;   // in the world while set
+};
+
+ape::Vec3 Cross3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+float Dot3(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// Turns the body about its rotation axis towards world up: an angular
+// velocity change along that axis proportional to the misalignment, less
+// the damped spin about it.
+void ReorientStep::Apply(physics::World&, float dt)
+{
+    physics::Body* body = AsBody(m_action->body);
+    if (!body || !body->IsDynamic())
+        return;
+    const ape::Matrix34& frame = body->Transform();
+    const ape::Vec3 axis = physics::RotateVector(frame, m_action->rotationAxis);
+    const ape::Vec3 currentUp = physics::RotateVector(frame, m_action->upAxis);
+    const ape::Vec3 worldUp = {0.0f, 1.0f, 0.0f, 0.0f};
+    const float misalignment = Dot3(Cross3(currentUp, worldUp), axis);
+    ape::Vec3 spin = body->AngularVelocity();
+    const float spinAbout = Dot3(spin, axis);
+    const float change = (m_action->strength * misalignment - m_action->damping * spinAbout) * dt * 60.0f;
+    spin.x += axis.x * change;
+    spin.y += axis.y * change;
+    spin.z += axis.z * change;
+    body->SetAngularVelocity(spin);
+}
+
+} // namespace
+
+// NOTE: hkpReorientAction's exact response is Havok code; the PC action
+// applies an angular velocity change scaled for 60 Hz steps.
+void* CreateReorientAction(PhysicsBody* body, const ape::Vec3& rotationAxis, const ape::Vec3& upAxis,
+                           float strength, float damping)
+{
+    auto* action = new ReorientAction;
+    action->body = body;
+    action->rotationAxis = rotationAxis;
+    action->upAxis = upAxis;
+    action->strength = strength;
+    action->damping = damping;
+    return action;
+}
+
+bool PhysicsActionInWorld(const void* action)
+{
+    return action && static_cast<const ReorientAction*>(action)->step != nullptr;
+}
+
+void AddPhysicsAction(void* action)
+{
+    auto* reorient = static_cast<ReorientAction*>(action);
+    if (!reorient || reorient->step)
+        return;
+    reorient->step = new ReorientStep(reorient);
+    physics::EnsureWorld().AddAction(reorient->step);
+}
+
+void RemovePhysicsAction(void* action)
+{
+    auto* reorient = static_cast<ReorientAction*>(action);
+    if (!reorient || !reorient->step)
+        return;
+    if (physics::World* world = physics::CurrentWorld())
+        world->RemoveAction(reorient->step);   // the world deletes it
+    reorient->step = nullptr;
+}
+
+void PhysicsActionSetStrength(void* action, float strength)
+{
+    if (action)
+        static_cast<ReorientAction*>(action)->strength = strength;
+}
+
+void ReleasePhysicsAction(void* action)
+{
+    RemovePhysicsAction(action);
+    delete static_cast<ReorientAction*>(action);
+}
 
 void BodySetOwner(PhysicsBody* body, void* owner)
 {
@@ -338,26 +435,76 @@ int VehicleWheelCount(const RaycastVehicle* vehicle)
 {
     return (vehicle && vehicle->data) ? vehicle->data->numWheels : -1;
 }
-// NOTE: no wheel raycasts on the PC yet, so no wheel touches anything.
-bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return false; }
+namespace {
+// The simulation state of wheel `index` (VehicleSim.cpp); null before the
+// first step or out of range.
+const VehicleWheelState* WheelState(const RaycastVehicle* vehicle, int index)
+{
+    if (!vehicle || index < 0 || size_t(index) >= vehicle->wheelStates.size())
+        return nullptr;
+    return &vehicle->wheelStates[size_t(index)];
+}
+} // namespace
+
+bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index)
+{
+    const VehicleWheelState* w = WheelState(vehicle, index);
+    return w && w->inContact;
+}
+// Havok's contact normal points into the ground: the negated surface normal.
 ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index)
 {
-    (void)vehicle;
-    (void)index;
-    return {0.0f, 0.0f, 0.0f, 0.0f};
+    const VehicleWheelState* w = WheelState(vehicle, index);
+    if (!w || !w->inContact)
+        return {0.0f, 0.0f, 0.0f, 0.0f};
+    return {-w->contactNormal.x, -w->contactNormal.y, -w->contactNormal.z, 0.0f};
 }
-float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return 0.0f; }
+float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index)
+{
+    const VehicleWheelState* w = WheelState(vehicle, index);
+    return w ? w->skidEnergy : 0.0f;
+}
+// The wheel centre sits along the suspension at its current length; the
+// wheel turns by its steering angle about the chassis up axis and spins
+// about its axle (the chassis right axis).
 ape::Matrix34 VehicleWheelTransform(const RaycastVehicle* vehicle, int index)
 {
-    (void)index;
     const PhysicsBody* chassis = VehicleChassis(vehicle);
-    if (chassis)
-        return BodyTransform(chassis);
-    ape::Matrix34 identity;
-    ape::Matrix34FromTranslation(identity, {0.0f, 0.0f, 0.0f, 0.0f});
-    return identity;
+    ape::Matrix34 frame;
+    ape::Matrix34FromTranslation(frame, {0.0f, 0.0f, 0.0f, 0.0f});
+    if (!chassis)
+        return frame;
+    frame = BodyTransform(chassis);
+    const VehicleWheelState* w = WheelState(vehicle, index);
+    if (!w)
+        return frame;
+    auto turn = [](const ape::Vec3& v, const ape::Vec3& axis, float angle) {
+        const float c = std::cos(angle), s = std::sin(angle);
+        const ape::Vec3 cross = Cross3(axis, v);
+        const float along = Dot3(axis, v) * (1.0f - c);
+        return ape::Vec3{v.x * c + cross.x * s + axis.x * along, v.y * c + cross.y * s + axis.y * along,
+                         v.z * c + cross.z * s + axis.z * along, 0.0f};
+    };
+    const ape::Vec3 up = frame.yAxis;
+    ape::Vec3 axes[3] = {frame.xAxis, frame.yAxis, frame.zAxis};
+    for (ape::Vec3& axis : axes)
+        axis = turn(axis, up, w->steeringAngle);
+    const ape::Vec3 axle = axes[0];
+    for (ape::Vec3& axis : axes)
+        axis = turn(axis, axle, w->spinAngle);
+    frame.xAxis = axes[0];
+    frame.yAxis = axes[1];
+    frame.zAxis = axes[2];
+    frame.translation = {w->hardpoint.x + w->direction.x * w->suspensionLength,
+                         w->hardpoint.y + w->direction.y * w->suspensionLength,
+                         w->hardpoint.z + w->direction.z * w->suspensionLength, 0.0f};
+    return frame;
 }
-float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index) { (void)vehicle; (void)index; return 0.0f; }
+float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index)
+{
+    const VehicleWheelState* w = WheelState(vehicle, index);
+    return w ? w->spinVelocity : 0.0f;
+}
 float VehicleSpeedMph(const RaycastVehicle* vehicle)
 {
     constexpr float kMetresPerSecondToMph = 1.0f / 0.44704f;
@@ -368,9 +515,33 @@ float VehicleSpeedMph(const RaycastVehicle* vehicle)
     const ape::Vec3 forward = BodyTransform(chassis).zAxis;
     return (v.x * forward.x + v.y * forward.y + v.z * forward.z) * kMetresPerSecondToMph;
 }
-float VehicleSteeringAngle(const RaycastVehicle* vehicle) { (void)vehicle; return 0.0f; }
-void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt) { (void)vehicle; (void)dt; }
-void ReleaseVehicle(RaycastVehicle* vehicle) { delete vehicle; }
+float VehicleSteeringAngle(const RaycastVehicle* vehicle) { return vehicle ? vehicle->mainSteeringAngle : 0.0f; }
+// Each wheel sliding harder than the minimum tyre mark energy adds its
+// contact point to its strip (oldest points dropped past the strip length).
+void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt)
+{
+    (void)dt;
+    if (!vehicle || !vehicle->tyremarks)
+        return;
+    VehicleTyremarks& marks = *vehicle->tyremarks;
+    for (size_t i = 0; i < marks.strips.size() && i < vehicle->wheelStates.size(); ++i) {
+        const VehicleWheelState& w = vehicle->wheelStates[i];
+        if (!w.inContact || std::fabs(w.skidEnergy) < marks.minTyremarkEnergy || marks.pointsPerWheel <= 0)
+            continue;
+        std::vector<ape::Vec3>& strip = marks.strips[i];
+        if (int(strip.size()) >= marks.pointsPerWheel)
+            strip.erase(strip.begin());
+        strip.push_back(w.contactPoint);
+    }
+}
+void ReleaseVehicle(RaycastVehicle* vehicle)
+{
+    if (!vehicle)
+        return;
+    RemoveVehicleFromWorld(vehicle);
+    ReleaseBody(vehicle->chassis);
+    delete vehicle;
+}
 
 // Havok's formula: the wheels' rpm at the top speed (mph -> km/h -> m/s ->
 // rpm) in the top gear must be the engine's maximum.
@@ -389,19 +560,69 @@ VehicleTyremarks::VehicleTyremarks(const VehicleKitData& data, int points)
         strip.reserve(size_t(points > 0 ? points : 0));
 }
 
-PhysicsBody* CreateSphereBody(const char* name, const SphereBodyInfo& info) { (void)name; (void)info; return nullptr; }
-void BodySetCollisionFilterInfo(PhysicsBody* body, uint32_t filterInfo) { (void)body; (void)filterInfo; }
-void BodyApplyTorque(PhysicsBody* body, float dt, const ape::Vec3& torque) { (void)body; (void)dt; (void)torque; }
-void BodySetAngularDamping(PhysicsBody* body, float damping) { (void)body; (void)damping; }
+PhysicsBody* CreateSphereBody(const char* name, const SphereBodyInfo& info)
+{
+    physics::BodyInfo cinfo;
+    cinfo.shape = physics::Shape::MakeSphere(info.radius);
+    cinfo.mass = info.mass;
+    cinfo.gravityFactor = info.gravityFactor;
+    cinfo.friction = info.friction;
+    cinfo.restitution = info.restitution;
+    auto* body = new physics::Body(cinfo);
+    body->SetMaxAngularVelocity(info.maxAngularSpeed);
+    if (name)
+        body->SetName(name);
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+void BodySetCollisionFilterInfo(PhysicsBody* body, uint32_t filterInfo)
+{
+    if (physics::Body* b = AsBody(body))
+        b->SetFilterInfo(filterInfo);
+}
+// NOTE: the torque is applied as an angular velocity change with the shape
+// taken as a unit-inertia solid (the PC bodies keep no inertia tensor).
+void BodyApplyTorque(PhysicsBody* body, float dt, const ape::Vec3& torque)
+{
+    physics::Body* b = AsBody(body);
+    if (!b || !b->IsDynamic())
+        return;
+    const float scale = dt / b->Mass();
+    ape::Vec3 spin = b->AngularVelocity();
+    spin.x += torque.x * scale;
+    spin.y += torque.y * scale;
+    spin.z += torque.z * scale;
+    b->SetAngularVelocity(spin);
+}
+void BodySetAngularDamping(PhysicsBody* body, float damping)
+{
+    if (physics::Body* b = AsBody(body))
+        b->SetAngularDamping(damping);
+}
 void BodySetMaxLinearSpeed(PhysicsBody* body, float speed)
 {
     if (body)
         entity::RigidBodySetHalf19A(body, speed);
 }
-// NOTE: the PC bodies keep no speed limit of their own; no limit reads as
-// the Havok default (200 m/s).
-float BodyMaxLinearSpeed(const PhysicsBody* body) { (void)body; return 200.0f; }
-void BodyReleaseAttached(PhysicsBody* body) { (void)body; }
+float BodyMaxLinearSpeed(const PhysicsBody* body)
+{
+    physics::Body* b = AsBody(body);
+    return b ? b->MaxLinearVelocity() : 200.0f;
+}
+// The list is the entity's constraints (getNumConstraints / getConstraint):
+// each constraint linking the body goes.
+void BodyReleaseAttached(PhysicsBody* body)
+{
+    physics::Body* b = AsBody(body);
+    physics::World* world = b ? b->GetWorld() : nullptr;
+    if (!world)
+        return;
+    std::vector<physics::Constraint*> linked;
+    for (physics::Constraint* constraint : world->Constraints())
+        if (constraint->Involves(b))
+            linked.push_back(constraint);
+    for (physics::Constraint* constraint : linked)
+        world->RemoveConstraint(constraint);
+}
 uint8_t BodySurfaceMaterial(const PhysicsBody* body) { (void)body; return 0; }
 
 // NOTE: the PC physics world has no character rigid body; the support is

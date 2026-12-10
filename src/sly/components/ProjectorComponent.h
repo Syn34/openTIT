@@ -234,7 +234,7 @@ private:
     // 0x0028A0E8: a sphere (xyz centre, w radius) touches the light cone.
     bool ConeContainsSphere(const ape::Vec4& sphere);
     // Anim event listener (0x0028BD40): "Projection_Scale" events set the scale.
-    static void AnimEventCallback(float value, void* unused, ProjectorComponent* projector, const char* event);
+    static void AnimEventCallback(const char* event, void* unused, void* context, float value);
     void AddToDrawList();
     void RemoveFromDrawList();
 };

@@ -79,8 +79,8 @@ SplineCameraMode::SplineCameraMode(GameCamera* owner, Entity* targetEntity, ape:
     field_70 = kAxisX;
     tagOffset = ape::world::kWorldZero;
     field_D0 = kAxisZ;
-    frame = ape::world::kWorldIdentity;
-    std::memcpy(color, kDefaultColor, sizeof(color));
+    savedView.transform = ape::world::kWorldIdentity;
+    std::memcpy(savedView.filterColor, kDefaultColor, sizeof(savedView.filterColor));
     // Stick panning allowed; not placed, not locked.
     splineFlags = (splineFlags & 0x03FFFFFFu) | 0x50000000u;
     positionSpline = position;

@@ -14,6 +14,12 @@
 #include "sly/camera/CameraHooks.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/objects/ChainTuning.h"
+#include "sly/game/SplineKinds.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeBase.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 namespace entity {
@@ -204,6 +210,77 @@ ChainEntity::~ChainEntity()
         links[i].object->Release();
         links[i].object = nullptr;
     }
+}
+
+// @func 0x001A7180 ChainEntity::ChainEntity
+ChainEntity::ChainEntity(const objects::ChainInstanceDesc& desc) : Entity(desc)
+{
+    const auto* chainDef = static_cast<const ChainDef*>(def);
+    const int32_t count = int32_t(desc.field_90) > 0 ? int32_t(desc.field_90) : chainDef->linkCount;
+    linkCount = uint16_t(count);
+    pushLinkCount = uint16_t(count);
+
+    ape::world::ApeDef* const* found = ape::world::ApeTDefList<ape::world::ApeGeomDef>::Map().Find(chainDef->field_8C);
+    ape::world::ApeDef* linkGeom = found ? *found : nullptr;
+    if (!linkGeom) {
+        // NOTE: the console formats the missing name for a debug message here.
+        (void)ape::TempHexString(chainDef->field_8C);
+        return;
+    }
+    linkLength = -linkGeom->GetBounds().min.y;
+
+    spline = ape::world::ApeTDefList<ape::world::ApeSplineDef>::Create();
+    ape::world::ApeSplineDefHeader header{};
+    ape::StrNCopy(header.name, ape::TempFormat("Spline_Chain_%s", desc.name), 0x1F);
+    header.flags |= 2;
+    header.numPoints = uint16_t(linkCount + 1);
+    spline->InitFromHeader(header);
+
+    // Straight down from the placement: link i starts linkLength * i below
+    // it; the spline handles are a tuned share of a link.
+    const float handle = objects::g_chainSplineHandleLen.Get() * linkLength;
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    frame.translation = desc.transform.translation;
+    ape::SplinePoint* points = spline->m_spline.GetPoints();
+    points[0].position = frame.translation;
+    points[0].outTangent = {-0.0f, -handle, -0.0f, 0.0f};
+    for (uint32_t i = 0; i < linkCount; ++i) {
+        Link& link = links[i];
+        link.frame = frame;
+        link.object = ape::world::CreateGeomInstance(linkGeom, false);
+        link.object->SetName(ape::TempFormat("%s_L%02d", desc.name, i), true);
+        link.object->SetLocalTransform(frame);
+
+        frame.translation.y -= linkLength;
+        ape::SplinePoint& point = points[i + 1];
+        point.position = frame.translation;
+        point.inTangent = {0.0f, handle, 0.0f, 0.0f};
+        if (i + 1 < linkCount)
+            point.outTangent = {-0.0f, -handle, -0.0f, 0.0f};
+        else
+            point.outTangent = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+    spline->UpdateBounds(false);
+    ape::world::ApeSplineInstance* instance = CreateTaggedSplineInstance(spline, nullptr);
+    field_76C = instance;
+    constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+    instance->field_118 = this;
+    instance->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
+}
+
+// @func 0x001A76B0 ChainDef::Spawn
+Entity* ChainDef::Spawn(EntityPlacement* placement)
+{
+    constexpr uint32_t kDefClass_Chain = 0x800;
+    objects::ChainInstanceDesc desc(-1.0f, -1.0f, 0, 0, InstanceName(placement), this, nullptr, nullptr,
+                                    ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false, false,
+                                    true, false, false, false, false, 0, 0xFF, 0);
+    desc.typeBits[1] |= kDefClass_Chain;
+    desc.field_90 = uint32_t(-1);
+    placement->FillInstanceDesc(desc);
+    auto* chain = new ChainEntity(desc);
+    chain->OnSpawn();
+    return chain;
 }
 
 // @func 0x001A97D0 ChainEntity::PostUpdate

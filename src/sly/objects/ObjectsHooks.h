@@ -104,6 +104,8 @@ void NavRemoveObstacle(NavObstacleHandle& handle);
 // 0x0012E8B0 remove): the entity remembers triggers it is queued in.
 void EntityTrackTrigger(Entity* entity, Entity* trigger);
 void EntityUntrackTrigger(Entity* entity, Entity* trigger);
+// Frees the trigger's watcher adapter (PC only; called by ~TriggerBase).
+void ReleaseTriggerWatcher(Entity* trigger);
 
 // ---------------------------------------------------------------------------
 // Game events (0x0046502C entered, 0x00465124 all-entered, 0x004650A8 left;

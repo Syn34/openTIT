@@ -1,5 +1,6 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
+#include "sly/physics/PhysicsResources.h"
 #include "sly/components/Binocucom.h"
 #include "ape/world/ApeRegions.h"
 #include "agl/AglSceneDraw.h"
@@ -8,6 +9,7 @@
 #include "agl/AglStencilShadow.h"
 #include "ape/world/ApeRenderPasses.h"
 #include "sly/anim/AnimController.h"
+#include "sly/anim/AnimStream.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
@@ -72,7 +74,15 @@ void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
 // The streaming module (0x00341D5C) is not ported; the clip module's
 // shutdown (0x00348BFC) is.
 void AnimStreamingShutdown() { anim::ShutDownAnimModule(); }
-void AnimStreamerDestroy(void*) {}
+// The slot at +0x1281D4 holds the level's physics resource manager; level
+// teardown deletes it and clears the global.
+void AnimStreamerDestroy(void* streamer)
+{
+    auto* manager = static_cast<physics::ResourceManager*>(streamer);
+    if (physics::LevelResourceManager() == manager)
+        physics::SetLevelResourceManager(nullptr);
+    delete manager;
+}
 void AnimClipsShutdown() {}
 void PhysicsLevelShutdown() {}
 void GadgetsLevelSetup() {}
@@ -140,8 +150,18 @@ uint32_t CharacterDefName(const entity::Entity*) { return 0; }
 int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
 void EntitySetVisible(entity::Entity*, bool) {}
 gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
-gameplay::Minigame* CreateLevelMode3(SlyGame&, const void*) { return nullptr; }
-gameplay::Minigame* CreateLevelMode4(SlyGame&, const void*) { return nullptr; }
+// The system-cracker level mode (0x0047DD68 / 0x00497600 inline): built from
+// the level's mechanic block (level params +0x1C) with no owner entity.
+gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params)
+{
+    return new gameplay::MinigameB20630(&game, static_cast<const uint32_t*>(params), nullptr);
+}
+// The alter-ego level mode (0x0047DCAC / 0x004975AC inline): the hacking
+// shooter, configured by the level's mechanic block, with no owner entity.
+gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
+{
+    return new gameplay::MinigameB20748(&game, static_cast<const gameplay::MinigameB20748::Config*>(params), nullptr);
+}
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
 // @func 0x004F4490 SettingManagerLevelReload
 // Empty in the shipping build.
@@ -261,11 +281,18 @@ int32_t CloudDownloadGame(void*, size_t) { return 3; }
 void ControlTick(entity::Entity*, float) {}
 
 void AnimStreamingLevelInit() {}
-void* CreateAnimStreamer() { return nullptr; }
+// Level start (0x0047CAA4 in 0x0047C8A0): a 0x70-byte physics resource
+// manager without a world yet, registered as the level's manager (0x00F64C98).
+void* CreateAnimStreamer()
+{
+    auto* manager = new physics::ResourceManager(false);
+    physics::SetLevelResourceManager(manager);
+    return manager;
+}
 void AnimStreamerLevelStart() {}
 void AnimClipsLevelStart() { anim::InitAnimModule(); }   // 0x00348B54
-void AnimLoadFile(const char*, uint32_t) {}
-void AnimLoadSkeletonFile(const char*, uint32_t) {}
+void AnimLoadFile(const char* path, uint32_t id) { anim::LoadAnimationFromPath(path, id); }
+void AnimLoadSkeletonFile(const char* path, uint32_t id) { anim::LoadSkeletonFromPath(path, id); }
 // The hideout game mode (0x660 bytes, constructor 0x003B835C) on the
 // level's hideout mechanic block; it has no owner.
 gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params)

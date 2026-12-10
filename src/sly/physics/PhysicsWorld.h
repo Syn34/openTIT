@@ -46,6 +46,29 @@ enum class ShapeKind : uint8_t {
     // (0, +halfExtents.y, 0) (hkpCapsuleShape; MakeCapsule places a capsule
     // between any two points with `offset`).
     Capsule,
+    // A static triangle mesh (`mesh`; hkpMoppBvTreeShape over an
+    // hkpSimpleMeshShape / hkpStorageExtendedMeshShape on the console).
+    Mesh,
+};
+
+// Triangles of a mesh shape in the shape's local space. Each triangle keeps
+// the Havok shape key of the console mesh, which the edge-grab data refers to.
+struct TriangleMesh {
+    struct Triangle {
+        uint32_t v[3] = {};
+        uint32_t key = 0;
+    };
+    std::vector<ape::Vec3> vertices;
+    std::vector<Triangle> triangles;
+    ape::Aabb bounds{};
+    float radius = 0.0f;   // largest vertex distance from the origin
+
+    // Recomputes `bounds` and `radius` from the vertices.
+    void Finish();
+    // Corners of triangle `index`.
+    void Corners(size_t index, ape::Vec3& a, ape::Vec3& b, ape::Vec3& c) const;
+    // Index of the triangle with shape key `key` (-1 when none).
+    int FindKey(uint32_t key) const;
 };
 
 // A collision shape in the local space of its owner. `offset` places the
@@ -56,6 +79,7 @@ struct Shape {
     float radius = 0.0f;
     ape::Vec3 halfExtents{ 0.0f, 0.0f, 0.0f, 0.0f };
     bool hasOffset = false;
+    std::shared_ptr<const TriangleMesh> mesh;   // ShapeKind::Mesh only
     ape::Matrix34 offset{ { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f },
                           { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
 
@@ -63,6 +87,8 @@ struct Shape {
     static Shape MakeBox(const ape::Vec3& halfExtents);
     // A capsule of `radius` around the segment from `a` to `b` (local space).
     static Shape MakeCapsule(const ape::Vec3& a, const ape::Vec3& b, float radius);
+    // A static mesh shape (none for an empty mesh).
+    static Shape MakeMesh(std::shared_ptr<const TriangleMesh> mesh);
     // Bounds of the shape placed at `frame` (the owner's world transform).
     ape::Aabb WorldBounds(const ape::Matrix34& frame) const;
     // Bounds in the owner's local space.
@@ -83,6 +109,9 @@ ape::Vec3 InverseRotateVector(const ape::Matrix34& m, const ape::Vec3& v);
 ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b);
 
 // -- collision filter (hkpGroupFilter) ----------------------------------------
+// The collision layer named by a definition's layer attribute (a name
+// hash); 23 for names not in the table (0x003557B8).
+uint32_t CollisionLayerFromName(uint32_t nameHash);
 
 // Filter words carry the collision layer in bits 0-4 and the system group in
 // bits 16-31. Two objects collide unless they share a non-zero group or the
@@ -140,6 +169,7 @@ public:
     // Adds or replaces.
     void SetProperty(uint32_t key, uint64_t value);
     void RemoveProperty(uint32_t key);
+    const std::vector<std::pair<uint32_t, uint64_t>>& Properties() const { return m_properties; }
 
     const Shape& GetShape() const { return m_shape; }
     void SetShape(const Shape& shape) { m_shape = shape; }
@@ -446,6 +476,12 @@ public:
 
     // Advances the simulation: actions, integration, contacts, phantoms.
     void Step(float dt);
+    // The level's per-frame physics update (0x00345EB8): a character body
+    // of this frame's list that moves towards another character body it
+    // touches loses the velocity along their contact normals (characters do
+    // not shove one another), then the world steps in equal sub-steps of at
+    // most 1/15 s, and the frame list is emptied. Nothing below 1e-5 s.
+    void StepFrame(float dt);
     bool Stepping() const { return m_stepping; }
 
     // Nearest object hit by the ray [from, to] whose filter word is accepted
@@ -466,6 +502,17 @@ public:
     // all-hits collector on the console).
     int CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
                      const WorldObject* ignore, std::vector<ShapeCastResult>& out) const;
+
+    // Deferred ray casts (an hkpWorldRayCastCommand batch run as one
+    // collision query job on the console). `results` receives up to
+    // `capacity` hits, nearest first, when the queue runs; unused entries
+    // are reset. With `firstHitOnly` only the nearest hit is kept.
+    // `shapeCollectionFilter` and `userData` are stored with the command
+    // (hkpWorldRayCastInput) but not used by the PC queries (0x00346734).
+    void QueueRayCast(const ape::Vec3& from, const ape::Vec3& to, bool shapeCollectionFilter, uint32_t filterInfo,
+                      uint32_t userData, RayResult* results, int capacity, bool firstHitOnly);
+    // Runs the queued casts and empties the queue (0x0034688C).
+    void RunQueuedRayCasts();
 
     // The bodies `body` overlaps now, filtered by the collision filter
     // (contact points of hkpCharacterRigidBody on the console). Appends to
@@ -495,6 +542,16 @@ private:
     std::vector<Constraint*> m_constraints;
     std::vector<Body*> m_namedBodies;
     std::vector<Body*> m_frameBodies;
+    struct QueuedRayCast {
+        ape::Vec3 from, to;                  // +0x00 / +0x10
+        bool shapeCollectionFilter = false;  // +0x20
+        uint32_t filterInfo = 0;             // +0x24
+        uint32_t userData = 0;               // +0x28
+        RayResult* results = nullptr;        // +0x30
+        int capacity = 0;                    // +0x34
+        bool firstHitOnly = false;           // +0x3D (+0x3C holds the opposite)
+    };
+    std::vector<QueuedRayCast> m_rayQueue;   // +0x38 (0x40-byte commands)
     std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
     float m_gravity = -9.81f;
     uint32_t m_lastGroup = 0;

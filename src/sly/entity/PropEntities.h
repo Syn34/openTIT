@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; class ApeSplineDef; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -411,6 +411,9 @@ public:
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~AlterEgoBentleyDef() override;
+    // Slot 8 (0x0016C9EC): a CompoundEntity (type bit 0x400) from the
+    // placement, spawned with its skin component at level 0.
+    Entity* Spawn(EntityPlacement* placement) override;
     float field_C0 = -1.0f;            // 0xC0 attribute 0x43B894DB
     PropDamageSettings damage;         // 0xC4
     uint32_t field_F0 = 0;             // 0xF0 attribute 0x3A15BFAB (hash)
@@ -800,6 +803,9 @@ class ChainDef : public EntityDef {
 public:
     explicit ChainDef(const ChainDefDesc& desc);
     ~ChainDef() override;
+    // Slot 7 (0x001A76B0): builds a ChainEntity for the placement (type bit
+    // 0x800 of word 1, link count from the placement or the definition).
+    Entity* Spawn(EntityPlacement* placement) override;
     uint32_t field_8C = 0;             // 0x8C
     int32_t linkCount = 4;             // 0x90
     float field_94 = -1.0f;            // 0x94
@@ -829,6 +835,10 @@ public:
         ape::world::ApeObj* object = nullptr;     // +0x50 counted reference
         uint8_t field_54[0xC] = {};
     };
+    // 0x001A7180: the chain hangs straight down from the placement's
+    // position: one link object ("<name>_L<nn>", the definition's geometry)
+    // per link and the spline "Spline_Chain_<name>" through the link ends.
+    explicit ChainEntity(const objects::ChainInstanceDesc& desc);
     ~ChainEntity() override;
     bool PostUpdate(float dt) override;
     bool Release(bool kill) override;
@@ -846,6 +856,7 @@ public:
     Link links[kMaxLinks];                       // 0x160 (objects from 0x1B0)
     uint16_t linkCount = 0;                      // 0x760
     uint16_t pushLinkCount = 0;                  // 0x762 NOTE: links a push can reach
+    float linkLength = 0.0f;                     // 0x764 height of the link geometry (below its origin)
     ape::world::ApeSplineDef* spline = nullptr;  // 0x768 the chain's spline (counted)
     ape::world::ApeObj* field_76C = nullptr;     // 0x76C
 };
@@ -1336,6 +1347,11 @@ class AlterEgoBentleyState;
 // NOTE: the class keeps the descriptive name it was given first.
 class CompoundEntity : public RigidBodyEntity {
 public:
+    // 0x0016BF00: the eleven power-up states, a dynamic clone of the
+    // definition's template body (own collision group, layer 8, mass 100,
+    // owner properties, contact listener), level 0 shown on the HUD, the
+    // two prop listener groups and the running minigame's score.
+    explicit CompoundEntity(const objects::CompoundEntityInstanceDesc& desc);
     // Sub-objects deleted with the entity (virtual deleting destructor).
     // The power-up states (AlterEgoBentley.h) are the entity's parts.
     using Part = AlterEgoBentleyState;
@@ -1355,6 +1371,9 @@ public:
         if (over)
             FinishMinigame();
     }
+    // buffFlags bit 24 (see SetMinigameOver).
+    // @func 0x0077D0FC CompoundEntity::IsMinigameOver
+    bool IsMinigameOver() const { return (buffFlags & 0x01000000u) != 0; }
     // Clears `object` from the first Havok pointer array (0x0016DCF0).
     void ForgetHavokObject(void* object);
     // Runs the scale pulse (+0x2B8 timer of +0x2BC seconds): the entity
@@ -1433,6 +1452,20 @@ public:
     HkArray<void*> touchingBodies; // 0x1FC bodies the Bentley's body touched
     HkArray<int32_t> contactCounts; // 0x208 contact points seen per touching body
     Part* parts[11] = {};          // 0x214
+    // 0x250: set by the hacking shooter's start (0x003F2BA0) to the ship's
+    // starting transform. NOTE: not read in the port.
+    ape::Matrix34 startTransform{};
+    // Fields the constructor sets whose use is not ported yet.
+    ape::Vec3 field_1A0{};         // 0x1A0
+    float field_1B0 = 0.2f;        // 0x1B0
+    float field_1B4 = 0.5f;        // 0x1B4
+    uint32_t field_1B8 = 0;        // 0x1B8
+    uint32_t field_1E0[3] = {};    // 0x1E0
+    uint32_t field_240 = 0;        // 0x240
+    uint32_t field_298 = 5;        // 0x298
+    uint32_t field_2E4 = 0;        // 0x2E4
+    uint32_t field_2E8 = 0;        // 0x2E8
+    uint32_t field_19C = 0;        // 0x19C the instance description's field_C8
     uint32_t buffFlags = 0;        // 0x290 bit 25: a timed buff is running
     uint32_t powPips = 0;          // 0x294 pips shown on the POW meter
     uint32_t partLevel = 0;        // 0x29C also counts the timed buff's charges used
@@ -1472,6 +1505,7 @@ public:
     uint8_t field_30C = 0;         // 0x30C cleared by state 6
     uint32_t field_310 = 0;        // 0x310 cleared by state 6
     int32_t score = 0;             // 0x2F0 NOTE: read on the player 0 entity
+    int32_t shipIndex = 0;         // 0x2F4 local player the hacking shooter gave the ship to
     int32_t playerIndex = 0;       // 0x304 player this Bentley belongs to
     // Slot 79: the second player's Bentley shares the first player's health.
     void AddHealth(float amount) override;

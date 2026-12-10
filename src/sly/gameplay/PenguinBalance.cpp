@@ -142,3 +142,30 @@ void PenguinBalanceMinigame::Win()
 
 } // namespace gameplay
 } // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+// @func 0x0077EF68 PenguinBalanceMinigame::Slot30
+void PenguinBalanceMinigame::Slot30(bool value)
+{
+    field_36 = value ? 1 : 0;
+    if (!prop)
+        return;
+    prop->SetVisible(!value, true, true, true);
+    if (field_160[3])
+        GetGame()->AddCallback(0, reinterpret_cast<void*>(&PenguinBalanceMinigame::FollowCallback), this, nullptr);
+}
+
+// @func 0x003FF82C PenguinBalanceMinigame::FollowCallback
+void PenguinBalanceMinigame::FollowCallback(void* context, entity::Entity* owner)
+{
+    (void)owner;
+    static_cast<PenguinBalanceMinigame*>(context)->FollowStandIn();
+}
+
+// TODO(0x003FEAB0 PenguinBalanceMinigame::FollowStandIn)
+void PenguinBalanceMinigame::FollowStandIn() {}
+
+} // namespace gameplay
+} // namespace sly

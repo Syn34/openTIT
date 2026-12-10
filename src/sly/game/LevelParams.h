@@ -13,11 +13,14 @@
 
 #include <cstdint>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace ape::xml { class XmlDocument; class XmlElement; }
 
 namespace sly {
+
+struct AlterEgoWaves;   // AlterEgoParams.h
 
 struct LevelParams {
     // A playable character of the level ("player", 0x3C-byte records).
@@ -222,8 +225,9 @@ struct LevelParams {
         float field_18 = 0.95f;           // +0x18 attribute 0x313AA3D1
         float field_1C = 0.2f;            // +0x1C attribute 0x00F35D02
         float damping = 0.0f;             // +0x20 "damping"
-        // NOTE: the rest of the alter ego block is filled by 0x003F0990 (not
-        // ported).
+        // +0x24..+0x30 the alter ego shooter's waves and tag points, filled
+        // by ParseAlterEgoMechanic (0x003F0990); see AlterEgoParams.h.
+        std::shared_ptr<AlterEgoWaves> alterEgo;
         HideoutMechanic hideout;          // the hideout's block (same bytes on the console)
     };
 

@@ -38,6 +38,9 @@
 #include "sly/tuning/RemoteItemTuning.h"
 #include "sly/entity/Character.h"
 #include "sly/game/AppRuntime.h"
+#include "sly/gameplay/MinigameClasses.h"
+#include "agl/AglColors.h"
+#include "sly/objects/EntityPlacements.h"
 #include "agl/AglRenderTarget.h"
 
 #include <algorithm>
@@ -2314,6 +2317,125 @@ void CopyMatrixClearW(ape::Matrix34& out, const ape::Matrix34& in)
     out.yAxis = {in.yAxis.x, in.yAxis.y, in.yAxis.z, 0.0f};
     out.zAxis = {in.zAxis.x, in.zAxis.y, in.zAxis.z, 0.0f};
     out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
+}
+
+
+// @func 0x0016BF00 CompoundEntity::CompoundEntity
+CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) : RigidBodyEntity(desc)
+{
+    constexpr uint32_t kBentleyLayer = 8;
+    constexpr uint8_t kQuality_Moving = 4;
+    constexpr int32_t kMotion_Dynamic = 1;
+    constexpr float kBodyMass = 100.0f;
+    constexpr uint32_t kListenerGroup_PropsA = 0xABB250AEu;   // NOTE: group names unknown
+    constexpr uint32_t kListenerGroup_PropsB = 0x8A4EAD63u;
+    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;
+    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;
+    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;
+
+    field_1A0 = ape::world::kWorldZero;
+    startTransform = ape::world::kWorldIdentity;
+    buffFlags &= 0x003FFFFFu;   // bits 22..31 start clear
+    pulseTime = 2.0f;
+    pulseBase = 1.0f;
+    pulseScale = 1.0f;
+    pulseAmplitude = 0.5f;
+    pulseFrequency = 4.0f;
+    // NOTE: the console stores the float -1 into this word.
+    hitHeading = -1;
+    std::memcpy(flashFade, agl::kColorWhite, sizeof(flashFade));
+
+    if (object)
+        object->SetBoundingRadius(1000.0f);
+    const auto* bentleyDef = static_cast<const AlterEgoBentleyDef*>(def);
+    field_19C = desc.field_C8;
+    SetPropState(1, 0);
+    flags |= kEnt_08;
+    SetSuspended(false);
+    stateFlags |= kState_Busy;
+    field_190[0] = field_190[1] = field_190[2] = 0;
+
+    // The power-up states, in level order.
+    parts[0] = new AlterEgoBentleyState();
+    parts[1] = new AlterEgoBentleyStateA();
+    parts[2] = new AlterEgoBentleyStateB();
+    parts[3] = new AlterEgoBentleyStateC();
+    parts[4] = new AlterEgoBentleyStateD();
+    parts[5] = new AlterEgoBentleyScriptStateA();
+    parts[6] = new AlterEgoBentleyStateB();
+    parts[7] = new AlterEgoBentleyStateC();
+    parts[8] = new AlterEgoBentleyStateA();
+    parts[9] = new AlterEgoBentleyScriptStateA();
+    parts[10] = new AlterEgoBentleyScriptStateB();
+    for (int i : {5, 9}) {
+        auto* state = static_cast<AlterEgoBentleyScriptStateA*>(parts[i]);
+        state->strength = 2.2f;
+        state->period = 3.0f;
+        state->field_18 = 1.0f;
+    }
+
+    if (bentleyDef->collisionShape) {
+        // NOTE: the console clones the template (its slot 8), names it and
+        // adds the owner properties only when the clone lacks them; the
+        // helper always does both.
+        const char* name = object ? object->GetName() : "<unknown>";
+        rigidBody = ActorPartCloneBody(bentleyDef->collisionShape, name, this);
+        if (collisionGroup == 0 || collisionGroup == 0xFFFFFFFFu)
+            collisionGroup = PhysicsWorldNewCollisionGroup();
+        RigidBodySetFilterInfo(rigidBody, physics::MakeFilterInfo(kBentleyLayer, collisionGroup));
+        RigidBodySetMotionType(rigidBody, kMotion_Dynamic);
+        RigidBodySetQualityType(rigidBody, kQuality_Moving);
+        RigidBodySetMass(rigidBody, kBodyMass);
+        ape::Matrix34 bodyTransform = transform;
+        bodyTransform.translation = {transform.translation.x + s_bodyOffset.x, transform.translation.y + s_bodyOffset.y,
+                                     transform.translation.z + s_bodyOffset.z, 0.0f};
+        RigidBodySetTransform(rigidBody, bodyTransform);
+    }
+    // The entity (and its world object) take the description's transform.
+    transform = desc.transform;
+    if (object) {
+        object->SetLocal(desc.transform);
+        object->MarkDirty();
+    }
+    if (rigidBody) {
+        if (!RigidBodyHasProperty(rigidBody, kBodyOwnerTypeKey)) {
+            RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+            RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        }
+        // NOTE: the console adds the listener only while the body has no
+        // contact listener yet (its count at +0x204).
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyClearHalfA6(rigidBody);
+    }
+
+    RefreshPowMeter();
+    skinLevel = 0;
+    SetBombs(0);
+    ShowLevel(0, true);
+    EntityJoinListenerGroup(this, kListenerGroup_PropsA, true);
+    EntityJoinListenerGroup(this, kListenerGroup_PropsB, true);
+    // NOTE: the console reads +0xA4 of whatever minigame runs (the hacking
+    // shooter's score).
+    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+        score = int32_t(shooter->score);
+    hud::SetPowMeterPrefix("AlterEgo_Bentley");
+}
+
+// @func 0x0016C9EC AlterEgoBentleyDef::Spawn
+Entity* AlterEgoBentleyDef::Spawn(EntityPlacement* placement)
+{
+    constexpr uint32_t kDefClass_AlterEgoBentley = 0x400;
+    // NOTE: the console's field28 argument is a pointer into its data (0x00B145D0).
+    objects::CompoundEntityInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, "",
+                                             ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true, true,
+                                             false, true, false, true, false, false, 0, 0xFF, 0);
+    desc.typeBits[0] |= kDefClass_AlterEgoBentley;
+    desc.field_C8 = 0;
+    placement->FillInstanceDesc(desc);
+    auto* bentley = new CompoundEntity(desc);
+    bentley->OnSpawn();
+    SkinSetLevel(EntitySkin(bentley), 0);
+    return bentley;
 }
 
 } // namespace entity

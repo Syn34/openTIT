@@ -63,7 +63,7 @@ public:
     void UpdateEyes(float dt);
 
     // Controller event callback (0x00287874) and world callback (0x00287988).
-    static void AnimEventCallback(float value, void* unused, ProcEyesComponent* eyes, const char* event);
+    static void AnimEventCallback(const char* event, void* unused, void* context, float value);
     static void WorldCallback(void* unused, ProcEyesComponent* eyes);
 
     Eye* eyes = nullptr;                     // +0x18

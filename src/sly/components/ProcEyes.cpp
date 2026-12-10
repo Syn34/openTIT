@@ -228,8 +228,9 @@ void ProcEyesComponent::UpdateEyes(float dt)
 }
 
 // @func 0x00287874 ProcEyesComponent::AnimEventCallback
-void ProcEyesComponent::AnimEventCallback(float value, void*, ProcEyesComponent* eyes, const char* event)
+void ProcEyesComponent::AnimEventCallback(const char* event, void*, void* context, float value)
 {
+    auto* eyes = static_cast<ProcEyesComponent*>(context);
     if (eyes)
         eyes->OnAnimEvent(value, event);
 }

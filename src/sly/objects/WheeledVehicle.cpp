@@ -591,9 +591,9 @@ bool WheeledVehicle::Release(bool kill)
             triggerProxy = nullptr;
         }
         if (vehicle) {
-            PhysicsRemoveReference(field_26C);
+            ReleasePhysicsAction(field_26C);
             field_26C = nullptr;
-            PhysicsRemoveReference(field_270);
+            ReleasePhysicsAction(field_270);
             field_270 = nullptr;
             ReleaseVehicle(vehicle);
             vehicle = nullptr;
@@ -1518,6 +1518,91 @@ void NormalizeIfLong(ape::Vec3& v)
 }
 
 } // namespace
+
+// @func 0x00233728 WheeledVehicle::WheeledVehicle
+// NOTE: the console also adds the vehicle instance to the world as an action
+// (hkpWorld::addAction): the Havok vehicle kit steps it there; the PC
+// steps it with StepVehicle (VehicleSim.cpp). The wheel record array also gets its capacity from
+// the chassis wheel count (a deque here). The spawn description's
+// collision group (+0xC8) is not carried by the port's placement; a new
+// group is taken instead.
+WheeledVehicle::WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement)
+    : VehicleEntity(def), wheeledDef(def)
+{
+    (void)placement;
+    SizeHistories();
+    collisionGroup = NewCollisionGroup();
+    if (!def)
+        return;
+
+    // The chassis and the vehicle instance around it.
+    if (PhysicsBody* chassisTemplate = def->settings.bodyTemplate) {
+        char name[0x80];
+        std::snprintf(name, sizeof(name), "%s_chassis", object ? object->GetName() : "<unknown>");
+        PhysicsBody* chassisBody = CloneBody(chassisTemplate, name);
+        if (chassisBody) {
+            BodySetCollisionFilterInfo(chassisBody,
+                                       (BodyCollisionLayer(chassisBody) & 0x1Fu) | (collisionGroup << 16));
+            vehicle = new RaycastVehicle(chassisBody);
+            // Engine field_58 caps the chassis at the top speed (mph).
+            const WheeledVehicleEngineDesc& engine = def->settings.engine;
+            if (engine.field_58)
+                BodySetMaxLinearSpeed(chassisBody, engine.field_34[0] * 0.44704f);
+            CreateVehicleComponents(*vehicle);
+            BodySetTransform(chassisBody, transform);
+            AddBodyToWorld(chassisBody);
+            AddVehicleToWorld(vehicle);
+
+            const ape::Aabb box = BodyShapeLocalBounds(chassisBody);
+            upVector = {(box.max.x - box.min.x) * 0.5f, (box.max.y - box.min.y) * 0.5f,
+                        (box.max.z - box.min.z) * 0.5f, 0.0f};
+            lastPosition = {transform.translation.x, transform.translation.y, transform.translation.z, 0.0f};
+
+            const ape::Vec3 xAxis = {1.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B50
+            const ape::Vec3 yAxis = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
+            const ape::Vec3 zAxis = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70
+            field_26C = CreateReorientAction(chassisBody, zAxis, yAxis, 0.5f, 0.01f);
+            field_270 = CreateReorientAction(chassisBody, xAxis, yAxis, 0.5f, 0.01f);
+        }
+    }
+
+    CreateEffectInstances(effects, def->effects.effects);
+    StartScripts();
+    CreateWheels();
+    hiddenObject = entity::EntityFindObject(this, def->effects.hashes[0]);
+    if (hiddenObject)
+        hiddenObject->SetVisible(false, true);
+    gunObject = entity::EntityFindObject(this, def->effects.hashes[1]);
+    skin = entity::EntitySkin(this);
+    if (skin) {
+        if (gunObject)
+            static_cast<components::WeaponComponent*>(skin)->ownerObject = gunObject;
+        SkinSetValue4D8(skin, collisionGroup);
+    }
+
+    const WheeledVehicleSoundsDesc& sounds = def->settings.sounds;
+    engineSound = audio::CreateSoundName(sounds.hashes24[0], sounds.field_00);
+    sound394 = audio::CreateSoundName(sounds.hashes24[1], sounds.field_00);
+    impactSound = audio::CreateSoundName(sounds.hashes24[2], sounds.field_00);
+    sounds39C[0] = audio::CreateSoundName(sounds.hashes24[3], sounds.field_00);
+    sounds39C[1] = audio::CreateSoundName(sounds.hashes24[4], sounds.field_00);
+    const uint32_t bandSounds[4] = {sounds.field_04, sounds.field_0C, sounds.field_14, sounds.field_1C};
+    for (int i = 0; i < 4; ++i)
+        sounds384[i] = audio::CreateSoundName(bandSounds[i], sounds.field_00);
+
+    CreateTriggerProxy();
+    // NOTE: the power meter recharges at the engine block's fifth float.
+    g_game->Player(int(int8_t(flags >> 24))).meterRate = def->settings.engine.field_34[4];
+    CreateControllers();
+    ResolveWheeledVehicleDefLinks(&def->settings.linkedDef);
+    ResetState();
+
+    if (animScript) {
+        ape::ApeAnimScriptState* state = animScript->GetState();
+        scriptState = state ? state->GetNameHash() : 0;
+    }
+    hudElement = hud::Find(def->effects.hashes[5]);
+}
 
 void WheeledVehicle::SizeHistories()
 {

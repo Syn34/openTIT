@@ -127,6 +127,12 @@ uint8_t PlayerProfileIndex(uint32_t player);
 // the selected weapon (+0x174), Murray's (+0x178) and Bentley's (+0x17C)
 // and the fourth character's (+0x180) selections.
 bool ProfileAlternateCostume(uint8_t profile, uint32_t costume);
+// Profile record +0xA4: how often each ability's HUD prompt was shown (one
+// byte per ability, kAbilityCount bytes).
+uint8_t* ProfileAbilityPromptCounts(uint8_t profile);
+// Names of the three HUD elements of the ability prompts (globals
+// 0x00F64D1C, 0x00F64D20, 0x00F64D24; 0 when not set).
+uint32_t AbilityPromptHudName(int slot);
 uint32_t ProfileSelection(uint8_t profile, uint32_t offset);
 // Unlocked-ability bits of a player in the running level (level object
 // +0x128164, 0x3C-byte player records with the bits at +0x28); false when no

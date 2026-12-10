@@ -1980,10 +1980,10 @@ void SlyGame::EnterMainState(int state)
                 mode = CreateLevelMode2(*this);
                 break;
             case LevelParams::kMechanic_SystemCracker:
-                mode = CreateLevelMode3(*this, levelParams);
+                mode = CreateLevelMode3(*this, &levelParams->mechanic);
                 break;
             case LevelParams::kMechanic_AlterEgo:
-                mode = CreateLevelMode4(*this, levelParams);
+                mode = CreateLevelMode4(*this, &levelParams->mechanic);
                 break;
             default:
                 replace = false;

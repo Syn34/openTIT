@@ -6,6 +6,11 @@
 
 #include "sly/anim/AnimLayer.h"
 #include "sly/anim/AnimStream.h"
+#include "sly/anim/AnimIk.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/SlyGame.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "sly/tuning/PhysicsDebugTuning.h"
 #include "sly/entity/EntityHooks.h"
 
 #include "ape/core/ApeString.h"
@@ -13,9 +18,12 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 
 #include "ape/spline/ApeSpline.h"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace sly {
 namespace anim {
@@ -457,7 +465,7 @@ void AnimController::BuildLayers(const AnimTree* tree)
 
 // @func 0x003514AC AnimController::Play
 AnimLayer* AnimController::Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime,
-                                bool loop, uint32_t listener)
+                                bool loop, uint32_t listener, int easeCurve, uint32_t weightList)
 {
     if (!rig) {
         // The clip names the skeleton it was made for.
@@ -468,8 +476,8 @@ AnimLayer* AnimController::Play(HkaAnimationBinding* binding, float speed, float
         BindSkeleton(bones, false);
     }
     AnimLayer* layer = (layers && layers->Count() != 0) ? (*layers)[0] : AddLayer(0);
-    layer->Play(binding, speed, blendTime, startTime, loop);
-    layer->AttachListener(listener);
+    layer->Play(binding, speed, blendTime, startTime, loop, easeCurve, weightList);
+    layer->SetSkeletonMap(listener);
     return layer;
 }
 
@@ -522,11 +530,304 @@ void AnimController::UpdateLayers(float dt)
     }
 }
 
-// TODO(0x0034D1A8 AnimController::BuildPose): blends the sampled layers'
-// poses (weights, bone overrides, IK) into the object's skeleton.
+namespace {
+// hkQsTransform::setFromTransformNoScale (0x007CFB80): an ape frame as a
+// rotation and a translation.
+HkQsTransform QsFromMatrix(const ape::Matrix34& m)
+{
+    HkQsTransform t;
+    ape::Matrix34 axes = m;
+    axes.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::QuatFromMatrix34(t.rotation, axes);
+    t.translation = {m.translation.x, m.translation.y, m.translation.z, 0.0f};
+    return t;
+}
+
+// The foot chains' ground probe (the game's raycast interface 0x01069F9C,
+// whose cast is 0x00354C18): with a ground context set (an object of the
+// physics world) only that object counts, and both ends of the ray must lie
+// within its bounds; otherwise the nearest hit in the world. Surfaces
+// steeper than Animation.IK.FootSolver.MaxSlope degrees are ignored.
+// @func 0x00354C18 FootGroundRaycaster::CastRay
+bool CastFootGroundRay(const ape::Vec3& from, const ape::Vec3& to, void* context, float& fraction,
+                       ape::Vec3& normal)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    physics::World* world = physics::CurrentWorld();
+    if (!world)
+        return false;
+    physics::RayResult hit;
+    bool found = false;
+    if (auto* ground = static_cast<physics::WorldObject*>(context); ground && ground->GetWorld() == world) {
+        const ape::Aabb box = ground->WorldBounds();
+        auto inside = [&](const ape::Vec3& p) {
+            return p.x >= box.min.x && p.y >= box.min.y && p.z >= box.min.z && p.x <= box.max.x &&
+                   p.y <= box.max.y && p.z <= box.max.z;
+        };
+        if (!inside(from) || !inside(to))
+            return false;
+        physics::RayResult hits[16];
+        const int count = world->CastRayAll(from, to, 0, hits, 16);
+        for (int i = 0; i < count && !found; ++i) {
+            if (hits[i].object == ground) {
+                hit = hits[i];
+                found = true;
+            }
+        }
+    } else {
+        found = world->CastRayClosest(from, to, 0, hit);
+    }
+    if (!found)
+        return false;
+    const float slope = std::acos(std::clamp(hit.normal.y, -1.0f, 1.0f));
+    if (!(slope < float(g_animationIKFootSolverMaxSlope) * kDegToRad))
+        return false;
+    fraction = hit.fraction;
+    normal = hit.normal;
+    return true;
+}
+} // namespace
+
+// @func 0x0034D1A8 AnimController::BuildPose
+// Blends the sampled layers into one pose, then runs the IK stages on it:
+// the look-at, the two-joint solvers, the foot chains and the IK goals.
+//
+// Layers: with a single layer its pose is used as it is. Otherwise the
+// controller's pose is built up layer by layer: a normal layer (mode 0)
+// replaces it, a blend layer (mode 1) with live controls and a positive
+// weight is mixed in per bone (translation by map B, rotation by map A,
+// scale kept), in local space or, with the layer's space bits set, in model
+// space.
+//
+// Flags: kFlag_20 / kFlag_40 stay set while foot chain 0 / 1 finds ground
+// (cleared when an enabled chain's probe misses), kFlag_80 while the
+// look-at target is within its limits.
 void AnimController::BuildPose(float dt)
 {
-    (void)dt;
+    flags |= kFlag_20 | kFlag_40 | kFlag_80;
+    if (!pose || !IsAnimatedThisFrame())
+        return;
+    HkaPose* result = pose;
+    const uint32_t layerCount = layers ? layers->Count() : 0;
+    std::vector<HkQsTransform> baseModel, layerModel;
+    for (uint32_t i = 0; i < layerCount; ++i) {
+        AnimLayer* layer = (*layers)[i];
+        if (!layer->pose)
+            continue;
+        const uint32_t mode = layer->flags >> 30;
+        if (mode == 0) {
+            if (layerCount == 1)
+                result = layer->pose;
+            else
+                HkPoseCopy(result, layer->pose);
+            continue;
+        }
+        if (mode != 1 || !layer->HasActiveControls() || !(layer->effectiveWeight > 0.0f))
+            continue;
+        auto* blend = static_cast<AnimBlendLayer*>(layer);
+        const int32_t bones = std::min(result->BoneCount(), layer->pose->BoneCount());
+        if (((layer->flags >> 28) & 3) == 0) {
+            for (int32_t b = 0; b < bones; ++b) {
+                const HkQsTransform mixed = HkQsBlendLayer(result->local[size_t(b)], layer->pose->local[size_t(b)],
+                                                           blend->BoneWeightB(uint32_t(b)),
+                                                           blend->BoneWeightA(uint32_t(b)));
+                result->SetBoneLocalSpace(b, mixed);
+            }
+        } else {
+            HkPoseModelSpaceTransforms(result, baseModel);
+            HkPoseModelSpaceTransforms(layer->pose, layerModel);
+            for (int32_t b = 0; b < bones; ++b)
+                baseModel[size_t(b)] = HkQsBlendLayer(baseModel[size_t(b)], layerModel[size_t(b)],
+                                                      blend->BoneWeightB(uint32_t(b)), blend->BoneWeightA(uint32_t(b)));
+            HkPoseSetModelSpaceTransforms(result, baseModel);
+        }
+    }
+
+    BuildLookAt(*result, dt);
+    BuildJointTwoSolvers(*result, dt);
+    BuildFootChains(*result);
+    BuildIkGoals(*result);
+}
+
+// Look-at stage of BuildPose: the weight eases towards its target
+// (Animation.IK.LookAt.InterpInc / InterpDec); with some weight the head
+// bone turns towards the target, its turn rate capped at
+// Animation.IK.LookAt.AngVelocityMax degrees a second against the previous
+// frame's head transform (kept in the look-at block).
+void AnimController::BuildLookAt(HkaPose& result, float dt)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    constexpr float kMinWeight = 1e-5f;
+    if (!lookAt || lookAt->headBone < 0 || lookAt->headBone >= result.BoneCount())
+        return;
+    AnimLookAt& look = *lookAt;
+    const float rate = look.blendTarget >= look.blend ? float(g_animationIKLookAtInterpInc)
+                                                      : float(g_animationIKLookAtInterpDec);
+    look.blend = std::clamp(ApproachExp(look.blend, look.blendTarget, rate, dt), 0.0f, 1.0f);
+
+    HkQsTransform head = PoseBoneModelQs(result, look.headBone);
+    if (look.blend >= kMinWeight) {
+        // The limit cone is centred on the model's forward (+Z), with +Y up.
+        look.forwardLocal = {0.0f, 0.0f, 1.0f, 0.0f};
+        look.upLocal = {0.0f, 1.0f, 0.0f, 0.0f};
+        LookAtIkSetup setup;
+        setup.forwardLS = look.forward;
+        setup.eyePositionLS = look.eyeOffset;
+        setup.limitAxisMS = look.forwardLocal;
+        setup.limitAngle = look.limitAngle;
+        LookAtRangeLimits limits;
+        limits.left = look.limitLeft;
+        limits.right = look.limitRight;
+        limits.up = look.limitUp;
+        limits.down = look.limitDown;
+        limits.upAxisMS = look.upLocal;
+        ape::Vec3 targetMS{};
+        ape::Matrix34InvTransformPoint(targetMS, look.target, object->GetWorld());
+        targetMS.pad = 0.0f;
+
+        HkQsTransform previous;
+        previous.translation = {look.field_60.x, look.field_60.y, look.field_60.z, 0.0f};
+        previous.rotation = look.rotation;
+        previous.scale = {look.scale.x, look.scale.y, look.scale.z, 0.0f};
+
+        HkQsTransform aimed = head;
+        if (SolveLookAtIk(setup, targetMS, look.blend, aimed, &limits))
+            flags |= kFlag_80;
+        else
+            flags &= uint16_t(~kFlag_80);
+
+        // Cap the turn from last frame's head.
+        const ape::Vec4 a = HkQuatNormalizePositiveW(previous.rotation);
+        const ape::Vec4 b = HkQuatNormalizePositiveW(aimed.rotation);
+        const float angle = ape::AngleFromCosine(a.x * b.x + a.y * b.y + a.z * b.z);
+        const float maxStep = float(g_animationIKLookAtAngVelocityMax) * kDegToRad * dt;
+        const float t = angle > maxStep ? maxStep / angle : 1.0f;
+        HkQsTransform blended;
+        blended.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        blended.rotation = {0.0f, 0.0f, 0.0f, 0.0f};
+        blended.scale = {0.0f, 0.0f, 0.0f, 0.0f};
+        HkQsBlendAddMul(blended, previous, 1.0f - t);
+        HkQsBlendAddMul(blended, aimed, t);
+        HkQsBlendNormalize(blended);
+        // NOTE: the console draws the head frames here when Debug.Display.IK
+        // bit 0 is set (debug only, not ported).
+        result.SetBoneModelSpace(look.headBone, blended, true);
+        head = blended;
+    }
+    look.field_60 = {head.translation.x, head.translation.y, head.translation.z, 0.0f};
+    look.rotation = head.rotation;
+    look.scale = {head.scale.x, head.scale.y, head.scale.z, 0.0f};
+}
+
+// Two-joint stage: each solver whose layer exists eases its weight towards
+// the target weight (Animation.IK.TwoJointSolver.Interp) and, with some
+// weight, uses it as the gain of all three joints. A point target (type 0)
+// reaches for the solver's model-space point; a layer target (type 1)
+// reaches for the effector bone of that layer's pose, matching its
+// rotation, after the first joint takes the layer's model rotation.
+void AnimController::BuildJointTwoSolvers(HkaPose& result, float dt)
+{
+    if (!records60)
+        return;
+    std::vector<HkQsTransform> layerModel;
+    for (AnimRecordE0& solver : *records60) {
+        AnimLayer* layer = FindLayer(solver.layer);
+        solver.weight = std::clamp(solver.weight, 0.0f, 1.0f);
+        solver.weight = ApproachExp(solver.weight, solver.targetWeight, g_animationIKTwoJointSolverInterp, dt);
+        if (!layer || !(solver.weight > 0.0f))
+            continue;
+        if (solver.targetType == 0) {
+            solver.field_50 = {solver.localPoint.x, solver.localPoint.y, solver.localPoint.z, 0.0f};
+        } else if (solver.targetType == 1) {
+            if (!layer->pose || solver.effector < 0 || solver.effector >= layer->pose->BoneCount() ||
+                solver.joints[0] >= layer->pose->BoneCount())
+                continue;
+            HkPoseModelSpaceTransforms(layer->pose, layerModel);
+            const HkQsTransform& effector = layerModel[size_t(solver.effector)];
+            solver.field_50 = effector.translation;
+            solver.field_60 = effector.rotation;
+            solver.field_B0 = layerModel[size_t(solver.joints[0])].rotation;
+            HkQsTransform first = PoseBoneModelQs(result, solver.joints[0]);
+            first.rotation = solver.field_B0;
+            result.SetBoneModelSpace(solver.joints[0], first, true);
+        } else {
+            continue;
+        }
+        solver.gain[0] = solver.gain[1] = solver.gain[2] = solver.weight;
+
+        TwoJointsIkSetup setup;
+        setup.firstJoint = solver.joints[0];
+        setup.secondJoint = solver.joints[1];
+        setup.endBone = solver.joints[2];
+        setup.hingeAxisLS = solver.axis;
+        setup.cosMaxHingeAngle = solver.maxAngle;
+        setup.cosMinHingeAngle = solver.minAngle;
+        setup.firstJointGain = solver.gain[0];
+        setup.secondJointGain = solver.gain[1];
+        setup.endJointGain = solver.gain[2];
+        setup.endTargetMS = solver.field_50;
+        setup.endTargetRotationMS = solver.field_60;
+        setup.endBoneOffsetLS = solver.field_70;
+        setup.endBoneRotationOffsetLS = solver.field_80;
+        setup.enforceEndPosition = solver.enabled;
+        setup.enforceEndRotation = solver.targetsLayer;
+        // NOTE: for point targets the console then re-asserts the end bone's
+        // model rotation (accessBoneModelSpace with propagation), which the
+        // PC solver already leaves untouched.
+        SolveTwoJointsIk(setup, result);
+    }
+}
+
+// Foot chain stage: every chain with a solver places its ankle on the
+// ground under the animated one (object world frame as worldFromModel,
+// fixed gains 0.2 on/off, 1 ascending/descending/planted, 0.4 raised).
+void AnimController::BuildFootChains(HkaPose& result)
+{
+    if (!records6C)
+        return;
+    for (uint32_t i = 0; i < records6C->Count(); ++i) {
+        AnimRecord140& chain = (*records6C)[i];
+        auto* solver = static_cast<AnimFootIkSolver*>(chain.object);
+        if (!solver)
+            continue;
+        object->UpdateWorld(false, false);
+        const AnimFootIkSetup& setup = solver->setup;
+        if (setup.ankle < 0 || setup.ankle >= result.BoneCount())
+            continue;
+        FootIkInput input;
+        input.worldFromModel = QsFromMatrix(object->GetWorld());
+        input.originalAnkleMS = PoseBoneModelQs(result, setup.ankle);
+        input.footPlacementOn = chain.enabled;
+        void* context = (g_animationIKFootSolverMode.Get() & 1) ? chain.groundContext : nullptr;
+        FootIkOutput output;
+        SolveFootPlacementIk(setup, solver->state, input, output, result, CastFootGroundRay, context);
+        if (chain.enabled && !output.hitSomething && i < 2)
+            flags &= uint16_t(~(kFlag_20 << i));
+    }
+}
+
+// IK goal stage: the enabled goals become CCD constraints (targets taken
+// into model space), solved together, 8 passes with gain 0.5.
+void AnimController::BuildIkGoals(HkaPose& result)
+{
+    if (!ikGoals || ikGoals->Count() == 0)
+        return;
+    HkCcdIkSolver ccd;
+    for (const AnimIkGoal& goal : *ikGoals) {
+        if (!goal.enabled)
+            continue;
+        HkCcdIkSolver::Constraint constraint;
+        constraint.startBone = int16_t(goal.rootIndex);
+        constraint.endBone = int16_t(goal.endIndex);
+        ape::Matrix34InvTransformPoint(constraint.targetMS, goal.target, object->GetWorld());
+        constraint.targetMS.pad = 0.0f;
+        ccd.AddConstraint(constraint);
+    }
+    if (ccd.constraints.empty())
+        return;
+    ccd.iterations = 8;
+    ccd.gain = 0.5f;
+    SolveCcdIk(ccd, result);
 }
 
 // @func 0x0034E2BC BuildPendingPoses
@@ -551,17 +852,215 @@ void BuildPendingPoses(float dt, const ape::ApeTArray<AnimController*>& list)
     }
 }
 
-// TODO(0x0034E4C8 AnimController::ApplyPose): copies the Havok pose into
-// the object's skeleton (or its bone objects), then runs the pose hook,
-// applies the bone overrides (+0x70), IK goals, foot chains and look-at,
-// and updates the attached objects. The Havok pose access is not modelled;
-// only the pose hook runs, at the point the console runs it.
+namespace {
+// hkQsTransform::get4x4ColumnMajor (0x007CF6A8) as an ape row matrix:
+// rotation, then scale on the axes, then translation.
+ape::Matrix34 MatrixFromQs(const HkQsTransform& t)
+{
+    ape::Matrix34 m;
+    ape::Matrix34FromQuat(m, t.rotation, t.translation);
+    ape::Matrix34ScaleAxes(m, t.scale);
+    return m;
+}
+} // namespace
+
+namespace {
+// Float tracks the controller forwards to the camera's depth of field
+// (non-skeleton objects only): slot name hashes.
+constexpr uint32_t kTrack_DofNearBlur = 0x2E09C6B8;
+constexpr uint32_t kTrack_DofRange = 0x04A2411D;
+constexpr uint32_t kTrack_CameraFov = 0x000110AD;   // camera instances: field of view
+constexpr uint32_t kTrack_DofFocus = 0xE4AEB56B;
+constexpr uint32_t kTrack_DofIntensity = 0x94D887AD;
+// The camera rig's animated bone (hash of its name without the exporter
+// prefix).
+constexpr uint32_t kCameraBone = 0x760CB725;
+
+const char* SlotName(const char* const* slots, int32_t i)
+{
+    // The game clears bit 0 of the name pointers (a flag in Havok strings).
+    return reinterpret_cast<const char*>(reinterpret_cast<uintptr_t>(slots[i]) & ~uintptr_t(1));
+}
+
+int32_t FindCameraBone(const HkaSkeleton* skeleton)
+{
+    for (int32_t i = 0; i < skeleton->boneCount; ++i) {
+        const char* name = reinterpret_cast<const char*>(reinterpret_cast<uintptr_t>(skeleton->bones[i].name) &
+                                                         ~uintptr_t(1));
+        if (name && ape::HashNameNoCase(StripBonePrefix(name)) == kCameraBone)
+            return i;
+    }
+    return -1;
+}
+} // namespace
+
+// @func 0x0034E4C8 AnimController::ApplyPose
+// Writes the built pose (the only layer's, else the controller's) into the
+// object:
+//  * skinned objects: each geometry bone takes the Havok bone the bone map
+//    names, then the pose hook runs, then the bone overrides pushed for this
+//    frame are applied (and consumed); the skeleton is rebuilt and the float
+//    tracks are handed to the listeners;
+//  * camera instances: the rig's camera bone moves the camera pivot;
+//  * other objects: each bone's transform goes to its pivot (bone objects
+//    other than the root lose their own transform and take the bone's
+//    scale).
+// The last two then drive the depth of field from the float tracks.
 void AnimController::ApplyPose()
 {
     if (!pose || !IsAnimatedThisFrame())
         return;
+    HkaPose* source = (layers && layers->Count() == 1) ? (*layers)[0]->pose : pose;
+    if (!source)
+        source = pose;
+
+    if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton()) {
+        ApplyToSkeleton(*source, *skeleton);
+        return;
+    }
+
+    const HkaSkeleton* rigSkeleton = (rig && rig->skeleton) ? rig->skeleton : nullptr;
+    if (object->GetType() == ape::world::kObjType_CameraInstance) {
+        const int32_t bone = rigSkeleton ? FindCameraBone(rigSkeleton) : -1;
+        if (bone >= 0 && bone < source->BoneCount() && boneBuffer) {
+            const HkQsTransform& t = source->local[size_t(bone)];
+            ape::Matrix34FromQuat(static_cast<BonePivot*>(boneBuffer)[0].transform, t.rotation, t.translation);
+        }
+        object->MarkDirty();
+    } else if (boneBuffer && rigSkeleton) {
+        auto* pivots = static_cast<BonePivot*>(boneBuffer);
+        const int32_t count = std::min(rigSkeleton->boneCount, source->BoneCount());
+        for (int32_t i = 0; i < count; ++i) {
+            const HkQsTransform& t = source->local[size_t(i)];
+            ape::Matrix34FromQuat(pivots[i].transform, t.rotation, t.translation);
+            if (i == 0 || !boneObjects[i])
+                continue;
+            ape::world::ApeObj* boneObject = boneObjects[i];
+            boneObject->m_local = ape::world::kWorldIdentity;
+            boneObject->MarkDirty();
+            boneObject->SetScale(t.scale, false);
+        }
+        object->MarkDirty();
+    } else {
+        object->MarkDirty();
+    }
+
+    // Depth of field (and camera field of view) from the float tracks.
+    if (!rigSkeleton || !g_game)
+        return;
+    const int32_t slots = std::min<int32_t>(rigSkeleton->floatSlotCount, int32_t(source->floats.size()));
+    for (int32_t i = 0; i < slots; ++i) {
+        const float value = source->floats[size_t(i)];
+        switch (ape::HashNameNoCase(SlotName(rigSkeleton->floatSlots, i))) {
+        case kTrack_DofNearBlur: g_game->SetDofNearBlur(value != 0.0f); break;
+        case kTrack_DofRange: g_game->SetDofRange(value); break;
+        case kTrack_DofFocus: g_game->SetDofFocus(value); break;
+        case kTrack_DofIntensity: g_game->SetDofIntensity(value); break;
+        case kTrack_CameraFov:
+            if (object->GetType() == ape::world::kObjType_CameraInstance)
+                static_cast<ape::world::ApeCameraInstance*>(object)->m_fov = value;
+            break;
+        default: break;
+        }
+    }
+}
+
+// Skinned part of ApplyPose.
+void AnimController::ApplyToSkeleton(const HkaPose& source, ape::world::ApeSkeleton& skeleton)
+{
+    // Geometry bones take the Havok bone the map names (-1: none), scale
+    // included (hkQsTransform::get4x4ColumnMajor).
+    if (boneMap) {
+        const uint32_t count = std::min<uint32_t>(skeleton.numBones, boneMap[0]);
+        for (uint32_t i = 0; i < count; ++i) {
+            const int16_t havokBone = int16_t(boneMap[1 + i]);
+            if (havokBone < 0 || havokBone >= source.BoneCount())
+                continue;
+            *skeleton.bones[i].local = MatrixFromQs(source.local[size_t(havokBone)]);
+        }
+    }
     if (poseHook)
         poseHook(poseHookArg);
+    ApplyBoneOverrides(skeleton);
+
+    skeleton.flags |= ape::world::kSkelFlag_Dirty;
+    skeleton.UpdateModel();
+    object->MarkDirty();
+
+    // Float tracks go to the listeners.
+    const HkaSkeleton* rigSkeleton = (rig && rig->skeleton) ? rig->skeleton : nullptr;
+    if (!rigSkeleton || listenerCount == 0)
+        return;
+    const int32_t slots = std::min<int32_t>(rigSkeleton->floatSlotCount, int32_t(source.floats.size()));
+    for (int32_t i = 0; i < slots; ++i) {
+        const char* name = SlotName(rigSkeleton->floatSlots, i);
+        for (uint32_t l = 0; l < listenerCount; ++l) {
+            auto callback = reinterpret_cast<FloatTrackListener>(listeners[l].callback);
+            if (callback)
+                callback(name, nullptr, listeners[l].context, source.floats[size_t(i)]);
+        }
+    }
+}
+
+// The bone overrides of this frame, then the list is emptied. Kinds
+// (`mode`): 0 translation (flags 0 adds to the bone's, 1 replaces it),
+// 1 rotation (flags 0 turns the bone's local frame further, 1 replaces its
+// rotation keeping the translation), 2 a whole world-space frame (flags 1
+// only; non-root bones: model and local frames derived from it).
+void AnimController::ApplyBoneOverrides(ape::world::ApeSkeleton& skeleton)
+{
+    if (!boneOverrides)
+        return;
+    for (const AnimBoneOverride& o : *boneOverrides) {
+        if (o.bone < 0 || o.bone >= int32_t(skeleton.numBones))
+            continue;
+        ape::world::ApeSkeletonBone& bone = skeleton.bones[o.bone];
+        ape::Matrix34& local = *bone.local;
+        switch (o.mode) {
+        case 0:
+            if (o.flags == 0) {
+                local.translation.x += o.translation.x;
+                local.translation.y += o.translation.y;
+                local.translation.z += o.translation.z;
+            } else if (o.flags == 1) {
+                local.translation.x = o.translation.x;
+                local.translation.y = o.translation.y;
+                local.translation.z = o.translation.z;
+            }
+            break;
+        case 1:
+            if (o.flags == 0) {
+                ape::Matrix34 turn;
+                ape::Matrix34FromQuat(turn, o.rotation, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+                ape::Matrix34PostMultiply(local, turn);
+            } else if (o.flags == 1) {
+                const ape::Vec3 translation = local.translation;
+                ape::Matrix34FromQuat(local, o.rotation, translation);
+            }
+            break;
+        case 2: {
+            if (o.flags != 1)
+                break;
+            const int16_t parent = bone.def->parent;
+            if (parent < 0)
+                break;
+            ape::Matrix34 world;
+            ape::Matrix34FromQuat(world, o.rotation, o.translation);
+            ape::Matrix34 worldToModel;
+            ape::Matrix34InverseRigid(worldToModel, object->GetWorld());
+            ape::Matrix34& model = *bone.model;
+            model = world;
+            ape::Matrix34PostMultiply(model, worldToModel);
+            ape::Matrix34 parentInverse;
+            ape::Matrix34InverseRigid(parentInverse, *skeleton.bones[parent].model);
+            local = model;
+            ape::Matrix34PostMultiply(local, parentInverse);
+            break;
+        }
+        default: break;
+        }
+    }
+    boneOverrides->Clear();
 }
 
 namespace {
@@ -922,7 +1421,7 @@ void ShutDownAnimModule()
 
     AnimSkeletons().Clear();
     ReleaseResources(AnimSkeletonResources());
-    ControlListeners().Clear();
+    SkeletonMappers().Clear();
     ReleaseResources(AnimSkeletonMapResources());
 
     FreeRecords(AnimTrees(), [](void* p) {

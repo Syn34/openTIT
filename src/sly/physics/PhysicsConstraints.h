@@ -81,5 +81,8 @@ private:
 BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, Body* b, const ape::Vec3& pivotInB,
                                            float strength = 1.0f);
 
+// Wakes `body` and the body it is linked to (0x003556AC).
+void ActivateConstrainedBodies(Body* body);
+
 } // namespace physics
 } // namespace sly

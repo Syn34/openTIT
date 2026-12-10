@@ -30,6 +30,8 @@
 #include "ape/world/ApeVisibility.h"
 #include "ape/world/ApeRenderPasses.h"
 #include "sly/game/GameScripts.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/levels/nav/NavGraph.h"
 
 namespace sly {
 namespace objects {
@@ -244,28 +246,89 @@ TriggerVolume* CollidableWorldObject(const void* collidable, int* type)
 }
 
 // --- navigation ------------------------------------------------------------
-// TODO(0x000110EC AddNavObstacle)
+// 0x000110EC levels::AddNavObstacle on the level's nav manager.
 NavObstacleHandle NavAddObstacle(const ape::Matrix34& transform, const ape::Vec3& size,
                                  const char* name)
 {
-    (void)transform;
-    (void)size;
-    (void)name;
-    return {};
+    levels::NavManager* nav = levels::GetNavManager();
+    if (!nav)
+        return {};
+    levels::NavObstacleDesc desc;
+    desc.transform = transform;
+    desc.extents = size;
+    desc.name = name;
+    desc.mask = 0xFFFF;
+    return { levels::AddNavObstacle(*nav, desc) };
 }
-// TODO(0x000112D8 RemoveNavObstacle)
-void NavRemoveObstacle(NavObstacleHandle& handle) { handle.obstacle = nullptr; }
-// TODO(0x0012E824)
+// 0x000112D8 levels::RemoveNavObstacle.
+void NavRemoveObstacle(NavObstacleHandle& handle)
+{
+    if (handle.obstacle) {
+        if (levels::NavManager* nav = levels::GetNavManager())
+            levels::RemoveNavObstacle(*nav, handle.obstacle);
+    }
+    handle.obstacle = nullptr;
+}
+// Characters keep a list of watchers (Character::AddCharacterWatcher
+// 0x0012E824 / RemoveCharacterWatcher 0x0012E8B0) and, when they go away,
+// call each watcher's ForgetCharacter. On the PS3 the trigger itself is the
+// watcher: its slot 75 (TriggerBase::ForgetEntity) doubles as ForgetCharacter.
+// The port's triggers are not CharacterWatchers, so each trigger gets a small
+// adapter object, created when it first queues a character and destroyed with
+// the trigger (ReleaseTriggerWatcher).
+namespace {
+class TriggerCharacterWatcher : public entity::CharacterWatcher {
+public:
+    explicit TriggerCharacterWatcher(TriggerBase* trigger) : m_trigger(trigger) {}
+    void ForgetCharacter(entity::Character* character) override
+    {
+        // ForgetEntity ends in EntityUntrackTrigger, which takes this watcher
+        // off the character's list (the character loops until it is empty).
+        m_trigger->ForgetEntity(character);
+    }
+
+private:
+    TriggerBase* m_trigger;
+};
+
+std::unordered_map<Entity*, std::unique_ptr<TriggerCharacterWatcher>>& TriggerWatchers()
+{
+    static std::unordered_map<Entity*, std::unique_ptr<TriggerCharacterWatcher>> watchers;
+    return watchers;
+}
+
+entity::Character* AsTrackableCharacter(Entity* entity)
+{
+    if (!entity || !entity->HasTypeBit(kType_Character))
+        return nullptr;
+    return static_cast<entity::Character*>(entity);
+}
+} // namespace
+
 void EntityTrackTrigger(Entity* entity, Entity* trigger)
 {
-    (void)entity;
-    (void)trigger;
+    entity::Character* character = AsTrackableCharacter(entity);
+    if (!character || !trigger)
+        return;
+    std::unique_ptr<TriggerCharacterWatcher>& watcher = TriggerWatchers()[trigger];
+    if (!watcher)
+        watcher = std::make_unique<TriggerCharacterWatcher>(static_cast<TriggerBase*>(trigger));
+    character->AddCharacterWatcher(watcher.get());
 }
-// TODO(0x0012E8B0)
+
 void EntityUntrackTrigger(Entity* entity, Entity* trigger)
 {
-    (void)entity;
-    (void)trigger;
+    entity::Character* character = AsTrackableCharacter(entity);
+    if (!character)
+        return;
+    auto it = TriggerWatchers().find(trigger);
+    if (it != TriggerWatchers().end())
+        character->RemoveCharacterWatcher(it->second.get());
+}
+
+void ReleaseTriggerWatcher(Entity* trigger)
+{
+    TriggerWatchers().erase(trigger);
 }
 
 // --- game events -------------------------------------------------------------
@@ -287,11 +350,11 @@ void* FindSplineDef(uint32_t nameHash)
 {
     return ape::world::ApeTInstanceList<ape::world::ApeSplineInstance>::Find(nameHash);
 }
-// TODO(0x002E1220)
+// 0x002E1220 JobManager::FindEpisode: a job trigger names an episode.
 void* FindJob(uint32_t jobNameHash)
 {
-    (void)jobNameHash;
-    return nullptr;
+    game::JobManager* jobs = game::GetJobManager();
+    return jobs ? jobs->FindEpisode(jobNameHash) : nullptr;
 }
 
 // --- audio -------------------------------------------------------------------
@@ -325,25 +388,17 @@ void SetSoundZoneActiveTrigger(SoundZone* zone, void* trigger) { zone->activeTri
 void SoundZoneActivate(SoundZone* zone) { audio::ActivateSoundZone(zone); }
 void SoundZoneDeactivate(SoundZone* zone) { audio::DeactivateSoundZone(zone); }
 void SoundZoneSetWeight(SoundZone* zone, float weight) { audio::SetSoundZoneWeight(zone, weight); }
-// TODO(0x0044D5BC)
-void MixStatePush(MixState* mix, float fadeTime)
-{
-    (void)mix;
-    (void)fadeTime;
-}
-// TODO(0x0044D614)
-void MixStatePop(MixState* mix, float fadeTime)
-{
-    (void)mix;
-    (void)fadeTime;
-}
+// 0x0044D5BC audio::PushMixState.
+void MixStatePush(MixState* mix, float fadeTime) { audio::PushMixState(mix, fadeTime); }
+// 0x0044D614 audio::RemoveMixState.
+void MixStatePop(MixState* mix, float fadeTime) { audio::RemoveMixState(mix, fadeTime); }
 
-// TODO(0x000DCA20) entity script instances live in the entity module.
+// 0x000DCA20 Entity::StartScript (bone 0, started at once).
 void* EntityStartScript(Entity* entity, void* script)
 {
-    (void)entity;
-    (void)script;
-    return nullptr;
+    if (!entity)
+        return nullptr;
+    return entity->StartScript(static_cast<ape::ApeAnimScript*>(script), 0, true);
 }
 
 void EmitterSetCameraList(ape::world::ApeObj* emitter, const ape::world::ApeEmitterCullList* list)

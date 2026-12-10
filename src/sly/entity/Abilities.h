@@ -17,8 +17,11 @@ constexpr int kAbilityCount = 107;
 struct AbilityInfo {
     const char* name;
     uint32_t nameHash;
-    uint32_t flags;          // NOTE: option bits, roles not decoded
-    float range;             // NOTE: 3.5 for nearly all; 999999 for two
+    // Big-endian bytes: [0] keeps the second bar of the HUD meter on while
+    // the ability is usable, [1] prompt priority, [2] how many times the
+    // prompt is shown at most (signed, -1 = always). [3] NOTE: unknown.
+    uint32_t flags;
+    float range;             // seconds the prompt stays up (3.5 for nearly all; 999999 for two)
     const char* prompt;      // HUD prompt (string table keys)
     const char* altPrompt;   // prompt for the alternate costume/character
     uint32_t field_18;       // NOTE: 0x01000000 on the basic locomotion moves
@@ -26,6 +29,16 @@ struct AbilityInfo {
 };
 
 const AbilityInfo& GetAbility(int index);
+
+inline bool AbilityShowsMeterBar(const AbilityInfo& info) { return (info.flags >> 24) != 0; }
+inline uint8_t AbilityPromptPriority(const AbilityInfo& info) { return uint8_t(info.flags >> 16); }
+inline int8_t AbilityPromptMaxShows(const AbilityInfo& info) { return int8_t(uint8_t(info.flags >> 8)); }
+// Prompt text of a prompt variant (1 = prompt, 2 = altPrompt); null for
+// variant 0 (no prompt) or an unknown variant.
+inline const char* AbilityPromptText(const AbilityInfo& info, int variant)
+{
+    return variant == 1 ? info.prompt : variant == 2 ? info.altPrompt : nullptr;
+}
 
 // Index of the ability with that name hash, -1 if none (0 is never found).
 int FindAbility(uint32_t nameHash);
@@ -39,6 +52,7 @@ bool AbilityKnownByDefault(int index);
 
 // Per-character state byte of an ability.
 enum AbilityState : uint8_t {
+    kAbility_PromptDone = 0x04,  // its HUD prompt timed out (cleared when the variant is 0)
     kAbility_Blocked   = 0x40,   // temporarily disabled by script
     kAbility_Available = 0x80,   // learned / unlocked
 };

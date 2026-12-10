@@ -567,6 +567,23 @@ public:
     // events (0x00476C70); true when handled.
     bool OnFrontEndMenuEvent(const ape::GuiEvent& event);
     bool OnPauseMenuEvent(const ape::GuiEvent& event);
+    // Parts of OnPauseMenuEvent (0x00476C70), one per pause page.
+    bool OnPauseOnlineEvent(const ape::GuiEvent& event);
+    bool OnPauseMainEvent(const ape::GuiEvent& event);
+    bool OnPauseExtrasEvent(const ape::GuiEvent& event);
+    bool OnPauseExtrasListEvent(const ape::GuiEvent& event);
+    bool OnPauseMoviesEvent(const ape::GuiEvent& event);
+    bool OnPauseCostumeEvent(const ape::GuiEvent& event);
+    bool OnPauseOptionsEvent(const ape::GuiEvent& event);
+    bool OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event);
+    void RefreshPauseMenu(uint32_t pad);
+    void BackToPauseOptions();
+    // Parts of OnFrontEndMenuEvent (0x004734E0).
+    bool OnFrontLanguageEvent(const ape::GuiEvent& event);
+    bool OnFrontMainEvent(const ape::GuiEvent& event);
+    bool OnFrontLevelPageEvent(uint8_t sub, const ape::GuiEvent& event);
+    bool OnFrontSettingsPageEvent(uint8_t sub, const ape::GuiEvent& event);
+    bool OnFrontMoviesEvent(const ape::GuiEvent& event);
     // Parts of OnGuiEvent: the paged moves / movies lists.
     void OnMovesFocus(const ape::GuiEvent& event);
     void OnMoviesFocus(const ape::GuiEvent& event);

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "sly/anim/AnimHavok.h"
+#include "sly/anim/AnimIk.h"
 
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/math/ApeMath.h"
@@ -17,7 +18,7 @@
 
 #include <cstdint>
 
-namespace ape::world { class ApeObj; }
+namespace ape::world { class ApeObj; struct ApeSkeleton; }
 namespace ape::xml { class XmlElement; }
 
 namespace sly {
@@ -96,6 +97,7 @@ class AnimFootIkSolver : public AnimRecordObject {
 public:
     explicit AnimFootIkSolver(const AnimFootIkSetup& s) : setup(s) {}
     AnimFootIkSetup setup;
+    FootIkState state;   // PC solver state between frames (on/off weight, smoothed ground)
 };
 // 0x140-byte records (+0x6C), found by name ("left", "right"): the foot
 // IK chains.
@@ -121,9 +123,9 @@ struct alignas(16) AnimIkGoal {
     bool enabled = false;             // +0x30
 };
 // A bone override (+0x70, 0x30 bytes): a local rotation (and translation)
-// applied to one bone of the next pose. NOTE: the role of the two
-// half-words is not decoded (the shooting component writes 1 and 0); the
-// pose code that consumes the list is not ported.
+// applied to one bone of the next pose (consumed by ApplyPose): `mode` 0
+// translation, 1 rotation, 2 world frame; `flags` 0 adds to / turns the
+// animated bone, 1 replaces it.
 struct alignas(16) AnimBoneOverride {
     int32_t bone = -1;                // +0x00
     uint16_t mode = 1;                // +0x04
@@ -216,19 +218,31 @@ public:
     // 0x003514AC: plays `binding` on the first layer (created when there is
     // none; the controller binds the clip's skeleton first if it has no
     // rig) and attaches the control listener named `listener`.
+    // `easeCurve` / `weightList` go to AnimLayer::Play (the console passes
+    // them in r9 / r10, the listener on the stack).
     AnimLayer* Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime, bool loop,
-                    uint32_t listener);
+                    uint32_t listener, int easeCurve = -1, uint32_t weightList = 0);
     // 0x0034CDB0: the controller animates this frame (running, and drawn,
     // forced, within its cull distance or not a geometry instance).
     bool IsAnimatedThisFrame() const;
     // 0x0034C918: decides whether the layers are sampled this frame
     // (distance LOD, cull distance) and updates them.
     void UpdateLayers(float dt);
-    // 0x0034D1A8 (TODO): blends the sampled layers into the object's skeleton.
+    // 0x0034D1A8: blends the sampled layers into one pose and runs the IK stages.
     void BuildPose(float dt);
-    // 0x0034E4C8 (TODO): writes the built pose into the object's skeleton
-    // (bone matrices, attached objects, IK fix-ups).
+    // IK stages of BuildPose (inlined there on the console).
+    void BuildLookAt(HkaPose& result, float dt);
+    void BuildJointTwoSolvers(HkaPose& result, float dt);
+    void BuildFootChains(HkaPose& result);
+    void BuildIkGoals(HkaPose& result);
+    // 0x0034E4C8: writes the built pose into the object (skeleton bones and
+    // overrides, camera bone, or bone pivots; float tracks).
     void ApplyPose();
+    void ApplyToSkeleton(const HkaPose& source, ape::world::ApeSkeleton& skeleton);
+    void ApplyBoneOverrides(ape::world::ApeSkeleton& skeleton);
+    // A listener as the float tracks call it (0x0034E4C8): the track name,
+    // an unused word, the listener's context and the value.
+    using FloatTrackListener = void (*)(const char* track, void* unused, void* context, float value);
 
     // Installs (or with null clears) the pose hook. NOTE: inlined into its
     // callers on the console (no address of its own).

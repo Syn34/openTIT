@@ -122,6 +122,13 @@ bool AnimAnimationGroupChunk(ape::iff::IffReader* reader);
 // 0x0034B2C8: loads the Havok file `file` and registers its animations
 // under the pending animation name.
 bool LoadAnimationFile(ape::file::File* file);
+// Loads the animation file `path` (0x00349EAC) / the skeleton file `path`
+// (0x0034A8DC) and registers it under `nameHash`; false when the file is
+// missing, unreadable or not registered.
+bool LoadAnimationFromPath(const char* path, uint32_t nameHash);
+bool LoadSkeletonFromPath(const char* path, uint32_t nameHash);
+// Registers an animation resource held in memory (0x0034A108).
+bool LoadAnimationFromMemory(uint32_t nameHash, const char* name, const void* data, int size, bool flag);
 // Name chunk handlers (0x0034B884 skeletons, 0x0034B594 animations,
 // 0x0034BB58 skeleton maps): one byte, then two 64 byte names; the second
 // becomes the name, the first is hashed.
@@ -140,14 +147,17 @@ bool AnimSkeletonMapDataChunk(ape::iff::IffReader* reader);
 // data (0x003489F4, part of the game's construction).
 void RegisterAnimChunkHandlers();
 // The chunk handlers of the 'HVK*' physics resources (group 'HVKF', name
-// 'HVKH', data 'HVKD', and 'GBED') (0x00346BB0). NOTE: the data goes to the
-// physics world manager (0x00F64C98); only the name chunk is ported.
+// 'HVKH', data 'HVKD', and 'GBED') (0x00346BB0). The data goes to the level's
+// physics resource manager (physics::LevelResourceManager, 0x00F64C98).
+// 'GBED' (0x0034714C): edge-grab data of the level bodies.
 void RegisterPhysicsChunkHandlers();
 
 // 0x0034A5E4: keeps the resource and registers its first skeleton under
 // `nameHash`. False when the resource holds no animation container.
 bool RegisterAnimSkeletons(const char* name, uint32_t nameHash, void* resource, uint32_t size);
-// 0x00348F04 (TODO): registers the animations of a resource.
+// 0x00348F04: registers the first binding of a resource as the clip
+// `nameHash`, restores the static values of its quantized clips and
+// registers its skeleton. False on a duplicate or without animations.
 bool RegisterAnimAnimations(const char* name, uint32_t nameHash, void* resource, uint32_t size, bool flag);
 // 0x0034AB90 (TODO): registers the skeleton mapper of a resource.
 bool RegisterAnimSkeletonMaps(const char* name, uint32_t nameHash, void* resource, uint32_t size);

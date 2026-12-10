@@ -173,6 +173,10 @@ public:
     // point and hands the aim frame, whether there is a target and the
     // definition's launch value to the anim script, which enters "Start".
     virtual void OnLaunched();
+    // 0x000EFE28: pushes the body with `force` for one 0.01 s step and has
+    // the anim script enter state 0x86E4250F (unless it is already there).
+    // NOTE: the state name is not known; the boss of AIPatternBoss uses it.
+    void Shove(const ape::Vec3& force);
     // Seconds until the entity reaches the aim point: over the ground at the
     // current horizontal speed, else (straight up or down) along the fall
     // under the body's gravity (0x000EF3C8).
