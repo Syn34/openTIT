@@ -1,4 +1,6 @@
 // openTIT - Stubs for CharacterHooks.h.
+#include "sly/gameplay/MinigameClasses.h"
+#include "sly/game/SlyGame.h"
 #include "sly/anim/AnimController.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/Components.h"
@@ -13,6 +15,7 @@
 #include <vector>
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/Character.h"
+#include "sly/entity/PropEntities.h"
 
 #include "sly/components/ReceptacleComponent.h"
 
@@ -92,16 +95,20 @@ int32_t RenderObjectLodField(const ape::world::ApeObj* object)
 {
     return object ? static_cast<const ape::world::ApeRenderObj*>(object)->m_lodField : 0;
 }
-void ListenerOnContact(EntityListener* listener, const void* event) { (void)listener; (void)event; }
+void ListenerOnContact(EntityListener* listener, const void* event)
+{
+    if (auto* controller = dynamic_cast<levels::ai::AIController*>(listener))
+        controller->OnContact(*static_cast<physics::ContactPointEvent*>(const_cast<void*>(event)));
+}
 void ListenerSetTransform(EntityListener* listener, const ape::Matrix34& transform)
 {
     if (auto* controller = dynamic_cast<levels::ai::AIController*>(listener))
         controller->SetTransform(transform);
 }
-// TODO(0x00261304 physics component placement, components module)
+// PhysicsComponent::PlaceAt (0x00261304).
 void PhysicsCompSetTransform(EntityComponent* component, const ape::Matrix34& transform)
 {
-    (void)component; (void)transform;
+    static_cast<components::PhysicsComponent*>(component)->PlaceAt(transform);
 }
 void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value)
 {
@@ -167,7 +174,13 @@ void ScoringAward(EntityComponent* scoring, int points, int multiplier) { (void)
 bool ScoringPaid(EntityComponent* scoring) { (void)scoring; return false; }
 void ScoringSetPaid(EntityComponent* scoring) { (void)scoring; }
 void AddPlayerScore(uint32_t player, int points) { (void)player; (void)points; }
-void MinigameFigureRemoved(uint32_t model) { (void)model; }
+void MinigameFigureRemoved(uint32_t model, float health)
+{
+    // NOTE: the console calls the System Cracker's method on whatever game
+    // mode runs; here other modes are skipped.
+    if (auto* cracker = dynamic_cast<gameplay::MinigameB20630*>(g_game ? g_game->minigame : nullptr))
+        cracker->RememberFigure(model, health);
+}
 void InteractionSetOffer(EntityComponent* interaction, uint32_t kinds)
 {
     static_cast<InteractionComponent*>(interaction)->SetState(static_cast<int32_t>(kinds));
@@ -311,4 +324,37 @@ void SkinSetFlag30(EntityComponent* skin, bool on)
 float MinigameField174() { return 0.0f; }
 
 } // namespace entity
+
+namespace components {
+
+// Entity side of the character physics component's contact reports (see
+// PhysicsComponent.h). The component belongs to a Character on the console;
+// the calls go to the owner's virtual slots 95/96 and the listener's slot 52.
+void NotifyOwnerTouchedStaticBody(entity::Entity* owner, physics::Body* body)
+{
+    if (auto* character = dynamic_cast<entity::Character*>(owner))
+        character->OnTouchedStaticBody(body);
+}
+
+void NotifyOwnerContactWithStaticBody(entity::Entity* owner, physics::Body* body, const ape::Vec3& normal)
+{
+    if (auto* character = dynamic_cast<entity::Character*>(owner))
+        character->OnContactWithStaticBody(body, normal);
+}
+
+void NotifyListenerOfContact(entity::EntityListener* listener, physics::ContactPointEvent& event)
+{
+    if (auto* controller = dynamic_cast<levels::ai::AIController*>(listener))
+        controller->OnContact(event);
+}
+
+// Only TargetableC entities carry type bit 5; their target flags bits 8-9
+// keep collision hits off.
+bool EntityShieldedFromCollisions(const entity::Entity* target)
+{
+    const auto* targetable = dynamic_cast<const entity::TargetableCBase*>(target);
+    return targetable && (targetable->targetFlags & 0x0300u) != 0;
+}
+
+} // namespace components
 } // namespace sly

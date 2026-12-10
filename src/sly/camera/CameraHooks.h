@@ -109,9 +109,16 @@ void SetEntityCollisionFilter(void* entity, uint32_t filter);
 void SetPhantomCollisionFilter(void* phantom, uint32_t filter);
 // Collision group of a character (skin component's shape filter word >> 16), 0 otherwise.
 uint32_t CharacterCollisionGroup(entity::Entity* entity);
-// Havok vehicle follow camera constructed in place (0x009F6BB0 / 0x009F6A60).
-void ConstructVehicleFollowCamera(void* storage);
-void DestroyVehicleFollowCamera(void* storage);
+// Joins two bodies at a point given in each body's frame: a ball-and-socket
+// constraint (0x0090D190) wrapped in a malleable one (0x0090EBDC) added to
+// the world (0x009399D0). Returns a physics::BallSocketConstraint the caller
+// owns; release it with ReleaseProbeLink.
+void* CreateProbeLink(void* bodyA, const ape::Vec3& pivotA, void* bodyB, const ape::Vec3& pivotB);
+// New joint points of an existing link (0x0090D55C, 0x0090E9FC).
+void SetProbeLinkPivots(void* link, const ape::Vec3& pivotA, const ape::Vec3& pivotB);
+// Takes a link made by CreateProbeLink out of its world and drops the
+// caller's reference.
+void ReleaseProbeLink(void* link);
 
 // Debug drawing of a spline instance in a colour (0x005A8384 with the debug material).
 void DebugDrawSpline(ape::world::ApeObj* spline, const uint8_t color[4]);
@@ -143,6 +150,11 @@ agl::AglRenderTarget* MainRenderTarget();
 // +0xAC indexes the world player block, whose pad index picks one of the
 // 0x2EC0-byte pad blocks at 0x010B1A90).
 void* PlayerPad(entity::Entity* entity);
+// The right stick of the player controlling `entity` steers its camera
+// (UpdateStage2): a player entity (class bit 0) with type bit 74, or with
+// type bit 3 and an active object at +0x180 (NOTE: that object is not
+// identified; the port only checks type bit 74).
+bool CameraStickControlsTarget(entity::Entity* entity);
 // Stick axis 0..3 (left X/Y, right X/Y) in -1..1 (0x0045B160).
 float PadAxis(void* pad, int axis);
 // The button bits were pressed this frame (pad +0x08 & +0x0C).

@@ -1,5 +1,6 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsConstraints.h"
 
 #include "ape/math/ApeMatrixOps.h"
 
@@ -209,8 +210,19 @@ void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotatio
     Activate();
 }
 
+ape::Vec3 Body::LocalCenterOfMass() const
+{
+    if (m_hasLocalCom)
+        return m_localCom;
+    if (m_shape.hasOffset)
+        return m_shape.offset.translation;
+    return V(0.0f, 0.0f, 0.0f);
+}
+
 ape::Vec3 Body::CenterOfMass() const
 {
+    if (m_hasLocalCom)
+        return TransformPoint(m_transform, m_localCom);
     if (m_shape.hasOffset)
         return TransformPoint(m_transform, m_shape.offset.translation);
     return m_transform.translation;
@@ -400,6 +412,8 @@ World::World()
 
 World::~World()
 {
+    while (!m_constraints.empty())
+        RemoveConstraint(m_constraints.back());
     while (!m_phantoms.empty())
         Remove(m_phantoms.back());
     while (!m_bodies.empty())
@@ -427,6 +441,9 @@ void World::Remove(WorldObject* object)
     if (!object || object->m_world != this)
         return;
     if (Body* body = object->AsBody()) {
+        for (size_t i = m_constraints.size(); i-- > 0;)
+            if (i < m_constraints.size() && m_constraints[i]->Involves(body))
+                RemoveConstraint(m_constraints[i]);
         m_bodies.erase(std::find(m_bodies.begin(), m_bodies.end(), body));
         m_touching.erase(std::remove_if(m_touching.begin(), m_touching.end(),
                                         [body](const auto& pair) { return pair.first == body || pair.second == body; }),
@@ -442,6 +459,25 @@ void World::Remove(WorldObject* object)
     }
     object->m_world = nullptr;
     object->RemoveReference();
+}
+
+void World::AddConstraint(Constraint* constraint)
+{
+    if (!constraint || constraint->m_world)
+        return;
+    constraint->m_world = this;
+    constraint->AddReference();
+    m_constraints.push_back(constraint);
+}
+
+void World::RemoveConstraint(Constraint* constraint)
+{
+    auto it = std::find(m_constraints.begin(), m_constraints.end(), constraint);
+    if (it == m_constraints.end())
+        return;
+    m_constraints.erase(it);
+    constraint->m_world = nullptr;
+    constraint->RemoveReference();
 }
 
 void World::AddAction(Action* action)
@@ -565,6 +601,10 @@ void World::Step(float dt)
         IntegrateRotation(body->m_transform, body->m_angularVelocity, dt);
     }
 
+    // Constraints pull their pivots together before the contacts push.
+    for (Constraint* constraint : m_constraints)
+        constraint->Solve(dt);
+
     // Contacts: every dynamic body against every other body it may touch.
     // Listeners may take bodies out of the world: work on a referenced copy.
     std::vector<std::pair<const Body*, const Body*>> touching;
@@ -630,6 +670,35 @@ void World::Step(float dt)
     }
 
     m_stepping = false;
+}
+
+int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const
+{
+    if (body.m_world != this || body.m_shape.kind == ShapeKind::None)
+        return 0;
+    int count = 0;
+    const ape::Aabb bounds = body.WorldBounds();
+    for (Body* other : m_bodies) {
+        if (other == &body || other->m_shape.kind == ShapeKind::None)
+            continue;
+        if (!FilterAccepts(body.m_filterInfo, other->m_filterInfo))
+            continue;
+        if (!ape::AabbOverlaps(bounds, other->WorldBounds()))
+            continue;
+        ape::Vec3 normal;
+        float depth = 0.0f;
+        // ShapesOverlap's normal points from its second shape to its first.
+        if (!ShapesOverlap(body.m_shape, body.m_transform, other->m_shape, other->m_transform, &normal, &depth))
+            continue;
+        BodyContact contact;
+        contact.normal = normal;
+        contact.depth = depth;
+        contact.position = VSub(body.CenterOfMass(), Scale(normal, body.m_shape.BoundingRadius()));
+        contact.other = other;
+        out.push_back(contact);
+        ++count;
+    }
+    return count;
 }
 
 bool World::CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const
@@ -804,14 +873,40 @@ void World::RegisterNamedBody(Body* body)
     m_namedBodies.push_back(body);
 }
 
+// @func 0x0034654C World::FindNamedBody
+// NOTE: the console asks each physics system of the level in turn for a
+// rigid body of that name; an empty name finds nothing.
 Body* World::FindNamedBody(const char* name) const
 {
-    if (!name)
+    if (!name || !name[0])
         return nullptr;
     for (Body* body : m_namedBodies)
         if (std::strcmp(body->Name(), name) == 0)
             return body;
     return nullptr;
+}
+
+// @func 0x00346604 World::AddFrameBody
+// NOTE: the console appends every time and empties the list elsewhere (not
+// found); the PC list keeps each body once so it cannot grow unbounded.
+void World::AddFrameBody(Body* body)
+{
+    if (body && std::find(m_frameBodies.begin(), m_frameBodies.end(), body) == m_frameBodies.end())
+        m_frameBodies.push_back(body);
+}
+
+// @func 0x00346698 World::RemoveFrameBody
+// Takes the first entry of `body` off the list (the last entry fills its
+// place).
+void World::RemoveFrameBody(Body* body)
+{
+    if (!body)
+        return;
+    auto it = std::find(m_frameBodies.begin(), m_frameBodies.end(), body);
+    if (it == m_frameBodies.end())
+        return;
+    *it = m_frameBodies.back();
+    m_frameBodies.pop_back();
 }
 
 World* CurrentWorld() { return g_world; }

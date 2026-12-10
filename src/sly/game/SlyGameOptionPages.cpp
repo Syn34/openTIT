@@ -4,6 +4,8 @@
 
 #include "ape/core/ApeString.h"
 #include "ape/level/ApeGui.h"
+#include "sly/game/SystemMessages.h"
+#include "ape/level/ApeGuiScript.h"
 #include "sly/tuning/GameTuning.h"
 #include "agl/AglDisplay.h"
 #include "sly/game/Localization.h"
@@ -692,6 +694,491 @@ void SlyGame::RefreshMovesPage(ape::ApeGuiObject* screen)
         label->SetText(known ? moves[index].title : "$STR_UNKNOWN", false);
         label->SetFlag30(true);
     }
+}
+
+namespace {
+
+// GUI events the menus handle (see also the page handlers above).
+constexpr uint32_t kGuiEvent_FocusGained = 1;
+constexpr uint32_t kGuiEvent_FocusLost = 2;
+constexpr uint32_t kGuiEvent_CanFocus = 3;
+constexpr uint32_t kGuiEvent_PointerFocus = 4;   // NOTE: name from use (a pad's pointer moved onto an object)
+constexpr uint32_t kGuiEvent_Accept = 5;
+constexpr uint32_t kGuiEvent_Answer = 6;         // NOTE: name from use (sent for the prompt's yes button)
+constexpr uint32_t kGuiEvent_ScreenOpen = 0x0C;  // 0x0C and 0x0D. NOTE: names from use
+constexpr uint32_t kGuiEvent_ScreenOpen2 = 0x0D;
+constexpr uint32_t kGuiEvent_ScreenClose = 0x0F;
+constexpr uint32_t kGuiEvent_Refresh = 0x10;
+
+constexpr uint32_t kHideoutMenu_Goals = 0x2794C5CFu;   // NOTE: name from its "Goal_*" scripts
+
+// Option descriptions by option object.
+struct OptionDesc {
+    uint32_t object;
+    const char* desc;
+};
+const OptionDesc kDisplayOptionDescs[] = {
+    {0x438C1851u, "$STR_BRIGHTNESS_DESC"},   // "Brightness"
+    {0x04B8CC71u, "$STR_3DMODE_DESC"},       // "State"
+    {0x04A21AE6u, "$STR_RADAR_DESC"},        // "Radar"
+    {0xE38082B4u, "$STR_ARSERVER_DESC"},     // "ARServer"
+    {0xCE788358u, "$STR_LANGUAGE_DESC"},
+    {0xC6D2473Bu, "$STR_SUBTITLES_DESC"},    // "Subtitles"
+    {0x996B4041u, "$STR_3DSTRENGTH_DESC"},   // "Strength"
+};
+const OptionDesc kControlOptionDescs[] = {
+    {0xA1370272u, "$STR_VIBRATION_DESC"},
+    {0x4B8A2DD3u, "$STR_LOOK_LEFT_RIGHT_DESC"},
+    {0x4B8A2DD4u, "$STR_LOOK_UP_DOWN_DESC"},
+};
+const OptionDesc kAudioOptionDescs[] = {
+    {0x7BF2EBF7u, "$STR_AUDIO_FORMAT_DESC"},
+    {0x4CF5FB2Bu, "$STR_MUSIC_VOLUME_DESC"},
+    {0x4CF34C36u, "$STR_MOVIE_VOLUME_DESC"},
+    {0x273D570Bu, "$STR_SOUND_EFFECT_VOLUME_DESC"},
+    {0x1431E4EBu, "$STR_AUDIO_CSS_DESC"},
+    {0xBF338753u, "$STR_SPEECH_VOLUME_DESC"},
+    {0xADCB105Eu, "$STR_AUDIO_DR_DESC"},
+};
+
+template <size_t N>
+const char* FindOptionDesc(const OptionDesc (&table)[N], uint32_t object)
+{
+    for (const OptionDesc& entry : table) {
+        if (entry.object == object)
+            return entry.desc;
+    }
+    return "";
+}
+
+// The "Desc.Msg" label of the page holding `object` (its grandparent).
+ape::ApeGuiObject* PageDescLabel(const ape::ApeGuiObject* object)
+{
+    if (!object->parent || !object->parent->parent)
+        return nullptr;
+    ape::ApeGuiObject* label = ape::FindGuiObject("Desc.Msg", object->parent->parent);
+    return label && label->GetType() == kGuiType_Label ? label : nullptr;
+}
+
+// Points both local players' GUI pointers at the centre of `object`
+// (screen coordinates mapped to -1..1).
+void PointPlayersAt(ape::ApeGuiObject* object)
+{
+    const ape::Vec3 centre = object->GetCenter();
+    for (AppPlayer& player : GetAppRuntime().players) {
+        float screen[2];
+        ape::GetGuiScreenSize(screen);
+        const float pointer[2] = {centre.x * 2.0f / screen[0] - 1.0f, centre.y * 2.0f / screen[1] - 1.0f};
+        player.SetField_D0(pointer);
+    }
+}
+
+// Shows or hides the selection arrows of an option: its own "SelectL" /
+// "SelectR" and the page's "Menu.<name>.SelectL/R".
+void ShowSelectArrows(ape::ApeGuiObject* object, bool visible)
+{
+    for (const char* name : {"SelectR", "SelectL"}) {
+        if (ape::ApeGuiObject* arrow = ape::FindGuiObject(name, object))
+            arrow->SetVisible(visible);
+    }
+    if (object->parent && object->parent->parent) {
+        for (const char* format : {"Menu.%s.SelectL", "Menu.%s.SelectR"}) {
+            if (ape::ApeGuiObject* arrow =
+                    ape::FindGuiObject(ape::TempFormat(format, object->name), object->parent->parent))
+                arrow->SetVisible(visible);
+        }
+    }
+}
+
+// Places a list's scroll tick: `range` units over the list, from `offset`.
+void PlaceScrollTick(ape::ApeGuiObject* screen, uint32_t index, uint32_t count, float range, float offset)
+{
+    ape::ApeGuiObject* tick = ape::FindGuiObject("Moves.ScrollTick", screen);
+    if (!tick)
+        return;
+    ape::Vec3 position = tick->GetPosition();
+    position.y = range / float(int(count) - 1) * float(index) + offset;
+    tick->SetPosition(position);
+}
+
+const MoveText* MoveTable(uint8_t category, uint32_t& count)
+{
+    switch (category) {
+    case 0: count = 8; return kGeneralMoves;
+    case 1: count = 11; return kCooperMoves;
+    case 2: count = 24; return kAncestorMoves;
+    case 3: count = 9; return kCostumeMoves;
+    default: count = 0; return nullptr;
+    }
+}
+
+} // namespace
+
+bool SlyGame::MenuUpPressed() const { return (menuInput.buttons & menuInput.edges & ape::kGuiPad_Up) != 0; }
+bool SlyGame::MenuDownPressed() const { return (menuInput.buttons & menuInput.edges & ape::kGuiPad_Down) != 0; }
+
+void SlyGame::ReleaseGuiFocusSlots()
+{
+    for (int pad = 0; pad < ape::kGuiSlotCount; ++pad) {
+        if (auto* focused = static_cast<ape::ApeGuiObject*>(ape::GetGuiSlot(pad))) {
+            ape::SendGuiEvent(kGuiEvent_FocusLost, pad, focused, 0);
+            ape::SetGuiSlot(pad, nullptr);
+        }
+    }
+}
+
+// @func 0x00479400 SlyGame::OnGuiEvent
+// The game's GUI event filter. A running time source and the menu pages
+// of the current state get the event first; then the common handling:
+// focus scripts and selection arrows, the option descriptions, the paged
+// moves / movies lists (focus moving off the end of a page scrolls it),
+// pointer focus and the focus slots of the screens. True lets the GUI go
+// on with the event (false refuses a focus change).
+bool SlyGame::OnGuiEvent(const ape::GuiEvent& event)
+{
+    if (timeSource && timeSource->OnGuiEvent(event))
+        return true;
+
+    const uint8_t mainState = GetState(0);
+    if (mainState == 0) {
+        if (OnFrontEndMenuEvent(event))
+            return true;
+    } else if (mainState == 1) {
+        constexpr uint8_t kSubState_SystemMessage = 0x23;   // NOTE: name from use
+        if (menu != 0) {
+            if (GetState(2) == kSubState_SystemMessage) {
+                if (PollSystemMessage() != kSystemMessage_Open) {
+                    screenFade.Stop();
+                    ChangeState(2, 0);
+                }
+                return true;
+            }
+            if (OnPauseMenuEvent(event))
+                return true;
+        }
+        if (OnStatsPageEvent(event))
+            return true;
+    }
+
+    ape::ApeGuiObject* object = event.object;
+    const uint32_t pad = event.pad;
+
+    switch (event.type) {
+    case kGuiEvent_FocusGained: {
+        ape::StopGuiScripts("", object);
+        ape::ApeGuiObject* hideout = ActiveHideoutMenuGui();
+        if (hideout && hideout->nameHash == kHideoutMenu_Goals)
+            ape::PlayGuiScript("Goal_FocusIn", object, true, false);
+        else
+            ape::PlayGuiScript("Default_FocusIn", object, true, false);
+        menuFocus = object;
+        menuFocusPad = int32_t(pad);
+        ShowSelectArrows(object, true);
+
+        // Extras page: what the extra is, once earned.
+        if (FrontEndSubStateIs(0x17) || menu == 0x0D) {
+            ape::ApeGuiObject* desc = ape::FindGuiObject("Desc.Msg", object->parent->parent);
+            if (desc && desc->GetType() == kGuiType_Label) {
+                int number = 0;
+                if (std::sscanf(object->name, "Extra%d", &number) == 1) {
+                    game::JobManager* jobs = game::GetJobManager();
+                    const uint32_t masks = jobs ? uint32_t(jobs->CountCollectedMasks()) : 0;
+                    const ExtraDef& extra = kExtras[number - 1];
+                    desc->SetText(ExtraEarned(number - 1, masks, extra.masksNeeded) ? extra.desc : "$STR_UNKNOWN",
+                                  false);
+                } else {
+                    desc->SetText("", false);
+                }
+            }
+        }
+        // Option pages: the option's description.
+        if (FrontEndSubStateIs(0x10) || menu == 6) {
+            if (ape::ApeGuiObject* desc = PageDescLabel(object))
+                desc->SetText(FindOptionDesc(kDisplayOptionDescs, object->nameHash), false);
+        } else if (FrontEndSubStateIs(0x11) || menu == 7) {
+            if (ape::ApeGuiObject* desc = PageDescLabel(object))
+                desc->SetText(FindOptionDesc(kControlOptionDescs, object->nameHash), false);
+        } else if (FrontEndSubStateIs(0x12) || menu == 8) {
+            if (ape::ApeGuiObject* desc = PageDescLabel(object))
+                desc->SetText(FindOptionDesc(kAudioOptionDescs, object->nameHash), false);
+        }
+        if (FrontEndSubStateIs(0x18) || FrontEndSubStateIs(0x19) || menu == 0x0E || menu == 0x0F)
+            OnMoviesFocus(event);
+        if (FrontEndSubStateIs(0x13) || menu == 9)
+            OnMovesFocus(event);
+        return true;
+    }
+
+    case kGuiEvent_FocusLost: {
+        ShowSelectArrows(object, false);
+        menuFocus = nullptr;
+        ape::StopGuiScripts("", object);
+        ape::ApeGuiObject* hideout = ActiveHideoutMenuGui();
+        if (hideout && hideout->nameHash == kHideoutMenu_Goals)
+            ape::PlayGuiScript("Goal_FocusOut", object, true, false);
+        else
+            ape::PlayGuiScript("Default_FocusOut", object, true, false);
+        return true;
+    }
+
+    case kGuiEvent_CanFocus:
+        if (FrontEndSubStateIs(0x13) || menu == 9)
+            return CanFocusMove(event);
+        if (FrontEndSubStateIs(0x18) || FrontEndSubStateIs(0x19) || menu == 0x0E || menu == 0x0F)
+            return CanFocusMovie(event);
+        return true;
+
+    case kGuiEvent_PointerFocus: {
+        if (pad >= uint32_t(kLocalPlayerCount))
+            return true;
+        audio::PlaySound(field_1285F8, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+        const ape::Vec3 centre = object->GetCenter();
+        if (ape::ApeGuiObject* cursor = ape::FindGuiObject(ape::TempFormat("Common.Cursors.%02d", pad + 1), nullptr))
+            cursor->SetPosition(centre);
+        PointPlayersAt(object);
+        menuFocus = object;
+        menuFocusPad = int32_t(pad);
+        return true;
+    }
+
+    case kGuiEvent_Accept:
+        if (object && object->nameHash == 0x760D227Au)   // the prompt's yes button
+            return ape::SendGuiEvent(kGuiEvent_Answer, pad, object, 0);
+        return true;
+
+    case kGuiEvent_ScreenOpen:
+    case kGuiEvent_ScreenOpen2: {
+        ReleaseGuiFocusSlots();
+        // A focus saved for a player takes over.
+        for (int i = 0; i < 2; ++i) {
+            if (savedFocusPending[i] != 0) {
+                menuFocus = savedFocus[i];
+                savedFocus[i] = nullptr;
+                savedFocusPending[i] = 0;
+                break;
+            }
+        }
+        if (!menuFocus)
+            menuFocus = FindFocusableGuiObject(object);
+        if (!menuFocus)
+            return true;
+        PointPlayersAt(menuFocus);
+        // NOTE: the console repeats this once per local player.
+        for (int i = 0; i < kLocalPlayerCount; ++i) {
+            const uint8_t focusPad = ActivePlayer().padIndex;
+            menuFocusPad = focusPad;
+            ape::SendGuiEvent(kGuiEvent_FocusGained, focusPad, menuFocus, 0);
+            ape::SetGuiSlot(focusPad, menuFocus);
+        }
+        return true;
+    }
+
+    case kGuiEvent_ScreenClose:
+        menuFocus = nullptr;
+        (void)ActiveHideoutMenuGui();
+        ReleaseGuiFocusSlots();
+        return true;
+
+    default:
+        return true;
+    }
+}
+
+// Part of 0x00479400: a moves page entry got the focus. Focus wrapping
+// from the first entry of the page to the last (up) or back (down) turns
+// the page instead; then the description and the scroll tick follow the
+// focused move.
+void SlyGame::OnMovesFocus(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kMovesPerPage = 5;
+    ape::ApeGuiObject* object = event.object;
+    if (!object->parent || !object->parent->parent)
+        return;
+    ape::ApeGuiObject* screen = object->parent->parent;
+    ape::ApeGuiObject* desc = ape::FindGuiObject("Desc.Msg", screen);
+    if (!desc || desc->GetType() != kGuiType_Label)
+        return;
+    int number = 0;
+    if (std::sscanf(object->name, "Move%d", &number) != 1)
+        return;
+
+    const uint32_t previous = field_1285C7;
+    const uint32_t first = movesPage * kMovesPerPage;
+    const uint8_t index = uint8_t(first + number - 1);
+    field_1285C7 = index;
+    uint32_t count = 0;
+    const MoveText* moves = MoveTable(movesCategory, count);
+    const uint32_t last = first + kMovesPerPage > count ? count - 1 : first + kMovesPerPage - 1;
+
+    if (previous == first && index == last && first != 0 && MenuUpPressed()) {
+        --movesPage;
+        field_1285C7 = uint8_t(movesPage * kMovesPerPage + number - 1);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        ape::SendGuiEvent(kGuiEvent_FocusLost, event.pad, object, 0);
+        if (ape::ApeGuiObject* bottom = ape::FindGuiObject("Move05", object->parent)) {
+            menuFocus = bottom;
+            ape::SendGuiEvent(kGuiEvent_FocusGained, event.pad, bottom, 0);
+        }
+    } else if (previous == last && index == first && last < count - 1 && MenuDownPressed()) {
+        ++movesPage;
+        field_1285C7 = uint8_t(movesPage * kMovesPerPage + number - 1);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        ape::SendGuiEvent(kGuiEvent_FocusGained, event.pad, object, 0);
+    }
+
+    const uint32_t focused = field_1285C7;
+    if (focused >= count) {
+        desc->SetText("", false);
+        return;
+    }
+    bool known = true;
+    game::JobManager* jobs = game::GetJobManager();
+    if (movesCategory == 3) {
+        known = jobs && jobs->IsJobValueFlagged(kCostumeKeys[focused]);
+    } else if (movesCategory == 2) {
+        const game::Episode* episode = jobs ? jobs->FindEpisode(kAncestorJobs[focused]) : nullptr;
+        known = episode && episode->State() >= 1;
+    }
+    desc->SetText(known ? moves[focused].desc : "$STR_UNKNOWN", false);
+    PlaceScrollTick(screen, focused, count, 255.0f, 50.0f);
+}
+
+// Part of 0x00479400: a movies page entry got the focus. Paging as on the
+// moves page (eight per page), then the labels are refilled and the
+// scroll tick placed.
+void SlyGame::OnMoviesFocus(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kMoviesPerPage = 8;
+    ape::ApeGuiObject* object = event.object;
+    if (!object->parent || !object->parent->parent)
+        return;
+    ape::ApeTArray<game::Unlockable*> movies;
+    const bool cinematics = FrontEndSubStateIs(0x18) || menu == 0x0E;
+    game::CollectUnlockables(cinematics ? 0 : 1, movies);
+    int number = 0;
+    if (std::sscanf(object->name, "Move%d", &number) != 1)
+        return;
+
+    const uint32_t count = movies.Count();
+    const uint32_t previous = field_1285C9;
+    const uint32_t first = moviesPage * kMoviesPerPage;
+    const uint8_t index = uint8_t(first + number - 1);
+    field_1285C9 = index;
+    const uint32_t last = first + kMoviesPerPage > count ? count - 1 : first + kMoviesPerPage - 1;
+
+    if (previous == first && index == last && first != 0 && MenuUpPressed()) {
+        --moviesPage;
+        field_1285C9 = uint8_t(moviesPage * kMoviesPerPage + number - 1);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        ape::SendGuiEvent(kGuiEvent_FocusLost, event.pad, object, 0);
+        if (ape::ApeGuiObject* bottom = ape::FindGuiObject(ape::TempFormat("Move%02d", 8), object->parent)) {
+            menuFocus = bottom;
+            ape::SendGuiEvent(kGuiEvent_FocusGained, event.pad, bottom, 0);
+        }
+    } else if (previous == last && index == first && last < count - 1 && MenuDownPressed()) {
+        ++moviesPage;
+        field_1285C9 = uint8_t(moviesPage * kMoviesPerPage + number - 1);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        ape::SendGuiEvent(kGuiEvent_FocusGained, event.pad, object, 0);
+    }
+
+    if (field_1285C9 >= count)
+        return;
+    for (uint32_t i = 0; i < kMoviesPerPage; ++i) {
+        ape::ApeGuiObject* label = ape::FindGuiObject(ape::TempFormat("Move%02d", i + 1), object->parent);
+        if (!label || label->GetType() != kGuiType_Label)
+            continue;
+        const uint32_t movieIndex = moviesPage * kMoviesPerPage + i;
+        if (movieIndex < count) {
+            const game::Unlockable* movie = movies[movieIndex];
+            const bool known = game::IsUnlocked(uint32_t(movie->index)) || movie->defaultUnlocked;
+            label->SetText(known ? movie->movieName : "$STR_UNKNOWN", false);
+            label->SetFlag30(true);
+        } else {
+            label->SetText("", false);
+            label->SetFlag30(false);
+        }
+    }
+    PlaceScrollTick(object->parent->parent, field_1285C9, count, 430.0f, -45.0f);
+}
+
+// Part of 0x00479400: may a moves page entry take the focus? Not when
+// the focus would wrap past the ends of the whole list (up from the first
+// move, down from the last); up from the top of a later page turns back a
+// page and puts the focus on its bottom entry.
+bool SlyGame::CanFocusMove(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kMovesPerPage = 5;
+    int number = 0;
+    if (std::sscanf(event.object->name, "Move%d", &number) != 1)
+        return true;
+    const uint32_t index = movesPage * kMovesPerPage + number - 1;
+    const uint32_t current = field_1285C7;
+    uint32_t count = 0;
+    (void)MoveTable(movesCategory, count);
+
+    if (index > current && current == 0 && MenuUpPressed())
+        return false;
+    if (index < current && current == count - 1 && MenuDownPressed())
+        return false;
+    if (index == current && movesPage > 0 && MenuUpPressed()) {
+        --movesPage;
+        --field_1285C7;
+        if (menuFocus)
+            ape::SendGuiEvent(kGuiEvent_FocusLost, ActivePlayer().padIndex, menuFocus, 0);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        menuFocus = ape::FindGuiObject(ape::TempFormat("Move%02d", 5), event.object->parent);
+        if (menuFocus)
+            ape::SendGuiEvent(kGuiEvent_FocusGained, ActivePlayer().padIndex, menuFocus, 0);
+        audio::PlaySound(field_1285F8, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+    }
+    return true;
+}
+
+// Part of 0x00479400: the same for the movies page (eight per page, no
+// sound).
+bool SlyGame::CanFocusMovie(const ape::GuiEvent& event)
+{
+    constexpr uint32_t kMoviesPerPage = 8;
+    int number = 0;
+    if (std::sscanf(event.object->name, "Move%d", &number) != 1)
+        return true;
+    const uint32_t index = moviesPage * kMoviesPerPage + number - 1;
+    ape::ApeTArray<game::Unlockable*> movies;
+    const bool cinematics = FrontEndSubStateIs(0x18) || menu == 0x0E;
+    game::CollectUnlockables(cinematics ? 0 : 1, movies);
+    const uint32_t count = movies.Count();
+    const uint32_t current = field_1285C9;
+
+    if (index > current && current == 0 && MenuUpPressed())
+        return false;
+    if (index < current && current == count - 1 && MenuDownPressed())
+        return false;
+    if (index == current && moviesPage > 0 && MenuUpPressed()) {
+        --moviesPage;
+        --field_1285C9;
+        if (menuFocus)
+            ape::SendGuiEvent(kGuiEvent_FocusLost, ActivePlayer().padIndex, menuFocus, 0);
+        ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, ActiveHideoutMenuGui(), 0);
+        menuFocus = ape::FindGuiObject(ape::TempFormat("Move%02d", 8), event.object->parent);
+        if (menuFocus)
+            ape::SendGuiEvent(kGuiEvent_FocusGained, ActivePlayer().padIndex, menuFocus, 0);
+    }
+    return true;
+}
+
+// TODO(0x004734E0 SlyGame::OnFrontEndMenuEvent): the front end menus'
+// event handling; not ported yet.
+bool SlyGame::OnFrontEndMenuEvent(const ape::GuiEvent&)
+{
+    return false;
+}
+
+// TODO(0x00476C70 SlyGame::OnPauseMenuEvent): the pause menu pages' event
+// handling; not ported yet.
+bool SlyGame::OnPauseMenuEvent(const ape::GuiEvent&)
+{
+    return false;
 }
 
 namespace {

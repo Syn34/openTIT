@@ -29,6 +29,9 @@
 #include "sly/components/RadarComponent.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/EntityHits.h"
+#include <algorithm>
 
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/PhysicsComponent.h"
@@ -61,7 +64,9 @@ const BismarqueStepList& BismarqueAI::CurrentSteps() const
 // @func 0x000175FC BismarqueAI::BismarqueAI
 BismarqueAI::BismarqueAI()
 {
-    pool1AC.reserve(10);
+    playerVelocities.begin = playerVelocities.write = playerVelocities.oldest = playerVelocitySamples;
+    playerVelocities.end = playerVelocitySamples + 10;
+    playerVelocities.capacity = 10;
     modeFlags &= 0x3FFFFFFFu;
     currentAttack = -1;
     qteIntroDelay = g_bismarqueQTEGameIntroDelayTimeMax;
@@ -1884,6 +1889,570 @@ void BismarqueAI::TickEntity(float dt)
         if (fx)
             fx->Play(desc, &footTrails[i]);
     }
+}
+
+} // namespace ai
+} // namespace levels
+} // namespace sly
+
+namespace sly {
+namespace levels {
+namespace ai {
+
+namespace {
+
+// Hit reactions of the attack ring and the whale splash. NOTE: names unknown.
+constexpr uint32_t kReaction_AttackRing = 0x00011A6Bu;
+constexpr uint32_t kReaction_WhaleSplash = 0x92686A97u;
+// Effect script states of the QTE game and the button scripts. NOTE: names unknown.
+constexpr uint32_t kScript_BarrierThrown = 0x04C1AEC6u;   // a thrown barrier piece's script
+constexpr uint32_t kScript_ButtonReveal = 0x7E5F46C8u;    // the question mark becomes the button
+constexpr uint32_t kScript_ButtonPressed = 0xF26658F9u;
+constexpr uint32_t kScript_ButtonMissed = 0x0BDE49C8u;
+constexpr uint32_t kScript_QteBismarqueHit = 0x2D2EEE36u;
+constexpr uint32_t kScript_QtePlayerSide = 0x7896F286u;
+constexpr uint32_t kScript_QtePlayerHit = 0x417BFB2Eu;
+constexpr uint32_t kScript_QteWon = 0xBB9BD499u;
+constexpr uint32_t kScript_QteMissedPhase0 = 0xD37F0254u;  // + phase (0-2)
+// HUD clips of the QTE element.
+constexpr uint32_t kHudClip_QtePlayerSide = 0x999F65A6u;
+constexpr uint32_t kHudClip_QteNextRound = 0xD3123238u;
+// Commands for the player's AI controller during the QTE and the beatdown.
+constexpr uint32_t kCommand_ChaseFollow = 0x2D3BB513u;
+constexpr uint32_t kCommand_Idle = 0x9EA78345u;
+constexpr uint32_t kCommandArg_PunchedLeft = 0x202272F9u;
+constexpr uint32_t kCommandArg_PunchedRight = 0xE4824D4Au;
+constexpr uint32_t kCommandArg_Recover = 0xCF635CA0u;
+// Clips of the beatdown state.
+constexpr uint32_t kClip_BeatPunchRight = 0x70B11DC9u;
+constexpr uint32_t kClip_BeatPunchLeft = 0x24A8169Au;
+// Cutscenes after the last QTE round (phase 2 and earlier phases).
+constexpr uint32_t kCutscene_QteWonFinal = 0x1F5E180Bu;
+constexpr uint32_t kCutscene_QteWon = 0x141B942Bu;
+constexpr uint32_t kCutsceneLib_Qte = 0x7719A548u;
+// Game events recorded when phases 0 and 1 end.
+constexpr uint32_t kEvent_Phase0Done = 0x95A9D9B8u;
+constexpr uint32_t kEvent_Phase1Done = 0x95A9D9B9u;
+// Pad buttons of the four QTE key kinds.
+constexpr uint32_t kQtePadButtons[4] = {0x20, 0x10, 0x40, 0x80};
+constexpr float kPi = 3.1415927f;
+
+// Cosine ease of a countdown: 0 when `remaining` is the full `duration`, 1
+// when it has run out (also 0 for a non-positive duration).
+float EaseIn(float remaining, float duration)
+{
+    float f = duration > 0.0f ? remaining / duration : 1.0f;
+    f = f < 1.0f ? f : 1.0f;
+    f = f > 0.0f ? f : 0.0f;
+    return (std::cos(f * kPi) + 1.0f) * 0.5f;
+}
+
+ape::Vec3 Lerp(const ape::Vec3& a, const ape::Vec3& b, float t)
+{
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 0.0f};
+}
+
+ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+
+float FlatLengthSq(const ape::Vec3& v) { return v.x * v.x + v.z * v.z; }
+
+float Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+entity::EntityHitRecord MakeKnockHit(Entity* source, uint32_t reaction, float damage, float impulse)
+{
+    entity::EntityHitRecord hit;
+    hit.source = source;
+    hit.reaction = reaction;
+    hit.damageBits = 0;
+    hit.flags = uint16_t(3u << 13);
+    if (source && (source->classBits & 1))
+        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = {0.0f, 1.0f, 0.0f, 0.0f};
+    hit.data.knock.amount = damage;
+    hit.data.knock.knockback = impulse;
+    return hit;
+}
+
+AIController* ListenerAI(Entity* entity)
+{
+    return entity ? dynamic_cast<AIController*>(entity->listener) : nullptr;
+}
+
+} // namespace
+
+void BismarqueAI::SetFightCamera(float fov, float interp, float fovInterp, float gimbalRadius, float angleHome,
+                                 const float* targetOffset)
+{
+    camera::StrafeSettings& t = static_cast<camera::StrafeCameraMode*>(fightCamera)->target;
+    t.fov = std::clamp(fov, 1.0f, 179.0f);
+    t.interp = interp;
+    t.fovInterp = fovInterp;
+    t.gimbalRadius = std::max(gimbalRadius, 0.1f);
+    t.angleHome = std::clamp(angleHome, -89.9f, 89.9f);
+    t.posAdjust = {targetOffset[0], targetOffset[1], targetOffset[2], 0.0f};
+}
+
+void BismarqueAI::UpdateQteGame(float dt, int side)
+{
+    const uint32_t pressed = Pad0ButtonsDown() & 0xF0u;
+    if (qteIntroDelay > 0.0f)
+        qteIntroDelay -= dt;
+
+    // The detect bar slides along x from its anchor once the intro is over.
+    ape::world::ApeObj* bar = markers[side];
+    float barX = 0.0f;
+    if (bar) {
+        ape::Vec3 p = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (anchors[side])
+            p = anchors[side]->GetWorld().translation;
+        if (qteIntroDelay <= 0.0f) {
+            p.x = bar->GetWorld().translation.x + g_bismarqueQTEGameDetectBarMoveSpeed * dt;
+            bar->SetPosition(p);
+        }
+        barX = p.x;
+    }
+    const float lo = barX - g_bismarqueQTEGameDetectBarInputBuffer;
+    const float hi = barX + g_bismarqueQTEGameDetectBarInputBuffer;
+
+    QteButton* button = &qteButtons[field_2B8];
+    if (!button->object)
+        return;
+    const float buttonX = button->object->GetWorld().translation.x;
+
+    bool hit = false;
+    if (side == 0) {
+        // Bismarque's side: every button counts once it reaches his bar.
+        if (buttonX > barX)
+            return;
+        hit = true;
+    } else {
+        if (buttonX > hi)
+            return;
+        if (buttonX >= lo) {
+            if (!pressed)
+                return;
+            const uint32_t kind = button->key->kind;
+            if (kind > 3)
+                return;
+            hit = pressed == kQtePadButtons[kind];
+        }
+    }
+
+    if (!hit) {
+        // Missed (too late or the wrong button): the QTE fails.
+        if (button->script)
+            button->script->SetStateAndUpdate(kScript_ButtonMissed);
+        if (effectScript && phase >= 0 && phase <= 2)
+            effectScript->SetStateAndUpdate(kScript_QteMissedPhase0 + uint32_t(phase));
+        SetState(24);
+        return;
+    }
+
+    button->pressTimer = g_bismarqueQTEButtonPressTimeMax;
+    if (button->script)
+        button->script->SetStateAndUpdate(kScript_ButtonPressed);
+    const bool last = field_2B8 >= uint32_t(qteButtons.Count()) - 1;
+
+    if (side == 0) {
+        // He plays the button's clip and sends it over to the player's side
+        // along a curve.
+        if (effectScript)
+            effectScript->SetStateAndUpdate(kScript_QteBismarqueHit);
+        PlayClip(button->key->field_08);
+        button = &qteButtons[field_2B8];
+        button->interpTime = g_bismarqueQTEButtonToPlyInterpTimeMax;
+        button->position = button->object->GetWorld().translation;
+        button->position.y = anchors[0] ? anchors[0]->GetWorld().translation.y : 0.0f;
+        button->target = button->position;
+        button->target.y = anchors[1] ? anchors[1]->GetWorld().translation.y : 0.0f;
+        ape::Vec3 dir = Sub(button->target, button->position);
+        const float lengthSq = Dot(dir, dir);
+        if (lengthSq > 1e-05f) {
+            const float inv = 1.0f / std::sqrt(lengthSq);
+            dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+        }
+        const float p1 = g_bismarqueQTEButtonToPlyInterpPercent1, p2 = g_bismarqueQTEButtonToPlyInterpPercent2;
+        button->control1 = {button->position.x + dir.x * p1, button->position.y + dir.y * p1,
+                            g_bismarqueQTEButtonToPlyInterpZ1, 0.0f};
+        button->control2 = {button->position.x + dir.x * p2, button->position.y + dir.y * p2,
+                            g_bismarqueQTEButtonToPlyInterpZ2, 0.0f};
+        button->revealTimer = g_bismarqueQTEButtonToPlyQuestionMarkRevealTimeMax;
+        if (last) {
+            // All buttons sent: the player's turn.
+            field_2B8 = 0;
+            qteHudState = 2;
+            SetQteTriggersEnabled(false, true);
+            SetMarkersVisible(false, true);
+            UpdateMarkers();
+            if (effectScript)
+                effectScript->SetStateAndUpdate(kScript_QtePlayerSide);
+            if (qteHud && qteHud->animController)
+                hud::PlayHudClip(qteHud->animController, kHudClip_QtePlayerSide, 1.0f, false);
+            return;
+        }
+    } else {
+        if (effectScript)
+            effectScript->SetStateAndUpdate(kScript_QtePlayerHit);
+        Entity* player = PlayerCharacter();
+        if (last) {
+            if (++qteSet < qteSetCount) {
+                // Another round.
+                StartQteRound();
+                if (qteHud && qteHud->animController)
+                    hud::PlayHudClip(qteHud->animController, kHudClip_QteNextRound, 1.0f, false);
+            } else {
+                // The QTE is won.
+                if (effectScript)
+                    effectScript->SetStateAndUpdate(kScript_QteWon);
+                if (player)
+                    player->flags2 &= ~entity::kEnt2_RootMotionDamped;
+                g_game->QueueCutscene(phase == 2 ? kCutscene_QteWonFinal : kCutscene_QteWon, kCutsceneLib_Qte, true,
+                                      nullptr, 0, 0, nullptr, false, false, false);
+                SetState(26);
+                return;
+            }
+        }
+        // The player chases the button's target.
+        if (AIController* playerAI = ListenerAI(player)) {
+            playerAI->OnScriptCommand(kCommand_ChaseFollow, button->key->field_0C, character ? character->nameHash : 0,
+                                      g_bismarqueQTEGamePlyChaseFollowDist);
+            playerAI->turnRate = 360.0f;
+        }
+        if (last)
+            return;
+    }
+    ++field_2B8;
+}
+
+// @func 0x00046718 BismarqueAI::UpdateState
+void BismarqueAI::UpdateState(float dt)
+{
+    bool timerDone = stepTimer <= 0.0f;
+    Entity* player = PlayerCharacter();
+    if (!player)
+        return;
+
+    PushAndAverage(field_210, playerVelocities, player->GetVelocity());
+
+    // Attack rings: grow, and hit the player on the ring's band.
+    for (int i = 0; i < int(attackRings.Count()); ++i) {
+        AttackRing& ring = attackRings[i];
+        ring.radius += dt * g_bismarqueAttackRingSpeed;
+        if (ring.radius > g_bismarqueAttackRingRange) {
+            attackRings.RemoveAtSwap(i--);
+            continue;
+        }
+        const ape::Vec3 playerPos = player->transform.translation;
+        ape::Vec3 dir = Sub(playerPos, ring.position);
+        dir.y = 0.0f;
+        const float len = std::sqrt(Dot(dir, dir));
+        if (len > 0.0f)
+            dir = {dir.x / len, 0.0f, dir.z / len, 0.0f};
+        const ape::Vec3 onRing = {ring.position.x + dir.x * ring.radius, ring.position.y,
+                                  ring.position.z + dir.z * ring.radius, 0.0f};
+        const entity::EntityHitRecord hit = MakeKnockHit(character, kReaction_AttackRing, g_bismarqueAttackRingDamage,
+                                                         g_bismarqueAttackRingImpulse);
+        // (Debug.DrawAttackRing draws the ring here on the console.)
+        const ape::Vec3 offset = Sub(playerPos, onRing);
+        if (offset.y > -0.5f && offset.y < g_bismarqueAttackRingHeight &&
+            FlatLengthSq(offset) < g_bismarqueAttackRingRadius * g_bismarqueAttackRingRadius) {
+            entity::EntityHitRecord copy = hit;
+            static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(copy);
+        }
+    }
+
+    if (stepTimer > 0.0f) {
+        stepTimer -= dt;
+        if (stepTimer <= 0.0f)
+            timerDone = true;
+    }
+
+    entity::Character* playerCharacter =
+        player->HasTypeBit(3) ? static_cast<entity::Character*>(player) : nullptr;
+    if (playerCharacter)
+        playerCharacter->skinMode = entity::Character::kSkin_Variant2;
+
+    // Mode B: he keeps turning to the player.
+    if (modeFlags & 0x80000000u) {
+        ape::Vec3 dir = Sub(player->Position(), Position());
+        dir.y = 0.0f;
+        const float lengthSq = Dot(dir, dir);
+        if (lengthSq > 1e-05f) {
+            const float inv = 1.0f / std::sqrt(lengthSq);
+            dir = {dir.x * inv, 0.0f, dir.z * inv, 0.0f};
+        }
+        SetFacing(dir);
+        turnRate = 360.0f;
+    }
+
+    // Thrown barrier pieces: once the delay runs out the piece is thrown
+    // (its script) and lives PieceThrowLifetimeMax more.
+    for (int i = 0; i < int(thrownBarriers.Count()); ++i) {
+        ThrownBarrier& thrown = thrownBarriers[i];
+        thrown.delay -= dt;
+        if (thrown.delay > 0.0f)
+            continue;
+        if (Entity* e = thrown.entity) {
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(e->GetAnimScript()))
+                script->SetStateAndUpdate(kScript_BarrierThrown);
+            if (e->HasTypeBit(2)) {
+                auto* actor = static_cast<entity::ActorEntity*>(e);
+                actor->stateTime = 0.0f;
+                actor->lifetime = g_bismarqueIceBarrierPieceThrowLifetimeMax;
+            }
+        }
+        thrownBarriers.RemoveAtSwap(i--);
+    }
+
+    // The strafe camera follows the kind of fight going on.
+    if (fightCamera) {
+        if (state == 27) {
+            SetFightCamera(g_bismarqueBeatdownCamFOV, g_bismarqueBeatdownCamInterp, g_bismarqueBeatdownCamFovInterp,
+                           g_bismarqueBeatdownCamGimbalRadius, g_bismarqueBeatdownCamAngleHome,
+                           g_bismarqueBeatdownCamTargetOffset.Get());
+        } else if (modeFlags & 0x80000000u) {
+            const ape::Vec3 offset = Sub(player->transform.translation, Position());
+            const float switchDist = g_bismarqueIceBarrierCamSwitchDist;
+            if (Dot(offset, offset) <= switchDist * switchDist)
+                SetFightCamera(g_bismarqueIceBarrierCamCloseFOV, g_bismarqueIceBarrierCamCloseInterp,
+                               g_bismarqueIceBarrierCamCloseFovInterp, g_bismarqueIceBarrierCamCloseGimbalRadius,
+                               g_bismarqueIceBarrierCamCloseAngleHome, g_bismarqueIceBarrierCamCloseTargetOffset.Get());
+            else
+                SetFightCamera(g_bismarqueIceBarrierCamFarFOV, g_bismarqueIceBarrierCamFarInterp,
+                               g_bismarqueIceBarrierCamFarFovInterp, g_bismarqueIceBarrierCamFarGimbalRadius,
+                               g_bismarqueIceBarrierCamFarAngleHome, g_bismarqueIceBarrierCamFarTargetOffset.Get());
+        } else {
+            SetFightCamera(g_bismarqueNormalCamFOV, g_bismarqueNormalCamInterp, g_bismarqueNormalCamFovInterp,
+                           g_bismarqueNormalCamGimbalRadius, g_bismarqueNormalCamAngleHome,
+                           g_bismarqueNormalCamTargetOffset.Get());
+        }
+    }
+
+    auto faceTowards = [this](const ape::Vec3& point) {
+        ape::Vec3 dir = Sub(point, Position());
+        dir.y = 0.0f;
+        SetFacing(dir);
+    };
+    auto chasePlayer = [&]() {
+        const ape::Vec3 at = player->transform.translation;
+        SetHomePosition(at);
+        faceTowards(at);
+    };
+
+    switch (state) {
+    case 0:     // waiting at a travel point
+        PickTravelPoint();
+        UpdateTurnClip();
+        if (timerDone)
+            AdvanceStep();
+        else if (g_bismarqueCounterEnabled && CounterAttackReady(dt))
+            SetState(1);
+        break;
+    case 2:
+    case 12:
+        chasePlayer();
+        break;
+    case 3: {   // walking at the player: the super ice slice once close
+        const ape::Vec3 toHome = Sub(homePosition, Position());
+        const float reach = g_bismarqueSuperIceSliceAttackDistMin;
+        if (Dot(toHome, toHome) < reach * reach)
+            SetState(4);
+        break;
+    }
+    case 5: case 6: case 7: case 8: case 9: case 10: case 11:
+    case 16:
+        PickTravelPoint();
+        break;
+    case 13: {  // charge: overshooting ends it, so does landing the whale splash
+        chasePlayer();
+        ape::Vec3 flat = Sub(player->transform.translation, Position());
+        const float rise = flat.y;
+        flat.y = 0.0f;
+        if (Dot(flat, flat) < 4.0f && Dot(flat, transform.zAxis) < 0.0f) {
+            SetState(14);
+            break;
+        }
+        if (rise < g_bismarqueWhaleSplashHeight &&
+            Dot(flat, flat) < g_bismarqueWhaleSplashRadius * g_bismarqueWhaleSplashRadius) {
+            entity::EntityHitRecord hit = MakeKnockHit(character, kReaction_WhaleSplash, g_bismarqueWhaleSplashDamage,
+                                                       g_bismarqueWhaleSplashImpulse);
+            static_cast<entity::ScriptedEntity*>(player)->OnHitCategory3(hit);
+            SetState(14);
+        }
+        break;
+    }
+    case 17:    // turning to the retreat point
+        if (retreatTarget && retreatTarget->object)
+            faceTowards(retreatTarget->object->GetWorld().translation);
+        break;
+    case 18:    // retreating: stop once past the playfield centre
+        UpdateTurnClip();
+        if (playfieldCentre) {
+            ape::Vec3 fromCentre = Sub(homePosition, playfieldCentre->GetWorld().translation);
+            ape::Vec3 ahead = Sub(homePosition, Position());
+            fromCentre.y = ahead.y = 0.0f;
+            if (Dot(fromCentre, ahead) <= 0.0f)
+                SetState(19);
+        }
+        break;
+    case 19:
+        if (playfieldCentre)
+            faceTowards(playfieldCentre->GetWorld().translation);
+        break;
+    case 20: {  // back to the centre: the ground smash once close enough
+        const ape::Vec3 toHome = Sub(homePosition, Position());
+        UpdateTurnClip();
+        const float start = g_bismarqueGroundSmashStartDist;
+        if (Dot(toHome, toHome) < start * start)
+            SetState(21);
+        break;
+    }
+    case 25: {  // the QTE game: button flights, then the game step
+        PickTravelPoint();
+        UpdateTurnClip();
+        const bool toPlayer = qteHudState == 1 || qteHudState == 2;
+        bool allArrived = true;
+        for (int i = 0; i < int(qteButtons.Count()); ++i) {
+            QteButton& b = qteButtons[i];
+            ape::Vec3 pos = b.object->GetWorld().translation;
+            b.delay -= dt;
+            if (b.delay <= 0.0f) {
+                b.delay = 0.0f;
+                b.interpTime -= dt;
+                if (b.interpTime <= 0.0f) {
+                    b.interpTime = 0.0f;
+                    if (b.done) {
+                        ReleaseQteButton(b);
+                        qteButtons.RemoveAtSwap(i--);
+                        continue;
+                    }
+                }
+            }
+            if (b.revealTimer > 0.0f) {
+                b.revealTimer -= dt;
+                if (b.revealTimer <= 0.0f && b.script)
+                    b.script->SetStateAndUpdate(kScript_ButtonReveal);
+            }
+            if (b.interpTime > 0.0f)
+                allArrived = false;
+
+            if (b.done) {
+                // Flying off to the end of the bar.
+                pos = Lerp(b.position, b.target, EaseIn(b.interpTime, g_bismarqueQTEButtonToGrizzOutroInterpTimeMax));
+                if (anchors[1])
+                    pos.y = anchors[1]->GetWorld().translation.y;
+            } else if (toPlayer && b.interpTime > 0.0f) {
+                // Over to the player's side along a cubic Bezier curve.
+                const float t = EaseIn(b.interpTime, g_bismarqueQTEButtonToPlyInterpTimeMax);
+                const float u = 1.0f - t;
+                const float w0 = u * u * u, w1 = 3.0f * u * u * t, w2 = 3.0f * u * t * t, w3 = t * t * t;
+                pos = {w0 * b.position.x + w1 * b.control1.x + w2 * b.control2.x + w3 * b.target.x,
+                       w0 * b.position.y + w1 * b.control1.y + w2 * b.control2.y + w3 * b.target.y,
+                       w0 * b.position.z + w1 * b.control1.z + w2 * b.control2.z + w3 * b.target.z, 0.0f};
+            } else if (qteHudState == 4) {
+                // Coming in on Bismarque's side.
+                pos = Lerp(b.position, b.target, EaseIn(b.interpTime, g_bismarqueQTEButtonToGrizzIntroInterpTimeMax));
+                if (anchors[0])
+                    pos.y = anchors[0]->GetWorld().translation.y;
+            }
+
+            if (b.pressTimer > 0.0f)
+                b.pressTimer -= dt;
+            b.object->SetPosition(pos);
+            if (b.locator) {
+                ape::Matrix34 local = b.locator->GetLocal();
+                local.translation.z = b.pressTimer > 0.0f ? float(g_bismarqueQTEButtonShiftZPos) : b.locatorZ;
+                b.locator->SetLocalTransform(local);
+            }
+            b.object->UpdateWorld(false, false);
+        }
+
+        switch (qteHudState) {
+        case 1:
+            UpdateQteGame(dt, 0);
+            break;
+        case 3:
+            UpdateQteGame(dt, 1);
+            break;
+        case 2:     // buttons flying to the player: then the player's turn
+        case 4:     // buttons coming in: then Bismarque's turn
+            if (allArrived)
+                qteHudState = qteHudState == 4 ? 1 : 3;
+            break;
+        default:
+            break;
+        }
+        break;
+    }
+    case 27: {  // beatdown: punches on the player's input, or a forced one on a cool-down
+        if (playerCharacter)
+            faceTowards(playerCharacter->Position());
+        if (field_2F8 > 0.0f) {
+            field_2F8 -= dt;
+            if (field_2F8 <= 0.0f) {
+                field_2F8 = 0.0f;
+                BeatdownPunch(dt, true);
+            }
+            break;
+        }
+        if (timerDone) {
+            field_2F8 = g_bismarqueBeatdownPunchCooldownTimeMax;
+            const bool left = (field_308 & kBeat_LeftSide) != 0;
+            PlayClip(left ? kClip_BeatPunchLeft : kClip_BeatPunchRight);
+            if (AIController* playerAI = ListenerAI(playerCharacter))
+                playerAI->OnScriptCommand(kCommand_Idle, left ? kCommandArg_PunchedLeft : kCommandArg_PunchedRight, 0,
+                                          0.0f);
+            break;
+        }
+        if (CharacterClipFinished(characterComp) && currentClip != kClip_QteFail)
+            PlayClip(kClip_QteFail);
+        if (playerCharacter) {
+            if (EntityComponent* anim = playerCharacter->GetCharacterComponent()) {
+                if (CharacterClipFinished(anim))
+                    if (AIController* playerAI = ListenerAI(playerCharacter))
+                        playerAI->OnScriptCommand(kCommand_Idle, kCommandArg_Recover, 0, 0.0f);
+            }
+        }
+        BeatdownPunch(dt, false);
+        break;
+    }
+    case 29:    // next phase, once no cutscene is playing
+        if (g_game->cutsceneQueue.Count() != 0)
+            break;
+        if (phase == 0 || phase == 1) {
+            GameEvent event{};
+            InitEvent1C(event, phase == 0 ? kEvent_Phase0Done : kEvent_Phase1Done, 0, 0);
+            g_game->RecordEvent(0xFFFFFFFFu, event);
+        }
+        ++phase;
+        StartPhase();
+        counterCooldown = 0.0f;
+        stepIndex = 0;
+        EnterStepState();
+        PlayClip(kClip_Idle);
+        break;
+    case 32:
+        if (timerDone)
+            AdvanceStep();
+        break;
+    case 37:
+        if (timerDone)
+            SetState(38);
+        break;
+    default:
+        break;
+    }
+
+    // Facing the goal while walking a nav path; close to it he keeps his
+    // heading instead of turning round.
+    if (flags0 & kF0_NavMoving) {
+        const ape::Vec3 toHome = Sub(homePosition, Position());
+        SetFacing(toHome);
+        const float lock = FacingLockRadius();
+        if (Dot(toHome, toHome) < lock * lock && Dot(facing, transform.zAxis) < 0.0f && std::fabs(toHome.y) < lock)
+            SetFacing(transform.zAxis);
+    }
+    stateTime += dt;
 }
 
 } // namespace ai

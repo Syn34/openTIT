@@ -164,6 +164,9 @@ public:
     // controller's flags 0x20 and 0x40 are both set. NOTE: name assumed (the
     // character code asks it before handing the IK work to the component).
     bool CanSolve() const;
+    // Registers the described solvers with the owner's animation controller
+    // (after the controller changed).
+    void RefreshSolvers();
 
     // The head looks at an entity (0x00293938).
     // @func 0x00293938 IKComponent::HasLookAtTarget

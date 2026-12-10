@@ -985,17 +985,25 @@ public:
     ape::Vec3 field_1C0{};               // 0x1C0
     ape::Vec4 field_1D0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1D0 quaternion
     ape::Vec4 field_1E0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1E0 quaternion
-    ape::Vec3 field_1F0{};               // 0x1F0
-    ape::Vec3 field_200{};               // 0x200
-    ape::Vec3 field_210{};               // 0x210
-    ape::Vec3 field_220{};               // 0x220
-    uint32_t field_230 = 0;              // 0x230
+    // 0x00202180 (world callback thunk 0x00202588): the collected item's
+    // flight to its HUD counter. The time runs up to HudCollectLifetimeMax;
+    // the item eases along a 2D cubic Bezier from hudPath[0] to the screen
+    // point of `hudTarget` (re-projected each frame through the HUD view),
+    // placed in front of the game camera and scaled from
+    // HudCollectStartScale to HudCollectEndScale. At the end the collector's
+    // HUD counter shows the pickup, the script goes to state 0x097E31C5 and
+    // the item is taken out (target state 4).
+    void UpdateHudFlight(float dt);
+    static void HudFlightCallback(void* owner, Entity* entity);
+
+    ape::Vec3 hudPath[4]{};              // 0x1F0 screen-space Bezier points (0x220: the end)
+    float hudFlightTime = 0.0f;          // 0x230
     Entity* linked = nullptr;            // 0x234
     uint32_t field_238 = 0;              // 0x238
     uint32_t field_23C = 0;              // 0x23C
     float field_240 = 2.0f;              // 0x240
     float field_244 = 1.0f;              // 0x244
-    float field_248 = 0.0f;              // 0x248
+    ape::world::ApeObj* hudTarget = nullptr;   // 0x248 HUD object the item flies to
     float field_24C = 0.0f;              // 0x24C the definition's field_1A8
     uint32_t linkedFlags = 0;            // 0x250 bit 28: the placement's flag (description +0xFD)
 };

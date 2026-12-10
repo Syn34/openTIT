@@ -12,6 +12,7 @@
 #include "sly/objects/VehicleHooks.h"
 #include "sly/objects/VehicleKit.h"
 #include "sly/objects/VehiclePhysics.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/game/SlyGame.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
@@ -626,9 +627,61 @@ bool WheeledVehicle::Release(bool kill)
     return VehicleEntity::Release(kill);
 }
 
-// TODO(0x002300D0 WheeledVehicle::ResetTransforms): the chassis, wheels and
-// parts go back to the entity's transform (vector code).
-void WheeledVehicle::ResetTransforms() {}
+// @func 0x002300D0 WheeledVehicle::ResetTransforms
+// NOTE: the lift is turned into world space by the chassis rotation and
+// then applied in the entity's local frame (translation matrix times the
+// entity transform), i.e. rotated twice; kept as the console does it.
+void WheeledVehicle::ResetTransforms()
+{
+    if (!wheeledDef || !vehicle)
+        return;
+    PhysicsBody* chassisBody = VehicleChassis(vehicle);
+    if (!chassisBody)
+        return;
+    const ape::Matrix34 chassisFrame = BodyTransform(chassisBody);
+    const uint32_t filterInfo = vehicle->wheelCollide ? vehicle->wheelCollide->filterInfo : 0;
+
+    const auto rotate = [&chassisFrame](const ape::Vec3& v) {
+        return ape::Vec3{v.x * chassisFrame.xAxis.x + v.y * chassisFrame.yAxis.x + v.z * chassisFrame.zAxis.x,
+                         v.x * chassisFrame.xAxis.y + v.y * chassisFrame.yAxis.y + v.z * chassisFrame.zAxis.y,
+                         v.x * chassisFrame.xAxis.z + v.y * chassisFrame.yAxis.z + v.z * chassisFrame.zAxis.z, 0.0f};
+    };
+    const auto toWorld = [&](const ape::Vec3& p) {
+        const ape::Vec3 r = rotate(p);
+        return ape::Vec3{r.x + chassisFrame.translation.x, r.y + chassisFrame.translation.y,
+                         r.z + chassisFrame.translation.z, 0.0f};
+    };
+
+    float deepest = -3.40282e+38f;
+    bool anyHit = false;
+    ape::Vec3 lift = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (const WheeledVehicleAxleDesc& axle : wheeledDef->chassis.axles) {
+        for (const WheeledVehicleWheelDesc& wheel : axle.wheels) {
+            const ape::Vec3& hp = wheel.hardpointChassisSpace;
+            const ape::Vec3& dir = wheel.directionChassisSpace;
+            const ape::Vec3 from = toWorld({hp.x - dir.x, hp.y - dir.y, hp.z - dir.z, 0.0f});
+            const ape::Vec3 to = toWorld({hp.x + dir.x, hp.y + dir.y, hp.z + dir.z, 0.0f});
+            physics::RayHit hit;
+            if (!physics::CastRayClosest(from, to, filterInfo, hit))
+                continue;
+            // The ray spans -1..+1 suspension directions around the hardpoint.
+            const float depth = (wheel.springLength + wheel.radius) - (hit.fraction * 2.0f - 1.0f);
+            if (!(depth > deepest))
+                continue;
+            deepest = depth;
+            anyHit = true;
+            lift = rotate({-depth * dir.x, -depth * dir.y, -depth * dir.z, 0.0f});
+        }
+    }
+    if (!anyHit)
+        return;
+
+    ape::Matrix34 moved = transform;
+    moved.translation.x += lift.x * transform.xAxis.x + lift.y * transform.yAxis.x + lift.z * transform.zAxis.x;
+    moved.translation.y += lift.x * transform.xAxis.y + lift.y * transform.yAxis.y + lift.z * transform.zAxis.y;
+    moved.translation.z += lift.x * transform.xAxis.z + lift.y * transform.yAxis.z + lift.z * transform.zAxis.z;
+    SetTransform(moved);
+}
 
 // @func 0x002307C8 WheeledVehicle::ResetState
 void WheeledVehicle::ResetState()
@@ -2637,6 +2690,96 @@ void WheeledVehicle::UpdateTargetMarker()
         return;
     objects::UpdateTargetMarker(hudElement, this, target, skin, wheeledDef->effects.field_2C,
                                 TargetMarkerLock{lockedTarget, lockedFrame});
+}
+
+namespace {
+float ChassisSpeed(const PhysicsBody* chassis)
+{
+    const ape::Vec3 v = BodyLinearVelocity(chassis);
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+} // namespace
+
+// @func 0x0023DF90 VehicleSteering::CalcSteering
+// NOTE: the default part (hkpVehicleDefaultSteering::calcSteering,
+// 0x009FD904) is written from the Havok behaviour, not decoded here.
+void VehicleSteering::CalcSteering(float forwardSpeed, const VehicleFilteredInput& input, VehicleSteeringOutput& out)
+{
+    out.mainAngleNoReduction = input.steering * maxSteeringAngle;
+    out.mainAngle = out.mainAngleNoReduction;
+    const float speed = std::fabs(forwardSpeed);
+    if (speed > maxSpeedFullSteeringAngle && speed > 0.0f) {
+        const float factor = maxSpeedFullSteeringAngle / speed;
+        out.mainAngle *= factor * factor;
+    }
+    out.wheelAngles.resize(doesWheelSteer.size());
+    for (size_t i = 0; i < doesWheelSteer.size(); ++i)
+        out.wheelAngles[i] = doesWheelSteer[i] ? out.mainAngle : 0.0f;
+
+    // The game subclass's part: keep the output.
+    lastMainAngle = out.mainAngle;
+    lastMainAngleNoReduction = out.mainAngleNoReduction;
+    lastWheelAngles = out.wheelAngles;
+}
+
+// @func 0x0023E0F0 VehicleDriverInput::CalcDriverInput
+// NOTE: the default part (hkpVehicleDefaultAnalogDriverInput::calcDriverInput,
+// 0x009F9ADC) is written from the Havok behaviour: a dead zone and a two-slope
+// response on the stick, negative Y accelerates, positive brakes.
+void VehicleDriverInput::CalcDriverInput(float dt, const RaycastVehicle& vehicle, const VehicleDriverStatus& status,
+                                         VehicleFilteredInput& out)
+{
+    float x = status.positionX;
+    const float magnitude = std::fabs(x);
+    float steer = 0.0f;
+    if (magnitude > deadZone) {
+        if (magnitude < slopeChangePointX)
+            steer = magnitude * initialSlope;
+        else {
+            const float atChange = slopeChangePointX * initialSlope;
+            const float rest = 1.0f - slopeChangePointX;
+            steer = rest > 0.0f ? atChange + (magnitude - slopeChangePointX) * (1.0f - atChange) / rest : 1.0f;
+        }
+    }
+    out.steering = x < 0.0f ? -std::min(steer, 1.0f) : std::min(steer, 1.0f);
+    out.accelerator = std::max(-status.positionY, 0.0f);
+    out.brake = std::max(status.positionY, 0.0f);
+    out.handbrake = status.handbrakeButtonPressed;
+    out.reverse = status.reverseButtonPressed;
+    if (autoReverse && out.brake > 0.0f && out.accelerator == 0.0f && vehicle.chassis &&
+        ChassisSpeed(vehicle.chassis) < 0.5f) {
+        out.reverse = true;
+        out.accelerator = out.brake;
+        out.brake = 0.0f;
+    }
+
+    // The game's idle brake.
+    const auto* wheeled = static_cast<const WheeledVehicle*>(owner);
+    if (!wheeled || !wheeled->wheeledDef)
+        return;
+    const WheeledVehicleControlsDesc& controls = wheeled->wheeledDef->settings.controls;
+    if (!controls.flags[3])
+        return;
+    const RaycastVehicle* raycast = wheeled->vehicle;
+    const int wheelCount = raycast && raycast->data ? raycast->data->numWheels : 0;
+    int grounded = 0;
+    for (int i = 0; i < wheelCount; ++i)
+        grounded += VehicleWheelInContact(raycast, i) ? 1 : 0;
+    if (grounded == 0 || float(grounded) / float(wheelCount) < 1.0f || std::fabs(status.positionY) >= 0.05f) {
+        field_1C = 0.0f;
+        return;
+    }
+    float idleBrake = 1.0f;
+    const float rampTime = controls.values38[2];
+    if (rampTime > 0.0f) {
+        const float t = std::clamp(field_1C / rampTime, 0.0f, 1.0f);
+        const float t4 = (t * t) * (t * t);
+        idleBrake = std::clamp(controls.values38[0] + (controls.values38[1] - controls.values38[0]) * t4, 0.0f, 1.0f);
+    }
+    out.brake = std::max(out.brake, idleBrake);
+    if (vehicle.chassis && ChassisSpeed(vehicle.chassis) < 0.5f)
+        out.handbrake = true;
+    field_1C += dt;
 }
 
 } // namespace objects

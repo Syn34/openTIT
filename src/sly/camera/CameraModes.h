@@ -17,6 +17,7 @@ void LookAlong(const ape::Vec3& forward, ape::Matrix34& out);
 // Turns the direction `from` toward `to` by at most `maxAngle` radians
 // (clamped to 0..pi); the result is a unit vector (0x001007D0). Used by the
 // cameras, the characters and the vehicles.
+void BlendDirection(ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to, float t);
 void RotateTowards(float maxAngle, ape::Vec3& out, const ape::Vec3& from, const ape::Vec3& to);
 // Keeps the direction `dir` between two pitch angles (radians, either order,
 // limited to +-89 degrees) by turning it away from straight up and straight
@@ -205,12 +206,14 @@ public:
 // CameraSettings (current and target, blended), a stack of setting
 // overrides pushed by character states and triggers, and Havok probe
 // bodies/phantoms for collision.
-// NOTE: the constructor (0x000FF0D8) and the update stages are not ported yet.
+// Update stages: Update (0x00101CC0), UpdateStage2 (0x00102BE8), UpdateStage3 (0x00104508).
 class DefaultCameraMode : public CameraMode, public entity::EntityInterface17C {
 public:
     static constexpr int kMaxOverrides = 17;
 
-    explicit DefaultCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Follows `entity` (may be null) with two probe bodies and two phantoms
+    // in the physics world (0x000FF0D8).
+    explicit DefaultCameraMode(GameCamera* owner, Entity* entity = nullptr);
     ~DefaultCameraMode() override;
     // @func 0x00749638 DefaultCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Default; }
@@ -219,6 +222,22 @@ public:
     void Deactivate() override;
     void ResetSettings() override;
     bool Tick(float dt, CameraViewState& view) override;
+    // Stage 1 (0x00101CC0): eye from the probe, settings blended toward the
+    // resolved ones, depth of field, focus easing and the final look
+    // direction at the current distance.
+    void Update(float dt, CameraViewState& view) override;
+    // Stage 2 (0x00102BE8): stick, TurnToward and heading-follow steering of
+    // the look direction; eye placed behind the focus.
+    void UpdateStage2(float dt, CameraViewState& view) override;
+    // Stage 3 (0x00104508): probe bodies driven toward the locator and eye;
+    // the view taken from the probe frame of the last step.
+    void UpdateStage3(float dt, CameraViewState& view) override;
+    // Takes over from `previous`: settings resolved, focus and probe placed
+    // at the previous view (slot 8, 0x00105F90).
+    void ActivateFrom(const CameraViewState& previous) override;
+    // Starts behind the target at the home pitch, from the camera's current
+    // field of view (slot 7, 0x00104F80).
+    void Activate() override;
     const char* GetDebugText() override;
     // @func 0x0074964C DefaultCameraMode::GetTarget
     Entity* GetTarget() const override { return target; }
@@ -255,17 +274,70 @@ public:
     // Camera.Default.ColMaxAngularVelocity (0x00106FB8). NOTE: called by the
     // characters and the level AI.
     void TurnToward(const ape::Vec3& direction);
+    // Joins the far end of probe body B (probeEnd) to probe body A, or moves
+    // the joint of an existing link there (0x000FE050).
+    void UpdateProbeLink();
+    // Probe length from `distance` (kept within 0.5..16, plus 1): stretches
+    // body B's capsule and its link to body A when it changes (0x00104310).
+    void SetProbeLength(float distance);
+    // Whether anything but the probe bodies overlaps phantom B placed at
+    // probe body B; false for dt <= 0 (0x001016A0).
+    bool ProbeBlocked(float dt);
+    // Puts probe body A at rest on the target's locator, then the probe
+    // toward `eye` (0x00105360).
+    void ResetProbe(const ape::Vec3& eye, bool place);
+    // Moves the probe bodies toward the camera position `eye` (0x00103AC0).
+    void MoveProbeTo(const ape::Vec3& eye, bool place);
+    // Computes wantedFocus from the target's locator, look-ahead and the
+    // soft height limits (0x00100C18).
+    void UpdateFocus(float dt);
+    // When the eye, or the first obstacle between the target and the eye,
+    // is within 2 units of the target, tries twelve headings around the
+    // target for a clear spot at the current distance and moves `eye`
+    // there (0x00105610).
+    void FindClearEye(ape::Vec3& eye);
 
     Entity* target = nullptr;            // 0x10 counted
-    void* probeBodyA = nullptr;          // 0x14 Havok entity
-    void* probeBodyB = nullptr;          // 0x18 Havok entity
-    void* probeShape = nullptr;          // 0x1C
+    void* probeBodyA = nullptr;          // 0x14 physics::Body at the target (sphere)
+    void* probeBodyB = nullptr;          // 0x18 physics::Body at the camera (capsule toward A)
+    void* probeLink = nullptr;           // 0x1C constraint joining the two (see UpdateProbeLink)
+    // 0x20 far end of body B's capsule in its own frame, where it is joined
+    // to body A; z is the probe length.
+    float probeEndX = 0.0f;              // 0x20
+    float probeEndY = 0.0f;              // 0x24
+    float probeLength = 7.0f;            // 0x28
     uint32_t collisionFilter = 0;        // 0x30
-    float field_A4 = 0.0f;               // 0xA4 cleared after every tick
-    bool field_C1 = false;               // 0xC1 cleared after every tick
-    ape::Vec3 viewDirection{};           // 0xF0 NOTE: compared with the wanted direction by TurnToward
+    // Probe frame cached by OnStep: the positions of probe bodies B (0x40)
+    // and A (0x50), body B's frame (0x60..0x9F) and how far A lies ahead of
+    // B along B's z axis (0xA0).
+    ape::Vec3 probeBPosition{};          // 0x40
+    ape::Vec3 probeAPosition{};          // 0x50
+    ape::Matrix34 probeFrame{};          // 0x60
+    float probeSpan = 0.0f;              // 0xA0
+    int32_t probeContacts = 0;           // 0xA4 contacts kept this step (cleared after every tick)
+    float stretchTime = 0.0f;            // 0xA8 how long the probe has been past its length (UpdateStage3)
+    float relinkCooldown = 0.0f;         // 0xAC time before the probe may be snapped back again
+    // 0xB0 the locator position whose height the focus keeps while the
+    // target is in the air (see UpdateFocus); refreshed whenever
+    // followHeight is set.
+    ape::Vec3 heightAnchor{};            // 0xB0
+    bool followHeight = false;           // 0xC0 focus height follows the target this frame
+    bool field_C1 = false;               // 0xC1 set on activation, cleared after every tick
+    // 0xD0 the view frame of the last frame; its z axis is compared with the
+    // wanted direction by TurnToward.
+    ape::Matrix34 viewFrame = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };
     void* phantomA = nullptr;            // 0x110
+    ape::Vec3 focus{};                   // 0x120 point the camera looks at
+    ape::Vec3 wantedFocus{};             // 0x130 focus point computed this frame (UpdateFocus)
+    uint32_t field_150 = 0;              // 0x150 bit 31 cleared on activation. NOTE: meaning unknown
+    // 0x170 view frame stored on activation; its z axis is the probe
+    // direction used when body B sits on body A.
+    ape::Matrix34 lastView = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };
+    float lastStickTime = 0.0f;          // 0x1B0 frame clock total time of the last stick input
     Entity* secondaryTarget = nullptr;   // 0x1B8 (not counted)
+    float dofDistance = 0.0f;            // 0x1BC eased depth-of-field focus distance (Target.DOF.*)
+    ape::Vec3 lastLocator{};             // 0x1D0 anchored locator position of the last focus update
+    ape::Vec3 locatorVelocity{};         // 0x1E0 smoothed velocity of lastLocator (look-ahead)
     float angleInterp = 0.0f;            // 0x1F0
     ape::Vec3 wantedDirection{};         // 0x200 TurnToward
     float turnTime = 0.0f;               // 0x210 TurnToward
@@ -276,8 +348,15 @@ public:
     CameraSettings targetSettings;       // 0x2E0
     SpringFloat dtSpring;                // 0x360 smooths the frame time
     float smoothingTime = 0.0f;          // 0x380
-    SpringVec3 field_390;                // 0x390
+    // 0x390 eases the focus offset (posAdjust plus look-ahead, in the
+    // target's heading frame) toward the wanted one; value at 0x3A0.
+    SpringVec3 focusOffset;
+    ape::Vec3 probeDirection{};          // 0x3F0 direction the contact normals are measured against
+    // 0x400 the largest -dot(probeDirection, normal) of the contacts behind
+    // probeFarLimit this step.
+    float probeFacing = 0.0f;
     void* phantomB = nullptr;            // 0x404
+    float probeFarLimit = 0.0f;          // 0x408 contacts this far along the probe count for probeFacing
 };
 
 // Settings of the over-the-shoulder camera (Camera.Shoulder.*).
@@ -307,8 +386,11 @@ public:
 
     ShoulderSettings settings;         // 0x10
     Entity* target = nullptr;          // 0x40 (not counted)
-    bool blocked = false;              // 0x44 NOTE: set while the probe hits something
-    float blockTime = 0.0f;            // 0x48
+    // 0x44 the probe state: the view moves to the collision position while
+    // the sweep from the target to the shoulder position is blocked.
+    enum BlockState : uint8_t { kBlock_Free = 0, kBlock_EaseIn = 1, kBlock_Held = 2, kBlock_EaseOut = 3 };
+    uint8_t blockState = kBlock_Free;
+    float blockTime = 0.0f;            // 0x48 time in the current block state
     void* phantom = nullptr;           // 0x4C Havok sphere phantom
     bool justActivated = false;        // 0x50 cleared after the first tick
 };
@@ -540,7 +622,9 @@ public:
 // vehicle follow camera (constructed in place at +0x10).
 class HavokVehicleCameraMode : public CameraMode {
 public:
-    explicit HavokVehicleCameraMode(GameCamera* owner);
+    // Follows `vehicle` with the definition's two follow camera sets
+    // (0x00111410).
+    explicit HavokVehicleCameraMode(GameCamera* owner, Entity* vehicle = nullptr);
     ~HavokVehicleCameraMode() override;
     // @func 0x0074981C HavokVehicleCameraMode::GetType
     int32_t GetType() const override { return kCamMode_HavokVehicle; }
@@ -551,11 +635,29 @@ public:
     // Nothing to do in the second stage.
     // @func 0x00749830 HavokVehicleCameraMode::UpdateStage2
     void UpdateStage2(float dt, CameraViewState& view) override { (void)dt; (void)view; }
+    // Places the view behind the vehicle (0x001119A8).
+    void Update(float dt, CameraViewState& view) override;
     // 0x0011135C
     void SetTarget(Entity* entity);
 
+    // One parameter set of the follow camera (hkp1dAngularFollowCam's
+    // CameraSet on the console; VehicleHavokCameraGroup in the definition).
+    // Positions are in the vehicle's "up space": x right, y up, z forward.
+    struct FollowSet {
+        ape::Vec3 position{};                         // camera position
+        ape::Vec3 lookAt{0.0f, 0.0f, 1.0f, 0.0f};     // point looked at
+        float fov = 50.0f;                            // degrees
+        float speed = 10.0f;                          // vehicle speed this set applies at
+        float velocityInfluence = 1.0f;               // pull of the travel direction on the heading
+        float angularRelaxation = 3.5f;               // rate the heading follows (1/s)
+    };
+
     Entity* target = nullptr;                       // 0x0C
-    alignas(16) uint8_t followCamera[0xC0] = {};    // 0x10 Havok vehicle follow camera
+    // 0x10 the follow camera (an hkp1dAngularFollowCam on the console):
+    // the slow and fast sets and the camera heading about the world up.
+    FollowSet sets[2];
+    float heading = 0.0f;
+    bool headingValid = false;
     ape::Matrix34 transform = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };   // 0xD0
 };
 

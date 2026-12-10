@@ -237,8 +237,9 @@ void ScoringSetPaid(EntityComponent* scoring);
 // Score counter of a player's entity (+0x1D0 of the player 0 entity at game world +0x1078).
 void AddPlayerScore(uint32_t player, int points);
 
-// The active minigame forgets a figure of that model (0x003DE47C).
-void MinigameFigureRemoved(uint32_t model);
+// A figure of that model left the game alive: the active (System Cracker)
+// minigame remembers its health (0x003DE47C).
+void MinigameFigureRemoved(uint32_t model, float health);
 
 // Player block float +0x10DC (game world +0x1070 + player * 0x20C80):
 // positive while the player is busy. NOTE: meaning guessed.

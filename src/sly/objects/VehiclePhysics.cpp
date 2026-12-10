@@ -55,9 +55,8 @@ PhysicsBody* CreateChassisBody(const PhysicsBody* source, const ChassisBodyInfo&
     cinfo.mass = info.mass;
     cinfo.friction = info.friction;
     cinfo.restitution = info.restitution;
-    // NOTE: the PC bodies keep their centre of mass at the shape centre, so
-    // info.centerOfMass and the empty second child have nothing to set.
     auto* body = new physics::Body(cinfo);
+    body->SetLocalCenterOfMass(info.centerOfMass);
     body->SetName(src->Name());
     return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
 }
@@ -115,6 +114,39 @@ PhysicsBody* CreateBoxBody(const ape::Vec3& halfExtents, const PrimitiveBodyInfo
 PhysicsBody* CreateSphereBody(float radius, const PrimitiveBodyInfo& info)
 {
     return CreatePrimitiveBody(physics::Shape::MakeSphere(radius), info);
+}
+
+PhysicsBody* CreateVehicleCharacterBody(const PhysicsBody* source, const VehicleCharacterBodyInfo& info,
+                                        void** controller)
+{
+    if (controller)
+        *controller = nullptr;
+    physics::Body* src = AsBody(source);
+    if (!src)
+        return nullptr;
+    physics::BodyInfo cinfo = src->Info();
+    if (cinfo.motionType != physics::MotionType::Dynamic) {
+        cinfo.motionType = physics::MotionType::Dynamic;
+        cinfo.mass = 1.0f;
+    }
+    // One box from the bottom of the sphere to the top of the chassis box.
+    const float bottom = std::fmin(info.sphereLift - info.sphereRadius, info.boxLift - info.boxHalfExtents.y);
+    const float top = std::fmax(info.sphereLift + info.sphereRadius, info.boxLift + info.boxHalfExtents.y);
+    const ape::Vec3 half{std::fmax(info.boxHalfExtents.x, info.sphereRadius), (top - bottom) * 0.5f,
+                         std::fmax(info.boxHalfExtents.z, info.sphereRadius), 0.0f};
+    cinfo.shape = physics::Shape::MakeBox(half);
+    cinfo.shape.hasOffset = true;
+    cinfo.shape.offset.translation = {0.0f, (top + bottom) * 0.5f, 0.0f, 0.0f};
+    cinfo.transform = info.transform;
+    cinfo.filterInfo = info.filterInfo;
+    auto* body = new physics::Body(cinfo);
+    if (info.name)
+        body->SetName(info.name);
+    if (controller) {
+        body->AddReference();
+        *controller = static_cast<physics::WorldObject*>(body);
+    }
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
 }
 
 ape::Aabb BodyShapeLocalBounds(const PhysicsBody* body)

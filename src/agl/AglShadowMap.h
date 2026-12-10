@@ -145,6 +145,10 @@ AglShadowSettings& GetShadowSettings();
 // shadow settings are installed as the render hook).
 const AglVertexDecl* GetShadowCasterVertexDecl();
 void InitShadowSettings();
+// State of the cascade pass (depth offset from `settings`, depth test and
+// writes, no blending, back faces culled, colour writes off) and back.
+void BeginShadowCasterState(const AglShadowSettings& settings);
+void EndShadowCasterState();
 
 // Per-view values the shadow settings work out for their cascades
 // (AglShadowSettings::PrepareView; a stack record on the console).
@@ -178,9 +182,14 @@ struct AglShadowCasterRecord {
     const ape::Matrix34* world = nullptr;   // the instance's world transform
     const ape::Aabb* localBounds = nullptr; // its definition's box
     const AglTopology* mesh = nullptr;      // the shadow mesh
-    // 1 inside the shadow distance, falling to 0 over its last 5 units.
-    // NOTE: the console keeps it in the record; nothing on the PPU reads it.
+    // 1 inside the shadow distance, falling to 0 over its last 5 units
+    // (the world's caster draw shrinks the caster with it).
     float fade = 1.0f;
+    // The instance's opacity (ApeObj::m_byteA8; 0x80 and below: no shadow).
+    uint8_t opacity = 0xFF;
+    // Bone palette of a skinned instance (its skeleton's model matrices).
+    const ape::Matrix34* bones = nullptr;
+    uint32_t boneCount = 0;
 };
 
 // Record a cascade fills for the SPU caster job (two of them, at 0x500 and
@@ -240,6 +249,11 @@ public:
     void FillJobRecord();
     // Draws the queued casters into the cascade (viewport already bound).
     void DrawCasters() const;
+    // The world's caster draw: every caster record (at most 256) with its
+    // transform shrunk by its opacity and fade, skinned through its bone
+    // palette, each casting part of its shadow mesh with the caster
+    // programs (viewport already bound).
+    void DrawCasterRecords() const;
     // Whether anything was queued for this frame.
     bool HasCasters() const;
     // Queues a caster: its record, and one caster draw per part of its

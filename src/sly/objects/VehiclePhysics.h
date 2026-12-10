@@ -85,6 +85,31 @@ PhysicsBody* CreateBoxBody(const ape::Vec3& halfExtents, const PrimitiveBodyInfo
 // Same with a sphere of `radius` (hkpSphereShape 0x0089FE70), the shape the
 // Wheelchair constructor 0x00254CA0 actually builds.
 PhysicsBody* CreateSphereBody(float radius, const PrimitiveBodyInfo& info);
+// Construction values of the simple wheeled vehicle's character body. On
+// the console this is an hkpCharacterRigidBody (cinfo vtable 0x00B13CCC,
+// constructor 0x009D32E0, getRigidBody 0x009D19C8) whose shape is a list
+// shape (0x008947A0) of a sphere (0x0089FE70) and a box with a 0.05 convex
+// radius (0x00899720), each lifted by a convex translate shape
+// (0x00898B30).
+struct VehicleCharacterBodyInfo {
+    float sphereRadius = 0.5f;          // the rounded bottom
+    float sphereLift = 0.0f;            // its centre above the body origin
+    ape::Vec3 boxHalfExtents{};         // the chassis box
+    float boxLift = 0.0f;               // its centre above the body origin
+    float convexRadius = 0.05f;
+    uint32_t filterInfo = 0;            // (collision group << 16) | layer
+    float maxSlope = 0.5236f;           // steepest slope it stands on (radians)
+    ape::Matrix34 transform{};          // world frame of the new body
+    const char* name = nullptr;
+};
+// Builds the character body from the construction info of `source` (its
+// mass, damping and motion; a fixed or keyframed source makes a body of
+// mass 1). Returns the rigid body (not in a world) and stores the
+// character controller object in `controller` (released with
+// PhysicsRemoveReference). PC: the controller is the body itself with an
+// extra reference and the shape is one box enclosing the sphere and box.
+PhysicsBody* CreateVehicleCharacterBody(const PhysicsBody* source, const VehicleCharacterBodyInfo& info,
+                                        void** controller);
 // Box of the body's shape in its own frame (the shape's getAabb, virtual
 // slot 5 of the shape at +0x10, with an identity transform and no
 // tolerance).

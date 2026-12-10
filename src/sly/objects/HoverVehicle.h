@@ -257,7 +257,7 @@ private:
     // Desired direction for this frame (0x00241500). TODO: only the
     // scripted-input path is ported (the pad path has bad instruction data).
     float UpdateMoveDirection();
-    void UpdateFlight(float dt);                // TODO(0x002418B0)
+    void UpdateFlight(float dt);                // 0x002418B0
     void UpdateTurbo(float dt);                 // 0x002428E0
     void UpdateSkinTarget();                    // 0x00243728
     void SyncFromBody(float dt);                // 0x0024356C

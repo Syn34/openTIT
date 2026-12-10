@@ -193,6 +193,7 @@ public:
     void ShowCharacterSelect();
     void ShowTreasureView();
     void SelectStation(uint32_t from, uint32_t to, int32_t fromPage, int32_t toPage);
+    void ShowStationText(const Station& station, bool shortSelect);
     // Part of OnMessage: the camera came back to the character select from
     // one of its menus (hints, selection, pending notification prompts).
     void ReenterCharacterSelect();

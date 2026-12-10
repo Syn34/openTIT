@@ -563,6 +563,22 @@ public:
     void LoadGui(int screens, bool devPaths);
     // The game's handling of a GUI event (0x00479400).
     bool OnGuiEvent(const ape::GuiEvent& event);
+    // Front end menus' events (0x004734E0) and the pause menu pages'
+    // events (0x00476C70); true when handled.
+    bool OnFrontEndMenuEvent(const ape::GuiEvent& event);
+    bool OnPauseMenuEvent(const ape::GuiEvent& event);
+    // Parts of OnGuiEvent: the paged moves / movies lists.
+    void OnMovesFocus(const ape::GuiEvent& event);
+    void OnMoviesFocus(const ape::GuiEvent& event);
+    bool CanFocusMove(const ape::GuiEvent& event);
+    bool CanFocusMovie(const ape::GuiEvent& event);
+    // Main state 0 (front end) with sub state `sub`.
+    bool FrontEndSubStateIs(uint8_t sub) const { return GetState(0) == 0 && GetState(1) == sub; }
+    // Up / down newly pressed in the last menu pad input.
+    bool MenuUpPressed() const;
+    bool MenuDownPressed() const;
+    // Sends focus lost to the object in each GUI focus slot and clears it.
+    void ReleaseGuiFocusSlots();
     // A player is down: meter B snaps and a running return-treasure
     // microgame loses the treasure if the player carried it.
     void OnPlayerDown(uint32_t player);
@@ -882,6 +898,9 @@ public:
     public:
         virtual ~TimeSource() = default;
         virtual bool Update(float dt) = 0;
+        // Sees GUI events before the game (console vtable +0x28; the slots
+        // between are unknown); true when handled.
+        virtual bool OnGuiEvent(const ape::GuiEvent& event) { (void)event; return false; }
 
         uint8_t field_04[0x30];
         SlyGame* game;                          // +0x34
@@ -932,7 +951,10 @@ public:
     bool cutsceneHudLocked = false;             // +0x1285A5 NOTE: cutscene HUD changes are skipped while set
     uint32_t finishedJobName = 0;               // +0x1285A8 name of the job that ended last
     ape::ApeGuiObject* menuFocus = nullptr;     // +0x1285AC GUI object with the menu focus
-    uint32_t field_1285B0[4] = {};              // +0x1285B0
+    // +0x1285B0: a menu focus saved for each of two players, taken over
+    // when a screen opens while its flag (+0x1285B8) is set.
+    ape::ApeGuiObject* savedFocus[2] = {};      // +0x1285B0
+    uint32_t savedFocusPending[2] = {};         // +0x1285B8
     int32_t menuFocusPad = -1;                  // +0x1285C0 pad that has the menu focus
     uint8_t field_1285C4 = 0;                   // +0x1285C4
     uint8_t movesCategory = 0;                  // +0x1285C5 moves page: category (0..3)
@@ -957,7 +979,7 @@ public:
     audio::SoundName* menuOpenSound = nullptr;  // +0x1285EC a front end menu page opens (with +0x1285FC)
     audio::SoundName* pauseSound = nullptr;     // +0x1285F0
     audio::SoundName* resumeSound = nullptr;    // +0x1285F4
-    audio::SoundName* field_1285F8 = nullptr;   // +0x1285F8 NOTE: a sound of the menus, use unknown
+    audio::SoundName* field_1285F8 = nullptr;   // +0x1285F8 the menu focus moved (pointer or list paging)
     audio::SoundName* menuPageSound = nullptr;  // +0x1285FC
     audio::SoundName* field_128600 = nullptr;   // +0x128600 NOTE: a sound of the menus, use unknown
     audio::SoundName* toggleSound = nullptr;    // +0x128604 menu option toggle sound

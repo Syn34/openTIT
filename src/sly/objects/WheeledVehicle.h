@@ -477,8 +477,12 @@ private:
     // body stops (shared by SetEnabled, OnDestroyed and OnHitReaction).
     void StopDriving();
     void StopSounds();
-    // Puts the chassis and wheels back at the entity's transform.
-    void ResetTransforms();   // TODO(0x002300D0)
+    // Settles the vehicle on the ground: each wheel casts a ray along its
+    // suspension (one direction length either side of the hardpoint, in
+    // the chassis frame); the deepest wheel (spring length plus radius
+    // past the hit) gives the lift that moves the entity transform up
+    // along the suspension direction (0x002300D0).
+    void ResetTransforms();
 
     // Pieces of Update.
     // Spawns the rider of settings.field_3B0 at the seat offset (player

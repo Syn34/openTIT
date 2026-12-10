@@ -77,6 +77,14 @@ public:
     // FindWall from the owner's position (0x002CD91C).
     bool FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal, bool* outLedge,
                        uint8_t* outSurface);
+    // While the owner climbs (layer 0 state 7): finds the wall again from
+    // the owner's position and turns climbFrame's z axis toward the wall (at
+    // most pi * dt), its origin offset30.z + 0.1 off the wall plane; the
+    // ledge flag and surface of the wall land in wallLedge / wallSurface (0x002CEF30).
+    bool RefreshClimbFrame(float dt);
+    // A ray from half a unit above the owner down `depth` (the character
+    // body's filter word) hits a body owned by something (0x002CEB80).
+    bool GroundBelow(float depth);
 
     float grabAngleH = 0.0f;             // 0x1C
     float grabDistance = 0.0f;           // 0x20
@@ -93,13 +101,14 @@ public:
     float radius = 0.0f;                 // 0x70 sphere phantom radius
     void* spherePhantom = nullptr;       // 0x74
     void* boxPhantom = nullptr;          // 0x78
+    ape::Matrix34 climbFrame{};          // 0x80..0xBF the wall frame the character climbs in
     uint32_t field_100 = 0;              // 0x100
     ape::Vec3 field_110{};               // 0x110
     ape::Vec3 field_120{};               // 0x120
     ape::Vec3 field_130{};               // 0x130
     ape::Vec3 field_140{};               // 0x140
-    bool field_159 = false;              // 0x159
-    bool field_15A = false;              // 0x15A
+    bool wallLedge = false;              // 0x159 the climbed wall is a ledge (FindWall outLedge)
+    uint8_t wallSurface = 0;             // 0x15A its surface material
     float grabTimer = -1.0f;             // 0x15C counts down while >= 0
     std::vector<entity::Entity*> ignored;   // 0x160 entities whose new contacts are disabled
     bool octantContacts[8] = {};         // 0x16C this step's walls by stick direction

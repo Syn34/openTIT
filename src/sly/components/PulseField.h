@@ -37,6 +37,10 @@ public:
     void AddEntity(entity::Entity* entity);
 
     // Entities in the field, one entry per array each.
+    // Lets every affected entity go: living physical entities (type bits 1
+    // and 13) are woken with no velocity, get the body's gravity factor
+    // back and are marked (field_270 bit 19); then the lists are emptied.
+    void ReleaseAll();
     ape::ApeTArray<entity::Entity*> affected;   // 0x40
     ape::ApeTArray<ape::Vec3> impulses;         // 0x54 NOTE: position when the entity entered
     ape::ApeTArray<int32_t> states;             // 0x68 2: just entered, 1: seen again. NOTE: names assumed

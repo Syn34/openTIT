@@ -265,6 +265,47 @@ AglMaterial::BlendMode AglMaterial::GetBlendMode() const
     return kBlend_None;
 }
 
+// @func 0x0074DFE0 AglMaterial::SetBlendMode
+void AglMaterial::SetBlendMode(int mode)
+{
+    using gpu::BlendEquation;
+    using gpu::BlendFactor;
+    switch (mode) {
+    case kBlend_None:
+        blendEnable = false;
+        blendSrc = BlendFactor::One;
+        blendDst = BlendFactor::Zero;
+        blendEquation = BlendEquation::Add;
+        break;
+    case kBlend_Replace:
+        blendEnable = true;
+        blendSrc = BlendFactor::One;
+        blendDst = BlendFactor::Zero;
+        blendEquation = BlendEquation::Add;
+        break;
+    case kBlend_Alpha:
+        blendEnable = true;
+        blendSrc = BlendFactor::SrcAlpha;
+        blendDst = BlendFactor::OneMinusSrcAlpha;
+        blendEquation = BlendEquation::Add;
+        break;
+    case kBlend_Additive:
+        blendEnable = true;
+        blendSrc = BlendFactor::SrcAlpha;
+        blendDst = BlendFactor::One;
+        blendEquation = BlendEquation::Add;
+        break;
+    case kBlend_Subtractive:
+        blendEnable = true;
+        blendSrc = BlendFactor::SrcAlpha;
+        blendDst = BlendFactor::One;
+        blendEquation = BlendEquation::ReverseSubtract;
+        break;
+    default:
+        break;
+    }
+}
+
 // --- built-in materials -------------------------------------------------------------
 
 namespace {

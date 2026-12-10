@@ -68,16 +68,46 @@ class AnimRecordObject {
 public:
     virtual ~AnimRecordObject() = default;
 };
+// Setup of a foot placement chain (hkaFootPlacementIkSolver::Setup on the
+// console): hip, knee and ankle of one leg and how far the ankle may move.
+struct alignas(16) AnimFootIkSetup {
+    const HkaSkeleton* skeleton = nullptr;   // +0x00
+    int16_t hip = -1;                        // +0x04 bone indices
+    int16_t knee = -1;                       // +0x06
+    int16_t ankle = -1;                      // +0x08
+    ape::Vec3 kneeAxis{};                    // +0x10 knee hinge axis, in the knee's frame
+    ape::Vec3 footEnd{};                     // +0x20 toe point, in the ankle's frame
+    ape::Vec3 worldUp{0.0f, 1.0f, 0.0f, 0.0f};   // +0x30
+    ape::Vec3 modelUp{0.0f, 1.0f, 0.0f, 0.0f};   // +0x40
+    float originalGroundHeight = 0.0f;       // +0x50 model space
+    float footPlantedAnkleHeight = 0.0f;     // +0x54
+    float footRaisedAnkleHeight = 0.0f;      // +0x58
+    float maxAnkleHeight = 0.0f;             // +0x5C
+    float minAnkleHeight = 0.0f;             // +0x60
+    float cosMaxKneeAngle = -1.0f;           // +0x64
+    float cosMinKneeAngle = 1.0f;            // +0x68
+    float raycastDistanceUp = 0.0f;          // +0x6C
+    float raycastDistanceDown = 0.0f;        // +0x70
+    bool useFootLocking = false;             // +0x74
+};
+// The solver object of a foot chain (an hkaFootPlacementIkSolver on the
+// console; the PC keeps its setup for the pose code).
+class AnimFootIkSolver : public AnimRecordObject {
+public:
+    explicit AnimFootIkSolver(const AnimFootIkSetup& s) : setup(s) {}
+    AnimFootIkSetup setup;
+};
 // 0x140-byte records (+0x6C), found by name ("left", "right"): the foot
-// IK chains. NOTE: only the name, the owned object and the enable byte are
-// known.
+// IK chains.
 struct alignas(16) AnimRecord140 {
     uint32_t name = 0;                    // +0x00
-    uint8_t data_04[0x8C] = {};
-    AnimRecordObject* object = nullptr;   // +0x90
-    uint8_t data_94[0x6C] = {};
+    AnimFootIkSetup setup;                // +0x10
+    AnimRecordObject* object = nullptr;   // +0x90 the solver
+    uint8_t data_A0[0x60] = {};           // +0xA0 solver input block (Havok)
     bool enabled = false;                 // +0x100
-    uint8_t data_101[0x3F] = {};
+    const void* raycaster = nullptr;      // +0x104 the ground raycast interface (0x01069F9C)
+    int32_t rootBone = -1;                // +0x130 "Root" (or "c:b:sk:Root")
+    void* groundContext = nullptr;        // +0x134 from the caller (its owner's ground probe)
 };
 // An IK goal (+0x68, 0x40 bytes): the chain between two bones named in the
 // rig's skeleton and the point it reaches for.
@@ -101,16 +131,29 @@ struct alignas(16) AnimBoneOverride {
     ape::Vec3 translation{};          // +0x10
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x20 quaternion
 };
-// The look-at block (+0x74, 0xB0 bytes). NOTE: only its target and blend
-// weights are known.
+// The look-at block (+0x74, 0xB0 bytes; an hkaLookAtIkSolver setup and
+// state on the console): the head bone turns its forward axis towards the
+// target within the limit cone.
 struct alignas(16) AnimLookAt {
-    uint8_t data_00[0x90] = {};
+    ape::Vec3 forward{};              // +0x00 forward direction (model space, unit)
+    ape::Vec3 eyeOffset{};            // +0x10 eye position in the head's frame
+    ape::Vec3 forwardLocal{};         // +0x20 forward in the head bone's frame
+    float limitAngle = 0.0f;          // +0x30 radians
+    float pad_34[3] = {};
+    float limitUp = 0.0f;             // +0x40 radians
+    float limitDown = 0.0f;           // +0x44
+    float limitLeft = 0.0f;           // +0x48
+    float limitRight = 0.0f;          // +0x4C
+    ape::Vec3 upLocal{};              // +0x50 up (orthogonal to forward) in the head bone's frame
+    ape::Vec4 field_60{};             // +0x60
+    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x70 identity quaternion
+    ape::Vec4 scale{1.0f, 1.0f, 1.0f, 1.0f};      // +0x80
     ape::Vec3 target{};               // +0x90
-    uint8_t data_A0[0x08] = {};
+    uint32_t field_A0 = 0;            // +0xA0
+    int32_t headBone = -1;            // +0xA4
     float blend = 0.0f;               // +0xA8 current weight (cleared for a new target). NOTE: name assumed
     float blendTarget = 0.0f;         // +0xAC weight it moves to (1 while there is a target)
 };
-
 // Pivot the controller places on a bone object (0x50 bytes): the animated
 // bone transform and its scale.
 struct alignas(16) BonePivot {
@@ -213,6 +256,19 @@ public:
     void AddListener(void* callback, void* context);
 
     // -- IK and look-at helpers -------------------------------------------------
+    // Adds a foot placement chain named `name` over the hip, knee and ankle
+    // joints (nothing without a rig, a "Root" bone or one of the joints)
+    // (0x00352190).
+    void AddFootSolver(const char* name, const char* hipJoint, const char* kneeJoint, const char* ankleJoint,
+                       const ape::Vec3& kneeAxis, const ape::Vec3& footEnd, float footPlantedAnkleHeight,
+                       float footRaisedAnkleHeight, float minAnkleHeight, float maxAnkleHeight,
+                       float raycastDistanceDown, float raycastDistanceUp, void* groundContext);
+    // Sets up the look-at solver on `headJoint` (once; nothing without a rig
+    // or the joint): forward and up directions, eye offset and the limit
+    // angles in degrees (0x003525A0).
+    void AddLookAtSolver(const char* headJoint, const ape::Vec3& forward, const ape::Vec3& up,
+                         const ape::Vec3& eyeOffset, float limitAngle, float limitLeft, float limitRight,
+                         float limitUp, float limitDown);
     // Adds `goal` with its bone indices looked up in the rig's skeleton
     // (nothing without a rig) (0x00352B08).
     void AddIkGoal(const AnimIkGoal& goal);

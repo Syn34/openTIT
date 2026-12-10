@@ -226,6 +226,7 @@ void Matrix34Assign(Matrix34& out, const Matrix34& m)
 // The vector form of Matrix34Assign: every row gets the source x, y, z with
 // its fourth lane cleared.
 // @func 0x002BCBB0 Matrix34AssignClearW
+// @func 0x0034D020 Matrix34AssignClearW (copy)
 void Matrix34AssignClearW(Matrix34& out, const Matrix34& m)
 {
     Vec3AssignClearW(out.xAxis, m.xAxis);
@@ -490,6 +491,12 @@ float RandomUnit(RandomState& state)
     state.value = mixed & 0xFFFF;
     state.seed = RotateLeft(mixed, 16);
     return (float)previous * kInv65535;
+}
+
+// @func 0x0074E1A8 RandomSigned
+float RandomSigned(RandomState& state)
+{
+    return RandomUnit(state) * 2.0f - 1.0f;
 }
 
 // @func 0x0074E23C RandomInt

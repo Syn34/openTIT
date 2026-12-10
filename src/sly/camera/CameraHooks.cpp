@@ -11,6 +11,7 @@
 
 #include "sly/game/GameMath.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsConstraints.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/objects/Vehicle.h"
 
@@ -79,25 +80,88 @@ const VehicleCameraDesc* VehicleCameraData(entity::Entity* vehicle)
     return reinterpret_cast<const VehicleCameraDesc*>(&VehicleDefOf(vehicle)->camera.chase);
 }
 
-void* CreateSpherePhantom(float radius, uint32_t filterInfo) { (void)radius; (void)filterInfo; return nullptr; }
-void DestroyPhantom(void* phantom) { (void)phantom; }
-void DestroyHavokEntity(void* entity) { (void)entity; }
-// TODO(Havok world: 0x0092F2A8 addEntity, 0x0091A4C8 activate)
-void AddHavokEntityToWorld(void* entity) { (void)entity; }
-void StopHavokEntity(void* entity) { (void)entity; }
-void RemoveHavokEntityFromWorld(void* entity) { (void)entity; }
-// Havok objects are objects of the PC physics world.
+// Havok entities and phantoms are objects of the PC physics world.
+static physics::WorldObject* AsObject(void* object) { return static_cast<physics::WorldObject*>(object); }
+static void RemoveFromWorld(physics::WorldObject* object)
+{
+    if (object && object->GetWorld())
+        object->GetWorld()->Remove(object);
+}
+
+void* CreateSpherePhantom(float radius, uint32_t filterInfo)
+{
+    auto* phantom = new physics::Phantom(physics::Shape::MakeSphere(radius), physics::IdentityFrame());
+    phantom->SetFilterInfo(filterInfo);
+    physics::EnsureWorld().Add(phantom);
+    return phantom;
+}
+void DestroyPhantom(void* phantom)
+{
+    if (physics::WorldObject* object = AsObject(phantom)) {
+        RemoveFromWorld(object);
+        object->RemoveReference();
+    }
+}
+void DestroyHavokEntity(void* entity)
+{
+    if (physics::WorldObject* object = AsObject(entity)) {
+        RemoveFromWorld(object);
+        object->RemoveReference();
+    }
+}
+void AddHavokEntityToWorld(void* entity)
+{
+    physics::WorldObject* object = AsObject(entity);
+    if (!object || object->InWorld())
+        return;
+    physics::EnsureWorld().Add(object);
+    if (physics::Body* body = object->AsBody())
+        body->Activate();
+}
+void StopHavokEntity(void* entity)
+{
+    if (physics::WorldObject* object = AsObject(entity))
+        if (physics::Body* body = object->AsBody())
+            body->SetLinearVelocity({0.0f, 0.0f, 0.0f, 0.0f});
+}
+void RemoveHavokEntityFromWorld(void* entity) { RemoveFromWorld(AsObject(entity)); }
 void HavokRemoveReference(void* object)
 {
     if (object)
-        static_cast<physics::WorldObject*>(object)->RemoveReference();
+        AsObject(object)->RemoveReference();
 }
 bool EntityCollisionFilter(entity::Entity* entity, uint32_t& filter) { (void)entity; (void)filter; return false; }
-void SetEntityCollisionFilter(void* entity, uint32_t filter) { (void)entity; (void)filter; }
-void SetPhantomCollisionFilter(void* phantom, uint32_t filter) { (void)phantom; (void)filter; }
+void SetEntityCollisionFilter(void* entity, uint32_t filter)
+{
+    if (entity)
+        AsObject(entity)->SetFilterInfo(filter);
+}
+void SetPhantomCollisionFilter(void* phantom, uint32_t filter)
+{
+    if (phantom)
+        AsObject(phantom)->SetFilterInfo(filter);
+}
 uint32_t CharacterCollisionGroup(entity::Entity* entity) { (void)entity; return 0; }
-void ConstructVehicleFollowCamera(void* storage) { (void)storage; }
-void DestroyVehicleFollowCamera(void* storage) { (void)storage; }
+void* CreateProbeLink(void* bodyA, const ape::Vec3& pivotA, void* bodyB, const ape::Vec3& pivotB)
+{
+    physics::Body* a = bodyA ? AsObject(bodyA)->AsBody() : nullptr;
+    physics::Body* b = bodyB ? AsObject(bodyB)->AsBody() : nullptr;
+    return physics::CreateBallSocketLink(a, pivotA, b, pivotB);
+}
+void SetProbeLinkPivots(void* link, const ape::Vec3& pivotA, const ape::Vec3& pivotB)
+{
+    if (link)
+        static_cast<physics::BallSocketConstraint*>(link)->SetPivots(pivotA, pivotB);
+}
+void ReleaseProbeLink(void* link)
+{
+    if (!link)
+        return;
+    auto* constraint = static_cast<physics::BallSocketConstraint*>(link);
+    if (physics::World* world = constraint->GetWorld())
+        world->RemoveConstraint(constraint);
+    constraint->RemoveReference();
+}
 
 void SetDofEffectParams(agl::AglPostProcEffect* effect, float focus, float range, float blend, uint8_t iterations)
 {
@@ -117,6 +181,12 @@ bool IsDisplay4x3() { return false; }
 
 agl::AglRenderTarget* MainRenderTarget() { return nullptr; }
 void* PlayerPad(entity::Entity* entity) { (void)entity; return nullptr; }
+bool CameraStickControlsTarget(entity::Entity* entity)
+{
+    if (!entity || !(entity->classBits & 1u))
+        return false;
+    return (entity->typeBits[2] & 0x400u) != 0;
+}
 float PadAxis(void* pad, int axis) { (void)pad; (void)axis; return 0.0f; }
 bool PadButtonPressed(void* pad, uint32_t mask) { (void)pad; (void)mask; return false; }
 

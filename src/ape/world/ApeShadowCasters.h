@@ -65,6 +65,8 @@ struct ApeShadowCasterJob {
 // Fills a caster test for cascades [cascadesPerJob * jobIndex, +
 // cascadesPerJob) of the world's shadow settings with the gathered view.
 ApeShadowCasterJob BuildShadowCasterJob(uint32_t cascadesPerJob, uint32_t jobIndex);
+// The cascade pass state with the world shadow settings' depth offset.
+void BeginWorldShadowCasterState();
 // Tests one instance draw record and queues it in every cascade of 'job'
 // whose light frustum it reaches.
 void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job);

@@ -4,11 +4,13 @@
 #include "sly/anim/AnimController.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace sly {
@@ -104,16 +106,97 @@ void AnimLayer::Bind(const HkaSkeleton* bones, bool force)
         owner->BindSkeleton(bones, false);
 }
 
-// TODO(0x00350958 AnimLayer::Play): the tail of the function (after the new
-// control's time and speed are set) uses instructions the tools cannot
-// decode; nothing is played until it is ported.
-void AnimLayer::Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime, bool loop)
+namespace {
+
+// Ease curves a played control can be given (Play's `easeCurve`): 0 smooth
+// (Havok's default), 1 linear, 2 late (weight jumps at the end of the ease).
+void SetEaseCurves(HkaAnimationControl* c, int easeCurve)
 {
-    (void)binding;
-    (void)speed;
-    (void)blendTime;
-    (void)startTime;
-    (void)loop;
+    switch (easeCurve) {
+    case 0:
+        c->easeInCurve = {0.0f, 0.0f, 1.0f, 1.0f};
+        c->easeOutCurve = {1.0f, 1.0f, 0.0f, 0.0f};
+        break;
+    case 1:
+        c->easeInCurve = {0.0f, 0.33f, 0.66f, 1.0f};
+        c->easeOutCurve = {1.0f, 0.66f, 0.33f, 0.0f};
+        break;
+    case 2:
+        c->easeInCurve = {0.0f, 0.0f, 0.0f, 1.0f};
+        c->easeOutCurve = {1.0f, 0.0f, 0.0f, 0.0f};
+        break;
+    default:
+        break;   // keep the control's curves
+    }
+}
+
+float EaseInvDuration(float duration)
+{
+    return duration > 1.1920929e-07f ? 1.0f / duration : 3.4028e38f;   // NOTE: 0x7F7FFFEE on the console
+}
+
+} // namespace
+
+// @func 0x00350958 AnimLayer::Play
+void AnimLayer::Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime, bool loop,
+                     int easeCurve, uint32_t weightList)
+{
+    if (!binding)
+        return;
+    if (!skeleton) {
+        // Bind the skeleton the clip was made for.
+        // (Havok tags bit 0 of its string pointers.)
+        const char* skeletonName = reinterpret_cast<const char*>(
+            reinterpret_cast<uintptr_t>(binding->skeletonName) & ~uintptr_t(1));
+        const uint32_t name = ape::HashNameNoCase(skeletonName);
+        auto* bones = static_cast<const HkaSkeleton*>(*AnimSkeletons().Find(name));
+        if (!bones) {
+            // NOTE: the console calls a virtual of the owner's object here
+            // (slot 3, a report); the port has nothing to report to.
+            return;
+        }
+        Bind(bones, false);
+        if (!skeleton)
+            return;
+    }
+
+    // A normal clip replaces what plays: every other control eases out.
+    if (binding->blendHint != HkaAnimationBinding::kBlend_Additive) {
+        for (int i = 0; i < skeleton->controlCount; ++i) {
+            HkaAnimationControl* c = skeleton->controls[i];
+            if (c->easeStatus > HkaAnimationControl::kEase_EasedIn)
+                continue;
+            c->easeT = 1.0f - c->easeT;
+            c->easeInvDuration = EaseInvDuration(blendTime);
+            c->easeStatus = c->easeT == 1.0f ? HkaAnimationControl::kEase_EasedOut
+                                             : HkaAnimationControl::kEase_EasingOut;
+        }
+    }
+
+    HkaAnimationControl* added = HkNewDefaultControl(binding, loop ? -1 : 1, false);
+    control = added;
+    if (added->easeStatus >= HkaAnimationControl::kEase_EasingOut)
+        added->easeT = 1.0f - added->easeT;
+    added->easeInvDuration = EaseInvDuration(blendTime);
+    added->easeStatus = added->easeT == 1.0f ? HkaAnimationControl::kEase_EasedIn : HkaAnimationControl::kEase_EasingIn;
+    added->localTime = startTime;
+    added->playbackSpeed = speed;
+    SetEaseCurves(added, easeCurve);
+    // The skeleton keeps the control alive from here on.
+    HkSkeletonAddControl(skeleton, added);
+    HkRemoveReference(added);
+    if (weightList)
+        SetBoneWeights(*BoneWeightLists().Find(weightList));
+
+    flags &= ~(kFlag_Looping | kFlag_Forward | kFlag_Reverse | kFlag_Paused | kFlag_JustFinished | kFlag_Finished);
+    if (loop)
+        flags |= kFlag_Looping;
+    if (speed > 0.0f)
+        flags |= kFlag_Forward;
+    if (speed < 0.0f)
+        flags |= kFlag_Reverse;
+    if (speed == 0.0f)
+        flags |= kFlag_Paused;
 }
 
 // @func 0x003535C4 AnimLayer::AddSecondaryControl
@@ -482,6 +565,40 @@ float AnimBlendLayer::BoneWeightA(uint32_t bone) const
 float AnimBlendLayer::BoneWeightB(uint32_t bone) const
 {
     return *const_cast<ape::ApeTSortedMap<float>&>(weightsB).Find(bone) * effectiveWeight;
+}
+
+// @func 0x00352F70 AnimLayer::RootMotionDelta
+void AnimLayer::RootMotionDelta(float dt, ape::Matrix34& out)
+{
+    if (!control)
+        return;
+    out = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
+    if (!control->binding || !control->binding->animation || !control->binding->animation->extractedMotion)
+        return;
+
+    ape::Vec3 translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec4 rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+    if (flags & kFlag_RootFromTime) {
+        // Extract over the time the control advanced since the last step,
+        // at unit speed for the query.
+        const float now = control->localTime;
+        control->playbackSpeed = 1.0f;
+        HkControlExtractedMotionDelta(control, now - lastRootTime, translation, rotation);
+        lastRootTime = now;
+        control->playbackSpeed = 0.0f;
+    } else {
+        HkControlExtractedMotionDelta(control, dt, translation, rotation);
+    }
+
+    // Nothing to report when the delta is (nearly) the identity.
+    constexpr float kEpsilon = 0.001f;
+    const bool still = std::fabs(translation.x) <= kEpsilon && std::fabs(translation.y) <= kEpsilon &&
+                       std::fabs(translation.z) <= kEpsilon && std::fabs(rotation.x) <= kEpsilon &&
+                       std::fabs(rotation.y) <= kEpsilon && std::fabs(rotation.z) <= kEpsilon &&
+                       std::fabs(rotation.w - 1.0f) <= kEpsilon;
+    if (still)
+        return;
+    ape::Matrix34FromQuat(out, rotation, translation);
 }
 
 } // namespace anim

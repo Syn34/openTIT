@@ -4,6 +4,7 @@
 #include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
 #include "agl/AglPostProcShaders.h"
+#include "agl/AglRenderQueue.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
@@ -290,6 +291,8 @@ ape::Matrix44 AffineTimes(const ape::Matrix34& a, const ape::Matrix44& m)
     return out;
 }
 
+} // namespace
+
 // @func 0x005495D8 BeginShadowCasterState
 // State of the cascade pass: depth offset from the settings (the constant
 // bias scaled to the depth format's precision), depth test and writes as
@@ -330,6 +333,7 @@ void BeginShadowCasterState(const AglShadowSettings& settings)
 }
 
 // @func 0x00549860 EndShadowCasterState
+// @func 0x0058CF08 EndShadowCasterState (copy in the world's shadow pass)
 // Colour writes back on, depth offset off.
 void EndShadowCasterState()
 {
@@ -337,8 +341,6 @@ void EndShadowCasterState()
     cmd.SetColorMask(gpu::kColorMask_All);
     cmd.SetPolygonOffset(false, 0.0f, 0.0f);
 }
-
-} // namespace
 
 // @func 0x0052D938 AglShadowMap::BindCasterPrograms
 void AglShadowMapBase::BindCasterPrograms(const AglSubMesh* mesh)
@@ -384,6 +386,49 @@ void AglShadowMapBase::DrawCasters() const
         else
             cmd.DrawIndexArray(prim, mesh->indexCount, static_cast<gpu::IndexType>(mesh->field_3C),
                                mesh->indices.Ptr());
+    }
+}
+
+// @func 0x0058D088 AglShadowMapBase::DrawCasterRecords
+// NOTE: the console builds one render item from the shadow mesh's first
+// part and draws it once per casting material (from the last part to the
+// first) through the material's shadow path; the PC draws each casting
+// part with its own mesh.
+void AglShadowMapBase::DrawCasterRecords() const
+{
+    constexpr size_t kMaxRecords = 0x100;
+    constexpr float kMinScale = 1e-5f;
+    gpu::CommandList& cmd = Cmd();
+    const size_t count = std::min(casterRecords.size(), kMaxRecords);
+    for (size_t i = 0; i < count; ++i) {
+        const AglShadowCasterRecord& record = casterRecords[i];
+        // Opacity 0x80..0xFF maps to 0..1.
+        const float opacity = float(int(record.opacity) - 0x80) / 127.0f;
+        if (std::fabs(opacity) < kMinScale || !record.world || !record.mesh)
+            continue;
+        AglDrawParams params;
+        params.matrix = *record.world;
+        if (record.bones && record.boneCount)
+            SetDrawBonePalette(params, record.bones, record.boneCount);
+        ape::Matrix34ScaleRotation(opacity * record.fade, params.matrix);
+        const ape::Matrix44 m = Transposed(AffineTimes(params.matrix, lightViewProj));
+        cmd.SetVertexProgramConstants(kCasterMatrixRegister, 16, &m.rows[0].x);
+
+        const AglTopology& mesh = *record.mesh;
+        for (int part = int(mesh.meshCount) - 1; part >= 0; --part) {
+            const AglTopology::MeshEntry& entry = mesh.meshes[part];
+            if (!entry.material || !(entry.material->flags & AglMaterial::kFlag_10) || !entry.mesh)
+                continue;
+            BindCasterPrograms(entry.mesh);
+            BindVertexArrays(entry.mesh->vertexDecl, entry.mesh->vertices.Ptr());
+            CommitFragmentProgram();
+            const auto prim = static_cast<gpu::PrimitiveType>(entry.mesh->primitive);
+            if (entry.mesh->indexCount == 0)
+                cmd.DrawArrays(prim, 0, entry.mesh->vertexCount);
+            else
+                cmd.DrawIndexArray(prim, entry.mesh->indexCount, static_cast<gpu::IndexType>(entry.mesh->field_3C),
+                                   entry.mesh->indices.Ptr());
+        }
     }
 }
 

@@ -3,6 +3,9 @@
 #include "sly/components/PulseField.h"
 
 #include "ape/math/ApeMath.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/PhysicsHooks.h"
 
 namespace sly {
 namespace components {
@@ -39,6 +42,34 @@ void PulseFieldComponent::AddEntity(entity::Entity* entity)
     impulses.PushBack(entity->Position());
     states.PushBack(2);
     phases.PushBack(ape::RandomUnit(ape::g_gameRandom) * 5.0f);
+}
+
+// @func 0x002B2FC0 MagNetComponent::ReleaseAll
+// @func 0x002B5620 SpeedBoostComponent::ReleaseAll
+void PulseFieldComponent::ReleaseAll()
+{
+    // NOTE: the console stores the hkHalf 0x411C (9.75) as the gravity factor.
+    constexpr float kRestoredGravityFactor = 9.75f;
+    constexpr uint32_t kPhys_ReleasedByPulseField = 0x00080000u;
+    for (uint32_t i = 0; i < affected.Count(); ++i) {
+        entity::Entity* e = affected[i];
+        if (!e)
+            continue;
+        if (e->HasTypeBit(1) && static_cast<entity::ScriptedEntity*>(e)->IsDead())
+            continue;
+        if (!e->HasTypeBit(13))
+            continue;
+        auto* physical = static_cast<entity::PhysicalEntity*>(e);
+        void* body = physical->GetRenderObject();
+        entity::RigidBodySetGravityFactor(body, kRestoredGravityFactor);
+        entity::RigidBodyActivate(body);
+        entity::RigidBodySetLinearVelocity(body, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        physical->field_270 |= kPhys_ReleasedByPulseField;
+    }
+    affected.Clear();
+    impulses.Clear();
+    states.Clear();
+    phases.Clear();
 }
 
 // @func 0x002560F0 MagNetComponent::MagNetComponent

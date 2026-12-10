@@ -31,6 +31,16 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/anim/AnimController.h"
+#include "sly/game/GamePlayer.h"
+#include "ape/world/ApeBase.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/entity/EntityDef.h"
+#include <cstdio>
+#include "sly/game/GameMath.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <cmath>
 #include <cstring>
@@ -506,16 +516,60 @@ void SimpleWheeledVehicle::MarkWheelMaterials()
         ObjectSetTechniqueConstant(object, kTechnique_Vehicle, 7, 1);
 }
 
-// TODO(0x00247068 SimpleWheeledVehicle::CreateBody): builds the body from
-// the definition's template with a compound shape (a sphere of half the
-// smaller of the box's width/depth, two boxes, a list shape); Havok shape
-// construction with bad instruction data in the disassembly. Only the mass
-// is taken here.
+// @func 0x00247068 SimpleWheeledVehicle::CreateBody
+// The body is a character body cloned from the definition's template: a
+// sphere of half the smaller of ColSize's width and depth, dropped by
+// attribute 0x08DE1355 below the box bottom, and the ColSize box standing
+// on the origin, in the vehicle's collision group (layer 8). It starts at
+// the vehicle's transform, belongs to the entity and reports contacts to
+// the listener interface. Then the four visual wheels: radius from the
+// settings, rest position from the named wheel bones (with the hub 0.1
+// above the ground) for both the steering and the spinning bone.
 void SimpleWheeledVehicle::CreateBody()
 {
-    if (!def)
+    constexpr uint32_t kLayer_Vehicle = 8;
+    constexpr float kWheelInset = 0.1f;   // wheels sit this far inside the box corners
+    const SimpleWheeledVehicleDef* wheeledDef = WheeledDef();
+    if (!wheeledDef)
         return;
-    mass = WheeledDef()->settings.mass;
+    const SimpleWheeledVehicleSettings& s = wheeledDef->settings;
+    mass = s.mass;
+
+    VehicleCharacterBodyInfo info;
+    info.sphereRadius = std::fmin(s.colSize.x, s.colSize.z) * 0.5f;
+    info.sphereLift = info.sphereRadius - s.field_330;
+    info.boxHalfExtents = {s.colSize.x * 0.5f, s.colSize.y * 0.5f, s.colSize.z * 0.5f, 0.0f};
+    info.boxLift = info.boxHalfExtents.y;
+    info.filterInfo = (field_1A8 << 16) | kLayer_Vehicle;
+    info.transform = transform;
+    info.name = GetDebugName();
+    if (wheeledDef->bodyTemplate) {
+        body = CreateVehicleCharacterBody(wheeledDef->bodyTemplate, info, &shape);
+        if (body) {
+            BodySetTransform(body, transform);
+            BodySetOwner(body, this);
+            AddBodyToWorld(body);
+            BodyAddContactListener(body, static_cast<entity::EntityInterface17C*>(this));
+        }
+    }
+
+    // Wheel rest positions: the box corners at hub height.
+    const float x = s.colSize.x * 0.5f - kWheelInset;
+    const float z = s.colSize.z * 0.5f - kWheelInset;
+    const ape::Vec3 corners[4] = {{x, kWheelInset, z, 0.0f}, {-x, kWheelInset, z, 0.0f},
+                                  {x, kWheelInset, -z, 0.0f}, {-x, kWheelInset, -z, 0.0f}};
+    for (int i = 0; i < 4; ++i) {
+        Wheel& wheel = wheels[i];
+        wheel.radius = s.wheelValues[i];
+        if (const ape::world::ApeSkeletonBone* bone = GetBoneByName(s.wheelNames[i])) {
+            wheel.local = *bone->local;
+            wheel.local.translation.y = corners[i].y;
+        }
+        if (const ape::world::ApeSkeletonBone* bone = GetBoneByName(s.wheelNames2[i])) {
+            wheel.world = *bone->local;
+            wheel.world.translation.y = corners[i].y;
+        }
+    }
 }
 
 // @func 0x00246080 SimpleWheeledVehicle::ResetState
@@ -525,8 +579,10 @@ void SimpleWheeledVehicle::ResetState()
     field_1B0 = 0.0f;
     chassis = transform;
     spawnDelay = 0.0f;
-    std::fill(std::begin(field_1B4), std::end(field_1B4), 0.0f);
-    std::fill(std::begin(field_1C4), std::end(field_1C4), 0.0f);
+    speed = steerAngle = wheelSteer = 0.0f;
+    lastVelocity = {0.0f, 0.0f, 0.0f, 0.0f};
+    lean = 0.0f;
+    std::fill(std::begin(field_1D4), std::end(field_1D4), 0.0f);
     groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};
     groundDistance = 0.0f;
     airTime = stepSide = 0.0f;
@@ -762,13 +818,140 @@ void SimpleWheeledVehicle::SyncFromBody()
     transform.translation = {m.translation.x, m.translation.y, m.translation.z, transform.translation.pad};
 }
 
-// TODO(0x0024B1E8 SimpleWheeledVehicle::ChangeDefinition): rebuilds the
-// entity from another definition (components, skin, scripts, body, HUD
-// element, team bits); needs the entity module's re-initialisation
-// (0x000CDD28, 0x000D2F04, 0x000E0000).
+namespace {
+
+// Component types that come with the definition and are swapped with it
+// (same set as WheeledVehicle::ChangeDefinition).
+bool IsDefinitionComponent(uint32_t type)
+{
+    switch (type) {
+    case 0x01: case 0x02: case 0x03: case 0x0F: case 0x13: case 0x18:
+        return true;
+    default:
+        return false;
+    }
+}
+
+constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+constexpr uint32_t kScriptState_Spawned = 0x3F2950FFu;
+
+} // namespace
+
+// @func 0x0024B1E8 SimpleWheeledVehicle::ChangeDefinition
+// Tears down everything that came with the old definition (render object,
+// animation, body, scripts, definition components) and builds the vehicle
+// again from `newDef`, keeping the entity, its state and its controllers.
 void SimpleWheeledVehicle::ChangeDefinition(SimpleWheeledVehicleDef* newDef)
 {
-    (void)newDef;
+    const SimpleWheeledVehicleDef* oldDef = WheeledDef();
+    if (!oldDef)
+        return;
+    if (const uint32_t end = MotionEndState(scriptState)) {
+        scriptState = end;
+        SetTimeScale(end, true);
+    }
+    g_game->ForgetEntity(this);
+    if (auto* anim = static_cast<components::AnimComponent*>(GetCharacterComponent())) {
+        anim->StopLayer(0);
+        anim->SetController(nullptr);
+    }
+
+    // The old body goes.
+    if (animController) {
+        delete static_cast<anim::AnimController*>(animController);
+        animController = nullptr;
+    }
+    if (object) {
+        object->SetVisible(false, true);
+        object->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
+        object->field_118 = nullptr;
+        object->Release();
+        object = nullptr;
+    }
+    if (body) {
+        RemoveBodyFromWorld(body);
+        body = nullptr;
+    }
+    if (shape) {
+        PhysicsRemoveReference(shape);
+        shape = nullptr;
+    }
+    skin = nullptr;
+    if (gunScript) {
+        gunScript->SetRemoveWhenFinished(true);
+        gunScript = nullptr;
+        gunOnState = nullptr;
+        gunEndState = nullptr;
+    }
+    for (ape::ApeAnimScriptInstance** instance : {&hornScript, &turboScript, &animScript}) {
+        if (*instance) {
+            (*instance)->SetRemoveWhenFinished(true);
+            *instance = nullptr;
+        }
+    }
+    if (components) {
+        for (size_t i = 0; i < components->Count();) {
+            entity::EntityComponent* component = (*components)[i];
+            if (component && IsDefinitionComponent(component->type)) {
+                delete component;
+                components->RemoveAt(i);
+            } else {
+                ++i;
+            }
+        }
+    }
+
+    // The new body.
+    def = newDef;
+    const uint32_t player = uint32_t(int8_t(flags >> 24));
+    GamePlayer& gamePlayer = g_game->Player(int(player));
+    char name[0x40];
+    std::snprintf(name, sizeof(name), "Player%02d_Controllable", gamePlayer.padIndex + 1);
+    {
+        entity::EntityInstanceDesc desc(-1.0f, -1.0f, 4, 0x80, name, newDef, nullptr, "",
+                                        ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true, false,
+                                        false, true, false, false, false, false, 0, 0xFF, 0);
+        entity::EntitySetUpObject(this, desc);
+    }
+    if (newDef->componentDescs) {
+        for (entity::ComponentDesc* componentDesc : *newDef->componentDescs) {
+            if (!componentDesc || !IsDefinitionComponent(componentDesc->type))
+                continue;
+            componentDesc->owner = this;
+            AddComponent(componentDesc, true);
+            componentDesc->owner = nullptr;
+        }
+    }
+    if (entity::EntityComponent* targeting = entity::EntityTargeting(this))
+        static_cast<components::RadarComponent*>(targeting)->RequestRefresh(false);
+
+    steerAngle = 0.0f;
+    // NOTE: the gun takes the body's collision group, but the body has
+    // already been released here, so it always gets group 0.
+    const uint32_t group = (body && BodyInWorld(body)) ? BodyCollisionGroup(body) : 0;
+    skin = entity::EntitySkin(this);
+    if (skin)
+        SkinSetValue4D8(skin, group);
+    fireTimer = 0.0f;
+    StartScripts();
+    CreateBody();
+    StartLifetimeScript(0);
+    SyncFromBody();
+    if (scriptState != kScriptState_Spawned) {
+        scriptState = kScriptState_Spawned;
+        SetTimeScale(scriptState, true);
+    }
+    flags = (flags & ~0x00C00000u) | ((newDef->team & 3u) << 22);
+    SetClassBit(0x20, (newDef->defFlags & 0x80000000u) != 0);
+    // NOTE: the console looks the HUD element up from the OLD definition.
+    hud::HudObject* element = hud::Find(oldDef->settings.hudElement);
+    if (element != hudElement) {
+        if (hudElement)
+            hudElement->Show(false, true, false);
+        hudElement = element;
+    }
+    g_game->ShowPlayerHudScreen(player, newDef->GetDisplayName(), true);
+    MarkWheelMaterials();
 }
 
 // @func 0x0024BA28 SimpleWheeledVehicle::Update
@@ -814,9 +997,183 @@ bool SimpleWheeledVehicle::Update(float dt)
     return true;
 }
 
-// TODO(0x0024A4D0 SimpleWheeledVehicle::UpdateDriving): throttle, steering,
-// turbo and power use from the controller input (2.9 KB of vector code).
-void SimpleWheeledVehicle::UpdateDriving(float dt) { (void)dt; }
+namespace {
+
+// Piecewise linear lookup of `values` over the speed `keys` (three each,
+// clamped at both ends).
+float SpeedCurve(float speed, const float keys[3], const float values[3])
+{
+    if (speed < keys[0])
+        return values[0];
+    if (speed > keys[2])
+        return values[2];
+    for (int i = 0; i < 2; ++i) {
+        if (speed <= keys[i + 1]) {
+            const float t = std::fmax(0.0f, std::fmin(1.0f, (speed - keys[i]) / (keys[i + 1] - keys[i])));
+            return values[i] + (values[i + 1] - values[i]) * t;
+        }
+    }
+    return values[2];
+}
+
+// `value` moved towards `target` by at most `step`.
+float MoveTowards(float value, float target, float step)
+{
+    if (value > target + step)
+        return value - step;
+    if (value < target - step)
+        return value + step;
+    return target;
+}
+
+// `value` kept within `step` of `from`.
+float LimitChange(float value, float from, float step)
+{
+    return std::fmax(from - step, std::fmin(from + step, value));
+}
+
+} // namespace
+
+// @func 0x0024A4D0 SimpleWheeledVehicle::UpdateDriving
+// Arcade driving on the chassis orientation (the body follows it in
+// IntegrateBody):
+//  * input: the stick steers (field_1AC), accelerate / reverse set the
+//    throttle (field_1B0) and drive mode; the turbo starts on a press when
+//    enabled and the power meter holds enough (an upfront cost, then a
+//    drain per second while held);
+//  * the steering angle (steerAngle) turns towards the stick at a
+//    speed-dependent rate up to a speed-dependent maximum (handling[4..9]);
+//  * a wall ahead (last frame's contact normal) yaws a glancing vehicle
+//    along it and bleeds speed in proportion to how head-on it is;
+//  * on the ground the forward speed (speed) follows the throttle
+//    (coasting, braking, accelerating with exponential approach limited by
+//    the acceleration), the velocity points along the chassis and the
+//    chassis yaws like a bicycle with a wheelbase of ColSize.z - 0.2;
+//    a raised step under the vehicle pushes it off (stepSide as throttle);
+//  * sliding only coasts; airborne the horizontal velocity takes drag.
+void SimpleWheeledVehicle::UpdateDriving(float dt)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    constexpr uint32_t kAction_Accelerate = 1;
+    constexpr uint32_t kAction_Reverse = 2;
+    constexpr uint32_t kAction_Turbo = 8;
+    constexpr float kThrottleDeadZone = 0.1f;
+    constexpr float kWheelbaseInset = 0.2f;
+    const SimpleWheeledVehicleDef* wheeledDef = WheeledDef();
+    if (!wheeledDef)
+        return;
+    const SimpleWheeledVehicleSettings& s = wheeledDef->settings;
+    GamePlayer& gamePlayer = g_game->Player(int(int8_t(flags >> 24)));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(controller->DataBlockB());
+
+    float& steerInput = field_1AC;
+    float& throttle = field_1B0;
+
+    steerInput = input->stick.x;
+    if (input->IsHeld(kAction_Accelerate)) {
+        throttle = 1.0f;
+        driveMode = kDrive_Forward;
+    } else if (input->IsHeld(kAction_Reverse)) {
+        throttle = -1.0f;
+        driveMode = kDrive_Backward;
+    } else {
+        throttle = 0.0f;
+        driveMode = kDrive_Idle;
+    }
+
+    // Turbo: field_3C0[0] is the cost to start, field_3C0[1] the drain.
+    if (turbo) {
+        gamePlayer.meter = std::fmax(0.0f, gamePlayer.meter - s.field_3C0[1] * dt);
+        gamePlayer.flags |= GamePlayer::kFlag_MeterHold;
+        if (gamePlayer.meter <= 0.01f || !input->IsHeld(kAction_Turbo))
+            turbo = false;
+    } else if (s.turboEnabled && s.turboMaxSpeed > 0.0f && gamePlayer.meter >= s.turboPowerThreshold &&
+               gamePlayer.meter >= s.field_3C0[0] && throttle > 0.0f && input->WentDown(kAction_Turbo)) {
+        turbo = true;
+        gamePlayer.flags |= GamePlayer::kFlag_MeterHold;
+        gamePlayer.meter = std::fmax(0.0f, gamePlayer.meter - s.field_3C0[0]);
+    }
+
+    // Steering.
+    const ape::Vec3& forward = transform.zAxis;
+    const float forwardSpeed =
+        std::fabs(field_4A0.x * forward.x + field_4A0.y * forward.y + field_4A0.z * forward.z);
+    const float speedKeys[3] = {0.0f, s.maxSpeed, s.turboMaxSpeed};
+    const float maxAngle = SpeedCurve(forwardSpeed, speedKeys, &s.handling[4]);
+    const float targetAngle = -(maxAngle * kDegToRad * steerInput);
+    const float steerRate = SpeedCurve(forwardSpeed, speedKeys, &s.handling[7]) * kDegToRad * dt;
+    steerAngle = LimitChange(targetAngle, steerAngle, steerRate);
+
+    // A wall ahead.
+    const float wallLengthSq = lastWallNormal.x * lastWallNormal.x + lastWallNormal.z * lastWallNormal.z;
+    if (std::fabs(speed) > 2.0f && std::fabs(wallLengthSq) >= 1e-5f) {
+        const float inv = 1.0f / std::sqrt(wallLengthSq);
+        const ape::Vec3 wall{lastWallNormal.x * inv, 0.0f, lastWallNormal.z * inv, 0.0f};
+        const float sign = speed < 0.0f ? -1.0f : 1.0f;
+        const float into = sign * (forward.x * wall.x + forward.z * wall.z);
+        if (into < 0.0f) {
+            if (into > ape::FastSin(-1.3089969f)) {
+                // Glancing (more than 15 degrees off head-on): turn along it.
+                const ape::Vec3& side = transform.xAxis;
+                const float across = sign * (side.x * wall.x + side.z * wall.z);
+                const float turnKeys[3] = {0.0f, s.maxSpeed, s.turboMaxSpeed};
+                float yaw = SpeedCurve(forwardSpeed, turnKeys, &s.field_3C0[2]) * kDegToRad * dt;
+                if (across < 0.0f)
+                    yaw = -yaw;
+                ape::Matrix34 turn;
+                ape::Matrix34RotationY(yaw * std::fabs(into), turn);
+                ape::Matrix34PreMultiply(chassis, turn);
+            }
+            const float keep = std::fmax(0.0f, std::fmin(1.0f, into + 1.0f));
+            speed = ApproachExp(speed, speed * keep, 0.1f, dt);
+        }
+    }
+
+    if (grounded[0]) {
+        if (std::fabs(stepSide) >= 0.1f) {
+            throttle = std::fmax(-1.0f, std::fmin(1.0f, stepSide));
+            stepSide = 0.0f;
+        }
+        if (std::fabs(throttle) < kThrottleDeadZone) {
+            speed = MoveTowards(speed, 0.0f, s.handling[0] * dt);       // coasting
+        } else {
+            const float target = throttle * (turbo ? s.turboMaxSpeed : s.maxSpeed);
+            if (speed * target < -0.1f) {
+                speed = MoveTowards(speed, 0.0f, s.handling[2] * dt);   // braking
+            } else if (turbo) {
+                speed = LimitChange(ApproachExp(speed, target, s.field_388, dt), speed, s.turboMaxAcceleration * dt);
+            } else if (std::fabs(target) > std::fabs(speed)) {
+                speed = LimitChange(ApproachExp(speed, target, s.field_37C, dt), speed, s.maxAcceleration * dt);
+            } else {
+                speed = MoveTowards(speed, target, s.handling[0] * dt);
+            }
+        }
+        field_4A0 = {forward.x * speed, forward.y * speed, forward.z * speed, 0.0f};
+        const float wheelbase = std::fmax(s.colSize.z - kWheelbaseInset, 0.1f);
+        const float yaw = std::atan2(ape::FastSin(steerAngle) * speed * dt, wheelbase);
+        ape::Matrix34 turn;
+        ape::Matrix34RotationY(yaw, turn);
+        ape::Matrix34PreMultiply(chassis, turn);
+    } else if (grounded[1]) {
+        speed = MoveTowards(speed, 0.0f, s.handling[0] * dt);
+    } else {
+        // Airborne: drag on the horizontal velocity only.
+        const float fall = field_4A0.y;
+        field_4A0.y = 0.0f;
+        const float horizontal = std::sqrt(field_4A0.x * field_4A0.x + field_4A0.z * field_4A0.z);
+        float airSpeed = (field_4A0.x * forward.x + field_4A0.z * forward.z) < 0.0f ? -horizontal : horizontal;
+        airSpeed = MoveTowards(airSpeed, 0.0f, s.handling[1] * dt);
+        speed = airSpeed;
+        const float magnitude = std::fabs(airSpeed);
+        if (magnitude < 0.01f) {
+            field_4A0 = {0.0f, 0.0f, 0.0f, 0.0f};
+        } else {
+            const float scale = magnitude / horizontal;
+            field_4A0 = {field_4A0.x * scale, 0.0f, field_4A0.z * scale, 0.0f};
+        }
+        field_4A0.y = fall;
+    }
+}
 
 // The gun's target marker (the shared update, VehicleTargetMarker.cpp; its
 // @func tag sits there), at the definition's marker depth (0xC4EC7385).
@@ -972,9 +1329,141 @@ void SimpleWheeledVehicle::IntegrateBody(float dt)
     BodySetAngularVelocity(body, {bank * invDt, yaw * invDt, pitch * invDt, 0.0f});
 }
 
-// TODO(0x0024C860 SimpleWheeledVehicle::PlaceWheels): wheel bone
-// transforms (bad instruction data).
-void SimpleWheeledVehicle::PlaceWheels() {}
+// @func 0x0024C860 SimpleWheeledVehicle::PlaceWheels
+// Runs after the transform update:
+//  * chassis orientation: airborne for more than 0.4 s, its up axis turns
+//    back to world up at 45 degrees/s; on the ground it turns towards the
+//    ground normal tilted sideways by the cornering lean (lateral
+//    acceleration, at most 0.15), at field_200 degrees/s (90 while moving
+//    faster than 1 m/s, decaying to 0 when nearly still), never more than
+//    45 degrees from world up;
+//  * the four wheels cast a ray down from hub height at the box corners
+//    (ColSize inset by 0.1) through attributes 0x08DE1355 + 0xFA3B9D65 + 0.1;
+//  * the spinning bones (wheelNames) take their rest pose dropped onto the
+//    ground, spin with the forward speed over the wheel radius, and the
+//    front pair turns with the stick (up to 20 degrees at 70 degrees/s);
+//    the second bone set (wheelNames2) only follows the ground;
+//  * the render object and its skeleton are brought up to date.
+void SimpleWheeledVehicle::PlaceWheels(float dt)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    constexpr float kTwoPi = 6.2831855f;
+    constexpr float kMaxTilt = 0.7853982f;          // 45 degrees from world up
+    constexpr float kWheelInset = 0.1f;
+    constexpr float kMaxWheelSteer = -20.0f;        // degrees at full stick
+    constexpr float kWheelSteerRate = 1.2217305f;   // 70 degrees/s
+    constexpr uint32_t kLayer_Vehicle = 8;
+    const SimpleWheeledVehicleDef* wheeledDef = WheeledDef();
+    if (!wheeledDef || !body)
+        return;
+    const SimpleWheeledVehicleSettings& s = wheeledDef->settings;
+    static const ape::Vec3 kWorldUp{0.0f, 1.0f, 0.0f, 0.0f};
+
+    // Rebuilds the chassis axes around a new up axis, keeping its heading.
+    auto setChassisUp = [this](const ape::Vec3& up) {
+        chassis.yAxis = {up.x, up.y, up.z, chassis.yAxis.pad};
+        const ape::Vec3& z = chassis.zAxis;
+        ape::Vec3 x{up.y * z.z - up.z * z.y, up.z * z.x - up.x * z.z, up.x * z.y - up.y * z.x, 0.0f};
+        const float inv = 1.0f / std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+        chassis.xAxis = {x.x * inv, x.y * inv, x.z * inv, chassis.xAxis.pad};
+        x = chassis.xAxis;
+        chassis.zAxis = {x.y * up.z - x.z * up.y, x.z * up.x - x.x * up.z, x.x * up.y - x.y * up.x, chassis.zAxis.pad};
+    };
+
+    if (!grounded[0] && !grounded[1]) {
+        field_200 = 90.0f;
+        if (airTime > 0.4f) {
+            ape::Vec3 up;
+            camera::RotateTowards(kMaxTilt * dt, up, transform.yAxis, kWorldUp);
+            setChassisUp(up);
+        }
+    } else {
+        ape::Vec3 targetUp = groundNormal;
+        if (dt > 0.001f) {
+            const ape::Vec3& side = transform.xAxis;
+            const float inv = 1.0f / dt;
+            const float lateral = side.x * (field_4A0.x - lastVelocity.x) * inv +
+                                  side.y * (field_4A0.y - lastVelocity.y) * inv +
+                                  side.z * (field_4A0.z - lastVelocity.z) * inv;
+            const float target = std::fmax(-1.0f, std::fmin(1.0f, lateral)) * -0.15f;
+            lean = ApproachExp(lean, target, 0.03f, dt);
+            targetUp = {targetUp.x + side.x * lean, targetUp.y + side.y * lean, targetUp.z + side.z * lean, 0.0f};
+            lastVelocity = {field_4A0.x, field_4A0.y, field_4A0.z, 0.0f};
+        }
+        ape::Vec3 up;
+        camera::RotateTowards(field_200 * kDegToRad * dt, up, transform.yAxis, targetUp);
+        const float speedSq = field_4A0.x * field_4A0.x + field_4A0.y * field_4A0.y + field_4A0.z * field_4A0.z;
+        field_200 = speedSq > 1.0f ? 90.0f : ApproachExp(field_200, 0.0f, 0.1f, dt);
+        ape::Vec3 limited;
+        camera::RotateTowards(kMaxTilt, limited, kWorldUp, up);
+        setChassisUp(limited);
+    }
+
+    // Ground under each wheel.
+    const float reach = s.field_330 + s.field_334 + kWheelInset;
+    const float x = s.colSize.x * 0.5f - kWheelInset;
+    const float z = s.colSize.z * 0.5f - kWheelInset;
+    const ape::Vec3 hubs[4] = {{x, kWheelInset, z, 0.0f}, {-x, kWheelInset, z, 0.0f},
+                               {x, kWheelInset, -z, 0.0f}, {-x, kWheelInset, -z, 0.0f}};
+    float drop[4] = {reach, reach, reach, reach};
+    const uint32_t filter = (BodyCollisionGroup(body) << 16) | kLayer_Vehicle;
+    for (int i = 0; i < 4; ++i) {
+        ape::Vec3 from;
+        ape::Vec3 to;
+        ape::Matrix34TransformPoint(from, hubs[i], transform);
+        ape::Matrix34TransformPoint(to, {hubs[i].x, hubs[i].y - reach, hubs[i].z, 0.0f}, transform);
+        physics::RayHit hits[8];
+        const int count = physics::CastRayAll(from, to, hits, 8, filter);
+        float nearest = 1.0f;
+        for (int h = 0; h < count; ++h) {
+            if (hits[h].body != static_cast<void*>(body))
+                nearest = std::fmin(nearest, hits[h].fraction);
+        }
+        drop[i] = reach * nearest;
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        Wheel& wheel = wheels[i];
+        ape::world::ApeSkeletonBone* bone = GetBoneByName(s.wheelNames[i]);
+        if (!bone)
+            continue;
+        ape::Matrix34& local = *bone->local;
+        local = wheel.local;
+        local.translation.y += s.wheelValues[i] - drop[i];
+        if (wheel.radius > 0.0f) {
+            wheel.spin += speed * dt / wheel.radius;
+            wheel.spin = std::fmod(wheel.spin, kTwoPi);
+        }
+        ape::Matrix34 roll;
+        ape::Matrix34RotationZ(-wheel.spin, roll);
+        ape::Matrix34PreMultiply(local, roll);
+        if (i < 2) {
+            const float target = field_1AC * kMaxWheelSteer * kDegToRad;
+            const float step = kWheelSteerRate * dt;
+            wheelSteer = std::fmax(wheelSteer - step, std::fmin(wheelSteer + step, target));
+            ape::Matrix34 steer;
+            ape::Matrix34RotationY(wheelSteer, steer);
+            const ape::Matrix34 rolled = local;
+            ape::Matrix34MulRotationKeepTranslation(local, rolled, steer);
+        }
+        ape::Matrix34NormalizeAxes(local);
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (ape::world::ApeSkeletonBone* bone = GetBoneByName(s.wheelNames2[i])) {
+            *bone->local = wheels[i].world;
+            bone->local->translation.y += s.wheelValues[i] - drop[i];
+        }
+    }
+
+    if (!object)
+        return;
+    object->UpdateWorld(false, false);
+    object->MarkDirty();
+    if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton()) {
+        skeleton->flags |= ape::world::kSkelFlag_Dirty;
+        skeleton->UpdateModel();
+    }
+}
 
 // @func 0x0024C784 SimpleWheeledVehicle::QueuedUpdateTransform
 void SimpleWheeledVehicle::QueuedUpdateTransform(void* unused, void* context)
@@ -988,7 +1477,7 @@ void SimpleWheeledVehicle::QueuedUpdateTransform(void* unused, void* context)
 void SimpleWheeledVehicle::UpdateTransform(float dt)
 {
     Entity::UpdateTransform(dt);
-    PlaceWheels();
+    PlaceWheels(dt);
 }
 
 // @func 0x0024D744 SimpleWheeledVehicle::UpdateFade
@@ -1047,7 +1536,7 @@ void SimpleWheeledVehicle::SetEnabled(bool on)
         const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
         SetVelocity(zero);
         SetAngularVelocity(zero);
-        field_1B4[0] = 0.0f;
+        speed = 0.0f;
         velocity = zero;
         field_4A0 = zero;
         impulse = zero;
@@ -1110,7 +1599,7 @@ void SimpleWheeledVehicle::OnHitReaction()
     field_1B0 = 0.0f;
     SetVelocity(zero);
     SetAngularVelocity(zero);
-    field_1B4[0] = 0.0f;
+    speed = 0.0f;
     velocity = zero;
     field_4A0 = zero;
     impulse = zero;

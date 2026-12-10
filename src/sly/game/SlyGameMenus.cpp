@@ -630,9 +630,8 @@ void SlyGame::AttachCameraTo(GamePlayer& player)
     entity::Entity* character = player.character;
     if (!character)
         return;
-    // NOTE: the console constructors of the default, vehicle and Havok
-    // vehicle modes (0x000FF0D8, 0x0010DE30, 0x00111410) take the target;
-    // the port's modes get it through SetTarget.
+    // NOTE: the console constructor of the vehicle mode (0x0010DE30) takes
+    // the target; the port's VehicleCameraMode gets it through SetTarget.
     camera::CameraMode* mode = nullptr;
     if (character->HasTypeBit(kType_Vehicle)) {
         switch (VehicleDefCameraKind(character->def)) {
@@ -643,15 +642,11 @@ void SlyGame::AttachCameraTo(GamePlayer& player)
             break;
         }
         case 1: {
-            auto* follow = new camera::DefaultCameraMode(camera);
-            follow->SetTarget(character);
-            mode = follow;
+            mode = new camera::DefaultCameraMode(camera, character);
             break;
         }
         case 2: {
-            auto* havok = new camera::HavokVehicleCameraMode(camera);
-            havok->SetTarget(character);
-            mode = havok;
+            mode = new camera::HavokVehicleCameraMode(camera, character);
             break;
         }
         case 3:
@@ -666,9 +661,7 @@ void SlyGame::AttachCameraTo(GamePlayer& player)
         if (g_cameraDefaultOrbit.Get()) {
             mode = new camera::OrbitCameraMode(camera, character, camera::kOrbit_Standard);
         } else {
-            auto* follow = new camera::DefaultCameraMode(camera);
-            follow->SetTarget(character);
-            mode = follow;
+            mode = new camera::DefaultCameraMode(camera, character);
         }
     }
     playerCameraMode = mode;
@@ -1826,13 +1819,6 @@ bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
 static bool GameGuiFilter(const ape::GuiEvent* event)
 {
     return static_cast<SlyGame*>(event->userData)->OnGuiEvent(*event);
-}
-
-// TODO(0x00479400 SlyGame::OnGuiEvent): the menus' event handling (pages,
-// sliders, prompts); not ported yet, every event passes through.
-bool SlyGame::OnGuiEvent(const ape::GuiEvent&)
-{
-    return false;
 }
 
 // @func 0x004678B8 SlyGame::LoadGui

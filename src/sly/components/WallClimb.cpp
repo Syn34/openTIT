@@ -1,5 +1,7 @@
 // openTIT - <WallClimb> component (see WallClimb.h).
 #include "sly/components/WallClimb.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/camera/CameraModes.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/ComponentTuning.h"
@@ -88,7 +90,7 @@ void WallClimbComponent::ResetState()
 {
     grabTimer = -1.0f;
     SetListening(false);
-    field_159 = false;
+    wallLedge = false;
     SetTarget(nullptr);
 }
 
@@ -400,6 +402,60 @@ bool WallClimbComponent::FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3
     // NOTE: the original calls the owner's slot 16 here too (result unused).
     const ape::Vec3 position = owner->transform.translation;
     return FindWall(position, grab, outPoint, outNormal, outLedge, outSurface);
+}
+
+// @func 0x002CEF30 WallClimbComponent::RefreshClimbFrame
+bool WallClimbComponent::RefreshClimbFrame(float dt)
+{
+    constexpr int kState_Climbing = 7;
+    if (!owner || entity::EntityGetState(owner, 0) != kState_Climbing)
+        return false;
+    // NOTE: the console builds the new frame in storage handed out by the
+    // physics component's slot 2; a local frame does the same job.
+    const ape::Vec3 origin = owner->transform.translation;
+    ape::Vec3 point{0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec3 normal{0.0f, 0.0f, 1.0f, 0.0f};
+    if (!FindWall(origin, false, &point, &normal, &wallLedge, &wallSurface))
+        return false;
+    point.y -= offset30.y * 0.5f;
+
+    // Face into the wall, turning at most pi * dt, kept upright.
+    const ape::Vec3 into{-normal.x, -normal.y, -normal.z, 0.0f};
+    ape::Vec3 z;
+    camera::RotateTowards(dt * 3.1415927f, z, climbFrame.zAxis, into);
+    ape::Vec3 x{z.z, 0.0f, -z.x, 0.0f};   // world up x z
+    const float invX = 1.0f / std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+    x = {x.x * invX, x.y * invX, x.z * invX, 0.0f};
+    const ape::Vec3 y{z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x, 0.0f};
+
+    // Slide the origin along the normal until it lies offset30.z + 0.1 off
+    // the wall plane through the touch point.
+    const float off = normal.x * (point.x - origin.x) + normal.y * (point.y - origin.y) +
+                      normal.z * (point.z - origin.z) + offset30.z + 0.1f;
+    climbFrame.xAxis = x;
+    climbFrame.yAxis = y;
+    climbFrame.zAxis = z;
+    climbFrame.translation = {origin.x + normal.x * off, origin.y + normal.y * off, origin.z + normal.z * off, 0.0f};
+    return true;
+}
+
+// @func 0x002CEB80 WallClimbComponent::GroundBelow
+bool WallClimbComponent::GroundBelow(float depth)
+{
+    const ape::Vec3 position = owner->transform.translation;
+    if (depth <= 0.0f)
+        return false;
+    void* body = CharacterBody();
+    if (!body || !static_cast<physics::WorldObject*>(body)->InWorld())
+        return false;
+    const ape::Vec3 from{position.x, position.y + 0.5f, position.z, 0.0f};
+    const ape::Vec3 to{position.x, position.y - depth, position.z, 0.0f};
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(from, to, hits, 8, entity::RigidBodyFilterInfo(body));
+    for (int i = 0; i < count; ++i)
+        if (hits[i].entity)
+            return true;
+    return false;
 }
 
 } // namespace components

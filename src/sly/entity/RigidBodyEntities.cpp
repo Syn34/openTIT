@@ -37,6 +37,8 @@
 #include "sly/game/goals/JobManager.h"
 #include "sly/tuning/RemoteItemTuning.h"
 #include "sly/entity/Character.h"
+#include "sly/game/AppRuntime.h"
+#include "agl/AglRenderTarget.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1991,6 +1993,75 @@ void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
     if ((linkedFlags & kLinked_Collected) || !(linkedFlags & kLinked_Active))
         return;
     CollectBy(hit.source);
+}
+
+// @func 0x00202180 TargetableCLinked::UpdateHudFlight
+void TargetableCLinked::UpdateHudFlight(float dt)
+{
+    constexpr uint32_t kState_Collected = 0x097E31C5u;   // NOTE: state name not recovered
+    const float lifetime = g_itemCollectHudCollectLifetimeMax.Get();
+    hudFlightTime = std::min(hudFlightTime + dt, lifetime);
+
+    if (agl::AglRenderTarget* view = g_game->mainView) {
+        // The end point follows the HUD counter on screen.
+        agl::AglRenderTarget* hud3d = g_game->hud3dView;
+        if (hudTarget && hud3d) {
+            const float savedNear = hud3d->zNear;
+            hud3d->SetNear(1.0f);
+            float screen[4];
+            hud3d->WorldToScreen(screen, hudTarget->GetWorldPosition());
+            hudPath[3] = {screen[0], screen[1], 0.0f, 0.0f};
+            hud3d->SetNear(savedNear);
+        }
+
+        const float progress = std::min(lifetime > 0.0f ? hudFlightTime / lifetime : 1.0f, 1.0f);
+        const float e = (ape::FastCos(3.14159265f * (1.0f - progress)) + 1.0f) * 0.5f;   // ease in-out
+        const float u = 1.0f - e;
+        const float w0 = u * u * u, w1 = 3.0f * u * u * e, w2 = 3.0f * u * e * e, w3 = e * e * e;
+        const ape::Vec4 clip = {
+            w0 * hudPath[0].x + w1 * hudPath[1].x + w2 * hudPath[2].x + w3 * hudPath[3].x,
+            w0 * hudPath[0].y + w1 * hudPath[1].y + w2 * hudPath[2].y + w3 * hudPath[3].y,
+            0.0f, 0.0f};   // NOTE: the console leaves z/w of this point unset
+
+        const float savedNear = view->zNear;
+        view->SetNear(1.0f);
+        float local[3];
+        view->ClipToCamera(local, clip);
+        view->SetNear(savedNear);
+
+        // In front of the camera, turned like it.
+        ape::Matrix34 placed = view->camera;
+        placed.translation = {local[0], local[1], local[2], 0.0f};
+        SetLocalTransform(placed);
+
+        const float start = g_itemCollectHudCollectStartScale.Get();
+        const float scale = std::max(start + (g_itemCollectHudCollectEndScale.Get() - start) * e, 0.1f);
+        SetScale({scale, scale, scale, 0.0f}, false);
+        if (object) {
+            object->MarkDirty();
+            object->UpdateWorld(false, false);
+        }
+    }
+
+    if (hudFlightTime < lifetime)
+        return;
+    if (linked && (linked->classBits & kClass_PlayerControlled)) {
+        const auto* linkDef = LinkedDef();
+        float amount = 0.0f;
+        std::memcpy(&amount, &linkDef->rewardValue, sizeof(amount));
+        g_game->ShowPickup(uint32_t(int32_t(int8_t(linked->flags >> 24))), linkDef->rewardKind, amount);
+    }
+    if (animScript)
+        animScript->SetStateAndUpdate(kState_Collected);
+    SetTargetState(4, 0);
+}
+
+// @func 0x00202588 TargetableCLinked::HudFlightCallback
+// NOTE: the console callback receives the frame time in a float register;
+// the PC world callback has none, so the app frame time is used.
+void TargetableCLinked::HudFlightCallback(void* /*owner*/, Entity* entity)
+{
+    static_cast<TargetableCLinked*>(entity)->UpdateHudFlight(GetAppRuntime().frameTime);
 }
 
 // @func 0x002025B0 TargetableCLinked::BeginReturnTreasure

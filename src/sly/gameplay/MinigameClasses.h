@@ -19,7 +19,7 @@
 
 #include <vector>
 
-namespace agl { class AglRenderTarget; class AglTexture; }
+namespace agl { class AglRenderTarget; class AglTexture; class AglMaterial; }
 namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
 namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 
@@ -32,7 +32,7 @@ namespace audio { struct SoundName; struct SoundRequest; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace physics { class Body; }
-namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; }
+namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; class CompoundEntity; }
 namespace camera { class CameraMode; }
 namespace gameplay {
 
@@ -661,6 +661,13 @@ public:
     // records, the controllable spawned as the player's character, the HUD
     // frame, music, the director, the prompt HUD and the button objects.
     void Reset() override;
+    // Slot 9 (0x003D75A8): the per-frame update. Playing (state 1): starts
+    // the music once loaded, follows its stream position as the sequence
+    // clock, places the button objects on the scrolling lane, starts and
+    // updates the events and ends after the last one; state 2 waits the end
+    // delay and fades out, state 3 reports the win. Every state keeps the
+    // controllable on its prompt level's idle animation.
+    bool OnMessage(const Message& message) override;
 
     // Runtime status of an event (+0x00 of its record at +0x188).
     enum EventStatus : int32_t {
@@ -681,6 +688,8 @@ public:
         kFlag_Running     = 0x80000000u,   // NOTE: set by the constructor and every success
         kFlag_Hit         = 0x40000000u,   // a button was hit (NOTE: cleared elsewhere)
         kFlag_Missed      = 0x20000000u,   // an event was missed
+        kFlag_HudPaused   = 0x10000000u,   // NOTE: no button input or prompt growth while set
+        kFlag_MusicStarted = 0x08000000u,
         kFlag_AnimsLocked = 0x04000000u,   // a set finished: no more character animations
         kFlag_02000000    = 0x02000000u,
         kFlag_01000000    = 0x01000000u,
@@ -693,7 +702,13 @@ public:
     struct EventState {
         int32_t status = kStatus_Pending;            // +0x00 EventStatus
         uint32_t cutscene = 0;                       // +0x04 sequence event: the cutscene queued
-        uint8_t field_08[0x1C] = {};
+        // Button events: the prompt scales from `promptScaleFrom` to
+        // `promptScaleTo` over `promptGrowTime` seconds from `promptGrowStart`
+        // (+0x04..+0x20 on the console, overlapping `cutscene`).
+        float promptScaleFrom[3] = {};
+        float promptScaleTo[3] = {};
+        float promptGrowStart = 0.0f;
+        float promptGrowTime = 0.0f;
         ape::ApeGuiObject* prompt = nullptr;         // +0x24 HUD prompt
         // NOTE: on the console these two live in the minigame's copy of the
         // event (data words 6 and 7 of a button event).
@@ -717,6 +732,12 @@ public:
     // 0x003D5100: books the result of event `index` into its animation set;
     // false when the event has no set (or the set already failed).
     bool BookEventResult(uint32_t index);
+    // 0x003D4E34: replaces the prompts of a failed set's events.
+    void ReplaceSetPrompts(int setId);
+    // Template of ReplaceSetPrompts (a constant null object on the console).
+    ape::ApeGuiObject* promptTemplate = nullptr;
+    ape::ApeGuiObject* promptTemplateParent = nullptr;
+    void* promptTemplateOwner = nullptr;
     // 0x003D5CC8: event `index` succeeded: rewards the controllable, picks
     // the prompt level from its health and ends the minigame after the last
     // event.
@@ -733,6 +754,22 @@ public:
     // scripts, state changes and input switches run at once. An event of
     // a set that has not failed is counted as hit straight away.
     void StartEvent(uint32_t index);
+    // 0x003D5EE8: per-frame update of event `index`: the press window of a
+    // button event (hit, wrong button, too late) and the growing prompt, the
+    // shake window of a shake event, the end of a sequence's cutscene.
+    void UpdateEvent(uint32_t index, float dt);
+    // The shake event `index` ended (`succeeded` or not): plays its result
+    // animation and resumes the sequence (or plays the result camera clip).
+    void EndShake(uint32_t index, bool succeeded);
+    // Shows the button prompt when the next waiting event after `index` is
+    // a button event.
+    void ShowPromptIfButtonNext(uint32_t index);
+    void UpdatePlaying(float dt);
+    // Places the button objects of the button events inside the visible
+    // part of the lane (and hides the others).
+    void PlaceButtonObjects();
+    // Starts the events that are due and updates the active ones.
+    void RunEvents(float dt);
     void UpdatePromptLevel();
     void FinishAfterEvent(int index);
     void DropPrompt(uint32_t index);
@@ -743,8 +780,7 @@ public:
     entity::ScriptedEntity* controllable = nullptr;       // +0x19C
     audio::SoundName* soundName = nullptr;                // +0x1A0 config.bgMusic
     audio::SoundRequest* voice = nullptr;                 // +0x1A4 the music's request
-    uint16_t field_1A8 = 0;
-    uint16_t field_1AA = 0;
+    uint32_t musicVoice = 0;                              // +0x1A8 audio::VoiceId of the started music
     ape::ApeGuiObject* guiFrame = nullptr;                // +0x1AC config.guiParentFrame
     int32_t promptLevel = 2;                              // +0x1B0 0 low, 1 medium, 2 high
     float field_1B4 = 0.0f;                               // +0x1B4 config.field_10C
@@ -780,12 +816,112 @@ public:
     // the listener stops and the fencer is sent to its end state, put to
     // rest and released.
     void Slot21() override;
+    // Slot 20 (0x003DA570): starts the duel against entity 0xFB7FA14D: the
+    // player's character becomes the fencer, the game camera rides on it
+    // with an opening clip, both fencers go idle and every duel counter is
+    // cleared. Nothing happens while an opponent is already set.
+    void Reset() override;
 
     entity::Entity* fencer = nullptr;      // +0x40 NOTE: the player's fencer
     entity::Entity* opponent = nullptr;    // +0x44
     entity::GameCamera* camera = nullptr;  // +0x48 attached to the fencer
     camera::CameraMode* cameraMode = nullptr;   // +0x4C pushed on `camera`
     const void* config = nullptr;      // +0x64 the goal's configuration
+
+    // 0x003DB698: the button prompt. While `promptTime` runs, a press of
+    // one of the four face buttons ends it (the right one sets phase 2 and
+    // `promptHit`), and button 0x08 records game event 0x0D; afterwards any
+    // face button press sets phase 1. NOTE: names of the phases unknown.
+    void UpdateButtonPrompt();
+    int32_t phase = 0;                 // +0x54
+    int32_t promptButton = 0;          // +0x58 1..4, the button the prompt asks for
+    float promptTime = 0.0f;           // +0x84
+    bool promptHit = false;            // +0xAE
+
+    // Listener slot 2 (0x003DA128, thunk 0x003DA528 at +0x38): the fencers'
+    // animation events (hashes of the event names; names not recovered).
+    void OnListenerMessage(const void* message) override;
+    // Duel states shared by both fencers (the clip each plays is listed in
+    // SetFencerState / SetOpponentState). NOTE: names inferred from the
+    // events that select them.
+    enum DuelState {
+        kDuel_Idle = 0, kDuel_Attack = 1, kDuel_Parried = 2, kDuel_Staggered = 3,
+        kDuel_Parry = 4, kDuel_Counter = 5, kDuel_Hit = 6, kDuel_KnockedOff = 7,
+        kDuel_Clash = 8, kDuel_Finish = 9,   // 9: only recorded, its clip is played by UpdateDuel
+    };
+    // 0x003D95E0: puts the player's fencer (+0x40) into `state`, playing its
+    // clip at the fencing speed. An attack picks the next attack variant and
+    // pushes both fencers' targets back down the track; every
+    // AttacksUntilCounter attacks (with CounterAttack on, while the fencer
+    // is not past 0.75 of the track) it also draws the counter combo
+    // length. A parry continues from the opponent's attack time; the clash
+    // also plays the camera's clash clip.
+    void SetFencerState(int state);
+    // 0x003D8C10: same for the opponent (+0x44): its attack draws the delay
+    // before the next attack and pushes the targets up the track.
+    void SetOpponentState(int state);
+    // Plays `clip` on layer 0 of `who` at the fencing speed (0x003D8C10/0x003D95E0 inline).
+    static void PlayDuelClip(entity::Entity* who, uint32_t clip);
+    // Moves both target parameters by `delta`, clamped so the moved one
+    // (the fencer's target when `fencerSide`) stays in [0, 1].
+    void PushTargets(float delta, bool fencerSide);
+    int32_t fencerState = 0;           // +0x5C
+    int32_t opponentState = 0;         // +0x60
+    float fencerTarget = 0.0f;         // +0x6C spline parameter the fencer moves to
+    float opponentTarget = 0.0f;       // +0x74 same for the opponent
+    float opponentAttackDelay = 0.0f;  // +0x78 drawn in [AttackMinTime, AttackMaxTime]
+    float clashTime = 0.0f;            // +0x80 time spent in the clash
+    int32_t clashInputs = 0;           // +0x90 presses during the clash
+    int32_t opponentCombo = 0;         // +0x94 attacks/parries since the opponent was hit
+    int32_t fencerAttacks = 0;         // +0x98 attacks since the last counter draw / hits on the stunned opponent
+    int32_t fencerParries = 0;         // +0x9C
+    int32_t counterHits = 0;           // +0xA0 length of the drawn counter combo
+    int32_t attackVariant = 0;         // +0xA8 0..3, picks the attack/parry clip
+
+    // Slot 9 (0x003DC860): each update while both fencers are alive
+    // and the duel is not over (+0xB0) runs the duel step, the
+    // button prompt and the follow-up step. Always answers true.
+    bool OnMessage(const Message& message) override;
+    // 0x003DB840: the duel step, run on the fencers' layer-0 clips: the
+    // clash (button mashing against ClashDuration / ClashInputsToWin), the
+    // end of the opponent's counter and hit, the opponent's attack timer
+    // and counter combos, and the player's input (phase 1 attack, phase 2
+    // parry) once the fencer's clip allows it. See the tuning names used.
+    void UpdateDuel(float dt);
+    // 0x003DB140: the step after the button prompt. Enough hits on the
+    // opponent record game event 0x0D. The fencer is kept 4 units in front
+    // of the opponent, facing it; after 5 frames the duel track is the
+    // spline nearest the opponent (within 5 units; the fencers then start
+    // 4 units apart around its middle) and the fencers glide towards their
+    // targets. While the prompt runs both fencers play at the tell's time
+    // scale and the camera zooms in (with CameraZoomDuringParryWindow),
+    // otherwise they play at normal speed and the zoom eases out (not while
+    // the fencer is hit). Then the camera follows; a fencer without health
+    // records game event 0x0E and ends the duel.
+    void UpdateAfterPrompt(float dt);
+    // 0x003DABB8: places the duel camera (a fixed mode pushed on the first
+    // call) beside the fencers: behind the fencer's side axis at a distance
+    // blending from CameraDist to CameraZoomDist with the zoom, shifted
+    // along its forward axis by CameraXOffset (less when zoomed), raised by
+    // CameraHeight and looking at their midpoint raised by CameraTargetHeight.
+    void UpdateCamera();
+    float zoom = 0.0f;                 // +0x88 0 wide .. 1 zoomed in
+    int32_t framesBeforeTrack = 0;     // +0x8C frames counted until the track is looked up
+    bool field_B1 = false;             // +0xB1 set by every UpdateAfterPrompt
+    bool duelOver = false;             // +0xB0 NOTE: name inferred from its use here
+
+    // 0x003DAED0: both fencers stand on `track` at their parameters, upright
+    // (side axis level), facing each other along the spline.
+    void PlaceFencersOnTrack();
+    ape::world::ApeSplineInstance* track = nullptr;   // +0x50 the duel's spline
+    float fencerParam = 0.0f;          // +0x68 normalised spline parameter of the fencer
+    float opponentParam = 0.0f;        // +0x70 same for the opponent
+
+    float opponentAttackTime = 0.0f;   // +0x7C opponent layer-0 time when its attack resolved
+    int32_t opponentHits = 0;          // +0xA4 hits landed on the opponent
+    bool flagAC = false;               // +0xAC NOTE: set together with +0xAD by one event
+    bool flagAD = false;               // +0xAD
+    bool flagAF = false;               // +0xAF
 };
 
 // Spacing of the System Cracker's units (MinigameB20630 +0x140): positions
@@ -818,6 +954,7 @@ public:
     // director script. Accepts sequencer control (flags1C bit 8), listens
     // to game event group 0x93BE1B3F and creates the layer views.
     MinigameB20630(SlyGame* game, const uint32_t* desc, void* owner);
+    ~MinigameB20630() override;
     // 0x003DCB40: the three layer views. The top layer draws into a screen
     // sized texture (sharing the back buffer's depth) with the System
     // Cracker scene draw; the bottom and composite layers are views of
@@ -843,6 +980,42 @@ public:
     agl::AglRenderTarget* compLayer = nullptr;        // +0x130
     bool layerViewsCreated = false;                   // +0x134
     CrowdSeparation crowd;                            // +0x140
+
+    // Health of the figures (TargetableA) that left the game alive, by
+    // model: a figure of the same model spawned later takes it back.
+    // 0x003DE47C: records `health` for `model` (replacing an older entry).
+    void RememberFigure(uint32_t model, float health);
+    // 0x003DE5F0: the recorded health of `model`, zero without an entry.
+    // NOTE: the console also keeps the last answer in global 0x011DE488.
+    float RememberedFigure(uint32_t model) const;
+    // 0x003DDA78: every recorded figure is forgotten.
+    void ForgetFigures();
+    std::map<uint32_t, float> figureHealth;           // +0x94 (AVL tree with its walk stack up to +0xF8)
+
+    // Game event listener slot 2 (0x003DE1C0, thunk 0x003DE454 at +0x38):
+    // event 0xD77F98D6 with argument 0x14FBC ends a round. Outside a level
+    // with level-params flag bit 21 the game goes to state 7. In a level
+    // whose +0x15C8 word is clear, a new high score (EnterHighScore)
+    // resets the round fields and goes to state 5; otherwise the remembered
+    // figures are forgotten and the game goes to state 6.
+    void OnGameMessage(const entity::EntityMessage& msg) override;
+    // 0x003DDBB8: in an arcade level (level flag bit 21) checks `field_64`
+    // (the round's score) against the level's arcade high score table
+    // (LevelParams +0x15CC). A new high score is inserted at its rank (the
+    // lower entries move down, the HUD element 0x2508CAD1 showing them),
+    // reported to the job manager, given blank initials and highlighted.
+    // Always resets field_90 (0.6) and field_110. Answers whether the score
+    // made the table.
+    bool EnterHighScore();
+    int32_t highScoreRank = 0;     // +0x68
+    char initials[5] = {};         // +0x70 four letters being entered and a NUL
+    bool newHighScore = false;     // +0x76
+    float rankFieldScale[3] = {};  // +0x100 HUD scale of the new entry's score field
+    ape::Vec3 field_110{};         // +0x110 cleared by EnterHighScore
+    uint32_t field_6C = 0;   // +0x6C NOTE: initials cursor? cleared with the initials
+    bool field_8C = false;         // +0x8C
+    bool field_8D = false;         // +0x8D
+    float field_90 = 0.0f;         // +0x90 NOTE: set to 0.6 by EnterHighScore
 };
 
 // Scene draw of the System Cracker's top layer view (0x003E3428).
@@ -870,13 +1043,155 @@ public:
     ape::ApeTArray<void*> field_924;   // +0x924
 };
 
-// Minigame of vtable 0x00B20748 (constructor 0x003F02B8).
+// One enemy of a hacking shooter formation. NOTE: only the entity is read
+// here; the rest of the record is filled by the unported wave setup.
+struct HackShooterEnemy {
+    entity::Entity* entity = nullptr;  // +0x00
+};
+
+// A formation of enemies inside a wave (wave +0xA4 entries).
+struct HackShooterFormation {
+    // Draws the target marker of every enemy (0x003EE1F0): the enemies are
+    // sorted by their distance in front of the camera and drawn nearest
+    // first, the nearest at twice the base size, shrinking towards the
+    // farthest. Nothing while `hidden`.
+    void DrawMarkers() const;
+
+    ape::ApeTArray<HackShooterEnemy*> enemies;  // +0x00
+    uint8_t field_0C[0x55 - 0x14] = {};
+    bool hidden = false;                        // +0x55
+};
+
+// Description of a wave handed to MinigameB20748::AddWave. NOTE: only the
+// fields read by AddWave are named.
+struct HackShooterWaveDesc {
+    uint8_t field_00[8] = {};
+    float splineParam = 0.0f;          // +0x08 where on the camera spline the wave waits
+    uint8_t field_0C[0x18 - 0x0C] = {};
+    bool setsSpeed = false;            // +0x18
+    float speed = 1.0f;                // +0x1C new minigame field_9C when setsSpeed
+    uint8_t field_20[0x2C - 0x20] = {};
+    bool used = false;                 // +0x2C set once the wave is added
+};
+
+// One wave of the hacking shooter (field_70 entries; a Spawner of vtable
+// 0x00B20710 on the console, 0xC0 bytes). NOTE: the Spawner base is not
+// modelled; the wave is only built, drawn and deleted here.
+struct HackShooterWave {
+    virtual ~HackShooterWave() = default;
+    // Builds the formations from the description (0x003EE968, not ported).
+    void Setup(const HackShooterWaveDesc& desc);
+
+    ape::Vec3 position{};                         // +0x60 point of the camera spline at the wave
+    ape::ApeTArray<void*> field_70;               // +0x70
+    ape::ApeTArray<void*> field_90;               // +0x90
+    ape::ApeTArray<HackShooterFormation*> formations;   // +0xA4
+    uint32_t field_B8 = 0;                        // +0xB8
+    bool active = false;                          // +0xBC
+};
+
+// Something shown over the paused shooter (MinigameB20748 field_E8).
+// NOTE: only its virtual slot 5 (+0x14) is known: called with true when
+// the overlay closes.
+struct HackShooterOverlayItem {
+    virtual ~HackShooterOverlayItem() = default;
+    virtual void Close(bool immediate) { (void)immediate; }
+};
+
+// Time window during which an object was on screen (0x14 bytes).
+struct HackShooterScreenWindow {
+    // Tracks the object at time `now` (0x003F0118): while it has not left
+    // the screen yet, every call with the object inside the screen widens
+    // the window and answers true; once it has been seen and goes off
+    // screen the window is frozen. Afterwards the answer is whether `now`
+    // falls inside the window.
+    bool Update(float now);
+
+    ape::world::ApeObj* object = nullptr;  // +0x00
+    float firstSeen = -1.0f;               // +0x04
+    float field_08 = 0.0f;                 // +0x08
+    float lastSeen = 0.0f;                 // +0x0C
+    bool frozen = false;                   // +0x10
+};
+
+// The hacking shooter: the level mode 4 minigame (vtable 0x00B20748,
+// constructor 0x003F02B8). Each player flies a CompoundEntity ship (the
+// globals 0x00F65820 / 0x00F65824) through waves along a camera spline.
+// NOTE: identification from the ship class (POW meter, part levels) and the
+// level mode table; the update (slot 9, 0x003F4198), the start (slot 20,
+// 0x003F2BA0) and slot 12 (0x003F0448) are not ported yet.
 class MinigameB20748 : public Minigame {
 public:
+    // The description copied from the level parameters (+0x3C, 0x34 bytes).
+    struct Config {
+        uint32_t field_00;
+        uint32_t cameraTarget;     // +0x04 (+0x40) name of the object the camera frames
+        uint32_t cameraSpline;     // +0x08 (+0x44) name of the spline the camera follows
+        uint32_t field_0C[6];
+        uint32_t field_24;         // +0x24 (+0x60)
+        uint32_t field_28;         // +0x28 (+0x64)
+        uint32_t nodeCount;        // +0x2C (+0x68) pooled 0x14-byte nodes in field_84
+        uint32_t field_30;
+    };
+    static_assert(sizeof(Config) == 0x34, "MinigameB20748::Config is 0x34 bytes");
+
+    MinigameB20748(SlyGame* game, const Config* config, void* owner);
     ~MinigameB20748() override;
-    ape::ApeTArray<void*> field_70;    // +0x70
-    ape::ApeTArray<void*> field_84;    // +0x84
-    ape::ApeTArray<void*> field_E8;    // +0xE8
+    // Slot 11: own copy of the base behaviour (true).
+    bool Slot11() override;
+    // Slot 17: no pause while a ship is in state 3 or 5.
+    bool AllowsPause(bool forPrompt) override;
+    // Slot 18: stores field_105 in the profile's byte +0x158.
+    void Slot18() override;
+    // Slot 21: the minigame ends: pause backdrop off, waves deleted, camera
+    // mode, sprite materials and node pool released, the ships' part levels
+    // kept for the next level.
+    void Slot21() override;
+
+    // Slot 12: draws the target markers of the active waves.
+    void Slot12() override;
+    // Adds a wave built from `desc` at its point of the camera spline
+    // (0x003F3F50).
+    void AddWave(HackShooterWaveDesc& desc);
+    // Closes the paused overlay (0x003F2718): HUD element off, overlay items
+    // closed, blur and desaturation ramp out over the pause outro time.
+    void CloseOverlay();
+    // Position of an object, the origin without one (0x003F0264).
+    static ape::Vec3 ObjectPosition(const ape::world::ApeObj* object);
+    // The shared id (0x003F11F0): a new collision group of the game physics
+    // world taken on first use.
+    static uint32_t SharedId();
+
+    // The game is lost: the first ship has no health left. NOTE: the
+    // console also tests the second ship but compares the first ship's
+    // health again, so only the first counts (0x003F4118).
+    static bool ShipsDestroyed();
+    // The two ships (0x00F65820 / 0x00F65824).
+    static entity::CompoundEntity* s_ships[2];
+    // An id taken lazily from a counter of the app's world (0x00F6581C,
+    // 0x003F11F0 not ported); forgotten when the minigame ends.
+    static uint32_t s_sharedId;
+    // Sprite materials made by the start (0x00F6583C / 0x00F65840).
+    static agl::AglMaterial* s_materials[2];
+    // Part level of each ship carried over between levels (0x01085D50).
+    static uint32_t s_savedPartLevels[2];
+    // field_A4 kept across the minigame (0x010BB84C).
+    static uint32_t s_savedA4;
+    // Item collect HUD lifetime replaced during the minigame (0x01089E10).
+    static float s_savedHudCollectLifetime;
+
+    camera::CameraMode* cameraMode = nullptr;  // +0x38 shooter camera mode
+    Config config{};                   // +0x3C
+    ape::ApeTArray<HackShooterWave*> waves;    // +0x70
+    ape::ApeTArray<void*> nodes;       // +0x84 pooled nodes (BucketAlloc 0x14)
+    float field_9C = 1.0f;             // +0x9C
+    float field_A0 = 1.0f;             // +0xA0
+    uint32_t field_A4 = 0;             // +0xA4
+    bool overlayShown = false;         // +0xB5 the paused overlay is up
+    uint8_t field_B8 = 0;              // +0xB8
+    uint32_t field_C0[3] = {};         // +0xC0
+    ape::ApeTArray<HackShooterOverlayItem*> overlayItems;  // +0xE8
+    uint8_t backdropSlot = 0;          // +0x104 desaturation slot of the pause backdrop
 };
 
 class PenguinMinigame;
@@ -1048,6 +1363,14 @@ public:
     bool Slot26() override;
     bool Slot27() override;
     bool Slot29() override;
+    // 0x003FA970: the game is won. Outside the montage the job's win
+    // counter goes up, the result text shows it and (once) the won
+    // cutscene is queued; the counter goes away and the round-end script
+    // runs. Inside the montage only the result flags are set.
+    void Win();
+    // 0x003FA828: points the game's camera mode through the configured
+    // camera (configuration words 2 and 4: name and fov).
+    void AimCamera();
 
     const uint32_t* config = nullptr;  // +0x58 the goal's configuration words
     bool field_5C = false;             // +0x5C bit 31

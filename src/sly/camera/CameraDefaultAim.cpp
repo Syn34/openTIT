@@ -44,8 +44,8 @@ void DefaultCameraMode::TurnToward(const ape::Vec3& direction)
     if (std::fabs(lengthSq) < 1e-05f)
         return;
     ClampDirectionPitch(current.angleMin * kDegToRad, current.angleMax * kDegToRad, wantedDirection, direction);
-    const float cosine = viewDirection.x * wantedDirection.x + viewDirection.y * wantedDirection.y +
-                         viewDirection.z * wantedDirection.z;
+    const float cosine = viewFrame.zAxis.x * wantedDirection.x + viewFrame.zAxis.y * wantedDirection.y +
+                         viewFrame.zAxis.z * wantedDirection.z;
     const float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
     const float speed = std::clamp(float(g_cameraDefaultColMaxAngularVelocity), 0.5f, 10.0f) * kPi;
     turnTime = angle * kTurnAngleScale / std::max(1.0f, speed);

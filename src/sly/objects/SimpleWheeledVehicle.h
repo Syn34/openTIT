@@ -197,7 +197,7 @@ public:
 
     // One visual wheel (+0x210, stride 0x90).
     struct Wheel {
-        uint32_t field_00 = 0;
+        float radius = 0.0f;            // +0x00 from the settings' wheelValues
         float spin = 0.0f;              // +0x04 NOTE: cleared on reset
         uint32_t field_08[2] = {};
         ape::Matrix34 local = kVehicleIdentity;   // +0x10
@@ -213,10 +213,14 @@ public:
     PhysicsBody* body = nullptr;                // 0x1A0
     float mass = 0.0f;                          // 0x1A4
     uint32_t field_1A8 = 0;                     // 0x1A8 from the spawn description (+0xC8)
-    float field_1AC = 0.0f;                     // 0x1AC
-    float field_1B0 = 0.0f;                     // 0x1B0
-    float field_1B4[4] = {};                    // 0x1B4
-    float field_1C4[4] = {};                    // 0x1C4
+    float field_1AC = 0.0f;                     // 0x1AC steering input (stick x)
+    float field_1B0 = 0.0f;                     // 0x1B0 throttle (-1, 0, +1)
+    float speed = 0.0f;                         // 0x1B4 forward speed along the chassis (negative: reversing)
+    float steerAngle = 0.0f;                    // 0x1B8 steering angle of the driving model (radians)
+    float wheelSteer = 0.0f;                    // 0x1BC steering angle shown on the front wheel bones (radians)
+    ape::Vec3 lastVelocity{};                   // 0x1C0 field_4A0 of the last wheel placement (for the lean)
+    float lean = 0.0f;                          // 0x1D0 sideways lean of the chassis from cornering
+    float field_1D4[3] = {};                    // 0x1D4
     ape::Vec3 groundNormal{};                   // 0x1E0 normal of the supporting surface (world up after a reset)
     float groundDistance = 0.0f;                // 0x1F0 how far the body floats above that surface
     // 0x1F4: the body stands on the ground ([0], supported) or slides on a
@@ -258,7 +262,7 @@ private:
     void StartScripts();                        // 0x002464F0
     void CreateProbePhantom();                  // 0x002462D8
     void MarkWheelMaterials();                  // 0x00245F70
-    void CreateBody();                          // TODO(0x00247068)
+    void CreateBody();                          // 0x00247068
     void SyncFromBody();                        // 0x0024B064
     void ProbeGround(float dt);                 // 0x0024BD80
     void UpdateGun(float dt);                   // 0x0024A2E0
@@ -267,14 +271,13 @@ private:
     // Script state of the current motion (driving, idle or airborne).
     uint32_t MotionState() const;
     // Swaps to another vehicle definition (the costume button).
-    void ChangeDefinition(SimpleWheeledVehicleDef* newDef);   // TODO(0x0024B1E8)
+    void ChangeDefinition(SimpleWheeledVehicleDef* newDef);   // 0x0024B1E8
     static void QueuedUpdateTransform(void* unused, void* context);   // 0x0024C784
-    // Not ported yet (vector code; see the TODOs in the .cpp).
-    void UpdateDriving(float dt);               // TODO(0x0024A4D0)
+    void UpdateDriving(float dt);               // 0x0024A4D0
     void UpdateTargetMarker();                  // 0x00249C18 (VehicleTargetMarker.h)
     void ProbeAhead(float dt);                  // 0x00248E00
     void IntegrateBody(float dt);               // 0x00248470
-    void PlaceWheels();                         // TODO(0x0024C860)
+    void PlaceWheels(float dt);                 // 0x0024C860
     // Layer 0 state data of kState_Dying.
     struct DyingStateData {
         uint32_t deathType;                     // +0x00 death trigger type hash

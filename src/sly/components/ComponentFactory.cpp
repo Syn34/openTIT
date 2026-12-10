@@ -1,4 +1,5 @@
 // openTIT - Component factory: builds a component from its description.
+#include "sly/components/WheelchairComponent.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/BallRoll.h"
 #include "sly/components/BuoyancyComponent.h"
@@ -129,6 +130,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new SplineFollowerComponent(desc);
     case 0x23:
         return new ControlExtComponent(desc);
+    case kCompDesc_Wheelchair:
+        return new WheelchairComponent(static_cast<WheelchairComponentDesc*>(desc));
     case kCompDesc_Tracker:
         return new TrackerComponent(static_cast<TrackerComponentDesc*>(desc));
     case kCompDesc_Vortex:

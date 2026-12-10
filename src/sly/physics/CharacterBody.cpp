@@ -1,0 +1,294 @@
+// openTIT - Character body model (see CharacterBody.h). New PC code.
+#include "sly/physics/CharacterBody.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace sly {
+namespace physics {
+
+namespace {
+
+ape::Vec3 V(float x, float y, float z) { return { x, y, z, 0.0f }; }
+ape::Vec3 Add(const ape::Vec3& a, const ape::Vec3& b) { return V(a.x + b.x, a.y + b.y, a.z + b.z); }
+ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return V(a.x - b.x, a.y - b.y, a.z - b.z); }
+ape::Vec3 Mul(const ape::Vec3& a, float s) { return V(a.x * s, a.y * s, a.z * s); }
+float Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+float Length(const ape::Vec3& v) { return std::sqrt(Dot(v, v)); }
+// `v` without its component along the unit normal `n`.
+ape::Vec3 RemoveAlong(const ape::Vec3& v, const ape::Vec3& n) { return Sub(v, Mul(n, Dot(v, n))); }
+
+constexpr int kMaxSlides = 4;
+constexpr int kMaxDepenetrationPasses = 4;
+
+} // namespace
+
+float CharacterBody::FootOffset() const
+{
+    // Lowest point of the shape along up, relative to the body origin.
+    const Shape& shape = m_body->GetShape();
+    const ape::Vec3& up = m_settings.up;
+    const ape::Matrix34& frame = m_body->Transform();
+    ape::Vec3 centre = shape.hasOffset ? TransformPoint(frame, shape.offset.translation) : frame.translation;
+    float extent = 0.0f;
+    switch (shape.kind) {
+    case ShapeKind::Sphere: extent = shape.radius; break;
+    case ShapeKind::Capsule: extent = shape.radius + shape.halfExtents.y; break;
+    case ShapeKind::Box: extent = shape.halfExtents.y; break;
+    case ShapeKind::None: break;
+    }
+    return Dot(Sub(centre, frame.translation), up) - extent;
+}
+
+bool CharacterBody::BlockingNormal(const ape::Matrix34& frame, const ape::Vec3& push, ape::Vec3& normal) const
+{
+    World* world = m_body->GetWorld();
+    if (!world)
+        return false;
+    // Probe with the body moved a little into the obstacle and pick the
+    // contact most opposed to the push.
+    const ape::Matrix34 saved = m_body->Transform();
+    ape::Matrix34 probe = frame;
+    probe.translation = Add(frame.translation, push);
+    m_body->SetTransform(probe);
+    std::vector<BodyContact> contacts;
+    world->ContactsOf(*m_body, contacts);
+    m_body->SetTransform(saved);
+
+    float best = 1.0f;
+    const float pushLength = Length(push);
+    const ape::Vec3 dir = pushLength > 1e-6f ? Mul(push, 1.0f / pushLength) : Mul(m_settings.up, -1.0f);
+    bool found = false;
+    for (const BodyContact& c : contacts) {
+        float d = Dot(c.normal, dir);
+        if (!found || d < best) {
+            best = d;
+            normal = c.normal;
+            found = true;
+        }
+    }
+    return found;
+}
+
+CharacterSupport CharacterBody::CheckSupport() const
+{
+    CharacterSupport support;
+    if (!m_body)
+        return support;
+    World* world = m_body->GetWorld();
+    if (!world)
+        return support;
+
+    const ape::Vec3& up = m_settings.up;
+    const ape::Matrix34& frame = m_body->Transform();
+    const float range = m_settings.supportDistance + m_settings.skinWidth;
+    const ape::Vec3 down = Mul(up, -range);
+    const float fraction = world->LinearCast(*m_body, frame, Add(frame.translation, down));
+    if (fraction >= 1.0f)
+        return support;
+
+    ape::Matrix34 atContact = frame;
+    atContact.translation = Add(frame.translation, Mul(down, fraction));
+    ape::Vec3 normal;
+    if (!BlockingNormal(atContact, Mul(up, -2.0f * m_settings.skinWidth), normal))
+        return support;
+
+    support.touching = true;
+    support.normal = normal;
+    support.distance = fraction * range;
+    support.supported = Dot(normal, up) >= m_settings.maxSlopeCos;
+
+    // The contact point: straight below the feet (a ray finds the body).
+    const ape::Vec3 feet = Add(frame.translation, Mul(up, FootOffset()));
+    RayResult ray;
+    const ape::Vec3 rayFrom = Add(feet, Mul(up, m_settings.stepHeight));
+    const ape::Vec3 rayTo = Add(feet, Mul(up, -(range + m_settings.stepHeight)));
+    if (world->CastRayClosest(rayFrom, rayTo, m_body->FilterInfo(), ray) && ray.object && ray.object != m_body) {
+        support.point = Add(rayFrom, Mul(Sub(rayTo, rayFrom), ray.fraction));
+        support.ground = ray.object->AsBody();
+    } else {
+        support.point = Add(feet, Mul(up, -support.distance));
+    }
+    return support;
+}
+
+bool CharacterBody::Depenetrate()
+{
+    if (!m_body || !m_body->GetWorld())
+        return false;
+    World* world = m_body->GetWorld();
+    bool moved = false;
+    for (int pass = 0; pass < kMaxDepenetrationPasses; ++pass) {
+        std::vector<BodyContact> contacts;
+        if (world->ContactsOf(*m_body, contacts) == 0)
+            break;
+        // Push out along the deepest contact (plus the skin).
+        const BodyContact* deepest = &contacts[0];
+        for (const BodyContact& c : contacts)
+            if (c.depth > deepest->depth)
+                deepest = &c;
+        ape::Matrix34 frame = m_body->Transform();
+        frame.translation = Add(frame.translation, Mul(deepest->normal, deepest->depth + m_settings.skinWidth));
+        m_body->SetTransform(frame);
+        moved = true;
+    }
+    return moved;
+}
+
+bool CharacterBody::TryStep(const ape::Vec3& delta)
+{
+    World* world = m_body->GetWorld();
+    const ape::Vec3& up = m_settings.up;
+    const ape::Matrix34 start = m_body->Transform();
+
+    // Up by the step height (as far as the ceiling allows).
+    ape::Matrix34 frame = start;
+    const ape::Vec3 rise = Mul(up, m_settings.stepHeight);
+    float f = world->LinearCast(*m_body, frame, Add(frame.translation, rise));
+    frame.translation = Add(frame.translation, Mul(rise, f));
+    if (f * m_settings.stepHeight < m_settings.skinWidth)
+        return false;
+
+    // Along the horizontal part of the motion; it must clear the ledge.
+    const ape::Vec3 across = RemoveAlong(delta, up);
+    f = world->LinearCast(*m_body, frame, Add(frame.translation, across));
+    if (f < 1.0f)
+        return false;
+    frame.translation = Add(frame.translation, across);
+
+    // Back down onto the ledge, which must be walkable.
+    const ape::Vec3 drop = Mul(up, -(m_settings.stepHeight + m_settings.skinWidth));
+    f = world->LinearCast(*m_body, frame, Add(frame.translation, drop));
+    if (f >= 1.0f)
+        return false;
+    frame.translation = Add(frame.translation, Mul(drop, f));
+    ape::Vec3 normal;
+    if (!BlockingNormal(frame, Mul(up, -2.0f * m_settings.skinWidth), normal)
+        || Dot(normal, up) < m_settings.maxSlopeCos)
+        return false;
+
+    m_body->SetTransform(frame);
+    return true;
+}
+
+ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& result)
+{
+    World* world = m_body->GetWorld();
+    const ape::Vec3& up = m_settings.up;
+    ape::Vec3 remaining = delta;
+    ape::Vec3 firstNormal{ 0.0f, 0.0f, 0.0f, 0.0f };
+
+    for (int slide = 0; slide < kMaxSlides; ++slide) {
+        const float length = Length(remaining);
+        if (length < 1e-5f)
+            break;
+        ape::Matrix34 frame = m_body->Transform();
+        const ape::Vec3 target = Add(frame.translation, remaining);
+        const float f = world->LinearCast(*m_body, frame, target);
+        if (f >= 1.0f) {
+            frame.translation = target;
+            m_body->SetTransform(frame);
+            remaining = V(0.0f, 0.0f, 0.0f);
+            break;
+        }
+        // Stop at the obstacle, keeping the skin gap.
+        const float travel = std::max(0.0f, f * length - m_settings.skinWidth);
+        const ape::Vec3 dir = Mul(remaining, 1.0f / length);
+        frame.translation = Add(frame.translation, Mul(dir, travel));
+        m_body->SetTransform(frame);
+        remaining = Mul(dir, length - travel);
+
+        ape::Vec3 normal;
+        if (!BlockingNormal(frame, Mul(dir, 2.0f * m_settings.skinWidth), normal))
+            break;
+        const float upness = Dot(normal, up);
+        if (upness < -0.5f) {
+            result.hitCeiling = true;
+        } else if (upness < m_settings.maxSlopeCos) {
+            // A wall or too steep a slope: try to step onto it first.
+            if (upness > -0.1f && m_settings.stepHeight > 0.0f && TryStep(remaining)) {
+                result.stepped = true;
+                remaining = Mul(up, Dot(remaining, up));
+                continue;
+            }
+            result.hitWall = true;
+            // Never climb a steep slope by sliding: keep the slide horizontal
+            // when moving into it.
+            if (upness > 0.0f && Dot(remaining, up) <= 0.0f) {
+                ape::Vec3 flat = RemoveAlong(normal, up);
+                const float flatLength = Length(flat);
+                if (flatLength > 1e-5f)
+                    normal = Mul(flat, 1.0f / flatLength);
+            }
+        }
+        remaining = RemoveAlong(remaining, normal);
+        // Two planes: move along their crease.
+        if (slide > 0 && Dot(firstNormal, normal) < 0.999f) {
+            ape::Vec3 crease = V(firstNormal.y * normal.z - firstNormal.z * normal.y,
+                                 firstNormal.z * normal.x - firstNormal.x * normal.z,
+                                 firstNormal.x * normal.y - firstNormal.y * normal.x);
+            const float creaseLength = Length(crease);
+            if (creaseLength > 1e-5f) {
+                crease = Mul(crease, 1.0f / creaseLength);
+                remaining = Mul(crease, Dot(remaining, crease));
+            }
+        }
+        firstNormal = normal;
+    }
+    return remaining;
+}
+
+CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
+{
+    CharacterMoveResult result;
+    if (!m_body)
+        return result;
+    result.position = m_body->Position();
+    if (!m_body->GetWorld() || dt <= 0.0f) {
+        result.velocity = velocity;
+        result.support = CheckSupport();
+        return result;
+    }
+
+    const ape::Vec3& up = m_settings.up;
+    const CharacterSupport before = CheckSupport();
+    Depenetrate();
+    const ape::Matrix34 startFrame = m_body->Transform();
+    const ape::Vec3 start = startFrame.translation;
+    SlideMove(Mul(velocity, dt), result);
+
+    // Keep to the ground going down steps and slopes, unless moving away
+    // from it.
+    if (m_settings.snapToGround && before.supported && Dot(velocity, up) <= 0.0f) {
+        World* world = m_body->GetWorld();
+        ape::Matrix34 frame = m_body->Transform();
+        const ape::Vec3 drop = Mul(up, -(m_settings.stepHeight + m_settings.skinWidth));
+        const float f = world->LinearCast(*m_body, frame, Add(frame.translation, drop));
+        if (f < 1.0f) {
+            ape::Matrix34 landed = frame;
+            landed.translation = Add(frame.translation, Mul(drop, f));
+            ape::Vec3 normal;
+            if (BlockingNormal(landed, Mul(up, -2.0f * m_settings.skinWidth), normal)
+                && Dot(normal, up) >= m_settings.maxSlopeCos)
+                m_body->SetTransform(landed);
+        }
+    }
+
+    result.position = m_body->Position();
+    result.support = CheckSupport();
+    ape::Vec3 moved = Mul(Sub(result.position, start), 1.0f / dt);
+    // Steps and snapping are not motion the character should keep.
+    if (result.stepped || result.support.supported)
+        moved = Sub(moved, Mul(up, Dot(moved, up) - std::min(Dot(velocity, up), Dot(moved, up))));
+    result.velocity = moved;
+
+    // The world's step carries the body: put it back and give it the
+    // velocity that takes it to the collision-free position this step.
+    m_body->SetTransform(startFrame);
+    m_body->SetLinearVelocity(Mul(Sub(result.position, start), 1.0f / dt));
+    return result;
+}
+
+} // namespace physics
+} // namespace sly

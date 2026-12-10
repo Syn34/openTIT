@@ -8,6 +8,9 @@
 // console offsets, and AnimHooks.cpp holds TODO stubs for the calls.
 #pragma once
 
+#include <vector>
+#include "ape/math/ApeMath.h"
+
 #include <cstdint>
 
 namespace sly {
@@ -15,6 +18,20 @@ namespace anim {
 
 // hkaAnimation (the clip data).
 class HkStreamReader;
+
+// hkQsTransform: translation, rotation (quaternion x, y, z, w), scale.
+struct HkQsTransform {
+    ape::Vec3 translation{ 0.0f, 0.0f, 0.0f, 0.0f };
+    ape::Vec4 rotation{ 0.0f, 0.0f, 0.0f, 1.0f };
+    ape::Vec3 scale{ 1.0f, 1.0f, 1.0f, 0.0f };
+};
+
+// One annotation returned by hkaAnimation::getAnnotations (12 bytes).
+struct HkaAnnotation {
+    uint32_t field_00 = 0;              // +0x00 bone / track index
+    float time = 0.0f;                  // +0x04
+    const char* text = nullptr;         // +0x08 (the game passes the pointer with bit 0 cleared)
+};
 
 struct HkaAnimation {
     enum Type : int32_t {
@@ -25,9 +42,21 @@ struct HkaAnimation {
     uint8_t referencedObject[8] = {};   // +0x00 vtable, memory size, reference count
     int32_t type = 0;                   // +0x08 m_type
     float duration = 0.0f;              // +0x0C m_duration
-    uint8_t field_10[0x0C] = {};        // +0x10 track counts, extracted motion
+    uint8_t field_10[0x08] = {};        // +0x10 track counts
+    void* extractedMotion = nullptr;    // +0x18 m_extractedMotion (hkaAnimatedReferenceFrame), may be null
     void* annotationTracks = nullptr;   // +0x1C m_annotationTracks (data)
     int32_t annotationTrackCount = 0;   // +0x20 m_annotationTracks (size)
+
+    // -- PC clip data ----------------------------------------------------
+    // The console clips are Havok compressed animations decoded by Havok's
+    // runtime. The port keeps a clip as uniformly spaced key frames of
+    // every transform track (Havok's interleaved uncompressed layout:
+    // frame-major, `transformTrackCount` transforms per frame) and its
+    // annotations as one flat list sorted by time.
+    int32_t transformTrackCount = 0;
+    int32_t frameCount = 0;
+    std::vector<HkQsTransform> frames;
+    std::vector<HkaAnnotation> annotations;
 };
 
 // hkaAnimationBinding.
@@ -38,14 +67,10 @@ struct HkaAnimationBinding {
     HkaAnimation* animation = nullptr;  // +0x0C m_animation
     uint8_t trackMaps[0x18] = {};       // +0x10 transform/float track index arrays
     int8_t blendHint = kBlend_Normal;   // +0x28 m_blendHint
+    // PC: m_transformTrackToBoneIndices (empty: track i drives bone i).
+    std::vector<int16_t> trackToBone;
 };
 
-// One annotation returned by hkaAnimation::getAnnotations (12 bytes).
-struct HkaAnnotation {
-    uint32_t field_00 = 0;              // +0x00 bone / track index
-    float time = 0.0f;                  // +0x04
-    const char* text = nullptr;         // +0x08 (the game passes the pointer with bit 0 cleared)
-};
 
 // hkaDefaultAnimationControl.
 struct HkaAnimationControl {
@@ -66,7 +91,11 @@ struct HkaAnimationControl {
     float playbackSpeed = 1.0f;         // +0x40 m_playbackSpeed
     uint32_t overflowCount = 0;         // +0x44 m_overflowCount (completed forward loops)
     uint32_t underflowCount = 0;        // +0x48 m_underflowCount
-    uint8_t field_4C[0x24] = {};        // +0x4C max cycles, ease curves
+    int32_t maxCycles = -1;             // +0x4C m_maxCycles (-1 = endless)
+    // +0x50 / +0x60 m_easeInCurve / m_easeOutCurve: cubic Bezier control
+    // values (x..w) of the weight over an ease.
+    ape::Vec4 easeInCurve{ 0.0f, 0.0f, 1.0f, 1.0f };
+    ape::Vec4 easeOutCurve{ 1.0f, 1.0f, 0.0f, 0.0f };
     float easeInvDuration = 0.0f;       // +0x70 m_easeInvDuration
     float easeT = 0.0f;                 // +0x74 m_easeT
     int32_t easeStatus = kEase_EasedIn; // +0x78 m_easeStatus (EaseStatus)
@@ -74,6 +103,10 @@ struct HkaAnimationControl {
     void** controlListeners = nullptr;  // +0x84 m_defaultListeners (data)
     int32_t controlListenerCount = 0;   // +0x88 (size)
     uint32_t controlListenerCapacity = 0; // +0x8C (capacity | flags)
+
+    // PC storage behind the hkArrays above (kept in step with them).
+    std::vector<uint8_t> trackWeightStorage;
+    std::vector<void*> listenerStorage;
 
     // Duration of the bound clip (0 without a binding).
     float Duration() const { return binding ? binding->animation->duration : 0.0f; }
@@ -85,9 +118,15 @@ struct HkaBone {
     uint32_t lockTranslation = 0;       // +0x04
 };
 struct HkaSkeleton {
-    uint8_t field_00[0x18] = {};
+    uint8_t field_00[0x0C] = {};        // +0x00 vtable, reference count, m_name
+    const int16_t* parentIndices = nullptr;  // +0x0C m_parentIndices (data, -1 = root)
+    int32_t parentCount = 0;            // +0x10 m_parentIndices (size)
+    int32_t parentCapacity = 0;         // +0x14
     HkaBone* bones = nullptr;           // +0x18 m_bones (data)
     int32_t boneCount = 0;              // +0x1C m_bones (size)
+    int32_t boneCapacity = 0;           // +0x20
+    const HkQsTransform* referencePose = nullptr;  // +0x24 m_referencePose (data)
+    int32_t referenceCount = 0;         // +0x28 m_referencePose (size)
 };
 
 // hkaAnimatedSkeleton: the controls blended into one pose.
@@ -102,10 +141,29 @@ struct HkaAnimatedSkeleton {
     // is pruned and cleared otherwise. NOTE: read as the reference pose
     // weight threshold bookkeeping; meaning not confirmed.
     int32_t field_24 = 0;
+
+    // PC storage behind m_animationControls (kept in step with it).
+    std::vector<HkaAnimationControl*> controlStorage;
 };
 
-// hkaPose (0x38 bytes, allocated from the Havok heap).
-struct HkaPose;
+// hkaPose (0x38 bytes on the console, allocated from the Havok heap). The
+// PC pose keeps the local transforms of every bone and a lazily rebuilt
+// model-space cache with one dirty flag per bone (hkaPose's
+// F_BONE_MODEL_DIRTY bit), the same contract as the console object.
+struct HkaPose {
+    const HkaSkeleton* skeleton = nullptr;
+    std::vector<HkQsTransform> local;
+    std::vector<ape::Matrix34> model;
+    std::vector<uint8_t> modelDirty;
+
+    int32_t BoneCount() const { return static_cast<int32_t>(local.size()); }
+    int32_t ParentOf(int32_t bone) const;
+    // Replaces a local transform; the model frames of the bone and of every
+    // bone after it (children always follow their parent) go stale.
+    void SetBoneLocalSpace(int32_t bone, const HkQsTransform& transform);
+    void SetToReferencePose();
+    const ape::Matrix34& BoneModelSpace(int32_t bone);
+};
 
 // -- Havok calls (TODO stubs in AnimHooks.cpp) ----------------------------------
 
@@ -121,9 +179,10 @@ void HkSkeletonSampleIntoPose(HkaAnimatedSkeleton* skeleton, HkaPose* pose);
 // returns how many were written (at most `max`).
 uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt, HkaAnnotation* out,
                                    uint32_t max);
-// new hkaDefaultAnimationControl (0x00A4C600) on `binding`, ease curves on,
-// `maxCycles` loops (-1 for endless).
-HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t maxCycles);
+// new hkaDefaultAnimationControl (0x00A4C600) on `binding`, `maxCycles`
+// loops (-1 for endless); `started` controls begin eased in at full
+// weight, the others eased out (weight 0) until they are eased in.
+HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t maxCycles, bool started = true);
 // hkaDefaultAnimationControl::addDefaultControlListener (0x00A4CC64).
 void HkControlAddListener(HkaAnimationControl* control, void* listener);
 // Appends to m_defaultListeners (hkArray growth through 0x007CCD60).
@@ -133,6 +192,19 @@ HkaAnimatedSkeleton* HkNewAnimatedSkeleton(const HkaSkeleton* skeleton);
 // new hkaPose for `skeleton` (arrays sized to its bones and float slots),
 // set to the reference pose (0x00A56E68).
 HkaPose* HkNewReferencePose(const HkaSkeleton* skeleton);
+// hkaDefaultAnimationControl virtual slot 8
+// (getExtractedMotionDeltaReferenceFrame): motion of the clip's extracted
+// reference frame over `dt` of the control's playback, as translation and
+// rotation (quaternion). False when the control has none.
+bool HkControlExtractedMotionDelta(HkaAnimationControl* control, float dt, ape::Vec3& translation,
+                                   ape::Vec4& rotation);
+// PC clip sampling (Havok hkaAnimation::sampleTracks): every transform
+// track of `animation` at `time` (clamped to the clip), blended between the
+// two nearest key frames; `out` holds transformTrackCount entries.
+void HkAnimationSampleTracks(const HkaAnimation* animation, float time, HkQsTransform* out);
+// Havok hkaDefaultAnimationControl::update: advances the ease, the weight
+// and the local time (loops, cycle limit, listener callbacks) by `dt`.
+void HkControlUpdate(HkaAnimationControl* control, float dt);
 // hkReferencedObject::removeReference (0x007D4EA8) / addReference (0x007D48C4).
 void HkRemoveReference(void* object);
 void HkAddReference(void* object);
@@ -161,6 +233,10 @@ HkaAnimationContainer* HkRootFindAnimationContainer(void* root);
 // Destroys a pose (its four hkArrays) and returns the 0x38 bytes to the
 // Havok heap of the thread's memory router.
 void HkPoseDelete(HkaPose* pose);
+// Model-space transform of a bone of the pose (hkaPose::getBoneModelSpace,
+// 0x00A571A8: the cached matrix when its "model dirty" flag is clear, else
+// rebuilt from the local transforms of the bone's chain).
+void HkPoseBoneModelSpace(HkaPose* pose, int32_t bone, ape::Matrix34& out);
 
 } // namespace anim
 } // namespace sly

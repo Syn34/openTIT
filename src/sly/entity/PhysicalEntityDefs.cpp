@@ -50,6 +50,9 @@ constexpr uint32_t kElem_Field150 = 0x03C599D8u;
 
 } // namespace
 
+// @func 0x0074596C PhysicalEntityDefDesc::PhysicalEntityDefDesc
+// NOTE: the console initialiser takes the fields as arguments; this is the
+// result for the constants its callers pass.
 PhysicalEntityDefDesc::PhysicalEntityDefDesc(const EntityDefDesc& loader)
     : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_Physical, loader)
 {

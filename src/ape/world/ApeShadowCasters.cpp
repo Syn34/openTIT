@@ -4,7 +4,9 @@
 #include "agl/AglRenderTarget.h"
 #include "agl/AglRenderThread.h"
 #include "agl/AglShadowMap.h"
+#include "agl/AglState.h"
 #include "agl/AglStencilShadow.h"
+#include "agl/gpu/CommandList.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
@@ -93,6 +95,46 @@ ApeShadowCasterJob ApeScene::BeginShadowCasterJob(uint32_t cascadesPerJob, uint3
     return BuildShadowCasterJob(cascadesPerJob, jobIndex);
 }
 
+// @func 0x0058D448 BeginWorldShadowCasterState
+// The cascade pass state (agl BeginShadowCasterState, inlined on the
+// console) with the depth offset of the world's shadow settings.
+void BeginWorldShadowCasterState()
+{
+    if (s_shadowState.settings)
+        agl::BeginShadowCasterState(*s_shadowState.settings);
+}
+
+// @func 0x0058D6E0 ApeScene::RenderShadowCascades
+// Every cascade of the world's shadow settings is drawn into its viewport
+// of the shared depth target; afterwards the settings count as rendered
+// for this frame.
+// Each cascade draws its caster records with the world's caster draw
+// (AglShadowMapBase::DrawCasterRecords, 0x0058D088).
+void ApeScene::RenderShadowCascades()
+{
+    WorldShadowState& state = s_shadowState;
+    agl::AglShadowSettings* settings = state.settings;
+    agl::StartView(state.target);
+    BeginWorldShadowCasterState();
+    agl::gpu::CommandList& cmd = agl::Cmd();
+    for (uint16_t i = 0; i < state.cascadeCount && settings; ++i) {
+        agl::AglShadowMap* cascade = settings->cascades[i];
+        if (!cascade)
+            continue;
+        const uint16_t* vp = cascade->viewport;
+        const float scale[4] = { float(vp[2]) * 0.5f, float(vp[3]) * -0.5f, 1.0f, 0.0f };
+        const float offset[4] = { float(vp[0]) + scale[0], float(vp[1]) + float(vp[3]) * 0.5f, 0.0f, 0.0f };
+        cmd.SetViewport(vp[0], vp[1], vp[2], vp[3], 0.0f, 1.0f, scale, offset);
+        cmd.SetScissor(vp[0], vp[1], vp[2], vp[3]);
+        cascade->DrawCasterRecords();
+    }
+    agl::EndShadowCasterState();
+    agl::InvalidateRenderState();
+    agl::FinishView(state.target, nullptr);
+    if (settings)
+        settings->flags |= agl::AglShadowSettings::kFlag_Rendered;
+}
+
 // @func 0x0058C9B0 AddShadowCaster
 // A record casts when it is a visible, defined, static instance with a
 // shadow mesh, opaque enough, in a region visible from the camera, and
@@ -132,6 +174,7 @@ void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job)
     caster.localBounds = &def->GetBounds();
     caster.mesh = reinterpret_cast<const agl::AglTopology*>(record->shadowMesh);
     caster.fade = fade;
+    caster.opacity = record->byteA8;
 
     const Vec3 center = { sphere.x, sphere.y, sphere.z, 0.0f };
     for (agl::AglShadowMap* cascade : job.cascades) {

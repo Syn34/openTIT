@@ -2188,10 +2188,144 @@ void HideoutMinigame::ShowTreasureView()
     }
     treasureViewBlend = 0.25f;
 }
-// TODO(0x003BCB20 HideoutMinigame::SelectStation)
+// @func 0x003BCB20 HideoutMinigame::SelectStation
+// The character select moves from station `from` on page `fromPage` to
+// station `to` on page `toPage` (page 0: the characters, page 1: the
+// ThiefNet laptop of the stations that have one). Entering page 1 starts the
+// shop (state 10 towards the shop with the character select's transition)
+// and swaps the hints for back / buy. On page 0 the new station plays its
+// selected clip, the old one its leave clip, the status element names the
+// character (and the job the current stage gives it) in the character's
+// colour, and the character view heads for the station's camera point.
 void HideoutMinigame::SelectStation(uint32_t from, uint32_t to, int32_t fromPage, int32_t toPage)
 {
-    (void)from; (void)to; (void)fromPage; (void)toPage;
+    constexpr uint32_t kClip_Selected = 0x9CD94DEFu;
+    constexpr uint32_t kClip_Laptop = 0xC20B1F0Cu;            // page 1, stations with a laptop
+    constexpr uint32_t kClip_ShopOpen = 0x7CDE2234u;          // entity 0xA1B86543
+    constexpr uint32_t kHud_ButtonLeft = 0xFC2DCDC9u;
+    constexpr uint32_t kHud_ButtonRight = 0x77C531F4u;
+    constexpr uint32_t kPoint_UpgradeMarker = 0x7B7009C8u;
+    const int32_t pageDelta = toPage - fromPage;
+
+    if (toPage == 1) {
+        if (upgradeMarker)
+            upgradeMarker->SetVisible(false, true);
+        SetState(0, 10);
+        SetState(1, 0);
+        ChangeData().scriptState = config->characterSelect.field_10[0];
+        ChangeData().nextView = view;
+        ChangeData().action = kAction_Shop;
+        if (entity62C) {
+            if (components::AnimComponent* anim = AnimOf(entity62C))
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_ShopOpen, 0, false, -1);
+        }
+        if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+            status->Show(false, true, false);
+        hud::ShowByName(kHud_ThiefNetTitle, false, true, false);
+        hud::ShowByName(kHud_E85E, false, true, false);
+        auto showHint = [](uint32_t name, const char* text) {
+            if (hud::HudObject* hint = hud::Find(name)) {
+                hud::SetFieldText(hint, text, 0);
+                if (!hint->object || !hint->object->IsVisible())
+                    hint->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTintColor);
+            }
+        };
+        showHint(kHud_ButtonLeft, "$HIDEOUT_BUTTON_BACK");
+        showHint(kHud_ButtonRight, "$BUTTON_X $HIDEOUT_BUY");
+    }
+
+    const bool shortSelect = CurrentLanguage() == kLang_Russian;
+    game::JobManager* jobs = game::GetJobManager();
+    uint32_t finalState = 0;
+    for (uint32_t i = 0; i < stations.Count(); ++i) {
+        Station& station = stations[i];
+        const StationConfig* cfg = station.config;
+        entity::Entity* character = station.entity;
+        const bool isFrom = i == from;
+        const bool isTo = i == to;
+        uint32_t clip = 0;
+
+        if (toPage == 1) {
+            if (cfg->field_F9)
+                clip = kClip_Laptop;
+        } else if (toPage == 0) {
+            if (isTo) {
+                // The character view heads for the station's camera point
+                // (the character itself without one).
+                finalState = cfg->field_F0;
+                if (ape::world::ApeObj* viewObject = BoundObject(script, kVar_CharacterView)) {
+                    ape::Vec3 target = character->Position();
+                    if (ape::world::ApeObj* point = ape::world::FindInstance(cfg->field_E0, 0))
+                        target = point->GetWorld().translation;
+                    else
+                        ape::TempHexString(cfg->field_E0);   // NOTE: the console warns about the missing point
+                    characterView.target = target;
+                    characterView.position = viewObject->GetLocal().translation;
+                    characterBlend = 0.0f;
+                    if (isFrom) {
+                        characterBlend = 0.25f;
+                        if (!jobs->CurrentStageUsesCharacter(ape::HashNameNoCase(cfg->field_04)))
+                            viewObject->SetVisible(true, true);
+                    }
+                }
+            }
+            if (pageDelta != 0) {
+                if (isTo)
+                    clip = kClip_Selected;
+                else if (cfg->field_F9 && fromPage == 1)
+                    clip = Station::kState_Selectable;
+            } else if (isTo) {
+                clip = kClip_Selected;
+            } else if (isFrom) {
+                clip = kClip_LeaveCharacter;
+            }
+            if (isTo)
+                ShowStationText(station, shortSelect);
+        }
+        if (clip) {
+            station.state = clip;
+            station.flags |= Station::kFlag_PlayState;
+        }
+    }
+    if (finalState && script)
+        script->SetStateAndUpdate(finalState);
+    (void)kPoint_UpgradeMarker;
+}
+
+// Part of 0x003BCB20: the selected station's texts. Element 0xE85E3DE6 is
+// pinned over the upgrade marker's point; the status element names the
+// character (with the job the current stage gives it) in its colour.
+void HideoutMinigame::ShowStationText(const Station& station, bool shortSelect)
+{
+    constexpr uint32_t kPoint_UpgradeMarker = 0x7B7009C8u;
+    const StationConfig* cfg = station.config;
+    if (hud::HudObject* element = hud::Find(kHud_E85E); element && element->object)
+        PinHudToInstance(kHud_E85E, kPoint_UpgradeMarker);
+    hud::HudObject* status = hud::Find(kHud_StatusElement);
+    if (!status)
+        return;
+    const char* name = cfg->field_86[0] ? cfg->field_86 : cfg->field_04;
+    game::JobManager* jobs = game::GetJobManager();
+    const uint32_t characterHash = ape::HashNameNoCase(cfg->field_04);
+    const char* text;
+    if (jobs->CurrentStageUsesCharacter(characterHash)) {
+        const game::Episode* job = jobs->CurrentStageJobForCharacter(characterHash);
+        char title[0x100] = {};
+        if (ape::StringTable* strings = ape::GetGuiStringTable())
+            ape::StrPrintf(title, sizeof(title), strings->Find("STR_STRING_IN_QUOTES", "%s", false), job->name);
+        else
+            ape::StrNCopy(title, job->name, sizeof(title));
+        text = shortSelect
+                   ? ape::TempFormat("%s%s $HIDEOUT_JOB_AVAILABLE %s $HIDEOUT_SELECT", cfg->field_45, name, title)
+                   : ape::TempFormat("%s%s $HIDEOUT_JOB_AVAILABLE %s $HIDEOUT_SELECT %s.", cfg->field_45, name,
+                                     title, name);
+    } else {
+        text = shortSelect ? "$HIDEOUT_SELECT" : ape::TempFormat("$HIDEOUT_SELECT %s.", name);
+    }
+    const uint32_t defName = station.entity ? station.entity->def->DefSlot4() : 0;
+    const ape::xml::Color8 color = CharacterHudColor(defName, ape::xml::Color8(0xFF, 0xFF, 0xFF, 0xFF));   // NOTE: fallback 0x01164CA0, assumed white
+    const uint8_t tint[4] = {color.r, color.g, color.b, color.a};
+    status->ShowText(-1.0f, text, true, false, nullptr, tint);
 }
 
 } // namespace gameplay

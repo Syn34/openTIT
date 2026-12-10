@@ -44,6 +44,7 @@ class AnimLayer {
 public:
     // Layer flags (+0x0C).
     enum Flags : uint32_t {
+        kFlag_RootFromTime = 1u << 21,   // root motion follows the control's time, not dt
         kFlag_Paused       = 1u << 22,   // playback speed 0
         kFlag_Reverse      = 1u << 23,   // playback speed < 0
         kFlag_Forward      = 1u << 24,   // playback speed > 0
@@ -73,7 +74,10 @@ public:
     // control: binds a skeleton named after the clip when unbound, eases the
     // other controls out over `blendTime` (unless the clip is additive) and
     // eases the new control in, starting at `startTime` with `speed`.
-    void Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime, bool loop);
+    // `easeCurve` 0..2 picks the ease curves (smooth, linear, late; others
+    // keep the defaults) and a non-zero `weightList` the bone weights.
+    void Play(HkaAnimationBinding* binding, float speed, float blendTime, float startTime, bool loop,
+              int easeCurve = -1, uint32_t weightList = 0);
     // 0x003535C4: adds a secondary control for `binding` playing at `speed`
     // from `time` (looping endlessly when `loop`), then applies the bone
     // weight list named `weightList` (0 = none).
@@ -100,6 +104,11 @@ public:
     void Stop(bool remove);
     // 0x00353DC8: eases the secondary control out at once.
     void StopSecondary();
+    // Motion of the main clip's extracted root over `dt` as a transform
+    // (identity when the clip has no root track or did not move; `out` is
+    // left alone without a main control). Layers with kFlag_RootFromTime
+    // take the control's time advanced since the last call instead of `dt`.
+    void RootMotionDelta(float dt, ape::Matrix34& out);
     // 0x00353EB0 / 0x00353F98: the main / secondary control has finished
     // (eased out, at the clip end in the playing direction unless looping
     // or paused, or with `countLoops` after a completed loop).
@@ -119,7 +128,9 @@ public:
     HkaPose* pose = nullptr;                  // +0x1C
     HkaAnimationControl* control = nullptr;   // +0x20 main control (owned by the skeleton)
     HkaAnimationControl* secondary = nullptr; // +0x24
-    uint32_t field_28 = 0;                    // +0x28
+    // +0x28: main control time at the last root motion step of a layer
+    // with kFlag_RootFromTime.
+    float lastRootTime = 0.0f;
 
 protected:
     // Done test shared by IsDone/IsSecondaryDone: `c` is tested against the

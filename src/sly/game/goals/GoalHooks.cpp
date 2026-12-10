@@ -237,6 +237,9 @@ gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void*
     case MinigameKind::Fishing:
         return new gameplay::FishingMinigame(game, static_cast<const FishingConfig*>(config),
                                              kGoalScriptLibrary, owner);
+    case MinigameKind::Qte:
+        return new gameplay::QteMinigame(game, static_cast<const GoalQteGame::Config*>(config),
+                                         kGoalScriptLibrary, owner);
     default:
         // TODO: the other minigame constructors are not ported yet.
         return nullptr;

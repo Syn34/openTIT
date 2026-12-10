@@ -112,6 +112,8 @@ struct RandomState {
     uint32_t seed;
 };
 float RandomUnit(RandomState& state);
+// Same scaled to [-1, 1].
+float RandomSigned(RandomState& state);
 // Integer in [minValue, maxValue] taken from the current seed (then one
 // generator step).
 int RandomInt(RandomState& state, int minValue, int maxValue);

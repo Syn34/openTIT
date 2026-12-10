@@ -111,6 +111,8 @@ enum class ObjectType : uint8_t {
 // Base of bodies and phantoms (hkpWorldObject): name, filter word, the
 // user property list and the world the object is in. A WorldObject pointer
 // is what the hook layers hand around as a "collidable".
+class Constraint;
+
 class WorldObject {
 public:
     virtual ~WorldObject();
@@ -262,8 +264,13 @@ public:
     float MaxAngularVelocity() const { return m_maxAngularVelocity; }
     void SetMaxAngularVelocity(float value) { m_maxAngularVelocity = value; }
 
-    // Centre of mass in world space (the shape centre).
+    // Centre of mass in world space: the shape centre unless a local centre
+    // of mass was set (hkpRigidBody::setCenterOfMassLocal).
     ape::Vec3 CenterOfMass() const;
+    // Centre of mass in the body's frame.
+    ape::Vec3 LocalCenterOfMass() const;
+    void SetLocalCenterOfMass(const ape::Vec3& local) { m_localCom = local; m_hasLocalCom = true; }
+    void ClearLocalCenterOfMass() { m_hasLocalCom = false; }
 
     ape::Aabb WorldBounds() const override;
 
@@ -291,6 +298,8 @@ private:
     float m_maxAngularVelocity = 200.0f;
     bool m_active = true;
     float m_sleepTime = 0.0f;
+    bool m_hasLocalCom = false;
+    ape::Vec3 m_localCom{ 0.0f, 0.0f, 0.0f, 0.0f };
     std::vector<std::pair<const void*, std::unique_ptr<ContactListener>>> m_contactListeners;
     std::vector<std::pair<const void*, std::unique_ptr<EntityListener>>> m_entityListeners;
 };
@@ -392,6 +401,15 @@ struct RayResult {
     WorldObject* object = nullptr;
 };
 
+// One body touching another right now (an hkpRootCdPoint of the
+// character body's contact collector on the console).
+struct BodyContact {
+    ape::Vec3 position{ 0.0f, 0.0f, 0.0f, 0.0f };  // on the queried body's surface
+    ape::Vec3 normal{ 0.0f, 1.0f, 0.0f, 0.0f };    // from the other body towards the queried one
+    float depth = 0.0f;                            // penetration
+    Body* other = nullptr;
+};
+
 // -- the world ---------------------------------------------------------------------------
 
 class World {
@@ -404,6 +422,11 @@ public:
     void Remove(WorldObject* object);
     void AddAction(Action* action);       // the world takes ownership
     void RemoveAction(Action* action);
+    // Constraints (PhysicsConstraints.h): the world holds a reference while
+    // one is in it; a body leaving the world takes its constraints along.
+    void AddConstraint(Constraint* constraint);
+    void RemoveConstraint(Constraint* constraint);
+    const std::vector<Constraint*>& Constraints() const { return m_constraints; }
 
     const std::vector<Body*>& Bodies() const { return m_bodies; }
     const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
@@ -444,10 +467,22 @@ public:
     int CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
                      const WorldObject* ignore, std::vector<ShapeCastResult>& out) const;
 
+    // The bodies `body` overlaps now, filtered by the collision filter
+    // (contact points of hkpCharacterRigidBody on the console). Appends to
+    // `out` and returns the number found.
+    int ContactsOf(const Body& body, std::vector<BodyContact>& out) const;
+
     // Template bodies of the level's physics data, by name (the bodies of the
     // level's Havok packfile on the console).
     void RegisterNamedBody(Body* body);
     Body* FindNamedBody(const char* name) const;
+
+    // Character bodies driven this frame (the game physics world's list,
+    // +0x20 on the console): each character component adds its body every
+    // update and takes it off when it goes away.
+    void AddFrameBody(Body* body);
+    void RemoveFrameBody(Body* body);
+    const std::vector<Body*>& FrameBodies() const { return m_frameBodies; }
 
 private:
     friend class Phantom;
@@ -457,7 +492,9 @@ private:
     std::vector<Body*> m_bodies;
     std::vector<Phantom*> m_phantoms;
     std::vector<std::unique_ptr<Action>> m_actions;
+    std::vector<Constraint*> m_constraints;
     std::vector<Body*> m_namedBodies;
+    std::vector<Body*> m_frameBodies;
     std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
     float m_gravity = -9.81f;
     uint32_t m_lastGroup = 0;

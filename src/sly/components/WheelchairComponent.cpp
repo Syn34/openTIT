@@ -6,6 +6,8 @@
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSkeleton.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeInstances.h"
 #include "ape/math/ApeMath.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/components/ComponentHooks.h"
@@ -60,6 +62,155 @@ void LetGo(entity::Entity* e)
 }
 
 } // namespace
+
+namespace {
+
+// Rim segments of a wheel are the bones right after the hub's first child
+// whose parent is the hub, up to the first of these marker bones.
+constexpr uint32_t kRimEndMarkerA = 0xCBD46427u;
+constexpr uint32_t kRimEndMarkerB = 0xCBD46421u;
+// Ability whose availability shows the wheel spinners.
+constexpr int kAbility_Spinners = 0x6A;
+// Collision filter word of the shield body.
+constexpr uint32_t kShieldFilterInfo = 9;
+
+} // namespace
+
+// @func 0x00254CA0 WheelchairComponent::WheelchairComponent
+WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : EntityComponent(desc)
+{
+    flags = (desc->chairType & 1 ? kFlag_AltWheels : 0u) | (kNoRemote << 23);
+    field_184 &= 0x7FFF;
+
+    auto* character = static_cast<entity::Character*>(owner);
+    ape::world::ApeObj* model = owner->object;
+    ape::world::ApeSkeleton* skeleton = model ? model->GetSkeleton() : nullptr;
+
+    // Wheels.
+    const uint32_t wheelBones[kArmCount] = {desc->wheelBoneL, desc->wheelBoneR};
+    for (int i = 0; i < kArmCount; ++i) {
+        Attachment& wheel = attachments[i];
+        wheel = Attachment{};
+        wheel.bone = int16_t(owner->FindBone(wheelBones[i]));
+        if (wheel.bone >= 0 && skeleton) {
+            const int count = skeleton->numBones;
+            int k = 0;
+            while (k < count && skeleton->bones[k].def->parent != wheel.bone)
+                ++k;
+            if (k < count) {
+                wheel.firstPart = int16_t(k);
+                int last = k + 1;
+                while (last < count) {
+                    const ape::world::ApeSkeletonDefBone* bone = skeleton->bones[last].def;
+                    if (bone->parent != wheel.bone || bone->nameHash == kRimEndMarkerA ||
+                        bone->nameHash == kRimEndMarkerB)
+                        break;
+                    ++last;
+                }
+                wheel.lastPart = int16_t(last - 1);
+            }
+        }
+        wheel.fxHandle = 0;
+    }
+
+    chairBone = int16_t(owner->FindBone(desc->chairBone));
+
+    // Arms: IK chain, root and followers.
+    for (int i = 0; i < kArmCount; ++i) {
+        Arm& arm = arms[i];
+        arm = Arm{};
+        arm.rootBone = 0;
+        for (int16_t& b : arm.bones)
+            b = 0;
+        for (Arm::Follower& f : arm.followers)
+            f = {0, 0};
+
+        while (arm.boneCount < 16 && desc->armIkBones[i][arm.boneCount] != 0) {
+            const uint32_t name = desc->armIkBones[i][arm.boneCount];
+            const int bone = owner->FindBone(name);
+            arm.bones[arm.boneCount] = int16_t(bone);
+            if (bone < 0) {
+                ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, bone %d ('%s') not found.",
+                                ape::TempHexString(id), character->GetDebugName(), i, arm.boneCount + 1,
+                                ape::TempHexString(name));
+                break;
+            }
+            ++arm.boneCount;
+        }
+
+        if (desc->armRoot[i] != 0)
+            arm.rootBone = int16_t(owner->FindBone(desc->armRoot[i]));
+        else if (arm.boneCount != 0 && skeleton)
+            arm.rootBone = skeleton->bones[arm.bones[0]].def->parent;
+        if (arm.rootBone < 0)
+            ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, root bone not found.",
+                            ape::TempHexString(id), character->GetDebugName(), i);
+
+        while (arm.slaveCount < 8) {
+            const WheelchairSlave& slave = desc->armSlaves[i][arm.slaveCount];
+            if (slave.name == 0 || slave.parent == 0)
+                break;
+            Arm::Follower& f = arm.followers[arm.slaveCount];
+            f.bone = int16_t(owner->FindBone(slave.name));
+            if (f.bone >= 0)
+                f.leader = int16_t(owner->FindBone(slave.parent));
+            if (f.bone < 0 || f.leader < 0) {
+                ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, slave %d ('%s', parent '%s') not found.",
+                                ape::TempHexString(id), character->GetDebugName(), i, arm.slaveCount + 1,
+                                ape::TempHexString(slave.name), ape::TempHexString(slave.parent));
+                break;
+            }
+            ++arm.slaveCount;
+        }
+    }
+
+    if (model)
+        model->SetBoundingRadius(g_wheelchairArmBoundRadius);
+
+    // The shield: a keyframed sphere at the shield offset in the owner's frame.
+    const float* offset = g_wheelchairShieldOffset.Get();
+    const ape::Vec3 local = {offset[0], offset[1], offset[2], 0.0f};
+    ape::Vec3 center;
+    ape::Matrix34TransformPoint(center, local, owner->transform);
+    objects::PrimitiveBodyInfo info;
+    ape::Matrix34FromRotationTranslation(info.transform, owner->transform, center);
+    info.mass = 1.0f;
+    info.filterInfo = kShieldFilterInfo;
+    info.motion = objects::BodyMotion::Keyframed;
+    info.name = ape::TempFormat("%s_WCShield", character->GetDebugName());
+    body = objects::CreateSphereBody(g_wheelchairShieldRadius, info);
+
+    script = owner->StartScript(ape::HashNameNoCase(ape::TempFormat("%s_Wheelchair_Shield_FX", owner->def->name)), 0,
+                                false);
+    if (script) {
+        script->SetRemoveWhenFinished(false);
+        ape::ApeAnimScriptInstance::Register(script);
+    }
+
+    ResetArms(true);
+    SetRemoteType(0);
+
+    // One spinner per wheel.
+    ape::world::ApeDef** found = ape::world::GetDefMap(ape::world::kObjType_GeomDef).Find(desc->hash24);
+    ape::world::ApeDef* spinnerDef = found ? *found : nullptr;
+    if (!spinnerDef) {
+        if (desc->hash24 != 0)
+            ape::TempFormat("Wheelchair %s: couldn't find spinner def %s.", ape::TempHexString(desc->name),
+                            ape::TempHexString(desc->hash24));
+        return;
+    }
+    for (int i = 0; i < kArmCount; ++i) {
+        Attachment& wheel = attachments[i];
+        if (wheel.bone < 0)
+            continue;
+        ape::world::ApeObj* spinner = ape::world::CreateGeomInstance(spinnerDef, false);
+        wheel.geometry = spinner;
+        spinner->SetName(ape::TempFormat("%s_Spnr%d", owner->def->name, i), true);
+        spinner->SetVisible(character->abilities.IsUsable(kAbility_Spinners), false);
+        if (model && skeleton)
+            model->AttachChild(spinner, skeleton->bones[wheel.bone].def->parent);
+    }
+}
 
 // @func 0x002BC728 WheelchairComponent::~WheelchairComponent
 // @func 0x002BCA1C WheelchairComponent::~WheelchairComponent (deleting)

@@ -60,22 +60,61 @@ struct VehicleKitData {
     std::vector<int8_t> numWheelsPerAxle;      // +0x98
 };
 
+struct RaycastVehicle;
+struct VehicleDriverStatus;
+
+// What the driver input hands to the other components each step
+// (hkpVehicleDriverInput::FilteredDriverInputOutput).
+struct VehicleFilteredInput {
+    float accelerator = 0.0f;                  // +0x00 0..1
+    float brake = 0.0f;                        // +0x04 0..1
+    float steering = 0.0f;                     // +0x08 -1..1
+    bool handbrake = false;                    // +0x0C
+    bool reverse = false;                      // +0x0D
+};
+
+// What the steering hands on (hkpVehicleSteering::SteeringAnglesOutput).
+struct VehicleSteeringOutput {
+    float mainAngle = 0.0f;                    // +0x00 after the speed reduction
+    float mainAngleNoReduction = 0.0f;         // +0x04
+    std::vector<float> wheelAngles;            // +0x08 per wheel
+};
+
 // Analog driver input (hkpVehicleDefaultAnalogDriverInput, 0x20 bytes; the
-// game subclass also knows its vehicle entity).
+// game subclass, vtable 0x00B1B960, also knows its vehicle entity).
 struct VehicleDriverInput {
+    // Filters the driver status into pedal and wheel inputs (the default
+    // analog input), then the game's idle brake: a wheeled vehicle whose
+    // <Controls> enable it (flag +0x37) and that stands with all wheels on
+    // the ground and the throttle released (|y| < 0.05) brakes at least
+    // min..max of its controls (+0x38/+0x3C) ramped in with t^4 over +0x40
+    // seconds, with the handbrake once slower than 0.5 u/s; field_1C
+    // counts the idle time (0 again otherwise).
+    void CalcDriverInput(float dt, const RaycastVehicle& vehicle, const VehicleDriverStatus& status,
+                         VehicleFilteredInput& out);
+
     float slopeChangePointX = 0.0f;            // +0x08
     float initialSlope = 0.0f;                 // +0x0C
     float deadZone = 0.0f;                     // +0x10
     bool autoReverse = false;                  // +0x14
     entity::Entity* owner = nullptr;           // +0x18 the game subclass's vehicle
-    uint32_t field_1C = 0;                     // +0x1C
+    float field_1C = 0.0f;                     // +0x1C idle time of the idle brake
 };
 
-// Steering (hkpVehicleDefaultSteering, 0xB0 bytes).
+// Steering (hkpVehicleDefaultSteering; the game subclass, vtable
+// 0x00B1B940, keeps the last output for the wheel visuals).
 struct VehicleSteering {
+    // The default steering for `forwardSpeed` (main angle = input times the
+    // maximum, reduced by (full-angle speed / speed)^2 above the full-angle
+    // speed; steering wheels take it), then records the output.
+    void CalcSteering(float forwardSpeed, const VehicleFilteredInput& input, VehicleSteeringOutput& out);
+
     float maxSteeringAngle = 0.0f;             // +0x08 radians
     float maxSpeedFullSteeringAngle = 0.0f;    // +0x0C
     std::vector<uint8_t> doesWheelSteer;       // +0x10
+    float lastMainAngle = 0.0f;                // +0x1C game subclass: last output
+    float lastMainAngleNoReduction = 0.0f;     // +0x20
+    std::vector<float> lastWheelAngles;        // +0x24
 };
 
 // Engine (hkpVehicleDefaultEngine, 0x30 bytes).

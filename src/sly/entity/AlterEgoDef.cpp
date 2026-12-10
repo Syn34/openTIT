@@ -40,6 +40,7 @@ float* DamageField(PropDamageSettings& damage, int index)
 
 } // namespace
 
+// @func 0x0074DC64 AlterEgoDefDesc::AlterEgoDefDesc
 // The class defaults (inline constructor 0x0074DC64 as the factory and the
 // parser call it).
 AlterEgoDefDesc::AlterEgoDefDesc(uint32_t bits, const EntityDefDesc& loader)

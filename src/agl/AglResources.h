@@ -322,11 +322,15 @@ public:
 
     enum BlendMode {
         kBlend_None = 0,         // opaque (or an unrecognised combination)
+        kBlend_Replace = 1,      // SetBlendMode only: blending on with one, zero
         kBlend_Alpha = 2,        // src alpha, 1 - src alpha
         kBlend_Additive = 3,     // src alpha, one
         kBlend_Subtractive = 4,  // src alpha, one, reverse subtract
     };
     BlendMode GetBlendMode() const;
+    // Sets the blend state of a mode (kBlend_None switches blending off);
+    // other values change nothing.
+    void SetBlendMode(int mode);
 
     enum Flags : uint8_t {
         kFlag_08  = 0x08,

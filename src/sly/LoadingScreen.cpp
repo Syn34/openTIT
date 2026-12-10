@@ -11,6 +11,11 @@
 #include "agl/AglInit.h"
 #include "agl/AglTexture.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/AglState.h"
+#include "agl/AglPrimitives.h"
+#include "agl/AglDrawBucket.h"
+#include "agl/AglShaderClass.h"
+#include "ape/math/ApeMath.h"
 #include "ape/level/ApeGui.h"
 #include "platform/Platform.h"
 #include "sly/game/AppRuntime.h"
@@ -81,13 +86,118 @@ void PollOrExit()
     AppExit();
 }
 
-// One frame of the loading screen: the icon over the GUI target.
-// TODO(0x000ACA50 DrawLoadingScreen): the console draws the textured,
-// zooming icon quad straight into the command buffer (once per eye in
-// stereo); the port draws nothing yet, so the thread renders no frames.
+agl::AglRenderTarget* g_guiTarget = nullptr;      // 0x00F558E4
+agl::AglTextureImage* g_guiImage = nullptr;       // 0x00F55904
+constexpr float kReferenceWidth = 1280.0f;        // the GUI is laid out for 1280 pixels
+constexpr float kReferenceHeight = 720.0f;
+
+// Vertex of the loading screen quads (the debug vertex layout): clip-space
+// position, colour, texture coordinates.
+struct ScreenVertex {
+    float position[3];
+    uint8_t color[4];
+    float uv[2];
+};
+static_assert(sizeof(ScreenVertex) == 24, "loading screen vertex layout");
+
+// The GUI target cut in three bands (0x00F64344 / 0x00F643A4 / 0x00F64404),
+// drawn as triangle strips: the middle band holds the icon and zooms, the
+// top and bottom bands stay put.
+constexpr ScreenVertex kIconBand[4] = {
+    {{1.0f, 1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.62f, 0.38f}},
+    {{-1.0f, 1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.38f, 0.38f}},
+    {{1.0f, -1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.62f, 0.62f}},
+    {{-1.0f, -1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.38f, 0.62f}},
+};
+constexpr ScreenVertex kBottomBand[4] = {
+    {{1.0f, -0.24f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 0.62f}},
+    {{-1.0f, -0.24f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 0.62f}},
+    {{1.0f, -1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 1.0f}},
+    {{-1.0f, -1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 1.0f}},
+};
+constexpr ScreenVertex kTopBand[4] = {
+    {{1.0f, 1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 0.0f}},
+    {{-1.0f, 1.0f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 0.0f}},
+    {{1.0f, 0.24f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 0.38f}},
+    {{-1.0f, 0.24f, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 0.38f}},
+};
+
+// Screen matrix of the quads (0x00F9CE80, transposed rows for vertex
+// constants 0..3). NOTE: built by the console's unported draw set-up; the
+// quads are already in clip space, so the port uses the identity.
+constexpr float kScreenMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+// @func 0x000ACA50 DrawLoadingScreen
+// One frame of the loading screen: clears the target and draws the GUI
+// target's image. Its middle band (the icon) pulses: the zoom follows
+// 1 - sin over a Game.LoadingScreen.ZoomSpeed second cycle, down to
+// ZoomScale of the full size. Without the GUI the image alone is drawn
+// pulsing, at its own pixel size, a little above the centre.
+// NOTE: the console binds its own vertex/fragment programs (0x00F558FC /
+// 0x00F55900); the port draws with the textured debug material.
 void DrawLoadingScreen(uint64_t now)
 {
-    (void)now;
+    LoadingScreenState& s = State();
+    agl::ClearTargets(1.0f, 0xF3, 0xFF000000u, 0, 0xFF);
+    agl::BindTechniquePrograms(agl::GetDebugMaterial(1)->shaderClass->GetTechnique(0));
+
+    // Zoom cycle; the start time moves on by whole cycles.
+    const double ticksPerUsec = double(plat::GetTimeBaseFrequency()) / 1e6;
+    const float period = g_loadingScreenZoomSpeed;
+    const uint64_t periodTicks = uint64_t(double(period * 1000.0f * 1000.0f) * ticksPerUsec);
+    if (now - s.startTicks > periodTicks)
+        s.startTicks += periodTicks;
+    const uint32_t elapsedUsec = uint32_t(double(now - s.startTicks) / ticksPerUsec);
+    const float phase = float(elapsedUsec) / 1000.0f / 1000.0f / period * 3.14159274f;
+    const float minimum = g_loadingScreenZoomScale;
+    s.zoom = ((1.0f - ape::FastSin(phase)) * (1.0f - minimum) + minimum) * kInitialZoom;
+
+    float zoomed[16];
+    for (int i = 0; i < 16; ++i)
+        zoomed[i] = i < 12 ? kScreenMatrix[i] * s.zoom : kScreenMatrix[i];
+    agl::gpu::CommandList& cmd = agl::Cmd();
+    cmd.SetVertexProgramConstants(0, 16, zoomed);
+    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    cmd.SetVertexProgramConstants(4, 4, white);
+
+    const bool depth = agl::GetRenderState().depthEnabled;
+    cmd.SetBlendEnable(false);
+    cmd.SetDepthTestEnable(depth);
+    cmd.SetDepthFunc(agl::gpu::CompareFunc::LEqual);
+    cmd.SetDepthMask(depth);
+    cmd.SetCullFaceEnable(false);
+    if (g_guiImage)
+        agl::BindTexture(g_guiImage, 0, 1);
+
+    const agl::AglVertexDecl& decl = *agl::GetDebugVertexDecl(false);
+    auto draw = [&](const ScreenVertex* quad) {
+        agl::DrawInlineVertices(agl::gpu::PrimitiveType::TriangleStrip, 4, quad, decl);
+    };
+    if (s.guiReady) {
+        draw(kIconBand);
+        cmd.SetVertexProgramConstants(0, 16, kScreenMatrix);
+        draw(kBottomBand);
+        draw(kTopBand);
+        return;
+    }
+    if (!g_guiImage)
+        return;
+    // The image at its pixel size on a 1280x720 screen (the display aspect
+    // folded in), scaled up by the inverse of the base zoom.
+    // NOTE: the console reads the display aspect from its runtime block
+    // (0x010C5A30); the port takes it from the video output.
+    const bool wide = agl::GetVideoOutput().aspect == agl::kVideoAspect_16_9;
+    const float aspectFix = (wide ? 16.0f / 9.0f : 4.0f / 3.0f) * 9.0f / 16.0f;
+    const float halfWidth = float(g_guiImage->desc.width) / kReferenceWidth / kInitialZoom / aspectFix;
+    const float halfHeight = float(g_guiImage->desc.height) / kReferenceHeight / kInitialZoom;
+    const float lift = (1.0f / 18.0f) / kInitialZoom;
+    const ScreenVertex quad[4] = {
+        {{halfWidth, halfHeight + lift, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 0.0f}},
+        {{-halfWidth, halfHeight + lift, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 0.0f}},
+        {{halfWidth, -halfHeight + lift, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {1.0f, 1.0f}},
+        {{-halfWidth, -halfHeight + lift, 0.0f}, {0xFF, 0xFF, 0xFF, 0x00}, {0.0f, 1.0f}},
+    };
+    draw(quad);
 }
 
 } // namespace
@@ -96,7 +206,7 @@ void DrawLoadingScreen(uint64_t now)
 // the loading music and find the loading screen GUI and its labels.
 // NOTE: the console's draw resources (the icon's vertex declaration, the
 // built-in material's shader constants and the screen matrix) belong to
-// the unported draw (0x000ACA50) and are not made here.
+// the draw (0x000ACA50), which uses the debug material and layout instead.
 // @func 0x000ABBE0 LoadingScreenInit
 void LoadingScreenInit(bool firstBoot)
 {
@@ -118,11 +228,6 @@ void LoadingScreenInit(bool firstBoot)
     s.topText = ape::FindGuiObject("TopText.Clip.text", s.gui);
 }
 
-namespace {
-agl::AglRenderTarget* g_guiTarget = nullptr;      // 0x00F558E4
-agl::AglTextureImage* g_guiImage = nullptr;       // 0x00F55904
-constexpr float kReferenceWidth = 1280.0f;        // the GUI is laid out for 1280 pixels
-} // namespace
 
 // NOTE: the console sizes the target from the engine configuration's
 // render size (+0x04/+0x06); the port takes the video output's 2D mode.

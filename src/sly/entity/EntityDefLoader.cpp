@@ -299,6 +299,9 @@ EntityDef* LoadEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
     return def;
 }
 
+// @func 0x00745D88 ActorDefDesc::ActorDefDesc
+// NOTE: the console initialiser takes every field as an argument; its callers
+// all pass the constants folded in here.
 ActorDefDesc::ActorDefDesc(const EntityDefDesc& loader)
     : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_Actor, loader)
 {

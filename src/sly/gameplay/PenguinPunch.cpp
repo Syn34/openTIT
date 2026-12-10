@@ -58,6 +58,7 @@ constexpr uint32_t kClip_PenguinFall    = 0xB21F21C2u;
 constexpr uint32_t kClip_PenguinHit     = 0xD6A0734Fu;
 // The anim script transform variable and states.
 constexpr uint32_t kVar_Transform = 0x87208BC1u;
+constexpr uint32_t kVar_PenguinWins = 0x1B2EEF42u; // same counter as PenguinBalance
 constexpr uint32_t kState_StandInHit  = 0x293DFBD5u;
 constexpr uint32_t kState_StandInMiss = 0xFE83C4DAu;
 constexpr uint32_t kState_PenguinTossed  = 0x002005F4u;
@@ -622,11 +623,16 @@ bool PenguinPunchMinigame::HandleGameMessage(const Message& message)
                 resultPending = true;
                 if (game::JobManager* jobs = game::GetJobManager()) {
                     if (game::Episode* job = jobs->instance) {
+                        // The job keeps the win count shared by the penguin games.
                         TextField text;
                         text.Clear();
+                        text.uintValue = 1;
+                        text.id = kVar_PenguinWins;
+                        text.flagA = kBinding_UInt;
                         job->LoadText(text);
+                        ++text.uintValue;
                         job->StoreText(text);
-                        SetCounterText(kHud_ResultText, 2, 0);
+                        SetCounterText(kHud_ResultText, static_cast<int32_t>(text.uintValue), 0);
                         SetCounterText(kHud_ResultText, 6, 1);
                     }
                 }
@@ -701,11 +707,16 @@ void PenguinPunchMinigame::Slot28(float dt)
                 if (!flags[0]) {
                     if (game::JobManager* jobs = game::GetJobManager()) {
                         if (game::Episode* job = jobs->instance) {
+                            // The job keeps the win count shared by the penguin games.
                             TextField text;
                             text.Clear();
+                            text.uintValue = 1;
+                            text.id = kVar_PenguinWins;
+                            text.flagA = kBinding_UInt;
                             job->LoadText(text);
+                            ++text.uintValue;
                             job->StoreText(text);
-                            SetCounterText(kHud_ResultText, 2, 0);
+                            SetCounterText(kHud_ResultText, static_cast<int32_t>(text.uintValue), 0);
                             SetCounterText(kHud_ResultText, 6, 1);
                         }
                     }

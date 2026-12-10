@@ -14,6 +14,7 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 
+#include "ape/spline/ApeSpline.h"
 #include <cmath>
 
 namespace sly {
@@ -695,6 +696,110 @@ void AnimController::ClearIkGoals()
 {
     while (ikGoals && ikGoals->Count() != 0)
         ikGoals->RemoveAtSwap(ikGoals->Count() - 1u);
+}
+
+// @func 0x00352190 AnimController::AddFootSolver
+// The skeleton must have a root bone ("Root", or the exporter's
+// "c:b:sk:Root"); the chain records it beside the setup. The ankle limits
+// and ray lengths come from the <FootSolver> definition; the knee angle
+// limits keep their defaults (the definition's min/max angle are not
+// passed on). The chain starts disabled with the game's ground raycaster.
+void AnimController::AddFootSolver(const char* name, const char* hipJoint, const char* kneeJoint,
+                                   const char* ankleJoint, const ape::Vec3& kneeAxis, const ape::Vec3& footEnd,
+                                   float footPlantedAnkleHeight, float footRaisedAnkleHeight, float minAnkleHeight,
+                                   float maxAnkleHeight, float raycastDistanceDown, float raycastDistanceUp,
+                                   void* groundContext)
+{
+    if (!rig || !rig->skeleton)
+        return;
+    const HkaSkeleton* skeleton = rig->skeleton;
+    AnimRecord140 record;
+    record.name = ape::HashNameNoCase(name);
+    record.rootBone = FindBoneNamed(skeleton, "Root");
+    if (record.rootBone == -1)
+        record.rootBone = FindBoneNamed(skeleton, "c:b:sk:Root");
+    // NOTE: on a failure the console calls the render object's virtual slot
+    // 3 and drops the result (a stripped diagnostic).
+    if (record.rootBone == -1)
+        return;
+    AnimFootIkSetup& setup = record.setup;
+    setup.skeleton = skeleton;
+    setup.hip = int16_t(FindBoneNamed(skeleton, hipJoint));
+    if (setup.hip == -1)
+        return;
+    setup.knee = int16_t(FindBoneNamed(skeleton, kneeJoint));
+    if (setup.knee == -1)
+        return;
+    setup.ankle = int16_t(FindBoneNamed(skeleton, ankleJoint));
+    if (setup.ankle == -1)
+        return;
+    setup.kneeAxis = {kneeAxis.x, kneeAxis.y, kneeAxis.z, 0.0f};
+    setup.footEnd = {footEnd.x, footEnd.y, footEnd.z, 0.0f};
+    setup.worldUp = ape::kSplineDefaultTangent;
+    setup.modelUp = ape::kSplineDefaultTangent;
+    setup.footPlantedAnkleHeight = footPlantedAnkleHeight;
+    setup.footRaisedAnkleHeight = footRaisedAnkleHeight;
+    setup.minAnkleHeight = minAnkleHeight;
+    setup.maxAnkleHeight = maxAnkleHeight;
+    setup.raycastDistanceUp = raycastDistanceUp;
+    setup.raycastDistanceDown = raycastDistanceDown;
+    setup.useFootLocking = false;
+    record.object = new AnimFootIkSolver(setup);
+    record.enabled = false;
+    record.groundContext = groundContext;
+    if (!records6C)
+        records6C = new ape::ApeTArray<AnimRecord140>();
+    records6C->PushBack(record);
+}
+
+// @func 0x003525A0 AnimController::AddLookAtSolver
+// Only one look-at per controller. The forward and up directions are
+// given in model space; the solver keeps them in the head bone's frame
+// (from the current pose), the up made orthogonal to the forward. The
+// target starts at the origin with no weight.
+void AnimController::AddLookAtSolver(const char* headJoint, const ape::Vec3& forward, const ape::Vec3& up,
+                                     const ape::Vec3& eyeOffset, float limitAngle, float limitLeft,
+                                     float limitRight, float limitUp, float limitDown)
+{
+    constexpr float kDegToRad = 0.017453292f;
+    if (lookAt || !rig || !rig->skeleton)
+        return;
+    const HkaSkeleton* skeleton = rig->skeleton;
+    if (FindBoneNamed(skeleton, headJoint) == -1)
+        return;
+    auto normalized = [](const ape::Vec3& v) {
+        const float lengthSq = v.x * v.x + v.y * v.y + v.z * v.z;
+        if (lengthSq <= 0.0f)
+            return ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        return ape::Vec3{v.x * inv, v.y * inv, v.z * inv, 0.0f};
+    };
+    lookAt = new (ape::BucketAlloc(sizeof(AnimLookAt))) AnimLookAt();
+    lookAt->target = ape::kSplineDefaultPosition;
+    lookAt->forward = normalized(forward);
+    lookAt->eyeOffset = {eyeOffset.x, eyeOffset.y, eyeOffset.z, 0.0f};
+    lookAt->limitAngle = limitAngle * kDegToRad;
+    lookAt->limitLeft = limitLeft * kDegToRad;
+    lookAt->limitRight = limitRight * kDegToRad;
+    lookAt->limitUp = limitUp * kDegToRad;
+    lookAt->limitDown = limitDown * kDegToRad;
+    lookAt->headBone = FindBoneNamed(skeleton, headJoint);
+
+    // Up without its forward part: (forward x up) x forward.
+    const ape::Vec3 f = normalized(forward);
+    const ape::Vec3 u = normalized(up);
+    const ape::Vec3 side{f.y * u.z - f.z * u.y, f.z * u.x - f.x * u.z, f.x * u.y - f.y * u.x, 0.0f};
+    const ape::Vec3 upOrtho{side.y * f.z - side.z * f.y, side.z * f.x - side.x * f.z, side.x * f.y - side.y * f.x,
+                            0.0f};
+    ape::Matrix34 head;
+    HkPoseBoneModelSpace(pose, lookAt->headBone, head);
+    ape::Vec3 local;
+    ape::Matrix34InvRotateVector(local, lookAt->forward, head);
+    lookAt->forwardLocal = normalized(local);
+    ape::Matrix34InvRotateVector(local, normalized(upOrtho), head);
+    lookAt->upLocal = local;
+    lookAt->blendTarget = 0.0f;
+    lookAt->blend = 0.0f;
 }
 
 // @func 0x00352DD4 AnimController::SetLookAtTarget

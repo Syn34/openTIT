@@ -439,6 +439,23 @@ void WindFieldDestroy(WindSystem* field)
 }
 void WindFieldSetTransform(WindSystem* field, const ape::Matrix34& transform) { field->SetTransform(transform); }
 void WindFieldUpdate(WindSystem* field, float dt) { field->Update(dt); }
+// @func 0x004ADAF8 TransferWindEntity
+// Moves the wind instance of `entity` (active or fading) from `from` to the
+// active list of `to`, where it fades in under the new field's settings.
+// False when `from` has no instance for it.
+static bool TransferWindEntity(WindSystem* from, Entity* entity, WindSystem* to)
+{
+    WindInstance* wind = TakeInstance(from->active, entity);
+    if (!wind)
+        wind = TakeInstance(from->fading, entity);
+    if (!wind)
+        return false;
+    wind->def = WindFieldDef(to);
+    wind->SetState(kWind_FadingIn);
+    to->active.push_back(wind);
+    return true;
+}
+
 // @func 0x004ADD68 WindFieldAddEntity
 // Puts `entity` under the field. An instance still fading out of this field
 // fades back in; one already active is refused. An instance owned by another
@@ -459,9 +476,8 @@ bool WindFieldAddEntity(WindSystem* field, Entity* entity)
         for (WindSystem* other : field->group->fields) {
             if (other == field || !other->HasSourceFor(entity))
                 continue;
-            wind = TakeInstance(other->active, entity);
-            if (!wind)
-                wind = TakeInstance(other->fading, entity);
+            if (TransferWindEntity(other, entity, field))
+                return true;
             break;
         }
     }

@@ -70,9 +70,10 @@ public:
     virtual void WaitForEmitterJobs() {}
     // Slot 9: refreshes the lights of the visible emitters.
     virtual void UpdateEmitterLights();
-    // Slot 12. NOTE: a query virtual of the scene (0x0058D6E0, not ported);
-    // the level scene replaces it with an empty one.
-    virtual void VirtualSlot12() {}
+    // Slot 12: draws the casters of the world's shadow cascades into the
+    // shared depth target (ApeShadowCasters.cpp); the level scene replaces
+    // it with an empty one (its cascades draw through the shadow settings).
+    virtual void RenderShadowCascades();
     // Slot 14: once per render frame, for the view being drawn: visibility,
     // lights and the draws of the visible geometry and emitters.
     virtual void DrawView();
@@ -146,8 +147,8 @@ public:
     void CullEmitters() override;
     void UpdateEmitterLights() override;
     void DrawView() override;
-    // @func 0x007A9ECC ApeLevelScene::VirtualSlot12
-    void VirtualSlot12() override {}
+    // @func 0x007A9ECC ApeLevelScene::RenderShadowCascades
+    void RenderShadowCascades() override {}
     // The console hands the caster test to SPU jobs; the PC runs it on the
     // CPU, one cascade at a time.
     void GatherShadowCasters(ApeRenderObj* const* objects, uint32_t count) override;

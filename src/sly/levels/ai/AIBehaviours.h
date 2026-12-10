@@ -9,6 +9,7 @@
 
 #include "sly/levels/ai/AIController.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/game/GameMath.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/components/Components.h"
 
@@ -876,7 +877,7 @@ public:
     // +0x284 the blizzard: a wind field that follows the character (deleted
     // on detach).
     WindSystem* blizzard = nullptr;
-    uint32_t field_2B8 = 0;                // +0x2B8
+    uint32_t field_2B8 = 0;                // +0x2B8 index of the QTE button in play
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
     const BismarquePattern* pattern = nullptr;   // +0x264
@@ -912,7 +913,10 @@ public:
     };
     struct QteButton {
         ape::Vec3 position;                   // +0x00 where it starts moving
-        uint8_t field_10[0x20];
+        // +0x10 / +0x20 inner control points of the Bezier curve the button
+        // follows towards the player's side.
+        ape::Vec3 control1;
+        ape::Vec3 control2;
         ape::Vec3 target;                     // +0x30 where it moves to
         const QteKey* key;                    // +0x40
         ape::world::ApeObj* object;           // +0x44 the button's object
@@ -921,7 +925,8 @@ public:
         ape::ApeAnimScriptInstance* script;   // +0x50
         float interpTime;                     // +0x54
         float delay;                          // +0x58
-        uint8_t field_5C[8];
+        float revealTimer;                    // +0x5C question mark shows when it runs out
+        float pressTimer;                     // +0x60 the button stays shifted while it runs
         bool done;                            // +0x64
         uint8_t field_65[0xB];
     };
@@ -1000,8 +1005,24 @@ public:
     // repelling the player, health loot and pickups; then the base
     // (0x00041B78).
     void OnMessage(const entity::EntityMessage& msg) override;
-    // +0x1AC pool of ten 16-byte records (begin/end/cursor, capacity +0x1BC).
-    std::vector<std::array<uint8_t, 16>> pool1AC;
+    // +0x1AC the player's last ten velocities; field_210 is their average.
+    ape::Vec3 playerVelocitySamples[10] = {};
+    Vec3History playerVelocities;
+    // Slot 55: per-frame state logic: the player's velocity average, the
+    // attack rings, the step timer, the thrown barriers, the strafe camera
+    // settings of the state (beatdown, ice barrier close / far, normal), then
+    // the state's own work (travel, chase, charge with the whale splash hit,
+    // the super ice slice range, retreat, ground smash start, the QTE button
+    // flights and the button game itself, the beatdown punches, the next
+    // phase), facing the goal while walking and the state clock (0x00046718).
+    void UpdateState(float dt) override;
+    // Copies one camera tuning set into the strafe camera's target settings.
+    void SetFightCamera(float fov, float interp, float fovInterp, float gimbalRadius, float angleHome,
+                        const float* targetOffset);
+    // The QTE button game step of hud state 1 (the buttons reach Bismarque's
+    // bar and he plays their clips) or 3 (the player presses them as they
+    // cross the player's bar) (inline in UpdateState).
+    void UpdateQteGame(float dt, int side);
     // +0x1C4 ice barriers spawned this attack, waiting to be thrown.
     ape::ApeTArray<Entity*> pendingBarriers{0x40, nullptr, true};
     // +0x1D8 barriers of the current attack that are the alternative kind.

@@ -1707,8 +1707,10 @@ void SlyGame::LeaveMainState(int oldState)
     SetEngineUpdateMasks(0xFF);
     PhysicsLevelShutdown();
     HavokMemory::LevelShutdown();
-    for (uint32_t& word : field_1285B0)
-        word = 0;
+    for (int i = 0; i < 2; ++i) {
+        savedFocus[i] = nullptr;
+        savedFocusPending[i] = 0;
+    }
     menuFocus = nullptr;
     menuFocusPad = -1;
     for (AppPlayer& player : GetAppRuntime().players)

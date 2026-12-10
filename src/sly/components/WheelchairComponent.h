@@ -3,10 +3,7 @@
 // launches (one of six remote entity definitions) and the abilities it
 // blocks while it is busy.
 //
-// Only the bookkeeping and the destructor are reconstructed; the constructor (0x00254CA0, bone
-// look-ups for the arms and their IK chains), the update (0x002BCD90) and
-// the post-update (0x002BED28) are not ported, so the component factory
-// does not build the class yet.
+// The update (0x002BCD90) and the post-update (0x002BED28) are not ported.
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -52,8 +49,12 @@ public:
         uint8_t field_64[0x0C] = {};
     };
 
-    // TODO(0x00254CA0 WheelchairComponent::WheelchairComponent)
-    explicit WheelchairComponent(const WheelchairComponentDesc* desc) : EntityComponent(desc) {}
+    // Finds the wheel hubs (and their rim segment bones), the chair bone,
+    // each arm's IK chain, root and follower bones (missing bones are
+    // reported), builds the keyframed shield sphere body (not in the world
+    // yet), starts the shield effect script, picks remote type 0 and parents
+    // one spinner geometry per wheel to the hub's parent bone (0x00254CA0).
+    explicit WheelchairComponent(const WheelchairComponentDesc* desc);
 
     // Slot 4: drops the remote gadget and the launched entities, the arms
     // go idle and no remote type is chosen.
@@ -137,7 +138,10 @@ public:
     entity::EntityDef* remoteDef = nullptr;       // +0x170 definition of the chosen remote gadget
     entity::Entity* remote = nullptr;             // +0x174 the remote gadget out now
     uint32_t field_178 = 0;                       // +0x178
+    uint32_t field_17C = 0;                       // +0x17C
     uint32_t flags = kNoRemote << 23;             // +0x180
+    uint16_t field_184 = 0;                       // +0x184 NOTE: bit 15 cleared by the constructor, role unknown
+    int16_t chairBone = -1;                       // +0x186
 };
 
 } // namespace components

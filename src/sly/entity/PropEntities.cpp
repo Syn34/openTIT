@@ -309,7 +309,7 @@ TargetableA::~TargetableA()
 {
     const bool minigame = MinigameFlag30();
     if (health > 0.0f && minigame && object && object->GetDef())
-        MinigameFigureRemoved(object->GetDef()->GetAnimHash());
+        MinigameFigureRemoved(object->GetDef()->GetAnimHash(), health);
     UnregisterEntity(kList_B, this);
     field_68C.size = 0;
 

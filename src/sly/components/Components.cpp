@@ -1,5 +1,6 @@
 // openTIT - Entity components built from component descriptions.
 #include "sly/components/Components.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/entity/EntityDef.h"
 #include "ape/world/ApeBase.h"
 #include "sly/entity/Awards.h"
@@ -344,6 +345,40 @@ void IKComponent::AnimLookAtSet(anim::AnimController* controller, entity::Entity
         controller->lookAt->blendTarget = 0.0f;
     }
     lookAtTarget = target;
+}
+
+// @func 0x00293264 IKComponent::RefreshSolvers
+// Hands every solver of the description to the owner's animation
+// controller: the look-at, the two foot chains (grounded through the
+// physics component's ground phantom), then the joint chains.
+void IKComponent::RefreshSolvers()
+{
+    auto* controller = static_cast<anim::AnimController*>(owner->animController);
+    if (!controller)
+        return;
+    if (lookAt) {
+        controller->AddLookAtSolver(lookAt->headJoint, lookAt->vec50, lookAt->vec60, lookAt->vec70, lookAt->limitAngle,
+                                    lookAt->limitAngleLeft, lookAt->limitAngleRight, lookAt->limitAngleUp,
+                                    lookAt->limitAngleDown);
+    }
+    auto* body = static_cast<PhysicsComponent*>(owner->GetComponent00());
+    void* ground = body ? body->groundPhantom : nullptr;
+    for (FootSolverDef* def : foot) {
+        if (!def)
+            continue;
+        controller->AddFootSolver(def->name, def->hipJoint, def->kneeJoint, def->ankleJoint, def->axis, def->toeOffset,
+                                  def->valueA0, def->valueA4, def->minAnkle, def->maxAnkle, def->downDist,
+                                  def->upDist, ground);  // minAngle/maxAngle are passed but unused
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (const JointTwoSolverDef* def = jointTwo[i]) {
+            controller->AddJointTwoSolver(def->name, def->targetType, def->firstJoint, def->secondJoint, def->endJoint,
+                                          def->effectorJoint, def->axis, def->gain, def->minAngle, def->maxAngle,
+                                          def->layer);
+        }
+        if (const JointThreeSolverDef* def = jointThree[i])
+            controller->AddJointThreeSolver(def->firstJoint, def->secondJoint, def->thirdJoint, def->endJoint, def->axis);
+    }
 }
 
 // ===========================================================================

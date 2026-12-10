@@ -539,15 +539,186 @@ float HoverVehicle::UpdateMoveDirection()
     return low + strength * (high - low);
 }
 
-// TODO(0x002418B0 HoverVehicle::UpdateFlight): the flight model (speed,
-// turbo blend, roll/pitch and the body velocities) is vector code with bad
-// instruction data in the disassembly.
+namespace {
+
+float LengthXYZ(const ape::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+ape::Vec3 Scaled(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+
+ape::Vec3 Normalized(const ape::Vec3& v) { return Scaled(v, 1.0f / LengthXYZ(v)); }
+
+ape::Vec3 CrossOf(const ape::Vec3& a, const ape::Vec3& b)
+{
+    ape::Vec3 out;
+    ape::Vec3Cross(out, a, b);
+    out.pad = 0.0f;
+    return out;
+}
+
+// `v` shortened to at most `limit`.
+ape::Vec3 ClampLength(const ape::Vec3& v, float limit)
+{
+    const float lengthSq = v.x * v.x + v.y * v.y + v.z * v.z;
+    return lengthSq > limit * limit ? Scaled(v, limit / std::sqrt(lengthSq)) : v;
+}
+
+// The part of `change` that `velocity` can take without going over `limit`
+// (a velocity already above the limit counts as being at it).
+ape::Vec3 LimitedChange(const ape::Vec3& velocity, const ape::Vec3& change, float limit)
+{
+    const ape::Vec3 from = ClampLength(velocity, limit);
+    const ape::Vec3 to = ClampLength({velocity.x + change.x, velocity.y + change.y, velocity.z + change.z, 0.0f}, limit);
+    return {to.x - from.x, to.y - from.y, to.z - from.z, 0.0f};
+}
+
+ape::Matrix34 Transposed(const ape::Matrix34& m)
+{
+    ape::Matrix34 t{};
+    t.xAxis = {m.xAxis.x, m.yAxis.x, m.zAxis.x, 0.0f};
+    t.yAxis = {m.xAxis.y, m.yAxis.y, m.zAxis.y, 0.0f};
+    t.zAxis = {m.xAxis.z, m.yAxis.z, m.zAxis.z, 0.0f};
+    return t;
+}
+
+} // namespace
+
+// @func 0x002418B0 HoverVehicle::UpdateFlight
+// The flight model ("AltMovement" settings). The horizontal velocity of
+// the body brakes toward the minimum speed, the stick accelerates it
+// (sideways and forward accelerations, eased toward the turbo pair by the
+// turbo blend) up to the maximum speed (turbo maximum while boosting, plus
+// a forward push), and it never drops below the minimum speed. The height
+// is pulled back to the placement height. The body is then turned toward
+// a frame that faces the velocity and banks into the stick input.
 void HoverVehicle::UpdateFlight(float dt)
 {
-    (void)dt;
     if (!(vehicleFlags & kVehicle_Enabled) || !body || !BodyInWorld(body))
         return;
     UpdateMoveDirection();
+
+    const HoverVehicleSettings& s = HoverDef()->settings;
+    const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};        // 0x01164B60 / identity row 0x01164BE0
+    const ape::Vec3 kWorldZ{0.0f, 0.0f, 1.0f, 0.0f};    // identity row 0x01164BF0
+
+    // Turbo blend: 1 while boosting, then down at the rate that brakes from
+    // the turbo maximum speed to the normal one.
+    if (turboActive > 0.0f) {
+        turboBlend = 1.0f;
+    } else if (s.altMaxDecel > 0.0f) {
+        const float easeTime = (s.altMaxSpeedTurbo - s.altMaxSpeed) / s.altMaxDecel;
+        turboBlend = std::min(std::max(turboBlend - dt / easeTime, 0.0f), 1.0f);
+    }
+    const float blend = turboBlend;
+
+    const ape::Matrix34 current = transform;
+    const ape::Vec3 forward = current.zAxis;
+    const ape::Vec3 bodyVelocity = BodyLinearVelocity(body);
+    ape::Vec3 velocity{bodyVelocity.x, 0.0f, bodyVelocity.z, 0.0f};
+
+    // Brake toward the minimum speed.
+    float speed = LengthXYZ(velocity);
+    if (speed > s.altMinSpeed) {
+        const float braked = std::max(speed - s.altMaxDecel * dt, s.altMinSpeed);
+        const ape::Vec3 dir = speed * speed > 0.01f ? Scaled(velocity, 1.0f / speed)
+                                                    : ape::Vec3{forward.x, 0.0f, forward.z, 0.0f};
+        velocity = Scaled(dir, braked);
+    }
+
+    // Level frame of the vehicle (the up axis replaces a forward axis that
+    // points nearly straight up).
+    const ape::Vec3& reference = Vec3Dot(forward, kUp) < 0.99f ? current.zAxis : current.yAxis;
+    const ape::Vec3 side = Normalized(CrossOf(kUp, reference));
+    const ape::Vec3 levelForward = CrossOf(side, kUp);
+
+    // Acceleration from the stick.
+    const ape::Vec3 wanted = Scaled(moveDirection, throttle);
+    const float sideAccel = s.altMaxAccel[0] + (s.altMaxAccelTurbo[0] - s.altMaxAccel[0]) * blend;
+    const float forwardAccel = s.altMaxAccel[1] + (s.altMaxAccelTurbo[1] - s.altMaxAccel[1]) * blend;
+    const float sideAmount = Vec3Dot(wanted, side) * sideAccel;
+    const float forwardAmount = Vec3Dot(wanted, levelForward) * forwardAccel;
+    ape::Vec3 accel{(side.x * sideAmount + levelForward.x * forwardAmount) * dt,
+                    (side.y * sideAmount + levelForward.y * forwardAmount) * dt,
+                    (side.z * sideAmount + levelForward.z * forwardAmount) * dt, 0.0f};
+
+    // Asking to go (nearly) backwards turns the acceleration 20 degrees to
+    // one side, so the vehicle swings round instead of stopping dead.
+    const float kTurnAngle = 0.349066f;
+    const float horizontalSq = velocity.x * velocity.x + velocity.z * velocity.z;
+    if (s.altMinSpeed > 0.1f && throttle > 0.01f && horizontalSq > 0.01f) {
+        const float inv = 1.0f / std::sqrt(horizontalSq);
+        const float alignment = (moveDirection.x * velocity.x + moveDirection.z * velocity.z) * inv;
+        if (alignment < -ape::FastCos(kTurnAngle)) {
+            const float angle = Vec3Dot(accel, side) > 0.0f ? -kTurnAngle : kTurnAngle;
+            ape::Matrix34 turn{};
+            turn.xAxis = {1.0f, 0.0f, 0.0f, 0.0f};
+            turn.yAxis = kUp;
+            turn.zAxis = kWorldZ;
+            ape::Matrix34RotationY(angle, turn);
+            accel = {accel.x * turn.xAxis.x + accel.y * turn.yAxis.x + accel.z * turn.zAxis.x,
+                     accel.x * turn.xAxis.y + accel.y * turn.yAxis.y + accel.z * turn.zAxis.y,
+                     accel.x * turn.xAxis.z + accel.y * turn.yAxis.z + accel.z * turn.zAxis.z, 0.0f};
+        }
+    }
+
+    const float maxSpeed = s.altMaxSpeed + (s.altMaxSpeedTurbo - s.altMaxSpeed) * blend;
+    if (maxSpeed > 0.0f)
+        accel = LimitedChange(velocity, accel, maxSpeed);
+    velocity = {velocity.x + accel.x, velocity.y + accel.y, velocity.z + accel.z, 0.0f};
+
+    if (turboActive > 0.0f) {
+        ape::Vec3 push = Scaled(levelForward, s.altField3E4 * dt);
+        if (s.turboMaxSpeed > 0.0f)
+            push = LimitedChange(velocity, push, s.altMaxSpeedTurbo);
+        velocity = {velocity.x + push.x, velocity.y + push.y, velocity.z + push.z, 0.0f};
+    }
+
+    // Never slower than the minimum speed, along the heading.
+    speed = LengthXYZ(velocity);
+    const ape::Vec3 heading = Normalized(speed > 0.01f ? velocity : ape::Vec3{forward.x, 0.0f, forward.z, 0.0f});
+    if (s.altMinSpeed > 0.0f && speed < s.altMinSpeed)
+        velocity = Scaled(heading, s.altMinSpeed);
+
+    // Target frame: faces the heading on the ground plane, and is banked so
+    // its up axis leans toward the stick input (half of it).
+    const ape::Vec3 flatHeading = Normalized({heading.x, 0.0f, heading.z, 0.0f});
+    ape::Matrix34 facing{};
+    facing.xAxis = Normalized(CrossOf(kUp, flatHeading));
+    facing.yAxis = kUp;
+    facing.zAxis = flatHeading;
+    const ape::Vec3 bankUp = Normalized({kUp.x + wanted.x * 0.5f, kUp.y + wanted.y * 0.5f,
+                                         kUp.z + wanted.z * 0.5f, 0.0f});
+    ape::Matrix34 bank{};
+    bank.xAxis = Normalized(CrossOf(bankUp, kWorldZ));
+    bank.yAxis = bankUp;
+    bank.zAxis = CrossOf(bank.xAxis, bankUp);
+    // NOTE: the order of the two rotations is read from interleaved vector
+    // code (facing first, then the bank in world space).
+    ape::Matrix34 target;
+    ape::Matrix34MulRotation(target, facing, bank);
+
+    // Rotation from the current orientation to the target, as an angular
+    // velocity scaled by the stiffness (altField3E8).
+    ape::Matrix34 delta;
+    ape::Matrix34MulRotation(delta, Transposed(current), target);
+    ape::Quat q;
+    ape::QuatFromMatrix34(q, delta);
+    float angle = 2.0f * ape::SafeACos(q.w);
+    ape::Vec3 axis{q.x, q.y, q.z, 0.0f};
+    if (axis.x != 0.0f || axis.y != 0.0f || axis.z != 0.0f)
+        axis = Normalized(axis);
+    constexpr float kPi = HoverVehicleSettings::kPi;
+    if (angle > kPi) {
+        axis = Scaled(axis, -1.0f);
+        angle = 2.0f * kPi - angle;
+    }
+    const ape::Vec3 angularVelocity = Scaled(axis, angle * s.altField3E8);
+
+    // Climb or sink back to the placement height, at most field_32C per second.
+    const float climb = (objectRestoreTransform.translation.y - transform.translation.y) / dt;
+    velocity.y = std::min(std::max(climb, -s.field_32C), s.field_32C);
+
+    SetVelocity(velocity);
+    SetAngularVelocity(angularVelocity);
 }
 
 // @func 0x002428E0 HoverVehicle::UpdateTurbo

@@ -24,6 +24,7 @@ namespace ape::world { class ApeSplineInstance; }
 namespace agl { class AglMaterial; }
 
 namespace sly {
+namespace physics { class Body; }
 namespace entity {
 
 // Something that drives a character (AI, player input, scripted control):
@@ -363,11 +364,14 @@ public:
     virtual EntityComponent* GetComponent194() { return cachedComponents[2]; }
     // Slot 20: the position moved by the character's centre offset (+0x1D0).
     ape::Vec3 GetCenter() override;
-    // Slots 95/96. NOTE: empty in every character class; meaning unknown.
-    // @func 0x0073835C Character::Slot95
-    virtual void Slot95() {}
-    // @func 0x00738360 Character::Slot96
-    virtual void Slot96() {}
+    // Slot 95 (+0x17C): a contact point of the character body with a
+    // keyframed or fixed body (normal towards that body); slot 96 (+0x180):
+    // the body touched such a body. Called by the character's physics
+    // component. NOTE: empty in every character class.
+    // @func 0x0073835C Character::OnContactWithStaticBody
+    virtual void OnContactWithStaticBody(physics::Body* /*body*/, const ape::Vec3& /*normal*/) {}
+    // @func 0x00738360 Character::OnTouchedStaticBody
+    virtual void OnTouchedStaticBody(physics::Body* /*body*/) {}
 
     // NOTE: takes the value of `controller` when a player character is
     // activated; role otherwise unknown.

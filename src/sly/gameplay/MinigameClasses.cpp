@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include "sly/entity/GameCamera.h"
 #include "sly/camera/CameraMode.h"
 #include "sly/camera/CameraModes.h"
@@ -41,14 +42,17 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/game/GameEvent.h"
+#include "sly/game/GameMessages.h"
 #include "sly/gameplay/Sequencer.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "ape/level/ApeGui.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioVoices.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/components/ComponentHooks.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/game/LevelParams.h"
 
 namespace sly {
 namespace gameplay {
@@ -1709,17 +1713,7 @@ void QteMinigame::StartEvent(uint32_t index)
         }
 
         case GoalQteGame::kEvent_ShowHud:
-            // The prompt HUD shows up when the next waiting event is a button.
-            for (uint32_t next = index + 1; next < config->events.Count(); ++next) {
-                const int32_t type = config->events[next].type;
-                if (type == GoalQteGame::kEvent_Sequence || type == GoalQteGame::kEvent_ShowHud ||
-                    type == GoalQteGame::kEvent_EnableInput)
-                    break;
-                if (type == GoalQteGame::kEvent_Button) {
-                    hud::ShowTextByName(-1.0f, kHud_QtePrompt, nullptr, true, false, hud::Find(kHud_QteEnd), kNoTint);
-                    break;
-                }
-            }
+            ShowPromptIfButtonNext(index);   // the prompt HUD shows up when a button comes next
             break;
 
         case GoalQteGame::kEvent_Script: {
@@ -1775,6 +1769,426 @@ void QteMinigame::StartEvent(uint32_t index)
         state.status = kStatus_Active;
 }
 
+void QteMinigame::ShowPromptIfButtonNext(uint32_t index)
+{
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+    using goals::GoalQteGame;
+    for (uint32_t next = index + 1; next < config->events.Count(); ++next) {
+        const int32_t type = config->events[next].type;
+        if (type == GoalQteGame::kEvent_Sequence || type == GoalQteGame::kEvent_ShowHud ||
+            type == GoalQteGame::kEvent_EnableInput)
+            return;
+        if (type == GoalQteGame::kEvent_Button) {
+            hud::ShowTextByName(-1.0f, kHud_QtePrompt, nullptr, true, false, hud::Find(kHud_QteEnd), kNoTint);
+            return;
+        }
+    }
+}
+
+void QteMinigame::EndShake(uint32_t index, bool succeeded)
+{
+    const Event& event = config->events[index];
+    // SHAKE words 5/6: SuccessAnim / FailAnim; a success without its own
+    // animation falls back to the prompt level's idle.
+    uint32_t clip = succeeded ? event.data[5] : event.data[6];
+    if (succeeded && !clip && promptLevel >= 0 && promptLevel < 3)
+        clip = config->prompts[promptLevel].idleAnim;
+    PlayControllableClip(controllable, flags, clip);
+
+    // Word 4: the camera clip of the result; without one the sequence
+    // simply resumes.
+    if (event.data[4] == 0) {
+        SetSequenceEnabled(config->seqScript, true, true);
+    } else {
+        field_1DD = 1;
+        if (game->camera)
+            game->camera->PlayClipByHash(1.0f, 0.25f, 0.0f, event.data[4], 0, false);
+    }
+}
+
+// @func 0x003D5EE8 QteMinigame::UpdateEvent
+void QteMinigame::UpdateEvent(uint32_t index, float dt)
+{
+    using goals::GoalQteGame;
+    constexpr uint32_t kState_TrackedEventDone = 0xB7719FE1u;   // director, for the event of field_1E8
+    constexpr uint32_t kState_ShakeFailed = 0x3BE24304u;        // director
+    constexpr uint32_t kState_ShakeSucceeded = 0x90CF063Du;     // director
+
+    const Event& event = config->events[index];
+    EventState& state = eventStates[index];
+    const float now = field_1B4;   // sequence clock
+    auto signalTracked = [&] {
+        if (static_cast<int32_t>(index) == field_1E8 && script)
+            script->SetStateAndUpdate(kState_TrackedEventDone);
+    };
+
+    // A button not pressed by the end of its window is missed.
+    if (event.type == GoalQteGame::kEvent_Button && now > EventFloat(event, 5)) {
+        OnEventFailed(static_cast<int>(index));
+        return;
+    }
+    // A sequence event is done once its cutscene has played out.
+    if (event.type == GoalQteGame::kEvent_Sequence && !IsSequenceRunning(state.cutscene) &&
+        !game->IsSequenceQueued(state.cutscene)) {
+        OnEventSucceeded(static_cast<int>(index));
+        return;
+    }
+
+    if (event.type == GoalQteGame::kEvent_Button) {
+        // Only the earliest waiting button event takes input.
+        if (field_1BC == -1)
+            field_1BC = static_cast<int32_t>(index);
+        if ((flags & kFlag_Running) && field_1BC == static_cast<int32_t>(index)) {
+            const bool inWindow = now >= EventFloat(event, 4) && now <= EventFloat(event, 5);
+            const uint32_t wanted = 1u << (event.data[0] & 3);
+            if (inWindow && (g_mechanicQTEGameCheatAlwaysSucceedInput || buttonInput == wanted)) {
+                OnButtonSucceeded(static_cast<int>(index));
+                signalTracked();
+                return;
+            }
+            // A fresh press of any button outside the window (or of the
+            // wrong one inside it) is a miss.
+            if (buttonInput != 0 && buttonInput < (1u << kHeldShift)) {
+                OnEventFailed(static_cast<int>(index));
+                signalTracked();
+                return;
+            }
+        }
+
+        // The prompt grows in and fades up.
+        if (!(flags & (kFlag_HudPaused | kFlag_Missed)) && state.prompt) {
+            float t = state.promptGrowTime != 0.0f ? (now - state.promptGrowStart) / state.promptGrowTime : 0.0f;
+            t = std::clamp(t, 0.0f, 1.0f);
+            ape::Vec3 scale{};
+            scale.x = state.promptScaleFrom[0] + (state.promptScaleTo[0] - state.promptScaleFrom[0]) * t;
+            scale.y = state.promptScaleFrom[1] + (state.promptScaleTo[1] - state.promptScaleFrom[1]) * t;
+            scale.z = state.promptScaleFrom[2] + (state.promptScaleTo[2] - state.promptScaleFrom[2]) * t;
+            state.prompt->SetScale(scale);
+            ape::xml::Color8 color = state.prompt->GetColor();
+            color.a = static_cast<uint8_t>(t * 255.0f);
+            state.prompt->SetColor(color);
+            state.prompt->Invalidate();
+        }
+        return;
+    }
+
+    if (event.type != GoalQteGame::kEvent_Shake)
+        return;
+
+    // SHAKE words: 0 ShakeAnim (played on the first shake), 7/8 the shake
+    // window, 9 EndTime, 13/14 animation speed at the window's start/end.
+    if (now > EventFloat(event, 9)) {
+        // Kept shaking to the end.
+        state.status = kStatus_Succeeded;
+        flags &= ~(kFlag_02000000 | kFlag_01000000);
+        if (game->cutsceneQueue.Count() == 0)
+            ShowPromptIfButtonNext(index);
+        hud::ShowByName(kHud_QteEnd, false, true, false);
+        if (controllable) {
+            controllable->AddHealth(config->field_FC);
+            g_game->SnapPlayerMeter(controllable->PlayerSlot());
+            UpdatePromptLevel();
+        }
+        if (script)
+            script->SetStateAndUpdate(kState_ShakeSucceeded);
+        signalTracked();
+        EndShake(index, true);
+        return;
+    }
+    if (now < EventFloat(event, 7))
+        return;
+
+    const bool wasTriggered = shake.triggered;
+    shake.Update(dt);
+    if (!wasTriggered && shake.triggered && !(flags & kFlag_AnimsLocked) && event.data[0] && controllable) {
+        if (auto* anim = static_cast<components::AnimComponent*>(controllable->GetCharacterComponent()))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, event.data[0], 0, false, -1);
+    }
+
+    const bool shaking = shake.timer < shake.timeout;
+    flags = (flags & ~kFlag_01000000) | (shaking ? kFlag_01000000 : 0u);
+    if (shaking) {
+        // The animation speeds up across the window.
+        const float start = EventFloat(event, 7);
+        const float t = (now - start) / (EventFloat(event, 9) - start);
+        const float speed = EventFloat(event, 13) + t * (EventFloat(event, 14) - EventFloat(event, 13));
+        if (controllable) {
+            if (auto* anim = static_cast<components::AnimComponent*>(controllable->GetCharacterComponent()))
+                anim->SetLayerSpeed(speed, 0);
+        }
+        return;
+    }
+    if (now < EventFloat(event, 8))
+        return;
+
+    // Stopped shaking for too long inside the window: failed.
+    if (script)
+        script->SetStateAndUpdate(kState_ShakeFailed);
+    flags &= ~kFlag_02000000;
+    OnEventFailed(-1);
+    signalTracked();
+    state.status = kStatus_Failed;
+    hud::ShowByName(kHud_QteEnd, false, true, false);
+    if (game->cutsceneQueue.Count() == 0)
+        ShowPromptIfButtonNext(index);
+    EndShake(index, false);
+}
+
+namespace {
+// File-static byte 0x00F65848: a cutscene was queued last frame, so the
+// button prompt has to come back once it is over.
+bool s_qtePromptInterrupted = false;
+constexpr uint32_t kState_MusicStarted = 0x7D6C0222u;    // director
+constexpr uint32_t kScript_QteBeat = 0xF04CFA58u;        // global script pulsing the prompt on the beat
+} // namespace
+
+// @func 0x003D75A8 QteMinigame::OnMessage
+// NOTE: the console also draws debug text here (Mechanic.QTEGame.DebugDraw /
+// DebugDrawEvents: the clock, the controllable's animation and one label per
+// event); that overlay is not ported.
+bool QteMinigame::OnMessage(const Message& message)
+{
+    static const uint8_t kOpaque[4] = {0, 0, 0, 255};
+    static const uint8_t kClear[4] = {0, 0, 0, 0};
+    if (message.type != kMsg_Update)
+        return true;
+
+    switch (GetState(0)) {
+    case 1:
+        UpdatePlaying(message.dt);
+        if (controllable && controllable->health <= 0.0f) {
+            // The controllable ran out of health: the minigame is lost.
+            GameEvent event;
+            InitEvent0E(event, reinterpret_cast<uintptr_t>(this));
+            game->RecordEvent(0, event);
+            return true;
+        }
+        break;
+    case 2:
+        // Ending: after the end delay hide the lane and fade out.
+        if (TimeInState(0) >= config->endDelayTime) {
+            for (uint32_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i) {
+                if (config->events[i].type == goals::GoalQteGame::kEvent_Button && eventStates[i].buttonObject)
+                    eventStates[i].buttonObject->SetVisible(false, true);
+            }
+            hud::ShowByName(kHud_QtePrompt, false, false, false);
+            if (config->fadeOutTime > 0.0f) {
+                game->screenFade.Start(config->fadeOutTime, ape::xml::Color8{kClear[0], kClear[1], kClear[2], kClear[3]},
+                                       ape::xml::Color8{kOpaque[0], kOpaque[1], kOpaque[2], kOpaque[3]}, false, false);
+            }
+            SetState(0, 3);
+        }
+        break;
+    case 3:
+        // Won: report it once the fade is over and fade back in.
+        if (game->Flag1282A0Clear()) {
+            GameEvent event;
+            InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+            game->RecordEvent(0, event);
+            game->screenFade.Start(0.25f, ape::xml::Color8{kOpaque[0], kOpaque[1], kOpaque[2], kOpaque[3]},
+                                   ape::xml::Color8{kClear[0], kClear[1], kClear[2], kClear[3]}, true, false);
+        }
+        break;
+    default:
+        break;
+    }
+
+    // Every state: the HUD frame follows the debug switch, and once the
+    // controllable's animation is over it returns to the level's idle.
+    if (guiFrame)
+        guiFrame->SetVisible(!g_mechanicQTEGameDebugHideUI);
+    if (controllable && controllable->StopAnim(0, false)) {
+        if (flags & kFlag_AnimsLocked)
+            flags = (flags | kFlag_Running) & ~kFlag_AnimsLocked;
+        if (promptLevel >= 0 && promptLevel < 3)
+            PlayControllableClip(controllable, flags, config->prompts[promptLevel].idleAnim);
+    }
+    return true;
+}
+
+void QteMinigame::UpdatePlaying(float dt)
+{
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+
+    // Start the music once its request has loaded.
+    if (!(flags & kFlag_MusicStarted) && voice && audio::IsRequestReady(voice)) {
+        const audio::VoiceId previous = audio::MusicVoice();
+        if (audio::IsVoiceValid(previous))
+            audio::StopVoice(previous, true);
+        musicVoice = audio::ReleaseRequestVoice(voice, nullptr);
+        flags |= kFlag_MusicStarted;
+        if (script)
+            script->SetStateAndUpdate(kState_MusicStarted);
+        PlayPromptLevelState();
+        // A start offset skips the events before it (they count as hit).
+        if (config->field_10C > 0.0f) {
+            field_1B4 = field_1B8 = config->field_10C;
+            for (uint32_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i)
+                eventStates[i].status = field_1B4 >= config->events[i].startTime ? kStatus_Succeeded : kStatus_Pending;
+        }
+    }
+    if (!audio::IsVoiceValid(musicVoice))
+        musicVoice = 0;
+    if (controllable && controllable->health <= 0.0f)
+        return;   // lost (reported by the caller)
+
+    if (flags & kFlag_Running)
+        LatchButtons();
+    // Camera clips started by a shake: the loop after the shake clip, the
+    // sequence once the result clip is over.
+    if (field_1DC) {
+        entity::GameCamera* camera = game->camera;
+        if (camera && camera->StopAnim(0, false)) {
+            camera->PlayClipByHash(1.0f, 0.25f, 0.0f, field_1E0, 0, true);
+            field_1DC = 0;
+        }
+    }
+    if (field_1DD) {
+        entity::GameCamera* camera = game->camera;
+        if (camera && camera->StopAnim(0, false)) {
+            SetSequenceEnabled(config->seqScript, true, true);
+            field_1DD = 0;
+        }
+    }
+
+    // The sequence clock follows the music's stream position (never going
+    // back), or the frame time without music.
+    field_1B8 = field_1B4;
+    float now = field_1B4 + dt;
+    if ((flags & kFlag_MusicStarted) && audio::IsVoiceValid(musicVoice)) {
+        // NOTE: 0x00444108 (VoiceLevel here) is used as the length of one
+        // pass of the stream.
+        const float position = audio::VoiceStreamPosition(musicVoice) +
+                               static_cast<float>(audio::VoiceStreamLoops(musicVoice)) * audio::VoiceLevel(musicVoice);
+        now = std::max(field_1B8, position);
+    }
+    field_1B4 = now;
+
+    const bool cutsceneQueued = game->cutsceneQueue.Count() != 0;
+    // Bring the prompt back after a cutscene when a button is waiting.
+    if (s_qtePromptInterrupted && !cutsceneQueued) {
+        for (uint32_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i) {
+            if (eventStates[i].status < kStatus_Succeeded && config->events[i].type == goals::GoalQteGame::kEvent_Button) {
+                hud::ShowTextByName(-1.0f, kHud_QtePrompt, nullptr, true, false, nullptr, kNoTint);
+                break;
+            }
+        }
+    }
+    // Pulse the prompt on every beat.
+    if (!cutsceneQueued) {
+        const float beat = g_mechanicQTEGameBeatOffset;
+        if (static_cast<int>(field_1B8 + beat) < static_cast<int>(now + beat)) {
+            hud::HudObject* prompt = hud::Find(kHud_QtePrompt);
+            if (prompt && !(flags & kFlag_02000000) && prompt->object && prompt->object->IsVisible()) {
+                hud::ShowTextByName(-1.0f, kHud_QtePrompt, nullptr, true, false, nullptr, kNoTint);
+                StartObjectScript(kScript_QteBeat, nullptr, 0, true);
+            }
+        }
+    }
+    s_qtePromptInterrupted = cutsceneQueued;
+
+    PlaceButtonObjects();
+    flags &= ~(kFlag_Hit | kFlag_Missed);
+    field_1BC = -1;
+    RunEvents(dt);
+
+    // A press with nothing to hit is a miss.
+    if ((flags & kFlag_Running) && !(flags & (kFlag_HudPaused | kFlag_Missed)) && buttonInput != 0 &&
+        buttonInput < (1u << kHeldShift))
+        OnEventFailed(-1);
+}
+
+void QteMinigame::PlaceButtonObjects()
+{
+    const float secondsPerMeasure = g_mechanicQTEGameSecondsPerMeasure;
+    const float metersPerMeasure = g_mechanicQTEGameMetersPerMeasure;
+    const float now = field_1B4;
+    const float windowStart = now - static_cast<float>(static_cast<int32_t>(g_mechanicQTEGameNumPreMeasures)) * secondsPerMeasure;
+    const float windowEnd = now + static_cast<float>(static_cast<int32_t>(g_mechanicQTEGameNumPostMeasures)) * secondsPerMeasure;
+    // promptParts[0] is the hit marker; parts 1-4 give the height of the
+    // triangle, square, circle and cross lanes.
+    static constexpr int kLanePart[4] = {1, 4, 3, 2};   // by GoalQteGame::Button
+    float laneZ = promptParts[0] ? promptParts[0]->GetWorld().translation.z : 0.0f;
+    laneZ += g_mechanicQTEGameButtonUIZBuffer;
+    const bool cutsceneQueued = game->cutsceneQueue.Count() != 0;
+
+    for (uint32_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i) {
+        const Event& event = config->events[i];
+        if (event.type != goals::GoalQteGame::kEvent_Button)
+            continue;
+        EventState& state = eventStates[i];
+        const float pressTime = EventFloat(event, 4);
+        bool show = pressTime >= windowStart && pressTime <= windowEnd && !cutsceneQueued;
+        if (show && event.animSet >= 0) {
+            // Events of a running set are counted for the player: hidden.
+            auto it = setProgress.find(event.animSet);
+            show = it == setProgress.end() || it->second.status == kSet_Failed;
+        }
+        if (!state.buttonObject)
+            continue;
+        if (!show) {
+            state.buttonObject->SetVisible(false, true);
+            continue;
+        }
+        if (state.status != kStatus_Succeeded && state.status != kStatus_Failed)
+            state.buttonObject->SetVisible(true, true);
+
+        // Scrolls toward the hit marker: one measure per MetersPerMeasure.
+        ape::Matrix34 local = ape::world::kWorldIdentity;
+        local.translation.x = (promptParts[0] ? promptParts[0]->GetWorld().translation.x : 0.0f) -
+                              g_mechanicQTEGameDetectionOffset -
+                              (pressTime - now) / secondsPerMeasure * metersPerMeasure;
+        local.translation.y = 0.0f;
+        local.translation.z = 0.0f;
+        const uint32_t button = event.data[0];
+        if (button < 4 && promptParts[kLanePart[button]]) {
+            local.translation.y = promptParts[kLanePart[button]]->GetWorld().translation.y;
+            local.translation.z = laneZ;
+        }
+        state.buttonObject->SetLocalTransform(local);
+    }
+}
+
+void QteMinigame::RunEvents(float dt)
+{
+    using goals::GoalQteGame;
+    const float now = field_1B4;
+    const uint32_t count = config->events.Count();
+    for (uint32_t i = 0; i < count && i < eventStates.size(); ++i) {
+        const Event& event = config->events[i];
+        if (eventStates[i].status >= kStatus_Succeeded) {
+            // Once the last event is resolved the minigame ends.
+            if (i == count - 1 && GetState(0) != 2)
+                SetState(0, 2);
+            continue;
+        }
+        // Events are ordered: stop at the first one not yet due.
+        if (event.type == GoalQteGame::kEvent_Sequence && now < event.startTime)
+            break;
+        if (event.type == GoalQteGame::kEvent_Button && now < EventFloat(event, 3))
+            break;
+
+        if (eventStates[i].status == kStatus_Pending) {
+            bool due;
+            switch (event.type) {
+            case GoalQteGame::kEvent_Button:
+                due = now >= EventFloat(event, 3);   // the prompt appears
+                break;
+            case GoalQteGame::kEvent_Sequence:
+                due = now >= event.startTime && (flags & kFlag_Running);
+                break;
+            default:
+                due = now >= event.startTime;
+                break;
+            }
+            if (due)
+                StartEvent(i);
+        }
+        if (eventStates[i].status == kStatus_Active)
+            UpdateEvent(i, dt);
+    }
+}
+
 // @func 0x003D4C70 QteMinigame::OnPromptLevelChanged
 // NOTE: the low and medium levels test for "came from 2", the high level for
 // "came from 1", as on the console.
@@ -1823,9 +2237,38 @@ void QteMinigame::LatchButtons()
     }
 }
 
+// @func 0x003D4E34 QteMinigame::ReplaceSetPrompts
+// Swaps the HUD prompt of every button event of animation set `setId` (and
+// of every event still active) for a fresh "Scale<i>" copy of the prompt
+// template, carrying over the old prompt's colour and scale.
+// NOTE: on the console the template is a constant null object (the call
+// would fault); `promptTemplate` stays null here, which makes this a no-op.
+void QteMinigame::ReplaceSetPrompts(int setId)
+{
+    if (setId < 0)
+        return;
+    for (uint32_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i) {
+        const Event& event = config->events[i];
+        EventState& state = eventStates[i];
+        if (event.animSet != setId && state.status != kStatus_Active)
+            continue;
+        if (event.type != goals::GoalQteGame::kEvent_Button || !state.prompt || !promptTemplate)
+            continue;
+        ape::ApeGuiObject* old = state.prompt;
+        ape::ApeGuiObject* copy = promptTemplate->Clone(ape::TempFormat("Scale%d", i),
+                                                        promptTemplateParent, promptTemplateOwner, true);
+        if (!copy)
+            continue;
+        copy->SetColor(old->GetColor());
+        copy->SetScale(old->GetScale());
+        copy->SetVisible(true);
+        copy->Invalidate();
+        state.prompt = copy;
+        delete old;
+    }
+}
+
 // @func 0x003D5100 QteMinigame::BookEventResult
-// NOTE: a failed set also runs 0x003D4E34 on the console (prompt scaling of
-// the set's events); its body dereferences a null object, so it is left out.
 bool QteMinigame::BookEventResult(uint32_t index)
 {
     if (index >= config->events.Count() || index >= eventStates.size())
@@ -1865,6 +2308,7 @@ bool QteMinigame::BookEventResult(uint32_t index)
     case kStatus_Failed:
         PlayControllableClip(controllable, flags, set->failAnim);
         progress.status = kSet_Failed;
+        ReplaceSetPrompts(event.animSet);
         return true;
     default:
         return false;
@@ -2019,6 +2463,693 @@ namespace {
 constexpr uint32_t kState_FencerDone = 0xBC1BA9E7u;   // NOTE: name not recovered
 } // namespace
 
+// @func 0x003DB698 FencingMinigame::UpdateButtonPrompt
+void FencingMinigame::UpdateButtonPrompt()
+{
+    const AppPlayer& pad = GetAppRuntime().players[0];
+    const uint32_t pressed = pad.inputFlags & pad.inputMask;
+    if (promptTime <= 0.0f) {
+        if (pressed & 0xF0u)
+            phase = 1;
+        return;
+    }
+    // The face buttons, later ones in this order taking precedence.
+    int button = 0;
+    if (pressed & 0x20u) button = 2;
+    if (pressed & 0x80u) button = 1;
+    if (pressed & 0x10u) button = 4;
+    if (pressed & 0x40u) button = 3;
+    if (pressed & 0x08u) {
+        GameEvent event{};
+        InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+        GetGame()->RecordEvent(0, event);
+    }
+    if (button == 0)
+        return;
+    promptTime = 0.0f;
+    if (button == promptButton) {
+        phase = 2;
+        promptHit = true;
+    }
+}
+
+// Animation events the fencers send (hashes; names not recovered).
+constexpr uint32_t kFenceEvent_OpponentAttackEnd = 0xD87EF1D1u;
+constexpr uint32_t kFenceEvent_OpponentHit = 0xC2973A15u;
+constexpr uint32_t kFenceEvent_D6F80AE3 = 0xD6F80AE3u;
+constexpr uint32_t kFenceEvent_BAC4B348 = 0xBAC4B348u;
+constexpr uint32_t kFenceEvent_AttackTell = 0xEE1B3532u;
+constexpr uint32_t kFenceEvent_FencerHit = 0x663B72DBu;
+constexpr uint32_t kFenceEvent_ParryWindowEnd = 0x1FD78F97u;
+constexpr uint32_t kFenceEvent_FencerKilled = 0x0020CF1Eu;
+
+// Clips of the duel (hashes; names not recovered). The attack, parry and
+// parried clips come in four variants picked by attackVariant.
+namespace {
+constexpr uint32_t kClip_Idle = 0xB461C8E5u;
+constexpr uint32_t kClip_Staggered = 0xA1A31C84u;
+constexpr uint32_t kClip_Counter = 0xD795C0C6u;
+constexpr uint32_t kClip_HitA = 0xA6C90455u;
+constexpr uint32_t kClip_HitB = 0x32ADE76Eu;     // after an odd number of fencer attacks
+constexpr uint32_t kClip_OpponentKnockedOff = 0xB462C357u;
+constexpr uint32_t kClip_FencerKnockedOff = 0x872BE0D3u;
+constexpr uint32_t kClip_Clash = 0x9FDF3C9Fu;
+constexpr uint32_t kClip_CameraClash = 0xB6947C85u;
+constexpr uint32_t kClip_ClashLost = 0xFDC6C157u;   // the clash timed out
+constexpr uint32_t kClip_ClashWon = 0x18B3C4F1u;
+constexpr uint32_t kClip_ClashFinish = 0xB1FB9932u; // the clash won with the last hit
+constexpr uint32_t kClip_OpponentRiposte = 0x188E2F80u;
+constexpr uint32_t kClip_FencerRiposte = 0xB7372F0Du;
+constexpr uint32_t kClip_Recover = 0x0E981161u;
+constexpr uint32_t kClips_Attack[4] = {0xC7C116DAu, 0xC7C116DBu, 0xC7C116DCu, 0xC7C116DDu};
+constexpr uint32_t kClips_Parry[4] = {0xACDA2FD8u, 0xACDA2FD9u, 0xACDA2FDAu, 0xACDA2FDBu};
+constexpr uint32_t kClips_OpponentParried[4] = {0x92E06C0Eu, 0x92E06C0Fu, 0x92E06C10u, 0x92E06C11u};
+constexpr uint32_t kClips_FencerParried[4] = {0x6EB7F0A3u, 0x6EB7F0A4u, 0x6EB7F0A5u, 0x6EB7F0A6u};
+} // namespace
+
+void FencingMinigame::PlayDuelClip(entity::Entity* who, uint32_t clip)
+{
+    auto* anim = static_cast<components::AnimComponent*>(who->GetCharacterComponent());
+    anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0);
+    const float speed = g_mechanicFencingSpeed;
+    if (speed != 1.0f)
+        anim->SetLayerSpeed(std::max(speed, 0.1f), 0);
+}
+
+void FencingMinigame::PushTargets(float delta, bool fencerSide)
+{
+    float& moved = fencerSide ? fencerTarget : opponentTarget;
+    const float clamped = std::clamp(moved + delta, 0.0f, 1.0f);
+    const float applied = clamped - moved;
+    fencerTarget += applied;
+    opponentTarget += applied;
+}
+
+// @func 0x003D8C10 FencingMinigame::SetOpponentState
+void FencingMinigame::SetOpponentState(int state)
+{
+    switch (state) {
+    case kDuel_Idle:
+        PlayDuelClip(opponent, kClip_Idle);
+        break;
+    case kDuel_Attack:
+        ++opponentCombo;
+        opponentAttackDelay = ape::RandomRange(g_mechanicFencingAttackMinTime, g_mechanicFencingAttackMaxTime,
+                                               ape::g_gameRandom);
+        attackVariant = (attackVariant + ape::RandomInt(ape::g_gameRandom, 1, 3)) % 4;
+        if (track)   // the attack drives the pair up the track
+            PushTargets(g_mechanicFencingAttackPushDistParadox / track->GetSplineDef()->m_spline.GetLength(), true);
+        PlayDuelClip(opponent, kClips_Attack[attackVariant]);
+        break;
+    case kDuel_Parried:
+        PlayDuelClip(opponent, kClips_OpponentParried[attackVariant]);
+        opponentCombo = 0;
+        break;
+    case kDuel_Staggered:
+        PlayDuelClip(opponent, kClip_Staggered);
+        opponentCombo /= 2;
+        break;
+    case kDuel_Parry:
+        ++opponentCombo;
+        PlayDuelClip(opponent, kClips_Parry[attackVariant]);
+        break;
+    case kDuel_Counter:
+        ++opponentCombo;
+        PlayDuelClip(opponent, kClip_Counter);
+        break;
+    case kDuel_Hit:
+        opponentCombo = 0;
+        PlayDuelClip(opponent, (fencerAttacks & 1) ? kClip_HitB : kClip_HitA);
+        break;
+    case kDuel_KnockedOff:
+        PlayDuelClip(opponent, kClip_OpponentKnockedOff);
+        break;
+    case kDuel_Clash:
+        PlayDuelClip(opponent, kClip_Clash);
+        break;
+    default:
+        break;
+    }
+    opponentState = state;
+    flagAF = false;
+}
+
+// @func 0x003D95E0 FencingMinigame::SetFencerState
+void FencingMinigame::SetFencerState(int state)
+{
+    auto pushBack = [this] {
+        if (track)
+            PushTargets(-g_mechanicFencingAttackPushDistSly / track->GetSplineDef()->m_spline.GetLength(), false);
+    };
+    switch (state) {
+    case kDuel_Idle:
+        PlayDuelClip(fencer, kClip_Idle);
+        break;
+    case kDuel_Attack:
+        if (++fencerAttacks >= static_cast<int32_t>(g_mechanicFencingAttacksUntilCounter) &&
+            g_mechanicFencingCounterAttack) {
+            fencerAttacks = 0;
+            if (fencerTarget < 0.75f)
+                counterHits = ape::RandomInt(ape::g_gameRandom, g_mechanicFencingAttackSmallComboMinHits,
+                                             g_mechanicFencingAttackSmallComboMaxHits);
+        }
+        attackVariant = (attackVariant + ape::RandomInt(ape::g_gameRandom, 1, 3)) % 4;
+        pushBack();
+        PlayDuelClip(fencer, kClips_Attack[attackVariant]);
+        break;
+    case kDuel_Parried:
+        PlayDuelClip(fencer, (fencerAttacks & 1) ? kClip_HitB : kClip_HitA);
+        break;
+    case kDuel_Staggered:
+        pushBack();
+        PlayDuelClip(fencer, kClip_Staggered);
+        break;
+    case kDuel_Parry: {
+        ++fencerParries;
+        promptTime = 0.0f;
+        PlayDuelClip(fencer, kClips_Parry[attackVariant]);
+        // The parry picks up where the opponent's attack was.
+        auto* anim = static_cast<components::AnimComponent*>(fencer->GetCharacterComponent());
+        anim->SetLayerTime(opponentAttackTime, false, 0);
+        break;
+    }
+    case kDuel_Counter:
+        PlayDuelClip(fencer, kClip_Counter);
+        break;
+    case kDuel_Hit:
+        promptTime = 0.0f;
+        PlayDuelClip(fencer, kClips_FencerParried[attackVariant]);
+        break;
+    case kDuel_KnockedOff:
+        PlayDuelClip(fencer, kClip_FencerKnockedOff);
+        break;
+    case kDuel_Clash:
+        PlayDuelClip(fencer, kClip_Clash);
+        camera->PlayClipByHash(1.0f, 0.25f, 0.0f, kClip_CameraClash, 0, false, 0);
+        clashTime = 0.0f;
+        clashInputs = 0;
+        break;
+    default:
+        break;
+    }
+    fencerState = state;
+    flagAC = false;
+    flagAD = false;
+}
+
+// @func 0x003DA128 FencingMinigame::OnListenerMessage
+// @func 0x003DA528 FencingMinigame::OnListenerMessage (thunk, +0x38)
+void FencingMinigame::OnListenerMessage(const void* message)
+{
+    const auto& msg = *static_cast<const components::ListenerMessage*>(message);
+    auto opponentLayerTime = [this] {
+        auto* anim = static_cast<components::AnimComponent*>(opponent->GetCharacterComponent());
+        return anim->LayerTime(false, 0);
+    };
+    switch (msg.message) {
+    case kFenceEvent_OpponentAttackEnd:
+        attackVariant = 1;   // the parry/hit clips below use the second variant
+        promptTime = 0.0f;
+        if (phase == 2) {
+            // The prompt was answered: the fencer parries.
+            opponentAttackTime = 0.0f;
+            SetOpponentState(1);
+            SetFencerState(4);
+        } else {
+            opponentAttackTime = opponentLayerTime();
+            SetOpponentState(2);
+            SetFencerState(6);
+        }
+        break;
+    case kFenceEvent_OpponentHit:
+        if (!g_mechanicFencingDebugEnabled) {
+            static_cast<entity::ScriptedEntity*>(opponent)->Damage(g_mechanicFencingDamageToParadox, nullptr, 0);
+            hud::SnapMeterA();
+            ++opponentHits;
+        }
+        break;
+    case kFenceEvent_D6F80AE3:
+        flagAC = true;
+        flagAD = true;
+        break;
+    case kFenceEvent_BAC4B348:
+        flagAF = true;
+        break;
+    case kFenceEvent_AttackTell: {
+        // Both fencers slow down for the tell while the prompt asks for a
+        // random face button.
+        const float scale = std::max(static_cast<float>(g_mechanicFencingAttackTellTimeScale), 0.05f);
+        static_cast<components::AnimComponent*>(opponent->GetCharacterComponent())->SetLayerSpeed(scale, 0);
+        static_cast<components::AnimComponent*>(fencer->GetCharacterComponent())->SetLayerSpeed(scale, 0);
+        promptTime = g_mechanicFencingAttackTellTimeScaleDuration;
+        promptHit = false;
+        promptButton = ape::RandomInt(ape::g_gameRandom, 0, 3) + 1;
+        break;
+    }
+    case kFenceEvent_FencerHit:
+        if (!g_mechanicFencingDebugEnabled)
+            static_cast<entity::ScriptedEntity*>(fencer)->Damage(g_mechanicFencingDamageToSly, nullptr, 0);
+        break;
+    case kFenceEvent_ParryWindowEnd:
+        if (promptHit)
+            break;
+        promptTime = 0.0f;
+        opponentAttackTime = opponentLayerTime();
+        if (static_cast<int32_t>(g_mechanicFencingDebugParadoxAttack) != 0 && g_mechanicFencingDebugAlwaysCancel) {
+            SetFencerState(4);
+        } else {
+            SetFencerState(6);
+            SetOpponentState(2);
+        }
+        break;
+    case kFenceEvent_FencerKilled:
+        static_cast<entity::ScriptedEntity*>(fencer)->Damage(10000.0f, nullptr, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+// Frame at `position` looking along `forward`: the side axis is the
+// horizontal part of up x forward, the up axis completes the basis.
+// NOTE: "up" is the console's spline default-tangent global (0x01164B60).
+static ape::Matrix34 FencerFrame(const ape::Vec3& position, const ape::Vec3& forward)
+{
+    const ape::Vec3& up = ape::kSplineDefaultTangent;
+    float sx = up.y * forward.z - up.z * forward.y;
+    float sz = up.x * forward.y - up.y * forward.x;
+    const float inv = 1.0f / std::sqrt(sx * sx + sz * sz);
+    sx *= inv;
+    sz *= inv;
+    ape::Matrix34 frame{};
+    frame.xAxis = {sx, 0.0f, sz, 0.0f};
+    frame.yAxis = {forward.y * sz, forward.z * sx - forward.x * sz, -forward.y * sx, 0.0f};
+    frame.zAxis = {forward.x, forward.y, forward.z, 0.0f};
+    frame.translation = {position.x, position.y, position.z, 0.0f};
+    return frame;
+}
+
+// @func 0x003DAED0 FencingMinigame::PlaceFencersOnTrack
+void FencingMinigame::PlaceFencersOnTrack()
+{
+    if (!track)
+        return;
+    ape::Vec3 position{}, tangent{};
+    track->Evaluate(fencerParam, position, tangent, false);
+    // The fencer faces back down the spline, towards the opponent.
+    const ape::Vec3 back = {-tangent.x, -tangent.y, -tangent.z, 0.0f};
+    fencer->SetTransform(FencerFrame(position, back));
+    track->Evaluate(opponentParam, position, tangent, false);
+    opponent->SetTransform(FencerFrame(position, tangent));
+}
+
+// @func 0x003DB840 FencingMinigame::UpdateDuel
+void FencingMinigame::UpdateDuel(float dt)
+{
+    auto animOf = [](entity::Entity* e) { return static_cast<components::AnimComponent*>(e->GetCharacterComponent()); };
+    const bool fencerDone = animOf(fencer)->IsDone(0, true);
+    const bool opponentDone = animOf(opponent)->IsDone(0, true);
+    auto setBoth = [this](int fencerNext, int opponentNext, uint32_t clip) {
+        SetFencerState(fencerNext);
+        PlayDuelClip(fencer, clip);
+        SetOpponentState(opponentNext);
+        PlayDuelClip(opponent, clip);
+    };
+    auto drawCounter = [this](int minHits, int maxHits) {
+        if (fencerTarget < 0.75f)
+            counterHits = ape::RandomInt(ape::g_gameRandom, minHits, maxHits);
+    };
+
+    if (fencerState == kDuel_Finish) {
+        if (fencerDone) {
+            GameEvent event{};
+            InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+            GetGame()->RecordEvent(0, event);
+        }
+        return;
+    }
+
+    if (fencerState == kDuel_Clash) {
+        if (phase == 1) {
+            phase = 0;
+            ++clashInputs;
+        }
+        clashTime += dt;
+        if (clashTime >= g_mechanicFencingClashDuration) {
+            // Too slow: the opponent wins the clash and attacks.
+            opponentCombo = 0;
+            drawCounter(g_mechanicFencingAttackSmallComboMinHits, g_mechanicFencingAttackSmallComboMaxHits);
+            SetOpponentState(kDuel_Attack);
+            PlayDuelClip(opponent, kClip_ClashLost);
+            SetFencerState(kDuel_Parry);
+            PlayDuelClip(fencer, kClip_ClashLost);
+        } else if (clashInputs >= static_cast<int32_t>(g_mechanicFencingClashInputsToWin)) {
+            opponentCombo = 0;
+            if (opponentHits >= static_cast<int32_t>(g_mechanicFencingHitsToWin)) {
+                setBoth(kDuel_Finish, kDuel_Finish, kClip_ClashFinish);
+            } else {
+                drawCounter(g_mechanicFencingAttackLargeComboMinHits, g_mechanicFencingAttackLargeComboMaxHits);
+                setBoth(kDuel_Parried, kDuel_Hit, kClip_ClashWon);
+            }
+        }
+        return;
+    }
+
+    if (opponentState == kDuel_Counter && opponentDone) {
+        if (phase == 2) {
+            // The counter was parried: riposte.
+            opponentAttackTime = 0.0f;
+            attackVariant = 1;
+            SetOpponentState(kDuel_Attack);
+            PlayDuelClip(opponent, kClip_OpponentRiposte);
+            SetFencerState(kDuel_Parry);
+            PlayDuelClip(fencer, kClip_FencerRiposte);
+        } else {
+            attackVariant = 0;
+            opponentAttackTime = animOf(opponent)->LayerTime(false, 0);
+            SetOpponentState(kDuel_Parried);
+            SetFencerState(kDuel_Hit);
+        }
+        return;
+    }
+
+    if (opponentState == kDuel_Hit) {
+        if (!opponentDone)
+            return;
+        if (phase == 1 && fencerAttacks < static_cast<int32_t>(g_mechanicFencingHitsPerStumble)) {
+            // Another hit on the stunned opponent.
+            phase = 0;
+            ++fencerAttacks;
+            SetFencerState(kDuel_Parried);
+            SetOpponentState(kDuel_Hit);
+        } else {
+            SetOpponentState(kDuel_Idle);
+            SetFencerState(kDuel_Idle);
+            PlayDuelClip(opponent, kClip_Recover);
+            PlayDuelClip(fencer, kClip_Recover);
+        }
+        return;
+    }
+
+    // The opponent's next attack: the rest of a counter combo, or when its
+    // idle delay ran out.
+    if (counterHits > 0 && (flagAD || opponentDone || opponentState == kDuel_Idle)) {
+        --counterHits;
+        flagAD = false;
+        SetOpponentState(kDuel_Attack);
+        if (fencerState != kDuel_Idle)
+            SetFencerState(kDuel_Idle);
+        return;
+    }
+    if (opponentState == kDuel_Idle) {
+        opponentAttackDelay -= dt;
+        if (opponentAttackDelay <= 0.0f) {
+            SetOpponentState(kDuel_Attack);
+            if (fencerState != kDuel_Idle)
+                SetFencerState(kDuel_Idle);
+            return;
+        }
+    }
+    if (opponentDone)
+        SetOpponentState(kDuel_Idle);
+
+    int input = phase;
+    if (flagAF && input == 1) {
+        fencerAttacks = 0;
+        SetOpponentState(kDuel_Hit);
+        SetFencerState(kDuel_Parried);
+        phase = input = 0;
+    }
+
+    // The player acts once the fencer's clip is over (or cancellable).
+    if (fencerState == kDuel_Staggered)
+        return;
+    if (!fencerDone && fencerState != kDuel_Idle && !flagAC)
+        return;
+    if (std::fabs(fencerTarget - 1.0f) < 1e-5f && g_mechanicFencingAttackPushKnockOff) {
+        SetFencerState(kDuel_KnockedOff);
+        SetOpponentState(kDuel_KnockedOff);
+        return;
+    }
+
+    switch (input) {
+    case 0:
+        if (fencerDone && fencerState != kDuel_Idle)
+            SetFencerState(kDuel_Idle);
+        return;
+    case 1:   // attack
+        if (opponentState == kDuel_Attack && !flagAC) {
+            if (g_mechanicFencingPunishBadAttackWithDamage)
+                SetFencerState(kDuel_Attack);
+            return;
+        }
+        if (opponentCombo > static_cast<int32_t>(g_mechanicFencingComboUntilVulnerable)) {
+            SetOpponentState(kDuel_Clash);
+            SetFencerState(kDuel_Clash);
+        } else if (opponentState == kDuel_Hit) {
+            opponentAttackTime = animOf(opponent)->LayerTime(false, 0);
+            SetFencerState(kDuel_Hit);
+            SetOpponentState(kDuel_Parried);
+        } else if (g_mechanicFencingCounterAttack &&
+                   ape::RandomUnit(ape::g_gameRandom) < g_mechanicFencingFailAttackRate) {
+            SetFencerState(kDuel_Staggered);
+            SetOpponentState(kDuel_Counter);
+        } else {
+            SetFencerState(kDuel_Attack);
+            SetOpponentState(kDuel_Parry);
+        }
+        phase = 0;
+        return;
+    case 2:   // parry
+        if (opponentState == kDuel_Attack && fencerState != kDuel_Parry) {
+            const bool pushedOff = track &&
+                fencerTarget + g_mechanicFencingAttackPushDistParadox / track->GetSplineDef()->m_spline.GetLength() >= 1.0f;
+            if (pushedOff && g_mechanicFencingAttackPushKnockOff) {
+                SetFencerState(kDuel_KnockedOff);
+                SetOpponentState(kDuel_KnockedOff);
+            } else if (fencerParries >= static_cast<int32_t>(g_mechanicFencingParriesUntilVulnerable)) {
+                promptTime = 0.0f;
+                fencerParries = 0;
+                SetOpponentState(kDuel_Staggered);
+                SetFencerState(kDuel_Counter);
+            } else {
+                opponentAttackTime = animOf(opponent)->LayerTime(false, 0);
+                SetFencerState(kDuel_Parry);
+            }
+        } else if (g_mechanicFencingPunishBadParryWithPushBack) {
+            opponentAttackTime = 0.0f;
+            SetOpponentState(kDuel_Attack);
+            SetFencerState(kDuel_Parry);
+        } else if (g_mechanicFencingPunishBadParryWithDamage) {
+            SetOpponentState(kDuel_Parried);
+            SetFencerState(kDuel_Hit);
+        }
+        phase = 0;
+        return;
+    default:
+        return;
+    }
+}
+
+// @func 0x003DABB8 FencingMinigame::UpdateCamera
+void FencingMinigame::UpdateCamera()
+{
+    const ape::Matrix34& frame = fencer->transform;
+    const ape::Vec3& a = fencer->Position();
+    const ape::Vec3& b = opponent->Position();
+    const ape::Vec3 mid = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, 0.0f};
+    const float dist = g_mechanicFencingCameraDist +
+                       (g_mechanicFencingCameraZoomDist - g_mechanicFencingCameraDist) * zoom;
+    const float offset = g_mechanicFencingCameraXOffset * (1.0f - zoom);
+    const ape::Vec3 eye = {
+        mid.x - frame.xAxis.x * dist + frame.zAxis.x * offset,
+        mid.y - frame.xAxis.y * dist + frame.zAxis.y * offset + g_mechanicFencingCameraHeight,
+        mid.z - frame.xAxis.z * dist + frame.zAxis.z * offset,
+        0.0f};
+    const ape::Vec3 target = {mid.x, mid.y + g_mechanicFencingCameraTargetHeight, mid.z, 0.0f};
+
+    auto normalized = [](float x, float y, float z) {
+        const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
+        return ape::Vec3{x * inv, y * inv, z * inv, 0.0f};
+    };
+    const ape::Vec3 fwd = normalized(target.x - eye.x, target.y - eye.y, target.z - eye.z);
+    const ape::Vec3& up = ape::kSplineDefaultTangent;
+    const ape::Vec3 side = normalized(up.y * fwd.z - up.z * fwd.y, up.z * fwd.x - up.x * fwd.z,
+                                      up.x * fwd.y - up.y * fwd.x);
+    ape::Matrix34 view{};
+    view.xAxis = {side.x, side.y, side.z, 0.0f};
+    view.yAxis = {fwd.y * side.z - fwd.z * side.y, fwd.z * side.x - fwd.x * side.z,
+                  fwd.x * side.y - fwd.y * side.x, 0.0f};
+    view.zAxis = {fwd.x, fwd.y, fwd.z, 0.0f};
+    view.translation = eye;
+
+    if (cameraMode) {
+        static_cast<camera::FixedCameraMode*>(cameraMode)->transform = view;
+        return;
+    }
+    cameraMode = new camera::FixedCameraMode(camera, view, g_mechanicFencingCameraFOV, nullptr);
+    camera->PushMode(g_mechanicFencingCameraInterp, cameraMode, false);
+}
+
+// @func 0x003DB140 FencingMinigame::UpdateAfterPrompt
+void FencingMinigame::UpdateAfterPrompt(float dt)
+{
+    if (opponentHits >= static_cast<int32_t>(g_mechanicFencingHitsToWin)) {
+        GameEvent event{};
+        InitEvent0D(event, reinterpret_cast<uintptr_t>(this));
+        GetGame()->RecordEvent(0, event);
+    }
+    field_B1 = true;
+
+    if (fencer && opponent) {
+        // The fencer stands 4 units in front of the opponent, turned to face it.
+        const ape::Matrix34& o = opponent->transform;
+        ape::Matrix34 placed = o;
+        placed.xAxis = {-o.xAxis.x, -o.xAxis.y, -o.xAxis.z, 0.0f};
+        placed.zAxis = {-o.zAxis.x, -o.zAxis.y, -o.zAxis.z, 0.0f};
+        placed.translation = {o.translation.x + o.zAxis.x * 4.0f, o.translation.y + o.zAxis.y * 4.0f,
+                              o.translation.z + o.zAxis.z * 4.0f, 0.0f};
+        fencer->SetTransform(placed);
+    }
+
+    if (++framesBeforeTrack >= 5) {
+        if (!track) {
+            float distance = 0.0f;
+            track = ape::world::FindClosestSpline(opponent->Position(), nullptr, &distance, nullptr, nullptr);
+            if (distance > 5.0f)
+                track = nullptr;
+            if (track) {
+                if (opponent->attachParent)
+                    opponent->attachParent->DetachChild(opponent);
+                const float span = 4.0f / track->GetSplineDef()->m_spline.GetLength();
+                const float start = 0.5f - span * 0.5f;
+                opponentParam = opponentTarget = start;
+                fencerParam = fencerTarget = std::clamp(start + span, 0.0f, 1.0f);
+            }
+        }
+        if (track) {
+            const float k = g_mechanicFencingAttackPushInterp;
+            fencerParam += (fencerTarget - fencerParam) * k;
+            opponentParam += (opponentTarget - opponentParam) * k;
+            PlaceFencersOnTrack();
+        }
+    }
+
+    auto setSpeeds = [this](float speed) {
+        static_cast<components::AnimComponent*>(opponent->GetCharacterComponent())->SetLayerSpeed(speed, 0);
+        static_cast<components::AnimComponent*>(fencer->GetCharacterComponent())->SetLayerSpeed(speed, 0);
+    };
+    if (promptTime > 0.0f) {
+        promptTime -= dt;
+        if (g_mechanicFencingCameraZoomDuringParryWindow)
+            zoom = std::min(zoom + dt / g_mechanicFencingCameraZoomInterpTime, 1.0f);
+        setSpeeds(std::max(static_cast<float>(g_mechanicFencingAttackTellTimeScale), 0.01f));
+    } else {
+        setSpeeds(1.0f);
+        if (zoom > 0.0f && fencerState != kDuel_Hit)
+            zoom = std::max(zoom - dt / g_mechanicFencingCameraZoomInterpTime, 0.0f);
+    }
+
+    UpdateCamera();
+    if (static_cast<entity::ScriptedEntity*>(fencer)->health <= 0.0f) {
+        GameEvent event{};
+        InitEvent0E(event, reinterpret_cast<uintptr_t>(this));
+        g_game->RecordEvent(0, event);
+        duelOver = true;
+    }
+}
+
+// @func 0x003DC860 FencingMinigame::OnMessage
+bool FencingMinigame::OnMessage(const Message& message)
+{
+    if (message.type != kMsg_Update)
+        return true;
+    auto ready = [](const entity::Entity* e) { return e && (e->flags & entity::kEnt_Alive) != 0; };
+    if (!ready(fencer) || !ready(opponent) || duelOver)
+        return true;
+    UpdateDuel(message.dt);
+    UpdateButtonPrompt();
+    UpdateAfterPrompt(message.dt);
+    return true;
+}
+
+// The fencing goal's configuration (GoalFencing +0xA14).
+struct FencingConfig {
+    int32_t field_00;      // XML 0x04B8CADE
+    uint32_t cameraVariant;   // XML 0x922D3BD1 picks the camera's opening clip
+};
+
+// @func 0x003DA570 FencingMinigame::Reset
+void FencingMinigame::Reset()
+{
+    constexpr uint32_t kEntity_Opponent = 0xFB7FA14Du;   // NOTE: name not recovered
+    constexpr uint32_t kState_FencerStart = 0x24099D19u;
+    constexpr uint32_t kMsg_DuelStart = 0x9AB924F0u;
+    constexpr uint32_t kListenGroup = 0xF11D508Eu;
+    constexpr uint32_t kVariant_B = 0x829A7FC5u;
+    constexpr uint32_t kCameraClipB = 0x4B811B70u, kCameraClipA = 0x80F6B974u;
+    constexpr float kFencerBounds = 20.0f;
+
+    if (opponent)
+        return;
+    entity::Entity* found = entity::FindEntity(kEntity_Opponent);
+    opponent = found && found->HasTypeBit(1) ? found : nullptr;
+    if (!opponent)
+        return;
+    track = nullptr;
+    entity::Entity* player = g_game->PlayerCharacter(0);
+    fencer = player && player->HasTypeBit(3) ? player : nullptr;
+    if (fencer) {
+        fencer->AddRef();
+        fencer->SetActive(true);
+        fencer->SetScriptState(kState_FencerStart);
+    }
+
+    if (fencer && opponent) {
+        fencer->object->SetBoundingRadius(kFencerBounds);
+        opponent->object->SetBoundingRadius(kFencerBounds);
+        PostGameMessage(opponent, opponent, kMsg_DuelStart, 0, true);
+
+        // The game camera rides on the fencer and opens with a clip.
+        camera = g_game->camera;
+        camera->RestartBlend(-1.0f);
+        camera->resetTimer = 0.1f;
+        entity::EntityChildLink link;
+        link.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+        link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+        link.flags = entity::kChild_ForwardAnim;
+        link.child = camera;
+        fencer->AttachChild(link);
+        camera->SetActiveVisual(true);
+        const auto* cfg = static_cast<const FencingConfig*>(config);
+        camera->PlayClipByHash(1.0f, 0.25f, 0.0f, cfg->cameraVariant == kVariant_B ? kCameraClipB : kCameraClipA,
+                               0, false);
+        hud::SetContext(opponent, kEntity_Opponent);
+        phase = 0;
+        SetFencerState(kDuel_Idle);
+        SetOpponentState(kDuel_Idle);
+    }
+
+    RegisterListener(static_cast<MinigameListener*>(this), kListenGroup, false);
+    if (script)
+        script->Update(1.0f / 60.0f);
+
+    opponentAttackTime = 0.0f;
+    opponentCombo = 0;
+    counterHits = 0;
+    opponentAttackDelay = g_mechanicFencingAttackStartTime;
+    attackVariant = 0;
+    flagAC = flagAD = promptHit = flagAF = duelOver = field_B1 = false;
+    opponentHits = 0;
+    promptTime = 0.0f;
+    cameraMode = nullptr;
+    framesBeforeTrack = 0;
+    zoom = 0.0f;
+    fencerAttacks = 0;
+    fencerParries = 0;
+    // NOTE: the console also clears +0xB4..+0xC0, which nothing reads yet.
+}
+
 // @func 0x003DAA70 FencingMinigame::Slot21
 void FencingMinigame::Slot21()
 {
@@ -2100,6 +3231,117 @@ MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* owne
     crowd.Reset();
     RegisterListener(static_cast<GameEventListener*>(this), kListenGroup, false);
     CreateLayerViews();
+}
+
+// @func 0x003DE47C MinigameB20630::RememberFigure
+void MinigameB20630::RememberFigure(uint32_t model, float health)
+{
+    figureHealth[model] = health;
+}
+
+// @func 0x003DDBB8 MinigameB20630::EnterHighScore
+bool MinigameB20630::EnterHighScore()
+{
+    constexpr uint32_t kHud_HighScores = 0x2508CAD1u;   // NOTE: element name not recovered
+    constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
+    constexpr int kRows = 5;
+    // HUD text fields of table row `row`: score and initials.
+    auto scoreField = [](int row) { return static_cast<uint32_t>(5 + row * 3); };
+    auto initialsField = [](int row) { return static_cast<uint32_t>(6 + row * 3); };
+
+    newHighScore = false;
+    const LevelParams* level = g_game ? g_game->levelParams : nullptr;
+    if (!level || (level->flags & kLevelFlag_Arcade) == 0)
+        return false;
+
+    auto& table = g_game->progress.arcade[level->field_15CC];
+    highScoreRank = 0;
+    hud::HudObject* board = hud::Find(kHud_HighScores);
+    const uint32_t score = field_64;
+    // From the bottom up, every entry the score beats moves down a row.
+    for (int row = kRows - 1; row >= 0; --row) {
+        if (score <= static_cast<uint32_t>(table.scores[row]))
+            continue;
+        highScoreRank = row;
+        newHighScore = true;
+        if (row + 1 >= kRows)
+            continue;
+        char shown[5] = {};
+        std::memcpy(shown, table.initials[row], 4);
+        if (board) {
+            hud::SetFieldText(board, ape::TempFormat("%d", table.scores[row]), scoreField(row + 1));
+            hud::SetFieldText(board, shown, initialsField(row + 1));
+        }
+        std::memcpy(table.initials[row + 1], table.initials[row], 4);
+        table.scores[row + 1] = table.scores[row];
+    }
+
+    if (newHighScore) {
+        game::GetJobManager()->RecordArcadeScore(level->field_15CC, highScoreRank);
+        std::memset(initials, ' ', 4);
+        initials[4] = '\0';
+        field_6C = 0;
+        std::memcpy(table.initials[highScoreRank], initials, 4);
+        table.scores[highScoreRank] = static_cast<int32_t>(score);
+        // The initials are shown with the first (blank) letter as a dot.
+        char shown[5];
+        std::memcpy(shown, initials, sizeof(shown));
+        if (shown[0] == ' ')
+            shown[0] = '.';
+        if (board) {
+            hud::SetFieldText(board, ape::TempFormat("%d", score), scoreField(highScoreRank));
+            hud::SetFieldText(board, shown, initialsField(highScoreRank));
+            board->FieldScale(rankFieldScale, scoreField(highScoreRank));
+        }
+    }
+    field_90 = 0.6f;
+    field_110 = ape::Vec3{};
+    return newHighScore;
+}
+
+// @func 0x003DE1C0 MinigameB20630::OnGameMessage
+// @func 0x003DE454 MinigameB20630::OnGameMessage (thunk, +0x38)
+void MinigameB20630::OnGameMessage(const entity::EntityMessage& msg)
+{
+    constexpr uint32_t kEvent_RoundEnded = 0xD77F98D6u;   // NOTE: name not recovered
+    constexpr uint32_t kRoundEndedArgument = 0x14FBCu;
+    constexpr uint32_t kLevelFlag_Bit21 = 1u << 21;      // NOTE: attribute name unknown
+    if (msg.id != kEvent_RoundEnded || msg.argument != kRoundEndedArgument)
+        return;
+    auto levelFlagSet = [] {
+        return g_game && g_game->levelParams && (g_game->levelParams->flags & kLevelFlag_Bit21) != 0;
+    };
+    if (!levelFlagSet()) {
+        SetState(0, 7);
+        return;
+    }
+    if (g_game->levelParams->field_15C8 != 0)
+        return;
+    if (EnterHighScore()) {
+        field_8C = true;
+        field_8D = false;
+        field_6C = 0;
+        field_90 = 0.0f;
+        SetState(0, 5);
+        return;
+    }
+    if (!levelFlagSet())
+        return;
+    ForgetFigures();
+    SetState(0, 6);
+}
+
+// @func 0x003DDA78 MinigameB20630::ForgetFigures
+void MinigameB20630::ForgetFigures()
+{
+    figureHealth.clear();
+}
+
+// @func 0x003DE5F0 MinigameB20630::RememberedFigure
+float MinigameB20630::RememberedFigure(uint32_t model) const
+{
+    auto it = figureHealth.find(model);
+    return it != figureHealth.end() ? it->second : 0.0f;
 }
 
 // @func 0x003DD22C MinigameB20630::Slot11
