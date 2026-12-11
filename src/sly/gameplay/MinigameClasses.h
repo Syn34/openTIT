@@ -980,6 +980,12 @@ public:
     agl::AglRenderTarget* bottomLayer = nullptr;      // +0x12C
     agl::AglRenderTarget* compLayer = nullptr;        // +0x130
     bool layerViewsCreated = false;                   // +0x134
+    // +0x135: the level's bloom / desaturation / depth of field settings
+    // are copied into the layer views at the next view set-up.
+    bool levelEffectsPending = false;
+    // 0x003DD2A0: per-frame set-up of the three layer views from `view`
+    // (SystemCrackerViews.cpp).
+    void SetupLayerViews(agl::AglRenderTarget* view);
     CrowdSeparation crowd;                            // +0x140
 
     // Health of the figures (TargetableA) that left the game alive, by

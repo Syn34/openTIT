@@ -20,6 +20,7 @@
 #include "sly/gameplay/StateMachine.h"
 
 namespace sly::camera { class DefaultCameraMode; }
+namespace sly::components { class BinocucomComponent; }
 namespace ape::world { class ApeSplineInstance; }
 namespace agl { class AglMaterial; }
 
@@ -285,6 +286,7 @@ public:
     // turns into the long fall (Entity.Character.Move.Air.FallLong*)
     // (0x00149B08).
     bool HandleState25(const StateMessage& msg);
+    bool HandleState26(const StateMessage& msg);
     // Entry 24: the roar (meter special attack). Spends
     // Entity.Character.Roar.PowerUsage of the player's power once the attack
     // reaches phase 3 and widens the default camera while it plays
@@ -307,6 +309,10 @@ public:
     // corner), follows its root motion and goes to the climb idle when it
     // ends; losing the wall drops into the air state.
     bool HandleState49(const StateMessage& msg);
+    bool HandleState50(const StateMessage& msg);
+    bool HandleState51(const StateMessage& msg);
+    bool HandleState52(const StateMessage& msg);
+    bool HandleState53(const StateMessage& msg);
     // Entry 7: wall climbing (0x0013AEA0). The climb's own steps are the
     // layer 1 sub-states, run through entries 48 + step (the 11 entries at
     // 0x00F64900, the tail of the state table). Entering pushes the
@@ -316,6 +322,7 @@ public:
     // Entry 31: hovering (0x0014F520) while the jump button is held and the
     // power meter lasts (Entity.Character.Move.Air.Hover.* tunings).
     bool HandleState31(const StateMessage& msg);
+    bool HandleState32(const StateMessage& msg);
     // Entry 9: the jump (0x0013B768): layer 2 steps 0 decide (plain jump,
     // super jump charge, or a poisoned failed jump), 1 launch, 2 charge,
     // 3 poisoned.
@@ -333,11 +340,19 @@ public:
     // Entity.Character.Attach.SidleInterpTimeMax, then becomes the rail
     // state (layer 0 state 3, layer 1 state 10).
     bool HandleState17(const StateMessage& msg);
+    // Entry 15: using the binocucom (0x0013FE78): raise clip, open the view,
+    // aim and shoot (layer 3: reload), put away.
+    bool HandleState15(const StateMessage& msg);
+    // Part of state 15: fires the next binocucom projectile through the
+    // reticle; `reloadTime` gets its reload time.
+    bool FireBinocucomShot(components::BinocucomComponent* bino, float& reloadTime);
     // Entry 10: landing (0x0013BF08): layer 2 step 0 the landing clip by
     // stick speed, step 1 the hard landing (with the camera's
     // Entity.Character.Move.Ground.LandHardFOV); moving, jumping or
     // attacking cut the landing short once LandTimeMin has passed.
     bool HandleState10(const StateMessage& msg);
+    bool HandleState11(const StateMessage& msg);
+    bool HandleState43(const StateMessage& msg);
     bool DispatchClimbStep(const StateMessage& msg);
     // Entry 56: on an interactive climbable object (the wall climb
     // component's target): layer 2 step 0 offers its interaction (the body
@@ -638,6 +653,17 @@ public:
     // 0x530 objects watching the character; each removes itself when told
     // the character left (their slot 75).
     ape::ApeTArray<class CharacterWatcher*> watchers530;
+    // Progress of the climb round an outside corner (HandleState52) along
+    // the Bezier in WallClimbComponent::field_110..field_140. NOTE: the
+    // original keeps these in the wall climb component (+0x150 t, +0x154
+    // rate, +0x158 landing clip started); held here until that class
+    // declares them.
+    float climbCornerT = 0.0f;
+    float climbCornerRate = 0.0f;
+    bool climbCornerLanding = false;
+    // Slide speed down the wall (HandleState53). NOTE: the original keeps it
+    // in WallClimbComponent::field_100 (+0x100, a float).
+    float climbSlideSpeed = 0.0f;
 };
 
 // Search for splines a character can take (rails, tracks, ...) around a

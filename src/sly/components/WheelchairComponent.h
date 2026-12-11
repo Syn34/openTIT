@@ -3,7 +3,7 @@
 // launches (one of six remote entity definitions) and the abilities it
 // blocks while it is busy.
 //
-// The update (0x002BCD90) and the post-update (0x002BED28) are not ported.
+// The update (0x002BCD90) is not ported.
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -107,13 +107,21 @@ public:
         float rollAngle = 0.0f;                   // +0x00 radians about the hub's x axis
         float spinSpeed = 0.0f;                   // +0x04 radians per second (times the radius: ground speed)
         float height = 0.0f;                      // +0x08 hub offset along world up
-        uint8_t field_0C[0x08] = {};
+        float spinnerAngle = 0.0f;                // +0x0C radians the spinner geometry has turned
+        float spinnerSpeed = 0.0f;                // +0x10 spinner speed, easing towards spinSpeed
         ape::world::ApeObj* geometry = nullptr;   // +0x14 geometry instance parented to the bone
         int16_t bone = -1;                        // +0x18
         int16_t firstPart = -1;                   // +0x1A NOTE: range of skeleton parts under the bone
         int16_t lastPart = -1;                    // +0x1C
-        uint32_t fxHandle = 0;                    // +0x20 effect playing on the bone
+        uint32_t fxHandle = 0;                    // +0x20 ground trail effect of the wheel (FxManager handle)
     };
+
+    // Slot 7: works out the wheel speeds (from the body's forward and turn
+    // speeds plus the chair bone's animated motion), the body roll, whether
+    // the wheels reset, turns the spinner geometries and keeps one ground
+    // trail per wheel while the chair grinds on a trail surface; queues
+    // the pose callback when the wheels or an arm need posing (0x002BED28).
+    void PostUpdate(float dt) override;
 
     // Slot 1: lets go of everything the chair holds (0x002BC728).
     ~WheelchairComponent() override;
@@ -138,7 +146,7 @@ public:
     entity::EntityDef* remoteDef = nullptr;       // +0x170 definition of the chosen remote gadget
     entity::Entity* remote = nullptr;             // +0x174 the remote gadget out now
     uint32_t field_178 = 0;                       // +0x178
-    uint32_t field_17C = 0;                       // +0x17C
+    float chairBoneZ = 0.0f;                      // +0x17C chair bone's model z at the last post-update
     uint32_t flags = kNoRemote << 23;             // +0x180
     uint16_t field_184 = 0;                       // +0x184 NOTE: bit 15 cleared by the constructor, role unknown
     int16_t chairBone = -1;                       // +0x186

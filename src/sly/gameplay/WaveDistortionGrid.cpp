@@ -382,6 +382,9 @@ void RippleGridRelease()
     g_grid.rows = 0;
 }
 
+bool RippleGridEnabled() { return g_grid.enabled; }
+void SetRippleGridEnabled(bool enabled) { g_grid.enabled = enabled; }
+
 // @func 0x00429950 RippleGridUpdate
 void RippleGridUpdate(agl::AglRenderTarget* view, agl::AglTexture* texture, bool onlyWhenActive)
 {

@@ -19,6 +19,10 @@
 #include "ape/world/ApeInstances.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/game/LevelParams.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/game/PlayerAbilities.h"
 #include "sly/game/Wind.h"
 #include "ape/sys/ApeGeometry.h"
@@ -454,6 +458,72 @@ ScoringComponent::~ScoringComponent() = default;
 // Scoring is event driven; nothing to do per frame.
 void ScoringComponent::Update(float dt) { (void)dt; }
 
+namespace {
+constexpr uint32_t kScorePopupTemplate = 0xC07487ECu;   // HUD element copied for each popup
+constexpr uint32_t kLevelFlag_ScorePopups = 1u << 20;   // level attribute 0x258F3428. NOTE: name unknown
+uint32_t g_scorePopupSerial = 0;                         // 0x00F64C1C
+} // namespace
+
+// @func 0x002B21D8 ScoringComponent::ShowScore
+void ScoringComponent::ShowScore(int points, uint32_t multiplier)
+{
+    SlyGame* game = g_game;
+    if (!game || !game->levelParams || !(game->levelParams->flags & kLevelFlag_ScorePopups) || !owner)
+        return;
+
+    ++g_scorePopupSerial;
+    const uint32_t name = ape::HashNameNoCase(ape::TempFormat("Scoring%u", g_scorePopupSerial));
+    hud::HudObject* popup = hud::CloneElementByName(kScorePopupTemplate, name);
+
+    // Random kick (only x/y of a random unit direction are used).
+    float kickX = 0.0f, kickY = 0.0f;
+    if (startVel > 0.0f) {
+        const float x = ape::RandomRange(-startVel, startVel, ape::g_gameRandom);
+        const float y = ape::RandomRange(-startVel, startVel, ape::g_gameRandom);
+        const float z = ape::RandomRange(-startVel, startVel, ape::g_gameRandom);
+        const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
+        kickX = x * inv;
+        kickY = y * inv;
+    }
+    if (!popup)
+        return;
+
+    // The owner as seen by the game camera, placed in front of the HUD
+    // camera at the same camera-relative spot, 30% of the way out.
+    ape::Vec3 inCamera;
+    ape::Matrix34TransformPoint(inCamera, owner->Position(), game->mainView->view);
+    const ape::Matrix34& hudCamera = game->hud3dView->camera;
+    ape::Vec3 inHud;
+    ape::Matrix34TransformPoint(inHud, inCamera, hudCamera);
+    const ape::Vec3& eye = hudCamera.translation;
+    ape::Vec3 start = { eye.x + (inHud.x - eye.x) * 0.3f, eye.y + (inHud.y - eye.y) * 0.3f,
+                        eye.z + (inHud.z - eye.z) * 0.3f, 0.0f };
+    ape::Matrix34 placement{};
+    placement.xAxis.x = placement.yAxis.y = placement.zAxis.z = 1.0f;
+    placement.translation = start;
+    popup->object->SetLocal(placement);
+    popup->object->MarkDirty();
+    popup->stateFlags |= hud::HudObject::kState_Bit21;
+
+    // Sideways kick across the path to the end position.
+    const float dx = endPos.x - start.x;
+    const float dy = endPos.y - start.y;
+    const float distance = std::sqrt(dx * dx + dy * dy);
+    if (distance > 0.1f) {
+        kickY += dx / distance * startVel;
+        kickX -= dy / distance * startVel;
+    }
+    popup->springTarget = endPos;
+    popup->springVelocity = { kickX, kickY, 0.0f, 0.0f };
+    popup->springStiffness = speed;
+    popup->springDamping = damp;
+    popup->stateFlags |= hud::HudObject::kState_Bit20 | hud::HudObject::kState_Bit21;
+
+    static const uint8_t kNoTint[4] = { 0, 0, 0, 0 };   // 0x01164CA4
+    const char* text = multiplier > 1 ? ape::TempFormat("%d", points * int(multiplier)) : ape::TempFormat("%d", points);
+    popup->ShowText(-1.0f, text, true, true, nullptr, kNoTint);
+}
+
 // ===========================================================================
 // Mover
 // ===========================================================================
@@ -599,6 +669,86 @@ InventoryComponent::~InventoryComponent()
         delete entry;
     }
     entries.Clear();
+}
+
+// @func 0x00267058 InventoryComponent::OnOwnerSpawned
+void InventoryComponent::OnOwnerSpawned(entity::Entity*)
+{
+    if (flag34_31)
+        return;
+    flag34_31 = true;
+    entity::Entity* holder = owner;
+    static const ape::Vec3 kUnitScale = {1.0f, 1.0f, 1.0f, 0.0f};   // 0x01164B30
+
+    for (uint16_t i = 0; i < desc->items.Count(); ++i) {
+        const InventoryItemDesc* item = desc->items[i];
+        auto* entry = new InventoryEntry();
+        entry->attachBone = 0;
+        entry->noCurrent = false;
+        entries.Add(entry);
+        entry->item = item;
+        if (item->hash20 != 0) {
+            entry->attachBone = holder->FindBone(item->hash20);
+            if (entry->attachBone == -1)
+                entry->attachObject = entity::EntityFindObject(holder, item->hash20);
+        }
+
+        bool lootDropped = false;
+        const InventoryGroupDesc* group = item->group;
+        for (uint16_t slotIndex = 0; slotIndex < group->slots.Count(); ++slotIndex) {
+            const InventorySlotDesc* slot = group->slots[slotIndex];
+            int lootEntry = -1;
+            if (slot->IsLootTable()) {
+                lootEntry = static_cast<const InventoryLootSlotDesc*>(slot)->PickEntry();
+                if (lootEntry == -1)
+                    continue;
+                lootDropped = true;
+            }
+
+            entity::Entity* spawned = nullptr;
+            float scale = 1.0f;
+            if (const uint32_t defName = slot->GetEntityDefName(lootEntry)) {
+                ape::Matrix34 identity{};
+                identity.xAxis.x = identity.yAxis.y = identity.zAxis.z = 1.0f;
+                entity::EntityPlacement placement(nullptr, nullptr, nullptr, identity, kUnitScale, true, false, 0);
+                if (const char* pocketName = slot->GetInPocketNameOverride()) {
+                    ape::StrNCopy(placement.name, pocketName, sizeof(placement.name));
+                    placement.name[sizeof(placement.name) - 1] = '\0';
+                }
+                spawned = entity::SpawnEntity(defName, placement);
+                if (spawned) {
+                    entity::EntityChildLink link;
+                    link.offset = slot->GetOffset(lootEntry);
+                    link.rotation = slot->GetRotation(lootEntry);
+                    link.partName = item->hash20;
+                    link.flags = entity::kChild_KeepScale;
+                    link.child = spawned;
+                    link.parentBone = -1;
+                    link.childBone = -1;
+                    holder->AttachChild(link);
+                    // Only the first held entity is on show.
+                    spawned->SetVisible(slotIndex == 0, true, true, true);
+                    if (slotIndex != 0) {
+                        scale = g_inventoryStartScale.Get();
+                        const ape::Vec3& base = holder->object ? holder->object->GetScale() : kUnitScale;
+                        spawned->SetScale({base.x * scale, base.y * scale, base.z * scale, 0.0f}, false);
+                    }
+                }
+            }
+            entry->held.Add(InventoryHeldItem{spawned, scale});
+            entry->slots.Add(InventoryHeldSlot{slot, static_cast<uint32_t>(lootEntry)});
+        }
+
+        uint32_t itemDef = item->hash28;
+        if ((lootDropped || item->flag38) && item->hash2C != 0)
+            itemDef = item->hash2C;
+        if (itemDef != 0)
+            SpawnInventoryItemEntity(*entry, holder, itemDef);
+    }
+
+    entity::EntityComponent* interaction = entity::EntityInteraction(holder);
+    if (interaction && desc->enableInteract)
+        static_cast<entity::InteractionComponent*>(interaction)->SetState(selectedEntry < entries.Count() ? 0 : 4);
 }
 
 // @func 0x00267CCC InventoryComponent::SetVisible

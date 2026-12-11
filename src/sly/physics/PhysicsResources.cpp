@@ -201,9 +201,37 @@ HkObjectView MoppChild(const HkObjectView& mopp)
     return {};
 }
 
+// hkpConvexVerticesShape: +0x40 m_rotatedVertices (hkArray of
+// hkFourTransposedPoints: 48 bytes holding four corners as x[4] y[4] z[4]),
+// +0x4C m_numVertices, +0x50 m_planeEquations (hkArray<hkVector4>, outward
+// normal and offset). NOTE: layout of the Havok 2011 class as the port
+// reads it; checked only against the AABB fields at +0x20/+0x30.
+Shape ConvexVerticesShape(const HkObjectView& shape)
+{
+    const int32_t count = shape.I32(0x4C);
+    const int32_t blocks = shape.ArraySize(0x40);
+    if (count < 4 || blocks * 4 < count)
+        return {};
+    auto hull = std::make_shared<ConvexHull>();
+    const HkObjectView points = shape.ArrayData(0x40);
+    for (int32_t i = 0; i < count; ++i) {
+        const HkObjectView block = points.At(uint32_t(i / 4) * 0x30);
+        const uint32_t lane = uint32_t(i % 4) * 4;
+        hull->vertices.push_back({ block.F32(lane), block.F32(0x10 + lane), block.F32(0x20 + lane), 0.0f });
+    }
+    const HkObjectView planes = shape.ArrayData(0x50);
+    for (int32_t i = 0; i < shape.ArraySize(0x50); ++i) {
+        const HkObjectView plane = planes.At(uint32_t(i) * 0x10);
+        hull->planes.push_back({ plane.F32(0), plane.F32(4), plane.F32(8), plane.F32(0xC) });
+    }
+    if (!hull->Finish())
+        return {};
+    return Shape::MakeConvexHull(std::move(hull));
+}
+
 // Converts an hkpShape tree. Spheres, boxes, capsules and the transform
-// wrappers map directly; cylinders become capsules, convex hulls their AABB
-// box, list shapes the box around their children, MOPP trees over simple /
+// wrappers map directly, as do cylinders and convex hulls (the hull's AABB
+// box when its corners cannot be read), list shapes the box around their children, MOPP trees over simple /
 // storage meshes keep their triangles. NOTE: compressed meshes, non-storage
 // extended meshes and other compound shapes have no PC counterpart and
 // collide with nothing.
@@ -219,7 +247,7 @@ Shape BuildShape(const HkObjectView& shape, int depth = 0)
     if (!std::strcmp(cls, "hkpCapsuleShape"))
         return Shape::MakeCapsule(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x10));
     if (!std::strcmp(cls, "hkpCylinderShape"))
-        return Shape::MakeCapsule(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x14));
+        return Shape::MakeCylinder(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x14));
     if (!std::strcmp(cls, "hkpConvexTranslateShape")) {
         ape::Matrix34 frame = IdentityFrame();
         frame.translation = ReadVec3(shape, 0x20);
@@ -230,6 +258,8 @@ Shape BuildShape(const HkObjectView& shape, int depth = 0)
     if (!std::strcmp(cls, "hkpTransformShape"))
         return Placed(BuildShape(shape.Pointer(0x14), depth + 1), ReadTransform(shape, 0x30));
     if (!std::strcmp(cls, "hkpConvexVerticesShape")) {
+        if (Shape hull = ConvexVerticesShape(shape); hull.kind != ShapeKind::None)
+            return hull;
         const ape::Vec3 half = ReadVec3(shape, 0x20);
         const ape::Vec3 centre = ReadVec3(shape, 0x30);
         return BoxOver({ { centre.x - half.x, centre.y - half.y, centre.z - half.z, 0.0f },

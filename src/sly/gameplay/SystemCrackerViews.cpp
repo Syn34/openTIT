@@ -32,7 +32,11 @@
 #include "sly/gameplay/WaveDistortion.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/SlyGameRender.h"
+#include "sly/frame/FrameServices.h"
+#include "ape/level/ApeLevelDef.h"
+#include "ape/math/ApeMath.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -310,11 +314,11 @@ namespace {
 // The layer views of one frame (0x14 bytes on the console, two of them at
 // 0x01089D08 with the write and read pointers after them).
 struct SystemCrackerFrameViews {
-    uint32_t field_00 = 0;
+    agl::AglRenderTarget* view = nullptr;          // +0x00 the frame's main view
     agl::AglRenderTarget* topLayer = nullptr;      // +0x04
     agl::AglRenderTarget* bottomLayer = nullptr;   // +0x08
     agl::AglRenderTarget* compLayer = nullptr;     // +0x0C
-    bool layered = false;                          // +0x10 bit 6: draw the three layers
+    bool layered = false;                          // +0x10 bit 7: draw the three layers
 };
 SystemCrackerFrameViews g_frameViews[2];
 SystemCrackerFrameViews* g_writeViews = &g_frameViews[0];   // 0x01089D30 filled by the main thread
@@ -328,6 +332,113 @@ void SystemCrackerEndFrame()
 {
     g_readViews = g_writeViews;
     g_writeViews = g_writeViews == &g_frameViews[0] ? &g_frameViews[1] : &g_frameViews[0];
+}
+
+namespace {
+
+agl::AglPostProcEffect* LayerEffect(agl::AglRenderTarget* view, int index)
+{
+    return view->postProc->effects[index];
+}
+
+// Camera of a layer: the main view's lens with its own clip range.
+void SetLayerCamera(agl::AglRenderTarget* layer, const agl::AglRenderTarget& view, float zNear, float zFar)
+{
+    layer->SetFov(view.fov * (180.0f / 3.14159265f));
+    layer->SetAspect(view.aspect);
+    layer->SetNear(zNear);
+    layer->SetFar(zFar);
+    layer->SetViewMatrix(view.view);
+}
+
+// The level's bloom, desaturation and depth of field settings into one
+// layer's effects. NOTE: the bloom threshold goes in as 0..1 here (the
+// console scales the bytes by 1/255), the desaturation tint as 0..255.
+void ApplyLevelEffects(agl::AglRenderTarget* layer, const ape::ApeLevelDef& level)
+{
+    auto* bloom = static_cast<agl::AglBloomBase*>(LayerEffect(layer, agl::AglPostProcChain::kBloom));
+    bloom->intensity = level.bloomIntensity;
+    bloom->threshold[0] = level.bloomThreshold.r / 255.0f;
+    bloom->threshold[1] = level.bloomThreshold.g / 255.0f;
+    bloom->threshold[2] = level.bloomThreshold.b / 255.0f;
+
+    auto* desat = static_cast<agl::AglDesaturationBase*>(LayerEffect(layer, agl::AglPostProcChain::kDesaturation));
+    desat->amount = ape::Clamp(level.desatIntensity, 0.0f, 1.0f);
+    desat->blendModeB = uint32_t(level.desatBlendMode);
+    desat->color[0] = level.desatTint.r;
+    desat->color[1] = level.desatTint.g;
+    desat->color[2] = level.desatTint.b;
+    desat->blendModeA = uint32_t(level.desatType);
+
+    auto* dof = static_cast<agl::AglDofBase*>(LayerEffect(layer, agl::AglPostProcChain::kDoF));
+    dof->intensity = level.dofIntensity;
+    dof->quality = uint8_t(std::min(std::max(int(level.dofPasses), 1), 4));
+    dof->focusRange = ape::Clamp(level.dofRange, 0.01f, 999.0f);
+    dof->focusDistance = level.dofStartingDistance;
+}
+
+} // namespace
+
+// @func 0x003DD2A0 MinigameB20630::SetupLayerViews
+// Main thread, every frame: the frame's view record is filled. With the
+// layer views and the level's distortion grid, the three layers follow the
+// main view's camera: the top layer (the board, drawn into its texture)
+// ends at the depth of field focus plus CamFarZBufferDist and has bloom
+// off, desaturation and depth of field on; the bottom layer (the world
+// beneath) starts at focus + range, blooms, has no depth of field and
+// desaturates only while a desaturation fade runs (taking the main view's
+// amount); the composite layer uses the main view's clip range. On a level
+// change the level's effect settings are copied in first. Last the ripple
+// grid is recorded over the top layer's texture.
+void MinigameB20630::SetupLayerViews(agl::AglRenderTarget* view)
+{
+    SystemCrackerFrameViews* record = g_writeViews;
+    record->view = view;
+    record->topLayer = topLayer;
+    record->bottomLayer = bottomLayer;
+    record->compLayer = compLayer;
+    record->layered = layerViewsCreated && RippleGridEnabled();
+    if (!record->layered)
+        return;
+
+    const auto* mainDof = static_cast<const agl::AglDofBase*>(LayerEffect(view, agl::AglPostProcChain::kDoF));
+    const float focus = mainDof->focusDistance;
+    const float range = mainDof->focusRange;
+
+    if (levelEffectsPending) {
+        if (const ape::ApeLevelDef* level = g_game->levelDef) {
+            ApplyLevelEffects(topLayer, *level);
+            ApplyLevelEffects(bottomLayer, *level);
+        }
+        levelEffectsPending = false;
+    }
+
+    SetLayerCamera(topLayer, *view, view->zNear, focus + g_mechanicSystemCrackerCamFarZBufferDist);
+    LayerEffect(topLayer, agl::AglPostProcChain::kBloom)->SetEnabled(false);
+    LayerEffect(topLayer, agl::AglPostProcChain::kDesaturation)->SetEnabled(true);
+    LayerEffect(topLayer, agl::AglPostProcChain::kDoF)->SetEnabled(true);
+
+    SetLayerCamera(bottomLayer, *view, focus + range, view->zFar);
+    const bool desaturating = g_game->desaturation.count != 0;
+    auto* bottomDesat = static_cast<agl::AglDesaturationBase*>(LayerEffect(bottomLayer, agl::AglPostProcChain::kDesaturation));
+    LayerEffect(bottomLayer, agl::AglPostProcChain::kBloom)->SetEnabled(true);
+    bottomDesat->SetEnabled(desaturating);
+    LayerEffect(bottomLayer, agl::AglPostProcChain::kDoF)->SetEnabled(false);
+    if (desaturating) {
+        const auto* mainDesat = static_cast<const agl::AglDesaturationBase*>(LayerEffect(view, agl::AglPostProcChain::kDesaturation));
+        bottomDesat->amount = ape::Clamp(mainDesat->amount, 0.0f, 1.0f);
+    }
+
+    SetLayerCamera(compLayer, *view, view->zNear, view->zFar);
+
+    // The grid is recorded even if the level turned it off meanwhile.
+    agl::AglTexture* boardTexture = topLayer->texture;
+    const bool wasEnabled = RippleGridEnabled();
+    SetRippleGridEnabled(true);
+    SetDebugDrawBlend(true, 1, 0x0303, 0x8006);   // ONE, ONE_MINUS_SRC_ALPHA, ADD
+    RippleGridUpdate(view, boardTexture, false);
+    ResetDebugDrawBlend();
+    SetRippleGridEnabled(wasEnabled);
 }
 
 // @func 0x003DD974 SystemCrackerRenderViews

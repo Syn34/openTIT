@@ -23,6 +23,10 @@
 #include "sly/game/PlayerAbilities.h"
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/game/GameStateHooks.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/ActorEntities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -158,7 +162,7 @@ void WindInstance::Update(float dt)
 // up a drag-like force and its torque for every primitive: the wind at the
 // primitive (the field's direction there, less the body's own velocity when
 // velocityDrag is set) times the area it shows to the wind. The port walks
-// physics::Shape instead: spheres, boxes, capsules and triangle meshes, with
+// physics::Shape instead: spheres, boxes, capsules, cylinders, convex hulls and triangle meshes, with
 // the shape offset standing in for the transform / translate shapes.
 
 namespace {
@@ -285,9 +289,9 @@ void SegmentWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float r
 
 // A cylinder of `radius` from `a` to `b` (shape space): its side, plus the
 // end disc facing the wind (pi·r² times the wind along the axis, at that
-// end). NOTE: the port has no cylinder shapes, so nothing reaches this.
+// end).
 // @func 0x004AB690 CylinderWind
-[[maybe_unused]] void CylinderWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float radius, const ape::Matrix34& frame)
+void CylinderWind(WindStep& step, const ape::Vec3& a, const ape::Vec3& b, float radius, const ape::Matrix34& frame)
 {
     const ape::Vec3 worldA = physics::TransformPoint(frame, a);
     const ape::Vec3 worldB = physics::TransformPoint(frame, b);
@@ -356,15 +360,41 @@ void TriangleWind(WindStep& step, const ape::Vec3& v0, const ape::Vec3& v1, cons
 }
 
 // A convex hull pushed as its local bounding box, scaled by
-// WindStep::hullBoxScale (used when that is positive). NOTE: the port has
-// no convex hull shapes, so nothing reaches this.
+// WindStep::hullBoxScale (used when that is positive).
 // @func 0x004AA4D0 ConvexHullBoxWind
-[[maybe_unused]] void ConvexHullBoxWind(WindStep& step, const ape::Aabb& localBounds, const ape::Matrix34& frame)
+void ConvexHullBoxWind(WindStep& step, const ape::Aabb& localBounds, const ape::Matrix34& frame)
 {
     const ape::Vec3 half = WScale(WSub(localBounds.max, localBounds.min), 0.5f);
     ape::Matrix34 boxFrame = physics::IdentityFrame();
     boxFrame.translation = WSub(localBounds.max, half);
     BoxWind(step, WScale(half, step.hullBoxScale), physics::Concatenate(boxFrame, frame));
+}
+
+// A convex hull face by face: every face turned towards the wind is
+// pushed along its outward normal by the wind there times its area, at its
+// centroid. NOTE: the console walks the faces of the Havok hull's
+// connectivity (polygons); the port's hull keeps them as triangles, which
+// add up to the same push.
+// @func 0x004A9800 ConvexHullWind
+void ConvexHullWind(WindStep& step, const physics::ConvexHull& hull, const ape::Matrix34& frame)
+{
+    for (size_t i = 0; i + 2 < hull.triangles.size(); i += 3) {
+        const ape::Vec3& v0 = hull.vertices[hull.triangles[i]];
+        const ape::Vec3& v1 = hull.vertices[hull.triangles[i + 1]];
+        const ape::Vec3& v2 = hull.vertices[hull.triangles[i + 2]];
+        const ape::Vec3 e1 = WSub(v1, v0);
+        const ape::Vec3 e2 = WSub(v2, v0);
+        const ape::Vec3 cross = WCross(e1, e2);
+        const float area = 0.5f * std::sqrt(WDot(cross, cross));
+        if (area <= 0.0f)
+            continue;
+        const ape::Vec3 normal = physics::RotateVector(frame, WUnit(cross));
+        const ape::Vec3 centroid = physics::TransformPoint(frame, WAdd(v0, WScale(WAdd(e1, e2), 0.333333f)));
+        const ape::Vec3 wind = WindAt(step, centroid);
+        const float along = WDot(wind, normal);
+        if (along < 0.0f)
+            AddForceAt(step, WScale(normal, area * along), centroid);
+    }
 }
 
 // Walks a shape placed at `frame`, adding the wind on each primitive.
@@ -393,6 +423,18 @@ void ShapeWind(WindStep& step, const physics::Shape& shape, const ape::Matrix34&
                 shape.mesh->Corners(i, a, b, c);
                 TriangleWind(step, a, b, c, placed);
             }
+        }
+        break;
+    case physics::ShapeKind::Cylinder:
+        CylinderWind(step, WV(0.0f, -shape.halfExtents.y, 0.0f), WV(0.0f, shape.halfExtents.y, 0.0f), shape.radius,
+                     placed);
+        break;
+    case physics::ShapeKind::ConvexHull:
+        if (shape.hull) {
+            if (step.hullBoxScale > 0.0f)
+                ConvexHullBoxWind(step, shape.hull->bounds, placed);
+            else
+                ConvexHullWind(step, *shape.hull, placed);
         }
         break;
     default:
@@ -678,8 +720,7 @@ void WindSystem::DetachInstance(WindInstance* wind)
             if ((*list)[i] == wind) {
                 (*list)[i] = list->back();
                 list->pop_back();
-                // NOTE: the console also removes the Havok action from its
-                // body's world here; the port has no action to remove.
+                wind->DetachBody();
                 return;
             }
         }
@@ -786,6 +827,76 @@ ape::Vec3 LaunchVelocity(const ape::Vec3& from, const ape::Vec3& to)
 }
 
 } // namespace
+
+// @func 0x004AE498 UpdateEconomyTimers
+// Runs the health pickup cooldown down and spawns the queued collectibles
+// whose delay ran out: physical ones (definition class bit 0x20) through a
+// TargetableC placement carrying the launch and spin, the others through a
+// plain placement. A spawned thrown target remembers its spawner, a pickup
+// cannot be collected for SpawnNoCollectTime (and counts as dropped with
+// flag70), an actor remembers the spawner too.
+void UpdateEconomyTimers(float dt)
+{
+    g_healthSpawnCooldown = std::max(g_healthSpawnCooldown - dt, 0.0f);
+
+    constexpr uint32_t kType_Actor = 0x04;           // entity type bit 2
+    constexpr uint32_t kType_Targetable = 0x20;      // bit 5: TargetableCBase
+    constexpr uint32_t kType_LinkedTarget = 0x40;    // bit 6: TargetableCLinked
+    constexpr uint16_t kTarget_NoCollect = 0x40;     // targetFlags bit 6. NOTE: name from use here
+
+    for (uint16_t i = 0; i < g_collectibleSpawnRequests.Count();) {
+        CollectibleSpawnRequest& request = g_collectibleSpawnRequests[i];
+        request.delay -= dt;
+        if (request.delay > 0.0f) {
+            ++i;
+            continue;
+        }
+
+        entity::EntityDef* def = request.def;
+        entity::Entity* spawned = nullptr;
+        if (def && (def->classBits & 0x20u)) {
+            objects::TargetableCPlacement placement(100.0f, def->MakeInstanceName(), def, nullptr, request.frame,
+                                                    ape::world::kWorldUnitScale, true, false);
+            // NOTE: the console also sets placement bit 30 from the sign bit
+            // of the definition's word +0x12C (class not identified).
+            placement.flags |= 0x20;
+            placement.settings.field_00 = request.launchVelocity;
+            placement.settings.rotation = request.angularVelocity;
+            // NOTE: the console stores the spawner's pointer in the word at
+            // +0x110 (settings.field_20, a float in the port); the spawner is
+            // set on the entity below instead.
+            placement.field_114 = -1.0f;
+            placement.field_118 = g_throwGlobalGravityScalar.Get();
+            placement.field_11C = false;
+            spawned = def->Spawn(&placement);
+        } else {
+            entity::EntityPlacement placement(def ? def->MakeInstanceName() : nullptr, def, nullptr, request.frame,
+                                              ape::world::kWorldUnitScale, true, false, 0);
+            spawned = def ? def->Spawn(&placement) : nullptr;
+        }
+
+        if (spawned) {
+            auto* spawner = reinterpret_cast<entity::Entity*>(request.spawner);
+            if (spawned->typeBits[0] & kType_Targetable) {
+                auto* target = static_cast<entity::TargetableCBase*>(spawned);
+                target->thrower = spawner;
+                if (spawned->typeBits[0] & kType_LinkedTarget) {
+                    auto* linked = static_cast<entity::TargetableCLinked*>(spawned);
+                    linked->field_24C = g_throwSpawnNoCollectTime.Get();
+                    if (linked->field_24C > 0.0f)
+                        linked->targetFlags |= kTarget_NoCollect;
+                    else
+                        linked->targetFlags &= ~kTarget_NoCollect;
+                    if (request.flag70)
+                        linked->linkedFlags |= entity::TargetableCLinked::kLinked_Dropped;
+                }
+            }
+            if (spawned->typeBits[0] & kType_Actor)
+                static_cast<entity::ActorEntity*>(spawned)->field_190 = spawner;
+        }
+        g_collectibleSpawnRequests.RemoveAtSwap(i);
+    }
+}
 
 // @func 0x004AED50 ThrowCollectibles
 // Queues the collectibles a spawner throws to a player: coins (bolts while

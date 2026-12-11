@@ -51,6 +51,9 @@ void RippleGridLevelInit();
 void RippleGridRelease();
 void RippleGridUpdate(agl::AglRenderTarget* view, agl::AglTexture* texture, bool onlyWhenActive);
 void RippleGridExecute();
+// The level uses the grid (0x010AA1B0 bit 7).
+bool RippleGridEnabled();
+void SetRippleGridEnabled(bool enabled);
 
 // GPU buffers of the ripple renderer (0x010AA1B8, three plus one).
 // NOTE: their exact use is in the unported renderer.

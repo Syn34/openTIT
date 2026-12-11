@@ -430,6 +430,63 @@ bool HasLineOfSight(entity::Entity* from, entity::Entity* to, bool (*seeThrough)
     return true;
 }
 
+// @func 0x004A41C0 SweepBodyTo
+bool SweepBodyTo(const physics::Body& body, const ape::Matrix34& from, const ape::Vec3& to, ape::Matrix34& reached)
+{
+    reached = from;
+    reached.translation = {to.x, to.y, to.z, from.translation.pad};
+    if (ape::Matrix34Equal(1e-05f, from, reached))
+        return false;
+    // NOTE: the console casts in the body's own world; the port has one.
+    physics::World* world = physics::CurrentWorld();
+    const float fraction = world ? world->LinearCast(body, from, to) : 1.0f;
+    if (fraction >= 1.0f)
+        return false;
+    reached.translation.x = from.translation.x + (to.x - from.translation.x) * fraction;
+    reached.translation.y = from.translation.y + (to.y - from.translation.y) * fraction;
+    reached.translation.z = from.translation.z + (to.z - from.translation.z) * fraction;
+    return true;
+}
+
+namespace {
+ape::Vec3 RayEnd(const ape::Vec3& origin, const ape::Vec3& dir, float t)
+{
+    return {origin.x + dir.x * t, origin.y + dir.y * t, origin.z + dir.z * t, 0.0f};
+}
+} // namespace
+
+// @func 0x004A4CA0 CastRayFrom
+bool CastRayFrom(const ape::Vec3& dir, const ape::Vec3& origin, float length, uint32_t filterInfo, ape::Vec3* hitPoint)
+{
+    // NOTE: the console takes an optional physics world (default: the
+    // game's); the port has a single world.
+    physics::RayHit hit;
+    if (!physics::CastRayClosest(origin, RayEnd(origin, dir, length), filterInfo, hit))
+        return false;
+    if (hitPoint)
+        *hitPoint = RayEnd(origin, dir, hit.fraction);
+    return true;
+}
+
+// @func 0x004A5000 CastRayFromIgnoring
+bool CastRayFromIgnoring(const ape::Vec3& dir, const ape::Vec3& origin, float length, ape::Vec3* hitPoint,
+                         const entity::Entity* ignore)
+{
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(origin, RayEnd(origin, dir, length), hits, 8);
+    for (int i = 0; i < count; ++i) {
+        const uint32_t layer = hits[i].collisionLayer;
+        if (layer == 0 || layer > 3)
+            continue;
+        if (ignore && hits[i].entity == ignore)
+            continue;
+        if (hitPoint)
+            *hitPoint = RayEnd(origin, dir, hits[i].fraction);
+        return true;
+    }
+    return false;
+}
+
 namespace {
 ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {

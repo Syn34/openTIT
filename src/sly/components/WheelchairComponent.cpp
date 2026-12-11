@@ -12,6 +12,10 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/components/ComponentHooks.h"
 #include "sly/game/FxManager.h"
+#include "sly/game/FxEffects.h"
+#include "sly/game/GameMath.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/entity/Character.h"
@@ -511,6 +515,207 @@ void WheelchairComponent::UpdatePose(float dt)
         object->UpdateWorld(false, false);
         owner->UpdateChildTransforms();
     }
+}
+
+namespace {
+
+// Ground surface kinds the wheels leave a trail on (0x00AD551A, one byte per
+// kind).
+constexpr bool kTrailSurfaces[] = {
+    false, false, true, true, true, false, true, false, true, false, false, false,
+    false, false, true, false, false, false, false, false, true, false,
+};
+
+// Surface kind of the ground under the owner's physics body (console
+// PhysicsComponent +0x198). NOTE: the port's PhysicsComponent does not
+// record the ground surface yet, so no surface counts as a trail surface.
+int GroundSurfaceKind(const PhysicsComponent& physics)
+{
+    (void)physics;
+    return -1;
+}
+
+bool LeavesTrail(int surface)
+{
+    return surface >= 0 && surface < int(sizeof(kTrailSurfaces)) && kTrailSurfaces[surface];
+}
+
+// Owner state (layer 0) data the chair reads: the body's sideways roll.
+struct OwnerRollData {
+    uint8_t unknown[0x50];
+    float roll;   // +0x50 NOTE: name inferred from its use (opposite wheel heights)
+};
+
+// Character states the chair cares about.
+constexpr uint8_t kState1_Grounded = 0x00;     // layer 1. NOTE: names inferred
+constexpr uint8_t kState1_Landing = 0x0C;
+constexpr uint8_t kState2_Grind = 0x04;        // layer 2: wheels locked, trail always on
+
+} // namespace
+
+// @func 0x002BED28 WheelchairComponent::PostUpdate
+void WheelchairComponent::PostUpdate(float dt)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    flags &= ~kFlag_WheelsActive;
+    bool trail = false;
+
+    if (!g_wheelchairDisable.Get() && attachments[0].bone >= 0 && attachments[1].bone >= 0
+        && !(owner->flags & entity::kEnt_Active)) {   // NOTE: the console tests flags bit 1 exactly so
+        const int variant = (flags & kFlag_AltWheels) ? 1 : 0;
+        attachments[0].height = 0.0f;
+        attachments[1].height = 0.0f;
+
+        if (owner->GetState(0) != 0) {
+            // Not in the base state: the wheels stand still.
+            attachments[0].spinSpeed = 0.0f;
+            attachments[1].spinSpeed = 0.0f;
+            attachments[0].rollAngle = 0.0f;
+            attachments[1].rollAngle = 0.0f;
+        } else {
+            auto* physics = static_cast<PhysicsComponent*>(owner->GetComponent00());
+            float forwardSpeed = Dot(physics->field_260, owner->transform.zAxis);
+
+            // The chair bone's animated forward motion turns the wheels too.
+            if (chairBone >= 0) {
+                if (owner->GetState(1) != 0 || owner->GetState(2) != 0) {
+                    chairBoneZ = 0.0f;
+                } else {
+                    ape::world::ApeSkeleton* skeleton = owner->object->GetSkeleton();
+                    const float z = skeleton->bones[chairBone].model->translation.z;
+                    float boneSpeed = 0.0f;
+                    if (dt >= kMinLength)
+                        boneSpeed = (z - chairBoneZ) / dt;
+                    forwardSpeed += boneSpeed;
+                    chairBoneZ = z;
+                }
+            }
+
+            // Differential drive: the turn rate splits the wheel speeds.
+            const float radius = g_wheelchairWheelRadius.Get()[variant];
+            const float track = g_wheelchairWheelTrackWidth.Get()[variant];
+            const float roll = forwardSpeed / radius;
+            const float turn = physics->field_270.y * track / radius;
+            attachments[0].spinSpeed = roll - turn;
+            attachments[1].spinSpeed = roll + turn;
+            flags |= kFlag_WheelsActive;
+
+            // The body's roll lifts one wheel and lowers the other.
+            const auto* stateData = reinterpret_cast<const OwnerRollData*>(owner->StateData(0));
+            const float height = -(stateData ? stateData->roll : 0.0f) * track;
+            attachments[0].height = height;
+            attachments[1].height = height;
+
+            // The wheel hubs start again from the camber pose while the
+            // owner is not attacking and layer 1 is in state 0 or 0x0C.
+            const auto* combat = static_cast<const CombatComponent*>(entity::EntityComponent03(owner));
+            bool reset = false;
+            if (!(combat->field_28 & CombatComponent::kWord_Attacking)) {
+                const uint8_t state1 = owner->GetState(1);
+                reset = state1 == kState1_Grounded || state1 == kState1_Landing;
+            }
+            flags = reset ? (flags | kFlag_ResetWheels) : (flags & ~kFlag_ResetWheels);
+
+            trail = LeavesTrail(GroundSurfaceKind(*physics));
+            if (owner->GetState(1) == 0 && owner->GetState(2) == kState2_Grind) {
+                attachments[0].spinSpeed = 0.0f;
+                attachments[1].spinSpeed = 0.0f;
+                trail = true;
+            }
+            if (combat->field_28 & CombatComponent::kWord_Attacking)
+                trail = false;
+        }
+
+        attachments[0].rollAngle += attachments[0].spinSpeed * dt;
+        attachments[1].rollAngle += attachments[1].spinSpeed * dt;
+
+        // Spinner geometries: they spin up and down with friction, tilted by
+        // the camber and raised with the wheel; the right one is mirrored.
+        for (int side = 0; side < kArmCount; ++side) {
+            Attachment& wheel = attachments[side];
+            if (!wheel.geometry)
+                continue;
+            wheel.spinnerSpeed = ApproachExp(wheel.spinnerSpeed, wheel.spinSpeed,
+                                             float(g_wheelchairWheelSpinnerFriction), dt);
+            wheel.spinnerAngle += wheel.spinnerSpeed * dt;
+
+            ape::Matrix34 local;
+            ape::Matrix34RotationZ(g_wheelchairWheelCamber.Get()[variant] * kDegToRad, local);
+            ape::Matrix34 spin;
+            ape::Matrix34RotationX(wheel.spinnerAngle, spin);
+            ape::Matrix34PreMultiply(local, spin);
+            if (side != 0) {
+                local.xAxis = Scale(local.xAxis, -1.0f);
+                local.zAxis = Scale(local.zAxis, -1.0f);
+            }
+            local.translation = {0.0f, wheel.height, 0.0f, 0.0f};   // world up (0x01164B60) times the height
+            wheel.geometry->SetLocalTransform(local);
+            wheel.geometry->SetVisible(character->abilities.IsUsable(kAbility_Spinners), false);
+        }
+    }
+
+    // Ground trails: one ribbon per wheel along the ground contact.
+    trail = trail && g_wheelchairTrailEnable.Get();
+    game::FxManager* fx = game::GetFxManager();
+    for (int side = 0; side < kArmCount; ++side) {
+        Attachment& wheel = attachments[side];
+        game::FxEffect** found = fx->effects.Get(wheel.fxHandle);
+        auto* effect = found ? static_cast<game::FxTrailEffect*>(*found) : nullptr;
+        if (!trail) {
+            if (effect) {
+                effect->Detach();
+                wheel.fxHandle &= 0xFFFF0000u;   // drop the serial: the handle no longer resolves
+            }
+            continue;
+        }
+
+        const int variant = (flags & kFlag_AltWheels) ? 1 : 0;
+        const float side_sign = side * 2.0f - 1.0f;
+        const float x = side_sign * g_wheelchairWheelTrackWidth.Get()[variant];
+        const float width = float(g_wheelchairTrailWidth);
+        const float y = side_sign * wheel.height + float(g_wheelchairTrailYOffset);
+        const ape::Vec3 inner{x - width, y, 0.0f, 0.0f};
+        const ape::Vec3 outer{x + width, y, 0.0f, 0.0f};
+        if (effect) {
+            effect->offsets[0] = inner;
+            effect->offsets[1] = outer;
+            continue;
+        }
+
+        game::FxTrailDesc desc;
+        desc.kind = game::kFx_Trail;
+        desc.timeScale = 1.0f;
+        desc.object = owner->object;
+        desc.length = float(g_wheelchairTrailLength);
+        desc.lifetime = -1.0f;
+        desc.texture = 0;
+        desc.wrap = 1.0f;
+        const auto color = g_wheelchairTrailColor.Get();
+        desc.color[0] = color.r;
+        desc.color[1] = color.g;
+        desc.color[2] = color.b;
+        desc.color[3] = color.a;
+        desc.blendMode = 4;   // subtractive
+        desc.bones[0] = desc.bones[1] = 0;
+        desc.offsets[0] = inner;
+        desc.offsets[1] = outer;
+        desc.alphaSpeed = float(g_wheelchairTrailAlphaSpeed);
+        desc.pointAccelMax = -1.0f;
+        desc.fadeTime = 0.0f;
+        desc.frameRate = float(g_wheelchairTrailFPS);
+        desc.objectSpace = false;
+        desc.keepWhenHidden = false;
+        desc.noDepthTest = false;
+        desc.strips = 1;
+        fx->Play(desc, &wheel.fxHandle);
+    }
+
+    // Pose the skeleton after animation when the wheels roll or an arm pulls.
+    bool posing = (flags & kFlag_WheelsActive) != 0;
+    for (const Arm& arm : arms)
+        posing = posing || arm.weight >= kMinLength;
+    if (posing && !g_wheelchairDisable.Get())
+        g_game->AddCallback(0, reinterpret_cast<void*>(&WheelchairComponent::PoseCallback), this, owner);
 }
 
 // @func 0x002549F8 WheelchairComponent::ResetArms

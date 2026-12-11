@@ -3,6 +3,7 @@
 #include "sly/entity/Character.h"
 #include "ape/core/ApeString.h"
 #include "ape/anim/ApeAnimScript.h"
+#include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/BallRoll.h"
@@ -13,6 +14,7 @@
 #include "sly/components/ShootingComponent.h"
 #include "sly/components/WallClimb.h"
 #include "sly/components/Components.h"
+#include "sly/components/ControlComponents.h"
 #include "sly/objects/CharacterMoveTuning.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -28,6 +30,13 @@
 #include "sly/components/TargetingComponent.h"
 #include "sly/game/GameShellHooks.h"
 #include "sly/game/SlyGame.h"
+#include "sly/levels/ai/AIProxyPoints.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/components/Binocucom.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/game/GameMath.h"
+#include "sly/physics/SplineSurface.h"
+#include "ape/world/ApeDefTypes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -90,14 +99,14 @@ using StateHandler = bool (Character::*)(const Character::StateMessage&);
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.
 const StateHandler kStateHandlers[59] = {
     nullptr, nullptr, nullptr, nullptr, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
-    nullptr, &Character::HandleState9, &Character::HandleState10, nullptr, nullptr, nullptr, nullptr, nullptr,   //  8-15
+    nullptr, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
-    nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, nullptr, nullptr,   // 20-27
+    nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,            // 32-38
-    &Character::HandleState39, nullptr, nullptr, nullptr, nullptr, nullptr,   // 39-44
-    &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, nullptr,   // 45-50
-    nullptr, nullptr, nullptr, &Character::HandleState54,                     // 51-54
+    &Character::HandleState32, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,   // 32-38
+    &Character::HandleState39, nullptr, nullptr, nullptr, &Character::HandleState43, nullptr,   // 39-44
+    &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
+    &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
     &Character::HandleState55, &Character::HandleState56, &Character::HandleState57, &Character::HandleState58,                     // 55-58
 };
 
@@ -610,6 +619,251 @@ bool Character::HandleState25(const StateMessage& msg)
 
 namespace {
 
+// Layer 0 data as the air states read it: the stick of this frame and the
+// move flags (FallStateData has the rest).
+struct AirMoveData {
+    ape::Vec3 stickDir;   // +0x00 stick direction in world space
+    uint8_t pad10[0x10];
+    float stickMagnitude; // +0x20
+};
+
+// Layer 1 word of the jump's air phase.
+constexpr uint32_t kAirJump_Kicked = 0x80000000u;     // the stick kick (or a fall/sprint exit) happened
+constexpr uint32_t kAirJump_Released = 0x40000000u;   // jump was let go since the launch
+constexpr uint32_t kAirJump_NoHover = 0x20000000u;    // NOTE: name from use
+
+constexpr uint32_t kMove_AlongGuide = 0x00040000u;    // the jump follows a guide spline (NOTE: names from use)
+constexpr uint32_t kMove_NoAirControl = 0x40000000u;
+constexpr uint32_t kMove_NoStrafeTime = 0x00010000u;
+constexpr uint32_t kMove_NoKickClip = 0x00020000u;
+constexpr uint32_t kMove_AirSprint = 0x00001000u;     // one air sprint left
+constexpr uint32_t kMove_ExtraJumpClear = kMove_NoAirControl | 0x00200000u | 0x00100000u | kMove_NoKickClip |
+                                          kMove_NoStrafeTime;
+
+constexpr uint64_t kClass_OnSuperSpire = 0x200;
+constexpr uint64_t kClass_Carrying = 0x8000;
+constexpr uint64_t kClass_StrafeJump = 0x2;
+constexpr uint64_t kClass_ExtraJumped = 0x80;
+constexpr uint64_t kClass_CanHover = 0x1;
+
+constexpr int kAbility_DoubleJump = 5;
+constexpr int kAbility_TripleJump = 6;
+constexpr int kAbility_Hover = 9;
+constexpr int kAbility_AirSprint = 10;
+constexpr uint32_t kAction_Sprint = 3;
+constexpr int kAirStep_Sprint = 4;
+constexpr int kState1_Fall = 0;
+constexpr int kState1_Glide = 5;
+constexpr int kState1_Hover = 6;
+
+constexpr uint32_t kTypeBit_JumpGuide = 37;   // NOTE: entities carrying a guide spline at +0x1AC
+constexpr uint32_t kClip_DoubleJump = 0x4F6C1102u;
+constexpr uint32_t kClip_AirSprint = 0x40AA463Fu;
+// Stick kick clips (0x00ACAEBC): by jump (first, double) and stick quadrant
+// (forward, right, back, left).
+constexpr uint32_t kClip_AirKick[2][4] = {
+    {0x8318A475u, 0x8318A47Bu, 0x8318A471u, 0x8318A481u},
+    {0x24ABE449u, 0x24ABE44Fu, 0x24ABE445u, 0x24ABE455u},
+};
+
+// NOTE: the class of the guide entities is not identified; their spline
+// instance sits at +0x1AC.
+ape::world::ApeSplineInstance* GuideSpline(Entity* entity)
+{
+    ape::world::ApeSplineInstance* spline = nullptr;
+    std::memcpy(&spline, reinterpret_cast<const uint8_t*>(entity) + 0x1AC, sizeof(spline));
+    return spline;
+}
+
+} // namespace
+
+// @func 0x00149F98 Character::HandleState26
+// The air phase of a jump. A jump launched along a guide spline (an entity
+// watching the character) points its stick direction along the spline's
+// flattened tangent. Inside the double jump window jump again: the double
+// (and from it the triple) jump sets the upward speed so the jump peaks at
+// doublejumpPowerMax above the launch point (or, already falling, lands back
+// at the launch height when a full double jump from the apex would have).
+// Then glide, hover, air sprint (step 4, costs power while the sprint
+// action is held), a one-time stick kick early in the jump that takes the
+// stick's direction at the air speed, and the move to the long fall.
+bool Character::HandleState26(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const auto* charDef = static_cast<const CharacterDef*>(def);
+    const MoveSettingsBlock& tuning = charDef->move;
+    auto* move = reinterpret_cast<FallStateData*>(StateData(0));
+    auto* stick = reinterpret_cast<AirMoveData*>(StateData(0));
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* word = reinterpret_cast<uint32_t*>(StateData(1));
+
+    // Along a guide spline: the stick points along it.
+    if ((move->moveFlags & kMove_AlongGuide) && !(move->moveFlags & kMove_NoAirControl) && stick->stickMagnitude <= 1e-5f &&
+        watchers) {
+        for (uint32_t i = 0; i < watchers->Count(); ++i) {
+            auto* watcher = static_cast<Entity*>((*watchers)[i]);
+            if (!watcher || !watcher->HasTypeBit(kTypeBit_JumpGuide))
+                continue;
+            ape::world::ApeSplineInstance* spline = GuideSpline(watcher);
+            if (!spline)
+                continue;
+            const float t = spline->FindClosestParam(transform.translation, nullptr, nullptr);
+            ape::Vec3 tangent;
+            spline->EvaluateTangent(t, tangent, false);
+            const ape::Vec3& dir = stick->stickDir;
+            if (tangent.x * dir.x + tangent.y * dir.y + tangent.z * dir.z < 0.0f)
+                tangent = {-tangent.x, -tangent.y, -tangent.z, 0.0f};
+            const float inv = 1.0f / std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
+            stick->stickDir = {tangent.x * inv, 0.0f, tangent.z * inv, stick->stickDir.pad};
+            break;
+        }
+    }
+
+    bool stickMoving = false;
+    const uint32_t quadrant = components::StickQuadrant(stick->stickDir, stick->stickMagnitude,
+                                                        objects::g_characterMoveAirJumpDirJoyMin.Get(), transform, stickMoving);
+
+    // Double / triple jump.
+    const float time = TimeInState(2);
+    if (!(move->moveFlags & kMove_NoJump) && !(move->moveFlags & kMove_NoAirJump) && time >= tuning.doublejumpTimeMin &&
+        time < tuning.doublejumpTimeMax) {
+        bool offered = false;
+        if (GetState(2) == 0 && AbilityUsable(kAbility_DoubleJump)) {
+            const bool spireBlocks = (classBits & kClass_OnSuperSpire) && !objects::g_characterSuperSpireDoubleJumpEnable.Get();
+            const bool carryBlocks = (classBits & kClass_Carrying) && !objects::g_characterCarryDoubleJumpEnable.Get();
+            if (!spireBlocks && !carryBlocks) {
+                SetAbilityBits3(kAbility_DoubleJump, 1);
+                offered = true;
+            }
+        }
+        if (!offered && GetState(2) == 1 && AbilityUsable(kAbility_TripleJump)) {
+            SetAbilityBits3(kAbility_TripleJump, 1);
+            offered = true;
+        }
+        if (offered && input->WentDown(kAction_Jump)) {
+            if (tuning.doublejumpPowerMax > tuning.jumpPowerMaxDefault) {
+                // Heights: the jump power is the jump's peak height.
+                const float g = physics->gravity.y * components::g_physicsGravityScalar.Get() * physics->gravityFactor;
+                const float launchSpeed = std::sqrt(-2.0f * g * tuning.jumpPowerMaxDefault);
+                const float speed = std::min(physics->field_250.y, launchSpeed);
+                const float apexTime = -launchSpeed / g;
+                const float elapsed = (speed - launchSpeed) / g;
+                float height = elapsed * (launchSpeed + 0.5f * g * elapsed);
+                const float extraSpeed = std::sqrt(-2.0f * g * (tuning.doublejumpPowerMax - tuning.jumpPowerMaxDefault));
+                float roots[2] = {0.0f, 0.0f};
+                SolveQuadratic(0.5f * g, extraSpeed, tuning.jumpPowerMaxDefault, roots);
+                float upSpeed;
+                if (speed > 0.0f) {
+                    upSpeed = std::sqrt(-2.0f * g * (tuning.doublejumpPowerMax - height));
+                } else {
+                    if (speed < -launchSpeed)
+                        height = 0.0f;
+                    const float remaining = roots[1] + apexTime - elapsed;
+                    upSpeed = -height / remaining - 0.5f * g * remaining;
+                }
+                const ape::Vec3 velocity = {physics->field_250.x, upSpeed, physics->field_250.z, 0.0f};
+                physics->SetVelocity(velocity, msg.dt);
+            }
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_DoubleJump, 0, false, -1, 0);
+            StartScriptByName(ape::TempFormat("%s_Jump_Double", charDef->animPrefix), 0, true);
+            SetState(2, GetState(2) + 1);
+            move->moveFlags &= ~kMove_ExtraJumpClear;
+            *word &= ~(kAirJump_Kicked | kAirJump_Released);
+        }
+    }
+
+    auto leaveToFall = [&](int state1) {
+        SetState(1, state1);
+        *word |= kAirJump_Kicked;
+        return false;
+    };
+
+    const int step = GetState(2);
+    if (step <= 2) {
+        if (!input->IsHeld(kAction_Jump))
+            *word |= kAirJump_Released;
+
+        if (AbilityUsable(kAbility_Glide) && !(move->moveFlags & kMove_NoJump)) {
+            if (input->IsHeld(kAction_Glide) && (move->moveFlags & kMove_CanGlide)) {
+                SetState(1, kState1_Glide);
+                return false;
+            }
+            SetAbilityBits3(kAbility_Glide, charDef->characterName == kChar_Salim ? 2 : 1);
+        }
+        if (AbilityUsable(kAbility_Hover) && GetState(2) > 0 && !(*word & kAirJump_NoHover) &&
+            TimeInState(2) >= objects::g_characterMoveAirHoverTimeMin.Get() && (classBits & kClass_CanHover)) {
+            SetState(1, kState1_Hover);
+            return false;
+        }
+        if ((move->moveFlags & kMove_AirSprint) && AbilityUsable(kAbility_AirSprint) && input->IsHeld(kAction_Sprint)) {
+            SetState(2, kAirStep_Sprint);
+            return false;
+        }
+
+        // One stick kick early in the jump.
+        if (!(*word & kAirJump_Kicked) && !(move->moveFlags & kMove_NoAirControl) && !(move->moveFlags & kMove_NoJump) &&
+            stickMoving && TimeInState(2) < tuning.airJumpTimeMax) {
+            const float speedMax = GetState(2) == 1 ? tuning.airSpeedMaxDoublejump : tuning.airSpeedMaxDefault;
+            const float scale = stick->stickMagnitude * speedMax;
+            const ape::Vec3& dir = stick->stickDir;
+            const ape::Vec3 current = physics->field_250;
+            physics->field_2A0.x += dir.x * scale - current.x;
+            physics->field_2A0.y += dir.y * scale;
+            physics->field_2A0.z += dir.z * scale - current.z;
+            if ((FramesInState(2) == 0 || GetState(2) == 0) && !(move->moveFlags & kMove_NoKickClip))
+                AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_AirKick[std::min(GetState(2), uint8_t(1))][quadrant & 3], 0,
+                                       false, -1, 0);
+            *word |= kAirJump_Kicked;
+        }
+
+        // Falling long or fast enough: the fall state.
+        if (!(move->moveFlags & kMove_NoAirControl)) {
+            if (TimeInState(2) >= objects::g_characterMoveAirFallLongTimeMin.Get() ||
+                -GetVelocity().y >= objects::g_characterMoveAirFallLongVelMin.Get()) {
+                SetState(1, kState1_Fall);
+                SetState(2, 1);
+                *word |= kAirJump_Kicked;
+                return false;
+            }
+        }
+        if (!(move->moveFlags & kMove_NoStrafeTime) && TimeInState(2) <= tuning.airJumpStrafeTime)
+            classBits |= kClass_StrafeJump;
+        components::AnimComponent* anim = AnimOf(this);
+        if (anim->IsDone(0, false))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Fall, 0, true, -1, 0);
+        if (GetState(2) >= 1) {
+            move->speedMaxXZ = tuning.airSpeedMaxDoublejump;
+            move->accMaxXZ = tuning.airAccDoublejump;
+        }
+    } else if (step == kAirStep_Sprint) {
+        if (FramesInState(2) == 0)
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_AirSprint, 0, true, -1, 0);
+        GamePlayer& player = g_game->players[PlayerSlot()];
+        if (!input->IsHeld(kAction_Sprint))
+            return leaveToFall(kState1_Fall);
+        player.meter = std::max(player.meter - objects::g_characterMoveAirSprintCost.Get() * msg.dt, 0.0f);
+        player.flags |= GamePlayer::kFlag_MeterHold;
+        if (player.meter == 0.0f)
+            return leaveToFall(kState1_Fall);
+        move->moveFlags &= ~kMove_AirSprint;
+        move->speedMaxXZ = objects::g_characterMoveAirSprintSpeedMaxXZ.Get();
+        move->accMaxXZ = objects::g_characterMoveAirSprintAccMaxXZ.Get();
+    }
+
+    // Class bit 7 marks a double (or later) jump.
+    if (GetState(2) > 0)
+        classBits |= kClass_ExtraJumped;
+    else
+        classBits &= ~kClass_ExtraJumped;
+    return true;
+}
+
+namespace {
+
 // Layer 1 data of the landing.
 struct LandStateData {
     camera::DefaultCameraMode* camera;   // +0x00 camera whose fov the hard landing changed
@@ -639,6 +893,389 @@ constexpr uint32_t kClip_Land = 0x002389EBu;
 constexpr uint32_t kClip_LandHard = 0xFC0962BFu;
 
 } // namespace
+
+namespace {
+
+// Layer 0 data of the ledge sidle (shared with the other spline states).
+struct SidleData {
+    uint8_t pad00[0x30];
+    ape::world::ApeSplineInstance* spline;   // +0x30 the ledge
+    ape::world::ApeSplineInstance* facing;   // +0x34 optional spline the character faces
+    float t;                                 // +0x38
+    uint8_t pad3C[0x1A];
+    uint16_t flags;                          // +0x56
+};
+constexpr uint16_t kSidle_Reversed = 0x1000;    // the ledge runs against the character's right
+constexpr uint16_t kSidle_ForwardOnly = 0x2000; // NOTE: name from use
+constexpr uint64_t kClass_SidleFrame = 0x2 | 0x8;   // NOTE: bit 3 cleared again when the state ends
+enum SidleStep { kSidle_Idle = 0, kSidle_MoveBack = 1, kSidle_MoveForward = 2, kSidle_Leave = 3 };
+// Idle clips per layer 1 state (stride 5 words, 0x00ACA64C) and the move
+// clips (slow back/forward, fast back/forward; 0x00ACB1AC).
+// NOTE: only the first word of each 5-word record is used here; the table
+// size is inferred (entry 9 is empty).
+constexpr uint32_t kSidleIdleClips[9] = {0x73F0A2E7u, 0x958E3F7Du, 0x8C78FE81u, 0x8C78FE81u, 0xC0BAB718u,
+                                         0xFE5F0ACFu, 0xA93B3A07u, 0xA0790879u, 0xA0790879u};
+constexpr uint32_t kSidleMoveClips[4] = {0x328BFBB5u, 0x328BFBAFu, 0x184513AEu, 0x184513A8u};
+
+} // namespace
+
+// Sidling along a ledge spline: the stick (its share along the ledge, see
+// Climb.Sidle.InputAngleLimit) moves the character by the move clip's root
+// motion; the character's frame (handed to the physics component) spans the
+// ledge across its collision width. An open end of the ledge lets go.
+// @func 0x0015BC18 Character::HandleState43
+bool Character::HandleState43(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    auto* data = reinterpret_cast<SidleData*>(StateData(0));
+    auto* halfWidth = reinterpret_cast<float*>(StateData(1));
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        classBits &= ~uint64_t(0x8);
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const ape::ApeSpline& path = spline->GetSplineDef()->m_spline;
+    ape::Vec3 tangent{};
+    spline->EvaluateTangent(data->t, tangent, false);
+    const float along = input->move.x * tangent.x + input->move.y * tangent.y + input->move.z * tangent.z;
+    const float* limit = objects::g_characterMoveClimbSidleInputAngleLimit.Get();
+    const float angle = std::acos(std::min(std::fabs(along), 1.0f));
+    const float off = std::clamp((angle - limit[0] * 0.017453292f) / ((limit[1] - limit[0]) * 0.017453292f), 0.0f, 1.0f);
+    float stick = input->magnitude * (1.0f - off);
+    int forward = along >= 0.0f ? 1 : 0;
+    if ((data->flags & kSidle_ForwardOnly) && !forward) {
+        stick = 0.0f;
+        forward = 1;
+    }
+
+    components::AnimComponent* anim = AnimOf(this);
+    const int step = GetState(2);
+    if (step == kSidle_Idle) {
+        if (FramesInState(0) == 0) {
+            *halfWidth = std::min(physics->CollisionSize().x / path.GetLength(), 1.0f);
+            const ape::Vec3& right = transform.xAxis;
+            const bool reversed = tangent.x * right.x + tangent.y * right.y + tangent.z * right.z < 0.0f;
+            data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (reversed ? kSidle_Reversed : 0));
+            footstepStep = 0;
+        }
+        if (stick >= tuning.climbJoyMin) {
+            if ((forward && data->t < 1.0f) || (!forward && data->t > 0.0f)) {
+                SetState(2, forward ? kSidle_MoveForward : kSidle_MoveBack);
+                return false;
+            }
+            // At an end: an end without its closing flag lets go.
+            physics::SplineSurface surface;
+            surface.value_04 = -1.0f;
+            surface.value_08 = -1.0f;
+            physics::ReadSplineSurface(spline, &surface);
+            const uint16_t closed = forward ? physics::SplineSurface::kFlag_A8EA59B2 : physics::SplineSurface::kFlag_A8EA59B1;
+            if (!(surface.flags & closed)) {
+                SetState(2, kSidle_Leave);
+                return false;
+            }
+        }
+        if (FramesInState(2) == 0) {
+            const int pose = GetState(1);
+            if (pose < 9)
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kSidleIdleClips[pose], 0, true, -1, 0);
+        }
+    } else if (step == kSidle_Leave) {
+        physics->SetMovementMode(1);
+        SetState(0, 0);
+        return false;
+    } else if (step == kSidle_MoveBack || step == kSidle_MoveForward) {
+        if (stick < tuning.climbJoyMin || forward != step - 1) {
+            SetState(2, kSidle_Idle);
+            return false;
+        }
+        const float speed = (stick - tuning.climbJoyMin) / (1.0f - tuning.climbJoyMin) * tuning.climbSidleSpeedMax;
+        const int fast = speed >= tuning.climbSidleSpeedHiMin ? 1 : 0;
+
+        ape::Matrix34 rootMotion = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+        anim->LayerRootMotion(msg.dt, rootMotion, 0);
+        const ape::Vec3& d = rootMotion.translation;
+        float delta = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) / path.GetLength();
+        if (GetState(2) == kSidle_MoveBack)
+            delta = -delta;
+        float t = data->t + delta;
+        if (path.IsClosed()) {
+            t += 1.0f;
+            t -= std::trunc(t);
+        }
+        const float clamped = std::clamp(t, 0.0f, 1.0f);
+        data->t = clamped;
+        if (clamped != t) {
+            SetState(2, kSidle_Idle);
+            return false;
+        }
+        // Layer 2 data: the speed class the move clip was started for.
+        auto* playedFast = reinterpret_cast<int32_t*>(StateData(2));
+        if (FramesInState(2) == 0 || *playedFast != fast) {
+            const int side = (GetState(2) - 1) ^ ((data->flags & kSidle_Reversed) ? 1 : 0);
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kSidleMoveClips[fast * 2 + side], 0, true, -1, 0);
+            *playedFast = fast;
+        }
+        anim->SetLayerSpeed(speed / (fast ? tuning.climbSidleAnimSpeedHi : tuning.climbSidleAnimSpeedLo), 0);
+    }
+
+    // The character's frame: x along the ledge across the collision width,
+    // z away from the wall (towards the facing spline or the ledge's z).
+    const float t = data->t;
+    const float hi = std::clamp(t + *halfWidth, 0.0f, 1.0f);
+    const float lo = std::clamp(t - *halfWidth, 0.0f, 1.0f);
+    ape::Matrix34 frame{};
+    if (std::fabs(hi - lo) >= 1e-4f) {
+        ape::Vec3 pHi{}, pLo{};
+        spline->EvaluatePosition(hi, pHi, false);
+        spline->EvaluatePosition(lo, pLo, false);
+        frame.xAxis = {pHi.x - pLo.x, pHi.y - pLo.y, pHi.z - pLo.z, 0.0f};
+        const float f = (t - lo) / (hi - lo);
+        frame.translation = {pLo.x + frame.xAxis.x * f, pLo.y + frame.xAxis.y * f, pLo.z + frame.xAxis.z * f, 0.0f};
+    } else {
+        spline->EvaluateTangent(t, frame.xAxis, false);
+        spline->EvaluatePosition(t, frame.translation, false);
+    }
+    // z = x cross world up
+    frame.zAxis = {-frame.xAxis.z, 0.0f, frame.xAxis.x, 0.0f};
+    ape::Vec3 away = spline->GetWorld().zAxis;
+    if (data->facing) {
+        ape::Vec3 p{};
+        data->facing->EvaluatePosition(t, p, false);
+        away = {p.x - frame.translation.x, p.y - frame.translation.y, p.z - frame.translation.z, 0.0f};
+    }
+    if (frame.zAxis.x * away.x + frame.zAxis.y * away.y + frame.zAxis.z * away.z < 0.0f) {
+        frame.xAxis = {-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f};
+        frame.zAxis = {-frame.zAxis.x, -frame.zAxis.y, -frame.zAxis.z, 0.0f};
+    }
+    const ape::Vec3& x = frame.xAxis;
+    const ape::Vec3& z = frame.zAxis;
+    frame.yAxis = {z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x, 0.0f};
+    ape::Matrix34NormalizeAxes(frame);
+    physics->field_60 = frame;
+    classBits |= kClass_SidleFrame;
+    return true;
+}
+
+namespace {
+
+// Layer 1 data of the attack start: the target the attack is aimed at
+// (holding a reference) and how many targets may still be picked.
+struct AttackTargetData {
+    ScriptedEntity* target;   // +0x00
+    uint32_t maxPicks;        // +0x04 set to 1 on the first frame
+    uint32_t picks;           // +0x08 targets dropped so far
+};
+// Layer 0 movement data the ground states share.
+struct GroundMoveData {
+    ape::Vec3 moveDir;        // +0x00 wanted movement direction
+    ape::Vec3 faceDir;        // +0x10 wanted facing
+    uint8_t pad20[0x24];
+    float speedMax;           // +0x44
+    uint8_t pad48[0x0C];
+    uint32_t moveFlags2;      // +0x54
+};
+
+constexpr int kAbility_Attack11 = 15;
+constexpr int kAbility_Jump11 = 3;
+constexpr uint32_t kTargets_Attack = 0;
+constexpr uint32_t kType_Attackable = 3;      // targets inside the attack angle
+constexpr uint32_t kType_Lockable = 1;        // the target can hold the attack lock
+constexpr uint32_t kType_Physical = 13;       // physical props
+constexpr uint32_t kDefFlag_AttackProp = 1u << 26;   // NOTE: name from use
+constexpr uint32_t kMove2_Jump11 = 0x20000000u;
+constexpr uint32_t kMove2_Face11 = 0x40000000u;
+// Physics input flags while the attack drives the velocity. NOTE: names guessed.
+constexpr uint32_t kPhysInput_AnimVelocity = 0x04000000u;
+constexpr uint32_t kPhysInput_ClearOnAnimVel = 0x08000000u;
+// Attack request actions: went down sets the kind bits 29-31, held the
+// held bits 26-28 (actions 4, 5, 6).
+constexpr uint32_t kAction_Attack0 = 4;
+
+// Builds the combat request word from the attack buttons (`full`: all
+// three kinds, otherwise only the first one).
+uint32_t AttackRequest(uint32_t state, const components::ControlComponent::Input* input, bool full)
+{
+    state &= 0x1FFFFFFFu;
+    if (input->WentDown(kAction_Attack0))
+        state |= 1u << 29;
+    if (!full)
+        return state;
+    if (input->WentDown(kAction_Attack0 + 1))
+        state |= 1u << 30;
+    if (input->WentDown(kAction_Attack0 + 2))
+        state |= 1u << 31;
+    state &= ~(7u << 26);
+    if (input->IsHeld(kAction_Attack0))
+        state |= 1u << 26;
+    if (input->IsHeld(kAction_Attack0 + 1))
+        state |= 1u << 27;
+    if (input->IsHeld(kAction_Attack0 + 2))
+        state |= 1u << 28;
+    return state;
+}
+
+} // namespace
+
+// Attack start: picks a target in front (inside Move.Ground.Attack.AngleMax
+// of the stick or facing direction), turns towards it, passes the attack
+// buttons to the combat component and, for attacks with animation driven
+// velocity / rotation, applies the attack layer's root motion.
+// @func 0x0013C8C8 Character::HandleState11
+bool Character::HandleState11(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const MoveSettingsBlock& moveTuning = static_cast<const CharacterDef*>(def)->move;
+    auto* move = reinterpret_cast<GroundMoveData*>(StateData(0));
+    auto* data = reinterpret_cast<AttackTargetData*>(StateData(1));
+    CombatComponent* combat = CombatOf(this);
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer <= 1 && data->target) {
+            data->target->Release(false);
+            data->target = nullptr;
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const bool held14 = (combat->field_28 & CombatComponent::kWord_14) != 0;
+    const auto* attack = static_cast<const CombatAttack*>(combat->field_88[0]);
+    const float stick = input->magnitude;
+    if (FramesInState(1) == 0)
+        data->maxPicks = 1;
+
+    // Drop a target that died or no longer allows it.
+    if (ScriptedEntity* target = data->target) {
+        if (!target->IsAlive() || target->IsDead() || (target->listener && !target->listener->AllowsInteraction())) {
+            target->Release(false);
+            data->target = nullptr;
+            data->picks++;
+        }
+    }
+
+    bool picked = false;
+    if (!data->target && data->picks < data->maxPicks && !held14) {
+        auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
+        Entity* cand = targeting ? targeting->NextTarget(kTargets_Attack, nullptr) : nullptr;
+        float angle = 0.0f;
+        if (cand) {
+            const ape::Matrix34 frame = targeting->AimFrame();
+            const ape::Vec3 aim = cand->GetAimPoint();
+            const float dx = aim.x - frame.translation.x, dz = aim.z - frame.translation.z;
+            const float len = std::sqrt(dx * dx + dz * dz);
+            if (len >= 1e-5f) {
+                const ape::Vec3& dir = stick >= moveTuning.groundJoyMinTurn ? input->move : transform.zAxis;
+                const float c = std::clamp((dir.x * dx + dir.z * dz) / len, -1.0f, 1.0f);
+                angle = std::acos(c);
+            }
+        }
+        bool lock = false;
+        if (cand && cand->HasTypeBit(kType_Attackable) &&
+            angle <= objects::g_characterMoveGroundAttackAngleMax.Get() * 0.017453292f)
+            lock = true;
+        else if (cand && cand->HasTypeBit(kType_Physical) &&
+                 (static_cast<const PhysicalEntityDef*>(cand->def)->defFlags & kDefFlag_AttackProp) && attack &&
+                 (attack->flags & CombatAttack::kFlag_FAAEB4A0))
+            lock = true;
+        if (lock) {
+            auto* target = cand->HasTypeBit(kType_Lockable) ? static_cast<ScriptedEntity*>(cand) : nullptr;
+            data->target = target;
+            if (target) {
+                target->AddRef();
+                picked = true;
+            }
+        }
+    }
+
+    if (held14)
+        classBits &= ~uint64_t(2);
+
+    // Turn towards a newly picked target, or along the stick while a combo
+    // or a steerable attack allows it.
+    if (data->target && picked) {
+        const ape::Vec3 aim = data->target->GetAimPoint();
+        const ape::Vec3 d = {aim.x - Position().x, aim.y - Position().y, aim.z - Position().z, 0.0f};
+        move->moveDir = d;
+        move->faceDir = d;
+    } else if (stick >= moveTuning.groundJoyMinTurn &&
+               ((combat->field_28 & CombatComponent::kWord_Combo) ||
+                (attack && (attack->flags & CombatAttack::kFlag_E481268B)) || held14)) {
+        move->moveDir = input->move;
+        move->faceDir = input->move;
+    }
+
+    // Attack buttons become the combat request (only the first kind while
+    // the shooting component holds its aim).
+    if (AbilityUsable(kAbility_Attack11)) {
+        uint32_t& request = *static_cast<uint32_t*>(combat->DataBlockA());
+        if (!shooting)
+            request = AttackRequest(request, input, true);
+        else if (shooting->aim.GetState(0) != 2)
+            request = AttackRequest(request, input, !shooting->aiming);
+    }
+
+    if (attack && (attack->flags & (CombatAttack::kFlag_AnimVel | CombatAttack::kFlag_AnimRot))) {
+        ape::Matrix34 rootMotion = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+        AnimOf(this)->LayerRootMotion(msg.dt, rootMotion, 0);
+        if (attack->flags & CombatAttack::kFlag_AnimVel) {
+            physics->input.flags = (physics->input.flags & ~kPhysInput_ClearOnAnimVel) | kPhysInput_AnimVelocity;
+            const ape::Vec3& t = rootMotion.translation;
+            if (t.x * t.x + t.y * t.y + t.z * t.z >= 1e-5f) {
+                // Local velocity of the clip, with the fall gravity will add
+                // this frame taken back out, turned into world space.
+                const float inv = 1.0f / msg.dt;
+                const float fall = 0.5f * std::fabs(physics->ScaledGravity().y) * msg.dt;
+                const float lx = t.x * inv, ly = t.y * inv - fall, lz = t.z * inv;
+                const ape::Matrix34& m = transform;
+                physics->field_A0 = {m.xAxis.x * lx + m.yAxis.x * ly + m.zAxis.x * lz,
+                                     m.xAxis.y * lx + m.yAxis.y * ly + m.zAxis.y * lz,
+                                     m.xAxis.z * lx + m.yAxis.z * ly + m.zAxis.z * lz, 0.0f};
+                physics->input.field_D8 = 10000.0f;
+            }
+        }
+        if (attack->flags & CombatAttack::kFlag_AnimRot) {
+            ape::Matrix34 turned = transform;
+            ape::Matrix34PreMultiply(turned, rootMotion);
+            move->moveFlags2 |= kMove2_Face11;
+            move->moveDir = turned.zAxis;
+        }
+    } else if (held14) {
+        move->speedMax = stick * stick * moveTuning.groundSpeedmaxDefault;
+    }
+
+    const bool jump = AbilityUsable(kAbility_Jump11) && input->WentDown(0);
+    if (jump)
+        move->moveFlags2 |= kMove2_Jump11;
+
+    // After the first frame: leave once the attack is over, or when the
+    // player moves or jumps while the attack lets go.
+    if (FramesInState(1) != 0) {
+        const uint32_t word = combat->field_28;
+        bool leave = !(word & CombatComponent::kWord_Attacking);
+        if (!leave && (word & CombatComponent::kWord_Free) && (stick >= moveTuning.groundJoyMinWalk || jump))
+            leave = true;
+        if (!leave && attack && attack->layer != 0)   // attacks on another layer end the state
+            leave = true;
+        if (leave) {
+            SetState(1, 0);
+            return false;
+        }
+    }
+    skinMode = kSkin_Variant2;
+    classBits |= kClass_StateBusy;
+    return true;
+}
 
 // @func 0x0013BF08 Character::HandleState10
 bool Character::HandleState10(const StateMessage& msg)
@@ -1752,6 +2389,872 @@ bool Character::UpdateClimbTransitions(const bool open[4])
         return true;
     }
     return false;
+}
+
+namespace {
+
+// Climb move sub-states (layer 2 of kClimb_Move): one block of eight per
+// phase, indexed by the stick octant (WallClimbComponent::StickOctant).
+constexpr int kClimbMove_Start = 0;
+constexpr int kClimbMove_Loop = 8;
+constexpr int kClimbMove_LoopFast = 16;
+constexpr int kClimbMove_Stop = 24;
+constexpr int kClimbMove_StopFast = 32;
+
+// Clip tables (0x00ACB230 / 0x00ACB250 / 0x00ACB2D0), zero = no clip.
+constexpr uint32_t kClimbStartClips[8] = {0, 0, 0x3097850Bu, 0, 0, 0, 0x3CD523BEu, 0};
+constexpr uint32_t kClimbLoopClips[2][8] = {
+    {0x8064F46Cu, 0x303C18AAu, 0x30924525u, 0xE0F20943u, 0x0DBF4833u, 0x217823FAu, 0x3CCFE3D8u, 0x348B0BB3u},
+    {0x5AC5BC4Fu, 0xF2E4670Du, 0x48884BC8u, 0x9C9CFE66u, 0xC0403156u, 0x579F2E5Du, 0xC043ACBBu, 0xCE0494D6u},
+};
+constexpr uint32_t kClimbStopClips[2][8] = {
+    {0x95EBF7C6u, 0x890D31C8u, 0x38DE14EDu, 0xC25D130Fu, 0xF0E8261Fu, 0x1F9CCC78u, 0xFA2516DAu, 0x1581729Fu},
+    {0x76181A83u, 0xC1257E05u, 0xCB94E0EAu, 0x272DA08Cu, 0x94083F9Cu, 0xF76ADCB5u, 0x470B1897u, 0x46B4EC1Cu},
+};
+
+// Unit stick direction of each octant (x right, y = stick z).
+constexpr float kDiag = 0.70710677f;
+constexpr float kOctantDirs[8][2] = {
+    {0.0f, -1.0f}, {kDiag, -kDiag}, {1.0f, 0.0f}, {kDiag, kDiag},
+    {0.0f, 1.0f}, {-kDiag, kDiag}, {-1.0f, 0.0f}, {-kDiag, -kDiag},
+};
+
+// Drops the components of a stick direction that point into closed (or
+// touching) directions, as UpdateClimbTransitions does.
+void ClipClimbDirection(float dir[2], const bool open[4], const bool contact[4])
+{
+    if (!open[0] || contact[0])
+        dir[1] = std::max(dir[1], 0.0f);
+    if (!open[1] || contact[1])
+        dir[0] = std::min(dir[0], 0.0f);
+    if (!open[2] || contact[2])
+        dir[1] = std::min(dir[1], 0.0f);
+    if (!open[3] || contact[3])
+        dir[0] = std::max(dir[0], 0.0f);
+}
+
+} // namespace
+
+// @func 0x00160E98 Character::HandleState50
+// Climb step "move": start clip, looping walk (slow or fast) and stop clip,
+// one variant per stick octant.
+bool Character::HandleState50(const StateMessage& msg)
+{
+    auto* climb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    if (msg.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+
+    const int sub = GetState(2);
+    if (sub < 0 || sub >= kClimbMove_StopFast + 8)
+        return true;
+    if (!climb->RefreshClimbFrame(msg.dt)) {
+        EnterAirState();
+        return false;
+    }
+    const float low = components::g_characterWallClimbStickThresholdLow.Get();
+    const float high = components::g_characterWallClimbStickThresholdHigh.Get();
+    const bool* contact = climb->quadrantContacts;
+    bool open[4] = {};
+
+    if (sub < kClimbMove_Loop) {
+        // Start: play the start clip if the octant has one, then loop.
+        const bool fast = input->magnitude >= high;
+        const int octant = sub;
+        ProbeOpenDirections(climb, open);
+        const int loop = (fast ? kClimbMove_LoopFast : kClimbMove_Loop) + octant;
+        if (FramesInState(2) == 0) {
+            if (!kClimbStartClips[octant]) {
+                SetState(2, loop);
+                return false;
+            }
+            PlayClimbClip(this, kClimbStartClips[octant]);
+        } else if (AnimOf(this)->IsDone(0, false)) {
+            SetState(2, loop);
+            return false;
+        }
+        ApplyClimbRootMotion(open, msg.dt);
+        return true;
+    }
+
+    if (sub >= kClimbMove_Stop) {
+        // Stop: play the stop clip, idle when it ends; the stick may restart.
+        const bool fastStop = sub >= kClimbMove_StopFast;
+        const int octant = sub - (fastStop ? kClimbMove_StopFast : kClimbMove_Stop);
+        ProbeOpenDirections(climb, open);
+        if (FramesInState(2) == 0) {
+            PlayClimbClip(this, kClimbStopClips[fastStop][octant]);
+        } else if (AnimOf(this)->IsDone(0, false)) {
+            SetState(1, kClimb_Idle);
+            return false;
+        }
+        if (UpdateClimbTransitions(open))
+            return false;
+        ApplyClimbRootMotion(open, msg.dt);
+        float dir[2] = {input->stick.x, input->stick.z};
+        ClipClimbDirection(dir, open, contact);
+        if (dir[0] * dir[0] + dir[1] * dir[1] > low * low && FramesInState(2) != 0) {
+            const bool fast = input->magnitude >= high;
+            const int next = components::WallClimbComponent::StickOctant(dir);
+            SetState(2, ((fast ? kClimbMove_LoopFast : kClimbMove_Loop) + next) & 0xFF);
+            return false;
+        }
+        return true;
+    }
+
+    // Loop: keep stepping while the stick holds the step's direction.
+    const bool fastLoop = sub >= kClimbMove_LoopFast;
+    const int octant = sub - (fastLoop ? kClimbMove_LoopFast : kClimbMove_Loop);
+    const bool fastNow = input->magnitude >= high;
+    float dir[2] = {0.0f, 0.0f};
+    float held[2] = {0.0f, 0.0f};   // direction that keeps the current loop
+    ProbeOpenDirections(climb, open);
+    if (FramesInState(2) == 0) {
+        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClimbLoopClips[fastLoop][octant], 0, true, -1, 0);
+    } else if (AnimOf(this)->IsDone(0, true) || (!fastLoop && fastNow)) {
+        // A cycle ended (or the stick asks for the fast loop): re-read the stick.
+        dir[0] = input->stick.x;
+        dir[1] = input->stick.z;
+        held[0] = held[1] = 999.0f;
+        AnimOf(this)->ResetLoops(0);
+    } else {
+        // Mid-cycle: keep going in the octant's direction unless blocked.
+        dir[0] = held[0] = kOctantDirs[octant][0];
+        dir[1] = held[1] = kOctantDirs[octant][1];
+    }
+    if (UpdateClimbTransitions(open))
+        return false;
+    ApplyClimbRootMotion(open, msg.dt);
+    ClipClimbDirection(dir, open, contact);
+    if (std::fabs(dir[0] - held[0]) < 0.1f && std::fabs(dir[1] - held[1]) < 0.1f)
+        return true;
+    const float lengthSq = dir[0] * dir[0] + dir[1] * dir[1];
+    if (lengthSq < low * low) {
+        SetState(2, ((fastLoop ? kClimbMove_StopFast : kClimbMove_Stop) + octant) & 0xFF);
+        return false;
+    }
+    const bool fast = lengthSq >= high * high;
+    const int next = ((fast ? kClimbMove_LoopFast : kClimbMove_Loop) +
+                      components::WallClimbComponent::StickOctant(dir)) & 0xFF;
+    if (next == GetState(2))
+        return true;
+    SetState(2, next);
+    return false;
+}
+
+namespace {
+
+constexpr int kClimb_RoundCorner = 4;     // layer 1 step entered from the corner lean
+constexpr uint32_t kAction_ClimbRoundCorner = 0;   // NOTE: action name from use
+
+// Corner sub-states (layer 2 of kClimb_Corner): lean in, hold, lean back;
+// 0-2 for the corner on the left (stick -x), 3-5 on the right.
+enum ClimbCornerPhase : int {
+    kCorner_LeanLeft = 0, kCorner_HoldLeft = 1, kCorner_BackLeft = 2,
+    kCorner_LeanRight = 3, kCorner_HoldRight = 4, kCorner_BackRight = 5,
+};
+
+// -1 / 0 / +1 for the stick pushed left / centred / right.
+int StickSide(const components::ControlComponent::Input* input)
+{
+    const float low = components::g_characterWallClimbStickThresholdLow.Get();
+    if (input->stick.x < -low)
+        return -1;
+    return input->stick.x > low ? 1 : 0;
+}
+
+} // namespace
+
+// @func 0x00161D88 Character::HandleState51
+// Climb step "corner": lean towards an outside corner while the stick pushes
+// into it; the round-corner action takes it, letting go leans back.
+bool Character::HandleState51(const StateMessage& msg)
+{
+    auto* climb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    if (msg.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+
+    const int phase = GetState(2);
+    if (phase < kCorner_LeanLeft || phase > kCorner_BackRight)
+        return true;
+    if (!climb->RefreshClimbFrame(msg.dt)) {
+        EnterAirState();
+        return false;
+    }
+    const bool left = phase < kCorner_LeanRight;
+
+    if (phase == kCorner_BackLeft || phase == kCorner_BackRight) {
+        if (FramesInState(2) == 0) {
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x9D1EFB08u : 0x3FBC7613u, 0, true, -1, 0);
+            return true;
+        }
+        if (AnimOf(this)->IsDone(0, false)) {
+            SetState(1, kClimb_Idle);
+            return false;
+        }
+        bool open[4] = {};
+        ProbeOpenDirections(climb, open);
+        return !UpdateClimbTransitions(open);
+    }
+
+    const int side = StickSide(input);
+    const bool lean = phase == kCorner_LeanLeft || phase == kCorner_LeanRight;
+    if (FramesInState(2) == 0) {
+        if (lean)
+            PlayClimbClip(this, left ? 0xD2145B4Fu : 0x433F3F9Au);
+        else
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0xA4E4250Cu : 0xF7F6DD97u, 0, true, -1, 0);
+        return true;
+    }
+    if (input->IsHeld(kAction_ClimbRoundCorner)) {
+        SetState(1, kClimb_RoundCorner);
+        SetState(2, left ? 0 : 4);
+        return false;
+    }
+    const bool pushing = left ? side == -1 : side == 1;
+    if (!pushing) {
+        SetState(2, left ? kCorner_BackLeft : kCorner_BackRight);
+        return false;
+    }
+    if (!lean || !AnimOf(this)->IsDone(0, false))
+        return true;
+    SetState(2, left ? kCorner_HoldLeft : kCorner_HoldRight);
+    return false;
+}
+
+// @func 0x00162A80 Character::HandleState52
+// Climb step "round corner": the body follows a Bezier from the wall frame
+// to the wall found round the corner, then lands, settles and idles.
+// Sub-states (layer 2): 0-3 round to the left (corner side 3), 4-7 to the
+// right (side 1): start, travel, land, settle.
+bool Character::HandleState52(const StateMessage& msg)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* climb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    if (msg.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+
+    const int sub = GetState(2);
+    if (sub < 0 || sub > 7)
+        return true;
+    const bool left = sub < 4;
+    const int phase = sub & 3;
+    const float dt = msg.dt;
+
+    switch (phase) {
+    case 0: {
+        // Start: find the wall round the corner and lay out the curve.
+        if (!climb->RefreshClimbFrame(dt)) {
+            EnterAirState();
+            return false;
+        }
+        climbCornerLanding = false;
+        if (!climb->FindCornerWall(left ? 3 : 1, 2.0f, 10.0f, &climb->field_130, nullptr)) {
+            EnterAirState();
+            return false;
+        }
+        climb->climbFrame = transform;
+        const ape::Matrix34& frame = climb->climbFrame;
+        auto offset = [](const ape::Vec3& p, const ape::Vec3& a, float sa, const ape::Vec3& b, float sb) {
+            return ape::Vec3{p.x + a.x * sa + b.x * sb, p.y + a.y * sa + b.y * sb, p.z + a.z * sa + b.z * sb, 0.0f};
+        };
+        // Start and end half a unit off the walls, controls pulled up and out.
+        climb->field_110 = offset(frame.translation, frame.zAxis, -0.5f, frame.zAxis, 0.0f);
+        climb->field_130 = offset(climb->field_130, frame.zAxis, -0.5f, frame.zAxis, 0.0f);
+        climb->field_120 = offset(climb->field_110, frame.yAxis, 3.0f, frame.zAxis, -1.0f);
+        climb->field_140 = offset(climb->field_130, frame.yAxis, 0.2f, frame.zAxis, -1.0f);
+        const float dx = climb->field_130.x - climb->field_110.x;
+        const float dy = climb->field_130.y - climb->field_110.y;
+        const float dz = climb->field_130.z - climb->field_110.z;
+        // Travel time: distance at 10 units/s, kept within 0.8..2 s.
+        const float duration = std::max(std::max(std::min(std::sqrt(dx * dx + dy * dy + dz * dz) / 10.0f, 2.0f), 0.8f), 0.01f);
+        climbCornerRate = 1.0f / duration;
+        climbCornerT = 0.0f;
+        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x996B6C32u : 0xD6D0CFB8u, 0, true, -1, 0);
+        SetState(2, left ? 1 : 5);
+        return false;
+    }
+
+    case 1: {
+        auto landingClip = [&] {
+            PlayClimbClip(this, left ? 0xDBA52BFBu : 0xE5E23FB5u);
+            climbCornerLanding = true;
+        };
+        if (climbCornerT >= 1.0f) {
+            if (!climbCornerLanding)
+                landingClip();
+            physics->SetVelocity(ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f}, dt);
+            SetState(2, left ? 2 : 6);
+            return false;
+        }
+        if (AnimOf(this)->IsDone(0, false)) {
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0xDBA560B4u : 0xE5E2746Eu, 0, true, -1, 0);
+        } else {
+            // Close to the end (on the ground plane): start the landing.
+            const float dx = climb->field_130.x - transform.translation.x;
+            const float dz = climb->field_130.z - transform.translation.z;
+            if (std::sqrt(dx * dx + dz * dz) <= 1.5f && !climbCornerLanding)
+                landingClip();
+        }
+        ape::Vec3 point;
+        levels::EvalBezier(climbCornerT, point, climb->field_110, climb->field_120, climb->field_130, climb->field_140);
+        climb->climbFrame.translation.x = point.x;
+        climb->climbFrame.translation.y = point.y;
+        climb->climbFrame.translation.z = point.z;
+        physics->field_60 = climb->climbFrame;
+        climbCornerT = std::clamp(climbCornerT + climbCornerRate * dt, 0.0f, 1.0f);
+        return true;
+    }
+
+    case 2:
+        if (!climb->RefreshClimbFrame(dt)) {
+            EnterAirState();
+            return false;
+        }
+        if (AnimOf(this)->IsDone(0, false)) {
+            SetState(2, left ? 3 : 7);
+            return false;
+        }
+        physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+        return true;
+
+    default: {
+        if (!climb->RefreshClimbFrame(dt)) {
+            EnterAirState();
+            return false;
+        }
+        physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (FramesInState(2) == 0) {
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x7A17F157u : 0x112A185Du, 0, true, -1, 0);
+        } else if (AnimOf(this)->IsDone(0, false)) {
+            SetState(1, kClimb_Idle);
+            return false;
+        }
+        bool open[4] = {};
+        ProbeOpenDirections(climb, open);
+        return !UpdateClimbTransitions(open);
+    }
+    }
+}
+
+namespace {
+
+constexpr uint32_t kFxMode_ClimbSlide = 8;          // NOTE: the FX mode played while sliding
+constexpr uint32_t kScript_ClimbSlide = 0xB6AA8CF4u;
+constexpr uint32_t kVar_ClimbSlideSurface = 0xBC55788Du;
+
+// TODO(0x002CF5C0 WallClimbComponent::PushSlideContacts): shoves the bodies
+// the box phantom touches below the sliding character (excluding the
+// ignored list, which it extends) and rumbles. Havok phantom query, not
+// ported yet (components area).
+void PushSlideContacts(components::WallClimbComponent* climb, float dt)
+{
+    (void)climb;
+    (void)dt;
+}
+
+void EndClimbScript(ape::ApeAnimScriptInstance*& script)
+{
+    if (!script)
+        return;
+    script->SetState(kScriptState_End);
+    script->SetRemoveWhenFinished(true);
+    script = nullptr;
+}
+
+} // namespace
+
+// @func 0x00163950 Character::HandleState53
+// Climb step "slide down": while the jump action stays held and the way
+// down is open, the character slides down the wall, accelerating
+// (WallClimbComponent value50 start speed, value58 acceleration, value54
+// top speed); sub-states (layer 2): 0 start, 1 slide loop, 2 stop.
+bool Character::HandleState53(const StateMessage& msg)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* climb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    auto* data = reinterpret_cast<ClimbStateData*>(StateData(0));
+
+    if (msg.type == gameplay::StateMachine::kMsg_Exit) {
+        if (msg.layer <= 1) {
+            EntityComponent* fx = GetComponent(kComp_17);
+            if (fx && FxCurrentMode(fx) == kFxMode_ClimbSlide)
+                FxSetMode(fx, 0);
+            EndClimbScript(data->script);
+        }
+        return true;
+    }
+    if (msg.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+
+    const float dt = msg.dt;
+    const int sub = GetState(2);
+    if (sub < 0 || sub > 2)
+        return true;
+    if (!climb->RefreshClimbFrame(dt)) {
+        EnterAirState();
+        return false;
+    }
+    // Slides the body frame down the wall at the current speed.
+    auto slide = [&] {
+        climbSlideSpeed = std::min(climbSlideSpeed + climb->value58 * dt, climb->value54);
+        ape::Matrix34& frame = physics->field_60;
+        const float step = climbSlideSpeed * dt;
+        frame.translation.x -= frame.yAxis.x * step;
+        frame.translation.y -= frame.yAxis.y * step;
+        frame.translation.z -= frame.yAxis.z * step;
+    };
+    const bool* contact = climb->quadrantContacts;
+    bool open[4] = {};
+
+    if (sub == 2) {
+        if (FramesInState(2) == 0) {
+            PlayClimbClip(this, 0x3C723353u);
+            EndClimbScript(data->script);
+        } else if (AnimOf(this)->IsDone(0, false)) {
+            SetState(1, kClimb_Idle);
+            return false;
+        }
+        ProbeOpenDirections(climb, open);
+        return !UpdateClimbTransitions(open);
+    }
+
+    if (sub == 1)
+        PushSlideContacts(climb, dt);
+    ProbeOpenDirections(climb, open);
+    if (FramesInState(2) == 0) {
+        if (sub == 1) {
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, 0x3C472164u, 0, true, -1, 0);
+            slide();
+            return true;
+        }
+        climbSlideSpeed = climb->value50;
+        PlayClimbClip(this, 0x4D01C182u);
+        if (EntityComponent* fx = GetComponent(kComp_17))
+            FxSetMode(fx, kFxMode_ClimbSlide);
+        if (!data->script) {
+            data->script = StartScript(kScript_ClimbSlide, 0, false);
+            if (ape::ApeAnimScriptInstance* script = data->script) {
+                script->SetRemoveWhenFinished(false);
+                ape::ApeAnimScriptVar* var = script->FindVar(kVar_ClimbSlideSurface);
+                if (var && var->GetType() == ape::AnimScriptVarType::Int)
+                    static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(climb->wallSurface);
+                ape::ApeAnimScriptInstance::Register(script);
+            }
+        }
+        PushSlideContacts(climb, dt);
+        slide();
+        return true;
+    }
+
+    // Keep sliding while the jump action is held, the way down is open and
+    // the feet have not met anything below (after a moment in the step).
+    const bool landed = contact[2] && TimeInState(2) > 0.1f;
+    if (!input->IsHeld(kAction_ClimbJump) || !open[2] || landed) {
+        SetState(2, 2);
+        return false;
+    }
+    if (sub == 0) {
+        if (AnimOf(this)->IsDone(0, false)) {
+            SetState(2, 1);
+            return false;
+        }
+        PushSlideContacts(climb, dt);
+    }
+    slide();
+    return true;
+}
+
+namespace {
+
+// Layer 1 data of the pounce, filled in by whoever starts it.
+struct PounceStateData {
+    ape::Vec3 start;        // +0x00 where the leap started
+    Entity* target;         // +0x10 the pounced entity (one reference held)
+    uint32_t attackName;    // +0x14 the attack made on landing (attack registry hash)
+    float t;                // +0x18 progress along the leap curve
+    float rate;             // +0x1C 1 / leap time
+    float meter;            // +0x20 the player's power, held through the pounce
+};
+constexpr uint32_t kClip_PounceLeap = 0x1ED4A889u;
+
+} // namespace
+
+// @func 0x0014FAD0 Character::HandleState32
+// Pounce: a leap along a Bezier curve from the start point onto a target
+// entity (Entity.Character.Pounce.* tunings), then the landing attack.
+// Sub-states (layer 2): 0 set up, 1 leap, 2 attack.
+bool Character::HandleState32(const StateMessage& msg)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* data = reinterpret_cast<PounceStateData*>(StateData(1));
+    GamePlayer& player = g_game->players[PlayerSlot()];
+    GameCamera* camera = g_game->camera;
+
+    if (msg.type == gameplay::StateMachine::kMsg_Enter) {
+        if (msg.layer <= 1 && camera) {
+            camera::CameraMode* top = camera->TopMode();
+            if (top && top->GetType() == camera::kCamMode_Default) {
+                cameraMode = static_cast<camera::DefaultCameraMode*>(top);
+                cameraSettings.fov = objects::g_characterPounceFOV.Get();
+                cameraSettings.fovInterp = objects::g_characterPounceFOVInterp.Get();
+                cameraSettings.overrideMask = 0x6;   // fovInterp, fov
+                cameraMode->PushOverride(&cameraSettings, false);
+            }
+        }
+        return true;
+    }
+    if (msg.type == gameplay::StateMachine::kMsg_Exit) {
+        if (msg.layer <= 1) {
+            if (camera && camera->HasMode(cameraMode)) {
+                cameraMode->RemoveOverride(&cameraSettings);
+                cameraMode = nullptr;
+            }
+            data->target->Release(false);
+            data->target = nullptr;
+        }
+        return true;
+    }
+    if (msg.type != gameplay::StateMachine::kMsg_Update)
+        return true;
+
+    const float dt = msg.dt;
+    const int sub = GetState(2);
+    if (sub < 0 || sub > 2)
+        return true;
+    if (!(data->target->flags & kEnt_Alive)) {
+        SetState(1, 0);
+        return false;
+    }
+    classBits |= kClass_Bit1;
+    player.HoldMeter(data->meter);
+    const ape::Vec3 zero = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    if (sub == 0) {
+        data->target->interactionCount++;
+        data->start = transform.translation;
+        if (physics->MovementMode() != components::PhysicsMovementMode(2))
+            physics->SetMovementMode(2);
+        physics->input.flags |= 0x40000000u;   // NOTE: meaning unknown
+        const ape::Vec3 aim = data->target->GetAimPoint();
+        const float dx = aim.x - data->start.x, dy = aim.y - data->start.y, dz = aim.z - data->start.z;
+        skinMode = kSkin_Variant2;
+        // Leap time: distance at the pounce speed, within TimeMin..TimeMax.
+        float time = std::sqrt(dx * dx + dy * dy + dz * dz) / std::max(objects::g_characterPounceVelocity.Get(), 0.01f);
+        time = std::max(std::max(std::min(time, objects::g_characterPounceTimeMax.Get()), objects::g_characterPounceTimeMin.Get()), 0.01f);
+        data->rate = 1.0f / time;
+        StartScriptByName(ape::TempFormat("%s_OnPounce", static_cast<const CharacterDef*>(def)->animPrefix), 0, true);
+        PlayClimbClip(this, kClip_PounceLeap);
+        SetState(2, 1);
+        return false;
+    }
+
+    if (sub == 2) {
+        // Land with the named attack, and stay while it runs.
+        CombatComponent* combat = CombatOf(this);
+        if (FramesInState(2) == 0) {
+            CombatAttack* attack = *components::CombatAttacks().Find(data->attackName);
+            if (combat && attack) {
+                combat->state = (combat->state & ~kCombatRequest_Mask) | kCombatRequest_Attack;
+                combat->queuedAttack = attack;
+                return true;
+            }
+            // (The debug build reports "Character %s pounce: could not find attack '%s'.")
+        } else {
+            ClearCombatRequest(combat);
+            if (combat->field_28 & kCombat_Attacking)
+                return true;
+        }
+        physics->SetVelocity(zero, dt);
+        SetState(1, 0);
+        return false;
+    }
+
+    // Leap: follow the curve until it ends or the target is in reach.
+    ape::Vec3 aim = data->target->GetAimPoint();
+    aim.y += objects::g_characterPounceTargetOffsetY.Get();
+    const ape::Vec3& pos = transform.translation;
+    const float dx = aim.x - pos.x, dz = aim.z - pos.z;
+    const float flatSq = dx * dx + dz * dz;
+    const float reach = objects::g_characterPounceAttackRadius.Get();
+    if (data->t >= 1.0f || flatSq <= reach * reach) {
+        physics->SetVelocity(zero, dt);
+        SetState(2, 2);
+        return false;
+    }
+
+    // Frame facing the target on the ground plane.
+    ape::Matrix34 frame = transform;
+    if (flatSq > 1e-5f) {
+        const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+        ape::Vec3 side = {up.y * dz, up.z * dx - up.x * dz, -up.y * dx, 0.0f};
+        const float inv = 1.0f / std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+        side = {side.x * inv, side.y * inv, side.z * inv, 0.0f};
+        frame.xAxis = side;
+        frame.yAxis = up;
+        frame.zAxis = {side.y * up.z - side.z * up.y, side.z * up.x - side.x * up.z, side.x * up.y - side.y * up.x, 0.0f};
+    }
+    frame.translation = zero;
+    auto controlPoint = [&frame](const float* local, const ape::Vec3& base) {
+        return ape::Vec3{base.x + frame.xAxis.x * local[0] + frame.yAxis.x * local[1] + frame.zAxis.x * local[2],
+                         base.y + frame.xAxis.y * local[0] + frame.yAxis.y * local[1] + frame.zAxis.y * local[2],
+                         base.z + frame.xAxis.z * local[0] + frame.yAxis.z * local[1] + frame.zAxis.z * local[2], 0.0f};
+    };
+    const ape::Vec3 c1 = controlPoint(objects::g_characterPounceSrcCtrlPt.Get(), data->start);
+    const ape::Vec3 c2 = controlPoint(objects::g_characterPounceTgtCtrlPt.Get(), aim);
+    ape::Vec3 point;
+    levels::EvalBezier(data->t, point, data->start, c1, aim, c2);
+    frame.translation = point;
+    data->t = std::clamp(data->t + data->rate * dt, 0.0f, 1.0f);
+
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, frame);
+    physics->field_50 = rotation;
+    physics->input.flags |= 0x20000000u;   // NOTE: keeps the orientation just set
+    SetTransform(frame);
+    if (camera) {
+        camera::CameraMode* top = camera->TopMode();
+        if (top && top->GetType() == camera::kCamMode_Default)
+            static_cast<camera::DefaultCameraMode*>(top)->TurnToward(transform.zAxis);
+    }
+    if (dt > 1e-5f) {
+        const float inv = 1.0f / dt;
+        physics->SetVelocity(ape::Vec3{(point.x - pos.x) * inv, (point.y - pos.y) * inv, (point.z - pos.z) * inv, 0.0f}, dt);
+    }
+    return true;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+namespace {
+
+// Binocucom aiming state (15). Layer 2 runs the steps, layer 3 the reload.
+enum BinocucomStep : int { kBino_Raise = 0, kBino_Open = 1, kBino_Aim = 2, kBino_PutAway = 3 };
+enum BinocucomShot : int { kShot_Ready = 0, kShot_Reloading = 1 };
+
+constexpr uint32_t kClip_BinocucomRaise = 0xD1192F9Bu;
+constexpr int kAbility_Binocucom = 54;
+constexpr int kAbility_BinocucomShoot = 55;
+constexpr int kAbility_BinocucomTracking = 98;   // shots home in on an enemy
+constexpr uint32_t kAction_BinocucomCancelA = 9;    // NOTE: action names unknown
+constexpr uint32_t kAction_BinocucomCancelB = 11;
+constexpr uint32_t kAction_BinocucomShoot = 12;
+constexpr uint64_t kClass_Player15 = 0x01;
+constexpr uint32_t kMove2_FaceDirection = 0x40000000u;   // NOTE: name from use
+constexpr uint32_t kShootMode_Enabled = 1u;              // Shoot.Mode bit 1: lead moving targets
+constexpr uint32_t kShootMode_Lead = 2u;
+constexpr float kDegToRad = 0.017453292f;
+
+// Layer 1 data of the binocucom state.
+struct BinocucomStateData {
+    ape::Vec3 facing;     // +0x00 camera forward when the state began
+    float reloadTime;     // +0x14 NOTE: overlaps facing.w on the console
+};
+
+// The bytes component 0x25 uses to allow its special moves.
+struct SpecialMoveView {
+    uint8_t pad[0xCC];
+    uint8_t enableA;      // +0xCC
+    uint8_t enableB;      // +0xCD
+    uint8_t padCE[0x54];
+    uint8_t enableC;      // +0x122
+};
+
+void SetSpecialMovesEnabled(Character* c, bool enabled)
+{
+    if (auto* special = reinterpret_cast<SpecialMoveView*>(EntityComponent25(c))) {
+        special->enableA = enabled;
+        special->enableC = enabled;
+        special->enableB = enabled;
+    }
+}
+
+} // namespace
+
+// Fires the next available binocucom projectile from the camera through the
+// reticle. With a locked photo target (Shoot.Mode) the shot is aimed at it
+// (leading it when Shoot.Mode bit 2 is set), else at the reticle's collision
+// distance. True when a projectile was spawned.
+bool Character::FireBinocucomShot(components::BinocucomComponent* bino, float& reloadTime)
+{
+    using components::BinocucomComponent;
+    BinocucomComponent::Projectile* projectile = bino->AvailableProjectile();
+    if (!projectile || !projectile->def)
+        return false;
+    GameCamera* camera = g_game->camera;
+    const ape::Matrix34& view = camera->transform;
+
+    // Muzzle: the camera orientation, moved by Shoot.Offset in camera space.
+    const float* o = objects::g_entityCompBinocucomShootOffset.Get();
+    const ape::Vec3 offset = {o[0], o[1], o[2], 0.0f};
+    ape::Vec3 muzzlePos = {
+        view.translation.x + view.xAxis.x * offset.x + view.yAxis.x * offset.y + view.zAxis.x * offset.z,
+        view.translation.y + view.xAxis.y * offset.x + view.yAxis.y * offset.y + view.zAxis.y * offset.z,
+        view.translation.z + view.xAxis.z * offset.x + view.yAxis.z * offset.y + view.zAxis.z * offset.z, 0.0f};
+    ape::Matrix34 muzzle;
+    ape::Matrix34FromRotationTranslation(muzzle, view, muzzlePos);
+
+    const float* reticle = components::g_binocucomReticleOffset.Get();
+    const float screen[2] = {reticle[0], reticle[1]};
+    const ape::Vec3 far = ScreenPointToWorld(view, camera->fov * kDegToRad, reticle[2], screen);
+    ape::Vec3 dir = {far.x - muzzlePos.x, far.y - muzzlePos.y, far.z - muzzlePos.z, 0.0f};
+    const float invLen = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    dir = {dir.x * invLen, dir.y * invLen, dir.z * invLen, 0.0f};
+
+    float distance = objects::g_entityCompBinocucomShootDistDefault.Get();
+    Entity* target = nullptr;
+    camera::CameraMode* top = camera->TopMode();
+    if (top && top->GetType() == camera::kCamMode_Binocucom) {
+        const uint32_t mode = uint32_t(objects::g_entityCompBinocucomShootMode.Get());
+        Entity* seen = top->GetTarget();
+        if ((mode & kShootMode_Enabled) && seen && (seen->typeBits[0] & 1u))
+            target = seen;
+        distance = static_cast<camera::BinocucomCameraMode*>(top)->collisionDistance;
+        if (distance == 0.0f)
+            distance = objects::g_entityCompBinocucomShootDistDefault.Get();
+    }
+
+    ape::Vec3 aimPoint;
+    if (target)
+        aimPoint = target->GetAimPoint();
+    else
+        aimPoint = {muzzlePos.x + dir.x * distance, muzzlePos.y + dir.y * distance, muzzlePos.z + dir.z * distance, 0.0f};
+    ape::Vec3 targetVelocity = ape::world::kWorldZero;
+    if (target && (uint32_t(objects::g_entityCompBinocucomShootMode.Get()) & kShootMode_Lead))
+        targetVelocity = target->GetVelocity();
+
+    auto* def = static_cast<PhysicalEntityDef*>(projectile->def);
+    const float speed = def->field_DC;
+    LaunchAtSpeedQuery query(muzzlePos, ape::world::kWorldZero, aimPoint, targetVelocity, speed,
+                                   def->FallAcceleration(), 7, false);
+    float flightTime = 0.0f;
+    LaunchAtSpeed(query, muzzle.zAxis, flightTime);
+
+    // Re-square the muzzle frame around the launch direction.
+    const ape::Vec3& z = muzzle.zAxis;
+    ape::Vec3& x = muzzle.xAxis;
+    ape::Vec3& y = muzzle.yAxis;
+    x = {y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x, 0.0f};
+    y = {z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x, 0.0f};
+    ape::Matrix34NormalizeAxes(muzzle);
+
+    // NOTE: the group argument is the character's virtual slot 25.
+    Entity* shot = SpawnProjectile(speed, def, this, muzzle, muzzle.zAxis, GetRenderId(), nullptr, nullptr, true);
+    if (!shot)
+        return false;
+
+    if (AbilityUsable(kAbility_BinocucomTracking)) {
+        if (!target) {
+            levels::ai::AIManager* ai = levels::ai::GetAIManager();
+            Entity* enemy = ai->FindEnemyInCone(muzzlePos, objects::g_entityCompBinocucomShootTrackDistMax.Get(), dir,
+                                                objects::g_entityCompBinocucomShootTrackAngleMax.Get() * kDegToRad);
+            if (enemy && (enemy->typeBits[0] & 1u))
+                target = enemy;
+        }
+        static_cast<PhysicalEntity*>(shot)->SetTarget(target);
+    }
+    reloadTime = projectile->reloadTime;
+    return true;
+}
+
+// @func 0x0013FE78 Character::HandleState15
+// Using the binocucom: raise it (clip), open the view, aim and shoot through
+// it until a cancel action, the lost ability or the gadget closing puts it
+// away again. The character keeps facing the camera direction.
+bool Character::HandleState15(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    using components::BinocucomComponent;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* bino = static_cast<BinocucomComponent*>(EntityGadget(this));
+    auto* move = reinterpret_cast<FallStateData*>(StateData(0));
+    auto* data = reinterpret_cast<BinocucomStateData*>(StateData(1));
+
+    if (msg.type == StateMachine::kMsg_Enter) {
+        if (msg.layer <= 1)
+            SetSpecialMovesEnabled(this, false);
+        return true;
+    }
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer <= 1) {
+            bino->SetLocked(false);
+            bino->Close();
+            if (GameCamera* camera = g_game->camera) {
+                camera->SetActive(false);
+                DetachChild(camera);
+                camera->SetVisibilityDeferred(true, false);
+            }
+            SetSpecialMovesEnabled(this, true);
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    switch (GetState(2)) {
+    case kBino_Raise:
+        if (FramesInState(2) == 0) {
+            if (!AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_BinocucomRaise, 0, false, 0, -1, 0))
+                AnimOf(this)->StopLayer(0);
+            if (GameCamera* camera = g_game->camera)
+                data->facing = camera->transform.zAxis;
+        }
+        if (AnimOf(this)->IsDone(0, 0)) {
+            SetState(2, kBino_Open);
+            return false;
+        }
+        break;
+    case kBino_Open:
+        bino->OpenView(0);
+        SetState(2, kBino_Aim);
+        break;
+    case kBino_Aim:
+        if (!bino->IsLocked()
+            && (input->WentDown(kAction_BinocucomCancelB) || input->WentDown(kAction_BinocucomCancelA)
+                || !AbilityUsable(kAbility_Binocucom) || bino->IsPutAway())) {
+            bino->Close();
+            SetState(2, kBino_PutAway);
+            return !bino->IsPutAway();
+        }
+        if (GetState(3) == kShot_Reloading) {
+            if (TimeInState(3) >= data->reloadTime)
+                SetState(3, kShot_Ready);
+        } else if (GetState(3) == kShot_Ready && AbilityUsable(kAbility_BinocucomShoot)
+                   && !(bino->flags & BinocucomComponent::kFlag_PhotoReady)
+                   && input->WentDown(kAction_BinocucomShoot)) {
+            if (FireBinocucomShot(bino, data->reloadTime)) {
+                SetState(3, kShot_Reloading);
+                return false;
+            }
+        }
+        break;
+    case kBino_PutAway:
+        if (bino->IsPutAway()) {
+            SetState(1, 0);
+            return true;
+        }
+        break;
+    default:
+        break;
+    }
+
+    // The player faces where the camera looks (the saved direction while
+    // raising the gadget).
+    if (classBits & kClass_Player15) {
+        GameCamera* camera = g_game->camera;
+        const bool raising = GetState(2) == kBino_Raise;
+        const ape::Vec3& facing = (!raising && camera) ? camera->transform.zAxis : data->facing;
+        std::memcpy(move, &facing, sizeof(float) * 3);
+        if (GetState(2) == kBino_Raise)
+            move->moveFlags2 |= kMove2_FaceDirection;
+    }
+    return true;
 }
 
 } // namespace entity

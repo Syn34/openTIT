@@ -1,0 +1,52 @@
+// Minimal hkArray-compatible container for the Havok compat layer.
+// Layout matches hkArray: data pointer, size, capacity-and-flags. The top bit of the
+// capacity word (DONT_DEALLOCATE_FLAG) marks storage the array does not own (e.g. data
+// that lives inside a loaded packfile).
+#pragma once
+#include <cstdint>
+
+#include "middleware/havok/hkMemory.h"
+
+namespace hk {
+
+class ArrayBase {
+public:
+    static constexpr int32_t kDontDeallocateFlag = int32_t(0x80000000u);
+    static constexpr int32_t kCapacityMask = 0x3FFFFFFF;
+
+    int size() const { return m_size; }
+    int capacity() const { return m_capacityAndFlags & kCapacityMask; }
+    bool ownsStorage() const { return m_capacityAndFlags >= 0; }
+
+    // Frees owned storage through the container heap allocator and leaves the array
+    // empty, with no storage and marked as not owning any.
+    void clearAndDeallocate(int elemSize);
+
+protected:
+    void* m_data = nullptr;
+    int32_t m_size = 0;
+    int32_t m_capacityAndFlags = kDontDeallocateFlag;
+};
+
+template <typename T>
+class Array : public ArrayBase {
+public:
+    Array() = default;
+    Array(const Array&) = delete;
+    Array& operator=(const Array&) = delete;
+    ~Array() { clearAndDeallocate(); }
+
+    T* begin() { return static_cast<T*>(m_data); }
+    T* end() { return begin() + m_size; }
+    T& operator[](int i) { return begin()[i]; }
+    const T& operator[](int i) const { return static_cast<const T*>(m_data)[i]; }
+
+    void clearAndDeallocate()
+    {
+        for (int i = 0; i < m_size; ++i)
+            begin()[i].~T();
+        ArrayBase::clearAndDeallocate(int(sizeof(T)));
+    }
+};
+
+} // namespace hk

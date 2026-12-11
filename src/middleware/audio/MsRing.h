@@ -1,0 +1,93 @@
+// MultiStream helpers: the mirrored-index ring buffer used for request/packet queues, and
+// plain accessors of the stream manager's per-slot bookkeeping.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace snd::ms {
+
+// Ring buffer of `capacity` slots whose indices run modulo 2*capacity, so "full" and "empty"
+// can be told apart without a separate count. `reserve` is a third cursor that claims slots
+// ahead of the writer.
+struct RingIndex {
+    int32_t capacity;
+    int32_t read;
+    int32_t write;
+    int32_t reserve;
+
+    void Init(int32_t slotCount);
+    bool IsFull() const;
+    bool IsEmpty() const;
+    int32_t ReadSlot() const;
+    int32_t WriteSlot() const;
+    void AdvanceRead();
+    void AdvanceWrite();
+    bool IsReserveFull() const;
+    int32_t ReadMinusReserve() const;
+    void AdvanceReserve();
+};
+
+// Quotient of a / b rounded down to a multiple of 128 bytes (DMA granularity).
+uint32_t DivideAligned128(uint32_t a, uint32_t b);
+
+// Per-stream record kept by the manager (0x58 bytes).
+struct StreamSlot {
+    uint8_t field_00[0x40];
+    int32_t field_40;
+    int32_t field_44;
+    int32_t field_48;
+    int32_t field_4C;
+    int32_t field_50;
+    int32_t field_54;
+};
+static_assert(sizeof(StreamSlot) == 0x58);
+
+struct ManagerEntry12 {
+    int32_t value;
+    int32_t field_04;
+    int32_t field_08;
+};
+
+// NOTE: only the fields touched by the accessors below are laid out; names are offsets.
+struct StreamManager {
+    uint8_t field_000[0x14];
+    ManagerEntry12 entries[16];  // 0x14
+    int32_t perStream[17];       // 0xD4
+    StreamSlot slots[16];        // 0x118
+    int32_t field_698;
+    int32_t field_69C;
+
+    // @func 0x006FB034 StreamManager::GetEntryValue
+    int32_t GetEntryValue(int index) const { return entries[index].value; }
+    // @func 0x006FB054 StreamManager::GetField69C
+    int32_t GetField69C() const { return field_69C; }
+    // @func 0x006FB080 StreamManager::GetPerStream
+    int32_t GetPerStream(int index) const { return perStream[index]; }
+    // @func 0x006FB09C StreamManager::SetPerStream
+    void SetPerStream(int index, int32_t value) { perStream[index] = value; }
+    // @func 0x006FB1A4 StreamManager::GetSlot
+    StreamSlot* GetSlot(int index) { return &slots[index]; }
+    // @func 0x006FB1F0 StreamManager::GetSlot40
+    int32_t GetSlot40(int i) const { return slots[i].field_40; }
+    // @func 0x006FB218 StreamManager::SetSlot40
+    void SetSlot40(int i, int32_t v) { slots[i].field_40 = v; }
+    // @func 0x006FB104 StreamManager::GetSlot44
+    int32_t GetSlot44(int i) const { return slots[i].field_44; }
+    // @func 0x006FB12C StreamManager::SetSlot44
+    void SetSlot44(int i, int32_t v) { slots[i].field_44 = v; }
+    // @func 0x006FB0B4 StreamManager::GetSlot48
+    int32_t GetSlot48(int i) const { return slots[i].field_48; }
+    // @func 0x006FB0DC StreamManager::SetSlot48
+    void SetSlot48(int i, int32_t v) { slots[i].field_48 = v; }
+    // @func 0x006FB154 StreamManager::GetSlot4C
+    int32_t GetSlot4C(int i) const { return slots[i].field_4C; }
+    // @func 0x006FB17C StreamManager::SetSlot4C
+    void SetSlot4C(int i, int32_t v) { slots[i].field_4C = v; }
+    // @func 0x006FB1C8 StreamManager::SetSlot50
+    void SetSlot50(int i, int32_t v) { slots[i].field_50 = v; }
+};
+static_assert(offsetof(StreamManager, slots) == 0x118);
+static_assert(offsetof(StreamManager, field_69C) == 0x69C);
+
+}  // namespace snd::ms

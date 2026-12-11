@@ -1,0 +1,231 @@
+#include "middleware/bink/RadPlatform.h"
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+namespace bink::rad {
+
+// ---- atomics ---------------------------------------------------------------
+// NOTE: the volatile integers are reinterpreted as std::atomic of the same size, which is
+// lock-free and layout-compatible on every supported PC target.
+
+template <typename T>
+static std::atomic<T>* AsAtomic(volatile T* p) {
+    return reinterpret_cast<std::atomic<T>*>(const_cast<T*>(p));
+}
+
+// @func 0x007C1718 RadMemoryBarrier
+void MemoryBarrier() { std::atomic_thread_fence(std::memory_order_seq_cst); }
+
+// @func 0x007C1720 RadAtomicLoad64
+uint64_t AtomicLoad64(const volatile uint64_t* value) {
+    return AsAtomic(const_cast<volatile uint64_t*>(value))->load();
+}
+
+// @func 0x007C1728 RadAtomicCompareExchange32
+uint32_t AtomicCompareExchange32(volatile uint32_t* dest, uint32_t exchange, uint32_t comparand) {
+    AsAtomic(dest)->compare_exchange_strong(comparand, exchange);
+    return comparand;  // holds the previous value either way
+}
+
+// @func 0x007C1780 RadAtomicCompareExchange64
+uint64_t AtomicCompareExchange64(volatile uint64_t* dest, uint64_t exchange, uint64_t comparand) {
+    AsAtomic(dest)->compare_exchange_strong(comparand, exchange);
+    return comparand;
+}
+
+// @func 0x007C17B0 RadAtomicAdd32
+uint32_t AtomicAdd32(volatile uint32_t* dest, uint32_t addend) { return AsAtomic(dest)->fetch_add(addend); }
+
+// @func 0x007C1758 RadAtomicAdd64
+uint64_t AtomicAdd64(volatile uint64_t* dest, uint64_t addend) { return AsAtomic(dest)->fetch_add(addend); }
+
+// ---- scheduling ------------------------------------------------------------
+
+// @func 0x007C17D8 RadYieldThread
+void YieldThread() { std::this_thread::yield(); }
+
+// @func 0x007C20F0 RadSleep
+void SleepMs(int32_t ms) {
+    if (ms == 0)
+        std::this_thread::yield();
+    else
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+// ---- semaphores ------------------------------------------------------------
+
+struct SemaphoreImpl {
+    std::mutex lock;
+    std::condition_variable signal;
+    int32_t count = 0;
+    int32_t maxCount = 0;
+};
+
+// @func 0x007C1804 RadSemaphoreCreate
+bool SemaphoreCreate(Semaphore* sem, int32_t initialCount, int32_t maxCount) {
+    sem->impl = std::make_unique<SemaphoreImpl>();
+    sem->impl->count = initialCount;
+    sem->impl->maxCount = maxCount;
+    return true;
+}
+
+// @func 0x007C18BC RadSemaphoreDestroy
+void SemaphoreDestroy(Semaphore* sem) {
+    if (sem)
+        sem->impl.reset();
+}
+
+// @func 0x007C191C RadSemaphoreWait
+bool SemaphoreWait(Semaphore* sem, int32_t timeoutMs) {
+    if (!sem || !sem->impl)
+        return false;
+    SemaphoreImpl& s = *sem->impl;
+    std::unique_lock<std::mutex> guard(s.lock);
+    auto ready = [&] { return s.count > 0; };
+    if (timeoutMs == 0) {
+        if (!ready())
+            return false;
+    } else if (timeoutMs < 0) {
+        s.signal.wait(guard, ready);
+    } else if (!s.signal.wait_for(guard, std::chrono::milliseconds(timeoutMs), ready)) {
+        return false;
+    }
+    --s.count;
+    return true;
+}
+
+// @func 0x007C19D8 RadSemaphorePost
+void SemaphorePost(Semaphore* sem, int32_t count) {
+    if (!sem || !sem->impl)
+        return;
+    SemaphoreImpl& s = *sem->impl;
+    {
+        std::lock_guard<std::mutex> guard(s.lock);
+        s.count += count;
+        if (s.maxCount > 0 && s.count > s.maxCount)
+            s.count = s.maxCount;
+    }
+    s.signal.notify_all();
+}
+
+// ---- mutexes -----------------------------------------------------------------
+
+struct MutexImpl {
+    std::recursive_timed_mutex lock;
+};
+
+// @func 0x007C1D50 RadMutexCreate
+bool MutexCreate(Mutex* mutex) {
+    mutex->impl = std::make_unique<MutexImpl>();
+    MemoryBarrier();
+    return true;
+}
+
+// @func 0x007C1CD8 RadMutexDestroy
+void MutexDestroy(Mutex* mutex) {
+    if (mutex)
+        mutex->impl.reset();
+}
+
+// @func 0x007C1A20 RadMutexLock
+void MutexLock(Mutex* mutex) {
+    if (mutex && mutex->impl)
+        mutex->impl->lock.lock();
+}
+
+// @func 0x007C1A54 RadMutexLockTimeout
+bool MutexLockTimeout(Mutex* mutex, int32_t timeoutMs) {
+    if (!mutex || !mutex->impl)
+        return false;
+    if (timeoutMs < 0) {
+        mutex->impl->lock.lock();
+        return true;
+    }
+    if (timeoutMs == 0)
+        return mutex->impl->lock.try_lock();
+    return mutex->impl->lock.try_lock_for(std::chrono::milliseconds(timeoutMs));
+}
+
+// @func 0x007C1B04 RadMutexUnlock
+void MutexUnlock(Mutex* mutex) {
+    if (mutex && mutex->impl)
+        mutex->impl->lock.unlock();
+}
+
+// ---- threads -----------------------------------------------------------------
+
+struct ThreadImpl {
+    std::thread thread;
+    std::timed_mutex joinLock;   // serialises joiners (the original guards the join with a mutex)
+    std::atomic<bool> finished{false};
+    int32_t exitCode = 0;
+    bool joined = false;
+};
+
+// @func 0x007C1B34 RadThreadWaitDone
+bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode) {
+    if (!thread || !thread->impl)
+        return false;
+    ThreadImpl& t = *thread->impl;
+    if (t.joined) {
+        if (exitCode)
+            *exitCode = t.exitCode;
+        return true;
+    }
+    if (timeoutMs >= 0) {
+        // Bounded wait: poll for completion until the deadline passes.
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        while (!t.finished.load()) {
+            if (std::chrono::steady_clock::now() >= deadline)
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    {
+        std::lock_guard<std::timed_mutex> guard(t.joinLock);
+        if (!t.joined) {
+            if (t.thread.joinable())
+                t.thread.join();
+            t.joined = true;
+        }
+    }
+    if (exitCode)
+        *exitCode = t.exitCode;
+    return true;
+}
+
+// ---- I/O buffer list ---------------------------------------------------------
+
+// @func 0x007C2CE8 RadIoBufferListInit
+void IoBufferListInit(IoBufferList* list, void** storage, int32_t capacity) {
+    list->buffers = list->buffersBegin = storage;
+    list->sizes = list->sizesBegin = reinterpret_cast<uint32_t*>(storage + capacity);
+    list->capacity = capacity;
+    list->count = 0;
+    list->totalBytes = 0;
+}
+
+// @func 0x007C2D18 RadIoBufferListAdd
+void IoBufferListAdd(IoBufferList* list, void* buffer, uint32_t size) {
+    assert(list->count != list->capacity && "IoBufferList full");
+    uint32_t rounded = (size + 31u) & ~31u;
+    // Pick padding so this block's 32-byte slot (mod 1 KB) follows on from the running total.
+    uint32_t slot = (list->totalBytes >> 5) & 31u;
+    uint32_t sizeSlot = (rounded >> 5) & 31u;
+    uint32_t padding = ((slot - sizeSlot + 33u) & 31u) << 5;
+    uint32_t padded = rounded + padding;
+    list->totalBytes += padded;
+    list->sizesBegin[list->count] = padded;
+    list->buffersBegin[list->count] = buffer;
+    ++list->count;
+}
+
+// @func 0x007C2D90 RadIoBufferListTotal
+uint32_t IoBufferListTotal(const IoBufferList* list) { return list ? list->totalBytes : 0; }
+
+}  // namespace bink::rad

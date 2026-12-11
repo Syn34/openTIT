@@ -38,7 +38,6 @@ void UpdateGadgetsIdle(float) {}
 void UpdateGadgetViewEntities(float) {}
 void PostUpdateGadgetViewEntities(float) {}
 void CharacterPreUpdate(entity::Entity*) {}
-void UpdateEconomyTimers(float) {}
 void JobManagerUpdateGoals(float dt)
 {
     if (game::JobManager* jobs = game::GetJobManager())
@@ -242,7 +241,12 @@ void WorldObjectDrawCallback(void*, bool) {}
 // @func 0x00365A50 HudDrawWorldElements
 void HudDrawWorldElements() {}
 void TimeSourceDraw(void*) {}
-void MinigameDrawView(gameplay::Minigame*, agl::AglRenderTarget*) {}
+// Only the System Cracker minigame sets flags1C bit 8 (layered views).
+void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view)
+{
+    if (minigame && (minigame->flags1C & 0x100u))
+        static_cast<gameplay::MinigameB20630*>(minigame)->SetupLayerViews(view);
+}
 void MinigameEndFrame(void*) { gameplay::SystemCrackerEndFrame(); }
 void ARDrawTargets() { levels::ARDrawTargetImages(); }
 void AbortSystemDialog() {}

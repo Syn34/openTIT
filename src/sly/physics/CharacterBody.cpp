@@ -35,6 +35,9 @@ float CharacterBody::FootOffset() const
     switch (shape.kind) {
     case ShapeKind::Sphere: extent = shape.radius; break;
     case ShapeKind::Capsule: extent = shape.radius + shape.halfExtents.y; break;
+    case ShapeKind::Cylinder: extent = shape.halfExtents.y; break;
+    case ShapeKind::ConvexHull: extent = shape.hull ? -shape.hull->bounds.min.y : 0.0f; break;
+    case ShapeKind::Mesh: break;
     case ShapeKind::Box: extent = shape.halfExtents.y; break;
     case ShapeKind::None: break;
     }

@@ -30,7 +30,8 @@ struct Placed {
     ShapeKind kind;
     ape::Matrix34 frame;   // box/capsule frame (axes unit length) / sphere centre in translation
     float radius;
-    ape::Vec3 half;        // box half extents; capsule half segment length in y
+    ape::Vec3 half;        // box half extents; capsule / cylinder half length in y
+    const ConvexHull* hull = nullptr;   // ConvexHull only (local corners)
 };
 
 Placed Place(const Shape& shape, const ape::Matrix34& owner)
@@ -38,8 +39,12 @@ Placed Place(const Shape& shape, const ape::Matrix34& owner)
     Placed p;
     p.kind = shape.kind == ShapeKind::None ? ShapeKind::Sphere : shape.kind;
     p.frame = shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
-    p.radius = shape.kind == ShapeKind::Sphere || shape.kind == ShapeKind::Capsule ? shape.radius : 0.0f;
+    p.radius = shape.kind == ShapeKind::Sphere || shape.kind == ShapeKind::Capsule ||
+                       shape.kind == ShapeKind::Cylinder
+                   ? shape.radius
+                   : 0.0f;
     p.half = shape.halfExtents;
+    p.hull = shape.hull.get();
     return p;
 }
 
@@ -304,6 +309,346 @@ bool RayCapsule(const ape::Vec3& from, const ape::Vec3& to, const Placed& c, flo
     return hit;
 }
 
+// -- cylinders and convex hulls ---------------------------------------------------
+// Neither has a closed-form test against every other kind here, so they go
+// through a separating axis test over support points: the candidate axes are
+// the face normals / main axes of both shapes, the line between their
+// centres, the radial direction of round sides and the crosses of edge
+// directions. It is exact for polyhedra and close for round shapes.
+
+bool IsConvexKind(ShapeKind kind) { return kind == ShapeKind::Cylinder || kind == ShapeKind::ConvexHull; }
+
+// A convex solid in world space: a placed shape or a triangle.
+struct Solid {
+    const Placed* placed = nullptr;
+    ape::Vec3 corners[3]{};   // triangle when `placed` is null
+
+    ape::Vec3 Centre() const
+    {
+        if (placed)
+            return placed->frame.translation;
+        return Scale(VAdd(VAdd(corners[0], corners[1]), corners[2]), 1.0f / 3.0f);
+    }
+};
+
+// Farthest point of the solid along `dir` (any length).
+ape::Vec3 Support(const Solid& s, const ape::Vec3& dir)
+{
+    if (!s.placed) {
+        int best = 0;
+        for (int i = 1; i < 3; ++i)
+            if (Dot(s.corners[i], dir) > Dot(s.corners[best], dir))
+                best = i;
+        return s.corners[best];
+    }
+    const Placed& p = *s.placed;
+    const ape::Vec3 local = InverseRotateVector(p.frame, dir);
+    ape::Vec3 out = V(0.0f, 0.0f, 0.0f);
+    switch (p.kind) {
+    case ShapeKind::Box:
+        out = V(local.x >= 0.0f ? p.half.x : -p.half.x, local.y >= 0.0f ? p.half.y : -p.half.y,
+                local.z >= 0.0f ? p.half.z : -p.half.z);
+        break;
+    case ShapeKind::Capsule:
+    case ShapeKind::Sphere: {
+        if (p.kind == ShapeKind::Capsule)
+            out.y = local.y >= 0.0f ? p.half.y : -p.half.y;
+        const float len = std::sqrt(Dot(local, local));
+        if (len > 1e-8f)
+            out = VAdd(out, Scale(local, p.radius / len));
+        break;
+    }
+    case ShapeKind::Cylinder: {
+        out.y = local.y >= 0.0f ? p.half.y : -p.half.y;
+        const float len = std::sqrt(local.x * local.x + local.z * local.z);
+        if (len > 1e-8f) {
+            out.x = local.x * p.radius / len;
+            out.z = local.z * p.radius / len;
+        }
+        break;
+    }
+    case ShapeKind::ConvexHull:
+        if (p.hull && !p.hull->vertices.empty()) {
+            out = p.hull->vertices.front();
+            for (const ape::Vec3& v : p.hull->vertices)
+                if (Dot(v, local) > Dot(out, local))
+                    out = v;
+        }
+        break;
+    default:
+        break;
+    }
+    return TransformPoint(p.frame, out);
+}
+
+// Unit `v` added to `axes` unless it is (nearly) zero or already there.
+void AddAxis(std::vector<ape::Vec3>& axes, const ape::Vec3& v)
+{
+    const float lenSq = Dot(v, v);
+    if (lenSq < 1e-10f)
+        return;
+    const ape::Vec3 axis = Scale(v, 1.0f / std::sqrt(lenSq));
+    for (const ape::Vec3& known : axes)
+        if (std::fabs(Dot(known, axis)) > 0.9999f)
+            return;
+    axes.push_back(axis);
+}
+
+// Face normals and edge directions of a solid (world space); `towards` is
+// the other solid's centre, for the radial side of round shapes.
+void SolidFeatures(const Solid& s, const ape::Vec3& towards, std::vector<ape::Vec3>& normals,
+                   std::vector<ape::Vec3>& edges)
+{
+    if (!s.placed) {
+        AddAxis(normals, Cross(VSub(s.corners[1], s.corners[0]), VSub(s.corners[2], s.corners[0])));
+        for (int i = 0; i < 3; ++i)
+            AddAxis(edges, VSub(s.corners[(i + 1) % 3], s.corners[i]));
+        return;
+    }
+    const Placed& p = *s.placed;
+    switch (p.kind) {
+    case ShapeKind::Box:
+        for (int i = 0; i < 3; ++i) {
+            AddAxis(normals, Axis(p.frame, i));
+            AddAxis(edges, Axis(p.frame, i));
+        }
+        break;
+    case ShapeKind::Capsule:
+    case ShapeKind::Cylinder: {
+        AddAxis(normals, p.frame.yAxis);
+        AddAxis(edges, p.frame.yAxis);
+        const ape::Vec3 rel = VSub(towards, p.frame.translation);
+        AddAxis(normals, VSub(rel, Scale(p.frame.yAxis, Dot(rel, p.frame.yAxis))));
+        break;
+    }
+    case ShapeKind::ConvexHull:
+        if (p.hull) {
+            for (const ape::Vec4& plane : p.hull->planes)
+                AddAxis(normals, RotateVector(p.frame, V(plane.x, plane.y, plane.z)));
+            const std::vector<uint32_t>& tris = p.hull->triangles;
+            for (size_t i = 0; i + 2 < tris.size() && edges.size() < 48; i += 3)
+                for (int k = 0; k < 3; ++k)
+                    AddAxis(edges, RotateVector(p.frame, VSub(p.hull->vertices[tris[i + (k + 1) % 3]],
+                                                              p.hull->vertices[tris[i + k]])));
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// Separating axis test of two solids; the normal points from b to a.
+bool SolidsOverlap(const Solid& a, const Solid& b, ape::Vec3& normal, float& depth)
+{
+    const ape::Vec3 ca = a.Centre(), cb = b.Centre();
+    std::vector<ape::Vec3> axes, edgesA, edgesB;
+    AddAxis(axes, VSub(ca, cb));
+    SolidFeatures(a, cb, axes, edgesA);
+    SolidFeatures(b, ca, axes, edgesB);
+    for (const ape::Vec3& ea : edgesA)
+        for (const ape::Vec3& eb : edgesB)
+            AddAxis(axes, Cross(ea, eb));
+    if (axes.empty())
+        axes.push_back(V(0.0f, 1.0f, 0.0f));
+
+    float bestDepth = 3.4e38f;
+    ape::Vec3 bestAxis = axes.front();
+    for (const ape::Vec3& axis : axes) {
+        const float hiA = Dot(Support(a, axis), axis), loA = Dot(Support(a, Scale(axis, -1.0f)), axis);
+        const float hiB = Dot(Support(b, axis), axis), loB = Dot(Support(b, Scale(axis, -1.0f)), axis);
+        const float pushUp = hiB - loA;     // move a along +axis
+        const float pushDown = hiA - loB;   // move a along -axis
+        if (pushUp <= 0.0f || pushDown <= 0.0f)
+            return false;
+        if (pushUp < bestDepth) {
+            bestDepth = pushUp;
+            bestAxis = axis;
+        }
+        if (pushDown < bestDepth) {
+            bestDepth = pushDown;
+            bestAxis = Scale(axis, -1.0f);
+        }
+    }
+    normal = bestAxis;
+    depth = bestDepth;
+    return true;
+}
+
+// Point of a placed cylinder nearest to `point` (the point itself inside).
+ape::Vec3 ClosestOnCylinder(const Placed& c, const ape::Vec3& point)
+{
+    ape::Vec3 local = InverseTransformPoint(c.frame, point);
+    const float radial = std::sqrt(local.x * local.x + local.z * local.z);
+    if (radial > c.radius) {
+        local.x *= c.radius / radial;
+        local.z *= c.radius / radial;
+    }
+    local.y = std::clamp(local.y, -c.half.y, c.half.y);
+    return TransformPoint(c.frame, local);
+}
+
+ape::Vec3 ClosestOnTriangleFwd(const ape::Vec3& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c);
+
+// Point of a placed hull nearest to `point` (the point itself inside).
+ape::Vec3 ClosestOnHull(const Placed& h, const ape::Vec3& point)
+{
+    if (!h.hull || h.hull->triangles.empty())
+        return h.frame.translation;
+    const ape::Vec3 local = InverseTransformPoint(h.frame, point);
+    bool inside = true;
+    for (const ape::Vec4& plane : h.hull->planes)
+        if (plane.x * local.x + plane.y * local.y + plane.z * local.z + plane.w > 0.0f) {
+            inside = false;
+            break;
+        }
+    if (inside)
+        return point;
+    const std::vector<ape::Vec3>& v = h.hull->vertices;
+    const std::vector<uint32_t>& tris = h.hull->triangles;
+    float best = 3.4e38f;
+    ape::Vec3 closest = local;
+    for (size_t i = 0; i + 2 < tris.size(); i += 3) {
+        const ape::Vec3 q = ClosestOnTriangleFwd(local, v[tris[i]], v[tris[i + 1]], v[tris[i + 2]]);
+        const ape::Vec3 d = VSub(q, local);
+        if (Dot(d, d) < best) {
+            best = Dot(d, d);
+            closest = q;
+        }
+    }
+    return TransformPoint(h.frame, closest);
+}
+
+ape::Vec3 ClosestOnConvex(const Placed& p, const ape::Vec3& point)
+{
+    return p.kind == ShapeKind::Cylinder ? ClosestOnCylinder(p, point) : ClosestOnHull(p, point);
+}
+
+// A sphere against a cylinder or hull, exact while the centre is outside;
+// the normal points from the convex shape to the sphere.
+bool SphereConvex(const Placed& sphere, const Placed& convex, ape::Vec3& normal, float& depth)
+{
+    const ape::Vec3 centre = sphere.frame.translation;
+    const ape::Vec3 closest = ClosestOnConvex(convex, centre);
+    const ape::Vec3 d = VSub(centre, closest);
+    const float distSq = Dot(d, d);
+    if (distSq > 1e-12f) {
+        if (distSq > sphere.radius * sphere.radius)
+            return false;
+        const float dist = std::sqrt(distSq);
+        normal = Scale(d, 1.0f / dist);
+        depth = sphere.radius - dist;
+        return true;
+    }
+    return SolidsOverlap(Solid{ &sphere }, Solid{ &convex }, normal, depth);
+}
+
+// Any placed primitive against a cylinder or hull (one of the two is one);
+// the normal points from b to a.
+bool ConvexPair(const Placed& a, const Placed& b, ape::Vec3* normal, float* depth)
+{
+    ape::Vec3 n;
+    float d;
+    bool hit;
+    if (a.kind == ShapeKind::Sphere && IsConvexKind(b.kind)) {
+        hit = SphereConvex(a, b, n, d);
+    } else if (b.kind == ShapeKind::Sphere && IsConvexKind(a.kind)) {
+        hit = SphereConvex(b, a, n, d);
+        n = Scale(n, -1.0f);
+    } else {
+        hit = SolidsOverlap(Solid{ &a }, Solid{ &b }, n, d);
+    }
+    if (hit) {
+        if (normal)
+            *normal = n;
+        if (depth)
+            *depth = d;
+    }
+    return hit;
+}
+
+// Ray against a placed cylinder: the round side and the two caps (start
+// inside: no hit).
+bool RayCylinder(const ape::Vec3& from, const ape::Vec3& to, const Placed& c, float& fraction, ape::Vec3& normal)
+{
+    const ape::Vec3 o = InverseTransformPoint(c.frame, from);
+    const ape::Vec3 d = InverseRotateVector(c.frame, VSub(to, from));
+    if (o.x * o.x + o.z * o.z <= c.radius * c.radius && std::fabs(o.y) <= c.half.y)
+        return false;
+    bool hit = false;
+    float best = 2.0f;
+    ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
+    const float qa = d.x * d.x + d.z * d.z;
+    if (qa > 1e-12f) {
+        const float qb = o.x * d.x + o.z * d.z;
+        const float qc = o.x * o.x + o.z * o.z - c.radius * c.radius;
+        const float disc = qb * qb - qa * qc;
+        if (disc >= 0.0f) {
+            const float t = (-qb - std::sqrt(disc)) / qa;
+            if (t >= 0.0f && t <= 1.0f && std::fabs(o.y + d.y * t) <= c.half.y) {
+                best = t;
+                bestNormal = Scale(V(o.x + d.x * t, 0.0f, o.z + d.z * t), 1.0f / c.radius);
+                hit = true;
+            }
+        }
+    }
+    if (std::fabs(d.y) > 1e-12f) {
+        for (float side : { -1.0f, 1.0f }) {
+            const float t = (side * c.half.y - o.y) / d.y;
+            if (t < 0.0f || t > 1.0f || t >= best || (o.y - side * c.half.y) * side < 0.0f)
+                continue;
+            const float x = o.x + d.x * t, z = o.z + d.z * t;
+            if (x * x + z * z > c.radius * c.radius)
+                continue;
+            best = t;
+            bestNormal = V(0.0f, side, 0.0f);
+            hit = true;
+        }
+    }
+    if (!hit)
+        return false;
+    fraction = best;
+    normal = RotateVector(c.frame, bestNormal);
+    return true;
+}
+
+// Ray against a placed hull, clipped by its face planes (start inside: no hit).
+bool RayHull(const ape::Vec3& from, const ape::Vec3& to, const Placed& h, float& fraction, ape::Vec3& normal)
+{
+    if (!h.hull || h.hull->planes.empty())
+        return false;
+    const ape::Vec3 o = InverseTransformPoint(h.frame, from);
+    const ape::Vec3 d = InverseRotateVector(h.frame, VSub(to, from));
+    float enter = 0.0f, leave = 1.0f;
+    int enterPlane = -1;
+    for (size_t i = 0; i < h.hull->planes.size(); ++i) {
+        const ape::Vec4& plane = h.hull->planes[i];
+        const float dist = plane.x * o.x + plane.y * o.y + plane.z * o.z + plane.w;
+        const float rate = plane.x * d.x + plane.y * d.y + plane.z * d.z;
+        if (std::fabs(rate) < 1e-12f) {
+            if (dist > 0.0f)
+                return false;
+            continue;
+        }
+        const float t = -dist / rate;
+        if (rate < 0.0f) {
+            if (t > enter) {
+                enter = t;
+                enterPlane = int(i);
+            }
+        } else {
+            leave = std::min(leave, t);
+        }
+        if (enter > leave)
+            return false;
+    }
+    if (enterPlane < 0)
+        return false;
+    const ape::Vec4& plane = h.hull->planes[size_t(enterPlane)];
+    fraction = enter;
+    normal = RotateVector(h.frame, V(plane.x, plane.y, plane.z));
+    return true;
+}
+
 } // namespace
 
 ape::Matrix34 IdentityFrame()
@@ -447,6 +792,11 @@ ape::Vec3 ClosestOnTriangle(const ape::Vec3& p, const ape::Vec3& a, const ape::V
     return VAdd(a, VAdd(Scale(ab, vb * denom), Scale(ac, vc * denom)));
 }
 
+ape::Vec3 ClosestOnTriangleFwd(const ape::Vec3& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c)
+{
+    return ClosestOnTriangle(p, a, b, c);
+}
+
 ape::Vec3 Normalized(const ape::Vec3& v, const ape::Vec3& fallback)
 {
     const float len = std::sqrt(Dot(v, v));
@@ -484,6 +834,13 @@ bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, 
                        ape::Vec3& normal, float& depth)
 {
     const ape::Vec3 faceNormal = Normalized(Cross(VSub(b, a), VSub(c, a)), V(0.0f, 1.0f, 0.0f));
+    if (IsConvexKind(p.kind)) {
+        Solid triangle;
+        triangle.corners[0] = a;
+        triangle.corners[1] = b;
+        triangle.corners[2] = c;
+        return SolidsOverlap(Solid{ &p }, triangle, normal, depth);
+    }
     if (p.kind == ShapeKind::Sphere || p.kind == ShapeKind::Capsule) {
         ape::Vec3 centre = p.frame.translation;
         if (p.kind == ShapeKind::Capsule) {
@@ -693,6 +1050,113 @@ Shape Shape::MakeMesh(std::shared_ptr<const TriangleMesh> mesh)
     return shape;
 }
 
+Shape Shape::MakeCylinder(const ape::Vec3& a, const ape::Vec3& b, float radius)
+{
+    Shape shape = MakeCapsule(a, b, radius);   // same placement along the axis
+    shape.kind = ShapeKind::Cylinder;
+    return shape;
+}
+
+Shape Shape::MakeConvexHull(std::shared_ptr<const ConvexHull> hull)
+{
+    Shape shape;
+    if (!hull || hull->triangles.empty())
+        return shape;
+    shape.kind = ShapeKind::ConvexHull;
+    shape.hull = std::move(hull);
+    return shape;
+}
+
+namespace {
+// Outward plane through a, b, c (w = offset); false when degenerate.
+bool PlaneThrough(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c, ape::Vec4& plane)
+{
+    const ape::Vec3 n = Cross(VSub(b, a), VSub(c, a));
+    const float len = std::sqrt(Dot(n, n));
+    if (len < 1e-8f)
+        return false;
+    plane = { n.x / len, n.y / len, n.z / len, -Dot(n, a) / len };
+    return true;
+}
+
+float PlaneDistance(const ape::Vec4& plane, const ape::Vec3& p)
+{
+    return plane.x * p.x + plane.y * p.y + plane.z * p.z + plane.w;
+}
+} // namespace
+
+bool ConvexHull::Finish()
+{
+    triangles.clear();
+    radius = 0.0f;
+    if (vertices.size() < 4)
+        return false;
+    bounds.min = bounds.max = vertices.front();
+    for (const ape::Vec3& v : vertices) {
+        bounds.min = V(std::min(bounds.min.x, v.x), std::min(bounds.min.y, v.y), std::min(bounds.min.z, v.z));
+        bounds.max = V(std::max(bounds.max.x, v.x), std::max(bounds.max.y, v.y), std::max(bounds.max.z, v.z));
+        radius = std::max(radius, std::sqrt(Dot(v, v)));
+    }
+    const ape::Vec3 size = VSub(bounds.max, bounds.min);
+    const float eps = 1e-4f * std::max({ size.x, size.y, size.z, 1e-3f });
+
+    if (planes.empty()) {
+        // No planes given: every triple with all corners behind it is a face.
+        const size_t n = std::min<size_t>(vertices.size(), 64);
+        for (size_t i = 0; i < n; ++i)
+            for (size_t j = i + 1; j < n; ++j)
+                for (size_t k = j + 1; k < n; ++k) {
+                    ape::Vec4 plane;
+                    if (!PlaneThrough(vertices[i], vertices[j], vertices[k], plane))
+                        continue;
+                    int above = 0, below = 0;
+                    for (size_t m = 0; m < n; ++m) {
+                        const float d = PlaneDistance(plane, vertices[m]);
+                        above += d > eps;
+                        below += d < -eps;
+                    }
+                    if (above && below)
+                        continue;
+                    if (above)
+                        plane = { -plane.x, -plane.y, -plane.z, -plane.w };
+                    bool known = false;
+                    for (const ape::Vec4& p : planes)
+                        known |= p.x * plane.x + p.y * plane.y + p.z * plane.z > 0.9999f &&
+                                 std::fabs(p.w - plane.w) <= eps;
+                    if (!known)
+                        planes.push_back(plane);
+                }
+    }
+
+    // Each face: the corners on its plane, ordered around their centre and
+    // cut into a fan.
+    for (const ape::Vec4& plane : planes) {
+        std::vector<uint32_t> face;
+        ape::Vec3 centre = V(0.0f, 0.0f, 0.0f);
+        for (size_t i = 0; i < vertices.size(); ++i)
+            if (std::fabs(PlaneDistance(plane, vertices[i])) <= eps * 10.0f) {
+                face.push_back(uint32_t(i));
+                centre = VAdd(centre, vertices[i]);
+            }
+        if (face.size() < 3)
+            continue;
+        centre = Scale(centre, 1.0f / float(face.size()));
+        const ape::Vec3 n = V(plane.x, plane.y, plane.z);
+        const ape::Vec3 u = Normalized(VSub(vertices[face[0]], centre), V(1.0f, 0.0f, 0.0f));
+        const ape::Vec3 w = Cross(n, u);
+        std::sort(face.begin(), face.end(), [&](uint32_t l, uint32_t r) {
+            const ape::Vec3 dl = VSub(vertices[l], centre), dr = VSub(vertices[r], centre);
+            return std::atan2(Dot(dl, w), Dot(dl, u)) < std::atan2(Dot(dr, w), Dot(dr, u));
+        });
+        for (size_t i = 1; i + 1 < face.size(); ++i) {
+            triangles.push_back(face[0]);
+            triangles.push_back(face[i]);
+            triangles.push_back(face[i + 1]);
+        }
+    }
+    return !triangles.empty();
+}
+
 Shape Shape::MakeSphere(float radius)
 {
     Shape shape;
@@ -743,6 +1207,8 @@ ape::Aabb Shape::WorldBounds(const ape::Matrix34& frame) const
 {
     if (kind == ShapeKind::Mesh)
         return mesh ? TransformBounds(mesh->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
+    if (kind == ShapeKind::ConvexHull)
+        return hull ? TransformBounds(hull->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
     Placed p = Place(*this, frame);
     ape::Aabb box;
     ape::Vec3 extent;
@@ -755,6 +1221,12 @@ ape::Aabb Shape::WorldBounds(const ape::Matrix34& frame) const
             extent.y += std::fabs(axis.y) * h;
             extent.z += std::fabs(axis.z) * h;
         }
+    } else if (p.kind == ShapeKind::Cylinder) {
+        // The axis segment plus a disc of the radius across it.
+        const ape::Vec3& axis = p.frame.yAxis;
+        auto across = [&](float a) { return p.radius * std::sqrt(std::max(0.0f, 1.0f - a * a)); };
+        extent = V(std::fabs(axis.x) * p.half.y + across(axis.x), std::fabs(axis.y) * p.half.y + across(axis.y),
+                   std::fabs(axis.z) * p.half.y + across(axis.z));
     } else if (p.kind == ShapeKind::Capsule) {
         const ape::Vec3& axis = p.frame.yAxis;
         extent = V(std::fabs(axis.x) * p.half.y + p.radius, std::fabs(axis.y) * p.half.y + p.radius,
@@ -775,6 +1247,8 @@ float Shape::BoundingRadius() const
     case ShapeKind::Box: return centre + std::sqrt(Dot(halfExtents, halfExtents));
     case ShapeKind::Capsule: return centre + halfExtents.y + radius;
     case ShapeKind::Mesh: return centre + (mesh ? mesh->radius : 0.0f);
+    case ShapeKind::Cylinder: return centre + std::sqrt(halfExtents.y * halfExtents.y + radius * radius);
+    case ShapeKind::ConvexHull: return centre + (hull ? hull->radius : 0.0f);
     default: return centre;
     }
 }
@@ -794,6 +1268,8 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
         return true;
     }
     Placed pa = Place(a, frameA), pb = Place(b, frameB);
+    if (IsConvexKind(pa.kind) || IsConvexKind(pb.kind))
+        return ConvexPair(pa, pb, normal, depth);
     if (pa.kind == ShapeKind::Capsule)
         return CapsuleOther(pa, pb, normal, depth);
     if (pb.kind == ShapeKind::Capsule) {
@@ -822,6 +1298,8 @@ ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, co
     if (shape.kind == ShapeKind::Mesh)
         return ClosestPointOnMesh(shape, frame, point);
     Placed p = Place(shape, frame);
+    if (IsConvexKind(p.kind))
+        return ClosestOnConvex(p, point);
     if (p.kind == ShapeKind::Box) {
         ape::Vec3 local = InverseTransformPoint(p.frame, point);
         ape::Vec3 clamped = V(std::clamp(local.x, -p.half.x, p.half.x), std::clamp(local.y, -p.half.y, p.half.y),
@@ -897,6 +1375,10 @@ bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, co
         return RaySphere(from, to, p.frame.translation, p.radius, fraction, normal);
     if (p.kind == ShapeKind::Capsule)
         return RayCapsule(from, to, p, fraction, normal);
+    if (p.kind == ShapeKind::Cylinder)
+        return RayCylinder(from, to, p, fraction, normal);
+    if (p.kind == ShapeKind::ConvexHull)
+        return RayHull(from, to, p, fraction, normal);
     ape::Aabb local{ Scale(p.half, -1.0f), V(p.half.x, p.half.y, p.half.z) };
     ape::Vec3 localNormal;
     if (!RayAabb(InverseTransformPoint(p.frame, from), InverseTransformPoint(p.frame, to), local, fraction,

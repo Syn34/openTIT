@@ -13,6 +13,7 @@ namespace agl { class AglMaterial; }
 
 namespace sly {
 namespace entity { class Entity; }
+namespace physics { class Body; }
 
 // 0x004A67E8: the world point under the normalised screen position
 // `screen` (x, y in -1..1) of a camera at `camera` (looking down its -z
@@ -159,6 +160,22 @@ bool SegmentsWithin(float radius, const ape::Vec3& a0, const ape::Vec3& a1, cons
 // view; another entity blocks it unless `seeThrough` accepts it. True
 // when nothing is hit.
 bool HasLineOfSight(entity::Entity* from, entity::Entity* to, bool (*seeThrough)(entity::Entity*));
+
+// Sweeps `body` from the frame `from` towards `to` through the physics
+// world: `reached` gets `from` moved as far as the body gets (all the way
+// when free). True when something is in the way; false too when there is
+// no motion (0x004A41C0).
+bool SweepBodyTo(const physics::Body& body, const ape::Matrix34& from, const ape::Vec3& to, ape::Matrix34& reached);
+// Casts the ray origin + dir * length against everything accepted by
+// `filterInfo` (0: everything). True on a hit; `hitPoint` (optional) gets
+// origin + dir * hit fraction (0x004A4CA0).
+// NOTE: the console scales the unscaled direction by the fraction, so the
+// point is only on the ray for unit lengths; kept as is.
+bool CastRayFrom(const ape::Vec3& dir, const ape::Vec3& origin, float length, uint32_t filterInfo, ape::Vec3* hitPoint);
+// The same, taking the nearest hit on collision layers 1-3 that does not
+// belong to `ignore` (0x004A5000).
+bool CastRayFromIgnoring(const ape::Vec3& dir, const ape::Vec3& origin, float length, ape::Vec3* hitPoint,
+                         const entity::Entity* ignore);
 
 // Signed area of a polygon in the XZ plane.
 float PolygonAreaXZ(const ape::Vec3* points, uint32_t count);
