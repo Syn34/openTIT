@@ -40,4 +40,46 @@ uint32_t ResolveWorkAreaSize(const PluginClass* plugin, const char* rackUnitName
     return AlignTo128(requested);
 }
 
+// @func 0x00715688 RegisterPluginClass
+int32_t RegisterPluginClass(PluginRegistry* reg, const PluginClass* cls, int32_t* outSlot) {
+    if (reg->count_0 == 128) {
+        mod::BrbLog(1, "brbPluginRegBase::RegisterPluginClass(): Plugin registry full!");
+        return -1;
+    }
+    if (reg->count_0 != 0) {
+        for (int i = 0; i < 128; ++i) {
+            if (reg->sids_208[i] != cls->sid_220) continue;
+            const PluginClass* existing = reg->classes_8[i];
+            if (std::memcmp(existing, cls, sizeof(PluginClass)) != 0) {
+                mod::BrbLog(1, "brbPluginRegBase::RegisterPluginClass( %s ): ALREADY REGISTERED AS '%s'!", cls->name_8,
+                            existing->name_8);
+                return -1;
+            }
+            mod::BrbLog(2, "brbPluginRegBase::RegisterPluginClass( %s ): ALREADY REGISTERED!", cls->name_8);
+            if (outSlot) {
+                *outSlot = i;
+                return 0;
+            }
+            break;  // no slot to report: register again in a free slot
+        }
+    }
+    // FindFreeSlot: an empty slot, or one whose SID kind byte is below 4.
+    int slot = -1;
+    for (int i = 0; i < 128; ++i) {
+        if (reg->sids_208[i] == 0 || (reg->sids_208[i] >> 24) >= 4) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        mod::BrbLog(2, "brbPluginRegBase::FindFreeSlot(): No available slots!");
+        return -1;  // NOTE: the original goes on to write slot -1
+    }
+    reg->classes_8[slot] = cls;
+    reg->sids_208[slot] = cls->sid_220;
+    ++reg->count_0;
+    *outSlot = slot;
+    return 0;
+}
+
 }  // namespace snd::brb

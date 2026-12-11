@@ -55,6 +55,9 @@
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/anim/AnimController.h"
+#include "sly/components/WheelchairComponent.h"
+#include "sly/game/GameStateHooks.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -113,38 +116,12 @@ void ClearCombatRequest(CombatComponent* combat)
     combat->queuedAttack = nullptr;
 }
 
-// TODO(0x001978F0 Character::HandleState8) state 8 (kStateHandlers[8], 23 KB):
-// the on-foot player input / ability dispatcher. Scoped, not written yet.
-// Uses components: combat (3; IsAttacking, IsFree 0x0074E720, CurrentMoveLimit
-// 0x0074E7D0), targeting (slot 94; NextTarget kinds 3 interaction / others),
-// shooting (0x25; InSuperShot 0x0074E6CC), inventory of carried entity (0x12;
-// HasItemsLeft 0x0074E754), binocucom (HasPower 0x0074E780), watchers
-// (Entity::Watchers 0x0074E818, scanned for type bit 0x22 targets), game player
-// HoldMeter. Rough layout by address:
-//   0x00197A30 enter/exit: clears +0x1C0, camera secondary target off (mode 11),
-//              releases layer data +4/+8 objects
-//   0x00197D74 ability 15 + inputs 4/5/6 (went down / held): gadget slots
-//   0x00197F98 abilities 0-3 + input 0 (jump), 26 + input 1
-//   0x00198194 abilities 41/42/48/49 + inputs 4 / held 17
-//   0x001982A8 interaction (abilities 44/45, NextTarget kind 3, alt interaction
-//              via DefAllowsAltInteraction), 79/80/85/68 + input 26 / 17
-//   0x001985B8 ability 98, input 8 (item use), input 10 (binocucom, needs
-//              CanUseBinocucom + HasPower), abilities 13/46 + input 7
-//   0x00199620 abilities 73/70/14 + inputs 5 / held 13 / 3
-//   0x00199C68..0x0019C490 attack input 3 (abilities 1/2/4/11/12/39/75/76/77/78,
-//              11 PlayAnim, SetAbilityBits3 4) and FindCombatAttack
-//   0x0019C5EC clears ability bits 70/73/74/46/68/85
-//   0x0019C794 abilities 51/52 + inputs 5/6, 0x0019C8D8 watcher scan +
-//              trajectory (0x0074E8A0), abilities 42/43 + input 1
-//   0x0019CD80 ability 7 + held 29, inputs 18/25/17, 0x00165DF8 move,
-//              shooting super shot bit in layer data +0x54 bit 3
-//   0x0019D0E4 abilities 73/74 + inputs 4/5; 0x0019D21C gadget inputs again.
 using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.
 const StateHandler kStateHandlers[59] = {
     nullptr, nullptr, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
-    nullptr, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
+    &Character::HandleState8, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     &Character::HandleState20, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
     &Character::HandleState28, nullptr, &Character::HandleState30, &Character::HandleState31,   // 28-31
@@ -3734,6 +3711,14 @@ using components::g_physicsGravityScalar;
 
 } // namespace
 
+// Whether a spline instance's path is a closed loop (its t wraps around).
+// @func 0x0074CFE8 SplineIsClosed
+bool SplineIsClosed(const ape::world::ApeSplineInstance* spline)
+{
+    return spline->GetSplineDef()->m_spline.IsClosed();
+}
+
+
 // Grinding along a rail spline (attach kinds Grind / Track). Landing reads
 // the rail's tags (top speed in value_08), picks the direction from the
 // entry velocity and plays the kind's land clip and script. Riding: with
@@ -4335,7 +4320,7 @@ bool Character::HandleState33(const StateMessage& msg)
 
         const float stepT = rail->speed / path.GetLength() * dt;
         float t = data->t + stepT;
-        if (path.IsClosed()) {
+        if (SplineIsClosed(data->spline)) {
             t += 1.0f;
             t -= std::trunc(t);
         }
@@ -4482,6 +4467,7 @@ float SplineLength(const ape::world::ApeSplineInstance* spline)
 {
     return spline->GetSplineDef()->m_spline.GetLength();
 }
+
 
 ApproachProfile ProfileOf(const ape::TuningVec3& v)
 {
@@ -5244,7 +5230,7 @@ bool Character::HandleState41(const StateMessage& msg)
 
     const ape::ApeSpline& path = data->spline->GetSplineDef()->m_spline;
     float t = data->t + speed / path.GetLength() * dt;
-    if (path.IsClosed()) {
+    if (SplineIsClosed(data->spline)) {
         t += 1.0f;
         t -= std::trunc(t);
     }
@@ -7689,6 +7675,1587 @@ bool Character::HandleState20(const StateMessage& msg)
         return false;
     }
     move->moveDir = {ape::FastSin(aim->yaw), 0.0f, ape::FastCos(aim->yaw), 0.0f};
+    return true;
+}
+
+// -- state 8: on foot (0x001978F0) -----------------------------------------------------
+//
+// The ground state of every character. Layer 1 holds GroundStateData, layer
+// 2 the locomotion step. Every update the input is turned into actions in a
+// fixed order of priority (combat, jump, sidle, crawl, the carried entity,
+// use, pick up, smoke bomb, roar, hard landing, binocucom, sneak actions);
+// the first one that starts another layer 1 state ends the update. What is
+// left is the locomotion step and the frame's bookkeeping.
+
+namespace {
+
+using gameplay::StateMachine;
+
+// Layer 0 movement data of the ground states (see GroundMoveData).
+struct GroundLocoData {
+    ape::Vec3 moveDir;        // +0x00 wanted movement direction
+    ape::Vec3 faceDir;        // +0x10 wanted facing
+    uint8_t pad20[0x20];
+    float animPhase;          // +0x40 normalised phase of the locomotion cycle
+    float speedMax;           // +0x44
+    uint8_t pad48[4];
+    float turnAngle;          // +0x4C signed angle (radians) from the facing to the wanted facing
+    uint8_t pad50[4];
+    uint32_t moveFlags2;      // +0x54
+};
+constexpr uint32_t kMove2_SuperShot = 0x10000000u;     // the shooting component is in its super shot
+constexpr uint32_t kMove2_JumpDown = 0x20000000u;      // the jump button went down this frame
+constexpr uint32_t kMove2_LandedHard = 0x04000000u;    // see HandleState10
+constexpr uint32_t kMove2_MaterialShift = 18;          // bits 18-25: the ground material last reported
+constexpr uint32_t kMove2_MaterialMask = 0xFFu << kMove2_MaterialShift;
+
+// Layer 1 data of the ground state.
+struct GroundStateData {
+    uint32_t flags;           // +0x00 GroundFlags
+    Entity* sneakTarget;      // +0x04 counted: the enemy the character sneaks up on
+    Entity* lastTarget;       // +0x08 counted: the last sneak target
+    uint32_t sprintTaps;      // +0x0C sprint presses counted for the double tap
+    float sprintTapTimer;     // +0x10 time since the last sprint press
+};
+enum GroundFlags : uint32_t {
+    kGround_KeepClip      = 0x80000000u,   // the step does not restart its clip on entry (one frame)
+    kGround_TurnClip      = 0x40000000u,   // the idle turn-offset clip is playing
+    kGround_SneakTarget   = 0x20000000u,   // the sneak target is in reach of an action
+    kGround_NoBlend       = 0x10000000u,   // the next clip starts without blending (one frame)
+    kGround_EdgePeer      = 0x08000000u,   // the edge peer clip is playing
+    kGround_ArmUser       = 0x04000000u,   // registered with the wheelchair arm for the pickpocket
+    kGround_SprintTap     = 0x02000000u,   // sprint was double tapped
+    kGround_SuperSprint   = 0x01000000u,   // the super sprint runs
+    kGround_SuperLevelShift = 22,          // bits 22-23: super sprint level (1-2)
+    kGround_SuperLevelMask  = 0x00C00000u,
+    kGround_SprintAttackShift = 20,        // bits 20-21: sprint attack level (1-2)
+    kGround_SprintAttackMask  = 0x00300000u,
+    kGround_SuperClip     = 0x00080000u,   // the super sprint clip is playing
+    kGround_Pickpocket    = 0x00040000u,   // the sneak target can be pickpocketed
+    kGround_Takedown      = 0x00020000u,   // the sneak target can be taken down
+    kGround_ReplayIdle    = 0x00010000u,   // restart the idle clip (one frame)
+};
+
+// Layer 2 data of the sprint step: the default camera whose field of view
+// the sprint attack widened, the sprint attack HUD element and the super
+// sprint FX script.
+struct SprintStepData {
+    camera::DefaultCameraMode* camera;   // +0x00
+    float savedFov;                      // +0x04
+    hud::HudObject* hud;                 // +0x08
+    ape::ApeAnimScriptInstance* fx;      // +0x0C
+};
+// Layer 2 data of the skid step / the strafing steps.
+struct SkidStepData {
+    uint32_t direction;       // +0x00 0 straight, 1 left, 2 right
+};
+struct StrafeStepData {
+    float phase;              // +0x00 cycle phase carried into the next direction
+};
+
+// Layer 1 data the ground state hands to the states it starts.
+struct UseTargetData {            // states 5 (item use) and 6 (interaction)
+    Entity* target;               // +0x00
+};
+struct TakedownStartData {        // state 4
+    uint8_t pad00[0x60];
+    Entity* target;               // +0x60
+    uint8_t pad64[8];
+    uint32_t flags;               // +0x6C bit 31: the second takedown variant
+};
+struct PickUpStartData {          // state 11
+    uint8_t pad00[0x50];
+    Entity* target;               // +0x50 null: nothing in reach
+};
+struct CrawlStartData {           // state 10
+    uint8_t pad00[0x18];
+    ape::world::ApeSplineInstance* spline;   // +0x18
+    float t;                                 // +0x1C
+    uint8_t pad20[4];
+    uint32_t kindWord;                       // +0x24 kind in the top byte, bit 23 set
+};
+struct SidleStartData {           // state 9 (see SidleAttachData)
+    uint8_t pad00[0x60];
+    ape::world::ApeSplineInstance* spline;   // +0x60
+    ape::world::ApeSplineInstance* facing;   // +0x64
+    float t;                                 // +0x68
+    uint32_t kind;                           // +0x6C
+};
+
+// Layer 1 states the ground state starts.
+enum GroundAction : int {
+    kAction1_Ground = 0, kAction1_Jump = 1, kAction1_Attack = 3, kAction1_Takedown = 4,
+    kAction1_ItemUse = 5, kAction1_Interact = 6, kAction1_Binocucom = 7, kAction1_Sidle = 9,
+    kAction1_Crawl = 10, kAction1_PickUp = 11, kAction1_Throw = 12, kAction1_CarryB = 13,
+    kAction1_CarryA = 14, kAction1_Ability70 = 15, kAction1_Roar = 16,
+};
+// Locomotion steps (layer 2).
+enum GroundStep : int {
+    kStep_Idle = 0, kStep_Walk = 1, kStep_Run = 2, kStep_Sprint = 3, kStep_Skid = 4,
+    kStep_Strafe = 5,        // 5-8: forward, right, back, left (StrafeDirection)
+    kStep_AimWalk = 9,       // 9-12 by MoveInputQuadrant
+    kStep_AimRun = 13,       // 13-16
+    kStep_AimDodge = 17,     // 17-20
+};
+
+// Abilities. NOTE: most are named from their use here.
+enum GroundAbility : int {
+    kGA_Turn = 0, kGA_Walk = 1, kGA_Run = 2, kGA_Jump = 3, kGA_Sprint = 4, kGA_SuperJump = 7,
+    kGA_CarrySprint = 11, kGA_SprintFx = 12, kGA_Sneak = 13, kGA_Skid = 14, kGA_Attack = 15,
+    kGA_Sidle = 26, kGA_EdgePeer = 39, kGA_CrawlA = 41, kGA_Crawl = 42, kGA_CrawlHint = 43,
+    kGA_Interact = 44, kGA_InteractAlt = 45, kGA_Pickpocket = 46, kGA_Carry = 48,
+    kGA_ThrowAim = 49, kGA_CarryB = 51, kGA_CarryA = 52, kGA_LandHard = 68, kGA_Ability70 = 70,
+    kGA_Takedown = 73, kGA_TakedownB = 74, kGA_SuperSprint1 = 75, kGA_SuperSprint2 = 76,
+    kGA_SprintAttack1 = 77, kGA_SprintAttack2 = 78, kGA_SmokeBomb1 = 79, kGA_SmokeBomb2 = 80,
+    kGA_Roar = 85, kGA_CarryRange = 98,
+};
+// Control actions. NOTE: named from their use here.
+enum GroundInput : uint32_t {
+    kIn_Jump = 0, kIn_Attach = 1, kIn_Sprint = 3, kIn_AttackA = 4, kIn_AttackB = 5, kIn_AttackC = 6,
+    kIn_Pickpocket = 7, kIn_Use = 8, kIn_Binocucom = 10, kIn_Ability70 = 13, kIn_Special = 17,
+    kIn_Fire = 18, kIn_Aim = 25, kIn_Roar = 26, kIn_SuperJump = 29,
+};
+
+// Class bits. NOTE: names from use.
+constexpr uint64_t kClass_IsPlayer = 0x1;
+constexpr uint64_t kClass_FaceTarget = 0x2;          // walking towards a target (sneak / scripted)
+constexpr uint64_t kClass_CombatStance = 0x4;        // strafing at combat speed
+constexpr uint64_t kClass_Sneaking = 0x8;            // NOTE: the bit the definitions call Character
+constexpr uint64_t kClass_LocoBusy = 0x80;           // see kClass_StateBusy
+constexpr uint64_t kClass_CarryingEntity = 0x8000;
+constexpr uint64_t kClass_AimMode = 0x80000;
+constexpr uint64_t kClass_NoIdleVariant = 1ull << 36;
+constexpr uint64_t kClass_IdleTimeoutBlock = kClass_CarryingEntity | kClass_Sneaking | kClass_CombatStance;
+
+constexpr int kState0_HardLanding = 6;     // see kState0_LandHard
+constexpr uint32_t kComp_Wheelchair = 0x24;
+constexpr uint32_t kComp_IKGround = 0x11;
+constexpr uint32_t kComp_BallRollGround = 0x2D;
+constexpr uint32_t kFxMode_None = 0;
+constexpr uint32_t kFxMode_Sprint = 6;
+constexpr uint32_t kTypeBit_Character = 3;
+constexpr uint32_t kTypeBit_Interactable = 6;
+constexpr uint32_t kTypeBit_CrawlZone = 34;    // NOTE: watchers with it allow crawling
+constexpr uint32_t kTargets_Sneak = 0;
+constexpr uint32_t kTargets_Use = 3;
+constexpr uint32_t kTargets_Carry = 4;
+constexpr uint32_t kGroundMaterial_Special = 15;   // NOTE: reported to the game log
+constexpr uint32_t kSplineKindWord_Attaching = 0x00800000u;
+constexpr uint32_t kHud_SprintAttack = 0x2AC9ADE1u;
+constexpr uint32_t kHud_Prompt = 0x77C531F4u;         // TOC 0xF64D0C
+constexpr uint32_t kScriptEnd = 0x00010CBBu;           // "End"
+constexpr uint32_t kAttackStopClip = 0xB36A8124u;
+constexpr float kDeg = 0.0174533f;
+
+// Clips.
+constexpr uint32_t kClip_GroundIdle = 0x002237D4u;
+constexpr uint32_t kClip_GroundWalk = 0x002889C9u;
+constexpr uint32_t kClip_GroundRun = 0x00013E6Bu;
+constexpr uint32_t kClip_TurnOffset = 0x0ECDBE08u;
+constexpr uint32_t kClip_EdgePeer = 0xB539CAA4u;
+constexpr uint32_t kClip_Sprint[2] = {0x922FF61Au, 0x3B8B3D35u};          // plain / super (0x00ACB444)
+constexpr uint32_t kClip_Skid[3] = {0x6D198307u, 0x8CC4E914u, 0x8CC4E91Au};   // 0x00ACB468
+// Per step 5-20 (0x00ACB474): strafe, aimed walk, aimed run, aim dodge.
+constexpr uint32_t kClip_Steps[16] = {
+    0x992F3916u, 0x992F391Cu, 0x992F3922u, 0x992F3912u,
+    0xC68123AAu, 0xC68123B0u, 0xC68123B6u, 0xC68123A6u,
+    0xD49D8BD8u, 0xD49D8BDEu, 0xD49D8BE4u, 0xD49D8BD4u,
+    0x33FDD8A4u, 0x33FDD8AAu, 0x33FDD8B0u, 0x33FDD8A0u,
+};
+uint32_t StepClip(int step) { return kClip_Steps[step - kStep_Strafe]; }
+
+using ControlInput = components::ControlComponent::Input;
+
+// Everything the ground state's pieces share during one update.
+struct GroundFrame {
+    Character* self;
+    const StateMachine::Message* msg;
+    components::PhysicsComponent* physics;
+    CombatComponent* combat;
+    components::TargetingComponent* targeting;
+    components::ShootingComponent* shooting;
+    const ControlInput* input;
+    const CharacterDef* def;
+    const MoveSettingsBlock* move;
+    GroundLocoData* loco;
+    GroundStateData* data;
+    components::WheelchairComponent* wheelchair;
+    float stick;
+
+    bool Usable(int ability) const { return self->AbilityUsable(ability); }
+    bool Down(uint32_t action) const { return input->WentDown(action); }
+    bool Held(uint32_t action) const { return input->IsHeld(action); }
+    bool Has(uint64_t bits) const { return (self->classBits & bits) != 0; }
+    bool IsPlayer() const { return Has(kClass_IsPlayer); }
+    bool Carrying() const { return Has(kClass_CarryingEntity); }
+    components::AnimComponent* Anim() const { return AnimOf(self); }
+    // The combat component blocks movement faster than `limit`.
+    bool MoveLimitBelow(CombatAttack::MoveLimit limit) const { return combat && combat->CurrentMoveLimit() < limit; }
+    // An attack is running that is not yet free to be cut.
+    bool CombatBusy() const { return combat && combat->IsAttacking() && !combat->IsFree(); }
+    GamePlayer& Player() const { return g_game->Player(int(self->PlayerSlot())); }
+    // The step clip starts again: on entering the step (unless told to keep
+    // the clip) or once it is over.
+    bool StepClipDue() const
+    {
+        if (self->FramesInState(2) == 0 && !(data->flags & kGround_KeepClip))
+            return true;
+        return Anim()->IsDone(0, false);
+    }
+    float Blend() const { return (data->flags & kGround_NoBlend) ? 0.0f : 0.25f; }
+    bool Change(int layer, int state) const
+    {
+        self->SetState(uint32_t(layer), state);
+        return true;
+    }
+};
+
+ape::Vec3 Delta(const ape::Vec3& to, const ape::Vec3& from)
+{
+    return {to.x - from.x, to.y - from.y, to.z - from.z, 0.0f};
+}
+float LengthSq(const ape::Vec3& v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+float Fraction(float v) { return v - float(int64_t(v)); }
+uint32_t TeamOf(const Entity* e) { return (e->flags >> 22) & 3; }
+levels::ai::AIController* AIOf(const Entity* e) { return static_cast<levels::ai::AIController*>(e->listener); }
+camera::DefaultCameraMode* TopDefaultCamera()
+{
+    GameCamera* camera = g_game->camera;
+    camera::CameraMode* top = camera ? camera->TopMode() : nullptr;
+    return top && top->GetType() == camera::kCamMode_Default ? static_cast<camera::DefaultCameraMode*>(top) : nullptr;
+}
+void ReleaseRef(Entity*& entity)
+{
+    if (entity)
+        entity->Release(false);
+    entity = nullptr;
+}
+void EndScript(ape::ApeAnimScriptInstance*& script)
+{
+    if (!script)
+        return;
+    script->SetState(kScriptEnd);
+    script->SetRemoveWhenFinished(true);
+    script = nullptr;
+}
+// Point under the middle of the body, where sidle and crawl splines are
+// looked for.
+ape::Vec3 AttachSearchPoint(const Character* self, const components::PhysicsComponent* physics)
+{
+    const ape::Vec3 center = physics->BodyCenter();
+    const float down = physics->CollisionSize().y;
+    const ape::Vec3& up = self->transform.yAxis;
+    return {center.x - up.x * down, center.y - up.y * down, center.z - up.z * down, 0.0f};
+}
+
+// Ends the sprint attack: its camera and HUD go back.
+void EndSprintAttackExtras(SprintStepData* sprint)
+{
+    if (sprint->camera) {
+        sprint->camera->targetSettings.fov = sprint->savedFov;
+        sprint->camera = nullptr;
+    }
+    if (sprint->hud) {
+        sprint->hud->Show(true, false, false);
+        sprint->hud = nullptr;
+    }
+}
+
+// -- exit (0x00197A30) ------------------------------------------------------------------
+
+void GroundExit(Character* self, const StateMachine::Message& msg, GroundStateData* data, CombatComponent* combat,
+                components::WheelchairComponent* wheelchair)
+{
+    if (msg.layer == 0)
+        self->footstepStep = 0;
+    if (msg.layer <= 1) {
+        if (data->sneakTarget) {
+            if (self->classBits & kClass_IsPlayer) {
+                if (camera::DefaultCameraMode* top = TopDefaultCamera())
+                    top->SetSecondaryTarget(nullptr);
+            }
+            ReleaseRef(data->sneakTarget);
+        }
+        ReleaseRef(data->lastTarget);
+        if (data->flags & kGround_ArmUser) {
+            wheelchair->RemoveArmUser(1);
+            data->flags &= ~kGround_ArmUser;
+        }
+    }
+    // Leaving the idle step.
+    if (msg.layer == 2 && msg.state == kStep_Idle) {
+        data->flags &= ~(kGround_TurnClip | kGround_EdgePeer);
+        if (self->skinMode == Character::kSkin_Variant1 || self->skinMode == Character::kSkin_Variant2)
+            self->skinMode = Character::kSkin_Default;
+    }
+    if (msg.layer <= 2 && self->GetState(2) == kStep_Sprint) {
+        auto* sprint = reinterpret_cast<SprintStepData*>(self->StateData(2));
+        EndSprintAttackExtras(sprint);
+        EndScript(sprint->fx);
+        if ((data->flags & kGround_SprintAttackMask) && combat && combat->IsAttacking() &&
+            static_cast<const CombatAttack*>(combat->field_88[0])->layer != 0)
+            combat->ResetState();
+    }
+    auto* fx = static_cast<components::FxComponent*>(self->GetComponent(kComp_Fx));
+    if (fx && fx->CurrentMode() == kFxMode_Sprint)
+        fx->SetMode(kFxMode_None);
+}
+
+// -- combat input (0x00197D58-0x00197F88, 0x0019D054-0x0019D2D0) ------------------------
+
+// The last sneak target, helpless after an attack, can be taken down with
+// the attack buttons (0x0019D084).
+bool TryTakedownAfterAttack(GroundFrame& g)
+{
+    Entity* target = g.data->lastTarget;
+    const float reach = objects::g_characterSneakTakedownDist.Get();
+    if (LengthSq(Delta(g.self->transform.translation, target->transform.translation)) > reach * reach)
+        return false;
+    // NOTE: the console takes down with button A only when ability 73 is
+    // not usable, and with button B when ability 74 is.
+    bool variantB = false;
+    if (!g.Down(kIn_AttackA) || g.Usable(kGA_Takedown)) {
+        if (!g.Down(kIn_AttackB) || !g.Usable(kGA_TakedownB))
+            return false;
+        variantB = true;
+    }
+    g.self->SetState(1, kAction1_Takedown);
+    auto* start = reinterpret_cast<TakedownStartData*>(g.self->StateData(1));
+    start->target = target;
+    start->flags = (start->flags & 0x7FFFFFFFu) | (variantB ? 0x80000000u : 0u);
+    return true;
+}
+
+// Attack buttons go to the combat component; a started attack moves to the
+// attack state. A running attack or a busy wheelchair arm puts the model in
+// its combat variant.
+bool GroundCombatInput(GroundFrame& g)
+{
+    bool busy = false;
+    if (CombatComponent* combat = g.combat) {
+        if (!g.Carrying() && g.Usable(kGA_Attack)) {
+            uint32_t& request = *static_cast<uint32_t*>(combat->DataBlockA());
+            if (!g.shooting)
+                request = AttackRequest(request, g.input, true);
+            else if (!g.shooting->InSuperShot())
+                request = AttackRequest(request, g.input, !g.shooting->aiming);
+
+            Entity* last = g.data->lastTarget;
+            if (last && last->listener && AIOf(last)->Slot27() && TryTakedownAfterAttack(g))
+                return true;
+            if (combat->IsAttacking() && static_cast<const CombatAttack*>(combat->field_88[0])->layer == 0 &&
+                !combat->IsFree())
+                return g.Change(1, kAction1_Attack);
+        }
+        busy = combat->IsAttacking();
+    }
+    if (!busy && g.wheelchair && (g.wheelchair->IsArmInState2(1) || g.wheelchair->IsArmInState2(0)))
+        busy = true;
+    if (busy) {
+        g.data->flags &= ~(kGround_KeepClip | kGround_TurnClip);
+        g.self->skinMode = Character::kSkin_Variant2;
+        g.self->UpdateSkin(true);
+    }
+    return false;
+}
+
+// -- aiming (0x00197FE8-0x0019806C, 0x0019CE08, 0x0019D020) -----------------------------
+
+// Keeps an aiming character from walking off ledges. Each frame the eight
+// directions around the character (Character::aroundDirections) are probed
+// for ground: the five closest to the wanted direction get a vertical ray
+// 0.7 above to 0.7 below the point one unit out, and a direction without
+// ground gets its block weight set to 1 (weights decay by 0.95 a frame).
+// The wanted direction then loses its component along every weighted
+// direction it points into, and the stick strength is scaled by what remains.
+// NOTE: the original ray query uses its own filter setup; the port casts
+// against everything.
+// @func 0x00165DF8 Character::AimMoveAdjust
+void AimMoveAdjust(Character* self, ape::Vec3& faceDir, float& stick)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(self->GetComponent00());
+    if (!physics || std::fabs(stick) < 1e-5f)
+        return;
+    const float lengthSq = faceDir.x * faceDir.x + faceDir.y * faceDir.y + faceDir.z * faceDir.z;
+    if (std::fabs(lengthSq) < 1e-5f)
+        return;
+    const float invLength = 1.0f / std::sqrt(lengthSq);
+    faceDir.x *= invLength;
+    faceDir.y *= invLength;
+    faceDir.z *= invLength;
+
+    // Closest of the eight directions to the wanted one, in the ground plane.
+    int closest = 0;
+    const float flatSq = faceDir.x * faceDir.x + faceDir.z * faceDir.z;
+    if (std::fabs(flatSq) >= 1e-5f) {
+        const float invFlat = 1.0f / std::sqrt(flatSq);
+        float best = -3.402823e38f;
+        for (int i = 0; i < 8; ++i) {
+            const ape::Vec3& d = self->aroundDirections[i];
+            const float dot = (faceDir.x * d.x + faceDir.z * d.z) * invFlat;
+            if (dot > best) {
+                best = dot;
+                closest = i;
+            }
+        }
+    }
+
+    for (float& weight : self->edgeBlock)
+        weight *= 0.95f;
+
+    const ape::Vec3& position = physics->position;
+    for (int offset = -2; offset <= 2; ++offset) {
+        const int index = (closest + offset + 8) & 7;
+        const ape::Vec3& d = self->aroundDirections[index];
+        const ape::Vec3 from{position.x + d.x, position.y + d.y + 0.7f, position.z + d.z, 0.0f};
+        const ape::Vec3 to{from.x, position.y + d.y - 0.7f, from.z, 0.0f};
+        physics::RayHit hit;
+        if (!physics::CastRayClosest(from, to, 0, hit))
+            self->edgeBlock[index] = 1.0f;
+    }
+
+    for (int i = 0; i < 8; ++i) {
+        const ape::Vec3& d = self->aroundDirections[i];
+        const float w = self->edgeBlock[i];
+        const ape::Vec3 blocked{d.x * w, d.y * w, d.z * w, 0.0f};
+        const float into = faceDir.x * blocked.x + faceDir.y * blocked.y + faceDir.z * blocked.z;
+        if (into > 0.0f) {
+            faceDir.x -= into * blocked.x;
+            faceDir.y -= into * blocked.y;
+            faceDir.z -= into * blocked.z;
+        }
+    }
+
+    const float remaining = std::sqrt(faceDir.x * faceDir.x + faceDir.y * faceDir.y + faceDir.z * faceDir.z);
+    stick *= remaining;
+    if (stick != 0.0f) {
+        faceDir.x /= remaining;
+        faceDir.y /= remaining;
+        faceDir.z /= remaining;
+    }
+}
+
+void GroundAimInput(GroundFrame& g)
+{
+    components::ShootingComponent* shooting = g.shooting;
+    if (shooting->maxHeading > 0.0f && !g.Usable(kGA_Walk) && !g.Usable(kGA_Run))
+        g.loco->moveDir = ClampHeadingToward(shooting->maxHeading, shooting->headingReference, g.loco->moveDir);
+    if (g.Carrying()) {
+        shooting->canAim = false;
+        shooting->canAttack = false;
+        shooting->hideReticle = false;
+        return;
+    }
+    // The pad goes to the shooting component's input record.
+    auto& record = *static_cast<components::ShootingComponent::Input*>(shooting->DataBlockA());
+    using SI = components::ShootingComponent::Input;
+    uint32_t flags = record.flags & ~SI::kInput_Mask;
+    if (g.Down(kIn_Fire) && shooting->aiming)
+        flags |= SI::kInput_Fire;
+    if (g.Held(kIn_Fire) && shooting->aiming)
+        flags |= SI::kInput_Bit30;
+    if (g.Down(kIn_Aim))
+        flags |= SI::kInput_Charge;
+    if (g.Held(kIn_Aim))
+        flags |= SI::kInput_Aim;
+    if (g.Down(kIn_Special))
+        flags |= SI::kInput_Bit27;
+    if (g.Held(kIn_Special))
+        flags |= SI::kInput_LockOn;
+    record.flags = flags;
+    AppPlayer& pad = g.Player().Pad();
+    record.stick[0] = pad.GetAnalog(2);
+    record.stick[1] = pad.GetAnalog(3);
+
+    if (shooting->aimChanged && !shooting->aiming)
+        g.loco->moveDir = shooting->AimDirection();
+    shooting->canAim = true;
+    shooting->hideReticle = true;
+    shooting->canAttack = true;
+    if (shooting->aiming && g.stick > 0.0f)
+        AimMoveAdjust(g.self, g.loco->faceDir, g.stick);
+    g.loco->moveFlags2 = (g.loco->moveFlags2 & ~kMove2_SuperShot) | (shooting->InSuperShot() ? kMove2_SuperShot : 0u);
+}
+
+// -- jump (0x0019806C-0x001980F8, 0x0019CD38) -------------------------------------------
+
+bool GroundJump(GroundFrame& g)
+{
+    const bool jumpDown = g.Usable(kGA_Jump) && g.Down(kIn_Jump);
+    if (jumpDown)
+        g.loco->moveFlags2 |= kMove2_JumpDown;
+    if (!g.Usable(kGA_Jump) || (g.loco->moveFlags2 & kMove2_SuperShot) || (g.combat && !g.combat->IsFree()))
+        return false;
+    if (g.self->GetState(1) == kAction1_Jump)
+        return false;
+    const bool superJump = g.Usable(kGA_SuperJump) && g.Held(kIn_SuperJump) && !(g.shooting && g.shooting->aiming);
+    if ((g.loco->moveFlags2 & kMove2_JumpDown) || superJump)
+        return g.Change(1, kAction1_Jump);
+    g.self->SetAbilityBits3(kGA_Jump, 1);
+    return false;
+}
+
+// -- sidle and crawl (0x001980F8-0x001981BC, 0x0019C8A8-0x0019CD34) ---------------------
+
+// Takes the closest highlighted sidle spline within Attach.SidleRadiusMax.
+bool TrySidle(GroundFrame& g)
+{
+    Character* self = g.self;
+    const float radius = objects::g_characterAttachSidleRadiusMax.Get();
+    const CharacterSidleQuery query = CharacterSidleQuery::Make(AttachSearchPoint(self, g.physics), radius,
+                                                                objects::g_characterAutoSidle.Get(), g.input->move);
+    ape::ApeTArray<ape::world::ApeSplineInstance*> splines;
+    for (ape::world::ApeSplineInstance* spline : self->highlightSplines) {
+        if (!spline)
+            break;
+        if (CharacterSidleSplineFilter(spline, &query))
+            splines.PushBack(spline);
+    }
+    float t = 0.0f;
+    float distance = 0.0f;
+    const int index = ape::world::FindClosestSpline(splines, query.point, &t, &distance, nullptr, nullptr);
+    if (index < 0 || distance > radius)
+        return false;
+    ape::world::ApeSplineInstance* spline = splines[size_t(index)];
+    self->SetState(1, kAction1_Sidle);
+    auto* start = reinterpret_cast<SidleStartData*>(self->StateData(1));
+    start->spline = spline;
+    start->kind = spline->GetKind();
+    start->facing = ape::world::FindChildSpline(*spline);
+    start->t = t;
+    return true;
+}
+
+// Crawling needs a watcher marking a crawl zone and a crawl spline under
+// the body within Attach.CrawlRadiusMax.
+bool TryCrawl(GroundFrame& g)
+{
+    Character* self = g.self;
+    if (self->GetState(1) == kAction1_Crawl)
+        return false;
+    ape::ApeTArray<void*>& watchers = self->Watchers();
+    bool inZone = false;
+    for (int i = int(watchers.Count()) - 1; i >= 0 && !inZone; --i) {
+        const auto* watcher = static_cast<const Entity*>(watchers[size_t(i)]);
+        inZone = watcher && watcher->HasTypeBit(kTypeBit_CrawlZone);
+    }
+    if (!inZone)
+        return false;
+
+    const float radius = objects::g_characterAttachCrawlRadiusMax.Get();
+    CharacterSidleQuery query = CharacterSidleQuery::Make(AttachSearchPoint(self, g.physics), radius,
+                                                          objects::g_characterAutoSidle.Get(), g.input->move);
+    auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+        return CharacterCrawlSplineFilter(candidate, static_cast<const CharacterSidleQuery*>(user));
+    };
+    float t = 0.0f;
+    float distance = 0.0f;
+    ape::world::ApeSplineInstance* spline = ape::world::FindClosestSpline(query.point, &t, &distance, filter, &query);
+    if (!spline || distance > radius)
+        return false;
+    if (g.Usable(kGA_Crawl) && g.Down(kIn_Attach)) {
+        self->SetState(1, kAction1_Crawl);
+        self->SetState(2, 0);
+        auto* start = reinterpret_cast<CrawlStartData*>(self->StateData(1));
+        start->spline = spline;
+        start->kindWord = (start->kindWord & 0x00FFFFFFu) | (uint32_t(spline->GetKind()) << 24) | kSplineKindWord_Attaching;
+        start->t = t;
+        return true;
+    }
+    // Characters that could crawl in another costume are told so.
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+    if (!g.Usable(kGA_Crawl) && g.Usable(kGA_CrawlHint))
+        hud::ShowTextByName(0.5f, kHud_Prompt, "$BUTTON_LTRIG2 $STR_COSTUME", false, false, nullptr, kNoTint);
+    return false;
+}
+
+// -- carried entity (0x001981BC-0x00198298, 0x0019C78C-0x0019C8A4) ----------------------
+
+bool GroundCarryActions(GroundFrame& g)
+{
+    Entity* carried = g.self->carried;
+    if (!g.Carrying() || !carried)
+        return false;
+    if (!g.Usable(kGA_Carry) || g.Down(kIn_AttackA))
+        return g.Change(1, kAction1_Throw);
+    if (g.Usable(kGA_ThrowAim) && g.Held(kIn_Special)) {
+        g.self->SetState(1, kAction1_Throw);
+        return g.Change(2, 2);   // the aimed throw
+    }
+    if (g.Usable(kGA_CarryA) && g.Down(kIn_AttackB))
+        return g.Change(1, kAction1_CarryA);
+    if (g.Usable(kGA_CarryB) && g.Down(kIn_AttackC) && carried->HasTypeBit(kTypeBit_Character))
+        return g.Change(1, kAction1_CarryB);
+    return false;
+}
+
+// -- use (0x00198298-0x001982D0, 0x00198734-0x00198A58) ---------------------------------
+
+// The first usable target ahead (with ability 45 alone only interactables
+// whose definition allows the alternate use) is used on the use button: an
+// item user takes its items, anything else starts the interaction.
+bool TryInteract(GroundFrame& g)
+{
+    Character* self = g.self;
+    const bool altOnly = g.Usable(kGA_InteractAlt) && !g.Usable(kGA_Interact);
+    ape::Matrix34 rotation;
+    CopyRotation(rotation, self->transform);
+    ape::Matrix34 frame;
+    ape::Matrix34FromRotationTranslation(frame, rotation, self->GetAimPoint());
+
+    Entity* target = nullptr;
+    for (Entity* candidate = g.targeting->NextTarget(kTargets_Use, nullptr); candidate;
+         candidate = g.targeting->NextTarget(kTargets_Use, candidate)) {
+        auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(candidate));
+        if (!interaction)
+            continue;
+        if (altOnly && !(candidate->HasTypeBit(kTypeBit_Interactable) && DefAllowsAltInteraction(candidate->def)))
+            continue;
+        if (!interaction->CanInteract(frame, self->GetComponent00()))
+            continue;
+        target = candidate;
+        break;
+    }
+    if (!target || !g.Down(kIn_Use))
+        return false;
+
+    auto* items = static_cast<components::InventoryComponent*>(EntityComponent12(target));
+    if (items && items->HasItemsLeft() && items->enabled) {
+        self->SetState(1, kAction1_ItemUse);
+        reinterpret_cast<UseTargetData*>(self->StateData(1))->target = target;
+        return true;
+    }
+    if (g.IsPlayer())
+        ShowCharacterHint();
+    if (g.combat && g.combat->IsAttacking()) {
+        g.combat->ResetState();
+        g.Anim()->StopLayer(kAttackStopClip);
+    }
+    self->SetState(1, kAction1_Interact);
+    self->SetState(2, 0);
+    reinterpret_cast<UseTargetData*>(self->StateData(1))->target = target;
+    target->AddRef();
+    return true;
+}
+
+// -- pick up (0x00198594-0x00198734) ----------------------------------------------------
+
+// The nearest carriable target within Carry.TargetRadiusMax (the far value
+// with ability 98) is picked up with button C; without one the button
+// still starts the pick up (of nothing).
+bool TryPickUp(GroundFrame& g)
+{
+    const float radius = objects::g_characterCarryTargetRadiusMax.At(g.Usable(kGA_CarryRange) ? 1 : 0);
+    Entity* found = nullptr;
+    if (g.targeting) {
+        for (Entity* candidate = g.targeting->NextTarget(kTargets_Carry, nullptr); candidate;
+             candidate = g.targeting->NextTarget(kTargets_Carry, candidate)) {
+            if (LengthSq(Delta(candidate->GetAimPoint(), g.self->transform.translation)) > radius * radius)
+                continue;
+            if (candidate->listener && !AIOf(candidate)->CanBeTakenDown())
+                continue;
+            if (TeamOf(candidate) != 0) {
+                found = candidate;
+                break;
+            }
+        }
+    }
+    if (g.Down(kIn_AttackC)) {
+        g.self->SetState(1, kAction1_PickUp);
+        reinterpret_cast<PickUpStartData*>(g.self->StateData(1))->target = found;
+        return true;
+    }
+    if (found)
+        g.self->SetAbilityBits3(kGA_Carry, 1);
+    return false;
+}
+
+// -- smoke bomb, roar, hard landing (0x00198318-0x00198594, 0x0019C67C-0x0019C788) ------
+
+void GroundSmokeBomb(GroundFrame& g)
+{
+    const int variant = g.Usable(kGA_SmokeBomb2) ? 1 : 0;
+    if (g.Carrying() || !g.IsPlayer())
+        return;
+    GamePlayer& player = g.Player();
+    const float cost = objects::g_characterSmokeBombPowerCost.Get();
+    if (player.meter < cost)
+        return;
+    if (!g.Down(kIn_Special)) {
+        g.self->SetAbilityBits3(kGA_SmokeBomb1 + variant, 1);
+        return;
+    }
+    if (!g.combat)
+        return;
+    const uint32_t name = ape::HashNameNoCase(ape::TempFormat("%s_Attack_SmokeBomb%d", g.def->name, variant + 1));
+    CombatAttack* attack = components::FindCombatAttack(name, false);
+    if (!attack)
+        return;
+    uint32_t& request = *static_cast<uint32_t*>(g.combat->DataBlockA());
+    g.combat->ResetState();
+    request = (request & 0x03FFFFFFu) | (1u << 29) | (1u << 26);
+    g.combat->queuedAttack = attack;
+    player.HoldMeter(std::max(player.meter - cost, 0.0f));
+}
+
+bool GroundPowerMoves(GroundFrame& g)
+{
+    if ((g.Usable(kGA_SmokeBomb1) || g.Usable(kGA_SmokeBomb2)) && !g.CombatBusy())
+        GroundSmokeBomb(g);
+
+    if (g.Usable(kGA_Roar) && !g.CombatBusy() && g.IsPlayer() && !g.Carrying() &&
+        g.Player().meter >= objects::g_characterRoarPowerThreshold.Get()) {
+        if (g.Down(kIn_Roar))
+            return g.Change(1, kAction1_Roar);
+        g.self->SetAbilityBits3(kGA_Roar, 1);
+    }
+
+    if (g.Usable(kGA_LandHard) && !g.Carrying()) {
+        if ((g.loco->moveFlags2 & kMove2_LandedHard) && g.self->GetComponent(kComp_BallRollGround))
+            return g.Change(0, kState0_HardLanding);
+        g.self->SetAbilityBits3(kGA_LandHard, 1);
+    }
+    return false;
+}
+
+// -- binocucom (0x00198A88-0x00198B1C) --------------------------------------------------
+
+bool TryBinocucom(GroundFrame& g)
+{
+    if (!EntityGadget(g.self) || !g.Down(kIn_Binocucom) || !g.self->CanUseBinocucom())
+        return false;
+    if (components::BinocucomComponent::HasPower())
+        return g.Change(1, kAction1_Binocucom);
+    components::BinocucomComponent::PlayNoPowerScript();
+    return false;
+}
+
+// -- sneak target (0x00198B1C-0x00198F70, 0x0019903C-0x00199614) ------------------------
+
+// The enemy can be snuck up on now.
+bool Sneakable(const Entity* enemy)
+{
+    if (!enemy->listener)
+        return false;
+    levels::ai::AIController* ai = AIOf(enemy);
+    return ai->CanBeSneakedUpOn() || ai->IsHelpless();
+}
+
+// Best new sneak target: the first opposing, undisguised, sneakable
+// character within Sneak.RadiusMid (and Sneak.HeightDiffMax), approached
+// from behind (beyond Sneak.AngleMin off its facing, unless helpless) and,
+// with Sneak.RaycastMode, in sight. `currentHidden` tells whether the
+// current target was among those out of sight.
+Entity* FindSneakTarget(GroundFrame& g, bool& currentHidden)
+{
+    Character* self = g.self;
+    currentHidden = false;
+    const float radiusMid = objects::g_characterSneakRadiusMid.Get();
+    for (Entity* candidate = g.targeting->NextTarget(kTargets_Sneak, nullptr); candidate;
+         candidate = g.targeting->NextTarget(kTargets_Sneak, candidate)) {
+        if (!candidate->HasTypeBit(kTypeBit_Character) || TeamOf(candidate) == TeamOf(self) ||
+            static_cast<Character*>(candidate)->IsDisguised() || !Sneakable(candidate))
+            continue;
+        const ape::Vec3 d = Delta(candidate->transform.translation, self->transform.translation);
+        const float distSq = LengthSq(d);
+        if (std::fabs(d.y) > objects::g_characterSneakHeightDiffMax.Get() || distSq > radiusMid * radiusMid)
+            continue;
+        const float inv = 1.0f / std::sqrt(distSq);
+        const ape::Vec3 dir = {d.x * inv, d.y * inv, d.z * inv, 0.0f};
+        const ape::Vec3& facing = candidate->transform.zAxis;
+        const float angle = ape::AngleFromCosine(facing.x * dir.x + facing.y * dir.y + facing.z * dir.z);
+        if (!AIOf(candidate)->IsHelpless() && angle < objects::g_characterSneakAngleMin.Get() * kDeg)
+            continue;
+        if (objects::g_characterSneakRaycastMode.Get() != 0) {
+            physics::RayHit hit;
+            const uint32_t filter = physics::CalcFilterInfo(13, g.physics->filterInfo >> 16, 0, 0);
+            if (physics::CastRayClosest(g.physics->BodyCenter(), candidate->GetAimPoint(), filter, hit)) {
+                currentHidden = currentHidden || candidate == g.data->sneakTarget;
+                continue;
+            }
+        }
+        return candidate;
+    }
+    return nullptr;
+}
+
+// Keeps or replaces the sneak target and works out what can be done to it.
+void UpdateSneakTarget(GroundFrame& g)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    Entity* best = nullptr;
+    bool currentHidden = false;
+    if (g.targeting && (g.Usable(kGA_Sneak) || g.Usable(kGA_Pickpocket)) && !g.Carrying() &&
+        !(g.combat && g.combat->IsAttacking()) && self->GetState(2) != kStep_Sprint)
+        best = FindSneakTarget(g, currentHidden);
+
+    // Keep the current target while it stays sneakable and close enough.
+    Entity* current = data->sneakTarget;
+    const float distSq = current ? LengthSq(Delta(current->transform.translation, self->transform.translation)) : FLT_MAX;
+    const float mid = objects::g_characterSneakRadiusMid.Get();
+    const float max = objects::g_characterSneakRadiusMax.Get();
+    const bool keep = current && current->IsAlive() && !static_cast<ScriptedEntity*>(current)->IsDead() &&
+                      Sneakable(current) && !(best && best != current && distSq > mid * mid) &&
+                      distSq <= max * max && !(!best && currentHidden) && self->GetState(2) != kStep_Sprint;
+    if (!keep) {
+        ReleaseRef(data->sneakTarget);
+        data->sneakTarget = best;
+        if (best)
+            best->AddRef();
+    }
+    if (data->lastTarget && !data->lastTarget->IsAlive())
+        ReleaseRef(data->lastTarget);
+    Entity* target = data->sneakTarget;
+    if (target && target != data->lastTarget) {
+        ReleaseRef(data->lastTarget);
+        data->lastTarget = target;
+        target->AddRef();
+    }
+
+    data->flags &= ~(kGround_Pickpocket | kGround_Takedown);
+    if (!target) {
+        data->flags &= ~kGround_SneakTarget;
+        return;
+    }
+    if (g.Usable(kGA_Sneak) && !(g.combat && g.combat->IsAttacking())) {
+        self->SetClassBit(kClass_Sneaking, true);
+        self->UpdateSkin(false);
+    }
+    levels::ai::AIController* ai = AIOf(target);
+    const ape::Vec3 d = Delta(target->transform.translation, self->transform.translation);
+    const float targetDistSq = LengthSq(d);
+    const float radiusMin = objects::g_characterSneakRadiusMin.Get();
+    if (targetDistSq >= radiusMin * radiusMin) {
+        if (targetDistSq > mid * mid)
+            data->flags &= ~kGround_SneakTarget;
+    } else {
+        const float detect = objects::g_characterSneakPickPocketDetectDist.Get();
+        bool inReach = false;
+        if (targetDistSq <= detect * detect) {
+            ape::Vec3 flat = {d.x, 0.0f, d.z, 0.0f};
+            ape::Vec3Normalize(flat);
+            const ape::Vec3& facing = target->transform.zAxis;
+            const float angle = ape::AngleFromCosine(flat.x * facing.x + flat.y * facing.y + flat.z * facing.z);
+            inReach = angle <= objects::g_characterSneakPickPocketAngle.Get() * kDeg || ai->IsHelpless();
+        }
+        if (inReach) {
+            const float takedown = objects::g_characterSneakTakedownDist.Get();
+            if (targetDistSq <= takedown * takedown && !ai->IsCalm() && !ai->IsHelpless() &&
+                TeamOf(target) != uint32_t(kTeam_Boss) && !ai->IsBoss() && !ai->CanPitch())
+                data->flags |= kGround_Takedown;
+            if (g.Usable(kGA_Pickpocket)) {
+                auto* items = static_cast<components::InventoryComponent*>(EntityComponent12(target));
+                if (items && items->enabled && items->HasItemsLeft())
+                    data->flags |= kGround_Pickpocket;
+            }
+        }
+        if (g.Usable(kGA_Sneak) && (data->flags & (kGround_Takedown | kGround_Pickpocket)))
+            data->flags |= kGround_SneakTarget;
+    }
+}
+
+// Pickpocket, takedown and the ability 70 action on the sneak target
+// (0x00198F14-0x00199734).
+bool GroundSneakActions(GroundFrame& g)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    if (data->flags & kGround_SneakTarget) {
+        self->SetClassBit(kClass_FaceTarget, true);
+        g.loco->moveDir = Delta(data->sneakTarget->transform.translation, self->transform.translation);
+    }
+    // The wheelchair's arm does the pickpocketing.
+    if (g.wheelchair) {
+        const bool want = (data->flags & kGround_Pickpocket) != 0;
+        if (want != ((data->flags & kGround_ArmUser) != 0)) {
+            if (want)
+                g.wheelchair->AddArmUser(1);
+            else
+                g.wheelchair->RemoveArmUser(1);
+            data->flags = want ? (data->flags | kGround_ArmUser) : (data->flags & ~kGround_ArmUser);
+        }
+    }
+    if (data->flags & kGround_Pickpocket) {
+        if (g.Down(kIn_Pickpocket)) {
+            Entity* target = data->sneakTarget;
+            self->SetState(1, kAction1_ItemUse);
+            reinterpret_cast<UseTargetData*>(self->StateData(1))->target = target;
+            return true;
+        }
+        self->SetAbilityBits3(kGA_Pickpocket, 1);
+    }
+    if ((data->flags & kGround_Takedown) && g.Usable(kGA_Takedown)) {
+        if (g.Down(kIn_AttackB)) {
+            Entity* target = data->sneakTarget;
+            self->SetState(1, kAction1_Takedown);
+            reinterpret_cast<TakedownStartData*>(self->StateData(1))->target = target;
+            return true;
+        }
+        self->SetAbilityBits3(kGA_Takedown, 1);
+        self->SetAbilityBits3(kGA_TakedownB, 1);
+    }
+    if (g.Usable(kGA_Ability70) && self->GetState(2) <= kStep_Sprint) {
+        if (g.Held(kIn_Ability70))
+            return g.Change(1, kAction1_Ability70);
+        self->SetAbilityBits3(kGA_Ability70, 1);
+    }
+    return false;
+}
+
+// -- per-frame checks before the step (0x00199734-0x00199A70) ---------------------------
+
+// A player stepping onto the special ground material is logged.
+void RecordGroundMaterial(GroundFrame& g)
+{
+    if (!g.IsPlayer() || !g.self->GetComponent00())
+        return;
+    const uint32_t material = g.physics->groundMaterial;
+    const uint32_t last = (g.loco->moveFlags2 & kMove2_MaterialMask) >> kMove2_MaterialShift;
+    if (last != material && material == kGroundMaterial_Special) {
+        GameEvent event;
+        InitEvent03(event, nullptr, 0, 0, 0);
+        g_game->RecordEvent(g.self->PlayerSlot(), event);
+    }
+    g.loco->moveFlags2 = (g.loco->moveFlags2 & ~kMove2_MaterialMask) | ((material & 0xFF) << kMove2_MaterialShift);
+}
+
+// While walking, running or sprinting: a player moving fast who lets go of
+// the stick or turns sharply skids; others stop to turn.
+bool CheckSkidOrStop(GroundFrame& g)
+{
+    Character* self = g.self;
+    const int step = self->GetState(2);
+    if (step < kStep_Walk || step > kStep_Sprint)
+        return false;
+    const float angleMax = g.move->groundAnglemaxDefault * kDeg;
+    const bool sharpTurn = std::fabs(g.loco->turnAngle) > angleMax;
+    if (objects::g_characterMoveGroundSkidEnable.Get() && g.Usable(kGA_Skid) &&
+        !(g.data->flags & kGround_SuperSprint) && !g.Carrying() && g.IsPlayer() &&
+        self->TimeInState(2) >= objects::g_characterMoveGroundSkidTimeMin.Get() &&
+        ape::Vec3Length(g.physics->FrameVelocity()) >= g.move->groundSkidSpeedMin &&
+        (g.stick < g.move->groundJoyMinWalk || sharpTurn))
+        return g.Change(2, kStep_Skid);
+    if (!g.Has(kClass_FaceTarget) && !(g.data->flags & kGround_SuperSprint) && sharpTurn)
+        return g.Change(2, kStep_Idle);
+    return false;
+}
+
+// Two sprint presses within Move.Ground.SprintDblTapTimeMax ask for the
+// super sprint.
+void CountSprintTaps(GroundFrame& g)
+{
+    GroundStateData* data = g.data;
+    Character* self = g.self;
+    const bool driven = self->extController && self->field_17C == self->extController;
+    if (!g.Held(kIn_Sprint) || !g.IsPlayer() || driven) {
+        data->flags &= ~kGround_SprintTap;
+        return;
+    }
+    if (!g.Down(kIn_Sprint))
+        return;
+    if (data->sprintTapTimer > 0.0f) {
+        ++data->sprintTaps;
+        if (data->sprintTaps > 1 && data->sprintTapTimer <= objects::g_characterMoveGroundSprintDblTapTimeMax.Get())
+            data->flags |= kGround_SprintTap;
+    }
+    data->sprintTapTimer = 0.0f;
+}
+
+// The sprint can start (or go on): the sprint ability (with the carry
+// sprint while carrying), no attack limit, and the button held or a player's
+// stick pushed all the way.
+bool SprintAllowed(const GroundFrame& g)
+{
+    return g.Usable(kGA_Sprint) && (!g.Carrying() || g.Usable(kGA_CarrySprint));
+}
+bool SprintWanted(const GroundFrame& g)
+{
+    return !g.MoveLimitBelow(CombatAttack::kMove_Sprint) &&
+           (g.Held(kIn_Sprint) || (g.stick >= g.move->groundJoyMinSprint && g.IsPlayer()));
+}
+
+// Aim dodge from the aim mode: button C with the stick pushed, once the
+// cooldown is over (and not with an always-on lock).
+bool TryAimDodge(GroundFrame& g)
+{
+    if (!g.Has(kClass_AimMode) || !g.Down(kIn_AttackC) || g.stick < 0.5f || g.self->field_3E8 > 0.0f)
+        return false;
+    if (g.shooting && g.shooting->lockOnAlways)
+        return false;
+    return g.Change(2, kStep_AimDodge + g.self->MoveInputQuadrant());
+}
+
+// Turns the locomotion clip speed to the movement speed and records its
+// phase.
+void FollowCycle(GroundFrame& g, float animSpeed)
+{
+    components::AnimComponent* anim = g.Anim();
+    anim->SetLayerSpeed(g.loco->speedMax / animSpeed, 0);
+    g.loco->animPhase = Fraction(anim->LayerTime(true, 0));
+}
+void PlayCycle(GroundFrame& g, uint32_t clip, float blend)
+{
+    components::AnimComponent* anim = g.Anim();
+    anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, clip, 0, true, -1, 0);
+    anim->SetLayerTime(g.loco->animPhase, true, 0);
+}
+
+// -- step 0: idle (0x00199ABC-0x00199CDC, 0x00199E30-0x0019A3CC) ------------------------
+
+// Idle turn on the spot: a clip scrubbed by the turn angle (up to
+// Move.Ground.TurnOffsetAngleMax either way).
+void IdleTurnOffset(GroundFrame& g)
+{
+    const float t = g.loco->turnAngle / (objects::g_characterMoveGroundTurnOffsetAngleMax.Get() * kDeg);
+    const float clamped = std::clamp(t, -1.0f, 1.0f);
+    g.Anim()->SetLayerTime((clamped + 1.0f) * 0.5f, true, 0);
+    g.self->SetTimeInState(2, 0.0f);
+}
+
+// Standing still for long enough leaves the combat stance, or (on level
+// ground, without a look-at target) switches to the idle variant.
+void IdleTimeout(GroundFrame& g, components::IKComponent* ik)
+{
+    Character* self = g.self;
+    const float limit = self->skinMode == Character::kSkin_Variant2 ? objects::g_characterMoveGroundCombatIdleTimeMax.Get()
+                                                                     : g.move->groundIdleTime;
+    if (self->TimeInState(2) < limit || g.Has(kClass_IdleTimeoutBlock))
+        return;
+    const int32_t before = self->skinMode;
+    if (before == Character::kSkin_Variant2) {
+        self->skinMode = Character::kSkin_Default;
+    } else if (before == Character::kSkin_Default && !g.Has(kClass_NoIdleVariant) && !(ik && ik->HasLookAtTarget())) {
+        const float slope = ape::AngleFromCosine(g.physics->GroundNormal().y);
+        if (slope <= objects::g_characterMoveGroundIdleAngleMax.Get() * kDeg)
+            self->skinMode = Character::kSkin_Variant1;
+    }
+    if (before != self->skinMode) {
+        self->UpdateSkin(true);
+        self->SetTimeInState(2, 0.0f);
+    }
+}
+
+bool StepIdle(GroundFrame& g)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    components::AnimComponent* anim = g.Anim();
+
+    if (g.Usable(kGA_Walk) && g.stick >= g.move->groundJoyMinWalk &&
+        (std::fabs(g.loco->turnAngle) <= g.move->groundAnglemaxDefault * kDeg || g.Has(kClass_FaceTarget)) &&
+        !g.MoveLimitBelow(CombatAttack::kMove_Walk))
+        return g.Change(2, kStep_Walk);
+    if (TryAimDodge(g))
+        return true;
+
+    if (g.combat && g.combat->IsAttacking()) {
+        if (self->FramesInState(2) == 0 || anim->IsDone(0, false))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_GroundIdle, 0, false, -1, 0);
+        self->SetTimeInState(2, 0.0f);
+        data->flags &= ~(kGround_TurnClip | kGround_EdgePeer);
+    } else if (!(data->flags & kGround_KeepClip)) {
+        auto* ik = static_cast<components::IKComponent*>(self->GetComponent(kComp_IKGround));
+        if (g.shooting && g.shooting->aiming) {
+            data->flags &= ~kGround_EdgePeer;
+        } else if (objects::g_characterMoveGroundEdgePeerEnable.Get() && !g.Carrying() && g.Usable(kGA_EdgePeer) &&
+                   self->TimeInState(2) >= objects::g_characterMoveGroundEdgePeerDelay.Get() && ik && !ik->CanSolve() &&
+                   !(data->flags & kGround_EdgePeer)) {
+            // Standing at an edge the feet cannot reach down from.
+            anim->PlayAnim(1.0f, g.Blend(), 0.0f, 0.0f, kClip_EdgePeer, 0, true, -1, 0);
+            data->flags |= kGround_EdgePeer;
+        }
+        if (!(data->flags & kGround_EdgePeer)) {
+            if (g.move->groundTurnInPlace &&
+                std::fabs(g.loco->turnAngle) >= objects::g_characterMoveGroundTurnOffsetAngleMin.Get() * kDeg) {
+                if (!(data->flags & kGround_TurnClip) && anim->CurrentSetName() == anim->animSetName) {
+                    anim->PlayAnim(0.0f, 0.25f, 0.0f, 0.0f, kClip_TurnOffset, 0, false, -1, 0);
+                    data->flags |= kGround_TurnClip;
+                }
+            } else if (data->flags & kGround_TurnClip) {
+                anim->StopLayer(0);
+                data->flags &= ~kGround_TurnClip;
+            }
+            if (data->flags & kGround_TurnClip) {
+                IdleTurnOffset(g);
+            } else {
+                IdleTimeout(g, ik);
+                if (self->FramesInState(2) == 0 || anim->IsDone(0, false) || (data->flags & kGround_ReplayIdle))
+                    anim->PlayAnim(1.0f, g.Blend(), 0.0f, 0.0f, kClip_GroundIdle, 0, false, -1, 0);
+            }
+        }
+    }
+    if (anim->CurrentSetName() == g.def->skinModels[2])   // the idle anim set
+        self->SetClassBit(kClass_LocoBusy, true);
+    g.loco->animPhase = 0.5f;
+    return false;
+}
+
+// -- steps 1-2: walk and run (0x0019BDB4-0x0019C538) ------------------------------------
+
+bool StepWalk(GroundFrame& g)
+{
+    const MoveSettingsBlock& move = *g.move;
+    if (g.Has(kClass_AimMode))
+        return g.Change(2, kStep_AimWalk);
+    if (!g.Usable(kGA_Walk) || g.stick < move.groundJoyMinWalk || g.MoveLimitBelow(CombatAttack::kMove_Walk))
+        return g.Change(2, kStep_Idle);
+    if (g.Has(kClass_FaceTarget))
+        return g.Change(2, kStep_Strafe);
+    if (SprintAllowed(g) && !g.MoveLimitBelow(CombatAttack::kMove_Sprint)) {
+        if (SprintWanted(g))
+            return g.Change(2, kStep_Sprint);
+        g.self->SetAbilityBits3(kGA_Sprint, 1);
+    }
+    if (g.Usable(kGA_Run) && g.stick >= move.groundJoyMinRun && !g.MoveLimitBelow(CombatAttack::kMove_Run))
+        return g.Change(2, kStep_Run);
+
+    if (g.StepClipDue())
+        PlayCycle(g, kClip_GroundWalk, g.Blend());
+    const float stick = std::min(g.stick, move.groundJoyMinRun);
+    g.stick = stick;
+    g.loco->speedMax = stick * stick * move.groundSpeedmaxDefault;
+    FollowCycle(g, move.groundWalkAnimSpeed);
+    return false;
+}
+
+bool StepRun(GroundFrame& g)
+{
+    const MoveSettingsBlock& move = *g.move;
+    if (g.Has(kClass_AimMode))
+        return g.Change(2, kStep_AimWalk);
+    if (SprintAllowed(g) && g.stick >= move.groundJoyMinWalk && !g.MoveLimitBelow(CombatAttack::kMove_Sprint)) {
+        if (SprintWanted(g))
+            return g.Change(2, kStep_Sprint);
+        g.self->SetAbilityBits3(kGA_Sprint, 1);
+    }
+    if (!g.Usable(kGA_Run) || g.stick < move.groundJoyMinRun || g.MoveLimitBelow(CombatAttack::kMove_Run)) {
+        // Back to walking, a little further along the cycle.
+        g.loco->animPhase = Fraction(g.loco->animPhase + objects::g_characterMoveGroundWalkCycleAdvance.Get());
+        return g.Change(2, kStep_Walk);
+    }
+    if (g.Has(kClass_FaceTarget))
+        return g.Change(2, kStep_Strafe);
+    if (g.StepClipDue())
+        PlayCycle(g, kClip_GroundRun, g.Blend());
+    g.loco->speedMax = g.stick * g.stick * move.groundSpeedmaxDefault;
+    FollowCycle(g, move.groundRunAnimSpeed);
+    return false;
+}
+
+// -- step 3: sprint (0x0019A954-0x0019AAAC, 0x0019B3F0-0x0019BDB0) ----------------------
+
+// A double tap on entering the sprint starts the super sprint at the
+// highest level the meter pays for.
+void StartSuperSprint(GroundFrame& g)
+{
+    GroundStateData* data = g.data;
+    GamePlayer& player = g.Player();
+    uint32_t level = 0;
+    if (g.Usable(kGA_SuperSprint2) && player.meter >= objects::g_characterMoveGroundSprintSuper2Cost.At(0))
+        level = 2;
+    else if (g.Usable(kGA_SuperSprint1) && player.meter >= objects::g_characterMoveGroundSprintSuper1Cost.At(0))
+        level = 1;
+    data->flags = (data->flags & ~kGround_SuperLevelMask) | (level << kGround_SuperLevelShift);
+    // NOTE: the console marks the super sprint only for level 1.
+    data->flags = (data->flags & ~kGround_SuperSprint) | (level == 1 ? kGround_SuperSprint : 0u);
+}
+
+const ape::TuningVec2& SuperSprintCost(uint32_t level)
+{
+    return level == 2 ? objects::g_characterMoveGroundSprintSuper2Cost : objects::g_characterMoveGroundSprintSuper1Cost;
+}
+const ape::TuningVec2& SprintAttackCost(uint32_t level)
+{
+    return level == 2 ? objects::g_characterMoveGroundSprintAttack2Cost : objects::g_characterMoveGroundSprintAttack1Cost;
+}
+constexpr uint32_t kSuperSprintFlags = kGround_SprintTap | kGround_SuperSprint | kGround_SuperLevelMask;
+
+// The sprint attack of the super sprint ("%s_Attack_Sprint<n>", 1 or 2 by
+// ability 78): started with the sprint button on entering the step and paid
+// from the meter, then kept up (and paid by the second) while the button is
+// held (level 2: at least SprintAttackTimeMin).
+void SprintAttack(GroundFrame& g, SprintStepData* sprint)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    CombatComponent* combat = g.combat;
+    if (!combat)
+        return;
+    GamePlayer& player = g.Player();
+    uint32_t& request = *static_cast<uint32_t*>(combat->DataBlockA());
+    const uint32_t wanted = g.Usable(kGA_SprintAttack2) ? 2 : 1;
+
+    if (self->FramesInState(2) == 0 && g.Down(kIn_Sprint)) {
+        const uint32_t name = ape::HashNameNoCase(ape::TempFormat("%s_Attack_Sprint%d", g.def->name, int(wanted)));
+        CombatAttack* attack = components::FindCombatAttack(name, false);
+        const float cost = SprintAttackCost(wanted).At(0);
+        if (attack && player.meter >= cost) {
+            combat->ResetState();
+            request = (request & 0x1FFFFFFFu) | (1u << 29);
+            combat->queuedAttack = attack;
+            player.HoldMeter(player.meter - cost);
+            data->flags = (data->flags & ~kGround_SprintAttackMask) | (wanted << kGround_SprintAttackShift) |
+                          kGround_SuperSprint;
+            if (camera::DefaultCameraMode* top = TopDefaultCamera()) {
+                sprint->camera = top;
+                sprint->savedFov = top->targetSettings.fov;
+                top->targetSettings.fov = objects::g_characterMoveGroundSprintAttackFOV.Get();
+            }
+            static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+            sprint->hud = hud::Find(kHud_SprintAttack);
+            if (sprint->hud)
+                sprint->hud->ShowText(-1.0f, nullptr, false, false, nullptr, kNoTint);
+        }
+    }
+
+    const uint32_t level = (data->flags & kGround_SprintAttackMask) >> kGround_SprintAttackShift;
+    const bool hold = g.Held(kIn_Sprint) ||
+                      (level == 2 && self->TimeInState(2) < objects::g_characterMoveGroundSprintAttackTimeMin.Get());
+    request = (request & ~(7u << 26)) | (hold ? (1u << 26) : 0u);
+    if (level == 0 || self->FramesInState(2) == 0)
+        return;
+
+    const float meter = std::max(player.meter - SprintAttackCost(level).At(1) * g.msg->dt, 0.0f);
+    player.HoldMeter(meter);
+    if (meter > 0.0f && combat->IsAttacking() && combat->HeldKind() != 0)
+        return;
+    // Out of power or let go: the attack ends.
+    data->flags &= ~(kGround_SprintTap | kGround_SprintAttackMask | kGround_SuperSprint);
+    combat->ResetState();
+    EndSprintAttackExtras(sprint);
+}
+
+bool StepSprint(GroundFrame& g)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    const MoveSettingsBlock& move = *g.move;
+    auto* sprint = reinterpret_cast<SprintStepData*>(self->StateData(2));
+
+    if (self->FramesInState(2) == 0 && (data->flags & kGround_SprintTap))
+        StartSuperSprint(g);
+    if (data->flags & kGround_SuperSprint)
+        data->flags |= kGround_SprintTap;
+    if (g.Has(kClass_AimMode))
+        return g.Change(2, kStep_AimWalk);
+
+    const bool super = (data->flags & kGround_SuperSprint) != 0;
+    const bool keep = SprintAllowed(g) && g.stick >= move.groundJoyMinWalk &&
+                      !g.MoveLimitBelow(CombatAttack::kMove_Sprint) &&
+                      (self->TimeInState(2) < objects::g_characterMoveGroundSprintTimeMin.Get() || g.Held(kIn_Sprint) ||
+                       (g.IsPlayer() && g.stick >= move.groundJoyMinSprint));
+    if (!keep && !super) {
+        data->flags &= ~kSuperSprintFlags;
+        return g.Change(2, kStep_Run);
+    }
+    // A sprint press during the super sprint ends it.
+    if (self->FramesInState(2) != 0 && g.Down(kIn_Sprint) && super)
+        return g.Change(2, kStep_Run);
+    if (super && g.Usable(kGA_Attack) && !g.Carrying() && (g.Usable(kGA_SprintAttack1) || g.Usable(kGA_SprintAttack2)))
+        SprintAttack(g, sprint);
+
+    g.loco->speedMax = move.groundSpeedmaxSprint;
+    if (const uint32_t level = (data->flags & kGround_SuperLevelMask) >> kGround_SuperLevelShift) {
+        // The super sprint drains the meter and ends with it.
+        GamePlayer& player = g.Player();
+        const float meter = std::max(player.meter - SuperSprintCost(level).At(1) * g.msg->dt, 0.0f);
+        player.HoldMeter(meter);
+        if (meter != 0.0f)
+            g.loco->speedMax = objects::g_characterMoveGroundSprintSuperSpeed.At(int(level) - 1);
+        else
+            data->flags &= ~kSuperSprintFlags;
+    }
+
+    const bool superClip = (data->flags & kGround_SuperLevelMask) && !(data->flags & kGround_SprintAttackMask);
+    if (g.StepClipDue() || ((data->flags & kGround_SuperClip) != 0) != superClip) {
+        PlayCycle(g, kClip_Sprint[superClip ? 1 : 0], g.Blend());
+        data->flags = (data->flags & ~kGround_SuperClip) | (superClip ? kGround_SuperClip : 0u);
+        if (superClip || g.Usable(kGA_SprintFx)) {
+            auto* fx = static_cast<components::FxComponent*>(self->GetComponent(kComp_Fx));
+            if (fx && fx->CurrentMode() == kFxMode_None)
+                fx->SetMode(kFxMode_Sprint);
+        }
+        if (superClip) {
+            sprint->fx = self->StartScriptByName(ape::TempFormat("%s_SuperSprint_FX", g.def->animPrefix), 0, false);
+            if (sprint->fx) {
+                sprint->fx->SetRemoveWhenFinished(false);
+                ape::ApeAnimScriptInstance::Register(sprint->fx);
+            }
+        } else {
+            EndScript(sprint->fx);
+        }
+    }
+    FollowCycle(g, move.groundSprintAnimSpeed);
+    self->SetReference1A4(nullptr);
+    self->SetClassBit(kClass_FaceTarget, false);
+    return false;
+}
+
+// -- step 4: skid (0x0019A4D4-0x0019A5E4, 0x0019B330-0x0019B3EC) ------------------------
+
+bool StepSkid(GroundFrame& g)
+{
+    Character* self = g.self;
+    const MoveSettingsBlock& move = *g.move;
+    auto* skid = reinterpret_cast<SkidStepData*>(self->StateData(2));
+    uint32_t direction = 0;
+    if (std::fabs(g.loco->turnAngle) >= move.groundAnglemaxDefault * kDeg)
+        direction = g.loco->turnAngle >= 0.0f ? 2 : 1;
+    components::AnimComponent* anim = g.Anim();
+    if (self->FramesInState(2) == 0 || direction > skid->direction) {
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Skid[direction], 0, false, -1, 0);
+        skid->direction = direction;
+    }
+    if (anim->IsDone(0, false) || self->TimeInState(2) >= move.groundSkidTimeMax)
+        return g.Change(2, kStep_Idle);
+    g.physics->input.field_D8 = move.groundSkidFrictionScalar;
+    return false;
+}
+
+// -- steps 5-8: strafing (0x0019AFD0-0x0019B32C) ----------------------------------------
+
+// Strafe direction of the stick relative to the facing, in degrees round
+// from the facing (with Move.Ground.StrafeAnalogDeg either side of the
+// diagonals): 5 forward, 6 left, 7 right, 8 back. A change moves the
+// step there, carrying the cycle phase (0x001657A8).
+// @func 0x001657A8 Character::SelectStrafeStep
+bool SelectStrafeStep(Character* self, const ControlInput* input, float margin)
+{
+    const ape::Vec3& move = input->move;
+    const ape::Vec3& ahead = self->transform.zAxis;
+    const ape::Vec3& side = self->transform.xAxis;
+    const float cosAhead = std::clamp(move.x * ahead.x + move.y * ahead.y + move.z * ahead.z, -1.0f, 1.0f);
+    const float cosSide = std::clamp(move.x * side.x + move.y * side.y + move.z * side.z, -1.0f, 1.0f);
+    const float turned = std::acos(cosAhead) * 57.2958f;
+    const float angle = cosSide < 0.0f ? turned : 360.0f - turned;
+
+    int step;
+    if (angle >= 90.0f - margin && angle <= 90.0f + margin)
+        step = 7;
+    else if (angle > 90.0f + margin && angle <= 270.0f - margin)
+        step = 8;
+    else if (angle > 270.0f - margin && angle <= 270.0f + margin)
+        step = 6;
+    else
+        step = 5;
+    if (self->GetState(2) == step)
+        return false;
+    self->SetState(2, step);
+    reinterpret_cast<StrafeStepData*>(self->StateData(2))->phase = Fraction(self->GetAnimElapsed(true, 0));
+    return true;
+}
+
+bool StepStrafe(GroundFrame& g)
+{
+    Character* self = g.self;
+    const MoveSettingsBlock& move = *g.move;
+    if (g.Has(kClass_AimMode))
+        return g.Change(2, kStep_AimWalk);
+    if (SprintAllowed(g) && SprintWanted(g))
+        return g.Change(2, kStep_Sprint);
+    if (g.stick < move.groundJoyMinWalk)
+        return g.Change(2, kStep_Idle);
+    if (!g.Has(kClass_FaceTarget))
+        return g.Change(2, kStep_Walk);
+
+    const bool combat = g.Has(kClass_CombatStance);
+    const float speedMax = combat ? move.groundCombatSpeedmax : move.groundSneakSpeedmax;
+    const float animSpeed = combat ? move.groundCombatAnimSpeed : move.groundSneakAnimSpeed;
+    if (g.StepClipDue())
+        PlayCycle(g, StepClip(self->GetState(2)), g.Blend());
+    else if (SelectStrafeStep(self, g.input, move.groundStrafeAnalogDeg))
+        return true;
+    g.loco->speedMax = g.stick * g.stick * speedMax;
+    FollowCycle(g, animSpeed);
+    return false;
+}
+
+// -- steps 9-16: aimed walk and run (0x0019A8BC-0x0019A8FC, 0x0019AC00-0x0019AFCC) ------
+
+bool StepAim(GroundFrame& g)
+{
+    Character* self = g.self;
+    const MoveSettingsBlock& move = *g.move;
+    if (!g.Has(kClass_AimMode))
+        return g.Change(2, kStep_Walk);
+    if (!g.Usable(kGA_Walk) || g.stick < move.groundJoyMinWalk)
+        return g.Change(2, kStep_Idle);
+    if (TryAimDodge(g))
+        return true;
+
+    const bool run = g.stick >= move.groundJoyMinRun;
+    const int quadrant = self->MoveInputQuadrant();
+    const int step = (run ? kStep_AimRun : kStep_AimWalk) + quadrant;
+    if (g.StepClipDue()) {
+        PlayCycle(g, StepClip(step), 0.25f);
+    } else if (self->GetState(2) != step) {
+        self->SetState(2, step);
+        reinterpret_cast<StrafeStepData*>(self->StateData(2))->phase = Fraction(self->GetAnimElapsed(true, 0));
+        return true;
+    }
+    g.loco->speedMax = g.stick * g.stick * move.groundAimSpeedmaxRun;
+    FollowCycle(g, run ? move.groundRunAnimSpeed : move.groundWalkAnimSpeed);
+    self->SetClassBit(kClass_LocoBusy, true);
+    return false;
+}
+
+// -- steps 17-20: aim dodge (0x0019A5F8-0x0019A8B8, 0x0019AB28-0x0019ABFC) --------------
+
+// The dodge clip moves the character: its root motion becomes the body
+// velocity (less the fall gravity will add this frame), like the attack
+// states do.
+void ApplyDodgeRootMotion(GroundFrame& g)
+{
+    Character* self = g.self;
+    components::PhysicsComponent* physics = g.physics;
+    ape::Matrix34 rootMotion = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    g.Anim()->LayerRootMotion(g.msg->dt, rootMotion, 0);
+    physics->input.flags = (physics->input.flags & ~kPhysInput_ClearOnAnimVel) | kPhysInput_AnimVelocity;
+    const ape::Vec3& t = rootMotion.translation;
+    if (LengthSq(t) >= 1e-05f) {
+        const float dt = g.msg->dt;
+        const float fall = 0.5f * std::fabs(physics->ScaledGravity().y) * dt;
+        ape::Vec3 velocity = {t.x / dt, t.y / dt - fall, t.z / dt, 0.0f};
+        ape::Matrix34RotateVectorInPlace(velocity, self->transform);
+        physics->field_A0 = velocity;
+        physics->input.field_D8 = 10000.0f;
+    }
+    self->SetClassBit(kClass_LocoBusy, true);
+}
+
+bool StepAimDodge(GroundFrame& g)
+{
+    Character* self = g.self;
+    // NOTE: the console reads the shooting component before checking it.
+    if (!g.Has(kClass_AimMode) || !g.shooting || !g.shooting->aiming) {
+        self->field_3E8 = g.move->aimDodgeCooldownTime;
+        return g.Change(2, kStep_Idle);
+    }
+    g.shooting->canAttack = false;
+    components::AnimComponent* anim = g.Anim();
+    if (g.StepClipDue()) {
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, StepClip(self->GetState(2)), 0, false, -1, 0);
+    } else if (self->TimeInState(2) >= g.move->groundSkidTimeMax) {
+        // NOTE: the dodge is timed by Move.Ground.SkidTimeMax.
+        self->field_3E8 = g.move->aimDodgeCooldownTime;
+        return g.Change(2, kStep_Idle);
+    }
+    ApplyDodgeRootMotion(g);
+    return false;
+}
+
+bool GroundStep(GroundFrame& g)
+{
+    const int step = g.self->GetState(2);
+    if (step == kStep_Idle)
+        return StepIdle(g);
+    if (step == kStep_Walk)
+        return StepWalk(g);
+    if (step == kStep_Run)
+        return StepRun(g);
+    if (step == kStep_Sprint)
+        return StepSprint(g);
+    if (step == kStep_Skid)
+        return StepSkid(g);
+    if (step < kStep_AimWalk)
+        return StepStrafe(g);
+    if (step < kStep_AimDodge)
+        return StepAim(g);
+    if (step < kStep_AimDodge + 4)
+        return StepAimDodge(g);
+    return false;
+}
+
+// -- end of the frame (0x00199CE0-0x00199E1C) -------------------------------------------
+
+void GroundFinishFrame(GroundFrame& g)
+{
+    Character* self = g.self;
+    GroundStateData* data = g.data;
+    // Walking towards a scripted target.
+    if (g.Has(kClass_FaceTarget)) {
+        if (Entity* towards = self->reference1AC ? self->reference1AC : self->reference1A4)
+            g.loco->moveDir = Delta(towards->transform.translation, self->transform.translation);
+    }
+    Entity* target = data->sneakTarget;
+    if ((data->flags & kGround_Takedown) && target && target->listener)
+        AIOf(target)->Slot29();
+    // The player's camera keeps the sneak target in view.
+    if (g.IsPlayer()) {
+        if (camera::DefaultCameraMode* top = TopDefaultCamera())
+            top->SetSecondaryTarget(target && target != self->reference1A4 ? target : nullptr);
+    }
+    data->sprintTapTimer += g.msg->dt;
+    data->flags &= ~(kGround_KeepClip | kGround_NoBlend | kGround_ReplayIdle);
+}
+
+} // namespace
+
+// @func 0x001978F0 Character::HandleState8
+bool Character::HandleState8(const StateMessage& msg)
+{
+    GroundFrame g{};
+    g.self = this;
+    g.msg = &msg;
+    g.physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    g.combat = CombatOf(this);
+    g.targeting = static_cast<components::TargetingComponent*>(GetComponent194());
+    g.shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+    g.input = static_cast<const ControlInput*>(field_17C->DataBlockB());
+    g.def = static_cast<const CharacterDef*>(def);
+    g.move = &g.def->move;
+    g.loco = reinterpret_cast<GroundLocoData*>(StateData(0));
+    g.data = reinterpret_cast<GroundStateData*>(StateData(1));
+    g.wheelchair = static_cast<components::WheelchairComponent*>(GetComponent(kComp_Wheelchair));
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        GroundExit(this, msg, g.data, g.combat, g.wheelchair);
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    if (GroundCombatInput(g))
+        return false;
+
+    g.stick = g.input->magnitude;
+    if (AbilityUsable(kGA_Turn) && g.stick > g.move->groundJoyMinTurn) {
+        g.loco->moveDir = g.input->move;
+        g.loco->faceDir = g.input->move;
+    }
+    if (g.shooting && g.IsPlayer())
+        GroundAimInput(g);
+
+    if (GroundJump(g))
+        return false;
+    if (AbilityUsable(kGA_Sidle) && GetState(1) != kAction1_Sidle && !g.Carrying() &&
+        (g.Down(kIn_Attach) || (objects::g_characterAutoSidle.Get() && g.IsPlayer())) && TrySidle(g))
+        return false;
+    if ((AbilityUsable(kGA_CrawlA) || AbilityUsable(kGA_Crawl)) && TryCrawl(g))
+        return false;
+    if (GroundCarryActions(g))
+        return false;
+    if (g.targeting && (AbilityUsable(kGA_Interact) || AbilityUsable(kGA_InteractAlt)) && !g.Carrying() &&
+        TryInteract(g))
+        return false;
+    if (AbilityUsable(kGA_Carry) && !g.CombatBusy() && !g.Carrying() && TryPickUp(g))
+        return false;
+    if (GroundPowerMoves(g))
+        return false;
+    if (TryBinocucom(g))
+        return false;
+    UpdateSneakTarget(g);
+    if (GroundSneakActions(g))
+        return false;
+
+    RecordGroundMaterial(g);
+    if (CheckSkidOrStop(g))
+        return false;
+    CountSprintTaps(g);
+    if (GroundStep(g))
+        return false;
+    GroundFinishFrame(g);
     return true;
 }
 

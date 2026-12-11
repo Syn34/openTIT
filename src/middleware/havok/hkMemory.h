@@ -27,9 +27,11 @@ public:
     virtual ~MemoryAllocator();
     virtual void* blockAlloc(int numBytes) = 0;
     virtual void blockFree(void* p, int numBytes) = 0;
-    virtual void* bufAlloc(int& reqNumBytesInOut) = 0;
-    virtual void bufFree(void* p, int numBytes) = 0;
-    virtual void* bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut) = 0;
+    // Buffer interface; by default a buffer is a block of exactly the requested size.
+    virtual void* bufAlloc(int& reqNumBytesInOut);
+    virtual void bufFree(void* p, int numBytes);
+    // Default: a new buffer, the common prefix copied, the old one freed.
+    virtual void* bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut);
     virtual void blockAllocBatch(void** blocksOut, int numBlocks, int blockSize);
     virtual void blockFreeBatch(void** blocks, int numBlocks, int blockSize);
     virtual void getMemoryStatistics(MemoryStatistics& stats) = 0;

@@ -1,5 +1,6 @@
 // hkpGroupFilter's collision test and its filter entry points; see hkPairCollisionFilter.h.
 #include "middleware/havok/hkPairCollisionFilter.h"
+#include "middleware/havok/hkCollisionInput.h"
 
 namespace hk {
 
@@ -42,6 +43,43 @@ bool GroupFilter::isCollisionEnabled(std::uint32_t infoA, std::uint32_t infoB) c
 bool GroupFilter::isCollisionEnabled(const Collidable& a, const Collidable& b) const
 {
     return isCollisionEnabled(a.m_collisionFilterInfo, b.m_collisionFilterInfo);
+}
+
+// Body `a` against child `bKey` of a container under body `b`. The filter word of `a`
+// is taken from the nearest ancestor container that hands out per-child words (or the
+// root collidable's); a child of B without its own word uses B's root word.
+// @func 0x008852D8 hkpGroupFilter::isCollisionEnabled (body, shape collection child)
+bool GroupFilter::isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                                     const ShapeContainer& bContainer, ShapeKey bKey) const
+{
+    std::uint32_t infoB = bContainer.getCollisionFilterInfo(bKey);
+    if (infoB == kInvalidShapeKey)
+        infoB = rootCollidable(b).m_collisionFilterInfo;
+
+    const CollisionDispatcher& dispatcher = *input.m_dispatcher;
+    std::uint32_t infoA = rootCollidable(a).m_collisionFilterInfo;
+    for (const CdBody* child = &a; child->m_parent; child = child->m_parent) {
+        const auto* parentShape = static_cast<const Shape*>(child->m_parent->m_shape);
+        const std::uint8_t type = parentShape->m_type;
+        if (dispatcher.hasAlternate(type, CollisionDispatcher::kAltCollection) ||
+            dispatcher.hasAlternate(type, CollisionDispatcher::kAltBvTree)) {
+            infoA = parentShape->getContainer()->getCollisionFilterInfo(child->m_shapeKey);
+            break;
+        }
+        if (dispatcher.hasAlternate(type, CollisionDispatcher::kAltUseRootInfo))
+            break;
+        if (dispatcher.hasAlternate(type, CollisionDispatcher::kAltAlwaysCollide))
+            return true;
+    }
+    return isCollisionEnabled(infoA, infoB);
+}
+
+// @func 0x008852CC hkpGroupFilter::isCollisionEnabled (body, shape collection child; thunk via shape collection filter)
+bool GroupFilter::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                             const CdBody& a, const CdBody& b, const ShapeContainer& bContainer,
+                                             ShapeKey bKey)
+{
+    return static_cast<const GroupFilter*>(base)->isCollisionEnabled(input, a, b, bContainer, bKey);
 }
 
 // A child without a filter word of its own (the container answers kInvalidShapeKey)

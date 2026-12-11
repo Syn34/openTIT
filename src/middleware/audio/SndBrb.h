@@ -18,9 +18,24 @@ int32_t InitRack(Rack* rack, char* name);
 
 struct PluginClass {
     uint8_t pad_0[8];
-    char name_8[0x270 - 8];        // NOTE: name buffer length unknown
+    char name_8[0x220 - 8];        // NOTE: name buffer length unknown
+    uint32_t sid_220;              // class id; the top byte is the class kind (< 4 = free slot)
+    uint8_t pad_224[0x270 - 0x224];
     uint32_t defaultWorkAreaSize_270;
+    uint8_t pad_274[0x284 - 0x274];
 };
+
+// Registry of plugin classes (brbPluginRegBase): class pointers and their SIDs.
+struct PluginRegistry {
+    int32_t count_0;
+    uint32_t pad_4;
+    const PluginClass* classes_8[128];
+    uint32_t sids_208[128];
+};
+// brbPluginRegBase::RegisterPluginClass: stores the class in a free slot (or finds an
+// identical registration) and reports the slot in *outSlot. 0, or -1 when the registry is
+// full or the SID is taken by a different class.
+int32_t RegisterPluginClass(PluginRegistry* reg, const PluginClass* cls, int32_t* outSlot);
 
 constexpr uint32_t kMaxWorkAreaSize = 0xA00000;
 

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
 
 namespace navpower::area {
@@ -18,9 +19,14 @@ struct AreaList;
 struct Area {
     uint32_t field_0;      // non-zero while the area is live
     AreaList* subAreas_4;  // dynamic areas carved out of this one (may be null)
-    uint8_t pad_8[0x28 - 0x8];
+    uint8_t pad_8[0x10 - 0x8];
+    small::Vec3 center_10;   // bounding sphere of the polygon
+    float radius_1C;
+    uint32_t pad_20;
+    uint32_t includeBits_24;  // 0 = matches every query
     uint32_t flags_28;     // bit 31 allocated, bit 29 dynamic, bits 0..6 edge count
-    uint32_t pad_2C;
+    uint32_t shape_2C;     // bits 24..30: vertex used with 0 and 1 for the plane normal;
+                           // low 16 bits: exclusion bits of dynamic areas
     uint32_t ids_30;       // bits 16..27: index of the graph in its plan layer
     uint32_t layer_34;     // bits 27..31: plan layer
 
@@ -33,6 +39,17 @@ struct Area {
     // Records follow each other directly: static areas have a 0x38-byte header,
     // sub-areas a 0x48-byte one, each plus 24 bytes per edge.
     static constexpr size_t kEdgeSize = 24;
+    // Polygon corner i (edge records start at +0x38, the corner sits 4 bytes in).
+    struct Edge {
+        uint32_t link_0;
+        small::Vec3 corner_4;
+        uint32_t pad_10[2];
+    };
+    const Edge* Edges() const { return reinterpret_cast<const Edge*>(Skip(0x38)); }
+    const small::Vec3& Corner(uint32_t i) const { return Edges()[i].corner_4; }
+    uint32_t NormalVertex() const { return (shape_2C >> 24) & 0x7F; }
+    uint16_t ExcludeBits() const { return static_cast<uint16_t>(shape_2C); }
+
     const Area* NextStatic() const { return Skip(0x38 + EdgeCount() * kEdgeSize); }
     const Area* NextSubArea() const { return Skip(0x48 + EdgeCount() * kEdgeSize); }
 
@@ -99,6 +116,20 @@ struct AreaHandle {
     const Area* area;
     const Space* space;
     bool IsLive() const { return area && area->field_0 != 0; }
+};
+
+// Walks the sub-areas of every area in a pointer list (e.g. a graph's dynamic areas).
+// NOTE: only the owner right after an exhausted one is examined; an owner without
+// sub-areas there ends the walk (as in the original).
+struct SubAreaIterator {
+    const small2::BoundedPtrList* owners_0;
+    int32_t owner_4;
+    const Area* current_8;   // null once finished
+    uint32_t count_C;
+    uint32_t index_10;
+
+    // Moves to the next sub-area, crossing into the next owner when this one is done.
+    void Advance();
 };
 
 }  // namespace navpower::area

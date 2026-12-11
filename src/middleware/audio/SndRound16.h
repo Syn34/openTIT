@@ -6,8 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "middleware/audio/MsRing.h"
 #include "middleware/audio/SndFile.h"
 #include "middleware/audio/SndModules.h"
+#include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndSmall3.h"
+
+namespace snd::valloc { struct HwVoice; }
 
 namespace snd::r16 {
 
@@ -67,19 +72,6 @@ int32_t InitModuleHost(HostRecord* host, HostVoice* voice, ParamBlockHeader* par
 uint32_t ComputeVoicePoolSize(const mod::ModuleLayout* layout, uint32_t count, uint32_t slots,
                               uint32_t wordsPerSlot, uint32_t unused, uint32_t extraPerVoice);
 
-// ---- tick source --------------------------------------------------------------------------
-// Feeds elapsed ticks to a consumer callback (which reports how many it used per call)
-// until `target` is reached, keeping the overshoot, then fires the optional tick callback.
-struct TickSource {
-    using Consume = uint32_t (*)(uint32_t ticks, void* user);
-    using Notify = void (*)(int32_t);
-    Consume consume_3C = nullptr;
-    Notify notify_40 = nullptr;
-    void* user_50 = nullptr;
-    uint32_t carry_60 = 0;
-    void Advance(uint32_t target);
-};
-
 // ---- buffered stream reader (MultiStream) -------------------------------------------------
 // Reads through the game's SndFileInterface; seeks inside the current buffer only move the
 // cursor.
@@ -87,12 +79,16 @@ struct StreamReader {
     int64_t position_0 = 0;        // file position of the buffer start
     const file::FileInterface* fi_8 = nullptr;
     int32_t fd_C = -1;
-    uint32_t field_10 = 0;
-    uint32_t field_14 = 0;
+    uint8_t* buffer_10 = nullptr;
+    uint32_t bufferSize_14 = 0;
     int32_t buffered_18 = 0;
     int32_t offset_1C = 0;
-    int32_t Init(const file::FileInterface* fi, int32_t fd, uint32_t a, uint32_t b, void* ctx);
+    int32_t Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, void* ctx);
     int32_t Seek(int64_t offset, int32_t whence, void* ctx);  // whence 0 set, 1 current
+    // Reads `bytes` through the buffer; requests larger than half the buffer go straight to
+    // the file. *outRead gets the count delivered (short at end of file); returns the file
+    // interface's error code, or 0.
+    int32_t Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_t a, int8_t b, void* ctx);
 };
 
 // ---- async reads --------------------------------------------------------------------------
@@ -120,14 +116,6 @@ int32_t StartAsyncRead(AioOwner* owner, AioRequest* req, void* buffer, uint64_t 
 // ---- stream buffer relocation ---------------------------------------------------------------
 // After a block of stream memory [start, start+size) moved by `delta` bytes, fixes the
 // buffer pointers of every active stream channel that point into it.
-struct StreamChannelBuffers {
-    const uint32_t* status_6A8 = nullptr;  // bit 31 of the first word: channel active
-    uint8_t* readPtr_1EDC = nullptr;
-    uint8_t* writePtr_1EE0 = nullptr;
-    uint8_t* field_1EE4 = nullptr;         // NOTE: moved by 64 * delta in the original
-};
-extern StreamChannelBuffers* g_streamChannels;  // NOTE: 0x00F8E94C (0x1F58-byte records)
-extern int32_t g_streamChannelCount;            // NOTE: 0x011D8AF8
 void RelocateStreamBuffers(const uint8_t* start, uint32_t size, std::ptrdiff_t delta);
 
 // ---- output speaker gains ------------------------------------------------------------------
@@ -193,7 +181,170 @@ struct VoicePool {
 // Clears from every voice of `pool` the instance links that point at voices of `other`.
 void UnlinkPoolVoices(VoicePool* pool, const VoicePool* other);
 
+// ---- brb session ----------------------------------------------------------------------------
+extern valloc::HwVoice* g_sessionVoices[2];  // NOTE: 0x00F8EC7C / 0x00F8EC80
+extern std::atomic<bool> g_sessionProcessing;              // NOTE: 0x011D8D70
+// brb_StopSession: stops the session's output voices and waits up to 200 ms for the
+// mixer to finish its current pass. Always 0.
+int32_t StopSession();
+
+// Breaks the link of `host`'s link slot `slot` (>= 1): clears the link pair in the params
+// prefix and forgets the linked host, holding the channel block's busy bit when both hosts
+// share an output channel.
+void UnlinkInstance(mod::ModuleHost* host, uint32_t slot);
+
+// Clears every link slot (1..4) of a host, see UnlinkInstance.
+void UnlinkAllInstances(mod::ModuleHost* host);
+
+// ---- sampler voice modules (snd_synth_interface.cpp) ---------------------------------------
+struct SamplerVoice {
+    uint8_t pad_0[0x6C];
+    mod::ModuleHost* host_6C;
+};
+// iSampler::kMID_PITCH: playback rate in Hz, stored relative to 48 kHz and clamped to +-16.
+void SetSamplerPitch(SamplerVoice* voice, float rateHz);
+
+// Panning of a synth voice: per channel azimuth pair in degrees (0..359), taken from a
+// source whose second angle falls back to the first when its top bit is set.
+struct PanSource {
+    uint8_t pad_0[0x84];
+    uint32_t angleA_84[3];
+    uint32_t angleB_90[3];
+};
+struct PanVoice {
+    uint32_t flags_20;
+    uint32_t param_24;   // forced to 0 when flags bit 31 is set
+    uint32_t channels_2C;
+    uint32_t angleA_30[3];
+    uint32_t angleB_3C[3];
+    uint8_t dirty_6A;
+};
+void SetVoicePan(PanVoice* voice, uint32_t flags, uint32_t param, const PanSource* source);
+
+// ---- LR1 effect instances (snd_synth_interface.cpp) -----------------------------------------
+// The synth's 8 LR1 slots share r13::g_voiceHandles; the port keeps each slot's module
+// host beside it (the original used the host pointer itself as the handle).
+extern mod::ModuleHost* g_lr1Hosts[8];
+struct Lr1Settings {
+    uint32_t mode;
+    float values[12];
+};
+// Copies the 13 global settings words into the instance's parameter block.
+void SetLr1Settings(uint32_t handle, const Lr1Settings* settings);
+// Sets one of the 4 taps: level and spread (both >= 0), azimuth and elevation in degrees
+// (0..360; the azimuth is stored mirrored, 2pi - a), and the tap flags (bit 0 / bit 1).
+void SetLr1Tap(uint32_t handle, float level, uint32_t tap, uint32_t, uint32_t, uint32_t azimuthDeg,
+               uint32_t elevationDeg, uint32_t, uint32_t flags, float spread);
+extern bool g_lr1GlobalFlag;
+// Bus voices an LR1 instance can be attached to (NOTE: 0x00F8E920).
+extern mod::ModuleHost* g_lr1BusHosts[16];
+// Detaches an LR1 instance from the bus it feeds: stops both voices and drops their links.
+void SynthLr1Detach(uint32_t handle);
+void SynthLr1DetachApi(uint32_t handle);  // public forwarder
+// Public API forms (snd_SynthLR1*): validated forwarders, and a single-tap variant for tap 0.
+void SynthLr1SetSettings(uint32_t handle, const Lr1Settings* settings);
+void SynthLr1SetTap(uint32_t handle, float level, uint32_t tap, uint32_t a, uint32_t b, uint32_t azimuthDeg,
+                    uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread);
+// snd_SynthLR1SetTap (api.cpp): checks level and spread lie in 0..1, azimuth < 360 and
+// elevation <= 360, then sets tap 0.
+void ApiSynthLr1SetTap(uint32_t handle, float level, uint32_t, uint32_t a, uint32_t azimuthDeg,
+                       uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread);
+void SynthLr1SetFirstTap(uint32_t handle, float level, uint32_t, uint32_t a, uint32_t azimuthDeg,
+                         uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread);  // NOTE: 0x011D8864, mirrored into bit 4 of the tap flags
+
+// ---- lock-free bitmap allocator ------------------------------------------------------------
+// Header of a bitmap sized by small::BitmapAllocSize: total bits, word count, scan cursor,
+// then the bit words.
+struct AtomicBitmap {
+    uint32_t bitCount_0;
+    uint32_t wordCount_4;
+    uint32_t cursor_8;
+    std::atomic<uint32_t> words_C[1];  // wordCount_4 words follow
+    // Claims a free bit, scanning once round from the word of the last claim; the bit index,
+    // or 0xFFFFFFFF when every bit is taken.
+    uint32_t Claim();
+};
+
+// ---- brb sources and output channels -----------------------------------------------------
+// A rack unit (brb voice) of an output rack: linked in the rack's list, indexed by its
+// 64-bit SID/name key (the top byte of the first word is the rack index), driven by ticks
+// through a consumer callback.
+struct BrbSource {
+    using Consume = uint32_t (*)(uint32_t ticks, void* user);
+    using Notify = void (*)(int32_t);
+    small3::ListNode node_0;
+    uint8_t pad_8[8];
+    uint32_t keyHi_10, keyLo_14;
+    const mod::ModuleLayout* layout_18;
+    char name_1C[0x20];
+    Consume consume_3C;
+    Notify notify_40;
+    void (*onRemoved_44)(void* arg);
+    void* onRemovedArg_48;
+    small2::Timeout4C timeout_4C;  // idle timeout (start, limit and current time)
+    void* user_50;
+    uint32_t carry_60;   // ticks consumed past the last target
+    uint32_t field_64;
+    std::atomic<uint32_t> state_80;  // bit 1: stop requested, bit 2: stopping
+    // Feeds ticks to the consumer until `target` is reached, keeping the overshoot, then
+    // fires the optional notify callback.
+    void Advance(uint32_t target);
+};
+
+// Output rack of the brb session (4 in the library globals, see brb::Rack): its sources in a list
+// plus a key-sorted index, guarded by the busy bit (bit 1) of the word at +0x20.
+struct BrbChannel {
+    small3::NodeList list_0;
+    uint8_t muted_1C = 0;
+    std::atomic<uint32_t> lock_20{0};
+    struct Entry {
+        uint32_t keyHi, keyLo;
+        BrbSource* source;
+    } entries_30[32];
+    // Inserts the source in key order (the list insert bumps the count): 1, or 0 when a
+    // source with the same key is already present.
+    int32_t InsertSorted(BrbSource* source);
+    // Indexes the source and links it before (`after` != 1) or after `anchor`; with no
+    // anchor it goes to the front (`after` == 1) or the back. 0 when the key is taken.
+    int32_t Add(BrbSource* source, BrbSource* anchor, int32_t after);
+    // Unindexes and unlinks the source, frees it through `allocator` and runs its removal
+    // callback.
+    void Remove(BrbSource* source, struct Allocator* allocator);
+    // Advances every source to `target` ticks.
+    void AdvanceSources(uint32_t target);
+};
+// NOTE: in the original these share storage with small2::ChannelBlock (0x230 bytes each).
+extern BrbChannel g_brbChannels[4];
+
+// Ticks every unmuted rack while the session runs (flags bits 0 and 1) and has its output voice.
+void TickRacks(uint32_t ticks);
+// Unit housekeeping: units with a stop request whose idle timeout expired are removed,
+// the others get their timeout clock set to `now`.
+void ReapRackUnits(BrbChannel* rack, uint32_t now, struct Allocator* allocator);
+// brb_InsertRackUnit: adds a unit to its rack next to `anchor` (same rack). 0 or -1.
+int32_t InsertRackUnit(BrbSource* unit, BrbSource* anchor, int32_t after);
+
+// ---- per-channel parameter inheritance -------------------------------------------------------
+// One channel's volume (flag 0x4), azimuth (0x8; bit 31 = leave unchanged) and elevation
+// (0x10) taken from a parameter block and combined with the parent's values: volumes
+// multiply (clamped to at most 1), angles add modulo 360.
+struct ChannelParamSource {
+    uint32_t flags_0;
+    float volume_4[16];
+    uint32_t azimuth_44[16];
+    uint32_t elevation_84[16];
+};
+struct ChannelParamTarget {
+    float volume_11C;
+    uint32_t azimuth_130;
+    uint32_t elevation_140;
+};
+void ApplyChannelParams(ChannelParamTarget* target, const ChannelParamSource* source, int32_t channel,
+                        const ChannelParamTarget* parent);
+
 // ---- math -------------------------------------------------------------------------------------
 float ACos(float x);
+float SqrtF(float x);
+float FModF(float x, float y);
 
 }  // namespace snd::r16

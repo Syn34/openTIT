@@ -782,6 +782,16 @@ public:
     struct Piece { virtual ~Piece() = default; virtual void OnOwnerBroken(int a, int b) = 0; };
     Piece* pieces[4] = {};              // 0x1B0
     ape::Vec3 savedVelocity{};          // 0x230
+    // Casts a ray of `length` from `from` along `direction` against filter
+    // layer 28 and looks at the bodies hit other than the block's own: hits
+    // on layers 1, 3, 27 and 28 count unless the owning entity (one of type
+    // 49) is in state 2, or in state 3 with layer 1 in state 1. Reports the
+    // smallest and largest fraction counted and the owner of the nearest
+    // one; true when something counted (0x001B5EB0).
+    // NOTE: the console also takes the physics world to cast in; the port
+    // casts in the level's world.
+    bool CastRay(const ape::Vec3& direction, const ape::Vec3& from, float length, float* minFraction,
+                 float* maxFraction, Entity** nearestEntity) const;
     void* rigidBody = nullptr;          // 0x240
     int16_t blockFlags = 0;             // 0x248 bit 15: locked
     void* navObstacle = nullptr;        // 0x24C levels::NavObstacleHandle
@@ -1210,6 +1220,14 @@ public:
 // instances.
 class TargetableA : public RigidBodyEntity {
 public:
+    // Casts a ray of `length` from `from` along `direction` and keeps the
+    // nearest hit closer than `*distance` (set to 10000 here) on a body that
+    // is not this entity's own and whose layer is not 5, 6 or 16. Hits on
+    // entity bodies count only with `includeEntities`. Fills the hit point,
+    // normal, distance and (optionally) the hit entity; true when a hit was
+    // kept (0x0017F430).
+    bool CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape::Vec3& hitPoint, ape::Vec3& hitNormal,
+                 float* distance, bool includeEntities, float length, Entity** hitEntity = nullptr) const;
     // Slot 57: a watcher with an anim script is sent to its "figure" state
     // (0x2DA34781 unless the figure looks for a model, else 0x047034DE)
     // while nothing is held; refused when such a state exists.

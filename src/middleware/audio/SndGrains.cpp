@@ -234,6 +234,62 @@ int32_t GotoMarker(Instance* s, const GrainList* list, uint8_t* data) {
     return -1;
 }
 
+// @func 0x006DE8A8 GotoRandomMarker
+// Jumps to a Marker grain whose id is picked at random in [data[1], data[2]].
+int32_t GotoRandomMarker(Instance* s, const GrainList* list, uint8_t* data) {
+    Trace(s, "Goto Random Marker");
+    if (++g_gotoJumpsThisTick > 8) {
+        ReportErrorCause(0x84, 8, 0, 0, 0);
+        --s->grain_236;
+        return 1;
+    }
+    const int32_t lo = static_cast<int8_t>(data[1]);
+    const int32_t hi = static_cast<int8_t>(data[2]);
+    const int32_t marker = lo + static_cast<int32_t>(small2::R250Next()) % (hi - lo + 1);
+    GrainTracePrintf("  marker %i\n", marker);
+    for (int i = 0; i < list->count_4; ++i) {
+        const uint8_t* g = Grains(s, list) + i * 8;
+        if (g[0] == kMarker && static_cast<int8_t>(g[1]) == marker) {
+            s->grain_236 = static_cast<int16_t>(i - 1);
+            return 0;
+        }
+    }
+    ReportErrorCause(0xC, static_cast<uint32_t>(marker), 0, 0, 0);
+    return -1;
+}
+
+// @func 0x006DDA4C Delay
+// Waits a number of ticks described by a bank entry (offset = low 24 bits of the grain):
+// kind 1 none; kind 4 the value of a register; bit 1 a random value below a constant
+// (bit 2 clear) or below a register's value (bit 2 set).
+int32_t Delay(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Delay");
+    if (++g_gotoJumpsThisTick > 8) {
+        ReportErrorCause(0x84, 8, 0, 0, 0);
+        --s->grain_236;
+        return 1;
+    }
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const uint8_t* entry = static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    auto randomBelow = [](int32_t limit) {
+        const int32_t r = static_cast<int32_t>(small2::R250Next());
+        return limit ? r % limit : 0;
+    };
+    int32_t delay = 0;
+    const uint8_t kind = entry[0];
+    if (kind != 1) {
+        if (!(kind & 2)) {
+            if (kind == 4) delay = ReadRegister(s, static_cast<int8_t>(entry[1]));
+        } else if (!(kind & 4)) {
+            delay = randomBelow((entry[2] << 8) | entry[3]);
+        } else {
+            delay = randomBelow(static_cast<uint16_t>(ReadRegister(s, static_cast<int8_t>(entry[1]))));
+        }
+    }
+    GrainTracePrintf("  delay: %i\n", delay);
+    return delay;
+}
+
 // @func 0x006DEF70 WaitForVoices
 // Repeats this grain every tick while the sound (or a kind-4 child) still has voices.
 int32_t WaitForVoices(Instance* s, const GrainList*, uint8_t*) {

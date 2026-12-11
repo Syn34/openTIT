@@ -45,6 +45,8 @@ struct alignas(16) Matrix3 {
     // this = m scaled by s (every element)
     void setMul(float s, const Matrix3& m);
     void add(const Matrix3& m);
+    // this += m scaled by s (s applied per lane, as an hkSimdReal / vector)
+    void addMul(const Vector4& s, const Matrix3& m);
     void transpose();
     // Inverts in place. Fails (and leaves the matrix unchanged) when |det| <= epsilon^3.
     bool invert(float epsilon);

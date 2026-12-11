@@ -7,6 +7,7 @@
 #include "sly/entity/Entity.h"
 #include "sly/entity/GameCamera.h"
 #include "sly/game/SlyGame.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeBase.h"
@@ -283,6 +284,190 @@ void PenguinBalanceMinigame::FollowStandIn()
         if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton())
             skeleton->flags |= ape::world::kSkelFlag_Dirty;
     }
+}
+
+namespace {
+
+constexpr uint32_t kScript_TipRight = 0x603D2AEEu;   // anim script states of the board
+constexpr uint32_t kScript_TipLeft = 0xA7BE93F5u;
+constexpr int kConfig_BobAmplitude = 8;
+constexpr int kConfig_TiltLimit = 11;
+constexpr float kTwoPi = 6.283f;
+// Periods and phase offsets of the three bob waves.
+constexpr float kBobPeriod[3] = {8.6f, 11.7f, 7.0f};
+constexpr float kBobOffset[3] = {1.2f, 2.2f, 0.0f};
+constexpr float kBobWeight = 0.2f;
+constexpr float kTiltSpring = 5.0f;
+
+} // namespace
+
+// @func 0x003FA110 PenguinBalanceMinigame::UpdateBoard
+void PenguinBalanceMinigame::UpdateBoard(float dt)
+{
+    const float* words = reinterpret_cast<const float*>(config);
+
+    // Bob: three slow sine waves.
+    float bob = boardBob;
+    for (int i = 0; i < 3; ++i)
+        bob += ape::FastSin(boardBobPhase[i] * kTwoPi / kBobPeriod[i] + kBobOffset[i]) *
+               words[kConfig_BobAmplitude] * kBobWeight;
+    for (int i = 0; i < 3; ++i)
+        boardBobPhase[i] += dt;
+    if (boardBobPhase[0] > kBobPeriod[0])
+        boardBobPhase[0] -= kBobPeriod[0];
+    if (boardBobPhase[1] > kBobPeriod[1])
+        boardBobPhase[1] -= 3.7f;   // NOTE: the console wraps the second wave by 3.7, not its period
+    if (boardBobPhase[2] > kBobPeriod[2])
+        boardBobPhase[2] -= kBobPeriod[2];
+
+    ape::Matrix34 bobbed = board->transform;
+    bobbed.translation = { boardBase.translation.x, boardBase.translation.y + bob, boardBase.translation.z, 0.0f };
+    board->SetTransform(bobbed);
+
+    // Tilt: a damped spring towards the clamped input.
+    const float limit = words[kConfig_TiltLimit];
+    const float wanted = std::fmax(-limit, std::fmin(limit, boardTiltInput * limit));
+    const float accel = (wanted - boardTilt) * kTiltSpring - boardTiltVelocity;
+    boardTilt += boardTiltVelocity * dt + accel * 0.5f * dt * dt;
+    boardTiltVelocity += accel * dt;
+    if (boardTilt > limit) {
+        boardTilt = limit;
+        if (boardTiltVelocity > 0.0f)
+            boardTiltVelocity = 0.0f;
+    }
+    if (boardTilt < -limit) {
+        boardTilt = -limit;
+        if (boardTiltVelocity < 0.0f)
+            boardTiltVelocity = 0.0f;
+    }
+    if (boardTiltVelocity > 0.0f) {
+        if (boardTipSide < 0 && board->GetAnimScript())
+            board->SetScriptState(kScript_TipRight);
+        boardTipSide = 1;
+    } else if (boardTiltVelocity < 0.0f) {
+        if (boardTipSide > 0 && board->GetAnimScript())
+            board->SetScriptState(kScript_TipLeft);
+        boardTipSide = -1;
+    }
+    boardBob = 0.0f;
+    boardTiltInput = 0.0f;
+
+    entity::GameCamera* camera = GetGame()->camera;
+    if (!camera)
+        return;
+
+    // Turn the board so that its x axis follows the camera's, rolled by the tilt.
+    const float radians = boardTilt * -3.1415f / 180.0f;
+    const ape::Vec3 right = camera->transform.xAxis;
+    const float c = ape::FastCos(radians);
+    const float s = ape::FastSin(radians);
+    ape::Vec3 target = { right.x * c + kUp.x * s, right.y * c + kUp.y * s, right.z * c + kUp.z * s, 0.0f };
+    ape::Vec3 axis = right;
+    ape::Matrix34InvRotateVectorInPlace(target, boardBase);
+    ape::Matrix34InvRotateVectorInPlace(axis, boardBase);
+    ape::Vec3Normalize(axis);
+    ape::Vec3Normalize(target);
+
+    ape::Matrix34 turn;
+    ape::Matrix34FromQuat(turn, RotationBetween(axis, target), ape::world::kWorldZero);
+    ape::Matrix34 turned;
+    ape::Matrix34MulRotation(turned, turn, boardBase);
+    turned.translation = board->transform.translation;
+    board->SetTransform(turned);
+}
+
+namespace {
+
+constexpr uint32_t kScript_WobbleHard = 0x2874B3ADu;   // player anim script states
+constexpr uint32_t kScript_Wobble = 0x287AC552u;
+constexpr uint32_t kScript_Fall = 0xEA31D667u;
+constexpr uint32_t kPoint_Balance = 0xD906B0C2u;       // point instance whose rotation the stand-in takes
+constexpr int kConfig_LeanForce = 6;
+constexpr int kConfig_LeanDamping = 7;
+constexpr float kQuarterTurn = 0.785375f;
+
+uint32_t ScriptStateHash(entity::Entity* entity)
+{
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript());
+    const ape::ApeAnimScriptState* state = script ? script->GetState() : nullptr;
+    return state ? state->GetNameHash() : 0;
+}
+
+} // namespace
+
+// @func 0x003FAF68 PenguinBalanceMinigame::UpdateBalance
+void PenguinBalanceMinigame::UpdateBalance(float dt)
+{
+    const float* words = reinterpret_cast<const float*>(config);
+    if (!field_160[0]) {
+        const float accel = (tilt * words[kConfig_LeanForce] - balanceVelocity * words[kConfig_LeanDamping]) / field_70;
+        balance += balanceVelocity * dt + accel * 0.5f * dt * dt;
+        balanceVelocity += accel * dt;
+
+        // Wobble states. NOTE: as on the console, a player already in the
+        // hard wobble is sent to the light one (and back on the next frame).
+        const float speed = std::fabs(balanceVelocity);
+        if (speed > 0.6f && ScriptStateHash(player) != kScript_WobbleHard)
+            player->SetScriptState(kScript_WobbleHard);
+        else if (speed > 0.2f && ScriptStateHash(player) != kScript_Wobble)
+            player->SetScriptState(kScript_Wobble);
+
+        // Falling off either end.
+        auto fall = [this](bool flip) {
+            if (field_160[1])
+                return;
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(player->GetAnimScript()))
+                script->SetStateAndUpdate(kScript_Fall);
+            if (flip)
+                field_150 = { -field_150.x, -field_150.y, -field_150.z, field_150.pad };
+            field_150.y += 1.0f;
+            field_160[0] = 1;
+        };
+        if (balance > 1.0f) {
+            balance = 1.0f;
+            if (balanceVelocity > 0.0f)
+                balanceVelocity = 0.0f;
+            fall(true);
+        }
+        if (balance < -1.0f) {
+            balance = -1.0f;
+            if (balanceVelocity < 0.0f)
+                balanceVelocity = 0.0f;
+            fall(false);
+        }
+    }
+
+    // NOTE: the console clamps (-tilt) + tilt to a quarter turn, which is
+    // always zero, so the stand-in simply turns by the board tilt.
+    const float tiltRadians = boardTilt * 3.1415f / 180.0f;
+    float lean = -tiltRadians;
+    if (lean + tiltRadians < -kQuarterTurn)
+        lean = -kQuarterTurn - tiltRadians;
+    if (lean + tiltRadians > kQuarterTurn)
+        lean = kQuarterTurn - tiltRadians;
+
+    if (!GetGame()->camera)
+        return;
+    ape::Quat turnQuat;
+    ape::QuatFromAxisAngle(turnQuat, { 0.0f, 0.0f, 1.0f, 0.0f }, -lean);   // console global 0x01164B70
+    ape::Matrix34 turn;
+    ape::Matrix34FromQuat(turn, turnQuat, ape::world::kWorldZero);
+    ape::world::ApeObj* point = ape::world::FindObject(kPoint_Balance, ape::world::kObjType_PointInstance);
+    if (!point)
+        return;
+
+    ape::Matrix34 placed;
+    ape::Matrix34MulRotation(placed, turn, point->GetLocal());
+    const ape::Matrix34& onBoard = board->transform;
+    placed.translation = {
+        onBoard.translation.x + onBoard.xAxis.x * field_E0.x + onBoard.yAxis.x * field_E0.y + onBoard.zAxis.x * field_E0.z,
+        onBoard.translation.y + onBoard.xAxis.y * field_E0.x + onBoard.yAxis.y * field_E0.y + onBoard.zAxis.y * field_E0.z,
+        onBoard.translation.z + onBoard.xAxis.z * field_E0.x + onBoard.yAxis.z * field_E0.y + onBoard.zAxis.z * field_E0.z,
+        0.0f };
+    standIn->SetTransform(placed);
+    standIn->SetVisible(true, true, true, true);
+    if (entity::Entity* part = standIn->FindDescendant(kPart_Hidden))
+        part->SetVisible(false, true, true, true);
 }
 
 } // namespace gameplay

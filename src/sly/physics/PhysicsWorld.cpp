@@ -687,7 +687,38 @@ void World::Step(float dt)
         phantom->RemoveReference();
     }
 
+    m_currentTime += dt;
+    m_currentPsiTime = m_currentTime;
     m_stepping = false;
+    if (m_criticalLock == 0)
+        ExecutePendingOperations();
+}
+
+void World::UnlockCriticalOperations()
+{
+    if (--m_criticalLock == 0 && !m_stepping)
+        ExecutePendingOperations();
+}
+
+// @func 0x0092D5E4 hkpWorld::queueOperation
+void World::QueueOperation(std::function<void()> operation)
+{
+    m_pendingOperations.push_back(std::move(operation));
+}
+
+// Operations queued while the queue runs are run in the same pass.
+// @func 0x0092D6E4 hkpWorld::internal_executePendingOperations
+void World::ExecutePendingOperations()
+{
+    if (m_executingPending)
+        return;
+    m_executingPending = true;
+    for (std::size_t i = 0; i < m_pendingOperations.size(); ++i) {
+        std::function<void()> op = std::move(m_pendingOperations[i]);
+        op();
+    }
+    m_pendingOperations.clear();
+    m_executingPending = false;
 }
 
 int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const

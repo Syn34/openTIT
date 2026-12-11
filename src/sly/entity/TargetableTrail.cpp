@@ -2,6 +2,9 @@
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
 
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -122,6 +125,54 @@ bool TargetableA::Trail::FindCrossing()
         }
     }
     return false;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+// @func 0x0017F430 TargetableA::CastRay
+bool TargetableA::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape::Vec3& hitPoint,
+                          ape::Vec3& hitNormal, float* distance, bool includeEntities, float length,
+                          Entity** hitEntity) const
+{
+    if (hitEntity)
+        *hitEntity = nullptr;
+    *distance = 10000.0f;
+
+    const ape::Vec3 to = { from.x + direction.x * length, from.y + direction.y * length,
+                           from.z + direction.z * length, 0.0f };
+    physics::RayHit hits[4];
+    const int count = physics::CastRayAll(from, to, hits, 4);
+
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
+        const physics::RayHit& hit = hits[i];
+        if (hit.collisionLayer == 5 || hit.collisionLayer == 6 || hit.collisionLayer == 16)
+            continue;
+        const auto* object = static_cast<const physics::WorldObject*>(hit.body);
+        if (!object || object->Type() != physics::ObjectType::Body || hit.body == rigidBody)
+            continue;
+        if (hit.entity) {
+            // NOTE: the console stores every entity it meets here, accepted
+            // or not; the port reports it the same way.
+            if (hitEntity)
+                *hitEntity = hit.entity;
+            if (!includeEntities)
+                continue;
+        }
+        const float hitDistance = hit.fraction * length;
+        if (hitDistance >= *distance)
+            continue;
+        hitPoint = { from.x + direction.x * hitDistance, from.y + direction.y * hitDistance,
+                     from.z + direction.z * hitDistance, 0.0f };
+        hitNormal = hit.normal;
+        *distance = hitDistance;
+        found = true;
+    }
+    return found;
 }
 
 } // namespace entity

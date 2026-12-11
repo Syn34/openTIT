@@ -19,13 +19,15 @@ class HeapExtendedInterface {
 public:
     using MemoryWalkCallback = void (*)(void* start, std::uint32_t size, bool allocated, int pool, void* param);
 
-    virtual ~HeapExtendedInterface() = default;
+    virtual ~HeapExtendedInterface();
     virtual void garbageCollect() = 0;
     virtual void incrementalGarbageCollect(int numBlocks) = 0;
     virtual Result setMemorySoftLimit(std::uint32_t maxMemory) = 0;
     virtual std::uint32_t getMemorySoftLimit() const = 0;
     virtual bool canAllocTotal(int numBytes) = 0;
     virtual Result walkMemory(MemoryWalkCallback callback, void* param) = 0;
+    // Bytes currently taken from the system (used + cached free memory).
+    virtual std::uint32_t getApproxTotalAllocated() const = 0;
 };
 
 // Heap allocators that keep per-thread caches (hkThreadMemory) implement this so a

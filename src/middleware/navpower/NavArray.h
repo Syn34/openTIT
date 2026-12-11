@@ -10,7 +10,8 @@ namespace navpower {
 
 template <typename T>
 struct HeapArray {
-    static_assert(sizeof(T) == 4, "the original instances all store 4-byte elements");
+    // The original instances all store 4-byte elements (pointers on the PS3, ids).
+    static_assert(sizeof(T) <= sizeof(void*), "pointer-sized elements only");
 
     T* data = nullptr;
     int32_t count = 0;
@@ -34,6 +35,11 @@ struct HeapArray {
             return;
         }
         data[count++] = value;
+    }
+
+    // Makes room for `n` elements (no-op when the capacity already suffices).
+    void Reserve(int32_t n) {
+        if (n > capacity) Grow(n);
     }
 
 private:

@@ -39,6 +39,8 @@ int32_t DecrementRegister(Instance* s, const GrainList* list, uint8_t* data);
 int32_t TestRegister(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Marker(Instance* s, const GrainList* list, uint8_t* data);
 int32_t GotoMarker(Instance* s, const GrainList* list, uint8_t* data);
+int32_t GotoRandomMarker(Instance* s, const GrainList* list, uint8_t* data);
+int32_t Delay(Instance* s, const GrainList* list, uint8_t* data);
 int32_t WaitForVoices(Instance* s, const GrainList* list, uint8_t* data);
 int32_t AddRegister(Instance* s, const GrainList* list, uint8_t* data);
 int32_t OnStopMarker(Instance* s, const GrainList* list, uint8_t* data);

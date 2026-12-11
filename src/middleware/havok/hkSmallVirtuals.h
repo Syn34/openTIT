@@ -7,6 +7,7 @@
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkString.h"
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkMemory.h"   // hk::MemoryStatistics
 
 namespace hk::small {
 
@@ -579,6 +580,8 @@ struct hkSolverAllocator {
     void resetPeakMemoryStatistics();
     // Whether the solver buffer is large enough for one block of numBytes.
     bool canAllocSingleBlock(int numBytes) const;
+    // Buffer size, used part (start..current), free part and the peak use.
+    void getMemoryStatistics(MemoryStatistics& stats) const;
 };
 
 struct hkTypeManager {

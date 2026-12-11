@@ -173,4 +173,32 @@ int32_t FindGrainType2D(SoundBank* bank, const GrainList* list) {
     return -1;
 }
 
+// @func 0x006D8494 FindGrainType2BInInstance
+// For a running block sound (handle type 5): index of its first type 0x2B grain, or -1
+// when there is none, it is the last grain, or the sound has finished (no grain running
+// and no voices left).
+int32_t FindGrainType2BInInstance(hand::SoundInstance* s) {
+    if (!s || hand::HandleType(s->handle_0) != 5) {
+        InvalidParameter(0x10D);
+        return 0;
+    }
+    if (s->grain_236 < 0) {
+        bool anyVoices = false;
+        for (int i = 0; i < voice::VoiceMaskWords(); ++i) anyVoices |= s->voiceBits_14[i] != 0;
+        if (!anyVoices) return -1;
+    }
+    const auto* list = static_cast<const GrainList*>(s->sound_54);
+    auto* bank = static_cast<SoundBank*>(s->bank_240);
+    if (!list || !bank) {
+        InvalidParameter(!list ? 0x137 : 0x25D);
+        return 0;
+    }
+    const uint8_t* grains = At(bank, bank->section20Offset_20 + list->offset_8);
+    for (int i = 0; i < list->count_4; ++i) {
+        if (grains[i * 8] != 0x2B) continue;
+        return i == list->count_4 - 1 ? -1 : i;
+    }
+    return -1;
+}
+
 }  // namespace snd

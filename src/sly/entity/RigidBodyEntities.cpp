@@ -37,6 +37,7 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/tuning/RemoteItemTuning.h"
 #include "sly/entity/Character.h"
@@ -1806,6 +1807,61 @@ bool PushBlock::Release(bool kill)
         }
     }
     return ScriptedEntity::Release(kill);
+}
+
+// @func 0x001B5EB0 PushBlock::CastRay
+bool PushBlock::CastRay(const ape::Vec3& direction, const ape::Vec3& from, float length, float* minFraction,
+                        float* maxFraction, Entity** nearestEntity) const
+{
+    float nearest = 3.40282e+38f;
+    float farthest = -3.40282e+38f;
+    Entity* nearestOwner = nullptr;
+    if (minFraction)
+        *minFraction = nearest;
+    if (maxFraction)
+        *maxFraction = farthest;
+    if (nearestEntity)
+        *nearestEntity = nullptr;
+
+    const ape::Vec3 to = { from.x + direction.x * length, from.y + direction.y * length,
+                           from.z + direction.z * length, 0.0f };
+    physics::RayHit hits[4];
+    const int count = physics::CastRayAll(from, to, hits, 4, 0x1C);
+    if (count == 0)
+        return false;
+
+    bool counted = false;
+    for (int i = 0; i < count; ++i) {
+        const physics::RayHit& hit = hits[i];
+        const auto* object = static_cast<const physics::WorldObject*>(hit.body);
+        if (!object || object->Type() != physics::ObjectType::Body || hit.body == rigidBody)
+            continue;
+        const uint32_t layer = hit.collisionLayer;
+        if (layer != 1 && layer != 3 && layer != 27 && layer != 28)
+            continue;
+        Entity* owner = hit.entity;
+        if (owner && owner->HasTypeBit(49)) {
+            const uint8_t state = owner->GetState(0);
+            if (state == 2 || (state == 3 && owner->GetState(1) == 1))
+                continue;
+        }
+        counted = true;
+        if (hit.fraction < nearest) {
+            if (owner)
+                nearestOwner = owner;
+            nearest = hit.fraction;
+        }
+        if (hit.fraction > farthest)
+            farthest = hit.fraction;
+    }
+
+    if (minFraction)
+        *minFraction = nearest;
+    if (maxFraction)
+        *maxFraction = farthest;
+    if (nearestEntity)
+        *nearestEntity = nearestOwner;
+    return counted;
 }
 
 // @func 0x001B76DC PushBlock::Break

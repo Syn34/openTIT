@@ -11,7 +11,7 @@
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkShapeContainer.h"
 
-namespace sly { namespace physics { class Body; } }
+namespace sly { namespace physics { class Body; class World; class Constraint; } }
 
 namespace hk {
 
@@ -105,9 +105,26 @@ private:
 // hkpConstraintListener: interface base, no state.
 struct ConstraintListener { virtual ~ConstraintListener() = default; };
 
+// hkpConstraintBrokenEvent / hkpConstraintRepairedEvent: the world and the constraint.
+struct ConstraintEvent {
+    sly::physics::World* world;
+    sly::physics::Constraint* constraint;
+};
+
 class ConstraintCollisionFilter : public PairCollisionFilter, public ConstraintListener {
 public:
     ~ConstraintCollisionFilter() override = default;
+
+    // A constraint between two bodies disables their collisions while it exists.
+    virtual void constraintAddedCallback(sly::physics::Constraint* constraint);
+    virtual void constraintRemovedCallback(sly::physics::Constraint* constraint);
+    // A broken constraint stops holding its bodies apart (treated as removed); a repaired
+    // one is treated as added. While the world's critical operations are locked the change
+    // waits in the world's operation queue.
+    virtual void constraintBreakingCallback(const ConstraintEvent& event);
+    virtual void constraintRepairedCallback(const ConstraintEvent& event);
+    static void constraintBreakingCallbackFromBase(ConstraintListener* base, const ConstraintEvent& event);
+    static void constraintRepairedCallbackFromBase(ConstraintListener* base, const ConstraintEvent& event);
 
     // Deleting destructor: tear down and return the object's bytes to the heap.
     static void destroyAndFree(ConstraintCollisionFilter* filter);
@@ -204,6 +221,8 @@ public:
     using CollisionFilter::isCollisionEnabled;
     bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
     bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                            const ShapeContainer& bContainer, ShapeKey bKey) const override;
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
                             const ShapeContainer& containerA, const ShapeContainer& containerB,
                             ShapeKey keyA, ShapeKey keyB) const override;
     bool isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
@@ -211,6 +230,9 @@ public:
     bool isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const override;
     static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
                                            const Collidable& b);
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& bContainer,
+                                           ShapeKey bKey);
     static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
                                            const CdBody& a, const CdBody& b, const ShapeContainer& containerA,
                                            const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB);

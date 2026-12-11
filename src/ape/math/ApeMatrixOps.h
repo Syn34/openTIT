@@ -83,6 +83,8 @@ void Matrix34InverseRigid(Matrix34& out, const Matrix34& m);
 void Matrix34CopyRotation(Matrix34& out, const Matrix34& m);
 // Copies the three axis rows whole (padding lanes included).
 void Matrix34CopyAxes(Matrix34& out, const Matrix34& m);
+// Sets the x, y, z lanes of the translation row.
+void Matrix34SetTranslation(Matrix34& m, const Vec3& t);
 
 // -- Matrix44 -------------------------------------------------------------------
 void Vec4MulMatrix44(Vec4& out, const Vec4& v, const Matrix44& m);

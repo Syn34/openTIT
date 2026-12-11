@@ -6,6 +6,10 @@ namespace hk {
 
 MemorySystem* MemorySystem::s_instance = nullptr;
 
+// @func 0x007F1A98 hkMemoryAllocator::ExtendedInterface::~ExtendedInterface
+// @func 0x007F1A68 hkMemoryAllocator::ExtendedInterface::~ExtendedInterface (deleting)
+HeapExtendedInterface::~HeapExtendedInterface() = default;
+
 // @func 0x007D3B80 hkMemorySystem::getInstance
 // @func 0x007D3B8C hkMemorySystem::getInstance (second copy)
 MemorySystem& MemorySystem::getInstance() { return *s_instance; }

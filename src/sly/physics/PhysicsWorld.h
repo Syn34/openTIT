@@ -24,6 +24,7 @@
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -515,6 +516,26 @@ public:
     void StepFrame(float dt);
     bool Stepping() const { return m_stepping; }
 
+    // Simulation clock: seconds simulated so far. The console world can step
+    // asynchronously, so its "current time" may run ahead of the last physics
+    // synchronisation instant (PSI); the PC world steps synchronously and both
+    // advance together at the end of every Step.
+    // @func 0x0092D318 hkpWorld::getCurrentTime
+    float CurrentTime() const { return m_currentTime; }
+    // @func 0x0092D324 hkpWorld::getCurrentPsiTime
+    float CurrentPsiTime() const { return m_currentPsiTime; }
+
+    // Deferred world changes (hkpWorld's pending-operation queue). Code that must
+    // not change the world while it is being iterated (callbacks during a step,
+    // or inside LockCriticalOperations) queues the change instead; the queue runs
+    // once the last lock is released or the step ends.
+    void LockCriticalOperations() { ++m_criticalLock; }
+    void UnlockCriticalOperations();
+    bool CriticalOperationsLocked() const { return m_criticalLock > 0 || m_stepping; }
+    void QueueOperation(std::function<void()> operation);
+    void ExecutePendingOperations();
+    bool HasPendingOperations() const { return !m_pendingOperations.empty(); }
+
     // Nearest object hit by the ray [from, to] whose filter word is accepted
     // against `filterInfo` (0 accepts everything).
     bool CastRayClosest(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const;
@@ -585,6 +606,11 @@ private:
     std::vector<QueuedRayCast> m_rayQueue;   // +0x38 (0x40-byte commands)
     std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
     float m_gravity = -9.81f;
+    float m_currentTime = 0.0f;
+    float m_currentPsiTime = 0.0f;
+    int m_criticalLock = 0;
+    bool m_executingPending = false;
+    std::vector<std::function<void()>> m_pendingOperations;
     uint32_t m_lastGroup = 0;
     uint32_t m_layerMask[32];
     bool m_stepping = false;

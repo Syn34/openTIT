@@ -52,9 +52,10 @@ struct SoundInstance {
     float field_160;  // NOTE: ramped value (fade target), propagated down the child tree
     int8_t registers_164[4];  // local grain registers 0..3
     PositionalParams positional_168;  // gain at +0x68 (instance +0x1D0)
-    uint8_t pad_21C[0x224 - 0x21C];
-    SoundInstance* nextActive_224;  // active handler list link
-    uint8_t pad_228[4];
+    uint8_t pad_21C[0x220 - 0x21C];
+    SoundInstance* prevActive_220;  // active handler list links
+    SoundInstance* nextActive_224;
+    void* channelParent_228;  // NOTE: parent ChannelParamTarget for per-channel inheritance (streams)
     SoundInstance* firstChild_22C;
     SoundInstance* nextSibling_230;
     uint8_t pad_234[2];
@@ -86,6 +87,14 @@ inline uint32_t HandleType(uint32_t handle) { return (handle >> 24) & 0x1F; }
 inline uint32_t HandleSlot(uint32_t handle) { return (handle >> 16) & 0xFF; }
 
 SoundInstance* GetSoundInstance(uint32_t handle);
+// Puts an instance on the active handler list (at the front when flags bit 18 is set,
+// otherwise at the back), marks its handle active and counts it in its group.
+void ActivateInstance(SoundInstance* instance);
+extern SoundInstance* g_lastActive;            // NOTE: 0x00F8E564 (list head: GetFirstHandler)
+extern int32_t g_groupActiveCounts[32];        // NOTE: 0x011D8754
+
+// Installs a handler type (index < 8) and initialises the handles of its instance slots.
+void RegisterHandlerType(HandlerType* type);
 void PauseInstance(SoundInstance* instance, bool children, uint32_t pauseBits);
 void UnpauseInstance(SoundInstance* instance, bool children, uint32_t pauseBits);
 

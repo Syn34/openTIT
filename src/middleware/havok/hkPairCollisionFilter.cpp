@@ -21,6 +21,44 @@ void PairCollisionFilter::clearAndDeallocatePairs()
     m_hashMod = -1;
 }
 
+// TODO(0x00907C84 hkpConstraintCollisionFilter::constraintAddedCallback)
+void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint*) {}
+
+// TODO(0x00907DF0 hkpConstraintCollisionFilter::constraintRemovedCallback)
+void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constraint*) {}
+
+// @func 0x009081A8 hkpConstraintCollisionFilter::constraintBreakingCallback
+void ConstraintCollisionFilter::constraintBreakingCallback(const ConstraintEvent& event)
+{
+    sly::physics::Constraint* constraint = event.constraint;
+    if (event.world->CriticalOperationsLocked())
+        event.world->QueueOperation([this, constraint] { constraintRemovedCallback(constraint); });
+    else
+        constraintRemovedCallback(constraint);
+}
+
+// @func 0x00908108 hkpConstraintCollisionFilter::constraintRepairedCallback
+void ConstraintCollisionFilter::constraintRepairedCallback(const ConstraintEvent& event)
+{
+    sly::physics::Constraint* constraint = event.constraint;
+    if (event.world->CriticalOperationsLocked())
+        event.world->QueueOperation([this, constraint] { constraintAddedCallback(constraint); });
+    else
+        constraintAddedCallback(constraint);
+}
+
+// @func 0x009081A0 hkpConstraintCollisionFilter::constraintBreakingCallback (thunk via constraint listener)
+void ConstraintCollisionFilter::constraintBreakingCallbackFromBase(ConstraintListener* base, const ConstraintEvent& event)
+{
+    static_cast<ConstraintCollisionFilter*>(base)->constraintBreakingCallback(event);
+}
+
+// @func 0x00908100 hkpConstraintCollisionFilter::constraintRepairedCallback (thunk via constraint listener)
+void ConstraintCollisionFilter::constraintRepairedCallbackFromBase(ConstraintListener* base, const ConstraintEvent& event)
+{
+    static_cast<ConstraintCollisionFilter*>(base)->constraintRepairedCallback(event);
+}
+
 // @func 0x00908A50 hkpPairCollisionFilter::~hkpPairCollisionFilter
 PairCollisionFilter::~PairCollisionFilter()
 {

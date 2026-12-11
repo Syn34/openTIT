@@ -381,11 +381,18 @@ void Matrix34CopyRotation(Matrix34& out, const Matrix34& m)
 }
 
 // @func 0x0076F510 Matrix34CopyAxes
+// @func 0x0074D744 Matrix34CopyAxes (copy 2)
 void Matrix34CopyAxes(Matrix34& out, const Matrix34& m)
 {
     out.xAxis = m.xAxis;
     out.yAxis = m.yAxis;
     out.zAxis = m.zAxis;
+}
+
+// @func 0x0074D728 Matrix34SetTranslation
+void Matrix34SetTranslation(Matrix34& m, const Vec3& t)
+{
+    SetXYZ(m.translation, t.x, t.y, t.z);
 }
 
 // @func 0x007343A0 Matrix34Identical

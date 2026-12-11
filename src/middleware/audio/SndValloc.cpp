@@ -1,12 +1,16 @@
 // 989snd voice release paths (src/common/valloc.cpp, snd_synth_interface.cpp).
 #include "middleware/audio/SndValloc.h"
 
+#include <cstdio>
+
 #include <atomic>
 #include <initializer_list>
 
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndModules.h"
+#include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndVoices.h"
 
 namespace snd::voice { extern uint32_t g_voiceTableState; }
@@ -17,9 +21,12 @@ struct HwVoiceControl {
     std::atomic<uint64_t> state_0;
     uint8_t pad_8[4];
     float level_C;  // release level/rate; finished once >= 0.2 after a key-off
+    int32_t generation_10;
 };
 struct HwVoicePlay {
     std::atomic<uint32_t> flags_0;  // bit 0: playing
+    uint8_t pad_4[0x20];
+    int32_t generation_24;          // equals the control's generation while the voice is ours
 };
 
 namespace {
@@ -144,6 +151,78 @@ void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
             next = old | kKeyOff;
         }
     } while (!control->state_0.compare_exchange_weak(old, next));
+}
+
+// @func 0x0070DFA4 StopRack
+void StopRack(void*, HwVoiceRack* rack, bool flag, uint32_t a, uint32_t b, uint32_t c) {
+    for (uint32_t i = 0; i < rack->count_98; ++i) {
+        if (!(rack->inUse_A4[i / 32] & (1u << (i % 32)))) continue;
+        HwVoice* v = &rack->voices_90[i].voice;
+        const bool playing = v->play_14->flags_0.load(std::memory_order_acquire) & 1;
+        const float level = v->control_10->level_C;
+        if ((playing || level < 0.2f) && level != 1.0e6f) HwVoiceRequestStop(v, true);
+    }
+    rack->field_44 = a;
+    rack->field_4C = c;
+    rack->field_48 = b;
+    rack->flags_80.fetch_or(flag ? 6u : 2u);
+}
+
+// @func 0x006F1BD0 SynthGetVoicePlaybackLength
+uint32_t SynthGetVoicePlaybackLength(SynthVoiceContext* ctx) {
+    if (!ctx) {
+        ErrorPrintf("snd_SynthGetVoicePlaybackLength(): %s(%d) : Invalid voice context!\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0xCB3);
+        return 0;
+    }
+    HwVoice* voice = ctx->primary_6C;
+    if (voice->play_14->generation_24 != voice->control_10->generation_10) return 0;
+    const bool playing = voice->play_14->flags_0.load(std::memory_order_acquire) & 1;
+    if (!playing && voice->control_10->level_C >= 0.2f) return 0;
+    // A hardware voice is a brbVoice module host (control = params block, play = states).
+    auto* host = reinterpret_cast<mod::ModuleHost*>(voice);
+    struct Sampler {
+        uint32_t id;
+        uint32_t lengthWord;
+        const char* error;
+    };
+    const Sampler mp3{0x0001FCB0, 0x18 / 4, "voice->GetModuleStates( SamplerMP3::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler mp3s{0x00010001, 0x18 / 4, "voice->GetModuleStates( SamplerMP3s::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler adpcm{0x00011C4F, 0x3C / 4, "voice->GetModuleStates( SamplerADPCM::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler& s = (ctx->pool_68 == 2 || ctx->pool_68 == 3) ? mp3 : ctx->pool_68 == 4 ? mp3s : adpcm;
+    void* states = nullptr;
+    const int32_t rc = mod::GetModuleStates(host, &s.id, &states);
+    if (rc != 0) std::printf(s.error, rc);
+    if (!states) return 0;  // NOTE: the original reads through the null pointer here
+    return static_cast<const uint32_t*>(states)[s.lengthWord];
+}
+
+// @func 0x006F1750 SynthGetFreeVoiceBufferId
+int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx) {
+    if (!ctx) {
+        ErrorPrintf("snd_SynthGetFreeVoiceBufferId(): %s(%d) : Invalid voice context!\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0xC2D);
+        return -1;
+    }
+    HwVoice* voice = ctx->primary_6C;
+    if (voice->play_14->generation_24 != voice->control_10->generation_10) return -1;
+    // The buffer is only handed back once the mixer has run a few frames past its submission.
+    if (static_cast<int32_t>(small2::GetGlobal11D8D54() - ctx->submitFrame_64) < 3) return -1;
+    auto* host = reinterpret_cast<mod::ModuleHost*>(voice);
+    struct Sampler {
+        uint32_t id;
+        uint32_t busyWord;
+        const char* error;
+    };
+    const Sampler mp3{0x0001FCB0, 0x1C4 / 4, "pv->GetModuleStates( SamplerMP3::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler mp3s{0x00010001, 0x1C4 / 4, "pv->GetModuleStates( SamplerMP3s::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler adpcm{0x00011C4F, 0x5C / 4, "pv->GetModuleStates( SamplerADPCM::kMID_SAMPLER, &pStates ) failed (returned %i)\n"};
+    const Sampler& s = (ctx->pool_68 == 2 || ctx->pool_68 == 3) ? mp3 : ctx->pool_68 == 4 ? mp3s : adpcm;
+    void* states = nullptr;
+    const int32_t rc = mod::GetModuleStates(host, &s.id, &states);
+    if (rc != 0) std::printf(s.error, rc);
+    if (!states) return -1;
+    return static_cast<const uint32_t*>(states)[s.busyWord] == 0 ? ctx->bufferId_60 : -1;
 }
 
 // @func 0x006F1DF4 SynthKeyOffVoice

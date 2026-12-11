@@ -31,3 +31,32 @@ const Graph* Space::FindGraph(uint32_t layer, uint32_t graphIndex) const {
 }
 
 }  // namespace navpower::area
+
+namespace navpower::area {
+
+// @func 0x00616748 SubAreaIterator::Advance
+void SubAreaIterator::Advance() {
+    auto subAreasOf = [this](int32_t i) {
+        return static_cast<const Area*>(owners_0->data_64[i])->subAreas_4;
+    };
+    const AreaList* list = subAreasOf(owner_4);
+    if (list && list->count_0 != 0) {
+        current_8 = current_8->NextSubArea();
+        if (++index_10 != count_C) return;
+    }
+    ++owner_4;
+    if (owner_4 < owners_0->count_68) {
+        const AreaList* next = subAreasOf(owner_4);
+        if (next && static_cast<int32_t>(next->count_0) > 0) {
+            current_8 = next->First();
+            count_C = next->count_0;
+            index_10 = 0;
+            return;
+        }
+    }
+    current_8 = nullptr;
+    count_C = 0;
+    index_10 = 0;
+}
+
+}  // namespace navpower::area

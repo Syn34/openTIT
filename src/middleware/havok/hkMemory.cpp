@@ -1,5 +1,7 @@
 #include "middleware/havok/hkMemory.h"
 
+#include <cstring>
+
 namespace hk {
 
 // ---------------------------------------------------------------------------
@@ -7,6 +9,25 @@ namespace hk {
 
 // @func 0x007D1CE4 hkMemoryAllocator::~hkMemoryAllocator
 MemoryAllocator::~MemoryAllocator() = default;
+
+// @func 0x007D19E4 hkMemoryAllocator::bufAlloc
+// @func 0x007F7120 hkMemoryAllocator::bufAlloc (identical copy)
+void* MemoryAllocator::bufAlloc(int& reqNumBytesInOut) { return blockAlloc(reqNumBytesInOut); }
+
+// @func 0x007D1A30 hkMemoryAllocator::bufFree
+// @func 0x007F716C hkMemoryAllocator::bufFree (identical copy)
+void MemoryAllocator::bufFree(void* p, int numBytes) { blockFree(p, numBytes); }
+
+// @func 0x007D1BE0 hkMemoryAllocator::bufRealloc
+void* MemoryAllocator::bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut)
+{
+    const int oldSize = oldNumBytes;
+    void* q = bufAlloc(reqNumBytesInOut);
+    if (q)
+        std::memcpy(q, p, std::size_t(oldSize < reqNumBytesInOut ? oldSize : reqNumBytesInOut));
+    bufFree(p, oldSize);
+    return q;
+}
 
 // Default batch allocation: one blockAlloc per block.
 // @func 0x007D1A70 hkMemoryAllocator::blockAllocBatch

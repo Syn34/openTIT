@@ -33,6 +33,8 @@ class Shape {
 public:
     virtual ~Shape() = default;
     virtual const ShapeContainer* getContainer() const { return nullptr; }
+
+    std::uint8_t m_type = 0;   // hkcdShapeType (+0x8)
 };
 
 // hkpShapeCollection: a shape that is itself the container of its children.
@@ -45,12 +47,47 @@ protected:
     bool m_disableWelding = false;   // +0x14
 };
 
-// hkpExtendedMeshShape: the child count is walked once and remembered.
+// hkpExtendedMeshShape: triangle subparts (strided user meshes) and shape subparts
+// (arrays of convex child shapes). Keys of shape-subpart children have the top bit set;
+// below it, the subpart index sits in the top m_numBitsForSubpartIndex bits and the
+// child index in the rest. The child count is walked once and remembered.
 class ExtendedMeshShape : public ShapeCollection {
 public:
+    enum MaterialIndexStridingType : std::uint8_t { MaterialIndices8 = 1, MaterialIndices16 = 2 };
+
+    // The header both subpart kinds share (hkpExtendedMeshShape::Subpart).
+    struct Subpart {
+        MaterialIndexStridingType materialIndexStridingType = MaterialIndices8;
+        std::int16_t materialStriding = 0;
+        std::uint16_t materialIndexStriding = 0;
+        const std::uint8_t* materialIndexBase = nullptr;
+        const std::uint8_t* materialBase = nullptr;   // each material starts with its filter info
+    };
+    struct TrianglesSubpart : Subpart {
+        int numTriangleShapes = 0;
+    };
+    struct ShapesSubpart : Subpart {
+        int numChildShapes = 0;
+    };
+
+    static constexpr ShapeKey kShapesSubpartBit = 0x80000000u;
+
     int getNumChildShapes() const override;
+    ShapeKey getFirstKey() const override;
+    ShapeKey getNextKey(ShapeKey key) const override;
+    std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+
+    int m_numBitsForSubpartIndex = 12;                     // +0xB4
+    const TrianglesSubpart* m_trianglesSubparts = nullptr; // +0xB8 (a lone one is embedded at +0x20)
+    int m_numTrianglesSubparts = 0;                        // +0xBC
+    const ShapesSubpart* m_shapesSubparts = nullptr;       // +0xC4
+    int m_numShapesSubparts = 0;                           // +0xC8
+    std::uint32_t m_defaultCollisionFilterInfo = 0;        // +0xE0
 
 private:
+    // Whether the child for `key` is usable (triangles must not be degenerate).
+    bool isValidChild(ShapeKey key) const;
+
     mutable std::int32_t m_cachedNumChildShapes = -1;   // +0xE4, negative until counted
 };
 

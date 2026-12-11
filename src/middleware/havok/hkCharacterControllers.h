@@ -11,11 +11,13 @@
 #include "middleware/havok/hkBroadPhaseBorder.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkResponseModifier.h"
 #include "ape/math/ApeMath.h"
 
 namespace sly::physics {
 class Body;
 class Phantom;
+class World;
 } // namespace sly::physics
 
 namespace hk {
@@ -36,7 +38,7 @@ enum : std::uint32_t {
 struct CollisionEvent {
     std::int32_t m_source;                 // index of the body the listener is attached to
     sly::physics::Body* m_bodies[2];
-    void* m_contactMgr;
+    DynamicsContactMgr* m_contactMgr;
 
     sly::physics::Body* otherBody() const { return m_bodies[1 - m_source]; }
 };
@@ -75,12 +77,37 @@ public:
 
     // hkpContactListener callbacks of the trigger body. Contacts with the trigger are
     // never solved; each callback queues an event for the post-simulation step.
+    void collisionAddedCallback(const CollisionEvent& event);
+    static void collisionAddedCallbackFromBase(ContactListener* base, const CollisionEvent& event);
     void collisionRemovedCallback(const CollisionEvent& event);
     void contactPointCallback(const ContactPointEvent& event);
     static void collisionRemovedCallbackFromBase(ContactListener* base, const CollisionEvent& event);
     static void contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event);
 
+    // What the user callback is told about a body.
+    enum EventType : int {
+        EnteredEvent = 1,
+        LeftEvent = 2,
+        EnteredAndLeftEvent = 3,
+        TriggerBodyLeftEvent = 6,   // the trigger itself left the world
+    };
+    virtual void triggerEventCallback(sly::physics::Body* body, EventType type) {}
+
+    // hkpEntityListener callbacks of the trigger body. While the trigger is in a world it
+    // listens to the world's post-simulation step and keeps the world's collision
+    // callback util attached; leaving the world reports every overlapping body as left.
+    void entityAddedCallback(sly::physics::Body* entity);
+    void entityRemovedCallback(sly::physics::Body* entity);
+    // The trigger body is being destroyed: detach as above, stop listening to the body
+    // and drop the trigger body's reference to this volume.
+    void entityDeletedCallback(sly::physics::Body* entity);
+    static void entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
+    static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
+    static void entityDeletedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
+
 private:
+    void detachFromWorld(sly::physics::World* world);
+
     enum Operation : std::int32_t { AddedOp = 0, RemovedOp = 1, ContactOp = 2, ToiOp = 3 };
 
     // Queues `operation` for `body` (which the queue keeps a reference to). Events sort

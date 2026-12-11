@@ -11,6 +11,10 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/EntityDef.h"
 #include <cstdio>
+#include <cmath>
+#include "sly/entity/PhysicsHooks.h"
+#include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "sly/camera/CameraHooks.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
@@ -484,8 +488,69 @@ void TargetableB::SpawnStackLevel(int32_t level)
     }
 }
 
-// TODO(0x00191128 TargetableB::PlaceOnStack)
-void TargetableB::PlaceOnStack() {}
+// @func 0x00191128 TargetableB::PlaceOnStack
+void TargetableB::PlaceOnStack()
+{
+    // Held by a figure: the world object simply follows the entity.
+    if (holder) {
+        object->SetLocal(transform);
+        object->MarkDirty();
+        return;
+    }
+
+    const ape::Vec3 up = { 0.0f, 1.0f, 0.0f, 0.0f };   // console global 0x01164B60
+
+    // Heading frame: forward is the z axis turned by field_1E8 about up.
+    ape::Vec3 forward = { std::sin(field_1E8), 0.0f, std::cos(field_1E8), 0.0f };
+    ape::Vec3Normalize(forward);
+    ape::Matrix34 frame;
+    frame.xAxis = { forward.z, 0.0f, -forward.x, 0.0f };
+    frame.yAxis = up;
+    frame.zAxis = forward;
+    frame.translation = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    ape::Vec3 position = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (rigidBody)
+        position = RigidBodyPosition(rigidBody);
+
+    if (parent) {
+        // Sit on the stack object, the holder offset spun about the stack's
+        // up axis by the current spin angle (+0x290).
+        stackObject->m_root->UpdateWorld(false, true);
+        frame = stackObject->GetWorld();
+        ape::Quat spin;
+        ape::QuatFromAxisAngle(spin, up, turretHeadingOffset);
+        ape::Quat offset = { stackOffset.x, stackOffset.y, stackOffset.z, 0.0f };
+        ape::Quat inverse = { -spin.x, -spin.y, -spin.z, spin.w };
+        ape::Quat tmp, rotated;
+        ape::QuatMul(tmp, spin, offset);
+        ape::QuatMul(rotated, tmp, inverse);
+        position = { frame.translation.x + rotated.x, frame.translation.y + rotated.y,
+                     frame.translation.z + rotated.z, 0.0f };
+    }
+    frame.translation = position;
+
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, frame);
+    if (!stackObject) {
+        // Free-standing: the up vector eases back to the world up (4% per
+        // call) and tilts the heading frame.
+        field_1D0 = { field_1D0.x + (up.x - field_1D0.x) * 0.04f,
+                      field_1D0.y + (up.y - field_1D0.y) * 0.04f,
+                      field_1D0.z + (up.z - field_1D0.z) * 0.04f, 0.0f };
+        ape::Vec3Normalize(field_1D0);
+        ape::Quat tilt;
+        ape::QuatRotationArc(tilt, up, field_1D0);
+        ape::Quat tilted;
+        ape::QuatMul(tilted, tilt, rotation);
+        rotation = tilted;
+    }
+    ape::QuatNormalizeInPlace(rotation);
+
+    ape::Matrix34 placed;
+    ape::Matrix34FromQuat(placed, rotation, position);
+    SetTransform(placed);
+}
 
 // @func 0x00191944 TargetableB::DetachChild
 void TargetableB::DetachChild(TargetableB* child)

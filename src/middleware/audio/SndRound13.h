@@ -171,7 +171,7 @@ float Exp2f(float x);
 
 // MultiStream "BRB" diagnostic report. Severity 0 fatal, 1 error, 2 warning, 3 info,
 // anything else client; muted when bit 2 of the report flags is set.
-extern uint32_t g_brbReportFlags;  // NOTE: 0x011E2B4C
+extern uint32_t g_brbReportFlags;  // NOTE: 0x011DB84C (brb globals 0x011D8D00 + 0x2B4C)
 void BrbReport(const char* message, int32_t severity);
 
 // MPEG-1 Layer III frame header (0xFF 0xFB sync, no CRC).

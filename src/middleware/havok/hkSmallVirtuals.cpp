@@ -560,6 +560,15 @@ void hkSolverAllocator::resetPeakMemoryStatistics()
     m_peakUse = m_currentEnd - m_bufferStart;
 }
 
+// @func 0x007FD2B8 hkSolverAllocator::getMemoryStatistics
+void hkSolverAllocator::getMemoryStatistics(MemoryStatistics& stats) const
+{
+    stats.allocated = m_bufferEnd - m_bufferStart;
+    stats.inUse = m_currentEnd - m_bufferStart;
+    stats.peakInUse = m_peakUse;
+    stats.available = m_bufferEnd - m_currentEnd;
+}
+
 // @func 0x007FD294 hkSolverAllocator::canAllocSingleBlock
 bool hkSolverAllocator::canAllocSingleBlock(int numBytes) const
 {

@@ -169,7 +169,7 @@ Character::Character(const objects::ScriptedInstanceDesc& desc) : ScriptedEntity
     // 45 degrees.
     const ape::Vec3 down = {0.0f, -1.0f, 0.0f, 0.0f};
     for (int i = 0; i < 8; ++i) {
-        aroundWords[i] = 0;
+        edgeBlock[i] = 0.0f;
         ape::Matrix34 turn;
         ape::MatrixAxisAngle(float(i) * 6.28318531f * 0.125f, turn, down);
         aroundDirections[i] = turn.zAxis;

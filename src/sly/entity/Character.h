@@ -328,6 +328,13 @@ public:
     // super jump charge, or a poisoned failed jump), 1 launch, 2 charge,
     // 3 poisoned.
     bool HandleState9(const StateMessage& msg);
+    // Entry 8: on foot (0x001978F0). Reads the player's (or AI's) input and
+    // starts every ground action (attacks, jump, sidle, crawl, carry, use,
+    // pick up, smoke bomb, roar, binocucom, pickpocket, takedown), tracks a
+    // sneak target, and runs the locomotion steps of layer 2: 0 idle,
+    // 1 walk, 2 run, 3 sprint (super sprint, sprint attack), 4 skid, 5-8
+    // sneak / combat strafe, 9-16 aimed walk / run, 17-20 aim dodge.
+    bool HandleState8(const StateMessage& msg);
     // Entry 6: curling into the ball of the <BallRoll> component (type
     // 0x2D) (0x0013A538): layer 1 steps 0 curl up, 1 roll, 2 leave.
     bool HandleState6(const StateMessage& msg);
@@ -661,10 +668,10 @@ public:
     uint8_t fadeFlags = 0x40;
     float field_3E8 = 0.0f;                         // 0x3E8 counts down to 0 in OnMessage. NOTE: role unknown
     // 0x3EC / 0x410: eight directions around the character, 45 degrees
-    // apart in the ground plane starting at +Z, each with a word cleared at
-    // construction. NOTE: readers not identified (spots around the character
-    // other entities can claim, by the look of it).
-    uint32_t aroundWords[8] = {};
+    // apart in the ground plane starting at +Z, each with a ledge block
+    // weight (1 when no ground was found one unit out that way, decaying by
+    // 0.95 a frame; AimMoveAdjust).
+    float edgeBlock[8] = {};
     ape::Vec3 aroundDirections[8] = {};
     float promptTime = -1.0f;                       // 0x490 overrides the prompts' time when not negative
     bool promptsForced = false;                     // 0x494 shows the prompts not shown from the start
@@ -731,6 +738,17 @@ struct CharacterSidleQuery {
     ape::Vec3 direction;             // +0x10 unit vector
     float radius = 0.0f;             // +0x20
     bool limitAngle = false;         // +0x24 the spline must lie within 45 degrees of `direction`
+
+    // @func 0x0074E8A0 CharacterSidleQuery::Make
+    static CharacterSidleQuery Make(const ape::Vec3& point, float radius, bool limitAngle, const ape::Vec3& direction)
+    {
+        CharacterSidleQuery query;
+        query.point = {point.x, point.y, point.z, query.point.pad};
+        query.direction = {direction.x, direction.y, direction.z, query.direction.pad};
+        query.radius = radius;
+        query.limitAngle = limitAngle;
+        return query;
+    }
 };
 // Accepts a visible sidle spline (under a parent spline only with property
 // flag 6, under any other parent only while it is visible) whose bounding

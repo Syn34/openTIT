@@ -1,10 +1,16 @@
 // See SndRound16.h.
 #include "middleware/audio/SndRound16.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
+#include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndSmall.h"
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndRound13.h"
+#include "middleware/audio/SndValloc.h"
 
 namespace snd::r16 {
 
@@ -112,8 +118,8 @@ uint32_t ComputeVoicePoolSize(const mod::ModuleLayout* layout, uint32_t count, u
     return align(total);
 }
 
-// @func 0x0070EFEC TickSource::Advance
-void TickSource::Advance(uint32_t target) {
+// @func 0x0070EFEC BrbSource::Advance
+void BrbSource::Advance(uint32_t target) {
     if (consume_3C) {
         uint32_t done = carry_60;
         while (done < target) done += consume_3C(target - done, user_50);
@@ -122,18 +128,32 @@ void TickSource::Advance(uint32_t target) {
     if (notify_40) notify_40(0);
 }
 
+// @func 0x0070E394 BrbChannel::AdvanceSources
+void BrbChannel::AdvanceSources(uint32_t target) {
+    uint32_t cur = lock_20.load();
+    for (;;) {
+        if (cur & 2) {
+            cur = lock_20.load();
+            continue;
+        }
+        if (lock_20.compare_exchange_weak(cur, cur | 2)) break;
+    }
+    for (small3::ListNode* n = list_0.head; n; n = n->next) reinterpret_cast<BrbSource*>(n)->Advance(target);
+    lock_20.fetch_and(~3u);
+}
+
 namespace {
 using SeekFn = int64_t (*)(int32_t fd, int64_t offset, int32_t whence, void* ctx);
 SeekFn SeekOf(const file::FileInterface* fi) { return reinterpret_cast<SeekFn>(fi->seek_8); }
 }  // namespace
 
 // @func 0x006FD738 StreamReader::Init
-int32_t StreamReader::Init(const file::FileInterface* fi, int32_t fd, uint32_t a, uint32_t b, void* ctx) {
+int32_t StreamReader::Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, void* ctx) {
     *this = StreamReader{};
     fi_8 = fi;
     fd_C = fd;
-    field_10 = a;
-    field_14 = b;
+    buffer_10 = buffer;
+    bufferSize_14 = bufferSize;
     position_0 = SeekOf(fi)(fd, 0, 1, ctx);
     return position_0 < 0 ? -1 : 0;
 }
@@ -153,6 +173,44 @@ int32_t StreamReader::Seek(int64_t offset, int32_t whence, void* ctx) {
     offset_1C = 0;
     position_0 = target;
     SeekOf(fi_8)(fd_C, target, 0, ctx);
+    return 0;
+}
+
+// @func 0x006FD7C8 StreamReader::Read
+int32_t StreamReader::Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_t a, int8_t b, void* ctx) {
+    using ReadFn = int32_t (*)(int32_t fd, void* dst, uint32_t size, uint32_t* got, uint32_t a, int32_t b, void* ctx);
+    const auto read = reinterpret_cast<ReadFn>(fi_8->read_C);
+    auto* out = static_cast<uint8_t*>(dst);
+    uint32_t done = 0;
+    while (done < bytes) {
+        if (const uint32_t avail = static_cast<uint32_t>(buffered_18 - offset_1C)) {
+            const uint32_t n = std::min(avail, bytes - done);
+            std::memcpy(out, buffer_10 + offset_1C, n);
+            done += n;
+            out += n;
+            offset_1C += static_cast<int32_t>(n);
+        }
+        const uint32_t remaining = bytes - done;
+        if (remaining == 0) break;
+        position_0 += offset_1C;
+        uint32_t got = 0;
+        if (remaining > bufferSize_14 / 2) {
+            // Large request: read straight into the destination.
+            if (const int32_t rc = read(fd_C, out, remaining, &got, a, b, ctx)) return rc;
+            buffered_18 = 0;
+            offset_1C = 0;
+            done += got;
+            out += got;
+            position_0 += got;
+        } else {
+            if (const int32_t rc = read(fd_C, buffer_10, bufferSize_14, &got, a, b, ctx)) return rc;
+            offset_1C = 0;
+            buffered_18 = static_cast<int32_t>(got);
+        }
+        if (got < remaining && remaining > bufferSize_14 / 2) break;  // end of file
+        if (remaining > got && remaining <= bufferSize_14 / 2) break;
+    }
+    *outRead = done;
     return 0;
 }
 
@@ -178,15 +236,12 @@ int32_t StartAsyncRead(AioOwner* owner, AioRequest* req, void* buffer, uint64_t 
     return ok ? 0 : -1;
 }
 
-StreamChannelBuffers* g_streamChannels = nullptr;
-int32_t g_streamChannelCount = 0;
-
 // @func 0x006FE9BC RelocateStreamBuffers
 void RelocateStreamBuffers(const uint8_t* start, uint32_t size, std::ptrdiff_t delta) {
     const uint8_t* end = start + size;
     auto inside = [&](const uint8_t* p) { return p >= start && p < end; };
-    for (int32_t i = 0; i < g_streamChannelCount; ++i) {
-        StreamChannelBuffers& ch = g_streamChannels[i];
+    for (int32_t i = 0; i < ms::g_streamChannelCount; ++i) {
+        ms::StreamChannelRecord& ch = ms::g_streamChannels[i];
         if (!ch.status_6A8 || !(ch.status_6A8[0] & 0x80000000u)) continue;
         if (inside(ch.writePtr_1EE0)) ch.writePtr_1EE0 += delta;
         if (inside(ch.field_1EE4)) ch.field_1EE4 += delta * 64;
@@ -272,7 +327,397 @@ void UnlinkPoolVoices(VoicePool* pool, const VoicePool* other) {
     }
 }
 
+valloc::HwVoice* g_sessionVoices[2] = {};
+std::atomic<bool> g_sessionProcessing{false};
+
+// @func 0x0070CD28 StopSession
+int32_t StopSession() {
+    constexpr uint32_t kSessionRunning = 2, kReportsMuted = 4;
+    if (!(r13::g_brbReportFlags & kSessionRunning)) {
+        mod::BrbLog(3, "brb_StopSession(): session already stopped");
+        return 0;
+    }
+    valloc::HwVoiceRequestStop(g_sessionVoices[0], true);
+    if (g_sessionVoices[1]) valloc::HwVoiceRequestStop(g_sessionVoices[1], true);
+    r13::g_brbReportFlags &= ~kSessionRunning;
+    uint32_t waitedMs = 0;
+    while (g_sessionProcessing && waitedMs < 200) {
+        small2::SleepMicroseconds(10000);
+        waitedMs += 10;
+    }
+    if (waitedMs >= 200) mod::BrbLog(2, "brb_StopSession(): session processing time-out!");
+    if (!(r13::g_brbReportFlags & kReportsMuted)) {
+        mod::BrbLog(3, "----------------------------------------");
+        mod::BrbLog(3, "\t\tbrb_StopSession(): OK");
+        mod::BrbLog(3, "----------------------------------------\n");
+    }
+    return 0;
+}
+
+// @func 0x00710454 UnlinkInstance
+void UnlinkInstance(mod::ModuleHost* host, uint32_t slot) {
+    const mod::ModuleLayout* layout = host->voice_18->layout_18;
+    const uint32_t pair = layout->links_248[slot].index;
+    if (pair >= layout->instance_244) return;
+    const uint32_t channel = host->voice_18->channel_10 >> 24;
+    small2::ChannelBlock* block = nullptr;
+    small2::GetChannelBlock(channel, &block);  // NOTE: the port keeps the channel state in g_brbChannels
+    mod::ModuleHost*& linked = host->links_20[slot - 1];
+    if (!linked) return;
+    // The channel's busy/active word (small2::AtomicState20 is just that word).
+    auto* state = reinterpret_cast<small2::AtomicState20*>(&g_brbChannels[channel].lock_20);
+    const bool sameChannel = (linked->voice_18->channel_10 >> 24) == channel;
+    const bool wasActive = sameChannel ? state->AcquireBusy() : false;
+    reinterpret_cast<uint64_t*>(reinterpret_cast<uint8_t*>(host->params_10) + 0x18)[pair] = 0;
+    linked = nullptr;
+    if (sameChannel) state->SetActive(wasActive);
+}
+
+// @func 0x0071056C UnlinkAllInstances
+void UnlinkAllInstances(mod::ModuleHost* host) {
+    for (uint32_t slot = 1; slot < 5; ++slot) UnlinkInstance(host, slot);
+}
+
+namespace {
+void InvalidSynthParameter(int line) {
+    ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", line);
+}
+}  // namespace
+
+// @func 0x006F3120 SetSamplerPitch
+void SetSamplerPitch(SamplerVoice* voice, float rateHz) {
+    if (!voice) {
+        InvalidSynthParameter(0xFA2);
+        return;
+    }
+    const uint32_t id = 0x01017A7D;  // iSampler::kMID_PITCH
+    void* data = nullptr;
+    const int32_t rc = mod::ReserveModuleParams(voice->host_6C, &id, &data);
+    if (rc != 0) std::printf("voice->LockModuleParams(iSampler::kMID_PITCH, &pparams) failed (returned %i)\n", rc);
+    if (!data) return;
+    *static_cast<float*>(data) = std::clamp(rateHz / 48000.0f, -16.0f, 16.0f);
+    mod::MarkModuleChanged(voice->host_6C, id);
+}
+
+// @func 0x006F2F88 SetVoicePan
+void SetVoicePan(PanVoice* voice, uint32_t flags, uint32_t param, const PanSource* source) {
+    if (!voice) {
+        InvalidSynthParameter(0xF7D);
+        return;
+    }
+    voice->flags_20 = flags;
+    voice->param_24 = (flags & 0x80000000u) ? 0 : param;
+    for (uint32_t i = 0; i < voice->channels_2C; ++i) {
+        const uint32_t a = source->angleA_84[i];
+        voice->angleA_30[i] = a % 360;
+        const uint32_t b = (a & 0x80000000u) ? a : source->angleB_90[i];
+        voice->angleB_3C[i] = b % 360;
+    }
+    voice->dirty_6A = 1;
+}
+
+mod::ModuleHost* g_lr1Hosts[8] = {};
+bool g_lr1GlobalFlag = false;
+
+namespace {
+// s_FindEffectSlotByHandle (inlined in the original): slot index or -1.
+int FindLr1Slot(uint32_t handle) {
+    for (int i = 0; i < 8; ++i)
+        if (r13::g_voiceHandles[i].handle_0 == handle) return i;
+    ErrorPrintf("%s(%d) : s_FindEffectSlotByHandle(): LR1 instance not found!\n",
+                "src\\common\\boomrang\\snd_synth_interface.cpp", 0x130);
+    return -1;
+}
+mod::ModuleHost* FindLr1(uint32_t handle) {
+    const int slot = FindLr1Slot(handle);
+    return slot < 0 ? nullptr : g_lr1Hosts[slot];
+}
+void MarkChannels(mod::ModuleHost* host, int32_t mask) {
+    small2::AtomicFlags10 flags{host->params_10};
+    flags.MarkChannels(mask);
+}
+struct Lr1Params {
+    uint8_t pad_0[0xC];
+    Lr1Settings settings_C;
+    uint8_t pad_40[0x30];
+    uint32_t tapFlags_70;
+    struct Tap {
+        float azimuth, elevation, level, spread;
+    } taps_74[4];
+};
+}  // namespace
+
+// @func 0x006F38D8 SetLr1Settings
+void SetLr1Settings(uint32_t handle, const Lr1Settings* settings) {
+    if (!handle || !settings) {
+        InvalidSynthParameter(0x118A);
+        return;
+    }
+    const Lr1Settings copy = *settings;
+    mod::ModuleHost* host = FindLr1(handle);
+    if (!host) return;
+    void* data = nullptr;
+    ReserveAllModuleParams(host, &data);
+    if (!data) return;
+    static_cast<Lr1Params*>(data)->settings_C = copy;
+    MarkChannels(host, 2);
+}
+
+// @func 0x006F3AE0 SetLr1Tap
+void SetLr1Tap(uint32_t handle, float level, uint32_t tap, uint32_t, uint32_t, uint32_t azimuthDeg,
+               uint32_t elevationDeg, uint32_t, uint32_t flags, float spread) {
+    if (!handle || tap >= 4 || elevationDeg > 360 || azimuthDeg > 360 || level < 0.0f || spread < 0.0f) {
+        InvalidSynthParameter(0x11D7);
+        return;
+    }
+    mod::ModuleHost* host = FindLr1(handle);
+    if (!host) return;
+    void* data = nullptr;
+    ReserveAllModuleParams(host, &data);
+    if (!data) return;
+    auto* p = static_cast<Lr1Params*>(data);
+    uint32_t f = p->tapFlags_70 & ~(2u | 4u | 0x10u);
+    if (flags & 1) f |= 2;
+    if (flags & 2) f |= 4;
+    if (g_lr1GlobalFlag) f |= 0x10;
+    p->tapFlags_70 = f;
+    constexpr float kDegToRad = 0.0174533f, kTwoPi = 6.28319f;
+    Lr1Params::Tap& t = p->taps_74[tap];
+    t.level = level;
+    t.azimuth = kTwoPi - static_cast<float>(azimuthDeg) * kDegToRad;
+    t.elevation = static_cast<float>(elevationDeg) * kDegToRad;
+    t.spread = spread;
+    MarkChannels(host, 0x180);
+}
+
+// @func 0x00715F84 AtomicBitmap::Claim
+uint32_t AtomicBitmap::Claim() {
+    uint32_t remaining = bitCount_0;
+    uint32_t word = cursor_8 / 32;
+    while (remaining) {
+        const bool partialLast = word + 1 == wordCount_4 && (bitCount_0 & 31);
+        const uint32_t bits = partialLast ? (bitCount_0 & 31) : 32;
+        for (uint32_t b = 0; b < bits; ++b) {
+            const uint32_t mask = 1u << b;
+            if (!(words_C[word].fetch_or(mask) & mask)) {
+                cursor_8 = word * 32 + b;
+                return cursor_8;
+            }
+        }
+        word = word + 1 >= wordCount_4 ? 0 : word + 1;
+        remaining -= bits;
+    }
+    return 0xFFFFFFFFu;
+}
+
+BrbChannel g_brbChannels[4];
+
+// @func 0x0070DCC0 BrbChannel::InsertSorted
+int32_t BrbChannel::InsertSorted(BrbSource* record) {
+    const uint32_t count = static_cast<uint32_t>(list_0.count);
+    const uint64_t key = (uint64_t(record->keyHi_10) << 32) | record->keyLo_14;
+    uint32_t pos = count;
+    bool placed = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const Entry& e = entries_30[i];
+        if (e.keyHi == record->keyHi_10 && e.keyLo == record->keyLo_14) return 0;
+        if (!placed && key < ((uint64_t(e.keyHi) << 32) | e.keyLo)) {
+            pos = i;
+            placed = true;
+        }
+    }
+    std::memmove(&entries_30[pos + 1], &entries_30[pos], (count - pos) * sizeof(Entry));
+    entries_30[pos] = Entry{record->keyHi_10, record->keyLo_14, record};
+    return 1;
+}
+
+// @func 0x006F7A50 ApplyChannelParams
+void ApplyChannelParams(ChannelParamTarget* target, const ChannelParamSource* source, int32_t channel,
+                        const ChannelParamTarget* parent) {
+    const uint32_t flags = source->flags_0;
+    if (flags & 0x4) {
+        float v = source->volume_4[channel];
+        if (parent) v *= parent->volume_11C;
+        if (static_cast<int32_t>(v) < 0) v = 0.0f;  // NOTE: truncating test, as in the original
+        else if (v > 1.0f) v = 1.0f;
+        target->volume_11C = v;
+    }
+    if (flags & 0x8) {
+        uint32_t a = source->azimuth_44[channel];
+        target->azimuth_130 = a;
+        if (!(a & 0x80000000u)) {
+            if (parent) a += parent->azimuth_130;
+            target->azimuth_130 = a % 360;
+        }
+    }
+    if (flags & 0x10) {
+        uint32_t e = source->elevation_84[channel];
+        if (parent) e += parent->elevation_140;
+        target->elevation_140 = e % 360;
+    }
+}
+
+mod::ModuleHost* g_lr1BusHosts[16] = {};
+
+// @func 0x006EF4FC SynthLr1Detach
+void SynthLr1Detach(uint32_t handle) {
+    if (!handle) {
+        InvalidSynthParameter(0x1121);
+        return;
+    }
+    const int slot = FindLr1Slot(handle);
+    if (slot < 0) return;
+    r13::VoiceHandleEntry& entry = r13::g_voiceHandles[slot];
+    if (entry.index_8 < 0) return;
+    // Module hosts double as hardware voices (control = params, play = states).
+    mod::ModuleHost* bus = g_lr1BusHosts[entry.index_8];
+    mod::ModuleHost* lr1 = g_lr1Hosts[slot];
+    valloc::HwVoiceRequestStop(reinterpret_cast<valloc::HwVoice*>(bus), false);
+    UnlinkInstance(bus, 1);
+    valloc::HwVoiceRequestStop(reinterpret_cast<valloc::HwVoice*>(lr1), false);
+    UnlinkAllInstances(lr1);
+    entry.index_8 = -1;
+}
+
+// @func 0x006ECD34 SynthLr1DetachApi
+void SynthLr1DetachApi(uint32_t handle) { SynthLr1Detach(handle); }
+
+// @func 0x006D73DC SynthLr1SetSettings
+void SynthLr1SetSettings(uint32_t handle, const Lr1Settings* settings) {
+    if (!settings) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0x1C7E);
+        return;
+    }
+    SetLr1Settings(handle, settings);
+}
+
+// @func 0x006D71B0 ApiSynthLr1SetTap
+void ApiSynthLr1SetTap(uint32_t handle, float level, uint32_t unused, uint32_t a, uint32_t azimuthDeg,
+                       uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread) {
+    if (level < 0.0f || level > 1.0f || spread < 0.0f || spread > 1.0f || azimuthDeg > 359 || elevationDeg > 360) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0x1B13);
+        return;
+    }
+    SynthLr1SetFirstTap(handle, level, unused, a, azimuthDeg, elevationDeg, c, flags, spread);
+}
+
+// @func 0x006ECD7C SynthLr1SetTap
+void SynthLr1SetTap(uint32_t handle, float level, uint32_t tap, uint32_t a, uint32_t b, uint32_t azimuthDeg,
+                    uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread) {
+    SetLr1Tap(handle, level, tap, a, b, azimuthDeg, elevationDeg, c, flags, spread);
+}
+
+// @func 0x006F3A9C SynthLr1SetFirstTap
+void SynthLr1SetFirstTap(uint32_t handle, float level, uint32_t, uint32_t a, uint32_t azimuthDeg,
+                         uint32_t elevationDeg, uint32_t c, uint32_t flags, float spread) {
+    SynthLr1SetTap(handle, level, 0, a, azimuthDeg, azimuthDeg, elevationDeg, c, flags, spread);
+}
+
+namespace {
+void LockBusy(std::atomic<uint32_t>& word) {
+    uint32_t cur = word.load();
+    for (;;) {
+        if (cur & 2) {
+            cur = word.load();
+            continue;
+        }
+        if (word.compare_exchange_weak(cur, cur | 2)) return;
+    }
+}
+// Releases the busy bit, leaving the low two bits at 1.
+void UnlockActive(std::atomic<uint32_t>& word) {
+    uint32_t cur = word.load();
+    while (!word.compare_exchange_weak(cur, (cur & ~3u) | 1u)) {
+    }
+}
+}  // namespace
+
+// @func 0x0070D6B0 TickRacks
+void TickRacks(uint32_t ticks) {
+    const uint32_t flags = r13::g_brbReportFlags;
+    if (!(flags & 1) || !g_sessionVoices[0] || !(flags & 2)) return;
+    for (BrbChannel& rack : g_brbChannels)
+        if (!rack.muted_1C) rack.AdvanceSources(ticks);
+}
+
+// @func 0x0070E2D4 ReapRackUnits
+void ReapRackUnits(BrbChannel* rack, uint32_t now, Allocator* allocator) {
+    small3::ListNode* next = nullptr;
+    for (small3::ListNode* n = rack->list_0.head; n; n = next) {
+        next = n->next;  // NOTE: the original reads this after freeing a removed unit
+        auto* unit = reinterpret_cast<BrbSource*>(n);
+        const uint32_t state = unit->state_80.load(std::memory_order_acquire);
+        if ((state & 2) && !(state & 4) && unit->timeout_4C.Expired()) {
+            rack->Remove(unit, allocator);
+            continue;
+        }
+        unit->field_64 = 0;
+        unit->timeout_4C.now_5C = now;
+    }
+}
+
+// @func 0x0070B26C InsertRackUnit
+int32_t InsertRackUnit(BrbSource* unit, BrbSource* anchor, int32_t after) {
+    BrbChannel& rack = g_brbChannels[unit->keyHi_10 >> 24];
+    if (rack.list_0.count == 32) {
+        mod::BrbLog(1, "brb_InsertRackUnit(): Maximum number of rack units (%d) exceeded!", 32);
+        return -1;
+    }
+    if (anchor && &g_brbChannels[anchor->keyHi_10 >> 24] != &rack) {
+        mod::BrbLog(1, "brb_InsertRackUnit(): Both rack units must be from the same rack!");
+        return -1;
+    }
+    if (rack.Add(unit, anchor, after)) return 0;
+    mod::BrbLog(1,
+                "brb_InsertRackUnit(): %s ('%s') This SID/name combination has already been used! Rack units of the "
+                "same type (SID) within the same rack MUST have unique names.",
+                unit->layout_18->name_8, unit->name_1C);
+    return -1;
+}
+
+// @func 0x0070DE54 BrbChannel::Add
+int32_t BrbChannel::Add(BrbSource* record, BrbSource* anchor, int32_t after) {
+    LockBusy(lock_20);
+    if (!InsertSorted(record)) {
+        lock_20.fetch_and(~3u);
+        return 0;
+    }
+    if (anchor) {
+        if (after == 1) list_0.InsertAfter(&record->node_0, &anchor->node_0);
+        else list_0.InsertBefore(&record->node_0, &anchor->node_0);
+    } else if (after == 1) {
+        list_0.InsertBefore(&record->node_0, list_0.head);
+    } else {
+        list_0.InsertAfter(&record->node_0, list_0.tail);
+    }
+    UnlockActive(lock_20);
+    return 1;
+}
+
+// @func 0x0070E120 BrbChannel::Remove
+void BrbChannel::Remove(BrbSource* record, Allocator* allocator) {
+    auto* const callback = record->onRemoved_44;
+    void* const callbackArg = record->onRemovedArg_48;
+    LockBusy(lock_20);
+    const uint32_t count = static_cast<uint32_t>(list_0.count);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (entries_30[i].keyHi != record->keyHi_10 || entries_30[i].keyLo != record->keyLo_14) continue;
+        if (i < count - 1) std::memmove(&entries_30[i], &entries_30[i + 1], (count - i - 1) * sizeof(Entry));
+        break;
+    }
+    list_0.Remove(&record->node_0);
+    UnlockActive(lock_20);
+    allocator->Free(record, 0x0FFF0147, 0, 0);
+    if (callback) callback(callbackArg);
+}
+
 // @func 0x00705498 ACos
 float ACos(float x) { return std::acos(x); }  // domain errors raise FE_INVALID like the original
+
+// @func 0x0070683C FModF
+float FModF(float x, float y) { return std::fmod(x, y); }
+
+// @func 0x00705DE4 SqrtF
+float SqrtF(float x) { return std::sqrt(x); }
 
 }  // namespace snd::r16

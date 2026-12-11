@@ -1675,8 +1675,37 @@ public:
     // 0x003FA828: points the game's camera mode through the configured
     // camera (configuration words 2 and 4: name and fov).
     void AimCamera();
+    // 0x003FA110, once per frame while playing: the board bobs on three
+    // sine waves (configuration word 8 the amplitude) above its base
+    // position; the tilt (degrees) springs towards the clamped input
+    // (configuration word 11 the limit) and the board's anim script goes to
+    // its "tip right" / "tip left" state when the tilt starts moving the
+    // other way; the board then turns so that its x axis follows the
+    // camera's x axis rolled by the tilt.
+    void UpdateBoard(float dt);
+    // 0x003FAF68, once per frame: until the stand-in has fallen its balance
+    // (-1..1) is pushed by the lean (configuration words 6/7: lean force
+    // and damping, field_70 the mass); fast motion plays the player's
+    // wobble states and reaching either end makes the player fall (script
+    // state 0xEA31D667) unless the game is already won. The stand-in is
+    // then placed on the board at field_E0, turned by the board tilt about
+    // the z axis and the balance point's rotation, and shown without its
+    // hidden part.
+    void UpdateBalance(float dt);
 
     const uint32_t* config = nullptr;  // +0x58 the goal's configuration words
+    float boardTilt = 0.0f;            // +0x7C degrees
+    float boardTiltVelocity = 0.0f;    // +0x84
+    float boardBob = 0.0f;             // +0x88 added to the bob, cleared every frame
+    float boardTiltInput = 0.0f;       // +0x8C -1..1 scaled by configuration word 11, cleared every frame
+    float boardBobPhase[3] = {};       // +0x90 times of the three bob waves
+    ape::Matrix34 boardBase{};         // +0xA0 the board's rest transform
+    entity::Entity* board = nullptr;   // +0x100 the balance board
+    int32_t boardTipSide = 0;          // +0x170 sign of the last tilt velocity
+    float balance = 0.0f;              // +0x68 -1..1, the stand-in falls at either end
+    float balanceVelocity = 0.0f;      // +0x6C
+    entity::Entity* player = nullptr;  // +0x124 the player whose anim script shows the wobble
+    ape::Vec3 field_150{};             // +0x150 NOTE: flipped/raised when the stand-in falls; meaning unknown
     bool field_5C = false;             // +0x5C bit 31
     uint8_t field_5D = 0;
     uint32_t field_60 = 0;

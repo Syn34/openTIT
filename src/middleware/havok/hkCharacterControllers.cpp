@@ -2,6 +2,7 @@
 // hkCharacterControllers.h.
 #include "middleware/havok/hkCharacterControllers.h"
 #include "middleware/havok/hkWorldListeners.h"
+#include "middleware/havok/hkWorldExtension.h"
 
 #include "middleware/havok/hkMemory.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -57,6 +58,21 @@ void TriggerVolume::queueEvent(sly::physics::Body* body, Operation operation)
     body->AddReference();
 }
 
+// The new contact's constraint is switched off, then the other body's arrival is queued.
+// @func 0x009D8EF4 hkpTriggerVolume::collisionAddedCallback
+void TriggerVolume::collisionAddedCallback(const CollisionEvent& event)
+{
+    ConstraintInstance* instance = event.m_contactMgr->getConstraintInstance();
+    ResponseModifier::disableConstraint(instance->owner, *instance);
+    queueEvent(event.otherBody(), AddedOp);
+}
+
+// @func 0x009D8EEC hkpTriggerVolume::collisionAddedCallback (thunk via contact listener)
+void TriggerVolume::collisionAddedCallbackFromBase(ContactListener* base, const CollisionEvent& event)
+{
+    static_cast<TriggerVolume*>(base)->collisionAddedCallback(event);
+}
+
 // @func 0x009D8E10 hkpTriggerVolume::collisionRemovedCallback
 void TriggerVolume::collisionRemovedCallback(const CollisionEvent& event)
 {
@@ -85,6 +101,64 @@ void TriggerVolume::collisionRemovedCallbackFromBase(ContactListener* base, cons
 void TriggerVolume::contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event)
 {
     static_cast<TriggerVolume*>(base)->contactPointCallback(event);
+}
+
+// @func 0x009D9174 hkpTriggerVolume::entityAddedCallback
+void TriggerVolume::entityAddedCallback(sly::physics::Body* entity)
+{
+    sly::physics::World* world = entity->GetWorld();
+    addWorldPostSimulationListener(world, this);
+    CollisionCallbackUtil::require(world);
+}
+
+void TriggerVolume::detachFromWorld(sly::physics::World* world)
+{
+    removeWorldPostSimulationListener(world, this);
+    CollisionCallbackUtil::release(world);
+
+    for (sly::physics::Body* body : m_overlappingBodies) {
+        triggerEventCallback(body, TriggerBodyLeftEvent);
+        body->RemoveReference();
+    }
+    for (EventInfo& event : m_eventQueue)
+        event.body->RemoveReference();
+    m_eventQueue.clearAndDeallocate();
+    m_overlappingBodies.clearAndDeallocate();
+}
+
+// @func 0x009DA730 hkpTriggerVolume::entityRemovedCallback
+void TriggerVolume::entityRemovedCallback(sly::physics::Body*)
+{
+    detachFromWorld(m_triggerBody->GetWorld());
+}
+
+// @func 0x009DA550 hkpTriggerVolume::entityDeletedCallback
+void TriggerVolume::entityDeletedCallback(sly::physics::Body* entity)
+{
+    if (sly::physics::World* world = m_triggerBody->GetWorld())
+        detachFromWorld(world);
+    entity->RemoveEntityListener(static_cast<const EntityListener*>(this));
+    entity->RemoveContactListener(static_cast<const ContactListener*>(this));
+    m_triggerBody = nullptr;
+    removeReference();
+}
+
+// @func 0x009D916C hkpTriggerVolume::entityAddedCallback (thunk via entity listener)
+void TriggerVolume::entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<TriggerVolume*>(base)->entityAddedCallback(entity);
+}
+
+// @func 0x009DA728 hkpTriggerVolume::entityRemovedCallback (thunk via entity listener)
+void TriggerVolume::entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<TriggerVolume*>(base)->entityRemovedCallback(entity);
+}
+
+// @func 0x009DA548 hkpTriggerVolume::entityDeletedCallback (thunk via entity listener)
+void TriggerVolume::entityDeletedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<TriggerVolume*>(base)->entityDeletedCallback(entity);
 }
 
 // @func 0x009D92D8 hkpTriggerVolume::~hkpTriggerVolume (deleting)

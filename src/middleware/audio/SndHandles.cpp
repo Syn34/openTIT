@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndSynth.h"
@@ -305,8 +306,8 @@ struct PoolRecord {
     uint8_t pad_10[0x24 - 0x10];
 };
 PoolRecord g_poolRecords[64];
-uint32_t g_poolCountA = 0;  // 0x00F8E560
-uint32_t g_poolCountB = 0;  // 0x00F8E564
+uint32_t g_poolCountA = 0;  // NOTE: address unverified (not 0x00F8E560/564: those are the active list head/tail)
+uint32_t g_poolCountB = 0;
 }  // namespace
 
 // @func 0x006E4C58 InitBlockSounds
@@ -394,6 +395,80 @@ void* ClaimFreeRecord(void* records, int32_t count, int32_t stride) {
     }
     r8::ApiSynthUnlock();
     return claimed;
+}
+
+SoundInstance* g_lastActive = nullptr;
+int32_t g_groupActiveCounts[32] = {};
+
+// @func 0x006E51E0 ActivateInstance
+void ActivateInstance(SoundInstance* instance) {
+    constexpr uint32_t kActive = 0x80000000u;
+    if (!instance || (instance->handle_0 & kActive)) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x206);
+        return;
+    }
+    r8::ApiSynthLock();
+    auto* first = reinterpret_cast<SoundInstance*>(GetFirstHandler());
+    for (SoundInstance* s = first; s; s = s->nextActive_224)
+        if (s == instance)
+            ErrorPrintf("%s(%d) : Handler %x already on list.\n", "src/common/sndhand.cpp", 0x214, instance->handle_0);
+    instance->prevActive_220 = nullptr;
+    instance->nextActive_224 = nullptr;
+    instance->handle_0 |= kActive;
+    if (!first != !g_lastActive) {
+        ErrorPrintf("%s(%d) : Corrupt handler list.\n", "src/common/sndhand.cpp", 0x230);
+        r8::ApiSynthUnlock();
+        return;
+    }
+    if (!first) {
+        g_lastActive = instance;
+        SetFirstHandler(reinterpret_cast<SoundHandler*>(instance));
+    } else if (g_lastActive == instance) {
+        ErrorPrintf("%s(%d) : Corrupt handler list.\n", "src/common/sndhand.cpp", 0x24D);
+    } else if (instance->flags_4 & (1u << 18)) {
+        instance->nextActive_224 = first;
+        first->prevActive_220 = instance;
+        SetFirstHandler(reinterpret_cast<SoundHandler*>(instance));
+    } else {
+        g_lastActive->nextActive_224 = instance;
+        instance->prevActive_220 = g_lastActive;
+        g_lastActive = instance;
+    }
+    ++g_groupActiveCounts[instance->group_10];
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E77A8 RegisterHandlerType
+void RegisterHandlerType(HandlerType* type) {
+    if (!type || type->typeIndex_4 >= 8) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x93D);
+        return;
+    }
+    r8::ApiSynthLock();
+    const uint32_t index = type->typeIndex_4;
+    if (g_handlerTypes[index]) {
+        ErrorPrintf("%s(%d) : Handler for sound type %d already registered.\n", "src/common/sndhand.cpp", 0x945, index);
+        r8::ApiSynthUnlock();
+        return;
+    }
+    g_handlerTypes[index] = type;
+    if (!type->instances_10 || type->count_8 < 0 || type->count_8 > 0x100 || type->stride_C < 0x234) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0xFD);
+        r8::ApiSynthUnlock();
+        return;
+    }
+    // Every slot gets its handle (type in bits 24..28, slot in bits 16..23, bit 0 set) and
+    // starts empty.
+    for (int32_t i = 0; i < type->count_8; ++i) {
+        auto* inst = reinterpret_cast<SoundInstance*>(type->instances_10 + i * type->stride_C);
+        inst->handle_0 = (index << 24) | (uint32_t(i) << 16) | 1;
+        inst->sound_54 = nullptr;
+        inst->attachments_58 = nullptr;
+        inst->flags_4 = 0;
+        inst->group_10 = 0;
+        for (int w = 0; w < voice::VoiceMaskWords(); ++w) inst->voiceBits_14[w] = 0;
+    }
+    r8::ApiSynthUnlock();
 }
 
 }  // namespace snd::hand

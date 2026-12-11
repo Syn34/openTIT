@@ -48,7 +48,20 @@ uint32_t DivideAligned128(uint32_t a, uint32_t b);
 
 // Per-stream record kept by the manager (0x58 bytes).
 struct StreamSlot {
-    uint8_t field_00[0x40];
+    // Async read request (CellFsAio layout up to +0x28).
+    int32_t fd_00;
+    uint32_t pad_04;
+    uint64_t offset_08;
+    uint32_t buffer_10;      // NOTE: 32-bit PS3 address; the port keeps the pointer in the request table
+    uint32_t pad_14;
+    uint64_t size_18;
+    uint64_t userData_20;
+    int32_t aioId_28;
+    int32_t aioError_2C;     // CELL_FS_* code of a failed async read
+    int32_t requested_30;    // bytes asked for
+    int32_t received_34;     // bytes delivered
+    int32_t aioResult_38;    // < 0 failed, > 0 finished, 0 pending
+    int32_t field_3C;
     int32_t field_40;
     int32_t field_44;
     int32_t field_48;
@@ -110,8 +123,34 @@ struct StreamManager {
     void SetSlot4C(int i, int32_t v) { slots[i].field_4C = v; }
     // @func 0x006FB1C8 StreamManager::SetSlot50
     void SetSlot50(int i, int32_t v) { slots[i].field_50 = v; }
+
+    // Clears the manager and splits [base, base + size) into `count` equal 128-byte aligned
+    // per-stream buffers; returns the buffer size.
+    uint32_t Init(uint32_t base, uint32_t size, uint32_t count);
 };
 static_assert(offsetof(StreamManager, slots) == 0x118);
 static_assert(offsetof(StreamManager, field_69C) == 0x69C);
+
+// One MultiStream channel record (0x1F58 bytes in the original) of the channel table.
+struct StreamChannelRecord {
+    uint32_t field_0, field_4;
+    StreamManager manager_8;
+    const uint32_t* status_6A8;  // bit 31 of the first word: channel active
+    uint8_t* readPtr_1EDC;
+    uint8_t* writePtr_1EE0;
+    uint8_t* field_1EE4;
+};
+extern StreamChannelRecord* g_streamChannels;  // NOTE: 0x00F8E94C
+extern int32_t g_streamChannelCount;           // NOTE: 0x011D8AF8
+
+// sndHost_FileAsyncIsReadComplete: state of the async read of `slot` on `channel`. Failed
+// reads are reported with the cellFs error text; a finished read that delivered fewer
+// bytes than asked becomes -4 (read past EOF).
+int32_t FileAsyncIsReadComplete(uint32_t, uint32_t, int32_t channel, int32_t slot);
+// sndHost_FileAsyncRead: starts reading `size` bytes at `offset` of `fd` into `buffer` for
+// `slot` of `channel`. 0 started, 1 busy (retry later), -4 failed. The host performs the
+// read at once and completes the slot like the original completion callback.
+int32_t FileAsyncRead(int32_t fd, void* buffer, uint32_t size, int64_t offset, uint32_t, uint32_t, uint32_t,
+                      int32_t channel, int32_t slot);
 
 }  // namespace snd::ms

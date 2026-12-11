@@ -122,6 +122,9 @@ public:
     // The velocity copy at +0x250 (x, y, z).
     // @func 0x0074C5E4 PhysicsComponent::LastVelocity
     ape::Vec3 LastVelocity() const { return {field_250.x, field_250.y, field_250.z, 0.0f}; }
+    // The velocity copy at +0x260 (x, y, z).
+    // @func 0x0074BBD0 PhysicsComponent::FrameVelocity
+    ape::Vec3 FrameVelocity() const { return {field_260.x, field_260.y, field_260.z, 0.0f}; }
     // Normal of the ground under the character (world up without ground).
     ape::Vec3 GroundNormal() const;
     // Normal of the ground around the character from four short rays cast
@@ -247,6 +250,9 @@ public:
     ape::Vec4 frameRotation = {0.0f, 0.0f, 0.0f, 1.0f};  // 0x240
     ape::Vec3 field_250 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x250 NOTE: a velocity copy
     ape::Vec3 field_260 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x260 NOTE: a velocity copy
+    // 0x198 NOTE: material id of the ground stood on (the ground state reads
+    // 15 as a special surface); not filled by the PC ground probe yet.
+    uint32_t groundMaterial = 0;
     ape::Vec3 field_270 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x270 NOTE: a velocity copy
     uint32_t field_280 = 0;                // 0x280
     ape::Vec3 gravity = {0.0f, -9.81f, 0.0f, 0.0f};      // 0x290 the physics world's gravity

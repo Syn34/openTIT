@@ -2,6 +2,7 @@
 // silence requests issued for every voice an instance owns.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 namespace snd::hand { struct SoundInstance; }
@@ -18,7 +19,9 @@ struct HwVoice {
 
 // Synth voice context: up to two hardware voices plus the free-pool it returns to.
 struct SynthVoiceContext {
-    uint8_t pad_0[0x68];
+    uint8_t pad_0[0x60];
+    int32_t bufferId_60;    // buffer the voice was last fed
+    uint32_t submitFrame_64;
     uint8_t pool_68;        // index of the free-context pool this context belongs to
     uint8_t pad_69[3];
     HwVoice* primary_6C;
@@ -35,6 +38,31 @@ void SynthKeyOffVoice(SynthVoiceContext* ctx);
 void SynthSilenceVoice(SynthVoiceContext* ctx);
 // Stops the context's hardware voices and returns the context to its free pool.
 void ReleaseVoiceContext(SynthVoiceContext* ctx);
+
+// snd_SynthGetVoicePlaybackLength: length reported by the voice's sampler module (MP3,
+// MP3 stream or ADPCM by pool type); 0 when the voice was reused or has finished.
+uint32_t SynthGetVoicePlaybackLength(SynthVoiceContext* ctx);
+
+// snd_SynthGetFreeVoiceBufferId: the voice's buffer id once its sampler no longer uses it
+// (at least 3 mixer frames after submission), otherwise -1.
+int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx);
+
+// Hardware voice rack of a synth bus: 0x30-byte voice slots with an in-use bitmap.
+struct HwVoiceSlot {
+    HwVoice voice;
+    uint8_t pad[0x30 - sizeof(HwVoice) > 0 ? 0x30 - sizeof(HwVoice) : 1];
+};
+struct HwVoiceRack {
+    uint32_t field_44, field_48, field_4C;
+    std::atomic<uint32_t> flags_80;  // bit 1: stop requested, bit 2: with flag
+    HwVoiceSlot* voices_90;
+    uint32_t count_98;
+    uint32_t inUse_A4[8];
+};
+// Stops the rack: every voice in use that is playing, or whose release has not yet
+// reached 0.2, is cut (voices already stopping are left alone); then records the three
+// values and raises the rack's stop request.
+void StopRack(void* unused, HwVoiceRack* rack, bool flag, uint32_t a, uint32_t b, uint32_t c);
 
 // Empties the free synth-context pools (static initialisation).
 void InitVoiceContextPools();

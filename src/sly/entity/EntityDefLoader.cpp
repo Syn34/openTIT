@@ -300,8 +300,11 @@ EntityDef* LoadEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
 }
 
 // @func 0x00745D88 ActorDefDesc::ActorDefDesc
+// @func 0x0074FD80 ActorDefDesc::ActorDefDesc
 // NOTE: the console initialiser takes every field as an argument; its callers
-// all pass the constants folded in here.
+// all pass the constants folded in here. 0x0074FD80 is a second out-of-line
+// copy (same code, different register allocation) used by the actor class
+// loaders.
 ActorDefDesc::ActorDefDesc(const EntityDefDesc& loader)
     : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_Actor, loader)
 {

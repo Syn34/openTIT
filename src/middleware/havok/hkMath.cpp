@@ -222,6 +222,7 @@ Matrix3 Matrix3::identity()
 }
 
 // @func 0x007F098C hkMatrix3::setMul(const hkMatrix3&, const hkMatrix3&)
+// @func 0x007F0430 hkMatrix3::setMul(const hkMatrix3&, const hkMatrix3&) (identical copy)
 void Matrix3::setMul(const Matrix3& a, const Matrix3& b)
 {
     const Matrix3 lhs = a; // `a` may alias this
@@ -236,6 +237,14 @@ void Matrix3::setMul(float s, const Matrix3& m)
 {
     for (int c = 0; c < 3; ++c)
         col[c] = m.col[c] * s;
+}
+
+// @func 0x007F03E0 hkMatrix3::addMul
+void Matrix3::addMul(const Vector4& s, const Matrix3& m)
+{
+    for (int c = 0; c < 3; ++c)
+        col[c] = {col[c].x + m.col[c].x * s.x, col[c].y + m.col[c].y * s.y, col[c].z + m.col[c].z * s.z,
+                  col[c].w + m.col[c].w * s.w};
 }
 
 // @func 0x007F062C hkMatrix3::add

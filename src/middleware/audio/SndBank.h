@@ -59,6 +59,8 @@ struct GrainList {
 };
 // Index of the first grain of type 0x2D, or -1.
 int32_t FindGrainType2D(SoundBank* bank, const GrainList* list);
+namespace hand { struct SoundInstance; }
+int32_t FindGrainType2BInInstance(hand::SoundInstance* s);
 
 extern void** g_loadedBankTable;  // 0x00F8E340
 
