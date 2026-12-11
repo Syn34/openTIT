@@ -44,6 +44,13 @@ void ReferencedObject::addReference() const
     }
 }
 
+// @func 0x007D450C hkReferencedObject::removeReferenceLockUnchecked
+void ReferencedObject::removeReferenceLockUnchecked() const
+{
+    if (isCounted() && --m_referenceCount == 0)
+        delete this;
+}
+
 // Dropping the last reference deletes the object (virtual destructor). The fast path
 // for a count of one skips the lock: nobody else can be holding the object.
 // @func 0x007D4EA8 hkReferencedObject::removeReference

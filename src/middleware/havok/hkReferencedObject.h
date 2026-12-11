@@ -19,6 +19,8 @@ public:
 
     void addReference() const;
     void removeReference() const;
+    // removeReference for callers that already hold the lock (or run single-threaded).
+    void removeReferenceLockUnchecked() const;
 
     int referenceCount() const { return m_referenceCount; }
     // Objects that live inside a loaded packfile have memSize 0 and are never counted

@@ -51,6 +51,8 @@ public:
     int findKey(Key key) const;
 
     int capacity() const { return m_hashMod + 1; }
+    // The slot table (capacity() entries; free slots hold kEmptyKey), for iteration.
+    const Pair* slots() const { return m_elem; }
     int size() const { return m_numElems & ~kDontDeallocateFlag; }
 
 private:

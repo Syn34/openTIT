@@ -348,6 +348,17 @@ struct QuatWxyz {
 };
 QuatWxyz QuatMultiply(const QuatWxyz& a, const QuatWxyz& b);
 void QuatNormalize(QuatWxyz& q);  // falls back to identity for a zero quaternion
+// Rigid transform (rows = rotated axes, row 3 = translation) from a rotation and offset.
+void BuildTransform(Mat44& out, const QuatWxyz& q, const Vec3& t);
+// Bounding box of the eight transformed corners of `box`.
+Aabb TransformAabb(const Aabb& box, const Mat44& m);
+// Plane n.p = d.
+struct PlaneEq {
+    Vec3 normal;
+    float d;
+};
+// The six inward-facing planes of `box` placed by `m` (axis 0 min, axis 0 max, axis 1 ...).
+void BuildBoxPlanes(const Aabb& box, const Mat44& m, PlaneEq out[6]);
 
 // Behaviour objects that defer to an optional "override" object at +0x14.
 struct BehaviourOverride {

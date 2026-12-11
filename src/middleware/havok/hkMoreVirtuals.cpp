@@ -366,4 +366,54 @@ void hkpMotion::getInertiaInvLocalBox(Matrix3& out) const
     out.col[2] = Vector4{0.0f, 0.0f, m_inertiaAndMassInv.z, 0.0f};
 }
 
+// The per-axis inertia, the inverse clamped away from zero (to FLT_MIN).
+// @func 0x00922FEC hkpBoxMotion::getInertiaLocal
+void hkpMotion::getInertiaLocalBox(Matrix3& out) const
+{
+    constexpr float kMinInverse = 2.2253124e-38f;
+    auto inertiaOf = [](float inv) { return 1.0f / (inv > kMinInverse ? inv : kMinInverse); };
+    out.col[0] = Vector4{inertiaOf(m_inertiaAndMassInv.x), 0.0f, 0.0f, 0.0f};
+    out.col[1] = Vector4{0.0f, inertiaOf(m_inertiaAndMassInv.y), 0.0f, 0.0f};
+    out.col[2] = Vector4{0.0f, 0.0f, inertiaOf(m_inertiaAndMassInv.z), 0.0f};
+}
+
+// @func 0x00923404 hkpBoxMotion::getInertiaInvWorld
+void hkpMotion::getInertiaInvWorldBox(Matrix3& out) const
+{
+    Matrix3 scaled;
+    scaled.col[0] = m_rotation.col[0] * m_inertiaAndMassInv.x;
+    scaled.col[1] = m_rotation.col[1] * m_inertiaAndMassInv.y;
+    scaled.col[2] = m_rotation.col[2] * m_inertiaAndMassInv.z;
+    out.setMulTransposed(scaled, m_rotation);
+}
+
+// Only the diagonal of the given tensor is used; the inverse mass is kept.
+// @func 0x009231E4 hkpBoxMotion::setInertiaLocal
+void hkpMotion::setInertiaLocalBox(const Matrix3& inertia)
+{
+    m_inertiaAndMassInv.x = 1.0f / inertia.col[0].x;
+    m_inertiaAndMassInv.y = 1.0f / inertia.col[1].y;
+    m_inertiaAndMassInv.z = 1.0f / inertia.col[2].z;
+}
+
+// @func 0x0092317C hkpBoxMotion::setInertiaInvLocal
+void hkpMotion::setInertiaInvLocalBox(const Matrix3& inertiaInv)
+{
+    m_inertiaAndMassInv.x = inertiaInv.col[0].x;
+    m_inertiaAndMassInv.y = inertiaInv.col[1].y;
+    m_inertiaAndMassInv.z = inertiaInv.col[2].z;
+}
+
+// @func 0x0092289C hkpMotion::setMass
+void hkpMotion::setMass(float mass)
+{
+    setMassInv(mass == 0.0f ? 0.0f : 1.0f / mass);
+}
+
+// @func 0x00922DD8 hkpBoxMotion::setMass
+void hkpMotion::setMassBox(float mass)
+{
+    setMassInv(1.0f / mass);
+}
+
 } // namespace hk::more

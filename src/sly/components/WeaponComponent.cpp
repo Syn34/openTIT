@@ -1,4 +1,5 @@
 // openTIT - <Weapon> component (see WeaponComponent.h).
+#include "ape/world/ApeBase.h"
 #include "sly/components/WeaponComponent.h"
 
 #include "sly/components/ComponentHooks.h"
@@ -327,6 +328,28 @@ bool WeaponComponent::AimFrame(ape::Matrix34& out, uint32_t point, entity::Entit
             out.translation.y = from.y + (to.y - from.y) * fraction;
     }
     return true;
+}
+
+// @func 0x00755890 WeaponComponent::SetAimPoint
+void WeaponComponent::SetAimPoint(const ape::Vec3* point)
+{
+    if (!point) {
+        flags &= ~uint32_t(kFlag_FireAlways);
+        return;
+    }
+    flags |= kFlag_FireAlways;
+    aimPoint = {point->x, point->y, point->z, aimPoint.pad};
+}
+
+// @func 0x007558E0 WeaponComponent::NextMuzzleFrame
+ape::Matrix34 WeaponComponent::NextMuzzleFrame() const
+{
+    ape::Matrix34 aim = ape::world::kWorldIdentity;
+    Shot shot;
+    shot.frame = ape::world::kWorldIdentity;
+    shot.aim = &aim;
+    MuzzleFrame(shot, nextWeapon, nullptr);
+    return shot.frame;
 }
 
 // @func 0x00294DD0 WeaponComponent::PlayPointScript

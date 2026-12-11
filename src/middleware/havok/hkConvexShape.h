@@ -1,0 +1,112 @@
+// hkpConvexShape's query interface, as far as the shapes that wrap a convex child need
+// it: the wrapper answers each query by asking its child and moving the answer into
+// its own frame.
+#pragma once
+#include <cstdint>
+#include <cstring>
+
+#include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkShapeContainer.h"
+
+namespace hk {
+
+struct Aabb {
+    Vector4 min;
+    Vector4 max;
+};
+
+// hkVector4::setInt24W / getInt24W: a vertex id kept in the w component of a point as a
+// float of the form 0x3F00xxxx (so it stays a harmless number in [0.5, 1)).
+inline void setVertexId(Vector4& v, int id)
+{
+    const std::uint32_t bits = 0x3F000000u | std::uint32_t(id);
+    std::memcpy(&v.w, &bits, sizeof bits);
+}
+inline int vertexId(const Vector4& v)
+{
+    std::uint32_t bits;
+    std::memcpy(&bits, &v.w, sizeof bits);
+    return int(bits & 0xFFFFu);
+}
+
+// hkpShape::CalcSizeForSpuInput (flags only; not read by the wrappers).
+struct CalcSizeForSpuInput;
+
+class ConvexShape : public Shape {
+public:
+    // Bounding box of the shape placed by `localToWorld`, grown by `tolerance`.
+    virtual void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const = 0;
+    // Bytes the shape needs on an SPU, or -1 when it does not fit in `spuBufferSizeLeft`.
+    virtual int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const = 0;
+    // Furthest point along `direction`; w carries the vertex id.
+    virtual void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const = 0;
+    // Turns vertex ids (as found in supporting vertices) back into points, w = id.
+    virtual void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const = 0;
+    virtual void getCentre(Vector4& centreOut) const = 0;
+    virtual int getNumCollisionSpheres() const = 0;
+    // Fills `buffer` (getNumCollisionSpheres() entries, w = radius) and returns it.
+    virtual const Vector4* getCollisionSpheres(Vector4* buffer) const = 0;
+    // max over the shape of dot(point, direction): the support point's projection
+    // plus the convex radius along the direction.
+    virtual float getMaximumProjection(const Vector4& direction) const;
+    virtual void getFirstVertex(Vector4& vertexOut) const = 0;
+
+    float m_radius = 0.0f;   // convex radius (+0x10)
+};
+
+// hkpBoxShape: a box of the given half extents around the origin, rounded by the
+// convex radius. Its 8 corners are its vertices; corner i is negative along x, y, z
+// where bits 0, 1, 2 of i are set.
+class BoxShape : public ConvexShape {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    // The 8 corners, w = radius.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+
+    Vector4 m_halfExtents;   // +0x20
+};
+
+// hkpConvexVerticesShape: a convex hull. Its vertices are stored transposed four at a
+// time (x0..x3, y0..y3, z0..z3); vertex id i is lane i % 4 of block i / 4.
+class ConvexVerticesShape : public ConvexShape {
+public:
+    struct FourVectors {
+        Vector4 x, y, z;
+    };
+
+    // The cached box around the hull, rotated and grown by radius and tolerance.
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    // One sphere of the convex radius per vertex.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+
+    Vector4 m_aabbHalfExtents;              // +0x20
+    Vector4 m_aabbCenter;                   // +0x30
+    const FourVectors* m_rotatedVertices = nullptr;   // +0x40
+    int m_numRotatedVertices = 0;
+    int m_numVertices = 0;                  // +0x4C
+
+private:
+    Vector4 vertex(int i) const
+    {
+        const FourVectors& block = m_rotatedVertices[i >> 2];
+        const int lane = i & 3;
+        return {(&block.x.x)[lane], (&block.y.x)[lane], (&block.z.x)[lane], 0.0f};
+    }
+};
+
+// hkpCapsuleShape: the segment A-B swept by the radius. A is vertex 0, B vertex 16.
+class CapsuleShape : public ConvexShape {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    // The two end spheres.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+
+    Vector4 m_vertexA;   // +0x20
+    Vector4 m_vertexB;   // +0x30
+};
+
+} // namespace hk

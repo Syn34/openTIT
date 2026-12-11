@@ -28,6 +28,10 @@
 #include "sly/game/AppRuntime.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/Character.h"
+#include "sly/components/Components.h"
+#include "sly/components/ComponentHooks.h"
+#include "ape/anim/ApeAnimScript.h"
 
 #include <algorithm>
 #include <cmath>
@@ -190,6 +194,52 @@ ape::Vec3 InteractivePropC::CrosshairPoint() const
         m.xAxis.z * offset.x + m.yAxis.z * offset.y + m.zAxis.z * offset.z + m.translation.z, 0.0f};
     return {muzzle.x + m.zAxis.x * kCrosshairDistance, muzzle.y + m.zAxis.y * kCrosshairDistance,
             muzzle.z + m.zAxis.z * kCrosshairDistance, 0.0f};
+}
+
+// @func 0x001E1628 InteractivePropC::UpdateTarget
+void InteractivePropC::UpdateTarget()
+{
+    constexpr float kViewRayLength = 200.0f;
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    ape::Vec3 aimPoint = CrosshairPoint();
+    target = nullptr;
+
+    if (phantomB) {
+        auto* fixed = static_cast<camera::FixedCameraMode*>(cameraMode);
+        const ape::Matrix34& frame = fixed ? fixed->transform : transform;
+        target = FindTargetAlong(frame, propDef->floats26C[1], propDef->floats26C[2], false);
+        return;
+    }
+
+    auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this));
+    if (!weapon)
+        return;
+    weapon->flags &= ~components::WeaponComponent::kFlag_FireAlways;
+    if (!cameraMode)
+        return;
+
+    // The view ray starts where the gun's position projects onto it.
+    const ape::Matrix34& view = static_cast<camera::FixedCameraMode*>(cameraMode)->transform;
+    const ape::Vec3& eye = view.translation;
+    const ape::Vec3& dir = view.zAxis;
+    const ape::Vec3& gun = gunObject ? gunObject->GetWorld().translation : transform.translation;
+    const float along = dir.x * (gun.x - eye.x) + dir.y * (gun.y - eye.y) + dir.z * (gun.z - eye.z);
+    const ape::Vec3 from{eye.x + dir.x * along, eye.y + dir.y * along, eye.z + dir.z * along, 0.0f};
+    const ape::Vec3 to{eye.x + dir.x * kViewRayLength, eye.y + dir.y * kViewRayLength,
+                       eye.z + dir.z * kViewRayLength, 0.0f};
+
+    // Collision layer 15, the turret's own render id as the group it ignores.
+    const uint32_t filter = (GetRenderId() << 16) | 0xFu;
+    physics::RayHit hit;
+    if (physics::CastRayClosest(from, to, filter, hit)) {
+        const float t = hit.fraction;
+        aimPoint = {from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t, 0.0f};
+        Entity* entity = hit.entity;
+        if (entity && (entity->typeBits[0] & 0x2u) && static_cast<ScriptedEntity*>(entity)->CanBeDamaged())
+            target = entity;
+    }
+    weapon->flags |= components::WeaponComponent::kFlag_FireAlways;
+    weapon->aimPoint = aimPoint;
 }
 
 // @func 0x001DFEA0 InteractivePropC::UpdateCrosshair
@@ -426,6 +476,384 @@ void InteractivePropC::InteractionCancel()
     savedUserHealth = 0.0f;
     if (EntityComponent* comp = character->GetComponent00())
         comp->ResetState();
+}
+
+// -- InteractivePropC state machine ------------------------------------------------------
+
+namespace {
+// Anim script states of the turret and its HUD elements.
+constexpr uint32_t kScriptState_TurretOpen = 0xCBF1C4F3u;   // the turret's script when the user sits down
+constexpr uint32_t kHudState_TargetAcquired = 0xF7BC9E12u;
+constexpr uint32_t kHudState_TargetLost = 0xD66F128Bu;
+constexpr uint32_t kHudState_Overheated = 0xD3056E7Fu;
+constexpr uint32_t kHudState_Cooled = 0x8C9B1A38u;
+constexpr uint32_t kAction_Dismount = 9;                     // control action that leaves a script mount
+constexpr float kFireReleaseIdleTime = 0.5f;
+
+// 0..1 eased with half a cosine wave (0 at t = 0, 1 at t = 1).
+float CosineEase(float t)
+{
+    constexpr float kPi = 3.14159265f;
+    return (ape::FastCos(kPi * (1.0f - t)) + 1.0f) * 0.5f;
+}
+
+void PlayHudScriptState(hud::HudObject* element, uint32_t state)
+{
+    if (element && element->animScript)
+        static_cast<ape::ApeAnimScriptInstance*>(element->animScript)->SetStateAndUpdate(state);
+}
+
+// `from`'s rotation turned towards `toRotation` by `t`, at `translation`,
+// with normalised axes.
+ape::Matrix34 BlendRotation(const ape::Matrix34& from, const ape::Matrix34& to, float t, const ape::Vec3& translation)
+{
+    ape::Quat a, b, q;
+    ape::QuatFromMatrix34(a, from);
+    ape::QuatFromMatrix34(b, to);
+    ape::QuatSlerp(q, a, b, t);
+    ape::Matrix34 m;
+    ape::Matrix34FromQuat(m, q, translation);
+    return ape::Matrix34NormalizeAxes(m);
+}
+} // namespace
+
+// TODO(0x001E0468 InteractivePropC::AimStep)
+void InteractivePropC::AimStep(float dt, Entity* target)
+{
+    (void)dt;
+    (void)target;
+    UpdateAimFrame();
+}
+
+// @func 0x001E2088 InteractivePropC::OnMessage
+bool InteractivePropC::OnMessage(const Message& message)
+{
+    if (message.type != kMsg_Update)
+        return true;
+    const float dt = message.dt;
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    EntityComponent* interaction = EntityInteraction(this);
+    Entity* user = InteractionUser(interaction);
+    const float timeInState = TimeInState(0);
+    const auto weaponOf = [](InteractivePropC* self) {
+        return static_cast<components::WeaponComponent*>(EntitySkin(self));
+    };
+    const auto userPlayer = [user]() { return int(int8_t(user->flags >> 24)); };
+    // The heat meter of the user's player HUD follows the barrel's heat.
+    const auto showHeat = [&]() {
+        GamePlayer& player = g_game->Player(userPlayer());
+        player.HoldMeter(player.meterMax * (heat / propDef->floats1E4[0]));
+    };
+    const auto queueAimSync = [this]() {
+        g_game->AddCallback(1, reinterpret_cast<void*>(&InteractivePropC::SyncAimFrameCallback), this, this);
+    };
+    const auto animDone = [](Entity* entity) {
+        auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent());
+        return anim->IsDone(0, false);
+    };
+
+    shotTimer += dt;
+    EjectUser();
+
+    switch (GetState(0)) {
+    case 0:   // setup
+        if (propDef->field_178)
+            keyObject = FindEntity(propDef->field_178);
+        SetState(0, 1);
+        return false;
+
+    case 1:   // idle
+        if (gunObject)
+            gunObject->SetLocalTransform(baseFrame);
+        else if (object)
+            object->SetLocalTransform(baseFrame);
+        if (auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this)))
+            weapon->SetFireOnce(false);
+        aimFrame = baseFrame;
+        if ((propFlags & 0x80) && keyObject)
+            keyObject->SetTransform(SeatFrame(transform));
+        break;
+
+    case 2: {   // the key object slides into the seat
+        const ape::Matrix34 seat = SeatFrame(transform);
+        const ape::Matrix34 start = keyObject->transform;
+        const float w = CosineEase(std::min(timeInState, 1.0f));
+        const ape::Vec3& a = start.translation;
+        const ape::Vec3& b = seat.translation;
+        const ape::Vec3 position{a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w, 0.0f};
+        keyObject->SetTransform(BlendRotation(start, seat, w, position));
+        if (timeInState > 1.0f) {
+            keyObject->SetFlag80(true, -1);
+            SetState(0, 3);
+        }
+        return true;
+    }
+
+    case 3: {   // the user takes the turret
+        GameCamera* camera = g_game->camera;
+        ape::Matrix34 view = gunObject ? gunObject->GetWorld() : transform;
+        const ape::Vec3 offset = DefField140(this);
+        view.translation = {
+            view.xAxis.x * offset.x + view.yAxis.x * offset.y + view.zAxis.x * offset.z + view.translation.x,
+            view.xAxis.y * offset.x + view.yAxis.y * offset.y + view.zAxis.y * offset.z + view.translation.y,
+            view.xAxis.z * offset.x + view.yAxis.z * offset.y + view.zAxis.z * offset.z + view.translation.z,
+            view.translation.pad};
+        if (!cameraMode) {
+            cameraMode = new camera::FixedCameraMode(camera, view, g_playerTurretCameraFOV, nullptr);
+            camera->PushMode(g_playerTurretCameraEaseInTime, cameraMode, false);
+        }
+        static_cast<camera::FixedCameraMode*>(cameraMode)->SetView(view);
+        if (!propDef->field_1A1)
+            user->SetVisible(false, true, true, true);
+        SetTurretMode(0);
+        if (keyObject)
+            keyObject->SetVisible(true, true, true, true);
+        if (animScript)
+            animScript->SetState(kScriptState_TurretOpen);
+        SetState(0, 4);
+        if (propDef->field_1A0)
+            userStartFrame = user->transform;
+        else
+            user->SetFlag80(true, -1);
+        return true;
+    }
+
+    case 4:   // the seat blend is set up after the definition's delay
+        if (!propDef->field_1A0 || turretMode != 0 || !(timeInState > propDef->floats1D0[0]))
+            break;
+        {
+            SetState(0, 5);
+            ape::Matrix34 seat;
+            ape::Matrix34FromQuat(seat, propDef->rotation1C0, propDef->field_1B0);
+            const ape::Matrix34& frame = gunObject ? gunObject->GetWorld() : transform;
+            ape::world::Matrix34Mul(seat, seat, frame);
+            ape::QuatFromMatrix34(seatBlend.fromRotation, user->transform);
+            ape::QuatFromMatrix34(seatBlend.toRotation, seat);
+            seatBlend.fromPosition = user->transform.translation;
+            seatBlend.toPosition = seat.translation;
+        }
+        break;
+
+    case 5:   // the user is blended into the seat, then attached
+        if (propDef->field_1A0 && turretMode == 0 && !user->attachParent) {
+            const float start = propDef->floats1D0[0];
+            const float end = propDef->floats1D0[1];
+            const float t = start < end ? std::clamp(timeInState / (end - start), 0.0f, 1.0f) : 1.0f;
+            ape::Quat rotation;
+            ape::QuatSlerp(rotation, seatBlend.fromRotation, seatBlend.toRotation, t);
+            const ape::Vec3& a = seatBlend.fromPosition;
+            const ape::Vec3& b = seatBlend.toPosition;
+            const ape::Vec3 position{a.x * (1.0f - t) + b.x * t, a.y * (1.0f - t) + b.y * t,
+                                     a.z * (1.0f - t) + b.z * t, 0.0f};
+            ape::Matrix34 frame;
+            ape::Matrix34FromQuat(frame, rotation, position);
+            user->SetTransform(frame);
+            if (t == 1.0f) {
+                // The turret takes the collision layer of the user's body.
+                EntityComponent* physics = user->GetComponent00();
+                if (physics && PhysicsCompRigidBody(physics))
+                    SetCollisionFilterLow(components::PhysicsComponentFilterInfo(physics) & 0x1Fu);
+                EntityChildLink link;
+                link.offset = propDef->field_1B0;
+                link.rotation = propDef->rotation1C0;
+                link.partName = propDef->field_1A4;
+                link.flags |= kChild_KeepOnDetach;
+                link.child = user;
+                AttachChild(link);
+            }
+        }
+        if (turretMode == 0 && animDone(this))
+            SetTurretMode(1);
+        if (g_game->camera->TopMode() != cameraMode || turretMode == 0)
+            break;
+        SetState(0, 6);
+        if (propDef->bufferSize > 1) {
+            Entity* character = user && user->HasTypeBit(3) ? user : nullptr;
+            const uint32_t player = uint32_t(int8_t(character->flags >> 24));
+            g_game->ShowPlayerHudScreen(player, propDef->buffer, true);
+            GamePlayer& block = g_game->Player(int(player));
+            block.HoldMeter(block.meterMax * (heat / propDef->floats1E4[0]));
+        }
+        break;
+
+    case 6: {   // operating
+        if (keyObject)
+            keyObject->SetTransform(SeatFrame(transform));
+        queueAimSync();
+        const AppPlayer& pad = GetAppRuntime().players[0];
+        const uint32_t pressed = pad.inputFlags & pad.inputMask;
+        if (pressed & ape::input::kButton_L3) {
+            static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+            if (hudTextA)
+                hudTextA->ShowText(g_playerTurretMsgDisplayTime, nullptr, true, false, nullptr, kNoTint);
+            if (hudTextB)
+                hudTextB->ShowText(g_playerTurretMsgDisplayTime, nullptr, true, false, nullptr, kNoTint);
+        }
+        Entity* inRange = nullptr;
+        if (phantomA) {
+            auto* fixed = static_cast<camera::FixedCameraMode*>(cameraMode);
+            const ape::Matrix34 frame = fixed ? fixed->transform : transform;
+            inRange = FindTargetAlong(frame, propDef->floats204[13], propDef->floats204[14], false);
+        }
+        AimStep(dt, inRange);
+        UpdateCrosshair();
+        Entity* previous = target;
+        if (g_playerTurretAlwaysUpdateReticleProbe)
+            UpdateTarget();
+        if (!previous && target)
+            PlayHudScriptState(hudPrompt, kHudState_TargetAcquired);
+        else if (previous && !target)
+            PlayHudScriptState(hudPrompt, kHudState_TargetLost);
+
+        fireHoldTime += dt;
+        components::WeaponComponent* weapon = weaponOf(this);
+        if (pad.inputFlags & ape::input::kButton_R1) {
+            bool fire = true;
+            if (overheatState != 0) {
+                // The barrel spins up first (mode 2's clip).
+                if (turretMode == 2 && !animDone(this))
+                    fire = false;
+                else
+                    SetTurretMode(2);
+            } else if (pad.inputMask & ape::input::kButton_R1) {
+                fireHoldTime = 0.0f;
+                if (turretMode != 2)
+                    SetTurretMode(2);
+            }
+            if (fire && weapon) {
+                if (propDef->bools268[2] && target) {
+                    weapon->SetAimPoint(nullptr);
+                    weapon->SetTarget(target, false);
+                } else if (user) {
+                    // Straight down the camera's view, along the muzzle's direction.
+                    const ape::Matrix34& view = g_game->camera->transform;
+                    const ape::Matrix34 muzzle = weapon->NextMuzzleFrame();
+                    const ape::Vec3 point{view.translation.x + muzzle.zAxis.x * 100.0f,
+                                          view.translation.y + muzzle.zAxis.y * 100.0f,
+                                          view.translation.z + muzzle.zAxis.z * 100.0f, 0.0f};
+                    weapon->SetAimPoint(&point);
+                    weapon->SetTarget(nullptr, false);
+                }
+                weapon->SetFireOnce(true);
+                const float rate = propDef->floats1E4[6] < shotTimer ? propDef->floats1E4[2] : propDef->floats1E4[3];
+                heat += rate * dt;
+            }
+        } else {
+            if (weapon) {
+                weapon->SetFireOnce(false);
+                weapon->SetTarget(nullptr, false);
+            }
+            if (pad.released & ape::input::kButton_R1)
+                fireHoldTime = 0.0f;
+            const float rate = propDef->floats1E4[6] < shotTimer ? propDef->floats1E4[4] : propDef->floats1E4[5];
+            heat -= rate * dt;
+            if (turretMode == 2) {
+                if (overheatState == 0 ? fireHoldTime > kFireReleaseIdleTime : animDone(this))
+                    SetTurretMode(1);
+            }
+        }
+
+        heat = std::clamp(heat, 0.0f, propDef->floats1E4[0]);
+        if (heat >= propDef->floats1E4[0]) {
+            PlayHudScriptState(hud::Hud().meterB, kHudState_Overheated);
+            PlayHudScriptState(hudPrompt, kHudState_Overheated);
+            if (auto* skin = weaponOf(this)) {
+                skin->SetFireOnce(false);
+                skin->SetTarget(nullptr, false);
+            }
+            hudPrompt->Show(true, true, false);
+            SetState(0, 7);
+            SetTurretMode(3);
+        }
+        showHeat();
+
+        // Script-mounted turrets let the user get off with the dismount action.
+        if (propDef->mode == 1 && user && user->HasTypeBit(3)) {
+            auto* character = static_cast<Character*>(user);
+            if (character->field_17C) {
+                const auto* input =
+                    static_cast<const components::ControlComponent::Input*>(character->field_17C->DataBlockB());
+                if (input && input->WentDown(kAction_Dismount))
+                    ScriptMount(user);
+            }
+        }
+        break;
+    }
+
+    case 7:   // overheated: cools down
+        if (propDef->field_200) {
+            const float w = CosineEase(std::min(timeInState, 1.0f));
+            aimFrame = BlendRotation(aimFrame, ape::world::kWorldIdentity, w, aimFrame.translation);
+        } else if (propDef->field_201) {
+            AimStep(dt, nullptr);
+        }
+        queueAimSync();
+        UpdateCrosshair();
+        showHeat();
+        heat -= dt * propDef->floats1E4[4];
+        if (heat <= 0.0f) {
+            static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+            PlayHudScriptState(hud::Hud().meterB, kHudState_Cooled);
+            PlayHudScriptState(hudPrompt, kHudState_Cooled);
+            hudPrompt->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+            if (target)
+                PlayHudScriptState(hudPrompt, kHudState_TargetAcquired);
+            SetState(0, 6);
+        }
+        break;
+
+    case 8: {   // leaving: the gun swings back to rest
+        showHeat();
+        const float swingTime = propDef->floats204[0];
+        if (swingTime > 0.0f) {
+            const float w = CosineEase(std::min(timeInState / swingTime, 1.0f));
+            aimFrame = BlendRotation(aimFrame, ape::world::kWorldIdentity, w, aimFrame.translation);
+            queueAimSync();
+            if (timeInState < swingTime)
+                break;
+        }
+        SetTurretMode(4);
+        SetState(0, 9);
+        break;
+    }
+
+    case 9:   // the user is let go
+        showHeat();
+        if (timeInState > propDef->floats1D0[2] && user->attachParent == this) {
+            DetachChild(user);
+            ReleaseCamera();
+        }
+        if (turretMode == 4 && animDone(this)) {
+            if (EntityComponent* comp = user->GetComponent0D())
+                comp->SetOption((turretFlags & kTurret_Comp0DWasOn) != 0);
+            if (user && user->HasTypeBit(3))
+                static_cast<Character*>(user)->LeaveInteractState();
+            InteractionWithdraw(interaction);
+        }
+        break;
+
+    case 10:   // the user was hit
+        SetState(0, 11);
+        SetTurretMode(5);
+        ShowPrompts(false);
+        [[fallthrough]];
+    case 11:
+        queueAimSync();
+        showHeat();
+        if (!(turretFlags & kTurret_KeepCamera) && timeInState > propDef->floats1D0[3])
+            ReleaseCamera();
+        if (turretMode == 5 && animDone(user))
+            turretFlags |= kTurret_EjectUser;
+        break;
+
+    case 12:   // ejected
+        queueAimSync();
+        break;
+
+    default:
+        break;
+    }
+    return true;
 }
 
 // -- TweenActor ------------------------------------------------------------------------

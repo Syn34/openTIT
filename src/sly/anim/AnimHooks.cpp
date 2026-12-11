@@ -744,7 +744,8 @@ void HkPoseBoneModelSpace(HkaPose* pose, int32_t bone, ape::Matrix34& out)
 
 namespace sly {
 namespace anim {
-// TODO(0x007DFEF8 Havok buffered stream reader): the port reads unbuffered.
+// The port reads unbuffered here; Havok's buffered reader is hk::BufferedStreamReader
+// (middleware/havok/hkStream.h).
 HkStreamReader* HkNewBufferedReader(HkStreamReader* inner, int) { return inner; }
 // TODO(0x007D48C4 hkReferencedObject::addReference): see HkRemoveReference.
 void HkAddReference(void*) {}

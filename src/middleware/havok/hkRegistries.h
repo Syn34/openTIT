@@ -1,0 +1,63 @@
+// Havok's run-time registries: classes by name (hkDefaultClassNameRegistry), type
+// infos by name (hkTypeInfoRegistry) and classes by vtable (hkVtableClassRegistry).
+#pragma once
+#include <cstdint>
+
+#include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkCachedHashMap.h"
+#include "middleware/havok/hkMap.h"
+#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkString.h"
+#include "middleware/havok/hkTypeInfo.h"
+
+namespace hk {
+
+class DefaultClassNameRegistry : public ReferencedObject {
+public:
+    ~DefaultClassNameRegistry() override;
+    static void destroyAndFree(DefaultClassNameRegistry* registry);
+
+    // Registers under `name`, or under the class's own name when none is given.
+    virtual void registerClass(const Class* klass, const char* name = nullptr);
+    virtual const Class* getClassByName(const char* name) const;
+    virtual void getClasses(Array<const Class*>& classesOut) const;
+
+    // Registers every class of a null-terminated list.
+    void registerList(const Class* const* classes);
+    // Registers every class another registry knows.
+    void merge(const DefaultClassNameRegistry& other);
+
+private:
+    CachedStringMap m_map;
+};
+
+class TypeInfoRegistry : public ReferencedObject {
+public:
+    ~TypeInfoRegistry() override;
+    static void destroyAndFree(TypeInfoRegistry* registry);
+
+    void registerTypeInfo(const TypeInfo* info);
+    const TypeInfo* findTypeInfo(const char* name) const;
+    // Copies every entry of another registry.
+    void merge(const TypeInfoRegistry& other);
+
+private:
+    CachedStringMap m_map;
+};
+
+class VtableClassRegistry : public ReferencedObject {
+public:
+    ~VtableClassRegistry() override;
+    static void destroyAndFree(VtableClassRegistry* registry);
+
+    void registerVtable(const void* vtable, const Class* klass);
+    const Class* getClassFromVtable(const void* vtable) const;
+    // The class of a polymorphic object, found through its vtable pointer.
+    const Class* getClassFromVirtualInstance(const void* object) const;
+    void getClasses(Array<const Class*>& classesOut) const;
+
+private:
+    HashMap<std::uint64_t> m_map;   // vtable -> class
+};
+
+} // namespace hk

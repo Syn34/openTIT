@@ -640,11 +640,13 @@ public:
     Entity* target = nullptr;                 // 0x2D8
     float shotTimer = 0.0f;                   // 0x2E0 cleared by each shot
     int32_t overheatState = 0;                // 0x2E4
-    // 0x2E8 bit 7: a user is to be put off the turret. NOTE: set by the
-    // update (0x001E2088, not ported).
+    // 0x2E8 bit 7: a user is to be put off the turret (set by OnMessage
+    // when the hit clip of state 11 ends).
     uint8_t turretFlags = 0;
     enum TurretFlags : uint8_t {
         kTurret_Comp0DWasOn = 0x20,   // bit 5: the user's component 0x0D was on before mode 4
+        // bit 6: the camera stays after a hit. NOTE: no writer is known.
+        kTurret_KeepCamera  = 0x40,
         kTurret_EjectUser   = 0x80,
     };
 
@@ -677,6 +679,13 @@ public:
     // World point 200 units ahead of the active fire point of the skin's
     // weapon, in the frame of gunObject (zero without a skin) (0x001DFC58).
     ape::Vec3 CrosshairPoint() const;
+    // Picks the turret's target and where its weapon aims. With phantom B
+    // the target is the first one in the definition's range along the
+    // camera's (or the turret's) frame. Otherwise a ray runs down the
+    // camera's view from level with the gun to 200 units ahead: a damageable
+    // entity it hits becomes the target, and the weapon aims at the hit (or
+    // at the crosshair point when nothing is hit) (0x001E1628).
+    void UpdateTarget();
     // Moves the prompt element's object to the crosshair point projected
     // into the HUD's 3D view (0x001DFEA0).
     void UpdateCrosshair();
@@ -690,6 +699,32 @@ public:
     ape::Matrix34 SeatFrame(const ape::Matrix34& fallback) const;
     // Game world callback running SyncAimFrame on `entity` (0x001E514C).
     static void SyncAimFrameCallback(void* owner, Entity* entity);
+
+    // The turret's state machine (layer 0, update messages only):
+    //  0 setup (finds the key object), 1 idle (gun at rest, the key object
+    //  sits in the seat once opened), 2 the key object slides into the seat,
+    //  3 the user takes the turret (camera pushed, user hidden), 4/5 the user
+    //  is blended into the seat and attached, 6 operating (aim, targets,
+    //  firing and heat), 7 overheated (cooling down), 8/9 leaving (the gun
+    //  swings back, the user is let go), 10/11 the user was hit (thrown off),
+    //  12 ejected (0x001E2088).
+    bool OnMessage(const Message& message) override;
+    // Turns the aim frame by the aim input (and towards `target` when given)
+    // for `dt` seconds (0x001E0468). NOTE: only
+    // the frame update is ported; the rotation step is not.
+    void AimStep(float dt, Entity* target);
+    // The seat blend of states 4/5: the user's rotation and position at the
+    // start and in the seat. NOTE: the console keeps it in the state data of
+    // layer 0.
+    struct SeatBlend {
+        ape::Vec4 fromRotation{0.0f, 0.0f, 0.0f, 1.0f};
+        ape::Vec4 toRotation{0.0f, 0.0f, 0.0f, 1.0f};
+        ape::Vec3 fromPosition{};
+        ape::Vec3 toPosition{};
+    };
+    SeatBlend seatBlend;
+    ape::Matrix34 userStartFrame{};           // 0x280 the user's transform when it took the turret
+    float fireHoldTime = 0.0f;                // 0x2C4 time the fire button has been held
 };
 
 // HUD time and texts of the turret prompts (see InteractivePropC).

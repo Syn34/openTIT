@@ -20,7 +20,8 @@ struct AreaList;
 struct Area {
     uint32_t field_0;      // non-zero while the area is live
     AreaList* subAreas_4;  // dynamic areas carved out of this one (may be null)
-    uint8_t pad_8[0x10 - 0x8];
+    uint32_t field_8;
+    const Area* searchParent_C;  // area a breadth-first search reached this one from
     small::Vec3 center_10;   // bounding sphere of the polygon
     float radius_1C;
     uint32_t pad_20;
@@ -89,7 +90,9 @@ struct Graph {
 };
 
 struct PlanLayer {
-    uint8_t pad_0[0x20];
+    uint8_t pad_0[0x18];
+    uint32_t field_18;  // non-zero once the layer holds graphs (NOTE: exact meaning unknown)
+    int32_t graphCount_1C;
     const Graph* graphs_20[1];  // NOTE: real length unknown
 };
 
@@ -106,7 +109,10 @@ struct SpaceGraphs {
 struct Space {
     uint32_t pad_0[2];
     uint32_t id_8;
-    uint8_t pad_C[0x7C - 0xC];
+    uint8_t pad_C[0x28 - 0xC];
+    small3::QuatWxyz rotation_28;  // space orientation
+    uint32_t pad_38;
+    small3::Mat44 toWorld_3C;  // space frame -> world
     small3::Mat44 toLocal_7C;  // world -> space frame
     const SpaceGraphs* graphs_BC;
 

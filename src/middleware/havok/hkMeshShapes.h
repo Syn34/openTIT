@@ -8,15 +8,26 @@
 
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
+#include "middleware/havok/hkConvexShape.h"
 
 namespace hk {
 
 enum : std::uint8_t { kShapeTypeTriangle = 2 };   // hkcdShapeType::TRIANGLE
 
 // hkpTriangleShape (as built for a mesh child).
-class TriangleShape : public Shape {
+// Vertices 0-2 are the corners; 3-5 the same corners moved by the extrusion.
+class TriangleShape : public ConvexShape {
 public:
-    float m_radius = 0.0f;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return 0x60; }
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getCentre(Vector4& centreOut) const override;
+    int getNumCollisionSpheres() const override { return m_isExtruded ? 6 : 3; }
+    // The corners (and their extruded copies), w = radius.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    void getFirstVertex(Vector4& vertexOut) const override { vertexOut = m_vertices[0]; }
+
     std::uint16_t m_weldingInfo = 0;
     std::uint8_t m_weldingType = 0;
     bool m_isExtruded = false;
@@ -27,13 +38,37 @@ public:
 // hkpConvexTranslateShape / hkpConvexTransformShape (as built for a container
 // child): a convex child placed by a translation or a full transform.
 enum : std::uint8_t { kShapeTypeConvexTranslate = 10, kShapeTypeConvexTransform = 11 };
-class ConvexTranslateShape : public Shape {
+class ConvexTranslateShape : public ConvexShape {
 public:
-    const Shape* m_childShape = nullptr;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    // A child stored right behind the wrapper travels with it; otherwise only the wrapper
+    // counts and the child's size is remembered for a separate transfer.
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getCentre(Vector4& centreOut) const override;
+    int getNumCollisionSpheres() const override;
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    float getMaximumProjection(const Vector4& direction) const override;
+    void getFirstVertex(Vector4& vertexOut) const override;
+
+    const Shape* m_childShape = nullptr;   // always convex
+    mutable int m_childShapeSizeForSpu = 0;
     Vector4 m_translation{0.0f, 0.0f, 0.0f, 0.0f};
+
+private:
+    const ConvexShape& child() const { return *static_cast<const ConvexShape*>(m_childShape); }
+    // Moves a point of the child by the translation, keeping its w (vertex id / radius).
+    Vector4 translated(const Vector4& p) const
+    {
+        return {p.x + m_translation.x, p.y + m_translation.y, p.z + m_translation.z, p.w};
+    }
 };
 class ConvexTransformShape : public Shape {
 public:
+    // Asks the convex child.
+    int getNumCollisionSpheres() const;
+
     const Shape* m_childShape = nullptr;
     Transform m_transform;
 };

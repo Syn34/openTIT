@@ -227,6 +227,8 @@ struct GraphIndex {
 
     // Rebuilds the tree over every graph of the owner, boxes grown by a margin.
     void Rebuild();
+    // Box around everything indexed: the tree root's box and every unindexed graph's box.
+    small2::Box Bounds() const;
 };
 
 // NOTE: view of a plan layer (area::PlanLayer): its graph slots and the index over them.
@@ -264,6 +266,20 @@ private:
 void FindClosestAreas(SpaceGraphs& space, const Vec3& p, const AreaFilter* filter, float radius,
                       int32_t limit, HeapArray<const Area*>& out);
 
+// Appends to `out` every graph of `space` whose box overlaps `box`.
+void CollectGraphsInBox(SpaceGraphs& space, const small2::Box& box, HeapArray<const Graph*>& out);
+
+// True when no blocking edge (a wall, or a link into an area `filter` excludes) of any
+// area of `space` passes through the box of full size `size` centred at `center` and
+// rotated by `rotation`.
+bool IsBoxClearOfWalls(SpaceGraphs& space, const Vec3& center, const small3::QuatWxyz& rotation,
+                       const Vec3& size, const AreaFilter& filter);
+
+// Same test for the slab of thickness `thickness` around the triangle tri[0..2] (the
+// triangle swept both ways along its normal).
+bool IsPrismClearOfWalls(SpaceGraphs& space, const Vec3 tri[3], float thickness,
+                         const AreaFilter& filter);
+
 // Traversal class of an area under a filter: -1 when the filter blocks it, otherwise the
 // larger of its base class (bits 20..23 of shape_2C) and, when an exclusion bit matches a
 // static area, its penalty class (bits 16..19).
@@ -272,18 +288,28 @@ uint32_t AreaTraversalClass(const Area& area, const AreaFilter& filter);
 // Incremental walk over a graph's areas: kd-tree leaves first, then the dynamic areas;
 // areas with sub-areas are reported through their sub-areas.
 struct AreaTreeIterator {
-    struct Pending {
-        const AreaTreeNode* node;
-        float distance;
-    };
-    uint8_t pad_0[0x10];
+    Vec3 point_0;  // query sphere, world frame
+    float radius_C;
     const Graph* graph_10;
-    Pending stack_14[128];
-    Pending* top_424;
+    Vec3 localPoint_14;  // query sphere in the tree's frame
+    float localRadius_20;
+    const AreaTreeNode* stack_24[256];
+    const AreaTreeNode** top_424;  // slot of the current leaf; pending nodes lie below it
     bool dynamicPhase_428;
     area::SubAreaIterator subAreas_42C;
 
     const Area* Current() const;
+    bool Finished() const;
+    // Starts at the first area whose bounding sphere touches the sphere (p, radius).
+    void Begin(const Vec3& p, float radius, const Graph& graph);
+    // Moves to the next area whose bounding sphere touches the query sphere.
+    void Advance();
+
+private:
+    const Area* OwnerArea() const;          // tree leaf or dynamic area (before sub-areas)
+    bool PopToLeaf();                       // false once the tree is exhausted
+    void EnterSubAreas(const Area* owner);  // starts the owner's sub-area walk, if any
+    bool Step();                            // next area of any distance; false when finished
 };
 
 // Cursor over a graph's areas: static areas [static_0, staticEnd_4), then the dynamic area
@@ -384,6 +410,8 @@ struct BvhPointCursor {
 // NOTE: a runtime-initialised NavPower global (0x011ACDF8 + 0x20); its value is not in the
 // binary. The port starts it at FLT_MAX (unbounded search).
 extern float g_closestAreaSearchRadius;
+// The graph index of plan layer `layer` (null when the layer is out of range).
+SpaceGraphs* GraphsOfLayer(const area::SpaceGraphs& graphs, uint32_t layer);
 
 // Per-layer entry points on a space's plan layers (layer > 31 or an empty layer: nothing).
 void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,

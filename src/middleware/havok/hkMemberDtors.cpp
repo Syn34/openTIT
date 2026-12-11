@@ -828,4 +828,32 @@ void destroySparselyAnimatedInt(void* obj) { destroyImage<SparselyAnimatedIntIma
 // @func 0x00859B70 hkxSparselyAnimatedInt::~hkxSparselyAnimatedInt (deleting)
 void destroyAndFreeSparselyAnimatedInt(void* obj) { destroyAndFreeImage<SparselyAnimatedIntImage>(obj); }
 
+// hkpListShape: hkpShapeCollection header, then the child infos (16 bytes each, the
+// child shape first), each holding a reference to its shape.
+namespace {
+struct ListShapeChildInfo {
+    RequiredRef shape;
+    std::uint8_t rest[12];
+};
+struct ListShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x18 - 0x8];
+    Array<ListShapeChildInfo> childInfo;
+};
+// hkpConvexListShape: convex header and container, then the child shape references.
+struct ConvexListShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x44 - 0x8];
+    Array<RequiredRef> childShapes;
+};
+} // namespace
+// @func 0x008943C0 hkpListShape::~hkpListShape
+void destroyListShape(void* obj) { destroyImage<ListShapeImage>(obj); }
+// @func 0x00894278 hkpListShape::~hkpListShape (deleting)
+void destroyAndFreeListShape(void* obj) { destroyAndFreeImage<ListShapeImage>(obj); }
+// @func 0x008A2D88 hkpConvexListShape::~hkpConvexListShape
+void destroyConvexListShape(void* obj) { destroyImage<ConvexListShapeImage>(obj); }
+// @func 0x008A2C30 hkpConvexListShape::~hkpConvexListShape (deleting)
+void destroyAndFreeConvexListShape(void* obj) { destroyAndFreeImage<ConvexListShapeImage>(obj); }
+
 } // namespace hk

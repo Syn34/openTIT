@@ -2,10 +2,12 @@
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavSpatial.h"
 
+#include <limits>
 #include <vector>
 
 namespace navpower::replay {
@@ -232,9 +234,24 @@ int32_t GetClosestAreas(const SharedRef& space, const Vec3* pos, uint32_t layer,
     if (found.data) r8::Memory().Free(found.data);
     return count;
 }
-// TODO(0x0062D874 IsStraightLineReachable)
-bool IsStraightLineReachable(const SharedRef&, const Vec3*, const Vec3*, uint32_t, const PathSpec*) {
-    return false;
+// @func 0x0062D874 IsStraightLineReachable
+bool IsStraightLineReachable(const SharedRef& space, const Vec3* startPos, const Vec3* endPos,
+                             uint32_t layer, const PathSpec* spec) {
+    NavLock lock;
+    replay::LogIsStraightLineReachable(HandleOf(space), startPos, endPos, layer, spec);
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj) return false;
+    const Vec3 from = small3::TransformPoint(spaceObj->toLocal_7C, *startPos);
+    const Vec3 to = small3::TransformPoint(spaceObj->toLocal_7C, *endPos);
+    const spatial::AreaFilter filter = FilterOf(spec);
+    const area::Area* fromArea = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, from, layer, &filter);
+    const area::Area* toArea = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, to, layer, &filter);
+    if (!fromArea || !toArea) return false;
+    // Reachable in a straight line: a corridor of areas joins the two projected points
+    // along the vertical plane through them.
+    const Vec3 a = spatial::ClosestPointOnArea(*fromArea, from, nullptr);
+    const Vec3 b = spatial::ClosestPointOnArea(*toArea, to, nullptr);
+    return edgewalk::FindCorridorPath(a, fromArea, b, toArea, filter, nullptr);
 }
 // @func 0x00630C08 GetClosestArea
 void GetClosestArea(spaces::AreaRef* out, const SharedRef& space, const Vec3* pos, uint32_t layer,
@@ -262,14 +279,94 @@ spaces::AreaRef* GetClosestAreaInDefaultSpace(spaces::AreaRef* out, const Vec3* 
     return out;
 }
 
-// TODO(0x0062E5A8 CheckTriangleFit)
-bool CheckTriangleFit(const SharedRef&, const replay::Triangle*, float, uint32_t, const PathSpec*, void*) {
-    return false;
+namespace {
+
+// NOTE: search radius read from a runtime NavPower tuning global (0x011AD0C8 + 0xC) whose
+// value is not in the binary; unlimited here.
+float g_fitSearchRadius = std::numeric_limits<float>::max();
+
+bool AreaAllowed(const area::Area& a, const spatial::AreaFilter& f) {
+    if (a.IsDynamic()) {
+        const uint32_t bits = a.ExcludeBits();
+        const bool excluded = f.mode_0 == 0 ? (f.exclusion_4 & bits) != 0 : (f.exclusion_4 & ~bits) == 0;
+        if (excluded) return false;
+    }
+    return a.includeBits_24 == 0 || (f.inclusion_8 & a.includeBits_24) != 0;
 }
-// TODO(0x0062EE58 CheckBoxFit)
-bool CheckBoxFit(const SharedRef&, const Vec3*, const replay::Rotation*, const replay::Slot14Value*, uint32_t,
-                 const PathSpec*, void*) {
-    return false;
+
+}  // namespace
+
+// @func 0x0062E5A8 CheckTriangleFit
+bool CheckTriangleFit(const SharedRef& space, const replay::Triangle* tri, float height, uint32_t layer,
+                      const PathSpec* spec, void* outResult) {
+    NavLock lock;
+    replay::LogCheckTriangleFit(HandleOf(space), tri, height, layer, spec);
+    auto* result = static_cast<TriangleFitResult*>(outResult);
+    if (result) {
+        result->triangle_4 = *tri;
+        result->fits_0 = 0;
+    }
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj || layer > 31) return false;
+    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->graphs_BC, layer);
+    if (!graphs) return false;
+
+    Vec3 local[3] = {small3::TransformPoint(spaceObj->toLocal_7C, tri->v0),
+                     small3::TransformPoint(spaceObj->toLocal_7C, tri->v1),
+                     small3::TransformPoint(spaceObj->toLocal_7C, tri->v2)};
+    const Vec3 centroid{(local[0].x + local[1].x + local[2].x) / 3.0f,
+                        (local[0].y + local[1].y + local[2].y) / 3.0f,
+                        (local[0].z + local[1].z + local[2].z) / 3.0f};
+    const spatial::AreaFilter filter = FilterOf(spec);
+    const area::Area* area = spatial::FindClosestArea(*graphs, centroid, &filter, g_fitSearchRadius);
+    if (!area || !AreaAllowed(*area, filter)) return false;
+
+    // Drop the triangle onto the mesh: move it so its centroid lies on the closest area.
+    const Vec3 onMesh = spatial::ClosestPointOnArea(*area, centroid, nullptr);
+    const Vec3 shift{onMesh.x - centroid.x, onMesh.y - centroid.y, onMesh.z - centroid.z};
+    for (Vec3& v : local) v = {v.x + shift.x, v.y + shift.y, v.z + shift.z};
+
+    const bool fits = spatial::IsPrismClearOfWalls(*graphs, local, height, filter);
+    if (result) {
+        result->triangle_4 = {small3::TransformPoint(spaceObj->toWorld_3C, local[0]),
+                              small3::TransformPoint(spaceObj->toWorld_3C, local[1]),
+                              small3::TransformPoint(spaceObj->toWorld_3C, local[2])};
+        result->fits_0 = fits;
+    }
+    return fits;
+}
+
+// @func 0x0062EE58 CheckBoxFit
+bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation* rot,
+                 const replay::Slot14Value* extents, uint32_t layer, const PathSpec* spec, void* outResult) {
+    NavLock lock;
+    replay::LogCheckBoxFit(HandleOf(space), pos, rot, extents, layer, spec);
+    auto* result = static_cast<BoxFitResult*>(outResult);
+    if (result) {
+        result->position_4 = *pos;
+        result->fits_0 = 0;
+    }
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj || layer > 31) return false;
+    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->graphs_BC, layer);
+    if (!graphs) return false;
+
+    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const spatial::AreaFilter filter = FilterOf(spec);
+    const area::Area* area = spatial::FindClosestArea(*graphs, local, &filter, g_fitSearchRadius);
+    if (!area || !AreaAllowed(*area, filter)) return false;
+    const Vec3 onMesh = spatial::ClosestPointOnArea(*area, local, nullptr);
+
+    // NOTE: the caller's four rotation floats are used in their stored order as NavPower's
+    // scalar-first quaternion.
+    small3::QuatWxyz q{rot->x, rot->y, rot->z, rot->w};
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz localRotation = small3::QuatMultiply(spaceObj->rotation_28, q);
+    const Vec3 size{extents->x, extents->y, extents->z};
+    if (result) result->position_4 = small3::TransformPoint(spaceObj->toWorld_3C, onMesh);
+    const bool fits = spatial::IsBoxClearOfWalls(*graphs, onMesh, localRotation, size, filter);
+    if (result) result->fits_0 = fits;
+    return fits;
 }
 
 }  // namespace navpower::api

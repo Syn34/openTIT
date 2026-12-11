@@ -65,6 +65,18 @@ struct hkpMotion {
     void getInertiaCharacterUnchecked(Matrix3& out) const;
     void getInertiaInvDiagonal(Matrix3& out) const;
     void getInertiaInvLocalBox(Matrix3& out) const;   // per-axis inverse inertia
+    // Box-like motions keep a per-axis inverse inertia in body space.
+    void getInertiaLocalBox(Matrix3& out) const;
+    void getInertiaInvWorldBox(Matrix3& out) const;   // R * diag * R^T
+    void setInertiaLocalBox(const Matrix3& inertia);
+    void setInertiaInvLocalBox(const Matrix3& inertiaInv);
+    // hkpMotion::setMassInv (the base virtual): the inverse mass lives in w.
+    // NOTE: dispatches statically in the port; no motion type overrides it here.
+    void setMassInv(float massInv) { m_inertiaAndMassInv.w = massInv; }
+    // A zero mass means infinite mass (inverse 0).
+    void setMass(float mass);
+    // The box motion's version does not guard against a zero mass.
+    void setMassBox(float mass);
     void setInertiaDiagonal(const Matrix3& inertia);  // uses the largest diagonal entry
     void setInertiaInvDiagonal(const Matrix3& inertiaInv); // uses the smallest one
     // Sphere-like motions: the inverse inertia is the same in every frame.

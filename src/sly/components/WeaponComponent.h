@@ -46,6 +46,16 @@ public:
 
     // The entity the shots aim at (one reference held; 0x00296758).
     void SetTarget(entity::Entity* target, bool keep);
+    // Asks for a shot at the next chance (kFlag_FireOnce) or withdraws the
+    // request.
+    // @func 0x0074DC24 WeaponComponent::SetFireOnce
+    void SetFireOnce(bool on) { flags = on ? (flags | kFlag_FireOnce) : (flags & ~uint32_t(kFlag_FireOnce)); }
+    // Aims at a fixed point (kFlag_FireAlways with aimPoint) or, with null,
+    // goes back to aiming at the target (0x00755890).
+    void SetAimPoint(const ape::Vec3* point);
+    // Frame the next point (nextWeapon) fires from, without an origin
+    // override (0x007558E0).
+    ape::Matrix34 NextMuzzleFrame() const;
     // A new random shot interval between the bounds (0x0025DD60).
     float ComputeInterval();
     // Level shown through the first point's script (states 0x5611CBE0 + level,

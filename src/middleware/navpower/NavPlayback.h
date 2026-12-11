@@ -47,6 +47,15 @@ void GetClosestArea(spaces::AreaRef* out, const SharedRef& space, const Vec3* po
                     const PathSpec* spec);
 spaces::AreaRef* GetClosestAreaInDefaultSpace(spaces::AreaRef* out, const Vec3* pos, uint32_t layer,
                                               const PathSpec* spec);
+// Results of the fit queries: whether the shape fits, and where it was moved to (world).
+struct TriangleFitResult {
+    uint8_t fits_0;
+    replay::Triangle triangle_4;
+};
+struct BoxFitResult {
+    uint8_t fits_0;
+    Vec3 position_4;
+};
 bool CheckTriangleFit(const SharedRef& space, const replay::Triangle* tri, float height, uint32_t layer,
                       const PathSpec* spec, void* outResult);
 bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation* rot,

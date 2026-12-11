@@ -76,4 +76,34 @@ void StringBuf::printf(const char* fmt, ...)
     }
 }
 
+// @func 0x007EEF70 hkStringBuf::operator=(const hkStringBuf&)
+StringBuf& StringBuf::operator=(const StringBuf& other)
+{
+    if (this != &other)
+        m_chars.assign(other.m_chars.begin(), other.m_chars.end());
+    return *this;
+}
+
+// @func 0x007EEEC0 hkStringBuf::startsWith
+bool StringBuf::startsWith(const char* prefix) const
+{
+    const char* s = cString();
+    while (*prefix) {
+        if (*s != *prefix)
+            return false;
+        ++s;
+        ++prefix;
+    }
+    return true;
+}
+
+// @func 0x007EEE50 hkStringBuf::chompStart
+void StringBuf::chompStart(int n)
+{
+    const int count = n < getLength() ? n : getLength();
+    if (count <= 0)
+        return;
+    m_chars.erase(m_chars.begin(), m_chars.begin() + count);
+}
+
 } // namespace hk

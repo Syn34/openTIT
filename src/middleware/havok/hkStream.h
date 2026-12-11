@@ -89,10 +89,22 @@ public:
     bool seekTellSupported() const;
     bool seek(int offset, SeekWhence whence) override;
     int tell() const override;
+    static void destroyAndFree(BufferedStreamReader* reader);
+
+    // Marks within the buffer: rewinding works until the buffer is refilled. setMark
+    // fails when `markLimit` bytes would not fit in the buffer.
+    // @func 0x007DFE3C hkBufferedStreamReader::markSupported
+    bool markSupported() const { return m_capacity != 0; }
+    bool setMark(int markLimit);
+    bool rewindToMark() override;
 
 private:
-    // Refills the (fully consumed) buffer from the stream; false at the end.
+    // Refills the (fully consumed) buffer from the stream; false at the end. Drops a
+    // buffer mark.
     bool refill();
+
+    int m_bufferMark = -1;
+    int m_markLimit = -1;
 
     StreamReader* m_stream = nullptr;
     char* m_buf = nullptr;

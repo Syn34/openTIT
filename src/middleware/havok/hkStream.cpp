@@ -204,6 +204,7 @@ bool MemoryStreamReader::seek(int offset, SeekWhence whence)
 
 // -- hkBufferedStreamReader ------------------------------------------------------
 
+// @func 0x007DFEF8 hkBufferedStreamReader::hkBufferedStreamReader
 BufferedStreamReader::BufferedStreamReader(StreamReader* stream, int bufferSize)
     : m_stream(stream), m_buf(new char[std::size_t(bufferSize)]), m_capacity(bufferSize)
 {
@@ -211,6 +212,7 @@ BufferedStreamReader::BufferedStreamReader(StreamReader* stream, int bufferSize)
         m_stream->addReference();
 }
 
+// @func 0x007E0064 hkBufferedStreamReader::~hkBufferedStreamReader
 BufferedStreamReader::~BufferedStreamReader()
 {
     if (m_stream)
@@ -218,8 +220,34 @@ BufferedStreamReader::~BufferedStreamReader()
     delete[] m_buf;
 }
 
+// @func 0x007DFFAC hkBufferedStreamReader::~hkBufferedStreamReader (deleting)
+void BufferedStreamReader::destroyAndFree(BufferedStreamReader* reader)
+{
+    const int size = reader->m_memSizeAndFlags;
+    reader->~BufferedStreamReader();
+    MemoryRouter::getInstance().heap().blockFree(reader, size);
+}
+
+// @func 0x007DFB78 hkBufferedStreamReader::setMark
+bool BufferedStreamReader::setMark(int markLimit)
+{
+    m_bufferMark = m_cur;
+    m_markLimit = markLimit;
+    return markLimit <= m_capacity;
+}
+
+// @func 0x007DFBA0 hkBufferedStreamReader::rewindToMark
+bool BufferedStreamReader::rewindToMark()
+{
+    if (m_bufferMark < 0)
+        return false;
+    m_cur = m_bufferMark;
+    return true;
+}
+
 bool BufferedStreamReader::refill()
 {
+    m_bufferMark = -1;
     m_cur = 0;
     m_size = m_stream ? m_stream->read(m_buf, m_capacity) : 0;
     if (m_size < 0)

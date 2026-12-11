@@ -1036,6 +1036,26 @@ public:
     // the item is taken out (target state 4).
     void UpdateHudFlight(float dt);
     static void HudFlightCallback(void* owner, Entity* entity);
+    // 0x001FFA00: sets the flight up: hudPath[0] is the item's screen
+    // point, hudPath[3] the screen point of the HUD counter object of the
+    // reward kind (coins / masks: the counter's object named by the
+    // definition's field_1C0) or the kind's ItemCollect.*EndHudPos; the
+    // middle points lie HudCollectSplinePt1/2Percent along the way, raised
+    // by HudCollectMoveYOffset. The item is drawn over everything (lod
+    // field 13), enters target state 6 and the flight time restarts.
+    void BeginHudFlight();
+    // `collector` takes the item (0x001FFF58). Without a player collector,
+    // or while a goal is failing, the item just goes (target state 4).
+    // Otherwise it tells its listeners, plays its collect script state and,
+    // with a definition cutscene (field_1B4), the cutscene runs with the
+    // collector, the thrower and the item bound (and the coin amount); a
+    // treasure is scaled to ItemCollect.Treasure.CollectScale, a player
+    // character is first put on the ground below (definition bit 24, up to
+    // its walkable slope) or back at its restore point, drops what it
+    // carries, and the item enters target state 8. Without a cutscene the
+    // pickup is collected at once (target state 4) or, with definition bit
+    // 23, flies to its HUD counter, which shows the new count.
+    void Collect(Entity* collector);
 
     ape::Vec3 hudPath[4]{};              // 0x1F0 screen-space Bezier points (0x220: the end)
     float hudFlightTime = 0.0f;          // 0x230

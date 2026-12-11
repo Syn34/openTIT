@@ -1,6 +1,7 @@
 #include "middleware/navpower/NavSmall3.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
@@ -503,6 +504,65 @@ void LogPrintf(const char* fmt, ...) {
     crt::VSPrintf(buffer, fmt, args);
     va_end(args);
     crt::Printf("%s", buffer);  // original passed the buffer as the format
+}
+
+}  // namespace navpower::small3
+
+namespace navpower::small3 {
+
+// @func 0x0066DA88 BuildTransform
+void BuildTransform(Mat44& out, const QuatWxyz& q, const Vec3& t) {
+    const float xx = 2.0f * q.x * q.x, yy = 2.0f * q.y * q.y, zz = 2.0f * q.z * q.z;
+    const float xy = 2.0f * q.x * q.y, xz = 2.0f * q.x * q.z, yz = 2.0f * q.y * q.z;
+    const float wx = 2.0f * q.w * q.x, wy = 2.0f * q.w * q.y, wz = 2.0f * q.w * q.z;
+    // Rows are the rotated axes; row 3 is the translation (points transform as p * M).
+    out.m[0][0] = 1.0f - (yy + zz);
+    out.m[0][1] = xy + wz;
+    out.m[0][2] = xz - wy;
+    out.m[0][3] = 0.0f;
+    out.m[1][0] = xy - wz;
+    out.m[1][1] = 1.0f - (xx + zz);
+    out.m[1][2] = yz + wx;
+    out.m[1][3] = 0.0f;
+    out.m[2][0] = xz + wy;
+    out.m[2][1] = yz - wx;
+    out.m[2][2] = 1.0f - (xx + yy);
+    out.m[2][3] = 0.0f;
+    out.m[3][0] = t.x;
+    out.m[3][1] = t.y;
+    out.m[3][2] = t.z;
+    out.m[3][3] = 1.0f;
+}
+
+// @func 0x0066E518 TransformAabb
+Aabb TransformAabb(const Aabb& box, const Mat44& m) {
+    // NOTE: the original seeds the result from a runtime "empty box" global (0x011ADA80);
+    // an inverted infinite box is the equivalent.
+    Aabb out{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vec3 p{(corner & 4) ? box.max.x : box.min.x, (corner & 2) ? box.max.y : box.min.y,
+                     (corner & 1) ? box.max.z : box.min.z};
+        const Vec3 q = TransformPoint(m, p);
+        out.min = {std::min(out.min.x, q.x), std::min(out.min.y, q.y), std::min(out.min.z, q.z)};
+        out.max = {std::max(out.max.x, q.x), std::max(out.max.y, q.y), std::max(out.max.z, q.z)};
+    }
+    return out;
+}
+
+}  // namespace navpower::small3
+
+namespace navpower::small3 {
+
+// @func 0x00668250 BuildBoxPlanes
+void BuildBoxPlanes(const Aabb& box, const Mat44& m, PlaneEq out[6]) {
+    const Vec3 lo = TransformPoint(m, box.min);
+    const Vec3 hi = TransformPoint(m, box.max);
+    // Two planes per box axis, both facing into the box: n.p >= d inside.
+    for (int axis = 0; axis < 3; ++axis) {
+        const Vec3 n{m.m[axis][0], m.m[axis][1], m.m[axis][2]};
+        out[axis * 2] = {n, n.x * lo.x + n.y * lo.y + n.z * lo.z};
+        out[axis * 2 + 1] = {{-n.x, -n.y, -n.z}, -(n.x * hi.x + n.y * hi.y + n.z * hi.z)};
+    }
 }
 
 }  // namespace navpower::small3

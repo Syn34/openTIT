@@ -20,12 +20,16 @@ void destroyRemoveTerminalsMoppModifier(void* obj);
 void destroyAndFreeRemoveTerminalsMoppModifier(void* obj);
 void destroyEndOfStepCallbackUtil(void* obj);
 void destroyCollisionCallbackUtil(void* obj);
+void destroyListShape(void* obj);
+void destroyAndFreeListShape(void* obj);
+void destroyConvexListShape(void* obj);
+void destroyAndFreeConvexListShape(void* obj);
 void destroyAndFreeCollisionCallbackUtil(void* obj);
 
 namespace {
 // Offsets of the secondary base inside the full object.
 constexpr std::ptrdiff_t kShapeContainerOffset = 0x10;       // mesh / collection shapes
-constexpr std::ptrdiff_t kConvexPieceContainerOffset = 0x14; // hkpConvexPieceShape
+constexpr std::ptrdiff_t kConvexPieceContainerOffset = 0x14; // hkpConvexPieceShape, hkpConvexListShape
 constexpr std::ptrdiff_t kInterfaceOffset = 0x8;             // listener / modifier interface
 constexpr std::ptrdiff_t kExtensionListenerOffset = 0x14;    // constraint listener of a world extension
 
@@ -131,6 +135,30 @@ void destroyCollisionCallbackUtilViaListener(void* listener)
 void destroyAndFreeCollisionCallbackUtilViaListener(void* listener)
 {
     destroyAndFreeCollisionCallbackUtil(fullObject(listener, kExtensionListenerOffset));
+}
+
+// @func 0x008943B8 hkpListShape::~hkpListShape (thunk via hkpShapeContainer)
+void destroyListShapeViaContainer(void* container)
+{
+    destroyListShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x0089426C hkpListShape::~hkpListShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeListShapeViaContainer(void* container)
+{
+    destroyAndFreeListShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008A2D80 hkpConvexListShape::~hkpConvexListShape (thunk via hkpShapeContainer)
+void destroyConvexListShapeViaContainer(void* container)
+{
+    destroyConvexListShape(fullObject(container, kConvexPieceContainerOffset));
+}
+
+// @func 0x008A2C28 hkpConvexListShape::~hkpConvexListShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeConvexListShapeViaContainer(void* container)
+{
+    destroyAndFreeConvexListShape(fullObject(container, kConvexPieceContainerOffset));
 }
 
 } // namespace hk

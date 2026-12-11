@@ -1,10 +1,12 @@
 #include "middleware/navpower/NavSpatial.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 
+#include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
@@ -142,9 +144,8 @@ Vec3 ClosestPointProjected(const Area& area, const Vec3& normal, int axis, bool 
 // @func 0x00A73F58 ClosestPointProjectedX
 // @func 0x00A742E8 ClosestPointProjectedY
 // @func 0x00A74678 ClosestPointProjectedZ
-// NOTE: the size recorded for 0x00659BB4 (5044 bytes) also spans two unreferenced routines
-// at 0x00659E00 and 0x0065A524 (edge walks built on 0x006581D0 / 0x00659340, reached only
-// through the dispatcher 0x0065AF68); they are not reproduced here yet.
+// NOTE: the size recorded for 0x00659BB4 (5044 bytes) also spans the edge walks at
+// 0x00659E00 and 0x0065A524 (see NavEdgeWalk.cpp).
 // @func 0x00658D24 ClosestPointOnAreaBoundary
 float ClosestPointOnAreaBoundary(const Area& area, const Vec3& p, Vec3* out, AreaEdgeRef* outEdge) {
     float bestSq = kFar;
@@ -742,6 +743,156 @@ void FindClosestAreas(SpaceGraphs& space, const Vec3& p, const AreaFilter* filte
     query.nearest_8.entries.Release();
 }
 
+namespace {
+void GrowBox(small2::Box& b, const small2::Box& o) {
+    b.min = {std::min(b.min.x, o.min.x), std::min(b.min.y, o.min.y), std::min(b.min.z, o.min.z)};
+    b.max = {std::max(b.max.x, o.max.x), std::max(b.max.y, o.max.y), std::max(b.max.z, o.max.z)};
+}
+bool BoxesOverlap(const small2::Box& a, const small2::Box& b) {
+    return a.min.x <= b.max.x && a.min.y <= b.max.y && a.min.z <= b.max.z &&
+           a.max.x >= b.min.x && a.max.y >= b.min.y && a.max.z >= b.min.z;
+}
+}  // namespace
+
+// @func 0x00615AB8 GraphIndex::Bounds
+small2::Box GraphIndex::Bounds() const {
+    // NOTE: seeded from the runtime "empty box" globals 0x011ADAB0 / 0x011ADAA4.
+    small2::Box out{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    if (tree_4->root_0) GrowBox(out, tree_4->root_0->box_10);
+    for (int32_t i = 0; i < unindexed_8.count_68; ++i)
+        GrowBox(out, static_cast<const GraphBounds*>(unindexed_8.data_64[i])->bounds_A4);
+    return out;
+}
+
+// @func 0x00618D48 CollectGraphsInBox
+void CollectGraphsInBox(SpaceGraphs& space, const small2::Box& box, HeapArray<const Graph*>& out) {
+    if (space.graphCount_18 == 0) return;
+    const small2::Box all = space.index_4024.Bounds();
+    const bool coversAll = box.min.x < all.min.x && box.min.y < all.min.y && box.min.z < all.min.z &&
+                           box.max.x > all.max.x && box.max.y > all.max.y && box.max.z > all.max.z;
+    if (coversAll) {
+        for (int32_t i = 0; i < space.slotCount_1C; ++i)
+            if (space.slots_20[i]) out.PushBack(reinterpret_cast<const Graph*>(space.slots_20[i]));
+        return;
+    }
+    // Query the index with the box's bounding sphere, then test the boxes exactly.
+    const Vec3 center{(box.min.x + box.max.x) * 0.5f, (box.min.y + box.max.y) * 0.5f,
+                      (box.min.z + box.max.z) * 0.5f};
+    const float dx = box.max.x - box.min.x, dy = box.max.y - box.min.y, dz = box.max.z - box.min.z;
+    GraphCursor cursor;
+    cursor.Begin(center, space.index_4024, std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f);
+    while (!cursor.AtEnd()) {
+        const Graph* graph = cursor.Current();
+        if (BoxesOverlap(reinterpret_cast<const GraphBounds*>(graph)->bounds_A4, box)) out.PushBack(graph);
+        cursor.Advance();
+    }
+    cursor.tree_0.heap_C.slots.Release();
+}
+
+namespace {
+// Edge `i` of `area` stops movement: no neighbour, or one the filter does not allow.
+bool IsBlockingEdge(const Area& area, uint32_t i, const AreaFilter& filter) {
+    const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(area.Edges()[i].link_0));
+    if (!next) return true;
+    if (next->IsDynamic()) {
+        const uint32_t bits = next->ExcludeBits();
+        const bool excluded = filter.mode_0 == 0 ? (filter.exclusion_4 & bits) != 0
+                                                 : (filter.exclusion_4 & ~bits) == 0;
+        if (excluded) return true;
+    }
+    return next->includeBits_24 != 0 && (filter.inclusion_8 & next->includeBits_24) == 0;
+}
+// Shared tail of the wall tests: every blocking edge of every area near the query sphere
+// is clipped against the convex volume `planes`; any surviving piece means a wall inside.
+bool NoBlockingEdgeInside(SpaceGraphs& space, const small2::Box& bounds, const Vec3& center,
+                          float radius, const r13::Plane* planes, int32_t planeCount,
+                          const AreaFilter& filter) {
+    HeapArray<const Graph*> graphs;
+    graphs.category = r13::g_wordArrayCategory;
+    CollectGraphsInBox(space, bounds, graphs);
+    bool clear = true;
+    for (int32_t g = 0; g < graphs.count && clear; ++g) {
+        AreaTreeIterator it;
+        it.Begin(center, radius, *graphs.data[g]);
+        for (; clear && !it.Finished(); it.Advance()) {
+            const Area& area = *it.Current();
+            const uint32_t n = area.EdgeCount();
+            for (uint32_t i = 0; i < n; ++i) {
+                if (!IsBlockingEdge(area, i, filter)) continue;
+                if (r13::SegmentInsidePlanes(area.Corner(i), area.Corner((i + 1) % n), planes,
+                                             planeCount, -1)) {
+                    clear = false;
+                    break;
+                }
+            }
+        }
+    }
+    r8::Memory().Free(graphs.data);
+    return clear;
+}
+}  // namespace
+
+// @func 0x0061F040 IsBoxClearOfWalls
+bool IsBoxClearOfWalls(SpaceGraphs& space, const Vec3& center, const small3::QuatWxyz& rotation,
+                       const Vec3& size, const AreaFilter& filter) {
+    const Vec3 half{size.x * 0.5f, size.y * 0.5f, size.z * 0.5f};
+    const small3::Aabb local{{-half.x, -half.y, -half.z}, half};
+    small3::Mat44 placement;
+    small3::BuildTransform(placement, rotation, center);
+    const small3::Aabb world = small3::TransformAabb(local, placement);
+
+    small3::PlaneEq boxPlanes[6];
+    small3::BuildBoxPlanes(local, placement, boxPlanes);
+    r13::Plane planes[6];
+    for (int k = 0; k < 6; ++k) planes[k] = {boxPlanes[k].normal, boxPlanes[k].d};
+    const float radius = std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z);
+
+    return NoBlockingEdgeInside(space, reinterpret_cast<const small2::Box&>(world), center, radius, planes, 6, filter);
+}
+
+// @func 0x0061E52C IsPrismClearOfWalls
+bool IsPrismClearOfWalls(SpaceGraphs& space, const Vec3 tri[3], float thickness,
+                         const AreaFilter& filter) {
+    auto sub = [](const Vec3& a, const Vec3& b) { return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto cross = [](const Vec3& a, const Vec3& b) {
+        return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    };
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto normalize = [&](const Vec3& v) {
+        const float len = std::sqrt(dot(v, v));
+        if (len - 1.0842022e-19f < 0.0f) return Vec3{0.0f, 0.0f, 0.0f};
+        return Vec3{v.x / len, v.y / len, v.z / len};
+    };
+
+    const Vec3 n = normalize(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
+    const float h = thickness * 0.5f;
+    const Vec3 offset{n.x * h, n.y * h, n.z * h};
+
+    small2::Box bounds{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    for (int k = 0; k < 3; ++k) {
+        const Vec3 top{tri[k].x + offset.x, tri[k].y + offset.y, tri[k].z + offset.z};
+        const Vec3 bottom = sub(tri[k], offset);
+        GrowBox(bounds, small2::Box{top, top});
+        GrowBox(bounds, small2::Box{bottom, bottom});
+    }
+
+    // Three inward side planes, then the two caps.
+    r13::Plane planes[5];
+    for (int k = 0; k < 3; ++k) {
+        const Vec3 side = normalize(cross(n, sub(tri[(k + 1) % 3], tri[k])));
+        planes[k] = {side, dot(side, tri[k])};
+    }
+    const Vec3 top{tri[0].x + offset.x, tri[0].y + offset.y, tri[0].z + offset.z};
+    planes[3] = {{-n.x, -n.y, -n.z}, -dot(n, top)};
+    planes[4] = {n, dot(n, sub(tri[0], offset))};
+
+    const Vec3 center{(bounds.min.x + bounds.max.x) * 0.5f, (bounds.min.y + bounds.max.y) * 0.5f,
+                      (bounds.min.z + bounds.max.z) * 0.5f};
+    const Vec3 diag = sub(bounds.max, bounds.min);
+    return NoBlockingEdgeInside(space, bounds, center, std::sqrt(dot(diag, diag)) * 0.5f, planes, 5,
+                                filter);
+}
+
 float g_closestAreaSearchRadius = kFar;
 
 // @func 0x0066562C AreaTraversalClass
@@ -758,16 +909,102 @@ uint32_t AreaTraversalClass(const Area& area, const AreaFilter& filter) {
     return std::max(cls, (area.shape_2C >> 20) & 0xF);
 }
 
+namespace {
+bool HasSubAreas(const Area* a) { return a && a->subAreas_4 && a->subAreas_4->count_0 != 0; }
+float Component(const Vec3& v, uint32_t axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
+}  // namespace
+
+const Area* AreaTreeIterator::OwnerArea() const {
+    if (!dynamicPhase_428)
+        return reinterpret_cast<const Area*>(graph_10->areaBase_8 + ((*top_424)->word_0 & 0x7FFFFFFFu));
+    if (subAreas_42C.owner_4 < subAreas_42C.owners_0->count_68)
+        return static_cast<const Area*>(subAreas_42C.owners_0->data_64[subAreas_42C.owner_4]);
+    return nullptr;
+}
+
 // @func 0x00615220 AreaTreeIterator::Current
 const Area* AreaTreeIterator::Current() const {
-    const Area* area = nullptr;
-    if (!dynamicPhase_428) {
-        area = reinterpret_cast<const Area*>(graph_10->areaBase_8 + (top_424->node->word_0 & 0x7FFFFFFFu));
-    } else if (subAreas_42C.owner_4 < subAreas_42C.owners_0->count_68) {
-        area = static_cast<const Area*>(subAreas_42C.owners_0->data_64[subAreas_42C.owner_4]);
+    const Area* area = OwnerArea();
+    return HasSubAreas(area) ? subAreas_42C.current_8 : area;
+}
+
+bool AreaTreeIterator::Finished() const {
+    return dynamicPhase_428 && subAreas_42C.owner_4 >= subAreas_42C.owners_0->count_68;
+}
+
+bool AreaTreeIterator::PopToLeaf() {
+    while (top_424 > stack_24) {
+        --top_424;
+        const AreaTreeNode* node = *top_424;
+        if (node->word_0 & 0x80000000u) return true;  // top now names this leaf
+        const float p = Component(localPoint_14, (node->word_0 >> 28) & 7);
+        const auto* second = reinterpret_cast<const AreaTreeNode*>(
+            reinterpret_cast<const uint8_t*>(node) + (node->word_0 & 0x0FFFFFFFu));
+        if (p - node->firstMax_4 < localRadius_20) *top_424++ = node + 1;
+        if (node->secondMin_8 - p < localRadius_20) *top_424++ = second;
     }
-    if (area && area->subAreas_4 && area->subAreas_4->count_0 != 0) return subAreas_42C.current_8;
-    return area;
+    return false;
+}
+
+void AreaTreeIterator::EnterSubAreas(const Area* owner) {
+    if (!HasSubAreas(owner)) return;
+    subAreas_42C.count_C = owner->subAreas_4->count_0;
+    subAreas_42C.current_8 = owner->subAreas_4->First();
+    subAreas_42C.index_10 = 0;
+}
+
+bool AreaTreeIterator::Step() {
+    const Area* owner = OwnerArea();
+    if (HasSubAreas(owner)) {
+        subAreas_42C.current_8 = subAreas_42C.current_8->NextSubArea();
+        if (++subAreas_42C.index_10 != subAreas_42C.count_C) return true;
+    }
+    if (!dynamicPhase_428) {
+        if (PopToLeaf()) {
+            EnterSubAreas(OwnerArea());
+            return true;
+        }
+        dynamicPhase_428 = true;  // tree done: continue with the dynamic areas
+    } else if (subAreas_42C.owner_4 < subAreas_42C.owners_0->count_68) {
+        ++subAreas_42C.owner_4;
+    }
+    if (Finished()) return false;
+    EnterSubAreas(OwnerArea());
+    return true;
+}
+
+static bool TouchesSphere(const Area& a, const Vec3& p, float radius) {
+    const float dx = a.center_10.x - p.x, dy = a.center_10.y - p.y, dz = a.center_10.z - p.z;
+    return a.radius_1C + radius >= std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// @func 0x0061DD64 AreaTreeIterator::Advance
+void AreaTreeIterator::Advance() {
+    while (Step()) {
+        if (TouchesSphere(*Current(), point_0, radius_C)) return;
+    }
+}
+
+// @func 0x0061E1C8 AreaTreeIterator::Begin
+void AreaTreeIterator::Begin(const Vec3& p, float radius, const Graph& graph) {
+    point_0 = p;
+    radius_C = radius;
+    graph_10 = &graph;
+    localPoint_14 = small3::TransformPoint(graph.tree_18.toLocal_C, p);
+    localRadius_20 = radius;
+    dynamicPhase_428 = false;
+    stack_24[0] = graph.tree_18.root_4;
+    top_424 = stack_24 + 1;
+    const bool haveLeaf = PopToLeaf();
+    subAreas_42C.owners_0 = &graph.dynamicAreas_64;
+    subAreas_42C.owner_4 = 0;
+    subAreas_42C.current_8 = nullptr;
+    subAreas_42C.count_C = 0;
+    subAreas_42C.index_10 = 0;
+    if (!haveLeaf) dynamicPhase_428 = true;
+    if (Finished()) return;
+    EnterSubAreas(OwnerArea());
+    if (!TouchesSphere(*Current(), point_0, radius_C)) Advance();
 }
 
 // @func 0x006150D4 GraphAreaCursor::EnterSubAreas
@@ -816,6 +1053,10 @@ SpaceGraphs* LayerGraphs(const area::SpaceGraphs& graphs, uint32_t layer) {
 }
 }  // namespace
 
+SpaceGraphs* GraphsOfLayer(const area::SpaceGraphs& graphs, uint32_t layer) {
+    return LayerGraphs(graphs, layer);
+}
+
 // @func 0x0061B6E0 FindClosestAreasInLayer
 void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
                              const AreaFilter* filter, float radius, int32_t limit,
@@ -842,5 +1083,7 @@ const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& 
 
 template struct PodArray<BvhItem>;
 template struct PodArray<NearestEntry>;
+template struct PodArray<edgewalk::WalkRecord>;
+template struct PodArray<const area::Area*>;
 
 }  // namespace navpower::spatial

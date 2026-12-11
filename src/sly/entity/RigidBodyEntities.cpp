@@ -4,6 +4,10 @@
 // the console; they differ only in the definition block they read, the
 // state their Release enters and a few details noted per function.
 #include "sly/entity/PropEntities.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/Upgrades.h"
 #include "sly/objects/ChainTuning.h"
 #include "sly/game/FxManager.h"
 #include "sly/game/GameEvent.h"
@@ -2100,6 +2104,85 @@ void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
     CollectBy(hit.source);
 }
 
+// @func 0x001FFA00 TargetableCLinked::BeginHudFlight
+void TargetableCLinked::BeginHudFlight()
+{
+    constexpr uint32_t kReward_Coins = 0x1AD44BCDu;    // reward kinds (definition rewardKind). NOTE: names from use
+    constexpr uint32_t kReward_Mask = 0x0023FEECu;
+    constexpr uint32_t kReward_Health = 0x7EC7F65Cu;
+    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;  // "CoinCounter" (0x00F64CDC)
+    constexpr uint32_t kHud_MaskCounter = 0xB47A8170u;  // (0x00F64CD8) NOTE: name not recovered
+    constexpr uint32_t kLod_DrawOnTop = 13;
+
+    agl::AglRenderTarget* view = g_game->mainView;
+    if (!view)
+        return;
+    // Screen point of a world position in `target`, at a near plane of 1.
+    auto toScreen = [](agl::AglRenderTarget* target, const ape::Vec3& at) {
+        const float savedNear = target->zNear;
+        target->SetNear(1.0f);
+        float screen[4];
+        target->WorldToScreen(screen, at);
+        target->SetNear(savedNear);
+        return ape::Vec3{screen[0], screen[1], 0.0f, 0.0f};
+    };
+    if (object)
+        hudPath[0] = toScreen(view, object->GetWorldPosition());
+
+    // The end: the counter's object (through the HUD view) or a fixed point.
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    hudTarget = nullptr;
+    auto endAtCounter = [&](uint32_t counter, const ape::TuningVec2& fallback) {
+        if (linkDef->field_1C0) {
+            hud::HudObject* element = hud::Find(counter);
+            hudTarget = element && element->object ? FindInHierarchy(element->object, linkDef->field_1C0) : nullptr;
+            if (hudTarget) {
+                if (g_game->hud3dView)
+                    hudPath[3] = toScreen(g_game->hud3dView, hudTarget->GetWorldPosition());
+                return;
+            }
+        }
+        const float* xy = fallback.Get();
+        hudPath[3] = {xy[0], xy[1], 0.0f, 0.0f};
+    };
+    if (linkDef->rewardKind == kReward_Coins) {
+        endAtCounter(kHud_CoinCounter, g_itemCollectMonetaryEndHudPos);
+    } else if (linkDef->rewardKind == kReward_Mask) {
+        endAtCounter(kHud_MaskCounter, g_itemCollectMaskEndHudPos);
+    } else if (linkDef->rewardKind == kReward_Health) {
+        const float* xy = g_itemCollectHealthEndHudPos.Get();
+        hudPath[3] = {xy[0], xy[1], 0.0f, 0.0f};
+    }
+
+    // The middle points, raised.
+    const ape::Vec3 d = {hudPath[3].x - hudPath[0].x, hudPath[3].y - hudPath[0].y, hudPath[3].z - hudPath[0].z, 0.0f};
+    if (d.x == 0.0f && d.y == 0.0f && d.z == 0.0f) {
+        hudPath[1] = hudPath[0];
+        hudPath[2] = hudPath[3];
+    } else {
+        const float a = g_itemCollectHudCollectSplinePt1Percent.Get();
+        const float b = g_itemCollectHudCollectSplinePt2Percent.Get();
+        hudPath[1] = {hudPath[0].x + d.x * a, hudPath[0].y + d.y * a, hudPath[0].z + d.z * a, 0.0f};
+        hudPath[2] = {hudPath[0].x + d.x * b, hudPath[0].y + d.y * b, hudPath[0].z + d.z * b, 0.0f};
+    }
+    const float lift = g_itemCollectHudCollectMoveYOffset.Get();
+    hudPath[1].y += lift;
+    hudPath[2].y += lift;
+
+    // Drawn over everything.
+    if (object && object->GetType() == ape::world::kObjType_GeomInstance) {
+        auto* render = static_cast<ape::world::ApeRenderObj*>(object);
+        if (render->m_flags142 & 0x80) {
+            render->m_flags142 &= uint8_t(~0x80);
+            render->OnBoundsChanged();
+        }
+        render->SetLodField(kLod_DrawOnTop);
+        SetGeomDepthAlways(object);
+    }
+    SetTargetState(6, 0);
+    hudFlightTime = 0.0f;
+}
+
 // @func 0x00202180 TargetableCLinked::UpdateHudFlight
 void TargetableCLinked::UpdateHudFlight(float dt)
 {
@@ -2167,6 +2250,129 @@ void TargetableCLinked::UpdateHudFlight(float dt)
 void TargetableCLinked::HudFlightCallback(void* /*owner*/, Entity* entity)
 {
     static_cast<TargetableCLinked*>(entity)->UpdateHudFlight(GetAppRuntime().frameTime);
+}
+
+// @func 0x001FFF58 TargetableCLinked::Collect
+void TargetableCLinked::Collect(Entity* collector)
+{
+    constexpr uint32_t kLinkDef_HudFlight = 0x00800000u;    // bit 23: flies to its HUD counter
+    constexpr uint32_t kLinkDef_GroundPlayer = 0x01000000u; // bit 24: the collector is put on the ground
+    constexpr uint32_t kReward_Coins = 0x1AD44BCDu;
+    constexpr uint32_t kReward_Mask = 0x0023FEECu;
+    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;   // "CoinCounter"
+    constexpr uint32_t kHud_MaskCounter = 0xB47A8170u;
+    constexpr uint32_t kMsgKey_Collected = 0x8A4EAD63u;
+    constexpr uint32_t kMsg_Collected = 0xB94AE51Bu;
+    constexpr uint32_t kScriptState_Collected = 0x6362ED0Au;
+    constexpr uint32_t kVar_Collector = 0x8CD18EE1u;     // cutscene bindings
+    constexpr uint32_t kVar_Thrower = 0x7C004BD7u;
+    constexpr uint32_t kVar_Item = 0x00227313u;
+    constexpr uint32_t kVar_Amount = 0xE7CEA5A4u;
+    constexpr uint32_t kMsg_DroppedForCutscene = 0x99E069BFu;
+    constexpr int kState_Taken = 4;
+    constexpr int kState_Cutscene = 8;
+    constexpr float kGroundProbeDepth = 3.0f;
+    constexpr uint32_t kGroundProbeLayer = 13;
+
+    if (!collector)
+        return;
+    game::JobManager* jobs = game::GetJobManager();
+    if ((jobs && jobs->failingGoal) || !(collector->classBits & kClass_PlayerControlled)) {
+        linked = nullptr;
+        SetTargetState(kState_Taken, 0);
+        return;
+    }
+
+    killer = collector;
+    PostToListeners(this, kMsgKey_Collected, kMsg_Collected, nameHash);
+    if (animScript)
+        animScript->SetStateAndUpdate(kScriptState_Collected);
+
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if (!linkDef->field_1B4) {
+        if (!(linkDef->linkFlags & kLinkDef_HudFlight)) {
+            g_game->CollectPickup(uint32_t(int8_t(collector->flags >> 24)), this, false);
+            SetTargetState(kState_Taken, 0);
+            return;
+        }
+        if (linked->classBits & kClass_PlayerControlled)
+            g_game->CollectPickup(uint32_t(int8_t(linked->flags >> 24)), this, true);
+        BeginHudFlight();
+        // The counter of the reward kind shows the new count (unless it is
+        // on its way in or out).
+        const auto counterIdle = [](hud::HudObject* counter) {
+            const uint32_t state = counter->animState >> 1;
+            return state != 2 && state != 3;
+        };
+        if (LinkedDef()->rewardKind == kReward_Coins) {
+            hud::HudObject* counter = hud::Find(kHud_CoinCounter);
+            if (counter && counterIdle(counter)) {
+                static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+                counter->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+            }
+        } else if (LinkedDef()->rewardKind == kReward_Mask) {
+            hud::HudObject* counter = hud::Find(kHud_MaskCounter);
+            if (counter && counterIdle(counter))
+                jobs->ShowMaskCount(counter);
+        }
+        return;
+    }
+
+    // A player character is put somewhere safe for the cutscene.
+    if (!(linkDef->linkFlags & kLinkDef_Treasure) && collector->HasTypeBit(3) &&
+        !(collector->GetState(0) == 0 && collector->GetState(1) == 5)) {
+        auto* character = static_cast<Character*>(collector);
+        const uint32_t player = uint32_t(int8_t(collector->flags >> 24));
+        bool placed = false;
+        if (linkDef->linkFlags & kLinkDef_GroundPlayer) {
+            const ape::Vec3& at = collector->transform.translation;
+            const ape::Vec3 below{at.x, at.y - kGroundProbeDepth, at.z, 0.0f};
+            physics::RayHit hit;
+            if (physics::CastRayClosest(at, below, kGroundProbeLayer, hit)) {
+                float slopeMax = components::g_physicsInputGroundSlopeMax;
+                if (EntityComponent* comp = collector->GetComponent00())
+                    slopeMax = static_cast<components::PhysicsComponent*>(comp)->input.groundSlopeMax;
+                const float slope = std::acos(std::clamp(hit.normal.y, -1.0f, 1.0f));
+                if (slope <= slopeMax * 0.0174533f) {
+                    ape::Matrix34 frame = collector->transform;
+                    frame.translation.y = at.y - kGroundProbeDepth * hit.fraction;
+                    g_game->PlacePlayer(player, frame);
+                    placed = true;
+                }
+            }
+        }
+        if (!placed && character->restoreStates[0] == 0)
+            g_game->PlacePlayer(player, character->restoreTransform);
+    }
+
+    std::vector<TextField> bindings;
+    bindings.reserve(3);
+    AddEntityBinding(bindings, kVar_Collector, reinterpret_cast<WorldObject*>(collector));
+    AddEntityBinding(bindings, kVar_Thrower, reinterpret_cast<WorldObject*>(thrower));
+    AddEntityBinding(bindings, kVar_Item, reinterpret_cast<WorldObject*>(static_cast<Entity*>(this)));
+    if (linkDef->rewardKind == kReward_Coins && int32_t(linkDef->rewardValue) > 0)
+        AddUIntBinding(bindings, kVar_Amount, linkDef->rewardValue);
+    if (linkDef->linkFlags & kLinkDef_Treasure) {
+        const float scale = g_itemCollectTreasureCollectScale;
+        SetScale({scale, scale, scale, 0.0f}, true);
+    }
+    g_game->QueueCutscene(linkDef->field_1B4, 0, false, bindings.empty() ? nullptr : bindings.data(),
+                          bindings.size(), 0, nullptr, false, false, false);
+    g_game->RefreshOpenMenu();
+    g_game->flags2D |= 0x04;
+    if (collector->HasTypeBit(3)) {
+        auto* character = static_cast<Character*>(collector);
+        if (Entity* carried = character->carried) {
+            character->DropCarried(false);
+            EntityMessage msg;
+            msg.sender = collector;
+            msg.receiver = carried;
+            msg.id = kMsg_DroppedForCutscene;
+            carried->HandleMessage(msg);
+        }
+    }
+    g_game->flags2D &= uint8_t(~0x04);
+    SetTargetState(kState_Cutscene, 0);
 }
 
 // @func 0x002025B0 TargetableCLinked::BeginReturnTreasure

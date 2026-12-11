@@ -1,0 +1,28 @@
+// hkpConvexListShape: a convex shape made of several convex children (their hull).
+// Vertex ids of the list are the child index in the high byte and the child's own
+// vertex id in the low byte.
+#pragma once
+#include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkConvexShape.h"
+
+namespace hk {
+
+class ConvexListShape : public ConvexShape {
+public:
+    // The cached box (grown by radius and tolerance) when enabled, otherwise the union
+    // of the children's boxes.
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    int getNumCollisionSpheres() const override;
+    // The children's spheres one after the other.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    void getFirstVertex(Vector4& vertexOut) const override;
+
+    Vector4 m_aabbHalfExtents;                 // +0x20
+    Vector4 m_aabbCenter;                      // +0x30
+    bool m_useCachedAabb = false;              // +0x40
+    Array<const ConvexShape*> m_childShapes;   // +0x44
+};
+
+} // namespace hk
