@@ -27,13 +27,25 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/hud/HudManager.h"
+#include "sly/entity/ClimbHighlights.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/SplineSurface.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeDefTypes.h"
+#include "agl/AglParticleProps.h"
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstring>
+#include <thread>
 
 namespace sly {
 namespace entity {
+
+ClimbHighlightCandidate g_climbHighlightCandidates[2][kClimbHighlightCount];
+uint32_t g_climbHighlightBuffer = 0;
+std::atomic<uint32_t> g_climbHighlightSearchBusy{0};
 
 namespace {
 
@@ -538,12 +550,293 @@ void UpdateThrowPreview(Character* c, float dt)
         carried->SetAlpha(static_cast<uint8_t>(static_cast<int>(alpha * 255.0f)), true, true, false);
 }
 
-// TODO(0x0012EB80): ground surface / footing update of a player (4.9 KB,
-// needs the spline surface properties 0x004A1440) - not ported.
-void UpdateGroundSurface(Character* c, float dt)
+// --- climb highlights ---------------------------------------------------------
+
+// Highlight scripts by attach kind (table 0x00ACABC8) and the emitter
+// variables they export ("Emitter", "Emitter2".."Emitter5", 0x00ACAC18).
+constexpr uint32_t kHighlightScript_Line = 0x3BF3381Bu;
+constexpr uint32_t kHighlightScript_Point = 0x425DFA07u;
+constexpr uint32_t kHighlightScript_Cross = 0x3BF28441u;
+constexpr uint32_t kHighlightScriptByKind[18] = {
+    0, 0, kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Cross, kHighlightScript_Cross,
+    kHighlightScript_Line, kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Line,
+    kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Line, kHighlightScript_Line,
+    kHighlightScript_Point, kHighlightScript_Point, 0x41A8089Eu, 0x41A56B2Cu,
+};
+constexpr uint32_t kHighlightEmitterVars[5] = {
+    ape::AnimHash("Emitter"), ape::AnimHash("Emitter2"), ape::AnimHash("Emitter3"),
+    ape::AnimHash("Emitter4"), ape::AnimHash("Emitter5"),
+};
+static_assert(ape::AnimHash("Emitter") == 0xC99F474Eu, "highlight emitter variable");
+constexpr int kHighlightMaxEmitters = 5;
+constexpr uint64_t kClass_SpecialJumper = 0xA00;     // class bits 0x200 / 0x800
+constexpr uint32_t kHighlightCollisionLayer = 13;
+constexpr float kHighlightEndParam = 0.99999f;
+
+// How a kind's highlight is laid out: emitters spread along the spline
+// with the spline direction as x (line) or as y (cross), or all at the
+// spline's start point.
+enum class HighlightShape { Point, Line, Cross };
+
+ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {
-    (void)c;
-    (void)dt;
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+
+ape::Vec3 Normalized(const ape::Vec3& v)
+{
+    const float inv = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+
+HighlightShape HighlightShapeOf(uint16_t kind)
+{
+    switch (kind) {
+    case 2: case 6: case 7: case 9: case 10: case 12: case 13: case 16: case 17:
+        return HighlightShape::Line;
+    case 4: case 5:
+        return HighlightShape::Cross;
+    default:
+        return HighlightShape::Point;
+    }
+}
+
+// Places a highlight emitter at the world frame `frame` under the spline
+// (attaching it the first time) and gives its particles `color` (0x0074B770).
+void PlaceHighlightEmitter(ape::world::ApeObj* emitter, ape::world::ApeSplineInstance* spline,
+                           const ape::Matrix34& frame, ape::xml::Color8 color)
+{
+    ape::world::ApeObj* parent = emitter->GetParent();
+    if (!parent) {
+        spline->AttachChild(emitter, -1);
+        parent = spline;
+    }
+    ape::Matrix34 toParent;
+    ape::Matrix34InverseRigid(toParent, parent->GetWorld());
+    ape::Matrix34 local;
+    ape::world::Matrix34Mul(local, frame, toParent);
+    emitter->SetLocalTransform(local);
+
+    if (emitter->GetType() != ape::world::kObjType_EmitterInstance)
+        return;
+    auto* def = static_cast<ape::world::ApeEmitterDef*>(emitter->GetDef());
+    agl::AglColorProperty* keys = def->m_particleDef->color;
+    const uint8_t rgba[4] = {color.r, color.g, color.b, color.a};
+    // Only the first two keys: the start and end of the particle's life.
+    for (int i = 0; i < std::min<int>(keys->count, 2); ++i)
+        std::memcpy(keys->keys[i], rgba, 4);
+}
+
+// Spreads the emitters over one metre of the spline around `t` (at most
+// half the spline), each one oriented along its piece and placed at its
+// middle. Line: the piece direction is x and z = x cross world up; cross:
+// the direction is y and z = world x cross y.
+void LayOutHighlightAlongSpline(ape::world::ApeSplineInstance* spline, float t, HighlightShape shape,
+                                ape::world::ApeObj* const* emitters, int count, ape::xml::Color8 color)
+{
+    const float halfSpan = std::min(1.0f / spline->GetSplineDef()->m_spline.GetLength(), 0.5f);
+    const float center = std::max(halfSpan, std::min(t, 1.0f - halfSpan));
+    const float step = halfSpan * 2.0f / float(count);
+    float param = center - halfSpan;
+    ape::Vec3 from;
+    spline->EvaluatePosition(param, from, false);
+    for (int i = 0; i < count; ++i) {
+        param = std::min(param + step, 1.0f);
+        ape::Vec3 to;
+        spline->EvaluatePosition(param, to, false);
+        const ape::Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z, 0.0f};
+        const float length = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        const ape::Vec3 dir{d.x / length, d.y / length, d.z / length, 0.0f};
+
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        if (shape == HighlightShape::Line) {
+            frame.xAxis = dir;
+            frame.zAxis = Normalized(Cross(dir, ape::world::kWorldIdentity.yAxis));
+            frame.yAxis = Cross(frame.zAxis, dir);
+        } else {
+            frame.yAxis = dir;
+            frame.zAxis = Normalized(Cross(ape::world::kWorldIdentity.xAxis, dir));
+            frame.xAxis = Cross(dir, frame.zAxis);
+        }
+        frame.translation = {from.x + d.x * 0.5f, from.y + d.y * 0.5f, from.z + d.z * 0.5f, 0.0f};
+        PlaceHighlightEmitter(emitters[i], spline, frame, color);
+        from = to;
+    }
+}
+
+// Drops the candidates whose spline went away, and those the character has
+// reached the end of on an open spline of a kind that ends there (kinds 7
+// and 13 or surface flag 0x80), keeping the list packed.
+void PruneHighlightCandidates(ClimbHighlightCandidate* list)
+{
+    int i = 0;
+    while (i < kClimbHighlightCount && list[i].spline) {
+        ape::world::ApeSplineInstance* spline = list[i].spline;
+        bool drop = spline->GetRefCount() <= 0;
+        if (!drop && list[i].t >= kHighlightEndParam) {
+            physics::SplineSurface surface;
+            physics::ReadSplineSurface(spline, &surface);
+            const bool endsHere = (surface.flags & physics::SplineSurface::kFlag_8B3AAEC9) || list[i].kind == 7 ||
+                                  list[i].kind == 13;
+            drop = endsHere && !spline->GetSplineDef()->m_spline.IsClosed();
+        }
+        if (!drop) {
+            ++i;
+            continue;
+        }
+        for (int j = i; j + 1 < kClimbHighlightCount; ++j)
+            list[j] = list[j + 1];
+        list[kClimbHighlightCount - 1].spline = nullptr;
+    }
+}
+
+// Copies the candidates that are not hidden behind level geometry into
+// `visible` (packed). Raycast mode (Entity.Character.ClimbHighlights.Raycast
+// & 3): 0 takes them all; 1..3 cast a ray from the body centre to each point,
+// stopping OccludeDistMin short of it (on the console: one world ray each,
+// one ray through a phantom around all rays, or a batched query job; the
+// port casts the rays directly). Bit 2 limits the rays to surfaces with
+// flag 0x40.
+void FilterVisibleHighlights(Character* c, ClimbHighlightCandidate* list, ClimbHighlightCandidate* visible)
+{
+    const int raycast = objects::g_characterClimbHighlightsRaycast.Get();
+    if ((raycast & 3) == 0) {
+        std::copy(list, list + kClimbHighlightCount, visible);
+        return;
+    }
+    auto* physics = static_cast<components::PhysicsComponent*>(c->GetComponent00());
+    const ape::Vec3 center = physics->BodyCenter();
+    const uint32_t filter = (physics->filterInfo & 0xFFFF0000u) | kHighlightCollisionLayer;
+    const float stopShort = objects::g_characterClimbHighlightsOccludeDistMin.Get();
+
+    int count = 0;
+    for (int i = 0; i < kClimbHighlightCount && list[i].spline; ++i) {
+        ClimbHighlightCandidate& cand = list[i];
+        bool occluded = false;
+        const ape::Vec3 d{cand.position.x - center.x, cand.position.y - center.y, cand.position.z - center.z, 0.0f};
+        const float dist = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        bool cast = dist > stopShort;
+        if (cast && (raycast & 4)) {
+            physics::SplineSurface surface;
+            physics::ReadSplineSurface(cand.spline, &surface);
+            cast = (surface.flags & physics::SplineSurface::kFlag_65AF9A49) != 0;
+        }
+        if (cast) {
+            const float s = (dist - stopShort) / dist;
+            const ape::Vec3 to{center.x + d.x * s, center.y + d.y * s, center.z + d.z * s, 0.0f};
+            physics::RayHit hit;
+            occluded = physics::CastRayClosest(center, to, filter, hit) && hit.body;
+            cand.flags |= kClimbHighlight_RayChecked;
+        }
+        // NOTE: Raycast bit 3 also sets debug line colours (0x010419C8) the
+        // first time something is occluded; no debug drawing in the port.
+        if (!occluded)
+            visible[count++] = cand;
+    }
+}
+
+// @func 0x0012EB80 UpdateClimbHighlights
+// Shows the sparkle highlights on the attach splines near the player: takes
+// the newest candidate list of the highlight search (waiting while a search
+// job still writes it), drops stale and occluded candidates, ends the
+// highlight scripts of splines no longer listed, starts the kind's script
+// for new ones and lays the script's emitters out along the spline in the
+// character's HUD colour (super colour for super spires / springs).
+void UpdateClimbHighlights(Character* c)
+{
+    if (!g_game->field_12828D)
+        return;
+    while (g_climbHighlightSearchBusy.load())
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+
+    ClimbHighlightCandidate* list = g_climbHighlightCandidates[g_climbHighlightBuffer];
+    PruneHighlightCandidates(list);
+    ClimbHighlightCandidate visible[kClimbHighlightCount];
+    FilterVisibleHighlights(c, list, visible);
+
+    // Splines shown before and still listed keep their script; the others
+    // end theirs.
+    for (int k = 0; k < kClimbHighlightCount && c->highlightSplines[k]; ++k) {
+        ClimbHighlightCandidate* match = nullptr;
+        for (ClimbHighlightCandidate& v : visible) {
+            if (v.spline == c->highlightSplines[k])
+                match = &v;
+        }
+        if (match) {
+            match->shown = true;
+            match->script = c->animScripts[k];
+        } else if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(c->animScripts[k])) {
+            script->SetState(kScriptState_End);
+            script->SetRemoveWhenFinished(true);
+            c->animScripts[k] = nullptr;
+        }
+    }
+
+    ape::xml::Color8 fallback;
+    std::memcpy(&fallback, ape::world::g_defaultObjectColor, 4);
+    // NOTE: without UseCharColor the console asks for the colour of name
+    // hash 0x00014120 (not a known character, so the fallback).
+    const uint32_t colorName = objects::g_characterClimbHighlightsUseCharColor.Get()
+                                   ? (c->def ? c->def->DefSlot4() : 0)
+                                   : 0x00014120u;
+    const ape::xml::Color8 charColor = sly::CharacterHudColor(colorName, fallback);
+
+    for (int k = 0; k < kClimbHighlightCount; ++k) {
+        const ClimbHighlightCandidate& v = visible[k];
+        c->highlightSplines[k] = v.spline;
+        c->highlightT[k] = v.t;
+        c->animScripts[k] = v.shown ? v.script : nullptr;
+        c->highlightFlags[k] = v.flags;
+        c->animScriptUsed[k] = v.spline != nullptr;
+        if (!v.spline)
+            continue;
+
+        if (!v.shown) {
+            // A new highlight: start the kind's script.
+            ape::ApeAnimScriptLibrary* library = ape::ApeAnimScriptLibrary::Get(0);
+            const uint32_t scriptName = v.kind < 18 ? kHighlightScriptByKind[v.kind] : 0;
+            ape::ApeAnimScript* source = library && scriptName ? library->FindScript(scriptName) : nullptr;
+            if (source) {
+                auto* script = new ape::ApeAnimScriptInstance(source);
+                script->SetRemoveWhenFinished(false);
+                c->animScripts[k] = script;
+                ape::ApeAnimScriptInstance::Register(script);
+            }
+            continue;
+        }
+        auto* script = static_cast<ape::ApeAnimScriptInstance*>(c->animScripts[k]);
+        if (!script)
+            continue;
+
+        ape::world::ApeObj* emitters[kHighlightMaxEmitters];
+        int count = 0;
+        while (count < kHighlightMaxEmitters) {
+            ape::ApeAnimScriptVar* var = script->FindVar(kHighlightEmitterVars[count]);
+            if (!var || var->GetType() != ape::AnimScriptVarType::Object)
+                break;
+            ape::world::ApeObj* obj = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+            if (!obj)
+                break;
+            emitters[count++] = obj;
+        }
+        if (count == 0)
+            continue;
+
+        const uint32_t superFlag = (c->classBits & kClass_SpecialJumper) ? kClimbHighlight_SuperSpecial
+                                                                         : kClimbHighlight_Super;
+        const ape::xml::Color8 color =
+            (v.flags & superFlag) ? objects::g_characterClimbHighlightsSuperColor.Get() : charColor;
+
+        const HighlightShape shape = HighlightShapeOf(v.kind);
+        if (shape == HighlightShape::Point) {
+            ape::Matrix34 frame = ape::world::kWorldIdentity;
+            v.spline->EvaluatePosition(0.0f, frame.translation, false);
+            for (int i = 0; i < count; ++i)
+                PlaceHighlightEmitter(emitters[i], v.spline, frame, color);
+        } else {
+            LayOutHighlightAlongSpline(v.spline, v.t, shape, emitters, count, color);
+        }
+    }
 }
 
 } // namespace
@@ -767,7 +1060,7 @@ bool Character::OnMessage(const StateMessage& msg)
         }
         UpdateDisguiseButton(dt);
         UpdateTint(dt, false);
-        UpdateGroundSurface(this, dt);
+        UpdateClimbHighlights(this);
         g_game->SetPlayerMeterVariant(uint32_t(int8_t(flags >> 24)), (classBits & kClass_Armed) != 0);
         g_game->SetPlayerMeterState(uint32_t(int8_t(flags >> 24)), (classBits & kClass_MeterState) != 0);
     } else {

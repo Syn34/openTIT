@@ -437,6 +437,7 @@ struct SharedRef {
     void Assign(const SharedRef& src);  // NOTE: does not release the previous object
 };
 void SetSystemLock(std::mutex* lock);  // null = no locking (system without a mutex)
+std::mutex* GetSystemLock();
 
 // Layer/flag filtering of navigation objects.
 struct Filterable {

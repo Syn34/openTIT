@@ -141,6 +141,7 @@ namespace hk {
 // @func 0x00A3AC10 hkaAnimatedReferenceFrame::~hkaAnimatedReferenceFrame (deleting)
 // @func 0x00A3D644 hkaFootPlacementIkSolver::~hkaFootPlacementIkSolver (deleting)
 // @func 0x00A889B8 hkpNullBroadPhaseListener::~hkpNullBroadPhaseListener (deleting)
+// @func 0x007D480C hkReferencedObject::~hkReferencedObject (deleting)
 void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 {
     const int size = object->m_memSizeAndFlags;
@@ -216,6 +217,7 @@ void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 // @func 0x009F9FB8 hkpVehicleDriverInputAnalogStatus::~hkpVehicleDriverInputAnalogStatus
 // @func 0x009FA284 hkpVehicleDefaultEngine::~hkpVehicleDefaultEngine
 // @func 0x009FF06C hkpVehicleDefaultVelocityDamper::~hkpVehicleDefaultVelocityDamper
+// @func 0x007D486C hkReferencedObject::~hkReferencedObject
 void ReferencedObject::destroyWithTrivialDestructor(ReferencedObject* object)
 {
     object->ReferencedObject::~ReferencedObject();
@@ -253,5 +255,76 @@ void destroyDualBaseListenerFromInterface(void* listenerInterface)
 {
     static_cast<DualBaseListener*>(static_cast<ListenerInterface*>(listenerInterface))->~DualBaseListener();
 }
+
+// Complete destructors of the query collectors (hkpCdPointCollector /
+// hkpCdBodyPairCollector subclasses). The collectors own no resources (their hit
+// storage is inline or borrowed), so destruction only rewinds the vtable to the
+// collector interface. In the port they are plain polymorphic structs.
+namespace {
+struct CollectorInterface { virtual ~CollectorInterface() = default; };
+struct InlineCollector : CollectorInterface {
+    ~InlineCollector() override = default;
+};
+} // namespace
+
+// @func 0x008888F0 hkpFixedBufferCdPointCollector::~hkpFixedBufferCdPointCollector
+// @func 0x008ED778 hkpClosestCdPointCollector::~hkpClosestCdPointCollector
+// @func 0x008ED858 hkpSimpleClosestContactCollector::~hkpSimpleClosestContactCollector
+// @func 0x008ED5D8 hkpFlagCdBodyPairCollector::~hkpFlagCdBodyPairCollector
+void destroyQueryCollector(void* collector)
+{
+    static_cast<InlineCollector*>(collector)->~InlineCollector();
+}
+
+// Deleting destructors of the same collectors: destroy, then return the object's
+// fixed size (console layout) to the heap allocator.
+namespace {
+void destroyAndFreeQueryCollector(void* collector, int size)
+{
+    destroyQueryCollector(collector);
+    MemoryRouter::getInstance().heap().blockFree(collector, size);
+}
+} // namespace
+
+// @func 0x00888890 hkpFixedBufferCdPointCollector::~hkpFixedBufferCdPointCollector (deleting)
+void deleteFixedBufferCdPointCollector(void* c) { destroyAndFreeQueryCollector(c, 0x40); }
+
+// @func 0x008ED718 hkpClosestCdPointCollector::~hkpClosestCdPointCollector (deleting)
+void deleteClosestCdPointCollector(void* c) { destroyAndFreeQueryCollector(c, 0x50); }
+
+// @func 0x008ED7F8 hkpSimpleClosestContactCollector::~hkpSimpleClosestContactCollector (deleting)
+void deleteSimpleClosestContactCollector(void* c) { destroyAndFreeQueryCollector(c, 0x30); }
+
+// @func 0x008ED5E4 hkpFlagCdBodyPairCollector::~hkpFlagCdBodyPairCollector (deleting)
+void deleteFlagCdBodyPairCollector(void* c) { destroyAndFreeQueryCollector(c, 0x8); }
+
+// Deleting destructors of the broad-phase cast collectors (the world ray / linear /
+// closest-point casters and the broad-phase helpers derive from
+// hkpBroadPhaseCastCollector). Their destructors only rewind the vtable; the
+// deleting variant then frees the object's fixed size.
+// NOTE: the concrete subclass of each entry is not named in the binary; they are
+// told apart by their allocation size.
+namespace {
+struct BroadPhaseCastCollector { virtual ~BroadPhaseCastCollector() = default; };
+void destroyAndFreeCastCollector(void* collector, int size)
+{
+    static_cast<BroadPhaseCastCollector*>(collector)->~BroadPhaseCastCollector();
+    MemoryRouter::getInstance().heap().blockFree(collector, size);
+}
+} // namespace
+
+// @func 0x008892A0 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0xF0-byte subclass)
+// @func 0x008897B4 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0xF0-byte subclass)
+// @func 0x00A86A40 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0xF0-byte subclass)
+void deleteCastCollectorF0(void* c) { destroyAndFreeCastCollector(c, 0xF0); }
+
+// @func 0x0088AC48 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0x70-byte subclass)
+void deleteCastCollector70(void* c) { destroyAndFreeCastCollector(c, 0x70); }
+
+// @func 0x00A865D8 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0x40-byte subclass)
+void deleteCastCollector40(void* c) { destroyAndFreeCastCollector(c, 0x40); }
+
+// @func 0x00A86C00 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting, 0x50-byte subclass)
+void deleteCastCollector50(void* c) { destroyAndFreeCastCollector(c, 0x50); }
 
 } // namespace hk

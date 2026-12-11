@@ -420,6 +420,7 @@ void RegistryB::Unregister(void* item) {
 
 static std::mutex* g_systemLock = nullptr;
 void SetSystemLock(std::mutex* lock) { g_systemLock = lock; }
+std::mutex* GetSystemLock() { return g_systemLock; }
 
 // @func 0x0062DFF4 SharedRef::Assign
 // @func 0x0062E210 SharedRef::Assign

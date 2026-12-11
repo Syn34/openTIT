@@ -620,8 +620,14 @@ public:
     AbilityPromptSlot abilityPrompts[3];
     // 0x314 records of 0x10 bytes: in use (+0x00) and the script (+0x08);
     // the used records come first.
+    // These are the climb highlights shown on nearby attach splines
+    // (UpdateClimbHighlights): spline (+0x00, "used" when set), parameter
+    // (+0x04), highlight script (+0x08) and kClimbHighlight_* flags (+0x0C).
     bool animScriptUsed[8] = {};
     void* animScripts[8] = {};                      // 0x31C (stride 0x10 on the console)
+    ape::world::ApeSplineInstance* highlightSplines[8] = {};   // 0x314
+    float highlightT[8] = {};                       // 0x318
+    uint32_t highlightFlags[8] = {};                // 0x320
     // 0x394 NOTE: built with capacity 2 and its own comparator (0x00F32D90).
     ape::ApeTSortedMap<uint32_t> field_394{2};
     // 0x3AC: [0] the footstep sound of the idle layer state, [1] the

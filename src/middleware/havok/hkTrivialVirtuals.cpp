@@ -403,6 +403,7 @@ void* hkLifoAllocator::slot10(void*, void* value) const { return value; }
 
 // destructor: only resets the vtable; nothing to release
 // @func 0x007D19D8 hkMemoryAllocator::~hkMemoryAllocator
+// @func 0x007D1CF0 hkMemoryAllocator::~hkMemoryAllocator (identical copy in the second vtable destructor slot)
 hkMemoryAllocator::~hkMemoryAllocator() {}
 
 // returns a constant (bool/enum/size)
@@ -431,6 +432,8 @@ bool hkMemoryStreamReader::slot10() const { return true; }
 
 // destructor: only resets the vtable; nothing to release
 // @func 0x007D3B98 hkMemorySystem::~hkMemorySystem
+// @func 0x007D3C44 hkMemorySystem::~hkMemorySystem (identical copy called from derived destructors)
+// @func 0x007D3C50 hkMemorySystem::~hkMemorySystem (identical copy in the second vtable destructor slot)
 hkMemorySystem::~hkMemorySystem() {}
 
 // returns a constant (bool/enum/size)
@@ -1063,18 +1066,22 @@ int hkpDefaultToiResourceMgr::slot6() const { return 1; }
 
 // returns a constant hkBool
 // @func 0x009DB48C hkpDisableEntityCollisionFilter::slot6
+// @func 0x009DB484 hkpDisableEntityCollisionFilter::slot6 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpDisableEntityCollisionFilter::slot6() const { return true; }
 
 // returns a constant hkBool
 // @func 0x009DB454 hkpDisableEntityCollisionFilter::slot7
+// @func 0x009DB44C hkpDisableEntityCollisionFilter::slot7 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpDisableEntityCollisionFilter::slot7() const { return true; }
 
 // returns a constant hkBool
 // @func 0x009DB470 hkpDisableEntityCollisionFilter::slot9
+// @func 0x009DB468 hkpDisableEntityCollisionFilter::slot9 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpDisableEntityCollisionFilter::slot9() const { return true; }
 
 // returns a constant hkBool
 // @func 0x009DB438 hkpDisableEntityCollisionFilter::slot10
+// @func 0x009DB430 hkpDisableEntityCollisionFilter::slot10 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpDisableEntityCollisionFilter::slot10() const { return true; }
 
 // no-op override
@@ -1306,22 +1313,27 @@ void hkpNullBroadPhaseListener::slot5() {}
 
 // returns a constant hkBool
 // @func 0x0088638C hkpNullCollisionFilter::slot5
+// @func 0x00886384 hkpNullCollisionFilter::slot5 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpNullCollisionFilter::slot5() const { return true; }
 
 // returns a constant hkBool
 // @func 0x00886370 hkpNullCollisionFilter::slot6
+// @func 0x00886368 hkpNullCollisionFilter::slot6 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpNullCollisionFilter::slot6() const { return true; }
 
 // returns a constant hkBool
 // @func 0x008863E0 hkpNullCollisionFilter::slot7
+// @func 0x008863D8 hkpNullCollisionFilter::slot7 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpNullCollisionFilter::slot7() const { return true; }
 
 // returns a constant hkBool
 // @func 0x008863C4 hkpNullCollisionFilter::slot9
+// @func 0x008863BC hkpNullCollisionFilter::slot9 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpNullCollisionFilter::slot9() const { return true; }
 
 // returns a constant hkBool
 // @func 0x008863A8 hkpNullCollisionFilter::slot10
+// @func 0x008863A0 hkpNullCollisionFilter::slot10 (this-adjusting thunk from a filter interface base; the body ignores this)
 bool hkpNullCollisionFilter::slot10() const { return true; }
 
 // returns a constant (bool/enum/size)

@@ -1,0 +1,70 @@
+// Tuple-array adaptor and per-tuple view over hkDataArrayImpl (see hkDataArray.h).
+#include "middleware/havok/hkDataArray.h"
+
+namespace hk::data {
+
+// @func 0x0080F874 ArrayOfTuplesImplementation::clear
+void ArrayOfTuples::clear() { m_impl->clear(); }
+
+// @func 0x0080F8B8 ArrayOfTuplesImplementation::reserve
+void ArrayOfTuples::reserve(int numTuples) { m_impl->reserve(numTuples * m_tupleSize); }
+
+// @func 0x0080F908 ArrayOfTuplesImplementation::setSize
+void ArrayOfTuples::setSize(int numTuples) { m_impl->setSize(numTuples * m_tupleSize); }
+
+// @func 0x0080F958 ArrayOfTuplesImplementation::getSize
+int ArrayOfTuples::getSize() const { return m_impl->getSize() / m_tupleSize; }
+
+// @func 0x00810338 ArrayOfTuplesImplementation::View::getType
+const Type* TupleView::getType() const { return m_owner->getType()->parent; }
+
+// NOTE: clears the whole backing array, as the original does.
+// @func 0x0080F164 ArrayOfTuplesImplementation::View::clear
+void TupleView::clear() { backing()->clear(); }
+
+// @func 0x0080F11C ArrayOfTuplesImplementation::View::getWorld
+World* TupleView::getWorld() const { return m_owner->getWorld(); }
+
+// @func 0x0080F3C0 ArrayOfTuplesImplementation::View::asVec
+const float* TupleView::asVec(int i) const { return backing()->asVec(backingIndex(i)); }
+
+// @func 0x0080F418 ArrayOfTuplesImplementation::View::setVec
+void TupleView::setVec(int i, const float* v) { backing()->setVec(backingIndex(i), v); }
+
+// @func 0x0080F46C ArrayOfTuplesImplementation::View::asString
+const char* TupleView::asString(int i) const { return backing()->asString(backingIndex(i)); }
+
+// @func 0x0080F4C4 ArrayOfTuplesImplementation::View::setString
+void TupleView::setString(int i, const char* v) { backing()->setString(backingIndex(i), v); }
+
+// @func 0x0080F518 ArrayOfTuplesImplementation::View::asReal
+float TupleView::asReal(int i) const { return backing()->asReal(backingIndex(i)); }
+
+// @func 0x0080F56C ArrayOfTuplesImplementation::View::setReal
+void TupleView::setReal(int i, float v) { backing()->setReal(backingIndex(i), v); }
+
+// @func 0x0080F5C0 ArrayOfTuplesImplementation::View::asInt
+int TupleView::asInt(int i) const { return backing()->asInt(backingIndex(i)); }
+
+// @func 0x0080F618 ArrayOfTuplesImplementation::View::setInt
+void TupleView::setInt(int i, int v) { backing()->setInt(backingIndex(i), v); }
+
+// @func 0x0080F66C ArrayOfTuplesImplementation::View::asInt64
+std::int64_t TupleView::asInt64(int i) const { return backing()->asInt64(backingIndex(i)); }
+
+// @func 0x0080F6C0 ArrayOfTuplesImplementation::View::setInt64
+void TupleView::setInt64(int i, std::int64_t v) { backing()->setInt64(backingIndex(i), v); }
+
+// @func 0x0080F714 ArrayOfTuplesImplementation::View::asObject
+ObjectImpl* TupleView::asObject(int i) const { return backing()->asObject(backingIndex(i)); }
+
+// @func 0x0080F76C ArrayOfTuplesImplementation::View::setObject
+void TupleView::setObject(int i, ObjectImpl* v) { backing()->setObject(backingIndex(i), v); }
+
+// @func 0x0080F7C0 ArrayOfTuplesImplementation::View::asArray
+ArrayImpl* TupleView::asArray(int i) const { return backing()->asArray(backingIndex(i)); }
+
+// @func 0x0080F818 ArrayOfTuplesImplementation::View::setArray
+void TupleView::setArray(int i, ArrayImpl* v) { backing()->setArray(backingIndex(i), v); }
+
+} // namespace hk::data

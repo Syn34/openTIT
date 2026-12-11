@@ -61,5 +61,7 @@ void cleanupShapesSubpart(void* obj);
 void destroySkeletonMapperData(void* obj);
 void cleanupSkeletonMapperData(void* obj);
 void cleanupNamedVariant(void* obj);
+void destroyTrack1nInfo(void* obj);
+void cleanupTrack1nInfo(void* obj);
 
 } // namespace hk

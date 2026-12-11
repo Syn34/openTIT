@@ -9,6 +9,7 @@
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
 #include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkSerializedAgentNnEntry.h"
 
 namespace hk {
 namespace {
@@ -131,5 +132,15 @@ void destroySkeletonMapperData(void* obj) { destroyImage<SkeletonMapperDataImage
 
 // @func 0x00A3B6E0 hkaSkeletonMapperData::cleanupLoadedObject
 void cleanupSkeletonMapperData(void* obj) { destroySkeletonMapperData(obj); }
+
+// The sub-track destructor is the track destructor (the extra offsets own nothing);
+// the console build keeps two copies with different amounts of inlined recursion.
+// @func 0x009DDA50 hkpSerializedSubTrack1nInfo::~hkpSerializedSubTrack1nInfo
+// @func 0x009DE010 hkpSerializedTrack1nInfo::~hkpSerializedTrack1nInfo
+void destroyTrack1nInfo(void* obj) { destroyImage<SerializedTrack1nInfo>(obj); }
+
+// @func 0x009D7E44 hkpSerializedSubTrack1nInfo::cleanupLoadedObject
+// @func 0x009D7E68 hkpSerializedTrack1nInfo::cleanupLoadedObject
+void cleanupTrack1nInfo(void* obj) { destroyTrack1nInfo(obj); }
 
 } // namespace hk
