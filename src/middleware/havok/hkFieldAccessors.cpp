@@ -147,8 +147,8 @@ std::uint32_t hkDataClassDict::slot5() const { return field18; }
 std::int32_t hkDataClassDict::slot7() const { return field2C; }
 
 // returns the member at +0xC
-// @func 0x00810C50 hkDataObjectDict::slot3
-std::uint32_t hkDataObjectDict::slot3() const { return fieldC; }
+// @func 0x00810C50 hkDataObjectDict::getClass
+std::uint32_t hkDataObjectDict::getClass() const { return fieldC; }
 
 // returns the member at +0x1C
 // @func 0x0080EFE0 hkDataObjectDict::slot28
@@ -171,8 +171,8 @@ std::int32_t hkFixedSizeAllocator::slot10() const { return field8; }
 std::uint32_t hkFreeListAllocator::slot15() const { return fieldAD0; }
 
 // returns the member at +0xC
-// @func 0x007F9044 hkFreeListMemorySystem::slot11
-std::uint32_t hkFreeListMemorySystem::slot11() const { return fieldC; }
+// @func 0x007F9044 hkFreeListMemorySystem::getUncachedLockedHeapAllocator
+std::uint32_t hkFreeListMemorySystem::getUncachedLockedHeapAllocator() const { return fieldC; }
 
 // returns the member at +0xD8
 // @func 0x007F463C hkLargeBlockAllocator::slot18

@@ -232,6 +232,10 @@ struct LevelParams {
     };
 
     std::vector<PlayerDef> players;       // +0x00 "player"
+    // @func 0x00788188 LevelParams::PlayerCount
+    uint32_t PlayerCount() const { return static_cast<uint32_t>(players.size()); }
+    // @func 0x007881A4 LevelParams::Player
+    const PlayerDef& Player(uint32_t index) const { return players[index]; }
     std::vector<RadarDef> radar;          // +0x04 "Radar"
     AnimSets animSets;                    // +0x08 element 0xD965639E
     uint8_t field_18 = 0;                 // +0x18

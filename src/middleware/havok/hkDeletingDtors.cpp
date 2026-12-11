@@ -256,6 +256,24 @@ void destroyDualBaseListenerFromInterface(void* listenerInterface)
     static_cast<DualBaseListener*>(static_cast<ListenerInterface*>(listenerInterface))->~DualBaseListener();
 }
 
+// Deleting destructors of the same listener helpers (and hkpNullBroadPhaseListener)
+// entered through the listener interface at +8: these objects are hkReferencedObjects,
+// so step back to the full object and free it with its recorded size.
+namespace {
+struct RefCountedDualBaseListener : ReferencedObject, ListenerInterface {};
+} // namespace
+
+// @func 0x009790D8 hkpBroadPhaseBorderListener::~hkpBroadPhaseBorderListener (deleting, thunk via listener base)
+// @func 0x009792E4 hkpEntityEntityBroadPhaseListener::~hkpEntityEntityBroadPhaseListener (deleting, thunk via listener base)
+// @func 0x00986440 hkpPhantomBroadPhaseListener::~hkpPhantomBroadPhaseListener (deleting, thunk via listener base)
+// @func 0x00A01F90 hkpRejectChassisListener::~hkpRejectChassisListener (deleting, thunk via listener base)
+// @func 0x00A889B0 hkpNullBroadPhaseListener::~hkpNullBroadPhaseListener (deleting, thunk via listener base)
+void deleteDualBaseListenerFromInterface(void* listenerInterface)
+{
+    auto* object = static_cast<RefCountedDualBaseListener*>(static_cast<ListenerInterface*>(listenerInterface));
+    ReferencedObject::deleteWithTrivialDestructor(object);
+}
+
 // Complete destructors of the query collectors (hkpCdPointCollector /
 // hkpCdBodyPairCollector subclasses). The collectors own no resources (their hit
 // storage is inline or borrowed), so destruction only rewinds the vtable to the

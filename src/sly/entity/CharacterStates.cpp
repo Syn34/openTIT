@@ -35,6 +35,7 @@
 #include "agl/AglParticleProps.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -400,6 +401,248 @@ bool CharacterCrawlSplineFilter(ape::world::ApeSplineInstance* spline, const Cha
     return std::sqrt(dx * dx + dy * dy + dz * dz) - local.w <= query->radius;
 }
 
+// -- climb highlight search ------------------------------------------------------------
+
+namespace {
+
+// How the search picks the one highlight to aim at (besides listing the
+// nearest splines).
+enum HighlightAim : int {
+    kAim_None = 0,
+    kAim_SuperSpireWorld = 1,   // on a point with SuperPoint: by angle off the facing and distance
+    kAim_SuperSpring = 2,       // on a spring with SuperSpring: by angle off the up axis and distance
+    kAim_SuperSpireScreen = 3,  // SuperSpire.Mode bit 1: nearest to the screen centre
+};
+
+constexpr int kAbility_SuperPoint = 30;
+constexpr int kAbility_SuperSpring = 33;
+constexpr int kState1_Point = 1;
+constexpr int kState1_Spring = 9;
+constexpr int kState1_NoHighlights = 10;   // layer 0 ground, layer 1 state 10
+constexpr int kMaxSearchSplines = 64;
+constexpr uint64_t kClass_HighlightsOff = 0x8000;   // class bit 15 (the busy bit of HandleState16)
+constexpr float kHighlightDegToRad = 0.017453292f;
+
+// The search's inputs (the console builds them as an SPU job parameter block).
+struct HighlightSearch {
+    const ape::world::ApeSplineInstance* exclude = nullptr;   // the rail the character is on
+    const ape::Matrix44* viewProj = nullptr;                  // main view, for the screen mode
+    ape::Matrix34 frame{};          // character rotation at its body centre
+    uint32_t kindMask = 0;          // attach kinds the character's abilities allow (bit per kind)
+    float distance = 0.0f;          // listing range (super colour beyond it in the aim modes)
+    float aimDistance = 0.0f;       // world range, or the screen radius in the screen mode
+    float aimAngle = 0.0f;          // radians
+    float aimWeighting = 0.0f;      // share of the angle in the score (the rest: distance)
+    float aimYLimit = FLT_MAX;      // highest a target may lie above the character
+    int aim = kAim_None;
+};
+
+// Attach kinds whose distance is measured at the closest point; the others
+// (single point kinds) at the spline's start.
+bool KindUsesClosestPoint(uint32_t kind)
+{
+    switch (kind) {
+    case 2: case 4: case 5: case 6: case 7: case 9: case 10: case 12: case 13: case 17:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Squared distance of a world point's projection from the screen centre,
+// or a negative value when it lies behind the camera.
+float ScreenCentreDistSq(const ape::Matrix44& viewProj, const ape::Vec3& world)
+{
+    ape::Vec4 clip;
+    ape::Matrix44TransformPoint(clip, world, viewProj);
+    if (clip.z < 0.0f)
+        return -1.0f;
+    const float sx = (clip.x / clip.w + 1.0f) * 0.5f - 0.5f;
+    const float sy = (clip.y / clip.w - 1.0f) * -0.5f - 0.5f;
+    return sx * sx + sy * sy;
+}
+
+// Inserts the spline into the distance-sorted list of eight (dropped when
+// all eight are nearer).
+void InsertCandidate(ClimbHighlightCandidate* list, const HighlightSearch& search, const ape::world::ApeSplineProperty& prop,
+                     float t, float distance)
+{
+    int slot = 0;
+    while (slot < kClimbHighlightCount && list[slot].spline && distance >= list[slot].distance)
+        ++slot;
+    if (slot == kClimbHighlightCount)
+        return;
+    for (int i = kClimbHighlightCount - 1; i > slot; --i)
+        list[i] = list[i - 1];
+
+    ClimbHighlightCandidate& c = list[slot];
+    c = ClimbHighlightCandidate{};
+    c.spline = prop.owner;
+    c.t = t;
+    c.distance = distance;
+    c.kind = prop.kind;
+    // NOTE: evaluation only moves the spline's segment search cache.
+    ape::Vec3 local;
+    const_cast<ape::ApeSpline*>(prop.spline)->EvaluatePosition(t, local);
+    ape::Matrix34TransformPoint(c.position, local, prop.world);
+    c.flags = distance > search.distance ? kClimbHighlight_Super : 0u;
+    c.screenDistSq = -1.0f;
+    if (search.aim == kAim_SuperSpireScreen && search.viewProj) {
+        const float d2 = ScreenCentreDistSq(*search.viewProj, c.position);
+        if (d2 >= 0.0f && d2 < search.aimDistance * search.aimDistance)
+            c.screenDistSq = d2;
+    }
+}
+
+// Marks the candidate the super move would aim at.
+void PickAimTarget(ClimbHighlightCandidate* list, const HighlightSearch& search)
+{
+    const ape::Vec3& from = search.frame.translation;
+    int best = -1;
+    if (search.aim == kAim_SuperSpireScreen) {
+        float bestDist = search.aimDistance * search.aimDistance;
+        for (int i = 0; i < kClimbHighlightCount; ++i) {
+            const ClimbHighlightCandidate& c = list[i];
+            if (c.position.y - from.y > search.aimYLimit || c.screenDistSq <= 0.0f || c.screenDistSq >= bestDist)
+                continue;
+            bestDist = c.screenDistSq;
+            best = i;
+        }
+    } else if (search.aim == kAim_SuperSpireWorld || search.aim == kAim_SuperSpring) {
+        const ape::Vec3& axis = search.aim == kAim_SuperSpireWorld ? search.frame.zAxis : search.frame.yAxis;
+        float bestScore = FLT_MAX;
+        for (int i = 0; i < kClimbHighlightCount && list[i].spline; ++i) {
+            const ClimbHighlightCandidate& c = list[i];
+            const float dx = c.position.x - from.x, dy = c.position.y - from.y, dz = c.position.z - from.z;
+            if (dy > search.aimYLimit)
+                continue;
+            const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+            float angle = 0.0f;
+            if (d >= 1e-5f)
+                angle = std::acos(std::clamp((axis.x * dx + axis.y * dy + axis.z * dz) / d, -1.0f, 1.0f));
+            if (angle > search.aimAngle)
+                continue;
+            const float score = (angle / 3.14159265f) * search.aimWeighting +
+                                (d / search.aimDistance) * (1.0f - search.aimWeighting);
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+    }
+    if (best >= 0)
+        list[best].flags |= kClimbHighlight_SuperSpecial;
+}
+
+} // namespace
+
+// @func 0x0012D3B0 SearchClimbHighlights
+// Fills the next half of the highlight table with the (up to) eight attach
+// splines nearest to the character that its abilities let it grab: visible
+// splines of an allowed kind whose bounds come within range, sorted by the
+// distance from the body centre to the spline (closest point, or the start
+// for single point kinds). On a point with SuperPoint or a spring with
+// SuperSpring the range grows to the super move's and the best target is
+// flagged. The console can run the scan as an SPU job
+// (ClimbHighlights.UseSPU); the port always scans here.
+void SearchClimbHighlights(Character* c)
+{
+    g_climbHighlightBuffer = (g_climbHighlightBuffer + 1) & 1;
+    ClimbHighlightCandidate* list = g_climbHighlightCandidates[g_climbHighlightBuffer];
+    for (int i = 0; i < kClimbHighlightCount; ++i)
+        list[i] = ClimbHighlightCandidate{};
+
+    // Highlights show on the ground (not in layer 1 state 10), on a track,
+    // and while attached; never while the character is busy.
+    const int state0 = EntityGetState(c, 0);
+    const int state1 = EntityGetState(c, 1);
+    bool active = false;
+    if (state0 == 0)
+        active = state1 != kState1_NoHighlights;
+    else if (state0 == kState0_Track)
+        active = state1 == kState1_OnTrack;
+    else if (state0 == kState0_Rail)
+        active = true;
+    if (c->classBits & kClass_HighlightsOff)
+        active = false;
+    const uint32_t kindMask = AbilityControlMask(c->abilities, state0);
+    if (!active || !kindMask)
+        return;
+    g_climbHighlightSearchBusy.store(0);
+
+    HighlightSearch search;
+    if (state0 == kState0_Rail)
+        if (const RailStateData* rail = StateDataAs<RailStateData>(c, 0))
+            search.exclude = rail->spline;
+    if (g_game && g_game->mainView)
+        search.viewProj = &g_game->mainView->viewProj;
+    const auto* physics = static_cast<components::PhysicsComponent*>(c->GetComponent00());
+    const ape::Vec3 centre = physics ? physics->BodyCenter() : c->transform.translation;
+    ape::Matrix34FromRotationTranslation(search.frame, c->transform, centre);
+    search.kindMask = kindMask;
+    search.distance = objects::g_characterClimbHighlightsDistance.Get();
+
+    if (state0 == kState0_Rail && state1 == kState1_Point && c->abilities.IsUsable(kAbility_SuperPoint)) {
+        if (objects::g_characterSuperSpireMode.Get() & 2) {
+            search.aim = kAim_SuperSpireScreen;
+            search.aimDistance = objects::g_characterClimbHighlightsSSpireHLDistMaxScreen.Get();
+        } else {
+            search.aim = kAim_SuperSpireWorld;
+            search.distance = objects::g_characterClimbHighlightsSSpireHLDistMinWorld.Get();
+            search.aimDistance = objects::g_characterClimbHighlightsSSpireHLDistMaxWorld.Get();
+            search.aimAngle = objects::g_characterClimbHighlightsSSpireHLAngleMax.Get() * kHighlightDegToRad;
+            search.aimWeighting = objects::g_characterClimbHighlightsSSpireHLWeighting.Get();
+        }
+        search.aimYLimit = objects::g_characterClimbHighlightsSSpireHLDistYLimit.Get();
+    } else if (state0 == kState0_Rail && state1 == kState1_Spring && c->abilities.IsUsable(kAbility_SuperSpring)) {
+        search.aim = kAim_SuperSpring;
+        search.aimDistance = objects::g_characterClimbHighlightsSSpringHLDistMax.Get();
+        search.aimAngle = objects::g_characterClimbHighlightsSSpringHLAngleMax.Get() * kHighlightDegToRad;
+        search.aimWeighting = objects::g_characterClimbHighlightsSSpringHLWeighting.Get();
+    }
+
+    // The world aim modes list splines out to the aim range.
+    float range = search.distance;
+    if (search.aim == kAim_SuperSpireWorld || search.aim == kAim_SuperSpring)
+        range = std::max(range, search.aimDistance);
+
+    // Broad phase: visible splines of an allowed kind whose bounds reach the range.
+    const ape::world::ApeSplineProperty* nearby[kMaxSearchSplines];
+    int nearbyCount = 0;
+    ape::ApeTArray<ape::world::ApeSplineProperty>& table = ape::world::GetSplinePropertyTable();
+    for (uint32_t i = 0; i < table.Count() && nearbyCount < kMaxSearchSplines; ++i) {
+        const ape::world::ApeSplineProperty& prop = table[i];
+        if (!(search.kindMask & (1u << prop.kind)) || prop.owner == search.exclude || !(prop.flags & 0x80))
+            continue;
+        const float dx = prop.bounds.x - centre.x;
+        const float dy = prop.bounds.y - centre.y;
+        const float dz = prop.bounds.z - centre.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) - prop.bounds.w <= range)
+            nearby[nearbyCount++] = &prop;
+    }
+    if (nearbyCount == 0)
+        return;
+
+    for (int n = 0; n < nearbyCount; ++n) {
+        const ape::world::ApeSplineProperty& prop = *nearby[n];
+        ape::Vec3 local;
+        ape::Matrix34InvTransformPoint(local, centre, prop.world);
+        float t = 0.0f;
+        float distance = 0.0f;
+        if (KindUsesClosestPoint(prop.kind)) {
+            t = prop.spline->FindClosestParam(local, nullptr, &distance);
+        } else {
+            ape::Vec3 start;
+            const_cast<ape::ApeSpline*>(prop.spline)->EvaluatePosition(0.0f, start);
+            const float dx = start.x - local.x, dy = start.y - local.y, dz = start.z - local.z;
+            distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        if (distance <= range)
+            InsertCandidate(list, search, prop, t, distance);
+    }
+    PickAimTarget(list, search);
+}
+
 namespace {
 
 // Class bits read by the message handler.
@@ -439,8 +682,8 @@ constexpr float kMinTargetDistance = 1e-5f;
 
 int TeamOfEntity(const Entity* e) { return int((e->flags >> 22) & 3); }
 
-// The fade, flash or tint flags of +0x3C8 ask for the instance render pass
-// (0x0074BB5C).
+// The fade, flash or tint flags of +0x3C8 ask for the instance render pass.
+// @func 0x0074BB5C NeedsInstanceRender
 bool NeedsInstanceRender(const Character* c)
 {
     return (c->flags3C8 & 0x70) != 0;

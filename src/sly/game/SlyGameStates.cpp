@@ -477,7 +477,7 @@ uint32_t StartCharacterFor(SlyGame& game, uint32_t index, uint32_t current)
     game::JobManager* jobs = game::GetJobManager();
     const game::Episode* job = jobs->instance;
     const goals::Goal* goal = jobs->trackedGoal;
-    const char* listed = (params && index < params->players.size()) ? params->players[index].defName : nullptr;
+    const char* listed = (params && index < params->PlayerCount()) ? params->Player(index).defName : nullptr;
     if (params && game.LevelParamsMode1() && listed && listed[0])
         return ape::HashNameNoCase(listed);
 
@@ -487,7 +487,7 @@ uint32_t StartCharacterFor(SlyGame& game, uint32_t index, uint32_t current)
     if (goalCharacter || jobCharacter)
         return (goal && goal->field_964) ? goal->field_964 : job->associatedDef;
     if (checkpointCharacter)
-        return goal->checkpoints[0];
+        return goal->Checkpoint(0);
     if (game.pendingLevelName[0])
         return ape::HashNameNoCase(game.pendingLevelName);
     if (listed && listed[0])

@@ -1,5 +1,6 @@
 // hkClass records and getClassType() virtuals (see hkClassTypes.h).
 #include "middleware/havok/hkClassTypes.h"
+#include "middleware/havok/hkClassRegistry.h"
 
 namespace hk::reflect {
 
@@ -12,31 +13,21 @@ Class simpleClass(const char* name, const Class* parent, int objectSize)
 }
 } // namespace
 
-const Class hkBaseObjectClass = simpleClass("hkBaseObject", nullptr, 4);
-const Class hkReferencedObjectClass = simpleClass("hkReferencedObject", &hkBaseObjectClass, 8);
-const Class hkpBreakableMaterialClass = simpleClass("hkpBreakableMaterial", &hkReferencedObjectClass, 20);
+// Records whose source files are covered in hkClassRegistry.cpp are defined there.
 const Class hkpBreakableMultiMaterialClass = simpleClass("hkpBreakableMultiMaterial", &hkpBreakableMaterialClass, 36);
 const Class hkpStaticCompoundShapeBreakableMaterialClass = simpleClass("hkpStaticCompoundShapeBreakableMaterial", &hkpBreakableMultiMaterialClass, 36);
 const Class hkpExtendedMeshShapeBreakableMaterialClass = simpleClass("hkpExtendedMeshShapeBreakableMaterial", &hkpBreakableMultiMaterialClass, 36);
 const Class hkpListShapeBreakableMaterialClass = simpleClass("hkpListShapeBreakableMaterial", &hkpBreakableMultiMaterialClass, 36);
 const Class hkpSimpleBreakableMaterialClass = simpleClass("hkpSimpleBreakableMaterial", &hkpBreakableMaterialClass, 20);
-const Class hkpSimpleConstraintContactMgrClass = simpleClass("hkpSimpleConstraintContactMgr", &hkReferencedObjectClass, 128);
-const Class hkpSimulationIslandClass = simpleClass("hkpSimulationIsland", &hkReferencedObjectClass, 128);
-const Class hkpDefaultToiResourceMgrClass = simpleClass("hkpDefaultToiResourceMgr", &hkReferencedObjectClass, 16);
-const Class hkpCollisionFilterClass = simpleClass("hkpCollisionFilter", &hkReferencedObjectClass, 48);
-const Class hkpConstrainedSystemFilterClass = simpleClass("hkpConstrainedSystemFilter", &hkpCollisionFilterClass, 56);
 const Class hkpActionClass = simpleClass("hkpAction", &hkReferencedObjectClass, 24);
-const Class hkpBinaryActionClass = simpleClass("hkpBinaryAction", &hkpActionClass, 0);
 const Class hkMeshMaterialClass = simpleClass("hkMeshMaterial", &hkReferencedObjectClass, 8);
 const Class hkMeshShapeClass = simpleClass("hkMeshShape", &hkReferencedObjectClass, 8);
-const Class hkMeshVertexBufferClass = simpleClass("hkMeshVertexBuffer", &hkReferencedObjectClass, 8);
 const Class hkMemoryMeshMaterialClass = simpleClass("hkMemoryMeshMaterial", &hkMeshMaterialClass, 96);
 const Class hkMemoryMeshShapeClass = simpleClass("hkMemoryMeshShape", &hkMeshShapeClass, 48);
 const Class hkMultipleVertexBufferClass = simpleClass("hkMultipleVertexBuffer", &hkMeshVertexBufferClass, 324);
 const Class hkSkinnedRefMeshShapeClass = simpleClass("hkSkinnedRefMeshShape", &hkMeshShapeClass, 40);
 const Class hkStorageSkinnedMeshShapeClass = simpleClass("hkStorageSkinnedMeshShape", &hkMeshShapeClass, 36);
 const Class hkxBlobMeshShapeClass = simpleClass("hkxBlobMeshShape", &hkMeshShapeClass, 32);
-const Class hkaAnimationContainerClass = simpleClass("hkaAnimationContainer", &hkReferencedObjectClass, 68);
 
 // @func 0x009179D8 hkpBreakableMultiMaterial::getClassType
 const Class* hkpBreakableMultiMaterial_getClassType() { return &hkpBreakableMultiMaterialClass; }

@@ -20,6 +20,8 @@
 #include "sly/gameplay/HideoutMinigame.h"
 #include "sly/game/SlyGameRender.h"
 #include "sly/game/SlyGame.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/ClimbHighlights.h"
 #include "sly/game/EntityModuleApi.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/FxManager.h"
@@ -37,7 +39,11 @@ namespace sly {
 void UpdateGadgetsIdle(float) {}
 void UpdateGadgetViewEntities(float) {}
 void PostUpdateGadgetViewEntities(float) {}
-void CharacterPreUpdate(entity::Entity*) {}
+// The climb highlight search (0x0012D3B0) of a player character.
+void CharacterPreUpdate(entity::Entity* character)
+{
+    entity::SearchClimbHighlights(static_cast<entity::Character*>(character));
+}
 void JobManagerUpdateGoals(float dt)
 {
     if (game::JobManager* jobs = game::GetJobManager())

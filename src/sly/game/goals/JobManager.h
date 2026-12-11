@@ -45,6 +45,10 @@ struct PlayerProgress {
     static constexpr int kArcadeTables = 64;
     static constexpr int kUnlockEntries = 64;
 
+    // True for an episode slot inside the per-episode arrays; out of range
+    // slots are reported ("Episode Index is out of bounds").
+    static bool ValidEpisodeSlot(uint32_t slot);
+
     // Fresh record of a new profile: everything cleared, the costume slots
     // named, the unlock entries keyed and the arcade tables filled with the
     // default scores (0x000ADE04).
@@ -666,6 +670,9 @@ public:
     Episode* instance = nullptr;     // +0x28 the running job
     uint32_t streamFlags = 0;        // +0x10 bit 29: a start is pending; bits 31/30 its two options
     Episode* lastFinished = nullptr; // +0x2C the job that ended last
+    // Marks whether the last finished job's completion movie was shown.
+    // @func 0x0077B180 JobManager::SetCompletionMovieShown
+    void SetCompletionMovieShown(bool shown) { if (lastFinished) lastFinished->field_194 = shown; }
     uint32_t field_30 = 0;           // +0x30
     uint32_t collectedBottles = 0;   // +0x38 of the current episode, counted at level start
     uint32_t collectedMasks = 0;     // +0x3C over every active episode

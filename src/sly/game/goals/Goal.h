@@ -370,6 +370,8 @@ public:
     bool completesParent = false;       // +0x8B6 a completed child completes its group
     bool showProgressTotal = false;     // +0x8B7 GetProgress() reports a total
     uint32_t checkpoints[9] = {};       // +0x970
+    // @func 0x007881C4 Goal::Checkpoint
+    uint32_t Checkpoint(int slot) const { return checkpoints[slot]; }
     int32_t saveSlot = 0;               // +0x994 index of the goal's job save word
     int32_t index = -1;                 // +0x998 position in the job's goal list
     char field_99D[0x10] = {};          // +0x99D

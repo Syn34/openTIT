@@ -221,6 +221,42 @@ int hkDataObjectDict::getNextMemberHandle(int handle)
     return handle + 1;
 }
 
+// iterators run over the member records in order
+// @func 0x00810794 hkDataObjectDict::isValid
+bool hkDataObjectDict::isValid(int iterator) const
+{
+    return iterator < m_numMembers;
+}
+
+// @func 0x00810CB0 hkDataObjectDict::getMemberValue
+DataObjectValue hkDataObjectDict::getMemberValue(int iterator) const
+{
+    return DataObjectValue{this, m_members[iterator].m_name};
+}
+
+// a member counts as set if the class gives it a default or the object stores a value
+// @func 0x00810720 hkDataObjectDict::isSet
+bool hkDataObjectDict::isSet(const DataClassMemberDecl* member) const
+{
+    if (member->m_default != 0)
+        return true;
+    for (int i = 0; i < m_numMembers; ++i) {
+        if (m_members[i].m_name == member->m_name)
+            return true;
+    }
+    return false;
+}
+
+// NOTE: name by behaviour (vtable slot 26): copies a declaration into a MemberInfo.
+// @func 0x008108FC hkDataObjectDict::getMemberInfo
+void hkDataObjectDict::getMemberInfo(const DataClassMemberDecl* member, DataMemberInfo& infoOut)
+{
+    infoOut.m_name = member->m_name;
+    infoOut.m_owner = 0;
+    infoOut.m_type = member->m_type;
+    infoOut.m_default = member->m_default;
+}
+
 // a (value, 0) pair returned by value
 // @func 0x0080EFE8 hkDataObjectDict::getMemberHandle
 // @func 0x0080FB40 StructArrayImplementation::getMemberHandle

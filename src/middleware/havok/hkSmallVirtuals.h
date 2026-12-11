@@ -210,12 +210,40 @@ struct DataMemberRecord {
 
 };
 
+// Declaration of one member in an hkDataClassDict (what an hkDataObject::MemberHandle
+// points to).
+struct DataClassMemberDecl {
+    std::uint32_t m_name;      // +0x0 interned name
+    std::uint8_t pad4[0xC];
+    std::uint32_t m_type;      // +0x10
+    std::uint32_t m_default;   // +0x14 non-zero when the class supplies a default value
+};
+
+// hkDataObject::Value: the object plus the member it refers to.
+struct DataObjectValue {
+    const void* m_impl;
+    std::uint32_t m_handle;
+};
+
+// hkDataClass::MemberInfo as filled from a declaration.
+struct DataMemberInfo {
+    std::uint32_t m_name;
+    std::uint32_t m_owner;     // not known from a bare declaration: 0
+    std::uint32_t m_type;
+    std::uint32_t m_default;
+};
+
 struct hkDataObjectDict {
     std::uint8_t pad0[0x10];
     DataMemberRecord* m_members;   // +0x10
+    int m_numMembers;              // +0x14
 
     std::uint32_t getMemberName(int i) const;
     static int getNextMemberHandle(int handle);
+    bool isValid(int iterator) const;
+    DataObjectValue getMemberValue(int iterator) const;
+    bool isSet(const DataClassMemberDecl* member) const;
+    static void getMemberInfo(const DataClassMemberDecl* member, DataMemberInfo& infoOut);
 };
 
 struct MemberHandleRange {

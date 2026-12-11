@@ -2453,7 +2453,7 @@ void BinocucomComponent::UpdateRadar()
             game::JobManager* jobs = game::GetJobManager();
             const game::Job* episode = jobs ? jobs->CurrentEpisode() : nullptr;
             const uint8_t slot = episode ? episode->bottleSlot : 0xFF;
-            if (slot != 0xFF && slot < game::PlayerProgress::kEpisodeSlots) {
+            if (slot != 0xFF && game::PlayerProgress::ValidEpisodeSlot(slot)) {
                 const uint32_t collected = game::ProfileProgress(game.players[0].index).bottleBits[slot];
                 for (int32_t i = 0; i < group->spawnerCount && i < 32; ++i) {
                     if (collected & (1u << i))

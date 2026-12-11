@@ -60,17 +60,19 @@ uint32_t IndexOfId(uint32_t id)
 }
 
 // The bottle word index is checked against the record's twelve slots.
-bool ValidBottleSlot(uint8_t slot)
-{
-    if (slot < PlayerProgress::kEpisodeSlots)
-        return true;
-    ape::TempFormat("Episode Index is out of bounds '%i'! Range is [0 - %i]! Have an engineer increase "
-                    "the size of the array.",
-                    slot, PlayerProgress::kEpisodeSlots);
-    return false;
-}
+bool ValidBottleSlot(uint8_t slot) { return PlayerProgress::ValidEpisodeSlot(slot); }
 
 } // namespace
+
+// @func 0x00760F80 PlayerProgress::ValidEpisodeSlot
+bool PlayerProgress::ValidEpisodeSlot(uint32_t slot)
+{
+    if (slot < uint32_t(kEpisodeSlots))
+        return true;
+    ape::TempFormat("Episode Index is out of bounds '%i'! Range is [0 - %i]! Have an engineer increase if needed!",
+                    int(slot), kEpisodeSlots);
+    return false;
+}
 
 int g_defaultBottleCount = 30;
 // Masks counted for the mask counter's total (0x010682A4). NOTE: written by

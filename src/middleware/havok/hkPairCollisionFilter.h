@@ -7,6 +7,9 @@
 #include <cstdint>
 
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkArray.h"
+
+namespace sly { namespace physics { class Body; } }
 
 namespace hk {
 
@@ -121,6 +124,51 @@ public:
     static void destroyAndFreeFromBase(ShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
+};
+
+// hkpEntityListener: interface base, no state.
+struct EntityListener { virtual ~EntityListener() = default; };
+
+// The two group filters only own the plain-data group/layer bit tables, so their
+// destructors just unwind to hkpCollisionFilter.
+#define HK_TRIVIAL_FILTER_DTORS(Class)                                         \
+    static void destroy(Class* filter);                                        \
+    static void destroyAndFree(Class* filter);                                 \
+    static void destroyFromBase(CollidableCollidableFilter* base);             \
+    static void destroyFromBase(ShapeCollectionFilter* base);                  \
+    static void destroyFromBase(RayShapeCollectionFilter* base);               \
+    static void destroyFromBase(RayCollidableFilter* base);                    \
+    static void destroyAndFreeFromBase(CollidableCollidableFilter* base);      \
+    static void destroyAndFreeFromBase(ShapeCollectionFilter* base);           \
+    static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);        \
+    static void destroyAndFreeFromBase(RayCollidableFilter* base);
+
+// hkpGroupFilter: 32 layers with a collision bit mask each, plus system groups.
+class GroupFilter : public CollisionFilter {
+public:
+    ~GroupFilter() override = default;
+    HK_TRIVIAL_FILTER_DTORS(GroupFilter)
+};
+
+// hkpGroupCollisionFilter: the older 32-group bitmask filter.
+class GroupCollisionFilter : public CollisionFilter {
+public:
+    ~GroupCollisionFilter() override = default;
+    HK_TRIVIAL_FILTER_DTORS(GroupCollisionFilter)
+};
+
+// hkpDisableEntityCollisionFilter: disables every collision of the listed bodies. It
+// listens to each listed body so it can drop the body when it is deleted; the
+// destructor unregisters from every body still listed and frees the list.
+class DisableEntityCollisionFilter : public CollisionFilter, public EntityListener {
+public:
+    ~DisableEntityCollisionFilter() override;
+    HK_TRIVIAL_FILTER_DTORS(DisableEntityCollisionFilter)
+    static void destroyFromBase(EntityListener* base);
+    static void destroyAndFreeFromBase(EntityListener* base);
+
+private:
+    Array<sly::physics::Body*> m_disabledEntities;
 };
 
 } // namespace hk

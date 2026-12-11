@@ -283,8 +283,8 @@ int hkCrc32StreamWriter::slot8() const { return 1; }
 int hkCrc32StreamWriter::slot9() const { return -1; }
 
 // returns a constant (bool/enum/size)
-// @func 0x0080F000 hkDataObjectDict::slot6
-int hkDataObjectDict::slot6() const { return 0; }
+// @func 0x0080F000 hkDataObjectDict::getMemberIterator
+int hkDataObjectDict::getMemberIterator() const { return 0; }
 
 // destructor: only resets the vtable; nothing to release
 // @func 0x00813370 hkDataRefCounted::~hkDataRefCounted
@@ -437,28 +437,30 @@ bool hkMemoryStreamReader::slot10() const { return true; }
 hkMemorySystem::~hkMemorySystem() {}
 
 // returns a constant (bool/enum/size)
-// @func 0x007D3C24 hkMemorySystem::slot6
-int hkMemorySystem::slot6() const { return 1; }
+// Base defaults (vtable slots 6-9, 14, 15): no soft limit support (failure / -1), every
+// allocation assumed possible, nothing to collect.
+// @func 0x007D3C24 hkMemorySystem::setHeapSoftLimit
+int hkMemorySystem::setHeapSoftLimit() const { return 1; }
 
 // returns a constant (bool/enum/size)
-// @func 0x007D3C2C hkMemorySystem::slot7
-int hkMemorySystem::slot7() const { return -1; }
+// @func 0x007D3C2C hkMemorySystem::getHeapSoftLimit
+int hkMemorySystem::getHeapSoftLimit() const { return -1; }
 
 // returns a constant (bool/enum/size)
-// @func 0x007D3C34 hkMemorySystem::slot8
-int hkMemorySystem::slot8() const { return 1; }
+// @func 0x007D3C34 hkMemorySystem::solverCanAllocSingleBlock
+int hkMemorySystem::solverCanAllocSingleBlock() const { return 1; }
 
 // returns a constant (bool/enum/size)
-// @func 0x007D3C3C hkMemorySystem::slot9
-int hkMemorySystem::slot9() const { return 1; }
+// @func 0x007D3C3C hkMemorySystem::heapCanAllocTotal
+int hkMemorySystem::heapCanAllocTotal() const { return 1; }
 
 // no-op override
-// @func 0x007D3BA4 hkMemorySystem::slot14
-void hkMemorySystem::slot14() {}
+// @func 0x007D3BA4 hkMemorySystem::garbageCollectThread
+void hkMemorySystem::garbageCollectThread() {}
 
 // no-op override
-// @func 0x007D3BA8 hkMemorySystem::slot15
-void hkMemorySystem::slot15() {}
+// @func 0x007D3BA8 hkMemorySystem::garbageCollectShared
+void hkMemorySystem::garbageCollectShared() {}
 
 // no-op override (slot shared with: hkFreeListMemorySystem)
 // @func 0x007D3B3C hkMemorySystem::slot17

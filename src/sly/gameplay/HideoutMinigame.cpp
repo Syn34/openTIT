@@ -1166,7 +1166,7 @@ bool HideoutMinigame::OnMessage(const Message& message)
                 } else if (game::Episode* finished = jobs->lastFinished;
                            finished && !finished->field_194 && finished->movieOnJobComplete[0]) {
                     owner->ShowMessageBox(finished->movieOnJobComplete, kBoxScale, kBoxOffset);
-                    finished->field_194 = 1;
+                    jobs->SetCompletionMovieShown(true);
                 }
             }
             SetState(0, 10);

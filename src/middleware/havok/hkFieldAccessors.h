@@ -150,7 +150,7 @@ struct hkDataObjectDict {
     std::uint8_t pad10[0xC];
     std::uint32_t field1C;
 
-    std::uint32_t slot3() const;
+    std::uint32_t getClass() const;
     std::uint32_t slot28() const;
 };
 
@@ -180,7 +180,7 @@ struct hkFreeListMemorySystem {
     std::uint8_t pad0[0xC];
     std::uint32_t fieldC;
 
-    std::uint32_t slot11() const;
+    std::uint32_t getUncachedLockedHeapAllocator() const;
 };
 
 struct hkLargeBlockAllocator {

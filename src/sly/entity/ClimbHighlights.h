@@ -26,11 +26,11 @@ enum : uint32_t {
 struct ClimbHighlightCandidate {
     ape::world::ApeSplineInstance* spline = nullptr;   // +0x00, null ends the list
     float t = 0.0f;                                    // +0x04 parameter of the nearest point
-    float value_08 = 0.0f;                             // +0x08 NOTE: written by the search, unused here
+    float distance = 0.0f;                             // +0x08 from the character's body centre
     void* script = nullptr;                            // +0x0C highlight script when already shown
     ape::Vec3 position{};                              // +0x10 nearest point (occlusion ray target)
     uint32_t flags = 0;                                // +0x20 kClimbHighlight_*
-    float value_24 = 0.0f;                             // +0x24 NOTE: written by the search, unused here
+    float screenDistSq = 0.0f;                         // +0x24 squared distance from the screen centre (-1: off)
     uint16_t kind = 0;                                 // +0x28 attach kind of the spline
     bool shown = false;                                // +0x2A the character already shows it
 };
@@ -42,6 +42,10 @@ constexpr int kClimbHighlightCount = 8;
 extern ClimbHighlightCandidate g_climbHighlightCandidates[2][kClimbHighlightCount];
 extern uint32_t g_climbHighlightBuffer;
 extern std::atomic<uint32_t> g_climbHighlightSearchBusy;
+
+class Character;
+// Fills the next half of the table for the character (0x0012D3B0).
+void SearchClimbHighlights(Character* c);
 
 } // namespace entity
 } // namespace sly

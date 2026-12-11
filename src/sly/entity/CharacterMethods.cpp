@@ -2566,6 +2566,14 @@ float Character::GetTurnRate()
     return component ? CharacterCompTurnRate(component) : 0.0f;
 }
 
+namespace {
+// An empty hook of the game module run after the interact state was left
+// (also called from 0x0013F828). NOTE: compiled out on the console; its
+// purpose is unknown.
+// @func 0x004902F0 InteractStateLeftHook
+void InteractStateLeftHook() {}
+} // namespace
+
 // @func 0x0012D290 Character::LeaveInteractState
 void Character::LeaveInteractState()
 {
@@ -2573,6 +2581,7 @@ void Character::LeaveInteractState()
         return;
     EntitySetState(this, 0, 0);
     EntitySetState(this, 1, 0);
+    InteractStateLeftHook();
 }
 
 } // namespace entity

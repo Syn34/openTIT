@@ -119,7 +119,7 @@ struct hkCrc32StreamWriter {
 };
 
 struct hkDataObjectDict {
-    int slot6() const;
+    int getMemberIterator() const;
 };
 
 struct hkDataRefCounted {
@@ -201,12 +201,12 @@ struct hkMemoryStreamReader {
 
 struct hkMemorySystem {
     ~hkMemorySystem();
-    int slot6() const;
-    int slot7() const;
-    int slot8() const;
-    int slot9() const;
-    void slot14();
-    void slot15();
+    int setHeapSoftLimit() const;
+    int getHeapSoftLimit() const;
+    int solverCanAllocSingleBlock() const;
+    int heapCanAllocTotal() const;
+    void garbageCollectThread();
+    void garbageCollectShared();
     void slot17();
     int slot18() const;
     int slot19() const;
