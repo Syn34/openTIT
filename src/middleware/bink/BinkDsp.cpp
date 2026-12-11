@@ -240,4 +240,108 @@ void FftLeafTail(int n, Complex* data, int nw, const float* twiddle) {
     }
 }
 
+namespace {
+
+Complex Add(Complex a, Complex b) { return {a.re + b.re, a.im + b.im}; }
+Complex Sub(Complex a, Complex b) { return {a.re - b.re, a.im - b.im}; }
+Complex Mul(Complex a, Complex b) { return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
+Complex Conj(Complex a) { return {a.re, -a.im}; }
+Complex MulI(Complex a) { return {-a.im, a.re}; }       // a * i
+Complex Swap(Complex a) { return {a.im, a.re}; }        // twiddle of the mirrored angle
+Complex Twiddle(const float* w, int k) { return {w[k], w[k + 1]}; }
+
+}  // namespace
+
+// The column is split in quarters A|B|C|D of `quarter` complex values. Each index j and its
+// mirror quarter-j are processed together so one twiddle read serves both.
+// @func 0x007C2EA8 FftMiddle
+void FftMiddle(int n, Complex* data, const float* twiddle) {
+    const int quarter = n >> 3;
+    Complex* a = data;
+    Complex* b = data + quarter;
+    Complex* c = data + 2 * quarter;
+    Complex* d = data + 3 * quarter;
+
+    auto butterfly = [&](int j, Complex w1, Complex w3) {
+        const Complex x0 = Add(a[j], c[j]);
+        const Complex x1 = Sub(a[j], c[j]);
+        const Complex x2 = Add(b[j], d[j]);
+        const Complex x3 = Sub(b[j], d[j]);
+        a[j] = Add(x0, x2);
+        b[j] = Sub(x0, x2);
+        c[j] = Mul(w1, Add(x1, MulI(x3)));
+        d[j] = Mul(Conj(w3), Sub(x1, MulI(x3)));
+    };
+
+    butterfly(0, {1.0f, 0.0f}, {1.0f, 0.0f});
+    const float sqrtHalf = twiddle[1];
+    for (int j = 1, k = 4; j < quarter / 2; ++j, k += 4) {
+        const Complex w1 = Twiddle(twiddle, k);
+        const Complex w3 = Twiddle(twiddle, k + 2);
+        butterfly(j, w1, w3);
+        butterfly(quarter - j, Swap(w1), Swap(w3));
+    }
+    // Middle element: w = e^{i pi/4}, w^3 = e^{3i pi/4}.
+    butterfly(quarter / 2, {sqrtHalf, sqrtHalf}, {-sqrtHalf, sqrtHalf});
+}
+
+// Odd (half-bin-shifted) variant: the inputs are first combined as a +/- i*c, and the
+// twiddles come from both ends of the table (k from the front, kr from the back).
+// @func 0x007C3338 FftMiddleOdd
+void FftMiddleOdd(int n, Complex* data, const float* twiddle) {
+    const int quarter = n >> 3;
+    Complex* a = data;
+    Complex* b = data + quarter;
+    Complex* c = data + 2 * quarter;
+    Complex* d = data + 3 * quarter;
+    const float sqrtHalf = twiddle[1];
+
+    struct Inputs { Complex x0, x1, x2, x3; };
+    auto load = [&](int j) {
+        return Inputs{Add(a[j], MulI(c[j])), Sub(a[j], MulI(c[j])),
+                      Add(b[j], MulI(d[j])), Sub(b[j], MulI(d[j]))};
+    };
+    auto store = [&](int j, Complex y0, Complex y2, Complex y1, Complex y3) {
+        a[j] = Add(y0, y2);
+        b[j] = Sub(y0, y2);
+        c[j] = Add(y1, y3);
+        d[j] = Sub(y1, y3);
+    };
+
+    {
+        const Inputs x = load(0);
+        const Complex diag{sqrtHalf, sqrtHalf};
+        const Complex y2 = Mul(diag, x.x2);
+        const Complex y3 = Mul(diag, x.x3);
+        a[0] = Add(x.x0, y2);
+        b[0] = Sub(x.x0, y2);
+        c[0] = Add(x.x1, MulI(y3));
+        d[0] = Sub(x.x1, MulI(y3));
+    }
+    const int m = 2 * quarter;  // floats per quarter
+    for (int j = 1, k = 4, kr = 2 * m - 4; j < quarter / 2; ++j, k += 4, kr -= 4) {
+        const Complex w1 = Twiddle(twiddle, k), w3 = Twiddle(twiddle, k + 2);
+        const Complex wd1 = Swap(Twiddle(twiddle, kr)), wd3 = Swap(Twiddle(twiddle, kr + 2));
+
+        Inputs x = load(j);
+        store(j, Mul(w1, x.x0), Mul(wd1, x.x2), Mul(Conj(w3), x.x1), Mul(Conj(wd3), x.x3));
+
+        const int jm = quarter - j;
+        x = load(jm);
+        store(jm, Mul(Swap(wd1), x.x0), Mul(Swap(w1), x.x2),
+              Mul(Conj(Swap(wd3)), x.x1), Mul(Conj(Swap(w3)), x.x3));
+    }
+    {
+        const int j = quarter / 2;
+        const Complex w = Twiddle(twiddle, m);
+        const Inputs x = load(j);
+        const Complex y0 = Mul(w, x.x0), y2 = Mul(Swap(w), x.x2);
+        const Complex y1 = Mul(Swap(w), x.x1), y3 = Mul(w, x.x3);
+        a[j] = Add(y0, y2);
+        b[j] = Sub(y0, y2);
+        c[j] = Sub(y1, y3);
+        d[j] = Add(y1, y3);
+    }
+}
+
 }  // namespace bink::dsp

@@ -30,6 +30,9 @@ struct alignas(16) Quaternion {
 
     void setAxisAngle(const Vector4& axis, float angle);
     void normalize();
+    // Spherical interpolation from q0 (t = 0) to q1 (t = 1) along the shortest arc;
+    // falls back to a normalized lerp when the two are almost identical.
+    void setSlerp(const Quaternion& q0, const Quaternion& q1, float t);
 };
 
 // General 3x3 matrix (hkMatrix3), stored as three columns (w lanes unused).

@@ -34,6 +34,27 @@ void Quaternion::setAxisAngle(const Vector4& axis, float angle)
 
 void Quaternion::normalize() { vec = vec * invSqrtOrZero(vec.dot4(vec)); }
 
+// @func 0x007D02B0 hkQuaternion::setSlerp
+void Quaternion::setSlerp(const Quaternion& q0, const Quaternion& q1, float t)
+{
+    float cosTheta = q0.vec.dot4(q1.vec);
+    // q and -q are the same rotation: interpolate towards whichever is closer.
+    const float sign = cosTheta < 0.0f ? -1.0f : 1.0f;
+    cosTheta *= sign;
+
+    if (cosTheta < 0.999f)
+    {
+        const float theta = std::acos(cosTheta);
+        const float invSin = 1.0f / std::sin(theta);
+        const float w0 = std::sin((1.0f - t) * theta) * invSin;
+        const float w1 = std::sin(t * theta) * invSin * sign;
+        vec = q0.vec * w0 + q1.vec * w1;
+        return;
+    }
+    vec = q0.vec * (1.0f - t) + q1.vec * (t * sign);
+    normalize();
+}
+
 // @func 0x007CEBD8 hkRotation::set(const hkQuaternion&)
 void Rotation::set(const Quaternion& q)
 {
@@ -187,6 +208,186 @@ void QsTransform::fastRenormalizeBatch(QsTransform* transforms, const float* wei
         transforms[i].scale = transforms[i].scale * inv;
         transforms[i].rotation.normalize();
     }
+}
+
+// ---- hkMatrix3 / hkMatrix4 ----
+
+Matrix3 Matrix3::identity()
+{
+    Matrix3 m;
+    m.col[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+    m.col[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+    m.col[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+    return m;
+}
+
+// @func 0x007F098C hkMatrix3::setMul(const hkMatrix3&, const hkMatrix3&)
+void Matrix3::setMul(const Matrix3& a, const Matrix3& b)
+{
+    const Matrix3 lhs = a; // `a` may alias this
+    Matrix3 result;
+    for (int c = 0; c < 3; ++c)
+        result.col[c] = lhs.col[0] * b.col[c].x + lhs.col[1] * b.col[c].y + lhs.col[2] * b.col[c].z;
+    *this = result;
+}
+
+// @func 0x007F05A4 hkMatrix3::setMul(hkSimdReal, const hkMatrix3&)
+void Matrix3::setMul(float s, const Matrix3& m)
+{
+    for (int c = 0; c < 3; ++c)
+        col[c] = m.col[c] * s;
+}
+
+// @func 0x007F062C hkMatrix3::add
+void Matrix3::add(const Matrix3& m)
+{
+    for (int c = 0; c < 3; ++c)
+        col[c] = col[c] + m.col[c];
+}
+
+// @func 0x007F0514 hkMatrix3::transpose
+void Matrix3::transpose()
+{
+    Matrix3 t;
+    t.col[0] = {col[0].x, col[1].x, col[2].x, 0.0f};
+    t.col[1] = {col[0].y, col[1].y, col[2].y, 0.0f};
+    t.col[2] = {col[0].z, col[1].z, col[2].z, 0.0f};
+    *this = t;
+}
+
+// @func 0x007F085C hkMatrix3::invert
+bool Matrix3::invert(float epsilon)
+{
+    // Rows of the inverse are the cross products of the columns divided by the determinant.
+    const Vector4 r0 = col[1].cross(col[2]);
+    const Vector4 r1 = col[2].cross(col[0]);
+    const Vector4 r2 = col[0].cross(col[1]);
+    const float det = col[0].dot3(r0);
+    if (!(std::fabs(det) > epsilon * epsilon * epsilon))
+        return false;
+    const float inv = 1.0f / det;
+    col[0] = r0 * inv;
+    col[1] = r1 * inv;
+    col[2] = r2 * inv;
+    transpose();
+    return true;
+}
+
+// @func 0x007F0ED0 hkMatrix3::isApproximatelyEqual
+bool Matrix3::isApproximatelyEqual(const Matrix3& m, float epsilon) const
+{
+    for (int c = 0; c < 3; ++c)
+    {
+        if (!near3(col[c], m.col[c], epsilon))
+            return false;
+    }
+    return true;
+}
+
+// @func 0x007F17A0 hkMatrix4::operator=
+Matrix4& Matrix4::operator=(const Matrix4& m)
+{
+    for (int c = 0; c < 4; ++c)
+        col[c] = m.col[c];
+    return *this;
+}
+
+// ---- hkMatrixDecomposition ----
+
+// @func 0x007D0D78 hkMatrixDecomposition::decomposeMatrix
+void decomposeMatrix(const float* m, MatrixDecomposition& out)
+{
+    constexpr float kEpsilon = 1.1920929e-7f; // FLT_EPSILON
+
+    Transform affine;
+    affine.set4x4ColumnMajor(m);
+    out.translation = affine.translation;
+
+    // Polar decomposition: average the matrix with its inverse transpose until it
+    // converges to the closest orthogonal matrix.
+    Matrix3 q = affine.rotation;
+    for (int iteration = 0; iteration < 64; ++iteration)
+    {
+        Matrix3 inverseTranspose = q;
+        if (!inverseTranspose.invert(kEpsilon))
+            break;
+        inverseTranspose.transpose();
+        Matrix3 next = q;
+        next.add(inverseTranspose);
+        next.setMul(0.5f, next);
+        const bool converged = next.isApproximatelyEqual(q, kEpsilon);
+        q = next;
+        if (converged)
+            break;
+    }
+    for (Vector4& c : q.col)
+        c = c * invSqrtOrZero(c.lengthSquared3());
+
+    out.flips = q.determinant() < 0.0f;
+    if (out.flips)
+        q.setMul(-1.0f, q);
+
+    Rotation rotation;
+    static_cast<Matrix3&>(rotation) = q;
+    out.rotation = quaternionFromRotation(rotation);
+    // Use the renormalized quaternion's matrix so the residual is computed against
+    // exactly the rotation that is reported.
+    rotation.set(out.rotation);
+    if (out.flips)
+        rotation.setMul(-1.0f, rotation);
+    out.basis = rotation;
+
+    // Scale and skew: what remains after removing the rotation, S = R^T * M.
+    Matrix3 rotationInverse = rotation;
+    rotationInverse.transpose();
+    Matrix3 scaleAndSkew;
+    scaleAndSkew.setMul(rotationInverse, affine.rotation);
+
+    out.scale = {scaleAndSkew.col[0].x, scaleAndSkew.col[1].y, scaleAndSkew.col[2].z, 1.0f};
+    out.hasScale = std::fabs(out.scale.x - 1.0f) > kEpsilon || std::fabs(out.scale.y - 1.0f) > kEpsilon ||
+                   std::fabs(out.scale.z - 1.0f) > kEpsilon;
+
+    Matrix3 skew = scaleAndSkew;
+    const float scales[3] = {out.scale.x, out.scale.y, out.scale.z};
+    for (int c = 0; c < 3; ++c)
+        skew.col[c] = skew.col[c] * (scales[c] != 0.0f ? 1.0f / scales[c] : 0.0f);
+    out.hasSkew = !skew.isApproximatelyEqual(Matrix3::identity(), kEpsilon);
+
+    for (int c = 0; c < 3; ++c)
+    {
+        out.scaleAndSkew.col[c] = scaleAndSkew.col[c];
+        out.skew.col[c] = skew.col[c];
+    }
+    out.scaleAndSkew.col[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+    out.skew.col[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+}
+
+// @func 0x007CFB80 hkQsTransform::set(const hkMatrix4&)
+void QsTransform::set(const float* matrix4ColumnMajor)
+{
+    MatrixDecomposition decomposition;
+    decomposeMatrix(matrix4ColumnMajor, decomposition);
+    translation = decomposition.translation;
+    rotation = decomposition.rotation;
+    scale = decomposition.scale;
+}
+
+// Two identical copies in the original (hkQsTransform::get4x4ColumnMajor for float and
+// for the hkReal-typed overload).
+// @func 0x007CF6A8 hkQsTransform::get4x4ColumnMajor
+// @func 0x007CFBF0 hkQsTransform::get4x4ColumnMajor (second copy)
+void QsTransform::get4x4ColumnMajor(float* out) const
+{
+    Rotation r;
+    r.set(rotation);
+    Matrix3 scaling = Matrix3::identity();
+    scaling.col[0] = scaling.col[0] * scale.x;
+    scaling.col[1] = scaling.col[1] * scale.y;
+    scaling.col[2] = scaling.col[2] * scale.z;
+    Transform t;
+    static_cast<Matrix3&>(t.rotation).setMul(r, scaling);
+    t.translation = translation;
+    t.get4x4ColumnMajor(out);
 }
 
 } // namespace hk

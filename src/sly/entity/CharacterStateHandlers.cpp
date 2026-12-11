@@ -103,8 +103,8 @@ const StateHandler kStateHandlers[59] = {
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
-    &Character::HandleState32, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,   // 32-38
-    &Character::HandleState39, &Character::HandleState40, nullptr, nullptr, &Character::HandleState43, nullptr,   // 39-44
+    &Character::HandleState32, nullptr, nullptr, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
+    &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
     &Character::HandleState55, &Character::HandleState56, &Character::HandleState57, &Character::HandleState58,                     // 55-58
@@ -3551,6 +3551,654 @@ bool Character::HandleState40(const StateMessage& msg)
     ape::Matrix34NormalizeAxes(frame);
     physics->field_60 = frame;
     classBits |= kClass_GrindFrame;
+    return true;
+}
+
+namespace {
+
+ape::Vec3 Scaled(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+ape::Vec3 Cross3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+ape::Vec3 Normalized(ape::Vec3 v)
+{
+    ape::Vec3Normalize(v);
+    return v;
+}
+// Rotation part of `m` applied to `v` (0x0074BC04).
+ape::Vec3 RotateByMatrix(const ape::Vec3& v, const ape::Matrix34& m)
+{
+    return {m.xAxis.x * v.x + m.yAxis.x * v.y + m.zAxis.x * v.z, m.xAxis.y * v.x + m.yAxis.y * v.y + m.zAxis.y * v.z,
+            m.xAxis.z * v.x + m.yAxis.z * v.y + m.zAxis.z * v.z, 0.0f};
+}
+
+
+// Layer 1 data while riding a zipline.
+struct ZiplineData {
+    uint32_t flags;      // +0x00 kZipline_Backward
+    float speed;         // +0x04 signed speed along the cable
+    float speedMax;      // +0x08 this cable's top speed (spline tag or Zipline.SpeedMax)
+    float roll;          // +0x0C swing angle about the cable (radians)
+    float rollSpeed;     // +0x10 swing angular speed
+};
+constexpr uint32_t kZipline_Backward = 0x80000000u;
+enum ZiplineStep : int { kZipline_Land = 0, kZipline_Hang = 1 };
+// Hang clip: frozen and scrubbed by the swing angle.
+constexpr uint32_t kClip_ZiplineSwing = 0x838829E5u;
+constexpr float kTwoPi = 6.2831855f;
+
+} // namespace
+
+// Sliding down a zipline (attach kind Zipline). The character hangs below
+// the cable at Climb.ZiplineOffset and swings about it like a pendulum:
+// sideways entry velocity and turns of the cable push the swing
+// (SwingFactorIGC x / z), gravity pulls it back (y), SwingDamping bleeds it.
+// The hang clip is scrubbed by the swing angle over +-SwingAnimAngleMax.
+// Speed: Zipline.Mode 0 runs at the top speed, otherwise gravity along the
+// cable accelerates it (Mode 1 keeps at least SpeedMin). An open end starts
+// the attach jump.
+// @func 0x00155C68 Character::HandleState37
+bool Character::HandleState37(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* zip = reinterpret_cast<ZiplineData*>(StateData(1));
+    const float dt = msg.dt;
+
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const ape::Vec3& offset = tuning.climbZiplineOffset;
+    const float swingRadius = offset.y * kTwoPi;
+    const int step = GetState(2);
+
+    if (step == kZipline_Land) {
+        components::AnimComponent* anim = AnimOf(this);
+        if (FramesInState(2) == 0) {
+            anim->StopLayer(0);
+            const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+            const float blend = (kind.flags & kAttachKind_BlendLand) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
+            anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1, 0);
+            PlayCharacterScript(0, true);
+            StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name),
+                              0, true);
+
+            ape::Vec3 tangent{};
+            spline->EvaluateTangent(data->t, tangent, false);
+            const bool reversed = Dot3(tangent, transform.zAxis) < 0.0f;
+            data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (reversed ? kSidle_Reversed : 0));
+
+            const ape::Vec3& v = data->entryVelocity;
+            float speed = v.x * tangent.x + v.z * tangent.z;
+            zip->speed = speed;
+            zip->flags = (zip->flags & ~kZipline_Backward) | (speed < 0.0f ? kZipline_Backward : 0);
+
+            physics::SplineSurface surface;
+            surface.value_04 = -1.0f;
+            surface.value_08 = -1.0f;
+            physics::ReadSplineSurface(spline, &surface);
+            const float top = surface.value_08 >= 0.0f ? surface.value_08 : float(g_characterMoveClimbZiplineSpeedMax);
+            zip->speedMax = top;
+            if (g_characterMoveClimbZiplineMode == 0)
+                zip->speed = speed / std::fabs(speed) * top;
+
+            // The entry velocity across the cable starts the swing.
+            const float along = Dot3(tangent, v);
+            const float acrossX = v.x - tangent.x * along;
+            const float acrossZ = v.z - tangent.z * along;
+            const float side = acrossZ * tangent.x - acrossX * tangent.z;
+            const float kick = g_characterMoveClimbZiplineSwingFactorIGC.Get()[0] * side / swingRadius;
+            zip->rollSpeed = reversed ? kick : -kick;
+        }
+        if (anim->IsDone(0, false)) {
+            SetState(2, kZipline_Hang);
+            return false;
+        }
+    } else if (step == kZipline_Hang) {
+        components::AnimComponent* anim = AnimOf(this);
+        if (FramesInState(2) == 0)
+            anim->PlayAnim(0.0f, 0.25f, 0.0f, 0.0f, kClip_ZiplineSwing, 0, false, -1, 0);
+        // Fold the angle into +-90 degrees, then map +-SwingAnimAngleMax to 0..1.
+        float angle = zip->roll;
+        if (std::fabs(angle) > kPi * 0.5f)
+            angle = (angle >= 0.0f ? kPi : -kPi) - angle;
+        const float range = 2.0f * g_characterMoveClimbZiplineSwingAnimAngleMax * kDegToRad;
+        anim->SetLayerTime(std::clamp(angle / range + 0.5f, 0.0f, 1.0f), true, 0);
+    }
+
+    // Swing: pendulum about the cable.
+    const float gravityScale = g_physicsGravityScalar * physics->gravityFactor * g_characterMoveClimbZiplineGravity;
+    const ape::Vec3 gravity = Scaled(physics->gravity, gravityScale);
+    const float* swingFactor = g_characterMoveClimbZiplineSwingFactorIGC.Get();
+    zip->rollSpeed += swingFactor[1] * gravity.y * ape::FastSin(zip->roll) / swingRadius * dt;
+    zip->rollSpeed *= DampFactor(1.0f - g_characterMoveClimbZiplineSwingDamping, dt);
+    zip->roll += zip->rollSpeed * dt;
+
+    // Speed along the cable.
+    float speed;
+    if (g_characterMoveClimbZiplineMode == 0) {
+        speed = zip->speed < 0.0f ? -zip->speedMax : zip->speedMax;
+    } else {
+        ape::Vec3 tangent{};
+        spline->EvaluateTangent(data->t, tangent, false);
+        speed = zip->speed + Dot3(tangent, gravity) * dt;
+        if (g_characterMoveClimbZiplineMode == 1) {
+            const float least = g_characterMoveClimbZiplineSpeedMin;
+            speed = (zip->flags & kZipline_Backward) ? std::min(speed, -least) : std::max(speed, least);
+        }
+        speed = std::clamp(speed, -zip->speedMax, zip->speedMax);
+    }
+    zip->speed = speed;
+
+    const ape::ApeSpline& path = spline->GetSplineDef()->m_spline;
+    float t = data->t + speed / path.GetLength() * dt;
+    if (path.IsClosed()) {
+        t += 1.0f;
+        t -= std::trunc(t);
+    }
+    const float clamped = std::clamp(t, 0.0f, 1.0f);
+    data->t = clamped;
+    if (clamped != t) {
+        physics::SplineSurface surface;
+        surface.value_04 = -1.0f;
+        surface.value_08 = -1.0f;
+        physics::ReadSplineSurface(spline, &surface);
+        const bool open = (t < 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B1)) ||
+                          (t > 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B2));
+        if (open) {
+            AttachJumpData jump{};
+            jump.fromKind = uint8_t(GetState(1));
+            jump.charge = g_characterMoveClimbZiplineAutoJumpCharge;
+            SetState(1, kAttach_Jump);
+            CopyAttachJumpData(*reinterpret_cast<AttachJumpData*>(StateData(1)), jump);
+            return false;
+        }
+    }
+
+    // The hanging frame: z along the motion, rolled by the swing, with the
+    // body hung below the cable at the zipline offset.
+    ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    spline->Evaluate(data->t, frame.translation, frame.zAxis, false);
+    const bool reversed = (data->flags & kSidle_Reversed) != 0;
+    if (reversed)
+        frame.zAxis = Scaled(frame.zAxis, -1.0f);
+    frame.xAxis = Normalized(Cross3(frame.yAxis, frame.zAxis));
+    frame.yAxis = Cross3(frame.zAxis, frame.xAxis);
+    ape::Matrix34 roll;
+    ape::Matrix34RotationZ(zip->roll, roll);
+    ape::Matrix34PreMultiply(frame, roll);
+    const ape::Vec3 hang = RotateByMatrix(offset, frame);
+    frame.translation.x -= hang.x;
+    frame.translation.y -= hang.y;
+    frame.translation.z -= hang.z;
+
+    // Turning the cable swings the body outward.
+    const ape::Vec3& face = transform.zAxis;
+    const float turn = face.z * frame.zAxis.x - face.x * frame.zAxis.z;
+    const float push = swingFactor[2] * turn * zip->speed * ape::FastCos(zip->roll);
+    zip->rollSpeed += (reversed ? push : -push) * dt;
+
+    physics->field_60 = frame;
+    return true;
+}
+
+namespace {
+
+// Layer 1 data while riding a track.
+struct TrackData {
+    float halfLengthT;     // +0x00 half the collision depth as a fraction of the track's length
+    float speed;           // +0x04 speed along the track (never backward)
+    float speedMax;        // +0x08 this track's top speed (spline tag or SpeedMinMaxJump.y)
+    float speedMin;        // +0x0C least speed, scaled with the top speed
+    float jumpSpeed;       // +0x10 vertical speed of a jump
+    float sideSpeed;       // +0x14 sideways speed of a transfer jump
+    float height;          // +0x18 height above the track
+    float side;            // +0x1C sideways offset from the track
+    float lean;            // +0x20 roll into the curves (radians)
+    uint8_t pad24[8];
+    uint32_t flags;        // +0x2C kTrack_*
+    camera::CameraMode* camera;   // +0x30 the mode pushed for the ride, may be null
+    float cameraRise;      // +0x34 extra camera height after a transfer, eased back to 0
+};
+constexpr uint32_t kTrack_LeanClipMask = 0xC0000000u;   // lean clip playing (0..2, 3 = none)
+constexpr int kTrack_LeanClipShift = 30;
+constexpr uint32_t kTrack_Transferred = 0x20000000u;    // jumped across to another track
+constexpr uint32_t kTrack_NoFarEnd = 0x10000000u;       // NOTE: running past t = 1 does not leave; setter unknown
+
+enum TrackStep : int { kTrack_Land = 0, kTrack_Ride = 1, kTrack_Jump = 2 };
+enum TrackCamMode : int { kTrackCam_None = 0, kTrackCam_Fixed = 1, kTrackCam_Follow = 2, kTrackCam_Keep = 3 };
+constexpr uint32_t kTrackCam_KeepOnTop = 4;              // CamMode bit 2
+constexpr uint32_t kSplineKindMask_Track = 1u << 13;
+
+constexpr uint32_t kClip_TrackLand = 0xA07A5A90u;
+constexpr uint32_t kClip_TrackAir = 0x58750DF1u;
+// Ride clips: straight, leaning one way, the other (0x00ACB134).
+constexpr uint32_t kTrackLeanClips[3] = {0xA0790879u, 0xA07A68ACu, 0x6F290DF7u};
+// Jump clips by jump (single / double) and transfer direction (0x00ACB140).
+constexpr uint32_t kTrackJumpClips[2][3] = {{0xA079BCD3u, 0x68FDDFE0u, 0x68FDDFE6u},
+                                             {0xFBBE0C64u, 0x046C8F31u, 0x046C8F37u}};
+constexpr uint32_t kAction_TrackJump = 0;
+constexpr uint32_t kAction_TrackHoldStraight = 17;   // NOTE: only read while a shooting component exists
+constexpr uint32_t kVar_AttachSurface = 0xBC55788Du;
+const ape::Vec3 kWorldUp = {0.0f, 1.0f, 0.0f, 0.0f};
+
+float TrackJumpHeight(int jump)
+{
+    return jump == 0 ? float(objects::g_characterMoveClimbTrackJumpHeightSingle)
+                     : float(objects::g_characterMoveClimbTrackJumpHeightDouble);
+}
+
+float TrackHalfLengthT(const components::PhysicsComponent* physics, const ape::world::ApeSplineInstance* spline)
+{
+    return std::min(physics->CollisionSize().z / spline->GetSplineDef()->m_spline.GetLength(), 1.0f);
+}
+
+} // namespace
+
+// Riding a track (attach kind Track): a rail the character speeds along
+// with gravity, jumping (single, then double jump) and, when the stick
+// points sideways at the jump, transferring to the nearest track within
+// Track.TransferRadius. The character leans into the curves, the track can
+// push its own camera (Track.CamMode: 1 fixed view behind, 2 track camera,
+// 3 keep the one given) and running off an open end (or jumping off a
+// track tagged to throw) hands over to the attach jump.
+// @func 0x00158AD0 Character::HandleState41
+bool Character::HandleState41(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* track = reinterpret_cast<TrackData*>(StateData(1));
+    const float dt = msg.dt;
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer <= 2)
+            track->flags &= ~kTrack_Transferred;
+        if (msg.layer <= 1) {
+            PlayCharacterScript(0, true);
+            if (camera::CameraMode* mode = track->camera) {
+                mode->camera->RemoveMode(objects::g_characterMoveClimbTrackCamEaseTime, mode);
+                delete mode;
+                track->camera = nullptr;
+            }
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    components::AnimComponent* anim = AnimOf(this);
+    const float* speeds = objects::g_characterMoveClimbTrackSpeedMinMaxJump.Get();
+    const float* gravityScale = objects::g_characterMoveClimbTrackGravity.Get();
+    const float* camAngle = objects::g_characterMoveClimbTrackCamAngle.Get();
+    const float* camOffsetRaw = objects::g_characterMoveClimbTrackCamOffset.Get();
+    const ape::Vec3 camOffset = {camOffsetRaw[0], camOffsetRaw[1], camOffsetRaw[2], 0.0f};
+
+    // Hands over to the attach jump; `onSurface` is the track's surface record.
+    auto leaveTrack = [&](AttachJumpData& jump, const physics::SplineSurface& surface) {
+        jump.continuation = ape::world::ApeTInstanceList<ape::world::ApeSplineInstance>::Find(surface.value_0C);
+        if (jump.continuation)
+            jump.flags |= kJump_Continuation;
+        // (The console formats "Rocket%d failed to find tagged continuation spline '%s'" here, unused.)
+        SetState(1, kAttach_Jump);
+        CopyAttachJumpData(*reinterpret_cast<AttachJumpData*>(StateData(1)), jump);
+        return false;
+    };
+    auto clearShootingFlags = [&](bool on) {
+        if (shooting) {
+            shooting->canAim = on;
+            shooting->hideReticle = on;
+            shooting->canAttack = on;
+        }
+    };
+    auto playAirClip = [&]() {
+        if (anim->IsDone(0, false))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_TrackAir, 0, true, -1, 0);
+        data->flags |= kAttachFlag_0400;
+        clearShootingFlags(false);
+    };
+
+    const int step = GetState(2);
+    if (step == kTrack_Land) {
+        physics::SplineSurface surface;
+        surface.value_04 = -1.0f;
+        surface.value_08 = -1.0f;
+        physics::ReadSplineSurface(data->spline, &surface);
+        ape::Vec3 pos{};
+        ape::Vec3 tangent{};
+        data->spline->Evaluate(data->t, pos, tangent, false);
+        track->halfLengthT = TrackHalfLengthT(physics, data->spline);
+
+        // Top speed from the track's tag; the least speed keeps its ratio.
+        const float top = surface.value_08 >= 0.0f ? surface.value_08 : speeds[1];
+        track->speedMax = top;
+        track->speedMin = top >= speeds[1] ? speeds[0] : top * speeds[0] / speeds[1];
+        const ape::Vec3 entry = {data->entryVelocity.x, 0.0f, data->entryVelocity.z, 0.0f};
+        track->speed = std::clamp(Dot3(tangent, entry), track->speedMin, track->speedMax);
+
+        GameCamera* gameCamera = g_game->camera;
+        const int camMode = objects::g_characterMoveClimbTrackCamMode.Get() & 3;
+        if ((classBits & kClass_Player) && camMode != kTrackCam_None && gameCamera) {
+            if (camMode == kTrackCam_Fixed) {
+                // A fixed view at CamOffset behind the landing point, pitched by CamAngle.x.
+                ape::Matrix34 view = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+                view.zAxis = tangent;
+                view.xAxis = Normalized(Cross3(view.yAxis, view.zAxis));
+                view.yAxis = Cross3(view.zAxis, view.xAxis);
+                view.translation = pos;
+                ape::Vec3 eye{};
+                ape::Matrix34TransformPoint(eye, camOffset, view);
+                view.translation = eye;
+                ape::Matrix34 pitch;
+                ape::Matrix34RotationX(camAngle[0] * kDegToRad, pitch);
+                ape::Matrix34PreMultiply(view, pitch);
+                track->camera = new camera::FixedCameraMode(gameCamera, view, objects::g_characterMoveClimbTrackCamFOV, nullptr);
+            } else if (camMode == kTrackCam_Follow) {
+                const float rotation[2] = {camAngle[0] * kDegToRad, camAngle[1] * kDegToRad};
+                track->camera = new camera::TrackCameraMode(gameCamera, this, camOffset, rotation,
+                                                            objects::g_characterMoveClimbTrackCamFOV, false);
+            }
+            if (track->camera)
+                gameCamera->PushMode(objects::g_characterMoveClimbTrackCamEaseTime, track->camera,
+                                     (objects::g_characterMoveClimbTrackCamMode.Get() & kTrackCam_KeepOnTop) != 0);
+        }
+        clearShootingFlags(false);
+        SetState(2, kTrack_Ride);
+        return false;
+    }
+
+    if (step == kTrack_Ride) {
+        track->jumpSpeed = 0.0f;
+        track->sideSpeed = 0.0f;
+        track->height = 0.0f;
+        track->side = 0.0f;
+        if (input->WentDown(kAction_TrackJump)) {
+            physics::SplineSurface surface;
+            surface.value_04 = -1.0f;
+            surface.value_08 = -1.0f;
+            physics::ReadSplineSurface(data->spline, &surface);
+            if (!(surface.flags & physics::SplineSurface::kFlag_89962D6F)) {
+                if (surface.flags & physics::SplineSurface::kFlag_9B828ACA) {
+                    // This track throws the character off when jumping.
+                    AttachJumpData jump{};
+                    jump.fromKind = uint8_t(GetState(1));
+                    jump.charge = 1.0f;
+                    return leaveTrack(jump, surface);
+                }
+                SetState(2, kTrack_Jump);
+                return false;
+            }
+        }
+        const int sub = GetState(3);
+        if (sub == 0) {
+            if (FramesInState(3) == 0)
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_TrackLand, 0, false, -1, 0);
+            if (anim->IsDone(0, false)) {
+                SetState(3, 1);
+                return false;
+            }
+            data->flags |= kAttachFlag_0400;
+        } else if (sub == 1) {
+            if (FramesInState(3) == 0) {
+                clearShootingFlags(true);
+                track->flags |= kTrack_LeanClipMask;   // force a clip below
+            }
+            // Lean clip from the stick across the track.
+            uint32_t clip = 0;
+            if (!shooting || !input->IsHeld(kAction_TrackHoldStraight)) {
+                ape::Vec3 tangent{};
+                data->spline->EvaluateTangent(data->t, tangent, false);
+                const float across = Cross3(tangent, input->move).y;
+                if (std::fabs(across) >= 0.25f)
+                    clip = across >= 0.0f ? 2 : 1;
+            }
+            if (anim->IsDone(0, false) || clip != (track->flags >> kTrack_LeanClipShift)) {
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kTrackLeanClips[clip], 0, true, -1, 0);
+                track->flags = (track->flags & ~kTrack_LeanClipMask) | (clip << kTrack_LeanClipShift);
+            }
+        }
+    } else if (step == kTrack_Jump) {
+        const float gravity = physics->ScaledGravity().y * gravityScale[1];
+        if (FramesInState(3) == 0) {
+            // Jump start (also on the double jump): launch speed for the
+            // jump height, sideways transfer when the stick points across.
+            const int jump = GetState(3);
+            float height = TrackJumpHeight(jump);
+            if (input->magnitude >= 0.25f) {
+                ape::Vec3 here{};
+                data->spline->EvaluatePosition(data->t, here, false);
+                CharacterSplineQuery query;
+                query.point = here;
+                query.radius = objects::g_characterMoveClimbTrackTransferRadius;
+                query.character = this;
+                query.kindMask = kSplineKindMask_Track;
+                query.exclude = data->spline;
+                ape::ApeTArray<ape::world::ApeSplineInstance*> splines;
+                auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+                    return CharacterSplineFilter(candidate, static_cast<const CharacterSplineQuery*>(user));
+                };
+                ape::world::CollectSplinesNear(splines, here, filter, &query, query.radius);
+
+                // The closest track on the stick's side that does not end
+                // within TransferEndMin seconds of the ride.
+                const float endMax = 1.0f - track->speed * objects::g_characterMoveClimbTrackTransferEndMin /
+                                                data->spline->GetSplineDef()->m_spline.GetLength();
+                ape::world::ApeSplineInstance* best = nullptr;
+                float bestT = 0.0f;
+                float bestDistance = 3.4028235e38f;
+                ape::Vec3 bestPos{};
+                ape::Vec3 bestTangent{};
+                for (uint32_t i = 0; i < splines.Count(); ++i) {
+                    ape::world::ApeSplineInstance* candidate = splines[i];
+                    uint32_t segment = 0;
+                    float distance = 0.0f;
+                    const float t = candidate->FindClosestParam(here, &segment, &distance);
+                    ape::Vec3 pos{};
+                    ape::Vec3 tangent{};
+                    candidate->Evaluate(t, pos, tangent, false);
+                    ape::Vec3 toward{};
+                    ape::Vec3Sub(toward, pos, here);
+                    if (Dot3(toward, input->move) >= 0.0f && distance < bestDistance && t <= endMax) {
+                        best = candidate;
+                        bestT = t;
+                        bestPos = pos;
+                        bestTangent = tangent;
+                        bestDistance = distance;
+                    }
+                }
+                if (best) {
+                    // Keep the character where it is: the height and the
+                    // sideways offset are measured from the new track.
+                    track->flags |= kTrack_Transferred;
+                    track->height = transform.translation.y - bestPos.y;
+                    track->cameraRise = here.y - bestPos.y;
+                    height += std::max(-track->height, 0.0f);
+                    const ape::Vec3 side = Normalized(Cross3(kWorldUp, bestTangent));
+                    ape::Vec3 offset{};
+                    ape::Vec3Sub(offset, transform.translation, bestPos);
+                    track->side = Dot3(side, offset);
+                    if (track->camera && track->camera->GetType() == camera::kCamMode_Track) {
+                        auto* trackCamera = static_cast<camera::TrackCameraMode*>(track->camera);
+                        trackCamera->sideOffset = track->side;
+                        trackCamera->upOffset = track->cameraRise;
+                    }
+                    data->spline = best;
+                    data->t = bestT;
+                    track->halfLengthT = TrackHalfLengthT(physics, best);
+                }
+            }
+
+            track->jumpSpeed = std::sqrt(-(height * 2.0f * gravity)) + std::max(track->jumpSpeed, 0.0f);
+            int clip = 0;
+            if (std::fabs(track->side) >= 1e-05f) {
+                // Cover the sideways offset by the time the jump comes back down.
+                float roots[2];
+                float airTime = 0.65f;
+                const int count = SolveQuadratic(gravity * 0.5f, track->jumpSpeed, -track->height, roots);
+                if (count != 0)
+                    airTime = roots[count - 1];
+                track->sideSpeed = -track->side / (airTime + dt);
+                clip = track->sideSpeed < 0.0f ? 2 : 1;
+            }
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kTrackJumpClips[std::min(jump, 1)][clip], 0, false, -1, 0);
+            EndClimbScript(data->script);
+            playAirClip();
+        } else {
+            const int jump = GetState(3);
+            if (input->WentDown(kAction_TrackJump) && jump < 1 && TrackJumpHeight(jump) > 0.0f) {
+                SetState(3, uint8_t(jump + 1));
+                return false;
+            }
+            // Flight: rise / fall and slide across to the track.
+            float height = track->height + track->jumpSpeed * dt;
+            track->jumpSpeed += gravity * dt;
+            float side = track->side + track->sideSpeed * dt;
+            track->height = height;
+            track->side = side;
+            if ((side < 0.0f) == (track->sideSpeed < 0.0f)) {
+                // Crossed the track.
+                track->side = side = 0.0f;
+                track->sideSpeed = 0.0f;
+            }
+            if (height <= 0.0f && track->jumpSpeed <= 0.0f) {
+                track->height = height = 0.0f;
+            }
+            if (side == 0.0f && height == 0.0f) {
+                // Landed: back to riding, with the kind's FX script.
+                SetState(2, kTrack_Ride);
+                data->script = StartScript(
+                    ape::HashNameNoCase(ape::TempFormat("Climb_%s_FX", kAttachKinds[GetState(1)].name)), 0, false);
+                if (ape::ApeAnimScriptInstance* script = data->script) {
+                    script->SetRemoveWhenFinished(false);
+                    if (data->spline) {
+                        ape::ApeAnimScriptVar* var = script->FindVar(kVar_AttachSurface);
+                        if (var && var->GetType() == ape::AnimScriptVarType::Int)
+                            static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(data->surfaceVar);
+                    }
+                    ape::ApeAnimScriptInstance::Register(script);
+                }
+                return false;
+            }
+            playAirClip();
+        }
+    }
+
+    // Speed along the track: gravity along the tangent, within the track's
+    // limits (and the jump limit in the air).
+    ape::Vec3 tangent{};
+    data->spline->EvaluateTangent(data->t, tangent, false);
+    const ape::Vec3 gravity = Scaled(physics->ScaledGravity(), gravityScale[0]);
+    float speed = std::clamp(track->speed + Dot3(tangent, gravity) * dt, track->speedMin, track->speedMax);
+    if (GetState(2) == kTrack_Jump)
+        speed = std::min(speed, speeds[2]);
+    track->speed = speed;
+
+    const ape::ApeSpline& path = data->spline->GetSplineDef()->m_spline;
+    float t = data->t + speed / path.GetLength() * dt;
+    if (path.IsClosed()) {
+        t += 1.0f;
+        t -= std::trunc(t);
+    }
+    if (track->flags & kTrack_NoFarEnd)
+        t = std::min(t, 1.0f);
+    const float clamped = std::clamp(t, 0.0f, 1.0f);
+    data->t = clamped;
+    if (clamped != t) {
+        physics::SplineSurface surface;
+        surface.value_04 = -1.0f;
+        surface.value_08 = -1.0f;
+        physics::ReadSplineSurface(data->spline, &surface);
+        const bool open = (t < 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B1)) ||
+                          (t > 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B2));
+        if (open) {
+            AttachJumpData jump{};
+            jump.fromKind = uint8_t(GetState(1));
+            jump.flags |= kJump_OffEnd;
+            if (GetState(2) == kTrack_Jump) {
+                jump.flags |= kJump_InAir;
+                if (GetVelocity().y > 0.0f)
+                    jump.flags |= kJump_Rising;
+            } else {
+                jump.charge = objects::g_characterMoveClimbGrindAutoJumpCharge;
+                const ape::Vec3 velocity = Scaled(tangent, track->speedMin);
+                jump.field_00.x = velocity.x;
+                jump.field_00.y = velocity.y;
+                jump.field_00.z = velocity.z;
+                jump.flags |= kJump_FromGround;
+            }
+            return leaveTrack(jump, surface);
+        }
+    }
+
+    // The frame: z along the chord across the character's length (smooths
+    // tight curves), raised by the jump height and shifted sideways.
+    ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    data->spline->Evaluate(data->t, frame.translation, frame.zAxis, false);
+    const float ahead = std::clamp(data->t + track->halfLengthT, 0.0f, 1.0f);
+    const float behind = std::clamp(data->t - track->halfLengthT, 0.0f, 1.0f);
+    if (std::fabs(ahead - behind) >= 0.0001f) {
+        ape::Vec3 a{};
+        ape::Vec3 b{};
+        data->spline->EvaluatePosition(ahead, a, false);
+        data->spline->EvaluatePosition(behind, b, false);
+        ape::Vec3 chord{};
+        ape::Vec3Sub(chord, a, b);
+        frame.zAxis = Normalized(chord);
+    }
+    frame.xAxis = Normalized(Cross3(frame.yAxis, frame.zAxis));
+    frame.yAxis = Cross3(frame.zAxis, frame.xAxis);
+
+    ape::Matrix34 body = frame;
+    body.translation.y += track->height;
+    const ape::Vec3 shift = Scaled(body.xAxis, track->side);
+    body.translation.x += shift.x;
+    body.translation.y += shift.y;
+    body.translation.z += shift.z;
+
+    // Lean into the curve (not while jumping).
+    float leanTarget = 0.0f;
+    if (GetState(2) != kTrack_Jump) {
+        const float turn = Cross3(transform.zAxis, body.zAxis).y;
+        const float leanMax = objects::g_characterMoveClimbTrackLeanAngleMax * kDegToRad;
+        leanTarget = std::clamp(-(objects::g_characterMoveClimbTrackLeanFactor * turn * track->speed), -leanMax, leanMax);
+    }
+    track->lean = ApproachExp(track->lean, leanTarget, objects::g_characterMoveClimbTrackLeanInterp, dt);
+    ape::Matrix34 roll;
+    ape::Matrix34RotationZ(track->lean, roll);
+    ape::Matrix34PreMultiply(body, roll);
+    ape::Matrix34NormalizeAxes(body);
+    physics->field_60 = body;
+
+    // A fixed track camera follows behind.
+    if (track->camera && track->camera->GetType() == camera::kCamMode_Fixed) {
+        auto* fixed = static_cast<camera::FixedCameraMode*>(track->camera);
+        ape::Matrix34 view = frame;
+        const ape::Vec3 viewShift = Scaled(frame.xAxis, track->side);
+        view.translation.x += viewShift.x;
+        view.translation.y += viewShift.y + track->cameraRise;
+        view.translation.z += viewShift.z;
+        const ape::Vec3 offset = RotateByMatrix(camOffset, view);
+        view.translation.x += offset.x;
+        view.translation.y += offset.y;
+        view.translation.z += offset.z;
+        ape::Matrix34 pitch;
+        ape::Matrix34RotationX(camAngle[0] * kDegToRad, pitch);
+        ape::Matrix34PreMultiply(view, pitch);
+        fixed->SetView(view);
+        fixed->fov = objects::g_characterMoveClimbTrackCamFOV;
+        fixed->SetDepthOfField(false, 0.0f, 0.0f, ape::Vec3Length(offset), 1);
+        const float* rise = objects::g_characterMoveClimbTrackCamYOffsetParams.Get();
+        const ApproachProfile profile = {rise[0], rise[1], rise[2]};
+        track->cameraRise = ApproachWithProfile(track->cameraRise, 0.0f, dt, profile, nullptr);
+    }
+    SetClassBit(kClass_SuperGrind, true);   // NOTE: same class bit 0x400 the grind uses
+    SetClassBit(kClass_GrindFrame, true);
     return true;
 }
 

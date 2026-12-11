@@ -2,11 +2,14 @@
 
 #include "middleware/havok/hkMemory.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace hk {
 
 // @func 0x007CE1A4 hkString::memCpy
+// @func 0x007D40F8 hkMemUtil::memCpy (identical copy)
 void String::memCpy(void* dst, const void* src, int numBytes)
 {
     std::memcpy(dst, src, std::size_t(numBytes));
@@ -18,15 +21,75 @@ int String::strLen(const char* s) { return static_cast<int>(std::strlen(s)); }
 // @func 0x007CE37C hkString::strCpy
 char* String::strCpy(char* dst, const char* src) { return std::strcpy(dst, src); }
 
-char* String::strDup(const char* s)
+// @func 0x007CE128 hkString::memCmp
+int String::memCmp(const void* a, const void* b, int numBytes) { return std::memcmp(a, b, std::size_t(numBytes)); }
+
+// @func 0x007CE154 hkString::memSet
+// @func 0x007D40D0 hkMemUtil::memSet (identical copy)
+void String::memSet(void* dst, int value, int numBytes) { std::memset(dst, value, std::size_t(numBytes)); }
+
+// @func 0x007CE17C hkString::memMove
+void String::memMove(void* dst, const void* src, int numBytes) { std::memmove(dst, src, std::size_t(numBytes)); }
+
+// @func 0x007CE1FC hkString::strChr
+const char* String::strChr(const char* s, int c) { return std::strchr(s, c); }
+
+// @func 0x007CE224 hkString::strStr
+const char* String::strStr(const char* haystack, const char* needle) { return std::strstr(haystack, needle); }
+
+// @func 0x007CE27C hkString::atoll
+long long String::atoll(const char* s, int base) { return std::strtoll(s, nullptr, base); }
+
+// @func 0x007CE3A0 hkString::strNcmp
+int String::strNcmp(const char* a, const char* b, int n) { return std::strncmp(a, b, std::size_t(n)); }
+
+// @func 0x007CE3CC hkString::strCmp
+int String::strCmp(const char* a, const char* b) { return std::strcmp(a, b); }
+
+// @func 0x007CE24C hkString::atof
+float String::atof(const char* s) { return float(std::strtod(s, nullptr)); }
+
+// @func 0x007CE2A8 hkString::atoi (unsigned parse)
+unsigned long String::strToUl(const char* s, int base) { return std::strtoul(s, nullptr, base); }
+
+// @func 0x007CE2D8 hkString::strNcpy
+void String::strNcpy(char* dst, const char* src, int n)
+{
+    if (n != 0)
+        std::strncpy(dst, src, std::size_t(n));
+}
+
+// @func 0x007CE3F4 hkString::snprintf
+int String::snprintf(char* buf, int bufSize, const char* fmt, ...)
+{
+    std::va_list args;
+    va_start(args, fmt);
+    const int written = std::vsnprintf(buf, std::size_t(bufSize), fmt, args);
+    va_end(args);
+    return written;
+}
+
+// @func 0x007CE440 hkString::vsnprintf
+int String::vsnprintf(char* buf, int bufSize, const char* fmt, std::va_list args)
+{
+    return std::vsnprintf(buf, std::size_t(bufSize), fmt, args);
+}
+
+// @func 0x007CE314 hkString::strDup(const char*, hkMemoryAllocator&)
+char* String::strDup(const char* s, MemoryAllocator& alloc)
 {
     const int len = strLen(s);
-    auto* copy = static_cast<char*>(easyAlloc(MemoryRouter::getInstance().heap(), len + 1));
+    auto* copy = static_cast<char*>(easyAlloc(alloc, len + 1));
     strCpy(copy, s);
     return copy;
 }
 
-void String::strFree(char* s) { easyFree(MemoryRouter::getInstance().heap(), s); }
+// @func 0x007CE1CC hkString::strFree(char*, hkMemoryAllocator&)
+void String::strFree(char* s, MemoryAllocator& alloc) { easyFree(alloc, s); }
+
+char* String::strDup(const char* s) { return strDup(s, MemoryRouter::getInstance().heap()); }
+
+void String::strFree(char* s) { strFree(s, MemoryRouter::getInstance().heap()); }
 
 // @func 0x007CEA58 hkStringPtr::~hkStringPtr
 StringPtr::~StringPtr()

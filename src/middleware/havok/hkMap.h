@@ -5,6 +5,8 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkMemory.h"
+
 namespace hk {
 
 template <typename Key>
@@ -26,6 +28,24 @@ public:
     // Removes every key; keeps the table and its ownership flag.
     void clear();
 
+    // Frees an owned table back to `alloc` and leaves the map empty with no table.
+    void clearAndDeallocate(MemoryAllocator& alloc);
+    // Grows the table so numElements keys fit at the target load factor.
+    bool reserve(MemoryAllocator& alloc, int numElements);
+    // Rehashes every key into a new table of newCapacity slots (at least 8).
+    // Fails, leaving the map untouched, if the allocation fails.
+    bool resizeTable(MemoryAllocator& alloc, int newCapacity);
+
+    // Sets key -> value. Returns true if the key was not present before.
+    bool insert(MemoryAllocator& alloc, Key key, Key value);
+    // Slot of `key`, inserting it with `value` first if absent (an existing value is kept).
+    int findOrInsertKey(MemoryAllocator& alloc, Key key, Key value);
+    // Removes the pair in slot `index`, shifting later colliding keys back so every
+    // remaining key stays reachable from its home slot.
+    void remove(int index);
+    // Returns false if the key was not present.
+    bool remove(Key key);
+
     Key getWithDefault(Key key, Key defaultValue) const;
     // Slot index of `key`, or capacity() (the end iterator) if absent.
     int findKey(Key key) const;
@@ -34,6 +54,7 @@ public:
     int size() const { return m_numElems & ~kDontDeallocateFlag; }
 
 private:
+    bool needsGrow() const { return size() * 2 > m_hashMod; }
     std::uint32_t hashSlot(Key key) const
     {
         return (std::uint32_t(key >> 4) * 0x9E3779B1u) & std::uint32_t(m_hashMod);

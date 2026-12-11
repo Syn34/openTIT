@@ -1,9 +1,12 @@
 // hkString helpers, hkStringPtr (a string pointer that may own its characters) and
 // hkClass (reflection record) for the Havok compat layer.
 #pragma once
+#include <cstdarg>
 #include <cstdint>
 
 namespace hk {
+
+class MemoryAllocator;
 
 namespace String {
 void memCpy(void* dst, const void* src, int numBytes);
@@ -12,6 +15,23 @@ char* strCpy(char* dst, const char* src);
 // Copies a string onto the router's heap (hkString::strDup).
 char* strDup(const char* s);
 void strFree(char* s);
+// Same, on an explicit allocator.
+char* strDup(const char* s, MemoryAllocator& alloc);
+void strFree(char* s, MemoryAllocator& alloc);
+int memCmp(const void* a, const void* b, int numBytes);
+void memSet(void* dst, int value, int numBytes);
+void memMove(void* dst, const void* src, int numBytes);
+const char* strChr(const char* s, int c);
+const char* strStr(const char* haystack, const char* needle);
+long long atoll(const char* s, int base);
+int strNcmp(const char* a, const char* b, int n);
+int strCmp(const char* a, const char* b);
+float atof(const char* s);
+unsigned long strToUl(const char* s, int base);
+// Copies at most n characters (no-op for n == 0).
+void strNcpy(char* dst, const char* src, int n);
+int snprintf(char* buf, int bufSize, const char* fmt, ...);
+int vsnprintf(char* buf, int bufSize, const char* fmt, std::va_list args);
 } // namespace String
 
 // Owned strings are tagged by setting bit 0 of the stored pointer; strings that point

@@ -42,4 +42,10 @@ void Fft16Odd(Complex* data, const float* twiddle);
 void FftLeaf(int n, Complex* data, int nw, const float* twiddle);
 void FftLeafTail(int n, Complex* data, int nw, const float* twiddle);
 
+// Radix-4 middle pass of the split-radix FFT over one column of n floats (n/2 complex
+// values, four quarters). The plain pass applies twiddles w^k / w^3k; the odd pass works on
+// the half-bin-shifted column.
+void FftMiddle(int n, Complex* data, const float* twiddle);
+void FftMiddleOdd(int n, Complex* data, const float* twiddle);
+
 }  // namespace bink::dsp
