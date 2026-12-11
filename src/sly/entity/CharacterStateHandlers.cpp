@@ -36,6 +36,11 @@
 #include "sly/components/Binocucom.h"
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/game/GameMath.h"
+#include "sly/entity/ClimbHighlights.h"
+#include "sly/tuning/CameraTuning.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/game/AudioVoices.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/SplineSurface.h"
 #include "ape/world/ApeDefTypes.h"
 
@@ -104,7 +109,7 @@ const StateHandler kStateHandlers[59] = {
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
-    &Character::HandleState32, &Character::HandleState33, nullptr, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
+    &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, &Character::HandleState47, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
@@ -4761,6 +4766,406 @@ bool Character::HandleState47(const StateMessage& msg)
     airWord = (airWord & ~kAirJump_Kicked) | (dropKick ? kAirJump_Kicked : 0);
     std::memcpy(StateData(1), &airWord, sizeof(airWord));
     return false;
+}
+
+namespace {
+
+// Layer 1 data of the point attach (state 34).
+struct PointData {
+    ape::Vec3 facing;                        // +0x00 wanted facing (flat, unit; zero: keep)
+    audio::VoiceId superVoice;               // +0x10 super spire aim loop sound
+    camera::DefaultCameraMode* superCamera;  // +0x14 default camera whose settings the aim widened
+    ape::world::ApeSplineInstance* superTarget;   // +0x18 highlighted spire the aim would reach
+    float superTargetT;                      // +0x1C position on it
+    float turnAngle;                         // +0x20 signed angle from the facing to `facing`
+    float turnScrub;                         // +0x24 turn clip position (TurnMode 1/2), 0..1
+    uint32_t flags;                          // +0x28 bits 30-31 turn clip playing, bit 29 keep script
+};
+constexpr uint32_t kPoint_TurnShift = 30;
+constexpr uint32_t kPoint_TurnMask = 0xC0000000u;
+constexpr uint32_t kPoint_KeepScript = 0x20000000u;   // NOTE: setter unknown
+
+// Layer 2 data of the point attack step.
+struct PointAttackData {
+    ape::Matrix34 aimFrame;   // +0x00 frame the targeting looks along
+    uint32_t attackName;      // +0x40 "<prefix>_Attack_Spire" hash
+};
+
+enum PointStep : int { kPoint_Land = 0, kPoint_Idle = 1, kPoint_SuperAim = 2, kPoint_Attack = 3 };
+constexpr int kAbility_PointSuper = 0x1E;
+constexpr int kAbility_PointAttack = 0x51;
+constexpr int kAbility_Blocked24 = 0x24;      // NOTE: blocked while the point attack aims
+constexpr uint32_t kAction_PointHold = 13;
+constexpr uint32_t kAction_PointAttack = 4;
+constexpr uint64_t kPointClass_Player = 0x1;
+constexpr uint64_t kPointClass_KeepFacing = 0x2;
+constexpr uint64_t kPointClass_SuperSpire = 0x200;
+constexpr uint32_t kTypeBit_PointTarget = 3;
+constexpr uint32_t kClip_PointSuperStart = 0xD96FD1DBu;
+constexpr uint32_t kClip_PointSuperLoop = 0x6A1921EBu;
+constexpr uint32_t kClip_PointAttackAim = 0xB269C10Bu;
+constexpr uint32_t kClip_PointTurnScrub = 0xB96B91DAu;
+// Idle / turn left / turn right (0x00ACB094).
+constexpr uint32_t kPointTurnClips[3] = {0x958E3F7Du, 0x7EB41A73u, 0x7EB41A79u};
+constexpr uint32_t kPointState_SuperOn = 0x55AA3208u;    // handed to slot 32
+constexpr uint32_t kPointState_SuperOff = 0x5F9C0E46u;
+
+// Spline kinds whose attach point sits a collision height above the spline
+// (NOTE: from the arc preview; 4, 5, 7, 8, 9 and 11).
+bool PointKindHangsBelow(int kind)
+{
+    return kind == 4 || kind == 5 || kind == 7 || kind == 8 || kind == 9 || kind == 11;
+}
+
+ape::Vec3 FlatUnit(const ape::Vec3& v)
+{
+    ape::Vec3 out{v.x, 0.0f, v.z, 0.0f};
+    ape::Vec3Normalize(out);
+    return out;
+}
+
+} // namespace
+
+// Standing on a point (attach kind Point, a spire tip). The character turns
+// on the spot towards the stick (or the camera / shooting aim), with turn
+// clips (TurnMode 0) or a scrubbed turn clip (TurnMode 1/2), at the speed
+// profile Climb.Point.TurnParams.
+// Steps (layer 2): 0 land, 1 idle; holding action 13 enters 2, the super
+// spire aim (highlighted spires in reach get an arc preview, the camera
+// may widen per SuperSpire.Mode), or 3, the point attack: a type-bit-3
+// target within Climb.Point.Attack.TargetParams that a launch at
+// Attack.LaunchVel reaches unblocked is faced, and action 4 leaps at it
+// with "<prefix>_Attack_Spire".
+// @func 0x00151CA0 Character::HandleState34
+bool Character::HandleState34(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    auto* attach = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* point = reinterpret_cast<PointData*>(StateData(1));
+    auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
+    const bool isPlayer = (classBits & kPointClass_Player) != 0;
+    const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
+    const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};
+
+    auto defaultCamera = [&]() -> camera::DefaultCameraMode* {
+        GameCamera* cam = g_game->camera;
+        camera::CameraMode* mode = cam ? cam->TopMode() : nullptr;
+        return mode && mode->GetType() == camera::kCamMode_Default ? static_cast<camera::DefaultCameraMode*>(mode)
+                                                                   : nullptr;
+    };
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer <= 2 && GetState(2) == kPoint_SuperAim) {
+            audio::StopVoice(point->superVoice, true);
+            if (camera::DefaultCameraMode* cam = point->superCamera) {
+                cam->targetSettings.fov = g_cameraDefaultFOV.Get();
+                cam->targetSettings.angleMin = g_cameraDefaultAngleMin.Get();
+                cam->targetSettings.angleMax = g_cameraDefaultAngleMax.Get();
+                cam->angleInterp = g_cameraDefaultAngleInterp.Get();
+                point->superCamera = nullptr;
+            }
+            if (!(point->flags & kPoint_KeepScript)) {
+                PlayCharacterScript(0, true);
+                SetTimeScale(kPointState_SuperOff, true);
+            }
+            SetClassBit(kPointClass_SuperSpire, false);
+        }
+        if (msg.layer <= 2 && GetState(2) == kPoint_Attack) {
+            targeting->SetRange(0, nullptr, false);
+            targeting->frame = nullptr;
+            SetAbilityBlocked(kAbility_Blocked24, false);
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const float dt = msg.dt;
+    components::AnimComponent* anim = AnimOf(this);
+
+    // Turns towards point->facing and puts the character on the point.
+    auto orient = [&]() -> bool {
+        if ((attach->flags & kAttachFlag_0400) && isPlayer)
+            point->facing = FlatUnit(g_game->camera->transform.zAxis);
+        auto* aim = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+        if (aim && aim->aiming)
+            point->facing = FlatUnit(aim->AimDirection());
+        else if (!(classBits & kPointClass_KeepFacing) && input->magnitude >= tuning.groundJoyMinTurn)
+            point->facing = input->move;
+
+        ape::Quat rotation;
+        ape::QuatFromMatrix34(rotation, transform);
+        if (ape::Vec3NearlyEqual(1e-5f, point->facing, kZero)) {
+            point->turnAngle = 0.0f;
+        } else {
+            float angle = ape::AngleFromCosine(ape::Vec3Dot(point->facing, transform.zAxis));
+            if (ape::Vec3Dot(point->facing, transform.xAxis) < 0.0f)
+                angle = -angle;
+            point->turnAngle = angle;
+            const float* params = objects::g_characterMoveClimbPointTurnParams.Get();
+            const ApproachProfile profile{params[0] * kDegToRad, params[1], params[2]};
+            const float step = ApproachWithProfile(0.0f, angle, dt, profile, nullptr);
+            ape::Quat turn;
+            ape::QuatFromAxisAngle(turn, kUp, step);
+            ape::QuatMulInPlace(rotation, turn);
+        }
+        ape::Quat normalized;
+        ape::QuatNormalize(normalized, rotation);
+        CopyVec4(rotation, normalized);
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, rotation, kZero);
+        attach->spline->EvaluatePosition(0.0f, frame.translation, false);
+        ape::Matrix34NormalizeAxes(frame);
+        physics->field_60 = frame;
+        return true;
+    };
+
+    switch (GetState(2)) {
+    case kPoint_Land: {
+        point->facing = transform.zAxis;
+        const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+        const float blend = (kind.flags & kAttachKind_BlendLand) ? objects::g_characterMoveClimbLandBlendTime.Get() : 0.0f;
+        anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1);
+        PlayCharacterScript(0, true);
+        StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name), 0, true);
+        SetState(2, kPoint_Idle);
+        return false;
+    }
+
+    case kPoint_Idle: {
+        if (AbilityUsable(kAbility_PointSuper) && input->IsHeld(kAction_PointHold)) {
+            physics::SplineSurface surface;
+            physics::ReadSplineSurface(attach->spline, &surface);
+            if (!(surface.flags & physics::SplineSurface::kFlag_89962D6F)) {
+                SetState(2, kPoint_SuperAim);
+                return false;
+            }
+        }
+        if (AbilityUsable(kAbility_PointAttack) && input->IsHeld(kAction_PointHold)) {
+            SetState(2, kPoint_Attack);
+            return false;
+        }
+        if (shooting && shooting->aiming) {
+            if (FramesInState(2) == 0 || anim->IsDone(0, false))
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kPointTurnClips[0], 0, false, -1);
+        } else if (objects::g_characterMoveClimbPointTurnMode.Get() == 0) {
+            // Turn clips: left / right once the angle passes TurnAngleMin.
+            const float angle = point->turnAngle;
+            uint32_t turn = 0;
+            if (std::fabs(angle) >= objects::g_characterMoveClimbPointTurnAngleMin.Get() * kDegToRad)
+                turn = angle < 0.0f ? 2 : 1;
+            const uint32_t playing = point->flags >> kPoint_TurnShift;
+            if (anim->IsDone(0, false) || (turn != 0 && turn != playing))
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kPointTurnClips[turn], 0, turn == 0, -1);
+            point->flags = (point->flags & ~kPoint_TurnMask) | (turn << kPoint_TurnShift);
+        } else {
+            // One turn clip scrubbed by the angle (TurnMode 2: always to an end).
+            const float angle = point->turnAngle;
+            const bool turning = std::fabs(angle) >= objects::g_characterMoveClimbPointTurnAngleMin.Get() * kDegToRad;
+            const bool wasTurning = (point->flags >> kPoint_TurnShift) != 0;
+            if (anim->IsDone(0, false) || turning != wasTurning) {
+                anim->PlayAnim(turning ? 0.0f : 1.0f, 0.25f, 0.0f, 0.0f,
+                               turning ? kClip_PointTurnScrub : kPointTurnClips[0], 0, !turning, -1);
+                point->turnScrub = 0.5f;
+            }
+            point->flags = (point->flags & ~kPoint_TurnMask) | (turning ? 0x40000000u : 0u);
+            if (turning) {
+                float side = -angle / (objects::g_characterMoveClimbPointTurnAngleMax.Get() * kDegToRad);
+                if (objects::g_characterMoveClimbPointTurnMode.Get() == 2)
+                    side = angle >= 0.0f ? -1.0f : 1.0f;
+                side = std::clamp(side, -1.0f, 1.0f);
+                float delta = (side + 1.0f) * 0.5f - point->turnScrub;
+                const float maxStep = objects::g_characterMoveClimbPointScrubMax.Get() * dt;
+                if (std::fabs(delta) > maxStep)
+                    delta *= maxStep / std::fabs(delta);
+                point->turnScrub = std::clamp(point->turnScrub + delta, 0.0f, 1.0f);
+                anim->SetLayerTime(point->turnScrub, true, 0);
+            }
+        }
+        if (shooting) {
+            shooting->canAim = true;
+            shooting->hideReticle = true;
+            shooting->canAttack = true;
+        }
+        SetAbilityBits3(kAbility_PointSuper, 1);
+        SetAbilityBits3(kAbility_PointAttack, 1);
+        return orient();
+    }
+
+    case kPoint_SuperAim: {
+        if (FramesInState(2) == 0) {
+            point->superVoice = audio::PlaySound(sounds[3], nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PointSuperStart, 0, false, -1);
+            PlayCharacterScript(kClip_PointSuperStart, false);
+            SetTimeScale(kPointState_SuperOn, true);
+            SetClassBit(kPointClass_SuperSpire, true);
+            if (isPlayer && (objects::g_characterSuperSpireMode.Get() & 1)) {
+                if (camera::DefaultCameraMode* cam = defaultCamera()) {
+                    point->superCamera = cam;
+                    cam->targetSettings.fov = objects::g_characterSuperSpireCameraFOV.Get();
+                    cam->targetSettings.angleMin = objects::g_characterSuperSpireCameraAngleMin.Get();
+                    cam->angleInterp = 0.0f;
+                    cam->targetSettings.angleMax = objects::g_characterSuperSpireCameraAngleMax.Get();
+                }
+            }
+        }
+        if (!AbilityUsable(kAbility_PointSuper) || !input->IsHeld(kAction_PointHold)) {
+            point->superTarget = nullptr;
+            anim->StopLayer(0);
+            SetState(2, kPoint_Idle);
+            return false;
+        }
+        if (anim->IsDone(0, false) && !anim->IsLoopingLayer(0)) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PointSuperLoop, 0, true, -1);
+            PlayCharacterScript(kClip_PointSuperLoop, false);
+        }
+        // Screen aim: face where the camera looks.
+        if (isPlayer && (objects::g_characterSuperSpireMode.Get() & 2)) {
+            SetClassBit(kPointClass_KeepFacing, true);
+            point->facing = FlatUnit(g_game->camera->transform.zAxis);
+        }
+        UpdateClimbHighlights(this);
+
+        // The first highlighted spire flagged as the best target.
+        point->superTarget = nullptr;
+        for (int i = 0; i < 8; ++i) {
+            if (highlightSplines[i] && (highlightFlags[i] & 2u)) {
+                point->superTarget = highlightSplines[i];
+                point->superTargetT = highlightT[i];
+                break;
+            }
+        }
+        if (point->superTarget) {
+            // Arc preview: SuperSpirePowerMaxDefault horizontal speed, the
+            // flight time kept within SuperSpire.ArcTime.
+            TrajectoryQuery trace;
+            trace.from = physics->BodyCenter();
+            trace.gravity = physics->ScaledGravity();
+            ape::Vec3 target;
+            point->superTarget->EvaluatePosition(point->superTargetT, target, false);
+            const float height = physics->CollisionSize().y;
+            if (PointKindHangsBelow(point->superTarget->GetKind())) {
+                target.x -= kUp.x * height;
+                target.y -= kUp.y * height;
+                target.z -= kUp.z * height;
+            }
+            const ape::Vec3 landing{target.x + kUp.x * height, target.y + kUp.y * height, target.z + kUp.z * height, 0.0f};
+            const ape::Vec3 delta{landing.x - trace.from.x, landing.y - trace.from.y, landing.z - trace.from.z, 0.0f};
+            ape::Vec3 horizontal{delta.x, 0.0f, delta.z, 0.0f};
+            const float distance = ape::Vec3Length(horizontal);
+            if (distance >= 1e-5f) {
+                horizontal.x /= distance;
+                horizontal.z /= distance;
+            }
+            const float* arcTime = objects::g_characterSuperSpireArcTime.Get();
+            const float time = std::clamp(distance / tuning.superSpirePowerMaxDefault, arcTime[0], arcTime[1]);
+            trace.velocity = {horizontal.x * distance / time, delta.y / time - 0.5f * trace.gravity.y * time,
+                              horizontal.z * distance / time, 0.0f};
+            trace.maxTime = time;
+            trace.filterInfo = physics->filterInfo;
+            trace.preview = aimArcObject;
+            trace.capLength = objects::g_characterSuperSpireArcNearClip.Get();
+            TrajectoryResult result;
+            TraceTrajectory(result, trace);
+            SetAbilityBits3(kAbility_PointSuper, 2);
+        }
+        if (aimArcObject)
+            aimArcObject->SetVisible(point->superTarget != nullptr, false);
+        return orient();
+    }
+
+    case kPoint_Attack: {
+        auto* combat = static_cast<components::CombatComponent*>(EntityComponent03(this));
+        auto* attackData = reinterpret_cast<PointAttackData*>(StateData(2));
+        // Targets are looked for along the camera (player in the default
+        // camera) or the character's own facing, from the body centre.
+        const bool alongCamera = isPlayer && defaultCamera() != nullptr;
+        ape::Matrix34 rotation;
+        CopyRotation(rotation, alongCamera ? g_game->camera->transform : transform);
+        ape::Matrix34FromRotationTranslation(attackData->aimFrame, rotation, physics->BodyCenter());
+
+        if (FramesInState(2) == 0) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PointAttackAim, 0, true, -1);
+            SetAbilityBlocked(kAbility_Blocked24, true);
+            const float* params = objects::g_characterMoveClimbPointAttackTargetParams.Get();
+            const float heights[2] = {-3.4028235e38f, 3.4028235e38f};
+            const components::TargetingRange range(1, params[0], params[1], heights, params[2]);
+            targeting->frame = &attackData->aimFrame;
+            targeting->SetRange(0, &range, true);
+            attackData->attackName =
+                ape::HashNameNoCase(ape::TempFormat("%s_Attack_Spire", static_cast<const CharacterDef*>(def)->animPrefix));
+        }
+        if (!AbilityUsable(kAbility_PointAttack) || !input->IsHeld(kAction_PointHold)) {
+            anim->StopLayer(0);
+            SetState(2, kPoint_Idle);
+            return false;
+        }
+
+        Entity* target = nullptr;
+        if (targeting && targeting->NextTarget(0, nullptr) && targeting->NextTarget(0, nullptr)->HasTypeBit(kTypeBit_PointTarget))
+            target = targeting->NextTarget(0, nullptr);
+        if (target) {
+            const float launchSpeed = objects::g_characterMoveClimbPointAttackLaunchVel.Get();
+            const LaunchAtSpeedQuery launch(physics->BodyCenter(), kZero, target->GetAimPoint(), kZero, launchSpeed,
+                                            physics->ScaledGravity().y, 7, false);
+            ape::Vec3 direction;
+            float flightTime = 0.0f;
+            bool reachable = false;
+            if (LaunchAtSpeed(launch, direction, flightTime)) {
+                TrajectoryQuery trace;
+                trace.from = launch.from;
+                trace.gravity = {0.0f, launch.gravity, 0.0f, 0.0f};
+                trace.velocity = {direction.x * launchSpeed, direction.y * launchSpeed, direction.z * launchSpeed, 0.0f};
+                trace.maxTime = flightTime;
+                trace.filterInfo = physics->filterInfo;
+                trace.preview = aimArcObject;
+                trace.capLength = objects::g_characterSuperSpireArcNearClip.Get();
+                TrajectoryResult result;
+                TraceTrajectory(result, trace);
+                // Nothing in the way, or what is in the way is the target.
+                reachable = !result.hitBody ||
+                            physics::OwnerEntity(static_cast<const physics::WorldObject*>(result.hitBody)) == target;
+            }
+            if (!reachable) {
+                target = nullptr;
+            } else {
+                const ape::Vec3& to = target->transform.translation;
+                point->facing = FlatUnit({to.x - transform.translation.x, to.y - transform.translation.y,
+                                          to.z - transform.translation.z, 0.0f});
+                components::CombatAttack* attack =
+                    input->WentDown(kAction_PointAttack) ? components::FindCombatAttack(attackData->attackName, false) : nullptr;
+                if (attack) {
+                    // Leap: air movement with the launch velocity, facing kept,
+                    // layer 0 airborne (launched) and the attack queued.
+                    combat->ResetState();
+                    physics->SetMovementMode(components::kPhysMode_Air);
+                    physics->SetSteering({direction.x * launchSpeed, direction.y * launchSpeed, direction.z * launchSpeed, 0.0f}, true);
+                    ape::Quat facing;
+                    ape::QuatFromMatrix34(facing, transform);
+                    CopyVec4(physics->field_50, facing);
+                    SetState(0, 1);
+                    SetState(1, 3);
+                    uint32_t& moveFlags = *reinterpret_cast<uint32_t*>(StateData(0) + 0x30);
+                    moveFlags |= 0x40000000u | 0x800u;   // launched (see Character::Launch), NOTE: 0x800 unknown
+                    combat->state = (combat->state & 0x03FFFFFFu) | 0x20000000u | 0x04000000u;
+                    combat->queuedAttack = attack;
+                    return true;
+                }
+                SetAbilityBits3(kAbility_PointAttack, 2);
+            }
+        }
+        if (aimArcObject)
+            aimArcObject->SetVisible(target != nullptr, false);
+        return orient();
+    }
+
+    default:
+        return orient();
+    }
 }
 
 } // namespace entity

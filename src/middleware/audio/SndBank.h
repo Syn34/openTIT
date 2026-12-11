@@ -39,6 +39,27 @@ void* BankSection24Item(SoundBank* bank, const BankItem10* item);
 void* BankSection24ItemB(SoundBank* bank, const BankItem10* item);
 void* BankSection38Data(SoundBank* bank);
 
+// Sound descriptor fields used by the instance-limit check.
+struct SoundDesc {
+    uint8_t pad_0[5];
+    int8_t maxInstances_5;
+    uint16_t flags_6;  // 0x10 = steal quietest, 0x20 = steal oldest (0x08: limited, no stealing)
+};
+namespace hand { struct SoundInstance; }
+// True if another instance of `sound` may start; when the limit is reached and the sound
+// allows stealing, *victim receives the instance to replace.
+bool CheckSoundInstanceLimit(const SoundDesc* sound, bool includeChildren, hand::SoundInstance** victim);
+
+// Grain list of a bank item: count byte at +4, 8-byte grains in section 0x20.
+struct GrainList {
+    uint8_t pad_0[4];
+    uint8_t count_4;
+    uint8_t pad_5[3];
+    uint32_t offset_8;
+};
+// Index of the first grain of type 0x2D, or -1.
+int32_t FindGrainType2D(SoundBank* bank, const GrainList* list);
+
 extern void** g_loadedBankTable;  // 0x00F8E340
 
 }  // namespace snd

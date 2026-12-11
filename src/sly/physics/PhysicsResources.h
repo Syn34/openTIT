@@ -107,6 +107,8 @@ public:
 
     // Rigid bodies of all loaded physics systems (0x00346AF8).
     int BodyCount() const;
+    // Phantoms in the physics world, 0 without a world (0x00346B84).
+    int PhantomCount() const;
 
     World* GetWorld() const { return m_world; }
     const std::vector<std::unique_ptr<PhysicsData>>& Data() const { return m_data; }

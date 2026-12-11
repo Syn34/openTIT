@@ -46,6 +46,8 @@ extern std::atomic<uint32_t> g_climbHighlightSearchBusy;
 class Character;
 // Fills the next half of the table for the character (0x0012D3B0).
 void SearchClimbHighlights(Character* c);
+// Updates the highlight sparkles from the newest half (0x0012EB80).
+void UpdateClimbHighlights(Character* c);
 
 } // namespace entity
 } // namespace sly

@@ -21,6 +21,9 @@ public:
     // Frees owned storage through the container heap allocator and leaves the array
     // empty, with no storage and marked as not owning any.
     void clearAndDeallocate(int elemSize);
+    // hkArray::removeAtAndCopy: drops element `index`, moving the later ones down so the
+    // order is kept.
+    void removeAtAndCopy(int index, int elemSize);
 
     // hkArrayUtil::_reserveMore: grow the storage to twice the current size (at least one
     // element). Storage the array does not own is copied into a fresh owned buffer.

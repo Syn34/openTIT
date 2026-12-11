@@ -38,6 +38,22 @@ Result FreeListMemorySystem::walkMemory(HeapExtendedInterface::MemoryWalkCallbac
     return m_heapExtended ? m_heapExtended->walkMemory(callback, param) : kFailure;
 }
 
+// With per-thread caching, the calling thread's cached blocks go back to the heap.
+// @func 0x007F8E7C hkFreeListMemorySystem::garbageCollectThread
+void FreeListMemorySystem::garbageCollectThread(MemoryRouter& router)
+{
+    if (!(m_flags & kThreadCaching))
+        return;
+    if (auto* caching = dynamic_cast<ThreadCachingAllocator*>(&router.heap()))
+        caching->releaseCachedMemory();
+}
+
+// @func 0x007F904C hkFreeListMemorySystem::solverCanAllocSingleBlock
+bool FreeListMemorySystem::solverCanAllocSingleBlock(int numBytes) const
+{
+    return m_solverAllocator.canAllocSingleBlock(numBytes);
+}
+
 // @func 0x007F8ED0 hkFreeListMemorySystem::garbageCollectShared
 void FreeListMemorySystem::garbageCollectShared()
 {

@@ -40,6 +40,7 @@ namespace hk {
 // @func 0x008FC714 hkcdStaticTreeDynamicStoragehkcdStaticTreeCodec3Axis6_typename cleanupLoadedObject (hkArray of 6-byte elements)
 // @func 0x00A0204C hkMeshBoneIndexMapping cleanupLoadedObject (hkArray of 2-byte elements)
 // @func 0x00A3B070 hkaMeshBinding::Mapping cleanupLoadedObject (hkArray of 2-byte elements)
+// @func 0x00760438 hkArray<hkpRootCdPoint>::clearAndDeallocate (64-byte elements, character support check)
 void ArrayBase::clearAndDeallocate(int elemSize)
 {
     m_size = 0;
@@ -47,6 +48,15 @@ void ArrayBase::clearAndDeallocate(int elemSize)
         ContainerHeapAllocator::s_alloc.bufFree(m_data, capacity() * elemSize);
     m_data = nullptr;
     m_capacityAndFlags = kDontDeallocateFlag;
+}
+
+// Element size 64 (hkpRootCdPoint, the character support check's contact list):
+// @func 0x007603D0 hkArray<hkpRootCdPoint>::removeAtAndCopy
+void ArrayBase::removeAtAndCopy(int index, int elemSize)
+{
+    --m_size;
+    auto* bytes = static_cast<unsigned char*>(m_data);
+    std::memmove(bytes + index * elemSize, bytes + (index + 1) * elemSize, std::size_t(m_size - index) * elemSize);
 }
 
 namespace {

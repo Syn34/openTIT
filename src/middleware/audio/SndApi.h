@@ -1,0 +1,66 @@
+// 989snd public API (src/common/api.cpp): parameter-checked queries and setters on
+// sound banks, hardware channels and live sound instances, plus the init-parameter
+// defaults and the four effect slot pools.
+// Every entry point validates its arguments; a bad argument reports
+// "src/common/api.cpp(<line>) : Invalid parameter." and returns a neutral value.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/audio/SndBank.h"
+
+namespace snd::api {
+
+constexpr uint32_t kBankMagic = 0x6B6C4253;  // 'klBS': native SCREAM block bank
+
+// Bank header view used by the API queries (overlays SoundBank).
+struct BankHeader {
+    uint32_t magic_0;
+    uint32_t pad_4;
+    uint32_t flags_8;   // 0x100 = has sound names, 0x200 = has per-sound extra records
+    uint8_t pad_C[0x16 - 0xC];
+    int16_t soundCount_16;
+};
+
+// snd_Init parameters (0x70 bytes on PS3).
+struct InitParams {
+    int32_t field_0;      // 4
+    int32_t field_4;      // 6
+    int32_t field_8;      // 10
+    float tickSeconds_C;  // 0.0084
+    float frameSeconds_10;  // 1/60
+    float frameSeconds_14;  // 1/60
+    float scale_18;       // 1.0
+    int32_t field_1C, field_20, field_24;
+    uint8_t paramBlock_28[0x34];  // small3::ParamBlock
+    int32_t field_5C;     // 0x400
+    int32_t field_60;     // 0xC0
+    int32_t field_64;     // 0x20
+    int32_t field_68, field_6C;
+    void SetDefaults();
+};
+
+// Wraps an angle in degrees into 0..359.
+int16_t WrapDegrees(int16_t degrees);
+
+// Global grain registers 1..64 (shared by all sounds; grains address them as -1..-64).
+extern int8_t g_globalRegisters[64];  // 0x011B1458
+int32_t GetGlobalRegister(int32_t reg);
+void SetGlobalRegister(int32_t reg, int8_t value);
+// Sets local register 1..4 of a live sound; returns the handle, or 0 if it is gone.
+uint32_t SetLocalRegister(uint32_t handle, int32_t reg, int8_t value);
+
+int32_t GetBankSoundCount(SoundBank* bank);
+bool GetSoundName(SoundBank* bank, int16_t sound, char* out128);
+int32_t GetSoundFlag(SoundBank* bank, int16_t sound);
+int32_t GetSoundByte1(SoundBank* bank, int16_t sound);
+void* GetSoundExtraRecord(SoundBank* bank, int16_t sound);
+
+// Effect slot pools: 64 slots each, every slot carries its pool's update callback.
+using EffectUpdateFn = int32_t (*)(void* slot, void* voice);
+void ResetEffectPoolA();
+void ResetEffectPoolB();
+void ResetEffectPoolC();
+void ResetEffectPoolD();
+
+}  // namespace snd::api

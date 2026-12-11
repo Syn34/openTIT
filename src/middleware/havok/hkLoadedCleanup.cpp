@@ -111,6 +111,7 @@ void cleanupTwoStringStruct(void* obj) { destroyImage<TwoStringImage>(obj); }
 // @func 0x00A03130 hkMultipleVertexBuffer::VertexBufferInfo::cleanupLoadedObject
 // @func 0x00A03454 hkSkinnedMeshShape::BoneSection::cleanupLoadedObject
 // @func 0x00A3BE90 hkaSkeleton::LocalFrameOnBone::cleanupLoadedObject
+// @func 0x007CBCA0 hkRefCountedProperties::Entry::cleanupLoadedObject
 void cleanupReferenceStruct(void* obj) { destroyImage<ReferenceImage>(obj); }
 
 // @func 0x00855C00 hkxAttribute::cleanupLoadedObject

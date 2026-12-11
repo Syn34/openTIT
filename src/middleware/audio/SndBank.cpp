@@ -1,6 +1,9 @@
 #include "middleware/audio/SndBank.h"
 
+#include "middleware/audio/SndGlobals.h"
+#include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
+#include "middleware/audio/SndRound8.h"
 
 namespace snd {
 
@@ -93,6 +96,55 @@ void* BankSection38Data(SoundBank* bank) {
     }
     BankItem8* section = static_cast<BankItem8*>(Section(bank, &SoundBank::section38Offset_38, 0x304));
     return reinterpret_cast<uint8_t*>(section) + section->offset_8;
+}
+
+// @func 0x006D81C0 CheckSoundInstanceLimit
+bool CheckSoundInstanceLimit(const SoundDesc* sound, bool includeChildren, hand::SoundInstance** victim) {
+    if (!sound || !victim) {
+        InvalidParameter(0xB2);
+        return false;
+    }
+    *victim = nullptr;
+    if (!(sound->flags_6 & 0x38) || sound->maxInstances_5 == 0) return false;
+    const bool stealQuietest = sound->flags_6 & 0x10;
+    const bool stealOldest = sound->flags_6 & 0x20;
+    auto loudness = [](const hand::SoundInstance* s) { return s->volume_120 * s->field_128 * s->gain_1D0; };
+
+    r8::ApiSynthLock();
+    hand::SoundInstance* best = nullptr;
+    int count = 0;
+    for (auto* s = reinterpret_cast<hand::SoundInstance*>(GetFirstHandler()); s; s = s->nextActive_224) {
+        if (hand::HandleType(s->handle_0) != 5) continue;
+        const bool matches = s->sound_54 == sound || (includeChildren && s->parentSound_244 == sound);
+        if (!matches || (s->flags_4 & 0x80)) continue;
+        ++count;
+        if (!stealQuietest && !stealOldest) continue;
+        if (!best || (stealQuietest ? loudness(s) < loudness(best) : s->startTick_C < best->startTick_C))
+            best = s;
+    }
+    if (count < sound->maxInstances_5) {
+        r8::ApiSynthUnlock();
+        return true;
+    }
+    if (best) *victim = best;
+    r8::ApiSynthUnlock();
+    return best != nullptr;
+}
+
+// @func 0x006D86A4 FindGrainType2D
+int32_t FindGrainType2D(SoundBank* bank, const GrainList* list) {
+    if (!list) {
+        InvalidParameter(0x19A);
+        return 0;
+    }
+    if (!bank) {
+        InvalidParameter(0x25D);
+        return -1;
+    }
+    const uint8_t* grains = At(bank, bank->section20Offset_20 + list->offset_8);
+    for (int i = 0; i < list->count_4; ++i)
+        if (grains[i * 8] == 0x2D) return i;
+    return -1;
 }
 
 }  // namespace snd

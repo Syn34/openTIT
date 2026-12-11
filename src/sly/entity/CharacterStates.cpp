@@ -977,6 +977,7 @@ void FilterVisibleHighlights(Character* c, ClimbHighlightCandidate* list, ClimbH
             visible[count++] = cand;
     }
 }
+} // namespace
 
 // @func 0x0012EB80 UpdateClimbHighlights
 // Shows the sparkle highlights on the attach splines near the player: takes
@@ -1082,7 +1083,6 @@ void UpdateClimbHighlights(Character* c)
     }
 }
 
-} // namespace
 
 void Character::UpdateCombatTarget()
 {

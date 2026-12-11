@@ -335,6 +335,9 @@ public:
     ApeAnimScript* LoadFile(const char* path);
     ApeAnimScript* LoadFromStream(file::File& file);
 
+    // The out-of-line copy also keeps the tree's search path and the found
+    // node (+0x64/+0x68) for a following iteration; the port's map needs neither.
+    // @func 0x0074BA80 ApeAnimScriptLibrary::FindScript
     ApeAnimScript* FindScript(uint32_t nameHash) { return m_scripts.Find(nameHash); }
     void RemoveScript(uint32_t nameHash);
     void Clear();

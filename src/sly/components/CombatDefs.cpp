@@ -166,6 +166,17 @@ ape::ApeTSortedMap<CombatAttack*>& CombatAttacks()
     return map;
 }
 
+// @func 0x0074CBE4 FindCombatAttack
+CombatAttack* FindCombatAttack(uint32_t nameHash, bool warn)
+{
+    CombatAttack* attack = *CombatAttacks().Find(nameHash);
+    if (warn && nameHash != 0 && !attack) {
+        // The console build formats the warning but has no log to print it to.
+        (void)ape::TempFormat("Combat Attack def '%s' not found.", ape::TempHexString(nameHash));
+    }
+    return attack;
+}
+
 const uint32_t CombatAttack::kSwitchFlags[19] = {
     kFlag_AnimVel,  kFlag_AnimRot,  kFlag_4A1B522D, kFlag_EFF0622E, kFlag_501DA6AA,
     kFlag_D305ED47, kFlag_D305ED40, kFlag_08207E72, kFlag_EC86D714, kFlag_621926AD,

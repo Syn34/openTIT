@@ -42,6 +42,9 @@ class TargetingComponent;
 
 class ShootingComponent : public entity::EntityComponent {
 public:
+    // Current aim direction (+0xD0), xyz.
+    // @func 0x0074D01C ShootingComponent::AimDirection
+    ape::Vec3 AimDirection() const { return {aimDirection.x, aimDirection.y, aimDirection.z, 0.0f}; }
     using Message = gameplay::StateMachine::Message;
 
     explicit ShootingComponent(const ShootingComponentDesc* desc);

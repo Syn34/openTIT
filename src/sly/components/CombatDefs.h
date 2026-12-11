@@ -355,6 +355,9 @@ void ClearCombatDefs();
 // Registries of the named records.
 ape::ApeTSortedMap<CombatReaction*>& CombatReactions();
 ape::ApeTSortedMap<CombatAttack*>& CombatAttacks();
+// The registered melee attack `nameHash`, null when there is none; with
+// `warn` a missing (non-zero) name prints "Combat Attack def '%s' not found.".
+CombatAttack* FindCombatAttack(uint32_t nameHash, bool warn);
 
 // One <Reaction> element: a new reaction unless the name is missing or
 // already taken (null then).

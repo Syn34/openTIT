@@ -525,12 +525,14 @@ struct hkStatsAllocator {
 struct hkSolverAllocator {
     std::uint8_t pad0[0x4];
     std::int32_t m_bufferStart;   // +0x4
-    std::uint8_t pad8[0x4];
+    std::int32_t m_bufferEnd;   // +0x8
     std::int32_t m_currentEnd;   // +0xC
     std::uint8_t pad10[0x4];
     std::int32_t m_peakUse;   // +0x14
 
     void resetPeakMemoryStatistics();
+    // Whether the solver buffer is large enough for one block of numBytes.
+    bool canAllocSingleBlock(int numBytes) const;
 };
 
 struct hkTypeManager {

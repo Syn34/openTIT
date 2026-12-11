@@ -99,6 +99,19 @@ public:
     // in. Resets the vertical speed and the mode's transient flags.
     void SetMovementMode(uint32_t mode);
 
+    // Steering/launch vector (+0x2A0): `replace` sets it and raises the
+    // pending flag (bit 23), otherwise `delta` is added to the current one.
+    // @func 0x0074B5F8 PhysicsComponent::SetSteering
+    void SetSteering(const ape::Vec3& delta, bool replace)
+    {
+        if (replace) {
+            field_2A0.x = delta.x; field_2A0.y = delta.y; field_2A0.z = delta.z;
+            flags |= 0x00800000u;
+        } else {
+            field_2A0.x += delta.x; field_2A0.y += delta.y; field_2A0.z += delta.z;
+        }
+    }
+
     // Size and offset of the collision capsule for the current movement
     // mode.
     ape::Vec3 CollisionSize() const;

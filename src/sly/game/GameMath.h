@@ -6,6 +6,7 @@
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 
+#include <cmath>
 #include <cstdint>
 
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
@@ -237,5 +238,42 @@ uint32_t NewCollisionSystemGroup();
 // materials the built-in vertex colour materials (single or double sided
 // like each part) tinted white with that alpha.
 void QueueObjectFadeDraw(ape::world::ApeObj* object, agl::AglMaterial* const* materials, uint8_t alpha);
+
+// Copies all four components of a vector (the w lane included); the
+// out-of-line copy of the 16-byte vector assignment the character code uses.
+// Works for ape::Vec3 (w = pad) and ape::Vec4 / ape::Quat alike.
+// @func 0x0074BCD4 CopyVec4
+template <typename V>
+inline void CopyVec4(V& dst, const V& src)
+{
+    dst = src;
+}
+
+// Copies the rotation part of a transform (the three axes, xyz only); the
+// translation and the w lanes of `dst` stay as they are.
+// @func 0x0074BC88 CopyRotation
+inline void CopyRotation(ape::Matrix34& dst, const ape::Matrix34& src)
+{
+    dst.xAxis.x = src.xAxis.x; dst.xAxis.y = src.xAxis.y; dst.xAxis.z = src.xAxis.z;
+    dst.yAxis.x = src.yAxis.x; dst.yAxis.y = src.yAxis.y; dst.yAxis.z = src.yAxis.z;
+    dst.zAxis.x = src.zAxis.x; dst.zAxis.y = src.zAxis.y; dst.zAxis.z = src.zAxis.z;
+}
+
+// Length of the xyz part of `v` in every lane (0 for a zero vector); the
+// vector-register form of a length used by the movement code.
+// @func 0x0074D828 LengthSplat
+inline ape::Vec3 LengthSplat(const ape::Vec3& v)
+{
+    const float lengthSq = v.x * v.x + v.y * v.y + v.z * v.z;
+    const float length = lengthSq > 0.0f ? std::sqrt(lengthSq) : 0.0f;
+    return {length, length, length, length};
+}
+
+// Copies a 4-byte RGBA colour.
+// @func 0x0074E218 CopyColor
+inline void CopyColor(uint8_t dst[4], const uint8_t src[4])
+{
+    dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3];
+}
 
 } // namespace sly

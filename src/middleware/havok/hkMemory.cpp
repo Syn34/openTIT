@@ -53,6 +53,10 @@ template <> MemoryAllocator& ContainerDebugAllocator::target() { return MemoryRo
 // @func 0x007CCB94 hkContainerDebugAllocator::Allocator::~Allocator
 // @func 0x007CC430 hkContainerDebugAllocator::Allocator::~Allocator (deleting)
 template <RouterSlot Slot> ContainerAllocator<Slot>::~ContainerAllocator() = default;
+// The three container allocator singletons; the original's start-up entry installed
+// their vtables and its shutdown entry ran their destructors (C++ static storage here).
+// @func 0x007CCD50 _GLOBAL__I_hkContainerAllocators (static init: temp/heap/debug s_alloc)
+// @func 0x007CCD40 _GLOBAL__D_hkContainerAllocators (static destruction: temp/heap/debug s_alloc)
 template <RouterSlot Slot> ContainerAllocator<Slot> ContainerAllocator<Slot>::s_alloc;
 
 template class ContainerAllocator<RouterSlot::Temp>;

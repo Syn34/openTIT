@@ -4,6 +4,8 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkSmallVirtuals.h"
+
 namespace hk {
 
 class MemoryRouter;
@@ -26,6 +28,14 @@ public:
     virtual Result walkMemory(MemoryWalkCallback callback, void* param) = 0;
 };
 
+// Heap allocators that keep per-thread caches (hkThreadMemory) implement this so a
+// garbage collection can hand the cached blocks back to the shared heap.
+class ThreadCachingAllocator {
+public:
+    virtual ~ThreadCachingAllocator() = default;
+    virtual void releaseCachedMemory() = 0;
+};
+
 class MemorySystem {
 public:
     virtual ~MemorySystem() = default;
@@ -41,10 +51,17 @@ public:
     int getHeapSoftLimit() const;
     bool heapCanAllocTotal(int numBytes);
     Result walkMemory(HeapExtendedInterface::MemoryWalkCallback callback, void* param);
+    void garbageCollectThread(MemoryRouter& router) override;
     void garbageCollectShared() override;
+    bool solverCanAllocSingleBlock(int numBytes) const;
+
+    // m_flags bit: each thread's heap is a caching allocator (thread memory).
+    static constexpr std::uint32_t kThreadCaching = 4;
 
 private:
     HeapExtendedInterface* m_heapExtended = nullptr;
+    small::hkSolverAllocator m_solverAllocator{};
+    std::uint32_t m_flags = 0;
 };
 
 } // namespace hk

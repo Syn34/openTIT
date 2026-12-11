@@ -13,19 +13,52 @@ namespace snd::hand {
 
 constexpr uint32_t kPauseMask = 0x0E;  // instance flags_4 bits that mean "paused"
 
+// Node of an instance's attachment list (+0x58): kind bits and link.
+struct Attachment {
+    uint32_t kindBits_0;
+    uint8_t pad_4[8];
+    Attachment* next_C;
+};
+
 struct SoundInstance {
     uint32_t handle_0;
     uint32_t flags_4;
-    uint8_t pad_8[0x128 - 0x8];
+    uint32_t pad_8;
+    uint32_t startTick_C;     // NOTE: allocation order; smaller = older
+
+    int8_t group_10;          // voice group (index into the group flag table)
+    uint8_t pad_11[3];
+    uint32_t voiceBits_14[8]; // voices owned by this instance, one bit per voice
+    uint8_t pad_34[0x54 - 0x34];
+    const void* sound_54;     // sound descriptor this instance plays
+    struct Attachment* attachments_58;
+    uint8_t pad_5C[0x120 - 0x5C];
+    float volume_120;
+    uint8_t pad_124[4];
     float field_128;  // NOTE: per-instance float propagated down the child tree
     uint8_t pad_12C[0x150 - 0x12C];
     int32_t field_150;  // NOTE: per-instance value propagated down the child tree
-    uint8_t pad_154[0x160 - 0x154];
+    uint8_t pad_154[4];
+    float pitchBend_158;  // -1..1
+    uint8_t pad_15C[4];
     float field_160;  // NOTE: ramped value (fade target), propagated down the child tree
-    uint8_t pad_164[0x22C - 0x164];
+    int8_t registers_164[4];  // local grain registers 0..3
+    uint8_t pad_168[0x1D0 - 0x168];
+    float gain_1D0;
+    uint8_t pad_1D4[0x224 - 0x1D4];
+    SoundInstance* nextActive_224;  // active handler list link
+    uint8_t pad_228[4];
     SoundInstance* firstChild_22C;
     SoundInstance* nextSibling_230;
-    uint8_t pad_234[0x24C - 0x234];
+    uint8_t pad_234[2];
+    int16_t grain_236;             // index of the grain being executed
+    int16_t blockActive_238;       // a Random Play / Play Cycle block is running
+    int16_t blockRemaining_23A;    // grains left in the chosen block (+1)
+    int16_t blockSkip_23C;         // grains to skip after the block
+    uint16_t grainFlags_23E;       // bit 0: stop requested (jump to the on-stop marker)
+    void* bank_240;                // SoundBank the sound was started from
+    const void* parentSound_244;   // NOTE: descriptor of the owning (parent) sound
+    uint8_t pad_248[4];
 };
 // NOTE: 0x24C bytes on PS3 (32-bit pointers); offsets in field names refer to that layout.
 
@@ -56,6 +89,12 @@ void SetTreeField160(SoundInstance* instance, float value);
 uint32_t PauseSound(uint32_t handle);
 uint32_t ContinueSound(uint32_t handle);
 uint32_t SoundIsStillPlaying(uint32_t handle);
+// First attachment of `instance` whose kind bits intersect `kinds`, or null.
+Attachment* FindAttachment(SoundInstance* instance, uint32_t kinds);
+// Claims the first free record (bit 0 of its first word clear) of an array, marks it used
+// and clears its +0xC link; returns null when every record is taken.
+void* ClaimFreeRecord(void* records, int32_t count, int32_t stride);
+
 int32_t RegisterApiHandler(uint32_t index, void* handler);
 
 }  // namespace snd::hand

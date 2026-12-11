@@ -3,6 +3,7 @@
 
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndVoices.h"
 
 namespace snd::hand {
 
@@ -11,12 +12,61 @@ SoundInstance g_blockSounds[256] = {};
 
 namespace {
 
+using namespace snd::voice;
+
 constexpr uint32_t kBlockSoundType = 5;
 
-// TODO(0x006E9B40 PauseInstanceVoices)
-void PauseInstanceVoices(SoundInstance*) {}
-// TODO(0x006E9E0C ResumeInstanceVoices)
-void ResumeInstanceVoices(SoundInstance*) {}
+// Calls fn(voice, bit) for every voice in the instance's ownership bitmap, after checking
+// that the voice table agrees the instance owns it.
+template <typename Fn>
+void ForEachOwnedVoice(SoundInstance* instance, int line, Fn fn) {
+    const int words = static_cast<int>(g_voiceCount + 31) / 32;
+    for (int w = 0; w < words; ++w) {
+        if (!instance->voiceBits_14[w]) continue;
+        for (int v = w * 32; v < w * 32 + 32 && v < static_cast<int>(g_voiceCount); ++v) {
+            const uint32_t bit = 1u << (v & 31);
+            if (!(instance->voiceBits_14[w] & bit)) continue;
+            const VoiceAlloc& alloc = g_voiceAllocs[v];
+            if (!alloc.inUse_10 || alloc.owner_28 != instance) {
+                ErrorPrintf("%s(%d) : Bad voice channel.\n", "src/common/valloc.cpp", line);
+                ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/valloc.cpp", line + 1);
+                continue;
+            }
+            fn(w, bit);
+        }
+    }
+}
+
+// @func 0x006E9B40 PauseInstanceVoices
+// Queues every voice of the instance for pausing (and cancels any pending resume).
+void PauseInstanceVoices(SoundInstance* instance) {
+    if (!instance) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/valloc.cpp", 0x4E9);
+        return;
+    }
+    r8::ApiSynthLock();
+    ForEachOwnedVoice(instance, 0x4FE, [](int w, uint32_t bit) {
+        g_resumeVoiceMask[w] &= ~bit;
+        g_pauseVoiceMask[w] |= bit;
+    });
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E9E0C ResumeInstanceVoices
+// Queues every voice of the instance for resuming, unless its whole voice group is paused.
+void ResumeInstanceVoices(SoundInstance* instance) {
+    if (!instance) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/valloc.cpp", 0x51D);
+        return;
+    }
+    r8::ApiSynthLock();
+    ForEachOwnedVoice(instance, 0x532, [instance](int w, uint32_t bit) {
+        if (g_groupFlags[instance->group_10] & 2) return;
+        g_pauseVoiceMask[w] &= ~bit;
+        g_resumeVoiceMask[w] |= bit;
+    });
+    r8::ApiSynthUnlock();
+}
 
 bool IsLive(const SoundInstance* instance) {
     return instance && (instance->handle_0 & 0x80000000u);
@@ -149,6 +199,39 @@ int32_t RegisterApiHandler(uint32_t index, void* handler) {
     if (index >= 16) return -1;
     r8::g_apiHandlers[index] = handler;
     return 1;
+}
+
+// @func 0x006E7300 FindAttachment
+Attachment* FindAttachment(SoundInstance* instance, uint32_t kinds) {
+    if (!instance || !kinds) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x876);
+        return nullptr;
+    }
+    for (Attachment* a = instance->attachments_58; a; a = a->next_C)
+        if (a->kindBits_0 & kinds) return a;
+    return nullptr;
+}
+
+// @func 0x006E762C ClaimFreeRecord
+void* ClaimFreeRecord(void* records, int32_t count, int32_t stride) {
+    struct Record {
+        uint32_t flags_0;
+        uint8_t pad_4[8];
+        void* link_C;
+    };
+    void* claimed = nullptr;
+    r8::ApiSynthLock();
+    auto* bytes = static_cast<uint8_t*>(records);
+    for (int i = 0; i < count; ++i, bytes += stride) {
+        auto* r = reinterpret_cast<Record*>(bytes);
+        if (r->flags_0 & 1) continue;
+        r->flags_0 |= 1;
+        r->link_C = nullptr;
+        claimed = r;
+        break;
+    }
+    r8::ApiSynthUnlock();
+    return claimed;
 }
 
 }  // namespace snd::hand

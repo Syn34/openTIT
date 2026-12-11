@@ -559,6 +559,12 @@ void hkSolverAllocator::resetPeakMemoryStatistics()
     m_peakUse = m_currentEnd - m_bufferStart;
 }
 
+// @func 0x007FD294 hkSolverAllocator::canAllocSingleBlock
+bool hkSolverAllocator::canAllocSingleBlock(int numBytes) const
+{
+    return m_bufferEnd - m_bufferStart >= numBytes;
+}
+
 // @func 0x00849900 hkTypeManager::slot18
 std::uint32_t hkTypeManager::slot18() const
 {

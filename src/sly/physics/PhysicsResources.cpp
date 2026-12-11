@@ -729,6 +729,12 @@ int ResourceManager::BodyCount() const
     return count;
 }
 
+// @func 0x00346B84 ResourceManager::PhantomCount
+int ResourceManager::PhantomCount() const
+{
+    return m_world ? int(m_world->Phantoms().size()) : 0;
+}
+
 uint32_t ResourceManager::EdgeDataBytes() { return g_edgeDataBytes; }
 
 // @func 0x0034418C ResourceManager::LoadFile
