@@ -243,4 +243,15 @@ void destroyDualBaseListener(void* object)
     static_cast<DualBaseListener*>(object)->~DualBaseListener();
 }
 
+// Entry points for the same destructors when called through the listener interface
+// (secondary base at +8): step back to the full object and destroy it.
+// @func 0x00979150 hkpBroadPhaseBorderListener::~hkpBroadPhaseBorderListener (thunk via listener base)
+// @func 0x0097935C hkpEntityEntityBroadPhaseListener::~hkpEntityEntityBroadPhaseListener (thunk via listener base)
+// @func 0x009864B8 hkpPhantomBroadPhaseListener::~hkpPhantomBroadPhaseListener (thunk via listener base)
+// @func 0x00A01F6C hkpRejectChassisListener::~hkpRejectChassisListener (thunk via listener base)
+void destroyDualBaseListenerFromInterface(void* listenerInterface)
+{
+    static_cast<DualBaseListener*>(static_cast<ListenerInterface*>(listenerInterface))->~DualBaseListener();
+}
+
 } // namespace hk

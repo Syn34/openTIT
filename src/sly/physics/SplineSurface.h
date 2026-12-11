@@ -30,11 +30,14 @@ struct SplineSurface {
         kFlag_9B828ACA = 0x0020,   // full set only
     };
 
+    // Default record: no type, no flags, both float values -1 (unset).
+    SplineSurface();
+
     uint8_t type = 0xFF;      // +0x00 "type" (0x0027873A), 0xFF when absent
     uint8_t field_01 = 0;     // +0x01 property 0xBC55788D (NOTE: meaning unknown)
     uint16_t flags = 0;       // +0x02 kFlag_*
-    float value_04 = 0.0f;    // +0x04 property 0x1D6C16D5, full set only
-    float value_08 = 0.0f;    // +0x08 property 0xA981483B, full set only
+    float value_04 = -1.0f;    // +0x04 property 0x1D6C16D5, full set only
+    float value_08 = -1.0f;    // +0x08 property 0xA981483B, full set only
     uint32_t value_0C = 0;    // +0x0C property 0xD20A263D, full set only
 };
 

@@ -1,0 +1,557 @@
+// Small virtual methods of Havok 2011.3 classes (getters through members and pointers,
+// bitfield accessors, resets of hit collectors, ...), attributed via the vtables and RTTI
+// names in the EBOOT. Members are named from their use; NOTE: where the reflection data does
+// not name a runtime member its name is a best guess from the accessor and the class.
+#pragma once
+#include <cstdint>
+#include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkString.h"
+
+namespace hk::small {
+
+struct hkSimpleLocalFrame {
+    std::uint8_t pad0[0x50];
+    void** m_children;   // +0x50
+    std::uint8_t pad54[0x10];
+    StringPtr m_name;   // +0x64
+
+    const char* getName() const;
+    void* getChildFrame(int i) const;
+};
+
+struct hkMemoryResourceContainer {
+    std::uint8_t pad0[0x8];
+    StringPtr m_name;   // +0x8
+
+    const char* getName() const;
+};
+
+struct hkxBlobMeshShape {
+    std::uint8_t pad0[0x1C];
+    StringPtr m_name;   // +0x1C
+
+    const char* getName() const;
+};
+
+struct hkpFirstPersonGun {
+    std::uint8_t pad0[0xC];
+    StringPtr m_name;   // +0xC
+
+    const char* getName() const;
+};
+
+// NOTE: the three hkMemoryMeshBody getters that read through the member at +0x50 are in hkMemoryMeshBodyShapeView below.
+struct hkMemoryMeshBody {
+    std::uint8_t pad0[0x50];
+    void** m_shape;   // +0x50
+    std::uint8_t pad54[0x4];
+    void** m_vertexBuffers;   // +0x58
+    std::uint8_t pad5C[0x8];
+    StringPtr m_name;   // +0x64
+
+    const char* getName() const;
+    void* getVertexBuffer(int i) const;
+};
+
+// The object hkMemoryMeshBody points to at +0x50 (its mesh shape description).
+struct hkMemoryMeshBodyShapeView {
+    std::uint8_t pad0[0x20];
+    std::uint32_t m_value20;   // +0x20
+    std::uint8_t pad24[0x8];
+    std::uint32_t m_value2C;   // +0x2C
+    std::uint8_t pad30[0x8];
+    std::uint32_t m_value38;   // +0x38
+
+};
+
+// Same object as hkMemoryMeshBody, viewed through its shape-info pointer.
+struct hkMemoryMeshBodyRef {
+    std::uint8_t pad0[0x50];
+    hkMemoryMeshBodyShapeView* m_shapeInfo;   // +0x50
+
+    std::uint32_t slot12() const;
+    std::uint32_t slot13() const;
+    std::uint32_t slot14() const;
+};
+
+struct hkMemoryMeshMaterial {
+    std::uint8_t pad0[0x8];
+    StringPtr m_name;   // +0x8
+    void** m_textures;   // +0xC
+
+    const char* getName() const;
+    void* getTexture(int i) const;
+};
+
+struct hkMemoryMeshShape {
+    std::uint8_t pad0[0x2C];
+    StringPtr m_name;   // +0x2C
+
+    const char* getName() const;
+};
+
+struct hkMemoryMeshTexture {
+    std::uint8_t pad0[0x8];
+    StringPtr m_filename;   // +0x8
+    std::uint8_t padC[0xD];
+    std::uint8_t m_hasMipMaps;   // +0x19
+    std::int8_t m_filterMode;   // +0x1A
+    std::int8_t m_usageHint;   // +0x1B
+
+    const char* getFilename() const;
+    bool getHasMipMaps() const;
+    int getFilterMode() const;
+    int getUsageHint() const;
+};
+
+struct hkStorageSkinnedMeshShape {
+    std::uint8_t pad0[0x20];
+    StringPtr m_name;   // +0x20
+
+    const char* getName() const;
+};
+
+struct hkSkinnedRefMeshShape {
+    std::uint8_t pad0[0x24];
+    StringPtr m_name;   // +0x24
+
+    const char* getName() const;
+};
+
+struct hkMemoryMeshVertexBuffer {
+    std::uint8_t pad0[0x1A0];
+    std::int32_t m_numVertices;   // +0x1A0
+    std::uint8_t pad1A4[0x1];
+    std::uint8_t m_isSharable;   // +0x1A5
+
+    bool isSharable() const;
+    int getNumVertices() const;
+};
+
+struct hkMultipleVertexBuffer {
+    std::uint8_t pad0[0x141];
+    std::uint8_t m_isSharable;   // +0x141
+
+    bool isSharable() const;
+};
+
+struct RealArrayView {
+    std::uint8_t pad0[0x10];
+    float* m_data;   // +0x10
+
+    float asReal(int i) const;
+    void setReal(int i, float v);
+};
+
+struct RealArrayImplementation {
+    std::uint8_t pad0[0xC];
+    float* m_data;   // +0xC
+
+    float asReal(int i) const;
+    void setReal(int i, float v);
+};
+
+struct PointerArrayImplementation {
+    std::uint8_t pad0[0xC];
+    void** m_data;   // +0xC
+
+    void* asObject(int i) const;
+};
+
+struct CstringArrayImplementation {
+    std::uint8_t pad0[0xC];
+    const char** m_data;   // +0xC
+
+    const char* asString(int i) const;
+};
+
+struct ByteArrayImplementation {
+    std::uint8_t pad0[0xC];
+    std::uint8_t* m_data;   // +0xC
+
+    int asInt(int i) const;
+    void setInt(int i, int v);
+    void setInt64(int i, long long v);
+};
+
+// Object VariableIntArrayImplementation refers to at +0x0C (its world / type holder).
+struct DataTypeOwner {
+    std::uint8_t pad0[0x2C];
+    std::uint32_t m_type;   // +0x2C
+
+};
+
+struct VariableIntArrayImplementation {
+    std::uint8_t pad0[0xC];
+    DataTypeOwner* m_owner;   // +0xC
+
+    std::uint32_t getType() const;
+};
+
+struct DataClassInfo {
+    std::uint8_t pad0[0x8];
+    std::uint32_t m_name;   // +0x8
+
+};
+
+struct hkDataClassDict {
+    std::uint8_t pad0[0x10];
+    DataClassInfo* m_impl;   // +0x10
+
+    std::uint32_t getName() const;
+};
+
+// One 16-byte member record of an hkDataObjectDict.
+struct DataMemberRecord {
+    std::uint32_t m_name;   // +0x0
+    std::uint32_t m_type;   // +0x4
+    std::uint32_t m_value;   // +0x8
+    std::uint32_t m_extra;   // +0xC
+
+};
+
+struct hkDataObjectDict {
+    std::uint8_t pad0[0x10];
+    DataMemberRecord* m_members;   // +0x10
+
+    std::uint32_t getMemberName(int i) const;
+    static int getNextMemberHandle(int handle);
+};
+
+struct MemberHandleRange {
+    std::uint32_t first;   // +0x0
+    std::uint32_t second;   // +0x4
+
+    static MemberHandleRange make(std::uint32_t first);
+};
+
+struct StructArrayImplementation {
+    static int getNextMemberHandle(int handle);
+};
+
+struct hkDataWorldDict {
+    std::uint8_t pad0[0x10];
+    std::uint32_t m_tracker;   // +0x10
+
+    void* getTracker();
+};
+
+struct DataObjectHandle {
+    std::uint8_t pad0[0x14];
+    std::uint32_t m_userData;   // +0x14
+
+    static void setUserData(DataObjectHandle** handle, std::uint32_t value);
+};
+
+struct DataSmallEnum16 {
+    std::uint16_t value;   // +0x0
+
+    static DataSmallEnum16 zero();
+};
+
+struct DataSmallEnum32 {
+    std::uint32_t value;   // +0x0
+
+    static DataSmallEnum32 one();
+};
+
+struct ArrayArrayImplementation {
+    static float asReal(int);
+};
+
+// One 16-byte entry of hkpListShape::m_childInfo.
+struct hkpListShapeChildInfo {
+    const void* m_shape;   // +0x0
+    std::uint32_t m_collisionFilterInfo;   // +0x4
+
+};
+
+struct hkpListShape {
+    std::uint8_t pad0[0x18];
+    hkpListShapeChildInfo* m_childInfo;   // +0x18
+    std::int32_t m_childInfoSize;   // +0x1C
+    std::uint8_t pad20[0x6];
+    std::uint16_t m_numDisabledChildren;   // +0x26
+
+    const void* getChildShape(int key) const;
+    std::uint32_t getCollisionFilterInfo(int key) const;
+    int getNumChildShapes() const;
+};
+
+struct hkpSimpleMeshTriangle {
+    std::uint32_t m_a;   // +0x0
+    std::uint32_t m_b;   // +0x4
+    std::uint32_t m_c;   // +0x8
+    std::uint16_t m_weldingInfo;   // +0xC
+
+};
+
+struct hkpSimpleMeshShape {
+    std::uint8_t pad0[0x24];
+    hkpSimpleMeshTriangle* m_triangles;   // +0x24
+
+    void setWeldingInfo(int key, std::uint16_t info);
+};
+
+struct hkpConvexListShape {
+    std::uint8_t pad0[0x44];
+    const void** m_childShapes;   // +0x44
+
+    const void* getChildShape(int key) const;
+};
+
+struct hkpSingleShapeContainer {
+    static std::uint32_t getNextKey(std::uint32_t);
+};
+
+struct hkp3AxisSweep {
+    std::uint8_t pad0[0xA4];
+    std::int32_t m_numMarkers;   // +0xA4
+
+    int getNumMarkers() const;
+};
+
+struct hkpBroadPhase {
+    std::uint8_t pad0[0xC];
+    std::uint32_t m_caps;   // +0xC
+
+    hkpBroadPhase* getCapabilityDelegate(std::uint32_t caps);
+};
+
+struct hkpAllCdBodyPairCollector {
+    std::uint8_t pad0[0x4];
+    std::uint8_t m_earlyOut;   // +0x4
+    std::uint8_t pad5[0x7];
+    std::int32_t m_hitsSize;   // +0xC
+
+    void reset();
+};
+
+struct hkpFixedBufferCdPointCollector {
+    std::uint8_t pad0[0x4];
+    float m_earlyOutDistance;   // +0x4
+    std::uint8_t pad8[0x28];
+    std::int32_t m_numHits;   // +0x30
+
+    void reset();
+};
+
+struct hkpClosestCdPointCollector {
+    std::uint8_t pad0[0x4];
+    float m_earlyOutDistance;   // +0x4
+    std::uint8_t pad8[0x24];
+    float m_hitDistance;   // +0x2C
+    std::uint32_t m_hitBody;   // +0x30
+
+    void reset();
+};
+
+struct hkpSimpleClosestContactCollector {
+    std::uint8_t pad0[0x4];
+    float m_earlyOutDistance;   // +0x4
+    std::uint8_t m_hasHit;   // +0x8
+    std::uint8_t pad9[0x23];
+    float m_hitDistance;   // +0x2C
+
+    void reset();
+};
+
+struct hkpConvexVerticesConnectivity {
+    std::uint8_t pad0[0xC];
+    std::int32_t m_numVerticesPerFaceSize;   // +0xC
+    std::uint8_t pad10[0x8];
+    std::int32_t m_vertexIndicesSize;   // +0x18
+
+    void clear();
+};
+
+struct hkpSampledHeightFieldResolution {
+    std::uint8_t pad0[0x8C];
+    std::uint8_t m_value;   // +0x8C
+
+};
+
+struct HeightFieldByte {
+    std::uint8_t value;   // +0x0
+
+    static HeightFieldByte from(const hkpSampledHeightFieldResolution& shape);
+};
+
+struct hkpGskfAgent {
+    std::uint8_t pad0[0x18];
+    float m_timeOfSeparatingNormal;   // +0x18
+    std::uint8_t pad1C[0x4];
+    Vector4 m_separatingNormal;   // +0x20
+
+    void invalidateTim();
+};
+
+struct hkpConvexPieceShape {
+    std::uint8_t pad0[0x18];
+    const Vector4* m_vertices;   // +0x18
+
+    void getFirstVertex(Vector4& out) const;
+};
+
+// The word at +0x0C: flags, bits per subpart, and the material type in the high nibble of the last byte.
+struct hkpBreakableMaterial {
+    std::uint8_t pad0[0xC];
+    std::uint16_t m_flags;   // +0xC
+    std::uint8_t m_numBitsPerSubpart;   // +0xE
+    std::uint8_t m_typeAndFlags;   // +0xF
+
+    void setDefaultType();
+    void setSimpleType();
+    void setStaticCompoundType();
+    void setListShapeType();
+    void setExtendedMeshType();
+    std::uint32_t getSubShapeId(std::uint32_t key) const;
+    std::uint32_t getSubpartBits(std::uint32_t key) const;
+};
+
+struct hkpMotion {
+    std::uint8_t pad0[0xD0];
+    Vector4 m_linearVelocity;   // +0xD0
+    Vector4 m_angularVelocity;   // +0xE0
+
+    void setLinearVelocity(const Vector4& v);
+    void setAngularVelocity(const Vector4& v);
+};
+
+struct hkpRigidBody {
+    std::uint8_t pad0[0xF0];
+    std::uint32_t m_motion;   // +0xF0
+
+    void* getMotion();
+};
+
+struct hkpShapePhantom {
+    std::uint8_t pad0[0xA0];
+    std::uint32_t m_motionState;   // +0xA0
+
+    void* getMotionState();
+};
+
+struct hkpNullContactMgrFactory {
+    std::uint8_t pad0[0x8];
+    std::uint32_t m_contactMgr;   // +0x8
+
+    void* createContactMgr();
+};
+
+struct hkpMultiThreadedSimulation {
+    std::uint8_t pad0[0xE8];
+    std::uint32_t m_value;   // +0xE8
+
+    void getValue(std::uint32_t* out) const;
+    void setValue(const std::uint32_t* in);
+};
+
+struct hkpDeferredConstraintOwner {
+    std::uint8_t pad0[0x20];
+    std::int32_t m_numConstraints;   // +0x20
+    std::uint8_t pad24[0xC];
+    void* m_lastConstraint;   // +0x30
+
+    void addConstraint(void* constraint);
+    void removeConstraint(void* constraint);
+};
+
+struct IslandFlags {
+    std::uint8_t pad0[0x12];
+    std::uint8_t m_flags;   // +0x12
+
+};
+
+struct IslandOwner {
+    std::uint8_t pad0[0x30];
+    IslandFlags* m_island;   // +0x30
+
+};
+
+struct hkpSimulationIsland {
+    static void markEntity(IslandOwner* entity, std::uint8_t flags);
+};
+
+struct hkpLinearParametricCurve {
+    std::uint8_t pad0[0xC];
+    std::uint8_t m_closedLoop;   // +0xC
+
+    static float getStart();
+};
+
+struct CurveByte {
+    std::uint8_t value;   // +0x0
+
+    static CurveByte isClosedLoop(const hkpLinearParametricCurve& c);
+};
+
+struct hkStatsAllocator {
+    std::uint8_t pad0[0x40];
+    std::int32_t m_inUse;   // +0x40
+    std::int32_t m_peakInUse;   // +0x44
+
+    void resetPeakMemoryStatistics();
+};
+
+struct hkSolverAllocator {
+    std::uint8_t pad0[0x4];
+    std::int32_t m_bufferStart;   // +0x4
+    std::uint8_t pad8[0x4];
+    std::int32_t m_currentEnd;   // +0xC
+    std::uint8_t pad10[0x4];
+    std::int32_t m_peakUse;   // +0x14
+
+    void resetPeakMemoryStatistics();
+};
+
+struct hkTypeManager {
+    std::uint8_t pad0[0x18];
+    std::uint32_t m_value18;   // +0x18
+
+    std::uint32_t slot18() const;
+};
+
+// Object hkaAnimationControl points to at +0x0C of its binding (the animation).
+struct hkaAnimationBinding {
+    std::uint8_t pad0[0x10];
+    std::uint32_t m_value10;   // +0x10
+    std::int32_t m_value14;   // +0x14
+
+};
+
+// Object hkaAnimationControl points to at +0x28 (its animation binding).
+struct hkaControlBinding {
+    std::uint8_t pad0[0x6];
+    std::uint16_t m_numberOfPoses;   // +0x6
+    std::uint8_t pad8[0x4];
+    hkaAnimationBinding* m_animation;   // +0xC
+    std::uint32_t m_value10;   // +0x10
+    std::int32_t m_numTransformTracks;   // +0x14
+    std::uint8_t pad18[0x4];
+    std::uint32_t m_value1C;   // +0x1C
+    std::int32_t m_numFloatTracks;   // +0x20
+
+};
+
+// NOTE: slots read counts through the binding; names follow the 2011.3 control API where clear.
+struct hkaAnimationControl {
+    std::uint8_t pad0[0x28];
+    hkaControlBinding* m_binding;   // +0x28
+
+    int slot11() const;
+    std::uint32_t slot12() const;
+    int slot13() const;
+    std::uint32_t slot14() const;
+    int slot10() const;
+    std::uint32_t slot9() const;
+};
+
+struct hkaQuantizedAnimation {
+    std::uint8_t pad0[0x28];
+    hkaControlBinding* m_data;   // +0x28
+
+    int getNumberOfPoses() const;
+};
+
+} // namespace hk::small

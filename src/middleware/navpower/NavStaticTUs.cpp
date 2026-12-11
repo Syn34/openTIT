@@ -371,6 +371,12 @@ namespace tu_6c5464 {
 const HeaderConstants kConstants;
 }  // namespace tu_6c5464
 
+namespace tu_6ca2b4 {
+// A second TU whose initializer only runs the same header-constants body.
+// @func 0x006CA2B4 StaticInit_tu_6ca2b4
+const HeaderConstants kConstants;
+}  // namespace tu_6ca2b4
+
 namespace bfx_navigator {
 // bfxNavigator: registers its runtime type name.
 // @func 0x006CA214 StaticInit_bfx_navigator

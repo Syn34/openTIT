@@ -21,21 +21,30 @@ struct Vec4 {
     struct Name {                 \
         virtual ~Name();          \
     };
+// Same, for classes whose objects live on the NavPower heap (deleting destructor frees
+// through the NavPower memory manager).
+void FreeNavObject(void* p);
+#define NAVPOWER_HEAP_BASE(Name)                                   \
+    struct Name {                                                  \
+        virtual ~Name();                                           \
+        static void operator delete(void* p) { FreeNavObject(p); } \
+    };
 NAVPOWER_EMPTY_BASE(Base00F2C190)
-NAVPOWER_EMPTY_BASE(Base00F2C1C8)
-NAVPOWER_EMPTY_BASE(Base00F2C238)
+NAVPOWER_HEAP_BASE(Base00F2C1C8)
+NAVPOWER_HEAP_BASE(Base00F2C238)
 NAVPOWER_EMPTY_BASE(Base00F2C278)
 NAVPOWER_EMPTY_BASE(Base00F2C308)
-NAVPOWER_EMPTY_BASE(Base00F2C440)
+NAVPOWER_HEAP_BASE(Base00F2C440)
 NAVPOWER_EMPTY_BASE(Base00F2C4D8)
 NAVPOWER_EMPTY_BASE(Base00F2C508)
-NAVPOWER_EMPTY_BASE(Base00F2C538)
-NAVPOWER_EMPTY_BASE(Base00F2C668)  // common behaviour base
+NAVPOWER_HEAP_BASE(Base00F2C538)
+NAVPOWER_HEAP_BASE(Base00F2C668)  // common behaviour base
 NAVPOWER_EMPTY_BASE(Base00F2C728)
-NAVPOWER_EMPTY_BASE(Base00F2C750)
+NAVPOWER_HEAP_BASE(Base00F2C750)
 NAVPOWER_EMPTY_BASE(Base00F2C960)
 NAVPOWER_EMPTY_BASE(Base00B6B738)  // vtable kept in .rodata
 #undef NAVPOWER_EMPTY_BASE
+#undef NAVPOWER_HEAP_BASE
 
 struct PuppetBehavior : Base00F2C668 {  // vtable 0x00F2C760 ("Puppet")
     ~PuppetBehavior() override;

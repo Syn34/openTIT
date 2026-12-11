@@ -14,6 +14,11 @@
 #include "sly/components/FxComponent.h"
 #include "sly/components/ShootingComponent.h"
 #include "sly/components/TargetingComponent.h"
+#include "sly/components/ReceptacleComponent.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/game/GameMath.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/game/SlyGame.h"
 #include "sly/levels/ai/AIController.h"
@@ -440,12 +445,97 @@ void TogglePower(components::FxComponent* fx, uint32_t mode, bool usable, float 
         fx->SetMode(mode);
 }
 
-// TODO(0x0012FE98): throw preview of a carried entity (aim arc and end
-// point objects, receptacle slots) - not ported.
+// Throw preview of the carried entity. While a player carries something and
+// the aim arc display is on (Entity.Character.CarryArcDisplay: 1 always, 2
+// only for targets flagged as throw targets), the carried entity is aimed at
+// the best throw target: the first receptacle that accepts it, else the first
+// other target. The arc object is bent along the flight through the world
+// and shown, and the carried entity is drawn at CarryObjAlpha; otherwise it
+// is drawn opaque.
+// @func 0x0012FE98 UpdateThrowPreview
 void UpdateThrowPreview(Character* c, float dt)
 {
-    (void)c;
     (void)dt;
+    constexpr uint64_t kClass_CarryPlayer = 0x8000;        // NOTE: the player class bit carrying uses
+    constexpr uint64_t kClass_ThrowTarget = 0x02000000;    // valid target in arc display mode 2
+    constexpr uint32_t kType_NoFade = 0x08;                // carried entities never faded
+    constexpr int kLayer1_Throw = 12;
+    if (!(c->classBits & kClass_CarryPlayer))
+        return;
+    Entity* carried = c->carried;
+    if (!carried)
+        return;
+    const bool noFade = (carried->typeBits[0] & kType_NoFade) != 0;
+    float alpha = 1.0f;
+
+    const int display = objects::g_characterCarryArcDisplay.Get();
+    const bool canAim = c->aimArcObject && display != 0 &&
+                        (!noFade || ((carried->flags >> 22) & 3) != 0);
+    if (canAim && (c->GetState(0) != 0 || c->GetState(1) != kLayer1_Throw)) {
+        auto* targeting = static_cast<components::TargetingComponent*>(c->GetComponent194());
+        Entity* receptacle = nullptr;
+        Entity* other = nullptr;
+        if (targeting) {
+            for (Entity* t = targeting->NextTarget(2, nullptr); t; t = targeting->NextTarget(2, t)) {
+                if (t == carried)
+                    continue;
+                if (!receptacle) {
+                    auto* slots = static_cast<components::ReceptacleComponent*>(EntityCarry(t));
+                    if (slots && slots->CanAccept(carried)) {
+                        receptacle = t;
+                        continue;
+                    }
+                }
+                if (!other)
+                    other = t;
+            }
+        }
+        Entity* target = receptacle ? receptacle : other;
+        if (target && (display != 2 || (target->classBits & kClass_ThrowTarget))) {
+            const float speed = static_cast<const CharacterDef*>(c->def)->move.carryThrowVelocity;
+            // Gravity on the carried entity: its physics body's, else the world's.
+            ape::Vec3 gravity;
+            float gravityScale;
+            if (auto* body = static_cast<components::PhysicsComponent*>(carried->GetComponent00())) {
+                const float scalar = components::g_physicsGravityScalar.Get();
+                gravity = {body->gravity.x * scalar, body->gravity.y * scalar, body->gravity.z * scalar, 0.0f};
+                gravityScale = body->gravityFactor;
+            } else {
+                gravity = components::PhysicsWorldGravity();
+                gravityScale = carried->GetGravityFactor();
+            }
+            gravity = {gravity.x * gravityScale, gravity.y * gravityScale, gravity.z * gravityScale, 0.0f};
+
+            const ape::Vec3 aim = receptacle
+                ? static_cast<components::ReceptacleComponent*>(EntityCarry(target))->NextSlotPosition()
+                : target->GetAimPoint();
+            const ape::Vec3 from = carried->transform.translation;
+            const ape::Vec3 still{0.0f, 0.0f, 0.0f, 0.0f};
+            LaunchAtSpeedQuery launch(from, still, aim, still, speed, gravity.y, 7, false);
+            ape::Vec3 direction{};
+            float flightTime = 0.0f;
+            if (LaunchAtSpeed(launch, direction, flightTime)) {
+                TrajectoryQuery trace;
+                trace.from = from;
+                trace.velocity = {direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+                trace.gravity = gravity;
+                trace.maxTime = flightTime;
+                trace.timeStep = 0.1f;
+                // NOTE: slot 25 of the thrower gives the collision layer of the rays.
+                trace.filterInfo = c->GetRenderId() << 16;
+                trace.preview = c->aimArcObject;
+                trace.skipCast = false;
+                trace.capLength = 0.0f;
+                TrajectoryResult result;
+                TraceTrajectory(result, trace);
+                if (c->aimArcObject)
+                    c->aimArcObject->SetVisible(true, false);
+                alpha = objects::g_characterCarryObjAlpha.Get();
+            }
+        }
+    }
+    if (!noFade)
+        carried->SetAlpha(static_cast<uint8_t>(static_cast<int>(alpha * 255.0f)), true, true, false);
 }
 
 // TODO(0x0012EB80): ground surface / footing update of a player (4.9 KB,

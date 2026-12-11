@@ -9,6 +9,9 @@
 namespace sly {
 namespace physics {
 
+// @func 0x0074B6D8 sly::physics::SplineSurface::SplineSurface
+SplineSurface::SplineSurface() = default;
+
 namespace {
 
 using ape::world::ApeTagBlock;

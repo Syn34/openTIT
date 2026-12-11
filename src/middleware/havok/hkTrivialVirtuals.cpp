@@ -368,14 +368,17 @@ hkJobThreadPool::~hkJobThreadPool() {}
 
 // no-op override
 // @func 0x007F4610 hkLargeBlockAllocator::slot13
+// @func 0x007F4608 hkLargeBlockAllocator::slot13 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkLargeBlockAllocator::slot13() {}
 
 // returns a constant (bool/enum/size)
 // @func 0x007F461C hkLargeBlockAllocator::slot14
+// @func 0x007F4614 hkLargeBlockAllocator::slot14 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkLargeBlockAllocator::slot14() const { return 1; }
 
 // returns a constant (bool/enum/size)
 // @func 0x007F462C hkLargeBlockAllocator::slot15
+// @func 0x007F4624 hkLargeBlockAllocator::slot15 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkLargeBlockAllocator::slot15() const { return 1; }
 
 // returns a constant (bool/enum/size)
@@ -848,6 +851,7 @@ void hkpBroadPhase::slot15() {}
 
 // no-op override
 // @func 0x00940748 hkpBroadPhaseBorder::slot7
+// @func 0x00940740 hkpBroadPhaseBorder::slot7 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpBroadPhaseBorder::slot7() {}
 
 // destructor: only resets the vtable; nothing to release
@@ -898,6 +902,7 @@ hkpCollisionAgent::~hkpCollisionAgent() {}
 
 // no-op override
 // @func 0x009DACF0 hkpConstrainedSystemFilter::slot12
+// @func 0x009DACE8 hkpConstrainedSystemFilter::slot12 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpConstrainedSystemFilter::slot12() {}
 
 // returns a constant (bool/enum/size)
@@ -1010,18 +1015,22 @@ hkpConvexListFilter::~hkpConvexListFilter() {}
 
 // returns a constant (bool/enum/size)
 // @func 0x008A20E4 hkpConvexListShape::slot20
+// @func 0x008A20DC hkpConvexListShape::slot20 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpConvexListShape::slot20() const { return 0; }
 
 // returns a constant (bool/enum/size)
 // @func 0x008A20F4 hkpConvexListShape::slot22
+// @func 0x008A20EC hkpConvexListShape::slot22 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpConvexListShape::slot22() const { return 0; }
 
 // returns a constant (bool/enum/size)
 // @func 0x008A2E98 hkpConvexPieceMeshShape::slot21
+// @func 0x008A2E90 hkpConvexPieceMeshShape::slot21 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpConvexPieceMeshShape::slot21() const { return 0; }
 
 // returns a constant (bool/enum/size)
 // @func 0x008A376C hkpConvexPieceShape::slot19
+// @func 0x008A3764 hkpConvexPieceShape::slot19 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpConvexPieceShape::slot19() const { return 0; }
 
 // returns a constant (bool/enum/size) (slot shared with: hkpBoxShape, hkpConvexTransformShapeBase)
@@ -1070,6 +1079,7 @@ bool hkpDisableEntityCollisionFilter::slot10() const { return true; }
 
 // no-op override
 // @func 0x009DB42C hkpDisableEntityCollisionFilter::slot12
+// @func 0x009DB424 hkpDisableEntityCollisionFilter::slot12 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpDisableEntityCollisionFilter::slot12() {}
 
 // returns a constant (bool/enum/size) (slot shared with: hkpReportContactMgr)
@@ -1286,10 +1296,12 @@ void hkpNullAgent::slot8() {}
 
 // no-op override
 // @func 0x00A889A0 hkpNullBroadPhaseListener::slot4
+// @func 0x00A88998 hkpNullBroadPhaseListener::slot4 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpNullBroadPhaseListener::slot4() {}
 
 // no-op override
 // @func 0x00A889AC hkpNullBroadPhaseListener::slot5
+// @func 0x00A889A4 hkpNullBroadPhaseListener::slot5 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpNullBroadPhaseListener::slot5() {}
 
 // returns a constant hkBool
@@ -1414,6 +1426,7 @@ int hkpRagdollLimitsData::slot12() const { return 19; }
 
 // no-op override
 // @func 0x00A01F68 hkpRejectChassisListener::slot5
+// @func 0x00A01F60 hkpRejectChassisListener::slot5 (this-adjusting thunk from a secondary base; the body ignores this)
 void hkpRejectChassisListener::slot5() {}
 
 // returns a constant (bool/enum/size)
@@ -1619,10 +1632,12 @@ int hkpTreeBroadPhase::slot4() const { return 2; }
 
 // returns a constant (bool/enum/size)
 // @func 0x008B3698 hkpTriSampledHeightFieldCollection::slot21
+// @func 0x008B3690 hkpTriSampledHeightFieldCollection::slot21 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpTriSampledHeightFieldCollection::slot21() const { return 0; }
 
 // returns a constant (bool/enum/size)
 // @func 0x008B37BC hkpTriSampledHeightFieldCollection::slot24
+// @func 0x008B37B4 hkpTriSampledHeightFieldCollection::slot24 (this-adjusting thunk from a secondary base; the body ignores this)
 int hkpTriSampledHeightFieldCollection::slot24() const { return 0; }
 
 // returns a constant (bool/enum/size)

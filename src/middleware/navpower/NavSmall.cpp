@@ -1,8 +1,11 @@
 #include "middleware/navpower/NavSmall.h"
 
+#include "middleware/navpower/NavRound8.h"
 #include "platform/Platform.h"
 
 namespace navpower::small {
+
+void FreeNavObject(void* p) { r8::Memory().Free(p); }
 
 // ---- empty base destructors ----------------------------------------------------------
 // NOTE: "(deleting destructor)" tags are the compiler-generated variant (reset vptr,
@@ -11,8 +14,10 @@ namespace navpower::small {
 // @func 0x00A6D788 Base00F2C190::~Base00F2C190  (deleting destructor)
 Base00F2C190::~Base00F2C190() {}
 // @func 0x00A6D800 Base00F2C1C8::~Base00F2C1C8
+// @func 0x00A6D7C4 Base00F2C1C8::~Base00F2C1C8  (deleting destructor)
 Base00F2C1C8::~Base00F2C1C8() {}
 // @func 0x00A70114 Base00F2C238::~Base00F2C238
+// @func 0x00A700D8 Base00F2C238::~Base00F2C238  (deleting destructor)
 Base00F2C238::~Base00F2C238() {}
 // @func 0x00A73370 Base00F2C278::~Base00F2C278
 // @func 0x00A73340 Base00F2C278::~Base00F2C278  (deleting destructor)
@@ -24,6 +29,8 @@ Base00F2C308::~Base00F2C308() {}
 // @func 0x00A76C04 Base00F2C440::~Base00F2C440
 // @func 0x00A76CF4 Base00F2C440::~Base00F2C440
 // @func 0x00A76BC8 Base00F2C440::~Base00F2C440  (deleting destructor)
+// @func 0x00A76CB8 Base00F2C440::~Base00F2C440  (deleting destructor)
+// @func 0x00A76D00 Base00F2C440::~Base00F2C440  (deleting destructor)
 Base00F2C440::~Base00F2C440() {}
 // @func 0x00A77418 Base00F2C4D8::~Base00F2C4D8
 // @func 0x00A773E8 Base00F2C4D8::~Base00F2C4D8  (deleting destructor)
@@ -32,13 +39,16 @@ Base00F2C4D8::~Base00F2C4D8() {}
 // @func 0x00A77424 Base00F2C508::~Base00F2C508  (deleting destructor)
 Base00F2C508::~Base00F2C508() {}
 // @func 0x00A7749C Base00F2C538::~Base00F2C538
+// @func 0x00A77460 Base00F2C538::~Base00F2C538  (deleting destructor)
 Base00F2C538::~Base00F2C538() {}
 // @func 0x00A77F9C Base00F2C668::~Base00F2C668
+// @func 0x00A77F60 Base00F2C668::~Base00F2C668  (deleting destructor)
 Base00F2C668::~Base00F2C668() {}
 // @func 0x00A78A98 Base00F2C728::~Base00F2C728
 // @func 0x00A78A68 Base00F2C728::~Base00F2C728  (deleting destructor)
 Base00F2C728::~Base00F2C728() {}
 // @func 0x00A78AE0 Base00F2C750::~Base00F2C750
+// @func 0x00A78AA4 Base00F2C750::~Base00F2C750  (deleting destructor)
 Base00F2C750::~Base00F2C750() {}
 // @func 0x006C0540 Base00F2C960::~Base00F2C960
 // @func 0x00A792B4 Base00F2C960::~Base00F2C960
@@ -50,8 +60,10 @@ Base00F2C960::~Base00F2C960() {}
 // @func 0x00A79948 Base00B6B738::~Base00B6B738  (deleting destructor)
 Base00B6B738::~Base00B6B738() {}
 // @func 0x006BA72C PuppetBehavior::~PuppetBehavior
+// @func 0x006BA6E8 PuppetBehavior::~PuppetBehavior  (deleting destructor)
 PuppetBehavior::~PuppetBehavior() {}
 // @func 0x006BF628 MoveInDirectionBehavior::~MoveInDirectionBehavior
+// @func 0x006BFB58 MoveInDirectionBehavior::~MoveInDirectionBehavior  (deleting destructor)
 MoveInDirectionBehavior::~MoveInDirectionBehavior() {}
 
 // ---- Holder / Owner accessors --------------------------------------------------------
