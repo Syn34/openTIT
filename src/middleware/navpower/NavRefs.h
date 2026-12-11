@@ -84,6 +84,20 @@ class DetachingHolderF2C3A0 : public DetachingHolder {
 public:
     ~DetachingHolderF2C3A0() override;
 };
+// Holder counted by its owner (vtable 0x00F2C110): the owner tracks how many are alive.
+struct HolderCountingOwner {
+    uint8_t pad_0[0xA8];
+    int32_t liveHolders_A8;
+};
+class CountedDetachingHolder : public DetachingHolder {
+public:
+    ~CountedDetachingHolder() override;
+    HolderCountingOwner* owner_8 = nullptr;
+};
+class CountedDetachingHolderF2C0E8 : public CountedDetachingHolder {
+public:
+    ~CountedDetachingHolderF2C0E8() override;
+};
 
 }  // namespace navpower::refs
 

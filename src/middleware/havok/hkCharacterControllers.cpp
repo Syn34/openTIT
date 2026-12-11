@@ -1,9 +1,12 @@
 // Teardown of hkpTriggerVolume, hkpCharacterProxy and hkpCharacterRigidBody; see
 // hkCharacterControllers.h.
 #include "middleware/havok/hkCharacterControllers.h"
+#include "middleware/havok/hkWorldListeners.h"
 
 #include "middleware/havok/hkMemory.h"
 #include "sly/physics/PhysicsWorld.h"
+
+#include <unordered_map>
 
 namespace hk {
 
@@ -29,6 +32,60 @@ TriggerVolume::~TriggerVolume()
 }
 
 void TriggerVolume::destroy(TriggerVolume* volume) { volume->~TriggerVolume(); }
+
+namespace {
+// hkpEntity::m_uid stand-in: a stable number per body, given on first use.
+std::uint32_t bodyUid(const sly::physics::Body* body)
+{
+    static std::unordered_map<const sly::physics::Body*, std::uint32_t> uids;
+    const auto it = uids.find(body);
+    if (it != uids.end())
+        return it->second;
+    const std::uint32_t uid = std::uint32_t(uids.size()) + 1;
+    uids.emplace(body, uid);
+    return uid;
+}
+} // namespace
+
+void TriggerVolume::queueEvent(sly::physics::Body* body, Operation operation)
+{
+    EventInfo info;
+    info.sortValue = (std::uint64_t(bodyUid(body)) << 32) | m_sequenceNumber++;
+    info.body = body;
+    info.operation = operation;
+    m_eventQueue.pushBack(info);
+    body->AddReference();
+}
+
+// @func 0x009D8E10 hkpTriggerVolume::collisionRemovedCallback
+void TriggerVolume::collisionRemovedCallback(const CollisionEvent& event)
+{
+    queueEvent(event.otherBody(), RemovedOp);
+}
+
+// The contact is switched off; a TOI becomes a TOI event, a new manifold point a
+// contact event.
+// @func 0x009D9010 hkpTriggerVolume::contactPointCallback
+void TriggerVolume::contactPointCallback(const ContactPointEvent& event)
+{
+    event.m_contactPointProperties->m_flags |= ContactPointProperties::kContactIsDisabled;
+    if (event.m_type == ContactPointEvent::TypeToi)
+        queueEvent(event.otherBody(), ToiOp);
+    else if (event.m_type == ContactPointEvent::TypeExpandManifold)
+        queueEvent(event.otherBody(), ContactOp);
+}
+
+// @func 0x009D8E08 hkpTriggerVolume::collisionRemovedCallback (thunk via contact listener)
+void TriggerVolume::collisionRemovedCallbackFromBase(ContactListener* base, const CollisionEvent& event)
+{
+    static_cast<TriggerVolume*>(base)->collisionRemovedCallback(event);
+}
+
+// @func 0x009D9008 hkpTriggerVolume::contactPointCallback (thunk via contact listener)
+void TriggerVolume::contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event)
+{
+    static_cast<TriggerVolume*>(base)->contactPointCallback(event);
+}
 
 // @func 0x009D92D8 hkpTriggerVolume::~hkpTriggerVolume (deleting)
 void TriggerVolume::destroyAndFree(TriggerVolume* volume)
@@ -98,6 +155,34 @@ void CharacterProxy::destroyAndFreeFromBase(EntityListener* base) { destroyAndFr
 void CharacterProxy::destroyAndFreeFromBase(PhantomListener* base) { destroyAndFree(static_cast<CharacterProxy*>(base)); }
 
 // --- hkpCharacterRigidBody -------------------------------------------------------------
+
+// @func 0x009D1A48 hkpCharacterRigidBody::entityAddedCallback
+void CharacterRigidBody::entityAddedCallback(sly::physics::Body* entity)
+{
+    addReference();
+    if (m_listener)
+        addWorldPostSimulationListener(entity->GetWorld(), this);
+}
+
+// @func 0x009D19E8 hkpCharacterRigidBody::entityRemovedCallback
+void CharacterRigidBody::entityRemovedCallback(sly::physics::Body* entity)
+{
+    if (m_listener)
+        removeWorldPostSimulationListener(entity->GetWorld(), this);
+    removeReference();
+}
+
+// @func 0x009D1A40 hkpCharacterRigidBody::entityAddedCallback (thunk via entity listener)
+void CharacterRigidBody::entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<CharacterRigidBody*>(base)->entityAddedCallback(entity);
+}
+
+// @func 0x009D19E0 hkpCharacterRigidBody::entityRemovedCallback (thunk via entity listener)
+void CharacterRigidBody::entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<CharacterRigidBody*>(base)->entityRemovedCallback(entity);
+}
 
 // Releases the user listener, detaches from and unmarks the character's body, drops the
 // body reference and frees the support contact list.

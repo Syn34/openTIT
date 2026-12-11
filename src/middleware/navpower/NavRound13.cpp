@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <new>
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavMemory.h"
@@ -386,6 +387,25 @@ void DestroyHeapBufferTriple(HeapBufferTriple** slot) {
         r8::Memory().Free(triple);
     }
     *slot = nullptr;
+}
+
+// @func 0x00A78CBC VirtualOriginBehavior::TransformAtOrigin
+// @func 0x00A79140 VirtualOriginBehavior::TransformAtOrigin
+void VirtualOriginBehavior::TransformAtOrigin(small3::Mat44& out) const {
+    const small::Vec3 origin = Origin();
+    agent_4->motion_7C.holder.TransformAt(origin, out);
+}
+
+// @func 0x00A7910C AgentRuleBehavior::Accepts
+bool AgentRuleBehavior::Accepts(const small3::Filterable& o) const {
+    return small3::AgentAccepts(o, *holder_4->agent_4);
+}
+
+// @func 0x006C0358 EnsureLazyPair
+void EnsureLazyPair(LazyPairOwner* owner) {
+    if (!owner || owner->pair_60) return;
+    void* storage = r8::Memory().Allocate(sizeof(LazyPairF2C950), r8::g_quadCategory);
+    owner->pair_60 = new (storage) LazyPairF2C950();
 }
 
 }  // namespace navpower::r13

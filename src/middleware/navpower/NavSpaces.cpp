@@ -1,0 +1,131 @@
+#include "middleware/navpower/NavSpaces.h"
+
+#include <algorithm>
+
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavMemory.h"
+#include "middleware/navpower/NavRefs.h"
+#include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavRound8.h"
+
+namespace navpower::spaces {
+
+namespace {
+SpaceSystem* System() { return reinterpret_cast<SpaceSystem*>(small::g_navSystem); }
+// The counted object behind a space reference holds the space as its first member.
+struct SpaceRefObject {
+    const area::Space* space;
+    uint32_t refsAndFlags;
+};
+int32_t IdOf(const SharedRef& ref) {
+    const area::Space* space = SpaceOf(ref);
+    return space ? static_cast<int32_t>(space->id_8) : 0;
+}
+}  // namespace
+
+const area::Space* SpaceOf(const SharedRef& ref) {
+    const auto* obj = reinterpret_cast<const SpaceRefObject*>(ref.object);
+    return obj ? obj->space : nullptr;
+}
+
+// Reference returned for unknown space ids; released at shutdown.
+struct NoSpaceSlot {
+    SharedRef ref{nullptr};
+    ~NoSpaceSlot();
+};
+// @func 0x0067D790 NoSpaceSlot::~NoSpaceSlot
+NoSpaceSlot::~NoSpaceSlot() { reinterpret_cast<refs::RefPtr&>(ref).Release(); }  // same one-word slot
+static NoSpaceSlot g_noSpace;
+
+// @func 0x0067D7BC FindSpaceRef
+const SharedRef& FindSpaceRef(int32_t spaceId) {
+    SpaceSystem* sys = System();
+    if (spaceId == kDefaultSpaceId) return sys->state_2C->default_24;
+
+    const SharedRef& current = sys->state_2C->current_1C;
+    if (IdOf(current) == spaceId) return current;
+
+    const SpaceTable* table = sys->table_50;
+    for (int32_t i = 0; i < table->count_C; ++i)
+        if (table->entries_8[i].id == spaceId) return table->entries_8[i].ref;
+
+    return g_noSpace.ref;
+}
+
+AreaRef g_invalidAreaRef;
+
+void AreaRef::Release() {
+    if (!proxy) return;
+    // NOTE: callers hold the system lock (or run single threaded) here.
+    if (--proxy->holders == 0) {
+        if (proxy->target) static_cast<Trackable*>(proxy->target)->proxy = nullptr;
+        proxy->target = nullptr;
+        r8::Memory().Free(proxy);
+    }
+    proxy = nullptr;
+}
+
+// @func 0x0062B92C AreaRef::Set
+void AreaRef::Set(const area::Space* newSpace, Trackable* area) {
+    if (!(proxy && proxy->target == area)) {
+        Release();
+        if (area) {
+            if (!area->proxy) {
+                auto* p = static_cast<WeakProxy*>(r8::Memory().Allocate(sizeof(WeakProxy), 0));  // NOTE: category is a NavPower global
+                p->target = area;
+                p->holders = 0;
+                area->proxy = p;
+            }
+            proxy = area->proxy;
+            ++proxy->holders;
+        }
+    }
+    space = newSpace;
+}
+
+// @func 0x0062D08C AreaRef::Clear
+void AreaRef::Clear() {
+    if (!small::g_navSystem || !proxy) return;
+    api::NavLock lock;
+    Release();
+    space = nullptr;
+}
+
+// @func 0x0062D414 AreaRef::Assign
+AreaRef& AreaRef::Assign(const AreaRef& other) {
+    api::NavLock lock;
+    if (this != &other) {
+        if (proxy != other.proxy) {
+            Release();
+            proxy = other.proxy;
+            if (proxy) ++proxy->holders;
+        }
+        space = other.space;
+    }
+    return *this;
+}
+
+// @func 0x00679C50 DestroySpace
+void DestroySpace(WeakProxy* const* spaceHandle) {
+    api::NavLock lock;
+    WeakProxy* proxy = *spaceHandle;
+    auto* space = proxy ? static_cast<SpaceObject*>(proxy->target) : nullptr;
+    if (!space) return;
+    replay::LogDestroySpace(static_cast<uint32_t>(space->id));
+
+    SpaceState* state = System()->state_2C;
+    SpaceObject** begin = state->spaces_0;
+    SpaceObject** end = std::remove(begin, begin + state->spaceCount_4, space);
+    state->spaceCount_4 = static_cast<int32_t>(end - begin);
+    delete space;
+}
+
+// @func 0x006C0D24 DestroyNavigator
+void DestroyNavigator(NavigatorObject* navigator) {
+    api::NavLock lock;
+    replay::LogDestroyNavigator(navigator->replayId_C);
+    navigator->space_8->owner_BC->navigators_C->Unregister(navigator);
+    delete navigator;
+}
+
+}  // namespace navpower::spaces

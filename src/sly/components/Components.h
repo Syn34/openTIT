@@ -351,6 +351,9 @@ public:
     // puts the interaction into state 4. True when a loot pickup was
     // spawned that counts (0x00268300).
     bool UseItem(entity::Entity* user, bool refuseLootTables);
+    // Whether the selected entry is still within the entry list.
+    // @func 0x0074E754 InventoryComponent::HasItemsLeft
+    bool HasItemsLeft() const { return selectedEntry < uint32_t(entries.Count()); }
 
     const InventoryComponentDesc* desc = nullptr;   // 0x18
     ape::ApeTArray<InventoryEntry*> entries;        // 0x1C

@@ -2,6 +2,7 @@
 #include "middleware/havok/hkBroadPhaseBorder.h"
 
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkWorldListeners.h"
 
 namespace hk {
 
@@ -62,6 +63,22 @@ void BroadPhaseBorder::destroyAndFreeFromBase(PhantomOverlapListener* base)
 void BroadPhaseBorder::destroyAndFreeFromBase(WorldPostSimulationListener* base)
 {
     destroyAndFree(static_cast<BroadPhaseBorder*>(base));
+}
+
+// The world being deleted is the one the border was created for (the argument is
+// not consulted).
+// @func 0x009408B4 hkpBroadPhaseBorder::worldDeletedCallback
+void BroadPhaseBorder::worldDeletedCallback(sly::physics::World*)
+{
+    removeWorldDeletionListener(m_world, this);
+    removeWorldPostSimulationListener(m_world, this);
+    removeReference();
+}
+
+// @func 0x009408AC hkpBroadPhaseBorder::worldDeletedCallback (thunk via world deletion listener)
+void BroadPhaseBorder::worldDeletedCallbackFromBase(WorldDeletionListener* base, sly::physics::World* world)
+{
+    static_cast<BroadPhaseBorder*>(base)->worldDeletedCallback(world);
 }
 
 } // namespace hk

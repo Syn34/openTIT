@@ -194,6 +194,17 @@ bool HashMap<Key>::remove(Key key)
     return true;
 }
 
+// The maps' destructors. The owners release the slot storage with clearAndDeallocate()
+// first, so the destructor itself has nothing left to do.
+// @func 0x007CD128 hkMap<hkUint32,hkUint32>::~hkMap
+// @func 0x007CD130 hkMap<hkUint64,hkUint64>::~hkMap
+template <typename Key>
+void destroyReleasedMap(HashMap<Key>& /*map*/)
+{
+}
+template void destroyReleasedMap<std::uint32_t>(HashMap<std::uint32_t>&);
+template void destroyReleasedMap<std::uint64_t>(HashMap<std::uint64_t>&);
+
 template class HashMap<std::uint64_t>;
 template class HashMap<std::uint32_t>;
 

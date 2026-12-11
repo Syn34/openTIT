@@ -166,7 +166,17 @@ bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit)
 }
 components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
 bool CharacterInteractEnabled(entity::Entity*) { return false; }
-bool DefAllowsAltInteraction(const void*) { return false; }
+// Definitions of the interactable entities (type bit 6) keep their
+// interaction switches at +0x1C4.
+struct InteractableDefView {
+    uint8_t pad[0x1C4];
+    uint32_t interactFlags;   // +0x1C4 bit 27: the alternate interaction is allowed
+};
+// @func 0x0074E738 DefAllowsAltInteraction
+bool DefAllowsAltInteraction(const void* def)
+{
+    return (static_cast<const InteractableDefView*>(def)->interactFlags & (1u << 27)) != 0;
+}
 void TargetingSetFlag921(entity::EntityComponent* targeting)
 {
     if (targeting)

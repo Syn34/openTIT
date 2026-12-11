@@ -62,6 +62,8 @@ TrackedHandle::TrackedHandle(RefBlock* block) : block_4(block) {
 
 // @func 0x0066FDA4 TrackedHandle::~TrackedHandle
 // @func 0x0066FDD8 TrackedHandle::~TrackedHandle
+// NOTE: deleting-destructor variant that frees through the global operator delete.
+// @func 0x0066FD5C TrackedHandle::~TrackedHandle
 TrackedHandle::~TrackedHandle() { DropUnownedReference(block_4); }
 
 void TrackedHandle::operator delete(void* p) { r8::Memory().Free(p); }
@@ -80,6 +82,7 @@ TrackedHandleF2C458::~TrackedHandleF2C458() = default;
 // @func 0x00A6A534 RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
 // @func 0x00A6A4CC RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
 // @func 0x00A6FE44 RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
+// @func 0x00A6FEDC RefTrackedHandle::~RefTrackedHandle
 RefTrackedHandle::~RefTrackedHandle() { ref_8.Release(); }
 
 // ---- detaching holders ----------------------------------------------------------------------
@@ -94,6 +97,12 @@ DetachingHolder::~DetachingHolder() {
 }
 
 void DetachingHolder::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x00624734 CountedDetachingHolder::~CountedDetachingHolder
+CountedDetachingHolder::~CountedDetachingHolder() { --owner_8->liveHolders_A8; }
+
+// @func 0x006261EC CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8
+CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8() = default;
 
 // @func 0x00A6A59C DetachingHolderF2C0D8::~DetachingHolderF2C0D8
 // @func 0x00A6A6A8 DetachingHolderF2C0D8::~DetachingHolderF2C0D8  (deleting destructor)

@@ -7,15 +7,10 @@
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkShapeContainer.h"
 #include "middleware/havok/hkShapeKeyTable.h"
 
 namespace hk {
-
-// Secondary base of compound shapes (hkpShapeContainer): only the interface pointer.
-class ShapeContainer {
-public:
-    virtual ~ShapeContainer() = default;
-};
 
 class StaticCompoundShape : public ReferencedObject, public ShapeContainer {
 public:

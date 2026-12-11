@@ -1245,10 +1245,16 @@ const char* Entity::GetDebugName()
 // @func 0x007373D4 Entity::AddWatcher
 bool Entity::AddWatcher(void* watcher)
 {
+    Watchers().PushBack(watcher);
+    return true;
+}
+
+// @func 0x0074E818 Entity::Watchers
+ape::ApeTArray<void*>& Entity::Watchers()
+{
     if (!watchers)
         watchers = new ape::ApeTArray<void*>();
-    watchers->PushBack(watcher);
-    return true;
+    return *watchers;
 }
 
 // @func 0x000D9E48 Entity::GetCenter

@@ -4,6 +4,7 @@
 // that lives inside a loaded packfile).
 #pragma once
 #include <cstdint>
+#include <new>
 
 #include "middleware/havok/hkMemory.h"
 
@@ -52,6 +53,16 @@ public:
     T* end() { return begin() + m_size; }
     T& operator[](int i) { return begin()[i]; }
     const T& operator[](int i) const { return static_cast<const T*>(m_data)[i]; }
+
+    // hkArray::pushBack: appends a copy of `value`, growing the storage through the
+    // container heap allocator when it is full.
+    void pushBack(const T& value)
+    {
+        if (m_size == capacity())
+            reserveMore(ContainerHeapAllocator::s_alloc, int(sizeof(T)));
+        new (begin() + m_size) T(value);
+        ++m_size;
+    }
 
     void clearAndDeallocate()
     {

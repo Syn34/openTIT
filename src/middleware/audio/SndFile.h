@@ -50,4 +50,10 @@ struct FileInterface {
 // 0 when complete, -0x6E (after logging the first missing callback) otherwise.
 int32_t ValidateFileInterface(const FileInterface* fi);
 
+// Interface the stream loaders use: the library default, or a validated copy of the
+// game's interface (snd_SetFileInterface; null restores the default).
+extern FileInterface g_defaultFileInterface;
+extern const FileInterface* g_fileInterface;
+void SetFileInterface(const FileInterface* fi);
+
 }  // namespace snd::file

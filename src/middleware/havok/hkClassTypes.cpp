@@ -84,4 +84,12 @@ const Class* hkaAnimationContainer_getClassType() { return &hkaAnimationContaine
 // @func 0x007D44E8 hkReferencedObject::getClassType
 const Class* hkReferencedObject_getClassType() { return nullptr; }
 
+// @func 0x007E09C8 hkBufferedStreamWriter::getClassType
+const Class* hkBufferedStreamWriter_getClassType() { return &hkBufferedStreamWriterClass; }
+
+// The game asks for the root-level container's class when it looks up the contents of
+// a loaded packfile.
+// @func 0x007FECB8 hkRootLevelContainer::staticClass
+const Class* hkRootLevelContainer_staticClass() { return &hkRootLevelContainerClass; }
+
 } // namespace hk::reflect

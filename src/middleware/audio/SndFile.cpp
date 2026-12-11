@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "middleware/audio/SndLog.h"
+#include "middleware/audio/SndSynth.h"
 #include "platform/Platform.h"
 
 namespace snd::file {
@@ -116,6 +117,22 @@ int32_t ValidateFileInterface(const FileInterface* fi) {
         }
     }
     return 0;
+}
+
+FileInterface g_defaultFileInterface{};  // NOTE: 0x011D8A98, filled by the library init
+FileInterface g_userFileInterface{};     // 0x011D8AC8
+const FileInterface* g_fileInterface = &g_defaultFileInterface;  // 0x00F8E948
+
+// @func 0x006F6B30 SetFileInterface
+void SetFileInterface(const FileInterface* fi) {
+    synth::MySynthLock();
+    if (!fi) {
+        g_fileInterface = &g_defaultFileInterface;
+    } else if (ValidateFileInterface(fi) >= 0) {
+        g_userFileInterface = *fi;
+        g_fileInterface = &g_userFileInterface;
+    }
+    synth::MySynthUnlock();
 }
 
 }  // namespace snd::file

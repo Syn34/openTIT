@@ -344,4 +344,32 @@ bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& h
 // Releases and frees an owned buffer triple, clearing the slot.
 void DestroyHeapBufferTriple(HeapBufferTriple** slot);
 
+// Behaviour whose origin comes from a virtual query (slot 7) instead of a stored field.
+struct VirtualOriginBehavior {
+    virtual ~VirtualOriginBehavior() = default;
+    virtual small::Vec3 Origin() const = 0;
+    r8::MotionAgent* agent_4 = nullptr;
+    void TransformAtOrigin(small3::Mat44& out) const;
+};
+
+// Behaviour that filters objects with its owner's agent rules (vtable 0x00F2C8D8 slot 10).
+struct AgentRuleBehavior {
+    const r8::AgentHolder* holder_4;
+    bool Accepts(const small3::Filterable& o) const;
+};
+
+// Small helper object (vtable 0x00F2C950) created on demand at owner +0x60.
+// NOTE: its two words are only ever zero-initialised here.
+struct LazyPairF2C950 : small::Base00F2C960 {
+    uint32_t field_4 = 0;
+    uint32_t field_8 = 0;
+    static void operator delete(void* p) { small::FreeNavObject(p); }
+};
+struct LazyPairOwner {
+    uint8_t pad_0[0x60];
+    LazyPairF2C950* pair_60;
+};
+// Creates the owner's helper object the first time it is needed; null owners are ignored.
+void EnsureLazyPair(LazyPairOwner* owner);
+
 }  // namespace navpower::r13

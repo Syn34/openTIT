@@ -26,9 +26,17 @@ struct ModuleLayout {
     uint32_t paramIds_128[31];
     uint32_t stateIds_1A4[40];
     uint32_t instance_244;
+    // Per link slot: index of its link pair in the params prefix and the value stored there.
+    // NOTE: entry 0 is this instance's own pair; slot count unknown.
+    struct LinkSlot {
+        uint32_t index;
+        uint32_t value;
+    } links_248[8];
 };
 struct ModuleVoice {
-    uint8_t pad_0[0x18];
+    uint8_t pad_0[0x10];
+    uint32_t channel_10;  // top byte: output channel block
+    uint32_t pad_14;
     ModuleLayout* layout_18;
     char name_1C[0x20];
 };
@@ -39,6 +47,8 @@ struct ModuleHost {
     std::atomic<uint64_t>* params_10;
     std::atomic<uint64_t>* states_14;
     ModuleVoice* voice_18;
+    uint32_t field_1C;
+    ModuleHost* links_20[8];  // linked hosts per link slot (slot 1 at index 0); NOTE: count unknown
 };
 
 // brbVoice::FindModuleData: data of the module `id` (params or states), with its size in

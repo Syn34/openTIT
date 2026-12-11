@@ -10,6 +10,35 @@ namespace hk {
 // Classes whose loaded image needs no fix-ups (plain data, or no vtable / no members
 // that need re-initialising).
 // @func 0x007C9680 hkAabb::finishLoadedObject
+// @func 0x007C95A4 hkAabbHalf::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007C9E80 hkFloat16::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA678 hkContactPoint::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA8D8 hkFloat16Transform::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA9B4 hkFourTransposedPoints::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CB99C hkMultiThreadCheck::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CBA78 hkPackedVector3::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CC128 hkSphere::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CC204 hkSweptTransform::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CC2E0 hkTraceStream::Title::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007FE74C hkPackfileSectionHeader::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x0087E0E0 hkpMeshMaterial::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA4AC hkColor::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x00880708 hkpWeldingUtility::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA58C hkContactPointMaterial::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CB8B0 hkMotionState::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007FE660 hkPackfileHeader::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x0087B004 hkpCdBody::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA398 hkClass::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA26C hkClassMember::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x009F9698 hkpVehicleSuspension::SuspensionWheelParameters::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007C9684 hkAabbUint32::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA758 hkCustomAttributes::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x007CA0C4 hkClassEnum::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x00A02BC8 hkMeshSectionCinfo::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x00A69170 hkaKeyFrameHierarchyUtility::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x008FB338 hkcdStaticTree::CodecRaw::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x00901D60 hkpCogWheelConstraintData::Atoms::finishLoadedObject (empty; the static initialiser of the next source file follows it)
+// @func 0x009061C0 hkpRotationalConstraintData::Atoms::finishLoadedObject (empty; the static initialiser of the next source file follows it)
 // @func 0x007C9800 hkRangeRealAttribute::finishLoadedObject
 // @func 0x007C9804 hkRangeInt32Attribute::finishLoadedObject
 // @func 0x007C9808 hkUiAttribute::finishLoadedObject

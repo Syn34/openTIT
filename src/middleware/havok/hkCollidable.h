@@ -1,0 +1,62 @@
+// The collision-detection body records the collision filters are handed: hkpCdBody (a
+// shape in a hierarchy of shapes), hkpCollidable (the root body of a world object, which
+// carries the collision filter word) and the ray cast inputs.
+#pragma once
+#include <cstdint>
+
+namespace hk {
+
+struct CdBody {
+    const void* m_shape;
+    std::uint32_t m_shapeKey;
+    const void* m_motion;
+    const CdBody* m_parent;   // null at the root collidable
+
+    const CdBody& root() const
+    {
+        const CdBody* body = this;
+        while (body->m_parent)
+            body = body->m_parent;
+        return *body;
+    }
+};
+
+struct Collidable : CdBody {
+    std::uint8_t m_ownerOffset;
+    std::uint8_t m_forceCollideOntoPpu;
+    std::uint16_t m_shapeSizeOnSpu;
+    // hkpTypedBroadPhaseHandle
+    std::uint32_t m_broadPhaseId;
+    std::uint8_t m_broadPhaseType;
+    std::uint8_t m_broadPhaseOwnerOffset;
+    std::uint8_t m_objectQualityType;
+    std::uint8_t m_pad1B;
+    std::uint32_t m_collisionFilterInfo;   // +0x1C
+};
+
+// The root collidable of any body in a hierarchy.
+inline const Collidable& rootCollidable(const CdBody& body)
+{
+    return static_cast<const Collidable&>(body.root());
+}
+
+struct RayVector {
+    alignas(16) float v[4];
+};
+
+// hkpShapeRayCastInput
+struct ShapeRayCastInput {
+    RayVector m_from;
+    RayVector m_to;
+    std::uint32_t m_filterInfo;   // +0x20
+};
+
+// hkpWorldRayCastInput
+struct WorldRayCastInput {
+    RayVector m_from;
+    RayVector m_to;
+    bool m_enableShapeCollectionFilter;   // +0x20
+    std::uint32_t m_filterInfo;           // +0x24
+};
+
+} // namespace hk

@@ -62,6 +62,24 @@ bool StepFade(float& current, float target, float step) {
 }
 }  // namespace
 
+// Pending fade request: returned only while fades run, no fade is suspended (bit 0 of
+// the suspend word) and the request's target is either unset or has a positive count.
+// NOTE: role of the three globals inferred from this check.
+struct FadeTarget {
+    uint8_t pad_0[0x1C];
+    int32_t count_1C;
+};
+void* g_pendingFadeRequest = nullptr;    // 0x00F8DE50
+FadeTarget* g_pendingFadeTarget = nullptr;  // 0x00F8DE48
+uint32_t g_fadeSuspendFlags = 0;          // 0x00F8DE64
+
+// @func 0x006E26A8 GetPendingFadeRequest
+void* GetPendingFadeRequest() {
+    if (!g_fadesEnabled || (g_fadeSuspendFlags & 1) || !g_pendingFadeRequest) return nullptr;
+    if (g_pendingFadeTarget && g_pendingFadeTarget->count_1C <= 0) return nullptr;
+    return g_pendingFadeRequest;
+}
+
 // @func 0x006E2710 UpdateVolumeFades
 void UpdateVolumeFades() {
     if (!g_fadesEnabled) return;

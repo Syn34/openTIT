@@ -467,6 +467,8 @@ public:
     // Slot 57 (+0xE4): adds an object interested in this entity (see
     // RemoveWatcher); always accepted.
     virtual bool AddWatcher(void* watcher);
+    // The watcher list, created empty on first use.
+    ape::ApeTArray<void*>& Watchers();
 
     // Slots whose callers are not ported; named by their slot number.
     // NOTE: meanings unknown. Trigger classes reuse slots 71-73 for their

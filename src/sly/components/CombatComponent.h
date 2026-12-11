@@ -81,6 +81,17 @@ public:
                           const CombatAttack::VolumeShape* shape = nullptr);
     // @func 0x0074BBEC CombatComponent::IsAttacking
     bool IsAttacking() const { return (field_28 & kWord_Attacking) != 0; }
+    // @func 0x0074E720 CombatComponent::IsFree
+    bool IsFree() const { return (field_28 & kWord_Free) != 0; }
+    // Fastest movement the attack being performed allows (its MoveLimit);
+    // sprint when not attacking or free to act.
+    // @func 0x0074E7D0 CombatComponent::CurrentMoveLimit
+    CombatAttack::MoveLimit CurrentMoveLimit() const
+    {
+        if (!IsAttacking() || IsFree())
+            return CombatAttack::kMove_Sprint;
+        return static_cast<const CombatAttack*>(field_88[0])->moveLimit;
+    }
     int HitVolumeCount() const { return int((field_28 >> 7) & 0xF); }
     // The first target of the owner's targeting list (kind 0) that the
     // attack being performed would finish: an opposing character whose aim

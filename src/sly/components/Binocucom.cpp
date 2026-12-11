@@ -1044,6 +1044,12 @@ void BinocucomComponent::SetPower(float power)
 }
 
 // @func 0x002AB5F8 BinocucomComponent::SetPowerMax
+// @func 0x0074E780 BinocucomComponent::HasPower
+bool BinocucomComponent::HasPower()
+{
+    return std::fabs(g_powerMax) < kPowerEpsilon || g_power > 0.0f;
+}
+
 void BinocucomComponent::SetPowerMax(float power)
 {
     g_powerMax = std::max(power, 0.0f);

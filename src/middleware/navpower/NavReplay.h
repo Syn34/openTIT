@@ -22,9 +22,13 @@ namespace navpower::replay {
 using small::Vec3;
 
 // Opaque argument types that the recorder only passes through to sinks.
-struct Rotation;
+struct Rotation {  // quaternion
+    float x, y, z, w;
+};
 struct Color;
-struct Slot14Value;  // NOTE: box extents (CreateObstacle "boxExtents"); layout unknown
+struct Slot14Value {  // box extents (CreateObstacle "boxExtents", CheckBoxFit "extents")
+    float x, y, z;
+};
 
 enum Category : int32_t {
     kCategorySystem = 0,

@@ -113,6 +113,32 @@ void ClearCombatRequest(CombatComponent* combat)
     combat->queuedAttack = nullptr;
 }
 
+// TODO(0x001978F0 Character::HandleState8) state 8 (kStateHandlers[8], 23 KB):
+// the on-foot player input / ability dispatcher. Scoped, not written yet.
+// Uses components: combat (3; IsAttacking, IsFree 0x0074E720, CurrentMoveLimit
+// 0x0074E7D0), targeting (slot 94; NextTarget kinds 3 interaction / others),
+// shooting (0x25; InSuperShot 0x0074E6CC), inventory of carried entity (0x12;
+// HasItemsLeft 0x0074E754), binocucom (HasPower 0x0074E780), watchers
+// (Entity::Watchers 0x0074E818, scanned for type bit 0x22 targets), game player
+// HoldMeter. Rough layout by address:
+//   0x00197A30 enter/exit: clears +0x1C0, camera secondary target off (mode 11),
+//              releases layer data +4/+8 objects
+//   0x00197D74 ability 15 + inputs 4/5/6 (went down / held): gadget slots
+//   0x00197F98 abilities 0-3 + input 0 (jump), 26 + input 1
+//   0x00198194 abilities 41/42/48/49 + inputs 4 / held 17
+//   0x001982A8 interaction (abilities 44/45, NextTarget kind 3, alt interaction
+//              via DefAllowsAltInteraction), 79/80/85/68 + input 26 / 17
+//   0x001985B8 ability 98, input 8 (item use), input 10 (binocucom, needs
+//              CanUseBinocucom + HasPower), abilities 13/46 + input 7
+//   0x00199620 abilities 73/70/14 + inputs 5 / held 13 / 3
+//   0x00199C68..0x0019C490 attack input 3 (abilities 1/2/4/11/12/39/75/76/77/78,
+//              11 PlayAnim, SetAbilityBits3 4) and FindCombatAttack
+//   0x0019C5EC clears ability bits 70/73/74/46/68/85
+//   0x0019C794 abilities 51/52 + inputs 5/6, 0x0019C8D8 watcher scan +
+//              trajectory (0x0074E8A0), abilities 42/43 + input 1
+//   0x0019CD80 ability 7 + held 29, inputs 18/25/17, 0x00165DF8 move,
+//              shooting super shot bit in layer data +0x54 bit 3
+//   0x0019D0E4 abilities 73/74 + inputs 4/5; 0x0019D21C gadget inputs again.
 using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.

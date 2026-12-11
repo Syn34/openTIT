@@ -8,10 +8,15 @@
 
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkShapeContainer.h"
 
 namespace sly { namespace physics { class Body; } }
 
 namespace hk {
+
+// hkpCollisionInput (the agent input the shape collection filter is given; not read).
+struct CollisionInput;
 
 // hkpCollisionFilter's interface bases (collidable/collidable, shape collection,
 // ray/shape collection and ray/collidable filters) carry no state.
@@ -33,6 +38,33 @@ public:
     static void destroyAndFreeFromBase(ShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
+
+    // The filter queries, in vtable order. The interface bases enter them through
+    // the per-class thunks.
+    // hkpCollidableCollidableFilter: may two root collidables collide?
+    virtual bool isCollisionEnabled(const Collidable& a, const Collidable& b) const = 0;
+    // hkpShapeCollectionFilter: may body `a` collide with child `bKey` of `bContainer`
+    // (a child of body `b`)?
+    virtual bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                                    const ShapeContainer& bContainer, ShapeKey bKey) const = 0;
+    // ... and may two children of two containers collide?
+    virtual bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                                    const ShapeContainer& containerA, const ShapeContainer& containerB,
+                                    ShapeKey keyA, ShapeKey keyB) const = 0;
+    // hkpShapeCollectionFilter::numShapeKeyHitsLimitBreached: called when a bounding
+    // volume tree query found more child keys than fit; the default keeps them all.
+    virtual int numShapeKeyHitsLimitBreached(const CollisionInput& input, const CdBody& bodyA, const CdBody& bodyB,
+                                     const void* bvTreeShape, const void* aabb, ShapeKey* shapeKeysInOut,
+                                     int shapeKeysCapacity) const;
+    static int numShapeKeyHitsLimitBreachedFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                                    const CdBody& bodyA, const CdBody& bodyB,
+                                                    const void* bvTreeShape, const void* aabb,
+                                                    ShapeKey* shapeKeysInOut, int shapeKeysCapacity);
+    // hkpRayShapeCollectionFilter: may a shape ray hit child `key` of `container`?
+    virtual bool isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                                    ShapeKey key) const = 0;
+    // hkpRayCollidableFilter: may a world ray hit `collidable`?
+    virtual bool isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const = 0;
 
 protected:
     std::uint8_t m_filterHeader[0x30 - 0x18]; // pad / type / postpone fields (plain data)
@@ -154,10 +186,42 @@ struct EntityListener { virtual ~EntityListener() = default; };
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
 
 // hkpGroupFilter: 32 layers with a collision bit mask each, plus system groups.
+//
+// A filter word holds the layer in bits 0-4, the subsystem id in bits 5-9, the subsystem
+// it does not collide with in bits 10-14 and the system group in bits 16-31. Two words
+// of the same non-zero system group collide unless one names the other's subsystem;
+// otherwise the layer table decides.
 class GroupFilter : public CollisionFilter {
 public:
     ~GroupFilter() override = default;
     HK_TRIVIAL_FILTER_DTORS(GroupFilter)
+
+    bool isCollisionEnabled(std::uint32_t infoA, std::uint32_t infoB) const;
+
+    // The filter entry points (hkpCollidableCollidableFilter, hkpShapeCollectionFilter,
+    // hkpRayShapeCollectionFilter and hkpRayCollidableFilter), with their entries
+    // through the interface bases.
+    using CollisionFilter::isCollisionEnabled;
+    bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                            const ShapeContainer& containerA, const ShapeContainer& containerB,
+                            ShapeKey keyA, ShapeKey keyB) const override;
+    bool isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                            ShapeKey key) const override;
+    bool isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const override;
+    static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                           const Collidable& b);
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& containerA,
+                                           const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB);
+    static bool isCollisionEnabledFromBase(const RayShapeCollectionFilter* base, const ShapeRayCastInput& input,
+                                           const ShapeContainer& container, ShapeKey key);
+    static bool isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input,
+                                           const Collidable& collidable);
+
+private:
+    std::int32_t m_nextFreeSystemGroup = 0;        // +0x30
+    std::uint32_t m_collisionLookupTable[32] = {}; // +0x34: per layer, the layers it collides with
 };
 
 // hkpGroupCollisionFilter: the older 32-group bitmask filter.
@@ -187,6 +251,30 @@ class CollisionFilterList : public CollisionFilter {
 public:
     ~CollisionFilterList() override;
     HK_TRIVIAL_FILTER_DTORS(CollisionFilterList)
+
+    // Each query is allowed only if every listed filter allows it (asked from the
+    // last filter to the first).
+    bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                            const ShapeContainer& bContainer, ShapeKey bKey) const override;
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                            const ShapeContainer& containerA, const ShapeContainer& containerB,
+                            ShapeKey keyA, ShapeKey keyB) const override;
+    bool isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                            ShapeKey key) const override;
+    bool isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const override;
+    static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                           const Collidable& b);
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& bContainer,
+                                           ShapeKey bKey);
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& containerA,
+                                           const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB);
+    static bool isCollisionEnabledFromBase(const RayShapeCollectionFilter* base, const ShapeRayCastInput& input,
+                                           const ShapeContainer& container, ShapeKey key);
+    static bool isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input,
+                                           const Collidable& collidable);
 
 private:
     Array<CollisionFilter*> m_collisionFilters;

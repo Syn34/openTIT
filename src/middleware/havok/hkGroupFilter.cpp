@@ -1,0 +1,200 @@
+// hkpGroupFilter's collision test and its filter entry points; see hkPairCollisionFilter.h.
+#include "middleware/havok/hkPairCollisionFilter.h"
+
+namespace hk {
+
+namespace {
+constexpr std::uint32_t layerOf(std::uint32_t info) { return info & 0x1F; }
+constexpr std::uint32_t subSystemIdOf(std::uint32_t info) { return (info >> 5) & 0x1F; }
+constexpr std::uint32_t subSystemDontCollideWithOf(std::uint32_t info) { return (info >> 10) & 0x1F; }
+constexpr std::uint32_t systemGroupOf(std::uint32_t info) { return info >> 16; }
+} // namespace
+
+// @func 0x00884BE8 hkpShapeCollectionFilter::numShapeKeyHitsLimitBreached
+int CollisionFilter::numShapeKeyHitsLimitBreached(const CollisionInput&, const CdBody&, const CdBody&, const void*,
+                                                  const void*, ShapeKey*, int shapeKeysCapacity) const
+{
+    return shapeKeysCapacity;
+}
+
+// @func 0x00884BE0 hkpShapeCollectionFilter::numShapeKeyHitsLimitBreached (thunk via shape collection filter)
+int CollisionFilter::numShapeKeyHitsLimitBreachedFromBase(const ShapeCollectionFilter* base,
+                                                          const CollisionInput& input, const CdBody& bodyA,
+                                                          const CdBody& bodyB, const void* bvTreeShape,
+                                                          const void* aabb, ShapeKey* shapeKeysInOut,
+                                                          int shapeKeysCapacity)
+{
+    return static_cast<const CollisionFilter*>(base)->numShapeKeyHitsLimitBreached(
+        input, bodyA, bodyB, bvTreeShape, aabb, shapeKeysInOut, shapeKeysCapacity);
+}
+
+bool GroupFilter::isCollisionEnabled(std::uint32_t infoA, std::uint32_t infoB) const
+{
+    if (systemGroupOf(infoA) == systemGroupOf(infoB) && systemGroupOf(infoA) != 0) {
+        if (subSystemIdOf(infoA) == subSystemDontCollideWithOf(infoB))
+            return false;
+        return subSystemIdOf(infoB) != subSystemDontCollideWithOf(infoA);
+    }
+    return (m_collisionLookupTable[layerOf(infoA)] & (1u << layerOf(infoB))) != 0;
+}
+
+// @func 0x00885750 hkpGroupFilter::isCollisionEnabled (collidable, collidable)
+bool GroupFilter::isCollisionEnabled(const Collidable& a, const Collidable& b) const
+{
+    return isCollisionEnabled(a.m_collisionFilterInfo, b.m_collisionFilterInfo);
+}
+
+// A child without a filter word of its own (the container answers kInvalidShapeKey)
+// uses the word of the root collidable it belongs to.
+// @func 0x00885560 hkpGroupFilter::isCollisionEnabled (shape collection)
+bool GroupFilter::isCollisionEnabled(const CollisionInput&, const CdBody& a, const CdBody& b,
+                                     const ShapeContainer& containerA, const ShapeContainer& containerB,
+                                     ShapeKey keyA, ShapeKey keyB) const
+{
+    std::uint32_t infoA = containerA.getCollisionFilterInfo(keyA);
+    if (infoA == kInvalidShapeKey)
+        infoA = rootCollidable(a).m_collisionFilterInfo;
+    std::uint32_t infoB = containerB.getCollisionFilterInfo(keyB);
+    if (infoB == kInvalidShapeKey)
+        infoB = rootCollidable(b).m_collisionFilterInfo;
+    return isCollisionEnabled(infoA, infoB);
+}
+
+// @func 0x008851B4 hkpGroupFilter::isCollisionEnabled (shape ray cast, shape container)
+bool GroupFilter::isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                                     ShapeKey key) const
+{
+    return isCollisionEnabled(input.m_filterInfo, container.getCollisionFilterInfo(key));
+}
+
+// @func 0x00885110 hkpGroupFilter::isCollisionEnabled (world ray cast, collidable)
+bool GroupFilter::isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const
+{
+    return isCollisionEnabled(input.m_filterInfo, collidable.m_collisionFilterInfo);
+}
+
+// @func 0x00885748 hkpGroupFilter::isCollisionEnabled (collidable, collidable; thunk via collidable/collidable filter)
+bool GroupFilter::isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                             const Collidable& b)
+{
+    return static_cast<const GroupFilter*>(base)->isCollisionEnabled(a, b);
+}
+
+// @func 0x00885558 hkpGroupFilter::isCollisionEnabled (shape collection; thunk via shape collection filter)
+bool GroupFilter::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                             const CdBody& a, const CdBody& b, const ShapeContainer& containerA,
+                                             const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB)
+{
+    return static_cast<const GroupFilter*>(base)->isCollisionEnabled(input, a, b, containerA, containerB, keyA,
+                                                                       keyB);
+}
+
+// @func 0x008851AC hkpGroupFilter::isCollisionEnabled (shape ray cast; thunk via ray/shape collection filter)
+bool GroupFilter::isCollisionEnabledFromBase(const RayShapeCollectionFilter* base, const ShapeRayCastInput& input,
+                                             const ShapeContainer& container, ShapeKey key)
+{
+    return static_cast<const GroupFilter*>(base)->isCollisionEnabled(input, container, key);
+}
+
+// @func 0x00885108 hkpGroupFilter::isCollisionEnabled (world ray cast; thunk via ray/collidable filter)
+bool GroupFilter::isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input,
+                                             const Collidable& collidable)
+{
+    return static_cast<const GroupFilter*>(base)->isCollisionEnabled(input, collidable);
+}
+
+// --- hkpCollisionFilterList ------------------------------------------------------------
+
+namespace {
+template <typename Query>
+bool allFiltersAllow(const Array<CollisionFilter*>& filters, Query query)
+{
+    for (int i = filters.size() - 1; i >= 0; --i) {
+        if (!query(*filters[i]))
+            return false;
+    }
+    return true;
+}
+} // namespace
+
+// @func 0x008859DC hkpCollisionFilterList::isCollisionEnabled (collidable, collidable)
+bool CollisionFilterList::isCollisionEnabled(const Collidable& a, const Collidable& b) const
+{
+    return allFiltersAllow(m_collisionFilters, [&](const CollisionFilter& f) { return f.isCollisionEnabled(a, b); });
+}
+
+// @func 0x00885F0C hkpCollisionFilterList::isCollisionEnabled (body, shape container child)
+bool CollisionFilterList::isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                                             const ShapeContainer& bContainer, ShapeKey bKey) const
+{
+    return allFiltersAllow(m_collisionFilters, [&](const CollisionFilter& f) {
+        return f.isCollisionEnabled(input, a, b, bContainer, bKey);
+    });
+}
+
+// @func 0x00885C4C hkpCollisionFilterList::isCollisionEnabled (shape collection)
+bool CollisionFilterList::isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,
+                                             const ShapeContainer& containerA, const ShapeContainer& containerB,
+                                             ShapeKey keyA, ShapeKey keyB) const
+{
+    return allFiltersAllow(m_collisionFilters, [&](const CollisionFilter& f) {
+        return f.isCollisionEnabled(input, a, b, containerA, containerB, keyA, keyB);
+    });
+}
+
+// @func 0x00885DAC hkpCollisionFilterList::isCollisionEnabled (shape ray cast, shape container)
+bool CollisionFilterList::isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                                             ShapeKey key) const
+{
+    return allFiltersAllow(m_collisionFilters,
+                           [&](const CollisionFilter& f) { return f.isCollisionEnabled(input, container, key); });
+}
+
+// @func 0x00885B14 hkpCollisionFilterList::isCollisionEnabled (world ray cast, collidable)
+bool CollisionFilterList::isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const
+{
+    return allFiltersAllow(m_collisionFilters,
+                           [&](const CollisionFilter& f) { return f.isCollisionEnabled(input, collidable); });
+}
+
+// @func 0x008859D4 hkpCollisionFilterList::isCollisionEnabled (collidable, collidable; thunk via collidable/collidable filter)
+bool CollisionFilterList::isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                                     const Collidable& b)
+{
+    return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(a, b);
+}
+
+// @func 0x00885F04 hkpCollisionFilterList::isCollisionEnabled (body, shape container child; thunk via shape collection filter)
+bool CollisionFilterList::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                                     const CdBody& a, const CdBody& b,
+                                                     const ShapeContainer& bContainer, ShapeKey bKey)
+{
+    return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(input, a, b, bContainer, bKey);
+}
+
+// @func 0x00885C44 hkpCollisionFilterList::isCollisionEnabled (shape collection; thunk via shape collection filter)
+bool CollisionFilterList::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                                     const CdBody& a, const CdBody& b,
+                                                     const ShapeContainer& containerA,
+                                                     const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB)
+{
+    return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(input, a, b, containerA, containerB,
+                                                                               keyA, keyB);
+}
+
+// @func 0x00885DA4 hkpCollisionFilterList::isCollisionEnabled (shape ray cast; thunk via ray/shape collection filter)
+bool CollisionFilterList::isCollisionEnabledFromBase(const RayShapeCollectionFilter* base,
+                                                     const ShapeRayCastInput& input, const ShapeContainer& container,
+                                                     ShapeKey key)
+{
+    return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(input, container, key);
+}
+
+// @func 0x00885B0C hkpCollisionFilterList::isCollisionEnabled (world ray cast; thunk via ray/collidable filter)
+bool CollisionFilterList::isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input,
+                                                     const Collidable& collidable)
+{
+    return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(input, collidable);
+}
+
+} // namespace hk

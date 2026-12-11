@@ -166,6 +166,9 @@ public:
     // Photo power (0x002AB428) and its maximum (0x002AB5F8).
     static void SetPower(float power);
     static void SetPowerMax(float power);
+    // Power to take a photo: always without a power maximum, else any power
+    // left (0x0074E780).
+    static bool HasPower();
     // Activation without power plays the "no power" script (0x002ABEB8).
     static void PlayNoPowerScript();
 

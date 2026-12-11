@@ -94,16 +94,50 @@ struct StreamDesc {
     uint8_t valid_12;
     uint8_t pad_13;
     uint8_t dataType_14;  // 1 MSWAV, 2 VAG, 3 VPK, 4 XVAG, 5 MP3, 6 XVAG_MP3
-    uint8_t pad_15[2];
+    uint8_t bytesPerSample_15;  // NOTE: with field 16, multiplied into the frame size
+    uint8_t field_16;
     uint8_t numChannels_17;
     uint8_t pad_18[0x58 - 0x18];
-    float sampleRate_58;
-    uint8_t pad_5C[0x190 - 0x5C];
+    uint32_t sampleRate_58;
+    uint8_t pad_5C[0x68 - 0x5C];
+    uint32_t totalSamples_68;  // NOTE: length in samples (divided by the rate for seconds)
+    uint8_t pad_6C[0x190 - 0x6C];
     const char* path_190;
+    uint8_t pad_194[0x2C8 - 0x194];
+    uint32_t samplesPlayed_2C8;
+    uint32_t field_2CC;  // NOTE: reported by SndStreamExGetBufferInfo
+    uint32_t pad_2D0;
+    uint32_t field_2D4;  // NOTE: reported by SndStreamExGetBufferInfo
+    float timeOffset_2D8;  // seconds added to the played time (start offset)
+};
+// Per-channel stream buffer (only what the SndStreamEx queries read).
+struct StreamVoiceInfo {
+    uint8_t pad_0[0x11C];
+    float volume_11C;  // NOTE: names of the three reported values are guesses
+    uint8_t pad_120[0x130 - 0x120];
+    uint32_t field_130;
+    uint8_t pad_134[0x140 - 0x134];
+    uint32_t field_140;
+};
+struct StreamChannel {
+    uint8_t pad_0[0x6A8];
+    StreamVoiceInfo* voice_6A8;
+    uint8_t pad_6AC[0x6B2 - 0x6AC];
+    uint8_t ready_6B2;  // buffer primed
+};
+// Client settings block applied with SndStreamExSetSettings (0x2C bytes).
+struct StreamSettings {
+    uint32_t words[11];
 };
 struct Stream {
-    uint8_t pad_0[0x1E5C];
+    uint8_t pad_0[0x1DC8];
+    StreamChannel* channels_1DC8[16];
+    uint8_t pad_1E08[0x1E20 - 0x1E08];
+    StreamSettings settings_1E20;
+    uint8_t pad_1E4C[0x1E5C - 0x1E4C];
     StreamDesc* desc_1E5C;
+    uint8_t pad_1E60[0x1E79 - 0x1E60];
+    uint8_t numChannels_1E79;
 };
 // Logs the path and format of the stream a root handler plays.
 void DumpStreamInfo(StreamHandler* handler);

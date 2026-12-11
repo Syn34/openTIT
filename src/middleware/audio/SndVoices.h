@@ -39,6 +39,8 @@ void QueueUpdateAAll();
 // Moves the master fade and every group fade one step towards its target and marks the
 // changed groups (all of them for the master) dirty.
 void UpdateVolumeFades();
+// Pending fade request while fades run and none is suspended, otherwise null.
+void* GetPendingFadeRequest();
 // Releases the voice table through the external free function.
 void FreeVoiceTable();
 

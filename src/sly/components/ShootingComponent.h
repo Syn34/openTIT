@@ -42,6 +42,9 @@ class TargetingComponent;
 
 class ShootingComponent : public entity::EntityComponent {
 public:
+    // The aim state machine is in the super shot state (2).
+    // @func 0x0074E6CC ShootingComponent::InSuperShot
+    bool InSuperShot() const { return aim.GetState(0) == 2; }
     // Current aim direction (+0xD0), xyz.
     // @func 0x0074D01C ShootingComponent::AimDirection
     ape::Vec3 AimDirection() const { return {aimDirection.x, aimDirection.y, aimDirection.z, 0.0f}; }

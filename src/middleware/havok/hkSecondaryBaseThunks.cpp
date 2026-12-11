@@ -1,0 +1,121 @@
+// Entry points of Havok virtuals reached through a secondary base subobject
+// (hkpShapeContainer at +0x10/+0x14 in the mesh and collection shapes, the
+// hkpWorldPostSimulationListener-style interface at +8 in utilities). Each one steps
+// back from the base subobject to the full object and runs the primary implementation.
+#include "middleware/havok/hkMoreVirtuals.h"
+#include "middleware/havok/hkReferencedObject.h"
+
+#include <cstddef>
+
+namespace hk {
+
+// Primary implementations (hkMemberDtors.cpp).
+void destroyConvexPieceMeshShape(void* obj);
+void destroyAndFreeConvexPieceMeshShape(void* obj);
+void destroyFastMeshShape(void* obj);
+void destroyAndFreeFastMeshShape(void* obj);
+void destroyTriSampledHeightFieldCollection(void* obj);
+void destroyAndFreeTriSampledHeightFieldCollection(void* obj);
+void destroyRemoveTerminalsMoppModifier(void* obj);
+void destroyAndFreeRemoveTerminalsMoppModifier(void* obj);
+void destroyEndOfStepCallbackUtil(void* obj);
+
+namespace {
+// Offsets of the secondary base inside the full object.
+constexpr std::ptrdiff_t kShapeContainerOffset = 0x10;       // mesh / collection shapes
+constexpr std::ptrdiff_t kConvexPieceContainerOffset = 0x14; // hkpConvexPieceShape
+constexpr std::ptrdiff_t kInterfaceOffset = 0x8;             // listener / modifier interface
+
+void* fullObject(void* base, std::ptrdiff_t offset)
+{
+    return static_cast<char*>(base) - offset;
+}
+} // namespace
+
+// @func 0x008A31E8 hkpConvexPieceMeshShape::~hkpConvexPieceMeshShape (thunk via hkpShapeContainer)
+void destroyConvexPieceMeshShapeViaContainer(void* container)
+{
+    destroyConvexPieceMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008A3620 hkpConvexPieceMeshShape::~hkpConvexPieceMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeConvexPieceMeshShapeViaContainer(void* container)
+{
+    destroyAndFreeConvexPieceMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008A4448 hkpFastMeshShape::~hkpFastMeshShape (thunk via hkpShapeContainer)
+// @func 0x008A53B8 hkpMeshShape::~hkpMeshShape (thunk via hkpShapeContainer)
+void destroyMeshShapeViaContainer(void* container)
+{
+    destroyFastMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008A4578 hkpFastMeshShape::~hkpFastMeshShape (deleting, thunk via hkpShapeContainer)
+// @func 0x008A5248 hkpMeshShape::~hkpMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeMeshShapeViaContainer(void* container)
+{
+    destroyAndFreeFastMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008B3F84 hkpTriSampledHeightFieldCollection::~hkpTriSampledHeightFieldCollection (thunk via hkpShapeContainer)
+void destroyTriSampledHeightFieldCollectionViaContainer(void* container)
+{
+    destroyTriSampledHeightFieldCollection(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x008B405C hkpTriSampledHeightFieldCollection::~hkpTriSampledHeightFieldCollection (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeTriSampledHeightFieldCollectionViaContainer(void* container)
+{
+    destroyAndFreeTriSampledHeightFieldCollection(fullObject(container, kShapeContainerOffset));
+}
+
+// hkpShapeCollection and hkpConvexPieceShape own nothing: trivial teardown of the full object.
+// @func 0x008EE658 hkpShapeCollection::~hkpShapeCollection (deleting, thunk via hkpShapeContainer)
+void deleteShapeCollectionViaContainer(void* container)
+{
+    ReferencedObject::deleteWithTrivialDestructor(
+        static_cast<ReferencedObject*>(fullObject(container, kShapeContainerOffset)));
+}
+
+// @func 0x008A4148 hkpConvexPieceShape::~hkpConvexPieceShape (deleting, thunk via hkpShapeContainer)
+void deleteConvexPieceShapeViaContainer(void* container)
+{
+    ReferencedObject::deleteWithTrivialDestructor(
+        static_cast<ReferencedObject*>(fullObject(container, kConvexPieceContainerOffset)));
+}
+
+// @func 0x008A41E8 hkpConvexPieceShape::~hkpConvexPieceShape (thunk via hkpShapeContainer)
+void destroyConvexPieceShapeViaContainer(void* container)
+{
+    ReferencedObject::destroyWithTrivialDestructor(
+        static_cast<ReferencedObject*>(fullObject(container, kConvexPieceContainerOffset)));
+}
+
+// @func 0x008A2EA0 hkpConvexPieceMeshShape::getNextKey (thunk via hkpShapeContainer)
+std::uint32_t convexPieceMeshShapeGetNextKeyViaContainer(const void* container, std::uint32_t key)
+{
+    auto* self = reinterpret_cast<const more::hkpConvexPieceMeshShape*>(
+        static_cast<const char*>(container) - kShapeContainerOffset);
+    return self->getNextKey(key);
+}
+
+// @func 0x00898A5C hkpRemoveTerminalsMoppModifier::~hkpRemoveTerminalsMoppModifier (thunk via modifier interface)
+void destroyRemoveTerminalsMoppModifierViaInterface(void* iface)
+{
+    destroyRemoveTerminalsMoppModifier(fullObject(iface, kInterfaceOffset));
+}
+
+// @func 0x00898950 hkpRemoveTerminalsMoppModifier::~hkpRemoveTerminalsMoppModifier (deleting, thunk via modifier interface)
+void destroyAndFreeRemoveTerminalsMoppModifierViaInterface(void* iface)
+{
+    destroyAndFreeRemoveTerminalsMoppModifier(fullObject(iface, kInterfaceOffset));
+}
+
+// @func 0x0097C530 hkpEndOfStepCallbackUtil::~hkpEndOfStepCallbackUtil (thunk via listener interface)
+void destroyEndOfStepCallbackUtilViaInterface(void* iface)
+{
+    destroyEndOfStepCallbackUtil(fullObject(iface, kInterfaceOffset));
+}
+
+} // namespace hk

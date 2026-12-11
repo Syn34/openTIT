@@ -32,6 +32,28 @@ enum : std::uint32_t {
     kPropertyTriggerVolume = 0x1310,
 };
 
+// hkpCollisionEvent / hkpContactPointEvent: what a contact listener is told.
+struct CollisionEvent {
+    std::int32_t m_source;                 // index of the body the listener is attached to
+    sly::physics::Body* m_bodies[2];
+    void* m_contactMgr;
+
+    sly::physics::Body* otherBody() const { return m_bodies[1 - m_source]; }
+};
+
+struct ContactPointProperties {
+    static constexpr std::uint8_t kContactIsDisabled = 0x8;
+    std::uint8_t pad0[0xF];
+    std::uint8_t m_flags;   // +0xF
+};
+
+struct ContactPointEvent : CollisionEvent {
+    enum Type : std::int32_t { TypeToi = 0, TypeExpandManifold = 1, TypeManifold = 2 };
+    Type m_type;                                   // +0x10
+    void* m_contactPoint;                          // +0x14
+    ContactPointProperties* m_contactPointProperties;   // +0x18
+};
+
 // hkpTriggerVolume: reports bodies entering and leaving a trigger body.
 class TriggerVolume : public ReferencedObject,
                       public ContactListener,
@@ -51,7 +73,20 @@ public:
 
     sly::physics::Body* triggerBody() const { return m_triggerBody; }
 
+    // hkpContactListener callbacks of the trigger body. Contacts with the trigger are
+    // never solved; each callback queues an event for the post-simulation step.
+    void collisionRemovedCallback(const CollisionEvent& event);
+    void contactPointCallback(const ContactPointEvent& event);
+    static void collisionRemovedCallbackFromBase(ContactListener* base, const CollisionEvent& event);
+    static void contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event);
+
 private:
+    enum Operation : std::int32_t { AddedOp = 0, RemovedOp = 1, ContactOp = 2, ToiOp = 3 };
+
+    // Queues `operation` for `body` (which the queue keeps a reference to). Events sort
+    // by body, then by arrival.
+    void queueEvent(sly::physics::Body* body, Operation operation);
+
     // A queued enter/leave event; holds a reference to its body.
     struct EventInfo {
         std::uint64_t sortValue;
@@ -62,6 +97,7 @@ private:
     Array<sly::physics::Body*> m_overlappingBodies;   // counted references
     Array<EventInfo> m_eventQueue;
     sly::physics::Body* m_triggerBody = nullptr;
+    std::uint32_t m_sequenceNumber = 0;
 };
 
 // hkpCharacterProxy: a shape phantom that sweeps a character through the world.
@@ -120,6 +156,14 @@ public:
     const ape::Vec3& getPosition() const;
     const ape::Vec3& getLinearVelocity() const;
     const ape::Vec3& getAngularVelocity() const;
+
+    // hkpEntityListener callbacks for the character's body: while the body is in a
+    // world (and a user listener wants the step) the character listens to that world's
+    // post-simulation step, and the world holds a reference to the character.
+    void entityAddedCallback(sly::physics::Body* entity);
+    void entityRemovedCallback(sly::physics::Body* entity);
+    static void entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
+    static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
 
     // hkpWorldPostSimulationListener::postSimulationCallback: hands the step to the
     // user listener.

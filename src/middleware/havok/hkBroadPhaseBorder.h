@@ -7,6 +7,10 @@
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkReferencedObject.h"
 
+namespace sly::physics {
+class World;
+} // namespace sly::physics
+
 namespace hk {
 
 // Listener interface bases (no state).
@@ -32,8 +36,13 @@ public:
     static void destroyAndFreeFromBase(PhantomOverlapListener* base);
     static void destroyAndFreeFromBase(WorldPostSimulationListener* base);
 
+    // hkpWorldDeletionListener::worldDeletedCallback: the border stops listening to
+    // the world and drops the reference the world held.
+    void worldDeletedCallback(sly::physics::World* world);
+    static void worldDeletedCallbackFromBase(WorldDeletionListener* base, sly::physics::World* world);
+
 private:
-    void* m_world = nullptr;
+    sly::physics::World* m_world = nullptr;
     const ReferencedObject* m_phantoms[kNumPhantoms] = {};
     std::uint32_t m_type = 0;
     Array<void*> m_entitiesExitingBroadPhase;
