@@ -2,6 +2,8 @@
 
 #include "ape/math/ApeBounds.h"
 
+#include <cstring>
+
 namespace sly {
 namespace physics {
 namespace havok {
@@ -87,6 +89,63 @@ int TriangleShape::getNumCollisionSpheres() const { return extruded ? 6 : 3; }
 // @func 0x009BEEA8 hkpStaticCompoundShape::getContainer
 // @func 0x008A20FC hkpConvexListShape::getContainer
 const ShapeContainer* ContainerShape::getContainer() const { return this; }
+
+
+namespace {
+// The console keeps a vertex id in the w word of each returned vertex: the id in the
+// mantissa of a float with exponent bits 0x3F000000.
+float vertexIdAsW(std::uint16_t id)
+{
+    std::uint32_t bits = 0x3F000000u | id;
+    float w;
+    std::memcpy(&w, &bits, sizeof(w));
+    return w;
+}
+} // namespace
+
+// @func 0x008995D8 hkpBoxShape::convertVertexIdsToVertices
+void BoxShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const
+{
+    const ape::Vec3& h = m_shape.halfExtents;
+    for (int i = 0; i < numIds; ++i) {
+        const std::uint16_t id = ids[i];
+        verticesOut[i] = point((id & 1) ? -h.x : h.x, (id & 2) ? -h.y : h.y, (id & 4) ? -h.z : h.z,
+                               vertexIdAsW(id));
+    }
+}
+
+// A sphere's only vertex is its centre.
+// @func 0x0089FED8 hkpSphereShape::convertVertexIdsToVertices
+void SphereShape::convertVertexIdsToVertices(const std::uint16_t*, int numIds, ape::Vec4* verticesOut) const
+{
+    for (int i = 0; i < numIds; ++i)
+        verticesOut[i] = point(0, 0, 0);
+}
+
+// @func 0x0089FF40 hkpSphereShape::getAabb
+void SphereShape::getAabb(const ape::Matrix34& localToWorld, float tolerance, ape::Aabb& out) const
+{
+    const float r = m_shape.radius + tolerance;
+    const ape::Vec3& c = localToWorld.translation;
+    out.min = ape::Vec3{c.x - r, c.y - r, c.z - r, c.pad - r};
+    out.max = ape::Vec3{c.x + r, c.y + r, c.z + r, c.pad + r};
+}
+
+// The midpoint of the segment (the PC segment is centred on the origin).
+// @func 0x00899894 hkpCapsuleShape::getCentre
+void CapsuleShape::getCentre(ape::Vec4& out) const { out = point(0, 0, 0); }
+
+// @func 0x008998D8 hkpCapsuleShape::convertVertexIdsToVertices
+void CapsuleShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const
+{
+    for (int i = 0; i < numIds; ++i) {
+        const float y = ids[i] ? m_shape.halfExtents.y : -m_shape.halfExtents.y;
+        verticesOut[i] = point(0, y, 0, vertexIdAsW(ids[i]));
+    }
+}
+
+// @func 0x0089ECB0 hkpCylinderShape::getCentre
+void CylinderShape::getCentre(ape::Vec4& out) const { out = point(0, 0, 0); }
 
 } // namespace havok
 } // namespace physics

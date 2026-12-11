@@ -1,5 +1,7 @@
 #include "middleware/havok/hkConstraintData.h"
 
+#include <cstring>
+
 namespace hk {
 
 // NOTE: virtual slot -> method names follow the Havok 2011 hkpConstraintData interface
@@ -96,6 +98,89 @@ ConstraintInstance* SimpleConstraintContactMgr::getConstraintInstance()
 const ConstraintInstance* SimpleConstraintContactMgr::getConstraintInstance() const
 {
     return reinterpret_cast<const ConstraintInstance*>(m_constraint);
+}
+
+
+// @func 0x0090C1E8 hkpBallAndSocketConstraintData::setInertiaStabilizationFactor
+// @func 0x0090C654 hkpHingeConstraintData::setInertiaStabilizationFactor
+// @func 0x0090C9DC hkpLimitedHingeConstraintData::setInertiaStabilizationFactor
+// @func 0x0090FBC0 hkpRagdollConstraintData::setInertiaStabilizationFactor
+Result BallSocketConstraintBase::setInertiaStabilizationFactor(float factor)
+{
+    if (factor < 0.0f)
+        factor = 0.0f;
+    m_settings.inertiaStabilizationFactor = factor > 1.0f ? 1.0f : factor;
+    return Result::Success;
+}
+
+// Other method values are ignored.
+// @func 0x0090C290 hkpBallAndSocketConstraintData::setSolvingMethod
+// @func 0x0090C794 hkpHingeConstraintData::setSolvingMethod
+// @func 0x0090CB90 hkpLimitedHingeConstraintData::setSolvingMethod
+// @func 0x0090FD30 hkpRagdollConstraintData::setSolvingMethod
+void BallSocketConstraintBase::setSolvingMethod(SolvingMethod method)
+{
+    if (method != SolvingMethod::Stabilized && method != SolvingMethod::Old)
+        return;
+    m_settings.solvingMethod = static_cast<std::uint8_t>(method);
+    m_settings.stabilizationEnabled = method == SolvingMethod::Stabilized ? 1 : 0;
+}
+
+namespace {
+constexpr float kRealMax = 3.40282e38f;
+
+void setInfoWhenWanted(bool wantRuntime, ConstraintRuntimeInfo& out, int numResults)
+{
+    setInfo(out, wantRuntime ? numResults * kSolverResultsSize : 0, wantRuntime ? numResults : 0);
+}
+} // namespace
+
+// @func 0x0090C194 hkpBallAndSocketConstraintData::getRuntimeInfo
+void BallAndSocketConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const
+{
+    const bool needed = wantRuntime || m_settings.maxImpulse != kRealMax;
+    setInfoWhenWanted(needed, out, 3);
+}
+
+// @func 0x0090C610 hkpHingeConstraintData::getRuntimeInfo
+void HingeConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 5); }
+// @func 0x0090F3A4 hkpPointToPlaneConstraintData::getRuntimeInfo
+void PointToPlaneConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 1); }
+// @func 0x009102D0 hkpStiffSpringConstraintData::getRuntimeInfo
+void StiffSpringConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 1); }
+// @func 0x00916090 hkpPulleyConstraintData::getRuntimeInfo
+void PulleyConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 1); }
+// @func 0x0091014C hkpRotationalConstraintData::getRuntimeInfo
+void RotationalConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 3); }
+// @func 0x00910450 hkpWheelConstraintData::getRuntimeInfo
+void WheelConstraintData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const { setInfoWhenWanted(wantRuntime, out, 6); }
+
+// @func 0x009116E0 hkpBallSocketChainData::getRuntimeInfo
+void BallSocketChainData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const
+{
+    setInfoWhenWanted(wantRuntime, out, 3 * numConstraintInfos);
+}
+
+// @func 0x009135F4 hkpStiffSpringChainData::getRuntimeInfo
+void StiffSpringChainData::getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const
+{
+    setInfoWhenWanted(wantRuntime, out, numConstraintInfos);
+}
+
+// @func 0x00912070 hkpPoweredChainData::getRuntimeInfo
+void PoweredChainData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const
+{
+    const int n = numConstraintInfos;
+    const int numResults = 6 * n;
+    const int flagBytes = (n + 3) & ~3;
+    setInfo(out, (numResults + 2 * n) * kSolverResultsSize + flagBytes, numResults);
+}
+
+// @func 0x0090A920 hkpConstraintData::addInstance
+void clearConstraintRuntime(void* runtime, int sizeOfRuntime)
+{
+    if (runtime)
+        std::memset(runtime, 0, std::size_t(sizeOfRuntime));
 }
 
 } // namespace hk

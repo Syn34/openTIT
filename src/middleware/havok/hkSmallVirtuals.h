@@ -51,6 +51,7 @@ struct hkMemoryMeshBody {
 
     const char* getName() const;
     void* getVertexBuffer(int i) const;
+    void setName(const char* name);
 };
 
 // The object hkMemoryMeshBody points to at +0x50 (its mesh shape description).
@@ -81,6 +82,7 @@ struct hkMemoryMeshMaterial {
 
     const char* getName() const;
     void* getTexture(int i) const;
+    void setName(const char* name);
 };
 
 struct hkMemoryMeshShape {
@@ -88,6 +90,7 @@ struct hkMemoryMeshShape {
     StringPtr m_name;   // +0x2C
 
     const char* getName() const;
+    void setName(const char* name);
 };
 
 struct hkMemoryMeshTexture {
@@ -99,6 +102,7 @@ struct hkMemoryMeshTexture {
     std::int8_t m_usageHint;   // +0x1B
 
     const char* getFilename() const;
+    void setFilename(const char* name);
     bool getHasMipMaps() const;
     int getFilterMode() const;
     int getUsageHint() const;
@@ -295,15 +299,33 @@ struct hkpListShapeChildInfo {
 };
 
 struct hkpListShape {
-    std::uint8_t pad0[0x18];
+    std::uint8_t pad0[0x10];
+    const void* containerBase;   // +0x10: hkpShapeContainer vtable
+    std::uint8_t pad14[0x4];
     hkpListShapeChildInfo* m_childInfo;   // +0x18
     std::int32_t m_childInfoSize;   // +0x1C
     std::uint8_t pad20[0x6];
     std::uint16_t m_numDisabledChildren;   // +0x26
+    std::uint8_t pad28[0x28];
+    std::uint32_t m_enabledChildren[8];   // +0x50: one bit per child, for the first 256
+
+    static constexpr int kMaxDisableableChildren = 256;
+    static constexpr std::uint32_t kInvalidKey = 0xFFFFFFFFu;
+    bool isChildEnabled(int index) const;
+    std::uint32_t getFirstKey() const;
+    std::uint32_t getNextKey(std::uint32_t oldKey) const;
+    static std::uint32_t getFirstKeyViaContainer(const void* const* container);
+    static std::uint32_t getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey);
 
     const void* getChildShape(int key) const;
     std::uint32_t getCollisionFilterInfo(int key) const;
     int getNumChildShapes() const;
+
+    // The same queries entered through the hkpShapeContainer base.
+    static const hkpListShape* fromContainer(const void* const* container);
+    static const void* getChildShapeViaContainer(const void* const* container, int key);
+    static std::uint32_t getCollisionFilterInfoViaContainer(const void* const* container, int key);
+    static int getNumChildShapesViaContainer(const void* const* container);
 };
 
 struct hkpSimpleMeshTriangle {
@@ -322,10 +344,16 @@ struct hkpSimpleMeshShape {
 };
 
 struct hkpConvexListShape {
-    std::uint8_t pad0[0x44];
+    std::uint8_t pad0[0x14];
+    const void* containerBase;   // +0x14: hkpShapeContainer vtable
+    std::uint8_t pad18[0x2C];
     const void** m_childShapes;   // +0x44
+    std::int32_t m_numChildShapes;   // +0x48
 
     const void* getChildShape(int key) const;
+    std::uint32_t getNextKey(std::uint32_t oldKey) const;
+    static std::uint32_t getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey);
+    static const void* getChildShapeViaContainer(const void* const* container, int key);
 };
 
 struct hkpSingleShapeContainer {
@@ -415,10 +443,15 @@ struct hkpGskfAgent {
 };
 
 struct hkpConvexPieceShape {
-    std::uint8_t pad0[0x18];
+    std::uint8_t pad0[0x14];
+    const void* containerBase;   // +0x14: hkpShapeContainer vtable
     const Vector4* m_vertices;   // +0x18
+    std::uint8_t pad1C[0xC];
+    std::int32_t m_numDisplayShapeKeys;   // +0x28: one key per triangle of the piece
 
     void getFirstVertex(Vector4& out) const;
+    std::uint32_t getNextKey(std::uint32_t oldKey) const;
+    static std::uint32_t getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey);
 };
 
 // The word at +0x0C: flags, bits per subpart, and the material type in the high nibble of the last byte.

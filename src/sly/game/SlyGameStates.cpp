@@ -1025,8 +1025,8 @@ void UpdateReload(SlyGame& game, float& dt)
         Advance(game, 2);
         break;
     case 5:
-        game.animStreamBytes = AnimStreamerBytesQueued(game.animStreamer);
-        game.animStreamField118 = AnimStreamerField118(game.animStreamer);
+        game.animStreamBytes = PhysicsBodyCount(game.animStreamer);
+        game.animStreamField118 = PhysicsPhantomCount(game.animStreamer);
         Advance(game, 2);
         break;
     case 6:

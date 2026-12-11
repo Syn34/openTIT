@@ -107,7 +107,10 @@ struct FlagEntryTable {
         uint32_t field_0, field_4;
         uint8_t flagA_8, flagB_9, pad[2];
     };
-    Entry entries_14[1];  // NOTE: real length unknown
+    uint32_t field_0;
+    uint32_t field_4, field_8, field_C, field_10;
+    Entry entries_14[16];
+    void Reset();
     int ClearFlagA(int index);
     int ClearFlagB(int index);
 };

@@ -1,4 +1,5 @@
 #include "middleware/havok/hkSmallVirtuals.h"
+#include <cstddef>
 
 #include <cfloat>
 
@@ -616,5 +617,120 @@ int hkaQuantizedAnimation::getNumberOfPoses() const
 {
     return m_data->m_numberOfPoses;
 }
+
+
+// Shape-container queries entered through the hkpShapeContainer base subobject (the
+// original this-adjusting thunks).
+const hkpListShape* hkpListShape::fromContainer(const void* const* container)
+{
+    return reinterpret_cast<const hkpListShape*>(reinterpret_cast<const char*>(container) -
+                                                 offsetof(hkpListShape, containerBase));
+}
+
+// @func 0x00893AD0 hkpListShape::getChildShape (thunk via hkpShapeContainer)
+const void* hkpListShape::getChildShapeViaContainer(const void* const* container, int key)
+{
+    return fromContainer(container)->getChildShape(key);
+}
+
+// @func 0x00893AB0 hkpListShape::getCollisionFilterInfo (thunk via hkpShapeContainer)
+std::uint32_t hkpListShape::getCollisionFilterInfoViaContainer(const void* const* container, int key)
+{
+    return fromContainer(container)->getCollisionFilterInfo(key);
+}
+
+// @func 0x00893920 hkpListShape::getNumChildShapes (thunk via hkpShapeContainer)
+int hkpListShape::getNumChildShapesViaContainer(const void* const* container)
+{
+    return fromContainer(container)->getNumChildShapes();
+}
+
+// @func 0x008A22A0 hkpConvexListShape::getChildShape (thunk via hkpShapeContainer)
+const void* hkpConvexListShape::getChildShapeViaContainer(const void* const* container, int key)
+{
+    auto* self = reinterpret_cast<const hkpConvexListShape*>(reinterpret_cast<const char*>(container) -
+                                                             offsetof(hkpConvexListShape, containerBase));
+    return self->getChildShape(key);
+}
+
+
+// Children past the first 256 cannot be disabled.
+bool hkpListShape::isChildEnabled(int index) const
+{
+    if (index >= kMaxDisableableChildren)
+        return true;
+    return (m_enabledChildren[index >> 5] >> (index & 31)) & 1;
+}
+
+// Shape keys are child indices; disabled children are skipped.
+// @func 0x008941F0 hkpListShape::getFirstKey
+std::uint32_t hkpListShape::getFirstKey() const
+{
+    return getNextKey(kInvalidKey); // kInvalidKey + 1 == 0
+}
+
+// @func 0x00893838 hkpListShape::getNextKey
+std::uint32_t hkpListShape::getNextKey(std::uint32_t oldKey) const
+{
+    for (int key = int(oldKey + 1); key < m_childInfoSize; ++key) {
+        if (isChildEnabled(key))
+            return std::uint32_t(key);
+    }
+    return kInvalidKey;
+}
+
+// @func 0x008941E8 hkpListShape::getFirstKey (thunk via hkpShapeContainer)
+std::uint32_t hkpListShape::getFirstKeyViaContainer(const void* const* container)
+{
+    return fromContainer(container)->getFirstKey();
+}
+
+// @func 0x00893830 hkpListShape::getNextKey (thunk via hkpShapeContainer)
+std::uint32_t hkpListShape::getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey)
+{
+    return fromContainer(container)->getNextKey(oldKey);
+}
+
+
+// Keys are child indices 0..n-1.
+// @func 0x008A2118 hkpConvexListShape::getNextKey
+std::uint32_t hkpConvexListShape::getNextKey(std::uint32_t oldKey) const
+{
+    int key = int(oldKey) + 1;
+    return key < m_numChildShapes ? std::uint32_t(key) : 0xFFFFFFFFu;
+}
+
+// @func 0x008A2110 hkpConvexListShape::getNextKey (thunk via hkpShapeContainer)
+std::uint32_t hkpConvexListShape::getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey)
+{
+    auto* self = reinterpret_cast<const hkpConvexListShape*>(reinterpret_cast<const char*>(container) -
+                                                             offsetof(hkpConvexListShape, containerBase));
+    return self->getNextKey(oldKey);
+}
+
+// @func 0x008A377C hkpConvexPieceShape::getNextKey
+std::uint32_t hkpConvexPieceShape::getNextKey(std::uint32_t oldKey) const
+{
+    int key = int(oldKey) + 1;
+    return key < m_numDisplayShapeKeys ? std::uint32_t(key) : 0xFFFFFFFFu;
+}
+
+// @func 0x008A3774 hkpConvexPieceShape::getNextKey (thunk via hkpShapeContainer)
+std::uint32_t hkpConvexPieceShape::getNextKeyViaContainer(const void* const* container, std::uint32_t oldKey)
+{
+    auto* self = reinterpret_cast<const hkpConvexPieceShape*>(reinterpret_cast<const char*>(container) -
+                                                              offsetof(hkpConvexPieceShape, containerBase));
+    return self->getNextKey(oldKey);
+}
+
+
+// @func 0x00A07E88 hkMemoryMeshBody::setName
+void hkMemoryMeshBody::setName(const char* name) { m_name = name; }
+// @func 0x00A0843C hkMemoryMeshMaterial::setName
+void hkMemoryMeshMaterial::setName(const char* name) { m_name = name; }
+// @func 0x00A08B68 hkMemoryMeshShape::setName
+void hkMemoryMeshShape::setName(const char* name) { m_name = name; }
+// @func 0x00A09250 hkMemoryMeshTexture::setFilename
+void hkMemoryMeshTexture::setFilename(const char* name) { m_filename = name; }
 
 } // namespace hk::small

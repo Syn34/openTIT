@@ -75,6 +75,26 @@ public:
     const Class* parent() const { return m_parent; }
     int objectSize() const { return m_objectSize; }
 
+    // Reflection queries (hkClass.cpp). Member and interface counts include the
+    // parent chain; member indices run from the root class's first member.
+    const char* getName() const;
+    const Class* getParent() const;
+    int getObjectSize() const;
+    void setObjectSize(int size);
+    int getDescribedVersion() const;
+    int getNumInterfaces() const;
+    int getNumDeclaredInterfaces() const;
+    bool hasVtable() const;
+    int getNumMembers() const;
+    int getNumDeclaredMembers() const;
+    const ClassMember& getMember(int index) const;
+    const ClassMember& getDeclaredMember(int index) const;
+    const ClassMember* getMemberByName(const char* name) const;
+    bool hasDeclaredDefault(int index) const;
+    const void* getDeclaredDefault(int index) const;
+    // The value of the named custom attribute (an hkVariant), or null.
+    const void* getAttribute(const char* name) const;
+
 private:
     const char* m_name;
     const Class* m_parent;

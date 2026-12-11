@@ -43,11 +43,13 @@ void JobManagerCheckJobEnd();
 // The goals' level start (0x002DF198).
 void JobManagerStartLevelGoals();
 // The animation streamer (game world +0x1281D4): update 0x00345EB8, end of
-// frame 0x0034688C, its two statistics 0x00346AF8 / 0x00346B84.
+// frame 0x0034688C. It is the level's physics::ResourceManager; the two
+// statistics forward to ResourceManager::BodyCount (0x00346AF8) and
+// ResourceManager::PhantomCount (0x00346B84).
 void AnimStreamerUpdate(void* streamer, float dt);
 void AnimStreamerEndFrame(void* streamer);
-uint32_t AnimStreamerBytesQueued(void* streamer);
-uint32_t AnimStreamerField118(void* streamer);
+uint32_t PhysicsBodyCount(void* streamer);
+uint32_t PhysicsPhantomCount(void* streamer);
 // Pose blending pass of the animation module after the entities
 // (0x0034F3A0).
 void AnimFinishPoses();

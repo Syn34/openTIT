@@ -7,6 +7,9 @@
 #pragma once
 
 #include "sly/physics/PhysicsWorld.h"
+#include "ape/math/ApeBounds.h"
+
+#include <cstdint>
 
 namespace sly {
 namespace physics {
@@ -38,6 +41,8 @@ public:
     using ConvexShapeAdapter::ConvexShapeAdapter;
     void getFirstVertex(ape::Vec4& out) const;
     void getCentre(ape::Vec4& out) const;
+    // Vertex ids 0..7 select a corner by the signs of their bits (x = bit 0, ...).
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const;
 };
 
 class SphereShape : public ConvexShapeAdapter {
@@ -47,18 +52,24 @@ public:
     void getCentre(ape::Vec4& out) const;
     void getSupportingVertex(const ape::Vec4& direction, SupportVertex& out) const;
     ape::Vec4* getCollisionSpheres(ape::Vec4* spheresOut) const;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const;
+    void getAabb(const ape::Matrix34& localToWorld, float tolerance, ape::Aabb& out) const;
 };
 
 class CapsuleShape : public ConvexShapeAdapter {
 public:
     using ConvexShapeAdapter::ConvexShapeAdapter;
     void getFirstVertex(ape::Vec4& out) const;
+    void getCentre(ape::Vec4& out) const;
+    // Vertex id 0 is the segment's first end point, id 16 (its byte offset) the second.
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const;
 };
 
 class CylinderShape : public ConvexShapeAdapter {
 public:
     using ConvexShapeAdapter::ConvexShapeAdapter;
     void getFirstVertex(ape::Vec4& out) const;
+    void getCentre(ape::Vec4& out) const;
 };
 
 class ConvexVerticesShape : public ConvexShapeAdapter {

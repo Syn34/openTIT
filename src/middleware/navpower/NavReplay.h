@@ -20,7 +20,7 @@ using small::Vec3;
 // Opaque argument types that the recorder only passes through to sinks.
 struct Rotation;
 struct Color;
-struct Slot14Value;  // NOTE: pointer argument of unknown type (no caller seen yet)
+struct Slot14Value;  // NOTE: box extents (CreateObstacle "boxExtents"); layout unknown
 struct Slot17Value;  // NOTE: pointer argument of unknown type (no caller seen yet)
 
 enum Category : int32_t {

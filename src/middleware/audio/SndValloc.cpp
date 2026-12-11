@@ -1,0 +1,241 @@
+// 989snd voice release paths (src/common/valloc.cpp, snd_synth_interface.cpp).
+#include "middleware/audio/SndValloc.h"
+
+#include <atomic>
+#include <initializer_list>
+
+#include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndLog.h"
+#include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndVoices.h"
+
+namespace snd::voice { extern uint32_t g_voiceTableState; }
+
+namespace snd::valloc {
+
+struct HwVoiceControl {
+    std::atomic<uint64_t> state_0;
+    uint8_t pad_8[4];
+    float level_C;  // release level/rate; finished once >= 0.2 after a key-off
+};
+struct HwVoicePlay {
+    std::atomic<uint32_t> flags_0;  // bit 0: playing
+};
+
+namespace {
+
+using hand::SoundInstance;
+
+// Allocation callback reasons.
+constexpr int32_t kVoiceReleased = 2;
+constexpr int32_t kVoiceKeyedOff = 3;
+
+// Full voice slot (0x68 bytes on PS3).
+struct VoiceSlot;
+using VoiceCallback = void (*)(VoiceSlot* slot, SoundInstance* owner, int32_t reason);
+struct VoiceSlot {
+    VoiceSlot* next_0;       // active-voice list link
+    uint8_t pad_4[4];
+    int8_t field_8;
+    int8_t field_9;
+    int8_t group_A;          // playing group, -1/out of range = none
+    int8_t dataType_B;       // 0..4
+    int32_t field_C;
+    int32_t inUse_10;
+    uint8_t pad_14[4];
+    int32_t field_18;
+    int32_t field_1C;
+    int32_t field_20;
+    int32_t field_24;
+    SoundInstance* owner_28;
+    VoiceCallback callback_2C;
+    int32_t field_30;
+    uint8_t pad_34[4];
+    int32_t field_38;
+    uint8_t pad_3C[4];
+    int32_t field_40;
+    uint8_t pad_44[4];
+    int32_t field_48;
+    uint8_t pad_4C[4];
+    float gain_50[3];        // reset to 1.0
+    int32_t field_5C;
+    SynthVoiceContext* context_60;
+    int32_t field_64;
+};
+static_assert(sizeof(void*) != 4 || sizeof(VoiceSlot) == 0x68, "PS3 layout");
+
+VoiceSlot* Slots() { return reinterpret_cast<VoiceSlot*>(voice::g_voiceAllocs); }
+
+VoiceSlot* g_activeVoices = nullptr;       // 0x00F8E884
+int32_t g_freeVoicesByType[5] = {};        // 0x011D86BC
+int32_t g_playingPerGroup[32] = {};        // 0x011D86D4
+
+// Request bitmaps consumed by the synth tick (one bit per voice).
+uint32_t g_playingMask[8] = {};            // 0x011D83E0
+uint32_t g_startedMask[8] = {};            // 0x011D8420  NOTE: started but not yet confirmed
+uint32_t g_waitingMask[8] = {};            // 0x011D8460: allocated, waiting to start
+uint32_t g_keyOffMask[8] = {};             // 0x011D84A0
+uint32_t g_silenceMask[8] = {};            // 0x011D84E0  NOTE: also set when a slot is reset
+
+// Free synth contexts, one fixed-capacity stack per pool.
+struct ContextPool {
+    SynthVoiceContext** items;
+    int32_t count;
+    int32_t capacity;
+};
+ContextPool g_contextPools[8] = {};        // 0x011D8914
+
+constexpr const char* kFile = "src/common/valloc.cpp";
+void Report(const char* fmt, int line) { ErrorPrintf(fmt, kFile, line); }
+
+bool ValidVoice(int32_t v) { return v >= 0 && v < static_cast<int32_t>(voice::g_voiceCount); }
+
+// Visits each voice in the instance's bitmap. Reports (but still visits) voices whose slot
+// does not agree that the instance owns them.
+template <typename Fn>
+void ForEachInstanceVoice(SoundInstance* instance, int line, Fn fn) {
+    const int words = voice::VoiceMaskWords();
+    for (int w = 0; w < words; ++w) {
+        for (int v = w * 32; v < w * 32 + 32 && ValidVoice(v); ++v) {
+            const uint32_t bit = 1u << (v & 31);
+            if (!(instance->voiceBits_14[w] & bit)) continue;
+            VoiceSlot& slot = Slots()[v];
+            if (!slot.inUse_10 || slot.owner_28 != instance || !slot.callback_2C) {
+                Report("%s(%d) : Bad voice channel.\n", line);
+                Report("%s(%d) : Invalid parameter.\n", line + 1);
+            }
+            if (slot.owner_28 == instance) fn(v, w, bit, slot);
+        }
+    }
+}
+
+// A voice that never got to start is dropped immediately.
+void DropWaitingVoice(SoundInstance* instance, int v, int w, uint32_t bit, VoiceSlot& slot) {
+    g_waitingMask[w] &= ~bit;
+    instance->voiceBits_14[w] &= ~bit;
+    if (slot.callback_2C) slot.callback_2C(&slot, slot.owner_28, kVoiceReleased);
+    FreeVoice(v, false);
+}
+
+}  // namespace
+
+// @func 0x006F5D54 InitVoiceContextPools
+// TU static initializer: empties the free-context pools. NOTE: the original also finishes
+// constructing the interface object at 0x011D885C (vtable 0x00B6B754); see SndThreads.cpp.
+void InitVoiceContextPools() {
+    for (int i = 0; i < 5; ++i) g_contextPools[i] = ContextPool{};
+}
+
+// @func 0x007106BC HwVoiceRequestStop
+void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
+    constexpr uint64_t kKeyOff = 0x4;
+    constexpr uint64_t kStop = 0x20;
+    constexpr uint64_t kKeepOnStop = 0xFC0000C0u;
+    HwVoiceControl* control = voice->control_10;
+    control->level_C = 1.0e6f;
+    uint64_t old = control->state_0.load();
+    uint64_t next;
+    do {
+        if (immediate) {
+            next = old & kKeepOnStop;
+            if (old & kStop) next |= old & 0xFFFFFFFF00000000ull;  // already stopping: keep its upper state
+            next |= kStop;
+        } else {
+            next = old | kKeyOff;
+        }
+    } while (!control->state_0.compare_exchange_weak(old, next));
+}
+
+// @func 0x006EFE90 ReleaseVoiceContext
+void ReleaseVoiceContext(SynthVoiceContext* ctx) {
+    HwVoice* primary = ctx->primary_6C;
+    const bool playing = primary->play_14->flags_0.load(std::memory_order_acquire) & 1;
+    const bool faded = primary->control_10->level_C >= 0.2f;
+    if (playing || !faded) HwVoiceRequestStop(primary, true);
+    if (ctx->secondary_70) HwVoiceRequestStop(ctx->secondary_70, true);
+
+    ContextPool& pool = g_contextPools[ctx->pool_68];
+    if (pool.count != pool.capacity) pool.items[pool.count++] = ctx;
+}
+
+// @func 0x006E7EC0 ResetVoice
+void ResetVoice(int32_t v) {
+    if (!ValidVoice(v)) Report("%s(%d) : Invalid parameter.\n", 0xB1);
+    VoiceSlot& slot = Slots()[v];
+    slot = VoiceSlot{};
+    slot.field_8 = slot.field_9 = slot.dataType_B = -1;
+    slot.field_1C = -1;
+    slot.gain_50[0] = slot.gain_50[1] = slot.gain_50[2] = 1.0f;
+
+    const int w = v / 32;
+    const uint32_t bit = 1u << (v & 31);
+    g_silenceMask[w] |= bit;
+    for (uint32_t* mask : {g_waitingMask, g_keyOffMask, g_playingMask, g_startedMask,
+                           voice::g_pauseVoiceMask, voice::g_resumeVoiceMask, voice::g_updateMaskA,
+                           voice::g_updateMaskB, voice::g_pitchUpdateMask, voice::g_updateMaskD})
+        mask[w] &= ~bit;
+}
+
+// @func 0x006E80CC FreeVoice
+void FreeVoice(int32_t v, bool keepContext) {
+    if (!ValidVoice(v)) Report("%s(%d) : Invalid parameter.\n", 0x101);
+    VoiceSlot* slot = &Slots()[v];
+
+    // Unlink from the active list.
+    if (g_activeVoices == slot) {
+        g_activeVoices = slot->next_0;
+    } else {
+        for (VoiceSlot* p = g_activeVoices; p; p = p->next_0)
+            if (p->next_0 == slot) { p->next_0 = slot->next_0; break; }
+    }
+
+    const int group = slot->group_A;
+    if (group >= 0 && group < 32 && slot->inUse_10 == 1) {
+        if (voice::g_voiceTableState && g_playingPerGroup[group] == 0)
+            Report("%s(%d) : Invalid playing group count.\n", 0x123);
+        if (g_playingPerGroup[group]) --g_playingPerGroup[group];
+    }
+
+    const int type = slot->dataType_B;
+    if (type < 0 || type >= 5) {
+        Report("%s(%d) : Invalid data type.\n", 0x135);
+        Report("%s(%d) : Invalid parameter.\n", 0x136);
+    } else {
+        ++g_freeVoicesByType[type];
+    }
+
+    if (!keepContext) ReleaseVoiceContext(slot->context_60);
+    ResetVoice(v);
+}
+
+// @func 0x006E9780 KeyOffInstanceVoices
+void KeyOffInstanceVoices(SoundInstance* instance) {
+    if (!instance) {
+        Report("%s(%d) : Invalid parameter.\n", 0x4A8);
+        return;
+    }
+    r8::ApiSynthLock();
+    ForEachInstanceVoice(instance, 0x4BE, [instance](int v, int w, uint32_t bit, VoiceSlot& slot) {
+        if (g_waitingMask[w] & bit) {
+            DropWaitingVoice(instance, v, w, bit, slot);
+        } else if (g_playingMask[w] & bit) {
+            g_keyOffMask[w] |= bit;
+            if (slot.callback_2C) slot.callback_2C(&slot, slot.owner_28, kVoiceKeyedOff);
+        }
+    });
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006EA104 SilenceInstanceVoices
+void SilenceInstanceVoices(SoundInstance* instance) {
+    r8::ApiSynthLock();
+    ForEachInstanceVoice(instance, 0x564, [instance](int v, int w, uint32_t bit, VoiceSlot& slot) {
+        if (g_waitingMask[w] & bit)
+            DropWaitingVoice(instance, v, w, bit, slot);
+        else if ((g_playingMask[w] | g_startedMask[w]) & bit)
+            g_silenceMask[w] |= bit;
+    });
+    r8::ApiSynthUnlock();
+}
+
+}  // namespace snd::valloc

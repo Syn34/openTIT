@@ -98,6 +98,9 @@ public:
     Type GetType() const override;
     void SetVec2(const float value[2]) override;
     const float* Get() const { return m_value; }
+    // One component (0 x, 1 y).
+    // @func 0x0074C448 TuningVec2::At
+    const float& At(int index) const { return m_value[index]; }
 private:
     float m_value[2];
 };

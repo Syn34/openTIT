@@ -1944,8 +1944,8 @@ void SlyGame::EnterMainState(int state)
         AnimLoadSkeletonFile(files.skeletonFiles[i], files.skeletonIds[i]);
     for (uint32_t i = 0; i < files.skelMapFiles.Count(); ++i)
         anim::LoadSkeletonMapFile(files.skelMapFiles[i], files.skelMapIds[i]);
-    animStreamBytes = AnimStreamerBytesQueued(animStreamer);
-    animStreamField118 = AnimStreamerField118(animStreamer);
+    animStreamBytes = PhysicsBodyCount(animStreamer);
+    animStreamField118 = PhysicsPhantomCount(animStreamer);
     g_spawnManager->LinkGroups();
     levels::ai::GetAIManager()->OnLevelLoaded();
     game::GetFxManager()->ClearShakes();

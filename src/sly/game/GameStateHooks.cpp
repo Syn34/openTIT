@@ -77,8 +77,16 @@ void AnimStreamerEndFrame(void*)
     if (physics::World* world = physics::CurrentWorld())
         world->RunQueuedRayCasts();
 }
-uint32_t AnimStreamerBytesQueued(void*) { return 0; }
-uint32_t AnimStreamerField118(void*) { return 0; }
+uint32_t PhysicsBodyCount(void* streamer)
+{
+    auto* manager = static_cast<physics::ResourceManager*>(streamer);
+    return manager ? static_cast<uint32_t>(manager->BodyCount()) : 0;
+}
+uint32_t PhysicsPhantomCount(void* streamer)
+{
+    auto* manager = static_cast<physics::ResourceManager*>(streamer);
+    return manager ? static_cast<uint32_t>(manager->PhantomCount()) : 0;
+}
 void AnimFinishPoses() { anim::FinishPendingPoses(); }
 void FxManagerUpdate(float dt)
 {

@@ -5,6 +5,7 @@
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavTune.h"
 
 namespace navpower::api {
 
@@ -93,6 +94,17 @@ void Repulsor::SetBulk(float bulk) {
     NavLock lock;
     replay::LogRepulsorSetBulk(replayId_74, bulk);
     bulk_34 = bulk;
+}
+
+// @func 0x006CC018 Repulsor::SetRadiusData
+void Repulsor::SetRadiusData(const replay::RadiusData* data) {
+    NavLock lock;
+    replay::LogRepulsorSetRadiusData(replayId_74, data);
+    replay::RadiusData valid;
+    tune::ValidateRadiusData(&valid, data);
+    radius_28 = valid.radius;
+    outerCushion_2C = valid.outerCushion;
+    innerCushion_30 = valid.innerCushion;
 }
 
 // @func 0x006CC6AC Repulsor::SetRepulsorType

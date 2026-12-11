@@ -153,6 +153,18 @@ void StreamBlock::Release() {
 }
 uint32_t g_releasedBlockCount = 0;
 
+// @func 0x00704EC0 FlagEntryTable::Reset
+// Clears the header counters and every entry's second word and flags (the first word of
+// each entry is left alone).
+void FlagEntryTable::Reset() {
+    field_4 = field_8 = field_C = field_10 = 0;
+    for (Entry& e : entries_14) {
+        e.field_4 = 0;
+        e.flagA_8 = 0;
+        e.flagB_9 = 0;
+    }
+}
+
 // @func 0x00705368 FlagEntryTable::ClearFlagA
 int FlagEntryTable::ClearFlagA(int index) {
     Entry& e = entries_14[index];

@@ -21,7 +21,12 @@ struct BallSocketSettings {
     std::uint8_t bodiesToNotify = 0;          // bit per body that gets breach callbacks
     float maxImpulse = 3.40282e38f;           // linear impulse limit
     float inertiaStabilizationFactor = 0.0f;
+    std::uint8_t solvingMethod = 0;           // hkpConstraintAtom::SolvingMethod
+    std::int8_t stabilizationEnabled = 0;     // setup-stabilisation atom switch
 };
+
+// hkpConstraintAtom::SolvingMethod.
+enum class SolvingMethod : int { Stabilized = 0, Old = 1 };
 
 // Common interface of the constraint datas that own a ball-socket atom.
 class BallSocketConstraintBase {
@@ -29,6 +34,10 @@ public:
     void setMaximumLinearImpulse(float maxImpulse);
     float getMaximumLinearImpulse() const;
     Result getInertiaStabilizationFactor(float& factorOut) const;
+    // Clamps the factor to [0, 1].
+    Result setInertiaStabilizationFactor(float factor);
+    // The stabilised method also switches the setup-stabilisation atom on.
+    void setSolvingMethod(SolvingMethod method);
     void setBodyToNotify(int bodyIndex);
     std::uint8_t getNotifiedBodyIndex() const;
 
@@ -36,8 +45,15 @@ protected:
     BallSocketSettings m_settings;
 };
 
-class BallAndSocketConstraintData : public BallSocketConstraintBase {};
-class HingeConstraintData : public BallSocketConstraintBase {};
+class BallAndSocketConstraintData : public BallSocketConstraintBase {
+public:
+    // Needs runtime data (3 solver results) when asked for, or for an impulse limit.
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
+};
+class HingeConstraintData : public BallSocketConstraintBase {
+public:
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
+};
 class LimitedHingeConstraintData : public BallSocketConstraintBase {
 public:
     void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
@@ -55,6 +71,32 @@ struct RackAndPinionConstraintData { void getRuntimeInfo(bool, ConstraintRuntime
 struct HingeLimitsData { void getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const; };
 struct RagdollLimitsData { void getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const; };
 struct SimpleContactConstraintData { void getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const; };
+
+// Constraint datas that need runtime data (solver results) only when asked for it.
+struct PointToPlaneConstraintData { void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const; };
+struct StiffSpringConstraintData { void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const; };
+struct PulleyConstraintData { void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const; };
+struct RotationalConstraintData { void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const; };
+struct WheelConstraintData { void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const; };
+
+// Constraint chains: per-link solver results.
+struct BallSocketChainData {
+    int numConstraintInfos = 0; // +0x1C: links
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
+};
+struct StiffSpringChainData {
+    int numConstraintInfos = 0; // +0x1C
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
+};
+// Powered chains always keep their runtime: 6 results per link, 2 more 8-byte motor
+// states per link, and one (4-aligned) byte flag per link.
+struct PoweredChainData {
+    int numConstraintInfos = 0; // +0x1C
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
+};
+
+// hkpConstraintData::addInstance: a new instance starts with zeroed runtime data.
+void clearConstraintRuntime(void* runtime, int sizeOfRuntime);
 
 // Constraint data assembled from a command stream at runtime.
 struct GenericConstraintData {

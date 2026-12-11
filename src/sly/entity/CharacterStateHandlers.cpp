@@ -42,6 +42,7 @@
 #include "sly/game/AudioVoices.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/SplineSurface.h"
+#include "agl/AglRenderTarget.h"
 #include "ape/world/ApeDefTypes.h"
 
 #include <algorithm>
@@ -109,7 +110,7 @@ const StateHandler kStateHandlers[59] = {
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
-    &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
+    &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, &Character::HandleState35, &Character::HandleState35, &Character::HandleState37, nullptr,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, &Character::HandleState47, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
@@ -3270,7 +3271,7 @@ struct AttachSplineData {
     ape::Vec3 entryVelocity;                 // +0x00 movement when the attach started (x/z used)
     uint8_t pad10[0x20];
     ape::world::ApeSplineInstance* spline;   // +0x30 the spline ridden
-    uint8_t pad34[4];
+    ape::world::ApeSplineInstance* facing;   // +0x34 pole: spline the body faces away from (may be null)
     float t;                                 // +0x38 position along it, 0..1
     uint8_t pad3C[4];
     float turnYaw;                           // +0x40 rail turnaround spin (radians)
@@ -4067,6 +4068,457 @@ bool Character::HandleState33(const StateMessage& msg)
     ape::Matrix34NormalizeAxes(frame);
     physics->field_60 = frame;
     classBits |= kClass_GrindFrame;
+    return true;
+}
+
+namespace {
+
+// Layer 1 data while climbing a pole or a chain.
+struct PoleData {
+    float halfLengthT;                    // +0x00 half the body height as a fraction of the pole's length (at most 0.5; poles only)
+    float speed;                          // +0x04 signed climbing speed along the pole (towards t = 1 is positive)
+    float slipSpeed;                      // +0x08 ice: sliding speed along the pole
+    float roll;                           // +0x0C turnaround spin about the facing axis (radians), eased back to 0
+    float landOffset;                     // +0x10 forward offset left over from the landing, eased to 0
+    audio::VoiceId superVoice;            // +0x14 sound of the super charge
+    camera::DefaultCameraMode* superCamera;   // +0x18 camera whose settings the super charge changed
+};
+
+// AttachSplineData::flags bit of the pole.
+constexpr uint16_t kPole_Ice = 0x4000;    // icy pole: the character slides down it
+
+enum PoleStep : int {
+    kPole_Land = 0, kPole_Idle = 1, kPole_ClimbUp = 2, kPole_ClimbDown = 3,
+    kPole_SuperCharge = 4, kPole_SuperUp = 5, kPole_SuperDown = 6,
+};
+constexpr int kAttachKind_Chain = 3;
+constexpr int kAbility_PoleSuper = 0x1F;
+constexpr uint32_t kAction_PoleSuper = 13;          // the super button (same action as the super grind)
+constexpr uint64_t kClass_OnPole = 0x80;            // NOTE: set every update, same bit as kClass_StateBusy
+constexpr uint64_t kClass_PoleSuperSlide = 0x2000;
+constexpr uint32_t kAttachKind_BlendLandPole = 0x10000000u;   // NOTE: the pole tests this bit for the land blend
+constexpr uint32_t kType_PoleCarrier = 44;          // NOTE: entity type bit; its world object orients the pole
+
+// Idle clips facing up / hanging reversed (0x00ACB0A8 on the stack).
+constexpr uint32_t kPoleIdleClips[2] = {0x8C78FE81u, 0x93101FADu};
+// Climb loops up / down (0x00ACB0B0), picked by direction xor reversed.
+constexpr uint32_t kPoleClimbClips[2] = {0xC64044B2u, 0x373A2CF9u};
+// Super slide start / loop clips for steps 5 and 6 (records at 0x00ACB0B8).
+constexpr uint32_t kPoleSuperStartClips[2] = {0x340F3861u, 0x6C38C468u};
+constexpr uint32_t kPoleSuperLoopClips[2] = {0x964FD2A5u, 0x5E5129BEu};
+constexpr uint32_t kClip_PoleSuperChargeStart = 0xEBF8F43Au;
+constexpr uint32_t kClip_PoleSuperChargeLoop = 0xACC2B7ACu;
+
+// Length of a spline instance's path (0x0074CFB0).
+// @func 0x0074CFB0 SplineLength
+float SplineLength(const ape::world::ApeSplineInstance* spline)
+{
+    return spline->GetSplineDef()->m_spline.GetLength();
+}
+
+ApproachProfile ProfileOf(const ape::TuningVec3& v)
+{
+    return {v.Get()[0], v.Get()[1], v.Get()[2]};
+}
+
+} // namespace
+
+// Climbing a pole (state 35) or a chain (state 36). The stick moves the
+// character along the pole as it looks on screen: only the part of the
+// stick within Pole.InputAngleLimit of the pole's screen direction counts
+// (fading out up to the limit's second angle). Steps (layer 2):
+//   0 land: the land clip and script, the facing is taken from the pole;
+//     after LandTimeMin stick or super input cut it short.
+//   1 idle, 2/3 climb up/down at up to Climb.Pole.SpeedMax (Pole.Accel), a
+//     pole bending past TurnaroundAngle turns the character over (spun back
+//     in with TurnaroundParams).
+//   4 super charge (super button held): Pole.SuperMode 0 shoots off as soon
+//     as the stick points along the pole, mode 1 on release; the default
+//     camera gets the Pole.Super* settings while charging.
+//   5/6 super slide up/down at SuperSpeedMax (SuperAccel), glowing, until the
+//     speed drops to the normal range (mode 1 after SuperDelay, else once
+//     the button was released) and normal climbing resumes.
+// Icy poles (kPole_Ice) add a slide under Ice.SlipGravity with SlipFriction;
+// sliding off an end that lets go drops the character. The body hangs at
+// Climb.Pole.Offset from the pole, turned towards the facing spline, the
+// carrier object or (chains) kept at its facing, blended in by RotParams.
+// @func 0x00153A28 Character::HandleState35
+bool Character::HandleState35(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* pole = reinterpret_cast<PoleData*>(StateData(1));
+    const float dt = msg.dt;
+    auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_Fx));
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        const bool leavingSuper = msg.layer == 2 && uint32_t(msg.state) >= kPole_SuperCharge &&
+                                  uint32_t(msg.newState) < kPole_SuperCharge;
+        if (msg.layer <= 1 || leavingSuper) {
+            PlayCharacterScript(0, true);
+            if (fx && fx->CurrentMode() == components::FxComponent::kMode_Glow)
+                fx->SetMode(components::FxComponent::kMode_None);
+            audio::StopVoice(pole->superVoice, true);
+            if (camera::DefaultCameraMode* cam = pole->superCamera) {
+                cam->targetSettings.fov = g_cameraDefaultFOV.Get();
+                cam->targetSettings.lookAheadXZ = g_cameraDefaultLookAheadXZ.Get();
+                cam->targetSettings.lookAheadY = g_cameraDefaultLookAheadY.Get();
+                cam->targetSettings.lookAtYUpInterp = g_cameraDefaultLookAtYUpInterp.Get();
+                cam->targetSettings.lookAtYDownInterp = g_cameraDefaultLookAtYDownInterp.Get();
+                pole->superCamera = nullptr;
+            }
+            SetClassBit(kClass_PoleSuperSlide, false);
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    SetClassBit(kClass_OnPole, true);
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const bool isChain = GetState(1) == kAttachKind_Chain;
+    ape::Vec3 tangent{};
+    spline->EvaluateTangent(data->t, tangent, false);
+
+    // Stick along the pole as seen through the camera.
+    float stick = input->magnitude;
+    bool backward = false;
+    if (stick >= 1e-5f) {
+        ape::Vec3 onScreen = tangent;
+        ape::Matrix34RotateVectorInPlace(onScreen, g_game->mainView->view);
+        onScreen.z = 0.0f;
+        ape::Vec3Normalize(onScreen);
+        const ape::Vec3 push{input->move.x, -input->move.z, 0.0f, 0.0f};
+        const float along = Dot3(onScreen, push);
+        const float* limit = g_characterMoveClimbPoleInputAngleLimit.Get();
+        const float off = ape::AngleFromCosine(std::fabs(along));
+        const float fade = std::clamp((off - limit[0] * kDegToRad) / ((limit[1] - limit[0]) * kDegToRad), 0.0f, 1.0f);
+        stick *= 1.0f - fade;
+        backward = along < 0.0f;
+        if (backward && (data->flags & kSidle_ForwardOnly)) {
+            backward = false;
+            stick = 0.0f;
+        }
+    }
+
+    if (!isChain)
+        pole->halfLengthT = std::min(physics->CollisionSize().y / SplineLength(spline), 0.5f);
+
+    components::AnimComponent* anim = AnimOf(this);
+    const bool reversed = (data->flags & kSidle_Reversed) != 0;
+    const bool superHeld = AbilityUsable(kAbility_PoleSuper) && input->IsHeld(kAction_PoleSuper);
+    // Moves along the pole at `speed`; false when an end stopped it.
+    auto advance = [&](float speed) {
+        const float t = data->t + speed / SplineLength(spline) * dt;
+        const float clamped = std::clamp(t, pole->halfLengthT, 1.0f - pole->halfLengthT);
+        data->t = clamped;
+        return clamped == t;
+    };
+    // Climbing control in 0..1 from the stick.
+    auto climbControl = [&]() {
+        const float k = std::min((stick - tuning.climbJoyMin) / (1.0f - tuning.climbJoyMin), 1.0f);
+        return k > 0.0f ? k : 0.0f;
+    };
+
+    const int step = GetState(2);
+    switch (step) {
+    case kPole_Land: {
+        if (FramesInState(2) == 0) {
+            const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+            const float blend = (kind.flags & kAttachKind_BlendLandPole) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
+            anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1, 0);
+            PlayCharacterScript(0, true);
+            StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name),
+                              0, true);
+            // Poles: hang reversed when the pole runs against the body's up
+            // (unless it is forward only); chains are always climbed reversed.
+            bool flip = true;
+            if (!isChain)
+                flip = Dot3(tangent, transform.yAxis) < 0.0f && !(data->flags & kSidle_ForwardOnly);
+            data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (flip ? kSidle_Reversed : 0));
+            data->t = std::clamp(data->t, pole->halfLengthT, 1.0f - pole->halfLengthT);
+            if (data->flags & kPole_Ice) {
+                const ape::Vec3 flat{data->entryVelocity.x, 0.0f, data->entryVelocity.z, 0.0f};
+                pole->slipSpeed = Dot3(tangent, flat);
+            }
+            // Start from where the body is, eased onto the pole offset.
+            ape::Vec3 onPole{};
+            spline->EvaluatePosition(data->t, onPole, false);
+            const ape::Vec3 center = physics->BodyCenter();
+            const ape::Vec3 rel{onPole.x - center.x, onPole.y - center.y, onPole.z - center.z, 0.0f};
+            pole->landOffset = Dot3(transform.zAxis, rel) - tuning.climbPoleOffset.z;
+        } else {
+            pole->landOffset = ApproachWithProfile(pole->landOffset, 0.0f, dt,
+                                                        ProfileOf(g_characterMoveClimbPoleLandInterp), nullptr);
+        }
+        const bool cutShort = TimeInState(2) >= g_characterMoveClimbPoleLandTimeMin &&
+                              (stick >= tuning.climbJoyMin || superHeld);
+        if (anim->IsDone(0, false) || cutShort) {
+            pole->landOffset = 0.0f;
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        break;
+    }
+    case kPole_Idle: {
+        if (superHeld) {
+            SetState(2, kPole_SuperCharge);
+            return false;
+        }
+        PlayCharacterScript(0, true);
+        audio::StopVoice(pole->superVoice, true);
+        pole->speed = 0.0f;
+        const float low = pole->halfLengthT;
+        float high = 1.0f - pole->halfLengthT;
+        if (data->flags & kPole_Ice)
+            high -= g_characterMoveClimbPoleIceEndDist / SplineLength(spline);
+        const bool room = backward ? data->t > low : data->t < high;
+        if (stick >= tuning.climbJoyMin && room) {
+            SetState(2, backward ? kPole_ClimbDown : kPole_ClimbUp);
+            return false;
+        }
+        if (FramesInState(2) == 0)
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kPoleIdleClips[reversed ? 1 : 0], 0, true, -1, 0);
+        break;
+    }
+    case kPole_ClimbUp:
+    case kPole_ClimbDown: {
+        float target = climbControl() * tuning.climbPoleSpeedMax;
+        if (backward)
+            target = -target;
+        if (superHeld)
+            target = 0.0f;
+        const float maxChange = g_characterMoveClimbPoleAccel * dt;
+        const float change = std::clamp(target - pole->speed, -maxChange, maxChange);
+        const float newSpeed = pole->speed + change;
+        if (step == kPole_ClimbUp ? newSpeed <= 0.0f : newSpeed >= 0.0f) {
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        // Heading the way the body is upright: a pole bending too far from
+        // vertical turns the character over.
+        if ((step == kPole_ClimbDown) != reversed) {
+            const float up = reversed ? -tangent.y : tangent.y;
+            if (ape::AngleFromCosine(up) >= g_characterMoveClimbPoleTurnaroundAngle * kDegToRad) {
+                data->flags ^= kSidle_Reversed;
+                pole->roll = kPi;
+                SetState(2, kPole_Idle);
+                return false;
+            }
+        }
+        pole->speed = newSpeed;
+        if (!advance(pole->speed)) {
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        if (FramesInState(2) == 0) {
+            const int clip = (reversed ? 1 : 0) ^ (step == kPole_ClimbDown ? 1 : 0);
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kPoleClimbClips[clip], 0, true, -1, 0);
+        }
+        anim->SetLayerSpeed(std::fabs(pole->speed) / tuning.climbPoleAnimSpeed, 0);
+        break;
+    }
+    case kPole_SuperCharge: {
+        if (FramesInState(2) == 0) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PoleSuperChargeStart, 0, false, -1, 0);
+            PlayCharacterScript(kClip_PoleSuperChargeStart, false);
+            pole->superVoice = audio::PlaySound(sounds[3], nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+            GameCamera* gameCamera = g_game->camera;
+            camera::CameraMode* top = gameCamera ? gameCamera->TopMode() : nullptr;
+            if (top && top->GetType() == camera::kCamMode_Default) {
+                auto* cam = static_cast<camera::DefaultCameraMode*>(top);
+                pole->superCamera = cam;
+                cam->targetSettings.fov = g_characterMoveClimbPoleSuperFOV;
+                cam->targetSettings.lookAheadXZ = g_characterMoveClimbPoleSuperLookAheadXZ;
+                cam->targetSettings.lookAheadY = g_characterMoveClimbPoleSuperLookAheadY;
+                cam->targetSettings.lookAtYUpInterp = g_characterMoveClimbPoleSuperLookAtYUpInterp;
+                cam->targetSettings.lookAtYDownInterp = g_characterMoveClimbPoleSuperLookAtYDownInterp;
+            }
+        }
+        if (!AbilityUsable(kAbility_PoleSuper)) {
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        // Shoot off along the pushed direction while there is room: at once
+        // in SuperMode 0, on release otherwise.
+        const bool room = backward ? data->t > pole->halfLengthT : data->t < 1.0f - pole->halfLengthT;
+        const bool held = input->IsHeld(kAction_PoleSuper);
+        if (stick >= tuning.climbJoyMin && room && (g_characterMoveClimbPoleSuperMode == 0 || !held)) {
+            SetState(2, backward ? kPole_SuperDown : kPole_SuperUp);
+            return false;
+        }
+        if (!held) {
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        if (anim->IsDone(0, false)) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PoleSuperChargeLoop, 0, true, -1, 0);
+            PlayCharacterScript(kClip_PoleSuperChargeLoop, false);
+        }
+        break;
+    }
+    case kPole_SuperUp:
+    case kPole_SuperDown: {
+        // Layer 3 state 1 remembers that the slide was let go.
+        if (!(stick >= tuning.climbJoyMin && superHeld))
+            SetState(3, 1);
+        const float k = climbControl();
+        const int superMode = g_characterMoveClimbPoleSuperMode;
+        float target;
+        if (superMode == 0) {
+            target = input->IsHeld(kAction_PoleSuper) ? float(g_characterMoveClimbPoleSuperSpeedMax) : k * tuning.climbPoleSpeedMax;
+            if (backward)
+                target = -target;
+        } else if (FramesInState(2) == 0 || TimeInState(2) < g_characterMoveClimbPoleSuperDelay) {
+            // Mode 1 launches at full speed and keeps it for SuperDelay.
+            target = step == kPole_SuperUp ? float(g_characterMoveClimbPoleSuperSpeedMax)
+                                           : -float(g_characterMoveClimbPoleSuperSpeedMax);
+            pole->speed = target;
+        } else {
+            target = k * tuning.climbPoleSpeedMax;
+            if (backward)
+                target = -target;
+        }
+        const float maxChange = g_characterMoveClimbPoleSuperAccel * dt;
+        const float change = std::clamp(target - pole->speed, -maxChange, maxChange);
+        if (std::fabs(pole->speed + change) <= tuning.climbPoleSpeedMax && (superMode == 1 || GetState(3) == 1)) {
+            SetState(2, step - 3);   // back to climbing the same way
+            return false;
+        }
+        pole->speed += change;
+        if (!advance(pole->speed)) {
+            SetState(2, kPole_Idle);
+            return false;
+        }
+        const int dir = step - kPole_SuperUp;
+        if (FramesInState(2) == 0) {
+            anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, kPoleSuperStartClips[dir], 0, false, -1, 0);
+            PlayCharacterScript(ape::HashNameNoCase(ape::TempFormat("Super_Pole_%s_Start", dir == 0 ? "Up" : "Down")), false);
+        } else if (anim->IsDone(0, false)) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kPoleSuperLoopClips[dir], 0, true, -1, 0);
+        }
+        if (fx)
+            fx->SetMode(components::FxComponent::kMode_Glow);
+        SetClassBit(kClass_PoleSuperSlide, true);
+        break;
+    }
+    default:
+        break;
+    }
+
+    // Ice: slide under gravity along the pole; sliding off an end that lets
+    // go drops the character.
+    if (data->flags & kPole_Ice) {
+        const float accel = physics->ScaledGravity().y * g_characterMoveClimbPoleIceSlipGravity * tangent.y;
+        const bool against = accel * pole->speed < 0.0f;
+        const float friction = g_characterMoveClimbPoleIceSlipFriction.At(against ? 1 : 0);
+        const float maxSlip = g_characterMoveClimbPoleIceSlipSpeedMax;
+        pole->slipSpeed = std::clamp(pole->slipSpeed * (1.0f - friction * 60.0f * dt) + accel * dt, -maxSlip, maxSlip);
+        const float t = data->t + pole->slipSpeed / SplineLength(spline) * dt;
+        const float clamped = std::clamp(t, pole->halfLengthT, 1.0f - pole->halfLengthT);
+        data->t = clamped;
+        if (clamped != t) {
+            physics::SplineSurface surface;
+            surface.value_04 = -1.0f;
+            surface.value_08 = -1.0f;
+            physics::ReadSplineSurface(spline, &surface);
+            const bool letGo = (t < pole->halfLengthT && (surface.flags & physics::SplineSurface::kFlag_A8EA59B1)) ||
+                               (t > 1.0f - pole->halfLengthT && (surface.flags & physics::SplineSurface::kFlag_A8EA59B2));
+            if (letGo) {
+                physics->SetMovementMode(2);
+                SetState(0, 1);
+                SetState(1, 0);
+                return false;
+            }
+            pole->slipSpeed = 0.0f;
+        }
+    } else {
+        data->t = std::clamp(data->t, pole->halfLengthT, 1.0f - pole->halfLengthT);
+    }
+
+    // The body frame: y along the part of the pole the body covers.
+    ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    const float half = reversed ? -pole->halfLengthT : pole->halfLengthT;
+    ape::Vec3 top{}, bottom{};
+    spline->EvaluatePosition(data->t + half, top, false);
+    spline->EvaluatePosition(data->t - half, bottom, false);
+    frame.yAxis = {top.x - bottom.x, top.y - bottom.y, top.z - bottom.z, 0.0f};
+    float span = std::sqrt(Dot3(frame.yAxis, frame.yAxis));
+    if (span >= 1e-5f) {
+        frame.yAxis = Scaled(frame.yAxis, 1.0f / span);
+    } else {
+        spline->EvaluateTangent(data->t, frame.yAxis, false);
+        if (reversed)
+            frame.yAxis = Scaled(frame.yAxis, -1.0f);
+        span = physics->CollisionSize().y * 2.0f;
+    }
+
+    if (isChain) {
+        // Chains keep the body's facing.
+        frame.xAxis = Cross3(frame.yAxis, transform.zAxis);
+        frame.zAxis = Cross3(frame.xAxis, frame.yAxis);
+        ape::Matrix34NormalizeAxes(frame);
+    } else {
+        if (data->facing) {
+            // Face from the facing spline towards the pole.
+            ape::Vec3 from{};
+            data->facing->EvaluatePosition(data->t, from, false);
+            frame.zAxis = {top.x - from.x, top.y - from.y, top.z - from.z, 0.0f};
+            frame.xAxis = Cross3(frame.yAxis, frame.zAxis);
+            frame.zAxis = Cross3(frame.xAxis, frame.yAxis);
+        } else {
+            // Oriented by the pole's object, or the entity carrying it.
+            ape::Matrix34 ref = spline->GetWorld();
+            auto* carrier = static_cast<Entity*>(spline->GetUserData(kObjectTag_Entity));
+            if (carrier && carrier->HasTypeBit(kType_PoleCarrier) && carrier->object)
+                ref = carrier->object->GetWorld();
+            frame.xAxis = Cross3(frame.yAxis, ref.xAxis);
+            frame.zAxis = Cross3(frame.xAxis, frame.yAxis);
+            frame.xAxis = Cross3(frame.yAxis, frame.zAxis);
+        }
+        ape::Matrix34NormalizeAxes(frame);
+
+        // Blend from the current facing (stood up along the pole) by
+        // RotParams over the time spent on the pole.
+        ape::Matrix34 current = transform;
+        current.yAxis = frame.yAxis;
+        current.xAxis = Cross3(current.yAxis, current.zAxis);
+        current.zAxis = Cross3(current.xAxis, current.yAxis);
+        ape::Matrix34NormalizeAxes(current);
+        ape::Quat from{}, to{}, blended{};
+        ape::QuatFromMatrix34(from, current);
+        ape::QuatFromMatrix34(to, frame);
+        const float k = ApproachWithProfile(0.0f, 1.0f, TimeInState(1), ProfileOf(g_characterMoveClimbPoleRotParams), nullptr);
+        ape::QuatSlerp(blended, from, to, k);
+        ape::Matrix34 rotation;
+        ape::Matrix34FromQuat(rotation, blended, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        frame.xAxis = rotation.xAxis;
+        frame.yAxis = rotation.yAxis;
+        frame.zAxis = rotation.zAxis;
+        ape::Matrix34NormalizeAxes(frame);
+    }
+
+    // The turnaround spin eases out.
+    pole->roll = ApproachWithProfile(pole->roll, 0.0f, dt, ProfileOf(g_characterMoveClimbPoleTurnaroundParams), nullptr);
+    ape::Matrix34 spin;
+    ape::Matrix34RotationZ(pole->roll, spin);
+    ape::Matrix34PreMultiply(frame, spin);
+
+    // Hang the body at the pole offset (plus what is left of the landing
+    // offset) from the top of the covered span.
+    ape::Vec3 offset = tuning.climbPoleOffset;
+    offset.z += pole->landOffset;
+    ape::Matrix34RotateVectorInPlace(offset, frame);
+    const float reach = span * 0.5f;
+    frame.translation = {(top.x + bottom.x) * 0.5f + frame.yAxis.x * reach - offset.x,
+                         (top.y + bottom.y) * 0.5f + frame.yAxis.y * reach - offset.y,
+                         (top.z + bottom.z) * 0.5f + frame.yAxis.z * reach - offset.z, 0.0f};
+    physics->field_60 = frame;
+    SetClassBit(kClass_GrindFrame, true);
+    SetAbilityBits3(kAbility_PoleSuper, step >= kPole_SuperCharge ? 2 : 1);
     return true;
 }
 

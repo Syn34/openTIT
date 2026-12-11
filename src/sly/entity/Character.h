@@ -355,6 +355,7 @@ public:
     bool HandleState43(const StateMessage& msg);
     bool HandleState33(const StateMessage& msg);
     bool HandleState34(const StateMessage& msg);
+    bool HandleState35(const StateMessage& msg);   // states 35 (pole) and 36 (chain)
     bool HandleState37(const StateMessage& msg);
     bool HandleState40(const StateMessage& msg);
     bool HandleState41(const StateMessage& msg);

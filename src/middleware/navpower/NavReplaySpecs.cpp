@@ -47,6 +47,135 @@ void WritePathSpec(RecordWriter& w, const PathSpec& spec) {
     w.EndStruct();
 }
 
+// @func 0x006386D8 WriteObstacleData
+void WriteObstacleData(RecordWriter& w, const ObstacleData& data) {
+    w.BeginStruct("obstacle_data");
+    w.WriteU32("affectedLayers", data.affectedLayers, 1);
+    w.WriteFloat("penalty", data.penalty);
+    w.WriteU32("blockageFlags", data.blockageFlags, 1);
+    w.WriteU64("userData", data.userData, 1);
+    w.EndStruct();
+}
+
+// @func 0x00638A00 WritePathCreationOptions
+void WritePathCreationOptions(RecordWriter& w, const PathCreationOptions& options) {
+    w.BeginStruct("PathCreationOptions");
+    w.WriteInt("m_performInitialNavProbe", options.performInitialNavProbe);
+    w.WriteInt("m_performAdditionalSmoothing", options.performAdditionalSmoothing);
+    w.WriteInt("m_forceFirstPosOntoNavGraph", options.forceFirstPosOntoNavGraph);
+    w.EndStruct();
+}
+
+// @func 0x006B0DA8 WriteFollowerTune
+void WriteFollowerTune(RecordWriter& w, const FollowerTune& tune) {
+    w.BeginStruct("FollowerTune");
+    w.BeginStruct("Circulate");
+    w.WriteBool("m_enable", tune.circulateEnable);
+    w.WriteFloat("m_minTime", tune.circulateMinTime);
+    w.WriteFloat("m_maxTime", tune.circulateMaxTime);
+    w.EndStruct();
+    w.WriteFloat("m_startupSlowness", tune.startupSlowness);
+    w.WriteFloat("m_startupBulk", tune.startupBulk);
+    w.WriteFloat("m_packingPadding", tune.packingPadding);
+    w.EndStruct();
+}
+
+// @func 0x006B3D64 WriteMoverTune
+void WriteMoverTune(RecordWriter& w, const MoverTune& t) {
+    w.BeginStruct("MoverTune");
+    w.WriteFloat("m_speed", t.speed_0);
+    w.WriteFloat("m_maxSpeedFraction", t.maxSpeedFraction_4);
+    WriteRadiusData(w, t.radius_8);
+    w.WriteFloat("m_bulk", t.bulk_14);
+    w.WriteFloat("m_cruiseAcc", t.cruiseAcc_18);
+    w.WriteFloat("m_startStopAcc", t.startStopAcc_1C);
+    w.WriteInt("m_repulsorType", t.repulsorType_20);
+    w.WriteFloat("m_flockAcc", t.flockAcc_24);
+    w.WriteFloat("m_maxFlockAccDist", t.maxFlockAccDist_28);
+    w.WriteFloat("m_pathAcc", t.pathAcc_2C);
+
+    w.BeginStruct("CautionTune");
+    w.WriteFloat("m_speedX", t.cautionSpeedX_30);
+    w.WriteFloat("m_tightTurnDegrees", t.tightTurnDegrees_34);
+    w.EndStruct();
+
+    w.WriteFloat("m_backpedalFraction", t.backpedalFraction_38);
+    w.WriteU32("m_planLayer", t.planLayer_3C, 0);
+    w.WriteFloat("m_pathSharingPenalty", t.pathSharingPenalty_40);
+    w.WriteFloat("m_maxPathSharingPenalty", t.maxPathSharingPenalty_44);
+    w.WriteInt("m_obstacleMode", t.obstacleMode_48);
+    w.WriteU32("m_obstacleBlockageFlags", t.obstacleBlockageFlags_4C, 0);
+
+    w.BeginStruct("AutoObstacleTune");
+    w.WriteBool("m_autoCreateObstacle", t.autoCreateObstacle_50);
+    w.WriteFloat("m_delay", t.autoObstacleDelay_54);
+    WriteObstacleData(w, t.obstacle_58);
+    w.EndStruct();
+
+    w.WriteU32("m_repulsorBlockageFlags", t.repulsorBlockageFlags_78, 0);
+    w.WriteU32("m_repulsorIdentityFlags", t.repulsorIdentityFlags_7C, 0);
+    w.WriteU32("m_linkUsageFlags", t.linkUsageFlags_80, 0);
+    WritePathCreationOptions(w, t.pathCreation_84);
+
+    w.BeginStruct("JumperTune");
+    w.WriteFloat("m_speed", t.jumpSpeed_88);
+    w.WriteFloat("m_arcFraction", t.arcFraction_8C);
+    w.WriteFloat("m_turnBeforeJumpAngle", t.turnBeforeJumpAngle_90);
+    w.WriteBool("m_keepSpeedWhenSwapToDefault", t.keepSpeedWhenSwapToDefault_94);
+    w.WriteBool("m_onlyJumpToEndPoint", t.onlyJumpToEndPoint_95);
+    w.EndStruct();
+
+    w.BeginStruct("PuppetTune");
+    w.WriteBool("m_exitPuppetInObstacles", t.exitPuppetInObstacles_98);
+    w.WriteU32("m_repulsionConstraintMode", t.repulsionConstraintMode_9C, 0);
+    w.EndStruct();
+
+    w.BeginStruct("ProberTune");
+    w.WriteBool("m_probeForGround", t.probeForGround_A0);
+    w.WriteFloat("m_probeInterval", t.probeInterval_A4);
+    w.EndStruct();
+
+    w.WriteBool("m_allowDetour", t.allowDetour_B0);
+
+    w.BeginStruct("GoalTune");
+    w.WriteBool("m_useCircularApproach", t.useCircularApproach_B4);
+    w.WriteFloat("m_preferredTurningRadius", t.preferredTurningRadius_B8);
+    w.EndStruct();
+
+    w.BeginStruct("IdleTune");
+    w.WriteFloat("m_tetherDist", t.tetherDist_BC);
+    w.WriteFloat("m_returnDelay", t.returnDelay_C0);
+    w.EndStruct();
+
+    w.BeginStruct("TurnInPlaceTune");
+    w.WriteFloat("m_whenMovingAngle", t.whenMovingAngle_C4);
+    w.WriteFloat("m_whenStoppedAngle", t.whenStoppedAngle_C8);
+    w.WriteFloat("m_speed", t.turnSpeed_CC);
+    w.WriteFloat("m_accelAngle", t.accelAngle_D0);
+    w.WriteFloat("m_slideSpinThreshold", t.slideSpinThreshold_D4);
+    w.WriteBool("m_enableUTurn", t.enableUTurn_D8);
+    w.EndStruct();
+
+    w.BeginStruct("RepulsionAccelerationTune");
+    w.WriteFloat("m_initialAcc", t.initialAcc_DC);
+    w.WriteFloat("m_outerCushionAcc", t.outerCushionAcc_E0);
+    w.WriteFloat("m_innerCushionAcc", t.innerCushionAcc_E4);
+    w.EndStruct();
+
+    w.BeginStruct("SurfaceOrientTune");
+    w.WriteFloat("m_surfaceOrientThreshold", t.surfaceOrientThreshold_E8);
+    w.WriteBool("m_alwaysVerticalOnAutoGen", t.alwaysVerticalOnAutoGen_EC);
+    w.WriteFloat("m_surfaceOrientSlerpTime", t.surfaceOrientSlerpTime_F0);
+    w.EndStruct();
+
+    w.WriteFloat("m_sidestepFraction", t.sidestepFraction_F4);
+    w.WriteU32("m_areaUsageFlags", t.areaUsageFlags_F8, 0);
+    w.WriteBool("m_clientMotion", t.clientMotion_FC);
+    WriteFollowerTune(w, t.follower_100);
+    w.WriteBool("m_ignoreUpsideDownMovers", t.ignoreUpsideDownMovers_118);
+    w.EndStruct();
+}
+
 // @func 0x006C727C WriteNavigatorTune
 void WriteNavigatorTune(RecordWriter& w, const NavigatorTune& tune) {
     w.BeginStruct("NavigatorTune");
@@ -183,6 +312,58 @@ void LogNavigatorSetTune(uint32_t replayId, const NavigatorTune* tune) {
     if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x06, "NavigatorSetTune")) {
         rec->WriteU32("replayID", replayId, 0);
         WriteNavigatorTune(*rec, *tune);
+        EndSpec();
+    }
+}
+
+// @func 0x006BA274 LogCreateMover
+void LogCreateMover(SpaceHandle space, uint32_t replayId, const Vec3* pos, const Rotation* rot,
+                    const MoverTune* tune, uint32_t flockId) {
+    if (Recorder* rec = BeginSpec(kCategoryMover, 0x00, small::GetMoverCommandName(0x00))) {
+        rec->WriteU32("spaceID", static_cast<uint32_t>(small2::GetHandleId(space)), 0);
+        rec->WriteU32("replayID", replayId, 0);
+        rec->WriteVec3("pos", pos);
+        rec->WriteRotation("rot", rot);
+        WriteMoverTune(*rec, *tune);
+        rec->WriteU32("flockID", flockId, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x006B8D14 LogMoverSetTune
+void LogMoverSetTune(uint32_t replayId, const MoverTune* tune) {
+    if (Recorder* rec = BeginSpec(kCategoryMover, 0x17, small::GetMoverCommandName(0x17))) {
+        rec->WriteU32("replayID", replayId, 0);
+        WriteMoverTune(*rec, *tune);
+        EndSpec();
+    }
+}
+
+// @func 0x0063B0E8 LogCreateObstacle
+void LogCreateObstacle(SpaceHandle space, uint32_t obstacleId, const Vec3* pos, const Rotation* rot,
+                       const Slot14Value* boxExtents, const ObstacleData* data) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x00, "CreateObstacle")) {
+        rec->WriteU32("spaceID", static_cast<uint32_t>(small2::GetHandleId(space)), 0);
+        rec->WriteU32("obstacleID", obstacleId, 0);
+        rec->WriteVec3("pos", pos);
+        rec->WriteRotation("rot", rot);
+        rec->WriteSlot14("boxExtents", boxExtents);
+        WriteObstacleData(*rec, *data);
+        EndSpec();
+    }
+}
+
+// @func 0x0063A4B4 LogCreatePolylinePath
+void LogCreatePolylinePath(SpaceHandle space, uint32_t pathId, const Vec3* startPos, const Vec3* goalPos,
+                           uint32_t layer, const PathSpec* spec, const PathCreationOptions* options) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x1B, "CreatePolylinePath")) {
+        rec->WriteU32("spaceID", static_cast<uint32_t>(small2::GetHandleId(space)), 0);
+        rec->WriteU32("pathID", pathId, 0);
+        rec->WriteVec3("startPos", startPos);
+        rec->WriteVec3("goalPos", goalPos);
+        rec->WriteU32("layer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        WritePathCreationOptions(*rec, *options);
         EndSpec();
     }
 }

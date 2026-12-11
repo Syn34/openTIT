@@ -13,6 +13,8 @@
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall3.h"
 
+namespace navpower::replay { struct RadiusData; }
+
 namespace navpower::api {
 
 using small::Vec3;
@@ -84,6 +86,9 @@ struct Repulsor {
     virtual ~Repulsor() = default;
     Space* space_8 = nullptr;
     Vec3 vel_1C{};
+    float radius_28 = 0;        // RadiusData, validated
+    float outerCushion_2C = 0;
+    float innerCushion_30 = 0;
     float bulk_34 = 0;
     int32_t type_38 = 0;
     float multiplier_3C = 0;
@@ -92,6 +97,7 @@ struct Repulsor {
 
     void SetVel(const Vec3& worldVel);
     void SetBulk(float bulk);
+    void SetRadiusData(const replay::RadiusData* data);
     void SetRepulsorType(int32_t type);
     void SetMultiplier(float multiplier);
     void SetIdentityFlags(uint32_t flags);

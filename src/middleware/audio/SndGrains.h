@@ -24,6 +24,9 @@ enum GrainType : uint8_t {
 
 int32_t XrefNum(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Null(Instance* s, const GrainList* list, uint8_t* data);
+int32_t Plugin(Instance* s, const GrainList* list, uint8_t* data);
+int32_t KeyOffVoices(Instance* s, const GrainList* list, uint8_t* data);
+int32_t SilenceVoices(Instance* s, const GrainList* list, uint8_t* data);
 int32_t LoopStart(Instance* s, const GrainList* list, uint8_t* data);
 int32_t LoopEnd(Instance* s, const GrainList* list, uint8_t* data);
 int32_t LoopContinue(Instance* s, const GrainList* list, uint8_t* data);

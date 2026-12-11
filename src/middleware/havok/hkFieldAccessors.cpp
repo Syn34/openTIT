@@ -1,4 +1,5 @@
 #include "middleware/havok/hkFieldAccessors.h"
+#include <cstddef>
 
 namespace hk::accessors {
 
@@ -369,5 +370,40 @@ void hkpThinBoxMotion::slot5(float value) { fieldCC = value; }
 // returns the member at +0xB8
 // @func 0x009EC7DC hkpVehicleInstance::slot13
 float hkpVehicleInstance::slot13() const { return fieldB8; }
+
+
+// Interface entry points: the original this-adjusting thunks step back from the base
+// subobject's vtable slot to the full object.
+namespace {
+template <class T>
+const T* ownerFromBase(const void* const* base, std::size_t baseOffset)
+{
+    return reinterpret_cast<const T*>(reinterpret_cast<const char*>(base) - baseOffset);
+}
+} // namespace
+
+// @func 0x007F1A58 hkFreeListAllocator::slot15 (thunk via second base)
+std::uint32_t hkFreeListAllocator::slot15ViaSecondaryBase(const void* const* base)
+{
+    return ownerFromBase<hkFreeListAllocator>(base, offsetof(hkFreeListAllocator, secondaryBase))->slot15();
+}
+
+// @func 0x007F4634 hkLargeBlockAllocator::slot18 (thunk via second base)
+std::uint32_t hkLargeBlockAllocator::slot18ViaSecondaryBase(const void* const* base)
+{
+    return ownerFromBase<hkLargeBlockAllocator>(base, offsetof(hkLargeBlockAllocator, secondaryBase))->slot18();
+}
+
+// @func 0x009C56D4 hkpBvCompressedMeshShape::slot21 (thunk via hkpShapeContainer)
+std::int32_t hkpBvCompressedMeshShape::slot21ViaContainer(const void* const* container)
+{
+    return ownerFromBase<hkpBvCompressedMeshShape>(container, offsetof(hkpBvCompressedMeshShape, containerBase))->slot21();
+}
+
+// @func 0x008A213C hkpConvexListShape::slot19 (thunk via hkpShapeContainer)
+std::int32_t hkpConvexListShape::slot19ViaContainer(const void* const* container)
+{
+    return ownerFromBase<hkpConvexListShape>(container, offsetof(hkpConvexListShape, containerBase))->slot19();
+}
 
 } // namespace hk::accessors

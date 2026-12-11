@@ -8,7 +8,9 @@
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndPlugins.h"
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndValloc.h"
 #include "middleware/audio/SndVoices.h"
 
 namespace snd::grain {
@@ -79,6 +81,39 @@ int32_t Reverb(Instance* s, const GrainList*, uint8_t*) { return TraceOnly(s, "R
 int32_t StopSound(Instance* s, const GrainList*, uint8_t*) {
     Trace(s, "Stop Sound");
     return -1;
+}
+
+// Applies `fn` to the instance and to its direct children of handle type 4.
+template <typename Fn>
+static void ForSelfAndKind4Children(Instance* s, Fn fn) {
+    fn(s);
+    for (Instance* c = s->firstChild_22C; c; c = c->nextSibling_230)
+        if (hand::HandleType(c->handle_0) == 4) fn(c);
+}
+
+// @func 0x006DF2B8 KeyOffVoices
+int32_t KeyOffVoices(Instance* s, const GrainList*, uint8_t*) {
+    Trace(s, "Key Off Voices");
+    ForSelfAndKind4Children(s, valloc::KeyOffInstanceVoices);
+    return 0;
+}
+
+// @func 0x006DF378 SilenceVoices
+int32_t SilenceVoices(Instance* s, const GrainList*, uint8_t*) {
+    Trace(s, "Silence Voices");
+    ForSelfAndKind4Children(s, valloc::SilenceInstanceVoices);
+    return 0;
+}
+
+// @func 0x006DF65C Plugin
+// The grain's 24-bit operand points into the bank's plugin-data section:
+// { proc id, callback index, payload... }. The payload is handed to the callback.
+int32_t Plugin(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Plugin");
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    auto* entry = static_cast<uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    const auto* header = reinterpret_cast<const int32_t*>(entry);
+    return plugin::CallPluginProc(header[0], header[1], static_cast<int32_t>(s->handle_0), entry + 8, s, 0, 0);
 }
 
 // @func 0x006DCFF8 LoopEnd

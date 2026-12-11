@@ -170,10 +170,13 @@ struct hkFixedSizeAllocator {
 };
 
 struct hkFreeListAllocator {
-    std::uint8_t pad0[0xAD0];
+    std::uint8_t pad0[0x4];
+    const void* secondaryBase;   // +0x4: vtable of the second base class
+    std::uint8_t pad8[0xAC8];
     std::uint32_t fieldAD0;
 
     std::uint32_t slot15() const;
+    static std::uint32_t slot15ViaSecondaryBase(const void* const* base);
 };
 
 struct hkFreeListMemorySystem {
@@ -184,10 +187,13 @@ struct hkFreeListMemorySystem {
 };
 
 struct hkLargeBlockAllocator {
-    std::uint8_t pad0[0xD8];
+    std::uint8_t pad0[0x4];
+    const void* secondaryBase;   // +0x4: vtable of the second base class
+    std::uint8_t pad8[0xD0];
     std::uint32_t fieldD8;
 
     std::uint32_t slot18() const;
+    static std::uint32_t slot18ViaSecondaryBase(const void* const* base);
 };
 
 struct hkMemoryMeshBody {
@@ -361,17 +367,23 @@ struct hkpBreakableMultiMaterial {
 };
 
 struct hkpBvCompressedMeshShape {
-    std::uint8_t pad0[0x70];
+    std::uint8_t pad0[0x14];
+    const void* containerBase;   // +0x14: hkpShapeContainer vtable
+    std::uint8_t pad18[0x58];
     std::int32_t field70;
 
     std::int32_t slot21() const;
+    static std::int32_t slot21ViaContainer(const void* const* container);
 };
 
 struct hkpConvexListShape {
-    std::uint8_t pad0[0x48];
+    std::uint8_t pad0[0x14];
+    const void* containerBase;   // +0x14: hkpShapeContainer vtable
+    std::uint8_t pad18[0x30];
     std::int32_t field48;
 
     std::int32_t slot19() const;
+    static std::int32_t slot19ViaContainer(const void* const* container);
 };
 
 struct hkpConvexPieceShape {

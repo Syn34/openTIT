@@ -78,6 +78,99 @@ struct RadiusData {
     float outerCushion;
     float innerCushion;
 };
+struct ObstacleData {  // 0x18 bytes
+    uint32_t affectedLayers;
+    float penalty;
+    uint32_t blockageFlags;
+    uint32_t pad_0C;
+    uint64_t userData;  // +0x10
+};
+struct PathCreationOptions {
+    bool performInitialNavProbe;
+    bool performAdditionalSmoothing;
+    bool forceFirstPosOntoNavGraph;
+};
+struct FollowerTune {  // 0x18 bytes
+    bool circulateEnable;
+    float circulateMinTime;
+    float circulateMaxTime;
+    float startupSlowness;
+    float startupBulk;
+    float packingPadding;
+};
+// MoverTune (0x11C bytes on PS3). Field names follow the replay writer.
+struct MoverTune {
+    float speed_0;
+    float maxSpeedFraction_4;
+    RadiusData radius_8;
+    float bulk_14;
+    float cruiseAcc_18;
+    float startStopAcc_1C;
+    int32_t repulsorType_20;
+    float flockAcc_24;
+    float maxFlockAccDist_28;
+    float pathAcc_2C;
+    float cautionSpeedX_30;       // CautionTune
+    float tightTurnDegrees_34;
+    float backpedalFraction_38;
+    uint32_t planLayer_3C;
+    float pathSharingPenalty_40;
+    float maxPathSharingPenalty_44;
+    int32_t obstacleMode_48;
+    uint32_t obstacleBlockageFlags_4C;
+    bool autoCreateObstacle_50;   // AutoObstacleTune
+    float autoObstacleDelay_54;
+    ObstacleData obstacle_58;
+    uint32_t pad_70[2];
+    uint32_t repulsorBlockageFlags_78;
+    uint32_t repulsorIdentityFlags_7C;
+    uint32_t linkUsageFlags_80;
+    PathCreationOptions pathCreation_84;
+    float jumpSpeed_88;           // JumperTune
+    float arcFraction_8C;
+    float turnBeforeJumpAngle_90;
+    bool keepSpeedWhenSwapToDefault_94;
+    bool onlyJumpToEndPoint_95;
+    bool exitPuppetInObstacles_98;  // PuppetTune
+    uint32_t repulsionConstraintMode_9C;
+    bool probeForGround_A0;       // ProberTune
+    float probeInterval_A4;
+    uint32_t pad_A8[2];
+    bool allowDetour_B0;
+    bool useCircularApproach_B4;  // GoalTune
+    float preferredTurningRadius_B8;
+    float tetherDist_BC;          // IdleTune
+    float returnDelay_C0;
+    float whenMovingAngle_C4;     // TurnInPlaceTune
+    float whenStoppedAngle_C8;
+    float turnSpeed_CC;
+    float accelAngle_D0;          // 0 = disabled
+    float slideSpinThreshold_D4;
+    bool enableUTurn_D8;
+    float initialAcc_DC;          // RepulsionAccelerationTune
+    float outerCushionAcc_E0;
+    float innerCushionAcc_E4;
+    float surfaceOrientThreshold_E8;  // SurfaceOrientTune
+    bool alwaysVerticalOnAutoGen_EC;
+    float surfaceOrientSlerpTime_F0;
+    float sidestepFraction_F4;
+    uint32_t areaUsageFlags_F8;
+    bool clientMotion_FC;
+    FollowerTune follower_100;
+    bool ignoreUpsideDownMovers_118;
+};
+void WriteObstacleData(RecordWriter& w, const ObstacleData& data);
+void WritePathCreationOptions(RecordWriter& w, const PathCreationOptions& options);
+void WriteFollowerTune(RecordWriter& w, const FollowerTune& tune);
+void WriteMoverTune(RecordWriter& w, const MoverTune& tune);
+void LogCreateMover(SpaceHandle space, uint32_t replayId, const Vec3* pos, const Rotation* rot,
+                    const MoverTune* tune, uint32_t flockId);
+void LogMoverSetTune(uint32_t replayId, const MoverTune* tune);
+void LogCreateObstacle(SpaceHandle space, uint32_t obstacleId, const Vec3* pos, const Rotation* rot,
+                       const Slot14Value* boxExtents, const ObstacleData* data);
+void LogCreatePolylinePath(SpaceHandle space, uint32_t pathId, const Vec3* startPos, const Vec3* goalPos,
+                           uint32_t layer, const PathSpec* spec, const PathCreationOptions* options);
+
 struct ProbeRequest {
     uint64_t probeUserData;  // CollideData
     Vec3 startPos;           // +0x08
