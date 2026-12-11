@@ -20,6 +20,12 @@ public:
     // or freed individually.
     bool isCounted() const { return m_memSizeAndFlags != 0; }
 
+    // The deleting destructor of a subclass with a trivial destructor: destroys
+    // the object and returns its m_memSizeAndFlags bytes to the heap allocator.
+    static void deleteWithTrivialDestructor(ReferencedObject* object);
+    // The complete-object destructor of such a subclass (no storage released).
+    static void destroyWithTrivialDestructor(ReferencedObject* object);
+
 protected:
     std::uint16_t m_memSizeAndFlags = 0xffff;
     mutable std::int16_t m_referenceCount = 1;

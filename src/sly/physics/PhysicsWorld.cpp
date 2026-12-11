@@ -1025,3 +1025,15 @@ void DestroyWorld()
 
 } // namespace physics
 } // namespace sly
+
+namespace sly {
+namespace physics {
+
+void World::RefreshPhantom(Phantom* phantom)
+{
+    if (phantom && phantom->GetWorld() == this)
+        phantom->UpdateOverlaps(*this);
+}
+
+} // namespace physics
+} // namespace sly

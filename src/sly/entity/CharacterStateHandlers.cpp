@@ -12,6 +12,7 @@
 #include "sly/components/CombatDefs.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/components/ShootingComponent.h"
+#include "sly/components/FxComponent.h"
 #include "sly/components/WallClimb.h"
 #include "sly/components/Components.h"
 #include "sly/components/ControlComponents.h"
@@ -103,7 +104,7 @@ const StateHandler kStateHandlers[59] = {
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
-    &Character::HandleState32, nullptr, nullptr, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
+    &Character::HandleState32, &Character::HandleState33, nullptr, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
@@ -3266,9 +3267,13 @@ struct AttachSplineData {
     ape::world::ApeSplineInstance* spline;   // +0x30 the spline ridden
     uint8_t pad34[4];
     float t;                                 // +0x38 position along it, 0..1
-    uint8_t pad3C[0xC];
+    uint8_t pad3C[4];
+    float turnYaw;                           // +0x40 rail turnaround spin (radians)
+    uint8_t pad44[4];
     ape::ApeAnimScriptInstance* script;      // +0x48 attach FX script (track)
-    uint8_t pad4C[9];
+    float field_4C;                          // +0x4C rail: lowest usable t (NOTE: setter unknown)
+    float field_50;                          // +0x50 rail: highest usable t
+    uint8_t pad54[1];
     uint8_t surfaceVar;                      // +0x55 handed to the FX script's 0xBC55788D variable
     uint16_t flags;                          // +0x56 kSidle_Reversed / kSidle_ForwardOnly
 };
@@ -3743,6 +3748,320 @@ bool Character::HandleState37(const StateMessage& msg)
     zip->rollSpeed += (reversed ? push : -push) * dt;
 
     physics->field_60 = frame;
+    return true;
+}
+
+namespace {
+
+// Layer 1 data while walking a rail.
+struct RailData {
+    float halfLengthT;   // +0x00 half the collision depth as a fraction of the rail's length (at most 0.5)
+    float speed;         // +0x04 signed speed along the rail
+};
+// Layer 2 data while walking a rail.
+struct RailWalkData {
+    camera::CameraMode* camera;   // +0x00 the orbit camera pushed while sprinting, may be null
+    uint32_t flags;               // +0x04 top byte: speed class (0 walk, 1 run, 2 sprint); kRail_* bits
+};
+constexpr uint32_t kRail_SpeedClassShift = 24;
+constexpr uint32_t kRail_Backward = 0x00800000u;       // walking towards t = 0
+constexpr uint32_t kRail_Sprinting = 0x00400000u;      // sprint held, direction latched
+constexpr uint32_t kRail_SprintBackward = 0x00200000u; // the latched sprint direction
+
+// AttachSplineData::flags bits of the rail.
+constexpr uint16_t kRail_CameraForward = 0x0800;  // a player walks the way the camera looks
+constexpr uint16_t kRail_KeepStartEnd = 0x0080;   // the t = 0 end does not let the character off
+constexpr uint16_t kRail_KeepFarEnd = 0x0100;     // the t = 1 end does not let the character off
+
+enum RailStep : int { kRail_Land = 0, kRail_Idle = 1, kRail_Walk = 2, kRail_Turn = 5, kRail_Leave = 6 };
+// Walk / run / sprint loops (0x00ACB088).
+constexpr uint32_t kRailWalkClips[3] = {0x73F6F4DCu, 0x0BFFA4F8u, 0x4C0FE86Du};
+constexpr uint32_t kClip_RailTurnaround = 0x43D4B15Du;
+constexpr int kAbility_ClimbRailSprint = 0x1D;   // NOTE: index from use; held with action 3
+constexpr uint32_t kComp_Fx = 0x17;
+constexpr float kRailStickCone = 1.0471976f;     // 60 degrees
+
+} // namespace
+
+// Walking a rail (attach kind Rail): a narrow beam the character balances
+// along. Stick input within 60 degrees of the beam drives it (squared stick
+// times Rail.SpeedMaxRun, or SpeedMaxSprint while the sprint ability is
+// held, which also glows the character and pushes a sprint orbit camera);
+// speed changes by at most Rail.Accel per second, the loop clip and its
+// speed follow the speed class. Pushing back turns around (with the
+// turnaround clip or a Rail.TurnAroundTime spin). Reaching an end stops,
+// and an end tagged to let go (and not locked by the attach) leaves the
+// rail for the ground state.
+// Steps (layer 2): 0 land, 1 idle, 2 walk, 5 turn around, 6 leave.
+// @func 0x00150710 Character::HandleState33
+bool Character::HandleState33(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* rail = reinterpret_cast<RailData*>(StateData(1));
+    auto* walk = reinterpret_cast<RailWalkData*>(StateData(2));
+    const float dt = msg.dt;
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+
+    auto speedClass = [&]() { return int(walk->flags >> kRail_SpeedClassShift); };
+    // Ends the sprint: the glow goes and the sprint camera is removed.
+    auto endGlow = [&]() {
+        auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_Fx));
+        if (fx && fx->CurrentMode() == components::FxComponent::kMode_Glow)
+            fx->SetMode(components::FxComponent::kMode_None);
+    };
+    auto dropCamera = [&]() {
+        if (camera::CameraMode* mode = walk->camera) {
+            mode->camera->RemoveMode(objects::g_characterMoveClimbRailSuperCamEaseTime, mode);
+            delete walk->camera;
+            walk->camera = nullptr;
+        }
+    };
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        const bool sprintEnds = msg.layer <= 2 || (GetState(2) == kRail_Walk && speedClass() == 2);
+        if (sprintEnds) {
+            endGlow();
+            if (GetState(2) == kRail_Walk)
+                dropCamera();
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const ape::ApeSpline& path = spline->GetSplineDef()->m_spline;
+    const bool reversedNow = (data->flags & kSidle_Reversed) != 0;
+
+    // Wanted direction: the stick, or for a player on a camera-forward rail
+    // the way the camera looks.
+    ape::Vec3 wish = input->move;
+    bool cameraForward = false;
+    if ((data->flags & kRail_CameraForward) && (classBits & kClass_Player)) {
+        cameraForward = true;
+        wish = g_game->camera->transform.zAxis;
+        wish.y = 0.0f;
+        ape::Vec3Normalize(wish);
+    }
+    ape::Vec3 tangent{};
+    spline->EvaluateTangent(data->t, tangent, false);
+    float along = Dot3(tangent, wish);
+    if ((data->flags & kSidle_ForwardOnly) && along < 0.0f)
+        along = 0.0f;
+    float stick = 0.0f;
+    bool backward = false;
+    if (ape::AngleFromCosine(std::fabs(along)) <= kRailStickCone) {
+        stick = input->magnitude;
+        backward = along < 0.0f;
+    }
+
+    // The part of the rail the character's body fits on.
+    auto lowT = [&]() { return std::max(data->field_4C, 0.0f) + rail->halfLengthT; };
+    auto highT = [&]() { return std::min(data->field_50, 1.0f) - rail->halfLengthT; };
+    float tLow = lowT();
+    float tHigh = highT();
+
+    if (shooting) {
+        shooting->canAim = true;
+        shooting->hideReticle = true;
+        shooting->canAttack = true;
+    }
+
+    components::AnimComponent* anim = AnimOf(this);
+    const int step = GetState(2);
+    if (step == kRail_Leave) {
+        physics->SetMovementMode(1);
+        SetState(0, 0);
+        return false;
+    }
+
+    if (step == kRail_Land) {
+        if (FramesInState(2) == 0) {
+            const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+            const float blend = (kind.flags & kAttachKind_BlendLand) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
+            anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1, 0);
+            PlayCharacterScript(0, true);
+            StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name),
+                              0, true);
+            const bool reversed = Dot3(tangent, transform.zAxis) < 0.0f;
+            data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (reversed ? kSidle_Reversed : 0));
+            rail->halfLengthT = std::min(physics->CollisionSize().z / path.GetLength(), 0.5f);
+            tLow = lowT();
+            tHigh = highT();
+            data->t = std::max(tLow, std::min(data->t, tHigh));
+        }
+        if (anim->IsDone(0, false) || stick >= tuning.groundJoyMinWalk) {
+            SetState(2, kRail_Idle);
+            return false;
+        }
+    } else if (step == kRail_Idle) {
+        rail->speed = 0.0f;
+        if (shooting && (shooting->aiming || shooting->phase != 0)) {
+            if (FramesInState(2) == 0 || anim->IsDone(0, false))
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kAttachKinds[0].idleClip, 0, false, -1, 0);
+        } else {
+            const bool wantsMove = stick >= tuning.groundJoyMinWalk;
+            if (backward != reversedNow && (wantsMove || cameraForward)) {
+                SetState(2, kRail_Turn);
+                return false;
+            }
+            if (wantsMove) {
+                const bool room = reversedNow ? data->t > tLow : data->t < tHigh;
+                if (room) {
+                    SetState(2, kRail_Walk);
+                    walk->flags = (walk->flags & ~kRail_Backward) | (backward ? kRail_Backward : 0);
+                    return false;
+                }
+                // At the end: an end tagged to let go takes the character off.
+                physics::SplineSurface surface;
+                surface.value_04 = -1.0f;
+                surface.value_08 = -1.0f;
+                physics::ReadSplineSurface(spline, &surface);
+                const bool leave = reversedNow ? (surface.flags & physics::SplineSurface::kFlag_A8EA59B1) && !(data->flags & kRail_KeepStartEnd)
+                                               : (surface.flags & physics::SplineSurface::kFlag_A8EA59B2) && !(data->flags & kRail_KeepFarEnd);
+                if (leave) {
+                    SetState(2, kRail_Leave);
+                    return false;
+                }
+            }
+        }
+        if (FramesInState(2) == 0 || anim->IsDone(0, false)) {
+            const float blend = FramesInState(2) == 0 ? -1.0f : 0.0f;
+            anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kAttachKinds[GetState(1)].idleClip, 0, true, -1, 0);
+        }
+    } else if (step == kRail_Walk) {
+        const float sign = backward ? -1.0f : 1.0f;
+        const float deflection = stick >= tuning.groundJoyMinWalk ? stick : 0.0f;
+        float target = deflection * deflection * tuning.climbRailSpeedMaxRun;
+        if (AbilityUsable(kAbility_ClimbRailSprint) && input->IsHeld(kAction_Sprint)) {
+            const bool sprinting = (walk->flags & kRail_Sprinting) != 0;
+            if (sprinting || stick >= tuning.groundJoyMinWalk) {
+                if (!sprinting)
+                    walk->flags = (walk->flags & ~kRail_SprintBackward) | (backward ? kRail_SprintBackward : 0);
+                target = tuning.climbRailSpeedMaxSprint * ((walk->flags & kRail_SprintBackward) ? -1.0f : 1.0f);
+            }
+            walk->flags |= kRail_Sprinting;
+        } else {
+            target *= sign;
+            walk->flags &= ~kRail_Sprinting;
+        }
+
+        const float maxChange = objects::g_characterMoveClimbRailAccel * dt;
+        const float change = std::clamp(target - rail->speed, -maxChange, maxChange);
+        const float newSpeed = rail->speed + change;
+        const bool stopped = (walk->flags & kRail_Backward) ? newSpeed >= 0.0f : newSpeed <= 0.0f;
+        if (stopped || (shooting && shooting->aiming)) {
+            SetState(2, kRail_Idle);
+            return false;
+        }
+        rail->speed = newSpeed;
+
+        const float stepT = rail->speed / path.GetLength() * dt;
+        float t = data->t + stepT;
+        if (path.IsClosed()) {
+            t += 1.0f;
+            t -= std::trunc(t);
+        }
+        const float clamped = std::clamp(t, tLow, tHigh);
+        data->t = clamped;
+        if (clamped != t) {
+            physics::SplineSurface surface;
+            surface.value_04 = -1.0f;
+            surface.value_08 = -1.0f;
+            physics::ReadSplineSurface(spline, &surface);
+            const bool leave = (stepT < 0.0f && (surface.flags & physics::SplineSurface::kFlag_A8EA59B1) && !(data->flags & kRail_KeepStartEnd)) ||
+                               (stepT > 0.0f && (surface.flags & physics::SplineSurface::kFlag_A8EA59B2) && !(data->flags & kRail_KeepFarEnd));
+            SetState(2, leave ? kRail_Leave : kRail_Idle);
+            return false;
+        }
+
+        // Speed class: walk, run (above SpeedMaxWalk) or sprint (above SpeedMaxRun).
+        const float absSpeed = std::fabs(rail->speed);
+        const int cls = absSpeed > tuning.climbRailSpeedMaxRun ? 2 : absSpeed > tuning.climbRailSpeedMaxWalk ? 1 : 0;
+        const int oldCls = speedClass();
+        if (FramesInState(2) == 0 || cls != oldCls) {
+            // Swap the loop, keeping the stride phase.
+            float phase = 0.5f;
+            if (FramesInState(2) != 0) {
+                const float time = anim->LayerTime(true, 0);
+                phase = time - std::trunc(time);
+            }
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kRailWalkClips[cls], 0, true, -1, 0);
+            anim->SetLayerTime(phase, true, 0);
+        }
+        if (cls != oldCls) {
+            if (cls == 2) {
+                if (auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_Fx)))
+                    fx->SetMode(components::FxComponent::kMode_Glow);
+                GameCamera* gameCamera = g_game->camera;
+                if ((classBits & kClass_Player) && gameCamera) {
+                    camera::CameraMode* top = gameCamera->TopMode();
+                    if (top->GetType() == camera::kCamMode_Default) {
+                        walk->camera = new camera::OrbitCameraMode(gameCamera, this, camera::kOrbit_Sprint);
+                        gameCamera->PushMode(objects::g_characterMoveClimbRailSuperCamEaseTime, walk->camera, false);
+                    }
+                }
+            } else {
+                endGlow();
+                dropCamera();
+            }
+        }
+        walk->flags = (walk->flags & ((1u << kRail_SpeedClassShift) - 1)) | (uint32_t(cls) << kRail_SpeedClassShift);
+        const float animSpeed = cls == 2 ? tuning.climbRailAnimSpeedSprint
+                              : cls == 1 ? tuning.climbRailAnimSpeedRun
+                                         : tuning.climbRailAnimSpeedWalk;
+        anim->SetLayerSpeed(absSpeed / animSpeed, 0);
+    } else if (step == kRail_Turn) {
+        const float turnTime = objects::g_characterMoveClimbRailTurnAroundTime;
+        if (objects::g_characterMoveClimbRailTurnaroundAnim) {
+            if (FramesInState(2) == 0)
+                anim->PlayAnim(1.0f, turnTime * 0.25f, 0.0f, turnTime, kClip_RailTurnaround, 0, false, -1, 0);
+            if (StopAnim(0, false)) {
+                data->flags ^= kSidle_Reversed;
+                SetState(2, kRail_Idle);
+                return false;
+            }
+        } else {
+            // Spin half a turn over TurnAroundTime.
+            const float time = TimeInState(2);
+            if (time >= turnTime) {
+                data->turnYaw = 0.0f;
+                data->flags ^= kSidle_Reversed;
+                SetState(2, kRail_Idle);
+                return false;
+            }
+            data->turnYaw = time * kPi / turnTime;
+        }
+    }
+
+    // The character's frame: z along the rail across the body's length,
+    // y up, turned by the turnaround spin.
+    ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    spline->EvaluatePosition(data->t, frame.translation, false);
+    const float ahead = std::clamp(data->t + rail->halfLengthT, 0.0f, 1.0f);
+    const float behind = std::clamp(data->t - rail->halfLengthT, 0.0f, 1.0f);
+    if (std::fabs(ahead - behind) >= 0.0001f) {
+        ape::Vec3 a{}, b{};
+        spline->EvaluatePosition(ahead, a, false);
+        spline->EvaluatePosition(behind, b, false);
+        frame.zAxis = {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f};
+    } else {
+        spline->EvaluateTangent(data->t, frame.zAxis, false);
+    }
+    if (data->flags & kSidle_Reversed)
+        frame.zAxis = Scaled(frame.zAxis, -1.0f);
+    frame.xAxis = Cross3(frame.yAxis, frame.zAxis);
+    frame.yAxis = Cross3(frame.zAxis, frame.xAxis);
+    ape::Matrix34 spin;
+    ape::Matrix34RotationY(data->turnYaw, spin);
+    ape::Matrix34PreMultiply(frame, spin);
+    ape::Matrix34NormalizeAxes(frame);
+    physics->field_60 = frame;
+    classBits |= kClass_GrindFrame;
     return true;
 }
 

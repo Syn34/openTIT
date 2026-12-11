@@ -1,0 +1,238 @@
+// More small Sony audio (989snd / MultiStream) helpers: list walks, atomic flag words,
+// state resets and a few library globals (round 6).
+// NOTE: original names are not in the binary; structs are named by role and only declare
+// the members these helpers touch (unknown fields keep their original offset).
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+namespace snd::small2 {
+
+// Library globals.
+uint32_t GetGlobal11D8D54();  // NOTE: purpose unknown, read-only accessor
+void ResetPairF8DB38();       // clears the two words at 0x00F8DB38 / 0x00F8DB3C
+bool IsReadyAndNotBusy();     // byte 0x011D88F0 set and byte 0x011D88F1 clear
+void SetReadyFlags(bool ready, bool busy);
+
+struct Context1EE8 {
+    uint8_t sub_1EE8;  // embedded sub-object; only its address is used
+};
+void* GetContextSub1EE8();  // null when no context exists (0x00F8EBDC)
+void SetContext(Context1EE8* ctx);
+
+// Floating-point environment (PPU FPSCR layout for the exception mask bits).
+constexpr uint32_t kFpInvalid = 0x20000000, kFpOverflow = 0x10000000, kFpUnderflow = 0x08000000,
+                   kFpDivByZero = 0x04000000, kFpInexact = 0x02000000;
+int ReadFpStatus(uint32_t* out);
+int WriteFpStatus(const uint32_t* env);
+int RaiseFpExceptions(uint32_t mask);
+int SleepMicroseconds(uint32_t usec);
+
+// Plain-old-data blocks that are reset by clearing every byte.
+struct StateBlockAE0 {
+    uint8_t bytes[0xAE0];
+    void Clear();
+};
+struct StateBlock40C {
+    uint8_t bytes[0x40C];
+    void Clear();
+    int Init(uint32_t, uint32_t a, uint32_t b);  // a at +4, b at +0x408
+};
+
+// Sound-object chain linked through +0x228; the object kind lives in bits 24..28 of word 0.
+struct ChainObj {
+    uint32_t header_0;
+    ChainObj* next_228;
+    int Kind() const { return (header_0 >> 24) & 0x1F; }
+};
+constexpr int kChainKindTerminator = 5;
+ChainObj* FindTerminatorOrTail(ChainObj* first);
+ChainObj* FindLastBeforeTerminator(ChainObj* first);
+
+// Two parallel 128-entry slot tables with a usage count.
+struct SlotPairTable {
+    int32_t count_0;
+    uint32_t slotA_8[128];
+    uint32_t slotB_208[128];
+    void Release(int index);
+    int Find(const uint32_t* key) const;  // -1 when absent
+};
+
+struct StreamRequest {
+    int32_t field_28, field_2C, field_34, field_38;
+};
+struct StreamRequestOwner {
+    StreamRequest* request_20;
+    void Configure(int32_t mode, int32_t, int32_t param);
+};
+
+struct ChainLink {
+    ChainLink* next;
+};
+struct ChainOwner {
+    ChainLink* last_0;
+    bool IsTail(ChainLink* chain) const;
+};
+
+// Atomic state word at +0x20 whose low two bits hold a state (0 or 1 here).
+struct AtomicState20 {
+    std::atomic<uint32_t> word_20{0};
+    void SetActive(bool active);
+    bool AcquireBusy();
+};
+
+struct Timeout4C {
+    int32_t start_4C;    // -1 when unarmed
+    uint32_t limit_58;
+    uint32_t now_5C;
+    bool Expired() const;
+};
+
+struct AtomicFlags10 {
+    std::atomic<uint64_t>* flags_10;
+    void Acknowledge();
+    int MarkChannel(const uint32_t* header);
+};
+
+struct StreamBlock {
+    uint32_t field_54, field_238, allocated_240;
+    uint8_t byte_245;
+    void Release();
+};
+extern uint32_t g_releasedBlockCount;  // NOTE: counter in the stream allocator globals
+
+struct FlagEntryTable {
+    struct Entry {  // 12 bytes
+        uint32_t field_0, field_4;
+        uint8_t flagA_8, flagB_9, pad[2];
+    };
+    Entry entries_14[1];  // NOTE: real length unknown
+    int ClearFlagA(int index);
+    int ClearFlagB(int index);
+};
+
+struct PairLookup {
+    struct Pair {
+        uint32_t a, b;
+    };
+    struct Row {  // 8-byte stride, pair at +0x18 from the table base
+        Pair pair;
+    };
+    struct Inner {
+        int32_t index_248;
+    };
+    struct Owner {
+        Inner* sub_18;
+    };
+    Row* table_10;
+    Owner* owner_18;
+    void Fetch(uint32_t out[2]) const;
+};
+
+struct SharedCounter {
+    std::atomic<int32_t> pending_4;
+};
+struct RefRequest {
+    SharedCounter* shared_20;
+    uint32_t result_28, extra_30, done_34;
+    void Complete(uint32_t result, uint32_t, uint32_t extra);
+};
+
+struct Cursor64 {
+    uint64_t value_0, value_8, value_10, value_18;
+    uint32_t active_C;  // NOTE: overlaps value_8 in the original layout
+    int Reset();
+};
+
+// Per-output channel blocks (4 x 0x230 bytes in the library globals).
+constexpr uint32_t kChannelBlockCount = 4;
+struct ChannelBlock {
+    uint8_t bytes[0x230];
+};
+int GetChannelBlock(uint32_t index, ChannelBlock** out);
+
+struct QueueState {
+    uint32_t field_0 = 0, field_4 = 0, field_8 = 0, field_C = 0, field_10 = 0, field_14 = 0;
+    uint64_t field_18 = 0, field_20 = 0;
+    uint32_t field_30 = 0, field_34 = 0, field_38 = 0, field_3C = 0;
+    int Reset();
+};
+
+// 64 hardware channel reservation bits.
+bool IsChannelFree(int channel);
+void SetChannelReserved(int channel, bool reserved);
+
+struct ChildOwner {
+    struct Child {
+        uint32_t header_0;  // kind in bits 24..28
+        Child* next_230;
+    };
+    Child* first_22C;
+    bool HasKind4Child() const;
+};
+
+// Tagged chunk stream: {tag, size-including-header}, terminated by tag 0.
+struct Chunk {
+    uint32_t tag;
+    uint32_t size;
+};
+const Chunk* FindChunk(const Chunk* first, uint32_t tag);
+
+constexpr int kFreeStackCount = 8;  // NOTE: count inferred, not verified
+struct FreeStack {
+    uint32_t* items;
+    uint32_t count;
+    uint32_t capacity;
+};
+FreeStack& GetFreeStack(int pool);
+uint32_t PopFree(int pool);  // 0 when empty
+
+bool IsSupportedFormat(uint8_t format);  // 1, 2, 4 or 6
+
+struct CommandQueue {
+    struct Command {  // 128-byte slots
+        uint64_t param0, param1;
+        uint32_t serial, a, b;
+        uint8_t pad[128 - 28];
+    };
+    Command* blocks_40[4];
+    uint32_t index_58, serial_5C, block_60;
+    uint8_t dirty_70;
+    void Write(uint32_t a, uint32_t b, uint64_t p0, uint64_t p1);
+};
+
+struct TriQuad {
+    struct Quad {
+        uint32_t a, b, c, tag;
+    } quads[3];
+    void Init();
+};
+
+struct RecordHeader {
+    uint8_t type, sub;
+    uint16_t length;
+};
+const RecordHeader* FindRecordType1(const uint8_t* block);
+
+struct BitSet {
+    uint32_t count_0, words_4, field_8;
+    uint32_t bits_C[1];  // NOTE: inline, sized by the caller's allocation
+    int Init(uint32_t bitCount);
+};
+
+int32_t Expand11BitSigned(int32_t v);
+
+// Cosine of angle * 2pi / 2048 in Q15 (angle 0..2047).
+int32_t FixedCos(int32_t unused, int32_t angle);
+
+uint16_t* R250State();
+uint16_t R250Next();
+
+extern uint32_t g_voiceBitCount;
+struct VoiceBitmap {
+    uint32_t bits_14[8];
+    bool Any() const;
+};
+
+}  // namespace snd::small2

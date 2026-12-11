@@ -26,6 +26,8 @@ const char* strStr(const char* haystack, const char* needle);
 long long atoll(const char* s, int base);
 int strNcmp(const char* a, const char* b, int n);
 int strCmp(const char* a, const char* b);
+// ASCII case-insensitive comparison (-1, 0, 1).
+int strCasecmp(const char* a, const char* b);
 float atof(const char* s);
 unsigned long strToUl(const char* s, int base);
 // Copies at most n characters (no-op for n == 0).
@@ -39,12 +41,16 @@ int vsnprintf(char* buf, int bufSize, const char* fmt, std::va_list args);
 class StringPtr {
 public:
     StringPtr() = default;
+    explicit StringPtr(const char* s);
     ~StringPtr();
     StringPtr(const StringPtr&) = delete;
-    StringPtr& operator=(const StringPtr&) = delete;
+    StringPtr& operator=(const StringPtr& other);
 
     StringPtr& operator=(const char* s);
+    // Keeps a private copy of at most len characters of s (all of it for len == -1).
+    void set(const char* s, int len = -1);
     const char* cString() const;
+    int getLength() const;
 
 private:
     static constexpr std::uintptr_t kOwnedFlag = 1;

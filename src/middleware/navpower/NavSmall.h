@@ -110,7 +110,9 @@ struct RangeRecord {
 struct Stopwatch {
     bool running = false;
     uint64_t start = 0;
+    uint64_t elapsed = 0;  // accumulated time-base ticks
     void Start();
+    void Stop();
 };
 
 struct FlagAndValue {

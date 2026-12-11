@@ -353,6 +353,7 @@ public:
     bool HandleState10(const StateMessage& msg);
     bool HandleState11(const StateMessage& msg);
     bool HandleState43(const StateMessage& msg);
+    bool HandleState33(const StateMessage& msg);
     bool HandleState37(const StateMessage& msg);
     bool HandleState40(const StateMessage& msg);
     bool HandleState41(const StateMessage& msg);

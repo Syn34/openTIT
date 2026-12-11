@@ -488,6 +488,9 @@ public:
 
     const std::vector<Body*>& Bodies() const { return m_bodies; }
     const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
+    // Re-runs a phantom's overlap query now (after its filter word changed),
+    // firing its enter/leave listeners for objects it gained or lost.
+    void RefreshPhantom(Phantom* phantom);
 
     // Gravity along the world's up axis (y); negative pulls down.
     float Gravity() const { return m_gravity; }

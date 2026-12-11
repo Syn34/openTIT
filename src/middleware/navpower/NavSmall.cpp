@@ -114,6 +114,16 @@ void Stopwatch::Start() {
     running = true;
 }
 
+// @func 0x0067FF6C Stopwatch::Stop
+void Stopwatch::Stop() {
+    uint64_t now;
+    do {
+        now = plat::GetTimeBase();
+    } while (now == 0);
+    elapsed += now - start;
+    running = false;
+}
+
 float g_defaultValue = 0.0f;
 Vec3 g_zeroVector = {0, 0, 0};
 Vec3 g_defaultVector = {0, 0, 0};

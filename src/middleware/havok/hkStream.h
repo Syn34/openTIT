@@ -57,8 +57,47 @@ public:
     virtual bool isOk() const = 0;
     virtual int write(const void* buf, int numBytes) = 0;
     virtual void flush() {}
+    virtual bool seekTellSupported() const { return false; }
     virtual bool seek(int offset, SeekWhence whence) { (void)offset; (void)whence; return false; }
     virtual int tell() const { return -1; }
+};
+
+// hkBufferedStreamWriter: either batches writes to another writer through a
+// buffer of its own, or writes into fixed caller memory (optionally keeping
+// the last byte for a terminating zero so the memory stays a C string).
+class BufferedStreamWriter : public StreamWriter {
+public:
+    BufferedStreamWriter(void* memory, int memorySize, bool memoryIsString);
+    BufferedStreamWriter(StreamWriter* stream, int bufferSize);
+    ~BufferedStreamWriter() override;
+    bool isOk() const override;
+    int write(const void* buf, int numBytes) override;
+    void flush() override;
+    bool seekTellSupported() const override;
+    bool seek(int offset, SeekWhence whence) override;
+    int tell() const override;
+
+private:
+    // Writes the buffered bytes to the target stream; false if it stalled.
+    bool flushBuffer();
+
+    StreamWriter* m_stream = nullptr; // null in memory mode
+    char* m_buf = nullptr;
+    int m_bufSize = 0;                // bytes currently in the buffer / write position
+    int m_bufCapacity = 0;
+    bool m_ownBuffer = false;
+};
+
+// hkStackTracer: captures and prints call stacks for memory debugging.
+class StackTracer : public ReferencedObject {
+public:
+    using PrintFunc = void (*)(const char* text, void* context);
+    ~StackTracer() override;
+    // Fills `trace` with up to maxTrace return addresses of the current call
+    // stack; returns how many were written.
+    int getStackTrace(uintptr_t* trace, int maxTrace) const;
+    // Prints one "0x%08x" line per address through `print`.
+    void dumpStackTrace(const uintptr_t* trace, int numTrace, PrintFunc print, void* context) const;
 };
 
 // Writes a file (hkStdioStreamWriter). A failed write closes the file.

@@ -51,6 +51,20 @@ struct alignas(16) Matrix3 {
     // Elementwise comparison of the xyz lanes of every column.
     bool isApproximatelyEqual(const Matrix3& m, float epsilon) const;
     float determinant() const { return col[0].dot3(col[1].cross(col[2])); }
+    float getDeterminant() const;
+    void setTranspose(const Matrix3& m);
+    void sub(const Matrix3& m);
+    void mul(float s);
+    // this = this * m
+    void mul(const Matrix3& m);
+    // this = a^T * b
+    void setTransposeMul(const Matrix3& a, const Matrix3& b);
+    // this = a * b^T
+    void setMulTransposed(const Matrix3& a, const Matrix3& b);
+    // The matrix of the cross product with v: (this * x) == v.cross(x).
+    void setCrossSkewSymmetric(const Vector4& v);
+    // Inverse of a symmetric matrix (inertia tensors); zero when singular.
+    void invertSymmetric();
 };
 
 // 4x4 matrix (hkMatrix4), four columns.
@@ -91,6 +105,14 @@ struct alignas(16) Transform {
     void set4x4ColumnMajor(const float* in);
 };
 
+// hkVector4 transform helpers (setRotatedDir, setTransformedPos and their inverses).
+Vector4 rotatedDir(const Matrix3& m, const Vector4& v);
+Vector4 rotatedInverseDir(const Matrix3& m, const Vector4& v);
+Vector4 rotatedDir(const Quaternion& q, const Vector4& v);
+Vector4 rotatedInverseDir(const Quaternion& q, const Vector4& v);
+Vector4 transformedPos(const Transform& t, const Vector4& v);
+Vector4 transformedInversePos(const Transform& t, const Vector4& v);
+
 // hkMatrixDecomposition::Decomposition: an affine 4x4 matrix split into translation,
 // rotation, per-axis scale and the remaining skew.
 struct MatrixDecomposition {
@@ -124,6 +146,7 @@ struct alignas(16) QsTransform {
 
     // Finishes a weighted blend: divides translation and scale by each accumulated
     // weight and renormalizes the rotation. Zero weights must not occur.
+    Vector4 transformPosition(const Vector4& v) const;
     static void fastRenormalizeBatch(QsTransform* transforms, const float* weights, int count);
 };
 

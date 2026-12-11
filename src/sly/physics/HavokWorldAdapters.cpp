@@ -45,6 +45,14 @@ void WorldRemovePhantom(World& world, Phantom* phantom)
     world.Remove(phantom);
 }
 
+// @func 0x009315F0 hkpWorld::updateCollisionFilterOnPhantom
+void WorldUpdateCollisionFilterOnPhantom(World& world, Phantom* phantom)
+{
+    // The console removes and re-adds the phantom's broadphase pairs; the PC
+    // phantom simply re-queries its overlaps with the current filter.
+    world.RefreshPhantom(phantom);
+}
+
 // @func 0x0092E9D8 hkpWorld::addAction
 Action* WorldAddAction(World& world, Action* action)
 {

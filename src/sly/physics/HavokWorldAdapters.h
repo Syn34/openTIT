@@ -23,6 +23,9 @@ bool WorldRemoveEntity(World& world, Body* body);
 // hkpWorld::addPhantom / removePhantom.
 Phantom* WorldAddPhantom(World& world, Phantom* phantom);
 void WorldRemovePhantom(World& world, Phantom* phantom);
+// hkpWorld::updateCollisionFilterOnPhantom: re-evaluates the phantom's overlaps
+// against the world after its filter word changed.
+void WorldUpdateCollisionFilterOnPhantom(World& world, Phantom* phantom);
 // hkpWorld::addAction (the world owns the action from then on) / removeAction.
 Action* WorldAddAction(World& world, Action* action);
 void WorldRemoveAction(World& world, Action* action);

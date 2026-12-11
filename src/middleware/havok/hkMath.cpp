@@ -390,4 +390,122 @@ void QsTransform::get4x4ColumnMajor(float* out) const
     t.get4x4ColumnMajor(out);
 }
 
+// -- more hkMatrix3 operations ---------------------------------------------------
+
+// @func 0x007F07D0 hkMatrix3::getDeterminant
+float Matrix3::getDeterminant() const { return determinant(); }
+
+// @func 0x007F055C hkMatrix3::setTranspose
+void Matrix3::setTranspose(const Matrix3& m)
+{
+    Matrix3 t = m; // m may alias this
+    t.transpose();
+    *this = t;
+}
+
+// @func 0x007F05E8 hkMatrix3::sub
+void Matrix3::sub(const Matrix3& m)
+{
+    for (int c = 0; c < 3; ++c)
+        col[c] = col[c] - m.col[c];
+}
+
+// @func 0x007F0670 hkMatrix3::mul(hkSimdReal)
+void Matrix3::mul(float s)
+{
+    for (int c = 0; c < 3; ++c)
+        col[c] = col[c] * s;
+}
+
+// @func 0x007F0BB4 hkMatrix3::mul(const hkMatrix3&)
+void Matrix3::mul(const Matrix3& m) { setMul(*this, m); }
+
+// @func 0x007F06B0 hkMatrix3::setTransposeMul
+void Matrix3::setTransposeMul(const Matrix3& a, const Matrix3& b)
+{
+    Matrix3 at;
+    at.setTranspose(a);
+    setMul(at, b);
+}
+
+// @func 0x007F0A70 hkMatrix3::setMulInverse (orthonormal b: a * b^T)
+void Matrix3::setMulTransposed(const Matrix3& a, const Matrix3& b)
+{
+    Matrix3 bt;
+    bt.setTranspose(b);
+    setMul(a, bt);
+}
+
+// @func 0x007F0774 hkMatrix3::setCrossSkewSymmetric
+void Matrix3::setCrossSkewSymmetric(const Vector4& v)
+{
+    col[0] = {0.0f, v.z, -v.y, 0.0f};
+    col[1] = {-v.z, 0.0f, v.x, 0.0f};
+    col[2] = {v.y, -v.x, 0.0f, 0.0f};
+}
+
+// For a symmetric matrix the rows of the adjugate are the pairwise cross
+// products of the columns.
+// @func 0x007F16B8 hkMatrix3::invertSymmetric
+void Matrix3::invertSymmetric()
+{
+    const Vector4 r0 = col[1].cross(col[2]);
+    const Vector4 r1 = col[2].cross(col[0]);
+    const Vector4 r2 = col[0].cross(col[1]);
+    const float det = col[0].dot3(r0);
+    const float tiny = 1.0e-12f; // NOTE: the console's threshold is a cubed epsilon
+    const float invDet = det > tiny ? 1.0f / det : 0.0f;
+    col[0] = r0 * invDet;
+    col[1] = r1 * invDet;
+    col[2] = r2 * invDet;
+}
+
+// -- hkVector4 transform helpers -------------------------------------------------
+
+// @func 0x007D16D0 hkVector4::setRotatedDir(const hkMatrix3&, const hkVector4&)
+Vector4 rotatedDir(const Matrix3& m, const Vector4& v)
+{
+    return m.col[0] * v.x + m.col[1] * v.y + m.col[2] * v.z;
+}
+
+// @func 0x007D17E0 hkVector4::setRotatedInverseDir(const hkMatrix3&, const hkVector4&)
+Vector4 rotatedInverseDir(const Matrix3& m, const Vector4& v)
+{
+    return {m.col[0].dot3(v), m.col[1].dot3(v), m.col[2].dot3(v), 0.0f};
+}
+
+// v' = 2 * ((w^2 - 1/2) v + (q.v) q + w (q x v)); the inverse flips the cross term.
+static Vector4 rotateByQuaternion(const Quaternion& q, const Vector4& v, float crossSign)
+{
+    const Vector4& qv = q.vec;
+    const float w = qv.w;
+    const Vector4 r = v * (w * w - 0.5f) + qv * qv.dot3(v) + qv.cross(v) * (w * crossSign);
+    return r * 2.0f;
+}
+
+// @func 0x007D1758 hkVector4::setRotatedDir(const hkQuaternion&, const hkVector4&)
+Vector4 rotatedDir(const Quaternion& q, const Vector4& v) { return rotateByQuaternion(q, v, 1.0f); }
+
+// @func 0x007D1950 hkVector4::setRotatedInverseDir(const hkQuaternion&, const hkVector4&)
+Vector4 rotatedInverseDir(const Quaternion& q, const Vector4& v) { return rotateByQuaternion(q, v, -1.0f); }
+
+// @func 0x007D170C hkVector4::setTransformedPos(const hkTransform&, const hkVector4&)
+Vector4 transformedPos(const Transform& t, const Vector4& v)
+{
+    return rotatedDir(t.rotation, v) + t.translation;
+}
+
+// @func 0x007D1840 hkVector4::setTransformedInversePos(const hkTransform&, const hkVector4&)
+Vector4 transformedInversePos(const Transform& t, const Vector4& v)
+{
+    return rotatedInverseDir(t.rotation, v - t.translation);
+}
+
+// @func 0x007D18B0 hkVector4::setTransformedPos(const hkQsTransform&, const hkVector4&)
+Vector4 QsTransform::transformPosition(const Vector4& v) const
+{
+    const Vector4 scaled{v.x * scale.x, v.y * scale.y, v.z * scale.z, v.w * scale.w};
+    return rotatedDir(rotation, scaled) + translation;
+}
+
 } // namespace hk

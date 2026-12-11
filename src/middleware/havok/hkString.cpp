@@ -43,6 +43,22 @@ long long String::atoll(const char* s, int base) { return std::strtoll(s, nullpt
 // @func 0x007CE3A0 hkString::strNcmp
 int String::strNcmp(const char* a, const char* b, int n) { return std::strncmp(a, b, std::size_t(n)); }
 
+// @func 0x007CE478 hkString::strCasecmp
+int String::strCasecmp(const char* a, const char* b)
+{
+    auto lower = [](unsigned char c) { return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : int(c); };
+    for (;; ++a, ++b) {
+        const int ca = lower(static_cast<unsigned char>(*a));
+        const int cb = lower(static_cast<unsigned char>(*b));
+        if (ca < cb)
+            return -1;
+        if (ca > cb)
+            return 1;
+        if (ca == 0)
+            return 0;
+    }
+}
+
 // @func 0x007CE3CC hkString::strCmp
 int String::strCmp(const char* a, const char* b) { return std::strcmp(a, b); }
 
@@ -87,8 +103,10 @@ char* String::strDup(const char* s, MemoryAllocator& alloc)
 // @func 0x007CE1CC hkString::strFree(char*, hkMemoryAllocator&)
 void String::strFree(char* s, MemoryAllocator& alloc) { easyFree(alloc, s); }
 
+// @func 0x007CE5D8 hkString::strDup(const char*)
 char* String::strDup(const char* s) { return strDup(s, MemoryRouter::getInstance().heap()); }
 
+// @func 0x007CE5A0 hkString::strFree(char*)
 void String::strFree(char* s) { strFree(s, MemoryRouter::getInstance().heap()); }
 
 // @func 0x007CEA58 hkStringPtr::~hkStringPtr
@@ -109,6 +127,42 @@ StringPtr& StringPtr::operator=(const char* s)
         String::strFree(reinterpret_cast<char*>(m_stringAndFlag & ~kOwnedFlag));
     m_stringAndFlag = s ? reinterpret_cast<std::uintptr_t>(String::strDup(s)) | kOwnedFlag : 0;
     return *this;
+}
+
+// @func 0x007CEAD8 hkStringPtr::hkStringPtr(const char*)
+StringPtr::StringPtr(const char* s) { *this = s; }
+
+// @func 0x007CE848 hkStringPtr::operator=(const hkStringPtr&)
+StringPtr& StringPtr::operator=(const StringPtr& other) { return *this = other.cString(); }
+
+// @func 0x007CE6A0 hkStringPtr::set
+void StringPtr::set(const char* s, int len)
+{
+    if (cString() == s)
+        return;
+    if (m_stringAndFlag & kOwnedFlag)
+        String::strFree(reinterpret_cast<char*>(m_stringAndFlag & ~kOwnedFlag));
+    m_stringAndFlag = 0;
+    if (!s)
+        return;
+    if (len == -1) {
+        m_stringAndFlag = reinterpret_cast<std::uintptr_t>(String::strDup(s)) | kOwnedFlag;
+        return;
+    }
+    const int full = String::strLen(s);
+    if (len > full)
+        len = full;
+    auto* copy = static_cast<char*>(easyAlloc(MemoryRouter::getInstance().heap(), len + 1));
+    String::strNcpy(copy, s, len);
+    copy[len] = '\0';
+    m_stringAndFlag = reinterpret_cast<std::uintptr_t>(copy) | kOwnedFlag;
+}
+
+// @func 0x007CE658 hkStringPtr::getLength
+int StringPtr::getLength() const
+{
+    const char* s = cString();
+    return s ? String::strLen(s) : 0;
 }
 
 const char* StringPtr::cString() const
