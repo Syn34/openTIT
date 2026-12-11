@@ -1,6 +1,8 @@
 // 989snd sound LFO list management.
 #include "middleware/audio/SndLfo.h"
 
+#include "middleware/audio/SndSmall2.h"
+
 #include "middleware/audio/SndHandles.h"
 
 namespace snd::lfo {
@@ -37,6 +39,22 @@ void StopInstanceLfos(hand::SoundInstance* instance) {
         slots[i].state_5 &= ~1u;
         UnlinkLfo(&slots[i]);
     }
+}
+
+// @func 0x006E2A54 RandomWaveStep
+int32_t RandomWaveStep(LfoSlot* slot, int32_t phase) {
+    if (phase >= 0x400) {
+        if (slot->field_1C == 1) {
+            slot->field_1C = 0;
+            slot->field_18 = (small2::R250Next() % 0x8000) * 2 - 0x7FFE;
+        }
+    } else if (slot->field_1C == 0) {
+        slot->field_1C = 1;
+        const int32_t magnitude = small2::R250Next() % 0x8000;
+        const bool negative = small2::R250Next() & 1;
+        slot->field_18 = negative ? -magnitude : 0;
+    }
+    return slot->field_18;
 }
 
 }  // namespace snd::lfo

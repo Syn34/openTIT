@@ -145,8 +145,10 @@ void HeapBuffer::Release() {
     capacity = 0;
 }
 // @func 0x00A768FC BufferOwnerF2C340::~BufferOwnerF2C340
+// @func 0x00A76968 BufferOwnerF2C340::~BufferOwnerF2C340  (deleting destructor)
 BufferOwnerF2C340::~BufferOwnerF2C340() { buffer_4.Release(); }
 // @func 0x00A74C60 BufferOwnerF2C2C0::~BufferOwnerF2C2C0
+// @func 0x00A74B90 BufferOwnerF2C2C0::~BufferOwnerF2C2C0  (deleting destructor)
 BufferOwnerF2C2C0::~BufferOwnerF2C2C0() { buffer_4.Release(); }
 
 // @func 0x006A6408 Mover::SetPuppetRot
@@ -237,6 +239,14 @@ bool AgentFilter::Accepts(const small3::Filterable& o) const {
 
 // @func 0x0066BF7C ChainOwner::Clear
 void ChainOwner::Clear() { chain_4.FreeAll(); }
+
+// @func 0x0062486C BoxVolume::Contains
+bool BoxVolume::Contains(const Vec3& p, float margin) const {
+    small3::Aabb grown = bounds_C4;
+    grown.min = {grown.min.x - margin, grown.min.y - margin, grown.min.z - margin};
+    grown.max = {grown.max.x + margin, grown.max.y + margin, grown.max.z + margin};
+    return small3::PointInBox(small3::TransformPoint(transform_84, p), grown);
+}
 
 // @func 0x00624328 BoxVolume::DistanceTo
 float BoxVolume::DistanceTo(const Vec3& p) const { return small3::DistanceToBox(small3::TransformPoint(transform_84, p), bounds_C4); }

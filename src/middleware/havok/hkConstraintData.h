@@ -16,6 +16,39 @@ struct ConstraintRuntimeInfo {
 
 constexpr int kSolverResultsSize = 8;
 
+// hkpConstraintInfo: schema sizes and the atom block the solver set-up walks.
+struct ConstraintInfo {
+    int maxSizeOfSchema = 0;
+    int sizeOfSchemas = 0;
+    int numSolverResults = 0;
+    int numSolverElemTemps = 0;
+    const void* atoms = nullptr;
+    int sizeOfAllAtoms = 0;
+};
+
+// The atom block every constraint data object starts with (a bridge atom; 12 bytes
+// on the PS3) that getConstraintInfo hands to the solver.
+struct BridgeAtomsBlock {
+    std::uint8_t bytes[0xC];
+};
+
+// getConstraintInfo of constraint datas whose schema needs are fixed or per link.
+struct PointToPathConstraintAtoms {
+    BridgeAtomsBlock atoms;
+    void getConstraintInfo(ConstraintInfo& info) const;
+};
+struct StiffSpringChainAtoms {
+    BridgeAtomsBlock atoms;
+    int numConstraintInfos = 0;   // links
+    void getConstraintInfo(ConstraintInfo& info) const;
+};
+// hkpGenericConstraintData copies the info its compiled scheme recorded.
+struct GenericConstraintAtoms {
+    BridgeAtomsBlock atoms;
+    ConstraintInfo schemeInfo;    // first four fields used (sizes and counts)
+    void getConstraintInfo(ConstraintInfo& info) const;
+};
+
 // Settings shared by the ball-socket style atoms (hkpBallSocketConstraintAtom).
 struct BallSocketSettings {
     std::uint8_t bodiesToNotify = 0;          // bit per body that gets breach callbacks

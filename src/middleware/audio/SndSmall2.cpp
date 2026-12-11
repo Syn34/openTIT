@@ -165,6 +165,12 @@ void FlagEntryTable::Reset() {
     }
 }
 
+// @func 0x00704F78 FlagEntryTable::Init
+void FlagEntryTable::Init(uint32_t owner) {
+    *this = FlagEntryTable{};
+    field_0 = owner;
+}
+
 // @func 0x00705368 FlagEntryTable::ClearFlagA
 int FlagEntryTable::ClearFlagA(int index) {
     Entry& e = entries_14[index];

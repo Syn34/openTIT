@@ -1,5 +1,9 @@
 #include "middleware/havok/hkTrivialVirtuals.h"
 
+namespace hk {
+extern trivial::hkpNullAgent hkpNullAgentInstance; // hkStaticInit.cpp
+}
+
 namespace hk::trivial {
 
 // returns a constant (bool/enum/size) (slot shared with: BasicArrayImplementation_T_IP15hkDataArrayImplE)
@@ -1302,6 +1306,30 @@ void hkpNullAgent::slot7() {}
 // no-op override
 // @func 0x008DC448 hkpNullAgent::slot8
 void hkpNullAgent::slot8() {}
+
+// NOTE: the three empty query functions are registered together; which of them is
+// the penetration, closest-point and linear-cast entry is inferred from Havok's order.
+// @func 0x008DC44C hkpNullAgent::staticGetPenetrations
+void hkpNullAgent::staticGetPenetrations() {}
+
+// @func 0x008DC450 hkpNullAgent::staticGetClosestPoints
+void hkpNullAgent::staticGetClosestPoints() {}
+
+// @func 0x008DC454 hkpNullAgent::staticLinearCast
+void hkpNullAgent::staticLinearCast() {}
+
+// @func 0x008DC458 hkpNullAgent::createNullAgent
+hkpNullAgent* hkpNullAgent::createNullAgent() { return getNullAgent(); }
+
+// @func 0x008DC460 hkpNullAgent::getNullAgent
+hkpNullAgent* hkpNullAgent::getNullAgent() { return &hk::hkpNullAgentInstance; }
+
+// NOTE: order of the two empty entries inferred as for hkpNullAgent.
+// @func 0x008D9504 hkpPhantomAgent::staticGetClosestPoints
+void hkpPhantomAgent::staticGetClosestPoints() {}
+
+// @func 0x008D950C hkpPhantomAgent::staticLinearCast
+void hkpPhantomAgent::staticLinearCast() {}
 
 // no-op override
 // @func 0x00A889A0 hkpNullBroadPhaseListener::slot4

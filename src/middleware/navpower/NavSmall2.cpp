@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSmall3.h"
 
 #include <cstring>
 
@@ -302,6 +303,26 @@ void IndexMap::Init(int32_t* const* storage, int32_t count) {
     storage_0 = storage;
     count_4 = count;
     for (int32_t i = 0; i < count; ++i) (*storage)[i] = -1;
+}
+
+// @func 0x00A7B6A0 KeyTable::Init
+void KeyTable::Init() {
+    entries_0 = static_cast<Entry*>(small3::GetMapAllocator()->Allocate(16 * sizeof(Entry)));
+    flags_4 = 0;
+    lastIndex_8 = 15;
+    if (entries_0) Clear();
+}
+
+// Open addressing with linear probing; the mask is lastIndex_8 (capacity - 1).
+// @func 0x00A7B2D8 KeyTable::Find
+uint32_t KeyTable::Find(int32_t key) const {
+    const uint32_t mask = static_cast<uint32_t>(lastIndex_8);
+    uint32_t i = (static_cast<uint32_t>(key) >> 4) * 0x9E3779B1u & mask;
+    while (entries_0[i].key != -1) {
+        if (entries_0[i].key == key) return i;
+        i = (i + 1) & mask;
+    }
+    return mask + 1;
 }
 
 // @func 0x00A7B650 KeyTable::Clear

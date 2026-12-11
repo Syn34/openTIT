@@ -461,4 +461,138 @@ void DisableEntityCollisionFilter::destroyAndFreeFromBase(EntityListener* base)
     destroyAndFree(static_cast<DisableEntityCollisionFilter*>(base));
 }
 
+
+// Second copy of the complete destructor body.
+// @func 0x009088E0 hkpPairCollisionFilter::~hkpPairCollisionFilter (second copy)
+void PairCollisionFilter::destroy(PairCollisionFilter* filter)
+{
+    filter->~PairCollisionFilter();
+}
+
+// @func 0x009084C8 hkpPairCollisionFilter::~hkpPairCollisionFilter (deleting)
+void PairCollisionFilter::destroyAndFree(PairCollisionFilter* filter)
+{
+    const int size = filter->m_memSizeAndFlags;
+    filter->~PairCollisionFilter();
+    MemoryRouter::getInstance().heap().blockFree(filter, size);
+}
+
+// @func 0x009088D4 hkpPairCollisionFilter::~hkpPairCollisionFilter (thunk via collidable/collidable filter)
+void PairCollisionFilter::destroyFromBase(CollidableCollidableFilter* base)
+{
+    destroy(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009088CC hkpPairCollisionFilter::~hkpPairCollisionFilter (thunk via shape collection filter)
+void PairCollisionFilter::destroyFromBase(ShapeCollectionFilter* base)
+{
+    destroy(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009088C4 hkpPairCollisionFilter::~hkpPairCollisionFilter (thunk via ray/shape collection filter)
+void PairCollisionFilter::destroyFromBase(RayShapeCollectionFilter* base)
+{
+    destroy(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009088BC hkpPairCollisionFilter::~hkpPairCollisionFilter (thunk via ray/collidable filter)
+void PairCollisionFilter::destroyFromBase(RayCollidableFilter* base)
+{
+    destroy(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009084C0 hkpPairCollisionFilter::~hkpPairCollisionFilter (deleting, thunk via collidable/collidable filter)
+void PairCollisionFilter::destroyAndFreeFromBase(CollidableCollidableFilter* base)
+{
+    destroyAndFree(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009084B8 hkpPairCollisionFilter::~hkpPairCollisionFilter (deleting, thunk via shape collection filter)
+void PairCollisionFilter::destroyAndFreeFromBase(ShapeCollectionFilter* base)
+{
+    destroyAndFree(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009084B0 hkpPairCollisionFilter::~hkpPairCollisionFilter (deleting, thunk via ray/shape collection filter)
+void PairCollisionFilter::destroyAndFreeFromBase(RayShapeCollectionFilter* base)
+{
+    destroyAndFree(static_cast<PairCollisionFilter*>(base));
+}
+
+// @func 0x009084A8 hkpPairCollisionFilter::~hkpPairCollisionFilter (deleting, thunk via ray/collidable filter)
+void PairCollisionFilter::destroyAndFreeFromBase(RayCollidableFilter* base)
+{
+    destroyAndFree(static_cast<PairCollisionFilter*>(base));
+}
+
+// Releases every listed filter, then frees the list.
+// @func 0x00886220 hkpCollisionFilterList::~hkpCollisionFilterList
+CollisionFilterList::~CollisionFilterList()
+{
+    for (CollisionFilter* filter : m_collisionFilters)
+        filter->removeReference();
+    m_collisionFilters.clearAndDeallocate();
+}
+
+void CollisionFilterList::destroy(CollisionFilterList* filter)
+{
+    filter->~CollisionFilterList();
+}
+
+// @func 0x00886080 hkpCollisionFilterList::~hkpCollisionFilterList (deleting)
+void CollisionFilterList::destroyAndFree(CollisionFilterList* filter)
+{
+    const int size = filter->m_memSizeAndFlags;
+    filter->~CollisionFilterList();
+    MemoryRouter::getInstance().heap().blockFree(filter, size);
+}
+
+// @func 0x00886218 hkpCollisionFilterList::~hkpCollisionFilterList (thunk via collidable/collidable filter)
+void CollisionFilterList::destroyFromBase(CollidableCollidableFilter* base)
+{
+    destroy(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886210 hkpCollisionFilterList::~hkpCollisionFilterList (thunk via shape collection filter)
+void CollisionFilterList::destroyFromBase(ShapeCollectionFilter* base)
+{
+    destroy(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886208 hkpCollisionFilterList::~hkpCollisionFilterList (thunk via ray/shape collection filter)
+void CollisionFilterList::destroyFromBase(RayShapeCollectionFilter* base)
+{
+    destroy(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886200 hkpCollisionFilterList::~hkpCollisionFilterList (thunk via ray/collidable filter)
+void CollisionFilterList::destroyFromBase(RayCollidableFilter* base)
+{
+    destroy(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886078 hkpCollisionFilterList::~hkpCollisionFilterList (deleting, thunk via collidable/collidable filter)
+void CollisionFilterList::destroyAndFreeFromBase(CollidableCollidableFilter* base)
+{
+    destroyAndFree(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886070 hkpCollisionFilterList::~hkpCollisionFilterList (deleting, thunk via shape collection filter)
+void CollisionFilterList::destroyAndFreeFromBase(ShapeCollectionFilter* base)
+{
+    destroyAndFree(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886068 hkpCollisionFilterList::~hkpCollisionFilterList (deleting, thunk via ray/shape collection filter)
+void CollisionFilterList::destroyAndFreeFromBase(RayShapeCollectionFilter* base)
+{
+    destroyAndFree(static_cast<CollisionFilterList*>(base));
+}
+
+// @func 0x00886060 hkpCollisionFilterList::~hkpCollisionFilterList (deleting, thunk via ray/collidable filter)
+void CollisionFilterList::destroyAndFreeFromBase(RayCollidableFilter* base)
+{
+    destroyAndFree(static_cast<CollisionFilterList*>(base));
+}
+
 } // namespace hk

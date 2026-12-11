@@ -28,6 +28,11 @@ struct SynthVoiceContext {
 // Requests a hardware voice to stop. `immediate` cuts it at once, otherwise it is keyed off
 // and allowed to release.
 void HwVoiceRequestStop(HwVoice* voice, bool immediate);
+// snd_SynthKeyOffVoice: keys off both hardware voices; voices that already finished
+// (or were already keyed off) are cut immediately.
+void SynthKeyOffVoice(SynthVoiceContext* ctx);
+// snd_SynthSilenceVoice: cuts both hardware voices immediately.
+void SynthSilenceVoice(SynthVoiceContext* ctx);
 // Stops the context's hardware voices and returns the context to its free pool.
 void ReleaseVoiceContext(SynthVoiceContext* ctx);
 

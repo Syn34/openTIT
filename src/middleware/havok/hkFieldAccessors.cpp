@@ -164,6 +164,18 @@ std::uint32_t hkDefaultClassNameRegistry::slot4() const { return field8; }
 void hkDefaultClassNameRegistry::slot7(std::uint32_t value) { field8 = value; }
 
 // returns the member at +0x8
+// @func 0x007FAF28 hkFixedSizeAllocator::blockFree
+void hkFixedSizeAllocator::blockFree(void* block, int)
+{
+    auto* element = static_cast<FreeElement*>(block);
+    element->next = freeListHead;
+    freeListHead = element;
+    ++numFreeElements;
+}
+
+// @func 0x007FABA4 hkFixedSizeAllocator::bufFree
+void hkFixedSizeAllocator::bufFree(void* block, int numBytes) { blockFree(block, numBytes); }
+
 // @func 0x007FAC48 hkFixedSizeAllocator::slot10
 std::int32_t hkFixedSizeAllocator::slot10() const { return field8; }
 

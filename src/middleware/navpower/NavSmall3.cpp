@@ -304,6 +304,7 @@ uint32_t PairHashMap::Find(int32_t key, int32_t value) const {
 
 static BlockAllocator* g_mapAllocator = nullptr;  // global object at 0x011DF31C
 void SetMapAllocator(BlockAllocator* allocator) { g_mapAllocator = allocator; }
+BlockAllocator* GetMapAllocator() { return g_mapAllocator; }
 
 // @func 0x00A7B1C8 PairHashMap::ReleaseStorage
 void PairHashMap::ReleaseStorage() {

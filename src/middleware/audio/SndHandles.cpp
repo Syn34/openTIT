@@ -212,6 +212,95 @@ Attachment* FindAttachment(SoundInstance* instance, uint32_t kinds) {
     return nullptr;
 }
 
+// @func 0x006E76D4 AppendAttachment
+void AppendAttachment(SoundInstance* instance, Attachment* attachment) {
+    if (!instance || !(instance->handle_0 & 0x80000000u) || !attachment) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x8ED);
+        return;
+    }
+    Attachment** link = &instance->attachments_58;
+    while (*link) link = &(*link)->next_C;
+    *link = attachment;
+}
+
+namespace {
+// NOTE: 64-record pool (0x011D73C8, 0x24 bytes each) reset together with the block sounds.
+struct PoolRecord {
+    uint32_t field_0;
+    uint8_t pad_4[8];
+    uint32_t field_C;
+    uint8_t pad_10[0x24 - 0x10];
+};
+PoolRecord g_poolRecords[64];
+uint32_t g_poolCountA = 0;  // 0x00F8E560
+uint32_t g_poolCountB = 0;  // 0x00F8E564
+}  // namespace
+
+// @func 0x006E4C58 InitBlockSounds
+void InitBlockSounds() {
+    const int words = static_cast<int>(g_voiceCount + 31) / 32;
+    for (uint32_t i = 0; i < 256; ++i) {
+        SoundInstance& s = g_blockSounds[i];
+        s.handle_0 = (kBlockSoundType << 24) | (i << 16) | 1;
+        s.sound_54 = nullptr;
+        s.attachments_58 = nullptr;
+        s.flags_4 = 0;
+        s.group_10 = 0;
+        for (int w = 0; w < words; ++w) s.voiceBits_14[w] = 0;
+    }
+    for (PoolRecord& r : g_poolRecords) r.field_0 = r.field_C = 0;
+    g_poolCountA = g_poolCountB = 0;
+}
+
+// @func 0x006E6D34 FindNextOwnedVoice
+int32_t FindNextOwnedVoice(SoundInstance* instance, int32_t start) {
+    if (!instance || start < 0 || start > static_cast<int32_t>(g_voiceCount)) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x705);
+        return 0;
+    }
+    r8::ApiSynthLock();
+    int32_t found = -1;
+    for (int32_t v = start; v < static_cast<int32_t>(g_voiceCount); ++v) {
+        if (instance->voiceBits_14[v / 32] & (1u << (v % 32))) {
+            found = v;
+            break;
+        }
+    }
+    r8::ApiSynthUnlock();
+    return found;
+}
+
+// @func 0x006E73B4 RemoveAttachment
+void RemoveAttachment(SoundInstance* instance, uint32_t kinds) {
+    if (!instance || !(instance->handle_0 & 0x80000000u) || !kinds) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x849);
+        return;
+    }
+    Attachment* found = FindAttachment(instance, kinds);
+    if (!found) return;
+    r8::ApiSynthLock();
+    found->kindBits_0 &= ~1u;  // record free again
+    Attachment** link = &instance->attachments_58;
+    while (*link && *link != found) link = &(*link)->next_C;
+    if (*link) *link = found->next_C;
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E79AC UnregisterHandlerType
+void UnregisterHandlerType(HandlerType* type) {
+    if (!type || type->typeIndex_4 >= 8) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x960);
+        return;
+    }
+    r8::ApiSynthLock();
+    if (g_handlerTypes[type->typeIndex_4] == type)
+        g_handlerTypes[type->typeIndex_4] = nullptr;
+    else
+        ErrorPrintf("%s(%d) : Registered sound type %d handler missmatch.\n", "src/common/sndhand.cpp", 0x968,
+                    type->typeIndex_4);
+    r8::ApiSynthUnlock();
+}
+
 // @func 0x006E762C ClaimFreeRecord
 void* ClaimFreeRecord(void* records, int32_t count, int32_t stride) {
     struct Record {

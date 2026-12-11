@@ -64,7 +64,8 @@ struct SoundInstance {
 
 // Registered handler type descriptor (g_handlerTypes, 0x00F8E540).
 struct HandlerType {
-    uint8_t pad_0[8];
+    uint8_t pad_0[4];
+    uint32_t typeIndex_4;  // slot in g_handlerTypes
     int32_t count_8;
     int32_t stride_C;
     uint8_t* instances_10;
@@ -94,6 +95,18 @@ Attachment* FindAttachment(SoundInstance* instance, uint32_t kinds);
 // Claims the first free record (bit 0 of its first word clear) of an array, marks it used
 // and clears its +0xC link; returns null when every record is taken.
 void* ClaimFreeRecord(void* records, int32_t count, int32_t stride);
+
+// Appends an attachment to the end of a live instance's attachment chain.
+void AppendAttachment(SoundInstance* instance, Attachment* attachment);
+// Static reset of the block-sound instances (handles 0x05ss0001) and the attachment
+// record pool.
+void InitBlockSounds();
+// First voice >= `start` owned by the instance, or -1.
+int32_t FindNextOwnedVoice(SoundInstance* instance, int32_t start);
+// Detaches (and marks free) the first attachment whose kind bits intersect `kinds`.
+void RemoveAttachment(SoundInstance* instance, uint32_t kinds);
+// Removes a handler type from g_handlerTypes (only if it is the one registered in its slot).
+void UnregisterHandlerType(HandlerType* type);
 
 int32_t RegisterApiHandler(uint32_t index, void* handler);
 

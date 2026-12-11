@@ -10,6 +10,7 @@
 #include "middleware/havok/hkString.h"
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkSerializedAgentNnEntry.h"
+#include "middleware/havok/hkMemory.h"
 
 namespace hk {
 namespace {
@@ -81,6 +82,62 @@ struct SkeletonMapperDataImage {
     Array<std::int16_t> unmappedBones;
 };
 
+// hkxVertexBuffer::VertexData: the vertex stream storage, one array per element width.
+struct VertexDataImage {
+    struct Vector4 { float v[4]; };
+    Array<Vector4> vectorData;
+    Array<std::uint32_t> floatData;
+    Array<std::uint32_t> uint32Data;
+    Array<std::uint16_t> uint16Data;
+    Array<std::uint8_t> uint8Data;
+};
+
+// hkpCompressedMeshShape::Chunk: quantisation offset, then the vertex, index, strip
+// length and welding-info arrays.
+struct CompressedMeshChunkImage {
+    float offset[4];
+    Array<std::uint16_t> vertices;
+    Array<std::uint16_t> indices;
+    Array<std::uint16_t> stripLengths;
+    Array<std::uint16_t> weldingInfo;
+};
+
+// hkpCompressedMeshShape::ConvexPiece: quantisation offset and the vertex array (the
+// remaining members are plain data).
+struct CompressedMeshConvexPieceImage {
+    float offset[4];
+    Array<std::uint16_t> vertices;
+};
+
+// hkSmallArray: pointer, 16-bit size, 16-bit capacity whose top bit marks storage the
+// array does not own. Its storage comes from the thread's heap allocator.
+template <typename T>
+struct SmallArrayImage {
+    T* data;
+    std::uint16_t size;
+    std::uint16_t capacityAndFlags;
+
+    void release()
+    {
+        if ((capacityAndFlags & 0x8000) == 0) {
+            const int capacity = capacityAndFlags & 0x3FFF;
+            MemoryRouter::getInstance().heap().blockFree(data, capacity * int(sizeof(T)));
+        }
+    }
+};
+
+// hkpEntity::ExtendedListeners: activation and entity listener lists.
+struct EntityExtendedListenersImage {
+    SmallArrayImage<void*> activationListeners;
+    SmallArrayImage<void*> entityListeners;
+
+    ~EntityExtendedListenersImage()
+    {
+        entityListeners.release();
+        activationListeners.release();
+    }
+};
+
 template <class Image>
 void destroyImage(void* obj)
 {
@@ -143,5 +200,20 @@ void destroyTrack1nInfo(void* obj) { destroyImage<SerializedTrack1nInfo>(obj); }
 // @func 0x009D7E44 hkpSerializedSubTrack1nInfo::cleanupLoadedObject
 // @func 0x009D7E68 hkpSerializedTrack1nInfo::cleanupLoadedObject
 void cleanupTrack1nInfo(void* obj) { destroyTrack1nInfo(obj); }
+
+// @func 0x0085AF28 hkxVertexBuffer::VertexData::cleanupLoadedObject
+void cleanupVertexData(void* obj) { destroyImage<VertexDataImage>(obj); }
+
+// @func 0x0087BA6C hkpCompressedMeshShape::Chunk::cleanupLoadedObject
+void cleanupCompressedMeshChunk(void* obj) { destroyImage<CompressedMeshChunkImage>(obj); }
+
+// @func 0x0087B9EC hkpCompressedMeshShape::ConvexPiece::cleanupLoadedObject
+void cleanupCompressedMeshConvexPiece(void* obj)
+{
+    destroyImage<CompressedMeshConvexPieceImage>(obj);
+}
+
+// @func 0x00902B1C hkpEntity::ExtendedListeners::cleanupLoadedObject
+void cleanupEntityExtendedListeners(void* obj) { destroyImage<EntityExtendedListenersImage>(obj); }
 
 } // namespace hk

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkString.h"
+#include "middleware/havok/hkReferencedObject.h"
 
 namespace hk::small {
 
@@ -113,6 +114,7 @@ struct hkStorageSkinnedMeshShape {
     StringPtr m_name;   // +0x20
 
     const char* getName() const;
+    void setName(const char* name);
 };
 
 struct hkSkinnedRefMeshShape {
@@ -120,6 +122,17 @@ struct hkSkinnedRefMeshShape {
     StringPtr m_name;   // +0x24
 
     const char* getName() const;
+    void setName(const char* name);
+};
+
+// hkMemoryResourceHandle: a named, counted reference to a loaded object.
+struct hkMemoryResourceHandle {
+    std::uint8_t pad0[0x8];
+    RefPtr<ReferencedObject> m_variant;   // +0x8
+    StringPtr m_name;                     // +0xC
+
+    void setName(const char* name);
+    void setObject(ReferencedObject* object);
 };
 
 struct hkMemoryMeshVertexBuffer {

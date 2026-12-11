@@ -8,6 +8,9 @@
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndSmall3.h"
+#include "middleware/audio/SndGlobals.h"
+#include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndRound13.h"
 
 namespace snd::api {
 
@@ -214,5 +217,70 @@ void ResetEffectPoolB() { ResetPool(g_effectPoolB, nullptr); }
 void ResetEffectPoolC() { ResetPool(g_effectPoolC, nullptr); }
 // @func 0x006D7DAC ResetEffectPoolD
 void ResetEffectPoolD() { ResetPool(g_effectPoolD, nullptr); }
+
+namespace {
+// NOTE: upper bound for group parameter values (0x011D886C); its producer is not ported.
+int32_t g_groupParamLimit = 0x7FFFFFFF;
+
+template <typename Fn>
+void ForEachSoundInGroups(uint32_t groupMask, Fn fn) {
+    for (auto* s = reinterpret_cast<hand::SoundInstance*>(GetFirstHandler()); s; s = s->nextActive_224)
+        if (groupMask & (1u << s->group_10)) fn(s);
+}
+}  // namespace
+
+// @func 0x006D530C snd_PauseGroups
+void PauseGroups(uint32_t groupMask) {
+    if (!groupMask) {
+        InvalidParameter(0x715);
+        return;
+    }
+    r8::ApiSynthLock();
+    voice::PauseGroups(groupMask);
+    ForEachSoundInGroups(groupMask, [](hand::SoundInstance* s) { hand::PauseInstance(s, true, 4); });
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006D53F0 snd_ContinueGroups
+void ContinueGroups(uint32_t groupMask) {
+    if (!groupMask) {
+        InvalidParameter(0x75D);
+        return;
+    }
+    r8::ApiSynthLock();
+    voice::UnpauseGroups(groupMask);
+    ForEachSoundInGroups(groupMask, [](hand::SoundInstance* s) { hand::UnpauseInstance(s, true, 4); });
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006D54D4 snd_SetGroupParam
+void SetGroupParam(int32_t group, int32_t value) {
+    if (group < 0 || group >= 32 || value <= -2 || value >= g_groupParamLimit) {
+        InvalidParameter(0x906);
+        return;
+    }
+    voice::SetGroupParam(group, value);
+}
+
+// @func 0x006D7358 snd_GetVoiceHandle
+uint32_t GetVoiceHandle(uint32_t index) {
+    if (index > 8) {
+        InvalidParameter(0x1B74);
+        return 0;
+    }
+    return r13::VoiceHandleForIndex(index);
+}
+
+// @func 0x006D65F0 SoundHasGrain2D
+bool SoundHasGrain2D(SoundBank* bank, int16_t sound) {
+    if (!bank || sound < 0) {
+        InvalidParameter(0x1365);
+        return false;
+    }
+    BankHeader* header = Header(bank);
+    if (header->magic_0 != kBankMagic || sound >= header->soundCount_16) return false;
+    const auto* entries = static_cast<const uint8_t*>(BankSoundTable(bank));
+    return FindGrainType2D(bank, reinterpret_cast<const GrainList*>(entries + sound * 12)) >= 0;
+}
 
 }  // namespace snd::api

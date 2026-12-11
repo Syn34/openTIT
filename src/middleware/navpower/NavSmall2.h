@@ -268,6 +268,8 @@ struct KeyTable {
     Entry* entries_0;
     uint32_t flags_4;
     int32_t lastIndex_8;
+    void Init();  // 16 empty entries from the map allocator
+    uint32_t Find(int32_t key) const;  // slot of key, or lastIndex + 1 when absent
     void Clear();
 };
 

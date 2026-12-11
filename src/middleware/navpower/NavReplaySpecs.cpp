@@ -1,6 +1,8 @@
 // Replay serializers for NavPower spec/tune structs.
 #include "middleware/navpower/NavReplaySpecs.h"
 
+#include <string>
+
 namespace navpower::replay {
 
 // @func 0x006B1108 WriteMoveInDirectionSpec
@@ -44,6 +46,15 @@ void WritePathSpec(RecordWriter& w, const PathSpec& spec) {
     w.WriteFloat("m_pathSharingPenalty", spec.pathSharingPenalty);
     w.WriteFloat("m_maxPathSharingPenalty", spec.maxPathSharingPenalty);
     w.WriteFloat("m_maxSearchDist", spec.maxSearchDist);
+    w.EndStruct();
+}
+
+// @func 0x00638B04 WriteTriangle
+void WriteTriangle(RecordWriter& w, const Triangle& tri) {
+    w.BeginStruct("Triangle");
+    w.WriteVec3("m_v0", &tri.v0);
+    w.WriteVec3("m_v1", &tri.v1);
+    w.WriteVec3("m_v2", &tri.v2);
     w.EndStruct();
 }
 
@@ -463,6 +474,260 @@ void LogCreateRepulsor(SpaceHandle space, uint32_t repulsorId, const Vec3* pos, 
         rec->WriteU32("type", type, 0);
         rec->WriteFloat("multiplier", multiplier);
         rec->WriteU32("identityFlags", identityFlags, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x00639FEC LogDestroyPolylinePath
+void LogDestroyPolylinePath(uint32_t pathId) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x1E, "DestroyPolylinePath")) {
+        rec->WriteU32("pathID", pathId, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x0063A1A8 LogDestroyLink
+void LogDestroyLink(uint32_t linkId) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x04, "DestroyLink")) {
+        rec->WriteU32("linkID", linkId, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x0063A414 LogDestroyObstacle
+void LogDestroyObstacle(uint32_t obstacleId) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x01, "DestroyObstacle")) {
+        rec->WriteU32("obstacleID", obstacleId, 0);
+        EndSpec();
+    }
+}
+
+namespace {
+void WriteSpaceId(Recorder* rec, SpaceHandle space) {
+    rec->WriteU32("spaceID", static_cast<uint32_t>(small2::GetHandleId(space)), 0);
+}
+}  // namespace
+
+// @func 0x0063A684 LogGetClosestAreas
+void LogGetClosestAreas(SpaceHandle space, const Vec3* pos, uint32_t layer, const PathSpec* spec, float radius,
+                        int32_t maxNumAreas) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x18, "GetClosestAreas")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("pos", pos);
+        rec->WriteU32("PlanLayer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        rec->WriteFloat("radius", radius);
+        rec->WriteInt("maxNumAreas", maxNumAreas);
+        EndSpec();
+    }
+}
+
+// @func 0x0063A838 LogIsStraightLineReachable
+void LogIsStraightLineReachable(SpaceHandle space, const Vec3* startPos, const Vec3* endPos, uint32_t layer,
+                                const PathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x16, "IsStraightLineReachable")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("startPos", startPos);
+        rec->WriteVec3("endPos", endPos);
+        rec->WriteU32("PlanLayer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        EndSpec();
+    }
+}
+
+// @func 0x0063A9B4 LogGetClosestArea
+void LogGetClosestArea(SpaceHandle space, const Vec3* pos, uint32_t layer, const PathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x13, "GetClosestArea")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("pos", pos);
+        rec->WriteU32("PlanLayer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        EndSpec();
+    }
+}
+
+// @func 0x0063AC54 LogCheckBoxFit
+void LogCheckBoxFit(SpaceHandle space, const Vec3* pos, const Rotation* rot, const Slot14Value* extents,
+                    uint32_t layer, const PathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x0F, "CheckBoxFit")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("pos", pos);
+        rec->WriteRotation("rot", rot);
+        rec->WriteSlot14("extents", extents);
+        rec->WriteU32("layer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        EndSpec();
+    }
+}
+
+// @func 0x0063AE08 LogCheckCircleFit
+void LogCheckCircleFit(SpaceHandle space, const Vec3* centerPos, float radius, uint32_t layer,
+                       const PathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x0D, "CheckCircleFit")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("centerPos", centerPos);
+        rec->WriteFloat("radius", radius);
+        rec->WriteU32("layer", layer, 0);
+        WritePathSpec(*rec, *spec);
+        EndSpec();
+    }
+}
+
+// @func 0x0063AF84 LogCollideLineSegmentAndNavGraph
+void LogCollideLineSegmentAndNavGraph(SpaceHandle space, const Vec3* startPos, const Vec3* endPos,
+                                      uint32_t layer) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x0B, "CollideLineSegmentAndNavGraph")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("startPos", startPos);
+        rec->WriteVec3("endPos", endPos);
+        rec->WriteU32("layer", layer, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x0067E1D4 LogSpaceHandleSetRot
+void LogSpaceHandleSetRot(SpaceHandle space, const Rotation* rot) {
+    if (Recorder* rec = BeginSpec(kCategorySystem, 0x0A, "SpaceHandle::SetRot")) {
+        WriteSpaceId(rec, space);
+        rec->WriteRotation("rot", rot);
+        EndSpec();
+    }
+}
+
+// @func 0x006C5F14 LogDestroyLinkReservation
+void LogDestroyLinkReservation(uint32_t linkReservationId) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x19, "DestroyLinkReservation")) {
+        rec->WriteU32("linkReservationID", linkReservationId, 0);
+        EndSpec();
+    }
+}
+
+// @func 0x006C5FB4 LogCreateLinkReservation
+void LogCreateLinkReservation(uint32_t linkId, uint32_t linkReservationId) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x18, "CreateLinkReservation")) {
+        rec->WriteU32("linkID", linkId, 0);
+        rec->WriteU32("linkReservationID", linkReservationId, 0);
+        EndSpec();
+    }
+}
+
+namespace {
+// The original copies the name into a NavPower heap block for the duration of the write.
+void WriteDebugName(Recorder* rec, const char* debugName) {
+    const std::string copy = debugName ? debugName : "";
+    rec->WriteString("debugName", debugName ? copy.c_str() : nullptr, nullptr);
+}
+}  // namespace
+
+// @func 0x006C78E0 LogNavigatorSetDebugName
+void LogNavigatorSetDebugName(uint32_t replayId, const char* debugName) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x0D, "NavigatorSetDebugName")) {
+        rec->WriteU32("replayID", replayId, 0);
+        WriteDebugName(rec, debugName);
+        EndSpec();
+    }
+}
+
+// @func 0x006B7B80 LogMoverSetDebugName
+void LogMoverSetDebugName(uint32_t replayId, const char* debugName) {
+    if (Recorder* rec = BeginSpec(kCategoryMover, 0x29, small::GetMoverCommandName(0x29))) {
+        rec->WriteU32("replayID", replayId, 0);
+        WriteDebugName(rec, debugName);
+        EndSpec();
+    }
+}
+
+// @func 0x006B7824 LogMoverGroundProbe
+void LogMoverGroundProbe(uint32_t replayId, bool collided, float height) {
+    if (Recorder* rec = BeginSpec(kCategoryMover, 0x2C, small::GetMoverCommandName(0x2C))) {
+        rec->WriteU32("replayID", replayId, 0);
+        rec->WriteBool("collided", collided);
+        rec->WriteFloat("height", height);
+        EndSpec();
+    }
+}
+
+// @func 0x006C8E70 LogNavigatorGetPosAlongPath
+void LogNavigatorGetPosAlongPath(uint32_t replayId, const PosAlongPathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x09, "NavigatorGetPosAlongPath")) {
+        rec->WriteU32("replayID", replayId, 0);
+        rec->BeginStruct("PosAlongPathSpec");
+        rec->WriteFloat("m_distAlongPath", spec->distAlongPath);
+        rec->WriteBool("m_stopAtLink", spec->stopAtLink);
+        rec->EndStruct();
+        EndSpec();
+    }
+}
+
+// @func 0x006C8900 LogNavigatorCalculateNextNCorners
+void LogNavigatorCalculateNextNCorners(uint32_t replayId, const CalculateCornersSpec* spec, int32_t maxNumCorners) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x07, "NavigatorCalculateNextNCorners")) {
+        rec->WriteU32("replayID", replayId, 0);
+        rec->BeginStruct("CalculateCornersSpec");
+        rec->WriteBool("m_addCornersAtEveryAreaBoundary", spec->addCornersAtEveryAreaBoundary);
+        rec->WriteFloat("m_pathDistThreshold", spec->pathDistThreshold);
+        rec->EndStruct();
+        rec->WriteInt("maxNumCorners", maxNumCorners);
+        EndSpec();
+    }
+}
+
+// @func 0x006C683C LogCalculateCollisionFreeWedges
+void LogCalculateCollisionFreeWedges(uint32_t replayId, float speed, const Vec3* dirOfZeroAngle,
+                                     int32_t maxNumWedges, const NavWedgeSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryNavigator, 0x0C, "CalculateCollisionFreeWedges")) {
+        rec->WriteU32("replayID", replayId, 0);
+        rec->WriteFloat("speed", speed);
+        rec->WriteVec3("dirOfZeroAngle", dirOfZeroAngle);
+        rec->WriteInt("maxNumWedges", maxNumWedges);
+        rec->BeginStruct("NavWedgeSpec");
+        rec->WriteBool("m_ignoreGoalCampers", spec->ignoreGoalCampers);
+        rec->EndStruct();
+        EndSpec();
+    }
+}
+
+// @func 0x0063ED18 LogNavProbe
+void LogNavProbe(SpaceHandle space, const Vec3* startPos, const Vec3* dir, float dist, uint32_t layer,
+                 const PathSpec* pathSpec, const ProbeSpec* probeSpec, const ProbeResults* results) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x08, "NavProbe")) {
+        WriteSpaceId(rec, space);
+        rec->WriteVec3("startPos", startPos);
+        rec->WriteVec3("dir", dir);
+        rec->WriteFloat("dist", dist);
+        rec->WriteU32("layer", layer, 0);
+        WritePathSpec(*rec, *pathSpec);
+        rec->BeginStruct("ProbeSpec");
+        rec->WriteInt("m_probeType", probeSpec->probeType);
+        rec->EndStruct();
+        rec->WriteBool("results.m_generatePath", results->generatePath);
+        EndSpec();
+    }
+}
+
+// @func 0x006B75A0 LogMoverReplayPosRecords
+void LogMoverReplayPosRecords(const small::SimpleFields* space, const MoverPosRecordList* list) {
+    if (Recorder* rec = BeginSpec(kCategoryMover, 0x2E, small::GetMoverCommandName(0x2E))) {
+        rec->WriteU32("spaceID", static_cast<uint32_t>(small::GetIdOrInvalid(space)), 0);
+        rec->WriteU32("numRecords", static_cast<uint32_t>(list->count), 0);
+        for (int32_t i = 0; i < list->count; ++i) {
+            const MoverPosRecord& r = list->records[i];
+            rec->WriteU32("replayID", r.replayId, 0);
+            const Vec3 pos = r.pos;
+            rec->WriteVec3("pos", &pos);
+        }
+        EndSpec();
+    }
+}
+
+// @func 0x0063AAF8 LogCheckTriangleFit
+void LogCheckTriangleFit(SpaceHandle space, const Triangle* tri, float height, uint32_t layer, const PathSpec* spec) {
+    if (Recorder* rec = BeginSpec(kCategoryPlanner, 0x11, "CheckTriangleFit")) {
+        WriteSpaceId(rec, space);
+        WriteTriangle(*rec, *tri);
+        rec->WriteFloat("height", height);
+        rec->WriteU32("layer", layer, 0);
+        WritePathSpec(*rec, *spec);
         EndSpec();
     }
 }

@@ -41,6 +41,16 @@ protected:
 class PairCollisionFilter : public CollisionFilter {
 public:
     ~PairCollisionFilter() override;
+    static void destroy(PairCollisionFilter* filter);
+    static void destroyAndFree(PairCollisionFilter* filter);
+    static void destroyFromBase(CollidableCollidableFilter* base);
+    static void destroyFromBase(ShapeCollectionFilter* base);
+    static void destroyFromBase(RayShapeCollectionFilter* base);
+    static void destroyFromBase(RayCollidableFilter* base);
+    static void destroyAndFreeFromBase(CollidableCollidableFilter* base);
+    static void destroyAndFreeFromBase(ShapeCollectionFilter* base);
+    static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
+    static void destroyAndFreeFromBase(RayCollidableFilter* base);
 
 private:
     // hkMap<PairFilterKey, hkUint64>: 16-byte slots keyed by the two entities;
@@ -169,6 +179,17 @@ public:
 
 private:
     Array<sly::physics::Body*> m_disabledEntities;
+};
+
+// hkpCollisionFilterList: asks each filter of a list in turn; holds a counted reference
+// to every listed filter.
+class CollisionFilterList : public CollisionFilter {
+public:
+    ~CollisionFilterList() override;
+    HK_TRIVIAL_FILTER_DTORS(CollisionFilterList)
+
+private:
+    Array<CollisionFilter*> m_collisionFilters;
 };
 
 } // namespace hk

@@ -336,10 +336,11 @@ struct PairHashMap {
 struct BlockAllocator {
     virtual void Slot0() = 0;
     virtual void Slot1() = 0;
-    virtual void Slot2() = 0;
+    virtual void* Allocate(int size) = 0;
     virtual void Free(void* p, int size) = 0;
 };
 void SetMapAllocator(BlockAllocator* allocator);
+BlockAllocator* GetMapAllocator();
 
 // Quaternions stored scalar first {w, x, y, z}.
 struct QuatWxyz {

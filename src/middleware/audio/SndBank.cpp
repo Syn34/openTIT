@@ -4,6 +4,7 @@
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndVoices.h"
 
 namespace snd {
 
@@ -57,6 +58,31 @@ bool BankSoundFlag0(SoundBank* bank, uint32_t sound) {
     };
     const SoundEntry* table = static_cast<const SoundEntry*>(BankSoundTable(bank));
     return (table[sound].flags & 1) != 0;
+}
+
+// @func 0x006D883C ReleaseBankSoundLocks
+bool ReleaseBankSoundLocks(SoundBank* bank, bool refresh) {
+    struct CountView {
+        uint8_t pad[0x16];
+        int16_t soundCount;
+    };
+    struct SoundEntry {
+        uint8_t pad[6];
+        uint16_t flags;
+        uint32_t field_8;
+    };
+    constexpr uint16_t kHoldsAllocLock = 0x2000;
+    const int count = reinterpret_cast<const CountView*>(bank)->soundCount;
+    bool released = false;
+    for (int i = 0; i < count; ++i) {
+        auto* table = static_cast<SoundEntry*>(BankSoundTable(bank));
+        if (!(table[i].flags & kHoldsAllocLock)) continue;
+        released = true;
+        table[i].flags &= ~kHoldsAllocLock;
+        UnlockVoiceAllocation();
+    }
+    if (released && refresh) voice::QueueUpdateAAll();
+    return released;
 }
 
 // @func 0x006D83B0 BankSection20Item

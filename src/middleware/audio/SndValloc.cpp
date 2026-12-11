@@ -146,6 +146,31 @@ void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
     } while (!control->state_0.compare_exchange_weak(old, next));
 }
 
+// @func 0x006F1DF4 SynthKeyOffVoice
+void SynthKeyOffVoice(SynthVoiceContext* ctx) {
+    if (!ctx) {
+        ErrorPrintf("snd_SynthKeyOffVoice(): %s(%d) : Invalid voice context.\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0xD0A);
+        return;
+    }
+    HwVoice* primary = ctx->primary_6C;
+    const bool ended = (primary->play_14->flags_0.load(std::memory_order_acquire) & 0x4) ||
+                       (primary->control_10->state_0.load(std::memory_order_acquire) & 0x8);
+    HwVoiceRequestStop(primary, ended);
+    if (ctx->secondary_70) HwVoiceRequestStop(ctx->secondary_70, ended);
+}
+
+// @func 0x006F1D78 SynthSilenceVoice
+void SynthSilenceVoice(SynthVoiceContext* ctx) {
+    if (!ctx) {
+        ErrorPrintf("snd_SynthSilenceVoice(): %s(%d) : Invalid voice context.\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0xCEB);
+        return;
+    }
+    HwVoiceRequestStop(ctx->primary_6C, true);
+    if (ctx->secondary_70) HwVoiceRequestStop(ctx->secondary_70, true);
+}
+
 // @func 0x006EFE90 ReleaseVoiceContext
 void ReleaseVoiceContext(SynthVoiceContext* ctx) {
     HwVoice* primary = ctx->primary_6C;

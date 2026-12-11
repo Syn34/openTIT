@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkTypeInfo.h"
 
 namespace hk::more {
 
@@ -22,6 +23,13 @@ struct hkpLinearParametricCurve {
     std::int32_t m_numPoints;   // +0x24
     float getEnd() const;
 };
+
+// cleanup() of agents and contact managers that are owned by nobody but themselves:
+// the object deletes itself (a null object is ignored).
+void deleteSelf(BaseObject* self);
+
+// hkVersionUtil::getCurrentVersion: the SDK version string stamped into packfiles.
+const char* getCurrentVersion();
 
 struct hkpMotion {
     std::uint8_t pad0[0xC0];
@@ -43,6 +51,8 @@ struct hkpMotion {
     void setInertiaInvDiagonal(const Matrix3& inertiaInv); // uses the smallest one
     // Sphere-like motions: the inverse inertia is the same in every frame.
     void applyAngularImpulseDiagonal(const Vector4& impulse);
+    // applyTorque: the torque over the step as an angular impulse (sphere-like motions).
+    void applyTorqueDiagonal(float deltaTime, const Vector4& torque);
 };
 
 // Fixed and keyframed motions have infinite mass: all inertia queries give zero.
@@ -65,6 +75,45 @@ struct hkpBvCompressedMeshShape {
     std::uint8_t pad0[0x80];
     std::int32_t m_numPrimitiveKeys;   // +0x80
     std::uint32_t getFirstKey() const;
+    // Entered through the hkpShapeContainer base subobject (at +0x14).
+    static std::uint32_t getFirstKeyViaContainer(const void* container);
+};
+
+// hkaInterleavedUncompressedAnimation: one qs-transform per transform track and one
+// float per float track, for every frame, interleaved by frame.
+struct hkaInterleavedUncompressedAnimation {
+    std::uint8_t pad0[0x10];
+    std::int32_t m_numberOfTransformTracks;   // +0x10
+    std::int32_t m_numberOfFloatTracks;       // +0x14
+    std::uint8_t pad18[0x2C - 0x18];
+    std::int32_t m_numTransforms;             // +0x2C (size of m_transforms)
+    std::uint8_t pad30[0x38 - 0x30];
+    std::int32_t m_numFloats;                 // +0x38 (size of m_floats)
+
+    int getNumOriginalFrames() const;
+    int getNumDataChunks() const;
+    int getMaxSizeOfCombinedDataChunks() const;
+};
+
+// hkpRejectChassisListener: overlap listener on a wheel phantom that rejects the
+// vehicle's own chassis and anything that is not an entity.
+struct hkpRejectChassisListener {
+    struct Collidable {
+        std::uint8_t pad0[0x18];
+        std::int8_t m_broadPhaseType;   // +0x18 (broad-phase handle type; 1 = entity)
+    };
+    struct CollidableAddedEvent {
+        const void* m_phantom;
+        const Collidable* m_collidable;
+        std::int32_t m_collidableAccept;   // 0 = accept, 1 = reject
+    };
+
+    std::uint8_t pad0[0xC];
+    const Collidable* m_chassis;   // +0xC
+
+    void collidableAddedCallback(CollidableAddedEvent& event) const;
+    // The same, entered through the phantom-overlap-listener base (at +8).
+    static void collidableAddedCallbackViaListener(const void* listener, CollidableAddedEvent& event);
 };
 
 struct hkpVehicleRayCastWheelCollide {
@@ -85,6 +134,40 @@ struct hkpVehicleDefaultAerodynamics {
     float m_dragCoefficient;   // +0x10
     float m_liftCoefficient;   // +0x14
     float calcLift(float speed) const;
+    float calcDrag(float speed) const;
+};
+
+// hkpConvexVerticesShape keeps its vertices transposed in blocks of four
+// (x0..x3, y0..y3, z0..z3).
+struct hkpConvexVerticesShape {
+    struct FourVectors { Vector4 x, y, z; };
+    std::uint8_t pad0[0x40];
+    const FourVectors* m_rotatedVertices;   // +0x40 (array data)
+
+    void getFirstVertex(Vector4& out) const;
+};
+
+// hkpCylinderShape: convex radius at +0x10, then the cylinder's own radius.
+struct hkpCylinderShape {
+    std::uint8_t pad0[0x14];
+    float m_cylRadius;   // +0x14
+
+    float getCylinderRadius() const;
+};
+
+// hkpConvexPieceMeshShape: one shape key per convex piece and per single triangle of
+// its piece stream.
+struct hkpConvexPieceMeshShape {
+    struct StreamData {
+        std::uint8_t pad0[0x18];
+        std::int32_t m_numConvexPieceOffsets;      // +0x18 (size of m_convexPieceOffsets)
+        std::uint8_t pad1C[0x24 - 0x1C];
+        std::int32_t m_numSingleTriangles;         // +0x24 (size of m_convexPieceSingleTriangles)
+    };
+    std::uint8_t pad0[0x18];
+    const StreamData* m_convexPieceStream;   // +0x18
+
+    std::uint32_t getNextKey(std::uint32_t key) const;
 };
 
 // hkMemoryMeshBody's shape description object (the member at +0x50).

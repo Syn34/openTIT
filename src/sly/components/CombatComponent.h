@@ -79,6 +79,8 @@ public:
     // touches; true when any volume touched something (0x00278000).
     bool UpdateHitVolumes(float dt, const ape::Matrix34* offset = nullptr,
                           const CombatAttack::VolumeShape* shape = nullptr);
+    // @func 0x0074BBEC CombatComponent::IsAttacking
+    bool IsAttacking() const { return (field_28 & kWord_Attacking) != 0; }
     int HitVolumeCount() const { return int((field_28 >> 7) & 0xF); }
     // The first target of the owner's targeting list (kind 0) that the
     // attack being performed would finish: an opposing character whose aim

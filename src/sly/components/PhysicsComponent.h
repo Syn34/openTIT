@@ -119,6 +119,9 @@ public:
     // World position of the body: the position raised by the support
     // offset (scaled by the collision height) once the body exists.
     ape::Vec3 BodyCenter() const;
+    // The velocity copy at +0x250 (x, y, z).
+    // @func 0x0074C5E4 PhysicsComponent::LastVelocity
+    ape::Vec3 LastVelocity() const { return {field_250.x, field_250.y, field_250.z, 0.0f}; }
     // Normal of the ground under the character (world up without ground).
     ape::Vec3 GroundNormal() const;
     // Normal of the ground around the character from four short rays cast

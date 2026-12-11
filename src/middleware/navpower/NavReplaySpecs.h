@@ -184,6 +184,10 @@ void WriteMoveInDirectionSpec(RecordWriter& w, const MoveInDirectionSpec& spec);
 void WriteFollowMoverSpec(RecordWriter& w, const FollowMoverSpec& spec);
 void WriteGotoPosSpec(RecordWriter& w, const GotoPosSpec& spec);
 void WritePathSpec(RecordWriter& w, const PathSpec& spec);
+struct Triangle {
+    Vec3 v0, v1, v2;
+};
+void WriteTriangle(RecordWriter& w, const Triangle& tri);
 void WriteNavigatorTune(RecordWriter& w, const NavigatorTune& tune);
 void WriteLinkData(RecordWriter& w, const LinkData& data);
 void WriteAsyncSimSpec(RecordWriter& w, const AsyncSimSpec& spec);
@@ -213,5 +217,66 @@ void LogRepulsorSetRadiusData(uint32_t repulsorId, const RadiusData* data);
 void LogCreateRepulsor(SpaceHandle space, uint32_t repulsorId, const Vec3* pos, const Vec3* vel,
                        const RadiusData* radius, uint32_t type, float multiplier,
                        uint32_t identityFlags);
+
+// Planner queries and object lifetime (round 13).
+void LogDestroyPolylinePath(uint32_t pathId);
+void LogDestroyLink(uint32_t linkId);
+void LogDestroyObstacle(uint32_t obstacleId);
+void LogGetClosestAreas(SpaceHandle space, const Vec3* pos, uint32_t layer, const PathSpec* spec, float radius,
+                        int32_t maxNumAreas);
+void LogIsStraightLineReachable(SpaceHandle space, const Vec3* startPos, const Vec3* endPos, uint32_t layer,
+                                const PathSpec* spec);
+void LogGetClosestArea(SpaceHandle space, const Vec3* pos, uint32_t layer, const PathSpec* spec);
+void LogCheckBoxFit(SpaceHandle space, const Vec3* pos, const Rotation* rot, const Slot14Value* extents,
+                    uint32_t layer, const PathSpec* spec);
+void LogCheckCircleFit(SpaceHandle space, const Vec3* centerPos, float radius, uint32_t layer,
+                       const PathSpec* spec);
+void LogCollideLineSegmentAndNavGraph(SpaceHandle space, const Vec3* startPos, const Vec3* endPos,
+                                      uint32_t layer);
+void LogSpaceHandleSetRot(SpaceHandle space, const Rotation* rot);
+void LogDestroyLinkReservation(uint32_t linkReservationId);
+void LogCreateLinkReservation(uint32_t linkId, uint32_t linkReservationId);
+void LogNavigatorSetDebugName(uint32_t replayId, const char* debugName);
+void LogMoverSetDebugName(uint32_t replayId, const char* debugName);
+void LogMoverGroundProbe(uint32_t replayId, bool collided, float height);
+
+// Small query specs that the loggers write inline.
+struct PosAlongPathSpec {
+    float distAlongPath;  // m_distAlongPath
+    bool stopAtLink;      // m_stopAtLink
+};
+struct CalculateCornersSpec {
+    bool addCornersAtEveryAreaBoundary;  // m_addCornersAtEveryAreaBoundary
+    float pathDistThreshold;             // m_pathDistThreshold
+};
+struct NavWedgeSpec {
+    bool ignoreGoalCampers;  // m_ignoreGoalCampers
+};
+struct ProbeSpec {
+    int32_t probeType;  // m_probeType
+};
+struct ProbeResults {
+    uint8_t pad_0[0x20];
+    bool generatePath;  // m_generatePath (+0x20)
+};
+void LogNavigatorGetPosAlongPath(uint32_t replayId, const PosAlongPathSpec* spec);
+void LogNavigatorCalculateNextNCorners(uint32_t replayId, const CalculateCornersSpec* spec, int32_t maxNumCorners);
+void LogCalculateCollisionFreeWedges(uint32_t replayId, float speed, const Vec3* dirOfZeroAngle,
+                                     int32_t maxNumWedges, const NavWedgeSpec* spec);
+void LogNavProbe(SpaceHandle space, const Vec3* startPos, const Vec3* dir, float dist, uint32_t layer,
+                 const PathSpec* pathSpec, const ProbeSpec* probeSpec, const ProbeResults* results);
+
+// Mover position snapshot for replay verification.
+struct MoverPosRecord {
+    uint32_t replayId;
+    Vec3 pos;
+};
+struct MoverPosRecordList {
+    const MoverPosRecord* records;
+    int32_t count;
+};
+void LogMoverReplayPosRecords(const small::SimpleFields* space, const MoverPosRecordList* list);
+
+void LogCheckTriangleFit(SpaceHandle space, const Triangle* tri, float height, uint32_t layer, const PathSpec* spec);
 
 }  // namespace navpower::replay

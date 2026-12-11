@@ -62,4 +62,8 @@ int32_t FindGrainType2D(SoundBank* bank, const GrainList* list);
 
 extern void** g_loadedBankTable;  // 0x00F8E340
 
+// Clears the "holds a voice-allocation lock" flag (0x2000) of every sound in the bank,
+// releasing one allocation lock per flagged sound; optionally queues a refresh of all voices.
+bool ReleaseBankSoundLocks(SoundBank* bank, bool refresh);
+
 }  // namespace snd

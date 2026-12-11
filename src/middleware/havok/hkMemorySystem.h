@@ -43,6 +43,13 @@ public:
     virtual void garbageCollectThread(MemoryRouter& router) {}
     virtual void garbageCollectShared() {}
     virtual void garbageCollect();
+
+    // The process-wide memory system (hkMemorySystem::s_instance).
+    static MemorySystem& getInstance();
+    static void replaceInstance(MemorySystem* system);
+
+private:
+    static MemorySystem* s_instance;
 };
 
 class FreeListMemorySystem : public MemorySystem {

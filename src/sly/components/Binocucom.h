@@ -71,7 +71,9 @@ public:
     uint32_t ViewType() const { return flags >> kViewTypeShift; }
     // No view mode: the gadget is put away (0x0029A40C).
     bool IsPutAway() const;
+    // @func 0x0074B588 BinocucomComponent::IsLocked
     bool IsLocked() const { return (flags & kFlag_Locked) != 0; }
+    // @func 0x0074B65C BinocucomComponent::SetLocked
     void SetLocked(bool locked) { flags = locked ? (flags | kFlag_Locked) : (flags & ~uint32_t(kFlag_Locked)); }
 
     // The binocucom geometry is shown (0x002A6044).

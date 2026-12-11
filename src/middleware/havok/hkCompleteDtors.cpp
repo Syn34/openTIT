@@ -1,0 +1,84 @@
+// Complete-object destructors of Havok classes whose only owned members are a name
+// string or one counted reference. Each one releases that member and rewinds the
+// vtable to hkBaseObject; the port models the object as an image of its members.
+#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkString.h"
+#include "middleware/havok/hkTypeInfo.h"
+
+namespace hk {
+namespace {
+
+// hkReferencedObject header: vtable, memory size and reference count.
+constexpr int kReferencedObjectHeader = 8;
+
+// A name string after `HeaderBytes` bytes of plain members.
+template <int HeaderBytes>
+struct NamedImage {
+    std::uint8_t header[HeaderBytes];
+    StringPtr name;
+};
+
+// One counted reference after `HeaderBytes` bytes; `Checked` selects whether a null
+// reference is tolerated (the classes that never hold null release unconditionally).
+template <int HeaderBytes, bool Checked>
+struct OwnedReferenceImage {
+    std::uint8_t header[HeaderBytes];
+    const ReferencedObject* object;
+
+    ~OwnedReferenceImage()
+    {
+        if (!Checked || object)
+            object->removeReference();
+    }
+};
+
+template <class Image>
+void destroyImage(void* obj)
+{
+    static_cast<Image*>(obj)->~Image();
+}
+
+} // namespace
+
+// @func 0x007CADA4 hkLocalFrameGroup::~hkLocalFrameGroup
+void destroyLocalFrameGroup(void* obj) { destroyImage<NamedImage<kReferencedObjectHeader>>(obj); }
+
+// hkpAction keeps its name after the world, island and user data; the chain-instance
+// action and the scene alignment options have the same teardown.
+// @func 0x008FFF38 hkpAction::~hkpAction
+// @func 0x00911530 hkpConstraintChainInstanceAction::~hkpConstraintChainInstanceAction
+// @func 0x0085E594 hkAlignSceneToNodeOptions::~hkAlignSceneToNodeOptions
+void destroyNamedAt14(void* obj) { destroyImage<NamedImage<0x14>>(obj); }
+
+// hkOArchive: the stream writer it wraps.
+// @func 0x007DED08 hkOArchive::~hkOArchive
+void destroyOArchive(void* obj) { destroyImage<OwnedReferenceImage<8, false>>(obj); }
+
+// hkIstream: the stream reader it wraps (may be null).
+// @func 0x00A7E8BC hkIstream::~hkIstream
+void destroyIstream(void* obj) { destroyImage<OwnedReferenceImage<8, true>>(obj); }
+
+// hkpSingleShapeContainer: a container interface (vtable only) holding one child shape.
+// @func 0x0088CBA0 hkpSingleShapeContainer::~hkpSingleShapeContainer
+void destroySingleShapeContainer(void* obj) { destroyImage<OwnedReferenceImage<4, true>>(obj); }
+
+// hkMoppBvTreeShapeBase: the compiled MOPP code.
+// @func 0x0089863C hkMoppBvTreeShapeBase::~hkMoppBvTreeShapeBase
+void destroyMoppBvTreeShapeBase(void* obj) { destroyImage<OwnedReferenceImage<0x14, false>>(obj); }
+
+// hkpBreakableConstraintData: the wrapped constraint data.
+// @func 0x00910A70 hkpBreakableConstraintData::~hkpBreakableConstraintData
+void destroyBreakableConstraintData(void* obj) { destroyImage<OwnedReferenceImage<0x18, false>>(obj); }
+
+// hkpMalleableConstraintData: the wrapped constraint data.
+// @func 0x009159F0 hkpMalleableConstraintData::~hkpMalleableConstraintData
+void destroyMalleableConstraintData(void* obj) { destroyImage<OwnedReferenceImage<0xC, false>>(obj); }
+
+// hkaSkeletonMapper: its mapping data member.
+// @func 0x00A41E0C hkaSkeletonMapper::~hkaSkeletonMapper
+void destroySkeletonMapper(void* obj)
+{
+    destroySkeletonMapperData(static_cast<std::uint8_t*>(obj) + 0x10);
+}
+
+} // namespace hk

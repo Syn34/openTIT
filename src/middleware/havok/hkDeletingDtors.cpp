@@ -217,6 +217,15 @@ void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 // @func 0x009F9FB8 hkpVehicleDriverInputAnalogStatus::~hkpVehicleDriverInputAnalogStatus
 // @func 0x009FA284 hkpVehicleDefaultEngine::~hkpVehicleDefaultEngine
 // @func 0x009FF06C hkpVehicleDefaultVelocityDamper::~hkpVehicleDefaultVelocityDamper
+// The same, for classes whose destructor stores the class vtable and then the base's
+// directly (the trivial intermediate level folded away).
+// @func 0x0084CF50 hkDataWorld::~hkDataWorld
+// @func 0x00811F98 InternedStringRefCounted::~InternedStringRefCounted (hkDataObjectDict.cpp)
+// @func 0x007EE8BC hkLocalFrame::~hkLocalFrame
+// @func 0x00802DEC hkVersionPatchManager::ClassWrapper::~ClassWrapper
+// @func 0x00814550 StructArrayImplementation::Object::~Object
+// @func 0x0081BAC8 ArrayOfTuplesImplementation::View::~View
+// @func 0x00900C30 hkpBreakableBody::Controller::~Controller
 // @func 0x007D486C hkReferencedObject::~hkReferencedObject
 void ReferencedObject::destroyWithTrivialDestructor(ReferencedObject* object)
 {
@@ -240,6 +249,7 @@ struct DualBaseListener : BaseObject, ListenerInterface {
 // @func 0x00979364 hkpEntityEntityBroadPhaseListener::~hkpEntityEntityBroadPhaseListener
 // @func 0x009864C0 hkpPhantomBroadPhaseListener::~hkpPhantomBroadPhaseListener
 // @func 0x00A01F74 hkpRejectChassisListener::~hkpRejectChassisListener
+// @func 0x00A88A30 hkpNullBroadPhaseListener::~hkpNullBroadPhaseListener
 void destroyDualBaseListener(void* object)
 {
     static_cast<DualBaseListener*>(object)->~DualBaseListener();
@@ -251,6 +261,7 @@ void destroyDualBaseListener(void* object)
 // @func 0x0097935C hkpEntityEntityBroadPhaseListener::~hkpEntityEntityBroadPhaseListener (thunk via listener base)
 // @func 0x009864B8 hkpPhantomBroadPhaseListener::~hkpPhantomBroadPhaseListener (thunk via listener base)
 // @func 0x00A01F6C hkpRejectChassisListener::~hkpRejectChassisListener (thunk via listener base)
+// @func 0x00A88A28 hkpNullBroadPhaseListener::~hkpNullBroadPhaseListener (thunk via listener base)
 void destroyDualBaseListenerFromInterface(void* listenerInterface)
 {
     static_cast<DualBaseListener*>(static_cast<ListenerInterface*>(listenerInterface))->~DualBaseListener();
@@ -289,9 +300,35 @@ struct InlineCollector : CollectorInterface {
 // @func 0x008ED778 hkpClosestCdPointCollector::~hkpClosestCdPointCollector
 // @func 0x008ED858 hkpSimpleClosestContactCollector::~hkpSimpleClosestContactCollector
 // @func 0x008ED5D8 hkpFlagCdBodyPairCollector::~hkpFlagCdBodyPairCollector
+// @func 0x0085F3B4 hkHeightFieldRayForwardingCollector::~hkHeightFieldRayForwardingCollector
+// @func 0x00866FC8 hkpSymmetricAgentFlipCastCollector::~hkpSymmetricAgentFlipCastCollector
+// @func 0x00866FD4 hkpSymmetricAgentFlipBodyCollector::~hkpSymmetricAgentFlipBodyCollector
+// @func 0x00867040 hkpSymmetricAgentFlipCollector::~hkpSymmetricAgentFlipCollector
+// @func 0x0088A1D4 hkpFixedBufferRayHitCollector::~hkpFixedBufferRayHitCollector
+// @func 0x008B59F8 hkpAabbCastCollector::~hkpAabbCastCollector
+// @func 0x00A86EA8 hkpClosestRayHitCollector::~hkpClosestRayHitCollector
 void destroyQueryCollector(void* collector)
 {
     static_cast<InlineCollector*>(collector)->~InlineCollector();
+}
+
+// Deleting destructors of interface-only classes that are allocated with the global
+// operator new (listeners, collectors, MOPP modifiers): rewind the vtable and hand the
+// object to operator delete.
+namespace {
+struct InterfaceObject { virtual ~InterfaceObject() = default; };
+} // namespace
+
+// @func 0x0085F760 hkHeightFieldRayForwardingCollector::~hkHeightFieldRayForwardingCollector (deleting)
+// @func 0x0087F428 hkpMoppModifier::~hkpMoppModifier (deleting)
+// @func 0x00889120 hkpBroadPhaseCastCollector::~hkpBroadPhaseCastCollector (deleting)
+// @func 0x0092D974 hkpBroadPhaseListener::~hkpBroadPhaseListener (deleting)
+// @func 0x00940ADC hkpWorldPostSimulationListener::~hkpWorldPostSimulationListener (deleting)
+// @func 0x00940B18 hkpWorldDeletionListener::~hkpWorldDeletionListener (deleting)
+// @func 0x009CEF94 hkpPhantomListener::~hkpPhantomListener (deleting)
+void deleteInterfaceObject(void* object)
+{
+    delete static_cast<InterfaceObject*>(object);
 }
 
 // Deleting destructors of the same collectors: destroy, then return the object's

@@ -730,6 +730,14 @@ void hkMemoryMeshBody::setName(const char* name) { m_name = name; }
 void hkMemoryMeshMaterial::setName(const char* name) { m_name = name; }
 // @func 0x00A08B68 hkMemoryMeshShape::setName
 void hkMemoryMeshShape::setName(const char* name) { m_name = name; }
+// @func 0x00A0D17C hkStorageSkinnedMeshShape::setName
+void hkStorageSkinnedMeshShape::setName(const char* name) { m_name = name; }
+// @func 0x00A0E49C hkSkinnedRefMeshShape::setName
+void hkSkinnedRefMeshShape::setName(const char* name) { m_name = name; }
+// @func 0x007FF09C hkMemoryResourceHandle::setName
+void hkMemoryResourceHandle::setName(const char* name) { m_name = name; }
+// @func 0x007FF1A4 hkMemoryResourceHandle::setObject
+void hkMemoryResourceHandle::setObject(ReferencedObject* object) { m_variant = object; }
 // @func 0x00A09250 hkMemoryMeshTexture::setFilename
 void hkMemoryMeshTexture::setFilename(const char* name) { m_filename = name; }
 

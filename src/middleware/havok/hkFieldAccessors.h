@@ -163,10 +163,20 @@ struct hkDefaultClassNameRegistry {
 };
 
 struct hkFixedSizeAllocator {
-    std::uint8_t pad0[0x8];
-    std::int32_t field8;
+    // Free elements form an intrusive singly linked list (the first word of a free
+    // element points at the next one).
+    struct FreeElement { FreeElement* next; };
+
+    std::uint8_t pad0[0x4];
+    FreeElement* freeListHead;     // +0x4 (the embedded hkFreeList starts here)
+    std::int32_t field8;           // +0x8 element size
+    std::uint8_t padC[0x38 - 0xC];
+    std::int32_t numFreeElements;  // +0x38
 
     std::int32_t slot10() const;
+    // blockFree / bufFree: every block is one element; push it on the free list.
+    void blockFree(void* block, int numBytes);
+    void bufFree(void* block, int numBytes);
 };
 
 struct hkFreeListAllocator {

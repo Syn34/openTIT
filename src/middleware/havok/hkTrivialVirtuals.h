@@ -671,6 +671,14 @@ struct hkpNullAgent {
     void slot6();
     void slot7();
     void slot8();
+
+    // Dispatcher entry points registered for shape pairs that never collide: the
+    // creation function hands out the shared instance, the queries report nothing.
+    static hkpNullAgent* createNullAgent();
+    static hkpNullAgent* getNullAgent();
+    static void staticGetPenetrations();
+    static void staticGetClosestPoints();
+    static void staticLinearCast();
 };
 
 struct hkpNullBroadPhaseListener {
@@ -704,6 +712,10 @@ struct hkpPhantomAgent {
     void slot5();
     void slot6();
     void slot7();
+
+    // A phantom has no closest points and no linear cast result.
+    static void staticGetClosestPoints();
+    static void staticLinearCast();
 };
 
 struct hkpPhantomListener {

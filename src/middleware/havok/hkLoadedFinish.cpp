@@ -1,0 +1,208 @@
+// Finish constructors of non-shape Havok classes (contact atoms, saved agents, skeleton
+// mappers, world objects and phantoms). See hkShapeFinish.h for the general scheme:
+// vtables are left to the C++ object model; only runtime-only members are restored.
+#include "middleware/havok/hkShapeFinish.h"
+
+namespace hk {
+namespace {
+
+// hkpSimpleContactConstraintAtom (header part).
+struct SimpleContactAtomImage {
+    std::uint16_t atomType;
+    std::uint16_t sizeOfAllAtoms;
+    std::uint16_t numContactPoints;
+    std::uint16_t numReservedContactPoints;
+    std::uint8_t numUserDatasForBodyA;
+    std::uint8_t numUserDatasForBodyB;
+    std::uint8_t contactPointPropertiesStriding;
+};
+
+constexpr int kContactPointPropertiesSize = 0x14;   // sizeof(hkpContactPointProperties)
+constexpr int kAgentEntryAtomOffset = 0x20;          // atom inside hkpSerializedAgentNnEntry
+constexpr int kSkeletonMapperDataOffset = 0x10;      // hkaSkeletonMapper::m_mapping
+
+// Loaded array header (data, size, capacity and flags).
+struct ArrayHeaderImage {
+    void* data;
+    std::int32_t size;
+    std::uint32_t capacityAndFlags;
+
+    // Forget the contents (they were not serialised) and mark the storage as not owned.
+    void resetUnowned()
+    {
+        data = nullptr;
+        size = 0;
+        capacityAndFlags = 0x80000000u;   // DONT_DEALLOCATE, capacity 0
+    }
+};
+
+// hkpCollidable::BoundingVolumeData
+struct BoundingVolumeDataImage {
+    std::uint32_t min[3];
+    std::uint8_t expansionMin[3];
+    std::uint8_t expansionShift;
+    std::uint32_t max[3];
+    std::uint8_t expansionMax[3];
+    std::uint8_t padding;
+    std::uint16_t numChildShapeAabbs;
+    std::uint16_t capacityChildShapeAabbs;
+    void* childShapeAabbs;
+    void* childShapeKeys;
+
+    // An invalid volume (min > max) with no child AABBs.
+    void invalidate()
+    {
+        min[0] = 1;
+        max[0] = 0;
+        numChildShapeAabbs = 0;
+        capacityChildShapeAabbs = 0;
+        childShapeAabbs = nullptr;
+        childShapeKeys = nullptr;
+    }
+};
+
+// hkpTypedBroadPhaseHandle
+struct TypedBroadPhaseHandleImage {
+    std::uint32_t id;
+    std::int8_t type;
+    std::int8_t ownerOffset;
+    std::int8_t objectQualityType;
+    std::int8_t padding;
+    std::uint32_t collisionFilterInfo;
+};
+
+// hkpLinkedCollidable (original offsets relative to the collidable in comments).
+struct LinkedCollidableImage {
+    const void* shape;                       // +0x00 hkpCdBody
+    std::uint32_t shapeKey;
+    const void* motion;
+    const void* parent;
+    std::int8_t ownerOffset;                 // +0x10 owner relative to this collidable
+    std::uint8_t forceCollideOntoPpu;
+    std::uint16_t shapeSizeOnSpu;
+    TypedBroadPhaseHandleImage broadPhaseHandle; // +0x14
+    BoundingVolumeDataImage boundingVolumeData;  // +0x20
+    float allowedPenetrationDepth;
+    std::uint8_t padding[0x50 - 0x4C];
+    ArrayHeaderImage collisionEntries;       // +0x50
+};
+
+// hkMultiThreadCheck
+struct MultiThreadCheckImage {
+    std::uint32_t threadId;
+    std::uint32_t stackTraceId;
+    std::uint16_t markCount;
+    std::uint16_t markBitStack;
+
+    void reset()
+    {
+        threadId = 0xFFFFFFF1u;   // UNMARKED
+        markCount = 0x8000;
+    }
+};
+
+// hkpWorldObject (original offsets in comments).
+struct WorldObjectImage {
+    const void* vtable;
+    std::uint16_t memSizeAndFlags;
+    std::uint16_t referenceCount;
+    void* world;
+    std::uint32_t userData;
+    LinkedCollidableImage collidable;        // +0x10
+    MultiThreadCheckImage multiThreadCheck;  // +0x6C
+    void* name;                              // +0x78 (hkStringPtr)
+    ArrayHeaderImage properties;
+};
+
+// hkpPhantom adds its listener arrays (+0x88, +0x94); hkpCachingShapePhantom and
+// hkpSimpleShapePhantom keep their collision-detail array at +0x150.
+struct PhantomImage : WorldObjectImage {
+    ArrayHeaderImage overlapListeners;
+    ArrayHeaderImage phantomListeners;
+};
+
+struct ShapePhantomImage : PhantomImage {
+    std::uint8_t motionState[0x150 - 0xA0];  // hkMotionState, kept as loaded
+    ArrayHeaderImage collisionDetails;
+};
+
+} // namespace
+
+// The per-contact property stride depends on how many user words each body adds.
+// @func 0x0090BDA4 hkpSimpleContactConstraintAtom::hkpSimpleContactConstraintAtom(hkFinishLoadedObjectFlag)
+void finishSimpleContactConstraintAtom(void* atom, int finishing)
+{
+    if (!finishing)
+        return;
+    auto* image = static_cast<SimpleContactAtomImage*>(atom);
+    const int userWords = image->numUserDatasForBodyA + image->numUserDatasForBodyB;
+    image->contactPointPropertiesStriding =
+        static_cast<std::uint8_t>(kContactPointPropertiesSize + userWords * 4);
+}
+
+// @func 0x008FE9D0 hkpSimpleContactConstraintAtom::finishLoadedObject
+void finishSimpleContactConstraintAtomLoadedObject(void* atom, int finishing)
+{
+    finishSimpleContactConstraintAtom(atom, finishing);
+}
+
+// @func 0x009D80E4 hkpSerializedAgentNnEntry::finishLoadedObject
+void finishSerializedAgentNnEntry(void* obj, int finishing)
+{
+    finishSimpleContactConstraintAtom(static_cast<std::uint8_t*>(obj) + kAgentEntryAtomOffset,
+                                      finishing);
+}
+
+// hkaSkeletonMapperData holds only serialised data.
+// @func 0x00A43CD0 hkaSkeletonMapperData::hkaSkeletonMapperData(hkFinishLoadedObjectFlag)
+void finishSkeletonMapperData(void*, int) {}
+
+// @func 0x00A3B994 hkaSkeletonMapper::finishLoadedObject
+void finishSkeletonMapper(void* obj, int finishing)
+{
+    finishSkeletonMapperData(static_cast<std::uint8_t*>(obj) + kSkeletonMapperDataOffset,
+                             finishing);
+}
+
+// A loaded world object is not in any world yet: its collidable gets an invalid
+// bounding volume and a broad-phase handle pointing back at the collidable, the
+// collision-entry list starts empty and the thread check is reset.
+// @func 0x009400F4 hkpWorldObject::hkpWorldObject(hkFinishLoadedObjectFlag)
+void finishWorldObject(void* obj, int finishing)
+{
+    auto* object = static_cast<WorldObjectImage*>(obj);
+    LinkedCollidableImage& collidable = object->collidable;
+    if (finishing) {
+        collidable.boundingVolumeData.invalidate();
+        collidable.broadPhaseHandle.ownerOffset = -0x14;  // collidable - handle
+    }
+    collidable.collisionEntries.resetUnowned();
+    object->multiThreadCheck.reset();
+    if (finishing)
+        collidable.ownerOffset = -0x10;                   // world object - collidable
+}
+
+// hkpPhantom level (inlined into the shape phantoms in the original).
+void finishPhantom(void* obj, int finishing)
+{
+    finishWorldObject(obj, finishing);
+    auto* phantom = static_cast<PhantomImage*>(obj);
+    phantom->overlapListeners.resetUnowned();
+    phantom->phantomListeners.resetUnowned();
+}
+
+// @func 0x009015B8 hkpCachingShapePhantom::finishLoadedObject
+void finishCachingShapePhantom(void* obj, int finishing)
+{
+    finishPhantom(obj, finishing);
+    static_cast<ShapePhantomImage*>(obj)->collisionDetails.resetUnowned();
+}
+
+// @func 0x009063F4 hkpSimpleShapePhantom::finishLoadedObject
+void finishSimpleShapePhantom(void* obj, int finishing)
+{
+    finishPhantom(obj, finishing);
+    static_cast<ShapePhantomImage*>(obj)->collisionDetails.resetUnowned();
+}
+
+} // namespace hk

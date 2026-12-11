@@ -406,6 +406,7 @@ public:
 
     bool IsActive() const { return m_active; }
     void SetActive(bool active) { m_active = active; }
+    // @func 0x0074C67C ApeAnimScriptInstance::SetRemoveWhenFinished
     void SetRemoveWhenFinished(bool remove) { m_removeWhenFinished = remove; }
     // @func 0x0078779C ApeAnimScriptInstance::SetKeepAlive
     void SetKeepAlive(bool keep) { m_keepAlive = keep; }

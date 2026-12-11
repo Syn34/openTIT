@@ -111,6 +111,7 @@ struct FlagEntryTable {
     uint32_t field_4, field_8, field_C, field_10;
     Entry entries_14[16];
     void Reset();
+    void Init(uint32_t owner);  // clears everything, then stores owner in field_0
     int ClearFlagA(int index);
     int ClearFlagB(int index);
 };

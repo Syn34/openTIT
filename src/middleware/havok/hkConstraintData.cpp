@@ -62,6 +62,46 @@ void LimitedHingeConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out
 void RagdollConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0x80, 12); }
 // @func 0x0090C404 hkpCogWheelConstraintData::getRuntimeInfo
 void CogWheelConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0x20, 1); }
+namespace {
+void setAtoms(ConstraintInfo& info, const BridgeAtomsBlock& atoms)
+{
+    info.atoms = &atoms;
+    info.sizeOfAllAtoms = int(sizeof(BridgeAtomsBlock));
+}
+} // namespace
+
+// @func 0x0090EA60 hkpPointToPathConstraintData::getConstraintInfo
+void PointToPathConstraintAtoms::getConstraintInfo(ConstraintInfo& info) const
+{
+    setAtoms(info, atoms);
+    info.maxSizeOfSchema = 0;
+    info.sizeOfSchemas = 0x180;
+    info.numSolverResults = 7;
+    info.numSolverElemTemps = 8;
+}
+
+// Each link needs a 0x50-byte schema, plus one for the chain header.
+// @func 0x00913620 hkpStiffSpringChainData::getConstraintInfo
+void StiffSpringChainAtoms::getConstraintInfo(ConstraintInfo& info) const
+{
+    setAtoms(info, atoms);
+    const int n = numConstraintInfos;
+    info.maxSizeOfSchema = 0;
+    info.sizeOfSchemas = n * 0x50 + 0x50;
+    info.numSolverResults = n;
+    info.numSolverElemTemps = n;
+}
+
+// @func 0x00914170 hkpGenericConstraintData::getConstraintInfo
+void GenericConstraintAtoms::getConstraintInfo(ConstraintInfo& info) const
+{
+    setAtoms(info, atoms);
+    info.maxSizeOfSchema = schemeInfo.maxSizeOfSchema;
+    info.sizeOfSchemas = schemeInfo.sizeOfSchemas;
+    info.numSolverResults = schemeInfo.numSolverResults;
+    info.numSolverElemTemps = schemeInfo.numSolverElemTemps;
+}
+
 // @func 0x0090E9E0 hkpPointToPathConstraintData::getRuntimeInfo
 void PointToPathConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0x3C, 7); }
 // @func 0x0090F5F4 hkpPrismaticConstraintData::getRuntimeInfo

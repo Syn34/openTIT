@@ -38,6 +38,7 @@ enum GameEventType : uint32_t {
     kEvent_17 = 0x17,
     kEvent_18 = 0x18,
     kEvent_19 = 0x19,
+    kEvent_AttachSpline = 0x1A,   // a character attached to a spline (arg0: the spline; Character::HandleState27)
     kEvent_1B = 0x1B,
     kEvent_1C = 0x1C,
     kEvent_1D = 0x1D,

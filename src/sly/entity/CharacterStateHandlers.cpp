@@ -44,8 +44,12 @@
 #include "sly/physics/SplineSurface.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/world/ApeDefTypes.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/anim/AnimController.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 
@@ -105,10 +109,10 @@ using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.
 const StateHandler kStateHandlers[59] = {
-    nullptr, nullptr, nullptr, nullptr, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
+    nullptr, nullptr, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
     nullptr, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
-    nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
+    nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
     &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, &Character::HandleState35, &Character::HandleState35, &Character::HandleState37, nullptr,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
@@ -3269,17 +3273,18 @@ namespace {
 // Layer 0 data of the attach state (state 3) as the grind uses it.
 struct AttachSplineData {
     ape::Vec3 entryVelocity;                 // +0x00 movement when the attach started (x/z used)
-    uint8_t pad10[0x20];
+    ape::Vec3 position;                      // +0x10 point on the spline last frame
+    ape::Vec3 offset;                        // +0x20 body position minus that point
     ape::world::ApeSplineInstance* spline;   // +0x30 the spline ridden
     ape::world::ApeSplineInstance* facing;   // +0x34 pole: spline the body faces away from (may be null)
     float t;                                 // +0x38 position along it, 0..1
     uint8_t pad3C[4];
     float turnYaw;                           // +0x40 rail turnaround spin (radians)
-    uint8_t pad44[4];
+    float pulledTime;                        // +0x44 time the body has been pulled off the attach point
     ape::ApeAnimScriptInstance* script;      // +0x48 attach FX script (track)
-    float field_4C;                          // +0x4C rail: lowest usable t (NOTE: setter unknown)
-    float field_50;                          // +0x50 rail: highest usable t
-    uint8_t pad54[1];
+    float field_4C;                          // +0x4C lowest usable t: blocked towards the start (state 3 end rays)
+    float field_50;                          // +0x50 highest usable t: blocked towards the end
+    uint8_t jumpKind;                        // +0x54 jump kind (2 = rail), also handed to the swing contact (field_28)
     uint8_t surfaceVar;                      // +0x55 handed to the FX script's 0xBC55788D variable
     uint16_t flags;                          // +0x56 kSidle_Reversed / kSidle_ForwardOnly
 };
@@ -3338,7 +3343,7 @@ struct AttachKindInfo {
     uint32_t clip10;
 };
 constexpr uint32_t kAttachKind_BlendLand = 0x08000000u;   // the land clip blends in over Climb.LandBlendTime
-const AttachKindInfo kAttachKinds[10] = {
+const AttachKindInfo kAttachKinds[15] = {
     {"Rail", 0xF8000000u, 0x73F1F4FEu, 0x73F0A2E7u, 0x73F15741u},
     {"Point", 0xD0000000u, 0x958F9194u, 0x958E3F7Du, 0x958EF3D7u},
     {"Pole", 0x48000000u, 0x8C7A5098u, 0x8C78FE81u, 0x8C79B2DBu},
@@ -3349,6 +3354,11 @@ const AttachKindInfo kAttachKinds[10] = {
     {"Grind", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
     {"Track", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
     {"Spring", 0x0F000000u, 0x99130DE3u, 0x00000000u, 0x99127026u},
+    {"Sidle", 0x40000000u, 0x6E0642BDu, 0x6E04F0A6u, 0x6E05A500u},
+    {"Edge", 0x12000000u, 0xAE5D75B3u, 0xAE5C239Cu, 0xAE5CD7F6u},
+    {"Vehicle", 0xD0000000u, 0u, 0u, 0u},
+    {"Stealth", 0x50000000u, 0u, 0u, 0u},
+    {"None", 0x00000000u, 0u, 0u, 0u},   // the attach jump (layer 1 state 14)
 };
 
 // Grind loop clip facing along / against the motion (0x00ACB0F4).
@@ -3577,7 +3587,8 @@ ape::Vec3 Normalized(ape::Vec3 v)
     ape::Vec3Normalize(v);
     return v;
 }
-// Rotation part of `m` applied to `v` (0x0074BC04).
+// Rotation part of `m` applied to `v`.
+// @func 0x0074BC04 RotateByMatrix
 ape::Vec3 RotateByMatrix(const ape::Vec3& v, const ape::Matrix34& m)
 {
     return {m.xAxis.x * v.x + m.yAxis.x * v.y + m.zAxis.x * v.z, m.xAxis.y * v.x + m.yAxis.y * v.y + m.zAxis.y * v.z,
@@ -5083,7 +5094,7 @@ bool Character::HandleState47(const StateMessage& msg)
     float power = tuning.jumpPowerMaxDefault;
     if (fromSpline) {
         const float* powers = &tuning.climbJumpPowerMaxRail;
-        power = powers[attach->pad54[0] - 2];   // NOTE: +0x54 holds the jump kind, 2 = rail
+        power = powers[attach->jumpKind - 2];
         const float height = (from == kAttachFrom_Spring && !(classBits & kClass_0800)) ? surface.value_08 : surface.value_04;
         if (height >= 0.0f)
             power = std::sqrt(-(2.0f * height * gravity));
@@ -5618,6 +5629,959 @@ bool Character::HandleState34(const StateMessage& msg)
     default:
         return orient();
     }
+}
+
+namespace {
+
+constexpr int kAttachKindHandlerBase = 33;   // kStateHandlers index of attach kind 0
+
+// Attach kinds (layer 1 states of state 3) the shared code singles out.
+constexpr int kKind_Point = 1;
+constexpr int kKind_Zipline = 4;
+constexpr int kKind_Grind = 7;
+constexpr int kKind_Track = 8;
+constexpr int kKind_Spring = 9;
+constexpr int kKind_Edge = 11;
+constexpr int kKind_Vehicle = 12;
+
+// AttachKindInfo::flags read by the shared attach code.
+constexpr uint32_t kAttachKind_CombatInput = 0x40000000u;   // the attack and shoot buttons work
+constexpr uint32_t kAttachKind_EndRays = 0x10000000u;       // rays along the spline find where it is blocked
+constexpr uint32_t kAttachKind_LetGo = 0x02000000u;         // action 2 lets go of the spline
+constexpr uint32_t kAttachKind_Ability37 = 0x01000000u;     // NOTE: sets ability 37's bits 3 while attached
+
+// AttachSplineData::flags bits owned by state 3.
+constexpr uint16_t kAttachFlag_BlockedStart = 0x0080;   // field_4C holds a blocked t
+constexpr uint16_t kAttachFlag_BlockedEnd = 0x0100;     // field_50 holds a blocked t
+constexpr uint16_t kAttachFlag_RaysDone = 0x0200;       // the end rays ran this frame
+constexpr uint16_t kAttachFlag_Binocucom = 0x0800;      // the binocucom was opened while attached
+constexpr uint16_t kAttachFlag_FxStarted = 0x8000;      // the kind's FX script was started
+
+constexpr uint32_t kVar_AttachT = 0x1A8F0F2Du;   // float on the carrying entity's anim script: where the character is
+
+constexpr int kAbility_AttachCombat = 36;     // NOTE: abilities named from use
+constexpr int kAbility_SpringCharge = 33;
+constexpr int kAbility_SpringJump = 35;
+constexpr int kAbility_37 = 37;
+constexpr uint32_t kAction_AttachJump = 0;
+constexpr uint32_t kAction_LetGo = 2;
+constexpr uint32_t kAction_AttachAttack = 4;
+constexpr uint32_t kAction_Binocucom = 10;
+constexpr uint32_t kAction_SpringCharge = 13;
+constexpr uint32_t kAction_ShootFire = 18;    // NOTE: shooting action names from the input bits they feed
+constexpr uint32_t kAction_ShootCharge = 25;
+constexpr uint32_t kAction_ShootLockOn = 17;
+constexpr uint64_t kClass_KeptOnAttachJump = kClass_OnSuperSpire | kClass_0800;
+constexpr uint32_t kTypeBit_TargetableC = 5;
+
+// TargetableDefC::hitFlags bits 29/30 (attributes 0x0264927C / 0xA499B8DA):
+// such props do not block the climb end rays.
+constexpr uint32_t kTargetableHit_NoClimbBlock = 0x60000000u;
+
+// The definition of a TargetableC lets climb rays pass.
+// @func 0x0074C79C TargetableLetsClimbRaysPass
+bool TargetableLetsClimbRaysPass(const TargetableDefC* def)
+{
+    return (def->hitFlags & kTargetableHit_NoClimbBlock) != 0;
+}
+
+// Layer 1 data of the kinds whose fields the attach jump takes over.
+struct PointJumpView {
+    uint8_t pad00[0x18];
+    ape::world::ApeSplineInstance* target;   // +0x18 super spire target
+    float field_1C;                          // +0x1C
+    uint8_t pad20[8];
+    uint32_t flags;                          // +0x28
+};
+constexpr uint32_t kPointFlag_Jumped = 0x20000000u;
+struct SpringJumpView {
+    uint8_t pad00[0x28];
+    float charge;                            // +0x28
+    uint8_t pad2C[8];
+    ape::world::ApeSplineInstance* target;   // +0x34
+    float field_38;                          // +0x38
+};
+struct VehicleJumpView {
+    uint8_t pad00[8];
+    uint32_t field_08;                       // +0x08
+};
+
+// Sets the "where on the spline" variable of the anim script of the entity
+// that carries the spline (rope, chain, ...).
+void SetCarrierAttachT(ape::world::ApeSplineInstance* spline, float t)
+{
+    if (!spline)
+        return;
+    auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(0x02235C33u));   // "pEntity"
+    if (!carrier)
+        return;
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(carrier->GetAnimScript());
+    if (!script)
+        return;
+    ape::ApeAnimScriptVar* var = script->FindVar(kVar_AttachT);
+    if (var && var->GetType() == ape::AnimScriptVarType::Float)
+        static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(t);
+}
+
+} // namespace
+
+// The attach state: hanging on, riding or climbing a spline. Layer 1 holds
+// the attach kind and every message goes on to that kind's handler; around
+// it this state does what all kinds share:
+//  * enter: the combat and shooting components are reset, the skin mode
+//    goes back to the default;
+//  * exit (layers 0/1): the kind's FX script ends; leaving the state stops
+//    a running attack, tells the touched object (SwingContactTouch) and its
+//    carrier's script that the character left, and unlocks and closes the
+//    binocucom it opened;
+//  * update: a spline that died, was hidden or whose kind the character may
+//    no longer use drops it. The first frame pushes the object
+//    (SwingContactPush), reads the spline's surface (ice, forward only) and
+//    starts "Climb_<kind>_FX". The binocucom can be opened (and is closed by
+//    its cancel buttons). Kinds with kAttachKind_EndRays cast two rays along
+//    the spline from the body (Climb.ColRayRange) and remember where it is
+//    blocked. After the kind's handler: let go (kinds with
+//    kAttachKind_LetGo, with Climb.Spring / EdgeGrab.DetachImpulse), jump
+//    (into the attach jump, layer 1 state 14), attack and shoot input, and
+//    the point on the spline and the body's offset from it are recorded
+//    (with Climb.Sync the character follows a moving spline);
+//  * late update: a body pushed away from its attach point by more than
+//    Climb.ColOffsetMax (per 1/60 s; vertically clamped by its y) for longer
+//    than Climb.ColTimeMax is knocked off with Climb.ColImpulse (not for
+//    ziplines, grinds, tracks, vehicles or splines carried by a character).
+// @func 0x00137A28 Character::HandleState3
+bool Character::HandleState3(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    if (!field_17C)
+        return true;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics)
+        return true;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    CombatComponent* combat = CombatOf(this);
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+
+    auto kindHandler = [&](int kind, const StateMessage& m) {
+        const int index = kAttachKindHandlerBase + kind;
+        if (kind < 0 || index >= int(sizeof(kStateHandlers) / sizeof(kStateHandlers[0])))
+            return true;
+        const StateHandler handler = kStateHandlers[index];
+        return handler ? (this->*handler)(m) : true;
+    };
+    auto kindFlags = [&]() { return kAttachKinds[GetState(1)].flags; };
+    // Off the spline into the fall.
+    auto dropToAir = [&](const ape::Vec3* impulse) {
+        if (impulse)
+            physics->SetSteering(*impulse, true);
+        physics->SetMovementMode(components::kPhysMode_Air);
+        SetState(0, 1);
+        SetState(1, 0);
+    };
+
+    // -- enter / exit ----------------------------------------------------------
+    if (msg.type == StateMachine::kMsg_Enter) {
+        if (msg.layer == 0) {
+            if (combat)
+                combat->ResetState();
+            if (shooting) {
+                shooting->canAim = false;
+                shooting->hideReticle = false;
+                shooting->canAttack = false;
+            }
+            skinMode = kSkin_Default;
+            return true;
+        }
+        return kindHandler(msg.layer > 1 ? GetState(1) : msg.newState, msg);
+    }
+    if (msg.type == StateMachine::kMsg_Exit) {
+        const int kind = GetState(1);
+        if (msg.layer <= 1 && data->script) {
+            data->script->SetState(kScriptState_End);
+            data->script->SetRemoveWhenFinished(true);
+            data->script = nullptr;
+        }
+        if (msg.layer == 0) {
+            if (combat && combat->IsAttacking())
+                combat->ResetState();
+            if (data->spline) {
+                CharacterSwingContact contact;
+                contact.character = this;
+                contact.field_04 = physics->mass;
+                contact.object = data->spline;
+                contact.along = data->t;
+                contact.field_28 = data->jumpKind;
+                SwingContactTouch(contact);
+                if (data->spline->GetRefCount() > 0)
+                    SetCarrierAttachT(data->spline, 0.0f);
+            }
+            if (data->flags & kAttachFlag_Binocucom) {
+                if (auto* bino = static_cast<components::BinocucomComponent*>(EntityGadget(this))) {
+                    bino->SetLocked(false);
+                    bino->Close();
+                }
+            }
+        }
+        return kindHandler(kind, msg);
+    }
+
+    // -- late update: pushed off the attach point --------------------------------
+    if (msg.type == StateMachine::kMsg_LateUpdate) {
+        const float dt = msg.dt;
+        if (dt >= 1e-5f) {
+            const float* offsetMax = objects::g_characterMoveClimbColOffsetMax.Get();
+            const float maxXZ = offsetMax[0] * dt * 60.0f;
+            const float maxY = offsetMax[1] * dt * 60.0f;
+            const ape::Vec3 center = physics->BodyCenter();
+            const float height = physics->CollisionSize().y;
+            const ape::Vec3& up = transform.yAxis;
+            const ape::Vec3 feet{center.x - up.x * height, center.y - up.y * height, center.z - up.z * height, 0.0f};
+            const ape::Vec3 anchor{data->position.x + data->offset.x, data->position.y + data->offset.y,
+                                   data->position.z + data->offset.z, 0.0f};
+            ape::Vec3 pull{feet.x - anchor.x, feet.y - anchor.y, feet.z - anchor.z, 0.0f};
+            const float vertical = std::clamp(Dot3(pull, up), -maxY, maxY);
+            pull = {pull.x - up.x * vertical, pull.y - up.y * vertical, pull.z - up.z * vertical, 0.0f};
+
+            float limit = maxXZ;
+            const int kind = GetState(1);
+            if (kind == kKind_Zipline || kind == kKind_Grind || kind == kKind_Track || kind == kKind_Vehicle)
+                limit = FLT_MAX;
+            if (ape::world::ApeSplineInstance* spline = data->spline; spline && spline->GetParent()) {
+                auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(0x02235C33u));
+                if (carrier && carrier->GetCharacterComponent())
+                    limit = FLT_MAX;
+            }
+            if (ape::Vec3Length(pull) > limit) {
+                data->pulledTime += dt;
+                if (data->pulledTime >= objects::g_characterMoveClimbColTimeMax) {
+                    const float* k = objects::g_characterMoveClimbColImpulse.Get();
+                    const ape::Vec3 impulse = RotateByMatrix({k[0], k[1], k[2], 0.0f}, transform);
+                    dropToAir(&impulse);
+                    return false;
+                }
+            } else {
+                data->pulledTime = 0.0f;
+            }
+        }
+        data->flags &= ~kAttachFlag_RaysDone;
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    // -- update ----------------------------------------------------------------
+    ape::world::ApeSplineInstance* spline = data->spline;
+    if (spline) {
+        const bool usable = spline->GetRefCount() > 0 && spline->IsVisible() &&
+                            (!spline->GetParent() || spline->GetParent()->IsVisible()) &&
+                            (AbilityControlMask(abilities, GetState(0)) & (1u << spline->GetKind()));
+        if (!usable) {
+            dropToAir(nullptr);
+            return false;
+        }
+    }
+
+    // First frame: push the object, read the surface, start the FX script.
+    if (!(data->flags & kAttachFlag_FxStarted)) {
+        if (spline) {
+            CharacterSwingContact contact;
+            contact.character = this;
+            contact.field_04 = physics->mass;
+            contact.impulse = data->entryVelocity;
+            contact.object = spline;
+            contact.along = data->t;
+            contact.field_28 = data->jumpKind;
+            SwingContactPush(contact);
+            physics::SplineSurface surface;
+            physics::ReadSplineSurface(spline, &surface);
+            data->surfaceVar = surface.field_01;
+            uint16_t flags = uint16_t(data->flags & ~(kPole_Ice | kSidle_ForwardOnly));
+            if (surface.flags & physics::SplineSurface::kFlag_00011A6B)   // "Ice"
+                flags |= kPole_Ice;
+            if (surface.flags & physics::SplineSurface::kFlag_8B3AAEC9)
+                flags |= kSidle_ForwardOnly;
+            data->flags = flags;
+        }
+        data->script = StartScript(
+            ape::HashNameNoCase(ape::TempFormat("Climb_%s_FX", kAttachKinds[GetState(1)].name)), 0, false);
+        if (ape::ApeAnimScriptInstance* script = data->script) {
+            script->SetRemoveWhenFinished(false);
+            if (data->spline) {
+                ape::ApeAnimScriptVar* var = script->FindVar(kVar_AttachSurface);
+                if (var && var->GetType() == ape::AnimScriptVarType::Int)
+                    static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(data->surfaceVar);
+            }
+            ape::ApeAnimScriptInstance::Register(script);
+        }
+        data->flags |= kAttachFlag_FxStarted;
+    }
+
+    // The binocucom can be used while attached.
+    if (auto* bino = static_cast<components::BinocucomComponent*>(EntityGadget(this))) {
+        if (!(data->flags & kAttachFlag_Binocucom) && input->WentDown(kAction_Binocucom) && CanUseBinocucom()) {
+            bino->OpenView(0);
+            data->flags |= kAttachFlag_Binocucom;
+        } else if (!bino->IsLocked() && (data->flags & kAttachFlag_Binocucom) &&
+                   (input->WentDown(kAction_BinocucomCancelB) || input->WentDown(kAction_BinocucomCancelA) ||
+                    !AbilityUsable(kAbility_Binocucom))) {
+            bino->Close();
+        }
+        if (data->flags & kAttachFlag_Binocucom) {
+            if (bino->IsPutAway()) {
+                bino->Close();
+                data->flags &= ~kAttachFlag_Binocucom;
+            }
+            field_17C->ResetState();   // the controller's buttons belong to the gadget this frame
+        }
+    }
+    if (spline)
+        spline->GetRoot()->MarkDirty();
+
+    // Once per frame: where along the spline the way is blocked.
+    if (!(data->flags & kAttachFlag_RaysDone)) {
+        data->field_4C = -FLT_MAX;
+        data->field_50 = FLT_MAX;
+        data->flags &= ~(kAttachFlag_BlockedStart | kAttachFlag_BlockedEnd);
+        if ((kindFlags() & kAttachKind_EndRays) && spline) {
+            ape::Vec3 tangent{};
+            spline->EvaluateTangent(data->t, tangent, false);
+            const float* range = objects::g_characterMoveClimbColRayRange.Get();
+            const ape::Vec3 center = physics->BodyCenter();
+            const float rise = physics->CollisionSize().y - range[1];
+            const ape::Vec3& up = transform.yAxis;
+            const ape::Vec3 from{center.x - up.x * rise, center.y - up.y * rise, center.z - up.z * rise, 0.0f};
+            static constexpr float kSides[2] = {-1.0f, 1.0f};
+            for (int end = 0; end < 2; ++end) {
+                const float reach = kSides[end] * range[0];
+                const ape::Vec3 to{from.x + tangent.x * reach, from.y + tangent.y * reach, from.z + tangent.z * reach,
+                                   0.0f};
+                physics::RayHit hit;
+                if (!physics::CastRayClosest(from, to, physics->filterInfo, hit))
+                    continue;
+                Entity* blocker = hit.entity;
+                if (blocker && blocker->HasTypeBit(kTypeBit_TargetableC) &&
+                    TargetableLetsClimbRaysPass(static_cast<const TargetableDefC*>(blocker->def)))
+                    continue;
+                const ape::Vec3 point{from.x + (to.x - from.x) * hit.fraction, from.y + (to.y - from.y) * hit.fraction,
+                                      from.z + (to.z - from.z) * hit.fraction, 0.0f};
+                const float t = spline->FindClosestParam(point, nullptr, nullptr);
+                if (end == 0) {
+                    data->field_4C = t;
+                    data->flags |= kAttachFlag_BlockedStart;
+                } else {
+                    data->field_50 = t;
+                    data->flags |= kAttachFlag_BlockedEnd;
+                }
+            }
+            // NOTE: Debug.Display.Climb draws the rays and the blocked points
+            // on the console; the port has no debug drawing here.
+        }
+        data->flags |= kAttachFlag_RaysDone;
+    }
+
+    if (!kindHandler(GetState(1), msg))
+        return false;
+
+    // Letting go.
+    if ((kindFlags() & kAttachKind_LetGo) && data->spline) {
+        physics::SplineSurface surface;
+        physics::ReadSplineSurface(data->spline, &surface);
+        if (!(surface.flags & physics::SplineSurface::kFlag_89962D6F)) {
+            if (input->WentDown(kAction_LetGo)) {
+                ape::Vec3 impulse = ape::world::kWorldZero;
+                if (GetState(1) == kKind_Edge) {
+                    const float* k = objects::g_characterEdgeGrabDetachImpulse.Get();
+                    impulse = RotateByMatrix({k[0], k[1], k[2], 0.0f}, transform);
+                } else if (GetState(1) == kKind_Spring) {
+                    const float* k = objects::g_characterMoveClimbSpringDetachImpulse.Get();
+                    impulse = RotateByMatrix({k[0], k[1], k[2], 0.0f}, transform);
+                }
+                if (!(kindFlags() & kAttachKind_JumpDropHorizontal)) {
+                    const ape::Vec3 v = physics->LastVelocity();
+                    impulse.x += v.x;
+                    impulse.z += v.z;
+                }
+                dropToAir(&impulse);
+                auto* fall = reinterpret_cast<FallStateData*>(StateData(0));
+                fall->moveFlags = (fall->moveFlags & ~(kMove_JumpKindMask | kMove_AttachKindMask | 0x0C000000u)) |
+                                  kMove_JumpKindJump | kMove_AttachKindJump | 0x04000000u;   // NOTE: 0x0C000000 field unnamed
+                return false;
+            }
+            if (kindFlags() & kAttachKind_Ability37)
+                SetAbilityBits3(kAbility_37, 1);
+        }
+    }
+
+    // Jumping off into the attach jump.
+    const int kind = GetState(1);
+    bool jumpPressed = false;
+    if (input->WentDown(kAction_AttachJump) && kind != kKind_Track && kind != kKind_Edge && kind != kAttach_Jump) {
+        if (!(classBits & kClass_OnSuperSpire))
+            jumpPressed = true;
+        else if (kind == kKind_Point && reinterpret_cast<PointJumpView*>(StateData(1))->target)
+            jumpPressed = true;   // on to the super spire target
+    }
+    if (jumpPressed) {
+        physics::SplineSurface surface;
+        if (data->spline)
+            physics::ReadSplineSurface(data->spline, &surface);
+        const bool noJump = (surface.flags & physics::SplineSurface::kFlag_89962D6F) != 0;
+        bool jump;
+        if (kind != kKind_Spring)
+            jump = !noJump;
+        else if (!AbilityUsable(kAbility_SpringCharge))
+            jump = AbilityUsable(kAbility_SpringJump);
+        else
+            jump = input->IsHeld(kAction_SpringCharge);
+        if (jump) {
+            AttachJumpData jumpData{};
+            jumpData.fromKind = uint8_t(kind);
+            jumpData.charge = 1.0f;
+            uint8_t* layer1 = StateData(1);
+            if (kind == kKind_Spring)
+                jumpData.charge = reinterpret_cast<SpringJumpView*>(layer1)->charge;
+            if (kind == kKind_Point) {
+                auto* point = reinterpret_cast<PointJumpView*>(layer1);
+                jumpData.continuation = point->target;
+                jumpData.field_1C = point->field_1C;
+                point->flags |= kPointFlag_Jumped;
+            } else if (kind == kKind_Spring) {
+                auto* spring = reinterpret_cast<SpringJumpView*>(layer1);
+                jumpData.continuation = spring->target;
+                jumpData.field_1C = spring->field_38;
+            } else if (kind == kKind_Vehicle) {
+                jumpData.field_20 = reinterpret_cast<VehicleJumpView*>(layer1)->field_08;
+            }
+            const uint64_t kept = classBits & kClass_KeptOnAttachJump;
+            SetState(1, kAttach_Jump);
+            CopyAttachJumpData(*reinterpret_cast<AttachJumpData*>(StateData(1)), jumpData);
+            SetClassBit(kept, true);
+            return false;
+        }
+    }
+
+    // Attack and shoot buttons on kinds that allow them.
+    const bool combatInput = AbilityUsable(kAbility_AttachCombat) && (kindFlags() & kAttachKind_CombatInput) &&
+                             !(data->flags & kAttachFlag_0400);
+    if (combat && AbilityUsable(kAbility_Attack) && combatInput) {
+        uint32_t& request = *static_cast<uint32_t*>(combat->DataBlockA());
+        request = (request & 0x1FFFFFFFu) | (input->WentDown(kAction_AttachAttack) ? 1u << 29 : 0u);
+        request = (request & ~0x1C000000u) | (input->IsHeld(kAction_AttachAttack) ? 1u << 26 : 0u);
+    }
+    if (shooting && combatInput) {
+        using Bits = components::ShootingComponent::Input;
+        auto& pad = g_game->players[PlayerSlot()].Pad();
+        auto& shot = *static_cast<components::ShootingComponent::Input*>(shooting->DataBlockA());
+        uint32_t bits = 0;
+        if (input->WentDown(kAction_ShootFire) && shooting->aiming)
+            bits |= Bits::kInput_Fire;
+        if (input->IsHeld(kAction_ShootFire) && shooting->aiming)
+            bits |= Bits::kInput_Bit30;
+        if (input->WentDown(kAction_ShootCharge))
+            bits |= Bits::kInput_Charge;
+        if (input->IsHeld(kAction_ShootCharge))
+            bits |= Bits::kInput_Aim;
+        if (input->WentDown(kAction_ShootLockOn))
+            bits |= Bits::kInput_Bit27;
+        if (input->IsHeld(kAction_ShootLockOn))
+            bits |= Bits::kInput_LockOn;
+        shot.flags = (shot.flags & ~uint32_t(Bits::kInput_Mask)) | bits;
+        shot.stick[0] = pad.GetAnalog(2);
+        shot.stick[1] = pad.GetAnalog(3);
+    }
+    data->flags &= ~kAttachFlag_0400;
+
+    // Remember where on the spline the character is and its offset from it.
+    if (!data->spline) {
+        data->position = physics->field_60.translation;
+        data->offset = ape::world::kWorldZero;
+        return true;
+    }
+    data->spline->EvaluatePosition(data->t, data->position, false);
+    const ape::Vec3& body = physics->field_60.translation;
+    data->offset = {body.x - data->position.x, body.y - data->position.y, body.z - data->position.z, 0.0f};
+    if (objects::g_characterMoveClimbSync)
+        g_game->AddCallback(3, reinterpret_cast<void*>(&Character::FollowMovingRailCallback), this, nullptr);
+    SetCarrierAttachT(data->spline, data->t);
+    return true;
+}
+
+namespace {
+
+// Spline kinds (ApeSplineInstance::GetKind; names at 0x00F65F1C).
+enum SplineKind {
+    kSpline_None = 0, kSpline_Path = 1, kSpline_Rail = 2, kSpline_Point = 3, kSpline_Pole = 4,
+    kSpline_Chain = 5, kSpline_Rope = 6, kSpline_Zipline = 7, kSpline_Swing = 8, kSpline_Hang = 9,
+    kSpline_Grind = 10, kSpline_Spring = 11, kSpline_Sidle = 12, kSpline_Track = 13,
+    kSpline_Vehicle = 14, kSpline_Stealth = 15,
+};
+const char* const kSplineKindNames[16] = {"",      "Path",  "Rail",  "Point", "Pole",  "Chain",
+                                          "Rope",  "Zipline", "Swing", "Hang", "Grind", "Spring",
+                                          "Sidle", "Track", "Vehicle", "Stealth"};
+// Attach kind (layer 1 state of state 3, kAttachKinds) per spline kind
+// (0x00ACAF10). Path and None cannot be attached to; ropes ride as rails.
+constexpr int8_t kSplineAttachKind[16] = {-1, -1, 0, 1, 2, 3, 0, 4, 5, 6, 7, 9, 10, 8, 12, 13};
+
+// Shortest approach time per spline kind (Attach.ApproachTimeMin.*, from Rail).
+float ApproachTimeMin(int kind)
+{
+    static ape::TuningFloat* const kTimes[14] = {
+        &objects::g_characterAttachApproachTimeMinRail,    &objects::g_characterAttachApproachTimeMinPoint,
+        &objects::g_characterAttachApproachTimeMinPole,    &objects::g_characterAttachApproachTimeMinChain,
+        &objects::g_characterAttachApproachTimeMinRope,    &objects::g_characterAttachApproachTimeMinZipline,
+        &objects::g_characterAttachApproachTimeMinSwing,   &objects::g_characterAttachApproachTimeMinHang,
+        &objects::g_characterAttachApproachTimeMinGrind,   &objects::g_characterAttachApproachTimeMinSpring,
+        &objects::g_characterAttachApproachTimeMinSidle,   &objects::g_characterAttachApproachTimeMinTrack,
+        &objects::g_characterAttachApproachTimeMinVehicle, &objects::g_characterAttachApproachTimeMinStealth,
+    };
+    // NOTE: the console indexes the table with kind - 2 unchecked; kinds
+    // below Rail never reach the approach.
+    if (kind < kSpline_Rail || kind > kSpline_Stealth)
+        return 0.0f;
+    return kTimes[kind - kSpline_Rail]->Get();
+}
+
+// Layer 1 data of the approach (state 27): the character flies to the
+// attach point on a ballistic arc, then snaps onto it.
+struct ApproachData {
+    ape::Vec3 start;                          // +0x00 body centre when the flight started
+    ape::Quat rotation;                       // +0x10 orientation on arrival
+    ape::Vec3 offset;                         // +0x20 feet to attach point, in the arrival frame
+    ape::Vec3 velocity;                       // +0x30 launch velocity of the flight
+    ape::Vec3 drift;                          // +0x40 how far the spline point has moved since
+    ape::Vec3 splinePoint;                    // +0x50 attach point on the spline, last frame
+    ape::world::ApeSplineInstance* spline;    // +0x60 the spline approached
+    ape::world::ApeSplineInstance* facing;    // +0x64 optional spline faced (pole, sidle)
+    float t;                                  // +0x68 attach position along the spline
+    float duration;                           // +0x6C flight time
+    float pushedTime;                         // +0x70 time the body has been held off its path
+};
+
+// Copies the approach record (the padding lanes keep the destination's values).
+// @func 0x0074CE30 CopyApproachData
+void CopyApproachData(ApproachData& dst, const ApproachData& src)
+{
+    auto copy3 = [](ape::Vec3& d, const ape::Vec3& v) { d.x = v.x; d.y = v.y; d.z = v.z; };
+    copy3(dst.start, src.start);
+    dst.rotation = src.rotation;
+    copy3(dst.offset, src.offset);
+    copy3(dst.velocity, src.velocity);
+    copy3(dst.drift, src.drift);
+    copy3(dst.splinePoint, src.splinePoint);
+    dst.spline = src.spline;
+    dst.facing = src.facing;
+    dst.t = src.t;
+    dst.duration = src.duration;
+    dst.pushedTime = src.pushedTime;
+}
+
+enum ApproachStep { kApproach_Start = 0, kApproach_Fly = 1, kApproach_Snap = 2, kApproach_Attach = 3 };
+
+ape::Vec3 Sub3(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+ape::Vec3 Add3(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
+ape::Vec3 Neg3(const ape::Vec3& v) { return {-v.x, -v.y, -v.z, 0.0f}; }
+
+const ape::Vec3 kApproachZero = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B40
+const ape::Vec3 kApproachUp = {0.0f, 1.0f, 0.0f, 0.0f};     // 0x01164B60
+
+} // namespace
+
+// @func 0x0014AEC8 Character::HandleState27
+// Approach to an attach spline (rail, pole, rope, swing, ledge...). Step 0
+// works out the orientation and feet offset the character will have on the
+// spline (per spline kind), and a ballistic flight (velocity at the scaled
+// gravity) that lands the body centre there after `duration` (shortened in
+// proportion when the target is nearer than the spline point, but never
+// below Attach.ApproachTimeMin.<kind>), and plays "Attach_<kind>_ApproachStart"
+// plus its script. Step 1 flies (following a moving spline, the orientation
+// eased by ApproachRotInterp) until ApproachSnapTimeMin is left, step 2
+// snaps onto the point (ApproachSnapInterp) for at most ApproachSnapTimeMax
+// or until within ApproachSnapDistMax, step 3 enters the attach state 3 with
+// the matching attach kind and posts the attach event. A spline that goes
+// away, or a body held off its path for ApproachColTimMax, drops to the air.
+bool Character::HandleState27(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    const auto* charDef = static_cast<const CharacterDef*>(def);
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* move = reinterpret_cast<FallStateData*>(StateData(0));
+    auto* data = reinterpret_cast<ApproachData*>(StateData(1));
+
+    auto dropToAir = [&]() {
+        physics->SetMovementMode(components::kPhysMode_Air);
+        SetState(0, 1);
+        SetState(1, 0);
+        return false;
+    };
+
+    if (msg.type == StateMachine::kMsg_Enter)
+        return true;
+    if (msg.type == StateMachine::kMsg_Exit) {
+        // Leaving the approach: the crook pose record is faded out.
+        if (msg.layer <= 1 && animController) {
+            const uint32_t crook = ape::HashNameNoCase(ape::TempFormat("%s_Crook", charDef->animPrefix));
+            static_cast<anim::AnimController*>(animController)->SetRecordWeight(crook, 0.0f, false);
+        }
+        return true;
+    }
+
+    // -- late update: held off the flight path -------------------------------
+    if (msg.type == StateMachine::kMsg_LateUpdate) {
+        const ape::Vec3 center = physics->BodyCenter();
+        const float height = physics->CollisionSize().y;
+        const ape::Vec3 feet = Sub3(center, Scaled(transform.yAxis, height));
+        const ape::Vec3 pushed = Sub3(physics->field_60.translation, feet);
+        const float dt = msg.dt;
+        if ((classBits & kClass_OnSuperSpire) || dt < 1e-5f ||
+            ape::Vec3Length(pushed) <= objects::g_characterAttachApproachColOffsetMax.Get() * dt * 60.0f) {
+            data->pushedTime = 0.0f;
+            return true;
+        }
+        data->pushedTime += dt;
+        if (data->pushedTime < objects::g_characterAttachApproachColTimMax.Get())
+            return true;
+        physics->SetMovementMode(components::kPhysMode_Air);
+        physics->SetSteering(kApproachZero, true);
+        SetState(0, 1);
+        SetState(1, 0);
+        return false;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    // -- update ----------------------------------------------------------------
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const bool usable = spline->GetRefCount() > 0 && spline->IsVisible() &&
+                        (!spline->GetParent() || spline->GetParent()->IsVisible()) &&
+                        (AbilityControlMask(abilities, GetState(0)) & (1u << spline->GetKind()));
+    if (!usable)
+        return dropToAir();
+
+    ape::Matrix34 frame = transform;
+    const float dt = msg.dt;
+    const float rotKeep = 1.0f - objects::g_characterAttachApproachRotInterp.Get();
+
+    // Eases the current orientation towards the arrival one.
+    // NOTE: the console normalises the blend into a temporary it then drops,
+    // so the frame is built from the unnormalised blend.
+    auto easedRotation = [&]() {
+        ape::Quat current{};
+        ape::QuatFromMatrix34(current, frame);
+        ape::Quat blended{};
+        ape::QuatBlend(blended, current, data->rotation, 1.0f - DampFactor(rotKeep, dt));
+        return blended;
+    };
+    // Physics frame from a body centre: feet below it along the frame's up.
+    auto placeBody = [&](const ape::Quat& rotation, const ape::Vec3& center, bool normalize) {
+        ape::Matrix34FromQuat(frame, rotation, center);
+        const float height = physics->CollisionSize().y;
+        frame.translation = Sub3(frame.translation, Scaled(frame.yAxis, height));
+        if (normalize)
+            ape::Matrix34NormalizeAxes(frame);
+        physics->field_60 = frame;
+    };
+    // The attach point and the feet position (attach point minus offset).
+    auto arrivalFeet = [&](ape::Matrix34& rotation, ape::Vec3& point) {
+        spline->EvaluatePosition(data->t, point, false);
+        ape::Matrix34FromQuat(rotation, data->rotation, kApproachZero);
+        return Sub3(point, RotateByMatrix(data->offset, rotation));
+    };
+
+    switch (GetState(2)) {
+    case kApproach_Start:
+        break;
+
+    case kApproach_Fly: {
+        if (FramesInState(2) == 0)
+            physics->SetMovementMode(components::kPhysMode_Climb);
+        if (data->duration - TimeInState(1) <= objects::g_characterAttachApproachSnapTimeMin.Get()) {
+            SetState(2, kApproach_Snap);
+            return false;
+        }
+        const ape::Quat rotation = easedRotation();
+        // Ballistic position, shifted with the spline point if it moves.
+        const float t = TimeInState(1);
+        const ape::Vec3 gravity = physics->ScaledGravity();
+        ape::Vec3 center = Add3(Add3(data->start, Scaled(data->velocity, t)), Scaled(gravity, 0.5f * t * t));
+        ape::Vec3 point{};
+        spline->EvaluatePosition(data->t, point, false);
+        data->drift = Add3(data->drift, Sub3(point, data->splinePoint));
+        data->splinePoint = point;
+        center = Add3(center, data->drift);
+        placeBody(rotation, center, true);
+        return true;
+    }
+
+    case kApproach_Snap: {
+        const ape::Quat rotation = easedRotation();
+        ape::Vec3 center = physics->BodyCenter();
+        ape::Matrix34 arrival{};
+        ape::Vec3 point{};
+        const ape::Vec3 feet = arrivalFeet(arrival, point);
+        const ape::Vec3 target = Add3(feet, Scaled(arrival.yAxis, physics->CollisionSize().y));
+        ape::Vec3 eased{};
+        ApproachExp3(eased, objects::g_characterAttachApproachSnapInterp.Get(), dt, center, target);
+        center = eased;
+        placeBody(rotation, center, false);
+        if (TimeInState(2) >= objects::g_characterAttachApproachSnapTimeMax.Get() ||
+            ape::Vec3Length(Sub3(target, center)) <= objects::g_characterAttachApproachSnapDistMax.Get()) {
+            SetState(2, kApproach_Attach);
+            return false;
+        }
+        return true;
+    }
+
+    case kApproach_Attach: {
+        const int kind = spline->GetKind();
+        // Entering state 3 replaces this layer's data: keep a copy.
+        ApproachData approach{};
+        CopyApproachData(approach, *data);
+        SetState(0, 3);
+        SetState(1, kind < 16 ? uint8_t(kSplineAttachKind[kind]) : uint8_t(0xFF));
+        auto* attach = reinterpret_cast<AttachSplineData*>(StateData(0));
+        attach->entryVelocity.x = approach.velocity.x;
+        attach->entryVelocity.y = approach.velocity.y;
+        attach->entryVelocity.z = approach.velocity.z;
+        attach->spline = approach.spline;
+        attach->facing = approach.facing;
+        attach->t = approach.t;
+        attach->jumpKind = uint8_t(kind);
+
+        GameEvent event{};
+        event.type = kEvent_AttachSpline;
+        event.time = g_game->EventTime();
+        event.groupId = def->nameHash;
+        event.objectId = object ? object->GetNameHash() : 0;
+        event.arg0 = reinterpret_cast<uintptr_t>(attach->spline);
+        g_game->RecordEvent(flags >> 24, event);
+        return false;
+    }
+
+    default:
+        return true;
+    }
+
+    // -- step 0: plan the approach ---------------------------------------------
+    physics::SplineSurface surface;
+    physics::ReadSplineSurface(spline, &surface);
+    const bool oneWay = (surface.flags & physics::SplineSurface::kFlag_8B3AAEC9) != 0;   // never flipped
+    const int kind = spline->GetKind();
+    ape::Vec3 point{};
+    spline->EvaluatePosition(data->t, point, false);
+    ape::Vec3 offset = kApproachZero;   // feet to attach point, in the arrival frame
+    ape::Matrix34 axes = ape::world::kWorldIdentity;   // only the rotation is used
+    bool blendStartClip = false;
+    const ape::Matrix34& splineWorld = spline->GetWorld();
+    // Points `v` the same way as `ref` unless the spline is one-way.
+    auto alongWith = [&](ape::Vec3& v, const ape::Vec3& ref) {
+        if (Dot3(v, ref) < 0.0f && !oneWay)
+            v = Neg3(v);
+    };
+
+    switch (kind) {
+    case kSpline_Rail:
+    case kSpline_Rope:
+        // Facing along the spline, upright.
+        spline->EvaluateTangent(data->t, axes.zAxis, false);
+        alongWith(axes.zAxis, frame.zAxis);
+        axes.xAxis = Normalized(Cross3(axes.yAxis, axes.zAxis));
+        axes.yAxis = Cross3(axes.zAxis, axes.xAxis);
+        break;
+
+    case kSpline_Pole:
+    case kSpline_Chain: {
+        // Hold the pole at least half a body height from either end.
+        const float margin = std::min(physics->CollisionSize().y / SplineLength(spline), 0.5f);
+        data->t = std::max(margin, std::min(data->t, 1.0f - margin));
+        spline->Evaluate(data->t, point, axes.yAxis, false);
+        if (axes.yAxis.y < 0.0f && !oneWay)
+            axes.yAxis = Neg3(axes.yAxis);
+        axes.zAxis = Sub3(point, frame.translation);   // facing the pole
+        if (ape::Vec3LengthSq(axes.zAxis) < 1e-5f)
+            axes.zAxis = frame.zAxis;
+        axes.xAxis = Normalized(Cross3(axes.yAxis, axes.zAxis));
+        axes.zAxis = Cross3(axes.xAxis, axes.yAxis);
+
+        if (kind == kSpline_Pole) {
+            // The pole's own facing: away from the facing spline, or from
+            // the pole object (or the entity carrying it).
+            ape::Matrix34 faced{};
+            ape::Matrix34FromRotationTranslation(faced, axes, kApproachZero);
+            if (data->facing) {
+                ape::Vec3 from{};
+                data->facing->EvaluatePosition(data->t, from, false);
+                faced.zAxis = Sub3(point, from);
+                faced.xAxis = Normalized(Cross3(faced.yAxis, faced.zAxis));
+                faced.zAxis = Cross3(faced.xAxis, faced.yAxis);
+            } else {
+                ape::Matrix34 ref = splineWorld;
+                auto* carrier = static_cast<Entity*>(spline->GetUserData(kObjectTag_Entity));
+                if (carrier && carrier->HasTypeBit(kType_PoleCarrier) && carrier->object)
+                    ref = carrier->object->GetWorld();
+                faced.xAxis = Cross3(faced.yAxis, ref.xAxis);
+                faced.zAxis = Normalized(Cross3(faced.xAxis, faced.yAxis));
+                faced.xAxis = Cross3(faced.yAxis, faced.zAxis);
+            }
+            // Further off than Attach.PoleAngleMax: take the pole's facing
+            // turned by that angle about up.
+            const float angle = ape::SafeACos(Dot3(axes.zAxis, faced.zAxis));
+            float limit = objects::g_characterAttachPoleAngleMax.Get() * kDegToRad;
+            if (angle > limit) {
+                if (Dot3(Cross3(faced.zAxis, axes.zAxis), faced.yAxis) < 0.0f)
+                    limit = -limit;
+                ape::Matrix34 turn{};
+                ape::Matrix34RotationY(limit, turn);
+                ape::Matrix34PreMultiply(faced, turn);
+                CopyRotation(axes, faced);
+            }
+        }
+        const ape::Vec3& base = charDef->move.climbPoleOffset;
+        offset = {base.x, base.y - physics->CollisionSize().y, base.z + objects::g_characterAttachPoleOffset.Get(), 0.0f};
+        blendStartClip = true;
+        break;
+    }
+
+    case kSpline_Zipline:
+    case kSpline_Grind:
+    case kSpline_Track:
+        spline->EvaluateTangent(data->t, axes.zAxis, false);
+        if (kind == kSpline_Grind)
+            alongWith(axes.zAxis, frame.zAxis);
+        axes.xAxis = Normalized(Cross3(axes.yAxis, axes.zAxis));
+        if (kind == kSpline_Zipline) {
+            // Hanging under the cable: stay upright.
+            axes.zAxis = Normalized(Cross3(axes.xAxis, axes.yAxis));
+            offset = charDef->move.climbZiplineOffset;
+            blendStartClip = true;
+        } else {
+            axes.yAxis = Normalized(Cross3(axes.zAxis, axes.xAxis));
+        }
+        break;
+
+    case kSpline_Swing: {
+        // Side on to the swing bar, up towards it from the character
+        // (tilted at most Attach.ApproachYAngleMax from the current up).
+        axes.xAxis = splineWorld.xAxis;
+        alongWith(axes.xAxis, frame.xAxis);
+        axes.yAxis = Normalized(Sub3(point, frame.translation));
+        const float angle = ape::SafeACos(Dot3(axes.yAxis, frame.yAxis));
+        const float limit = objects::g_characterAttachApproachYAngleMax.Get() * kDegToRad;
+        if (angle > limit)
+            axes.yAxis = Add3(frame.yAxis, Scaled(Sub3(axes.yAxis, frame.yAxis), limit / angle));
+        ape::Vec3Normalize(axes.yAxis);
+        axes.zAxis = Normalized(Cross3(axes.xAxis, axes.yAxis));
+        axes.xAxis = Cross3(axes.yAxis, axes.zAxis);
+        offset = charDef->move.climbHookSwingOffset;
+        blendStartClip = true;
+        break;
+    }
+
+    case kSpline_Hang:
+        // Side on to the ledge, along the spline object's x axis.
+        spline->EvaluateTangent(data->t, axes.xAxis, false);
+        if (Dot3(axes.xAxis, splineWorld.xAxis) < 0.0f)
+            axes.xAxis = Neg3(axes.xAxis);
+        axes.zAxis = Normalized(Cross3(axes.xAxis, axes.yAxis));
+        axes.xAxis = Cross3(axes.yAxis, axes.zAxis);
+        break;
+
+    case kSpline_Spring: {
+        // Upright along the spring, facing out of the spline object's front.
+        spline->EvaluateTangent(data->t, axes.yAxis, false);
+        if (axes.yAxis.y < 0.0f)
+            axes.yAxis = Neg3(axes.yAxis);
+        axes.xAxis = Normalized(Cross3(axes.yAxis, Neg3(splineWorld.zAxis)));
+        axes.zAxis = Normalized(Cross3(axes.xAxis, axes.yAxis));
+        axes.xAxis = Cross3(axes.yAxis, axes.zAxis);
+        const float* springOffset = objects::g_characterMoveClimbSpringOffset.Get();
+        offset = {springOffset[0], springOffset[1], springOffset[2], 0.0f};
+        blendStartClip = true;
+        break;
+    }
+
+    case kSpline_Sidle: {
+        // Back to the wall: the spline runs along x, the face points away
+        // from the facing spline (or along the object's z).
+        CopyRotation(axes, splineWorld);
+        spline->EvaluateTangent(data->t, axes.xAxis, false);
+        axes.zAxis = Cross3(axes.xAxis, kApproachUp);
+        ape::Vec3 away{};
+        if (data->facing) {
+            ape::Vec3 from{};
+            data->facing->EvaluatePosition(data->t, from, false);
+            away = Sub3(from, point);
+        } else {
+            away = splineWorld.zAxis;
+        }
+        if (Dot3(axes.zAxis, away) < 0.0f) {
+            axes.xAxis = Neg3(axes.xAxis);
+            axes.zAxis = Neg3(axes.zAxis);
+        }
+        axes.yAxis = Cross3(axes.zAxis, axes.xAxis);
+        break;
+    }
+
+    case kSpline_Vehicle:
+    case kSpline_Stealth:
+        // Oriented as the spline object.
+        CopyRotation(axes, splineWorld);
+        break;
+
+    default:
+        // Keep the current orientation.
+        CopyRotation(axes, frame);
+        break;
+    }
+
+    // Arrival orientation and offset in world axes.
+    ape::Matrix34 arrival{};
+    ape::Matrix34FromRotationTranslation(arrival, axes, kApproachZero);
+    ape::QuatFromMatrix34(data->rotation, arrival);
+    data->offset = offset;
+    ape::Vec3 worldOffset = offset;
+    ape::Matrix34TransformPointInPlace(worldOffset, arrival);
+    const ape::Vec3 feet = Sub3(point, worldOffset);
+
+    // Where the body centre will be on arrival.
+    const ape::Vec3 center = physics->BodyCenter();
+    const ape::Vec3 localCenter = Add3(physics->CollisionOffset(), {0.0f, physics->CollisionSize().y, 0.0f, 0.0f});
+    ape::Matrix34 arrivalAt{};
+    ape::Matrix34FromRotationTranslation(arrivalAt, axes, feet);
+    ape::Vec3 target{};
+    ape::Matrix34TransformPoint(target, localCenter, arrivalAt);
+
+    if (!(classBits & kClass_OnSuperSpire)) {
+        // A target nearer than the spline point is reached sooner.
+        const float pointDist = ape::Vec3Length(Sub3(frame.translation, point));
+        const float targetDist = ape::Vec3Length(Sub3(target, center));
+        const float scaled = data->duration * targetDist / pointDist;
+        data->duration = std::max(ApproachTimeMin(kind), std::min(data->duration, scaled));
+    }
+    data->splinePoint = point;
+
+    // Launch velocity: across in a straight line, up so gravity brings the
+    // body down on the target at `duration`.
+    data->velocity = Sub3(target, center);
+    data->velocity.y = 0.0f;
+    if (data->duration > 0.0f) {
+        ape::Vec3DivideInPlace(data->duration, data->velocity);
+        const float gravityY = physics->ScaledGravity().y;
+        data->velocity.y = (target.y - center.y) / data->duration - 0.5f * gravityY * data->duration;
+    }
+    data->start = center;
+
+    if (!(move->moveFlags & kMove_FromSuperSpire)) {
+        const float clipTime = blendStartClip ? data->duration : 0.0f;
+        const char* kindName = kind >= 0 && kind < 16 ? kSplineKindNames[kind] : "";
+        AnimOf(this)->PlayAnimByName(1.0f, 0.25f, 0.0f, clipTime, ape::TempFormat("Attach_%s_ApproachStart", kindName), 0, false,
+                                     -1);
+        // NOTE: the console passes the kind name first and the prefix second
+        // to "%s_Attach_%s_ApproachStart"; kept as is.
+        StartScriptByName(ape::TempFormat("%s_Attach_%s_ApproachStart", kindName, charDef->animPrefix), 0, true);
+    }
+    SetState(2, kApproach_Fly);
+    return false;
 }
 
 } // namespace entity

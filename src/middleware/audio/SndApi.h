@@ -63,4 +63,14 @@ void ResetEffectPoolB();
 void ResetEffectPoolC();
 void ResetEffectPoolD();
 
+// Pause / resume voice groups (bit n = group n) and every active sound in them.
+void PauseGroups(uint32_t groupMask);
+void ContinueGroups(uint32_t groupMask);
+// Validated front end of voice::SetGroupParam.
+void SetGroupParam(int32_t group, int32_t value);
+// Handle registered for synth voice-handle slot 0..8 (0 when none / invalid).
+uint32_t GetVoiceHandle(uint32_t index);
+// True when the sound's grain list contains a type-0x2D grain (native banks only).
+bool SoundHasGrain2D(SoundBank* bank, int16_t sound);
+
 }  // namespace snd::api

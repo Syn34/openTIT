@@ -172,6 +172,7 @@ struct HeapBuffer {
 struct BufferOwnerF2C340 {
     explicit BufferOwnerF2C340(uint32_t category) : category_10(category) {}
     virtual ~BufferOwnerF2C340();
+    static void operator delete(void* p) { small::FreeNavObject(p); }
     HeapBuffer buffer_4 = {nullptr, 0, 0};
     uint32_t category_10;
     uint8_t flag_14 = 0, flag_15 = 0;
@@ -179,6 +180,7 @@ struct BufferOwnerF2C340 {
 BufferOwnerF2C340* NewBufferOwner();  // allocated under g_listCategory
 struct BufferOwnerF2C2C0 {
     virtual ~BufferOwnerF2C2C0();
+    static void operator delete(void* p) { small::FreeNavObject(p); }
     HeapBuffer buffer_4;
 };
 
@@ -291,6 +293,7 @@ struct BoxVolume {
     small3::Mat44 transform_84;
     small3::Aabb bounds_C4;
     float DistanceTo(const Vec3& p) const;
+    bool Contains(const Vec3& p, float margin) const;  // box grown by margin on every side
 };
 
 

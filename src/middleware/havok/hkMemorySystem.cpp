@@ -4,6 +4,15 @@
 
 namespace hk {
 
+MemorySystem* MemorySystem::s_instance = nullptr;
+
+// @func 0x007D3B80 hkMemorySystem::getInstance
+// @func 0x007D3B8C hkMemorySystem::getInstance (second copy)
+MemorySystem& MemorySystem::getInstance() { return *s_instance; }
+
+// @func 0x007D3B74 hkMemorySystem::replaceInstance
+void MemorySystem::replaceInstance(MemorySystem* system) { s_instance = system; }
+
 // @func 0x007D3BAC hkMemorySystem::garbageCollect
 void MemorySystem::garbageCollect()
 {

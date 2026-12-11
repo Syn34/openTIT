@@ -38,4 +38,9 @@ void UnlinkLfo(LfoSlot* slot);
 // Stops all four LFOs of an instance.
 void StopInstanceLfos(hand::SoundInstance* instance);
 
+// Random (sample & hold) waveform: picks a new value each time the phase (0..0x7FF)
+// crosses into the other half. The first half holds a full-range value, the second a
+// value in -0x7FFF..0. Returns the current value (field_18; field_1C tracks the half).
+int32_t RandomWaveStep(LfoSlot* slot, int32_t phase);
+
 }  // namespace snd::lfo

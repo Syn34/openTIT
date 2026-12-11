@@ -1,0 +1,221 @@
+// Assorted 989snd / MultiStream helpers ported in round 13: memory range checks, stream
+// pause bits, the synth's 8-entry voice-handle table, stream callback bookkeeping and
+// small state resets.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/audio/SndSmall2.h"
+
+namespace snd::r13 {
+
+// Address-range checks used to validate buffers handed to the library (the original asked
+// the kernel for the page attributes of the first and last byte).
+bool IsReadableRange(const void* addr, uint32_t size);
+bool IsWritableRange(const void* addr, uint32_t size);
+
+// Stream-starvation pause (pause bit 8) of a sound, without taking the API lock.
+void StreamPauseSound(uint32_t handle);
+void StreamUnpauseSound(uint32_t handle);
+
+// Synth voice-handle table (0x011D8870): 8 entries mapping a slot index to a handle.
+struct VoiceHandleEntry {
+    uint32_t handle_0;
+    uint32_t field_4;
+    int32_t index_8;
+    uint32_t field_C;
+};
+extern VoiceHandleEntry g_voiceHandles[8];
+extern int32_t g_voiceHandleCount;  // 0x00F8E918
+using VoiceHandleReleaseFn = void (*)(uint32_t handle, int32_t arg1, int32_t arg2);
+extern VoiceHandleReleaseFn g_voiceHandleRelease;  // 0x00F8DADC
+// Handle registered for slot index 0..8, or 0.
+uint32_t VoiceHandleForIndex(uint32_t index);
+// Drops the entry holding `handle` and tells the release callback.
+void ReleaseVoiceHandle(uint32_t handle);
+
+// Stream channel table: the flag entry table followed by 16 channel ids (-1 = none).
+struct StreamChannelTable {
+    small2::FlagEntryTable flags;
+    int32_t channelIds_D4[16];
+    void Reset();
+};
+
+// MultiStream voice callback bookkeeping (snd_stream_scream.cpp).
+struct StreamVoiceOwner {
+    uint8_t pad_0[0x1E94];
+    int32_t voiceId_1E94;
+};
+struct StreamVoiceSink {
+    uint8_t pad_0[0x23C];
+    StreamVoiceOwner* owner_23C;
+};
+extern int32_t g_streamVoicesReleased;  // NOTE: synth state (0x00F8E958) +0x30
+// Callback types 1, 2 and 4 release the owner's voice id; 3 and 5 are ignored.
+void StreamVoiceCallback(void* unused, StreamVoiceSink* sink, int32_t type);
+
+// Decoder/channel state block reset (0x15C bytes on PS3).
+struct DecodeState {
+    uint32_t field_0;
+    int32_t field_4;
+    uint32_t words_8[13];       // 0x08..0x38
+    uint32_t field_3C;
+    uint8_t pad_40[8];          // left alone by Reset
+    uint32_t words_48[10];      // 0x48..0x6C
+    uint8_t pad_70[0x100 - 0x70];
+    uint32_t field_100, field_104;
+    int32_t field_108, field_10C;
+    uint32_t field_110;
+    uint8_t pad_114[0x124 - 0x114];
+    uint32_t field_124;
+    uint8_t pad_128[0x138 - 0x128];
+    uint32_t field_138;
+    uint8_t pad_13C[0x14C - 0x13C];
+    uint32_t field_14C;
+    uint8_t pad_150[0x158 - 0x150];
+    uint32_t field_158;
+    void Reset();
+};
+
+// MultiStream stream handlers (snd_stream.cpp): an array of 0x58C-byte records that begin
+// with the sound instance of the stream (handle type 4, slot in bits 16..23).
+struct StreamHandler {
+    uint8_t pad_0[0x245];
+    uint8_t topOfTree_245;  // set on the root handler of a stream tree
+    uint8_t pad_246[0x57C - 0x246];
+    struct Stream* stream_57C;
+    uint8_t pad_580[0x58C - 0x580];
+};
+// Stream description (file, format) and the stream that plays it.
+struct StreamDesc {
+    uint8_t pad_0[0xC];
+    int32_t userContext_C;
+    uint8_t pad_10[2];
+    uint8_t valid_12;
+    uint8_t pad_13;
+    uint8_t dataType_14;  // 1 MSWAV, 2 VAG, 3 VPK, 4 XVAG, 5 MP3, 6 XVAG_MP3
+    uint8_t pad_15[2];
+    uint8_t numChannels_17;
+    uint8_t pad_18[0x58 - 0x18];
+    float sampleRate_58;
+    uint8_t pad_5C[0x190 - 0x5C];
+    const char* path_190;
+};
+struct Stream {
+    uint8_t pad_0[0x1E5C];
+    StreamDesc* desc_1E5C;
+};
+// Logs the path and format of the stream a root handler plays.
+void DumpStreamInfo(StreamHandler* handler);
+
+extern StreamHandler* g_streamHandlers;  // NOTE: synth state +0x9C
+extern uint32_t g_streamHandlerCount;    // NOTE: synth state +0xA0
+// Handler a stream handle names, or null (logs bogus handles).
+StreamHandler* StreamHandlerFromHandle(uint32_t handle);
+// Stream of a root stream handle, or null.
+struct Stream* StreamFromHandle(uint32_t handle);
+
+// Stream buffer ownership: a buffer is held by an owner and optionally lent to a thief.
+struct StreamBufferClaim {
+    void* owner_0;
+    void* thief_4;
+};
+struct StreamBufferUser {
+    uint8_t pad_0[0x6AC];
+    StreamBufferClaim* claim_6AC;
+    uint8_t holdsBuffer_6B0;
+    void FreeStreamBuffer();  // sndsi_FreeStreamBuffer
+};
+extern uint32_t g_streamBufferHandOffs;  // NOTE: synth state +0x38
+extern uint32_t g_streamBufferFrees;     // NOTE: synth state +0x40
+
+// Sets the requested FPSCR-style exception flags (kFpInvalid..kFpInexact) in the
+// floating-point environment, raising the corresponding exceptions.
+int SetFpExceptionFlags(uint32_t mask);
+// Fast single-precision 2^x (libm exp2f).
+float Exp2f(float x);
+
+// MultiStream "BRB" diagnostic report. Severity 0 fatal, 1 error, 2 warning, 3 info,
+// anything else client; muted when bit 2 of the report flags is set.
+extern uint32_t g_brbReportFlags;  // NOTE: 0x011E2B4C
+void BrbReport(const char* message, int32_t severity);
+
+// MPEG-1 Layer III frame header (0xFF 0xFB sync, no CRC).
+struct Mp3FrameInfo {
+    int32_t bitrateKbps_0;
+    int32_t sampleRate_4;
+    int32_t frameBytes_8;
+    uint8_t padded_C;
+    uint8_t channels_D;
+};
+// Returns 0 and fills `out`, or 1 when the bytes are not such a header.
+int32_t ParseMp3FrameHeader(const uint8_t* header, Mp3FrameInfo* out);
+
+// Intrusive doubly linked list kept sorted by a comparator; a node is inserted after the
+// last node that does not compare below it.
+struct SortedListNode {
+    SortedListNode* prev_0;
+    SortedListNode* next_4;
+};
+struct SortedList {
+    SortedListNode* head_0;
+    SortedListNode* tail_4;
+    int32_t count_8;
+    // cmp(existing, node, ctx) < 0 means node goes before `existing`.
+    using Compare = int32_t (*)(SortedListNode* existing, SortedListNode* node, void* ctx);
+    void Insert(SortedListNode* node, Compare cmp, void* ctx);
+};
+
+// MIDI stream buffer pool (snd_stream_threading.cpp).
+struct MidiBufferUser {
+    uint8_t pad_0[0x11];
+    uint8_t flags_11;  // bit 0: holds a MIDI buffer
+    uint8_t pad_12[0x78 - 0x12];
+    uint8_t* buffer_78;
+};
+extern uint8_t* g_midiBuffers;         // NOTE: 0x00F8E950
+extern uint32_t g_midiBufferCount;     // NOTE: 0x011D8B04
+extern uint32_t g_midiBufferStride;    // NOTE: 0x011D8B00
+extern uint32_t g_midiBufferUsedMask;  // NOTE: 0x011D8AFC
+extern uint32_t g_midiBufferFrees;     // NOTE: synth state +0x60
+// Returns the user's buffer to the pool: 0, or -0x6B for an unknown / already free buffer.
+int32_t FreeMidiBuffer(MidiBufferUser* user);
+
+// libm internals of the audio library's own math copy.
+// _FExp: *x = exp(*x) * y * 2^exponentOffset; returns the Dinkumware class code
+// (0 for an underflow to zero / zero factor, 1 for overflow, else FloatScale's result).
+short FExpScaled(float* x, float y, short exponentOffset);
+float ATan2f(float y, float x);
+// powf for positive bases: 2^(log2(x) * y).
+float PowF(float x, float y);
+// _Feraise: records the exception flags of a math error (overflow / underflow also
+// raise inexact) and sets errno to EDOM (invalid, divide by zero) or ERANGE.
+void MathRaise(uint32_t mask);
+
+// Note-length token ("<x>Q4", "<x>E2", "<x>M3", "<x>-1", ...): sets either a tick count
+// derived from the ticks-per-quarter value or a measure count.
+struct NoteLengthState {
+    uint8_t pad_0[0x58];
+    uint32_t ticks_58;
+    uint32_t measures_5C;
+    uint8_t pad_60[4];
+    uint16_t ticksPerQuarter_64;
+    void Parse(const char* token, uint8_t length);
+};
+
+// 989snd copy of the BRB report, printed through the installed print callback (muted
+// while g_brbMuted is set).
+using PrintFn = void (*)(const char* text);
+extern PrintFn g_sndPrint;   // NOTE: 0x00F8E53C
+extern uint32_t g_brbMuted;  // NOTE: 0x011D73C0
+void SndBrbReport(const char* message, int32_t severity);
+
+// Register command token "<G|L><index><op><value>" from a MIDI text event: G/g addresses
+// global register 0..63, L/l local register 0..3 of the owning sound; op is '=', '+' or '-'.
+struct RegisterCommandOwner {
+    uint8_t pad_0[0x60];
+    uint32_t soundHandle_60;
+};
+void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_t length);
+
+}  // namespace snd::r13
