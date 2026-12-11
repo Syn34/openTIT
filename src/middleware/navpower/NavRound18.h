@@ -1,0 +1,335 @@
+// Small NavPower (bfx) helpers ported in round 18: lazily created lists, an id list
+// object and a list-owning class destructor.
+// NOTE: original names are not in the binary; names describe the role.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavReplaySpecs.h"
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavSmall.h"
+#include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavSpatial.h"
+
+namespace navpower::r18 {
+
+// Empty heap array header (data, count, capacity, category).
+struct ListHeader {
+    void* data;
+    int32_t count;
+    int32_t capacity;
+    uint32_t category;
+};
+// Returns table[index], creating an empty list (category 2) there first if needed.
+ListHeader* GetOrCreateList(ListHeader** table, int32_t index);
+
+// Frees every list of a 32-slot table made by GetOrCreateList and clears the slots.
+void FreeLists(ListHeader** table);
+
+// Owner of a heap array (+0) and a heap array of list pointers (+0x10).
+struct ListTableOwner {
+    ListHeader array_0;
+    ListHeader lists_10;  // data = ListHeader*[count]
+    // Frees every list, the list table and the array.
+    void Clear();
+};
+
+// Heap array (+4) of records that each own a heap array at +0x18.
+struct RecordWithArray {
+    uint8_t pad_0[0x18];
+    ListHeader items_18;
+};
+struct RecordTable {
+    uint32_t pad_0;
+    ListHeader records_4;  // data = RecordWithArray*[count]
+    // Frees every record (and its array), then the table.
+    void Clear();
+};
+
+// Id list owned by `owner_0`, created with one zero entry.
+struct IdList {
+    void* owner_0;
+    HeapArray<uint32_t> ids_4;
+    uint32_t field_14;
+};
+extern uint32_t g_idListCategory;  // NOTE: NavPower global 0x011AD24C
+IdList* CreateIdList(void* owner);
+
+// Object with a heap array of entries and a scratch buffer (vtable 0x00F2C138).
+class BufferedList : public small::Base00F2C190 {
+public:
+    ~BufferedList() override;
+
+private:
+    HeapArray<uint32_t> items_4;
+    uint8_t pad_14[0x24 - 0x14];
+    void* buffer_24 = nullptr;
+};
+
+// Distance along the 2D ray (origin, unit dir; x/y only) at which it enters the circle,
+// or g_rayMissDistance when the ray's line misses it.
+float RayCircleEntry(const small::Vec3& origin, const small::Vec3& dir, const small::Vec3& center,
+                     float radius);
+extern float g_rayMissDistance;  // NOTE: runtime NavPower global (0x011AD984 + 0xC); port: FLT_MAX
+
+// Object swept along a segment (endpoints +0x64 / +0x70) with a radius (+0x34).
+struct SweptSphere {
+    uint8_t pad_0[0x34];
+    float radius_34;
+    uint8_t pad_38[0x64 - 0x38];
+    small::Vec3 a_64;
+    small::Vec3 b_70;
+};
+// True when the region is enabled and the sphere around the segment midpoint (radius =
+// segment length + radius_34) lies outside it.
+bool SweptSphereOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
+
+// Default follower tuning (circulation on, 1..2 s, slowness 0.75, bulk 0.2, padding 0.25 units).
+void InitFollowerTune(replay::FollowerTune* tune);
+
+// Owner of four heap arrays (+4, +0x34, +0x44, +0x54) and a buffer (+0x30)
+// (vtable 0x00F2C9A8).
+class ArraySetF2C9A8 : public small::Base00F2C190 {
+public:
+    ~ArraySetF2C9A8() override;
+    static void operator delete(void* p) { r8::Memory().Free(p); }
+
+private:
+    ListHeader arrays0_4{};
+    uint8_t pad_14[0x30 - 0x14];
+    void* buffer_30 = nullptr;
+    ListHeader arrays1_34{};
+    ListHeader arrays2_44{};
+    ListHeader arrays3_54{};
+};
+
+// Default navigator tuning, scaled by the current context's unit length.
+void InitNavigatorTune(replay::NavigatorTune* tune);
+
+// Four tuning values set together under the system lock.
+// NOTE: role not identified; defaults are 5 units, 0.25 and 45 (degrees?).
+struct LockedDefaults {
+    float distance_0;
+    float factor_4;
+    float angle_8;
+    bool flag_C;
+    bool flag_D;
+};
+void InitLockedDefaults(LockedDefaults* d);
+
+// Movement request block (goal vector, range and speed settings).
+struct MoveRequest {
+    uint32_t field_0;
+    small::Vec3 vector_4;
+    uint32_t field_10;
+    uint8_t flag_14;
+    uint32_t field_18;
+    r8::RangeSettings range_1C;
+    small::TripleBytes flagsA_38;
+    small::TripleBytes flagsB_3B;
+    r8::SpeedSettings speed_40;
+    uint32_t field_4C;
+    small::Vec3 vector_50;
+    uint8_t flag_5C, flag_5D, flag_5E;
+
+    void Init();
+};
+
+// Holder of a weak proxy (+0x10) and two heap arrays (+0x2C, +0x3C) (vtable 0x00F2C5B0).
+class ProxyArraysOwner {
+public:
+    virtual ~ProxyArraysOwner();
+
+private:
+    struct Array {
+        void* data;
+        int32_t count;
+        int32_t capacity;
+        uint32_t category;
+        void Release();
+    };
+    uint8_t pad_4[0xC];
+    struct Proxy {
+        void* target;
+        int32_t holders;
+    }* proxy_10 = nullptr;
+    uint8_t pad_14[0x2C - 0x14];
+    Array first_2C{};
+    Array second_3C{};
+};
+
+class ProxyArraysOwnerF2C6C8 : public ProxyArraysOwner {
+public:
+    ~ProxyArraysOwnerF2C6C8() override;
+};
+class ProxyArraysOwnerF2C970 : public ProxyArraysOwner {
+public:
+    ~ProxyArraysOwnerF2C970() override;
+};
+
+// Affine frame whose Z axis is `forward` (normalised) and whose origin is `pos`; X and Y are
+// built from a helper axis (-Y, or -X when forward is closer to the X axis).
+void BuildFrameFromForward(small3::Mat44& out, const small::Vec3& forward, const small::Vec3& pos);
+
+// Mode of an object: 2 when its owner's settings (+4 -> +4 -> +0x9C) are set, else 0.
+struct ModeSettings {
+    uint8_t pad_0[0x9C];
+    uint32_t value_9C;
+};
+struct ModeOwner {
+    uint32_t pad_0;
+    ModeSettings* settings_4;
+};
+struct ModeObject {
+    uint32_t pad_0;
+    ModeOwner* owner_4;
+    void GetMode(int32_t* out) const;
+};
+
+// Small length used as a geometric tolerance: 1e-4 units of the current context.
+float SmallTolerance();
+
+// Clips the ray interval [*tMin, *tMax] of origin + t * dir against the half-space
+// dot(n, x) >= d of `plane` (n = xyz, d = w); false when nothing of it remains.
+bool ClipRayToHalfSpace(const small::Vec4& plane, const small::Vec3& origin, const small::Vec3& dir,
+                        float* tMin, float* tMax);
+
+// Destroys a counted object: frees the pointer held by every entry of its array (last
+// first), the array itself and then the object.
+void DestroyCountedObject(r8::CountedObjectF2C428* object);
+
+// Per-object creation limit: true when there is no tracked object, or its limit (+0x50) is
+// set and already reached by the lazily created counter (+0x60).
+struct LimitCounter {  // vtable 0x00F2C950 (base 0x00F2C960)
+    void* vtable_0;
+    uint32_t field_4;
+    int32_t count_8;
+};
+struct LimitedObject {
+    uint8_t pad_0[0x50];
+    int32_t limit_50;
+    uint8_t pad_54[0x60 - 0x54];
+    LimitCounter* counter_60;
+};
+struct LimitedHolder {
+    uint8_t pad_0[0x30];
+    LimitedObject* object_30;
+};
+void DeleteLimitCounter(LimitCounter* counter);
+extern uint32_t g_limitCounterCategory;  // NOTE: NavPower global 0x011AED74
+bool IsLimitReached(LimitedHolder* const* const* handle);
+
+// Circular doubly linked list of values with a sentinel node; nodes come from the list's
+// own pool (12-byte nodes, 100 per chunk).
+struct PooledList {
+    struct Node {
+        uint32_t value_0;
+        Node* prev_4;
+        Node* next_8;
+    };
+    spatial::NodePool* pool_0;
+    spatial::NodePool* poolAlias_4;
+    Node* sentinel_8;
+    int32_t count_C;
+
+    void Init();
+    // Inserts `value` right after the sentinel (under the system lock).
+    void PushFront(uint32_t value);
+};
+
+// Object that keeps a heap copy of a name at +0x310.
+struct NamedObject {
+    uint8_t pad_0[0x310];
+    char* name_310;
+    void SetName(const char* name);
+};
+// Same, with the name at +0x10.
+struct NamedObject10 {
+    uint8_t pad_0[0x10];
+    char* name_10;
+    void SetName(const char* name);
+};
+// Replaces the heap string in `slot` with a copy of `name` (null clears it).
+void AssignHeapString(char** slot, const char* name);
+
+// Shortest distance from the points at parameters t1 and t2 of `segment` to `area`.
+float MinDistanceToAreaAt(const small3::Segment& segment, const area::Area& area, float t1, float t2);
+
+// True when the move from `from` to `to`, projected onto the area plane, is longer than
+// a tenth of a unit.
+bool MovesAlongArea(const small::Vec3& from, const small::Vec3& to, const area::Area& area);
+
+// Direction kept tangent to the area its owner stands on (owner +0x20: weak area reference).
+struct AreaRefSlot {
+    uint8_t pad_0[0x20];
+    struct Proxy {
+        const area::Area* area;
+    }* proxy_20;
+};
+struct SurfaceDirection {
+    uint32_t pad_0;
+    AreaRefSlot* owner_4;
+    uint8_t pad_8[0x2C - 0x8];
+    small::Vec3 direction_2C;
+    // Stores `dir` minus its component along the current area's normal (as is without one).
+    void Set(const small::Vec3& dir);
+};
+extern uint32_t g_nameCategory;  // NOTE: NavPower global 0x011ADD34
+
+// Contact with a boundary edge of an area (kind 1): its outward normal is
+// normalize(edge direction x up); any other contact reports the default vector.
+struct EdgeContact {
+    uint8_t pad_0[0x10];
+    struct Proxy {
+        void* target;
+    }* proxy_10;  // weak reference keeping track of the area
+    small::Vec3 up_14;
+    const area::Area* area_20;
+    int32_t edge_24;
+    int32_t kind_28;
+    small::Vec3 OutwardNormal() const;
+};
+
+// Search workspace (vtable 0x00F2C248): two arrays and three node pools
+// (0x28-byte nodes x200, 0x2C x500, 0x14 x1000).
+struct SearchWorkspace {
+    void* vtable_0;
+    void* owner_4;
+    uint8_t active_8;
+    ListHeader first_C;
+    uint32_t field_1C;
+    ListHeader second_20;
+    uint32_t fields_30[4];
+    spatial::NodePool* pools_44[3];
+
+    void Init(void* owner);
+};
+extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
+
+// Disjoint-set forest over a heap array of parent links: a negative entry marks a root
+// (minus the set size).
+struct DisjointSets {
+    ListHeader* parents_0;  // data = int32_t[count]
+    // Merges the sets of `a` and `b` (path compression; the lower root index survives).
+    void Union(int32_t a, int32_t b);
+};
+
+// Heading request: 0/1 head for the goal, 2 head for `vector_4` as a point, 3 use
+// `vector_4` as a direction; anything else has no heading (default vector).
+struct HeadingRequest {
+    uint32_t mode_0;
+    small::Vec3 vector_4;
+};
+small::Vec3 RequestedHeading(const HeadingRequest& request, const small::Vec3& from, const small::Vec3& goal);
+
+// Plain float slot at +0x18.
+struct FloatSlot18 {
+    uint8_t pad_0[0x18];
+    float value_18;
+    void Set(float v);
+};
+
+}  // namespace navpower::r18

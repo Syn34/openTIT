@@ -24,6 +24,10 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/math/ApeBounds.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/ShootingComponent.h"
+#include "sly/components/FxComponent.h"
+#include "sly/game/PlayerAbilities.h"
+#include "crt/libc/Libc.h"
 #include "sly/components/WallClimb.h"
 #include "sly/components/CombatComponent.h"
 #include "sly/components/Components.h"
@@ -40,6 +44,9 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/levels/ai/AICharacter.h"
 #include <cstdio>
+#include "sly/game/goals/Goal.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/entity/GameCamera.h"
 #include "ape/world/ApeBase.h"
 #include "sly/anim/AnimController.h"
 #include "sly/levels/ai/AIBehaviours.h"
@@ -48,6 +55,9 @@
 #include "sly/objects/Trigger.h"
 #include <cstring>
 #include "sly/objects/CharacterMoveTuning.h"
+#include "sly/components/ComponentTuning.h"
+#include "sly/components/ControlComponents.h"
+#include "agl/AglRenderTarget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1052,10 +1062,592 @@ bool Character::Damage(float amount, Entity* source, uint32_t type)
     return alive;
 }
 
-// TODO(0x00125A80 Character::ApplyDamage)
+namespace {
+// Ability a spline attach kind needs (0x00ACAB74, by layer 1 state of state 3).
+constexpr int kSplineAttachAbility[14] = {17, 18, 19, 20, 21, 22, 23, 24, 24, 25, 26, 38, 27, 28};
+constexpr uint32_t kDef_Sly = 0x00014120u;
+constexpr uint8_t kState0_OnSpline = 3;
+constexpr uint8_t kState0_5 = 5;   // NOTE: name unknown; keeps a disguise on respawn
+constexpr uint64_t kClass_Disguise = 0x20;
+constexpr uint64_t kClass_800000 = 0x800000;
+constexpr uint8_t kPlayer_Undisguised = 0x40;   // GamePlayer::flags NOTE: name from use
+
+bool BitSet(const goals::GoalBlob& blob, int index)
+{
+    return blob.data && (blob.data[index >> 3] & (1u << (index & 7))) != 0;
+}
+} // namespace
+
+// @func 0x0012C250 Character::RespawnAtRestorePoint
+void Character::RespawnAtRestorePoint()
+{
+    if (EntityComponent* reaction = EntityComponent03(this))
+        reaction->ResetState();
+    field_1B4 = objects::g_characterReactInvulnerableTime.Get();
+
+    // A disguise that cannot ride the restored spline is dropped.
+    if ((classBits & kClass_Disguise) && restoreStates[0] == kState0_OnSpline && restoreStates[1] < 14 &&
+        !abilities.IsUsable(kSplineAttachAbility[restoreStates[1]]) && GetState(0) != kState0_5) {
+        SwapCharacter(FindEntityDef(kDef_Sly), false);
+        GamePlayer& player = g_game->Player(int(PlayerSlot()));
+        player.flags |= kPlayer_Undisguised;
+        player.meter = 0.0f;
+    }
+
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (physics) {
+        physics->SetBodyEnabled(false);
+        physics->SetBodyEnabled(true);
+    }
+
+    // The tracked goal's checkpoint may move the point.
+    bool settle = false;
+    GamePlayer& player = g_game->Player(int(PlayerSlot()));
+    game::JobManager* jobs = game::GetJobManager();
+    if (goals::Goal* goal = jobs ? jobs->trackedGoal : nullptr) {
+        int index = goal->CheckpointIndexOf(player.character);
+        if (index == -1)
+            index = player.field_02;
+        const uint32_t entityName = goal->field_8F4[9 + index];
+        if (entityName) {
+            if (Entity* marker = FindEntity(entityName)) {
+                float height;
+                std::memcpy(&height, &goal->field_8F4[18 + index], sizeof(height));
+                restoreTransform = marker->transform;
+                restoreStates[0] = restoreStates[1] = 0;
+                field_282[0] = field_282[1] = 0;
+                restoreSpline = nullptr;
+                restoreSplineT = 0.0f;
+                restoreTransform.translation.y += height;
+                settle = BitSet(goal->blobs[1], index);
+            }
+        } else if (BitSet(goal->blobs[0], index)) {
+            const uint32_t pointName = goal->Field8F4(index);
+            if (pointName) {
+                if (ape::world::ApeObj* point =
+                        ape::world::FindObject(pointName, ape::world::kObjType_PointInstance)) {
+                    restoreTransform = point->GetLocal();
+                    restoreStates[0] = restoreStates[1] = 0;
+                    field_282[0] = field_282[1] = 0;
+                    restoreSpline = nullptr;
+                    restoreSplineT = 0.0f;
+                    settle = BitSet(goal->blobs[1], index);
+                }
+            }
+        }
+    }
+
+    physics->SetMovementMode(components::kPhysMode_Ground);
+    SetTransform(restoreTransform);
+    SetState(0, restoreStates[0]);
+    SetState(1, restoreStates[1]);
+    if (settle)
+        SettleAfterTeleport();
+    else if (restoreStates[0] == kState0_OnSpline)
+        ResumeRestoreSpline();
+
+    if (GameCamera* camera = g_game->camera) {
+        camera->RestartBlend(-1.0f);
+        camera->resetTimer = 0.1f;
+        camera::CameraMode* mode = camera->TopMode();
+        while (mode) {
+            camera::CameraMode* below = camera->ModeBelow(mode);
+            if (mode->GetType() == camera::kCamMode_Default)
+                static_cast<camera::DefaultCameraMode*>(mode)->LoadTargetSettings();
+            else
+                camera->RemoveMode(0.0f, mode);
+            mode = below;
+        }
+    }
+    classBits &= ~kClass_800000;
+}
+
+namespace {
+
+// Hit reactions by the side the hit came from (front, back, left, right),
+// light and heavy (more than half the maximum health) (0x00ACA8F4).
+constexpr uint32_t kDirectionalReaction[2][4] = {
+    {0x34F5E33Du, 0x34F5E339u, 0x34F5E343u, 0x34F5E349u},
+    {0x5A3B76AEu, 0x5A3B76AAu, 0x5A3B76B4u, 0x5A3B76BAu},
+};
+// Reaction 0x20CE2C3A plays the poison reaction; a melee hit on an enemy
+// (team 1) by an attack of kind 8 (sneak) the sneak reaction. NOTE: names
+// unknown.
+constexpr uint32_t kReaction_Silent = 0x20CE2C3Au;
+constexpr uint32_t kReaction_Sneaked = 0xFE49FA3Cu;
+constexpr float kSideHitAngle = 0.698132f;              // 40 degrees off the x axis
+constexpr uint32_t kType_EnvSourceBit = 28;             // hit source type bit: no hit stun lockout
+constexpr uint64_t kClass_NoDamage = 0x800010;
+constexpr uint64_t kClass_Poisoned = 0x40;
+constexpr uint32_t kSourceType_400000 = 0x00400000;     // NOTE: source type bit 22, copied into the reaction data
+constexpr uint8_t kState_HitReaction = 2;
+constexpr uint8_t kState_Ball = 6;
+constexpr uint8_t kState_WallClimb = 7;
+constexpr uint32_t kBall_NoEvent = 0x10000000u;          // layer 0 word of the ball state
+constexpr uint32_t kWallClimb_Hit = 0x80000000u;         // layer 1 word of the wall climb state
+constexpr uint32_t kPhysInput_Knocked = 0x40000000u;     // PhysicsComponent::input.flags NOTE: name from use
+
+// Layer 0 data of the hit reaction state (state 2).
+struct HitReactionData {
+    ape::Vec3 position;     // +0x00 where the hit was taken
+    ape::Quat rotation;     // +0x10 the character's rotation then
+    ape::Quat faceRotation; // +0x20 facing away from the attacker (or the same)
+    uint8_t pad30[0x10];
+    uint32_t flags;         // +0x40
+    enum : uint32_t {
+        kFrontHit   = 0x80000000u,   // light directional hit from the front (not environment)
+        kDamaged    = 0x40000000u,
+        kHitBit11   = 0x08000000u,   // EntityHitRecord::flags bit 11
+        kHitBit10   = 0x04000000u,   // EntityHitRecord::flags bit 10
+        kSource400000 = 0x00800000u,
+    };
+};
+
+} // namespace
+
+// @func 0x00125A80 Character::ApplyDamage
+// Takes a hit: AI characters hand it to their controller; otherwise the
+// character is pushed by the hit (by category), loses its aim, gadget and
+// disguise, picks a hit reaction from its combat component (named by the
+// hit, or by the side the hit came from) and plays it through the hit
+// reaction state or as a knockback, then takes the damage. NOTE: the
+// `attacker` argument is not used: the console reads hit.source.
 void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit, uint32_t type)
 {
-    (void)amount; (void)attacker; (void)hit; (void)type;
+    (void)attacker;
+    auto* ai = static_cast<levels::ai::AIController*>(listener);
+    if (ai && !ai->Slot24()) {
+        // NOTE: the console leaves the kind argument unset.
+        ai->OnDamaged(amount, 0, reinterpret_cast<const levels::ai::AIDamageInfo*>(&hit));
+        return;
+    }
+    Entity* source = hit.source;
+    const int category = hit.Category();
+    auto* combat = static_cast<components::CombatComponent*>(EntityComponent03(this));
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* gadget = static_cast<components::BinocucomComponent*>(EntityGadget(this));
+    const bool player = (classBits & 1) != 0;
+
+    // Ignored hits: invulnerable or in the hit stun lockout (except from
+    // environment sources), already dead, using a locked gadget, or the
+    // character is out of play.
+    const bool lockedOut = IsInvulnerable() || (combat && (combat->field_28 & components::CombatComponent::kWord_12)) ||
+                           field_1B4 > 0.0f;
+    const bool stunnable = !source || !source->HasTypeBit(kType_EnvSourceBit);
+    if (!(health > 0.0f) || (lockedOut && stunnable) || (gadget && gadget->IsLocked()) ||
+        (classBits & kClass_NoDamage) || IsActive()) {
+        hit.flags &= ~EntityHitRecord::kHit_Fatal;
+        return;
+    }
+
+    // The push of the hit.
+    if (physics) {
+        ape::Vec3 push = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (category == 1) {
+            const ape::Vec3& away = hit.data.impact.direction;
+            push = {-away.x * hit.data.impact.push, -away.y * hit.data.impact.push, -away.z * hit.data.impact.push, 0.0f};
+        } else if (category == 2) {
+            const auto& blast = hit.data.blast;
+            float falloff = 1.0f;
+            if (blast.distance > blast.innerRadius && blast.outerRadius > blast.innerRadius)
+                falloff = (blast.outerRadius - blast.distance) / (blast.outerRadius - blast.innerRadius);
+            const float strength = blast.force * falloff;
+            push = {blast.pushDirection.x * strength, blast.pushDirection.y * strength,
+                    blast.pushDirection.z * strength, 0.0f};
+        } else if (category == 3) {
+            float scale = damage.environment;
+            if (hit.reaction == kReaction_Electric) {
+                scale = damage.environmentElectric;
+            } else if (hit.reaction == kReaction_Fire) {
+                scale = damage.environmentFire;
+            } else if (hit.reaction == kReaction_Poison) {
+                // Poison: most of the damage comes over time.
+                const float ratio = objects::g_characterPoisonDamageRatio;
+                poisonTime = damage.environmentPoisonDuration;
+                poisonDamageRate = hit.data.knock.amount * scale * (1.0f - ratio) / poisonTime;
+                scale *= ratio;
+                SetClassBit(kClass_Poisoned, true);
+            }
+            const float strength = hit.data.knock.knockback * physics->mass * scale;
+            push = {hit.vec10.x * strength, hit.vec10.y * strength, hit.vec10.z * strength, 0.0f};
+        }
+        const float inv = 1.0f / physics->mass;
+        physics->SetSteering({push.x * inv, push.y * inv, push.z * inv, 0.0f}, false);
+    }
+
+    if (player && game::PlayerProfileRef{g_game->players[int8_t(flags >> 24)].index}.HasAbility(game::kAbility_IncreaseDefense))
+        amount -= amount * objects::g_playerAbilityIncreaseDefensePercentDamageScaled;
+
+    auto takeDamage = [&]() {
+        const bool alive = Damage(amount, source, type);
+        if (alive)
+            hit.flags &= ~EntityHitRecord::kHit_Fatal;
+        else
+            hit.flags |= EntityHitRecord::kHit_Fatal;
+    };
+    if (!(amount > 0.0f)) {
+        takeDamage();
+        return;
+    }
+
+    if (source && source->HasTypeBit(3)) {
+        // NOTE: the attacker's controller slot 48 receives the victim.
+        if (auto* attackerAi = static_cast<levels::ai::AIController*>(source->listener))
+            attackerAi->OnTauntChance();
+    }
+
+    // Aiming: a deadly or environment hit cancels the aim; otherwise an
+    // aim dodge may avoid the reaction.
+    if (auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this))) {
+        if (amount >= health || category == 3) {
+            shooting->CancelAttack();
+            shooting->canAttack = false;
+            shooting->hideReticle = false;
+            shooting->canAim = false;
+            shooting->cooldownTimer = 0.0f;
+            shooting->cooldownRunning = true;
+        } else if (shooting->TryAimDodge()) {
+            takeDamage();
+            field_1B4 = shooting->field_BC;
+            if (player)
+                levels::ai::GetAIManager()->RestartAttackRecovery();
+            return;
+        }
+    }
+
+    // Cloak and slow time end; the gadget closes; the disguise may drop.
+    if (auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_17))) {
+        if (fx->CurrentMode() == 1 || fx->CurrentMode() == 7)
+            fx->SetMode(0);
+    }
+    if (gadget) {
+        gadget->SetLocked(false);
+        gadget->Close();
+    }
+    if (objects::g_characterDamageKillCostume || amount >= health)
+        EndDisguise();
+    if (player)
+        levels::ai::GetAIManager()->RestartAttackRecovery();
+
+    // Small hits do not interrupt a running reaction.
+    if (!combat || (amount < health && ((combat->field_28 & components::CombatComponent::kWord_Reacting) || amount < combat->value44))) {
+        takeDamage();
+        return;
+    }
+
+    float ratio = amount / maxHealth;
+    // NPC against NPC damage is scaled.
+    Entity* attackerChar = category == 0 ? AttackingCharacter(source) : (IsCharacterEntity(source) ? source : nullptr);
+    if (attackerChar && !player && !(attackerChar->classBits & 1))
+        amount *= objects::g_characterDamageGlobalNPC;
+    if (amount >= health)
+        ratio = 1.0f;
+    const bool heavy = ratio > 0.5f;
+    const bool fatal = amount >= health && !(stateFlags & kState_Immortal);
+
+    // The reaction: named by the hit, or by the side the hit came from.
+    uint32_t reactionName = hit.reaction;
+    int side = heavy ? 4 : 0;   // direction index | heavy << 2
+    if (reactionName == kReaction_Silent) {
+        reactionName = kReaction_Poison;
+    } else if (reactionName == 0 && !player && TeamOf(this) == 1 && category == 1 && hit.data.impact.linked &&
+               hit.data.impact.linked->type == components::CombatAttack::kType_Sneak) {
+        reactionName = kReaction_Sneaked;
+    }
+    if (reactionName == 0) {
+        const ape::Vec3 center = physics ? physics->BodyCenter() : transform.translation;
+        ape::Vec3 toHit = {0.0f, 0.0f, 0.0f, 0.0f};
+        const ape::Vec3& from = (category == 1 && source) ? source->transform.translation : hit.vec10;
+        if (category <= 2)
+            toHit = {from.x - center.x, from.y - center.y, from.z - center.z, 0.0f};
+        ape::Matrix34InvRotateVectorInPlace(toHit, transform);
+        const float length = std::sqrt(toHit.x * toHit.x + toHit.y * toHit.y + toHit.z * toHit.z);
+        if (length >= 1e-05f) {
+            toHit = {toHit.x / length, toHit.y / length, toHit.z / length, 0.0f};
+            int direction;
+            if (crt::ACosF(std::fmin(std::fabs(toHit.x), 1.0f)) < kSideHitAngle)
+                direction = toHit.x < 0.0f ? 3 : 2;
+            else
+                direction = toHit.z < 0.0f ? 1 : 0;
+            side = direction | (heavy ? 4 : 0);
+        }
+        reactionName = kDirectionalReaction[heavy ? 1 : 0][side & 3];
+    }
+    components::CombatReaction* const* found = combat->reactions.Find(reactionName);
+    components::CombatReaction* reaction = found ? *found : nullptr;
+    if (!reaction) {
+        found = combat->reactions.Find(0);
+        reaction = found ? *found : nullptr;
+        side = 0;
+    }
+    if (!reaction) {
+        takeDamage();
+        return;
+    }
+
+    ape::Matrix34 frame = transform;
+    if (GetState(0) == kState_WallClimb && side < 4 && ratio <= 0.5f) {
+        // Light hits on a wall: the climb state shakes.
+        SetState(1, kState_WallClimb);
+        auto* word = reinterpret_cast<uint32_t*>(StateData(1));
+        *word = (*word & ~kWallClimb_Hit) | (ratio > 0.0f ? kWallClimb_Hit : 0u);
+    } else {
+        if (physics) {
+            // Knockback: the reaction's launch (or its death reaction's,
+            // for a deadly hit on a wall), in a frame facing the attacker.
+            ape::Vec3 knock = {reaction->field_50, reaction->field_54, reaction->knockbackSpeed, 0.0f};
+            if (GetState(0) == kState_WallClimb && amount >= health && knock.y <= 0.0f) {
+                if (components::CombatReaction* const* death = components::CombatReactions().Find(reaction->reactionDeath);
+                    death && *death)
+                    knock = {(*death)->field_50, std::fmax((*death)->field_54, 1.0f), (*death)->knockbackSpeed, 0.0f};
+            }
+            if (std::fabs(knock.x) >= 1e-05f || std::fabs(knock.y) >= 1e-05f || std::fabs(knock.z) >= 1e-05f) {
+                if (source) {
+                    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+                    const ape::Vec3& at = source->transform.translation;
+                    const float dx = at.x - transform.translation.x;
+                    const float dz = at.z - transform.translation.z;
+                    ape::Vec3 x = {up.y * dz, up.z * dx - up.x * dz, -up.y * dx, 0.0f};
+                    const float length = std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+                    if (length > 1e-05f) {
+                        x = {x.x / length, x.y / length, x.z / length, 0.0f};
+                        frame.xAxis = x;
+                        frame.yAxis = up;
+                        frame.zAxis = {x.y * up.z - x.z * up.y, x.z * up.x - x.x * up.z, x.x * up.y - x.y * up.x, 0.0f};
+                    }
+                }
+                const ape::Vec3 launch = {
+                    frame.xAxis.x * knock.x + frame.yAxis.x * knock.y + frame.zAxis.x * knock.z,
+                    frame.xAxis.y * knock.x + frame.yAxis.y * knock.y + frame.zAxis.y * knock.z,
+                    frame.xAxis.z * knock.x + frame.yAxis.z * knock.y + frame.zAxis.z * knock.z, 0.0f};
+                if (launch.y > 0.0f) {
+                    physics->SetMovementMode(components::kPhysMode_Air);
+                    physics->input.flags |= kPhysInput_Knocked;
+                }
+                // NOTE: as on the console, a freezing reaction adds to the
+                // pending launch instead of replacing it.
+                physics->SetSteering(launch, !(reaction->flags & components::CombatReaction::kReact_Freeze));
+            }
+        }
+
+        // The hit reaction state.
+        if (GetState(0) == kState_Ball && fatal) {
+            *reinterpret_cast<uint32_t*>(StateData(0)) |= kBall_NoEvent;
+        } else if (GetState(0) == kState_Ball) {
+            *reinterpret_cast<uint32_t*>(StateData(0)) &= ~kBall_NoEvent;
+        }
+        SetState(0, kState_HitReaction);
+        auto* data = reinterpret_cast<HitReactionData*>(StateData(0));
+        ape::QuatFromMatrix34(data->rotation, transform);
+        data->position = transform.translation;
+        ape::QuatFromMatrix34(data->faceRotation, frame);
+        uint32_t word = data->flags & ~(HitReactionData::kFrontHit | HitReactionData::kDamaged |
+                                        HitReactionData::kHitBit11 | HitReactionData::kHitBit10 |
+                                        HitReactionData::kSource400000);
+        if (category != 3 && (side & 3) == 0)
+            word |= HitReactionData::kFrontHit;
+        if (ratio > 0.0f)
+            word |= HitReactionData::kDamaged;
+        if (hit.flags & 0x0800)
+            word |= HitReactionData::kHitBit11;
+        if (hit.flags & 0x0400)
+            word |= HitReactionData::kHitBit10;
+        if (source && (source->typeBits[0] & kSourceType_400000))
+            word |= HitReactionData::kSource400000;
+        data->flags = word;
+    }
+
+    // Hand the reaction to the combat component.
+    field_1B4 = reaction->field_40;
+    combat->state |= components::CombatComponent::kState_HitPending;
+    combat->state = (combat->state & ~components::CombatComponent::kState_Fatal) | (fatal ? components::CombatComponent::kState_Fatal : 0u);
+    combat->pendingReaction = reaction;
+    takeDamage();
+}
+
+// -- attach projection ----------------------------------------------------------------------
+
+namespace {
+// Spline kinds the feet and the hands may grab (0x00AC8C20).
+constexpr uint32_t kProjectKindMask[2] = {0xF44Cu, 0x0BB0u};
+constexpr uint32_t kAttachMode_Highlights = 0x1;   // candidates: the climb highlights
+constexpr uint32_t kAttachMode_AllRegrab = 0x2;    // every highlight keeps its own parameter
+constexpr uint32_t kAttachMode_Screen = 0x4;       // pick the candidate nearest the screen centre
+constexpr uint32_t kHighlight_KeepT = 0x4;         // highlightFlags: the highlight's parameter is used
+constexpr uint8_t kState0_Air = 1;
+constexpr uint32_t kAir_NoControl = 0x40000000u;   // layer 0 move flags (+0x30) of the air state
+} // namespace
+
+// @func 0x0012A840 Character::ProjectAttachSpline
+ape::world::ApeSplineInstance* Character::ProjectAttachSpline(float* outT, float* outTime,
+                                                              const ape::world::ApeSplineInstance* regrab)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const uint32_t controlMask = AbilityControlMask(abilities, GetState(0));
+    const int steps = objects::g_characterAttachProjectNSteps.Get();
+    const float timeMin = objects::g_characterAttachProjectTimeMin.Get();
+    float dt = 0.0f;
+    if (steps > 1)
+        dt = (objects::g_characterAttachProjectTimeMax.Get() - timeMin) / float(steps - 1);
+    const float gScale = components::g_physicsGravityScalar.Get() * physics->gravityFactor *
+                         objects::g_characterAttachGravityScalar.Get();
+    const ape::Vec3 gravity = {physics->gravity.x * gScale, physics->gravity.y * gScale, physics->gravity.z * gScale, 0.0f};
+
+    // Start velocity, steered by the stick while air control is allowed.
+    ape::Vec3 velocity = GetVelocity();
+    if (field_17C && GetState(0) == kState0_Air &&
+        !(*reinterpret_cast<const uint32_t*>(StateData(0) + 0x30) & kAir_NoControl)) {
+        const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+        const float push = input->magnitude * objects::g_characterAttachProjectStickVelXZ.Get();
+        velocity = {velocity.x + input->move.x * push, velocity.y + input->move.y * push,
+                    velocity.z + input->move.z * push, 0.0f};
+        const float speedMax = static_cast<const CharacterDef*>(def)->move.airSpeedMaxDefault;
+        const float speedXZ = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        if (speedMax < speedXZ) {
+            velocity.x *= speedMax / speedXZ;
+            velocity.z *= speedMax / speedXZ;
+        }
+    }
+
+    ape::world::ApeSplineInstance* best = nullptr;
+    float bestT = 0.0f;
+    float bestTime = 0.0f;
+    float bestScore = 3.4028235e38f;
+    for (int pass = 0; pass < 2; ++pass) {
+        const uint32_t kindMask = kProjectKindMask[pass] & controlMask;
+        if (!kindMask)
+            continue;
+        const ape::TuningVec3& radiusMinTuning = pass == 0 ? objects::g_characterAttachProjectRadiusMinFeet
+                                                           : objects::g_characterAttachProjectRadiusMinHands;
+        const ape::TuningVec3& radiusMaxTuning = pass == 0 ? objects::g_characterAttachProjectRadiusMaxFeet
+                                                           : objects::g_characterAttachProjectRadiusMaxHands;
+        const float* radiusMax = radiusMaxTuning.Get();
+        ape::Matrix34 frame = transform;
+
+        // The feet (below the body centre) or the hands (above), moved
+        // along the path to ProjectTimeMin.
+        const ape::Vec3 centre = physics->BodyCenter();
+        const float reach = pass == 0 ? -physics->CollisionSize().y : physics->CollisionSize().y;
+        float time = timeMin;
+        const float half = 0.5f * time * time;
+        ape::Vec3 point = {centre.x + frame.yAxis.x * reach + velocity.x * time + gravity.x * half,
+                           centre.y + frame.yAxis.y * reach + velocity.y * time + gravity.y * half,
+                           centre.z + frame.yAxis.z * reach + velocity.z * time + gravity.z * half, 0.0f};
+        ape::Vec3 v = {velocity.x + gravity.x * time, velocity.y + gravity.y * time, velocity.z + gravity.z * time, 0.0f};
+
+        // Candidates and their parameters.
+        ape::ApeTArray<ape::world::ApeSplineInstance*> splines;
+        ape::ApeTArray<float> params;
+        uint32_t keepParam = 0;   // bit per highlight index whose parameter is kept
+        const int mode = objects::g_characterAttachMode.Get();
+        if (mode & kAttachMode_Highlights) {
+            for (int i = 0; i < 8 && highlightSplines[i]; ++i) {
+                ape::world::ApeSplineInstance* spline = highlightSplines[i];
+                if (!(kindMask & (1u << spline->GetKind())) || !spline->IsVisible())
+                    continue;
+                splines.PushBack(spline);
+                params.PushBack(highlightT[i]);
+                if ((highlightFlags[i] & kHighlight_KeepT) || (mode & kAttachMode_AllRegrab))
+                    keepParam |= 1u << i;
+            }
+        } else {
+            // Splines within reach of the whole path.
+            ape::Vec3 end = point;
+            ape::Vec3 endV = v;
+            for (int i = 0; i < steps; ++i) {
+                end = {end.x + endV.x * dt, end.y + endV.y * dt, end.z + endV.z * dt, 0.0f};
+                endV = {endV.x + gravity.x * dt, endV.y + gravity.y * dt, endV.z + gravity.z * dt, 0.0f};
+            }
+            const ape::Vec3 mid = {(end.x + point.x) * 0.5f, (end.y + point.y) * 0.5f, (end.z + point.z) * 0.5f, 0.0f};
+            const float dx = mid.x - point.x, dy = mid.y - point.y, dz = mid.z - point.z;
+            CharacterSplineQuery query;
+            query.point = mid;
+            // NOTE: as on the console, half the distance from the middle to the start.
+            query.radius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f +
+                           std::max(radiusMax[0], std::max(radiusMax[1], radiusMax[2]));
+            query.character = this;
+            query.kindMask = kindMask;
+            query.exclude = nullptr;
+            auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
+                return CharacterSplineFilter(candidate, static_cast<const CharacterSplineQuery*>(user));
+            };
+            ape::world::CollectSplinesNear(splines, mid, filter, &query, query.radius);
+            while (params.Count() < splines.Count())
+                params.PushBack(0.0f);
+        }
+
+        if (mode & kAttachMode_Screen) {
+            // The candidate drawn nearest the middle of the screen.
+            const ape::Matrix44* viewProj = g_game && g_game->mainView ? &g_game->mainView->viewProj : nullptr;
+            for (uint32_t i = 0; viewProj && i < splines.Count(); ++i) {
+                ape::Vec3 at{};
+                splines[i]->EvaluatePosition(params[i], at, false);
+                const ape::Vec4* r = viewProj->rows;
+                const float x = r[0].x * at.x + r[1].x * at.y + r[2].x * at.z + r[3].x;
+                const float y = r[0].y * at.x + r[1].y * at.y + r[2].y * at.z + r[3].y;
+                const float z = r[0].z * at.x + r[1].z * at.y + r[2].z * at.z + r[3].z;
+                const float w = r[0].w * at.x + r[1].w * at.y + r[2].w * at.z + r[3].w;
+                if (z < 0.0f)
+                    continue;
+                const float sx = (x / w + 1.0f) * 0.5f - 0.5f;
+                const float sy = (y / w - 1.0f) * -0.5f - 0.5f;
+                const float score = sx * sx + sy * sy;
+                if (score < bestScore) {
+                    best = splines[i];
+                    bestT = params[i];
+                    bestTime = 0.0f;
+                    bestScore = score;
+                }
+            }
+            continue;
+        }
+
+        const float* radiusMin = radiusMinTuning.Get();
+        for (int step = 0; step < steps; ++step) {
+            float radius[3] = {radiusMin[0], radiusMin[1], radiusMin[2]};
+            const float along = steps > 1 ? float(step) / float(steps - 1) : 0.0f;
+            if (steps > 1)
+                for (int k = 0; k < 3; ++k)
+                    radius[k] += along * along * (radiusMax[k] - radiusMin[k]);
+            frame.translation = point;
+
+            float t = 0.0f;
+            float distance = 0.0f;
+            const int index = ape::world::FindClosestSpline(splines, point, &t, &distance, nullptr, nullptr);
+            if (index >= 0) {
+                ape::world::ApeSplineInstance* spline = splines[size_t(index)];
+                if ((keepParam & (1u << index)) && spline->GetKind() > 3 && spline->GetKind() <= 5)
+                    t = params[size_t(index)];
+                ape::Vec3 at{};
+                spline->EvaluatePosition(t, at, false);
+                distance = std::sqrt((at.x - point.x) * (at.x - point.x) + (at.y - point.y) * (at.y - point.y) +
+                                     (at.z - point.z) * (at.z - point.z));
+                // Reach of the step's ellipsoid towards the spline point.
+                ape::Matrix34InvTransformPointInPlace(at, frame);
+                const float inv = 1.0f / std::sqrt(at.x * at.x + at.y * at.y + at.z * at.z);
+                const float ex = at.x * inv * radius[0], ey = at.y * inv * radius[1], ez = at.z * inv * radius[2];
+                if (distance < std::sqrt(ex * ex + ey * ey + ez * ez)) {
+                    float score = distance;
+                    if (steps > 1)
+                        score += objects::g_characterAttachProjectDistFactor.Get() * float(step) / float(steps - 1);
+                    if (spline == regrab)
+                        score *= objects::g_characterAttachProjectRegrabFactor.Get();
+                    if (score < bestScore) {
+                        best = spline;
+                        bestT = t;
+                        bestTime = time;
+                        bestScore = score;
+                    }
+                }
+            }
+            point = {point.x + v.x * dt, point.y + v.y * dt, point.z + v.z * dt, 0.0f};
+            time += dt;
+            v = {v.x + gravity.x * dt, v.y + gravity.y * dt, v.z + gravity.z * dt, 0.0f};
+        }
+    }
+    *outT = bestT;
+    *outTime = bestTime;
+    return best;
 }
 
 // -- animation ----------------------------------------------------------------------------------

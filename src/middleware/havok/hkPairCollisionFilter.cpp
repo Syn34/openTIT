@@ -1,6 +1,7 @@
 // Teardown of the pair / constraint collision filters (see hkPairCollisionFilter.h).
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkMemory.h"
+#include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
@@ -21,11 +22,150 @@ void PairCollisionFilter::clearAndDeallocatePairs()
     m_hashMod = -1;
 }
 
-// TODO(0x00907C84 hkpConstraintCollisionFilter::constraintAddedCallback)
-void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint*) {}
+std::uint32_t PairCollisionFilter::pairHash(const void* lo, const void* hi)
+{
+    std::uint64_t key = (std::uint64_t(std::uintptr_t(lo)) << 28) + std::uint64_t(std::uintptr_t(hi));
+    return std::uint32_t((key >> 4) * 0x9E3779B1u);
+}
 
-// TODO(0x00907DF0 hkpConstraintCollisionFilter::constraintRemovedCallback)
-void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constraint*) {}
+int PairCollisionFilter::findPair(const void* lo, const void* hi) const
+{
+    if (m_hashMod <= 0)
+        return -1;
+    for (int i = int(pairHash(lo, hi) & std::uint32_t(m_hashMod));; i = (i + 1) & m_hashMod) {
+        const PairSlot& slot = m_pairs[i];
+        if (!slot.entityA || !slot.entityB)
+            return -1;
+        if (slot.entityA == lo && slot.entityB == hi)
+            return i;
+    }
+}
+
+void PairCollisionFilter::resizePairs(int numSlots)
+{
+    PairSlot* oldPairs = m_pairs;
+    const int oldSlots = m_hashMod + 1;
+    const bool ownedOld = m_numPairsAndFlags >= 0;
+    auto& heap = ContainerAllocator<RouterSlot::Heap>::s_alloc;
+
+    m_pairs = static_cast<PairSlot*>(heap.blockAlloc(int(sizeof(PairSlot)) * numSlots));
+    for (int i = 0; i < numSlots; ++i)
+        m_pairs[i] = PairSlot{nullptr, nullptr, 0};
+    m_hashMod = numSlots - 1;
+    m_numPairsAndFlags = 0;
+    for (int i = 0; i < oldSlots; ++i)
+        if (oldPairs[i].entityA && oldPairs[i].entityB)
+            insertPair(oldPairs[i].entityA, oldPairs[i].entityB, oldPairs[i].count);
+    if (ownedOld && oldPairs)
+        heap.blockFree(oldPairs, int(sizeof(PairSlot)) * oldSlots);
+}
+
+void PairCollisionFilter::insertPair(const void* lo, const void* hi, std::uint64_t count)
+{
+    if (2 * numPairs() > m_hashMod) {
+        int slots = (m_hashMod + 1) * 2;
+        resizePairs(slots < 8 ? 8 : slots);
+    }
+    int i = int(pairHash(lo, hi) & std::uint32_t(m_hashMod));
+    while (m_pairs[i].entityA && m_pairs[i].entityB && !(m_pairs[i].entityA == lo && m_pairs[i].entityB == hi))
+        i = (i + 1) & m_hashMod;
+    if (!m_pairs[i].entityA || !m_pairs[i].entityB)
+        ++m_numPairsAndFlags;
+    m_pairs[i] = PairSlot{lo, hi, count};
+}
+
+// Removal keeps every probe chain unbroken: later entries of the cluster that
+// hash at or before the hole move back into it.
+void PairCollisionFilter::removePairAt(int index)
+{
+    --m_numPairsAndFlags;
+    m_pairs[index] = PairSlot{nullptr, nullptr, 0};
+    int hole = index;
+    for (int i = (index + 1) & m_hashMod; m_pairs[i].entityA && m_pairs[i].entityB; i = (i + 1) & m_hashMod) {
+        int home = int(pairHash(m_pairs[i].entityA, m_pairs[i].entityB) & std::uint32_t(m_hashMod));
+        bool movable = (hole <= i) ? (home <= hole || home > i) : (home <= hole && home > i);
+        if (movable) {
+            m_pairs[hole] = m_pairs[i];
+            m_pairs[i] = PairSlot{nullptr, nullptr, 0};
+            hole = i;
+        }
+    }
+}
+
+// @func 0x009099E0 hkpPairCollisionFilter::disableCollisionsBetween
+int PairCollisionFilter::disableCollisionsBetween(const void* entityA, const void* entityB)
+{
+    const void* lo = entityA < entityB ? entityA : entityB;
+    const void* hi = entityA < entityB ? entityB : entityA;
+    int index = findPair(lo, hi);
+    std::uint64_t count = index >= 0 ? m_pairs[index].count + 1 : 1;
+    insertPair(lo, hi, count);
+    return int(count);
+}
+
+// @func 0x00909378 hkpPairCollisionFilter::enableCollisionsBetween
+int PairCollisionFilter::enableCollisionsBetween(const void* entityA, const void* entityB)
+{
+    const void* lo = entityA < entityB ? entityA : entityB;
+    const void* hi = entityA < entityB ? entityB : entityA;
+    int index = findPair(lo, hi);
+    if (index < 0 || m_pairs[index].count == 0)
+        return 0;
+    std::uint64_t count = m_pairs[index].count - 1;
+    if (count == 0)
+        removePairAt(index);
+    else
+        m_pairs[index].count = count;
+    return int(count);
+}
+
+// The console skips contact-point constraints (type 11); the port's world has
+// no constraint objects for contacts, so every constraint counts. The first
+// constraint between two bodies in a world stops their collisions; with no
+// collision agents on the PC the world only needs its critical operations
+// bracketed (queued changes run when the bracket closes).
+// @func 0x00907C84 hkpConstraintCollisionFilter::constraintAddedCallback
+// @func 0x00907C7C hkpConstraintCollisionFilter::constraintAddedCallback (thunk via constraint listener)
+void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint* constraint)
+{
+    if (!constraint)
+        return;
+    sly::physics::Body* a = constraint->BodyA();
+    sly::physics::Body* b = constraint->BodyB();
+    if (!a || !b || a->GetShape().kind == sly::physics::ShapeKind::None ||
+        b->GetShape().kind == sly::physics::ShapeKind::None)
+        return;
+    if (disableCollisionsBetween(a, b) != 1)
+        return;
+    if (sly::physics::World* world = a->GetWorld()) {
+        world->LockCriticalOperations();
+        world->UnlockCriticalOperations();
+    }
+}
+
+// The last constraint between the bodies gone, they collide again unless the
+// child filter keeps them apart.
+// @func 0x00907DF0 hkpConstraintCollisionFilter::constraintRemovedCallback
+// @func 0x00907DE8 hkpConstraintCollisionFilter::constraintRemovedCallback (thunk via constraint listener)
+void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constraint* constraint)
+{
+    if (!constraint)
+        return;
+    sly::physics::Body* a = constraint->BodyA();
+    sly::physics::Body* b = constraint->BodyB();
+    if (!a || !b || a->GetShape().kind == sly::physics::ShapeKind::None ||
+        b->GetShape().kind == sly::physics::ShapeKind::None)
+        return;
+    if (enableCollisionsBetween(a, b) > 0)
+        return;
+    sly::physics::World* world = a->GetWorld();
+    if (!world)
+        return;
+    if (childFilter() && !world->FilterAccepts(a->FilterInfo(), b->FilterInfo()))
+        return;
+    world->LockCriticalOperations();
+    world->UnlockCriticalOperations();
+}
 
 // @func 0x009081A8 hkpConstraintCollisionFilter::constraintBreakingCallback
 void ConstraintCollisionFilter::constraintBreakingCallback(const ConstraintEvent& event)
@@ -207,6 +347,10 @@ void ConstrainedSystemFilter::destroyAndFreeFromBase(ConstraintListener* base)
     destroyAndFree(static_cast<ConstrainedSystemFilter*>(base));
 }
 
+// The filter header (type, postpone flags) starts out zeroed: HK_FILTER_UNKNOWN.
+// @func 0x00884BF0 hkpCollisionFilter::hkpCollisionFilter
+CollisionFilter::CollisionFilter() : m_filterHeader{} {}
+
 // @func 0x00884C6C hkpCollisionFilter::~hkpCollisionFilter (deleting)
 void CollisionFilter::destroyAndFree(CollisionFilter* filter)
 {
@@ -292,6 +436,7 @@ void NullCollisionFilter::destroyAndFreeFromBase(RayCollidableFilter* base)
 }
 
 // @func 0x0088592C hkpGroupFilter::~hkpGroupFilter
+// @func 0x00884FB8 hkpGroupFilter::~hkpGroupFilter (identical copy, called by the game's filter teardown)
 void GroupFilter::destroy(GroupFilter* filter)
 {
     filter->~GroupFilter();
@@ -424,6 +569,29 @@ DisableEntityCollisionFilter::~DisableEntityCollisionFilter()
     for (sly::physics::Body* body : m_disabledEntities)
         body->RemoveEntityListener(listenerKey);
     m_disabledEntities.clearAndDeallocate();
+}
+
+// @func 0x009DB7D8 hkpDisableEntityCollisionFilter::entityRemovedCallback
+void DisableEntityCollisionFilter::entityRemovedCallback(sly::physics::Body* entity)
+{
+    if (!entity)
+        return;
+    for (int i = 0; i < m_disabledEntities.size(); ++i) {
+        if (m_disabledEntities[i] == entity) {
+            // Unordered removal: the last entry takes the freed slot.
+            m_disabledEntities[i] = m_disabledEntities[m_disabledEntities.size() - 1];
+            m_disabledEntities.removeAtAndCopy(m_disabledEntities.size() - 1, int(sizeof(sly::physics::Body*)));
+            break;
+        }
+    }
+    const EntityListener* listenerKey = this;
+    entity->RemoveEntityListener(listenerKey);
+}
+
+// @func 0x009DB7D0 hkpDisableEntityCollisionFilter::entityRemovedCallback (thunk via entity listener)
+void DisableEntityCollisionFilter::entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
+{
+    static_cast<DisableEntityCollisionFilter*>(base)->entityRemovedCallback(entity);
 }
 
 void DisableEntityCollisionFilter::destroy(DisableEntityCollisionFilter* filter)

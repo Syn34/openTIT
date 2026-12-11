@@ -63,11 +63,30 @@ public:
         const std::uint8_t* materialIndexBase = nullptr;
         const std::uint8_t* materialBase = nullptr;   // each material starts with its filter info
     };
+    enum IndexStridingType : std::uint8_t { Indices8 = 1, Indices16 = 2, Indices32 = 3 };
     struct TrianglesSubpart : Subpart {
         int numTriangleShapes = 0;
+        const std::uint8_t* vertexBase = nullptr;   // float x, y, z per vertex
+        std::uint16_t vertexStriding = 0;
+        const std::uint8_t* indexBase = nullptr;
+        std::uint16_t indexStriding = 0;
+        IndexStridingType stridingType = Indices16;
+        // Triangles whose index has this bit set have their winding flipped (strips).
+        std::uint8_t flipAlternateTriangles = 0;
+        int triangleOffset = 0;                      // index of the first welding entry
+        // Placement of the vertices: scaled, rotated, then translated.
+        float translation[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        float rotation[4] = {0.0f, 0.0f, 0.0f, 1.0f};   // quaternion (x, y, z, w)
+        float scaling[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+        float extrusion[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // triangles extruded along this
     };
+    enum ChildTransformType : std::uint8_t { TransformNone = 0, TransformTranslate = 1, TransformFull = 2 };
     struct ShapesSubpart : Subpart {
         int numChildShapes = 0;
+        const Shape* const* childShapes = nullptr;      // convex shapes
+        float rotation[4] = {0.0f, 0.0f, 0.0f, 1.0f};   // quaternion
+        float translation[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        ChildTransformType transformType = TransformNone;
     };
 
     static constexpr ShapeKey kShapesSubpartBit = 0x80000000u;
@@ -76,13 +95,21 @@ public:
     ShapeKey getFirstKey() const override;
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+    // A triangle child is built in `buffer` (placed by its subpart's transform);
+    // a shape child is returned as it is, or wrapped in a translate / transform
+    // shape built in `buffer`.
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
 
     int m_numBitsForSubpartIndex = 12;                     // +0xB4
     const TrianglesSubpart* m_trianglesSubparts = nullptr; // +0xB8 (a lone one is embedded at +0x20)
     int m_numTrianglesSubparts = 0;                        // +0xBC
     const ShapesSubpart* m_shapesSubparts = nullptr;       // +0xC4
     int m_numShapesSubparts = 0;                           // +0xC8
+    const std::uint16_t* m_weldingInfo = nullptr;          // +0xD0
+    int m_numWeldingInfo = 0;                              // +0xD4
+    std::uint8_t m_weldingType = 6;                        // +0xDC (none)
     std::uint32_t m_defaultCollisionFilterInfo = 0;        // +0xE0
+    float m_triangleRadius = 0.0f;                         // +0xE8
 
 private:
     // Whether the child for `key` is usable (triangles must not be degenerate).

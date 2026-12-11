@@ -1,0 +1,476 @@
+#include "middleware/navpower/NavRound18.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavRound8.h"
+
+namespace navpower::r18 {
+
+uint32_t g_idListCategory = 0;
+
+// @func 0x0065EEF8 GetOrCreateList
+ListHeader* GetOrCreateList(ListHeader** table, int32_t index) {
+    if (!table[index]) {
+        auto* list = static_cast<ListHeader*>(r8::Memory().Allocate(sizeof(ListHeader), 2));
+        *list = ListHeader{nullptr, 0, 0, 2};
+        table[index] = list;
+    }
+    return table[index];
+}
+
+// @func 0x0065F1B8 FreeLists
+void FreeLists(ListHeader** table) {
+    for (int i = 0; i < 32; ++i) {
+        ListHeader* list = table[i];
+        if (!list) continue;
+        list->count = 0;
+        if (list->data) {
+            r8::Memory().Free(list->data);
+            list->data = nullptr;
+        }
+        list->capacity = 0;
+        r8::Memory().Free(list);
+        table[i] = nullptr;
+    }
+}
+
+namespace {
+void FreeArray(ListHeader& a) {
+    a.count = 0;
+    if (a.data) {
+        r8::Memory().Free(a.data);
+        a.data = nullptr;
+    }
+    a.capacity = 0;
+}
+}  // namespace
+
+// @func 0x006804B8 ListTableOwner::Clear
+void ListTableOwner::Clear() {
+    auto** lists = static_cast<ListHeader**>(lists_10.data);
+    for (int32_t i = 0; i < lists_10.count; ++i) {
+        if (!lists[i]) continue;
+        FreeArray(*lists[i]);
+        r8::Memory().Free(lists[i]);
+    }
+    r8::Memory().Free(lists_10.data);
+    lists_10.data = nullptr;
+    lists_10.count = 0;
+    lists_10.capacity = 0;
+    FreeArray(array_0);
+}
+
+// @func 0x0065F288 RecordTable::Clear
+void RecordTable::Clear() {
+    auto** records = static_cast<RecordWithArray**>(records_4.data);
+    for (int32_t i = 0; i < records_4.count; ++i) {
+        RecordWithArray* rec = records[i];
+        if (!rec) continue;
+        FreeArray(rec->items_18);
+        r8::Memory().Free(rec);
+        records[i] = nullptr;
+    }
+    FreeArray(records_4);
+}
+
+// @func 0x00624DE8 CreateIdList
+IdList* CreateIdList(void* owner) {
+    auto* list = static_cast<IdList*>(r8::Memory().Allocate(sizeof(IdList), g_idListCategory));
+    list->owner_0 = owner;
+    list->ids_4 = HeapArray<uint32_t>{};
+    list->ids_4.category = g_idListCategory;
+    list->field_14 = 0;
+    list->ids_4.PushBack(0u);
+    return list;
+}
+
+// @func 0x0062871C BufferedList::~BufferedList
+BufferedList::~BufferedList() {
+    if (buffer_24) {
+        r8::Memory().Free(buffer_24);
+        buffer_24 = nullptr;
+    }
+    items_4.count = 0;
+    if (items_4.data) {
+        r8::Memory().Free(items_4.data);
+        items_4.data = nullptr;
+    }
+    items_4.capacity = 0;
+}
+
+// @func 0x00610B38 SweptSphereOutsideRegion
+bool SweptSphereOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region) {
+    if (!region.enabled_0) return false;
+    const small::Vec3 mid{(s.a_64.x + s.b_70.x) * 0.5f, (s.a_64.y + s.b_70.y) * 0.5f,
+                          (s.a_64.z + s.b_70.z) * 0.5f};
+    const float dx = s.b_70.x - s.a_64.x, dy = s.b_70.y - s.a_64.y, dz = s.b_70.z - s.a_64.z;
+    return region.Excludes(mid, std::sqrt(dx * dx + dy * dy + dz * dz) + s.radius_34);
+}
+
+// NOTE: the code after this function (0x0069DA50) is a static initialiser of a default table.
+// @func 0x0069D9EC InitFollowerTune
+void InitFollowerTune(replay::FollowerTune* t) {
+    t->circulateEnable = true;
+    t->circulateMinTime = 1.0f;
+    t->circulateMaxTime = 2.0f;
+    t->startupSlowness = 0.75f;
+    t->startupBulk = 0.2f;
+    t->packingPadding = small2::GetCurrentContextValue() * 0.25f;
+}
+
+// @func 0x006CA820 ArraySetF2C9A8::~ArraySetF2C9A8
+// @func 0x006CA6A4 ArraySetF2C9A8::~ArraySetF2C9A8  (deleting destructor)
+ArraySetF2C9A8::~ArraySetF2C9A8() {
+    r8::Memory().Free(buffer_30);
+    buffer_30 = nullptr;
+    FreeArray(arrays3_54);
+    FreeArray(arrays2_44);
+    FreeArray(arrays1_34);
+    FreeArray(arrays0_4);
+}
+
+// @func 0x006C09B4 InitNavigatorTune
+void InitNavigatorTune(replay::NavigatorTune* t) {
+    const float unit = small2::GetCurrentContextValue();
+    t->radius = unit * 0.3f;
+    t->radiusCushion = t->radius * 0.4f;
+    t->planLayer = 0;
+    t->pathSpec = replay::PathSpec{};
+    t->pathSpec.obstacleMode = 0;
+    t->pathSpec.obstacleBlockageFlags = 0xFFFF;
+    t->pathSpec.areaUsageFlags = 0xFFFFFFFFu;
+    t->pathSpec.linkUsageFlags = 0xFFFFFFFFu;
+    t->bulk = 1.0f;
+    t->repulsorBlockageFlags = 0xFFFFFFFFu;
+    t->repulsorIdentityFlags = 0xFFFFFFFFu;
+    t->detectionRadius = unit * 10.0f;
+    t->detectionHeight = unit * 3.0f;
+    t->field_40 = 60.0f;
+    t->field_44 = true;
+    t->ignoreUpsideDownNeighbors = false;
+}
+
+// @func 0x006BDD24 InitLockedDefaults
+void InitLockedDefaults(LockedDefaults* d) {
+    api::NavLock lock;
+    d->distance_0 = small2::GetCurrentContextValue() * 5.0f;
+    d->factor_4 = 0.25f;
+    d->angle_8 = 45.0f;
+    d->flag_C = false;
+    d->flag_D = false;
+}
+
+// @func 0x006A8F6C MoveRequest::Init
+void MoveRequest::Init() {
+    vector_4 = small::g_defaultVector;
+    field_10 = 0;
+    field_0 = 0;
+    flag_14 = 0;
+    field_18 = 0;
+    range_1C.Init();
+    flagsA_38.Clear();
+    flagsB_3B.SetSecondOnly();
+    speed_40.Init();
+    vector_50 = small::g_defaultVector;
+    flag_5E = flag_5C = flag_5D = 0;
+    field_4C = 0;
+}
+
+void ProxyArraysOwner::Array::Release() {
+    count = 0;
+    if (data) {
+        r8::Memory().Free(data);
+        data = nullptr;
+    }
+    capacity = 0;
+}
+
+// @func 0x00A77D18 ProxyArraysOwner::~ProxyArraysOwner
+// NOTE: the deleting destructor frees through the global operator delete.
+// @func 0x00A77BFC ProxyArraysOwner::~ProxyArraysOwner  (deleting destructor)
+ProxyArraysOwner::~ProxyArraysOwner() {
+    second_3C.Release();
+    first_2C.Release();
+    // Drop the weak proxy; the last holder detaches it from its target and frees it.
+    if (proxy_10 && --proxy_10->holders == 0) {
+        if (proxy_10->target) {
+            *static_cast<void**>(proxy_10->target) = nullptr;
+            proxy_10->target = nullptr;
+        }
+        r8::Memory().Free(proxy_10);
+    }
+    proxy_10 = nullptr;
+}
+
+// NOTE: the deleting destructors free through the global operator delete.
+// @func 0x00A78820 ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8
+// @func 0x00A78938 ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8  (deleting destructor)
+ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8() = default;
+// @func 0x00A793E8 ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970
+// @func 0x00A792C4 ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970  (deleting destructor)
+ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970() = default;
+
+// @func 0x0066E720 BuildFrameFromForward
+void BuildFrameFromForward(small3::Mat44& out, const small::Vec3& forward, const small::Vec3& pos) {
+    auto normalize = [](small::Vec3 v) {
+        const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
+        return small::Vec3{v.x * inv, v.y * inv, v.z * inv};
+    };
+    auto cross = [](const small::Vec3& a, const small::Vec3& b) {
+        return small::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    };
+    const small::Vec3 z = normalize(forward);
+    const small::Vec3 helper = std::fabs(z.x) > std::fabs(z.y) ? small::Vec3{0.0f, -1.0f, 0.0f}
+                                                               : small::Vec3{-1.0f, 0.0f, 0.0f};
+    const small::Vec3 x = normalize(cross(helper, z));
+    const small::Vec3 y = cross(z, x);
+    out.m[0][0] = x.x; out.m[0][1] = x.y; out.m[0][2] = x.z; out.m[0][3] = 0.0f;
+    out.m[1][0] = y.x; out.m[1][1] = y.y; out.m[1][2] = y.z; out.m[1][3] = 0.0f;
+    out.m[2][0] = z.x; out.m[2][1] = z.y; out.m[2][2] = z.z; out.m[2][3] = 0.0f;
+    out.m[3][0] = pos.x; out.m[3][1] = pos.y; out.m[3][2] = pos.z; out.m[3][3] = 1.0f;
+}
+
+// NOTE: the code after this getter (0x006BA454) is a static initialiser of a default table.
+// @func 0x006BA434 ModeObject::GetMode
+void ModeObject::GetMode(int32_t* out) const { *out = owner_4->settings_4->value_9C != 0 ? 2 : 0; }
+
+// NOTE: the code after this function (0x006575B8) is a static initialiser of a default table.
+// @func 0x0065758C SmallTolerance
+float SmallTolerance() { return small2::GetCurrentContextValue() * 1.0e-4f; }
+
+// @func 0x00667D38 ClipRayToHalfSpace
+bool ClipRayToHalfSpace(const small::Vec4& plane, const small::Vec3& origin, const small::Vec3& dir,
+                        float* tMin, float* tMax) {
+    const float denom = plane.x * dir.x + plane.y * dir.y + plane.z * dir.z;
+    const float height = plane.x * origin.x + plane.y * origin.y + plane.z * origin.z;
+    constexpr float kEpsilon = 1.0842022e-19f;
+    if (denom < -kEpsilon) {
+        *tMax = std::min((plane.w - height) / denom, *tMax);  // leaving the half-space
+    } else if (denom > kEpsilon) {
+        *tMin = std::max((plane.w - height) / denom, *tMin);  // entering it
+    } else if (height < plane.w) {
+        return false;  // parallel and outside
+    }
+    return *tMin <= *tMax;
+}
+
+// @func 0x00A77258 DestroyCountedObject
+void DestroyCountedObject(r8::CountedObjectF2C428* object) {
+    for (int32_t i = object->count_8 - 1; i >= 0; --i)
+        if (object->entries_4[i].block) r8::Memory().Free(object->entries_4[i].block);
+    object->count_8 = 0;
+    if (object->entries_4) r8::Memory().Free(object->entries_4);
+    object->entries_4 = nullptr;
+    object->capacity_C = 0;
+    r8::Memory().Free(object);
+}
+
+uint32_t g_limitCounterCategory = 0;
+
+// NOTE: the code after this function (0x006C0430) is a static initialiser of a default table.
+// @func 0x006C03F4 DeleteLimitCounter
+void DeleteLimitCounter(LimitCounter* counter) { r8::Memory().Free(counter); }
+
+// @func 0x006D0794 EdgeContact::OutwardNormal
+small::Vec3 EdgeContact::OutwardNormal() const {
+    if (kind_28 != 1 || !proxy_10 || !proxy_10->target) return small::g_defaultVector;
+    const area::Area& a = *area_20;
+    const small::Vec3& c0 = a.Corner(static_cast<uint32_t>(edge_24));
+    const small::Vec3& c1 = a.Corner(static_cast<uint32_t>((edge_24 + 1) % static_cast<int32_t>(a.EdgeCount())));
+    const small::Vec3 e{c1.x - c0.x, c1.y - c0.y, c1.z - c0.z};
+    const small::Vec3& u = up_14;
+    small::Vec3 n{e.y * u.z - e.z * u.y, e.z * u.x - e.x * u.z, e.x * u.y - e.y * u.x};
+    const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
+    return {n.x * inv, n.y * inv, n.z * inv};
+}
+
+// @func 0x006C054C IsLimitReached
+bool IsLimitReached(LimitedHolder* const* const* handle) {
+    if (!handle || !*handle) return true;
+    LimitedObject* object = (**handle)->object_30;
+    if (!object) return true;
+    if (object->limit_50 == 0) return false;
+    if (!object->counter_60) {
+        auto* counter = static_cast<LimitCounter*>(r8::Memory().Allocate(sizeof(LimitCounter), g_limitCounterCategory));
+        *counter = LimitCounter{nullptr, 0, 0};  // NOTE: vtable 0x00F2C950 not modelled
+        object->counter_60 = counter;
+    }
+    return object->limit_50 <= object->counter_60->count_8;
+}
+
+// @func 0x00670540 PooledList::Init
+void PooledList::Init() {
+    count_C = 0;
+    sentinel_8 = nullptr;
+    pool_0 = poolAlias_4 = nullptr;
+    auto* pool = static_cast<spatial::NodePool*>(r8::Memory().Allocate(sizeof(spatial::NodePool), 0));
+    // Same initialisation as RangeRecord::Init (element size, chunk length, category).
+    *pool = spatial::NodePool{sizeof(Node), 100, r8::g_rangeCategory, nullptr, nullptr, 0};
+    pool_0 = poolAlias_4 = pool;
+    Node* sentinel = static_cast<Node*>(pool->Take());
+    count_C = 0;
+    sentinel->prev_4 = sentinel;
+    sentinel->next_8 = sentinel;
+    sentinel_8 = sentinel;
+}
+
+// @func 0x00670414 PooledList::PushFront
+void PooledList::PushFront(uint32_t value) {
+    api::NavLock lock;
+    Node* node = static_cast<Node*>(pool_0->Take());
+    ++count_C;
+    node->value_0 = value;
+    node->prev_4 = sentinel_8;
+    node->next_8 = sentinel_8->next_8;
+    sentinel_8->next_8->prev_4 = node;
+    sentinel_8->next_8 = node;
+}
+
+uint32_t g_nameCategory = 0;
+uint32_t g_searchCategory = 0;
+
+// @func 0x0064ED6C SearchWorkspace::Init
+void SearchWorkspace::Init(void* owner) {
+    vtable_0 = nullptr;  // NOTE: vtable 0x00F2C248 not modelled
+    owner_4 = owner;
+    first_C = ListHeader{nullptr, 0, 0, g_searchCategory};
+    second_20 = ListHeader{nullptr, 0, 0, g_searchCategory};
+    active_8 = 1;
+    field_1C = 0;
+    for (uint32_t& f : fields_30) f = 0;
+    static constexpr uint32_t kNodeSizes[3] = {0x28, 0x2C, 0x14};
+    static constexpr uint32_t kPerChunk[3] = {200, 500, 1000};
+    for (int i = 0; i < 3; ++i) {
+        auto* pool = static_cast<spatial::NodePool*>(r8::Memory().Allocate(sizeof(spatial::NodePool), 0));
+        *pool = spatial::NodePool{kNodeSizes[i], kPerChunk[i], g_searchCategory, nullptr, nullptr, 0};
+        pools_44[i] = pool;
+    }
+}
+
+void AssignHeapString(char** slot, const char* name) {
+    // The new name is copied first, so `name` may be the current one.
+    char* copy = nullptr;
+    if (name) {
+        copy = static_cast<char*>(r8::Memory().Allocate(static_cast<uint32_t>(std::strlen(name) + 1), g_nameCategory));
+        std::strcpy(copy, name);
+    }
+    r8::Memory().Free(*slot);
+    *slot = nullptr;
+    if (copy) {
+        *slot = static_cast<char*>(r8::Memory().Allocate(static_cast<uint32_t>(std::strlen(copy) + 1), 0));
+        std::strcpy(*slot, copy);
+    }
+    r8::Memory().Free(copy);
+}
+
+// @func 0x006A6D64 NamedObject::SetName
+void NamedObject::SetName(const char* name) { AssignHeapString(&name_310, name); }
+// @func 0x006C2F40 NamedObject10::SetName
+void NamedObject10::SetName(const char* name) { AssignHeapString(&name_10, name); }
+
+// @func 0x006102DC MinDistanceToAreaAt
+float MinDistanceToAreaAt(const small3::Segment& segment, const area::Area& area, float t1, float t2) {
+    auto at = [&](float t) {
+        return small::Vec3{segment.p0.x + (segment.p1.x - segment.p0.x) * t,
+                           segment.p0.y + (segment.p1.y - segment.p0.y) * t,
+                           segment.p0.z + (segment.p1.z - segment.p0.z) * t};
+    };
+    auto dist = [](const small::Vec3& a, const small::Vec3& b) {
+        return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    };
+    const small::Vec3 a = at(t1), b = at(t2);
+    const float da = dist(spatial::ClosestPointOnArea(area, a, nullptr), a);
+    const float db = dist(spatial::ClosestPointOnArea(area, b, nullptr), b);
+    return std::min(da, db);
+}
+
+// @func 0x0062A170 MovesAlongArea
+bool MovesAlongArea(const small::Vec3& from, const small::Vec3& to, const area::Area& area) {
+    const small::Vec3 n = spatial::AreaNormal(area);
+    const small::Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z};
+    const float along = n.x * d.x + n.y * d.y + n.z * d.z;
+    const small::Vec3 t{d.x - n.x * along, d.y - n.y * along, d.z - n.z * along};
+    return std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z) > small2::GetCurrentContextValue() / 10.0f;
+}
+
+// @func 0x006BFB9C SurfaceDirection::Set
+void SurfaceDirection::Set(const small::Vec3& dir) {
+    direction_2C = dir;
+    const AreaRefSlot::Proxy* proxy = owner_4->proxy_20;
+    if (!proxy || !proxy->area) return;
+    const small::Vec3 n = spatial::AreaNormal(*proxy->area);
+    const float along = n.x * dir.x + n.y * dir.y + n.z * dir.z;
+    direction_2C = {dir.x - n.x * along, dir.y - n.y * along, dir.z - n.z * along};
+}
+
+// @func 0x00A7A9D8 DisjointSets::Union
+void DisjointSets::Union(int32_t a, int32_t b) {
+    auto* parent = static_cast<int32_t*>(parents_0->data);
+    auto findAndCompress = [parent](int32_t x) {
+        int32_t root = x;
+        while (parent[root] >= 0) root = parent[root];
+        while (parent[x] >= 0) {
+            const int32_t next = parent[x];
+            parent[x] = root;
+            x = next;
+        }
+        return root;
+    };
+    const int32_t ra = findAndCompress(a);
+    const int32_t rb = findAndCompress(b);
+    if (ra == rb) return;
+    if (ra < rb) {
+        parent[ra] += parent[rb];
+        parent[rb] = ra;
+    } else {
+        parent[rb] += parent[ra];
+        parent[ra] = rb;
+    }
+}
+
+// @func 0x0068B460 RequestedHeading
+small::Vec3 RequestedHeading(const HeadingRequest& request, const small::Vec3& from, const small::Vec3& goal) {
+    auto normalize = [](small::Vec3 v) {
+        const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
+        return small::Vec3{v.x * inv, v.y * inv, v.z * inv};
+    };
+    switch (request.mode_0) {
+    case 0:
+    case 1:
+        return normalize({goal.x - from.x, goal.y - from.y, goal.z - from.z});
+    case 2:
+        return normalize({request.vector_4.x - from.x, request.vector_4.y - from.y, request.vector_4.z - from.z});
+    case 3:
+        return normalize(request.vector_4);
+    default:
+        return small::g_defaultVector;
+    }
+}
+
+// NOTE: the code after this setter (0x0068A8D4) is a static initialiser of a default table.
+// @func 0x0068A8CC FloatSlot18::Set
+void FloatSlot18::Set(float v) { value_18 = v; }
+
+float g_rayMissDistance = std::numeric_limits<float>::max();
+
+// @func 0x006685BC RayCircleEntry
+float RayCircleEntry(const small::Vec3& origin, const small::Vec3& dir, const small::Vec3& center,
+                     float radius) {
+    const float along = (center.x - origin.x) * dir.x + (center.y - origin.y) * dir.y;
+    const float dx = origin.x + dir.x * along - center.x;
+    const float dy = origin.y + dir.y * along - center.y;
+    const float offLine = std::sqrt(dx * dx + dy * dy);
+    if (offLine > radius) return g_rayMissDistance;
+    return along - std::sqrt(radius * radius - offLine * offLine);
+}
+
+}  // namespace navpower::r18

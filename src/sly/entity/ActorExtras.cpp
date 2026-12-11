@@ -26,6 +26,8 @@
 #include "agl/AglRenderTarget.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/game/AppRuntime.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/entity/ScriptedEntity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +100,38 @@ ape::Vec3 InteractivePropC::DefField140(const Entity* prop)
         return {0.0f, 0.0f, 0.0f, 0.0f};
     const ape::Vec3& v = static_cast<const InteractivePropADef*>(prop->def)->field_140;
     return {v.x, v.y, v.z, 0.0f};
+}
+
+// @func 0x001E1090 InteractivePropC::FindTargetAlong
+Entity* InteractivePropC::FindTargetAlong(const ape::Matrix34& aim, float near, float far, bool skipBit13)
+{
+    constexpr uint32_t kType_Damageable = 0x2;      // type bit 1 (scripted entities)
+    constexpr uint32_t kType_Bit13 = 0x2000;
+    const ape::Vec3& o = aim.translation;
+    const ape::Vec3& z = aim.zAxis;
+    const ape::Vec3 a = {o.x + z.x * near, o.y + z.y * near, o.z + z.z * near, 0.0f};
+    const ape::Vec3 b = {o.x + z.x * far, o.y + z.y * far, o.z + z.z * far, 0.0f};
+    // NOTE: the console hands the two points to the broadphase as they are
+    // (min = near point, max = far point); the box of both is used here.
+    const ape::Vec3 lo = {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z), 0.0f};
+    const ape::Vec3 hi = {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z), 0.0f};
+
+    Entity* found[64];
+    const int count = physics::QueryAabbEntities(lo, hi, found, 64, true);
+    const uint32_t ownId = GetRenderId();
+    for (int i = 0; i < count; ++i) {
+        Entity* entity = found[i];
+        if (!entity || entity == this || !(entity->typeBits[0] & kType_Damageable))
+            continue;
+        if (skipBit13 && (entity->typeBits[0] & kType_Bit13))
+            continue;
+        if (ownId && ownId == entity->GetRenderId())
+            continue;
+        auto* scripted = static_cast<ScriptedEntity*>(entity);
+        if (!scripted->IsDead() && scripted->CanBeDamaged())
+            return entity;
+    }
+    return nullptr;
 }
 
 // @func 0x001DED18 InteractivePropC::ShowPrompts

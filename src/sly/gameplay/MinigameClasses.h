@@ -1692,6 +1692,16 @@ public:
     // the z axis and the balance point's rotation, and shown without its
     // hidden part.
     void UpdateBalance(float dt);
+    // 0x003FB600, once per frame: with `readMotion` the post-frame follow
+    // callback is queued and the pad's averaged motion sensor tilt (last
+    // 0.25 s) becomes motionTilt and the board pivot rotation field_F0.
+    // The stand-in's two foot IK goals are placed on the board (camera
+    // present only) and lifted/lowered by the board tilt + motionTilt;
+    // the prop sits between the feet along the foot line (hopping there
+    // from beside the player over propHop), the player is placed on the
+    // prop rolled by the balance, and `tilt` becomes the pitch of the
+    // foot line.
+    void UpdateStandIn(bool readMotion);
 
     const uint32_t* config = nullptr;  // +0x58 the goal's configuration words
     float boardTilt = 0.0f;            // +0x7C degrees
@@ -1705,7 +1715,7 @@ public:
     float balance = 0.0f;              // +0x68 -1..1, the stand-in falls at either end
     float balanceVelocity = 0.0f;      // +0x6C
     entity::Entity* player = nullptr;  // +0x124 the player whose anim script shows the wobble
-    ape::Vec3 field_150{};             // +0x150 NOTE: flipped/raised when the stand-in falls; meaning unknown
+    ape::Vec3 field_150{};             // +0x150 the foot line direction (UpdateStandIn); flipped/raised when the stand-in falls
     bool field_5C = false;             // +0x5C bit 31
     uint8_t field_5D = 0;
     uint32_t field_60 = 0;
@@ -1713,7 +1723,7 @@ public:
     uint32_t field_68 = 0;
     float field_70 = 1.0f;
     float field_74 = 1.0f;
-    uint32_t field_78 = 0;
+    float motionTilt = 0.0f;           // +0x78 sideways pad tilt (motion sensor), radians added to the foot line
     uint32_t field_7C = 0;
     ape::Vec3 field_E0{};              // +0xE0
     ape::Vec4 field_F0{0.0f, 0.0f, 0.0f, 1.0f};   // +0xF0 a rotation (identity)
@@ -1732,7 +1742,8 @@ public:
     uint8_t field_160[4] = {};
     uint32_t field_164 = 0;
     uint8_t flags[4] = {};             // +0x168
-    uint32_t field_16C = 0;
+    float propHop = 0.0f;              // +0x16C 1..0 while the prop hops from the held spot under the feet
+    ape::Vec3 standPos{};              // +0x140 where the balancing player stands (UpdateStandIn)
     uint8_t field_174 = 0;
 };
 

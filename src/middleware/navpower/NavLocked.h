@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall3.h"
@@ -85,6 +86,24 @@ void EnableBatchProbeProcessing(bool enable);
 void EnableDistributedSteeringUpdates(bool enable);
 void ForceSnapToNavgraphForCreateAndTeleport(bool enable);
 void NavigatorEnableConstraintSolver(bool enable);
+
+// Link data of a custom link (copied from the link, +0x20), or the defaults when the
+// handle's link is gone.
+struct LinkObject {
+    uint8_t pad_0[0x20];
+    replay::LinkData data_20;
+};
+replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* linkHandle);
+
+// Puts custom link data into its valid ranges: negative distances get their defaults
+// (4 units snap, 1 unit may-use), penaltyMult is clamped to [0.1, 15] (with a warning),
+// distances to [0, g_maxLinkDistance] (may-use at least 0.1 units), and a negative
+// maxSimultaneous means unlimited.
+void ValidateLinkData(replay::LinkData* data);
+extern float g_maxLinkDistance;  // NOTE: runtime NavPower global (0x011ACD04 + 0xC)
+
+// True when the two handles name the same object (compared under the system lock).
+bool SameHandle(const uint32_t* a, const uint32_t* b);
 
 void SetPlannerSystemParams(const replay::PlannerSystemParams* params);
 void SetMoverSystemParams(const replay::MoverSystemParams* params);

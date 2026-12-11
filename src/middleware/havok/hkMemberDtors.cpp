@@ -453,6 +453,20 @@ struct EndOfStepCallbackUtilImage {
 // @func 0x0097C538 hkpEndOfStepCallbackUtil::~hkpEndOfStepCallbackUtil
 void destroyEndOfStepCallbackUtil(void* obj) { destroyImage<EndOfStepCallbackUtilImage>(obj); }
 
+// hkpCollisionCallbackUtil: world extension header, constraint listener interface, then
+// the embedded hkpEndOfStepCallbackUtil at 0x18.
+namespace {
+struct CollisionCallbackUtilImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x18 - 0x8];
+    EndOfStepCallbackUtilImage endOfStepCallbackUtil;
+};
+} // namespace
+// @func 0x0097B7F8 hkpCollisionCallbackUtil::~hkpCollisionCallbackUtil
+void destroyCollisionCallbackUtil(void* obj) { destroyImage<CollisionCallbackUtilImage>(obj); }
+// @func 0x0097B9C8 hkpCollisionCallbackUtil::~hkpCollisionCallbackUtil (deleting)
+void destroyAndFreeCollisionCallbackUtil(void* obj) { destroyAndFreeImage<CollisionCallbackUtilImage>(obj); }
+
 // Owns: array of 56-byte elements at 0x34, array of 2-byte elements at 0x40.
 namespace {
 struct FastMeshShapeImage {

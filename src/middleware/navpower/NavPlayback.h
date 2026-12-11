@@ -38,13 +38,15 @@ namespace navpower::api {
 using small3::SharedRef;
 using replay::PathSpec;
 using replay::Vec3;
-// Planner queries (public NavPower API; bodies not yet ported).
-void GetClosestAreas(const SharedRef& space, const Vec3* pos, uint32_t layer, const PathSpec* spec,
+// Planner queries (public NavPower API). GetClosestAreas returns the number of areas written.
+int32_t GetClosestAreas(const SharedRef& space, const Vec3* pos, uint32_t layer, const PathSpec* spec,
                      float radius, int32_t maxNumAreas, spaces::AreaRef* outAreas);
 bool IsStraightLineReachable(const SharedRef& space, const Vec3* startPos, const Vec3* endPos,
                              uint32_t layer, const PathSpec* spec);
 void GetClosestArea(spaces::AreaRef* out, const SharedRef& space, const Vec3* pos, uint32_t layer,
                     const PathSpec* spec);
+spaces::AreaRef* GetClosestAreaInDefaultSpace(spaces::AreaRef* out, const Vec3* pos, uint32_t layer,
+                                              const PathSpec* spec);
 bool CheckTriangleFit(const SharedRef& space, const replay::Triangle* tri, float height, uint32_t layer,
                       const PathSpec* spec, void* outResult);
 bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation* rot,

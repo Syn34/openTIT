@@ -17,6 +17,12 @@
 #include "sly/gameplay/PenguinMinigames.h"
 #include "sly/game/Upgrades.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/AppRuntime.h"
+#include "ape/input/ApeInputDevice.h"
+#include "sly/game/GamePlayer.h"
+#include "sly/anim/AnimController.h"
+#include "crt/libc/Libc.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -468,6 +474,167 @@ void PenguinBalanceMinigame::UpdateBalance(float dt)
     standIn->SetVisible(true, true, true, true);
     if (entity::Entity* part = standIn->FindDescendant(kPart_Hidden))
         part->SetVisible(false, true, true, true);
+}
+
+namespace {
+
+constexpr uint32_t kIkGoal_FootA = 0x00239807u;   // the stand-in's two foot IK goals
+constexpr uint32_t kIkGoal_FootB = 0x04A5C9FCu;
+constexpr int kConfig_HoldDistance = 15;          // how far beside the feet (minus 3) the prop is held
+const ape::Vec3 kAxisX = {1.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B50
+const ape::Vec3 kAxisZ = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70
+const ape::Quat kIdentity = {0.0f, 0.0f, 0.0f, 1.0f};   // 0x01164C90
+
+ape::Vec3 Add(const ape::Vec3& a, const ape::Vec3& b, float scale)
+{
+    return {a.x + b.x * scale, a.y + b.y * scale, a.z + b.z * scale, 0.0f};
+}
+
+ape::Quat Normalized(const ape::Quat& q)
+{
+    const float inv = 1.0f / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+}
+
+// Normalised linear blend from `from` to `to` (shorter way round).
+ape::Quat Nlerp(const ape::Quat& from, ape::Quat to, float t)
+{
+    if (from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w < 0.0f)
+        to = {-to.x, -to.y, -to.z, -to.w};
+    return Normalized({from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t,
+                       from.z + (to.z - from.z) * t, from.w + (to.w - from.w) * t});
+}
+
+} // namespace
+
+// @func 0x003FB600 PenguinBalanceMinigame::UpdateStandIn
+void PenguinBalanceMinigame::UpdateStandIn(bool readMotion)
+{
+    if (readMotion) {
+        GetGame()->AddCallback(0, reinterpret_cast<void*>(&PenguinBalanceMinigame::FollowCallback), this, nullptr);
+        // Sideways tilt of the pad, averaged over the last quarter second.
+        float side = 0.0f;
+        AppPlayer& pad = GetGame()->Player(0).Pad();
+        if (pad.pad && pad.pad->IsPad()) {
+            static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
+            uint32_t count = 0;
+            if (pad.motion.Collect(0.25f, samples, &count)) {
+                ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
+                for (uint32_t i = 0; i < count; ++i)
+                    sum = Add(sum, samples[i], 1.0f);
+                const float n = float(count);
+                sum = {sum.x / n, sum.y / n, sum.z / n, 0.0f};
+                const float length = std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+                side = length > 1e-5f ? sum.x / length : sum.x;
+            }
+        }
+        // The board pivot leans the same way.
+        const float leanInv = 1.0f / std::sqrt(side * side + 1.0f);
+        const ape::Vec3 leaned = {side * leanInv, leanInv, 0.0f, 0.0f};
+        ape::Quat lean, none;
+        ape::QuatRotationArc(lean, kUp, leaned);
+        ape::QuatRotationArc(none, kUp, kUp);
+        ape::Quat pivot;
+        ape::QuatMul(pivot, none, lean);
+        field_F0 = {pivot.x, pivot.y, pivot.z, pivot.w};
+        motionTilt = side;
+    }
+
+    entity::GameCamera* camera = GetGame()->camera;
+    // NOTE: the console goes on without a camera, with unset foot targets.
+    if (!camera)
+        return;
+
+    // Feet: fixed spots on the stand-in at the board's balance point,
+    // raised / lowered about their midpoint by the board tilt.
+    const ape::Matrix34& onBoard = board->transform;
+    const ape::Vec3 base = Add(Add(Add(onBoard.translation, onBoard.xAxis, field_E0.x), onBoard.yAxis, field_E0.y),
+                               onBoard.zAxis, field_E0.z);
+    const ape::Matrix34& body = standIn->transform;
+    ape::Vec3 footA = Add(Add(Add(base, body.xAxis, 1.112f), body.yAxis, 2.09f), body.zAxis, 0.67f);
+    ape::Vec3 footB = Add(Add(Add(base, body.xAxis, -0.828f), body.yAxis, 2.136f), body.zAxis, 0.654f);
+    {
+        const float angle = boardTilt * -3.1415f / 180.0f + motionTilt;
+        const ape::Vec3 mid = {(footA.x + footB.x) * 0.5f, (footA.y + footB.y) * 0.5f, (footA.z + footB.z) * 0.5f, 0.0f};
+        const float reachA = std::sqrt((footA.x - mid.x) * (footA.x - mid.x) + (footA.z - mid.z) * (footA.z - mid.z));
+        const float reachB = std::sqrt((footB.x - mid.x) * (footB.x - mid.x) + (footB.z - mid.z) * (footB.z - mid.z));
+        footA.y = mid.y + std::max(-0.2f, ape::FastSin(-angle) * reachA);
+        footB.y = mid.y + std::max(-0.2f, ape::FastSin(angle) * reachB);
+    }
+    auto* controller = static_cast<anim::AnimController*>(standIn->animController);
+    controller->SetIkGoalEnabled(kIkGoal_FootB, true);
+    controller->SetIkGoalEnabled(kIkGoal_FootA, true);
+    controller->SetIkGoalTarget(kIkGoal_FootB, footB);
+    controller->SetIkGoalTarget(kIkGoal_FootA, footA);
+
+    // The foot line and the prop's frame under the feet.
+    ape::Vec3 dir = {footB.x - footA.x, footB.y - footA.y, footB.z - footA.z, 0.0f};
+    {
+        const float inv = 1.0f / std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+    }
+    const ape::Vec3 center = Add({(footA.x + footB.x) * 0.5f, (footA.y + footB.y) * 0.5f, (footA.z + footB.z) * 0.5f, 0.0f},
+                                 kUp, 0.1f);
+    ape::Quat alongFeet, sideways, turned, underFeet;
+    ape::QuatRotationArc(alongFeet, kUp, dir);
+    ape::QuatRotationArc(sideways, kAxisX, kAxisZ);
+    ape::QuatMul(turned, alongFeet, sideways);
+    ape::QuatMul(underFeet, turned, sideways);
+    underFeet = Normalized(underFeet);
+    ape::Matrix34 propFrame;
+    ape::Matrix34FromQuat(propFrame, underFeet, center);
+
+    // Before the hop the prop is held beside the feet, turned an eighth of a turn about z.
+    const float hold = reinterpret_cast<const float*>(config)[kConfig_HoldDistance] - 3.0f;
+    const ape::Vec3 heldPos = Add(center, camera->transform.xAxis, hold);
+    const ape::Quat eighth = {0.0f, 0.0f, ape::FastSin(0.392687f), ape::FastCos(0.392687f)};
+    ape::Quat held;
+    ape::QuatMul(held, eighth, underFeet);
+
+    const bool rides = field_160[3] != 0;
+    ape::Vec3 propPos = center;
+    if (propHop > 0.0f && !rides) {
+        const float t = 1.0f - propHop;
+        const float arc = (t - 0.5f) * 2.0f;
+        propPos = {heldPos.x + (center.x - heldPos.x) * t,
+                   heldPos.y + (center.y - heldPos.y) * t - arc * arc + 1.0f,
+                   heldPos.z + (center.z - heldPos.z) * t, 0.0f};
+        ape::Matrix34FromQuat(propFrame, Nlerp(held, underFeet, t), propPos);
+        prop->SetTransform(propFrame);
+    } else if (propHop > 0.0f) {
+        propFrame = prop->transform;
+        propPos = propFrame.translation;
+    } else if (!rides) {
+        prop->SetTransform(propFrame);
+    }
+
+    // The player stands on the prop, rolled by the balance.
+    if (!field_160[0]) {
+        const float roll = balance * 3.1415f;
+        const float lift = std::fabs(ape::FastSin(roll) * 0.1f) + std::fabs(ape::FastCos(roll)) * 0.3f + 0.3f;
+        standPos = Add(Add(center, propFrame.yAxis, -balance * 2.3f), kUp, lift);
+        const float s = ape::FastSin(roll * 0.5f);
+        const ape::Quat rolled = {kAxisZ.x * s, kAxisZ.y * s, kAxisZ.z * s, ape::FastCos(roll * 0.5f)};
+        ape::Matrix34 placed;
+        ape::Matrix34FromQuat(placed, rolled, standPos);
+        field_150 = dir;
+
+        if (propHop > 0.0f) {
+            // Jumping on from the other side of the feet.
+            const float t = 1.0f - propHop;
+            const float arc = (t - 0.5f) * 2.0f;
+            const ape::Vec3 start = Add(center, camera->transform.xAxis, -hold);
+            ape::Quat target;
+            ape::QuatFromMatrix34(target, placed);
+            const ape::Vec3 pos = {start.x + (standPos.x - start.x) * t, propPos.y - (arc * arc - 1.0f) * 3.0f,
+                                   start.z + (standPos.z - start.z) * t, 0.0f};
+            ape::Matrix34FromQuat(placed, Nlerp(kIdentity, target, t), pos);
+        }
+        player->SetTransform(placed);
+    }
+
+    // The stand-in leans by the pitch of the foot line.
+    tilt = crt::ATan2F(dir.x * kUp.x + dir.y * kUp.y + dir.z * kUp.z, std::sqrt(dir.x * dir.x + dir.z * dir.z));
 }
 
 } // namespace gameplay

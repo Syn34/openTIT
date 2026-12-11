@@ -1,5 +1,7 @@
 #include "middleware/navpower/NavSpaces.h"
 
+#include "middleware/navpower/NavAsync.h"
+
 #include <algorithm>
 
 #include "middleware/navpower/NavLocked.h"
@@ -22,6 +24,13 @@ int32_t IdOf(const SharedRef& ref) {
     return space ? static_cast<int32_t>(space->id_8) : 0;
 }
 }  // namespace
+
+const SharedRef& DefaultSpaceFor(const char* api) {
+    SpaceState* state = System()->state_2C;
+    if (state->defaultDisabled_20)
+        async::ReportError("%s called on the default space after the default space was disabled\n", api);
+    return state->current_1C;
+}
 
 const area::Space* SpaceOf(const SharedRef& ref) {
     const auto* obj = reinterpret_cast<const SpaceRefObject*>(ref.object);
@@ -82,6 +91,11 @@ void AreaRef::Set(const area::Space* newSpace, Trackable* area) {
     }
     space = newSpace;
 }
+
+AreaRef g_plannerAreaRef;
+
+// @func 0x0063078C DestroyPlannerAreaRef
+void DestroyPlannerAreaRef() { g_plannerAreaRef.Clear(); }
 
 // @func 0x0062D08C AreaRef::Clear
 void AreaRef::Clear() {

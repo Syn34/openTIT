@@ -16,23 +16,6 @@ int Word1C::Clear() {
     return 0;
 }
 
-// @func 0x00701084 VoiceBlock::MarkPending
-void VoiceBlock::MarkPending() { byte_58A = 1; }
-// @func 0x00701090 VoiceBlock::AdvanceState10To11
-void VoiceBlock::AdvanceState10To11() {
-    if (state_17B0 == 10) state_17B0 = 11;
-}
-// Fills the two optional target slots with v when they are still unset; field_179C
-// follows field_17A0.
-// @func 0x006F8820 VoiceBlock::SetDefaultTargets
-void VoiceBlock::SetDefaultTargets(uint32_t v) {
-    if (field_17A4 == 0) field_17A4 = v;
-    if (field_17A0 == 0) {
-        field_17A0 = v;
-        field_179C = v;
-    }
-}
-
 // @func 0x00703D14 SignedWord4::Get
 int SignedWord4::Get() const { return int32_t(field_4); }
 

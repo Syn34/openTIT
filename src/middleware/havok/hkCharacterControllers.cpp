@@ -1,6 +1,9 @@
 // Teardown of hkpTriggerVolume, hkpCharacterProxy and hkpCharacterRigidBody; see
 // hkCharacterControllers.h.
 #include "middleware/havok/hkCharacterControllers.h"
+
+#include <algorithm>
+#include <vector>
 #include "middleware/havok/hkWorldListeners.h"
 #include "middleware/havok/hkWorldExtension.h"
 
@@ -130,6 +133,119 @@ void TriggerVolume::detachFromWorld(sly::physics::World* world)
 void TriggerVolume::entityRemovedCallback(sly::physics::Body*)
 {
     detachFromWorld(m_triggerBody->GetWorld());
+}
+
+// @func 0x009D8D40 hkpTriggerVolume::EventInfo less-than (sort predicate)
+bool TriggerVolume::eventLess(const EventInfo& a, const EventInfo& b)
+{
+    return a.sortValue < b.sortValue;
+}
+
+// @func 0x009D9710 hkAlgorithm::quickSortRecursive<hkpTriggerVolume::EventInfo>
+void TriggerVolume::sortEvents(EventInfo* events, int count)
+{
+    std::sort(events, events + count, eventLess);
+}
+
+namespace {
+// Per-body state while the step's events are replayed. Each event moves the
+// state through kTransitions[state][operation]; the final state decides the
+// callback.
+enum BodyState : int {
+    StateInvalid = 0,         // event sequence that cannot happen: ignored
+    StateInside = 1,          // overlapping before the step, still overlapping
+    StateOutside = 2,         // not overlapping, nothing happened
+    StateEnteredTentative = 3,// collision added, no contact seen yet
+    StateEntered = 4,         // entered and touching
+    StateEnteredAndLeft = 5,  // touched and gone again within the step
+    StateLeft = 6,            // overlapping before, gone now
+};
+// Rows: state; columns: Added, Removed, Contact, Toi (the table at 0x00B57AC0).
+constexpr std::uint8_t kTransitions[7][4] = {
+    {0, 0, 0, 0},
+    {0, 6, 1, 1},
+    {3, 0, 0, 5},
+    {0, 2, 4, 4},
+    {0, 5, 4, 4},
+    {4, 0, 0, 5},
+    {1, 0, 0, 6},
+};
+} // namespace
+
+// Both the old overlapping list and the sorted queue are ordered by body uid,
+// so one merge pass visits every body: untouched old bodies are kept, bodies
+// with events get their final state. Each queued event held a reference to
+// its body; the new list keeps one reference per overlapping body.
+// @func 0x009D9E80 hkpTriggerVolume::postSimulationCallback
+void TriggerVolume::postSimulationCallback(sly::physics::World*)
+{
+    std::vector<sly::physics::Body*> overlapping;
+    overlapping.reserve(std::size_t(m_overlappingBodies.size()));
+
+    sortEvents(m_eventQueue.begin(), m_eventQueue.size());
+
+    sly::physics::Body** old = m_overlappingBodies.begin();
+    sly::physics::Body** oldEnd = m_overlappingBodies.end();
+    EventInfo* event = m_eventQueue.begin();
+    EventInfo* eventEnd = m_eventQueue.end();
+
+    while (event != eventEnd) {
+        sly::physics::Body* body = event->body;
+        const std::uint32_t uid = bodyUid(body);
+        while (old != oldEnd && bodyUid(*old) < uid)
+            overlapping.push_back(*old++);
+
+        int state;
+        if (old != oldEnd && bodyUid(*old) == uid) {
+            state = StateInside;      // the old list's reference carries over
+            ++old;
+        } else {
+            state = StateOutside;
+            body->AddReference();
+        }
+        for (; event != eventEnd && event->body == body; ++event) {
+            state = kTransitions[state][event->operation];
+            body->RemoveReference();
+        }
+
+        switch (state) {
+        case StateInside:
+            overlapping.push_back(body);
+            break;
+        case StateOutside:
+            body->RemoveReference();
+            break;
+        case StateEnteredTentative:
+        case StateEntered:
+            overlapping.push_back(body);
+            triggerEventCallback(body, EnteredEvent);
+            break;
+        case StateEnteredAndLeft:
+            triggerEventCallback(body, EnteredAndLeftEvent);
+            body->RemoveReference();
+            break;
+        case StateLeft:
+            triggerEventCallback(body, LeftEvent);
+            body->RemoveReference();
+            break;
+        default:
+            break;
+        }
+    }
+    while (old != oldEnd)
+        overlapping.push_back(*old++);
+
+    m_eventQueue.clearAndDeallocate();
+    m_sequenceNumber = 0;
+    m_overlappingBodies.clearAndDeallocate();
+    for (sly::physics::Body* body : overlapping)
+        m_overlappingBodies.pushBack(body);
+}
+
+// @func 0x009D9E78 hkpTriggerVolume::postSimulationCallback (thunk via world post-simulation listener)
+void TriggerVolume::postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world)
+{
+    static_cast<TriggerVolume*>(base)->postSimulationCallback(world);
 }
 
 // @func 0x009DA550 hkpTriggerVolume::entityDeletedCallback

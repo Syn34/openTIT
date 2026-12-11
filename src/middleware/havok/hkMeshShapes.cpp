@@ -208,6 +208,73 @@ bool ExtendedMeshShape::isValidChild(ShapeKey key) const
     return !isDegenerateTriangle(triangle->m_vertices[0], triangle->m_vertices[1], triangle->m_vertices[2]);
 }
 
+// @func 0x00890380 hkpExtendedMeshShape::getChildShape
+// @func 0x00890378 hkpExtendedMeshShape::getChildShape (thunk via hkpShapeContainer)
+const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
+{
+    const ShapeKey local = key & ~kShapesSubpartBit;
+    const int subpart = int(local >> (32 - m_numBitsForSubpartIndex));
+    const int index = int(key & (0xFFFFFFFFu >> m_numBitsForSubpartIndex));
+
+    if (key & kShapesSubpartBit) {
+        const ShapesSubpart& part = m_shapesSubparts[subpart];
+        const Shape* child = part.childShapes[index];
+        if (part.transformType == TransformNone)
+            return child;
+        if (part.transformType == TransformTranslate) {
+            static_assert(sizeof(ConvexTranslateShape) <= sizeof(ShapeBuffer), "must fit the shape buffer");
+            auto* shape = new (buffer.data) ConvexTranslateShape();
+            shape->m_type = kShapeTypeConvexTranslate;
+            shape->m_childShape = child;
+            shape->m_translation = {part.translation[0], part.translation[1], part.translation[2], 0.0f};
+            return shape;
+        }
+        static_assert(sizeof(ConvexTransformShape) <= sizeof(ShapeBuffer), "must fit the shape buffer");
+        auto* shape = new (buffer.data) ConvexTransformShape();
+        shape->m_type = kShapeTypeConvexTransform;
+        shape->m_childShape = child;
+        Quaternion q;
+        q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
+        shape->m_transform.rotation.set(q);
+        shape->m_transform.translation = {part.translation[0], part.translation[1], part.translation[2], 0.0f};
+        return shape;
+    }
+
+    const TrianglesSubpart& part = m_trianglesSubparts[subpart];
+    const std::uint8_t* entry = part.indexBase + index * part.indexStriding;
+    const int flip = index & part.flipAlternateTriangles ? 1 : 0;
+    int indices[3];
+    for (int i = 0; i < 3; ++i) {
+        // Flipped triangles swap their second and third corner.
+        const int slot = i == 0 ? 0 : (i == 1 ? 1 + flip : 2 - flip);
+        switch (part.stridingType) {
+        case Indices8: indices[i] = entry[slot]; break;
+        case Indices32: { std::uint32_t v; std::memcpy(&v, entry + 4 * slot, 4); indices[i] = int(v); break; }
+        default: { std::uint16_t v; std::memcpy(&v, entry + 2 * slot, 2); indices[i] = v; break; }
+        }
+    }
+
+    TriangleShape* triangle = newTriangle(buffer);
+    triangle->m_radius = m_triangleRadius;
+    triangle->m_weldingType = m_weldingType;
+    const Vector4 extrusion{part.extrusion[0], part.extrusion[1], part.extrusion[2], 0.0f};
+    triangle->m_isExtruded = extrusion.x * extrusion.x + extrusion.y * extrusion.y + extrusion.z * extrusion.z > 0.0f;
+    triangle->m_extrusion = extrusion;
+    if (m_numWeldingInfo != 0)
+        triangle->m_weldingInfo = m_weldingInfo[part.triangleOffset + index];
+
+    Quaternion q;
+    q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
+    const Vector4 translation{part.translation[0], part.translation[1], part.translation[2], 0.0f};
+    for (int i = 0; i < 3; ++i) {
+        float v[3];
+        std::memcpy(v, part.vertexBase + indices[i] * part.vertexStriding, sizeof v);
+        const Vector4 scaled{v[0] * part.scaling[0], v[1] * part.scaling[1], v[2] * part.scaling[2], 0.0f};
+        triangle->m_vertices[i] = rotatedDir(q, scaled) + translation;
+    }
+    return triangle;
+}
+
 // Triangle subparts come first; with none, the first key is in the shape subparts.
 // @func 0x0088F9A0 hkpExtendedMeshShape::getFirstKey
 // @func 0x0088F998 hkpExtendedMeshShape::getFirstKey (thunk via hkpShapeContainer)
@@ -280,6 +347,52 @@ std::uint32_t ExtendedMeshShape::getCollisionFilterInfo(ShapeKey key) const
     std::uint32_t info;
     std::memcpy(&info, material, sizeof info);
     return info;
+}
+
+// --- hkpCompressedMeshShape ----------------------------------------------------------
+
+// @func 0x0088D0E0 hkpCompressedMeshShape::getFirstKey
+// @func 0x0088D0D8 hkpCompressedMeshShape::getFirstKey (thunk via hkpShapeContainer)
+ShapeKey CompressedMeshShape::getFirstKey() const
+{
+    return getNextKey(kInvalidShapeKey);
+}
+
+// Without a material table every child has the default filter info; so do the
+// convex pieces. Big triangles carry their material index; chunk triangles take
+// it from their chunk, per chunk or per triangle depending on the material type.
+// @func 0x0088D688 hkpCompressedMeshShape::getCollisionFilterInfo
+// @func 0x0088D680 hkpCompressedMeshShape::getCollisionFilterInfo (thunk via hkpShapeContainer)
+std::uint32_t CompressedMeshShape::getCollisionFilterInfo(ShapeKey key) const
+{
+    if (!m_meshMaterials)
+        return m_defaultCollisionFilterInfo;
+    const std::uint32_t chunkId = key >> m_bitsPerIndex;
+    const std::uint32_t index = key & m_wIndexMask;
+
+    std::uint32_t materialIndex;
+    if (chunkId == 0) {
+        materialIndex = m_bigTriangles[index].material;
+    } else {
+        const std::uint32_t convexPiecesId = (1u << (32 - m_bitsPerIndex)) - 1;
+        if (chunkId == convexPiecesId)
+            return m_defaultCollisionFilterInfo;
+        const Chunk* chunk = &m_chunks[chunkId - 1];
+        if (chunk->reference != 0xFFFF)
+            chunk = &m_chunks[chunk->reference];
+        const std::uint32_t info = chunk->materialInfo;
+        switch (m_materialType) {
+        case MaterialSingleValuePerChunk: materialIndex = info; break;
+        case MaterialOneByte: materialIndex = m_materials8[info + index]; break;
+        case MaterialTwoBytes: materialIndex = m_materials16[info + index]; break;
+        case MaterialFourBytes: materialIndex = m_materials[info + index]; break;
+        default: return m_defaultCollisionFilterInfo;
+        }
+    }
+    const std::uint8_t* material = m_meshMaterials + materialIndex * m_materialStriding;
+    std::uint32_t filterInfo;
+    std::memcpy(&filterInfo, material, sizeof filterInfo);
+    return filterInfo;
 }
 
 } // namespace hk

@@ -7,6 +7,8 @@
 #include <atomic>
 #include <cstdint>
 
+namespace snd::hand { struct SoundInstance; }
+
 namespace snd::small2 {
 
 // Library globals.
@@ -40,15 +42,13 @@ struct StateBlock40C {
     int Init(uint32_t, uint32_t a, uint32_t b);  // a at +4, b at +0x408
 };
 
-// Sound-object chain linked through +0x228; the object kind lives in bits 24..28 of word 0.
-struct ChainObj {
-    uint32_t header_0;
-    ChainObj* next_228;
-    int Kind() const { return (header_0 >> 24) & 0x1F; }
-};
-constexpr int kChainKindTerminator = 5;
-ChainObj* FindTerminatorOrTail(ChainObj* first);
-ChainObj* FindLastBeforeTerminator(ChainObj* first);
+// Parent chain of sound instances (SoundInstance::parent_228). An instance whose handle
+// type is 5 ends the chain.
+constexpr uint32_t kChainKindTerminator = 5;
+// The terminator itself, or the last instance when there is none.
+hand::SoundInstance* FindTerminatorOrTail(hand::SoundInstance* first);
+// The last instance before the terminator (the outermost owner), or null.
+hand::SoundInstance* FindLastBeforeTerminator(hand::SoundInstance* first);
 
 // Two parallel 128-entry slot tables with a usage count.
 struct SlotPairTable {

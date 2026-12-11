@@ -34,8 +34,9 @@ struct SpaceState {
     SpaceObject** spaces_0;  // every live space
     int32_t spaceCount_4;
     uint8_t pad_8[0x1C - 0x8];
-    SharedRef current_1C;  // most recently used space
-    uint32_t pad_20;
+    SharedRef current_1C;  // most recently used space (NOTE: also used as "the default space" by API wrappers)
+    uint8_t defaultDisabled_20;  // the default space was disabled
+    uint8_t pad_21[3];
     SharedRef default_24;  // space used when id -1 is asked for
 };
 // NOTE: view of the NavPower system object (0x011AD9B8) as far as the space registry needs it.
@@ -51,6 +52,10 @@ const area::Space* SpaceOf(const SharedRef& ref);
 
 // Reference to the space with the given id; a reference to "no space" if unknown.
 const SharedRef& FindSpaceRef(int32_t spaceId);
+
+// Space the "...InDefaultSpace" API wrappers use; reports an error naming `api` first when
+// the default space was disabled (the call still goes ahead).
+const SharedRef& DefaultSpaceFor(const char* api);
 
 // Weak reference to a navigation object. A trackable object keeps a pointer to its
 // (shared) proxy in its first word; when the object dies it clears proxy->target, so every
@@ -74,6 +79,9 @@ struct AreaRef {
     void Release();
 };
 extern AreaRef g_invalidAreaRef;  // 0x011AD1D4
+extern AreaRef g_plannerAreaRef;  // NOTE: planner file-scope area reference (0x011AD0E0)
+// Static teardown of g_plannerAreaRef (drops its reference under the system lock).
+void DestroyPlannerAreaRef();
 
 // Destroys the space a handle refers to (no-op for a dead handle) and drops it from the
 // system's space list.

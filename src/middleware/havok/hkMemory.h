@@ -109,6 +109,9 @@ private:
 // allocator in a 16-byte header in front of the returned block.
 void* easyAlloc(MemoryAllocator& alloc, int numBytes);
 void easyFree(MemoryAllocator& alloc, void* p);
+// hkMemoryRouter::alignedAlloc / alignedFree: like easyAlloc, aligned to a power of two.
+void* alignedAlloc(MemoryAllocator& alloc, int numBytes, int alignment);
+void alignedFree(MemoryAllocator& alloc, void* p);
 
 using ContainerTempAllocator = ContainerAllocator<RouterSlot::Temp>;
 using ContainerHeapAllocator = ContainerAllocator<RouterSlot::Heap>;

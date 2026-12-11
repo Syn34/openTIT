@@ -19,12 +19,15 @@ void destroyAndFreeTriSampledHeightFieldCollection(void* obj);
 void destroyRemoveTerminalsMoppModifier(void* obj);
 void destroyAndFreeRemoveTerminalsMoppModifier(void* obj);
 void destroyEndOfStepCallbackUtil(void* obj);
+void destroyCollisionCallbackUtil(void* obj);
+void destroyAndFreeCollisionCallbackUtil(void* obj);
 
 namespace {
 // Offsets of the secondary base inside the full object.
 constexpr std::ptrdiff_t kShapeContainerOffset = 0x10;       // mesh / collection shapes
 constexpr std::ptrdiff_t kConvexPieceContainerOffset = 0x14; // hkpConvexPieceShape
 constexpr std::ptrdiff_t kInterfaceOffset = 0x8;             // listener / modifier interface
+constexpr std::ptrdiff_t kExtensionListenerOffset = 0x14;    // constraint listener of a world extension
 
 void* fullObject(void* base, std::ptrdiff_t offset)
 {
@@ -116,6 +119,18 @@ void destroyAndFreeRemoveTerminalsMoppModifierViaInterface(void* iface)
 void destroyEndOfStepCallbackUtilViaInterface(void* iface)
 {
     destroyEndOfStepCallbackUtil(fullObject(iface, kInterfaceOffset));
+}
+
+// @func 0x0097B7F0 hkpCollisionCallbackUtil::~hkpCollisionCallbackUtil (thunk via constraint listener)
+void destroyCollisionCallbackUtilViaListener(void* listener)
+{
+    destroyCollisionCallbackUtil(fullObject(listener, kExtensionListenerOffset));
+}
+
+// @func 0x0097B9C0 hkpCollisionCallbackUtil::~hkpCollisionCallbackUtil (deleting, thunk via constraint listener)
+void destroyAndFreeCollisionCallbackUtilViaListener(void* listener)
+{
+    destroyAndFreeCollisionCallbackUtil(fullObject(listener, kExtensionListenerOffset));
 }
 
 } // namespace hk

@@ -74,4 +74,18 @@ void CollisionCallbackUtil::release(sly::physics::World* world)
         removeWorldExtension(world, util);
 }
 
+// @func 0x0097B4E4 hkpCollisionCallbackUtil::performAttachments
+void CollisionCallbackUtil::performAttachments(sly::physics::World* world)
+{
+    addConstraintListener(world, this);
+    addWorldPostSimulationListener(world, &m_endOfStepCallbackUtil);
+}
+
+// @func 0x0097B488 hkpCollisionCallbackUtil::performDetachments
+void CollisionCallbackUtil::performDetachments(sly::physics::World* world)
+{
+    removeWorldPostSimulationListener(world, &m_endOfStepCallbackUtil);
+    removeConstraintListener(world, this);
+}
+
 } // namespace hk

@@ -34,6 +34,16 @@ struct Collidable : CdBody {
     std::uint32_t m_collisionFilterInfo;   // +0x1C
 };
 
+// hkpCollidable::getOwner for entities: the collidable is embedded in its hkpEntity at the
+// signed byte offset it stores; the broad-phase type says whether the owner is an entity.
+inline const void* ownerEntity(const Collidable& collidable)
+{
+    constexpr std::uint8_t kBroadPhaseEntity = 1;
+    if (collidable.m_broadPhaseType != kBroadPhaseEntity)
+        return nullptr;
+    return reinterpret_cast<const std::uint8_t*>(&collidable) + std::int8_t(collidable.m_ownerOffset);
+}
+
 // The root collidable of any body in a hierarchy.
 inline const Collidable& rootCollidable(const CdBody& body)
 {

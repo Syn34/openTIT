@@ -361,6 +361,9 @@ void deleteClosestCdPointCollector(void* c) { destroyAndFreeQueryCollector(c, 0x
 // @func 0x008ED7F8 hkpSimpleClosestContactCollector::~hkpSimpleClosestContactCollector (deleting)
 void deleteSimpleClosestContactCollector(void* c) { destroyAndFreeQueryCollector(c, 0x30); }
 
+// @func 0x0088A1E0 hkpFixedBufferRayHitCollector::~hkpFixedBufferRayHitCollector (deleting)
+void deleteFixedBufferRayHitCollector(void* c) { destroyAndFreeQueryCollector(c, 0x60); }
+
 // @func 0x008ED5E4 hkpFlagCdBodyPairCollector::~hkpFlagCdBodyPairCollector (deleting)
 void deleteFlagCdBodyPairCollector(void* c) { destroyAndFreeQueryCollector(c, 0x8); }
 

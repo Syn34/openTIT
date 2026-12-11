@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkWorldListeners.h"
 
 namespace sly::physics {
 class World;
@@ -53,14 +54,24 @@ void removeWorldExtension(sly::physics::World* world, WorldExtension* extension)
 // hkpCollisionCallbackUtil: the extension that makes a world report collision-added /
 // removed events to contact listeners. The PC world reports them anyway; the object only
 // keeps the attachment bookkeeping of its clients.
-class CollisionCallbackUtil : public WorldExtension {
+class CollisionCallbackUtil : public WorldExtension, public ConstraintListener {
 public:
     CollisionCallbackUtil() : WorldExtension(kWorldExtensionCollisionCallback) {}
+
+    // Joining a world registers the util as a constraint listener and its end-of-step
+    // part as a post-simulation listener; leaving undoes both.
+    void performAttachments(sly::physics::World* world) override;
+    void performDetachments(sly::physics::World* world) override;
 
     // hkpCollisionCallbackUtil::requireCollisionCallbackUtil / releaseCollisionCallbackUtil:
     // attach to (creating if needed) / detach from the world's instance.
     static void require(sly::physics::World* world);
     static void release(sly::physics::World* world);
+
+private:
+    // hkpEndOfStepCallbackUtil: queues collision events for delivery after the step.
+    struct EndOfStepCallbackUtil : WorldPostSimulationListener {};
+    EndOfStepCallbackUtil m_endOfStepCallbackUtil;
 };
 
 } // namespace hk

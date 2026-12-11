@@ -55,6 +55,7 @@ thread_local MemoryRouter* t_router = nullptr;
 
 MemoryRouter* MemoryRouter::getInstancePtr() { return t_router; }
 MemoryRouter& MemoryRouter::getInstance() { return *t_router; }
+// @func 0x007D38F8 hkMemoryRouter::replaceInstance
 void MemoryRouter::replaceInstance(MemoryRouter* router) { t_router = router; }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +113,43 @@ void easyFree(MemoryAllocator& alloc, void* p)
     auto* header = reinterpret_cast<EasyHeader*>(block);
     header->allocator = nullptr;
     alloc.blockFree(block, header->numBytes + kEasyHeaderBytes);
+}
+
+namespace {
+// What an aligned allocation keeps in the 16 bytes in front of the pointer it
+// hands out: the allocator, the size asked of it (minus this header) and how far
+// the aligned pointer sits from the start of the block.
+struct AlignedHeader {
+    MemoryAllocator* allocator;
+    int numBytes;
+    int offset;
+};
+static_assert(sizeof(AlignedHeader) <= 16, "header must fit the 16-byte prefix");
+} // namespace
+
+// @func 0x007D3908 hkMemoryRouter::alignedAlloc
+void* alignedAlloc(MemoryAllocator& alloc, int numBytes, int alignment)
+{
+    const int total = numBytes + alignment;
+    auto* block = static_cast<unsigned char*>(alloc.blockAlloc(total + 16));
+    const std::uintptr_t aligned =
+        (reinterpret_cast<std::uintptr_t>(block) + alignment + 15) & ~std::uintptr_t(alignment - 1);
+    auto* p = reinterpret_cast<unsigned char*>(aligned);
+    auto* header = reinterpret_cast<AlignedHeader*>(p - 16);
+    header->allocator = &alloc;
+    header->numBytes = total;
+    header->offset = int(p - block);
+    return p;
+}
+
+// @func 0x007D39A0 hkMemoryRouter::alignedFree
+void alignedFree(MemoryAllocator& alloc, void* p)
+{
+    if (!p)
+        return;
+    auto* header = reinterpret_cast<AlignedHeader*>(static_cast<unsigned char*>(p) - 16);
+    header->allocator = nullptr;
+    alloc.blockFree(static_cast<unsigned char*>(p) - header->offset, header->numBytes + 16);
 }
 
 } // namespace hk

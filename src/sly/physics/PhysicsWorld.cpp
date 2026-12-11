@@ -721,6 +721,37 @@ void World::ExecutePendingOperations()
     m_executingPending = false;
 }
 
+void World::QueueBodyOperation(std::function<void()> operation)
+{
+    m_pendingBodyOperations.push_back(std::move(operation));
+}
+
+// The queue is taken over before it runs, so operations queued by the
+// operations themselves wait for the next pass.
+// @func 0x0092D718 hkpWorld::internal_executePendingBodyOperations
+void World::ExecutePendingBodyOperations()
+{
+    std::lock_guard<std::recursive_mutex> guard(m_worldLock);
+    std::vector<std::function<void()>> operations;
+    operations.swap(m_pendingBodyOperations);
+    for (auto& op : operations)
+        op();
+}
+
+// @func 0x0092D5A8 hkpWorld::lock
+void World::Lock()
+{
+    m_worldLock.lock();
+    ++m_lockCount;
+}
+
+// @func 0x0092D578 hkpWorld::unlock
+void World::Unlock()
+{
+    --m_lockCount;
+    m_worldLock.unlock();
+}
+
 int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const
 {
     if (body.m_world != this || body.m_shape.kind == ShapeKind::None)

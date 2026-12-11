@@ -19,14 +19,7 @@ struct Word1C {
     int Clear();
 };
 
-struct VoiceBlock {
-    uint8_t byte_58A = 0;
-    int32_t state_17B0 = 0;
-    uint32_t field_179C = 0, field_17A0 = 0, field_17A4 = 0;
-    void MarkPending();
-    void AdvanceState10To11();
-    void SetDefaultTargets(uint32_t v);
-};
+// NOTE: the former VoiceBlock helpers live on streaminst::StreamVoice / StreamInstance.
 
 struct SignedWord4 {
     uint32_t field_4 = 0;

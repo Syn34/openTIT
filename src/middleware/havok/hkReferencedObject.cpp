@@ -15,7 +15,21 @@ std::recursive_mutex& referenceLock()
 }
 } // namespace
 
+// @func 0x007D4768 hkReferencedObject::setLockMode
 void ReferencedObject::setLockMode(LockMode mode) { s_lockMode = mode; }
+
+// @func 0x007D4B44 hkReferencedObject::lockAll
+void ReferencedObject::lockAll() { referenceLock().lock(); }
+
+// @func 0x007D4A94 hkReferencedObject::unlockAll
+void ReferencedObject::unlockAll() { referenceLock().unlock(); }
+
+// @func 0x007D44F0 hkReferencedObject::addReferenceLockUnchecked
+void ReferencedObject::addReferenceLockUnchecked() const
+{
+    if (isCounted())
+        ++m_referenceCount;
+}
 
 // @func 0x007D48C4 hkReferencedObject::addReference
 void ReferencedObject::addReference() const

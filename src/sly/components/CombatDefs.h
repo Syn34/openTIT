@@ -83,7 +83,7 @@ public:
     float field_40 = 0.0f;              // +0x40
     float field_44 = 0.0f;              // +0x44
     uint32_t type = 0;                  // +0x48
-    uint32_t field_50 = 0;              // +0x50
+    float field_50 = 0.0f;              // +0x50 with field_54 and knockbackSpeed: the knockback launch (local x, y, z)
     float field_54 = 0.0f;              // +0x54
     float knockbackSpeed = 0.0f;        // +0x58 the negated "Knockback"
     uint32_t flags = 0;                 // +0x60 Flags

@@ -42,6 +42,32 @@ struct PodArray {
 // result is that projection and *outEdge (if given) is -1; otherwise it is the closest
 // point of the boundary and *outEdge names the edge (or corner) it lies on.
 Vec3 ClosestPointOnArea(const Area& area, const Vec3& p, int32_t* outEdge);
+// Closest point to `p` on the area's boundary: returns its squared distance (FLT_MAX for
+// an area without edges) and fills `out` and, for the best edge, `outEdge` {area, edge}.
+struct AreaEdgeRef {
+    const Area* area;
+    int32_t edge;
+};
+float ClosestPointOnAreaBoundary(const Area& area, const Vec3& p, Vec3* out, AreaEdgeRef* outEdge);
+
+// One boundary edge of an area as a segment with its length and direction.
+struct EdgeSegment {
+    const Area::Edge* edge_0;  // null without an area
+    Vec3 start_4;
+    Vec3 end_10;
+    float length_1C;
+    Vec3 direction_20;  // unit, or the default vector for a degenerate edge
+    PodArray<uint32_t> items_2C;
+
+    void Init(const AreaEdgeRef& ref);
+};
+
+// True when `p` lies inside the prism swept by the area polygon along `normal`, with
+// `tolerance` of slack scaled by each edge's length.
+bool PointInAreaPrism(const Vec3& p, const Area& area, const Vec3& normal, float tolerance);
+// Unit normal of the area plane: (c1 - c0) x (cN - c0) with N = Area::NormalVertex(); zero
+// for a degenerate polygon.
+Vec3 AreaNormal(const Area& area);
 
 // ---- k nearest areas --------------------------------------------------------------------
 
@@ -135,6 +161,9 @@ struct NodePool {
     uint32_t chunkCount_14;
 
     void* Take();
+    // Appends raw chunks until the pool owns `chunks` of them.
+    // NOTE: as in the original, the new chunks' elements are not put on the free list.
+    void ReserveChunks(int32_t chunks);
 };
 // One chunk: a link word followed by `count` elements threaded into a free list.
 void* AllocatePoolChunk(uint32_t elementSize, uint32_t count, uint32_t category);
@@ -145,6 +174,9 @@ struct Bvh {  // 0x1C bytes
 
     // Top-down build: split at the median along the longest axis of the union box.
     void Build(const PodArray<BvhItem>& items);
+    // Grows `node` and its ancestors until they contain `box` (stops at the first one that
+    // already does).
+    static void GrowToContain(BvhNode* node, const small2::Box& box);
 };
 
 // Best-first walk of a BVH: leaves come out in order of increasing box distance.
@@ -197,7 +229,7 @@ struct GraphIndex {
     void Rebuild();
 };
 
-// NOTE: view of a space: its graph slots and the index over them.
+// NOTE: view of a plan layer (area::PlanLayer): its graph slots and the index over them.
 struct SpaceGraphs {
     uint8_t pad_0[0x18];
     int32_t graphCount_18;
@@ -231,5 +263,135 @@ private:
 // in no particular order.
 void FindClosestAreas(SpaceGraphs& space, const Vec3& p, const AreaFilter* filter, float radius,
                       int32_t limit, HeapArray<const Area*>& out);
+
+// Traversal class of an area under a filter: -1 when the filter blocks it, otherwise the
+// larger of its base class (bits 20..23 of shape_2C) and, when an exclusion bit matches a
+// static area, its penalty class (bits 16..19).
+uint32_t AreaTraversalClass(const Area& area, const AreaFilter& filter);
+
+// Incremental walk over a graph's areas: kd-tree leaves first, then the dynamic areas;
+// areas with sub-areas are reported through their sub-areas.
+struct AreaTreeIterator {
+    struct Pending {
+        const AreaTreeNode* node;
+        float distance;
+    };
+    uint8_t pad_0[0x10];
+    const Graph* graph_10;
+    Pending stack_14[128];
+    Pending* top_424;
+    bool dynamicPhase_428;
+    area::SubAreaIterator subAreas_42C;
+
+    const Area* Current() const;
+};
+
+// Cursor over a graph's areas: static areas [static_0, staticEnd_4), then the dynamic area
+// list; areas with sub-areas are walked through them (sub_14 / subCount_18 / subIndex_1C).
+struct GraphAreaCursor {
+    const Area* static_0;
+    const Area* staticEnd_4;
+    uint32_t pad_8;
+    const small2::BoundedPtrList* dynamic_C;
+    int32_t dynamicIndex_10;
+    const Area* sub_14;
+    uint32_t subCount_18;
+    uint32_t subIndex_1C;
+
+    // Points the sub-area cursor at the sub-areas of the current area (cleared if none).
+    void EnterSubAreas();
+};
+
+// Pool-allocated point record kept in an intrusive list (newest first).
+struct PointNode {
+    PointNode* next_0;
+    PointNode* prev_4;
+    Vec3 point_8;
+    uint32_t value_14;
+    uint32_t flags_18;  // bit 30 set, bits 16..25 set (0x3FF), low 16 bits kept
+};
+struct PointList {
+    PointNode* head_0;
+    uint32_t pad_4[2];
+    NodePool* pool_C;
+    PointNode* Add(const Vec3& p, uint32_t value);
+};
+
+// Pool-allocated record list (head at +8, pool at +0x14), newest first.
+struct OwnedRecord {
+    OwnedRecord* next_0;
+    OwnedRecord* prev_4;
+    void* owner_8;
+    uint32_t field_C;
+    Vec3 vector_10;
+    uint32_t field_1C;
+    uint32_t field_20;
+    PodArray<uint32_t> items_24;
+    uint32_t flags_34;  // top two bits cleared on creation
+};
+struct OwnedRecordList {
+    uint32_t pad_0[2];
+    OwnedRecord* head_8;
+    uint32_t pad_C[2];
+    NodePool* pool_14;
+    OwnedRecord* Add(void* owner);
+};
+
+// Pool-allocated tracking record list (head at +4, pool at +0x10), newest first.
+struct TrackingRecord {
+    TrackingRecord* next_0;
+    TrackingRecord* prev_4;
+    uint32_t fields_8[5];  // +0x08..+0x18
+    uint32_t field_1C;
+    uint32_t vector_20[3];
+    uint32_t field_2C;
+    uint32_t field_30;
+    int32_t id_34;  // -1 on creation
+    uint32_t fields_38[3];
+    uint32_t field_44;
+    uint32_t flags_48;  // bits 0..2 and 9 kept, bit 9 set
+};
+struct TrackingRecordList {
+    uint32_t pad_0;
+    TrackingRecord* head_4;
+    uint32_t pad_8[2];
+    NodePool* pool_10;
+    TrackingRecord* Add();
+};
+
+// Axis-aligned bounds of an area's corners (inverted infinite box for no corners).
+small2::Box AreaBounds(const Area& area);
+
+// Largest distance from `center` to any of `count` points (0 for none).
+float MaxDistanceFrom(const Vec3* points, int32_t count, const Vec3& center);
+
+// Depth-first walk of the BVH leaves whose box lies within `tolerance` of a point along each
+// node's split axis. The current leaf is the entry just above the stack top.
+struct BvhPointCursor {
+    Vec3 point_0;
+    float tolerance_C;
+    const BvhNode* stack_10[256];
+    const BvhNode** top_410;
+    bool done_414;
+
+    // Starts at the root of `tree` (point and tolerance from `query`).
+    void Begin(const small::Vec4& query, const Bvh& tree);
+    void Advance();
+    const BvhNode* Current() const { return *top_410; }
+};
+
+// Search radius used when a single closest area is asked for.
+// NOTE: a runtime-initialised NavPower global (0x011ACDF8 + 0x20); its value is not in the
+// binary. The port starts it at FLT_MAX (unbounded search).
+extern float g_closestAreaSearchRadius;
+
+// Per-layer entry points on a space's plan layers (layer > 31 or an empty layer: nothing).
+void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+                             const AreaFilter* filter, float radius, int32_t limit,
+                             HeapArray<const Area*>& out);
+const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+                                   const AreaFilter* filter);
+// The single closest area of one plan layer, or null.
+const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter* filter, float radius);
 
 }  // namespace navpower::spatial

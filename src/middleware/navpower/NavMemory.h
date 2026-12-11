@@ -34,8 +34,13 @@ struct MemoryManager {
     };
     using OutOfMemoryHandler = void (*)();
 
+    uint8_t name_0[16] = {};
+    void* heap_10 = nullptr;  // own heap region (NOTE: unused by the port's host-backed heap)
     UserAllocator* userAllocator_14 = nullptr;
     OutOfMemoryHandler outOfMemory_18 = nullptr;
+    uint32_t field_1C = 0;
+    int32_t field_20 = -1;
+    int8_t field_24 = -1;
     uint32_t flags_28 = 0;
     uint32_t headerBytes_2C = 0;   // total debug header size (0 = none)
     uint32_t trailerBytes_30 = 0;
@@ -43,8 +48,14 @@ struct MemoryManager {
     uint32_t freeCount_38 = 0;
     CategoryStats stats_3C[255] = {};
 
+    // Resets the manager for a heap region and/or a game allocator; `trackCategories` adds
+    // the category header and clears the statistics.
+    void Init(void* heap, UserAllocator* user, bool trackCategories);
     void* Allocate(uint32_t size, uint32_t category);
     void Free(void* block);
+    // Reports a still-allocated own-heap block (raw start, header included) when it carries
+    // an allocation serial: "BFX LEAK: {serial} at <user pointer>, <size> bytes long."
+    void ReportLeak(const void* rawBlock) const;
 
 private:
     void* HeapAllocate(uint32_t size, uint32_t category, uint32_t alignment);

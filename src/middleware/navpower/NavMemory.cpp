@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavSmall2.h"
 
 namespace navpower::mem {
 
@@ -34,6 +35,27 @@ void HostFree(void* block) {
 }
 }  // namespace
 
+// @func 0x0066F8F4 MemoryManager::Init
+void MemoryManager::Init(void* heap, UserAllocator* user, bool trackCategories) {
+    heap_10 = heap;
+    userAllocator_14 = user;
+    outOfMemory_18 = nullptr;
+    field_1C = 0;
+    field_20 = -1;
+    field_24 = -1;
+    flags_28 = trackCategories ? kCategoryHeader : 0;
+    headerBytes_2C = trackCategories ? 4 : 0;
+    trailerBytes_30 = 0;
+    allocCount_34 = 1;
+    freeCount_38 = 0;
+    std::memset(name_0, 0, sizeof(name_0));
+    if (!heap) return;
+    trailerBytes_30 = (flags_28 & kDebugFill) ? 4 : 0;
+    allocCount_34 = 0;
+    freeCount_38 = 0;
+    if (flags_28 & kCategoryHeader) std::memset(stats_3C, 0, sizeof(stats_3C));
+}
+
 // @func 0x0066F7F4 MemoryManager::Allocate
 void* MemoryManager::Allocate(uint32_t size, uint32_t category) {
     void* block = userAllocator_14 ? userAllocator_14->Allocate(size, category, 4)
@@ -58,6 +80,18 @@ void MemoryManager::Free(void* block) {
 // Header layout, front to back: [guard][serial][category] then the user block, then the
 // trailer guard. The user block is aligned to `alignment`; an aligned block whose header
 // leaves a gap records the distance back to the raw block (high bit set) just before it.
+// @func 0x0066FB40 MemoryManager::ReportLeak
+void MemoryManager::ReportLeak(const void* rawBlock) const {
+    // The serial follows the guard word when debug fill is on.
+    const auto* words = static_cast<const uint32_t*>(rawBlock);
+    const uint32_t serial = words[(flags_28 & kDebugFill) ? 1 : 0];
+    if (serial == 0) return;
+    const uint32_t usable = small2::BlockUsableSize(rawBlock);
+    async::ReportError("BFX LEAK: {%d} at %p, %d bytes long.\n", static_cast<int32_t>(serial),
+                       static_cast<const uint8_t*>(rawBlock) + headerBytes_2C,
+                       static_cast<int32_t>(usable - headerBytes_2C - trailerBytes_30));
+}
+
 // @func 0x0066F4DC MemoryManager::HeapAllocate
 void* MemoryManager::HeapAllocate(uint32_t size, uint32_t category, uint32_t alignment) {
     uint32_t pad = (headerBytes_2C != 0 && alignment > 4) ? alignment - 4 : 0;

@@ -58,7 +58,10 @@ class TrackedHandleF2C458 : public TrackedHandle {
 public:
     using TrackedHandle::TrackedHandle;
     ~TrackedHandleF2C458() override;
+    float value_8 = 0.0f;
 };
+// New handle on a fresh, empty reference block, carrying `value`.
+TrackedHandleF2C458* NewValueHandle(float value);
 
 // Tracked handle that also holds a counted reference (+0x08).
 class RefTrackedHandle : public TrackedHandle {
@@ -83,6 +86,30 @@ public:
 class DetachingHolderF2C3A0 : public DetachingHolder {
 public:
     ~DetachingHolderF2C3A0() override;
+};
+// Holder that also owns a heap array (+0xC) and an optional owned object (+0x60)
+// (vtable 0x00F2C0A8).
+class DetachingListHolder : public DetachingHolder {
+public:
+    ~DetachingListHolder() override;
+
+    uint32_t pad_8;
+    struct {
+        void* data;
+        int32_t count;
+        int32_t capacity;
+        uint32_t category;
+    } items_C{};
+    uint8_t pad_1C[0x60 - 0x1C];
+    RefTarget* owned_60 = nullptr;
+};
+class DetachingListHolderF2C048 : public DetachingListHolder {
+public:
+    ~DetachingListHolderF2C048() override;
+};
+class DetachingListHolderF2C078 : public DetachingListHolder {
+public:
+    ~DetachingListHolderF2C078() override;
 };
 // Holder counted by its owner (vtable 0x00F2C110): the owner tracks how many are alive.
 struct HolderCountingOwner {

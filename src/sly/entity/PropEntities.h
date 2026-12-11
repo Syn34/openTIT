@@ -871,6 +871,13 @@ public:
     // 0x001A8010: lays the links along the spline's control points (one
     // link per pair) and moves their objects there.
     void PlaceLinksOnSpline();
+    // 0x001A8268: the chain now has `newCount` links instead of `oldCount`
+    // (0: none): characters riding or approaching it keep their place (a
+    // shorter chain scales their position, a longer one shifts it by the
+    // links added at the start, an approach to a shortened chain is
+    // dropped), the spline gets newCount + 1 points and is hidden without
+    // links.
+    void SetLinkCount(uint32_t oldCount, uint32_t newCount);
 
     Link links[kMaxLinks];                       // 0x160 (objects from 0x1B0)
     uint16_t linkCount = 0;                      // 0x760
@@ -1324,6 +1331,17 @@ public:
 
     TargetableB* held = nullptr;             // 0x520
     ape::world::ApeObj* model = nullptr;     // 0x52C
+    // Aiming (written by code not ported yet; names from use).
+    ape::Matrix34 aimFrame{};                // 0x540 frame the aim angle turns in
+    bool aiming = false;                     // 0x590
+    float aimAngle = 0.0f;                   // 0x594 radians from aimFrame's z axis towards its x axis
+    bool fireWhileAiming = false;            // 0x640 the weapon fires at the next chance
+    // 0x00187178: once per frame: dead figures stop firing; while aiming the
+    // model turns about the vertical towards aimFrame's z axis (its y axis
+    // when z is near vertical) turned by aimAngle towards its x axis, in
+    // its parent's space; the weapon fires at the next chance while
+    // fireWhileAiming is set.
+    void UpdateAim();
     uint32_t modelName = 0;                  // 0x624
     void* animScript524 = nullptr;           // 0x524
     ape::world::ApeObj* object_530 = nullptr; // 0x530 counted

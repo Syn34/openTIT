@@ -29,6 +29,45 @@ int CollisionFilter::numShapeKeyHitsLimitBreachedFromBase(const ShapeCollectionF
         input, bodyA, bodyB, bvTreeShape, aabb, shapeKeysInOut, shapeKeysCapacity);
 }
 
+// @func 0x00884EC0 hkpGroupFilter::enableCollisionsBetween
+void GroupFilter::enableCollisionsBetween(int layerA, int layerB)
+{
+    m_collisionLookupTable[layerA] |= 1u << layerB;
+    m_collisionLookupTable[layerB] |= 1u << layerA;
+}
+
+// @func 0x00884F08 hkpGroupFilter::disableCollisionsBetween
+void GroupFilter::disableCollisionsBetween(int layerA, int layerB)
+{
+    m_collisionLookupTable[layerA] &= ~(1u << layerB);
+    m_collisionLookupTable[layerB] &= ~(1u << layerA);
+}
+
+// @func 0x00884E60 hkpGroupFilter::enableCollisionsUsingBitfield
+void GroupFilter::enableCollisionsUsingBitfield(std::uint32_t layerBitsA, std::uint32_t layerBitsB)
+{
+    for (int layer = 0; layer < 32; ++layer) {
+        const std::uint32_t bit = 1u << layer;
+        if (layerBitsA & bit)
+            m_collisionLookupTable[layer] |= layerBitsB;
+        if (layerBitsB & bit)
+            m_collisionLookupTable[layer] |= layerBitsA;
+    }
+}
+
+// @func 0x00884F50 hkpGroupFilter::disableCollisionsUsingBitfield
+void GroupFilter::disableCollisionsUsingBitfield(std::uint32_t layerBitsA, std::uint32_t layerBitsB)
+{
+    for (int layer = 0; layer < 32; ++layer) {
+        const std::uint32_t bit = 1u << layer;
+        if (layerBitsA & bit)
+            m_collisionLookupTable[layer] &= ~layerBitsB;
+        if (layerBitsB & bit)
+            m_collisionLookupTable[layer] &= ~layerBitsA;
+    }
+}
+
+// @func 0x00884DC8 hkpGroupFilter::isCollisionEnabled (filter infos)
 bool GroupFilter::isCollisionEnabled(std::uint32_t infoA, std::uint32_t infoB) const
 {
     if (systemGroupOf(infoA) == systemGroupOf(infoB) && systemGroupOf(infoA) != 0) {
@@ -233,6 +272,103 @@ bool CollisionFilterList::isCollisionEnabledFromBase(const RayCollidableFilter* 
                                                      const Collidable& collidable)
 {
     return static_cast<const CollisionFilterList*>(base)->isCollisionEnabled(input, collidable);
+}
+
+} // namespace hk
+
+// --- hkpGroupCollisionFilter -----------------------------------------------------------
+
+namespace hk {
+
+bool GroupCollisionFilter::isCollisionEnabled(std::uint32_t groupsA, std::uint32_t groupsB) const
+{
+    if (groupsA == 0 || groupsB == 0)
+        return m_noGroupCollisionEnabled;
+    std::uint32_t collidesWith = 0;
+    for (int group = 0; group < 32; ++group) {
+        if (groupsA & (1u << group))
+            collidesWith |= m_collisionGroups[group];
+    }
+    return (collidesWith & groupsB) != 0;
+}
+
+// @func 0x009DCD58 hkpGroupCollisionFilter::isCollisionEnabled (collidable, collidable)
+bool GroupCollisionFilter::isCollisionEnabled(const Collidable& a, const Collidable& b) const
+{
+    return isCollisionEnabled(a.m_collisionFilterInfo, b.m_collisionFilterInfo);
+}
+
+// Body `a` (its root word) against child `bKey` of a container.
+// @func 0x009DC950 hkpGroupCollisionFilter::isCollisionEnabled (body, shape collection child)
+bool GroupCollisionFilter::isCollisionEnabled(const CollisionInput&, const CdBody& a, const CdBody&,
+                                              const ShapeContainer& bContainer, ShapeKey bKey) const
+{
+    const std::uint32_t infoB = bContainer.getCollisionFilterInfo(bKey);
+    return isCollisionEnabled(rootCollidable(a).m_collisionFilterInfo, infoB);
+}
+
+// @func 0x009DC520 hkpGroupCollisionFilter::isCollisionEnabled (shape collection)
+bool GroupCollisionFilter::isCollisionEnabled(const CollisionInput&, const CdBody&, const CdBody&,
+                                              const ShapeContainer& containerA, const ShapeContainer& containerB,
+                                              ShapeKey keyA, ShapeKey keyB) const
+{
+    const std::uint32_t infoA = containerA.getCollisionFilterInfo(keyA);
+    const std::uint32_t infoB = containerB.getCollisionFilterInfo(keyB);
+    return isCollisionEnabled(infoA, infoB);
+}
+
+// @func 0x009DC12C hkpGroupCollisionFilter::isCollisionEnabled (shape ray cast, shape container)
+bool GroupCollisionFilter::isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,
+                                              ShapeKey key) const
+{
+    const std::uint32_t infoB = container.getCollisionFilterInfo(key);
+    return isCollisionEnabled(input.m_filterInfo, infoB);
+}
+
+// @func 0x009DBD90 hkpGroupCollisionFilter::isCollisionEnabled (world ray cast, collidable)
+bool GroupCollisionFilter::isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const
+{
+    return isCollisionEnabled(input.m_filterInfo, collidable.m_collisionFilterInfo);
+}
+
+// @func 0x009DCD50 hkpGroupCollisionFilter::isCollisionEnabled (collidable, collidable; thunk via collidable/collidable filter)
+bool GroupCollisionFilter::isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                                      const Collidable& b)
+{
+    return static_cast<const GroupCollisionFilter*>(base)->isCollisionEnabled(a, b);
+}
+
+// @func 0x009DC948 hkpGroupCollisionFilter::isCollisionEnabled (body, shape collection child; thunk via shape collection filter)
+bool GroupCollisionFilter::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                                      const CdBody& a, const CdBody& b,
+                                                      const ShapeContainer& bContainer, ShapeKey bKey)
+{
+    return static_cast<const GroupCollisionFilter*>(base)->isCollisionEnabled(input, a, b, bContainer, bKey);
+}
+
+// @func 0x009DC518 hkpGroupCollisionFilter::isCollisionEnabled (shape collection; thunk via shape collection filter)
+bool GroupCollisionFilter::isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input,
+                                                      const CdBody& a, const CdBody& b,
+                                                      const ShapeContainer& containerA,
+                                                      const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB)
+{
+    return static_cast<const GroupCollisionFilter*>(base)->isCollisionEnabled(input, a, b, containerA, containerB,
+                                                                                keyA, keyB);
+}
+
+// @func 0x009DC124 hkpGroupCollisionFilter::isCollisionEnabled (shape ray cast; thunk via ray/shape collection filter)
+bool GroupCollisionFilter::isCollisionEnabledFromBase(const RayShapeCollectionFilter* base,
+                                                      const ShapeRayCastInput& input, const ShapeContainer& container,
+                                                      ShapeKey key)
+{
+    return static_cast<const GroupCollisionFilter*>(base)->isCollisionEnabled(input, container, key);
+}
+
+// @func 0x009DBD88 hkpGroupCollisionFilter::isCollisionEnabled (world ray cast; thunk via ray/collidable filter)
+bool GroupCollisionFilter::isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input,
+                                                      const Collidable& collidable)
+{
+    return static_cast<const GroupCollisionFilter*>(base)->isCollisionEnabled(input, collidable);
 }
 
 } // namespace hk

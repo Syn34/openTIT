@@ -31,6 +31,7 @@ class CollisionFilter : public ReferencedObject,
                         public RayShapeCollectionFilter,
                         public RayCollidableFilter {
 public:
+    CollisionFilter();
     // Deleting destructor (the class is abstract; this runs for objects whose most
     // derived destructor ends in the base one) and its entries through the interfaces.
     static void destroyAndFree(CollisionFilter* filter);
@@ -70,6 +71,28 @@ protected:
     std::uint8_t m_filterHeader[0x30 - 0x18]; // pad / type / postpone fields (plain data)
 };
 
+// The four filter queries that only defer to a wrapped filter, as overrides with their
+// entries through the interface bases.
+#define HK_FORWARDING_FILTER_QUERIES(Class)                                                          \
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,           \
+                            const ShapeContainer& bContainer, ShapeKey bKey) const override;         \
+    bool isCollisionEnabled(const CollisionInput& input, const CdBody& a, const CdBody& b,           \
+                            const ShapeContainer& containerA, const ShapeContainer& containerB,      \
+                            ShapeKey keyA, ShapeKey keyB) const override;                            \
+    bool isCollisionEnabled(const ShapeRayCastInput& input, const ShapeContainer& container,         \
+                            ShapeKey key) const override;                                            \
+    bool isCollisionEnabled(const WorldRayCastInput& input, const Collidable& collidable) const override; \
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input, \
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& bContainer, \
+                                           ShapeKey bKey);                                           \
+    static bool isCollisionEnabledFromBase(const ShapeCollectionFilter* base, const CollisionInput& input, \
+                                           const CdBody& a, const CdBody& b, const ShapeContainer& containerA, \
+                                           const ShapeContainer& containerB, ShapeKey keyA, ShapeKey keyB); \
+    static bool isCollisionEnabledFromBase(const RayShapeCollectionFilter* base, const ShapeRayCastInput& input, \
+                                           const ShapeContainer& container, ShapeKey key);           \
+    static bool isCollisionEnabledFromBase(const RayCollidableFilter* base, const WorldRayCastInput& input, \
+                                           const Collidable& collidable);
+
 class PairCollisionFilter : public CollisionFilter {
 public:
     ~PairCollisionFilter() override;
@@ -84,6 +107,22 @@ public:
     static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
 
+    // Counted pair switches: each disable adds one to the pair's count, each
+    // enable takes one off; the pair collides again once its count is zero.
+    // Return the pair's count afterwards.
+    int disableCollisionsBetween(const void* entityA, const void* entityB);
+    int enableCollisionsBetween(const void* entityA, const void* entityB);
+
+    // Two entities collide unless the child filter says no or the pair is listed.
+    using CollisionFilter::isCollisionEnabled;
+    bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
+    static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                           const Collidable& b);
+    HK_FORWARDING_FILTER_QUERIES(PairCollisionFilter)
+
+protected:
+    const CollisionFilter* childFilter() const { return m_childFilter; }
+
 private:
     // hkMap<PairFilterKey, hkUint64>: 16-byte slots keyed by the two entities;
     // an empty slot has a null key.
@@ -95,6 +134,13 @@ private:
     static constexpr std::int32_t kDontDeallocateFlag = std::int32_t(0x80000000u);
 
     void clearAndDeallocatePairs();
+    // Open addressing with linear probing; keys are stored smaller pointer first.
+    static std::uint32_t pairHash(const void* lo, const void* hi);
+    int findPair(const void* lo, const void* hi) const;
+    void insertPair(const void* lo, const void* hi, std::uint64_t count);
+    void removePairAt(int index);
+    void resizePairs(int numSlots);
+    int numPairs() const { return m_numPairsAndFlags & ~kDontDeallocateFlag; }
 
     PairSlot* m_pairs = nullptr;
     std::int32_t m_numPairsAndFlags = 0;
@@ -164,6 +210,14 @@ public:
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
     static void destroyAndFreeFromBase(ConstraintListener* base);
 
+    using CollisionFilter::isCollisionEnabled;
+    HK_FORWARDING_FILTER_QUERIES(ConstrainedSystemFilter)
+
+    // A new non-contact constraint drops the contact agent already running between
+    // its bodies.
+    virtual void constraintAddedCallback(sly::physics::Constraint* constraint);
+    static void constraintAddedCallbackFromBase(ConstraintListener* base, sly::physics::Constraint* constraint);
+
 private:
     const CollisionFilter* m_otherFilter = nullptr;
 };
@@ -215,6 +269,13 @@ public:
 
     bool isCollisionEnabled(std::uint32_t infoA, std::uint32_t infoB) const;
 
+    // Layer table edits, always symmetric: one layer pair, or every layer of the
+    // first bit set against every layer of the second.
+    void enableCollisionsBetween(int layerA, int layerB);
+    void disableCollisionsBetween(int layerA, int layerB);
+    void enableCollisionsUsingBitfield(std::uint32_t layerBitsA, std::uint32_t layerBitsB);
+    void disableCollisionsUsingBitfield(std::uint32_t layerBitsA, std::uint32_t layerBitsB);
+
     // The filter entry points (hkpCollidableCollidableFilter, hkpShapeCollectionFilter,
     // hkpRayShapeCollectionFilter and hkpRayCollidableFilter), with their entries
     // through the interface bases.
@@ -247,10 +308,25 @@ private:
 };
 
 // hkpGroupCollisionFilter: the older 32-group bitmask filter.
+// hkpGroupCollisionFilter (the older group filter): a filter word is a bit set of up to
+// 32 groups; each group has the bit set of groups it collides with. Words without any
+// group collide as m_noGroupCollisionEnabled says.
 class GroupCollisionFilter : public CollisionFilter {
 public:
     ~GroupCollisionFilter() override = default;
     HK_TRIVIAL_FILTER_DTORS(GroupCollisionFilter)
+
+    bool isCollisionEnabled(std::uint32_t groupsA, std::uint32_t groupsB) const;
+
+    using CollisionFilter::isCollisionEnabled;
+    bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
+    static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                           const Collidable& b);
+    HK_FORWARDING_FILTER_QUERIES(GroupCollisionFilter)
+
+private:
+    bool m_noGroupCollisionEnabled = true;
+    std::uint32_t m_collisionGroups[32] = {};
 };
 
 // hkpDisableEntityCollisionFilter: disables every collision of the listed bodies. It
@@ -262,6 +338,11 @@ public:
     HK_TRIVIAL_FILTER_DTORS(DisableEntityCollisionFilter)
     static void destroyFromBase(EntityListener* base);
     static void destroyAndFreeFromBase(EntityListener* base);
+
+    // hkpEntityListener: a listed body leaving the world drops off the list and
+    // stops being listened to.
+    void entityRemovedCallback(sly::physics::Body* entity);
+    static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
 
 private:
     Array<sly::physics::Body*> m_disabledEntities;

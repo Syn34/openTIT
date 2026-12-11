@@ -180,6 +180,11 @@ namespace resource_manager {
 // @func 0x006769A4 StaticInit_resource_manager
 const HeaderConstants kConstants;
 HTimer gAddResourceTimer("add resource");
+
+// NOTE: the item at 0x00676888 clears one word; the code after it (0x00676894) is the
+// construct/destroy body of the "add resource" timer above.
+// @func 0x00676888 ClearWord
+void ClearWord(uint32_t* word) { *word = 0; }
 }  // namespace resource_manager
 
 namespace debug_params {

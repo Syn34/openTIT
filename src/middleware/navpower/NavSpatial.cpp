@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
 
@@ -13,8 +14,8 @@ namespace navpower::spatial {
 
 namespace {
 
-// NOTE: the original reads "largest float" from runtime-initialised globals
-// (0x011AD62C, 0x011AD9BC); both hold FLT_MAX.
+// The original reads "largest float" from globals that static initialisers set to FLT_MAX
+// (0x011AD62C is filled from the constant 0x7F7FFFFF; 0x011AD9BC likewise).
 constexpr float kFar = std::numeric_limits<float>::max();
 
 Vec3 Sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -142,13 +143,65 @@ Vec3 ClosestPointProjected(const Area& area, const Vec3& normal, int axis, bool 
 // @func 0x00A742E8 ClosestPointProjectedY
 // @func 0x00A74678 ClosestPointProjectedZ
 // NOTE: the size recorded for 0x00659BB4 (5044 bytes) also spans two unreferenced routines
-// at 0x00659E00 and 0x0065A524 (edge walks built on 0x006581D0 / 0x00659340); no code
-// reaches them and they are not reproduced.
+// at 0x00659E00 and 0x0065A524 (edge walks built on 0x006581D0 / 0x00659340, reached only
+// through the dispatcher 0x0065AF68); they are not reproduced here yet.
+// @func 0x00658D24 ClosestPointOnAreaBoundary
+float ClosestPointOnAreaBoundary(const Area& area, const Vec3& p, Vec3* out, AreaEdgeRef* outEdge) {
+    float bestSq = kFar;
+    const int32_t n = static_cast<int32_t>(area.EdgeCount());
+    for (int32_t i = 0; i < n; ++i) {
+        const Vec3& a = area.Corner(static_cast<uint32_t>(i));
+        const Vec3 e = Sub(area.Corner(static_cast<uint32_t>((i + 1) % n)), a);
+        float t = Dot(e, Sub(p, a)) / (LengthSq(e) + 1.0842022e-19f);
+        t = std::min(std::max(t, 0.0f), 1.0f);
+        const Vec3 q = Add(a, Scale(e, t));
+        const float dSq = LengthSq(Sub(q, p));
+        if (dSq < bestSq) {
+            bestSq = dSq;
+            *outEdge = {&area, i};
+            *out = q;
+        }
+    }
+    return bestSq;
+}
+
+// @func 0x00617A48 EdgeSegment::Init
+void EdgeSegment::Init(const AreaEdgeRef& ref) {
+    // NOTE: the original reads the corners even without an area; the port requires one.
+    const Area& area = *ref.area;
+    edge_0 = &area.Edges()[ref.edge];
+    items_2C = PodArray<uint32_t>{};
+    items_2C.category = r13::g_wordArrayCategory;
+    start_4 = area.Corner(static_cast<uint32_t>(ref.edge));
+    end_10 = area.Corner(static_cast<uint32_t>((ref.edge + 1) % static_cast<int32_t>(area.EdgeCount())));
+    const Vec3 d = Sub(end_10, start_4);
+    length_1C = std::sqrt(LengthSq(d));
+    direction_20 = length_1C > 1.0842022e-19f ? Scale(d, 1.0f / length_1C) : small::g_defaultVector;
+}
+
+// @func 0x00658060 PointInAreaPrism
+bool PointInAreaPrism(const Vec3& p, const Area& area, const Vec3& normal, float tolerance) {
+    const int32_t n = static_cast<int32_t>(area.EdgeCount());
+    if (n <= 0) return true;
+    Vec3 prev = area.Corner(static_cast<uint32_t>(n - 1));
+    for (int32_t i = 0; i < n; ++i) {
+        const Vec3& cur = area.Corner(static_cast<uint32_t>(i));
+        const Vec3 inward = Cross(normal, Sub(cur, prev));
+        const float side = Dot(inward, Sub(p, prev));
+        if (side < 0.0f && -tolerance * std::sqrt(LengthSq(inward)) > side) return false;
+        prev = cur;
+    }
+    return true;
+}
+
+Vec3 AreaNormal(const Area& area) {
+    const Vec3& origin = area.Corner(0);
+    return SafeNormalize(Cross(Sub(area.Corner(1), origin), Sub(area.Corner(area.NormalVertex()), origin)));
+}
+
 // @func 0x00659BB4 ClosestPointOnArea
 Vec3 ClosestPointOnArea(const Area& area, const Vec3& p, int32_t* outEdge) {
-    const Vec3& origin = area.Corner(0);
-    const Vec3 normal = SafeNormalize(
-        Cross(Sub(area.Corner(1), origin), Sub(area.Corner(area.NormalVertex()), origin)));
+    const Vec3 normal = AreaNormal(area);
     int axis = 0;
     if (std::fabs(normal.z) > 0.5f)
         axis = 2;
@@ -309,6 +362,81 @@ void* NodePool::Take() {
     return node;
 }
 
+// @func 0x0067A4A4 NodePool::ReserveChunks
+void NodePool::ReserveChunks(int32_t chunks) {
+    void** tail = nullptr;  // link word of the last chunk
+    for (void* c = chunks_C; c; c = *static_cast<void**>(c)) tail = static_cast<void**>(c);
+    for (int32_t i = static_cast<int32_t>(chunkCount_14); i < chunks; ++i) {
+        auto* chunk = static_cast<void**>(Heap().Allocate(elementSize_0 * perChunk_4 + 4, category_8));
+        *chunk = nullptr;
+        if (tail)
+            *tail = chunk;
+        else
+            chunks_C = chunk;
+        tail = chunk;
+        ++chunkCount_14;
+    }
+}
+
+// @func 0x0065B320 PointList::Add
+PointNode* PointList::Add(const Vec3& p, uint32_t value) {
+    auto* node = static_cast<PointNode*>(pool_C->Take());
+    node->point_8 = p;
+    node->prev_4 = nullptr;
+    node->next_0 = nullptr;
+    node->value_14 = value;
+    node->flags_18 = (node->flags_18 & 0x2000FFFFu) | 0x43FF0000u;
+    if (head_0) {
+        node->next_0 = head_0;
+        head_0->prev_4 = node;
+    }
+    head_0 = node;
+    return node;
+}
+
+// @func 0x0065B864 OwnedRecordList::Add
+OwnedRecord* OwnedRecordList::Add(void* owner) {
+    auto* rec = static_cast<OwnedRecord*>(pool_14->Take());
+    rec->items_24 = PodArray<uint32_t>{};
+    rec->items_24.category = r13::g_wordArrayCategory;
+    rec->vector_10 = {0.0f, 0.0f, 0.0f};
+    rec->next_0 = nullptr;
+    rec->prev_4 = nullptr;
+    rec->flags_34 &= 0x3FFFFFFFu;
+    rec->owner_8 = owner;
+    rec->field_C = 0;
+    rec->field_1C = 0;
+    rec->field_20 = 0;
+    if (head_8) {
+        rec->next_0 = head_8;
+        head_8->prev_4 = rec;
+    }
+    head_8 = rec;
+    return rec;
+}
+
+// @func 0x0065B980 TrackingRecordList::Add
+TrackingRecord* TrackingRecordList::Add() {
+    auto* rec = static_cast<TrackingRecord*>(pool_10->Take());
+    for (uint32_t& v : rec->vector_20) v = 0;
+    rec->id_34 = -1;
+    rec->field_30 = 0;
+    rec->field_1C = 0;
+    rec->flags_48 = (rec->flags_48 & 0x207u) | 0x200u;
+    rec->next_0 = nullptr;
+    rec->prev_4 = nullptr;
+    rec->field_44 = 0;
+    for (uint32_t& v : rec->fields_8) v = 0;
+    rec->field_2C = 0;
+    for (uint32_t& v : rec->fields_38) v = 0;
+    if (head_4) {
+        rec->next_0 = head_4;
+        head_4->prev_4 = rec;
+    }
+    head_4 = rec;
+    return rec;
+}
+
 namespace {
 struct BuildTask {
     BvhItem** items;
@@ -388,6 +516,18 @@ void Bvh::Build(const PodArray<BvhItem>& input) {
     Heap().Free(order);
 }
 
+// @func 0x0066C3B4 Bvh::GrowToContain
+void Bvh::GrowToContain(BvhNode* node, const small2::Box& box) {
+    for (; node; node = node->parent_C) {
+        small2::Box& b = node->box_10;
+        const bool contains = b.min.x <= box.min.x && b.min.y <= box.min.y && b.min.z <= box.min.z &&
+                              b.max.x >= box.max.x && b.max.y >= box.max.y && b.max.z >= box.max.z;
+        if (contains) return;
+        b.min = {std::min(b.min.x, box.min.x), std::min(b.min.y, box.min.y), std::min(b.min.z, box.min.z)};
+        b.max = {std::max(b.max.x, box.max.x), std::max(b.max.y, box.max.y), std::max(b.max.z, box.max.z)};
+    }
+}
+
 // @func 0x00A75A20 BvhCursor::MinHeap::Push
 void BvhCursor::MinHeap::Push(const BvhNode* node, float key) {
     slots.PushBack({node, key});
@@ -461,6 +601,36 @@ void BvhCursor::Next() {
         }
     }
     done_24 = true;
+}
+
+// @func 0x0066C50C BvhPointCursor::Begin
+void BvhPointCursor::Begin(const small::Vec4& query, const Bvh& tree) {
+    point_0 = {query.x, query.y, query.z};
+    tolerance_C = query.w;
+    done_414 = false;
+    stack_10[0] = tree.root_0;
+    if (!tree.root_0) {
+        top_410 = nullptr;  // NOTE: as in the original; Current() must not be used
+        done_414 = true;
+        return;
+    }
+    top_410 = &stack_10[1];
+    Advance();
+}
+
+// @func 0x0066BBE4 BvhPointCursor::Advance
+void BvhPointCursor::Advance() {
+    while (top_410 > stack_10) {
+        const BvhNode* node = *--top_410;
+        if (node->word_0 & 0x80000000u) return;  // leaf: now current
+        const int axis = static_cast<int>((node->word_0 >> 28) & 7);
+        const float x = Component(point_0, axis);
+        const auto* first = static_cast<const BvhNode*>(node->first_4);
+        const BvhNode* second = node->second_8;
+        if (x - Component(first->box_10.max, axis) < tolerance_C) *top_410++ = first;
+        if (Component(second->box_10.min, axis) - x < tolerance_C) *top_410++ = second;
+    }
+    done_414 = true;
 }
 
 // ---- graph index ---------------------------------------------------------------------------
@@ -570,6 +740,104 @@ void FindClosestAreas(SpaceGraphs& space, const Vec3& p, const AreaFilter* filte
     out.Reserve(found.count);
     for (int32_t i = 0; i < found.count; ++i) out.PushBack(found.data[i].area);
     query.nearest_8.entries.Release();
+}
+
+float g_closestAreaSearchRadius = kFar;
+
+// @func 0x0066562C AreaTraversalClass
+uint32_t AreaTraversalClass(const Area& area, const AreaFilter& filter) {
+    const uint32_t excluded = area.ExcludeBits();
+    const bool hit = filter.mode_0 == 0 ? (filter.exclusion_4 & excluded) != 0
+                                        : (filter.exclusion_4 & ~excluded) == 0;
+    uint32_t cls = 1;
+    if (hit) {
+        if (area.IsDynamic()) return 0xFFFFFFFFu;
+        cls = (area.shape_2C >> 16) & 0xF;
+    }
+    if (area.includeBits_24 != 0 && (filter.inclusion_8 & area.includeBits_24) == 0) return 0xFFFFFFFFu;
+    return std::max(cls, (area.shape_2C >> 20) & 0xF);
+}
+
+// @func 0x00615220 AreaTreeIterator::Current
+const Area* AreaTreeIterator::Current() const {
+    const Area* area = nullptr;
+    if (!dynamicPhase_428) {
+        area = reinterpret_cast<const Area*>(graph_10->areaBase_8 + (top_424->node->word_0 & 0x7FFFFFFFu));
+    } else if (subAreas_42C.owner_4 < subAreas_42C.owners_0->count_68) {
+        area = static_cast<const Area*>(subAreas_42C.owners_0->data_64[subAreas_42C.owner_4]);
+    }
+    if (area && area->subAreas_4 && area->subAreas_4->count_0 != 0) return subAreas_42C.current_8;
+    return area;
+}
+
+// @func 0x006150D4 GraphAreaCursor::EnterSubAreas
+void GraphAreaCursor::EnterSubAreas() {
+    const Area* area;
+    if (static_0 < staticEnd_4) {
+        area = static_0;
+    } else {
+        if (dynamicIndex_10 >= dynamic_C->count_68) return;
+        area = static_cast<const Area*>(dynamic_C->data_64[dynamicIndex_10]);
+    }
+    const area::AreaList* list = area->subAreas_4;
+    if (list && static_cast<int32_t>(list->count_0) > 0) {
+        sub_14 = list->First();
+        subCount_18 = list->count_0;
+    } else {
+        sub_14 = nullptr;
+        subCount_18 = 0;
+    }
+    subIndex_1C = 0;
+}
+
+// @func 0x006577C4 AreaBounds
+small2::Box AreaBounds(const Area& area) {
+    small2::Box box{{kFar, kFar, kFar}, {-kFar, -kFar, -kFar}};
+    for (uint32_t i = 0; i < area.EdgeCount(); ++i) {
+        const Vec3& c = area.Corner(i);
+        box.min = {std::min(box.min.x, c.x), std::min(box.min.y, c.y), std::min(box.min.z, c.z)};
+        box.max = {std::max(box.max.x, c.x), std::max(box.max.y, c.y), std::max(box.max.z, c.z)};
+    }
+    return box;
+}
+
+// @func 0x0066851C MaxDistanceFrom
+float MaxDistanceFrom(const Vec3* points, int32_t count, const Vec3& center) {
+    float maxSq = 0.0f;
+    for (int32_t i = 0; i < count; ++i) maxSq = std::max(maxSq, LengthSq(Sub(points[i], center)));
+    return std::sqrt(maxSq);
+}
+
+namespace {
+SpaceGraphs* LayerGraphs(const area::SpaceGraphs& graphs, uint32_t layer) {
+    if (layer > 31) return nullptr;
+    // NOTE: the plan layer object doubles as the graph index owner (SpaceGraphs view).
+    return reinterpret_cast<SpaceGraphs*>(const_cast<area::PlanLayer*>(graphs.table_4->layers_8[layer]));
+}
+}  // namespace
+
+// @func 0x0061B6E0 FindClosestAreasInLayer
+void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+                             const AreaFilter* filter, float radius, int32_t limit,
+                             HeapArray<const Area*>& out) {
+    if (SpaceGraphs* g = LayerGraphs(graphs, layer)) FindClosestAreas(*g, localPos, filter, radius, limit, out);
+}
+
+// @func 0x0061B71C FindClosestArea
+const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter* filter, float radius) {
+    HeapArray<const Area*> found;
+    found.category = r13::g_wordArrayCategory;
+    FindClosestAreas(layer, p, filter, radius, 1, found);
+    const Area* closest = found.count != 0 ? found.data[0] : nullptr;
+    if (found.data) r8::Memory().Free(found.data);
+    return closest;
+}
+
+// @func 0x0061C4A0 FindClosestAreaInLayer
+const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+                                   const AreaFilter* filter) {
+    SpaceGraphs* g = LayerGraphs(graphs, layer);
+    return g ? FindClosestArea(*g, localPos, filter, g_closestAreaSearchRadius) : nullptr;
 }
 
 template struct PodArray<BvhItem>;

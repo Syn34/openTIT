@@ -389,6 +389,7 @@ namespace {
 // damping along the segment, then gravity and wind, pinned ends held,
 // semi-implicit integration with world damping, and the node directions
 // and distances refreshed for the next step.
+// @func 0x001BC0F0 StepRopeSolver
 void StepRopeSolver(RopeEntity::SolverJob& job)
 {
     using Node = RopeEntity::SolverNode;

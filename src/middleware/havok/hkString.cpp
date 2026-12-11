@@ -28,7 +28,11 @@ int String::memCmp(const void* a, const void* b, int numBytes) { return std::mem
 // @func 0x007D40D0 hkMemUtil::memSet (identical copy)
 void String::memSet(void* dst, int value, int numBytes) { std::memset(dst, value, std::size_t(numBytes)); }
 
+// memmove covers both hkMemUtil copies: the backwards copy (word-wise when the
+// pointers and size allow) and memMove, which picks the copy direction.
 // @func 0x007CE17C hkString::memMove
+// @func 0x007D4120 hkMemUtil::memMove
+// @func 0x007D3F08 hkMemUtil::memCpyBackwards
 void String::memMove(void* dst, const void* src, int numBytes) { std::memmove(dst, src, std::size_t(numBytes)); }
 
 // @func 0x007CE1FC hkString::strChr

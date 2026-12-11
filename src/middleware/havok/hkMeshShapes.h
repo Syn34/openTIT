@@ -24,6 +24,20 @@ public:
     Vector4 m_extrusion{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
+// hkpConvexTranslateShape / hkpConvexTransformShape (as built for a container
+// child): a convex child placed by a translation or a full transform.
+enum : std::uint8_t { kShapeTypeConvexTranslate = 10, kShapeTypeConvexTransform = 11 };
+class ConvexTranslateShape : public Shape {
+public:
+    const Shape* m_childShape = nullptr;
+    Vector4 m_translation{0.0f, 0.0f, 0.0f, 0.0f};
+};
+class ConvexTransformShape : public Shape {
+public:
+    const Shape* m_childShape = nullptr;
+    Transform m_transform;
+};
+
 // hkpTriangleUtil::isDegenerate: a triangle without usable area (or a sliver whose
 // height is negligible against its longest edge).
 bool isDegenerateTriangle(const Vector4& a, const Vector4& b, const Vector4& c, float tolerance = 1e-7f);
@@ -118,6 +132,45 @@ protected:
 class FastMeshShape : public MeshShape {
 public:
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
+};
+
+// --- hkpCompressedMeshShape -------------------------------------------------------------
+// Quantised triangle chunks plus lone "big" triangles and convex pieces. A key holds
+// the chunk id in its top m_bitsPerIndex bits (0 = big triangles, all ones = convex
+// pieces, otherwise chunk id - 1) and the triangle / piece index below. Only the
+// material lookup is modelled here; key walking and child construction are left to
+// the derived port shape.
+class CompressedMeshShape : public ShapeCollection {
+public:
+    enum MaterialType : std::uint8_t {
+        MaterialNone = 0, MaterialSingleValuePerChunk = 1,
+        MaterialOneByte = 2, MaterialTwoBytes = 3, MaterialFourBytes = 4,
+    };
+    struct BigTriangle {
+        std::uint16_t a, b, c;
+        std::uint32_t material;   // +0x08
+        std::uint16_t weldingInfo;
+        std::uint16_t transformIndex;
+    };
+    struct Chunk {
+        std::uint32_t materialInfo = 0;   // +0x40: single material, or offset into the per-triangle table
+        std::uint16_t reference = 0xFFFF; // +0x44: chunk whose data this one shares, 0xFFFF = own
+    };
+
+    ShapeKey getFirstKey() const override;
+    std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+
+    int m_bitsPerIndex = 17;                         // +0x1C (bits of the chunk id)
+    std::uint32_t m_wIndexMask = 0;                  // +0x24
+    MaterialType m_materialType = MaterialNone;      // +0x2D
+    const std::uint32_t* m_materials = nullptr;      // +0x30 (four-byte material indices)
+    const std::uint16_t* m_materials16 = nullptr;    // +0x3C
+    const std::uint8_t* m_materials8 = nullptr;      // +0x48
+    const BigTriangle* m_bigTriangles = nullptr;     // +0x6C
+    const Chunk* m_chunks = nullptr;                 // +0x78
+    std::uint32_t m_defaultCollisionFilterInfo = 0;  // +0xC0
+    const std::uint8_t* m_meshMaterials = nullptr;   // +0xC4: each starts with its filter info
+    std::uint16_t m_materialStriding = 0;            // +0xC8
 };
 
 } // namespace hk

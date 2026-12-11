@@ -457,6 +457,11 @@ public:
     // parameter, the frame the character keeps on it (identity translation
     // on a track) and the spline's kind (0x0012919C).
     ape::world::ApeSplineInstance* AttachedSpline(float* t, ape::Matrix34* frame, uint32_t* kind);
+    // Moves the character's position along the spline it rides (state 3)
+    // or approaches (air state, approach step) to `t`. With `abortApproach`
+    // an approach is dropped instead: the character falls (air mode, fall
+    // step, no air jump). Used when a chain changes its link count.
+    void RetargetSplineT(float t, bool abortApproach);
     // The character is disguised for the running job: class bit 24, the
     // costume state (layer 0 state 1, layer 1 state 7), or class bit 5 on a
     // player whose definition names the current episode's id (0x00129894).
@@ -464,6 +469,20 @@ public:
     // Records the transform, the two state layers and (on a rail) the spline
     // and parameter as the restore point (+0x240..) (0x00129D94).
     void StoreRestorePoint();
+    // Puts the character back at its restore point (0x0012C250): the
+    // reaction component resets, the invulnerable time starts, the body is
+    // re-added to the world; a disguised character restored onto a spline
+    // whose ability it lacks becomes Sly again. The tracked goal's
+    // checkpoint for this character (else the player's default slot) may
+    // replace the point: an entity (raised by the checkpoint's height) or a
+    // point instance. Then the transform and the two state layers are
+    // restored, the character settles or re-attaches to its rail, and the
+    // camera drops every mode but the default one (which reloads its
+    // target settings).
+    void RespawnAtRestorePoint();
+    // Re-enters the spline attach (state 3) at the restore point's spline
+    // and parameter, with its facing spline and jump kind.
+    void ResumeRestoreSpline();
     // Starts a timed fade from `fromAlpha` to `toAlpha` (0x00129488).
     // `materials` (copied, `count` entries) holds one replacement material
     // per mesh part of the geometry, drawn while the fade runs (the
@@ -501,7 +520,19 @@ public:
     bool Damage(float amount, Entity* source, uint32_t type) override;
     // Friendly-fire test of the hit reactions.
     bool IsFriendlyHit(const Entity* attacker) const;
-    // Applies a hit's damage, knockback and reaction (0x00125A80, not ported).
+    // Projects the jump ahead and picks the attach spline to grab
+    // (0x0012A840): the body's feet and then its hands (each pass for the
+    // spline kinds it may grab) follow the ballistic path from
+    // Attach.ProjectTimeMin in ProjectNSteps steps; the closest spline
+    // inside the step's ellipsoid (radius growing from ProjectRadiusMin to
+    // ...Max) wins, later steps penalised by ProjectDistFactor and the
+    // spline just let go of scaled by ProjectRegrabFactor. The candidates
+    // are the climb highlights (Attach.Mode bit 0) or the splines near the
+    // path; Mode bit 2 instead takes the candidate closest to the screen
+    // centre. Writes the parameter and the time of flight; null if none.
+    ape::world::ApeSplineInstance* ProjectAttachSpline(float* outT, float* outTime,
+                                                       const ape::world::ApeSplineInstance* regrab);
+    // Applies a hit's damage, knockback and reaction (0x00125A80).
     void ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit, uint32_t type);
 
     // Counted references at +0x1A4 / +0x1AC (0x00121E8C / 0x00121F10).
@@ -583,7 +614,7 @@ public:
     Entity* carried = nullptr;                      // 0x1A8 entity held in the hands (counted)
     Entity* reference1AC = nullptr;                 // 0x1AC counted
     int32_t skinMode = kSkin_Default;               // 0x1B0 SkinMode
-    float field_1B4 = 0.0f;                         // 0x1B4 cleared by ResetState; counts down in OnMessage. NOTE: role unknown
+    float field_1B4 = 0.0f;                         // 0x1B4 hit stun lockout: new hits are ignored while positive (set from the reaction / aim dodge); counts down in OnMessage
     // 0x1B8 poison left (seconds): while it runs the character takes
     // poisonDamageRate per second (see OnMessage); cleared by ResetState / ResetFade.
     float poisonTime = 0.0f;

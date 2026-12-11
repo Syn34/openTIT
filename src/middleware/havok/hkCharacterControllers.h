@@ -105,6 +105,12 @@ public:
     static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
     static void entityDeletedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
 
+    // hkpWorldPostSimulationListener: runs the step's queued events through the
+    // per-body state machine, fires the enter / leave callbacks and rebuilds the
+    // overlapping-body list (kept sorted by body uid).
+    void postSimulationCallback(sly::physics::World* world);
+    static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world);
+
 private:
     void detachFromWorld(sly::physics::World* world);
 
@@ -120,6 +126,9 @@ private:
         sly::physics::Body* body;
         std::int32_t operation;
     };
+    // Queue order: by body uid, then by arrival.
+    static bool eventLess(const EventInfo& a, const EventInfo& b);
+    static void sortEvents(EventInfo* events, int count);
 
     Array<sly::physics::Body*> m_overlappingBodies;   // counted references
     Array<EventInfo> m_eventQueue;

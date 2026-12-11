@@ -11,6 +11,7 @@
 
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSmall3.h"
 
 namespace navpower::area {
 
@@ -105,7 +106,8 @@ struct SpaceGraphs {
 struct Space {
     uint32_t pad_0[2];
     uint32_t id_8;
-    uint8_t pad_C[0xBC - 0xC];
+    uint8_t pad_C[0x7C - 0xC];
+    small3::Mat44 toLocal_7C;  // world -> space frame
     const SpaceGraphs* graphs_BC;
 
     const Graph* FindGraph(uint32_t layer, uint32_t graphIndex) const;

@@ -28,6 +28,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <mutex>
 #include <vector>
 
 namespace sly {
@@ -458,6 +459,15 @@ struct RayResult {
     float fraction = 1.0f;
     ape::Vec3 normal{ 0.0f, 0.0f, 0.0f, 0.0f };
     WorldObject* object = nullptr;
+
+    // Back to "nothing hit": full fraction, no object (the normal is left as
+    // it is; it means nothing without a hit).
+    // @func 0x00736A50 hkpWorldRayCastOutput::reset
+    void Reset()
+    {
+        fraction = 1.0f;
+        object = nullptr;
+    }
 };
 
 // One body touching another right now (an hkpRootCdPoint of the
@@ -535,6 +545,17 @@ public:
     void QueueOperation(std::function<void()> operation);
     void ExecutePendingOperations();
     bool HasPendingOperations() const { return !m_pendingOperations.empty(); }
+    // Body changes (motion type, shape, mass) deferred while the world is
+    // locked (hkpWorld's pending body operations): queued per call and run
+    // together, in queue order, when the world is unlocked.
+    void QueueBodyOperation(std::function<void()> operation);
+    void ExecutePendingBodyOperations();
+
+    // Multithreading lock around world access (hkpWorld::lock / unlock): a
+    // recursive lock, plus the count of how deep the calling code holds it.
+    void Lock();
+    void Unlock();
+    int LockCount() const { return m_lockCount; }
 
     // Nearest object hit by the ray [from, to] whose filter word is accepted
     // against `filterInfo` (0 accepts everything).
@@ -611,6 +632,9 @@ private:
     int m_criticalLock = 0;
     bool m_executingPending = false;
     std::vector<std::function<void()>> m_pendingOperations;
+    std::vector<std::function<void()>> m_pendingBodyOperations;
+    std::recursive_mutex m_worldLock;
+    int m_lockCount = 0;
     uint32_t m_lastGroup = 0;
     uint32_t m_layerMask[32];
     bool m_stepping = false;

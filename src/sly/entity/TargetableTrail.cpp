@@ -2,6 +2,9 @@
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
 
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeObj.h"
+#include "sly/entity/CharacterHooks.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
 
@@ -173,6 +176,50 @@ bool TargetableA::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape
         found = true;
     }
     return found;
+}
+
+// @func 0x00187178 TargetableA::UpdateAim
+void TargetableA::UpdateAim()
+{
+    if (!model)
+        return;
+    EntityComponent* weapon = EntitySkin(this);
+    if (health <= 0.0f) {
+        if (weapon)
+            SkinSetFlag30(weapon, false);
+        return;
+    }
+
+    if (aiming) {
+        object->m_root->UpdateWorld(false, true);
+        const float c = ape::FastCos(aimAngle);
+        const float s = ape::FastSin(aimAngle);
+        const ape::Vec3& base = std::fabs(aimFrame.zAxis.y) > 0.9f ? aimFrame.yAxis : aimFrame.zAxis;
+        ape::Vec3 forward = { base.x * c + aimFrame.xAxis.x * s, 0.0f, base.z * c + aimFrame.xAxis.z * s, 0.0f };
+        ape::Vec3Normalize(forward);
+
+        ape::Matrix34 heading;
+        heading.xAxis = { forward.z, 0.0f, -forward.x, 0.0f };
+        heading.yAxis = { 0.0f, 1.0f, 0.0f, 0.0f };
+        heading.zAxis = forward;
+        heading.translation = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+        // The heading relative to the model's parent.
+        ape::Quat wanted, parent, parentInverse, local;
+        ape::QuatFromMatrix34(wanted, heading);
+        ape::QuatFromMatrix34(parent, model->GetParent()->GetWorld());
+        ape::QuatInverse(parentInverse, parent);
+        ape::QuatMul(local, wanted, parentInverse);
+        ape::QuatNormalizeInPlace(local);
+        ape::Matrix34 turned;
+        ape::Matrix34FromQuat(turned, local, model->GetLocal().translation);
+        model->SetLocal(turned);
+        model->MarkDirty();
+        object->m_root->MarkDirty();
+    }
+
+    if (weapon)
+        SkinSetFlag30(weapon, fireWhileAiming);
 }
 
 } // namespace entity

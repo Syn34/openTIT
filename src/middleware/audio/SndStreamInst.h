@@ -10,21 +10,63 @@ namespace snd::streaminst {
 using r16::ChannelParamSource;
 using r16::ChannelParamTarget;
 
-// One output channel of a stream (NOTE: 0x6A8 = its parameter target).
-struct StreamChannel {
-    uint8_t pad_0[0x6A8];
-    ChannelParamTarget* params_6A8;
+struct StreamVoice;
+
+// Asynchronous file player feeding a stream (operations table at +8).
+struct AsyncFilePlayer {
+    struct Ops {
+        uint8_t pad_0[0x28];
+        // Cancels the read queued for one channel; 0 when nothing was pending.
+        int32_t (*cancelRead_28)(int32_t request, uint32_t player, int32_t channel);
+        // Closes the player's request stream.
+        void (*close_2C)(int32_t request, uint32_t player, int32_t voiceId);
+    };
+    uint32_t pad_0[2];
+    const Ops* ops_8;
+    uint32_t id_C;
+    uint8_t pad_10[0x2DC - 0x10];
+    uint8_t state_2DC;  // 0x1F: running, 0x20: stop event sent
 };
 
-// Stream object behind the instance (field 0x57C); the channel table sits at +0x6B8.
-struct Stream {
-    uint8_t pad_0[0x6B8];
-    struct Channels {
-        uint8_t pad_0[0x1710];
-        StreamChannel* channels_1710[16];
-        uint8_t pad_1750[0x17C1 - 0x1750];
-        uint8_t count_17C1;
-    } channels_6B8;
+// Stream bookkeeping of a voice (at +0x6B8). The master voice of a stream keeps the table of
+// its channel voices here. (Formerly modelled separately as VoiceBlock / Stream::Channels.)
+struct StreamState {
+    uint8_t pad_0[0x1710];
+    StreamVoice* channels_1710[16];
+    int32_t request_1750;  // file-player request stream, -1 when closed
+    uint8_t pad_1754[0x179C - 0x1754];
+    AsyncFilePlayer* player_179C;       // player in use
+    AsyncFilePlayer* firstPlayer_17A0;  // first player attached since the last reset
+    AsyncFilePlayer* basePlayer_17A4;   // first player ever attached
+    uint32_t pad_17A8;
+    int32_t outstanding_17AC;  // reads still queued
+    int32_t state_17B0;        // 10: closed, 11: reopened
+    int32_t opened_17B4;       // number of times a player was attached
+    uint32_t pad_17B8;
+    int32_t field_17BC;
+    uint8_t flag_17C0;
+    uint8_t count_17C1;        // channel voices in channels_1710
+
+    void AdvanceState10To11();  // closed (10) -> reopened (11)
+    // Makes `player` current (and first / base player where those are still unset).
+    void SetDefaultTargets(AsyncFilePlayer* player);
+};
+
+// One voice of a multichannel stream. Every channel is a voice; the stream's master voice
+// (StreamInstance::stream_57C) also holds the channel table.
+struct StreamVoice {
+    uint32_t pad_0;
+    int32_t id_4;
+    uint8_t pad_8[0x6A8 - 0x8];
+    // Sound instance driving this voice (its parent chain leads to the StreamInstance).
+    // NOTE: also read through the ChannelParamTarget view for per-channel volume/angles.
+    ChannelParamTarget* params_6A8;
+    uint8_t pad_6AC[0x6B4 - 0x6AC];
+    uint8_t readPending_6B4;  // a read for this channel is queued in the file player
+    uint8_t pad_6B5[3];
+    StreamState state_6B8;
+
+    hand::SoundInstance* Owner() const { return reinterpret_cast<hand::SoundInstance*>(params_6A8); }
 };
 
 struct StreamInstance : hand::SoundInstance {
@@ -32,10 +74,15 @@ struct StreamInstance : hand::SoundInstance {
     hand::SoundParams params_31C;
     float channelVolume_3FC[16];      // current per-channel volume (fades toward volume_4 of 0x258)
     float channelVolumeStep_4BC[16];  // per-tick fade step (sign gives the direction)
-    Stream* stream_57C;
+    StreamVoice* stream_57C;          // master voice of the stream
     uint8_t state_584;                // 1: starting, 2: playing
+    uint8_t pad_585[0x58A - 0x585];
+    uint8_t pendingUpdate_58A;
     // NOTE: the original keeps this byte at +0x245, inside the base layout's tail.
     uint8_t started_245;
+
+    // @func 0x00701084 StreamInstance::MarkPending
+    void MarkPending() { pendingUpdate_58A = 1; }
 };
 
 // Applies `params` to up to `maxChannels` stream channels and queues the matching tree
@@ -48,5 +95,15 @@ void ReapplyStreamParams(StreamInstance* inst);
 // writes the result (scaled by the parent volume) to the channel voice and queues a volume
 // update when anything moved. Always 0.
 int32_t UpdateChannelVolumeFades(StreamInstance* inst);
+
+// Handler hook: asks a stream instance to update (stops a running linked stream first).
+// Returns 0 when the stream is neither starting nor forced.
+int32_t RequestStreamUpdate(hand::SoundInstance* inst, bool force);
+// sndi_CloseAsyncFilePlayer: cancels the queued channel reads of the voice's stream, closes
+// the player's request stream and resets the voice's stream state.
+void CloseAsyncFilePlayer(StreamVoice* voice, AsyncFilePlayer* player);
+
+extern int32_t g_asyncPlayersClosed;   // NOTE: synth state (0x00F8E958) +0x18
+extern int32_t g_lostChannelReads;     // NOTE: synth state (0x00F8E958) +0x20
 
 }  // namespace snd::streaminst

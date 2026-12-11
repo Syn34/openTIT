@@ -605,6 +605,13 @@ public:
     // The definition's vector 0x81785FF8 of `prop` (zero without a
     // definition) (0x001E1EE4).
     static ape::Vec3 DefField140(const Entity* prop);
+    // First live, damageable entity (type bit 1; with `skipBit13` not of
+    // type bit 13) whose collision lies in the box spanned by the points
+    // `near` and `far` along the aim frame's z axis, other than the turret
+    // and anything sharing its render id; null if none (0x001E1090).
+    // NOTE: the console takes the physics world as an argument and gives
+    // up without one; the PC query uses the active world.
+    Entity* FindTargetAlong(const ape::Matrix34& aim, float near, float far, bool skipBit13);
     // The aim frame: the base frame turned by the yaw about the world's y
     // axis (translation included), then pitched about its own x axis, with
     // normalised axes (0x001DC988).

@@ -101,6 +101,9 @@ public:
     float FindClosestParam(const Vec3& point, uint32_t* outSegment, float* outDistance) const;
 
     uint32_t GetNumPoints() const { return m_numPoints; }
+    // Changes the number of points in use, keeping the allocation (at most
+    // the capacity); used by owners that grow and shrink a spline in place.
+    void SetNumPoints(uint32_t numPoints) { m_numPoints = numPoints < m_capacity ? numPoints : m_capacity; }
     uint32_t GetCapacity() const { return m_capacity; }
     bool IsClosed() const { return m_closed; }
     bool GetFlag() const { return m_flag; }

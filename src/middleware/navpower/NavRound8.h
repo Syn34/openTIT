@@ -148,8 +148,14 @@ NavObjectF2C410* NewObjectF2C410();
 NavObjectF2C470* NewObjectF2C470();
 
 struct CountedObjectF2C428 {  // vtable 0x00F2C428, 0x14 bytes
+    struct Entry {
+        void* block;  // heap block owned by the entry
+        uint32_t extra;
+    };
     void* vtable_0;
-    uint32_t field_4, field_8, field_C;
+    Entry* entries_4;  // heap array {data, count, capacity}
+    int32_t count_8;
+    int32_t capacity_C;
     uint32_t refCount_10;
 };
 CountedObjectF2C428* NewCountedObject();
@@ -157,9 +163,16 @@ CountedObjectF2C428* NewCountedObject();
 struct TaskObjectF2C4B8 {  // vtable 0x00F2C4B8, 0x18 bytes
     void* vtable_0;
     uint8_t active_4;
-    uint32_t field_8, field_C, field_10;
+    uint32_t field_8;
+    void* taskset_C;  // SPURS task set (shut down and joined before it is freed)
+    void* buffer_10;
     int32_t id_14;
+
+    // Stops the object: releases the task set and the buffer (base part reset).
+    // NOTE: the port has no SPURS; the original's shutdown/join calls have no counterpart.
+    void Shutdown();
 };
+void DeleteTaskObject(TaskObjectF2C4B8* object);
 TaskObjectF2C4B8* NewTaskObject();
 
 // Owner of one heap buffer {data, count, capacity} at +4 (vtables 0x00F2C340, 0x00F2C2C0).
@@ -182,6 +195,18 @@ struct BufferOwnerF2C2C0 {
     virtual ~BufferOwnerF2C2C0();
     static void operator delete(void* p) { small::FreeNavObject(p); }
     HeapBuffer buffer_4;
+};
+// Adds an array of weak proxies (+0x18) that it lets go of on destruction (vtable 0x00F2C2A8).
+struct ProxyBufferOwner : BufferOwnerF2C2C0 {
+    struct Proxy {
+        void* target;
+        int32_t holders;
+    };
+    ~ProxyBufferOwner() override;
+    uint32_t pad_10[2];
+    Proxy** proxies_18 = nullptr;
+    int32_t proxyCount_1C = 0;
+    int32_t proxyCapacity_20 = 0;
 };
 
 // Mover puppet mode (mode 4 at +0x2F4); the client motion delegate sits at +0x308.
@@ -289,10 +314,13 @@ struct ChainOwner {
 
 // Box volume with its own transform (+0x84) and local bounds (+0xC4).
 struct BoxVolume {
-    uint8_t pad[0x84];
-    small3::Mat44 transform_84;
+    uint8_t pad[0x44];
+    small3::Mat44 toWorld_44;    // box frame -> world
+    small3::Mat44 transform_84;  // world -> box frame
     small3::Aabb bounds_C4;
     float DistanceTo(const Vec3& p) const;
+    // World-space bounding sphere: (center, radius) with radius = half the box diagonal.
+    small::Vec4 BoundingSphere() const;
     bool Contains(const Vec3& p, float margin) const;  // box grown by margin on every side
 };
 

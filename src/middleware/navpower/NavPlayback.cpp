@@ -1,6 +1,10 @@
 #include "middleware/navpower/NavPlayback.h"
 
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavSpatial.h"
 
 #include <vector>
 
@@ -188,15 +192,76 @@ bool PlayCheckBoxFit(RecordReader& r) {
 
 namespace navpower::api {
 
-// TODO(0x00632568 GetClosestAreas)
-void GetClosestAreas(const SharedRef&, const Vec3*, uint32_t, const PathSpec*, float, int32_t,
-                     spaces::AreaRef*) {}
+namespace {
+
+replay::SpaceHandle HandleOf(const SharedRef& space) {
+    return reinterpret_cast<replay::SpaceHandle>(&space);
+}
+// The first words of a path spec are its area filter (mode, exclusion, inclusion).
+spatial::AreaFilter FilterOf(const PathSpec* spec) {
+    return {spec->obstacleMode, spec->obstacleBlockageFlags, spec->areaUsageFlags};
+}
+spaces::Trackable* AsTrackable(const area::Area* a) {
+    return reinterpret_cast<spaces::Trackable*>(const_cast<area::Area*>(a));
+}
+
+}  // namespace
+
+// NOTE: with profiling enabled the original also times these queries into a profiler slot.
+// @func 0x00632568 GetClosestAreas
+int32_t GetClosestAreas(const SharedRef& space, const Vec3* pos, uint32_t layer, const PathSpec* spec,
+                        float radius, int32_t maxNumAreas, spaces::AreaRef* outAreas) {
+    NavLock lock;
+    replay::LogGetClosestAreas(HandleOf(space), pos, layer, spec, radius, maxNumAreas);
+    if (layer > 31) {
+        async::ReportError("GetClosestAreas called with invalid layer number = %u (valid range is from 0 to %u)\n",
+                           layer, 31u);
+        return 0;
+    }
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj || maxNumAreas <= 0) return 0;
+
+    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const spatial::AreaFilter filter = FilterOf(spec);
+    HeapArray<const area::Area*> found;
+    found.category = r13::g_wordArrayCategory;
+    spatial::FindClosestAreasInLayer(*spaceObj->graphs_BC, local, layer, &filter, radius, maxNumAreas, found);
+
+    for (int32_t i = 0; i < found.count; ++i) outAreas[i].Set(spaceObj, AsTrackable(found.data[i]));
+    const int32_t count = found.count;
+    if (found.data) r8::Memory().Free(found.data);
+    return count;
+}
 // TODO(0x0062D874 IsStraightLineReachable)
 bool IsStraightLineReachable(const SharedRef&, const Vec3*, const Vec3*, uint32_t, const PathSpec*) {
     return false;
 }
-// TODO(0x00630C08 GetClosestArea)
-void GetClosestArea(spaces::AreaRef*, const SharedRef&, const Vec3*, uint32_t, const PathSpec*) {}
+// @func 0x00630C08 GetClosestArea
+void GetClosestArea(spaces::AreaRef* out, const SharedRef& space, const Vec3* pos, uint32_t layer,
+                    const PathSpec* spec) {
+    NavLock lock;
+    replay::LogGetClosestArea(HandleOf(space), pos, layer, spec);
+    // `out` is filled in as a new reference; what it held before is not released.
+    *out = spaces::AreaRef{};
+    if (layer > 31) {
+        async::ReportError("GetClosestArea called with invalid layer number = %u (valid range is from 0 to %u)\n",
+                           layer, 31u);
+        return;
+    }
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj) return;
+    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const spatial::AreaFilter filter = FilterOf(spec);
+    const area::Area* closest = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, local, layer, &filter);
+    out->Set(spaceObj, AsTrackable(closest));
+}
+// @func 0x00630F94 GetClosestAreaInDefaultSpace
+spaces::AreaRef* GetClosestAreaInDefaultSpace(spaces::AreaRef* out, const Vec3* pos, uint32_t layer,
+                                              const PathSpec* spec) {
+    GetClosestArea(out, spaces::DefaultSpaceFor("GetClosestArea"), pos, layer, spec);
+    return out;
+}
+
 // TODO(0x0062E5A8 CheckTriangleFit)
 bool CheckTriangleFit(const SharedRef&, const replay::Triangle*, float, uint32_t, const PathSpec*, void*) {
     return false;

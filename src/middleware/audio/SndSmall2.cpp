@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "middleware/audio/SndHandles.h"
 #include "platform/Platform.h"
 
 namespace snd::small2 {
@@ -76,19 +77,21 @@ void StateBlockAE0::Clear() { std::memset(bytes, 0, sizeof bytes); }
 void StateBlock40C::Clear() { std::memset(bytes, 0, sizeof bytes); }
 
 // @func 0x007036B0 FindTerminatorOrTail
-ChainObj* FindTerminatorOrTail(ChainObj* first) {
-    ChainObj* last = nullptr;
-    for (ChainObj* o = first; o; o = o->next_228) {
+hand::SoundInstance* FindTerminatorOrTail(hand::SoundInstance* first) {
+    hand::SoundInstance* last = nullptr;
+    for (hand::SoundInstance* o = first; o; o = o->parent_228) {
         last = o;
-        if (o->Kind() == kChainKindTerminator) break;
+        if (hand::HandleType(o->handle_0) == kChainKindTerminator) break;
     }
     return last;
 }
 
 // @func 0x007036E4 FindLastBeforeTerminator
-ChainObj* FindLastBeforeTerminator(ChainObj* first) {
-    ChainObj* last = nullptr;
-    for (ChainObj* o = first; o && o->Kind() != kChainKindTerminator; o = o->next_228) last = o;
+hand::SoundInstance* FindLastBeforeTerminator(hand::SoundInstance* first) {
+    hand::SoundInstance* last = nullptr;
+    for (hand::SoundInstance* o = first; o && hand::HandleType(o->handle_0) != kChainKindTerminator;
+         o = o->parent_228)
+        last = o;
     return last;
 }
 

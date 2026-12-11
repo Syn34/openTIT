@@ -6500,6 +6500,40 @@ struct ApproachData {
     float pushedTime;                         // +0x70 time the body has been held off its path
 };
 
+} // namespace
+
+// Part of 0x0012C250 (Character::RespawnAtRestorePoint).
+void Character::ResumeRestoreSpline()
+{
+    auto* attach = reinterpret_cast<AttachSplineData*>(StateData(0));
+    attach->spline = restoreSpline;
+    attach->t = restoreSplineT;
+    attach->facing = ape::world::FindChildSpline(*restoreSpline);
+    attach->jumpKind = uint8_t(restoreSpline->GetKind());
+    static_cast<components::PhysicsComponent*>(GetComponent00())->SetMovementMode(components::kPhysMode_Climb);
+}
+
+// Part of 0x001A8268 (ChainEntity::SetLinkCount).
+void Character::RetargetSplineT(float t, bool abortApproach)
+{
+    if (GetState(0) == 3) {
+        reinterpret_cast<AttachSplineData*>(StateData(0))->t = t;
+        return;
+    }
+    if (GetState(0) != 1 || GetState(1) != 2)
+        return;
+    if (!abortApproach) {
+        reinterpret_cast<ApproachData*>(StateData(1))->t = t;
+        return;
+    }
+    static_cast<components::PhysicsComponent*>(GetComponent00())->SetMovementMode(components::kPhysMode_Air);
+    SetState(0, 1);
+    SetState(1, 0);
+    reinterpret_cast<FallStateData*>(StateData(0))->moveFlags |= kMove_NoJump;
+}
+
+namespace {
+
 // Copies the approach record (the padding lanes keep the destination's values).
 // @func 0x0074CE30 CopyApproachData
 void CopyApproachData(ApproachData& dst, const ApproachData& src)

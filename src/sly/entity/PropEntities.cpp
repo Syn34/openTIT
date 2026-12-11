@@ -11,6 +11,9 @@
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/EntityDef.h"
 #include <cstdio>
+#include <algorithm>
+#include "sly/entity/Character.h"
+#include "sly/game/SlyGame.h"
 #include <cmath>
 #include "sly/entity/PhysicsHooks.h"
 #include "ape/math/ApeMath.h"
@@ -333,6 +336,42 @@ void ChainEntity::PlaceLinksOnSpline()
         links[i].object->SetLocalTransform(f);
         start = end;
     }
+}
+
+// @func 0x001A8268 ChainEntity::SetLinkCount
+void ChainEntity::SetLinkCount(uint32_t oldCount, uint32_t newCount)
+{
+    const float oldLinks = float(oldCount);
+    const float newLinks = float(newCount);
+    for (uint32_t i = 0; i < g_game->localPlayerCount; ++i) {
+        Entity* entity = g_game->Player(int(i)).character;
+        if (!entity || !entity->HasTypeBit(3))
+            continue;
+        auto* character = static_cast<Character*>(entity);
+        float t = 0.0f;
+        if (character->AttachedSpline(&t, nullptr, nullptr) != field_76C)
+            continue;
+
+        float newT = 0.0f;
+        if (newCount != 0) {
+            if (newCount < oldCount) {
+                newT = t * oldLinks / newLinks;
+            } else {
+                // Same link, shifted by the links added at the start.
+                const uint32_t link = std::min(uint32_t(t * oldLinks), oldCount - 1);
+                const float within = t * oldLinks - float(link);
+                newT = (float(link + newCount - oldCount) + within) / newLinks;
+            }
+        }
+        newT = std::max(0.0f, std::min(newT, 1.0f));
+        character->RetargetSplineT(newT, newCount < oldCount);
+    }
+
+    spline->m_spline.SetNumPoints(newCount + 1);
+    spline->UpdateBounds(false);
+    field_76C->SetVisible(newCount != 0, false);
+    if (newCount != 0)
+        field_76C->MarkDirty();
 }
 
 // @func 0x001A7FE8 ChainEntity::Release

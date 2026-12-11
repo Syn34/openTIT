@@ -55,7 +55,8 @@ struct SoundInstance {
     uint8_t pad_21C[0x220 - 0x21C];
     SoundInstance* prevActive_220;  // active handler list links
     SoundInstance* nextActive_224;
-    void* channelParent_228;  // NOTE: parent ChannelParamTarget for per-channel inheritance (streams)
+    // Owning (parent) instance; also the parent whose channel params streams inherit.
+    SoundInstance* parent_228;
     SoundInstance* firstChild_22C;
     SoundInstance* nextSibling_230;
     uint8_t pad_234[2];

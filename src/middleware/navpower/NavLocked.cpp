@@ -2,6 +2,7 @@
 #include "middleware/navpower/NavLocked.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavReplaySpecs.h"
@@ -247,6 +248,49 @@ bool Mover::IsBlockedByRepulsor() {
     const bool blocked = reinterpret_cast<const small3::PolicyMover*>(this)->IsFast();
     replay::LogMoverIsBlockedByRepulsor(replayId_140, blocked);
     return blocked;
+}
+
+// @func 0x0062DEAC GetLinkData
+replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* linkHandle) {
+    NavLock lock;
+    const LinkObject* link = *linkHandle ? **linkHandle : nullptr;
+    if (link) {
+        *out = link->data_20;
+        return out;
+    }
+    const float unit = small2::GetCurrentContextValue();
+    out->layerMask = 0xFFFFFFFFu;
+    out->type = 0;
+    out->bidirectional = true;
+    out->linkUsageFlags = 0xFFFFFFFFu;
+    out->penaltyMult = 1.0f;
+    out->maxSnapDist = unit * 4.0f;
+    out->mayUseDist = unit;
+    out->mustUseDist = 0.0f;
+    out->stopToUseLink = false;
+    out->flowTune.maxSimultaneous = 0;
+    return out;
+}
+
+float g_maxLinkDistance = std::numeric_limits<float>::max();
+
+// @func 0x0060EE50 ValidateLinkData
+void ValidateLinkData(replay::LinkData* d) {
+    if (d->maxSnapDist < 0.0f) d->maxSnapDist = small2::GetCurrentContextValue() * 4.0f;
+    if (d->mayUseDist < 0.0f) d->mayUseDist = small2::GetCurrentContextValue();
+    d->penaltyMult = tune::ClampTuneValue(d->penaltyMult, 0.1f, 15.0f, "LinkDat::m_penaltyMult");
+    const float maxDist = g_maxLinkDistance;
+    d->maxSnapDist = d->maxSnapDist > maxDist ? maxDist : std::max(d->maxSnapDist, 0.0f);
+    const float minMayUse = small2::GetCurrentContextValue() * 0.1f;
+    d->mustUseDist = d->mustUseDist > maxDist ? maxDist : std::max(d->mustUseDist, 0.0f);
+    d->mayUseDist = d->mayUseDist > maxDist ? maxDist : std::max(d->mayUseDist, minMayUse);
+    if (static_cast<int32_t>(d->flowTune.maxSimultaneous) < 0) d->flowTune.maxSimultaneous = 0x7FFFFFFF;
+}
+
+// @func 0x00637C3C SameHandle
+bool SameHandle(const uint32_t* a, const uint32_t* b) {
+    NavLock lock;
+    return *a == *b;
 }
 
 // @func 0x0062CC60 SetPlannerSystemParams

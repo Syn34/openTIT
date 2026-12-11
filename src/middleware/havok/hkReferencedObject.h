@@ -11,6 +11,11 @@ public:
     // How reference counts are updated: plain (single threaded) or under a global lock.
     enum class LockMode { None, Auto };
     static void setLockMode(LockMode mode);
+    // Holds the global reference-count lock across several operations.
+    static void lockAll();
+    static void unlockAll();
+    // addReference for callers that already hold the lock (or run single-threaded).
+    void addReferenceLockUnchecked() const;
 
     void addReference() const;
     void removeReference() const;

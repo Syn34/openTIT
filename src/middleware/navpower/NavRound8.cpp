@@ -3,6 +3,7 @@
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavSmall2.h"
 
+#include <cmath>
 #include <new>
 
 #include "middleware/audio/SndSmall2.h"
@@ -129,6 +130,43 @@ CountedObjectF2C428* NewCountedObject() {
     return o;
 }
 
+// @func 0x00A74CD0 ProxyBufferOwner::~ProxyBufferOwner
+ProxyBufferOwner::~ProxyBufferOwner() {
+    // Last first; a proxy whose last holder goes is detached from its target and freed.
+    for (int32_t i = proxyCount_1C - 1; i >= 0; --i) {
+        Proxy* p = proxies_18[i];
+        if (!p) continue;
+        if (--p->holders == 0) {
+            if (p->target) {
+                *static_cast<void**>(p->target) = nullptr;
+                p->target = nullptr;
+            }
+            Memory().Free(p);
+        }
+        proxies_18[i] = nullptr;
+    }
+    proxyCount_1C = 0;
+    if (proxies_18) Memory().Free(proxies_18);
+    proxies_18 = nullptr;
+    proxyCapacity_20 = 0;
+}
+
+// @func 0x0067D390 TaskObjectF2C4B8::Shutdown
+void TaskObjectF2C4B8::Shutdown() {
+    active_4 = 0;
+    if (taskset_C) Memory().Free(taskset_C);
+    taskset_C = nullptr;
+    Memory().Free(buffer_10);
+    field_8 = 0;
+    buffer_10 = nullptr;
+}
+
+// @func 0x0067D2B8 DeleteTaskObject
+void DeleteTaskObject(TaskObjectF2C4B8* object) {
+    object->Shutdown();
+    Memory().Free(object);
+}
+
 // @func 0x0067C850 NewTaskObject
 TaskObjectF2C4B8* NewTaskObject() {
     auto* o = static_cast<TaskObjectF2C4B8*>(Memory().Allocate(sizeof(TaskObjectF2C4B8), g_rangeCategory));
@@ -246,6 +284,16 @@ bool BoxVolume::Contains(const Vec3& p, float margin) const {
     grown.min = {grown.min.x - margin, grown.min.y - margin, grown.min.z - margin};
     grown.max = {grown.max.x + margin, grown.max.y + margin, grown.max.z + margin};
     return small3::PointInBox(small3::TransformPoint(transform_84, p), grown);
+}
+
+// @func 0x00A6D48C BoxVolume::BoundingSphere
+small::Vec4 BoxVolume::BoundingSphere() const {
+    const Vec3& lo = bounds_C4.min;
+    const Vec3& hi = bounds_C4.max;
+    const Vec3 center = small3::TransformPoint(
+        toWorld_44, {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f});
+    const float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;
+    return {center.x, center.y, center.z, std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f};
 }
 
 // @func 0x00624328 BoxVolume::DistanceTo

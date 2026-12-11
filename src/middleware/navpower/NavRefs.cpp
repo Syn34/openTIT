@@ -1,6 +1,8 @@
 // Intrusively counted NavPower handles.
 #include "middleware/navpower/NavRefs.h"
 
+#include <new>
+
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound8.h"
@@ -76,6 +78,17 @@ TrackedHandleF2C1F8::~TrackedHandleF2C1F8() = default;
 // @func 0x00A76C10 TrackedHandleF2C458::~TrackedHandleF2C458  (deleting destructor)
 TrackedHandleF2C458::~TrackedHandleF2C458() = default;
 
+// @func 0x0067B584 NewValueHandle
+TrackedHandleF2C458* NewValueHandle(float value) {
+    auto* block = static_cast<RefBlock*>(r8::Memory().Allocate(sizeof(RefBlock), r8::g_rangeCategory));
+    block->object_0 = nullptr;
+    block->refsAndFlags_4 = 0;  // NOTE: the original keeps two stale low bits of the new block
+    auto* handle = new (r8::Memory().Allocate(sizeof(TrackedHandleF2C458), r8::g_rangeCategory))
+        TrackedHandleF2C458(block);
+    handle->value_8 = value;
+    return handle;
+}
+
 // NOTE: the same code serves the classes with vtables 0x00F2C018, 0x00F2C030 and 0x00F2C210.
 // @func 0x00A6A608 RefTrackedHandle::~RefTrackedHandle
 // @func 0x00A6A658 RefTrackedHandle::~RefTrackedHandle
@@ -87,6 +100,8 @@ RefTrackedHandle::~RefTrackedHandle() { ref_8.Release(); }
 
 // ---- detaching holders ----------------------------------------------------------------------
 // @func 0x0067AF68 DetachingHolder::~DetachingHolder
+// NOTE: 0x0067B260 is a second copy with the reference drop inlined.
+// @func 0x0067B260 DetachingHolder::~DetachingHolder
 DetachingHolder::~DetachingHolder() {
     RefBlock* block = block_4;
     if (!block || !block->object_0) return;
@@ -99,14 +114,39 @@ DetachingHolder::~DetachingHolder() {
 void DetachingHolder::operator delete(void* p) { r8::Memory().Free(p); }
 
 // @func 0x00624734 CountedDetachingHolder::~CountedDetachingHolder
+// NOTE: the original deleting destructor frees through the global operator delete.
+// @func 0x006246D8 CountedDetachingHolder::~CountedDetachingHolder  (deleting destructor)
 CountedDetachingHolder::~CountedDetachingHolder() { --owner_8->liveHolders_A8; }
 
 // @func 0x006261EC CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8
+// @func 0x00626174 CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8  (deleting destructor)
 CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8() = default;
 
 // @func 0x00A6A59C DetachingHolderF2C0D8::~DetachingHolderF2C0D8
 // @func 0x00A6A6A8 DetachingHolderF2C0D8::~DetachingHolderF2C0D8  (deleting destructor)
 DetachingHolderF2C0D8::~DetachingHolderF2C0D8() = default;
+
+// @func 0x0060ED88 DetachingListHolder::~DetachingListHolder
+// NOTE: the original deleting destructor frees through the global operator delete.
+// @func 0x0060ECB4 DetachingListHolder::~DetachingListHolder  (deleting destructor)
+DetachingListHolder::~DetachingListHolder() {
+    delete owned_60;  // virtual deleting destructor of the owned object
+    owned_60 = nullptr;
+    items_C.count = 0;
+    if (items_C.data) {
+        r8::Memory().Free(items_C.data);
+        items_C.data = nullptr;
+    }
+    items_C.capacity = 0;
+}
+
+// @func 0x00A6AD60 DetachingListHolderF2C048::~DetachingListHolderF2C048
+// @func 0x00A6AC74 DetachingListHolderF2C048::~DetachingListHolderF2C048  (deleting destructor)
+DetachingListHolderF2C048::~DetachingListHolderF2C048() = default;
+
+// @func 0x00A6ABA0 DetachingListHolderF2C078::~DetachingListHolderF2C078
+// @func 0x00A6AE34 DetachingListHolderF2C078::~DetachingListHolderF2C078  (deleting destructor)
+DetachingListHolderF2C078::~DetachingListHolderF2C078() = default;
 
 // @func 0x00A76A40 DetachingHolderF2C3A0::~DetachingHolderF2C3A0
 // @func 0x00A76A70 DetachingHolderF2C3A0::~DetachingHolderF2C3A0  (deleting destructor)

@@ -48,7 +48,8 @@ struct NavigatorTune {
     uint32_t repulsorIdentityFlags;
     float detectionRadius;  // +0x38
     float detectionHeight;
-    uint32_t pad_40[2];
+    float field_40;   // NOTE: default 60 (an angle in degrees?)
+    bool field_44;    // NOTE: default true
     bool ignoreUpsideDownNeighbors;  // +0x48
 };
 struct LinkFlowTune {
