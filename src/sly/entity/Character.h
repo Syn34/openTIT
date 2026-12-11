@@ -357,6 +357,7 @@ public:
     bool HandleState37(const StateMessage& msg);
     bool HandleState40(const StateMessage& msg);
     bool HandleState41(const StateMessage& msg);
+    bool HandleState47(const StateMessage& msg);
     bool DispatchClimbStep(const StateMessage& msg);
     // Entry 56: on an interactive climbable object (the wall climb
     // component's target): layer 2 step 0 offers its interaction (the body

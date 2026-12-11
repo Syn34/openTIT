@@ -19,6 +19,8 @@ public:
     virtual bool isOk() const = 0;
     // Reads up to numBytes; returns the number read.
     virtual int read(void* buf, int numBytes) = 0;
+    // Skips up to numBytes; returns the number skipped.
+    virtual int skip(int numBytes);
     virtual bool seek(int offset, SeekWhence whence) { (void)offset; (void)whence; return false; }
     virtual int tell() const { return -1; }
 };
@@ -27,8 +29,8 @@ public:
 class SeekableStreamReader : public StreamReader {
 public:
     // Remembers the current position; false when the stream cannot report one.
-    bool setMark();
-    bool rewindToMark();
+    virtual bool setMark();
+    virtual bool rewindToMark();
 
 protected:
     int m_markPos = -1;
@@ -48,6 +50,55 @@ public:
 private:
     std::unique_ptr<plat::File> m_file;
     bool m_isOk = true;
+};
+
+// Reads from a block of memory (hkMemoryStreamReader). Reading past the end puts
+// the stream into the end-of-file state (position == size + 1).
+class MemoryStreamReader : public SeekableStreamReader {
+public:
+    enum class MemoryType {
+        Copy,      // keep a private copy of the data
+        Take,      // take ownership of the caller's heap block
+        DontTake,  // borrow the caller's data
+    };
+    MemoryStreamReader(const void* mem, int memSize, MemoryType type);
+    ~MemoryStreamReader() override;
+    bool isOk() const override;
+    int read(void* buf, int numBytes) override;
+    int skip(int numBytes) override;
+    bool setMark() override;
+    bool rewindToMark() override;
+    bool seek(int offset, SeekWhence whence) override;
+    int tell() const override { return m_pos; }
+
+private:
+    const char* m_buf = nullptr;
+    int m_pos = 0;
+    int m_size = 0;
+    MemoryType m_type = MemoryType::DontTake;
+};
+
+// Reads another stream through a buffer of its own (hkBufferedStreamReader).
+class BufferedStreamReader : public SeekableStreamReader {
+public:
+    BufferedStreamReader(StreamReader* stream, int bufferSize);
+    ~BufferedStreamReader() override;
+    bool isOk() const override;
+    int read(void* buf, int numBytes) override;
+    int skip(int numBytes) override;
+    bool seekTellSupported() const;
+    bool seek(int offset, SeekWhence whence) override;
+    int tell() const override;
+
+private:
+    // Refills the (fully consumed) buffer from the stream; false at the end.
+    bool refill();
+
+    StreamReader* m_stream = nullptr;
+    char* m_buf = nullptr;
+    int m_cur = 0;      // next byte to hand out
+    int m_size = 0;     // bytes in the buffer
+    int m_capacity = 0;
 };
 
 class StreamWriter : public ReferencedObject {

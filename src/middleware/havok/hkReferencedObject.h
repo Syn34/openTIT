@@ -31,4 +31,29 @@ protected:
     mutable std::int16_t m_referenceCount = 1;
 };
 
+// Replaces a counted reference held in `slot`: the new object gains a reference
+// before the old one loses its own (safe when both are the same object). This is
+// hkRefPtr<T>::operator= and the reference-holding member setters built on it.
+void assignReference(const ReferencedObject*& slot, const ReferencedObject* value);
+
+template <class T>
+class RefPtr {
+public:
+    RefPtr() = default;
+    ~RefPtr() { if (m_ptr) m_ptr->removeReference(); }
+    RefPtr(const RefPtr&) = delete;
+    RefPtr& operator=(const RefPtr&) = delete;
+    RefPtr& operator=(T* p)
+    {
+        const ReferencedObject* slot = m_ptr;
+        assignReference(slot, p);
+        m_ptr = p;
+        return *this;
+    }
+    T* get() const { return m_ptr; }
+
+private:
+    T* m_ptr = nullptr;
+};
+
 } // namespace hk

@@ -106,7 +106,7 @@ const StateHandler kStateHandlers[59] = {
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
     &Character::HandleState32, &Character::HandleState33, nullptr, nullptr, nullptr, &Character::HandleState37, nullptr,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
-    &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
+    &Character::HandleState45, &Character::HandleState46, &Character::HandleState47, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
     &Character::HandleState55, &Character::HandleState56, &Character::HandleState57, &Character::HandleState58,                     // 55-58
 };
@@ -4519,6 +4519,248 @@ bool Character::HandleState41(const StateMessage& msg)
     SetClassBit(kClass_SuperGrind, true);   // NOTE: same class bit 0x400 the grind uses
     SetClassBit(kClass_GrindFrame, true);
     return true;
+}
+
+namespace {
+
+// Layer 0 data the attach jump hands to the air state (FallStateData seen
+// with the fields the launch fills).
+struct AttachLaunchMove {
+    uint8_t pad00[0x30];
+    uint32_t moveFlags;                              // +0x30
+    uint8_t pad34[4];
+    float aaTime;                                    // +0x38 time before air control returns
+    ape::world::ApeSplineInstance* fromSpline;       // +0x3C the spline jumped off
+    ape::world::ApeSplineInstance* continuation;     // +0x40 the spline aimed at, may be null
+    float continuationT;                             // +0x44 position on it
+    uint8_t pad48[8];
+    float preApexTime;                               // +0x50 spring: time until shortly before the apex
+};
+// Layer 1 data of the super spire arc (layer 1 state 2).
+struct SpireArcData {
+    uint8_t pad00[0x60];
+    ape::world::ApeSplineInstance* target;           // +0x60 the spline flown to
+    ape::world::ApeSplineInstance* targetChild;      // +0x64 its child spline
+    float targetT;                                   // +0x68 position on the target
+    float flightTime;                                // +0x6C
+};
+
+constexpr uint8_t kJump_DropKick = 0x04;            // NOTE: copied to kAirJump_Kicked; name from use
+constexpr uint8_t kJump_Flag10 = 0x10;              // NOTE: sets move bit 0x00100000, meaning unknown
+// Attach kind flags read by the jump (same bits as the land flags).
+constexpr uint32_t kAttachKind_JumpDropVertical = 0x08000000u;    // NOTE: shares kAttachKind_BlendLand's bit
+constexpr uint32_t kAttachKind_JumpDropHorizontal = 0x04000000u;
+constexpr uint8_t kAttachFrom_Spring = 9;
+constexpr uint8_t kAttachFrom_Sidle = 10;
+constexpr uint8_t kAttachFrom_11 = 11;              // NOTE: kind 11 not identified (handler 44)
+
+// Move flags of the attach launch.
+constexpr uint32_t kMove_AttachKindMask = 0x30000000u;
+constexpr uint32_t kMove_AttachKindJump = 0x10000000u;
+constexpr uint32_t kMove_Bit00400000 = 0x00400000u;      // NOTE: names from use
+constexpr uint32_t kMove_Bit00100000 = 0x00100000u;
+constexpr uint32_t kMove_FromSuperSpire = 0x00080000u;
+constexpr uint32_t kMove_SpireArc = 0x005F0000u;         // bits the spire arc launch sets
+constexpr uint64_t kClass_0800 = 0x800;                  // NOTE: class bit 11, meaning unknown
+constexpr uint32_t kSuperSpireMode_Ballistic = 4;
+constexpr uint32_t kClip_SuperSpireJump = 0x68907597u;
+constexpr uint32_t kClip_Jump0800 = 0xAE71B8C2u;
+
+// Splines a character hangs below: aim two body heights lower.
+bool HangsBelow(uint8_t kind) { return kind == 4 || kind == 5 || kind == 7 || kind == 8 || kind == 9 || kind == 11; }
+
+} // namespace
+
+// The attach jump (layer 1 state 14, handler 47): leaves whatever attach
+// the character was on. Plays the kind's jump clip (or the one handed in)
+// and "<prefix>_Attach_<kind>_Jump". The upward speed is the kind's
+// Climb.JumpPowerMax (or, from a height tag on the spline, the speed that
+// reaches it), scaled by the charge above Climb.JumpChargeMin. On a super
+// spire the jump flies to the continuation spline in SuperSpire.JumpTime
+// (as an arc state or, with SuperSpire.Mode bit 2, a ballistic launch); a
+// spline tagged with a target object launches at it within
+// BallisticLaunchTime. Otherwise the speed adds to the current (or handed
+// in) velocity unless the kind or tags drop it. Then layer 0 goes airborne.
+// @func 0x0015E2D8 Character::HandleState47
+bool Character::HandleState47(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const MoveSettingsBlock& tuning = static_cast<const CharacterDef*>(def)->move;
+    const auto* attach = reinterpret_cast<const AttachSplineData*>(StateData(0));
+    const auto* jump = reinterpret_cast<const AttachJumpData*>(StateData(1));
+    ape::world::ApeSplineInstance* fromSpline = attach->spline;
+
+    physics::SplineSurface surface;
+    surface.value_04 = -1.0f;
+    surface.value_08 = -1.0f;
+    if (fromSpline)
+        physics::ReadSplineSurface(fromSpline, &surface);
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const uint8_t from = jump->fromKind;
+    const AttachKindInfo& kind = kAttachKinds[from];
+    components::AnimComponent* anim = AnimOf(this);
+    if (!(jump->flags & kJump_InAir))
+        anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, jump->field_20 ? jump->field_20 : kind.clip10, 0, false, -1, 0);
+    StartScriptByName(ape::TempFormat("%s_Attach_%s_Jump", static_cast<const CharacterDef*>(def)->animPrefix, kind.name), 0, true);
+
+    ape::world::ApeSplineInstance* continuation = jump->continuation;
+    const float continuationT = jump->field_1C;
+    const ape::Vec3 up = from == kAttachFrom_Spring ? transform.yAxis : ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+    const float gravity = physics->gravity.y * g_physicsGravityScalar.Get() * physics->gravityFactor;
+
+    bool noAirControl = (jump->flags & kJump_OffEnd) || from == kAttachFrom_Spring;
+    const bool dropKick = (jump->flags & kJump_DropKick) != 0;
+    bool flag10 = (jump->flags & kJump_Flag10) != 0;
+    const bool alongGuide = from != kAttachFrom_11;
+    const bool strafeTime = from != kAttachFrom_Spring && from != kAttachFrom_Sidle && from != kAttachFrom_11;
+    bool dropVertical = (kind.flags & kAttachKind_JumpDropVertical) != 0;
+    bool dropHorizontal = (kind.flags & kAttachKind_JumpDropHorizontal) != 0;
+    bool bit400000 = false;
+    float aaTime = g_characterMoveClimbJumpAATimeMin.Get();
+    float preApex = 0.0f;
+    ape::Vec3 launch{};   // velocity before the upward part
+
+    float power = tuning.jumpPowerMaxDefault;
+    if (fromSpline) {
+        const float* powers = &tuning.climbJumpPowerMaxRail;
+        power = powers[attach->pad54[0] - 2];   // NOTE: +0x54 holds the jump kind, 2 = rail
+        const float height = (from == kAttachFrom_Spring && !(classBits & kClass_0800)) ? surface.value_08 : surface.value_04;
+        if (height >= 0.0f)
+            power = std::sqrt(-(2.0f * height * gravity));
+        flag10 = flag10 || (surface.flags & physics::SplineSurface::kFlag_1DFF78B4);
+        dropVertical = dropVertical || (surface.flags & physics::SplineSurface::kFlag_29FAC943);
+        noAirControl = noAirControl || (surface.flags & physics::SplineSurface::kFlag_D4069C65);
+        bit400000 = (surface.flags & physics::SplineSurface::kFlag_89962D6F) && (surface.flags & physics::SplineSurface::kFlag_D4069C65);
+    }
+    const float chargeMin = g_characterMoveClimbJumpChargeMin.Get();
+    power *= chargeMin + (1.0f - chargeMin) * jump->charge;
+
+    // A spring jump with nowhere to go: time until shortly before the apex.
+    if (from == kAttachFrom_Spring && !continuation)
+        preApex = std::max(-(up.y * power) / gravity - g_characterMoveClimbSpringPreApexTime.Get(), 0.00001f);
+
+    auto playLaunchFx = [&](uint32_t clip, float blend) {
+        anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, clip, 0, false, -1, 0);
+        PlayCharacterScript(kClip_SuperSpireJump, false);
+        auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_Fx));
+        if (fx && fx->CurrentMode() != components::FxComponent::kMode_Glow)
+            fx->SetMode(components::FxComponent::kMode_Glow);
+    };
+    // Horizontal velocity and upward speed that reach `delta` in `time`.
+    auto aimAt = [&](const ape::Vec3& delta, float distance, float time) {
+        launch = {delta.x * distance / time, 0.0f, delta.z * distance / time, 0.0f};
+        power = delta.y / time - 0.5f * gravity * time;
+    };
+
+    if (classBits & kClass_OnSuperSpire) {
+        playLaunchFx(kClip_SuperSpireJump, 0.0f);
+        ape::Vec3 target{};
+        continuation->EvaluatePosition(continuationT, target, false);
+        if (HangsBelow(continuation->GetKind())) {
+            const float height = physics->CollisionSize().y;
+            target = {target.x - 2.0f * up.x * height, target.y - 2.0f * up.y * height, target.z - 2.0f * up.z * height, 0.0f};
+        }
+        ape::Vec3 delta = {target.x - transform.translation.x, target.y - transform.translation.y, target.z - transform.translation.z, 0.0f};
+        const float distance = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        if (distance >= 0.00001f) {
+            delta.x /= distance;
+            delta.z /= distance;
+        }
+        const float time = std::max(g_characterSuperSpireJumpTimeMin.Get(),
+                                    std::min(distance / tuning.superSpirePowerMaxDefault, g_characterSuperSpireJumpTimeMax.Get()));
+        aimAt(delta, distance, time);
+        aaTime = time - g_characterSuperSpireJumpAATimeMin.Get();
+        flag10 = true;
+        noAirControl = true;
+
+        if (!(uint32_t(g_characterSuperSpireMode.Get()) & kSuperSpireMode_Ballistic)) {
+            // Fly the arc state: horizontal speed only, the arc does the rest.
+            physics->SetMovementMode(components::kPhysMode_Air);
+            physics->flags |= kPhys_Launch;
+            physics->field_2A0 = launch;
+            SetState(0, 1);
+            auto* move = reinterpret_cast<AttachLaunchMove*>(StateData(0));
+            move->fromSpline = fromSpline;
+            move->continuation = continuation;
+            move->continuationT = continuationT;
+            move->moveFlags = (move->moveFlags | kMove_NoAirControl) & ~kMove_AttachKindMask;
+            move->moveFlags |= kMove_AttachKindJump | kMove_SpireArc;
+            SetState(1, 2);
+            auto* arc = reinterpret_cast<SpireArcData*>(StateData(1));
+            arc->target = continuation;
+            arc->targetChild = ape::world::FindChildSpline(*continuation);
+            arc->targetT = continuationT;
+            arc->flightTime = time;
+            return false;
+        }
+    } else if (classBits & kClass_0800) {
+        playLaunchFx(kClip_Jump0800, 0.25f);
+        flag10 = flag10 || continuation;
+    } else if ((surface.flags & physics::SplineSurface::kFlag_D4069C65) && (surface.flags & physics::SplineSurface::kFlag_89962D6F) &&
+               surface.value_0C) {
+        // Launch at the object the spline names, at the current ground speed.
+        if (ape::world::ApeObj* object = ape::world::FindObject(surface.value_0C, 0)) {
+            const ape::Vec3 at = object->GetWorldPosition();
+            ape::Vec3 delta = {at.x - transform.translation.x, at.y - transform.translation.y, at.z - transform.translation.z, 0.0f};
+            const float distance = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+            if (distance >= 0.00001f) {
+                delta.x /= distance;
+                delta.z /= distance;
+            }
+            const ape::Vec3 velocity = GetVelocity();
+            const float speed = std::max(std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z), 0.00001f);
+            const float* window = g_characterSuperSpireBallisticLaunchTime.Get();
+            const float time = std::max(window[0], std::min(distance / speed, window[1]));
+            aimAt(delta, distance, time);
+            dropVertical = true;
+            dropHorizontal = true;
+        }
+        // NOTE: the console prints the missing object's name hash here.
+    }
+
+    bit400000 = bit400000 || (flag10 && continuation);
+
+    // Launch: carry the old velocity unless dropped, then add the upward part.
+    if (!(jump->flags & kJump_Rising)) {
+        const ape::Vec3 carried = (jump->flags & kJump_FromGround) ? jump->field_00 : physics->field_250;
+        if (!dropVertical)
+            launch.y += carried.y;
+        if (!dropHorizontal) {
+            launch.x += carried.x;
+            launch.z += carried.z;
+        }
+        physics->flags |= kPhys_Launch;
+        physics->field_2A0 = {launch.x + up.x * power, launch.y + up.y * power, launch.z + up.z * power, 0.0f};
+    }
+    physics->SetMovementMode(components::kPhysMode_Air);
+    SetState(0, 1);
+    SetState(1, 1);
+
+    auto* move = reinterpret_cast<AttachLaunchMove*>(StateData(0));
+    move->preApexTime = preApex;
+    move->aaTime = aaTime;
+    uint32_t flags = move->moveFlags & ~(kMove_NoAirControl | kMove_AttachKindMask | kMove_Bit00100000 | kMove_FromSuperSpire |
+                                         kMove_AlongGuide | kMove_NoStrafeTime | kMove_Bit00400000);
+    flags |= kMove_AttachKindJump | kMove_NoKickClip;
+    if (noAirControl) flags |= kMove_NoAirControl;
+    if (flag10) flags |= kMove_Bit00100000;
+    if (classBits & kClass_OnSuperSpire) flags |= kMove_FromSuperSpire;
+    if (alongGuide) flags |= kMove_AlongGuide;
+    if (strafeTime) flags |= kMove_NoStrafeTime;
+    if (bit400000) flags |= kMove_Bit00400000;
+    move->moveFlags = flags;
+    move->fromSpline = fromSpline;
+    move->continuation = continuation;
+    move->continuationT = continuationT;
+
+    uint32_t airWord = 0;
+    std::memcpy(&airWord, StateData(1), sizeof(airWord));
+    airWord = (airWord & ~kAirJump_Kicked) | (dropKick ? kAirJump_Kicked : 0);
+    std::memcpy(StateData(1), &airWord, sizeof(airWord));
+    return false;
 }
 
 } // namespace entity

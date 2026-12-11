@@ -41,6 +41,9 @@ const HeaderConstants kConstants;
 namespace tu_637738 {
 // Header constants only.
 // @func 0x0063777C StaticInit_tu_637738
+// @func 0x00637734 StaticInitBody_tu_637738
+// NOTE: 0x00637734 is the initializer body ({0,0,0,FLT_MAX,-FLT_MAX} into the zero vector and
+// empty range of kConstants), preceded by an empty 4-byte function in the same item.
 const HeaderConstants kConstants;
 }  // namespace tu_637738
 
@@ -362,6 +365,9 @@ BoolDebugParam gWedgesParam("draw_navigator_free_wedges", &gDrawFreeWedges);
 namespace tu_6c5464 {
 // Header constants only.
 // @func 0x006C54A8 StaticInit_tu_6c5464
+// @func 0x006C5460 StaticInitBody_tu_6c5464
+// NOTE: 0x006C5460 is the initializer body ({0,0,0,FLT_MAX,-FLT_MAX} into the zero vector and
+// empty range of kConstants), preceded by an empty 4-byte function in the same item.
 const HeaderConstants kConstants;
 }  // namespace tu_6c5464
 
@@ -442,6 +448,9 @@ const uint8_t kTypeIds[] = {RegisterTypeName("bfxSystem"), RegisterTypeName("Rep
 namespace tu_6bda74 {
 // Header constants only.
 // @func 0x006BDAB8 StaticInit_tu_6bda74
+// @func 0x006BDA70 StaticInitBody_tu_6bda74
+// NOTE: 0x006BDA70 is the initializer body ({0,0,0,FLT_MAX,-FLT_MAX} into the zero vector and
+// empty range of kConstants), preceded by an empty 4-byte function in the same item.
 const HeaderConstants kConstants;
 }  // namespace tu_6bda74
 

@@ -52,4 +52,19 @@ void ReferencedObject::removeReference() const
         delete this;
 }
 
+// @func 0x00A7EF48 hkRefPtr<T>::operator=
+// @func 0x0090CA30 hkpLimitedHingeConstraintData::setMotor
+// @func 0x0090E9FC hkpPointToPathConstraintData::setPath
+// NOTE: the next two are attributed through their vtables; the member names are guesses.
+// @func 0x007EE42C hkSimpleLocalFrame::setGroup
+// @func 0x00923E8C hkpMotion vtable setter of the counted member at +0x118
+void assignReference(const ReferencedObject*& slot, const ReferencedObject* value)
+{
+    if (value)
+        value->addReference();
+    if (slot)
+        slot->removeReference();
+    slot = value;
+}
+
 } // namespace hk

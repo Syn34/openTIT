@@ -9,6 +9,7 @@
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeWorldHooks.h"
@@ -856,6 +857,152 @@ void DrawTrianglesXZ(const ape::ApeTArray<ape::Vec3>& triangles, const uint8_t c
         ++out;
     }
     list.EndPrimitive();
+}
+
+namespace {
+ape::Vec3 FlightPoint(const TrajectoryQuery& q, float t)
+{
+    const float h = 0.5f * t * t;
+    return {q.from.x + q.velocity.x * t + q.gravity.x * h, q.from.y + q.velocity.y * t + q.gravity.y * h,
+            q.from.z + q.velocity.z * t + q.gravity.z * h, 0.0f};
+}
+ape::Vec3 TrajSub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+float TrajLength(const ape::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+ape::Vec3 TrajCross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+ape::Vec3 TrajScale(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+float TrajDot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// `frame` expressed in the rigid frame `parent`.
+ape::Matrix34 RelativeTo(const ape::Matrix34& parent, const ape::Matrix34& frame)
+{
+    auto toLocal = [&](const ape::Vec3& v) {
+        return ape::Vec3{TrajDot(v, parent.xAxis), TrajDot(v, parent.yAxis), TrajDot(v, parent.zAxis), 0.0f};
+    };
+    ape::Matrix34 out;
+    out.xAxis = toLocal(frame.xAxis);
+    out.yAxis = toLocal(frame.yAxis);
+    out.zAxis = toLocal(frame.zAxis);
+    out.translation = toLocal(TrajSub(frame.translation, parent.translation));
+    return out;
+}
+
+void BendPreviewAlong(const TrajectoryResult& out, const TrajectoryQuery& q)
+{
+    ape::world::ApeSkeleton* skeleton = q.preview->GetSkeleton();
+    if (!skeleton)
+        return;
+    const uint32_t boneCount = skeleton->numBones;
+    if (boneCount < 3)
+        return;
+    constexpr float kEpsilon = 1e-05f;
+    // NOTE: the two reference axes are runtime-initialised constants on the
+    // console; world up and world z are assumed.
+    const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};
+    const ape::Vec3 kFallback = {0.0f, 0.0f, 1.0f, 0.0f};
+
+    // Default frame: across and along the chord of the flight.
+    ape::Vec3 side, along;
+    const ape::Vec3 chord = TrajSub(out.endPoint, q.from);
+    const float chordLength = TrajLength(chord);
+    if (chordLength >= kEpsilon) {
+        along = TrajScale(chord, 1.0f / chordLength);
+        ape::Vec3 c = TrajCross(kUp, along);
+        float l = TrajLength(c);
+        if (l < kEpsilon) {
+            c = TrajCross(TrajCross(along, kFallback), along);
+            l = TrajLength(c);
+        }
+        side = TrajScale(c, 1.0f / l);
+    } else {
+        const ape::Matrix34& world = q.preview->GetWorld();
+        side = world.xAxis;
+        along = world.zAxis;
+    }
+
+    // The root stays capLength (of flight) behind the end of the arc.
+    const float speed = TrajLength(q.velocity);
+    float rootTime = out.endTime;
+    if (speed * out.endTime > q.capLength)
+        rootTime = q.capLength / speed;
+    const uint32_t segments = boneCount - 1;
+    const float step = (out.endTime - rootTime) / static_cast<float>(segments);
+
+    std::vector<ape::Matrix34> frames(segments);
+    std::vector<float> lengths(segments);
+    ape::Vec3 previous = out.endPoint;
+    float t = out.endTime;
+    for (uint32_t i = 0; i < segments; ++i) {
+        t -= step;
+        const ape::Vec3 point = FlightPoint(q, t);
+        const ape::Vec3 toPrevious = TrajSub(previous, point);
+        const float length = TrajLength(toPrevious);
+        ape::Vec3 z = along;
+        if (length >= kEpsilon)
+            z = TrajScale(toPrevious, 1.0f / length);
+        ape::Matrix34& f = frames[i];
+        f.xAxis = side;
+        f.zAxis = z;
+        f.yAxis = TrajCross(z, side);
+        f.translation = previous;
+        lengths[i] = length;
+        previous = point;
+    }
+
+    ape::Matrix34 root;
+    ape::Matrix34FromRotationTranslation(root, frames[0], FlightPoint(q, rootTime));
+    q.preview->SetLocal(root);
+    q.preview->MarkDirty();
+
+    // Bones 1.. take the frames, each relative to the one before.
+    ape::Matrix34 parent = root;
+    for (uint32_t i = 0; i < segments; ++i) {
+        ape::world::ApeSkeletonBone& bone = skeleton->bones[i + 1];
+        *bone.local = RelativeTo(parent, frames[i]);
+        *bone.scale = {lengths[i], lengths[i], lengths[i], 0.0f};
+        parent = frames[i];
+    }
+    skeleton->flags |= ape::world::kSkelFlag_Dirty;
+    q.preview->MarkDirty();
+}
+} // namespace
+
+// @func 0x004A3190 TraceTrajectory
+void TraceTrajectory(TrajectoryResult& out, const TrajectoryQuery& q)
+{
+    out.flags &= ~TrajectoryResult::kFlag_Hit;
+    out.hitPoint = ape::world::kWorldZero;
+    float endTime = q.maxTime;
+    if (!q.skipCast) {
+        out.endTime = 0.0f;
+        float t = 0.0f;
+        while (!(out.flags & TrajectoryResult::kFlag_Hit) && t < q.maxTime) {
+            const float next = std::min(t + q.timeStep, q.maxTime);
+            const ape::Vec3 a = FlightPoint(q, t);
+            const ape::Vec3 b = FlightPoint(q, next);
+            physics::RayHit hits[4];
+            const int count = physics::CastRayAll(a, b, hits, 4, q.filterInfo);
+            float reached = next;
+            for (int i = 0; i < count; ++i) {
+                if (!hits[i].body || hits[i].collisionLayer == 16)
+                    continue;
+                out.flags |= TrajectoryResult::kFlag_Hit;
+                out.hitPoint = {a.x + (b.x - a.x) * hits[i].fraction, a.y + (b.y - a.y) * hits[i].fraction,
+                                a.z + (b.z - a.z) * hits[i].fraction, 0.0f};
+                out.hitBody = hits[i].body;
+                reached = t + q.timeStep * hits[i].fraction;
+                break;
+            }
+            t = reached;
+        }
+        endTime = t;
+    }
+    out.endTime = endTime;
+    out.endPoint = FlightPoint(q, endTime);
+    if (q.preview)
+        BendPreviewAlong(out, q);
 }
 
 } // namespace sly

@@ -58,6 +58,7 @@ class BoolDebugParam : public DebugParam {
 public:
     BoolDebugParam(const char* name, bool* value)
         : DebugParam(name), value_(value), defaultValue_(*value) {}
+    ~BoolDebugParam() override;
     bool* Value() const { return value_; }
     bool Default() const { return defaultValue_; }
 

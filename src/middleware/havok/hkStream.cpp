@@ -1,5 +1,6 @@
 // hkStreamReader family (see hkStream.h).
 #include "middleware/havok/hkStream.h"
+#include "middleware/havok/hkMemory.h"
 
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,20 @@ namespace hk {
 // @func 0x007E05D8 hkStreamReader::~hkStreamReader
 // @func 0x007E0568 hkStreamReader::~hkStreamReader (deleting)
 StreamReader::~StreamReader() = default;
+
+int StreamReader::skip(int numBytes)
+{
+    char scratch[512];
+    int done = 0;
+    while (done < numBytes) {
+        const int want = numBytes - done < int(sizeof scratch) ? numBytes - done : int(sizeof scratch);
+        const int got = read(scratch, want);
+        if (got <= 0)
+            break;
+        done += got;
+    }
+    return done;
+}
 
 // @func 0x007E0308 hkSeekableStreamReader::setMark
 bool SeekableStreamReader::setMark()
@@ -95,6 +110,183 @@ bool StdioStreamWriter::seek(int offset, SeekWhence whence)
 
 // @func 0x007E1504 hkStdioStreamWriter::tell
 int StdioStreamWriter::tell() const { return m_file ? int(m_file->Tell()) : -1; }
+
+// -- hkMemoryStreamReader --------------------------------------------------------
+
+// @func 0x00A7ED08 hkMemoryStreamReader::hkMemoryStreamReader
+MemoryStreamReader::MemoryStreamReader(const void* mem, int memSize, MemoryType type)
+    : m_size(memSize), m_type(type)
+{
+    m_markPos = -1;
+    if (type == MemoryType::Copy) {
+        auto* copy = static_cast<char*>(easyAlloc(MemoryRouter::getInstance().heap(), memSize));
+        std::memcpy(copy, mem, std::size_t(memSize));
+        m_buf = copy;
+    } else {
+        m_buf = static_cast<const char*>(mem);
+    }
+}
+
+// @func 0x00A7EDE4 hkMemoryStreamReader::~hkMemoryStreamReader
+// @func 0x00A7EE80 hkMemoryStreamReader::~hkMemoryStreamReader (deleting)
+MemoryStreamReader::~MemoryStreamReader()
+{
+    if (m_type != MemoryType::DontTake)
+        easyFree(MemoryRouter::getInstance().heap(), const_cast<char*>(m_buf));
+}
+
+// @func 0x00A7EBF8 hkMemoryStreamReader::isOk
+bool MemoryStreamReader::isOk() const { return m_pos != m_size + 1; }
+
+// @func 0x00A7EAE0 hkMemoryStreamReader::read
+int MemoryStreamReader::read(void* buf, int numBytes)
+{
+    if (!isOk())
+        return 0;
+    const int left = m_size - m_pos;
+    const int n = numBytes < left ? numBytes : left;
+    std::memcpy(buf, m_buf + m_pos, std::size_t(n));
+    m_pos += n;
+    if (n == 0 && numBytes != 0)
+        m_pos = m_size + 1; // read at the end: end of file
+    return n;
+}
+
+// @func 0x00A7EC40 hkMemoryStreamReader::skip
+int MemoryStreamReader::skip(int numBytes)
+{
+    if (!isOk())
+        return 0;
+    const int left = m_size - m_pos;
+    const int n = numBytes < left ? numBytes : left;
+    m_pos += n;
+    if (n == 0 && numBytes != 0)
+        m_pos = m_size + 1;
+    return n;
+}
+
+// @func 0x00A7EA1C hkMemoryStreamReader::setMark
+bool MemoryStreamReader::setMark()
+{
+    m_markPos = m_pos;
+    return true;
+}
+
+// @func 0x00A7EA30 hkMemoryStreamReader::rewindToMark
+bool MemoryStreamReader::rewindToMark()
+{
+    if (m_markPos < 0)
+        return false;
+    m_pos = m_markPos;
+    return true;
+}
+
+// Out-of-range targets clamp (to 0 or the size) and report failure.
+// @func 0x00A7EA50 hkMemoryStreamReader::seek
+bool MemoryStreamReader::seek(int offset, SeekWhence whence)
+{
+    int pos = offset;
+    if (whence == SeekWhence::Current)
+        pos = m_pos + offset;
+    else if (whence == SeekWhence::End)
+        pos = m_size - offset;
+    if (pos < 0) {
+        m_pos = 0;
+        return false;
+    }
+    if (pos > m_size) {
+        m_pos = m_size;
+        return false;
+    }
+    m_pos = pos;
+    return true;
+}
+
+// -- hkBufferedStreamReader ------------------------------------------------------
+
+BufferedStreamReader::BufferedStreamReader(StreamReader* stream, int bufferSize)
+    : m_stream(stream), m_buf(new char[std::size_t(bufferSize)]), m_capacity(bufferSize)
+{
+    if (m_stream)
+        m_stream->addReference();
+}
+
+BufferedStreamReader::~BufferedStreamReader()
+{
+    if (m_stream)
+        m_stream->removeReference();
+    delete[] m_buf;
+}
+
+bool BufferedStreamReader::refill()
+{
+    m_cur = 0;
+    m_size = m_stream ? m_stream->read(m_buf, m_capacity) : 0;
+    if (m_size < 0)
+        m_size = 0;
+    return m_size > 0;
+}
+
+// Ok while buffered bytes remain, then as long as the stream is.
+// @func 0x007DFE60 hkBufferedStreamReader::isOk
+bool BufferedStreamReader::isOk() const
+{
+    return m_cur != m_size || (m_stream && m_stream->isOk());
+}
+
+// @func 0x007DFCF0 hkBufferedStreamReader::read
+int BufferedStreamReader::read(void* buf, int numBytes)
+{
+    char* dst = static_cast<char*>(buf);
+    int left = numBytes;
+    while (left > m_size - m_cur) {
+        const int avail = m_size - m_cur;
+        std::memcpy(dst, m_buf + m_cur, std::size_t(avail));
+        dst += avail;
+        left -= avail;
+        m_cur += avail;
+        if (!refill())
+            return numBytes - left;
+    }
+    std::memcpy(dst, m_buf + m_cur, std::size_t(left));
+    m_cur += left;
+    return numBytes;
+}
+
+// @func 0x007DFA94 hkBufferedStreamReader::skip
+int BufferedStreamReader::skip(int numBytes)
+{
+    int left = numBytes;
+    while (left > m_size - m_cur) {
+        left -= m_size - m_cur;
+        m_cur = m_size;
+        if (!refill())
+            return numBytes - left;
+    }
+    m_cur += left;
+    return numBytes;
+}
+
+// @func 0x007DFBC0 hkBufferedStreamReader::seekTellSupported
+// NOTE: the console asks the wrapped stream; port readers all support seek/tell.
+bool BufferedStreamReader::seekTellSupported() const { return m_stream != nullptr; }
+
+// Seeking drops the buffered bytes and the mark.
+// @func 0x007DFC20 hkBufferedStreamReader::seek
+bool BufferedStreamReader::seek(int offset, SeekWhence whence)
+{
+    m_cur = m_size = 0;
+    m_markPos = -1;
+    return m_stream && m_stream->seek(offset, whence);
+}
+
+// The stream's position minus what is still buffered.
+// @func 0x007DFC80 hkBufferedStreamReader::tell
+int BufferedStreamReader::tell() const
+{
+    const int pos = m_stream ? m_stream->tell() : -1;
+    return pos < 0 ? -1 : pos - (m_size - m_cur);
+}
 
 // -- hkBufferedStreamWriter ---------------------------------------------------
 

@@ -87,6 +87,13 @@ struct TargetingRange {
     float angle = 90.0f;         // +0x08
     float heightRange[2] = {-3.4028235e38f, 3.4028235e38f};   // +0x0C attribute 0x9C819064. NOTE: name unknown
     float value14 = 0.5f;        // +0x14 attribute 0xF5DFB24A. NOTE: name unknown
+
+    TargetingRange() = default;
+    // A range set up by code; the angle is capped at a full turn.
+    // @func 0x0074D040 TargetingRange::TargetingRange
+    TargetingRange(int32_t maxTargets_, float radius_, float angle_, const float heightRange_[2], float value14_)
+        : maxTargets(maxTargets_), radius(radius_), angle(angle_ < 360.0f ? angle_ : 360.0f),
+          heightRange{heightRange_[0], heightRange_[1]}, value14(value14_) {}
 };
 struct TargetingComponentDesc : ComponentDesc {
     ~TargetingComponentDesc() override;

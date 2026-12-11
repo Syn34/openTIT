@@ -86,6 +86,39 @@ struct LaunchAtSpeedQuery {
 // query has no passes) (0x004A2690).
 bool LaunchAtSpeed(const LaunchAtSpeedQuery& query, ape::Vec3& direction, float& flightTime);
 
+// Steps a ballistic flight through the physics world (0x004A3190) and,
+// optionally, lays a skinned preview object (an aim arc) along it.
+struct TrajectoryQuery {
+    ape::Vec3 from{};                       // +0x00 launch point
+    ape::Vec3 velocity{};                   // +0x10 launch velocity
+    ape::Vec3 gravity{};                    // +0x20 constant acceleration
+    float maxTime = 0.0f;                   // +0x30 flight time to follow
+    float timeStep = 0.1f;                  // +0x34 time covered by each ray
+    uint32_t filterInfo = 0;                // +0x38 collision filter of the rays
+    ape::world::ApeObj* preview = nullptr;  // +0x3C arc object to bend along the path (optional)
+    bool skipCast = false;                  // +0x40 no rays: the flight runs to maxTime
+    float capLength = 0.0f;                 // +0x44 path length kept in front of the arc's root
+    uint32_t pad[2] = {};
+
+    // @func 0x0074CDE0 TrajectoryQuery::TrajectoryQuery
+    TrajectoryQuery() = default;
+};
+struct TrajectoryResult {
+    enum : uint32_t { kFlag_Hit = 0x80000000u };
+    uint32_t flags = 0;                     // +0x00
+    ape::Vec3 hitPoint{};                   // +0x10 where the ray hit
+    void* hitBody = nullptr;                // +0x20 the physics::WorldObject hit
+    ape::Vec3 endPoint{};                   // +0x30 where the flight stops
+    float endTime = 0.0f;                   // +0x40 flight time to endPoint
+};
+// Casts one ray per timeStep along from + v t + g t^2 / 2 until something
+// with a body (not on collision layer 16) is hit or maxTime is reached.
+// With a preview object whose skeleton has at least three bones, bone 0
+// (the object) is put on the path where capLength of flight is left behind
+// it and the other bones follow the path back from the end point in equal
+// time steps, each scaled by its segment length.
+void TraceTrajectory(TrajectoryResult& out, const TrajectoryQuery& query);
+
 // Direction `wanted` turned about the up axis so that its heading is at most
 // `maxAngle` radians (clamped to [0, pi]) from the heading of `reference`;
 // its pitch is kept. A zero angle takes the reference heading; degenerate

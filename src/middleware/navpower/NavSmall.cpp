@@ -5,37 +5,49 @@
 namespace navpower::small {
 
 // ---- empty base destructors ----------------------------------------------------------
+// NOTE: "(deleting destructor)" tags are the compiler-generated variant (reset vptr,
+// operator delete) that C++ derives from the virtual destructor below.
 // @func 0x00A6D7B8 Base00F2C190::~Base00F2C190
+// @func 0x00A6D788 Base00F2C190::~Base00F2C190  (deleting destructor)
 Base00F2C190::~Base00F2C190() {}
 // @func 0x00A6D800 Base00F2C1C8::~Base00F2C1C8
 Base00F2C1C8::~Base00F2C1C8() {}
 // @func 0x00A70114 Base00F2C238::~Base00F2C238
 Base00F2C238::~Base00F2C238() {}
 // @func 0x00A73370 Base00F2C278::~Base00F2C278
+// @func 0x00A73340 Base00F2C278::~Base00F2C278  (deleting destructor)
 Base00F2C278::~Base00F2C278() {}
 // @func 0x00A75CD8 Base00F2C308::~Base00F2C308
+// @func 0x00A75CA8 Base00F2C308::~Base00F2C308  (deleting destructor)
 Base00F2C308::~Base00F2C308() {}
 // @func 0x00A76BF8 Base00F2C440::~Base00F2C440
 // @func 0x00A76C04 Base00F2C440::~Base00F2C440
 // @func 0x00A76CF4 Base00F2C440::~Base00F2C440
+// @func 0x00A76BC8 Base00F2C440::~Base00F2C440  (deleting destructor)
 Base00F2C440::~Base00F2C440() {}
 // @func 0x00A77418 Base00F2C4D8::~Base00F2C4D8
+// @func 0x00A773E8 Base00F2C4D8::~Base00F2C4D8  (deleting destructor)
 Base00F2C4D8::~Base00F2C4D8() {}
 // @func 0x00A77454 Base00F2C508::~Base00F2C508
+// @func 0x00A77424 Base00F2C508::~Base00F2C508  (deleting destructor)
 Base00F2C508::~Base00F2C508() {}
 // @func 0x00A7749C Base00F2C538::~Base00F2C538
 Base00F2C538::~Base00F2C538() {}
 // @func 0x00A77F9C Base00F2C668::~Base00F2C668
 Base00F2C668::~Base00F2C668() {}
 // @func 0x00A78A98 Base00F2C728::~Base00F2C728
+// @func 0x00A78A68 Base00F2C728::~Base00F2C728  (deleting destructor)
 Base00F2C728::~Base00F2C728() {}
 // @func 0x00A78AE0 Base00F2C750::~Base00F2C750
 Base00F2C750::~Base00F2C750() {}
 // @func 0x006C0540 Base00F2C960::~Base00F2C960
 // @func 0x00A792B4 Base00F2C960::~Base00F2C960
+// @func 0x00A79284 Base00F2C960::~Base00F2C960  (deleting destructor)
 Base00F2C960::~Base00F2C960() {}
 // @func 0x00A797BC Base00B6B738::~Base00B6B738
 // @func 0x00A797CC Base00B6B738::~Base00B6B738
+// @func 0x00A79908 Base00B6B738::~Base00B6B738  (deleting destructor)
+// @func 0x00A79948 Base00B6B738::~Base00B6B738  (deleting destructor)
 Base00B6B738::~Base00B6B738() {}
 // @func 0x006BA72C PuppetBehavior::~PuppetBehavior
 PuppetBehavior::~PuppetBehavior() {}

@@ -30,6 +30,16 @@ namespace hk {
 // @func 0x008FA9A0 hkcdDynamicTreeDefaultDynamicStoragehkcdDynamicTreeCodecRawUlong_typename cleanupLoadedObject (hkArray of 48-byte elements)
 // @func 0x008FA278 hkcdDynamicTreeDynamicStorage0hkcdDynamicTreeAnisotropicMetrichkcdDynamicTreeCodecRawUint_typename cleanupLoadedObject (hkArray of 48-byte elements)
 // @func 0x008FAAC0 hkcdDynamicTreeDefaultDynamicStoragehkcdDynamicTreeCodecRawUint_typename cleanupLoadedObject (hkArray of 48-byte elements)
+// @func 0x008FB6B4 hkcdStaticTree::DefaultTreeStorage5 cleanupLoadedObject (hkArray of 5-byte elements)
+// @func 0x008FBDCC hkcdStaticTreeTreehkcdStaticTreeDynamicStorage5_typename cleanupLoadedObject (hkArray of 5-byte elements)
+// @func 0x008FBF70 hkcdStaticTree::DynamicStorage5 cleanupLoadedObject (hkArray of 5-byte elements)
+// @func 0x008FC688 hkcdStaticTreeDynamicStoragehkcdStaticTreeCodec3Axis5_typename cleanupLoadedObject (hkArray of 5-byte elements)
+// @func 0x008FB740 hkcdStaticTree::DefaultTreeStorage6 cleanupLoadedObject (hkArray of 6-byte elements)
+// @func 0x008FBE58 hkcdStaticTreeTreehkcdStaticTreeDynamicStorage6_typename cleanupLoadedObject (hkArray of 6-byte elements)
+// @func 0x008FBFFC hkcdStaticTree::DynamicStorage6 cleanupLoadedObject (hkArray of 6-byte elements)
+// @func 0x008FC714 hkcdStaticTreeDynamicStoragehkcdStaticTreeCodec3Axis6_typename cleanupLoadedObject (hkArray of 6-byte elements)
+// @func 0x00A0204C hkMeshBoneIndexMapping cleanupLoadedObject (hkArray of 2-byte elements)
+// @func 0x00A3B070 hkaMeshBinding::Mapping cleanupLoadedObject (hkArray of 2-byte elements)
 void ArrayBase::clearAndDeallocate(int elemSize)
 {
     m_size = 0;

@@ -221,4 +221,26 @@ void ReferencedObject::destroyWithTrivialDestructor(ReferencedObject* object)
     object->ReferencedObject::~ReferencedObject();
 }
 
+// Complete destructors of the broad-phase / vehicle listener helpers. These derive from
+// hkBaseObject (primary base, vtable at +0) and a pure listener interface (vtable at +8,
+// hkpBroadPhaseListener or hkpVehicle... listener); neither base owns resources, so the
+// destructor only rewinds the two vtable pointers. In the port these objects are plain
+// polymorphic structs and the compiler-generated destructor does the same.
+namespace {
+struct ListenerInterface { virtual ~ListenerInterface() = default; };
+struct BaseObject { virtual ~BaseObject() = default; };
+struct DualBaseListener : BaseObject, ListenerInterface {
+    ~DualBaseListener() override = default;
+};
+} // namespace
+
+// @func 0x00979158 hkpBroadPhaseBorderListener::~hkpBroadPhaseBorderListener
+// @func 0x00979364 hkpEntityEntityBroadPhaseListener::~hkpEntityEntityBroadPhaseListener
+// @func 0x009864C0 hkpPhantomBroadPhaseListener::~hkpPhantomBroadPhaseListener
+// @func 0x00A01F74 hkpRejectChassisListener::~hkpRejectChassisListener
+void destroyDualBaseListener(void* object)
+{
+    static_cast<DualBaseListener*>(object)->~DualBaseListener();
+}
+
 } // namespace hk

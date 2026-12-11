@@ -49,4 +49,17 @@ struct TypeInfo {
     static void cleanupLoadedObjectVirtual(void* obj);
 };
 
+// Cleanup functions of small structs with owning members (hkLoadedCleanup.cpp).
+void cleanupNamedStruct(void* obj);
+void cleanupValueAndStringStruct(void* obj);
+void cleanupIdAndStringStruct(void* obj);
+void cleanupTwoStringStruct(void* obj);
+void cleanupReferenceStruct(void* obj);
+void cleanupAttribute(void* obj);
+void destroyShapesSubpart(void* obj);
+void cleanupShapesSubpart(void* obj);
+void destroySkeletonMapperData(void* obj);
+void cleanupSkeletonMapperData(void* obj);
+void cleanupNamedVariant(void* obj);
+
 } // namespace hk

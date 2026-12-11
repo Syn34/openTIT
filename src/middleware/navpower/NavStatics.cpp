@@ -20,11 +20,18 @@ DebugParam::DebugParam(const char* name) : name_(name) {
 }
 
 // @func 0x00677E38 DebugParam::~DebugParam
+// @func 0x00677DE8 DebugParam::~DebugParam
+// @func 0x00677D74 DebugParam::~DebugParam  (deleting destructor)
 DebugParam::~DebugParam() {
     if (gDebugParamHead == this) gDebugParamHead = next_;
     if (next_) next_->prev_ = prev_;
     if (prev_) prev_->next_ = next_;
 }
+
+// Only resets the vtable before the base destructor runs.
+// @func 0x00A76B68 BoolDebugParam::~BoolDebugParam
+// @func 0x00A76AE8 BoolDebugParam::~BoolDebugParam  (deleting destructor)
+BoolDebugParam::~BoolDebugParam() = default;
 
 DebugParam* DebugParam::Head() { return gDebugParamHead; }
 
