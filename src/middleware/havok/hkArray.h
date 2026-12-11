@@ -22,6 +22,15 @@ public:
     // empty, with no storage and marked as not owning any.
     void clearAndDeallocate(int elemSize);
 
+    // hkArrayUtil::_reserveMore: grow the storage to twice the current size (at least one
+    // element). Storage the array does not own is copied into a fresh owned buffer.
+    void reserveMore(MemoryAllocator& alloc, int elemSize);
+    // hkArrayUtil::_reserve: make room for numElements; fails if the allocator is out of memory.
+    bool reserve(MemoryAllocator& alloc, int numElements, int elemSize);
+    // hkArrayUtil::_reduce: shrink owned storage to requestedCapacity, or move the elements
+    // into the owner's in-place buffer (hkInplaceArray) when one is given and fits.
+    void reduce(MemoryAllocator& alloc, int elemSize, void* inplaceMem, int requestedCapacity);
+
 protected:
     void* m_data = nullptr;
     int32_t m_size = 0;

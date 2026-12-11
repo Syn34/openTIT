@@ -42,4 +42,23 @@ void RingIndex::AdvanceReserve() { reserve = (reserve + 1) % (2 * capacity); }
 // @func 0x006FAEE8 DivideAligned128
 uint32_t DivideAligned128(uint32_t a, uint32_t b) { return (a / b) & ~0x7Fu; }
 
+// @func 0x007053A4 LapCursors::AdvanceWrite
+void LapCursors::AdvanceWrite() {
+    if (++writeSlot >= count) {
+        writeSlot = 0;
+        ++writeLap;
+    }
+}
+
+// @func 0x0070540C LapCursors::AdvanceRead
+void LapCursors::AdvanceRead() {
+    if (++readSlot >= count) {
+        readSlot = 0;
+        ++readLap;
+    }
+}
+
+// @func 0x00705260 LapCursors::LapsAhead
+uint32_t LapCursors::LapsAhead() const { return writeLap - readLap; }
+
 }  // namespace snd::ms

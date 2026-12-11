@@ -1,5 +1,6 @@
 // hkTypeInfo / hkBaseObject compat pieces used by the packfile loader.
 #pragma once
+#include <cstdint>
 
 namespace hk {
 
@@ -8,6 +9,22 @@ class BaseObject {
 public:
     virtual ~BaseObject();
 };
+
+// Leading part of an object image with a primary and a secondary vtable pointer.
+struct TwoVtableImage {
+    const void* primary;
+    const void* reserved;
+    const void* secondary;
+};
+
+// Loaded image of an hkpMotion, up to its half-precision gravity factor.
+struct MotionImage {
+    const void* vtable;
+    std::uint8_t otherMembers[0x11a];
+    std::uint16_t gravityFactor; // hkHalf
+};
+
+constexpr std::uint16_t kHalfOne = 0x3f80; // hkHalf (upper 16 bits of a float) for 1.0
 
 struct TypeInfo {
     using FinishLoadedObjectFn = void (*)(void* obj, int finishing);
@@ -18,6 +35,14 @@ struct TypeInfo {
     FinishLoadedObjectFn finishLoadedObjectFn = nullptr;
     CleanupLoadedObjectFn cleanupLoadedObjectFn = nullptr;
     const void* vtable = nullptr;
+    // Port addition: the class's finish constructor, for classes whose loaded image needs
+    // member fix-ups (the original reached it by a direct call from the finish function).
+    FinishLoadedObjectFn finishConstructorFn = nullptr;
+
+    void restoreVtable(void* obj) const;
+    void restoreVtableWithInterface(void* obj) const;
+    void finishMotion(void* obj, int finishing) const;
+    void finishViaConstructor(void* obj, int finishing) const;
 
     static void finishLoadedObjectNoFixup(void* obj, int finishing);
     static void cleanupLoadedObjectTrivial(void* obj);

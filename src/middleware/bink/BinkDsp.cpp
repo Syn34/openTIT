@@ -2,10 +2,11 @@
 // dequantisation, row pass with rounding to 8-bit pixels).
 #include "middleware/bink/BinkDsp.h"
 
+#include <cmath>
+
 namespace bink::dsp {
 
-int32_t g_interQuant[kQuantLevels][64];
-int32_t g_intraQuant[kQuantLevels][64];
+#include "middleware/bink/BinkQuantTables.inc"
 
 namespace {
 
@@ -69,16 +70,21 @@ inline uint8_t RoundPixel(int32_t v) { return static_cast<uint8_t>((v + 0x7F) >>
 
 }  // namespace
 
-// @func 0x007C7528 IdctPutIntra
-void IdctPutIntra(uint8_t* dst, ptrdiff_t stride, const int16_t* coeffs, int quantIndex) {
+// @func 0x007C7180 IdctPut
+void IdctPut(uint8_t* dst, ptrdiff_t stride, const int16_t* coeffs, const int32_t* quant) {
     int32_t block[64];
-    DequantColumns(coeffs, g_intraQuant[quantIndex], block);
+    DequantColumns(coeffs, quant, block);
     for (int row = 0; row < 8; ++row) {
         int32_t out[8];
         Idct8(&block[row * 8], out);
         for (int x = 0; x < 8; ++x) dst[x] = RoundPixel(out[x]);
         dst += stride;
     }
+}
+
+// @func 0x007C7528 IdctPutIntra
+void IdctPutIntra(uint8_t* dst, ptrdiff_t stride, const int16_t* coeffs, int quantIndex) {
+    IdctPut(dst, stride, coeffs, g_intraQuant[quantIndex]);
 }
 
 // @func 0x007C7540 IdctPutIntra2x
@@ -149,6 +155,89 @@ void Fft8(Complex* x, const float* twiddle) {
     x[5] = sub(k, lr);
     x[6] = sub(m, nr);
     x[7] = add(m, nr);
+}
+
+namespace {
+
+// Reverses the low `bits` bits of `v`.
+int BitReverse(int v, int bits) {
+    int r = 0;
+    for (int i = 0; i < bits; ++i) r |= ((v >> i) & 1) << (bits - 1 - i);
+    return r;
+}
+
+// Direct small DFT, in place:  X[k] = sum_n x[n] * exp(+2*pi*i * n * (k + shift) / N),
+// stored in bit-reversed order of k (the order the radix-2/4 kernels produce). shift is
+// 0 for the plain transform and 1/2 for the "odd" (half-bin shifted) blocks of the split
+// radix recursion. N is 8 or 16, so the O(N^2) form costs nothing worth optimising.
+void SmallDftBitReversed(Complex* x, int n, int bits, double shift) {
+    constexpr double kPi = 3.14159265358979323846;
+    Complex in[16];
+    for (int i = 0; i < n; ++i) in[i] = x[i];
+    for (int k = 0; k < n; ++k) {
+        double re = 0.0;
+        double im = 0.0;
+        for (int j = 0; j < n; ++j) {
+            const double angle = 2.0 * kPi * j * (k + shift) / n;
+            const double c = std::cos(angle);
+            const double sn = std::sin(angle);
+            re += in[j].re * c - in[j].im * sn;
+            im += in[j].re * sn + in[j].im * c;
+        }
+        x[BitReverse(k, bits)] = Complex{static_cast<float>(re), static_cast<float>(im)};
+    }
+}
+
+}  // namespace
+
+// NOTE: the original kernels read their rotation constants from the shared twiddle table
+// (sqrt(1/2), cos/sin of pi/8 and pi/16, cos(pi/8)-sin(pi/8)); the table always holds the
+// exact values, so the port evaluates the roots of unity directly and ignores `twiddle`.
+
+// @func 0x007C5024 Fft8Odd
+void Fft8Odd(Complex* data, const float* /*twiddle*/) { SmallDftBitReversed(data, 8, 3, 0.5); }
+
+// @func 0x007C3910 Fft16
+void Fft16(Complex* data, const float* /*twiddle*/) { SmallDftBitReversed(data, 16, 4, 0.0); }
+
+// @func 0x007C42A0 Fft16Odd
+void Fft16Odd(Complex* data, const float* /*twiddle*/) { SmallDftBitReversed(data, 16, 4, 0.5); }
+
+// Leaf of the split-radix recursion: four consecutive sub-blocks of a 64-point (n = 128
+// floats: 16-point blocks) or 32-point (8-point blocks) column, alternating plain and odd
+// transforms. `nw` is the twiddle table length in floats.
+// @func 0x007C52C0 FftLeaf
+void FftLeaf(int n, Complex* data, int nw, const float* twiddle) {
+    if (n == 128) {
+        Fft16(data, twiddle + nw - 8);
+        Fft16Odd(data + 16, twiddle + nw - 32);
+        Fft16(data + 32, twiddle + nw - 8);
+        Fft16Odd(data + 48, twiddle + nw - 32);
+    } else {
+        const float* w = twiddle + nw - 16;
+        Fft8(data, w);
+        Fft8Odd(data + 8, w);
+        Fft8(data + 16, w);
+        Fft8Odd(data + 24, w);
+    }
+}
+
+// Same as FftLeaf for the last column of a recursion level, whose fourth block is a plain
+// (not odd) transform.
+// @func 0x007C53B0 FftLeafTail
+void FftLeafTail(int n, Complex* data, int nw, const float* twiddle) {
+    if (n == 128) {
+        Fft16(data, twiddle + nw - 8);
+        Fft16Odd(data + 16, twiddle + nw - 32);
+        Fft16(data + 32, twiddle + nw - 8);
+        Fft16(data + 48, twiddle + nw - 8);
+    } else {
+        const float* w = twiddle + nw - 16;
+        Fft8(data, w);
+        Fft8Odd(data + 8, w);
+        Fft8(data + 16, w);
+        Fft8(data + 24, w);
+    }
 }
 
 }  // namespace bink::dsp

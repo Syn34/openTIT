@@ -7,8 +7,9 @@
 
 namespace navpower::trivial {
 
-// vtable at 0x00F2C760
+// vtable at 0x00F2C760 (behaviour named "Puppet")
 struct Vtbl00F2C760 {
+    const char* slot2() const;  // behaviour name
     int slot10() const;
     void slot11();
     void slot14();
@@ -19,8 +20,9 @@ struct bfxIdleBehavior {
     void slot21();
 };
 
-// vtable at 0x00F2C8D8
+// vtable at 0x00F2C8D8 (behaviour named "MoveInDirection")
 struct Vtbl00F2C8D8 {
+    const char* slot2() const;  // behaviour name
     void slot9();
     void slot12();
 };

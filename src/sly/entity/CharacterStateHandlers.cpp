@@ -104,7 +104,7 @@ const StateHandler kStateHandlers[59] = {
     nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, nullptr,   // 20-27
     &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
     &Character::HandleState32, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,   // 32-38
-    &Character::HandleState39, nullptr, nullptr, nullptr, &Character::HandleState43, nullptr,   // 39-44
+    &Character::HandleState39, &Character::HandleState40, nullptr, nullptr, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, nullptr, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
     &Character::HandleState55, &Character::HandleState56, &Character::HandleState57, &Character::HandleState58,                     // 55-58
@@ -3254,6 +3254,303 @@ bool Character::HandleState15(const StateMessage& msg)
         if (GetState(2) == kBino_Raise)
             move->moveFlags2 |= kMove2_FaceDirection;
     }
+    return true;
+}
+
+namespace {
+
+// Layer 0 data of the attach state (state 3) as the grind uses it.
+struct AttachSplineData {
+    ape::Vec3 entryVelocity;                 // +0x00 movement when the attach started (x/z used)
+    uint8_t pad10[0x20];
+    ape::world::ApeSplineInstance* spline;   // +0x30 the spline ridden
+    uint8_t pad34[4];
+    float t;                                 // +0x38 position along it, 0..1
+    uint8_t pad3C[0xC];
+    ape::ApeAnimScriptInstance* script;      // +0x48 attach FX script (track)
+    uint8_t pad4C[9];
+    uint8_t surfaceVar;                      // +0x55 handed to the FX script's 0xBC55788D variable
+    uint16_t flags;                          // +0x56 kSidle_Reversed / kSidle_ForwardOnly
+};
+// Layer 1 data while grinding.
+struct GrindData {
+    uint32_t flags;      // +0x00 kGrind_Backward
+    float speed;         // +0x04 signed speed along the spline
+    float speedMax;      // +0x08 this rail's top speed (spline tag or Grind.SpeedMax)
+    float speedMin;      // +0x0C the least speed (Grind.Mode 1)
+    float speedLimit;    // +0x10 current limit, eased towards speedMax / SuperSpeedMax
+};
+constexpr uint32_t kGrind_Backward = 0x80000000u;
+
+// Layer 1 data handed to the attach jump (layer 1 state 14).
+// NOTE: only the fields the grind fills are named.
+struct AttachJumpData {
+    ape::Vec3 field_00;   // +0x00
+    float charge;         // +0x10 jump charge
+    uint8_t fromKind;     // +0x14 the attach kind jumped from
+    uint8_t flags;        // +0x15 seven flag bits (top seven; bit 0 belongs to the owner)
+    uint8_t pad16[2];
+    ape::world::ApeSplineInstance* continuation;   // +0x18 tagged continuation spline (kJump_Continuation)
+    float field_1C;       // +0x1C
+    uint32_t field_20;    // +0x20
+};
+
+// Copies the jump record field by field: the padding after field_00 and the
+// lowest bit of the flag byte keep the destination's value.
+// @func 0x0074C814 CopyAttachJumpData
+static void CopyAttachJumpData(AttachJumpData& dst, const AttachJumpData& src) {
+    dst.field_00.x = src.field_00.x;
+    dst.field_00.y = src.field_00.y;
+    dst.field_00.z = src.field_00.z;
+    dst.charge = src.charge;
+    dst.fromKind = src.fromKind;
+    dst.flags = static_cast<uint8_t>((dst.flags & 0x01u) | (src.flags & 0xFEu));
+    dst.continuation = src.continuation;
+    dst.field_1C = src.field_1C;
+    dst.field_20 = src.field_20;
+}
+constexpr int kAttach_Jump = 14;
+// AttachJumpData::flags bits.
+constexpr uint8_t kJump_FromGround = 0x02;      // left at speed along the spline (field_00 = velocity)
+constexpr uint8_t kJump_OffEnd = 0x08;          // ran off an open end
+constexpr uint8_t kJump_Continuation = 0x20;    // field_18 holds the tagged continuation spline
+constexpr uint8_t kJump_InAir = 0x40;           // was jumping when it left
+constexpr uint8_t kJump_Rising = 0x80;          // ... and still going up
+constexpr uint16_t kAttachFlag_0400 = 0x0400;   // NOTE: set by the track while its clips play, meaning unknown
+
+// The attach kinds (layer 1 of state 3; 20-byte records at 0x00ACA640).
+struct AttachKindInfo {
+    const char* name;     // used for "<prefix>_Attach_<name>_Land"
+    uint32_t flags;       // kAttachKind_*
+    uint32_t landClip;
+    uint32_t idleClip;
+    uint32_t clip10;
+};
+constexpr uint32_t kAttachKind_BlendLand = 0x08000000u;   // the land clip blends in over Climb.LandBlendTime
+const AttachKindInfo kAttachKinds[10] = {
+    {"Rail", 0xF8000000u, 0x73F1F4FEu, 0x73F0A2E7u, 0x73F15741u},
+    {"Point", 0xD0000000u, 0x958F9194u, 0x958E3F7Du, 0x958EF3D7u},
+    {"Pole", 0x48000000u, 0x8C7A5098u, 0x8C78FE81u, 0x8C79B2DBu},
+    {"Chain", 0x0A000000u, 0x8C7A5098u, 0x8C78FE81u, 0x8C79B2DBu},
+    {"Zipline", 0x0A000000u, 0xC0BC092Fu, 0xC0BAB718u, 0xC0BB6B72u},
+    {"Swing", 0x0A000000u, 0xFE605CE6u, 0xFE5F0ACFu, 0xFE5FBF29u},
+    {"Hang", 0x12000000u, 0xA93C8C1Eu, 0xA93B3A07u, 0xA93BEE61u},
+    {"Grind", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
+    {"Track", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
+    {"Spring", 0x0F000000u, 0x99130DE3u, 0x00000000u, 0x99127026u},
+};
+
+// Grind loop clip facing along / against the motion (0x00ACB0F4).
+constexpr uint32_t kGrindLoopClips[2] = {0xA0790879u, 0x431C0FFDu};
+constexpr uint32_t kClip_SuperGrindStart = 0x56D0D2A0u;
+constexpr uint32_t kClip_SuperGrindLoop = 0x65E27486u;
+constexpr int kAbility_SuperGrind = 32;
+constexpr uint32_t kAction_SuperGrind = 13;   // NOTE: action name from use
+constexpr uint64_t kClass_SuperGrind = 0x400;
+constexpr uint64_t kClass_GrindFrame = 0x2;
+enum GrindStep : int { kGrind_Land = 0, kGrind_Start = 1, kGrind_Loop = 2, kGrind_SuperStart = 3, kGrind_SuperLoop = 4 };
+
+float Dot3(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+using namespace objects;
+using components::g_physicsGravityScalar;
+
+} // namespace
+
+// Grinding along a rail spline (attach kinds Grind / Track). Landing reads
+// the rail's tags (top speed in value_08), picks the direction from the
+// entry velocity and plays the kind's land clip and script. Riding: with
+// Grind.Mode the speed follows gravity along the tangent (Mode 1 keeps at
+// least the least speed), else it runs at the limit; the limit eases towards
+// the top speed or, while super grinding (SuperGrind held), SuperSpeedMax.
+// Running off an open end tops up the velocity and starts the attach jump.
+// @func 0x00157958 Character::HandleState40
+bool Character::HandleState40(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* data = reinterpret_cast<AttachSplineData*>(StateData(0));
+    auto* grind = reinterpret_cast<GrindData*>(StateData(1));
+    const float dt = msg.dt;
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        // Leaving the grind (or the super grind for a normal step) stops its script.
+        if (msg.layer <= 1 || (msg.layer == 2 && uint32_t(msg.state) > 2 && uint32_t(msg.newState) <= 2))
+            PlayCharacterScript(0, true);
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    components::AnimComponent* anim = AnimOf(this);
+    ape::world::ApeSplineInstance* spline = data->spline;
+    const bool superHeld = AbilityUsable(kAbility_SuperGrind) && input->IsHeld(kAction_SuperGrind);
+    const int step = GetState(2);
+
+    switch (step) {
+    case kGrind_Land: {
+        anim->StopLayer(0);
+        const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+        const float blend = (kind.flags & kAttachKind_BlendLand) ? float(g_characterMoveClimbLandBlendTime) : 0.0f;
+        anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1, 0);
+        PlayCharacterScript(0, true);
+        StartScriptByName(ape::TempFormat("%s_Attach_%s_Land", static_cast<const CharacterDef*>(def)->animPrefix, kind.name), 0,
+                          true);
+
+        physics::SplineSurface surface;
+        surface.value_04 = -1.0f;
+        surface.value_08 = -1.0f;
+        physics::ReadSplineSurface(spline, &surface);
+
+        ape::Vec3 tangent{};
+        spline->EvaluateTangent(data->t, tangent, false);
+        const bool reversed = Dot3(tangent, transform.zAxis) < 0.0f && !(data->flags & kSidle_ForwardOnly);
+        data->flags = uint16_t((data->flags & ~kSidle_Reversed) | (reversed ? kSidle_Reversed : 0));
+
+        float speed = data->entryVelocity.x * tangent.x + data->entryVelocity.z * tangent.z;
+        if ((data->flags & kSidle_ForwardOnly) && speed < 0.0f)
+            speed = 0.0f;
+        grind->flags = (grind->flags & ~kGrind_Backward) | (speed < 0.0f ? kGrind_Backward : 0);
+
+        const float top = surface.value_08 >= 0.0f ? surface.value_08 : float(g_characterMoveClimbGrindSpeedMax);
+        grind->speedMax = top;
+        grind->speedMin = top + g_characterMoveClimbGrindSpeedMin - g_characterMoveClimbGrindSpeedMax;
+        grind->speedLimit = (classBits & kClass_SuperGrind) ? float(g_characterMoveClimbGrindSuperSpeedMax) : top;
+
+        const bool superGrind = (classBits & kClass_SuperGrind) != 0;
+        if (g_characterMoveClimbGrindMode == 1 && !superGrind)
+            speed = speed < 0.0f ? std::min(speed, -grind->speedMin) : std::max(speed, grind->speedMin);
+        if (g_characterMoveClimbGrindMode == 0 || superGrind)
+            speed = speed < 0.0f ? -grind->speedLimit : grind->speedLimit;
+        grind->speed = speed;
+
+        SetState(2, superGrind ? kGrind_SuperStart : kGrind_Start);
+        return false;
+    }
+    case kGrind_Start:
+    case kGrind_Loop: {
+        if (superHeld) {
+            SetState(2, kGrind_SuperStart);
+            return false;
+        }
+        const bool backward = shooting ? (data->flags & kSidle_Reversed) != 0 : grind->speed < 0.0f;
+        const bool wasBackward = (grind->flags & kGrind_Backward) != 0;
+        if (anim->IsDone(0, false) || (step == kGrind_Loop && backward != wasBackward)) {
+            const int clip = ((data->flags & kSidle_Reversed) ? 1 : 0) ^ (wasBackward ? 1 : 0);
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kGrindLoopClips[clip], 0, true, -1, 0);
+            SetState(2, kGrind_Loop);
+            if (shooting && GetState(2) == kGrind_Loop) {
+                shooting->canAim = true;
+                shooting->hideReticle = true;
+                shooting->canAttack = true;
+            }
+        }
+        grind->flags = (grind->flags & ~kGrind_Backward) | (backward ? kGrind_Backward : 0);
+        break;
+    }
+    case kGrind_SuperStart:
+        if (FramesInState(2) == 0) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_SuperGrindStart, 0, false, -1, 0);
+            PlayCharacterScript(kClip_SuperGrindStart, false);
+        }
+        if (!superHeld) {
+            SetState(2, kGrind_Start);
+            return false;
+        }
+        if (anim->IsDone(0, false)) {
+            SetState(2, kGrind_SuperLoop);
+            return false;
+        }
+        break;
+    case kGrind_SuperLoop:
+        if (FramesInState(2) == 0) {
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_SuperGrindLoop, 0, true, -1, 0);
+            PlayCharacterScript(kClip_SuperGrindLoop, false);
+        }
+        if (!superHeld) {
+            SetState(2, kGrind_Start);
+            return false;
+        }
+        classBits |= kClass_SuperGrind;
+        break;
+    default:
+        break;
+    }
+
+    // Riding.
+    ape::Vec3 tangent{};
+    spline->EvaluateTangent(data->t, tangent, false);
+    const float gravityScale = g_physicsGravityScalar * physics->gravityFactor * g_characterMoveClimbGrindGravity;
+    const ape::Vec3 gravity = {physics->gravity.x * gravityScale, physics->gravity.y * gravityScale,
+                               physics->gravity.z * gravityScale, 0.0f};
+
+    const float limitTarget = GetState(2) > kGrind_Loop ? float(g_characterMoveClimbGrindSuperSpeedMax) : grind->speedMax;
+    grind->speedLimit = ApproachExp(grind->speedLimit, limitTarget, g_characterMoveClimbGrindSpeedInterp, dt);
+
+    float speed;
+    if (g_characterMoveClimbGrindMode != 0 && GetState(2) <= kGrind_Loop) {
+        speed = grind->speed + Dot3(tangent, gravity) * dt;
+        if (g_characterMoveClimbGrindMode == 1)
+            speed = (grind->flags & kGrind_Backward) ? std::min(speed, -grind->speedMin) : std::max(speed, grind->speedMin);
+        speed = std::clamp(speed, -grind->speedLimit, grind->speedLimit);
+    } else {
+        speed = grind->speed >= 0.0f ? grind->speedLimit : -grind->speedLimit;
+    }
+    grind->speed = speed;
+
+    const ape::ApeSpline& path = spline->GetSplineDef()->m_spline;
+    float t = data->t + speed / path.GetLength() * dt;
+    if (path.IsClosed()) {
+        t += 1.0f;
+        t -= std::trunc(t);
+    }
+    const float clamped = std::clamp(t, 0.0f, 1.0f);
+    data->t = clamped;
+    if (clamped != t) {
+        // Reached an end: an end without its closing flag throws the character off.
+        physics::SplineSurface surface;
+        surface.value_04 = -1.0f;
+        surface.value_08 = -1.0f;
+        physics::ReadSplineSurface(spline, &surface);
+        const bool open = (t < 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B1)) ||
+                          (t > 0.0f && !(surface.flags & physics::SplineSurface::kFlag_A8EA59B2));
+        if (open) {
+            if (g_characterMoveClimbGrindMode == 1) {
+                // Keep at least the least speed along the rail into the jump.
+                const float along = Dot3(tangent, GetVelocity());
+                const float extra = (grind->flags & kGrind_Backward) ? std::min(-g_characterMoveClimbGrindSpeedMin - along, 0.0f)
+                                                                     : std::max(g_characterMoveClimbGrindSpeedMin - along, 0.0f);
+                physics->field_2A0.x += tangent.x * extra;
+                physics->field_2A0.z += tangent.z * extra;
+            }
+            AttachJumpData jump{};
+            jump.fromKind = GetState(1);
+            jump.charge = g_characterMoveClimbGrindAutoJumpCharge;
+            SetState(1, kAttach_Jump);
+            CopyAttachJumpData(*reinterpret_cast<AttachJumpData*>(StateData(1)), jump);
+            return false;
+        }
+    }
+
+    // The character's frame: z along the motion (eased from the current
+    // facing), y up.
+    ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    spline->Evaluate(data->t, frame.translation, frame.zAxis, false);
+    ape::Vec3 z = frame.zAxis;
+    if (data->flags & kSidle_Reversed)
+        z = {-z.x, -z.y, -z.z, 0.0f};
+    const ape::Vec3& face = transform.zAxis;
+    z = {face.x + (z.x - face.x) * 0.15f, face.y + (z.y - face.y) * 0.15f, face.z + (z.z - face.z) * 0.15f, 0.0f};
+    const ape::Vec3 y = frame.yAxis;
+    const ape::Vec3 x = {y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x, 0.0f};
+    frame.xAxis = x;
+    frame.zAxis = z;
+    frame.yAxis = {z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x, 0.0f};
+    ape::Matrix34NormalizeAxes(frame);
+    physics->field_60 = frame;
+    classBits |= kClass_GrindFrame;
     return true;
 }
 

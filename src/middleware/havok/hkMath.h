@@ -1,0 +1,127 @@
+// Havok math compat layer: hkVector4, hkQuaternion, hkRotation, hkTransform and
+// hkQsTransform with the operations the game and the rest of the Havok layer use.
+// Storage matches Havok's: four floats per vector, rotations as three column vectors.
+#pragma once
+#include <cstdint>
+
+namespace hk {
+
+struct alignas(16) Vector4 {
+    float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
+
+    float dot3(const Vector4& o) const { return x * o.x + y * o.y + z * o.z; }
+    float dot4(const Vector4& o) const { return dot3(o) + w * o.w; }
+    float lengthSquared3() const { return dot3(*this); }
+    Vector4 cross(const Vector4& o) const
+    {
+        return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x, 0.0f};
+    }
+    Vector4 operator+(const Vector4& o) const { return {x + o.x, y + o.y, z + o.z, w + o.w}; }
+    Vector4 operator-(const Vector4& o) const { return {x - o.x, y - o.y, z - o.z, w - o.w}; }
+    Vector4 operator*(float s) const { return {x * s, y * s, z * s, w * s}; }
+};
+
+// Returns a unit vector perpendicular to `v` (w = 0): the longer of v x X and v x Y.
+// NOTE: the name is a guess (hkVector4Util family).
+Vector4 calculatePerpendicularNormalizedVector(const Vector4& v);
+
+struct alignas(16) Quaternion {
+    Vector4 vec{0.0f, 0.0f, 0.0f, 1.0f}; // (x, y, z) imaginary part, w real part
+
+    void setAxisAngle(const Vector4& axis, float angle);
+    void normalize();
+};
+
+// General 3x3 matrix (hkMatrix3), stored as three columns (w lanes unused).
+struct alignas(16) Matrix3 {
+    Vector4 col[3];
+
+    static Matrix3 identity();
+    // this = a * b
+    void setMul(const Matrix3& a, const Matrix3& b);
+    // this = m scaled by s (every element)
+    void setMul(float s, const Matrix3& m);
+    void add(const Matrix3& m);
+    void transpose();
+    // Inverts in place. Fails (and leaves the matrix unchanged) when |det| <= epsilon^3.
+    bool invert(float epsilon);
+    // Elementwise comparison of the xyz lanes of every column.
+    bool isApproximatelyEqual(const Matrix3& m, float epsilon) const;
+    float determinant() const { return col[0].dot3(col[1].cross(col[2])); }
+};
+
+// 4x4 matrix (hkMatrix4), four columns.
+struct alignas(16) Matrix4 {
+    Vector4 col[4];
+
+    Matrix4& operator=(const Matrix4& m);
+};
+
+// 3x3 rotation, stored as three columns.
+struct alignas(16) Rotation : Matrix3 {
+
+    void set(const Quaternion& q);
+    // Columns are unit length and right-handed (col0 x col1 == col2) within `epsilon`.
+    bool isOrthonormal(float epsilon) const;
+    Vector4 multiply(const Vector4& v) const
+    {
+        return col[0] * v.x + col[1] * v.y + col[2] * v.z;
+    }
+    Vector4 multiplyTransposed(const Vector4& v) const
+    {
+        return {col[0].dot3(v), col[1].dot3(v), col[2].dot3(v), 0.0f};
+    }
+};
+
+Quaternion quaternionFromRotation(const Rotation& r);
+
+struct alignas(16) Transform {
+    Rotation rotation;
+    Vector4 translation;
+
+    void setInverse(const Transform& t);
+    void setMul(const Transform& a, const Transform& b);
+    void setMulEq(const Transform& b);
+    // this = inverse(a) * b
+    void setMulInverseMul(const Transform& a, const Transform& b);
+    void get4x4ColumnMajor(float* out) const;
+    void set4x4ColumnMajor(const float* in);
+};
+
+// hkMatrixDecomposition::Decomposition: an affine 4x4 matrix split into translation,
+// rotation, per-axis scale and the remaining skew.
+struct MatrixDecomposition {
+    Vector4 translation;
+    Quaternion rotation;
+    Vector4 scale;
+    bool hasScale = false;
+    bool hasSkew = false;
+    bool flips = false; // the matrix mirrors (negative determinant)
+    Matrix4 scaleAndSkew;
+    Matrix4 skew;
+    Rotation basis;
+};
+
+// hkMatrixDecomposition::decomposeMatrix: polar decomposition of `m` (column major
+// 4x4 floats).
+void decomposeMatrix(const float* m, MatrixDecomposition& out);
+
+struct alignas(16) QsTransform {
+    Vector4 translation;
+    Quaternion rotation;
+    Vector4 scale{1.0f, 1.0f, 1.0f, 1.0f};
+
+    void copyToTransformNoScale(Transform& out) const;
+    void setFromTransformNoScale(const Transform& t);
+    // Translation, rotation and scale of an arbitrary affine matrix (skew is dropped).
+    void set(const float* matrix4ColumnMajor);
+    // Composes translation * rotation * scale into a column major 4x4 matrix.
+    void get4x4ColumnMajor(float* out) const;
+    bool isApproximatelyEqual(const QsTransform& other, float epsilon) const;
+
+    // Finishes a weighted blend: divides translation and scale by each accumulated
+    // weight and renormalizes the rotation. Zero weights must not occur.
+    static void fastRenormalizeBatch(QsTransform* transforms, const float* weights, int count);
+};
+
+} // namespace hk

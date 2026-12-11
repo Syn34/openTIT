@@ -354,6 +354,195 @@ void TypeInfo::cleanupLoadedObjectVirtual(void* obj)
     static_cast<BaseObject*>(obj)->~BaseObject();
 }
 
+
+// Classes whose finish function only re-installs the vtable(s): the loaded image already
+// holds every member in final form, only the vtable pointer written by the tool is stale.
+// Some classes (motors, batching managers) write the base vtable first and then the most
+// derived one; the end result is the same single pointer.
+
+// @func 0x007C9470 hkReferencedObject::finishLoadedObject
+// @func 0x007CB61C hkMonitorStreamColorTable::finishLoadedObject
+// @func 0x00854C3C hkxAnimatedFloat::finishLoadedObject
+// @func 0x00854F24 hkxAnimatedMatrix::finishLoadedObject
+// @func 0x0085520C hkxAnimatedQuaternion::finishLoadedObject
+// @func 0x008554C8 hkxAnimatedVector::finishLoadedObject
+// @func 0x008559DC hkxAttributeHolder::finishLoadedObject
+// @func 0x00856254 hkxBlob::finishLoadedObject
+// @func 0x00856388 hkxCamera::finishLoadedObject
+// @func 0x0085653C hkxEdgeSelectionChannel::finishLoadedObject
+// @func 0x00856AA8 hkxIndexBuffer::finishLoadedObject
+// @func 0x00856E48 hkxLight::finishLoadedObject
+// @func 0x00858018 hkxMeshSection::finishLoadedObject
+// @func 0x00858E60 hkxSkinBinding::finishLoadedObject
+// @func 0x008592A0 hkxSparselyAnimatedBool::finishLoadedObject
+// @func 0x00859938 hkxEnum::finishLoadedObject
+// @func 0x0085A060 hkxSparselyAnimatedInt::finishLoadedObject
+// @func 0x0085A198 hkxSparselyAnimatedString::finishLoadedObject
+// @func 0x0085AC28 hkxTriangleSelectionChannel::finishLoadedObject
+// @func 0x0085B524 hkxVertexFloatDataChannel::finishLoadedObject
+// @func 0x0085B80C hkxVertexIntDataChannel::finishLoadedObject
+// @func 0x0085BAC8 hkxVertexSelectionChannel::finishLoadedObject
+// @func 0x0085BD84 hkxVertexVectorDataChannel::finishLoadedObject
+// @func 0x0087C2DC hkpConvexVerticesConnectivity::finishLoadedObject
+// @func 0x0087F71C hkpSingleShapeContainer::finishLoadedObject
+// @func 0x0087F8AC hkpShapeInfo::finishLoadedObject
+// @func 0x00900C44 hkpBreakableBody::Controller::finishLoadedObject
+// @func 0x009012DC hkpBreakableShape::finishLoadedObject
+// @func 0x0090667C hkpSimulation::finishLoadedObject
+// @func 0x0099CAFC hkpConvexPieceStreamData::finishLoadedObject
+// @func 0x0099CF30 hkpMoppCode::finishLoadedObject
+// @func 0x009D4F54 hkpCharacterControllerCinfo::finishLoadedObject
+// @func 0x009D5CEC hkpDisplayBindingData::RigidBody::finishLoadedObject
+// @func 0x009D6038 hkpDisplayBindingData::PhysicsSystem::finishLoadedObject
+// @func 0x009D602C hkpDisplayBindingData::finishLoadedObject
+// @func 0x009D74E8 hkpPhysicsData::finishLoadedObject
+// @func 0x009D77BC hkpPoweredChainMapper::finishLoadedObject
+// @func 0x009D811C hkpSerializedDisplayMarkerList::finishLoadedObject
+// @func 0x009D8448 hkpSerializedDisplayMarker::finishLoadedObject
+// @func 0x009D85FC hkpSerializedDisplayRbTransforms::finishLoadedObject
+// @func 0x009F7470 hkpTyremarksWheel::finishLoadedObject
+// @func 0x009F7464 hkpTyremarksInfo::finishLoadedObject
+// @func 0x009F77D8 hkpVehicleData::finishLoadedObject
+// @func 0x009F91DC hkpVehicleManager::finishLoadedObject
+// @func 0x00A39860 hkaAnimationContainer::finishLoadedObject
+// @func 0x00A3A188 hkaAnimationPreviewColorContainer::finishLoadedObject
+// @func 0x00A3ACBC hkaFootstepAnalysisInfoContainer::finishLoadedObject
+// @func 0x0085992C hkxSparselyAnimatedEnum::finishLoadedObject
+// @func 0x0087C6E8 hkpDefaultConvexListFilter::finishLoadedObject
+// @func 0x009005A0 hkpBallAndSocketConstraintData::finishLoadedObject
+// @func 0x00901B70 hkpCogWheelConstraintData::finishLoadedObject
+// @func 0x00902930 hkpDefaultWorldMemoryWatchDog::finishLoadedObject
+// @func 0x009035CC hkpHingeConstraintData::finishLoadedObject
+// @func 0x009037D0 hkpHingeLimitsData::finishLoadedObject
+// @func 0x00903F94 hkpLimitedHingeConstraintData::finishLoadedObject
+// @func 0x00903FB4 hkpLinearParametricCurve::finishLoadedObject
+// @func 0x00904D24 hkpPointToPlaneConstraintData::finishLoadedObject
+// @func 0x00905454 hkpPrismaticConstraintData::finishLoadedObject
+// @func 0x009055FC hkpPulleyConstraintData::finishLoadedObject
+// @func 0x009057F4 hkpRackAndPinionConstraintData::finishLoadedObject
+// @func 0x00905FD0 hkpRotationalConstraintData::finishLoadedObject
+// @func 0x00906DBC hkpStiffSpringConstraintData::finishLoadedObject
+// @func 0x00907574 hkpWheelConstraintData::finishLoadedObject
+// @func 0x009D5080 hkpCharacterProxyCinfo::finishLoadedObject
+// @func 0x009D538C hkpCharacterRigidBodyCinfo::finishLoadedObject
+// @func 0x009F6F24 hkpMultithreadedVehicleManager::finishLoadedObject
+// @func 0x009F79CC hkpVehicleDefaultAerodynamics::finishLoadedObject
+// @func 0x009F7B00 hkpVehicleDriverInputAnalogStatus::finishLoadedObject
+// @func 0x009F7D50 hkpVehicleDefaultAnalogDriverInput::finishLoadedObject
+// @func 0x009F7D60 hkpVehicleDefaultBrake::finishLoadedObject
+// @func 0x009F7F54 hkpVehicleDefaultEngine::finishLoadedObject
+// @func 0x009F80F0 hkpVehicleDefaultSteering::finishLoadedObject
+// @func 0x009F8228 hkpVehicleDefaultSuspension::finishLoadedObject
+// @func 0x009F841C hkpVehicleDefaultTransmission::finishLoadedObject
+// @func 0x009F85CC hkpVehicleDefaultVelocityDamper::finishLoadedObject
+// @func 0x00A3AADC hkaDefaultAnimatedReferenceFrame::finishLoadedObject
+// @func 0x00A3AEF8 hkaInterleavedUncompressedAnimation::finishLoadedObject
+// @func 0x009017A0 hkpCallbackConstraintMotor::finishLoadedObject
+// @func 0x00904F18 hkpPositionConstraintMotor::finishLoadedObject
+// @func 0x00906930 hkpSpringDamperConstraintMotor::finishLoadedObject
+// @func 0x00907248 hkpVelocityConstraintMotor::finishLoadedObject
+// @func 0x009F8DC4 hkpVehicleLinearCastBatchingManager::finishLoadedObject
+// @func 0x009F9310 hkpVehicleRayCastBatchingManager::finishLoadedObject
+void TypeInfo::restoreVtable(void* obj) const
+{
+    *static_cast<const void**>(obj) = vtable;
+}
+
+// Classes with a primary and a secondary (interface) vtable: the secondary one lives in
+// the same vtable group, 0x20 bytes after the primary.
+
+// @func 0x0087F2E4 hkpRemoveTerminalsMoppModifier::finishLoadedObject
+// @func 0x009F7050 hkpRejectChassisListener::finishLoadedObject
+void TypeInfo::restoreVtableWithInterface(void* obj) const
+{
+    auto* image = static_cast<TwoVtableImage*>(obj);
+    image->primary = vtable;
+    image->secondary = static_cast<const char*>(vtable) + 0x20;
+}
+
+// hkpMotion and its subclasses: re-install the vtable and, when the object is really
+// being finished (not just re-typed), reset the half-precision gravity factor to 1.0.
+
+// @func 0x00900AE8 hkpBoxMotion::finishLoadedObject
+// @func 0x00901A24 hkpCharacterMotion::finishLoadedObject
+// @func 0x009039C4 hkpKeyframedRigidMotion::finishLoadedObject
+// @func 0x009067E8 hkpSphereMotion::finishLoadedObject
+// @func 0x00902FEC hkpFixedRigidMotion::finishLoadedObject
+// @func 0x00903C9C hkpMaxSizeMotion::finishLoadedObject
+// @func 0x00906FB0 hkpThinBoxMotion::finishLoadedObject
+void TypeInfo::finishMotion(void* obj, int finishing) const
+{
+    auto* motion = static_cast<MotionImage*>(obj);
+    motion->vtable = vtable;
+    if (finishing)
+        motion->gravityFactor = kHalfOne;
+}
+
+// Classes whose finish function forwards to the class's own finish constructor (the
+// "hkFinishLoadedObjectFlag" constructor), which fixes up the members (arrays, strings,
+// referenced child objects) and then installs the vtable.
+
+// @func 0x007CB670 hkMonitorStreamStringMap::finishLoadedObject
+// @func 0x007CB64C hkMonitorStreamFrameInfo::finishLoadedObject
+// @func 0x007CB628 hkMonitorStreamColorTable::ColorPair::finishLoadedObject
+// @func 0x007CBC7C hkRefCountedProperties::finishLoadedObject
+// @func 0x007FEC40 hkMemoryResourceHandle::finishLoadedObject
+// @func 0x007FE8B0 hkMemoryResourceContainer::finishLoadedObject
+// @func 0x007FEEEC hkRootLevelContainer::NamedVariant::finishLoadedObject
+// @func 0x00854C18 hkAlignSceneToNodeOptions::finishLoadedObject
+// @func 0x008559B8 hkxAttributeGroup::finishLoadedObject
+// @func 0x00855C60 hkxAttribute::finishLoadedObject
+// @func 0x0085683C hkxEnvironment::finishLoadedObject
+// @func 0x00857BE8 hkxMaterialShaderSet::finishLoadedObject
+// @func 0x0087AB78 hkpBoxShape::finishLoadedObject
+// @func 0x0087AFE0 hkpCapsuleShape::finishLoadedObject
+// @func 0x0087B9C8 hkpCompressedMeshShape::finishLoadedObject
+// @func 0x0087BDC4 hkpConvexListShape::finishLoadedObject
+// @func 0x0087C168 hkpConvexTransformShape::finishLoadedObject
+// @func 0x0087C2B8 hkpConvexTranslateShape::finishLoadedObject
+// @func 0x0087C550 hkpConvexVerticesShape::finishLoadedObject
+// @func 0x0087C6B0 hkpCylinderShape::finishLoadedObject
+// @func 0x0087CC20 hkpExtendedMeshShape::ShapesSubpart::finishLoadedObject
+// @func 0x0087CBFC hkpExtendedMeshShape::finishLoadedObject
+// @func 0x0087D014 hkpStorageExtendedMeshShape::MeshSubpartStorage::finishLoadedObject
+// @func 0x0087D038 hkpStorageExtendedMeshShape::finishLoadedObject
+// @func 0x0087D5F4 hkpPlaneShape::finishLoadedObject
+// @func 0x0087DBB0 hkpTriSampledHeightFieldBvTreeShape::finishLoadedObject
+// @func 0x0087DD00 hkpTriSampledHeightFieldCollection::finishLoadedObject
+// @func 0x0087E2E0 hkpFastMeshShape::finishLoadedObject
+// @func 0x0087E7C4 hkpStorageMeshShape::SubpartStorage::finishLoadedObject
+// @func 0x0087FE14 hkpShape::finishLoadedObject
+// @func 0x00880328 hkpSphereShape::finishLoadedObject
+// @func 0x00880478 hkpTransformShape::finishLoadedObject
+// @func 0x00880600 hkpTriangleShape::finishLoadedObject
+// @func 0x00902E80 hkpEntity::finishLoadedObject
+// @func 0x00902FC8 hkpExtendedMeshShapeBreakableMaterial::finishLoadedObject
+// @func 0x00903268 hkpGenericConstraintData::finishLoadedObject
+// @func 0x00904274 hkpListShapeBreakableMaterial::finishLoadedObject
+// @func 0x009043C4 hkpMalleableConstraintData::finishLoadedObject
+// @func 0x00905FA8 hkpRigidBody::finishLoadedObject
+// @func 0x00906388 hkpSimpleBreakableMaterial::finishLoadedObject
+// @func 0x00906B94 hkpStaticCompoundShapeBreakableMaterial::finishLoadedObject
+// @func 0x009079F4 hkpWorld::finishLoadedObject
+// @func 0x0099CAD8 hkpBvCompressedMeshShape::finishLoadedObject
+// @func 0x0099D360 hkpShapeKeyTable::finishLoadedObject
+// @func 0x00A024AC hkMemoryMeshBody::finishLoadedObject
+// @func 0x00A02600 hkMemoryMeshMaterial::finishLoadedObject
+// @func 0x00A02750 hkMemoryMeshShape::finishLoadedObject
+// @func 0x00A0310C hkMultipleVertexBuffer::finishLoadedObject
+// @func 0x00A03724 hkStorageSkinnedMeshShape::finishLoadedObject
+// @func 0x00A03874 hkSkinnedRefMeshShape::finishLoadedObject
+// @func 0x00A3A668 hkaAnnotationTrack::finishLoadedObject
+// @func 0x00A3AAA4 hkaBone::finishLoadedObject
+// @func 0x00A3AED4 hkaFootstepAnalysisInfo::finishLoadedObject
+void TypeInfo::finishViaConstructor(void* obj, int finishing) const
+{
+    if (finishConstructorFn)
+        finishConstructorFn(obj, finishing);
+    else
+        restoreVtable(obj);
+}
+
 BaseObject::~BaseObject() = default;
 
 } // namespace hk

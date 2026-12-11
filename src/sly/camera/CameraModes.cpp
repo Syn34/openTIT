@@ -3312,6 +3312,23 @@ TrackCameraMode::~TrackCameraMode()
     AssignEntity(target, nullptr);
 }
 
+// @func 0x0074D09C TrackCameraMode::TrackCameraMode
+TrackCameraMode::TrackCameraMode(GameCamera* owner, Entity* follow, const ape::Vec3& offset, const float rotation[2],
+                                 float fieldOfView, bool invert)
+    : CameraMode(owner)
+{
+    targetOffsetPos = {offset.x, offset.y, offset.z, 0.0f};
+    offsetPos = targetOffsetPos;
+    targetOffsetRot[0] = offsetRot[0] = rotation[0];
+    targetOffsetRot[1] = offsetRot[1] = rotation[1];
+    targetFov = fov = fieldOfView;
+    target = nullptr;
+    sideOffset = 0.0f;
+    upOffset = 0.0f;
+    invertDir = invert;
+    SetTarget(follow);
+}
+
 // @func 0x001138D8 TrackCameraMode::SetTarget
 void TrackCameraMode::SetTarget(Entity* entity)
 {

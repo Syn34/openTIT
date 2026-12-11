@@ -59,4 +59,34 @@ template class ContainerAllocator<RouterSlot::Temp>;
 template class ContainerAllocator<RouterSlot::Heap>;
 template class ContainerAllocator<RouterSlot::Debug>;
 
+namespace {
+struct EasyHeader {
+    MemoryAllocator* allocator;
+    int numBytes;
+};
+static_assert(sizeof(EasyHeader) <= 16, "header must fit the 16-byte prefix");
+constexpr int kEasyHeaderBytes = 16;
+} // namespace
+
+// @func 0x007D3A14 hkMemoryRouter::easyAlloc
+void* easyAlloc(MemoryAllocator& alloc, int numBytes)
+{
+    auto* block = static_cast<unsigned char*>(alloc.blockAlloc(numBytes + kEasyHeaderBytes));
+    auto* header = reinterpret_cast<EasyHeader*>(block);
+    header->allocator = &alloc;
+    header->numBytes = numBytes;
+    return block + kEasyHeaderBytes;
+}
+
+// @func 0x007D3A84 hkMemoryRouter::easyFree
+void easyFree(MemoryAllocator& alloc, void* p)
+{
+    if (!p)
+        return;
+    auto* block = static_cast<unsigned char*>(p) - kEasyHeaderBytes;
+    auto* header = reinterpret_cast<EasyHeader*>(block);
+    header->allocator = nullptr;
+    alloc.blockFree(block, header->numBytes + kEasyHeaderBytes);
+}
+
 } // namespace hk

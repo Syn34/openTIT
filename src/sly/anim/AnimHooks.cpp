@@ -719,7 +719,11 @@ bool HkControlExtractedMotionDelta(HkaAnimationControl*, float, ape::Vec3& trans
     rotation = {0.0f, 0.0f, 0.0f, 1.0f};
     return false;
 }
-// TODO(0x007D4EA8 hkReferencedObject::removeReference)
+// TODO(0x007D4EA8 hkReferencedObject::removeReference): implemented as
+// hk::ReferencedObject::removeReference (middleware/havok/hkReferencedObject.h), but the
+// objects passed here are mixed port types (IffStreamReader, packfile structs, loaded
+// resources) that do not derive from hk::ReferencedObject, so forwarding would be
+// unsafe. Ownership is handled by their owners for now.
 void HkRemoveReference(void*) {}
 // Havok hkaPose destructor and heap free.
 void HkPoseDelete(HkaPose* pose) { delete pose; }
@@ -742,7 +746,7 @@ namespace sly {
 namespace anim {
 // TODO(0x007DFEF8 Havok buffered stream reader): the port reads unbuffered.
 HkStreamReader* HkNewBufferedReader(HkStreamReader* inner, int) { return inner; }
-// TODO(0x007D48C4 hkReferencedObject::addReference)
+// TODO(0x007D48C4 hkReferencedObject::addReference): see HkRemoveReference.
 void HkAddReference(void*) {}
 // HkLoadResource and the resource content queries: HavokPackfile.cpp.
 } // namespace anim

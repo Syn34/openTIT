@@ -28,6 +28,21 @@ struct RingIndex {
     void AdvanceReserve();
 };
 
+// Pair of cursors over a ring of `count` slots, each with a lap counter that increments on
+// wrap-around, so the writer's lead over the reader is (writeLap - readLap) laps plus the
+// slot difference.
+struct LapCursors {
+    uint32_t count;
+    uint32_t writeSlot;
+    uint32_t writeLap;
+    uint32_t readSlot;
+    uint32_t readLap;
+
+    void AdvanceWrite();
+    void AdvanceRead();
+    uint32_t LapsAhead() const;
+};
+
 // Quotient of a / b rounded down to a multiple of 128 bytes (DMA granularity).
 uint32_t DivideAligned128(uint32_t a, uint32_t b);
 
@@ -60,6 +75,15 @@ struct StreamManager {
 
     // @func 0x006FB034 StreamManager::GetEntryValue
     int32_t GetEntryValue(int index) const { return entries[index].value; }
+    // @func 0x00705438 StreamManager::SetEntryValue
+    void SetEntryValue(int index, int32_t value) { entries[index].value = value; }
+    // @func 0x00705458 StreamManager::GetEntryField04
+    int32_t GetEntryField04(int index) const { return entries[index].field_04; }
+    // @func 0x00705478 StreamManager::SetEntryField04
+    void SetEntryField04(int index, int32_t value) { entries[index].field_04 = value; }
+    // Public wrapper around GetEntryField04.
+    // @func 0x006FB05C StreamManager::EntryField04
+    int32_t EntryField04(int index) const { return GetEntryField04(index); }
     // @func 0x006FB054 StreamManager::GetField69C
     int32_t GetField69C() const { return field_69C; }
     // @func 0x006FB080 StreamManager::GetPerStream

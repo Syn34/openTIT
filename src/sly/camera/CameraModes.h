@@ -57,6 +57,16 @@ public:
     ~FixedCameraMode() override;
     // Moves the view (rotation and position).
     void SetView(const ape::Matrix34& view);
+    // Depth of field: on/off, blur passes, blend, range and focus distance.
+    // @func 0x0074D1F8 FixedCameraMode::SetDepthOfField
+    void SetDepthOfField(bool enabled, float blendAlpha, float range, float focus, uint8_t iterations)
+    {
+        dofEnabled = enabled;
+        dofIterations = iterations;
+        dofBlendAlpha = blendAlpha;
+        dofRange = range;
+        focusDistance = focus;
+    }
     // @func 0x0074961C FixedCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Fixed; }
     // @func 0x00749624 FixedCameraMode::GetName
@@ -739,6 +749,10 @@ public:
 class TrackCameraMode : public CameraMode {
 public:
     explicit TrackCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Starts at the given offset (position in the frame, rotation in
+    // radians about x / y) and field of view, following `follow`.
+    TrackCameraMode(GameCamera* owner, Entity* follow, const ape::Vec3& offset, const float rotation[2], float fieldOfView,
+                    bool invert);
     ~TrackCameraMode() override;
     // @func 0x00749998 TrackCameraMode::GetType
     int32_t GetType() const override { return kCamMode_Track; }

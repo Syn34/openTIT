@@ -2,6 +2,9 @@
 
 namespace navpower::trivial {
 
+// @func 0x00A78AEC Vtbl00F2C760::slot2
+const char* Vtbl00F2C760::slot2() const { return "Puppet"; }
+
 // @func 0x00A78B18 Vtbl00F2C760::slot10
 int Vtbl00F2C760::slot10() const { return 0; }
 
@@ -13,6 +16,9 @@ void Vtbl00F2C760::slot14() {}
 
 // @func 0x006BA9B0 bfxIdleBehavior::slot21
 void bfxIdleBehavior::slot21() {}
+
+// @func 0x00A78FF4 Vtbl00F2C8D8::slot2
+const char* Vtbl00F2C8D8::slot2() const { return "MoveInDirection"; }
 
 // @func 0x00A79080 Vtbl00F2C8D8::slot9
 void Vtbl00F2C8D8::slot9() {}

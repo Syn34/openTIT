@@ -1,5 +1,7 @@
 #include "middleware/havok/hkArray.h"
 
+#include <cstring>
+
 namespace hk {
 
 // One routine per element type in the original (hkArray<T>::clearAndDeallocate inlined
@@ -35,6 +37,58 @@ void ArrayBase::clearAndDeallocate(int elemSize)
         ContainerHeapAllocator::s_alloc.bufFree(m_data, capacity() * elemSize);
     m_data = nullptr;
     m_capacityAndFlags = kDontDeallocateFlag;
+}
+
+namespace {
+// Moves the array onto a buffer of reqBytes (reallocating owned storage in place where the
+// allocator can, otherwise allocating and copying the live elements). Returns the new
+// buffer (null on failure) and the number of bytes actually obtained.
+void* growStorage(MemoryAllocator& alloc, void* data, int size, int capacityAndFlags,
+                  int elemSize, int& reqBytes)
+{
+    const int oldCapacity = capacityAndFlags & ArrayBase::kCapacityMask;
+    if (capacityAndFlags >= 0)
+        return alloc.bufRealloc(data, oldCapacity * elemSize, reqBytes);
+    void* fresh = alloc.bufAlloc(reqBytes);
+    if (fresh && size > 0)
+        std::memcpy(fresh, data, std::size_t(size) * std::size_t(elemSize));
+    return fresh;
+}
+} // namespace
+
+// @func 0x007CCD60 hkArrayUtil::_reserveMore
+void ArrayBase::reserveMore(MemoryAllocator& alloc, int elemSize)
+{
+    int reqBytes = (m_size ? m_size * 2 : 1) * elemSize;
+    m_data = growStorage(alloc, m_data, m_size, m_capacityAndFlags, elemSize, reqBytes);
+    m_capacityAndFlags = reqBytes / elemSize; // now owned
+}
+
+// @func 0x007CCE88 hkArrayUtil::_reserve
+bool ArrayBase::reserve(MemoryAllocator& alloc, int numElements, int elemSize)
+{
+    int reqBytes = numElements * elemSize;
+    void* fresh = growStorage(alloc, m_data, m_size, m_capacityAndFlags, elemSize, reqBytes);
+    // As in the original, the array takes the result even on failure (null data).
+    m_data = fresh;
+    m_capacityAndFlags = reqBytes / elemSize;
+    return fresh != nullptr;
+}
+
+// @func 0x007CCFDC hkArrayUtil::_reduce
+void ArrayBase::reduce(MemoryAllocator& alloc, int elemSize, void* inplaceMem, int requestedCapacity)
+{
+    if (inplaceMem && requestedCapacity > m_size) {
+        // Move back into the owner's in-place buffer and release the heap storage.
+        std::memcpy(inplaceMem, m_data, std::size_t(m_size) * std::size_t(elemSize));
+        alloc.bufFree(m_data, capacity() * elemSize);
+        m_data = inplaceMem;
+        m_capacityAndFlags = requestedCapacity | kDontDeallocateFlag;
+        return;
+    }
+    int reqBytes = requestedCapacity * elemSize;
+    m_data = alloc.bufRealloc(m_data, capacity() * elemSize, reqBytes);
+    m_capacityAndFlags = reqBytes / elemSize;
 }
 
 } // namespace hk
