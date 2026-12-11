@@ -107,7 +107,7 @@ struct TrajectoryQuery {
 struct TrajectoryResult {
     enum : uint32_t { kFlag_Hit = 0x80000000u };
     uint32_t flags = 0;                     // +0x00
-    ape::Vec3 hitPoint{};                   // +0x10 where the ray hit
+    ape::Vec3 hitNormal{};                  // +0x10 surface normal at the hit (the hit point is endPoint)
     void* hitBody = nullptr;                // +0x20 the physics::WorldObject hit
     ape::Vec3 endPoint{};                   // +0x30 where the flight stops
     float endTime = 0.0f;                   // +0x40 flight time to endPoint

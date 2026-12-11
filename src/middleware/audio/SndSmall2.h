@@ -93,6 +93,7 @@ struct AtomicFlags10 {
     std::atomic<uint64_t>* flags_10;
     void Acknowledge();
     int MarkChannel(const uint32_t* header);
+    int MarkChannels(int32_t channelMask);  // -1 marks every channel
 };
 
 struct StreamBlock {

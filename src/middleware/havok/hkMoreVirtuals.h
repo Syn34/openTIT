@@ -31,8 +31,26 @@ void deleteSelf(BaseObject* self);
 // hkVersionUtil::getCurrentVersion: the SDK version string stamped into packfiles.
 const char* getCurrentVersion();
 
+// hkpMotion::MotionType
+enum class MotionType : std::uint8_t {
+    Invalid = 0,
+    Dynamic = 1,
+    SphereInertia = 2,
+    BoxInertia = 3,
+    Keyframed = 4,
+    Fixed = 5,
+    ThinBoxInertia = 6,
+    Character = 7,
+};
+
 struct hkpMotion {
-    std::uint8_t pad0[0xC0];
+    std::uint8_t pad0[0x8];
+    MotionType m_type;                 // +0x08
+    std::uint8_t pad9[0x10 - 0x9];
+    Rotation m_rotation;               // +0x10: motion state transform rotation
+    std::uint8_t pad40[0x60 - 0x40];
+    Vector4 m_centerOfMass;            // +0x60: swept transform, current centre of mass
+    std::uint8_t pad70[0xC0 - 0x70];
     Vector4 m_inertiaAndMassInv;   // +0xC0: diagonal inverse inertia (xyz), inverse mass (w)
     Vector4 m_linearVelocity;   // +0xD0
     Vector4 m_angularVelocity;   // +0xE0
@@ -53,6 +71,21 @@ struct hkpMotion {
     void applyAngularImpulseDiagonal(const Vector4& impulse);
     // applyTorque: the torque over the step as an angular impulse (sphere-like motions).
     void applyTorqueDiagonal(float deltaTime, const Vector4& torque);
+
+    // Box-like motions (box, thin box): the diagonal inverse inertia is in body space,
+    // so angular impulses are rotated into it and back out.
+    void applyAngularImpulseBox(const Vector4& impulse);
+    void applyPointImpulseBox(const Vector4& impulse, const Vector4& point);
+    // Sphere-like motions (sphere, character).
+    void applyPointImpulseDiagonal(const Vector4& impulse, const Vector4& point);
+
+    // The virtual applyPointImpulse / applyAngularImpulse of the motion's own type.
+    void applyPointImpulse(const Vector4& impulse, const Vector4& point);
+    void applyAngularImpulse(const Vector4& impulse);
+    // applyForce(deltaTime, force, point) and applyTorque(deltaTime, torque): the force
+    // or torque over one step as an impulse, through the virtual impulse methods.
+    void applyForceAtPoint(float deltaTime, const Vector4& force, const Vector4& point);
+    void applyTorque(float deltaTime, const Vector4& torque);
 };
 
 // Fixed and keyframed motions have infinite mass: all inertia queries give zero.

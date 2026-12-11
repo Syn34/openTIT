@@ -1,8 +1,11 @@
 // 989snd sound handles and pause/continue.
 #include "middleware/audio/SndHandles.h"
 
+#include <algorithm>
+
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndSynth.h"
 #include "middleware/audio/SndVoices.h"
 
 namespace snd::hand {
@@ -143,6 +146,76 @@ void SetTreeField150(SoundInstance* instance, int32_t value) {
     for (SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230)
         SetTreeField150(c, value);
     instance->field_150 = value;
+}
+
+// @func 0x006E4910 ApplySoundParams
+void ApplySoundParams(SoundInstance* instance, const SoundParams* params) {
+    if (!instance || !params) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x98);
+        return;
+    }
+    for (SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230)
+        ApplySoundParams(c, params);
+
+    const uint32_t mask = params->mask;
+    if (mask & SoundParams::kFlags) {
+        // Flags are only ever added here, never cleared.
+        if (!(mask & SoundParams::kKeepFlag0) && (params->flags & 1)) instance->flags_4 |= 0x20000;
+        if (params->flags & 2) instance->flags_4 |= 0x200000;
+        if (params->flags & 4) instance->flags_4 |= 0x400000;
+    }
+    if (mask & SoundParams::kField8) instance->field_8 = params->field_C;
+    for (int i = 0; i < 4; ++i)
+        if (mask & (0x10000u << i)) instance->registers_164[i] = params->registers[i];
+
+    if (mask & SoundParams::kVolume) {
+        float v = params->volume;
+        if (static_cast<int>(v) < 0) v = 0.0f;
+        else if (v > 1.0f) v = 1.0f;
+        instance->volume_120 = v;
+    }
+    if (mask & SoundParams::kField12C) instance->field_12C = params->field_14;
+    if (instance->field_12C > 359) instance->field_12C = 359;  // negative means unset
+    if (mask & SoundParams::kField13C) instance->field_13C = params->field_18;
+    instance->field_13C = std::clamp(instance->field_13C, 0, 360);
+    if (mask & SoundParams::kField144) instance->field_144 = params->field_1C;
+    instance->field_144 = std::clamp(instance->field_144, -7680, 7680);
+    if (mask & SoundParams::kField154) instance->field_154 = params->field_20;
+    float f = instance->field_154;
+    if (static_cast<int>(f) < -1) f = -1.0f;
+    else if (f > 1.0f) f = 1.0f;
+    instance->field_154 = f;
+
+    if (mask & SoundParams::kPositional)
+        synth::MergePositionalParams(&instance->positional_168, &params->positional);
+}
+
+namespace {
+// Runs `queue` on a live instance and all its descendants (children first).
+template <typename Fn>
+void QueueTree(SoundInstance* instance, int line, Fn queue) {
+    if (!instance || !(instance->handle_0 & 0x80000000u)) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", line);
+        return;
+    }
+    for (SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230)
+        QueueTree(c, line, queue);
+    queue(instance);
+}
+}  // namespace
+
+// @func 0x006E6854 QueueTreeUpdate
+void QueueTreeUpdate(SoundInstance* instance) { QueueTree(instance, 0x54B, QueueUpdateB); }
+// @func 0x006E6654 QueueTreeVolumeUpdate
+void QueueTreeVolumeUpdate(SoundInstance* instance) { QueueTree(instance, 0x4CE, QueueUpdateA); }
+// @func 0x006E6918 QueueTreePitchUpdate
+void QueueTreePitchUpdate(SoundInstance* instance) { QueueTree(instance, 0x573, QueuePitchUpdate); }
+
+// @func 0x006D75E0 SetTreeField138
+void SetTreeField138(SoundInstance* instance, int32_t value) {
+    for (SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230)
+        SetTreeField138(c, value);
+    instance->field_138 = value;
 }
 
 // @func 0x006D7908 SetTreeField160

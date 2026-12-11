@@ -80,4 +80,49 @@ void MySynthUnlock() {
     r8::ApiSynthUnlock();
 }
 
+// @func 0x006F2644 InitPositionalParams
+void InitPositionalParams(PositionalParams* params) {
+    if (!params) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0xE56);
+        return;
+    }
+    *params = PositionalParams{};
+    params->gain_68 = 1.0f;
+    params->field_7C = 1.0f;
+    for (float& f : params->floats_A8) f = 1.0f;
+}
+
+// @func 0x006F2814 MergePositionalParams
+void MergePositionalParams(PositionalParams* dst, const PositionalParams* src) {
+    if (!dst || !src) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0xE85);
+        return;
+    }
+    const uint32_t mask = src->mask;
+    dst->mask |= mask;
+    auto take = [mask](uint32_t bit, auto& to, const auto& from) {
+        if (mask & bit) to = from;
+    };
+    using P = PositionalParams;
+    take(P::kVec0, dst->vec_4, src->vec_4);
+    take(P::kVec1, dst->vec_14, src->vec_14);
+    take(P::kVec2, dst->vec_24, src->vec_24);
+    take(P::kVec3, dst->vec_34, src->vec_34);
+    take(P::kPair, dst->pair_44, src->pair_44);
+    take(P::kGain, dst->gain_68, src->gain_68);
+    take(P::kVec4, dst->vec_6C, src->vec_6C);
+    take(P::kFloat7C, dst->field_7C, src->field_7C);
+    take(P::kTables, dst->field_80, src->field_80);
+    for (int i = 0; i < 3; ++i) {
+        take(P::kTables, dst->floats_9C[i], src->floats_9C[i]);
+        take(P::kTables, dst->ints_84[i], src->ints_84[i]);
+        take(P::kTables, dst->ints_90[i], src->ints_90[i]);
+        take(P::kTables, dst->floats_A8[i], src->floats_A8[i]);
+    }
+    for (int i = 0; i < 3; ++i) {
+        take(P::kFloats50, dst->floats_50[i], src->floats_50[i]);
+        take(P::kInts5C, dst->ints_5C[i], src->ints_5C[i]);
+    }
+}
+
 }  // namespace snd::synth

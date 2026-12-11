@@ -1,6 +1,8 @@
 // 989snd voice allocator state and request queues (src/common/valloc.cpp).
 #include "middleware/audio/SndVoices.h"
 
+#include <algorithm>
+
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
@@ -24,6 +26,15 @@ int32_t g_groupParams[32] = {};      // 0x00F8E678
 float g_masterVolume = 1.0f;         // 0x00F8E5F4
 float g_groupVolumes[31] = {};       // 0x00F8E5F8
 uint32_t g_groupVolumeDirty = 0;     // 0x011D86D0
+// Volume fades stepped by UpdateVolumeFades.
+bool g_fadesEnabled = false;         // NOTE: 0x00F8DE60 (non-zero once the synth runs)
+float g_masterFadeCurrent = 0.0f;    // 0x011D7128 (BSS; set up by the synth init)
+float g_masterFadeTarget = 1.0f;     // 0x00F8DEEC
+float g_masterFadeStep = 0.0f;       // 0x00F8DE68
+float g_groupFadeCurrent[32] = {};   // 0x011D712C
+float g_groupFadeTarget[32] = {};    // 0x011D70A8
+float g_groupFadeStep[32] = {};      // 0x00F8DE6C
+
 
 void InvalidParameter(int line) { ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/valloc.cpp", line); }
 
@@ -40,6 +51,24 @@ void QueueInstance(uint32_t* mask, hand::SoundInstance* instance) {
 }  // namespace
 
 int VoiceMaskWords() { return static_cast<int>(g_voiceCount + 31) / 32; }
+
+namespace {
+// One fade step; returns true when the value moved.
+bool StepFade(float& current, float target, float step) {
+    if (current == target) return false;
+    if (current < target) current = std::min(current + step, target);
+    else current = std::max(current - step, target);
+    return true;
+}
+}  // namespace
+
+// @func 0x006E2710 UpdateVolumeFades
+void UpdateVolumeFades() {
+    if (!g_fadesEnabled) return;
+    if (StepFade(g_masterFadeCurrent, g_masterFadeTarget, g_masterFadeStep)) g_groupVolumeDirty = ~0u;
+    for (int i = 0; i < 32; ++i)
+        if (StepFade(g_groupFadeCurrent[i], g_groupFadeTarget[i], g_groupFadeStep[i])) g_groupVolumeDirty |= 1u << i;
+}
 
 // @func 0x006EA474 QueueUpdateA
 void QueueUpdateA(hand::SoundInstance* instance) { QueueInstance(g_updateMaskA, instance); }

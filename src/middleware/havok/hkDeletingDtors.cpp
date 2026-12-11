@@ -141,6 +141,9 @@ namespace hk {
 // @func 0x00A3AC10 hkaAnimatedReferenceFrame::~hkaAnimatedReferenceFrame (deleting)
 // @func 0x00A3D644 hkaFootPlacementIkSolver::~hkaFootPlacementIkSolver (deleting)
 // @func 0x00A889B8 hkpNullBroadPhaseListener::~hkpNullBroadPhaseListener (deleting)
+// @func 0x008A4150 hkpConvexPieceShape::~hkpConvexPieceShape (deleting)
+// @func 0x008CE7D0 hkpSymmetricAgent<hkpConvexListAgent>::~hkpSymmetricAgent (deleting)
+// @func 0x008EE660 hkpShapeCollection::~hkpShapeCollection (deleting)
 // @func 0x007D480C hkReferencedObject::~hkReferencedObject (deleting)
 void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 {
@@ -226,6 +229,14 @@ void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 // @func 0x00814550 StructArrayImplementation::Object::~Object
 // @func 0x0081BAC8 ArrayOfTuplesImplementation::View::~View
 // @func 0x00900C30 hkpBreakableBody::Controller::~Controller
+// @func 0x0089985C hkpBoxShape::~hkpBoxShape
+// @func 0x00899C4C hkpCapsuleShape::~hkpCapsuleShape
+// @func 0x0089F97C hkpCylinderShape::~hkpCylinderShape
+// @func 0x008A107C hkpTriangleShape::~hkpTriangleShape
+// @func 0x008A41F0 hkpConvexPieceShape::~hkpConvexPieceShape
+// @func 0x008CE9A0 hkpConvexListAgent::~hkpConvexListAgent
+// @func 0x008CE8E0 hkpSymmetricAgent<hkpConvexListAgent>::~hkpSymmetricAgent
+// @func 0x008D11D8 hkpSymmetricAgentLinearCast<hkpConvexListAgent>::~hkpSymmetricAgentLinearCast
 // @func 0x007D486C hkReferencedObject::~hkReferencedObject
 void ReferencedObject::destroyWithTrivialDestructor(ReferencedObject* object)
 {

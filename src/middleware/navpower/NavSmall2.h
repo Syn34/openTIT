@@ -295,14 +295,14 @@ uint32_t BlockUsableSize(const void* p);
 // forwarding helpers use are declared; NOTE: names are by vtable slot, purpose unknown.
 struct MoverDelegate {
     virtual ~MoverDelegate() = default;
-    virtual void Slot10() = 0;
+    virtual bool Slot10() = 0;
     virtual void Slot11() = 0;
     virtual void Slot12() = 0;
     virtual void Slot13() = 0;
 };
 struct DelegatingMover {
     MoverDelegate* delegate_30C;
-    void ForwardSlot10();
+    bool ForwardSlot10();
     void ForwardSlot11();
     void ForwardSlot12();
     void ForwardSlot13();

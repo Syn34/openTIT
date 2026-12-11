@@ -142,4 +142,12 @@ void NavigatorSetTune(Navigator* navigator, const NavigatorTune* tune) {
     navigator->SetTune(tune);
 }
 
+// @func 0x006C14E4 NavigatorClearCachedData
+void NavigatorClearCachedData(Navigator* navigator) {
+    api::NavLock lock;
+    replay::LogNavigatorClearCachedData(navigator->replayId_C);
+    // NOTE: the navigator's id block (+0xB0) is the one IdOwner::AssignIds renews.
+    reinterpret_cast<r8::IdOwner*>(navigator)->AssignIds();
+}
+
 }  // namespace navpower::tune

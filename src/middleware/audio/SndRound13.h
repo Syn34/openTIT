@@ -186,6 +186,12 @@ int32_t FreeMidiBuffer(MidiBufferUser* user);
 // (0 for an underflow to zero / zero factor, 1 for overflow, else FloatScale's result).
 short FExpScaled(float* x, float y, short exponentOffset);
 float ATan2f(float y, float x);
+// _FLog: logarithm selected by base: 0 natural, 1 base 10, -1 base 2 (math errors set
+// errno like the C library).
+float FLog(float x, int32_t base);
+// Doppler pitch offset (1/128 semitone units) for a source approaching at `velocity` m/s
+// (speed of sound 340.2 m/s; velocities at or above it are clamped to 339.2).
+int32_t DopplerPitchShift(float velocity);
 // powf for positive bases: 2^(log2(x) * y).
 float PowF(float x, float y);
 // _Feraise: records the exception flags of a math error (overflow / underflow also
@@ -217,5 +223,32 @@ struct RegisterCommandOwner {
     uint32_t soundHandle_60;
 };
 void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_t length);
+
+// Bytes needed for a decode buffer: `frames` rounded up to the channel block, scaled by
+// the sample count per block, with optional 15% head room and per-channel headers.
+struct DecodeLayout {
+    uint8_t pad_0[0x230];
+    uint32_t channels_230;
+};
+uint32_t DecodeBufferBytes(const DecodeLayout* layout, uint32_t frames, uint32_t samples, bool headroom);
+
+// Position records (32 bytes from +0x820) referenced by one-byte indices; 0xFF selects
+// the table's current record (word 0).
+struct PositionRecord {
+    uint32_t primary_0;
+    uint32_t secondary_4;
+    uint8_t pad_8[0x18];
+};
+struct PositionTable {
+    uint32_t currentIndex_0;
+    uint8_t pad_4[0x820 - 4];
+    PositionRecord records_820[1];  // NOTE: sized by the owner
+};
+struct PositionRef {
+    uint8_t pad_0;
+    uint8_t recordIndex_1;
+};
+// True when b's record is at or after a's record in both components.
+bool PositionAtOrAfter(const PositionRef* a, const PositionTable* table, const PositionRef* b);
 
 }  // namespace snd::r13

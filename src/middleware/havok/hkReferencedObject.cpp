@@ -1,4 +1,5 @@
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkReferenceBatch.h"
 
 #include <mutex>
 
@@ -50,6 +51,16 @@ void ReferencedObject::removeReference() const
     }
     if (destroy)
         delete this;
+}
+
+// NOTE: the original takes the reference lock once around the whole batch;
+// removeReference locks per object, which is equivalent with a recursive lock.
+// @func 0x007D50F0 hkReferencedObject::removeReferences
+void removeReferences(const ReferencedObject* const* objects, int count, int stride)
+{
+    const char* cursor = reinterpret_cast<const char*>(objects);
+    for (int i = 0; i < count; ++i, cursor += stride)
+        (*reinterpret_cast<const ReferencedObject* const*>(cursor))->removeReference();
 }
 
 // @func 0x00A7EF48 hkRefPtr<T>::operator=

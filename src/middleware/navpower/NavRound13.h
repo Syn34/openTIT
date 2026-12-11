@@ -6,6 +6,7 @@
 
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall.h"
+#include "middleware/navpower/NavSmall2.h"
 
 namespace navpower::r13 {
 
@@ -73,12 +74,23 @@ struct CustomLinkBehavior {
     virtual void SetCustomLinkPos(const small::Vec3& pos) = 0;
     virtual void SetCustomLinkRot(const small::Vec4& rot) = 0;
     virtual bool IsInCustomLink() = 0;
+    // slot 30: leave custom-link mode through the default jump (speed may be null)
+    virtual void SwapToDefaultJump(const float* initialSpeed) = 0;
 };
+struct CustomLinkTune {
+    uint8_t pad_0[0x94];
+    bool keepSpeedOnJumpSwap_94;  // NOTE: name guessed from use
+};
+// Upper bound for a client supplied jump speed. NOTE: 0x011AE7BC +0x0C
+extern float g_maxDefaultJumpSpeed;
 struct CustomLinkMover {
     int32_t mode_2F4;
     CustomLinkBehavior* behavior_300;
+    const CustomLinkTune* tune_13C;
+    small::Vec3 velocity_440;
     void SetCustomLinkRot(const small::Vec4& rot);
     void SetCustomLinkPos(const small::Vec3& pos);
+    void SwapToDefaultJump(const float* initialSpeed);
 };
 
 // Pair of heap arrays released together (second one first).
@@ -138,6 +150,17 @@ struct AreaPolygon {
     AreaVertex vertices_3C[3];
     small::Vec3 ComputeNormal() const;  // unit normal of (v1 - v0) x (vk - v0), zero if degenerate
     void Transform(const small3::Mat44& m);  // center and every vertex
+    // Index of the vertex farthest from the line through the polygon (FarthestPointFromLine).
+    int32_t FarthestVertexFromLine() const;
+};
+
+// Optional convex region bounded by three planes (+0x14), active when the flag at +0 is set.
+struct PlaneRegion {
+    bool enabled_0;
+    uint8_t pad_1[0x13];
+    Plane planes_14[3];
+    // True when the region is active and `p` lies outside it.
+    bool Excludes(const small::Vec3& p, float tolerance) const;
 };
 
 // Countdown timers plus a cached speed: Tick lowers both timers by dt (clamped at zero) and
@@ -248,6 +271,53 @@ struct CopiedWordArray : r8::BufferOwnerF2C2C0 {
     explicit CopiedWordArray(const WordArray& src);
 };
 
+// Array of {heap block, value} pairs that owns the blocks (derived from empty base F2C440).
+struct EmptyBaseF2C440 {
+    virtual ~EmptyBaseF2C440() = default;
+};
+struct OwnedBlockArray : EmptyBaseF2C440 {
+    struct Entry {
+        void* block;
+        uint32_t value;
+    };
+    r8::HeapBuffer entries_4;  // Entry elements
+    ~OwnedBlockArray() override;
+};
+
+// Index (>= 2) of the point farthest from the line through points[0] and points[1];
+// 0 when there are only two points.
+int32_t FarthestPointFromLine(const small::Vec3* points, int32_t count);
+
+// Mover position query covering the custom-link and puppet modes.
+struct PuppetPositionSource {
+    virtual void Slot0() {}
+    virtual small::Vec3 GetPosition() = 0;  // slot 7 of the original vtable
+};
+struct LinkTraversal {
+    uint8_t pad_0[0x10];
+    small::Vec3 pos_10;
+};
+struct PositionedMover {
+    uint8_t pad_0[0x14C];
+    small::Vec3 pos_14C;
+    uint8_t pad_158[0x198 - 0x158];
+    LinkTraversal* link_198;
+    uint8_t pad_19C[0x2F4 - 0x19C];
+    int32_t mode_2F4;
+    uint8_t pad_2F8[0x308 - 0x2F8];
+    PuppetPositionSource* puppet_308;
+};
+// Mover view for the linked-position query (vtable 0x00F2C6E8 slot 6).
+struct LinkedPositionMover {
+    small2::LinkedPosition linked_148;
+    int32_t mode_2F4;
+    // False in puppet mode; otherwise the linked position, when there is one.
+    bool TryGetLinkedPosition(small::Vec3* out) const;
+};
+
+// Current position of a mover (the default vector for no mover).
+small::Vec3 MoverGetPos(PositionedMover* mover);
+
 // Objects whose destructors only release their heap-array members.
 struct EmptyBaseF2C750 {
     virtual ~EmptyBaseF2C750() = default;
@@ -266,5 +336,12 @@ struct TwinBufferOwners {
     r8::BufferOwnerF2C2C0 second_BD0{};
     ~TwinBufferOwners();
 };
+
+// True when a resource header (read in the other byte order when `foreignOrder`) carries
+// a supported format version (0x25 or 0x26).
+bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& header);
+
+// Releases and frees an owned buffer triple, clearing the slot.
+void DestroyHeapBufferTriple(HeapBufferTriple** slot);
 
 }  // namespace navpower::r13

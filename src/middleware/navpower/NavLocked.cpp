@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavTune.h"
 
@@ -213,6 +214,91 @@ void Mover::SetPuppetRot(const small3::QuatWxyz& worldRot) {
     small3::QuatNormalize(q);
     const small3::QuatWxyz local = small3::QuatMultiply(space_10->rotation_28, q);
     puppet.SetPuppetRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
+}
+
+// @func 0x006A44BC api::Mover::SetCustomLinkPos
+void Mover::SetCustomLinkPos(const Vec3& worldPos) {
+    NavLock lock;
+    replay::LogMoverSetCustomLinkPos(replayId_140, &worldPos);
+    customLink.SetCustomLinkPos(small3::TransformPoint(space_10->transform_7C, worldPos));
+}
+
+// @func 0x006A43A4 api::Mover::SetCustomLinkRot
+void Mover::SetCustomLinkRot(const small3::QuatWxyz& worldRot) {
+    NavLock lock;
+    replay::LogMoverSetCustomLinkRot(replayId_140, reinterpret_cast<const replay::Rotation*>(&worldRot));
+    small3::QuatWxyz q = worldRot;
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz local = small3::QuatMultiply(space_10->rotation_28, q);
+    customLink.SetCustomLinkRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
+}
+
+// @func 0x006A42AC api::Mover::SwapToDefaultJump
+void Mover::SwapToDefaultJump(const float* initialSpeed) {
+    NavLock lock;
+    replay::LogMoverSwapToDefaultJump(replayId_140, initialSpeed);
+    customLink.SwapToDefaultJump(initialSpeed);
+}
+
+// @func 0x006A38A0 api::Mover::IsBlockedByRepulsor
+bool Mover::IsBlockedByRepulsor() {
+    NavLock lock;
+    // NOTE: the speed-policy query (PolicyMover::IsFast) runs on this same mover object.
+    const bool blocked = reinterpret_cast<const small3::PolicyMover*>(this)->IsFast();
+    replay::LogMoverIsBlockedByRepulsor(replayId_140, blocked);
+    return blocked;
+}
+
+// @func 0x0062CC60 SetPlannerSystemParams
+void SetPlannerSystemParams(const replay::PlannerSystemParams* params) {
+    NavLock lock;
+    replay::LogSetPlannerSystemParams(params);
+    const float dist = params->navgraphConnectionDist;
+    System().parts_8->planner_4->navgraphConnectionDist_28 = dist;
+    // NOTE: the original only range-checks for the warning; the unclamped value is kept.
+    tune::ClampTuneValue(dist, 0.0f, small2::GetCurrentContextValue() * 10.0f, "m_navgraphConnectionDist");
+}
+
+// @func 0x006A2934 SetMoverSystemParams
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+void SetMoverSystemParams(const replay::MoverSystemParams* params) {
+    NavLock lock;
+    replay::LogSetMoverSystemParams(params);
+    System().parts_8->movers_10->maxSnapOnCreationDist_30 = params->maxSnapOnCreationDist;
+}
+
+// @func 0x006A2F28 api::Mover::TurnToEnd
+void Mover::TurnToEnd(const Vec3* worldForward) {
+    NavLock lock;
+    replay::LogMoverTurnToEnd(replayId_140, worldForward);
+    Vec3 localForward;
+    if (worldForward) localForward = small3::TransformByRows(space_10->Rotation(), *worldForward);
+    // NOTE: the target listener lives on this same mover object (+0x2F8).
+    reinterpret_cast<small3::ListenerOwner*>(this)->NotifyTarget(worldForward ? &localForward : nullptr);
+}
+
+// ---- system services ----------------------------------------------------------------------
+// @func 0x0067C8B8 SystemSimulateAsync
+void SystemSimulateAsync(float simTime, const replay::AsyncSimSpec* spec) {
+    {
+        NavLock lock;
+        replay::LogSystemSimulateAsync(simTime, spec);
+    }
+    System().asyncSim_40->SimulateAsync(simTime, spec);
+}
+
+// @func 0x0067C98C EnableAsyncSimulation
+void EnableAsyncSimulation(bool enable) {
+    NavLock lock;
+    replay::LogEnableAsyncSimulation(enable);
+    System().asyncSim_40->EnableAsyncSimulation(enable);
+}
+
+// @func 0x0067CA9C EnableSPUModule
+void EnableSPUModule(uint32_t module, bool enable) {
+    NavLock lock;
+    replay::LogEnableSPUModule(module, enable);
+    System().spu_44->EnableModule(module, enable);
 }
 
 // ---- shared counted handles -------------------------------------------------------------

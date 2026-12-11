@@ -1,0 +1,107 @@
+// Intrusively counted NavPower handles (RCPtr): a small heap block that holds the
+// referenced object and a reference count in units of 0x100 (the low byte holds flags).
+#pragma once
+
+#include <cstdint>
+
+namespace navpower::refs {
+
+// Object kept alive by a reference block; destroyed through its virtual destructor.
+struct RefTarget {
+    virtual ~RefTarget() = default;
+};
+
+struct RefBlock {
+    RefTarget* object_0;
+    uint32_t refsAndFlags_4;  // count << 8 | flags
+
+    static constexpr uint32_t kCountUnit = 0x100;
+    static constexpr uint32_t kCountMask = 0xFFFFFF00u;
+    uint32_t OwnershipBits() const { return refsAndFlags_4 & 0x0C; }  // 4 = owns object_0
+    uint32_t KindBits() const { return refsAndFlags_4 & 0xF0; }
+};
+
+// A handle slot holding one counted reference.
+struct RefPtr {
+    RefBlock* block;
+
+    // Drops the reference (destroying the block when it was the last) and clears the slot.
+    void Release();
+    // Points the slot at `other`'s block, adding a reference; returns this slot.
+    RefPtr* Assign(const RefPtr& other);
+};
+
+// Drops one reference from a block, destroying it when none remain.
+void DropReference(RefBlock* block);
+// Same, but only for blocks that do not own their object (ownership bits clear).
+void DropUnownedReference(RefBlock* block);
+
+// NOTE: RefBlock is the same heap word pair that async::TrackedState models.
+
+// Handle that tracks a block without owning its object (vtable 0x00F2C2F0).
+class TrackedHandle {
+public:
+    explicit TrackedHandle(RefBlock* block);
+    virtual ~TrackedHandle();
+    static void operator delete(void* p);
+
+    RefBlock* block_4;
+};
+
+// Concrete tracked handles; NOTE: purpose unknown, named by vtable.
+class TrackedHandleF2C1F8 : public TrackedHandle {
+public:
+    using TrackedHandle::TrackedHandle;
+    ~TrackedHandleF2C1F8() override;
+};
+class TrackedHandleF2C458 : public TrackedHandle {
+public:
+    using TrackedHandle::TrackedHandle;
+    ~TrackedHandleF2C458() override;
+};
+
+// Tracked handle that also holds a counted reference (+0x08).
+class RefTrackedHandle : public TrackedHandle {
+public:
+    using TrackedHandle::TrackedHandle;
+    ~RefTrackedHandle() override;
+    RefPtr ref_8{nullptr};
+};
+
+// Holder that detaches its block's object when it goes away (vtable 0x00F2C400).
+class DetachingHolder {
+public:
+    virtual ~DetachingHolder();
+    static void operator delete(void* p);
+
+    RefBlock* block_4 = nullptr;
+};
+class DetachingHolderF2C0D8 : public DetachingHolder {
+public:
+    ~DetachingHolderF2C0D8() override;
+};
+class DetachingHolderF2C3A0 : public DetachingHolder {
+public:
+    ~DetachingHolderF2C3A0() override;
+};
+
+}  // namespace navpower::refs
+
+#include "middleware/navpower/NavSmall2.h"
+
+namespace navpower {
+
+// Interface object (vtable 0x00F2C6C8) whose four methods forward to the mover it is bound
+// to (+0x4C). NOTE: the method purposes are unknown; they are named by the mover's slots.
+class MoverForwarder {
+public:
+    virtual ~MoverForwarder() = default;
+    bool Slot10();
+    void Slot11();
+    void Slot12();
+    void Slot13();
+
+    small2::DelegatingMover* mover_4C = nullptr;
+};
+
+}  // namespace navpower

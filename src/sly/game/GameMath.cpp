@@ -973,7 +973,7 @@ void BendPreviewAlong(const TrajectoryResult& out, const TrajectoryQuery& q)
 void TraceTrajectory(TrajectoryResult& out, const TrajectoryQuery& q)
 {
     out.flags &= ~TrajectoryResult::kFlag_Hit;
-    out.hitPoint = ape::world::kWorldZero;
+    out.hitNormal = ape::world::kWorldZero;
     float endTime = q.maxTime;
     if (!q.skipCast) {
         out.endTime = 0.0f;
@@ -989,8 +989,7 @@ void TraceTrajectory(TrajectoryResult& out, const TrajectoryQuery& q)
                 if (!hits[i].body || hits[i].collisionLayer == 16)
                     continue;
                 out.flags |= TrajectoryResult::kFlag_Hit;
-                out.hitPoint = {a.x + (b.x - a.x) * hits[i].fraction, a.y + (b.y - a.y) * hits[i].fraction,
-                                a.z + (b.z - a.z) * hits[i].fraction, 0.0f};
+                out.hitNormal = hits[i].normal;
                 out.hitBody = hits[i].body;
                 reached = t + q.timeStep * hits[i].fraction;
                 break;

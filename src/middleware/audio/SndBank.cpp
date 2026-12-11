@@ -134,7 +134,7 @@ bool CheckSoundInstanceLimit(const SoundDesc* sound, bool includeChildren, hand:
     if (!(sound->flags_6 & 0x38) || sound->maxInstances_5 == 0) return false;
     const bool stealQuietest = sound->flags_6 & 0x10;
     const bool stealOldest = sound->flags_6 & 0x20;
-    auto loudness = [](const hand::SoundInstance* s) { return s->volume_120 * s->field_128 * s->gain_1D0; };
+    auto loudness = [](const hand::SoundInstance* s) { return s->volume_120 * s->field_128 * s->positional_168.gain_68; };
 
     r8::ApiSynthLock();
     hand::SoundInstance* best = nullptr;

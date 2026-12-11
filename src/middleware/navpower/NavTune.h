@@ -66,5 +66,7 @@ struct Navigator {
 
 // Locked API entry: logs the call for replay, then applies the tune.
 void NavigatorSetTune(Navigator* navigator, const NavigatorTune* tune);
+// Locked API entry: drops the navigator's cached path data by re-issuing its ids.
+void NavigatorClearCachedData(Navigator* navigator);
 
 }  // namespace navpower::tune

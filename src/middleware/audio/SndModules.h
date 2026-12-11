@@ -46,6 +46,8 @@ struct ModuleHost {
 void* FindModuleData(ModuleHost* host, const uint32_t* id, uint32_t* wordCount, bool params);
 // Reserves a module's parameter data for writing: 0 and *out = data, or -2 and *out = null.
 int32_t ReserveModuleParams(ModuleHost* host, const uint32_t* id, void** out);
+// Looks up a module's state data (read side): 0 and *out = data, or -2 and *out = null.
+int32_t GetModuleStates(ModuleHost* host, const uint32_t* id, void** out);
 
 // Flags a module slot as changed so the mixer picks the new parameters up.
 void MarkModuleChanged(ModuleHost* host, uint32_t id);

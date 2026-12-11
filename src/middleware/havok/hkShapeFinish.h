@@ -118,6 +118,8 @@ void finishMeshShape(void* obj, int finishing);
 void finishFastMeshShape(void* obj, int finishing);
 void finishStorageMeshShape(void* obj, int finishing);
 void finishTriSampledHeightFieldCollection(void* obj, int finishing);
+void finishExtendedMeshShape(void* obj, int finishing);
+void finishStorageExtendedMeshShape(void* obj, int finishing);
 
 // --- other finish constructors (hkLoadedFinish.cpp) ---
 void finishSimpleContactConstraintAtom(void* atom, int finishing);

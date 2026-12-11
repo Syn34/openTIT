@@ -38,6 +38,80 @@ void hkpMotion::applyTorqueDiagonal(float deltaTime, const Vector4& torque)
     applyAngularImpulseDiagonal(torque * deltaTime);
 }
 
+// @func 0x009235B0 hkpBoxMotion::applyAngularImpulse
+void hkpMotion::applyAngularImpulseBox(const Vector4& impulse)
+{
+    Vector4 local = m_rotation.multiplyTransposed(impulse);
+    local = Vector4{local.x * m_inertiaAndMassInv.x, local.y * m_inertiaAndMassInv.y,
+                    local.z * m_inertiaAndMassInv.z, 0.0f};
+    m_angularVelocity = m_angularVelocity + m_rotation.multiply(local);
+}
+
+// @func 0x00922E20 hkpBoxMotion::applyPointImpulse
+void hkpMotion::applyPointImpulseBox(const Vector4& impulse, const Vector4& point)
+{
+    applyLinearImpulse(impulse);
+    const Vector4 arm = point - m_centerOfMass;
+    applyAngularImpulseBox(arm.cross(impulse));
+}
+
+// @func 0x0092449C hkpSphereMotion::applyPointImpulse
+// @func 0x00923910 hkpCharacterMotion::applyPointImpulse
+void hkpMotion::applyPointImpulseDiagonal(const Vector4& impulse, const Vector4& point)
+{
+    applyLinearImpulse(impulse);
+    const Vector4 arm = point - m_centerOfMass;
+    applyAngularImpulseDiagonal(arm.cross(impulse));
+}
+
+void hkpMotion::applyPointImpulse(const Vector4& impulse, const Vector4& point)
+{
+    switch (m_type) {
+    case MotionType::SphereInertia:
+    case MotionType::Character:
+        applyPointImpulseDiagonal(impulse, point);
+        break;
+    case MotionType::BoxInertia:
+    case MotionType::ThinBoxInertia:
+    case MotionType::Dynamic:
+        applyPointImpulseBox(impulse, point);
+        break;
+    default:
+        break;   // keyframed and fixed motions ignore impulses
+    }
+}
+
+void hkpMotion::applyAngularImpulse(const Vector4& impulse)
+{
+    switch (m_type) {
+    case MotionType::SphereInertia:
+    case MotionType::Character:
+        applyAngularImpulseDiagonal(impulse);
+        break;
+    case MotionType::BoxInertia:
+    case MotionType::ThinBoxInertia:
+    case MotionType::Dynamic:
+        applyAngularImpulseBox(impulse);
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x00922F80 hkpBoxMotion::applyForce (at a point)
+// @func 0x0092439C hkpSphereMotion::applyForce (at a point)
+// @func 0x00923788 hkpCharacterMotion::applyForce (at a point)
+void hkpMotion::applyForceAtPoint(float deltaTime, const Vector4& force, const Vector4& point)
+{
+    applyPointImpulse(force * deltaTime, point);
+}
+
+// @func 0x00922F18 hkpBoxMotion::applyTorque
+void hkpMotion::applyTorque(float deltaTime, const Vector4& torque)
+{
+    applyAngularImpulse(torque * deltaTime);
+}
+
 // One body serves getInertiaLocal / getInertiaWorld / getInertiaInvLocal /
 // getInertiaInvWorld of hkpFixedRigidMotion (inherited by hkpKeyframedRigidMotion and
 // hkpMaxSizeMotion).

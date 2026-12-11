@@ -1,6 +1,8 @@
 // NavPower replay recorder and API call loggers. See NavReplay.h.
 #include "middleware/navpower/NavReplay.h"
 
+#include "middleware/navpower/NavRound8.h"
+
 namespace navpower::replay {
 
 namespace {
@@ -89,9 +91,9 @@ void Recorder::WriteColor(const char* name, const Color* value) {
 void Recorder::WriteString(const char* name, const char* value, const char* extra) {
     ForEachActive([&](RecordSink& s) { s.WriteString(name, value, extra); });
 }
-// @func 0x006757CC Recorder::WriteSlot17
-void Recorder::WriteSlot17(const char* name, const Slot17Value* value) {
-    ForEachActive([&](RecordSink& s) { s.WriteSlot17(name, value); });
+// @func 0x006757CC Recorder::WriteBlob
+void Recorder::WriteBlob(const void* data, uint32_t size) {
+    ForEachActive([&](RecordSink& s) { s.WriteBlob(data, size); });
 }
 // @func 0x00675700 Recorder::BeginStruct
 void Recorder::BeginStruct(const char* name) { ForEachActive([&](RecordSink& s) { s.BeginStruct(name); }); }
@@ -177,6 +179,24 @@ void LogSetSpursData(const SpursData* data) {
 void LogEnableAsyncSimulation(bool enable) {
     if (Recorder* rec = Begin(kCategorySystem, 0x11, "EnableAsyncSimulation")) {
         rec->WriteBool("enable", enable);
+        End();
+    }
+}
+
+// @func 0x0067E4A8 LogAddResource
+// Logs the placement and then the whole resource image, so a replay can rebuild the space.
+void LogAddResource(SpaceHandle space, const r8::SwappableHeader* image,
+                    const ResourceOffset* offset) {
+    if (Recorder* rec = Begin(kCategorySystem, 0x03, "AddResource")) {
+        rec->WriteU32("spaceID", SpaceId(space), 0);
+        rec->WriteVec3("position_offset", &offset->position);
+        rec->WriteRotation("rotation_offset", reinterpret_cast<const Rotation*>(offset->rotation));
+        rec->WriteInt("layer_offset", offset->layer);
+        // NOTE: the original logs the 32-bit image address; the port logs its low 32 bits.
+        rec->WriteU32("image_ptr", static_cast<uint32_t>(reinterpret_cast<uintptr_t>(image)), 1);
+        const uint32_t size = static_cast<uint32_t>(image->EndOffset());
+        rec->WriteU32("image_size", size, 0);
+        rec->WriteBlob(image, size);
         End();
     }
 }

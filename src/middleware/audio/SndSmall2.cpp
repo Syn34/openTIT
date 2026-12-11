@@ -241,6 +241,16 @@ int AtomicFlags10::MarkChannel(const uint32_t* header) {
     return 0;
 }
 
+// Marks every channel in the mask as pending (bits 32+) and clears the six status bits.
+// @func 0x00710BF0 AtomicFlags10::MarkChannels
+int AtomicFlags10::MarkChannels(int32_t channelMask) {
+    const uint64_t bits = channelMask == -1 ? 0xFFFFFFFF00000000ull : uint64_t(uint32_t(channelMask)) << 32;
+    uint64_t cur = flags_10->load();
+    while (!flags_10->compare_exchange_weak(cur, (cur | bits) & ~uint64_t(0xFC000000))) {
+    }
+    return 0;
+}
+
 // @func 0x00715560 QueueState::Reset
 int QueueState::Reset() {
     *this = QueueState{};

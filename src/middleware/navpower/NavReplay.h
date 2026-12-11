@@ -13,6 +13,10 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
 
+namespace navpower::r8 {
+struct SwappableHeader;
+}
+
 namespace navpower::replay {
 
 using small::Vec3;
@@ -21,7 +25,6 @@ using small::Vec3;
 struct Rotation;
 struct Color;
 struct Slot14Value;  // NOTE: box extents (CreateObstacle "boxExtents"); layout unknown
-struct Slot17Value;  // NOTE: pointer argument of unknown type (no caller seen yet)
 
 enum Category : int32_t {
     kCategorySystem = 0,
@@ -51,7 +54,8 @@ public:
     virtual void WriteSlot14(const char* name, const Slot14Value* value) = 0;
     virtual void WriteColor(const char* name, const Color* value) = 0;
     virtual void WriteString(const char* name, const char* value, const char* extra) = 0;
-    virtual void WriteSlot17(const char* name, const Slot17Value* value) = 0;
+    // Raw bytes (e.g. a resource image), written without a field name.
+    virtual void WriteBlob(const void* data, uint32_t size) = 0;
     virtual void BeginStruct(const char* name) = 0;
     virtual void EndStruct() = 0;
 };
@@ -93,7 +97,7 @@ public:
     void WriteSlot14(const char* name, const Slot14Value* value) override;
     void WriteColor(const char* name, const Color* value) override;
     void WriteString(const char* name, const char* value, const char* extra) override;
-    void WriteSlot17(const char* name, const Slot17Value* value) override;
+    void WriteBlob(const void* data, uint32_t size) override;
     void BeginStruct(const char* name) override;
     void EndStruct() override;
 
@@ -142,6 +146,14 @@ void LogDestroySpace(uint32_t spaceId);
 void LogEnableSPUModule(uint32_t module, bool enable);
 void LogSetSpursData(const SpursData* data);
 void LogEnableAsyncSimulation(bool enable);
+// Placement of a resource image inside a space (AddResource argument).
+struct ResourceOffset {
+    Vec3 position;          // +0x00
+    float rotation[4];      // +0x0C quaternion, logged as a Rotation
+    int32_t layer;          // +0x1C
+};
+void LogAddResource(SpaceHandle space, const r8::SwappableHeader* image,
+                    const ResourceOffset* offset);
 void LogRemoveResource(SpaceHandle space, uint32_t image);
 void LogSpaceSetPos(SpaceHandle space, const Vec3* pos);
 void LogSpaceSetUserData(SpaceHandle space, uint32_t userData);

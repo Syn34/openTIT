@@ -1,6 +1,7 @@
 // 989snd public API queries/setters (src/common/api.cpp).
 #include "middleware/audio/SndApi.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "middleware/audio/SndHandles.h"
@@ -52,23 +53,41 @@ struct SoundEntry {
     uint8_t pad_2[10];
 };
 
-// Effect slot layouts: only the header fields reset by the pool initialisers.
-template <size_t Size>
-struct EffectSlot {
-    uint32_t pad_0;
+// Effect slots are instance attachments (see hand::Attachment) that the voice update calls
+// every tick through update_10 until the effect finishes.
+struct EffectHeader {
+    uint32_t kindBits_0;
     uint32_t field_4;
     uint32_t field_8;
-    uint32_t pad_C;
+    void* next_C;
     EffectUpdateFn update_10;
-    uint8_t rest[Size - 0x14];
 };
-EffectSlot<0x28> g_effectPoolA[64];  // 0x011AEF50
-EffectSlot<0x24> g_effectPoolB[64];  // 0x011AF950
-EffectSlot<0x24> g_effectPoolC[64];  // 0x011B0250
-EffectSlot<0x24> g_effectPoolD[64];  // 0x011B0B50
+// Auto-pan: moves the pan angle (degrees, wrapping at 360) from `start` towards `target`.
+struct AutoPanEffect : EffectHeader {
+    float step_14;
+    float start_18;
+    float target_1C;
+    float current_20;
+    uint32_t flags_24;  // bit 0: result when done, bit 2: turn the other way, bit 5: whole tree
+};
+// Linear ramp of one instance value towards `target` by `step` per update
+// (pitch bend, pitch, volume).
+struct RampEffect : EffectHeader {
+    float step_14;
+    float field_18;
+    float target_1C;
+    uint32_t flags_20;  // bit 0: result when done, bit 5: whole tree
+};
+constexpr uint32_t kEffectDoneResult = 1u << 0;
+constexpr uint32_t kEffectReverse = 1u << 2;
+constexpr uint32_t kEffectWholeTree = 1u << 5;
 
-// NOTE: the per-pool update routines (0x006D7680, 0x006D7984, 0x006D7BE4, 0x006D7E80)
-// are not ported yet; slots start with no callback until they are.
+AutoPanEffect g_effectPoolA[64];  // 0x011AEF50
+RampEffect g_effectPoolB[64];     // 0x011AF950
+RampEffect g_effectPoolC[64];     // 0x011B0250
+RampEffect g_effectPoolD[64];     // 0x011B0B50
+
+
 template <typename Pool>
 void ResetPool(Pool& pool, EffectUpdateFn update) {
     for (auto& slot : pool) {
@@ -209,14 +228,150 @@ int16_t WrapDegrees(int16_t degrees) {
     return r < 0 ? static_cast<int16_t>(r + 360) : r;
 }
 
+namespace {
+void EffectInvalidParameter(const char* file, int line) {
+    ErrorPrintf("%s(%d) : Invalid parameter.\n", file, line);
+}
+
+// Angle travelled from `from` to `to` going up (or down when `reverse`), in [0, 360).
+float WrappedDistance(float from, float to, bool reverse) {
+    float d = reverse ? from - to : to - from;
+    return d < 0.0f ? d + 360.0f : d;
+}
+
+// One ramp step: moves `value` by `step` without passing `target`. Returns false when the
+// value already sits on the target.
+bool StepTowards(float& value, float step, float target) {
+    if (value < target) value = std::min(value + step, target);
+    else if (value > target) value = std::max(value + step, target);
+    else return false;
+    return true;
+}
+}  // namespace
+
+// Effect updates. Each returns 0 while running; once the value reaches its target the
+// effect detaches itself and returns its "done" flag.
+
+// @func 0x006D7680 UpdateAutoPan
+int32_t UpdateAutoPan(void* slot, void* voice) {
+    auto* fx = static_cast<AutoPanEffect*>(slot);
+    auto* instance = static_cast<hand::SoundInstance*>(voice);
+    if (!fx || !instance) {
+        EffectInvalidParameter("src/common/autopan.cpp", 0x6A);
+        return 0;
+    }
+    const bool reverse = fx->flags_24 & kEffectReverse;
+    const float travelled = WrappedDistance(fx->start_18, fx->current_20, reverse);
+    const float total = WrappedDistance(fx->start_18, fx->target_1C, reverse);
+    if (travelled >= total) {
+        hand::RemoveAttachment(instance, 4);
+        return fx->flags_24 & kEffectDoneResult;
+    }
+    float angle = fx->current_20 + fx->step_14;
+    if (angle >= 360.0f) angle -= 360.0f;
+    if (angle < 0.0f) angle += 360.0f;
+    fx->current_20 = angle;
+
+    const int32_t pan = static_cast<int32_t>(angle);
+    if (fx->flags_24 & kEffectWholeTree) {
+        hand::SetTreeField138(instance, pan);
+    } else {
+        hand::SoundParams params{};
+        params.mask = hand::SoundParams::kField12C;
+        params.field_14 = pan;
+        hand::ApplySoundParams(instance, &params);
+    }
+    hand::QueueTreeUpdate(instance);
+    return 0;
+}
+
+// @func 0x006D7984 UpdateAutoPitchBend
+int32_t UpdateAutoPitchBend(void* slot, void* voice) {
+    auto* fx = static_cast<RampEffect*>(slot);
+    auto* instance = static_cast<hand::SoundInstance*>(voice);
+    if (!fx || !instance) {
+        EffectInvalidParameter("src/common/autopb.cpp", 0x6B);
+        return 0;
+    }
+    const bool tree = fx->flags_20 & kEffectWholeTree;
+    float value = tree ? instance->field_160 : instance->field_154;
+    if (!StepTowards(value, fx->step_14, fx->target_1C)) {
+        hand::RemoveAttachment(instance, 0x10);
+        return fx->flags_20 & kEffectDoneResult;
+    }
+    if (tree) {
+        hand::SetTreeField160(instance, value);
+    } else {
+        hand::SoundParams params{};
+        params.mask = hand::SoundParams::kField154;
+        params.field_20 = value;
+        hand::ApplySoundParams(instance, &params);
+    }
+    hand::QueueTreePitchUpdate(instance);
+    return 0;
+}
+
+// @func 0x006D7BE4 UpdateAutoPitch
+int32_t UpdateAutoPitch(void* slot, void* voice) {
+    auto* fx = static_cast<RampEffect*>(slot);
+    auto* instance = static_cast<hand::SoundInstance*>(voice);
+    if (!fx || !instance) {
+        EffectInvalidParameter("src/common/autoptch.cpp", 0x6B);
+        return 0;
+    }
+    const bool tree = fx->flags_20 & kEffectWholeTree;
+    float value = static_cast<float>(tree ? instance->field_150 : instance->field_144);
+    // NOTE: the original also detaches kind 0x10 here, like the pitch-bend effect.
+    if (!StepTowards(value, fx->step_14, fx->target_1C)) {
+        hand::RemoveAttachment(instance, 0x10);
+        return fx->flags_20 & kEffectDoneResult;
+    }
+    if (tree) {
+        hand::SetTreeField150(instance, static_cast<int32_t>(value));
+    } else {
+        hand::SoundParams params{};
+        params.mask = hand::SoundParams::kField144;
+        params.field_1C = static_cast<int32_t>(value);
+        hand::ApplySoundParams(instance, &params);
+    }
+    hand::QueueTreePitchUpdate(instance);
+    return 0;
+}
+
+// @func 0x006D7E80 UpdateAutoVolume
+int32_t UpdateAutoVolume(void* slot, void* voice) {
+    auto* fx = static_cast<RampEffect*>(slot);
+    auto* instance = static_cast<hand::SoundInstance*>(voice);
+    if (!fx || !instance) {
+        EffectInvalidParameter("src/common/autovol.cpp", 0x70);
+        return 0;
+    }
+    const bool tree = fx->flags_20 & kEffectWholeTree;
+    float value = tree ? instance->field_128 : instance->volume_120;
+    if (!StepTowards(value, fx->step_14, fx->target_1C)) {
+        hand::RemoveAttachment(instance, 2);
+        return fx->flags_20 & kEffectDoneResult;
+    }
+    if (tree) {
+        hand::SetTreeField128(instance, value);
+    } else {
+        hand::SoundParams params{};
+        params.mask = hand::SoundParams::kVolume;
+        params.volume = value;
+        hand::ApplySoundParams(instance, &params);
+    }
+    hand::QueueTreeVolumeUpdate(instance);
+    return 0;
+}
+
 // @func 0x006D7588 ResetEffectPoolA
-void ResetEffectPoolA() { ResetPool(g_effectPoolA, nullptr); }
+void ResetEffectPoolA() { ResetPool(g_effectPoolA, UpdateAutoPan); }
 // @func 0x006D78B0 ResetEffectPoolB
-void ResetEffectPoolB() { ResetPool(g_effectPoolB, nullptr); }
+void ResetEffectPoolB() { ResetPool(g_effectPoolB, UpdateAutoPitchBend); }
 // @func 0x006D7B10 ResetEffectPoolC
-void ResetEffectPoolC() { ResetPool(g_effectPoolC, nullptr); }
+void ResetEffectPoolC() { ResetPool(g_effectPoolC, UpdateAutoPitch); }
 // @func 0x006D7DAC ResetEffectPoolD
-void ResetEffectPoolD() { ResetPool(g_effectPoolD, nullptr); }
+void ResetEffectPoolD() { ResetPool(g_effectPoolD, UpdateAutoVolume); }
 
 namespace {
 // NOTE: upper bound for group parameter values (0x011D886C); its producer is not ported.

@@ -36,6 +36,9 @@ void QueuePitchUpdate(hand::SoundInstance* instance);
 void QueueUpdateD(hand::SoundInstance* instance);
 void QueueUpdateAAll();
 
+// Moves the master fade and every group fade one step towards its target and marks the
+// changed groups (all of them for the master) dirty.
+void UpdateVolumeFades();
 // Releases the voice table through the external free function.
 void FreeVoiceTable();
 

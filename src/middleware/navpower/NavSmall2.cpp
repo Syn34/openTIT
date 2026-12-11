@@ -376,7 +376,7 @@ uint32_t BlockUsableSize(const void* p) {
 }
 
 // @func 0x006A5E50 DelegatingMover::ForwardSlot10
-void DelegatingMover::ForwardSlot10() { delegate_30C->Slot10(); }
+bool DelegatingMover::ForwardSlot10() { return delegate_30C->Slot10(); }
 // @func 0x006A5E98 DelegatingMover::ForwardSlot11
 void DelegatingMover::ForwardSlot11() { delegate_30C->Slot11(); }
 // @func 0x006A5EDC DelegatingMover::ForwardSlot12

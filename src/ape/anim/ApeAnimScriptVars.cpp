@@ -170,6 +170,7 @@ ApeAnimScriptObjectVar::~ApeAnimScriptObjectVar()
     SetSceneObject(nullptr);
 }
 
+// @func 0x0074C8B4 ApeAnimScriptObjectVar::SetSceneObject
 void ApeAnimScriptObjectVar::SetSceneObject(world::ApeObj* object)
 {
     if (object)

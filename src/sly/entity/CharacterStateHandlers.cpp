@@ -40,11 +40,19 @@
 #include "sly/tuning/CameraTuning.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/game/AudioVoices.h"
+#include "sly/objects/VehiclePhysics.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/components/ReceptacleComponent.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/SplineSurface.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/world/ApeDefTypes.h"
 #include "sly/entity/PropEntities.h"
+#include "sly/entity/PropObjectEntity.h"
+#include "sly/entity/Awards.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/game/goals/JobManager.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/anim/AnimController.h"
 
@@ -112,10 +120,10 @@ const StateHandler kStateHandlers[59] = {
     nullptr, nullptr, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
     nullptr, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
-    nullptr, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
-    &Character::HandleState28, nullptr, nullptr, &Character::HandleState31,   // 28-31
+    &Character::HandleState20, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
+    &Character::HandleState28, nullptr, &Character::HandleState30, &Character::HandleState31,   // 28-31
     &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, &Character::HandleState35, &Character::HandleState35, &Character::HandleState37, nullptr,   // 32-38
-    &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, nullptr, &Character::HandleState43, nullptr,   // 39-44
+    &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, &Character::HandleState42, &Character::HandleState43, nullptr,   // 39-44
     &Character::HandleState45, &Character::HandleState46, &Character::HandleState47, nullptr, &Character::HandleState49, &Character::HandleState50,   // 45-50
     &Character::HandleState51, &Character::HandleState52, &Character::HandleState53, &Character::HandleState54,   // 51-54
     &Character::HandleState55, &Character::HandleState56, &Character::HandleState57, &Character::HandleState58,                     // 55-58
@@ -1977,6 +1985,328 @@ bool Character::HandleState31(const StateMessage& msg)
     classBits = (classBits & ~kClass_Bit1) | kClass_Hovering;
     move->speedMaxXZ = objects::g_characterMoveAirHoverSpeedMaxXZ.Get();
     move->accMaxXZ = objects::g_characterMoveAirHoverAccMaxXZ.Get();
+    return true;
+}
+
+namespace {
+
+// Layer 1 data of the glide state.
+struct GlideStateData {
+    ape::Matrix34 frame;    // +0x00 aim frame of the glide attack: camera (or body) rotation at the body centre
+    float lastHeight;       // +0x40 height of the character last frame
+    uint32_t flags;         // +0x44 kGlide_*
+    Entity* glider;         // +0x48 the paraglider prop attached to the character
+    uint32_t gliderClips[5];   // +0x4C kGliderClipSuffixes on the glider
+    float glideTime;        // +0x60 time spent gliding (for the trophy)
+};
+constexpr uint32_t kGlide_Descending = 0x80000000u;   // the character has started to come down
+constexpr uint32_t kGlide_LoopMask = 0x60000000u;     // loop clip playing (0 straight, 1 left, 2 right)
+constexpr int kGlide_LoopShift = 29;
+
+// Layer 0 data as the glide reads it.
+struct GlideMoveData {
+    ape::Vec3 stickDir;     // +0x00 stick direction in world space
+    uint8_t pad10[0x14];
+    float turn;             // +0x24 signed turn of the stick (radians)
+    uint32_t moveFlags;     // +0x30
+    uint8_t pad34[0x1C];
+    float launchTimer;      // +0x50 see Character::Launch
+};
+constexpr uint32_t kMove_Launched = 0x40000000u;   // see kLaunch_Pending in CharacterMethods.cpp
+constexpr uint32_t kMove_GlideAttack = 0x00000800u;   // NOTE: name from use
+constexpr uint32_t kFall_NoAirJump = 0x80000000u;     // layer 1 word of the fall
+
+// Glide steps (layer 2).
+enum GlideStep : int { kGlideStep_Start = 0, kGlideStep_Loop = 1, kGlideStep_Exit = 2 };
+
+constexpr uint64_t kClass_Gliding = 1ull << 20;
+// NOTE: never set by the ported code; while set the glide neither ends on a
+// timer / rise nor counts toward the trophy.
+constexpr uint64_t kClass_GlideUnlimited = 1ull << 32;
+constexpr int kAbility_GlideAttack = 82;              // NOTE: named from use (next to HoverAttack)
+constexpr uint32_t kAction_GlideAttack = 4;
+constexpr uint32_t kTypeBit_GlideTarget = 3;          // characters
+constexpr uint32_t kTypeBit_PropObjectGlider = 70;    // PropObjectEntity
+constexpr uint32_t kTrophy_Glide = 0x7D79456Du;
+constexpr uint32_t kGliderExitScript = 0x6BCCB3E7u;   // NOTE: passed through Entity slot 32
+constexpr uint32_t kGliderSpawnState = 0x04B6FB5Bu;   // anim script state of a new glider
+constexpr uint32_t kClip_GlideStart = 0x9971E308u;
+// Character loop clips (0x00ACB010): straight, left, right.
+constexpr uint32_t kClip_GlideLoop[3] = {0xEC29B71Eu, 0x8898736Bu, 0x88987371u};
+// Clip names of the glider ("<name>Glider" + suffix, table 0x00F649E4).
+const char* const kGliderClipSuffixes[5] = {"_Glide_Loop", "_Glide_Loop_L", "_Glide_Loop_R", "_Glide_Start",
+                                           "_Glide_Exit"};
+enum { kGliderClip_Start = 3, kGliderClip_Exit = 4 };
+constexpr int kExtra_ParagliderMonkey = 0;
+constexpr int kExtra_ParagliderCamo = 1;
+constexpr uint8_t kExtra_On = 0x02;
+// CameraSettings::overrideMask: interp, gimbalRadius and the four heading fields.
+constexpr uint32_t kGlideCameraFields = 0x03C00021u;
+
+} // namespace
+
+// @func 0x0014DE88 Character::HandleState30
+// The glide (layer 1 state 5). On entry a paraglider prop ("<name>Glider",
+// for Sly the Monkey / Camo extra when switched on) is spawned and attached,
+// the default camera is pulled out and the targeting component aims from the
+// glide frame. Step 0 plays the start clip, step 1 loops (left / right clips
+// when the stick turns) until the glide button is let go, the time limit
+// runs out or the character stops sinking; step 2 hands over to the fall.
+// With the glide attack ability the nearest character in range is shown an
+// arc and the attack button launches the character at it.
+bool Character::HandleState30(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* move = reinterpret_cast<GlideMoveData*>(StateData(0));
+    auto* data = reinterpret_cast<GlideStateData*>(StateData(1));
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
+    GameCamera* camera = g_game->camera;
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer > 1)
+            return true;
+        if (Entity* glider = data->glider) {
+            // Leave the glider where the character is and let it fold up.
+            DetachChild(glider);
+            glider->SetTransform(transform);
+            glider->SetTimeScale(kGliderExitScript, true);
+            glider->PlayClipByHash(1.0f, 0.25f, 0.0f, data->gliderClips[kGliderClip_Exit], 0, false);
+            glider->Release(false);
+            data->glider = nullptr;
+        }
+        if ((classBits & kClass_Player) && camera && camera->HasMode(cameraMode)) {
+            cameraMode->RemoveOverride(&cameraSettings);
+            cameraMode = nullptr;
+        }
+        if (targeting) {
+            targeting->SetRange(0, nullptr, false);
+            targeting->frame = nullptr;
+        }
+        classBits &= ~kClass_Gliding;
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    // The attack aims from the camera when it follows the player, otherwise
+    // along the body.
+    {
+        const ape::Matrix34* rotation = &transform;
+        if ((classBits & kClass_Player) && camera) {
+            camera::CameraMode* top = camera->TopMode();
+            if (top && top->GetType() == camera::kCamMode_Default)
+                rotation = &camera->transform;
+        }
+        ape::Matrix34FromRotationTranslation(data->frame, *rotation, physics->BodyCenter());
+    }
+
+    switch (GetState(2)) {
+    case kGlideStep_Start: {
+        if (FramesInState(2) == 0) {
+            if (CombatComponent* combat = CombatOf(this))
+                combat->ResetState();
+
+            // The glider prop and its clips.
+            const auto* charDef = static_cast<const CharacterDef*>(def);
+            const char* skin = "";
+            if ((classBits & kClass_Player) && ape::StrCaseCompare(charDef->animPrefix, "Sly") == 0) {
+                const game::PlayerProgress& progress = game::ProfileProgress(g_game->players[PlayerSlot()].index);
+                if (progress.extraStates[kExtra_ParagliderCamo] & kExtra_On)
+                    skin = "Camo";
+                else if (progress.extraStates[kExtra_ParagliderMonkey] & kExtra_On)
+                    skin = "Monkey";
+            }
+            const char* defName = ape::TempFormat("%sGlider%s", charDef->animPrefix, skin);
+            const char* clipPrefix = ape::TempFormat("%sGlider", charDef->animPrefix);
+            if (EntityDef* gliderDef = FindEntityDef(ape::HashNameNoCase(defName))) {
+                EntityPlacement placement(ape::TempFormat("%s_Glider", GetDebugName()), gliderDef, nullptr, transform,
+                                          {1.0f, 1.0f, 1.0f, 0.0f}, true, false, 0);
+                data->glider = SpawnFromDef(gliderDef, placement);
+                if (Entity* glider = data->glider) {
+                    for (int i = 0; i < 5; ++i)
+                        data->gliderClips[i] = ape::HashNameNoCase(ape::TempFormat("%s%s", clipPrefix, kGliderClipSuffixes[i]));
+                    EntityChildLink link;
+                    link.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+                    link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+                    link.child = glider;
+                    AttachChild(link);
+                    if (glider->animController)
+                        static_cast<anim::AnimController*>(glider->animController)->flags &=
+                            uint16_t(~anim::AnimController::kFlag_DistanceLod);
+                    glider->PlayClipByHash(1.0f, 0.0f, 0.0f, data->gliderClips[kGliderClip_Start], 0, false);
+                    ++glider->interactionCount;
+                    if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(glider->GetAnimScript()))
+                        script->SetStateAndUpdate(kGliderSpawnState);
+                }
+            }
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_GlideStart, 0, false, -1, 0);
+
+            // Pull the default camera out to the glide radius.
+            if ((classBits & kClass_Player) && camera) {
+                camera::CameraMode* top = camera->TopMode();
+                if (top && top->GetType() == camera::kCamMode_Default) {
+                    auto* mode = static_cast<camera::DefaultCameraMode*>(top);
+                    const float radius = objects::g_characterMoveAirGlideCameraRadius.Get();
+                    if (mode->targetSettings.gimbalRadius < radius) {
+                        cameraMode = mode;
+                        cameraSettings.gimbalRadius = radius;
+                        cameraSettings.interp = objects::g_characterMoveAirGlideCameraInterp.Get();
+                        cameraSettings.headingLowSpeed = 0.0f;
+                        cameraSettings.headingHighSpeed = 1.0f;
+                        cameraSettings.headingLowSpeedInterp = objects::g_characterMoveAirGlideCameraHeadingInterp.Get();
+                        cameraSettings.headingHighSpeedInterp = cameraSettings.headingLowSpeedInterp;
+                        cameraSettings.overrideMask = kGlideCameraFields;
+                        cameraMode->PushOverride(&cameraSettings, true);
+                    }
+                }
+            }
+            classBits |= kClass_Gliding;
+
+            // Glide attack targets: AttackTgtParams = (radius, angle, value14).
+            if (targeting) {
+                const float* params = objects::g_characterMoveAirGlideAttackTgtParams.Get();
+                const float heights[2] = {-FLT_MAX, FLT_MAX};
+                const components::TargetingRange range(1, params[0], params[1], heights, params[2]);
+                targeting->frame = &data->frame;
+                targeting->SetRange(0, &range, true);
+            }
+            data->lastHeight = transform.translation.y;
+        }
+        // Loop once the start clip is over (or after StartTimeMax when set).
+        const float startMax = objects::g_characterMoveAirGlideStartTimeMax.Get();
+        if (AnimOf(this)->IsDone(0, false) || (startMax >= 0.0f && TimeInState(2) >= startMax)) {
+            SetState(2, kGlideStep_Loop);
+            return false;
+        }
+        break;
+    }
+
+    case kGlideStep_Loop: {
+        if (AbilityUsable(kAbility_GlideAttack)) {
+            // First character the targeting offers.
+            Entity* target = nullptr;
+            if (targeting) {
+                for (Entity* cand = targeting->NextTarget(0, nullptr); cand; cand = targeting->NextTarget(0, cand)) {
+                    if (cand->HasTypeBit(kTypeBit_GlideTarget)) {
+                        target = cand;
+                        break;
+                    }
+                }
+            }
+            if (target) {
+                const float speed = objects::g_characterMoveAirGlideAttackVel.Get();
+                const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
+                const LaunchAtSpeedQuery launch(physics->BodyCenter(), kZero, target->GetAimPoint(), kZero, speed,
+                                                physics->ScaledGravity().y, 7, false);
+                ape::Vec3 direction;
+                float flightTime = 0.0f;
+                if (!LaunchAtSpeed(launch, direction, flightTime)) {
+                    target = nullptr;
+                } else {
+                    const ape::Vec3 velocity{direction.x * speed, direction.y * speed, direction.z * speed, 0.0f};
+                    // Show the flight as the aim arc.
+                    TrajectoryQuery trace;
+                    trace.from = launch.from;
+                    trace.velocity = velocity;
+                    trace.gravity = {0.0f, launch.gravity, 0.0f, 0.0f};
+                    trace.maxTime = flightTime;
+                    trace.timeStep = 0.1f;
+                    trace.preview = aimArcObject;
+                    trace.skipCast = true;
+                    trace.capLength = objects::g_characterSuperSpireArcNearClip.Get();
+                    TrajectoryResult result;
+                    TraceTrajectory(result, trace);
+
+                    CombatComponent* combat = CombatOf(this);
+                    if (input->WentDown(kAction_GlideAttack) && combat) {
+                        const auto* charDef = static_cast<const CharacterDef*>(def);
+                        CombatAttack* const* found = components::CombatAttacks().Find(
+                            ape::HashNameNoCase(ape::TempFormat("%s_Attack_Glide", charDef->name)));
+                        if (CombatAttack* attack = found ? *found : nullptr) {
+                            // Throw the character at the target with the glide attack queued.
+                            combat->ResetState();
+                            combat->state = (combat->state & ~kCombatRequest_Mask) | kCombatRequest_Attack;
+                            combat->queuedAttack = attack;
+                            physics->SetSteering(velocity, true);
+                            ape::Quat facing;
+                            ape::QuatFromMatrix34(facing, transform);
+                            physics->field_50 = facing;
+                            SetState(1, 3);
+                            move->launchTimer = -1.0f;
+                            move->moveFlags |= kMove_Launched | kMove_GlideAttack;
+                            return true;
+                        }
+                    }
+                }
+            }
+            if (aimArcObject)
+                aimArcObject->SetVisible(target != nullptr, false);
+        }
+
+        // Keep gliding while the button is held, the time limit is not reached
+        // and the character keeps sinking faster than YVelMax.
+        bool keep = input->IsHeld(kAction_Glide);
+        if (keep) {
+            const float timeMax = objects::g_characterMoveAirGlideTimeMax.Get();
+            if (timeMax >= 0.0f && TimeInState(2) >= timeMax)
+                keep = false;
+        }
+        if (keep && !(classBits & kClass_GlideUnlimited) && objects::g_characterMoveAirGlideGravityScalar.Get() >= 0.0f) {
+            const float rise = transform.translation.y - data->lastHeight;
+            if (rise > objects::g_characterMoveAirGlideYVelMax.Get() * msg.dt)
+                keep = false;
+        }
+        if (!keep) {
+            SetState(2, kGlideStep_Exit);
+            return false;
+        }
+
+        // Lean into turns.
+        int loop = 0;
+        if (std::fabs(move->turn) >= objects::g_characterMoveAirGlideTurnAngleMin.Get() * 0.017453292f)
+            loop = move->turn >= 0.0f ? 2 : 1;
+        const int playing = int((data->flags & kGlide_LoopMask) >> kGlide_LoopShift);
+        if (AnimOf(this)->IsDone(0, false) || loop != playing) {
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_GlideLoop[loop], 0, true, -1, 0);
+            if (data->glider)
+                data->glider->PlayClipByHash(1.0f, 0.25f, 0.0f, data->gliderClips[loop], 0, true);
+            data->flags = (data->flags & ~kGlide_LoopMask) | (uint32_t(loop) << kGlide_LoopShift);
+        }
+        break;
+    }
+
+    case kGlideStep_Exit:
+        SetState(1, kState1_Fall);
+        *reinterpret_cast<uint32_t*>(StateData(1)) |= kFall_NoAirJump;
+        move->moveFlags &= ~kMove_CanGlide;
+        return false;
+
+    default:
+        break;
+    }
+
+    // Every step: the trophy timer, the slow descent once sinking and the
+    // stick direction falling back to the facing without input.
+    data->glideTime = (classBits & kClass_GlideUnlimited) ? 0.0f : data->glideTime + msg.dt;
+    if (objects::g_characterMoveAirGlideAwardTime.Get() <= data->glideTime)
+        AwardTrophyByName(kTrophy_Glide);
+    if (GetVelocity().y <= 0.0f)
+        data->flags |= kGlide_Descending;
+    if (data->flags & kGlide_Descending) {
+        physics->gravityFactor = objects::g_characterMoveAirGlideGravityScalar.Get();
+        physics->input.airFrictionY = objects::g_characterMoveAirGlideAirFrictionY.Get();
+    }
+    classBits &= ~kClass_Bit1;
+    if (data->glider && data->glider->HasTypeBit(kTypeBit_PropObjectGlider))
+        static_cast<PropObjectEntity*>(data->glider)->age = 0.0f;
+    if (input->magnitude < objects::g_characterMoveAirTurnJoyMin.Get()) {
+        move->stickDir.x = transform.zAxis.x;
+        move->stickDir.y = transform.zAxis.y;
+        move->stickDir.z = transform.zAxis.z;
+    }
+    data->lastHeight = transform.translation.y;
     return true;
 }
 
@@ -6582,6 +6912,758 @@ bool Character::HandleState27(const StateMessage& msg)
     }
     SetState(2, kApproach_Fly);
     return false;
+}
+
+namespace {
+
+// Layer 1 data of the spring attach (attach kind 9). The attach jump reads
+// `lean` as the jump's charge and `target` / `targetT` as the super spring
+// target (see SpringJumpView).
+struct SpringData {
+    ape::Vec3 ikOffsetL;                     // +0x00 left foot target in the spring frame (Climb.Spring.IKOffset)
+    ape::Vec3 ikOffsetR;                     // +0x10 right foot target (IKOffset mirrored in x)
+    uint32_t legTargetL;                     // +0x20 "<prefix>_Leg_L_Tgt" record
+    uint32_t legTargetR;                     // +0x24 "<prefix>_Leg_R_Tgt" record
+    float lean;                              // +0x28 how far the spring is pushed down, 0..1 (1 while charging)
+    float leanAngle;                         // +0x2C roll of the spring towards the stick (radians)
+    audio::VoiceId chargeVoice;              // +0x30 super spring charge sound
+    ape::world::ApeSplineInstance* target;   // +0x34 highlighted target the super jump would reach
+    float targetT;                           // +0x38 position on it
+    ape::ApeAnimScriptInstance* script;      // +0x3C "<def>_SuperSpring_FX"
+};
+static_assert(offsetof(SpringData, lean) == offsetof(SpringJumpView, charge), "spring charge");
+static_assert(offsetof(SpringData, target) == offsetof(SpringJumpView, target), "spring target");
+
+enum SpringStep : int { kSpring_Land = 0, kSpring_Idle = 1, kSpring_Charge = 2 };
+// NOTE: ability 25's prompt is driven by the lean; its name is unknown.
+constexpr int kAbility_SpringLeanPrompt = 25;
+constexpr int kAttachJumpState = 14;                       // layer 1 state of the attach jump
+constexpr uint32_t kClip_SpringLean = 0x91887CACu;         // scrubbed by the lean
+constexpr uint32_t kClip_SpringChargeStart = 0x2043922Eu;
+constexpr uint32_t kClip_SpringChargeLoop = 0xAE710468u;
+constexpr uint32_t kScript_SuperChargeStart = 0xD96FD1DBu; // character script, as on the point and pole
+constexpr uint32_t kFxState_Idle = 0x002237D4u;            // "Idle"
+constexpr uint32_t kFxState_End = 0x00010CBBu;             // "End"
+constexpr uint32_t kFxState_Charge = 0x766A16B4u;
+constexpr uint32_t kFxState_SuperJump = 0x856C17B3u;
+constexpr uint32_t kFxChild_Name = 0xB449C481u;            // descendant handed to the FX script
+constexpr uint32_t kFxVar_Object = 0x92915E16u;            // its object variable
+
+} // namespace
+
+// Standing on a spring (attach kind Spring). The body stands on the spring's
+// top, along the spline tangent (kept pointing up) and facing away from the
+// spline's z axis, at Climb.Spring.Offset below it; the feet are pinned to
+// "<prefix>_Leg_L/R_Tgt" at Climb.Spring.IKOffset (mirrored for the right foot).
+// With the spring jump usable (and no super spring), the stick leans the
+// spring: the push (stick deflection) scrubs the lean clip and rolls the
+// frame towards the stick, both eased by Climb.Spring.Interp; past
+// Climb.Spring.AngleMax the lean fades out over another AngleMax (after a
+// grace of 45 degrees).
+// Steps (layer 2): 0 land (kind land clip, leg records switched to the
+// targets, "<def>_SuperSpring_FX" started), 1 idle; holding action 13 with
+// the super spring usable enters 2, the charge: sound, charge clips, class
+// bit 0x800, and an arc preview to the best highlighted target (straight up
+// to its height, the time to the apex sets the horizontal speed).
+// @func 0x0015A898 Character::HandleState42
+bool Character::HandleState42(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    auto* spring = reinterpret_cast<SpringData*>(StateData(1));
+    auto* controller = static_cast<anim::AnimController*>(animController);
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        const bool leaving = msg.layer <= 1;
+        if (leaving) {
+            // Feet back to the clip.
+            const char* prefix = static_cast<const CharacterDef*>(def)->animPrefix;
+            controller->SetRecordWeight(spring->legTargetL, 0.0f, true);
+            controller->SetRecordWeight(spring->legTargetR, 0.0f, true);
+            controller->SetRecordWeight(ape::HashNameNoCase(ape::TempFormat("%s_Leg_L", prefix)), 1.0f, true);
+            controller->SetRecordWeight(ape::HashNameNoCase(ape::TempFormat("%s_Leg_R", prefix)), 1.0f, true);
+        }
+        if (leaving || (msg.layer == 2 && msg.state == kSpring_Charge)) {
+            audio::StopVoice(spring->chargeVoice, true);
+            if (spring->script)
+                spring->script->SetStateAndUpdate(kFxState_Idle);
+            PlayCharacterScript(0, true);
+            if (spring->script) {
+                uint32_t fxState = kFxState_End;
+                if ((classBits & kClass_0800) && msg.layer == 1 && msg.newState == kAttachJumpState)
+                    fxState = kFxState_SuperJump;   // charged and jumping
+                else if (msg.layer == 2 && msg.state == kSpring_Charge)
+                    fxState = kFxState_Idle;
+                spring->script->SetState(fxState);
+                if (leaving) {
+                    spring->script->SetRemoveWhenFinished(true);
+                    spring->script = nullptr;
+                }
+            }
+            SetClassBit(kClass_0800, false);
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const float dt = msg.dt;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    auto* attach = reinterpret_cast<AttachSplineData*>(StateData(0));
+    components::AnimComponent* anim = AnimOf(this);
+
+    // Lean wanted from the stick.
+    float lean = 0.0f;
+    float leanAngle = 0.0f;
+    if (input->magnitude >= 1e-5f && AbilityUsable(kAbility_SpringJump) && !AbilityUsable(kAbility_SpringCharge)) {
+        lean = input->magnitude;
+        float angle = kPi * 0.5f - std::atan2(input->stick.z, -input->stick.x);
+        if (angle > kPi)
+            angle -= 2.0f * kPi;
+        if (angle < -kPi)
+            angle += 2.0f * kPi;
+        const float limit = objects::g_characterMoveClimbSpringAngleMax.Get() * kDegToRad;
+        if (std::fabs(angle) > limit) {
+            const float fade = std::clamp(1.0f - (std::fabs(angle) - limit - kPi * 0.25f) / limit, 0.0f, 1.0f);
+            lean *= fade;
+            angle = std::clamp(angle, -limit, limit) * fade;
+        }
+        leanAngle = angle;
+    }
+    const bool chargeHeld = AbilityUsable(kAbility_SpringCharge) && input->IsHeld(kAction_SpringCharge);
+
+    switch (GetState(2)) {
+    case kSpring_Land: {
+        if (FramesInState(2) == 0) {
+            const AttachKindInfo& kind = kAttachKinds[GetState(1)];
+            const float blend = (kind.flags & kAttachKind_BlendLand) ? objects::g_characterMoveClimbLandBlendTime.Get() : 0.0f;
+            anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kind.landClip, 0, false, -1);
+
+            // Feet from the clip to the spring.
+            const char* prefix = static_cast<const CharacterDef*>(def)->animPrefix;
+            controller->SetRecordWeight(ape::HashNameNoCase(ape::TempFormat("%s_Leg_L", prefix)), 0.0f, true);
+            controller->SetRecordWeight(ape::HashNameNoCase(ape::TempFormat("%s_Leg_R", prefix)), 0.0f, true);
+            spring->legTargetL = ape::HashNameNoCase(ape::TempFormat("%s_Leg_L_Tgt", prefix));
+            spring->legTargetR = ape::HashNameNoCase(ape::TempFormat("%s_Leg_R_Tgt", prefix));
+            const float* ik = objects::g_characterMoveClimbSpringIKOffset.Get();
+            spring->ikOffsetL = {ik[0], ik[1], ik[2], 0.0f};
+            spring->ikOffsetR = {-ik[0], ik[1], ik[2], 0.0f};
+            controller->SetRecordWeight(spring->legTargetL, 1.0f, true);
+            controller->SetRecordWeight(spring->legTargetR, 1.0f, true);
+
+            spring->script = StartScript(ape::HashNameNoCase(ape::TempFormat("%s_SuperSpring_FX", def->name)), 0, false);
+            if (spring->script) {
+                spring->script->SetRemoveWhenFinished(false);
+                if (Entity* child = FindDescendant(kFxChild_Name)) {
+                    ape::ApeAnimScriptVar* var = spring->script->FindVar(kFxVar_Object);
+                    if (var && var->GetType() == ape::AnimScriptVarType::Object)
+                        static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(child->object);
+                }
+                ape::ApeAnimScriptInstance::Register(spring->script);
+            }
+        }
+        if (chargeHeld && FramesInState(1) != 0) {
+            SetState(2, kSpring_Charge);
+            return false;
+        }
+        if (anim->IsDone(0, false) || lean > 0.0f) {
+            SetState(2, kSpring_Idle);
+            return false;
+        }
+        break;
+    }
+
+    case kSpring_Idle: {
+        if (chargeHeld) {
+            SetState(2, kSpring_Charge);
+            return false;
+        }
+        if (FramesInState(2) == 0 && spring->script)
+            spring->script->SetState(kFxState_Idle);
+        if (AbilityUsable(kAbility_SpringJump) && !AbilityUsable(kAbility_SpringCharge)) {
+            const float rate = objects::g_characterMoveClimbSpringInterp.Get();
+            spring->lean = ApproachExp(spring->lean, lean, rate, dt);
+            spring->leanAngle = ApproachExp(spring->leanAngle, leanAngle, rate, dt);
+        }
+        if (FramesInState(2) == 0)
+            anim->PlayAnim(0.0f, 0.25f, 0.0f, 0.0f, kClip_SpringLean, 0, false, -1);
+        anim->SetLayerTime(spring->lean, true, 0);
+        break;
+    }
+
+    case kSpring_Charge: {
+        if (!chargeHeld) {
+            SetState(2, kSpring_Idle);
+            return false;
+        }
+        if (FramesInState(2) == 0) {
+            spring->chargeVoice = audio::PlaySound(sounds[3], nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_SpringChargeStart, 0, false, -1);
+            PlayCharacterScript(kScript_SuperChargeStart, false);
+            if (spring->script)
+                spring->script->SetState(kFxState_Charge);
+            SetClassBit(kClass_0800, true);
+        }
+        if (anim->IsDone(0, false))
+            anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_SpringChargeLoop, 0, true, -1);
+        spring->lean = 1.0f;
+        spring->leanAngle = 0.0f;
+        UpdateClimbHighlights(this);
+
+        // The first highlighted spline flagged as the best target.
+        spring->target = nullptr;
+        for (int i = 0; i < 8; ++i) {
+            if (highlightSplines[i] && (highlightFlags[i] & 2u)) {
+                spring->target = highlightSplines[i];
+                spring->targetT = highlightT[i];
+                break;
+            }
+        }
+        if (spring->target) {
+            // Arc preview: straight up to the target's height in the
+            // spring's plane (sideways part dropped), the time to the apex
+            // spreading the rest of the way.
+            const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};
+            ape::Vec3 target;
+            spring->target->EvaluatePosition(spring->targetT, target, false);
+            if (PointKindHangsBelow(spring->target->GetKind())) {
+                const float height = physics->CollisionSize().y;
+                target.x -= kUp.x * height;
+                target.y -= kUp.y * height;
+                target.z -= kUp.z * height;
+            }
+            const ape::Vec3& pos = transform.translation;
+            ape::Vec3 delta{target.x - pos.x, target.y - pos.y, target.z - pos.z, 0.0f};
+            const float side = ape::Vec3Dot(transform.xAxis, delta);
+            delta.x -= transform.xAxis.x * side;
+            delta.y -= transform.xAxis.y * side;
+            delta.z -= transform.xAxis.z * side;
+
+            TrajectoryQuery trace;
+            trace.gravity = physics->ScaledGravity();
+            // NOTE: a target below the spring gives no real speed (as on the console).
+            const float speed = std::sqrt(-(delta.y * 2.0f * trace.gravity.y));
+            const float apexTime = -speed / trace.gravity.y;
+            const ape::Vec3 center = physics->BodyCenter();
+            const float height = physics->CollisionSize().y;
+            trace.from = {center.x + transform.yAxis.x * height, center.y + transform.yAxis.y * height,
+                          center.z + transform.yAxis.z * height, 0.0f};
+            trace.velocity = {delta.x / apexTime, speed, delta.z / apexTime, 0.0f};
+            trace.maxTime = apexTime;
+            trace.preview = aimArcObject;
+            trace.skipCast = true;
+            TrajectoryResult result;
+            TraceTrajectory(result, trace);
+        }
+        if (aimArcObject)
+            aimArcObject->SetVisible(spring->target != nullptr, false);
+        break;
+    }
+
+    default:
+        break;
+    }
+
+    // Frame on the spring: y along the spline (pointing up), facing away
+    // from the spline's z axis, rolled by the lean, hung at Spring.Offset.
+    ape::Matrix34 frame{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+    attach->spline->Evaluate(attach->t, frame.translation, frame.yAxis, false);
+    if (frame.yAxis.y < 0.0f)
+        frame.yAxis = {-frame.yAxis.x, -frame.yAxis.y, -frame.yAxis.z, 0.0f};
+    const ape::Vec3& splineZ = attach->spline->GetWorld().zAxis;
+    const ape::Vec3 away{-splineZ.x, -splineZ.y, -splineZ.z, 0.0f};
+    ape::Vec3Cross(frame.xAxis, frame.yAxis, away);
+    ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+    ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+    ape::Matrix34NormalizeAxes(frame);
+
+    ape::Vec3 footL;
+    ape::Vec3 footR;
+    ape::Matrix34TransformPoint(footL, spring->ikOffsetL, frame);
+    ape::Matrix34TransformPoint(footR, spring->ikOffsetR, frame);
+
+    ape::Matrix34 roll;
+    ape::Matrix34RotationZ(spring->leanAngle, roll);
+    ape::Matrix34PreMultiply(frame, roll);
+    ape::Matrix34NormalizeAxes(frame);
+    const float* offset = objects::g_characterMoveClimbSpringOffset.Get();
+    ape::Vec3 body{-offset[0], -offset[1], -offset[2], 0.0f};
+    ape::Matrix34TransformPointInPlace(body, frame);
+    frame.translation = body;
+    physics->field_60 = frame;
+
+    controller->SetRecordPoint(spring->legTargetL, footL, frame);
+    controller->SetRecordPoint(spring->legTargetR, footR, frame);
+
+    if (AbilityUsable(kAbility_SpringCharge))
+        SetAbilityBits3(kAbility_SpringCharge, GetState(2) >= kSpring_Charge ? 2 : 1);
+    else
+        SetAbilityBits3(kAbility_SpringLeanPrompt, spring->lean >= 0.1f ? 2 : 1);
+    return true;
+}
+
+// --- throw (entry 20) ---------------------------------------------------------
+
+namespace {
+
+// Layer 1 data of the throw: the planned flight, shared by the steps.
+struct ThrowData {
+    ape::Vec3 aim;             // +0x00 point the flight is aimed at / ends
+    ape::Vec3 targetVelocity;  // +0x10 the target's velocity (led by the launch)
+    ape::Vec3 velocity;        // +0x20 launch velocity
+    float flightTime;          // +0x30
+    float lastSpeed;           // +0x34 speed of the last free aim (0: none yet), kept for the next one
+    Entity* thrown;            // +0x38 entity being thrown
+    Entity* target;            // +0x3C counted reference
+    uint32_t flags;            // +0x40 kThrow_*
+};
+// Set by whoever enters the state: the thrown entity was handed over and is
+// not held in the hands (it is not dropped, the character changes skin).
+constexpr uint32_t kThrow_External = 0x80000000u;
+// Set by whoever enters the state: no button needed to keep aiming, and the
+// aim step never throws by itself; no prompt.
+constexpr uint32_t kThrow_Scripted = 0x40000000u;
+constexpr uint32_t kThrow_NoCamera = 0x20000000u;   // set by the caller: keep the game camera
+constexpr uint32_t kThrow_Simple = 0x10000000u;     // plain throw clips (no aim abilities / limp character)
+constexpr uint32_t kThrow_Receptacle = 0x08000000u; // the target is a receptacle that takes the entity
+constexpr uint32_t kThrow_ArcHit = 0x04000000u;     // the aim arc hit something last frame
+
+// Layer 2 data of the free aim step.
+struct ThrowAimData {
+    float yaw;                       // +0x00 radians
+    float pitch;                     // +0x04 elevation, radians
+    float yawVelocity;               // +0x08
+    float pitchVelocity;             // +0x0C
+    float gravity;                   // +0x10 vertical acceleration of the thrown entity
+    uint32_t filterInfo;             // +0x14 collision filter of the arc rays
+    float speed;                     // +0x18 launch speed (eased to targetSpeed)
+    float targetSpeed;               // +0x1C
+    GameCamera* camera;              // +0x20 camera the aim view was pushed on
+    camera::FixedCameraMode* view;   // +0x24 the over-the-shoulder view
+};
+
+enum ThrowStep { kThrowStep_Plan = 0, kThrowStep_Release = 1, kThrowStep_Aim = 2 };
+enum ThrowReleaseStep { kRelease_WindUp = 0, kRelease_Let = 1 };
+
+constexpr int kAbility_ThrowAim = 48;        // both needed for the aimed clips
+constexpr int kAbility_ThrowAim2 = 50;
+constexpr int kAbility_ThrowKnockOut = 103;  // thrown props kill whatever they touch
+constexpr uint32_t kAction_ThrowAimHold = 17;
+constexpr uint32_t kAction_Throw = 4;
+constexpr uint32_t kTypeBit_ThrowCharacter = 3;
+constexpr uint32_t kTypeBit_ThrowProp = 5;    // TargetableCBase
+constexpr uint64_t kClass_TargetingPlayer = 0x8000;
+constexpr uint32_t kHud_ThrowPrompt = 0x77C531F4u;        // TOC 0xF64D0C
+constexpr uint32_t kScriptState_Thrown = 0xDCE7F847u;
+constexpr uint32_t kClip_ThrowAimIdle = 0x002237D4u;
+// Wind-up and release clips (0x00ACAE18): aimed, simple.
+constexpr uint32_t kThrowClips[2][2] = {{0xBD2E3189u, 0xD1D3C42Cu}, {0xF9892027u, 0x20D6A94Eu}};
+constexpr int kImpact_Normal = 0;
+constexpr int kImpact_KnockOut = 2;
+
+// Collision filter word a non-character keeps with its render object (the
+// spare word of the local transform's y row).
+// @func 0x0074CE18 RenderObjectFilterWord
+uint32_t RenderObjectFilterWord(const ape::world::ApeObj* object)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &object->GetLocal().yAxis.pad, sizeof(word));
+    return word;
+}
+
+// Gravity acting on an entity: its physics body's, else the world's scaled
+// by the entity's gravity factor.
+ape::Vec3 ThrownGravity(Entity* entity)
+{
+    if (auto* body = static_cast<components::PhysicsComponent*>(entity->GetComponent00()))
+        return body->ScaledGravity();
+    const ape::Vec3 world = objects::WorldGravityVector();
+    const float factor = entity->GetGravityFactor();
+    return {world.x * factor, world.y * factor, world.z * factor, 0.0f};
+}
+
+// The launch point of the free aim, in the frame `frame`: twice the
+// collision half height up plus Throw.ProjOffset (or CameraOffset).
+ape::Vec3 ThrowFramePoint(const ape::Matrix34& frame, float bodyHeight, const float* offset)
+{
+    const ape::Vec3 local{offset[0], bodyHeight * 2.0f + offset[1], offset[2], 0.0f};
+    ape::Vec3 out;
+    ape::Matrix34TransformPoint(out, local, frame);
+    return out;
+}
+
+} // namespace
+
+// @func 0x001440C0 Character::HandleState20
+bool Character::HandleState20(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    using namespace objects;
+    auto* data = reinterpret_cast<ThrowData*>(StateData(1));
+    auto* aim = reinterpret_cast<ThrowAimData*>(StateData(2));
+    auto* move = reinterpret_cast<GroundMoveData*>(StateData(0));
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const auto& moveDef = static_cast<const CharacterDef*>(def)->move;
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer <= 1 && data->target) {
+            data->target->Release(false);
+            data->target = nullptr;
+        }
+        if (msg.layer <= 2 && GetState(2) == kThrowStep_Aim && aim->camera) {
+            aim->camera->RemoveMode(-1.0f, aim->view);
+            delete aim->view;
+            aim->view = nullptr;
+            aim->camera = nullptr;
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+    const float dt = msg.dt;
+
+    if (data->target && !data->target->IsAlive()) {
+        data->target->Release(false);
+        data->target = nullptr;
+        data->flags &= ~kThrow_Receptacle;
+    }
+
+    switch (GetState(2)) {
+    case kThrowStep_Plan: {
+        if (CombatComponent* combat = CombatOf(this))
+            combat->ResetState();
+        if (!(data->flags & kThrow_External))
+            data->thrown = carried;
+        Entity* thrown = data->thrown;
+
+        // Best target: the first receptacle that takes the entity, else the
+        // first other target.
+        Entity* receptacle = nullptr;
+        Entity* other = nullptr;
+        if (auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194())) {
+            for (Entity* t = targeting->NextTarget(2, nullptr); t; t = targeting->NextTarget(2, t)) {
+                if (t == thrown || receptacle)
+                    continue;
+                auto* slots = static_cast<components::ReceptacleComponent*>(EntityCarry(t));
+                if (slots && slots->CanAccept(thrown))
+                    receptacle = t;
+                else if (!other)
+                    other = t;
+            }
+        }
+        data->target = receptacle ? receptacle : other;
+
+        const bool simple = !AbilityUsable(kAbility_ThrowAim) || !AbilityUsable(kAbility_ThrowAim2) ||
+                            (thrown && thrown->HasTypeBit(kTypeBit_ThrowCharacter) && ((thrown->flags >> 22) & 3) == 0);
+        data->flags = (data->flags & ~(kThrow_Simple | kThrow_Receptacle)) | (simple ? kThrow_Simple : 0u) |
+                      (receptacle ? kThrow_Receptacle : 0u);
+
+        ape::Vec3 from = RotateByMatrix(moveDef.carryThrowOffset, transform);
+        from.x += thrown->transform.translation.x;
+        from.y += thrown->transform.translation.y;
+        from.z += thrown->transform.translation.z;
+
+        if (Entity* target = data->target) {
+            target->AddRef();
+            auto* slots = (data->flags & kThrow_Receptacle)
+                              ? static_cast<components::ReceptacleComponent*>(EntityCarry(target))
+                              : nullptr;
+            if (slots && slots->CanAccept(thrown)) {
+                data->aim = slots->NextSlotPosition();
+            } else {
+                data->aim = target->GetAimPoint();
+                data->flags &= ~kThrow_Receptacle;
+            }
+            data->targetVelocity = target->GetVelocity();
+            // With the arc shown, lead a target that is not close by the wind-up.
+            if (aimArcObject && aimArcObject->IsVisible()) {
+                const float dx = data->aim.x - transform.translation.x;
+                const float dz = data->aim.z - transform.translation.z;
+                const float near = g_characterCarryGroundThrowNoWindupDistMax.Get();
+                if (dx * dx + dz * dz > near * near) {
+                    const float lead = g_characterCarryGroundThrowWindupTime.Get();
+                    data->aim.x += data->targetVelocity.x * lead;
+                    data->aim.y += data->targetVelocity.y * lead;
+                    data->aim.z += data->targetVelocity.z * lead;
+                }
+            }
+        } else {
+            // No target: straight ahead at the throw distance.
+            const ape::Vec3 ahead{0.0f, 0.0f, moveDef.carryThrowDist, 0.0f};
+            ape::Matrix34TransformPoint(data->aim, ahead, transform);
+        }
+
+        const ape::Vec3 gravity = ThrownGravity(thrown);
+        const float speed = moveDef.carryThrowVelocity;
+        const LaunchAtSpeedQuery launch(from, ape::world::kWorldZero, data->aim, data->targetVelocity, speed,
+                                        gravity.y, 7, false);
+        if (LaunchAtSpeed(launch, data->velocity, data->flightTime)) {
+            data->velocity = {data->velocity.x * speed, data->velocity.y * speed, data->velocity.z * speed, 0.0f};
+        } else if (g_characterMoveGroundThrowMode.Get() & 2) {
+            // Out of reach: throw at the fixed NoTgtAngle elevation.
+            const float angle = g_characterMoveGroundThrowNoTgtAngle.Get() * kDegToRad;
+            data->velocity = {0.0f, ape::FastSin(angle) * speed, ape::FastCos(angle) * speed, 0.0f};
+            ape::Matrix34RotateVectorInPlace(data->velocity, transform);
+            const float dx = data->aim.x - from.x;
+            const float dz = data->aim.z - from.z;
+            data->flightTime = std::sqrt(dx * dx + dz * dz) / ape::Vec3Length(data->velocity);
+        } else {
+            // Out of reach: the arc that lands there at the throw speed's horizontal time.
+            const float dx = data->aim.x - from.x;
+            const float dz = data->aim.z - from.z;
+            data->flightTime = std::sqrt(dx * dx + dz * dz) / speed;
+            LaunchVelocity(data->flightTime, data->velocity, from, data->aim, gravity);
+        }
+        SetState(2, kThrowStep_Release);
+        return false;
+    }
+
+    case kThrowStep_Release: {
+        const int sub = GetState(3);
+        const int variant = (data->flags & kThrow_Simple) ? 1 : 0;
+        if (sub == kRelease_WindUp) {
+            if (FramesInState(3) == 0)
+                PlayStateClip(this, kThrowClips[variant][0], false);
+            if (!data->thrown || !data->thrown->IsAlive()) {
+                if (!(data->flags & kThrow_External))
+                    SetCarried(nullptr, nullptr, nullptr, nullptr, true);
+                SetState(1, 0);
+                return false;
+            }
+            if (AnimOf(this)->IsDone(0, false)) {
+                SetState(3, kRelease_Let);
+                return false;
+            }
+        } else if (sub == kRelease_Let) {
+            if (FramesInState(3) == 0) {
+                if (!(data->flags & kThrow_External))
+                    SetCarried(nullptr, nullptr, nullptr, nullptr, true);
+                if (Entity* thrown = data->thrown) {
+                    if (thrown->HasTypeBit(kTypeBit_ThrowProp)) {
+                        auto* prop = static_cast<TargetableCBase*>(thrown);
+                        if (data->flags & kThrow_Receptacle) {
+                            static_cast<components::ReceptacleComponent*>(EntityCarry(data->target))
+                                ->Insert(thrown, data->velocity, data->flightTime, false);
+                            prop->SetImpactMode(kImpact_Normal);
+                        } else {
+                            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(thrown->GetAnimScript()))
+                                script->SetStateAndUpdate(kScriptState_Thrown);
+                            thrown->SetVelocity(data->velocity);
+                            if (!(data->flags & kThrow_Simple) && AbilityUsable(kAbility_ThrowKnockOut))
+                                prop->SetImpactMode(kImpact_KnockOut);
+                        }
+                        // A random tumble (AVelRange, degrees per second about the body axes).
+                        const float* lo = g_characterMoveGroundThrowAVelRangeMin.Get();
+                        const float* hi = g_characterMoveGroundThrowAVelRangeMax.Get();
+                        const float sx = ape::RandomRange(lo[0], hi[0], ape::g_gameRandom);
+                        const float sy = ape::RandomRange(lo[1], hi[1], ape::g_gameRandom);
+                        const float sz = ape::RandomRange(lo[2], hi[2], ape::g_gameRandom);
+                        const ape::Vec3 spin{sx * kDegToRad, sy * kDegToRad, sz * kDegToRad, 0.0f};
+                        prop->ApplyImpulse(RotateByMatrix(spin, thrown->transform));
+                    } else if (thrown->HasTypeBit(kTypeBit_ThrowCharacter) && thrown->listener) {
+                        ListenerOnDropped(thrown->listener, data->velocity);
+                    }
+                }
+                PlayStateClip(this, kThrowClips[variant][1], false);
+            }
+            if (AnimOf(this)->IsDone(0, false)) {
+                SetState(1, 0);
+                return false;
+            }
+        }
+        // Keep facing the target (or the aimed point).
+        const ape::Vec3 at = data->target ? data->target->GetAimPoint() : data->aim;
+        move->moveDir = {at.x - transform.translation.x, at.y - transform.translation.y,
+                         at.z - transform.translation.z, 0.0f};
+        return true;
+    }
+
+    case kThrowStep_Aim:
+        break;
+    default:
+        return true;
+    }
+
+    // --- free aim ---
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (FramesInState(2) == 0) {
+        if (!(data->flags & kThrow_External))
+            data->thrown = carried;
+        Entity* thrown = data->thrown;
+        if (!(data->flags & kThrow_Scripted))
+            hud::ShowByName(kHud_ThrowPrompt, false, true, false);
+
+        aim->gravity = objects::WorldGravityVector().y * thrown->GetGravityFactor();
+        if (auto* body = static_cast<components::PhysicsComponent*>(thrown->GetComponent00()))
+            aim->gravity = body->ScaledGravity().y;
+        aim->yaw = std::atan2(transform.zAxis.x, transform.zAxis.z);
+        aim->pitch = g_characterMoveGroundThrowAngleRangeY.Get()[2] * kDegToRad;
+        const float* speedRange = g_characterMoveGroundThrowSpeedRange.Get();
+        aim->targetSpeed = data->lastSpeed != 0.0f ? ape::Clamp(data->lastSpeed, speedRange[0], speedRange[1])
+                                                  : (speedRange[0] + speedRange[1]) * 0.5f;
+
+        // Start aimed at the first target when it can be reached at the aim's
+        // elevation within the speed range.
+        if (auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194())) {
+            const bool wasTargeting = (classBits & kClass_TargetingPlayer) != 0;
+            SetClassBit(kClass_TargetingPlayer, true);
+            targeting->Update(0.0f);
+            SetClassBit(kClass_TargetingPlayer, wasTargeting);
+            if (Entity* target = targeting->NextTarget(2, nullptr)) {
+                const ape::Vec3 point = target->GetAimPoint();
+                ape::Matrix34 frame = transform;
+                frame.zAxis = {point.x - transform.translation.x, point.y - transform.translation.y,
+                               point.z - transform.translation.z, 0.0f};
+                ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+                ape::Vec3Normalize(frame.xAxis);
+                ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+                const ape::Vec3 from = ThrowFramePoint(frame, physics->CollisionSize().y,
+                                                       g_characterMoveGroundThrowProjOffset.Get());
+                const LaunchAtAngleQuery query(from, point, ape::world::kWorldZero, aim->pitch, FLT_MAX,
+                                               aim->gravity, 7);
+                ape::Vec3 direction;
+                ape::Vec3 aimed;
+                float speed = 0.0f;
+                if (LaunchAtAngle(query, direction, speed, aimed) &&
+                    speed == ape::Clamp(speed, speedRange[0], speedRange[1])) {
+                    aim->yaw = std::atan2(frame.zAxis.x, frame.zAxis.z);
+                    aim->targetSpeed = speed;
+                }
+            }
+        }
+        aim->speed = aim->targetSpeed;
+
+        if (thrown && thrown->HasTypeBit(kTypeBit_ThrowCharacter))
+            aim->filterInfo = static_cast<components::PhysicsComponent*>(thrown->GetComponent00())->filterInfo;
+        else if (ape::world::ApeObj* object = thrown->GetRenderObject())
+            aim->filterInfo = RenderObjectFilterWord(object);
+
+        if ((classBits & kClass_Player) && !(data->flags & kThrow_NoCamera)) {
+            aim->camera = g_game->camera;
+            ape::Matrix34 view = transform;
+            view.translation = ThrowFramePoint(transform, physics->CollisionSize().y,
+                                               g_characterMoveGroundThrowCameraOffset.Get());
+            aim->view = new camera::FixedCameraMode(aim->camera, view, g_characterMoveGroundThrowCameraFOV.Get(),
+                                                    nullptr);
+            aim->camera->PushMode(-1.0f, aim->view, false);
+        }
+        if (data->flags & kThrow_External) {
+            skinMode = kSkin_Variant2;
+            UpdateSkin(true);
+        }
+        PlayStateClip(this, kClip_ThrowAimIdle, true);
+    }
+
+    if (!(data->flags & kThrow_Scripted) && !input->IsHeld(kAction_ThrowAimHold)) {
+        SetState(1, 0);
+        return false;
+    }
+
+    // Stick: x turns; y raises the elevation (Throw.Mode bit 0) or changes
+    // the speed.
+    const bool stickPitch = (g_characterMoveGroundThrowMode.Get() & 1) != 0;
+    const float turnInput = -input->stick.x;
+    const float pitchInput = stickPitch ? input->stick.z : 0.0f;
+    const float speedInput = stickPitch ? 0.0f : -input->stick.z;
+    const float* damping = g_characterMoveGroundThrowAngleDamping.Get();
+    const float* accel = g_characterMoveGroundThrowAngleAccel.Get();
+    const float* velMax = g_characterMoveGroundThrowAngleVelMax.Get();
+
+    aim->yawVelocity *= DampFactor(1.0f - damping[0], dt);
+    aim->yawVelocity += turnInput * accel[0] * kDegToRad * dt;
+    aim->yawVelocity = ape::Clamp(aim->yawVelocity, -velMax[0] * kDegToRad, velMax[0] * kDegToRad);
+    aim->yaw += aim->yawVelocity * dt;
+
+    aim->pitchVelocity *= DampFactor(1.0f - damping[1], dt);
+    aim->pitchVelocity += pitchInput * accel[1] * kDegToRad * dt;
+    aim->pitchVelocity = ape::Clamp(aim->pitchVelocity, -velMax[1] * kDegToRad, velMax[1] * kDegToRad);
+    {
+        const float* range = g_characterMoveGroundThrowAngleRangeY.Get();
+        const float wanted = aim->pitch + aim->pitchVelocity * dt;
+        aim->pitch = ape::Clamp(wanted, range[0] * kDegToRad, range[1] * kDegToRad);
+        if (aim->pitch != wanted)
+            aim->pitchVelocity = 0.0f;
+    }
+    {
+        const float* speedRange = g_characterMoveGroundThrowSpeedRange.Get();
+        aim->targetSpeed = ape::Clamp(aim->targetSpeed + speedInput * g_characterMoveGroundThrowSpeedAccel.Get() * dt,
+                                      speedRange[0], speedRange[1]);
+        aim->speed = ApproachExp(aim->speed, aim->targetSpeed, g_characterMoveGroundThrowSpeedInterp.Get(), dt);
+    }
+
+    if (aim->camera) {
+        ape::Matrix34 view = transform;
+        view.translation = ThrowFramePoint(transform, physics->CollisionSize().y,
+                                           g_characterMoveGroundThrowCameraOffset.Get());
+        aim->view->SetView(view);
+    }
+
+    // The arc of the aimed flight.
+    TrajectoryQuery trace;
+    trace.from = ThrowFramePoint(transform, physics->CollisionSize().y, g_characterMoveGroundThrowProjOffset.Get());
+    {
+        ape::Matrix34 heading;
+        ape::Matrix34RotationY(aim->yaw, heading);
+        trace.velocity = {0.0f, ape::FastSin(aim->pitch) * aim->speed, ape::FastCos(aim->pitch) * aim->speed, 0.0f};
+        ape::Matrix34TransformPointInPlace(trace.velocity, heading);
+    }
+    trace.gravity = {0.0f, aim->gravity, 0.0f, 0.0f};
+    trace.maxTime = g_characterMoveGroundThrowProjTimeMax.Get();
+    trace.timeStep = g_characterMoveGroundThrowProjTimeStep.Get();
+    trace.filterInfo = aim->filterInfo;
+    trace.preview = aimArcObject;
+    TrajectoryResult result;
+    TraceTrajectory(result, trace);
+    if (aimArcObject)
+        aimArcObject->SetVisible(true, false);
+
+    // The end marker sits on the surface hit, upright along its normal, eased
+    // in while it keeps hitting.
+    const bool hit = (result.flags & TrajectoryResult::kFlag_Hit) != 0;
+    if (aimEndObject) {
+        if (hit) {
+            ape::Matrix34 frame;
+            ape::Matrix34FromRotationTranslation(frame, ape::world::kWorldIdentity, result.endPoint);
+            frame.yAxis = result.hitNormal;
+            ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+            if (ape::Vec3LengthSq(frame.zAxis) < 1e-5f) {
+                const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+                ape::Vec3Cross(frame.xAxis, frame.yAxis, up);
+                ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+            }
+            ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+            ape::Matrix34NormalizeAxes(frame);
+
+            ape::Matrix34 placed = aimEndObject->GetLocal();
+            if (data->flags & kThrow_ArcHit) {
+                ape::Quat from;
+                ape::Quat to;
+                ape::Quat blended;
+                ape::QuatFromMatrix34(from, placed);
+                ape::QuatFromMatrix34(to, frame);
+                const float t = 1.0f - DampFactor(1.0f - g_characterMoveGroundThrowEndObjInterp.Get(), dt);
+                ape::QuatSlerp(blended, from, to, t);
+                ape::Matrix34FromQuat(placed, blended, frame.translation);
+                ape::Matrix34NormalizeAxes(placed);
+            } else {
+                placed = frame;
+            }
+            aimEndObject->SetLocalTransform(placed);
+        }
+        aimEndObject->SetVisible(hit, false);
+    }
+    data->flags = hit ? (data->flags | kThrow_ArcHit) : (data->flags & ~kThrow_ArcHit);
+    data->flightTime = result.endTime;
+    data->aim = result.endPoint;
+    data->velocity = trace.velocity;
+    data->lastSpeed = aim->speed;
+
+    if (!(data->flags & kThrow_Scripted) && input->WentDown(kAction_Throw)) {
+        SetState(2, kThrowStep_Release);
+        return false;
+    }
+    move->moveDir = {ape::FastSin(aim->yaw), 0.0f, ape::FastCos(aim->yaw), 0.0f};
+    return true;
 }
 
 } // namespace entity

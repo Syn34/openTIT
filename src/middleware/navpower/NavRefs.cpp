@@ -1,0 +1,119 @@
+// Intrusively counted NavPower handles.
+#include "middleware/navpower/NavRefs.h"
+
+#include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavSmall2.h"
+
+namespace navpower::refs {
+
+void DropReference(RefBlock* block) {
+    block->refsAndFlags_4 -= RefBlock::kCountUnit;
+    if (block->refsAndFlags_4 & RefBlock::kCountMask) return;
+
+    if (block->OwnershipBits() == 4) {
+        // Blocks of kind 0x10 / 0x30 are also registered with a system service.
+        if (block->KindBits() == 0x10 || block->KindBits() == 0x30) small2::CallSystemServiceSlot9(block);
+        delete block->object_0;
+    }
+    r8::Memory().Free(block);
+}
+
+// @func 0x0062FE3C RefPtr::Release
+// @func 0x006302A8 RefPtr::Release
+// @func 0x00632414 RefPtr::Release
+// @func 0x006773F8 RefPtr::Release
+// @func 0x00679348 RefPtr::Release
+// @func 0x00679DC0 RefPtr::Release
+void RefPtr::Release() {
+    // NOTE: the original does nothing once the NavPower system is gone.
+    if (!block) return;
+    api::NavLock lock;
+    if (!block) return;
+    DropReference(block);
+    block = nullptr;
+}
+
+// @func 0x0062FCC8 RefPtr::Assign
+// @func 0x0062FF90 RefPtr::Assign
+// @func 0x00679720 RefPtr::Assign
+RefPtr* RefPtr::Assign(const RefPtr& other) {
+    api::NavLock lock;
+    if (this != &other) {
+        if (block) DropReference(block);
+        block = other.block;
+        if (block) block->refsAndFlags_4 += RefBlock::kCountUnit;
+    }
+    return this;
+}
+
+// @func 0x0067B070 DropUnownedReference
+void DropUnownedReference(RefBlock* block) {
+    if (block->OwnershipBits() != 0) return;
+    DropReference(block);
+}
+
+// ---- tracked handles ------------------------------------------------------------------------
+// @func 0x0066FE0C TrackedHandle::TrackedHandle
+TrackedHandle::TrackedHandle(RefBlock* block) : block_4(block) {
+    reinterpret_cast<async::TrackedState*>(block)->Touch();
+}
+
+// @func 0x0066FDA4 TrackedHandle::~TrackedHandle
+// @func 0x0066FDD8 TrackedHandle::~TrackedHandle
+TrackedHandle::~TrackedHandle() { DropUnownedReference(block_4); }
+
+void TrackedHandle::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x00A6FEAC TrackedHandleF2C1F8::~TrackedHandleF2C1F8
+// @func 0x00A6FDF4 TrackedHandleF2C1F8::~TrackedHandleF2C1F8  (deleting destructor)
+TrackedHandleF2C1F8::~TrackedHandleF2C1F8() = default;
+
+// @func 0x00A76C88 TrackedHandleF2C458::~TrackedHandleF2C458
+// @func 0x00A76C10 TrackedHandleF2C458::~TrackedHandleF2C458  (deleting destructor)
+TrackedHandleF2C458::~TrackedHandleF2C458() = default;
+
+// NOTE: the same code serves the classes with vtables 0x00F2C018, 0x00F2C030 and 0x00F2C210.
+// @func 0x00A6A608 RefTrackedHandle::~RefTrackedHandle
+// @func 0x00A6A658 RefTrackedHandle::~RefTrackedHandle
+// @func 0x00A6A534 RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
+// @func 0x00A6A4CC RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
+// @func 0x00A6FE44 RefTrackedHandle::~RefTrackedHandle  (deleting destructor)
+RefTrackedHandle::~RefTrackedHandle() { ref_8.Release(); }
+
+// ---- detaching holders ----------------------------------------------------------------------
+// @func 0x0067AF68 DetachingHolder::~DetachingHolder
+DetachingHolder::~DetachingHolder() {
+    RefBlock* block = block_4;
+    if (!block || !block->object_0) return;
+    block->object_0 = nullptr;
+    // Mark the block detached (kind 0x40) and drop the holder's reference if unowned.
+    block->refsAndFlags_4 = (block->refsAndFlags_4 & ~0xF0u) | 0x40u;
+    if (block->OwnershipBits() == 0) DropReference(block);
+}
+
+void DetachingHolder::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x00A6A59C DetachingHolderF2C0D8::~DetachingHolderF2C0D8
+// @func 0x00A6A6A8 DetachingHolderF2C0D8::~DetachingHolderF2C0D8  (deleting destructor)
+DetachingHolderF2C0D8::~DetachingHolderF2C0D8() = default;
+
+// @func 0x00A76A40 DetachingHolderF2C3A0::~DetachingHolderF2C3A0
+// @func 0x00A76A70 DetachingHolderF2C3A0::~DetachingHolderF2C3A0  (deleting destructor)
+DetachingHolderF2C3A0::~DetachingHolderF2C3A0() = default;
+
+}  // namespace navpower::refs
+
+namespace navpower {
+
+// @func 0x006A1DE4 MoverForwarder::Slot10
+bool MoverForwarder::Slot10() { return mover_4C->ForwardSlot10(); }
+// @func 0x006A1DBC MoverForwarder::Slot11
+void MoverForwarder::Slot11() { mover_4C->ForwardSlot11(); }
+// @func 0x006A1D94 MoverForwarder::Slot12
+void MoverForwarder::Slot12() { mover_4C->ForwardSlot12(); }
+// @func 0x006A1D6C MoverForwarder::Slot13
+void MoverForwarder::Slot13() { mover_4C->ForwardSlot13(); }
+
+}  // namespace navpower

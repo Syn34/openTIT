@@ -10,10 +10,11 @@
 #include <mutex>
 
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall3.h"
 
-namespace navpower::replay { struct RadiusData; }
+namespace navpower::replay { struct RadiusData; struct AsyncSimSpec; }
 
 namespace navpower::api {
 
@@ -39,6 +40,7 @@ private:
 struct PlannerSettings {
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
+    float navgraphConnectionDist_28 = 0;
 };
 struct NavigatorSettings {
     bool constraintSolver_2C = false;
@@ -46,6 +48,7 @@ struct NavigatorSettings {
 struct MoverSettings {
     bool distributedSteeringUpdates_28 = false;
     bool forceSnapToNavgraph_29 = false;
+    float maxSnapOnCreationDist_30 = 0;
 };
 struct ProbeSettings {
     bool batchProbeProcessing_8 = false;
@@ -55,9 +58,23 @@ struct SystemParts {  // system +0x08
     NavigatorSettings* navigators_C = nullptr;
     MoverSettings* movers_10 = nullptr;
 };
-// NOTE: view of the NavPower system object's subsystem pointers (+0x08 and +0x38).
+// Asynchronous (threaded) simulation driver (system +0x40).
+struct AsyncSimulator {
+    virtual ~AsyncSimulator() = default;
+    virtual void SimulateAsync(float simTime, const replay::AsyncSimSpec* spec) = 0;  // slot 2
+    virtual void EnableAsyncSimulation(bool enable) = 0;                              // slot 6
+};
+// SPU job modules (system +0x44).
+struct SpuModules {
+    virtual ~SpuModules() = default;
+    virtual void EnableModule(uint32_t module, bool enable) = 0;  // slot 4
+};
+
+// NOTE: view of the NavPower system object's subsystem pointers (+0x08, +0x38, +0x40, +0x44).
 struct SystemView {
     SystemParts* parts_8 = nullptr;
+    AsyncSimulator* asyncSim_40 = nullptr;
+    SpuModules* spu_44 = nullptr;
     ProbeSettings* probes_38 = nullptr;
 };
 SystemView& System();
@@ -68,6 +85,14 @@ void EnableBatchProbeProcessing(bool enable);
 void EnableDistributedSteeringUpdates(bool enable);
 void ForceSnapToNavgraphForCreateAndTeleport(bool enable);
 void NavigatorEnableConstraintSolver(bool enable);
+
+void SetPlannerSystemParams(const replay::PlannerSystemParams* params);
+void SetMoverSystemParams(const replay::MoverSystemParams* params);
+
+// Starts an asynchronous simulation step (the lock only covers the replay log).
+void SystemSimulateAsync(float simTime, const replay::AsyncSimSpec* spec);
+void EnableAsyncSimulation(bool enable);
+void EnableSPUModule(uint32_t module, bool enable);
 
 // ---- spaces ---------------------------------------------------------------------------
 struct Space {
@@ -117,6 +142,7 @@ struct Mover {
     uint64_t flags_388 = 0;  // bit 61 translation frozen, bit 62 frozen
     float overrideColor_44C[4] = {};
     r8::PuppetMover puppet{};  // NOTE: the same object's puppet-mode state (+0x2F4 / +0x308)
+    r13::CustomLinkMover customLink{};  // NOTE: the same object's custom-link state (+0x2F4 / +0x300)
 
     void SetSpeedX(float speed);
     void SetSlowTime(float slowTime);
@@ -129,6 +155,12 @@ struct Mover {
     void FreezeTranslation(bool freeze);
     void SetPuppetPos(const Vec3& worldPos);
     void SetPuppetRot(const small3::QuatWxyz& worldRot);
+    void SetCustomLinkPos(const Vec3& worldPos);
+    void SetCustomLinkRot(const small3::QuatWxyz& worldRot);
+    bool IsBlockedByRepulsor();
+    void SwapToDefaultJump(const float* initialSpeed);
+    // Turns to face the end of the path, or `worldForward` (may be null) when given.
+    void TurnToEnd(const Vec3* worldForward);
 };
 
 // ---- shared counted handles -------------------------------------------------------------

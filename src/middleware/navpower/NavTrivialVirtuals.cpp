@@ -102,6 +102,7 @@ void Vtbl00F2C668::slot20() {}
 void Vtbl00F2C668::slot21() {}
 
 // @func 0x00A78A64 Vtbl00F2C6E8::slot5
+// @func 0x00A78A5C Vtbl00F2C6E8::slot5  (this-adjusting thunk, -8)
 void Vtbl00F2C6E8::slot5() {}
 
 // @func 0x00A78E60 bfxJumpingBehavior::slot9

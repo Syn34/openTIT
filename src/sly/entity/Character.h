@@ -321,6 +321,7 @@ public:
     bool HandleState7(const StateMessage& msg);
     // Entry 31: hovering (0x0014F520) while the jump button is held and the
     // power meter lasts (Entity.Character.Move.Air.Hover.* tunings).
+    bool HandleState30(const StateMessage& msg);   // glide
     bool HandleState31(const StateMessage& msg);
     bool HandleState32(const StateMessage& msg);
     // Entry 9: the jump (0x0013B768): layer 2 steps 0 decide (plain jump,
@@ -362,6 +363,7 @@ public:
     bool HandleState37(const StateMessage& msg);
     bool HandleState40(const StateMessage& msg);
     bool HandleState41(const StateMessage& msg);
+    bool HandleState42(const StateMessage& msg);   // spring attach kind
     bool HandleState27(const StateMessage& msg);
     bool HandleState47(const StateMessage& msg);
     bool DispatchClimbStep(const StateMessage& msg);
@@ -377,6 +379,12 @@ public:
     // step 1 uses the carried entity's item component and plays out; then
     // layer 2 goes to step 2 when the use succeeded, else layer 1 to state 0
     // (0x00145F00).
+    // Entry 20: throwing the carried entity (or one handed over with the
+    // external flag): layer 2 step 0 picks the target and plans the flight,
+    // step 2 is the free aim (stick steers heading / elevation / speed, the
+    // arc and its end marker are drawn, a fixed camera looks over the
+    // shoulder), step 1 winds up and lets go (0x001440C0).
+    bool HandleState20(const StateMessage& msg);
     bool HandleState21(const StateMessage& msg);
     // Entry 28: a ground attack in progress. Faces the attack target (the
     // counted references +0x1AC/+0x1A4) or keeps the facing, passes the

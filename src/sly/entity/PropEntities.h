@@ -913,6 +913,10 @@ public:
     // Impulses on a dynamic body: through the centre of mass (only while it
     // is in the world) or at a world point (0x001FB510 / 0x001FB640).
     void ApplyImpulse(const ape::Vec3& impulse);
+    // Bits 8-9 of targetFlags: what an impact of the entity does (0 normal;
+    // a throw with the knock-out ability sets 2: any touch kills).
+    // @func 0x0074CE20 TargetableCBase::SetImpactMode
+    void SetImpactMode(uint32_t mode) { targetFlags = uint16_t((targetFlags & ~0x300u) | ((mode << 8) & 0x300u)); }
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
     // Slot 20: the definition's aim offset placed by the entity transform
     // (the entity default without one).

@@ -110,6 +110,9 @@ void WorldObject::SetProperty(uint32_t key, uint64_t value)
     m_properties.emplace_back(key, value);
 }
 
+// NOTE: the original also hands back the removed value (0 when absent); no port caller
+// needs it.
+// @func 0x0093FED8 hkpWorldObject::removeProperty
 void WorldObject::RemoveProperty(uint32_t key)
 {
     m_properties.erase(std::remove_if(m_properties.begin(), m_properties.end(),
@@ -241,12 +244,14 @@ ape::Aabb Body::WorldBounds() const
     return m_shape.WorldBounds(m_transform);
 }
 
+// @func 0x0091A82C hkpEntity::addContactListener
 void Body::AddContactListener(const void* key, std::unique_ptr<ContactListener> listener)
 {
     RemoveContactListener(key);
     m_contactListeners.emplace_back(key, std::move(listener));
 }
 
+// @func 0x0091A228 hkpEntity::removeContactListener
 void Body::RemoveContactListener(const void* key)
 {
     m_contactListeners.erase(std::remove_if(m_contactListeners.begin(), m_contactListeners.end(),
@@ -254,12 +259,16 @@ void Body::RemoveContactListener(const void* key)
                              m_contactListeners.end());
 }
 
+// @func 0x0091A5F8 hkpEntity::addEntityListener
 void Body::AddEntityListener(const void* key, std::unique_ptr<EntityListener> listener)
 {
     RemoveEntityListener(key);
     m_entityListeners.emplace_back(key, std::move(listener));
 }
 
+// NOTE: the original nulls the slot in the (lazily created) extended-listener array
+// instead of erasing it; dispatch skips null slots, so the effect is the same.
+// @func 0x0091AE28 hkpEntity::removeEntityListener
 void Body::RemoveEntityListener(const void* key)
 {
     m_entityListeners.erase(std::remove_if(m_entityListeners.begin(), m_entityListeners.end(),
@@ -362,6 +371,7 @@ void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> list
     m_listeners.emplace_back(key, std::move(listener));
 }
 
+// @func 0x00928BF8 hkpPhantom::removePhantomListener
 void Phantom::RemoveListener(const void* key)
 {
     m_listeners.erase(std::remove_if(m_listeners.begin(), m_listeners.end(),

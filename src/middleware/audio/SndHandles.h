@@ -9,6 +9,8 @@
 
 #include <cstdint>
 
+#include "middleware/audio/SndParams.h"
+
 namespace snd::hand {
 
 constexpr uint32_t kPauseMask = 0x0E;  // instance flags_4 bits that mean "paused"
@@ -23,7 +25,7 @@ struct Attachment {
 struct SoundInstance {
     uint32_t handle_0;
     uint32_t flags_4;
-    uint32_t pad_8;
+    uint32_t field_8;  // NOTE: set by SoundParams::kField8
     uint32_t startTick_C;     // NOTE: allocation order; smaller = older
 
     int8_t group_10;          // voice group (index into the group flag table)
@@ -36,16 +38,21 @@ struct SoundInstance {
     float volume_120;
     uint8_t pad_124[4];
     float field_128;  // NOTE: per-instance float propagated down the child tree
-    uint8_t pad_12C[0x150 - 0x12C];
+    int32_t field_12C;  // NOTE: 0..359, or negative = unset (pan/azimuth?)
+    uint8_t pad_130[0x138 - 0x130];
+    int32_t field_138;  // NOTE: per-instance value propagated down the child tree
+    int32_t field_13C;  // NOTE: 0..360
+    uint8_t pad_140[4];
+    int32_t field_144;  // NOTE: -7680..7680 (pitch offset in cents?)
+    uint8_t pad_148[0x150 - 0x148];
     int32_t field_150;  // NOTE: per-instance value propagated down the child tree
-    uint8_t pad_154[4];
+    float field_154;    // NOTE: -1..1
     float pitchBend_158;  // -1..1
     uint8_t pad_15C[4];
     float field_160;  // NOTE: ramped value (fade target), propagated down the child tree
     int8_t registers_164[4];  // local grain registers 0..3
-    uint8_t pad_168[0x1D0 - 0x168];
-    float gain_1D0;
-    uint8_t pad_1D4[0x224 - 0x1D4];
+    PositionalParams positional_168;  // gain at +0x68 (instance +0x1D0)
+    uint8_t pad_21C[0x224 - 0x21C];
     SoundInstance* nextActive_224;  // active handler list link
     uint8_t pad_228[4];
     SoundInstance* firstChild_22C;
@@ -82,8 +89,44 @@ SoundInstance* GetSoundInstance(uint32_t handle);
 void PauseInstance(SoundInstance* instance, bool children, uint32_t pauseBits);
 void UnpauseInstance(SoundInstance* instance, bool children, uint32_t pauseBits);
 
+// Parameter change request applied to a sound instance and all its children.
+struct SoundParams {
+    enum : uint32_t {
+        kField144 = 1u << 0,
+        kField154 = 1u << 1,
+        kVolume = 1u << 2,
+        kField12C = 1u << 3,
+        kField13C = 1u << 4,
+        kPositional = 1u << 5,
+        kField8 = 1u << 6,
+        kRegisters = 0xFu << 16,  // one bit per local register
+        kFlags = 1u << 20,
+        kKeepFlag0 = 1u << 31,  // with kFlags: don't apply flag bit 0
+    };
+    uint32_t field_0;
+    uint32_t mask;
+    uint32_t flags;  // bit 0 -> instance flag 0x20000, bit 1 -> 0x200000, bit 2 -> 0x400000
+    uint32_t field_C;
+    float volume;
+    int32_t field_14;
+    int32_t field_18;
+    int32_t field_1C;
+    float field_20;
+    int8_t registers[4];
+    PositionalParams positional;
+};
+
+// Applies the selected parts of `params` to the instance's children and then the instance.
+void ApplySoundParams(SoundInstance* instance, const SoundParams* params);
+// Queues a voice update (QueueUpdateB) for a live instance and its whole child tree.
+void QueueTreeUpdate(SoundInstance* instance);
+// Same for the volume (QueueUpdateA) and pitch (QueuePitchUpdate) update queues.
+void QueueTreeVolumeUpdate(SoundInstance* instance);
+void QueueTreePitchUpdate(SoundInstance* instance);
+
 void SetTreeField128(SoundInstance* instance, float value);
 void SetTreeField150(SoundInstance* instance, int32_t value);
+void SetTreeField138(SoundInstance* instance, int32_t value);
 void SetTreeField160(SoundInstance* instance, float value);
 
 // Public API: each returns the handle when it still names a live sound, else 0.

@@ -68,6 +68,13 @@ void* FindModuleData(ModuleHost* host, const uint32_t* id, uint32_t* wordCount, 
     return nullptr;
 }
 
+// @func 0x00710CEC GetModuleStates
+int32_t GetModuleStates(ModuleHost* host, const uint32_t* id, void** out) {
+    uint32_t words;
+    *out = FindModuleData(host, id, &words, false);
+    return *out ? 0 : -2;
+}
+
 // @func 0x00710A84 ReserveModuleParams
 int32_t ReserveModuleParams(ModuleHost* host, const uint32_t* id, void** out) {
     uint32_t words;

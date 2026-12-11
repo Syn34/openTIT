@@ -8,6 +8,8 @@
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavMemory.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavTune.h"
 
 namespace navpower::r13 {
 
@@ -66,6 +68,30 @@ void CustomLinkMover::SetCustomLinkPos(const small::Vec3& pos) {
         return;
     }
     async::ReportError("SetCustomLinkPos() ignored (called while not in custom link mode)\n");
+}
+
+float g_maxDefaultJumpSpeed = 3.4e38f;
+
+// @func 0x006A6F90 Mover::SwapToDefaultJump
+// Without an explicit speed the jump keeps the mover's current speed when the tune asks
+// for it, otherwise the behaviour picks its own.
+void CustomLinkMover::SwapToDefaultJump(const float* initialSpeed) {
+    if (mode_2F4 != kCustomLinkMode || !behavior_300->IsInCustomLink()) {
+        async::ReportError("SwapToDefaultJump() ignored (called while not in custom link mode)\n");
+        return;
+    }
+    float speed;
+    if (initialSpeed) {
+        speed = tune::ClampTuneValue(*initialSpeed, small2::GetCurrentContextValue() * 0.1f, g_maxDefaultJumpSpeed,
+                                     "Mover::SwapToDefaultJump() pInitialSpeed");
+        behavior_300->SwapToDefaultJump(&speed);
+    } else if (tune_13C->keepSpeedOnJumpSwap_94) {
+        const small::Vec3& v = velocity_440;
+        speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        behavior_300->SwapToDefaultJump(&speed);
+    } else {
+        behavior_300->SwapToDefaultJump(nullptr);
+    }
 }
 
 // @func 0x00676BC4 HeapBufferPair::Release
@@ -212,6 +238,43 @@ CopiedWordArray::CopiedWordArray(const WordArray& src) : category_10(g_wordArray
     for (int32_t i = 0; i < src.count; ++i) words[i] = src.words[i];
 }
 
+// @func 0x00669D14 FarthestPointFromLine
+int32_t FarthestPointFromLine(const Vec3* points, int32_t count) {
+    const Vec3& origin = points[0];
+    Vec3 dir = Sub(points[1], origin);
+    const float len = std::sqrt(Dot(dir, dir));
+    const float inv = len - 1.0842022e-19f >= 0.0f ? 1.0f / len : 0.0f;
+    dir = {dir.x * inv, dir.y * inv, dir.z * inv};
+    float best = -3.40282347e38f;
+    int32_t bestIndex = 0;
+    for (int32_t i = 2; i < count; ++i) {
+        const Vec3 rel = Sub(points[i], origin);
+        const float t = Dot(rel, dir);
+        const Vec3 off = Sub(rel, {dir.x * t, dir.y * t, dir.z * t});
+        const float d2 = Dot(off, off);
+        if (d2 > best) {
+            best = d2;
+            bestIndex = i;
+        }
+    }
+    return bestIndex;
+}
+
+// @func 0x006A5F64 Mover::GetPos
+Vec3 MoverGetPos(PositionedMover* mover) {
+    if (!mover) return small::g_defaultVector;
+    if (mover->mode_2F4 == 3 && mover->link_198) return mover->link_198->pos_10;
+    if (mover->mode_2F4 == 4) return mover->puppet_308->GetPosition();
+    return mover->pos_14C;
+}
+
+// @func 0x006A625C LinkedPositionMover::TryGetLinkedPosition
+// @func 0x006A6254 LinkedPositionMover::TryGetLinkedPosition  (this-adjusting thunk, -8)
+bool LinkedPositionMover::TryGetLinkedPosition(Vec3* out) const {
+    if (mode_2F4 == 4) return false;  // puppet mode
+    return linked_148.TryGetPosition(out);
+}
+
 // @func 0x00657198 ReframeAroundAxis
 Vec3 ReframeAroundAxis(const Vec3& v, const Vec3& axis, const Vec3& c, const Vec3& d) {
     const float along = Dot(v, axis);
@@ -285,6 +348,44 @@ void* AlignedAlloc(uint32_t size, uint32_t flags) {
     reinterpret_cast<uint32_t*>(block)[-2] = static_cast<uint32_t>(block - raw);
     if (flags & 0x40) std::memset(block, 0, size);
     return block;
+}
+
+// @func 0x00A76EE0 OwnedBlockArray::~OwnedBlockArray
+OwnedBlockArray::~OwnedBlockArray() {
+    auto* entries = static_cast<Entry*>(entries_4.data);
+    for (int32_t i = static_cast<int32_t>(entries_4.count) - 1; i >= 0; --i)
+        if (entries[i].block) r8::Memory().Free(entries[i].block);
+    entries_4.Release();
+}
+
+// @func 0x00657A80 AreaPolygon::FarthestVertexFromLine
+int32_t AreaPolygon::FarthestVertexFromLine() const {
+    const int32_t count = static_cast<int32_t>(vertexCount_28 & 0x7F);
+    small::Vec3 points[128];
+    const AreaVertex* vertices = vertices_3C;  // the vertex list runs past the declared array
+    for (int32_t i = 0; i < count; ++i) points[i] = vertices[i].pos;
+    return FarthestPointFromLine(points, count);
+}
+
+// @func 0x00670F98 PlaneRegion::Excludes
+bool PlaneRegion::Excludes(const small::Vec3& p, float tolerance) const {
+    return enabled_0 && !InsideAllPlanes(p, planes_14, 3, tolerance);
+}
+
+// @func 0x00627C2C IsSupportedResourceVersion
+bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& header) {
+    r8::SwappableHeader2 copy = header;
+    if (foreignOrder) copy.ToggleByteOrder();
+    return copy.field_4 == 0x25 || copy.field_4 == 0x26;
+}
+
+// @func 0x006CBBDC DestroyHeapBufferTriple
+void DestroyHeapBufferTriple(HeapBufferTriple** slot) {
+    if (HeapBufferTriple* triple = *slot) {
+        triple->Release();
+        r8::Memory().Free(triple);
+    }
+    *slot = nullptr;
 }
 
 }  // namespace navpower::r13

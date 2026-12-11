@@ -5,6 +5,7 @@
 #include <cfenv>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 #include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndHandles.h"
@@ -309,6 +310,29 @@ short FExpScaled(float* x, float y, short exponentOffset) {
 // @func 0x00705578 ATan2f
 float ATan2f(float y, float x) { return std::atan2(y, x); }
 
+// @func 0x007062C8 FLog
+float FLog(float x, int32_t base) {
+    if (std::isnan(x)) return x;
+    if (x < 0.0f) {
+        MathRaise(small2::kFpInvalid);
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    if (x == 0.0f) {
+        MathRaise(small2::kFpDivByZero);
+        return -std::numeric_limits<float>::infinity();
+    }
+    if (base < 0) return std::log2(x);
+    if (base > 0) return std::log10(x);
+    return std::log(x);
+}
+
+// @func 0x006D7508 DopplerPitchShift
+int32_t DopplerPitchShift(float velocity) {
+    constexpr float kSpeedOfSound = 340.2f;
+    if (velocity >= kSpeedOfSound) velocity = 339.2f;
+    return static_cast<int32_t>(FLog(kSpeedOfSound / (kSpeedOfSound - velocity), -1) * 1536.0f);
+}
+
 // @func 0x0070669C PowF
 float PowF(float x, float y) { return Exp2f(small3::FastLog2(x) * y); }
 
@@ -397,6 +421,28 @@ void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_
 
     if (global) api::SetGlobalRegister(static_cast<int32_t>(index), value);
     else sound->registers_164[index] = value;
+}
+
+// @func 0x00713B98 DecodeBufferBytes
+uint32_t DecodeBufferBytes(const DecodeLayout* layout, uint32_t frames, uint32_t samples, bool headroom) {
+    const uint32_t channels = layout->channels_230;
+    if (headroom) frames = static_cast<uint32_t>(static_cast<float>(frames) * 1.15f);
+    const uint32_t rounded = (frames + channels - 1) & ~(channels - 1);
+    const uint32_t blocks = samples * rounded / channels;
+    const uint32_t header = channels > 1 ? ((channels + 1) * 16) & ~0x1Fu : 0;
+    const uint32_t perBlock = (header + 0x11F) & ~0x7Fu;
+    return (((perBlock * blocks + 0x3FF) << 1) & ~0x7FFu) + 0x80;
+}
+
+// @func 0x00716134 PositionAtOrAfter
+bool PositionAtOrAfter(const PositionRef* a, const PositionTable* table, const PositionRef* b) {
+    auto record = [table](const PositionRef* r) -> const PositionRecord& {
+        const uint32_t index = r->recordIndex_1 == 0xFF ? table->currentIndex_0 : r->recordIndex_1;
+        return table->records_820[index];
+    };
+    const PositionRecord& ra = record(a);
+    const PositionRecord& rb = record(b);
+    return rb.secondary_4 >= ra.secondary_4 && rb.primary_0 >= ra.primary_0;
 }
 
 }  // namespace snd::r13

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "middleware/audio/SndParams.h"
 #include "middleware/audio/SndRound8.h"
 
 namespace snd::synth {
@@ -16,5 +17,10 @@ int32_t GetVoiceType(int32_t dataType);
 // Counted synth lock: every lock must be matched by one unlock.
 void MySynthLock();
 void MySynthUnlock();
+
+// Copies the groups of `src` selected by its mask into `dst` and adds them to dst's mask.
+// Resets a parameter block: nothing selected, everything zero except the unit gains.
+void InitPositionalParams(PositionalParams* params);
+void MergePositionalParams(PositionalParams* dst, const PositionalParams* src);
 
 }  // namespace snd::synth

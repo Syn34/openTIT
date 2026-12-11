@@ -1,5 +1,8 @@
 // Finish constructors of the Havok shape hierarchy; see hkShapeFinish.h.
 #include "middleware/havok/hkShapeFinish.h"
+#include "middleware/havok/hkMemory.h"
+
+#include <cmath>
 
 
 namespace hk {
@@ -115,6 +118,92 @@ struct StorageMeshShapeImage : MeshShapeImage {
     ArrayImage<const MeshSubpartStorageImage*> storage;
 };
 // StorageMeshShapeImage::storage sits at 0x60 in the original 32-bit image.
+
+// hkpExtendedMeshShape subparts. Both start with a 16-bit type-and-flags word:
+// bit 0 = subpart type (0 triangles, 1 shapes), bits 1-2 = material index width.
+enum : std::uint16_t {
+    kSubpartTypeMask = 0x1,
+    kSubpartMaterialWidthShift = 1,
+    kSubpartMaterialWidthMask = 0x3,
+};
+
+std::uint16_t subpartMaterialWidth(std::uint16_t typeAndFlags)
+{
+    return (typeAndFlags >> kSubpartMaterialWidthShift) & kSubpartMaterialWidthMask;
+}
+
+struct ExtendedTrianglesSubpartImage {
+    std::uint16_t typeAndFlags;
+    std::uint8_t pad02[2];
+    std::uint16_t materialStriding;
+    std::uint8_t pad06[2];
+    const void* materialIndexBase;
+    const void* materialBase;
+    std::uint8_t pad10[0x18 - 0x10];
+    const void* vertexBase;
+    std::uint8_t pad1C[0x20 - 0x1C];
+    const void* indexBase;
+    std::uint8_t pad24[0x2E - 0x24];
+    std::int8_t stridingType;         // 1 = 8-bit, 2 = 16-bit, otherwise 32-bit indices
+    std::uint8_t pad2F[0x70 - 0x2F];
+};
+// sizeof(ExtendedTrianglesSubpartImage) is 0x70 in the original 32-bit image.
+
+struct ExtendedShapesSubpartImage {
+    std::uint16_t typeAndFlags;
+    std::uint8_t pad02[6];
+    const void* materialIndexBase;
+    const void* materialBase;
+    std::uint8_t pad10[0x20 - 0x10];
+    float rotation[4];                // quaternion (x, y, z, w)
+    float translation[3];
+    std::uint32_t transformFlags;     // translation.w: 0.5f with the flag bits below
+};
+// sizeof(ExtendedShapesSubpartImage) is 0x40 in the original 32-bit image.
+
+enum : std::uint32_t {
+    kTransformFlagsBase = 0x3F000000,   // bit pattern of 0.5f
+    kTranslationSet = 0x1,
+    kRotationSet = 0x2,
+};
+
+struct ExtendedMeshShapeImage : ShapeCollectionImage {
+    std::uint8_t pad16[0x20 - 0x16];
+    ExtendedTrianglesSubpartImage embeddedTrianglesSubpart;
+    std::uint8_t pad90[0xB8 - 0x90];
+    ArrayImage<ExtendedTrianglesSubpartImage> trianglesSubparts;
+    ArrayImage<ExtendedShapesSubpartImage> shapesSubparts;
+    std::uint8_t padD0[0xE4 - 0xD0];
+    std::int32_t field_E4;            // NOTE: -1 in old assets is rewritten to INT_MIN
+};
+// ExtendedMeshShapeImage::trianglesSubparts sits at 0xB8 in the original 32-bit image.
+
+// hkpStorageExtendedMeshShape::MeshSubpartStorage / ShapeSubpartStorage.
+struct ExtendedMeshSubpartStorageImage {
+    std::uint8_t referencedObject[8];
+    ArrayImage<const float> vertices;
+    ArrayImage<const std::uint8_t> indices8;
+    ArrayImage<const std::uint16_t> indices16;
+    ArrayImage<const std::uint32_t> indices32;
+    ArrayImage<const std::uint8_t> materialIndices;
+    ArrayImage<const std::uint8_t> materials;       // 12-byte Material records
+    ArrayImage<const std::uint8_t> namedMaterials;  // 8-byte NamedMaterial records
+    ArrayImage<const std::uint16_t> materialIndices16;
+};
+
+struct ExtendedShapeSubpartStorageImage {
+    std::uint8_t referencedObject[8];
+    ArrayImage<const std::uint8_t> materialIndices;
+    ArrayImage<const std::uint8_t> materials;
+    ArrayImage<const std::uint16_t> materialIndices16;
+};
+
+struct StorageExtendedMeshShapeImage : ExtendedMeshShapeImage {
+    std::uint8_t padE8[0xF0 - 0xE8];
+    ArrayImage<ExtendedMeshSubpartStorageImage*> meshStorage;
+    ArrayImage<ExtendedShapeSubpartStorageImage*> shapeStorage;
+};
+// StorageExtendedMeshShapeImage::meshStorage sits at 0xF0 in the original 32-bit image.
 
 struct SampledHeightFieldShapeImage : ShapeImage {
     std::uint8_t pad10[0x35 - 0x10];
@@ -489,6 +578,127 @@ void finishTriSampledHeightFieldCollection(void* obj, int finishing)
 {
     finishCollectionKind(obj, finishing, CollectionType::TriSampledHeightField,
                          ShapeType::TriSampledHeightFieldCollection);
+}
+
+// --- extended mesh ---------------------------------------------------------------------
+
+namespace {
+
+constexpr float kTransformEpsilon = 0.001f;
+
+// Work out which parts of a shapes-subpart transform are not identity and record that
+// in the flag word kept in translation.w.
+void classifyShapesSubpartTransform(ExtendedShapesSubpartImage& subpart)
+{
+    bool translated = false;
+    for (int i = 0; i < 3; ++i)
+        if (std::fabs(subpart.translation[i]) > kTransformEpsilon)
+            translated = true;
+
+    const float w = subpart.rotation[3];
+    bool rotated;
+    if (std::fabs(w) < 1.0f)
+        rotated = 2.0f * std::acos(w) >= kTransformEpsilon;
+    else
+        rotated = !(w > 0.0f);   // NOTE: w == -1 is treated as a rotation, as in the original
+
+    subpart.transformFlags = kTransformFlagsBase | (translated ? kTranslationSet : 0u)
+                           | (rotated ? kRotationSet : 0u);
+}
+
+} // namespace
+
+// Old assets may carry triangle subparts without a material index width (default to
+// 8 bits), shapes subparts need their transform flags recomputed, and a mesh with a
+// single triangle subpart keeps it inline in the shape instead of in a heap array.
+// @func 0x008917C0 hkpExtendedMeshShape::hkpExtendedMeshShape(hkFinishLoadedObjectFlag)
+// @func 0x00891BD8 hkpExtendedMeshShape::hkpExtendedMeshShape(hkFinishLoadedObjectFlag) (second copy)
+void finishExtendedMeshShape(void* obj, int finishing)
+{
+    finishShapeCollection(obj, finishing);
+    auto* mesh = static_cast<ExtendedMeshShapeImage*>(obj);
+    if (finishing) {
+        mesh->collectionType = CollectionType::ExtendedMesh;
+
+        auto& triangles = mesh->trianglesSubparts;
+        for (int i = 0; i < triangles.size; ++i) {
+            std::uint16_t& flags = triangles.data[i].typeAndFlags;
+            if (subpartMaterialWidth(flags) == kMaterialIndicesInvalid)
+                flags = static_cast<std::uint16_t>((flags & ~0x7u) | (kMaterialIndices8 << kSubpartMaterialWidthShift));
+        }
+
+        auto& shapes = mesh->shapesSubparts;
+        for (int i = 0; i < shapes.size; ++i) {
+            classifyShapesSubpartTransform(shapes.data[i]);
+            std::uint16_t& flags = shapes.data[i].typeAndFlags;
+            if (subpartMaterialWidth(flags) == kMaterialIndicesInvalid)
+                flags = static_cast<std::uint16_t>((flags & ~0x7u) | (kMaterialIndices8 << kSubpartMaterialWidthShift));
+        }
+
+        if (triangles.size == 1) {
+            mesh->embeddedTrianglesSubpart = triangles.data[0];
+            constexpr std::int32_t kDontDeallocate = std::int32_t(0x80000000u);
+            if (triangles.capacityAndFlags >= 0) {
+                const int capacity = triangles.capacityAndFlags & 0x3FFFFFFF;
+                ContainerHeapAllocator::s_alloc.bufFree(
+                    triangles.data, capacity * int(sizeof(ExtendedTrianglesSubpartImage)));
+            }
+            triangles.data = &mesh->embeddedTrianglesSubpart;
+            triangles.size = 1;
+            triangles.capacityAndFlags = kDontDeallocate | 1;
+        }
+
+        if (mesh->field_E4 == -1)
+            mesh->field_E4 = std::int32_t(0x80000000u);
+    }
+    mesh->type = ShapeType::ExtendedMesh;
+}
+
+// A storage extended mesh owns the arrays its subparts reference: point every subpart
+// back at the vertex, index and material arrays of its storage record.
+// @func 0x00896FC8 hkpStorageExtendedMeshShape::hkpStorageExtendedMeshShape(hkFinishLoadedObjectFlag)
+void finishStorageExtendedMeshShape(void* obj, int finishing)
+{
+    finishExtendedMeshShape(obj, finishing);
+    if (!finishing)
+        return;
+    auto* mesh = static_cast<StorageExtendedMeshShapeImage*>(obj);
+
+    for (int i = 0; i < mesh->trianglesSubparts.size; ++i) {
+        ExtendedTrianglesSubpartImage& subpart = mesh->trianglesSubparts.data[i];
+        const ExtendedMeshSubpartStorageImage* storage = mesh->meshStorage.data[i];
+        // (The storage record's own vtable is installed by the C++ object model.)
+        subpart.vertexBase = storage->vertices.data;
+        if (subpart.stridingType == 1)
+            subpart.indexBase = storage->indices8.data;
+        else if (subpart.stridingType == 2)
+            subpart.indexBase = storage->indices16.data;
+        else
+            subpart.indexBase = storage->indices32.data;
+
+        if (subpartMaterialWidth(subpart.typeAndFlags) == kMaterialIndices8)
+            subpart.materialIndexBase = storage->materialIndices.data;
+        else
+            subpart.materialIndexBase = storage->materialIndices16.data;
+
+        if (storage->namedMaterials.size != 0) {
+            subpart.materialBase = storage->namedMaterials.data;
+            subpart.materialStriding = 8;
+        } else {
+            subpart.materialBase = storage->materials.data;
+            subpart.materialStriding = 12;
+        }
+    }
+
+    for (int i = 0; i < mesh->shapesSubparts.size; ++i) {
+        ExtendedShapesSubpartImage& subpart = mesh->shapesSubparts.data[i];
+        const ExtendedShapeSubpartStorageImage* storage = mesh->shapeStorage.data[i];
+        if (subpartMaterialWidth(subpart.typeAndFlags) == kMaterialIndices8)
+            subpart.materialIndexBase = storage->materialIndices.data;
+        else
+            subpart.materialIndexBase = storage->materialIndices16.data;
+        subpart.materialBase = storage->materials.data;
+    }
 }
 
 } // namespace hk
