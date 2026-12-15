@@ -1,6 +1,7 @@
 // Queries of the convex primitives (hkpConvexShape defaults, hkpBoxShape,
 // hkpCapsuleShape); see hkConvexShape.h.
 #include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkForwarders.h"
 
 #include <algorithm>
 #include <cmath>
@@ -95,6 +96,23 @@ const Vector4* CapsuleShape::getCollisionSpheres(Vector4* buffer) const
 }
 
 // --- hkpConvexVerticesShape --------------------------------------------------------
+
+// @func 0x00898C04 hkpConvexShape::getCentre
+void ConvexShape::getCentre(Vector4& centreOut) const
+{
+    Transform identity;
+    static_cast<Matrix3&>(identity.rotation) = Matrix3::identity();
+    Aabb box;
+    getAabb(identity, 0.0f, box);
+    centreOut = (box.min + box.max) * 0.5f;
+}
+
+// @func 0x00898C88 hkpConvexShape::castRayWithCollector
+void ConvexShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                       RayHitCollector& collector) const
+{
+    castRayWithCollectorViaCastRay(*this, input, cdBody, collector);
+}
 
 // @func 0x0089D708 hkpConvexVerticesShape::hkpConvexVerticesShape
 ConvexVerticesShape::ConvexVerticesShape(float radius)

@@ -190,6 +190,9 @@ uint32_t RigidBodyFilterInfo(void* body);
 void RigidBodySetFilterInfo(void* body, uint32_t info);
 // Gravity of the game physics world (game world +0x1281D4, float +0x54).
 float PhysicsWorldGravity();
+// Gravity of the physics world a body is in (hkpWorld::setGravity 0x0092D2A8
+// with (0, g, 0)); nothing for a body outside a world.
+void RigidBodySetWorldGravity(void* body, float gravity);
 // Collision group of a body (filter word +0x2C bits 16-31).
 uint32_t RigidBodyCollisionGroup(void* body);
 // Adds an action to the game physics world (hkpWorld::addAction 0x0092E9D8).

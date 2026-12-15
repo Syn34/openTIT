@@ -30,6 +30,60 @@ void TransformAgent::processCollision(const CdBody& a, const CdBody& b, const Pr
     m_childAgent->processCollision(child, b, input, output);
 }
 
+void TransformAgent::makeChildBody(const CdBody& a, ChildBody& out)
+{
+    const auto* shape = static_cast<const TransformShapeView*>(a.shape);
+    out.transform.setMul(*a.transform, shape->transform);
+    out.body.shape = shape->childShape;
+    out.body.shapeKey = 0;
+    out.body.transform = &out.transform;
+    out.body.parent = &a;
+}
+
+// @func 0x008D9C0C hkpTransformAgent::getPenetrations
+void TransformAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CdBodyPairCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    m_childAgent->getPenetrations(child.body, b, input, collector);
+}
+
+// @func 0x008D9DE8 hkpTransformAgent::getClosestPoints
+void TransformAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdPointCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    m_childAgent->getClosestPoints(child.body, b, input, collector);
+}
+
+// @func 0x008D9FCC hkpTransformAgent::linearCast
+void TransformAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    m_childAgent->linearCast(child.body, b, input, collector, startCollector);
+}
+
+// @func 0x00866D28 hkpSymmetricAgentFlipBodyCollector::addCdBodyPair
+void SymmetricAgentFlipBodyCollector::addCdBodyPair(const CdBody& a, const CdBody& b)
+{
+    m_collector.addCdBodyPair(b, a);
+    m_earlyOut = m_collector.m_earlyOut;
+}
+
+// @func 0x008DA8B8 hkpSymmetricAgent<hkpTransformAgent>::getPenetrations
+void SymmetricTransformAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                              CdBodyPairCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(b, child);
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    childAgent().getPenetrations(child.body, a, input, flipped);
+}
+
 // @func 0x008D98DC hkpTransformAgent::removePoint
 void TransformAgent::removePoint(ContactPointId id) { m_childAgent->removePoint(id); }
 

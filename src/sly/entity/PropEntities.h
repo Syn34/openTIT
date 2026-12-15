@@ -1147,6 +1147,9 @@ public:
     // while it fires; dead or turret-less targets stop firing. Nothing
     // happens more than 15 units from the minigame's height (0x001933F0).
     void UpdateTurret();
+    // 0x001893C0: a free target (not stacking, not on a parent, not driven
+    // by its spawner) is sent off along `direction` (x/z) at 20 units/s.
+    void Knock(const ape::Vec3& direction);
     ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
     ape::Vec3 field_1D0{ 0.0f, 1.0f, 0.0f, 0.0f };   // 0x1D0 starts as the up axis
     bool field_1C4 = false;                  // 0x1C4 NOTE: makes the driving code renormalise field_240
@@ -1529,6 +1532,13 @@ public:
     float turnStiffness = 0.0f;              // 0x5B8
     ape::Vec3 groundPoint{};                 // 0x5C0 1 above the ground under the figure
     bool onGround = false;                   // 0x5D0
+    // The point under the figure while it stands on the ground, else its position.
+    // @func 0x0077CDC0 TargetableA::GroundOrPosition
+    ape::Vec3 GroundOrPosition() const
+    {
+        const ape::Vec3& p = onGround ? groundPoint : transform.translation;
+        return {p.x, p.y, p.z, 0.0f};
+    }
     ape::Vec3 smoothedMove{};                // 0x5E0 eased move direction
     float appearTime = 0.0f;                 // 0x644 state 200: time left before play (state 3)
     float introTime = 0.0f;                  // 0x648 state 7: runs at twice the frame time
@@ -1551,9 +1561,10 @@ public:
     // 0x00189B20: pushes the figure along the x/z of teleportTarget (used as
     // a direction here) with a thousandth of moveForce.
     void Push(float dt);
-    // TODO(0x00189590 TargetableA::ProcessTouched) the stackable targets
-    // touched this frame (field_68C) are picked up onto the model part or
-    // hit / knocked away (0x001893C0); the list is emptied. Stub: emptied.
+    // 0x00189590: the stackable targets touched this frame (field_68C): a
+    // free stack base is picked up onto the model part (when nothing is
+    // held); anything else hits the figure (category 1, while it plays) and
+    // is killed (field_29E) or knocked away; the list is emptied.
     void ProcessTouched(float dt);
     // facingAngle advances by turnRate and wraps into [0, 2 pi).
     void AdvanceFacing(float dt);

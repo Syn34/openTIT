@@ -1,0 +1,565 @@
+// Small Havok virtuals that forward to a member object or read a member table:
+// wrapper shapes (bounding-volume shapes, BV trees), motion setters that hand over to
+// the swept motion state, height-field samples, welding tables, simple collectors,
+// constraint validity checks, mesh-body accessors and variable-width int arrays.
+// NOTE: members are placed and named from their use in the accessors.
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <mutex>
+#include <vector>
+
+#include "middleware/havok/hkCollectors.h"
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkShapeContainer.h"
+
+namespace hk {
+
+// ---- wrapper shapes -----------------------------------------------------------------
+
+// hkpBvShape: a child shape guarded by a cheap bounding-volume shape; its box is the
+// bounding volume's box.
+class BvShape : public Shape {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    // Rays go straight to the child (one shape-key level down, key 0).
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+
+    const Shape* m_boundingVolumeShape = nullptr;   // +0x10
+    const Shape* m_childShape = nullptr;
+};
+
+// hkpTransformShape: a child shape placed by a rigid transform.
+class TransformShape : public Shape {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+    float getMaximumProjection(const Vector4& direction) const override;
+
+    const Shape* m_childShape = nullptr;          // +0x14
+    mutable int m_childShapeSizeForSpu = 0;       // +0x18
+    Transform m_transform;                        // +0x30
+};
+
+// Size on an SPU of a wrapper of `ownSize` bytes and its child: the child travels
+// inside the wrapper's transfer when it is stored right behind it (size recorded as 0),
+// otherwise its size is recorded for a separate transfer. -1 when it does not fit.
+int wrapperSizeForSpu(const void* wrapper, int ownSize, const Shape& child, const CalcSizeForSpuInput& input,
+                      int spuBufferSizeLeft, int& childSizeOut);
+
+// Shapes that keep a box around their geometry in their own frame: placing the shape
+// moves the box centre and grows the half extents by the absolute rotation.
+// hkpExtendedMeshShape and hkpPlaneShape store centre and half extents, the
+// compressed mesh its corners.
+Aabb transformedLocalBox(const Transform& localToWorld, const Vector4& centre, const Vector4& halfExtents,
+                         float tolerance);
+
+class ExtendedMeshShapeBounds {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
+    Vector4 m_aabbHalfExtents;   // +0x90
+    Vector4 m_aabbCenter;        // +0xA0
+};
+
+// hkpPlaneShape: a plane (normal, w = offset) bounded by a box.
+class PlaneShape : public Shape {
+public:
+    // hkpHeightFieldShape::CollideSpheresInput / SphereCollisionOutput
+    struct CollideSpheresInput {
+        const Vector4* spheres = nullptr;   // w = radius
+        int numSpheres = 0;
+    };
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+    // Per sphere: the plane normal and, in w, the distance of the sphere's surface.
+    void collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const;
+
+    Vector4 m_plane;             // +0x10
+    Vector4 m_aabbCenter;        // +0x20
+    Vector4 m_aabbHalfExtents;   // +0x30
+};
+
+// hkpConvexPieceShape's own geometry: its display vertices, rounded by the radius.
+class ConvexPieceShapeVertices {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
+    // One sphere of the convex radius per vertex.
+    const Vector4* getCollisionSpheres(Vector4* buffer) const;
+
+    float m_radius = 0.0f;                 // +0x10
+    const Vector4* m_vertices = nullptr;   // +0x18
+    int m_numVertices = 0;                 // +0x1C
+};
+
+// hkpCompressedMeshShape welding: per-triangle welding info of each chunk (chunks
+// that reference another chunk share its table) and of the big triangles.
+class CompressedMeshWelding {
+public:
+    static constexpr std::uint16_t kNoReference = 0xFFFF;
+    static constexpr std::uint8_t kWeldingTypeNone = 6;
+    struct Chunk {
+        int numTriangles = 0;
+        std::vector<std::uint16_t> weldingInfo;
+        std::uint16_t reference = kNoReference;   // chunk whose geometry (and welding) is shared
+    };
+    struct BigTriangle {
+        std::uint16_t weldingInfo = 0;
+    };
+    // Keys hold the chunk (1-based; 0 = big triangle) above m_bitsForSubpart.
+    void setWeldingInfo(ShapeKey key, std::uint16_t weldingInfo);
+    // Any type but "none" gives every chunk a welding entry per triangle.
+    void setWeldingType(std::uint8_t weldingType);
+
+    int m_bitsForSubpart = 0;                 // +0x1C
+    std::uint32_t m_triangleIndexMask = 0;    // +0x20 (big triangles)
+    std::uint32_t m_chunkTriangleMask = 0;    // +0x24
+    std::uint8_t m_weldingType = kWeldingTypeNone;   // +0x2C
+    std::vector<BigTriangle> m_bigTriangles;  // +0x6C
+    std::vector<Chunk> m_chunks;              // +0x78
+};
+
+// hkpStaticCompoundShape on an SPU: only static (fixed or keyframed) bodies go there,
+// and every instance's shape must fit the 256-byte child buffer. Each instance keeps
+// its shape's size (in 16-byte units, from bit 7) in the flag word stored in the w of
+// its transform's translation (a float of the form 0x3Fxxxxxx).
+class StaticCompoundSpuSize {
+public:
+    struct Instance {
+        std::uint32_t translationW = 0x3F000000u;   // +0x0C of the instance
+        const Shape* shape = nullptr;               // +0x30
+    };
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const;
+
+    mutable std::vector<Instance> m_instances;   // +0x20
+};
+
+// The default ray query for shapes with only a closest-hit castRay: cast with the
+// collector's early-out fraction and report the hit (normal in world space) for `cdBody`.
+void castRayWithCollectorViaCastRay(const Shape& shape, const ShapeRayCastInput& input, const CdBody& cdBody,
+                                    RayHitCollector& collector);
+
+// hkpSampledHeightFieldShape's sample access: subclasses provide the storage; the base
+// versions only complain.
+class SampledHeightFieldDefaults {
+public:
+    float getHeightAt(int x, int z) const;
+    bool getTriangleFlip() const;
+};
+
+// hkHeightFieldRayForwardingCollector: hands the height field's hits (normals in the
+// height field's frame) to the real collector in world space and adopts its early-out.
+class HeightFieldRayForwardingCollector : public RayHitCollector {
+public:
+    void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) override;
+
+    RayHitCollector* m_collector = nullptr;   // +0x08
+};
+
+// hkpSampledHeightFieldShape's coarse min/max tree: per level a grid of (min, max)
+// height boxes.
+class SampledHeightFieldCoarseTree {
+public:
+    struct Level {
+        const Vector4* minMax = nullptr;   // two vectors per cell
+        int pad[2] = {0, 0};
+        int xRes = 0;
+        int zRes = 0;
+    };
+    // The box of cell (x, z) of `level`; outside the grid nothing is written.
+    void getCoarseMinMax(int level, int x, int z, Vector4& minOut, Vector4& maxOut) const;
+
+    const Level* m_levels = nullptr;   // +0x10
+    int m_coarseness = 0;              // +0x1C: the finest stored level
+};
+
+class CompressedMeshShapeBounds {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
+    Aabb m_bounds;               // +0xA0
+};
+
+// The BV-tree shapes that wrap one child shape (hkpMoppBvTreeShape's shape collection,
+// hkpTriSampledHeightFieldBvTreeShape's triangle collection): both the box and the
+// container come from the child.
+class SingleChildBvTreeShape : public Shape {
+public:
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    const ShapeContainer* getContainer() const override;
+
+    const Shape* m_child = nullptr;
+};
+// The child shape collection must fit the 256-byte SPU child buffer; a MOPP code built
+// for the PPU only keeps the tree off the SPU.
+class MoppBvTreeShape : public SingleChildBvTreeShape {
+public:
+    struct Code {
+        std::uint8_t pad[0x2C];
+        std::uint8_t buildType;   // non-zero: not usable on the SPU
+    };
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+
+    const Code* m_code = nullptr;
+    mutable int m_childSizeForSpu = 0;
+};
+class TriSampledHeightFieldBvTreeShape : public SingleChildBvTreeShape {
+public:
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+
+    mutable int m_childSizeForSpu = 0;
+};
+
+// hkpMultiSphereShape: up to eight spheres (w = radius); they are its collision spheres.
+class MultiSphereShape {
+public:
+    static constexpr int kMaxSpheres = 8;
+    const Vector4* getCollisionSpheres(Vector4* buffer) const;
+
+    int m_numSpheres = 0;              // +0x10
+    Vector4 m_spheres[kMaxSpheres];    // +0x20
+};
+
+// ---- height fields --------------------------------------------------------------------
+
+// hkpCompressedSampledHeightFieldShape: 16-bit samples mapped linearly onto heights.
+class CompressedSampledHeightFieldShape {
+public:
+    // Bytes needed on an SPU, or -1 when they do not fit.
+    int calcSizeForSpu(int spuBufferSizeLeft) const;
+    float getHeightAt(int x, int z) const;
+
+    int m_xRes = 0;                          // samples per row
+    const std::uint16_t* m_storage = nullptr;
+    float m_offset = 0.0f;
+    float m_scale = 0.0f;
+};
+
+// hkpStorageSampledHeightFieldShape: float samples stored row by row.
+class StorageSampledHeightFieldShape {
+public:
+    int calcSizeForSpu(int spuBufferSizeLeft) const;
+    float getHeightAt(int x, int z) const;
+
+    int m_xRes = 0;
+    const float* m_storage = nullptr;
+};
+
+// hkpTriSampledHeightFieldCollection: two triangles per height-field quad. A key holds
+// the quad's z in the top 16 bits, its x in bits 1..15 and the triangle in bit 0.
+// Its box is the height field's box, grown by the triangle radius and swept along the
+// triangle extrusion; on an SPU the height field travels with it when it fits.
+class TriSampledHeightFieldCollection {
+public:
+    void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const;
+
+    const Shape* m_heightfield = nullptr;        // +0x18
+    mutable int m_heightfieldSizeForSpu = 0;     // +0x1C
+    float m_radius = 0.0f;                       // +0x20
+    Vector4 m_triangleExtrusion;                 // +0x30
+    int m_xRes = 0;                              // of the height field
+    std::int16_t* m_weldingInfo = nullptr;       // one entry per triangle
+};
+
+// hkpMeshShape (and its fast / storage variants): welding info per triangle, stored
+// for all subparts in one array; a key holds the subpart in its top bits.
+class MeshShapeWelding {
+public:
+    struct Subpart {
+        int triangleOffset = 0;   // first entry of this subpart in the welding array
+    };
+    void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
+
+    int m_numBitsForSubpartIndex = 0;
+    const Subpart* m_subparts = nullptr;
+    std::int16_t* m_weldingInfo = nullptr;
+};
+
+// ---- collectors and agents -----------------------------------------------------------
+
+// hkpSimpleClosestContactCollector: keeps the closest contact reported.
+class SimpleClosestContactCollector {
+public:
+    virtual ~SimpleClosestContactCollector() = default;
+    virtual void addCdPoint(const CdPoint& point);
+
+    float m_earlyOutDistance = 0.0f;   // +0x04
+    bool m_hasHit = false;             // +0x08
+    ContactPoint m_hitPoint;           // +0x10
+};
+
+// hkpClosestCdPointCollector: keeps the closest point with the root collidables and
+// shape keys of both bodies.
+class ClosestCdPointCollector {
+public:
+    virtual ~ClosestCdPointCollector() = default;
+    virtual void addCdPoint(const CdPoint& point);
+
+    float m_earlyOutDistance = 0.0f;   // +0x04
+    RootCdPoint m_hitPoint{};          // +0x10 (root collidable A null until a hit)
+    Vector4 m_unweldedNormal;          // +0x40
+};
+
+// hkpClosestRayHitCollector: keeps the closest ray hit with its shape-key path.
+class ClosestRayHitCollector {
+public:
+    virtual ~ClosestRayHitCollector() = default;
+    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+
+    float m_earlyOutHitFraction = 1.0f;   // +0x04
+    WorldRayCastOutput m_rayHit;          // +0x10
+};
+
+// hkpCdPointCollector: receives closest points / contacts; hits beyond
+// m_earlyOutDistance are of no interest.
+class CdPointCollector {
+public:
+    virtual ~CdPointCollector() = default;
+    virtual void addCdPoint(const CdPoint& point) = 0;
+
+    float m_earlyOutDistance = 3.40282e38f;   // +0x04
+};
+
+// hkpSymmetricAgentFlipCollector: for agents run with the bodies swapped. A point on B
+// with B's normal becomes the matching point on A: moved across the gap and with the
+// normal reversed, the bodies exchanged.
+class SymmetricAgentFlipCollector : public CdPointCollector {
+public:
+    explicit SymmetricAgentFlipCollector(CdPointCollector& collector) : m_collector(&collector) {}
+    void addCdPoint(const CdPoint& point) override;
+
+    CdPointCollector* m_collector;   // +0x08
+};
+
+// hkpSymmetricAgentFlipCastCollector: the same for linear casts, where the point moves
+// along the cast path by the hit fraction (kept in the normal's w).
+class SymmetricAgentFlipCastCollector : public CdPointCollector {
+public:
+    SymmetricAgentFlipCastCollector(const Vector4& path, CdPointCollector& collector)
+        : m_path(path), m_collector(&collector) {}
+    void addCdPoint(const CdPoint& point) override;
+
+    Vector4 m_path;                  // +0x10
+    CdPointCollector* m_collector;   // +0x20
+};
+
+// hkpFixedBufferCdPointCollector: hits are written by an implementation function
+// shared with the SPU code, installed at start-up.
+class FixedBufferCdPointCollector {
+public:
+    using AddCdPointFunc = void (*)(const CdPoint& point, FixedBufferCdPointCollector& collector);
+    static AddCdPointFunc s_addCdPointImplementation;
+
+    virtual ~FixedBufferCdPointCollector() = default;
+    virtual void addCdPoint(const CdPoint& point);
+};
+
+// hkpGskBaseAgent's time-of-impact bookkeeping: the separating normal is only valid
+// for the time it was computed at.
+class GskBaseAgentTim {
+public:
+    // A warp of the simulation time from oldTime to newTime keeps a normal computed at
+    // oldTime (moving it to newTime) and invalidates any other.
+    void warpTime(float oldTime, float newTime);
+
+    float m_timeOfSeparatingNormal = -1.0f;   // +0x18
+    Vector4 m_separatingNormal;               // +0x20
+};
+
+// ---- constraints ----------------------------------------------------------------------
+
+// hkpConstraintData::isValid for the constraint kinds that check their set-up.
+class ConstraintDataValidity {
+public:
+    // hkpConstraintData::RuntimeInfo: the size and alignment of the solver results a
+    // constraint instance has to provide.
+    struct RuntimeInfo {
+        int sizeOfExternalRuntime = 0;
+        int numSolverResults = 0;
+    };
+    virtual ~ConstraintDataValidity() = default;
+    virtual bool isValid() const = 0;
+    virtual void getRuntimeInfo(bool wantRuntime, RuntimeInfo& infoOut) const
+    {
+        (void)wantRuntime;
+        infoOut = RuntimeInfo{};
+    }
+};
+
+class PulleyConstraintData : public ConstraintDataValidity {
+public:
+    bool isValid() const override;
+    float m_ropeLength = 0.0f;        // +0x70
+    float m_leverageOnBodyB = 0.0f;   // +0x74
+};
+
+class PointToPathConstraintData : public ConstraintDataValidity {
+public:
+    bool isValid() const override;
+    const void* m_path = nullptr;                  // +0x18
+    std::int8_t m_angularConstrainedDOF = 0;       // +0x20 (non-zero once set up)
+};
+
+// Constraints whose set-up is two constraint-space bases (one per body); they are
+// valid when both bases are orthonormal (hkpPointToPlaneConstraintData,
+// hkpRotationalConstraintData, hkpHingeLimitsData).
+class TwoBasisConstraintData : public ConstraintDataValidity {
+public:
+    bool isValid() const override;
+    Rotation m_basisA;   // +0x20
+    Rotation m_basisB;   // +0x50 (+0x60 when the bases carry a pivot)
+};
+
+// hkpBreakableConstraintData / hkpMalleableConstraintData wrap another constraint.
+class WrappingConstraintData : public ConstraintDataValidity {
+public:
+    bool isValid() const override;
+    // The wrapped constraint decides what runtime data is needed.
+    void getRuntimeInfo(bool wantRuntime, RuntimeInfo& infoOut) const override;
+    const ConstraintDataValidity* m_constraintData = nullptr;
+};
+
+// ---- animation ------------------------------------------------------------------------
+
+// hkaAnimatedReferenceFrame: the motion extracted from a clip's root.
+class AnimatedReferenceFrame {
+public:
+    virtual ~AnimatedReferenceFrame() = default;
+    // The reference frame at `time`.
+    virtual void getReferenceFrame(float time, QsTransform& motionOut) const = 0;
+    // The change of the frame from `time` to `nextTime`, `loops` wraps of the clip apart.
+    virtual void getDeltaReferenceFrame(float time, float nextTime, int loops, QsTransform& deltaMotionOut,
+                                        float cropStartAmount, float cropEndAmount) const = 0;
+};
+
+// hkaAnimation's extracted-motion queries forward to its reference frame.
+class AnimationExtractedMotion {
+public:
+    void getExtractedMotionReferenceFrame(float time, QsTransform& motionOut) const;
+    void getExtractedMotionDeltaReferenceFrame(float time, float nextTime, int loops, QsTransform& deltaMotionOut,
+                                               float cropStartAmount, float cropEndAmount) const;
+
+    const AnimatedReferenceFrame* m_extractedMotion = nullptr;   // +0x18
+};
+
+// ---- scene / mesh data ----------------------------------------------------------------
+
+// hkMemoryMeshBody: the body's world transform.
+class MemoryMeshBody {
+public:
+    // @func 0x00A07E0C hkMemoryMeshBody::getTransform
+    void getTransform(Matrix4& transformOut) const { transformOut = m_transform; }
+    // @func 0x00A07F68 hkMemoryMeshBody::setTransform
+    void setTransform(const Matrix4& transform) { m_transform = transform; }
+
+    Matrix4 m_transform;   // +0x10
+};
+
+// hkMemoryMeshMaterial: the four lighting colours.
+class MemoryMeshMaterial {
+public:
+    void getColors(Vector4& diffuse, Vector4& ambient, Vector4& specular, Vector4& emissive) const;
+    void setColors(const Vector4& diffuse, const Vector4& ambient, const Vector4& specular,
+                   const Vector4& emissive);
+
+    Vector4 m_diffuseColor;    // +0x20
+    Vector4 m_ambientColor;    // +0x30
+    Vector4 m_specularColor;   // +0x40
+    Vector4 m_emissiveColor;   // +0x50
+};
+
+// hkStorageSkinnedMeshShape: bone sections (a range of the bone set per mesh section).
+class StorageSkinnedMeshShape {
+public:
+    struct BoneSection {
+        std::uint32_t meshBuffer;          // +0x00
+        std::uint32_t startBoneSetId;      // +0x04
+        std::uint32_t numBoneSets;         // +0x08
+        std::uint32_t meshSection;         // +0x0C
+        std::uint16_t firstBone;           // +0x10
+        std::uint16_t numBones;            // +0x12
+        std::uint8_t pad14[0x0C];
+        Vector4 bounds;                    // +0x20
+    };
+    // @func 0x00A0D124 hkStorageSkinnedMeshShape::getBoneSection
+    void getBoneSection(int index, BoneSection& sectionOut) const { sectionOut = m_boneSections[std::size_t(index)]; }
+    void addBoneSection(const BoneSection& section);
+
+    // A mesh section: the shared buffer it draws from (counted reference) and its
+    // range in it.
+    // NOTE: the two 16-bit members are named from their use as a range.
+    struct MeshSection {
+        ReferencedObject* meshBuffer = nullptr;
+        std::uint16_t first = 0;
+        std::uint16_t count = 0;
+    };
+    // Copies section `index` into `sectionOut`, moving its buffer reference over.
+    void getMeshSection(int index, MeshSection& sectionOut) const;
+
+    const MeshSection* m_meshSections = nullptr;   // +0x08
+    std::vector<BoneSection> m_boneSections;   // +0x14
+};
+
+// hkp3AxisSweep: the extents of the swept world.
+class AxisSweep3 {
+public:
+    void getExtents(Vector4& worldMin, Vector4& worldMax) const;
+
+    Vector4 m_aabbMin;   // +0x70
+    Vector4 m_aabbMax;   // +0x80
+};
+
+// VariableIntArrayImplementation (hkDataObject tagfile arrays): integers kept as 32-bit
+// values until a value needs 64 bits, then as 64-bit values.
+class VariableIntArray {
+public:
+    enum class Width : std::int32_t { Int32 = 0, Int64 = 1 };
+
+    // Bytes per stored element.
+    // @func 0x0080F014 VariableIntArrayImplementation::getUnderlyingIntegerSize
+    int getUnderlyingIntegerSize() const { return m_width == Width::Int64 ? 8 : 4; }
+    int getSize() const;
+    int asInt(int index) const;
+    std::int64_t asInt64(int index) const;
+
+    Width m_width = Width::Int32;                    // +0x10
+    const std::int32_t* m_int32s = nullptr;          // +0x14
+    int m_numInt32s = 0;                             // +0x18
+    const std::int64_t* m_int64s = nullptr;          // +0x20
+    int m_numInt64s = 0;                             // +0x24
+};
+
+// Objects that only own a lock: hkReferencedObjectLock (the global reference count
+// lock) and hkRegisterCheckUtil.
+class ReferencedObjectLock : public ReferencedObject {
+public:
+    ~ReferencedObjectLock() override;
+    // Deleting destructor: destroys and returns the object's bytes to the heap.
+    static void destroyAndFree(ReferencedObjectLock* lock);
+    std::recursive_mutex m_lock;
+};
+
+class RegisterCheckUtil : public ReferencedObject {
+public:
+    ~RegisterCheckUtil() override;
+    static void destroyAndFree(RegisterCheckUtil* util);
+    std::mutex m_lock;
+};
+
+// hkAgentNnMachine_FindAgent: the agent two linked collidables share, looked up in the
+// collision entries of the one taking part in fewer pairs; null when they have none.
+struct LinkedCollidable {
+    struct CollisionEntry {
+        void* agentEntry = nullptr;
+        const LinkedCollidable* partner = nullptr;
+    };
+    std::vector<CollisionEntry> m_collisionEntries;   // +0x50
+};
+void* findAgent(const LinkedCollidable& a, const LinkedCollidable& b);
+
+} // namespace hk

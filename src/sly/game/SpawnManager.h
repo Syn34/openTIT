@@ -13,6 +13,7 @@
 #include <vector>
 
 namespace ape::setting { class Setting; }
+namespace ape::world { class ApeSplineInstance; }
 
 namespace sly {
 
@@ -175,6 +176,15 @@ public:
     void* onSpawnedData = nullptr;
     Spawner* nextInGroup = nullptr;             // +0x48
     int32_t indexInGroup = -1;                  // +0x4C
+    // +0x50 path of the spawner. NOTE: nothing in the port sets it yet; the
+    // System Cracker game marks paths a player figure is near.
+    struct Path {
+        uint32_t field_00 = 0;
+        ape::world::ApeSplineInstance* spline = nullptr;   // +0x04
+        bool playerNear = false;                           // +0x08
+        float playerParam = 0.0f;                          // +0x0C closest spline parameter to that figure
+    };
+    Path* path = nullptr;
     uint8_t flags = 0;                          // +0x58
 };
 
@@ -256,6 +266,9 @@ public:
     // Adds a spawner to the active list.
     bool AddActive(Spawner* spawner);
     Spawner* FindSpawner(uint32_t key) const;
+    // The spawner of entry `index` of the registry, null past the end.
+    // @func 0x0077CD74 SpawnManager::SpawnerAt
+    Spawner* SpawnerAt(size_t index) const { return index < spawners.size() ? spawners[index].spawner : nullptr; }
     // Group registered under `key` (sorted map at +0x1C), or null.
     SpawnGroup* FindGroup(uint32_t key) const
     {

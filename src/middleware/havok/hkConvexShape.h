@@ -47,45 +47,43 @@ class RayHitCollector {
 public:
     virtual ~RayHitCollector() = default;
     virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) = 0;
+
+    // Hits at or beyond this fraction are of no interest to the collector.
+    float m_earlyOutHitFraction = 1.0f;
 };
 
-// hkpShape::CalcSizeForSpuInput (flags only; not read by the wrappers).
-struct CalcSizeForSpuInput;
 
 class ConvexShape : public Shape {
 public:
     // Bounding box of the shape placed by `localToWorld`, grown by `tolerance`.
     virtual void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const = 0;
     // Bytes the shape needs on an SPU, or -1 when it does not fit in `spuBufferSizeLeft`.
-    virtual int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const = 0;
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override = 0;
     // Furthest point along `direction`; w carries the vertex id.
     virtual void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const = 0;
     // Turns vertex ids (as found in supporting vertices) back into points, w = id.
     virtual void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const = 0;
-    virtual void getCentre(Vector4& centreOut) const = 0;
+    // By default the centre of the shape's own bounding box.
+    virtual void getCentre(Vector4& centreOut) const;
     virtual int getNumCollisionSpheres() const = 0;
     // Fills `buffer` (getNumCollisionSpheres() entries, w = radius) and returns it.
     virtual const Vector4* getCollisionSpheres(Vector4* buffer) const = 0;
     // max over the shape of dot(point, direction): the support point's projection
     // plus the convex radius along the direction.
-    virtual float getMaximumProjection(const Vector4& direction) const;
+    float getMaximumProjection(const Vector4& direction) const override;
     virtual void getFirstVertex(Vector4& vertexOut) const = 0;
     // Ray against the shape in its own frame; only a hit closer than
     // output.hitFraction is reported (normal and fraction replaced).
-    virtual bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override
     {
         (void)input;
         (void)output;
         return false;
     }
-    // Same, reporting hits to `collector`; `cdBody` places the shape in the world.
-    virtual void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
-                                      RayHitCollector& collector) const
-    {
-        (void)input;
-        (void)cdBody;
-        (void)collector;
-    }
+    // Same, reporting a hit (normal in world space) to `collector`; `cdBody` places the
+    // shape in the world.
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
     float m_radius = 0.0f;   // convex radius (+0x10)
 };

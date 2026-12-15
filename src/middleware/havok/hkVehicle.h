@@ -64,6 +64,13 @@ public:
     float calcSteeringInput(const DriverInputAnalogStatus& status) const;
     float calcAcceleratorInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const;
     float calcBrakeInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const;
+    // With auto-reverse, pulling back on the stick reverses once the vehicle is slow
+    // (below 5 km/h) or already rolling backwards; a reversing vehicle keeps reversing
+    // until it is fast again or the stick is released. Without it, the reverse button decides.
+    bool calcTryingToReverse(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const;
+    // hkpVehicleDriverInput::calcDriverInput: all filtered inputs for this step.
+    void calcDriverInput(float deltaTime, const VehicleState& vehicle, const DriverInputAnalogStatus& status,
+                         FilteredDriverInput& out) const;
 
     float m_slopeChangePointX = 0.0f;
     float m_initialSlope = 0.0f;
@@ -121,6 +128,11 @@ public:
     virtual bool calcIsReversing(const VehicleState& vehicle, const TransmissionOutput& out) const;
     virtual void updateCurrentGear(float deltaTime, const VehicleState& vehicle, TransmissionOutput& out) const;
     virtual float getCurrentRatio(const TransmissionOutput& out) const;
+
+    // The primary ratio that makes the vehicle reach `vehicleTopSpeed` (mph) in its top
+    // gear (`topGearRatio`) with the engine at `maxEngineRpm` and wheels of `wheelRadius`.
+    static float calculatePrimaryTransmissionRatio(float vehicleTopSpeed, float wheelRadius, float maxEngineRpm,
+                                                   float topGearRatio);
 
     float m_downshiftRPM = 0.0f;
     float m_upshiftRPM = 0.0f;
@@ -229,15 +241,53 @@ public:
     // port's ray queries skip the chassis body directly.
 };
 
+// hkpVehicleLinearCastWheelCollide: each wheel is swept as a shape phantom.
+class LinearCastWheelCollide : public WheelCollide {
+public:
+    struct WheelState {
+        sly::physics::Phantom* phantom = nullptr;
+    };
+    void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
+    void addToWorld(sly::physics::World* world) override;
+    void removeFromWorld() override;
+    // Every wheel phantom uses the new filter word.
+    void setCollisionFilterInfo(std::uint32_t filterInfo);
+
+    std::uint32_t m_wheelCollisionFilterInfo = 0;
+    std::vector<WheelState> m_wheelStates;
+};
+
 // hkpVehicleInstance as a world action: the chassis body plus the wheel collision.
 class VehicleInstance : public ReferencedObject {
 public:
+    // Speed of the chassis in km/h and in miles per hour.
+    float calcKMPH() const;
+    float calcMPH() const;
+
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut);
     void addToWorld(sly::physics::World* world);
     void removeFromWorld();
 
     sly::physics::Body* m_chassis = nullptr;
     WheelCollide* m_wheelCollide = nullptr;
+};
+
+// hkpVehicleManager: the vehicles stepped together. The manager holds a reference on
+// each registered vehicle.
+class VehicleManager : public ReferencedObject {
+public:
+    VehicleManager() = default;
+    VehicleManager(const VehicleManager&) = delete;
+    VehicleManager& operator=(const VehicleManager&) = delete;
+    virtual ~VehicleManager();
+    // Deleting destructor: destroys and returns the object's bytes to the heap.
+    static void destroyAndFree(VehicleManager* manager);
+
+    virtual void addVehicle(VehicleInstance* vehicle);
+    // Unregisters the vehicle (the last one takes its slot) and drops the reference.
+    virtual void removeVehicle(VehicleInstance* vehicle);
+
+    std::vector<VehicleInstance*> m_registeredVehicles;   // +0x08
 };
 
 } // namespace hk::vehicle

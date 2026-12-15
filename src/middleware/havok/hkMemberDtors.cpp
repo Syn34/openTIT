@@ -494,6 +494,7 @@ struct KeyframedRigidMotionImage {
 };
 } // namespace
 // @func 0x00924128 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion
+// @func 0x0092418C hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (base object copy)
 void destroyKeyframedRigidMotion(void* obj) { destroyImage<KeyframedRigidMotionImage>(obj); }
 // @func 0x009241F0 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (deleting)
 void destroyAndFreeKeyframedRigidMotion(void* obj) { destroyAndFreeImage<KeyframedRigidMotionImage>(obj); }
@@ -900,6 +901,7 @@ struct ExtendedMeshShapeImage {
 };
 } // namespace
 // @func 0x00891270 hkpExtendedMeshShape::~hkpExtendedMeshShape
+// @func 0x00891518 hkpExtendedMeshShape::~hkpExtendedMeshShape (base object copy)
 void destroyExtendedMeshShape(void* obj) { destroyImage<ExtendedMeshShapeImage>(obj); }
 
 } // namespace hk

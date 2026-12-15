@@ -14,6 +14,27 @@ namespace snd::small2 {
 // Library globals.
 uint32_t GetGlobal11D8D54();  // NOTE: purpose unknown, read-only accessor
 void ResetPairF8DB38();       // clears the two words at 0x00F8DB38 / 0x00F8DB3C
+                              // (buss preset table loaded flag and preset count)
+
+// Buss presets (snd_bfg): named presets of a type whose handler applies the data.
+struct BussPreset {
+    const void* data_0;   // null when the preset has no data on this platform
+    uint32_t nameHash_4;  // Crc32OfString(name)
+    const char* name_8;
+    uint32_t type_C;
+};
+struct BussPresetType {
+    uint32_t typeId_0;
+    uint32_t pad_4[2];
+    int32_t (*apply_C)(const void* data, uint32_t arg, const char* name);
+};
+extern BussPreset g_bussPresets[];         // NOTE: 0x011D60A0, g_pairF8DB38[1] entries
+extern BussPresetType g_bussPresetTypes[4]; // NOTE: 0x00F8DAE0
+// Applies the preset called `name`; 0 when no presets are loaded, the name is unknown,
+// the preset has no data (logged) or its type has no handler.
+int32_t ApplyBussPreset(const char* name, uint32_t arg);
+// Public API (snd_bfgApplyBussPreset): logs an invalid parameter for a null name.
+int32_t SndBfgApplyBussPreset(const char* name, uint32_t arg);
 bool IsReadyAndNotBusy();     // byte 0x011D88F0 set and byte 0x011D88F1 clear
 void SetReadyFlags(bool ready, bool busy);
 
@@ -229,6 +250,14 @@ const uint8_t* ValidateBxl2Block(const uint8_t* data, uint32_t size);
 // Standard CRC-32 (reflected, polynomial 0xEDB88320) of `length` bytes, continuing from
 // `crc` (0 to start). A null buffer gives 0.
 uint32_t Crc32(const uint8_t* data, uint32_t length, uint32_t crc);
+uint32_t Crc32OfString(const char* text);  // CRC-32 of the characters (no terminator)
+// The next sibling of `record` that opens a group (type 1), or null.
+const RecordHeader* NextSiblingGroup(const RecordHeader* record);
+// First direct child of `group` with the given type (null when `group` does not open a
+// non-empty group). Children start 8 bytes into an opening record.
+const RecordHeader* FirstChildGroup(const RecordHeader* group);  // type 1
+const RecordHeader* FirstChildType3(const RecordHeader* group);
+const RecordHeader* FirstChildType4(const RecordHeader* group);
 
 struct BitSet {
     uint32_t count_0, words_4, field_8;

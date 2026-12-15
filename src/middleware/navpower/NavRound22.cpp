@@ -156,6 +156,29 @@ PooledListHolder* CreatePooledListHolder() {
     return holder;
 }
 
+// @func 0x0067C6A4 PooledListHolder::~PooledListHolder
+// @func 0x0067C764 PooledListHolder::~PooledListHolder  (deleting destructor)
+PooledListHolder::~PooledListHolder() {
+    if (owned_8) owned_8->Destroy();
+    owned_8 = nullptr;
+    if (list_4) {
+        list_4->Release();
+        r8::Memory().Free(list_4);
+    }
+    list_4 = nullptr;
+}
+
+// @func 0x0067C5D0 PooledListHolder::SetActive
+void PooledListHolder::SetActive(bool active) {
+    if (active) {
+        active_18 = true;
+        return;
+    }
+    if (!active_18) return;
+    list_4->DestroyAll();
+    active_18 = false;
+}
+
 DebugOutput* g_debugOutput = nullptr;
 uint32_t g_debugChannel = 0;
 

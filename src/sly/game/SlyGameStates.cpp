@@ -1642,8 +1642,8 @@ void SlyGame::LeaveMainState(int oldState)
         player.ReleaseCharacter();
     gameplay::ShutdownSequencer();
     camera = nullptr;
-    for (uint32_t& owner : splitViewOwners)
-        owner = 0;
+    for (entity::GameCamera*& view : splitCameras)
+        view = nullptr;
     delete playerCameraMode;
     playerCameraMode = nullptr;
     GetLaserManager()->Unload();

@@ -67,7 +67,7 @@ namespace navpower::area {
 void InitAreaHeader(Area& a, const small::Vec3& center, float radius, uint32_t edgeCount,
                     bool flag30, uint32_t flagBits, uint32_t planLayer, uint32_t graphIndex,
                     uint32_t includeBits, uint32_t normalVertex) {
-    a.field_0 = 0;
+    a.proxy_0 = nullptr;
     a.subAreas_4 = nullptr;
     a.field_8 = 0;
     a.center_10 = center;
@@ -79,6 +79,49 @@ void InitAreaHeader(Area& a, const small::Vec3& center, float radius, uint32_t e
     a.shape_2C = 0x00110000u | ((normalVertex & 0x7F) << 24);
     a.ids_30 = ((graphIndex & 0xFFF) << 16) | (flag30 ? 0x80000000u : 0u);
     a.layer_34 = planLayer << 27;
+}
+
+}  // namespace navpower::area
+
+#include "middleware/navpower/NavRound8.h"
+
+namespace navpower::area {
+
+namespace {
+// Item buffer kept just in front of a sub-area flagged with bit 30 of flags_28.
+// NOTE: in the original it fills the 0x10-byte gap before the sub-area header.
+struct SubAreaItems {
+    void* items_0;
+    int32_t count_4;
+    int32_t capacity_8;
+};
+}  // namespace
+
+// @func 0x00657338 ReleaseArea
+void ReleaseArea(Area* area) {
+    if (area->proxy_0) area->proxy_0->target_0 = nullptr;
+    FreeSubAreaList(&area->subAreas_4);
+}
+
+// @func 0x0065CD34 FreeSubAreaList
+void FreeSubAreaList(AreaList** slot) {
+    AreaList* list = *slot;
+    if (!list) return;
+    auto* sub = const_cast<Area*>(list->First());
+    for (uint32_t i = 0; i < list->count_0; ++i) {
+        Area* next = const_cast<Area*>(sub->NextSubArea());
+        SubAreaItems* items = (sub->flags_28 & 0x40000000u) ? reinterpret_cast<SubAreaItems*>(sub) - 1 : nullptr;
+        ReleaseArea(sub);
+        if (items) {
+            items->capacity_8 = 0;
+            if (items->items_0) r8::Memory().Free(items->items_0);
+            items->items_0 = nullptr;
+            items->count_4 = 0;
+        }
+        sub = next;
+    }
+    r8::Memory().Free(list);
+    *slot = nullptr;
 }
 
 }  // namespace navpower::area

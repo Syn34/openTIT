@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavMover.h"
 
 #include <algorithm>
@@ -103,6 +104,21 @@ BufferedList::~BufferedList() {
         items_4.data = nullptr;
     }
     items_4.capacity = 0;
+}
+
+// @func 0x006111E4 QuadOutsideRegion
+bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region) {
+    if (!region.enabled_0) return false;
+    const small::Vec3* corners[4] = {&s.a_64, &s.b_70, &s.c_7C, &s.d_88};
+    const small::Vec3 c = {((s.a_64.x + s.b_70.x) * 0.5f + (s.c_7C.x + s.d_88.x) * 0.5f) * 0.5f,
+                           ((s.a_64.y + s.b_70.y) * 0.5f + (s.c_7C.y + s.d_88.y) * 0.5f) * 0.5f,
+                           ((s.a_64.z + s.b_70.z) * 0.5f + (s.c_7C.z + s.d_88.z) * 0.5f) * 0.5f};
+    float maxSq = 0.0f;
+    for (const small::Vec3* p : corners) {
+        const float dx = c.x - p->x, dy = c.y - p->y, dz = c.z - p->z;
+        maxSq = std::fmax(maxSq, dx * dx + dy * dy + dz * dz);
+    }
+    return region.Excludes(c, std::sqrt(maxSq) + s.radius_34);
 }
 
 // @func 0x00610B38 SweptSphereOutsideRegion
@@ -355,6 +371,20 @@ void PooledList::DestroyAll() {
         item->Shutdown();
         item->Destroy();
     }
+}
+
+// @func 0x0066FF90 PooledList::Release
+void PooledList::Release() {
+    {
+        api::NavLock lock;
+        for (Node* node = sentinel_8->prev_4; node != sentinel_8; node = sentinel_8->prev_4) {
+            PooledItem* item = node->value_0;
+            Unlink(node);
+            if (item) item->Destroy();
+        }
+    }
+    // NOTE: the storage words are the same as r22::NodeStorage (pool, owned chain, nodes).
+    reinterpret_cast<r22::NodeStorage*>(this)->Release();
 }
 
 // @func 0x006702C4 PooledList::RemoveByKey

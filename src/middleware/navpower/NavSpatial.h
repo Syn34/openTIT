@@ -378,7 +378,7 @@ struct TrackingRecord {
     // Half-edge view (InsertDiagonal): head vertex, twin, face neighbours and face.
     void* head_8;
     TrackingRecord* twin_C;
-    uint32_t field_10;
+    OwnedRecord* face_10;  // face record the edge bounds
     TrackingRecord* prev_14;
     TrackingRecord* next_18;
     void* face_1C;

@@ -262,6 +262,14 @@ void RigidBodySetFilterInfo(void* body, uint32_t info)
         b->SetFilterInfo(info);
 }
 
+void RigidBodySetWorldGravity(void* body, float gravity)
+{
+    if (body) {
+        if (physics::World* world = static_cast<physics::WorldObject*>(body)->GetWorld())
+            world->SetGravity(gravity);
+    }
+}
+
 float PhysicsWorldGravity()
 {
     physics::World* world = physics::CurrentWorld();

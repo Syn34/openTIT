@@ -1,6 +1,7 @@
 // Complete-object destructors of Havok classes whose only owned members are a name
 // string or one counted reference. Each one releases that member and rewinds the
 // vtable to hkBaseObject; the port models the object as an image of its members.
+#include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
 #include "middleware/havok/hkTypeInfo.h"
@@ -79,6 +80,38 @@ void destroyMalleableConstraintData(void* obj) { destroyImage<OwnedReferenceImag
 void destroySkeletonMapper(void* obj)
 {
     destroySkeletonMapperData(static_cast<std::uint8_t*>(obj) + 0x10);
+}
+
+namespace {
+
+// hkaBoneAttachment: the skeleton name, the attached object and the attachment name.
+struct BoneAttachmentImage {
+    std::uint8_t header[kReferencedObjectHeader];
+    StringPtr originalSkeletonName;                 // +0x08
+    std::uint8_t boneFromAttachment[0x50 - 0x0C];   // transform and bone index
+    OwnedReferenceImage<0, true> attachment;        // +0x50
+    StringPtr name;                                 // +0x54
+};
+
+// The hkReferencedObject header of any image: the memory size says how many bytes the
+// heap gave the object.
+struct ReferencedHeaderImage {
+    const void* vtable;
+    std::uint16_t memSizeAndFlags;
+    std::int16_t referenceCount;
+};
+
+} // namespace
+
+// @func 0x00A3A730 hkaBoneAttachment::~hkaBoneAttachment
+void destroyBoneAttachment(void* obj) { destroyImage<BoneAttachmentImage>(obj); }
+
+// @func 0x00A41D78 hkaSkeletonMapper::~hkaSkeletonMapper (deleting)
+void destroyAndFreeSkeletonMapper(void* obj)
+{
+    const int size = static_cast<const ReferencedHeaderImage*>(obj)->memSizeAndFlags;
+    destroySkeletonMapper(obj);
+    MemoryRouter::getInstance().heap().blockFree(obj, size);
 }
 
 } // namespace hk

@@ -222,6 +222,7 @@ float BodyMass(const PhysicsBody* body)
     return b ? b->Mass() : 0.0f;
 }
 
+// @func 0x0077CEF8 BodySetLinearVelocity
 void BodySetLinearVelocity(PhysicsBody* body, const ape::Vec3& velocity)
 {
     entity::RigidBodySetLinearVelocity(body, velocity);

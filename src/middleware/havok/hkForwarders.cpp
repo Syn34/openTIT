@@ -1,0 +1,632 @@
+// Forwarding and table-reading virtuals (see hkForwarders.h).
+#include "middleware/havok/hkForwarders.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "middleware/havok/hkMemory.h"
+
+namespace hk {
+
+// ---- wrapper shapes -----------------------------------------------------------------
+
+// @func 0x008B4178 hkpBvShape::getAabb
+void BvShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    m_boundingVolumeShape->getAabb(localToWorld, tolerance, out);
+}
+
+// @func 0x008B42A0 hkpBvShape::castRay
+bool BvShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    output.changeLevel(+1);
+    const bool hit = m_childShape->castRay(input, output);
+    output.changeLevel(-1);
+    if (hit)
+        output.setKey(0);
+    return hit;
+}
+
+// @func 0x008B41C8 hkpBvShape::castRayWithCollector
+void BvShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                   RayHitCollector& collector) const
+{
+    const CdBody childBody{m_childShape, 0, cdBody.m_motion, &cdBody};
+    m_childShape->castRayWithCollector(input, childBody, collector);
+}
+
+// @func 0x008B4A08 hkpTransformShape::getAabb
+void TransformShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    Transform childToWorld;
+    childToWorld.setMul(localToWorld, m_transform);
+    m_childShape->getAabb(childToWorld, tolerance, out);
+}
+
+Aabb transformedLocalBox(const Transform& localToWorld, const Vector4& centre, const Vector4& halfExtents,
+                         float tolerance)
+{
+    const Rotation& r = localToWorld.rotation;
+    const Vector4 worldCentre = rotatedDir(r, centre) + localToWorld.translation;
+    Vector4 worldHalf;
+    float* half = &worldHalf.x;
+    for (int axis = 0; axis < 3; ++axis) {
+        half[axis] = std::fabs((&r.col[0].x)[axis]) * halfExtents.x + std::fabs((&r.col[1].x)[axis]) * halfExtents.y +
+                     std::fabs((&r.col[2].x)[axis]) * halfExtents.z + tolerance;
+    }
+    worldHalf.w = 0.0f;
+    return Aabb{worldCentre - worldHalf, worldCentre + worldHalf};
+}
+
+// @func 0x0088F6DC hkpExtendedMeshShape::getAabb
+void ExtendedMeshShapeBounds::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    out = transformedLocalBox(localToWorld, m_aabbCenter, m_aabbHalfExtents, tolerance);
+}
+
+// @func 0x008A8288 hkpPlaneShape::getAabb
+void PlaneShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    out = transformedLocalBox(localToWorld, m_aabbCenter, m_aabbHalfExtents, tolerance);
+}
+
+// @func 0x008A8338 hkpPlaneShape::castRayWithCollector
+void PlaneShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                      RayHitCollector& collector) const
+{
+    castRayWithCollectorViaCastRay(*this, input, cdBody, collector);
+}
+
+// @func 0x008A8800 hkpPlaneShape::collideSpheres
+void PlaneShape::collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const
+{
+    for (int i = 0; i < input.numSpheres; ++i) {
+        const Vector4& sphere = input.spheres[i];
+        Vector4& out = outputArray[i];
+        out = m_plane;
+        out.w = m_plane.dot3(sphere) + m_plane.w - sphere.w;
+    }
+}
+
+// @func 0x008A3E10 hkpConvexPieceShape::getAabb
+void ConvexPieceShapeVertices::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    constexpr float kMax = 3.40282e38f;
+    out.min = {kMax, kMax, kMax, 0.0f};
+    out.max = {-kMax, -kMax, -kMax, 0.0f};
+    for (int i = 0; i < m_numVertices; ++i) {
+        const Vector4 p = rotatedDir(localToWorld.rotation, m_vertices[i]) + localToWorld.translation;
+        out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y), std::min(out.min.z, p.z), out.min.w};
+        out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y), std::max(out.max.z, p.z), out.max.w};
+    }
+    const float grow = tolerance + m_radius;
+    const Vector4 g{grow, grow, grow, 0.0f};
+    out.min = out.min - g;
+    out.max = out.max + g;
+}
+
+// @func 0x008A3700 hkpConvexPieceShape::getCollisionSpheres
+const Vector4* ConvexPieceShapeVertices::getCollisionSpheres(Vector4* buffer) const
+{
+    for (int i = 0; i < m_numVertices; ++i) {
+        buffer[i] = m_vertices[i];
+        buffer[i].w = m_radius;
+    }
+    return buffer;
+}
+
+// @func 0x0088D380 hkpCompressedMeshShape::setWeldingInfo
+void CompressedMeshWelding::setWeldingInfo(ShapeKey key, std::uint16_t weldingInfo)
+{
+    const std::uint32_t chunkNumber = key >> m_bitsForSubpart;
+    if (chunkNumber == 0) {
+        m_bigTriangles[key & m_triangleIndexMask].weldingInfo = weldingInfo;
+        return;
+    }
+    Chunk* chunk = &m_chunks[chunkNumber - 1];
+    if (chunk->reference != kNoReference)
+        chunk = &m_chunks[chunk->reference];
+    chunk->weldingInfo[key & m_chunkTriangleMask] = weldingInfo;
+}
+
+// @func 0x0088D420 hkpCompressedMeshShape::setWeldingType
+void CompressedMeshWelding::setWeldingType(std::uint8_t weldingType)
+{
+    m_weldingType = weldingType;
+    if (weldingType == kWeldingTypeNone)
+        return;
+    for (Chunk& chunk : m_chunks)
+        chunk.weldingInfo.resize(std::size_t(chunk.numTriangles));
+}
+
+// @func 0x009BEFF8 hkpStaticCompoundShape::calcSizeForSpu
+int StaticCompoundSpuSize::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    (void)spuBufferSizeLeft;
+    constexpr int kOwnSize = 0x70;
+    constexpr int kChildBufferSize = 0x100;
+    constexpr std::uint32_t kSizeMask = 0xFFFFFF80u;  // child size / 16 from bit 7 up
+    constexpr std::uint32_t kFloatTag = 0x3F000000u;
+    constexpr std::uint32_t kKeptBits = 0xC0FFF87Fu;
+    if (!input.isFixedOrKeyframed)
+        return -1;
+    for (Instance& instance : m_instances) {
+        const int childSize = instance.shape->calcSizeForSpu(input, kChildBufferSize);
+        if (childSize == -1)
+            return -1;
+        instance.translationW = (instance.translationW & kKeptBits) | kFloatTag | ((std::uint32_t(childSize) << 3) & kSizeMask);
+    }
+    return kOwnSize;
+}
+
+void castRayWithCollectorViaCastRay(const Shape& shape, const ShapeRayCastInput& input, const CdBody& cdBody,
+                                    RayHitCollector& collector)
+{
+    ShapeRayCastOutput output;
+    output.hitFraction = collector.m_earlyOutHitFraction;
+    if (!shape.castRay(input, output))
+        return;
+    const Transform& bodyToWorld = *static_cast<const Transform*>(cdBody.m_motion);
+    output.normal = rotatedDir(bodyToWorld.rotation, output.normal);
+    collector.addRayHit(cdBody, output);
+}
+
+// @func 0x008A92F0 hkpSampledHeightFieldShape::getHeightAtImpl
+float SampledHeightFieldDefaults::getHeightAt(int x, int z) const
+{
+    (void)x;
+    (void)z;
+    // The console reports the same (copy-pasted) message from both defaults.
+    std::fputs("You must implement collideSpheres!\n", stderr);
+    return 0.0f;
+}
+
+// @func 0x008A9218 hkpSampledHeightFieldShape::getTriangleFlipImpl
+bool SampledHeightFieldDefaults::getTriangleFlip() const
+{
+    std::fputs("You must implement collideSpheres!\n", stderr);
+    return false;
+}
+
+// @func 0x008A8974 hkHeightFieldRayForwardingCollector::addRayHit
+void HeightFieldRayForwardingCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo)
+{
+    ShapeRayCastCollectorOutput worldHit = hitInfo;
+    const Transform& bodyToWorld = *static_cast<const Transform*>(cdBody.m_motion);
+    worldHit.normal = rotatedDir(bodyToWorld.rotation, hitInfo.normal);
+    m_collector->addRayHit(cdBody, worldHit);
+    m_earlyOutHitFraction = m_collector->m_earlyOutHitFraction;
+}
+
+// @func 0x008A8B14 hkpSampledHeightFieldShape::getCoarseMinMax
+void SampledHeightFieldCoarseTree::getCoarseMinMax(int level, int x, int z, Vector4& minOut, Vector4& maxOut) const
+{
+    const Level& grid = m_levels[level - m_coarseness];
+    if (x >= grid.xRes || z >= grid.zRes)
+        return;
+    const Vector4* cell = grid.minMax + 2 * (x * grid.zRes + z);
+    minOut = cell[0];
+    maxOut = cell[1];
+}
+
+// @func 0x0088D518 hkpCompressedMeshShape::getAabb
+void CompressedMeshShapeBounds::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    const Vector4 centre = (m_bounds.min + m_bounds.max) * 0.5f;
+    const Vector4 halfExtents = (m_bounds.max - m_bounds.min) * 0.5f;
+    out = transformedLocalBox(localToWorld, centre, halfExtents, tolerance);
+}
+
+// @func 0x008B380C hkpTriSampledHeightFieldCollection::getAabb
+void TriSampledHeightFieldCollection::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    m_heightfield->getAabb(localToWorld, tolerance + m_radius, out);
+    const Vector4& e = m_triangleExtrusion;
+    out.min = {std::min(out.min.x, out.min.x + e.x), std::min(out.min.y, out.min.y + e.y),
+               std::min(out.min.z, out.min.z + e.z), out.min.w};
+    out.max = {std::max(out.max.x, out.max.x + e.x), std::max(out.max.y, out.max.y + e.y),
+               std::max(out.max.z, out.max.z + e.z), out.max.w};
+}
+
+float Shape::getMaximumProjection(const Vector4& direction) const
+{
+    Transform identity;
+    static_cast<Matrix3&>(identity.rotation) = Matrix3::identity();
+    Aabb box;
+    getAabb(identity, 0.0f, box);
+    const auto pick = [](float d, float lo, float hi) { return d >= 0.0f ? hi : lo; };
+    return direction.x * pick(direction.x, box.min.x, box.max.x) + direction.y * pick(direction.y, box.min.y, box.max.y) +
+           direction.z * pick(direction.z, box.min.z, box.max.z);
+}
+
+int wrapperSizeForSpu(const void* wrapper, int ownSize, const Shape& child, const CalcSizeForSpuInput& input,
+                      int spuBufferSizeLeft, int& childSizeOut)
+{
+    const int bufferLeft = spuBufferSizeLeft - ownSize;
+    const int childSize = child.calcSizeForSpu(input, bufferLeft);
+    if (childSize < 0 || childSize > bufferLeft)
+        return -1;
+    const bool childFollows = static_cast<const void*>(&child) == static_cast<const std::uint8_t*>(wrapper) + ownSize;
+    childSizeOut = childFollows ? 0 : childSize;
+    return childFollows ? ownSize + childSize : ownSize;
+}
+
+// @func 0x008B4AA0 hkpTransformShape::calcSizeForSpu
+int TransformShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    constexpr int kOwnSize = 0x70;
+    return wrapperSizeForSpu(this, kOwnSize, *m_childShape, input, spuBufferSizeLeft, m_childShapeSizeForSpu);
+}
+
+// The child sees the direction in its own frame; the translation adds its share.
+// @func 0x008B4C20 hkpTransformShape::getMaximumProjection
+float TransformShape::getMaximumProjection(const Vector4& direction) const
+{
+    const Vector4 local = rotatedInverseDir(m_transform.rotation, direction);
+    return m_childShape->getMaximumProjection(local) + direction.dot3(m_transform.translation);
+}
+
+// @func 0x008B3708 hkpTriSampledHeightFieldCollection::calcSizeForSpu
+int TriSampledHeightFieldCollection::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    constexpr int kOwnSize = 0x40;
+    return wrapperSizeForSpu(this, kOwnSize, *m_heightfield, input, spuBufferSizeLeft, m_heightfieldSizeForSpu);
+}
+
+namespace {
+constexpr int kSpuChildBufferSize = 0x100;
+} // namespace
+
+// @func 0x00898370 hkpMoppBvTreeShape::calcSizeForSpu
+int MoppBvTreeShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    (void)spuBufferSizeLeft;
+    constexpr int kOwnSize = 0x40;
+    if (m_code->buildType != 0)
+        return -1;
+    const int childSize = m_child->calcSizeForSpu(input, kSpuChildBufferSize);
+    if (childSize < 0 || childSize > kSpuChildBufferSize)
+        return -1;
+    m_childSizeForSpu = childSize;
+    return kOwnSize;
+}
+
+// @func 0x008B2340 hkpTriSampledHeightFieldBvTreeShape::calcSizeForSpu
+int TriSampledHeightFieldBvTreeShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    (void)spuBufferSizeLeft;
+    constexpr int kOwnSize = 0x30;
+    const int childSize = m_child->calcSizeForSpu(input, kSpuChildBufferSize);
+    if (childSize < 0 || childSize > kSpuChildBufferSize)
+        return -1;
+    m_childSizeForSpu = childSize;
+    return kOwnSize;
+}
+
+// @func 0x00897F80 hkpMoppBvTreeShape::getAabb
+// @func 0x008B2588 hkpTriSampledHeightFieldBvTreeShape::getAabb
+void SingleChildBvTreeShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    m_child->getAabb(localToWorld, tolerance, out);
+}
+
+// @func 0x00897EF8 hkpMoppBvTreeShape::getContainer
+// @func 0x008B22F8 hkpTriSampledHeightFieldBvTreeShape::getContainer
+const ShapeContainer* SingleChildBvTreeShape::getContainer() const
+{
+    return m_child->getContainer();
+}
+
+// @func 0x008A59C0 hkpMultiSphereShape::getCollisionSpheres
+const Vector4* MultiSphereShape::getCollisionSpheres(Vector4* buffer) const
+{
+    std::copy_n(m_spheres, m_numSpheres, buffer);
+    return buffer;
+}
+
+// ---- height fields --------------------------------------------------------------------
+
+// @func 0x008A799C hkpCompressedSampledHeightFieldShape::calcSizeForSpu
+int CompressedSampledHeightFieldShape::calcSizeForSpu(int spuBufferSizeLeft) const
+{
+    constexpr int kSizeOnSpu = 0xA0;
+    return spuBufferSizeLeft >= kSizeOnSpu ? kSizeOnSpu : -1;
+}
+
+// @func 0x008A79BC hkpCompressedSampledHeightFieldShape::getHeightAtImpl
+float CompressedSampledHeightFieldShape::getHeightAt(int x, int z) const
+{
+    return float(m_storage[z * m_xRes + x]) * m_scale + m_offset;
+}
+
+// @func 0x008B1AC4 hkpStorageSampledHeightFieldShape::calcSizeForSpu
+int StorageSampledHeightFieldShape::calcSizeForSpu(int spuBufferSizeLeft) const
+{
+    constexpr int kSizeOnSpu = 0x90;
+    return spuBufferSizeLeft >= kSizeOnSpu ? kSizeOnSpu : -1;
+}
+
+// @func 0x008B1AE4 hkpStorageSampledHeightFieldShape::getHeightAtImpl
+float StorageSampledHeightFieldShape::getHeightAt(int x, int z) const
+{
+    return m_storage[z * m_xRes + x];
+}
+
+// @func 0x008B37CC hkpTriSampledHeightFieldCollection::setWeldingInfo
+void TriSampledHeightFieldCollection::setWeldingInfo(ShapeKey key, std::int16_t weldingInfo)
+{
+    const int z = int(key >> 16);
+    const int x = int((key >> 1) & 0x7FFF);
+    const int triangle = int(key & 1);
+    const int quadsPerRow = m_xRes - 1;
+    m_weldingInfo[(x + z * quadsPerRow) * 2 + triangle] = weldingInfo;
+}
+
+// @func 0x008A47A0 hkpMeshShape::setWeldingInfo
+void MeshShapeWelding::setWeldingInfo(ShapeKey key, std::int16_t weldingInfo)
+{
+    const int subpart = int(key >> (32 - m_numBitsForSubpartIndex));
+    const ShapeKey triangle = key & (0xFFFFFFFFu >> m_numBitsForSubpartIndex);
+    m_weldingInfo[m_subparts[subpart].triangleOffset + int(triangle)] = weldingInfo;
+}
+
+// ---- collectors and agents -----------------------------------------------------------
+
+// @func 0x008ED788 hkpSimpleClosestContactCollector::addCdPoint
+void SimpleClosestContactCollector::addCdPoint(const CdPoint& point)
+{
+    const float distance = point.contact.separatingNormal.w;
+    if (m_hasHit && distance >= m_hitPoint.separatingNormal.w)
+        return;
+    m_hasHit = true;
+    m_hitPoint = point.contact;
+    m_earlyOutDistance = distance;
+}
+
+// @func 0x008ED648 hkpClosestCdPointCollector::addCdPoint
+void ClosestCdPointCollector::addCdPoint(const CdPoint& point)
+{
+    const float distance = point.contact.separatingNormal.w;
+    if (m_hitPoint.rootCollidableA && distance >= m_hitPoint.contact.separatingNormal.w)
+        return;
+    m_hitPoint.contact = point.contact;
+    m_hitPoint.rootCollidableA = &rootCollidable(*point.cdBodyA);
+    m_hitPoint.shapeKeyA = point.cdBodyA->m_shapeKey;
+    m_hitPoint.rootCollidableB = &rootCollidable(*point.cdBodyB);
+    m_hitPoint.shapeKeyB = point.cdBodyB->m_shapeKey;
+    m_earlyOutDistance = distance;
+    m_unweldedNormal = point.unweldedNormal;
+}
+
+// @func 0x00A86EB8 hkpClosestRayHitCollector::addRayHit
+void ClosestRayHitCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo)
+{
+    if (hitInfo.hitFraction >= m_rayHit.hitFraction)
+        return;
+    static_cast<ShapeRayCastCollectorOutput&>(m_rayHit) = hitInfo;
+    shapeKeysFromCdBody(m_rayHit.shapeKeys, WorldRayCastOutput::kMaxHierarchyDepth, cdBody);
+    m_rayHit.rootCollidable = &rootCollidable(cdBody);
+    m_earlyOutHitFraction = hitInfo.hitFraction;
+}
+
+namespace {
+// The flipped point: `position` on the other body, reversed normal (w kept), bodies swapped.
+CdPoint flippedPoint(const CdPoint& point, const Vector4& position)
+{
+    const Vector4& n = point.contact.separatingNormal;
+    CdPoint flipped;
+    flipped.contact.position = position;
+    flipped.contact.separatingNormal = {-n.x, -n.y, -n.z, n.w};
+    flipped.unweldedNormal = flipped.contact.separatingNormal;
+    flipped.cdBodyA = point.cdBodyB;
+    flipped.cdBodyB = point.cdBodyA;
+    return flipped;
+}
+} // namespace
+
+// @func 0x00866E4C hkpSymmetricAgentFlipCollector::addCdPoint
+void SymmetricAgentFlipCollector::addCdPoint(const CdPoint& point)
+{
+    const Vector4& n = point.contact.separatingNormal;
+    const Vector4 position = point.contact.position + n * n.w;
+    m_collector->addCdPoint(flippedPoint(point, Vector4{position.x, position.y, position.z, point.contact.position.w}));
+    m_earlyOutDistance = m_collector->m_earlyOutDistance;
+}
+
+// @func 0x00866D90 hkpSymmetricAgentFlipCastCollector::addCdPoint
+void SymmetricAgentFlipCastCollector::addCdPoint(const CdPoint& point)
+{
+    const float fraction = point.contact.separatingNormal.w;
+    const Vector4 position = point.contact.position + m_path * fraction;
+    m_collector->addCdPoint(flippedPoint(point, position));
+    m_earlyOutDistance = m_collector->m_earlyOutDistance;
+}
+
+FixedBufferCdPointCollector::AddCdPointFunc FixedBufferCdPointCollector::s_addCdPointImplementation = nullptr;
+
+// @func 0x00888848 hkpFixedBufferCdPointCollector::addCdPoint
+void FixedBufferCdPointCollector::addCdPoint(const CdPoint& point)
+{
+    if (s_addCdPointImplementation)
+        s_addCdPointImplementation(point, *this);
+}
+
+// @func 0x008F11FC hkpGskBaseAgent::warpTime
+void GskBaseAgentTim::warpTime(float oldTime, float newTime)
+{
+    if (m_timeOfSeparatingNormal == oldTime) {
+        m_timeOfSeparatingNormal = newTime;
+        return;
+    }
+    m_timeOfSeparatingNormal = -1.0f;
+    m_separatingNormal = Vector4{};
+}
+
+// ---- constraints ----------------------------------------------------------------------
+
+// @func 0x00916118 hkpPulleyConstraintData::isValid
+bool PulleyConstraintData::isValid() const
+{
+    return m_ropeLength > 0.0f && m_leverageOnBodyB > 0.0f;
+}
+
+// @func 0x0090EBA4 hkpPointToPathConstraintData::isValid
+bool PointToPathConstraintData::isValid() const
+{
+    return m_path != nullptr && m_angularConstrainedDOF != 0;
+}
+
+// @func 0x0090F40C hkpPointToPlaneConstraintData::isValid
+// @func 0x009101B4 hkpRotationalConstraintData::isValid
+// @func 0x00911EC0 hkpHingeLimitsData::isValid
+bool TwoBasisConstraintData::isValid() const
+{
+    constexpr float kOrthonormalEpsilon = 1e-5f;
+    return m_basisA.isOrthonormal(kOrthonormalEpsilon) && m_basisB.isOrthonormal(kOrthonormalEpsilon);
+}
+
+// @func 0x0091088C hkpBreakableConstraintData::isValid
+// @func 0x0091576C hkpMalleableConstraintData::isValid
+bool WrappingConstraintData::isValid() const
+{
+    return m_constraintData->isValid();
+}
+
+// @func 0x00915728 hkpMalleableConstraintData::getRuntimeInfo
+void WrappingConstraintData::getRuntimeInfo(bool wantRuntime, RuntimeInfo& infoOut) const
+{
+    m_constraintData->getRuntimeInfo(wantRuntime, infoOut);
+}
+
+// ---- animation ------------------------------------------------------------------------
+
+// @func 0x00A59A04 hkaAnimation::getExtractedMotionReferenceFrame
+void AnimationExtractedMotion::getExtractedMotionReferenceFrame(float time, QsTransform& motionOut) const
+{
+    m_extractedMotion->getReferenceFrame(time, motionOut);
+}
+
+// @func 0x00A59A80 hkaAnimation::getExtractedMotionDeltaReferenceFrame
+void AnimationExtractedMotion::getExtractedMotionDeltaReferenceFrame(float time, float nextTime, int loops,
+                                                                     QsTransform& deltaMotionOut, float cropStartAmount,
+                                                                     float cropEndAmount) const
+{
+    m_extractedMotion->getDeltaReferenceFrame(time, nextTime, loops, deltaMotionOut, cropStartAmount, cropEndAmount);
+}
+
+// ---- scene / mesh data ----------------------------------------------------------------
+
+// @func 0x00A084C8 hkMemoryMeshMaterial::getColors
+void MemoryMeshMaterial::getColors(Vector4& diffuse, Vector4& ambient, Vector4& specular, Vector4& emissive) const
+{
+    diffuse = m_diffuseColor;
+    ambient = m_ambientColor;
+    specular = m_specularColor;
+    emissive = m_emissiveColor;
+}
+
+// @func 0x00A08494 hkMemoryMeshMaterial::setColors
+void MemoryMeshMaterial::setColors(const Vector4& diffuse, const Vector4& ambient, const Vector4& specular,
+                                   const Vector4& emissive)
+{
+    m_diffuseColor = diffuse;
+    m_ambientColor = ambient;
+    m_specularColor = specular;
+    m_emissiveColor = emissive;
+}
+
+// @func 0x0086824C hkp3AxisSweep::getExtents
+void AxisSweep3::getExtents(Vector4& worldMin, Vector4& worldMax) const
+{
+    worldMin = m_aabbMin;
+    worldMax = m_aabbMax;
+}
+
+// @func 0x00810C78 VariableIntArrayImplementation::getSize
+int VariableIntArray::getSize() const
+{
+    switch (m_width) {
+    case Width::Int32: return m_numInt32s;
+    case Width::Int64: return m_numInt64s;
+    }
+    return 0;
+}
+
+// A 64-bit value read as an int keeps its low word.
+// @func 0x0080FCA4 VariableIntArrayImplementation::asInt
+int VariableIntArray::asInt(int index) const
+{
+    switch (m_width) {
+    case Width::Int32: return m_int32s[index];
+    case Width::Int64: return int(std::int32_t(std::uint32_t(m_int64s[index])));
+    }
+    return 0;
+}
+
+// @func 0x00810CF0 VariableIntArrayImplementation::asInt64
+std::int64_t VariableIntArray::asInt64(int index) const
+{
+    switch (m_width) {
+    case Width::Int32: return m_int32s[index];
+    case Width::Int64: return m_int64s[index];
+    }
+    return 0;
+}
+
+// Destroying the lock is all these destructors do.
+// @func 0x007D4878 hkReferencedObjectLock::~hkReferencedObjectLock
+ReferencedObjectLock::~ReferencedObjectLock() = default;
+
+// @func 0x007D4778 hkReferencedObjectLock::~hkReferencedObjectLock (deleting)
+void ReferencedObjectLock::destroyAndFree(ReferencedObjectLock* lock)
+{
+    const int size = lock->m_memSizeAndFlags;
+    lock->~ReferencedObjectLock();
+    MemoryRouter::getInstance().heap().blockFree(lock, size);
+}
+
+// @func 0x00A7E0E8 hkRegisterCheckUtil::~hkRegisterCheckUtil
+RegisterCheckUtil::~RegisterCheckUtil() = default;
+
+// @func 0x00A7E134 hkRegisterCheckUtil::~hkRegisterCheckUtil (deleting)
+void RegisterCheckUtil::destroyAndFree(RegisterCheckUtil* util)
+{
+    const int size = util->m_memSizeAndFlags;
+    util->~RegisterCheckUtil();
+    MemoryRouter::getInstance().heap().blockFree(util, size);
+}
+
+// @func 0x008E8138 hkAgentNnMachine_FindAgent
+void* findAgent(const LinkedCollidable& a, const LinkedCollidable& b)
+{
+    const bool searchA = a.m_collisionEntries.size() <= b.m_collisionEntries.size();
+    const LinkedCollidable& owner = searchA ? a : b;
+    const LinkedCollidable& partner = searchA ? b : a;
+    for (const LinkedCollidable::CollisionEntry& entry : owner.m_collisionEntries) {
+        if (entry.partner == &partner)
+            return entry.agentEntry;
+    }
+    return nullptr;
+}
+
+// @func 0x00A0D254 hkStorageSkinnedMeshShape::getMeshSection
+void StorageSkinnedMeshShape::getMeshSection(int index, MeshSection& sectionOut) const
+{
+    const MeshSection& section = m_meshSections[index];
+    if (section.meshBuffer)
+        section.meshBuffer->addReference();
+    if (sectionOut.meshBuffer)
+        sectionOut.meshBuffer->removeReference();
+    sectionOut.meshBuffer = section.meshBuffer;
+    sectionOut.first = section.first;
+    sectionOut.count = section.count;
+}
+
+// @func 0x00A0D1A8 hkStorageSkinnedMeshShape::addBoneSection
+void StorageSkinnedMeshShape::addBoneSection(const BoneSection& section)
+{
+    m_boneSections.push_back(section);
+}
+
+} // namespace hk

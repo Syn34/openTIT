@@ -1,5 +1,6 @@
 // Default vehicle components; see hkVehicle.h.
 #include "middleware/havok/hkVehicle.h"
+#include "middleware/havok/hkMemory.h"
 
 #include "sly/physics/PhysicsWorld.h"
 
@@ -56,6 +57,45 @@ float DefaultAnalogDriverInput::calcAcceleratorInput(const VehicleState& vehicle
 
 // The opposite direction of the stick brakes; reversing without auto-reverse brakes
 // fully (the reverse button is held).
+// @func 0x009F9CF8 hkpVehicleDefaultAnalogDriverInput::calcTryingToReverse
+bool DefaultAnalogDriverInput::calcTryingToReverse(const VehicleState& vehicle,
+                                                   const DriverInputAnalogStatus& status) const
+{
+    if (!m_autoReverse)
+        return status.reverseButtonPressed;
+
+    constexpr float kPullBackThreshold = 0.1f;
+    constexpr float kSlowSpeed = 1.3888888f;   // 5 km/h in m/s
+    constexpr float kMinSpeed = 1.1920929e-7f;
+    const bool pullingBack = status.positionY > kPullBackThreshold;
+
+    const Vec3& v = vehicle.chassisLinearVelocity;
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (pullingBack && speed > kMinSpeed) {
+        const Vec3& f = vehicle.chassisForward;
+        const float forwardLength = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+        const float along = forwardLength > 0.0f ? (v.x * f.x + v.y * f.y + v.z * f.z) / (speed * forwardLength) : 0.0f;
+        if (along < kMinSpeed)
+            return true;   // already rolling backwards
+    }
+    const bool slow = speed < kSlowSpeed;
+    if (vehicle.tryingToReverse)
+        return !slow || pullingBack;
+    return slow && pullingBack;
+}
+
+// @func 0x009F9ADC hkpVehicleDriverInput::calcDriverInput
+void DefaultAnalogDriverInput::calcDriverInput(float deltaTime, const VehicleState& vehicle,
+                                               const DriverInputAnalogStatus& status, FilteredDriverInput& out) const
+{
+    (void)deltaTime;
+    out.steeringWheelInput = calcSteeringInput(status);
+    out.acceleratorPedalInput = calcAcceleratorInput(vehicle, status);
+    out.brakePedalInput = calcBrakeInput(vehicle, status);
+    out.handbrakeOn = status.handbrakeButtonPressed;
+    out.tryingToReverse = calcTryingToReverse(vehicle, status);
+}
+
 // @func 0x009F9C68 hkpVehicleDefaultAnalogDriverInput::calcBrakeInput
 float DefaultAnalogDriverInput::calcBrakeInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const
 {
@@ -292,6 +332,53 @@ void RayCastWheelCollide::addToWorld(sly::physics::World* world) { world->Add(m_
 // @func 0x00A01168 hkpVehicleRayCastWheelCollide::removeFromWorld
 void RayCastWheelCollide::removeFromWorld() { m_phantom->GetWorld()->Remove(m_phantom); }
 
+// @func 0x009FF408 hkpVehicleLinearCastWheelCollide::getPhantoms
+void LinearCastWheelCollide::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
+{
+    for (const WheelState& wheel : m_wheelStates)
+        phantomsOut.push_back(wheel.phantom);
+}
+
+// @func 0x009FF378 hkpVehicleLinearCastWheelCollide::addToWorld
+void LinearCastWheelCollide::addToWorld(sly::physics::World* world)
+{
+    for (const WheelState& wheel : m_wheelStates)
+        world->Add(wheel.phantom);
+}
+
+// @func 0x009FF2F0 hkpVehicleLinearCastWheelCollide::removeFromWorld
+void LinearCastWheelCollide::removeFromWorld()
+{
+    for (const WheelState& wheel : m_wheelStates)
+        wheel.phantom->GetWorld()->Remove(wheel.phantom);
+}
+
+// @func 0x009FF6F0 hkpVehicleLinearCastWheelCollide::setCollisionFilterInfo
+void LinearCastWheelCollide::setCollisionFilterInfo(std::uint32_t filterInfo)
+{
+    m_wheelCollisionFilterInfo = filterInfo;
+    for (const WheelState& wheel : m_wheelStates) {
+        if (wheel.phantom)
+            wheel.phantom->SetFilterInfo(filterInfo);
+    }
+}
+
+namespace {
+float chassisSpeed(const sly::physics::Body& chassis)
+{
+    const ape::Vec3& v = chassis.LinearVelocity();
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+} // namespace
+
+// m/s to km/h: / 1000 m * 3600 s.
+// @func 0x009ECCE8 hkpVehicleInstance::calcKMPH
+float VehicleInstance::calcKMPH() const { return chassisSpeed(*m_chassis) / 1000.0f * 3600.0f; }
+
+// m/s to mph: / 1609.3 m * 3600 s.
+// @func 0x009ECC58 hkpVehicleInstance::calcMPH
+float VehicleInstance::calcMPH() const { return chassisSpeed(*m_chassis) / 1609.3f * 3600.0f; }
+
 // @func 0x009EC798 hkpVehicleInstance::getPhantoms
 void VehicleInstance::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
 {
@@ -311,6 +398,55 @@ void VehicleInstance::removeFromWorld()
 {
     m_wheelCollide->removeFromWorld();
     m_chassis->GetWorld()->Remove(m_chassis);
+}
+
+// @func 0x009FDF0C hkpVehicleDefaultTransmission::calculatePrimaryTransmissionRatio
+float DefaultTransmission::calculatePrimaryTransmissionRatio(float vehicleTopSpeed, float wheelRadius,
+                                                            float maxEngineRpm, float topGearRatio)
+{
+    constexpr float kMphToKmph = 1.605f;
+    constexpr float kKmphPerMps = 3.6f;
+    constexpr float kTwoPi = 6.2831855f;
+    const float speed = vehicleTopSpeed * kMphToKmph / kKmphPerMps;   // m/s
+    const float wheelRpm = speed / wheelRadius * 60.0f / kTwoPi;
+    return maxEngineRpm / wheelRpm / topGearRatio;
+}
+
+// ---- vehicle manager -----------------------------------------------------------------
+
+// @func 0x009FAA38 hkpVehicleManager::~hkpVehicleManager
+// @func 0x009FB358 hkpMultithreadedVehicleManager::~hkpMultithreadedVehicleManager
+VehicleManager::~VehicleManager()
+{
+    for (VehicleInstance* vehicle : m_registeredVehicles)
+        vehicle->removeReference();
+    m_registeredVehicles.clear();
+}
+
+// @func 0x009FAB20 hkpVehicleManager::~hkpVehicleManager (deleting)
+void VehicleManager::destroyAndFree(VehicleManager* manager)
+{
+    const int size = manager->m_memSizeAndFlags;
+    manager->~VehicleManager();
+    hk::MemoryRouter::getInstance().heap().blockFree(manager, size);
+}
+
+// @func 0x009FA970 hkpVehicleManager::addVehicle
+void VehicleManager::addVehicle(VehicleInstance* vehicle)
+{
+    vehicle->addReference();
+    m_registeredVehicles.push_back(vehicle);
+}
+
+// @func 0x009FA8B0 hkpVehicleManager::removeVehicle
+void VehicleManager::removeVehicle(VehicleInstance* vehicle)
+{
+    auto it = std::find(m_registeredVehicles.begin(), m_registeredVehicles.end(), vehicle);
+    if (it != m_registeredVehicles.end()) {
+        *it = m_registeredVehicles.back();
+        m_registeredVehicles.pop_back();
+    }
+    vehicle->removeReference();
 }
 
 } // namespace hk::vehicle

@@ -175,6 +175,7 @@ void Body::SetTransform(const ape::Matrix34& transform)
     Activate();
 }
 
+// @func 0x0091D470 hkpRigidBody::setMotionType
 void Body::SetMotionType(MotionType type)
 {
     m_motionType = type;
@@ -300,8 +301,10 @@ void Body::FireContact(ContactPointEvent& event)
 // Phantom
 // ===========================================================================
 
+// @func 0x009256C0 hkpAabbPhantom::hkpAabbPhantom
 Phantom::Phantom(const ape::Aabb& box) : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Aabb), m_box(box) {}
 
+// @func 0x0092A718 hkpSimpleShapePhantom::hkpSimpleShapePhantom
 Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
     : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Shape), m_transform(transform)
 {

@@ -1137,6 +1137,7 @@ namespace {
 // Index of the bone named `name` (case-insensitive, like Havok's
 // hkaSkeletonUtils::findBoneWithName 0x00A59468 with its default compare),
 // or -1.
+// @func 0x00A59468 hkaSkeletonUtils::findBoneWithName
 int32_t FindBoneNamed(const HkaSkeleton* skeleton, const char* name)
 {
     if (!skeleton || !name)

@@ -21,7 +21,7 @@
 
 namespace agl { class AglRenderTarget; class AglTexture; class AglMaterial; }
 namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
-namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
+namespace ape::world { class ApeCameraDef; class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 namespace ape::xml { class XmlElement; }
 
 namespace sly {
@@ -940,9 +940,19 @@ struct CrowdSeparation {
     // kRadius, falling off linearly with distance (zero without any).
     ape::Vec3 Separation(const ape::Vec3& position) const;
 
+    // The lists swap roles and the new recording list starts empty.
+    void Flip()
+    {
+        std::swap(current, previous);
+        lists[current].clear();
+    }
+    // @func 0x0077CE0C CrowdSeparation::SetCentre
+    void SetCentre(const ape::Vec3& position) { centre = {position.x, position.y, position.z, centre.pad}; }
+
     std::vector<ape::Vec3> lists[2];   // +0x00 / +0x14
     int current = 0;                   // +0x28 list being recorded
     int previous = 1;                  // +0x2C list queries read
+    ape::Vec3 centre{};                // +0x30 player 0's figure (minigame +0x170)
 };
 
 // Minigame of vtable 0x00B20630 (constructor 0x003DCCB4, scripted UI
@@ -969,15 +979,59 @@ public:
     // NOTE: the value's meaning is unknown.
     bool Slot16() override;
 
-    uint32_t field_50 = 0;                            // +0x50
-    uint32_t descWord = 0;                            // +0x54 first word of the goal's data
-    uint32_t field_58 = 0;
+    // Slot 9 (0x003E1020), the game's states (layer 0):
+    //  0 set-up: each player's figure is placed on its ground point (0.7 up,
+    //    2 apart in z) with the SystemCracker gravity factor and filter
+    //    layer 8, the score handed over, and fixed cameras (the camera
+    //    definition named by descWord, CameraDist along its z axis, else
+    //    CameraDist straight above) pushed on the game camera and on each
+    //    split view camera; then 1.
+    //  1 the figures' worlds get -Gravity and the figures stand still for
+    //    0.5 s; then 4 (arcade level without flag bit 20) or 2.
+    //  2 play: the figures update (playing), player 0's score goes to the
+    //    HUD, the cameras follow (split screen or shared); when player 0's
+    //    figure dies a new high score goes to 5, an arcade level to 6,
+    //    otherwise 3 and the game state 5.
+    //  4 the paused overlay: 0x80 resumes (2), 0x40 restarts the level's
+    //    retry job or leaves to the exit level.
+    //  5 high score entry, 6 leaves for the next job (once), 7 game over.
+    // Late update: every spawner path notes whether a player figure is
+    // within 30 units of it (and the closest spline parameter).
+    bool OnMessage(const Message& message) override;
+    // 0x003DF818: per-frame initials entry of a new high score (state 5
+    // without field_8C), as MinigameB20748::EnterInitials; the fourth
+    // letter clears the figures' scores and the carried score and leaves
+    // (state 6).
+    void EnterInitials(float dt);
+    // 0x003E02A0: while split, each playing figure's view camera eases
+    // (a tenth of the gap a frame) to CameraDist * field_60 above it (or
+    // back along the camera definition's z axis), and the figure aims in
+    // that camera's frame.
+    void UpdateSplitCameras();
+    // 0x003E0720: one camera for every playing figure: zoom (field_5C,
+    // 0.87..1.1) out while they spread over half the screen and in while
+    // within 0.4; it frames their mean point (camera definition: eased 0.8
+    // a frame, along its z axis; else a tenth of the gap, straight above)
+    // and every figure aims in its frame.
+    void UpdateSharedCamera();
+    // Split screen (one view per playing pad, only with level flag bit 23 or
+    // Mechanic.SystemCracker.SplitScreen) or the shared view; with
+    // `moveCameras` the matching camera update runs too. `playing` counts
+    // the local players with a character and a connected pad.
+    void ChooseViews(uint32_t playing, bool moveCameras);
+    // Fixed camera over `figure` (camera definition or straight above).
+    camera::FixedCameraMode* MakeFigureCamera(entity::GameCamera* camera, entity::Entity* figure);
+
+    camera::FixedCameraMode* viewCameras[4] = {};     // +0x40 one per split view
+    camera::FixedCameraMode* mainCamera = nullptr;    // +0x50
+    uint32_t descWord = 0;                            // +0x54 first word of the goal's data (camera definition name)
+    const ape::world::ApeCameraDef* cameraDef = nullptr;     // +0x58
     float field_5C = 1.0f;
     float field_60 = 1.0f;
-    uint32_t field_64 = 0;
+    uint32_t field_64 = 0;                            // +0x64 the round's score
     // +0x8D: the figures play (TargetableA state 3 updates only while set).
-    // NOTE: written by the state update 0x003E1020 (not ported).
     bool playing = false;
+    bool leaving = false;                             // +0x8E state 6 has started the next job
     agl::AglTexture* topLayerTexture = nullptr;       // +0x124
     agl::AglRenderTarget* topLayer = nullptr;         // +0x128
     agl::AglRenderTarget* bottomLayer = nullptr;      // +0x12C
@@ -1038,11 +1092,11 @@ public:
     ape::ApeTArray<hud::HudObject*> overlayItems;  // +0x78 HUD elements hidden while the overlay is up
     uint8_t backdropSlot = 0;      // +0xFC desaturation fade of the overlay backdrop
     float rankFieldScale[3] = {};  // +0x100 HUD scale of the new entry's score field
-    ape::Vec3 field_110{};         // +0x110 cleared by EnterHighScore
-    uint32_t field_6C = 0;   // +0x6C NOTE: initials cursor? cleared with the initials
+    ape::Vec3 stickDir{};          // +0x110 stick direction of the initials entry
+    float letterRepeat = 0.0f;     // +0x120 stick repeat delay of the initials entry
+    uint32_t initialsCursor = 0;   // +0x6C
     bool field_8C = false;         // +0x8C
-    bool field_8D = false;         // +0x8D
-    float field_90 = 0.0f;         // +0x90 NOTE: set to 0.6 by EnterHighScore
+    float blinkTime = 0.0f;        // +0x90 0.6 s blink cycle of the initials cursor
 };
 
 // Scene draw of the System Cracker's top layer view (0x003E3428).

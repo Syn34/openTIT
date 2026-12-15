@@ -309,6 +309,7 @@ struct BoxVolume {
     // World-space bounding sphere: (center, radius) with radius = half the box diagonal.
     small::Vec4 BoundingSphere() const;
     bool Contains(const Vec3& p, float margin) const;  // box grown by margin on every side
+    small3::Aabb WorldBounds() const;  // world-space bounds of the transformed box
 };
 
 

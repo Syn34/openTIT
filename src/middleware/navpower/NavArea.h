@@ -18,7 +18,7 @@ namespace navpower::area {
 struct AreaList;
 
 struct Area {
-    uint32_t field_0;      // non-zero while the area is live
+    struct WeakSlot* proxy_0;  // weak proxy of the area (null until first referenced)
     AreaList* subAreas_4;  // dynamic areas carved out of this one (may be null)
     uint32_t field_8;
     const Area* searchParent_C;  // area a breadth-first search reached this one from
@@ -68,6 +68,15 @@ private:
 void InitAreaHeader(Area& a, const small::Vec3& center, float radius, uint32_t edgeCount,
                     bool flag30, uint32_t flagBits, uint32_t planLayer, uint32_t graphIndex,
                     uint32_t includeBits, uint32_t normalVertex);
+
+struct WeakSlot {  // weak proxy: target pointer first (see r23::WeakProxy)
+    void* target_0;
+};
+// Clears the area's weak proxy (holders then see it as gone) and frees its sub-areas.
+void ReleaseArea(Area* area);
+// Frees the sub-area list in *slot (recursively, with each sub-area's own items) and
+// clears the slot.
+void FreeSubAreaList(struct AreaList** slot);
 
 struct AreaList {
     uint32_t count_0;
@@ -130,7 +139,7 @@ struct Space {
 struct AreaHandle {
     const Area* area;
     const Space* space;
-    bool IsLive() const { return area && area->field_0 != 0; }
+    bool IsLive() const { return area && area->proxy_0 != nullptr; }
 };
 
 // Walks the sub-areas of every area in a pointer list (e.g. a graph's dynamic areas).

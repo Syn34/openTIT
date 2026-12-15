@@ -912,7 +912,9 @@ public:
     uint32_t animStreamBytes = 0;               // +0x1281D8 its figures, kept at a reload
     uint32_t animStreamField118 = 0;            // +0x1281DC
     entity::GameCamera* camera = nullptr;       // +0x1281E0 the game camera
-    uint32_t splitViewOwners[kSplitViews] = {}; // +0x1281E4
+    entity::GameCamera* splitCameras[kSplitViews] = {}; // +0x1281E4 camera of each split view
+    // @func 0x0077CE9C SlyGame::SplitCamera
+    entity::GameCamera* SplitCamera(int view) const { return splitCameras[view]; }
     gameplay::Minigame* minigame = nullptr;     // +0x1281F4 the level's game mode
     void* trackPlayer = nullptr;                // +0x1281F8 the level's track player (class not ported)
     ape::ApeGuiFile* guiCommon = nullptr;       // +0x1281FC UI_Common GUI resource

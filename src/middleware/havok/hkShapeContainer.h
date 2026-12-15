@@ -12,6 +12,17 @@ constexpr ShapeKey kInvalidShapeKey = 0xFFFFFFFFu;
 class Shape;
 struct Transform;
 struct Aabb;
+struct ShapeRayCastInput;
+struct ShapeRayCastOutput;
+struct CdBody;
+class RayHitCollector;
+struct Vector4;
+// hkpShape::CalcSizeForSpuInput: what the SPU collision code will be asked to do.
+struct CalcSizeForSpuInput {
+    bool midphaseAgent3Registered = false;
+    bool isFixedOrKeyframed = false;
+    bool hasDynamicMotionSaved = false;
+};
 // Scratch storage a container may build a temporary child shape in (hkpShapeBuffer).
 struct ShapeBuffer {
     alignas(16) std::uint8_t data[512];
@@ -41,6 +52,32 @@ public:
         (void)localToWorld;
         (void)tolerance;
         (void)out;
+    }
+    // Bytes the shape (with any child it carries along) needs on an SPU, or -1 when it
+    // does not fit in `spuBufferSizeLeft` / cannot go there.
+    virtual int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+    {
+        (void)input;
+        (void)spuBufferSizeLeft;
+        return -1;
+    }
+    // max over the shape of dot(point, direction); by default from its bounding box.
+    virtual float getMaximumProjection(const Vector4& direction) const;
+    // Ray against the shape in its own frame; only a hit closer than
+    // output.hitFraction is reported (normal and fraction replaced).
+    virtual bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+    {
+        (void)input;
+        (void)output;
+        return false;
+    }
+    // Same, reporting hits to `collector`; `cdBody` places the shape in the world.
+    virtual void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                      RayHitCollector& collector) const
+    {
+        (void)input;
+        (void)cdBody;
+        (void)collector;
     }
 
     std::uint8_t m_type = 0;   // hkcdShapeType (+0x8)

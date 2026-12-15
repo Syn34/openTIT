@@ -356,6 +356,7 @@ void HkPoseModelSpaceTransforms(const HkaPose* pose, std::vector<HkQsTransform>&
     }
 }
 
+// @func 0x00A56D28 hkaPose::setPoseModelSpace
 void HkPoseSetModelSpaceTransforms(HkaPose* pose, const std::vector<HkQsTransform>& model)
 {
     const int32_t count = std::min(pose->BoneCount(), int32_t(model.size()));
@@ -721,6 +722,21 @@ void HkaPose::SetBoneLocalSpace(int32_t bone, const HkQsTransform& transform)
         modelDirty[i] = 1;
 }
 
+// @func 0x00A56CC8 hkaPose::accessUnsyncedPoseLocalSpace
+std::vector<HkQsTransform>& HkaPose::AccessUnsyncedPoseLocalSpace()
+{
+    modelDirty.assign(local.size(), 1);
+    return local;
+}
+
+// @func 0x00A56DC8 hkaPose::setPoseLocalSpace
+void HkaPose::SetPoseLocalSpace(const std::vector<HkQsTransform>& poseLocal)
+{
+    std::copy_n(poseLocal.begin(), std::min(poseLocal.size(), local.size()), local.begin());
+    modelDirty.assign(local.size(), 1);
+}
+
+// @func 0x00A56E68 hkaPose::setToReferencePose
 void HkaPose::SetToReferencePose()
 {
     const int32_t count = BoneCount();
@@ -786,6 +802,7 @@ void HkRemoveReference(void*) {}
 void HkPoseDelete(HkaPose* pose) { delete pose; }
 // hkaPose::getBoneModelSpace (0x00A571A8). Identity for a missing pose or an
 // out-of-range bone.
+// @func 0x00A571A8 hkaPose::getBoneModelSpace
 void HkPoseBoneModelSpace(HkaPose* pose, int32_t bone, ape::Matrix34& out)
 {
     if (!pose || bone < 0 || bone >= pose->BoneCount())

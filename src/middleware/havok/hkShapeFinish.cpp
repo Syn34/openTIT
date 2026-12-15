@@ -253,6 +253,7 @@ float g_cylinderIntRoundUpThreshold = -1.0f;
 // --- hkcdShape / hkpShapeBase / hkpShape ----------------------------------------------
 
 // @func 0x008FE9A8 hkcdShape::hkcdShape(hkFinishLoadedObjectFlag)
+// @func 0x008FE99C hkcdShape::hkcdShape(hkFinishLoadedObjectFlag) (base object copy)
 void finishCdShape(void*, int)
 {
     // Only the vtable is installed at this level.

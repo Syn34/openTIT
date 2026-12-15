@@ -58,10 +58,12 @@
 namespace sly {
 namespace gameplay {
 
-namespace {
-// Game value 0x010854AC that MinigameB20630's slot 16 tests. NOTE: what
-// writes it is not ported; it stays zero here.
+// Game value 0x010854AC that MinigameB20630's slot 16 tests: a countdown
+// the System Cracker's play state runs down to zero (SystemCrackerGame.cpp).
+// NOTE: what sets it is not ported; it stays zero here.
 float g_value10854AC = 0.0f;
+
+namespace {
 
 // A spawned entity the minigame owns leaves the world with it.
 void ReleaseSpawned(WorldObject*& entity)
@@ -3331,7 +3333,7 @@ bool MinigameB20630::EnterHighScore()
         game::GetJobManager()->RecordArcadeScore(level->field_15CC, highScoreRank);
         std::memset(initials, ' ', 4);
         initials[4] = '\0';
-        field_6C = 0;
+        initialsCursor = 0;
         std::memcpy(table.initials[highScoreRank], initials, 4);
         table.scores[highScoreRank] = static_cast<int32_t>(score);
         // The initials are shown with the first (blank) letter as a dot.
@@ -3345,8 +3347,8 @@ bool MinigameB20630::EnterHighScore()
             board->FieldScale(rankFieldScale, scoreField(highScoreRank));
         }
     }
-    field_90 = 0.6f;
-    field_110 = ape::Vec3{};
+    blinkTime = 0.6f;
+    stickDir = ape::Vec3{};
     return newHighScore;
 }
 
@@ -3370,9 +3372,9 @@ void MinigameB20630::OnGameMessage(const entity::EntityMessage& msg)
         return;
     if (EnterHighScore()) {
         field_8C = true;
-        field_8D = false;
-        field_6C = 0;
-        field_90 = 0.0f;
+        playing = false;
+        initialsCursor = 0;
+        blinkTime = 0.0f;
         SetState(0, 5);
         return;
     }

@@ -82,10 +82,15 @@ struct SweptSphere {
     uint8_t pad_38[0x64 - 0x38];
     small::Vec3 a_64;
     small::Vec3 b_70;
+    small::Vec3 c_7C;  // used by the quad form (QuadOutsideRegion)
+    small::Vec3 d_88;
 };
 // True when the region is enabled and the sphere around the segment midpoint (radius =
 // segment length + radius_34) lies outside it.
 bool SweptSphereOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
+// Same for the quad a, b, c, d: the sphere around its centre reaching its farthest corner
+// (plus radius_34).
+bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
 
 // Default follower tuning (circulation on, 1..2 s, slowness 0.75, bulk 0.2, padding 0.25 units).
 void InitFollowerTune(replay::FollowerTune* tune);
@@ -250,6 +255,8 @@ struct PooledList {
     void DestroyAll();
     // Destroys the first item (from the back) whose key matches.
     void RemoveByKey(uint32_t key);
+    // Destroys every item (under the system lock), then frees the node storage.
+    void Release();
 private:
     void Unlink(Node* node);  // unlinks and returns the node to the pool
 };

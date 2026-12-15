@@ -70,7 +70,9 @@ class TrackedHandleF2C458 : public TrackedHandle {
 public:
     using TrackedHandle::TrackedHandle;
     ~TrackedHandleF2C458() override;
-    float value_8 = 0.0f;
+    float value_8 = 0.0f;  // simulation time step
+    // Vtable slot 2: runs the core system simulation for value_8 seconds.
+    void Simulate();
 };
 // New handle on a fresh, empty reference block, carrying `value`.
 TrackedHandleF2C458* NewValueHandle(float value);

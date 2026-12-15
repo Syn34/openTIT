@@ -11,13 +11,15 @@ public:
     virtual void getLocalTransform(Transform& out) const = 0;
     virtual void setLocalTransform(const Transform& t) = 0;
     // The frame's origin in its parent's space.
-    void getLocalPosition(Vector4& out) const;
+    virtual void getLocalPosition(Vector4& out) const;
 };
 
 class SimpleLocalFrame : public LocalFrame {
 public:
     void getLocalTransform(Transform& out) const override;
     void setLocalTransform(const Transform& t) override;
+    // @func 0x007EE6A4 hkSimpleLocalFrame::getLocalPosition
+    void getLocalPosition(Vector4& out) const override { out = m_transform.translation; }
 
 private:
     Transform m_transform;

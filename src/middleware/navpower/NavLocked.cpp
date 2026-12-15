@@ -1,5 +1,7 @@
 // NavPower locked API entry points. See NavLocked.h.
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound23.h"
+#include "middleware/navpower/NavSpaces.h"
 
 #include <algorithm>
 #include <limits>
@@ -95,6 +97,38 @@ small3::Mat34 Space::Rotation() const {
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 4; ++col) r.m[row][col] = transform_7C.m[row][col];
     return r;
+}
+
+void Space::UpdateTransforms() {
+    small3::BuildTransform(toWorld_3C, orientation_18, position_C);
+    transform_7C = toWorld_3C;
+    r23::InvertRigidTransform(transform_7C);
+}
+
+// @func 0x00677FFC Space::Translate
+void Space::Translate(const Vec3& delta) {
+    position_C = {position_C.x + delta.x, position_C.y + delta.y, position_C.z + delta.z};
+    UpdateTransforms();
+    rotation_28 = r23::QuatFromMatrix(transform_7C);
+}
+
+// @func 0x0067BC00 RelocateWorld
+void RelocateWorld(const Vec3& offset) {
+    NavLock lock;
+    replay::LogRelocateWorld(&offset);
+    // NOTE: the original reads the default space object from the space state (+0x18).
+    const area::Space* space = spaces::SpaceOf(spaces::DefaultSpaceFor("RelocateWorld"));
+    if (space) const_cast<Space*>(reinterpret_cast<const Space*>(space))->Translate(offset);
+}
+
+// @func 0x00678D54 SpaceSetPos
+void SpaceSetPos(SpaceRef* const* handle, const Vec3& pos) {
+    NavLock lock;
+    replay::LogSpaceSetPos(reinterpret_cast<replay::SpaceHandle>(handle), &pos);
+    Space* space = *handle ? (*handle)->space : nullptr;
+    if (!space) return;
+    space->position_C = pos;
+    space->UpdateTransforms();
 }
 
 // ---- repulsors ------------------------------------------------------------------------

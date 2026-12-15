@@ -453,7 +453,7 @@ TrackingRecord* TrackingRecordList::Add() {
     rec->field_44 = 0;
     rec->head_8 = nullptr;
     rec->twin_C = nullptr;
-    rec->field_10 = 0;
+    rec->face_10 = nullptr;
     rec->prev_14 = nullptr;
     rec->next_18 = nullptr;
     rec->field_2C = 0;

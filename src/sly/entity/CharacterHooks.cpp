@@ -70,6 +70,7 @@ float RigidBodyGravityFactor(void* body)
     physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr;
     return b ? b->GravityFactor() : 0.0f;
 }
+// @func 0x0077CDA4 RigidBodySetGravityFactor
 void RigidBodySetGravityFactor(void* body, float factor)
 {
     if (physics::Body* b = body ? static_cast<physics::WorldObject*>(body)->AsBody() : nullptr)

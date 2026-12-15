@@ -1,5 +1,6 @@
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavMover.h"
+#include "middleware/navpower/NavSmall2.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -308,6 +309,15 @@ uint32_t PairHashMap::Find(int32_t key, int32_t value) const {
         i = (i + 1) & mask;
     }
     return mask + 1;
+}
+
+// @func 0x00A7B8A0 PairHashMap::Remove
+int32_t PairHashMap::Remove(int32_t key, int32_t value) {
+    const uint32_t index = Find(key, value);
+    if (index > mask) return 1;
+    // NOTE: same storage layout as small2::KeyTable (entries, count, mask).
+    reinterpret_cast<small2::KeyTable*>(this)->RemoveAt(index);
+    return 0;
 }
 
 static BlockAllocator* g_mapAllocator = nullptr;  // global object at 0x011DF31C

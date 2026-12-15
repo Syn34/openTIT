@@ -198,6 +198,11 @@ struct HkaPose {
     // bone after it (children always follow their parent) go stale.
     void SetBoneLocalSpace(int32_t bone, const HkQsTransform& transform);
     void SetToReferencePose();
+    // hkaPose::accessUnsyncedPoseLocalSpace: the local transforms for writing; every
+    // model-space frame goes stale.
+    std::vector<HkQsTransform>& AccessUnsyncedPoseLocalSpace();
+    // hkaPose::setPoseLocalSpace: replaces every local transform (one per bone).
+    void SetPoseLocalSpace(const std::vector<HkQsTransform>& poseLocal);
     const ape::Matrix34& BoneModelSpace(int32_t bone);
     // hkaPose::setBoneModelSpace (inlined copy 0x0076F9E0): the bone takes
     // `model` in model space; with `propagate` its descendants move along

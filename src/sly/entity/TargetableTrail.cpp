@@ -11,6 +11,7 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/GameMessages.h"
 #include "sly/game/hud/HudMeter.h"
 #include "sly/game/GameMath.h"
 #include "sly/entity/PhysicsHooks.h"
@@ -1142,9 +1143,102 @@ void TargetableA::UpdateControl(float dt)
     }
 }
 
-// TODO(0x00189590 TargetableA::ProcessTouched)
+namespace {
+// The object an entity's field_DC points at (the AI spawner it belongs to);
+// its word +0x50 is non-null while it controls the entity. NOTE: meaning
+// guessed from the knock-back test only.
+struct SpawnerLayout {
+    uint8_t unknown[0x50];
+    void* controlled;
+};
+
+bool SpawnerControls(const Entity* entity)
+{
+    const auto* spawner = static_cast<const SpawnerLayout*>(entity->field_DC);
+    return spawner && spawner->controlled;
+}
+
+constexpr uint32_t kType_Bit1 = 0x002u;        // typeBits[0] bit 1: may be touched while alive-flagged
+constexpr uint32_t kType_Stackable = 0x200u;   // typeBits[0] bit 9: TargetableB
+}
+
+// @func 0x001893C0 TargetableB::Knock
+void TargetableB::Knock(const ape::Vec3& direction)
+{
+    constexpr float kKnockSpeed = 20.0f;
+    if (stacking || field_29E || parent || SpawnerControls(this))
+        return;
+    void* body = GetRenderObject();
+    if (!body)
+        return;
+    RigidBodyActivate(body);
+    RigidBodySetLinearVelocity(body, ape::Vec3{direction.x * kKnockSpeed, 0.0f, direction.z * kKnockSpeed, 0.0f});
+}
+
+// @func 0x00189590 TargetableA::ProcessTouched
 void TargetableA::ProcessTouched(float /*dt*/)
 {
+    constexpr uint32_t kScript_PickedUp = 0xB94AE51Bu;
+    constexpr uint32_t kMsgKey_PickUp = 0x0C8B8AB8u;
+    constexpr uint32_t kMsg_PickUp = 0x047DD800u;
+
+    for (int i = 0; i < field_68C.size; ++i) {
+        auto* target = static_cast<TargetableB*>(field_68C.data[i]);
+        if (!target)
+            continue;
+        const bool alive = target->flags & kEnt_Alive;
+        if ((target->typeBits[0] & kType_Bit1) && (target->IsDead() || !alive))
+            continue;
+        if (!(target->typeBits[0] & kType_Stackable) || target->IsDead())
+            continue;
+
+        if (target->stacking && !target->parent && !target->holder) {
+            // A free stack base: picked up onto the model part (one at a time).
+            if (held)
+                continue;
+            ape::world::ApeObj* part = FindModelPart();
+            if (!part)
+                continue;
+            target->stackObject = part;
+            held = target;
+            target->holder = this;
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(held->GetAnimScript()))
+                script->SetStateAndUpdate(kScript_PickedUp);
+            if (ape::ApeAnimScriptInstance* script = StartScript(target->nameHash, 0, true))
+                script->Update(1.0f / 60.0f);
+            PostToListeners(this, kMsgKey_PickUp, kMsg_PickUp, 0);
+            continue;
+        }
+
+        // Anything else hurts the figure (while it plays) and is hurt or knocked away.
+        EntityHitRecord hit;
+        hit.source = target;
+        hit.reaction = 0;
+        hit.damageBits = 0;
+        hit.flags = uint16_t((1u << 13) | ((target->classBits & 1) ? EntityHitRecord::kHit_FromPlayer : 0));
+        hit.vec10 = target->transform.translation;
+        hit.data.impact.direction = {0.0f, 1.0f, 0.0f, 0.0f};    // console global 0x01164B60
+        hit.data.impact.direction2 = {0.0f, 0.0f, 0.0f, 0.0f};   // console global 0x01164B40 (assumed zero)
+        hit.data.impact.damage = target->field_214;
+        hit.data.impact.push = 0.0f;
+        hit.data.impact.flags_48 = 0;
+        hit.data.impact.linked = nullptr;
+        if (GetTargetState() == 3)
+            OnHitCategory1(hit);
+
+        if (target->field_29E) {
+            target->Damage(target->maxHealth, this, 0);
+        } else if (target->GetRenderObject() && target->GetTurnRate() > 0.0f) {
+            ape::Vec3 away = {target->transform.translation.x - transform.translation.x,
+                              target->transform.translation.y - transform.translation.y,
+                              target->transform.translation.z - transform.translation.z, 0.0f};
+            const float len = std::sqrt(away.x * away.x + away.y * away.y + away.z * away.z);
+            if (len > 0.0f) {
+                away = {away.x / len, away.y / len, away.z / len, 0.0f};
+                target->Knock(away);
+            }
+        }
+    }
     field_68C.size = 0;
 }
 

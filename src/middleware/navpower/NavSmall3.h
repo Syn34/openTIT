@@ -326,6 +326,8 @@ struct PairHashMap {
     int32_t field_4;  // negative when the storage is not owned
     uint32_t mask;
     uint32_t Find(int32_t key, int32_t value) const;  // bucket index, or mask+1
+    // Removes the pair; 0 on success, 1 when it is not in the map (Havok result codes).
+    int32_t Remove(int32_t key, int32_t value);
     void ReleaseStorage();
 };
 // Allocator object used for the map storage (a global object in the original).

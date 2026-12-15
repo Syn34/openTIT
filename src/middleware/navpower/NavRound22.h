@@ -297,15 +297,22 @@ extern spatial::AreaFilter g_snapFilter;  // NOTE: NavPower global 0x011AD1AC
 void SnapIntoClosestArea(spatial::SpaceGraphs& layer, Vec3* point, float radius);
 
 // Creates an empty pooled list owner (vtable 0x00F2C488) with its list.
-struct PooledListHolder {
-    virtual ~PooledListHolder() = default;
+struct PooledListHolder : small::Base00F2C4D8 {
+    ~PooledListHolder() override;
+    static void operator delete(void* p) { small::FreeNavObject(p); }
+    struct Owned {  // destroyed through vtable slot 1
+        virtual void Slot0() {}
+        virtual void Destroy() = 0;
+    };
     r18::PooledList* list_4 = nullptr;
-    uint32_t field_8 = 0;
+    Owned* owned_8 = nullptr;
     bool field_C = false;
     uint32_t field_10 = 0;
     int32_t field_14 = 3;
-    bool field_18 = true;
+    bool active_18 = true;
     uint32_t field_1C = 0;
+    // Switching off destroys every item of the list.
+    void SetActive(bool active);
 };
 PooledListHolder* CreatePooledListHolder();
 

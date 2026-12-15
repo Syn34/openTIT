@@ -1,5 +1,6 @@
 #include <array>
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndLog.h"
 
 #include <cfenv>
 #include <cmath>
@@ -20,6 +21,37 @@ uint32_t GetGlobal11D8D54() { return g_global11D8D54; }
 
 // @func 0x006D9E14 ResetPairF8DB38
 void ResetPairF8DB38() { g_pairF8DB38[0] = g_pairF8DB38[1] = 0; }
+
+BussPreset g_bussPresets[64] = {};  // NOTE: capacity not known
+BussPresetType g_bussPresetTypes[4] = {};
+
+// @func 0x006D9E30 ApplyBussPreset
+int32_t ApplyBussPreset(const char* name, uint32_t arg) {
+    if (!g_pairF8DB38[0]) return 0;
+    const uint32_t hash = Crc32OfString(name);
+    for (uint32_t i = 0; i < g_pairF8DB38[1]; ++i) {
+        const BussPreset& preset = g_bussPresets[i];
+        if (preset.nameHash_4 != hash) continue;
+        if (!preset.data_0) {
+            ErrorPrintf("snd_bfgApplyBussPresetByIndex(): No data for preset '%s' on this platform.\n",
+                             preset.name_8);
+            return 0;
+        }
+        for (const BussPresetType& type : g_bussPresetTypes)
+            if (type.typeId_0 == preset.type_C && type.apply_C) return type.apply_C(preset.data_0, arg, preset.name_8);
+        return 0;
+    }
+    return 0;
+}
+
+// @func 0x006D7468 SndBfgApplyBussPreset
+int32_t SndBfgApplyBussPreset(const char* name, uint32_t arg) {
+    if (!name) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0x1D97);
+        return 0;  // NOTE: the original carries on unless its error flag (0x00F8DAD8) is set
+    }
+    return ApplyBussPreset(name, arg);
+}
 
 // @func 0x006F4604 IsReadyAndNotBusy
 bool IsReadyAndNotBusy() { return g_ready && !g_busy; }
@@ -376,6 +408,37 @@ uint32_t Crc32(const uint8_t* data, uint32_t length, uint32_t crc) {
     for (uint32_t i = 0; i < length; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
     return ~crc;
 }
+
+// @func 0x0070B0F4 Crc32OfString
+uint32_t Crc32OfString(const char* text) {
+    return Crc32(reinterpret_cast<const uint8_t*>(text), static_cast<uint32_t>(std::strlen(text)), 0);
+}
+
+// @func 0x0070ADD8 NextSiblingGroup
+const RecordHeader* NextSiblingGroup(const RecordHeader* record) {
+    const RecordHeader* r = NextSiblingRecord(record);
+    while (r && r->type != 1) r = NextSiblingRecord(r);
+    return r;
+}
+
+namespace {
+const RecordHeader* FirstChildOfType(const RecordHeader* group, uint8_t type) {
+    const RecordHeader* r = nullptr;
+    if (group->type == 1) {
+        const auto* first = reinterpret_cast<const RecordHeader*>(reinterpret_cast<const uint8_t*>(group) + 8);
+        if (first->type != 2) r = first;  // an immediate close means no children
+    }
+    while (r && r->type != type) r = NextSiblingRecord(r);
+    return r;
+}
+}  // namespace
+
+// @func 0x0070AD6C FirstChildGroup
+const RecordHeader* FirstChildGroup(const RecordHeader* group) { return FirstChildOfType(group, 1); }
+// @func 0x0070AE18 FirstChildType3
+const RecordHeader* FirstChildType3(const RecordHeader* group) { return FirstChildOfType(group, 3); }
+// @func 0x0070AE84 FirstChildType4
+const RecordHeader* FirstChildType4(const RecordHeader* group) { return FirstChildOfType(group, 4); }
 
 // @func 0x007160E4 BitSet::Init
 int BitSet::Init(uint32_t bitCount) {

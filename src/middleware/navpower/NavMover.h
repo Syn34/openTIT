@@ -206,6 +206,9 @@ struct Mover {
     void ForwardSlot11();
     void ForwardSlot12();
     void ForwardSlot13();
+    // Mode 1 only: true when the +0x2F8 behaviour reports slot 29 and the active behaviour's
+    // position is within 15 radii of the start position.
+    bool IsNearStartInModeOne();
 };
 
 // Locked API entry: logs the destruction for replay and destroys the mover.

@@ -21,6 +21,17 @@ struct ContactPoint;
 struct ContactPointProperties;
 struct ToiProperties;
 struct ConstraintOwner;
+struct LinearCastCollisionInput;
+class CdPointCollector;
+
+// hkpCdBodyPairCollector: receives overlapping body pairs; m_earlyOut stops the query.
+class CdBodyPairCollector {
+public:
+    virtual ~CdBodyPairCollector() = default;
+    virtual void addCdBodyPair(const struct CdBody& a, const struct CdBody& b) = 0;
+
+    bool m_earlyOut = false;
+};
 using ContactPointId = std::uint16_t;
 using Result = int;   // hkResult: 0 = success
 
@@ -54,6 +65,14 @@ public:
     virtual void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                              CollisionConstraintOwner& owner) {}
     virtual void invalidateTim(const CollisionInput& input) {}
+    // One-off queries between the two bodies: overlapping pairs, closest points and a
+    // linear cast of A along its path.
+    virtual void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                 CdBodyPairCollector& collector) {}
+    virtual void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                  CdPointCollector& collector) {}
+    virtual void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                            CdPointCollector& collector, CdPointCollector* startCollector) {}
 
 protected:
     void* m_contactMgr = nullptr;
@@ -72,9 +91,44 @@ public:
     void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                      CollisionConstraintOwner& owner) override;
     void invalidateTim(const CollisionInput& input) override;
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
+
+protected:
+    // Body A's transform shape child, placed by A's transform and the shape's own.
+    struct ChildBody {
+        Transform transform;
+        CdBody body;
+    };
+    static void makeChildBody(const CdBody& a, ChildBody& out);
+    CollisionAgent& childAgent() const { return *m_childAgent; }
 
 private:
+
     CollisionAgent* m_childAgent = nullptr;
+};
+
+// hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
+// each pair the right way round to the real collector and adopts its early-out.
+class SymmetricAgentFlipBodyCollector : public CdBodyPairCollector {
+public:
+    explicit SymmetricAgentFlipBodyCollector(CdBodyPairCollector& collector) : m_collector(collector) {}
+    void addCdBodyPair(const CdBody& a, const CdBody& b) override;
+
+private:
+    CdBodyPairCollector& m_collector;
+};
+
+// hkpSymmetricAgent<hkpTransformAgent>: the transform shape is body B; the transform
+// agent runs with the bodies swapped.
+class SymmetricTransformAgent : public TransformAgent {
+public:
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
 };
 
 // hkpContactMgr: receives the contact points an agent produces.

@@ -158,6 +158,8 @@ struct SpaceModule {
     virtual void Simulate(float simTime) = 0;     // slot 3
 };
 struct Space {
+    Vec3 position_C{};                           // origin of the space in the world
+    small3::QuatWxyz orientation_18{1, 0, 0, 0};  // orientation of the space in the world
     small3::QuatWxyz rotation_28{1, 0, 0, 0};
     uint32_t userData_38 = 0;
     small3::Mat44 toWorld_3C{};    // space -> world
@@ -166,11 +168,21 @@ struct Space {
     int32_t moduleCount_C0 = 0;
     small3::Mat34 Rotation() const;
     small3::Mat34 ToWorldRotation() const;
+    // Rebuilds toWorld_3C from position and orientation and transform_7C as its inverse.
+    void UpdateTransforms();
+    // Moves the space by `delta`; rotation_28 is refreshed from the world -> space transform.
+    void Translate(const Vec3& delta);
 };
+
 struct SpaceRef {     // what a space handle points at
     Space* space;
 };
 void SpaceSetUserData(SpaceRef* const* handle, uint32_t userData);
+// Public API: shifts the default space by `offset` (reports an error first when the default
+// space was disabled; the call still goes ahead).
+void RelocateWorld(const Vec3& offset);
+// Public API: moves a space to `pos` (world). No-op for a dead handle.
+void SpaceSetPos(SpaceRef* const* handle, const Vec3& pos);
 // Advances one space by `simTime` (marks the system as simulating, logs the call).
 void SpaceSimulate(SpaceRef* const* handle, float simTime);
 extern bool g_simulating;  // NOTE: system +0x2C -> +0x10

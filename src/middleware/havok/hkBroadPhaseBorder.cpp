@@ -9,6 +9,7 @@ namespace hk {
 
 // Drops the six border phantoms, then frees the list of exiting entities.
 // @func 0x00940D88 hkpBroadPhaseBorder::~hkpBroadPhaseBorder
+// @func 0x00940F24 hkpBroadPhaseBorder::~hkpBroadPhaseBorder (base object copy)
 BroadPhaseBorder::~BroadPhaseBorder()
 {
     for (const ReferencedObject*& phantom : m_phantoms) {

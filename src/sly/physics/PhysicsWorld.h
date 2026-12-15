@@ -305,6 +305,7 @@ public:
     bool IsActive() const { return m_active; }
 
     float Mass() const { return m_mass; }
+    // @func 0x0091D618 hkpRigidBody::setMass
     void SetMass(float mass) { m_mass = mass > 0.0f ? mass : 1.0f; }
     float Friction() const { return m_friction; }
     // @func 0x0091D694 hkpEntity::setFriction
@@ -398,8 +399,10 @@ public:
 
     PhantomKind Kind() const { return m_kind; }
     const ape::Aabb& Box() const { return m_box; }
+    // @func 0x00924B90 hkpAabbPhantom::setAabb
     void SetBox(const ape::Aabb& box) { m_box = box; }
     const ape::Matrix34& Transform() const { return m_transform; }
+    // @func 0x00929E98 hkpShapePhantom::setTransform
     void SetTransform(const ape::Matrix34& transform) { m_transform = transform; }
 
     ape::Aabb WorldBounds() const override;

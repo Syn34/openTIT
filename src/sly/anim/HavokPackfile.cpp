@@ -533,6 +533,7 @@ HkaSkeletonMapper* HkPackfileResource::BuildMapper(const Location& at)
 }
 
 // hkRootLevelContainer::findObjectByType: the first variant of the class.
+// @func 0x00802B08 hkRootLevelContainer::findObjectByType
 void* HkPackfileResource::FindByClass(const char* className)
 {
     for (const Variant& v : variants) {

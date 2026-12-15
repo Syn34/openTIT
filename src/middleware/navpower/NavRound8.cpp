@@ -131,6 +131,9 @@ CountedObjectF2C428* NewCountedObject() {
     return o;
 }
 
+// @func 0x0062438C BoxVolume::WorldBounds
+small3::Aabb BoxVolume::WorldBounds() const { return small3::TransformAabb(bounds_C4, toWorld_44); }
+
 // @func 0x00A74CD0 ProxyBufferOwner::~ProxyBufferOwner
 // @func 0x00A74A08 ProxyBufferOwner::~ProxyBufferOwner  (deleting destructor)
 ProxyBufferOwner::~ProxyBufferOwner() {
