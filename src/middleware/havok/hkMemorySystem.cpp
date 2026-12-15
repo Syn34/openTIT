@@ -17,6 +17,26 @@ MemorySystem& MemorySystem::getInstance() { return *s_instance; }
 // @func 0x007D3B74 hkMemorySystem::replaceInstance
 void MemorySystem::replaceInstance(MemorySystem* system) { s_instance = system; }
 
+MemorySystem* MemoryInitUtil::s_system = nullptr;
+void (*MemoryInitUtil::s_onQuit)() = nullptr;
+
+// @func 0x007D3C5C hkMemoryInitUtil::quit
+Result MemoryInitUtil::quit()
+{
+    Result result = kSuccess;
+    if (s_system) {
+        result = s_system->mainQuit(3);
+        delete s_system;
+        s_system = nullptr;
+        MemorySystem::replaceInstance(nullptr);
+    }
+    if (s_onQuit) {
+        s_onQuit();
+        s_onQuit = nullptr;
+    }
+    return result;
+}
+
 // @func 0x007D3BAC hkMemorySystem::garbageCollect
 void MemorySystem::garbageCollect()
 {

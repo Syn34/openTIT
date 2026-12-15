@@ -224,9 +224,16 @@ bool IsLimitReached(LimitedHolder* const* const* handle);
 
 // Circular doubly linked list of values with a sentinel node; nodes come from the list's
 // own pool (12-byte nodes, 100 per chunk).
+// Objects kept in a PooledList: destroyed through vtable slots 2 (shut down) and 1 (delete).
+struct PooledItem {
+    virtual void Slot0() {}
+    virtual void Destroy() = 0;
+    virtual void Shutdown() = 0;
+    uint32_t key_4;
+};
 struct PooledList {
     struct Node {
-        uint32_t value_0;
+        PooledItem* value_0;
         Node* prev_4;
         Node* next_8;
     };
@@ -237,7 +244,14 @@ struct PooledList {
 
     void Init();
     // Inserts `value` right after the sentinel (under the system lock).
-    void PushFront(uint32_t value);
+    void PushFront(PooledItem* value);
+    // Shuts down and destroys every item, newest-last first; the lock is released between
+    // items so other threads can get in.
+    void DestroyAll();
+    // Destroys the first item (from the back) whose key matches.
+    void RemoveByKey(uint32_t key);
+private:
+    void Unlink(Node* node);  // unlinks and returns the node to the pool
 };
 
 // Object that keeps a heap copy of a name at +0x10 (the navigator; the mover keeps its own

@@ -219,6 +219,16 @@ struct RecordHeader {
     uint16_t length;
 };
 const RecordHeader* FindRecordType1(const uint8_t* block);
+// Records nest: type 1 opens a group, type 2 closes it, type 0xA ends the block. Returns the
+// record following `record` (skipping its group if it opens one), or null at the end of the
+// enclosing group or block.
+const RecordHeader* NextSiblingRecord(const RecordHeader* record);
+// Returns `data` if it is a well-formed "BXL2" block of `size` bytes (magic first, end
+// record last), else null.
+const uint8_t* ValidateBxl2Block(const uint8_t* data, uint32_t size);
+// Standard CRC-32 (reflected, polynomial 0xEDB88320) of `length` bytes, continuing from
+// `crc` (0 to start). A null buffer gives 0.
+uint32_t Crc32(const uint8_t* data, uint32_t length, uint32_t crc);
 
 struct BitSet {
     uint32_t count_0, words_4, field_8;

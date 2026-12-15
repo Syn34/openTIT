@@ -324,3 +324,104 @@ const Vector4* TriangleShape::getCollisionSpheres(Vector4* buffer) const
 }
 
 } // namespace hk
+
+// ---------------------------------------------------------------------------
+// Ray casts through the convex wrappers: the ray is moved into the child's frame,
+// cast against the child one shape-key level down, and the hit is moved back.
+
+namespace hk {
+
+namespace {
+
+Vector4 normalized3(const Vector4& v)
+{
+    const float lengthSq = v.lengthSquared3();
+    if (lengthSq <= 0.0f)
+        return {0.0f, 0.0f, 0.0f, 0.0f};
+    const float inv = 1.0f / std::sqrt(lengthSq);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+
+ShapeRayCastInput withEnds(const ShapeRayCastInput& input, const Vector4& from, const Vector4& to)
+{
+    ShapeRayCastInput out = input;
+    out.m_from = {{from.x, from.y, from.z, input.m_from.v[3]}};
+    out.m_to = {{to.x, to.y, to.z, input.m_to.v[3]}};
+    return out;
+}
+
+Vector4 toVector(const RayVector& r) { return {r.v[0], r.v[1], r.v[2], r.v[3]}; }
+
+} // namespace
+
+// @func 0x0089C24C hkpConvexTranslateShape::castRay
+bool ConvexTranslateShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const ShapeRayCastInput local =
+        withEnds(input, toVector(input.m_from) - m_translation, toVector(input.m_to) - m_translation);
+    output.changeLevel(+1);
+    const bool hit = child().castRay(local, output);
+    output.changeLevel(-1);
+    if (hit)
+        output.setKey(0);
+    return hit;
+}
+
+// The child is cast as a body placed by the parent's transform followed by the
+// translation, so the hits it reports are already in world space.
+// @func 0x0089BE28 hkpConvexTranslateShape::castRayWithCollector
+void ConvexTranslateShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                                RayHitCollector& collector) const
+{
+    const ShapeRayCastInput local =
+        withEnds(input, toVector(input.m_from) - m_translation, toVector(input.m_to) - m_translation);
+
+    Transform translation;
+    static_cast<Matrix3&>(translation.rotation) = Matrix3::identity();
+    translation.translation = m_translation;
+    Transform childToWorld;
+    childToWorld.setMul(*static_cast<const Transform*>(cdBody.m_motion), translation);
+
+    const CdBody childBody{m_childShape, 0, &childToWorld, &cdBody};
+    child().castRayWithCollector(local, childBody, collector);
+}
+
+// The ray goes into the child's frame through the inverse rotation and scale; the hit
+// fraction is unchanged by the affine map, the normal comes back through the
+// inverse-transpose (divide by scale, rotate) and is renormalized.
+// @func 0x0089AC78 hkpConvexTransformShape::castRay
+bool ConvexTransformShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const Vector4& s = m_transform.scale;
+    const auto toChild = [&](const Vector4& p) {
+        const Vector4 r = rotatedInverseDir(m_transform.rotation, p - m_transform.translation);
+        return Vector4{r.x / s.x, r.y / s.y, r.z / s.z, 0.0f};
+    };
+    const ShapeRayCastInput local = withEnds(input, toChild(toVector(input.m_from)), toChild(toVector(input.m_to)));
+
+    output.changeLevel(+1);
+    const bool hit = child().castRay(local, output);
+    output.changeLevel(-1);
+    if (hit) {
+        const Vector4 n{output.normal.x / s.x, output.normal.y / s.y, output.normal.z / s.z, 0.0f};
+        output.normal = normalized3(rotatedDir(m_transform.rotation, n));
+        output.setKey(0);
+    }
+    return hit;
+}
+
+// Casts against itself and reports the hit (normal in world space) for the child body.
+// @func 0x0089A5F0 hkpConvexTransformShape::castRayWithCollector
+void ConvexTransformShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                                RayHitCollector& collector) const
+{
+    ShapeRayCastOutput output;
+    if (!castRay(input, output))
+        return;
+    const Transform& bodyToWorld = *static_cast<const Transform*>(cdBody.m_motion);
+    output.normal = rotatedDir(bodyToWorld.rotation, output.normal);
+    const CdBody childBody{m_childShape, 0, cdBody.m_motion, &cdBody};
+    collector.addRayHit(childBody, output);
+}
+
+} // namespace hk

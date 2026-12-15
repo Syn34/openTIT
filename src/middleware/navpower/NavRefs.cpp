@@ -38,6 +38,7 @@ void RefPtr::Release() {
     block = nullptr;
 }
 
+// @func 0x00637D14 RefPtr::Assign
 // @func 0x0062FCC8 RefPtr::Assign
 // @func 0x0062FF90 RefPtr::Assign
 // @func 0x00679720 RefPtr::Assign
@@ -48,6 +49,39 @@ RefPtr* RefPtr::Assign(const RefPtr& other) {
         block = other.block;
         if (block) block->refsAndFlags_4 += RefBlock::kCountUnit;
     }
+    return this;
+}
+
+namespace {
+// The object's reference block, created and linked to the object when it has none.
+RefBlock* BlockOf(ObjectWithBlock* object) {
+    if (object->block_4) return object->block_4;
+    // NOTE: the original keeps the two low flag bits of the recycled memory; a fresh
+    // block starts with them clear here.
+    void* mem = r8::Memory().Allocate(sizeof(async::TrackedState), small2::g_defaultTag);
+    auto* state = new (mem) async::TrackedState{};
+    state->Link(reinterpret_cast<async::LinkPartner*>(object));
+    return reinterpret_cast<RefBlock*>(state);
+}
+}  // namespace
+
+// @func 0x00630104 RefPtr::SetObject
+RefPtr* RefPtr::SetObject(ObjectWithBlock* object) {
+    if (block) {
+        if (block->object_0 == reinterpret_cast<RefTarget*>(object)) return this;
+        DropReference(block);
+    }
+    block = object ? BlockOf(object) : nullptr;
+    if (block) block->refsAndFlags_4 += RefBlock::kCountUnit;
+    return this;
+}
+
+// @func 0x00679488 RefPtr::InitFromObject
+RefPtr* RefPtr::InitFromObject(ObjectWithBlock* object) {
+    RefBlock* target = object ? BlockOf(object) : nullptr;
+    api::NavLock lock;
+    block = target;
+    if (block) block->refsAndFlags_4 += RefBlock::kCountUnit;
     return this;
 }
 

@@ -54,6 +54,19 @@ void PodArray<T>::Reserve(int32_t n) {
 
 // @func 0x00A757C8 PodArray<BuildTask>::PushBack
 // @func 0x00A6C1C0 PodArray<BvhItem>::PushBack
+// Further copies of PushBack for other record sizes (element types not modelled yet;
+// instantiated with PodWords<N> below):
+// @func 0x00A73748 PodArray<PodWords<2>>::PushBack
+// @func 0x00A73950 PodArray<PodWords<2>>::PushBack
+// @func 0x00A6D810 PodArray<PodWords<3>>::PushBack
+// @func 0x00A77FA8 PodArray<PodWords<3>>::PushBack
+// @func 0x00A75560 PodArray<PodWords<3>>::PushBack
+// @func 0x00A6A950 PodArray<PodWords<4>>::PushBack
+// @func 0x00A6BF08 PodArray<PodWords<6>>::PushBack
+// @func 0x00A72388 PodArray<PodWords<7>>::PushBack
+// @func 0x00A6DA58 PodArray<PodWords<9>>::PushBack
+// @func 0x00A760A8 PodArray<PodWords<10>>::PushBack
+// @func 0x00A75CF0 PodArray<PodWords<13>>::PushBack
 template <typename T>
 void PodArray<T>::PushBack(const T& value) {
     if (count == capacity) {
@@ -416,18 +429,33 @@ OwnedRecord* OwnedRecordList::Add(void* owner) {
     return rec;
 }
 
+// @func 0x0065B128 OwnedRecordList::Remove
+void OwnedRecordList::Remove(OwnedRecord* record) {
+    if (head_8 == record) head_8 = record->next_0;
+    if (record->prev_4) record->prev_4->next_0 = record->next_0;
+    if (record->next_0) record->next_0->prev_4 = record->prev_4;
+    record->flags_34 |= 0x40000000u;
+    record->items_24.Release();
+    *reinterpret_cast<void**>(record) = pool_14->freeList_10;  // free-list link in the first word
+    pool_14->freeList_10 = record;
+}
+
 // @func 0x0065B980 TrackingRecordList::Add
 TrackingRecord* TrackingRecordList::Add() {
     auto* rec = static_cast<TrackingRecord*>(pool_10->Take());
     for (uint32_t& v : rec->vector_20) v = 0;
     rec->id_34 = -1;
     rec->field_30 = 0;
-    rec->field_1C = 0;
+    rec->face_1C = nullptr;
     rec->flags_48 = (rec->flags_48 & 0x207u) | 0x200u;
     rec->next_0 = nullptr;
     rec->prev_4 = nullptr;
     rec->field_44 = 0;
-    for (uint32_t& v : rec->fields_8) v = 0;
+    rec->head_8 = nullptr;
+    rec->twin_C = nullptr;
+    rec->field_10 = 0;
+    rec->prev_14 = nullptr;
+    rec->next_18 = nullptr;
     rec->field_2C = 0;
     for (uint32_t& v : rec->fields_38) v = 0;
     if (head_4) {
@@ -1082,6 +1110,14 @@ const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& 
 }
 
 template struct PodArray<BvhItem>;
+template struct PodArray<PodWords<2>>;
+template struct PodArray<PodWords<3>>;
+template struct PodArray<PodWords<4>>;
+template struct PodArray<PodWords<6>>;
+template struct PodArray<PodWords<7>>;
+template struct PodArray<PodWords<9>>;
+template struct PodArray<PodWords<10>>;
+template struct PodArray<PodWords<13>>;
 template struct PodArray<NearestEntry>;
 template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;

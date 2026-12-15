@@ -35,6 +35,11 @@ struct PodArray {
     void PushBack(const T& value);
     void Release();  // frees the storage (count/capacity reset)
 };
+// Plain records of N words, for PodArray copies whose element type is not modelled yet.
+template <int N>
+struct PodWords {
+    uint32_t w[N];
+};
 
 // ---- closest point on an area --------------------------------------------------------
 
@@ -361,14 +366,22 @@ struct OwnedRecordList {
     uint32_t pad_C[2];
     NodePool* pool_14;
     OwnedRecord* Add(void* owner);
+    // Unlinks the record, marks it removed (flag bit 30), frees its items and returns it to
+    // the pool.
+    void Remove(OwnedRecord* record);
 };
 
 // Pool-allocated tracking record list (head at +4, pool at +0x10), newest first.
 struct TrackingRecord {
     TrackingRecord* next_0;
     TrackingRecord* prev_4;
-    uint32_t fields_8[5];  // +0x08..+0x18
-    uint32_t field_1C;
+    // Half-edge view (InsertDiagonal): head vertex, twin, face neighbours and face.
+    void* head_8;
+    TrackingRecord* twin_C;
+    uint32_t field_10;
+    TrackingRecord* prev_14;
+    TrackingRecord* next_18;
+    void* face_1C;
     uint32_t vector_20[3];
     uint32_t field_2C;
     uint32_t field_30;

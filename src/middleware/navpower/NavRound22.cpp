@@ -17,7 +17,13 @@
 namespace navpower::r22 {
 
 // @func 0x0067C67C PooledListOwner::Add
-void PooledListOwner::Add(uint32_t value) { list_4->PushFront(value); }
+void PooledListOwner::Add(r18::PooledItem* value) { list_4->PushFront(value); }
+
+// @func 0x0067C654 PooledListOwner::DestroyAll
+void PooledListOwner::DestroyAll() { list_4->DestroyAll(); }
+
+// @func 0x00A773C0 PooledListOwner::RemoveByKey
+void PooledListOwner::RemoveByKey(uint32_t key) { list_4->RemoveByKey(key); }
 
 // @func 0x00A78B98 StoredPose::ToMatrix
 void StoredPose::ToMatrix(small3::Mat44& out) const { small3::BuildTransform(out, rotation_18, position_C); }
@@ -191,6 +197,9 @@ void SmallArrayBase::Reserve(int32_t numElements, int32_t elemSize) {
     capacityAndFlags_6 = uint16_t((capacityAndFlags_6 & kUserFlag) | numElements);
 }
 
+// @func 0x00A7AF98 SmallArrayBase::Grow
+void SmallArrayBase::Grow(int32_t elemSize) { Reserve(size_4 ? size_4 * 2 : 1, elemSize); }
+
 // @func 0x006C23D8 LinkReservation::~LinkReservation
 // @func 0x006C2248 LinkReservation::~LinkReservation  (deleting destructor)
 LinkReservation::~LinkReservation() {
@@ -303,6 +312,22 @@ void PositionTrail::Add(const Vec3& p) {
         slot = head_2EE0;
     }
     points_0[slot] = p;
+}
+
+spatial::AreaFilter g_snapFilter{};
+
+// @func 0x0061013C SnapIntoClosestArea
+void SnapIntoClosestArea(spatial::SpaceGraphs& layer, Vec3* point, float radius) {
+    const area::Area* a = spatial::FindClosestArea(layer, *point, &g_snapFilter, radius);
+    if (!a) return;
+    const Vec3 onArea = spatial::ClosestPointOnArea(*a, *point, nullptr);
+    const float dx = onArea.x - point->x, dy = onArea.y - point->y, dz = onArea.z - point->z;
+    if (radius < std::sqrt(dx * dx + dy * dy + dz * dz)) return;
+    const Vec3 toCentre{a->center_10.x - onArea.x, a->center_10.y - onArea.y, a->center_10.z - onArea.z};
+    const float len = std::sqrt(toCentre.x * toCentre.x + toCentre.y * toCentre.y + toCentre.z * toCentre.z);
+    if (len <= 1.0842022e-19f) return;
+    const float step = std::min(small2::GetCurrentContextValue() * 0.001f, len) / len;
+    *point = Vec3{onArea.x + toCentre.x * step, onArea.y + toCentre.y * step, onArea.z + toCentre.z * step};
 }
 
 // @func 0x00A76C60 DebugPrint

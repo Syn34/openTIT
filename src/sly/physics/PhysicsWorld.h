@@ -307,6 +307,7 @@ public:
     float Mass() const { return m_mass; }
     void SetMass(float mass) { m_mass = mass > 0.0f ? mass : 1.0f; }
     float Friction() const { return m_friction; }
+    // @func 0x0091D694 hkpEntity::setFriction
     void SetFriction(float value) { m_friction = value; }
     float Restitution() const { return m_restitution; }
     void SetRestitution(float value) { m_restitution = value; }

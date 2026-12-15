@@ -79,6 +79,9 @@ public:
     // 18 spheres: eight around each end disc plus one at each end centre. Returns the
     // end of the written range.
     ape::Vec4* getCollisionSpheres(ape::Vec4* spheresOut) const;
+    // Ray from `from` to `to` in the cylinder's frame. `fractionInOut` holds the best
+    // hit so far and is only replaced (with the surface normal) by a closer hit.
+    bool castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut, ape::Vec3& normalOut) const;
 };
 
 class ConvexVerticesShape : public ConvexShapeAdapter {

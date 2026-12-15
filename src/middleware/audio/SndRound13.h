@@ -80,7 +80,9 @@ struct DecodeState {
 // MultiStream stream handlers (snd_stream.cpp): an array of 0x58C-byte records that begin
 // with the sound instance of the stream (handle type 4, slot in bits 16..23).
 struct StreamHandler {
-    uint8_t pad_0[0x245];
+    uint8_t pad_0[0x240];
+    uint32_t busy_240;      // non-zero while the handler has work in flight
+    uint8_t pad_244;
     uint8_t topOfTree_245;  // set on the root handler of a stream tree
     uint8_t pad_246[0x57C - 0x246];
     struct Stream* stream_57C;

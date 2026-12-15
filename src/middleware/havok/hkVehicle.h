@@ -205,6 +205,9 @@ public:
 // into and out of the world.
 class WheelCollide : public ReferencedObject {
 public:
+    // hkpVehicleWheelCollide::WheelCollideType
+    enum class Type : std::uint8_t { Invalid = 0, RayCast = 1, LinearCast = 2 };
+
     virtual ~WheelCollide() = default;
     virtual void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) = 0;
     virtual void addToWorld(sly::physics::World* world) = 0;
@@ -213,11 +216,17 @@ public:
 
 class RayCastWheelCollide : public WheelCollide {
 public:
+    RayCastWheelCollide();
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
 
+    bool m_alreadyUsed = false;
+    Type m_type = Type::RayCast;
+    std::uint32_t m_wheelCollisionFilterInfo = 0;
     sly::physics::Phantom* m_phantom = nullptr;
+    // The embedded hkpRejectChassisListener keeps the wheel rays off the chassis; the
+    // port's ray queries skip the chassis body directly.
 };
 
 // hkpVehicleInstance as a world action: the chassis body plus the wheel collision.

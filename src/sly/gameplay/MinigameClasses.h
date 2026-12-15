@@ -975,6 +975,9 @@ public:
     float field_5C = 1.0f;
     float field_60 = 1.0f;
     uint32_t field_64 = 0;
+    // +0x8D: the figures play (TargetableA state 3 updates only while set).
+    // NOTE: written by the state update 0x003E1020 (not ported).
+    bool playing = false;
     agl::AglTexture* topLayerTexture = nullptr;       // +0x124
     agl::AglRenderTarget* topLayer = nullptr;         // +0x128
     agl::AglRenderTarget* bottomLayer = nullptr;      // +0x12C

@@ -144,6 +144,10 @@ namespace hk {
 // @func 0x008A4150 hkpConvexPieceShape::~hkpConvexPieceShape (deleting)
 // @func 0x008CE7D0 hkpSymmetricAgent<hkpConvexListAgent>::~hkpSymmetricAgent (deleting)
 // @func 0x008EE660 hkpShapeCollection::~hkpShapeCollection (deleting)
+// @func 0x009F8700 hkpVehicleVelocityDamper::~hkpVehicleVelocityDamper (deleting)
+// @func 0x008DC488 hkpNullAgent::~hkpNullAgent (deleting)
+// @func 0x007E0880 hkStreamWriter::~hkStreamWriter (deleting)
+// @func 0x00907120 hkpThinBoxMotion::~hkpThinBoxMotion (deleting)
 // @func 0x007D480C hkReferencedObject::~hkReferencedObject (deleting)
 void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 {

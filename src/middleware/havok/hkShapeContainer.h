@@ -10,6 +10,8 @@ using ShapeKey = std::uint32_t;
 constexpr ShapeKey kInvalidShapeKey = 0xFFFFFFFFu;
 
 class Shape;
+struct Transform;
+struct Aabb;
 // Scratch storage a container may build a temporary child shape in (hkpShapeBuffer).
 struct ShapeBuffer {
     alignas(16) std::uint8_t data[512];
@@ -33,6 +35,13 @@ class Shape {
 public:
     virtual ~Shape() = default;
     virtual const ShapeContainer* getContainer() const { return nullptr; }
+    // Bounding box of the shape placed by `localToWorld`, grown by `tolerance`.
+    virtual void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+    {
+        (void)localToWorld;
+        (void)tolerance;
+        (void)out;
+    }
 
     std::uint8_t m_type = 0;   // hkcdShapeType (+0x8)
 };

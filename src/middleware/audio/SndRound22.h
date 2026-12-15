@@ -7,6 +7,8 @@
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndThreads.h"
 
+namespace snd::r13 { struct StreamHandler; }
+
 namespace snd::r22 {
 
 // Module hosts registered by index (NOTE: table at 0x00F8E8B8, filled at run time).
@@ -27,6 +29,10 @@ struct StreamThreadConfig {
 // Starts the two MultiStream worker threads (A: file streaming, B: stream voices).
 // Returns 0, or the error of the thread that failed (B is only started when A started).
 int32_t StartStreamThreads(const StreamThreadConfig* config);
+// One step of the stream request queue; non-zero while more requests are pending.
+int32_t ServiceStreamRequest();
+// Feeds one root stream handler; negative on error.
+int32_t UpdateStreamHandler(r13::StreamHandler* handler);
 void StreamThreadAProc(WorkerThread* self);
 void StreamThreadBProc(WorkerThread* self);
 

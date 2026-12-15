@@ -271,6 +271,9 @@ struct KeyTable {
     void Init();  // 16 empty entries from the map allocator
     uint32_t Find(int32_t key) const;  // slot of key, or lastIndex + 1 when absent
     void Clear();
+    // Empties slot `index` and moves later entries of its probe run back so lookups by
+    // linear probing still find them. flags_4 is the entry count (Havok pointer map).
+    void RemoveAt(uint32_t index);
 };
 
 struct Velocity18 {

@@ -1,3 +1,4 @@
+#include <array>
 #include "middleware/audio/SndSmall2.h"
 
 #include <cfenv>
@@ -327,6 +328,53 @@ const RecordHeader* FindRecordType1(const uint8_t* block) {
         if (r->type == 0xA) return nullptr;  // end marker
         p += ((r->length - 1) & ~3u) + 4;
     }
+}
+
+namespace {
+const RecordHeader* NextRecord(const RecordHeader* r) {
+    return reinterpret_cast<const RecordHeader*>(reinterpret_cast<const uint8_t*>(r) +
+                                                 ((r->length - 1) & ~3u) + 4);
+}
+}  // namespace
+
+// @func 0x0070ACC4 NextSiblingRecord
+const RecordHeader* NextSiblingRecord(const RecordHeader* record) {
+    int depth = record->type == 1 ? 1 : 0;
+    for (const RecordHeader* r = NextRecord(record);; r = NextRecord(r)) {
+        if (r->type == 0xA) return nullptr;
+        if (r->type == 2) {
+            if (depth <= 0) return nullptr;  // closes the enclosing group
+            --depth;
+            continue;
+        }
+        if (depth == 0) return r;
+        if (r->type == 1) ++depth;
+    }
+}
+
+// @func 0x0070ABC8 ValidateBxl2Block
+const uint8_t* ValidateBxl2Block(const uint8_t* data, uint32_t size) {
+    if (data[size - 4] != 0xA || data == nullptr) return nullptr;
+    if (data[0] != 'B' || data[1] != 'X' || data[2] != 'L' || data[3] != '2') return nullptr;
+    // NOTE: the original also runs a block check hook (0x0070AF58) that always passes.
+    return data;
+}
+
+// @func 0x0070AF60 Crc32
+uint32_t Crc32(const uint8_t* data, uint32_t length, uint32_t crc) {
+    static const auto table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    if (!data) return 0;
+    crc = ~crc;
+    for (uint32_t i = 0; i < length; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
 }
 
 // @func 0x007160E4 BitSet::Init

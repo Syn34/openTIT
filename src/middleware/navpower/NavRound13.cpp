@@ -50,7 +50,6 @@ bool RingOwner::AllEntriesNonNegative() const {
 uint8_t* Sub2COwner::Payload() const { return sub_2C->payload_24; }
 
 // @func 0x00677F64 ClearWord
-// @func 0x0063778C ClearWord
 void ClearWord(uint32_t* word) { *word = 0; }
 
 }  // namespace navpower::r13

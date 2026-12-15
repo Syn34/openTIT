@@ -61,4 +61,40 @@ void SaveContactPointsSelectAll::destroyAndFree(SaveContactPointsSelectAll* sele
 // @func 0x00A3D410 hkaRaycastInterface::~hkaRaycastInterface (deleting)
 void AnimRaycastInterface::destroyAndFree(AnimRaycastInterface* raycast) { delete raycast; }
 
+// @func 0x00A369BC IConvexOverlapImpl::~IConvexOverlapImpl
+ConvexOverlapImpl::~ConvexOverlapImpl() = default;
+// @func 0x00A369E8 IConvexOverlapImpl::~IConvexOverlapImpl (deleting)
+void ConvexOverlapImpl::destroyAndFree(ConvexOverlapImpl* overlap) { delete overlap; }
+
+// @func 0x008A8BBC hkpSampledHeightFieldShape RotateNormalHitCollector::~RotateNormalHitCollector
+HeightFieldRotateNormalHitCollector::~HeightFieldRotateNormalHitCollector() = default;
+// @func 0x008A8B8C hkpSampledHeightFieldShape RotateNormalHitCollector::~RotateNormalHitCollector (deleting)
+void HeightFieldRotateNormalHitCollector::destroyAndFree(HeightFieldRotateNormalHitCollector* collector) { delete collector; }
+
+// @func 0x008A8A34 hkpSampledHeightFieldShape NearestHitCollector::~NearestHitCollector
+HeightFieldNearestHitCollector::~HeightFieldNearestHitCollector() = default;
+// @func 0x008A8BC8 hkpSampledHeightFieldShape NearestHitCollector::~NearestHitCollector (deleting)
+void HeightFieldNearestHitCollector::destroyAndFree(HeightFieldNearestHitCollector* collector) { delete collector; }
+
+// @func 0x009BF768 hkpStaticCompoundShape RayHitCollectorWrapper::~RayHitCollectorWrapper
+StaticCompoundRayHitCollectorWrapper::~StaticCompoundRayHitCollectorWrapper() = default;
+// @func 0x009BF7D4 hkpStaticCompoundShape RayHitCollectorWrapper::~RayHitCollectorWrapper (deleting)
+void StaticCompoundRayHitCollectorWrapper::destroyAndFree(StaticCompoundRayHitCollectorWrapper* collector) { delete collector; }
+
+namespace {
+// Collector objects own nothing: releasing one is returning its bytes.
+void freeCollector(void* collector, int size) { MemoryRouter::getInstance().heap().blockFree(collector, size); }
+} // namespace
+
+// @func 0x00866F08 hkpSymmetricAgentFlipBodyCollector::~hkpSymmetricAgentFlipBodyCollector (deleting)
+void destroyAndFreeSymmetricAgentFlipBodyCollector(void* collector) { freeCollector(collector, 0xC); }
+// @func 0x00866F68 hkpSymmetricAgentFlipCastCollector::~hkpSymmetricAgentFlipCastCollector (deleting)
+void destroyAndFreeSymmetricAgentFlipCastCollector(void* collector) { freeCollector(collector, 0x30); }
+// @func 0x00866FE0 hkpSymmetricAgentFlipCollector::~hkpSymmetricAgentFlipCollector (deleting)
+void destroyAndFreeSymmetricAgentFlipCollector(void* collector) { freeCollector(collector, 0x8); }
+// @func 0x00A86F90 hkpClosestRayHitCollector::~hkpClosestRayHitCollector (deleting)
+void destroyAndFreeClosestRayHitCollector(void* collector) { freeCollector(collector, 0x60); }
+// @func 0x0088CBF0 hkpShapeContainer::~hkpShapeContainer (deleting)
+void destroyAndFreeShapeContainer(void* container) { freeCollector(container, 0x4); }
+
 } // namespace hk

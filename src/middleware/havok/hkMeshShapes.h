@@ -51,6 +51,9 @@ public:
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
     float getMaximumProjection(const Vector4& direction) const override;
     void getFirstVertex(Vector4& vertexOut) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
     const Shape* m_childShape = nullptr;   // always convex
     mutable int m_childShapeSizeForSpu = 0;
@@ -80,6 +83,9 @@ public:
     int getNumCollisionSpheres() const override;
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
     void getFirstVertex(Vector4& vertexOut) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
     // hkpConvexTransformShape::transformVertex: a child point in this shape's frame
     // (w is not kept).

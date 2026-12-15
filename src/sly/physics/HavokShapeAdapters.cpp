@@ -1,6 +1,7 @@
 #include "sly/physics/HavokShapeAdapters.h"
 
 #include "ape/math/ApeBounds.h"
+#include "ape/math/ApeMatrixOps.h"
 
 #include <cmath>
 #include <cstring>
@@ -178,6 +179,21 @@ void CylinderShape::getAabb(const ape::Matrix34& localToWorld, float tolerance, 
     out = m_shape.WorldBounds(localToWorld);
     out.min = ape::Vec3{out.min.x - tolerance, out.min.y - tolerance, out.min.z - tolerance, out.min.pad};
     out.max = ape::Vec3{out.max.x + tolerance, out.max.y + tolerance, out.max.z + tolerance, out.max.pad};
+}
+
+// @func 0x0089F3F8 hkpCylinderShape::castRay
+bool CylinderShape::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
+                            ape::Vec3& normalOut) const
+{
+    ape::Matrix34 identity;
+    ape::Matrix34FromTranslation(identity, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+    float fraction = 1.0f;
+    ape::Vec3 normal;
+    if (!RayShape(from, to, m_shape, identity, fraction, normal) || fraction >= fractionInOut)
+        return false;
+    fractionInOut = fraction;
+    normalOut = normal;
+    return true;
 }
 
 // Picks the end by the sign of the direction along the axis, then the rim segment whose

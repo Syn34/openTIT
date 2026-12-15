@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
 
@@ -29,6 +30,25 @@ inline int vertexId(const Vector4& v)
     return int(bits & 0xFFFFu);
 }
 
+// hkpShapeRayCastOutput: the closest hit so far plus the shape keys that lead to it.
+// Wrappers push a level (shapeKeyIndex) while their child is cast and fill in their
+// own key on a hit.
+struct ShapeRayCastOutput : ShapeRayCastCollectorOutput {
+    static constexpr int kMaxHierarchyDepth = 8;
+    ShapeKey shapeKeys[kMaxHierarchyDepth] = {kInvalidShapeKey};
+    std::int32_t shapeKeyIndex = 0;
+
+    void changeLevel(int delta) { shapeKeyIndex += delta; }
+    void setKey(ShapeKey key) { shapeKeys[shapeKeyIndex] = key; }
+};
+
+// hkpRayHitCollector: receives every hit of a castRayWithCollector query.
+class RayHitCollector {
+public:
+    virtual ~RayHitCollector() = default;
+    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) = 0;
+};
+
 // hkpShape::CalcSizeForSpuInput (flags only; not read by the wrappers).
 struct CalcSizeForSpuInput;
 
@@ -50,6 +70,22 @@ public:
     // plus the convex radius along the direction.
     virtual float getMaximumProjection(const Vector4& direction) const;
     virtual void getFirstVertex(Vector4& vertexOut) const = 0;
+    // Ray against the shape in its own frame; only a hit closer than
+    // output.hitFraction is reported (normal and fraction replaced).
+    virtual bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+    {
+        (void)input;
+        (void)output;
+        return false;
+    }
+    // Same, reporting hits to `collector`; `cdBody` places the shape in the world.
+    virtual void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                      RayHitCollector& collector) const
+    {
+        (void)input;
+        (void)cdBody;
+        (void)collector;
+    }
 
     float m_radius = 0.0f;   // convex radius (+0x10)
 };
@@ -74,6 +110,10 @@ public:
     struct FourVectors {
         Vector4 x, y, z;
     };
+
+    ConvexVerticesShape() = default;
+    // An empty hull with the given convex radius; vertices and planes are set later.
+    explicit ConvexVerticesShape(float radius);
 
     // The cached box around the hull, rotated and grown by radius and tolerance.
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;

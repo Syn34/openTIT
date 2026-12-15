@@ -105,6 +105,35 @@ SoundInstance* GetSoundInstance(uint32_t handle) {
     return found;
 }
 
+// NOTE: unless its error flag (0x00F8DAD8) is set, the original carries on after the
+// self/already-child errors and attaches anyway; the port refuses.
+// @func 0x006E5CB4 AttachChild
+void AttachChild(SoundInstance* parent, uint32_t childHandle) {
+    static const char* const kFile = "src/common/sndhand.cpp";
+    if (!parent || !(childHandle & 0x80000000u)) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x370);
+        return;
+    }
+    r8::ApiSynthLock();
+    if (static_cast<int32_t>(HandleSlot(childHandle)) > 0xFF)
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x5CA);
+    SoundInstance* child = GetSoundInstance(childHandle);
+    if (child) {
+        if (child == parent) {
+            ErrorPrintf("%s(%d) : Attempt to make handle %x a child of itself.\n", kFile, 0x382, childHandle);
+            ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x383);
+        } else if (child->parent_228) {
+            ErrorPrintf("%s(%d) : Handle %x is already a child.\n", kFile, 0x389, childHandle);
+            ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x38A);
+        } else {
+            child->parent_228 = parent;
+            child->nextSibling_230 = parent->firstChild_22C;
+            parent->firstChild_22C = child;
+        }
+    }
+    r8::ApiSynthUnlock();
+}
+
 // @func 0x006E5F4C PauseInstance
 void PauseInstance(SoundInstance* instance, bool children, uint32_t pauseBits) {
     if (!IsLive(instance)) {

@@ -396,9 +396,56 @@ bool WallClimbComponent::FindWall(const ape::Vec3& position, bool grab, ape::Vec
     return finish(true);
 }
 
-// TODO(0x002D02E0 WallClimbComponent::WallInReach)
+// @func 0x002D02E0 WallClimbComponent::WallInReach
 bool WallClimbComponent::WallInReach() const
 {
+    constexpr float kReach = 8.0f;
+    constexpr float kHalfAngle = 0.523599f;   // 30 degrees
+    constexpr float kRaise = 0.5f;
+
+    if (!boxPhantom || !owner)
+        return false;
+    auto* phantom = static_cast<physics::WorldObject*>(boxPhantom)->AsPhantom();
+    if (!phantom || !phantom->InWorld())
+        return false;
+
+    // Owner's forward flattened onto the ground plane.
+    const ape::Matrix34& frame = owner->transform;
+    const float flatLenSq = frame.zAxis.x * frame.zAxis.x + frame.zAxis.z * frame.zAxis.z;
+    if (std::fabs(flatLenSq) < 1e-5f)
+        return false;
+    const float inv = 1.0f / std::sqrt(flatLenSq);
+    const ape::Vec3 dir{frame.zAxis.x * inv, 0.0f, frame.zAxis.z * inv, 0.0f};
+    const ape::Vec3 side{dir.z, 0.0f, -dir.x, 0.0f};   // world up x dir
+    const ape::Vec3 origin{frame.translation.x, frame.translation.y + kRaise, frame.translation.z, 0.0f};
+
+    // A fan in front of the character: its feet, 8 ahead, 8 ahead turned
+    // 30 degrees either way, and 1 up; the phantom box takes them all in.
+    const float c = ape::FastCos(kHalfAngle) * kReach;
+    const float s = ape::FastSin(kHalfAngle) * kReach;
+    const float local[5][3] = {{0.0f, 0.0f, kReach}, {s, 0.0f, c}, {-s, 0.0f, c}, {0.0f, 0.0f, 0.0f},
+                               {0.0f, 1.0f, 0.0f}};
+    ape::Aabb box{};
+    for (int i = 0; i < 5; ++i) {
+        const float x = local[i][0], y = local[i][1], z = local[i][2];
+        const ape::Vec3 p{origin.x + side.x * x + dir.x * z, origin.y + y, origin.z + side.z * x + dir.z * z, 0.0f};
+        if (i == 0) {
+            box.min = box.max = p;
+        } else {
+            ape::AabbAddPoint(box, p);
+        }
+    }
+    phantom->SetBox(box);
+
+    // Any body overlapping the box that is marked climbable.
+    // NOTE: the console's setAabb refreshes the overlap list at once; here the
+    // world is asked directly (without the phantom's collision filter).
+    std::vector<physics::WorldObject*> overlaps;
+    phantom->GetWorld()->QueryAabb(box, false, overlaps);
+    for (physics::WorldObject* object : overlaps) {
+        if (object->Type() == physics::ObjectType::Body && object->GetProperty(kProp_Climbable) != 0)
+            return true;
+    }
     return false;
 }
 

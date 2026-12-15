@@ -204,6 +204,55 @@ void HkAnimationSampleFloatTracks(const HkaAnimation* animation, float time, flo
         out[i] = a[i] + (b[i] - a[i]) * blend;
 }
 
+// @func 0x00A59950 hkaInterleavedUncompressedAnimation::sampleTracks
+// @func 0x00A5F31C hkaSplineCompressedAnimation::sampleTracks
+void HkAnimationSampleAllTracks(const HkaAnimation* animation, float time, HkQsTransform* transformsOut,
+                                float* floatsOut)
+{
+    HkAnimationSamplePartialTracks(animation, time, uint32_t(std::max(animation->transformTrackCount, 0)),
+                                   transformsOut, uint32_t(std::max(animation->floatTrackCount, 0)), floatsOut);
+}
+
+void HkAnimationSamplePartialTracks(const HkaAnimation* animation, float time, uint32_t maxTransformTracks,
+                                   HkQsTransform* transformsOut, uint32_t maxFloatTracks, float* floatsOut)
+{
+    const uint32_t numTransforms = uint32_t(std::max(animation->transformTrackCount, 0));
+    const uint32_t numFloats = uint32_t(std::max(animation->floatTrackCount, 0));
+    if (transformsOut && maxTransformTracks > 0) {
+        if (maxTransformTracks >= numTransforms) {
+            HkAnimationSampleTracks(animation, time, transformsOut);
+        } else {
+            std::vector<HkQsTransform> all(numTransforms);
+            HkAnimationSampleTracks(animation, time, all.data());
+            std::copy_n(all.begin(), maxTransformTracks, transformsOut);
+        }
+    }
+    if (floatsOut && maxFloatTracks > 0) {
+        if (maxFloatTracks >= numFloats) {
+            HkAnimationSampleFloatTracks(animation, time, floatsOut);
+        } else {
+            std::vector<float> all(numFloats);
+            HkAnimationSampleFloatTracks(animation, time, all.data());
+            std::copy_n(all.begin(), maxFloatTracks, floatsOut);
+        }
+    }
+}
+
+// @func 0x00A4B180 hkaAnimationControl::sampleTracks
+void HkControlSampleTracks(const HkaAnimationControl* control, HkQsTransform* transformsOut, float* floatsOut)
+{
+    HkAnimationSampleAllTracks(control->binding->animation, control->localTime, transformsOut, floatsOut);
+}
+
+// @func 0x00A4B11C hkaAnimationControl::samplePartialTracks
+// @func 0x00A4BD10 hkaDefaultAnimationControl::samplePartialTracks
+void HkControlSamplePartialTracks(const HkaAnimationControl* control, uint32_t maxTransformTracks,
+                                  HkQsTransform* transformsOut, uint32_t maxFloatTracks, float* floatsOut)
+{
+    HkAnimationSamplePartialTracks(control->binding->animation, control->localTime, maxTransformTracks,
+                                   transformsOut, maxFloatTracks, floatsOut);
+}
+
 void HkControlUpdate(HkaAnimationControl* control, float dt)
 {
     // Ease.
@@ -418,15 +467,18 @@ void HkPoseCopy(HkaPose* dst, const HkaPose* src)
     dst->floats = src->floats;
 }
 
-// Havok hkaAnimatedSkeleton::stepDeltaTime: every control is updated.
+// Havok hkaAnimatedSkeleton::stepDeltaTime: every control is updated (the console
+// brackets this with "StepDelta" timer markers).
+// @func 0x00A45630 hkaAnimatedSkeleton::stepDeltaTime
 void HkSkeletonStepDeltaTime(HkaAnimatedSkeleton* skeleton, float dt)
 {
     for (int32_t i = 0; i < skeleton->controlCount; ++i)
         HkControlUpdate(skeleton->controls[i], dt);
 }
 
-// hkaAnimatedSkeleton::addAnimationControl (0x00A45478): the skeleton takes
-// the control (the port has no reference counts: it owns it from here on).
+// hkaAnimatedSkeleton::addAnimationControl: the skeleton takes the control (the port
+// has no reference counts: it owns it from here on).
+// @func 0x00A45478 hkaAnimatedSkeleton::addAnimationControl
 void HkSkeletonAddControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* control)
 {
     if (!skeleton || !control)
@@ -437,8 +489,9 @@ void HkSkeletonAddControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* co
     SyncControls(skeleton);
 }
 
-// hkaAnimatedSkeleton::removeAnimationControl (0x00A459B8). Every caller
-// forgets its own pointer to the control, which is destroyed here.
+// hkaAnimatedSkeleton::removeAnimationControl. Every caller forgets its own pointer
+// to the control, which is destroyed here.
+// @func 0x00A459B8 hkaAnimatedSkeleton::removeAnimationControl
 void HkSkeletonRemoveControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* control)
 {
     auto& list = skeleton->controlStorage;
@@ -596,10 +649,10 @@ uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt
     return count;
 }
 
-// hkaDefaultAnimationControl::hkaDefaultAnimationControl (0x00A4C600) as the
-// game uses it: weight and master weight 1, speed 1, ease time 1 with a
-// 0.1 s ease duration, eased in when `started` and eased out (weight 0)
-// otherwise; every track weighted fully.
+// hkaDefaultAnimationControl::hkaDefaultAnimationControl as the game uses it: weight
+// and master weight 1, speed 1, ease time 1 with a 0.1 s ease duration, eased in when
+// `started` and eased out (weight 0) otherwise; every track weighted fully.
+// @func 0x00A4C600 hkaDefaultAnimationControl::hkaDefaultAnimationControl
 HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t maxCycles, bool started)
 {
     auto* control = new HkaAnimationControl();
@@ -639,11 +692,15 @@ void HkControlPushListener(HkaAnimationControl* control, void* listener)
 {
     HkControlAddListener(control, listener);
 }
-// hkaAnimatedSkeleton::hkaAnimatedSkeleton (0x00A45750).
+// An animated skeleton over `skeleton` with no controls; the reference pose fills in
+// below a total weight of 0.1.
+// @func 0x00A45750 hkaAnimatedSkeleton::hkaAnimatedSkeleton
 HkaAnimatedSkeleton* HkNewAnimatedSkeleton(const HkaSkeleton* skeleton)
 {
     auto* animated = new HkaAnimatedSkeleton();
     animated->skeleton = skeleton;
+    animated->referencePoseWeightThreshold = 0.1f;
+    animated->field_24 = 0;
     return animated;
 }
 int32_t HkaPose::ParentOf(int32_t bone) const

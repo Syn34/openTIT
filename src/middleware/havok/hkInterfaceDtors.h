@@ -82,4 +82,40 @@ public:
     static void destroyAndFree(AnimRaycastInterface* raycast);
 };
 
+// IConvexOverlapImpl: hkgpMesh's convex overlap implementation (global heap).
+class ConvexOverlapImpl : public MeshConvexOverlap {
+public:
+    ~ConvexOverlapImpl() override;
+    static void destroyAndFree(ConvexOverlapImpl* overlap);
+};
+
+// Ray-hit collectors used inside shape queries: the sampled height field's two private
+// collectors (global heap) and the static compound shape's forwarding wrapper (Havok heap).
+class HeightFieldRotateNormalHitCollector {
+public:
+    virtual ~HeightFieldRotateNormalHitCollector();
+    static void destroyAndFree(HeightFieldRotateNormalHitCollector* collector);
+};
+
+class HeightFieldNearestHitCollector {
+public:
+    virtual ~HeightFieldNearestHitCollector();
+    static void destroyAndFree(HeightFieldNearestHitCollector* collector);
+};
+
+class StaticCompoundRayHitCollectorWrapper : public HeapAllocated {
+public:
+    virtual ~StaticCompoundRayHitCollectorWrapper();
+    static void destroyAndFree(StaticCompoundRayHitCollectorWrapper* collector);
+};
+
+// Deleting destructors of collectors whose complete destructors are the shared
+// destroyQueryCollector (hkDeletingDtors.cpp): rewind and return their bytes to the heap.
+void destroyAndFreeSymmetricAgentFlipBodyCollector(void* collector);
+void destroyAndFreeSymmetricAgentFlipCastCollector(void* collector);
+void destroyAndFreeSymmetricAgentFlipCollector(void* collector);
+void destroyAndFreeClosestRayHitCollector(void* collector);
+// hkpShapeContainer's own deleting destructor (an interface of 4 bytes).
+void destroyAndFreeShapeContainer(void* container);
+
 } // namespace hk

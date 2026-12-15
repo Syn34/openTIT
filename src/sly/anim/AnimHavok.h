@@ -277,6 +277,18 @@ bool HkControlExtractedMotionDelta(HkaAnimationControl* control, float dt, ape::
 void HkAnimationSampleTracks(const HkaAnimation* animation, float time, HkQsTransform* out);
 // Samples every float track of the clip at `time` (linear between frames).
 void HkAnimationSampleFloatTracks(const HkaAnimation* animation, float time, float* out);
+// hkaAnimation::samplePartialTracks: the first `maxTransformTracks` transform tracks and
+// the first `maxFloatTracks` float tracks at `time` (either output may be null).
+void HkAnimationSamplePartialTracks(const HkaAnimation* animation, float time, uint32_t maxTransformTracks,
+                                   HkQsTransform* transformsOut, uint32_t maxFloatTracks, float* floatsOut);
+// hkaAnimation::sampleTracks: every transform and float track at `time`.
+void HkAnimationSampleAllTracks(const HkaAnimation* animation, float time, HkQsTransform* transformsOut,
+                                float* floatsOut);
+// hkaAnimationControl::sampleTracks / samplePartialTracks: the bound clip at the
+// control's local time.
+void HkControlSampleTracks(const HkaAnimationControl* control, HkQsTransform* transformsOut, float* floatsOut);
+void HkControlSamplePartialTracks(const HkaAnimationControl* control, uint32_t maxTransformTracks,
+                                  HkQsTransform* transformsOut, uint32_t maxFloatTracks, float* floatsOut);
 // Havok hkaDefaultAnimationControl::update: advances the ease, the weight
 // and the local time (loops, cycle limit, listener callbacks) by `dt`.
 void HkControlUpdate(HkaAnimationControl* control, float dt);

@@ -39,8 +39,22 @@ public:
 };
 
 // Per-thread allocator set (hkMemoryRouter). The original keeps the instance in a TLS slot.
+class LifoAllocator;
+
 class MemoryRouter {
 public:
+    // Creates the router with its own 16 KB-slab stack allocator and no allocators
+    // attached yet.
+    MemoryRouter();
+    ~MemoryRouter();
+    MemoryRouter(const MemoryRouter&) = delete;
+    MemoryRouter& operator=(const MemoryRouter&) = delete;
+
+    // The per-thread stack (LIFO) allocator owned by the router.
+    LifoAllocator& stack() const { return *m_stack; }
+    void* userData() const { return m_userData; }
+    void setUserData(void* data) { m_userData = data; }
+
     static MemoryRouter& getInstance();
     static MemoryRouter* getInstancePtr();
     static void replaceInstance(MemoryRouter* router);
@@ -60,6 +74,8 @@ private:
     MemoryAllocator* m_heap = nullptr;
     MemoryAllocator* m_debug = nullptr;
     MemoryAllocator* m_solver = nullptr;
+    LifoAllocator* m_stack = nullptr;
+    void* m_userData = nullptr;
 };
 
 // Forwarding allocator used by hk::Array and friends. Which router allocator it uses

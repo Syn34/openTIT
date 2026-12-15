@@ -132,6 +132,7 @@ CountedObjectF2C428* NewCountedObject() {
 }
 
 // @func 0x00A74CD0 ProxyBufferOwner::~ProxyBufferOwner
+// @func 0x00A74A08 ProxyBufferOwner::~ProxyBufferOwner  (deleting destructor)
 ProxyBufferOwner::~ProxyBufferOwner() {
     // Last first; a proxy whose last holder goes is detached from its target and freed.
     for (int32_t i = proxyCount_1C - 1; i >= 0; --i) {

@@ -96,6 +96,14 @@ const Vector4* CapsuleShape::getCollisionSpheres(Vector4* buffer) const
 
 // --- hkpConvexVerticesShape --------------------------------------------------------
 
+// @func 0x0089D708 hkpConvexVerticesShape::hkpConvexVerticesShape
+ConvexVerticesShape::ConvexVerticesShape(float radius)
+{
+    constexpr std::uint8_t kConvexVerticesType = 5;
+    m_type = kConvexVerticesType;
+    m_radius = radius;
+}
+
 // @func 0x0089D4F0 hkpConvexVerticesShape::getAabb
 void ConvexVerticesShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
 {

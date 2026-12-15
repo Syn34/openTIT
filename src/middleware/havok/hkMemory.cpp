@@ -1,4 +1,5 @@
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkLifoAllocator.h"
 
 #include <cstring>
 
@@ -55,6 +56,11 @@ thread_local MemoryRouter* t_router = nullptr;
 
 MemoryRouter* MemoryRouter::getInstancePtr() { return t_router; }
 MemoryRouter& MemoryRouter::getInstance() { return *t_router; }
+// @func 0x007D3AF0 hkMemoryRouter::hkMemoryRouter
+MemoryRouter::MemoryRouter() : m_stack(new LifoAllocator(16 * 1024)) {}
+
+MemoryRouter::~MemoryRouter() { delete m_stack; }
+
 // @func 0x007D38F8 hkMemoryRouter::replaceInstance
 void MemoryRouter::replaceInstance(MemoryRouter* router) { t_router = router; }
 

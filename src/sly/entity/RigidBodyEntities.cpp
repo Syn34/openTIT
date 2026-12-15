@@ -3041,5 +3041,125 @@ bool TargetableCLinked::PostUpdate(float dt)
     }
 }
 
+
+namespace {
+// Shortest rotation taking unit vector `a` onto unit vector `b`.
+ape::Quat ShortestArc(const ape::Vec3& a, const ape::Vec3& b)
+{
+    const float w = 1.0f + (a.x * b.x + a.y * b.y + a.z * b.z);
+    ape::Quat q{};
+    if (std::fabs(w) > 0.001f) {
+        q = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, w};
+        const float inv = 1.0f / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+    }
+    // Opposite vectors: half a turn about an axis perpendicular to `a`.
+    if (a.x > a.y) {
+        const float len = std::sqrt(a.x * a.x + a.z * a.z);
+        if (len < 0.0001f)
+            return {0.0f, 0.0f, 0.0f, 1.0f};
+        return {-a.z / len, 0.0f, a.x / len, 0.0f};
+    }
+    const float len = std::sqrt(a.y * a.y + a.z * a.z);
+    if (len < 0.0001f)
+        return {0.0f, 0.0f, 0.0f, 1.0f};
+    return {0.0f, a.z / len, -a.y / len, 0.0f};
+}
+
+ape::Vec3 Normalized(float x, float y, float z)
+{
+    const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
+    return {x * inv, y * inv, z * inv, 0.0f};
+}
+} // namespace
+
+// @func 0x00185D18 TargetableA::UpdateFollowFrame
+void TargetableA::UpdateFollowFrame()
+{
+    constexpr float kStep = 1.0f / 60.0f;
+    constexpr float kVerticalAim = 0.9f;
+    constexpr float kAnchorSlack = 0.5f;
+    constexpr float kLookRaise = 4.0f;
+    constexpr float kUpEase = 0.04f;
+    const ape::Vec3 worldUp{0.0f, 1.0f, 0.0f, 0.0f};
+
+    // Upright base frame, facing the aim direction while aiming.
+    ape::Matrix34 base{};
+    ape::Matrix34FromTranslation(base, {0.0f, 0.0f, 0.0f, 0.0f});
+    if (aiming) {
+        const ape::Vec3& front = std::fabs(aimFrame.zAxis.y) > kVerticalAim ? aimFrame.yAxis : aimFrame.zAxis;
+        const float c = ape::FastCos(facingAngle), s = ape::FastSin(facingAngle);
+        const ape::Vec3 dir = Normalized(front.x * c + aimFrame.xAxis.x * s, 0.0f,
+                                         front.z * c + aimFrame.xAxis.z * s);
+        base.xAxis = {dir.z, 0.0f, -dir.x, 0.0f};
+        base.yAxis = worldUp;
+        base.zAxis = dir;
+    }
+    if (rigidBody)
+        base.translation = RigidBodyPosition(rigidBody);
+
+    for (FollowPoint& point : followPoints)
+        point.Step(*this, base, kStep);
+
+    // The tail trails the model part, one unit behind it.
+    if (model && model->GetFirstChild()) {
+        if (ape::world::ApeObj* part = FindModelPart()) {
+            ape::Matrix34 tailFrame = part->GetWorld();
+            tailFrame.translation.x -= tailFrame.zAxis.x;
+            tailFrame.translation.y -= tailFrame.zAxis.y;
+            tailFrame.translation.z -= tailFrame.zAxis.z;
+            followTail.Step(*this, tailFrame, kStep);
+        }
+    }
+
+    ape::Quat rotation{};
+    ape::QuatFromMatrix34(rotation, base);
+
+    // Average look direction from the first point and ground normal.
+    const ape::Vec3 root = followPoints[0].position;
+    ape::Vec3 look{0.0f, 0.0f, 0.0f, 0.0f};
+    ape::Vec3 normalSum{0.0f, 0.0f, 0.0f, 0.0f};
+    int grounded = 0;
+    for (int i = 0; i < 5; ++i) {
+        const FollowPoint& point = followPoints[i];
+        if (i > 0) {
+            float dx = point.position.x - point.anchor.x;
+            float dy = point.position.y - point.anchor.y;
+            float dz = point.position.z - point.anchor.z;
+            const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (len > kAnchorSlack) {
+                const float scale = kAnchorSlack / len;
+                dx *= scale, dy *= scale, dz *= scale;
+            }
+            const ape::Vec3 to = Normalized(point.anchor.x + dx - root.x, point.anchor.y + dy + kLookRaise - root.y,
+                                            point.anchor.z + dz - root.z);
+            look.x += to.x, look.y += to.y, look.z += to.z;
+        }
+        if (point.grounded) {
+            normalSum.x += point.groundNormal.x;
+            normalSum.y += point.groundNormal.y;
+            normalSum.z += point.groundNormal.z;
+            ++grounded;
+        }
+    }
+    look = Normalized(look.x, look.y, look.z);
+    const ape::Vec3 targetUp = grounded ? Normalized(normalSum.x, normalSum.y, normalSum.z) : worldUp;
+    smoothedUp = Normalized(smoothedUp.x + (targetUp.x - smoothedUp.x) * kUpEase,
+                            smoothedUp.y + (targetUp.y - smoothedUp.y) * kUpEase,
+                            smoothedUp.z + (targetUp.z - smoothedUp.z) * kUpEase);
+
+    ape::Quat tilted{};
+    ape::QuatMul(tilted, ShortestArc(worldUp, smoothedUp), rotation);
+    ape::Quat turned{};
+    ape::QuatMul(turned, ShortestArc(worldUp, look), tilted);
+    ape::QuatNormalizeInPlace(turned);
+
+    ape::Matrix34 frame{};
+    ape::Matrix34FromQuat(frame, turned, {0.0f, 0.0f, 0.0f, 0.0f});
+    frame.translation = root;
+    transform = frame;
+    object->SetLocalTransform(frame);
+}
+
 } // namespace entity
 } // namespace sly

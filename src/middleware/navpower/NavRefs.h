@@ -29,6 +29,18 @@ struct RefPtr {
     void Release();
     // Points the slot at `other`'s block, adding a reference; returns this slot.
     RefPtr* Assign(const RefPtr& other);
+    // Initialises the slot with a reference to `object`'s block, creating (and linking) the
+    // block when the object has none yet. A null object gives an empty slot.
+    RefPtr* InitFromObject(struct ObjectWithBlock* object);
+    // Re-points the slot at `object` (nothing happens when it already refers to it). No
+    // system lock is taken.
+    RefPtr* SetObject(struct ObjectWithBlock* object);
+};
+
+// Objects that keep their reference block at +4 (linked by async::TrackedState::Link).
+struct ObjectWithBlock {
+    uint32_t field_0;
+    RefBlock* block_4;
 };
 
 // Drops one reference from a block, destroying it when none remain.

@@ -324,7 +324,7 @@ void PooledList::Init() {
 }
 
 // @func 0x00670414 PooledList::PushFront
-void PooledList::PushFront(uint32_t value) {
+void PooledList::PushFront(PooledItem* value) {
     api::NavLock lock;
     Node* node = static_cast<Node*>(pool_0->Take());
     ++count_C;
@@ -333,6 +333,40 @@ void PooledList::PushFront(uint32_t value) {
     node->next_8 = sentinel_8->next_8;
     sentinel_8->next_8->prev_4 = node;
     sentinel_8->next_8 = node;
+}
+
+void PooledList::Unlink(Node* node) {
+    node->next_8->prev_4 = node->prev_4;
+    node->prev_4->next_8 = node->next_8;
+    --count_C;
+    *reinterpret_cast<void**>(node) = pool_0->freeList_10;  // free-list link in the node's first word
+    pool_0->freeList_10 = node;
+}
+
+// @func 0x00670148 PooledList::DestroyAll
+void PooledList::DestroyAll() {
+    for (;;) {
+        api::NavLock lock;
+        Node* node = sentinel_8->prev_4;
+        if (node == sentinel_8) return;
+        PooledItem* item = node->value_0;
+        Unlink(node);
+        if (!item) return;
+        item->Shutdown();
+        item->Destroy();
+    }
+}
+
+// @func 0x006702C4 PooledList::RemoveByKey
+void PooledList::RemoveByKey(uint32_t key) {
+    api::NavLock lock;
+    for (Node* node = sentinel_8->prev_4; node != sentinel_8; node = node->prev_4) {
+        if (node->value_0->key_4 != key) continue;
+        PooledItem* item = node->value_0;
+        Unlink(node);
+        item->Destroy();
+        return;
+    }
 }
 
 uint32_t g_nameCategory = 0;

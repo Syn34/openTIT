@@ -20,7 +20,9 @@ using small::Vec3;
 struct PooledListOwner {
     uint32_t pad_0;
     r18::PooledList* list_4;
-    void Add(uint32_t value);  // pushes to the front of the list
+    void Add(r18::PooledItem* value);  // pushes to the front of the list
+    void DestroyAll();                 // destroys every item of the list
+    void RemoveByKey(uint32_t key);
 };
 
 // Pose stored as a translation (+0xC) and a rotation (+0x18).
@@ -174,6 +176,8 @@ struct SmallArrayBase {
     static constexpr uint16_t kDontDeallocate = 0x8000, kUserFlag = 0x4000, kCapacityMask = 0x3FFF;
     // Moves the elements into fresh heap storage for `numElements` (Havok heap allocator).
     void Reserve(int32_t numElements, int32_t elemSize);
+    // Doubles the capacity (one element for an empty array).
+    void Grow(int32_t elemSize);
 };
 
 // Custom link usage counter (link object +0x60): reservations alive on the link.
@@ -285,6 +289,12 @@ struct PositionTrail {
     int32_t tail_2EE4 = 0;   // oldest point
     void Add(const Vec3& p);
 };
+
+// Moves `point` onto the closest area of `layer` within `radius` and then a thousandth of
+// a unit towards the area's centre, so it ends up safely inside. Nothing changes when no
+// area is close enough.
+extern spatial::AreaFilter g_snapFilter;  // NOTE: NavPower global 0x011AD1AC
+void SnapIntoClosestArea(spatial::SpaceGraphs& layer, Vec3* point, float radius);
 
 // Creates an empty pooled list owner (vtable 0x00F2C488) with its list.
 struct PooledListHolder {

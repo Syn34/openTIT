@@ -45,6 +45,9 @@ public:
     virtual void garbageCollectThread(MemoryRouter& router) {}
     virtual void garbageCollectShared() {}
     virtual void garbageCollect();
+    // Releases the main thread's router and every heap; returns failure when memory
+    // was still in use. `flags` selects which parts to quit (3 = everything).
+    virtual Result mainQuit(int flags = 3) { (void)flags; return kSuccess; }
 
     // The process-wide memory system (hkMemorySystem::s_instance).
     static MemorySystem& getInstance();
@@ -72,5 +75,14 @@ private:
     small::hkSolverAllocator m_solverAllocator{};
     std::uint32_t m_flags = 0;
 };
+
+// hkMemoryInitUtil: start-up / shut-down helpers for the memory system.
+namespace MemoryInitUtil {
+// The memory system created at start-up (owned) and an optional callback that runs
+// after it has been torn down.
+extern MemorySystem* s_system;
+extern void (*s_onQuit)();
+Result quit();
+} // namespace MemoryInitUtil
 
 } // namespace hk

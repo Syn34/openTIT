@@ -40,6 +40,8 @@ int vsnprintf(char* buf, int bufSize, const char* fmt, std::va_list args);
 // into loaded packfile data are borrowed.
 class StringPtr {
 public:
+    // A null string.
+    // @func 0x007CE648 hkStringPtr::hkStringPtr
     StringPtr() = default;
     explicit StringPtr(const char* s);
     ~StringPtr();

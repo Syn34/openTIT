@@ -326,6 +326,23 @@ uint32_t KeyTable::Find(int32_t key) const {
     return mask + 1;
 }
 
+// @func 0x00A7B728 KeyTable::RemoveAt
+void KeyTable::RemoveAt(uint32_t index) {
+    const uint32_t mask = static_cast<uint32_t>(lastIndex_8);
+    --flags_4;
+    entries_0[index].key = -1;
+    uint32_t hole = index;
+    for (uint32_t j = (index + 1) & mask; entries_0[j].key != -1; j = (j + 1) & mask) {
+        const uint32_t home = (static_cast<uint32_t>(entries_0[j].key) >> 4) * 0x9E3779B1u & mask;
+        // The entry may fill the hole unless its home slot lies cyclically in (hole, j].
+        const bool homeBetween = hole <= j ? (home > hole && home <= j) : (home > hole || home <= j);
+        if (homeBetween) continue;
+        entries_0[hole] = entries_0[j];
+        entries_0[j].key = -1;
+        hole = j;
+    }
+}
+
 // @func 0x00A7B650 KeyTable::Clear
 void KeyTable::Clear() {
     for (int32_t i = 0; i <= lastIndex_8; ++i) entries_0[i].key = -1;

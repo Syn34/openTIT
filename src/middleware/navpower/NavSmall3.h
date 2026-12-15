@@ -419,6 +419,7 @@ struct RegistryA {
 struct RegistryB {
     uint8_t header[0x08];
     PtrVector items_8;
+    void Register(void* item);
     void Unregister(void* item);
 };
 int32_t RegisteredCountA();  // NOTE: original: system->sub_8->sub_C->field_28

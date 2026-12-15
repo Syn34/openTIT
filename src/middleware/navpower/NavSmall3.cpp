@@ -464,6 +464,12 @@ void RegistryA::Unregister(void* item) {
     --g_registeredA;
 }
 
+// @func 0x006CA97C RegistryB::Register
+void RegistryB::Register(void* item) {
+    items_8.PushBack(item);
+    ++g_registeredB;
+}
+
 // @func 0x006CA4B8 RegistryB::Unregister
 void RegistryB::Unregister(void* item) {
     items_8.RemoveAll(item);

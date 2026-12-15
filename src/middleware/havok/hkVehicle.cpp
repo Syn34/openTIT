@@ -277,6 +277,9 @@ void DefaultBrake::calcBreakingInfo(float deltaTime, const VehicleState& vehicle
 
 // --- world membership ---------------------------------------------------------------
 
+// @func 0x00A010D8 hkpVehicleRayCastWheelCollide::hkpVehicleRayCastWheelCollide
+RayCastWheelCollide::RayCastWheelCollide() = default;
+
 // @func 0x00A01234 hkpVehicleRayCastWheelCollide::getPhantoms
 void RayCastWheelCollide::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
 {

@@ -1246,6 +1246,7 @@ public:
     float field_294 = 0.0f;                  // 0x294 the stacking record's spin rate
     TargetableA* holder = nullptr;           // 0x298
     bool stacking = false;                   // 0x29C
+    bool placedByHolder = false;             // 0x29F set each frame the holding figure places it
     bool freezeWhenOrphaned = false;         // 0x2A0 NOTE: stops updating when its parent goes away
     int32_t stackLevel = 0;                  // 0x2AC level of the stacking records spawned last
     bool flashVisible = false;               // 0x2B0 visibility before the flash pass
@@ -1334,8 +1335,8 @@ public:
     ape::world::ApeObj* FindModelPart() const;
 
     // A point that springs after an anchor on the figure (0x90 bytes; five
-    // at +0x1C0 and one at +0x490, stepped at 1/60 s by 0x00185D18, not
-    // ported): the anchor is a fixed offset in the figure's frame snapped
+    // at +0x1C0 and one at +0x490, stepped at 1/60 s by UpdateFollowFrame):
+    // the anchor is a fixed offset in the figure's frame snapped
     // down onto walkable ground.
     struct FollowPoint {
         // 0x0017F8E8: one step. The point stays within 3 units of the
@@ -1399,6 +1400,19 @@ public:
         // and the steps left, and the hit's fraction along it is recorded.
         // False when the path hits nothing.
         bool CastAlong(TargetableA* owner);
+        // 0x00183F58: the path is cut back to the loop it closed at the
+        // step's crossing: it starts at the point field_2C of the way from
+        // the point after the step back to the step's point and goes on with
+        // the points after the step; then CaptureInside.
+        void CutAtStep(TargetableA* owner);
+        // 0x00182D70: the path is closed into a loop held for a second
+        // (fewer than 5 points: kTrail_Growing instead), triangulated in the
+        // ground plane (field_14) and turned into a thin mesh shape; the
+        // entities whose bodies it touches are caught: a scripted entity
+        // with anim script state 0xDC7411DB goes there and bumps the int var
+        // 0x63E2E1DC of the entity named by its var 0x92F6B529 (which then
+        // goes to state 0xB700D707); others are killed as in CastAlong.
+        void CaptureInside(TargetableA* owner);
         float hitFraction = 0.0f;            // +0x40 fraction along the step where CastAlong hit
     };
 
@@ -1406,7 +1420,18 @@ public:
     ape::world::ApeObj* model = nullptr;     // 0x52C
     // Aiming (written by code not ported yet; names from use).
     ape::Matrix34 aimFrame{};                // 0x540 frame the aim angle turns in
+    ape::Vec3 smoothedUp{0.0f, 1.0f, 0.0f, 0.0f};   // 0x580 ground normal under the feet, eased
     bool aiming = false;                     // 0x590
+    float facingAngle = 0.0f;                // 0x5A0 while aiming: radians from aimFrame's z axis towards its x axis
+    // 0x00185D18: places the figure from its follow points. The base frame
+    // is upright at the body's position (while aiming, facing aimFrame's z
+    // axis, or y when z is near vertical, turned by facingAngle); the five
+    // follow points and the tail (behind the model part, see
+    // FindModelPart) step at 1/60 s. The figure stands at the first point,
+    // tilted towards the eased average ground normal of the grounded points
+    // and then towards the average direction from the first point to the
+    // others (each kept within 0.5 of its anchor and raised by 4).
+    void UpdateFollowFrame();
     float aimAngle = 0.0f;                   // 0x594 radians from aimFrame's z axis towards its x axis
     bool fireWhileAiming = false;            // 0x640 the weapon fires at the next chance
     // 0x00187178: once per frame: dead figures stop firing; while aiming the
@@ -1418,7 +1443,22 @@ public:
     uint32_t modelName = 0;                  // 0x624
     void* animScript524 = nullptr;           // 0x524
     ape::world::ApeObj* object_530 = nullptr; // 0x530 counted
-    ape::ApeTArray<void*> field_678;         // 0x678
+    ape::ApeTArray<Trail*> trails;           // 0x678 paths drawn by the figure
+    bool drawMode = false;                   // 0x628 the player draws paths with the figure
+    bool drawing = false;                    // 0x641 a path is being drawn (the last of `trails`)
+    // NOTE: global next to s_sharedObjects (0x00F649A4), cleared when the
+    // last path is gone; nothing else known.
+    static int32_t s_trailWord;
+    // 0x0018A570: draw-mode update. Starts the figure's script 0x058837CF
+    // once. In draw mode, pressing R1 or R2 (of the player controlling the
+    // figure) starts a new path at the figure; while held, the path follows
+    // the figure and costs 0.2 of player 0's power a frame (both players'
+    // meters show it); the path ends when the button is let go or the power
+    // runs out (state kTrail_Stepping back from its end), when it hits
+    // something (kTrail_Growing), or when it closes on itself (near its
+    // start after 3 points, or crossing itself: CaptureInside / CutAtStep).
+    // Then every path steps, and finished ones (kTrail_Done) are dropped.
+    void UpdateDrawing(float dt);
     HkArray<void*> field_68C;                // 0x68C
     ape::Vec3 teleportTarget{};              // 0x630 sender position of the "teleport" message
     uint32_t combo = 0;                      // 0x670 kills in a row, cleared by damage
@@ -1454,6 +1494,76 @@ public:
     void Interface180Slot6(void* body) override;
     ape::Vec3 field_1A0{};                   // 0x1A0 returned by slot 72
     ape::Vec3 wallPush{};                    // 0x5F0 sum of the horizontal wall normals touched
+    float aliveTime = 0.0f;                  // 0x190 time in the per-frame update (every state but 10)
+    float playTime = 0.0f;                   // 0x194 time in state 3 (the definition's field_C0 limits it)
+    bool playStartPending = false;           // 0x1B0 the script goes to 0x80F43146 at the next state-3 update
+    // The aim beam (object_530): it starts 1 above the figure and runs
+    // beamLength along the aim (bending along walkable slopes); its end is
+    // eased into beamPosition.
+    ape::Vec3 beamPosition{};                // 0x600
+    float beamShowTime = 0.0f;               // 0x610 the beam stays shown while positive (1 s after firing)
+    float beamLength = 0.0f;                 // 0x618
+    bool beamOnGround = false;               // 0x61C the beam end drops onto the ground and tilts with it
+    // 0x001867D8: places and shows the aim beam (see above).
+    void UpdateBeam(float dt);
+    // Slot 5 (0x00187690): per-frame state handling. State 200 hides the
+    // figure, 9 -> 10, 5 -> 4, 4 -> 3; in state 3 the figure plays (until it
+    // falls out of the world or the definition's play time runs out: state
+    // 5): follow points, aim, beam, and the held target sits on the model
+    // part (or its stack object); state 2 only follows. State 10 ends the
+    // entity (false).
+    bool PostUpdate(float dt) override;
+    // The held target placed on the figure (part of PostUpdate).
+    void PlaceHeld();
+
+    // Movement (System Cracker figure): the body is pushed by forces in the
+    // ground plane and the facing turns on a damped spring towards
+    // wantedAngle.
+    float engineLevel = 0.0f;                // 0x528 eased stick strength; drives the engine sound's rate
+    float wantedAngle = 0.0f;                // 0x598 radians, atan2(x, z) of the wanted direction
+    float turnRate = 0.0f;                   // 0x59C radians per second (within +-2 pi)
+    float moveForce = 0.0f;                  // 0x5A8
+    float moveDamping = 0.0f;                // 0x5AC
+    float brakeDamping = 0.0f;               // 0x5B0 used without stick input
+    float turnDamping = 0.0f;                // 0x5B4
+    float turnStiffness = 0.0f;              // 0x5B8
+    ape::Vec3 groundPoint{};                 // 0x5C0 1 above the ground under the figure
+    bool onGround = false;                   // 0x5D0
+    ape::Vec3 smoothedMove{};                // 0x5E0 eased move direction
+    float appearTime = 0.0f;                 // 0x644 state 200: time left before play (state 3)
+    float introTime = 0.0f;                  // 0x648 state 7: runs at twice the frame time
+    ape::Vec3 introStart{};                  // 0x660 state 7: where the flight towards the camera starts
+    bool field_699 = false;                  // 0x699 NOTE: while set (and alive) field_69C counts the play time
+    float field_69C = 0.0f;                  // 0x69C
+    // Slot 4 (0x0018BC90): per-frame state handling before the scripted
+    // update: 0 -> 1 -> 4 -> 3; state 2 walks to teleportTarget; state 3
+    // plays while the System Cracker game runs (control, drawing,
+    // cooldowns, touched targets); state 7 flies the figure in front of the
+    // camera, 8 spins the model, 200 pushes it for appearTime and then plays.
+    bool Update(float dt) override;
+    // 0x0018ADA0: player control: the left stick (kept from pushing the
+    // figure off the screen) moves and turns it, with the engine sound
+    // following the stick; the figure snaps 1 above the ground, slides along
+    // walls, and the right stick aims (firing while it is pushed).
+    void UpdateControl(float dt);
+    // 0x00189F48: walks towards teleportTarget (x/z).
+    void MoveTo(float dt);
+    // 0x00189B20: pushes the figure along the x/z of teleportTarget (used as
+    // a direction here) with a thousandth of moveForce.
+    void Push(float dt);
+    // TODO(0x00189590 TargetableA::ProcessTouched) the stackable targets
+    // touched this frame (field_68C) are picked up onto the model part or
+    // hit / knocked away (0x001893C0); the list is emptied. Stub: emptied.
+    void ProcessTouched(float dt);
+    // facingAngle advances by turnRate and wraps into [0, 2 pi).
+    void AdvanceFacing(float dt);
+    // The turn spring (shared by MoveTo and UpdateControl): `strength` of the
+    // input, its direction (x/z), the body's speed.
+    void SteerFacing(float strength, float dirX, float dirZ, float speed, float dt);
+    // State 7 (part of Update).
+    void UpdateIntro(float dt);
+    // The model turns half a turn a second about the vertical (states 7/8).
+    void SpinModel(float dt);
 };
 
 // Definition of CompoundEntity (the Bentley alter ego).

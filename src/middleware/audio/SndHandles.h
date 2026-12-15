@@ -88,6 +88,10 @@ inline uint32_t HandleType(uint32_t handle) { return (handle >> 24) & 0x1F; }
 inline uint32_t HandleSlot(uint32_t handle) { return (handle >> 16) & 0xFF; }
 
 SoundInstance* GetSoundInstance(uint32_t handle);
+// Makes the instance named by `childHandle` the newest child of `parent`. Refused (with a
+// log line) for an invalid parent or handle, a handle that already has a parent, or the
+// parent itself.
+void AttachChild(SoundInstance* parent, uint32_t childHandle);
 // Puts an instance on the active handler list (at the front when flags bit 18 is set,
 // otherwise at the back), marks its handle active and counts it in its group.
 void ActivateInstance(SoundInstance* instance);

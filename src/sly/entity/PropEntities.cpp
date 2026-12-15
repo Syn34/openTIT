@@ -412,6 +412,7 @@ TargetableB::~TargetableB()
 }
 
 ape::world::ApeObj* TargetableA::s_sharedObjects[TargetableA::kSharedObjects] = {};
+int32_t TargetableA::s_trailWord = 0;
 
 namespace {
 // Script message sent when a held entity is let go. NOTE: names unknown.
