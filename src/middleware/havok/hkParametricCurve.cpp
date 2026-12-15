@@ -13,6 +13,22 @@ int segmentOf(float t)
 }
 } // namespace
 
+// @func 0x0090D190 hkpLinearParametricCurve::hkpLinearParametricCurve
+LinearParametricCurve::LinearParametricCurve() = default;
+
+// @func 0x0090D55C hkpLinearParametricCurve::addPoint
+void LinearParametricCurve::addPoint(const Vector4& point)
+{
+    m_points.pushBack(point);
+    const int n = m_points.size();
+    if (n == 1) {
+        m_distance.pushBack(0.0f);
+        return;
+    }
+    const Vector4 step = point - m_points[n - 2];
+    m_distance.pushBack(m_distance[m_distance.size() - 1] + std::sqrt(step.lengthSquared3()));
+}
+
 // @func 0x0090DEF0 hkpLinearParametricCurve::getPoint
 void LinearParametricCurve::getPoint(float t, Vector4& pointOut) const
 {

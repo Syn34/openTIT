@@ -1,8 +1,16 @@
 #include "middleware/audio/SndRound22.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 
+#include "middleware/audio/SndLog.h"
+#include "middleware/audio/SndMisc.h"
 #include "middleware/audio/SndRound13.h"
+#include "middleware/audio/SndRound26.h"
+#include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndSmall3.h"
+#include "middleware/audio/SndStreamInst.h"
 #include "middleware/audio/SndSynth.h"
 
 namespace snd::r22 {
@@ -24,8 +32,79 @@ uint32_t g_maxStreamRequestPassUsec = 0;
 uint32_t g_maxHandlerPassUsec = 0;
 int32_t g_handlerPassErrors = 0;
 
-// TODO(0x007030B0 ServiceStreamRequest)
-int32_t ServiceStreamRequest() { return 0; }
+namespace {
+r13::StreamHandler* OwnerHandler(r13::Stream* stream) {
+    auto* first = reinterpret_cast<hand::SoundInstance*>(stream->handlers_6A8);
+    return reinterpret_cast<r13::StreamHandler*>(small2::FindLastBeforeTerminator(first));
+}
+uint32_t HandleOf(const r13::StreamHandler* h) { return reinterpret_cast<const hand::SoundInstance*>(h)->handle_0; }
+}  // namespace
+
+// Parse thread step: takes the next queued stream file, opens and parses it outside the
+// synth lock, and hands the parsed description back to the stream that queued it. A
+// queued file must match the format of the one playing (a stream still waiting for its
+// first parse, state 10, may grow extra sub-streams). The client is told the outcome
+// through the synth event callback; on failure the stream is stopped.
+// @func 0x007030B0 ServiceStreamRequest
+int32_t ServiceStreamRequest() {
+    if (r26::g_parseQueue.IsEmpty()) return 0;
+    r13::StreamDesc*& slot = r26::g_parseQueueSlots[r26::g_parseQueue.WriteSlot()];
+    bool failed = true;
+    int32_t rc = 0;
+    if (r13::StreamDesc* request = slot) {
+        uint32_t owner = 0;
+        if (request->stream_2B8) owner = HandleOf(OwnerHandler(request->stream_2B8));
+        // Work on a private copy (header and path) while the lock is released.
+        r13::StreamDesc parsed;
+        std::memcpy(&parsed, request, offsetof(r13::StreamDesc, pad_298));
+        const int64_t startOffset = request->startOffset_2A8;
+        MySynthUnlock();
+        rc = r26::OpenStreamFile(&parsed, startOffset, owner);
+        MySynthLock();
+        failed = rc != 0;
+        request = slot;  // the request may have been withdrawn meanwhile
+        if (!failed && request && request->stream_2B8) {
+            r13::Stream* stream = request->stream_2B8;
+            r13::StreamHandler* handler = OwnerHandler(stream);
+            if (hand::GetSoundInstance(HandleOf(handler))) {
+                std::memcpy(request, &parsed, offsetof(r13::StreamDesc, pathBuffer_198));
+                request->path_190 = request->pathBuffer_198;
+                const int previous = handler->subStreams_586 * handler->bitStreams_587;
+                auto* cache = reinterpret_cast<small3::FormatCache*>(handler);
+                if (!cache->MatchOrAdopt(*reinterpret_cast<const small3::FormatDescriptor*>(request))) {
+                    ErrorPrintf("%s(%d) : ERROR Queued file of different type or channels or rate.\n",
+                                "src/common/snd_stream_threading.cpp", 0x741);
+                    failed = true;
+                } else {
+                    const int count = request->bytesPerSample_15 * request->field_16;
+                    if (count != previous && stream->state_1E68 != 10) {
+                        ErrorPrintf("%s(%d) : ERROR Parsing Thread parsed file %s with different # substreams and bitstreams than current.\n",
+                                    "src/common/snd_stream_threading.cpp", 0x74F, request->path_190);
+                        failed = true;
+                    } else if (count != previous && count > 1 &&
+                               r26::AddSubStreams(stream->subStreamSet_6B8, stream, request->bytesPerSample_15, request->field_16, 1) != 0) {
+                        failed = true;
+                    } else {
+                        streaminst::ReapplyStreamParams(reinterpret_cast<streaminst::StreamInstance*>(handler));
+                        if (stream->state_1E68 == 10) stream->state_1E68 = 11;
+                    }
+                }
+            }
+        }
+        if (request) {
+            r13::StreamHandler* first = request->stream_2B8->handlers_6A8;
+            request->result_2BC = 0;
+            misc::DispatchSynthEvent(static_cast<int32_t>(HandleOf(first)), 0, request->userContext_C, rc);
+            if (failed) {
+                auto* tail = small2::FindTerminatorOrTail(reinterpret_cast<hand::SoundInstance*>(first));
+                r26::StopSoundHandle(tail->handle_0, 1);
+            }
+        }
+    }
+    slot = nullptr;
+    r26::g_parseQueue.AdvanceWrite();
+    return 0;
+}
 // TODO(0x00701E28 UpdateStreamHandler)
 int32_t UpdateStreamHandler(r13::StreamHandler*) { return 0; }
 

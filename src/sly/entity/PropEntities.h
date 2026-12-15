@@ -216,10 +216,10 @@ public:
     ape::Vec4 spin{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1B0 quaternion applied to the 0x45A6A51A object's pivot
     uint8_t field_1C0 = 0;               // 0x1C0 bumped (cleared when the body leaves the world)
     uint8_t field_1C1 = 0;               // 0x1C1 met a partner
-    uint32_t field_1C4 = 0;              // 0x1C4
+    uint32_t pickups = 0;                // 0x1C4 NOTE: pick-ups collected (Spark Runner bonus at 4)
     Entity* partner = nullptr;           // 0x1C8 prop of the partner definition it bumped into
     uint32_t field_1CC = 0;              // 0x1CC
-    uint32_t field_1D0 = 0;              // 0x1D0
+    uint32_t score = 0;                  // 0x1D0 points (Spark Runner ball)
     // Both answer with the definition's targeting flag for the kind.
     uint32_t InteractionOffer(int kind, Entity* other) override;
     uint32_t InteractionNeeds(int kind, Entity* other) override;

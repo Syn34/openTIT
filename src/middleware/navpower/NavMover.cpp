@@ -98,6 +98,22 @@ void Mover::ApplyOrientTowardsTargetPos(const Vec3& pos) {
     behaviours_2F4.active_18->OrientTowardsTargetPos();
 }
 
+// @func 0x006A8180 Mover::ApplyGetClosestReachablePos
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+small::Vec3 Mover::ApplyGetClosestReachablePos(const small::Vec3& pos) {
+    EnsureOnGraph();
+    if (!createdOffGraph_14) {
+        if (const area::Area* current = CurrentArea()) {
+            const replay::MoverTune& tune = *activeTune_2F0;
+            const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C,
+                                               tune.areaUsageFlags_F8, tune.linkUsageFlags_80};
+            if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs(), pos, current, &filter))
+                return spatial::ClosestPointOnArea(*area, pos, nullptr);
+        }
+    }
+    return behaviours_2F4.active_18->Position();
+}
+
 // @func 0x006A8380 Mover::ApplyOrientInDirection
 void Mover::ApplyOrientInDirection(const Vec3& dir) {
     if (!EnsureOnGraph()) return;
@@ -107,6 +123,14 @@ void Mover::ApplyOrientInDirection(const Vec3& dir) {
 }
 
 // ---- locked public API --------------------------------------------------------------------
+// @func 0x006A373C Mover::GetClosestReachablePos
+small::Vec3 Mover::GetClosestReachablePos(const small::Vec3& worldPos) {
+    api::NavLock lock;
+    replay::LogMoverGetClosestReachablePos(replayId_140, &worldPos);
+    const small::Vec3 local = ApplyGetClosestReachablePos(small3::TransformPoint(space_10->transform_7C, worldPos));
+    return small3::TransformPoint(space_10->toWorld_3C, local);
+}
+
 // @func 0x006A41E4 Mover::OrientInDirectionOfTravel
 void Mover::OrientInDirectionOfTravel() {
     api::NavLock lock;

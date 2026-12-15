@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkCachedHashMap.h"
 
 namespace hk {
 class MemoryAllocator;
@@ -78,8 +79,22 @@ public:
     // The same order, as member handles (pointers to the declarations).
     void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
 
+    // The world's string pool: names are interned there so member handles compare by
+    // pointer (hkDataWorldDict's hkCachedHashMap<hkStringMapOperations> at +0x50).
+    hk::CachedStringMap& namePool() const { return m_owner->world->m_names; }
+
 private:
-    std::uint8_t pad00[0x18];
+    struct World {
+        std::uint8_t pad00[0x50];
+        hk::CachedStringMap m_names;   // +0x50
+    };
+    struct Owner {
+        std::uint8_t pad00[8];
+        World* world;   // +0x08
+    };
+    std::uint8_t pad00[0xC];
+    const Owner* m_owner;        // +0x0C
+    std::uint8_t pad10[8];
     const ClassDict* m_parent;   // +0x18
     std::uint8_t pad1C[0xC];
     MemberDecl* m_members;       // +0x28
@@ -289,6 +304,10 @@ public:
     public:
         Object(const StructArray* array, int index) : m_array(array), m_index(index) {}
         bool hasMember(const MemberDecl* const& member) const;
+        bool hasMember(const char* name) const;
+        // The handle of the member called `name`: struct-array columns are keyed by the
+        // interned name, so this interns `name` in the world's pool (null for no name).
+        const MemberDecl* getMemberHandle(const char* name) const;
         bool isValid(int iterator) const;
         const MemberDecl* getMemberHandle(int iterator) const;
         struct Value {

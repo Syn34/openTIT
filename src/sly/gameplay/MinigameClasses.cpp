@@ -3412,18 +3412,7 @@ MinigameB206A8::MinigameB206A8(SlyGame* gameIn, void* ownerIn) : Minigame(gameIn
     flags1C |= 1u;
 }
 
-// TODO(0x003E7D78 MinigameB206A8::OnMessage)
-bool MinigameB206A8::OnMessage(const Message& message)
-{
-    (void)message;
-    return true;
-}
-// TODO(0x003E43B0 MinigameB206A8::Slot12)
-void MinigameB206A8::Slot12() {}
-// TODO(0x003E6058 MinigameB206A8::Reset)
-void MinigameB206A8::Reset() {}
-// TODO(0x003E6698 MinigameB206A8::Slot21)
-void MinigameB206A8::Slot21() {}
+// Slots 9, 12, 20 and 21: SparkRunnerGame.cpp.
 
 // @func 0x0077CF7C MinigameB206A8::~MinigameB206A8
 // @func 0x0077ED4C MinigameB206A8::~MinigameB206A8 (deleting)
@@ -3432,7 +3421,7 @@ MinigameB206A8::~MinigameB206A8() = default;
 // @func 0x003E4370 MinigameB206A8::Slot11
 bool MinigameB206A8::Slot11() { return true; }
 // @func 0x0077ED30 MinigameB206A8::AllowsPause
-bool MinigameB206A8::AllowsPause(bool) { return field_917 == 0; }
+bool MinigameB206A8::AllowsPause(bool) { return !roundWon; }
 
 // @func 0x0077D178 MinigameB20748::~MinigameB20748
 // @func 0x0077EDD8 MinigameB20748::~MinigameB20748 (deleting)

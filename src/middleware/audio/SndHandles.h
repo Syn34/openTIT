@@ -59,7 +59,7 @@ struct SoundInstance {
     SoundInstance* parent_228;
     SoundInstance* firstChild_22C;
     SoundInstance* nextSibling_230;
-    uint8_t pad_234[2];
+    uint16_t grainWait_234;        // ticks left before the next grain runs
     int16_t grain_236;             // index of the grain being executed
     int16_t blockActive_238;       // a Random Play / Play Cycle block is running
     int16_t blockRemaining_23A;    // grains left in the chosen block (+1)
@@ -78,7 +78,12 @@ struct HandlerType {
     int32_t count_8;
     int32_t stride_C;
     uint8_t* instances_10;
-    uint8_t pad_14[0x24 - 0x14];
+    uint8_t pad_14[0x18 - 0x14];
+    // Polled every tick: non-zero when the instance has finished and should be stopped.
+    int32_t (*poll_18)(SoundInstance* instance);
+    uint8_t pad_1C[4];
+    // Stop request for an instance of this type; non-zero when it must be silenced now.
+    int32_t (*stop_20)(SoundInstance* instance, int32_t force);
     void (*onPauseChanged_24)(SoundInstance* instance, int32_t paused);
 };
 extern HandlerType* g_handlerTypes[32];

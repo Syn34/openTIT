@@ -4,8 +4,10 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
+#include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
@@ -278,16 +280,18 @@ void NearestAreaQuery::Visit(const Area& area, const Vec3& p) {
         radius_4 = std::min(radius_4, nearest_8.FarthestDistance());
 }
 
-// @func 0x00A6BC50 AreaTree::FindNearest
-void AreaTree::FindNearest(const Vec3& p, NearestAreaQuery& query) const {
+namespace {
+// Shared walk of the area kd-tree, for both query kinds.
+template <typename Query>
+void FindNearestIn(const AreaTree& tree, const Vec3& p, Query& query) {
     struct Pending {
         const AreaTreeNode* node;
         float distance;  // lower bound of the distance to anything below the node
     };
     Pending stack[256];
     int depth = 0;
-    stack[depth++] = {root_4, 0.0f};
-    const Vec3 local = small3::TransformPoint(toLocal_C, p);
+    stack[depth++] = {tree.root_4, 0.0f};
+    const Vec3 local = small3::TransformPoint(tree.toLocal_C, p);
 
     auto push = [&](const AreaTreeNode* node, float parentDistance, float d) {
         if (query.radius_4 > d) stack[depth++] = {node, std::max(parentDistance, d)};
@@ -329,9 +333,10 @@ void AreaTree::FindNearest(const Vec3& p, NearestAreaQuery& query) const {
     }
 }
 
-// @func 0x00618584 Graph::CollectNearestAreas
-void Graph::CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const {
-    tree_18.FindNearest(p, query);
+template <typename Query>
+void CollectNearestIn(const Graph& graph, const Vec3& p, Query& query) {
+    const small2::BoundedPtrList& dynamicAreas_64 = graph.dynamicAreas_64;
+    graph.tree_18.FindNearest(p, query);
 
     area::SubAreaIterator it{&dynamicAreas_64, 0, nullptr, 0, 0};
     if (dynamicAreas_64.count_68 > 0) {
@@ -349,6 +354,16 @@ void Graph::CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const {
         it.Advance();
     }
 }
+}  // namespace
+
+// @func 0x00A6BC50 AreaTree::FindNearest
+void AreaTree::FindNearest(const Vec3& p, NearestAreaQuery& query) const { FindNearestIn(*this, p, query); }
+// @func 0x00A6B770 AreaTree::FindNearest
+void AreaTree::FindNearest(const Vec3& p, ReachableNearestQuery& query) const { FindNearestIn(*this, p, query); }
+// @func 0x00618584 Graph::CollectNearestAreas
+void Graph::CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const { CollectNearestIn(*this, p, query); }
+// @func 0x006178D4 Graph::CollectNearestAreas
+void Graph::CollectNearestAreas(const Vec3& p, ReachableNearestQuery& query) const { CollectNearestIn(*this, p, query); }
 
 // ---- BVH ---------------------------------------------------------------------------------
 
@@ -771,6 +786,137 @@ void FindClosestAreas(SpaceGraphs& space, const Vec3& p, const AreaFilter* filte
     query.nearest_8.entries.Release();
 }
 
+// ---- region reachability ---------------------------------------------------------------
+
+namespace {
+bool RegionPasses(const RegionNode& n, const RegionLink& link, const RegionFilter& f) {
+    const bool rejected = f.mode_0 == 0 ? (n.flags_10 & f.exclusion_4) != 0 : (f.exclusion_4 & ~n.flags_10) == 0;
+    if (rejected) return false;
+    if (n.inclusion_14 != 0 && (n.inclusion_14 & f.inclusion_8) == 0) return false;
+    return link.open_4 || (link.mask_8 & f.linkMask_C) != 0;
+}
+}  // namespace
+
+// @func 0x0065F77C RegionGraph::RegionGraph
+RegionGraph::RegionGraph() {
+    auto* pool = static_cast<NodePool*>(Heap().Allocate(sizeof(NodePool), 0));
+    *pool = NodePool{sizeof(ListNode), 100, r13::g_wordArrayCategory, nullptr, nullptr, 0};
+    pool_4 = poolAlias_8 = pool;
+    sentinel_C = static_cast<ListNode*>(pool->Take());
+    sentinel_C->prev_4 = sentinel_C->next_8 = sentinel_C;
+    self_14 = this;
+    nodes_18.category = r13::g_wordArrayCategory;
+}
+
+// @func 0x0065EFA4 RegionFlood::ExpandNext
+void RegionFlood::ExpandNext() {
+    const RegionNode* from = *read_C++;
+    for (int32_t i = 0; i < from->linkCount_1C; ++i) {
+        const RegionLink& link = from->links_18[i];
+        RegionNode* to = link.node_0;
+        if (to->stamp_4 == stamp_0 || !RegionPasses(*to, link, *filter_14)) continue;
+        to->stamp_4 = stamp_0;
+        *end_10++ = to;
+        const int32_t used = static_cast<int32_t>(end_10 - begin_8);
+        if (used < capacity_4) continue;
+        // Full: double the queue, keeping the read and end positions.
+        capacity_4 *= 2;
+        auto** grown = static_cast<RegionNode**>(Heap().Allocate(capacity_4 * sizeof(RegionNode*), r13::g_wordArrayCategory));
+        std::memcpy(grown, begin_8, used * sizeof(RegionNode*));
+        const ptrdiff_t readAt = read_C - begin_8;
+        Heap().Free(begin_8);
+        begin_8 = grown;
+        read_C = grown + readAt;
+        end_10 = grown + used;
+    }
+}
+
+// @func 0x0065F63C ReachabilitySearch::Init
+void ReachabilitySearch::Init(RegionGraph* graph, uint32_t start, const RegionFilter* filter) {
+    stamp_0 = ++graph->stamp_28;
+    nodes_4 = &graph->nodes_18.data;
+    if (start > kMaxRegion) {
+        flood_8 = nullptr;
+        return;
+    }
+    RegionNode* first = graph->nodes_18.data[start];
+    auto* flood = static_cast<RegionFlood*>(Heap().Allocate(sizeof(RegionFlood), r13::g_wordArrayCategory));
+    flood->stamp_0 = stamp_0;
+    flood->capacity_4 = 100;
+    flood->filter_14 = filter;
+    auto** queue = static_cast<RegionNode**>(Heap().Allocate(100 * sizeof(RegionNode*), r13::g_wordArrayCategory));
+    flood->begin_8 = flood->read_C = queue;
+    flood->end_10 = queue + 1;
+    queue[0] = first;
+    first->stamp_4 = stamp_0;
+    flood_8 = flood;
+}
+
+// @func 0x0065F508 ReachabilitySearch::IsReachable
+bool ReachabilitySearch::IsReachable(uint32_t region) {
+    if (!flood_8 || region == 0x3FFFF) return false;
+    const RegionNode* target = (*nodes_4)[region];
+    while (target->stamp_4 != stamp_0 && flood_8->read_C != flood_8->end_10 && *flood_8->read_C != target)
+        flood_8->ExpandNext();
+    return target->stamp_4 == stamp_0;
+}
+
+void ReachabilitySearch::Release() {
+    if (flood_8) {
+        Heap().Free(flood_8->begin_8);
+        Heap().Free(flood_8);
+    }
+    flood_8 = nullptr;
+}
+
+// @func 0x00A6B5C0 ReachableNearestQuery::Visit
+void ReachableNearestQuery::Visit(const Area& area, const Vec3& p) {
+    const float reach = area.radius_1C + radius_4;
+    if (LengthSq(Sub(p, area.center_10)) > reach * reach) return;
+    if (!search_0->IsReachable(RegionOf(area))) return;
+    const Vec3 closest = ClosestPointOnArea(area, p, nullptr);
+    const float distance = std::sqrt(LengthSq(Sub(closest, p)));
+    if (!(radius_4 >= distance)) return;
+    nearest_8.Insert(&area, distance);
+    if (nearest_8.entries.count == nearest_8.limit_10)
+        radius_4 = std::min(radius_4, nearest_8.FarthestDistance());
+}
+
+// @func 0x006186F8 FindClosestReachableAreas
+void FindClosestReachableAreas(SpaceGraphs& space, const Vec3& p, const Area& start, const RegionFilter* filter,
+                               float radius, int32_t limit, HeapArray<const Area*>& out) {
+    if (!space.regions_14) return;
+    const uint32_t region = RegionOf(start);
+    if (region > kMaxRegion) {
+        async::ReportError("Unexpected error in GetClosestReachableAreas(). Please report.\n");
+        return;
+    }
+    ReachabilitySearch search;
+    search.Init(space.regions_14, region, filter);
+    ReachableNearestQuery query{};
+    query.search_0 = &search;
+    query.radius_4 = std::min(radius, 9.223372e18f);
+    query.nearest_8.entries.category = r8::g_rangeCategory;
+    query.nearest_8.limit_10 = limit;
+    if (limit > 0) query.nearest_8.entries.Reserve(limit);
+
+    GraphCursor cursor;
+    cursor.Begin(p, space.index_4024, radius);
+    while (!cursor.AtEnd()) {
+        query.graph_20 = cursor.Current();
+        query.graph_20->CollectNearestAreas(p, query);
+        cursor.SetRadius(query.radius_4);
+        cursor.Advance();
+    }
+    cursor.tree_0.heap_C.slots.Release();
+
+    const PodArray<NearestEntry>& found = query.nearest_8.entries;
+    out.Reserve(found.count);
+    for (int32_t i = 0; i < found.count; ++i) out.PushBack(found.data[i].area);
+    query.nearest_8.entries.Release();
+    search.Release();
+}
+
 namespace {
 void GrowBox(small2::Box& b, const small2::Box& o) {
     b.min = {std::min(b.min.x, o.min.x), std::min(b.min.y, o.min.y), std::min(b.min.z, o.min.z)};
@@ -1164,6 +1310,27 @@ const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& 
     return g ? FindClosestArea(*g, localPos, filter, g_closestAreaSearchRadius) : nullptr;
 }
 
+// @func 0x00618C18 FindClosestReachableAreasInLayer
+void FindClosestReachableAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& p, const Area& start,
+                                      const RegionFilter* filter, float radius, int32_t limit,
+                                      HeapArray<const Area*>& out) {
+    if (SpaceGraphs* g = LayerGraphs(graphs, start.PlanLayer())) FindClosestReachableAreas(*g, p, start, filter, radius, limit, out);
+}
+
+// @func 0x00618C5C FindClosestReachableArea
+const Area* FindClosestReachableArea(const area::SpaceGraphs& graphs, const Vec3& p, const Area* start,
+                                     const RegionFilter* filter) {
+    if (!start) return nullptr;
+    SpaceGraphs* g = LayerGraphs(graphs, start->PlanLayer());
+    if (!g) return nullptr;
+    HeapArray<const Area*> found;
+    found.category = r13::g_wordArrayCategory;
+    FindClosestReachableAreas(*g, p, *start, filter, g_closestAreaSearchRadius, 1, found);
+    const Area* closest = found.count != 0 ? found.data[0] : nullptr;
+    if (found.data) r8::Memory().Free(found.data);
+    return closest;
+}
+
 template struct PodArray<BvhItem>;
 template struct PodArray<PodWords<2>>;
 template struct PodArray<PodWords<3>>;
@@ -1176,5 +1343,6 @@ template struct PodArray<PodWords<13>>;
 template struct PodArray<NearestEntry>;
 template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;
+template struct PodArray<Mover*>;
 
 }  // namespace navpower::spatial

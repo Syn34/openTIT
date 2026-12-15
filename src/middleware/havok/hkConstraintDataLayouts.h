@@ -1,0 +1,350 @@
+// The concrete hkp*ConstraintData objects as the solver sees them: a reference-counted
+// header followed by a fixed list of constraint atoms (pivot frames, limits, motors,
+// friction). This file declares the atoms with named fields, the per-constraint atom
+// lists, the default constructors and the setInWorldSpace / setInBodySpace helpers that
+// fill the pivot frames.
+//
+// Offsets given in comments are the PS3 offsets from the start of the data object.
+#pragma once
+#include <cstdint>
+
+#include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkUFloat8.h"
+
+namespace hk::constraint {
+
+// hkpConstraintAtom::AtomType values used here (see hkConstraintAtoms.h for the full list).
+enum : std::uint16_t {
+    kAtomSetLocalTransforms = 2,
+    kAtomSetLocalTranslations = 3,
+    kAtomSetLocalRotations = 4,
+    kAtomBallSocket = 5,
+    kAtomStiffSpring = 6,
+    kAtomLin = 7,
+    kAtomLinSoft = 8,
+    kAtomLinLimit = 9,
+    kAtomLinFriction = 10,
+    kAtomLinMotor = 11,
+    kAtomAng2d = 12,
+    kAtomAng = 13,
+    kAtomAngLimit = 14,
+    kAtomTwistLimit = 15,
+    kAtomConeLimit = 16,
+    kAtomAngFriction = 17,
+    kAtomAngMotor = 18,
+    kAtomRagdollMotor = 19,
+    kAtomSetupStabilization = 23,
+};
+
+constexpr float kRealMax = 3.40282e38f;
+constexpr float kPi = 3.14159265f;
+
+class ConstraintMotor; // hkpConstraintMotor (owned elsewhere)
+
+// Pivot frames of both bodies, each in its body's local space.
+struct SetLocalTransformsAtom {
+    std::uint16_t type = kAtomSetLocalTransforms;
+    Transform transformA; // +0x10 in the atom
+    Transform transformB; // +0x50
+};
+struct SetLocalTranslationsAtom {
+    std::uint16_t type = kAtomSetLocalTranslations;
+    Vector4 translationA;
+    Vector4 translationB;
+};
+struct SetLocalRotationsAtom {
+    std::uint16_t type = kAtomSetLocalRotations;
+    Rotation rotationA;
+    Rotation rotationB;
+};
+// Switches the extra stabilisation pass of the ball-socket solver.
+struct SetupStabilizationAtom {
+    std::uint16_t type = kAtomSetupStabilization;
+    std::uint8_t enabled = 0;
+    float maxAngle = 1.8446726e19f; // effectively unlimited
+};
+struct BallSocketAtom {
+    std::uint16_t type = kAtomBallSocket;
+    std::uint8_t solvingMethod = 1;  // hkpConstraintAtom::METHOD_OLD
+    std::uint8_t bodiesToNotify = 0;
+    UFloat8 velocityStabilizationFactor;
+    float maxImpulse = kRealMax;
+    float inertiaStabilizationFactor = 0.0f;
+    BallSocketAtom() { velocityStabilizationFactor = 1.0f; }
+};
+struct StiffSpringAtom {
+    std::uint16_t type = kAtomStiffSpring;
+    float length = 0.0f;
+};
+// Locks the linear motion along one axis of the A frame.
+struct LinAtom {
+    std::uint16_t type = kAtomLin;
+    std::uint8_t axisIndex = 0;
+};
+struct LinSoftAtom {
+    std::uint16_t type = kAtomLinSoft;
+    std::uint8_t axisIndex = 0;
+    float tau = 0.0f;
+    float damping = 0.0f;
+};
+struct LinLimitAtom {
+    std::uint16_t type = kAtomLinLimit;
+    std::uint8_t axisIndex = 0;
+    float min = -kRealMax;
+    float max = kRealMax;
+};
+struct LinFrictionAtom {
+    std::uint16_t type = kAtomLinFriction;
+    std::uint8_t isEnabled = 1;
+    std::uint8_t frictionAxis = 0;
+    float maxFrictionForce = 0.0f;
+};
+struct LinMotorAtom {
+    std::uint16_t type = kAtomLinMotor;
+    std::uint8_t isEnabled = 0;
+    std::uint8_t motorAxis = 0;
+    std::uint16_t initializedOffset = 0;          // runtime offsets of the motor state
+    std::uint16_t previousTargetPositionOffset = 0;
+    float targetPosition = 0.0f;
+    ConstraintMotor* motor = nullptr;
+};
+// Two rotational axes locked, the free one is the hinge axis.
+struct Ang2dAtom {
+    std::uint16_t type = kAtomAng2d;
+    std::uint8_t freeRotationAxis = 0;
+};
+struct AngAtom {
+    std::uint16_t type = kAtomAng;
+    std::uint8_t firstConstrainedAxis = 0;
+    std::uint8_t numConstrainedAxes = 3;
+};
+struct AngLimitAtom {
+    std::uint16_t type = kAtomAngLimit;
+    std::uint8_t isEnabled = 1;
+    std::uint8_t limitAxis = 0;
+    float minAngle = -kPi;
+    float maxAngle = kPi;
+    float angularLimitsTauFactor = 1.0f;
+};
+struct TwistLimitAtom {
+    std::uint16_t type = kAtomTwistLimit;
+    std::uint8_t isEnabled = 1;
+    std::uint8_t twistAxis = 0;
+    std::uint8_t refAxis = 1;
+    float minAngle = -0.5235988f; // -30 degrees
+    float maxAngle = 0.5235988f;
+    float angularLimitsTauFactor = 0.8f;
+};
+struct ConeLimitAtom {
+    std::uint16_t type = kAtomConeLimit;
+    std::uint8_t isEnabled = 1;
+    std::uint8_t twistAxisInA = 0;
+    std::uint8_t refAxisInB = 0;
+    std::uint8_t angleMeasurementMode = 0; // 0 = cone, 1 = plane (zero angle at 90 degrees)
+    std::uint8_t memOffsetToAngleOffset = 0;
+    float minAngle = 0.0f;
+    float maxAngle = 0.0f;
+    float angularLimitsTauFactor = 0.8f;
+};
+struct AngFrictionAtom {
+    std::uint16_t type = kAtomAngFriction;
+    std::uint8_t isEnabled = 1;
+    std::uint8_t firstFrictionAxis = 0;
+    std::uint8_t numFrictionAxes = 1;
+    float maxFrictionTorque = 0.0f;
+};
+struct AngMotorAtom {
+    std::uint16_t type = kAtomAngMotor;
+    std::uint8_t isEnabled = 0;
+    std::uint8_t motorAxis = 0;
+    std::uint16_t initializedOffset = 0;
+    std::uint16_t previousTargetAngleOffset = 0;
+    std::uint16_t correspondingAngLimitSolverResultOffset = 0;
+    float targetAngle = 0.0f;
+    ConstraintMotor* motor = nullptr;
+};
+struct RagdollMotorAtom {
+    std::uint16_t type = kAtomRagdollMotor;
+    std::uint8_t isEnabled = 0;
+    std::uint16_t initializedOffset = 0;
+    std::uint16_t previousTargetAnglesOffset = 0;
+    Matrix3 targetBRca = Matrix3::identity();
+    ConstraintMotor* motors[3] = {nullptr, nullptr, nullptr}; // twist, cone, plane
+};
+
+// hkpConstraintData: reference counted, with a user data word.
+class ConstraintDataBase : public ReferencedObject {
+public:
+    virtual ~ConstraintDataBase() = default;
+    // Builds the solver jacobians for datas that use a bridge atom.
+    virtual void buildJacobian(const void* /*params*/, void* /*out*/) {}
+
+    std::uintptr_t m_userData = 0; // +0x08
+};
+
+// Fills a pivot frame atom from world-space pivot data: each body's frame is the world
+// frame expressed in that body's local space.
+void setPivotFramesFromWorld(SetLocalTransformsAtom& atom, const Transform& bodyA,
+                             const Transform& bodyB, const Vector4& pivot,
+                             const Rotation& worldFrame);
+// The orthonormal frame (axis, perp, axis x perp) built around a world axis.
+Rotation frameAroundAxis(const Vector4& axis);
+
+// hkpBallAndSocketConstraintData
+class BallAndSocketData : public ConstraintDataBase {
+public:
+    BallAndSocketData();
+    void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot);
+    void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB);
+
+    struct Atoms {
+        SetLocalTranslationsAtom pivots;            // +0x10
+        SetupStabilizationAtom setupStabilization;  // +0x40
+        BallSocketAtom ballSocket;                  // +0x50
+    } m_atoms;
+};
+
+// hkpHingeConstraintData
+class HingeData : public ConstraintDataBase {
+public:
+    HingeData();
+    void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot,
+                         const Vector4& axis);
+    void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB, const Vector4& axisA,
+                        const Vector4& axisB);
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms;          // +0x10
+        SetupStabilizationAtom setupStabilization;  // +0xA0
+        Ang2dAtom twoDofAngular;                    // +0xB0
+        BallSocketAtom ballSocket;                  // +0xB4
+    } m_atoms;
+};
+
+// hkpLimitedHingeConstraintData
+class LimitedHingeData : public ConstraintDataBase {
+public:
+    LimitedHingeData();
+    // `axis` is the hinge axis; the zero angle of the limit is a perpendicular to it.
+    void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot,
+                         const Vector4& axis);
+    void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB, const Vector4& axisA,
+                        const Vector4& axisB, const Vector4& perpA, const Vector4& perpB);
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms;          // +0x10
+        SetupStabilizationAtom setupStabilization;  // +0xA0
+        AngMotorAtom angMotor;                      // +0xB0
+        AngFrictionAtom angFriction;                // +0xC4
+        AngLimitAtom angLimit;                      // +0xD0
+        Ang2dAtom twoDofAngular;                    // +0xE0
+        BallSocketAtom ballSocket;                  // +0xE4
+    } m_atoms;
+};
+
+// hkpPointToPlaneConstraintData: the pivot of B stays on the plane through A's pivot
+// whose normal is A's frame axis `planeNormalAxis`.
+class PointToPlaneData : public ConstraintDataBase {
+public:
+    PointToPlaneData();
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms; // +0x10
+        LinAtom lin;                       // +0xA0
+    } m_atoms;
+};
+
+// hkpPrismaticConstraintData
+class PrismaticData : public ConstraintDataBase {
+public:
+    PrismaticData();
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms; // +0x10
+        LinMotorAtom motor;                // +0xA0
+        LinFrictionAtom friction;          // +0xB0
+        AngAtom ang;                       // +0xB8
+        LinAtom lin0;                      // +0xBC
+        LinAtom lin1;                      // +0xC0
+        LinLimitAtom linLimit;             // +0xC4
+    } m_atoms;
+};
+
+// hkpRagdollConstraintData
+class RagdollData : public ConstraintDataBase {
+public:
+    RagdollData();
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms;          // +0x10
+        SetupStabilizationAtom setupStabilization;  // +0xA0
+        RagdollMotorAtom ragdollMotors;             // +0xB0
+        AngFrictionAtom angFriction;                // +0x100
+        TwistLimitAtom twistLimit;                  // +0x10C
+        ConeLimitAtom coneLimit;                    // +0x120
+        ConeLimitAtom planesLimit;                  // +0x134
+        BallSocketAtom ballSocket;                  // +0x148
+    } m_atoms;
+};
+
+// hkpStiffSpringConstraintData
+class StiffSpringData : public ConstraintDataBase {
+public:
+    StiffSpringData();
+
+    struct Atoms {
+        SetLocalTranslationsAtom pivots; // +0x10
+        StiffSpringAtom spring;          // +0x40
+    } m_atoms;
+};
+
+// hkpWheelConstraintData
+class WheelData : public ConstraintDataBase {
+public:
+    WheelData();
+
+    struct Atoms {
+        SetLocalTransformsAtom suspensionBase;  // +0x10
+        LinLimitAtom lin0Limit;                 // +0xA0: suspension travel
+        LinSoftAtom lin0Soft;                   // +0xAC: suspension spring
+        LinAtom lin1;                           // +0xB8
+        LinAtom lin2;                           // +0xBC
+        SetLocalRotationsAtom steeringBase;     // +0xC0
+        Ang2dAtom twoDofAngular;                // +0x130
+    } m_atoms;
+};
+
+// hkpBridgeConstraintAtom: hands the solver set-up back to the constraint data object
+// (for datas whose jacobians are not built from plain atoms).
+struct BridgeAtom {
+    using BuildJacobianFunc = void (*)(ConstraintDataBase* data, const void* params, void* out);
+    std::uint16_t type = 1;
+    BuildJacobianFunc buildJacobianFunc = nullptr;
+    ConstraintDataBase* constraintData = nullptr;
+    void init(ConstraintDataBase* data);
+};
+
+// The data's virtual buildJacobian as a plain function pointer.
+void buildJacobianCallback(ConstraintDataBase* data, const void* params, void* out);
+
+class ParametricCurve; // hkpParametricCurve (a ReferencedObject)
+
+// hkpPointToPathConstraintData: B's pivot follows a curve fixed in A's frame.
+class PointToPathData : public ConstraintDataBase {
+public:
+    enum class OrientationType : std::uint8_t { Free = 0, AllowSpin = 1, Fixed = 2 };
+
+    PointToPathData();
+    // Holds a reference to `path`; both pivot frames are reset to identity rotation.
+    void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB, ReferencedObject* path);
+
+    BridgeAtom m_atoms;                              // +0x0C
+    ReferencedObject* m_path = nullptr;              // +0x18
+    float m_maxFrictionForce = 0.0f;                 // +0x1C
+    OrientationType m_angularConstrainedDOF = OrientationType::AllowSpin; // +0x20
+    Transform m_transformOSA;                        // +0x30: path space in A
+    Transform m_transformB;                          // +0x70: pivot frame in B
+};
+
+} // namespace hk::constraint

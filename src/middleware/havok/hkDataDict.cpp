@@ -4,6 +4,7 @@
 #include "middleware/havok/hkDataArray.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkCachedHashMap.h"
+#include "middleware/havok/hkString.h"
 
 #include <cstring>
 
@@ -326,6 +327,29 @@ bool StructArray::Object::hasMember(const MemberDecl* const& member) const
             return true;
     }
     return false;
+}
+
+// @func 0x008105AC StructArrayImplementation::Object::hasMember(const char*)
+bool StructArray::Object::hasMember(const char* name) const
+{
+    const MemberDecl* handle = getMemberHandle(name);
+    return hasMember(handle);
+}
+
+// @func 0x0081A324 StructArrayImplementation::Object::getMemberHandle(const char*)
+const MemberDecl* StructArray::Object::getMemberHandle(const char* name) const
+{
+    if (!name)
+        return nullptr;
+    hk::CachedStringMap& pool = m_array->m_class->namePool();
+    auto interned = reinterpret_cast<const char*>(pool.getWithDefault(name, 0));
+    if (!interned) {
+        char* copy = hk::String::strDup(name);
+        pool.insert(copy, reinterpret_cast<std::uintptr_t>(copy));
+        interned = copy;
+    }
+    // NOTE: for struct arrays the handle value is the interned name pointer.
+    return reinterpret_cast<const MemberDecl*>(interned);
 }
 
 // Member iterators of a struct element are column indices.

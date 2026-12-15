@@ -450,6 +450,7 @@ void ColorToRGBA8(uint8_t out[4], const Vec4& color)
 // @func 0x0015C924 Matrix34Copy (copy 4)
 // @func 0x0015CA38 Matrix34Copy (copy 5)
 // @func 0x002370D0 Matrix34Copy (copy 6, same 32-bit clamped form)
+// @func 0x003E7C14 Matrix34Copy (copy 7, same 32-bit clamped form; Spark Runner)
 void Matrix34Copy(Matrix34& out, const Matrix34& m)
 {
     Vec3Copy(out.xAxis, m.xAxis);

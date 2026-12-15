@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace agl { class AglRenderTarget; class AglTexture; class AglMaterial; }
-namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; }
+namespace ape { class ApeGuiFile; class ApeGuiObject; class ApeAnimScriptIntVar; class ApeAnimScriptInstance; }
 namespace ape::world { class ApeCameraDef; class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 namespace ape::xml { class XmlElement; }
 
@@ -33,7 +33,7 @@ namespace audio { struct SoundName; struct SoundRequest; }
 namespace goals { class PenguinGameGoal; struct FishingConfig; }
 namespace hud { class HudObject; }
 namespace physics { class Body; }
-namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; class CompoundEntity; class EntityComponent; }
+namespace entity { class EntityDef; struct EntityMessage; class ScriptedEntity; class GameCamera; class CompoundEntity; class EntityComponent; class RigidProp; }
 namespace camera { class CameraMode; }
 namespace gameplay {
 
@@ -1112,25 +1112,35 @@ void SystemCrackerEndFrame();
 // of `view` (0x003DD974).
 void SystemCrackerRenderViews(agl::AglRenderTarget* view);
 
-// Minigame of vtable 0x00B206A8 (constructor 0x0047C8A0).
-// The level game mode 2 (vtable 0x00B206A8, 0x980 bytes): a minigame of
-// the game itself (no director script) that keeps a 64-point trail behind
-// an entity of the game world (game +0x1070 +0x08) drawn as a camera-facing
-// ribbon with texture 0x70E5F9DF.
+// The Spark Runner hacking game (vtable 0x00B206A8, 0x980 bytes): the level
+// game mode 2. The player tilts the board (the left stick, or the motion
+// sensor of a pad that has one) to roll the spark ball (the player's
+// character, "SparkRunner_Ball", a RigidProp) around the maze; close to the
+// start of a rail spline the ball snaps on and rides it, and from a rail it
+// can jump to a rail in one of the four stick directions. A 64-point trail
+// follows the ball and is drawn as a camera-facing ribbon; a top-down camera
+// follows it, leading along its averaged velocity. Arcade levels keep a high
+// score table (see MinigameB20748 for the shared pause overlay and initials
+// entry). States (layer 0) are SparkRunnerState in SparkRunnerGame.cpp.
 class MinigameB206A8 : public Minigame {
 public:
     // 0x00787E74: the mode of `game`, created by `owner` (null for a level).
     MinigameB206A8(SlyGame* game, void* owner);
     ~MinigameB206A8() override;
-    // Slot 9 (0x003E7D78, 15.8 KB): the mode's update. TODO: not ported
-    // (accepts every message).
+    // Slot 9 (0x003E7D78): enter starts the jump marker scripts and takes
+    // the ball's sounds, exit lets them go, update runs the game; every
+    // message ends with the camera update.
     bool OnMessage(const Message& message) override;
-    // Slot 12 (0x003E43B0): draws the trail. TODO: not ported.
+    // Slot 12 (0x003E43B0): draws the trail.
     void Slot12() override;
-    // Slot 20 (0x003E6058) / slot 21 (0x003E6698): start / shut down.
-    // TODO: not ported.
+    // Slot 20 (0x003E6058): starts the game over. Slot 21 (0x003E6698): shuts
+    // it down.
     void Reset() override;
     void Slot21() override;
+    // Slot 11: own copy of the base behaviour (true).
+    bool Slot11() override;
+    // Slot 17: no pause once the round is over.
+    bool AllowsPause(bool forPrompt) override;
 
     // One point of the trail (0x20 bytes): its strength (0 or less: unused)
     // and position.
@@ -1140,35 +1150,126 @@ public:
         ape::Vec3 position{};
     };
     static constexpr int kTrailPoints = 64;
+    // Markers shown towards the rails the ball can jump to (one per stick
+    // direction).
+    static constexpr int kJumpMarkers = 4;
 
-    uint32_t field_38[4] = {};         // +0x38..+0x44
-    void* trailMaterial = nullptr;     // +0x48 sprite material of texture 0x70E5F9DF (made on first draw)
-    TrailPoint trail[kTrailPoints];    // +0x50
-    uint32_t trailHead = 0;            // +0x850 the newest point
-    uint8_t field_854[2] = {1, 1};     // +0x854
-    uint32_t field_858[4] = {};        // +0x858..+0x864
-    uint32_t field_868 = 0;
-    uint32_t field_86C = 0;
-    uint32_t field_870[6] = {};        // +0x870..+0x884
-    uint32_t field_888 = 1;
-    uint8_t field_8A0 = 1;
-    uint8_t field_8A1 = 1;
-    uint32_t field_8A4[8] = {};        // +0x8A4..+0x8C0
-    float field_8F0 = 1.0f;
-    float field_8F4 = 0.6f;
-    float field_8F8 = 1.0f;
-    uint32_t field_8FC[3] = {};        // +0x8FC..+0x904
-    uint8_t field_915 = 0;
-    // Slot 11: own copy of the base behaviour (true).
-    bool Slot11() override;
-    // Slot 17: true unless the byte at +0x917 is set.
-    bool AllowsPause(bool forPrompt) override;
-    uint8_t field_917 = 0;             // +0x917
-    uint8_t field_918 = 0;
-    ape::ApeTArray<void*> field_924;   // +0x924
-    uint8_t field_940 = 0;
-    uint8_t field_941 = 0;
+    // -- the update (SparkRunnerGame.cpp) ----------------------------------------
+    // The update message (the part of 0x003E7D78 for message 2).
+    void Update(entity::RigidProp* ball, float dt);
+    // State bodies of the update.
+    void UpdateSetup(entity::RigidProp* ball);
+    void UpdateStart(entity::RigidProp* ball);
+    void UpdateRolling(entity::RigidProp* ball, float dt);
+    void UpdateToRail(entity::RigidProp* ball, float dt, int state);
+    void UpdateOnRail(entity::RigidProp* ball, float dt);
+    void UpdateFallen(entity::RigidProp* ball, float dt);
+    bool UpdatePaused(entity::RigidProp* ball);
+    void UpdateHighScore(entity::RigidProp* ball, float dt);
+    void UpdateLeave(entity::RigidProp* ball);
+    void UpdateCountdown(entity::RigidProp* ball);
+    // The round has been won (tracked goal 0x14FBC): zooms out over the
+    // exit and hands out the time bonus.
+    void UpdateRoundWon(entity::RigidProp* ball, float dt);
+    // The round is over for `ball` (fell, time out): new high score entry,
+    // leaving (arcade) or the lost state.
+    void EndRound(entity::RigidProp* ball);
+    // Holds the ball still where it is kept between rounds (holdPosition).
+    void HoldBall(entity::RigidProp* ball);
+    // The input arrow and the camera, run after every message.
+    void UpdateCamera(const ape::Vec3& ballVelocity);
+    // Jump markers: every marker hidden (state 0x21D542) and forgotten.
+    void HideJumpMarkers();
+
+    // Gravity of the board from the pad's motion sensor (0x003E7550):
+    // the average tilt over the last quarter second (straight down without
+    // a motion pad), scaled to twice Mechanic.SparkRunner.Gravity. The
+    // ball's spin quaternion follows the tilt.
+    static ape::Vec3 TiltGravity();
+    // Stick flicks of player 0 (0x003E73A8): the buttons pressed this frame
+    // plus bit 1/2 for a flick up/down and 4/8 for a flick left/right. A
+    // flick needs the stick back inside Mechanic.SparkRunner.AnalogStickDeadZone
+    // before it counts again.
+    uint32_t ReadFlicks();
+    // The rail closest to `point` within `radius` of its bounds (0x003E7030):
+    // visible splines of kinds 2-15 (and a visible parent) other than the
+    // rail being ridden, that leave at least MinJumpSplineTime of riding
+    // from the closest point. Parameter and distance of that point go to
+    // `outParam` / `outDistance` (0 / FLT_MAX without a rail).
+    ape::world::ApeSplineInstance* FindRail(const ape::Vec3& point, float radius, float* outParam,
+                                            float* outDistance) const;
+    // Points the object variable `objectVar` of `script` along `dir`
+    // (0x003E6A60): its local rotation becomes the 90 degree x-turned frame
+    // with z along dir; with `scaleVar`, a float variable, it is scaled by
+    // that value times the length of dir.
+    static void AimScriptObject(ape::ApeAnimScriptInstance* script, uint32_t objectVar, const ape::Vec3& dir,
+                                uint32_t scaleVar);
+
+    // -- pause overlay and high scores (as MinigameB20748) ---------------------------
+    // 0x003E5970 / 0x003E5DF8.
+    void OpenOverlay();
+    void CloseOverlay();
+    // 0x003E4884: true for a new high score (initials entry starts).
+    bool EnterHighScore();
+    // 0x003E4EB0: initials entry; the fourth letter ends in the leave state.
+    void EnterInitials(float dt);
+
+    ape::world::ApeSplineInstance* rail = nullptr;   // +0x38 rail being ridden or jumped to
+    float railParam = 0.0f;                    // +0x3C
+    camera::FixedCameraMode* cameraMode = nullptr;   // +0x40 top-down camera
+    agl::AglMaterial* trailMaterial = nullptr; // +0x48 sprite material of texture 0x70E5F9DF (made on first draw)
+    TrailPoint trail[kTrailPoints];            // +0x50
+    uint32_t trailHead = 0;                    // +0x850 the newest point
+    uint8_t field_854[2] = {1, 1};             // +0x854 NOTE: set again by slot 21, never read here
+    // The ball definition's sounds (RigidPropDef field_EC[0], [3], [2], [4]):
+    // rolling, riding a rail, jumping, start.
+    audio::SoundName* rollSound = nullptr;     // +0x858
+    audio::SoundName* railSound = nullptr;     // +0x85C
+    audio::SoundName* jumpSound = nullptr;     // +0x860
+    audio::SoundName* startSound = nullptr;    // +0x864
+    uint32_t rollVoice = 0;                    // +0x868
+    uint32_t railVoice = 0;                    // +0x86C
+    ape::Vec3 cameraPosition{};                // +0x870
+    ape::Vec3* velocitySamples = nullptr;      // +0x880 ring of ball velocities for the camera lead
+    int32_t velocitySample = 0;                // +0x884 next slot
+    int32_t velocitySampleCount = 1;           // +0x888
+    ape::Vec3 inputDirection{};                // +0x890 gravity of the board in the plane
+    uint8_t flickArmedX = 1;                   // +0x8A0
+    uint8_t flickArmedY = 1;                   // +0x8A1
+    ape::world::ApeSplineInstance* jumpTargets[kJumpMarkers] = {};   // +0x8A4 rail shown by each marker
+    ape::ApeAnimScriptInstance* jumpMarkers[kJumpMarkers] = {};      // +0x8B4 marker scripts on the ball
+    ape::Vec3 ballPosition{};                  // +0x8D0 newest trail point (camera focus)
+    ape::Vec3 holdPosition{};                  // +0x8E0 where the ball is held between rounds
+    float zoom = 1.0f;                         // +0x8F0 camera height scale (eases to zoomTarget at the end)
+    float zoomTarget = 0.6f;                   // +0x8F4
+    float zoomTime = 1.0f;                     // +0x8F8
+    float zoomTimer = 0.0f;                    // +0x8FC
+    hud::HudObject* startText = nullptr;       // +0x900 the start banner (type 0x4000 element 0xF6B16611)
+    uint32_t score = 0;                        // +0x904
+    int32_t highScoreRank = 0;                 // +0x908
+    uint32_t initialsCursor = 0;               // +0x90C
+    char initials[5] = {};                     // +0x910 four letters being entered and a NUL
+    bool overlayShown = false;                 // +0x915
+    bool newHighScore = false;                 // +0x916
+    bool roundWon = false;                     // +0x917 the round was won: no pause any more
+    uint8_t field_918 = 0;                     // +0x918 NOTE: 1 while playing, reader not identified
+    float blinkTime = 0.0f;                    // +0x91C
+    bool leaving = false;                      // +0x920
+    ape::ApeTArray<hud::HudObject*> overlayItems;   // +0x924 HUD elements hidden while the overlay is up
+    float timeLeft = 0.0f;                     // +0x93C the countdown goal's time, turned into bonus points
+    uint8_t backdropSlot = 0;                  // +0x940
+    uint8_t bonusCount = 0;                    // +0x941 highest ball pick-up count seen (field_1C4)
+    float rankFieldScale[3] = {};              // +0x950
+    ape::Vec3 stickDir{};                      // +0x960
+    float letterRepeat = 0.0f;                 // +0x970
+
+    // Item collect HUD lifetime replaced while the game runs (0x01089D38).
+    static float s_savedHudCollectLifetime;
 };
+
+// Current rail speed of the Spark Runner (0x0108562C): Mechanic.SparkRunner.RailVel
+// at the start of a round; scripts may change it.
+extern float g_sparkRunnerRailSpeed;
 
 // One enemy of a hacking shooter formation. NOTE: only the fields read by
 // the ported code are named.

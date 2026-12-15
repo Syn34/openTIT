@@ -27,6 +27,9 @@ const Class* getClassOfReferencedObject(const ReferencedObject* const* object)
 // @func 0x007FF370 hkMemoryResourceHandle::hkMemoryResourceHandle(hkFinishLoadedObjectFlag)
 MemoryResourceHandle::MemoryResourceHandle(FinishLoadedObject) {}
 
+// The handle's name and external links free themselves.
+// @func 0x00801008 hkMemoryResourceHandle::~hkMemoryResourceHandle
+// @func 0x00800E98 hkMemoryResourceHandle::~hkMemoryResourceHandle (deleting)
 MemoryResourceHandle::~MemoryResourceHandle()
 {
     if (m_object)
@@ -93,7 +96,8 @@ MemoryResourceContainer::MemoryResourceContainer(FinishLoadedObject, bool relink
 }
 
 // Drops the references to the child containers, then to the resource handles.
-// @func 0x007FFD38 hkMemoryResourceContainer::~hkMemoryResourceContainer
+// @func 0x00801140 hkMemoryResourceContainer::~hkMemoryResourceContainer
+// @func 0x007FFD38 hkMemoryResourceContainer::~hkMemoryResourceContainer (deleting)
 MemoryResourceContainer::~MemoryResourceContainer()
 {
     for (auto it = m_children.rbegin(); it != m_children.rend(); ++it)

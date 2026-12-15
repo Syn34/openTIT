@@ -36,6 +36,8 @@ struct Collidable : CdBody {
 
 // hkpCollidable::getOwner for entities: the collidable is embedded in its hkpEntity at the
 // signed byte offset it stores; the broad-phase type says whether the owner is an entity.
+// The game inlines this as its own hkpGetRigidBody copy.
+// @func 0x0074C7CC hkpGetRigidBody
 inline const void* ownerEntity(const Collidable& collidable)
 {
     constexpr std::uint8_t kBroadPhaseEntity = 1;

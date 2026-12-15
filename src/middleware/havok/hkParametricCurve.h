@@ -10,6 +10,10 @@ namespace hk {
 
 class LinearParametricCurve {
 public:
+    // An open, empty curve.
+    LinearParametricCurve();
+    // Appends a control point and its cumulative distance along the polyline.
+    void addPoint(const Vector4& point);
     // The position at parameter t: linear between the two points around t, or the
     // point itself at (or past) the last segment start. Before the start t counts
     // from point 0.
@@ -23,6 +27,9 @@ public:
     void transformPoints(const Transform& transform);
 
 private:
+    float m_smoothingFactor = 0.01f;   // +0x08
+    bool m_closedLoop = false;         // +0x0C
+    Vector4 m_dirNotParallelToTangentAlongWholePath{0.0f, 1.0f, 0.0f, 0.0f}; // +0x10
     Array<Vector4> m_points;   // +0x20
     Array<float> m_distance;   // +0x2C
 };

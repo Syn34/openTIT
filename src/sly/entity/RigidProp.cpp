@@ -205,7 +205,7 @@ void RigidProp::SetPropState(int32_t state, uint32_t arg)
             RigidBodyRemoveFromWorld(rigidBody);
         field_1C0 = 0;
         field_1C1 = 0;
-        field_1C4 = 0;
+        pickups = 0;
         break;
     default:
         break;

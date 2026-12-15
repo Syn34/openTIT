@@ -186,7 +186,7 @@ HideoutMinigame::HideoutMinigame(SlyGame* gameIn, const LevelParams* levelParams
     : Minigame(gameIn, 0, configIn->field_04, ownerIn), levelParams(levelParamsIn), config(configIn),
       stations(10)
 {
-    field_260 = ape::world::kWorldIdentity;
+    arcadeCameraFrom = ape::world::kWorldIdentity;
     field_4D0 = ape::world::kWorldIdentity;
     field_560 = ape::world::kWorldIdentity;
     flags618 = kFlag24;
@@ -2367,10 +2367,9 @@ void HideoutMinigame::UpdateArcadeView(float dt)
             }
             if (hud::HudObject* status = hud::Find(kHud_StatusElement))
                 status->Show(false, true, false);
-            // NOTE: +0x2F4 / +0x2F8 restart (the arcade camera's orbit, by
-            // the tunables of that state).
-            field_2F0[1] = 0;
-            field_2F0[2] = 0;
+            // The arcade camera's orbit restarts.
+            arcadePitch = 0.0f;
+            arcadeYaw = 0.0f;
         } else if (pressed[kInput_3] && (flags618 & kFlag24)) {
             choose(2, kPoint_PingPong);
             if (hud::HudObject* status = hud::Find(kHud_StatusElement))
@@ -2843,8 +2842,219 @@ bool HideoutMinigame::UpdateTreasureView(float dt)
     showHints("$HIDEOUT_BUTTON_BACK", "$RSTICK_CIRCLE_ANIM $HIDEOUT_STR_ORBIT");
     return true;
 }
-// TODO(0x003C7950 HideoutMinigame::UpdateState6)
-bool HideoutMinigame::UpdateState6(float dt) { (void)dt; return false; }
+// @func 0x003C7950 HideoutMinigame::UpdateState6
+// The arcade cabinet. While no prompt is open the camera orbits the cabinet
+// with the right stick (a fixed camera mode placed on a circle around the
+// cabinet at the camera's height, pitch and yaw clamped by the
+// Mechanic.Hideout.ArcadeCamera tunables). X (or an automatic view switch)
+// opens the arcade game prompt when no job is open; back returns to the
+// arcade view. In the prompt X starts the arcade job, triangle (with a
+// second pad) its two player job, and back closes the prompt.
+bool HideoutMinigame::UpdateState6(float dt)
+{
+    constexpr uint32_t kState_OpenPrompt = 0xACD351A6u;     // director script states
+    constexpr uint32_t kState_LeaveCabinet = 0x63B91C9Eu;
+    constexpr float kDegToRad = 0.0174533f;
+    SlyGame* owner = GetGame();
+    entity::GameCamera* camera = owner->camera;
+    const bool noOpenJob = NoOpenJob();
+    const auto& arcade = config->station9AF3;
+
+    // A rigid frame at `from` whose z axis looks at the orbit centre.
+    auto lookAtCentre = [this](const ape::Vec3& from) {
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        ape::Vec3 forward;
+        ape::Vec3Sub(forward, arcadeCentre, from);
+        ape::Vec3Normalize(forward);
+        frame.zAxis = forward;
+        ape::Vec3Cross(frame.xAxis, ape::world::kWorldIdentity.yAxis, frame.zAxis);
+        ape::Vec3Cross(frame.yAxis, frame.zAxis, frame.xAxis);
+        ape::Matrix34NormalizeAxes(frame);
+        frame.translation = from;
+        return frame;
+    };
+    auto removeCamera = [&] {
+        if (camera && arcadeCamera)
+            camera->RemoveMode(1.0f, arcadeCamera);
+    };
+    if (arcadeChoice == 1)
+        return UpdateArcadePrompt(owner);
+    if (arcadeChoice != 0)
+        return false;
+
+    if (camera) {
+        if (!arcadeCamera) {
+            // Start orbiting from where the camera is now.
+            arcadeCameraFrom = camera->transform;
+            auto* mode = new camera::FixedCameraMode(camera, camera->transform, camera->fov, nullptr);
+            arcadeCamera = mode;
+            if (ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.field_10, 0)) {
+                arcadeCentre = cabinet->GetWorldPosition();
+                arcadeCentre.y = camera->transform.translation.y;
+                ape::Vec3 offset;
+                ape::Vec3Sub(offset, arcadeCentre, camera->transform.translation);
+                arcadeRadius = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+            }
+            // NOTE: without the cabinet instance the console only formats
+            // its name (a stripped log) and orbits the last centre.
+            arcadePitch = 0.0f;
+            arcadeYaw = 0.0f;
+            ape::Matrix34 inverseLook;
+            ape::Matrix34InverseRigid(inverseLook, lookAtCentre(arcadeCameraFrom.translation));
+            arcadeLookOffset = arcadeCameraFrom;
+            ape::Matrix34PostMultiply(arcadeLookOffset, inverseLook);
+            camera->PushMode(-1.0f, mode, true);
+        } else {
+            // Right stick: squared response, clamped angles.
+            const AppPlayer& pad = FirstAppPlayer();
+            const float pitchInput = -pad.GetAnalog(3);
+            const float yawInput = pad.GetAnalog(2);
+            const float speed = g_mechanicHideoutArcadeCameraRotSpeed * kDegToRad;
+            const float* pitchLimits = g_mechanicHideoutArcadeCameraMaxRotX.Get();
+            const float* yawLimits = g_mechanicHideoutArcadeCameraMaxRotY.Get();
+            arcadePitch = std::clamp(arcadePitch + pitchInput * std::fabs(pitchInput) * speed * dt,
+                                     pitchLimits[0] * kDegToRad, pitchLimits[1] * kDegToRad);
+            arcadeYaw = std::clamp(arcadeYaw + yawInput * std::fabs(yawInput) * speed * dt,
+                                   yawLimits[0] * kDegToRad, yawLimits[1] * kDegToRad);
+            ape::Matrix34 rotation;
+            ape::Matrix34 pitch;
+            ape::Matrix34RotationY(arcadeYaw, rotation);
+            ape::Matrix34RotationX(arcadePitch, pitch);
+            ape::Matrix34PreMultiply(rotation, pitch);
+
+            // The starting offset from the centre, turned by the orbit.
+            ape::Vec3 offset;
+            ape::Vec3Sub(offset, arcadeCameraFrom.translation, arcadeCentre);
+            ape::Vec3Normalize(offset);
+            offset.x *= arcadeRadius;
+            offset.y *= arcadeRadius;
+            offset.z *= arcadeRadius;
+            ape::Matrix34RotateVectorInPlace(offset, rotation);
+            ape::Vec3 position = arcadeCentre;
+            position.x += offset.x;
+            position.y += offset.y;
+            position.z += offset.z;
+
+            ape::Matrix34 frame = lookAtCentre(position);
+            ape::Matrix34PreMultiply(frame, arcadeLookOffset);
+            auto* mode = static_cast<camera::FixedCameraMode*>(arcadeCamera);
+            mode->SetView(frame);
+            if (camera->TopMode() != mode)
+                camera->PushMode(-1.0f, mode, true);
+        }
+    }
+
+    if (pressed[kInput_6] || (flags618 & kFlag_AutoLeft)) {
+        // The arcade game prompt (only while no job is open).
+        if (!noOpenJob)
+            return false;
+        removeCamera();
+        hud::ShowByName(kHud_Buttons[0], false, true, false);
+        hud::ShowByName(kHud_Buttons[1], false, true, false);
+        hud::ShowByName(kHud_ThiefNetTitle, false, true, false);
+        SetState(0, 10);
+        SetState(1, 0);
+        ViewChange& change = ChangeData();
+        change.nextView = view;
+        change.action = kAction_State6;
+        change.scriptState = kState_OpenPrompt;
+        arcadeChoice = 1;
+        flags618 &= ~kFlag_AutoLeft;
+        return false;
+    }
+    if (!pressed[kInput_8])
+        return false;
+
+    // Back to the arcade view.
+    removeCamera();
+    hud::ShowByName(kHud_ThiefNetTitle, false, true, false);
+    SetState(0, 10);
+    SetState(1, 0);
+    ViewChange& change = ChangeData();
+    change.reenter = true;
+    change.scriptState = kState_LeaveCabinet;
+    change.nextView = view;
+    if (hud::HudObject* left = hud::Find(kHud_Buttons[0]))
+        left->SetFieldText("$HIDEOUT_BUTTON_LEFT", 0);
+    if (hud::HudObject* right = hud::Find(kHud_Buttons[1]))
+        right->SetFieldText("$HIDEOUT_BUTTON_RIGHT", 0);
+    if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+        status->ShowText(-1.0f, noOpenJob ? "$HIDEOUT_AREA_ARCADEON" : "$HIDEOUT_AREA_ARCADEOFF", true, false,
+                         nullptr, kNoTintColor);
+    return true;
+}
+
+// Part of 0x003C7950 (arcadeChoice 1): the arcade game prompt, shared with
+// the high score table. With the level's two player job and a second pad
+// the two player buttons (fields 21..23) replace fields 19 and 20.
+namespace {
+// Starts the episode's job at its first goal (the arcade game's job).
+void StartArcadeJob(uint32_t episode)
+{
+    game::JobManager* jobs = game::GetJobManager();
+    const uint32_t index = jobs->EpisodeIndex(episode);
+    if (index == uint32_t(-1))
+        return;
+    jobs->SetInJob(true);
+    jobs->StartJob(index);
+    if (game::Goal* goal = game::PlayerGoalAt(0))
+        jobs->PlayGoal(goal, true, false);
+}
+} // namespace
+
+bool HideoutMinigame::UpdateArcadePrompt(SlyGame* owner)
+{
+    constexpr uint32_t kState_ClosePrompt = 0xAD2B0D45u;
+    constexpr uint32_t kHud_ArcadePrompt = 0x06016398u;   // also the high score table
+    const auto& arcade = config->station9AF3;
+    const bool twoPads = owner->Player(1).Pad().IsPadConnected();
+    hud::HudObject* prompt = hud::Find(kHud_ArcadePrompt);
+    if (prompt) {
+        const bool twoPlayer = arcadeHashes[3] && twoPads;
+        prompt->SetFieldVisible(!twoPlayer, 19);
+        prompt->SetFieldVisible(!twoPlayer, 20);
+        for (uint32_t field = 21; field <= 23; ++field)
+            prompt->SetFieldVisible(twoPlayer, field);
+    }
+    auto promptShown = [&] {
+        hud::HudObject* element = hud::Find(kHud_ArcadePrompt);
+        return element && element->object && element->object->IsVisible();
+    };
+
+    if (arcadePromptClosing) {
+        if (promptShown())
+            return false;
+        arcadePromptClosing = false;
+        SetState(0, 10);
+        SetState(1, 0);
+        ViewChange& change = ChangeData();
+        change.nextView = view;
+        change.scriptState = kState_ClosePrompt;
+        change.action = kAction_State6;
+        arcadeChoice = 0;
+        arcadePitch = 0.0f;
+        arcadeYaw = 0.0f;
+        hud::ShowTextByName(0.0f, kHud_Buttons[0], nullptr, true, false, nullptr, kNoTintColor);
+        hud::ShowTextByName(0.0f, kHud_Buttons[1], nullptr, true, false, nullptr, kNoTintColor);
+        hud::ShowTextByName(0.0f, kHud_ThiefNetTitle, "$RSTICK_CIRCLE_ANIM $HIDEOUT_STR_ORBIT", true, false,
+                            nullptr, kNoTintColor);
+        return false;
+    }
+
+    if (!promptShown())
+        hud::ShowTextByName(-1.0f, kHud_ArcadePrompt, nullptr, true, false, nullptr, kNoTintColor);
+    game::JobManager* jobs = game::GetJobManager();
+    if (pressed[kInput_6]) {
+        if (jobs->FindJobById(arcade.field_14))
+            StartArcadeJob(arcade.field_1C);
+    } else if (pressed[kInput_7] && arcade.field_20) {
+        StartArcadeJob(arcade.field_20);
+    } else if (pressed[kInput_8]) {
+        arcadePromptClosing = true;
+        hud::ShowByName(kHud_ArcadePrompt, false, true, false);
+    }
+    return false;
+}
 // @func 0x003C6EA8 HideoutMinigame::UpdateState7
 // The ping pong table. First the prompt offers a game against the computer
 // (raw button 0x80) or, with a second pad connected, against the second

@@ -221,6 +221,7 @@ public:
     // `duration`, ending in treasureMode 2.
     void MoveTreasureCamera(const entity::Entity* treasure, float duration);
     bool UpdateState6(float dt);             // 0x003C7950
+    bool UpdateArcadePrompt(SlyGame* owner); // part of 0x003C7950 (arcadeChoice 1)
     bool UpdateState7(float dt);             // 0x003C6EA8
     // Entering views 0 / 4 (0x003BD7D8 / 0x003BC0B8) and the character
     // select's selection (0x003BCB20).
@@ -348,16 +349,27 @@ public:
     int32_t levelPage = 0;                        // +0x214 -1 / 0 / 1: which board camera point
     ViewTarget levelView;                         // +0x220
     // Arcade (+0x250).
-    // +0x250: what the arcade view points at: 0 the arcade cabinet, 2 the
+    // +0x250: what the arcade view points at: 0 the arcade cabinet (1 while
+    // its game prompt is open), 2 the
     // ping pong table (offered with kFlag24: Sly and Bentley are there).
     int32_t arcadeChoice = 0;
     uint32_t field_254 = 0;
     camera::CameraMode* arcadeCamera = nullptr;   // +0x258
-    ape::Matrix34 field_260{};                    // +0x260 (identity)
-    ape::Vec3 field_2E0{};
-    uint32_t field_2F0[3] = {};
+    // The arcade cabinet's orbit camera (UpdateState6): +0x260 the camera
+    // frame when the orbit started, +0x2A0 that frame relative to a frame
+    // looking from its position at the orbit centre (kept while orbiting),
+    // +0x2E0 the centre (the cabinet, at the camera's height), +0x2F0 the
+    // distance, +0x2F4 / +0x2F8 the orbit's pitch and yaw (radians).
+    ape::Matrix34 arcadeCameraFrom{};             // +0x260 (identity)
+    ape::Matrix34 arcadeLookOffset{};             // +0x2A0
+    ape::Vec3 arcadeCentre{};                     // +0x2E0
+    float arcadeRadius = 0.0f;                    // +0x2F0
+    float arcadePitch = 0.0f;                     // +0x2F4
+    float arcadeYaw = 0.0f;                       // +0x2F8
     ViewTarget arcadeView;                        // +0x300 (time: +0x320)
-    bool field_324 = false;
+    // +0x324: the arcade game prompt (arcadeChoice 1) is being closed; the
+    // orbit returns once its element is hidden.
+    bool arcadePromptClosing = false;
     // Treasures (+0x330). NOTE: view 4 (kView_ThiefNet) is the treasure
     // room: its update is UpdateTreasureView and its camera +0x5EC.
     // +0x330: 0 the camera looks at the shelves, 1 it moves (to

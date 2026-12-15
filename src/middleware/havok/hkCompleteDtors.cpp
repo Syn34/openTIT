@@ -1,6 +1,7 @@
 // Complete-object destructors of Havok classes whose only owned members are a name
 // string or one counted reference. Each one releases that member and rewinds the
 // vtable to hkBaseObject; the port models the object as an image of its members.
+#include "middleware/havok/hkCachedHashMap.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
@@ -43,6 +44,7 @@ void destroyImage(void* obj)
 
 // @func 0x007CADA4 hkLocalFrameGroup::~hkLocalFrameGroup
 void destroyLocalFrameGroup(void* obj) { destroyImage<NamedImage<kReferencedObjectHeader>>(obj); }
+
 
 // hkpAction keeps its name after the world, island and user data; the chain-instance
 // action and the scene alignment options have the same teardown.
@@ -105,6 +107,49 @@ struct ReferencedHeaderImage {
 
 // @func 0x00A3A730 hkaBoneAttachment::~hkaBoneAttachment
 void destroyBoneAttachment(void* obj) { destroyImage<BoneAttachmentImage>(obj); }
+
+// @func 0x009115C8 hkpConstraintChainInstanceAction::~hkpConstraintChainInstanceAction (deleting)
+// @func 0x0085E500 hkAlignSceneToNodeOptions::~hkAlignSceneToNodeOptions (deleting)
+void destroyAndFreeNamedAt14(void* obj)
+{
+    const int size = static_cast<const ReferencedHeaderImage*>(obj)->memSizeAndFlags;
+    destroyNamedAt14(obj);
+    MemoryRouter::getInstance().heap().blockFree(obj, size);
+}
+
+// @func 0x007CAE60 hkLocalFrameGroup::~hkLocalFrameGroup (deleting)
+void destroyAndFreeLocalFrameGroup(void* obj)
+{
+    const int size = static_cast<const ReferencedHeaderImage*>(obj)->memSizeAndFlags;
+    destroyLocalFrameGroup(obj);
+    MemoryRouter::getInstance().heap().blockFree(obj, size);
+}
+
+// hkDefaultClassNameRegistry: the name -> class map.
+namespace {
+struct DefaultClassNameRegistryImage {
+    std::uint8_t header[0xC];
+    CachedStringMap classes;   // +0x0C
+};
+} // namespace
+// @func 0x008029FC hkDefaultClassNameRegistry::~hkDefaultClassNameRegistry
+void destroyDefaultClassNameRegistry(void* obj) { destroyImage<DefaultClassNameRegistryImage>(obj); }
+
+// @func 0x00802960 hkDefaultClassNameRegistry::~hkDefaultClassNameRegistry (deleting)
+void destroyAndFreeDefaultClassNameRegistry(void* obj)
+{
+    const int size = static_cast<const ReferencedHeaderImage*>(obj)->memSizeAndFlags;
+    destroyDefaultClassNameRegistry(obj);
+    MemoryRouter::getInstance().heap().blockFree(obj, size);
+}
+
+// @func 0x00A3A7B8 hkaBoneAttachment::~hkaBoneAttachment (deleting)
+void destroyAndFreeBoneAttachment(void* obj)
+{
+    const int size = static_cast<const ReferencedHeaderImage*>(obj)->memSizeAndFlags;
+    destroyBoneAttachment(obj);
+    MemoryRouter::getInstance().heap().blockFree(obj, size);
+}
 
 // @func 0x00A41D78 hkaSkeletonMapper::~hkaSkeletonMapper (deleting)
 void destroyAndFreeSkeletonMapper(void* obj)

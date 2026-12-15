@@ -194,6 +194,11 @@ struct Mover {
     // system units of it, re-attaches there (surface point, target, contact, ground probe).
     // Losing the graph is reported once.
     bool EnsureOnGraph();
+    // Closest point to `pos` (space local) on an area reachable from the mover's area under
+    // its tune; the mover's own position when there is none (or the mover is off the graph).
+    small::Vec3 ApplyGetClosestReachablePos(const small::Vec3& pos);
+    // Public (locked, logged) form in world coordinates.
+    small::Vec3 GetClosestReachablePos(const small::Vec3& worldPos);
     // Records the stop request; in walker mode the walker stops, in move-in-direction mode
     // the mover switches to the deferring behaviour where it stands. Custom-link and puppet
     // modes only note the request. Following stops either way.

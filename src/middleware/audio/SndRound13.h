@@ -7,6 +7,8 @@
 
 #include "middleware/audio/SndSmall2.h"
 
+namespace snd::file { struct FileInterface; }
+
 namespace snd::r13 {
 
 // Address-range checks used to validate buffers handed to the library (the original asked
@@ -80,32 +82,51 @@ struct DecodeState {
 // MultiStream stream handlers (snd_stream.cpp): an array of 0x58C-byte records that begin
 // with the sound instance of the stream (handle type 4, slot in bits 16..23).
 struct StreamHandler {
-    uint8_t pad_0[0x240];
+    uint8_t pad_0[0x240];  // the sound instance (hand::SoundInstance) of the stream
     uint32_t busy_240;      // non-zero while the handler has work in flight
     uint8_t pad_244;
     uint8_t topOfTree_245;  // set on the root handler of a stream tree
     uint8_t pad_246[0x57C - 0x246];
     struct Stream* stream_57C;
-    uint8_t pad_580[0x58C - 0x580];
+    uint8_t pad_580[0x586 - 0x580];
+    uint8_t subStreams_586;  // NOTE: format multiplier pair remembered by FormatCache
+    uint8_t bitStreams_587;
+    uint8_t pad_588[0x58C - 0x588];
 };
 // Stream description (file, format) and the stream that plays it.
 struct StreamDesc {
-    uint8_t pad_0[0xC];
+    uint8_t pad_0[4];
+    int32_t fd_4;                          // open file, -1 when closed
+    const file::FileInterface* fileOps_8;  // file callbacks
     int32_t userContext_C;
-    uint8_t pad_10[2];
+    uint8_t flags_10;   // bit 0: MIDI file (loaded whole into a MIDI buffer)
+    uint8_t flags_11;   // bit 0: holds a MIDI buffer, bit 1: header already parsed
     uint8_t valid_12;
     uint8_t pad_13;
     uint8_t dataType_14;  // 1 MSWAV, 2 VAG, 3 VPK, 4 XVAG, 5 MP3, 6 XVAG_MP3
     uint8_t bytesPerSample_15;  // NOTE: with field 16, multiplied into the frame size
     uint8_t field_16;
     uint8_t numChannels_17;
-    uint8_t pad_18[0x58 - 0x18];
+    uint8_t pad_18[0x54 - 0x18];
+    uint32_t dataSize_54;
     uint32_t sampleRate_58;
-    uint8_t pad_5C[0x68 - 0x5C];
+    uint32_t interleave_5C;  // bytes per channel block
+    uint32_t frameSize_60;   // bytes of one complete frame (all channels)
+    uint32_t samplesPerFrame_64;  // NOTE: from the WAV parse (frames * this = total samples)
     uint32_t totalSamples_68;  // NOTE: length in samples (divided by the rate for seconds)
-    uint8_t pad_6C[0x190 - 0x6C];
+    uint8_t pad_6C[0x78 - 0x6C];
+    uint8_t* midiBuffer_78;
+    uint8_t field_7C;
+    uint8_t pad_7D[0x190 - 0x7D];
     const char* path_190;
-    uint8_t pad_194[0x2C8 - 0x194];
+    uint8_t pad_194[4];
+    char pathBuffer_198[0x100];  // the path of a queued request (path_190 points here)
+    uint8_t pad_298[0x2A8 - 0x298];
+    int64_t startOffset_2A8;  // file position the data starts from
+    uint8_t pad_2B0[0x2B8 - 0x2B0];
+    struct Stream* stream_2B8;  // stream the queued file is for
+    int32_t result_2BC;
+    uint8_t pad_2C0[0x2C8 - 0x2C0];
     uint32_t samplesPlayed_2C8;
     uint32_t field_2CC;  // NOTE: reported by SndStreamExGetBufferInfo
     uint32_t pad_2D0;
@@ -132,14 +153,34 @@ struct StreamSettings {
     uint32_t words[11];
 };
 struct Stream {
-    uint8_t pad_0[0x1DC8];
+    uint8_t pad_0[0x6A8];
+    StreamHandler* handlers_6A8;  // chain of the stream's handlers (sound instances)
+    uint8_t pad_6AC[0x6B8 - 0x6AC];
+    uint8_t subStreamSet_6B8[0x1DC8 - 0x6B8];  // NOTE: sub-stream bookkeeping (0x6F852C)
     StreamChannel* channels_1DC8[16];
     uint8_t pad_1E08[0x1E20 - 0x1E08];
     StreamSettings settings_1E20;
     uint8_t pad_1E4C[0x1E5C - 0x1E4C];
     StreamDesc* desc_1E5C;
-    uint8_t pad_1E60[0x1E79 - 0x1E60];
+    uint8_t pad_1E60[0x1E68 - 0x1E60];
+    int32_t state_1E68;  // 10: waiting for the parse of a queued file, then 11
+    uint8_t pad_1E6C[0x1E79 - 0x1E6C];
     uint8_t numChannels_1E79;
+    uint8_t pad_1E7A[0x1EC0 - 0x1E7A];
+    // Sound started or stopped on the next MIDI boundary (see ApplyMidiSyncedAction).
+    uint32_t syncedHandle_1EC0;
+    uint32_t syncedAction_1EC4;  // bit 1: unpause; otherwise stop
+    int32_t syncUnit_1EC8;       // 1 tick (24ths of a quarter), 2 beat, 3 measure, 4 bar group
+    uint32_t syncPeriod_1ECC;    // act every n-th unit
+    uint8_t pad_1ED0[0x1F24 - 0x1ED0];
+    // MIDI player position (NOTE: members of the player at +0x1EE8).
+    uint32_t ticksPerQuarter_1F24;
+    uint32_t pad_1F28;
+    uint32_t tick_1F2C;
+    uint32_t beat_1F30;
+    uint32_t measure_1F34;
+    uint32_t field_1F38;  // NOTE: counter of unit 4 (marker / section?)
+    uint32_t events_1F3C;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
 };
 // Logs the path and format of the stream a root handler plays.
 void DumpStreamInfo(StreamHandler* handler);

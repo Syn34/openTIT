@@ -2,6 +2,7 @@
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
 #include "sly/levels/ScriptServices.h"
+#include "sly/gameplay/MinigameClasses.h"
 #include "sly/components/SplineFollower.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/RadarComponent.h"
@@ -241,7 +242,7 @@ void SkinSetScript(void* skin, uint32_t script, int partIndex)
         static_cast<components::WeaponComponent*>(static_cast<entity::EntityComponent*>(skin))->SetPointScript(script, uint32_t(partIndex));
 }
 
-void SetGlobalValue0108562C(float value) { (void)value; }
+void SetGlobalValue0108562C(float value) { gameplay::g_sparkRunnerRailSpeed = value; }
 void EntitySetTimeScale(WorldObject* entity, float scale) { (void)entity; (void)scale; }
 void GameWorldSetTimeScale(int channel, float scale, float duration, bool flag)
 {

@@ -99,6 +99,7 @@ struct AreaFilter {
 };
 
 struct Graph;  // navigation graph (see below)
+struct ReachableNearestQuery;
 
 struct NearestAreaQuery {
     const AreaFilter* filter_0;
@@ -125,6 +126,7 @@ struct AreaTree {
     small3::Mat44 toLocal_C;
 
     void FindNearest(const Vec3& p, NearestAreaQuery& query) const;
+    void FindNearest(const Vec3& p, ReachableNearestQuery& query) const;
 };
 
 // NOTE: same object as area::Graph, seen with its area tree.
@@ -137,6 +139,7 @@ struct Graph {
 
     // Feeds the static areas (through the tree) and the dynamic areas' sub-areas.
     void CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const;
+    void CollectNearestAreas(const Vec3& p, ReachableNearestQuery& query) const;
 };
 
 // ---- bounding-volume hierarchy over graphs ---------------------------------------------
@@ -237,8 +240,10 @@ struct GraphIndex {
 };
 
 // NOTE: view of a plan layer (area::PlanLayer): its graph slots and the index over them.
+struct RegionGraph;
 struct SpaceGraphs {
-    uint8_t pad_0[0x18];
+    uint8_t pad_0[0x14];
+    RegionGraph* regions_14;  // connectivity of the areas' regions (null: none built)
     int32_t graphCount_18;
     int32_t slotCount_1C;
     GraphBounds* slots_20[0x1000];  // null = free slot
@@ -246,6 +251,85 @@ struct SpaceGraphs {
     GraphIndex index_4024;
     bool indexFrozen_4048;  // set: queries use the tree as it is
 };
+
+// ---- region connectivity (reachability) ------------------------------------------------
+// Areas are grouped into regions (Area::flags_28 bits 7..24); regions are linked where an
+// agent can pass. A reachability search floods the links from a start region, lazily, and
+// marks visited regions with the search's stamp.
+constexpr uint32_t kMaxRegion = 0x3FFFE;
+inline uint32_t RegionOf(const Area& a) { return (a.flags_28 >> 7) & 0x3FFFF; }
+struct RegionNode;
+struct RegionLink {  // 12 bytes
+    RegionNode* node_0;
+    uint8_t open_4;   // passable whatever the filter's link mask
+    uint8_t pad_5[3];
+    uint32_t mask_8;  // link kinds, matched against RegionFilter::linkMask_C
+};
+struct RegionNode {
+    uint32_t pad_0;
+    uint32_t stamp_4;
+    uint32_t pad_8[2];
+    uint32_t flags_10;      // exclusion bits (see AreaFilter::mode_0)
+    uint32_t inclusion_14;  // 0 = matches every filter
+    RegionLink* links_18;
+    int32_t linkCount_1C;
+};
+struct RegionFilter {  // AreaFilter plus a link mask
+    int32_t mode_0;
+    uint32_t exclusion_4;
+    uint32_t inclusion_8;
+    uint32_t linkMask_C;
+};
+struct NodePool;
+struct RegionGraph {
+    struct ListNode {  // 12-byte pool element; the sentinel links to itself when empty
+        uint32_t value_0;
+        ListNode* prev_4;
+        ListNode* next_8;
+    };
+    uint32_t field_0 = 0;
+    NodePool* pool_4;
+    NodePool* poolAlias_8;  // NOTE: second pointer to the same pool
+    ListNode* sentinel_C;
+    int32_t field_10 = -1;
+    RegionGraph* self_14;
+    PodArray<RegionNode*> nodes_18;  // indexed by region
+    uint32_t stamp_28 = 0;
+    RegionGraph();
+};
+// Breadth-first frontier of a search (0x18 bytes; queue starts with room for 100).
+struct RegionFlood {
+    uint32_t stamp_0;
+    int32_t capacity_4;
+    RegionNode** begin_8;
+    RegionNode** read_C;
+    RegionNode** end_10;
+    const RegionFilter* filter_14;
+    // Pops the next region and queues its unvisited neighbours that the filter allows.
+    void ExpandNext();
+};
+struct ReachabilitySearch {
+    uint32_t stamp_0 = 0;
+    RegionNode** const* nodes_4 = nullptr;
+    RegionFlood* flood_8 = nullptr;
+    // Starts a search from region `start` (none when it is not a valid region).
+    void Init(RegionGraph* graph, uint32_t start, const RegionFilter* filter);
+    // Floods on until `region` is reached or the frontier is exhausted.
+    bool IsReachable(uint32_t region);
+    void Release();
+};
+struct ReachableNearestQuery {
+    ReachabilitySearch* search_0;
+    float radius_4;
+    NearestSet nearest_8;
+    const Graph* graph_20;
+    // Like NearestAreaQuery::Visit with a reachability test in place of the area filter.
+    void Visit(const Area& area, const Vec3& p);
+};
+// The `limit` areas closest to `p` that can be reached from `start`'s region under
+// `filter`, nearest first is not guaranteed (as FindClosestAreas).
+void FindClosestReachableAreas(SpaceGraphs& space, const Vec3& p, const Area& start, const RegionFilter* filter,
+                               float radius, int32_t limit, HeapArray<const Area*>& out);
 
 // Cursor over the graphs whose box is within a radius of a point: tree first, then the
 // unindexed list.
@@ -442,6 +526,12 @@ void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localP
                              HeapArray<const Area*>& out);
 const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
                                    const AreaFilter* filter);
+// Reachable-area searches on the plan layer of `start` (layer table of a space).
+void FindClosestReachableAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& p, const Area& start,
+                                      const RegionFilter* filter, float radius, int32_t limit,
+                                      HeapArray<const Area*>& out);
+const Area* FindClosestReachableArea(const area::SpaceGraphs& graphs, const Vec3& p, const Area* start,
+                                     const RegionFilter* filter);
 // The single closest area of one plan layer, or null.
 const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter* filter, float radius);
 
