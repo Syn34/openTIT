@@ -10,7 +10,13 @@
 #include <cstdint>
 
 namespace sly {
+namespace physics {
+class Body;
+}
 namespace entity {
+
+// The port's body behind a rigid body handle (null for none or a phantom).
+physics::Body* RigidBodyAsBody(void* body);
 
 struct ActorPartDesc;
 // A fresh collision group of the level physics world: the group filter's
@@ -35,6 +41,8 @@ void* PhysicalEntityCreateBody(void* templateBody, const char* name);
 void* PhysicalEntityCreateTriggerBody(void* templateBody, float radius, const char* name);
 // hkpRigidBody::setAngularVelocity (motion slot 0x48 after activation 0x0091A4C8).
 void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity);
+// hkpRigidBody::getAngularVelocity (zero without a body).
+ape::Vec3 RigidBodyAngularVelocity(void* body);
 // The hkUFloat8 at +0x19A of a rigid body (0x007EE08C): its maximum linear
 // velocity (+0x19B is the maximum angular velocity); physical definitions
 // with a non-negative field_E0 set it.

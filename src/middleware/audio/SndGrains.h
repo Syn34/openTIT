@@ -52,6 +52,16 @@ int32_t RandomPlay(Instance* s, const GrainList* list, uint8_t* data);
 int32_t PlayCycle(Instance* s, const GrainList* list, uint8_t* data);
 int32_t StreamMultiTrackVolumes(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Reverb(Instance* s, const GrainList* list, uint8_t* data);
+int32_t Ducker(Instance* s, const GrainList* list, uint8_t* data);
+int32_t StopChildSound(Instance* s, const GrainList* list, uint8_t* data);
+
+// Runs the instance's current grain (dispatching on its opcode) and steps to the next one.
+// True when the sound is finished.
+bool ExecuteGrain(Instance* s);
+// Synth tick of a block sound: runs its grains as their delays expire; true when finished.
+bool TickBlockSound(Instance* s);
+extern int32_t g_grainFastForward;        // 0x011D6098
+extern int32_t g_grainFastForwardBudget;  // 0x011D609C
 
 // Goto Marker jumps taken this tick (cleared by the tick driver); more than 8 defers.
 extern int32_t g_gotoJumpsThisTick;  // 0x011D70A0

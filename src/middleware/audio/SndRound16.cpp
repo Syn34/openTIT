@@ -1,5 +1,7 @@
 // See SndRound16.h.
 #include "middleware/audio/SndRound16.h"
+#include "middleware/audio/SndAdsr.h"
+#include "middleware/audio/SndRound26.h"
 
 #include <algorithm>
 #include <cmath>
@@ -459,6 +461,62 @@ void SetSamplerPitch(SamplerVoice* voice, float rateHz) {
     if (!data) return;
     *static_cast<float*>(data) = std::clamp(rateHz / 48000.0f, -16.0f, 16.0f);
     mod::MarkModuleChanged(voice->host_6C, id);
+}
+
+// @func 0x006F23C0 SetSamplerEnvelope
+void SetSamplerEnvelope(SamplerVoice* voice, const SamplerEnvelope& env) {
+    constexpr uint32_t kEnvelopeId = 0x02016F1E;  // iSampler::kMID_ENVELOPE
+    // Curve selector -> segment shape. Rising (attack) segments bend the opposite way.
+    auto shape = [](int32_t curve, bool rising) {
+        if (curve == 1) return rising ? -5.0f : 5.0f;
+        if (curve == 2) return rising ? 5.0f : -5.0f;
+        return 0.0f;
+    };
+    void* data = nullptr;
+    int32_t rc = mod::ReserveModuleParams(voice->host_6C, &kEnvelopeId, &data);
+    if (rc != 0) std::printf("pv->LockModuleParams(iSampler::kMID_ENVELOPE, &pparams) failed (returned %i)\n", rc);
+    if (!data) return;
+    auto* out = static_cast<adsr::Envelope*>(data);
+    out->count_0 = 4;
+    out->segments_4[0] = {1.0f, shape(env.attackCurve_4, true), env.attackTime_0, env.decayTime_8 > 0 ? 1 : 2};
+    out->segments_4[1] = {env.sustainLevel_10, shape(env.decayCurve_C, false), env.decayTime_8, 2};
+    out->segments_4[2] = {env.sustainTarget_14, shape(env.sustainCurve_1C, false), env.sustainTime_18,
+                          env.sustainHolds_20 ? 2 : 3};
+    out->segments_4[3] = {0.0f, shape(env.releaseCurve_28, false), env.releaseTime_24, 4};
+    mod::MarkModuleChanged(voice->host_6C, kEnvelopeId);
+}
+
+PanDefaults g_panDefaults{};
+
+// @func 0x006ED050 WriteOutMixerPan
+void WriteOutMixerPan(PanVoice* voice, float distance0, float spread0, float angle0, float elevation0) {
+    constexpr uint32_t kOutMixerPanId = 0x0D013992;  // iSampler::kMID_OUTMIXER_PAN
+    constexpr float kDegToRad = 0.0174533f;
+    PanDefaults slots = g_panDefaults;
+    slots.angle[0] = angle0;
+    slots.elevation[0] = elevation0;
+    slots.distance[0] = distance0;
+    slots.spread[0] = spread0;
+    for (uint32_t i = 0; i < voice->channels_2C; ++i) {
+        slots.angle[i + 1] = r26::PanPositionAngle(voice->angleA_30[i]);
+        slots.elevation[i + 1] = float(voice->angleB_3C[i]) * kDegToRad;
+        slots.distance[i + 1] = voice->distance_48[i];
+        slots.spread[i + 1] = voice->spread_54[i];
+    }
+    mod::ModuleHost* host = voice->hostOverride_70 ? voice->hostOverride_70 : voice->host_6C;
+    void* data = nullptr;
+    const int32_t rc = mod::ReserveModuleParams(host, &kOutMixerPanId, &data);
+    if (rc != 0)
+        std::printf("voice->LockModuleParams( iSampler::kMID_OUTMIXER_PAN, &pParams ) failed (returned %i)\n", rc);
+    if (!data) return;
+    struct Slot {
+        float angle, elevation, distance, spread;
+    };
+    auto* out = static_cast<Slot*>(data);
+    for (uint32_t i = 0; i < voice->channels_2C + 1; ++i)
+        out[i] = {slots.angle[i], slots.elevation[i], slots.distance[i],
+                  voice->mode_68 == 4 ? slots.distance[i] : slots.spread[i]};
+    mod::MarkModuleChanged(host, kOutMixerPanId);
 }
 
 // @func 0x006F2F88 SetVoicePan

@@ -225,6 +225,65 @@ int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx) {
     return static_cast<const uint32_t*>(states)[s.busyWord] == 0 ? ctx->bufferId_60 : -1;
 }
 
+// @func 0x006F1920 SynthQueueVoiceBuffer
+// snd_SynthQueueVoiceBuffer: hands the voice's sampler its next data buffer. MP3 pools
+// (types 2..4) take the buffer as is with the two caller values; PCM (type 1, 16-bit
+// samples) and ADPCM (16-byte blocks of 28 samples) samplers get it as a one-shot region.
+// The context then flips to its other buffer id. 1 when queued, 0 otherwise.
+int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32_t size, uint32_t mp3A, uint32_t mp3B) {
+    const char* const kFile = "src\\common\\boomrang\\snd_synth_interface.cpp";
+    if (!ctx) {
+        ErrorPrintf("snd_SynthQueueVoiceBuffer(): %s(%d) : Invalid voice context!\n", kFile, 0xBBE);
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0xBBF);
+        return 0;
+    }
+    if (!buffer) {
+        ErrorPrintf("snd_SynthQueueVoiceBuffer(): %s(%d) : Invalid buffer!\n", kFile, 0xBC2);
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0xBC3);
+        return 0;
+    }
+    if (SynthGetFreeVoiceBufferId(ctx) < 0) {
+        ErrorPrintf("snd_SynthQueueVoiceBuffer(): No available buffer!\n");
+        return 0;
+    }
+    // NOTE: the context's +0x6C pointer is the sampler's module host.
+    auto* host = reinterpret_cast<mod::ModuleHost*>(ctx->primary_6C);
+    const auto address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buffer));
+    void* data = nullptr;
+    if (ctx->pool_68 >= 2 && ctx->pool_68 <= 4) {
+        const uint32_t id = 0x0001CB8F;  // MP3 sampler buffer queue
+        mod::ReserveModuleParams(host, &id, &data);
+        if (!data) return 0;
+        auto* p = static_cast<uint32_t*>(data);
+        p[0] = 0;
+        p[1] = address;
+        p[2] = size;
+        p[6] = mp3A;
+        p[7] = mp3B;
+        p[11] = 2;  // command: queue
+        mod::MarkModuleChanged(host, id);
+    } else {
+        const uint32_t samples = ctx->pool_68 == 1 ? size / 2 : size / 16 * 28;
+        const uint32_t id = 0x000149E0;  // ADPCM/PCM sampler region
+        mod::ReserveModuleParams(host, &id, &data);
+        if (!data) return 0;
+        auto* p = static_cast<uint32_t*>(data);
+        p[1] = samples;     // length
+        p[2] = 0xFFFFFFFF;  // no loop
+        p[3] = samples;
+        p[4] = 0;
+        p[5] = address;
+        p[6] = 0;
+        p[7] = address;
+        p[8] = size;
+        p[9] = 2;
+        mod::MarkModuleChanged(host, id);
+    }
+    ctx->bufferId_60 ^= 1;
+    ctx->submitFrame_64 = small2::GetGlobal11D8D54();
+    return 1;
+}
+
 // @func 0x006F1DF4 SynthKeyOffVoice
 void SynthKeyOffVoice(SynthVoiceContext* ctx) {
     if (!ctx) {

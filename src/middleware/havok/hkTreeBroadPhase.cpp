@@ -1,6 +1,8 @@
 // hkpTreeBroadPhase AABB-cache forwarding; see hkTreeBroadPhase.h.
 #include "middleware/havok/hkTreeBroadPhase.h"
 
+#include <cstdio>
+
 #include "middleware/havok/hkMath.h"
 
 namespace hk {
@@ -42,6 +44,15 @@ void TreeBroadPhase::calcAabbCache(const Array<Collidable*>& overlapping, BroadP
 {
     if (m_childBroadPhase)
         m_childBroadPhase->calcAabbCache(overlapping, cacheOut);
+}
+
+// @func 0x009882E0 hkpTreeBroadPhase::shiftBroadPhase
+void TreeBroadPhase::shiftBroadPhase(const Vector4&, Vector4& effectiveShiftDistanceOut, Array<Collidable*>&)
+{
+    // Warning 0xA2B0295F (BroadPhase/TreeBroadPhase/hkpTreeBroadPhase.cpp line 930).
+    std::fprintf(stderr, "BroadPhase/TreeBroadPhase/hkpTreeBroadPhase.cpp(930): [0xA2B0295F] "
+                         "shiftBroadPhase is not supported by the tree broadphase\n");
+    effectiveShiftDistanceOut = Vector4{};
 }
 
 } // namespace hk

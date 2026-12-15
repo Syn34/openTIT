@@ -2427,7 +2427,8 @@ void EndScript(ape::ApeAnimScriptInstance*& script)
     script = nullptr;
 }
 
-// 0x0077B0D8: the object type is one of the render object types.
+// The object type is one of the render object types.
+// @func 0x0077B0D8 IsRenderObject
 bool IsRenderObject(const ape::world::ApeObj* object)
 {
     const uint32_t type = object->GetType();

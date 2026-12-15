@@ -16,6 +16,7 @@
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavAreaReplay.h"
 
 namespace navpower::r23 {
 
@@ -523,15 +524,19 @@ PuppetBehavior* NewPuppetBehavior(const small3::Mat44& start, BehaviourContext* 
     b->context_4 = context;
     b->rotation_18 = QuatFromMatrix(start);
     Vec3 p;
-    b->linkedPos_28 = b->agent_8->linked_10.TryGetPosition(&p) ? p : Vec3{0, 0, 0};
+    // The agent's own surface position (context + 0x10), not the second word's.
+    const auto& linked = reinterpret_cast<const AgentBlock*>(context)->linked_10;
+    b->linkedPos_28 = linked.TryGetPosition(&p) ? p : Vec3{0, 0, 0};
     return b;
 }
 
 // @func 0x006BE968 NewJumpingBehavior
 JumpingBehavior* NewJumpingBehavior(const small3::Mat44& start, BehaviourContext* context) {
     auto* b = new (r8::Memory().Allocate(sizeof(JumpingBehavior), g_behaviourCategory)) JumpingBehavior();
-    b->context_8 = context;
-    b->agentState_4 = context->agent_4->state_88;
+    // NOTE: the context is the mover's agent block (BehaviourAgent); its second word is the
+    // mover tune, whose JumperTune block sits at +0x88.
+    b->agent_8 = reinterpret_cast<BehaviourAgent*>(context);
+    b->jumperTune_4 = reinterpret_cast<const JumperTune*>(context->agent_4->state_88);
     b->rotation_78 = QuatFromMatrix(start);
     b->position_60 = {start.m[3][0], start.m[3][1], start.m[3][2]};
     return b;
@@ -649,6 +654,38 @@ void TrackedItemRegistry::Init() {
     auto* list = static_cast<r18::PooledList*>(r8::Memory().Allocate(sizeof(r18::PooledList), r8::g_rangeCategory));
     list->Init();
     list_10 = list;
+}
+
+// @func 0x00668C88 TrackedItem::Init
+void TrackedItem::Init(refs::ObjectWithBlock* owner, const Vec3& from, const Vec3& to, const Vec3& anchor,
+                       uint64_t userData) {
+    ref_0.block = nullptr;
+    ref_0.InitFromObject(owner);
+    rayFrom_4 = from;
+    rayTo_10 = to;
+    anchor_1C = anchor;
+    userData_28 = userData;
+    done_30 = hit_31 = 0;
+    hit_34 = to;
+    id_40 = g_trackedItems.field_14++;
+    // Link at the front of the registry list.
+    r18::PooledList* list = g_trackedItems.list_10;
+    auto* node = static_cast<r18::PooledList::Node*>(list->pool_0->Take());
+    r18::PooledList::Node* sentinel = list->sentinel_8;
+    node->prev_4 = sentinel;
+    node->next_8 = sentinel->next_8;
+    node->value_0 = reinterpret_cast<r18::PooledItem*>(this);
+    sentinel->next_8->prev_4 = node;
+    sentinel->next_8 = node;
+    node_44 = node;
+}
+
+// @func 0x00668ED8 NewTrackedItem
+TrackedItem* NewTrackedItem(refs::ObjectWithBlock* owner, const Vec3& from, const Vec3& to, const Vec3& anchor,
+                            uint64_t userData) {
+    auto* item = static_cast<TrackedItem*>(g_trackedItems.itemPool_C->Take());
+    item->Init(owner, from, to, anchor, userData);
+    return item;
 }
 
 // @func 0x0066867C FreeTrackedItem
@@ -800,6 +837,18 @@ DeferringBehaviorObject::DeferringBehaviorObject(const small3::Mat44& start, are
         probe->SetOffsetAlong(position_24, agent->point_10.position_4, up);
     else
         probe->Probe(layer, area, agent->point_10.position_4, up);
+}
+
+// @func 0x006BC808 DeferringBehaviorObject::~DeferringBehaviorObject
+// @func 0x006BCA1C DeferringBehaviorObject::~DeferringBehaviorObject  (deleting destructor)
+DeferringBehaviorObject::~DeferringBehaviorObject() {
+    if (override_14) override_14->Destroy();
+    override_14 = nullptr;
+    if (owned_10) owned_10->Destroy();
+    owned_10 = nullptr;
+    for (int32_t i = list_5C.count - 1; i >= 0; --i)
+        if (list_5C.data[i].ref.block) list_5C.data[i].ref.Release();
+    list_5C.Release();
 }
 
 // @func 0x006BB0A8 NewDeferringBehavior
@@ -1049,17 +1098,188 @@ Vec3 EffectiveUpForArea(const area::Area& area, const SlopeSettings& settings) {
     return normal;
 }
 
+namespace {
+Vec4 ToVec4(const small3::QuatWxyz& q) { return {q.w, q.x, q.y, q.z}; }
+small3::QuatWxyz ToQuat(const Vec4& v) { return {v.x, v.y, v.z, v.w}; }
+Vec3 Row(const small3::Mat44& m, int r) { return {m.m[r][0], m.m[r][1], m.m[r][2]}; }
+Vec3 Scaled(const Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s}; }
+Vec3 Added(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec3 Minus(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+float Dot3(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 Cross3(const Vec3& a, const Vec3& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+constexpr float kTinyLength = 1.0842022e-19f;  // 0x20000000
+}  // namespace
+
+// NOTE: word of the runtime settings block at 0x011AEA78 + 0xC (bss; set elsewhere).
+float g_jumpDefaultDuration = 0.0f;
+
+void JumpingBehavior::CurrentTransform(small3::Mat44* out) const { small3::BuildTransform(*out, rotation_78, position_60); }
+
+// @func 0x006BDE0C JumpingBehavior::ComputeArc
+void JumpingBehavior::ComputeArc(const small3::Mat44& from, const small3::Mat44& to, const float* speed) {
+    defaultSpeed_4C = jumperTune_4->jumpSpeed_0 * agent_8->SpeedScale();
+    speed_48 = speed ? std::fabs(*speed) : defaultSpeed_4C;
+    const float v = speed_48;
+
+    // Horizontal (straight-line) velocity and flight time.
+    Vec3 velocity = small::g_defaultVector;
+    if (!(v > kTinyLength)) {
+        duration_50 = g_jumpDefaultDuration;
+    } else {
+        const Vec3 delta = Minus(Row(to, 3), Row(from, 3));
+        const float dist = std::sqrt(Dot3(delta, delta));
+        if (!(dist > kTinyLength)) {
+            duration_50 = 0.001f;
+        } else {
+            duration_50 = dist / v;
+            velocity = Scaled(delta, 1.0f / duration_50);
+        }
+    }
+
+    // Vertical launch speed: the arc fraction of the speed, limited so that the agent does not
+    // climb against an end that faces down (forward axis below -0.1 along up).
+    float lift = jumperTune_4->arcFraction_4 * 4.0f * v;
+    Vec3 up;
+    r22::GetSystemReferenceVector(&up);
+    if (Dot3(up, Row(from, 2)) < -0.1f) lift = std::min(lift, -Dot3(velocity, up));
+    if (Dot3(up, Row(to, 2)) < -0.1f) lift = std::min(lift, Dot3(velocity, up));
+
+    velocity_88 = Added(velocity, Scaled(up, lift));
+    gravity_5C = -2.0f * lift / duration_50;
+    turnTime_54 = std::min(0.25f, duration_50 * 0.5f);
+    flightTime_58 = duration_50 - turnTime_54;
+}
+
+// @func 0x006BEA74 JumpingBehavior::StartJump
+void JumpingBehavior::StartJump(const small3::Mat44& from, const small3::Mat44& to, bool waiting,
+                                refs::ObjectWithBlock* link, WeakTarget* target, const float* speed,
+                                bool probeLanding) {
+    link_A4.SetObject(link);  // NOTE: the original re-points the slot inline, without the lock
+    if (!target_A8 || target_A8->target_0 != target) {
+        if (target_A8) ReleaseWeakProxy(target_A8);
+        target_A8 = target ? AcquireWeakProxy(target) : nullptr;
+    }
+
+    rotation_78 = QuatFromMatrix(from);
+    targetRotation_38 = QuatFromMatrix(to);
+    targetPos_6C = Row(to, 3);
+
+    if (probeLanding) {
+        // Probe for the ground along the target's forward axis, one layer height either side
+        // of the landing point; Update moves the target onto the hit.
+        const area::PlanLayer* layer = agent_8->PlanLayer();
+        float reach = small2::GetCurrentContextValue();
+        if (layer) reach = layer->probeHeight_10;
+        const Vec3 axis = Scaled(Row(to, 2), reach);
+        landingProbe_AC = NewTrackedItem(reinterpret_cast<refs::ObjectWithBlock*>(const_cast<navpower::Space*>(agent_8->space_0)),
+                                         Added(targetPos_6C, axis), Minus(targetPos_6C, axis), targetPos_6C,
+                                         agent_8->tune_4->CollisionUserData());
+    }
+    agent_8->targets_64->SetFirst(targetPos_6C, target);
+    ComputeArc(from, to, speed);
+
+    // Turning phase: from the start rotation to one facing along the jump (forward = the
+    // horizontal part of the start-to-target direction, up = the start's up axis).
+    const Vec3 startUp = Row(from, 1);
+    const Vec3 delta = Minus(targetPos_6C, Row(from, 3));
+    Vec3 side = Cross3(delta, startUp);
+    const float len = std::sqrt(Dot3(side, side));
+    side = Scaled(side, len - kTinyLength >= 0.0f ? 1.0f / len : 0.0f);
+    const Vec3 forward = Cross3(startUp, side);
+    small3::Mat44 facing;
+    small3::BuildAffine(facing, side, startUp, forward, small::g_defaultVector);
+    blend_C.Init(ToVec4(rotation_78), ToVec4(QuatFromMatrix(facing)));
+    waiting_9D = waiting;
+
+    if (!reservation_A0) {
+        void* storage = r8::Memory().Allocate(sizeof(r22::LinkReservation), r8::g_quadCategory);
+        reservation_A0 = new (storage) r22::LinkReservation(link, true);
+    }
+}
+
+// @func 0x006BDB18 JumpingBehavior::Restart
+void JumpingBehavior::Restart(const float* speed) {
+    small3::Mat44 from, to;
+    CurrentTransform(&from);
+    small3::BuildTransform(to, targetRotation_38, targetPos_6C);
+    waiting_9D = flag_9E = 0;
+    refs::ObjectWithBlock* link = link_A4.block ? reinterpret_cast<refs::ObjectWithBlock*>(link_A4.block->object_0) : nullptr;
+    WeakTarget* target = target_A8 ? target_A8->target_0 : nullptr;
+    StartJump(from, to, false, link, target, speed, false);
+    elapsed_94 = 0;
+    phase_98 = 0;
+    skipFrame_9C = 0;
+}
+
+// @func 0x006BE070 JumpingBehavior::Update
+void JumpingBehavior::Update(float dt) {
+    // Time runs faster or slower when the agent's speed scale changed since the start.
+    const float timeScale =
+        defaultSpeed_4C > kTinyLength ? jumperTune_4->jumpSpeed_0 * agent_8->SpeedScale() / defaultSpeed_4C : 1.0f;
+
+    if (landingProbe_AC && landingProbe_AC->done_30) {
+        if (landingProbe_AC->hit_31) {
+            // Land on the probed ground: shift the target and re-plan the remaining arc,
+            // keeping at least the current speed towards the target.
+            small3::Mat44 from, to;
+            CurrentTransform(&from);
+            const Vec3 toTarget = Minus(targetPos_6C, Row(from, 3));
+            const float len = std::sqrt(Dot3(toTarget, toTarget));
+            const Vec3 dir = Scaled(toTarget, len - kTinyLength >= 0.0f ? 1.0f / len : 0.0f);
+            float newSpeed = Dot3(dir, velocity_88);
+            if (newSpeed < speed_48) newSpeed = speed_48;
+            targetPos_6C = Added(targetPos_6C, Minus(landingProbe_AC->hit_34, landingProbe_AC->anchor_1C));
+            small3::BuildTransform(to, targetRotation_38, targetPos_6C);
+            ComputeArc(from, to, &newSpeed);
+            agent_8->targets_64->SetFirst(targetPos_6C, target_A8 ? target_A8->target_0 : nullptr);
+        }
+        FreeTrackedItem(landingProbe_AC);
+        landingProbe_AC = nullptr;
+    }
+    if (waiting_9D) return;
+    if (skipFrame_9C) {
+        skipFrame_9C = 0;
+        return;
+    }
+    if (phase_98 == 2) return;
+
+    float step = timeScale * dt;
+    elapsed_94 += step;
+    if (phase_98 == 0) {
+        rotation_78 = ToQuat(blend_C.Evaluate(elapsed_94 / turnTime_54));
+        if (elapsed_94 > turnTime_54) {
+            blend_C.Init(ToVec4(rotation_78), ToVec4(targetRotation_38));
+            phase_98 = 1;
+        }
+    } else if (phase_98 == 1) {
+        rotation_78 = ToQuat(blend_C.Evaluate((elapsed_94 - turnTime_54) / flightTime_58));
+        if (elapsed_94 > duration_50) {
+            step -= elapsed_94 - duration_50;  // stop exactly at the end of the flight
+            phase_98 = 2;
+        }
+    }
+
+    // Ten explicit Euler sub-steps under gravity.
+    Vec3 up;
+    r22::GetSystemReferenceVector(&up);
+    const float h = step / 10.0f;
+    for (int i = 0; i < 10; ++i) {
+        velocity_88 = Added(velocity_88, Scaled(up, gravity_5C * h));
+        position_60 = Added(position_60, Scaled(velocity_88, h));
+    }
+}
+
 // @func 0x006BF084 JumpingBehavior::~JumpingBehavior
 // @func 0x006BE78C JumpingBehavior::~JumpingBehavior  (deleting destructor)
 JumpingBehavior::~JumpingBehavior() {
-    if (owned_A0) owned_A0->Destroy();
-    owned_A0 = nullptr;
-    if (item_AC) FreeTrackedItem(item_AC);
-    item_AC = nullptr;
-    if (weak_A8) ReleaseWeakProxy(weak_A8);
-    weak_A8 = nullptr;
-    if (ref_A4.block) refs::DropReference(ref_A4.block);
-    ref_A4.block = nullptr;
+    delete reservation_A0;
+    reservation_A0 = nullptr;
+    if (landingProbe_AC) FreeTrackedItem(landingProbe_AC);
+    landingProbe_AC = nullptr;
+    if (target_A8) ReleaseWeakProxy(target_A8);
+    target_A8 = nullptr;
+    if (link_A4.block) refs::DropReference(link_A4.block);
+    link_A4.block = nullptr;
 }
 
 // @func 0x006D08D0 SurfacePoint::Set
@@ -1267,6 +1487,21 @@ Vec3 AreaNormal(const area::Area& area) {
 }
 }  // namespace
 
+// @func 0x006BFCD4 MoveInDirectionBehaviorObject::MoveInDirection
+void MoveInDirectionBehaviorObject::MoveInDirection(const small::Vec3& dir, float speed,
+                                                    const replay::MoveInDirectionSpec& spec) {
+    flags_24.a = spec.stopWhenBlocked;
+    flags_24.b = spec.blockedIgnoresCushions;
+    flags_24.c = spec.pushableByConstraintSolver;
+    const WeakProxy* proxy = agent_4->point_10.area_10;
+    const auto* area = proxy ? reinterpret_cast<const area::Area*>(proxy->target_0) : nullptr;
+    // NOTE: the original always had an area here (it read the corners unchecked).
+    const Vec3 n = area ? AreaNormal(*area) : Vec3{};
+    const float along = Dot(n, dir);
+    direction_8 = NormalizedOrZero({dir.x - n.x * along, dir.y - n.y * along, dir.z - n.z * along});
+    speed_14 = speed;
+}
+
 // @func 0x0061CD3C RayHitsArea
 bool RayHitsArea(const area::Area& area, const Vec3& origin, const Vec3& dir, float* maxT,
                  const area::Area** hitArea) {
@@ -1405,6 +1640,106 @@ bool TargetPair::ResolveFirst() {
     return true;
 }
 
+bool TargetPair::CachedPathValid(const area::Area* firstArea, const area::Area* secondArea) const {
+    if (graphStamp_10 > pathStamp_D8 || filterStamp_34 > pathStamp_D8 || stamp_3C > pathStamp_D8)
+        return false;
+    if (pathAreas_A8.count == 0) return false;
+    auto areaOf = [](const WeakProxy* p) { return p ? reinterpret_cast<const area::Area*>(p->target_0) : nullptr; };
+    const area::Area* pathStart = areaOf(pathAreas_A8.data[0]);
+    const area::Area* pathEnd = areaOf(pathAreas_A8.data[pathAreas_A8.count - 1]);
+    if (!firstArea || pathStart != firstArea || pathEnd != secondArea) return false;
+    // The layer's graph set must not have changed since the path was built.
+    const spatial::SpaceGraphs* layer = spatial::GraphsOfLayer(*graphs_8, layer_C);
+    uint64_t version;
+    std::memcpy(&version, layer->index_4024.pad_1C, sizeof(version));
+    if (pathGraphVersion_110 != version) return false;
+    // Every link taken must still be enabled (bit 31), not disabled (bits 28/29), and of a
+    // kind the filter allows. NOTE: link object view (+0x2C flags, +0x30 owner).
+    struct LinkOwner {
+        uint8_t pad_0[0x2C];
+        uint32_t kinds_2C;
+    };
+    struct Link {
+        uint8_t pad_0[0x2C];
+        uint32_t flags_2C;
+        const LinkOwner* owner_30;
+    };
+    const uint32_t linkMask = reinterpret_cast<const spatial::RegionFilter*>(&filter_14)->linkMask_C;
+    for (int32_t i = 0; i < pathLinks_C8.count; ++i) {
+        const auto* proxy = reinterpret_cast<const WeakProxy*>(uintptr_t(pathLinks_C8.data[i].w[0]));
+        const auto* link = proxy ? reinterpret_cast<const Link*>(proxy->target_0) : nullptr;
+        if (!link) return false;
+        if (!(link->flags_2C & 0x80000000u) || (link->flags_2C & 0x30000000u)) return false;
+        if (!(link->owner_30->kinds_2C & linkMask)) return false;
+    }
+    return true;
+}
+
+// @func 0x00647C98 TargetPair::ResolveSecond
+bool TargetPair::ResolveSecond() {
+    if (second_54.stamp_10 == g_staleTargetStamp || !ResolveFirst()) return false;
+    auto areaOf = [](const WeakProxy* p) { return p ? reinterpret_cast<const area::Area*>(p->target_0) : nullptr; };
+    const area::Area* firstArea = areaOf(resolvedArea_74);
+    const auto* filter = reinterpret_cast<const spatial::RegionFilter*>(&filter_14);
+
+    const area::Area* area = nullptr;
+    Vec3 point{};
+    bool resolved = false;
+    if (second_54.stamp_10 > secondStamp_94) {
+        // The target changed: prefer its own area when it can be reached.
+        area = areaOf(second_54.object_C);
+        if (area && spatial::IsAreaReachableFromArea(*graphs_8, firstArea, area, filter)) {
+            point = spatial::ClosestPointOnArea(*area, second_54.point_0, nullptr);
+            resolved = true;
+        }
+    } else {
+        area = areaOf(resolvedSecondArea_90);
+        if (area) {
+            if (CachedPathValid(firstArea, area)) return true;
+            if (spatial::IsAreaReachableFromArea(*graphs_8, firstArea, area, filter)) {
+                point = resolvedSecondPoint_84;
+                resolved = true;
+            }
+        }
+    }
+    if (!resolved) {
+        area = spatial::FindClosestReachableArea(*graphs_8, second_54.point_0, firstArea, filter);
+        if (area) point = spatial::ClosestPointOnArea(*area, second_54.point_0, nullptr);
+    }
+    if (!area) return false;
+
+    if (secondStamp_94 != g_staleTargetStamp) {
+        const Vec3 d = {resolvedSecondPoint_84.x - point.x, resolvedSecondPoint_84.y - point.y,
+                        resolvedSecondPoint_84.z - point.z};
+        if (Dot(d, d) <= 1.0842022e-19f && areaOf(resolvedSecondArea_90) == area) return true;
+    }
+    resolvedSecondPoint_84 = point;
+    if (areaOf(resolvedSecondArea_90) != area) {
+        if (resolvedSecondArea_90) ReleaseWeakProxy(resolvedSecondArea_90);
+        resolvedSecondArea_90 = AcquireWeakProxy(reinterpret_cast<WeakTarget*>(const_cast<area::Area*>(area)));
+    }
+    secondStamp_94 = ++version_0;
+    return true;
+}
+
+// @func 0x00648288 TargetPair::ResolvedSecondPoint
+const Vec3* TargetPair::ResolvedSecondPoint() {
+    return ResolveSecond() ? &resolvedSecondPoint_84 : &small::g_defaultVector;
+}
+
+// @func 0x00648230 TargetPair::ResolvedSecondArea
+const void* TargetPair::ResolvedSecondArea() {
+    if (!ResolveSecond()) return nullptr;
+    return resolvedSecondArea_90 ? resolvedSecondArea_90->target_0 : nullptr;
+}
+
+// @func 0x006C29EC NavigatorGoal::SetTargetPos
+void NavigatorGoal::SetTargetPos(const Vec3& pos, WeakTarget* object) {
+    requestedTarget_38 = pos;
+    targets_B0.SetSecond(pos, object);
+    resolvedTarget_2C = *targets_B0.ResolvedSecondPoint();
+}
+
 // @func 0x00647C38 TargetPair::ResolvedFirstPoint
 const Vec3* TargetPair::ResolvedFirstPoint() {
     return ResolveFirst() ? &resolvedPoint_68 : &small::g_defaultVector;
@@ -1435,6 +1770,20 @@ Vec3 NavigatorGetPos(NavigatorGoal* navigator) {
     api::NavLock lock;
     replay::LogNavigatorGetPos(navigator->replayId_C);
     return small3::TransformPoint(navigator->space_8->toWorld_3C, navigator->GoalPoint());
+}
+
+// @func 0x006C0AA4 NavigatorSetGoalPos
+void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area) {
+    api::NavLock lock;
+    const area::Space* space = navigator->space_8;
+    replay::LogNavigatorSetGoalPos(navigator->replayId_C, &worldPos, reinterpret_cast<const area::AreaHandle*>(area));
+    void* target = area && area->proxy ? area->proxy->target : nullptr;
+    if (target && area->space != space) {
+        async::ReportError(
+            "Navigator::SetGoalPos() called with an area from a different space than the navigator is in\n");
+        target = nullptr;
+    }
+    navigator->SetTargetPos(small3::TransformPoint(space->transform_7C, worldPos), static_cast<WeakTarget*>(target));
 }
 
 // @func 0x006C1E14 NavigatorGetArea

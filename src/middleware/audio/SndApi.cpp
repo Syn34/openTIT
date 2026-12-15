@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
@@ -12,6 +13,9 @@
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndVoices.h"
 #include "middleware/audio/SndRound13.h"
+#include "middleware/audio/SndRound26.h"
+#include "middleware/audio/SndBank.h"
+#include "middleware/audio/SndThreads.h"
 
 namespace snd::api {
 
@@ -37,7 +41,9 @@ struct BankTypeRecord {
 // Sound name directory entry (section 0x38 data, 16 bytes).
 struct SoundNameEntry {
     uint32_t nameOffset_0;
-    uint8_t pad_4[8];
+    uint32_t hash_4;        // FNV-1 hash of the name (see HashSoundName)
+    int16_t bucketHead_8;   // first entry of hash bucket <this index>
+    int16_t next_A;         // next entry in the same bucket, -1 at the end
     int16_t sound_C;
     uint8_t pad_E[2];
 };
@@ -152,6 +158,182 @@ uint32_t SetLocalRegister(uint32_t handle, int32_t bus, int8_t level) {
     return result;
 }
 
+// @func 0x006D6DB8 SndAutoVolume
+// Ramps a playing sound's volume (bit 5 of `flags`: the tree volume factor) to `target`
+// (0..1) over `seconds`. Zero time applies it at once; flag bit 0 then also stops the
+// sound. With a ramp already running, flag bit 1 turns it back the other way instead.
+// Returns the handle, 0 when it no longer resolves.
+uint32_t SndAutoVolume(uint32_t handle, float target, float seconds, uint32_t flags) {
+    if (target < 0.0f || target > 1.0f) {
+        InvalidParameter(0x1880);
+        InvalidParameter(0x1881);
+        return 0;
+    }
+    r8::ApiSynthLock();
+    hand::SoundInstance* instance = hand::GetSoundInstance(handle);
+    if (!instance) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    const bool tree = (flags & kEffectWholeTree) != 0;
+    auto applyNow = [&] {
+        if (tree) {
+            hand::SetTreeField128(instance, target);
+            hand::QueueTreeVolumeUpdate(instance);
+        } else {
+            hand::SoundParams params{};
+            params.field_0 = 0xDC;  // size member
+            params.mask = hand::SoundParams::kVolume;
+            params.volume = target;
+            SndSetSoundParams(handle, &params);
+        }
+        if (flags & kEffectDoneResult) {
+            r8::ApiSynthLock();
+            if (hand::SoundInstance* again = hand::GetSoundInstance(handle)) r26::StopInstance(again, 1, 0, 0);
+            r8::ApiSynthUnlock();
+        }
+    };
+    if (seconds <= 0.0f) {
+        if (hand::FindAttachment(instance, 2)) hand::RemoveAttachment(instance, 2);
+        applyNow();
+        r8::ApiSynthUnlock();
+        return handle;
+    }
+    auto* ramp = reinterpret_cast<RampEffect*>(hand::FindAttachment(instance, 2));
+    if (ramp && (flags & 2)) {
+        // Reverse the running ramp.
+        const float from = ramp->field_18;
+        ramp->field_18 = ramp->target_1C;
+        ramp->target_1C = from;
+        ramp->step_14 = -ramp->step_14;
+        r8::ApiSynthUnlock();
+        return handle;
+    }
+    if (!ramp) {
+        ramp = static_cast<RampEffect*>(hand::ClaimFreeRecord(g_effectPoolD, 64, sizeof(RampEffect)));
+        if (!ramp) {
+            applyNow();
+            ErrorPrintf("%s(%d) : Insufficient effect resources.\n", "src/common/api.cpp", 0x18C9);
+            r8::ApiSynthUnlock();
+            return handle;
+        }
+        hand::AppendAttachment(instance, reinterpret_cast<hand::Attachment*>(ramp));
+    }
+    ramp->kindBits_0 |= 2;
+    const float current = tree ? instance->field_128 : instance->volume_120;
+    ramp->step_14 = (target - current) / (seconds * 240.0f);  // 240 updates per second
+    ramp->field_18 = current;
+    ramp->target_1C = target;
+    ramp->flags_20 = flags;
+    r8::ApiSynthUnlock();
+    return handle;
+}
+
+// @func 0x006D59C4 snd_UnloadBank
+// Unloads a bank. A native block bank ('klBS') is unloaded through the deferred path; with
+// `wait` the call then polls (every ~5 ms) until the bank is gone. Other banks are unloaded
+// at once under the synth lock. Returns 1 on success.
+int32_t SndUnloadBankApi(SoundBank* bank, int32_t wait) {
+    if (!bank || bank == reinterpret_cast<SoundBank*>(intptr_t(-1))) {
+        InvalidParameter(0xD61);
+        ErrorPrintf("%s(%d) : Attempt to unload invalid bank handle %x.\n", "src/common/api.cpp", 0xD68,
+                    uint32_t(uintptr_t(bank)));
+        return 0;
+    }
+    if (snd::IsSoundSystemReady()) {
+        ErrorPrintf("snd_UnloadBank(): Banks cannot be loaded or unloaded when a bank relocation is in progress!\n");
+        return 0;
+    }
+    if (Header(bank)->magic_0 == kBankMagic) {
+        SndUnloadBankDeferred(bank);
+        if (wait)
+            while (!IsUnknownBank(bank)) small2::SleepMicroseconds(5333);
+        return 1;
+    }
+    if (!r8::IsBankLoaded(bank)) {
+        ErrorPrintf("%s(%d) : Attempt to unload unloaded bank handle %x.\n", "src/common/api.cpp", 0xD86,
+                    uint32_t(uintptr_t(bank)));
+        return 0;
+    }
+    r8::ApiSynthLock();
+    SndUnloadBank(bank);
+    r8::ApiSynthUnlock();
+    return 1;
+}
+
+// @func 0x006E4150 SndUnloadAllBanks
+// Unloads every loaded bank (waiting for each), then every bank still being unloaded.
+void SndUnloadAllBanks() {
+    while (r8::g_firstLoadedBank) SndUnloadBankApi(r8::g_firstLoadedBank, 1);
+    while (g_bankList) SndUnloadBankDeferred(g_bankList);
+}
+
+// @func 0x006D586C SndStopAllSoundsInBank
+// Stops every playing instance of every sound in the bank.
+void SndStopAllSoundsInBank(SoundBank* bank, int32_t silence) {
+    if (!bank) {
+        InvalidParameter(0xD0E);
+        return;
+    }
+    r8::ApiSynthLock();
+    const auto* sounds = static_cast<const uint8_t*>(BankSoundTable(bank));
+    for (int16_t i = 0; i < Header(bank)->soundCount_16; ++i)
+        r26::StopAllInstancesOfSound(sounds + i * 12, silence, 0);  // 12-byte sound entries
+    r8::ApiSynthUnlock();
+}
+
+namespace {
+// Drops the effect attachment of `kind` unless it is marked to survive direct changes.
+void DropEffectUnlessSticky(hand::SoundInstance* instance, uint32_t kind) {
+    constexpr uint32_t kSticky = 0x20;
+    if (hand::Attachment* a = hand::FindAttachment(instance, kind)) {
+        const uint32_t flags = kind == 4 ? a->flags_24 : a->flags_20;
+        if (!(flags & kSticky)) hand::RemoveAttachment(instance, kind);
+    }
+}
+}  // namespace
+
+// @func 0x006D612C SndSetSoundParams
+// Applies a parameter block to a playing sound and its children: effects driving the
+// changed parameters are dropped and the matching voice updates are queued. Returns the
+// handle, or 0 when it no longer resolves.
+uint32_t SndSetSoundParams(uint32_t handle, const hand::SoundParams* params) {
+    if (!params) {
+        InvalidParameter(0x11E7);
+        return 0;
+    }
+    if (params->field_0 != 0xDC)  // the block's size member
+        ErrorPrintf("%s(%d) : update to set size member.\n", "src/common/api.cpp", 0x11ED);
+    r8::ApiSynthLock();
+    hand::SoundInstance* instance = hand::GetSoundInstance(handle);
+    if (!instance) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    hand::ApplySoundParams(instance, params);
+    const uint32_t mask = params->mask;
+    if (mask & hand::SoundParams::kVolume) {
+        DropEffectUnlessSticky(instance, 2);
+        hand::QueueTreeVolumeUpdate(instance);
+        if (instance->flags_4 & 0x10000) hand::QueueTreeUpdate(instance);
+    }
+    if (mask & (hand::SoundParams::kField12C | hand::SoundParams::kField13C)) {
+        DropEffectUnlessSticky(instance, 4);
+        hand::QueueTreeUpdate(instance);
+    }
+    if (mask & hand::SoundParams::kField144) {
+        DropEffectUnlessSticky(instance, 8);
+        hand::QueueTreePitchUpdate(instance);
+    }
+    if (mask & hand::SoundParams::kField154) {
+        DropEffectUnlessSticky(instance, 0x10);
+        hand::QueueTreePitchUpdate(instance);
+    }
+    if (mask & hand::SoundParams::kPositional) hand::QueueTreeUpdateD(instance);
+    r8::ApiSynthUnlock();
+    return handle;
+}
+
 // @func 0x006D5B60 GetBankSoundCount
 int32_t GetBankSoundCount(SoundBank* bank) {
     if (!bank) {
@@ -183,6 +365,65 @@ bool GetSoundName(SoundBank* bank, int16_t sound, char* out128) {
         return true;
     }
     return false;
+}
+
+SoundBank* g_bankList2 = nullptr;  // NOTE: 0x00F8E338, second chain searched by FindSoundByName
+
+// @func 0x006E41EC FindSoundByName
+// Looks a sound up by name (and its precomputed hash) in a bank's name directory, or in
+// every loaded bank when `bank` is null. Returns the sound index and stores the bank that
+// holds it in *outBank; -1 when not found (0 on a bad argument).
+int32_t FindSoundByName(SoundBank* bank, const char* name, uint32_t hash, SoundBank** outBank) {
+    if (!name || !outBank) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x40A);
+        return 0;
+    }
+    r8::ApiSynthLock();
+    if (!bank) {
+        for (SoundBank* head : {g_bankList, g_bankList2}) {
+            for (SoundBank* b = head; b; b = static_cast<SoundBank*>(BankLoadedEntry(b))) {
+                const int32_t found = FindSoundByName(b, name, hash, outBank);
+                if (found > -1) {
+                    *outBank = b;
+                    r8::ApiSynthUnlock();
+                    return found;
+                }
+            }
+        }
+        r8::ApiSynthUnlock();
+        return -1;
+    }
+    BankHeader* header = Header(bank);
+    // NOTE: the original returned with the lock still held for headers older than version 4.
+    if (header->magic_0 != kBankMagic || !(header->flags_8 & 0x100) || header->soundCount_16 == 0 ||
+        header->pad_4 < 4) {
+        r8::ApiSynthUnlock();
+        return -1;
+    }
+    auto* entries = static_cast<const SoundNameEntry*>(BankSection38Data(bank));
+    auto* section = static_cast<const uint8_t*>(BankSection38(bank));
+    const char* strings = reinterpret_cast<const char*>(section) +
+                          reinterpret_cast<const SoundNameSection*>(section)->stringsOffset_C;
+    const uint32_t bucket = hash % uint32_t(header->soundCount_16);
+    for (int16_t i = entries[bucket].bucketHead_8; i != -1;) {
+        if (entries[i].hash_4 == hash && std::strcmp(strings + entries[i].nameOffset_0, name) == 0) {
+            *outBank = bank;
+            r8::ApiSynthUnlock();
+            return entries[i].sound_C;
+        }
+        i = entries[i].next_A;
+    }
+    r8::ApiSynthUnlock();
+    return -1;
+}
+
+// @func 0x006E44D0 FindSoundByNameHashed
+// FindSoundByName with the hash computed here: FNV-1 (32-bit prime, zero basis) over the
+// name's signed bytes.
+int32_t FindSoundByNameHashed(SoundBank* bank, const char* name, SoundBank** outBank) {
+    uint32_t hash = 0;
+    for (const char* p = name; *p; ++p) hash = (hash * 0x01000193u) ^ uint32_t(int32_t(int8_t(*p)));
+    return FindSoundByName(bank, name, hash, outBank);
 }
 
 // @func 0x006D63B4 GetSoundFlag

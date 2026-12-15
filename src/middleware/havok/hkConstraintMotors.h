@@ -21,6 +21,7 @@ protected:
 
 class LimitedForceConstraintMotor : public ConstraintMotor {
 protected:
+    static constexpr std::uint8_t kTypeSpringDamper = 3;
     float m_minForce = 0.0f;   // +0x0C
     float m_maxForce = 0.0f;   // +0x10
 };
@@ -40,6 +41,9 @@ private:
 
 class SpringDamperConstraintMotor : public LimitedForceConstraintMotor {
 public:
+    // A spring with the given stiffness and damping whose force is limited to
+    // [-maxForce, maxForce].
+    SpringDamperConstraintMotor(float springConstant, float springDamping, float maxForce);
     SpringDamperConstraintMotor* clone() const override;
 
 private:

@@ -39,6 +39,8 @@ public:
 private:
     char* Allocate(int size) const;
     static char* AllocateDefault(int size);
+    // Frees a buffer of AllocateDefault (default heap).
+    static void FreeDefault(void* data);
     void Free(char* data) const;
 
     char* m_data = nullptr;   // +0x00

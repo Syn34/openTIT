@@ -407,6 +407,9 @@ public:
         return m_script ? m_script->FindState(stateHash) : nullptr;
     }
     ApeAnimScriptState* GetState() const { return m_state; }
+    // Name hash of the current state, 0 without one.
+    // @func 0x00757BDC ApeAnimScriptInstance::StateNameHash
+    uint32_t StateNameHash() const { return m_state ? m_state->GetNameHash() : 0; }
     AnimScriptVarMap& Vars() { return m_vars; }
     const std::vector<ApeAnimScriptInstance*>& Children() const { return m_children; }
 

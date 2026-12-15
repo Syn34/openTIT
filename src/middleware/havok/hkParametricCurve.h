@@ -21,6 +21,13 @@ public:
     // The distance along the curve at parameter t, interpolated (and extrapolated past
     // the ends) from the per-point distances.
     float getLengthFromStart(float t) const;
+    // The unit direction of the curve at t. Within `smoothingFactor` of a corner the
+    // direction is blended halfway towards the neighbouring segment's.
+    void getTangent(float t, Vector4& tangentOut) const;
+    // A unit vector perpendicular to the tangent, built against
+    // m_dirNotParallelToTangentAlongWholePath (or any perpendicular when the tangent is
+    // close to the up axis).
+    void getBinormal(float t, Vector4& binormalOut) const;
     // Copies the control points (for debug display).
     void getPointsToDraw(Array<Vector4>& pointsOut) const;
     // Moves every control point by `transform`.

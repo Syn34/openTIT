@@ -294,6 +294,8 @@ void PhysicsAddAction(void* action)
         physics::EnsureWorld().AddAction(static_cast<physics::Action*>(action));
 }
 
+// hkpRigidBody::getMotionType (the motion type byte of the motion, +0xE0 +0x08).
+// @func 0x0077CF60 RigidBodyMotionType
 uint8_t RigidBodyMotionType(void* body)
 {
     physics::Body* b = ToBody(body);
@@ -369,12 +371,16 @@ void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity)
         b->SetLinearVelocity(velocity);
 }
 
+// hkpRigidBody::getLinearVelocity (the motion at +0xE0, +0xD0).
+// @func 0x00757E2C RigidBodyLinearVelocity
 ape::Vec3 RigidBodyLinearVelocity(void* body)
 {
     physics::Body* b = ToBody(body);
     return b ? b->LinearVelocity() : Zero();
 }
 
+// hkpRigidBody::getCenterOfMassInWorld (the motion at +0xE0, +0x40).
+// @func 0x00748C2C RigidBodyCenterOfMass
 ape::Vec3 RigidBodyCenterOfMass(void* body)
 {
     physics::Body* b = ToBody(body);
@@ -411,6 +417,13 @@ void* NavAddBodyObstacle(void* body, const ape::Aabb& bounds, const char* name, 
     if (!nav || !body)
         return nullptr;
     return levels::AddBodyNavObstacle(*nav, body, name, mask);
+}
+
+// hkpRigidBody::getTransform (the motion state transform at +0xF0).
+// @func 0x0074D258 RigidBodyTransform
+physics::Body* RigidBodyAsBody(void* body)
+{
+    return ToBody(body);
 }
 
 ape::Matrix34 RigidBodyTransform(void* body)
@@ -912,6 +925,12 @@ void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
 {
     if (physics::Body* b = ToBody(body))
         b->SetAngularVelocity(velocity);
+}
+
+ape::Vec3 RigidBodyAngularVelocity(void* body)
+{
+    physics::Body* b = ToBody(body);
+    return b ? b->AngularVelocity() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
 }
 
 void RigidBodySetHalf19A(void* body, float value)

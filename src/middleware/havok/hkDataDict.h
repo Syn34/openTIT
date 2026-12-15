@@ -183,10 +183,16 @@ class CstringArray : public StoredArray<char*> {
 public:
     ~CstringArray() override;
 };
+// BasicArrayImplementation<hkDataObjectImpl*>: the storage of an array of objects.
+class BasicArrayOfObjects : public StoredArray<DataRefCounted*> {
+public:
+    ~BasicArrayOfObjects() override;
+};
 // Arrays of referenced objects / arrays: storing an element takes a reference on it
 // and drops the one on the element it replaces.
-class PointerArray : public StoredArray<DataRefCounted*> {
+class PointerArray : public BasicArrayOfObjects {
 public:
+    // Releases every element before the storage goes.
     ~PointerArray() override;
     void setObject(int index, DataRefCounted* object);
 };
@@ -241,6 +247,15 @@ template <typename T>
 class WorldElements : public hk::ArrayBase {
 public:
     T* data() const { return static_cast<T*>(m_data); }
+    // Gives the buffer back to `alloc` and leaves the array empty and not owning.
+    void release(hk::MemoryAllocator& alloc)
+    {
+        m_size = 0;
+        if (!(m_capacityAndFlags & kDontDeallocateFlag))
+            alloc.bufFree(m_data, int(capacity() * sizeof(T)));
+        m_data = nullptr;
+        m_capacityAndFlags = kDontDeallocateFlag;
+    }
     void reserve(hk::MemoryAllocator& alloc, int n)
     {
         const int cap = capacity();
@@ -262,7 +277,8 @@ class VariableIntArray {
 public:
     enum Width : int { kNarrow = 0, kWide = 1 };
 
-    virtual ~VariableIntArray() = default;
+    // Both storages go back to the world's allocator.
+    virtual ~VariableIntArray();
     int getUnderlyingStorage(Storage& out) const;
     void setInt(int index, int value);
     virtual void setInt64(int index, std::int64_t value);

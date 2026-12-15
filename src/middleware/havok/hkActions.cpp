@@ -64,6 +64,16 @@ DashpotAction::~DashpotAction() = default;
 // @func 0x009E3884 hkpDashpotAction::~hkpDashpotAction (deleting)
 void DashpotAction::destroyAndFree(DashpotAction* action) { freeAction(action); }
 
+// @func 0x009CE870 hkpReorientAction::~hkpReorientAction
+ReorientAction::~ReorientAction() = default;
+// @func 0x009CECF8 hkpReorientAction::~hkpReorientAction (deleting)
+void ReorientAction::destroyAndFree(ReorientAction* action) { freeAction(action); }
+
+// @func 0x009E3C8C hkpMotorAction::~hkpMotorAction
+MotorAction::~MotorAction() = default;
+// @func 0x009E3E90 hkpMotorAction::~hkpMotorAction (deleting)
+void MotorAction::destroyAndFree(MotorAction* action) { freeAction(action); }
+
 // @func 0x009E4A00 hkpSpringAction::~hkpSpringAction
 SpringAction::~SpringAction() = default;
 // @func 0x009E4A30 hkpSpringAction::~hkpSpringAction (deleting)

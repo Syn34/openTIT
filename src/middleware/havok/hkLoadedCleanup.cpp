@@ -54,6 +54,12 @@ struct AttributeImage {
     Ref value;
 };
 
+// hkxAttributeGroup: the group name, then its attributes (each a name and a value).
+struct AttributeGroupImage {
+    StringPtr name;
+    Array<AttributeImage> attributes;
+};
+
 // hkRootLevelContainer::NamedVariant: name, class name, then the referenced object.
 struct NamedVariantImage {
     StringPtr name;
@@ -173,6 +179,11 @@ void cleanupReferenceStruct(void* obj) { destroyImage<ReferenceImage>(obj); }
 
 // @func 0x00855C00 hkxAttribute::cleanupLoadedObject
 void cleanupAttribute(void* obj) { destroyImage<AttributeImage>(obj); }
+
+// The attributes go first (last to first: value reference, then name), then the
+// array storage and the group name.
+// @func 0x00855890 hkxAttributeGroup::cleanupLoadedObject
+void cleanupAttributeGroup(void* obj) { destroyImage<AttributeGroupImage>(obj); }
 
 // @func 0x007FECC0 hkRootLevelContainer::NamedVariant::cleanupLoadedObject
 void cleanupNamedVariant(void* obj) { destroyImage<NamedVariantImage>(obj); }

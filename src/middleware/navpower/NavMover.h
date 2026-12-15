@@ -197,6 +197,8 @@ struct Mover {
     // Closest point to `pos` (space local) on an area reachable from the mover's area under
     // its tune; the mover's own position when there is none (or the mover is off the graph).
     small::Vec3 ApplyGetClosestReachablePos(const small::Vec3& pos);
+    small::Vec3 ApplyGetClosestReachablePosFrom(const small::Vec3& pos, const area::Area* start);
+    small::Vec3 GetClosestReachablePosFrom(const small::Vec3& worldPos, const spaces::AreaRef* start);
     // Public (locked, logged) form in world coordinates.
     small::Vec3 GetClosestReachablePos(const small::Vec3& worldPos);
     // Records the stop request; in walker mode the walker stops, in move-in-direction mode

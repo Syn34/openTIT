@@ -2,15 +2,41 @@
 // Each returns the value the original produces for a missing object.
 #include "sly/game/WorldInterface.h"
 
+#include "ape/world/ApeObj.h"
+#include "sly/entity/Entity.h"
+
 namespace sly {
 
+namespace {
+// Placed level objects (spawn points, groups, instances) are Ape scene objects.
+const ape::world::ApeObj* AsApeObj(const WorldObject* object)
+{
+    return reinterpret_cast<const ape::world::ApeObj*>(object);
+}
+} // namespace
+
 const char* WorldObjectName(const WorldObject* object) { (void)object; return ""; }
-uint32_t WorldObjectKey(const WorldObject* object) { (void)object; return 0; }
-// TODO: forward to ape::world::ApeObj (parent +0x104, type bits of +0x04).
-WorldObject* WorldObjectParent(const WorldObject* object) { (void)object; return nullptr; }
+
+// Inlined accessor of the original (e.g. 0x0077CF70 reads spawnPoint->+0xCC):
+// the name hash stored in the scene object.
+uint32_t WorldObjectKey(const WorldObject* object)
+{
+    return object ? AsApeObj(object)->GetNameHash() : 0;
+}
+
+WorldObject* WorldObjectParent(const WorldObject* object)
+{
+    if (!object)
+        return nullptr;
+    return reinterpret_cast<WorldObject*>(AsApeObj(object)->GetParent());
+}
 bool WorldObjectIsGroup(const WorldObject* object) { (void)object; return false; }
 
-uint32_t WorldObjectNameHash(const WorldObject* object) { (void)object; return 0; }
+// Name hash of a game entity (Entity +0xA8), inlined in the original.
+uint32_t WorldObjectNameHash(const WorldObject* object)
+{
+    return object ? reinterpret_cast<const entity::Entity*>(object)->nameHash : 0;
+}
 ape::Vec3 InstancePosition(const WorldObject* instance) { (void)instance; return ape::Vec3{}; }
 ape::Matrix34 InstanceTransform(const WorldObject* instance)
 {

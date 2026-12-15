@@ -163,6 +163,18 @@ void Vec3Copy(Vec3& out, const Vec3& v)
     out.z = v.z;
 }
 
+// @func 0x0074DC08 Matrix34SetYAxis
+void Matrix34SetYAxis(Matrix34& m, const Vec3& axis)
+{
+    Vec3Copy(m.yAxis, axis);
+}
+
+// @func 0x0074DBD0 Matrix34SetZAxis
+void Matrix34SetZAxis(Matrix34& m, const Vec3& axis)
+{
+    Vec3Copy(m.zAxis, axis);
+}
+
 // Out-of-line copies of a header helper in the game modules, compiled with
 // 64-bit address arithmetic (NOTE: a different source helper than Vec3Copy
 // may be behind them; the behaviour is the same).

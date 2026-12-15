@@ -12,6 +12,66 @@ Vec4 cross3(const Vec4& a, const Vec4& b)
 }
 } // namespace
 
+// The swept state starts collapsed: both centres at the position (start time and
+// inverse step length zero), both rotations the given one, the centre of mass at the
+// body origin and no accumulated rotation.
+// @func 0x00A7F6C8 hkMotionState::initMotionState
+void Motion::initMotionState(const Vec4& position, const Vec4& rotation)
+{
+    navpower::r23::MotionState& state = m_motionState;
+    state.centerOfMassLocal_80 = {0.0f, 0.0f, 0.0f, 0.0f};
+    state.centerOfMass0_40 = {position.x, position.y, position.z, 0.0f};
+    state.WarpToTransform(position, rotation);
+    m_objectRadius = 1.0f;
+}
+
+// @func 0x00922CDC hkpMotion::hkpMotion
+Motion::Motion(const Vec4& position, const Vec4& rotation, bool wantDeactivation)
+{
+    initMotionState(position, rotation);
+    m_type = MotionInvalid;
+    m_linearDamping = 0;
+    m_angularDamping = 0;
+    // Spread the deactivation checks of bodies over 16 frames by where they start.
+    m_deactivationIntegrateCounter = wantDeactivation ? std::uint8_t(int(position.x) & 0xF) : 0xFF;
+    m_deactivationNumInactiveFrames[0] = m_deactivationNumInactiveFrames[1] = 0;
+    m_deactivationRefPosition[0] = m_deactivationRefPosition[1] = Vec4{};
+    m_deactivationRefOrientation[0] = m_deactivationRefOrientation[1] = 0;
+    m_gravityFactor = 0x3F80;   // 1.0
+}
+
+// @func 0x00922B6C hkpMotion::hkpMotion()
+Motion::Motion()
+{
+    initMotionState(Vec4{0.0f, 0.0f, 0.0f, 0.0f}, Vec4{0.0f, 0.0f, 0.0f, 1.0f});
+}
+
+// @func 0x00923C88 hkpFixedRigidMotion::hkpFixedRigidMotion
+FixedRigidMotion::FixedRigidMotion(const Vec4& position, const Vec4& rotation)
+    : KeyframedRigidMotion(position, rotation)
+{
+    m_type = MotionFixed;
+}
+
+// @func 0x0092305C hkpBoxMotion::hkpBoxMotion
+// @func 0x009230EC hkpBoxMotion::hkpBoxMotion (second copy)
+BoxMotion::BoxMotion(const Vec4& position, const Vec4& rotation) : Motion(position, rotation)
+{
+    m_type = MotionBoxInertia;
+    m_inertiaAndMassInv = {1.0f, 1.0f, 1.0f, 1.0f};
+}
+
+// @func 0x00923EF0 hkpKeyframedRigidMotion::hkpKeyframedRigidMotion
+// @func 0x00923FA0 hkpKeyframedRigidMotion::hkpKeyframedRigidMotion (second copy)
+KeyframedRigidMotion::KeyframedRigidMotion(const Vec4& position, const Vec4& rotation)
+    : Motion(position, rotation)
+{
+    m_type = MotionKeyframed;
+    m_inertiaAndMassInv = {0.0f, 0.0f, 0.0f, 0.0f};
+    m_savedMotion = nullptr;
+    m_savedQualityTypeIndex = 0;
+}
+
 // The point's lever arm about the centre of mass, crossed with the normal, gives both
 // the angular part of the velocity and the rotational part of the virtual mass. How the
 // latter is weighted depends on the inertia the motion keeps: none (fixed / keyframed,

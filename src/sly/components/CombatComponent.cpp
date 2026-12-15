@@ -885,7 +885,7 @@ void CombatComponent::Update(float dt)
             damage.hitScript = a->hitScript;
             if (character) {
                 if (entity::Entity* weapon = character->WeaponEntity()) {
-                    const uint32_t weaponName = weapon->def ? weapon->def->nameHash : 0;
+                    const uint32_t weaponName = weapon->DefNameHash();
                     if (weaponName == kWeapon_Electric) {
                         damage.reaction = kReact_Electric;
                         damage.damageTypes |= 0x800;

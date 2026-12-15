@@ -894,6 +894,13 @@ void LaserManager::Unload()
     groupNames.Clear();
 }
 
+// @func 0x00755CB4 LaserManager::QueueBeamQuery
+void LaserManager::QueueBeamQuery(void* user,
+                                  void (*callback)(void* user, const ape::Vec3& start, const ape::Vec3& end))
+{
+    beamQueries.Add({user, callback});
+}
+
 // @func 0x003A11A8 LaserManager::DispatchBeamQueries
 void LaserManager::DispatchBeamQueries()
 {

@@ -20,6 +20,11 @@ struct Attachment {
     uint32_t kindBits_0;
     uint8_t pad_4[8];
     Attachment* next_C;
+    uint8_t pad_10[0x10];
+    // Bit 5: keep the effect when the parameter it drives is set directly (SndSetSoundParams).
+    // NOTE: kind 4 records keep this word at +0x24, the others at +0x20.
+    uint32_t flags_20;
+    uint32_t flags_24;
 };
 
 struct SoundInstance {
@@ -34,25 +39,28 @@ struct SoundInstance {
     uint8_t pad_34[0x54 - 0x34];
     const void* sound_54;     // sound descriptor this instance plays
     struct Attachment* attachments_58;
-    uint8_t pad_5C[0x120 - 0x5C];
+    uint8_t pad_5C[0x11C - 0x5C];  // NOTE: the four LFO slots (lfo::LfoSlot) live here
+    float baseVolume_11C;
     float volume_120;
-    uint8_t pad_124[4];
+    float lfoVolume_124;  // volume multiplier from the instance LFOs
     float field_128;  // NOTE: per-instance float propagated down the child tree
     int32_t field_12C;  // NOTE: 0..359, or negative = unset (pan/azimuth?)
-    uint8_t pad_130[0x138 - 0x130];
+    uint32_t userData_130;  // NOTE: value given at allocation
+    int32_t lfoPan_134;   // pan from the instance LFOs (degrees)
     int32_t field_138;  // NOTE: per-instance value propagated down the child tree
     int32_t field_13C;  // NOTE: 0..360
     uint8_t pad_140[4];
     int32_t field_144;  // NOTE: -7680..7680 (pitch offset in cents?)
-    uint8_t pad_148[0x150 - 0x148];
+    uint32_t pad_148;
+    int32_t lfoPitch_14C;  // pitch offset from the instance LFOs
     int32_t field_150;  // NOTE: per-instance value propagated down the child tree
     float field_154;    // NOTE: -1..1
     float pitchBend_158;  // -1..1
-    uint8_t pad_15C[4];
+    float lfoFilter_15C;  // filter offset from the instance LFOs
     float field_160;  // NOTE: ramped value (fade target), propagated down the child tree
     int8_t registers_164[4];  // local grain registers 0..3
     PositionalParams positional_168;  // gain at +0x68 (instance +0x1D0)
-    uint8_t pad_21C[0x220 - 0x21C];
+    uint32_t streamUserData_21C;  // NOTE: stream handlers: word handed down to sub-streams
     SoundInstance* prevActive_220;  // active handler list links
     SoundInstance* nextActive_224;
     // Owning (parent) instance; also the parent whose channel params streams inherit.
@@ -67,7 +75,9 @@ struct SoundInstance {
     uint16_t grainFlags_23E;       // bit 0: stop requested (jump to the on-stop marker)
     void* bank_240;                // SoundBank the sound was started from
     const void* parentSound_244;   // NOTE: descriptor of the owning (parent) sound
-    uint8_t pad_248[4];
+    // Stream child started by a Stream grain (NOTE: its first word is the MultiStream stream
+    // the multitrack-volume grains address).
+    void* const* streamChild_248;
 };
 // NOTE: 0x24C bytes on PS3 (32-bit pointers); offsets in field names refer to that layout.
 
@@ -184,5 +194,9 @@ void RemoveAttachment(SoundInstance* instance, uint32_t kinds);
 void UnregisterHandlerType(HandlerType* type);
 
 int32_t RegisterApiHandler(uint32_t index, void* handler);
+
+// Allocates a free instance of a handler pool (see AllocateInstance in SndHandles.cpp).
+SoundInstance* AllocateInstance(SoundInstance* pool, int32_t count, uint32_t type, int32_t stride,
+                                const void* sound, uint32_t flags, float volume, uint32_t userData, int8_t group);
 
 }  // namespace snd::hand

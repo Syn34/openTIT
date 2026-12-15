@@ -206,6 +206,16 @@ public:
     // two physical entities touching with their trigger bodies destroy each
     // other. False when the event is not about `ownBody`.
     bool HandleBodyContact(const void* event, void* ownBody);
+    // Hands a contact to the anim script variables: 0x28314D16 (int) whether
+    // there is another entity, 0xC493B59D (int) its definition name,
+    // 0xE00B1920 (float) the slope of `normal` in degrees from straight up,
+    // 0x76CA7662 (float) the angle measured by ProbeSurfaceAngle from just
+    // off the contact (360 when it finds nothing) (0x000F0B48).
+    void SetContactScriptVars(Entity* other, const ape::Vec3& normal, const ape::Vec3& position);
+    // TODO(0x000F0298 PhysicalEntity::ProbeSurfaceAngle): rays around `from`
+    // (hkpWorld::castRay) measure the surface angle near a contact; 2.2 KB.
+    // Leaves `angle` untouched and returns false for now.
+    bool ProbeSurfaceAngle(float& angle, const ape::Vec3& from, const ape::Vec3& normal);
     bool HandleTriggerContact(const void* event, void* ownBody);
     // Entity the object is aimed at (counted reference, shared with the
     // offscreen marker when there is one).

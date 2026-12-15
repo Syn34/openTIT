@@ -136,7 +136,8 @@ struct MoverTune {
     uint32_t repulsionConstraintMode_9C;
     bool probeForGround_A0;       // ProberTune
     float probeInterval_A4;
-    uint32_t pad_A8[2];
+    uint32_t collisionUserData_A8[2];  // 64-bit client data passed to collision probes
+    uint64_t CollisionUserData() const { return (uint64_t(collisionUserData_A8[0]) << 32) | collisionUserData_A8[1]; }
     bool allowDetour_B0;
     bool useCircularApproach_B4;  // GoalTune
     float preferredTurningRadius_B8;

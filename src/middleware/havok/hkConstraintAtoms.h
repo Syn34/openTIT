@@ -59,6 +59,11 @@ struct SimpleContactDataView {
     void getConstraintInfo(ConstraintInfo& info) const;
 };
 
+// The size the heap really hands out for a request of `numBytes` (its block size
+// classes up to 4 KB, 8 KB below 8 KB, the request itself above). Contact atom blocks
+// grow and are freed with this size. NOTE: the name is a guess.
+int roundUpToAllocatorBlockSize(int numBytes);
+
 // Modifier atoms (types 26..31) wrap the atoms of a constraint and adjust what the
 // solver needs. Each one contributes schema space and a callback request bit.
 enum ModifierType : std::uint16_t {

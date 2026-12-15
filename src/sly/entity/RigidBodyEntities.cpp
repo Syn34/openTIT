@@ -5,6 +5,8 @@
 // state their Release enters and a few details noted per function.
 #include "sly/entity/PropEntities.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/components/ReceptacleComponent.h"
+#include "sly/game/PlayerAbilities.h"
 #include "sly/components/ComponentTuning.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/Upgrades.h"
@@ -32,6 +34,8 @@
 #include "sly/entity/GameCamera.h"
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/levels/ai/AIController.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/Minigame.h"
@@ -1056,8 +1060,287 @@ bool TargetableB::CollidesWith(const Entity* other)
     return otherDef != kDef_NoCollision;
 }
 
-// TODO(0x00195440 TargetableB::UpdateDriving)
-void TargetableB::UpdateDriving(float dt) { (void)dt; }
+void TargetableB::TurnHeading(float factor)
+{
+    constexpr float kTwoPi = 6.283f;
+    constexpr float kPi = 3.1415f;
+    float target = wantedHeading;
+    float heading = field_1E8;
+    if (heading > target) {
+        if (heading - target > kPi)
+            target += kTwoPi;
+    } else if (target - heading > kPi) {
+        target -= kTwoPi;
+    }
+    heading = target * factor + heading * (1.0f - factor);
+    while (heading > kTwoPi)
+        heading -= kTwoPi;
+    while (heading < 0.0f)
+        heading += kTwoPi;
+    field_1E8 = heading;
+}
+
+void TargetableB::PushAwayFrom(const Entity* other, const ape::Vec3& normal)
+{
+    constexpr float kMinLength = 0.1f;
+    ape::Vec3 away{ Position().x - other->Position().x, Position().y - other->Position().y,
+                    Position().z - other->Position().z, 0.0f };
+    const float len = std::sqrt(away.x * away.x + away.y * away.y + away.z * away.z);
+    if (len > kMinLength) {
+        away.x /= len;
+        away.y /= len;
+        away.z /= len;
+    }
+    field_240.x += away.x + normal.x;
+    field_240.y += away.y + normal.y;
+    field_240.z += away.z + normal.z;
+    float x = field_240.x, z = field_240.z;
+    const float sum = std::sqrt(field_240.x * field_240.x + field_240.y * field_240.y + field_240.z * field_240.z);
+    if (sum > kMinLength) {
+        x /= sum;
+        z /= sum;
+    }
+    wantedHeading = std::atan2(x, z);
+    TurnHeading(field_1F0 * ape::g_measuredFrameTime);
+}
+
+// @func 0x00196790 TargetableB::OnStep
+// @func 0x00197128 TargetableB::OnStep (thunk, +0x17C)
+void TargetableB::OnStep(const void* event)
+{
+    constexpr uint32_t kType_TargetableA = 0x100;
+    constexpr uint32_t kType_StackableTarget = 0x200;
+    constexpr uint32_t kType_Bit22 = 0x00400000;      // NOTE: class of entities a stacking target passes through
+    constexpr uint32_t kDef_Slider = 0x9472876Du;     // NOTE: definition name unknown (see TargetableA::OnStep)
+    constexpr uint32_t kDef_Killer = 0xE55F3BB2u;     // NOTE: definition name unknown
+    constexpr float kBounceAge = 1.0f;                // seconds in state before contacts may bounce
+    constexpr float kWallNormalY = 0.1f;
+    constexpr float kRacerStepNormalY = 0.9f;         // racing AI only keeps near-flat ground contacts
+    constexpr uint8_t kSliderRestitution = 0x4C;
+
+    if (!GetRenderObject())
+        return;
+    auto* ai = static_cast<levels::ai::AIController*>(listener);
+    void* own = GetRenderObject();
+    if (!own)
+        return;
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* other = ContactEventBody(event, 0);
+    if (other == own) {
+        other = ContactEventBody(event, 1);
+    } else {
+        normal = { -normal.x, -normal.y, -normal.z, 0.0f };
+    }
+    if (!other)
+        return;
+    auto* owner = static_cast<Entity*>(RigidBodyOwner(other));
+
+    if (stacking) {
+        if (owner) {
+            if (owner->typeBits[0] & kType_Bit22)
+                return;
+            if (owner->typeBits[0] & kType_TargetableA)
+                ContactEventDisable(event);
+        }
+        if (holder)
+            ContactEventDisable(event);
+    }
+    if (TimeInState(0) < kBounceAge)
+        ContactEventSetRestitution(event, 0);
+
+    if (owner) {
+        if (owner->typeBits[0] & kType_StackableTarget) {
+            if (!field_29D) {
+                ContactEventDisable(event);
+                return;
+            }
+            const TargetableB* otherRoot = static_cast<const TargetableB*>(owner);
+            while (otherRoot->parent)
+                otherRoot = otherRoot->parent;
+            const TargetableB* ownRoot = this;
+            while (ownRoot->parent)
+                ownRoot = ownRoot->parent;
+            if (otherRoot == ownRoot) {
+                ContactEventDisable(event);
+                return;
+            }
+            PushAwayFrom(owner, normal);
+            return;
+        }
+        const uint32_t defName = owner->def ? owner->def->nameHash : 0;
+        if (defName == kDef_Slider) {
+            ContactEventSetFriction(event, 0.0f);
+            ContactEventSetRestitution(event, kSliderRestitution);
+            PushAwayFrom(owner, normal);
+        } else if (defName == kDef_Killer) {
+            killPending = true;
+        }
+        return;
+    }
+
+    // World geometry.
+    bool racing = false;
+    if (ai) {
+        const auto state = static_cast<uint32_t>(ai->GetState());
+        if (state == levels::ai::RacerAI::kRacerState_Race || state == levels::ai::RacerAI::kRacerState_WaitPlayer) {
+            racing = true;
+            if (normal.y < kRacerStepNormalY)
+                ContactEventDisable(event);
+        }
+    }
+    if (normal.y < kWallNormalY && normal.y > -kWallNormalY) {
+        const float inv = 1.0f / std::sqrt(normal.x * normal.x + normal.z * normal.z);
+        if (!field_1C4) {
+            field_1C4 = true;
+            field_240 = {};
+        }
+        field_240.x += normal.x * inv;
+        field_240.z += normal.z * inv;
+        if (!racing && ai) {
+            // The racer AI reflects off the wall on its next steering update.
+            auto* racer = static_cast<levels::ai::RacerAI*>(ai);
+            racer->racerFlags |= levels::ai::RacerAI::kRacer_Bounce;
+            racer->bounceNormal = { field_240.x, field_240.y, field_240.z, racer->bounceNormal.pad };
+            float x = field_240.x, z = field_240.z;
+            const float len = std::sqrt(field_240.x * field_240.x + field_240.y * field_240.y + field_240.z * field_240.z);
+            if (len > kWallNormalY) {
+                x /= len;
+                z /= len;
+            }
+            wantedHeading = std::atan2(x, z);
+            TurnHeading(field_1F0 * ape::g_measuredFrameTime);
+        }
+    }
+    // Parked targets (no top speed) stick to what they touch.
+    if (field_1EC == 0.0f)
+        ContactEventSetFriction(event, 1.0f);
+}
+
+// @func 0x00195440 TargetableB::UpdateDriving
+void TargetableB::UpdateDriving(float dt)
+{
+    constexpr float kTwoPi = 6.283f;
+    constexpr float kActiveHeight = 15.0f;    // only targets near the minigame's height drive
+    constexpr float kCrowdWeight = 0.7f;      // share of the crowd push in the new heading
+    constexpr float kLeashPushBack = 1.4f;    // how hard a leashed target is turned back
+    constexpr float kForceGain = 2.0f;
+    constexpr float kRacerLift = 1.2f;        // racing AI keeps (and boosts) its vertical speed
+
+    if (dt <= 0.0f || field_29E || stacking)
+        return;
+    auto* minigame = static_cast<gameplay::MinigameB20630*>(gameplay::ActiveMinigame());
+    if (!minigame)
+        return;
+    auto nearMinigameHeight = [&] {
+        return std::fabs(MinigameField174() - Position().y) <= kActiveHeight;
+    };
+    if (!nearMinigameHeight())
+        return;
+
+    // Crowd steering: the wanted heading leans away from neighbours.
+    if (field_1F8) {
+        ape::Vec3 push = minigame->crowd.Separation(Position());
+        const float pushSq = push.x * push.x + push.y * push.y + push.z * push.z;
+        if (pushSq > 1e-5f) {
+            const float inv = 1.0f / std::sqrt(pushSq);
+            const float x = std::sin(wantedHeading) * (1.0f - kCrowdWeight) + push.x * inv * kCrowdWeight;
+            const float y = push.y * inv * kCrowdWeight;
+            const float z = std::cos(wantedHeading) * (1.0f - kCrowdWeight) + push.z * inv * kCrowdWeight;
+            const float len = std::sqrt(x * x + y * y + z * z);
+            if (len > 0.001f)
+                wantedHeading = std::atan2(x / len, z / len);
+        }
+    }
+
+    // Turn the heading toward the wanted one the short way round, by
+    // field_1F0 of the gap per update, kept in [0, 2pi].
+    TurnHeading(field_1F0);
+    const float heading = field_1E8;
+
+    const float sinH = std::sin(heading);
+    const float cosH = std::cos(heading);
+    const float speed = field_1EC * throttle;
+    ape::Vec3 desired{ sinH * speed, 0.0f, cosH * speed, 0.0f };
+
+    // A racer driven by its AI along the track may climb; others stay level.
+    const auto* ai = static_cast<const levels::ai::AIController*>(listener);
+    const bool racing = ai && static_cast<uint32_t>(ai->GetState()) == levels::ai::RacerAI::kRacerState_Race;
+
+    if (!rigidBody)
+        return;
+    ape::Vec3 velocity{};
+    if (RigidBodyInWorld(rigidBody)) {
+        velocity = RigidBodyLinearVelocity(rigidBody);
+        velocity.y = racing ? velocity.y * kRacerLift : 0.0f;
+    }
+
+    if (field_1C4) {
+        field_1C4 = false;
+        const float inv = 1.0f / std::sqrt(field_240.x * field_240.x + field_240.y * field_240.y + field_240.z * field_240.z);
+        field_240.x *= inv;
+        field_240.y *= inv;
+        field_240.z *= inv;
+    }
+
+    // A stacked target rides its holder's object instead of driving.
+    if (stackObject) {
+        if (!placedByHolder && !parent) {
+            stackObject->m_root->UpdateWorld(false, true);
+            RigidBodySetTransform(rigidBody, stackObject->GetWorld());
+            RigidBodySetLinearVelocity(rigidBody, ape::Vec3{});
+            RigidBodySetGravityFactor(rigidBody, 0.0f);
+        }
+        if (parent && stackInfo) {
+            float spin = turretHeadingOffset + dt * stackInfo->spinRate;
+            if (spin < 0.0f)
+                spin += kTwoPi;
+            if (spin > kTwoPi)
+                spin -= kTwoPi;
+            turretHeadingOffset = spin;
+        }
+        placedByHolder = false;
+        return;
+    }
+
+    ape::Vec3 force;
+    if (throttle > 0.001f) {
+        // Leashed to the spawn point: once the stack's farthest point is
+        // beyond field_210, the part of the drive leading further out is
+        // taken back (and a bit more).
+        if (field_210 > 0.0f) {
+            const ape::Vec3& spawn = objectRestoreTransform.translation;
+            const ape::Vec3 far = FarthestPoint(this, spawn, spawn);
+            ape::Vec3 out{ far.x - spawn.x, far.y - spawn.y, far.z - spawn.z, 0.0f };
+            const float len = std::sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
+            if (len > field_210) {
+                out.x /= len;
+                out.y /= len;
+                out.z /= len;
+                const float along = out.x * desired.x + out.y * desired.y + out.z * desired.z;
+                if (along > 0.0f) {
+                    desired.x -= kLeashPushBack * out.x * along;
+                    desired.y -= kLeashPushBack * out.y * along;
+                    desired.z -= kLeashPushBack * out.z * along;
+                }
+            }
+        }
+        force = { (desired.x - velocity.x * field_21C) * kForceGain,
+                  (desired.y - velocity.y * field_21C) * kForceGain,
+                  (desired.z - velocity.z * field_21C) * kForceGain, 0.0f };
+    } else {
+        // No throttle: brake.
+        force = { -velocity.x * field_21C * kForceGain, -velocity.y * field_21C * kForceGain,
+                  -velocity.z * field_21C * kForceGain, 0.0f };
+    }
+    if (!racing)
+        force.y = 0.0f;
+    RigidBodyActivate(rigidBody);
+    RigidBodyApplyForce(rigidBody, dt, force);
+
+    if (field_1F8 && nearMinigameHeight())
+        minigame->crowd.Add(Position());   // NOTE: the console also passes the facing (sinH, 0, cosH), which Add ignores
+    RigidBodySetGravityFactor(rigidBody, field_220);
+}
 
 // @func 0x00192F00 TargetableB::Damage
 bool TargetableB::Damage(float amount, Entity* source, uint32_t type)
@@ -1659,6 +1942,74 @@ void CompoundEntity::OnHitCategory2(EntityHitRecord& hit)
         hitHeading = int(HeadingTo(hit.vec10));
 }
 
+// @func 0x0016FD78 CompoundEntity::OnHitCategory3
+void CompoundEntity::OnHitCategory3(EntityHitRecord& hit)
+{
+    constexpr uint32_t kType_Environment = 0x811B1D5Eu;   // NOTE: damage type name unknown
+    constexpr float kRewindStep = 3.0f;
+    constexpr float kRewindMinDistance = 1.0f;
+    buffFlags |= 0x800000;
+
+    const bool hazard = hit.source == nullptr;
+    if (hazard && hazardCooldown <= 0.0f) {
+        // Rewind the shooter camera until its spline point is at least a
+        // unit behind where it is now.
+        GameCamera* camera = MainGameCamera();
+        camera::CameraMode* mode = camera && camera->modeCount ? camera->modes[camera->modeCount - 1] : nullptr;
+        if (mode && mode->GetType() == camera::kCamMode_Shooter) {
+            auto* shooter = static_cast<camera::ShooterCameraMode*>(mode);
+            ape::Vec3 current, tangent;
+            shooter->spline->Evaluate(shooter->progress, current, tangent, false);
+            auto stepBack = [&](const ape::Vec3& along) {
+                return ape::Vec3{current.x - kRewindStep * along.x, current.y - kRewindStep * along.y,
+                                 current.z - kRewindStep * along.z, 0.0f};
+            };
+            auto distance = [&](const ape::Vec3& p) {
+                const float dx = current.x - p.x, dy = current.y - p.y, dz = current.z - p.z;
+                return std::sqrt(dx * dx + dy * dy + dz * dz);
+            };
+            ape::Vec3 probe = stepBack(tangent);
+            float param = shooter->spline->FindClosestParam(probe, nullptr, nullptr);
+            while (distance(probe) < kRewindMinDistance) {
+                ape::Vec3 point;
+                shooter->spline->Evaluate(param, point, tangent, false);
+                probe = stepBack(tangent);
+                param = shooter->spline->FindClosestParam(probe, nullptr, nullptr);
+                shooter->spline->EvaluatePosition(param, probe, false);
+            }
+            shooter->rewinding = true;
+            shooter->rewindStop = param;
+        }
+    }
+
+    const PropDamageSettings& settings = DamageSettings();
+    if (rigidBody) {
+        const uint8_t motion = RigidBodyMotionType(rigidBody);
+        const float knockback = hit.data.knock.knockback;
+        if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed && knockback != 0.0f &&
+            settings.environmentPush != 0.0f && (!hazard || hazardCooldown <= 0.0f)) {
+            const float push = knockback * settings.environmentPush;
+            RigidBodyActivate(rigidBody);
+            RigidBodyApplyImpulse(rigidBody, {hit.vec10.x * push, hit.vec10.y * push, hit.vec10.z * push, 0.0f});
+        }
+    }
+
+    if (settings.environmentScale <= 0.0f)
+        return;
+    if (hazard) {
+        if (hazardCooldown > 0.0f)
+            return;
+        hazardCooldown = 1.0f;
+        MinigameClearCheckpoint();
+    } else {
+        hazardCooldown = 0.0f;
+    }
+    propdamage::SetFatal(hit, Damage(hit.data.knock.amount * settings.environmentScale, hit.source,
+                                     kType_Environment));
+    const ape::Vec3 from{Position().x - hit.vec10.x, Position().y - hit.vec10.y, Position().z - hit.vec10.z, 0.0f};
+    hitHeading = int(HeadingTo(from));
+}
+
 // @func 0x001702C8 CompoundEntity::OnHitCategory4
 // Projectiles from type-10 sources pass through.
 void CompoundEntity::OnHitCategory4(EntityHitRecord& hit)
@@ -1796,6 +2147,174 @@ void PushBlock::OnSuspend()
     }
 }
 
+// @func 0x001B5120 PushBlockDef::Spawn
+Entity* PushBlockDef::Spawn(EntityPlacement* placement)
+{
+    constexpr uint32_t kFlag_Bit31 = 0x80000000u, kFlag_Bit29 = 0x20000000u;
+    // NOTE: the console passes a module global (0x00B16098) as field_28.
+    objects::InstanceDescB16088 desc(4, 0x80, InstanceName(placement), this, nullptr, "", ape::world::kWorldIdentity,
+                                     ape::world::kWorldUnitScale, (blockFlags & kFlag_Bit31) != 0,
+                                     (blockFlags & kFlag_Bit29) != 0, false, true, false, true, false, false, 0,
+                                     0xFF, 0);
+    desc.typeBits[1] |= 0x20000u;   // push block type
+    desc.field_DC = field_E8;      // push speed default
+    desc.field_C8.Init(4, nullptr, true);
+    for (const Point& point : points)
+        desc.field_C8.PushBack(point);
+    placement->FillInstanceDesc(desc);
+    PushBlock* block = new PushBlock(desc);
+    block->OnSpawn();
+    return block;
+}
+
+// @func 0x001B4A10 PushBlock::PushBlock
+PushBlock::PushBlock(const objects::InstanceDescB16088& desc) : ScriptedEntity(desc)
+{
+    pushSpeed = desc.field_DC;
+
+    // The forward rays of a push start from the description's points (x, y
+    // in block space) and from the middle, raised a little.
+    probePoints.Init(desc.field_C8.Count() + 1u, nullptr, true);
+    for (const PushBlockPoint& point : desc.field_C8)
+        probePoints.PushBack({point.xy[0], point.xy[1], 0.0f, 0.0f});
+    probePoints.PushBack({0.0f, objects::g_pushBlockRaycastForwardYOffset.Get(), 0.0f, 0.0f});
+
+    const auto* blockDef = static_cast<const PushBlockDef*>(def);
+    constexpr uint32_t kDefFlag_Locked = 0x20000000u;
+    blockFlags = int16_t((blockDef->blockFlags & kDefFlag_Locked) ? (blockFlags | 0x8000) : (blockFlags & 0x7FFF));
+
+    if (blockDef->collisionShape) {
+        rigidBody = RigidBodyClone(blockDef->collisionShape, object ? object->GetName() : "<unknown>");
+        RigidBodySetTransform(rigidBody, desc.transform);
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+        RigidBodyAddToWorld(rigidBody, ~0u);
+    }
+
+    // The attached pieces are named by the definition. NOTE: a missing one
+    // only produces a debug message on the console.
+    for (int i = 0; i < 4; ++i)
+        pieces[i] = blockDef->field_D4[i]
+                        ? reinterpret_cast<Piece*>(FindInHierarchy(object, blockDef->field_D4[i]))
+                        : nullptr;
+
+    hasNavObstacle = false;
+    AddNavObstacle();
+    SetState(0, 0);
+}
+
+// @func 0x001B6C98 PushBlock::UpdateNeighbours
+void PushBlock::UpdateNeighbours()
+{
+    constexpr uint32_t kTypeWord1_PushBlock = 0x20000u;
+    if (!rigidBody || !RigidBodyInWorld(rigidBody))
+        return;
+
+    ape::Aabb bounds;
+    def->GetBounds(bounds);
+    const float forward = objects::g_pushBlockRaycastForwardDist.Get();
+    const float reachX = (bounds.max.x - bounds.min.x) * 0.5f + forward;
+    const float reachZ = (bounds.max.z - bounds.min.z) * 0.5f + forward;
+
+    auto toWorld = [](const ape::Matrix34& m, const ape::Vec3& p) {
+        return ape::Vec3{m.xAxis.x * p.x + m.yAxis.x * p.y + m.zAxis.x * p.z + m.translation.x,
+                         m.xAxis.y * p.x + m.yAxis.y * p.y + m.zAxis.y * p.z + m.translation.y,
+                         m.xAxis.z * p.x + m.yAxis.z * p.y + m.zAxis.z * p.z + m.translation.z, 0.0f};
+    };
+    // A push block hit on a side learns about this one.
+    auto noteNeighbour = [this, kTypeWord1_PushBlock](Entity* hit) {
+        if (!hit || !(hit->typeBits[1] & kTypeWord1_PushBlock))
+            return;
+        for (const auto& record : pushRecords)
+            if (record.first == hit->nameHash)
+                return;
+        static_cast<PushBlock*>(hit)->pushRecords.emplace_back(nameHash, this);
+    };
+
+    const ape::Vec3 negX{-transform.xAxis.x, -transform.xAxis.y, -transform.xAxis.z, 0.0f};
+    const ape::Vec3 negZ{-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
+    const ape::Vec3 posX{transform.xAxis.x, transform.xAxis.y, transform.xAxis.z, 0.0f};
+    const ape::Vec3 posZ{transform.zAxis.x, transform.zAxis.y, transform.zAxis.z, 0.0f};
+    struct Side {
+        ape::Vec3 direction;
+        float reach;
+        bool turn;   // the +z side is the block's own facing
+        bool free;
+    } sides[4] = {{negX, reachX, true, true}, {posX, reachX, true, true}, {negZ, reachZ, true, true},
+                  {posZ, reachZ, false, true}};
+
+    // NOTE: the console turns one shared copy of the transform for each side.
+    ape::Matrix34 facing = transform;
+    for (const ape::Vec3& probe : probePoints) {
+        for (Side& side : sides) {
+            if (!side.free)
+                continue;
+            ape::Vec3 from;
+            if (side.turn) {
+                OrientAlong(side.direction, facing);
+                from = toWorld(facing, probe);
+            } else {
+                from = toWorld(transform, probe);
+            }
+            Entity* hit = nullptr;
+            side.free = !CastRay(side.direction, from, side.reach, nullptr, nullptr, &hit);
+            noteNeighbour(hit);
+        }
+    }
+
+    // NOTE: the pieces' slot 10 (modelled as OnOwnerBroken) takes whether
+    // the side is free, then 1.
+    for (int i = 0; i < 4; ++i)
+        if (pieces[i])
+            pieces[i]->OnOwnerBroken(sides[i].free ? 1 : 0, 1);
+}
+
+// @func 0x001B4848 PushBlock::AddNavObstacle
+void PushBlock::AddNavObstacle()
+{
+    constexpr uint32_t kNavMode_Obstacle = 0xA970EC1Fu;   // NOTE: name of the mode unknown
+    const auto* blockDef = static_cast<const PushBlockDef*>(def);
+    if (blockDef->navMode != kNavMode_Obstacle || hasNavObstacle)
+        return;
+    levels::NavManager* nav = levels::GetNavManager();
+    if (!nav)
+        return;
+    ape::Aabb bounds;
+    blockDef->GetBounds(bounds);
+    levels::NavObstacleDesc desc;
+    desc.extents = {bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z, 0.0f};
+    ape::Matrix34FromTranslation(desc.transform,
+                                 {Position().x, Position().y + desc.extents.y * 0.5f, Position().z, 0.0f});
+    desc.name = "PushBlock";
+    desc.mask = 0xFFFF;
+    navObstacle = levels::AddNavObstacle(*nav, desc);
+    hasNavObstacle = true;
+}
+
+// @func 0x001B5AA0 PushBlock::DriveBody
+void PushBlock::DriveBody(float dt, float speed, float accel, const ape::Vec3& direction)
+{
+    if (dt <= 0.0f)
+        return;
+    const ape::Matrix34 bodyTransform = RigidBodyTransform(rigidBody);
+    const ape::Vec3 velocity = RigidBodyLinearVelocity(rigidBody);
+    const float current = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, bodyTransform);
+    const float inv = 1.0f / std::sqrt(rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z +
+                                       rotation.w * rotation.w);
+    rotation = {rotation.x * inv, rotation.y * inv, rotation.z * inv, rotation.w * inv};
+
+    const float v = current > 0.0f ? current : speed;
+    const float distance = v * dt + 0.5f * accel * dt * dt;
+    const ape::Vec3& from = bodyTransform.translation;
+    const ape::Vec3 target = {from.x + direction.x * distance, from.y + direction.y * distance,
+                              from.z + direction.z * distance, 0.0f};
+    RigidBodyApplyHardKeyFrame(rigidBody, target, {rotation.x, rotation.y, rotation.z, rotation.w}, 1.0f / dt);
+}
+
 // @func 0x001B58BC PushBlock::Release
 bool PushBlock::Release(bool kill)
 {
@@ -1872,6 +2391,31 @@ bool PushBlock::CastRay(const ape::Vec3& direction, const ape::Vec3& from, float
     return counted;
 }
 
+namespace {
+// The Entity.PushBlock.CamShake* shake everywhere (breaks and impacts).
+void PushBlockCameraShake()
+{
+    game::CameraShake shake;
+    shake.values[0] = 0.0f;
+    shake.values[1] = objects::g_pushBlockCamShakeDuration.Get();
+    shake.values[2] = objects::g_pushBlockCamShakeMagnitude.Get();
+    shake.values[3] = objects::g_pushBlockCamShakeRampUpStartMagnitude.Get();
+    const uint32_t falloff = objects::g_pushBlockCamShakeFOModeHash.Get();
+    std::memcpy(&shake.values[4], &falloff, sizeof(falloff));
+    shake.values[5] = objects::g_pushBlockCamShakeFOStartTime.Get();
+    shake.values[6] = objects::g_pushBlockCamShakePitch.Get();
+    shake.values[7] = objects::g_pushBlockCamShakeYaw.Get();
+    shake.values[8] = objects::g_pushBlockCamShakeRoll.Get();
+    shake.values[9] = objects::g_pushBlockCamShakePitchFrequency.Get();
+    shake.values[10] = objects::g_pushBlockCamShakeYawFrequency.Get();
+    shake.values[11] = objects::g_pushBlockCamShakeRollFrequency.Get();
+    shake.values[12] = 0.0f;
+    shake.position = {0.0f, 0.0f, 0.0f, 0.0f};
+    shake.radius = -1.0f;
+    game::GetFxManager()->AddCameraShake(shake);
+}
+} // namespace
+
 // @func 0x001B76DC PushBlock::Break
 void PushBlock::Break(bool feedback)
 {
@@ -1887,25 +2431,7 @@ void PushBlock::Break(bool feedback)
         GameEvent event{};
         InitEvent15(event, reinterpret_cast<WorldObject*>(this), 0, 0, 0);
         g_game->RecordEvent(0, event);
-
-        game::CameraShake shake;
-        shake.values[0] = 0.0f;
-        shake.values[1] = objects::g_pushBlockCamShakeDuration.Get();
-        shake.values[2] = objects::g_pushBlockCamShakeMagnitude.Get();
-        shake.values[3] = objects::g_pushBlockCamShakeRampUpStartMagnitude.Get();
-        const uint32_t falloff = objects::g_pushBlockCamShakeFOModeHash.Get();
-        std::memcpy(&shake.values[4], &falloff, sizeof(falloff));
-        shake.values[5] = objects::g_pushBlockCamShakeFOStartTime.Get();
-        shake.values[6] = objects::g_pushBlockCamShakePitch.Get();
-        shake.values[7] = objects::g_pushBlockCamShakeYaw.Get();
-        shake.values[8] = objects::g_pushBlockCamShakeRoll.Get();
-        shake.values[9] = objects::g_pushBlockCamShakePitchFrequency.Get();
-        shake.values[10] = objects::g_pushBlockCamShakeYawFrequency.Get();
-        shake.values[11] = objects::g_pushBlockCamShakeRollFrequency.Get();
-        shake.values[12] = 0.0f;
-        shake.position = {0.0f, 0.0f, 0.0f, 0.0f};
-        shake.radius = -1.0f;
-        game::GetFxManager()->AddCameraShake(shake);
+        PushBlockCameraShake();
     }
 
     if (animScript)
@@ -1913,6 +2439,403 @@ void PushBlock::Break(bool feedback)
     for (Piece* piece : pieces)
         if (piece)
             piece->OnOwnerBroken(0, 1);
+}
+
+// @func 0x001B6638 PushBlock::Update
+bool PushBlock::Update(float dt)
+{
+    constexpr int kState_Pushed = 2;
+    constexpr int kState_Falling = 3;
+    constexpr uint32_t kScript_Push = 0x882CB014u;
+    constexpr uint32_t kScript_PushNegX = 0x2F080668u;   // NOTE: side names from the axis signs
+    constexpr uint32_t kScript_PushPosX = 0x43921E1Bu;
+    constexpr uint32_t kScript_PushNegZ = 0xEAF617F7u;
+    constexpr uint32_t kScript_PushPosZ = 0x1D33F011u;
+    constexpr uint32_t kScript_Fall = 0x88294BBEu;
+    constexpr float kPushAccel = 0.3f;
+
+    if (!ScriptedEntity::Update(dt))
+        return false;
+    if (!rigidBody || !RigidBodyInWorld(rigidBody))
+        return true;
+
+    const int state = EntityGetState(this, 0);
+    if (state == kState_Pushed) {
+        auto* push = reinterpret_cast<PushStateData*>(EntityStateData(this, 0));
+        if (!push)
+            return true;
+        const int phase = EntityGetState(this, 1);
+        if (phase == 0) {
+            // Anything in the way within reach cancels the push.
+            ape::Aabb bounds;
+            def->GetBounds(bounds);
+            const float halfSize = push->localDirection.x == 0.0f ? (bounds.max.z - bounds.min.z) * 0.5f
+                                                                  : (bounds.max.x - bounds.min.x) * 0.5f;
+            const float reach = halfSize + objects::g_pushBlockRaycastForwardDist.Get();
+            ape::Matrix34 facing = transform;
+            OrientAlong(push->direction, facing);
+            for (const ape::Vec3& probe : probePoints) {
+                const ape::Vec3 from = {
+                    facing.xAxis.x * probe.x + facing.yAxis.x * probe.y + facing.zAxis.x * probe.z + facing.translation.x,
+                    facing.xAxis.y * probe.x + facing.yAxis.y * probe.y + facing.zAxis.y * probe.z + facing.translation.y,
+                    facing.xAxis.z * probe.x + facing.yAxis.z * probe.y + facing.zAxis.z * probe.z + facing.translation.z,
+                    0.0f};
+                if (CastRay(push->direction, from, reach, nullptr, nullptr, nullptr)) {
+                    SetState(0, 1);
+                    return true;
+                }
+            }
+
+            pushRecords.emplace_back(nameHash, this);
+            if (animScript) {
+                animScript->SetStateAndUpdate(kScript_Push);
+                const ape::Vec3& side = push->localDirection;
+                if (side.x != 0.0f)
+                    animScript->SetStateAndUpdate(side.x < 0.0f ? kScript_PushNegX : kScript_PushPosX);
+                else if (side.z != 0.0f)
+                    animScript->SetStateAndUpdate(side.z < 0.0f ? kScript_PushNegZ : kScript_PushPosZ);
+            }
+            if (levels::NavManager* nav = levels::GetNavManager())
+                levels::RemoveNavObstacle(*nav, navObstacle);
+            hasNavObstacle = false;
+            SetState(1, 1);
+        } else if (phase == 1) {
+            for (Piece* piece : pieces)
+                if (piece)
+                    piece->OnOwnerBroken(0, 1);
+            SetState(1, 2);
+        }
+        DriveBody(dt, pushSpeed, kPushAccel, push->direction);
+        return true;
+    }
+
+    if (state == kState_Falling) {
+        const int phase = EntityGetState(this, 1);
+        if (phase == 0) {
+            if (animScript)
+                animScript->SetStateAndUpdate(kScript_Fall);
+            SetState(1, 1);
+        } else if (phase == 1) {
+            DriveBody(dt, 0.0f, std::fabs(PhysicsWorldGravity()) * 2.0f, {0.0f, -1.0f, 0.0f, 0.0f});
+        }
+    }
+    return true;
+}
+
+// @func 0x001B8400 PushBlock::PostUpdate
+bool PushBlock::PostUpdate(float dt)
+{
+    constexpr int kState_Settling = 0;
+    constexpr int kState_Idle = 1;
+    constexpr int kState_Falling = 3;
+    constexpr uint32_t kSettle_Break = 0x80000000u;       // see SetLocked
+    constexpr uint32_t kSettle_Feedback = 0x40000000u;
+    constexpr float kSpinEpsilon = 1e-4f;   // NOTE: console constant at 0x001B83D4 assumed tiny
+
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+    if (impactFlags & kImpact_Pending) {
+        impactFlags &= ~kImpact_Pending;
+        HandleImpact();
+    }
+
+    if (EntityGetState(this, 0) == kState_Settling && rigidBody && RigidBodyInWorld(rigidBody)) {
+        ape::Aabb bounds;
+        def->GetBounds(bounds);
+        const float height = bounds.max.y - bounds.min.y;
+        const ape::Vec3 from = {Position().x, Position().y + height * 0.5f, Position().z, 0.0f};
+        const float length = height * 0.5f + objects::g_pushBlockRaycastFallDist.Get();
+        const ape::Vec3 down = {0.0f, -1.0f, 0.0f, 0.0f};
+        float fraction = 0.0f;
+        uint32_t request = 0;
+        if (const uint8_t* data = EntityStateData(this, 0))
+            std::memcpy(&request, data, sizeof(request));
+        if (!CastRay(down, from, length, &fraction, nullptr, nullptr)) {
+            SetState(0, kState_Falling);
+            SetState(1, 0);
+            if (uint8_t* data = EntityStateData(this, 0)) {
+                uint32_t word;
+                std::memcpy(&word, data, sizeof(word));
+                word = (word & 0x3FFFFFFFu) | (request & (kSettle_Break | kSettle_Feedback));
+                std::memcpy(data, &word, sizeof(word));
+            }
+            for (Piece* piece : pieces)
+                if (piece)
+                    piece->OnOwnerBroken(0, 1);
+        } else {
+            // Onto the ground, at rest.
+            ape::Matrix34 placed = transform;
+            placed.translation.y = from.y - fraction * length;
+            RigidBodySetTransform(rigidBody, placed);
+            RigidBodyActivate(rigidBody);
+            RigidBodySetLinearVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
+            if (request & kSettle_Break) {
+                Break((request & kSettle_Feedback) != 0);
+            } else {
+                pushRecords.emplace_back(nameHash, this);
+                SetState(0, kState_Idle);
+            }
+        }
+    }
+
+    if (rigidBody) {
+        if (RigidBodyInWorld(rigidBody)) {
+            const ape::Vec3 spin = RigidBodyAngularVelocity(rigidBody);
+            if (std::fabs(spin.x) > kSpinEpsilon || std::fabs(spin.y) > kSpinEpsilon ||
+                std::fabs(spin.z) > kSpinEpsilon) {
+                RigidBodyActivate(rigidBody);
+                RigidBodySetAngularVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
+            }
+        }
+        const ape::Matrix34 bodyTransform = RigidBodyTransform(rigidBody);
+        const ape::Vec3* from[4] = {&bodyTransform.xAxis, &bodyTransform.yAxis, &bodyTransform.zAxis,
+                                    &bodyTransform.translation};
+        ape::Vec3* to[4] = {&transform.xAxis, &transform.yAxis, &transform.zAxis, &transform.translation};
+        for (int i = 0; i < 4; ++i) {
+            to[i]->x = from[i]->x;
+            to[i]->y = from[i]->y;
+            to[i]->z = from[i]->z;
+        }
+    }
+
+    if (!pushRecords.empty()) {
+        UpdateNeighbours();
+        pushRecords.clear();
+    }
+    return true;
+}
+
+// @func 0x001B7A70 PushBlock::HandleImpact
+void PushBlock::HandleImpact()
+{
+    constexpr int kState_Settling = 0;
+    constexpr int kState_Idle = 1;
+    constexpr int kState_Falling = 3;
+    constexpr int kState_Broken = 4;
+    constexpr uint32_t kSettle_Break = 0x80000000u;
+    constexpr uint32_t kSettle_Feedback = 0x40000000u;
+    constexpr uint32_t kScript_Stop = 0xCB1CE95Fu;   // NOTE: script state names unknown
+    constexpr uint32_t kScript_Land = 0x22071484u;
+    constexpr uint32_t kScript_Hit = 0x220A78DAu;
+
+    if (!rigidBody || !RigidBodyInWorld(rigidBody)) {
+        SetState(0, kState_Idle);
+        return;
+    }
+    ape::Aabb bounds;
+    def->GetBounds(bounds);
+    const ape::Vec3 direction = impactDirection;
+    ape::Vec3 base = impactTransform.translation;
+    const float height = bounds.max.y - bounds.min.y;
+    const float halfSize = impactLocalDirection.x != 0.0f ? (bounds.max.x - bounds.min.x) * 0.5f
+                                                          : (bounds.max.z - bounds.min.z) * 0.5f;
+
+    // Where the block comes to rest against what it hit.
+    const int state = EntityGetState(this, 0);
+    bool found = false;
+    ape::Vec3 rest{};
+    if (state == kState_Falling) {
+        base.y += height * 0.5f;
+        const float length = height * 0.5f + objects::g_pushBlockRaycastDownwardDist.Get();
+        float fraction = 0.0f;
+        if (CastRay(direction, base, length, &fraction, nullptr, nullptr)) {
+            const float d = fraction * length;
+            rest = {base.x + direction.x * d, base.y + direction.y * d, base.z + direction.z * d, 0.0f};
+            found = true;
+        }
+    } else {
+        const float reach = objects::g_pushBlockRaycastForwardDist.Get() + halfSize;
+        ape::Matrix34 facing = impactTransform;
+        OrientAlong(direction, facing);
+        for (const ape::Vec3& probe : probePoints) {
+            const ape::Vec3 from = {
+                facing.xAxis.x * probe.x + facing.yAxis.x * probe.y + facing.zAxis.x * probe.z + facing.translation.x,
+                facing.xAxis.y * probe.x + facing.yAxis.y * probe.y + facing.zAxis.y * probe.z + facing.translation.y,
+                facing.xAxis.z * probe.x + facing.yAxis.z * probe.y + facing.zAxis.z * probe.z + facing.translation.z,
+                0.0f};
+            float fraction = 0.0f;
+            if (CastRay(direction, from, reach, &fraction, nullptr, nullptr)) {
+                const float d = fraction * reach - halfSize;
+                rest = {base.x + direction.x * d, base.y + direction.y * d, base.z + direction.z * d, 0.0f};
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found)
+        return;
+
+    // Snap there and stop.
+    Position() = {rest.x, rest.y, rest.z, Position().pad};
+    SetLocalTransform(transform);
+    RigidBodySetTransform(rigidBody, transform);
+    RigidBodyActivate(rigidBody);
+    RigidBodySetLinearVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
+    AddNavObstacle();
+    if (animScript) {
+        animScript->SetStateAndUpdate(kScript_Stop);
+        animScript->SetStateAndUpdate(EntityGetState(this, 0) == kState_Falling ? kScript_Land : kScript_Hit);
+    }
+
+    uint32_t request = 0;
+    if (const uint8_t* data = EntityStateData(this, 0))
+        std::memcpy(&request, data, sizeof(request));
+    const bool fell = EntityGetState(this, 0) == kState_Falling;
+    if (fell && (request & kSettle_Break)) {
+        Break((request & kSettle_Feedback) != 0);
+        return;
+    }
+    // Settle again; a block that fell breaks once it has settled.
+    if (EntityGetState(this, 0) != kState_Broken) {
+        SetState(0, kState_Settling);
+        if (uint8_t* data = EntityStateData(this, 0)) {
+            uint32_t word;
+            std::memcpy(&word, data, sizeof(word));
+            word = (word & 0x7FFFFFFFu) | (fell ? kSettle_Break : 0u) | kSettle_Feedback;
+            std::memcpy(data, &word, sizeof(word));
+        }
+    }
+
+    GameEvent event{};
+    InitEvent14(event, reinterpret_cast<WorldObject*>(this), 0, 0, 0);
+    g_game->RecordEvent(0, event);
+    if (impactEntity) {
+        GameEvent hitEvent{};
+        InitEvent13(hitEvent, reinterpret_cast<WorldObject*>(impactEntity), 0, 0, 0);
+        g_game->RecordEvent(0, hitEvent);
+    }
+    PushBlockCameraShake();
+}
+
+// @func 0x001B90F0 PushBlock::OnHitCategory1
+void PushBlock::OnHitCategory1(EntityHitRecord& hit)
+{
+    constexpr int kState_Idle = 1;
+    constexpr int kState_Pushed = 2;
+    constexpr float kAxisCone = 0.87266f;   // 50 degrees
+
+    if (!ReceiveHit(hit) || EntityGetState(this, 0) != kState_Idle)
+        return;
+    ape::Aabb bounds;
+    def->GetBounds(bounds);
+    const ape::Vec3 extent = {bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z,
+                              0.0f};
+    const ape::Vec3& from = hit.source->Position();
+    if (from.y - Position().y > extent.y)
+        return;   // from above
+
+    // The hitter in the block's frame, around its middle.
+    const ape::Matrix34& m = transform;
+    const ape::Vec3 middle = {Position().x + m.yAxis.x * extent.x * 0.5f, Position().y + m.yAxis.y * extent.y * 0.5f,
+                              Position().z + m.yAxis.z * extent.z * 0.5f, 0.0f};
+    const ape::Vec3 offset = {from.x - middle.x, from.y - middle.y, from.z - middle.z, 0.0f};
+    float localX = offset.x * m.xAxis.x + offset.y * m.xAxis.y + offset.z * m.xAxis.z;
+    float localZ = offset.x * m.zAxis.x + offset.y * m.zAxis.y + offset.z * m.zAxis.z;
+    const float lengthSq = localX * localX + localZ * localZ;
+    if (lengthSq >= 1e-5f) {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        localX *= inv;
+        localZ *= inv;
+    }
+
+    // Pushed away from the hitter along the nearer axis.
+    PushStateData push{};
+    if (std::acos(std::min(std::fabs(localX), 1.0f)) < kAxisCone) {
+        const float sign = localX >= 0.0f ? -1.0f : 1.0f;
+        push.direction = {m.xAxis.x * sign, m.xAxis.y * sign, m.xAxis.z * sign, 0.0f};
+        push.localDirection = {sign, 0.0f, 0.0f, 0.0f};
+    } else {
+        const float sign = localZ >= 0.0f ? -1.0f : 1.0f;
+        push.direction = {m.zAxis.x * sign, m.zAxis.y * sign, m.zAxis.z * sign, 0.0f};
+        push.localDirection = {0.0f, 0.0f, sign, 0.0f};
+    }
+    if (push.direction.x == 0.0f && push.direction.y == 0.0f && push.direction.z == 0.0f)
+        return;
+    SetState(0, kState_Pushed);
+    SetState(1, 0);
+    if (auto* data = reinterpret_cast<PushStateData*>(EntityStateData(this, 0)))
+        *data = push;
+}
+
+// @func 0x001B95A8 PushBlock::OnStep
+// @func 0x001B9B3C PushBlock::OnStep (thunk, +0x17C)
+void PushBlock::OnStep(const void* event)
+{
+    constexpr int kState_Pushed = 2;
+    constexpr int kState_Moving = 3;
+    constexpr uint32_t kTypeBit_Scripted = 1;
+    constexpr uint32_t kEnt_Hurtable = 0x00C00000u;   // NOTE: flags bits 22-23, names unknown
+    constexpr float kRadToDeg = 57.2958f;
+
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* other;
+    if (ContactEventBody(event, 0) == rigidBody) {
+        other = ContactEventBody(event, 1);
+    } else if (ContactEventBody(event, 1) == rigidBody) {
+        other = ContactEventBody(event, 0);
+        normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+    } else {
+        return;
+    }
+    const float approachSpeed = -ContactEventProjectedVelocity(event);
+    auto* owner = static_cast<Entity*>(RigidBodyOwner(other));
+
+    const int state = EntityGetState(this, 0);
+    if (state != kState_Pushed && !(state == kState_Moving && EntityGetState(this, 1) == 1))
+        return;
+
+    // Movement direction: the push while pushed, else straight down.
+    ape::Vec3 direction{0.0f, -1.0f, 0.0f, 0.0f};
+    ape::Vec3 localDirection = direction;
+    if (state == kState_Pushed) {
+        if (const auto* data = reinterpret_cast<const PushStateData*>(EntityStateData(this, 0))) {
+            direction = data->direction;
+            localDirection = data->localDirection;
+        }
+    }
+
+    const uint32_t otherInfo = RigidBodyFilterInfo(other);
+    const uint32_t layer = otherInfo & 31;
+    switch (layer) {
+    case 1:
+    case 3:
+    case 27:
+    case 28: {
+        // Something solid ahead: an impact when the contact faces the movement.
+        const float dot = std::clamp(direction.x * normal.x + direction.y * normal.y + direction.z * normal.z, -1.0f,
+                                     1.0f);
+        const float angle = 180.0f - std::acos(dot) * kRadToDeg;
+        if (angle > objects::g_pushBlockImpactAngleThreshold.Get())
+            return;
+        impactDirection = direction;
+        impactLocalDirection = localDirection;
+        impactFlags |= kImpact_Pending;
+        impactTransform = transform;
+        impactEntity = owner;
+        return;
+    }
+    case 5:
+        return;
+    default:
+        break;
+    }
+
+    // Crushing another entity.
+    const uint32_t ownGroup = RigidBodyFilterInfo(rigidBody) >> 16;
+    if (ownGroup != 0 && ownGroup == (otherInfo >> 16))
+        return;
+    if (!owner || !owner->HasTypeBit(kTypeBit_Scripted) || owner == this || (owner->classBits & 1) ||
+        !(owner->flags & kEnt_Hurtable))
+        return;
+    auto* victim = static_cast<ScriptedEntity*>(owner);
+    ContactEventDisable(event);
+
+    const auto* blockDef = static_cast<const PushBlockDef*>(def);
+    EntityHitRecord hit;
+    hit.SetImpact(nullptr, 0, 0, true, ContactEventPosition(event), {-normal.x, -normal.y, -normal.z, 0.0f},
+                  RigidBodyLinearVelocity(rigidBody), victim->maxHealth, approachSpeed * blockDef->field_EC, true,
+                  false, nullptr);
+    victim->OnHitCategory1(hit);
 }
 
 // @func 0x001B7974 PushBlock::SetLocked
@@ -1985,6 +2908,69 @@ void TargetableCBase::AddNavObstacle()
     Def()->GetBounds(bounds);
     const uint32_t mask = (Def()->hitFlags & (1u << 24)) ? 0xFFFFu : 0xFFFEu;
     navObstacle = NavAddBodyObstacle(rigidBody, bounds, GetDebugName(), mask);
+}
+
+// @func 0x001FC6E8 TargetableCBase::CanInteractWith
+bool TargetableCBase::CanInteractWith(Entity* other, int kind, float* priority)
+{
+    constexpr uint32_t kHit_NoInteract = 1u << 31;
+    constexpr uint32_t kHit_NoThrowAt = 1u << 20;
+    constexpr uint32_t kHit_NoCarry = 1u << 21;
+    constexpr uint32_t kHit_DiesOnPlayerTouch = (1u << 28) | (1u << 29);
+    constexpr uint16_t kTarget_Bit7 = 0x80;          // NOTE: meaning unknown
+    constexpr uint64_t kClass_Bit16 = 1ull << 16;    // NOTE: meaning unknown
+
+    if (((targetFlags >> 12) & 0xF) != 1)
+        return false;
+    const TargetableDefC* targetDef = Def();
+    const uint32_t hit = targetDef->hitFlags;
+    switch (kind) {
+    case 0:
+        if ((hit & kHit_NoInteract) || (targetFlags & kTarget_Bit7))
+            return false;
+        if (other && thrower == other)
+            return false;
+        if (priority)
+            *priority *= g_itemTargetingScoreBias.Get() * targetDef->field_118;
+        return Entity::CanInteractWith(other, kind, priority);
+    case 2:
+        if ((hit & (kHit_NoInteract | kHit_NoThrowAt)) || (targetFlags & kTarget_Bit7) || IsInvulnerable())
+            return false;
+        if (stateFlags & kState_Immortal) {
+            const uint32_t deathStage = (stateFlags & 0x0F000000u) >> kState_DeathStageShift;
+            const uint32_t stages = (targetDef->damageFlags >> 4) & 0xF;
+            if (deathStage == stages)
+                return false;
+        }
+        if (auto* receptacle = static_cast<components::ReceptacleComponent*>(EntityCarry(this))) {
+            if (receptacle->FreeSlot() == -1)
+                return false;
+        } else if (priority) {
+            *priority *= g_itemTargetingScoreBiasThrow.Get() * targetDef->field_114;
+        }
+        return Entity::CanInteractWith(other, kind, priority);
+    case 3:
+        return Entity::CanInteractWith(other, kind, priority);
+    case 4: {
+        if ((hit & (kHit_NoInteract | kHit_NoCarry | kHit_DiesOnPlayerTouch)) || targetDef->field_E4 > 0.0f ||
+            (classBits & kClass_Bit16))
+            return false;
+        if (!(rigidBody && Mass() > 0.0f) && !g_itemCarryStatic.Get())
+            return false;
+        if (object && object->GetRenderNode())
+            return false;
+        // Not while the other stands on the body.
+        if (other) {
+            auto* physics = static_cast<components::PhysicsComponent*>(other->GetComponent00());
+            if (physics && physics->MovementMode() == components::kPhysMode_Ground && physics->hasGround &&
+                physics->groundBody && physics->groundBody == RigidBodyAsBody(rigidBody))
+                return false;
+        }
+        return Entity::CanInteractWith(other, kind, priority);
+    }
+    default:
+        return false;
+    }
 }
 
 // @func 0x001FAF44 TargetableCBase::SetFlag80
@@ -2069,6 +3055,75 @@ bool TargetableCLinked::InteractionBegin(Entity* user)
     g_game->ShowPrompt(user, "$STR_TREASURE_OBJECTIVE", "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
                        &TargetableCLinked::OnReturnPromptYes, this, nullptr, nullptr, true, true);
     return true;
+}
+
+// @func 0x001FF640 TargetableCLinked::CanInteractWith
+bool TargetableCLinked::CanInteractWith(Entity* other, int kind, float* priority)
+{
+    constexpr uint32_t kLinkDef_AlwaysNear = 0x02000000u;   // bit 25 (kLinkDef_ForcedCollect)
+    constexpr uint32_t kAbility_Collect = 3;                // NOTE: ability name unknown
+    constexpr uint64_t kClass_Bit30 = 1ull << 30;           // NOTE: meaning unknown
+
+    if (kind == 2)
+        return false;
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if ((linkDef->linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get()) {
+        if (kind == 4 || (kind == 3 && g_game->ReturnTreasureActive()))
+            return false;
+        return TargetableCBase::CanInteractWith(other, kind, priority);
+    }
+
+    const uint32_t targetState = (targetFlags >> 12) & 0xF;
+    const bool reach = kind == 5 && (targetState == 1 || targetState == 2) && !linked &&
+                       (linkedFlags & kLinked_Active) && !(linkedFlags & kLinked_OnProp) && other &&
+                       (other->classBits & kClass_PlayerControlled) && !(other->classBits & kClass_NoCollect);
+    if (!reach || !Entity::CanInteractWith(other, kind, priority)) {
+        if (linked || targetState >= 5)
+            return false;
+        return TargetableCBase::CanInteractWith(other, kind, priority);
+    }
+
+    auto distanceSq = [&] {
+        const ape::Vec3& a = Position();
+        const ape::Vec3& b = other->Position();
+        return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+    };
+    auto linkTo = [&] {
+        if (!linked) {
+            linked = other;
+            other->AddRef();
+        }
+    };
+
+    GamePlayer& player = g_game->players[int8_t(other->flags >> 24)];
+    const bool forced = g_itemCollectAutoCollectForceOn.Get() || (linkedFlags & kLinked_Placement);
+    if ((linkDef->linkFlags & kLinkDef_AlwaysNear) || !forced) {
+        // Collected once close enough.
+        const float safety = g_itemCollectAutoCollectSafetyCollectDist.Get();
+        if (distanceSq() <= safety * safety) {
+            linkedFlags |= kLinked_Collected;
+            linkTo();
+        }
+        return true;
+    }
+
+    // Linked to the collector, which carries it.
+    if (!(linkedFlags & (kLinked_Placement | kLinked_Dropped)) &&
+        !game::PlayerProfileRef{player.index}.HasAbility(kAbility_Collect)) {
+        const Entity* character = player.character;
+        if (!character || !(character->classBits & kClass_Bit30)) {
+            const float initial = g_itemCollectAutoCollectInitialCollectDist.Get();
+            if (distanceSq() > initial * initial)
+                return true;
+        }
+    }
+    linkTo();
+    if (linkDef->field_190) {
+        holdBone = linked->FindBone(linkDef->field_190);
+        if (holdBone == -1)
+            holdObject = EntityFindObject(linked, linkDef->field_190);
+    }
+    return false;
 }
 
 void TargetableCLinked::CollectBy(Entity* source)
@@ -2834,6 +3889,19 @@ bool TargetableCBase::PostUpdate(float dt)
     return true;
 }
 
+// @func 0x002008C0 TargetableCLinked::HoldPoint
+ape::Vec3 TargetableCLinked::HoldPoint() const
+{
+    if (!linked)
+        return {0.0f, 0.0f, 0.0f, 0.0f};
+    const auto* linkDef = static_cast<const TargetableCLinkedDef*>(def);
+    const ape::Matrix34 frame = holdObject ? holdObject->GetWorld() : linked->BoneTransform(holdBone, true, true);
+    const ape::Vec3& o = linkDef->field_160;
+    return {o.x * frame.xAxis.x + o.y * frame.yAxis.x + o.z * frame.zAxis.x + frame.translation.x,
+            o.x * frame.xAxis.y + o.y * frame.yAxis.y + o.z * frame.zAxis.y + frame.translation.y,
+            o.x * frame.xAxis.z + o.y * frame.yAxis.z + o.z * frame.zAxis.z + frame.translation.z, 0.0f};
+}
+
 // @func 0x00200D98 TargetableCLinked::PostUpdate
 bool TargetableCLinked::PostUpdate(float dt)
 {
@@ -2936,12 +4004,7 @@ bool TargetableCLinked::PostUpdate(float dt)
             const ape::Vec3 moved = {at.x + field_1C0.x * approachSpeed, at.y + field_1C0.y * approachSpeed,
                                      at.z + field_1C0.z * approachSpeed, 0.0f};
             // NOTE: the console also asks the holder's slot 72 here and drops the answer.
-            const ape::Matrix34 frame = holdObject ? holdObject->GetWorld() : linked->BoneTransform(holdBone, true, true);
-            const ape::Vec3& o = linkDef->field_160;
-            const ape::Vec3 goal = {
-                o.x * frame.xAxis.x + o.y * frame.yAxis.x + o.z * frame.zAxis.x + frame.translation.x,
-                o.x * frame.xAxis.y + o.y * frame.yAxis.y + o.z * frame.zAxis.y + frame.translation.y,
-                o.x * frame.xAxis.z + o.y * frame.yAxis.z + o.z * frame.zAxis.z + frame.translation.z, 0.0f};
+            const ape::Vec3 goal = HoldPoint();
             transform.translation = {moved.x + (goal.x - moved.x) * blend, moved.y + (goal.y - moved.y) * blend,
                                      moved.z + (goal.z - moved.z) * blend, 0.0f};
             const ape::Vec3 rest = {goal.x - transform.translation.x, goal.y - transform.translation.y,

@@ -9,6 +9,8 @@
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndSynth.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndLfo.h"
+#include "middleware/audio/SndSmall2.h"
 
 namespace snd::hand {
 
@@ -542,6 +544,72 @@ void RegisterHandlerType(HandlerType* type) {
         for (int w = 0; w < voice::VoiceMaskWords(); ++w) inst->voiceBits_14[w] = 0;
     }
     r8::ApiSynthUnlock();
+}
+
+// @func 0x006E4DC8 AllocateInstance
+// Takes a free instance (no sound yet) of handle type `type` from a handler pool of `count`
+// entries `stride` bytes apart and resets it for `sound`: new handle serial, flags (plus the
+// paused bit when its voice group is paused), volume, user data, cleared links, registers,
+// LFOs and positional parameters. Null when the pool is full or the arguments are invalid.
+SoundInstance* AllocateInstance(SoundInstance* pool, int32_t count, uint32_t type, int32_t stride,
+                                const void* sound, uint32_t flags, float volume, uint32_t userData, int8_t group) {
+    constexpr const char* kFile = "src/common/sndhand.cpp";
+    if (!pool || type > 0x1F || count < 0 || count > 0x100 || stride < 0x234) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x178);
+        return nullptr;
+    }
+    r8::ApiSynthLock();
+    auto* base = reinterpret_cast<uint8_t*>(pool);
+    for (int32_t i = 0; i < count; ++i) {
+        auto* s = reinterpret_cast<SoundInstance*>(base + size_t(i) * size_t(stride));
+        if (HandleType(s->handle_0) != type) {
+            ErrorPrintf("%s(%d) : Invalid handler array.\n", kFile, 0x187);
+            ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x188);
+            r8::ApiSynthUnlock();
+            return nullptr;
+        }
+        if (s->sound_54) continue;
+        if (s->attachments_58) {
+            ErrorPrintf("%s(%d) : Inactive handler with effects.\n", kFile, 0x192);
+            s->attachments_58 = nullptr;
+        }
+        s->sound_54 = sound;
+        s->nextActive_224 = nullptr;
+        s->handle_0 = (s->handle_0 & 0xFFFF0000u) | ((s->handle_0 + 1) & 0xFFFFu);  // new serial
+        s->flags_4 = (flags & 0x10000) | ((voice::g_groupFlags[group] & 2) ? 4 : 0);
+        s->prevActive_220 = s->parent_228 = s->firstChild_22C = s->nextSibling_230 = nullptr;
+        const int words = int(small2::g_voiceBitCount + 31) / 32;
+        for (int w = 0; w < words; ++w) s->voiceBits_14[w] = 0;
+        s->field_8 = 0;
+        s->group_10 = group;
+        s->baseVolume_11C = volume;
+        s->volume_120 = s->lfoVolume_124 = s->field_128 = 1.0f;
+        s->userData_130 = userData;
+        s->field_12C = s->lfoPan_134 = s->field_138 = 0;
+        s->field_13C = 0;
+        *reinterpret_cast<uint32_t*>(s->pad_140) = 0;
+        s->field_144 = 0;
+        s->pad_148 = 0;
+        s->lfoPitch_14C = s->field_150 = 0;
+        s->field_154 = s->pitchBend_158 = s->lfoFilter_15C = s->field_160 = 0.0f;
+        for (int8_t& r : s->registers_164) r = 0;
+        lfo::StopInstanceLfos(s);
+        lfo::LfoSlot* lfos = reinterpret_cast<lfo::LfoSlot*>(s->pad_5C);
+        for (int l = 0; l < lfo::kLfosPerInstance; ++l) {
+            lfos[l].waveform_0 = 0;
+            lfos[l].destination_2 = 0;
+            lfos[l].flags_4 = 0;
+            lfos[l].state_5 = 0;
+            lfos[l].phase_C = 0;
+            lfos[l].owner_28 = s;
+        }
+        synth::InitPositionalParams(&s->positional_168);
+        s->startTick_C = GetTick();
+        r8::ApiSynthUnlock();
+        return s;
+    }
+    r8::ApiSynthUnlock();
+    return nullptr;
 }
 
 }  // namespace snd::hand

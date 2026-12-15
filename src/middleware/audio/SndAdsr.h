@@ -24,4 +24,22 @@ void BuildEnvelope(int32_t attackRate, int32_t decayRate, int32_t sustainLevel, 
 // Same from the two packed SPU ADSR registers.
 void BuildEnvelopeFromSpu(uint16_t adsr1, uint16_t adsr2, Envelope* out);
 
+// ADSR registers expressed as times (seconds) and levels, as streams keep them.
+struct AdsrTimes {
+    float attackSeconds_0;
+    int32_t attackExponential_4;
+    float decaySeconds_8;
+    int32_t sustainMode_C;       // 2 for a decaying sustain; otherwise 1 for the exponential modes
+    float sustainLevel_10;       // 0..1
+    float sustainStart_14;       // level the sustain segment starts from
+    float sustainSeconds_18;     // time of the sustain ramp (0 = held)
+    int32_t exponentialSustain_1C;
+    uint8_t sustainHeld_20;      // the sustain segment is flat / reaches its end level
+    uint8_t pad_21[3];
+    float releaseSeconds_24;
+    int32_t releaseExponential_28;
+};
+// Converts the two SPU ADSR registers into times and levels.
+void AdsrToTimes(uint16_t adsr1, uint16_t adsr2, AdsrTimes* out);
+
 }  // namespace snd::adsr

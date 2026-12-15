@@ -567,3 +567,24 @@ int LinearCastBatchingManager::getBufferSize(int numJobs, const std::vector<Vehi
 }
 
 } // namespace hk::vehicle
+
+namespace hk::vehicle {
+
+// @func 0x00A01948 hkpVehicleRayCastWheelCollide::getCollisionOutputWithoutHit
+// @func 0x009FF9B8 hkpVehicleLinearCastWheelCollide::getCollisionOutputWithoutHit
+void WheelCollide::getCollisionOutputWithoutHit(const VehicleInstance& vehicle, int wheel,
+                                                CollisionDetectionWheelOutput& out)
+{
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[wheel];
+    const float length = vehicle.m_suspensionLengths[wheel];
+    const ape::Vec3& down = info.suspensionDirectionWs;
+    out.contactPosition = info.rayEndPointWs;
+    out.contactNormal = {-down.x, -down.y, -down.z, length};
+    out.contactFriction = 0.0f;
+    out.contactBody = nullptr;
+    out.currentSuspensionLength = length;
+    out.suspensionClosingSpeed = 0.0f;
+    out.suspensionScalingFactor = 1.0f;
+}
+
+} // namespace hk::vehicle

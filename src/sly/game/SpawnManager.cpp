@@ -528,6 +528,9 @@ void Spawner::Deactivate(bool immediate)
     flags &= ~kFlag_Active;
 }
 
+// @func 0x0077CF70 Spawner::PointKey
+uint32_t Spawner::PointKey() const { return WorldObjectKey(spawnPoint); }
+
 // @func 0x00455B18 Spawner::OnMessage
 void Spawner::OnMessage(uint32_t messageHash, uint32_t messageArg)
 {

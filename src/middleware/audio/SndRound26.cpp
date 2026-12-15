@@ -1,5 +1,7 @@
 #include "middleware/audio/SndRound26.h"
+#include "middleware/audio/SndAdsr.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -457,13 +459,13 @@ void ApplyMidiSyncedAction(r13::Stream* stream) {
 hand::HandlerType g_streamHandlerType = {};
 void* g_streamMemory = nullptr;
 uint32_t g_streamMemoryFrees = 0;
-int32_t g_streamPendingFlag = 0;
+const StreamPlugin* g_streamPlugin = nullptr;
 
 // @func 0x006F7484 StreamShutdown
 int32_t StreamShutdown() {
     if (ms::g_streamChannelCount == 0) return -1;
     synth::MySynthLock();
-    g_streamPendingFlag = 0;
+    g_streamPlugin = nullptr;
     synth::MySynthUnlock();
 
     for (uint32_t i = 0; i < r13::g_streamHandlerCount; ++i)
@@ -493,11 +495,495 @@ int32_t StreamShutdown() {
     return 0;
 }
 
-// TODO(0x006F852C AddSubStreams)
-int32_t AddSubStreams(void*, r13::Stream*, uint8_t, uint8_t, int32_t) { return -1; }
+int32_t g_streamHandlersAllocated = 0;  // NOTE: synth state (0x00F8E958) +0x44
 
-// TODO(0x006FCFB0 ParseStreamHeader)
-int32_t ParseStreamHeader(StreamDesc*, uint32_t) { return 0; }
+// @func 0x006F7DD8 AllocateStreamHandler
+// Takes a free stream handler (its sound instance is allocated as handle type 4) and sets it
+// up for `params`: the parameters are copied in, missing mix arrays get their defaults
+// (unit volumes, no pans or sends), the starting mix is remembered and the per-track state
+// cleared. Null when every handler is busy.
+r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params) {
+    for (uint32_t i = 0; i < r13::g_streamHandlerCount; ++i) {
+        r13::StreamHandler& h = r13::g_streamHandlers[i];
+        if (h.busy_240) continue;
+        auto* instance = hand::AllocateInstance(reinterpret_cast<hand::SoundInstance*>(&h), 1, 4,
+                                                int32_t(sizeof(r13::StreamHandler)), reinterpret_cast<const void*>(1),
+                                                (params.flags_0 & 4) ? 0x10000u : 0u, 1.0f, 0, params.group_4);
+        if (!instance) continue;
+        h.parent_238 = nullptr;
+        h.flag_588 = h.flag_589 = h.flag_58A = 0;
+        h.subStreams_586 = h.bitStreams_587 = 1;
+        h.childCount_244 = 0;
+        h.topOfTree_245 = 0;
+        h.ownerStream_23C = nullptr;
+        h.stream_57C = nullptr;
+        h.flag_584 = 1;
+        h.flag_585 = 0;
+        h.field_580 = 0;
+        h.params_248 = params;
+        r13::StreamParams& p = h.params_248;
+        if (!(p.mixFlags_10 & 4))
+            for (float& v : p.trackVolumes_14) v = 1.0f;
+        if (!(p.mixFlags_10 & 8))
+            for (int32_t& v : p.trackPans_54) v = 0;
+        if (!(p.mixFlags_10 & 0x10))
+            for (int32_t& v : p.trackSends_94) v = 0;
+        std::memcpy(h.initialMix_3F8, &p.mixFlags_10, sizeof(h.initialMix_3F8));
+        for (auto& row : h.trackState_4BC)
+            for (uint32_t& v : row) v = 0;
+        h.busy_240 = 1;
+        ++g_streamHandlersAllocated;
+        return &h;
+    }
+    return nullptr;
+}
+
+}  // namespace snd::r26
+
+namespace snd::r13 {
+// @func 0x006F76DC Stream::Reset
+void Stream::Reset() {
+    channelTable_8.Reset();
+    // Everything from the sub-stream set up to +0x1E80 starts cleared.
+    subStreamSet_6B8.ring_0.Init(8);
+    for (SubStream& sub : subStreamSet_6B8.subStreams_10) {
+        sub = SubStream{};
+        sub.owner_2B8 = this;
+        sub.field_2DC = 30;
+    }
+    for (StreamChannel*& c : channels_1DC8) c = nullptr;
+    field_1E08 = -1;
+    std::memset(pad_1E0C, 0, sizeof(pad_1E0C));
+    field_1E4C = 1.0f;
+    std::memset(pad_1E50, 0, sizeof(pad_1E50));
+    desc_1E5C = nullptr;
+    std::memset(pad_1E60, 0, sizeof(pad_1E60));
+    state_1E68 = 10;
+    std::memset(pad_1E6C, 0, sizeof(pad_1E6C));
+    numChannels_1E79 = 0;
+    std::memset(pad_1E7A, 0, sizeof(pad_1E7A));
+
+    std::memset(midiPlayer_1EE8, 0, sizeof(midiPlayer_1EE8));
+    ticksPerQuarter_1F24 = pad_1F28 = tick_1F2C = beat_1F30 = measure_1F34 = field_1F38 = events_1F3C = 0;
+    std::memset(midiPlayerTail_1F40, 0, sizeof(midiPlayerTail_1F40));
+    flag_6B1 = flag_6B2 = flag_6B4 = 0;
+    field_1E88 = 0;
+    field_1E90 = 0;
+    field_1ED8 = field_1EDC = field_1EE0 = field_1EE4 = 0;
+    field_1F54 = 0;
+    field_1E94 = -1;
+    field_1E9C = 0;
+    syncedHandle_1EC0 = 0;
+    field_1F50 = 0;
+    field_1E98 = 0;
+    // Default envelope: the SPU registers 0x80FF / 0xDFE0.
+    adsr::AdsrToTimes(0x80FF, 0xDFE0, reinterpret_cast<adsr::AdsrTimes*>(&settings_1E20));
+}
+
+// @func 0x006F7858 Stream::Init
+void Stream::Init(const StreamParams& params, uint32_t userData) {
+    Reset();
+    paramFlag8_6B5 = (params.flags_0 & 8) != 0;
+    mode_1ED0 = ((params.flags_0 & 0x10) ? 0x80u : 0u) | ((params.flags_0 & 2) ? 1u : 0u);
+    priority_6B3 = params.priority_5;
+    volume_1ED4 = params.volume_8;
+    handlers_6A8->instance_0.streamUserData_21C = userData;
+}
+}  // namespace snd::r13
+
+namespace snd::r26 {
+
+// Channel pairs (synth state 0x00F8E958 +0xA8 / +0xAC): each gives a stream its buffer
+// memory; a second stream may wait on a pair (taking it over once the first one ends).
+StreamChannelPair* g_streamChannelPairs = nullptr;
+int32_t g_streamChannelPairCount = 0;
+uint8_t g_buffersPerStream = 0;      // NOTE: synth state +0x238
+StreamPoolStats g_streamPoolStats;   // NOTE: synth state +0x34..+0x48
+
+namespace {
+r13::Stream* StreamAt(int32_t i) { return reinterpret_cast<r13::Stream*>(&ms::g_streamChannels[i]); }
+
+// Gives the stream's pool slot back: it leaves its channel pair (a waiting stream moves up)
+// and the slot is unclaimed.
+void ReleaseStreamSlot(r13::Stream* stream) {
+    if (!stream->claimed_6B0) return;
+    if (auto* pair = static_cast<StreamChannelPair*>(stream->channelPair_6AC)) {
+        if (pair->primary_0 == stream) {
+            pair->primary_0 = pair->secondary_4;
+            pair->secondary_4 = nullptr;
+            ++g_streamPoolStats.pairsLeft_38;
+        } else if (pair->secondary_4 == stream) {
+            pair->secondary_4 = nullptr;
+            ++g_streamPoolStats.pairsLeft_38;
+        } else {
+            ErrorPrintf("%s(%d) : sndsi_FreeStreamBuffer: but not owner or thief! streamHandler = %p\n",
+                        "src/common/snd_stream.cpp", 0x163, static_cast<void*>(stream));
+        }
+        stream->channelPair_6AC = nullptr;
+    }
+    ++g_streamPoolStats.slotsFreed_40;
+    stream->claimed_6B0 = 0;
+}
+
+void ReleaseHandler(r13::StreamHandler* handler) {
+    handler->instance_0.sound_54 = nullptr;
+    handler->parent_238 = nullptr;
+    if (!handler->busy_240) return;
+    handler->busy_240 = 0;
+    handler->topOfTree_245 = 0;
+    ++g_streamPoolStats.handlersFreed_48;
+}
+}  // namespace
+
+// @func 0x006F8248 AllocateStream
+// Takes a stream handler and a free stream for `params` and gives the stream a channel pair
+// (buffer memory). With every pair in use, the lowest-priority stream that does not keep its
+// pair (mode bit 0) and has no waiting stream is stopped and its pair taken over, if its
+// priority is below ours. Null (everything released again) when that fails.
+r13::Stream* AllocateStream(const r13::StreamParams& params) {
+    r13::StreamHandler* handler = AllocateStreamHandler(params);
+    if (!handler) return nullptr;
+    r13::Stream* stream = nullptr;
+    for (int32_t i = 0; i < ms::g_streamChannelCount && !stream; ++i) {
+        r13::Stream* s = StreamAt(i);
+        if (s->claimed_6B0) continue;
+        s->claimed_6B0 = 1;
+        ++g_streamPoolStats.slotsClaimed_3C;
+        stream = s;
+    }
+    if (!stream) {
+        ReleaseHandler(handler);
+        return nullptr;
+    }
+
+    StreamChannelPair* pair = nullptr;
+    r13::Stream* victim = nullptr;
+    int32_t victimPriority = 0x7F;
+    for (int32_t i = 0; i < g_streamChannelPairCount; ++i) {
+        StreamChannelPair& p = g_streamChannelPairs[i];
+        if (!p.primary_0) {
+            p.primary_0 = stream;
+            ++g_streamPoolStats.pairsTaken_34;
+            pair = &p;
+            break;
+        }
+        r13::Stream* owner = p.primary_0;
+        if (!p.secondary_4 && owner->priority_6B3 < victimPriority && !(owner->mode_1ED0 & 1) &&
+            owner->channelPair_6AC == &p) {
+            victim = owner;
+            victimPriority = owner->priority_6B3;
+        }
+    }
+    if (!pair && victim && victimPriority < params.priority_5) {
+        // Wait on the victim's pair and stop the victim's sound tree.
+        pair = static_cast<StreamChannelPair*>(victim->channelPair_6AC);
+        pair->secondary_4 = stream;
+        ++g_streamPoolStats.pairsTaken_34;
+        StopSoundHandle(small2::FindTerminatorOrTail(&victim->handlers_6A8->instance_0)->handle_0, 1);
+    }
+    if (!pair) {
+        ReleaseStreamSlot(stream);
+        ReleaseHandler(handler);
+        return nullptr;
+    }
+    stream->channelPair_6AC = pair;
+    reinterpret_cast<ms::StreamChannelRecord*>(stream)->manager_8.Init(pair->bufferBase_8, pair->bufferSize_C,
+                                                                      g_buffersPerStream);
+    handler->ownerStream_23C = stream;
+    stream->handlers_6A8 = handler;
+    return stream;
+}
+
+// @func 0x006F852C AddSubStreams
+int32_t AddSubStreams(r13::Stream* root, r13::Stream* stream, uint8_t count, uint8_t nested, int32_t depth) {
+    r13::StreamHandler* parent = stream->handlers_6A8;
+    const r13::StreamParams& params = parent->params_248;
+    auto adopt = [parent](r13::StreamHandler* child) {
+        hand::ActivateInstance(&child->instance_0);
+        hand::AttachChild(&parent->instance_0, child->instance_0.handle_0);
+        ++parent->childCount_244;
+        child->parent_238 = parent;
+    };
+
+    // The stream itself moves to a new handler below the current one.
+    r13::StreamHandler* handler = AllocateStreamHandler(params);
+    if (!handler) return -1;
+    parent->ownerStream_23C = nullptr;
+    parent->stream_57C = stream;
+    handler->ownerStream_23C = stream;
+    stream->handlers_6A8 = handler;
+    adopt(handler);
+    if (nested > 1 && AddSubStreams(root, stream, nested, 1, depth + 1) < 0) return -1;
+
+    for (int32_t i = 1; i < count; ++i) {
+        r13::Stream* sub = AllocateStream(stream->handlers_6A8->params_248);
+        if (!sub) {
+            ErrorPrintf("%s(%d) ERROR Could not allocate enough stream handlers.\n", "src/common/snd_stream.cpp", 0x7AB);
+            return -1;
+        }
+        // NOTE: the root's channel table lists the sibling streams.
+        root->channels_1DC8[root->numChannels_1E79++] = reinterpret_cast<r13::StreamChannel*>(sub);
+        r13::StreamHandler* subHandler = sub->handlers_6A8;
+        subHandler->topOfTree_245 = 0;
+        sub->Init(params, stream->handlers_6A8->instance_0.streamUserData_21C);
+        sub->field_1ED8 = stream->field_1ED8;
+        sub->field_1EDC = stream->field_1EDC;
+        sub->field_1EE0 = stream->field_1EE0;
+        sub->mode_1ED0 = stream->mode_1ED0;
+        // Same positional and mix state as the stream's own handler.
+        const hand::SoundInstance& from = stream->handlers_6A8->instance_0;
+        hand::SoundInstance& to = subHandler->instance_0;
+        std::memcpy(&to.positional_168, &from.positional_168, 0x5C);  // NOTE: the first 0x5C bytes
+        to.field_128 = from.field_128;
+        to.field_138 = from.field_138;
+        to.field_160 = from.field_160;
+        to.field_150 = from.field_150;
+        adopt(subHandler);
+        if (nested > 1 && AddSubStreams(root, sub, nested, 1, depth + 1) < 0) return -1;
+    }
+    parent->subStreams_586 = count;
+    parent->bitStreams_587 = nested;
+    return 0;
+}
+
+namespace {
+
+const char* const kParsingFileFwd = "src/common/snd_stream_parsing.cpp";
+
+uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+uint32_t Be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+bool IsTag(const uint8_t* p, const char* tag) { return std::memcmp(p, tag, 4) == 0; }
+
+int32_t ReadFile(const StreamDesc* d, void* dst, uint32_t size, uint32_t* got) {
+    return reinterpret_cast<ReadFn>(d->fileOps_8->read_C)(d->fd_4, dst, size, got, 0, -4, d->userContext_C);
+}
+void* ReaderContext(const StreamDesc* d) {
+    return reinterpret_cast<void*>(static_cast<intptr_t>(d->userContext_C));
+}
+// Drops whatever the reader had buffered (the original's reset of the reader block).
+void ResetReader(r16::StreamReader& reader) { reader = r16::StreamReader{}; }
+
+// WAVE_FORMAT_EXTENSIBLE sub-format GUID of ATRAC9.
+constexpr uint8_t kAt9Guid[16] = {0xD2, 0x42, 0xE1, 0x47, 0xBA, 0x36, 0x8D, 0x4D,
+                                  0x88, 0xFC, 0x61, 0x65, 0x4F, 0x8C, 0x83, 0x6C};
+constexpr uint8_t kTypeAt9 = 7;
+
+int32_t ParseErrorAt(const char* msg, int line, r16::StreamReader* reader) {
+    ErrorPrintf(msg, kParsingFileFwd, line);
+    if (reader) ResetReader(*reader);
+    return 0;
+}
+
+}  // namespace
+
+// @func 0x006FB5C0 ParseWaveFile
+// RIFF/WAVE: walks the chunks after the 12-byte RIFF header until 'fmt ', 'fact' and 'data'
+// have all been seen. PCM (tag 1) needs no 'fact'; WAVE_FORMAT_EXTENSIBLE must carry the
+// ATRAC9 sub-format. Leaves the file positioned at the sample data. 1 on success.
+int32_t ParseWaveFile(StreamDesc* desc, uint64_t chunkBytes) {
+    r16::StreamReader reader;
+    uint8_t buffer[0x100];
+    void* const ctx = ReaderContext(desc);
+    reader.Init(desc->fileOps_8, desc->fd_4, buffer, sizeof(buffer), ctx);
+    if (reader.Seek(12, 1, ctx) < 0) {
+        ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0xD2);
+        return 0;
+    }
+
+    bool haveFmt = false, haveFact = false, haveData = false;
+    uint32_t factSamples = 0;
+    uint16_t channels = 0, blockAlign = 0, bitsPerSample = 0;
+    uint32_t sampleRate = 0, dataSize = 0;
+    int64_t dataPos = 0;
+    uint64_t consumed = 0;  // bytes walked past the RIFF header
+    uint32_t got = 1;
+
+    while (!(haveFmt && haveFact && haveData) && uint32_t(consumed) < uint32_t(chunkBytes) && got != 0) {
+        uint8_t header[8];
+        got = 0;
+        const int32_t rc = reader.Read(header, 8, &got, 0, -4, ctx);
+        if (rc < 0 || got != 8) return ParseErrorAt("%s(%d) : File read error.\n", 0xE7, nullptr);
+        consumed += 8;
+        uint32_t remaining = Le32(header + 4);
+
+        if (IsTag(header, "fact")) {
+            uint8_t fact[12] = {};
+            reader.Read(fact, std::min<uint32_t>(remaining, sizeof(fact)), &got, 0, -4, ctx);
+            factSamples = Le32(fact);
+            haveFact = true;
+            remaining -= got;
+            consumed += got;
+        } else if (IsTag(header, "data")) {
+            dataPos = static_cast<int64_t>(reader.position_0 + reader.offset_1C);
+            dataSize = remaining;
+            haveData = true;
+        } else if (IsTag(header, "fmt ")) {
+            uint8_t fmt[18] = {};
+            reader.Read(fmt, std::min<uint32_t>(remaining, sizeof(fmt)), &got, 0, -4, ctx);
+            remaining -= got;
+            consumed += got;
+            const uint16_t tag = Le16(fmt);
+            channels = Le16(fmt + 2);
+            sampleRate = Le32(fmt + 4);
+            blockAlign = Le16(fmt + 12);
+            bitsPerSample = Le16(fmt + 14);
+            const uint16_t extension = Le16(fmt + 16);
+            if (tag == 1) {
+                desc->dataType_14 = 1;  // PCM: no 'fact' chunk needed
+                haveFact = true;
+            } else if (tag == 0xFFFE) {
+                if (extension < 30) {
+                    ErrorPrintf("%s(%d) : File read extension not big enough for AT9 = %d\n", kParsingFileFwd, 0x11E, extension);
+                    ResetReader(reader);
+                    return 0;
+                }
+                // valid bits, channel mask, sub-format GUID, AT9 version and config data
+                uint8_t ext[30] = {};
+                desc->dataType_14 = kTypeAt9;
+                reader.Read(ext, sizeof(ext), &got, 0, -4, ctx);
+                remaining -= got;
+                consumed += got;
+                if (std::memcmp(ext + 6, kAt9Guid, sizeof(kAt9Guid)) != 0)
+                    return ParseErrorAt("%s(%d) : AT9 GUID does not match.\n", 0x142, &reader);
+            } else {
+                ErrorPrintf("%s(%d) : File format error.\n", kParsingFileFwd, 0x148);
+                return 0;
+            }
+            haveFmt = true;
+        }
+
+        // Skip the rest of the chunk (chunks are padded to an even size).
+        if (remaining & 1) ++remaining;
+        if (remaining != 0) {
+            if (reader.Seek(remaining, 1, ctx) < 0) {
+                ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0x182);
+                return 0;
+            }
+            consumed += remaining;
+        }
+    }
+
+    if (!haveFmt) return ParseErrorAt("%s(%d) : Missing 'fmt ' chunk in WAVE file.\n", 0x18A, &reader);
+    if (!haveFact) return ParseErrorAt("%s(%d) : Missing 'fact' chunk in WAVE file.\n", 0x18F, &reader);
+    if (!haveData) return ParseErrorAt("%s(%d) : Missing 'data' chunk in WAVE file.\n", 0x194, &reader);
+
+    ResetReader(reader);
+    if (SeekFile(desc, desc->fd_4, dataPos, 0) < 0) return ParseErrorAt("%s(%d) : File seek error.\n", 0x1A0, &reader);
+    if (channels > 8) return ParseErrorAt("%s(%d) : File read error.\n", 0x1A7, &reader);
+
+    desc->field_6C = 0;
+    desc->interleave_5C = 1;
+    desc->sampleRate_58 = sampleRate;
+    desc->sampleBytes_13 = static_cast<uint8_t>(bitsPerSample ? bitsPerSample / 8 : 2);
+    desc->numChannels_17 = static_cast<uint8_t>(channels);
+    desc->dataSize_54 = dataSize;
+    desc->dataOffset_70 = dataPos;
+    desc->totalSamples_68 = factSamples;
+    desc->bytesPerSample_15 = 1;
+    desc->field_16 = 1;
+    desc->frameSize_60 = blockAlign;
+    desc->samplesPerFrame_64 = 1;
+    return 1;
+}
+
+// TODO(0x006FBEA4 ParseXvagFile)
+int32_t ParseXvagFile(StreamDesc*, uint32_t) { return 0; }
+
+namespace {
+
+// Sony VAG ("VAGp", big-endian; "pGAV" when written little-endian): one channel of ADPCM.
+int32_t ParseVagHeader(StreamDesc* desc) {
+    uint8_t h[0x30];
+    uint32_t got = 0;
+    if (ReadFile(desc, h, sizeof(h), &got) < 0 || got != sizeof(h)) {
+        ErrorPrintf("%s(%d) : File read error.\n", kParsingFileFwd, 0x1F8);
+        return 0;
+    }
+    const bool swapped = IsTag(h, "pGAV");
+    desc->sampleRate_58 = swapped ? Le32(h + 0x10) : Be32(h + 0x10);
+    desc->dataSize_54 = swapped ? Le32(h + 0x0C) : Be32(h + 0x0C);
+    desc->numChannels_17 = 1;
+    desc->sampleBytes_13 = 1;
+    desc->dataOffset_70 = SeekFile(desc, desc->fd_4, 0, 1);
+    desc->interleave_5C = 1;
+    desc->field_6C = 0;
+    desc->frameSize_60 = 0x10;        // one ADPCM block ...
+    desc->samplesPerFrame_64 = 0x1C;  // ... holds 28 samples
+    desc->dataType_14 = 2;
+    return 1;
+}
+
+// VPK (" KPV", little-endian): interleaved multi-channel VAG.
+int32_t ParseVpkHeader(StreamDesc* desc) {
+    uint8_t h[0x118];
+    uint32_t got = 0;
+    if (ReadFile(desc, h, sizeof(h), &got) < 0 || got != sizeof(h)) {
+        ErrorPrintf("%s(%d) : File read error.\n", kParsingFileFwd, 0x22F);
+        return 0;
+    }
+    const uint32_t size = Le32(h + 4), dataStart = Le32(h + 8), interleave = Le32(h + 0xC);
+    const uint32_t rate = Le32(h + 0x10), channels = Le32(h + 0x14);
+    if (channels > 8) {
+        ErrorPrintf("%s(%d) : File format error.\n", kParsingFileFwd, 0x23B);
+        return 0;
+    }
+    if (SeekFile(desc, desc->fd_4, uint32_t(dataStart - sizeof(h)), 1) < 0) {
+        ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0x246);
+        return 0;
+    }
+    const uint32_t block = interleave / 2;  // the header gives the interleave of a channel pair
+    desc->numChannels_17 = static_cast<uint8_t>(channels);
+    desc->sampleRate_58 = rate;
+    desc->sampleBytes_13 = 1;
+    desc->dataSize_54 = (size + block - 1) / block * block * uint8_t(channels);
+    desc->dataOffset_70 = SeekFile(desc, desc->fd_4, 0, 1);
+    desc->field_6C = 0;
+    desc->interleave_5C = block;
+    desc->frameSize_60 = 0x10;
+    desc->samplesPerFrame_64 = 0x1C;
+    desc->dataType_14 = 3;
+    return 1;
+}
+
+}  // namespace
+
+// @func 0x006FCFB0 ParseStreamHeader
+int32_t ParseStreamHeader(StreamDesc* desc, uint32_t ownerHandle) {
+    uint8_t magic[12];
+    uint32_t got = 0;
+    if (ReadFile(desc, magic, sizeof(magic), &got) < 0 || got != sizeof(magic)) {
+        ErrorPrintf("%s(%d) : ERROR File read failed.\n", kParsingFile, 0x582);
+        return 0;
+    }
+    if (SeekFile(desc, desc->fd_4, -12, 1) < 0) {
+        ErrorPrintf("%s(%d) : ERROR File seek failed.\n", kParsingFile, 0x58D);
+        return 0;
+    }
+
+    int32_t ok;
+    if (IsTag(magic, "RIFF") && IsTag(magic + 8, "WAVE")) {
+        // NOTE: the original passed the RIFF size word without byte-swapping it, which made
+        // the chunk walk effectively unbounded; the decoded size (minus "WAVE") is used here.
+        ok = ParseWaveFile(desc, Le32(magic + 4) - 4);
+    } else if (IsTag(magic, " KPV")) {
+        ok = ParseVpkHeader(desc);
+    } else if (IsTag(magic, "XVAG")) {
+        ok = ParseXvagFile(desc, ownerHandle);
+    } else if (IsTag(magic, "VAGp") || IsTag(magic, "pGAV")) {
+        ok = ParseVagHeader(desc);
+    } else {
+        ErrorPrintf("%s(%d) : ERROR Unsupported file type = %02X,%02X,%02X,%02X\n", kParsingFile, 0x5A5,
+                    int8_t(magic[0]), int8_t(magic[1]), int8_t(magic[2]), int8_t(magic[3]));
+        ok = 0;
+    }
+    if (ok && desc->totalSamples_68 == 0)
+        desc->totalSamples_68 = desc->dataSize_54 / desc->frameSize_60 * desc->samplesPerFrame_64;
+    if (desc->bytesPerSample_15 == 0) desc->bytesPerSample_15 = 1;
+    if (desc->numChannels_17 == 0) desc->numChannels_17 = 1;
+    if (desc->field_16 == 0) desc->field_16 = 1;
+    return ok;
+}
 
 // @func 0x006FB240 LoadMidiFile
 int32_t LoadMidiFile(StreamDesc* desc) {
@@ -610,6 +1096,69 @@ int32_t OpenStreamFile(StreamDesc* desc, int64_t startOffset, uint32_t ownerHand
     CloseDescFile(desc);
     desc->valid_12 = 1;
     return 0;
+}
+
+}  // namespace snd::r26
+
+namespace snd::r26 {
+
+// @func 0x006D9874 BlockSoundVoiceCallback
+// Voice event callback of block sounds (handler type 5). When one of the instance's voices
+// ends (events 1, 2 and 4) and the instance has no voices left, is not running a grain and
+// is not a root still waiting for its children, its LFOs stop and the instance is released.
+// Events 3 and 5 need no action.
+void BlockSoundVoiceCallback(void* /*user*/, hand::SoundInstance* instance, int32_t event) {
+    const uint32_t type = (instance->handle_0 >> 24) & 0x1F;
+    if (type != 5) {
+        ErrorPrintf("%s(%d) : Invalid type id %d.\n", "src/common/blocksnd.cpp", 0x5C3, type);
+        return;
+    }
+    switch (event) {
+    case 3:
+    case 5:
+        return;
+    case 1:
+    case 2:
+    case 4:
+        break;
+    default:
+        ErrorPrintf("%s(%d) : Invalid voice callback type %d.\n", "src/common/blocksnd.cpp", 0x5CE, event);
+        return;
+    }
+    if (reinterpret_cast<const small2::VoiceBitmap*>(instance->voiceBits_14)->Any()) return;
+    if (instance->grain_236 != -1) return;
+    if (!instance->parent_228 && instance->firstChild_22C) return;
+    lfo::StopInstanceLfos(instance);
+    if (instance->handle_0 & 0x80000000u) ReleaseInstance(instance, 0);
+}
+
+}  // namespace snd::r26
+
+namespace snd::r26 {
+
+namespace {
+int32_t WrapAngle360(int32_t degrees) {
+    while (degrees < 0) degrees += 360;
+    return degrees % 360;
+}
+// Register values (-127..127) map onto a full turn.
+int32_t RegisterToDegrees(int8_t value) { return value * 360 / 127; }
+}  // namespace
+
+// @func 0x006DB7B4 ResolvePanAngle
+// Pan angle (0..359 degrees) a tone or grain asks for. Non-negative values are angles;
+// -1..-4 read the instance's local registers and -6..-69 the global registers (scaled from
+// -127..127 to a turn); other negative values pick a random angle. The reserved values
+// -20000..-20007, and tones flagged 0x400, return pan mode codes 0x80000001..8 instead.
+uint32_t ResolvePanAngle(const hand::SoundInstance* instance, const PanSource* source) {
+    if (source->flags_E & 0x400) return kPanModeBase | 5;
+    const int32_t pan = source->pan_4;
+    if (pan <= -20000 && pan >= -20007) return kPanModeBase | uint32_t(-20000 - pan + 1);
+    if (pan >= 0) return uint32_t(pan % 360);
+    const uint32_t reg = uint32_t(-pan);
+    if (reg < 5) return uint32_t(WrapAngle360(RegisterToDegrees(instance->registers_164[reg - 1])));
+    if (reg > 5 && reg < 0x46) return uint32_t(WrapAngle360(RegisterToDegrees(r8::g_globalRegisters[reg])));
+    return uint32_t(WrapAngle360(small2::R250Next() % 360));
 }
 
 }  // namespace snd::r26

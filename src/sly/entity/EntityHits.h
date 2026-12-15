@@ -20,7 +20,20 @@ class Entity;
 class ScriptedEntity;
 
 struct EntityHitRecord {
+    // The console's records are small polymorphic classes (base vtable
+    // 0x00B0DABC, the kinds 0x00B0DACC, 0x00B0DADC, 0x00B12698 and
+    // 0x00B126A8) whose destructors only reset the vtable to the base one;
+    // the port's single record needs none of them.
     // @func 0x00733D60 EntityHitRecord::~EntityHitRecord
+    // @func 0x00737694 EntityHitRecord::~EntityHitRecord (deleting)
+    // @func 0x007375FC EntityHitRecord::~EntityHitRecord (base)
+    // @func 0x0073760C EntityHitRecord::~EntityHitRecord (base, deleting)
+    // @func 0x00733D50 EntityHitRecord::~EntityHitRecord (impact record 0x00B0DACC)
+    // @func 0x00737650 EntityHitRecord::~EntityHitRecord (impact record, deleting)
+    // @func 0x00746994 EntityHitRecord::~EntityHitRecord (record 0x00B12698)
+    // @func 0x007473A8 EntityHitRecord::~EntityHitRecord (record 0x00B12698, deleting)
+    // @func 0x007469A4 EntityHitRecord::~EntityHitRecord (record 0x00B126A8)
+    // @func 0x007473EC EntityHitRecord::~EntityHitRecord (record 0x00B126A8, deleting)
     ~EntityHitRecord() = default;
 
     enum Flags : uint16_t {
@@ -34,6 +47,15 @@ struct EntityHitRecord {
     // direction, damage and knockback (0x007358D4).
     void SetKnockback(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
                       const ape::Vec3& direction, float amount, float knockback);
+
+    // An impact hit (category 1): `source` (marked FromPlayer when it is a
+    // player), reaction, damage bits, optionally deferrable, hit position,
+    // direction away from the source, second direction, damage, push, the
+    // side bits (bit 31 / bit 30 of flags_48) and the melee attack that hit
+    // (0x0074DAC4).
+    void SetImpact(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable, const ape::Vec3& position,
+                   const ape::Vec3& direction, const ape::Vec3& direction2, float damage, float push, bool side31,
+                   bool side30, const components::CombatAttack* attack);
 
     // Category (bits 13-15 of the flags). NOTE: the meaning of the
     // categories is not decoded; 3 is the plain knockback hit.

@@ -69,6 +69,40 @@
 namespace sly {
 namespace entity {
 
+// @func 0x00146870 Character::HasGroundAtEdge
+bool Character::HasGroundAtEdge(bool ahead)
+{
+    constexpr float kMargin = 0.2f;
+    constexpr float kRayHalfLength = 0.5f;
+    constexpr uint32_t kGroundFilterInfo = 8;
+    ape::Vec3 halfSize{0.0f, 0.0f, 0.0f, 0.0f};
+    float offsetZ = 0.0f;
+    if (auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00())) {
+        halfSize = physics->CollisionSize();
+        offsetZ = physics->CollisionOffset().z;
+    }
+    const ape::Vec3& side = transform.xAxis;
+    const ape::Vec3& forward = transform.zAxis;
+    const ape::Vec3& origin = transform.translation;
+    const float along = offsetZ + (ahead ? 1.0f : -1.0f) * (halfSize.z + kMargin);
+    const ape::Vec3 middle{origin.x + forward.x * along, origin.y + forward.y * along,
+                           origin.z + forward.z * along, 0.0f};
+    const float across = halfSize.x + kMargin;
+    const ape::Vec3 points[3] = {
+        {middle.x - side.x * across, middle.y - side.y * across, middle.z - side.z * across, 0.0f},
+        middle,
+        {middle.x + side.x * across, middle.y + side.y * across, middle.z + side.z * across, 0.0f},
+    };
+    bool grounded = true;
+    for (const ape::Vec3& p : points) {
+        physics::RayHit hit;
+        if (!physics::CastRayClosest({p.x, p.y + kRayHalfLength, p.z, 0.0f}, {p.x, p.y - kRayHalfLength, p.z, 0.0f},
+                                     kGroundFilterInfo, hit))
+            grounded = false;
+    }
+    return grounded;
+}
+
 namespace {
 
 using components::CombatAttack;

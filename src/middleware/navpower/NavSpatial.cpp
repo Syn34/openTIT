@@ -1,4 +1,7 @@
 #include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavRound26.h"
+
+#include <new>
 
 #include <algorithm>
 #include <cfloat>
@@ -12,7 +15,10 @@
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavRound23.h"
 
 namespace navpower::spatial {
 
@@ -808,6 +814,72 @@ RegionGraph::RegionGraph() {
     nodes_18.category = r13::g_wordArrayCategory;
 }
 
+namespace {
+bool RegionExcluded(const RegionNode& n, const RegionFilter& f) {
+    return f.mode_0 == 0 ? (n.flags_10 & f.exclusion_4) != 0 : (f.exclusion_4 & ~n.flags_10) == 0;
+}
+}  // namespace
+
+RegionNode* RegionGraph::NodeFor(uint32_t region) {
+    while (nodes_18.count <= int32_t(region)) nodes_18.PushBack(nullptr);
+    RegionNode*& node = nodes_18.data[region];
+    if (!node) {
+        // NOTE: category 0x011AD254 in the original.
+        node = static_cast<RegionNode*>(Heap().Allocate(sizeof(RegionNode), r13::g_wordArrayCategory));
+        *node = RegionNode{};
+        node->owner_0 = self_14;
+        node->stamp_4 = self_14->stamp_28;
+        node->region_8 = region;
+        node->flags_10 = 0xFFFF;
+        node->linkCategory_24 = r13::g_wordArrayCategory;
+    }
+    return node;
+}
+
+// @func 0x0065FDA0 RegionGraph::IsRegionReachable
+bool RegionGraph::IsRegionReachable(uint32_t from, uint32_t to, const RegionFilter* filter) {
+    if (from == to) return true;
+    const uint32_t stamp = ++stamp_28;
+    // NOTE: the original wrote through a null start node when `from` was not a region.
+    if (from > kMaxRegion) return false;
+    RegionNode* start = NodeFor(from);
+    RegionNode* target = to <= kMaxRegion ? NodeFor(to) : nullptr;
+
+    int32_t capacity = 100;
+    auto** queue = static_cast<RegionNode**>(Heap().Allocate(capacity * sizeof(RegionNode*), r13::g_wordArrayCategory));
+    int32_t read = 0, end = 0;
+    start->stamp_4 = stamp;
+    queue[end++] = start;
+    bool found = false;
+    while (read != end && !found) {
+        const RegionNode* node = queue[read++];
+        const bool nodeExcluded = RegionExcluded(*node, *filter);
+        for (int32_t i = 0; i < node->linkCount_1C; ++i) {
+            const RegionLink& link = node->links_18[i];
+            RegionNode* next = link.node_0;
+            if (next->stamp_4 == stamp) continue;
+            if (RegionExcluded(*next, *filter) && !nodeExcluded) continue;
+            if (next->inclusion_14 != 0 && (next->inclusion_14 & filter->inclusion_8) == 0) continue;
+            if (!link.open_4 && (link.mask_8 & filter->linkMask_C) == 0) continue;
+            if (next == target) {
+                found = true;
+                break;
+            }
+            next->stamp_4 = stamp;
+            queue[end++] = next;
+            if (end >= capacity) {
+                capacity *= 2;
+                auto** grown = static_cast<RegionNode**>(Heap().Allocate(capacity * sizeof(RegionNode*), r13::g_wordArrayCategory));
+                std::memcpy(grown, queue, end * sizeof(RegionNode*));
+                Heap().Free(queue);
+                queue = grown;
+            }
+        }
+    }
+    Heap().Free(queue);
+    return found;
+}
+
 // @func 0x0065EFA4 RegionFlood::ExpandNext
 void RegionFlood::ExpandNext() {
     const RegionNode* from = *read_C++;
@@ -1275,19 +1347,19 @@ float MaxDistanceFrom(const Vec3* points, int32_t count, const Vec3& center) {
 }
 
 namespace {
-SpaceGraphs* LayerGraphs(const area::SpaceGraphs& graphs, uint32_t layer) {
+SpaceGraphs* LayerGraphs(const area::PlanLayerTable& graphs, uint32_t layer) {
     if (layer > 31) return nullptr;
     // NOTE: the plan layer object doubles as the graph index owner (SpaceGraphs view).
-    return reinterpret_cast<SpaceGraphs*>(const_cast<area::PlanLayer*>(graphs.table_4->layers_8[layer]));
+    return reinterpret_cast<SpaceGraphs*>(const_cast<area::PlanLayer*>(graphs.layers_8[layer]));
 }
 }  // namespace
 
-SpaceGraphs* GraphsOfLayer(const area::SpaceGraphs& graphs, uint32_t layer) {
+SpaceGraphs* GraphsOfLayer(const area::PlanLayerTable& graphs, uint32_t layer) {
     return LayerGraphs(graphs, layer);
 }
 
 // @func 0x0061B6E0 FindClosestAreasInLayer
-void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+void FindClosestAreasInLayer(const area::PlanLayerTable& graphs, const Vec3& localPos, uint32_t layer,
                              const AreaFilter* filter, float radius, int32_t limit,
                              HeapArray<const Area*>& out) {
     if (SpaceGraphs* g = LayerGraphs(graphs, layer)) FindClosestAreas(*g, localPos, filter, radius, limit, out);
@@ -1304,21 +1376,66 @@ const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter*
 }
 
 // @func 0x0061C4A0 FindClosestAreaInLayer
-const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+const Area* FindClosestAreaInLayer(const area::PlanLayerTable& graphs, const Vec3& localPos, uint32_t layer,
                                    const AreaFilter* filter) {
     SpaceGraphs* g = LayerGraphs(graphs, layer);
     return g ? FindClosestArea(*g, localPos, filter, g_closestAreaSearchRadius) : nullptr;
 }
 
 // @func 0x00618C18 FindClosestReachableAreasInLayer
-void FindClosestReachableAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& p, const Area& start,
+void FindClosestReachableAreasInLayer(const area::PlanLayerTable& graphs, const Vec3& p, const Area& start,
                                       const RegionFilter* filter, float radius, int32_t limit,
                                       HeapArray<const Area*>& out) {
     if (SpaceGraphs* g = LayerGraphs(graphs, start.PlanLayer())) FindClosestReachableAreas(*g, p, start, filter, radius, limit, out);
 }
 
+// @func 0x00616C30 InitLayerGraphs
+void InitLayerGraphs(SpaceGraphs* layer, const void* space, uint32_t field4) {
+    layer->space_0 = space;
+    layer->field_4 = field4;
+    layer->field_8 = layer->field_C = layer->field_10 = 0;
+    layer->graphCount_18 = 0;
+    layer->slotCount_1C = 0;
+    layer->searchWorkspace_4020 = nullptr;
+    GraphIndex& index = layer->index_4024;
+    index.owner_0 = nullptr;
+    index.unindexed_8 = {};
+    index.dirty_C = 0;
+    index.pad_10[0] = r13::g_wordArrayCategory;  // NOTE: category of the unindexed list
+    index.pad_10[1] = 0;
+    index.pending_18 = 0;
+    index.pad_1C[0] = index.pad_1C[1] = 0;     // graph-set version
+    layer->indexFrozen_4048 = false;
+    // NOTE: the tree is the 0x1C-byte range holder of the original.
+    auto* tree = static_cast<r8::RangeHolder*>(Heap().Allocate(sizeof(Bvh), r13::g_wordArrayCategory));
+    tree->Init();
+    index.tree_4 = reinterpret_cast<Bvh*>(tree);
+    void* regions = Heap().Allocate(sizeof(RegionGraph), r8::g_listCategory);  // NOTE: category 0x011AD254
+    layer->regions_14 = new (regions) RegionGraph();
+    for (GraphBounds*& slot : layer->slots_20) slot = nullptr;
+    index.owner_0 = layer;
+    layer->searchWorkspace_4020 = r22::CreateSearchWorkspace(layer);
+}
+
+// @func 0x00627D08 IsAreaReachableFromArea
+bool IsAreaReachableFromArea(const area::PlanLayerTable& graphs, const Area* from, const Area* to,
+                             const RegionFilter* filter) {
+    if (!from || !to) return false;
+    if (from->PlanLayer() != to->PlanLayer()) {
+        async::ReportError(
+            "IsAreaReachableFromArea does not work between different layers. (Called with layer=%d and layer=%d.)\n",
+            from->PlanLayer(), to->PlanLayer());
+        return false;
+    }
+    SpaceGraphs* layer = LayerGraphs(graphs, to->PlanLayer());
+    if (!layer) return false;
+    const uint32_t a = RegionOf(*from), b = RegionOf(*to);
+    if (a == b) return true;
+    return layer->regions_14->IsRegionReachable(a, b, filter);
+}
+
 // @func 0x00618C5C FindClosestReachableArea
-const Area* FindClosestReachableArea(const area::SpaceGraphs& graphs, const Vec3& p, const Area* start,
+const Area* FindClosestReachableArea(const area::PlanLayerTable& graphs, const Vec3& p, const Area* start,
                                      const RegionFilter* filter) {
     if (!start) return nullptr;
     SpaceGraphs* g = LayerGraphs(graphs, start->PlanLayer());
@@ -1343,6 +1460,10 @@ template struct PodArray<PodWords<13>>;
 template struct PodArray<NearestEntry>;
 template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;
+template struct PodArray<r23::DeferringBehaviorObject::HeldRef>;
 template struct PodArray<Mover*>;
+template struct PodArray<r26::LocalCorner>;
+template struct PodArray<r26::PathStepLink>;
+template struct PodArray<spaces::Trackable*>;
 
 }  // namespace navpower::spatial

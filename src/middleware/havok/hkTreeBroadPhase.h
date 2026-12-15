@@ -36,6 +36,9 @@ public:
     int getAabbCacheSize() const override;
     void calcAabbCache(const Aabb& aabb, BroadPhaseAabbCache* cacheOut) const override;
     void calcAabbCache(const Array<Collidable*>& overlapping, BroadPhaseAabbCache* cacheOut) const override;
+    // Not supported by the tree: warns and reports no shift.
+    void shiftBroadPhase(const Vector4& shiftDistance, Vector4& effectiveShiftDistanceOut,
+                         Array<Collidable*>& newCollidablesOutsideTheBroadPhase);
 
 private:
     std::uint32_t m_capabilities = 0;                          // +0x0C

@@ -346,7 +346,7 @@ void MinigameB206A8::Reset()
         if (g_spawnManager) {
             if (SpawnGroup* group = g_spawnManager->FindGroup(kSpawnGroup_Bonus)) {
                 for (Spawner* spawner = group->firstSpawner; spawner; spawner = spawner->nextInGroup) {
-                    if (WorldObjectNameHash(spawner->spawnPoint) == kSpawnPoint_Bonus &&
+                    if (spawner->PointKey() == kSpawnPoint_Bonus &&
                         game::GetJobManager()->MaskSpawnerAvailable(spawner, player.index))
                         spawner->Deactivate(false);
                 }
@@ -492,7 +492,7 @@ void MinigameB206A8::Update(entity::RigidProp* ball, float dt)
         if (ball->pickups == 4 && g_spawnManager) {
             if (SpawnGroup* group = g_spawnManager->FindGroup(kSpawnGroup_Bonus)) {
                 for (Spawner* spawner = group->firstSpawner; spawner; spawner = spawner->nextInGroup) {
-                    if (WorldObjectNameHash(spawner->spawnPoint) != kSpawnPoint_Bonus ||
+                    if (spawner->PointKey() != kSpawnPoint_Bonus ||
                         !game::GetJobManager()->MaskSpawnerAvailable(spawner, GetGame()->players[0].index))
                         continue;
                     spawner->Activate();
@@ -905,7 +905,7 @@ void MinigameB206A8::UpdateFallen(entity::RigidProp* ball, float dt)
 {
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(ball->GetAnimScript());
     script->Update(dt);
-    if (script->GetState() && script->GetState()->GetNameHash() == kBall_FellDone && g_game->GetState(1) != 5)
+    if (script->StateNameHash() == kBall_FellDone && g_game->GetState(1) != 5)
         g_game->ChangeState(1, 5);
     void* body = BallBody(ball);
     StopBall(body);

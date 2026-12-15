@@ -82,7 +82,7 @@ int32_t ServiceStreamRequest() {
                                     "src/common/snd_stream_threading.cpp", 0x74F, request->path_190);
                         failed = true;
                     } else if (count != previous && count > 1 &&
-                               r26::AddSubStreams(stream->subStreamSet_6B8, stream, request->bytesPerSample_15, request->field_16, 1) != 0) {
+                               r26::AddSubStreams(stream, stream, request->bytesPerSample_15, request->field_16, 1) != 0) {
                         failed = true;
                     } else {
                         streaminst::ReapplyStreamParams(reinterpret_cast<streaminst::StreamInstance*>(handler));

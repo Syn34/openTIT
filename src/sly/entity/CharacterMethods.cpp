@@ -1231,7 +1231,7 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
     // Ignored hits: invulnerable or in the hit stun lockout (except from
     // environment sources), already dead, using a locked gadget, or the
     // character is out of play.
-    const bool lockedOut = IsInvulnerable() || (combat && (combat->field_28 & components::CombatComponent::kWord_12)) ||
+    const bool lockedOut = IsInvulnerable() || (combat && combat->Switch12()) ||
                            field_1B4 > 0.0f;
     const bool stunnable = !source || !source->HasTypeBit(kType_EnvSourceBit);
     if (!(health > 0.0f) || (lockedOut && stunnable) || (gadget && gadget->IsLocked()) ||
@@ -1330,7 +1330,7 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
         levels::ai::GetAIManager()->RestartAttackRecovery();
 
     // Small hits do not interrupt a running reaction.
-    if (!combat || (amount < health && ((combat->field_28 & components::CombatComponent::kWord_Reacting) || amount < combat->value44))) {
+    if (!combat || (amount < health && (combat->IsReacting() || amount < combat->value44))) {
         takeDamage();
         return;
     }

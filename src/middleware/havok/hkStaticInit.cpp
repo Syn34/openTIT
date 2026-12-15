@@ -209,6 +209,9 @@ const SingletonRecord hkReferencedObjectLockSingleton = {"hkReferencedObjectLock
 // @func 0x007DD54C _GLOBAL__I_hkDummySingleton (static init: hkDummySingletonSingleton)
 const SingletonRecord hkDummySingletonSingleton = {"hkDummySingleton", true};
 
+// @func 0x0085EC64 _GLOBAL__I_hkDebugDisplay (static init: hkDebugDisplaySingleton)
+const SingletonRecord hkDebugDisplaySingleton = {"hkDebugDisplay", true};
+
 // @func 0x007DE490 _GLOBAL__I_hkError (static init: hkErrorSingleton)
 const SingletonRecord hkErrorSingleton = {"hkError", false};
 
@@ -241,6 +244,15 @@ const SingletonRecord hkSerializeDeprecatedSingleton = {"hkSerializeDeprecated",
 // @func 0x00854C08 _GLOBAL__I_hkAlignSceneToNodeOptions (static init: hkAlignSceneToNodeOptionsClass, hkAlignSceneToNodeOptionsTypeInfo)
 const Class reflect::hkAlignSceneToNodeOptionsClass = Class("hkAlignSceneToNodeOptions", &reflect::hkReferencedObjectClass, 24, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, nullptr, 0, 0);
 const TypeInfoRecord hkAlignSceneToNodeOptionsTypeInfo = {"hkAlignSceneToNodeOptions", "!hkAlignSceneToNodeOptions", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 24};
+
+// @func 0x0085587C _GLOBAL__I_hkxAttributeGroup (static init: hkxAttributeGroupClass, hkxAttributeGroupTypeInfo)
+void cleanupAttributeGroup(void* obj);
+const Class hkxAttributeGroupClass = Class("hkxAttributeGroup", nullptr, 16, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, nullptr, 0, 0);
+const TypeInfoRecord hkxAttributeGroupTypeInfo = {"hkxAttributeGroup", "!hkxAttributeGroup", FinishKind::ViaConstructor, CleanupKind::Function, &cleanupAttributeGroup, 16};
+
+// @func 0x0085A2BC _GLOBAL__I_hkxSparselyAnimatedString (static init: hkxSparselyAnimatedStringClass, hkxSparselyAnimatedStringTypeInfo)
+const Class hkxSparselyAnimatedStringClass = Class("hkxSparselyAnimatedString", &reflect::hkReferencedObjectClass, 32, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, nullptr, 0, 0);
+const TypeInfoRecord hkxSparselyAnimatedStringTypeInfo = {"hkxSparselyAnimatedString", "!hkxSparselyAnimatedString", FinishKind::RestoreVtable, CleanupKind::Virtual, nullptr, 32};
 
 // @func 0x00855E54 _GLOBAL__I_hkxBlobMeshShape (static init: hkxBlobMeshShapeClass, hkxBlobMeshShapeTypeInfo)
 const TypeInfoRecord hkxBlobMeshShapeTypeInfo = {"hkxBlobMeshShape", "!hkxBlobMeshShape", FinishKind::RestoreVtable, CleanupKind::Virtual, nullptr, 32};

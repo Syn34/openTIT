@@ -70,6 +70,11 @@ public:
 // carry tuning; 0x1E0 bytes).
 class MoveSettingsBlock : public TunableBlock {
 public:
+    MoveSettingsBlock() = default;
+    MoveSettingsBlock(const MoveSettingsBlock&) = default;
+    // Copies every setting (a parent definition's block into a child's).
+    // @func 0x0074B228 MoveSettingsBlock::operator=
+    MoveSettingsBlock& operator=(const MoveSettingsBlock&) = default;
     ~MoveSettingsBlock() override;
     void LoadDefaults() override;
     bool Reload() override;

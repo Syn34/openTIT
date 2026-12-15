@@ -978,6 +978,19 @@ public:
     // Slot 16: true while the global value 0x010854AC is not above zero.
     // NOTE: the value's meaning is unknown.
     bool Slot16() override;
+    // Slot 21 (0x003DF4D0), the game ends: the item collect HUD lifetime
+    // comes back, the pause backdrop goes off at once, the round's score is
+    // carried over, the fixed camera comes off the game camera when on top,
+    // the level's light distances come back and the score HUD hides.
+    void Slot21() override;
+    // Item collect HUD lifetime replaced during the game (0x01089D04; saved
+    // by Reset).
+    static float s_savedHudCollectLifetime;
+    // Slot 20 (0x003DEE58), a new game: HUD lifetime saved and zeroed,
+    // remembered figures forgotten, state 0, far light distances, player 0
+    // becomes the ship (full health), the arcade table and carried score
+    // are shown, the crowd lists are emptied and the "play" prompt shows.
+    void Reset() override;
 
     // Slot 9 (0x003E1020), the game's states (layer 0):
     //  0 set-up: each player's figure is placed on its ground point (0.7 up,

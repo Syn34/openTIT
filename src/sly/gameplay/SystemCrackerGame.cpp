@@ -25,9 +25,14 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/gameplay/BvpTuning.h"
 #include "sly/gameplay/Sequencer.h"
+#include "sly/tuning/RemoteItemTuning.h"
+#include "sly/tuning/GameTuning.h"
+#include "ape/world/ApeWorldHooks.h"
+#include "ape/core/ApeSystem.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/physics/PhysicsWorld.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -722,6 +727,114 @@ bool MinigameB20630::OnMessage(const Message& message)
     default:
         return true;
     }
+}
+
+} // namespace gameplay
+} // namespace sly
+
+namespace sly {
+namespace gameplay {
+
+float MinigameB20630::s_savedHudCollectLifetime = 0.65f;
+
+// @func 0x003DEE58 MinigameB20630::Reset
+void MinigameB20630::Reset()
+{
+    SlyGame* sly = GetGame();
+    g_value10854AC = 0.0f;
+    overlayItems.Clear();
+    s_savedHudCollectLifetime = g_itemCollectHudCollectLifetimeMax.Get();
+    g_itemCollectHudCollectLifetimeMax.SetFloat(0.0f);
+    figureHealth.clear();
+    mainCamera = nullptr;
+    SetState(0, kState_Setup);
+
+    // The whole board stays lit: lights relink only far away.
+    ape::world::g_lightNoRescanDist = 200.0f;
+    ape::world::g_lightNoUpdateDist = 250.0f;
+    ape::world::g_lightNoRescanDistSq = 200.0f * 200.0f;
+    ape::world::g_lightNoUpdateDistSq = 250.0f * 250.0f;
+
+    CloseOverlay();
+    overlayShown = false;
+    newHighScore = false;
+    field_8C = false;
+    playing = true;
+    leaving = false;
+
+    // Player 0 flies the ship, at full health.
+    GamePlayer& player = sly->players[0];
+    if (!player.character)
+        sly->SwitchPlayerCharacter(player, ape::HashNameNoCase("SystemCracker_Ship"), nullptr, false, false, false,
+                                   false, true);
+    if (auto* ship = static_cast<entity::ScriptedEntity*>(player.character)) {
+        ship->classBits |= 1;
+        ship->health = std::max(ship->maxHealth, 0.0f);
+    }
+
+    if (LevelFlag(kLevelFlag_Arcade)) {
+        const LevelParams* level = Level();
+        auto& table = game::CurrentProgress().arcade[level->field_15CC];
+        if (hud::HudObject* board = hud::Find(kHud_PauseOverlay)) {
+            for (int row = 0; row < 5; ++row) {
+                char shown[5] = {};
+                std::memcpy(shown, table.initials[row], 4);
+                hud::SetFieldText(board, ape::TempFormat("%d.", row + 1), uint32_t(4 + row * 3));
+                hud::SetFieldText(board, ape::TempFormat("%d", table.scores[row]), uint32_t(5 + row * 3));
+                hud::SetFieldText(board, shown, uint32_t(6 + row * 3));
+            }
+        }
+        // The score carries over from the previous level only where the
+        // level says so; the ship's own counter mirrors it.
+        const int32_t carried = LevelFlag(kLevelFlag_Bit20) ? int32_t(MinigameB20748::s_savedA4) : 0;
+        if (!carried)
+            MinigameB20748::s_savedA4 = 0;
+        field_64 = uint32_t(carried);
+        entity::Entity* ship = player.character;
+        if (ship && ship->HasTypeBit(kTypeBit_Figure))
+            static_cast<entity::TargetableA*>(ship)->comboScore = carried;
+    }
+
+    crowd.Reset();
+    // NOTE: the console also installs the System Cracker collision filter
+    // (0x003E2B00) on the Havok world here; sly/physics has no filter hook.
+
+    if (hud::HudObject* board = hud::Find(kHud_PauseOverlay)) {
+        board->SetFieldText("$BUTTON_X $ArcadePlay", 0x13);
+        board->SetFieldVisible(true, 0x14);
+    }
+}
+
+// @func 0x003DF4D0 MinigameB20630::Slot21
+void MinigameB20630::Slot21()
+{
+    constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
+    g_itemCollectHudCollectLifetimeMax.SetFloat(s_savedHudCollectLifetime);
+
+    // The pause backdrop goes off at once.
+    g_game->blur.Start(g_gamePauseScreenBlurIntensity.Get(), 0.0f, 0.0f, uint32_t(g_gamePauseScreenBlurDepth.Get()),
+                       true);
+    g_game->desaturation.Set(1.0f, 0.0f, 0.0f, g_gamePauseScreenDesatColor.Get(), kWhite, 2, 0, true, backdropSlot);
+    MinigameB20748::s_savedA4 = field_64;
+
+    if (GetGame()->players[0].character) {
+        entity::GameCamera* camera = GetGame()->camera;
+        if (camera && mainCamera && camera->TopMode() == mainCamera)
+            camera->RemoveMode(-1.0f, mainCamera);
+    }
+
+    // The level's own light distances come back.
+    const float rescan = ape::g_engineConfig.lightNoRescanDist;
+    const float update = ape::g_engineConfig.lightNoUpdateDist;
+    ape::world::g_lightNoRescanDist = rescan;
+    ape::world::g_lightNoUpdateDist = update;
+    ape::world::g_lightNoRescanDistSq = rescan * rescan;
+    ape::world::g_lightNoUpdateDistSq = update * update;
+
+    hud::ShowByName(kHud_Score, false, true, false);
+    // NOTE: the console also installs the System Cracker collision filter
+    // (0x003E2B00) on the level's Havok world here; the port's physics has
+    // no filter hook.
 }
 
 } // namespace gameplay

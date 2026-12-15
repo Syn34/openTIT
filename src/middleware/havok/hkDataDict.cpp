@@ -160,9 +160,20 @@ RealArray::~RealArray() = default;
 // @func 0x0081A738 CstringArrayImplementation::~CstringArrayImplementation (deleting)
 CstringArray::~CstringArray() = default;
 
-// @func 0x0081AAB4 PointerArrayImplementation::~PointerArrayImplementation
-// @func 0x0081A9C8 PointerArrayImplementation::~PointerArrayImplementation (deleting)
-PointerArray::~PointerArray() = default;
+// @func 0x0081AAB4 BasicArrayImplementation<hkDataObjectImpl*>::~BasicArrayImplementation
+// @func 0x0081A9C8 BasicArrayImplementation<hkDataObjectImpl*>::~BasicArrayImplementation (deleting)
+BasicArrayOfObjects::~BasicArrayOfObjects() = default;
+
+// @func 0x0081AB58 PointerArrayImplementation::~PointerArrayImplementation
+// @func 0x00813D10 PointerArrayImplementation::~PointerArrayImplementation (deleting)
+PointerArray::~PointerArray()
+{
+    DataRefCounted** data = m_elements.data();
+    for (int i = 0; i < m_elements.size(); ++i) {
+        if (data[i])
+            data[i]->removeReference();
+    }
+}
 
 // @func 0x0081A548 BasicArrayImplementation<hkDataArrayImpl*>::~BasicArrayImplementation
 // @func 0x0081A45C BasicArrayImplementation<hkDataArrayImpl*>::~BasicArrayImplementation (deleting)
@@ -240,6 +251,14 @@ int RealArrayView::getUnderlyingStorage(Storage& out) const
 void RealArrayView::setAll(const float* values, int n)
 {
     std::memcpy(m_data, values, std::size_t(n) * sizeof(float));
+}
+
+// @func 0x0081B654 VariableIntArrayImplementation::~VariableIntArrayImplementation
+// @func 0x0081B860 VariableIntArrayImplementation::~VariableIntArrayImplementation (deleting)
+VariableIntArray::~VariableIntArray()
+{
+    m_ints.release(allocator());
+    m_wideInts.release(allocator());
 }
 
 // @func 0x0080FC30 VariableIntArrayImplementation::getUnderlyingStorage
@@ -410,5 +429,22 @@ const void* WorldDict::findClass(const char* name) const
         return nullptr;
     return reinterpret_cast<const void*>(m_tracker->classesByName->getWithDefault(name, 0));
 }
+
+} // namespace hk::data
+
+namespace hk::data {
+namespace {
+// hkDataObjectDict.cpp's InternedStringRefCounted: a counted, interned string. The
+// file keeps one empty instance that stands for "no string" (memory size 0xC, one
+// reference, no characters).
+class InternedStringRefCounted : public hk::ReferencedObject {
+public:
+    const char* string = nullptr;
+};
+} // namespace
+
+// @func 0x008128FC _GLOBAL__I_hkDataObjectDict (static init: the empty interned string)
+// @func 0x008128EC _GLOBAL__D_hkDataObjectDict (static destruction: the empty interned string)
+InternedStringRefCounted g_emptyInternedString;
 
 } // namespace hk::data

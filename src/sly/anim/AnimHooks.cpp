@@ -622,6 +622,24 @@ void HkSkeletonSampleIntoPose(HkaAnimatedSkeleton* skeleton, HkaPose* pose)
     }
 }
 
+// The number of annotations (over every track) whose time lies in [time, time + dt);
+// when that span runs past the end of the clip, those before the wrapped-around end
+// count too.
+// @func 0x00A64EF8 hkaAnimation::getNumAnnotations
+uint32_t HkAnimationGetNumAnnotations(const HkaAnimation* animation, float time, float dt)
+{
+    const float end = time + dt;
+    const float wrappedEnd = end > animation->duration ? end - animation->duration : -3.4028235e38f;
+    uint32_t count = 0;
+    for (const HkaAnimation::Track& track : animation->tracks) {
+        for (const HkaAnnotation& a : track.annotations) {
+            if ((time <= a.time && a.time < end) || a.time < wrappedEnd)
+                ++count;
+        }
+    }
+    return count;
+}
+
 // Havok hkaAnimation::getAnnotations: the annotations whose time lies in the
 // span played from `time` over `dt` (wrapping at the clip ends).
 uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt, HkaAnnotation* out,

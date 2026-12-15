@@ -11,6 +11,14 @@ namespace camera {
 // What a camera mode produces each frame and the game camera eases toward
 // (console block of 0x64 bytes, e.g. GameCamera +0x1E0).
 struct CameraViewState {
+    CameraViewState() = default;
+    // A view of `m` with field of view `fovDegrees` and focus distance
+    // `focus`, effects off.
+    // @func 0x00735E60 CameraViewState::CameraViewState
+    CameraViewState(const ape::Matrix34& m, float fovDegrees, float focus)
+        : transform(m), fov(fovDegrees), focusDistance(focus)
+    {
+    }
     // Camera orientation and position; the z axis is the look direction (the
     // camera's world object and the renderer use x and z negated).
     ape::Matrix34 transform = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };

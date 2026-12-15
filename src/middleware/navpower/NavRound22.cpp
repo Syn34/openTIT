@@ -11,7 +11,9 @@
 #include "middleware/havok/hkMemory.h"
 #include "middleware/navpower/BfxDebug.h"
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavReplayRead.h"
+#include "middleware/navpower/NavPlayback.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavTune.h"
 
@@ -234,6 +236,44 @@ void SmallArrayBase::Reserve(int32_t numElements, int32_t elemSize) {
 
 // @func 0x00A7AF98 SmallArrayBase::Grow
 void SmallArrayBase::Grow(int32_t elemSize) { Reserve(size_4 ? size_4 * 2 : 1, elemSize); }
+
+uint32_t g_nextLinkReservationId = 0;
+
+namespace {
+// The custom link as the reservation sees it: replay id at +0x5C, usage record at +0x60.
+struct ReservedLinkView : refs::ObjectWithBlock {
+    uint8_t pad_8[0x5C - 0x8];
+    uint32_t replayId_5C;
+    LinkUsage* usage_60;
+};
+}  // namespace
+
+// @func 0x006C07EC LinkReservation::LinkReservation
+LinkReservation::LinkReservation(refs::ObjectWithBlock* link, bool silent) {
+    refs::RefPtr ref{nullptr};
+    ref.InitFromObject(link);
+    link_8 = ref.block;
+    released_C = silent;
+    replayId_10 = g_nextLinkReservationId++;
+    if (!link) return;
+    auto* view = reinterpret_cast<ReservedLinkView*>(link);
+    if (!silent) replay::LogCreateLinkReservation(view->replayId_5C, replayId_10);
+    // The usage record (vtable 0x00F2C950) is created on first use.
+    r13::EnsureLazyPair(reinterpret_cast<r13::LazyPairOwner*>(link));
+    ++view->usage_60->reservations_8;
+}
+
+// @func 0x006A97D8 UseCustomLink
+void UseCustomLink(refs::RefPtr& slot, refs::ObjectWithBlock* link) {
+    if (!link) return;
+    if (slot.block && slot.block->object_0) {
+        auto* previous = reinterpret_cast<ReservedLinkView*>(slot.block->object_0);
+        if (previous->usage_60 && previous->usage_60->users_4 > 0) --previous->usage_60->users_4;
+    }
+    r13::EnsureLazyPair(reinterpret_cast<r13::LazyPairOwner*>(link));
+    slot.SetObject(link);  // NOTE: inline in the original, without the lock
+    ++reinterpret_cast<ReservedLinkView*>(link)->usage_60->users_4;
+}
 
 // @func 0x006C23D8 LinkReservation::~LinkReservation
 // @func 0x006C2248 LinkReservation::~LinkReservation  (deleting destructor)
@@ -542,6 +582,18 @@ bool PlayMoverMoveInDirection(RecordReader& r) {
     return true;
 }
 
+// @func 0x006B1DD4 PlayMoverGetClosestReachablePos
+bool PlayMoverGetClosestReachablePos(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    Vec3 pos{};
+    r.ReadVec3("pos", &pos);
+    spaces::AreaRef start;
+    ReadAreaHandle(r, start);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->GetClosestReachablePosFrom(pos, &start);
+    start.Clear();
+    return true;
+}
+
 // @func 0x006B1C30 PlayMoverSwapToDefaultJump
 bool PlayMoverSwapToDefaultJump(RecordReader& r) {
     const uint32_t id = ReadReplayId(r);
@@ -562,6 +614,20 @@ bool PlayRepulsorSetRadiusData(RecordReader& r) {
     data.innerCushion = data.outerCushion;
     ReadRadiusData(r, data);
     if (auto* rep = FindObject<api::Repulsor>(g_repulsorReplayIds, id)) rep->SetRadiusData(&data);
+    return true;
+}
+
+// @func 0x006C57D0 PlayNavigatorSetGoalPos
+bool PlayNavigatorSetGoalPos(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    Vec3 goal{};
+    r.ReadVec3("goalPos", &goal);
+    spaces::AreaRef area;
+    ReadAreaHandle(r, area);
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorSetGoalPos(reinterpret_cast<r23::NavigatorGoal*>(nav), goal, &area);
+    area.Clear();
     return true;
 }
 

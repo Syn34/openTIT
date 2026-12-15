@@ -11,6 +11,12 @@ int segmentOf(float t)
 {
     return t < 0.0f ? 0 : int(std::floor(t));
 }
+
+Vector4 normalized3(const Vector4& v)
+{
+    const float lenSq = v.lengthSquared3();
+    return lenSq > 0.0f ? v * (1.0f / std::sqrt(lenSq)) : Vector4{};
+}
 } // namespace
 
 // @func 0x0090D190 hkpLinearParametricCurve::hkpLinearParametricCurve
@@ -52,6 +58,58 @@ float LinearParametricCurve::getLengthFromStart(float t) const
     else if (i < 0)
         i = 0;
     return m_distance[i] + (m_distance[i + 1] - m_distance[i]) * (t - float(i));
+}
+
+// @func 0x0090E188 hkpLinearParametricCurve::getTangent
+void LinearParametricCurve::getTangent(float t, Vector4& tangentOut) const
+{
+    const int n = m_points.size();
+    int a = int(t);   // truncates towards zero
+    int b = a + 1;
+    float start;
+    if (b >= n) {
+        b = n - 1;
+        a = n - 2;
+        start = float(a);
+    } else if (a < 0) {
+        a = 0;
+        b = 1;
+        start = 0.0f;
+    } else {
+        start = float(a);
+    }
+    const float local = t - start;
+    const float s = m_smoothingFactor;
+    tangentOut = normalized3(m_points[b] - m_points[a]);
+
+    if (local < s && a > 0) {
+        --a;
+        --b;
+        const Vector4 previous = normalized3(m_points[b] - m_points[a]);
+        const float w = (s - local) * 0.5f / s;
+        tangentOut = normalized3(tangentOut + (previous - tangentOut) * w);
+    }
+    // NOTE: after the start blend a/b point one segment back, as on the console.
+    const float toEnd = float(b) - t;
+    if (toEnd < s && b < n - 1) {
+        const Vector4 next = normalized3(m_points[b + 1] - m_points[a + 1]);
+        const float w = (s - toEnd) * 0.5f / s;
+        tangentOut = normalized3(tangentOut + (next - tangentOut) * w);
+    }
+}
+
+// @func 0x0090D77C hkpLinearParametricCurve::getBinormal
+void LinearParametricCurve::getBinormal(float t, Vector4& binormalOut) const
+{
+    Vector4 tangent;
+    getTangent(t, tangent);
+    if (tangent.dot3({0.0f, 1.0f, 0.0f, 0.0f}) < 0.98f) {
+        binormalOut = normalized3(tangent.cross(m_dirNotParallelToTangentAlongWholePath));
+        return;
+    }
+    const Vector4 c0 = tangent.cross({1.0f, 0.0f, 0.0f, 0.0f});
+    const Vector4 c1 = tangent.cross({1.0f, 1.0f, 1.0f, 1.0f});
+    binormalOut = normalized3(c0.lengthSquared3() > c1.lengthSquared3() ? c0 : c1);
 }
 
 // @func 0x0090D278 hkpLinearParametricCurve::getPointsToDraw

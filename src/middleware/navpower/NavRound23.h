@@ -261,13 +261,14 @@ extern uint32_t g_staleTargetStamp;  // NOTE: global at 0x011AD334; forces the n
 struct TargetPair {
     uint32_t version_0;  // bumped on every change
     uint32_t pad_4;
-    const area::SpaceGraphs* graphs_8;  // graphs searched when resolving
+    const area::PlanLayerTable* graphs_8;  // space->Graphs()->table_4: plan-layer table searched when resolving
     uint32_t layer_C;                   // plan layer searched
     uint32_t graphStamp_10;             // NOTE: version of the graph data; newer forces a re-resolve
     spatial::AreaFilter filter_14;
     uint8_t pad_20[0x34 - 0x20];
     uint32_t filterStamp_34;            // NOTE: version of the filter; newer forces a re-resolve
-    uint8_t pad_38[0x40 - 0x38];
+    uint32_t pad_38;
+    uint32_t stamp_3C;                  // NOTE: a third version word checked against the cached path
     TrackedTarget first_40;
     TrackedTarget second_54;
     // First target resolved onto the nav graph.
@@ -276,6 +277,19 @@ struct TargetPair {
     uint32_t resolvedStamp_78;
     uint32_t pointStamp_7C;
     uint32_t areaStamp_80;
+    // Second target resolved onto an area reachable from the resolved first area.
+    Vec3 resolvedSecondPoint_84;
+    WeakProxy* resolvedSecondArea_90;
+    uint32_t secondStamp_94;
+    uint8_t pad_98[0xA8 - 0x98];
+    // Path found between the two resolved areas (filled by the planner): the areas it
+    // crosses and the links it takes ({link proxy, word}), valid while the stamps below hold.
+    spatial::PodArray<WeakProxy*> pathAreas_A8;
+    uint8_t pad_B8[0xC8 - 0xB8];
+    spatial::PodArray<spatial::PodWords<2>> pathLinks_C8;
+    uint32_t pathStamp_D8;
+    uint8_t pad_DC[0x110 - 0xDC];
+    uint64_t pathGraphVersion_110;  // layer graph-set version the path was built against
     // Each setter stores the point and object, unless the target is current (not stale),
     // the point moved less than the tolerance and the object is unchanged.
     void SetFirst(const Vec3& point, WeakTarget* object);
@@ -286,7 +300,14 @@ struct TargetPair {
     bool ResolveFirst();
     const Vec3* ResolvedFirstPoint();  // the resolved point, or the default vector
     const void* ResolvedFirstArea();   // the resolved area, or null
+    // Brings the resolved second target up to date: its own area when reachable from the
+    // first area, else the closest reachable area to the target point. A still-valid
+    // cached path keeps the current result. False when stale or nothing is reachable.
+    bool ResolveSecond();
+    const Vec3* ResolvedSecondPoint();  // the resolved second point, or the default vector
+    const void* ResolvedSecondArea();   // the resolved second area, or null
 private:
+    bool CachedPathValid(const area::Area* firstArea, const area::Area* secondArea) const;
     void Set(TrackedTarget& target, const Vec3& point, WeakTarget* object);
 };
 
@@ -416,26 +437,65 @@ struct PuppetBehavior : navpower::MoverBehaviour {
     Vec3 linkedPos_28;               // agent's nav-graph position, or zero when off the graph
     void SetTransform(const small3::Mat44& m);  // position and rotation from a transform
 };
+extern float g_jumpDefaultDuration;  // flight time used when the jump speed is zero
 // Jumping behaviour (vtable 0x00F2C848, 0xB0 bytes).
 struct TrackedItem;
+struct BehaviourAgent;
 struct OwnedObject {  // destroyed through vtable slot 1
     virtual void Slot0() {}
     virtual void Destroy() = 0;
 };
+// The mover tune's JumperTune block (MoverTune + 0x88).
+struct JumperTune {
+    float jumpSpeed_0;
+    float arcFraction_4;  // apex height per unit of jump speed (x4)
+    float turnBeforeJumpAngle_8;
+};
+// Jumping behaviour (vtable 0x00F2C848, 0xB0 bytes): flies the agent along a ballistic arc
+// from where it stands to a target transform (custom links). The flight has a turning phase
+// (rotation blends to the jump direction) and a flight phase (blends to the target rotation);
+// the position integrates the launch velocity under a constant "gravity" along the system
+// up vector.
 struct JumpingBehavior : small::Base00F2C668, navpower::MoverBehaviour {
     ~JumpingBehavior() override;
-    uint8_t* agentState_4;           // agent block + 0x88
-    BehaviourContext* context_8;
-    uint8_t pad_C[0x60 - 0xC];
+    const JumperTune* jumperTune_4;  // agent tune + 0x88
+    BehaviourAgent* agent_8;         // mover + 0x138
+    QuatBlend blend_C;               // rotation blend of the current phase
+    small3::QuatWxyz targetRotation_38;
+    float speed_48 = 0;              // horizontal jump speed in use
+    float defaultSpeed_4C = 0;       // tune jump speed x agent speed scale
+    float duration_50 = 0;           // whole flight time
+    float turnTime_54 = 0;           // first phase (rotate towards the jump direction)
+    float flightTime_58 = 0;         // remaining phase (rotate to the target rotation)
+    float gravity_5C = 0;            // acceleration along up (negative)
     Vec3 position_60;
-    uint8_t pad_6C[0x78 - 0x6C];
+    Vec3 targetPos_6C;
     small3::QuatWxyz rotation_78;
-    uint32_t field_94 = 0, field_98 = 0;
-    uint8_t flag_9C = 1, flag_9D = 0, flag_9E = 0;
-    OwnedObject* owned_A0 = nullptr;
-    refs::RefPtr ref_A4{nullptr};
-    WeakProxy* weak_A8 = nullptr;
-    TrackedItem* item_AC = nullptr;
+    Vec3 velocity_88;
+    float elapsed_94 = 0;
+    int32_t phase_98 = 0;            // 0 turning, 1 flying, 2 landed
+    uint8_t skipFrame_9C = 1;        // the first update after creation does nothing
+    uint8_t waiting_9D = 0;          // no motion while set
+    uint8_t flag_9E = 0;
+    refs::DetachingHolder* reservation_A0 = nullptr;  // r22::LinkReservation of the link
+    refs::RefPtr link_A4{nullptr};   // the custom link being used
+    WeakProxy* target_A8 = nullptr;  // object the landing point belongs to
+    TrackedItem* landingProbe_AC = nullptr;
+
+    // Current transform from rotation_78 / position_60 (vtable slot 8).
+    void CurrentTransform(small3::Mat44* out) const;
+    // Works out the arc from `from` to `to` at the given horizontal speed (default: tune
+    // speed x agent speed scale): flight time, launch velocity, gravity and phase times.
+    void ComputeArc(const small3::Mat44& from, const small3::Mat44& to, const float* speed);
+    // Starts a jump (vtable slot 22). `link` is the custom link used (reserved for the jump),
+    // `target` the object owning the landing point, `probeLanding` registers a ground probe
+    // at the landing point whose hit later moves the target.
+    void StartJump(const small3::Mat44& from, const small3::Mat44& to, bool waiting, refs::ObjectWithBlock* link,
+                   WeakTarget* target, const float* speed, bool probeLanding);
+    // Restarts the jump from the current transform to the stored target (vtable slot 30).
+    void Restart(const float* speed);
+    // Advances the jump by `dt` seconds (vtable slot 14).
+    void Update(float dt);
 };
 // `start` is the start transform (rows = axes, row 3 = position).
 PuppetBehavior* NewPuppetBehavior(const small3::Mat44& start, BehaviourContext* context);
@@ -479,15 +539,27 @@ bool ProbeGroundHeight(const area::PlanLayer* layer, const area::Area* area, con
                        const Vec3& pos, const Vec3& up, float* height);
 extern bool g_groundProbesEnabled;  // 0x00F8DA71
 struct TrackedItem {
-    refs::RefPtr ref_0;
-    uint8_t pad_4[0x44 - 0x4];
+    refs::RefPtr ref_0;     // object the probe belongs to
+    Vec3 rayFrom_4;
+    Vec3 rayTo_10;
+    Vec3 anchor_1C;         // point the result is relative to
+    uint64_t userData_28;   // client collision data (mover tune + 0xA8)
+    uint8_t done_30;        // set once the probe has been answered
+    uint8_t hit_31;         // ... and it hit something (at hit_34)
+    Vec3 hit_34;            // starts as rayTo_10
+    uint32_t id_40;
     r18::PooledList::Node* node_44;
+    // Fills the item and links it at the front of the registry list (no lock taken).
+    void Init(refs::ObjectWithBlock* owner, const Vec3& from, const Vec3& to, const Vec3& anchor, uint64_t userData);
     // Takes the item off the registry list (its node goes back to the list's pool) and
     // drops its reference.
     void Detach();
 };
 // Detaches `item` (may be null) and returns it to the registry's item pool.
 void FreeTrackedItem(TrackedItem* item);
+// Takes an item from the registry pool and initialises it (TrackedItem::Init).
+TrackedItem* NewTrackedItem(refs::ObjectWithBlock* owner, const Vec3& from, const Vec3& to, const Vec3& anchor,
+                            uint64_t userData);
 
 // Probe result that can hold a tracked item while mode_0 is 1.
 struct GroundProbe {
@@ -741,17 +813,26 @@ struct NavigatorGoal {
     uint32_t pad_0[2];
     const area::Space* space_8;
     uint32_t replayId_C;
-    uint8_t pad_10[0xB0 - 0x10];
+    uint8_t pad_10[0x2C - 0x10];
+    Vec3 resolvedTarget_2C;
+    Vec3 requestedTarget_38;
+    uint8_t pad_44[0xB0 - 0x44];
     TargetPair targets_B0;
     const void* GoalArea();  // resolved goal area, or null
     Vec3 GoalPoint();        // resolved goal point, or the default vector
     bool GoalAreaNormal(Vec3* out);  // plane normal of the goal area; false without one
+    // Sets the second target (requested at +0x38) and returns with the resolved point
+    // stored at +0x2C. NOTE: field names of the navigator body are not modelled.
+    void SetTargetPos(const Vec3& pos, WeakTarget* object);
 };
 // Public API (navigator GetPos): the navigator's resolved position in world space.
 Vec3 NavigatorGetPos(NavigatorGoal* navigator);
 // Public API (navigator GetArea): reference to the navigator's resolved area (empty
 // reference without one), in the navigator's space.
 spaces::AreaRef* NavigatorGetArea(spaces::AreaRef* out, NavigatorGoal* navigator);
+// Public API (navigator SetGoalPos): world goal position, optionally on `area` (which must
+// be in the navigator's space).
+void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);
 
 // The replay player (system +0x4C): per category, a decoder for played-back records and a
 // callback run when the system stops (in ascending priority order); while a replay plays,
@@ -823,6 +904,8 @@ struct BehaviourAgent {
     SurfaceContact contact_7C;
     GroundProbe* probe_14C;           // optional
 
+    float SpeedScale() const;         // the mover's speed multiplier (Mover +0x2B8 = agent +0x180)
+
     // The plan layer of the agent's space it walks on (null when out of range).
     const area::PlanLayer* PlanLayer() const;
     // Puts the agent at `pos` on `area`, heading along `forward`, and targets that spot.
@@ -832,7 +915,7 @@ struct BehaviourAgent {
 // Behaviour holding the agent where it stands (vtable 0x00F2C7D8, 0x6C bytes).
 // NOTE: small3::DeferringBehaviour views the same object.
 struct DeferringBehaviorObject : navpower::MoverBehaviour {
-    ~DeferringBehaviorObject() override = default;
+    ~DeferringBehaviorObject() override;
     // Places the agent at the start transform's position on `area` and either probes the
     // ground there or, with `snapToStart`, keeps the start height.
     DeferringBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent, bool snapToStart);
@@ -840,8 +923,9 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     uint32_t field_4 = 0;
     BehaviourAgent* agent_8;
     const replay::MoverTune* tune_C;
-    uint32_t field_10 = 0;
-    void* override_14 = nullptr;
+    // Two owned helper objects (deleted through their virtual destructor slot).
+    OwnedObject* owned_10 = nullptr;
+    OwnedObject* override_14 = nullptr;
     Vec3 vector_18;
     Vec3 position_24;
     Vec3 startPosition_30;
@@ -850,7 +934,11 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     Vec3 vector_48;
     uint8_t flag_54 = 0;
     uint32_t field_58 = 0;
-    spatial::PodArray<uint32_t> list_5C;
+    struct HeldRef {  // counted reference plus one word
+        refs::RefPtr ref;
+        uint32_t value;
+    };
+    spatial::PodArray<HeldRef> list_5C;
 };
 DeferringBehaviorObject* NewDeferringBehavior(const small3::Mat44& start, area::Area* area,
                                               BehaviourAgent* agent, bool snapToStart);
@@ -860,10 +948,12 @@ struct MoveInDirectionBehaviorObject : navpower::MoverBehaviour {
     ~MoveInDirectionBehaviorObject() override = default;
     // Places the agent at the start transform's position on `area` and probes the ground.
     MoveInDirectionBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);
+    // New request: the direction is projected into the plane of the agent's area.
+    void MoveInDirection(const small::Vec3& dir, float speed, const replay::MoveInDirectionSpec& spec) override;
 
     BehaviourAgent* agent_4;
-    Vec3 direction_8;
-    uint32_t field_14 = 0;
+    Vec3 direction_8;  // unit direction in the plane of the agent's area
+    float speed_14 = 0;
     Vec3 vector_18;
     small::TripleBytes flags_24;
     uint32_t field_28 = 0;

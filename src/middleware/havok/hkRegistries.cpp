@@ -136,4 +136,28 @@ void VtableClassRegistry::getClasses(Array<const Class*>& classesOut) const
     }
 }
 
+// --- hkDefaultBuiltinTypeRegistry ---------------------------------------------------
+
+TypeInfoRegistry* DefaultBuiltinTypeRegistry::s_typeInfoRegistry = nullptr;
+DefaultClassNameRegistry* DefaultBuiltinTypeRegistry::s_classNameRegistry = nullptr;
+VtableClassRegistry* DefaultBuiltinTypeRegistry::s_vtableClassRegistry = nullptr;
+
+// @func 0x00801DC8 hkDefaultBuiltinTypeRegistry::getTypeInfoRegistry
+TypeInfoRegistry* DefaultBuiltinTypeRegistry::getTypeInfoRegistry() { return s_typeInfoRegistry; }
+
+// @func 0x00801DBC hkDefaultBuiltinTypeRegistry::getClassNameRegistry
+DefaultClassNameRegistry* DefaultBuiltinTypeRegistry::getClassNameRegistry() { return s_classNameRegistry; }
+
+// @func 0x00801A50 hkDefaultBuiltinTypeRegistry::getVtableClassRegistry
+VtableClassRegistry* DefaultBuiltinTypeRegistry::getVtableClassRegistry() { return s_vtableClassRegistry; }
+
+// @func 0x00801CB8 hkDefaultBuiltinTypeRegistry::addType
+void DefaultBuiltinTypeRegistry::addType(const TypeInfo* info, const Class* klass)
+{
+    s_classNameRegistry->registerClass(klass, klass->getName());
+    s_typeInfoRegistry->registerTypeInfo(info);
+    if (klass->getNumInterfaces() > 0)
+        s_vtableClassRegistry->registerVtable(info->vtable, klass);
+}
+
 } // namespace hk

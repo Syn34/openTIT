@@ -275,6 +275,18 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x009D6D38 hkpGroupCollisionFilter::hkpGroupCollisionFilter(hkFinishLoadedObjectFlag)
 // @func 0x009D5680 hkpConstrainedSystemFilter::hkpConstrainedSystemFilter(hkFinishLoadedObjectFlag)
 // @func 0x009D5A8C hkpDisableEntityCollisionFilter::hkpDisableEntityCollisionFilter(hkFinishLoadedObjectFlag)
+// Other classes whose serialised members need no fix-up (only the vtable(s)):
+// @func 0x007EEBC8 hkRefCountedProperties::hkRefCountedProperties(hkFinishLoadedObjectFlag)
+// @func 0x0085CCA8 hkxMaterialShaderSet::hkxMaterialShaderSet(hkFinishLoadedObjectFlag)
+// @func 0x0085CF30 hkxMesh::hkxMesh(hkFinishLoadedObjectFlag)
+// @func 0x0085C040 hkxEnvironment::hkxEnvironment(hkFinishLoadedObjectFlag)
+// @func 0x008A64A8 hkpStorageMeshShape::SubpartStorage::SubpartStorage(hkFinishLoadedObjectFlag)
+// @func 0x009179F8 hkpBreakableMultiMaterial::InverseMapping::InverseMapping(hkFinishLoadedObjectFlag)
+// @func 0x009D8DE0 hkpTriggerVolume::hkpTriggerVolume(hkFinishLoadedObjectFlag) (four vtables)
+// @func 0x00A076C0 hkIndexedTransformSet::hkIndexedTransformSet(hkFinishLoadedObjectFlag)
+// @func 0x00A0A338 hkMultipleVertexBuffer::hkMultipleVertexBuffer(hkFinishLoadedObjectFlag)
+// @func 0x00A44A00 hkaFootstepAnalysisInfo::hkaFootstepAnalysisInfo(hkFinishLoadedObjectFlag)
+// @func 0x00A69580 hkaRagdollInstance::hkaRagdollInstance(hkFinishLoadedObjectFlag)
 void finishSerialisedOnly(void*, int) {}
 
 // hkpFirstPersonGun: the listener list is runtime only (emptied and not owned); a

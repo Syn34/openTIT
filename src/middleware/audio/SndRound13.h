@@ -6,6 +6,8 @@
 #include <cstdint>
 
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndHandles.h"
+#include "middleware/audio/MsRing.h"
 
 namespace snd::file { struct FileInterface; }
 
@@ -81,17 +83,41 @@ struct DecodeState {
 
 // MultiStream stream handlers (snd_stream.cpp): an array of 0x58C-byte records that begin
 // with the sound instance of the stream (handle type 4, slot in bits 16..23).
+// Parameters a stream sound is started with (0xD8 bytes, copied into its handler).
+struct StreamParams {
+    uint32_t flags_0;        // 2 / 0x10: stream mode bits, 4: instance flag 0x10000, 8: see Stream
+    int8_t group_4;          // voice group
+    int8_t priority_5;
+    uint8_t pad_6[2];
+    float volume_8;
+    uint32_t pad_C;
+    uint32_t mixFlags_10;    // which of the arrays below are given: 4 volumes, 8 pans, 0x10 sends
+    float trackVolumes_14[16];
+    int32_t trackPans_54[16];
+    int32_t trackSends_94[16];
+    uint32_t pad_D4;
+};
 struct StreamHandler {
-    uint8_t pad_0[0x240];  // the sound instance (hand::SoundInstance) of the stream
+    // The sound instance of the stream. NOTE: on the PS3 the handler fields below overlay the
+    // instance's grain-block fields from +0x238 on; the port keeps them apart.
+    hand::SoundInstance instance_0;
+    StreamHandler* parent_238;    // handler of the parent stream (sub-streams)
+    struct Stream* ownerStream_23C;
     uint32_t busy_240;      // non-zero while the handler has work in flight
-    uint8_t pad_244;
+    uint8_t childCount_244;
     uint8_t topOfTree_245;  // set on the root handler of a stream tree
-    uint8_t pad_246[0x57C - 0x246];
+    uint8_t pad_246[2];
+    StreamParams params_248;
+    uint8_t pad_320[0x3F8 - 0x320];
+    uint8_t initialMix_3F8[0x64];  // the mix block (params +0x10..) as given at the start
+    uint8_t pad_45C[0x4BC - 0x45C];
+    uint32_t trackState_4BC[3][16];
     struct Stream* stream_57C;
-    uint8_t pad_580[0x586 - 0x580];
+    uint32_t field_580;
+    uint8_t flag_584, flag_585;
     uint8_t subStreams_586;  // NOTE: format multiplier pair remembered by FormatCache
     uint8_t bitStreams_587;
-    uint8_t pad_588[0x58C - 0x588];
+    uint8_t flag_588, flag_589, flag_58A, pad_58B;
 };
 // Stream description (file, format) and the stream that plays it.
 struct StreamDesc {
@@ -102,7 +128,7 @@ struct StreamDesc {
     uint8_t flags_10;   // bit 0: MIDI file (loaded whole into a MIDI buffer)
     uint8_t flags_11;   // bit 0: holds a MIDI buffer, bit 1: header already parsed
     uint8_t valid_12;
-    uint8_t pad_13;
+    uint8_t sampleBytes_13;  // bytes per sample of one channel (PCM), from the header parse
     uint8_t dataType_14;  // 1 MSWAV, 2 VAG, 3 VPK, 4 XVAG, 5 MP3, 6 XVAG_MP3
     uint8_t bytesPerSample_15;  // NOTE: with field 16, multiplied into the frame size
     uint8_t field_16;
@@ -114,7 +140,8 @@ struct StreamDesc {
     uint32_t frameSize_60;   // bytes of one complete frame (all channels)
     uint32_t samplesPerFrame_64;  // NOTE: from the WAV parse (frames * this = total samples)
     uint32_t totalSamples_68;  // NOTE: length in samples (divided by the rate for seconds)
-    uint8_t pad_6C[0x78 - 0x6C];
+    uint32_t field_6C;
+    int64_t dataOffset_70;  // file position of the sample data
     uint8_t* midiBuffer_78;
     uint8_t field_7C;
     uint8_t pad_7D[0x190 - 0x7D];
@@ -152,28 +179,59 @@ struct StreamChannel {
 struct StreamSettings {
     uint32_t words[11];
 };
+// One sub-stream slot of a stream (0x2E0 bytes).
+struct SubStream {
+    uint8_t pad_0[0x2B8];
+    struct Stream* owner_2B8;
+    uint8_t pad_2BC[0x2DC - 0x2BC];
+    uint8_t field_2DC;  // NOTE: starts at 30
+    uint8_t pad_2DD[3];
+};
+struct SubStreamSet {
+    ms::RingIndex ring_0;
+    SubStream subStreams_10[8];
+};
 struct Stream {
-    uint8_t pad_0[0x6A8];
+    uint8_t pad_0[8];
+    StreamChannelTable channelTable_8;
+    uint8_t pad_11C[0x6A8 - 0x11C];
     StreamHandler* handlers_6A8;  // chain of the stream's handlers (sound instances)
-    uint8_t pad_6AC[0x6B8 - 0x6AC];
-    uint8_t subStreamSet_6B8[0x1DC8 - 0x6B8];  // NOTE: sub-stream bookkeeping (0x6F852C)
+    void* channelPair_6AC;        // NOTE: channel-pair record the stream was given (0x6F8248)
+    uint8_t claimed_6B0;          // the pool slot is in use
+    uint8_t flag_6B1;
+    uint8_t flag_6B2;
+    int8_t priority_6B3;
+    uint8_t flag_6B4;
+    uint8_t paramFlag8_6B5;       // start parameter flag 8
+    uint8_t pad_6B6[2];
+    SubStreamSet subStreamSet_6B8;  // sub-stream bookkeeping (0x6F852C)
     StreamChannel* channels_1DC8[16];
-    uint8_t pad_1E08[0x1E20 - 0x1E08];
-    StreamSettings settings_1E20;
-    uint8_t pad_1E4C[0x1E5C - 0x1E4C];
+    int32_t field_1E08;           // NOTE: -1 when idle
+    uint8_t pad_1E0C[0x1E20 - 0x1E0C];
+    StreamSettings settings_1E20;   // envelope times (adsr::AdsrTimes)
+    float field_1E4C;               // NOTE: starts at 1.0
+    uint8_t pad_1E50[0x1E5C - 0x1E50];
     StreamDesc* desc_1E5C;
     uint8_t pad_1E60[0x1E68 - 0x1E60];
     int32_t state_1E68;  // 10: waiting for the parse of a queued file, then 11
     uint8_t pad_1E6C[0x1E79 - 0x1E6C];
     uint8_t numChannels_1E79;
-    uint8_t pad_1E7A[0x1EC0 - 0x1E7A];
+    uint8_t pad_1E7A[0x1E88 - 0x1E7A];
+    uint64_t field_1E88;
+    uint32_t field_1E90;
+    int32_t field_1E94;  // NOTE: -1 when unset
+    uint32_t field_1E98, field_1E9C;
+    uint8_t pad_1EA0[0x1EC0 - 0x1EA0];
     // Sound started or stopped on the next MIDI boundary (see ApplyMidiSyncedAction).
     uint32_t syncedHandle_1EC0;
     uint32_t syncedAction_1EC4;  // bit 1: unpause; otherwise stop
     int32_t syncUnit_1EC8;       // 1 tick (24ths of a quarter), 2 beat, 3 measure, 4 bar group
     uint32_t syncPeriod_1ECC;    // act every n-th unit
-    uint8_t pad_1ED0[0x1F24 - 0x1ED0];
-    // MIDI player position (NOTE: members of the player at +0x1EE8).
+    uint32_t mode_1ED0;          // bit 0 from start flag 2, 0x80 from start flag 0x10
+    float volume_1ED4;
+    uint32_t field_1ED8, field_1EDC, field_1EE0, field_1EE4;
+    // MIDI player state (0x68 bytes at +0x1EE8).
+    uint8_t midiPlayer_1EE8[0x1F24 - 0x1EE8];
     uint32_t ticksPerQuarter_1F24;
     uint32_t pad_1F28;
     uint32_t tick_1F2C;
@@ -181,6 +239,14 @@ struct Stream {
     uint32_t measure_1F34;
     uint32_t field_1F38;  // NOTE: counter of unit 4 (marker / section?)
     uint32_t events_1F3C;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
+    uint8_t midiPlayerTail_1F40[0x1F50 - 0x1F40];
+    uint32_t field_1F50, field_1F54;
+
+    // Resets the stream for a new sound started with `params` by `handler` chain (the
+    // handler's +0x21C word is set to `userData`).
+    void Init(const StreamParams& params, uint32_t userData);
+    // Clears the stream state (channels, sub-streams, MIDI player, default envelope).
+    void Reset();
 };
 // Logs the path and format of the stream a root handler plays.
 void DumpStreamInfo(StreamHandler* handler);

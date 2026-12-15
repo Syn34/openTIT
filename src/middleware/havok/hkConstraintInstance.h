@@ -1,0 +1,155 @@
+// hkpConstraintInstance: one constraint between two entities, holding its data object,
+// the modifier atoms placed in front of it, its listeners and its solver priority.
+// Offsets in comments are the PS3 ones.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkString.h"
+
+namespace hk {
+
+class ConstraintInstanceImpl;
+struct SimulationIsland;
+
+// What a constraint needs to know about the entities it joins.
+class ConstrainedEntity : public ReferencedObject {
+public:
+    static constexpr std::uint8_t kMotionFixed = 5;
+
+    struct WorldLink* world = nullptr;            // +0x08
+    SimulationIsland* simulationIsland = nullptr; // +0xC8
+    std::uint8_t motionType = 0;                  // +0xE8 (hkpMotion::MotionType)
+    bool isFixed() const { return motionType == kMotionFixed; }
+};
+
+// The world's single fixed body, which stands in for "the world" in constraints.
+// Besides the fixed body it carries what removing a constraint needs: the world's
+// constraint listeners, its constraint list (standing in for the island owners) and
+// the critical-operation lock that defers the pending-operation flush.
+struct WorldListenerLists;
+struct WorldLink {
+    ConstrainedEntity* fixedRigidBody = nullptr;  // +0x24
+    WorldListenerLists* listeners = nullptr;      // +0x120.. (null: no world listeners)
+    std::vector<ConstraintInstanceImpl*> constraints;
+    int criticalOperationsLockCount = 0;          // +0x8C
+    void (*executePendingOperations)(WorldLink*) = nullptr;
+};
+
+// hkpConstraintListener.
+class ConstraintListener {
+public:
+    virtual ~ConstraintListener() = default;
+    virtual void constraintAddedCallback(ConstraintInstanceImpl*) {}
+    virtual void constraintRemovedCallback(ConstraintInstanceImpl*) {}
+    virtual void constraintDeletedCallback(ConstraintInstanceImpl*) {}
+    virtual void constraintViolatedCallback(ConstraintInstanceImpl*) {}
+    virtual void constraintBreakingCallback(const struct ConstraintBrokenEvent&) {}
+};
+
+// hkpConstraintBrokenEvent
+struct ConstraintBrokenEvent {
+    void* world = nullptr;
+    ConstraintInstanceImpl* constraintInstance = nullptr;   // +0x04
+    float actualImpulse = 0.0f;
+    float impulseLimit = 0.0f;
+};
+
+// hkpModifierConstraintAtom as the instance sees it: a heap block in a chain.
+struct ModifierLink {
+    std::uint16_t type = 0;
+    std::uint16_t modifierAtomSize = 0;   // +0x10: bytes to free
+    ModifierLink* child = nullptr;        // +0x14
+    bool isModifier() const { return type > 25; }
+};
+
+struct ConstraintInternal {
+    std::uint8_t priority = 0;            // +0x13
+};
+
+class ConstraintInstanceImpl : public ReferencedObject {
+public:
+    enum Priority : std::uint8_t { PriorityInvalid = 0, PriorityPsi = 1, PriorityToi = 3 };
+
+    // A constraint between two entities (B may be null: the world's fixed body).
+    ConstraintInstanceImpl(ConstrainedEntity* entityA, ConstrainedEntity* entityB,
+                           ReferencedObject* data, Priority priority);
+    // An empty instance (used for contact constraints, filled in later).
+    explicit ConstraintInstanceImpl(Priority priority);
+    virtual ~ConstraintInstanceImpl();
+
+    // hkpEntityListener::entityRemovedCallback: a constraint added to a world leaves it
+    // together with either of its entities.
+    virtual void entityRemovedCallback(ConstrainedEntity* entity);
+
+    void setPriority(Priority priority);
+    // Replaces a missing entity with the world's fixed body (taken from the other one).
+    void pointNullsToFixedRigidBody();
+    // The reverse, when the world goes away: references to its fixed body are dropped.
+    void setFixedRigidBodyPointersToZero(const WorldLink* world);
+    bool isConstrainedToWorld() const;
+    // The island of the non-fixed entity.
+    SimulationIsland* getSimulationIsland() const;
+
+    ConstrainedEntity* entityA() const { return m_entities[0]; }
+    ConstrainedEntity* entityB() const { return m_entities[1]; }
+
+private:
+    void* m_owner = nullptr;                       // +0x08
+    ReferencedObject* m_data = nullptr;            // +0x0C
+    ModifierLink* m_constraintModifiers = nullptr; // +0x10
+    ConstrainedEntity* m_entities[2] = {};         // +0x14
+    Priority m_priority = PriorityPsi;             // +0x1C
+    bool m_wantRuntime = true;                     // +0x1D
+    std::uint8_t m_destructionRemapInfo = 0;       // +0x1E
+    std::vector<ConstraintListener*> m_listeners;  // +0x20 (hkSmallArray)
+    StringPtr m_name;                              // +0x28
+    std::uintptr_t m_userData = 0;                 // +0x2C
+    ConstraintInternal* m_internal = nullptr;      // +0x30
+    std::uint32_t m_uid = 0xFFFFFFF0u;             // +0x34
+
+    friend void fireConstraintDeleted(ConstraintInstanceImpl* constraint);
+    friend void fireConstraintAdded(ConstraintInstanceImpl* constraint);
+    friend void fireConstraintRemoved(ConstraintInstanceImpl* constraint);
+    friend void fireConstraintBroken(const ConstraintBrokenEvent& event);
+    friend void removeConstraintImmediately(WorldLink*, ConstraintInstanceImpl*, bool);
+};
+
+// hkpConstraintChainInstance: a constraint over a chain of entities, stepped by an
+// action that keeps all of them in one island.
+class ConstraintChainInstanceAction;
+class ConstraintChainInstanceImpl : public ConstraintInstanceImpl {
+public:
+    using ConstraintInstanceImpl::ConstraintInstanceImpl;
+    ~ConstraintChainInstanceImpl() override;
+
+    std::vector<ConstrainedEntity*> m_chainedEntities;         // +0x38 (each referenced)
+    ReferencedObject* m_action = nullptr;                      // +0x44
+};
+
+// hkpConstraintChainInstanceAction
+class ConstraintChainInstanceAction {
+public:
+    virtual ~ConstraintChainInstanceAction() = default;
+    // The action spans every entity of the chain.
+    void getEntities(std::vector<ConstrainedEntity*>& entitiesOut) const;
+    // Losing one entity removes the whole chain constraint.
+    void entityRemovedCallback(ConstrainedEntity* entity);
+
+    ConstraintChainInstanceImpl* m_constraintInstance = nullptr;   // +0x18
+};
+
+// hkpConstraintCallbackUtil::fireConstraintDeleted: tells every listener (last first)
+// and drops the listeners that removed themselves.
+void fireConstraintDeleted(ConstraintInstanceImpl* constraint);
+
+void fireConstraintAdded(ConstraintInstanceImpl* constraint);
+void fireConstraintRemoved(ConstraintInstanceImpl* constraint);
+void fireConstraintBroken(const ConstraintBrokenEvent& event);
+
+// hkpWorldOperationUtil::removeConstraintImmediately (implemented with the world).
+void removeConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* constraint,
+                                 bool fireCallbacks);
+
+} // namespace hk

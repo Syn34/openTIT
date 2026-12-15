@@ -1,7 +1,9 @@
+#include <cstddef>
 #include "middleware/navpower/NavMover.h"
 
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavAreaReplay.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavSpatial.h"
 
@@ -50,7 +52,7 @@ bool Mover::EnsureOnGraph() {
     spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
     const Vec3 pos = behaviours_2F4.active_18->Position();
     const area::Area* area =
-        spatial::FindClosestAreaInLayer(*space_10->Graphs(), pos, tune.planLayer_3C, &filter);
+        spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
     if (area) {
         const Vec3 closest = spatial::ClosestPointOnArea(*area, pos, nullptr);
         const Vec3 d{closest.x - pos.x, closest.y - pos.y, closest.z - pos.z};
@@ -107,9 +109,25 @@ small::Vec3 Mover::ApplyGetClosestReachablePos(const small::Vec3& pos) {
             const replay::MoverTune& tune = *activeTune_2F0;
             const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C,
                                                tune.areaUsageFlags_F8, tune.linkUsageFlags_80};
-            if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs(), pos, current, &filter))
+            if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, pos, current, &filter))
                 return spatial::ClosestPointOnArea(*area, pos, nullptr);
         }
+    }
+    return behaviours_2F4.active_18->Position();
+}
+
+// @func 0x006A7B0C Mover::ApplyGetClosestReachablePosFrom
+// Like ApplyGetClosestReachablePos, but reachability is judged from `start` instead of the
+// mover's current area. Without a start area the behaviour's position is returned.
+small::Vec3 Mover::ApplyGetClosestReachablePosFrom(const small::Vec3& pos, const area::Area* start) {
+    if (start) {
+        const replay::MoverTune& tune = *activeTune_2F0;
+        const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8,
+                                           tune.linkUsageFlags_80};
+        if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, pos, start, &filter))
+            return spatial::ClosestPointOnArea(*area, pos, nullptr);
+    } else {
+        async::ReportError("Mover::GetClosestReachablePos called with invalid AreaHandle\n");
     }
     return behaviours_2F4.active_18->Position();
 }
@@ -128,6 +146,17 @@ small::Vec3 Mover::GetClosestReachablePos(const small::Vec3& worldPos) {
     api::NavLock lock;
     replay::LogMoverGetClosestReachablePos(replayId_140, &worldPos);
     const small::Vec3 local = ApplyGetClosestReachablePos(small3::TransformPoint(space_10->transform_7C, worldPos));
+    return small3::TransformPoint(space_10->toWorld_3C, local);
+}
+
+// @func 0x006A35BC Mover::GetClosestReachablePosFrom
+small::Vec3 Mover::GetClosestReachablePosFrom(const small::Vec3& worldPos, const spaces::AreaRef* start) {
+    api::NavLock lock;
+    // NOTE: area::AreaHandle is the replay writer's view of the same {proxy, space} pair.
+    replay::LogMoverGetClosestReachablePos(replayId_140, &worldPos, reinterpret_cast<const area::AreaHandle*>(start));
+    const area::Area* startArea = start && start->proxy ? static_cast<const area::Area*>(start->proxy->target) : nullptr;
+    const small::Vec3 local =
+        ApplyGetClosestReachablePosFrom(small3::TransformPoint(space_10->transform_7C, worldPos), startArea);
     return small3::TransformPoint(space_10->toWorld_3C, local);
 }
 
@@ -367,7 +396,7 @@ void Mover::LeaveCustomLinkMovingInDirection() {
         const spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
         const Vec3 pos{start.m[3][0], start.m[3][1], start.m[3][2]};
         area = const_cast<area::Area*>(
-            spatial::FindClosestAreaInLayer(*space_10->Graphs(), pos, tune.planLayer_3C, &filter));
+            spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter));
         if (area) {  // NOTE: the original does not check for a missing area here
             const Vec3 snapped = spatial::ClosestPointOnArea(*area, pos, nullptr);
             start.m[3][0] = snapped.x;
@@ -383,3 +412,15 @@ void Mover::LeaveCustomLinkMovingInDirection() {
 }
 
 }  // namespace navpower
+
+namespace navpower::r23 {
+// The agent block is embedded in the mover (Mover::agent_138).
+float BehaviourAgent::SpeedScale() const {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#pragma GCC diagnostic pop
+    const auto* mover = reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset);
+    return mover->speedX_2B8;
+}
+}  // namespace navpower::r23

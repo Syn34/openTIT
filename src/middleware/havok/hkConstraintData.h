@@ -42,6 +42,18 @@ struct StiffSpringChainAtoms {
     int numConstraintInfos = 0;   // links
     void getConstraintInfo(ConstraintInfo& info) const;
 };
+// Ball-socket chain: per link a 3-row ball socket plus the chain's matrix block.
+struct BallSocketChainAtoms {
+    BridgeAtomsBlock atoms;
+    int numConstraintInfos = 0;   // links
+    void getConstraintInfo(ConstraintInfo& info) const;
+};
+// Powered chain: per link a ball socket and three motored angular rows.
+struct PoweredChainAtoms {
+    BridgeAtomsBlock atoms;
+    int numConstraintInfos = 0;   // links
+    void getConstraintInfo(ConstraintInfo& info) const;
+};
 // hkpGenericConstraintData copies the info its compiled scheme recorded.
 struct GenericConstraintAtoms {
     BridgeAtomsBlock atoms;

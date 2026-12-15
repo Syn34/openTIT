@@ -294,9 +294,12 @@ public:
     // The full base constructor (inlined into every placement constructor).
     // NOTE: the meanings of the two bits and `field74` are unknown; most
     // placements pass true and false.
+    // Without a definition field_7C/80 take `default7C`/`default80`;
+    // `playerSlot` goes to bits 21-28 of bits84.
     EntityPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                     const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                    bool bit30, uint32_t field74);
+                    bool bit30, uint32_t field74, float default7C = -1.0f, float default80 = -1.0f,
+                    uint32_t playerSlot = 0xFF, uint32_t field88 = 0);
     EntityPlacement(const char* placementName, EntityDef* ownerDef);
     // A placement without definition or name (run-time spawns fill it in).
     EntityPlacement() : EntityPlacement(nullptr, nullptr) {}

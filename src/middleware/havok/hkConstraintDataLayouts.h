@@ -7,7 +7,9 @@
 // Offsets given in comments are the PS3 offsets from the start of the data object.
 #pragma once
 #include <cstdint>
+#include <vector>
 
+#include "middleware/havok/hkConstraintAtoms.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkUFloat8.h"
@@ -179,6 +181,12 @@ public:
     virtual ~ConstraintDataBase() = default;
     // Builds the solver jacobians for datas that use a bridge atom.
     virtual void buildJacobian(const void* /*params*/, void* /*out*/) {}
+    struct RuntimeInfo {
+        int sizeOfExternalRuntime = 0;
+        int numSolverResults = 0;
+    };
+    virtual void getRuntimeInfo(bool /*wantRuntime*/, RuntimeInfo& out) const { out = {}; }
+    virtual void getConstraintInfo(atoms::ConstraintInfo& info) const { info = {}; }
 
     std::uintptr_t m_userData = 0; // +0x08
 };
@@ -315,6 +323,49 @@ public:
     } m_atoms;
 };
 
+// hkpPulleyConstraintData: a rope from A over two fixed world pivots to B.
+struct PulleyAtom {
+    std::uint16_t type = 20;            // hkpConstraintAtom::TYPE_PULLEY
+    Vector4 fixedPivotAinWorld;         // +0x10 in the atom
+    Vector4 fixedPivotBinWorld;         // +0x20
+    float ropeLength = 0.0f;            // +0x30
+    float leverageOnBodyB = 1.0f;       // +0x34
+};
+class PulleyData : public ConstraintDataBase {
+public:
+    PulleyData();
+
+    struct Atoms {
+        SetLocalTranslationsAtom translations; // +0x10
+        PulleyAtom pulley;                     // +0x40
+    } m_atoms;
+};
+
+// hkpHingeLimitsData: only the angular part of a limited hinge.
+class HingeLimitsData : public ConstraintDataBase {
+public:
+    HingeLimitsData();
+
+    struct Atoms {
+        SetLocalRotationsAtom rotations; // +0x10
+        AngLimitAtom angLimit;           // +0x80
+        Ang2dAtom twoDofAngular;         // +0x90
+    } m_atoms;
+};
+
+// hkpRagdollLimitsData: only the angular limits of a ragdoll joint.
+class RagdollLimitsData : public ConstraintDataBase {
+public:
+    RagdollLimitsData();
+
+    struct Atoms {
+        SetLocalRotationsAtom rotations; // +0x10
+        TwistLimitAtom twistLimit;       // +0x80
+        ConeLimitAtom coneLimit;         // +0x94
+        ConeLimitAtom planesLimit;       // +0xA8
+    } m_atoms;
+};
+
 // hkpBridgeConstraintAtom: hands the solver set-up back to the constraint data object
 // (for datas whose jacobians are not built from plain atoms).
 struct BridgeAtom {
@@ -346,5 +397,85 @@ public:
     Transform m_transformOSA;                        // +0x30: path space in A
     Transform m_transformB;                          // +0x70: pivot frame in B
 };
+
+// hkpBreakableConstraintData: wraps another constraint and breaks it when the solver
+// impulse exceeds the threshold.
+class BreakableData : public ConstraintDataBase {
+public:
+    explicit BreakableData(ConstraintDataBase* constraintData);
+    // Loaded from a packfile: only the bridge atom needs re-pointing.
+    struct FinishLoading {};
+    BreakableData(FinishLoading, bool finishing);
+    // The wrapped constraint's schema needs, with this data's own bridge atom as atoms.
+    void getConstraintInfo(atoms::ConstraintInfo& info) const override;
+
+    BridgeAtom m_atoms;                              // +0x0C
+    ConstraintDataBase* m_constraintData = nullptr;  // +0x18
+    std::uint16_t m_childRuntimeSize = 0;            // +0x1C
+    std::uint16_t m_childNumSolverResults = 0;       // +0x1E
+    float m_solverResultLimit = 10.0f;               // +0x20
+    bool m_removeWhenBroken = false;                 // +0x24
+    bool m_revertBackVelocityOnBreak = false;        // +0x25
+};
+
+// hkpMalleableConstraintData: wraps another constraint and scales its strength.
+class MalleableData : public ConstraintDataBase {
+public:
+    explicit MalleableData(ConstraintDataBase* constraintData);
+
+    void getConstraintInfo(atoms::ConstraintInfo& info) const override;
+
+    ConstraintDataBase* m_constraintData = nullptr;  // +0x0C
+    BridgeAtom m_atoms;                              // +0x10
+    float m_strength = 0.01f;                        // +0x1C
+};
+
+// hkpGenericConstraintDataScheme: the command stream a generic constraint was built from
+// and the solver needs it adds up to.
+struct GenericConstraintScheme {
+    atoms::ConstraintInfo info;          // +0x00 (first four fields)
+    std::vector<Vector4> data;           // +0x10: vectors the commands refer to
+    std::vector<int> commands;           // +0x1C: command words with inline operands
+    std::vector<void*> modifiers;        // +0x28
+    std::vector<ReferencedObject*> motors; // +0x34 (each referenced)
+    // Loaded from a packfile: recompute the solver needs from the commands.
+    explicit GenericConstraintScheme(bool finishing);
+    // Adds the needs of every command up to the end marker.
+    static void addCommandsInfo(const std::vector<int>& commands, atoms::ConstraintInfo& info);
+};
+
+// hkpGenericConstraintData
+class GenericConstraintData : public ConstraintDataBase {
+public:
+    struct FinishLoading {};
+    GenericConstraintData(FinishLoading, bool finishing);
+    // Releases the motors the scheme references.
+    ~GenericConstraintData() override;
+
+    BridgeAtom m_atoms;                  // +0x0C
+    GenericConstraintScheme m_scheme;    // +0x18
+};
+
+// hkpPoweredChainData: per link a pivot pair, a target rotation and three motors.
+class PoweredChainData : public ConstraintDataBase {
+public:
+    struct ConstraintInfo {
+        Vector4 pivotInA;
+        Vector4 pivotInB;
+        Quaternion aTc;
+        Quaternion bTc;
+        ReferencedObject* motors[3] = {nullptr, nullptr, nullptr};   // +0x40 (referenced)
+        bool switchBodies = false;
+    };
+    // Releases every link's motors.
+    ~PoweredChainData() override;
+
+    BridgeAtom m_atoms;                          // +0x0C
+    std::vector<ConstraintInfo> m_infos;         // +0x18, 0x50 bytes each
+};
+
+// The hkFinishLoadedObjectFlag constructors of the datas whose only atom is a bridge
+// atom: a loaded object gets its bridge re-pointed at itself.
+void finishLoadedBridgeData(BridgeAtom& atom, ConstraintDataBase* self, bool finishing);
 
 } // namespace hk::constraint

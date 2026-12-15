@@ -217,18 +217,34 @@ public:
 // hkpVehicleWheelCollide: how the wheels find the ground. It owns world objects of its
 // own (the ray-cast version one AABB phantom around all wheels) that follow the vehicle
 // into and out of the world.
+class VehicleInstance;
+
+// hkpVehicleWheelCollide::CollisionDetectionWheelOutput: what one wheel found below it.
+struct CollisionDetectionWheelOutput {
+    ape::Vec3 contactPosition{};          // +0x00
+    ape::Vec3 contactNormal{};            // +0x10 (w: distance along the suspension)
+    float contactFriction = 0.0f;         // +0x20
+    sly::physics::Body* contactBody = nullptr;   // +0x24
+    float currentSuspensionLength = 0.0f; // +0x48
+    float suspensionClosingSpeed = 0.0f;  // +0x4C
+    float suspensionScalingFactor = 1.0f; // +0x50
+};
+
 class WheelCollide : public ReferencedObject {
 public:
     // hkpVehicleWheelCollide::WheelCollideType
     enum class Type : std::uint8_t { Invalid = 0, RayCast = 1, LinearCast = 2 };
+
+    // The output of a wheel that touches nothing: fully extended, the contact at the
+    // end of its ray facing back up the suspension, no body, no friction.
+    static void getCollisionOutputWithoutHit(const VehicleInstance& vehicle, int wheel,
+                                             CollisionDetectionWheelOutput& out);
 
     virtual ~WheelCollide() = default;
     virtual void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) = 0;
     virtual void addToWorld(sly::physics::World* world) = 0;
     virtual void removeFromWorld() = 0;
 };
-
-class VehicleInstance;
 
 class RayCastWheelCollide : public WheelCollide {
 public:
@@ -295,7 +311,10 @@ public:
     struct WheelInfo {
         ape::Vec3 hardPointWs;
         ape::Vec3 rayEndPointWs;
+        ape::Vec3 suspensionDirectionWs;
     };
+    // The suspension's rest length per wheel (console: m_suspension->m_wheelParams[i].m_length).
+    std::vector<float> m_suspensionLengths;
     std::vector<WheelInfo> m_wheelsInfo;
 };
 

@@ -65,14 +65,24 @@ bool SolveCcdIk(const HkCcdIkSolver& solver, HkaPose& pose);
 // -- foot placement -------------------------------------------------------------
 // The input block of a foot chain (the 0x140-byte record from +0xA0).
 struct FootIkInput {
+    // The library defaults: foot placement on, eased in and out at 0.2 per
+    // step, every other gain 1 (no smoothing), no raycast interface, no foot
+    // locking.
+    // @func 0x00A3D484 hkaFootPlacementIkSolver::Input::Input
+    FootIkInput() = default;
+
     HkQsTransform originalAnkleMS;   // +0xA0 the animated ankle
     HkQsTransform worldFromModel;    // +0xD0
-    bool footPlacementOn = false;    // +0x100
+    bool footPlacementOn = true;     // +0x100
+    const void* raycastInterface = nullptr;   // +0x104
     float onOffGain = 0.2f;          // +0x108
     float groundAscendingGain = 1.0f;    // +0x10C
     float groundDescendingGain = 1.0f;   // +0x110
     float footPlantedGain = 1.0f;    // +0x114
-    float footRaisedGain = 0.4f;     // +0x118
+    float footRaisedGain = 1.0f;     // +0x118
+    float footUnlockGain = 1.0f;     // +0x11C
+    const void* collisionFilterInfo = nullptr; // +0x120 (zeroed; use not recovered)
+    bool useFootLocking = false;     // +0x124
 };
 struct FootIkOutput {
     float verticalError = 0.0f;

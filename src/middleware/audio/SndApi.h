@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "middleware/audio/SndBank.h"
+namespace snd::hand { struct SoundParams; }
 
 namespace snd::api {
 
@@ -50,6 +51,19 @@ void SetGlobalRegister(int32_t reg, int8_t value);
 // Sets local register 1..4 of a live sound; returns the handle, or 0 if it is gone.
 uint32_t SetLocalRegister(uint32_t handle, int32_t reg, int8_t value);
 
+// Applies a parameter block to a playing sound tree; the handle, or 0 when stale.
+uint32_t SndSetSoundParams(uint32_t handle, const hand::SoundParams* params);
+// Sound index of `name` in `bank` (or in any loaded bank when null); *outBank gets the bank.
+// -1 when not found. The Hashed form computes the name's FNV-1 hash itself.
+int32_t FindSoundByName(SoundBank* bank, const char* name, uint32_t hash, SoundBank** outBank);
+int32_t FindSoundByNameHashed(SoundBank* bank, const char* name, SoundBank** outBank);
+// Ramps a playing sound's volume to `target` over `seconds` (see SndAutoVolume flags).
+uint32_t SndAutoVolume(uint32_t handle, float target, float seconds, uint32_t flags);
+// Stops every playing instance of every sound in the bank.
+// snd_UnloadBank: unloads a bank (waiting for a deferred unload when `wait` is set); 1 on success.
+int32_t SndUnloadBankApi(SoundBank* bank, int32_t wait);
+void SndUnloadAllBanks();
+void SndStopAllSoundsInBank(SoundBank* bank, int32_t silence);
 int32_t GetBankSoundCount(SoundBank* bank);
 bool GetSoundName(SoundBank* bank, int16_t sound, char* out128);
 int32_t GetSoundFlag(SoundBank* bank, int16_t sound);

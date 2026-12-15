@@ -127,6 +127,14 @@ void MinigameTrackRewound()
     if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
         shooter->RewindToCheckpoint();
 }
+
+void MinigameClearCheckpoint()
+{
+    if (!g_game)
+        return;
+    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+        shooter->checkpoint = nullptr;
+}
 Entity* HitSourceOwner(Entity* source, HitOwnerKind kind) { (void)source; (void)kind; return nullptr; }
 bool ThrownBySelf(Entity* thrown, Entity* entity) { (void)thrown; (void)entity; return false; }
 void* HitOtherBody(const EntityHitRecord& hit) { (void)hit; return nullptr; }
@@ -342,8 +350,15 @@ void SkinSetFlag30(EntityComponent* skin, bool on)
     weapon->flags = on ? (weapon->flags | components::WeaponComponent::kFlag_FireOnce)
                        : (weapon->flags & ~uint32_t(components::WeaponComponent::kFlag_FireOnce));
 }
-// TODO(minigame +0x174)
-float MinigameField174() { return 0.0f; }
+// The System Cracker's crowd centre (player 0's figure) height: the
+// minigame object is read as a MinigameB20630 whatever its class, as on the console.
+float MinigameField174()
+{
+    const gameplay::Minigame* minigame = g_game ? g_game->minigame : nullptr;
+    if (!minigame)
+        return 0.0f;
+    return static_cast<const gameplay::MinigameB20630*>(minigame)->crowd.centre.y;
+}
 
 } // namespace entity
 

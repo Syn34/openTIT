@@ -14,6 +14,31 @@ class Motion {
 public:
     using Vec4 = navpower::r23::Vec4;
 
+    // hkpMotion::MotionType
+    enum MotionType : std::uint8_t {
+        MotionInvalid = 0,
+        MotionDynamic = 1,
+        MotionSphereInertia = 2,
+        MotionBoxInertia = 3,
+        MotionKeyframed = 4,
+        MotionFixed = 5,
+        MotionThinBoxInertia = 6,
+        MotionCharacter = 7,
+    };
+
+    // A motion at the origin with no rotation, deactivation off.
+    Motion();
+    // A motion at rest at the given pose (rotation x, y, z, w). With
+    // `wantDeactivation` the deactivation counter starts from the position so bodies
+    // created together do not all test for sleep in the same frame; without it
+    // deactivation is off (counter 0xFF).
+    Motion(const Vec4& position, const Vec4& rotation, bool wantDeactivation = false);
+
+    // hkMotionState::initMotionState: the pose, a step that has not started (both
+    // swept centres at the position, both swept rotations equal), the centre of mass
+    // at the body origin and an object radius of 1.
+    void initMotionState(const Vec4& position, const Vec4& rotation);
+
     // @func 0x009229FC hkpMotion::setCenterOfMassInLocal
     void setCenterOfMassInLocal(const Vec4& centerOfMass) { m_motionState.SetCenterOfMassLocal(centerOfMass); }
     // @func 0x009229CC hkpMotion::setPosition
@@ -47,6 +72,9 @@ public:
     // @func 0x00922910 hkpMotion::setDeactivationClass
     void setDeactivationClass(int deactivationClass) { m_deactivationClass = std::uint8_t(deactivationClass); }
 
+    MotionType m_type = MotionInvalid;          // +0x08
+    std::uint8_t m_deactivationIntegrateCounter = 0xFF;   // +0x09
+    std::uint16_t m_deactivationNumInactiveFrames[2] = {}; // +0x0A
     navpower::r23::MotionState m_motionState;   // +0x10
     // The tail of hkMotionState: radius, packed dampings and limits, and the
     // deactivation class.
@@ -61,6 +89,31 @@ public:
     Vec4 m_inertiaAndMassInv{};                 // +0xC0: inverse inertia (body axes), w = 1 / mass
     Vec4 m_linearVelocity{};                    // +0xD0
     Vec4 m_angularVelocity{};                   // +0xE0
+    Vec4 m_deactivationRefPosition[2]{};        // +0xF0
+    std::uint32_t m_deactivationRefOrientation[2] = {};   // +0x110
+    Motion* m_savedMotion = nullptr;            // +0x118
+    std::uint16_t m_savedQualityTypeIndex = 0;  // +0x11C
+    std::uint16_t m_gravityFactor = 0x3F80;     // +0x11E hkHalf 1.0
+};
+
+// hkpBoxMotion: a dynamic body with a diagonal inertia tensor; starts with unit
+// inverse mass and inertia.
+class BoxMotion : public Motion {
+public:
+    BoxMotion(const Vec4& position, const Vec4& rotation);
+};
+
+// hkpKeyframedRigidMotion: moved by the game, not by forces: infinite mass and
+// inertia (all inverses zero).
+class KeyframedRigidMotion : public Motion {
+public:
+    KeyframedRigidMotion(const Vec4& position, const Vec4& rotation);
+};
+
+// hkpFixedRigidMotion: a keyframed motion that never moves.
+class FixedRigidMotion : public KeyframedRigidMotion {
+public:
+    FixedRigidMotion(const Vec4& position, const Vec4& rotation);
 };
 
 } // namespace hk

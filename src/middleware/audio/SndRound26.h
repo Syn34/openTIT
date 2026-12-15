@@ -68,7 +68,7 @@ uint32_t StopSoundHandle(uint32_t handle, int32_t silence);
 }  // namespace snd::r26
 
 // ---- MultiStream file parsing (snd_stream_threading.cpp / snd_stream_parsing.cpp) ----
-namespace snd::r13 { struct StreamDesc; struct Stream; }
+namespace snd::r13 { struct StreamDesc; struct Stream; struct StreamHandler; struct StreamParams; }
 namespace snd::r26 {
 
 // Parse-thread statistics (NOTE: synth state 0x00F8E958 +0x0C / +0x10 / +0x5C) and the
@@ -91,12 +91,28 @@ extern r13::StreamDesc* g_parseQueueSlots[kParseQueueSlots];
 extern hand::HandlerType g_streamHandlerType;  // NOTE: 0x00F8EBE0
 extern void* g_streamMemory;                   // NOTE: synth state +0 (aligned block)
 extern uint32_t g_streamMemoryFrees;           // NOTE: synth state +0x50
-extern int32_t g_streamPendingFlag;            // NOTE: 0x00F8DB44
+// MultiStream's entry points as the SCREAM grain handlers reach them (pointer at 0x00F8DB44,
+// null while MultiStream is not running). NOTE: only the slots used so far are named.
+struct MidiSyncPosition;  // MIDI player position block (Stream + 0x1EE8)
+struct StreamPlugin {
+    void* (*startStream_0)(void* playParams);       // Stream grain: starts a child stream sound
+    void* slots_4[2];
+    // Number of tracks of a stream (and its track info); zero when it has none.
+    int32_t (*getTracks_C)(void* stream, void* trackInfo, uint32_t* trackCount);
+    // Sets per-track volumes (count-prefixed 0..1 levels), pans and flags.
+    void (*setTrackVolumes_10)(void* stream, const void* volumes, uint32_t trackCount, const float* pans,
+                               const int32_t* flags);
+    const MidiSyncPosition* (*syncPlayer_14)();     // player that Wait For Sync Event follows
+};
+extern const StreamPlugin* g_streamPlugin;
 int32_t StreamShutdown();
 
 // Reads the header of the stream file (RIFF/WAVE, VPK, XVAG, VAG ...) into the description;
 // non-zero when the file was recognised and parsed.
 int32_t ParseStreamHeader(r13::StreamDesc* desc, uint32_t ownerHandle);
+// Format parsers behind ParseStreamHeader. `chunkBytes` bounds the RIFF chunk walk.
+int32_t ParseWaveFile(r13::StreamDesc* desc, uint64_t chunkBytes);
+int32_t ParseXvagFile(r13::StreamDesc* desc, uint32_t ownerHandle);
 // Loads the MIDI file that goes with a stream (same path, extension "mid") into the
 // description's MIDI buffer. 0, or -0x67 open / -0x6A seek or read / -0x74 too large.
 int32_t LoadMidiFile(r13::StreamDesc* desc);
@@ -109,6 +125,42 @@ int32_t OpenStreamFile(r13::StreamDesc* desc, int64_t startOffset, uint32_t owne
 // Runs the stream's pending synced action (unpause or stop of a sound) once the MIDI
 // player reaches the requested boundary.
 void ApplyMidiSyncedAction(r13::Stream* stream);
-int32_t AddSubStreams(void* subStreamSet, r13::Stream* stream, uint8_t subStreams, uint8_t bitStreams, int32_t depth);
+// Takes and initialises a free stream handler for `params`; null when all are busy.
+r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params);
+extern int32_t g_streamHandlersAllocated;  // NOTE: synth state (0x00F8E958) +0x44
+struct StreamChannelPair {  // 0x10 bytes
+    r13::Stream* primary_0;    // stream using the pair's buffers
+    r13::Stream* secondary_4;  // stream waiting to take it over
+    uint32_t bufferBase_8;
+    uint32_t bufferSize_C;
+};
+struct StreamPoolStats {
+    int32_t pairsTaken_34, pairsLeft_38, slotsClaimed_3C, slotsFreed_40, handlersFreed_48;
+};
+extern StreamChannelPair* g_streamChannelPairs;  // NOTE: synth state +0xA8
+extern int32_t g_streamChannelPairCount;         // NOTE: synth state +0xAC
+extern uint8_t g_buffersPerStream;
+extern StreamPoolStats g_streamPoolStats;
+// Takes a stream handler and a stream (with a channel pair) for `params`; null on failure.
+r13::Stream* AllocateStream(const r13::StreamParams& params);
+// Builds the sub-stream tree of `stream` for a file with `count` sub-streams of `nested`
+// bit-streams each: `stream` gets a fresh handler and count - 1 sibling streams are
+// allocated (listed in root's channel table), each with `nested` levels below when
+// nested > 1. 0 on success, -1 when handlers or streams ran out.
+int32_t AddSubStreams(r13::Stream* root, r13::Stream* stream, uint8_t count, uint8_t nested, int32_t depth);
+
+// Voice event callback of block sounds: releases an instance once its last voice ended
+// and no grain or child keeps it alive.
+void BlockSoundVoiceCallback(void* user, hand::SoundInstance* instance, int32_t event);
+
+// Pan fields of a tone/grain record.
+struct PanSource {
+    uint8_t pad_0[4];
+    int16_t pan_4;  // degrees, or a register / random / pan-mode selector (negative)
+    uint8_t pad_6[8];
+    uint16_t flags_E;
+};
+constexpr uint32_t kPanModeBase = 0x80000000u;
+uint32_t ResolvePanAngle(const hand::SoundInstance* instance, const PanSource* source);
 
 }  // namespace snd::r26

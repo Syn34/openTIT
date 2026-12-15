@@ -76,7 +76,8 @@ bool WorldRemoveConstraint(World& world, Constraint* constraint)
     return true;
 }
 
-// @func 0x0092E510 hkpWorld::castRay(const hkpWorldRayCastInput&, hkpWorldRayCastOutput&)
+// hkpWorld::castRay with a closest-hit output on port vectors; the Havok-typed entry
+// points (hk::worldCastRay, middleware/havok/hkWorldQueries.h) carry the tags.
 bool WorldCastRay(const World& world, const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo,
                   RayResult& out)
 {

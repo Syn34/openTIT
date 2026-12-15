@@ -28,6 +28,9 @@ extern ExternalAllocFunc g_externalAlloc;
 extern ExternalFreeFunc g_externalFree;
 
 struct SoundBank;
+// Loaded bank chains (linked through BankLoadedEntry).
+extern SoundBank* g_bankList;        // 0x00F8E334
+extern SoundBank* g_lockedBankList;  // 0x00F8E33C
 bool IsUnknownBank(SoundBank* bank);
 int SafeSNPrintf(char* buffer, size_t size, const char* fmt, ...);
 

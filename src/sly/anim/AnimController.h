@@ -72,23 +72,30 @@ public:
 // Setup of a foot placement chain (hkaFootPlacementIkSolver::Setup on the
 // console): hip, knee and ankle of one leg and how far the ankle may move.
 struct alignas(16) AnimFootIkSetup {
+    // The library defaults: no bones, all four directions zero (the caller
+    // must fill them in), ankle allowed between -0.1 and 0.7 above the
+    // ground, any knee angle, and a ground probe from 0.5 above the ankle to
+    // 0.8 below it.
+    // @func 0x00A3D4C0 hkaFootPlacementIkSolver::Setup::Setup
+    AnimFootIkSetup() = default;
+
     const HkaSkeleton* skeleton = nullptr;   // +0x00
     int16_t hip = -1;                        // +0x04 bone indices
     int16_t knee = -1;                       // +0x06
     int16_t ankle = -1;                      // +0x08
     ape::Vec3 kneeAxis{};                    // +0x10 knee hinge axis, in the knee's frame
     ape::Vec3 footEnd{};                     // +0x20 toe point, in the ankle's frame
-    ape::Vec3 worldUp{0.0f, 1.0f, 0.0f, 0.0f};   // +0x30
-    ape::Vec3 modelUp{0.0f, 1.0f, 0.0f, 0.0f};   // +0x40
+    ape::Vec3 worldUp{};                     // +0x30
+    ape::Vec3 modelUp{};                     // +0x40
     float originalGroundHeight = 0.0f;       // +0x50 model space
     float footPlantedAnkleHeight = 0.0f;     // +0x54
     float footRaisedAnkleHeight = 0.0f;      // +0x58
-    float maxAnkleHeight = 0.0f;             // +0x5C
-    float minAnkleHeight = 0.0f;             // +0x60
+    float maxAnkleHeight = 0.7f;             // +0x5C
+    float minAnkleHeight = -0.1f;            // +0x60
     float cosMaxKneeAngle = -1.0f;           // +0x64
     float cosMinKneeAngle = 1.0f;            // +0x68
-    float raycastDistanceUp = 0.0f;          // +0x6C
-    float raycastDistanceDown = 0.0f;        // +0x70
+    float raycastDistanceUp = 0.5f;          // +0x6C
+    float raycastDistanceDown = 0.8f;        // +0x70
     bool useFootLocking = false;             // +0x74
 };
 // The solver object of a foot chain (an hkaFootPlacementIkSolver on the

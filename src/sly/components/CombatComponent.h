@@ -81,6 +81,12 @@ public:
                           const CombatAttack::VolumeShape* shape = nullptr);
     // @func 0x0074BBEC CombatComponent::IsAttacking
     bool IsAttacking() const { return (field_28 & kWord_Attacking) != 0; }
+    // Attack switch 12 of the combat word (passed to the character code;
+    // a character ignores damage while it is set).
+    // @func 0x0074B570 CombatComponent::Switch12
+    bool Switch12() const { return (field_28 & kWord_12) != 0; }
+    // @func 0x0074B66C CombatComponent::IsReacting
+    bool IsReacting() const { return (field_28 & kWord_Reacting) != 0; }
     // @func 0x0074E720 CombatComponent::IsFree
     bool IsFree() const { return (field_28 & kWord_Free) != 0; }
     // Fastest movement the attack being performed allows (its MoveLimit);

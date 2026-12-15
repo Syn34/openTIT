@@ -242,12 +242,14 @@ struct GraphIndex {
 // NOTE: view of a plan layer (area::PlanLayer): its graph slots and the index over them.
 struct RegionGraph;
 struct SpaceGraphs {
-    uint8_t pad_0[0x14];
+    const void* space_0;   // owning space
+    uint32_t field_4;
+    uint32_t field_8, field_C, field_10;
     RegionGraph* regions_14;  // connectivity of the areas' regions (null: none built)
     int32_t graphCount_18;
     int32_t slotCount_1C;
     GraphBounds* slots_20[0x1000];  // null = free slot
-    uint32_t pad_4020;
+    void* searchWorkspace_4020;     // r18::SearchWorkspace owned by the layer
     GraphIndex index_4024;
     bool indexFrozen_4048;  // set: queries use the tree as it is
 };
@@ -265,14 +267,19 @@ struct RegionLink {  // 12 bytes
     uint8_t pad_5[3];
     uint32_t mask_8;  // link kinds, matched against RegionFilter::linkMask_C
 };
+struct RegionGraph;
 struct RegionNode {
-    uint32_t pad_0;
+    RegionGraph* owner_0;
     uint32_t stamp_4;
-    uint32_t pad_8[2];
+    uint32_t region_8;
+    uint8_t field_C;
+    uint8_t pad_D[3];
     uint32_t flags_10;      // exclusion bits (see AreaFilter::mode_0)
     uint32_t inclusion_14;  // 0 = matches every filter
     RegionLink* links_18;
     int32_t linkCount_1C;
+    int32_t linkCapacity_20;
+    uint32_t linkCategory_24;
 };
 struct RegionFilter {  // AreaFilter plus a link mask
     int32_t mode_0;
@@ -296,6 +303,11 @@ struct RegionGraph {
     PodArray<RegionNode*> nodes_18;  // indexed by region
     uint32_t stamp_28 = 0;
     RegionGraph();
+    // Node of `region`, created (without links) the first time it is asked for.
+    RegionNode* NodeFor(uint32_t region);
+    // Breadth-first search over the region links from `from` to `to` under `filter`. Links
+    // into excluded regions are only followed from regions that are excluded themselves.
+    bool IsRegionReachable(uint32_t from, uint32_t to, const RegionFilter* filter);
 };
 // Breadth-first frontier of a search (0x18 bytes; queue starts with room for 100).
 struct RegionFlood {
@@ -518,20 +530,26 @@ extern float g_besideLineMinCosine;
 // must be within the angle given by g_besideLineMinCosine of that side vector.
 bool BothEndsBesideLine(const Vec3 line[2], const Vec3 segment[2], const Vec3& up);
 // The graph index of plan layer `layer` (null when the layer is out of range).
-SpaceGraphs* GraphsOfLayer(const area::SpaceGraphs& graphs, uint32_t layer);
+SpaceGraphs* GraphsOfLayer(const area::PlanLayerTable& graphs, uint32_t layer);
 
 // Per-layer entry points on a space's plan layers (layer > 31 or an empty layer: nothing).
-void FindClosestAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+void FindClosestAreasInLayer(const area::PlanLayerTable& graphs, const Vec3& localPos, uint32_t layer,
                              const AreaFilter* filter, float radius, int32_t limit,
                              HeapArray<const Area*>& out);
-const Area* FindClosestAreaInLayer(const area::SpaceGraphs& graphs, const Vec3& localPos, uint32_t layer,
+const Area* FindClosestAreaInLayer(const area::PlanLayerTable& graphs, const Vec3& localPos, uint32_t layer,
                                    const AreaFilter* filter);
 // Reachable-area searches on the plan layer of `start` (layer table of a space).
-void FindClosestReachableAreasInLayer(const area::SpaceGraphs& graphs, const Vec3& p, const Area& start,
+void FindClosestReachableAreasInLayer(const area::PlanLayerTable& graphs, const Vec3& p, const Area& start,
                                       const RegionFilter* filter, float radius, int32_t limit,
                                       HeapArray<const Area*>& out);
-const Area* FindClosestReachableArea(const area::SpaceGraphs& graphs, const Vec3& p, const Area* start,
+const Area* FindClosestReachableArea(const area::PlanLayerTable& graphs, const Vec3& p, const Area* start,
                                      const RegionFilter* filter);
+// True when `to` can be reached from `from` (same plan layer) under `filter`.
+bool IsAreaReachableFromArea(const area::PlanLayerTable& graphs, const Area* from, const Area* to,
+                             const RegionFilter* filter);
+// Sets up a plan layer's graph store: no graphs, an empty index with its tree, the region
+// graph and the layer's search workspace.
+void InitLayerGraphs(SpaceGraphs* layer, const void* space, uint32_t field4);
 // The single closest area of one plan layer, or null.
 const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter* filter, float radius);
 

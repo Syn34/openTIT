@@ -53,6 +53,9 @@ float FastSin(float radians);
 
 // -- Vec3 ------------------------------------------------------------------
 void  Vec3Copy(Vec3& out, const Vec3& v);
+// Replace one axis row of a matrix (the row's padding kept).
+void  Matrix34SetYAxis(Matrix34& m, const Vec3& axis);
+void  Matrix34SetZAxis(Matrix34& m, const Vec3& axis);
 void  Vec3Assign(Vec3& out, const Vec3& v);
 // x, y, z of v with the fourth lane cleared.
 void  Vec3AssignClearW(Vec3& out, const Vec3& v);

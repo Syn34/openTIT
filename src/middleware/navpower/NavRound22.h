@@ -187,10 +187,16 @@ struct SmallArrayBase {
 };
 
 // Custom link usage counter (link object +0x60): reservations alive on the link.
-struct LinkUsage {
-    uint8_t pad_0[8];
+struct LinkUsage {  // vtable 0x00F2C950 (r13::LazyPairF2C950)
+    uint32_t vtable_0;
+    int32_t users_4;         // movers currently using the link
     int32_t reservations_8;
 };
+// Points `slot` at the custom `link` a mover starts using: the previously held link loses
+// a user, the new one gains one (its usage record is created on demand). A null link
+// leaves everything unchanged.
+void UseCustomLink(refs::RefPtr& slot, refs::ObjectWithBlock* link);
+extern uint32_t g_nextLinkReservationId;  // NOTE: system(0x011AD9B8)->+8->+0xC->+0x20
 struct ReservableLink : refs::RefTarget {
     LinkUsage* usage_60 = nullptr;
 };
@@ -199,6 +205,9 @@ struct ReservableLink : refs::RefTarget {
 // reservation back to the link and drops the reference.
 class LinkReservation : public refs::DetachingHolder {
 public:
+    // Reserves `link` (may be null): references it, counts the reservation on the link's
+    // usage record and, unless `silent`, logs the creation for replay.
+    LinkReservation(refs::ObjectWithBlock* link, bool silent);
     ~LinkReservation() override;
     refs::RefBlock* link_8 = nullptr;
     bool released_C = false;
@@ -371,7 +380,9 @@ bool PlayMoverGetDesiredMotion(RecordReader& r);
 bool PlayMoverTurnToEnd(RecordReader& r);
 bool PlayMoverSwapToDefaultJump(RecordReader& r);
 bool PlayMoverStop(RecordReader& r);
+bool PlayMoverGetClosestReachablePos(RecordReader& r);
 bool PlayMoverMoveInDirection(RecordReader& r);
 bool PlayRepulsorSetRadiusData(RecordReader& r);
 bool PlayNavigatorSetTune(RecordReader& r);
+bool PlayNavigatorSetGoalPos(RecordReader& r);
 }  // namespace navpower::replay

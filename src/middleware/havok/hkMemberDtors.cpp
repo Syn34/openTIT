@@ -413,6 +413,55 @@ void destroyAndFreeHkxNode(void* obj) { destroyAndFreeImage<NodeImage>(obj); }
 void destroyHkxMaterial(void* obj) { destroyImage<MaterialImage>(obj); }
 // @func 0x0085C790 hkxMaterial::~hkxMaterial (deleting)
 void destroyAndFreeHkxMaterial(void* obj) { destroyAndFreeImage<MaterialImage>(obj); }
+namespace {
+// hkxEnvironment: name/value variables.
+struct EnvironmentVariableImage {
+    StringPtr name;
+    StringPtr value;
+};
+struct EnvironmentImage {
+    ObjectHeader header;
+    Array<EnvironmentVariableImage> variables;   // +0x08
+};
+// hkxMaterialShaderSet: the shaders.
+struct MaterialShaderSetImage {
+    ObjectHeader header;
+    Array<OptionalRef> shaders;                  // +0x08
+};
+// hkxMesh: sections and user channel descriptions.
+struct HkxMeshImage {
+    ObjectHeader header;
+    Array<OptionalRef> sections;                 // +0x08
+    Array<OptionalRef> userChannelInfos;         // +0x14
+};
+// hkxVertexBuffer: the vertex data channels and the vertex description.
+struct VertexBufferImage {
+    ObjectHeader header;
+    Array<Record<16>> vectorData;                // +0x08
+    Array<float> floatData;                      // +0x14
+    Array<std::uint32_t> uint32Data;             // +0x20
+    Array<std::uint16_t> uint16Data;             // +0x2C
+    Array<std::uint8_t> uint8Data;               // +0x38
+    std::uint32_t numVertsAndStrides[6];         // +0x44
+    Array<Record<16>> vertexDescDecls;           // +0x5C
+};
+} // namespace
+// @func 0x0085C198 hkxEnvironment::~hkxEnvironment
+void destroyHkxEnvironment(void* obj) { destroyImage<EnvironmentImage>(obj); }
+// @func 0x0085C060 hkxEnvironment::~hkxEnvironment (deleting)
+void destroyAndFreeHkxEnvironment(void* obj) { destroyAndFreeImage<EnvironmentImage>(obj); }
+// @func 0x0085CCB8 hkxMaterialShaderSet::~hkxMaterialShaderSet
+void destroyMaterialShaderSet(void* obj) { destroyImage<MaterialShaderSetImage>(obj); }
+// @func 0x0085CDD0 hkxMaterialShaderSet::~hkxMaterialShaderSet (deleting)
+void destroyAndFreeMaterialShaderSet(void* obj) { destroyAndFreeImage<MaterialShaderSetImage>(obj); }
+// @func 0x0085D148 hkxMesh::~hkxMesh
+void destroyHkxMesh(void* obj) { destroyImage<HkxMeshImage>(obj); }
+// @func 0x0085CF40 hkxMesh::~hkxMesh (deleting)
+void destroyAndFreeHkxMesh(void* obj) { destroyAndFreeImage<HkxMeshImage>(obj); }
+// @func 0x0085D350 hkxVertexBuffer::~hkxVertexBuffer
+void destroyHkxVertexBuffer(void* obj) { destroyImage<VertexBufferImage>(obj); }
+// @func 0x0085D590 hkxVertexBuffer::~hkxVertexBuffer (deleting)
+void destroyAndFreeHkxVertexBuffer(void* obj) { destroyAndFreeImage<VertexBufferImage>(obj); }
 // @func 0x0085D838 hkxScene::~hkxScene
 void destroyHkxScene(void* obj) { destroyImage<SceneImage>(obj); }
 // @func 0x0085DE60 hkxScene::~hkxScene (deleting)
@@ -1225,8 +1274,10 @@ struct KeyframedRigidMotionImage {
 } // namespace
 // @func 0x00924128 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion
 // @func 0x0092418C hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (base object copy)
+// @func 0x00923C58 hkpFixedRigidMotion::~hkpFixedRigidMotion (adds nothing to the keyframed motion)
 void destroyKeyframedRigidMotion(void* obj) { destroyImage<KeyframedRigidMotionImage>(obj); }
 // @func 0x009241F0 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (deleting)
+// @func 0x00923DC0 hkpFixedRigidMotion::~hkpFixedRigidMotion (deleting)
 void destroyAndFreeKeyframedRigidMotion(void* obj) { destroyAndFreeImage<KeyframedRigidMotionImage>(obj); }
 
 // Owns: counted reference at 0xC0.

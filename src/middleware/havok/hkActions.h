@@ -72,6 +72,18 @@ public:
     static void destroyAndFree(SpringAction* action);
 };
 
+// Unary actions of the dynamics utilities whose destructors only run the base one.
+class ReorientAction : public UnaryAction {
+public:
+    ~ReorientAction() override;
+    static void destroyAndFree(ReorientAction* action);
+};
+class MotorAction : public UnaryAction {
+public:
+    ~MotorAction() override;
+    static void destroyAndFree(MotorAction* action);
+};
+
 // hkpProjectileGun: a gun that has to reload between shots.
 class ProjectileGun {
 public:

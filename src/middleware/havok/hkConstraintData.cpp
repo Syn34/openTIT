@@ -92,6 +92,32 @@ void StiffSpringChainAtoms::getConstraintInfo(ConstraintInfo& info) const
     info.numSolverElemTemps = n;
 }
 
+namespace {
+int alignedSchema(int bytes) { return ((bytes + 0x43) & ~0xF) + 0x10; }
+} // namespace
+
+// @func 0x00911664 hkpBallSocketChainData::getConstraintInfo
+void BallSocketChainAtoms::getConstraintInfo(ConstraintInfo& info) const
+{
+    setAtoms(info, atoms);
+    const int n = numConstraintInfos;
+    info.maxSizeOfSchema = 0;
+    info.sizeOfSchemas = alignedSchema(n * 308);
+    info.numSolverResults = 3 * n;
+    info.numSolverElemTemps = 3 * n;
+}
+
+// @func 0x009120A0 hkpPoweredChainData::getConstraintInfo
+void PoweredChainAtoms::getConstraintInfo(ConstraintInfo& info) const
+{
+    setAtoms(info, atoms);
+    const int n = numConstraintInfos;
+    info.maxSizeOfSchema = 0;
+    info.sizeOfSchemas = alignedSchema(n * 1332 + 0x10);
+    info.numSolverResults = 6 * n;
+    info.numSolverElemTemps = 6 * n;
+}
+
 // @func 0x00914170 hkpGenericConstraintData::getConstraintInfo
 void GenericConstraintAtoms::getConstraintInfo(ConstraintInfo& info) const
 {

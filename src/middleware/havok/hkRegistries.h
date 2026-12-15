@@ -60,4 +60,23 @@ private:
     HashMap<std::uint64_t> m_map;   // vtable -> class
 };
 
+// hkDefaultBuiltinTypeRegistry: the start-up registry front end. It hands out the three
+// process-wide registry singletons and registers each built-in type in all of them.
+class DefaultBuiltinTypeRegistry {
+public:
+    virtual ~DefaultBuiltinTypeRegistry() = default;
+
+    virtual TypeInfoRegistry* getTypeInfoRegistry();
+    virtual DefaultClassNameRegistry* getClassNameRegistry();
+    virtual VtableClassRegistry* getVtableClassRegistry();
+    // Registers a type: its class by name, its type info, and (for classes with a vtable,
+    // i.e. with interfaces) its vtable.
+    virtual void addType(const TypeInfo* info, const Class* klass);
+
+    // The hkSingleton instances (set up by the base system).
+    static TypeInfoRegistry* s_typeInfoRegistry;
+    static DefaultClassNameRegistry* s_classNameRegistry;
+    static VtableClassRegistry* s_vtableClassRegistry;
+};
+
 } // namespace hk

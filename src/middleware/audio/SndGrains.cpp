@@ -4,8 +4,11 @@
 #include <algorithm>
 
 #include "middleware/audio/SndApi.h"
+#include "middleware/audio/SndDucker.h"
+#include "middleware/audio/SndRound26.h"
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndLfo.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndPlugins.h"
@@ -434,6 +437,414 @@ int32_t StreamMultiTrackVolumes(Instance* s, const GrainList*, uint8_t*) {
     Trace(s, "Stream MultiTrack Volumes");
     ErrorPrintf("%s(%d) : snd_SFX_GRAIN_TYPE_STREAM_MULTITRACK_VOLUMES deprecated.\n", kFile, 0xAFF);
     return 0;
+}
+
+// @func 0x006E1658 Ducker
+// Starts or releases a master volume ducker. The 24-bit operand points into the bank's
+// plugin-data section at a record { u16 id/flags, s16 source, word, amount, attack,
+// release } with the last three in 16.16 fixed point; flag 0x8000 releases the ducker.
+int32_t Ducker(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Ducker");
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const auto* record = static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    struct Record {
+        uint16_t idFlags;
+        int16_t source;
+        int32_t field4;
+        int32_t amount, attack, release;  // 16.16 fixed point
+    };
+    const auto* r = reinterpret_cast<const Record*>(record);
+    const uint16_t idFlags = r->idFlags;
+    duck::DuckerSettings settings;
+    settings.source_0 = r->source;
+    settings.field_4 = r->field4;
+    settings.amount_8 = float(r->amount) / 65536.0f;
+    settings.attackTime_C = float(r->attack) / 65536.0f;
+    settings.releaseTime_10 = float(r->release) / 65536.0f;
+    duck::SetMasterVolumeDucker(idFlags & 0xFF, (idFlags & 0x8000) ? nullptr : &settings);
+    return 0;
+}
+
+// @func 0x006E13F4 StopChildSound
+// Stops every child of the instance playing a given sound. The 24-bit operand points into
+// the bank's plugin-data section at { ..., +0xC sound index (or negative), name }. Banks
+// before version 4 store the bare name at +0x10, later ones its hash at +0x10 and the name
+// at +0x14. Named sounds are looked up in every loaded bank first, then in the instance's.
+int32_t StopChildSound(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Stop Child Sound");
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const auto* record = static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    auto* ownBank = static_cast<SoundBank*>(s->bank_240);
+    SoundBank* bank = nullptr;
+    int32_t index = *reinterpret_cast<const int32_t*>(record + 0xC);
+    if (index >= 0) {
+        bank = ownBank;
+        GrainTracePrintf("  by index: %i\n", index);
+    } else {
+        const bool hashed = reinterpret_cast<const api::BankHeader*>(ownBank)->pad_4 >= 4;
+        const char* name = reinterpret_cast<const char*>(record + (hashed ? 0x14 : 0x10));
+        const uint32_t hash = hashed ? *reinterpret_cast<const uint32_t*>(record + 0x10) : 0;
+        auto find = [&](SoundBank* where) {
+            return hashed ? api::FindSoundByName(where, name, hash, &bank) : api::FindSoundByNameHashed(where, name, &bank);
+        };
+        index = find(nullptr);
+        GrainTracePrintf("  by name: %.16s\n", name);
+        if (index < 0 || !bank) index = find(ownBank);
+        if (index < 0) {
+            ErrorPrintf("SCREAM: Didn't find child sound named -> %s\n", name);
+            return 0;
+        }
+    }
+    const auto* sound = static_cast<const uint8_t*>(BankSoundTable(bank)) + index * 12;
+    while (r26::StopChildPlaying(s, sound)) {
+    }
+    return 0;
+}
+
+}  // namespace snd::grain
+namespace snd::r26 {
+// Position block of the MIDI player a Wait For Sync Event grain follows. NOTE: the same
+// members as Stream +0x1F24.. (player at Stream +0x1EE8).
+struct MidiSyncPosition {
+    uint8_t pad_0[0x3C];
+    uint32_t ticksPerQuarter_3C;
+    uint32_t pad_40;
+    uint32_t tick_44;
+    uint32_t beat_48;
+    uint32_t measure_4C;
+    uint32_t unit4_50;
+    uint32_t events_54;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
+};
+}  // namespace snd::r26
+namespace snd::grain {
+
+// Grain fast-forward (0x011D6098): while set, grains run back to back regardless of their
+// delays, one per unit of g_grainFastForwardBudget (0x011D609C), and Wait For Sync Event
+// grains pass straight through.
+int32_t g_grainFastForward = 0;
+int32_t g_grainFastForwardBudget = 0;
+
+// @func 0x006E1198 WaitForSyncEvent
+// Holds the grain list (one tick at a time) until the followed MIDI player crosses the
+// boundary described by the bank record: unit (1 tick, 2 beat, 3 measure, 4 unit 4) and
+// period. Record flags: bit 0 = carry on when no player runs, bit 1 = also release on any
+// event (0x40).
+int32_t WaitForSyncEvent(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Wait For Sync Event");
+    if (!r26::g_streamPlugin || g_grainFastForward) return 0;
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const auto* record = reinterpret_cast<const uint32_t*>(
+        static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset);
+    const uint32_t flags = record[1], unit = record[2], period = record[3];
+    const r26::MidiSyncPosition* player = r26::g_streamPlugin->syncPlayer_14();
+    if (!player) return (flags & 1) ? 0 : -1;
+
+    const uint32_t events = player->events_54;
+    uint32_t phase = 1;  // non-zero: not on a boundary of the period
+    switch (unit) {
+    case 1:
+        if (events & 1) phase = (player->tick_44 * 24 / player->ticksPerQuarter_3C + 1) % period;
+        break;
+    case 2:
+        if (events & 2) phase = (player->beat_48 + 1) % period;
+        break;
+    case 3:
+        if (events & 4) phase = player->measure_4C % period;
+        break;
+    case 4:
+        if (events & 0x100) phase = player->unit4_50 % period;
+        break;
+    default:
+        break;
+    }
+    if ((events & 0x40) && (flags & 2)) return 0;
+    if (phase == 0) return 0;
+    --s->grain_236;  // run this grain again next tick
+    return 1;
+}
+
+// @func 0x006E07E0 StreamMultiTrackVolumesEx
+// Sets the volume of each track of the instance's stream child. The bank record holds a
+// 16-bit track mask (+2), 16 volumes (+4, 0..127 or a register reference: -1..-4 local,
+// -6..-69 global, other negatives random) and 16 pans (+0x44).
+int32_t StreamMultiTrackVolumesEx(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Stream MultiTrack Volumes Ex");
+    if (!r26::g_streamPlugin || !s->streamChild_248) return 0;
+    void* stream = *s->streamChild_248;
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const auto* record = static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    const uint16_t mask = *reinterpret_cast<const uint16_t*>(record + 2);
+    const auto* volumes = reinterpret_cast<const float*>(record + 4);
+    const auto* pans = reinterpret_cast<const float*>(record + 0x44);
+
+    struct {
+        int32_t count = 4;  // NOTE: written as 4 before the call, as in the original
+        float levels[16];
+    } info{};
+    uint32_t tracks = 0;
+    if (!r26::g_streamPlugin->getTracks_C(stream, &info, &tracks)) return 0;
+
+    float trackPans[16] = {};
+    int32_t trackFlags[16] = {};
+    for (uint32_t i = 0; i < tracks && i < 16; ++i) {
+        trackFlags[i] = 0x20;
+        if (!(mask & (1u << i))) {
+            trackPans[i] = 0.0f;
+            continue;
+        }
+        int8_t value = static_cast<int8_t>(static_cast<int32_t>(volumes[i]));
+        if (value < 0) {
+            const int reg = -value;
+            if (reg < 5) value = s->registers_164[reg - 1];
+            else if (reg > 5 && reg < 0x46) value = r8::g_globalRegisters[reg];
+            else value = static_cast<int8_t>(int16_t(small2::R250Next()) % 128);
+            if (value < 0) value = 0;
+        }
+        info.levels[i] = std::min(float(value), 127.0f) / 127.0f;
+        trackPans[i] = pans[i];
+    }
+    info.count = 4;
+    r26::g_streamPlugin->setTrackVolumes_10(stream, &info, tracks, trackPans, trackFlags);
+    return 0;
+}
+
+// @func 0x006DCED4 Lfo
+// Starts (or stops) one of the instance's LFOs from the bank record the grain points at.
+int32_t Lfo(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "LFO");
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    lfo::StartLfo(s, static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset);
+    return 0;
+}
+
+// @func 0x006DEAA4 GotoRandomMarkerEx
+// Goto Random Marker with a bank record: { s8 lo, s8 hi, s8 mode, s8 window, s8 historyPos,
+// s8 history[16], u8 state }. Mode 0 picks any marker in [lo, hi]; mode 1 avoids the last
+// `window` picks (kept in the record's circular history), and once all but one value is
+// in the window it cycles deterministically through the one left out.
+int32_t GotoRandomMarkerEx(Instance* s, const GrainList* list, uint8_t* data) {
+    Trace(s, "Goto Random Marker Ex");
+    if (++g_gotoJumpsThisTick > 8) {
+        ReportErrorCause(0x84, 8, 0, 0, 0);
+        --s->grain_236;
+        return 1;
+    }
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    struct Record {
+        int8_t lo, hi, mode, window, pos;
+        int8_t history[16];
+        uint8_t state;  // 0 history not full yet, 1 full, 2 cycling through the left-out value
+    };
+    auto* rec = reinterpret_cast<Record*>(static_cast<uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset);
+    const int32_t span = int8_t(rec->hi - rec->lo + 1);
+    int32_t window = std::min<int32_t>(rec->window < 16 ? rec->window : 16, span - 1);
+    auto historyAt = [rec](int32_t i) { return int32_t(rec->history[((i % 16) + 16) % 16]); };
+    auto randomPick = [&] { return rec->lo + int32_t(small2::R250Next()) % span; };
+
+    if (rec->state == 0) rec->state = rec->history[window - 1 < 0 ? 0 : window - 1] != -1;
+    int32_t marker = 0;
+    if (rec->mode == 0) {
+        marker = randomPick();
+    } else if (rec->mode != 1) {
+        ReportErrorCause(0xC, uint32_t(rec->mode), 0, 0, 0);
+    } else if (rec->state == 1 && window == span - 1) {
+        // Every value but one is in the window: take the missing one, then keep cycling.
+        int32_t all = 0, seen = 0;
+        for (int32_t i = 0; i < span - 1; ++i) {
+            all += rec->lo + i;
+            seen += rec->history[i];
+        }
+        marker = int8_t(all + rec->hi - seen);
+        rec->state = 2;
+    } else if (rec->state == 2) {
+        marker = historyAt(rec->pos - window + 15);
+    } else {
+        const int32_t start = rec->pos - window + 16;
+        bool repeat;
+        do {
+            marker = randomPick();
+            repeat = false;
+            for (int32_t i = start; i < rec->pos + 16 && !repeat; ++i) repeat = historyAt(i) == marker;
+        } while (repeat);
+    }
+    GrainTracePrintf("  marker %i\n", marker);
+
+    for (int i = 0; i < list->count_4; ++i) {
+        const uint8_t* g = Grains(s, list) + i * 8;
+        if (g[0] == kMarker && static_cast<int8_t>(g[1]) == marker) {
+            s->grain_236 = static_cast<int16_t>(i - 1);
+            rec->history[rec->pos] = int8_t(marker);
+            rec->pos = int8_t((rec->pos + 1) % 16);
+            return 0;
+        }
+    }
+    ReportErrorCause(0xC, static_cast<uint32_t>(marker), 0, 0, 0);
+    return -1;
+}
+
+// @func 0x006DD47C RandomPlayEx
+// Random Play with a bank record { s8 choices, s8 perBlock, s8 mode, s8 window, s8 pos,
+// s8 history[16], u8 state }: mode 1 avoids the last `window` blocks played (32 tries at
+// most); once every block but one is in the window the left-out one is played and the
+// history starts over.
+int32_t RandomPlayEx(Instance* s, const GrainList* list, uint8_t* data) {
+    Trace(s, "Random Play Ex");
+    if (s->blockActive_238) {
+        // Same report as Random Play: nested random blocks are not allowed.
+        return RandomPlay(s, list, data);
+    }
+    if (++g_gotoJumpsThisTick > 8) {
+        ReportErrorCause(0x84, 8, 0, 0, 0);
+        --s->grain_236;
+        return 1;
+    }
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    struct Record {
+        int8_t choices, perBlock, mode, window, pos;
+        int8_t history[16];
+        uint8_t state;
+    };
+    auto* rec = reinterpret_cast<Record*>(static_cast<uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset);
+    const int32_t n = rec->choices;
+    const int32_t window = std::min<int32_t>(rec->window < 16 ? rec->window : 16, n - 1);
+    auto historyAt = [rec](int32_t i) { return int32_t(rec->history[((i % 16) + 16) % 16]); };
+    auto randomPick = [n] { return int32_t(small2::R250Next()) % n; };
+
+    if (rec->state == 0) rec->state = rec->history[window - 1 < 0 ? 0 : window - 1] != -1;
+    int32_t choice = 0;
+    if (rec->mode == 0) {
+        choice = randomPick();
+    } else if (rec->mode != 1) {
+        ReportErrorCause(0xC, uint32_t(rec->mode), 0, 0, 0);
+    } else if (rec->state == 1 && window == n - 1) {
+        int32_t all = 0, seen = 0;
+        for (int32_t i = 0; i < n - 1; ++i) {
+            all += i;
+            seen += rec->history[i];
+        }
+        choice = int8_t(all + n - seen - 1);
+        rec->state = 2;
+    } else if (rec->state == 2) {
+        choice = randomPick();
+        rec->pos = 0;
+        rec->state = 0;
+        for (int8_t& h : rec->history) h = -1;
+    } else {
+        const int32_t start = rec->pos - window + 16;
+        for (int tries = 0;; ++tries) {
+            choice = randomPick();
+            bool repeat = false;
+            for (int32_t i = start; i < rec->pos + 16 && !repeat; ++i) repeat = historyAt(i) == choice;
+            if (!repeat) break;
+            if (tries + 1 >= 0x20) {  // give up avoiding repeats
+                choice = randomPick();
+                break;
+            }
+        }
+    }
+    StartBlock(s, choice, n, rec->perBlock);
+    rec->history[rec->pos] = int8_t(choice);
+    rec->pos = int8_t((rec->pos + 1) % 16);
+    return 0;
+}
+
+namespace {
+using Handler = int32_t (*)(Instance*, const GrainList*, uint8_t*);
+
+int32_t NullTrace(Instance* s, const GrainList*, uint8_t*) {
+    return r8::TraceNullGrain(reinterpret_cast<const r8::GrainState*>(s));
+}
+int32_t XrefTrace(Instance* s, const GrainList*, uint8_t*) {
+    return r8::TraceXrefGrain(reinterpret_cast<const r8::GrainState*>(s));
+}
+int32_t Unsupported(Instance* s, const GrainList*, uint8_t* data) { return UnsupportedRequest(s, nullptr, data); }
+
+// Grain handlers by opcode (table at 0x00F8DD78). Null entries are opcodes whose handler is
+// not ported yet; they are reported as invalid.
+constexpr Handler kHandlers[0x34] = {
+    NullTrace, nullptr, XrefTrace, XrefNum,                                   // 0x00
+    Lfo, nullptr, StopChildSound, Plugin,                       // 0x04
+    nullptr, nullptr, Ducker, Reverb,                                         // 0x08
+    Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x0C
+    Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x10
+    Null, LoopStart, LoopEnd, LoopContinue,                                   // 0x14
+    StopSound, RandomPlay, RandomDelay, RandomPitchbend,                      // 0x18
+    SetPitchbend, AddPitchbend, SetRegister, SetRegisterRandom,               // 0x1C
+    IncrementRegister, DecrementRegister, TestRegister, Marker,               // 0x20
+    GotoMarker, GotoRandomMarker, WaitForVoices, PlayCycle,                   // 0x24
+    AddRegister, KeyOffVoices, SilenceVoices, OnStopMarker,                   // 0x28
+    CopyRegister, nullptr /* Stream */, GotoRandomMarkerEx, Delay,                       // 0x2C
+    RandomPlayEx, StreamMultiTrackVolumes, StreamMultiTrackVolumesEx, WaitForSyncEvent,              // 0x30
+};
+}  // namespace
+
+// @func 0x006E1860 ExecuteGrain
+// Runs the instance's current grain and moves to the next one. Returns true when the sound
+// has finished (bad data, a handler asked to stop, or the list ended with no voices and no
+// children left); otherwise grainWait_234 holds the ticks until the next grain.
+bool ExecuteGrain(Instance* s) {
+    const auto* list = static_cast<const GrainList*>(s->sound_54);
+    if (!list) {
+        ErrorPrintf("%s(%d) : Invalid Sound pointer in handler.\n", kFile, 0xD3F);
+        s->grain_236 = -1;
+        return true;
+    }
+    if (s->grain_236 >= list->count_4) {
+        ErrorPrintf("%s(%d) : Invalid next grain index in handler.\n", kFile, 0xD52);
+        s->grain_236 = -1;
+        return true;
+    }
+    auto* grain = const_cast<uint8_t*>(Grains(s, list)) + s->grain_236 * 8;
+    const uint8_t type = grain[0];
+    if (type >= 0x34 || !kHandlers[type]) {
+        ErrorPrintf("%s(%d) : Invalid Opcode type of %x.\n", kFile, type >= 0x34 ? 0xD5D : 0xD63, type);
+        return true;
+    }
+    const int32_t delay = kHandlers[type](s, list, grain);
+    if (delay < 0) {
+        s->grain_236 = -1;
+        return true;
+    }
+    // Inside a Random Play / Play Cycle block: after its last grain, skip the other choices.
+    if (s->blockActive_238 && --s->blockRemaining_23A == 0) {
+        s->blockActive_238 = 0;
+        s->grain_236 = int16_t(s->grain_236 + s->blockSkip_23C);
+    }
+    ++s->grain_236;
+    if (s->grain_236 > list->count_4 - 1) {
+        s->grain_236 = -1;
+        return !OwnsVoices(s) && !s->firstChild_22C;
+    }
+    const uint8_t* next = Grains(s, list) + s->grain_236 * 8;
+    s->grainWait_234 = uint16_t(*reinterpret_cast<const uint32_t*>(next + 4) + delay);
+    return false;
+}
+
+// @func 0x006D93A8 TickBlockSound
+// One synth tick of a block sound (handle type 5): counts its grain delay down and runs
+// grains until one asks to wait. True when the sound has finished.
+bool TickBlockSound(Instance* s) {
+    if (!s || !(s->handle_0 & 0x80000000u) || hand::HandleType(s->handle_0) != 5) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/blocksnd.cpp", 0x51B);
+        return false;
+    }
+    if (s->grain_236 == -1) return !OwnsVoices(s) && !s->firstChild_22C;
+    s->flags_4 &= ~0x50u;
+    --s->grainWait_234;
+    g_gotoJumpsThisTick = 0;
+    bool finished = false;
+    for (;;) {
+        const bool run = g_grainFastForward ? g_grainFastForwardBudget > 0 && s->grain_236 != -1
+                                            : !finished && s->grain_236 != -1 && s->grainWait_234 == 0;
+        if (!run) return finished;
+        if (s->flags_4 & 2) {  // paused: hold the delay
+            ++s->grainWait_234;
+            return finished;
+        }
+        finished = ExecuteGrain(s);
+        if (int16_t(s->grainWait_234) < 0) s->grainWait_234 = 0;
+        if (g_grainFastForward && g_grainFastForwardBudget > 0) --g_grainFastForwardBudget;
+    }
 }
 
 }  // namespace snd::grain

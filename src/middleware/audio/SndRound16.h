@@ -212,6 +212,24 @@ struct SamplerVoice {
 };
 // iSampler::kMID_PITCH: playback rate in Hz, stored relative to 48 kHz and clamped to +-16.
 void SetSamplerPitch(SamplerVoice* voice, float rateHz);
+// Envelope request of a sampler voice: attack, decay, sustain and release segments with
+// their times (seconds) and curve selectors (0 linear, 1 and 2 the two exponential bends).
+struct SamplerEnvelope {
+    float attackTime_0;
+    int32_t attackCurve_4;
+    float decayTime_8;
+    int32_t decayCurve_C;
+    float sustainLevel_10;
+    float sustainTarget_14;
+    float sustainTime_18;
+    int32_t sustainCurve_1C;
+    bool sustainHolds_20;  // the sustain segment holds (kind 2) instead of running on (kind 3)
+    uint8_t pad_21[3];
+    float releaseTime_24;
+    int32_t releaseCurve_28;
+};
+// Writes the voice's envelope module (iSampler::kMID_ENVELOPE) from the request.
+void SetSamplerEnvelope(SamplerVoice* voice, const SamplerEnvelope& env);
 
 // Panning of a synth voice: per channel azimuth pair in degrees (0..359), taken from a
 // source whose second angle falls back to the first when its top bit is set.
@@ -221,14 +239,33 @@ struct PanSource {
     uint32_t angleB_90[3];
 };
 struct PanVoice {
+    uint8_t pad_0[0x20];
     uint32_t flags_20;
     uint32_t param_24;   // forced to 0 when flags bit 31 is set
+    uint8_t pad_28[4];
     uint32_t channels_2C;
-    uint32_t angleA_30[3];
-    uint32_t angleB_3C[3];
+    uint32_t angleA_30[3];   // azimuth (pan position code) per channel
+    uint32_t angleB_3C[3];   // elevation in degrees per channel
+    float distance_48[3];    // NOTE: per channel; written as the third pan value
+    float spread_54[3];      // NOTE: per channel; fourth pan value
+    uint8_t pad_60[0x68 - 0x60];
+    uint8_t mode_68;         // 4: the fourth value repeats the third
+    uint8_t pad_69;
     uint8_t dirty_6A;
+    uint8_t pad_6B;
+    mod::ModuleHost* host_6C;
+    mod::ModuleHost* hostOverride_70;  // used instead of host_6C when set
 };
 void SetVoicePan(PanVoice* voice, uint32_t flags, uint32_t param, const PanSource* source);
+// Default pan values of the output mixer's channel slots 1..3 (slot 0 comes from the
+// caller). NOTE: 0x011D8950 / 60 / 70 / 80.
+struct PanDefaults {
+    float angle[4], elevation[4], distance[4], spread[4];
+};
+extern PanDefaults g_panDefaults;
+// Writes the output mixer pan module (iSampler::kMID_OUTMIXER_PAN): slot 0 from the four
+// given values, then one slot per voice channel from the voice's pan state.
+void WriteOutMixerPan(PanVoice* voice, float distance0, float spread0, float angle0, float elevation0);
 
 // ---- LR1 effect instances (snd_synth_interface.cpp) -----------------------------------------
 // The synth's 8 LR1 slots share r13::g_voiceHandles; the port keeps each slot's module

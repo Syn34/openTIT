@@ -155,6 +155,48 @@ void PhysicalEntity::OnStep(const void* event)
     HandleTriggerContact(event, triggerBody);
 }
 
+// @func 0x000F0B48 PhysicalEntity::SetContactScriptVars
+void PhysicalEntity::SetContactScriptVars(Entity* other, const ape::Vec3& normal, const ape::Vec3& position)
+{
+    constexpr uint32_t kVar_HasContactEntity = 0x28314D16u;   // NOTE: names unknown
+    constexpr uint32_t kVar_ContactDefName = 0xC493B59Du;
+    constexpr uint32_t kVar_ContactSlope = 0xE00B1920u;
+    constexpr uint32_t kVar_ContactSurfaceAngle = 0x76CA7662u;
+    constexpr float kRadToDeg = 57.2958f;
+    if (!animScript)
+        return;
+    auto findVar = [this](uint32_t name, ape::AnimScriptVarType type) -> ape::ApeAnimScriptVar* {
+        ape::ApeAnimScriptVar* var = animScript->FindVar(name);
+        return var && var->GetType() == type ? var : nullptr;
+    };
+
+    if (auto* var = findVar(kVar_HasContactEntity, ape::AnimScriptVarType::Int))
+        static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(other ? 1 : 0);
+    if (other) {
+        if (auto* var = findVar(kVar_ContactDefName, ape::AnimScriptVarType::Int))
+            static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(
+                int32_t(other->def ? other->def->nameHash : 0));
+    }
+    if (auto* var = findVar(kVar_ContactSlope, ape::AnimScriptVarType::Float)) {
+        const float cosine = std::fmax(-1.0f, std::fmin(1.0f, normal.y));
+        static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(std::acos(cosine) * kRadToDeg);
+    }
+    if (auto* var = findVar(kVar_ContactSurfaceAngle, ape::AnimScriptVarType::Float)) {
+        float angle = 360.0f;
+        const ape::Vec3 from{position.x + normal.x, position.y + normal.y, position.z + normal.z, 0.0f};
+        ProbeSurfaceAngle(angle, from, normal);
+        static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(angle);
+    }
+}
+
+bool PhysicalEntity::ProbeSurfaceAngle(float& angle, const ape::Vec3& from, const ape::Vec3& normal)
+{
+    (void)angle;
+    (void)from;
+    (void)normal;
+    return false;
+}
+
 // TODO(0x000F0E48 PhysicalEntity::HandleBodyContact): impacts of the main
 // body (owner/target filtering, reflection, damage, impact sounds).
 bool PhysicalEntity::HandleBodyContact(const void* event, void* ownBody)

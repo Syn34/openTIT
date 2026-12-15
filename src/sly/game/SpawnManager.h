@@ -129,6 +129,8 @@ public:
 
     // Object the spawn is placed relative to (null: use the spawn point).
     WorldObject* AltSpawnObject() const;
+    // Name hash of the spawn point (WorldObjectKey).
+    uint32_t PointKey() const;
     // The spawn point's transform block (spawnPoint + 0x50).
     const void* SpawnTransform() const;
     // Player distance gate (min/max distance settings).

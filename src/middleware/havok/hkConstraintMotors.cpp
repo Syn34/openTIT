@@ -19,4 +19,14 @@ VelocityConstraintMotor* VelocityConstraintMotor::clone() const { return new Vel
 // @func 0x00915AE4 hkpCallbackConstraintMotor::clone
 CallbackConstraintMotor* CallbackConstraintMotor::clone() const { return new CallbackConstraintMotor(*this); }
 
+// @func 0x00915E60 hkpSpringDamperConstraintMotor::hkpSpringDamperConstraintMotor
+SpringDamperConstraintMotor::SpringDamperConstraintMotor(float springConstant, float springDamping,
+                                                         float maxForce)
+    : m_springConstant(springConstant), m_springDamping(springDamping)
+{
+    m_type = kTypeSpringDamper;
+    m_minForce = -maxForce;
+    m_maxForce = maxForce;
+}
+
 } // namespace hk

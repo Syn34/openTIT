@@ -1,5 +1,7 @@
 #include "middleware/audio/SndBank.h"
+#include "middleware/audio/SndThreads.h"
 
+#include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
@@ -199,6 +201,218 @@ int32_t FindGrainType2BInInstance(hand::SoundInstance* s) {
         return i == list->count_4 - 1 ? -1 : i;
     }
     return -1;
+}
+
+uint32_t g_loadedBankSlots = 0;  // NOTE: 0x011D71B8, capacity of g_loadedBankTable
+
+namespace {
+// Fields of the bank header used when a bank's memory is given back.
+struct BankFreeView {
+    uint32_t magic_0;
+    uint32_t version_4;
+    uint32_t flags_8;   // 0x20: the memory belongs to the caller, not to the loader
+    uint8_t pad_C[6];
+    int16_t headerOffset_12;  // distance from the allocation start to the bank
+    uint16_t freeTick_14;     // tick at which the bank was unloaded
+};
+constexpr uint32_t kBankFreeDelayTicks = 3;  // NOTE: the value 0x006ED9A8 returns
+constexpr uint32_t kAllocationMarker = 3;    // first word of a loader allocation
+}  // namespace
+
+// @func 0x006E3F44 FreeUnloadedBanks
+// Unloaded banks stay on g_lockedBankList for a few ticks so voices still reading them can
+// stop. Banks whose delay has passed are unlinked and, unless their memory belongs to the
+// caller, handed back to the external free function. The chain is linked through the
+// loaded-bank slots: a bank's slot holds the next bank, so unlinking moves the successor's
+// slot index to the predecessor (and clears the predecessor's old slot).
+void FreeUnloadedBanks() {
+    SoundBank* bank = g_lockedBankList;
+    while (bank) {
+        SoundBank* const next = static_cast<SoundBank*>(BankLoadedEntry(bank));
+        auto* view = reinterpret_cast<BankFreeView*>(bank);
+        const uint16_t now = static_cast<uint16_t>(r8::GetGlobalWord());
+        const uint16_t elapsed = static_cast<uint16_t>(now - view->freeTick_14);
+        if (elapsed >= kBankFreeDelayTicks && g_lockedBankList) {
+            SoundBank* prev = nullptr;
+            SoundBank* b = g_lockedBankList;
+            while (b && b != bank) {
+                prev = b;
+                b = static_cast<SoundBank*>(BankLoadedEntry(b));
+            }
+            if (b == bank) {
+                r8::ApiSynthLock();
+                if (!prev) {
+                    g_lockedBankList = next;
+                } else {
+                    const uint32_t oldSlot = prev->bankIndex_30;
+                    if (oldSlot != 0 && oldSlot <= g_loadedBankSlots) g_loadedBankTable[oldSlot - 1] = nullptr;
+                    prev->bankIndex_30 = bank->bankIndex_30;
+                }
+                if (!(view->flags_8 & 0x20)) {
+                    auto* start = reinterpret_cast<uint8_t*>(bank) - view->headerOffset_12;
+                    if (*reinterpret_cast<uint32_t*>(start) != kAllocationMarker) {
+                        start = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(start) & ~uintptr_t(0xF));
+                        if (*reinterpret_cast<uint32_t*>(start) != kAllocationMarker)
+                            ErrorPrintf("%s(%d) : Unable to find start of bank in memory. Handle %x\n",
+                                        "src/common/loader.cpp", 0x2E6, bank);
+                    }
+                    g_externalFree(start);
+                }
+                r8::ApiSynthUnlock();
+            }
+        }
+        bank = next;
+    }
+}
+
+// @func 0x006E3954 SndUnloadBank
+// Takes a bank out of its loaded chain (native banks: g_bankList, others the first-loaded
+// chain) after stopping every sound it plays. A native bank also records the unload tick
+// and gives back its voice-allocation locks.
+void SndUnloadBank(SoundBank* bank) {
+    if (!bank) return;
+    constexpr uint32_t kNativeMagic = 0x6B6C4253;  // 'klBS'
+    const bool native = *reinterpret_cast<const uint32_t*>(bank) == kNativeMagic;
+    SoundBank*& head = native ? g_bankList : r8::g_firstLoadedBank;
+    SoundBank* prev = nullptr;
+    SoundBank* b = head;
+    while (b && b != bank) {
+        prev = b;
+        b = static_cast<SoundBank*>(BankLoadedEntry(b));
+    }
+    if (b != bank) return;
+    api::SndStopAllSoundsInBank(bank, 1);
+    if (native) {
+        reinterpret_cast<BankFreeView*>(bank)->freeTick_14 = static_cast<uint16_t>(r8::GetGlobalWord());
+        ReleaseBankSoundLocks(bank, true);
+    }
+    r8::ApiSynthLock();
+    if (!prev) {
+        head = static_cast<SoundBank*>(BankLoadedEntry(bank));
+    } else {
+        const uint32_t oldSlot = prev->bankIndex_30;
+        if (oldSlot != 0 && oldSlot <= g_loadedBankSlots) g_loadedBankTable[oldSlot - 1] = nullptr;
+        prev->bankIndex_30 = bank->bankIndex_30;
+    }
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E3B78 SndUnloadBankDeferred
+// Unloads a native bank: it leaves g_bankList (see SndUnloadBank) and joins the end of
+// g_lockedBankList, where FreeUnloadedBanks gives its memory back a few ticks later. The
+// chain link to it takes a free loaded-bank slot.
+void SndUnloadBankDeferred(SoundBank* bank) {
+    const char* const kLoader = "src/common/loader.cpp";
+    SoundBank* b = (bank && bank != reinterpret_cast<SoundBank*>(-1)) ? g_bankList : nullptr;
+    while (b && b != bank) b = static_cast<SoundBank*>(BankLoadedEntry(b));
+    if (!b) {
+        ErrorPrintf("%s(%d) : Attempt to unload unloaded block handle %x.\n", kLoader, 0x28A, bank);
+        return;
+    }
+    r8::ApiSynthLock();
+    if (reinterpret_cast<const BankFreeView*>(bank)->flags_8 & 0x400) {
+        ErrorPrintf("%s(%d) : ERROR: Attempt to unload a block that is being relocated. %x.\n", kLoader, 0x292, bank);
+        r8::ApiSynthUnlock();
+        return;
+    }
+    SndUnloadBank(bank);
+
+    bank->bankIndex_30 = 0;
+    if (!g_lockedBankList) {
+        g_lockedBankList = bank;
+    } else {
+        SoundBank* last = g_lockedBankList;
+        while (last->bankIndex_30 != 0) last = static_cast<SoundBank*>(BankLoadedEntry(last));
+        uint32_t slot = 0;
+        while (slot < g_loadedBankSlots && g_loadedBankTable[slot]) ++slot;
+        if (slot < g_loadedBankSlots) {
+            g_loadedBankTable[slot] = bank;
+            last->bankIndex_30 = slot + 1;
+        } else {
+            ErrorPrintf("Warning : Ran out of SCREAM bank reference tokens!  Increase the maxBanks value at SCREAM init time to fix.\n");
+            last->bankIndex_30 = 0;
+        }
+    }
+    r8::ApiSynthUnlock();
+}
+
+namespace {
+struct BankLoadView {   // bank block as the in-memory loader sets it up
+    uint32_t magic_0;
+    uint32_t version_4;
+    uint32_t flags_8;   // 1: already set up, 0x20: caller-owned memory, 8: cleared once listed
+    uint8_t pad_C[0x24 - 0xC];
+    uint32_t dataSize_24;
+};
+struct BankFileHeader {  // .bnk file as found in memory
+    uint32_t version_0;  // 1 or 3
+    uint32_t pad_4;
+    uint32_t bankOffset_8;
+    uint32_t pad_C;
+    uint32_t fileSize_10;
+};
+}  // namespace
+
+uint32_t g_lastBankLoadError = 0;  // 0x011D71B4
+
+// @func 0x006E35B0 RegisterBankInMemory
+// Sets up the bank found in a .bnk file image and appends it to g_bankList (taking a
+// loaded-bank slot for the chain link). Null for an unknown file version.
+SoundBank* RegisterBankInMemory(void* file) {
+    auto* header = static_cast<const BankFileHeader*>(file);
+    if (header->version_0 != 1 && header->version_0 != 3) {
+        ErrorPrintf("%s(%d) : Invalid .bnk file.\n", "src/common/loader.cpp", 0x1A9);
+        g_lastBankLoadError = 0x107;
+        return nullptr;
+    }
+    auto* bank = reinterpret_cast<SoundBank*>(static_cast<uint8_t*>(file) + header->bankOffset_8);
+    auto* view = reinterpret_cast<BankLoadView*>(bank);
+    const bool fresh = !(view->flags_8 & 1);
+    if (fresh) {
+        view->flags_8 |= 0x21;
+        view->dataSize_24 = header->fileSize_10 - header->bankOffset_8;
+    }
+    r8::ApiSynthLock();
+    bank->bankIndex_30 = 0;
+    if (!g_bankList) {
+        g_bankList = bank;
+    } else {
+        SoundBank* last = g_bankList;
+        while (last->bankIndex_30 != 0) last = static_cast<SoundBank*>(BankLoadedEntry(last));
+        uint32_t slot = 0;
+        while (slot < g_loadedBankSlots && g_loadedBankTable[slot]) ++slot;
+        if (slot < g_loadedBankSlots) {
+            g_loadedBankTable[slot] = bank;
+            last->bankIndex_30 = slot + 1;
+        } else {
+            ErrorPrintf("Warning : Ran out of SCREAM bank reference tokens!  Increase the maxBanks value at SCREAM "
+                        "init time to fix.\n");
+            last->bankIndex_30 = 0;
+        }
+    }
+    r8::ApiSynthUnlock();
+    if (fresh) view->flags_8 &= ~8u;
+    return bank;
+}
+
+// @func 0x006D5770 snd_BankLoadFromMemEx
+// Public entry: registers a bank image already in memory (16-byte aligned).
+SoundBank* SndBankLoadFromMem(void* file) {
+    if (!file) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0xC3C);
+        return nullptr;
+    }
+    if (snd::IsSoundSystemReady()) {
+        ErrorPrintf("snd_BankLoadFromMemEx(): Banks cannot be loaded or unloaded when a bank relocation is in progress!\n");
+        return nullptr;
+    }
+    g_lastBankLoadError = 0;
+    if (reinterpret_cast<uintptr_t>(file) & 0xF) {
+        ErrorPrintf("snd_BankLoadFromMemEx(): Bank address (0x%p) is not 16-byte aligned!\n", file);
+        g_lastBankLoadError = 0x103;
+        return nullptr;
+    }
+    return RegisterBankInMemory(file);
 }
 
 }  // namespace snd

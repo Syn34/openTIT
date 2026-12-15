@@ -144,4 +144,70 @@ void BuildEnvelopeFromSpu(uint16_t adsr1, uint16_t adsr2, Envelope* out) {
     BuildEnvelope((adsr1 >> 8) & 0x7F, (adsr1 >> 4) & 0xF, adsr1 & 0xF, (adsr2 >> 6) & 0x7F, adsr2 & 0x1F, flags, out);
 }
 
+// @func 0x006DBB38 AdsrToTimes
+void AdsrToTimes(uint16_t adsr1, uint16_t adsr2, AdsrTimes* out) {
+    constexpr float kMsToSeconds = 0.001f;
+    const bool expAttack = (adsr1 & 0x8000) != 0;
+    const uint32_t attackRate = (adsr1 >> 8) & 0x7F;
+    const uint32_t decayRate = (adsr1 >> 4) & 0xF;
+    const uint32_t sustainLevel = adsr1 & 0xF;
+    const uint32_t sustainRate = (adsr2 >> 6) & 0x7F;
+    const uint32_t sustainMode = adsr2 & 0xE000;  // 0x8000 increase, 0x4000 exponential
+    out->attackExponential_4 = expAttack;
+    out->attackSeconds_0 = (expAttack ? kExpUpMs[attackRate] : kLinearUpMs[attackRate]) * kMsToSeconds;
+    out->sustainMode_C = 2;
+    out->exponentialSustain_1C = adsr2 == 0x8000 || adsr2 == 0xC000;
+
+    // Time of the sustain ramp for the sustain mode bits.
+    auto sustainRamp = [&]() -> float {
+        switch (sustainMode) {
+        case 0xC000: return kExpDownMs[sustainRate] * kMsToSeconds;
+        case 0x8000: return kExpUpMs[sustainRate] * kMsToSeconds;
+        case 0x4000: return kLinearDownMs[sustainRate] * kMsToSeconds;
+        case 0x0000: return kLinearUpMs[sustainRate] * kMsToSeconds;
+        default: return 0.0f;
+        }
+    };
+    const float level = float(sustainLevel + 1) * 0.0625f;
+
+    if (sustainLevel >= 15) {  // no decay phase
+        if (sustainMode == 0x8000 || sustainMode == 0) {
+            out->decaySeconds_8 = 0.0f;
+            out->sustainLevel_10 = out->sustainStart_14 = out->sustainSeconds_18 = 1.0f;
+            out->sustainHeld_20 = 1;
+        } else if (sustainRate >= 0x7F) {
+            out->decaySeconds_8 = 0.0f;
+            out->sustainHeld_20 = 1;
+            out->sustainStart_14 = out->sustainSeconds_18 = 1.0f;
+            out->sustainLevel_10 = level;
+        } else {
+            out->decaySeconds_8 = sustainRamp();
+            out->sustainMode_C = sustainMode == 0x8000 || sustainMode == 0xC000;
+            out->sustainLevel_10 = out->sustainStart_14 = out->sustainSeconds_18 = 0.0f;
+            out->sustainHeld_20 = 0;
+        }
+    } else {
+        out->decaySeconds_8 = kDecayMs[decayRate] * kMsToSeconds;
+        out->sustainLevel_10 = level;
+        if (sustainMode == 0x8000 || sustainMode == 0) {
+            out->sustainStart_14 = 1.0f;
+            out->sustainSeconds_18 = sustainRamp();
+            out->sustainHeld_20 = 1;
+        } else if (sustainRate >= 0x7F) {
+            out->sustainStart_14 = level;
+            out->sustainSeconds_18 = 1.0f;
+            out->sustainHeld_20 = 1;
+        } else {
+            out->sustainStart_14 = 0.0f;
+            out->sustainSeconds_18 = sustainRamp();
+            out->sustainHeld_20 = 0;
+        }
+    }
+
+    const bool expRelease = (adsr2 & 0x20) != 0;
+    const uint32_t releaseIndex = (adsr2 & 0x1F) * 4;
+    out->releaseExponential_28 = expRelease;
+    out->releaseSeconds_24 = (expRelease ? kExpDownMs[releaseIndex] : kLinearDownMs[releaseIndex]) * kMsToSeconds;
+}
+
 }  // namespace snd::adsr

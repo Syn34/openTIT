@@ -1,0 +1,47 @@
+// File-scope state of Havok source files that their static initialisers set up at
+// start-up: hkOptionalComponent records, hkStructureLayout's host layout rules, the
+// data-world's shared empty interned string and per-file hkBool switches.
+#pragma once
+#include <cstdint>
+
+namespace hk {
+
+// hkOptionalComponent: a component the application may link in or leave out (a
+// simulation type, a broad phase, a collision agent...). Start-up clears both flags;
+// linking the component sets isLinked, using it sets isUsed.
+// NOTE: the type name is not in the binary; it follows Havok's convention.
+struct OptionalComponent {
+    const char* name;
+    void (*hook)() = nullptr;
+    bool isLinked = false;
+    bool isUsed = false;
+};
+
+extern OptionalComponent hkpSimulationComponent;
+extern OptionalComponent hkpContinuousSimulationComponent;
+extern OptionalComponent hkpMultiThreadedSimulationComponent;
+extern OptionalComponent hkpTreeBroadPhaseComponent;
+extern OptionalComponent hkpHeightFieldAgentComponent;
+extern OptionalComponent hkp3AxisSweepComponent;
+extern OptionalComponent hkpAccurateInertiaTensorComputerComponent;
+
+// hkStructureLayout::LayoutRules: how the compiler lays out a class (pointer size,
+// byte order, padding re-use, empty-base optimisation), used by packfile loading to
+// decide whether data can be used in place.
+struct LayoutRules {
+    std::uint8_t bytesInPointer;
+    std::uint8_t littleEndian;
+    std::uint8_t reusePaddingOptimization;
+    std::uint8_t emptyBaseClassOptimization;
+};
+// The rules of the running build; the byte order is tested at start-up.
+extern const LayoutRules HostLayoutRules;
+
+// The 3-axis sweep broad phase's per-axis endpoint layout, filled at start-up.
+// NOTE: the meaning of the six values is not recovered; they are kept as loaded.
+struct SweepAxisTable {
+    std::int32_t values[6];
+};
+extern const SweepAxisTable hkp3AxisSweepAxisTable;
+
+} // namespace hk

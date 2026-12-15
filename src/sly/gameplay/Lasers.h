@@ -275,6 +275,8 @@ public:
         void (*callback)(void* user, const ape::Vec3& start, const ape::Vec3& end);
     };
     ape::ApeTArray<BeamQuery> beamQueries{8};     // +0x5C
+    // Queues a beam query for the next dispatch.
+    void QueueBeamQuery(void* user, void (*callback)(void* user, const ape::Vec3& start, const ape::Vec3& end));
 
     // 0x003A11A8: tests the local players against the beams, then answers
     // the queued beam queries with every enabled beam of the enabled groups

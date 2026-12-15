@@ -245,11 +245,24 @@ struct EntityLocator {
 
 // One attached child entity (console record of 0xF0 bytes in the array at +0x154).
 struct EntityChildLink {
+    // A link to `who` with no offset, identity rotation, no part names or
+    // flags and no locators or bones.
+    // @func 0x00755708 EntityChildLink::EntityChildLink
+    explicit EntityChildLink(Entity* who = nullptr) : child(who) {}
+    // NOTE: the console record also owns an array at +0xB4 (freed here);
+    // the port's record has none.
+    // @func 0x00733CEC EntityChildLink::~EntityChildLink
+    ~EntityChildLink() = default;
+    EntityChildLink(const EntityChildLink&) = default;
+    EntityChildLink& operator=(const EntityChildLink&) = default;
+
     // 0x00 NOTE: name of the link (slot 51 prefixes the children's clip names
     // with it); the size of the buffer is assumed from the next field.
     char name[0x80] = {};
-    ape::Vec3 offset;                    // 0x80 attach offset
-    ape::Vec4 rotation;                  // 0x90 attach rotation (quaternion)
+    ape::Vec3 offset{};                  // 0x80 attach offset
+    // 0x90 attach rotation (quaternion). NOTE: the console default is the
+    // global 0x01164C80, assumed to be the identity.
+    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
     uint32_t partName = 0;               // 0xA0 attach part / slot name hash
     uint32_t childPartName = 0;          // 0xA8 NOTE: assumed to be the part on the child
     uint32_t flags = 0;                  // 0xB0 EntityChildFlags
@@ -691,6 +704,9 @@ public:
     float field_D0 = -1.0f;                        // 0xD0 square of EntityInstanceDesc::field_84 (-1: none)
     float cullDistance = 0.0f;                     // 0xD4
     EntityDef* def = nullptr;                      // 0xD8
+    // Name hash of the definition, 0 without one.
+    // @func 0x00755F20 Entity::DefNameHash
+    uint32_t DefNameHash() const { return def ? def->nameHash : 0; }
     void* field_DC = nullptr;                      // 0xDC NOTE: object driven by messages 0x21595665/0x00C73980
     ape::Vec3 rootMotionScale{1.0f, 1.0f, 1.0f, 0.0f};   // 0xE0 (kEnt2_RootMotionDamped)
     float rootMotionWeight = 1.0f;                 // 0xF0 share of the root rotation kept (kEnt2_RootMotionDamped)

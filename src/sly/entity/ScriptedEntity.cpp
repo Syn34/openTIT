@@ -116,6 +116,29 @@ void EntityHitRecord::SetKnockback(Entity* from, uint32_t reactionHash, uint16_t
     data.knock.knockback = knockback;
 }
 
+// @func 0x0074DAC4 EntityHitRecord::SetImpact
+void EntityHitRecord::SetImpact(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
+                                const ape::Vec3& position, const ape::Vec3& direction, const ape::Vec3& direction2,
+                                float damage, float push, bool side31, bool side30,
+                                const components::CombatAttack* attack)
+{
+    source = from;
+    reaction = reactionHash;
+    damageBits = bits;
+    flags = uint16_t(1u << 13);
+    if (deferrable)
+        flags |= kHit_Deferrable;
+    if (from && (from->classBits & 1))
+        flags |= kHit_FromPlayer;
+    vec10 = position;
+    data.impact.direction = direction;
+    data.impact.direction2 = direction2;
+    data.impact.damage = damage;
+    data.impact.push = push;
+    data.impact.flags_48 = (side31 ? 0x80000000u : 0u) | (side30 ? 0x40000000u : 0u);
+    data.impact.linked = attack;
+}
+
 // @func 0x000CF214 FlushDeferredHits
 void FlushDeferredHits()
 {

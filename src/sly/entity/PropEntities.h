@@ -17,7 +17,7 @@ namespace ape::world { class ApeObj; class ApeSplineDef; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct InstanceDescB16088; }
 
 namespace sly {
 namespace entity {
@@ -722,6 +722,9 @@ public:
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
+    // Slot 7 (0x001B5120): a PushBlock for the placement (type bit 0x20000
+    // of word 1), with the definition's points and push speed.
+    Entity* Spawn(EntityPlacement* placement) override;
     ~PushBlockDef() override;
     using Point = PushBlockPoint;
     ape::ApeTArray<Point> points;      // 0xC0
@@ -740,6 +743,12 @@ EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
 // 0x00753258 outside this range): a rigid body the player pushes around.
 class PushBlock : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
+    // 0x001B4A10: probe points from the description (plus one raised by
+    // Entity.PushBlock.RaycastForwardYOffset), the push speed, the locked
+    // bit from the definition (bit 29), a body cloned from the template in
+    // the world, the definition's pieces looked up in the hierarchy, the nav
+    // obstacle and state 0.
+    explicit PushBlock(const objects::InstanceDescB16088& desc);
     // Slot 35: linear velocity of the body.
     ape::Vec3 GetVelocity() override;
     // Suspending freezes the body and keeps its velocity for the resume.
@@ -752,7 +761,8 @@ public:
     // Slot 21: the body (in the world) follows, without waking its neighbours.
     void SetTransform(const ape::Matrix34& m) override;
     // Unless broken (state 4), goes back to state 0 with the lock request in
-    // bits 30 (flag) and 31 (locked) of the state data. NOTE: the class is
+    // bits 30 (flag) and 31 (locked) of the state data. NOTE: PostUpdate
+    // breaks a settled block whose bit 31 is set (with feedback for bit 30). NOTE: the class is
     // inferred from the code address (scripts call it on "lockable" entities).
     void SetLocked(bool flag, bool locked);
     // Breaks the block for good (state 4): its nav obstacle goes, and with
@@ -774,14 +784,79 @@ public:
     // Primary slot 95 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
 
-    // NOTE: element types unknown; both are only freed here.
-    std::vector<uint8_t> field_184;     // 0x184 compact array (elements of field_18A >> 1 bytes)
-    ape::ApeTArray<void*> field_19C;    // 0x19C
+    // Slot 4: the scripted update, then, with the body in the world: when
+    // a push starts (state 2, layer 1 state 0) rays of
+    // Entity.PushBlock.RaycastForwardDist beyond the half size along the
+    // push go out from each probe point (turned to face the push); any
+    // obstacle cancels the push (state 1). Otherwise the block notes
+    // itself, plays "push" and the side's script state, drops its nav
+    // obstacle and moves (layer 1 state 1); the second pushed frame tells
+    // the pieces and goes to layer 1 state 2. Pushed blocks are driven at
+    // pushSpeed along the push; falling ones (state 3) play "fall" first
+    // (layer 1 state 0 -> 1), then drop at twice the gravity.
+    bool Update(float dt) override;
+    // Slot 5: the scripted post-update, then a recorded impact is handled
+    // (HandleImpact). A block in state 0 (settling) casts down from its
+    // middle by half its height plus Entity.PushBlock.RaycastFallDist:
+    // without ground it falls (state 3, keeping the state-0 request bits)
+    // and tells the pieces; with ground it snaps onto it, stops, and then
+    // breaks (request bit 31, with feedback for bit 30) or goes idle
+    // (state 1, noting itself). The body never spins and the entity
+    // follows it; noted blocks update their neighbours (UpdateNeighbours).
+    bool PostUpdate(float dt) override;
+    // The impact recorded by OnStep: rays from the impact place (down by
+    // Entity.PushBlock.RaycastDownwardDist when falling, else forward from
+    // each probe point) find where the block rests; it snaps there, stops,
+    // gets its nav obstacle back, plays "stop" and "land"/"hit", and
+    // settles again (state 0; a fallen block then breaks: at once when its
+    // request asked for it). Events 14 (and 13 for the entity hit) are
+    // recorded and the camera shakes.
+    void HandleImpact();
+    // Probes the four sides of the block (-x, +x, -z, +z of its transform):
+    // from each probe point, turned to face the side, a ray of
+    // Entity.PushBlock.RaycastForwardDist beyond the half size goes out
+    // until one hits. Push blocks found are told about this one (it goes into
+    // their records unless they are in ours). Each piece then learns whether
+    // its side is free: pieces[0..3] for -x, +x, -z, +z (0x001B6C98).
+    void UpdateNeighbours();
+    // 0x184 compact array of (name hash, entity) records; Update adds the
+    // block itself when a push starts. NOTE: reader not ported.
+    std::vector<std::pair<uint32_t, Entity*>> pushRecords;
+    // 0x19C points (block space) the forward rays of a push start from.
+    // Filled by the constructor.
+    ape::ApeTArray<ape::Vec3> probePoints;
     // NOTE: class unknown; Break calls their virtual slot 10 with (0, 1),
     // modelled as OnOwnerBroken.
     struct Piece { virtual ~Piece() = default; virtual void OnOwnerBroken(int a, int b) = 0; };
     Piece* pieces[4] = {};              // 0x1B0
+    // Layer 0 state data while pushed (state 2): the push direction in the
+    // world and the same direction as a local axis (+-x or +-z).
+    struct PushStateData {
+        ape::Vec3 direction;            // +0x00
+        ape::Vec3 localDirection;       // +0x10
+    };
+    // Slot 84: a category 1 hit taken while idle (state 1) starts a push
+    // (state 2, layer 1 state 0) away from the hitter along the block's
+    // local x axis when the hitter is within 50 degrees of it, else along
+    // its z axis; hitters above the block's top do nothing.
+    void OnHitCategory1(EntityHitRecord& hit) override;
+    // Contact listener (slot 94; thunk at +0x17C). Only while pushed
+    // (state 2) or in state 3 with layer 1 in state 1 (moving down there):
+    // a contact with world-like layers (1, 3, 27, 28) facing the movement
+    // within Entity.PushBlock.ImpactAngleThreshold records an impact
+    // (transform, directions, the other entity; kImpact_Pending). Another
+    // scripted, non-player entity of another collision group that can be
+    // hurt (flags bits 22-23) is crushed: the contact is dropped and it
+    // gets a category 1 hit of its full health.
+    void OnStep(const void* event) override;
+    static constexpr uint32_t kImpact_Pending = 0x80000000u;
+    ape::Matrix34 impactTransform{};    // 0x1C0 the block's transform at the impact
+    ape::Vec3 impactDirection{};        // 0x200 movement direction at the impact
+    ape::Vec3 impactLocalDirection{};   // 0x210
+    Entity* impactEntity = nullptr;     // 0x220 owner of the body hit (null: level geometry)
+    uint32_t impactFlags = 0;           // 0x224
     ape::Vec3 savedVelocity{};          // 0x230
+    float pushSpeed = 0.0f;             // 0x244 from the description
     // Casts a ray of `length` from `from` along `direction` against filter
     // layer 28 and looks at the bodies hit other than the block's own: hits
     // on layers 1, 3, 27 and 28 count unless the owning entity (one of type
@@ -794,6 +869,14 @@ public:
                  float* maxFraction, Entity** nearestEntity) const;
     void* rigidBody = nullptr;          // 0x240
     int16_t blockFlags = 0;             // 0x248 bit 15: locked
+    // Blocks of nav mode 0xA970EC1F get a nav obstacle box of their bounds'
+    // size around their position (raised by half the height), once.
+    // NOTE: the console keeps the obstacle in a reference-counted handle.
+    void AddNavObstacle();
+    // Key-frames the body `dt` seconds along `direction` (unit), keeping its
+    // rotation: it covers speed*dt + accel*dt*dt/2, where the speed is the
+    // body's current speed, or `speed` while at rest (0x001B5AA0).
+    void DriveBody(float dt, float speed, float accel, const ape::Vec3& direction);
     void* navObstacle = nullptr;        // 0x24C levels::NavObstacleHandle
     bool hasNavObstacle = false;        // 0x250
 };
@@ -963,6 +1046,17 @@ public:
     // says so); 0 and 4 take it out.
     virtual void SetTargetState(int32_t state, uint32_t arg);
     uint32_t InteractionNeeds(int kind, Entity* other) override;
+    // Slot 76: only while active (target state 1) and not refused by the
+    // definition (hitFlags bit 31). Kind 0 (targeting) skips the thrower
+    // and scales the priority by Entity.Item.TargetingScoreBias and
+    // field_118; kind 2 (throwing at it) needs hitFlags bit 20 clear, no
+    // invulnerability, the entity not on its last damage stage and a free
+    // receptacle slot when it has one, else the priority scales by
+    // ...BiasThrow and field_114; kind 4 (carrying) needs hitFlags bits 21,
+    // 28 and 29 and class bit 16 clear, no lifetime, a dynamic body (or
+    // Entity.Item.CarryStatic), no render node on its object and the other
+    // not standing on its body; kind 3 is the default; other kinds fail.
+    bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
     // Slot 5: the scripted post-update, then the target states: 1/2 count
     // the time in state (a body knocked out of the world takes the target
     // to state 4; after the definition's lifetime field_E4 the target fades
@@ -1014,6 +1108,17 @@ public:
     // that is not collected automatically gets the "return the treasure?"
     // prompt (no prompt while a goal is failing) (0x00201EA4).
     bool InteractionBegin(Entity* user) override;
+    // Slot 76: never thrown at (kind 2); a treasure without auto collect
+    // is never carried and, while the return-treasure game runs, offers no
+    // player interaction. Kind 5 (pick-up reach) on an active item (target
+    // state 1 or 2, not hanging from a prop, nothing linked) by a player
+    // character: within ItemCollect.AutoCollect.SafetyCollectDist the item
+    // is collected (unless forced auto collect applies), or with forced
+    // auto collect / the placement flag / a dropped item / ability 3 /
+    // within InitialCollectDist it links to the collector (the hold bone or
+    // object of definition field_190). Other kinds use the base rules
+    // while nothing is linked and the target state is below 5.
+    bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;
     // Slots 83/84: a player character bumping into (or hitting) the item
     // collects it: it becomes linked to the player (0x00201FC8 / 0x00202098).
     void OnHitCategory0(EntityHitRecord& hit) override;
@@ -1031,6 +1136,10 @@ public:
 
     int32_t holdBone = -1;               // 0x1B8 bone of the linked entity the item flies to
     ape::world::ApeObj* holdObject = nullptr;   // 0x1BC object it flies to instead (writer not ported)
+    // World position of the definition's carry point (field_160) on the
+    // linked entity: in holdObject's frame, else in holdBone's; zero without
+    // a linked entity (0x002008C0).
+    ape::Vec3 HoldPoint() const;
     ape::Vec3 field_1C0{};               // 0x1C0 flight direction
     ape::Vec4 field_1D0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1D0 quaternion
     ape::Vec4 field_1E0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1E0 quaternion
@@ -1152,7 +1261,7 @@ public:
     void Knock(const ape::Vec3& direction);
     ape::world::ApeObj* turretObject = nullptr;   // 0x1C8
     ape::Vec3 field_1D0{ 0.0f, 1.0f, 0.0f, 0.0f };   // 0x1D0 starts as the up axis
-    bool field_1C4 = false;                  // 0x1C4 NOTE: makes the driving code renormalise field_240
+    bool field_1C4 = false;                  // 0x1C4 field_240 is collecting wall normals this frame (renormalised by the driving code)
     float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
     float field_1E8 = 0.0f;                  // 0x1E8
     // 0x1EC..0x220: the definition's tuning (TargetableDefB +0xF0..+0x11C, +0xEC).
@@ -1161,13 +1270,13 @@ public:
     bool field_1F8 = false;
     float field_208 = 0.0f;
     float field_20C = 0.0f;
-    float field_210 = 0.0f;
+    float field_210 = 0.0f;                  // 0x210 leash radius around the spawn point (0: none)
     float field_214 = 0.0f;
     bool field_218 = false;
     float field_21C = 2.0f;                  // 0x21C
-    float field_220 = 0.0f;                  // 0x220 the definition's field_EC
+    float field_220 = 0.0f;                  // 0x220 the definition's field_EC: gravity factor of the body while driving
     ape::Vec3 field_230{};                   // 0x230
-    ape::Vec3 field_240{};                   // 0x240
+    ape::Vec3 field_240{};                   // 0x240 sum of the push directions of the contacts (walls, neighbours)
     // Steering set by the racer AI (sly/levels/ai/AIRacer.cpp): heading to
     // drive towards (radians about the up axis) and throttle (0..1).
     float wantedHeading = 0.0f;              // 0x1E4
@@ -1176,7 +1285,7 @@ public:
     uint32_t turretModel = 0;                // 0x1FC model name of the turret object (0: none)
     uint32_t shotDefName = 0;                // 0x200 definition spawned for each shot
     float fireRate = 0.0f;                   // 0x204 shots per second (0: never)
-    float turretHeadingOffset = 0.0f;        // 0x290 added to the body heading by mounted racers
+    float turretHeadingOffset = 0.0f;        // 0x290 added to the body heading by mounted racers; a stacked child spins it by its record's spinRate
     bool turretFiring = false;               // 0x250
     bool field_29D = true;                   // 0x29D NOTE: cleared by racer state 0x00241C53
     bool field_29E = false;                  // 0x29E NOTE: set by racer state 0x00241C53
@@ -1196,6 +1305,20 @@ public:
     uint32_t InteractionNeeds(int kind, Entity* other) override;
     // Empty override of the +0x17C interface's slot 5.
     void Interface17CSlot5(const void* event) override;
+    // +0x17C slot 0 (0x00196790, thunk 0x00197128): contacts of the body.
+    // A stacking target ignores figures and the target holding it; young
+    // targets do not bounce. Racing AI drives over low steps only. Walls
+    // add their flat normal to field_240 and turn the wanted heading (or
+    // hand a bounce to the racer AI); other targets of a different stack
+    // and figures of kind 0x9472876D push it away; kind 0xE55F3BB2 marks it
+    // for a kill.
+    void OnStep(const void* event) override;
+    // Turns field_1E8 toward wantedHeading the short way by `factor` of the
+    // gap, kept in [0, 2pi] (inline in 0x00195440 / 0x00196790).
+    void TurnHeading(float factor);
+    // field_240 += the flat direction from `other` (when not too close)
+    // plus `normal`; the wanted heading follows it and the heading turns.
+    void PushAwayFrom(const Entity* other, const ape::Vec3& normal);
     const TargetableDefB* Def() const { return static_cast<const TargetableDefB*>(def); }
     // Slot 36: the rigid body.
     ape::world::ApeObj* GetRenderObject() override;
@@ -1646,6 +1769,13 @@ public:
     void OnHitCategory1(EntityHitRecord& hit) override;
     // Blasts, without the ReceiveHit check.
     void OnHitCategory2(EntityHitRecord& hit) override;
+    // Environment hits (category 3, 0x0016FD78) mark the buff flags (bit 23)
+    // and push the body (dynamic bodies only) along the hit direction. One
+    // without a source (a level hazard) rewinds a running shooter camera at
+    // least a unit back along its spline and then hurts at most once until
+    // a sourced hit clears hazardCooldown; that also drops the hacking
+    // shooter's checkpoint.
+    void OnHitCategory3(EntityHitRecord& hit) override;
     void OnHitCategory4(EntityHitRecord& hit) override;
     // Slot 88: the Bentleys of both players share the first player's health;
     // nothing hurts while a timed buff runs or from type-10 sources.
@@ -1749,6 +1879,7 @@ public:
     uint32_t killCount = 0;        // 0x2EC kills since the last damage
     bool flashVisible = false;     // 0x2F8 visibility before the flash pass
     bool flashing = false;         // 0x2F9
+    float hazardCooldown = 0.0f;   // 0x308 1 after a hazard hurt, 0 after a sourced hit (OnHitCategory3)
     float flashTime = 0.0f;        // 0x2FC
     uint8_t flashFade[4] = {};     // 0x300 fade record
     uint8_t field_30C = 0;         // 0x30C cleared by state 6

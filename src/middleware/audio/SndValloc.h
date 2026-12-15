@@ -46,6 +46,8 @@ uint32_t SynthGetVoicePlaybackLength(SynthVoiceContext* ctx);
 // snd_SynthGetFreeVoiceBufferId: the voice's buffer id once its sampler no longer uses it
 // (at least 3 mixer frames after submission), otherwise -1.
 int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx);
+// snd_SynthQueueVoiceBuffer: queues the next data buffer on the voice's sampler.
+int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32_t size, uint32_t mp3A, uint32_t mp3B);
 
 // Hardware voice rack of a synth bus: 0x30-byte voice slots with an in-use bitmap.
 struct HwVoiceSlot {

@@ -1,0 +1,55 @@
+// hkpWorld queries (castRay, linearCast) on the port's sly::physics::World, and the
+// mapping between Havok collidables and the port's world objects that they need.
+//
+// On the console every hkpEntity / hkpPhantom embeds its hkpCollidable, and query
+// results name the hit by its root collidable. The port's bodies and phantoms have no
+// collidable of their own, so each one that a query reports gets a stand-in collidable
+// (entity or phantom broad-phase type, its current filter word) that maps back to it.
+#pragma once
+#include "middleware/havok/hkCollectors.h"
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkForwarders.h"
+
+namespace sly::physics {
+class World;
+class WorldObject;
+} // namespace sly::physics
+
+namespace hk {
+
+// The collidable standing for `object` (created on first use; its filter word is
+// refreshed on every call). Null for a null object.
+const Collidable* collidableOf(const sly::physics::WorldObject* object);
+// The world object a collidable stands for, or null for a collidable that is not one
+// of the port's stand-ins.
+sly::physics::WorldObject* worldObjectOf(const Collidable* collidable);
+// Drops the stand-in of an object that is going away.
+void forgetCollidable(const sly::physics::WorldObject* object);
+
+// hkpLinearCastInput
+struct LinearCastInput {
+    Vector4 m_to;
+    float m_maxExtraPenetration = 1.1920929e-7f;
+    float m_startPointTolerance = 1.1920929e-7f;
+};
+
+// hkpWorldRayCaster / hkpWorldLinearCaster: the broad-phase walk behind the world
+// queries. The port's world does the walk itself; these turn its answers into collector
+// calls.
+namespace WorldRayCaster {
+void castRay(const sly::physics::World& world, const WorldRayCastInput& input, WorldRayCastOutput& output);
+void castRay(const sly::physics::World& world, const WorldRayCastInput& input, RayHitCollector& collector);
+} // namespace WorldRayCaster
+namespace WorldLinearCaster {
+void linearCast(const sly::physics::World& world, const Collidable& collA, const LinearCastInput& input,
+                CdPointCollector& castCollector, CdPointCollector* startCollector);
+} // namespace WorldLinearCaster
+
+// hkpWorld::castRay (closest hit), castRay (every hit to a collector) and linearCast.
+void worldCastRay(const sly::physics::World& world, const WorldRayCastInput& input, WorldRayCastOutput& output);
+void worldCastRay(const sly::physics::World& world, const WorldRayCastInput& input, RayHitCollector& collector);
+void worldLinearCast(const sly::physics::World& world, const Collidable& collA, const LinearCastInput& input,
+                     CdPointCollector& castCollector, CdPointCollector* startCollector = nullptr);
+
+} // namespace hk

@@ -1707,11 +1707,7 @@ void ElJefeAI::EnterState()
         for (FireRing& ring : fireRings)
             ring.active = false;
         if (entity::GameCamera* gameCamera = g_game ? g_game->camera : nullptr) {
-            camera::CameraViewState view;
-            view.transform = frame;
-            view.fov = gameCamera->fov;
-            view.focusDistance = 7.5f;
-            gameCamera->SetView(view, false);
+            gameCamera->SetView(camera::CameraViewState(frame, gameCamera->fov, 7.5f), false);
         }
         g_game->cutsceneHudLocked = true;
         switch (towerName) {

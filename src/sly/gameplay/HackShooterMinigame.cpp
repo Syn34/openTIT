@@ -1051,11 +1051,7 @@ void MinigameB20748::Reset()
             mode->progress = spline->FindClosestParam(s_ships[0]->Position(), nullptr, nullptr);
             entity::CameraView current;
             camera->GetView(current);
-            camera::CameraViewState view;
-            view.focusDistance = current.field_44;
-            view.fov = cameraDef->m_fov;
-            view.transform = cameraDef->m_transform;
-            camera->SetView(view, false);
+            camera->SetView(camera::CameraViewState(cameraDef->m_transform, cameraDef->m_fov, current.field_44), false);
         }
         camera->PushMode(-1.0f, mode, false);
 
@@ -1878,9 +1874,9 @@ bool MinigameB20748::OnMessage(const Message& message)
                 if (!ship)
                     continue;
                 ape::Matrix34 facing = ship->transform;
-                facing.zAxis = {1.0f, 0.0f, 0.0f, facing.zAxis.pad};
-                facing.xAxis = {0.0f, 0.0f, -1.0f, facing.xAxis.pad};
-                facing.yAxis = {0.0f, 1.0f, 0.0f, facing.yAxis.pad};
+                ape::Matrix34SetZAxis(facing, {1.0f, 0.0f, 0.0f, 0.0f});
+                ape::Vec3Copy(facing.xAxis, {0.0f, 0.0f, -1.0f, 0.0f});
+                ape::Matrix34SetYAxis(facing, {0.0f, 1.0f, 0.0f, 0.0f});
                 ship->SetTransform(facing);
             }
         }

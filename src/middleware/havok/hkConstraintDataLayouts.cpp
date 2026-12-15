@@ -188,6 +188,30 @@ RagdollData::RagdollData()
     m_atoms.planesLimit.maxAngle = 0.1f;
 }
 
+// @func 0x00916158 hkpPulleyConstraintData::hkpPulleyConstraintData
+PulleyData::PulleyData() = default;
+
+// @func 0x00911F4C hkpHingeLimitsData::hkpHingeLimitsData
+HingeLimitsData::HingeLimitsData()
+{
+    static_cast<Matrix3&>(m_atoms.rotations.rotationA) = Matrix3::identity();
+    static_cast<Matrix3&>(m_atoms.rotations.rotationB) = Matrix3::identity();
+}
+
+// @func 0x00913424 hkpRagdollLimitsData::hkpRagdollLimitsData
+RagdollLimitsData::RagdollLimitsData()
+{
+    static_cast<Matrix3&>(m_atoms.rotations.rotationA) = Matrix3::identity();
+    static_cast<Matrix3&>(m_atoms.rotations.rotationB) = Matrix3::identity();
+    m_atoms.coneLimit.memOffsetToAngleOffset = 0x10;
+    m_atoms.coneLimit.minAngle = -100.0f;
+    m_atoms.coneLimit.maxAngle = 1.0f;
+    m_atoms.planesLimit.refAxisInB = 1;
+    m_atoms.planesLimit.angleMeasurementMode = 1;
+    m_atoms.planesLimit.minAngle = -0.1f;
+    m_atoms.planesLimit.maxAngle = 0.1f;
+}
+
 // --- wheel ---------------------------------------------------------------------------
 
 // @func 0x00910638 hkpWheelConstraintData::hkpWheelConstraintData
@@ -216,6 +240,135 @@ void BridgeAtom::init(ConstraintDataBase* data)
 {
     buildJacobianFunc = &buildJacobianCallback;
     constraintData = data;
+}
+
+// @func 0x00910908 hkpBreakableConstraintData::hkpBreakableConstraintData
+BreakableData::BreakableData(ConstraintDataBase* constraintData) : m_constraintData(constraintData)
+{
+    m_constraintData->addReference();
+    RuntimeInfo child;
+    m_constraintData->getRuntimeInfo(true, child);
+    m_childRuntimeSize = std::uint16_t(child.sizeOfExternalRuntime);
+    m_childNumSolverResults = std::uint16_t(child.numSolverResults);
+    m_atoms.init(this);
+}
+
+// @func 0x009109E4 hkpBreakableConstraintData::hkpBreakableConstraintData(hkFinishLoadedObjectFlag)
+BreakableData::BreakableData(FinishLoading, bool finishing)
+{
+    if (finishing)
+        m_atoms.init(this);
+}
+
+// @func 0x00910804 hkpBreakableConstraintData::getConstraintInfo
+void BreakableData::getConstraintInfo(atoms::ConstraintInfo& info) const
+{
+    m_constraintData->getConstraintInfo(info);
+    info.atoms = &m_atoms;
+    info.sizeOfAllAtoms = 0xC;   // the bridge atom
+}
+
+// @func 0x009158D4 hkpMalleableConstraintData::hkpMalleableConstraintData
+MalleableData::MalleableData(ConstraintDataBase* constraintData) : m_constraintData(constraintData)
+{
+    m_constraintData->addReference();
+    m_atoms.init(this);
+}
+
+// @func 0x009156B8 hkpMalleableConstraintData::getConstraintInfo
+void MalleableData::getConstraintInfo(atoms::ConstraintInfo& info) const
+{
+    m_constraintData->getConstraintInfo(info);
+    info.atoms = &m_atoms;
+    info.sizeOfAllAtoms = 0xC;
+}
+
+// @func 0x00915964 hkpMalleableConstraintData::hkpMalleableConstraintData(hkFinishLoadedObjectFlag)
+// @func 0x00911B40 hkpBallSocketChainData::hkpBallSocketChainData(hkFinishLoadedObjectFlag)
+// @func 0x00912120 hkpPoweredChainData::hkpPoweredChainData(hkFinishLoadedObjectFlag)
+// @func 0x00913B18 hkpStiffSpringChainData::hkpStiffSpringChainData(hkFinishLoadedObjectFlag)
+void finishLoadedBridgeData(BridgeAtom& atom, ConstraintDataBase* self, bool finishing)
+{
+    if (finishing)
+        atom.init(self);
+}
+
+// @func 0x00913D60 hkpGenericConstraintDataScheme::getInfo (command stream walk)
+void GenericConstraintScheme::addCommandsInfo(const std::vector<int>& commands,
+                                             atoms::ConstraintInfo& info)
+{
+    struct Cost { int schema, results, temps, operands; };
+    // Per command: schema bytes, solver results, element temps and operand words.
+    // NOTE: the command names in the comments are best guesses; the costs are the console's.
+    static const Cost kCosts[25] = {
+        {0, 0, 0, 0},                                   // 0: end of scheme
+        {0, 0, 0, 0}, {0, 0, 0, 0},                     // 1-2: pivots
+        {0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1},       // 3-5: set linear dof / basis
+        {0x30, 1, 1, 1},                                // 6: constrain linear
+        {0x90, 3, 3, 0},                                // 7: constrain all linear
+        {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, // 8-11: angular bases
+        {0x60, 2, 2, 1},                                // 12: constrain to angular
+        {0x90, 3, 3, 0},                                // 13: constrain all angular
+        {0x40, 1, 3, 1},                                // 14: linear motor
+        {0x50, 1, 3, 1},                                // 15: angular motor
+        {0x40, 1, 1, 1},                                // 16: linear limit
+        {0x30, 1, 1, 1}, {0x30, 1, 1, 1},               // 17-18: angular limit / friction
+        {0x30, 1, 1, 2},                                // 19: linear friction
+        {0x30, 1, 2, 1},                                // 20: angular friction
+        {0x40, 1, 2, 1},                                // 21: angular motor (limited)
+        {0, 0, 0, 0}, {0, 0, 0, 0},                     // 22-23: tau / damping
+        {0, 0, 0, 1},                                   // 24: strength
+    };
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        const int command = commands[i];
+        if (command == 0)
+            return;
+        if (command < 0 || command > 24)
+            continue;
+        const Cost& c = kCosts[command];
+        info.sizeOfSchemas += c.schema;
+        info.numSolverResults += c.results;
+        info.numSolverElemTemps += c.temps;
+        i += c.operands;
+    }
+}
+
+// @func 0x00915598 hkpGenericConstraintDataScheme::hkpGenericConstraintDataScheme(hkFinishLoadedObjectFlag)
+GenericConstraintScheme::GenericConstraintScheme(bool finishing)
+{
+    if (!finishing)
+        return;
+    info.maxSizeOfSchema = 0;
+    info.sizeOfSchemas = 0x10;
+    info.numSolverResults = 0;
+    info.numSolverElemTemps = 0;
+    addCommandsInfo(commands, info);
+    info.maxSizeOfSchema = info.sizeOfSchemas;
+}
+
+// @func 0x009141D0 hkpGenericConstraintData::hkpGenericConstraintData(hkFinishLoadedObjectFlag)
+GenericConstraintData::GenericConstraintData(FinishLoading, bool finishing) : m_scheme(finishing)
+{
+    if (finishing)
+        m_atoms.init(this);
+}
+
+// @func 0x00913F78 hkpGenericConstraintData::~hkpGenericConstraintData
+// @func 0x009142B0 hkpGenericConstraintData::~hkpGenericConstraintData (deleting)
+GenericConstraintData::~GenericConstraintData()
+{
+    for (ReferencedObject* motor : m_scheme.motors)
+        motor->removeReference();
+}
+
+// @func 0x009121B0 hkpPoweredChainData::~hkpPoweredChainData
+// @func 0x00912308 hkpPoweredChainData::~hkpPoweredChainData (deleting)
+PoweredChainData::~PoweredChainData()
+{
+    for (ConstraintInfo& info : m_infos)
+        for (ReferencedObject* motor : info.motors)
+            if (motor)
+                motor->removeReference();
 }
 
 // @func 0x0090EBDC hkpPointToPathConstraintData::hkpPointToPathConstraintData

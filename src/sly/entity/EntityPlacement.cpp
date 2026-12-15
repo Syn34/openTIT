@@ -69,19 +69,20 @@ void ParseEntityAttachments(ape::xml::XmlElement* root, ape::xml::XmlElement* el
     }
 }
 
-// The placement base constructor (inlined into every placement constructor,
-// e.g. 0x000CC188, TriggerPlacement 0x00746148, and into the run-time spawns):
-// the definition's defaults and a copy of its attachment records.
+// The placement base constructor (inlined into most placement constructors,
+// e.g. 0x000CC188, TriggerPlacement 0x00746148, and into the run-time spawns;
+// out of line at 0x00735604): the definition's defaults and a copy of its
+// attachment records.
+// @func 0x00735604 EntityPlacement::EntityPlacement
 EntityPlacement::EntityPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                  const ape::Matrix34& placementTransform, const ape::Vec3& scale,
-                                 bool bit31, bool bit30, uint32_t field74)
-    : transform(placementTransform), field_60(scale), sourceObject(source), field_74(field74), def(ownerDef)
+                                 bool bit31, bool bit30, uint32_t field74, float default7C, float default80,
+                                 uint32_t playerSlot, uint32_t field88)
+    : transform(placementTransform), field_60(scale), sourceObject(source), field_74(field74), def(ownerDef),
+      field_7C(ownerDef ? ownerDef->field_24 : default7C), field_80(ownerDef ? ownerDef->field_28 : default80),
+      field_88(field88)
 {
-    if (def) {
-        field_7C = def->field_24;
-        field_80 = def->field_28;
-    }
-    bits84 = 0x1FE00000u | (bit31 ? 0x80000000u : 0u) | (bit30 ? 0x40000000u : 0u);
+    bits84 = ((playerSlot & 0xFFu) << 21) | (bit31 ? 0x80000000u : 0u) | (bit30 ? 0x40000000u : 0u);
     if (def && def->HasFlag(EntityDef::kDefFlag_Desc5))
         bits84 |= 0x20000000u;
     if (placementName)

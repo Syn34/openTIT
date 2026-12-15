@@ -1,0 +1,185 @@
+// hkpConstraintInstance; see hkConstraintInstance.h.
+#include "middleware/havok/hkConstraintInstance.h"
+
+#include <algorithm>
+
+#include "middleware/havok/hkEntityCallbackUtil.h"
+#include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkWorldCallbackUtil.h"
+
+namespace hk {
+
+// @func 0x0090AA54 hkpConstraintInstance::hkpConstraintInstance(hkpEntity*, hkpEntity*, hkpConstraintData*, ConstraintPriority)
+ConstraintInstanceImpl::ConstraintInstanceImpl(ConstrainedEntity* a, ConstrainedEntity* b,
+                                               ReferencedObject* data, Priority priority)
+    : m_data(data), m_entities{a, b}, m_priority(priority)
+{
+    ReferencedObject::lockAll();
+    m_entities[0]->addReferenceLockUnchecked();
+    if (m_entities[1])
+        m_entities[1]->addReferenceLockUnchecked();
+    m_data->addReferenceLockUnchecked();
+    ReferencedObject::unlockAll();
+}
+
+// @func 0x0090AB8C hkpConstraintInstance::hkpConstraintInstance(ConstraintPriority)
+ConstraintInstanceImpl::ConstraintInstanceImpl(Priority priority) : m_priority(priority) {}
+
+// @func 0x0090AD38 hkpConstraintInstance::~hkpConstraintInstance
+// @func 0x0090AEB0 hkpConstraintInstance::~hkpConstraintInstance (second copy)
+// @func 0x0090B028 hkpConstraintInstance::~hkpConstraintInstance (deleting)
+ConstraintInstanceImpl::~ConstraintInstanceImpl()
+{
+    fireConstraintDeleted(this);
+    for (ConstrainedEntity* e : m_entities)
+        if (e)
+            e->removeReference();
+    // The modifier chain is owned; it ends at the constraint's own atoms.
+    MemoryAllocator& heap = MemoryRouter::getInstance().heap();
+    for (ModifierLink* m = m_constraintModifiers; m && m->isModifier();) {
+        ModifierLink* next = m->child;
+        heap.blockFree(m, m->modifierAtomSize);
+        m = next;
+    }
+    if (m_data)
+        m_data->removeReference();
+}
+
+// @func 0x0090AB4C hkpConstraintInstance::entityRemovedCallback
+void ConstraintInstanceImpl::entityRemovedCallback(ConstrainedEntity* entity)
+{
+    if (m_owner)
+        removeConstraintImmediately(entity->world, this, true);
+}
+
+// @func 0x0090AC20 hkpConstraintInstance::setPriority
+void ConstraintInstanceImpl::setPriority(Priority priority)
+{
+    m_priority = priority;
+    if (m_internal)
+        m_internal->priority = priority;
+}
+
+// @func 0x0090AC3C hkpConstraintInstance::pointNullsToFixedRigidBody
+void ConstraintInstanceImpl::pointNullsToFixedRigidBody()
+{
+    for (int i = 0; i < 2; ++i) {
+        if (m_entities[i])
+            continue;
+        ConstrainedEntity* other = m_entities[1 - i];
+        if (!other || !other->world)
+            continue;
+        m_entities[i] = other->world->fixedRigidBody;
+        m_entities[i]->addReference();
+    }
+}
+
+// @func 0x0090A9D0 hkpConstraintInstance::setFixedRigidBodyPointersToZero
+void ConstraintInstanceImpl::setFixedRigidBodyPointersToZero(const WorldLink* world)
+{
+    for (ConstrainedEntity*& e : m_entities) {
+        if (e == world->fixedRigidBody) {
+            e->removeReference();
+            e = nullptr;
+        }
+    }
+}
+
+// @func 0x0090A97C hkpConstraintInstance::isConstrainedToWorld
+bool ConstraintInstanceImpl::isConstrainedToWorld() const
+{
+    if (!m_entities[1])
+        return true;
+    const WorldLink* world = m_entities[0]->world;
+    return world && m_entities[1] == world->fixedRigidBody;
+}
+
+// @func 0x0090AD08 hkpConstraintInstance::getSimulationIsland
+SimulationIsland* ConstraintInstanceImpl::getSimulationIsland() const
+{
+    const ConstrainedEntity* e = m_entities[0]->isFixed() ? m_entities[1] : m_entities[0];
+    return e->simulationIsland;
+}
+
+// @func 0x009112F0 hkpConstraintChainInstance::~hkpConstraintChainInstance
+// @func 0x009111B8 hkpConstraintChainInstance::~hkpConstraintChainInstance (deleting)
+ConstraintChainInstanceImpl::~ConstraintChainInstanceImpl()
+{
+    for (ConstrainedEntity* e : m_chainedEntities)
+        e->removeReference();
+    m_action->removeReference();
+}
+
+// @func 0x00911400 hkpConstraintChainInstanceAction::getEntities
+void ConstraintChainInstanceAction::getEntities(std::vector<ConstrainedEntity*>& entitiesOut) const
+{
+    entitiesOut = m_constraintInstance->m_chainedEntities;
+}
+
+// @func 0x00911584 hkpConstraintChainInstanceAction::entityRemovedCallback
+void ConstraintChainInstanceAction::entityRemovedCallback(ConstrainedEntity* entity)
+{
+    m_constraintInstance->entityRemovedCallback(entity);
+}
+
+// @func 0x00916240 hkpConstraintCallbackUtil::fireConstraintDeleted
+void fireConstraintDeleted(ConstraintInstanceImpl* constraint)
+{
+    // NOTE: the console wraps each call in "TtconDeletedCb" monitor timers.
+    auto& listeners = constraint->m_listeners;
+    for (int i = int(listeners.size()) - 1; i >= 0; --i)
+        if (listeners[i])
+            listeners[i]->constraintDeletedCallback(constraint);
+    listeners.erase(std::remove(listeners.begin(), listeners.end(), nullptr), listeners.end());
+}
+
+// @func 0x00916618 hkpConstraintCallbackUtil::fireConstraintAdded
+void fireConstraintAdded(ConstraintInstanceImpl* constraint)
+{
+    fireReverse(constraint->m_listeners, [&](ConstraintListener* l) { l->constraintAddedCallback(constraint); });
+    removeNullListeners(constraint->m_listeners);
+}
+
+// @func 0x00916430 hkpConstraintCallbackUtil::fireConstraintRemoved
+void fireConstraintRemoved(ConstraintInstanceImpl* constraint)
+{
+    fireReverse(constraint->m_listeners, [&](ConstraintListener* l) { l->constraintRemovedCallback(constraint); });
+    removeNullListeners(constraint->m_listeners);
+}
+
+// @func 0x00916800 hkpConstraintCallbackUtil::fireConstraintBroken
+void fireConstraintBroken(const ConstraintBrokenEvent& event)
+{
+    auto& listeners = event.constraintInstance->m_listeners;
+    fireReverse(listeners, [&](ConstraintListener* l) { l->constraintBreakingCallback(event); });
+    removeNullListeners(listeners);
+}
+
+} // namespace hk
+
+namespace hk {
+
+// Detaches a constraint from its world: the world's and the constraint's own listeners
+// hear about it first (when asked), then it leaves its owner. Outside a critical section
+// the removal itself is wrapped in one, so operations queued by the listeners run after.
+// @func 0x0096B498 hkpWorldOperationUtil::removeConstraintImmediately
+void removeConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* constraint,
+                                 bool fireCallbacks)
+{
+    const bool outermost = world->criticalOperationsLockCount == 0;
+    ++world->criticalOperationsLockCount;
+    if (fireCallbacks) {
+        if (world->listeners)
+            WorldCallbackUtil::fireConstraintRemoved(*world->listeners, constraint);
+        if (!constraint->m_listeners.empty())
+            fireConstraintRemoved(constraint);
+    }
+    auto& list = world->constraints;
+    list.erase(std::remove(list.begin(), list.end(), constraint), list.end());
+    constraint->m_owner = nullptr;
+    --world->criticalOperationsLockCount;
+    if (outermost && world->executePendingOperations)
+        world->executePendingOperations(world);
+}
+
+} // namespace hk

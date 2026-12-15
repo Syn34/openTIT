@@ -43,6 +43,11 @@ public:
 class Character : public ScriptedEntity {
 public:
     Character() = default;
+    // Ground check beside the collision box (0x00146870): just beyond its
+    // front (`ahead`) or back face, at the middle and both side corners
+    // (0.2 beyond the half size), rays from 0.5 above to 0.5 below (filter
+    // info 8) must all hit something.
+    bool HasGroundAtEdge(bool ahead);
     // Sets up the controllers (the pad for a player, "ControlAI" for an AI
     // ally, "TmpExtControl"), the animation component, tint, damage
     // settings, sounds, costume and follow-camera settings (0x00120A58).

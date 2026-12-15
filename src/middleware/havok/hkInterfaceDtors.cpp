@@ -98,3 +98,12 @@ void destroyAndFreeClosestRayHitCollector(void* collector) { freeCollector(colle
 void destroyAndFreeShapeContainer(void* container) { freeCollector(container, 0x4); }
 
 } // namespace hk
+
+namespace hk {
+// hkgpMesh's convex overlap source file keeps one IConvexOverlapImpl instance (the
+// shared implementation the IConvexOverlap entry points use); it is built and torn down
+// with the program.
+// @func 0x00A36AFC _GLOBAL__I_hkgpConvexOverlap (static init: the shared IConvexOverlapImpl)
+// @func 0x00A36AEC _GLOBAL__D_hkgpConvexOverlap (static destruction: the shared IConvexOverlapImpl)
+ConvexOverlapImpl g_convexOverlapImpl;
+} // namespace hk

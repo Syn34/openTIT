@@ -1,6 +1,7 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "middleware/havok/hkWorldQueries.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/tuning/ApeTuning.h"
@@ -69,7 +70,10 @@ constexpr float kSleepDelay = 2.0f;
 // also covers the deleting variant.
 // @func 0x00940200 hkpWorldObject::~hkpWorldObject
 // @func 0x00940428 hkpWorldObject::~hkpWorldObject (deleting)
-WorldObject::~WorldObject() = default;
+WorldObject::~WorldObject()
+{
+    hk::forgetCollidable(this);
+}
 
 Body* WorldObject::AsBody() { return m_type == ObjectType::Body ? static_cast<Body*>(this) : nullptr; }
 Phantom* WorldObject::AsPhantom()
@@ -103,6 +107,8 @@ uint64_t WorldObject::GetProperty(uint32_t key, uint64_t fallback) const
     return value ? *value : fallback;
 }
 
+// hkpWorldObject::editProperty: replaces the value of a key it has, adds it otherwise.
+// @func 0x0094032C hkpWorldObject::editProperty
 void WorldObject::SetProperty(uint32_t key, uint64_t value)
 {
     for (auto& property : m_properties) {
@@ -397,6 +403,7 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
     return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
 }
 
+// @func 0x00928990 hkpPhantom::addPhantomListener
 void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> listener)
 {
     RemoveListener(key);
@@ -444,7 +451,7 @@ void Phantom::UpdateOverlaps(World& world)
     std::vector<WorldObject*> now;
     ape::Aabb bounds = WorldBounds();
     for (Body* body : world.Bodies()) {
-        if (!world.FilterAccepts(m_filterInfo, body->FilterInfo()))
+        if (!world.PairAccepts(*this, *body))
             continue;
         if (!ape::AabbOverlaps(bounds, body->WorldBounds()))
             continue;
@@ -584,6 +591,13 @@ bool World::FilterAccepts(uint32_t infoA, uint32_t infoB) const
     return LayersCollide(FilterLayer(infoA), FilterLayer(infoB));
 }
 
+bool World::PairAccepts(const WorldObject& a, const WorldObject& b) const
+{
+    if (!FilterAccepts(a.FilterInfo(), b.FilterInfo()))
+        return false;
+    return !m_pairFilter || m_pairFilter(a, b);
+}
+
 bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching)
 {
     ape::Vec3 normal;
@@ -616,7 +630,7 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
 
     if (event.separatingVelocity >= 0.0f)
         return true;   // already separating
-    float restitution = std::max(a.m_restitution, b.m_restitution);
+    float restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
     float impulse = -(1.0f + restitution) * event.separatingVelocity / invSum;
     ape::Vec3 normalImpulse = Scale(normal, impulse);
     // Coulomb friction on the tangential part, limited by the normal impulse.
@@ -624,7 +638,8 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
     float tangentSpeed = std::sqrt(Dot(tangent, tangent));
     ape::Vec3 frictionImpulse = V(0.0f, 0.0f, 0.0f);
     if (tangentSpeed > 1e-6f) {
-        float friction = std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
+        float friction = event.friction >= 0.0f ? event.friction
+                                                : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
         float magnitude = std::min(friction * impulse, tangentSpeed / invSum);
         frictionImpulse = Scale(tangent, -magnitude / tangentSpeed);
     }
@@ -688,7 +703,7 @@ void World::Step(float dt)
                 continue;
             if ((!a->m_active || !a->IsDynamic()) && (!b->m_active || !b->IsDynamic()))
                 continue;
-            if (!FilterAccepts(a->m_filterInfo, b->m_filterInfo))
+            if (!PairAccepts(*a, *b))
                 continue;
             if (!ape::AabbOverlaps(a->WorldBounds(), b->WorldBounds()))
                 continue;
@@ -808,7 +823,7 @@ int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const
     for (Body* other : m_bodies) {
         if (other == &body || other->m_shape.kind == ShapeKind::None)
             continue;
-        if (!FilterAccepts(body.m_filterInfo, other->m_filterInfo))
+        if (!PairAccepts(body, *other))
             continue;
         if (!ape::AabbOverlaps(bounds, other->WorldBounds()))
             continue;
@@ -885,7 +900,7 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
         for (Body* other : m_bodies) {
             if (other == &body || other->GetShape().kind == ShapeKind::None)
                 continue;
-            if (!FilterAccepts(body.FilterInfo(), other->FilterInfo()))
+            if (!PairAccepts(body, *other))
                 continue;
             if (ShapesOverlap(shape, frame, other->GetShape(), other->Transform()))
                 return true;

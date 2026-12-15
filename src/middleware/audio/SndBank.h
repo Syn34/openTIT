@@ -62,7 +62,18 @@ int32_t FindGrainType2D(SoundBank* bank, const GrainList* list);
 namespace hand { struct SoundInstance; }
 int32_t FindGrainType2BInInstance(hand::SoundInstance* s);
 
+// Registers a .bnk image in memory (RegisterBankInMemory) / the public, checked entry.
+SoundBank* RegisterBankInMemory(void* file);
+SoundBank* SndBankLoadFromMem(void* file);
+extern uint32_t g_lastBankLoadError;  // 0x011D71B4
 extern void** g_loadedBankTable;  // 0x00F8E340
+extern uint32_t g_loadedBankSlots;  // NOTE: 0x011D71B8
+// Frees the unloaded banks whose free delay has passed (see g_lockedBankList).
+void FreeUnloadedBanks();
+// Unlinks a bank from its loaded chain after stopping its sounds.
+void SndUnloadBank(SoundBank* bank);
+// Public unload: unlinks the bank and queues it on g_lockedBankList for a deferred free.
+void SndUnloadBankDeferred(SoundBank* bank);
 
 // Clears the "holds a voice-allocation lock" flag (0x2000) of every sound in the bank,
 // releasing one allocation lock per flagged sound; optionally queues a refresh of all voices.

@@ -208,6 +208,10 @@ void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* ent
 void GameWorldDequeueCallbacks(int list, void* owner);
 // Minigame reaction when the Bentley rewinds to its track (0x003F2990).
 void MinigameTrackRewound();
+// The hacking shooter forgets its restart checkpoint (+0x100); other
+// minigames are left alone. NOTE: the console writes the word without
+// checking the minigame's class.
+void MinigameClearCheckpoint();
 
 // Who is behind an indirect hit source: the thrower of a thrown object
 // (+0x1AC), the owner of an owned one (+0x188) or the spawner (+0x190).
@@ -276,8 +280,9 @@ bool HolderComponentGuards(EntityComponent* holder);
 // Skin component (type 0x13) flag word +0x4F4 bit 30. NOTE: set while the
 // owner's turret fires.
 void SkinSetFlag30(EntityComponent* skin, bool on);
-// Word +0x174 of the running minigame (game world +0x1281F4). NOTE: read as
-// the height the minigame takes place at.
+// Word +0x174 of the running minigame (game world +0x1281F4): the height of
+// the System Cracker's crowd centre (CrowdSeparation::centre.y), which the
+// targets compare their own height against.
 float MinigameField174();
 // Effect played on a character component (0x002775A8: effect, length, fade).
 void PlayCharacterFx(EntityComponent* component, uint32_t fx, float length, float fade);

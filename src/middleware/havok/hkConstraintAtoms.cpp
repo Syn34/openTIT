@@ -123,6 +123,17 @@ void SimpleContactDataView::getConstraintInfo(ConstraintInfo& info) const
     getConstraintInfoUtil(atoms, atoms->sizeOfAllAtoms, info);
 }
 
+// @func 0x0097E0B0 roundUpToAllocatorBlockSize
+int roundUpToAllocatorBlockSize(int numBytes)
+{
+    static const int kClasses[] = {0x10, 0x20, 0x30, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0x100,
+                                   0x140, 0x200, 0x280, 0x400, 0x800, 0x1000};
+    for (int size : kClasses)
+        if (numBytes <= size)
+            return size;
+    return numBytes < 0x2000 ? 0x2000 : numBytes;
+}
+
 namespace {
 
 bool isModifier(std::uint16_t type) { return type > kContact; }

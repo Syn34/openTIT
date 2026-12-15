@@ -1,0 +1,67 @@
+// hkpSimpleContactConstraintAtom: the contact constraint's single atom, holding the
+// contact points followed by one properties record per reserved point; and the
+// hkpSimpleContactConstraintData that owns it.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "middleware/havok/hkReferencedObject.h"
+
+namespace hk {
+
+// hkpSimpleContactConstraintDataInfo
+struct SimpleContactConstraintDataInfo {
+    std::uint16_t flags = 0;
+    std::uint16_t biNormalAxis = 3;              // NOTE: name a guess; set to 3 on creation
+    std::uint16_t rollingFrictionMultiplier = 0; // hkHalf
+    std::uint16_t internalData1 = 0;
+    std::uint16_t rhsRolling[2] = {0, 0};
+    float contactRadius = 0.0f;
+    float data[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+};
+
+struct SimpleContactConstraintAtom {
+    static constexpr std::uint16_t kTypeContact = 25;
+
+    std::uint16_t type = kTypeContact;
+    std::uint16_t sizeOfAllAtoms = 0;            // +0x02
+    std::uint16_t numContactPoints = 0;          // +0x04
+    std::uint16_t numReservedContactPoints = 0;  // +0x06
+    std::uint8_t numUserDatasForBodyA = 0;       // +0x08
+    std::uint8_t numUserDatasForBodyB = 0;       // +0x09
+    std::uint8_t contactPointPropertiesStriding = 0; // +0x0A
+    std::uint16_t maxNumContactPoints = 0;       // +0x0C
+    SimpleContactConstraintDataInfo info;        // +0x10
+};
+
+namespace SimpleContactConstraintAtomUtil {
+// A new atom with room for `numReservedContactPoints` points, each with a properties
+// record carrying the bodies' extra user data words. The block comes from the heap in
+// its size class.
+SimpleContactConstraintAtom* allocateAtom(int numReservedContactPoints, int numUserDatasA,
+                                          int numUserDatasB, int maxNumContactPoints);
+} // namespace SimpleContactConstraintAtomUtil
+
+// The bodies as the contact data reads them.
+struct ContactBodyView {
+    std::uint8_t pad[0xCD];
+    std::uint8_t numUserDatasInContactPointProperties;   // +0xCD
+};
+
+// hkpSimpleContactConstraintData
+class SimpleContactConstraintData : public ReferencedObject {
+public:
+    // Starts with room for 4 points; at most what fits in a 0xD00-byte atom.
+    SimpleContactConstraintData(void* constraintInstance, const ContactBodyView& bodyA,
+                                const ContactBodyView& bodyB);
+    // Returns the atom block to the heap.
+    ~SimpleContactConstraintData();
+
+    std::uintptr_t m_userData = 0;                   // +0x08
+    std::vector<std::uint16_t> m_idMgrA;             // +0x0C (inline storage for 8)
+    void* m_constraint = nullptr;                    // +0x24
+    SimpleContactConstraintAtom* m_atom = nullptr;   // +0x28
+    int m_atomSize = 0;                              // +0x2C
+};
+
+} // namespace hk

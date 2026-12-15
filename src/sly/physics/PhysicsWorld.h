@@ -233,6 +233,11 @@ struct ContactPointEvent {
     bool firstContact = false;
     // A listener disabled the contact: the bodies are not pushed apart.
     bool disabled = false;
+    // Per-contact material set by a listener (hkpContactPointEvent's
+    // contact-point properties: setFriction / setRestitution). Negative: the
+    // bodies' combined values are used.
+    float friction = -1.0f;
+    float restitution = -1.0f;
 };
 
 class ContactListener {
@@ -268,6 +273,9 @@ struct BodyInfo {
     float gravityFactor = 1.0f;
     uint32_t filterInfo = 0;
     uint8_t qualityType = 0;
+
+    // @func 0x0091FB10 hkpRigidBodyCinfo::setTransform
+    void SetTransform(const ape::Matrix34& frame) { transform = frame; }
 };
 
 class Body : public WorldObject {
@@ -302,6 +310,7 @@ public:
 
     // Wakes a sleeping body.
     void Activate() { m_sleepTime = 0.0f; m_active = true; }
+    // @func 0x0091A2A0 hkpEntity::isActive
     bool IsActive() const { return m_active; }
 
     float Mass() const { return m_mass; }
@@ -528,6 +537,15 @@ public:
     void EnableLayerPair(uint32_t a, uint32_t b, bool enable);
     // Full filter test (groups and layers).
     bool FilterAccepts(uint32_t infoA, uint32_t infoB) const;
+    // An extra pair test the game can install (an hkpCollisionFilter of its own
+    // set with hkpWorld::setCollisionFilter, e.g. the System Cracker filter at
+    // 0x003E2B00). It is asked after the group/layer test for every pair of
+    // world objects that may collide or overlap; an empty filter accepts all.
+    using PairFilter = std::function<bool(const WorldObject& a, const WorldObject& b)>;
+    void SetPairFilter(PairFilter filter) { m_pairFilter = std::move(filter); }
+    bool HasPairFilter() const { return static_cast<bool>(m_pairFilter); }
+    // FilterAccepts on the objects' filter words, then the pair filter.
+    bool PairAccepts(const WorldObject& a, const WorldObject& b) const;
 
     // A fresh system group (the group filter's counter).
     uint32_t NewCollisionGroup() { return ++m_lastGroup; }
@@ -653,6 +671,7 @@ private:
     int m_lockCount = 0;
     uint32_t m_lastGroup = 0;
     uint32_t m_layerMask[32];
+    PairFilter m_pairFilter;
     bool m_stepping = false;
 };
 

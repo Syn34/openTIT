@@ -23,6 +23,12 @@ char* ApeStringPool::AllocateDefault(int size)
     return static_cast<char*>(MemAlloc((size_t)size, 0, 16));
 }
 
+// @func 0x00735F54 ApeStringPool::FreeDefault
+void ApeStringPool::FreeDefault(void* data)
+{
+    MemFree(data, kMemClass_Default);
+}
+
 char* ApeStringPool::Allocate(int size) const
 {
     if (m_altHeap)
