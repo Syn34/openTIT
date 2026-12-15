@@ -2,10 +2,14 @@
 #include "middleware/audio/SndAdsr.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cstdio>
 #include <cstring>
 
 #include "middleware/audio/SndBank.h"
+#include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndGrains.h"
+#include "middleware/audio/SndDucker.h"
 #include "middleware/audio/SndFile.h"
 #include "middleware/audio/MsRing.h"
 #include "middleware/audio/SndSmall2.h"
@@ -18,6 +22,8 @@
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndValloc.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndStreamEx.h"
+#include "middleware/audio/SndApi.h"
 
 namespace snd::r26 {
 
@@ -456,6 +462,82 @@ void ApplyMidiSyncedAction(r13::Stream* stream) {
     stream->syncedHandle_1EC0 = 0;
 }
 
+// @func 0x006FEB68 RunQueuedTransition
+// Starts the stream's queued sound once its MIDI boundary is reached (`onMidiEvent`: called
+// from the MIDI player's event pass; otherwise only an immediate transition starts), then
+// fades out or stops the sound it replaces and makes the new stream the sync player.
+void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent) {
+    if (!stream->queuedHandle_1E9C) return;
+    bool start = false;
+    if (!onMidiEvent) {
+        start = stream->transitionFlags_1EA0 & 1;
+    } else {
+        const uint32_t events = stream->events_1F3C;
+        const uint32_t period = stream->transitionPeriod_1EA8;
+        uint32_t phase = 1;
+        switch (stream->transitionUnit_1EA4) {
+        case 1:
+            if (events & 1) phase = (stream->tick_1F2C * 24 / stream->ticksPerQuarter_1F24 + 1) % period;
+            break;
+        case 2:
+            if (events & 2) phase = (stream->beat_1F30 + 1) % period;
+            break;
+        case 3:
+            if (events & 4) phase = stream->measure_1F34 % period;
+            break;
+        case 4:
+            if (events & 0x100) phase = stream->field_1F38 % period;
+            break;
+        default:
+            break;
+        }
+        if (events & 0x80) phase = 0;
+        if (events & 0x40) {
+            if (!(stream->transitionFlags_1EA0 & 2)) {
+                StopSoundHandle(stream->queuedHandle_1E9C, 1);
+                stream->queuedHandle_1E9C = 0;
+                return;
+            }
+            start = true;
+        } else {
+            start = phase == 0;
+        }
+    }
+    if (!start) return;
+
+    int32_t ready = 0;
+    const uint32_t handle = streamex::GetFormat(stream->queuedHandle_1E9C, &ready, nullptr, nullptr, nullptr);
+    stream->queuedHandle_1E9C = handle;
+    if (!ready) return;
+    r13::StreamUnpauseSound(handle);
+    if (stream->fadeInTime_1EB0 > 0.0f) api::SndAutoVolume(handle, 0.0f, 0.0f, 0x20);
+    api::SndAutoVolume(handle, stream->fadeInLevel_1EB4, stream->fadeInTime_1EB0, 0x20);
+
+    if (r13::Stream* next = r13::StreamFromHandle(handle)) {
+        SoundInstance* oldRoot = small2::FindLastBeforeTerminator(&stream->handlers_6A8->instance_0);
+        SoundInstance* newRoot = small2::FindLastBeforeTerminator(&next->handlers_6A8->instance_0);
+        bool handOver = true;
+        if (stream->transitionMode_1EAC == 1)
+            api::SndAutoVolume(oldRoot->handle_0, stream->fadeOutLevel_1EBC, stream->fadeOutTime_1EB8, 0x21);
+        else if (stream->transitionMode_1EAC == 2)
+            StopSoundHandle(oldRoot->handle_0, 0);
+        else
+            handOver = false;
+        if (handOver) {
+            small2::SetContext(reinterpret_cast<small2::Context1EE8*>(next));
+            // NOTE: the sound that started the new stream (its play request owner, kept at
+            // +0x1ED8) records the new root instance in its grain state (+0x248).
+            struct OwnerGrainState {
+                uint8_t pad_0[0x248];
+                SoundInstance* streamRoot_248;
+            };
+            if (next->field_1ED8)
+                reinterpret_cast<OwnerGrainState*>(static_cast<uintptr_t>(next->field_1ED8))->streamRoot_248 = newRoot;
+        }
+    }
+    stream->queuedHandle_1E9C = 0;
+}
+
 hand::HandlerType g_streamHandlerType = {};
 void* g_streamMemory = nullptr;
 uint32_t g_streamMemoryFrees = 0;
@@ -538,6 +620,36 @@ r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params) {
     return nullptr;
 }
 
+uint32_t g_tickBase = 0;
+
+// @func 0x006E7078 TickInstances
+void TickInstances(uint32_t ticks) {
+    r8::ApiSynthLock();
+    std::fill(std::begin(duck::g_groupNonDuckingCounts), std::end(duck::g_groupNonDuckingCounts), 0);
+    for (auto* s = reinterpret_cast<hand::SoundInstance*>(GetFirstHandler()); s; s = s->nextActive_224) {
+        if (s->flags_4 & 1) ++duck::g_groupNonDuckingCounts[s->group_10];
+        const float due = float(g_tickBase) / (valloc::g_groupPitch[s->group_10] * 240.0f);
+        if (!(float(ticks) >= due)) continue;
+        const bool paused = (s->flags_4 & hand::kPauseMask) != 0;
+        const uint32_t type = hand::HandleType(s->handle_0);
+        int32_t finished = 0;
+        if (type == 5) {
+            const uint32_t bankFlags = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(s->bank_240) + 8);
+            if (!paused && !(bankFlags & 0x400)) finished = grain::TickBlockSound(s);
+        } else if (type < 8) {
+            const hand::HandlerType* handler = hand::g_handlerTypes[type];
+            if (handler && handler->tick_1C) finished = handler->tick_1C(s);
+        }
+        if (finished) {
+            StopInstance(s, 1, 0, 0);
+            continue;
+        }
+        if (s->attachments_58 && !paused)
+            FireCountdownChain(reinterpret_cast<CountdownRecord*>(s->attachments_58), s);
+    }
+    r8::ApiSynthUnlock();
+}
+
 }  // namespace snd::r26
 
 namespace snd::r13 {
@@ -572,7 +684,7 @@ void Stream::Reset() {
     field_1ED8 = field_1EDC = field_1EE0 = field_1EE4 = 0;
     field_1F54 = 0;
     field_1E94 = -1;
-    field_1E9C = 0;
+    queuedHandle_1E9C = 0;
     syncedHandle_1EC0 = 0;
     field_1F50 = 0;
     field_1E98 = 0;

@@ -459,9 +459,8 @@ const uint8_t kTypeIds[] = {RegisterTypeName("bfxSystem"), RegisterTypeName("Rep
 namespace tu_6bda74 {
 // Header constants only.
 // @func 0x006BDAB8 StaticInit_tu_6bda74
-// @func 0x006BDA70 StaticInitBody_tu_6bda74
-// NOTE: 0x006BDA70 is the initializer body ({0,0,0,FLT_MAX,-FLT_MAX} into the zero vector and
-// empty range of kConstants), preceded by an empty 4-byte function in the same item.
+// NOTE: the initializer body at 0x006BDA74 ({0,0,0,FLT_MAX,-FLT_MAX} into kConstants) follows
+// the jumping behaviour's empty vtable slot 20 (0x006BDA70, JumpingBehavior::Slot20).
 const HeaderConstants kConstants;
 }  // namespace tu_6bda74
 
@@ -469,8 +468,10 @@ namespace nbody {
 // N-body repulsion: header constants plus its allocation categories.
 // @func 0x00708EBC StaticInit_nbody
 const HeaderConstants kConstants;
-const uint8_t kTypeIds[] = {RegisterTypeName("NBody"), RegisterTypeName("NBody endpts"),
-                            RegisterTypeName("NBody pairs")};
+// Allocation categories: boxes, endpoint lists, overlap lists (used by NavSweepPrune).
+extern const uint8_t kTypeIds[3];
+const uint8_t kTypeIds[3] = {RegisterTypeName("NBody"), RegisterTypeName("NBody endpts"),
+                             RegisterTypeName("NBody pairs")};
 }  // namespace nbody
 
 }  // namespace navpower

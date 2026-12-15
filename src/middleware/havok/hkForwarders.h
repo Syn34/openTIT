@@ -422,6 +422,18 @@ private:
     GskCache m_cache;   // +0x30
 };
 
+// hkpConvexListAgent: while the pair is near enough it runs as an hkpGskBaseAgent on
+// the list's hull and owns the contact points in its GSK cache; otherwise the child
+// agents of its list own them and these calls have nothing to do.
+class ConvexListAgentPoints : public GskBaseAgentPoints {
+public:
+    void commitPotential(ContactPointId newId);
+    void createZombie(ContactPointId id);
+    void removePoint(ContactPointId id);
+
+    bool m_inGskMode = false;   // +0x78
+};
+
 // ---- constraints ----------------------------------------------------------------------
 
 // hkpConstraintData::isValid for the constraint kinds that check their set-up.
@@ -677,6 +689,8 @@ public:
 
 class RegisterCheckUtil : public ReferencedObject {
 public:
+    // The singleton's create function: a new instance with its own lock.
+    static RegisterCheckUtil* create();
     ~RegisterCheckUtil() override;
     static void destroyAndFree(RegisterCheckUtil* util);
     std::mutex m_lock;

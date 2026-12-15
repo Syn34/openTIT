@@ -128,6 +128,8 @@ void finishSerializedAgentNnEntry(void* obj, int finishing);
 void finishSkeletonMapperData(void* obj, int finishing);
 void finishSkeletonMapper(void* obj, int finishing);
 void finishWorldObject(void* obj, int finishing);
+void finishAabbPhantom(void* obj, int finishing);
+void finishConstraintCollisionFilter(void* obj, int finishing);
 void finishPhantom(void* obj, int finishing);
 void finishCachingShapePhantom(void* obj, int finishing);
 void finishSimpleShapePhantom(void* obj, int finishing);

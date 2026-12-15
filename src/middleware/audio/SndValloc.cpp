@@ -12,6 +12,13 @@
 #include "middleware/audio/SndModules.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndGlobals.h"
+#include "middleware/audio/SndRound16.h"
+#include "middleware/audio/SndRound26.h"
+#include "middleware/audio/SndDucker.h"
+#include <cstring>
+
+#include <algorithm>
 
 namespace snd::voice { extern uint32_t g_voiceTableState; }
 
@@ -42,27 +49,27 @@ struct VoiceSlot;
 using VoiceCallback = void (*)(VoiceSlot* slot, SoundInstance* owner, int32_t reason);
 struct VoiceSlot {
     VoiceSlot* next_0;       // active-voice list link
-    uint8_t pad_4[4];
-    int8_t field_8;
+    int32_t index_4;         // own index in the table
+    int8_t field_8;          // NOTE: priority (set from the play request)
     int8_t field_9;
     int8_t group_A;          // playing group, -1/out of range = none
     int8_t dataType_B;       // 0..4
-    int32_t field_C;
+    float volume_C;
     int32_t inUse_10;
-    uint8_t pad_14[4];
+    uint32_t startTick_14;   // tick the voice was started
     int32_t field_18;
     int32_t field_1C;
-    int32_t field_20;
-    int32_t field_24;
+    uint32_t bendUpRange_20;    // pitch bend range up / down (1/128 semitones)
+    uint32_t bendDownRange_24;
     SoundInstance* owner_28;
     VoiceCallback callback_2C;
-    int32_t field_30;
+    float pitchBase_30;      // NOTE: set from the play request (+0x1E0)
     uint8_t pad_34[4];
-    int32_t field_38;
+    int32_t pan_38;          // degrees, or a speaker code (bit 31 set)
     uint8_t pad_3C[4];
-    int32_t field_40;
+    int32_t width_40;        // pan spread (degrees)
     uint8_t pad_44[4];
-    int32_t field_48;
+    float pitch_48;          // base pitch ratio
     uint8_t pad_4C[4];
     float gain_50[3];        // reset to 1.0
     int32_t field_5C;
@@ -321,6 +328,128 @@ void ReleaseVoiceContext(SynthVoiceContext* ctx) {
     if (pool.count != pool.capacity) pool.items[pool.count++] = ctx;
 }
 
+// @func 0x006F1EB8 SynthKeyOnVoice
+void SynthKeyOnVoice(SynthVoiceContext* ctx) {
+    if (!ctx) {
+        ErrorPrintf("snd_SynthKeyOnVoice(): %s(%d) : Invalid voice context.\n", kFile, 0xD32);
+        return;
+    }
+    struct Tap {
+        float level, azimuth, elevation, spread;
+    } taps[4];
+    constexpr float kDegToRad = 0.0174533f;
+    const uint32_t count = ctx->extraTaps_2C + 1;
+    taps[0] = {ctx->level_0, r26::PanPositionAngle(ctx->pan_20), float(ctx->elevationDeg_24) * kDegToRad, ctx->spread_4};
+    for (uint32_t i = 0; i < ctx->extraTaps_2C && i < 3; ++i)
+        taps[i + 1] = {ctx->tapLevel_48[i], r26::PanPositionAngle(ctx->tapPan_30[i]),
+                       float(ctx->tapElevationDeg_3C[i]) * kDegToRad, ctx->tapSpread_54[i]};
+
+    // NOTE: the context's +0x6C / +0x70 pointers are the module hosts of the synth voice and
+    // of its optional submix voice.
+    auto* synth = reinterpret_cast<mod::ModuleHost*>(ctx->primary_6C);
+    auto* submix = reinterpret_cast<mod::ModuleHost*>(ctx->secondary_70);
+    if (submix) {
+        void* data = nullptr;
+        if (const int32_t rc = r16::ReserveAllModuleParams(submix, &data))
+            std::printf("psubv->LockPluginParams(&pParams) failed (returned %i)\n", rc);
+        if (data) {
+            // iSubmixFatMultiMulti out-mixer pan: {azimuth, elevation, level, level} per tap.
+            auto* pan = reinterpret_cast<float*>(static_cast<uint8_t*>(data) + 0x78);
+            for (uint32_t i = 0; i < count; ++i, pan += 4) {
+                pan[0] = taps[i].azimuth;
+                pan[1] = taps[i].elevation;
+                pan[2] = taps[i].level;
+                pan[3] = taps[i].level;  // NOTE: the original writes the level twice
+            }
+            small2::AtomicFlags10 flags{submix->params_10};
+            if (const int32_t rc = flags.MarkChannels(0x2000))
+                std::printf("psubv->UnlockPluginParams(1L << iSubmixFatMultiMulti::kIndex_outMixer_pan) failed "
+                            "(returned %i)\n", rc);
+        }
+    }
+
+    void* data = nullptr;
+    if (const int32_t rc = r16::ReserveAllModuleParams(synth, &data))
+        std::printf("psynv->LockPluginParams(&pparams) failed (returned %i)\n", rc);
+    if (!data) return;
+    if (!submix) {
+        uint8_t* params = static_cast<uint8_t*>(data);
+        auto write = [&](uint32_t countOffset, uint32_t tapOffset, uint32_t n) {
+            *reinterpret_cast<uint32_t*>(params + countOffset) = n;
+            auto* out = reinterpret_cast<float*>(params + tapOffset);
+            for (uint32_t i = 0; i < n; ++i, out += 4) {
+                out[0] = taps[i].azimuth;
+                out[1] = taps[i].elevation;
+                out[2] = taps[i].level;
+                out[3] = taps[i].spread;
+            }
+        };
+        if (ctx->pool_68 == 2) {
+            write(0xE8, 0xF4, count);
+        } else if (ctx->pool_68 == 3) {
+            // NOTE: this sampler takes one tap and a fixed count of 2.
+            *reinterpret_cast<uint32_t*>(params + 0xE8) = 2;
+            auto* out = reinterpret_cast<float*>(params + 0xF4);
+            out[0] = taps[0].azimuth;
+            out[1] = taps[0].elevation;
+            out[2] = taps[0].level;
+            out[3] = taps[0].spread;
+        } else {
+            write(0xDC, 0xE8, count);
+        }
+    }
+    if (const int32_t rc = r16::CommitModuleParams(synth, false, 0))
+        std::printf("psynv->UnlockPluginParamsAndKeyOn( false ) failed (returned %i)\n", rc);
+}
+
+// @func 0x006F0048 SynthSetVoiceMix
+void SynthSetVoiceMix(SynthVoiceContext* ctx, float volume, float spreadScale, float levelScale, float sendScale,
+                      const VoiceMixParams* mix, uint32_t flags) {
+    auto unit = [](float v) { return v >= 0.0f && v <= 1.0f; };
+    if (!ctx || !unit(volume) || !unit(spreadScale) || !unit(levelScale) || !unit(sendScale)) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0xF47);
+        return;
+    }
+    // NOTE: the context's +0x70 (else +0x6C) pointer is the module host the sends live on.
+    auto* host = reinterpret_cast<mod::ModuleHost*>(ctx->secondary_70 ? ctx->secondary_70 : ctx->primary_6C);
+    for (uint32_t send = 0; send < 3; ++send) {
+        const uint32_t dest = mix && (mix->flags_0 & 0x40) ? mix->sendDest_5C[send] : ctx->sendDest_14[send];
+        float level;
+        if (mix && (flags & 8))
+            level = 0.0f;
+        else if (mix && (mix->flags_0 & 0x20))
+            level = mix->sendLevel_50[send] * volume * sendScale;
+        else
+            level = ctx->sendLevel_8[send] * volume * sendScale;
+
+        if (dest < 8) {
+            if (const int32_t rc = r16::ConnectPort(host, send + 2, reinterpret_cast<uintptr_t>(r16::g_lr1BusHosts[dest])))
+                std::printf("voice->ConnectPort(brbPluginClass::SidePort0 + sendIndex, s_auxBussVoices[dest]) failed "
+                            "(returned %i)\n", rc);
+        } else {
+            ErrorPrintf("ERROR: illegal aux send destination: %i\n", dest);
+        }
+        const uint32_t id = host->voice_18->layout_18->paramIds_128[send + 9];
+        void* data = nullptr;
+        if (const int32_t rc = mod::ReserveModuleParams(host, &id, &data))
+            std::printf("voice->LockModuleParams(modID, &pparams) failed (returned %i)\n", rc);
+        if (data) {
+            *static_cast<float*>(data) = level;
+            mod::MarkModuleChanged(host, id);
+        }
+    }
+
+    auto tapLevel = [&](float own) { return !mix ? levelScale * volume : (flags & 4) ? 0.0f : own * volume * levelScale; };
+    auto tapSpread = [&](float own) { return mix && (flags & 0x10) ? own * volume * spreadScale : 0.0f; };
+    ctx->level_0 = tapLevel(mix ? mix->level_68 : 0.0f);
+    ctx->spread_4 = tapSpread(mix ? mix->spread_7C : 0.0f);
+    for (uint32_t t = 0; t < ctx->extraTaps_2C && t < 3; ++t) {
+        ctx->tapLevel_48[t] = tapLevel(mix ? mix->tapLevel_9C[t] : 0.0f);
+        ctx->tapSpread_54[t] = tapSpread(mix ? mix->tapSpread_A8[t] : 0.0f);
+    }
+    ctx->mixDirty_6A = 1;
+}
+
 // @func 0x006E7EC0 ResetVoice
 void ResetVoice(int32_t v) {
     if (!ValidVoice(v)) Report("%s(%d) : Invalid parameter.\n", 0xB1);
@@ -337,6 +466,174 @@ void ResetVoice(int32_t v) {
                            voice::g_pauseVoiceMask, voice::g_resumeVoiceMask, voice::g_updateMaskA,
                            voice::g_updateMaskB, voice::g_pitchUpdateMask, voice::g_updateMaskD})
         mask[w] &= ~bit;
+}
+
+// @func 0x006E8368 StartVoice
+void StartVoice(int32_t v) {
+    if (!ValidVoice(v)) {
+        Report("%s(%d) : Invalid parameter.\n", 0x164);
+        return;
+    }
+    VoiceSlot* slot = &Slots()[v];
+    if (slot->inUse_10 == 1) {
+        ErrorPrintf("%s(%d) : Voice index %d is already playing.\n", kFile, 0x16F, v);
+        Report("%s(%d) : Invalid parameter.\n", 0x170);
+    }
+    slot->inUse_10 = 1;
+    slot->startTick_14 = GetTick();
+    slot->next_0 = nullptr;
+
+    // Append to the active list (reporting a voice that is on it already).
+    if (!g_activeVoices) {
+        g_activeVoices = slot;
+    } else if (g_activeVoices == slot) {
+        ErrorPrintf("%s(%d) : Voice index %d was already on the playing list.\n", kFile, 0x181, v);
+    } else {
+        VoiceSlot* p = g_activeVoices;
+        while (p->next_0 && p->next_0 != slot) p = p->next_0;
+        if (p->next_0 == slot)
+            ErrorPrintf("%s(%d) : Voice index %d was already on the playing list.\n", kFile, 0x18A, v);
+        else
+            p->next_0 = slot;
+    }
+
+    const int group = slot->group_A;
+    if (group > -1 && group < 32)
+        ++g_playingPerGroup[group];
+    else
+        ErrorPrintf("%s(%d) : Voice index %d has an invalid voice group.\n", kFile, 0x198, v);
+
+    // Wait for the synth to start it, with fresh parameters; paused groups start paused.
+    const int w = v / 32;
+    const uint32_t bit = 1u << (v & 31);
+    for (uint32_t* mask : {g_waitingMask, voice::g_updateMaskA, voice::g_pitchUpdateMask, voice::g_updateMaskB,
+                           voice::g_updateMaskD})
+        mask[w] |= bit;
+    for (uint32_t* mask : {g_keyOffMask, g_playingMask, g_startedMask}) mask[w] &= ~bit;
+    if (voice::g_groupFlags[slot->group_A] & 2)
+        voice::g_pauseVoiceMask[w] |= bit;
+    else
+        voice::g_pauseVoiceMask[w] &= ~bit;
+    voice::g_resumeVoiceMask[w] &= ~bit;
+}
+
+// @func 0x006EBA20 ReleaseFinishedVoices
+void ReleaseFinishedVoices(const uint32_t* finished) {
+    const int words = voice::VoiceMaskWords();
+    for (int w = 0; w < words; ++w) {
+        if (g_startedMask[w] & g_playingMask[w]) {
+            Report("%s(%d) : Invalid keyed states.\n", 0x998);
+            Report("%s(%d) : Invalid parameter.\n", 0x999);
+        }
+        const uint32_t live = g_startedMask[w] | g_playingMask[w];
+        if (!(finished[w] & live)) continue;
+        for (int v = w * 32; v < w * 32 + 32 && ValidVoice(v); ++v) {
+            const uint32_t bit = 1u << (v & 31);
+            if (!(finished[w] & live & bit)) continue;
+            VoiceSlot& slot = Slots()[v];
+            if (!slot.inUse_10) continue;
+            // NOTE: mode 3 (field_18 low bits) voices stay allocated to their owner.
+            const bool keep = (slot.field_18 & 3) == 3;
+            if (slot.owner_28 && !keep) slot.owner_28->voiceBits_14[w] &= ~bit;
+            if (slot.callback_2C) slot.callback_2C(&slot, slot.owner_28, kVoiceReleased);
+            if (!keep) FreeVoice(v, false);
+        }
+    }
+}
+
+float g_panFocusFull[32] = {};  // NOTE: 0x00F8E780
+uint32_t g_masterPitchFlags = 0;  // NOTE: 0x011D7D48, bit 0: master pitch applies
+float g_masterPitch = 1.0f;       // NOTE: 0x00F8E5EC
+uint32_t g_groupPitchFlags[32] = {};  // NOTE: 0x011D7CC8, bit 0: group pitch applies
+float g_groupPitch[32] = {};          // NOTE: 0x00F8E568
+
+// @func 0x006EB7A8 VoicePitchRatio
+float VoicePitchRatio(int32_t v) {
+    if (!ValidVoice(v)) {
+        Report("%s(%d) : Invalid parameter.\n", 0x949);
+        return 0.0f;
+    }
+    const VoiceSlot& slot = Slots()[v];
+    const SoundInstance* owner = slot.owner_28;
+    float bend = 0.0f;
+    if (owner) {
+        bend = owner->pitchBend_158 + owner->field_154 + owner->lfoFilter_15C + owner->field_160;
+        bend = std::clamp(bend, -1.0f, 1.0f);
+    }
+    const uint32_t range = bend < 0.0f ? slot.bendDownRange_24 : slot.bendUpRange_20;
+    int32_t cents = int32_t(float(range) * bend);
+    if (owner) cents += owner->field_144 + owner->lfoPitch_14C + owner->pitchOffset_148 + owner->field_150;
+    cents = std::clamp(cents, -0x1E00, 0x1E00);  // +-5 octaves
+    float ratio = slot.pitch_48 * r16::PowF(2.0f, float(cents) / 1536.0f);
+    if (g_masterPitchFlags & 1) ratio *= g_masterPitch;
+    if (owner && (g_groupPitchFlags[owner->group_10] & 1)) ratio *= g_groupPitch[owner->group_10];
+    return ratio;
+}
+
+float g_panFocusNone[32] = {};  // NOTE: 0x00F8E800
+
+namespace {
+bool IsSpeakerCode(int32_t pan) { return pan < 0; }
+// Speaker codes of a mirrored group: left and right speakers swap.
+int32_t MirrorSpeaker(int32_t code) {
+    switch (uint32_t(code)) {
+        case 0x80000001u: return int32_t(0x80000002u);
+        case 0x80000002u: return int32_t(0x80000001u);
+        case 0x80000003u: return int32_t(0x80000004u);
+        case 0x80000004u: return int32_t(0x80000003u);
+        case 0x80000007u: return int32_t(0x80000008u);
+        case 0x80000008u: return int32_t(0x80000007u);
+        case 0x80000009u: return int32_t(0x8000000Au);
+        case 0x8000000Au: return int32_t(0x80000009u);
+        default: return code;
+    }
+}
+}  // namespace
+
+// @func 0x006EB3F8 ResolveVoicePan
+void ResolveVoicePan(int32_t v, int32_t* outPan, int32_t* outWidth) {
+    if (!ValidVoice(v) || !outPan || !outWidth) {
+        Report("%s(%d) : Invalid parameter.\n", 0x8DA);
+        return;
+    }
+    const VoiceSlot& slot = Slots()[v];
+    int32_t width = slot.width_40;
+    int32_t pan = slot.pan_38;
+    if (SoundInstance* owner = slot.owner_28) {
+        const int32_t override1 = owner->field_12C;
+        const int32_t override2 = int32_t(owner->userData_130);
+        if (IsSpeakerCode(override1)) {
+            pan = override1;
+        } else if (IsSpeakerCode(override2)) {
+            pan = override2;
+        } else if (!IsSpeakerCode(pan)) {
+            uint32_t angle = uint32_t(override2 + owner->lfoPan_134 + owner->field_138 + pan);
+            if (owner->flags_4 & 0x10000) {
+                // Volume focus: quiet sounds pull towards the centre, loud ones keep their pan.
+                const int g = slot.group_A;
+                const float level = owner->volume_120 * owner->positional_168.gain_68;
+                const float full = g_panFocusFull[g];
+                if (full > level) {
+                    const float none = g_panFocusNone[g];
+                    if (none >= level) {
+                        angle = 0;
+                    } else {
+                        const float t = (level - none) / (full - none);
+                        angle = angle > 180 ? uint32_t(int64_t(360.0f - float(360 - angle) * t))
+                                            : uint32_t(int64_t(float(angle) * t));
+                    }
+                }
+            }
+            pan = int32_t(angle % 360);
+        }
+        if (voice::g_groupFlags[owner->group_10] & 8)  // mirrored group
+            pan = IsSpeakerCode(pan) ? MirrorSpeaker(pan) : 360 - pan;
+        width += owner->field_13C;
+        if (width < 0) width = 0;
+        else if (uint32_t(width) > 360) width = 360;
+    }
+    *outPan = pan;
+    *outWidth = width;
 }
 
 // @func 0x006E80CC FreeVoice
@@ -399,6 +696,191 @@ void SilenceInstanceVoices(SoundInstance* instance) {
             g_silenceMask[w] |= bit;
     });
     r8::ApiSynthUnlock();
+}
+
+// @func 0x006E9628 StartVoiceWithEnvelope
+// snd_SynthStartVoiceWithEnvelope-style entry: sets the voice's base pitch and sampler
+// envelope, then starts it. The caller must own the voice.
+void StartVoiceWithEnvelope(int32_t v, const r16::SamplerEnvelope* envelope, float pitch, SoundInstance* owner) {
+    if (!ValidVoice(v) || pitch < 0.0f) {
+        Report("%s(%d) : Invalid parameter.\n", 0x3FB);
+        return;
+    }
+    r8::ApiSynthLock();
+    VoiceSlot& slot = Slots()[v];
+    if (slot.owner_28 != owner) {
+        Report("%s(%d) : Invlaid voice owner.\n", 0x403);
+        r8::ApiSynthUnlock();
+        return;
+    }
+    slot.pitch_48 = pitch;
+    // NOTE: the synth context doubles as the sampler voice (SamplerVoice view, host at +0x6C).
+    r16::SetSamplerEnvelope(reinterpret_cast<r16::SamplerVoice*>(slot.context_60), *envelope);
+    StartVoice(v);
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E9500 ApplyVoiceEffectsApi
+// Applies a sound's effect records to a voice the caller owns, with the owner's
+// per-instance parameter block as overrides.
+void ApplyVoiceEffectsApi(int32_t v, const r16::VoiceEffectRecord* records, SoundInstance* owner) {
+    if (!ValidVoice(v) || !records) {
+        Report("%s(%d) : Invalid parameter.\n", 0x3D9);
+        return;
+    }
+    r8::ApiSynthLock();
+    VoiceSlot& slot = Slots()[v];
+    if (slot.owner_28 != owner) {
+        Report("%s(%d) : Invlaid voice owner.\n", 0x3E1);
+    } else {
+        // NOTE: the instance's parameter block (+0x168) has the override layout: mask, four
+        // filters, distortion.
+        r16::ApplyVoiceEffects(reinterpret_cast<r16::SamplerVoice*>(slot.context_60),
+                               reinterpret_cast<const r16::VoiceEffectOverrides*>(&slot.owner_28->positional_168),
+                               records);
+    }
+    r8::ApiSynthUnlock();
+}
+
+namespace {
+int32_t g_voiceTypeLimits[5] = {};  // 0x011D86A8: per data type voice limit (config +0x34)
+struct GroupVoiceRange {
+    uint16_t first, last;
+};
+GroupVoiceRange g_groupVoiceRanges[32] = {};  // 0x011D7D58
+}  // namespace
+
+// @func 0x006E86B8 snd_InitVoiceAllocator
+// Allocates the voice table for the configured polyphony (at most 512), resets every voice,
+// the per-group state and the duckers, and takes the group volumes from the default mix
+// snapshot. 0 when the table cannot be allocated.
+int32_t InitVoiceAllocator(const VoiceAllocatorConfig& config) {
+    for (int t = 0; t < 5; ++t) g_voiceTypeLimits[t] = g_freeVoicesByType[t] = config.perTypeVoices_34[t];
+    const uint32_t count = std::min<uint32_t>(config.voiceCount_60, 512);
+    voice::g_voiceCount = count;
+    const uint32_t bytes = count * 0x68;  // PS3 slot size
+    voice::g_voiceAllocs = static_cast<voice::VoiceAlloc*>(g_externalAlloc(count * sizeof(VoiceSlot)));
+    if (!voice::g_voiceAllocs) {
+        ErrorPrintf("snd_InitVoiceAllocator(): Unable to allocate %d bytes required for a polyphony of %d!\n", bytes,
+                    count);
+        return 0;
+    }
+    std::memset(static_cast<void*>(voice::g_voiceAllocs), 0, count * sizeof(VoiceSlot));
+    for (int32_t v = 0; v < static_cast<int32_t>(count); ++v) {
+        ResetVoice(v);
+        Slots()[v].index_4 = v;
+    }
+    g_activeVoices = nullptr;
+    for (int32_t g = 0; g < 32; ++g) {
+        duck::g_duckers[g].id_0 = g;
+        duck::g_duckers[g].next_28 = nullptr;
+        g_groupVoiceRanges[g] = {0, static_cast<uint16_t>(count - 1)};
+        g_playingPerGroup[g] = 0;
+        hand::g_groupActiveCounts[g] = 0;
+        duck::g_groupNonDuckingCounts[g] = 0;
+    }
+    voice::ApplyDefaultSnapshotToGroups();
+    voice::g_voiceTableState = 1;
+    return 1;
+}
+
+// @func 0x006F0598 SynthSetVoiceParams
+// Applies a sound's parameter block to a voice: the filters and distortion it carries
+// (mask bits 0-3 and 8 filters, bit 4 distortion) and, when it carries sends or levels
+// (bits 5, 7, 9), the mix through SynthSetVoiceMix. Without a block every filter and the
+// distortion are cleared.
+void SynthSetVoiceParams(SynthVoiceContext* ctx, float volume, float spreadScale, float levelScale, float sendScale,
+                         const VoiceMixParams* params, uint32_t flags) {
+    if (!ctx) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0xFBF);
+        return;
+    }
+    // NOTE: the synth context doubles as the sampler voice; the parameter block is read
+    // through its effect-override view.
+    auto* voice = reinterpret_cast<r16::SamplerVoice*>(ctx);
+    auto writeDistortion = [voice](int32_t mode, float a, float b) {
+        static constexpr uint32_t kDistortionId = 0x03011E0D;  // iSampler::kMID_DISTORTION
+        mod::ModuleHost* host = voice->filterHost_70 ? voice->filterHost_70 : voice->host_6C;
+        void* data = nullptr;
+        const int32_t rc = mod::ReserveModuleParams(host, &kDistortionId, &data);
+        if (rc != 0)
+            std::printf("voice->LockModuleParams(iSampler::kMID_DISTORTION, &pparams) failed (returned %i)\n", rc);
+        if (!data) return;
+        struct Distortion { int32_t mode; float a, b; };
+        *static_cast<Distortion*>(data) = {mode, a, b};
+        mod::MarkModuleChanged(host, kDistortionId);
+    };
+    if (!params) {
+        for (uint32_t i = 0; i < 5; ++i) {
+            r16::FilterParams off{};
+            r16::SetVoiceFilter(voice, i, &off);
+        }
+        writeDistortion(0, 0.0f, 0.0f);
+        return;
+    }
+    const auto* fx = reinterpret_cast<const r16::VoiceEffectOverrides*>(params);
+    const uint32_t mask = fx->mask_0;
+    for (uint32_t i = 0; i < 4; ++i)
+        if (mask & (1u << i)) r16::SetVoiceFilter(voice, i, const_cast<r16::FilterParams*>(&fx->filters_4[i]));
+    if (mask & 0x10) writeDistortion(fx->distortionMode_4C, fx->distortionA_44, fx->distortionB_48);
+    if (mask & 0x100) r16::SetVoiceFilter(voice, 4, const_cast<r16::FilterParams*>(&fx->filter4_6C));
+    if (mask & 0x2A0) SynthSetVoiceMix(ctx, volume, spreadScale, levelScale, sendScale, params, flags);
+}
+
+// @func 0x006FE4F0 ApplyStreamPlayParams
+void ApplyStreamPlayParams(SoundInstance* handlerInstance, const StreamPlayParams& params,
+                           const r16::SamplerEnvelope& envelope) {
+    auto* handler = reinterpret_cast<r13::StreamHandler*>(handlerInstance);
+    r13::Stream* stream = handler->ownerStream_23C;
+    if (!stream || stream->field_1E94 < 0) return;
+    SoundInstance* streamInstance = &stream->handlers_6A8->instance_0;
+    stream->mode_1ED0 |= params.streamMode_1D8;
+    stream->field_1EE0 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.effects_1FC));
+    stream->field_1EE4 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.owner_0->bank_240));
+    streamInstance->group_10 = params.group_2C;
+    stream->field_1ED8 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.owner_0));
+    // NOTE: the port keeps these pointer-valued words truncated like the PS3 32-bit fields.
+
+    for (int32_t v = hand::FindNextOwnedVoice(handlerInstance, 0); v >= 0;
+         v = hand::FindNextOwnedVoice(handlerInstance, v + 1)) {
+        VoiceSlot& slot = Slots()[v];
+        slot.pitchBase_30 = params.pitch_1E0;
+        slot.pan_38 = params.pan_1E4;
+        slot.field_8 = params.priority_2D;
+        slot.volume_C = params.volume_30;
+        if (const StreamSoundRecord* sound = params.sound_1F4) {
+            slot.gain_50[0] = (sound->flags_E & 0x4000) ? sound->level_24 : 1.0f;
+            slot.gain_50[1] = (sound->flags_E & 0x8000) ? sound->level_28 : 1.0f;
+            slot.gain_50[2] = (sound->flags_E & 0x8000) ? sound->level_2C : 1.0f;
+            slot.bendDownRange_24 = static_cast<uint32_t>(sound->bendDown_8 * 128);
+            slot.bendUpRange_20 = static_cast<uint32_t>(sound->bendUp_9 * 128);
+        }
+    }
+
+    stream->priority_6B3 = params.priority_2D;
+    stream->volume_1ED4 = params.volume_30;
+    stream->paramFlag8_6B5 = (params.flags_28 & 8) != 0;
+    if (params.flags_28 & 2) stream->mode_1ED0 |= 1;
+    if (params.flags_28 & 8) streamInstance->flags_4 |= 0x40000;
+    std::memcpy(&stream->transitionMode_1EAC, params.extra_1F8 + 0x10, 5 * sizeof(uint32_t));
+    std::memcpy(&stream->transitionFlags_1EA0, params.extra_1F8 + 4, 3 * sizeof(uint32_t));
+    if (stream->transitionPeriod_1EA8 == 0) stream->transitionPeriod_1EA8 = 1;
+
+    r16::SetSamplerEnvelope(reinterpret_cast<r16::SamplerVoice*>(Slots()[stream->field_1E94].context_60), envelope);
+    if (params.effects_1FC) ApplyVoiceEffectsApi(stream->field_1E94, params.effects_1FC, streamInstance);
+    voice::QueueUpdateA(streamInstance);
+    voice::QueueUpdateB(streamInstance);
+    voice::QueuePitchUpdate(streamInstance);
+}
+
+// @func 0x006FE86C ApplyStreamPlayParamsToChildren
+// ApplyStreamPlayParams on every descendant of `handler` (depth first).
+void ApplyStreamPlayParamsToChildren(SoundInstance* handler, const StreamPlayParams& params,
+                                     const r16::SamplerEnvelope& envelope) {
+    for (SoundInstance* child = handler->firstChild_22C; child; child = child->nextSibling_230) {
+        ApplyStreamPlayParams(child, params, envelope);
+        if (child->firstChild_22C) ApplyStreamPlayParamsToChildren(child, params, envelope);
+    }
 }
 
 }  // namespace snd::valloc

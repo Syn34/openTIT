@@ -1,0 +1,21 @@
+// NavPower functions ported in round 30: geometry helpers and assorted module glue.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/navpower/NavSmall.h"
+#include "middleware/navpower/NavSmall3.h"
+
+namespace navpower::r30 {
+
+using small::Vec3;
+
+// Clips the segment from->to against the plane that contains the line p0-p1 and faces
+// the segment's direction (normal = (d x e) x e with d = to-from, e = p1-p0). Gives the
+// crossing point when it lies within the segment, else `to`.
+Vec3 ClipSegmentAtLinePlane(const Vec3& from, const Vec3& to, const Vec3& p0, const Vec3& p1);
+
+// Separating-axis test of the segment a-b against the box.
+bool SegmentOverlapsBox(const Vec3& a, const Vec3& b, const small3::Aabb& box);
+
+}  // namespace navpower::r30

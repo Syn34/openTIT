@@ -283,10 +283,13 @@ struct hkMultipleVertexBuffer {
 };
 
 struct hkPackfileData {
-    std::uint8_t pad0[0xC];
+    std::uint8_t pad0[0x8];
+    void* m_topLevelObject;     // +0x8
     std::uint32_t fieldC;
 
     std::uint32_t slot4() const;
+    // The packfile's root object; the class name is only used by debug builds.
+    void setContentsWithName(void* topLevelObject, const char* className);
 };
 
 struct hkSimpleLocalFrame {

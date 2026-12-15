@@ -70,7 +70,11 @@ public:
 
 private:
     // hkpEndOfStepCallbackUtil: queues collision events for delivery after the step.
-    struct EndOfStepCallbackUtil : WorldPostSimulationListener {};
+    struct EndOfStepCallbackUtil : WorldPostSimulationListener {
+        // Starts with empty event queues (the port delivers events directly).
+        // @func 0x0097BBC8 hkpEndOfStepCallbackUtil::hkpEndOfStepCallbackUtil
+        EndOfStepCallbackUtil() = default;
+    };
     EndOfStepCallbackUtil m_endOfStepCallbackUtil;
 };
 

@@ -25,6 +25,7 @@ extern uint32_t g_updateMaskA[8];      // 0x011D85A0  NOTE: parameter refresh re
 extern uint32_t g_updateMaskB[8];      // 0x011D85E0  NOTE: parameter refresh request
 extern uint32_t g_pitchUpdateMask[8];  // 0x011D8620: pitch (pitchbend) refresh request
 extern uint32_t g_updateMaskD[8];      // 0x011D8660  NOTE: parameter refresh request
+extern uint32_t g_groupVolumeDirty;  // 0x011D86D0: groups whose output volume must be re-sent
 extern uint32_t g_groupFlags[32];      // 0x011D7DE0: bit 1 = group paused
 
 int VoiceMaskWords();
@@ -49,5 +50,11 @@ void SetGroupParam(int32_t group, int32_t value);
 void SetGroupVolume(int32_t group, float volume);
 void PauseGroups(uint32_t groupMask);
 void UnpauseGroups(uint32_t groupMask);
+
+// Group mixer (GMXF mix snapshots).
+void GmxApplySnapshots(float fadeTime);
+int32_t InitGroupMixer(const void* file, uint32_t maxActive, uint32_t flags);
+void ShutdownGroupMixer();
+void ApplyDefaultSnapshotToGroups();
 
 }  // namespace snd::voice

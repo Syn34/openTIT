@@ -44,6 +44,14 @@ struct CountdownRecord {
     int32_t (*fire_10)(CountdownRecord* record, hand::SoundInstance* instance);
 };
 int32_t FireCountdownChain(CountdownRecord* record, hand::SoundInstance* instance);
+// Synth tick base (NOTE: 0x00F8E5F0): a group is ticked when `ticks` reaches this over
+// (group pitch x 240).
+extern uint32_t g_tickBase;
+// Synth tick of every active instance: recounts the per-group non-ducking instances (flag
+// bit 0), runs each due instance's tick (block sounds run their grains unless paused or
+// their bank is held; other handler types their tick hook) and stops finished instances;
+// unfinished, unpaused ones advance their countdown chain.
+void TickInstances(uint32_t ticks);
 
 // Works out where a sample's loop starts and trims the sample header/trailer for the
 // voice: `data`/`size` describe the sample data, *loopStart receives the loop address (or
@@ -93,9 +101,13 @@ extern void* g_streamMemory;                   // NOTE: synth state +0 (aligned 
 extern uint32_t g_streamMemoryFrees;           // NOTE: synth state +0x50
 // MultiStream's entry points as the SCREAM grain handlers reach them (pointer at 0x00F8DB44,
 // null while MultiStream is not running). NOTE: only the slots used so far are named.
+}  // namespace snd::r26
+namespace snd::valloc { struct StreamPlayParams; }
+namespace snd::r26 {
 struct MidiSyncPosition;  // MIDI player position block (Stream + 0x1EE8)
 struct StreamPlugin {
-    void* (*startStream_0)(void* playParams);       // Stream grain: starts a child stream sound
+    // Stream grain: starts a child stream sound; its handle, or 0.
+    uint32_t (*startStream_0)(valloc::StreamPlayParams* playParams);
     void* slots_4[2];
     // Number of tracks of a stream (and its track info); zero when it has none.
     int32_t (*getTracks_C)(void* stream, void* trackInfo, uint32_t* trackCount);
@@ -125,6 +137,8 @@ int32_t OpenStreamFile(r13::StreamDesc* desc, int64_t startOffset, uint32_t owne
 // Runs the stream's pending synced action (unpause or stop of a sound) once the MIDI
 // player reaches the requested boundary.
 void ApplyMidiSyncedAction(r13::Stream* stream);
+// Starts the queued stream sound at its boundary (see Stream::transition fields).
+void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent);
 // Takes and initialises a free stream handler for `params`; null when all are busy.
 r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params);
 extern int32_t g_streamHandlersAllocated;  // NOTE: synth state (0x00F8E958) +0x44

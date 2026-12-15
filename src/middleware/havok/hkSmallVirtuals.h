@@ -309,7 +309,16 @@ struct ArrayArrayImplementation {
 struct hkpListShapeChildInfo {
     const void* m_shape;   // +0x0
     std::uint32_t m_collisionFilterInfo;   // +0x4
+    std::uint16_t m_shapeInfo;             // +0x8
+    std::int16_t m_shapeSize;              // +0xA bytes the child needs on an SPU
+    std::int32_t m_numChildShapes;         // +0xC
+};
 
+// hkpShape::CalcSizeForSpuInput as the list shape reads it.
+struct CalcSizeForSpuInputView {
+    bool midphaseAgent3Registered;
+    bool isFixedOrKeyframed;
+    bool hasDynamicMotionSaved;
 };
 
 struct hkpListShape {
@@ -334,6 +343,13 @@ struct hkpListShape {
     const void* getChildShape(int key) const;
     std::uint32_t getCollisionFilterInfo(int key) const;
     int getNumChildShapes() const;
+    void setCollisionFilterInfo(int index, std::uint32_t filterInfo);
+    // Clears the child's enabled bit (only the first 256 children can be disabled),
+    // counting it as disabled if it was enabled.
+    void disableChild(int index);
+    // Bytes the list needs on an SPU, or -1 when it cannot go there (too many children,
+    // or a child that cannot). Each child's size is recorded in its child info.
+    int calcSizeForSpu(const struct CalcSizeForSpuInputView& input) const;
 
     // The same queries entered through the hkpShapeContainer base.
     static const hkpListShape* fromContainer(const void* const* container);

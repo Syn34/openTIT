@@ -47,6 +47,8 @@ private:
 
 class VtableClassRegistry : public ReferencedObject {
 public:
+    // The singleton's create function: a new, empty registry.
+    static VtableClassRegistry* create();
     ~VtableClassRegistry() override;
     static void destroyAndFree(VtableClassRegistry* registry);
 

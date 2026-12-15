@@ -121,6 +121,16 @@ void Repulsor::SetVel(const Vec3& worldVel) {
     vel_1C = small3::TransformByRows(space_8->Rotation(), worldVel);
 }
 
+// @func 0x006CD060 Repulsor::SetPos
+void Repulsor::SetPos(const Vec3& worldPos) {
+    NavLock lock;
+    replay::LogRepulsorSetPos(replayId_74, &worldPos);
+    pos_10 = small3::TransformPoint(space_8->transform_7C, worldPos);
+    const float r = boxRadius_4C;
+    const float bounds[6] = {pos_10.x - r, pos_10.y - r, pos_10.z - r, pos_10.x + r, pos_10.y + r, pos_10.z + r};
+    sap::UpdateBox(*broadphase_C, box_54->ends, bounds);
+}
+
 // @func 0x006CC778 Repulsor::SetBulk
 void Repulsor::SetBulk(float bulk) {
     NavLock lock;

@@ -425,3 +425,18 @@ void CharacterRigidBody::postSimulationCallbackFromBase(WorldPostSimulationListe
 }
 
 } // namespace hk
+
+namespace hk {
+
+// NOTE: the console wraps this in a "TtcheckSupport" monitor timer.
+// @func 0x009D1F28 hkpCharacterRigidBody::checkSupport
+void CharacterRigidBody::checkSupport(float stepDeltaTime, SurfaceInfo& ground)
+{
+    Array<SupportInfo> supportInfo;
+    ground.supportedState = getSupportInfo(stepDeltaTime, supportInfo);
+    if (ground.supportedState != SurfaceInfo::Unsupported)
+        getGround(supportInfo, false, ground);
+    supportInfo.clearAndDeallocate();
+}
+
+} // namespace hk

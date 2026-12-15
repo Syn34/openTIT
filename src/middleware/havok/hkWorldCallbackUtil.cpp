@@ -1,6 +1,8 @@
 // hkpWorldCallbackUtil; see hkWorldCallbackUtil.h.
 #include "middleware/havok/hkWorldCallbackUtil.h"
 
+#include "sly/physics/PhysicsWorld.h"
+
 namespace hk::WorldCallbackUtil {
 
 namespace {
@@ -64,6 +66,24 @@ void firePhantomRemoved(WorldListenerLists& world, void* phantom)
 void firePhantomShapeSet(WorldListenerLists& world, void* phantom)
 {
     fire(world.phantomListeners, [&](auto* l) { l->phantomShapeSetCallback(phantom); });
+}
+
+// @func 0x00929468 hkpWorldCallbackUtil::firePhantomAdded (phantom's own listeners)
+void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+{
+    fire(phantomListeners, [&](auto* l) { l->phantomAddedCallback(phantom); });
+}
+
+// @func 0x009295B0 hkpWorldCallbackUtil::firePhantomRemoved (phantom's own listeners)
+void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+{
+    fire(phantomListeners, [&](auto* l) { l->phantomRemovedCallback(phantom); });
+}
+
+// @func 0x00929320 hkpWorldCallbackUtil::firePhantomShapeSet (phantom's own listeners)
+void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+{
+    fire(phantomListeners, [&](auto* l) { l->phantomShapeSetCallback(phantom); });
 }
 
 // @func 0x00963BC0 hkpWorldCallbackUtil::fireConstraintAdded
@@ -181,3 +201,26 @@ void fireContactImpulseLimitBreached(WorldListenerLists& world, const ContactImp
 }
 
 } // namespace hk::WorldCallbackUtil
+
+namespace hk {
+
+// @func 0x009CEFD0 hkpPhantomListener::phantomShapeSetCallback
+void PhantomListener::phantomShapeSetCallback(void* phantom)
+{
+    if (!static_cast<const sly::physics::Phantom*>(phantom)->GetWorld())
+        return;
+    phantomRemovedCallback(phantom);
+    phantomAddedCallback(phantom);
+}
+
+// @func 0x0092D60C hkpWorld::checkConstraintsViolated
+void checkConstraintsViolated(WorldListenerLists& world, ViolatedConstraintArray& violated)
+{
+    const int count = violated.numConstraints < ViolatedConstraintArray::kCapacity ? violated.numConstraints
+                                                                                    : ViolatedConstraintArray::kCapacity;
+    for (int i = 0; i < count; ++i)
+        WorldCallbackUtil::fireConstraintViolated(world, violated.constraints[i]);
+    violated.numConstraints = 0;
+}
+
+} // namespace hk

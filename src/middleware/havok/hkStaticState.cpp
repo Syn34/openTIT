@@ -59,6 +59,14 @@ bool gskSwitch1 = false;
 bool gskSwitch2 = false;
 // @func 0x009BB5F0 _GLOBAL__I_ (static init: GSK file-local hkBool switch)
 bool gskSwitch3 = false;
+// @func 0x009B8B88 _GLOBAL__I_ (static init: GSK file-local hkBool switch)
+bool gskSwitch4 = false;
+// @func 0x009BE970 _GLOBAL__I_ (static init: static compound shape file-local hkBool switch)
+bool staticCompoundSwitch = false;
+// @func 0x0090B7AC _GLOBAL__I_ (static init: constraint data file-local hkBool switch)
+bool constraintDataSwitch = false;
+// @func 0x009CE850 _GLOBAL__I_ (static init: character controller file-local hkBool switch)
+bool characterControllerSwitch = false;
 // @func 0x00A12208 _GLOBAL__I_hkgpMesh (static init: file-local hkBool switch)
 bool hkgpMeshSwitch = false;
 // @func 0x007E0724 _GLOBAL__I_ (static init: stream file-local hkBool switch)

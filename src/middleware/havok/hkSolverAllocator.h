@@ -18,6 +18,8 @@ public:
     // could not take the range it might leave behind.
     static constexpr int kMaxFreeRanges = 64;
 
+    // Empty, with room for the whole free-range table and its recursive lock.
+    // @func 0x007FD750 hkSolverAllocator::hkSolverAllocator
     SolverAllocator() { m_freeRanges.reserve(kMaxFreeRanges); }
     ~SolverAllocator() override;
 

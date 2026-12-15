@@ -2,7 +2,9 @@
 // the wrapped filter, and the pair table test; see hkPairCollisionFilter.h.
 #include "middleware/havok/hkPairCollisionFilter.h"
 
+#include "middleware/havok/hkWorldQueries.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsWorld.h"
 
 #include <utility>
 
@@ -113,6 +115,44 @@ bool PairCollisionFilter::isCollisionEnabledFromBase(const CollidableCollidableF
 // @func 0x009DAD7C hkpConstrainedSystemFilter::isCollisionEnabled (shape ray cast; thunk via ray/shape collection filter)
 // @func 0x009DACF4 hkpConstrainedSystemFilter::isCollisionEnabled (world ray cast; thunk via ray/collidable filter)
 HK_DEFINE_FORWARDING_FILTER_QUERIES(ConstrainedSystemFilter, m_otherFilter)
+
+namespace {
+sly::physics::Body* bodyOf(const Collidable& collidable)
+{
+    sly::physics::WorldObject* object = worldObjectOf(&collidable);
+    return object ? object->AsBody() : nullptr;
+}
+} // namespace
+
+// The constraint list of the body with fewer constraints is searched for one that
+// also names the other body.
+// NOTE: the console skips contact constraints (type 11); the port's constraint list
+// holds none.
+// @func 0x009DAFE8 hkpConstrainedSystemFilter::isCollisionEnabled (collidable, collidable)
+bool ConstrainedSystemFilter::isCollisionEnabled(const Collidable& a, const Collidable& b) const
+{
+    sly::physics::Body* bodyA = bodyOf(a);
+    sly::physics::Body* bodyB = bodyOf(b);
+    if (m_otherFilter && !m_otherFilter->isCollisionEnabled(a, b))
+        return false;
+    if (!bodyA || !bodyB)
+        return true;
+    if (bodyA->NumConstraints() > bodyB->NumConstraints())
+        std::swap(bodyA, bodyB);
+    for (int i = 0; i < bodyA->NumConstraints(); ++i) {
+        const sly::physics::Constraint* constraint = bodyA->GetConstraint(i);
+        if (constraint && constraint->Involves(bodyB))
+            return false;
+    }
+    return true;
+}
+
+// @func 0x009DAFE0 hkpConstrainedSystemFilter::isCollisionEnabled (collidable, collidable; thunk via collidable/collidable filter)
+bool ConstrainedSystemFilter::isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                                         const Collidable& b)
+{
+    return static_cast<const ConstrainedSystemFilter*>(base)->isCollisionEnabled(a, b);
+}
 
 // On the console a non-contact constraint looks up the collision agent between its two
 // bodies and removes it from the world, so the bodies stop pushing each other apart before

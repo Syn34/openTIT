@@ -285,6 +285,7 @@ void MalleableData::getConstraintInfo(atoms::ConstraintInfo& info) const
 
 // @func 0x00915964 hkpMalleableConstraintData::hkpMalleableConstraintData(hkFinishLoadedObjectFlag)
 // @func 0x00911B40 hkpBallSocketChainData::hkpBallSocketChainData(hkFinishLoadedObjectFlag)
+// @func 0x009007E8 hkpBallSocketChainData::finishLoadedObject (calls the finish constructor)
 // @func 0x00912120 hkpPoweredChainData::hkpPoweredChainData(hkFinishLoadedObjectFlag)
 // @func 0x00913B18 hkpStiffSpringChainData::hkpStiffSpringChainData(hkFinishLoadedObjectFlag)
 void finishLoadedBridgeData(BridgeAtom& atom, ConstraintDataBase* self, bool finishing)

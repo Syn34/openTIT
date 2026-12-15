@@ -103,6 +103,13 @@ public:
     BoxMotion(const Vec4& position, const Vec4& rotation);
 };
 
+// hkpThinBoxMotion: a box motion for flat bodies (its solver treats the thin axis
+// specially); otherwise the same start values.
+class ThinBoxMotion : public BoxMotion {
+public:
+    ThinBoxMotion(const Vec4& position, const Vec4& rotation);
+};
+
 // hkpKeyframedRigidMotion: moved by the game, not by forces: infinite mass and
 // inertia (all inverses zero).
 class KeyframedRigidMotion : public Motion {

@@ -73,6 +73,9 @@ public:
     ~Material() override;
 
 protected:
+    // Copies strength, flags and type and shares the properties (one more reference).
+    void copyBaseFrom(const Material& other);
+
     float m_strength = 0.0f;               // +0x08
     std::uint16_t m_flags = 0;             // +0x0C
     std::uint8_t m_numBitsPerSubpart = 0;  // +0x0E
@@ -118,6 +121,11 @@ public:
     static void destroyAndFree(MultiMaterial* material);
 
 protected:
+    MultiMaterial() = default;
+    // The copy shares the sub-materials and the inverse mapping (one more reference
+    // on each).
+    void copyFrom(const MultiMaterial& other);
+
     Material* subMaterial(MaterialIndex index) const { return m_subMaterials[index]; }
     // Appends one index per key, found by `indexOf`.
     template <typename IndexOf>
@@ -130,6 +138,8 @@ protected:
 class StaticCompoundMaterial : public MultiMaterial {
 public:
     ~StaticCompoundMaterial() override;
+    // A new reference-counted copy.
+    StaticCompoundMaterial* duplicate() const;
     // Shape keys of a static compound become instance (sub-shape) ids.
     void convertShapeKeysToSubShapeIds(Array<ShapeKey>& keys) const;
     MaterialIndex getSubShapeMaterialIndex(const StaticCompoundShapeView& shape, std::uint32_t subShapeId) const;
@@ -141,6 +151,7 @@ public:
 class ListShapeMaterial : public MultiMaterial {
 public:
     ~ListShapeMaterial() override;
+    ListShapeMaterial* duplicate() const;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;
     Material* getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const;
     void getSubShapeMaterialIndices(const ShapeHeader& shape, const Array<ShapeKey>& keys,
@@ -150,6 +161,7 @@ public:
 class ExtendedMeshMaterial : public MultiMaterial {
 public:
     ~ExtendedMeshMaterial() override;
+    ExtendedMeshMaterial* duplicate() const;
     // Shape keys keep only their subpart bits.
     void convertShapeKeysToSubpartKeys(Array<ShapeKey>& keys) const;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;

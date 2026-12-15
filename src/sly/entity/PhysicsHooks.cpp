@@ -11,6 +11,7 @@
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsResources.h"
 #include "sly/physics/PhysicsWorld.h"
 
 #include <cmath>
@@ -537,9 +538,20 @@ void ContactEventDisable(const void* event)
         const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = true;
 }
 
-// NOTE: the PC solver has no per-contact material; both are ignored.
-void ContactEventSetFriction(const void* event, float friction) { (void)event; (void)friction; }
-void ContactEventSetRestitution(const void* event, uint8_t restitution) { (void)event; (void)restitution; }
+// Per-contact material overrides, read by the solver for this contact only.
+void ContactEventSetFriction(const void* event, float friction)
+{
+    if (event)
+        const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->friction = friction;
+}
+
+// The game passes restitution as an hkUFloat8 index.
+void ContactEventSetRestitution(const void* event, uint8_t restitution)
+{
+    if (event)
+        const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->restitution =
+            physics::FromUFloat8(restitution);
+}
 
 bool ContactEventIsDisabled(const void* event)
 {

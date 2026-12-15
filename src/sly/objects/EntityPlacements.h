@@ -15,6 +15,7 @@
 #include "ape/world/ApeBase.h"
 
 namespace sly {
+namespace entity { class EntityDefB14FD8; }
 namespace objects {
 
 // One script variable binding of a scripted placement (0x4C-byte records,
@@ -775,20 +776,11 @@ struct BreakableChainPiece {
     float values[3];
 };
 
-// Stand-in for the breakable chain definition (not ported): only the piece
-// list its placements copy (+0x8C).
-class BreakableChainDef : public EntityDef {
-public:
-    using EntityDef::EntityDef;
-
-    ape::ApeTArray<BreakableChainPiece> pieces;   // +0x8C
-};
-
 // Placement of a breakable chain (vtable 0x00B15008, 0xD0 bytes; type bit
 // 0x400): its own copy of the definition's pieces.
 class BreakableChainPlacement : public EntityPlacement {
 public:
-    BreakableChainPlacement(const char* placementName, BreakableChainDef* ownerDef, ape::world::ApeObj* source,
+    BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef, ape::world::ApeObj* source,
                             const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
                             bool bit30, uint32_t field74);
     ~BreakableChainPlacement() override;

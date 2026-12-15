@@ -150,6 +150,11 @@ Body::Body(const BodyInfo& info)
     m_filterInfo = info.filterInfo;
 }
 
+// The body's deletion listeners hear about it first (hkpEntityCallbackUtil::
+// fireEntityDeleted); the members go afterwards. `delete` covers the deleting variant.
+// @func 0x0091C668 hkpEntity::~hkpEntity
+// @func 0x0091D9AC hkpRigidBody::~hkpRigidBody
+// @func 0x0091D928 hkpRigidBody::~hkpRigidBody (deleting)
 Body::~Body()
 {
     // Listeners may remove themselves from the callback; work on a copy.
@@ -342,7 +347,22 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
     m_shape = shape;
 }
 
-Phantom::~Phantom() = default;
+// Listeners hear of the deletion, newest first, before the phantom's lists go.
+// The port's one Phantom class stands for the console's AABB, shape and simple
+// shape phantoms, whose destructors all end in the base one.
+// @func 0x00929950 hkpPhantom::~hkpPhantom
+// @func 0x0092504C hkpAabbPhantom::~hkpAabbPhantom
+// @func 0x00925C00 hkpAabbPhantom::~hkpAabbPhantom (deleting)
+// @func 0x00929E44 hkpShapePhantom::~hkpShapePhantom
+// @func 0x0092A318 hkpShapePhantom::~hkpShapePhantom (deleting)
+// @func 0x0092B300 hkpSimpleShapePhantom::~hkpSimpleShapePhantom
+// @func 0x0092B3B8 hkpSimpleShapePhantom::~hkpSimpleShapePhantom (deleting)
+Phantom::~Phantom()
+{
+    for (auto it = m_listeners.rbegin(); it != m_listeners.rend(); ++it)
+        if (it->second)
+            it->second->PhantomDeleted(*this);
+}
 
 ape::Aabb Phantom::WorldBounds() const
 {
@@ -403,7 +423,10 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
     return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
 }
 
+// The console keeps overlap listeners and phantom listeners in two lists; the
+// port's listeners take both kinds of event.
 // @func 0x00928990 hkpPhantom::addPhantomListener
+// @func 0x009288D8 hkpPhantom::addPhantomOverlapListener
 void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> listener)
 {
     RemoveListener(key);
@@ -411,6 +434,7 @@ void Phantom::SetListener(const void* key, std::unique_ptr<PhantomListener> list
 }
 
 // @func 0x00928BF8 hkpPhantom::removePhantomListener
+// @func 0x00928828 hkpPhantom::removePhantomOverlapListener
 void Phantom::RemoveListener(const void* key)
 {
     m_listeners.erase(std::remove_if(m_listeners.begin(), m_listeners.end(),

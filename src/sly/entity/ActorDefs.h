@@ -353,6 +353,9 @@ public:
     };
     explicit EntityDefB14FD8(const struct BreakableChainDefDesc& desc);   // 0x001A44E0
     ~EntityDefB14FD8() override;
+    // Slot 7: a breakable chain (EntityB15028) with the definition's pieces
+    // followed by the placement's (0x001A51E8).
+    Entity* Spawn(EntityPlacement* placement) override;
     ape::ApeTArray<Record> records{16, nullptr, true};   // 0x8C
     uint32_t field_A0 = 0;            // 0xA0 hash attribute 0x0593DA57
     uint32_t field_A4 = 0;            // 0xA4 hash attribute 0x93257D06

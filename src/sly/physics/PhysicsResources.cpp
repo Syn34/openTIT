@@ -310,7 +310,7 @@ MotionType ToMotionType(uint8_t havokType)
 }
 
 // hkUFloat8 velocity limits: an 8-bit index into Havok's exponential table.
-float FromUFloat8(uint8_t value)
+float DecodeUFloat8(uint8_t value)
 {
     return hk::UFloat8::tableValue(value);
 }
@@ -334,9 +334,9 @@ Body* BuildBody(const HkObjectView& rb)
     body->SetName(rb.String(0x78));
     body->field_A6 = rb.U16(0xA6);
     if (const uint8_t limit = rb.U8(0x19A))
-        body->SetMaxLinearVelocity(FromUFloat8(limit));
+        body->SetMaxLinearVelocity(DecodeUFloat8(limit));
     if (const uint8_t limit = rb.U8(0x19B))
-        body->SetMaxAngularVelocity(FromUFloat8(limit));
+        body->SetMaxAngularVelocity(DecodeUFloat8(limit));
     const HkObjectView properties = rb.ArrayData(0x7C);
     const int32_t count = rb.ArraySize(0x7C);
     for (int32_t i = 0; i < count; ++i) {
@@ -348,6 +348,12 @@ Body* BuildBody(const HkObjectView& rb)
 }
 
 } // namespace
+
+// hkUFloat8 decoding for other modules (contact restitution overrides).
+float FromUFloat8(uint8_t value)
+{
+    return hk::UFloat8::tableValue(value);
+}
 
 PhysicsData::~PhysicsData()
 {

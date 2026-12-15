@@ -225,3 +225,136 @@ void MapPointsToSubShapeContactMgr::removeToi(ConstraintOwner& owner, ContactPoi
 void MapPointsToSubShapeContactMgr::cleanup() { m_contactMgr->cleanup(); }
 
 } // namespace hk
+
+namespace hk {
+
+// --- hkpShapeCollectionAgent ----------------------------------------------------------
+
+// The child body shares A's motion and has A as its parent; its shape is built in a
+// scratch buffer when the container needs one.
+// NOTE: the console wraps each query in a "TtShapeCollection" monitor timer.
+template <class Fn>
+void ShapeCollectionAgent::forEachChild(const CdBody& a, Fn&& fn) const
+{
+    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
+    CdBody child{};
+    child.m_motion = a.m_motion;
+    child.m_parent = &a;
+    ShapeBuffer buffer;
+    for (const KeyAgentPair& pair : m_agents) {
+        child.m_shape = container->getChildShape(pair.key, buffer);
+        child.m_shapeKey = pair.key;
+        if (!fn(child, *pair.agent))
+            break;
+    }
+}
+
+// Stops at the first child once the collector asks for an early out.
+// @func 0x008C5548 hkpShapeCollectionAgent::getPenetrations
+void ShapeCollectionAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                           CdBodyPairCollector& collector)
+{
+    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
+        agent.getPenetrations(child, b, input, collector);
+        return !collector.m_earlyOut;
+    });
+}
+
+// @func 0x008C4B88 hkpShapeCollectionAgent::getClosestPoints
+void ShapeCollectionAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                            CdPointCollector& collector)
+{
+    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
+        agent.getClosestPoints(child, b, input, collector);
+        return true;
+    });
+}
+
+// @func 0x008C5050 hkpShapeCollectionAgent::linearCast
+void ShapeCollectionAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                      CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
+        agent.linearCast(child, b, input, collector, startCollector);
+        return true;
+    });
+}
+
+// @func 0x008C49A8 hkpShapeCollectionAgent::updateShapeCollectionFilter
+void ShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
+                                                       const CollisionInput& input,
+                                                       CollisionConstraintOwner& owner)
+{
+    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
+        agent.updateShapeCollectionFilter(child, b, input, owner);
+        return true;
+    });
+}
+
+// @func 0x008C5D78 hkpShapeCollectionAgent::cleanup
+void ShapeCollectionAgent::cleanup(CollisionConstraintOwner& owner)
+{
+    for (KeyAgentPair& pair : m_agents)
+        pair.agent->cleanup(owner);
+    delete this;
+}
+
+// @func 0x008C5F10 hkpShapeCollectionAgent::invalidateTim
+void ShapeCollectionAgent::invalidateTim(const CollisionInput& input)
+{
+    for (KeyAgentPair& pair : m_agents)
+        pair.agent->invalidateTim(input);
+}
+
+// @func 0x008C5E58 hkpShapeCollectionAgent::warpTime
+void ShapeCollectionAgent::warpTime(float oldTime, float newTime, const CollisionInput& input)
+{
+    for (KeyAgentPair& pair : m_agents)
+        pair.agent->warpTime(oldTime, newTime, input);
+}
+
+} // namespace hk
+
+namespace hk {
+
+// @func 0x008C1080 hkpSymmetricAgent<hkpShapeCollectionAgent>::getPenetrations
+void SymmetricShapeCollectionAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                    CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    ShapeCollectionAgent::getPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008C1134 hkpSymmetricAgent<hkpShapeCollectionAgent>::getClosestPoints
+void SymmetricShapeCollectionAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                     CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    ShapeCollectionAgent::getClosestPoints(b, a, input, flipped);
+}
+
+} // namespace hk
+
+namespace hk::NullAgent3 {
+
+// @func 0x008809AC hkNullAgent3::create
+void* create(const void* input, AgentEntry* entry, void* freeMemory)
+{
+    (void)input;
+    entry->streamCommand = 0;
+    return freeMemory;
+}
+
+// @func 0x008809BC hkNullAgent3::destroy
+void destroy(AgentEntry*, void*, void*, void*, void*) {}
+
+// The agent data is left as it is: the next agent's data starts right here.
+// @func 0x008809C0 hkNullAgent3::process
+void* process(const void* input, AgentEntry* entry, void* agentData)
+{
+    (void)input;
+    (void)entry;
+    return agentData;
+}
+
+} // namespace hk::NullAgent3

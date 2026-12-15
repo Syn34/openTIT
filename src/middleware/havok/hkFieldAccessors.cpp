@@ -255,6 +255,13 @@ std::int32_t hkMultipleVertexBuffer::slot7() const { return field134; }
 // @func 0x0082970C hkPackfileData::slot4
 std::uint32_t hkPackfileData::slot4() const { return fieldC; }
 
+// @func 0x00829714 hkPackfileData::setContentsWithName
+void hkPackfileData::setContentsWithName(void* topLevelObject, const char* className)
+{
+    (void)className;
+    m_topLevelObject = topLevelObject;
+}
+
 // returns the member at +0x5C
 // @func 0x007EE37C hkSimpleLocalFrame::slot9
 std::uint32_t hkSimpleLocalFrame::slot9() const { return field5C; }

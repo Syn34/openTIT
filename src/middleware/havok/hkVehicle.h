@@ -218,6 +218,9 @@ public:
 // own (the ray-cast version one AABB phantom around all wheels) that follow the vehicle
 // into and out of the world.
 class VehicleInstance;
+} // namespace hk::vehicle
+namespace hk { struct WorldRayCastOutput; }
+namespace hk::vehicle {
 
 // hkpVehicleWheelCollide::CollisionDetectionWheelOutput: what one wheel found below it.
 struct CollisionDetectionWheelOutput {
@@ -225,6 +228,7 @@ struct CollisionDetectionWheelOutput {
     ape::Vec3 contactNormal{};            // +0x10 (w: distance along the suspension)
     float contactFriction = 0.0f;         // +0x20
     sly::physics::Body* contactBody = nullptr;   // +0x24
+    std::uint32_t contactShapeKeys[8] = {0xFFFFFFFFu};   // +0x28 key path of the hit shape
     float currentSuspensionLength = 0.0f; // +0x48
     float suspensionClosingSpeed = 0.0f;  // +0x4C
     float suspensionScalingFactor = 1.0f; // +0x50
@@ -257,6 +261,20 @@ public:
     void calcWheelsAabb(const VehicleInstance& vehicle, ape::Aabb& aabbOut) const;
     // Fits the phantom around the wheel rays before collision detection.
     void updateBeforeCollisionDetection(const VehicleInstance& vehicle);
+    // The wheel output for a ray that hit: contact point and normal, the length the
+    // suspension is squeezed to, the hit body's friction and how fast the chassis
+    // closes on the ground along the suspension.
+    static void getCollisionOutputFromCastResult(const VehicleInstance& vehicle, int wheel,
+                                                 const WorldRayCastOutput& hit,
+                                                 CollisionDetectionWheelOutput& out);
+    // Builds the phantom around the vehicle's wheel rays (with the wheel filter word)
+    // and remembers the chassis the rays must ignore.
+    void init(const VehicleInstance& vehicle);
+    // One wheel's ray from its hard point to its ray end, against everything but the
+    // chassis that the wheel filter word lets through; closest hit.
+    void castSingleWheel(const VehicleInstance& vehicle, int wheel, WorldRayCastOutput& output) const;
+    // Every wheel cast, turned into its collision output (`outputs` has one per wheel).
+    void collideWheels(float deltaTime, const VehicleInstance& vehicle, CollisionDetectionWheelOutput* outputs) const;
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
@@ -265,6 +283,7 @@ public:
     Type m_type = Type::RayCast;
     std::uint32_t m_wheelCollisionFilterInfo = 0;
     sly::physics::Phantom* m_phantom = nullptr;
+    const sly::physics::Body* m_chassis = nullptr;   // the reject-chassis listener's chassis
     // The embedded hkpRejectChassisListener keeps the wheel rays off the chassis; the
     // port's ray queries skip the chassis body directly.
 };
@@ -292,6 +311,33 @@ public:
     std::vector<WheelState> m_wheelStates;
 };
 
+// hkpVehicleData: the vehicle's static set-up (filled in by the game, then init()ed).
+class VehicleData : public ReferencedObject {
+public:
+    // Havok's defaults: no wheels, zero gravity and chassis orientation, only yaw
+    // torque applied, unit chassis inertia factors.
+    VehicleData();
+
+    float gravity[4] = {};                       // +0x10
+    std::int8_t numWheels = 0;                   // +0x20
+    float chassisOrientation[3][4] = {};         // +0x30
+    float torqueRollFactor = 0.0f;               // +0x60
+    float torquePitchFactor = 0.0f;              // +0x64
+    float torqueYawFactor = 1.0f;                // +0x68
+    float extraTorqueFactor = 0.0f;              // +0x6C
+    float maxVelocityForPositionalFriction = 10.0f;   // +0x70
+    float chassisUnitInertiaYaw = 1.0f;          // +0x74
+    float chassisUnitInertiaRoll = 1.0f;         // +0x78
+    float chassisUnitInertiaPitch = 1.0f;        // +0x7C
+    float frictionEqualizer = 0.0f;              // +0x80
+    float normalClippingAngleCos = 0.1f;         // +0x84
+    float maxFrictionSolverMassRatio = 30.0f;    // +0x88
+    std::vector<float> wheelRadii;               // +0x8C (wheel params, radius only)
+    std::vector<std::int8_t> numWheelsPerAxle;   // +0x98
+    float chassisFrictionInertiaInvDiag[4] = {}; // +0x180
+    bool alreadyInitialised = false;             // +0x190
+};
+
 // hkpVehicleInstance as a world action: the chassis body plus the wheel collision.
 class VehicleInstance : public ReferencedObject {
 public:
@@ -315,6 +361,11 @@ public:
     };
     // The suspension's rest length per wheel (console: m_suspension->m_wheelParams[i].m_length).
     std::vector<float> m_suspensionLengths;
+    // Wheel radius per wheel (console: m_data->m_wheelParams[i].m_radius).
+    std::vector<float> m_wheelRadii;
+    // Cosine of the steepest contact normal the suspension still takes fully
+    // (console: m_data->m_normalClippingAngleCos).
+    float m_normalClippingAngleCos = 0.1f;
     std::vector<WheelInfo> m_wheelsInfo;
 };
 
@@ -343,6 +394,16 @@ public:
     virtual void removeVehicle(VehicleInstance* vehicle);
 
     std::vector<VehicleInstance*> m_registeredVehicles;   // +0x08
+};
+
+// hkpMultithreadedVehicleManager: also keeps the wheel count of all its vehicles, which
+// sizes the batched wheel-query jobs.
+class MultithreadedVehicleManager : public VehicleManager {
+public:
+    void addVehicle(VehicleInstance* vehicle) override;
+    void removeVehicle(VehicleInstance* vehicle) override;
+
+    std::uint16_t m_totalNumWheels = 0;   // +0x14
 };
 
 } // namespace hk::vehicle

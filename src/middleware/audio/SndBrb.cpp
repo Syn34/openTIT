@@ -82,4 +82,39 @@ int32_t RegisterPluginClass(PluginRegistry* reg, const PluginClass* cls, int32_t
     return 0;
 }
 
+// Static initializer of the brb globals: resets the decoder state and every unit and rack
+// slot, and clears the pending signals and report flags.
+// @func 0x0070D74C BrbGlobals::Reset
+void BrbGlobals::Reset() {
+    decode.Reset();
+    maskA_1C0 = maskB_1C8 = 0xFFFFFFFFull;
+    field_1E0 = field_1E4 = -1;
+    field_1E8 = field_1EC = field_1F0 = field_1F4 = 0;
+    flag_21C = 0;
+    field_280 = field_284 = 0;
+    for (UnitSlot& u : units_68C) {
+        u.field_0 = u.field_4 = u.field_8 = 0;
+        u.inUse_C = 0;
+    }
+    field_1510 = field_1514 = 0;
+    for (RackSlot& r : racks_1580) {
+        r.field_0 = r.field_4 = r.field_8 = 0;
+        r.active_1C = 0;
+        r.refCount_20 = 1;
+        r.field_24 = r.field_28 = r.field_2C = 0;
+    }
+    field_1E40 = 0;
+    field_2980 = field_2984 = field_2988 = 0;
+    field_2A88 = field_2ADC = 0;
+    for (auto& sig : signals_2AE8) sig.store(0, std::memory_order_release);
+    field_2B30 = field_2B34 = field_2B38 = field_2B3C = 0;
+    field_2B40 = field_2B44 = field_2B48 = 0;
+    r13::g_brbReportFlags = 0;
+}
+
+BrbGlobals g_brb;
+namespace {
+const bool g_brbInit = (g_brb.Reset(), true);
+}  // namespace
+
 }  // namespace snd::brb

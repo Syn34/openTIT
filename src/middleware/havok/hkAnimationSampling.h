@@ -42,8 +42,21 @@ public:
 };
 
 // hkaQuantizedAnimation: one header block plus fixed-size frames.
+// The track counts of the hkaSkeleton a compressed animation decompresses for.
+struct SkeletonTrackCounts {
+    std::uint8_t pad00[0x1C];
+    int numBones;            // +0x1C (m_bones size)
+    std::uint8_t pad20[0x20];
+    int numFloatSlots;       // +0x40 (m_floatSlots size)
+};
+
+// Scratch bytes a decompressing sampler needs for a skeleton: per bone and per float
+// slot, counts rounded up to multiples of four.
+// NOTE: the slot follows getMaxSizeOfCombinedDataChunks in the vtable; the name
+// getMaxDecompressionTempBytes is inferred from what it computes.
 class QuantizedAnimation {
 public:
+    int getMaxDecompressionTempBytes() const;
     // The animation object, the header and the two frames around the sample time.
     void getDataChunks(std::uint32_t frame, float delta, DataChunk* chunks, int numChunks) const;
     int getMaxSizeOfCombinedDataChunks() const;
@@ -55,11 +68,13 @@ public:
     };
     static constexpr std::uint32_t kObjectSize = 0x3C;
     const Header* m_data = nullptr; // +0x28
+    const SkeletonTrackCounts* m_skeleton = nullptr;   // +0x38
 };
 
 // hkaPredictiveCompressedAnimation, as far as loading goes.
 class PredictiveCompressedAnimation {
 public:
+    int getMaxDecompressionTempBytes() const;
     // Loaded from a packfile: recompute the largest compressed frame.
     PredictiveCompressedAnimation(bool finishing);
     // Frames are compressed in blocks of 15: the object, the block's bytes and the
@@ -78,6 +93,7 @@ public:
     const float* m_floatData = nullptr;                // +0x64
     int m_floatDataSize = 0;                           // +0x68
     int m_maxCompressedBytesPerFrame = 0;              // +0x90
+    const SkeletonTrackCounts* m_skeleton = nullptr;   // +0x8C
 
 private:
     std::uint32_t blockEnd(int block) const
@@ -96,6 +112,10 @@ public:
     int getMaxSizeOfCombinedDataChunks() const;
 
     static constexpr std::uint32_t kObjectSize = 0x84;
+
+    // Straight-line blend of two keyed 4-vectors: `times` are the keys' times,
+    // `values` their values (4 floats each); out = value at time `t`.
+    static void interpolateLinear(float t, const float times[2], const float values[2][4], float out[4]);
 
     int m_numBlocks = 0;                          // +0x2C
     int m_maxFramesPerBlock = 0;                  // +0x30

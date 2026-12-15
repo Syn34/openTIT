@@ -508,6 +508,16 @@ void ShooterCameraMode::Finish()
 // Crawl
 // ===========================================================================
 
+// @func 0x0074C998 CrawlCameraMode::CrawlCameraMode
+CrawlCameraMode::CrawlCameraMode(GameCamera* owner, const ape::Matrix34& view, Entity* player)
+    : CameraMode(owner), player(player)
+{
+    transform = view;
+    savedFov = owner->fov;
+    const float* idleRange = g_cameraCrawlIdleTimeMinMax.Get();
+    idleLimit = ape::RandomRange(idleRange[0], idleRange[1], ape::g_gameRandom);
+}
+
 // @func 0x0010B6A8 CrawlCameraMode::Update
 void CrawlCameraMode::Update(float /*dt*/, CameraViewState& view)
 {

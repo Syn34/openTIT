@@ -1,5 +1,8 @@
 #include "middleware/havok/hkMoreVirtuals.h"
 
+#include <cmath>
+#include <initializer_list>
+
 namespace hk::more {
 
 // @func 0x00910358 hkpStiffSpringConstraintData::isValid
@@ -159,6 +162,114 @@ int hkaInterleavedUncompressedAnimation::getNumOriginalFrames() const
     if (m_numberOfTransformTracks != 0)
         return m_numTransforms / m_numberOfTransformTracks;
     return m_numFloats / m_numberOfFloatTracks;
+}
+
+void hkaInterleavedUncompressedAnimation::frameAndDelta(float time, std::uint32_t& frame, float& delta) const
+{
+    const int numFrames = getNumOriginalFrames();
+    const float position = time / m_duration * float(numFrames - 1);
+    frame = std::uint32_t(position);
+    if (frame <= std::uint32_t(numFrames - 2)) {
+        delta = position - float(frame);
+        delta = delta < 0.0f ? 0.0f : (delta > 1.0f ? 1.0f : delta);
+    } else {
+        frame = std::uint32_t(numFrames - 2);
+        delta = 1.0f;
+    }
+}
+
+// @func 0x00A59E08 hkaInterleavedUncompressedAnimation::sampleIndividualFloatTracks
+void hkaInterleavedUncompressedAnimation::sampleIndividualFloatTracks(float time, const std::int16_t* tracks,
+                                                                      int numTracks, float* out) const
+{
+    std::uint32_t frame;
+    float delta;
+    frameAndDelta(time, frame, delta);
+    const float* row = m_floats + frame * std::uint32_t(m_numberOfFloatTracks);
+    const float* next = row + m_numberOfFloatTracks;
+    for (int i = 0; i < numTracks; ++i) {
+        const int track = tracks[i];
+        if (track < 0 || track >= m_numberOfFloatTracks)
+            continue;
+        out[i] = (1.0f - delta) * row[track] + delta * next[track];
+    }
+}
+
+// @func 0x00A5A7C0 hkaInterleavedUncompressedAnimation::sampleIndividualTransformTracks
+void hkaInterleavedUncompressedAnimation::sampleIndividualTransformTracks(float time, const std::int16_t* tracks,
+                                                                          int numTracks, float* out) const
+{
+    constexpr int kFloatsPerTransform = 12;
+    std::uint32_t frame;
+    float delta;
+    frameAndDelta(time, frame, delta);
+    const int rowFloats = m_numberOfTransformTracks * kFloatsPerTransform;
+    const float* row = m_transforms + frame * std::uint32_t(rowFloats);
+    const float* next = row + rowFloats;
+    for (int i = 0; i < numTracks; ++i, out += kFloatsPerTransform) {
+        const int track = tracks[i];
+        if (track < 0 || track >= m_numberOfTransformTracks)
+            continue;
+        blendTransform(row + track * kFloatsPerTransform, next + track * kFloatsPerTransform, delta, out);
+    }
+}
+
+// Translation (0-3) and scale (8-11) blend linearly; the rotation (4-7) is blended
+// towards b's hemisphere and renormalised.
+void hkaInterleavedUncompressedAnimation::blendTransform(const float* a, const float* b, float delta, float* out)
+{
+    for (int k : {0, 1, 2, 3, 8, 9, 10, 11})
+        out[k] = a[k] + (b[k] - a[k]) * delta;
+    float dot = 0.0f;
+    for (int k = 4; k < 8; ++k)
+        dot += a[k] * b[k];
+    const float wb = dot < 0.0f ? -delta : delta;
+    const float wa = 1.0f - delta;
+    float lengthSq = 0.0f;
+    for (int k = 4; k < 8; ++k) {
+        out[k] = a[k] * wa + b[k] * wb;
+        lengthSq += out[k] * out[k];
+    }
+    const float inv = lengthSq > 0.0f ? 1.0f / std::sqrt(lengthSq) : 0.0f;
+    for (int k = 4; k < 8; ++k)
+        out[k] *= inv;
+}
+
+// The first `maxTransformTracks` transforms and `maxFloatTracks` floats at `time`:
+// past the end the last stored frame is copied exactly, otherwise the two frames
+// around `time` are blended.
+// @func 0x00A5A280 hkaInterleavedUncompressedAnimation::samplePartialTracks
+void hkaInterleavedUncompressedAnimation::samplePartialTracks(float time, int maxTransformTracks, float* transformsOut,
+                                                              int maxFloatTracks, float* floatsOut) const
+{
+    constexpr int kFloatsPerTransform = 12;
+    if (time >= m_duration) {
+        const float* lastTransforms =
+            m_transforms + (m_numTransforms - m_numberOfTransformTracks) * kFloatsPerTransform;
+        for (int i = 0; i < maxTransformTracks * kFloatsPerTransform; ++i)
+            transformsOut[i] = lastTransforms[i];
+        const float* lastFloats = m_floats + (m_numFloats - m_numberOfFloatTracks);
+        for (int i = 0; i < maxFloatTracks; ++i)
+            floatsOut[i] = lastFloats[i];
+        return;
+    }
+
+    std::uint32_t frame;
+    float delta;
+    frameAndDelta(time, frame, delta);
+    if (m_numberOfTransformTracks > 0) {
+        const int rowFloats = m_numberOfTransformTracks * kFloatsPerTransform;
+        const float* row = m_transforms + frame * std::uint32_t(rowFloats);
+        for (int i = 0; i < maxTransformTracks; ++i)
+            blendTransform(row + i * kFloatsPerTransform, row + rowFloats + i * kFloatsPerTransform, delta,
+                           transformsOut + i * kFloatsPerTransform);
+    }
+    if (m_numberOfFloatTracks > 0) {
+        const float* row = m_floats + frame * std::uint32_t(m_numberOfFloatTracks);
+        const float* next = row + m_numberOfFloatTracks;
+        for (int i = 0; i < maxFloatTracks; ++i)
+            floatsOut[i] = (1.0f - delta) * row[i] + delta * next[i];
+    }
 }
 
 // The header chunk, plus one chunk for the transforms and one for the floats when the

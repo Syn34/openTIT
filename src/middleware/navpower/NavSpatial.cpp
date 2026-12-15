@@ -1,3 +1,4 @@
+#include "middleware/navpower/NavSweepPrune.h"
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
 
@@ -64,6 +65,7 @@ void PodArray<T>::Reserve(int32_t n) {
 // @func 0x00A6C1C0 PodArray<BvhItem>::PushBack
 // Further copies of PushBack for other record sizes (element types not modelled yet;
 // instantiated with PodWords<N> below):
+// @func 0x00ABC700 PodArray<PodWords<1>>::PushBack (4-byte records; used by the SAP swap, sits in the Havok range)
 // @func 0x00A73748 PodArray<PodWords<2>>::PushBack
 // @func 0x00A73950 PodArray<PodWords<2>>::PushBack
 // @func 0x00A6D810 PodArray<PodWords<3>>::PushBack
@@ -1465,5 +1467,11 @@ template struct PodArray<Mover*>;
 template struct PodArray<r26::LocalCorner>;
 template struct PodArray<r26::PathStepLink>;
 template struct PodArray<spaces::Trackable*>;
+template struct PodArray<sap::Box*>;
+template struct PodArray<sap::Endpoint>;
+template struct PodArray<sap::Body*>;
+template struct PodArray<sap::SpaceNavigators*>;
+template struct PodArray<r23::NavigatorGoal*>;
+template struct PodArray<r23::OwnedObject*>;
 
 }  // namespace navpower::spatial

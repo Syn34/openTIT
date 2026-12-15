@@ -220,8 +220,15 @@ struct Stream {
     uint64_t field_1E88;
     uint32_t field_1E90;
     int32_t field_1E94;  // NOTE: -1 when unset
-    uint32_t field_1E98, field_1E9C;
-    uint8_t pad_1EA0[0x1EC0 - 0x1EA0];
+    uint32_t field_1E98;
+    uint32_t queuedHandle_1E9C;  // next stream sound, started by RunQueuedTransition
+    // Transition to the queued sound (from the play request's +0x1F8 block).
+    uint32_t transitionFlags_1EA0;   // 1: start at once, 2: start (not stop) on a stop event
+    int32_t transitionUnit_1EA4;     // as syncUnit_1EC8
+    uint32_t transitionPeriod_1EA8;  // defaults to 1
+    uint32_t transitionMode_1EAC;    // 1: fade the old sound out, 2: stop it
+    float fadeInTime_1EB0, fadeInLevel_1EB4;
+    float fadeOutTime_1EB8, fadeOutLevel_1EBC;
     // Sound started or stopped on the next MIDI boundary (see ApplyMidiSyncedAction).
     uint32_t syncedHandle_1EC0;
     uint32_t syncedAction_1EC4;  // bit 1: unpause; otherwise stop

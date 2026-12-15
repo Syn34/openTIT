@@ -14,22 +14,34 @@ Class simpleClass(const char* name, const Class* parent, int objectSize)
 }
 } // namespace
 
+extern const Class hkArrayStreamWriterClass;
+// @func 0x007E0970 _GLOBAL__I_hkArrayStreamWriter (static init: hkArrayStreamWriterClass)
+const Class hkArrayStreamWriterClass = simpleClass("hkArrayStreamWriter", nullptr, 20);
+
 // Parents built by source files whose initialisers also construct other static state.
+// @func 0x009077F8 _GLOBAL__I_hkWorldMemoryAvailableWatchDog (static init: hkWorldMemoryAvailableWatchDogClass)
 const Class hkWorldMemoryAvailableWatchDogClass = simpleClass("hkWorldMemoryAvailableWatchDog", &hkReferencedObjectClass, 8);
 const Class hkcdShapeClass = simpleClass("hkcdShape", &hkReferencedObjectClass, 12);
+// @func 0x0087B0E0 _GLOBAL__I_hkpCdBody (static init: hkpCdBodyClass, hkpCdBodyTypeInfo (hkStaticInit.cpp))
 const Class hkpCdBodyClass = simpleClass("hkpCdBody", nullptr, 16);
 const Class hkpConstraintAtomClass = simpleClass("hkpConstraintAtom", nullptr, 2);
 const Class hkpModifierConstraintAtomClass = simpleClass("hkpModifierConstraintAtom", &hkpConstraintAtomClass, 32);
+// @func 0x00904958 _GLOBAL__I_hkpParametricCurve (static init: hkpParametricCurveClass)
 const Class hkpParametricCurveClass = simpleClass("hkpParametricCurve", &hkReferencedObjectClass, 8);
 const Class hkpShapeClass = simpleClass("hkpShape", &hkpShapeBaseClass, 16);
 const Class hkpShapeBaseClass = simpleClass("hkpShapeBase", &hkcdShapeClass, 12);
 const Class hkpSphereRepShapeClass = simpleClass("hkpSphereRepShape", &hkpShapeClass, 16);
+// @func 0x009F768C _GLOBAL__I_hkpVehicleAerodynamics (static init: hkpVehicleAerodynamicsClass)
 const Class hkpVehicleAerodynamicsClass = simpleClass("hkpVehicleAerodynamics", &hkReferencedObjectClass, 8);
+// @func 0x009F7724 _GLOBAL__I_hkpVehicleBrake (static init: hkpVehicleBrakeClass)
 const Class hkpVehicleBrakeClass = simpleClass("hkpVehicleBrake", &hkReferencedObjectClass, 8);
+// @func 0x009F884C _GLOBAL__I_hkpVehicleDriverInput (static init: hkpVehicleDriverInputStatusClass, hkpVehicleDriverInputClass)
 const Class hkpVehicleDriverInputClass = simpleClass("hkpVehicleDriverInput", nullptr, 8);
 const Class hkpVehicleDriverInputStatusClass = simpleClass("hkpVehicleDriverInputStatus", nullptr, 8);
 const Class hkpVehicleSuspensionClass = simpleClass("hkpVehicleSuspension", &hkReferencedObjectClass, 20);
+// @func 0x009F9874 _GLOBAL__I_hkpVehicleTransmission (static init: hkpVehicleTransmissionClass)
 const Class hkpVehicleTransmissionClass = simpleClass("hkpVehicleTransmission", &hkReferencedObjectClass, 8);
+// @func 0x009F990C _GLOBAL__I_hkpVehicleVelocityDamper (static init: hkpVehicleVelocityDamperClass)
 const Class hkpVehicleVelocityDamperClass = simpleClass("hkpVehicleVelocityDamper", &hkReferencedObjectClass, 8);
 
 // @func 0x007C9460 _GLOBAL__I_hkBaseObject (static init: hkBaseObjectClass)

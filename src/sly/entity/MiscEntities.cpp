@@ -1,4 +1,14 @@
 // openTIT - Small overrides of the vtable-only entity classes (see MiscEntities.h).
+#include "sly/entity/ActorDefs.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/game/GameMath.h"
+#include "sly/game/SplineKinds.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/core/ApeString.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeTags.h"
 #include "sly/entity/MiscEntities.h"
 #include "ape/world/ApeObj.h"
 
@@ -200,6 +210,100 @@ void ScriptedObjectB193C8::OnResume()
     }
 }
 
+// @func 0x001A4680 EntityB15028::EntityB15028
+EntityB15028::EntityB15028(const objects::BreakableChainInstanceDesc& desc) : Entity(desc)
+{
+    constexpr uint32_t kVar_PieceFloat = 0xBBBC16FFu;   // NOTE: name unknown
+    constexpr uint32_t kTagSet_Spline = 0x922D3BD1u;    // "spline"
+    const auto* chainDef = static_cast<const EntityDefB14FD8*>(def);
+    EntityDef* pieceDef = FindEntityDef(chainDef->field_A0);
+    if (!pieceDef)
+        return;
+
+    // Spawn the pieces at the chain's transform; every piece after the first
+    // hangs from the previous one (part chainDef->field_A4, the definition's
+    // offset and rotation).
+    for (uint32_t i = 0; i < desc.pieces.Count(); ++i) {
+        Piece piece;
+        for (int k = 0; k < 3; ++k)
+            piece.values[k] = desc.pieces[i].values[k];
+
+        EntityPlacement placement("", pieceDef, nullptr, desc.transform, ape::world::kWorldUnitScale, true, false, 0);
+        piece.entity = pieceDef->Spawn(&placement);
+
+        if (i != 0) {
+            EntityChildLink link(piece.entity);
+            link.offset = chainDef->field_C0;
+            ape::QuatFromEuler(chainDef->angles.x, chainDef->angles.y, chainDef->angles.z, link.rotation);
+            link.partName = chainDef->field_A4;
+            pieces[i - 1].entity->AttachChild(link);
+        }
+
+        auto* script = static_cast<ape::ApeAnimScriptInstance*>(piece.entity->GetAnimScript());
+        // The piece's own spline: an object script variable (field_D0)
+        // naming a spline instance, else a spline of that name in the
+        // piece's object hierarchy.
+        if (chainDef->field_D0) {
+            if (script) {
+                ape::ApeAnimScriptVar* var = script->FindVar(chainDef->field_D0);
+                if (var && var->GetType() == ape::AnimScriptVarType::Object) {
+                    ape::world::ApeObj* object = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+                    if (object && object->GetType() == ape::world::kObjType_SplineInstance)
+                        piece.spline = static_cast<ape::world::ApeSplineInstance*>(object);
+                }
+            }
+            if (!piece.spline)
+                piece.spline = FindSplineInHierarchy(piece.entity->object, chainDef->field_D0);
+        }
+        if (script) {
+            ape::ApeAnimScriptVar* var = script->FindVar(kVar_PieceFloat);
+            if (var && var->GetType() == ape::AnimScriptVarType::Float)
+                piece.var = var;
+        }
+        pieces.PushBack(piece);
+    }
+    if (pieces.Count() == 0)
+        return;
+
+    const ape::Aabb bounds = pieces[0].entity->GetBounds(false);
+    pieceLength = bounds.max.y - bounds.min.y;
+
+    // The chain spline: one point per joint, from the chain's position down
+    // its local y axis one piece length at a time, straight segments.
+    splineDef = ape::world::ApeTDefList<ape::world::ApeSplineDef>::Create();
+    ape::world::ApeSplineDefHeader header{};
+    ape::StrNCopy(header.name, desc.name ? desc.name : "", 31);
+    header.flags = 2;   // no tangent smoothing
+    header.numPoints = uint16_t(pieces.Count() + 1);
+    splineDef->InitFromHeader(header);
+
+    const ape::Vec3& down = desc.transform.yAxis;
+    ape::Vec3 position = desc.transform.translation;
+    for (uint32_t i = 0; i <= pieces.Count(); ++i) {
+        ape::SplinePoint& point = splineDef->m_spline.GetPoint(i);
+        point.position = position;
+        point.inTangent = {};
+        point.outTangent = {};
+        position.x -= pieceLength * down.x;
+        position.y -= pieceLength * down.y;
+        position.z -= pieceLength * down.z;
+        if (i < pieces.Count() && pieces[i].spline)
+            pieces[i].spline->SetVisible(false, false);
+    }
+    splineDef->UpdateBounds(false);
+
+    // The new spline carries the first piece's spline tag set, if any.
+    ape::world::ApeTagData* tags = nullptr;
+    if (ape::world::ApeSplineInstance* first = pieces[0].spline) {
+        const ape::world::ApeTagBlock* block = first->GetTags();
+        const int set = ape::world::FindTagSet(block, kTagSet_Spline);
+        if (set >= 0)
+            tags = block->entries[set];
+    }
+    spline = CreateTaggedSplineInstance(splineDef, tags);
+    splinePieceCount = pieces.Count();
+}
+
 // @func 0x00751048 EntityB15028::~EntityB15028
 // @func 0x007510B0 EntityB15028::~EntityB15028 (deleting)
 EntityB15028::~EntityB15028() = default;
@@ -208,11 +312,13 @@ EntityB15028::~EntityB15028() = default;
 bool EntityB15028::Release(bool kill)
 {
     if (kill) {
-        for (ape::world::ApeObj** slot : {&object_174, &object_170}) {
-            if (*slot) {
-                (*slot)->Release();
-                *slot = nullptr;
-            }
+        if (spline) {
+            spline->Release();
+            spline = nullptr;
+        }
+        if (splineDef) {
+            splineDef->Release();
+            splineDef = nullptr;
         }
     }
     return Entity::Release(kill);

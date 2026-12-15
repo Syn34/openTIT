@@ -25,6 +25,8 @@ struct VertexFormat {
     int numElements = 0;                  // +0x100
 
     VertexFormat& operator=(const VertexFormat& other);
+    // @func 0x00A111D0 hkVertexFormat::clear
+    void clear() { numElements = 0; }
     // The index of the element with this usage, or -1.
     int findElementIndex(int usage, int subUsage) const;
     // Whether the elements live in shared buffers: none, all or some.

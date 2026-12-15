@@ -463,6 +463,115 @@ void SetSamplerPitch(SamplerVoice* voice, float rateHz) {
     mod::MarkModuleChanged(voice->host_6C, id);
 }
 
+namespace {
+// 20 log10(gain), kept within -32 .. 0 dB.
+float AttenuationDb(float gain) {
+    float db = r13::FLog(gain, 1) * 20.0f;
+    if (db < -32.0f) return -32.0f;
+    return db > 0.0f ? 0.0f : db;
+}
+}  // namespace
+
+// @func 0x006ED328 BandFilterFromGains
+void BandFilterFromGains(float lowGain, float highGain, float* centerHz, float* octaves) {
+    const float lowDb = AttenuationDb(lowGain);
+    const float highDb = AttenuationDb(highGain);
+    // Corner frequencies 3 dB down: the low corner rises from 80 Hz, the high one falls from
+    // 2 kHz, at slopes chosen from how strong each attenuation is.
+    const float lowSlope = lowDb > -3.0f ? 1.0f : 6.0f;
+    const float highSlope = highDb > -3.0f ? (highDb / -3.0f) * 1.45f + 0.7f : 4.0f;
+    const float lowCorner = PowF(2.0f, (-3.0f - lowDb) / lowSlope) * 80.0f;
+    const float highCorner = PowF(2.0f, (-3.0f - highDb) / -highSlope) * 2000.0f;
+    const float width = std::clamp(r13::FLog(highCorner / lowCorner, 0) * 1.442695f, 0.05f, 14.5507f);
+    *octaves = width;
+    *centerHz = lowCorner * PowF(2.0f, width * 0.5f);
+}
+
+// @func 0x006ED588 SetVoiceFilter
+void SetVoiceFilter(SamplerVoice* voice, uint32_t index, FilterParams* params) {
+    mod::ModuleHost* host = voice->filterHost_70 ? voice->filterHost_70 : voice->host_6C;
+    if (index > 4) {
+        ErrorPrintf("ERROR: illegal filter index: %i\n", index);
+        return;
+    }
+    if (params->type_0 == 9) {
+        float center = 0, width = 0;
+        BandFilterFromGains(params->value_4, params->value_8, &center, &width);
+        params->type_0 = 4;
+        params->value_8 = center;
+        params->value_C = width;
+    }
+    const uint32_t id = host->voice_18->layout_18->paramIds_128[index + 4];
+    void* data = nullptr;
+    const int32_t rc = mod::ReserveModuleParams(host, &id, &data);
+    if (rc != 0) std::printf("voice->LockModuleParams(modID, &pparams) failed (returned %i)\n", rc);
+    if (!data) return;
+    auto* out = static_cast<FilterParams*>(data);
+    *out = *params;
+    if (out->value_C == 0.0f) out->value_C = 1.92093e-08f;  // a zero width is not allowed
+    mod::MarkModuleChanged(host, id);
+}
+
+// @func 0x006F2C3C ApplyVoiceEffects
+void ApplyVoiceEffects(SamplerVoice* voice, const VoiceEffectOverrides* overrides, const VoiceEffectRecord* records) {
+    if (!voice || !records) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0xEC6);
+        return;
+    }
+    constexpr uint32_t kDistortionId = 0x03011E0D;  // iSampler::kMID_DISTORTION
+    constexpr uint32_t kDistortionOverride = 0x10;
+    for (const VoiceEffectRecord* rec = records; rec->type_0 != 0;
+         rec = reinterpret_cast<const VoiceEffectRecord*>(reinterpret_cast<const uint8_t*>(rec) + rec->size_4)) {
+        switch (rec->type_0) {
+            case 1: {
+                const auto* f = static_cast<const VoiceFilterRecord*>(rec);
+                if (overrides && (overrides->mask_0 & (1u << f->index_A))) {
+                    SetVoiceFilter(voice, f->index_A, const_cast<FilterParams*>(&overrides->filters_4[f->index_A]));
+                } else {
+                    FilterParams params{f->type_18, f->value_14, f->value_C, f->value_10};
+                    SetVoiceFilter(voice, f->index_A, &params);
+                }
+                break;
+            }
+            case 2: {
+                const auto* d = static_cast<const VoiceDistortionRecord*>(rec);
+                int32_t mode = d->mode_8;
+                float a = d->a_C, b = d->b_10;
+                if (overrides && (overrides->mask_0 & kDistortionOverride)) {
+                    mode = overrides->distortionMode_4C;
+                    a = overrides->distortionA_44;
+                    b = overrides->distortionB_48;
+                }
+                mod::ModuleHost* host = voice->filterHost_70 ? voice->filterHost_70 : voice->host_6C;
+                void* data = nullptr;
+                const int32_t rc = mod::ReserveModuleParams(host, &kDistortionId, &data);
+                if (rc != 0)
+                    std::printf("voice->LockModuleParams(iSampler::kMID_DISTORTION, &pparams) failed (returned %i)\n", rc);
+                if (!data) break;
+                struct Distortion { int32_t mode; float a, b; };
+                *static_cast<Distortion*>(data) = {mode, a, b};
+                mod::MarkModuleChanged(host, kDistortionId);
+                break;
+            }
+            case 5: {
+                // NOTE: the original only applies sends when overrides are passed.
+                if (!overrides) break;
+                const auto* sends = static_cast<const VoiceSendRecord*>(rec);
+                // NOTE: the synth context doubles as the sampler voice (SynthVoiceContext view).
+                auto* ctx = reinterpret_cast<valloc::SynthVoiceContext*>(voice);
+                for (int i = 0; i < 3; ++i) {
+                    if (sends->dest_14[i] == -1) continue;
+                    ctx->sendLevel_8[i] = sends->level_8[i];
+                    ctx->sendDest_14[i] = static_cast<uint32_t>(sends->dest_14[i]);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
 // @func 0x006F23C0 SetSamplerEnvelope
 void SetSamplerEnvelope(SamplerVoice* voice, const SamplerEnvelope& env) {
     constexpr uint32_t kEnvelopeId = 0x02016F1E;  // iSampler::kMID_ENVELOPE
@@ -559,7 +668,9 @@ void MarkChannels(mod::ModuleHost* host, int32_t mask) {
 struct Lr1Params {
     uint8_t pad_0[0xC];
     Lr1Settings settings_C;
-    uint8_t pad_40[0x30];
+    uint8_t pad_40[0x14];
+    FilterParams filter_54;
+    uint8_t pad_64[0xC];
     uint32_t tapFlags_70;
     struct Tap {
         float azimuth, elevation, level, spread;
@@ -581,6 +692,28 @@ void SetLr1Settings(uint32_t handle, const Lr1Settings* settings) {
     if (!data) return;
     static_cast<Lr1Params*>(data)->settings_C = copy;
     MarkChannels(host, 2);
+}
+
+// @func 0x006F3D70 SetLr1Filter
+void SetLr1Filter(uint32_t handle, const FilterParams* params) {
+    if (!handle || !params || params->type_0 < 0 || params->type_0 > 9) {
+        InvalidSynthParameter(0x1236);
+        return;
+    }
+    mod::ModuleHost* host = FindLr1(handle);
+    if (!host) return;
+    void* data = nullptr;
+    ReserveAllModuleParams(host, &data);
+    if (!data) return;
+    FilterParams& out = static_cast<Lr1Params*>(data)->filter_54;
+    if (params->type_0 == 9) {
+        float center = 0, width = 0;
+        BandFilterFromGains(params->value_4, params->value_8, &center, &width);
+        out = {4, 1.0f, center, width};
+    } else {
+        out = *params;
+    }
+    MarkChannels(host, 0x40);
 }
 
 // @func 0x006F3AE0 SetLr1Tap
@@ -755,6 +888,9 @@ void ApiSynthLr1SetOutput(uint32_t handle, int32_t output) {
     SynthLr1SetOutput(handle, output);
 }
 
+// @func 0x006ECD58 SetLr1FilterApi
+void SetLr1FilterApi(uint32_t handle, const FilterParams* params) { SetLr1Filter(handle, params); }
+
 // @func 0x006ECD10 SynthLr1InsertApi
 void SynthLr1InsertApi(uint32_t handle, uint32_t bus) { SynthLr1Insert(handle, bus); }
 
@@ -892,6 +1028,9 @@ void BrbChannel::Remove(BrbSource* record, Allocator* allocator) {
 
 // @func 0x00705498 ACos
 float ACos(float x) { return std::acos(x); }  // domain errors raise FE_INVALID like the original
+
+// @func 0x007057C8 PowF
+float PowF(float x, float y) { return std::pow(x, y); }
 
 // @func 0x0070683C FModF
 float FModF(float x, float y) { return std::fmod(x, y); }

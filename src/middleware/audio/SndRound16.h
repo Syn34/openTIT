@@ -209,7 +209,21 @@ void UnlinkAllInstances(mod::ModuleHost* host);
 struct SamplerVoice {
     uint8_t pad_0[0x6C];
     mod::ModuleHost* host_6C;
+    mod::ModuleHost* filterHost_70;  // NOTE: when set, the voice's filters live here
 };
+// One filter stage request: type, then three type-specific values. Type 9 ("attenuation
+// pair") is converted to a type 4 band filter: values = low-end gain, high-end gain.
+struct FilterParams {
+    int32_t type_0;
+    float value_4;
+    float value_8;
+    float value_C;
+};
+// Band filter matching a pair of attenuations (linear gains, at most 0 dB, at least -32 dB):
+// its centre frequency (Hz) and width (octaves, 0.05 .. 14.55).
+void BandFilterFromGains(float lowGain, float highGain, float* centerHz, float* octaves);
+// Sets filter stage `index` (0..4) of a voice; converts a type 9 request in place.
+void SetVoiceFilter(SamplerVoice* voice, uint32_t index, FilterParams* params);
 // iSampler::kMID_PITCH: playback rate in Hz, stored relative to 48 kHz and clamped to +-16.
 void SetSamplerPitch(SamplerVoice* voice, float rateHz);
 // Envelope request of a sampler voice: attack, decay, sustain and release segments with
@@ -228,6 +242,38 @@ struct SamplerEnvelope {
     float releaseTime_24;
     int32_t releaseCurve_28;
 };
+// Effect records attached to a sound (a list of {type, size} headed records ending with
+// type 0) and the per-instance overrides that replace them.
+struct VoiceEffectRecord {
+    int32_t type_0;   // 1 filter, 2 distortion, 5 aux sends
+    uint32_t size_4;  // bytes to the next record
+};
+struct VoiceFilterRecord : VoiceEffectRecord {
+    uint16_t pad_8;
+    uint16_t index_A;  // filter slot 0..4
+    float value_C, value_10, value_14;
+    int32_t type_18;
+};
+struct VoiceDistortionRecord : VoiceEffectRecord {
+    int32_t mode_8;
+    float a_C, b_10;
+};
+struct VoiceSendRecord : VoiceEffectRecord {
+    float level_8[3];
+    int32_t dest_14[3];  // -1 keeps the voice's current send
+};
+struct VoiceEffectOverrides {
+    uint32_t mask_0;              // bit n: filter n overridden, bit 4: distortion
+    FilterParams filters_4[4];
+    float distortionA_44, distortionB_48;
+    int32_t distortionMode_4C;
+    uint8_t pad_50[0x6C - 0x50];
+    FilterParams filter4_6C;      // mask bit 8
+};
+// Applies a sound's effect records to a voice (filters, distortion, aux sends), taking
+// overridden values from `overrides` when given.
+void ApplyVoiceEffects(SamplerVoice* voice, const VoiceEffectOverrides* overrides, const VoiceEffectRecord* records);
+
 // Writes the voice's envelope module (iSampler::kMID_ENVELOPE) from the request.
 void SetSamplerEnvelope(SamplerVoice* voice, const SamplerEnvelope& env);
 
@@ -277,6 +323,9 @@ struct Lr1Settings {
 };
 // Copies the 13 global settings words into the instance's parameter block.
 void SetLr1Settings(uint32_t handle, const Lr1Settings* settings);
+// Sets the LR1 effect's filter stage (type 9 requests become a band filter).
+void SetLr1Filter(uint32_t handle, const FilterParams* params);
+void SetLr1FilterApi(uint32_t handle, const FilterParams* params);  // public forwarder
 // Sets one of the 4 taps: level and spread (both >= 0), azimuth and elevation in degrees
 // (0..360; the azimuth is stored mirrored, 2pi - a), and the tap flags (bit 0 / bit 1).
 void SetLr1Tap(uint32_t handle, float level, uint32_t tap, uint32_t, uint32_t, uint32_t azimuthDeg,
@@ -398,6 +447,7 @@ void ApplyChannelParams(ChannelParamTarget* target, const ChannelParamSource* so
 
 // ---- math -------------------------------------------------------------------------------------
 float ACos(float x);
+float PowF(float x, float y);
 float SqrtF(float x);
 float FModF(float x, float y);
 

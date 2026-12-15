@@ -1,6 +1,9 @@
 // openTIT - Breakable chain definitions: description parser, constructor and
 // factory (0x001A44E0-0x001A5AD8; see ActorDefs.h).
 #include "sly/entity/ActorDefs.h"
+#include "sly/entity/MiscEntities.h"
+#include "sly/objects/EntityPlacements.h"
+#include "ape/world/ApeBase.h"
 
 #include "ape/xml/ApeXml.h"
 
@@ -78,6 +81,22 @@ EntityDefB14FD8::EntityDefB14FD8(const BreakableChainDefDesc& desc)
 {
     for (const Record& piece : desc.records)
         records.PushBack(piece);
+}
+
+// @func 0x001A51E8 EntityDefB14FD8::Spawn
+Entity* EntityDefB14FD8::Spawn(EntityPlacement* placement)
+{
+    // NOTE: the console passes a module global (0x00B15018) as field_28.
+    objects::BreakableChainInstanceDesc desc(-1.0f, -1.0f, 4, 0x80, InstanceName(placement), this, nullptr, "",
+                                             ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false,
+                                             false, true, false, false, false, false, 0, 0xFF, 0);
+    desc.typeBits[0] |= kTypeBit_BreakableChain;
+    for (const Record& record : records)
+        desc.pieces.PushBack(objects::BreakableChainPiece{{record.field_00, record.field_04, record.field_08}});
+    placement->FillInstanceDesc(desc);
+    auto* chain = new EntityB15028(desc);
+    chain->OnSpawn();
+    return chain;
 }
 
 // @func 0x001A5AD8 CreateBreakableChainDef

@@ -1,5 +1,6 @@
 // openTIT - Placement destructors (see EntityPlacements.h). Each class has its
 // own copy of the scripted entity placement's destructor body on the console.
+#include "sly/entity/ActorDefs.h"
 #include "sly/objects/EntityPlacements.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/ScriptedEntity.h"
@@ -132,7 +133,7 @@ PlacementB16088::~PlacementB16088() = default;
 
 // NOTE: the console reads the definition's pieces without a null check.
 // @func 0x0074F680 BreakableChainPlacement::BreakableChainPlacement
-BreakableChainPlacement::BreakableChainPlacement(const char* placementName, BreakableChainDef* ownerDef,
+BreakableChainPlacement::BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef,
                                                  ape::world::ApeObj* source, const ape::Matrix34& placementTransform,
                                                  const ape::Vec3& scale, bool bit31, bool bit30,
                                                  uint32_t field74)
@@ -141,8 +142,8 @@ BreakableChainPlacement::BreakableChainPlacement(const char* placementName, Brea
     typeBits |= 0x400;
     if (!ownerDef)
         return;
-    for (const BreakableChainPiece& piece : ownerDef->pieces)
-        pieces.PushBack(piece);
+    for (const entity::EntityDefB14FD8::Record& record : ownerDef->records)
+        pieces.PushBack(BreakableChainPiece{{record.field_00, record.field_04, record.field_08}});
 }
 
 // @func 0x0074F9D8 BreakableChainPlacement::~BreakableChainPlacement
@@ -1182,7 +1183,7 @@ EntityPlacement* ParseBreakableChainPlacement(ape::xml::XmlElement* root, ape::x
     constexpr uint32_t kElem_Piece = 0x048992CEu;
     static const uint32_t kValueAttrs[3] = {0xEABE8E36u, 0x800ACF3Au, 0xA88C3581u};
     (void)root;
-    auto* placement = new BreakableChainPlacement(name, static_cast<BreakableChainDef*>(def), nullptr,
+    auto* placement = new BreakableChainPlacement(name, static_cast<entity::EntityDefB14FD8*>(def), nullptr,
                                                   ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true,
                                                   false, 0);
     int32_t count = 0;

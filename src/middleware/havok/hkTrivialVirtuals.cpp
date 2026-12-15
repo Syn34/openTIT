@@ -343,6 +343,9 @@ void hkDataWorld::slot23() {}
 int hkDataWorld::slot24() const { return 0; }
 
 // destructor: only resets the vtable (then the hkBaseObject base vtable); nothing to release
+// @func 0x007DD490 hkDummySingleton::create
+hkDummySingleton* hkDummySingleton::create() { return new hkDummySingleton(); }
+
 // @func 0x007DD5D8 hkDummySingleton::~hkDummySingleton
 hkDummySingleton::~hkDummySingleton() {}
 
@@ -778,6 +781,9 @@ hkp1dAngularFollowCam::~hkp1dAngularFollowCam() {}
 // @func 0x008680C8 hkp3AxisSweep::slot4
 int hkp3AxisSweep::slot4() const { return 0; }
 
+// @func 0x008680D0 hkp3AxisSweep::slot15
+void hkp3AxisSweep::slot15() {}
+
 // returns a constant (bool/enum/size)
 // @func 0x009247FC hkpAabbPhantom::slot6
 int hkpAabbPhantom::slot6() const { return 0; }
@@ -1015,6 +1021,9 @@ void hkpContactMgr::slot10() {}
 hkpContactMgrFactory::~hkpContactMgrFactory() {}
 
 // no-op override
+// @func 0x00949B1C hkpContinuousSimulation::slot14
+void hkpContinuousSimulation::slot14() {}
+
 // @func 0x00949C44 hkpContinuousSimulation::slot16
 void hkpContinuousSimulation::slot16() {}
 

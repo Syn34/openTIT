@@ -47,6 +47,12 @@ struct CollisionDispatcher {
         return m_agent2Func[m_agent2Types[typeA][typeB]].linearCast;
     }
 
+    // Whether agent registration checks its tables (turned off while the default
+    // agents are registered in bulk).
+    // @func 0x008809C8 hkpCollisionDispatcher::setEnableChecks
+    void setEnableChecks(bool checkEnabled) { m_checkEnabled = checkEnabled; }
+    bool m_checkEnabled = true;   // +0x20D3
+
     bool hasAlternate(std::uint8_t type, std::uint32_t mask) const
     {
         return type < kMaxShapeTypes && (m_hasAlternateType[type] & mask) != 0;

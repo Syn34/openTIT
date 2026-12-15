@@ -127,15 +127,34 @@ struct hkpBvCompressedMeshShape {
 // hkaInterleavedUncompressedAnimation: one qs-transform per transform track and one
 // float per float track, for every frame, interleaved by frame.
 struct hkaInterleavedUncompressedAnimation {
-    std::uint8_t pad0[0x10];
+    std::uint8_t pad0[0xC];
+    float m_duration;                         // +0x0C
     std::int32_t m_numberOfTransformTracks;   // +0x10
     std::int32_t m_numberOfFloatTracks;       // +0x14
-    std::uint8_t pad18[0x2C - 0x18];
+    std::uint8_t pad18[0x28 - 0x18];
+    const float* m_transforms;                // +0x28 (hkQsTransform: translation, rotation, scale)
     std::int32_t m_numTransforms;             // +0x2C (size of m_transforms)
-    std::uint8_t pad30[0x38 - 0x30];
+    const float* m_floats;                    // +0x34
     std::int32_t m_numFloats;                 // +0x38 (size of m_floats)
 
     int getNumOriginalFrames() const;
+    // The listed float tracks at `time`, blended between the two frames around it
+    // (the last frame past the end). Negative or out-of-range track indices leave
+    // their output untouched.
+    void sampleIndividualFloatTracks(float time, const std::int16_t* tracks, int numTracks, float* out) const;
+    // The same for transform tracks (12 floats each: translation, rotation, scale);
+    // rotations are blended the short way and renormalised.
+    void sampleIndividualTransformTracks(float time, const std::int16_t* tracks, int numTracks, float* out) const;
+
+    // hkaAnimation::samplePartialTracks: the first tracks of each kind at `time`.
+    void samplePartialTracks(float time, int maxTransformTracks, float* transformsOut, int maxFloatTracks,
+                             float* floatsOut) const;
+
+private:
+    // The frame below `time` and the blend towards the next one.
+    void frameAndDelta(float time, std::uint32_t& frame, float& delta) const;
+    static void blendTransform(const float* a, const float* b, float delta, float* out);
+public:
     int getNumDataChunks() const;
     int getMaxSizeOfCombinedDataChunks() const;
 };

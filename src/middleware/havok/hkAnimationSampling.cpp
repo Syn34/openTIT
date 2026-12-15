@@ -78,6 +78,17 @@ int QuantizedAnimation::getMaxSizeOfCombinedDataChunks() const
     return align16(m_data->headerSize) + 0x40 + 2 * align16(m_data->frameSize);
 }
 
+namespace {
+int roundUp4(int n) { return (n + 3) & ~3; }
+} // namespace
+
+// 148 bytes per bone and 16 per float slot.
+// @func 0x00A5B158 hkaQuantizedAnimation::getMaxDecompressionTempBytes
+int QuantizedAnimation::getMaxDecompressionTempBytes() const
+{
+    return roundUp4(m_skeleton->numBones) * 148 + roundUp4(m_skeleton->numFloatSlots) * 16;
+}
+
 // @func 0x00A5B078 hkaPredictiveCompressedAnimation::hkaPredictiveCompressedAnimation(hkFinishLoadedObjectFlag)
 PredictiveCompressedAnimation::PredictiveCompressedAnimation(bool finishing)
 {
@@ -107,6 +118,16 @@ void PredictiveCompressedAnimation::getDataChunks(std::uint32_t frame, float, Da
     chunks[1] = {m_compressedData + start, end - start};
     chunks[2] = {m_intDataSize ? m_intData : nullptr, std::uint32_t(m_intDataSize) * 2};
     chunks[3] = {m_floatDataSize ? m_floatData : nullptr, std::uint32_t(m_floatDataSize) * 4};
+}
+
+// 144 bytes per bone and 4 per float slot, two 16-byte aligned flag rows and a
+// fixed 256-byte header.
+// @func 0x00A65964 hkaPredictiveCompressedAnimation::getMaxDecompressionTempBytes
+int PredictiveCompressedAnimation::getMaxDecompressionTempBytes() const
+{
+    const int bones = roundUp4(m_skeleton->numBones);
+    const int floats = roundUp4(m_skeleton->numFloatSlots);
+    return bones * 144 + floats * 4 + align16(bones) + align16(floats) + 0x100;
 }
 
 // @func 0x00A65924 hkaPredictiveCompressedAnimation::getMaxSizeOfCombinedDataChunks
@@ -149,6 +170,17 @@ int SplineCompressedAnimation::getMaxSizeOfCombinedDataChunks() const
             largest = size;
     }
     return align16(largest) + 0xA0;
+}
+
+// NOTE: no direct caller in the binary (reached through the spline sampler's tables).
+// @func 0x00A5F380 hkaSplineCompressedAnimation::interpolateLinear
+void SplineCompressedAnimation::interpolateLinear(float t, const float times[2], const float values[2][4], float out[4])
+{
+    const float fromStart = t - times[0];
+    const float span = (times[1] - t) + fromStart;
+    const float blend = fromStart * (1.0f / span);
+    for (int i = 0; i < 4; ++i)
+        out[i] = values[0][i] + (values[1][i] - values[0][i]) * blend;
 }
 
 } // namespace hk::anim

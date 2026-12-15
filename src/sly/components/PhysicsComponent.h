@@ -233,8 +233,10 @@ public:
     ape::Vec3 groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x130
     physics::Body* groundBody = nullptr;   // 0x140 the body the character stands on
     ape::Vec3 field_150 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x150
-    ape::Vec3 field_160 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x160
+    ape::Vec3 field_160 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x160 the ledge point (edge grab)
+    ape::Vec3 ledgeAlong = {0.0f, 0.0f, 0.0f, 0.0f};     // 0x170 direction along the ledge (edge grab)
     ape::Vec3 field_180 = {1.0f, 0.0f, 0.0f, 0.0f};      // 0x180 NOTE: a direction (x axis after a reset)
+    void* ledgeBody = nullptr;             // 0x190 rigid body the ledge belongs to (edge grab)
     float heightAboveGround = 0.0f;        // 0x194 gap between the feet and the ground found below
     float field_148 = 0.5f;                // 0x148
     int32_t field_144 = -1;                // 0x144

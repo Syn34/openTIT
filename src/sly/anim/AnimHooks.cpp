@@ -345,6 +345,10 @@ HkQsTransform HkQsBlendLayer(const HkQsTransform& base, const HkQsTransform& lay
     return out;
 }
 
+// Each bone's model transform is its parent's model transform times its local one
+// (parents come first). The console caches the result in the pose and only redoes
+// bones marked dirty; the port recomputes into `out`.
+// @func 0x00A56F68 hkaPose::syncModelSpace
 void HkPoseModelSpaceTransforms(const HkaPose* pose, std::vector<HkQsTransform>& out)
 {
     const int32_t count = pose->BoneCount();
@@ -773,6 +777,9 @@ void HkaPose::SetToReferencePose()
 
 // Model frame of a bone = its local transform followed by its parent's model
 // frame (row-vector matrices), built only for the stale part of the chain.
+// (0x0076F498 is the game's out-of-line copy of the inline accessor: cached
+// matrix when clean, else the full hkaPose::getBoneModelSpace.)
+// @func 0x0076F498 hkaPose::getBoneModelSpace (inline copy)
 const ape::Matrix34& HkaPose::BoneModelSpace(int32_t bone)
 {
     if (modelDirty[bone])

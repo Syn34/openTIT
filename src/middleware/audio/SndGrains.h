@@ -11,6 +11,7 @@
 #include "middleware/audio/SndBank.h"
 
 namespace snd::hand { struct SoundInstance; }
+namespace snd::valloc { struct StreamPlayParams; }
 
 namespace snd::grain {
 
@@ -22,6 +23,9 @@ enum GrainType : uint8_t {
     kMarker = 0x23,
 };
 
+// Fills the MultiStream play request for the stream sound a Stream grain names.
+void BuildStreamPlayParams(Instance* s, const GrainList* list, const uint8_t* grain, valloc::StreamPlayParams* out);
+int32_t Stream(Instance* s, const GrainList* list, uint8_t* data);
 int32_t XrefNum(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Null(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Plugin(Instance* s, const GrainList* list, uint8_t* data);

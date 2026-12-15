@@ -61,6 +61,12 @@ BoxMotion::BoxMotion(const Vec4& position, const Vec4& rotation) : Motion(positi
     m_inertiaAndMassInv = {1.0f, 1.0f, 1.0f, 1.0f};
 }
 
+// @func 0x009247B8 hkpThinBoxMotion::hkpThinBoxMotion
+ThinBoxMotion::ThinBoxMotion(const Vec4& position, const Vec4& rotation) : BoxMotion(position, rotation)
+{
+    m_type = MotionThinBoxInertia;
+}
+
 // @func 0x00923EF0 hkpKeyframedRigidMotion::hkpKeyframedRigidMotion
 // @func 0x00923FA0 hkpKeyframedRigidMotion::hkpKeyframedRigidMotion (second copy)
 KeyframedRigidMotion::KeyframedRigidMotion(const Vec4& position, const Vec4& rotation)

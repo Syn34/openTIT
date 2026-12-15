@@ -193,6 +193,8 @@ public:
         MarkDirty();
     }
     const Matrix34& GetWorld() const { return m_world; }
+    // World bounds as of the last update (w = radius).
+    const Sphere& GetWorldBounds() const { return m_worldBounds; }
     // Sets the world transform directly (after the local one was set to
     // match) and marks it up to date.
     // @func 0x0077CE28 ApeObj::SetWorldTransform

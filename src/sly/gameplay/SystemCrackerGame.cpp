@@ -31,6 +31,8 @@
 #include "ape/core/ApeSystem.h"
 #include "sly/objects/VehiclePhysics.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/entity/PhysicalEntity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,6 +125,68 @@ void StartEpisode(uint32_t name)
     jobs->StartJob(index);
     if (goals::Goal* goal = game::PlayerGoalAt(0))
         jobs->PlayGoal(goal, true, false);
+}
+
+// @func 0x003E2B00 SystemCrackerCollisionFilter
+// The pair test the System Cracker minigame installs on the physics world:
+// figures (TargetableA) only collide with free targets, stacked targets ask
+// TargetableB::CollidesWith, and a few definitions are kept apart. Pairs
+// without two owning entities always collide.
+bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics::WorldObject& objectB)
+{
+    // NOTE: definition names unknown; 0x02D45643 is the wind module's
+    // resource B, 0x961B6157 is let through stacked targets near their spawn.
+    constexpr uint32_t kDef_SpawnGuest = 0x961B6157u;
+    constexpr uint32_t kDef_NoCollision = 0x02D45643u;
+    constexpr uint32_t kDef_Projectile = 0x9E55F381u;   // NOTE: name from use
+    constexpr uint32_t kTypeBit_StackableTarget = 9;
+    constexpr uint32_t kTypeBit_Physical = 13;
+    constexpr uint32_t kProjectileTag_Ignored = 9;      // PhysicalEntity +0x25C
+
+    entity::Entity* a = physics::OwnerEntity(&objectA);
+    entity::Entity* b = physics::OwnerEntity(&objectB);
+    if (!a || !b)
+        return true;
+
+    if (a->HasTypeBit(kTypeBit_Figure))
+        return entity::TargetableB::IsFreeTarget(b);
+    if (b->HasTypeBit(kTypeBit_Figure))
+        return entity::TargetableB::IsFreeTarget(a);
+
+    // The console looks at the second object's shape in both stacked cases.
+    const bool bIsCylinder = objectB.GetShape().kind == physics::ShapeKind::Cylinder;
+    if (a->HasTypeBit(kTypeBit_StackableTarget)) {
+        if (b->DefNameHash() == kDef_SpawnGuest && !bIsCylinder)
+            return true;
+        return static_cast<entity::TargetableB*>(a)->CollidesWith(b);
+    }
+    if (b->HasTypeBit(kTypeBit_StackableTarget)) {
+        if (a->DefNameHash() == kDef_SpawnGuest && !bIsCylinder)
+            return true;
+        return static_cast<entity::TargetableB*>(b)->CollidesWith(a);
+    }
+
+    const uint32_t defA = a->DefNameHash();
+    const uint32_t defB = b->DefNameHash();
+    if (defB == kDef_NoCollision)
+        return defA != kDef_SpawnGuest;
+    if (defA == kDef_NoCollision)
+        return defB != kDef_SpawnGuest;
+
+    // Projectiles tagged 9 pass through everything.
+    auto ignoredProjectile = [&](entity::Entity* e, uint32_t def) {
+        return def == kDef_Projectile && e->HasTypeBit(kTypeBit_Physical) &&
+               static_cast<entity::PhysicalEntity*>(e)->field_250[3] == kProjectileTag_Ignored;
+    };
+    if (defB == kDef_Projectile)
+        return !ignoredProjectile(b, defB);
+    return !ignoredProjectile(a, defA);
+}
+
+void InstallSystemCrackerFilter()
+{
+    if (physics::World* world = physics::CurrentWorld())
+        world->SetPairFilter(SystemCrackerPairFilter);
 }
 
 } // namespace
@@ -796,8 +860,7 @@ void MinigameB20630::Reset()
     }
 
     crowd.Reset();
-    // NOTE: the console also installs the System Cracker collision filter
-    // (0x003E2B00) on the Havok world here; sly/physics has no filter hook.
+    InstallSystemCrackerFilter();
 
     if (hud::HudObject* board = hud::Find(kHud_PauseOverlay)) {
         board->SetFieldText("$BUTTON_X $ArcadePlay", 0x13);
@@ -832,9 +895,8 @@ void MinigameB20630::Slot21()
     ape::world::g_lightNoUpdateDistSq = update * update;
 
     hud::ShowByName(kHud_Score, false, true, false);
-    // NOTE: the console also installs the System Cracker collision filter
-    // (0x003E2B00) on the level's Havok world here; the port's physics has
-    // no filter hook.
+    // The console installs the same filter again on the way out.
+    InstallSystemCrackerFilter();
 }
 
 } // namespace gameplay

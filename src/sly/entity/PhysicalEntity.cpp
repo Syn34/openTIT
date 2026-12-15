@@ -7,6 +7,7 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "sly/objects/EntityPlacements.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeBase.h"
@@ -189,12 +190,59 @@ void PhysicalEntity::SetContactScriptVars(Entity* other, const ape::Vec3& normal
     }
 }
 
+// @func 0x000F0298 PhysicalEntity::ProbeSurfaceAngle
 bool PhysicalEntity::ProbeSurfaceAngle(float& angle, const ape::Vec3& from, const ape::Vec3& normal)
 {
-    (void)angle;
-    (void)from;
-    (void)normal;
-    return false;
+    // Five rays straight down from `from` and from points two units along
+    // +x, +z, -x and -z (in that ring order); each keeps its nearest hit on
+    // level geometry (bodies owned by an entity are ignored). With all five
+    // ground points, each wedge (centre, ring point, next ring point) gives a
+    // surface normal; the steepest one against `normal` is the answer.
+    constexpr int kProbeCount = 5;
+    constexpr float kRingRadius = 2.0f;
+    constexpr float kRayLength = 5.0f;
+    constexpr float kRadToDeg = 57.2958f;
+    static const ape::Vec3 kOffsets[kProbeCount] = {
+        {0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+        {-1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f, 0.0f}};
+
+    ape::Vec3 ground[kProbeCount];
+    int found = 0;
+    for (const ape::Vec3& offset : kOffsets) {
+        const ape::Vec3 start{from.x + offset.x * kRingRadius, from.y + offset.y * kRingRadius,
+                              from.z + offset.z * kRingRadius, 0.0f};
+        const ape::Vec3 end{start.x, start.y - kRayLength, start.z, 0.0f};
+        physics::RayHit hits[4];
+        const int count = physics::CastRayAll(start, end, hits, 4);
+        for (int i = 0; i < count; ++i) {
+            if (hits[i].entity)
+                continue;
+            const float t = hits[i].fraction;
+            ground[found++] = {start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t,
+                               start.z + (end.z - start.z) * t, 0.0f};
+            break;
+        }
+    }
+    if (found != kProbeCount)
+        return false;
+
+    auto unitFromCentre = [&](const ape::Vec3& p) {
+        ape::Vec3 d{p.x - ground[0].x, p.y - ground[0].y, p.z - ground[0].z, 0.0f};
+        const float inv = 1.0f / std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        return ape::Vec3{d.x * inv, d.y * inv, d.z * inv, 0.0f};
+    };
+    float minDot = 1.0f;
+    for (int i = 1, prev = kProbeCount - 1; i < kProbeCount; prev = i++) {
+        const ape::Vec3 a = unitFromCentre(ground[prev]);
+        const ape::Vec3 b = unitFromCentre(ground[i]);
+        // b x a: points up for the counter-clockwise ring seen from above.
+        const float nx = b.y * a.z - b.z * a.y;
+        const float ny = b.z * a.x - b.x * a.z;
+        const float nz = b.x * a.y - b.y * a.x;
+        minDot = std::fmin(minDot, nx * normal.x + ny * normal.y + nz * normal.z);
+    }
+    angle = std::acos(std::fmax(-1.0f, std::fmin(1.0f, minDot))) * kRadToDeg;
+    return true;
 }
 
 // TODO(0x000F0E48 PhysicalEntity::HandleBodyContact): impacts of the main

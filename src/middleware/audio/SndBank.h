@@ -52,7 +52,9 @@ bool CheckSoundInstanceLimit(const SoundDesc* sound, bool includeChildren, hand:
 
 // Grain list of a bank item: count byte at +4, 8-byte grains in section 0x20.
 struct GrainList {
-    uint8_t pad_0[4];
+    uint8_t field_0;
+    int8_t group_1;  // voice group of the sound's voices / streams
+    uint8_t pad_2[2];
     uint8_t count_4;
     uint8_t pad_5[3];
     uint32_t offset_8;

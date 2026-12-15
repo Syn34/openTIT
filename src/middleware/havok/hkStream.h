@@ -155,6 +155,8 @@ private:
 class StackTracer : public ReferencedObject {
 public:
     using PrintFunc = void (*)(const char* text, void* context);
+    // The process-wide tracer (the singleton's create function).
+    static StackTracer& getInstance();
     ~StackTracer() override;
     // Fills `trace` with up to maxTrace return addresses of the current call
     // stack; returns how many were written.

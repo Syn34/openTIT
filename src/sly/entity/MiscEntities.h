@@ -7,7 +7,9 @@
 #include "sly/entity/PropEntities.h"
 
 namespace ape { class ApeRefCounted; class ApeAnimScript; class ApeGuiObject; }
-namespace sly::objects { struct InstanceDescB193A8; }
+namespace sly::objects { struct InstanceDescB193A8; struct BreakableChainInstanceDesc; }
+namespace ape::world { class ApeSplineDef; class ApeSplineInstance; }
+namespace ape { class ApeAnimScriptVar; }
 namespace sly::objects { struct RigidEntityB19198InstanceDesc; }
 namespace sly::audio { struct SoundName; }
 
@@ -258,16 +260,35 @@ public:
     uint8_t guideFlags = 0;                    // 0x1BC GuideFlags
 };
 
-// Entity spawned by EntityDefB14FD8 (vtable 0x00B15028, constructor
-// 0x001A4680; plain entity base) with one array (+0x158).
+// Breakable chain (spawned by EntityDefB14FD8, vtable 0x00B15028; plain
+// entity base): a column of piece entities hanging down from the placement,
+// each attached to the one above it, and a run-time spline running through
+// them (one point per piece joint, piece length apart along the placement's
+// down axis).
 class EntityB15028 : public Entity {
 public:
+    // One piece (0x20 bytes on the console).
+    struct Piece {
+        Entity* entity = nullptr;                          // +0x00 the spawned piece
+        ape::world::ApeSplineInstance* spline = nullptr;   // +0x04 the piece's own spline (hidden)
+        ape::ApeAnimScriptVar* var = nullptr;              // +0x08 float script variable 0xBBBC16FF
+        float field_0C = 3.0f;                             // +0x0C
+        float values[3] = {3.0f, 3.0f, 3.0f};              // +0x10 the placement's piece values
+        uint32_t flags = 0;                                // +0x1C NOTE: bit 31 cleared, meaning unknown
+    };
+
+    // Spawns the pieces of the definition's piece definition (hash +0xA0),
+    // one per description piece, and builds the chain spline (0x001A4680).
+    explicit EntityB15028(const objects::BreakableChainInstanceDesc& desc);
     ~EntityB15028() override;
-    // Slot 10: a kill drops the two referenced objects first.
+    // Slot 10: a kill drops the spline definition and instance first.
     bool Release(bool kill) override;
-    ape::ApeTArray<void*> field_158;   // +0x158 NOTE: element type unknown
-    ape::world::ApeObj* object_170 = nullptr;   // +0x170 counted reference
-    ape::world::ApeObj* object_174 = nullptr;   // +0x174 counted reference
+
+    ape::ApeTArray<Piece> pieces{16, nullptr, true};       // +0x158
+    float pieceLength = 0.0f;                              // +0x16C height of the first piece's bounds
+    ape::world::ApeSplineDef* splineDef = nullptr;         // +0x170 counted reference
+    ape::world::ApeSplineInstance* spline = nullptr;       // +0x174 counted reference
+    uint32_t splinePieceCount = 0;                         // +0x178
 };
 
 } // namespace entity

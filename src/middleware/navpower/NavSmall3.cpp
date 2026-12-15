@@ -445,7 +445,7 @@ void PtrVector::RemoveAll(void* value) {
     count = out;
 }
 
-static int32_t g_registeredA = 0;
+int32_t g_registeredA = 0;  // bodies registered with navigator modules (see sap::SpaceNavigators)
 static int32_t g_registeredB = 0;
 int32_t RegisteredCountA() { return g_registeredA; }
 int32_t RegisteredCountB() { return g_registeredB; }

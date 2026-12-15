@@ -161,6 +161,9 @@ class ConstraintCollisionFilter : public PairCollisionFilter, public ConstraintL
 public:
     ~ConstraintCollisionFilter() override = default;
 
+    // Starts listening to the world's constraints (once).
+    void init(sly::physics::World* world);
+
     // A constraint between two bodies disables their collisions while it exists.
     virtual void constraintAddedCallback(sly::physics::Constraint* constraint);
     virtual void constraintRemovedCallback(sly::physics::Constraint* constraint);
@@ -212,6 +215,10 @@ public:
 
     using CollisionFilter::isCollisionEnabled;
     HK_FORWARDING_FILTER_QUERIES(ConstrainedSystemFilter)
+    // Two bodies may collide if the wrapped filter allows it and no constraint joins them.
+    bool isCollisionEnabled(const Collidable& a, const Collidable& b) const override;
+    static bool isCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                           const Collidable& b);
 
     // A new non-contact constraint drops the contact agent already running between
     // its bodies.
@@ -346,6 +353,8 @@ public:
 
     // Two collidables may collide unless either belongs to a disabled entity.
     bool isCollidableCollisionEnabled(const Collidable& a, const Collidable& b) const;
+    static bool isCollidableCollisionEnabledFromBase(const CollidableCollidableFilter* base, const Collidable& a,
+                                                     const Collidable& b);
 
 private:
     Array<sly::physics::Body*> m_disabledEntities;

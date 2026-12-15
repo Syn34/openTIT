@@ -114,6 +114,26 @@ void ConvexShape::castRayWithCollector(const ShapeRayCastInput& input, const CdB
     castRayWithCollectorViaCastRay(*this, input, cdBody, collector);
 }
 
+// @func 0x00899720 hkpBoxShape::hkpBoxShape
+BoxShape::BoxShape(const Vector4& halfExtents, float radius)
+{
+    constexpr std::uint8_t kBoxType = 3;
+    m_type = kBoxType;
+    m_radius = radius;
+    m_halfExtents = halfExtents;
+    m_halfExtents.w = std::min(std::min(halfExtents.x, halfExtents.y), halfExtents.z);
+}
+
+// @func 0x00899B24 hkpCapsuleShape::hkpCapsuleShape
+CapsuleShape::CapsuleShape(const Vector4& a, const Vector4& b, float radius)
+{
+    constexpr std::uint8_t kCapsuleType = 4;
+    m_type = kCapsuleType;
+    m_radius = radius;
+    m_vertexA = {a.x, a.y, a.z, radius};
+    m_vertexB = {b.x, b.y, b.z, radius};
+}
+
 // @func 0x0089D708 hkpConvexVerticesShape::hkpConvexVerticesShape
 ConvexVerticesShape::ConvexVerticesShape(float radius)
 {

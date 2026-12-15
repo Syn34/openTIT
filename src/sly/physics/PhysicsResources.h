@@ -133,5 +133,8 @@ private:
 ResourceManager* LevelResourceManager();
 void SetLevelResourceManager(ResourceManager* manager);
 
+// Decodes an hkUFloat8 (8-bit index into Havok's exponential table).
+float FromUFloat8(uint8_t value);
+
 } // namespace physics
 } // namespace sly

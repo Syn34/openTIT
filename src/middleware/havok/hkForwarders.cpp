@@ -532,6 +532,27 @@ void GskBaseAgentPoints::createZombie(ContactPointId id)
     }
 }
 
+// @func 0x008CDD38 hkpConvexListAgent::commitPotential
+void ConvexListAgentPoints::commitPotential(ContactPointId newId)
+{
+    if (m_inGskMode)
+        GskBaseAgentPoints::commitPotential(newId);
+}
+
+// @func 0x008CDE9C hkpConvexListAgent::createZombie
+void ConvexListAgentPoints::createZombie(ContactPointId id)
+{
+    if (m_inGskMode)
+        GskBaseAgentPoints::createZombie(id);
+}
+
+// @func 0x008CDE64 hkpConvexListAgent::removePoint
+void ConvexListAgentPoints::removePoint(ContactPointId id)
+{
+    if (m_inGskMode)
+        GskBaseAgentPoints::removePoint(id);
+}
+
 // ---- constraints ----------------------------------------------------------------------
 
 // @func 0x00916118 hkpPulleyConstraintData::isValid
@@ -739,6 +760,9 @@ void ReferencedObjectLock::destroyAndFree(ReferencedObjectLock* lock)
     lock->~ReferencedObjectLock();
     MemoryRouter::getInstance().heap().blockFree(lock, size);
 }
+
+// @func 0x00A7E1C8 hkRegisterCheckUtil::create
+RegisterCheckUtil* RegisterCheckUtil::create() { return new RegisterCheckUtil(); }
 
 // @func 0x00A7E0E8 hkRegisterCheckUtil::~hkRegisterCheckUtil
 RegisterCheckUtil::~RegisterCheckUtil() = default;

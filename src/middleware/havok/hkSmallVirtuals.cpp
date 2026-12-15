@@ -1,4 +1,5 @@
 #include "middleware/havok/hkSmallVirtuals.h"
+#include "middleware/havok/hkShapeContainer.h"
 #include <cstddef>
 
 #include <cfloat>
@@ -317,6 +318,49 @@ const void* hkpListShape::getChildShape(int key) const
 std::uint32_t hkpListShape::getCollisionFilterInfo(int key) const
 {
     return m_childInfo[key].m_collisionFilterInfo;
+}
+
+// @func 0x00893AF0 hkpListShape::setCollisionFilterInfo
+void hkpListShape::setCollisionFilterInfo(int index, std::uint32_t filterInfo)
+{
+    const_cast<hkpListShapeChildInfo&>(m_childInfo[index]).m_collisionFilterInfo = filterInfo;
+}
+
+// @func 0x008938D8 hkpListShape::disableChild
+void hkpListShape::disableChild(int index)
+{
+    std::uint32_t& word = m_enabledChildren[index >> 5];
+    const std::uint32_t cleared = word & ~(1u << (index & 31));
+    if (cleared == word)
+        return;
+    word = cleared;
+    ++m_numDisabledChildren;
+}
+
+// @func 0x00893940 hkpListShape::calcSizeForSpu
+int hkpListShape::calcSizeForSpu(const CalcSizeForSpuInputView& input) const
+{
+    constexpr int kMaxChildrenForMidphaseAgent3 = 252;
+    constexpr int kMaxChildren = 1022;
+    constexpr int kChildBufferSize = 256;
+    constexpr int kListShapeSize = 0x70;
+    if (input.midphaseAgent3Registered && !input.isFixedOrKeyframed && m_childInfoSize > kMaxChildrenForMidphaseAgent3)
+        return -1;
+    if (m_childInfoSize > kMaxChildren)
+        return -1;
+    hk::CalcSizeForSpuInput childInput;
+    childInput.midphaseAgent3Registered = input.midphaseAgent3Registered;
+    childInput.isFixedOrKeyframed = input.isFixedOrKeyframed;
+    childInput.hasDynamicMotionSaved = input.hasDynamicMotionSaved;
+    for (int i = 0; i < m_childInfoSize; ++i) {
+        hkpListShapeChildInfo& info = m_childInfo[i];
+        const int size = static_cast<const hk::Shape*>(info.m_shape)->calcSizeForSpu(childInput, kChildBufferSize);
+        info.m_shapeSize = std::int16_t(size);
+        info.m_numChildShapes = m_childInfoSize;
+        if (std::int16_t(size) == -1)
+            return -1;
+    }
+    return kListShapeSize;
 }
 
 // children minus the disabled ones

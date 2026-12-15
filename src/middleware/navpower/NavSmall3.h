@@ -412,6 +412,7 @@ struct PtrVector {
     void RemoveAll(void* value);  // removes every occurrence
     void PushBack(void* value);   // grows to 1, then doubles
 };
+extern int32_t g_registeredA;
 struct RegistryA {
     uint8_t header[0x18];
     PtrVector items_18;

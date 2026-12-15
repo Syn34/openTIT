@@ -212,9 +212,9 @@ public:
     // 0x76CA7662 (float) the angle measured by ProbeSurfaceAngle from just
     // off the contact (360 when it finds nothing) (0x000F0B48).
     void SetContactScriptVars(Entity* other, const ape::Vec3& normal, const ape::Vec3& position);
-    // TODO(0x000F0298 PhysicalEntity::ProbeSurfaceAngle): rays around `from`
-    // (hkpWorld::castRay) measure the surface angle near a contact; 2.2 KB.
-    // Leaves `angle` untouched and returns false for now.
+    // Rays cast down around `from` find the ground under the contact; the
+    // steepest of its four wedges against `normal`, in degrees, goes to
+    // `angle`. False (angle untouched) unless all five rays hit level geometry.
     bool ProbeSurfaceAngle(float& angle, const ape::Vec3& from, const ape::Vec3& normal);
     bool HandleTriggerContact(const void* event, void* ownBody);
     // Entity the object is aimed at (counted reference, shared with the

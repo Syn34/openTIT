@@ -944,9 +944,121 @@ const ClassMemberTypeProperties& classMemberTypeProperties(int type)
     return kClassMemberTypeProperties[type];
 }
 
+// -- Start-up records of source files whose class parents are defined elsewhere --
+namespace reflect {
+extern const Class hkpSampledHeightFieldShapeClass;
+extern const Class hkpCompressedSampledHeightFieldShapeClass;
+extern const Class hkpNullCollisionFilterClass;
+extern const Class hkpPhantomCallbackShapeClass;
+extern const Class hkpRayCollidableFilterClass;
+extern const Class hkpShapeCollectionFilterClass;
+extern const Class hkpPairCollisionFilterMapPairFilterKeyOverrideTypeClass;
+extern const Class hkpPairCollisionFilterClass;
+extern const Class hkpVehicleSuspensionSuspensionWheelParametersClass;
+extern const Class hkMeshSectionClass;
+extern const Class hkpConstraintCollisionFilterClass;
+extern const Class hkpCollisionFilterListClass;
+extern const Class hkpMaterialClass;
+extern const Class hkaAnimationPreviewColorContainerClass;
+extern const Class hkaBoneAttachmentClass;
+extern const Class hkpAabbPhantomClass;
+extern const Class hkxAttributeHolderClass;
+extern const Class hkpBallSocketChainDataConstraintInfoClass;
+extern const Class hkpBallSocketChainDataClass;
+} // namespace reflect
+
+namespace {
+Class plainClass(const char* name, const Class* parent, int objectSize)
+{
+    return Class(name, parent, objectSize, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, nullptr, 0, 0);
+}
+} // namespace
+
+// hkpCdBody's file: the class record is in hkClassRegistry.cpp.
+const TypeInfoRecord hkpCdBodyTypeInfo = {"hkpCdBody", "!hkpCdBody", FinishKind::None, CleanupKind::Trivial, nullptr, 16};
+
+// @func 0x0087D420 _GLOBAL__I_hkpCompressedSampledHeightFieldShape (static init: hkpCompressedSampledHeightFieldShapeClass, TypeInfo)
+const Class reflect::hkpCompressedSampledHeightFieldShapeClass = plainClass("hkpCompressedSampledHeightFieldShape", &reflect::hkpSampledHeightFieldShapeClass, 160);
+const TypeInfoRecord hkpCompressedSampledHeightFieldShapeTypeInfo = {"hkpCompressedSampledHeightFieldShape", "!hkpCompressedSampledHeightFieldShape", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 160};
+
+// @func 0x0087F10C _GLOBAL__I_hkpNullCollisionFilter (static init: hkpNullCollisionFilterClass, TypeInfo)
+const Class reflect::hkpNullCollisionFilterClass = plainClass("hkpNullCollisionFilter", &reflect::hkpCollisionFilterClass, 48);
+const TypeInfoRecord hkpNullCollisionFilterTypeInfo = {"hkpNullCollisionFilter", "!hkpNullCollisionFilter", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 48};
+
+// @func 0x0087F1A4 _GLOBAL__I_hkpPhantomCallbackShape (static init: hkpPhantomCallbackShapeClass)
+const Class reflect::hkpPhantomCallbackShapeClass = plainClass("hkpPhantomCallbackShape", &reflect::hkpShapeClass, 16);
+
+// @func 0x0087F23C _GLOBAL__I_hkpRayCollidableFilter (static init: hkpRayCollidableFilterClass)
+const Class reflect::hkpRayCollidableFilterClass = plainClass("hkpRayCollidableFilter", nullptr, 4);
+
+// @func 0x0087F634 _GLOBAL__I_hkpShapeCollectionFilter (static init: hkpShapeCollectionFilterClass)
+const Class reflect::hkpShapeCollectionFilterClass = plainClass("hkpShapeCollectionFilter", nullptr, 4);
+
+// @func 0x0087B5B4 _GLOBAL__I_hkpCollisionFilterList (static init: hkpCollisionFilterListClass, TypeInfo)
+const Class reflect::hkpCollisionFilterListClass = plainClass("hkpCollisionFilterList", &reflect::hkpCollisionFilterClass, 60);
+const TypeInfoRecord hkpCollisionFilterListTypeInfo = {"hkpCollisionFilterList", "!hkpCollisionFilterList", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 60};
+
+// @func 0x009048C0 _GLOBAL__I_hkpPairCollisionFilter (static init: hkpPairCollisionFilterMapPairFilterKeyOverrideTypeClass, hkpPairCollisionFilterClass, TypeInfo)
+const Class reflect::hkpPairCollisionFilterMapPairFilterKeyOverrideTypeClass = plainClass("hkpPairCollisionFilterMapPairFilterKeyOverrideType", nullptr, 12);
+const Class reflect::hkpPairCollisionFilterClass = plainClass("hkpPairCollisionFilter", &reflect::hkpCollisionFilterClass, 64);
+const TypeInfoRecord hkpPairCollisionFilterMapPairFilterKeyOverrideTypeTypeInfo = {"hkpPairCollisionFilterMapPairFilterKeyOverrideType", "!hkpPairCollisionFilter::MapPairFilterKeyOverrideType", FinishKind::None, CleanupKind::Trivial, nullptr, 12};
+
+// @func 0x009024C4 _GLOBAL__I_hkpConstraintCollisionFilter (static init: hkpConstraintCollisionFilterClass, TypeInfo)
+const Class reflect::hkpConstraintCollisionFilterClass = plainClass("hkpConstraintCollisionFilter", &reflect::hkpPairCollisionFilterClass, 68);
+const TypeInfoRecord hkpConstraintCollisionFilterTypeInfo = {"hkpConstraintCollisionFilter", "!hkpConstraintCollisionFilter", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 68};
+
+// @func 0x009F97DC _GLOBAL__I_hkpVehicleSuspension (static init: hkpVehicleSuspensionSuspensionWheelParametersClass, hkpVehicleSuspensionClass (in hkClassRegistry.cpp), TypeInfo)
+const Class reflect::hkpVehicleSuspensionSuspensionWheelParametersClass = plainClass("hkpVehicleSuspensionSuspensionWheelParameters", nullptr, 48);
+const TypeInfoRecord hkpVehicleSuspensionSuspensionWheelParametersTypeInfo = {"hkpVehicleSuspensionSuspensionWheelParameters", "!hkpVehicleSuspension::SuspensionWheelParameters", FinishKind::None, CleanupKind::Trivial, nullptr, 48};
+
+// @func 0x00A02E28 _GLOBAL__I_hkMeshSection (static init: hkMeshMaterialClass (in hkClassTypes.cpp), hkMeshSectionClass, TypeInfo)
+const Class reflect::hkMeshSectionClass = plainClass("hkMeshSection", nullptr, 40);
+const TypeInfoRecord hkMeshSectionTypeInfo = {"hkMeshSection", "!hkMeshSection", FinishKind::None, CleanupKind::Trivial, nullptr, 40};
+
+// @func 0x00904504 _GLOBAL__I_hkpMaterial (static init: hkpMaterialClass, TypeInfo)
+const Class reflect::hkpMaterialClass = plainClass("hkpMaterial", nullptr, 12);
+const TypeInfoRecord hkpMaterialTypeInfo = {"hkpMaterial", "!hkpMaterial", FinishKind::NoFixup, CleanupKind::Trivial, nullptr, 12};
+
+// @func 0x00A3A2AC _GLOBAL__I_hkaAnimationPreviewColorContainer (static init: hkaAnimationPreviewColorContainerClass, TypeInfo)
+const Class reflect::hkaAnimationPreviewColorContainerClass = plainClass("hkaAnimationPreviewColorContainer", &reflect::hkReferencedObjectClass, 20);
+const TypeInfoRecord hkaAnimationPreviewColorContainerTypeInfo = {"hkaAnimationPreviewColorContainer", "!hkaAnimationPreviewColorContainer", FinishKind::RestoreVtable, CleanupKind::Virtual, nullptr, 20};
+
+// @func 0x00A3A994 _GLOBAL__I_hkaBoneAttachment (static init: hkaBoneAttachmentClass, TypeInfo)
+const Class reflect::hkaBoneAttachmentClass = plainClass("hkaBoneAttachment", &reflect::hkReferencedObjectClass, 96);
+const TypeInfoRecord hkaBoneAttachmentTypeInfo = {"hkaBoneAttachment", "!hkaBoneAttachment", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 96};
+
+// @func 0x00900408 _GLOBAL__I_hkpAabbPhantom (static init: hkpAabbPhantomClass, TypeInfo)
+const Class reflect::hkpAabbPhantomClass = plainClass("hkpAabbPhantom", &reflect::hkpPhantomClass, 208);
+const TypeInfoRecord hkpAabbPhantomTypeInfo = {"hkpAabbPhantom", "!hkpAabbPhantom", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 208};
+
+// @func 0x00855B04 _GLOBAL__I_hkxAttributeHolder (static init: hkxAttributeHolderClass, TypeInfo)
+const Class reflect::hkxAttributeHolderClass = plainClass("hkxAttributeHolder", &reflect::hkReferencedObjectClass, 20);
+const TypeInfoRecord hkxAttributeHolderTypeInfo = {"hkxAttributeHolder", "!hkxAttributeHolder", FinishKind::RestoreVtable, CleanupKind::Virtual, nullptr, 20};
+
+// @func 0x00900994 _GLOBAL__I_hkpBallSocketChainData (static init: hkpBallSocketChainDataConstraintInfoClass, hkpBallSocketChainDataClass, TypeInfo x2)
+const Class reflect::hkpBallSocketChainDataConstraintInfoClass = plainClass("hkpBallSocketChainDataConstraintInfo", nullptr, 32);
+const Class reflect::hkpBallSocketChainDataClass = plainClass("hkpBallSocketChainData", &reflect::hkpConstraintChainDataClass, 52);
+const TypeInfoRecord hkpBallSocketChainDataConstraintInfoTypeInfo = {"hkpBallSocketChainDataConstraintInfo", "!hkpBallSocketChainData::ConstraintInfo", FinishKind::None, CleanupKind::Trivial, nullptr, 32};
+const TypeInfoRecord hkpBallSocketChainDataTypeInfo = {"hkpBallSocketChainData", "!hkpBallSocketChainData", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 52};
+
 namespace {
 
 const TypeInfoRecord* const kTypeInfoRecords[] = {
+    &hkpCdBodyTypeInfo,
+    &hkpCompressedSampledHeightFieldShapeTypeInfo,
+    &hkpNullCollisionFilterTypeInfo,
+    &hkpCollisionFilterListTypeInfo,
+    &hkpPairCollisionFilterMapPairFilterKeyOverrideTypeTypeInfo,
+    &hkpConstraintCollisionFilterTypeInfo,
+    &hkpVehicleSuspensionSuspensionWheelParametersTypeInfo,
+    &hkMeshSectionTypeInfo,
+    &hkpMaterialTypeInfo,
+    &hkaAnimationPreviewColorContainerTypeInfo,
+    &hkaBoneAttachmentTypeInfo,
+    &hkpAabbPhantomTypeInfo,
+    &hkxAttributeHolderTypeInfo,
+    &hkpBallSocketChainDataConstraintInfoTypeInfo,
+    &hkpBallSocketChainDataTypeInfo,
     &hkpTriggerVolumeEventInfoTypeInfo,
     &hkpTriggerVolumeTypeInfo,
     &hkpBallGunTypeInfo,

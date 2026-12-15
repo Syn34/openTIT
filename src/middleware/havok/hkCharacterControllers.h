@@ -175,6 +175,16 @@ public:
     virtual void characterCallback(void* world, CharacterRigidBody* character) = 0;
 };
 
+// hkpSurfaceInfo: the ground a character stands on.
+struct SurfaceInfo {
+    enum SupportedState { Unsupported = 0, Sliding = 1, Supported = 2 };
+    SupportedState supportedState = Unsupported;
+    ape::Vec3 surfaceNormal{0.0f, 1.0f, 0.0f, 0.0f};
+    ape::Vec3 surfaceVelocity{};
+    float surfaceDistanceExcess = 0.0f;
+    bool surfaceIsDynamic = false;
+};
+
 // hkpCharacterRigidBody: a character driven as a rigid body.
 class CharacterRigidBody : public ReferencedObject, public EntityListener, public WorldPostSimulationListener {
 public:
@@ -200,6 +210,34 @@ public:
     void entityRemovedCallback(sly::physics::Body* entity);
     static void entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
     static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
+
+    // hkpCharacterRigidBody::SupportInfo: one contact that may hold the character up.
+    struct SupportInfo {
+        ape::Vec3 point{};
+        ape::Vec3 normal{};
+        sly::physics::Body* body = nullptr;
+    };
+    // Whether (and how) the character is held up this step: the supporting contacts are
+    // gathered, and unless there are none the ground is worked out from them (ignoring
+    // the velocities of dynamic supports).
+    void checkSupport(float stepDeltaTime, SurfaceInfo& ground);
+    // The supporting contacts and the resulting state (slot 5 of the console vtable).
+    // NOTE: the port's character support query lives in sly::physics::CharacterBody;
+    // this layer reports no support unless a subclass provides one.
+    virtual SurfaceInfo::SupportedState getSupportInfo(float stepDeltaTime, Array<SupportInfo>& supportInfo)
+    {
+        (void)stepDeltaTime;
+        (void)supportInfo;
+        return SurfaceInfo::Unsupported;
+    }
+    // The ground surface from the supporting contacts (slot 6).
+    virtual void getGround(const Array<SupportInfo>& supportInfo, bool useDynamicBodyVelocities,
+                           SurfaceInfo& ground) const
+    {
+        (void)supportInfo;
+        (void)useDynamicBodyVelocities;
+        (void)ground;
+    }
 
     // hkpWorldPostSimulationListener::postSimulationCallback: hands the step to the
     // user listener.

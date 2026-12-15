@@ -6,6 +6,8 @@
 #include "middleware/navpower/NavAreaReplay.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavRound26.h"
+#include "middleware/navpower/NavTune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -424,3 +426,72 @@ float BehaviourAgent::SpeedScale() const {
     return mover->speedX_2B8;
 }
 }  // namespace navpower::r23
+
+namespace navpower {
+
+// @func 0x006872D8 Mover::ConstructAgent
+void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uint32_t replayId) {
+    r23::BehaviourAgent& agent = agent_138;
+    agent.space_0 = space;
+    agent.tune_4 = tune;
+    replayId_140 = replayId;
+    agentFlag_144 = false;
+
+    // Surface point (the forwarder object at +0x148): no area yet, empty arrays.
+    r23::SurfacePoint& point = agent.point_10;
+    point.area_10 = nullptr;
+    point.normal_14 = {};
+    point.field_20 = 0;
+    point.field_24 = -1;
+    point.field_28 = 0;
+    point.first_2C = {};
+    point.second_3C = {};
+    point.first_2C.category = point.second_3C.category = r8::g_quadCategory;
+    point.owner_4C = nullptr;
+    self_194 = nullptr;
+    link_198 = nullptr;
+    flockId_1A0 = 0;
+    facing_1A4 = kFaceDirectionOfTravel;
+    facingPoint_1A8 = small::g_defaultVector;
+
+    // Surface contact: heading 0, identity area frame and rotation, 0.25 s rotation blends.
+    r23::SurfaceContact& contact = agent.contact_7C;
+    contact = {};
+    contact.settings_4 = reinterpret_cast<const r23::SlopeSettings*>(tune);  // NOTE: the tune starts with its slope settings
+    contact.frame_1C = small3::Mat44{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    contact.previousRotation_74 = small3::QuatWxyz{1, 0, 0, 0};
+    contact.blendDuration_88 = 0.25f;
+    agent.probe_14C = nullptr;
+
+    ResetFollowState();
+    field_2B4 = 0;
+    speedX_2B8 = 1.0f;
+    slowTime_2BC = 1.0f;
+    field_2C0 = 1.0f;
+    field_2C4 = 0;
+    timer_2C8 = tune::g_moverLimits.initialAgentTimer;
+    externalForce_2CC = small::g_defaultVector;
+    speed_2D8 = 0;
+    field_2DC = small::g_defaultVector;
+    forceClientMotion_2E8 = false;
+    skidTurnAllowed_2E9 = false;
+    replayIdCopy_2EC = 0;
+
+    // Route state on the tune's plan layer: unfiltered, flags {1, 0, 0}.
+    r26::RouteStateSpec spec{};
+    spec.words[1] = 0xFFFF;
+    spec.words[2] = 0xFFFFFFFFu;
+    spec.words[3] = 0xFFFFFFFFu;
+    const uint8_t flags[3] = {1, 0, 0};
+    void* routeMem = r8::Memory().Allocate(sizeof(r26::RouteState), r13::g_wordArrayCategory);
+    auto* route = new (routeMem) r26::RouteState(space, space->Graphs()->table_4, tune->planLayer_3C, spec, flags);
+    agent.targets_64 = reinterpret_cast<r23::TargetPair*>(route);  // NOTE: two views of one object
+
+    if (tune->probeForGround_A0) {
+        auto* probe = static_cast<small2::TimedRecord*>(r8::Memory().Allocate(0x30, r23::g_behaviourCategory));
+        probe->Init(tune->probeInterval_A4, tune->CollisionUserData());
+        agent.probe_14C = reinterpret_cast<r23::GroundProbe*>(probe);  // NOTE: TimedRecord = GroundProbe
+    }
+}
+
+}  // namespace navpower

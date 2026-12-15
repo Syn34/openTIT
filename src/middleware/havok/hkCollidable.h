@@ -57,10 +57,15 @@ struct RayVector {
 };
 
 // hkpShapeRayCastInput
+class CollisionFilter;
+
 struct ShapeRayCastInput {
     RayVector m_from;
     RayVector m_to;
     std::uint32_t m_filterInfo;   // +0x20
+    std::uintptr_t m_userData = 0;   // +0x24
+    // Asked per child by collections (hkpRayShapeCollectionFilter); null = all children.
+    const CollisionFilter* m_rayShapeCollectionFilter = nullptr;   // +0x28
 };
 
 // hkpWorldRayCastInput
@@ -69,6 +74,12 @@ struct WorldRayCastInput {
     RayVector m_to;
     bool m_enableShapeCollectionFilter;   // +0x20
     std::uint32_t m_filterInfo;           // +0x24
+    std::uintptr_t m_userData;            // +0x28
+
+    // The inline constructor (an out-of-line copy sits in the game's code):
+    // no collection filter, filter word 0, no user data; the ray is left unset.
+    // @func 0x0074C6C4 hkpWorldRayCastInput::hkpWorldRayCastInput
+    WorldRayCastInput() : m_enableShapeCollectionFilter(false), m_filterInfo(0), m_userData(0) {}
 };
 
 } // namespace hk

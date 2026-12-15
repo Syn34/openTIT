@@ -4,12 +4,17 @@
 
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndVoices.h"
 
 namespace snd::duck {
 
 Ducker g_duckers[kDuckerCount] = {};
 Ducker* g_activeDuckers = nullptr;
 uint32_t g_duckerTickDivisor = 0;
+float g_groupDuckLevels[kDuckerCount] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+int32_t g_groupNonDuckingCounts[kDuckerCount] = {};
 
 namespace {
 int32_t ToFixed(float v) { return static_cast<int32_t>(v * 65536.0f); }
@@ -66,6 +71,53 @@ void SetDucker(int32_t id, const DuckerSettings* settings) {
     d.attackStep_14 = StepFor(range, d.attackTime_10, ticksPerUnit);
     d.releaseStep_1C = StepFor(range, d.releaseTime_18, ticksPerUnit);
     r8::ApiSynthUnlock();
+}
+
+// @func 0x006EBCF0 UpdateDuckers
+void UpdateDuckers() {
+    constexpr int32_t kOne = 0x10000;
+    float levels[kDuckerCount];
+    std::fill(levels, levels + kDuckerCount, 1.0f);
+
+    Ducker* d = g_activeDuckers;
+    while (d) {
+        Ducker* const next = d->next_28;
+        const bool releasing = (d->flags_24 & 1) != 0;
+        const int32_t source = d->source_4;
+        const bool sourcePlaying =
+            hand::g_groupActiveCounts[source] > g_groupNonDuckingCounts[source];
+        if (!releasing && sourcePlaying) {
+            if (d->level_20 > d->amount_C)
+                d->level_20 = std::max(d->level_20 - d->attackStep_14, d->amount_C);
+            else if (d->level_20 < d->amount_C)
+                d->level_20 = std::min(d->level_20 + d->releaseStep_1C, d->amount_C);
+        } else if (d->level_20 < kOne) {
+            d->level_20 += d->releaseStep_1C;
+            if (d->level_20 > kOne || d->level_20 < 0) d->level_20 = kOne;
+        }
+        const float level = float(d->level_20) * (1.0f / 65536.0f);
+        for (int32_t g = 0; g < kDuckerCount; ++g)
+            if ((uint32_t(d->field_8) & (1u << g)) && level < levels[g]) levels[g] = level;
+        if (releasing && d->level_20 == kOne) {
+            // Unlink the finished ducker.
+            if (g_activeDuckers == d) {
+                g_activeDuckers = next;
+            } else {
+                for (Ducker* p = g_activeDuckers; p->next_28; p = p->next_28) {
+                    if (p->next_28 == d) {
+                        p->next_28 = next;
+                        break;
+                    }
+                }
+            }
+        }
+        d = next;
+    }
+
+    for (int32_t g = 0; g < kDuckerCount; ++g) {
+        if (levels[g] != g_groupDuckLevels[g]) voice::g_groupVolumeDirty |= 1u << g;
+        g_groupDuckLevels[g] = levels[g];
+    }
 }
 
 // @func 0x006D5590 SetMasterVolumeDucker

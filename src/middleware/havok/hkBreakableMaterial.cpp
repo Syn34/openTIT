@@ -33,13 +33,57 @@ SimpleMaterial::SimpleMaterial(FinishLoading, bool finishing)
 SimpleMaterial* SimpleMaterial::duplicate() const
 {
     auto* copy = new SimpleMaterial();
-    copy->m_strength = m_strength;
-    copy->m_flags = m_flags;
-    copy->m_numBitsPerSubpart = m_numBitsPerSubpart;
-    copy->m_typeAndFlags = m_typeAndFlags;
-    copy->m_properties = m_properties;
+    copy->copyBaseFrom(*this);
+    return copy;
+}
+
+void Material::copyBaseFrom(const Material& other)
+{
+    m_strength = other.m_strength;
+    m_flags = other.m_flags;
+    m_numBitsPerSubpart = other.m_numBitsPerSubpart;
+    m_typeAndFlags = other.m_typeAndFlags;
+    m_properties = other.m_properties;
     if (m_properties)
         m_properties->addReference();
+}
+
+// @func 0x00917DC0 hkpBreakableMultiMaterial::hkpBreakableMultiMaterial(const hkpBreakableMultiMaterial&)
+void MultiMaterial::copyFrom(const MultiMaterial& other)
+{
+    copyBaseFrom(other);
+    m_inverseMapping = other.m_inverseMapping;
+    if (m_inverseMapping)
+        m_inverseMapping->addReference();
+    for (int i = 0; i < other.m_subMaterials.size(); ++i) {
+        Material* sub = other.m_subMaterials[i];
+        if (sub)
+            sub->addReference();
+        m_subMaterials.pushBack(sub);
+    }
+}
+
+// @func 0x00918D20 hkpStaticCompoundShapeBreakableMaterial::duplicate
+StaticCompoundMaterial* StaticCompoundMaterial::duplicate() const
+{
+    auto* copy = new StaticCompoundMaterial();
+    copy->copyFrom(*this);
+    return copy;
+}
+
+// @func 0x00919DA8 hkpListShapeBreakableMaterial::duplicate
+ListShapeMaterial* ListShapeMaterial::duplicate() const
+{
+    auto* copy = new ListShapeMaterial();
+    copy->copyFrom(*this);
+    return copy;
+}
+
+// @func 0x00919690 hkpExtendedMeshShapeBreakableMaterial::duplicate
+ExtendedMeshMaterial* ExtendedMeshMaterial::duplicate() const
+{
+    auto* copy = new ExtendedMeshMaterial();
+    copy->copyFrom(*this);
     return copy;
 }
 

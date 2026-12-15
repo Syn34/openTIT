@@ -51,7 +51,7 @@ struct SoundInstance {
     int32_t field_13C;  // NOTE: 0..360
     uint8_t pad_140[4];
     int32_t field_144;  // NOTE: -7680..7680 (pitch offset in cents?)
-    uint32_t pad_148;
+    int32_t pitchOffset_148;  // NOTE: pitch offset (1/128 semitones), summed into the voice pitch
     int32_t lfoPitch_14C;  // pitch offset from the instance LFOs
     int32_t field_150;  // NOTE: per-instance value propagated down the child tree
     float field_154;    // NOTE: -1..1
@@ -91,7 +91,8 @@ struct HandlerType {
     uint8_t pad_14[0x18 - 0x14];
     // Polled every tick: non-zero when the instance has finished and should be stopped.
     int32_t (*poll_18)(SoundInstance* instance);
-    uint8_t pad_1C[4];
+    // Synth tick of an instance of this type; non-zero when it has finished.
+    int32_t (*tick_1C)(SoundInstance* instance);
     // Stop request for an instance of this type; non-zero when it must be silenced now.
     int32_t (*stop_20)(SoundInstance* instance, int32_t force);
     void (*onPauseChanged_24)(SoundInstance* instance, int32_t paused);

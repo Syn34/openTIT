@@ -93,6 +93,9 @@ public:
 // where bits 0, 1, 2 of i are set.
 class BoxShape : public ConvexShape {
 public:
+    BoxShape() = default;
+    // A box of the given half extents; w keeps the smallest one.
+    BoxShape(const Vector4& halfExtents, float radius);
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The 8 corners, w = radius.
@@ -138,6 +141,9 @@ private:
 // hkpCapsuleShape: the segment A-B swept by the radius. A is vertex 0, B vertex 16.
 class CapsuleShape : public ConvexShape {
 public:
+    CapsuleShape() = default;
+    // The segment a-b swept by `radius`; both end points carry the radius in w.
+    CapsuleShape(const Vector4& a, const Vector4& b, float radius);
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The two end spheres.

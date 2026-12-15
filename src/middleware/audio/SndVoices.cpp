@@ -2,11 +2,15 @@
 #include "middleware/audio/SndVoices.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iterator>
 
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndRound16.h"
 
 namespace snd::voice {
 
@@ -19,13 +23,13 @@ uint32_t g_updateMaskB[8] = {};
 uint32_t g_pitchUpdateMask[8] = {};
 uint32_t g_updateMaskD[8] = {};
 uint32_t g_groupFlags[32] = {};
+uint32_t g_groupVolumeDirty = 0;     // 0x011D86D0
 
 namespace {
 
 int32_t g_groupParams[32] = {};      // 0x00F8E678
 float g_masterVolume = 1.0f;         // 0x00F8E5F4
 float g_groupVolumes[31] = {};       // 0x00F8E5F8
-uint32_t g_groupVolumeDirty = 0;     // 0x011D86D0
 // Volume fades stepped by UpdateVolumeFades.
 bool g_fadesEnabled = false;         // NOTE: 0x00F8DE60 (non-zero once the synth runs)
 float g_masterFadeCurrent = 0.0f;    // 0x011D7128 (BSS; set up by the synth init)
@@ -86,6 +90,226 @@ void UpdateVolumeFades() {
     if (StepFade(g_masterFadeCurrent, g_masterFadeTarget, g_masterFadeStep)) g_groupVolumeDirty = ~0u;
     for (int i = 0; i < 32; ++i)
         if (StepFade(g_groupFadeCurrent[i], g_groupFadeTarget[i], g_groupFadeStep[i])) g_groupVolumeDirty |= 1u << i;
+}
+
+// ---- group mixer (snd_gmx*): mix snapshots that set group volumes ----------------------
+// A snapshot definition gives the master level and, per group, a level in dB and an
+// optional group parameter. Active snapshots are weighted; "set" entries win over later
+// snapshots, "add" entries accumulate. Levels fade to their new values over a time.
+namespace {
+
+struct GmxGroupEntry {
+    uint8_t mode_0;   // 0 unused, 1 set, 2 add
+    int8_t param_1;   // group parameter (-1 none)
+    int16_t pad_2;
+    float levelDb_4;
+};
+struct GmxSnapshotDef {  // 0x110 bytes
+    float masterDb_0;
+    int32_t masterMode_4;  // as GmxGroupEntry::mode_0
+    uint32_t field_8, field_C;
+    GmxGroupEntry groups_10[32];
+};
+struct GmxActiveSnapshot {  // 16-byte slot of the active list
+    uint32_t field_0;
+    float weight_4;
+    const GmxSnapshotDef* def_8;
+    GmxActiveSnapshot* next_C;
+};
+struct GmxFileHeader {  // "GMXF" file
+    char magic_0[4];
+    uint32_t field_4;
+    float defaultDb_8;
+    uint32_t field_C;
+    uint32_t section10_10;   // offset (from +0x10) of the first section
+    uint32_t field_14;
+    uint32_t snapshots_18;   // offset (from +0x18) of the snapshot definitions
+};
+constexpr int kBuiltinSnapshots = 64;
+constexpr uint32_t kGmxBuiltin = 1;  // init flag: no file, a blank built-in table
+
+GmxActiveSnapshot* g_gmxActive = nullptr;     // 0x00F8DE54
+GmxActiveSnapshot* g_gmxSlots = nullptr;      // 0x00F8DE58
+int32_t g_gmxActiveCount = 0;                 // 0x00F8DE5C
+uint32_t g_gmxSlotCount = 0;                  // 0x011D71AC
+const void* g_gmxSection = nullptr;           // 0x00F8DE4C
+float g_gmxDefaultDb = 0.0f;                  // 0x00F8DEF0
+uint32_t g_gmxTickDivisor = 4;                // 0x00F8DEF4: 240 / this = fade steps per second
+// Notified (-1, user, 2) when every snapshot is deactivated.
+void (*g_gmxNotify)(int32_t, void*, int32_t) = nullptr;  // 0x00F8DEF8
+void* g_gmxNotifyUser = nullptr;                          // 0x00F8DEFC
+
+float DbToGain(float db) {
+    float gain = r16::PowF(10.0f, db / 20.0f);
+    if (static_cast<int32_t>(gain) < 0) gain = 0.0f;
+    return std::min(gain, 1.0f);
+}
+
+void ClearActiveSnapshots() {
+    g_gmxActive = nullptr;
+    std::fill(g_gmxSlots, g_gmxSlots + g_gmxSlotCount, GmxActiveSnapshot{});
+    g_gmxActiveCount = 0;
+    if (g_gmxNotify) g_gmxNotify(-1, g_gmxNotifyUser, 2);
+}
+
+}  // namespace
+
+// @func 0x006E1AD8 GmxApplySnapshots
+// Recomputes the group levels from the active snapshots and starts fades to them that take
+// `fadeTime` seconds.
+void GmxApplySnapshots(float fadeTime) {
+    if (!g_fadesEnabled) return;
+    fadeTime = std::max(fadeTime, 0.0f);
+    r8::ApiSynthLock();
+    float levelDb[32];
+    int8_t param[32];
+    bool levelSet[32] = {}, paramSet[32] = {};
+    for (int g = 0; g < 32; ++g) {
+        levelDb[g] = g_gmxDefaultDb;
+        param[g] = static_cast<int8_t>(g_groupParams[g]);
+    }
+    float masterDb = 0.0f;
+    bool masterSet = false;
+    for (const GmxActiveSnapshot* s = g_gmxActive; s; s = s->next_C) {
+        const GmxSnapshotDef* def = s->def_8;
+        if (!masterSet && def->masterMode_4 == 1) {
+            masterDb = def->masterDb_0 * s->weight_4;
+            masterSet = true;
+        } else if (!masterSet && def->masterMode_4 != 0) {
+            masterDb += def->masterDb_0 * s->weight_4;
+        }
+        for (int g = 0; g < 32; ++g) {
+            if (levelSet[g]) continue;
+            const GmxGroupEntry& e = def->groups_10[g];
+            if (e.mode_0 == 0) continue;
+            if (e.mode_0 == 1) {
+                levelDb[g] = g_gmxDefaultDb + e.levelDb_4 * s->weight_4;
+                levelSet[g] = true;
+            } else {
+                levelDb[g] += e.levelDb_4 * s->weight_4;
+            }
+            if (!paramSet[g]) {
+                param[g] = e.param_1;
+                paramSet[g] = true;
+            }
+        }
+    }
+    if (fadeTime <= 0.0f) fadeTime = 0.001f;
+    const float steps = fadeTime * static_cast<float>(240 / g_gmxTickDivisor);
+    g_masterFadeTarget = DbToGain(masterDb);
+    g_masterFadeStep = std::fabs(g_masterFadeTarget - g_masterFadeCurrent) / steps;
+    for (int g = 0; g < 32; ++g) {
+        g_groupFadeTarget[g] = DbToGain(levelDb[g]);
+        g_groupFadeStep[g] = std::fabs(g_groupFadeTarget[g] - g_groupFadeCurrent[g]) / steps;
+        if (param[g] < static_cast<int8_t>(r16::g_outputBusCount) && g < 31) SetGroupParam(g, param[g]);
+    }
+    r8::ApiSynthUnlock();
+}
+
+// @func 0x006E1F88 snd_InitGroupMixer
+// Sets up `maxActive` snapshot slots and loads the GMXF data (snd_gmxLoadFileFromMem), or
+// with the built-in flag a blank table of 64 snapshots. 1 on success.
+int32_t InitGroupMixer(const void* file, uint32_t maxActive, uint32_t flags) {
+    g_fadeSuspendFlags = flags;
+    g_masterFadeCurrent = g_masterFadeTarget = 1.0f;
+    std::fill(std::begin(g_groupFadeCurrent), std::end(g_groupFadeCurrent), 1.0f);
+    std::fill(std::begin(g_groupFadeTarget), std::end(g_groupFadeTarget), 1.0f);
+    if (maxActive == 0 || g_gmxTickDivisor == 0) return 0;
+    const bool builtin = flags & kGmxBuiltin;
+    if (!builtin && !file) return 0;
+    const uint32_t bytes = maxActive * sizeof(GmxActiveSnapshot);
+    g_gmxSlots = static_cast<GmxActiveSnapshot*>(g_externalAlloc(bytes));
+    if (!g_gmxSlots) {
+        ErrorPrintf("snd_InitGroupMixer(): Unable to allocate %d bytes for %d max active snapshots!\n", bytes,
+                    maxActive);
+        return 0;
+    }
+    g_gmxSlotCount = maxActive;
+    std::fill(g_gmxSlots, g_gmxSlots + maxActive, GmxActiveSnapshot{});
+    g_masterFadeStep = 0.0f;
+    std::fill(std::begin(g_groupFadeStep), std::end(g_groupFadeStep), 0.0f);
+    g_fadesEnabled = true;
+
+    if (!builtin) {
+        r8::ApiSynthLock();
+        ClearActiveSnapshots();
+        GmxApplySnapshots(0.0f);
+        r8::ApiSynthUnlock();
+        const auto* header = static_cast<const GmxFileHeader*>(file);
+        const auto* bytesIn = static_cast<const uint8_t*>(file);
+        if (std::memcmp(header->magic_0, "GMXF", 4) != 0) {
+            ErrorPrintf("snd_gmxLoadFileFromMem(): Invalid GMX file. Fourcc = '%02X''%02X''%02X''%02X'\n",
+                        int8_t(bytesIn[0]), int8_t(bytesIn[1]), int8_t(bytesIn[2]), int8_t(bytesIn[3]));
+            return 0;
+        }
+        r8::ApiSynthLock();
+        g_pendingFadeTarget = reinterpret_cast<FadeTarget*>(const_cast<void*>(file));
+        g_gmxSection = bytesIn + 0x10 + header->section10_10;
+        g_pendingFadeRequest = const_cast<uint8_t*>(bytesIn + 0x18 + header->snapshots_18);
+        g_gmxDefaultDb = header->defaultDb_8;
+        GmxApplySnapshots(0.0f);
+        r8::ApiSynthUnlock();
+        return 1;
+    }
+
+    r8::ApiSynthLock();
+    ClearActiveSnapshots();
+    GmxApplySnapshots(0.0f);
+    r8::ApiSynthUnlock();
+    r8::ApiSynthLock();
+    g_pendingFadeTarget = nullptr;
+    g_gmxSection = nullptr;
+    auto* table = static_cast<GmxSnapshotDef*>(g_externalAlloc(kBuiltinSnapshots * sizeof(GmxSnapshotDef)));
+    g_pendingFadeRequest = table;
+    if (!table) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    for (int i = 0; i < kBuiltinSnapshots; ++i) {
+        table[i] = GmxSnapshotDef{};
+        for (GmxGroupEntry& e : table[i].groups_10) e = {0, -1, -1, 0.0f};
+    }
+    g_gmxDefaultDb = 0.0f;
+    GmxApplySnapshots(0.0f);
+    r8::ApiSynthUnlock();
+    return 1;
+}
+
+// @func 0x006E24F8 snd_ShutdownGroupMixer
+void ShutdownGroupMixer() {
+    if (g_fadesEnabled) {
+        r8::ApiSynthLock();  // snd_gmxDeactivateAllSnapshots
+        ClearActiveSnapshots();
+        GmxApplySnapshots(0.0f);
+        r8::ApiSynthUnlock();
+    } else {
+        ErrorPrintf("snd_gmxDeactivateAllSnapshots(): Group mixer is not initialized!\n");
+    }
+    if (g_gmxSlots) g_externalFree(g_gmxSlots);
+    g_gmxSlots = nullptr;
+    g_gmxActive = nullptr;
+    g_pendingFadeTarget = nullptr;
+    g_gmxSection = nullptr;
+    // NOTE: the original clears the snapshot table pointer before its built-in branch
+    // checks it, so a built-in table is never freed (and the message below is logged).
+    g_pendingFadeRequest = nullptr;
+    g_fadesEnabled = false;
+    if (g_fadeSuspendFlags & kGmxBuiltin)
+        ErrorPrintf("snd_gmxDeactivateAllSnapshots(): Group mixer is not initialized!\n");
+    g_fadeSuspendFlags = 0;
+}
+
+// Takes the group volumes, group parameters and master volume from the first snapshot
+// definition of the group mixer, when there is one (part of the voice allocator init).
+void ApplyDefaultSnapshotToGroups() {
+    const auto* def = static_cast<const GmxSnapshotDef*>(GetPendingFadeRequest());
+    if (!def) return;
+    for (int g = 0; g < 32; ++g) {
+        // NOTE: the original fills all 32 entries; the table has room for 31 groups + master.
+        if (g < 31) g_groupVolumes[g] = r16::PowF(10.0f, def->groups_10[g].levelDb_4 / 20.0f);
+        g_groupParams[g] = def->groups_10[g].param_1;
+    }
+    g_masterVolume = r16::PowF(10.0f, def->masterDb_0 / 20.0f);
 }
 
 // @func 0x006EA474 QueueUpdateA

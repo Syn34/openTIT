@@ -123,6 +123,13 @@ struct PhantomImage : WorldObjectImage {
     ArrayHeaderImage phantomListeners;
 };
 
+// hkpAabbPhantom: the AABB (+0xA0) is kept; the overlapping collidables (+0xC0) are
+// runtime only.
+struct AabbPhantomImage : PhantomImage {
+    std::uint8_t aabb[0xC0 - 0xA0];
+    ArrayHeaderImage overlappingCollidables;
+};
+
 struct ShapePhantomImage : PhantomImage {
     std::uint8_t motionState[0x150 - 0xA0];  // hkMotionState, kept as loaded
     ArrayHeaderImage collisionDetails;
@@ -198,6 +205,32 @@ void finishCachingShapePhantom(void* obj, int finishing)
 {
     finishPhantom(obj, finishing);
     static_cast<ShapePhantomImage*>(obj)->collisionDetails.resetUnowned();
+}
+
+// hkpPairCollisionFilter's pair map (+0x30) is runtime only: a loaded constraint
+// collision filter starts with an empty map (no buckets, hash mask -1).
+namespace {
+struct PairCollisionFilterImage {
+    std::uint8_t header[0x30];
+    void* elements;          // +0x30
+    std::int32_t numElements; // +0x34
+    std::int32_t hashMod;     // +0x38
+};
+} // namespace
+// @func 0x009021F4 hkpConstraintCollisionFilter::hkpConstraintCollisionFilter(hkFinishLoadedObjectFlag)
+void finishConstraintCollisionFilter(void* obj, int)
+{
+    auto* image = static_cast<PairCollisionFilterImage*>(obj);
+    image->elements = nullptr;
+    image->numElements = 0;
+    image->hashMod = -1;
+}
+
+// @func 0x00900230 hkpAabbPhantom::hkpAabbPhantom(hkFinishLoadedObjectFlag)
+void finishAabbPhantom(void* obj, int finishing)
+{
+    finishPhantom(obj, finishing);
+    static_cast<AabbPhantomImage*>(obj)->overlappingCollidables.resetUnowned();
 }
 
 // @func 0x009063F4 hkpSimpleShapePhantom::finishLoadedObject
@@ -287,6 +320,17 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x00A0A338 hkMultipleVertexBuffer::hkMultipleVertexBuffer(hkFinishLoadedObjectFlag)
 // @func 0x00A44A00 hkaFootstepAnalysisInfo::hkaFootstepAnalysisInfo(hkFinishLoadedObjectFlag)
 // @func 0x00A69580 hkaRagdollInstance::hkaRagdollInstance(hkFinishLoadedObjectFlag)
+// (also re-marks itself as the linear-cast kind when finishing; the port's wheel
+// collides know their kind from their class)
+// @func 0x009F9168 hkpVehicleLinearCastWheelCollide::hkpVehicleLinearCastWheelCollide(hkFinishLoadedObjectFlag)
+// Plain structs whose finish constructors have nothing to do at all:
+// @func 0x00802AB0 hkRootLevelContainer::hkRootLevelContainer(hkFinishLoadedObjectFlag)
+// @func 0x008FC7A8 hkcdStaticMeshTreeBase::hkcdStaticMeshTreeBase(hkFinishLoadedObjectFlag)
+// @func 0x008FC7A4 hkpBvCompressedMeshShapeTree::hkpBvCompressedMeshShapeTree(hkFinishLoadedObjectFlag) (shared with its hkcdStaticMeshTree base)
+// @func 0x00A0D2E8 hkSkinnedMeshShape::BoneSection::BoneSection(hkFinishLoadedObjectFlag)
+// @func 0x007EE354 hkGeometry::hkGeometry(hkFinishLoadedObjectFlag)
+// @func 0x007D4464 hkMonitorStreamStringMap::hkMonitorStreamStringMap(hkFinishLoadedObjectFlag)
+// @func 0x0085D820 hkxVertexDescription::hkxVertexDescription(hkFinishLoadedObjectFlag)
 void finishSerialisedOnly(void*, int) {}
 
 // hkpFirstPersonGun: the listener list is runtime only (emptied and not owned); a

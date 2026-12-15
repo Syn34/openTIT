@@ -142,6 +142,8 @@ struct hkDataWorld {
 };
 
 struct hkDummySingleton {
+    // The singleton's create function: a new instance from the Havok heap.
+    static hkDummySingleton* create();
     ~hkDummySingleton();
     void slot4();
 };
@@ -378,6 +380,7 @@ struct hkp1dAngularFollowCam {
 
 struct hkp3AxisSweep {
     int slot4() const;
+    void slot15();
 };
 
 struct hkpAabbPhantom {
@@ -519,6 +522,7 @@ struct hkpContactMgrFactory {
 };
 
 struct hkpContinuousSimulation {
+    void slot14();
     void slot16();
 };
 

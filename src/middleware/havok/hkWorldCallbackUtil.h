@@ -25,7 +25,9 @@ public:
     virtual ~PhantomListener() = default;
     virtual void phantomAddedCallback(void* phantom) {}
     virtual void phantomRemovedCallback(void* phantom) {}
-    virtual void phantomShapeSetCallback(void* phantom) {}
+    // By default a new shape is treated as the phantom leaving the world and coming
+    // back (only while it is in a world). The phantom is a sly::physics::Phantom.
+    virtual void phantomShapeSetCallback(void* phantom);
 };
 class WorldDeletionListener {
 public:
@@ -72,6 +74,18 @@ struct WorldListenerLists {
     std::vector<ContactImpulseLimitBreachedListener*> contactImpulseLimitBreachedListeners; // +0x1B0
 };
 
+// hkpViolatedConstraintArray: constraints the solver found violated this step (at
+// most 128 are remembered; the count keeps going).
+struct ViolatedConstraintArray {
+    static constexpr int kCapacity = 128;
+    int numConstraints = 0;
+    ConstraintInstanceImpl* constraints[kCapacity] = {};
+};
+
+// hkpWorld::checkConstraintsViolated: tells the world's constraint listeners about
+// each remembered violated constraint, then empties the array.
+void checkConstraintsViolated(WorldListenerLists& world, ViolatedConstraintArray& violated);
+
 namespace WorldCallbackUtil {
 void fireActionAdded(WorldListenerLists& world, void* action);
 void fireActionRemoved(WorldListenerLists& world, void* action);
@@ -82,6 +96,10 @@ void fireEntitySetMotionType(WorldListenerLists& world, EntityCallbackTarget* en
 void firePhantomAdded(WorldListenerLists& world, void* phantom);
 void firePhantomRemoved(WorldListenerLists& world, void* phantom);
 void firePhantomShapeSet(WorldListenerLists& world, void* phantom);
+// hkpPhantom's own listener list (newest first, cleared slots dropped afterwards).
+void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, void* phantom);
+void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, void* phantom);
+void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, void* phantom);
 void fireConstraintAdded(WorldListenerLists& world, ConstraintInstanceImpl* constraint);
 void fireConstraintRemoved(WorldListenerLists& world, ConstraintInstanceImpl* constraint);
 void fireConstraintViolated(WorldListenerLists& world, ConstraintInstanceImpl* constraint);

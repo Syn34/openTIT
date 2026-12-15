@@ -19,6 +19,7 @@ const Class hkpStaticCompoundShapeBreakableMaterialClass = simpleClass("hkpStati
 const Class hkpExtendedMeshShapeBreakableMaterialClass = simpleClass("hkpExtendedMeshShapeBreakableMaterial", &hkpBreakableMultiMaterialClass, 36);
 const Class hkpListShapeBreakableMaterialClass = simpleClass("hkpListShapeBreakableMaterial", &hkpBreakableMultiMaterialClass, 36);
 const Class hkpSimpleBreakableMaterialClass = simpleClass("hkpSimpleBreakableMaterial", &hkpBreakableMaterialClass, 20);
+// @func 0x009004EC _GLOBAL__I_hkpAction (static init: hkpActionClass)
 const Class hkpActionClass = simpleClass("hkpAction", &hkReferencedObjectClass, 24);
 const Class hkMeshMaterialClass = simpleClass("hkMeshMaterial", &hkReferencedObjectClass, 8);
 const Class hkMeshShapeClass = simpleClass("hkMeshShape", &hkReferencedObjectClass, 8);

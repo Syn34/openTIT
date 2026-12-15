@@ -234,6 +234,20 @@ void ragdollSetConeLimitStabilization(std::uint8_t& offset, bool enable) { setCo
 // @func 0x009132BC hkpRagdollLimitsData::setConeLimitStabilization
 void ragdollLimitsSetConeLimitStabilization(std::uint8_t& offset, bool enable) { setConeLimitStabilization(offset, enable, 2 * 8); }
 
+// @func 0x00905BE0 hkpRagdollConstraintData::hkpRagdollConstraintData(hkFinishLoadedObjectFlag)
+void finishRagdollConeLimit(std::uint8_t& offset, int finishing)
+{
+    if (finishing && offset != 0)
+        ragdollSetConeLimitStabilization(offset, true);
+}
+
+// @func 0x00905E28 hkpRagdollLimitsData::hkpRagdollLimitsData(hkFinishLoadedObjectFlag)
+void finishRagdollLimitsConeLimit(std::uint8_t& offset, int finishing)
+{
+    if (finishing && offset != 0)
+        ragdollLimitsSetConeLimitStabilization(offset, true);
+}
+
 // @func 0x0090CBC0 hkpLimitedHingeConstraintData::setMotorActive
 void limitedHingeSetMotorActive(std::uint8_t& motorEnabled, std::uint8_t& frictionEnabled,
                                 ConstraintInstanceView* instance, bool active)

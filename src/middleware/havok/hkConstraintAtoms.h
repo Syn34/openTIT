@@ -97,6 +97,10 @@ void* getConeMotor(const RagdollMotors& m);
 void setConeLimitStabilization(std::uint8_t& memOffsetToAngleOffset, bool enable, int runtimeOffset);
 void ragdollSetConeLimitStabilization(std::uint8_t& memOffsetToAngleOffset, bool enable);
 void ragdollLimitsSetConeLimitStabilization(std::uint8_t& memOffsetToAngleOffset, bool enable);
+// Finish constructors: a loaded cone limit that had stabilization on gets its runtime
+// offset set up again for this build's solver layout.
+void finishRagdollConeLimit(std::uint8_t& memOffsetToAngleOffset, int finishing);
+void finishRagdollLimitsConeLimit(std::uint8_t& memOffsetToAngleOffset, int finishing);
 
 // hkpLimitedHingeConstraintData::setMotorActive: the motor and the friction atom take turns;
 // the motor's solver results in the instance's runtime are reset.

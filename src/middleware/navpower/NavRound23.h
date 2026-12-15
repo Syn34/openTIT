@@ -97,6 +97,7 @@ private:
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavReplayRead.h"
+#include "middleware/navpower/NavReplaySpecs.h"
 
 namespace navpower::r23 {
 
@@ -492,6 +493,8 @@ struct JumpingBehavior : small::Base00F2C668, navpower::MoverBehaviour {
     // at the landing point whose hit later moves the target.
     void StartJump(const small3::Mat44& from, const small3::Mat44& to, bool waiting, refs::ObjectWithBlock* link,
                    WeakTarget* target, const float* speed, bool probeLanding);
+    // Vtable slot 20: the jump overrides the behaviour base's no-op with its own no-op.
+    void Slot20();
     // Restarts the jump from the current transform to the stored target (vtable slot 30).
     void Restart(const float* speed);
     // Advances the jump by `dt` seconds (vtable slot 14).
@@ -653,13 +656,26 @@ Vec3 EffectiveUpForArea(const area::Area& area, const SlopeSettings& settings);
 
 // A point attached to an area: kept on the area's plane, with the area's normal and a
 // weak reference to the area (areas keep their weak proxy in their first word).
+// On the PS3 this is the data of a 0x50-byte object at agent +0x10 whose vtable is the mover
+// forwarder's (0x00F2C6C8, base 0x00F2C5B0 = ProxyArraysOwner): field_0 is that vtable word,
+// followed by two categorised arrays and the owning mover (+0x4C).
 struct SurfacePoint {
-    uint32_t field_0;
-    Vec3 position_4;
+    struct Array {  // {data, count, capacity, allocation category}
+        void* data = nullptr;
+        int32_t count = 0;
+        int32_t capacity = 0;
+        uint32_t category = 0;
+    };
+    uint32_t field_0 = 0;
+    Vec3 position_4{};
     WeakProxy* area_10 = nullptr;
-    Vec3 normal_14;
-    uint32_t pad_20[2];
-    uint32_t field_28;
+    Vec3 normal_14{};
+    uint32_t field_20 = 0;
+    int32_t field_24 = -1;
+    uint32_t field_28 = 0;
+    Array first_2C{};
+    Array second_3C{};
+    void* owner_4C = nullptr;  // the mover (Mover::self_194)
     // With an area: moves to the area's closest point, projected onto its plane, and
     // references the area. Without one only the position is stored.
     void Set(const Vec3& point, area::Area* area);
@@ -808,16 +824,43 @@ struct AxisContextOwner {
     void SetContext(const AxisContext& context);
 };
 
-// The navigator's goal: a target pair at +0xB0 (first = goal).
+}  // namespace navpower::r23
+namespace navpower::sap { struct Body; }
+namespace navpower::r22 { struct PositionTrail; }
+namespace navpower::r23 {
+// Debug switch: navigators record their recent positions (settings block 0x011AEC18 +0).
+extern bool g_recordNavigatorTrails;
+// The navigator (NOTE: still named after its goal part): position (+0x14, resolved onto the
+// graph from the requested +0x20), goal (+0x2C / +0x38), velocity from the last step, its
+// broadphase body and a target pair at +0xB0 (first = position, second = goal).
 struct NavigatorGoal {
     uint32_t pad_0[2];
     const area::Space* space_8;
     uint32_t replayId_C;
-    uint8_t pad_10[0x2C - 0x10];
+    uint32_t pad_10;
+    Vec3 position_14;
+    Vec3 requestedPos_20;
     Vec3 resolvedTarget_2C;
     Vec3 requestedTarget_38;
-    uint8_t pad_44[0xB0 - 0x44];
+    Vec3 previousPos_44;
+    Vec3 velocity_50;
+    replay::NavigatorTune tune_5C;
+    sap::Body* body_A8;
+    uint32_t pad_AC;
     TargetPair targets_B0;
+    r22::PositionTrail* trail_1E4 = nullptr;  // only while trails are recorded
+
+    // Creates (or with `enable` false, destroys) the navigator's repulsion body: a sphere of
+    // the tune's detection radius whose motion, position and state the navigator supplies.
+    void SetBodyEnabled(bool enable);
+    // Moves the navigator by velocity * dt.
+    void Move(const Vec3& velocity, float dt);
+    // Puts the navigator at `pos` (resolved onto the graph) and records it in the trail.
+    void SetPos(const Vec3& pos);
+    // After a step of `dt` seconds: velocity = distance moved / dt (default vector for a tiny
+    // step), remembered position, and the trail buffer created or dropped to follow the
+    // debug switch.
+    void UpdateVelocity(float dt);
     const void* GoalArea();  // resolved goal area, or null
     Vec3 GoalPoint();        // resolved goal point, or the default vector
     bool GoalAreaNormal(Vec3* out);  // plane normal of the goal area; false without one

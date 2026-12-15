@@ -36,6 +36,7 @@ using replay::MoverTune;
 // Mover settings block used by the validator. NOTE: lives at 0x011AE230; writers not ported.
 struct MoverLimits {
     float maxPenalty = 3.4e38f;     // +0x00
+    float initialAgentTimer = 0;    // +0x04: a new agent's timer (Mover +0x2C8)
     bool forceNoClientMotion = false;  // +0xDC
 };
 extern MoverLimits g_moverLimits;

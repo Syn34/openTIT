@@ -262,6 +262,11 @@ enum class MotionType : uint8_t {
 
 // Construction values of a body (hkpRigidBodyCinfo).
 struct BodyInfo {
+    // Havok's defaults: a unit-mass dynamic body at the origin, friction 0.5,
+    // restitution 0.4, angular damping 0.05, full gravity, no filter.
+    // @func 0x0091FB50 hkpRigidBodyCinfo::hkpRigidBodyCinfo
+    BodyInfo() = default;
+
     Shape shape;
     ape::Matrix34 transform = IdentityFrame();
     MotionType motionType = MotionType::Dynamic;
@@ -316,6 +321,18 @@ public:
     float Mass() const { return m_mass; }
     // @func 0x0091D618 hkpRigidBody::setMass
     void SetMass(float mass) { m_mass = mass > 0.0f ? mass : 1.0f; }
+    // hkpRigidBody::setMassInv: the motion takes the inverse mass (0 = immovable,
+    // which the PC body keeps as its unit-mass fallback).
+    // @func 0x0091D5D4 hkpRigidBody::setMassInv
+    void SetMassInv(float massInv) { SetMass(massInv > 0.0f ? 1.0f / massInv : 0.0f); }
+    // hkpRigidBody::setInertiaLocal / setInertiaInvLocal hand the body-space inertia
+    // tensor (or its inverse) to the motion. The PC solver derives rotation response
+    // from the shape, so the tensor is only kept for callers that read it back.
+    // @func 0x0091D590 hkpRigidBody::setInertiaLocal
+    void SetInertiaLocal(const ape::Matrix34& inertia) { m_inertiaLocal = inertia; m_inertiaIsInverse = false; }
+    // @func 0x0091D54C hkpRigidBody::setInertiaInvLocal
+    void SetInertiaInvLocal(const ape::Matrix34& inertiaInv) { m_inertiaLocal = inertiaInv; m_inertiaIsInverse = true; }
+    const ape::Matrix34& InertiaLocal(bool& isInverse) const { isInverse = m_inertiaIsInverse; return m_inertiaLocal; }
     float Friction() const { return m_friction; }
     // @func 0x0091D694 hkpEntity::setFriction
     void SetFriction(float value) { m_friction = value; }
@@ -370,6 +387,8 @@ private:
     ape::Vec3 m_angularVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
     MotionType m_motionType;
     float m_mass, m_friction, m_restitution, m_linearDamping, m_angularDamping, m_gravityFactor;
+    ape::Matrix34 m_inertiaLocal = IdentityFrame();
+    bool m_inertiaIsInverse = false;
     uint8_t m_qualityType;
     float m_maxLinearVelocity = 200.0f;
     float m_maxAngularVelocity = 200.0f;
@@ -397,6 +416,8 @@ public:
     virtual ~PhantomListener() = default;
     virtual void OverlapAdded(Phantom& phantom, WorldObject& other) = 0;
     virtual void OverlapRemoved(Phantom& phantom, WorldObject& other) = 0;
+    // The phantom is being destroyed (hkpPhantomListener::phantomDeletedCallback).
+    virtual void PhantomDeleted(Phantom& phantom) { (void)phantom; }
 };
 
 enum class PhantomKind : uint8_t {

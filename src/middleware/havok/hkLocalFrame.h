@@ -4,10 +4,23 @@
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
 
+#include <vector>
+
 namespace hk {
+
+class LocalFrame;
+
+// hkLocalFrameCollector: receives the frames a nearby-frames query finds.
+class LocalFrameCollector : public ReferencedObject {
+public:
+    virtual void addFrame(const LocalFrame* frame, float distance) = 0;
+};
 
 class LocalFrame : public ReferencedObject {
 public:
+    // Reports this frame and its descendants whose origin lies within maxDistance of
+    // `target` (given in this frame's parent space).
+    virtual void getNearbyFrames(const Vector4& target, float maxDistance, LocalFrameCollector& collector) const = 0;
     virtual void getLocalTransform(Transform& out) const = 0;
     virtual void setLocalTransform(const Transform& t) = 0;
     // The frame's origin in its parent's space.
@@ -20,9 +33,11 @@ public:
     void setLocalTransform(const Transform& t) override;
     // @func 0x007EE6A4 hkSimpleLocalFrame::getLocalPosition
     void getLocalPosition(Vector4& out) const override { out = m_transform.translation; }
+    void getNearbyFrames(const Vector4& target, float maxDistance, LocalFrameCollector& collector) const override;
 
 private:
     Transform m_transform;
+    std::vector<LocalFrame*> m_children;   // +0x50
 };
 
 } // namespace hk

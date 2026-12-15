@@ -168,6 +168,7 @@ void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 // @func 0x0082AB00 hkBinaryTagfileReader::~hkBinaryTagfileReader
 // @func 0x0083DEE0 hkXmlTagfileReader::~hkXmlTagfileReader
 // @func 0x0084ACEC hkSerializeDeprecated::~hkSerializeDeprecated
+// @func 0x0084AAF0 hkSerializeDeprecated::~hkSerializeDeprecated (second copy, ahead of the file's static initialiser)
 // @func 0x00884D38 hkpDefaultConvexListFilter::~hkpDefaultConvexListFilter
 // @func 0x00897E68 hkpBvTreeShape::~hkpBvTreeShape
 // @func 0x008A5FF0 hkpMultiSphereShape::~hkpMultiSphereShape

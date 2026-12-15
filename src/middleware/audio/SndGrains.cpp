@@ -2,9 +2,11 @@
 #include "middleware/audio/SndGrains.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndDucker.h"
+#include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndRound26.h"
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndHandles.h"
@@ -563,6 +565,152 @@ int32_t WaitForSyncEvent(Instance* s, const GrainList*, uint8_t* data) {
     return 1;
 }
 
+namespace {
+
+// Effect / parameter records that may follow a stream sound's header: {type, size} chains
+// ended by type 0.
+const r16::VoiceEffectRecord* FindRecord(const r16::VoiceEffectRecord* first, int32_t type) {
+    for (const auto* r = first; r && r->type_0 != 0;
+         r = reinterpret_cast<const r16::VoiceEffectRecord*>(reinterpret_cast<const uint8_t*>(r) + r->size_4))
+        if (r->type_0 == type) return r;
+    return nullptr;
+}
+struct DeferRecord : r16::VoiceEffectRecord {  // type 8
+    uint32_t enabled_8;
+};
+struct ChannelLevelBytes : r16::VoiceEffectRecord {  // type 3: 0..127 or register selectors
+    uint8_t pad_8[2];
+    uint8_t count_A;
+    uint8_t pad_B;
+    int8_t levels_C[16];
+};
+struct ChannelLevelFloats : r16::VoiceEffectRecord {  // type 9: >= 0 literal, < 0 selector
+    float levels_8[16];
+};
+
+// A 0..127 parameter (literal, register or random) as a 0..1 level.
+float ParamLevel(const Instance* s, int8_t value) {
+    const int32_t v = r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(s), value);
+    return float(std::min(v, 127)) / 127.0f;
+}
+// A float channel level: non-negative values are used as they are; negative ones select a
+// register (scaled from 0..127) or, for -5 and below -69, a random 0..1 value.
+float FloatLevel(const Instance* s, float value) {
+    if (value >= 0.0f) return value;
+    const int32_t selector = -static_cast<int32_t>(value);
+    if (selector == 5 || selector >= 0x46) return float(small2::R250Next() % 0x10000) * (1.0f / 65536.0f);
+    return ParamLevel(s, static_cast<int8_t>(-selector));
+}
+
+}  // namespace
+
+// @func 0x006DFC80 BuildStreamPlayParams
+// Fills the MultiStream play request for the stream sound record a Stream grain points at:
+// file path ("<root>/<name>"), priority, volume and volume curve, pitch and pan, stream
+// mode bits, the optional extra and effect blocks, per-channel levels and the owner's
+// positional parameters.
+void BuildStreamPlayParams(Instance* s, const GrainList* list, const uint8_t* grain, valloc::StreamPlayParams* out) {
+    auto* bank = static_cast<SoundBank*>(s->bank_240);
+    const uint32_t offset = (uint32_t(grain[1]) << 16) | (uint32_t(grain[2]) << 8) | grain[3];
+    const auto* sound =
+        reinterpret_cast<const valloc::StreamSoundRecord*>(static_cast<const uint8_t*>(BankSection34(bank)) + offset);
+    const auto* soundBytes = reinterpret_cast<const uint8_t*>(sound);
+
+    // The header grows by the optional level fields.
+    uint32_t header = 0x24;
+    if (sound->flags_E & 0x4000) header += 4;
+    if (sound->flags_E & 0x8000) header += 8;
+    const bool hasExtra = (sound->streamFlags_14 & 0x40) != 0;
+
+    out->owner_0 = s;
+    out->grain_4 = grain;
+    out->field_1DC = sound->streamFlags_14;
+    out->sound_1F4 = sound;
+    out->extra_1F8 = hasExtra ? soundBytes + header : nullptr;
+    out->effects_1FC = (sound->flags_E & 0x100)
+                           ? reinterpret_cast<const r16::VoiceEffectRecord*>(soundBytes + header + (hasExtra ? 0x24 : 0))
+                           : nullptr;
+    const auto* defer = static_cast<const DeferRecord*>(FindRecord(out->effects_1FC, 8));
+    const bool deferEnabled = defer && defer->enabled_8 != 0;
+
+    uint32_t mode = (sound->flags_E & 0x10) ? 4 : 0;
+    if (!(sound->flags_E & 1)) mode |= 8;
+    if (sound->flags_E & 0x200) mode |= 0x10;
+    out->streamMode_1D8 = mode;
+    out->userData_1F0 = s->streamUserData_21C;
+
+    out->pitch_1E0 = ParamLevel(s, sound->volume_1);
+    out->pan_1E4 = static_cast<int32_t>(r26::ResolvePanAngle(s, reinterpret_cast<const r26::PanSource*>(sound)));
+
+    // NOTE: the api handler table doubles as the table of file roots here.
+    const char* root = sound->rootIndex_20 < 16 ? static_cast<const char*>(r8::g_apiHandlers[sound->rootIndex_20]) : nullptr;
+    if (!root) root = "/app_home";
+    const auto* name = static_cast<const char*>(BankSection24ItemB(bank, reinterpret_cast<const BankItem10*>(sound)));
+    SafeSNPrintf(out->path_204, sizeof(out->path_204), "%s/%s", root, name);
+    out->path_8 = out->path_204;
+    out->field_C = 0;
+    out->deferred_10 = (out->field_1DC & 0x10) ? 1 : 0;
+    out->field_14 = sound->field_18;
+    out->field_18 = sound->field_1C;
+    out->ownerField8_24 = s->field_8;
+
+    uint32_t flags = 0;
+    if (sound->flags_E & 0x20) flags |= 2;
+    if ((out->field_1DC & 0x20) && (out->field_1DC & 0x10)) flags |= 8;
+    if (deferEnabled) flags |= 0x20;
+    if (s->flags_4 & 0x200000) flags |= 1;
+    if (s->flags_4 & 0x400000) flags |= 0x10;
+    out->flags_28 = flags;
+    out->priority_2D = sound->priority_0;
+    static constexpr float kVolumeCurve[4] = {0.0f, 0.2f, 0.5f, 1.0f};
+    out->volume_30 = kVolumeCurve[(sound->flags_E >> 1) & 3];
+    out->group_2C = list->group_1;
+    out->field_FC = 0xDC;
+    out->field_100 = 0x3C;
+    out->field_34 = sound->field_A;
+    out->field_36 = sound->field_C;
+    out->ownerVolume_10C = s->volume_120;
+    out->ownerField12C_110 = s->field_12C;
+    out->ownerField13C_114 = s->field_13C;
+    std::memcpy(&out->positional_124, &s->positional_168, sizeof(out->positional_124));
+
+    out->channelCount_38 = 12;
+    for (int i = 0; i < 16; ++i) {
+        out->channelLevels_3C[i] = 1.0f;
+        out->channelUserData_7C[i] = s->userData_130;
+    }
+    if (out->effects_1FC) {
+        if (const auto* floats = static_cast<const ChannelLevelFloats*>(FindRecord(out->effects_1FC, 9))) {
+            for (int i = 0; i < 16; ++i) out->channelLevels_3C[i] = FloatLevel(s, floats->levels_8[i]);
+        } else if (const auto* bytes = static_cast<const ChannelLevelBytes*>(FindRecord(out->effects_1FC, 3))) {
+            const int count = std::min<int>(bytes->count_A, 16);
+            for (int i = 0; i < 16; ++i) out->channelLevels_3C[i] = i < count ? ParamLevel(s, bytes->levels_C[i]) : 0.0f;
+        }
+    }
+
+    out->streamChild_200 = s->streamChild_248;
+    if (!out->streamChild_200) out->field_1DC &= ~0xEu;
+}
+
+// @func 0x006E05D8 Stream
+// Starts the stream sound the grain names as a child of the instance (once per instance).
+// A sound started paused pauses its whole tree from the root.
+int32_t Stream(Instance* s, const GrainList* list, uint8_t* data) {
+    if (!r26::g_streamPlugin) return 0;
+    Trace(s, " Stream");
+    if (s->flags_4 & 0x20) return 0;
+    s->flags_4 |= 0x10;
+    valloc::StreamPlayParams params{};
+    BuildStreamPlayParams(s, list, data, &params);
+    if (const uint32_t child = r26::g_streamPlugin->startStream_0(&params)) hand::AttachChild(s, child);
+    if (params.flags_28 & 1) {
+        Instance* root = s;
+        while (root->parent_228) root = root->parent_228;
+        hand::PauseSound(root->handle_0);
+    }
+    return 0;
+}
+
 // @func 0x006E07E0 StreamMultiTrackVolumesEx
 // Sets the volume of each track of the instance's stream child. The bank record holds a
 // 16-bit track mask (+2), 16 volumes (+4, 0..127 or a register reference: -1..-4 local,
@@ -773,7 +921,7 @@ constexpr Handler kHandlers[0x34] = {
     IncrementRegister, DecrementRegister, TestRegister, Marker,               // 0x20
     GotoMarker, GotoRandomMarker, WaitForVoices, PlayCycle,                   // 0x24
     AddRegister, KeyOffVoices, SilenceVoices, OnStopMarker,                   // 0x28
-    CopyRegister, nullptr /* Stream */, GotoRandomMarkerEx, Delay,                       // 0x2C
+    CopyRegister, Stream, GotoRandomMarkerEx, Delay,                       // 0x2C
     RandomPlayEx, StreamMultiTrackVolumes, StreamMultiTrackVolumesEx, WaitForSyncEvent,              // 0x30
 };
 }  // namespace

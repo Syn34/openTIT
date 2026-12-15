@@ -86,11 +86,17 @@ public:
 // hkpShapeCollection: a shape that is itself the container of its children.
 class ShapeCollection : public Shape, public ShapeContainer {
 public:
+    // hkpShapeCollection::CollectionType
+    enum class CollectionType : std::uint8_t { List = 0, ExtendedMesh = 1, TriSampledHeightField = 2, User = 3, SimpleMesh = 4, MeshShape = 5, ConvexPieceMesh = 6, CompressedMesh = 7, Bv = 8, Max = 9 };
+    ShapeCollection() = default;
+    // Welding on; the shape type and collection kind as given.
+    ShapeCollection(std::uint8_t type, CollectionType collectionType);
     const ShapeContainer* getContainer() const override { return this; }
     bool isWeldingEnabled() const override;
 
 protected:
     bool m_disableWelding = false;   // +0x14
+    CollectionType m_collectionType = CollectionType::User;   // +0x15
 };
 
 // hkpExtendedMeshShape: triangle subparts (strided user meshes) and shape subparts

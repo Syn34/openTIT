@@ -17,6 +17,7 @@
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpace.h"
+#include "middleware/navpower/NavSweepPrune.h"
 
 namespace navpower::replay { struct RadiusData; struct AsyncSimSpec; }
 
@@ -60,6 +61,7 @@ struct IdObjectMap {
 };
 struct NavigatorSettings {
     // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
+    spatial::PodArray<sap::SpaceNavigators*> spaces_4{};  // one per space with navigators
     uint32_t field_14 = 0, field_18 = 0, field_1C = 0, field_20 = 0;
     int32_t navigatorCount_24 = 0;
     int32_t repulsorCount_28 = 0;
@@ -73,6 +75,9 @@ struct NavigatorSettings {
     void DestroyAll();
     // Start of the navigator module: registers its replay decoder and resets the counters.
     void Start();
+    // Component notification for a new space (vtable slot 5): gives the space its
+    // navigator module (slot kNavigatorModule).
+    void AttachToSpace(Space* space);
 };
 struct MoverSettings {
     // Mover module object (vtable 0x00F2C568, 0x34 bytes); fields not listed start zeroed.
@@ -180,6 +185,8 @@ extern bool g_simulating;  // NOTE: system +0x2C -> +0x10
 struct Repulsor {
     virtual ~Repulsor() = default;
     Space* space_8 = nullptr;
+    sap::Axes* broadphase_C = nullptr;  // broadphase the repulsor's box lives in
+    Vec3 pos_10{};                      // space local
     Vec3 vel_1C{};
     float radius_28 = 0;        // RadiusData, validated
     float outerCushion_2C = 0;
@@ -188,7 +195,12 @@ struct Repulsor {
     int32_t type_38 = 0;
     float multiplier_3C = 0;
     uint32_t identityFlags_40 = 0;
+    float boxRadius_4C = 0;              // half extent of the broadphase box
+    sap::Box* box_54 = nullptr;
     uint32_t replayId_74 = 0;
+
+    // Locked API entry: moves the repulsor to a world position.
+    void SetPos(const Vec3& worldPos);
 
     void SetVel(const Vec3& worldVel);
     void SetBulk(float bulk);

@@ -19,7 +19,7 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/gameplay/StateMachine.h"
 
-namespace sly::camera { class DefaultCameraMode; }
+namespace sly::camera { class DefaultCameraMode; class CrawlCameraMode; }
 namespace sly::components { class BinocucomComponent; }
 namespace ape::world { class ApeSplineInstance; }
 namespace agl { class AglMaterial; }
@@ -353,6 +353,8 @@ public:
     // Entity.Character.Attach.SidleInterpTimeMax, then becomes the rail
     // state (layer 0 state 3, layer 1 state 10).
     bool HandleState17(const StateMessage& msg);
+    bool HandleState18(const StateMessage& msg);   // crawl space (ground step 10)
+    bool HandleState19(const StateMessage& msg);   // pick up (ground step 11)
     // Entry 15: using the binocucom (0x0013FE78): raise clip, open the view,
     // aim and shoot (layer 3: reload), put away.
     bool HandleState15(const StateMessage& msg);
@@ -365,7 +367,21 @@ public:
     // attacking cut the landing short once LandTimeMin has passed.
     bool HandleState10(const StateMessage& msg);
     bool HandleState11(const StateMessage& msg);
+    // Entry 12: the stealth takedown of the sneak target (0x0013D618):
+    // layer 2 steps 0 line up, 1 knock out, 2 finish, 5 the character's
+    // takedown script, 6 script over.
+    bool HandleState12(const StateMessage& msg);
+    // Entry 14: ground step 6, using an interactive object (the target in
+    // the layer 1 data) (0x0013F828).
+    bool HandleState14(const StateMessage& msg);
+    // Entry 22: ground step 14, the slam of the carried object or character
+    // (0x00146230): layer 2 steps 0 wind up, 1 release.
+    bool HandleState22(const StateMessage& msg);
+    // Entry 48: climb step "attach", the jump from the ground onto the wall
+    // ahead (0x0015F298): layer 2 steps 0 find the wall, 1 travel.
+    bool HandleState48(const StateMessage& msg);
     bool HandleState43(const StateMessage& msg);
+    bool HandleState44(const StateMessage& msg);   // ledge hang attach kind
     // Layer 0 state 3, attached to a spline: hands every message to the
     // attach kind handler (33 + layer 1 state) and runs what all kinds share.
     bool HandleState3(const StateMessage& msg);
@@ -379,10 +395,17 @@ public:
     // attach spline (Attach.QueueTimeMax / AutoTimeMin) and the attack and
     // shoot input; landing enters the land state.
     bool HandleState1(const StateMessage& msg);
+    // Entry 0: standing on the ground (0x00131798), the parent of the
+    // ground steps (entries 8 and up by layer 1). Turns and moves the body
+    // for the step (GroundOrient / GroundDrive).
+    bool HandleState0(const StateMessage& msg);
+    ape::Vec3 GroundOrient(float dt);
+    void GroundDrive(float dt, const ape::Vec3& facing);
     bool HandleState33(const StateMessage& msg);
     bool HandleState34(const StateMessage& msg);
     bool HandleState35(const StateMessage& msg);   // states 35 (pole) and 36 (chain)
     bool HandleState37(const StateMessage& msg);
+    bool HandleState38(const StateMessage& msg);   // hook swing attach kind
     bool HandleState40(const StateMessage& msg);
     bool HandleState41(const StateMessage& msg);
     bool HandleState42(const StateMessage& msg);   // spring attach kind
@@ -413,6 +436,7 @@ public:
     // attack's velocity switches to the physics input and ends (layer 1
     // state 0) once the combat component stops attacking (0x0014CB70).
     bool HandleState28(const StateMessage& msg);
+    bool HandleState29(const StateMessage& msg);   // air throw
     // Entry 54: attack from the wall: on the first frame it queues the
     // "<definition>_Attack_WallClimb" attack, afterwards it waits for the
     // attack to end and goes back to climbing (layer 1 state 1). Falls when
@@ -625,6 +649,7 @@ public:
     EntityComponent* cachedComponents[3] = {};      // 0x18C cleared on release (see slots 15/16/94)
     void* animScript198 = nullptr;                  // 0x198 orphaned on release
     void* animScript19C = nullptr;                  // 0x19C
+    camera::CrawlCameraMode* crawlCamera = nullptr; // 0x1A0 pushed while crawling (HandleState18)
     Entity* reference1A4 = nullptr;                 // 0x1A4 counted
     Entity* carried = nullptr;                      // 0x1A8 entity held in the hands (counted)
     Entity* reference1AC = nullptr;                 // 0x1AC counted
@@ -739,6 +764,10 @@ public:
     float climbCornerT = 0.0f;
     float climbCornerRate = 0.0f;
     bool climbCornerLanding = false;
+    // Wall frame the jump onto a wall ends in (HandleState48). NOTE: the
+    // original keeps it in the wall climb component (+0xC0); the jump shares
+    // climbCornerT / climbCornerRate / climbCornerLanding with the corner.
+    ape::Matrix34 climbAttachFrame{};
     // Slide speed down the wall (HandleState53). NOTE: the original keeps it
     // in WallClimbComponent::field_100 (+0x100, a float).
     float climbSlideSpeed = 0.0f;

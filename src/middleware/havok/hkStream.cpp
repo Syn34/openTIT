@@ -448,6 +448,13 @@ int BufferedStreamWriter::tell() const
 
 // -- hkStackTracer -------------------------------------------------------------
 
+// @func 0x007E18C0 hkStackTracer::create (singleton instance)
+StackTracer& StackTracer::getInstance()
+{
+    static StackTracer s_instance;
+    return s_instance;
+}
+
 // @func 0x007E1A78 hkStackTracer::~hkStackTracer
 // @func 0x007E1A10 hkStackTracer::~hkStackTracer (deleting)
 StackTracer::~StackTracer() = default;

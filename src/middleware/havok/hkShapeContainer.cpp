@@ -12,6 +12,13 @@ int ShapeContainer::getNumChildShapes() const
     return count;
 }
 
+// @func 0x008EE5D8 hkpShapeCollection::hkpShapeCollection
+ShapeCollection::ShapeCollection(std::uint8_t type, CollectionType collectionType)
+    : m_disableWelding(false), m_collectionType(collectionType)
+{
+    m_type = type;
+}
+
 // @func 0x0088D0B8 hkpShapeCollection::isWeldingEnabled
 // @func 0x0088D0B0 hkpShapeCollection::isWeldingEnabled (thunk via hkpShapeContainer)
 bool ShapeCollection::isWeldingEnabled() const { return !m_disableWelding; }

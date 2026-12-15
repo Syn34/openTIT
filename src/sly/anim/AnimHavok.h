@@ -215,6 +215,10 @@ struct HkaPose {
 // towards a model-space target, `iterations` passes with `gain`
 // (constructor 0x00A3CBC0, solve 0x00A3CBE8).
 struct HkCcdIkSolver {
+    // @func 0x00A3CBC0 hkaCcdIkSolver::hkaCcdIkSolver
+    explicit HkCcdIkSolver(int32_t numIterations = 8, float solverGain = 0.5f)
+        : iterations(numIterations), gain(solverGain) {}
+
     struct Constraint {           // hkaCcdIkSolver::IkConstraint (0x20 bytes)
         int16_t startBone = -1;   // +0x00
         int16_t endBone = -1;     // +0x02

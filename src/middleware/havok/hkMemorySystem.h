@@ -40,6 +40,14 @@ public:
 
 class MemorySystem {
 public:
+    // hkMemorySystem::FrameInfo: per-frame memory settings; the solver buffer is the
+    // one block the constraint solver works in.
+    struct FrameInfo {
+        // @func 0x007D3B6C hkMemorySystem::FrameInfo::FrameInfo
+        explicit FrameInfo(int solverBufferSize = 0) : m_solverBufferSize(solverBufferSize) {}
+        int m_solverBufferSize;
+    };
+
     virtual ~MemorySystem() = default;
     // Collects the calling thread's caches, then the shared heap.
     virtual void garbageCollectThread(MemoryRouter& router) {}

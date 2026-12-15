@@ -1,3 +1,5 @@
+#include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavRound23.h"
 
 #include <algorithm>
@@ -1115,6 +1117,9 @@ float g_jumpDefaultDuration = 0.0f;
 
 void JumpingBehavior::CurrentTransform(small3::Mat44* out) const { small3::BuildTransform(*out, rotation_78, position_60); }
 
+// @func 0x006BDA70 JumpingBehavior::Slot20
+void JumpingBehavior::Slot20() {}
+
 // @func 0x006BDE0C JumpingBehavior::ComputeArc
 void JumpingBehavior::ComputeArc(const small3::Mat44& from, const small3::Mat44& to, const float* speed) {
     defaultSpeed_4C = jumperTune_4->jumpSpeed_0 * agent_8->SpeedScale();
@@ -1763,6 +1768,72 @@ bool NavigatorGoal::GoalAreaNormal(Vec3* out) {
     if (!area) return false;
     *out = AreaNormal(*area);
     return true;
+}
+
+bool g_recordNavigatorTrails = false;
+
+// @func 0x006C2760 NavigatorGoal::SetBodyEnabled
+void NavigatorGoal::SetBodyEnabled(bool enable) {
+    if (!enable) {
+        delete body_A8;
+        body_A8 = nullptr;
+        return;
+    }
+    if (body_A8) return;
+    const float halfCushion = tune_5C.radiusCushion * 0.5f;
+    void* mem = r8::Memory().Allocate(sizeof(sap::Body), r8::g_quadCategory);
+    // NOTE: the original passes the tune word at +0x30 as the identity flags and +0x34 as the
+    // blockage flags (the tune's field names may be swapped).
+    body_A8 = ::new (mem) sap::Body(const_cast<area::Space*>(space_8), position_14, small::g_defaultVector,
+                                    Vec3{tune_5C.radius, halfCushion, halfCushion}, tune_5C.detectionRadius,
+                                    tune_5C.repulsorBlockageFlags, tune_5C.repulsorIdentityFlags, 0);
+    body_A8->bulk_34 = tune_5C.bulk;
+    // The navigator answers for the body: always active, moved and positioned by it.
+    body_A8->state_60 = [](void* user, uint32_t* out) { small::ReportBusy(user, reinterpret_cast<int*>(out)); };
+    body_A8->move_64 = [](void* user, const Vec3& velocity, float dt) {
+        static_cast<NavigatorGoal*>(user)->Move(velocity, dt);
+    };
+    body_A8->position_68 = [](Vec3* out, void* user) { *out = static_cast<NavigatorGoal*>(user)->position_14; };
+    body_A8->user_6C = this;
+}
+
+// @func 0x006C2A74 NavigatorGoal::Move
+void NavigatorGoal::Move(const Vec3& velocity, float dt) {
+    // NOTE: the original also returns early for a null navigator.
+    position_14 = {position_14.x + dt * velocity.x, position_14.y + dt * velocity.y, position_14.z + dt * velocity.z};
+    if (body_A8) body_A8->SetPosition(position_14);
+    targets_B0.SetFirst(position_14, nullptr);
+}
+
+// @func 0x006C2C9C NavigatorGoal::SetPos
+void NavigatorGoal::SetPos(const Vec3& pos) {
+    requestedPos_20 = pos;
+    targets_B0.SetFirst(pos, nullptr);
+    position_14 = *targets_B0.ResolvedFirstPoint();
+    if (body_A8) body_A8->SetPosition(position_14);
+    if (trail_1E4) trail_1E4->Add(position_14);
+}
+
+// @func 0x006C2D84 NavigatorGoal::UpdateVelocity
+void NavigatorGoal::UpdateVelocity(float dt) {
+    if (dt == 0.0f) return;
+    if (g_recordNavigatorTrails) {
+        if (!trail_1E4) {
+            void* mem = r8::Memory().Allocate(sizeof(r22::PositionTrail), r8::g_quadCategory);
+            trail_1E4 = new (mem) r22::PositionTrail();
+        }
+    } else if (trail_1E4) {
+        r8::Memory().Free(trail_1E4);
+        trail_1E4 = nullptr;
+    }
+    constexpr float kMinStep = 1.0842022e-19f;  // 2^-63
+    if (dt > kMinStep)
+        velocity_50 = {(position_14.x - previousPos_44.x) / dt, (position_14.y - previousPos_44.y) / dt,
+                       (position_14.z - previousPos_44.z) / dt};
+    else
+        velocity_50 = small::g_defaultVector;
+    previousPos_44 = position_14;
+    if (body_A8) body_A8->velocity_1C = velocity_50;
 }
 
 // @func 0x006C1CC0 NavigatorGetPos

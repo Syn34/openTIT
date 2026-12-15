@@ -1,8 +1,11 @@
 // Teardown of the pair / constraint collision filters (see hkPairCollisionFilter.h).
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkWorldListeners.h"
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsWorld.h"
+
+#include <algorithm>
 
 namespace hk {
 
@@ -124,6 +127,15 @@ int PairCollisionFilter::enableCollisionsBetween(const void* entityA, const void
 // constraint between two bodies in a world stops their collisions; with no
 // collision agents on the PC the world only needs its critical operations
 // bracketed (queued changes run when the bracket closes).
+// @func 0x00907BDC hkpConstraintCollisionFilter::init
+void ConstraintCollisionFilter::init(sly::physics::World* world)
+{
+    ConstraintListener* self = this;
+    const auto& listeners = constraintListeners(world);
+    if (std::find(listeners.begin(), listeners.end(), self) == listeners.end())
+        addConstraintListener(world, self);
+}
+
 // @func 0x00907C84 hkpConstraintCollisionFilter::constraintAddedCallback
 // @func 0x00907C7C hkpConstraintCollisionFilter::constraintAddedCallback (thunk via constraint listener)
 void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint* constraint)
@@ -599,6 +611,13 @@ bool DisableEntityCollisionFilter::isCollidableCollisionEnabled(const Collidable
             return false;
     }
     return true;
+}
+
+// @func 0x009DB4A0 hkpDisableEntityCollisionFilter::isCollisionEnabled (thunk via collidable/collidable filter)
+bool DisableEntityCollisionFilter::isCollidableCollisionEnabledFromBase(const CollidableCollidableFilter* base,
+                                                                        const Collidable& a, const Collidable& b)
+{
+    return static_cast<const DisableEntityCollisionFilter*>(base)->isCollidableCollisionEnabled(a, b);
 }
 
 // @func 0x009DB7D0 hkpDisableEntityCollisionFilter::entityRemovedCallback (thunk via entity listener)

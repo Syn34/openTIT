@@ -6,6 +6,7 @@
 // not need to change is passed straight to the child it owns.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkCollisionInput.h"
@@ -130,6 +131,35 @@ private:
     CollisionAgent* m_childAgent = nullptr;            // +0x10, null while apart
 };
 
+// hkpShapeCollectionAgent: body A is a shape collection; one child agent per child key
+// collides that child (in A's frame, under A in the body hierarchy) against B.
+class ShapeCollectionAgent : public CollisionAgent {
+public:
+    struct KeyAgentPair {
+        ShapeKey key;
+        CollisionAgent* agent;
+    };
+
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
+    void cleanup(CollisionConstraintOwner& owner) override;
+    void invalidateTim(const CollisionInput& input) override;
+    void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
+
+    std::vector<KeyAgentPair> m_agents;   // +0x0C
+
+private:
+    // Runs `fn(childBody, agent)` for each child agent (stopping when it returns false).
+    template <class Fn>
+    void forEachChild(const CdBody& a, Fn&& fn) const;
+};
+
 // hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
 // each pair the right way round to the real collector and adopts its early-out.
 class SymmetricAgentFlipBodyCollector : public CdBodyPairCollector {
@@ -157,6 +187,28 @@ public:
     static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                                  CdPointCollector& castCollector, CdPointCollector* startCollector);
 };
+
+// hkpSymmetricAgent<hkpShapeCollectionAgent>: the collection is body B; the collection
+// agent runs with the bodies swapped and the results are turned back round.
+class SymmetricShapeCollectionAgent : public ShapeCollectionAgent {
+public:
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
+};
+
+// The agent3 (agent stream) entry points the collision dispatcher registers for pairs
+// that never collide: the entry gets no stream command and takes no data.
+// NOTE: names follow the hkAgent3 function slots they fill (create / destroy / process).
+namespace NullAgent3 {
+struct AgentEntry {
+    std::uint8_t streamCommand;
+};
+void* create(const void* input, AgentEntry* entry, void* freeMemory);
+void destroy(AgentEntry* entry, void* agentData, void* contactMgr, void* constraintOwner, void* dispatcher);
+void* process(const void* input, AgentEntry* entry, void* agentData);
+} // namespace NullAgent3
 
 // hkpContactMgr: receives the contact points an agent produces.
 class ContactMgr : public ReferencedObject {

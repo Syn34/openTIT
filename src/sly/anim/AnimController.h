@@ -102,6 +102,8 @@ struct alignas(16) AnimFootIkSetup {
 // console; the PC keeps its setup for the pose code).
 class AnimFootIkSolver : public AnimRecordObject {
 public:
+    // A copy of the setup and fresh state: no weight yet, no previous ground.
+    // @func 0x00A3D570 hkaFootPlacementIkSolver::hkaFootPlacementIkSolver
     explicit AnimFootIkSolver(const AnimFootIkSetup& s) : setup(s) {}
     AnimFootIkSetup setup;
     FootIkState state;   // PC solver state between frames (on/off weight, smoothed ground)

@@ -81,6 +81,7 @@ struct Mover {
     // optional ground probe (+0x284).
     r23::BehaviourAgent agent_138{};
     uint32_t replayId_140 = 0;
+    bool agentFlag_144 = false;
     Mover* self_194 = nullptr;
     r13::LinkTraversal* link_198 = nullptr;  // link being traversed, if any
     uint32_t flockId_1A0 = 0;
@@ -93,11 +94,14 @@ struct Mover {
     refs::RefBlock* leader_2A0 = nullptr;    // counted reference to the leader mover
     float followWeight_2A4 = 1.0f;
     small::Vec3 followOffset_2A8{};
+    uint32_t field_2B4 = 0;
     float speedX_2B8 = 0;
     float slowTime_2BC = 0;
+    float field_2C0 = 1.0f, field_2C4 = 0;   // NOTE: agent +0x188/+0x18C, purpose unknown
     float timer_2C8 = 0;  // NOTE: kept in step between overlapping movers; purpose unknown
     small::Vec3 externalForce_2CC{};
     float speed_2D8 = 0;
+    small::Vec3 field_2DC{};                  // NOTE: agent +0x1A4, starts at the default vector
     bool forceClientMotion_2E8 = false;
     bool skidTurnAllowed_2E9 = false;
     uint32_t replayIdCopy_2EC = 0;
@@ -172,6 +176,10 @@ struct Mover {
     // Drops the leader reference and puts the follow state (+0x288..+0x2B4) back to its
     // defaults. NOTE: the original runs on the follow-state block itself (mover + 0x288).
     void ResetFollowState();
+    // Agent part constructor (+0x138): binds space, tune and replay id, resets the surface
+    // point, surface contact, facing and follow state, creates the route state (target pair)
+    // on the tune's plan layer and, when the tune asks for ground probing, the ground probe.
+    void ConstructAgent(api::Space* space, const replay::MoverTune* tune, uint32_t replayId);
 
     void SetDebugName(const char* name);
     // Client motion mode: the client reports the velocity and turn speed (degrees per

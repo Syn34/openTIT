@@ -5,7 +5,10 @@
 #include <atomic>
 #include <cstdint>
 
+#include "middleware/audio/SndParams.h"
+
 namespace snd::hand { struct SoundInstance; }
+namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; }
 
 namespace snd::valloc {
 
@@ -19,11 +22,26 @@ struct HwVoice {
 
 // Synth voice context: up to two hardware voices plus the free-pool it returns to.
 struct SynthVoiceContext {
-    uint8_t pad_0[0x60];
+    // Output taps: the main one and up to three extra (pan code, elevation in degrees,
+    // level, spread).
+    float level_0;
+    float spread_4;
+    float sendLevel_8[3];   // default aux send levels and destinations (aux bus index)
+    uint32_t sendDest_14[3];
+    uint32_t pan_20;
+    uint32_t elevationDeg_24;
+    uint32_t pad_28;
+    uint32_t extraTaps_2C;
+    uint32_t tapPan_30[3];
+    uint32_t tapElevationDeg_3C[3];
+    float tapLevel_48[3];
+    float tapSpread_54[3];
     int32_t bufferId_60;    // buffer the voice was last fed
     uint32_t submitFrame_64;
     uint8_t pool_68;        // index of the free-context pool this context belongs to
-    uint8_t pad_69[3];
+    uint8_t pad_69;
+    uint8_t mixDirty_6A;    // set when the mix changed
+    uint8_t pad_6B;
     HwVoice* primary_6C;
     HwVoice* secondary_70;  // optional (stereo pair)
 };
@@ -38,6 +56,34 @@ void SynthKeyOffVoice(SynthVoiceContext* ctx);
 void SynthSilenceVoice(SynthVoiceContext* ctx);
 // Stops the context's hardware voices and returns the context to its free pool.
 void ReleaseVoiceContext(SynthVoiceContext* ctx);
+// snd_SynthKeyOnVoice: sends the context's output taps (azimuth from the pan code,
+// elevation, level, spread) to its submix voice when it has one, otherwise to the synth
+// voice's own panner (layout by sampler type), then keys the synth voice on.
+void SynthKeyOnVoice(SynthVoiceContext* ctx);
+// Mix settings a sound can carry for its voices (only the fields read here).
+struct VoiceMixParams {
+    uint32_t flags_0;          // 0x20: own send levels, 0x40: own send destinations
+    uint8_t pad_4[0x50 - 0x4];
+    float sendLevel_50[3];
+    uint32_t sendDest_5C[3];
+    float level_68;
+    uint8_t pad_6C[0x7C - 0x6C];
+    float spread_7C;
+    uint8_t pad_80[0x9C - 0x80];
+    float tapLevel_9C[3];
+    float tapSpread_A8[3];
+};
+// snd_SynthSetVoiceMix (NOTE: name inferred): routes the three aux sends (to aux buses
+// 0..7) and sets their levels, then the dry level and spread of every output tap, all
+// scaled by `volume` (sends by `sendScale`, levels by `levelScale`, spreads by
+// `spreadScale`, each 0..1). `mix` (optional) overrides the context's defaults; `flags`:
+// 4 mutes the dry taps, 8 mutes the sends, 0x10 enables the mix's spreads.
+void SynthSetVoiceMix(SynthVoiceContext* ctx, float volume, float spreadScale, float levelScale, float sendScale,
+                      const VoiceMixParams* mix, uint32_t flags);
+// Applies a sound's parameter block (filters, distortion, mix) to the voice; null clears
+// the filters and the distortion.
+void SynthSetVoiceParams(SynthVoiceContext* ctx, float volume, float spreadScale, float levelScale, float sendScale,
+                         const VoiceMixParams* params, uint32_t flags);
 
 // snd_SynthGetVoicePlaybackLength: length reported by the voice's sampler module (MP3,
 // MP3 stream or ADPCM by pool type); 0 when the voice was reused or has finished.
@@ -71,9 +117,111 @@ void InitVoiceContextPools();
 
 // Puts a voice slot back into its idle state and clears every pending request bit.
 void ResetVoice(int32_t voice);
+// Voice allocator part of the synth init configuration.
+struct VoiceAllocatorConfig {
+    uint8_t pad_0[0x34];
+    int32_t perTypeVoices_34[5];
+    uint8_t pad_48[0x60 - 0x48];
+    uint32_t voiceCount_60;  // polyphony (at most 512 is used)
+};
+int32_t InitVoiceAllocator(const VoiceAllocatorConfig& config);
+
+// The 0x304-byte play request a Stream grain builds for MultiStream (0x006DFC80).
+struct StreamSoundRecord {  // the sound's bank record (layout of a BankItem10 at +0)
+    int8_t priority_0;
+    int8_t volume_1;              // 0..127 or a register / random selector
+    uint8_t pad_2[2];
+    int16_t pan_4;                // see r26::PanSource
+    uint8_t pad_6[2];
+    int8_t bendDown_8, bendUp_9;  // pitch-bend ranges, semitones
+    uint16_t field_A, field_C;
+    // 0x1: no stream mode 8, 0x6: volume curve (0 none, 1 0.2, 2 0.5, 3 full), 0x10: mode 4,
+    // 0x20: play flag 2, 0x100: effect records follow, 0x200: mode 0x10, 0x4000: own level
+    // 24, 0x8000: own levels 28/2C
+    uint16_t flags_E;
+    uint32_t nameOffset_10;       // file name (BankSection24ItemB)
+    uint32_t streamFlags_14;      // 0x10 deferred, 0x20 ..., 0x40: 0x24-byte extra block follows
+    uint32_t field_18, field_1C;
+    uint32_t rootIndex_20;        // file root (g_streamRoots), default "/app_home"
+    float level_24, level_28, level_2C;
+};
+struct StreamPlayParams {
+    hand::SoundInstance* owner_0;
+    const uint8_t* grain_4;
+    const char* path_8;           // points at path_204
+    uint32_t field_C;
+    uint32_t deferred_10;         // sound stream flag 0x10
+    uint32_t field_14;
+    uint64_t field_18;
+    uint8_t pad_20[4];
+    uint32_t ownerField8_24;
+    uint32_t flags_28;            // 1: start paused, 2: stream mode bit 0, 8: start parameter flag 8, 0x10, 0x20
+    int8_t group_2C;
+    int8_t priority_2D;
+    uint8_t pad_2E[2];
+    float volume_30;
+    uint16_t field_34, field_36;
+    uint32_t channelCount_38;     // always 12 here
+    float channelLevels_3C[16];   // 1.0 unless the sound carries a level record (type 3 or 9)
+    uint32_t channelUserData_7C[16];
+    uint8_t pad_BC[0xFC - 0xBC];
+    uint32_t field_FC;            // 0xDC
+    uint32_t field_100;           // 0x3C
+    uint8_t pad_104[0x10C - 0x104];
+    float ownerVolume_10C;
+    int32_t ownerField12C_110;
+    int32_t ownerField13C_114;
+    uint8_t pad_118[0x124 - 0x118];
+    PositionalParams positional_124;
+    uint32_t streamMode_1D8;      // ORed into Stream::mode_1ED0
+    uint32_t field_1DC;           // the sound's stream flags (bits 1..3 cleared without a child stream)
+    float pitch_1E0;
+    int32_t pan_1E4;
+    uint8_t pad_1E8[0x1F0 - 0x1E8];
+    uint32_t userData_1F0;        // the owner's streamUserData_21C
+    const StreamSoundRecord* sound_1F4;
+    const uint8_t* extra_1F8;  // words +4..+0xF and +0x10..+0x23 go to the stream
+    const r16::VoiceEffectRecord* effects_1FC;
+    void* const* streamChild_200;
+    char path_204[0x100];
+};
+static_assert(sizeof(PositionalParams) == 0xB4, "positional block copied whole");
+struct StreamHandlerView;
+// Applies a play request to the stream behind `handler` (a stream handler's instance):
+// voice pitch, pan, priority, levels and bend ranges, stream mode bits, the envelope and
+// the effect records, then queues the instance's parameter refreshes.
+void ApplyStreamPlayParams(hand::SoundInstance* handler, const StreamPlayParams& params,
+                           const r16::SamplerEnvelope& envelope);
+void ApplyStreamPlayParamsToChildren(hand::SoundInstance* handler, const StreamPlayParams& params,
+                                     const r16::SamplerEnvelope& envelope);
 // Unlinks a voice from the active list, updates group/type counters, releases its synth
 // context (unless `keepContext`) and resets the slot.
 void FreeVoice(int32_t voice, bool keepContext);
+// Puts an allocated voice on the playing list: marks it in use (with its start tick),
+// counts it in its group and flags it for the synth to start (paused when its group is).
+void StartVoice(int32_t voice);
+// Sets the voice's base pitch and sampler envelope and starts it (owner must match).
+void StartVoiceWithEnvelope(int32_t voice, const r16::SamplerEnvelope* envelope, float pitch,
+                            hand::SoundInstance* owner);
+// Applies a sound's effect records to a voice owned by `owner` (owner's overrides apply).
+void ApplyVoiceEffectsApi(int32_t voice, const r16::VoiceEffectRecord* records, hand::SoundInstance* owner);
+// Synth tick: voices of `finished` (one bit per voice) that were started or playing are
+// handed back: their owner loses them, their callback hears "released" and they are freed
+// (except voices kept by their owner, mode 3).
+void ReleaseFinishedVoices(const uint32_t* finished);
+// Per-group volume levels of the pan focus: at or below "none" an instance plays centred,
+// at "full" and above it keeps its whole pan (linear in between).
+extern float g_panFocusFull[32];
+extern float g_panFocusNone[32];
+// Final pan (degrees 0..359, or a speaker code with bit 31 set) and spread (0..360) of a
+// voice: its own pan plus its owner's pan offsets (unless an override or speaker code
+// applies), narrowed by the owner's volume focus, mirrored for mirrored groups.
+void ResolveVoicePan(int32_t voice, int32_t* pan, int32_t* width);
+// Playback rate of a voice: its base pitch shifted by its owner's pitch bend (scaled by the
+// voice's bend range) and pitch offsets (1/128 semitones, clamped to +-5 octaves), times
+// the master and group pitch when those are enabled.
+float VoicePitchRatio(int32_t voice);
+extern float g_groupPitch[32];  // NOTE: 0x00F8E568, per-group pitch (also scales grain timing)
 
 // Key-off every voice of the instance: voices still waiting to start are freed at once,
 // playing ones get a key-off request.

@@ -1,6 +1,8 @@
 // Default vehicle components; see hkVehicle.h.
 #include "middleware/havok/hkVehicle.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkCollectors.h"
+#include "middleware/havok/hkWorldQueries.h"
 
 #include "sly/physics/PhysicsWorld.h"
 
@@ -448,10 +450,17 @@ float DefaultTransmission::calculatePrimaryTransmissionRatio(float vehicleTopSpe
     return maxEngineRpm / wheelRpm / topGearRatio;
 }
 
+// The member initialisers hold the defaults.
+// @func 0x009EBFF0 hkpVehicleData::hkpVehicleData
+VehicleData::VehicleData() = default;
+
 // ---- vehicle manager -----------------------------------------------------------------
 
 // @func 0x009FAA38 hkpVehicleManager::~hkpVehicleManager
 // @func 0x009FB358 hkpMultithreadedVehicleManager::~hkpMultithreadedVehicleManager
+// NOTE: the class of the manager with vtable 0x00F29880 is unnamed (it derives from the
+// multithreaded one and adds nothing to destroy).
+// @func 0x009FC7A8 hkpMultithreadedVehicleManager subclass (vtable 0x00F29880)::~destructor
 // The cast batching managers add nothing that needs destroying (the port's
 // manager does the batching itself):
 // @func 0x009FA2A4 hkpVehicleCastBatchingManager::~hkpVehicleCastBatchingManager
@@ -468,6 +477,7 @@ VehicleManager::~VehicleManager()
 // @func 0x009FA3F0 hkpVehicleCastBatchingManager::~hkpVehicleCastBatchingManager (deleting)
 // @func 0x009FBDB4 hkpVehicleLinearCastBatchingManager::~hkpVehicleLinearCastBatchingManager (deleting)
 // @func 0x009FCFC8 hkpVehicleRayCastBatchingManager::~hkpVehicleRayCastBatchingManager (deleting)
+// @func 0x009FC7E8 hkpMultithreadedVehicleManager subclass (vtable 0x00F29880)::~destructor (deleting)
 void VehicleManager::destroyAndFree(VehicleManager* manager)
 {
     const int size = manager->m_memSizeAndFlags;
@@ -493,6 +503,22 @@ void VehicleManager::removeVehicle(VehicleInstance* vehicle)
     vehicle->removeReference();
 }
 
+// @func 0x009FA3A0 hkpMultithreadedVehicleManager::addVehicle
+void MultithreadedVehicleManager::addVehicle(VehicleInstance* vehicle)
+{
+    VehicleManager::addVehicle(vehicle);
+    m_totalNumWheels = std::uint16_t(m_totalNumWheels + vehicle->m_numWheels);
+}
+
+// @func 0x009FA350 hkpMultithreadedVehicleManager::removeVehicle
+void MultithreadedVehicleManager::removeVehicle(VehicleInstance* vehicle)
+{
+    // The wheel count is read after the base call, as the console does (the manager's
+    // own reference is gone, the caller's keeps the vehicle alive).
+    VehicleManager::removeVehicle(vehicle);
+    m_totalNumWheels = std::uint16_t(m_totalNumWheels - vehicle->m_numWheels);
+}
+
 // --- ray-cast wheel collide phantom ---------------------------------------------------
 
 // @func 0x00A015F8 hkpVehicleRayCastWheelCollide::calcWheelsAABB
@@ -513,6 +539,135 @@ void RayCastWheelCollide::updateBeforeCollisionDetection(const VehicleInstance& 
     ape::Aabb aabb;
     calcWheelsAabb(vehicle, aabb);
     m_phantom->SetBox(aabb);
+}
+
+namespace {
+// Velocity of the point `p` carried by `body`.
+ape::Vec3 pointVelocity(const sly::physics::Body& body, const ape::Vec3& p)
+{
+    const ape::Vec3 com = body.CenterOfMass();
+    const ape::Vec3 arm{p.x - com.x, p.y - com.y, p.z - com.z, 0.0f};
+    const ape::Vec3& w = body.AngularVelocity();
+    const ape::Vec3& v = body.LinearVelocity();
+    return {v.x + w.y * arm.z - w.z * arm.y, v.y + w.z * arm.x - w.x * arm.z, v.z + w.x * arm.y - w.y * arm.x, 0.0f};
+}
+} // namespace
+
+// @func 0x00A019E0 hkpVehicleRayCastWheelCollide::getCollisionOutputFromCastResult
+void RayCastWheelCollide::getCollisionOutputFromCastResult(const VehicleInstance& vehicle, int wheel,
+                                                           const WorldRayCastOutput& hit,
+                                                           CollisionDetectionWheelOutput& out)
+{
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[wheel];
+    const float length = vehicle.m_suspensionLengths[wheel];
+    const float radius = vehicle.m_wheelRadii.empty() ? 0.0f : vehicle.m_wheelRadii[wheel];
+
+    out.contactNormal = {hit.normal.x, hit.normal.y, hit.normal.z, out.contactNormal.pad};
+    for (int i = 0; i < 8; ++i)
+        out.contactShapeKeys[i] = hit.shapeKeys[i];
+
+    sly::physics::Body* ground = nullptr;
+    if (sly::physics::WorldObject* object = hit.rootCollidable ? worldObjectOf(hit.rootCollidable) : nullptr)
+        if (object->Type() == sly::physics::ObjectType::Body)
+            ground = static_cast<sly::physics::Body*>(object);
+    out.contactBody = ground;
+
+    // The ray runs from the hard point over the suspension plus the wheel radius.
+    const float travel = (length + radius) * hit.hitFraction;
+    out.currentSuspensionLength = travel - radius;
+    const ape::Vec3& down = info.suspensionDirectionWs;
+    out.contactPosition = {info.hardPointWs.x + down.x * travel, info.hardPointWs.y + down.y * travel,
+                           info.hardPointWs.z + down.z * travel, out.contactPosition.pad};
+    out.contactNormal.pad = out.currentSuspensionLength;   // w: suspension length
+    out.contactFriction = ground ? ground->Friction() : 0.0f;
+
+    const ape::Vec3& n = out.contactNormal;
+    const float denominator = n.x * down.x + n.y * down.y + n.z * down.z;
+    if (denominator >= -vehicle.m_normalClippingAngleCos) {
+        // Too steep a contact: no closing speed, the clipping angle's scale.
+        out.suspensionClosingSpeed = 0.0f;
+        out.suspensionScalingFactor = 1.0f / vehicle.m_normalClippingAngleCos;
+        return;
+    }
+    const float inverse = -1.0f / denominator;
+    out.suspensionScalingFactor = inverse;
+    const ape::Vec3 chassisVelocity = vehicle.m_chassis ? pointVelocity(*vehicle.m_chassis, out.contactPosition)
+                                                        : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    const ape::Vec3 groundVelocity = ground ? pointVelocity(*ground, out.contactPosition)
+                                            : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    const float relative = n.x * (groundVelocity.x - chassisVelocity.x) + n.y * (groundVelocity.y - chassisVelocity.y) +
+                           n.z * (groundVelocity.z - chassisVelocity.z);
+    out.suspensionClosingSpeed = relative * inverse;
+}
+
+namespace {
+// Keeps the closest hit that is not on the chassis (hkpRejectChassisListener's job on
+// the console, where the chassis never enters the phantom's overlap list).
+class ClosestNonChassisCollector : public RayHitCollector {
+public:
+    ClosestNonChassisCollector(const sly::physics::Body* chassis, WorldRayCastOutput& output)
+        : m_chassis(chassis), m_output(output)
+    {
+    }
+    void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) override
+    {
+        const Collidable& root = rootCollidable(cdBody);
+        const sly::physics::WorldObject* object = worldObjectOf(&root);
+        if (object && object == m_chassis)
+            return;
+        if (hitInfo.hitFraction >= m_output.hitFraction)
+            return;
+        static_cast<ShapeRayCastCollectorOutput&>(m_output) = hitInfo;
+        m_output.rootCollidable = &root;
+        m_earlyOutHitFraction = hitInfo.hitFraction;
+    }
+
+private:
+    const sly::physics::Body* m_chassis;
+    WorldRayCastOutput& m_output;
+};
+} // namespace
+
+// @func 0x00A012EC hkpVehicleRayCastWheelCollide::init
+void RayCastWheelCollide::init(const VehicleInstance& vehicle)
+{
+    ape::Aabb aabb;
+    calcWheelsAabb(vehicle, aabb);
+    m_phantom = new sly::physics::Phantom(aabb);
+    m_phantom->SetFilterInfo(m_wheelCollisionFilterInfo);
+    m_chassis = vehicle.m_chassis;
+}
+
+// @func 0x00A016C0 hkpVehicleRayCastWheelCollide::castSingleWheel
+void RayCastWheelCollide::castSingleWheel(const VehicleInstance& vehicle, int wheel, WorldRayCastOutput& output) const
+{
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[wheel];
+    WorldRayCastInput input;
+    input.m_from = {{info.hardPointWs.x, info.hardPointWs.y, info.hardPointWs.z, 0.0f}};
+    input.m_to = {{info.rayEndPointWs.x, info.rayEndPointWs.y, info.rayEndPointWs.z, 0.0f}};
+    input.m_enableShapeCollectionFilter = true;
+    input.m_filterInfo = m_wheelCollisionFilterInfo;
+    const sly::physics::World* world = m_phantom ? m_phantom->GetWorld() : nullptr;
+    if (!world)
+        return;
+    ClosestNonChassisCollector collector(m_chassis, output);
+    worldCastRay(*world, input, collector);
+}
+
+// @func 0x00A013F0 hkpVehicleRayCastWheelCollide::collideWheels
+void RayCastWheelCollide::collideWheels(float deltaTime, const VehicleInstance& vehicle,
+                                        CollisionDetectionWheelOutput* outputs) const
+{
+    (void)deltaTime;
+    for (int wheel = 0; wheel < vehicle.m_numWheels; ++wheel) {
+        WorldRayCastOutput hit;
+        castSingleWheel(vehicle, wheel, hit);
+        if (hit.rootCollidable)
+            getCollisionOutputFromCastResult(vehicle, wheel, hit, outputs[wheel]);
+        else
+            getCollisionOutputWithoutHit(vehicle, wheel, outputs[wheel]);
+        // NOTE: the console then calls an empty per-wheel virtual hook (0x0075D4CC).
+    }
 }
 
 // --- wheel query batching -----------------------------------------------------------

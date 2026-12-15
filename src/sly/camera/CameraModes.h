@@ -149,6 +149,10 @@ public:
 class CrawlCameraMode : public CameraMode {
 public:
     explicit CrawlCameraMode(GameCamera* owner) : CameraMode(owner) {}
+    // Placed at `view` for `player` (the character crawling): keeps the
+    // camera's field of view to put back and draws the first idle limit
+    // from Camera.Crawl.IdleTimeMinMax.
+    CrawlCameraMode(GameCamera* owner, const ape::Matrix34& view, Entity* player);
     // @func 0x00748C1C CrawlCameraMode::~CrawlCameraMode
     // @func 0x00749780 CrawlCameraMode::~CrawlCameraMode (deleting)
     ~CrawlCameraMode() override = default;

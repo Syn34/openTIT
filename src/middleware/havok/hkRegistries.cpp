@@ -94,6 +94,9 @@ void TypeInfoRegistry::merge(const TypeInfoRegistry& other)
 
 // --- hkVtableClassRegistry ----------------------------------------------------------
 
+// @func 0x00A7DD44 hkVtableClassRegistry::create
+VtableClassRegistry* VtableClassRegistry::create() { return new VtableClassRegistry(); }
+
 // @func 0x00A7DCE0 hkVtableClassRegistry::~hkVtableClassRegistry
 VtableClassRegistry::~VtableClassRegistry()
 {

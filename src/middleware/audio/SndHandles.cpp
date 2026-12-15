@@ -589,7 +589,7 @@ SoundInstance* AllocateInstance(SoundInstance* pool, int32_t count, uint32_t typ
         s->field_13C = 0;
         *reinterpret_cast<uint32_t*>(s->pad_140) = 0;
         s->field_144 = 0;
-        s->pad_148 = 0;
+        s->pitchOffset_148 = 0;
         s->lfoPitch_14C = s->field_150 = 0;
         s->field_154 = s->pitchBend_158 = s->lfoFilter_15C = s->field_160 = 0.0f;
         for (int8_t& r : s->registers_164) r = 0;
