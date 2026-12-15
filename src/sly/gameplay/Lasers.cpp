@@ -18,6 +18,9 @@
 #include "ape/world/ApeObj.h"
 #include "sly/entity/Entity.h"
 #include "sly/entity/EntityDef.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "ape/math/ApeBounds.h"
 #include "ape/spline/ApeSpline.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/game/AudioSystem.h"
@@ -1080,11 +1083,85 @@ void LaserPhantomSetEnabled(void* phantom, bool enabled)
     (void)enabled;
 }
 
-// TODO(0x003A09C0 LaserTestCharacter)
+// @func 0x003A09C0 LaserTestCharacter
 void LaserTestCharacter(LaserManager& manager, entity::Entity* character)
 {
-    (void)manager;
-    (void)character;
+    constexpr uint32_t kTypeBit_Character = 1;
+    constexpr uint32_t kTypeBit_Vehicle = 74;          // NOTE: type word +0xC8 bit 0x400
+    // Hit reactions by LaserDamageType (table 0x00F65800).
+    constexpr uint32_t kDamageReactions[2] = {0x0020EE36u /* fire */, 0x2DA0A51Du /* electric */};
+    constexpr float kMinBeamLength = 0.001f;
+
+    if (!character || !character->HasTypeBit(kTypeBit_Character))
+        return;
+
+    // The character as a vertical cylinder: slot 72 gives its half size,
+    // slot 73 the offset of its base. NOTE: the port names the two slots
+    // GetUpVector / GetSideVector.
+    const ape::Vec3 halfSize = character->GetUpVector();
+    const ape::Vec3 baseOffset = character->GetSideVector();
+    const float* scale = (character->HasTypeBit(kTypeBit_Vehicle) ? g_laserVehicleCylinderScale
+                                                                  : g_laserPlayerCylinderScale).Get();
+    const float halfHeight = halfSize.y * scale[1];
+
+    const ape::Matrix34& frame = character->transform;
+    ape::Vec3 base{};
+    ape::Matrix34TransformPoint(base, baseOffset, frame);
+    const ape::Vec3& up = frame.yAxis;
+    const ape::Vec3 top{base.x + up.x * halfHeight * 2.0f, base.y + up.y * halfHeight * 2.0f,
+                        base.z + up.z * halfHeight * 2.0f, 0.0f};
+
+    // World box and sphere of the cylinder.
+    ape::Matrix34 boxFrame = frame;
+    boxFrame.translation = {base.x + up.x * halfHeight, base.y + up.y * halfHeight,
+                            base.z + up.z * halfHeight, frame.translation.pad};
+    ape::Aabb box{{-halfSize.x, -halfHeight, -halfSize.z, 0.0f}, {halfSize.x, halfHeight, halfSize.z, 0.0f}};
+    ape::AabbTransformInPlace(box, boxFrame);
+    const float radius = std::sqrt(halfSize.x * halfSize.x + halfSize.z * halfSize.z) * scale[0];
+    ape::Sphere sphere{};
+    ape::SphereFromAabb(sphere, box);
+
+    const bool always = g_laserAlwaysUpdate.Get();
+    for (uint16_t g = 0; g < manager.groups.Used(); ++g) {
+        LaserGroup& group = manager.groups[g];
+        if (!always && (!(group.flags & LaserGroup::kFlag_Enabled) || !(group.flags & LaserGroup::kFlag_InView)))
+            continue;
+        const float dx = group.sphere.x - sphere.x, dy = group.sphere.y - sphere.y, dz = group.sphere.z - sphere.z;
+        const float reach = group.sphere.w + sphere.w;
+        if (dx * dx + dy * dy + dz * dz >= reach * reach || !ape::AabbOverlaps(group.bounds, box))
+            continue;
+        auto* entries = group.lasers.Data();
+        for (uint32_t e = 0; e < group.lasers.Count(); ++e) {
+            Laser* laser = manager.LaserAt(entries[e].value);
+            if (!laser)
+                continue;
+            if (!always && !(laser->flags & Laser::kFlag_Enabled))
+                continue;
+            if (!(laser->flags & Laser::kFlag_Visible))
+                continue;
+            const ape::Vec3& start = laser->points[0].transform.translation;
+            const ape::Vec3& end = laser->points[1].transform.translation;
+            if (!SegmentsWithin(radius, start, end, base, top))
+                continue;
+
+            // Pushed sideways off the beam, horizontally, on the character's side.
+            const float bx = end.x - start.x, bz = end.z - start.z;
+            const float length = std::sqrt(bx * bx + bz * bz);
+            ape::Vec3 push{0.0f, 0.0f, 0.0f, 0.0f};   // NOTE: console constant 0x01164B40 for a vertical beam
+            if (length > kMinBeamLength) {
+                push = {bz / length, 0.0f, -bx / length, 0.0f};
+                const ape::Vec3& at = character->transform.translation;
+                const float side = (at.x - start.x) * push.x + (at.y - start.y) * push.y + (at.z - start.z) * push.z;
+                if (side < 0.0f)
+                    push = {-push.x, -push.y, -push.z, 0.0f};
+            }
+            entity::EntityHitRecord hit;
+            hit.SetKnockback(nullptr, kDamageReactions[laser->damageType & 1], 0x80, false, push,
+                             laser->damageAmount, 0.0f);
+            static_cast<entity::ScriptedEntity*>(character)->OnHitCategory3(hit);
+            return;
+        }
+    }
 }
 
 // TODO(game world +0x1285E4): the world render context is not modelled.

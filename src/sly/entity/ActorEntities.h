@@ -669,6 +669,13 @@ public:
     // definition's +0x1A0, mode 1 and state 8 follow; without it the
     // interaction is withdrawn (0x001E0F4C).
     void ScriptMount(Entity* player);
+    // Script mount command ("detach" form): `user` takes the turret at
+    // once. Health is swapped as in InteractionBegin, the interaction is
+    // started without asking, the turret camera is pushed (default blend),
+    // the user is hidden (unless the definition's +0x1A1) and seated
+    // (+0x1A0) or flagged, the player HUD shows the heat meter and the
+    // turret goes straight to state 6 (0x001E4688).
+    void ScriptSeat(Entity* user);
 
     // The three HUD prompts (the button prompt and the two timed texts):
     // with `withTexts` shown with their texts (as on InteractionBegin),

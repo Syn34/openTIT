@@ -34,6 +34,24 @@ public:
     virtual void EndStruct() = 0;
 };
 
+// Header of one logged record as the playback stream presents it.
+struct RecordHeader {
+    uint32_t category = 0;  // replay::Category
+    uint16_t type = 0;      // command id within the category
+    uint32_t data = 0;      // NOTE: passed to the decoder unchanged; meaning per stream
+    float time = 0;
+};
+
+// Replay stream being played back: a RecordReader that can also step over record headers
+// and rewind to the last saved position.
+class ReplaySource : public RecordReader {
+public:
+    virtual void SavePosition() = 0;     // vtable +0x50
+    virtual void RestorePosition() = 0;  // vtable +0x54
+    virtual bool ReadHeader(uint32_t* category, uint16_t* type, uint32_t* data, float* time) = 0;  // +0x58
+    virtual void BeginRecord() = 0;      // vtable +0x5C
+};
+
 void ReadTriangle(RecordReader& r, Triangle& tri);
 void ReadObstacleData(RecordReader& r, ObstacleData& data);
 void ReadPathSpec(RecordReader& r, PathSpec& spec);

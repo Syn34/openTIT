@@ -463,6 +463,31 @@ void GskBaseAgentTim::warpTime(float oldTime, float newTime)
     m_separatingNormal = Vector4{};
 }
 
+GskBaseAgentPoints::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
+{
+    for (int i = 0; i < m_numContactPoints; ++i) {
+        if (m_points[i].id == id)
+            return &m_points[i];
+    }
+    return nullptr;
+}
+
+// @func 0x008F22EC hkpGskBaseAgent::commitPotential
+void GskBaseAgentPoints::commitPotential(ContactPointId newId)
+{
+    if (CachePoint* point = findPoint(kPotentialId))
+        point->id = newId;
+}
+
+// @func 0x008F2368 hkpGskBaseAgent::createZombie
+void GskBaseAgentPoints::createZombie(ContactPointId id)
+{
+    if (CachePoint* point = findPoint(id)) {
+        point->dimA = 0;
+        point->dimB = 0;
+    }
+}
+
 // ---- constraints ----------------------------------------------------------------------
 
 // @func 0x00916118 hkpPulleyConstraintData::isValid
@@ -484,6 +509,91 @@ bool TwoBasisConstraintData::isValid() const
 {
     constexpr float kOrthonormalEpsilon = 1e-5f;
     return m_basisA.isOrthonormal(kOrthonormalEpsilon) && m_basisB.isOrthonormal(kOrthonormalEpsilon);
+}
+
+namespace {
+constexpr float kRadiusEpsilon = 1.1920929e-7f;   // HK_REAL_EPSILON
+constexpr float kConeUnused = -100.0f;
+constexpr float kPi = 3.14159265f;
+
+bool nonZero(float value) { return std::fabs(value) >= kRadiusEpsilon; }
+
+// The ragdoll checks: the cone's minimum is the unused marker, the cone's maximum is
+// in [0, pi] (strictly below pi when `openAtPi` is false) and both ranges are ordered.
+bool ragdollLimitsValid(const RagdollLimits& l, bool openAtPi)
+{
+    if (l.m_coneMinAngle != kConeUnused)
+        return false;
+    if (!(l.m_coneMaxAngle >= 0.0f))
+        return false;
+    if (openAtPi ? !(l.m_coneMaxAngle <= kPi) : !(l.m_coneMaxAngle < kPi))
+        return false;
+    return l.m_twistMinAngle <= l.m_twistMaxAngle && l.m_planesMinAngle <= l.m_planesMaxAngle;
+}
+} // namespace
+
+// @func 0x0090C25C hkpBallAndSocketConstraintData::isValid
+bool BallAndSocketConstraintData::isValid() const
+{
+    return m_stabilizationSet != 0 || m_pivotsSet != 0;
+}
+
+// @func 0x0090C6C8 hkpHingeConstraintData::isValid
+bool HingeConstraintData::isValid() const
+{
+    if (m_stabilizationSet == 0 && m_transformsSet == 0)
+        return false;
+    return TwoBasisConstraintData::isValid();
+}
+
+// @func 0x0090CA94 hkpLimitedHingeConstraintData::isValid
+bool LimitedHingeConstraintData::isValid() const
+{
+    if (m_stabilizationSet == 0 && m_transformsSet == 0)
+        return false;
+    if (!TwoBasisConstraintData::isValid())
+        return false;
+    return m_angularLimitsEnabled != 0 && m_frictionEnabled != 0;
+}
+
+// @func 0x0090C46C hkpCogWheelConstraintData::isValid
+bool CogWheelConstraintData::isValid() const
+{
+    return TwoBasisConstraintData::isValid() && nonZero(m_cogWheelRadiusA) && nonZero(m_cogWheelRadiusB);
+}
+
+// @func 0x0090FA1C hkpRackAndPinionConstraintData::isValid
+bool RackAndPinionConstraintData::isValid() const
+{
+    return TwoBasisConstraintData::isValid() && nonZero(m_pinionRadiusOrScrewPitch);
+}
+
+// @func 0x0090F644 hkpPrismaticConstraintData::isValid
+bool PrismaticConstraintData::isValid() const
+{
+    return TwoBasisConstraintData::isValid() && m_minLinearLimit <= m_maxLinearLimit;
+}
+
+// @func 0x0090FC14 hkpRagdollConstraintData::isValid
+bool RagdollConstraintData::isValid() const
+{
+    if (m_stabilizationSet == 0 && m_transformsSet == 0)
+        return false;
+    return TwoBasisConstraintData::isValid() && ragdollLimitsValid(m_limits, true);
+}
+
+// @func 0x00913330 hkpRagdollLimitsData::isValid
+bool RagdollLimitsData::isValid() const
+{
+    return TwoBasisConstraintData::isValid() && ragdollLimitsValid(m_limits, false);
+}
+
+// @func 0x009104D8 hkpWheelConstraintData::isValid
+bool WheelConstraintData::isValid() const
+{
+    constexpr float kOrthonormalEpsilon = 1e-5f;
+    return TwoBasisConstraintData::isValid() && m_steeringBasis.isOrthonormal(kOrthonormalEpsilon) &&
+           m_suspensionBasis.isOrthonormal(kOrthonormalEpsilon) && m_suspensionMin <= m_suspensionMax;
 }
 
 // @func 0x0091088C hkpBreakableConstraintData::isValid

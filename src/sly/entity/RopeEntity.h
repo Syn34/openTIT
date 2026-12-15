@@ -45,6 +45,9 @@ public:
     static constexpr uint32_t kObjectTag = 0x02235C33u;
 
     RopeEntity() = default;
+    // The rope's own object, or with `endObject` the object at its free end.
+    // @func 0x0074CFBC RopeEntity::GetObject
+    ape::world::ApeObj* GetObject(bool endObject) const { return endObject ? renderObject : object; }
     // 0x001B9EB8: lays the rope out from its start (the description's
     // position, or the start offset on the source object) down to the end
     // object's point or straight down, builds the segment instances, the

@@ -1,5 +1,6 @@
 // openTIT - Level AI hooks: TODO stubs returning "nothing there".
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/game/AppRuntime.h"
 #include "sly/entity/Character.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 #include "sly/levels/ai/AITuning.h"
@@ -345,8 +346,8 @@ bool HudObjectPausesAI(const hud::HudObject* element)
 ape::ApeRefCounted* EntityScriptObject(const Entity*) { return nullptr; }
 void ReleaseAnimScript(ape::ApeAnimScriptInstance*) {}
 
-// TODO(the pad records of the app object 0x010B19E0 are not modelled)
-uint32_t Pad0ButtonsDown() { return 0; }
+// Buttons the first local player pressed this frame.
+uint32_t Pad0ButtonsDown() { return FirstAppPlayer().ButtonsPressed(); }
 bool RenderZoomActive() { return false; }
 float RenderZoom() { return 1.0f; }
 // The value of the "Cheat.Undetectable" tuning switch (its object is at

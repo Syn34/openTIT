@@ -79,37 +79,10 @@ void SpaceSimulate(SpaceRef* const* handle, float simTime) {
     replay::LogSpaceSimulate(reinterpret_cast<replay::SpaceHandle>(handle), simTime);
     Space* space = *handle ? (*handle)->space : nullptr;
     if (!space) return;
-    for (int32_t i = 0; i < space->moduleCount_C0; ++i)
-        if (space->modules_BC[i]) space->modules_BC[i]->PreSimulate(simTime);
-    for (int32_t i = 0; i < space->moduleCount_C0; ++i)
-        if (space->modules_BC[i]) space->modules_BC[i]->Simulate(simTime);
-}
-
-small3::Mat34 Space::ToWorldRotation() const {
-    small3::Mat34 r;
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 4; ++col) r.m[row][col] = toWorld_3C.m[row][col];
-    return r;
-}
-
-small3::Mat34 Space::Rotation() const {
-    small3::Mat34 r;
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 4; ++col) r.m[row][col] = transform_7C.m[row][col];
-    return r;
-}
-
-void Space::UpdateTransforms() {
-    small3::BuildTransform(toWorld_3C, orientation_18, position_C);
-    transform_7C = toWorld_3C;
-    r23::InvertRigidTransform(transform_7C);
-}
-
-// @func 0x00677FFC Space::Translate
-void Space::Translate(const Vec3& delta) {
-    position_C = {position_C.x + delta.x, position_C.y + delta.y, position_C.z + delta.z};
-    UpdateTransforms();
-    rotation_28 = r23::QuatFromMatrix(transform_7C);
+    for (int32_t i = 0; i < space->modules_BC.count; ++i)
+        if (SpaceModule* m = space->modules_BC.data[i]) m->PreSimulate(simTime);
+    for (int32_t i = 0; i < space->modules_BC.count; ++i)
+        if (SpaceModule* m = space->modules_BC.data[i]) m->Simulate(simTime);
 }
 
 // @func 0x0067BC00 RelocateWorld
@@ -117,8 +90,8 @@ void RelocateWorld(const Vec3& offset) {
     NavLock lock;
     replay::LogRelocateWorld(&offset);
     // NOTE: the original reads the default space object from the space state (+0x18).
-    const area::Space* space = spaces::SpaceOf(spaces::DefaultSpaceFor("RelocateWorld"));
-    if (space) const_cast<Space*>(reinterpret_cast<const Space*>(space))->Translate(offset);
+    const Space* space = spaces::SpaceOf(spaces::DefaultSpaceFor("RelocateWorld"));
+    if (space) const_cast<Space*>(space)->Translate(offset);
 }
 
 // @func 0x00678D54 SpaceSetPos

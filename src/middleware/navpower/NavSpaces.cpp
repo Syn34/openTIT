@@ -125,12 +125,12 @@ void DestroySpace(WeakProxy* const* spaceHandle) {
     WeakProxy* proxy = *spaceHandle;
     auto* space = proxy ? static_cast<SpaceObject*>(proxy->target) : nullptr;
     if (!space) return;
-    replay::LogDestroySpace(static_cast<uint32_t>(space->id));
+    replay::LogDestroySpace(static_cast<uint32_t>(space->id_8));
 
     SpaceState* state = System()->state_2C;
-    SpaceObject** begin = state->spaces_0;
-    SpaceObject** end = std::remove(begin, begin + state->spaceCount_4, space);
-    state->spaceCount_4 = static_cast<int32_t>(end - begin);
+    Space** begin = state->spaces_0.data;
+    Space** end = std::remove(begin, begin + state->spaces_0.count, space);
+    state->spaces_0.count = static_cast<int32_t>(end - begin);
     delete space;
 }
 
@@ -138,7 +138,8 @@ void DestroySpace(WeakProxy* const* spaceHandle) {
 void DestroyNavigator(NavigatorObject* navigator) {
     api::NavLock lock;
     replay::LogDestroyNavigator(navigator->replayId_C);
-    navigator->space_8->owner_BC->navigators_C->Unregister(navigator);
+    // NOTE: the navigator module of the space is used as its navigator registry.
+    reinterpret_cast<small3::RegistryB*>(navigator->space_8->Module(kNavigatorModule))->Unregister(navigator);
     delete navigator;
 }
 

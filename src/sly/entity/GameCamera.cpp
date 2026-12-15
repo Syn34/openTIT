@@ -6,7 +6,11 @@
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
+#include "ape/memory/ApeTFreeList.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+#include "sly/anim/AnimController.h"
 #include "sly/camera/CameraHooks.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/entity/CharacterHooks.h"
@@ -70,7 +74,67 @@ ape::Matrix34 RigidInverse(const ape::Matrix34& m)
     return out;
 }
 
+// Tag the entities put on their world objects ("pEntity").
+constexpr uint32_t kObjectTag_Entity = 0x02235C33u;
+
+// A camera object over a fresh, unregistered camera definition of the same
+// name, tagged with its camera entity. The object holds the definition.
+ape::world::ApeObj* CreateCameraObject(const char* name, GameCamera* owner)
+{
+    auto* def = ape::ApeTListAllocator<ape::world::ApeCameraDef>::GetAllocator().New();
+    if (!def)
+        return nullptr;
+    def->SetName(name, true);
+    ape::world::ApeObj* object = ape::world::CreateCameraInstance(def);
+    object->SetName(name, true);
+    object->field_118 = owner;
+    object->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
+    def->Release();
+    return object;
+}
+
+// Animation events of the camera's own controller go to its OnAnimEvent.
+void ForwardCameraAnimEvent(uint32_t event, bool fromAnnotation, void* camera)
+{
+    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, camera);
+}
+
 } // namespace
+
+// @func 0x00788078 GameCameraDesc::GameCameraDesc
+GameCameraDesc::GameCameraDesc(const char* name, void* target, uint32_t layout, uint32_t bits)
+    : EntityInstanceDesc(-1.0f, -1.0f, 0, 0, name, nullptr, nullptr, "", kIdentity, ape::Vec3{1.0f, 1.0f, 1.0f, 0.0f},
+                         true, false, false, true, false, false, false, false, 0, 0xFF, 0),
+      renderTarget(target), viewportLayout(layout), layoutBits(bits)
+{
+    // Hidden until rendered, kept out of the object sync and type bit 72.
+    flags = (flags & ~kDesc_PlacementBit31) | kDesc_Bit16 | kDesc_Bit9 | kDesc_Bit8;
+    typeBits[2] |= 0x100;
+    field_84 = 0.0f;
+}
+
+// @func 0x000F9854 GameCamera::GameCamera
+GameCamera::GameCamera(const GameCameraDesc& desc) : Entity(desc)
+{
+    renderTarget = desc.renderTarget;
+    viewportLayout = uint8_t(desc.viewportLayout & 0xF);
+    field_158_bits = uint8_t(desc.layoutBits & 7);
+
+    object = CreateCameraObject(desc.name, this);
+    SetViewportLayout(viewportLayout);
+    if (object && (desc.flags & EntityInstanceDesc::kDesc_Bit16)) {
+        auto* controller = new anim::AnimController(object);
+        controller->eventCallback = ForwardCameraAnimEvent;
+        controller->eventUserData = this;
+        animController = controller;
+    }
+
+    char additiveName[0x100];
+    ape::StrSPrintf(additiveName, "%s_additive", desc.name);
+    additiveObject = CreateCameraObject(additiveName, this);
+    if (additiveObject)
+        cameraAnim = new anim::AnimController(additiveObject);
+}
 
 // @func 0x000FA214 GameCamera::~GameCamera
 // @func 0x000FA2E4 GameCamera::~GameCamera (deleting)

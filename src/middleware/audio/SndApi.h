@@ -73,4 +73,7 @@ uint32_t GetVoiceHandle(uint32_t index);
 // True when the sound's grain list contains a type-0x2D grain (native banks only).
 bool SoundHasGrain2D(SoundBank* bank, int16_t sound);
 
+uint32_t SndGetStreamCount(uint32_t handle);
+uint32_t SndGetStreamHandle(uint32_t handle, int16_t index);
+
 }  // namespace snd::api

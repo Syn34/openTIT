@@ -63,6 +63,8 @@ struct AppPlayer {
     // to the d-pad in menus (with key repeat), records the motion sensors
     // and moves the GUI pointer (from the pad's pointer, else the stick).
     void UpdateInput(float dt);
+    // Buttons that went down this frame (held and changed).
+    uint32_t ButtonsPressed() const { return inputFlags & inputMask; }
 
     uint8_t index = 0;                        // +0xB4 (stride 0x2EC0)
     // +0xB5 bit 7 (bit 23 of the word at +0xB4): the pointer position
@@ -96,6 +98,9 @@ struct AppRuntime {
 };
 
 AppRuntime& GetAppRuntime();
+// The first local player's input block (app +0xB0).
+// @func 0x00735E14 FirstAppPlayer
+inline AppPlayer& FirstAppPlayer() { return GetAppRuntime().players[0]; }
 
 // A GUI popup over the game (system notices): the object shown and what it
 // replaced while it is up (0x010BB9E4..0x010BB9F5; the object is the app's

@@ -23,22 +23,9 @@ struct SpaceTable {
     SpaceEntry* entries_8;
     int32_t count_C;
 };
-// Polymorphic views of NavPower's space and navigator objects: both are destroyed through
-// their virtual (deleting) destructor.
-class SpaceObject {
-public:
-    virtual ~SpaceObject() = default;
-    int32_t id = -1;  // +8 on PS3
-};
-struct SpaceState {
-    SpaceObject** spaces_0;  // every live space
-    int32_t spaceCount_4;
-    uint8_t pad_8[0x1C - 0x8];
-    SharedRef current_1C;  // most recently used space (NOTE: also used as "the default space" by API wrappers)
-    uint8_t defaultDisabled_20;  // the default space was disabled
-    uint8_t pad_21[3];
-    SharedRef default_24;  // space used when id -1 is asked for
-};
+// Spaces are destroyed through their virtual (deleting) destructor.
+using SpaceObject = navpower::Space;
+using SpaceState = navpower::SpaceRegistry;
 // NOTE: view of the NavPower system object (0x011AD9B8) as far as the space registry needs it.
 struct SpaceSystem {
     uint8_t pad_0[0x2C];
@@ -87,18 +74,10 @@ void DestroyPlannerAreaRef();
 // system's space list.
 void DestroySpace(WeakProxy* const* spaceHandle);
 
-struct NavigatorRegistryOwner {
-    uint8_t pad_0[0xC];
-    small3::RegistryB* navigators_C;
-};
-struct NavigatorSpace {
-    uint8_t pad_0[0xBC];
-    NavigatorRegistryOwner* owner_BC;
-};
 class NavigatorObject {
 public:
     virtual ~NavigatorObject() = default;
-    NavigatorSpace* space_8 = nullptr;
+    navpower::Space* space_8 = nullptr;
     uint32_t replayId_C = 0;
 };
 // Unregisters a navigator from its space and destroys it.

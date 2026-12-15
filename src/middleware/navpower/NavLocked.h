@@ -16,6 +16,7 @@
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavSpace.h"
 
 namespace navpower::replay { struct RadiusData; struct AsyncSimSpec; }
 
@@ -59,6 +60,7 @@ struct IdObjectMap {
 };
 struct NavigatorSettings {
     // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
+    uint32_t field_14 = 0, field_18 = 0, field_1C = 0, field_20 = 0;
     int32_t navigatorCount_24 = 0;
     int32_t repulsorCount_28 = 0;
     bool constraintSolver_2C = false;
@@ -69,10 +71,18 @@ struct NavigatorSettings {
     void PrintStats() const;  // debug statistics dump (when enabled)
     // Destroys every navigator, repulsor and owned object of the module.
     void DestroyAll();
+    // Start of the navigator module: registers its replay decoder and resets the counters.
+    void Start();
 };
 struct MoverSettings {
     // Mover module object (vtable 0x00F2C568, 0x34 bytes); fields not listed start zeroed.
     uint8_t featureFlags_20[9] = {};  // heap block of 9 flags in the original
+    uint32_t field_14 = 0, field_18 = 0;
+    r13::BufferPairF2C740* replayObjects_1C = nullptr;  // replay id -> mover / repulsor maps
+    uint32_t field_2C = 0;
+    // Start of the mover module: creates its replay maps (registering the mover decoder)
+    // and resets the counters.
+    void Start();
     int32_t moverCount_24 = 0;
     void PrintStats() const;  // debug statistics dump (when enabled)
     bool distributedSteeringUpdates_28 = false;
@@ -150,29 +160,8 @@ void EnableAsyncSimulation(bool enable);
 void EnableSPUModule(uint32_t module, bool enable);
 
 // ---- spaces ---------------------------------------------------------------------------
-// Per-space simulation modules: every module gets PreSimulate, then every module Simulate.
-struct SpaceModule {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
-    virtual void PreSimulate(float simTime) = 0;  // slot 2
-    virtual void Simulate(float simTime) = 0;     // slot 3
-};
-struct Space {
-    Vec3 position_C{};                           // origin of the space in the world
-    small3::QuatWxyz orientation_18{1, 0, 0, 0};  // orientation of the space in the world
-    small3::QuatWxyz rotation_28{1, 0, 0, 0};
-    uint32_t userData_38 = 0;
-    small3::Mat44 toWorld_3C{};    // space -> world
-    small3::Mat44 transform_7C{};  // world -> space; rows 0-2 rotate, row 3 translates
-    SpaceModule** modules_BC = nullptr;  // null entries are skipped
-    int32_t moduleCount_C0 = 0;
-    small3::Mat34 Rotation() const;
-    small3::Mat34 ToWorldRotation() const;
-    // Rebuilds toWorld_3C from position and orientation and transform_7C as its inverse.
-    void UpdateTransforms();
-    // Moves the space by `delta`; rotation_28 is refreshed from the world -> space transform.
-    void Translate(const Vec3& delta);
-};
+using navpower::SpaceModule;  // NavSpace.h
+using navpower::Space;
 
 struct SpaceRef {     // what a space handle points at
     Space* space;

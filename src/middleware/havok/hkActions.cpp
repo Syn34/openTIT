@@ -54,6 +54,21 @@ void BinaryAction::getEntities(std::vector<ReferencedObject*>& entitiesOut)
     entitiesOut.push_back(m_entityB);
 }
 
+// @func 0x009E3388 hkpAngularDashpotAction::~hkpAngularDashpotAction
+AngularDashpotAction::~AngularDashpotAction() = default;
+// @func 0x009E33B8 hkpAngularDashpotAction::~hkpAngularDashpotAction (deleting)
+void AngularDashpotAction::destroyAndFree(AngularDashpotAction* action) { freeAction(action); }
+
+// @func 0x009E3854 hkpDashpotAction::~hkpDashpotAction
+DashpotAction::~DashpotAction() = default;
+// @func 0x009E3884 hkpDashpotAction::~hkpDashpotAction (deleting)
+void DashpotAction::destroyAndFree(DashpotAction* action) { freeAction(action); }
+
+// @func 0x009E4A00 hkpSpringAction::~hkpSpringAction
+SpringAction::~SpringAction() = default;
+// @func 0x009E4A30 hkpSpringAction::~hkpSpringAction (deleting)
+void SpringAction::destroyAndFree(SpringAction* action) { freeAction(action); }
+
 // @func 0x009E2C80 hkpProjectileGun::fireGun
 void ProjectileGun::fireGun(void* world, const Transform& viewTransform)
 {

@@ -641,6 +641,65 @@ void SynthLr1Detach(uint32_t handle) {
     entry.index_8 = -1;
 }
 
+// @func 0x006F3604 SynthLr1Insert
+void SynthLr1Insert(uint32_t handle, uint32_t bus) {
+    if (!handle || bus >= 8) {
+        InvalidSynthParameter(0x10E6);
+        return;
+    }
+    for (const r13::VoiceHandleEntry& e : r13::g_voiceHandles) {
+        if (e.index_8 == static_cast<int32_t>(bus)) {
+            ErrorPrintf("snd_SynthLR1Insert(): Buss %d is already occupied!", bus);
+            return;
+        }
+    }
+    const int slot = FindLr1Slot(handle);
+    if (slot < 0) return;
+    r13::g_voiceHandles[slot].index_8 = static_cast<int32_t>(bus);
+    mod::ModuleHost* busHost = g_lr1BusHosts[bus];
+    mod::ModuleHost* lr1 = g_lr1Hosts[slot];
+    // bus voice -> LR1 at full send level, LR1 -> master.
+    ConnectPort(busHost, 1, reinterpret_cast<uintptr_t>(lr1));
+    void* params = nullptr;
+    ReserveAllModuleParams(busHost, &params);
+    if (params) {
+        *static_cast<float*>(params) = 1.0f;
+        CommitModuleParams(busHost, false, 0);
+    }
+    ConnectPort(lr1, 1, reinterpret_cast<uintptr_t>(mod::g_masterHost));
+    params = nullptr;
+    ReserveAllModuleParams(lr1, &params);
+    CommitModuleParams(lr1, false, 0);
+}
+
+int32_t g_outputBusCount = 16;  // NOTE: 0x011D886C, set when the synth starts
+
+// @func 0x006F3F40 SynthLr1SetOutput
+void SynthLr1SetOutput(uint32_t handle, int32_t output) {
+    if (!handle || output < -1 || output + 1 > g_outputBusCount) {
+        InvalidSynthParameter(0x12A8);
+        return;
+    }
+    const int slot = FindLr1Slot(handle);
+    if (slot < 0) return;
+    mod::ModuleHost* lr1 = g_lr1Hosts[slot];
+    mod::ModuleHost* target = output == -1 ? mod::g_masterHost : mod::g_busHosts[output];
+    // NOTE: the original compares with the host's second link word (+0x24).
+    if (lr1->links_20[1] != target) ConnectPort(lr1, 1, reinterpret_cast<uintptr_t>(target));
+}
+
+// @func 0x006D72C8 ApiSynthLr1SetOutput
+void ApiSynthLr1SetOutput(uint32_t handle, int32_t output) {
+    if (output < -1 || !handle) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0x1B4C);
+        return;
+    }
+    SynthLr1SetOutput(handle, output);
+}
+
+// @func 0x006ECD10 SynthLr1InsertApi
+void SynthLr1InsertApi(uint32_t handle, uint32_t bus) { SynthLr1Insert(handle, bus); }
+
 // @func 0x006ECD34 SynthLr1DetachApi
 void SynthLr1DetachApi(uint32_t handle) { SynthLr1Detach(handle); }
 

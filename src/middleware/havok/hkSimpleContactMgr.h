@@ -1,0 +1,51 @@
+// hkpSimpleConstraintContactMgr: the default contact manager. Its contact points live
+// in a contact constraint atom; a small id manager maps contact point ids to slots in
+// that atom.
+#pragma once
+#include <cstdint>
+
+namespace hk {
+
+class SimpleConstraintContactMgr {
+public:
+    using ContactPointId = std::uint16_t;
+    using Result = int;   // 0 = success, 1 = failure
+
+    // Reserves room for `numPoints` more points; fails when the atom would get within
+    // two points of its capacity.
+    Result reserveContactPoints(int numPoints);
+
+    // hkContactPoint: position and separating normal, 32 bytes.
+    struct ContactPoint {
+        std::uint8_t data[0x20];
+    };
+    ContactPoint* getContactPoint(ContactPointId id);
+    // The point's hkpContactPointProperties (null for an unused id). They follow the
+    // reserved contact points, one record of the atom's property stride per slot.
+    void* getContactPointProperties(ContactPointId id);
+
+private:
+    // hkpSimpleContactConstraintAtom header and its point properties.
+    struct ContactAtom {
+        std::uint8_t pad00[4];
+        std::uint16_t numContactPoints;          // +0x04
+        std::uint16_t numReservedContactPoints;  // +0x06
+        std::uint8_t numUserDatasForBodyA;       // +0x08
+        std::uint8_t numUserDatasForBodyB;       // +0x09
+        std::uint8_t contactPointPropertiesStriding;   // +0x0A
+        std::uint8_t pad0B;
+        std::uint16_t maxNumContactPoints;       // +0x0C
+        std::uint8_t pad0E[0x30 - 0x0E];
+        ContactPoint points[1];                  // +0x30, then the properties
+    };
+
+    std::uint8_t pad00[0x10];
+    std::uint8_t m_reservedContactPoints = 0;   // +0x10
+    std::uint8_t pad11[0x20 - 0x11];
+    static constexpr std::uint8_t kFreeSlot = 0xFF;
+    const std::uint8_t* m_idToSlot = nullptr;   // +0x20 hkpDynamicsCpIdMgr: point id -> atom slot
+    std::uint8_t pad24[0x3C - 0x24];
+    ContactAtom* m_atom = nullptr;              // +0x3C
+};
+
+} // namespace hk

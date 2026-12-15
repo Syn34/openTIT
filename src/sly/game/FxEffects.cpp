@@ -152,10 +152,16 @@ void FxObjShakeEffect::Slot2(float dt)
         g_game->AddCallback(kCallbackList_Shake, reinterpret_cast<void*>(&ShakeTickCallback), this, nullptr);
 }
 
-// TODO(0x002F4A38 FxObjShakeEffect::Tick): advances `elapsed` (stopping at
-// the duration), skips hidden or distant objects, computes the fall-off
-// magnitude and the three axis rotations and poses the bone/child. The
-// vector part could not be decoded yet; only the timing is done here.
+// @func 0x002F4A38 FxObjShakeEffect::Tick
+// The shake (when the object is drawn and near the camera): three rotations
+// about the axes, each a sine wave of its frequency times the magnitude (or,
+// with the axis flag, a steady spin of `angles[i]` per second), three
+// offset waves along the shaken frame's axes and three scale waves on the
+// object. extra[0..2] are the offset frequencies, extra[3..5] the scale
+// amplitudes, extra[6..7] and field_78 the scale frequencies. A bone is
+// shaken in world space and put back into model space (and below its parent
+// bone); a child object gets its world transform shaken; otherwise the
+// object's own local transform is shaken.
 void FxObjShakeEffect::Tick(float dt)
 {
     if (!attachedTo) {
@@ -163,10 +169,118 @@ void FxObjShakeEffect::Tick(float dt)
         return;
     }
     elapsed += dt;
-    if (duration >= 0.0f && duration <= elapsed) {
+    if (duration >= 0.0f && elapsed >= duration) {
         elapsed = duration;
         Stop();
     }
+
+    if (g_fXObjShakeDisableIfNotRendered.Get() && attachedTo->GetType() == ape::world::kObjType_GeomInstance &&
+        !static_cast<ape::world::ApeRenderObj*>(attachedTo)->IsDrawnThisFrame())
+        return;
+    if (g_game && g_game->mainView && cullDistanceSq > 0.0f) {
+        const ape::Vec3& eye = g_game->mainView->camera.translation;
+        const ape::Vec3& at = attachedTo->GetWorld().translation;
+        const float dx = eye.x - at.x, dy = eye.y - at.y, dz = eye.z - at.z;
+        if (dx * dx + dy * dy + dz * dz > cullDistanceSq)
+            return;
+    }
+
+    // Magnitude, with the fall-off once its start time has passed.
+    const float t = elapsed;
+    float mag = magnitude;
+    if (falloffStartTime < t && duration > 0.0f) {
+        const float progress = (t - falloffStartTime) / (duration - falloffStartTime);
+        float fade = 0.0f;
+        switch (falloffMode) {
+        case kShakeFalloff_Linear:      fade = progress; break;
+        case kShakeFalloff_Exponential: fade = progress * progress; break;
+        case kShakeFalloff_Smooth:      fade = ape::FastSin(progress * 3.14159265f); break;
+        case kShakeFalloff_ToStart:
+            mag -= startMagnitude;
+            fade = 1.0f - progress;
+            break;
+        default: break;
+        }
+        fade = std::clamp(fade, 0.0f, 1.0f);
+        mag *= 1.0f - fade;
+        if (falloffMode == kShakeFalloff_ToStart)
+            mag += startMagnitude;
+    }
+
+    const auto wave = [t](float frequency) { return ape::FastSin(frequency * t * 6.28318531f); };
+    float angle[3];
+    for (int i = 0; i < 3; ++i)
+        angle[i] = (flags[i] ? t : wave(frequencies[i]) * mag) * angles[i];
+    ape::Matrix34 rx, ry, rz, shake;
+    ape::Matrix34RotationX(angle[0], rx);
+    ape::Matrix34RotationY(angle[1], ry);
+    ape::Matrix34RotationZ(angle[2], rz);
+    ape::Matrix34MulRotation(shake, rx, ry);
+    ape::Matrix34PostMultiply(shake, rz);
+    shake.translation = {0.0f, 0.0f, 0.0f, 1.0f};
+    const ape::Vec3 offset{wave(extra[0]) * mag * offsets[0], wave(extra[1]) * mag * offsets[1],
+                           wave(extra[2]) * mag * offsets[2], 0.0f};
+
+    // Shakes `frame`: offset along its own axes, rotated by the shake first.
+    const auto shakeFrame = [&shake, &offset](ape::Matrix34& frame) {
+        const ape::Vec3 moved{
+            frame.translation.x + frame.xAxis.x * offset.x + frame.yAxis.x * offset.y + frame.zAxis.x * offset.z,
+            frame.translation.y + frame.xAxis.y * offset.x + frame.yAxis.y * offset.y + frame.zAxis.y * offset.z,
+            frame.translation.z + frame.xAxis.z * offset.x + frame.yAxis.z * offset.y + frame.zAxis.z * offset.z,
+            frame.translation.pad};
+        ape::Matrix34PreMultiply(frame, shake);
+        frame.translation = moved;
+    };
+
+    // The bones and children are shaken from the unscaled pose.
+    attachedTo->SetScale(ape::Vec3{1.0f, 1.0f, 1.0f, 0.0f}, flags[3]);
+    attachedTo->UpdateWorld(false, false);
+    if (ape::world::ApeSkeleton* skeleton = attachedTo->GetSkeleton())
+        skeleton->UpdateModel();
+
+    if (bone) {
+        const ape::Matrix34& world = attachedTo->GetWorld();
+        ape::Matrix34 frame = *bone->model;
+        ape::Matrix34PostMultiply(frame, world);
+        shakeFrame(frame);
+        ape::Matrix34 toModel;
+        ape::Matrix34InverseRigid(toModel, world);
+        ape::Matrix34PostMultiply(frame, toModel);
+        *bone->model = frame;
+        *bone->local = frame;
+        if (parentBone) {
+            ape::Matrix34 toParent;
+            ape::Matrix34InverseRigid(toParent, *parentBone->model);
+            ape::Matrix34PostMultiply(*bone->local, toParent);
+        }
+        ape::world::ApeSkeleton* skeleton = attachedTo->GetSkeleton();
+        skeleton->flags |= ape::world::kSkelFlag_Dirty;
+        skeleton->UpdateModel();
+    } else if (child) {
+        ape::Matrix34 world = child->GetWorld();
+        shakeFrame(world);
+        child->SetWorldTransform(world);
+        ape::Matrix34 local = world;
+        if (ape::world::ApeObj* parent = child->GetParent()) {
+            ape::Matrix34 toParent;
+            ape::Matrix34InverseRigid(toParent, parent->GetWorld());
+            ape::Matrix34PostMultiply(local, toParent);
+        }
+        child->SetLocal(local);
+        child->MarkDirty();
+    } else {
+        ape::Matrix34 local = attachedTo->GetLocal();
+        shakeFrame(local);
+        attachedTo->SetLocal(local);
+        attachedTo->MarkDirty();
+    }
+
+    // The scale waves.
+    const ape::Vec3 scale{1.0f + wave(extra[6]) * extra[3], 1.0f + wave(extra[7]) * extra[4],
+                          1.0f + wave(field_78) * extra[5], 0.0f};
+    attachedTo->SetScale(scale, flags[3]);
+    attachedTo->MarkDirty();
+    attachedTo->UpdateWorld(false, false);
 }
 
 // @func 0x00767BC4 FxObjShakeEffect::KillIfAttachedTo

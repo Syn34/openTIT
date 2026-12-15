@@ -12,6 +12,7 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavSpace.h"
 
 namespace navpower::area {
 
@@ -90,6 +91,8 @@ static_assert(sizeof(AreaList) == 0x14, "sub-area records start at +0x14");
 struct GraphHeader {
     uint32_t pad_0[2];
     uint32_t staticAreaBytes_8;
+    uint32_t pad_C[2];
+    float height_14;  // NOTE: vertical extent used by ground probes (scaled by 4)
 };
 
 struct Graph {
@@ -106,7 +109,10 @@ struct Graph {
 };
 
 struct PlanLayer {
-    uint8_t pad_0[0x18];
+    const Space* space_0;  // NOTE: owning space (ground probes)
+    uint8_t pad_4[0x10 - 0x4];
+    float probeHeight_10;  // agent height of the layer (ground probe reach)
+    uint8_t pad_14[0x18 - 0x14];
     uint32_t field_18;  // non-zero once the layer holds graphs (NOTE: exact meaning unknown)
     int32_t graphCount_1C;
     const Graph* graphs_20[1];  // NOTE: real length unknown
@@ -122,18 +128,7 @@ struct SpaceGraphs {
     const PlanLayerTable* table_4;
 };
 
-struct Space {
-    uint32_t pad_0[2];
-    uint32_t id_8;
-    uint8_t pad_C[0x28 - 0xC];
-    small3::QuatWxyz rotation_28;  // space orientation
-    uint32_t pad_38;
-    small3::Mat44 toWorld_3C;  // space frame -> world
-    small3::Mat44 toLocal_7C;  // world -> space frame
-    const SpaceGraphs* graphs_BC;
-
-    const Graph* FindGraph(uint32_t layer, uint32_t graphIndex) const;
-};
+using navpower::Space;  // NavSpace.h
 
 // What callers pass around to name an area: the area and the space it lives in.
 struct AreaHandle {

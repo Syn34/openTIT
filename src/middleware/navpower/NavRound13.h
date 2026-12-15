@@ -278,8 +278,9 @@ struct EmptyBaseF2C750 {
 };
 struct BufferPairF2C740 : EmptyBaseF2C750 {
     r8::HeapBuffer first_4;
-    uint32_t pad_10;
+    uint32_t category_10 = 0;
     r8::HeapBuffer second_14;
+    uint32_t category_20 = 0;
     ~BufferPairF2C740() override;
     static void operator delete(void* p) { small::FreeNavObject(p); }
 };

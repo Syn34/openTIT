@@ -518,6 +518,87 @@ ape::Matrix34 BlendRotation(const ape::Matrix34& from, const ape::Matrix34& to, 
 }
 } // namespace
 
+// @func 0x001E4688 InteractivePropC::ScriptSeat
+void InteractivePropC::ScriptSeat(Entity* user)
+{
+    if (!user)
+        return;
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    auto* character = user->HasTypeBit(3) ? static_cast<Character*>(user) : nullptr;
+
+    // The user keeps the lower of the two health limits while seated.
+    savedUserHealth = 0.0f;
+    if (character) {
+        character->BeginInteraction(this);
+        savedUserHealth = character->health;
+        const float lower = std::min(character->maxHealth, maxHealth);
+        character->health = lower > 0.0f ? lower : 0.0f;
+        health = std::max(maxHealth, 0.0f);
+    }
+    if (auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(this)))
+        interaction->Start(user);
+
+    // The turret camera, at the definition's offset from the gun.
+    GameCamera* camera = g_game->camera;
+    ape::Matrix34 view = gunObject ? gunObject->GetWorld() : transform;
+    const ape::Vec3 offset = DefField140(this);
+    view.translation = {
+        view.xAxis.x * offset.x + view.yAxis.x * offset.y + view.zAxis.x * offset.z + view.translation.x,
+        view.xAxis.y * offset.x + view.yAxis.y * offset.y + view.zAxis.y * offset.z + view.translation.y,
+        view.xAxis.z * offset.x + view.yAxis.z * offset.y + view.zAxis.z * offset.z + view.translation.z,
+        view.translation.pad};
+    if (!cameraMode) {
+        cameraMode = new camera::FixedCameraMode(camera, view, g_playerTurretCameraFOV, nullptr);
+        camera->PushMode(-1.0f, cameraMode, false);
+    } else {
+        static_cast<camera::FixedCameraMode*>(cameraMode)->SetView(view);
+    }
+    if (keyObject)
+        keyObject->SetVisible(true, true, true, true);
+    if (animScript)
+        animScript->SetStateAndUpdate(kScriptState_TurretOpen);
+    // NOTE: with the definition's +0x1E0 the console also asks the user
+    // for its character component (slot 15) and drops the answer.
+    SetTurretMode(1);
+
+    if (!propDef->field_1A1)
+        user->SetVisible(false, true, true, true);
+    if (propDef->field_1A0) {
+        // The turret takes the collision layer of the user's body and the
+        // user sits at the seat offset.
+        EntityComponent* physics = user->GetComponent00();
+        if (physics && PhysicsCompRigidBody(physics))
+            SetCollisionFilterLow(components::PhysicsComponentFilterInfo(physics) & 0x1Fu);
+        EntityChildLink link;
+        link.offset = propDef->field_1B0;
+        link.rotation = propDef->rotation1C0;
+        link.partName = propDef->field_1A4;
+        link.flags |= kChild_KeepOnDetach;
+        link.child = user;
+        AttachChild(link);
+    } else {
+        user->SetFlag80(true, -1);
+    }
+
+    if (propDef->bufferSize > 1) {
+        const uint32_t player = uint32_t(int8_t(user->flags >> 24));
+        g_game->ShowPlayerHudScreen(player, propDef->buffer, true);
+        GamePlayer& block = g_game->Player(int(player));
+        block.HoldMeter(block.meterMax * (heat / propDef->floats1E4[0]));
+    }
+    SetState(0, 6);
+
+    if (hudPrompt)
+        hudPrompt->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
+    if (hudTextA)
+        hudTextA->ShowText(g_turretPromptTime, g_turretPromptTextA, true);
+    if (hudTextB)
+        hudTextB->ShowText(g_turretPromptTime, g_turretPromptTextB, true);
+    UpdateAimFrame();
+}
+
+
 // @func 0x001E0468 InteractivePropC::AimStep
 void InteractivePropC::AimStep(float dt, Entity* aimTarget)
 {
@@ -748,7 +829,7 @@ bool InteractivePropC::OnMessage(const Message& message)
             ape::Matrix34 seat;
             ape::Matrix34FromQuat(seat, propDef->rotation1C0, propDef->field_1B0);
             const ape::Matrix34& frame = gunObject ? gunObject->GetWorld() : transform;
-            ape::world::Matrix34Mul(seat, seat, frame);
+            ape::Matrix34PostMultiply(seat, frame);
             ape::QuatFromMatrix34(seatBlend.fromRotation, user->transform);
             ape::QuatFromMatrix34(seatBlend.toRotation, seat);
             seatBlend.fromPosition = user->transform.translation;

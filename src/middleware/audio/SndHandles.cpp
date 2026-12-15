@@ -6,6 +6,7 @@
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndSynth.h"
 #include "middleware/audio/SndVoices.h"
 
@@ -240,6 +241,49 @@ void QueueTreeUpdate(SoundInstance* instance) { QueueTree(instance, 0x54B, Queue
 void QueueTreeVolumeUpdate(SoundInstance* instance) { QueueTree(instance, 0x4CE, QueueUpdateA); }
 // @func 0x006E6918 QueueTreePitchUpdate
 void QueueTreePitchUpdate(SoundInstance* instance) { QueueTree(instance, 0x573, QueuePitchUpdate); }
+
+// @func 0x006E69DC QueueTreeUpdateD
+void QueueTreeUpdateD(SoundInstance* instance) { QueueTree(instance, 0x59B, voice::QueueUpdateD); }
+
+namespace {
+// Stream handlers (type-4 handles) use the bytes from +0x240 for their own state; the root
+// of a stream tree is flagged at +0x245.
+bool IsStreamRoot(const SoundInstance* instance) {
+    return HandleType(instance->handle_0) == 4 &&
+           reinterpret_cast<const r13::StreamHandler*>(instance)->topOfTree_245 != 0;
+}
+}  // namespace
+
+// @func 0x006E6718 CountStreamRoots
+uint32_t CountStreamRoots(const SoundInstance* instance) {
+    uint32_t n = IsStreamRoot(instance) ? 1 : 0;
+    for (const SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230) n += CountStreamRoots(c);
+    return n;
+}
+
+// @func 0x006E67B0 FindStreamRoot
+uint32_t FindStreamRoot(const SoundInstance* instance, int16_t n) {
+    if (IsStreamRoot(instance)) {
+        if (n == 0) return instance->handle_0;
+        --n;
+    }
+    for (const SoundInstance* c = instance->firstChild_22C; c; c = c->nextSibling_230) {
+        const uint32_t r = FindStreamRoot(c, n);
+        if (HandleType(r) == 4) return r;
+        n = static_cast<int16_t>(r);
+    }
+    return static_cast<uint32_t>(static_cast<int32_t>(n));
+}
+
+// @func 0x006E5434 ClearHandleChain
+void ClearHandleChain(HandleLink* link) {
+    if (!link) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/sndhand.cpp", 0x81E);
+        return;
+    }
+    if (link->next_C) ClearHandleChain(link->next_C);
+    link->handle_0 = 0;
+}
 
 // @func 0x006D75E0 SetTreeField138
 void SetTreeField138(SoundInstance* instance, int32_t value) {

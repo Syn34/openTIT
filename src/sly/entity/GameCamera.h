@@ -36,6 +36,17 @@ enum GameCameraFlags : uint32_t {
     kCamFlag_AnimHold    = 1u << 31,
 };
 
+// Description of a game camera (0x00788078): an entity description with no
+// definition, no placed object, one state layer of no data, identity
+// transform and unit scale, plus the render target and the screen layout.
+struct GameCameraDesc : EntityInstanceDesc {
+    GameCameraDesc(const char* name, void* target, uint32_t layout, uint32_t layoutBits);
+
+    void* renderTarget = nullptr;    // 0x90 AglRenderTarget
+    uint32_t viewportLayout = 0;     // 0x94 SetViewportLayout layout
+    uint32_t layoutBits = 0;         // 0x98 camera 0x158 bits 0-2
+};
+
 class GameCamera : public Entity {
 public:
     // NOTE: the stack runs from +0x170 to the anim mode pointer at +0x1B0.
@@ -43,6 +54,10 @@ public:
     using CameraMode = camera::CameraMode;
     using CameraViewState = camera::CameraViewState;
 
+    // Builds the camera object (named after the description) and the
+    // "<name>_additive" object of the additive animation, each over a fresh
+    // camera definition, and fits the viewport to the layout (0x000F9854).
+    explicit GameCamera(const GameCameraDesc& desc);
     ~GameCamera() override;
 
     // -- virtual overrides -------------------------------------------------------

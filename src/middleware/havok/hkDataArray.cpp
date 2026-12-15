@@ -67,4 +67,39 @@ ArrayImpl* TupleView::asArray(int i) const { return backing()->asArray(backingIn
 // @func 0x0080F818 ArrayOfTuplesImplementation::View::setArray
 void TupleView::setArray(int i, ArrayImpl* v) { backing()->setArray(backingIndex(i), v); }
 
+// @func 0x0080F1B8 ArrayOfTuplesImplementation::View::setAll(const hkUint8*, int)
+void TupleView::setAll(const std::uint8_t* values, int n)
+{
+    for (int i = 0; i < n; ++i)
+        backing()->setInt(backingIndex(i), values[i]);
+}
+
+// @func 0x0080F260 ArrayOfTuplesImplementation::View::setAll(const hkReal*, int)
+void TupleView::setAll(const float* values, int n)
+{
+    for (int i = 0; i < n; ++i)
+        backing()->setReal(backingIndex(i), values[i]);
+}
+
+// @func 0x0080F308 ArrayOfTuplesImplementation::View::setAll(const hkInt32*, int)
+void TupleView::setAll(const std::int32_t* values, int n)
+{
+    for (int i = 0; i < n; ++i)
+        backing()->setInt(backingIndex(i), values[i]);
+}
+
+// @func 0x0080F040 hkDataArrayImpl::setAll(const hkInt64*, int)
+void ArrayImpl::setAll(const std::int64_t* values, int n)
+{
+    setSize(n);
+    for (int i = 0; i < n; ++i)
+        setInt64(i, values[i]);
+}
+
+// @func 0x00812F38 ArrayOfTuplesImplementation::asArray
+TupleView* ArrayOfTuples::asArray(int index)
+{
+    return new TupleView(this, index * m_tupleSize);
+}
+
 } // namespace hk::data

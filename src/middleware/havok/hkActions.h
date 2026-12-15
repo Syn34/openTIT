@@ -53,6 +53,25 @@ public:
     ReferencedObject* m_entityB = nullptr;   // +0x1C
 };
 
+// The binary actions of the dynamics utilities; their destructors only run the base
+// one. NOTE: the three are told apart by link order (hkpAngularDashpotAction,
+// hkpDashpotAction, hkpSpringAction source files), not by a recorded name.
+class AngularDashpotAction : public BinaryAction {
+public:
+    ~AngularDashpotAction() override;
+    static void destroyAndFree(AngularDashpotAction* action);
+};
+class DashpotAction : public BinaryAction {
+public:
+    ~DashpotAction() override;
+    static void destroyAndFree(DashpotAction* action);
+};
+class SpringAction : public BinaryAction {
+public:
+    ~SpringAction() override;
+    static void destroyAndFree(SpringAction* action);
+};
+
 // hkpProjectileGun: a gun that has to reload between shots.
 class ProjectileGun {
 public:

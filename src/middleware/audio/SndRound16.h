@@ -250,6 +250,14 @@ extern mod::ModuleHost* g_lr1BusHosts[16];
 // Detaches an LR1 instance from the bus it feeds: stops both voices and drops their links.
 void SynthLr1Detach(uint32_t handle);
 void SynthLr1DetachApi(uint32_t handle);  // public forwarder
+// Attaches an LR1 instance to bus voice `bus` (0..7, one instance per bus): the bus feeds
+// the LR1 at full level and the LR1 feeds the master voice.
+void SynthLr1Insert(uint32_t handle, uint32_t bus);
+void SynthLr1InsertApi(uint32_t handle, uint32_t bus);  // public forwarder
+// Routes an LR1 instance's output to output bus `output`, or to the master voice for -1.
+void SynthLr1SetOutput(uint32_t handle, int32_t output);
+extern int32_t g_outputBusCount;
+void ApiSynthLr1SetOutput(uint32_t handle, int32_t output);  // snd_SynthLR1SetOutput (api.cpp)
 // Public API forms (snd_SynthLR1*): validated forwarders, and a single-tap variant for tap 0.
 void SynthLr1SetSettings(uint32_t handle, const Lr1Settings* settings);
 void SynthLr1SetTap(uint32_t handle, float level, uint32_t tap, uint32_t a, uint32_t b, uint32_t azimuthDeg,

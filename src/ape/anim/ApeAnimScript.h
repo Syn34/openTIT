@@ -400,6 +400,12 @@ public:
     ApeAnimScriptInstance* FindChild(uint32_t scriptHash) const;
 
     ApeAnimScript* GetScript() const { return m_script; }
+    // State `stateHash` of the running script, null when it has none.
+    // @func 0x007609DC ApeAnimScriptInstance::FindScriptState
+    ApeAnimScriptState* FindScriptState(uint32_t stateHash) const
+    {
+        return m_script ? m_script->FindState(stateHash) : nullptr;
+    }
     ApeAnimScriptState* GetState() const { return m_state; }
     AnimScriptVarMap& Vars() { return m_vars; }
     const std::vector<ApeAnimScriptInstance*>& Children() const { return m_children; }

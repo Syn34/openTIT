@@ -594,6 +594,9 @@ public:
     virtual void OnAnimEvent(const char* name, uint32_t argument, Entity* source);
     // @func 0x00735000 Entity::HasTypeBit
     bool HasTypeBit(uint32_t bit) const { return (typeBits[bit >> 5] & (1u << (bit & 31))) != 0; }
+    // Root motion is applied in full again.
+    // @func 0x00735E20 Entity::ClearRootMotionDamped
+    void ClearRootMotionDamped() { flags2 &= ~kEnt2_RootMotionDamped; }
     void SetName(const char* name);
     // Switches the entity's anim script (slot 68) to a state.
     void SetScriptState(uint32_t stateHash);

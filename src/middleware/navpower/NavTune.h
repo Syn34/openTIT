@@ -7,7 +7,8 @@
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavUtil.h"
 
-namespace navpower::api { struct Space; }
+#include "middleware/navpower/NavSpace.h"
+namespace navpower::api { using navpower::Space; }
 
 namespace navpower::tune {
 

@@ -137,6 +137,19 @@ void QueueTreeUpdate(SoundInstance* instance);
 // Same for the volume (QueueUpdateA) and pitch (QueuePitchUpdate) update queues.
 void QueueTreeVolumeUpdate(SoundInstance* instance);
 void QueueTreePitchUpdate(SoundInstance* instance);
+void QueueTreeUpdateD(SoundInstance* instance);
+// Number of stream roots (type-4 handles flagged top-of-tree) in the instance's tree.
+uint32_t CountStreamRoots(const SoundInstance* instance);
+// Handle of the n-th stream root of the tree (depth first, parents first); when there are
+// fewer, the remaining count instead (a value that is not a type-4 handle).
+uint32_t FindStreamRoot(const SoundInstance* instance, int16_t n);
+// Chain of handle links (+0xC next): clears the handle word of every link, last first.
+struct HandleLink {
+    uint32_t handle_0;
+    uint32_t pad_4[2];
+    HandleLink* next_C;
+};
+void ClearHandleChain(HandleLink* link);
 
 void SetTreeField128(SoundInstance* instance, float value);
 void SetTreeField150(SoundInstance* instance, int32_t value);

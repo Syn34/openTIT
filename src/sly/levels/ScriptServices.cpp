@@ -183,7 +183,12 @@ void MountableAttachPlayer(WorldObject* mount, WorldObject* player)
     if (entity && entity->HasTypeBit(62))
         static_cast<entity::InteractivePropC*>(entity)->ScriptMount(reinterpret_cast<entity::Entity*>(player));
 }
-void MountableDetachPlayer(WorldObject* mount, WorldObject* player) { (void)mount; (void)player; }
+void MountableDetachPlayer(WorldObject* mount, WorldObject* player)
+{
+    entity::Entity* entity = reinterpret_cast<entity::Entity*>(mount);
+    if (entity && entity->HasTypeBit(62))
+        static_cast<entity::InteractivePropC*>(entity)->ScriptSeat(reinterpret_cast<entity::Entity*>(player));
+}
 
 int ProfileFindAbility(uint32_t abilityName) { return game::FindAbility(abilityName); }
 void ProfileSetAbilityBlocked(int playerIndex, int ability, bool blocked) { (void)playerIndex; (void)ability; (void)blocked; }

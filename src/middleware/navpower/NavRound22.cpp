@@ -59,6 +59,9 @@ void ValueRouter::Assign(ValueCarrier* carrier, uint32_t value) {
     if (carrier->target_38) carrier->target_38->value_24 = value;
 }
 
+// @func 0x00A77BD0 ListTableHolder::Table
+r18::ListTableOwner* ListTableHolder::Table() const { return table_10; }
+
 // @func 0x006806B4 ListTableHolder::~ListTableHolder
 // @func 0x006805F8 ListTableHolder::~ListTableHolder  (deleting destructor)
 ListTableHolder::~ListTableHolder() {
@@ -97,6 +100,14 @@ async::AsyncSimThread* CreateAsyncSimThread(const async::AsyncSimThread::Config&
         return nullptr;
     }
     return thread;
+}
+
+// @func 0x00686D8C ProjectOntoTrackedArea
+Vec3 ProjectOntoTrackedArea(const AreaTracker& tracker, const Vec3& q, bool snapOnly) {
+    const Vec3 onSegment = small3::ClosestPointOnSegment(tracker.segment_8, q);
+    const Vec3 onArea = ClosestPointOnTrackedArea(tracker);
+    if (snapOnly) return onArea;
+    return {onArea.x + (q.x - onSegment.x), onArea.y + (q.y - onSegment.y), onArea.z + (q.z - onSegment.z)};
 }
 
 // @func 0x0060EA04 ClosestPointOnTrackedArea

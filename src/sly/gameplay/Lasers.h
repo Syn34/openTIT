@@ -315,8 +315,11 @@ void LaserFieldUpdate(LaserField& field, float dt);
 // whose frame follows the first material's U offset.
 void LaserFieldColorMaterials(const ape::ApeTArray<ape::Vec3>& points, const uint8_t color[4],
                               LaserField::MaterialSet& set);
-// 0x003A09C0 (TODO): a player character against the beams (vector code
-// past the decompiler).
+// 0x003A09C0: a player character (as a cylinder scaled by the player or
+// vehicle cylinder scale) against the visible beams of the groups it
+// touches (enabled and in view unless AlwaysUpdate); the first beam
+// crossing it hits it (category 3, fire or electric reaction, the laser's
+// damage) pushing it sideways off the beam.
 void LaserTestCharacter(LaserManager& manager, entity::Entity* character);
 // Set-up of a laser from its setting by kind (0x0039B5A0 fixed, 0x0039AD48
 // anchor, 0x0039A2B8 spline): end points, movement, geometry, scripts,

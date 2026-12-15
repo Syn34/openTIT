@@ -1,6 +1,7 @@
 // openTIT - Character state table (0x00F64780) and the state handlers of
 // the movement states that are ported (0x00131798-0x00165198).
 #include "sly/entity/Character.h"
+#include "sly/entity/RopeEntity.h"
 #include "ape/core/ApeString.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -4450,7 +4451,7 @@ constexpr uint32_t kAction_PoleSuper = 13;          // the super button (same ac
 constexpr uint64_t kClass_OnPole = 0x80;            // NOTE: set every update, same bit as kClass_StateBusy
 constexpr uint64_t kClass_PoleSuperSlide = 0x2000;
 constexpr uint32_t kAttachKind_BlendLandPole = 0x10000000u;   // NOTE: the pole tests this bit for the land blend
-constexpr uint32_t kType_PoleCarrier = 44;          // NOTE: entity type bit; its world object orients the pole
+constexpr uint32_t kType_PoleCarrier = 44;          // a RopeEntity: its world object orients the pole
 
 // Idle clips facing up / hanging reversed (0x00ACB0A8 on the stack).
 constexpr uint32_t kPoleIdleClips[2] = {0x8C78FE81u, 0x93101FADu};
@@ -4827,8 +4828,9 @@ bool Character::HandleState35(const StateMessage& msg)
             // Oriented by the pole's object, or the entity carrying it.
             ape::Matrix34 ref = spline->GetWorld();
             auto* carrier = static_cast<Entity*>(spline->GetUserData(kObjectTag_Entity));
-            if (carrier && carrier->HasTypeBit(kType_PoleCarrier) && carrier->object)
-                ref = carrier->object->GetWorld();
+            if (carrier && carrier->HasTypeBit(kType_PoleCarrier) &&
+                    static_cast<RopeEntity*>(carrier)->GetObject(false))
+                ref = static_cast<RopeEntity*>(carrier)->GetObject(false)->GetWorld();
             frame.xAxis = Cross3(frame.yAxis, ref.xAxis);
             frame.zAxis = Cross3(frame.xAxis, frame.yAxis);
             frame.xAxis = Cross3(frame.yAxis, frame.zAxis);
@@ -5103,12 +5105,8 @@ bool Character::HandleState41(const StateMessage& msg)
             if (input->magnitude >= 0.25f) {
                 ape::Vec3 here{};
                 data->spline->EvaluatePosition(data->t, here, false);
-                CharacterSplineQuery query;
-                query.point = here;
-                query.radius = objects::g_characterMoveClimbTrackTransferRadius;
-                query.character = this;
-                query.kindMask = kSplineKindMask_Track;
-                query.exclude = data->spline;
+                CharacterSplineQuery query(here, objects::g_characterMoveClimbTrackTransferRadius, this,
+                                           kSplineKindMask_Track, data->spline);
                 ape::ApeTArray<ape::world::ApeSplineInstance*> splines;
                 auto filter = [](ape::world::ApeSplineInstance* candidate, void* user) {
                     return CharacterSplineFilter(candidate, static_cast<const CharacterSplineQuery*>(user));
@@ -6794,8 +6792,9 @@ bool Character::HandleState27(const StateMessage& msg)
             } else {
                 ape::Matrix34 ref = splineWorld;
                 auto* carrier = static_cast<Entity*>(spline->GetUserData(kObjectTag_Entity));
-                if (carrier && carrier->HasTypeBit(kType_PoleCarrier) && carrier->object)
-                    ref = carrier->object->GetWorld();
+                if (carrier && carrier->HasTypeBit(kType_PoleCarrier) &&
+                    static_cast<RopeEntity*>(carrier)->GetObject(false))
+                    ref = static_cast<RopeEntity*>(carrier)->GetObject(false)->GetWorld();
                 faced.xAxis = Cross3(faced.yAxis, ref.xAxis);
                 faced.zAxis = Normalized(Cross3(faced.xAxis, faced.yAxis));
                 faced.xAxis = Cross3(faced.yAxis, faced.zAxis);

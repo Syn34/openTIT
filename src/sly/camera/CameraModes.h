@@ -840,6 +840,16 @@ struct StrafeSettings {
     void LoadDefaults(float height);
     // Eases toward `target` at the target's rates (0x00115900).
     void BlendToward(float dt, const StrafeSettings& target);
+    // Setters used on a strafe mode's target block (out of line on the
+    // console, called by the Bismarque fight).
+    // @func 0x00735A90 StrafeSettings::SetFov
+    void SetFov(float value) { fov = value > 179.0f ? 179.0f : (value < 1.0f ? 1.0f : value); }
+    // @func 0x00735AE0 StrafeSettings::SetGimbalRadius
+    void SetGimbalRadius(float value) { gimbalRadius = value < 0.1f ? 0.1f : value; }
+    // @func 0x00735B28 StrafeSettings::SetAngleHome
+    void SetAngleHome(float value) { angleHome = value > 89.9f ? 89.9f : (value < -89.9f ? -89.9f : value); }
+    // @func 0x00735B68 StrafeSettings::SetPosAdjust
+    void SetPosAdjust(const float value[3]) { posAdjust = {value[0], value[1], value[2], posAdjust.pad}; }
 
     float interp = 0.0f;          // 0x00
     float fovInterp = 0.0f;       // 0x04

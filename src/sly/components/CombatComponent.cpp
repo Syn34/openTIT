@@ -501,8 +501,8 @@ constexpr uint32_t kWeapon_400      = 0xCBEBC6C2u;   // damage bit 10
 
 constexpr uint32_t kComp_Fx = 0x17;
 constexpr uint32_t kTypeBit_Character = 3;
-// Owner flags (+0xAC) that keep the combat update from running.
-// NOTE: their meaning is not known (0x00760810 tests them).
+// Owner flags (+0xAC) that keep the combat update from running: 0x20
+// (Entity::SetFlag20) and 0x40 (Entity::SetActiveVisual).
 constexpr uint32_t kOwnerFlags_NoCombat = 0x20u | 0x40u;
 constexpr int kMovement_Air = 2;
 constexpr int kMovement_Wall = 6;
@@ -531,6 +531,12 @@ float LayerLength(const AnimComponent* anim, uint32_t layer)
 {
     return anim->LayerDuration(layer) * (1.0f / anim->LayerSpeed(layer));
 }
+// The owner is in a state that keeps combat from running.
+// @func 0x00760810 CombatOwnerBlocked
+bool CombatOwnerBlocked(const entity::Entity* owner)
+{
+    return (owner->flags & kOwnerFlags_NoCombat) != 0;
+}
 } // namespace
 
 // @func 0x002794F0 CombatComponent::Update
@@ -541,7 +547,7 @@ void CombatComponent::Update(float dt)
                                 ? static_cast<entity::Character*>(self) : nullptr;
     entity::EntityComponent* const physics = self->GetComponent00();
     auto* const anim = static_cast<AnimComponent*>(self->GetCharacterComponent());
-    if (self->flags & kOwnerFlags_NoCombat)
+    if (CombatOwnerBlocked(self))
         return;
 
     auto attack = [this]() { return static_cast<CombatAttack*>(field_88[0]); };
@@ -806,7 +812,7 @@ void CombatComponent::Update(float dt)
             SetPhase(4);
             phaseTime -= phaseEnd;
             if (script) {
-                if (endedByHit && script->GetScript() && script->GetScript()->FindState(kScript_HitEnd))
+                if (endedByHit && script->FindScriptState(kScript_HitEnd))
                     script->SetState(kScript_HitEnd);
                 else
                     script->SetState(kScript_Recover);

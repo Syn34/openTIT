@@ -21,6 +21,7 @@
 #include "sly/game/SlyGameRender.h"
 #include "sly/game/SlyGame.h"
 #include "sly/entity/Character.h"
+#include "sly/entity/GameCamera.h"
 #include "sly/entity/ClimbHighlights.h"
 #include "sly/game/EntityModuleApi.h"
 #include "sly/game/goals/JobManager.h"
@@ -198,7 +199,11 @@ gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
 {
     return new gameplay::MinigameB20748(&game, static_cast<const gameplay::MinigameB20748::Config*>(params), nullptr);
 }
-entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget*) { return nullptr; }
+entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view)
+{
+    entity::GameCameraDesc desc("Camera_Default", view, 0, 0);
+    return new entity::GameCamera(desc);
+}
 // @func 0x004F4490 SettingManagerLevelReload
 // Empty in the shipping build.
 void SettingManagerLevelReload() {}

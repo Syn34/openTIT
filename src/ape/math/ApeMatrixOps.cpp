@@ -340,6 +340,7 @@ void Matrix34RotateVectorInPlace(Vec3& v, const Matrix34& m)
 // The console has two identical copies (one per module that used it).
 // @func 0x0074E458 Matrix34PostMultiply
 // @func 0x0075D154 Matrix34PostMultiply (copy 2)
+// @func 0x007557C4 Matrix34PostMultiply (copy 3)
 void Matrix34PostMultiply(Matrix34& m, const Matrix34& post)
 {
     // Each row of m is a row vector multiplied by post; the translation row

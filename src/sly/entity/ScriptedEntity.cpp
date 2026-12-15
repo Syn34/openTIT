@@ -98,6 +98,24 @@ void DropDeferredHits(const ScriptedEntity* target)
     }
 }
 
+
+// @func 0x007358D4 EntityHitRecord::SetKnockback
+void EntityHitRecord::SetKnockback(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
+                                   const ape::Vec3& direction, float amount, float knockback)
+{
+    source = from;
+    reaction = reactionHash;
+    damageBits = bits;
+    flags = uint16_t(3u << 13);
+    if (deferrable)
+        flags |= kHit_Deferrable;
+    if (from && (from->classBits & 1))
+        flags |= kHit_FromPlayer;
+    vec10 = direction;
+    data.knock.amount = amount;
+    data.knock.knockback = knockback;
+}
+
 // @func 0x000CF214 FlushDeferredHits
 void FlushDeferredHits()
 {

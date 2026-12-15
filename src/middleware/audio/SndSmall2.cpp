@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndModules.h"
 #include "platform/Platform.h"
 
 namespace snd::small2 {
@@ -42,6 +43,46 @@ int32_t ApplyBussPreset(const char* name, uint32_t arg) {
         return 0;
     }
     return 0;
+}
+
+namespace {
+// Value word carried by a type-4 record (right after its header).
+const uint32_t* RecordValue(const RecordHeader* record) {
+    return reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(record) + 4);
+}
+float RecordFloat(const RecordHeader* record) {
+    float f;
+    std::memcpy(&f, RecordValue(record), sizeof(f));
+    return f;
+}
+// Value of the first type-4 record of `group`.
+const RecordHeader* GroupValue(const RecordHeader* group) { return FirstChildType4(group); }
+}  // namespace
+
+// @func 0x006DA77C ApplyHeadsetMasterPreset
+// Buss preset handler for the headset master chain. The preset is a run of groups:
+// final volume, pre-amp gain, then a group holding the ultra-maximizer setup (two enable
+// flags followed by its three parameters).
+int32_t ApplyHeadsetMasterPreset(const void* data, uint32_t, const char*) {
+    const auto* finalVolumeGroup = FirstChildGroup(static_cast<const RecordHeader*>(data));
+    const float finalVolume = RecordFloat(GroupValue(finalVolumeGroup));
+    const auto* preAmpGroup = NextSiblingGroup(finalVolumeGroup);
+    const float preAmp = RecordFloat(GroupValue(preAmpGroup));
+
+    const auto* enableA = FirstChildGroup(NextSiblingGroup(preAmpGroup));
+    const bool a = *RecordValue(GroupValue(enableA)) != 0;
+    const auto* enableB = NextSiblingGroup(enableA);
+    const bool b = *RecordValue(GroupValue(enableB)) != 0;
+    const auto* param0 = NextSiblingGroup(enableB);
+    const auto* param1 = NextSiblingGroup(param0);
+    const auto* param2 = NextSiblingGroup(param1);
+
+    mod::MasterHeadsetSetPreAmpGain(preAmp);
+    mod::MasterHeadsetSetupUltraMaximizer(a, b);
+    mod::MasterHeadsetSetUltraMaximizerParams(RecordFloat(GroupValue(param0)), RecordFloat(GroupValue(param1)),
+                                              RecordFloat(GroupValue(param2)));
+    mod::MasterHeadsetSetFinalVolume(finalVolume);
+    return 1;
 }
 
 // @func 0x006D7468 SndBfgApplyBussPreset

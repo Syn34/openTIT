@@ -131,6 +131,11 @@ void finishWorldObject(void* obj, int finishing);
 void finishPhantom(void* obj, int finishing);
 void finishCachingShapePhantom(void* obj, int finishing);
 void finishSimpleShapePhantom(void* obj, int finishing);
+void finishBoundingVolumeData(void* obj, int finishing);
+void finishCollidable(void* obj, int finishing);
+void finishNullCollisionFilter(void* obj, int finishing);
+void finishGroupFilter(void* obj, int finishing);
+void finishCollisionFilterList(void* obj, int finishing);
 
 // The integer round-up threshold the cylinder's support mapping uses (computed once).
 extern float g_cylinderIntRoundUpThreshold;

@@ -13,9 +13,6 @@ namespace navpower::r23 {
 using small::Vec3;
 using small::Vec4;
 
-// Clears a single 32-bit slot (handle, pointer or counter).
-void ClearSlot(uint32_t* slot);
-
 // Rotation quaternion (w first) for `angle` radians about the unit vector `axis`.
 small3::QuatWxyz QuatFromAxisAngle(float angle, const Vec3& axis);
 
@@ -95,8 +92,10 @@ private:
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavReplayRead.h"
 
 namespace navpower::r23 {
 
@@ -448,11 +447,36 @@ void BuildAreaFrame(const area::Area& area, small3::Mat44& out);
 // Items registered with the system's tracked-item list: each holds a counted reference and
 // its node in the list. NOTE: the registry lives at system(0x011AD9B8)+0x38: item pool
 // +0xC, list +0x10.
+// Client collision raycasts: cast from `from` to `*to`; on a hit `*to` becomes the hit point.
+struct ProbeClient {
+    uint32_t word_0, word_4;  // client data copied from the probing mover
+};
+struct CollisionQuery {
+    virtual bool Raycast(const ProbeClient* client, const Vec3& from, Vec3* to) = 0;
+};
+struct SpaceCollisionQuery {  // also receives the space's user data
+    virtual bool Raycast(const ProbeClient* client, const Vec3& from, Vec3* to, uint32_t spaceUserData) = 0;
+};
 struct TrackedItemRegistry {
+    CollisionQuery* collision_0 = nullptr;
+    SpaceCollisionQuery* spaceCollision_4 = nullptr;
+    uint8_t flag_8 = 0;
     spatial::NodePool* itemPool_C = nullptr;
     r18::PooledList* list_10 = nullptr;
+    uint32_t field_14 = 0;
+    // Builds the item pool (0x48-byte items, 100 per chunk) and the empty item list.
+    void Init();
 };
 extern TrackedItemRegistry g_trackedItems;
+// Raycast between two points of `space` through the client's collision (world space):
+// `*to` is moved to the hit point. False on a miss or without collision callbacks.
+bool SpaceRaycast(const navpower::Space& space, const ProbeClient* client, const Vec3& from, Vec3* to);
+// Ground height below `pos` along `up`, through SpaceRaycast: first straight down within the
+// layer's reach, else from above (clipped by a ceiling) down. False when probes are
+// disabled or nothing was hit.
+bool ProbeGroundHeight(const area::PlanLayer* layer, const area::Area* area, const ProbeClient* client,
+                       const Vec3& pos, const Vec3& up, float* height);
+extern bool g_groundProbesEnabled;  // 0x00F8DA71
 struct TrackedItem {
     refs::RefPtr ref_0;
     uint8_t pad_4[0x44 - 0x4];
@@ -467,15 +491,30 @@ void FreeTrackedItem(TrackedItem* item);
 // Probe result that can hold a tracked item while mode_0 is 1.
 struct GroundProbe {
     int32_t mode_0;
-    uint32_t pad_4;
-    uint32_t field_8;
-    uint32_t pad_C;
+    float interval_4;       // seconds between ground probes
+    float timer_8;          // time left until the next probe
+    float verticalSpeed_C;  // speed (along up) that reaches the ground by the next probe
     Vec3 offset_10;
     TrackedItem* item_1C;
+    uint32_t replayId_20;  // owning mover's replay id
+    uint32_t pad_24;
+    ProbeClient client_28;  // passed to the client's collision queries
+    // Probes the ground below `pos` along `up` in `layer` (no-op without a layer): on a hit
+    // offset_10 becomes the vertical offset to the ground. During replay playback the
+    // recorded result is used instead; otherwise the result is logged. Releases the item.
+    void Probe(const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up);
+    // Height of the ground below `pos` along `up` (recorded result during playback, logged
+    // otherwise); false on a miss.
+    // Counts down the probe timer by `dt`; when it runs out re-probes the ground (the
+    // next interval is jittered by the mover's replay id) and updates verticalSpeed_C.
+    void Update(float dt, const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up);
+    bool MeasureHeight(const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up,
+                       float* height);
     // Stores the component of (p - origin) along `axis` (as axis * distance) and releases
     // the tracked item, if any.
     void SetOffsetAlong(const Vec3& p, const Vec3& origin, const Vec3& axis);
     void ReleaseItem();  // frees the tracked item and clears the slot
+    void ReleaseIfHeld();  // in mode 1: frees the item and resets the probe state
 };
 
 // Behaviours that forward a target to their agent's target pair (agent +0x64).
@@ -512,13 +551,7 @@ struct GraphFileHeader {
 
 // Custom link description as the client passes it (world space, handles) and as the space
 // keeps it (space frame, counted/weak references).
-struct ClientLinkSpec {
-    refs::ObjectWithBlock* const* object_0;  // handle of the link's user object (may be null)
-    Vec3 start_4;
-    Vec3 end_10;
-    spaces::Trackable* const* startArea_1C;  // area handles (may be null)
-    spaces::Trackable* const* endArea_20;
-};
+using ClientLinkSpec = navpower::CustomLinkSpec;
 struct LocalLinkSpec {
     refs::RefPtr object_0;
     refs::ObjectWithBlock* rawObject_4;
@@ -526,6 +559,7 @@ struct LocalLinkSpec {
     Vec3 end_14;
     spaces::AreaRef startArea_20;
     spaces::AreaRef endArea_28;
+    bool inLink_30;
 };
 // Converts a client link description into `space`'s frame (transform at +0x3C).
 void ToLocalLinkSpec(const api::Space& space, const ClientLinkSpec& in, LocalLinkSpec* out);
@@ -718,16 +752,29 @@ Vec3 NavigatorGetPos(NavigatorGoal* navigator);
 // reference without one), in the navigator's space.
 spaces::AreaRef* NavigatorGetArea(spaces::AreaRef* out, NavigatorGoal* navigator);
 
-// Callbacks run when the system stops (system +0x4C): run in ascending priority order.
+// The replay player (system +0x4C): per category, a decoder for played-back records and a
+// callback run when the system stops (in ascending priority order); while a replay plays,
+// a cursor over the replay stream; and an optional filter of the (category, type) records
+// that may be played back.
 struct ShutdownCallbacks {
+    // Decodes one played-back record into `out`; false when it could not be used.
+    using DecodeFn = bool (*)(uint16_t type, uint32_t data, replay::ReplaySource* source, void* out);
     struct Entry {  // 0x14 bytes
-        uint32_t field_0, field_4;
+        uint32_t category_0;
+        DecodeFn decode_4;
         void (*callback_8)();
-        uint32_t field_C;
+        const char* (*commandName_C)(uint32_t type);  // optional (record names for listings)
         float priority_10;
     };
-    struct OwnerSlot {
-        OwnedObject* object;
+    struct OwnerSlot {  // playback cursor
+        replay::ReplaySource* object;     // stream; destroyed with the cursor
+        replay::RecordHeader header_4;    // last header read
+        const replay::RecordHeader* current_14;  // header_4 once a header was read, else null
+        replay::RecordHeader saved_18;    // header before the last read (restored on a mismatch)
+    };
+    struct FilterEntry {
+        uint32_t category;
+        uint16_t type;
     };
     Entry* entries_0;
     int32_t count_4;
@@ -736,16 +783,120 @@ struct ShutdownCallbacks {
     OwnerSlot* owner_10;  // object destroyed before the callbacks run
     uint32_t pad_14;
     struct Buffer {
-        void* data_0;
+        FilterEntry* data_0;
         int32_t count_4;
         int32_t capacity_8;
     }* buffer_18;
     void Run();
+    // Adds a decoder for `category`; false (nothing changes) when one is registered already.
+    bool RegisterDecoder(uint32_t category, DecodeFn decode, void (*onStop)(), const char* (*commandName)(uint32_t),
+                         float priority);
+    // Reads the next record of the replay; it must be the given (category, type) and pass the
+    // filter, and is then decoded into `out` by the category's decoder. A record of another
+    // kind is pushed back. False when nothing usable was read.
+    bool ReadRecord(uint32_t category, uint16_t type, void* out);
     void Release();  // frees the buffer, the owner slot (destroying its object) and entries
 };
 void DestroyShutdownCallbacks(ShutdownCallbacks* callbacks);  // Release + free (null ok)
 extern ShutdownCallbacks* g_shutdownCallbacks;
 void RunShutdownCallbacks();  // no-op without a callback list
+// A logged mover ground probe (the result recorded with LogMoverGroundProbe).
+struct GroundProbeRecord {
+    uint32_t replayId = 0;
+    bool collided = false;
+    float height = 0;
+};
+// Playback: reads the next ground probe record; false when the replay has none here.
+bool ReadGroundProbeRecord(GroundProbeRecord* out);
+// Playback: consumes the next recorded mover position list record.
+bool PlayMoverReplayPosRecords();
+
+// The agent part of a mover as the movement behaviours see it (Mover +0x138).
+// NOTE: a view; offsets in the names are the PS3 ones.
+struct BehaviourAgent {
+    const navpower::Space* space_0;
+    const replay::MoverTune* tune_4;  // planLayer_3C names the plan layer the agent walks
+    uint32_t pad_8[2];
+    SurfacePoint point_10;            // agent position (position_4) and area
+    TargetPair* targets_64;
+    SurfaceContact contact_7C;
+    GroundProbe* probe_14C;           // optional
+
+    // The plan layer of the agent's space it walks on (null when out of range).
+    const area::PlanLayer* PlanLayer() const;
+    // Puts the agent at `pos` on `area`, heading along `forward`, and targets that spot.
+    void PlaceAt(const Vec3& pos, const Vec3& forward, area::Area* area);
+};
+
+// Behaviour holding the agent where it stands (vtable 0x00F2C7D8, 0x6C bytes).
+// NOTE: small3::DeferringBehaviour views the same object.
+struct DeferringBehaviorObject {
+    virtual ~DeferringBehaviorObject() = default;
+    // Places the agent at the start transform's position on `area` and either probes the
+    // ground there or, with `snapToStart`, keeps the start height.
+    DeferringBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent, bool snapToStart);
+
+    uint32_t field_4 = 0;
+    BehaviourAgent* agent_8;
+    const replay::MoverTune* tune_C;
+    uint32_t field_10 = 0;
+    void* override_14 = nullptr;
+    Vec3 vector_18;
+    Vec3 position_24;
+    Vec3 startPosition_30;
+    float field_3C;
+    uint32_t field_40 = 0, field_44 = 0;
+    Vec3 vector_48;
+    uint8_t flag_54 = 0;
+    uint32_t field_58 = 0;
+    spatial::PodArray<uint32_t> list_5C;
+};
+DeferringBehaviorObject* NewDeferringBehavior(const small3::Mat44& start, area::Area* area,
+                                              BehaviourAgent* agent, bool snapToStart);
+
+// "MoveInDirection" behaviour (vtable 0x00F2C8D8, 0x38 bytes).
+struct MoveInDirectionBehaviorObject {
+    virtual ~MoveInDirectionBehaviorObject() = default;
+    // Places the agent at the start transform's position on `area` and probes the ground.
+    MoveInDirectionBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);
+
+    BehaviourAgent* agent_4;
+    Vec3 direction_8;
+    uint32_t field_14 = 0;
+    Vec3 vector_18;
+    small::TripleBytes flags_24;
+    uint32_t field_28 = 0;
+    Vec3 vector_2C;
+};
+MoveInDirectionBehaviorObject* NewMoveInDirectionBehavior(const small3::Mat44& start, area::Area* area,
+                                                          BehaviourAgent* agent);
+extern float g_deferringDefault;
+
+// The agent's movement behaviour: one object per mode, the current one also in active_18.
+struct BehaviourSlots {
+    enum Mode : int32_t { kDeferring = 0, kWalker = 1, kMoveInDirection = 2, kJumping = 3, kPuppet = 4 };
+    int32_t mode_0 = kDeferring;
+    WalkerBehavior* walker_4 = nullptr;
+    MoveInDirectionBehaviorObject* moveInDirection_8 = nullptr;
+    JumpingBehavior* jumping_C = nullptr;
+    DeferringBehaviorObject* deferring_10 = nullptr;
+    PuppetBehavior* puppet_14 = nullptr;
+    void* active_18 = nullptr;
+    // Destroys the current behaviour and creates the one for `mode` at `start` (unknown
+    // modes leave no behaviour).
+    void SetMode(int32_t mode, const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);
+};
+
+// ---- replay decoders of the modules ----------------------------------------------------
+// Destroys every mover and repulsor created by replay playback and empties both maps
+// (first_4: movers, second_14: repulsors; entries are {replay id, object}).
+void DestroyMoverReplayObjects(r13::BufferPairF2C740& maps);
+// The mover module's replay maps, with the mover decoder registered with `player`.
+r13::BufferPairF2C740* CreateMoverReplayModule(ShutdownCallbacks* player);
+// Registers the navigator decoder with the system's replay player.
+bool RegisterNavigatorReplayDecoder();
+bool DecodeMoverRecord(uint16_t type, uint32_t data, replay::ReplaySource* source, void* out);
+bool DecodeNavigatorRecord(uint16_t type, uint32_t data, replay::ReplaySource* source, void* out);  // NOTE: 0x011AE998, set at run time; purpose unknown
 
 // System parts SystemStop works on (NOTE: system +0x08, +0x48 and +0x2C -> +0x1C).
 extern ComponentSet* g_systemComponents;
@@ -796,5 +947,54 @@ struct LinkedNode {
 // Depth-first walk from `start`: every node reached is stamped with `stamp` and appended to
 // `out` (nodes already carrying the stamp are not entered again).
 void CollectConnected(LinkedNode* start, uint32_t stamp, HeapArray<LinkedNode*>& out);
+
+// Braking: an acceleration opposite to the velocity (+0x14, first rotated by the current
+// frame of the frame history at +0x58 when there is one) whose size is the smaller of the
+// configured deceleration (settings->limits->+0x1C) and speed / dt.
+struct FrameHistory {
+    uint8_t pad_0[0xFA8];
+    small3::Mat44 frames_FA8[15];
+    uint32_t current_1368;
+};
+struct BrakeLimits {
+    uint8_t pad_0[0x1C];
+    float maxDeceleration_1C;
+};
+struct BrakeSettings {
+    uint32_t pad_0;
+    BrakeLimits* limits_4;
+};
+struct BrakingBody {
+    uint32_t pad_0;
+    BrakeSettings* settings_4;
+    uint8_t pad_8[0x14 - 0x8];
+    Vec3 velocity_14;
+    uint8_t pad_20[0x58 - 0x20];
+    FrameHistory* frames_58;
+    Vec3 BrakingAcceleration(float dt) const;
+};
+
+// Shape source queried through its vtable (slot 2: extent vector, slot 6: point list).
+struct ShapeSource {
+    virtual void Slot0() {}
+    virtual void Slot1() {}
+    virtual Vec3 Extent() = 0;                                   // slot 2
+    virtual void Slot3() {}
+    virtual void Slot4() {}
+    virtual void Slot5() {}
+    virtual void GetPoints(const Vec4** points, int32_t* count) = 0;  // slot 6
+    uint8_t pad_4[0xC - 0x4];
+    uint32_t id_C;
+};
+// Snapshot of a shape: its id, a tolerance (at least SmallTolerance, else the extent's length
+// converted by TicksToSeconds), a caller value and up to twelve points.
+struct ShapeSnapshot {
+    uint32_t sourceId_0;
+    float tolerance_4;
+    float value_8;
+    Vec4 points_C[12];
+    int32_t count_CC;
+    void Capture(ShapeSource& source, float value);
+};
 
 }  // namespace navpower::r23

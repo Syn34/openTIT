@@ -1961,15 +1961,7 @@ float Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y
 entity::EntityHitRecord MakeKnockHit(Entity* source, uint32_t reaction, float damage, float impulse)
 {
     entity::EntityHitRecord hit;
-    hit.source = source;
-    hit.reaction = reaction;
-    hit.damageBits = 0;
-    hit.flags = uint16_t(3u << 13);
-    if (source && (source->classBits & 1))
-        hit.flags |= entity::EntityHitRecord::kHit_FromPlayer;
-    hit.vec10 = {0.0f, 1.0f, 0.0f, 0.0f};
-    hit.data.knock.amount = damage;
-    hit.data.knock.knockback = impulse;
+    hit.SetKnockback(source, reaction, 0, false, ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f}, damage, impulse);
     return hit;
 }
 
@@ -1984,12 +1976,12 @@ void BismarqueAI::SetFightCamera(float fov, float interp, float fovInterp, float
                                  const float* targetOffset)
 {
     camera::StrafeSettings& t = static_cast<camera::StrafeCameraMode*>(fightCamera)->target;
-    t.fov = std::clamp(fov, 1.0f, 179.0f);
+    t.SetFov(fov);
     t.interp = interp;
     t.fovInterp = fovInterp;
-    t.gimbalRadius = std::max(gimbalRadius, 0.1f);
-    t.angleHome = std::clamp(angleHome, -89.9f, 89.9f);
-    t.posAdjust = {targetOffset[0], targetOffset[1], targetOffset[2], 0.0f};
+    t.SetGimbalRadius(gimbalRadius);
+    t.SetAngleHome(angleHome);
+    t.SetPosAdjust(targetOffset);
 }
 
 void BismarqueAI::UpdateQteGame(float dt, int side)
@@ -2105,7 +2097,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
                 if (effectScript)
                     effectScript->SetStateAndUpdate(kScript_QteWon);
                 if (player)
-                    player->flags2 &= ~entity::kEnt2_RootMotionDamped;
+                    player->ClearRootMotionDamped();
                 g_game->QueueCutscene(phase == 2 ? kCutscene_QteWonFinal : kCutscene_QteWon, kCutsceneLib_Qte, true,
                                       nullptr, 0, 0, nullptr, false, false, false);
                 SetState(26);

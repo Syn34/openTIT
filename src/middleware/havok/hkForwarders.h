@@ -371,6 +371,35 @@ public:
     Vector4 m_separatingNormal;               // +0x20
 };
 
+// hkpGskBaseAgent's contact points as kept in its hkpGskCache: up to four, each with
+// the vertex counts of the two features it joins and its contact point id. A
+// potential point waits with the id 0xFFFF until the contact manager commits it; a
+// zombie keeps its id but no longer has features.
+class GskBaseAgentPoints {
+public:
+    using ContactPointId = std::uint16_t;
+    static constexpr ContactPointId kPotentialId = 0xFFFF;
+
+    // Gives the pending (potential) point its committed id.
+    void commitPotential(ContactPointId newId);
+    // Turns the point `id` into a zombie.
+    void createZombie(ContactPointId id);
+
+private:
+    struct CachePoint {
+        std::uint8_t dimA;
+        std::uint8_t dimB;
+        ContactPointId id;
+        std::uint8_t vertices[4];
+    };
+    CachePoint* findPoint(ContactPointId id);
+
+    std::uint8_t m_cacheHeader[2];        // +0x30 hkpGskCache
+    std::uint8_t m_numContactPoints = 0;  // +0x32
+    std::uint8_t m_pad33 = 0;
+    CachePoint m_points[4];               // +0x34
+};
+
 // ---- constraints ----------------------------------------------------------------------
 
 // hkpConstraintData::isValid for the constraint kinds that check their set-up.
@@ -413,6 +442,86 @@ public:
     bool isValid() const override;
     Rotation m_basisA;   // +0x20
     Rotation m_basisB;   // +0x50 (+0x60 when the bases carry a pivot)
+};
+
+// The two-basis constraints that also check their limits or gear set-up. Each is
+// valid when both constraint-space bases are orthonormal and its own parameters are
+// consistent (see the isValid bodies). Members are listed at their console offsets.
+class BallAndSocketConstraintData : public ConstraintDataValidity {
+public:
+    bool isValid() const override;
+    // NOTE: two set-up flags of the atoms; either one marks the pivots as set.
+    std::int8_t m_pivotsSet = 0;            // +0x42
+    std::uint8_t m_stabilizationSet = 0;    // +0x52
+};
+
+class HingeConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    std::int8_t m_transformsSet = 0;        // +0xA2
+    std::uint8_t m_stabilizationSet = 0;    // +0xB6
+};
+
+class LimitedHingeConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    std::int8_t m_transformsSet = 0;        // +0xA2
+    std::uint8_t m_angularLimitsEnabled = 0;// +0xB2 (NOTE: role inferred)
+    std::uint8_t m_frictionEnabled = 0;     // +0xD2 (NOTE: role inferred)
+    std::uint8_t m_stabilizationSet = 0;    // +0xE6
+};
+
+class CogWheelConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    float m_cogWheelRadiusA = 0.0f;         // +0xA4
+    float m_cogWheelRadiusB = 0.0f;         // +0xA8
+};
+
+class RackAndPinionConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    float m_pinionRadiusOrScrewPitch = 0.0f;   // +0xA4
+};
+
+class PrismaticConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    float m_minLinearLimit = 0.0f;          // +0xC8
+    float m_maxLinearLimit = 0.0f;          // +0xCC
+};
+
+// Cone/twist/plane limits shared by hkpRagdollConstraintData and hkpRagdollLimitsData.
+struct RagdollLimits {
+    float m_planesMinAngle = 0.0f;
+    float m_planesMaxAngle = 0.0f;
+    float m_coneMinAngle = 0.0f;   // must be the "unused" marker -100
+    float m_coneMaxAngle = 0.0f;
+    float m_twistMinAngle = 0.0f;
+    float m_twistMaxAngle = 0.0f;
+};
+
+class RagdollConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    std::int8_t m_transformsSet = 0;        // +0xA2
+    std::uint8_t m_stabilizationSet = 0;    // +0x14A
+    RagdollLimits m_limits;
+};
+
+class RagdollLimitsData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    RagdollLimits m_limits;
+};
+
+class WheelConstraintData : public TwoBasisConstraintData {
+public:
+    bool isValid() const override;
+    float m_suspensionMin = 0.0f;           // +0xA4
+    float m_suspensionMax = 0.0f;           // +0xA8
+    Rotation m_steeringBasis;               // +0xD0 (axle / steering axes)
+    Rotation m_suspensionBasis;             // +0x100
 };
 
 // hkpBreakableConstraintData / hkpMalleableConstraintData wrap another constraint.

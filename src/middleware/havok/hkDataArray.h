@@ -45,6 +45,9 @@ public:
     virtual void setObject(int index, ObjectImpl* value) = 0;
     virtual ArrayImpl* asArray(int index) const = 0;
     virtual void setArray(int index, ArrayImpl* value) = 0;
+
+    // Default bulk store: resize to n, then one setInt64 per element.
+    void setAll(const std::int64_t* values, int n);
 };
 
 // An array of fixed-size tuples stored flat in one backing array: element j of tuple i
@@ -55,6 +58,8 @@ public:
     void reserve(int numTuples);
     void setSize(int numTuples);
     int getSize() const;
+    // A new view of tuple `index` (owned by the caller's reference).
+    class TupleView* asArray(int index);
 
     // The backing array and the tuple width, for the per-tuple views.
     ArrayImpl* backing() const { return m_impl; }
@@ -96,6 +101,11 @@ public:
     void setObject(int i, ObjectImpl* v);
     ArrayImpl* asArray(int i) const;
     void setArray(int i, ArrayImpl* v);
+
+    // Bulk stores of the first n elements, one typed set per element.
+    void setAll(const std::uint8_t* values, int n);
+    void setAll(const float* values, int n);
+    void setAll(const std::int32_t* values, int n);
 
 private:
     int backingIndex(int i) const { return m_firstIndex + i; }

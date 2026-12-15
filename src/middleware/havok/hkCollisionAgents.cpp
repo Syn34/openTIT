@@ -18,26 +18,19 @@ void TransformAgent::cleanup(CollisionConstraintOwner& owner)
 void TransformAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                                       ProcessCollisionOutput& output)
 {
-    const auto* shape = static_cast<const TransformShapeView*>(a.shape);
-    Transform childTransform;
-    childTransform.setMul(*a.transform, shape->transform);
-
-    CdBody child;
-    child.shape = shape->childShape;
-    child.shapeKey = 0;
-    child.transform = &childTransform;
-    child.parent = &a;
-    m_childAgent->processCollision(child, b, input, output);
+    ChildBody child;
+    makeChildBody(a, child);
+    m_childAgent->processCollision(child.body, b, input, output);
 }
 
 void TransformAgent::makeChildBody(const CdBody& a, ChildBody& out)
 {
-    const auto* shape = static_cast<const TransformShapeView*>(a.shape);
-    out.transform.setMul(*a.transform, shape->transform);
-    out.body.shape = shape->childShape;
-    out.body.shapeKey = 0;
-    out.body.transform = &out.transform;
-    out.body.parent = &a;
+    const auto* shape = static_cast<const TransformShapeView*>(a.m_shape);
+    out.transform.setMul(bodyTransform(a), shape->transform);
+    out.body.m_shape = shape->childShape;
+    out.body.m_shapeKey = 0;
+    out.body.m_motion = &out.transform;
+    out.body.m_parent = &a;
 }
 
 // @func 0x008D9C0C hkpTransformAgent::getPenetrations
@@ -84,24 +77,99 @@ void SymmetricTransformAgent::getPenetrations(const CdBody& a, const CdBody& b, 
     childAgent().getPenetrations(child.body, a, input, flipped);
 }
 
-// @func 0x008D98DC hkpTransformAgent::removePoint
-void TransformAgent::removePoint(ContactPointId id) { m_childAgent->removePoint(id); }
-
-// @func 0x008D9920 hkpTransformAgent::commitPotential
-void TransformAgent::commitPotential(ContactPointId id) { m_childAgent->commitPotential(id); }
-
-// @func 0x008D9964 hkpTransformAgent::createZombie
-void TransformAgent::createZombie(ContactPointId id) { m_childAgent->createZombie(id); }
-
-// @func 0x008D99A8 hkpTransformAgent::updateShapeCollectionFilter
-void TransformAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                                 CollisionConstraintOwner& owner)
+// The transform shape is body B: collide A against B's child, bodies swapped; the
+// contact manager of a symmetric pair expects them in this order.
+// @func 0x008DAA88 hkpSymmetricAgent<hkpTransformAgent>::processCollision
+void SymmetricTransformAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                               ProcessCollisionOutput& output)
 {
-    m_childAgent->updateShapeCollectionFilter(a, b, input, owner);
+    ChildBody child;
+    makeChildBody(b, child);
+    childAgent().processCollision(child.body, a, input, output);
 }
 
-// @func 0x008D99EC hkpTransformAgent::invalidateTim
+// Closest points with the bodies swapped; the flip collector turns each point back
+// round before handing it on.
+// @func 0x008DA9A0 hkpSymmetricAgent<hkpTransformAgent>::getClosestPoints
+void SymmetricTransformAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                               CdPointCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(b, child);
+    SymmetricAgentFlipCollector flipped(collector);
+    childAgent().getClosestPoints(child.body, a, input, flipped);
+}
+
+// NOTE: the transform agent forwards slots 10-14 unchanged; the slot meanings come from
+// the hkpBvAgent forwarders (input / times+input / 16-bit point ids).
+// @func 0x008D98DC hkpTransformAgent::invalidateTim
 void TransformAgent::invalidateTim(const CollisionInput& input) { m_childAgent->invalidateTim(input); }
+
+// @func 0x008D9920 hkpTransformAgent::warpTime
+void TransformAgent::warpTime(float oldTime, float newTime, const CollisionInput& input)
+{
+    m_childAgent->warpTime(oldTime, newTime, input);
+}
+
+// @func 0x008D9964 hkpTransformAgent::removePoint
+void TransformAgent::removePoint(ContactPointId id) { m_childAgent->removePoint(id); }
+
+// @func 0x008D99A8 hkpTransformAgent::commitPotential
+void TransformAgent::commitPotential(ContactPointId id) { m_childAgent->commitPotential(id); }
+
+// @func 0x008D99EC hkpTransformAgent::createZombie
+void TransformAgent::createZombie(ContactPointId id) { m_childAgent->createZombie(id); }
+
+// --- hkpBvAgent ---------------------------------------------------------------------
+
+// @func 0x008D5AB4 hkpBvAgent::cleanup
+void BvAgent::cleanup(CollisionConstraintOwner& owner)
+{
+    m_boundingVolumeAgent->cleanup(owner);
+    if (m_childAgent) {
+        m_childAgent->cleanup(owner);
+        m_childAgent = nullptr;
+    }
+    delete this;
+}
+
+// @func 0x008D5B80 hkpBvAgent::invalidateTim
+void BvAgent::invalidateTim(const CollisionInput& input)
+{
+    m_boundingVolumeAgent->invalidateTim(input);
+    if (m_childAgent)
+        m_childAgent->invalidateTim(input);
+}
+
+// @func 0x008D5C14 hkpBvAgent::warpTime
+void BvAgent::warpTime(float oldTime, float newTime, const CollisionInput& input)
+{
+    m_boundingVolumeAgent->warpTime(oldTime, newTime, input);
+    if (m_childAgent)
+        m_childAgent->warpTime(oldTime, newTime, input);
+}
+
+// Contact points only come from the child agent.
+// @func 0x008D5CC8 hkpBvAgent::removePoint
+void BvAgent::removePoint(ContactPointId id)
+{
+    if (m_childAgent)
+        m_childAgent->removePoint(id);
+}
+
+// @func 0x008D5D1C hkpBvAgent::commitPotential
+void BvAgent::commitPotential(ContactPointId id)
+{
+    if (m_childAgent)
+        m_childAgent->commitPotential(id);
+}
+
+// @func 0x008D5D70 hkpBvAgent::createZombie
+void BvAgent::createZombie(ContactPointId id)
+{
+    if (m_childAgent)
+        m_childAgent->createZombie(id);
+}
 
 // --- hkpMapPointsToSubShapeContactMgr ---------------------------------------------------
 

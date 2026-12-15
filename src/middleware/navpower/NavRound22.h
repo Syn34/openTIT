@@ -77,6 +77,7 @@ struct ListTableHolder {
     uint32_t pad_C = 0;
     r18::ListTableOwner* table_10 = nullptr;
     static void operator delete(void* p) { r8::Memory().Free(p); }
+    r18::ListTableOwner* Table() const;  // vtable slot 5
 };
 
 // Creates the asynchronous simulation worker; null when its thread could not be started.
@@ -95,13 +96,18 @@ struct AreaHolder {
     const area::Area* area_20;
 };
 struct AreaTracker {
-    uint8_t pad_0[0x24];
+    uint8_t pad_0[0x8];
+    small3::Segment segment_8;  // the tracked segment
+    uint32_t pad_20;
     AreaHolder* areaRef_24;
     uint8_t pad_28[8];
     PositionSource* source_30;
 };
 // The tracked position moved onto its area (unchanged when there is no area).
 Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker);
+// `q` brought onto the tracked area: with `snapOnly` the area's closest point to the
+// tracked position, otherwise that point offset by q's distance from the tracked segment.
+Vec3 ProjectOntoTrackedArea(const AreaTracker& tracker, const Vec3& q, bool snapOnly);
 
 // Node list returned to a pool on release (or a heap chain when one was used instead).
 struct PooledNode {

@@ -386,6 +386,24 @@ void Phantom::RemoveListener(const void* key)
                       m_listeners.end());
 }
 
+// @func 0x00924968 hkpAabbPhantom::isOverlappingCollidableAdded
+// @func 0x0092AA20 hkpSimpleShapePhantom::isOverlappingCollidableAdded
+// @func 0x0092674C hkpCachingShapePhantom::isOverlappingCollidableAdded
+bool Phantom::IsOverlapping(const WorldObject* object) const
+{
+    return std::find(m_overlaps.begin(), m_overlaps.end(), object) != m_overlaps.end();
+}
+
+// @func 0x00924810 hkpAabbPhantom::addOverlappingCollidable
+// @func 0x0092A788 hkpSimpleShapePhantom::addOverlappingCollidable
+void Phantom::AddOverlap(WorldObject* object)
+{
+    m_overlaps.push_back(object);
+    for (auto& entry : m_listeners)
+        entry.second->OverlapAdded(*this, *object);
+}
+
+// @func 0x009249D8 hkpAabbPhantom::removeOverlappingCollidable
 void Phantom::DropOverlap(WorldObject* object)
 {
     auto it = std::find(m_overlaps.begin(), m_overlaps.end(), object);
@@ -417,11 +435,8 @@ void Phantom::UpdateOverlaps(World& world)
         if (std::find(now.begin(), now.end(), object) == now.end())
             DropOverlap(object);
     for (WorldObject* object : now) {
-        if (std::find(m_overlaps.begin(), m_overlaps.end(), object) != m_overlaps.end())
-            continue;
-        m_overlaps.push_back(object);
-        for (auto& entry : m_listeners)
-            entry.second->OverlapAdded(*this, *object);
+        if (!IsOverlapping(object))
+            AddOverlap(object);
     }
 }
 

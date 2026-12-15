@@ -449,4 +449,77 @@ void VehicleManager::removeVehicle(VehicleInstance* vehicle)
     vehicle->removeReference();
 }
 
+// --- ray-cast wheel collide phantom ---------------------------------------------------
+
+// @func 0x00A015F8 hkpVehicleRayCastWheelCollide::calcWheelsAABB
+void RayCastWheelCollide::calcWheelsAabb(const VehicleInstance& vehicle, ape::Aabb& aabbOut) const
+{
+    const auto& wheels = vehicle.m_wheelsInfo;
+    ape::AabbFromPoint(aabbOut, wheels[0].hardPointWs);
+    ape::AabbAddPoint(aabbOut, wheels[0].rayEndPointWs);
+    for (int i = 1; i < vehicle.m_numWheels; ++i) {
+        ape::AabbAddPoint(aabbOut, wheels[i].rayEndPointWs);
+        ape::AabbAddPoint(aabbOut, wheels[i].hardPointWs);
+    }
+}
+
+// @func 0x00A011C8 hkpVehicleRayCastWheelCollide::updateBeforeCollisionDetection
+void RayCastWheelCollide::updateBeforeCollisionDetection(const VehicleInstance& vehicle)
+{
+    ape::Aabb aabb;
+    calcWheelsAabb(vehicle, aabb);
+    m_phantom->SetBox(aabb);
+}
+
+// --- wheel query batching -----------------------------------------------------------
+
+// @func 0x009FF520 hkpVehicleLinearCastWheelCollide::getTotalNumCommands
+int LinearCastWheelCollide::getTotalNumCommands() const
+{
+    int total = 0;
+    for (int wheel = 0; wheel < int(m_wheelStates.size()); ++wheel)
+        total += getNumCommands(wheel);
+    return total;
+}
+
+// NOTE: the console first asks the phantom to sort its overlap list into a deterministic
+// order; the port's overlap list is already kept in a stable order.
+// @func 0x009FF5C8 hkpVehicleLinearCastWheelCollide::getNumCommands
+int LinearCastWheelCollide::getNumCommands(int wheel) const
+{
+    return int(m_wheelStates[wheel].phantom->Overlaps().size());
+}
+
+namespace {
+constexpr int kJobHeaderSize = 0x10;     // per job
+constexpr int kPerWheelSize = 0x50;      // ray / cast command + output per wheel
+constexpr int kPerCastCommandSize = 0x70;// shape cast command + collector per overlap
+} // namespace
+
+// Per job a header, per vehicle 16-byte aligned bookkeeping (one byte each), per wheel a
+// ray command and its output.
+// @func 0x009FCF60 hkpVehicleRayCastBatchingManager::getBufferSize
+int RayCastBatchingManager::getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles)
+{
+    int numWheels = 0;
+    for (const VehicleInstance* vehicle : vehicles)
+        numWheels += vehicle->m_numWheels;
+    const int vehicleBytes = (int(vehicles.size()) + 15) & ~15;
+    return vehicleBytes + numWheels * kPerWheelSize + numJobs * kJobHeaderSize;
+}
+
+// Per job a header, per wheel its command block and per overlapping body one linear
+// cast command with its collector.
+// @func 0x009FBE48 hkpVehicleLinearCastBatchingManager::getBufferSize
+int LinearCastBatchingManager::getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles)
+{
+    int numCommands = 0;
+    int numWheels = 0;
+    for (const VehicleInstance* vehicle : vehicles) {
+        numCommands += static_cast<const LinearCastWheelCollide*>(vehicle->m_wheelCollide)->getTotalNumCommands();
+        numWheels += vehicle->m_numWheels;
+    }
+    return numJobs * kJobHeaderSize + numCommands * kPerCastCommandSize + numWheels * kPerWheelSize;
+}
+
 } // namespace hk::vehicle

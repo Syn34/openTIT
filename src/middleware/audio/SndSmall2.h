@@ -35,6 +35,8 @@ extern BussPresetType g_bussPresetTypes[4]; // NOTE: 0x00F8DAE0
 int32_t ApplyBussPreset(const char* name, uint32_t arg);
 // Public API (snd_bfgApplyBussPreset): logs an invalid parameter for a null name.
 int32_t SndBfgApplyBussPreset(const char* name, uint32_t arg);
+// Buss preset handler that configures the headset master chain from a record tree.
+int32_t ApplyHeadsetMasterPreset(const void* data, uint32_t arg, const char* name);
 bool IsReadyAndNotBusy();     // byte 0x011D88F0 set and byte 0x011D88F1 clear
 void SetReadyFlags(bool ready, bool busy);
 

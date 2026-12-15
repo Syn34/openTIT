@@ -38,6 +38,8 @@ PhysicsBody* CloneBody(const PhysicsBody* source, const char* name)
 
 bool GamePhysicsWorldExists() { return physics::CurrentWorld() != nullptr; }
 
+// @func 0x0074CC8C WorldGravityVector
+// NOTE: the console copies the physics world's gravity vector (+0x50).
 ape::Vec3 WorldGravityVector()
 {
     physics::World* world = physics::CurrentWorld();

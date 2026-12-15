@@ -221,6 +221,31 @@ void* GetSoundExtraRecord(SoundBank* bank, int16_t sound) {
     return static_cast<uint8_t*>(BankSection3C(bank)) + sound * 0x30;
 }
 
+// @func 0x006D64AC SndGetStreamCount
+// Number of streams (stream roots) playing in the sound's instance tree.
+uint32_t SndGetStreamCount(uint32_t handle) {
+    uint32_t count = 0;
+    r8::ApiSynthLock();
+    if (const hand::SoundInstance* instance = hand::GetSoundInstance(handle)) count = hand::CountStreamRoots(instance);
+    r8::ApiSynthUnlock();
+    return count;
+}
+
+// @func 0x006D6514 SndGetStreamHandle
+// Handle of the sound's `index`-th stream (stream sounds only, handle type 5); 0 otherwise.
+uint32_t SndGetStreamHandle(uint32_t handle, int16_t index) {
+    if (index < 0) {
+        InvalidParameter(0x132D);
+        return 0;  // NOTE: the original traps here when the debug-break option is off
+    }
+    uint32_t result = 0;
+    r8::ApiSynthLock();
+    const hand::SoundInstance* instance = hand::GetSoundInstance(handle);
+    if (instance && hand::HandleType(instance->handle_0) == 5) result = hand::FindStreamRoot(instance, index);
+    r8::ApiSynthUnlock();
+    return result;
+}
+
 // @func 0x006DBAC8 WrapDegrees
 // NOTE: lives with the 3D positioning code in the original; kept here as a shared helper.
 int16_t WrapDegrees(int16_t degrees) {

@@ -139,7 +139,7 @@ public:
     void Slot2(float dt) override;
     void KillIfAttachedTo(ape::world::ApeObj* object) override;
     void SetValueIfAttachedTo(ape::world::ApeObj* object, float newValue) override;
-    // Advances the shake by `dt` and poses the bone (0x002F4A38, partly ported).
+    // Advances the shake by `dt` and poses the bone (0x002F4A38).
     void Tick(float dt);
 
     ape::world::ApeObj* attachedTo = nullptr;          // +0x0C

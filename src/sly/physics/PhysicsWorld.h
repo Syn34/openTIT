@@ -409,6 +409,8 @@ public:
 
     // Objects overlapping the phantom after the last update.
     const std::vector<WorldObject*>& Overlaps() const { return m_overlaps; }
+    // Whether `object` is in the overlap list.
+    bool IsOverlapping(const WorldObject* object) const;
 
     // Volume growth of the sound triggers (their phantoms take in the
     // sound's falloff). On the console the phantom leaves its world, gets a
@@ -439,6 +441,10 @@ private:
     friend class World;
     // Recomputes the overlap list against the world's bodies, reporting the changes.
     void UpdateOverlaps(World& world);
+    // Adds `object` to the overlap list and tells the listeners (the console's
+    // listeners could veto the add; the port's cannot).
+    void AddOverlap(WorldObject* object);
+    // Removes `object` from the overlap list (if there) and tells the listeners.
     void DropOverlap(WorldObject* object);
 
     PhantomKind m_kind;

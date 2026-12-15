@@ -223,11 +223,11 @@ int32_t GetClosestAreas(const SharedRef& space, const Vec3* pos, uint32_t layer,
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj || maxNumAreas <= 0) return 0;
 
-    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, *pos);
     const spatial::AreaFilter filter = FilterOf(spec);
     HeapArray<const area::Area*> found;
     found.category = r13::g_wordArrayCategory;
-    spatial::FindClosestAreasInLayer(*spaceObj->graphs_BC, local, layer, &filter, radius, maxNumAreas, found);
+    spatial::FindClosestAreasInLayer(*spaceObj->Graphs(), local, layer, &filter, radius, maxNumAreas, found);
 
     for (int32_t i = 0; i < found.count; ++i) outAreas[i].Set(spaceObj, AsTrackable(found.data[i]));
     const int32_t count = found.count;
@@ -241,11 +241,11 @@ bool IsStraightLineReachable(const SharedRef& space, const Vec3* startPos, const
     replay::LogIsStraightLineReachable(HandleOf(space), startPos, endPos, layer, spec);
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj) return false;
-    const Vec3 from = small3::TransformPoint(spaceObj->toLocal_7C, *startPos);
-    const Vec3 to = small3::TransformPoint(spaceObj->toLocal_7C, *endPos);
+    const Vec3 from = small3::TransformPoint(spaceObj->transform_7C, *startPos);
+    const Vec3 to = small3::TransformPoint(spaceObj->transform_7C, *endPos);
     const spatial::AreaFilter filter = FilterOf(spec);
-    const area::Area* fromArea = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, from, layer, &filter);
-    const area::Area* toArea = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, to, layer, &filter);
+    const area::Area* fromArea = spatial::FindClosestAreaInLayer(*spaceObj->Graphs(), from, layer, &filter);
+    const area::Area* toArea = spatial::FindClosestAreaInLayer(*spaceObj->Graphs(), to, layer, &filter);
     if (!fromArea || !toArea) return false;
     // Reachable in a straight line: a corridor of areas joins the two projected points
     // along the vertical plane through them.
@@ -267,9 +267,9 @@ void GetClosestArea(spaces::AreaRef* out, const SharedRef& space, const Vec3* po
     }
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj) return;
-    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, *pos);
     const spatial::AreaFilter filter = FilterOf(spec);
-    const area::Area* closest = spatial::FindClosestAreaInLayer(*spaceObj->graphs_BC, local, layer, &filter);
+    const area::Area* closest = spatial::FindClosestAreaInLayer(*spaceObj->Graphs(), local, layer, &filter);
     out->Set(spaceObj, AsTrackable(closest));
 }
 // @func 0x00630F94 GetClosestAreaInDefaultSpace
@@ -308,12 +308,12 @@ bool CheckTriangleFit(const SharedRef& space, const replay::Triangle* tri, float
     }
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj || layer > 31) return false;
-    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->graphs_BC, layer);
+    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->Graphs(), layer);
     if (!graphs) return false;
 
-    Vec3 local[3] = {small3::TransformPoint(spaceObj->toLocal_7C, tri->v0),
-                     small3::TransformPoint(spaceObj->toLocal_7C, tri->v1),
-                     small3::TransformPoint(spaceObj->toLocal_7C, tri->v2)};
+    Vec3 local[3] = {small3::TransformPoint(spaceObj->transform_7C, tri->v0),
+                     small3::TransformPoint(spaceObj->transform_7C, tri->v1),
+                     small3::TransformPoint(spaceObj->transform_7C, tri->v2)};
     const Vec3 centroid{(local[0].x + local[1].x + local[2].x) / 3.0f,
                         (local[0].y + local[1].y + local[2].y) / 3.0f,
                         (local[0].z + local[1].z + local[2].z) / 3.0f};
@@ -348,10 +348,10 @@ bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation
     }
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj || layer > 31) return false;
-    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->graphs_BC, layer);
+    spatial::SpaceGraphs* graphs = spatial::GraphsOfLayer(*spaceObj->Graphs(), layer);
     if (!graphs) return false;
 
-    const Vec3 local = small3::TransformPoint(spaceObj->toLocal_7C, *pos);
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, *pos);
     const spatial::AreaFilter filter = FilterOf(spec);
     const area::Area* area = spatial::FindClosestArea(*graphs, local, &filter, g_fitSearchRadius);
     if (!area || !AreaAllowed(*area, filter)) return false;

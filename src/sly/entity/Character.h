@@ -762,6 +762,12 @@ void SwingContactPush(const CharacterSwingContact& contact);
 void SwingContactTouch(const CharacterSwingContact& contact);
 
 struct CharacterSplineQuery {
+    CharacterSplineQuery() = default;
+    // @func 0x0074D1B8 CharacterSplineQuery::CharacterSplineQuery
+    CharacterSplineQuery(const ape::Vec3& at, float range, class Character* who, uint32_t kinds,
+                         ape::world::ApeSplineInstance* skip)
+        : point(at), radius(range), character(who), kindMask(kinds), exclude(skip) {}
+
     ape::Vec3 point;                              // +0x00
     float radius = 0.0f;                          // +0x10
     class Character* character = nullptr;         // +0x14

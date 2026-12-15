@@ -19,9 +19,10 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavSpaces.h"
 
 namespace navpower::api {
-struct Space;
+using navpower::Space;
 struct FollowerList;
 }  // namespace navpower::api
 
@@ -41,6 +42,7 @@ struct MoverBehaviour {
     virtual bool GetGoal(small3::GoalInfo* out) = 0;               // slot 17
     virtual void QueryMode(int32_t* out) = 0;                      // slot 18
     virtual bool IsFast() = 0;                                     // slot 23
+    virtual bool HasLinkInfo() = 0;                                // slot 25 (NOTE: name inferred)
     virtual void SetCustomLinkPos(const small::Vec3& pos) = 0;     // slot 26
     virtual void SetCustomLinkRot(const small::Vec4& rot) = 0;     // slot 27
     virtual bool IsInCustomLink() = 0;                             // slot 29
@@ -62,6 +64,17 @@ enum MoverMode : int32_t {
     kMoverModeCustomLink = 3,
     kMoverModePuppet = 4,
 };
+
+// Custom link description as the client passes it (world space, handles); the mover keeps
+// one at +0x410.
+struct CustomLinkSpec {
+    refs::ObjectWithBlock* const* object_0 = nullptr;  // handle of the link's user object
+    small::Vec3 start_4{};
+    small::Vec3 end_10{};
+    spaces::Trackable* const* startArea_1C = nullptr;   // area handles (may be null)
+    spaces::Trackable* const* endArea_20 = nullptr;
+};
+namespace r23 { struct LocalLinkSpec; }
 
 struct Mover {
     ~Mover();
@@ -132,7 +145,8 @@ struct Mover {
     small::TripleBytes flags_3F4{}, flags_3F7{};
     r8::SpeedSettings speed_3FC{};
     bool field_408 = false, field_409 = false;
-    uint32_t field_40C = 0, field_410 = 0, field_42C = 0, field_430 = 0;
+    uint32_t field_40C = 0;
+    CustomLinkSpec customLink_410{};
     small::Vec3 field_434{};
     small::Vec3 velocity_440{};
     float overrideColor_44C[4] = {};
@@ -209,6 +223,10 @@ struct Mover {
     // Mode 1 only: true when the +0x2F8 behaviour reports slot 29 and the active behaviour's
     // position is within 15 radii of the start position.
     bool IsNearStartInModeOne();
+    // While a custom link is set up (link behaviour present and reporting slot 25): true,
+    // and `out` (may be null) gets the link in space coordinates plus whether the mover is
+    // in the link now.
+    bool GetCustomLinkInfo(r23::LocalLinkSpec* out);
 };
 
 // Locked API entry: logs the destruction for replay and destroys the mover.

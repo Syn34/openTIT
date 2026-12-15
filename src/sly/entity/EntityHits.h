@@ -20,11 +20,20 @@ class Entity;
 class ScriptedEntity;
 
 struct EntityHitRecord {
+    // @func 0x00733D60 EntityHitRecord::~EntityHitRecord
+    ~EntityHitRecord() = default;
+
     enum Flags : uint16_t {
         kHit_Fatal      = 0x0100,  // bit 8: set by actors when the hit killed them
         kHit_Deferrable = 0x0200,  // bit 9: may be queued during the physics step
         kHit_FromPlayer = 0x1000,  // bit 12
     };
+
+    // A knockback hit (category 3): `source` (marked FromPlayer when it is
+    // a player), reaction, damage bits, optionally deferrable, push
+    // direction, damage and knockback (0x007358D4).
+    void SetKnockback(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
+                      const ape::Vec3& direction, float amount, float knockback);
 
     // Category (bits 13-15 of the flags). NOTE: the meaning of the
     // categories is not decoded; 3 is the plain knockback hit.

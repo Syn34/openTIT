@@ -3,6 +3,8 @@
 // vtables are left to the C++ object model; only runtime-only members are restored.
 #include "middleware/havok/hkShapeFinish.h"
 
+#include <cstddef>
+
 namespace hk {
 namespace {
 
@@ -205,6 +207,49 @@ void finishSimpleShapePhantom(void* obj, int finishing)
     static_cast<ShapePhantomImage*>(obj)->collisionDetails.resetUnowned();
 }
 
+// A loaded bounding volume is runtime data: it starts out invalid, without child AABBs.
+// @func 0x0087B188 hkpCollidable::BoundingVolumeData::BoundingVolumeData(hkFinishLoadedObjectFlag)
+void finishBoundingVolumeData(void* obj, int finishing)
+{
+    if (finishing)
+        static_cast<BoundingVolumeDataImage*>(obj)->invalidate();
+}
+
+// A collidable additionally points its broad-phase handle back at itself.
+// @func 0x0087B350 hkpCollidable::hkpCollidable(hkFinishLoadedObjectFlag)
+void finishCollidable(void* obj, int finishing)
+{
+    if (!finishing)
+        return;
+    auto* collidable = static_cast<LinkedCollidableImage*>(obj);
+    collidable->boundingVolumeData.invalidate();
+    collidable->broadPhaseHandle.ownerOffset = -std::int8_t(offsetof(LinkedCollidableImage, broadPhaseHandle));
+}
+
+// hkpCollisionFilter keeps its kind in a runtime word (+0x20) the finished filters
+// set again.
+namespace {
+enum class CollisionFilterType : std::uint32_t { Unknown = 0, Null = 1, Group = 2, List = 3 };
+struct CollisionFilterImage {
+    std::uint8_t header[0x20];   // vtables of the filter and its four interfaces, ref count
+    CollisionFilterType type;    // +0x20
+};
+void setFilterType(void* obj, int finishing, CollisionFilterType type)
+{
+    if (finishing)
+        static_cast<CollisionFilterImage*>(obj)->type = type;
+}
+} // namespace
+
+// @func 0x0087EEEC hkpNullCollisionFilter::hkpNullCollisionFilter(hkFinishLoadedObjectFlag)
+void finishNullCollisionFilter(void* obj, int finishing) { setFilterType(obj, finishing, CollisionFilterType::Null); }
+
+// @func 0x0087D05C hkpGroupFilter::hkpGroupFilter(hkFinishLoadedObjectFlag)
+void finishGroupFilter(void* obj, int finishing) { setFilterType(obj, finishing, CollisionFilterType::Group); }
+
+// @func 0x0087B38C hkpCollisionFilterList::hkpCollisionFilterList(hkFinishLoadedObjectFlag)
+void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, finishing, CollisionFilterType::List); }
+
 // Finish constructors of classes whose members are all serialised: their strings
 // (hkStringPtr finish constructors) are already valid in the loaded image and the
 // vtable is the C++ object model's, so there is nothing to restore.
@@ -217,6 +262,15 @@ void finishSimpleShapePhantom(void* obj, int finishing)
 // @func 0x00A07FC0 hkMemoryMeshBody::hkMemoryMeshBody(hkFinishLoadedObjectFlag)
 // @func 0x00A3A6D0 hkaBoneAttachment::hkaBoneAttachment(hkFinishLoadedObjectFlag)
 // @func 0x00A3C6C8 hkaMeshBinding::hkaMeshBinding(hkFinishLoadedObjectFlag)
+// The base-class parts the derived finish constructors run first (they only install
+// the base vtable on the console):
+// @func 0x00895318 hkpExtendedMeshShape::Subpart::Subpart(hkFinishLoadedObjectFlag)
+// @func 0x00895324 hkpExtendedMeshShape::ShapesSubpart::ShapesSubpart(hkFinishLoadedObjectFlag)
+// @func 0x009179EC hkpBreakableMultiMaterial::hkpBreakableMultiMaterial(hkFinishLoadedObjectFlag)
+// Filters whose finish constructors only install their vtables:
+// @func 0x009D6D38 hkpGroupCollisionFilter::hkpGroupCollisionFilter(hkFinishLoadedObjectFlag)
+// @func 0x009D5680 hkpConstrainedSystemFilter::hkpConstrainedSystemFilter(hkFinishLoadedObjectFlag)
+// @func 0x009D5A8C hkpDisableEntityCollisionFilter::hkpDisableEntityCollisionFilter(hkFinishLoadedObjectFlag)
 void finishSerialisedOnly(void*, int) {}
 
 // hkpFirstPersonGun: the listener list is runtime only (emptied and not owned); a

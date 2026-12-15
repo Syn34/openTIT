@@ -24,12 +24,6 @@ const Area* Graph::FindSubAreaOwner(const Area* subArea) const {
     return nullptr;
 }
 
-const Graph* Space::FindGraph(uint32_t layer, uint32_t graphIndex) const {
-    if (layer >= 32) return nullptr;  // NOTE: the original reads through a null layer here
-    const PlanLayer* planLayer = graphs_BC->table_4->layers_8[layer];
-    return planLayer ? planLayer->graphs_20[graphIndex] : nullptr;
-}
-
 }  // namespace navpower::area
 
 namespace navpower::area {

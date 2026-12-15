@@ -7,6 +7,8 @@
 #include "middleware/havok/hkReferencedObject.h"
 
 #include <cstdint>
+
+#include "ape/math/ApeBounds.h"
 #include <vector>
 
 namespace sly::physics {
@@ -226,9 +228,15 @@ public:
     virtual void removeFromWorld() = 0;
 };
 
+class VehicleInstance;
+
 class RayCastWheelCollide : public WheelCollide {
 public:
     RayCastWheelCollide();
+    // The box around every wheel's ray (hard point to ray end), world space.
+    void calcWheelsAabb(const VehicleInstance& vehicle, ape::Aabb& aabbOut) const;
+    // Fits the phantom around the wheel rays before collision detection.
+    void updateBeforeCollisionDetection(const VehicleInstance& vehicle);
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
@@ -252,6 +260,9 @@ public:
     void removeFromWorld() override;
     // Every wheel phantom uses the new filter word.
     void setCollisionFilterInfo(std::uint32_t filterInfo);
+    // Cast commands a step needs: one per body overlapping each wheel's phantom.
+    int getTotalNumCommands() const;
+    int getNumCommands(int wheel) const;
 
     std::uint32_t m_wheelCollisionFilterInfo = 0;
     std::vector<WheelState> m_wheelStates;
@@ -270,6 +281,23 @@ public:
 
     sly::physics::Body* m_chassis = nullptr;
     WheelCollide* m_wheelCollide = nullptr;
+    int m_numWheels = 0;   // console: m_data->m_numWheels
+
+    // hkpVehicleInstance::WheelInfo: the world-space ends of each wheel's suspension ray.
+    struct WheelInfo {
+        ape::Vec3 hardPointWs;
+        ape::Vec3 rayEndPointWs;
+    };
+    std::vector<WheelInfo> m_wheelsInfo;
+};
+
+// The multithreaded vehicle managers batch the wheel queries of all vehicles into one
+// job buffer; getBufferSize is the bytes that buffer needs for `numJobs` jobs.
+struct RayCastBatchingManager {
+    static int getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles);
+};
+struct LinearCastBatchingManager {
+    static int getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles);
 };
 
 // hkpVehicleManager: the vehicles stepped together. The manager holds a reference on

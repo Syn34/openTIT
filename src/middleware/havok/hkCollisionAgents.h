@@ -7,6 +7,8 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
 
@@ -22,7 +24,6 @@ struct ContactPointProperties;
 struct ToiProperties;
 struct ConstraintOwner;
 struct LinearCastCollisionInput;
-class CdPointCollector;
 
 // hkpCdBodyPairCollector: receives overlapping body pairs; m_earlyOut stops the query.
 class CdBodyPairCollector {
@@ -35,13 +36,12 @@ public:
 using ContactPointId = std::uint16_t;
 using Result = int;   // hkResult: 0 = success
 
-// hkpCdBody: a shape in the collision tree with its world transform and parent.
-struct CdBody {
-    const void* shape = nullptr;
-    std::uint32_t shapeKey = 0;
-    const Transform* transform = nullptr;
-    const CdBody* parent = nullptr;
-};
+// hkpCdBody is hk::CdBody (hkCollidable.h); for agents its motion is the body's world
+// transform.
+inline const Transform& bodyTransform(const CdBody& body)
+{
+    return *static_cast<const Transform*>(body.m_motion);
+}
 
 // hkpTransformShape members the agent reads.
 struct TransformShapeView {
@@ -55,24 +55,28 @@ struct TransformShapeView {
 // NOTE: slot names follow the Havok 2011 header order as far as the forwarders show it.
 class CollisionAgent : public ReferencedObject {
 public:
-    // Tells the agent its pair is going away; the agent deletes itself.
-    virtual void cleanup(CollisionConstraintOwner& owner) = 0;
-    virtual void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
-                                  ProcessCollisionOutput& output) = 0;
-    virtual void removePoint(ContactPointId id) {}
-    virtual void commitPotential(ContactPointId id) {}
-    virtual void createZombie(ContactPointId id) {}
-    virtual void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                             CollisionConstraintOwner& owner) {}
-    virtual void invalidateTim(const CollisionInput& input) {}
     // One-off queries between the two bodies: overlapping pairs, closest points and a
-    // linear cast of A along its path.
+    // linear cast of A along its path (slots 4-6).
     virtual void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                  CdBodyPairCollector& collector) {}
     virtual void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                   CdPointCollector& collector) {}
     virtual void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                             CdPointCollector& collector, CdPointCollector* startCollector) {}
+    // NOTE: slot 7 is assumed to be updateShapeCollectionFilter (not yet confirmed).
+    virtual void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                             CollisionConstraintOwner& owner) {}
+    // Tells the agent its pair is going away; the agent deletes itself (slot 8).
+    virtual void cleanup(CollisionConstraintOwner& owner) = 0;
+    virtual void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                  ProcessCollisionOutput& output) = 0;
+    // Slots 10-14, as the hkpBvAgent forwarders show them: the time-of-impact state
+    // calls take the collision input, the contact point calls a 16-bit point id.
+    virtual void invalidateTim(const CollisionInput& input) {}
+    virtual void warpTime(float oldTime, float newTime, const CollisionInput& input) {}
+    virtual void removePoint(ContactPointId id) {}
+    virtual void commitPotential(ContactPointId id) {}
+    virtual void createZombie(ContactPointId id) {}
 
 protected:
     void* m_contactMgr = nullptr;
@@ -85,12 +89,11 @@ public:
     void cleanup(CollisionConstraintOwner& owner) override;
     void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                           ProcessCollisionOutput& output) override;
+    void invalidateTim(const CollisionInput& input) override;
+    void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
     void removePoint(ContactPointId id) override;
     void commitPotential(ContactPointId id) override;
     void createZombie(ContactPointId id) override;
-    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                     CollisionConstraintOwner& owner) override;
-    void invalidateTim(const CollisionInput& input) override;
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                          CdBodyPairCollector& collector) override;
     void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
@@ -112,6 +115,22 @@ private:
     CollisionAgent* m_childAgent = nullptr;
 };
 
+// hkpBvAgent: tests the bounding volume shape of body A first; the child agent for the
+// real shape exists only while the bounding volumes overlap.
+class BvAgent : public CollisionAgent {
+public:
+    void cleanup(CollisionConstraintOwner& owner) override;
+    void invalidateTim(const CollisionInput& input) override;
+    void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
+    void removePoint(ContactPointId id) override;
+    void commitPotential(ContactPointId id) override;
+    void createZombie(ContactPointId id) override;
+
+private:
+    CollisionAgent* m_boundingVolumeAgent = nullptr;   // +0x0C
+    CollisionAgent* m_childAgent = nullptr;            // +0x10, null while apart
+};
+
 // hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
 // each pair the right way round to the real collector and adopts its early-out.
 class SymmetricAgentFlipBodyCollector : public CdBodyPairCollector {
@@ -127,6 +146,10 @@ private:
 // agent runs with the bodies swapped.
 class SymmetricTransformAgent : public TransformAgent {
 public:
+    void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                          CdBodyPairCollector& collector) override;
 };
