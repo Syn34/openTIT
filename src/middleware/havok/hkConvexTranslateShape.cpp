@@ -3,6 +3,7 @@
 #include "middleware/havok/hkMeshShapes.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace hk {
 
@@ -89,7 +90,131 @@ void ConvexTranslateShape::getFirstVertex(Vector4& vertexOut) const
 // @func 0x0089A414 hkpConvexTransformShape::getNumCollisionSpheres
 int ConvexTransformShape::getNumCollisionSpheres() const
 {
-    return static_cast<const ConvexShape*>(m_childShape)->getNumCollisionSpheres();
+    return child().getNumCollisionSpheres();
+}
+
+// NOTE: the console constructor also takes a reference on the child when asked to
+// (hkpShapeContainer::ReferencePolicy); port shapes are not reference counted here.
+// @func 0x0089AAA8 hkpConvexTransformShape::hkpConvexTransformShape
+ConvexTransformShape::ConvexTransformShape(const ConvexShape* child, const Transform& transform)
+{
+    m_type = kShapeTypeConvexTransform;
+    m_radius = child->m_radius;
+    m_childShape = child;
+    m_transform.setFromTransformNoScale(transform);
+    m_extraScale = {0.0f, 0.0f, 0.0f, 0.0f};
+}
+
+Vector4 ConvexTransformShape::transformVertex(const Vector4& v) const
+{
+    const Vector4& s = m_transform.scale;
+    const Vector4 centre{m_transform.translation.w, s.w, m_extraScale.w, 0.0f};
+    const Vector4 local{v.x * s.x + m_extraScale.x * (v.x - centre.x),
+                        v.y * s.y + m_extraScale.y * (v.y - centre.y),
+                        v.z * s.z + m_extraScale.z * (v.z - centre.z), 0.0f};
+    const Vector4 p = rotatedDir(m_transform.rotation, local) + m_transform.translation;
+    return {p.x, p.y, p.z, 0.0f};
+}
+
+// The child's box in its own frame, scaled, then boxed again in world space.
+// @func 0x0089A8BC hkpConvexTransformShape::getAabb
+void ConvexTransformShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    Transform identity;
+    identity.rotation.col[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+    identity.rotation.col[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+    identity.rotation.col[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+    identity.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    Aabb local;
+    child().getAabb(identity, 0.0f, local);
+    const Vector4& s = m_transform.scale;
+    const Vector4 centre{(local.min.x + local.max.x) * 0.5f * s.x, (local.min.y + local.max.y) * 0.5f * s.y,
+                         (local.min.z + local.max.z) * 0.5f * s.z, 0.0f};
+    const Vector4 half{(local.max.x - local.min.x) * 0.5f * s.x, (local.max.y - local.min.y) * 0.5f * s.y,
+                       (local.max.z - local.min.z) * 0.5f * s.z, 0.0f};
+    Transform placement;
+    m_transform.copyToTransformNoScale(placement);
+    Transform world;
+    world.setMul(localToWorld, placement);
+    const Vector4 c = world.rotation.multiply(centre) + world.translation;
+    Vector4 extent{tolerance, tolerance, tolerance, 0.0f};
+    for (int axis = 0; axis < 3; ++axis) {
+        const Vector4& col = world.rotation.col[axis];
+        const float h = (&half.x)[axis];
+        extent = {extent.x + std::fabs(col.x) * h, extent.y + std::fabs(col.y) * h, extent.z + std::fabs(col.z) * h, 0.0f};
+    }
+    out.min = c - extent;
+    out.max = c + extent;
+}
+
+// The wrapper is 0x60 bytes on the console; the child travels with it only when it
+// is stored right behind the wrapper.
+// @func 0x0089A804 hkpConvexTransformShape::calcSizeForSpu
+int ConvexTransformShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    constexpr int kOwnSize = 0x60;
+    const int bufferLeft = spuBufferSizeLeft - kOwnSize;
+    const int childSize = child().calcSizeForSpu(input, bufferLeft);
+    if (childSize < 0 || childSize > bufferLeft)
+        return -1;
+    if (m_childShape == reinterpret_cast<const Shape*>(reinterpret_cast<const std::uint8_t*>(this) + kOwnSize)) {
+        m_childShapeSizeForSpu = 0;
+        return kOwnSize + childSize;
+    }
+    m_childShapeSizeForSpu = childSize;
+    return kOwnSize;
+}
+
+// The direction goes into the child's frame (inverse rotation, then the scale).
+// @func 0x0089B03C hkpConvexTransformShape::getSupportingVertex
+void ConvexTransformShape::getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const
+{
+    const Vector4 d = rotatedInverseDir(m_transform.rotation, direction);
+    const Vector4& s = m_transform.scale;
+    Vector4 local;
+    child().getSupportingVertex({d.x * s.x, d.y * s.y, d.z * s.z, 0.0f}, local);
+    const Vector4 p = transformVertex(local);
+    supportingVertexOut = {p.x, p.y, p.z, local.w};
+}
+
+// @func 0x0089A460 hkpConvexTransformShape::convertVertexIdsToVertices
+void ConvexTransformShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds,
+                                                      Vector4* verticesOut) const
+{
+    child().convertVertexIdsToVertices(ids, numIds, verticesOut);
+    for (int i = 0; i < numIds; ++i) {
+        const Vector4 p = transformVertex(verticesOut[i]);
+        verticesOut[i] = {p.x, p.y, p.z, verticesOut[i].w};
+    }
+}
+
+// @func 0x0089B60C hkpConvexTransformShape::getCentre
+void ConvexTransformShape::getCentre(Vector4& centreOut) const
+{
+    Vector4 local;
+    child().getCentre(local);
+    centreOut = transformVertex(local);
+}
+
+// Each sphere centre moves; its radius (w) stays.
+// @func 0x0089B2A0 hkpConvexTransformShape::getCollisionSpheres
+const Vector4* ConvexTransformShape::getCollisionSpheres(Vector4* buffer) const
+{
+    const int numSpheres = child().getNumCollisionSpheres();
+    const Vector4* spheres = child().getCollisionSpheres(buffer);
+    for (int i = 0; i < numSpheres; ++i) {
+        const Vector4 p = transformVertex(spheres[i]);
+        buffer[i] = {p.x, p.y, p.z, spheres[i].w};
+    }
+    return buffer;
+}
+
+// @func 0x0089B498 hkpConvexTransformShape::getFirstVertex
+void ConvexTransformShape::getFirstVertex(Vector4& vertexOut) const
+{
+    Vector4 local;
+    child().getFirstVertex(local);
+    vertexOut = transformVertex(local);
 }
 
 } // namespace hk

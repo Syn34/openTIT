@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <mutex>
 
+#include "middleware/navpower/NavMover.h"
+#include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
@@ -43,10 +45,36 @@ struct PlannerSettings {
     bool multiNavGraphStreamConnections_39 = false;
     float navgraphConnectionDist_28 = 0;
 };
+// Heap array of (replay id, object) pairs kept by a module.
+struct IdObjectMap {
+    struct Entry {
+        uint32_t replayId;
+        void* object;
+    };
+    Entry* data = nullptr;
+    int32_t count = 0;
+    int32_t capacity = 0;
+    uint32_t category = 0;
+    void Clear();  // frees the storage
+};
 struct NavigatorSettings {
+    // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
+    int32_t navigatorCount_24 = 0;
+    int32_t repulsorCount_28 = 0;
     bool constraintSolver_2C = false;
+    uint8_t featureFlags_30[4] = {};  // heap block of 4 flags in the original
+    IdObjectMap navigators_34;     // NavigatorObject*
+    IdObjectMap repulsors_44;      // Repulsor*
+    IdObjectMap ownedObjects_54;   // refs::RefTarget*, destroyed through their destructor
+    void PrintStats() const;  // debug statistics dump (when enabled)
+    // Destroys every navigator, repulsor and owned object of the module.
+    void DestroyAll();
 };
 struct MoverSettings {
+    // Mover module object (vtable 0x00F2C568, 0x34 bytes); fields not listed start zeroed.
+    uint8_t featureFlags_20[9] = {};  // heap block of 9 flags in the original
+    int32_t moverCount_24 = 0;
+    void PrintStats() const;  // debug statistics dump (when enabled)
     bool distributedSteeringUpdates_28 = false;
     bool forceSnapToNavgraph_29 = false;
     float maxSnapOnCreationDist_30 = 0;
@@ -80,6 +108,11 @@ struct SystemView {
 };
 SystemView& System();
 
+// Create the navigator / mover module objects and install them in their system slots
+// (component 3 / 4) unless a module is already there. Both run under the system lock.
+void RegisterNavigatorModule();
+void RegisterMoverModule();
+
 void EnableAggressiveLinkSnapping(bool enable);
 void EnableMultiNavGraphStreamConnections(bool enable);
 void EnableBatchProbeProcessing(bool enable);
@@ -102,6 +135,9 @@ replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* l
 void ValidateLinkData(replay::LinkData* data);
 extern float g_maxLinkDistance;  // NOTE: runtime NavPower global (0x011ACD04 + 0xC)
 
+// Releases a counted handle under the system lock (see refs::RefPtr::Release).
+void ReleaseHandle(refs::RefPtr* handle);
+
 // True when the two handles name the same object (compared under the system lock).
 bool SameHandle(const uint32_t* a, const uint32_t* b);
 
@@ -114,16 +150,30 @@ void EnableAsyncSimulation(bool enable);
 void EnableSPUModule(uint32_t module, bool enable);
 
 // ---- spaces ---------------------------------------------------------------------------
+// Per-space simulation modules: every module gets PreSimulate, then every module Simulate.
+struct SpaceModule {
+    virtual void Slot0() {}
+    virtual void Slot1() {}
+    virtual void PreSimulate(float simTime) = 0;  // slot 2
+    virtual void Simulate(float simTime) = 0;     // slot 3
+};
 struct Space {
     small3::QuatWxyz rotation_28{1, 0, 0, 0};
     uint32_t userData_38 = 0;
+    small3::Mat44 toWorld_3C{};    // space -> world
     small3::Mat44 transform_7C{};  // world -> space; rows 0-2 rotate, row 3 translates
+    SpaceModule** modules_BC = nullptr;  // null entries are skipped
+    int32_t moduleCount_C0 = 0;
     small3::Mat34 Rotation() const;
+    small3::Mat34 ToWorldRotation() const;
 };
 struct SpaceRef {     // what a space handle points at
     Space* space;
 };
 void SpaceSetUserData(SpaceRef* const* handle, uint32_t userData);
+// Advances one space by `simTime` (marks the system as simulating, logs the call).
+void SpaceSimulate(SpaceRef* const* handle, float simTime);
+extern bool g_simulating;  // NOTE: system +0x2C -> +0x10
 
 // ---- repulsors ------------------------------------------------------------------------
 struct Repulsor {
@@ -149,38 +199,21 @@ struct Repulsor {
 void DestroyRepulsor(Repulsor* repulsor);
 
 // ---- movers ---------------------------------------------------------------------------
-struct Mover {
-    Space* space_10 = nullptr;
-    uint32_t replayId_140 = 0;
-    uint32_t flockId_1A0 = 0;
-    float speedX_2B8 = 0;
-    float slowTime_2BC = 0;
-    Vec3 externalForce_2CC{};
-    bool forceClientMotion_2E8 = false;
-    bool skidTurnAllowed_2E9 = false;
-    uint64_t flags_388 = 0;  // bit 61 translation frozen, bit 62 frozen
-    float overrideColor_44C[4] = {};
-    r8::PuppetMover puppet{};  // NOTE: the same object's puppet-mode state (+0x2F4 / +0x308)
-    r13::CustomLinkMover customLink{};  // NOTE: the same object's custom-link state (+0x2F4 / +0x300)
-
-    void SetSpeedX(float speed);
-    void SetSlowTime(float slowTime);
-    void SetFlockID(uint32_t flockId);
-    void SetExternalForce(const Vec3& worldForce);
-    void ForceUseOfClientMotion(bool enable);
-    void SetClientMotionSkidTurnAllowed(bool allowed);
-    void OverrideColor(const float* rgba);
-    void Freeze(bool freeze);
-    void FreezeTranslation(bool freeze);
-    void SetPuppetPos(const Vec3& worldPos);
-    void SetPuppetRot(const small3::QuatWxyz& worldRot);
-    void SetCustomLinkPos(const Vec3& worldPos);
-    void SetCustomLinkRot(const small3::QuatWxyz& worldRot);
-    bool IsBlockedByRepulsor();
-    void SwapToDefaultJump(const float* initialSpeed);
-    // Turns to face the end of the path, or `worldForward` (may be null) when given.
-    void TurnToEnd(const Vec3* worldForward);
+// One follower attached to a leader mover (0x18 bytes in the original).
+struct FollowerEntry {
+    refs::RefBlock* follower_0 = nullptr;  // counted reference to the follower mover
+    Vec3 offset_4{};                        // formation offset relative to the leader
+    uint32_t field_10 = 0;
+    float field_14 = 0;
 };
+struct FollowerList {
+    FollowerEntry* data_0 = nullptr;
+    int32_t count_4 = 0;
+    int32_t capacity_8 = 0;
+};
+
+// The mover itself (navpower::Mover, NavMover.h); its locked API is defined in NavLocked.cpp.
+using navpower::Mover;
 
 // ---- shared counted handles -------------------------------------------------------------
 struct CountedLink {      // heap block shared by handles

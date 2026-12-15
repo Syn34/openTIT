@@ -78,4 +78,7 @@ struct VersionedValue {
 // Converts microseconds-ish ticks to seconds with NavPower's timer scale.
 float TicksToSeconds(float ticks);
 
+// Zeroes a block of 32 words (0x80 bytes).
+void ClearWords32(uint32_t words[32]);
+
 }  // namespace navpower::util

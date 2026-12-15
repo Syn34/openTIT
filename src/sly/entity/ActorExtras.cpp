@@ -16,6 +16,7 @@
 #include "sly/entity/RopeEntity.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/tuning/TargetRangeTuning.h"
+#include "sly/game/GameMath.h"
 #include "sly/components/TargetingComponent.h"
 #include "sly/components/AnimComponent.h"
 #include "sly/components/WeaponComponent.h"
@@ -517,12 +518,133 @@ ape::Matrix34 BlendRotation(const ape::Matrix34& from, const ape::Matrix34& to, 
 }
 } // namespace
 
-// TODO(0x001E0468 InteractivePropC::AimStep)
-void InteractivePropC::AimStep(float dt, Entity* target)
+// @func 0x001E0468 InteractivePropC::AimStep
+void InteractivePropC::AimStep(float dt, Entity* aimTarget)
 {
-    (void)dt;
-    (void)target;
-    UpdateAimFrame();
+    constexpr float kMinRate = 1e-5f;
+    constexpr float kRadToDeg = 57.29578f;
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    // Definition limits (+0x208..+0x214, degrees) and the auto aim's dead
+    // angles and rates (+0x240..+0x24C, radians).
+    const float minPitch = propDef->floats204[1];
+    const float maxPitch = propDef->floats204[2];
+    const float minYaw = propDef->floats204[3];
+    const float maxYaw = propDef->floats204[4];
+    const float autoYawDeadAngle = propDef->floats204[15];
+    const float autoYawRate = propDef->floats204[16];
+    const float autoPitchDeadAngle = propDef->floats204[17];
+    const float autoPitchRate = propDef->floats204[18];
+
+    float input[2] = {0.0f, 0.0f};
+    ReadAimInput(input);
+    // NOTE: the console puts the frame's origin at the gun object's (or
+    // the turret's) world position, as is.
+    const ape::Vec3 origin = gunObject ? gunObject->GetWorld().translation : transform.translation;
+    const auto finish = [&]() {
+        aimFrame.translation = origin;
+        aimFrame = ape::Matrix34NormalizeAxes(aimFrame);
+    };
+    const auto clampAsin = [](float v) { return std::asin(std::clamp(v, -1.0f, 1.0f)); };
+
+    const bool autoAim = cameraMode && aimTarget && (aimTarget->flags & kEnt_Alive) &&
+                         input[0] == 0.0f && input[1] == 0.0f;
+    if (autoAim) {
+        // Direction from the camera to the target, in the turret's frame.
+        const ape::Vec3 eye = static_cast<camera::FixedCameraMode*>(cameraMode)->transform.translation;
+        const ape::Vec3 aimAt = aimTarget->GetAimPoint();
+        const ape::Vec3 world = {aimAt.x - eye.x, aimAt.y - eye.y, aimAt.z - eye.z, 0.0f};
+        const ape::Matrix34& m = transform;
+        ape::Vec3 dir = {
+            world.x * m.xAxis.x + world.y * m.xAxis.y + world.z * m.xAxis.z,
+            world.x * m.yAxis.x + world.y * m.yAxis.y + world.z * m.yAxis.z,
+            world.x * m.zAxis.x + world.y * m.zAxis.y + world.z * m.zAxis.z, 0.0f};
+        const float lengthSq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+        if (lengthSq >= kMinRate) {
+            const float inv = 1.0f / std::sqrt(lengthSq);
+            dir.x *= inv;
+            dir.y *= inv;
+            dir.z *= inv;
+        }
+        if (dir.x != aimFrame.zAxis.x || dir.y != aimFrame.zAxis.y || dir.z != aimFrame.zAxis.z) {
+            ape::Matrix34 wanted = aimFrame;
+            OrientAlong(dir, wanted);
+            const float yawNow = std::atan2(aimFrame.xAxis.z, aimFrame.xAxis.x);
+            const float yawWanted = std::atan2(wanted.xAxis.z, wanted.xAxis.x);
+            const float pitchNow = clampAsin(aimFrame.zAxis.y);
+            const float pitchWanted = clampAsin(wanted.zAxis.y);
+
+            const float yawError = std::fabs(yawWanted - yawNow);
+            if (yawError > autoYawDeadAngle) {
+                float step = std::min(autoYawRate * dt, yawError);
+                if (step > 0.0f) {
+                    if (yawWanted > yawNow)
+                        step = -step;
+                    ape::Matrix34 rotation;
+                    ape::Matrix34RotationY(step, rotation);
+                    ape::world::Matrix34Mul(aimFrame, aimFrame, rotation);
+                }
+            }
+            const float pitchError = std::fabs(pitchWanted - pitchNow);
+            if (pitchError > autoPitchDeadAngle) {
+                float step = std::min(autoPitchRate * dt, pitchError);
+                if (step > 0.0f) {
+                    if (pitchWanted > pitchNow)
+                        step = -step;
+                    ape::Matrix34 rotation;
+                    ape::Matrix34RotationX(step, rotation);
+                    ape::Matrix34PreMultiply(aimFrame, rotation);
+                }
+            }
+            finish();
+        }
+        pitchSpeed = 0.0f;
+        yawSpeed = 0.0f;
+        return;
+    }
+
+    // Manual aim: the input accelerates the turn rates, which damp towards
+    // rest and are capped.
+    const float* accel = g_playerTurretRotAccel.Get();
+    const float* damping = g_playerTurretRotDamping.Get();
+    const float* maxRate = g_playerTurretRotMax.Get();
+    const auto cap = [](float rate, float limit) {
+        return std::fabs(rate) > limit ? rate * (limit / std::fabs(rate)) : rate;
+    };
+    pitchSpeed = cap(ApproachExp(pitchSpeed + accel[0] * input[0] * dt, 0.0f, damping[0], dt), maxRate[0]);
+    yawSpeed = cap(ApproachExp(yawSpeed - accel[1] * input[1] * dt, 0.0f, damping[1], dt), maxRate[1]);
+
+    // Pitch and yaw of the aim relative to the base frame, in degrees; a
+    // rate pushing further past a limit is cut.
+    const ape::Matrix34& base = baseFrame;
+    const auto relative = [&base](const ape::Vec3& v) {
+        return ape::Vec3{v.x * base.xAxis.x + v.y * base.xAxis.y + v.z * base.xAxis.z,
+                         v.x * base.yAxis.x + v.y * base.yAxis.y + v.z * base.yAxis.z,
+                         v.x * base.zAxis.x + v.y * base.zAxis.y + v.z * base.zAxis.z, 0.0f};
+    };
+    const ape::Vec3 side = relative(aimFrame.xAxis);
+    const ape::Vec3 forward = relative(aimFrame.zAxis);
+    const float pitchDeg = clampAsin(forward.y) * kRadToDeg;
+    const float yawDeg = std::atan2(side.z, side.x) * kRadToDeg;
+    if (pitchDeg < minPitch)
+        pitchSpeed = std::min(pitchSpeed, 0.0f);
+    else if (pitchDeg > maxPitch)
+        pitchSpeed = std::max(pitchSpeed, 0.0f);
+    if (yawDeg < minYaw)
+        yawSpeed = std::min(yawSpeed, 0.0f);
+    else if (yawDeg > maxYaw)
+        yawSpeed = std::max(yawSpeed, 0.0f);
+
+    if (std::fabs(yawSpeed) > kMinRate) {
+        ape::Matrix34 rotation;
+        ape::Matrix34RotationY(yawSpeed * dt, rotation);
+        ape::world::Matrix34Mul(aimFrame, aimFrame, rotation);
+    }
+    if (std::fabs(pitchSpeed) > kMinRate) {
+        ape::Matrix34 rotation;
+        ape::Matrix34RotationX(pitchSpeed * dt, rotation);
+        ape::Matrix34PreMultiply(aimFrame, rotation);
+    }
+    finish();
 }
 
 // @func 0x001E2088 InteractivePropC::OnMessage

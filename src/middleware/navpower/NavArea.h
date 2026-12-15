@@ -62,6 +62,13 @@ private:
 };
 
 // Header of a sub-area list; the first record follows the header.
+// Fills a fresh area header: bounding sphere, edge count, flag bits 7..24 of flags_28,
+// plan layer, graph index, inclusion bits and the plane-normal vertex; traversal classes 1,
+// no sub-areas, no visit stamp. `flag30` sets bit 31 of ids_30.
+void InitAreaHeader(Area& a, const small::Vec3& center, float radius, uint32_t edgeCount,
+                    bool flag30, uint32_t flagBits, uint32_t planLayer, uint32_t graphIndex,
+                    uint32_t includeBits, uint32_t normalVertex);
+
 struct AreaList {
     uint32_t count_0;
     uint32_t pad_4[4];

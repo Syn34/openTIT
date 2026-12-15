@@ -620,6 +620,8 @@ public:
     ape::Matrix34 aimFrame{};                 // 0x200
     float pitch = 0.0f;                       // 0x240 radians
     float yaw = 0.0f;                         // 0x244 radians
+    float pitchSpeed = 0.0f;                  // 0x250 aim turn rates of AimStep (radians/s)
+    float yawSpeed = 0.0f;                    // 0x254
     camera::CameraMode* cameraMode = nullptr; // 0x26C the turret camera
     void* phantomA = nullptr;                 // 0x270
     void* phantomB = nullptr;                 // 0x274
@@ -709,9 +711,13 @@ public:
     //  swings back, the user is let go), 10/11 the user was hit (thrown off),
     //  12 ejected (0x001E2088).
     bool OnMessage(const Message& message) override;
-    // Turns the aim frame by the aim input (and towards `target` when given)
-    // for `dt` seconds (0x001E0468). NOTE: only
-    // the frame update is ported; the rotation step is not.
+    // Turns the aim frame for `dt` seconds. With no aim input, a camera and
+    // a live `target`, the frame turns towards the target (yaw and pitch at
+    // the definition's rates, past its dead angles) and the turn rates stop.
+    // Otherwise the input accelerates the pitch/yaw rates
+    // (Entity.PlayerTurret.RotAccel/RotDamping/RotMax), which are cut at the
+    // definition's pitch/yaw limits (degrees, relative to the base frame)
+    // and turn the frame (0x001E0468).
     void AimStep(float dt, Entity* target);
     // The seat blend of states 4/5: the user's rotation and position at the
     // start and in the seat. NOTE: the console keeps it in the state data of

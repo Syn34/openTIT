@@ -65,6 +65,10 @@ constexpr float kSleepDelay = 2.0f;
 // WorldObject
 // ===========================================================================
 
+// Releases the shape, the properties and the name (hkpWorldObject's members); `delete`
+// also covers the deleting variant.
+// @func 0x00940200 hkpWorldObject::~hkpWorldObject
+// @func 0x00940428 hkpWorldObject::~hkpWorldObject (deleting)
 WorldObject::~WorldObject() = default;
 
 Body* WorldObject::AsBody() { return m_type == ObjectType::Body ? static_cast<Body*>(this) : nullptr; }

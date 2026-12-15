@@ -48,6 +48,17 @@ void Ostream::destroyAndFree(Ostream* stream)
     MemoryRouter::getInstance().heap().blockFree(stream, size);
 }
 
+// @func 0x007D6F50 hkErrStream::~hkErrStream
+ErrStream::~ErrStream() = default;
+
+// @func 0x007D6EA8 hkErrStream::~hkErrStream (deleting)
+void ErrStream::destroyAndFree(ErrStream* stream)
+{
+    const int size = stream->m_memSizeAndFlags;
+    stream->~ErrStream();
+    MemoryRouter::getInstance().heap().blockFree(stream, size);
+}
+
 // @func 0x007DEC74 hkOstream::isOk
 bool Ostream::isOk() const
 {

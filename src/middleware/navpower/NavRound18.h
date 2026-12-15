@@ -240,13 +240,8 @@ struct PooledList {
     void PushFront(uint32_t value);
 };
 
-// Object that keeps a heap copy of a name at +0x310.
-struct NamedObject {
-    uint8_t pad_0[0x310];
-    char* name_310;
-    void SetName(const char* name);
-};
-// Same, with the name at +0x10.
+// Object that keeps a heap copy of a name at +0x10 (the navigator; the mover keeps its own
+// at +0x310, see Mover::SetName).
 struct NamedObject10 {
     uint8_t pad_0[0x10];
     char* name_10;

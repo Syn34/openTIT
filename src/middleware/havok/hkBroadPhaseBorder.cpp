@@ -3,6 +3,7 @@
 
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkWorldListeners.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
 
@@ -79,6 +80,44 @@ void BroadPhaseBorder::worldDeletedCallback(sly::physics::World*)
 void BroadPhaseBorder::worldDeletedCallbackFromBase(WorldDeletionListener* base, sly::physics::World* world)
 {
     static_cast<BroadPhaseBorder*>(base)->worldDeletedCallback(world);
+}
+
+// @func 0x009409BC hkpBroadPhaseBorder::collidableAddedCallback
+void BroadPhaseBorder::collidableAddedCallback(sly::physics::WorldObject* owner)
+{
+    sly::physics::Body* body = owner ? owner->AsBody() : nullptr;
+    if (!body)
+        return;
+    if (m_postponeAndSortCallbacks) {
+        m_entitiesExitingBroadPhase.pushBack(body);
+        body->AddReference();
+    } else {
+        maxPositionExceededCallback(body);
+    }
+}
+
+// @func 0x009409B4 hkpBroadPhaseBorder::collidableAddedCallback (thunk via phantom overlap listener)
+void BroadPhaseBorder::collidableAddedCallbackFromBase(PhantomOverlapListener* base, sly::physics::WorldObject* owner)
+{
+    static_cast<BroadPhaseBorder*>(base)->collidableAddedCallback(owner);
+}
+
+// The assert behaviour also freezes the entity (release builds keep running).
+// @func 0x00940924 hkpBroadPhaseBorder::maxPositionExceededCallback
+void BroadPhaseBorder::maxPositionExceededCallback(sly::physics::Body* body)
+{
+    switch (m_type) {
+    case Behaviour::Assert:
+    case Behaviour::FixEntity:
+        body->SetMotionType(sly::physics::MotionType::Fixed);
+        break;
+    case Behaviour::RemoveEntity:
+        if (body->GetWorld() == m_world)
+            m_world->Remove(body);
+        break;
+    case Behaviour::DoNothing:
+        break;
+    }
 }
 
 } // namespace hk

@@ -87,6 +87,10 @@ const Class* hkReferencedObject_getClassType() { return nullptr; }
 // @func 0x007E09C8 hkBufferedStreamWriter::getClassType
 const Class* hkBufferedStreamWriter_getClassType() { return &hkBufferedStreamWriterClass; }
 
+// Also the class hkErrStream reports (it does not override getClassType).
+// @func 0x007DF248 hkOstream::getClassType
+const Class* hkOstream_getClassType() { return &hkOstreamClass; }
+
 // The game asks for the root-level container's class when it looks up the contents of
 // a loaded packfile.
 // @func 0x007FECB8 hkRootLevelContainer::staticClass

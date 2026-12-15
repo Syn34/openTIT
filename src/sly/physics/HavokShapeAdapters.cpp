@@ -2,6 +2,7 @@
 
 #include "ape/math/ApeBounds.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace sly {
@@ -146,6 +147,91 @@ void CapsuleShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numI
 
 // @func 0x0089ECB0 hkpCylinderShape::getCentre
 void CylinderShape::getCentre(ape::Vec4& out) const { out = point(0, 0, 0); }
+
+// hkpCylinderShape's rim is virtually tessellated into a few segments per quadrant (the
+// console's tessellation parameter, 0.3721 in sine steps); a vertex id picks one
+// segment midpoint on one end disc.
+// @func 0x0089EEA0 hkpCylinderShape::convertVertexIdsToVertices
+void CylinderShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const
+{
+    constexpr float kSegmentStep = 0.37210527f;
+    const float radius = m_shape.radius;
+    const float halfHeight = m_shape.halfExtents.y;
+    for (int i = 0; i < numIds; ++i) {
+        const std::uint16_t id = ids[i];
+        const float sine = ((id & 0xF) + 0.5f) * kSegmentStep;
+        const float cosine = std::sqrt(1.0f - sine * sine);
+        float a = (id & 0x10) ? cosine : sine;
+        float b = (id & 0x10) ? sine : cosine;
+        if (!(id & 0x20))
+            a = -a;
+        if (!(id & 0x40))
+            b = -b;
+        const float y = (id & 0x80) ? -halfHeight : halfHeight;
+        verticesOut[i] = point(a * radius, y, b * radius, vertexIdAsW(id));
+    }
+}
+
+// @func 0x0089ECF0 hkpCylinderShape::getAabb
+void CylinderShape::getAabb(const ape::Matrix34& localToWorld, float tolerance, ape::Aabb& out) const
+{
+    out = m_shape.WorldBounds(localToWorld);
+    out.min = ape::Vec3{out.min.x - tolerance, out.min.y - tolerance, out.min.z - tolerance, out.min.pad};
+    out.max = ape::Vec3{out.max.x + tolerance, out.max.y + tolerance, out.max.z + tolerance, out.max.pad};
+}
+
+// Picks the end by the sign of the direction along the axis, then the rim segment whose
+// midpoint lies closest to the direction's projection onto the end disc.
+// @func 0x0089F9A4 hkpCylinderShape::getSupportingVertex
+void CylinderShape::getSupportingVertex(const ape::Vec4& direction, SupportVertex& out) const
+{
+    constexpr float kSegmentStep = 0.37210527f;
+    float x = direction.x;
+    float z = direction.z;
+    const float lengthSq = x * x + z * z;
+    if (lengthSq > 1e-30f) {
+        const float inv = 1.0f / std::sqrt(lengthSq);
+        x *= inv;
+        z *= inv;
+    } else {
+        x = 1.0f;
+        z = 0.0f;
+    }
+    // The smaller of the two components selects the segment, the larger the quadrant half.
+    const bool xIsMinor = std::fabs(x) <= std::fabs(z);
+    const float minor = xIsMinor ? std::fabs(x) : std::fabs(z);
+    int segment = static_cast<int>(minor / kSegmentStep - 0.5f + 0.05f);
+    if (segment < 0)
+        segment = 0;
+    if (segment > 15)
+        segment = 15;
+    std::uint16_t id = static_cast<std::uint16_t>(segment);
+    if (!xIsMinor)
+        id |= 0x10;
+    if (x >= 0.0f)
+        id |= 0x20;
+    if (z >= 0.0f)
+        id |= 0x40;
+    if (direction.y < 0.0f)
+        id |= 0x80;
+    convertVertexIdsToVertices(&id, 1, &out.position);
+}
+
+// @func 0x0089F0C8 hkpCylinderShape::getCollisionSpheres
+ape::Vec4* CylinderShape::getCollisionSpheres(ape::Vec4* spheresOut) const
+{
+    constexpr float kDiagonal = 0.70710677f;
+    const float r = m_shape.radius;
+    const float d = r * kDiagonal;
+    const float rim[8][2] = { { r, 0 }, { -r, 0 }, { 0, r }, { 0, -r }, { d, d }, { -d, -d }, { d, -d }, { -d, d } };
+    ape::Vec4* out = spheresOut;
+    for (float y : { m_shape.halfExtents.y, -m_shape.halfExtents.y })
+        for (const auto& p : rim)
+            *out++ = point(p[0], y, p[1], 0.0f);
+    *out++ = point(0, m_shape.halfExtents.y, 0, 0.0f);
+    *out++ = point(0, -m_shape.halfExtents.y, 0, 0.0f);
+    return out;
+}
 
 } // namespace havok
 } // namespace physics

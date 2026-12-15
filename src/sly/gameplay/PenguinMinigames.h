@@ -88,10 +88,46 @@ public:
     entity::Entity* entity = nullptr;   // +0x04
 };
 
-// Penguin of the balance game (vtable 0x00B20840, 0xB0 bytes).
+// Penguin of the balance game (vtable 0x00B20840, 0xB0 bytes): hops onto
+// the board beside the player, weighs it down for a while and jumps off
+// into the water.
 class PenguinBalanceRecord : public MinigameActorRecord {
 public:
+    enum State : int32_t {
+        kState_Spawned  = 0,
+        kState_HopOn    = 1,
+        kState_Standing = 2,
+        kState_JumpOff  = 3,
+        kState_Done     = 4,   // removed by the game
+    };
+
     ~PenguinBalanceRecord() override;
+    // 0x003F6920: takes the game's configuration words, picks a random
+    // side and spot and spawns the penguin facing across the board.
+    void Init(const uint32_t* config, class PenguinBalanceMinigame* owner);
+    // 0x003F7D20 / 0x003F7660 / 0x003F70C8: the three live states.
+    void UpdateHopOn(float dt);
+    void UpdateStanding(float dt);
+    void UpdateJumpOff(float dt);
+
+    // Configuration word `i` as a float.
+    float Word(int i) const;
+    // Where the penguin stands relative to the board: beside the camera's
+    // x axis (flattened onto the board) at `lateral`.
+    ape::Vec3 StandOffset() const;
+    // Moves the entity to `offset` from the board, keeping its orientation.
+    void PlaceAtBoard(const ape::Vec3& offset);
+
+    uint32_t configCopy[23] = {};           // +0x08 the game's configuration words
+    class PenguinBalanceMinigame* game = nullptr;   // +0x64
+    int32_t state = kState_Spawned;         // +0x68
+    float timer = 0.0f;                     // +0x6C
+    float duration = 0.0f;                  // +0x70
+    float along = 0.0f;                     // +0x74 signed distance along the camera x axis it hops in from
+    float lateral = 0.0f;                   // +0x78 signed distance from the board centre it stands at
+    ape::Vec3 hopFrom{};                    // +0x80 camera x axis * along
+    ape::Vec3 standAt{};                    // +0x90 camera x axis * lateral
+    float side = 1.0f;                      // +0xA0 -1 / 1
 };
 
 // Penguin of the dodge game (vtable 0x00B208E8, 0xC0 bytes): jumps from

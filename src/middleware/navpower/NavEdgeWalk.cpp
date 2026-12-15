@@ -68,24 +68,49 @@ void ClearVisitStamps(const area::PlanLayer& layer) {
     }
 }
 
+// Next stamp value; when the counter is exhausted every stamp in every space is wiped and
+// counting restarts at 1.
+static void NextStamp(StampRegistry* reg) {
+    if (reg->stamp_18 < 0xFFFF) {
+        ++reg->stamp_18;
+        return;
+    }
+    for (int32_t t = 0; t < reg->tableCount_8; ++t) {
+        const area::PlanLayerTable* table = reg->tables_4[t];
+        for (const area::PlanLayer* layer : table->layers_8) {
+            if (layer && layer->field_18 != 0) ClearVisitStamps(*layer);
+        }
+    }
+    reg->stamp_18 = 1;
+}
+
 // @func 0x00628B00 AcquireVisitStamp
 void AcquireVisitStamp(StampRegistry** out) {
     StampRegistry* reg = CurrentStampRegistry();
     *out = reg;
-    if (reg->stamp_18 < 0xFFFF) {
-        ++reg->stamp_18;
-    } else {
-        // Counter exhausted: wipe every stamp in every space and restart.
-        for (int32_t t = 0; t < reg->tableCount_8; ++t) {
-            const area::PlanLayerTable* table = reg->tables_4[t];
-            for (const area::PlanLayer* layer : table->layers_8) {
-                if (layer && layer->field_18 != 0) ClearVisitStamps(*layer);
-            }
-        }
-        reg->stamp_18 = 1;
-    }
+    NextStamp(reg);
     reg->stampTaken_1C = 1;
 }
+
+// @func 0x00643274 TraceSearchPath
+void TraceSearchPath(const Area* goal, const Area* start, uint16_t stamp, HeapArray<const Area*>* out) {
+    out->PushBack(start);
+    const Area* node = start;
+    for (int32_t steps = 1; node != goal; ++steps) {
+        node = node->searchParent_C;
+        if (VisitStamp(*node) != stamp || steps > 9999) {
+            out->count = 0;
+            r8::Memory().Free(out->data);
+            out->capacity = 0;
+            out->data = nullptr;
+            return;
+        }
+        out->PushBack(node);
+    }
+}
+
+// @func 0x006289E0 AdvanceVisitStamp
+void AdvanceVisitStamp(StampRegistry* const* holder) { NextStamp(*holder); }
 
 bool CanEnter(const Area& from, const Area& next, const spatial::AreaFilter& filter) {
     if (InclusionBlocked(next, filter) && !InclusionBlocked(from, filter)) return false;

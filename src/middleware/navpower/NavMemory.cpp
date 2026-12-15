@@ -69,6 +69,21 @@ void* MemoryManager::Allocate(uint32_t size, uint32_t category) {
     return block;
 }
 
+// @func 0x0066FA04 MemoryManager::AllocateAligned
+void* MemoryManager::AllocateAligned(uint32_t alignment, uint32_t size, uint32_t category) {
+    void* block = userAllocator_14 ? userAllocator_14->AllocateAligned(alignment, size)
+                                   : HeapAllocate(size, category, alignment);
+    if (reinterpret_cast<uintptr_t>(block) % alignment != 0)
+        async::ReportError("CustomAlignedMalloc returned an improperly aligned block of memory and will crash\n");
+    if (size != 0 && !block) {
+        if (outOfMemory_18)
+            outOfMemory_18();
+        else
+            DefaultOutOfMemory();
+    }
+    return block;
+}
+
 // @func 0x0066F46C MemoryManager::Free
 void MemoryManager::Free(void* block) {
     if (userAllocator_14)

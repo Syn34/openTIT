@@ -205,4 +205,38 @@ void finishSimpleShapePhantom(void* obj, int finishing)
     static_cast<ShapePhantomImage*>(obj)->collisionDetails.resetUnowned();
 }
 
+// Finish constructors of classes whose members are all serialised: their strings
+// (hkStringPtr finish constructors) are already valid in the loaded image and the
+// vtable is the C++ object model's, so there is nothing to restore.
+// @func 0x0085E5E0 hkxAttribute::hkxAttribute(hkFinishLoadedObjectFlag)
+// @func 0x00802AB4 hkRootLevelContainer::NamedVariant::NamedVariant(hkFinishLoadedObjectFlag)
+// @func 0x007D4438 hkMonitorStreamStringMap::StringMap::StringMap(hkFinishLoadedObjectFlag)
+// @func 0x0085E4C8 hkAlignSceneToNodeOptions::hkAlignSceneToNodeOptions(hkFinishLoadedObjectFlag)
+// @func 0x00A086F0 hkMemoryMeshMaterial::hkMemoryMeshMaterial(hkFinishLoadedObjectFlag)
+// @func 0x00A0D458 hkStorageSkinnedMeshShape::hkStorageSkinnedMeshShape(hkFinishLoadedObjectFlag)
+// @func 0x00A07FC0 hkMemoryMeshBody::hkMemoryMeshBody(hkFinishLoadedObjectFlag)
+// @func 0x00A3A6D0 hkaBoneAttachment::hkaBoneAttachment(hkFinishLoadedObjectFlag)
+// @func 0x00A3C6C8 hkaMeshBinding::hkaMeshBinding(hkFinishLoadedObjectFlag)
+void finishSerialisedOnly(void*, int) {}
+
+// hkpFirstPersonGun: the listener list is runtime only (emptied and not owned); a
+// finished object also clears its runtime flag byte (+0x8).
+namespace {
+struct FirstPersonGunImage {
+    std::uint8_t header[8];
+    std::uint8_t runtimeFlag;          // +0x8
+    std::uint8_t pad9[0x14 - 0x9];
+    ArrayHeaderImage listeners;        // +0x14
+};
+} // namespace
+// @func 0x009E0CD8 hkpFirstPersonGun::hkpFirstPersonGun(hkFinishLoadedObjectFlag)
+// @func 0x009E0D50 hkpFirstPersonGun::hkpFirstPersonGun(hkFinishLoadedObjectFlag) (identical copy)
+void finishFirstPersonGun(void* obj, int finishing)
+{
+    auto* image = static_cast<FirstPersonGunImage*>(obj);
+    image->listeners.resetUnowned();
+    if (finishing)
+        image->runtimeFlag = 0;
+}
+
 } // namespace hk

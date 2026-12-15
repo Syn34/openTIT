@@ -9,6 +9,8 @@
 
 namespace sly::physics {
 class World;
+class Body;
+class WorldObject;
 } // namespace sly::physics
 
 namespace hk {
@@ -41,11 +43,24 @@ public:
     void worldDeletedCallback(sly::physics::World* world);
     static void worldDeletedCallbackFromBase(WorldDeletionListener* base, sly::physics::World* world);
 
+    // What happens to an entity that leaves the broad phase (hkpWorldCinfo::BroadPhaseBorderBehaviour).
+    enum class Behaviour : std::uint32_t { Assert = 0, FixEntity = 1, RemoveEntity = 2, DoNothing = 3 };
+
+    // hkpPhantomOverlapListener::collidableAddedCallback: an object touched one of the
+    // border phantoms. Entities are handled at once, or queued (with a reference) when
+    // callbacks are postponed to the end of the step. (The port's phantoms report the
+    // owning world object rather than its collidable.)
+    void collidableAddedCallback(sly::physics::WorldObject* owner);
+    static void collidableAddedCallbackFromBase(PhantomOverlapListener* base, sly::physics::WorldObject* owner);
+    // Applies the border behaviour: freeze the entity or take it out of the world.
+    virtual void maxPositionExceededCallback(sly::physics::Body* body);
+
 private:
     sly::physics::World* m_world = nullptr;
     const ReferencedObject* m_phantoms[kNumPhantoms] = {};
-    std::uint32_t m_type = 0;
-    Array<void*> m_entitiesExitingBroadPhase;
+    Behaviour m_type = Behaviour::Assert;
+    bool m_postponeAndSortCallbacks = false;
+    Array<sly::physics::Body*> m_entitiesExitingBroadPhase;
 };
 
 } // namespace hk

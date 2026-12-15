@@ -64,13 +64,34 @@ private:
         return {p.x + m_translation.x, p.y + m_translation.y, p.z + m_translation.z, p.w};
     }
 };
-class ConvexTransformShape : public Shape {
+// The child is placed by a translation / rotation / scale; m_extraScale additionally
+// grows or shrinks it around the centre of the child's box. That centre is kept in the
+// w components of the transform's translation, scale and m_extraScale.
+class ConvexTransformShape : public ConvexShape {
 public:
-    // Asks the convex child.
-    int getNumCollisionSpheres() const;
+    ConvexTransformShape() = default;
+    ConvexTransformShape(const ConvexShape* child, const Transform& transform);
 
-    const Shape* m_childShape = nullptr;
-    Transform m_transform;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getCentre(Vector4& centreOut) const override;
+    int getNumCollisionSpheres() const override;
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    void getFirstVertex(Vector4& vertexOut) const override;
+
+    // hkpConvexTransformShape::transformVertex: a child point in this shape's frame
+    // (w is not kept).
+    Vector4 transformVertex(const Vector4& local) const;
+
+    const Shape* m_childShape = nullptr;      // +0x18
+    mutable int m_childShapeSizeForSpu = 0;   // +0x1C
+    QsTransform m_transform;                  // +0x20
+    Vector4 m_extraScale{0.0f, 0.0f, 0.0f, 0.0f};   // +0x50
+
+private:
+    const ConvexShape& child() const { return *static_cast<const ConvexShape*>(m_childShape); }
 };
 
 // hkpTriangleUtil::isDegenerate: a triangle without usable area (or a sliver whose
@@ -181,31 +202,85 @@ public:
         MaterialNone = 0, MaterialSingleValuePerChunk = 1,
         MaterialOneByte = 2, MaterialTwoBytes = 3, MaterialFourBytes = 4,
     };
+    template <class T> struct View {   // hkArray<T> as laid out in the image
+        const T* data = nullptr;
+        int size = 0;
+        int capacityAndFlags = 0;
+    };
     struct BigTriangle {
         std::uint16_t a, b, c;
         std::uint32_t material;   // +0x08
         std::uint16_t weldingInfo;
         std::uint16_t transformIndex;
     };
+    // A block of quantised triangles: vertices are offset + xyz * error, triangles are
+    // triangle strips (lengths in m_stripLengths, counted in indices) followed by a
+    // plain triangle list.
     struct Chunk {
+        Vector4 offset;                          // +0x00
+        View<std::uint16_t> vertices;            // +0x10 (x, y, z per vertex)
+        View<std::uint16_t> indices;             // +0x1C
+        View<std::uint16_t> stripLengths;        // +0x28
+        View<std::uint16_t> weldingInfo;         // +0x34
         std::uint32_t materialInfo = 0;   // +0x40: single material, or offset into the per-triangle table
         std::uint16_t reference = 0xFFFF; // +0x44: chunk whose data this one shares, 0xFFFF = own
+        std::uint16_t transformIndex = 0xFFFF;   // +0x46
+    };
+    struct ConvexPiece {
+        Vector4 offset;                          // +0x00
+        View<std::uint16_t> vertices;            // +0x10 (x, y, z per vertex)
+        std::uint16_t reference = 0xFFFF;        // +0x1C
+        std::uint16_t transformIndex = 0xFFFF;   // +0x1E
     };
 
     ShapeKey getFirstKey() const override;
+    ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
 
-    int m_bitsPerIndex = 17;                         // +0x1C (bits of the chunk id)
-    std::uint32_t m_wIndexMask = 0;                  // +0x24
+    std::uint32_t m_bitsPerWIndex = 16;              // +0x18 (shift of the winding bit)
+    int m_bitsPerIndex = 17;                         // +0x1C (key bits below the chunk id)
+    std::uint32_t m_wIndexMaskWithWinding = 0;       // +0x20 (winding + triangle index)
+    std::uint32_t m_wIndexMask = 0;                  // +0x24 (triangle index)
+    float m_radius = 0.0f;                           // +0x28
+    std::uint8_t m_weldingType = kWeldingTypeNone;   // +0x2C
     MaterialType m_materialType = MaterialNone;      // +0x2D
     const std::uint32_t* m_materials = nullptr;      // +0x30 (four-byte material indices)
     const std::uint16_t* m_materials16 = nullptr;    // +0x3C
     const std::uint8_t* m_materials8 = nullptr;      // +0x48
+    const QsTransform* m_transforms = nullptr;       // +0x54
+    const Vector4* m_bigVertices = nullptr;          // +0x60
     const BigTriangle* m_bigTriangles = nullptr;     // +0x6C
+    int m_numBigTriangles = 0;                       // +0x70
     const Chunk* m_chunks = nullptr;                 // +0x78
+    int m_numChunks = 0;                             // +0x7C
+    const ConvexPiece* m_convexPieces = nullptr;     // +0x84
+    int m_numConvexPieces = 0;                       // +0x88
+    float m_error = 0.0f;                            // +0x90 (quantisation step)
     std::uint32_t m_defaultCollisionFilterInfo = 0;  // +0xC0
     const std::uint8_t* m_meshMaterials = nullptr;   // +0xC4: each starts with its filter info
     std::uint16_t m_materialStriding = 0;            // +0xC8
+
+private:
+    std::uint32_t convexPiecesId() const { return (1u << (32 - m_bitsPerIndex)) - 1; }
+    const Chunk& dataOf(const Chunk& c) const { return c.reference != 0xFFFF ? m_chunks[c.reference] : c; }
+    const QsTransform& transformOf(std::uint16_t index) const;
+};
+
+// hkpTriSampledHeightFieldCollection: a sampled height field seen as a collection of
+// triangles. Key layout: bit 0 picks one of the two triangles of a grid cell, bits
+// 1-15 the cell's x and bits 16-31 its z.
+class TriSampledHeightFieldCollection : public ShapeCollection {
+public:
+    // The resolution fields of the wrapped hkpSampledHeightFieldShape.
+    struct HeightFieldResolution {
+        int xRes;
+        int zRes;
+    };
+
+    ShapeKey getNextKey(ShapeKey key) const override;
+
+    const HeightFieldResolution* m_heightfieldResolution = nullptr;   // from m_heightfield (+0x18)
 };
 
 } // namespace hk

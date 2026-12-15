@@ -1,5 +1,6 @@
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavMover.h"
 
 #include <cstring>
 
@@ -375,14 +376,20 @@ uint32_t BlockUsableSize(const void* p) {
     return size - 4;
 }
 
-// @func 0x006A5E50 DelegatingMover::ForwardSlot10
-bool DelegatingMover::ForwardSlot10() { return delegate_30C->Slot10(); }
-// @func 0x006A5E98 DelegatingMover::ForwardSlot11
-void DelegatingMover::ForwardSlot11() { delegate_30C->Slot11(); }
-// @func 0x006A5EDC DelegatingMover::ForwardSlot12
-void DelegatingMover::ForwardSlot12() { delegate_30C->Slot12(); }
-// @func 0x006A5F20 DelegatingMover::ForwardSlot13
-void DelegatingMover::ForwardSlot13() { delegate_30C->Slot13(); }
+}  // namespace navpower::small2
+
+namespace navpower {
+// @func 0x006A5E50 Mover::ForwardSlot10
+bool Mover::ForwardSlot10() { return behaviour_30C->Slot10(); }
+// @func 0x006A5E98 Mover::ForwardSlot11
+void Mover::ForwardSlot11() { behaviour_30C->Slot11(); }
+// @func 0x006A5EDC Mover::ForwardSlot12
+void Mover::ForwardSlot12() { behaviour_30C->Slot12(); }
+// @func 0x006A5F20 Mover::ForwardSlot13
+void Mover::ForwardSlot13() { behaviour_30C->Slot13(); }
+}  // namespace navpower
+
+namespace navpower::small2 {
 
 static SystemService* g_systemService = nullptr;
 void SetSystemService(SystemService* service) { g_systemService = service; }

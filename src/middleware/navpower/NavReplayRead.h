@@ -42,5 +42,7 @@ void ReadAsyncSimSpec(RecordReader& r, AsyncSimSpec& spec);
 void ReadRadiusData(RecordReader& r, RadiusData& data);
 void ReadPathCreationOptions(RecordReader& r, PathCreationOptions& options);
 bool ReadGotoPosSpec(RecordReader& r, GotoPosSpec& spec);  // always true
+void ReadMoverTune(RecordReader& r, MoverTune& tune);
+void ReadNavigatorTune(RecordReader& r, NavigatorTune& tune);
 
 }  // namespace navpower::replay

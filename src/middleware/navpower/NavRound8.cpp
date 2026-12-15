@@ -1,6 +1,7 @@
 #include "middleware/navpower/NavRound8.h"
 
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavSmall2.h"
 
 #include <cmath>
@@ -189,22 +190,28 @@ BufferOwnerF2C340::~BufferOwnerF2C340() { buffer_4.Release(); }
 // @func 0x00A74B90 BufferOwnerF2C2C0::~BufferOwnerF2C2C0  (deleting destructor)
 BufferOwnerF2C2C0::~BufferOwnerF2C2C0() { buffer_4.Release(); }
 
-// @func 0x006A6408 Mover::SetPuppetRot
-void PuppetMover::SetPuppetRot(const small::Vec4& rot) {
-    if (mode_2F4 != 4) {
+}  // namespace navpower::r8
+
+namespace navpower {
+// @func 0x006A6408 Mover::ApplyPuppetRot
+void Mover::ApplyPuppetRot(const small::Vec4& rot) {
+    if (mode_2F4 != kMoverModePuppet) {
         async::ReportError("SetPuppetRot() ignored (called while not in puppet mode)\n");
         return;
     }
-    delegate_308->SetPuppetRot(rot);
+    puppet_308->SetPuppetRot(rot);
 }
-// @func 0x006A6478 Mover::SetPuppetPos
-void PuppetMover::SetPuppetPos(const Vec3& pos) {
-    if (mode_2F4 != 4) {
+// @func 0x006A6478 Mover::ApplyPuppetPos
+void Mover::ApplyPuppetPos(const small::Vec3& pos) {
+    if (mode_2F4 != kMoverModePuppet) {
         async::ReportError("SetPuppetPos() ignored (called while not in puppet mode)\n");
         return;
     }
-    delegate_308->SetPuppetPos(pos);
+    puppet_308->SetPuppetPos(pos);
 }
+}  // namespace navpower
+
+namespace navpower::r8 {
 
 // @func 0x00683BF0 SwappableHeader::EndOffset
 int32_t SwappableHeader::EndOffset() const {

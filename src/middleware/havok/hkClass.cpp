@@ -184,6 +184,41 @@ void ClassMember::setIntegerValue(int type, int subType, void* address, std::int
     }
 }
 
+// @func 0x007D6830 hkClassMember::setEnumValue
+void ClassMember::setEnumValue(void* object, int value) const
+{
+    setIntegerValue(m_type, m_subtype, object, value);
+}
+
+// Plain types take their table size, enums and flags the size of their storage type,
+// embedded structs the class size; each multiplied by the C-style array length.
+// @func 0x007D6864 hkClassMember::getSizeInBytes
+int ClassMember::getSizeInBytes() const
+{
+    constexpr std::uint64_t kFixedSizeTypes = 0x77C77FFFEull;   // one bit per hkClassMember::Type
+    const int count = m_cArraySize != 0 ? m_cArraySize : 1;
+    if (m_type > 34)
+        return -1;
+    const std::uint64_t bit = std::uint64_t(1) << m_type;
+    if (bit & kFixedSizeTypes)
+        return count * classMemberTypeProperties(m_type).size;
+    if (m_type == TYPE_ENUM || m_type == TYPE_FLAGS)
+        return count * classMemberTypeProperties(m_subtype).size;
+    if (m_type == TYPE_STRUCT)
+        return count * m_class->getObjectSize();
+    return -1;
+}
+
+// @func 0x007D69E4 hkClassMember::getArrayMemberSize
+int ClassMember::getArrayMemberSize() const
+{
+    if (m_subtype == TYPE_ENUM || m_subtype == TYPE_FLAGS)
+        return -1;
+    if (m_subtype == TYPE_STRUCT)
+        return m_class->getObjectSize();
+    return classMemberTypeProperties(m_subtype).size;
+}
+
 // Running CRC-32 (reflected, polynomial 0xEDB88320, no final inversion) used to
 // build class signatures; the writer keeps the CRC in its third word.
 // @func 0x007D55A8 hkCrc32StreamWriter::write

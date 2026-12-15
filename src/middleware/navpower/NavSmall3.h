@@ -37,14 +37,10 @@ struct QueryHook {
     void Query(uint32_t* out) const;
 };
 
-// Owner of an optional "listener" object at +0x2F8 (vtable slot 27 receives a target).
+// Optional "listener" object of a mover (+0x2F8; vtable slot 27 receives a target).
 // NOTE: SetTarget is vtable slot 27 in the original; earlier slots are not modelled.
 struct TargetListener {
     virtual void SetTarget(void* target) = 0;
-};
-struct ListenerOwner {
-    TargetListener* listener_2F8;
-    void NotifyTarget(void* target);
 };
 
 // Pair of {a,b} references to nodes; occurrences of a node are replaced by its successor.
@@ -379,25 +375,11 @@ struct DeferringBehaviour {
     void QueryMode(int32_t* out) const;  // writes 2 when the owner is urgent
 };
 
-// Mover with optional sub-objects deciding "is moving fast" and "current goal".
+// Goal reported by a mover behaviour (see navpower::MoverBehaviour::GetGoal).
 struct GoalInfo {
     uint32_t field_0;
     uint32_t field_4;
     Vec3 point;
-};
-struct MoverPolicy {
-    virtual bool GetGoal(GoalInfo* out) = 0;  // NOTE: slot 17 in the original
-    virtual bool IsFast() = 0;                // NOTE: slot 23 in the original
-};
-struct PolicyMover {
-    uint8_t header[0x2D8];
-    float speed_2D8;
-    uint8_t field_2DC[0x2FC - 0x2DC];
-    MoverPolicy* speedPolicy_2FC;
-    uint8_t field_300[0x0C];
-    MoverPolicy* goalPolicy_30C;
-    bool IsFast() const;
-    bool GetGoal(GoalInfo* out) const;
 };
 
 // Two segments are "the same" when both endpoint pairs lie within `tolerance`.
@@ -423,11 +405,15 @@ float DistanceSqToBox(const Vec3& p, const Aabb& box);
 struct PtrVector {
     void** data;
     int32_t count;
+    int32_t capacity = 0;
+    uint32_t category = 0;        // allocation category for growth
     void RemoveAll(void* value);  // removes every occurrence
+    void PushBack(void* value);   // grows to 1, then doubles
 };
 struct RegistryA {
     uint8_t header[0x18];
     PtrVector items_18;
+    void Register(void* item);
     void Unregister(void* item);
 };
 struct RegistryB {

@@ -77,6 +77,10 @@ public:
     // FindWall from the owner's position (0x002CD91C).
     bool FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal, bool* outLedge,
                        uint8_t* outSurface);
+    // TODO(0x002D02E0 WallClimbComponent::WallInReach) whether a climbable
+    // wall is in reach of the owner (the air state then shows the wall
+    // climb prompt). Stub: never.
+    bool WallInReach() const;
     // While the owner climbs (layer 0 state 7): finds the wall again from
     // the owner's position and turns climbFrame's z axis toward the wall (at
     // most pi * dt), its origin offset30.z + 0.1 off the wall plane; the

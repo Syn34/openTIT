@@ -364,6 +364,16 @@ public:
     // Layer 0 state 3, attached to a spline: hands every message to the
     // attach kind handler (33 + layer 1 state) and runs what all kinds share.
     bool HandleState3(const StateMessage& msg);
+    // Entry 1: in the air (0x00132AC0). The layer 1 step runs one of the
+    // air handlers (entries 25+: fall, jump, attach approach, air attack,
+    // carry throw, glide, hover); around it the state keeps the air
+    // control (stick speed and acceleration limits, turning towards the
+    // stick or the velocity, the up axis easing back upright), the stuck
+    // check (Move.Air.Stuck*: a body that barely moves is hurt or kicked
+    // loose), wall climb and edge grab catches, the queued grab of an
+    // attach spline (Attach.QueueTimeMax / AutoTimeMin) and the attack and
+    // shoot input; landing enters the land state.
+    bool HandleState1(const StateMessage& msg);
     bool HandleState33(const StateMessage& msg);
     bool HandleState34(const StateMessage& msg);
     bool HandleState35(const StateMessage& msg);   // states 35 (pole) and 36 (chain)

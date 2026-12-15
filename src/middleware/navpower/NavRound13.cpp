@@ -8,6 +8,7 @@
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavMemory.h"
+#include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavTune.h"
@@ -49,51 +50,73 @@ bool RingOwner::AllEntriesNonNegative() const {
 uint8_t* Sub2COwner::Payload() const { return sub_2C->payload_24; }
 
 // @func 0x00677F64 ClearWord
+// @func 0x0063778C ClearWord
 void ClearWord(uint32_t* word) { *word = 0; }
 
-constexpr int32_t kCustomLinkMode = 3;
+}  // namespace navpower::r13
 
-// @func 0x006A62A8 Mover::SetCustomLinkRot
-void CustomLinkMover::SetCustomLinkRot(const small::Vec4& rot) {
-    if (mode_2F4 == kCustomLinkMode && behavior_300->IsInCustomLink()) {
-        behavior_300->SetCustomLinkRot(rot);
+namespace navpower {
+
+// @func 0x006A62A8 Mover::ApplyCustomLinkRot
+void Mover::ApplyCustomLinkRot(const small::Vec4& rot) {
+    if (mode_2F4 == kMoverModeCustomLink && customLink_300->IsInCustomLink()) {
+        customLink_300->SetCustomLinkRot(rot);
         return;
     }
     async::ReportError("SetCustomLinkRot() ignored (called while not in custom link mode)\n");
 }
 
-// @func 0x006A6358 Mover::SetCustomLinkPos
-void CustomLinkMover::SetCustomLinkPos(const small::Vec3& pos) {
-    if (mode_2F4 == kCustomLinkMode && behavior_300->IsInCustomLink()) {
-        behavior_300->SetCustomLinkPos(pos);
+// @func 0x006A6358 Mover::ApplyCustomLinkPos
+void Mover::ApplyCustomLinkPos(const small::Vec3& pos) {
+    if (mode_2F4 == kMoverModeCustomLink && customLink_300->IsInCustomLink()) {
+        customLink_300->SetCustomLinkPos(pos);
         return;
     }
     async::ReportError("SetCustomLinkPos() ignored (called while not in custom link mode)\n");
 }
 
-float g_maxDefaultJumpSpeed = 3.4e38f;
-
-// @func 0x006A6F90 Mover::SwapToDefaultJump
+// @func 0x006A6F90 Mover::ApplySwapToDefaultJump
 // Without an explicit speed the jump keeps the mover's current speed when the tune asks
 // for it, otherwise the behaviour picks its own.
-void CustomLinkMover::SwapToDefaultJump(const float* initialSpeed) {
-    if (mode_2F4 != kCustomLinkMode || !behavior_300->IsInCustomLink()) {
+void Mover::ApplySwapToDefaultJump(const float* initialSpeed) {
+    if (mode_2F4 != kMoverModeCustomLink || !customLink_300->IsInCustomLink()) {
         async::ReportError("SwapToDefaultJump() ignored (called while not in custom link mode)\n");
         return;
     }
     float speed;
     if (initialSpeed) {
-        speed = tune::ClampTuneValue(*initialSpeed, small2::GetCurrentContextValue() * 0.1f, g_maxDefaultJumpSpeed,
+        speed = tune::ClampTuneValue(*initialSpeed, small2::GetCurrentContextValue() * 0.1f, r13::g_maxDefaultJumpSpeed,
                                      "Mover::SwapToDefaultJump() pInitialSpeed");
-        behavior_300->SwapToDefaultJump(&speed);
-    } else if (tune_13C->keepSpeedOnJumpSwap_94) {
+        customLink_300->SwapToDefaultJump(&speed);
+    } else if (tune_13C->keepSpeedWhenSwapToDefault_94) {
         const small::Vec3& v = velocity_440;
         speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-        behavior_300->SwapToDefaultJump(&speed);
+        customLink_300->SwapToDefaultJump(&speed);
     } else {
-        behavior_300->SwapToDefaultJump(nullptr);
+        customLink_300->SwapToDefaultJump(nullptr);
     }
 }
+
+// @func 0x006A5F64 Mover::GetPos
+small::Vec3 MoverGetPos(const Mover* mover) {
+    if (!mover) return small::g_defaultVector;
+    if (mover->mode_2F4 == kMoverModeCustomLink && mover->link_198) return mover->link_198->pos_10;
+    if (mover->mode_2F4 == kMoverModePuppet) return mover->puppet_308->GetPosition();
+    return mover->pos_14C;
+}
+
+// @func 0x006A625C Mover::TryGetLinkedPosition
+// @func 0x006A6254 Mover::TryGetLinkedPosition  (this-adjusting thunk, -8)
+bool Mover::TryGetLinkedPosition(small::Vec3* out) const {
+    if (mode_2F4 == kMoverModePuppet) return false;
+    return linked_148.TryGetPosition(out);
+}
+
+}  // namespace navpower
+
+namespace navpower::r13 {
+
+float g_maxDefaultJumpSpeed = 3.4e38f;
 
 // @func 0x00676BC4 HeapBufferPair::Release
 void HeapBufferPair::Release() {
@@ -259,21 +282,6 @@ int32_t FarthestPointFromLine(const Vec3* points, int32_t count) {
         }
     }
     return bestIndex;
-}
-
-// @func 0x006A5F64 Mover::GetPos
-Vec3 MoverGetPos(PositionedMover* mover) {
-    if (!mover) return small::g_defaultVector;
-    if (mover->mode_2F4 == 3 && mover->link_198) return mover->link_198->pos_10;
-    if (mover->mode_2F4 == 4) return mover->puppet_308->GetPosition();
-    return mover->pos_14C;
-}
-
-// @func 0x006A625C LinkedPositionMover::TryGetLinkedPosition
-// @func 0x006A6254 LinkedPositionMover::TryGetLinkedPosition  (this-adjusting thunk, -8)
-bool LinkedPositionMover::TryGetLinkedPosition(Vec3* out) const {
-    if (mode_2F4 == 4) return false;  // puppet mode
-    return linked_148.TryGetPosition(out);
 }
 
 // @func 0x00657198 ReframeAroundAxis

@@ -14,7 +14,7 @@ public:
     enum Type : std::uint8_t {
         TYPE_VOID = 0, TYPE_BOOL, TYPE_CHAR, TYPE_INT8, TYPE_UINT8, TYPE_INT16, TYPE_UINT16,
         TYPE_INT32, TYPE_UINT32, TYPE_INT64, TYPE_UINT64,
-        TYPE_ENUM = 24, TYPE_ULONG = 30, TYPE_FLAGS = 31,
+        TYPE_ENUM = 24, TYPE_STRUCT = 25, TYPE_ULONG = 30, TYPE_FLAGS = 31,
     };
 
     const char* getName() const { return m_name; }
@@ -27,6 +27,12 @@ public:
     // Writes an integer value to a member of the given type. Enums and flags are
     // stored in their storage type (subType); other non-integer types are ignored.
     static void setIntegerValue(int type, int subType, void* address, std::int64_t value);
+    // Writes an enum member's value in its storage type.
+    void setEnumValue(void* object, int value) const;
+    // Bytes the member occupies in its object (-1 for types without a fixed size).
+    int getSizeInBytes() const;
+    // Element size of an array / pointer member (-1 for enum and flags elements).
+    int getArrayMemberSize() const;
 
 private:
     const char* m_name;

@@ -66,32 +66,15 @@ struct Sub2COwner {
 
 void ClearWord(uint32_t* word);
 
-// Mover custom-link mode (mode 3 at +0x2F4): the link traversal behaviour at +0x300
-// receives client supplied link positions/rotations.
-struct CustomLinkBehavior {
-    virtual void Slot0() {}
-    // slots 26 / 27 / 29 of the behaviour's vtable
-    virtual void SetCustomLinkPos(const small::Vec3& pos) = 0;
-    virtual void SetCustomLinkRot(const small::Vec4& rot) = 0;
-    virtual bool IsInCustomLink() = 0;
-    // slot 30: leave custom-link mode through the default jump (speed may be null)
-    virtual void SwapToDefaultJump(const float* initialSpeed) = 0;
-};
-struct CustomLinkTune {
-    uint8_t pad_0[0x94];
-    bool keepSpeedOnJumpSwap_94;  // NOTE: name guessed from use
-};
 // Upper bound for a client supplied jump speed. NOTE: 0x011AE7BC +0x0C
 extern float g_maxDefaultJumpSpeed;
-struct CustomLinkMover {
-    int32_t mode_2F4;
-    CustomLinkBehavior* behavior_300;
-    const CustomLinkTune* tune_13C;
-    small::Vec3 velocity_440;
-    void SetCustomLinkRot(const small::Vec4& rot);
-    void SetCustomLinkPos(const small::Vec3& pos);
-    void SwapToDefaultJump(const float* initialSpeed);
+
+// Link being traversed by a mover; the traversal position sits at +0x10.
+struct LinkTraversal {
+    uint8_t pad_0[0x10];
+    small::Vec3 pos_10;
 };
+
 
 // Pair of heap arrays released together (second one first).
 struct HeapBufferPair {
@@ -288,35 +271,6 @@ struct OwnedBlockArray : EmptyBaseF2C440 {
 // 0 when there are only two points.
 int32_t FarthestPointFromLine(const small::Vec3* points, int32_t count);
 
-// Mover position query covering the custom-link and puppet modes.
-struct PuppetPositionSource {
-    virtual void Slot0() {}
-    virtual small::Vec3 GetPosition() = 0;  // slot 7 of the original vtable
-};
-struct LinkTraversal {
-    uint8_t pad_0[0x10];
-    small::Vec3 pos_10;
-};
-struct PositionedMover {
-    uint8_t pad_0[0x14C];
-    small::Vec3 pos_14C;
-    uint8_t pad_158[0x198 - 0x158];
-    LinkTraversal* link_198;
-    uint8_t pad_19C[0x2F4 - 0x19C];
-    int32_t mode_2F4;
-    uint8_t pad_2F8[0x308 - 0x2F8];
-    PuppetPositionSource* puppet_308;
-};
-// Mover view for the linked-position query (vtable 0x00F2C6E8 slot 6).
-struct LinkedPositionMover {
-    small2::LinkedPosition linked_148;
-    int32_t mode_2F4;
-    // False in puppet mode; otherwise the linked position, when there is one.
-    bool TryGetLinkedPosition(small::Vec3* out) const;
-};
-
-// Current position of a mover (the default vector for no mover).
-small::Vec3 MoverGetPos(PositionedMover* mover);
 
 // Objects whose destructors only release their heap-array members.
 struct EmptyBaseF2C750 {

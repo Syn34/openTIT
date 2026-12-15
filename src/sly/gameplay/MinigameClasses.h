@@ -1626,7 +1626,7 @@ public:
     camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C
     goals::PenguinGameGoal* montageGoal = nullptr;   // +0x40 the goal that built it for the montage
     bool running = false;              // +0x44 between Reset and Slot21
-    float field_48 = 1.0f;             // +0x48 the montage round's speed NOTE: never read by the ported code
+    float field_48 = 1.0f;             // +0x48 the montage round's speed (divides the balance game's clock)
     uint32_t montageRound = 0;         // +0x4C 1-based montage round
     uint8_t field_50 = 0;              // +0x50
     bool standDisabled[3] = {};        // +0x51 stands this game switched off
@@ -1702,9 +1702,52 @@ public:
     // prop rolled by the balance, and `tilt` becomes the pitch of the
     // foot line.
     void UpdateStandIn(bool readMotion);
+    // 0x003FAB70, once per frame: with `allowSpawn` a new penguin is
+    // spawned every configuration word 16 seconds until word 22 of them
+    // came (passing a third and two thirds raises the progress flag); the
+    // penguins run their states and the ones done are removed, the game
+    // is won when all of them jumped off.
+    void UpdatePenguins(float dt, bool allowSpawn);
+    // Slot 28 (0x003FD8D0): one frame of the game. The first frame resets
+    // the balance and drops the player and the prop 20 units above the
+    // board and puts the stand-in on the balance point. Then: the intro
+    // (start text, start clip, the stand-in placed on the board and the
+    // round start script); while playing the balance time counts up to
+    // configuration word 1 (won), the penguins, camera, board, stand-in
+    // and balance update; once the stand-in fell it drops under gravity
+    // and, sunk below the board, the round is lost.
+    void Slot28(float dt) override;
+    // Slot 20 (0x003F84E8): the round is set up: base reset (stands off),
+    // the balance state and countdown (0.25 s) reset, the job variable
+    // 0x0842F228 set, a running countdown goal paused; the stand-in is the
+    // player (or, in the montage, a copy "PlayerBalance"), which loses
+    // targeting and physics; the camera mode is pushed; the board
+    // (configuration word 3) is found, its procedural animation paused and
+    // its rest transform and the balance point's offset on it recorded;
+    // the penguins are deleted; the stand-in's two arm IK goals are added;
+    // the egg ("BalanceEgg", hidden) and the beam ("BalanceBeam") are
+    // spawned at the balance point and dropped 20 units above it.
+    void Reset() override;
+    // Slot 21 (0x003F9A40): the stands come back (base) and a running game
+    // is put away: the stand-in's IK goals go, the camera mode is removed,
+    // the player gets targeting, physics and visibility back (outside the
+    // montage it is moved to the return point keeping its facing), the
+    // start text goes and the round end script runs, the penguins are
+    // deleted, the spawned player / prop (and the montage's stand-in) are
+    // handed back, the board returns to its rest transform with its
+    // procedural animation running and the balance is reset.
+    void Slot21() override;
+    // Slot 34 (0x003FC468): the game's own state machine messages (the
+    // game outside the montage). Exit: the banner goes and the round end
+    // script runs. Late update: the countdown, then the round is set up.
+    // Update: the same game as Slot28 (intro, play, fall), with the lost
+    // round reported to the goal (lost cutscene) and the penguins rushed
+    // and the balance damped while the intro runs.
+    bool HandleGameMessage(const Message& message) override;
 
     const uint32_t* config = nullptr;  // +0x58 the goal's configuration words
     float boardTilt = 0.0f;            // +0x7C degrees
+    float field_80 = 0.0f;             // +0x80 NOTE: cleared with the board tilt, otherwise unused
     float boardTiltVelocity = 0.0f;    // +0x84
     float boardBob = 0.0f;             // +0x88 added to the bob, cleared every frame
     float boardTiltInput = 0.0f;       // +0x8C -1..1 scaled by configuration word 11, cleared every frame
@@ -1716,10 +1759,10 @@ public:
     float balanceVelocity = 0.0f;      // +0x6C
     entity::Entity* player = nullptr;  // +0x124 the player whose anim script shows the wobble
     ape::Vec3 field_150{};             // +0x150 the foot line direction (UpdateStandIn); flipped/raised when the stand-in falls
-    bool field_5C = false;             // +0x5C bit 31
-    uint8_t field_5D = 0;
-    uint32_t field_60 = 0;
-    uint32_t field_64 = 0;
+    bool goalFailed = false;           // +0x5C bit 31 the owning goal failed (seen once)
+    bool countdownDone = false;        // +0x5D
+    float countdown = 0.0f;            // +0x60 seconds before the start (late update messages)
+    float balanceTime = 0.0f;          // +0x64 seconds balanced so far (configuration word 1 wins)
     uint32_t field_68 = 0;
     float field_70 = 1.0f;
     float field_74 = 1.0f;
@@ -1728,10 +1771,10 @@ public:
     ape::Vec3 field_E0{};              // +0xE0
     ape::Vec4 field_F0{0.0f, 0.0f, 0.0f, 1.0f};   // +0xF0 a rotation (identity)
     uint32_t field_100 = 0;
-    float field_104 = 1.0f;            // +0x104 configuration word 16
-    uint32_t field_108 = 0;
-    uint32_t field_10C = 0;
-    ape::ApeTArray<void*> field_110;   // +0x110
+    float spawnTimer = 1.0f;           // +0x104 counts down to the next penguin (configuration word 16)
+    int32_t spawned = 0;               // +0x108 penguins spawned so far
+    int32_t penguinsDone = 0;          // +0x10C penguins that jumped off
+    ape::ApeTArray<PenguinBalanceRecord*> penguins;   // +0x110
     uint32_t field_124 = 0;
     entity::Entity* prop = nullptr;    // +0x128 NOTE: a prop placed on the stand-in (FollowStandIn)
     entity::Entity* standIn = nullptr; // +0x12C the player, or the montage's copy of it
@@ -1740,11 +1783,11 @@ public:
     // follows field_F0, [3] the prop rides on the stand-in (else the
     // stand-in's balance bones lean, see FollowStandIn).
     uint8_t field_160[4] = {};
-    uint32_t field_164 = 0;
+    hud::HudObject* startText = nullptr;   // +0x164 the start text (found on the first intro frame)
     uint8_t flags[4] = {};             // +0x168
     float propHop = 0.0f;              // +0x16C 1..0 while the prop hops from the held spot under the feet
     ape::Vec3 standPos{};              // +0x140 where the balancing player stands (UpdateStandIn)
-    uint8_t field_174 = 0;
+    bool placePending = false;         // +0x174 the stand-in still has to be put on the balance point
 };
 
 // Configuration of the dodge game (goal configuration words 0-18).

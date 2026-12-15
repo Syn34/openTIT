@@ -7,19 +7,22 @@
 
 namespace hk {
 
-// NOTE: the original first rejects triangles whose doubled area is below the tolerance,
-// then runs an edge-based sliver test; the sliver test here compares the squared area
-// against the squared longest edge.
+// Two area tests: the squared cross product taken at vertex a and again at vertex b (they
+// differ only by rounding) must both reach the tolerance; then the Lagrange identity
+// |e1|^2 |e2|^2 - (e1.e2)^2 of the edges at b must not vanish exactly.
+// @func 0x008FE4B4 hkpTriangleUtil::isDegenerate
 bool isDegenerateTriangle(const Vector4& a, const Vector4& b, const Vector4& c, float tolerance)
 {
+    const Vector4 ba = a - b;
+    const Vector4 ca = a - c;
     const Vector4 ab = b - a;
-    const Vector4 ac = c - a;
-    const Vector4 bc = c - b;
-    const float area2 = ab.cross(ac).lengthSquared3();
-    if (area2 < tolerance)
+    const Vector4 cb = b - c;
+    if (ba.cross(ca).lengthSquared3() < tolerance || ab.cross(cb).lengthSquared3() < tolerance)
         return true;
-    const float longest = std::max({ab.lengthSquared3(), ac.lengthSquared3(), bc.lengthSquared3()});
-    return area2 < tolerance * longest;
+    const Vector4 e1 = a - b;
+    const Vector4 e2 = c - b;
+    const float d = e1.x * e2.x + e1.y * e2.y + e1.z * e2.z;
+    return e1.lengthSquared3() * e2.lengthSquared3() - d * d == 0.0f;
 }
 
 namespace {
@@ -235,7 +238,7 @@ const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer)
         shape->m_childShape = child;
         Quaternion q;
         q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
-        shape->m_transform.rotation.set(q);
+        shape->m_transform.rotation = q;
         shape->m_transform.translation = {part.translation[0], part.translation[1], part.translation[2], 0.0f};
         return shape;
     }
@@ -393,6 +396,217 @@ std::uint32_t CompressedMeshShape::getCollisionFilterInfo(ShapeKey key) const
     std::uint32_t filterInfo;
     std::memcpy(&filterInfo, material, sizeof filterInfo);
     return filterInfo;
+}
+
+} // namespace hk
+
+namespace hk {
+
+namespace {
+
+// Decodes vertex `i` of a chunk or convex piece: offset + quantised xyz * error.
+Vector4 dequantize(const Vector4& offset, const std::uint16_t* quantised, int i, float error)
+{
+    const std::uint16_t* q = quantised + 3 * i;
+    return {offset.x + float(q[0]) * error, offset.y + float(q[1]) * error,
+            offset.z + float(q[2]) * error, offset.w};
+}
+
+// Index of the first triangle after `previous` in a chunk, stepping over the two
+// indices that end each strip and keeping the plain list part on multiples of three.
+// `winding` tells whether the strip triangle has to be flipped.
+int nextChunkTriangle(const CompressedMeshShape::Chunk& data, int previous, int& winding)
+{
+    int t = previous + 1;
+    int start = 0;
+    winding = 0;
+    for (int s = 0; s < data.stripLengths.size; ++s) {
+        const int end = start + data.stripLengths.data[s];
+        if (t < end) {
+            if (t <= end - 3) {
+                winding = (t - start) & 1;
+                return t;
+            }
+            return end;   // first triangle of the next strip (or of the list)
+        }
+        start = end;
+    }
+    while ((t - start) % 3 != 0)
+        ++t;
+    return t;
+}
+
+// A convex piece handed out as a convex vertices shape.
+class CompressedConvexPiece final : public ConvexVerticesShape {
+public:
+    int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return -1; }
+    void getCentre(Vector4& centreOut) const override { centreOut = m_aabbCenter; }
+    int getNumCollisionSpheres() const override { return m_numVertices; }
+    void getFirstVertex(Vector4& vertexOut) const override
+    {
+        const FourVectors& b = m_rotatedVertices[0];
+        vertexOut = {b.x.x, b.y.x, b.z.x, 0.0f};
+    }
+};
+
+// Per-thread scratch for the transposed vertices of the convex piece being handed out
+// (the original keeps one 8-block area per thread as well).
+constexpr int kMaxPieceBlocks = 8;
+thread_local ConvexVerticesShape::FourVectors t_pieceVertices[kMaxPieceBlocks];
+
+} // namespace
+
+const QsTransform& CompressedMeshShape::transformOf(std::uint16_t index) const
+{
+    static const QsTransform identity = [] {
+        QsTransform t;
+        t.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+        return t;
+    }();
+    return index != 0xFFFF ? m_transforms[index] : identity;
+}
+
+// Big triangles first, then each chunk's strip and list triangles, then the convex
+// pieces; degenerate triangles are skipped.
+// @func 0x0088D7E0 hkpCompressedMeshShape::getNextKey
+// @func 0x0088D7D8 hkpCompressedMeshShape::getNextKey (thunk via hkpShapeContainer)
+ShapeKey CompressedMeshShape::getNextKey(ShapeKey key) const
+{
+    const std::uint32_t piecesId = convexPiecesId();
+    std::uint32_t chunkId = 0;
+    int index = -1;
+    if (key != kInvalidShapeKey) {
+        chunkId = key >> m_bitsPerIndex;
+        index = int(key & m_wIndexMask);
+    }
+
+    if (chunkId == 0) {
+        for (int i = index + 1; i < m_numBigTriangles; ++i) {
+            const BigTriangle& t = m_bigTriangles[i];
+            if (!isDegenerateTriangle(m_bigVertices[t.a], m_bigVertices[t.b], m_bigVertices[t.c]))
+                return ShapeKey(i);
+        }
+        chunkId = 1;
+        index = -1;
+    }
+
+    if (chunkId != piecesId) {
+        for (; int(chunkId) - 1 < m_numChunks; ++chunkId, index = -1) {
+            const Chunk& data = dataOf(m_chunks[chunkId - 1]);
+            int t = index;
+            for (;;) {
+                int winding;
+                t = nextChunkTriangle(data, t, winding);
+                if (t >= data.indices.size)
+                    break;
+                const ShapeKey next = (chunkId << m_bitsPerIndex)
+                                    | (std::uint32_t(winding) << m_bitsPerWIndex)
+                                    | (std::uint32_t(t) & m_wIndexMaskWithWinding);
+                ShapeBuffer buffer;
+                const auto* triangle = static_cast<const TriangleShape*>(getChildShape(next, buffer));
+                if (!isDegenerateTriangle(triangle->m_vertices[0], triangle->m_vertices[1], triangle->m_vertices[2]))
+                    return next;
+            }
+        }
+        index = -1;
+    }
+
+    const int next = index + 1;
+    return next < m_numConvexPieces ? (ShapeKey(next) | (piecesId << m_bitsPerIndex)) : kInvalidShapeKey;
+}
+
+// Builds the child in `buffer`: a triangle for big-triangle and chunk keys (chunk
+// vertices dequantised, winding restored, both placed by their optional transform),
+// or a convex vertices shape for a convex piece.
+// @func 0x0088E940 hkpCompressedMeshShape::getChildShape
+// @func 0x0088E938 hkpCompressedMeshShape::getChildShape (thunk via hkpShapeContainer)
+const Shape* CompressedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
+{
+    const std::uint32_t chunkId = key >> m_bitsPerIndex;
+    const std::uint32_t windingAndIndex = key & m_wIndexMaskWithWinding;
+
+    if (chunkId == convexPiecesId()) {
+        static_assert(sizeof(CompressedConvexPiece) <= sizeof(ShapeBuffer), "piece must fit the shape buffer");
+        auto* shape = new (buffer.data) CompressedConvexPiece();
+        shape->m_type = 5;   // hkcdShapeType::CONVEX_VERTICES
+        shape->m_radius = m_radius;
+        const ConvexPiece& piece = m_convexPieces[windingAndIndex];
+        const QsTransform& transform = transformOf(piece.transformIndex);
+        const ConvexPiece& data = piece.reference != 0xFFFF ? m_convexPieces[piece.reference] : piece;
+
+        const int numVertices = data.vertices.size / 3;
+        const int numBlocks = std::min((numVertices + 3) / 4, kMaxPieceBlocks);
+        Vector4 lo{3.4e38f, 3.4e38f, 3.4e38f, 0.0f};
+        Vector4 hi{-3.4e38f, -3.4e38f, -3.4e38f, 0.0f};
+        for (int b = 0; b < numBlocks; ++b) {
+            ConvexVerticesShape::FourVectors& block = t_pieceVertices[b];
+            for (int lane = 0; lane < 4; ++lane) {
+                // The last block repeats the final vertex in its unused lanes.
+                const int i = std::min(b * 4 + lane, numVertices - 1);
+                const Vector4 v = transform.transformPosition(dequantize(data.offset, data.vertices.data, i, m_error));
+                (&block.x.x)[lane] = v.x;
+                (&block.y.x)[lane] = v.y;
+                (&block.z.x)[lane] = v.z;
+                lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z), 0.0f};
+                hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z), 0.0f};
+            }
+        }
+        shape->m_rotatedVertices = t_pieceVertices;
+        shape->m_numRotatedVertices = numBlocks;
+        shape->m_numVertices = numVertices;
+        shape->m_aabbHalfExtents = (hi - lo) * 0.5f;
+        shape->m_aabbCenter = (lo + hi) * 0.5f;
+        return shape;
+    }
+
+    TriangleShape* triangle = newTriangle(buffer);
+    triangle->m_radius = m_radius;
+    triangle->m_weldingType = m_weldingType;
+
+    if (chunkId == 0) {
+        const BigTriangle& t = m_bigTriangles[windingAndIndex];
+        triangle->m_weldingInfo = t.weldingInfo;
+        const QsTransform& transform = transformOf(t.transformIndex);
+        triangle->m_vertices[0] = transform.transformPosition(m_bigVertices[t.a]);
+        triangle->m_vertices[1] = transform.transformPosition(m_bigVertices[t.b]);
+        triangle->m_vertices[2] = transform.transformPosition(m_bigVertices[t.c]);
+        return triangle;
+    }
+
+    const Chunk& chunk = m_chunks[chunkId - 1];
+    const QsTransform& transform = transformOf(chunk.transformIndex);
+    const Chunk& data = dataOf(chunk);
+    const int t = int(windingAndIndex & m_wIndexMask);
+    const int winding = int(windingAndIndex >> m_bitsPerWIndex) & 1;
+    if (m_weldingType != kWeldingTypeNone)
+        triangle->m_weldingInfo = data.weldingInfo.data[t];
+    Vector4 corners[3];
+    for (int i = 0; i < 3; ++i)
+        corners[i] = transform.transformPosition(dequantize(data.offset, data.vertices.data, data.indices.data[t + i], m_error));
+    // Odd strip triangles swap their first and last corner to keep the winding.
+    triangle->m_vertices[winding ? 2 : 0] = corners[0];
+    triangle->m_vertices[1] = corners[1];
+    triangle->m_vertices[winding ? 0 : 2] = corners[2];
+    return triangle;
+}
+
+// Steps to the cell's second triangle, then to the next cell along x, then to the next
+// row; the last cell sits one below each resolution.
+// @func 0x008B36A8 hkpTriSampledHeightFieldCollection::getNextKey
+// @func 0x008B36A0 hkpTriSampledHeightFieldCollection::getNextKey (thunk via hkpShapeContainer)
+ShapeKey TriSampledHeightFieldCollection::getNextKey(ShapeKey key) const
+{
+    if ((key & 1) == 0)
+        return key | 1;
+    int x = int((key >> 1) & 0x7FFF) + 1;
+    int z = int(key >> 16);
+    if (x == m_heightfieldResolution->xRes - 1) {
+        x = 0;
+        ++z;
+        if (z == m_heightfieldResolution->zRes - 1)
+            return ShapeKey(0xFFFFFFFFu);
+    }
+    return (ShapeKey(z) << 16) | (ShapeKey(x) << 1);
 }
 
 } // namespace hk

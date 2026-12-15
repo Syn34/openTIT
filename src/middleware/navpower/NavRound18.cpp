@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavMover.h"
 
 #include <algorithm>
 #include <cmath>
@@ -371,8 +372,14 @@ void AssignHeapString(char** slot, const char* name) {
     r8::Memory().Free(copy);
 }
 
-// @func 0x006A6D64 NamedObject::SetName
-void NamedObject::SetName(const char* name) { AssignHeapString(&name_310, name); }
+}  // namespace navpower::r18
+
+namespace navpower {
+// @func 0x006A6D64 Mover::SetName
+void Mover::SetName(const char* name) { r18::AssignHeapString(&debugName_310, name); }
+}  // namespace navpower
+
+namespace navpower::r18 {
 // @func 0x006C2F40 NamedObject10::SetName
 void NamedObject10::SetName(const char* name) { AssignHeapString(&name_10, name); }
 

@@ -128,9 +128,9 @@ public:
 
 }  // namespace navpower::refs
 
-#include "middleware/navpower/NavSmall2.h"
-
 namespace navpower {
+
+struct Mover;
 
 // Interface object (vtable 0x00F2C6C8) whose four methods forward to the mover it is bound
 // to (+0x4C). NOTE: the method purposes are unknown; they are named by the mover's slots.
@@ -142,7 +142,7 @@ public:
     void Slot12();
     void Slot13();
 
-    small2::DelegatingMover* mover_4C = nullptr;
+    Mover* mover_4C = nullptr;
 };
 
 }  // namespace navpower

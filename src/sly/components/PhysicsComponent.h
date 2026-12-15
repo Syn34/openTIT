@@ -222,6 +222,13 @@ public:
         float impactDamageVelRatioMin = 0.0f;  // 0x104
     } input;
     bool hasGround = false;                // 0x110 bit 31: the ground fields below are valid
+    // 0x110 bit 27: the ground ends at a ledge, field_180 pointing away from
+    // it (the air state's edge grab). NOTE: the port's ground probe does
+    // not detect ledges yet, so this stays false.
+    bool atLedge = false;
+    // 0x110 bit 29. NOTE: meaning unknown; the air state cancels the
+    // combat's attack while it is set. Not set by the port yet.
+    bool groundBit29 = false;
     ape::Vec3 groundPoint = {0.0f, 0.0f, 0.0f, 0.0f};    // 0x120
     ape::Vec3 groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x130
     physics::Body* groundBody = nullptr;   // 0x140 the body the character stands on

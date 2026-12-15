@@ -17,6 +17,7 @@
 //                     damping (hkHalf), +0x19A / +0x19B velocity limits
 //                     (hkUFloat8), +0x1AC inverse mass.
 //   shapes            by class name; see BuildShape.
+#include "middleware/havok/hkUFloat8.h"
 #include "sly/physics/PhysicsResources.h"
 
 #include "ape/file/ApeFile.h"
@@ -308,13 +309,10 @@ MotionType ToMotionType(uint8_t havokType)
     }
 }
 
-// hkUFloat8 velocity limits: an 8-bit index into Havok's exponential table
-// (0.01 .. 1e6). NOTE: approximated by the table's formula.
+// hkUFloat8 velocity limits: an 8-bit index into Havok's exponential table.
 float FromUFloat8(uint8_t value)
 {
-    if (value == 0)
-        return 0.0f;
-    return 0.01f * std::pow(10.0f, float(value) * (8.0f / 255.0f));
+    return hk::UFloat8::tableValue(value);
 }
 
 Body* BuildBody(const HkObjectView& rb)

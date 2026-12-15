@@ -16,6 +16,10 @@
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/SplineFollower.h"
 #include "sly/game/GameMath.h"
+#include "sly/game/Tween.h"
+#include "ape/sys/ApeGeometry.h"
+#include "sly/components/ComponentHooks.h"
+#include "ape/math/ApeBounds.h"
 #include "sly/game/ObjectHelpers.h"
 
 #include "sly/entity/AlterEgoBentley.h"
@@ -2022,9 +2026,9 @@ void TargetableCBase::SetTargetState(int32_t state, uint32_t arg)
                 AddNavObstacle();
             }
         }
-        field_1A4 = 0;
+        stateTime = 0.0f;
     } else if (state == 3) {
-        field_1A4 = 0;
+        stateTime = 0.0f;
     }
     targetFlags = uint16_t((uint32_t(state) << 12) | (targetFlags & 0xFFF));
 }
@@ -2744,6 +2748,297 @@ Entity* AlterEgoBentleyDef::Spawn(EntityPlacement* placement)
     bentley->OnSpawn();
     SkinSetLevel(EntitySkin(bentley), 0);
     return bentley;
+}
+
+
+// -- TargetableC post-updates -----------------------------------------------------------
+
+namespace {
+constexpr ape::Vec3 kTargetUp = {0.0f, 1.0f, 0.0f, 0.0f};      // console global 0x01164B60
+constexpr ape::Vec3 kTargetDown = {0.0f, -1.0f, 0.0f, 0.0f};   // console global 0x01164B90
+constexpr uint16_t kTarget_ImpactScriptPending = 0x0010;        // bit 4
+constexpr uint16_t kTarget_ImpactScriptPlayed = 0x0020;         // bit 5
+constexpr uint16_t kTarget_Inactive = 0x0040;                   // bit 6: waits for the activation delay
+constexpr uint16_t kTarget_Destroyed = 0x0400;                  // bit 10
+constexpr uint16_t kTarget_Settle = 0x0800;                     // bit 11: settles on the ground in state 1
+constexpr float kBodyRestTolerance = 0.0f;
+} // namespace
+
+// @func 0x001FCAB8 TargetableCBase::PostUpdate
+bool TargetableCBase::PostUpdate(float dt)
+{
+    constexpr uint32_t kScript_Impact = 0xB21969D2u;
+    constexpr uint32_t kScript_Expired = 0x879F2BDAu;
+    constexpr uint32_t kScript_DestroyedA = 0x776471B3u;   // impact mode 2
+    constexpr uint32_t kScript_DestroyedB = 0xEFD827DDu;   // impact mode 3
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+
+    if (!(targetFlags & kTarget_ImpactScriptPlayed) && (targetFlags & kTarget_ImpactScriptPending) && animScript) {
+        targetFlags |= kTarget_ImpactScriptPlayed;
+        animScript->SetState(kScript_Impact);
+    }
+    targetFlags &= uint16_t(~kTarget_ImpactScriptPending);
+    if (listener)
+        return true;
+
+    const TargetableDefC* targetDef = Def();
+    const uint32_t state = targetFlags >> 12;
+    const auto followBody = [this]() {
+        if (rigidBody && RigidBodyInWorld(rigidBody)) {
+            const ape::Matrix34 m = RigidBodyTransform(rigidBody);
+            transform = m;
+        }
+    };
+    if (state == 1 || state == 2) {
+        stateTime += dt;
+        if (rigidBody && !(flags & kEnt_80) && !RigidBodyInWorld(rigidBody)) {
+            SetTargetState(4, 0);   // knocked out of the world
+        } else if (field_1A8 >= 0.0f && stateTime >= field_1A8) {
+            if (animScript)
+                animScript->SetState(kScript_Expired);
+            SetTargetState(targetDef->field_110 > 0.0f ? 3 : 4, 0);
+        } else {
+            if (state == 2 && rigidBody && RigidBodyInWorld(rigidBody)) {
+                const ape::Vec3 v = RigidBodyLinearVelocity(rigidBody);
+                if (std::fabs(v.x) > kBodyRestTolerance || std::fabs(v.y) > kBodyRestTolerance ||
+                    std::fabs(v.z) > kBodyRestTolerance) {
+                    RigidBodyActivate(rigidBody);
+                    RigidBodySetLinearVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
+                    RigidBodySetAngularVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
+                }
+            }
+            followBody();
+        }
+    } else if (state == 3) {
+        // Fades out over the definition's fade time.
+        stateTime += dt;
+        const float t = targetDef->field_110 > 0.0f ? std::clamp(stateTime / targetDef->field_110, 0.0f, 1.0f) : 1.0f;
+        SetAlpha(uint8_t(int((1.0f - t) * 255.0f)), true, true, false);
+        if (stateTime >= targetDef->field_110)
+            SetTargetState(4, 0);
+        followBody();
+    } else if (state == 4) {
+        return false;
+    }
+
+    if (targetFlags & kTarget_Destroyed) {
+        const uint32_t mode = (targetFlags >> 8) & 3;
+        if (mode == 2)
+            StartScript(kScript_DestroyedA, 0, true);
+        else if (mode == 3)
+            StartScript(kScript_DestroyedB, 0, true);
+        targetFlags &= uint16_t(~kTarget_Destroyed);
+        SetTargetState(4, 0);
+    }
+    return true;
+}
+
+// @func 0x00200D98 TargetableCLinked::PostUpdate
+bool TargetableCLinked::PostUpdate(float dt)
+{
+    constexpr uint32_t kLinkDef_ScaleOnApproach = 0x80000000u;   // bit 31
+    constexpr uint32_t kLinkDef_KeepUpright = 0x40000000u;       // bit 30
+    constexpr uint32_t kLinkDef_ScriptOnCollect = 0x04000000u;   // bit 26
+    constexpr uint32_t kScript_LinkBlend = 0x3F7B9656u;
+    constexpr uint32_t kScript_Approach = 0x754B07A8u;
+    constexpr uint32_t kScript_Settled = 0x9196054Bu;
+    constexpr uint32_t kScript_TreasureCollected = 0x6FB423B3u;
+    constexpr uint32_t kPoint_TreasureReturn = 0xEC1A70C8u;
+    constexpr uint32_t kHudText_Treasure = 0x0001447Bu;
+    constexpr uint32_t kNotify_TreasureSeen = 0x40;
+    constexpr float kSettleLift = 0.3f;
+    constexpr float kMinScale = 0.1f;
+    constexpr float kPi = 3.14159265f;
+
+    if (!TargetableCBase::PostUpdate(dt))
+        return false;
+    const TargetableCLinkedDef* linkDef = LinkedDef();
+    if (linkedFlags & kLinked_Collected) {
+        Collect(linked);
+        linkedFlags &= ~kLinked_Collected;
+    }
+    uint32_t state = targetFlags >> 12;
+    if (state != 1 && object)
+        SetLocalTransform(object->GetLocal());
+
+    // State 5's end: the item takes its new position (rotation kept).
+    const auto placeAtPosition = [this]() {
+        ape::Matrix34 m = GetLocalTransform();
+        m.translation = transform.translation;
+        SetLocalTransform(m);
+    };
+
+    switch (state) {
+    case 1:
+    case 2: {
+        if (!(linkedFlags & kLinked_Active) && stateTime >= field_24C) {
+            targetFlags &= uint16_t(~kTarget_Inactive);
+            linkedFlags |= kLinked_Active;
+        }
+        if (!linked) {
+            if (state == 1 && (targetFlags & kTarget_Settle)) {
+                // Settles on the ground below, resting on its box.
+                const ape::Vec3 from = {field_190.x + kTargetUp.x * kSettleLift, field_190.y + kTargetUp.y * kSettleLift,
+                                        field_190.z + kTargetUp.z * kSettleLift, 0.0f};
+                if (CastRayFromIgnoring(kTargetDown, from, g_itemCollectRBSettleRaycastDist.Get(),
+                                        &transform.translation, thrower)) {
+                    ape::Aabb box;
+                    HavokShapeLocalAabb(RigidBodyShape(rigidBody), box);
+                    transform.translation.y += (box.max.y - box.min.y) * 0.5f;
+                    RigidBodySetTransform(rigidBody, transform);
+                    SetTargetState(2, 0);
+                    stateTime = 0.0f;
+                    if (animScript)
+                        animScript->SetState(kScript_Settled);
+                } else {
+                    targetFlags &= uint16_t(~kTarget_Settle);
+                }
+            }
+        } else if (linkedFlags & kLinked_Placement) {
+            Collect(linked);
+        } else if (linkDef->field_1BC > 0.0f) {
+            SetTargetState(7, 0);
+            if (animScript)
+                animScript->SetState(kScript_LinkBlend);
+        } else {
+            SetTargetState(5, 0);
+            if (animScript)
+                animScript->SetState(kScript_Approach);
+        }
+        if (object && (linkDef->linkFlags & kLinkDef_KeepUpright)) {
+            // Stands up straight, keeping its heading.
+            ape::Matrix34 m = transform;
+            const ape::Vec3 z = m.zAxis;
+            m.yAxis = kTargetUp;
+            m.xAxis = {kTargetUp.y * z.z - kTargetUp.z * z.y, kTargetUp.z * z.x - kTargetUp.x * z.z,
+                       kTargetUp.x * z.y - kTargetUp.y * z.x, 0.0f};
+            const ape::Vec3 x = m.xAxis;
+            m.zAxis = {x.y * kTargetUp.z - x.z * kTargetUp.y, x.z * kTargetUp.x - x.x * kTargetUp.z,
+                       x.x * kTargetUp.y - x.y * kTargetUp.x, 0.0f};
+            SetLocalTransform(ape::Matrix34NormalizeAxes(m));
+        }
+        return true;
+    }
+    case 5: {   // flies to the holder's carry point
+        if (!(linked->flags & kEnt_Alive)) {
+            linked = nullptr;
+            SetTargetState(4, 0);
+            placeAtPosition();
+            return true;
+        }
+        if (!(linked->classBits & kClass_NoCollect)) {
+            const float maxStep = linkDef->field_198 * dt;
+            approachSpeed = std::max(std::min(linkDef->field_194 * linkDef->field_194 * dt * dt + approachSpeed, maxStep), 0.0f);
+            approachTime += dt;
+            const float blend = EaseInOutQuad(std::clamp(approachTime / linkDef->field_19C, 0.0f, 1.0f));
+            const ape::Vec3& at = transform.translation;
+            const ape::Vec3 moved = {at.x + field_1C0.x * approachSpeed, at.y + field_1C0.y * approachSpeed,
+                                     at.z + field_1C0.z * approachSpeed, 0.0f};
+            // NOTE: the console also asks the holder's slot 72 here and drops the answer.
+            const ape::Matrix34 frame = holdObject ? holdObject->GetWorld() : linked->BoneTransform(holdBone, true, true);
+            const ape::Vec3& o = linkDef->field_160;
+            const ape::Vec3 goal = {
+                o.x * frame.xAxis.x + o.y * frame.yAxis.x + o.z * frame.zAxis.x + frame.translation.x,
+                o.x * frame.xAxis.y + o.y * frame.yAxis.y + o.z * frame.zAxis.y + frame.translation.y,
+                o.x * frame.xAxis.z + o.y * frame.yAxis.z + o.z * frame.zAxis.z + frame.translation.z, 0.0f};
+            transform.translation = {moved.x + (goal.x - moved.x) * blend, moved.y + (goal.y - moved.y) * blend,
+                                     moved.z + (goal.z - moved.z) * blend, 0.0f};
+            const ape::Vec3 rest = {goal.x - transform.translation.x, goal.y - transform.translation.y,
+                                    goal.z - transform.translation.z, 0.0f};
+            const float distSq = rest.x * rest.x + rest.y * rest.y + rest.z * rest.z;
+            if (distSq <= field_244) {
+                Collect(linked);
+            } else {
+                const float inv = 1.0f / std::sqrt(distSq);
+                const ape::Vec3 dir = {rest.x * inv, rest.y * inv, rest.z * inv, 0.0f};
+                ape::Vec3 turned;
+                ApproachExp3(turned, linkDef->field_1A0, dt, field_1C0, dir);
+                const float len = std::sqrt(turned.x * turned.x + turned.y * turned.y + turned.z * turned.z);
+                field_1C0 = {turned.x / len, turned.y / len, turned.z / len, 0.0f};
+                if (linkDef->linkFlags & kLinkDef_ScaleOnApproach) {
+                    // Shrinks as it closes in (field_240 .. field_244 squared distances).
+                    const float t = std::clamp((distSq - field_244) / (field_240 - field_244), 0.0f, 1.0f);
+                    const float minScale = g_itemCollectMinApproachScale.Get();
+                    const float scale = std::max(RampedMoveFraction(t, 0.0f) * (1.0f - minScale) + minScale, kMinScale);
+                    SetScale({scale, scale, scale, 0.0f}, false);
+                }
+            }
+        }
+        placeAtPosition();
+        return true;
+    }
+    case 6:
+        g_game->AddCallback(3, reinterpret_cast<void*>(&TargetableCLinked::HudFlightCallback), this, this);
+        return true;
+    case 7: {   // the child link blends along linkPath (stored in hudPath)
+        if (!(linked->flags & kEnt_Alive))
+            return true;
+        const float duration = linkDef->field_1BC;
+        hudFlightTime = std::min(hudFlightTime + dt, duration);
+        if (EntityChildLink* link = linked->FindChildLink(this)) {
+            const float t = duration > 0.0f ? std::min(hudFlightTime / duration, 1.0f) : 1.0f;
+            if (t > 0.0f) {
+                const float e = (ape::FastCos(kPi - t * kPi) + 1.0f) * 0.5f;
+                ape::QuatSlerp(link->rotation, field_1D0, field_1E0, e);
+                const float u = 1.0f - e;
+                const float w0 = u * u * u, w1 = 3.0f * u * u * e, w2 = 3.0f * u * e * e, w3 = e * e * e;
+                link->offset = {w0 * hudPath[0].x + w1 * hudPath[1].x + w2 * hudPath[2].x + w3 * hudPath[3].x,
+                                w0 * hudPath[0].y + w1 * hudPath[1].y + w2 * hudPath[2].y + w3 * hudPath[3].y,
+                                w0 * hudPath[0].z + w1 * hudPath[1].z + w2 * hudPath[2].z + w3 * hudPath[3].z, 0.0f};
+            }
+        }
+        if (hudFlightTime >= duration) {
+            game::JobManager* jobs = game::GetJobManager();
+            if (jobs && jobs->failingGoal) {
+                linked = nullptr;
+                SetTargetState(4, 0);
+            } else {
+                SetTargetState(10, 0);
+            }
+        }
+        return true;
+    }
+    case 8: {   // collected (after the cutscene)
+        if (g_game->cutsceneQueue.Count() != 0)
+            return true;
+        bool kill = true;
+        const uint32_t player = uint32_t(int8_t(linked->flags >> 24));
+        if (linkDef->linkFlags & kLinkDef_Treasure) {
+            if (void* point = components::FindPointInstance(kPoint_TreasureReturn))
+                g_game->PlacePlayer(player, components::PointInstanceTransform(point));
+            if (linked->classBits & kClass_PlayerControlled) {
+                // NOTE: the console reads the player's own progress record.
+                game::PlayerProgress& progress = game::CurrentProgress();
+                if (progress.notifyBits & kNotify_TreasureSeen) {
+                    SetVisible(false, true, true, true);
+                    hud::ShowTextByName(3.0f, kHudText_Treasure, "$HIDEOUT_MESSAGE_TREASURE02", true);
+                } else {
+                    progress.notifyBits |= kNotify_TreasureSeen;
+                    g_game->ShowPrompt(linked, "$HIDEOUT_MESSAGE_TREASURE01", "$BUTTON_X $STR_CONTINUE", nullptr,
+                                       nullptr, nullptr, nullptr, false, false);
+                    kill = false;
+                }
+            }
+        } else if (linkDef->linkFlags & kLinkDef_ScriptOnCollect) {
+            if (animScript)
+                animScript->SetStateAndUpdate(kScript_TreasureCollected);
+            kill = false;
+        }
+        if (linked->classBits & kClass_PlayerControlled)
+            g_game->CollectPickup(player, this, true);
+        if (kill)
+            Damage(maxHealth, nullptr, 0);
+        else
+            SetTargetState(9, 0);
+        return true;
+    }
+    case 9:
+        Damage(maxHealth, nullptr, 0);
+        return true;
+    default:
+        return true;
+    }
 }
 
 } // namespace entity

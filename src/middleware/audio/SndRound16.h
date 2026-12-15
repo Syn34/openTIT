@@ -11,6 +11,7 @@
 #include "middleware/audio/SndModules.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndSmall3.h"
+#include "middleware/audio/SndRound13.h"
 
 namespace snd::valloc { struct HwVoice; }
 
@@ -192,6 +193,14 @@ int32_t StopSession();
 // prefix and forgets the linked host, holding the channel block's busy bit when both hosts
 // share an output channel.
 void UnlinkInstance(mod::ModuleHost* host, uint32_t slot);
+
+// brbVoice::ConnectPort: routes output port `slot` (1..4) of `host` into the input port of
+// `target` (1 / 2 select the session voices). The target must be a DSP voice (non-zero
+// stage) on the same or a later stage rack, with a valid input format the source format
+// can feed (see r13::PositionAtOrAfter). Returns 0, or -11 after logging the reason.
+int32_t ConnectPort(mod::ModuleHost* host, uint32_t slot, uintptr_t target);
+// Format table used to check port compatibility. NOTE: 0x00F8EC84.
+extern r13::PositionTable* g_portFormatTable;
 
 // Clears every link slot (1..4) of a host, see UnlinkInstance.
 void UnlinkAllInstances(mod::ModuleHost* host);

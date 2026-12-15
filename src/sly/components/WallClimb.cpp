@@ -396,6 +396,12 @@ bool WallClimbComponent::FindWall(const ape::Vec3& position, bool grab, ape::Vec
     return finish(true);
 }
 
+// TODO(0x002D02E0 WallClimbComponent::WallInReach)
+bool WallClimbComponent::WallInReach() const
+{
+    return false;
+}
+
 // @func 0x002CD91C WallClimbComponent::FindWallAhead
 bool WallClimbComponent::FindWallAhead(bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal, bool* outLedge,
                                        uint8_t* outSurface)

@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSpatial.h"
 
@@ -35,6 +36,12 @@ void ClearVisitStamps(const area::PlanLayer& layer);
 // Hands out a fresh visit stamp (registry->stamp_18) and marks it taken; *out receives the
 // registry so the caller can read the stamp.
 void AcquireVisitStamp(StampRegistry** out);
+// Same counter step on a registry the caller already holds (no "taken" mark).
+void AdvanceVisitStamp(StampRegistry* const* holder);
+// Collects the search path from `start` back to `goal` through the searchParent_C links
+// (start first). Every area on the way must carry `stamp`, and the walk gives up after
+// 10000 areas; on failure `out` is emptied and its storage released.
+void TraceSearchPath(const Area* goal, const Area* start, uint16_t stamp, HeapArray<const Area*>* out);
 
 inline uint16_t VisitStamp(const Area& a) { return static_cast<uint16_t>(a.ids_30); }
 inline void SetVisitStamp(Area& a, uint16_t s) { a.ids_30 = (a.ids_30 & 0xFFFF0000u) | s; }

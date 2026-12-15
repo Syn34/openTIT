@@ -1,0 +1,313 @@
+// Default vehicle components; see hkVehicle.h.
+#include "middleware/havok/hkVehicle.h"
+
+#include "sly/physics/PhysicsWorld.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hk::vehicle {
+
+namespace {
+float dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+} // namespace
+
+// --- driver input -------------------------------------------------------------------
+
+// @func 0x009F99BC hkpVehicleDriverInputAnalogStatus::clone
+DriverInputAnalogStatus* DriverInputAnalogStatus::clone() const
+{
+    auto* copy = new DriverInputAnalogStatus();
+    copy->positionX = positionX;
+    copy->positionY = positionY;
+    copy->handbrakeButtonPressed = handbrakeButtonPressed;
+    copy->reverseButtonPressed = reverseButtonPressed;
+    return copy;
+}
+
+// @func 0x009F9CB8 hkpVehicleDefaultAnalogDriverInput::hkpVehicleDefaultAnalogDriverInput
+DefaultAnalogDriverInput::DefaultAnalogDriverInput() = default;
+
+// Nothing inside the dead zone; then the initial slope up to the change point, and a
+// straight line from there to full lock at |x| = 1.
+// @func 0x009F9A60 hkpVehicleDefaultAnalogDriverInput::calcSteeringInput
+float DefaultAnalogDriverInput::calcSteeringInput(const DriverInputAnalogStatus& status) const
+{
+    const float x = status.positionX;
+    const float absX = std::fabs(x);
+    if (absX < m_deadZone)
+        return 0.0f;
+    const float sign = x > 0.0f ? 1.0f : -1.0f;
+    if (absX < m_slopeChangePointX)
+        return sign * (absX - m_deadZone) * m_initialSlope;
+    const float valueAtChange = (m_slopeChangePointX - m_deadZone) * m_initialSlope;
+    const float span = (1.0f - m_deadZone) - (m_slopeChangePointX - m_deadZone);
+    return sign * (valueAtChange + (1.0f - valueAtChange) / span * (absX - m_slopeChangePointX));
+}
+
+// With auto-reverse, pulling back while reversing accelerates (backwards).
+// @func 0x009F9C20 hkpVehicleDefaultAnalogDriverInput::calcAcceleratorInput
+float DefaultAnalogDriverInput::calcAcceleratorInput(const VehicleState& vehicle,
+                                                     const DriverInputAnalogStatus& status) const
+{
+    const float y = (vehicle.tryingToReverse && m_autoReverse) ? -status.positionY : status.positionY;
+    return y < 0.0f ? 0.0f : y;
+}
+
+// The opposite direction of the stick brakes; reversing without auto-reverse brakes
+// fully (the reverse button is held).
+// @func 0x009F9C68 hkpVehicleDefaultAnalogDriverInput::calcBrakeInput
+float DefaultAnalogDriverInput::calcBrakeInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const
+{
+    if (vehicle.tryingToReverse && !m_autoReverse)
+        return 1.0f;
+    const float y = (vehicle.tryingToReverse && m_autoReverse) ? -status.positionY : status.positionY;
+    return y > 0.0f ? 0.0f : -y;
+}
+
+// --- engine -------------------------------------------------------------------------
+
+// @func 0x009FA1A8 hkpVehicleDefaultEngine::hkpVehicleDefaultEngine
+DefaultEngine::DefaultEngine()
+    : m_minRPM(1000.0f), m_optRPM(4000.0f), m_maxRPM(6000.0f), m_maxTorque(800.0f),
+      m_torqueFactorAtMinRPM(1.0f), m_torqueFactorAtMaxRPM(1.0f), m_resistanceFactorAtMinRPM(0.0f),
+      m_resistanceFactorAtOptRPM(0.0f), m_resistanceFactorAtMaxRPM(0.0f), m_clutchSlipRPM(2000.0f)
+{
+}
+
+// @func 0x009FA048 hkpVehicleDefaultEngine::calcEngineInfo
+void DefaultEngine::calcEngineInfo(float, const VehicleState&, const FilteredDriverInput& input,
+                                   const TransmissionOutput& transmission, EngineOutput& out) const
+{
+    const float throttle = input.acceleratorPedalInput;
+    float rpm = transmission.transmissionRPM;
+
+    // Below the minimum the clutch slips: the engine runs above the wheels' rpm.
+    if (rpm < m_minRPM) {
+        const float half = m_minRPM * 0.5f;
+        const float slip = throttle * m_clutchSlipRPM;
+        if (rpm < half)
+            rpm = m_minRPM + slip;
+        else
+            rpm = m_minRPM + slip * (rpm - half) / (m_minRPM - half);
+    }
+
+    const float fromOpt = rpm - m_optRPM;
+    float torqueFactor;
+    float resistance;
+    if (fromOpt < 0.0f) {
+        const float inv = 1.0f / (m_minRPM - m_optRPM);
+        torqueFactor = 1.0f + inv * inv * (m_torqueFactorAtMinRPM - 1.0f) * fromOpt * fromOpt;
+        resistance = m_resistanceFactorAtOptRPM + fromOpt * inv * (m_resistanceFactorAtMinRPM - m_resistanceFactorAtOptRPM);
+        float resistanceTorque = m_maxTorque * resistance;
+        // Fade the resistance in while the wheels are still below the minimum rpm.
+        if (transmission.transmissionRPM < m_minRPM)
+            resistanceTorque *= transmission.transmissionRPM / m_minRPM;
+        out.rpm = rpm;
+        out.torque = m_maxTorque * torqueFactor * throttle - resistanceTorque;
+        return;
+    }
+    if (rpm >= m_maxRPM) {
+        out.rpm = m_maxRPM;
+        out.torque = -m_resistanceFactorAtMaxRPM * m_maxTorque;
+        return;
+    }
+    const float inv = 1.0f / (m_maxRPM - m_optRPM);
+    torqueFactor = 1.0f + inv * inv * (m_torqueFactorAtMaxRPM - 1.0f) * fromOpt * fromOpt;
+    resistance = m_resistanceFactorAtOptRPM + fromOpt * inv * (m_resistanceFactorAtMaxRPM - m_resistanceFactorAtOptRPM);
+    out.rpm = rpm;
+    out.torque = m_maxTorque * torqueFactor * throttle - m_maxTorque * resistance;
+}
+
+// --- transmission -------------------------------------------------------------------
+
+// @func 0x009FE348 hkpVehicleDefaultTransmission::hkpVehicleDefaultTransmission
+DefaultTransmission::DefaultTransmission() = default;
+
+// @func 0x009FDFB0 hkpVehicleDefaultTransmission::calcTransmission
+void DefaultTransmission::calcTransmission(float deltaTime, const VehicleState& vehicle, TransmissionOutput& out) const
+{
+    out.isReversing = calcIsReversing(vehicle, out);
+    out.mainTransmittedTorque = calcMainTransmittedTorque(vehicle, out);
+    out.transmissionRPM = calcTransmissionRPM(vehicle, out);
+    out.wheelsTransmittedTorque.resize(m_wheelsTorqueRatio.size());
+    for (std::size_t i = 0; i < m_wheelsTorqueRatio.size(); ++i)
+        out.wheelsTransmittedTorque[i] = out.mainTransmittedTorque * m_wheelsTorqueRatio[i];
+    updateCurrentGear(deltaTime, vehicle, out);
+}
+
+// No torque reaches the wheels while the clutch is disengaged for a gear change.
+// @func 0x009FDF3C hkpVehicleDefaultTransmission::calcMainTransmittedTorque
+float DefaultTransmission::calcMainTransmittedTorque(const VehicleState& vehicle, const TransmissionOutput& out) const
+{
+    if (out.delayed)
+        return 0.0f;
+    return vehicle.engineTorque * getCurrentRatio(out);
+}
+
+// The wheels' spin (rad/s -> rpm), weighted by each wheel's share of the torque,
+// through the current ratio; never negative.
+// @func 0x009FE280 hkpVehicleDefaultTransmission::calcTransmissionRPM
+float DefaultTransmission::calcTransmissionRPM(const VehicleState& vehicle, const TransmissionOutput& out) const
+{
+    constexpr float kRadPerSecToRpm = 60.0f * 0.15915494f;   // 60 / (2 pi)
+    float wheelsRpm = 0.0f;
+    const std::size_t n = std::min(vehicle.wheels.size(), m_wheelsTorqueRatio.size());
+    for (std::size_t i = 0; i < n; ++i)
+        wheelsRpm += vehicle.wheels[i].spinVelocity * kRadPerSecToRpm * m_wheelsTorqueRatio[i];
+    const float rpm = getCurrentRatio(out) * wheelsRpm;
+    return rpm > 0.0f ? rpm : 0.0f;
+}
+
+// Reverse gear is engaged when the driver wants to reverse and no forward gear is in.
+// @func 0x009FE178 hkpVehicleDefaultTransmission::calcIsReversing
+bool DefaultTransmission::calcIsReversing(const VehicleState& vehicle, const TransmissionOutput& out) const
+{
+    return vehicle.tryingToReverse && out.currentGear <= 0;
+}
+
+// Counts the clutch delay down; outside it, shifts down below the downshift rpm and
+// up above the upshift rpm, starting a new delay with each change.
+// @func 0x009FE1B4 hkpVehicleDefaultTransmission::updateCurrentGear
+void DefaultTransmission::updateCurrentGear(float deltaTime, const VehicleState&, TransmissionOutput& out) const
+{
+    out.clutchDelayCountdown -= deltaTime;
+    if (out.delayed && out.clutchDelayCountdown <= 0.0f)
+        out.delayed = false;
+    if (out.isReversing)
+        return;
+    if (out.transmissionRPM < m_downshiftRPM && out.currentGear > 0) {
+        --out.currentGear;
+        out.clutchDelayCountdown = m_clutchDelayTime;
+        out.delayed = true;
+    }
+    if (out.transmissionRPM > m_upshiftRPM && out.currentGear + 1 < int(m_gearsRatio.size())) {
+        ++out.currentGear;
+        out.clutchDelayCountdown = m_clutchDelayTime;
+        out.delayed = true;
+    }
+}
+
+// @func 0x009FE130 hkpVehicleDefaultTransmission::getCurrentRatio
+float DefaultTransmission::getCurrentRatio(const TransmissionOutput& out) const
+{
+    if (out.isReversing)
+        return -m_reverseGearRatio * m_primaryTransmissionRatio;
+    return m_gearsRatio[out.currentGear] * m_primaryTransmissionRatio;
+}
+
+// --- steering -----------------------------------------------------------------------
+
+// @func 0x009FD9E4 hkpVehicleDefaultSteering::hkpVehicleDefaultSteering
+DefaultSteering::DefaultSteering() = default;
+
+// @func 0x009FD904 hkpVehicleDefaultSteering::calcSteering
+void DefaultSteering::calcSteering(float deltaTime, const VehicleState& vehicle, const FilteredDriverInput& input,
+                                   SteeringOutput& out) const
+{
+    calcMainSteeringAngle(deltaTime, vehicle, input, out);
+    out.wheelsSteeringAngle.resize(m_doesWheelSteer.size());
+    for (std::size_t i = 0; i < m_doesWheelSteer.size(); ++i)
+        out.wheelsSteeringAngle[i] = m_doesWheelSteer[i] ? out.mainSteeringAngle : 0.0f;
+}
+
+// Above the full-angle speed the angle shrinks with the square of the speed ratio.
+// @func 0x009FD830 hkpVehicleDefaultSteering::calcMainSteeringAngle
+void DefaultSteering::calcMainSteeringAngle(float, const VehicleState& vehicle, const FilteredDriverInput& input,
+                                            SteeringOutput& out) const
+{
+    const float angle = input.steeringWheelInput * m_maxSteeringAngle;
+    out.mainSteeringAngle = angle;
+    out.mainSteeringAngleAssumingNoReduction = angle;
+    const float forwardSpeed = dot(vehicle.chassisLinearVelocity, vehicle.chassisForward);
+    if (forwardSpeed > m_maxSpeedFullSteeringAngle) {
+        const float ratio = m_maxSpeedFullSteeringAngle / forwardSpeed;
+        out.mainSteeringAngle = ratio * (ratio * out.mainSteeringAngle);
+    }
+}
+
+// --- other default components -------------------------------------------------------
+
+// @func 0x009FF030 hkpVehicleDefaultVelocityDamper::hkpVehicleDefaultVelocityDamper
+DefaultVelocityDamper::DefaultVelocityDamper() = default;
+
+// @func 0x009F5BE8 hkpVehicleDefaultAerodynamics::hkpVehicleDefaultAerodynamics
+DefaultAerodynamics::DefaultAerodynamics() = default;
+
+// @func 0x009F6180 hkpVehicleDefaultBrake::hkpVehicleDefaultBrake
+DefaultBrake::DefaultBrake() = default;
+
+// Each wheel gets the torque that would stop it within the step, capped by its share of
+// the pedal; handbrake wheels lock. Wheels whose blocking threshold the pedal passes lock
+// once the pedal has been held that hard for the minimum time.
+// @func 0x009F5F40 hkpVehicleDefaultBrake::calcBreakingInfo
+void DefaultBrake::calcBreakingInfo(float deltaTime, const VehicleState& vehicle, const FilteredDriverInput& input,
+                                    BrakingOutput& out) const
+{
+    const std::size_t numWheels = std::min(vehicle.wheels.size(), m_wheelBrakingProperties.size());
+    const float pedal = input.brakePedalInput;
+    out.wheelBrakingTorque.resize(numWheels);
+    out.isFixed.resize(numWheels);
+    bool pedalBeyondBlocking = false;
+    for (std::size_t i = 0; i < numWheels; ++i) {
+        const WheelBrakingProperties& props = m_wheelBrakingProperties[i];
+        const VehicleState::Wheel& wheel = vehicle.wheels[i];
+        out.isFixed[i] = props.isConnectedToHandbrake && input.handbrakeOn;
+        if (props.minPedalInputToBlock < pedal)
+            pedalBeyondBlocking = true;
+        const float maxTorque = pedal * props.maxBreakingTorque;
+        const float stoppingTorque = wheel.radius * (wheel.radius * wheel.spinVelocity) * (-1.0f / deltaTime * wheel.mass);
+        if (std::fabs(stoppingTorque) <= maxTorque)
+            out.wheelBrakingTorque[i] = stoppingTorque;
+        else
+            out.wheelBrakingTorque[i] = stoppingTorque > 0.0f ? maxTorque : -maxTorque;
+    }
+    if (!pedalBeyondBlocking) {
+        out.wheelsCurrentlyBlockedTime = 0.0f;
+        return;
+    }
+    if (m_wheelsMinTimeToBlock > out.wheelsCurrentlyBlockedTime) {
+        out.wheelsCurrentlyBlockedTime += deltaTime;
+        return;
+    }
+    for (std::size_t i = 0; i < numWheels; ++i)
+        if (m_wheelBrakingProperties[i].minPedalInputToBlock < pedal)
+            out.isFixed[i] = true;
+}
+
+// --- world membership ---------------------------------------------------------------
+
+// @func 0x00A01234 hkpVehicleRayCastWheelCollide::getPhantoms
+void RayCastWheelCollide::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
+{
+    phantomsOut.push_back(m_phantom);
+}
+
+// @func 0x00A01198 hkpVehicleRayCastWheelCollide::addToWorld
+void RayCastWheelCollide::addToWorld(sly::physics::World* world) { world->Add(m_phantom); }
+
+// @func 0x00A01168 hkpVehicleRayCastWheelCollide::removeFromWorld
+void RayCastWheelCollide::removeFromWorld() { m_phantom->GetWorld()->Remove(m_phantom); }
+
+// @func 0x009EC798 hkpVehicleInstance::getPhantoms
+void VehicleInstance::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
+{
+    m_wheelCollide->getPhantoms(phantomsOut);
+}
+
+// The chassis goes in first (activated), then the wheel collision objects.
+// @func 0x009ECAE0 hkpVehicleInstance::addToWorld
+void VehicleInstance::addToWorld(sly::physics::World* world)
+{
+    world->Add(m_chassis);
+    m_wheelCollide->addToWorld(world);
+}
+
+// @func 0x009ECA78 hkpVehicleInstance::removeFromWorld
+void VehicleInstance::removeFromWorld()
+{
+    m_wheelCollide->removeFromWorld();
+    m_chassis->GetWorld()->Remove(m_chassis);
+}
+
+} // namespace hk::vehicle

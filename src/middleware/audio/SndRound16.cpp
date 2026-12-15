@@ -373,6 +373,68 @@ void UnlinkInstance(mod::ModuleHost* host, uint32_t slot) {
     if (sameChannel) state->SetActive(wasActive);
 }
 
+r13::PositionTable* g_portFormatTable = nullptr;
+
+namespace {
+// Input port formats: top byte = channel layout (< 5), next byte = format record index
+// (< 0x16, or 0xFF = current), low half = sample rate (at most 48 kHz).
+bool IsValidInputFormat(uint32_t format) {
+    const uint32_t layout = format >> 24;
+    const uint32_t record = (format >> 16) & 0xFF;
+    return layout < 5 && (record < 0x16 || record == 0xFF) && (format & 0xFFFF) <= 48000;
+}
+r13::PositionRef FormatRef(uint32_t format) {
+    return r13::PositionRef{uint8_t(format >> 24), uint8_t(format >> 16)};
+}
+}  // namespace
+
+// @func 0x007101D4 ConnectPort
+int32_t ConnectPort(mod::ModuleHost* host, uint32_t slot, uintptr_t target) {
+    mod::ModuleHost* dest = reinterpret_cast<mod::ModuleHost*>(target);
+    // NOTE: the session voices are module hosts; the port stores them as HwVoice views.
+    if (target == 1) dest = reinterpret_cast<mod::ModuleHost*>(g_sessionVoices[0]);
+    else if (target == 2) dest = reinterpret_cast<mod::ModuleHost*>(g_sessionVoices[1]);
+
+    const mod::ModuleLayout* layout = host->voice_18->layout_18;
+    const uint32_t sourceStage = host->voice_18->channel_10 >> 24;
+    const uint32_t pair = layout->links_248[slot].index;
+    const uint32_t destStage = dest->voice_18->channel_10 >> 24;
+    if (destStage == 0) {
+        mod::BrbLog(1, "brbVoice::ConnectPort(): CANNOT CONNECT TO A SYNTH VOICE!");
+        return -11;
+    }
+    const mod::ModuleLayout* destLayout = dest->voice_18->layout_18;
+    const uint32_t inputFormat = destLayout->links_248[0].value;
+    const uint32_t outputFormat = layout->links_248[slot].value;
+    if (!IsValidInputFormat(inputFormat)) {
+        mod::BrbLog(1, "brbVoice::ConnectPort(): DESTINATION PORT IS INVALID!");
+        return -11;
+    }
+    const r13::PositionRef out = FormatRef(outputFormat), in = FormatRef(inputFormat);
+    if (!r13::PositionAtOrAfter(&out, g_portFormatTable, &in)) {
+        mod::BrbLog(1, "brbVoice::ConnectPort(): CHANNEL CONFIG OF SOURCE VOICE PORT IS INCOMPATIBLE WITH INPUT PORT OF TARGET VOICE!");
+        return -11;
+    }
+    if (destStage < sourceStage) {
+        mod::BrbLog(1, "brbVoice::ConnectPort(): OUTPUT MUST BE FROM SAME OR LATER STAGE RACK!");
+        return -11;
+    }
+
+    small2::ChannelBlock* block = nullptr;
+    small2::GetChannelBlock(sourceStage, &block);  // NOTE: the port keeps the channel state in g_brbChannels
+    auto* state = reinterpret_cast<small2::AtomicState20*>(&g_brbChannels[sourceStage].lock_20);
+    const bool sameStage = destStage == sourceStage;
+    const bool wasActive = sameStage ? state->AcquireBusy() : false;
+    // Copy the target's own input pair into this output's link pair.
+    auto pairs = [](mod::ModuleHost* h) {
+        return reinterpret_cast<uint64_t*>(reinterpret_cast<uint8_t*>(h->params_10) + 0x18);
+    };
+    pairs(host)[pair] = pairs(dest)[destLayout->links_248[0].index];
+    host->links_20[slot - 1] = dest;
+    if (sameStage) state->SetActive(wasActive);
+    return 0;
+}
+
 // @func 0x0071056C UnlinkAllInstances
 void UnlinkAllInstances(mod::ModuleHost* host) {
     for (uint32_t slot = 1; slot < 5; ++slot) UnlinkInstance(host, slot);

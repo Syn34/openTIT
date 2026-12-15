@@ -13,7 +13,8 @@ namespace navpower::mem {
 // Allocator interface the game can install (slot 0 allocate, slot 2 free).
 struct UserAllocator {
     virtual void* Allocate(uint32_t size, uint32_t category, uint32_t alignment) = 0;
-    virtual void Slot1() {}
+    // NOTE: the original passes (alignment, size, alignment); the category is not forwarded.
+    virtual void* AllocateAligned(uint32_t alignment, uint32_t size) { return Allocate(size, 0, alignment); }
     virtual void Free(void* block) = 0;
 };
 
@@ -52,6 +53,9 @@ struct MemoryManager {
     // the category header and clears the statistics.
     void Init(void* heap, UserAllocator* user, bool trackCategories);
     void* Allocate(uint32_t size, uint32_t category);
+    // Allocation with an explicit alignment; a misaligned block from the game allocator is
+    // reported (the original then crashes on purpose).
+    void* AllocateAligned(uint32_t alignment, uint32_t size, uint32_t category);
     void Free(void* block);
     // Reports a still-allocated own-heap block (raw start, header included) when it carries
     // an allocation serial: "BFX LEAK: {serial} at <user pointer>, <size> bytes long."

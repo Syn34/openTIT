@@ -58,6 +58,7 @@
 #include "sly/components/WheelchairComponent.h"
 #include "sly/game/GameStateHooks.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "crt/libc/Libc.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -120,7 +121,7 @@ using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.
 const StateHandler kStateHandlers[59] = {
-    nullptr, nullptr, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
+    nullptr, &Character::HandleState1, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
     &Character::HandleState8, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, nullptr, nullptr, nullptr, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, nullptr, nullptr,   // 16-19
     &Character::HandleState20, &Character::HandleState21, nullptr, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
@@ -9290,6 +9291,513 @@ bool Character::HandleState8(const StateMessage& msg)
     if (GroundStep(g))
         return false;
     GroundFinishFrame(g);
+    return true;
+}
+
+namespace {
+
+// Layer 0 data of the air state (FallStateData and AirMoveData are views
+// of the same block).
+struct AirStateData {
+    ape::Vec3 stickDir;                          // +0x00 stick direction in world space
+    ape::Vec3 lastPos;                           // +0x10 position last frame (stuck check)
+    float stickMagnitude;                        // +0x20
+    float lean;                                  // +0x24 signed angle between the stick and the facing
+    float speedMaxXZ;                            // +0x28 air control limits of this frame
+    float accMaxXZ;                              // +0x2C
+    uint32_t moveFlags;                          // +0x30
+    float grabQueueTime;                         // +0x34 time since the queued grab press
+    float regrabTime;                            // +0x38 time in state before a regrab is tried
+    ape::world::ApeSplineInstance* regrabFrom;   // +0x3C spline just let go of (ProjectAttachSpline)
+    ape::world::ApeSplineInstance* queuedSpline; // +0x40 spline to grab without projecting
+    float queuedT;                               // +0x44
+    float stuckTime;                             // +0x48
+    float stuckTimeMax;                          // +0x4C
+    float noAirControlTime;                      // +0x50 no air control until layer 1 has run this long (0: for good)
+    uint32_t moveFlags2;                         // +0x54
+};
+
+// AirStateData::moveFlags bits (besides the kMove_* of the air handlers).
+// NOTE: names from use.
+constexpr uint32_t kAir_NoJumpWithControl = 0x00000100u;   // NoJump goes with NoAirControl
+constexpr uint32_t kAir_Slam = 0x00000200u;                // lands hard (ability 0x44)
+constexpr uint32_t kAir_OrientToVelocity = 0x00000800u;
+constexpr uint32_t kAir_GrabPressed = 0x00002000u;         // the grab action went down (wall climb)
+constexpr uint32_t kAir_Regrab = 0x00100000u;              // try the attach again after regrabTime
+constexpr uint32_t kAir_GrabQueued = 0x00200000u;          // grab pressed less than Attach.QueueTimeMax ago
+constexpr uint32_t kAir_NoAttack = 0x03000000u;
+constexpr uint32_t kAir_FrameBit = 0x01000000u;            // cleared every frame
+constexpr uint32_t kAir_NoGrabA = 0x04000000u;             // the two no-grab bits
+constexpr uint32_t kAir_NoGrab = 0x0C000000u;
+constexpr uint32_t kAir_NoEdgeGrabA = 0x10000000u;
+constexpr uint32_t kAir_NoEdgeGrab = 0x30000000u;
+// AirStateData::moveFlags2 bits handed to the landing.
+constexpr uint32_t kAir2_NoEdgeGrab = 0x08000000u;
+
+constexpr int kAirStepHandlerBase = 25;   // kStateHandlers index of air step 0
+constexpr int kAirStep_Jump = 1;
+constexpr int kAirStep_Approach = 2;
+constexpr int kAirStep_Attack = 3;
+constexpr int kAirStep_Throw = 4;
+constexpr int kAirStep_Glide = 5;
+constexpr int kAirStep_Hover = 6;
+constexpr int kState0_Ground = 0;
+constexpr int kState0_Attach = 3;
+constexpr int kState0_WallClimb = 7;
+constexpr int kLandStep = 2;              // layer 1 step of the ground state that lands
+constexpr int kAttachKind_EdgeGrab = 11;
+
+constexpr int kAbility_AirWallClimb = 0x3E;
+constexpr int kAbility_AirAttack = 0x0F;
+constexpr int kAbility_CarryNoThrow = 0x30;
+constexpr int kAbility_CarryThrowB = 0x6A;
+constexpr int kAbility_EdgeGrab = 0x26;
+constexpr int kAbility_Slam = 0x44;
+constexpr int kAbility_AutoAttach = 0x45;
+constexpr uint32_t kAction_Grab = 1;
+constexpr uint32_t kAction_Slam = 0x1B;
+constexpr uint32_t kCombatAction_A = 4;
+constexpr uint32_t kCombatAction_B = 5;
+
+constexpr uint64_t kClass_AirSuperSpire = 0x200;
+constexpr uint64_t kClass_AirBit10 = 0x400;
+constexpr uint64_t kClass_AirBit11 = 0x800;
+constexpr uint64_t kClass_AirStrafe = 0x2;
+constexpr uint64_t kClass_AirCarrying = 0x8000;
+constexpr uint64_t kClass_AirPushForward = 0x00100000;   // full stick along the facing
+constexpr uint64_t kClass_AirFreeTurn = 0x00200000;      // no speed cut when turned away
+constexpr uint64_t kClass_AirPlayer = 0x1;
+
+constexpr uint32_t kPhysInput_NoAirControl = 0x04000000u;   // PhysicsComponent::input.flags
+constexpr uint32_t kPhysInput_Player = 0x01000000u;
+
+// Spline kinds whose approach starts at the spline's beginning (t = 0).
+bool ApproachFromStart(int kind)
+{
+    return kind == 3 || kind == 8 || kind == 11 || kind == 14 || kind == 15;
+}
+
+// @func 0x0074BD18 SafeASin
+float SafeASin(float sine)
+{
+    return crt::ASinF(std::clamp(sine, -1.0f, 1.0f));
+}
+
+} // namespace
+
+// @func 0x00132AC0 Character::HandleState1
+// The parent of the air steps. Enter (layer 0) records the position for
+// the stuck check; enter/exit of layers 0-1 clear the queued grab; exit of
+// layer 0 drops the glow effect and ends a super spire launch. Landing
+// (physics back on the ground) enters the land step of the ground state,
+// handing over the long fall, edge and slam bits. Each update: the stuck
+// check, wall climb catch (grab pressed with a wall ahead), air attack and
+// shoot input, the carry throw, the queued / automatic attach (a queued
+// spline or ProjectAttachSpline; the approach step gets the spline, its
+// child, t and the flight time), glide / air sprint / slam presses, then
+// the step's handler, and finally the facing (turned towards the stick by
+// Move.Air.Turn*, or along the velocity), the up axis eased upright and
+// the requested horizontal velocity (stick * speedMaxXZ, the change
+// limited by accMaxXZ).
+bool Character::HandleState1(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    if (!field_17C)
+        return true;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics)
+        return true;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    CombatComponent* combat = CombatOf(this);
+    auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this));
+    const auto* charDef = static_cast<const CharacterDef*>(def);
+    const MoveSettingsBlock& tuning = charDef->move;
+    auto* data = reinterpret_cast<AirStateData*>(StateData(0));
+
+    auto stepHandler = [&](const StateMessage& m) {
+        const int index = kAirStepHandlerBase + GetState(1);
+        if (index >= int(sizeof(kStateHandlers) / sizeof(kStateHandlers[0])))
+            return true;
+        const StateHandler handler = kStateHandlers[index];
+        return handler ? (this->*handler)(m) : true;
+    };
+
+    // -- enter / exit / late update -----------------------------------------
+    if (msg.type == StateMachine::kMsg_Enter) {
+        if (msg.layer == 0) {
+            data->stuckTimeMax = objects::g_characterMoveAirStuckTimeMax.Get()[1];
+            data->lastPos = transform.translation;
+        }
+        if (msg.layer <= 1) {
+            data->moveFlags &= ~(kAir_GrabQueued | kAir_GrabPressed);
+            data->grabQueueTime = 0.0f;
+            if (shooting) {
+                shooting->hideReticle = false;
+                shooting->canAttack = false;
+            }
+        }
+        return stepHandler(msg);
+    }
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer == 0) {
+            auto* fx = static_cast<components::FxComponent*>(GetComponent(kComp_Fx));
+            if (fx && fx->CurrentMode() == components::FxComponent::kMode_Glow)
+                fx->SetMode(components::FxComponent::kMode_None);
+            if (classBits & kClass_AirSuperSpire) {
+                EndQueuedScripts();
+                SetTimeScale(kPointState_SuperOff, true);
+                PlayCharacterScript(0, true);
+                SetClassBit(kClass_AirSuperSpire, false);
+            } else if ((classBits & kClass_AirBit10) && !(data->moveFlags & kAir_Regrab)) {
+                SetClassBit(kClass_AirBit10, false);
+            }
+            SetClassBit(kClass_AirBit11, false);
+        }
+        return stepHandler(msg);
+    }
+    if (msg.type == StateMachine::kMsg_LateUpdate)
+        return stepHandler(msg);
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    const float dt = msg.dt;
+
+    // -- landing and edge grab ---------------------------------------------
+    const components::PhysicsMovementMode mode = physics->MovementMode();
+    if (mode == components::kPhysMode_Ground) {
+        if (combat)
+            combat->state |= CombatComponent::kState_Cancel;
+        const uint32_t flags = data->moveFlags;
+        SetState(0, kState0_Ground);
+        data->moveFlags2 = (data->moveFlags2 & ~(kAir2_NoEdgeGrab | kMove2_LandHard)) |
+                           ((flags & kAir_NoEdgeGrab) ? kAir2_NoEdgeGrab : 0u) |
+                           ((flags & kAir_Slam) ? kMove2_LandHard : 0u);
+        SetState(1, kLandStep);
+        SetState(2, (flags & kMove_LongFall) ? 1 : 0);
+        return false;
+    }
+    if (mode == components::kPhysMode_Air) {
+        const int step = GetState(1);
+        if (objects::g_characterEdgeGrabEnabled.Get() && physics->atLedge && step != kAirStep_Attack &&
+            step != kAirStep_Approach && AbilityUsable(kAbility_EdgeGrab) && !(data->moveFlags & kAir_NoEdgeGrab) &&
+            !(classBits & kClass_AirCarrying)) {
+            const ape::Vec3 velocity = GetVelocity();
+            const ape::Vec3& away = physics->field_180;
+            if (away.x * velocity.x + away.y * velocity.y + away.z * velocity.z <= objects::g_characterEdgeGrabVelMax.Get()) {
+                SetCarried(nullptr, nullptr, nullptr, nullptr, true);
+                physics->SetMovementMode(components::kPhysMode_Climb);
+                SetState(0, kState0_Attach);
+                SetState(1, kAttachKind_EdgeGrab);
+                return false;
+            }
+        }
+        if (physics->groundBit29 && combat)
+            combat->state |= CombatComponent::kState_Cancel;
+    }
+
+    // -- stuck check ---------------------------------------------------------
+    if (dt >= 1e-5f) {
+        const ape::Vec3 pos = transform.translation;
+        const ape::Vec3 moved = {(pos.x - data->lastPos.x) / dt, (pos.y - data->lastPos.y) / dt,
+                                 (pos.z - data->lastPos.z) / dt, 0.0f};
+        const int step = GetState(1);
+        if (ape::Vec3Length(moved) < objects::g_characterMoveAirStuckSpeedMin.Get() && step != kAirStep_Hover &&
+            step != kAirStep_Glide) {
+            data->stuckTime += dt;
+            if (data->stuckTime >= data->stuckTimeMax) {
+                // Stuck: hurt whatever holds the body, or else kick it loose
+                // in a random direction.
+                if (!physics->HitTouchingEntities(dt, objects::g_characterMoveAirStuckDamage.Get())) {
+                    ape::Matrix34 frame = transform;
+                    ape::Matrix34 spin;
+                    ape::Matrix34RotationY(ape::RandomRange(0.0f, 6.28319f, ape::g_gameRandom), spin);
+                    ape::Matrix34PreMultiply(frame, spin);
+                    const float* impulse = objects::g_characterMoveAirStuckImpulse.Get();
+                    physics->SetSteering(RotateByMatrix({impulse[0], impulse[1], impulse[2], 0.0f}, frame), true);
+                    if (GetState(1) != 0) {
+                        SetState(1, 0);
+                        if (combat)
+                            combat->ResetState();
+                    }
+                }
+                data->stuckTime = 0.0f;
+                data->moveFlags |= kMove_NoJump;
+                data->stuckTimeMax = objects::g_characterMoveAirStuckTimeMax.Get()[0];
+            }
+        } else {
+            data->stuckTime = 0.0f;
+        }
+        data->lastPos = pos;
+    }
+
+    // -- wall climb catch ------------------------------------------------------
+    auto* wallClimb = static_cast<components::WallClimbComponent*>(GetComponent(kComp_WallClimb));
+    if (wallClimb && AbilityUsable(kAbility_AirWallClimb) && !(data->moveFlags & kAir_NoGrab)) {
+        if (input->WentDown(kAction_Grab))
+            data->moveFlags |= kAir_GrabPressed;
+        if ((data->moveFlags & kAir_GrabPressed) && wallClimb->FindWallAhead(true, nullptr, nullptr, nullptr, nullptr)) {
+            SetState(0, kState0_WallClimb);
+            return false;
+        }
+        if (wallClimb->WallInReach())
+            SetAbilityBits3(kAbility_AirWallClimb, 1);
+    }
+
+    // -- air attack and shoot input -------------------------------------------
+    if (combat && !(data->moveFlags & kMove_NoJump) && !(data->moveFlags & kAir_NoAttack) &&
+        !(classBits & kClass_AirCarrying) && AbilityUsable(kAbility_AirAttack)) {
+        const int step = GetState(1);
+        if (step == 0 || step == kAirStep_Jump || step == kAirStep_Attack) {
+            combat->state = AttackRequest(combat->state, input, true);
+            if (combat->IsAttacking() && GetState(1) != kAirStep_Attack && GetState(1) != kAirStep_Hover) {
+                SetState(1, kAirStep_Attack);
+                return false;
+            }
+        }
+    }
+    if (shooting) {
+        using Bits = components::ShootingComponent::Input;
+        auto& pad = g_game->players[PlayerSlot()].Pad();
+        auto& shot = *static_cast<components::ShootingComponent::Input*>(shooting->DataBlockA());
+        uint32_t bits = 0;
+        if (input->WentDown(kAction_ShootCharge))
+            bits |= Bits::kInput_Charge;
+        if (input->IsHeld(kAction_ShootCharge))
+            bits |= Bits::kInput_Aim;
+        if (input->WentDown(kAction_ShootLockOn))
+            bits |= Bits::kInput_Bit27;
+        if (input->IsHeld(kAction_ShootLockOn))
+            bits |= Bits::kInput_LockOn;
+        shot.flags = (shot.flags & ~uint32_t(Bits::kInput_Mask)) | bits;
+        shot.stick[0] = pad.GetAnalog(2);
+        shot.stick[1] = pad.GetAnalog(3);
+    }
+
+    // -- carry throw -----------------------------------------------------------
+    if ((classBits & kClass_AirCarrying) && !(data->moveFlags & kMove_NoJump)) {
+        bool throwB = false;
+        bool throwNow = !AbilityUsable(kAbility_CarryNoThrow);
+        if (!throwNow && GetState(1) == kAirStep_Jump && AbilityUsable(kAbility_AirAttack)) {
+            if (input->WentDown(kCombatAction_A)) {
+                throwNow = true;
+            } else if (input->WentDown(kCombatAction_B) && AbilityUsable(kAbility_CarryThrowB)) {
+                throwNow = true;
+                throwB = true;
+            }
+        }
+        if (throwNow) {
+            SetState(1, kAirStep_Throw);
+            uint32_t& word = *reinterpret_cast<uint32_t*>(StateData(1) + 0x18);
+            word = (word & ~0x20000000u) | (throwB ? 0x20000000u : 0u);
+            return false;
+        }
+    }
+
+    // -- grab queue and attach -------------------------------------------------
+    {
+        const int step = GetState(1);
+        bool queuedNow = false;
+        if ((step == 0 || step == kAirStep_Jump) && input->WentDown(kAction_Grab) && !(data->moveFlags & kAir_NoGrab) &&
+            !(data->moveFlags & kAir_GrabQueued) && !(classBits & kClass_AirCarrying)) {
+            data->moveFlags |= kAir_GrabQueued;
+            data->grabQueueTime = 0.0f;
+            queuedNow = true;
+        }
+        if (!queuedNow && (data->moveFlags & kAir_GrabQueued)) {
+            data->grabQueueTime += dt;
+            if (data->grabQueueTime >= objects::g_characterAttachQueueTimeMax.Get())
+                data->moveFlags &= ~kAir_GrabQueued;
+        }
+    }
+    if ((GetState(1) == 0 || GetState(1) == kAirStep_Jump) && !(data->moveFlags & kAir_NoGrab)) {
+        bool tryAttach = (data->moveFlags & kAir_GrabQueued) != 0;
+        if (!tryAttach && (data->moveFlags & kAir_Regrab) && TimeInState(0) >= data->regrabTime)
+            tryAttach = true;
+        if (!tryAttach && AbilityUsable(kAbility_AutoAttach) &&
+            TimeInState(0) >= std::max(data->regrabTime, objects::g_characterAttachAutoTimeMin.Get()))
+            tryAttach = true;
+        if (tryAttach) {
+            float t = 0.0f;
+            float flightTime = 0.0f;
+            ape::world::ApeSplineInstance* spline = data->queuedSpline;
+            if (spline) {
+                t = data->queuedT;
+                ape::Vec3 point;
+                spline->EvaluatePosition(t, point, false);
+                const ape::Vec3 center = physics->BodyCenter();
+                const ape::Vec3 toPoint = {point.x - center.x, point.y - center.y, point.z - center.z, 0.0f};
+                const float speed = ape::Vec3Length(GetVelocity());
+                if (speed >= 1e-5f)
+                    flightTime = ape::Vec3Length(toPoint) / speed;
+            } else {
+                spline = ProjectAttachSpline(&t, &flightTime, data->regrabFrom);
+            }
+            if (spline) {
+                SetState(1, kAirStep_Approach);
+                auto* approach = reinterpret_cast<ApproachData*>(StateData(1));
+                const int kind = spline->GetKind();
+                approach->spline = spline;
+                approach->facing = ape::world::FindChildSpline(*spline);
+                approach->t = ApproachFromStart(kind) ? 0.0f : t;
+                approach->duration = std::max(flightTime, ApproachTimeMin(kind));
+                return false;
+            }
+        }
+    }
+
+    // -- glide, air sprint and slam presses ------------------------------------
+    if (AbilityUsable(kAbility_Glide) && input->WentDown(kAction_Glide) && !(data->moveFlags & kMove_NoJump))
+        data->moveFlags |= kMove_CanGlide;
+    if (AbilityUsable(kAbility_AirSprint) && input->WentDown(kAction_Sprint) && (classBits & kClass_AirPlayer) &&
+        !(data->moveFlags & kMove_NoJump))
+        data->moveFlags |= kMove_AirSprint;
+    if (AbilityUsable(kAbility_Slam) && !(classBits & kClass_AirCarrying) && input->WentDown(kAction_Slam) &&
+        FramesInState(0) != 0 && (GetState(1) == 0 || GetState(1) == kAirStep_Jump))
+        data->moveFlags |= kAir_Slam;
+
+    // -- air control limits and the step ---------------------------------------
+    if ((data->moveFlags & kMove_NoAirControl) && data->noAirControlTime > 0.0f &&
+        TimeInState(1) >= data->noAirControlTime) {
+        data->moveFlags &= ~kMove_NoAirControl;
+        if (data->moveFlags & kAir_NoJumpWithControl)
+            data->moveFlags &= ~kMove_NoJump;
+    }
+    data->stickMagnitude = input->magnitude;
+    if (input->magnitude >= objects::g_characterMoveAirTurnJoyMin.Get() && !(data->moveFlags & kMove_NoAirControl))
+        data->stickDir = input->move;
+    data->speedMaxXZ = tuning.airSpeedMaxDefault;
+    data->accMaxXZ = tuning.airAccDefault;
+    if (!stepHandler(msg))
+        return false;
+
+    // -- facing ----------------------------------------------------------------
+    ape::Matrix34 frame = transform;
+    frame.translation = ape::world::kWorldZero;
+    if (GetState(1) != kAirStep_Approach) {
+        // The up axis eases back upright.
+        ape::Vec3 up;
+        ApproachExp3(up, tuning.airVertInterp, dt, frame.yAxis, kApproachUp);
+        frame.yAxis = up;
+        ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+        ape::Vec3Cross(frame.zAxis, frame.xAxis, frame.yAxis);
+        ape::Matrix34NormalizeAxes(frame);
+    }
+    // Upright frame with the same heading.
+    ape::Matrix34 flat = frame;
+    flat.yAxis = kApproachUp;
+    ape::Vec3Cross(flat.xAxis, flat.yAxis, flat.zAxis);
+    ape::Vec3Normalize(flat.xAxis);
+    ape::Vec3Cross(flat.zAxis, flat.xAxis, flat.yAxis);
+
+    float stickScale = data->stickMagnitude;
+    ape::Vec3 stick = data->stickDir;
+    const bool freeTurn = (classBits & kClass_AirFreeTurn) != 0;
+    const bool pushForward = (classBits & kClass_AirPushForward) != 0;
+
+    if (!(classBits & kClass_AirStrafe) || GetState(1) == kAirStep_Attack) {
+        // Turn towards the stick at the step's turn profile.
+        ape::Vec3 dir = {stick.x, 0.0f, stick.z, 0.0f};
+        ape::Vec3Normalize(dir);
+        const float c = dir.x * flat.zAxis.x + dir.y * flat.zAxis.y + dir.z * flat.zAxis.z;
+        const float s = dir.x * flat.xAxis.x + dir.y * flat.xAxis.y + dir.z * flat.xAxis.z;
+        float angle = ape::SafeACos(std::clamp(c, -1.0f, 1.0f));
+        if (s < 0.0f)
+            angle = -angle;
+        ape::Vec3 params = {tuning.airTurnMaxDefault, 0.0f, objects::g_characterMoveAirTurnAccelTime.Get(), 0.0f};
+        const int step = GetState(1);
+        const float* override = nullptr;
+        if (step == kAirStep_Attack)
+            override = objects::g_characterMoveAirAttackTurnParams.Get();
+        else if (step == kAirStep_Glide)
+            override = objects::g_characterMoveAirGlideTurnParams.Get();
+        else if (step == kAirStep_Hover)
+            override = objects::g_characterMoveAirHoverTurnParams.Get();
+        if (override)
+            params = {override[0], override[1], override[2], 0.0f};
+        ApproachProfile profile;
+        profile.maxSpeed = params.x * kDegToRad;
+        profile.arrivalSpeed = params.y;
+        profile.rampTime = params.z;
+        const float turn = ApproachWithProfile(0.0f, angle, dt, profile, nullptr);
+        ape::Quat q;
+        ape::QuatFromMatrix34(q, frame);
+        ape::Quat spin;
+        ape::QuatFromAxisAngle(spin, kApproachUp, turn);
+        ape::QuatMulInPlace(q, spin);
+        ape::Quat normalized;
+        ape::QuatNormalize(normalized, q);
+        ape::Matrix34FromQuat(frame, normalized, ape::world::kWorldZero);
+    }
+
+    if (data->moveFlags & kAir_OrientToVelocity) {
+        // Facing along the velocity, pitched by at most OrientToVelAngleMax,
+        // eased in by OrientToVelInterp.
+        const ape::Vec3 velocity = GetVelocity();
+        const float speed = ape::Vec3Length(velocity);
+        if (speed >= 1e-5f) {
+            frame.zAxis = {velocity.x / speed, velocity.y / speed, velocity.z / speed, 0.0f};
+            ape::Vec3Cross(frame.xAxis, frame.yAxis, frame.zAxis);
+            ape::Vec3Normalize(frame.xAxis);
+            ape::Vec3Cross(frame.yAxis, frame.zAxis, frame.xAxis);
+            const float pitch = ape::SafeACos(frame.yAxis.y);
+            const float pitchMax = objects::g_characterMoveAirOrientToVelAngleMax.Get() * kDegToRad;
+            if (pitch >= pitchMax) {
+                ape::Matrix34 back;
+                ape::Matrix34RotationX(pitchMax - pitch, back);
+                ape::Matrix34PreMultiply(frame, back);
+            }
+            ape::Quat from, to, blended;
+            ape::QuatFromMatrix34(from, transform);
+            ape::QuatFromMatrix34(to, frame);
+            const float k = 1.0f - DampFactor(1.0f - objects::g_characterMoveAirOrientToVelInterp.Get(), dt);
+            ape::QuatBlend(blended, from, to, k);
+            ape::Quat normalized;
+            ape::QuatNormalize(normalized, blended);
+            ape::Matrix34FromQuat(frame, normalized, ape::world::kWorldZero);
+        }
+    }
+
+    // The body turns to the frame (the physics' target orientation); the
+    // lean is the signed angle between the stick and the facing.
+    ape::QuatFromMatrix34(physics->field_50, frame);
+    {
+        ape::Vec3 cross;
+        ape::Vec3Cross(cross, stick, frame.zAxis);
+        data->lean = SafeASin(ape::Vec3Length(cross));
+        if (cross.x * frame.yAxis.x + cross.y * frame.yAxis.y + cross.z * frame.yAxis.z < 0.0f)
+            data->lean = -data->lean;
+    }
+
+    // -- requested horizontal velocity ----------------------------------------
+    ape::Vec3 request = ape::world::kWorldZero;
+    if (!(data->moveFlags & kMove_NoAirControl)) {
+        if (!(classBits & kClass_AirStrafe) && !freeTurn && !pushForward &&
+            std::fabs(data->lean) > tuning.airAngleMaxDefault * kDegToRad)
+            data->speedMaxXZ = 0.0f;
+        if (pushForward) {
+            stick = flat.zAxis;
+            stickScale = 1.0f;
+        }
+        const float scale = stickScale * data->speedMaxXZ;
+        const ape::Vec3 velocity = GetVelocity();
+        ape::Vec3 change = {stick.x * scale - velocity.x, 0.0f, stick.z * scale - velocity.z, 0.0f};
+        if (!pushForward) {
+            const float length = ape::Vec3Length(change);
+            if (length > data->accMaxXZ) {
+                const float k = data->accMaxXZ / length;
+                change = {change.x * k, 0.0f, change.z * k, 0.0f};
+            }
+        }
+        request = {velocity.x + change.x, 0.0f, velocity.z + change.z, 0.0f};
+    }
+    physics->velocity = request;
+    physics->input.flags = (physics->input.flags & ~(kPhysInput_NoAirControl | kPhysInput_Player)) |
+                           ((data->moveFlags & kMove_NoAirControl) ? kPhysInput_NoAirControl : 0u) |
+                           ((classBits & kClass_AirPlayer) ? kPhysInput_Player : 0u);
+
+    if (TimeInState(0) >= objects::g_characterEdgeGrabResetTimeMin.Get())
+        data->moveFlags &= ~(kAir_NoEdgeGrabA | kAir_NoGrabA);
+    data->moveFlags &= ~kAir_FrameBit;
     return true;
 }
 

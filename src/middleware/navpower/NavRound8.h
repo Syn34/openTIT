@@ -209,19 +209,6 @@ struct ProxyBufferOwner : BufferOwnerF2C2C0 {
     int32_t proxyCapacity_20 = 0;
 };
 
-// Mover puppet mode (mode 4 at +0x2F4); the client motion delegate sits at +0x308.
-struct PuppetDelegate {
-    virtual void Slot0() {}
-    // slots 22 / 23 of the delegate's vtable
-    virtual void SetPuppetPos(const Vec3& pos) = 0;
-    virtual void SetPuppetRot(const small::Vec4& rot) = 0;
-};
-struct PuppetMover {
-    int32_t mode_2F4;
-    PuppetDelegate* delegate_308;
-    void SetPuppetRot(const small::Vec4& rot);
-    void SetPuppetPos(const Vec3& pos);
-};
 
 // Serialized header whose words may be stored byte-swapped: word 0 marks the byte order.
 struct SwappableHeader {

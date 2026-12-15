@@ -1,5 +1,7 @@
 // openTIT - TargetableA trails: the paths a minigame figure draws
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
+#include "sly/entity/ScriptedEntity.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/PropEntities.h"
 
 #include "ape/math/ApeMatrixOps.h"
@@ -82,7 +84,7 @@ void TargetableA::Trail::Update(float dt)
         if (stepsLeft != 0)
             --stepsLeft;
         ++step;
-        field_2C = 0;
+        field_2C = 0.0f;
         if (stepsLeft == 0 && step >= points.Count())
             state = kTrail_Done;
         break;
@@ -135,6 +137,114 @@ bool TargetableA::Trail::FindCrossing()
 
 namespace sly {
 namespace entity {
+
+// @func 0x001825B8 TargetableA::Trail::CastAlong
+bool TargetableA::Trail::CastAlong(TargetableA* owner)
+{
+    constexpr uint32_t kTypeBit_Scripted = 1;
+    constexpr uint32_t kTypeBit_StackBlock = 9;   // TargetableB
+    constexpr uint32_t kScript_TrailHit = 0xDC7411DBu;
+    constexpr float kSegmentMin = 0.01f;
+
+    if (points.Count() < 2)
+        return false;
+    for (uint32_t i = 0; i + 1 < points.Count(); ++i) {
+        const ape::Vec3 a = points[i];
+        const ape::Vec3& b = points[i + 1];
+        ape::Vec3 dir = {b.x - a.x, b.y - a.y, b.z - a.z, 0.0f};
+        const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        if (length < kSegmentMin)
+            continue;
+        dir = {dir.x / length, dir.y / length, dir.z / length, 0.0f};
+        ape::Vec3 hitPoint{};
+        ape::Vec3 hitNormal{};
+        float distance = 1000.0f;
+        Entity* hit = nullptr;
+        if (!owner->CastRay(a, dir, hitPoint, hitNormal, &distance, true, length, &hit))
+            continue;
+
+        if (hit && hit != owner && hit->HasTypeBit(kTypeBit_Scripted)) {
+            auto* scripted = static_cast<ScriptedEntity*>(hit);
+            bool scriptReacts = false;
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(hit->GetAnimScript())) {
+                script->SetState(kScript_TrailHit);
+                const ape::ApeAnimScriptState* state = script->GetState();
+                scriptReacts = state && state->GetNameHash() != 0;
+            }
+            if (!scriptReacts) {
+                const bool killable = !hit->HasTypeBit(kTypeBit_StackBlock) || static_cast<TargetableB*>(hit)->field_218;
+                if (killable)
+                    scripted->Damage(scripted->maxHealth, owner, 0);
+            }
+        }
+
+        stepsLeft = i;
+        step = i;
+        elapsed = 0.0f;
+        const float along = std::sqrt((hitPoint.x - a.x) * (hitPoint.x - a.x) + (hitPoint.y - a.y) * (hitPoint.y - a.y) +
+                                      (hitPoint.z - a.z) * (hitPoint.z - a.z));
+        hitFraction = along / length;
+        field_30 = hitFraction;
+        field_2C = 1.0f - hitFraction;
+        return true;
+    }
+    return false;
+}
+
+// @func 0x0017F8E8 TargetableA::FollowPoint::Step
+void TargetableA::FollowPoint::Step(const TargetableA& owner, const ape::Matrix34& frame, float dt)
+{
+    constexpr float kLeashLength = 3.0f;
+    constexpr float kSpeedMax = 20.0f;
+    constexpr float kGroundNormalYMin = 0.6f;
+    static const ape::Vec3 kDown = {0.0f, -1.0f, 0.0f, 0.0f};   // 0x01164B90
+
+    ape::Matrix34TransformPoint(anchor, offset, frame);
+
+    // Keep the point on its leash.
+    const ape::Vec3 away = {position.x - anchor.x, position.y - anchor.y, position.z - anchor.z, 0.0f};
+    const float distance = std::sqrt(away.x * away.x + away.y * away.y + away.z * away.z);
+    if (distance > kLeashLength) {
+        const float k = kLeashLength / distance;
+        position = {anchor.x + away.x * k, anchor.y + away.y * k, anchor.z + away.z * k, 0.0f};
+    }
+
+    // Damped spring towards the anchor.
+    rest = position;
+    if (flat) {
+        rest.x = anchor.x;
+        rest.z = anchor.z;
+    }
+    force = {(anchor.x - rest.x) * stiffness - velocity.x * damping, (anchor.y - rest.y) * stiffness - velocity.y * damping,
+             (anchor.z - rest.z) * stiffness - velocity.z * damping, 0.0f};
+    position = {position.x + velocity.x * dt, position.y + velocity.y * dt, position.z + velocity.z * dt, 0.0f};
+    const float invMass = 1.0f / mass;
+    velocity = {velocity.x + force.x * invMass * dt, velocity.y + force.y * invMass * dt,
+                velocity.z + force.z * invMass * dt, 0.0f};
+    if (flat) {
+        position.x = anchor.x;
+        position.z = anchor.z;
+        velocity.x = 0.0f;
+        velocity.z = 0.0f;
+    }
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    if (speed > kSpeedMax) {
+        const float k = kSpeedMax / speed;
+        velocity = {velocity.x * k, velocity.y * k, velocity.z * k, 0.0f};
+    }
+
+    // Snap the anchor onto walkable ground.
+    const ape::Vec3 from = {anchor.x, anchor.y + 1.0f, anchor.z, 0.0f};
+    ape::Vec3 hit = anchor;
+    float hitDistance = 1000.0f;
+    grounded = owner.CastRay(from, kDown, hit, groundNormal, &hitDistance, false, 2.0f);
+    if (!grounded)
+        return;
+    if (groundNormal.y < kGroundNormalYMin)
+        grounded = false;
+    else
+        anchor = hit;
+}
 
 // @func 0x0017F430 TargetableA::CastRay
 bool TargetableA::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape::Vec3& hitPoint,

@@ -53,6 +53,7 @@ const Class* hkSkinnedRefMeshShape_getClassType();
 const Class* hkStorageSkinnedMeshShape_getClassType();
 const Class* hkxBlobMeshShape_getClassType();
 const Class* hkaAnimationContainer_getClassType();
+const Class* hkOstream_getClassType();
 // Default for classes that do not override getClassType(): no record.
 const Class* hkReferencedObject_getClassType();
 

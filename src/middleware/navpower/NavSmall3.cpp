@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavMover.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -40,10 +41,16 @@ void QueryHook::Query(uint32_t* out) const {
         *out = 0;
 }
 
-// @func 0x006A5DE0 ListenerOwner::NotifyTarget
-void ListenerOwner::NotifyTarget(void* target) {
+}  // namespace navpower::small3
+
+namespace navpower {
+// @func 0x006A5DE0 Mover::NotifyTarget
+void Mover::NotifyTarget(void* target) {
     if (listener_2F8) listener_2F8->SetTarget(target);
 }
+}  // namespace navpower
+
+namespace navpower::small3 {
 
 // @func 0x0065B0C0 ReplaceableNode::ReplaceIn
 void ReplaceableNode::ReplaceIn(NodeRefArray& refs) {
@@ -346,23 +353,48 @@ void DeferringBehaviour::QueryMode(int32_t* out) const {
         *out = 2;
 }
 
-// @func 0x006A60B0 PolicyMover::IsFast
-bool PolicyMover::IsFast() const {
+}  // namespace navpower::small3
+
+namespace navpower {
+// @func 0x006A60B0 Mover::IsFast
+bool Mover::IsFast() const {
     if (speedPolicy_2FC) return speedPolicy_2FC->IsFast();
     return speed_2D8 > 2.0f;
 }
 
-static const Vec3 kNoGoalPoint{0.0f, 0.0f, 0.0f};  // NOTE: global at 0x011AE7BC
+static const small::Vec3 kNoGoalPoint{0.0f, 0.0f, 0.0f};  // NOTE: global at 0x011AE7BC
 
-// @func 0x006A6164 PolicyMover::GetGoal
-bool PolicyMover::GetGoal(GoalInfo* out) const {
+// @func 0x006A21E8 Mover::SyncTimerWhenOverlapping
+void Mover::SyncTimerWhenOverlapping(Mover& other) {
+    const small::Vec3 a = behaviour_30C->Position();
+    const small::Vec3 b = other.behaviour_30C->Position();
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    auto extent = [](const replay::MoverTune* t) {
+        return t->radius_8.radius + t->radius_8.outerCushion + t->radius_8.innerCushion;
+    };
+    if (extent(activeTune_2F0) + extent(other.activeTune_2F0) <= dist) return;
+    float shared;
+    if (mode_2F4 == kMoverModeNormal && other.mode_2F4 == kMoverModeNormal)
+        shared = std::max(timer_2C8, other.timer_2C8);
+    else
+        shared = small::GetSystemTimeScale();
+    timer_2C8 = shared;
+    other.timer_2C8 = shared;
+}
+
+// @func 0x006A6164 Mover::GetGoal
+bool Mover::GetGoal(small3::GoalInfo* out) const {
     if (out) {
         out->field_0 = 0;
         out->field_4 = 0;
         out->point = kNoGoalPoint;
     }
-    return goalPolicy_30C ? goalPolicy_30C->GetGoal(out) : false;
+    return behaviour_30C ? behaviour_30C->GetGoal(out) : false;
 }
+}  // namespace navpower
+
+namespace navpower::small3 {
 
 static float DistSq(const Vec3& a, const Vec3& b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -407,6 +439,24 @@ static int32_t g_registeredA = 0;
 static int32_t g_registeredB = 0;
 int32_t RegisteredCountA() { return g_registeredA; }
 int32_t RegisteredCountB() { return g_registeredB; }
+
+void PtrVector::PushBack(void* value) {
+    if (count == capacity) {
+        const int32_t grown = capacity == 0 ? 1 : capacity * 2;
+        auto** storage = static_cast<void**>(r8::Memory().Allocate(uint32_t(grown) * sizeof(void*), category));
+        for (int32_t i = 0; i < count; ++i) storage[i] = data[i];
+        r8::Memory().Free(data);
+        data = storage;
+        capacity = grown;
+    }
+    data[count++] = value;
+}
+
+// @func 0x006CAB48 RegistryA::Register
+void RegistryA::Register(void* item) {
+    items_18.PushBack(item);
+    ++g_registeredA;
+}
 
 // @func 0x006CA350 RegistryA::Unregister
 void RegistryA::Unregister(void* item) {

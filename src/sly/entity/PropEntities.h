@@ -963,11 +963,19 @@ public:
     // says so); 0 and 4 take it out.
     virtual void SetTargetState(int32_t state, uint32_t arg);
     uint32_t InteractionNeeds(int kind, Entity* other) override;
+    // Slot 5: the scripted post-update, then the target states: 1/2 count
+    // the time in state (a body knocked out of the world takes the target
+    // to state 4; after the definition's lifetime field_E4 the target fades
+    // (state 3, over field_110) or goes (state 4); a resting state 2 body
+    // has its drift stopped) and follow the body; 3 fades out and follows
+    // the body; a destroyed target plays its impact script and goes
+    // (state 4). State 4 returns false (0x001FCAB8).
+    bool PostUpdate(float dt) override;
     const TargetableDefC* Def() const { return static_cast<const TargetableDefC*>(def); }
 
     void* rigidBody = nullptr;           // 0x1A0
     ape::Vec3 field_190{};               // 0x190 zero
-    uint32_t field_1A4 = 0;              // 0x1A4 cleared by states 1 and 3
+    float stateTime = 0.0f;              // 0x1A4 time in target states 1-3 (cleared by states 1 and 3)
     float field_1A8 = -1.0f;             // 0x1A8 the definition's field_E4
     Entity* thrower = nullptr;           // 0x1AC NOTE: its touch does not kill
     uint16_t targetFlags = 0;            // 0x1B0 bits 8-9: NOTE unknown, any kills on impact; bit 10: destroyed; bits 12-15: state
@@ -1021,9 +1029,9 @@ private:
     void CollectBy(Entity* source);
 public:
 
-    int32_t field_1B8 = -1;              // 0x1B8
-    uint32_t field_1BC = 0;              // 0x1BC
-    ape::Vec3 field_1C0{};               // 0x1C0
+    int32_t holdBone = -1;               // 0x1B8 bone of the linked entity the item flies to
+    ape::world::ApeObj* holdObject = nullptr;   // 0x1BC object it flies to instead (writer not ported)
+    ape::Vec3 field_1C0{};               // 0x1C0 flight direction
     ape::Vec4 field_1D0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1D0 quaternion
     ape::Vec4 field_1E0{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1E0 quaternion
     // 0x00202180 (world callback thunk 0x00202588): the collected item's
@@ -1057,11 +1065,19 @@ public:
     // 23, flies to its HUD counter, which shows the new count.
     void Collect(Entity* collector);
 
+    // Slot 5 (0x00200D98): the base post-update, then the item's own
+    // states: 1/2 wait for the activation delay, then fly to (state 5) or
+    // blend onto (state 7) the linked entity, or settle on the ground; 5
+    // flies to the holder's carry point and collects; 6 queues the HUD
+    // flight; 7 blends the child link along linkPath; 8 the collected
+    // treasure prompt; 9 kills the item.
+    bool PostUpdate(float dt) override;
+
     ape::Vec3 hudPath[4]{};              // 0x1F0 screen-space Bezier points (0x220: the end)
     float hudFlightTime = 0.0f;          // 0x230
     Entity* linked = nullptr;            // 0x234
-    uint32_t field_238 = 0;              // 0x238
-    uint32_t field_23C = 0;              // 0x23C
+    float approachTime = 0.0f;           // 0x238 time of the state 5 flight
+    float approachSpeed = 0.0f;          // 0x23C
     float field_240 = 2.0f;              // 0x240
     float field_244 = 1.0f;              // 0x244
     ape::world::ApeObj* hudTarget = nullptr;   // 0x248 HUD object the item flies to
@@ -1317,6 +1333,34 @@ public:
     // or null (0x00185C9C).
     ape::world::ApeObj* FindModelPart() const;
 
+    // A point that springs after an anchor on the figure (0x90 bytes; five
+    // at +0x1C0 and one at +0x490, stepped at 1/60 s by 0x00185D18, not
+    // ported): the anchor is a fixed offset in the figure's frame snapped
+    // down onto walkable ground.
+    struct FollowPoint {
+        // 0x0017F8E8: one step. The point stays within 3 units of the
+        // anchor and is pulled to it by a damped spring (in `flat` mode only
+        // in height: it keeps the anchor's x/z); its speed stays below 20.
+        // A ray from 1 unit above the anchor down to 1 unit below it snaps
+        // the anchor onto ground whose normal points up enough (y >= 0.6).
+        void Step(const TargetableA& owner, const ape::Matrix34& frame, float dt);
+
+        ape::Vec3 force{};          // +0x00 spring force of the last step
+        ape::Vec3 anchor{};         // +0x10
+        ape::Vec3 rest{};           // +0x20 where the spring pulls from
+        ape::Vec3 position{};       // +0x30
+        ape::Vec3 velocity{};       // +0x40
+        ape::Vec3 offset{};         // +0x50 the anchor in the figure's frame
+        float stiffness = 0.0f;     // +0x60
+        float damping = 0.0f;       // +0x64
+        float mass = 1.0f;          // +0x68
+        int32_t flat = 0;           // +0x6C
+        ape::Vec3 groundNormal{};   // +0x70
+        bool grounded = false;      // +0x80
+    };
+    FollowPoint followPoints[5];             // 0x1C0
+    FollowPoint followTail;                  // 0x490
+
     // A path the player draws with the figure (0x54-byte records listed at
     // +0x678). NOTE: the record's role is read from the figure's draw-mode
     // update (0x0018A570, not ported).
@@ -1324,8 +1368,8 @@ public:
         ape::ApeTArray<ape::Vec3> points{16, nullptr, true};   // +0x00
         ape::ApeTArray<ape::Vec3> field_14{16, nullptr, true}; // +0x14
         float holdTime = 0.0f;               // +0x28 counts down in kTrail_Holding
-        uint32_t field_2C = 0;               // +0x2C cleared with every step
-        float field_30 = 0.0f;               // +0x30 cleared with every step
+        float field_2C = 0.0f;               // +0x2C cleared with every step; 1 - hitFraction after CastAlong
+        float field_30 = 0.0f;               // +0x30 cleared with every step; hitFraction after CastAlong
         int32_t state = 0;                   // +0x34 TrailState
         uint32_t stepsLeft = 0;              // +0x38
         uint32_t step = 0;                   // +0x3C
@@ -1347,6 +1391,15 @@ public:
         // plane) becomes the step (and steps left); false when the path does
         // not cross itself (0x00182B68).
         bool FindCrossing();
+        // 0x001825B8: casts along each segment of the path (from `owner`,
+        // entities included) until something is hit. A scripted entity
+        // hit goes to its anim script state 0xDC7411DB; one without that
+        // state is killed (damage = its maximum health; stack blocks only
+        // when their field_218 is set). The hit segment becomes the step
+        // and the steps left, and the hit's fraction along it is recorded.
+        // False when the path hits nothing.
+        bool CastAlong(TargetableA* owner);
+        float hitFraction = 0.0f;            // +0x40 fraction along the step where CastAlong hit
     };
 
     TargetableB* held = nullptr;             // 0x520

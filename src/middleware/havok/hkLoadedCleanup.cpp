@@ -177,6 +177,11 @@ void cleanupAttribute(void* obj) { destroyImage<AttributeImage>(obj); }
 // @func 0x007FECC0 hkRootLevelContainer::NamedVariant::cleanupLoadedObject
 void cleanupNamedVariant(void* obj) { destroyImage<NamedVariantImage>(obj); }
 
+// hkRootLevelContainer's named-variant array: destroys the entries (last to first) and
+// frees the storage.
+// @func 0x007FEF10 hkArray<hkRootLevelContainer::NamedVariant>::clearAndDeallocate
+void clearNamedVariantArray(void* array) { static_cast<Array<NamedVariantImage>*>(array)->clearAndDeallocate(); }
+
 // hkpExtendedMeshShape::ShapesSubpart destructor: drops the child-shape references
 // (last to first) and frees the array storage.
 // @func 0x00890068 hkpExtendedMeshShape::ShapesSubpart::~ShapesSubpart

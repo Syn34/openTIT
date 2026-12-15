@@ -19,12 +19,16 @@ void destroyAndFreeTriSampledHeightFieldCollection(void* obj);
 void destroyRemoveTerminalsMoppModifier(void* obj);
 void destroyAndFreeRemoveTerminalsMoppModifier(void* obj);
 void destroyEndOfStepCallbackUtil(void* obj);
+void destroyAndFreeEndOfStepCallbackUtil(void* obj);
 void destroyCollisionCallbackUtil(void* obj);
 void destroyListShape(void* obj);
 void destroyAndFreeListShape(void* obj);
 void destroyConvexListShape(void* obj);
 void destroyAndFreeConvexListShape(void* obj);
 void destroyAndFreeCollisionCallbackUtil(void* obj);
+void destroyAndFreeStorageMeshShape(void* obj);
+void destroyAndFreeSimpleMeshShape(void* obj);
+void destroyExtendedMeshShape(void* obj);
 
 namespace {
 // Offsets of the secondary base inside the full object.
@@ -159,6 +163,30 @@ void destroyConvexListShapeViaContainer(void* container)
 void destroyAndFreeConvexListShapeViaContainer(void* container)
 {
     destroyAndFreeConvexListShape(fullObject(container, kConvexPieceContainerOffset));
+}
+
+// @func 0x008A75A0 hkpStorageMeshShape::~hkpStorageMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeStorageMeshShapeViaContainer(void* container)
+{
+    destroyAndFreeStorageMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x0089515C hkpSimpleMeshShape::~hkpSimpleMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeSimpleMeshShapeViaContainer(void* container)
+{
+    destroyAndFreeSimpleMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x00891268 hkpExtendedMeshShape::~hkpExtendedMeshShape (thunk via hkpShapeContainer)
+void destroyExtendedMeshShapeViaContainer(void* container)
+{
+    destroyExtendedMeshShape(fullObject(container, kShapeContainerOffset));
+}
+
+// @func 0x0097BC3C hkpEndOfStepCallbackUtil::~hkpEndOfStepCallbackUtil (deleting, thunk via listener interface)
+void destroyAndFreeEndOfStepCallbackUtilViaInterface(void* iface)
+{
+    destroyAndFreeEndOfStepCallbackUtil(fullObject(iface, kInterfaceOffset));
 }
 
 } // namespace hk

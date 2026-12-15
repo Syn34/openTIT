@@ -291,22 +291,6 @@ struct KeyedArray {
 
 uint32_t BlockUsableSize(const void* p);
 
-// Delegate interface reached through +0x30C of the mover object. Only the slots the
-// forwarding helpers use are declared; NOTE: names are by vtable slot, purpose unknown.
-struct MoverDelegate {
-    virtual ~MoverDelegate() = default;
-    virtual bool Slot10() = 0;
-    virtual void Slot11() = 0;
-    virtual void Slot12() = 0;
-    virtual void Slot13() = 0;
-};
-struct DelegatingMover {
-    MoverDelegate* delegate_30C;
-    bool ForwardSlot10();
-    void ForwardSlot11();
-    void ForwardSlot12();
-    void ForwardSlot13();
-};
 
 // Service object at system->sub_40.
 struct SystemService {

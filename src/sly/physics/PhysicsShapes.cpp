@@ -1050,6 +1050,9 @@ Shape Shape::MakeMesh(std::shared_ptr<const TriangleMesh> mesh)
     return shape;
 }
 
+// NOTE: the console cylinder also derives its two perpendicular rim directions here;
+// the PC cylinder is axis-aligned in its local frame.
+// @func 0x0089FC28 hkpCylinderShape::hkpCylinderShape
 Shape Shape::MakeCylinder(const ape::Vec3& a, const ape::Vec3& b, float radius)
 {
     Shape shape = MakeCapsule(a, b, radius);   // same placement along the axis
@@ -1157,6 +1160,7 @@ bool ConvexHull::Finish()
     return !triangles.empty();
 }
 
+// @func 0x0089FE70 hkpSphereShape::hkpSphereShape
 Shape Shape::MakeSphere(float radius)
 {
     Shape shape;

@@ -36,6 +36,15 @@ private:
     StreamWriter* m_writer = nullptr;
 };
 
+// hkErrStream: an hkOstream onto the error handler's message buffer; it adds nothing
+// to hkOstream but its own vtable.
+class ErrStream : public Ostream {
+public:
+    ErrStream(void* memory, int memorySize) : Ostream(memory, memorySize) {}
+    ~ErrStream() override;
+    static void destroyAndFree(ErrStream* stream);
+};
+
 // hkOArchive: binary output onto a stream writer, optionally byte swapping.
 class OArchive : public ReferencedObject {
 public:

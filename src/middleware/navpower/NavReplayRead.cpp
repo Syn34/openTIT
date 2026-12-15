@@ -107,4 +107,130 @@ bool ReadGotoPosSpec(RecordReader& r, GotoPosSpec& spec) {
     return true;
 }
 
+// @func 0x006B2B94 ReadMoverTune
+void ReadMoverTune(RecordReader& r, MoverTune& t) {
+    r.BeginStruct("MoverTune");
+    r.ReadFloat("m_speed", &t.speed_0);
+    r.ReadFloat("m_maxSpeedFraction", &t.maxSpeedFraction_4);
+    ReadRadiusData(r, t.radius_8);
+    r.ReadFloat("m_bulk", &t.bulk_14);
+    r.ReadFloat("m_cruiseAcc", &t.cruiseAcc_18);
+    r.ReadFloat("m_startStopAcc", &t.startStopAcc_1C);
+    r.ReadInt("m_repulsorType", &t.repulsorType_20);
+    r.ReadFloat("m_flockAcc", &t.flockAcc_24);
+    r.ReadFloat("m_maxFlockAccDist", &t.maxFlockAccDist_28);
+    r.ReadFloat("m_pathAcc", &t.pathAcc_2C);
+
+    r.BeginStruct("CautionTune");
+    r.ReadFloat("m_speedX", &t.cautionSpeedX_30);
+    r.ReadFloat("m_tightTurnDegrees", &t.tightTurnDegrees_34);
+    r.EndStruct();
+
+    r.ReadFloat("m_backpedalFraction", &t.backpedalFraction_38);
+    r.ReadU32("m_planLayer", &t.planLayer_3C, 0);
+    r.ReadFloat("m_pathSharingPenalty", &t.pathSharingPenalty_40);
+    r.ReadFloat("m_maxPathSharingPenalty", &t.maxPathSharingPenalty_44);
+    r.ReadInt("m_obstacleMode", &t.obstacleMode_48);
+    r.ReadU32("m_obstacleBlockageFlags", &t.obstacleBlockageFlags_4C, 0);
+
+    r.BeginStruct("AutoObstacleTune");
+    r.ReadBool("m_autoCreateObstacle", &t.autoCreateObstacle_50);
+    r.ReadFloat("m_delay", &t.autoObstacleDelay_54);
+    ReadObstacleData(r, t.obstacle_58);
+    r.EndStruct();
+
+    r.ReadU32("m_repulsorBlockageFlags", &t.repulsorBlockageFlags_78, 0);
+    r.ReadU32("m_repulsorIdentityFlags", &t.repulsorIdentityFlags_7C, 0);
+    r.ReadU32("m_linkUsageFlags", &t.linkUsageFlags_80, 0);
+    ReadPathCreationOptions(r, t.pathCreation_84);
+
+    r.BeginStruct("JumperTune");
+    r.ReadFloat("m_speed", &t.jumpSpeed_88);
+    r.ReadFloat("m_arcFraction", &t.arcFraction_8C);
+    r.ReadFloat("m_turnBeforeJumpAngle", &t.turnBeforeJumpAngle_90);
+    r.ReadBool("m_keepSpeedWhenSwapToDefault", &t.keepSpeedWhenSwapToDefault_94);
+    r.ReadBool("m_onlyJumpToEndPoint", &t.onlyJumpToEndPoint_95);
+    r.EndStruct();
+
+    r.BeginStruct("PuppetTune");
+    r.ReadBool("m_exitPuppetInObstacles", &t.exitPuppetInObstacles_98);
+    r.ReadU32("m_repulsionConstraintMode", &t.repulsionConstraintMode_9C, 0);
+    r.EndStruct();
+
+    r.BeginStruct("ProberTune");
+    r.ReadBool("m_probeForGround", &t.probeForGround_A0);
+    r.ReadFloat("m_probeInterval", &t.probeInterval_A4);
+    r.EndStruct();
+
+    r.ReadBool("m_allowDetour", &t.allowDetour_B0);
+
+    r.BeginStruct("GoalTune");
+    r.ReadBool("m_useCircularApproach", &t.useCircularApproach_B4);
+    r.ReadFloat("m_preferredTurningRadius", &t.preferredTurningRadius_B8);
+    r.EndStruct();
+
+    r.BeginStruct("IdleTune");
+    r.ReadFloat("m_tetherDist", &t.tetherDist_BC);
+    r.ReadFloat("m_returnDelay", &t.returnDelay_C0);
+    r.EndStruct();
+
+    r.BeginStruct("TurnInPlaceTune");
+    r.ReadFloat("m_whenMovingAngle", &t.whenMovingAngle_C4);
+    r.ReadFloat("m_whenStoppedAngle", &t.whenStoppedAngle_C8);
+    r.ReadFloat("m_speed", &t.turnSpeed_CC);
+    r.ReadFloat("m_accelAngle", &t.accelAngle_D0);
+    r.ReadFloat("m_slideSpinThreshold", &t.slideSpinThreshold_D4);
+    r.ReadBool("m_enableUTurn", &t.enableUTurn_D8);
+    r.EndStruct();
+
+    r.BeginStruct("RepulsionAccelerationTune");
+    r.ReadFloat("m_initialAcc", &t.initialAcc_DC);
+    r.ReadFloat("m_outerCushionAcc", &t.outerCushionAcc_E0);
+    r.ReadFloat("m_innerCushionAcc", &t.innerCushionAcc_E4);
+    r.EndStruct();
+
+    r.BeginStruct("SurfaceOrientTune");
+    r.ReadFloat("m_surfaceOrientThreshold", &t.surfaceOrientThreshold_E8);
+    r.ReadBool("m_alwaysVerticalOnAutoGen", &t.alwaysVerticalOnAutoGen_EC);
+    r.ReadFloat("m_surfaceOrientSlerpTime", &t.surfaceOrientSlerpTime_F0);
+    r.EndStruct();
+
+    r.ReadFloat("m_sidestepFraction", &t.sidestepFraction_F4);
+    r.ReadU32("m_areaUsageFlags", &t.areaUsageFlags_F8, 0);
+    r.ReadBool("m_clientMotion", &t.clientMotion_FC);
+
+    FollowerTune& f = t.follower_100;
+    r.BeginStruct("FollowerTune");
+    r.BeginStruct("Circulate");
+    r.ReadBool("m_enable", &f.circulateEnable);
+    r.ReadFloat("m_minTime", &f.circulateMinTime);
+    r.ReadFloat("m_maxTime", &f.circulateMaxTime);
+    r.EndStruct();
+    r.ReadFloat("m_startupSlowness", &f.startupSlowness);
+    r.ReadFloat("m_startupBulk", &f.startupBulk);
+    r.ReadFloat("m_packingPadding", &f.packingPadding);
+    r.EndStruct();
+
+    r.ReadBool("m_ignoreUpsideDownMovers", &t.ignoreUpsideDownMovers_118);
+    r.EndStruct();
+}
+
+// @func 0x006C5A98 ReadNavigatorTune
+void ReadNavigatorTune(RecordReader& r, NavigatorTune& t) {
+    r.BeginStruct("NavigatorTune");
+    r.ReadFloat("m_radius", &t.radius);
+    r.ReadFloat("m_radiusCushion", &t.radiusCushion);
+    r.ReadU32("m_planLayer", &t.planLayer, 0);
+    ReadPathSpec(r, t.pathSpec);
+    r.ReadFloat("m_bulk", &t.bulk);
+    r.ReadU32("m_repulsorBlockageFlags", &t.repulsorBlockageFlags, 0);
+    r.ReadU32("m_repulsorIdentityFlags", &t.repulsorIdentityFlags, 0);
+    r.BeginStruct("DetectionCylinderTune");
+    r.ReadFloat("m_radius", &t.detectionRadius);
+    r.ReadFloat("m_height", &t.detectionHeight);
+    r.EndStruct();
+    r.ReadBool("m_ignoreUpsideDownNeighbors", &t.ignoreUpsideDownNeighbors);
+    r.EndStruct();
+}
+
 }  // namespace navpower::replay

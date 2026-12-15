@@ -70,6 +70,15 @@ public:
     using ConvexShapeAdapter::ConvexShapeAdapter;
     void getFirstVertex(ape::Vec4& out) const;
     void getCentre(ape::Vec4& out) const;
+    // A rim vertex id holds the end (bit 7 = bottom), the rim segment (bits 0-3, of
+    // the virtual tessellation) and the quadrant (bits 4-6).
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, ape::Vec4* verticesOut) const;
+    void getAabb(const ape::Matrix34& localToWorld, float tolerance, ape::Aabb& out) const;
+    // The rim vertex (id in w) furthest along `direction`.
+    void getSupportingVertex(const ape::Vec4& direction, SupportVertex& out) const;
+    // 18 spheres: eight around each end disc plus one at each end centre. Returns the
+    // end of the written range.
+    ape::Vec4* getCollisionSpheres(ape::Vec4* spheresOut) const;
 };
 
 class ConvexVerticesShape : public ConvexShapeAdapter {

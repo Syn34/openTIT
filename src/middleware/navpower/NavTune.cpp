@@ -5,6 +5,7 @@
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
 
@@ -148,6 +149,23 @@ void NavigatorClearCachedData(Navigator* navigator) {
     replay::LogNavigatorClearCachedData(navigator->replayId_C);
     // NOTE: the navigator's id block (+0xB0) is the one IdOwner::AssignIds renews.
     reinterpret_cast<r8::IdOwner*>(navigator)->AssignIds();
+}
+
+}  // namespace navpower::tune
+
+namespace navpower::tune {
+
+// @func 0x006C1B94 Navigator::GetPos
+small::Vec3 Navigator::GetPos() const {
+    api::NavLock lock;
+    return small3::TransformPoint(space_8->toWorld_3C, pos_2C);
+}
+
+// @func 0x006C1078 Navigator::SetDebugName
+void Navigator::SetDebugName(const char* name) {
+    api::NavLock lock;
+    r18::AssignHeapString(&debugName_10, name);
+    replay::LogNavigatorSetDebugName(replayId_C, name);
 }
 
 }  // namespace navpower::tune

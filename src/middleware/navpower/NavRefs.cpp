@@ -1,5 +1,6 @@
 // Intrusively counted NavPower handles.
 #include "middleware/navpower/NavRefs.h"
+#include "middleware/navpower/NavMover.h"
 
 #include <new>
 
@@ -102,6 +103,8 @@ RefTrackedHandle::~RefTrackedHandle() { ref_8.Release(); }
 // @func 0x0067AF68 DetachingHolder::~DetachingHolder
 // NOTE: 0x0067B260 is a second copy with the reference drop inlined.
 // @func 0x0067B260 DetachingHolder::~DetachingHolder
+// @func 0x0067B144 DetachingHolder::~DetachingHolder  (deleting destructor; frees through
+//                  the global operator delete in the original)
 DetachingHolder::~DetachingHolder() {
     RefBlock* block = block_4;
     if (!block || !block->object_0) return;

@@ -68,6 +68,28 @@ void SpaceSetUserData(SpaceRef* const* handle, uint32_t userData) {
     if (*handle && (*handle)->space) (*handle)->space->userData_38 = userData;
 }
 
+bool g_simulating = false;
+
+// @func 0x00679008 SpaceSimulate
+void SpaceSimulate(SpaceRef* const* handle, float simTime) {
+    NavLock lock;
+    g_simulating = true;
+    replay::LogSpaceSimulate(reinterpret_cast<replay::SpaceHandle>(handle), simTime);
+    Space* space = *handle ? (*handle)->space : nullptr;
+    if (!space) return;
+    for (int32_t i = 0; i < space->moduleCount_C0; ++i)
+        if (space->modules_BC[i]) space->modules_BC[i]->PreSimulate(simTime);
+    for (int32_t i = 0; i < space->moduleCount_C0; ++i)
+        if (space->modules_BC[i]) space->modules_BC[i]->Simulate(simTime);
+}
+
+small3::Mat34 Space::ToWorldRotation() const {
+    small3::Mat34 r;
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 4; ++col) r.m[row][col] = toWorld_3C.m[row][col];
+    return r;
+}
+
 small3::Mat34 Space::Rotation() const {
     small3::Mat34 r;
     for (int row = 0; row < 3; ++row)
@@ -135,6 +157,12 @@ void Repulsor::SetIdentityFlags(uint32_t flags) {
     identityFlags_40 = flags;
 }
 
+}  // namespace navpower::api
+
+namespace navpower {
+using api::NavLock;
+using small::Vec3;
+
 // ---- movers ---------------------------------------------------------------------------
 // @func 0x006A3D8C Mover::SetSpeedX
 void Mover::SetSpeedX(float speed) {
@@ -178,6 +206,34 @@ void Mover::SetClientMotionSkidTurnAllowed(bool allowed) {
     skidTurnAllowed_2E9 = allowed;
 }
 
+// @func 0x006A2758 Mover::SetDebugName
+void Mover::SetDebugName(const char* name) {
+    NavLock lock;
+    SetName(name);
+    replay::LogMoverSetDebugName(replayId_140, name);
+}
+
+// @func 0x006A249C Mover::ApplyClientMotion
+void Mover::ApplyClientMotion(const Vec3& worldVel, float rotSpeedDegrees) {
+    NavLock lock;
+    replay::LogMoverApplyClientMotion(replayId_140, &worldVel, rotSpeedDegrees);
+    const Vec3 localVel = small3::TransformByRows(space_10->Rotation(), worldVel);
+    if (!activeTune_2F0->clientMotion_FC) return;
+    behaviour_30C->OnClientMotion();
+    turnRate_1B4.target_18 = rotSpeedDegrees * 0.017453292f;
+    clientVel_490 = localVel;
+}
+
+// @func 0x006A2600 Mover::GetDesiredMotion
+void Mover::GetDesiredMotion(replay::DesiredMotion* out) {
+    NavLock lock;
+    const Vec3 localVel = behaviour_30C->DesiredVelocity();
+    out->desiredVel = small3::TransformByRows(space_10->ToWorldRotation(), localVel);
+    out->desiredRotSpeed = turnRate_1B4.current_10 * 57.29578f;
+    desiredVel_484 = localVel;
+    replay::LogMoverGetDesiredMotion(replayId_140, out);
+}
+
 // @func 0x006A2838 Mover::OverrideColor
 void Mover::OverrideColor(const float* rgba) {
     NavLock lock;
@@ -200,55 +256,58 @@ void Mover::FreezeTranslation(bool freeze) {
     flags_388 = (flags_388 & ~(1ull << 61)) | (uint64_t(freeze) << 61);
 }
 
-// @func 0x006A47D0 api::Mover::SetPuppetPos
+// @func 0x006A47D0 Mover::SetPuppetPos
 void Mover::SetPuppetPos(const Vec3& worldPos) {
     NavLock lock;
     replay::LogMoverSetPuppetPos(replayId_140, &worldPos);
-    puppet.SetPuppetPos(small3::TransformPoint(space_10->transform_7C, worldPos));
+    ApplyPuppetPos(small3::TransformPoint(space_10->transform_7C, worldPos));
 }
 
-// @func 0x006A46B8 api::Mover::SetPuppetRot
+// @func 0x006A46B8 Mover::SetPuppetRot
 void Mover::SetPuppetRot(const small3::QuatWxyz& worldRot) {
     NavLock lock;
     replay::LogMoverSetPuppetRot(replayId_140, reinterpret_cast<const replay::Rotation*>(&worldRot));
     small3::QuatWxyz q = worldRot;
     small3::QuatNormalize(q);
     const small3::QuatWxyz local = small3::QuatMultiply(space_10->rotation_28, q);
-    puppet.SetPuppetRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
+    ApplyPuppetRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
 }
 
-// @func 0x006A44BC api::Mover::SetCustomLinkPos
+// @func 0x006A44BC Mover::SetCustomLinkPos
 void Mover::SetCustomLinkPos(const Vec3& worldPos) {
     NavLock lock;
     replay::LogMoverSetCustomLinkPos(replayId_140, &worldPos);
-    customLink.SetCustomLinkPos(small3::TransformPoint(space_10->transform_7C, worldPos));
+    ApplyCustomLinkPos(small3::TransformPoint(space_10->transform_7C, worldPos));
 }
 
-// @func 0x006A43A4 api::Mover::SetCustomLinkRot
+// @func 0x006A43A4 Mover::SetCustomLinkRot
 void Mover::SetCustomLinkRot(const small3::QuatWxyz& worldRot) {
     NavLock lock;
     replay::LogMoverSetCustomLinkRot(replayId_140, reinterpret_cast<const replay::Rotation*>(&worldRot));
     small3::QuatWxyz q = worldRot;
     small3::QuatNormalize(q);
     const small3::QuatWxyz local = small3::QuatMultiply(space_10->rotation_28, q);
-    customLink.SetCustomLinkRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
+    ApplyCustomLinkRot(small::Vec4{local.w, local.x, local.y, local.z});  // same memory order
 }
 
-// @func 0x006A42AC api::Mover::SwapToDefaultJump
+// @func 0x006A42AC Mover::SwapToDefaultJump
 void Mover::SwapToDefaultJump(const float* initialSpeed) {
     NavLock lock;
     replay::LogMoverSwapToDefaultJump(replayId_140, initialSpeed);
-    customLink.SwapToDefaultJump(initialSpeed);
+    ApplySwapToDefaultJump(initialSpeed);
 }
 
-// @func 0x006A38A0 api::Mover::IsBlockedByRepulsor
+// @func 0x006A38A0 Mover::IsBlockedByRepulsor
 bool Mover::IsBlockedByRepulsor() {
     NavLock lock;
-    // NOTE: the speed-policy query (PolicyMover::IsFast) runs on this same mover object.
-    const bool blocked = reinterpret_cast<const small3::PolicyMover*>(this)->IsFast();
+    const bool blocked = IsFast();
     replay::LogMoverIsBlockedByRepulsor(replayId_140, blocked);
     return blocked;
 }
+
+}  // namespace navpower
+
+namespace navpower::api {
 
 // @func 0x0062DEAC GetLinkData
 replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* linkHandle) {
@@ -287,6 +346,14 @@ void ValidateLinkData(replay::LinkData* d) {
     if (static_cast<int32_t>(d->flowTune.maxSimultaneous) < 0) d->flowTune.maxSimultaneous = 0x7FFFFFFF;
 }
 
+// @func 0x00630658 ReleaseHandle
+// @func 0x00638360 ReleaseHandle
+// @func 0x00679B18 ReleaseHandle
+void ReleaseHandle(refs::RefPtr* handle) {
+    NavLock lock;
+    handle->Release();
+}
+
 // @func 0x00637C3C SameHandle
 bool SameHandle(const uint32_t* a, const uint32_t* b) {
     NavLock lock;
@@ -311,15 +378,24 @@ void SetMoverSystemParams(const replay::MoverSystemParams* params) {
     System().parts_8->movers_10->maxSnapOnCreationDist_30 = params->maxSnapOnCreationDist;
 }
 
-// @func 0x006A2F28 api::Mover::TurnToEnd
+}  // namespace navpower::api
+
+namespace navpower {
+using api::NavLock;
+using small::Vec3;
+
+// @func 0x006A2F28 Mover::TurnToEnd
 void Mover::TurnToEnd(const Vec3* worldForward) {
     NavLock lock;
     replay::LogMoverTurnToEnd(replayId_140, worldForward);
     Vec3 localForward;
     if (worldForward) localForward = small3::TransformByRows(space_10->Rotation(), *worldForward);
-    // NOTE: the target listener lives on this same mover object (+0x2F8).
-    reinterpret_cast<small3::ListenerOwner*>(this)->NotifyTarget(worldForward ? &localForward : nullptr);
+    NotifyTarget(worldForward ? &localForward : nullptr);
 }
+
+}  // namespace navpower
+
+namespace navpower::api {
 
 // ---- system services ----------------------------------------------------------------------
 // @func 0x0067C8B8 SystemSimulateAsync
@@ -362,3 +438,64 @@ void ReleaseLink(CountedLink** handle) {
 }
 
 }  // namespace navpower::api
+
+// ---- follow-the-leader ------------------------------------------------------------------
+namespace navpower {
+using api::FollowerEntry;
+using api::FollowerList;
+
+// @func 0x006A0900 Mover::RemoveFollower
+void Mover::RemoveFollower(const Mover* follower) {
+    if (follower == this || !followers_4B8) return;
+    FollowerList& list = *followers_4B8;
+    FollowerEntry* const end = list.data_0 + list.count_4;
+    FollowerEntry* hit = list.data_0;
+    for (; hit != end; ++hit) {
+        const refs::RefBlock* ref = hit->follower_0;
+        if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == follower) break;
+    }
+    if (hit == end) return;
+
+    // Shift the remaining entries down; each move re-points the counted reference.
+    for (FollowerEntry* e = hit; e + 1 < end; ++e) {
+        FollowerEntry& next = e[1];
+        if (e->follower_0 != next.follower_0) {
+            if (e->follower_0) refs::DropReference(e->follower_0);
+            e->follower_0 = next.follower_0;
+            if (e->follower_0) e->follower_0->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+        }
+        e->offset_4 = next.offset_4;
+        e->field_10 = next.field_10;
+        e->field_14 = next.field_14;
+    }
+    FollowerEntry& last = end[-1];
+    if (last.follower_0) {
+        refs::DropReference(last.follower_0);
+        last.follower_0 = nullptr;
+    }
+    --list.count_4;
+}
+
+// @func 0x006A0C08 Mover::StopFollowing
+void Mover::StopFollowing() {
+    if (leader_2A0 && leader_2A0->object_0)
+        reinterpret_cast<Mover*>(leader_2A0->object_0)->RemoveFollower(this);
+    ResetFollowState();
+}
+
+// @func 0x0069E388 Mover::ResetFollowState
+void Mover::ResetFollowState() {
+    if (leader_2A0 && leader_2A0->object_0) {
+        refs::DropReference(leader_2A0);
+        leader_2A0 = nullptr;
+    }
+    followFrame_288[0] = 0;
+    followFrame_288[1] = 0;
+    followFrame_288[2] = 1;
+    followFrame_288[3] = 0;
+    followSlot_298 = -1;
+    followWeight_2A4 = 1.0f;
+    followOffset_2A8 = Vec3{};
+}
+
+}  // namespace navpower

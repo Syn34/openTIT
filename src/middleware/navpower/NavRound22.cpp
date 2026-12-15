@@ -1,0 +1,490 @@
+#include "middleware/navpower/NavRound22.h"
+
+#include <algorithm>
+#include <new>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+#include "middleware/havok/hkMemory.h"
+#include "middleware/navpower/BfxDebug.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavReplayRead.h"
+#include "middleware/navpower/NavSpaces.h"
+#include "middleware/navpower/NavTune.h"
+
+namespace navpower::r22 {
+
+// @func 0x0067C67C PooledListOwner::Add
+void PooledListOwner::Add(uint32_t value) { list_4->PushFront(value); }
+
+// @func 0x00A78B98 StoredPose::ToMatrix
+void StoredPose::ToMatrix(small3::Mat44& out) const { small3::BuildTransform(out, rotation_18, position_C); }
+
+uint32_t g_systemTick = 0;
+
+// @func 0x0067FFE4 NotifyTick
+void NotifyTick(TickReceiver* receiver) { receiver->OnTick(g_systemTick); }
+
+// @func 0x0064EEB4 CreateSearchWorkspace
+r18::SearchWorkspace* CreateSearchWorkspace(void* owner) {
+    auto* ws = static_cast<r18::SearchWorkspace*>(r8::Memory().Allocate(sizeof(r18::SearchWorkspace), r18::g_searchCategory));
+    ws->Init(owner);
+    return ws;
+}
+
+Vec3 g_systemReferenceVector{};
+
+// @func 0x0067A784 GetSystemReferenceVector
+Vec3* GetSystemReferenceVector(Vec3* out) {
+    *out = g_systemReferenceVector;
+    return out;
+}
+
+bool g_directValueAssign = false;
+
+// @func 0x0064E7FC ValueRouter::Assign
+void ValueRouter::Assign(ValueCarrier* carrier, uint32_t value) {
+    if (!g_directValueAssign) {
+        Route(carrier, value);
+        return;
+    }
+    if (carrier->target_38) carrier->target_38->value_24 = value;
+}
+
+// @func 0x006806B4 ListTableHolder::~ListTableHolder
+// @func 0x006805F8 ListTableHolder::~ListTableHolder  (deleting destructor)
+ListTableHolder::~ListTableHolder() {
+    r8::Memory().Free(block_4);
+    block_4 = nullptr;
+    field_8 = 0;
+    if (table_10) {
+        table_10->Clear();
+        r8::Memory().Free(table_10);
+    }
+    table_10 = nullptr;
+}
+
+// @func 0x0068765C StayTimer::Update
+void StayTimer::Update(const Vec3& pos, float speed, float maxRadius, float dt) {
+    const float dx = pos.x - anchor_4.x, dy = pos.y - anchor_4.y, dz = pos.z - anchor_4.z;
+    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (speed <= 1.0842022e-19f) {  // effectively standing still
+        time_0 = 0.0f;
+        return;
+    }
+    const float radius = std::min(speed * 2.0f * 0.0625f, maxRadius);
+    if (radius >= dist) {
+        time_0 += dt;
+        return;
+    }
+    time_0 = 0.0f;
+    anchor_4 = pos;
+}
+
+// @func 0x006708F8 CreateAsyncSimThread
+async::AsyncSimThread* CreateAsyncSimThread(const async::AsyncSimThread::Config& config) {
+    auto* thread = new async::AsyncSimThread(config);
+    if (!thread->Started()) {
+        delete thread;
+        return nullptr;
+    }
+    return thread;
+}
+
+// @func 0x0060EA04 ClosestPointOnTrackedArea
+Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker) {
+    const Vec3 pos = tracker.source_30->Position();
+    const area::Area* area = tracker.areaRef_24 ? tracker.areaRef_24->area_20 : nullptr;
+    // NOTE: the original passes a null area straight on; the port keeps the position then.
+    if (!area) return pos;
+    return spatial::ClosestPointOnArea(*area, pos, nullptr);
+}
+
+void NodeStorage::Release() {
+    if (chain_4) {
+        chain_4->FreeAll();
+        r8::Memory().Free(chain_4);
+        return;
+    }
+    PooledNode* node = nodes_8;
+    if (!node) return;
+    node->owner_8->node_4 = nullptr;
+    for (; node; node = node->next_4) {
+        node->freeNext_0 = pool_0->free_10;
+        pool_0->free_10 = node;
+    }
+}
+
+// @func 0x0065F3CC RecordNodeOwner::Release
+void RecordNodeOwner::Release() {
+    records_14.Clear();
+    nodes_4.Release();
+}
+
+// @func 0x006689C0 ChainAndNodesOwner::Release
+void ChainAndNodesOwner::Release() {
+    if (chain_C) {
+        chain_C->FreeAll();
+        r8::Memory().Free(chain_C);
+    }
+    chain_C = nullptr;
+    if (nodes_10) {
+        nodes_10->Release();
+        r8::Memory().Free(nodes_10);
+    }
+    nodes_10 = nullptr;
+}
+
+}  // namespace navpower::r22
+
+namespace navpower::r22 {
+
+// @func 0x0067CE04 CreatePooledListHolder
+PooledListHolder* CreatePooledListHolder() {
+    auto* holder = new (r8::Memory().Allocate(sizeof(PooledListHolder), small2::g_defaultTag)) PooledListHolder();
+    auto* list = static_cast<r18::PooledList*>(r8::Memory().Allocate(sizeof(r18::PooledList), small2::g_defaultTag));
+    list->Init();
+    holder->list_4 = list;
+    return holder;
+}
+
+DebugOutput* g_debugOutput = nullptr;
+uint32_t g_debugChannel = 0;
+
+// @func 0x00670FF4 DebugPrintf
+void DebugPrintf(const char* fmt, ...) {
+    DebugOutput* out = g_debugOutput;
+    if (!out || !out->sink_0 || !out->enabled_70) return;
+    char buffer[0x450];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buffer, sizeof buffer, fmt, args);
+    va_end(args);
+    out->sink_0->Write(&g_debugChannel, buffer);
+}
+
+// @func 0x006BA5D0 RepulsionAccumulator::Add
+void RepulsionAccumulator::Add(const Vec3& direction, float scale) {
+    const uint32_t mode = owner_4->tune_4->repulsionConstraintMode_9C;
+    if (mode == 0) return;
+    Vec3 v{direction.x * scale, direction.y * scale, direction.z * scale};
+    const Vec3 n = mode == 1 ? r13::AxisDirection(small2::GetCurrentContextWord()) : normal_28;
+    if (n.x != 0.0f || n.y != 0.0f || n.z != 0.0f) {
+        const float d = v.x * n.x + v.y * n.y + v.z * n.z;
+        v = Vec3{v.x - n.x * d, v.y - n.y * d, v.z - n.z * d};
+    }
+    sum_C = Vec3{sum_C.x + v.x, sum_C.y + v.y, sum_C.z + v.z};
+}
+
+// @func 0x00A7B0BC SmallArrayBase::Reserve
+// NOTE: the original allocates through the thread's memory router (+0x2C); the port uses
+// the router's heap allocator.
+void SmallArrayBase::Reserve(int32_t numElements, int32_t elemSize) {
+    hk::MemoryAllocator& heap = hk::MemoryRouter::getInstance().heap();
+    void* fresh = heap.blockAlloc(numElements * elemSize);
+    std::memcpy(fresh, data_0, size_t(size_4) * size_t(elemSize));
+    if (!(capacityAndFlags_6 & kDontDeallocate))
+        heap.blockFree(data_0, (capacityAndFlags_6 & kCapacityMask) * elemSize);
+    data_0 = fresh;
+    capacityAndFlags_6 = uint16_t((capacityAndFlags_6 & kUserFlag) | numElements);
+}
+
+// @func 0x006C23D8 LinkReservation::~LinkReservation
+// @func 0x006C2248 LinkReservation::~LinkReservation  (deleting destructor)
+LinkReservation::~LinkReservation() {
+    if (!released_C) replay::LogDestroyLinkReservation(replayId_10);
+    refs::RefBlock* block = link_8;
+    // NOTE: the referenced object is a custom link; its usage record sits at +0x60.
+    auto* link = block ? static_cast<ReservableLink*>(block->object_0) : nullptr;
+    if (link && link->usage_60) --link->usage_60->reservations_8;
+    if (block) refs::DropReference(block);
+    link_8 = nullptr;
+}
+
+const int32_t* g_componentSlots = nullptr;
+
+// @func 0x00676A30 ResourceHandlerTable::AddResource
+bool ResourceHandlerTable::AddResource(void* resource, uint32_t key, void* arg0, void* arg1) const {
+    for (int32_t i = 0; i < count_4; ++i)
+        if (entries_0[i].key == key) return entries_0[i].handler(resource, key, arg0, arg1);
+    const uint32_t component = key >> 16;
+    const char* name = ComponentName(static_cast<BfxComponent>(component));
+    if (g_componentSlots && small::IsSlotUsed(g_componentSlots, int(component)))
+        async::ReportError("AddResource(): component \"%s\" has no resource type 0x%04X registered!\n", name,
+                           key & 0xFFFF);
+    else
+        async::ReportError("AddResource(): component \"%s\" has not been registered!\n", name);
+    return false;
+}
+
+// @func 0x006752E0 OwnedObjectList::RemoveFirstUnkept
+void OwnedObjectList::RemoveFirstUnkept() {
+    Entry* const end = entries_4 + count_8;
+    Entry* hit = entries_4;
+    while (hit != end && hit->kept) ++hit;
+    if (hit == end) return;
+    delete hit->object;
+    for (Entry* e = hit; e + 1 < end; ++e) *e = e[1];
+    --count_8;
+}
+
+// @func 0x00A78ED0 PoseWithRotation78::ToMatrix
+void PoseWithRotation78::ToMatrix(small3::Mat44& out) const {
+    small3::BuildTransform(out, rotation_78, Vec3{0.0f, 0.0f, 0.0f});
+    out.m[3][0] = position_60.x;
+    out.m[3][1] = position_60.y;
+    out.m[3][2] = position_60.z;
+}
+
+// @func 0x0068018C FrameProfiler::Report
+void FrameProfiler::Report(small3::TextSink& out) {
+    out.WriteString("\n");
+    out.WriteString("     system name      avg     max     avg     max    avg    max\n");
+    out.WriteString("                    frame   frame   frame   frame   call   call\n");
+    out.WriteString("                     time    time   count   count   time   time\n");
+    out.WriteString("     -----------    -----   -----   -----   -----   ----   ----\n");
+    char line[256];
+    for (int32_t i = 0; i < count_8; ++i) {
+        Entry& e = entries_4[i];
+        e.totalCalls_28 += e.frameCalls_20;
+        e.totalTime_2C += e.frameTime_24;
+        e.maxCalls_30 = std::max(e.maxCalls_30, e.frameCalls_20);
+        e.maxTime_34 = std::max(e.maxTime_34, e.frameTime_24);
+        const uint32_t frames = frames_C ? frames_C : 1;  // NOTE: the original divides unguarded
+        const uint32_t timePerCall = e.totalCalls_28 ? e.totalTime_2C / e.totalCalls_28 : 0;
+        std::snprintf(line, sizeof line, "%16s   %6u  %6u  %6u  %6u %6u %6u\n", e.name_0, e.totalTime_2C / frames,
+                      e.maxTime_34, (e.totalCalls_28 + frames - 1) / frames, e.maxCalls_30, timePerCall, e.maxCallTime_38);
+        out.WriteString(line);
+        e.frameTime_24 = 0;
+        e.frameCalls_20 = 0;
+    }
+    ++frames_C;
+}
+
+// @func 0x0068E0A0 VelocityFilter::SetDesired
+void VelocityFilter::SetDesired(const Vec3& velocity) {
+    Vec3 v = velocity;
+    const r18::EdgeContact& c = owner_4->contact_10;
+    if (c.proxy_10 && c.proxy_10->target) {
+        const Vec3& up = c.up_14;
+        const float along = v.x * up.x + v.y * up.y + v.z * up.z;
+        v = Vec3{v.x - up.x * along, v.y - up.y * along, v.z - up.z * along};
+        if (c.kind_28 == 1) {
+            const Vec3 n = c.OutwardNormal();
+            const float out = n.x * v.x + n.y * v.y + n.z * v.z;
+            if (out > 0.0f) v = Vec3{v.x - n.x * out, v.y - n.y * out, v.z - n.z * out};
+        }
+    }
+    desired_158 = v;
+    hasHistory_16C = true;
+    history_170[historyIndex_168] = v;
+    if (++historyIndex_168 > 1) historyIndex_168 = 0;
+}
+
+// @func 0x006C2B1C PositionTrail::Add
+void PositionTrail::Add(const Vec3& p) {
+    int32_t slot;
+    if (head_2EE0 == -1) {
+        slot = 0;
+        head_2EE0 = slot;
+    } else if (tail_2EE4 == head_2EE0) {
+        slot = 1;
+        head_2EE0 = slot;
+    } else {
+        const Vec3& before = points_0[(head_2EE0 + kSize - 1) % kSize];
+        const float dx = p.x - before.x, dy = p.y - before.y, dz = p.z - before.z;
+        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (small2::GetCurrentContextValue() / 10.0f < dist) {
+            head_2EE0 = (head_2EE0 + 1) % kSize;
+            if (tail_2EE4 == head_2EE0) tail_2EE4 = (head_2EE0 + 1) % kSize;
+        }
+        slot = head_2EE0;
+    }
+    points_0[slot] = p;
+}
+
+// @func 0x00A76C60 DebugPrint
+void DebugPrint(const char* text) { DebugPrintf("%s", text); }
+
+bool g_printStats = false;
+
+}  // namespace navpower::r22
+
+namespace navpower::api {
+
+// @func 0x006CAD10 RegisterNavigatorModule
+void RegisterNavigatorModule() {
+    NavLock lock;
+    auto* module = new NavigatorSettings();
+    if (System().parts_8 && !System().parts_8->navigators_C) System().parts_8->navigators_C = module;
+}
+
+// @func 0x00685A9C RegisterMoverModule
+void RegisterMoverModule() {
+    NavLock lock;
+    auto* module = new MoverSettings();
+    r8::ScaledContextValue(&module->maxSnapOnCreationDist_30);
+    if (System().parts_8 && !System().parts_8->movers_10) System().parts_8->movers_10 = module;
+}
+
+void IdObjectMap::Clear() {
+    count = 0;
+    r8::Memory().Free(data);
+    capacity = 0;
+    data = nullptr;
+}
+
+// @func 0x006C7704 NavigatorSettings::DestroyAll
+void NavigatorSettings::DestroyAll() {
+    for (int32_t i = 0; i < navigators_34.count; ++i)
+        spaces::DestroyNavigator(static_cast<spaces::NavigatorObject*>(navigators_34.data[i].object));
+    navigators_34.Clear();
+    for (int32_t i = 0; i < repulsors_44.count; ++i) DestroyRepulsor(static_cast<Repulsor*>(repulsors_44.data[i].object));
+    repulsors_44.Clear();
+    for (int32_t i = 0; i < ownedObjects_54.count; ++i) delete static_cast<refs::RefTarget*>(ownedObjects_54.data[i].object);
+    ownedObjects_54.Clear();
+}
+
+// @func 0x0068421C MoverSettings::PrintStats
+void MoverSettings::PrintStats() const {
+    if (!r22::g_printStats) return;
+    r22::DebugPrintf(" \n");
+    r22::DebugPrintf("--- Mover Module ---\n");
+    r22::DebugPrintf("num movers = %d\n", moverCount_24);
+}
+
+// @func 0x006CA224 NavigatorSettings::PrintStats
+void NavigatorSettings::PrintStats() const {
+    if (!r22::g_printStats) return;
+    r22::DebugPrintf(" \n");
+    r22::DebugPrintf("--- Navigator Module ---\n");
+    r22::DebugPrintf("constraint solver = %d\n", constraintSolver_2C ? 1 : 0);
+    r22::DebugPrintf("num navigators = %d\n", navigatorCount_24);
+    r22::DebugPrintf("num repulsors = %d\n", repulsorCount_28);
+}
+
+}  // namespace navpower::api
+
+namespace navpower::replay {
+
+// @func 0x006B2ABC PlayMoverSystemParams
+bool PlayMoverSystemParams(RecordReader& r) {
+    MoverSystemParams params;
+    r8::ScaledContextValue(&params.maxSnapOnCreationDist);
+    r.BeginStruct("MoverSystemParams");
+    r.ReadFloat("m_maxSnapOnCreationDist", &params.maxSnapOnCreationDist);
+    r.EndStruct();
+    api::SetMoverSystemParams(&params);
+    return true;
+}
+
+void* ReplayIdMap::Find(uint32_t replayId) const {
+    for (int32_t i = 0; i < count; ++i)
+        if (data[i].replayId == replayId) return data[i].object;
+    return nullptr;
+}
+
+ReplayIdMap* g_moverReplayIds = nullptr;
+ReplayIdMap* g_navigatorReplayIds = nullptr;
+ReplayIdMap* g_repulsorReplayIds = nullptr;
+
+namespace {
+template <typename T>
+T* FindObject(const ReplayIdMap* map, uint32_t replayId) {
+    return map ? static_cast<T*>(map->Find(replayId)) : nullptr;
+}
+uint32_t ReadReplayId(RecordReader& r, const char* field = "replayID") {
+    uint32_t id = 0;
+    r.ReadU32(field, &id, 0);
+    return id;
+}
+}  // namespace
+
+// @func 0x006B4A88 PlayMoverSetDebugName
+bool PlayMoverSetDebugName(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    char name[256] = {};  // NOTE: the original reader hands back a heap string, freed after the call
+    r.ReadString("debugName", name, nullptr);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->SetDebugName(name);
+    return true;
+}
+
+// @func 0x006C5504 PlayNavigatorSetDebugName
+bool PlayNavigatorSetDebugName(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    char name[256] = {};
+    r.ReadString("debugName", name, nullptr);
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, id)) nav->SetDebugName(name);
+    return true;
+}
+
+// @func 0x006B28C4 PlayMoverApplyClientMotion
+bool PlayMoverApplyClientMotion(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    Vec3 vel{};
+    float rotSpeed = 0.0f;
+    r.ReadVec3("vel", &vel);
+    r.ReadFloat("rotSpeed", &rotSpeed);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->ApplyClientMotion(vel, rotSpeed);
+    return true;
+}
+
+// @func 0x006B2738 PlayMoverGetDesiredMotion
+// The logged result is read (to keep the stream in step) and then recomputed.
+bool PlayMoverGetDesiredMotion(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    DesiredMotion motion{};
+    r.ReadVec3("m_desiredVel", &motion.desiredVel);
+    r.ReadFloat("m_desiredRotSpeed", &motion.desiredRotSpeed);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->GetDesiredMotion(&motion);
+    return true;
+}
+
+// @func 0x006B2594 PlayMoverTurnToEnd
+bool PlayMoverTurnToEnd(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    bool useForward = false;
+    Vec3 forward{};
+    r.ReadBool("useForwardVec", &useForward);
+    if (useForward) r.ReadVec3("ForwardVec", &forward);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->TurnToEnd(useForward ? &forward : nullptr);
+    return true;
+}
+
+// @func 0x006B1C30 PlayMoverSwapToDefaultJump
+bool PlayMoverSwapToDefaultJump(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    bool useSpeed = false;
+    float speed = 0.0f;
+    r.ReadBool("useInitialSpeed", &useSpeed);
+    if (useSpeed) r.ReadFloat("InitialSpeed", &speed);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->SwapToDefaultJump(useSpeed ? &speed : nullptr);
+    return true;
+}
+
+// @func 0x006C7D7C PlayRepulsorSetRadiusData
+bool PlayRepulsorSetRadiusData(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r, "repulsorID");
+    RadiusData data;
+    data.radius = small2::GetCurrentContextValue() * 0.25f;
+    data.outerCushion = data.radius / 5.0f;
+    data.innerCushion = data.outerCushion;
+    ReadRadiusData(r, data);
+    if (auto* rep = FindObject<api::Repulsor>(g_repulsorReplayIds, id)) rep->SetRadiusData(&data);
+    return true;
+}
+
+// @func 0x006C5D38 PlayNavigatorSetTune
+bool PlayNavigatorSetTune(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    NavigatorTune tune;
+    r18::InitNavigatorTune(&tune);
+    ReadNavigatorTune(r, tune);
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id))) tune::NavigatorSetTune(nav, &tune);
+    return true;
+}
+
+}  // namespace navpower::replay

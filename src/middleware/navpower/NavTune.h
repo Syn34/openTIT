@@ -7,6 +7,8 @@
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavUtil.h"
 
+namespace navpower::api { struct Space; }
+
 namespace navpower::tune {
 
 using replay::NavigatorTune;
@@ -52,9 +54,13 @@ struct NavigatorSim {
     float detectionRadius_48;
 };
 struct Navigator {
-    uint8_t pad_0[0xC];
+    uint8_t pad_0[0x8];
+    api::Space* space_8 = nullptr;
     uint32_t replayId_C;
-    uint8_t pad_10[0x5C - 0x10];
+    char* debugName_10 = nullptr;  // heap copy of the client's debug name
+    uint8_t pad_14[0x2C - 0x14];
+    small::Vec3 pos_2C{};          // position in its space
+    uint8_t pad_38[0x5C - 0x38];
     NavigatorTune tune_5C;
     uint8_t pad_A5[0xA8 - 0x5C - sizeof(NavigatorTune)];
     NavigatorSim* sim_A8;
@@ -62,6 +68,10 @@ struct Navigator {
     util::VersionedValue planLayer_B0;
 
     void SetTune(const NavigatorTune* tune);
+    // Locked API entry: keeps a copy of `name` and logs the call for replay.
+    void SetDebugName(const char* name);
+    // Locked API entry: world position of the navigator.
+    small::Vec3 GetPos() const;
 };
 
 // Locked API entry: logs the call for replay, then applies the tune.

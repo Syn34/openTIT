@@ -452,6 +452,8 @@ struct EndOfStepCallbackUtilImage {
 } // namespace
 // @func 0x0097C538 hkpEndOfStepCallbackUtil::~hkpEndOfStepCallbackUtil
 void destroyEndOfStepCallbackUtil(void* obj) { destroyImage<EndOfStepCallbackUtilImage>(obj); }
+// @func 0x0097BC44 hkpEndOfStepCallbackUtil::~hkpEndOfStepCallbackUtil (deleting)
+void destroyAndFreeEndOfStepCallbackUtil(void* obj) { destroyAndFreeImage<EndOfStepCallbackUtilImage>(obj); }
 
 // hkpCollisionCallbackUtil: world extension header, constraint listener interface, then
 // the embedded hkpEndOfStepCallbackUtil at 0x18.
@@ -855,5 +857,49 @@ void destroyAndFreeListShape(void* obj) { destroyAndFreeImage<ListShapeImage>(ob
 void destroyConvexListShape(void* obj) { destroyImage<ConvexListShapeImage>(obj); }
 // @func 0x008A2C30 hkpConvexListShape::~hkpConvexListShape (deleting)
 void destroyAndFreeConvexListShape(void* obj) { destroyAndFreeImage<ConvexListShapeImage>(obj); }
+
+// hkpStorageMeshShape: hkpMeshShape's subparts and welding info, then the storage
+// subparts it owns (one counted reference each).
+namespace {
+struct StorageMeshShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x34 - 0x8];
+    Array<Record<56>> subparts;
+    Array<std::uint16_t> weldingInfo;
+    std::uint8_t pad4C[0x60 - 0x4C];
+    Array<RequiredRef> storage;
+};
+// hkpSimpleMeshShape: vertices, triangles (16 bytes each) and per-triangle materials.
+struct SimpleMeshShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x18 - 0x8];
+    Array<Record<16>> vertices;
+    Array<Record<16>> triangles;
+    Array<std::uint8_t> materialIndices;
+};
+} // namespace
+// @func 0x008A75A8 hkpStorageMeshShape::~hkpStorageMeshShape (deleting)
+void destroyAndFreeStorageMeshShape(void* obj) { destroyAndFreeImage<StorageMeshShapeImage>(obj); }
+// @func 0x00895164 hkpSimpleMeshShape::~hkpSimpleMeshShape (deleting)
+void destroyAndFreeSimpleMeshShape(void* obj) { destroyAndFreeImage<SimpleMeshShapeImage>(obj); }
+
+// hkpExtendedMeshShape: triangle subparts (112 bytes), shape subparts (64 bytes, each
+// owning its child-shape references) and the welding info.
+namespace {
+struct ExtendedMeshShapesSubpartImage {
+    std::uint8_t subpartHeader[0x14];
+    Array<OptionalRef> childShapes;
+    std::uint8_t transform[0x40 - 0x20];   // rotation + translation
+};
+struct ExtendedMeshShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0xB8 - 0x8];
+    Array<Record<112>> trianglesSubparts;
+    Array<ExtendedMeshShapesSubpartImage> shapesSubparts;
+    Array<std::uint16_t> weldingInfo;
+};
+} // namespace
+// @func 0x00891270 hkpExtendedMeshShape::~hkpExtendedMeshShape
+void destroyExtendedMeshShape(void* obj) { destroyImage<ExtendedMeshShapeImage>(obj); }
 
 } // namespace hk
