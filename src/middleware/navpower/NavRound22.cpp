@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavRound22.h"
+#include "middleware/navpower/NavMover.h"
 
 #include <algorithm>
 #include <new>
@@ -509,6 +510,35 @@ bool PlayMoverTurnToEnd(RecordReader& r) {
     r.ReadBool("useForwardVec", &useForward);
     if (useForward) r.ReadVec3("ForwardVec", &forward);
     if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->TurnToEnd(useForward ? &forward : nullptr);
+    return true;
+}
+
+// @func 0x006B154C PlayMoverStop
+bool PlayMoverStop(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    StopSpec spec{};
+    r.BeginStruct("StopSpec");
+    r.ReadBool("m_stopImmediately", &spec.stopImmediately);
+    r.EndStruct();
+    // NOTE: the original calls the mover API even when the id is unknown (null mover).
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->Stop(spec);
+    return true;
+}
+
+// @func 0x006B16E4 PlayMoverMoveInDirection
+bool PlayMoverMoveInDirection(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    Vec3 dir{};
+    float speed = 0.0f;
+    MoveInDirectionSpec spec{};
+    r.ReadVec3("dir", &dir);
+    r.ReadFloat("speed", &speed);
+    r.BeginStruct("MoveInDirectionSpec");
+    r.ReadBool("m_stopWhenBlocked", &spec.stopWhenBlocked);
+    r.ReadBool("m_blockedIgnoresCushions", &spec.blockedIgnoresCushions);
+    r.ReadBool("m_pushableByConstraintSolver", &spec.pushableByConstraintSolver);
+    r.EndStruct();
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->MoveInDirection(dir, speed, spec);
     return true;
 }
 

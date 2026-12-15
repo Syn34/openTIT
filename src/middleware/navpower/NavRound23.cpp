@@ -1587,7 +1587,7 @@ void MoverRegistry::MeasureDeviation(const MoverPositionList& records) {
             Mover* mover = movers_8[m];
             if (mover->replayId_140 != rec.replayId_0) continue;
             if (!mover) break;
-            const Vec3 p = mover->behaviour_30C->Position();
+            const Vec3 p = mover->behaviours_2F4.active_18->Position();
             const Vec3 d = {p.x - rec.position_4.x, p.y - rec.position_4.y, p.z - rec.position_4.z};
             maxDistance = std::fmax(maxDistance, std::sqrt(Dot(d, d)));
             break;
@@ -1653,11 +1653,11 @@ void TrackedHandleF2C458::Simulate() { r23::CoreSystemSimulate(value_8); }
 namespace navpower {
 // @func 0x0069E23C Mover::IsNearStartInModeOne
 bool Mover::IsNearStartInModeOne() {
-    if (mode_2F4 != 1) return false;
+    if (behaviours_2F4.mode_0 != 1) return false;
     const float radius = activeTune_2F0->radius_8.radius;
-    // NOTE: in mode 1 the +0x2F8 object is a behaviour; slot 29 is called on it.
-    if (!reinterpret_cast<MoverBehaviour*>(listener_2F8)->IsInCustomLink()) return false;
-    const small::Vec3 p = behaviour_30C->Position();
+    // NOTE: slot 29 of the walker behaviour.
+    if (!behaviours_2F4.walker_4->IsInCustomLink()) return false;
+    const small::Vec3 p = behaviours_2F4.active_18->Position();
     const float dx = startPos_320.x - p.x, dy = startPos_320.y - p.y, dz = startPos_320.z - p.z;
     const float limit = radius * 15.0f;
     return dx * dx + dy * dy + dz * dz <= limit * limit;
@@ -1667,10 +1667,10 @@ bool Mover::IsNearStartInModeOne() {
 namespace navpower {
 // @func 0x006A6C58 Mover::GetCustomLinkInfo
 bool Mover::GetCustomLinkInfo(r23::LocalLinkSpec* out) {
-    if (createdOffGraph_14 || !customLink_300 || !customLink_300->HasLinkInfo()) return false;
+    if (createdOffGraph_14 || !behaviours_2F4.jumping_C || !behaviours_2F4.jumping_C->HasLinkInfo()) return false;
     if (!out) return true;
     r23::ToLocalLinkSpec(*space_10, customLink_410, out);
-    out->inLink_30 = customLink_300->IsInCustomLink();
+    out->inLink_30 = behaviours_2F4.jumping_C->IsInCustomLink();
     return true;
 }
 }  // namespace navpower

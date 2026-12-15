@@ -21,6 +21,7 @@
 
 #include <cstdint>
 
+namespace ape { class ApeAnimScriptInstance; }
 namespace ape::world { class ApeObj; }
 namespace sly {
 struct AppPlayer;
@@ -79,7 +80,11 @@ public:
         // shown at its marker point (+0xE0) while the current stage uses
         // the character.
         ape::world::ApeObj* marker = nullptr;
-        uint32_t field_74[3] = {};
+        // +0x74 / +0x78: the selected station's marker bobs: the time into
+        // the current half (0.35 s each) and the half (0: down, 1: up).
+        float markerTime = 0.0f;
+        int32_t markerPhase = 0;
+        uint32_t field_7C = 0;
     };
 
     // A camera target of one of the views: where the director script's view
@@ -180,12 +185,41 @@ public:
     bool UpdateEpisodeSelect();
     bool UpdateJobList();
     // View updates while the view takes input (state 1) and the states
-    // that share them. TODO: not ported (stubs).
-    void UpdateCharacterView(float dt);      // 0x003C3810 view 0
-    bool UpdateCostumeView(float dt);        // 0x003C25C8 view 1, state 8
+    // that share them.
+    // 0x003C3810 view 0: the character view object eases to its target (it
+    // shows, fading, only over a character the current stage does not
+    // play; over one it does the station's marker bobs instead), the open
+    // prompt (promptKind) takes yes / no, and without one left / right pick
+    // another selectable station, triangle opens the ThiefNet page and X
+    // picks the character (a "start as Sly", "no hub" or "job available"
+    // prompt first where that applies; then the camera leaves to start the
+    // character's job or to travel).
+    void UpdateCharacterView(float dt);
+    // Part of 0x003C3810: the selected character is taken: the markers and
+    // view objects hide and the camera leaves (state 10) to start the
+    // character's job of the current stage, or to travel.
+    void LeaveWithCharacter();
+    // 0x003C25C8 view 1, state 8: the costume view object eases to its
+    // target (growing / shrinking); left / right pick another unlocked
+    // costume (while examining, the camera moves to it); X examines the
+    // costume (the camera closes in, the stick turns it), back returns.
+    // True when the state changed.
+    bool UpdateCostumeView(float dt);
     bool UpdateLevelView(float dt);          // 0x003C1820 view 2, state 3
     void UpdateArcadeView(float dt);         // 0x003C0CE8 view 3
-    bool UpdateTreasureView(float dt);       // 0x003BEDA0 view 4, state 9
+    // 0x003BEDA0 view 4, state 9: the treasure room. X moves the camera to
+    // the selected treasure; there X takes a copy of it in front of the
+    // camera (the stick turns it); the d-pad picks the neighbouring
+    // treasure; back returns. True when the state changed.
+    bool UpdateTreasureView(float dt);
+    // 0x003BE768: the d-pad (inputs 2 / 3 along a shelf, 4 / 5 between the
+    // shelves) moves (group, index) to the next spawned treasure that way,
+    // else to the nearest one on that side.
+    void StepTreasureSelection(uint32_t& group, uint32_t& index) const;
+    // Part of 0x003BEDA0: the camera starts moving from where it is to look
+    // at `treasure` (from Mechanic.Hideout.TreasureCameraPos) over
+    // `duration`, ending in treasureMode 2.
+    void MoveTreasureCamera(const entity::Entity* treasure, float duration);
     bool UpdateState6(float dt);             // 0x003C7950
     bool UpdateState7(float dt);             // 0x003C6EA8
     // Entering views 0 / 4 (0x003BD7D8 / 0x003BC0B8) and the character
@@ -296,13 +330,16 @@ public:
     int32_t promptKind = 0;
     // Costumes (+0xC0).
     uint32_t selectedCostume = 0;                 // +0xC0
-    uint32_t field_C4 = 0;
+    // +0xC4: 1 while the selected costume is examined (the camera is close
+    // and the right stick turns it), else 0.
+    int32_t costumeMode = 0;
     ViewTarget costumeView;                       // +0xD0 (+0xE0 target)
     float costumeScale = 1.0f;                    // +0xF0
     float costumeTargetScale = 1.0f;              // +0xF4
     float costumeTime = 0.0f;                     // +0xF8 time since the costume view started moving
     float costumeBlend = 0.25f;                   // +0xFC
-    float field_100[2] = {};                      // +0x100 NOTE: copied from the console global 0x01164AFC
+    float field_100 = 0.0f;                       // +0x100 NOTE: copied from the console global 0x01164AFC
+    float costumeSpin = 0.0f;                     // +0x104 turn rate of the examined costume (right stick, eased)
     CostumeSlot costumeSlots[5];                  // +0x110
     float costumeTurnTime = 0.0f;                 // +0x200 the costumes' turn (CostumeSlot::turning)
     float costumeTurnDuration = 0.0f;             // +0x204
@@ -321,38 +358,53 @@ public:
     uint32_t field_2F0[3] = {};
     ViewTarget arcadeView;                        // +0x300 (time: +0x320)
     bool field_324 = false;
-    // Treasures (+0x330).
-    uint32_t field_330 = 0;
+    // Treasures (+0x330). NOTE: view 4 (kView_ThiefNet) is the treasure
+    // room: its update is UpdateTreasureView and its camera +0x5EC.
+    // +0x330: 0 the camera looks at the shelves, 1 it moves (to
+    // treasureCamNextMode), 2 it is close to the selected treasure.
+    int32_t treasureMode = 0;
     // +0x334 / +0x338: the treasure shown (group and index in `treasures`).
     uint32_t treasureGroup = 0;
     uint32_t treasureIndex = 0;
-    bool field_33C = false;
-    uint32_t field_340 = 0;
-    uint32_t field_344 = 0;
+    // +0x33C: a move to pendingGroup / pendingIndex (+0x340 / +0x344) waits
+    // until the camera or the held treasure is free.
+    bool treasureMovePending = false;
+    uint32_t pendingGroup = 0;
+    uint32_t pendingIndex = 0;
     // +0x348: the first object of each treasure spawner of the
     // configuration (Mechanic::treasures), null where none was spawned.
     entity::Entity* treasures[Mechanic::kTreasureGroups][Mechanic::kTreasuresPerGroup] = {};
-    bool field_488 = false;
+    bool selectLatched = false;                   // +0x488 X was pressed while the camera moved
     ViewTarget treasureView;                      // +0x490 the hidden view object over the treasure
     float treasureViewBlend = 0.25f;              // +0x4B0
     uint32_t field_4B4[2] = {};
-    ape::world::ApeObj* shownTreasure = nullptr;  // +0x4BC
-    uint32_t field_4C0 = 0;
-    ape::Matrix34 field_4D0{};
-    ape::Vec3 field_510{};
-    uint32_t field_520 = 0;
-    ape::Vec4 field_530{0.0f, 0.0f, 0.0f, 1.0f};
-    uint32_t field_540 = 0;
-    float field_544 = 1.0f;
-    uint32_t field_548[3] = {};
-    float field_554[2] = {};
-    ape::Matrix34 field_560{};
-    ape::Vec3 field_5A0{};
-    ape::Vec3 field_5B0{};
-    ape::Vec4 field_5C0{0.0f, 0.0f, 0.0f, 1.0f};
-    ape::Vec4 field_5D0{0.0f, 0.0f, 0.0f, 1.0f};
-    uint32_t field_5E0 = 0;
-    uint32_t field_5E8 = 0;
+    // +0x4BC: the copy of the selected treasure held in front of the camera
+    // (under the HUD 3D view), and +0x4C0 its state: 0 none, 1 flying in,
+    // 2 held (the right stick turns it), 3 flying back.
+    ape::world::ApeObj* shownTreasure = nullptr;
+    int32_t heldState = 0;
+    ape::Matrix34 field_4D0{};                    // +0x4D0 where the copy started (over the shelf)
+    ape::Vec3 heldFrom{};                         // +0x510 position the current flight starts from
+    float heldScale = 1.0f;                       // +0x520 the copy's scale over the shelf
+    ape::Vec4 heldFromRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x530
+    float heldTime = 0.0f;                        // +0x540 time into the flight
+    float heldCurrentScale = 1.0f;                // +0x544
+    // +0x548 / +0x54C / +0x550: scripts on the copy (held idle, flying in,
+    // flying back), ended with state 0x00010CBB.
+    ape::ApeAnimScriptInstance* heldIdleScript = nullptr;
+    ape::ApeAnimScriptInstance* flyInScript = nullptr;
+    ape::ApeAnimScriptInstance* flyBackScript = nullptr;
+    float heldSpin[2] = {};                       // +0x554 pitch / yaw rates (right stick, eased)
+    ape::Matrix34 field_560{};                    // +0x560 the camera frame before moving to a treasure
+    // +0x5A0..+0x5E8: the treasure camera's move (position, rotation,
+    // time, duration, the treasureMode reached at the end).
+    ape::Vec3 treasureCamFrom{};
+    ape::Vec3 treasureCamTo{};
+    ape::Vec4 treasureCamFromRotation{0.0f, 0.0f, 0.0f, 1.0f};
+    ape::Vec4 treasureCamToRotation{0.0f, 0.0f, 0.0f, 1.0f};
+    float treasureCamTime = 0.0f;
+    float treasureCamDuration = 0.0f;
+    int32_t treasureCamNextMode = 0;
     camera::CameraMode* thiefNetCamera = nullptr;  // +0x5EC
     // +0x5F0: the hideout's inputs pressed this frame (HideoutInput), and
     // +0x5FC the presses latched since the last read.

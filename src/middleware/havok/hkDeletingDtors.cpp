@@ -212,6 +212,7 @@ void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 // @func 0x00923C2C hkpCharacterMotion::~hkpCharacterMotion
 // @func 0x00924290 hkpSphereMotion::~hkpSphereMotion
 // @func 0x0092EF40 hkpNullContactMgr::~hkpNullContactMgr
+// @func 0x0092EF60 hkpNullContactMgrFactory::~hkpNullContactMgrFactory
 // @func 0x00942E1C hkpDefaultWorldMaintenanceMgr::~hkpDefaultWorldMaintenanceMgr
 // @func 0x00943224 hkpDefaultWorldMemoryWatchDog::~hkpDefaultWorldMemoryWatchDog
 // @func 0x0095C1BC hkpDeferredConstraintOwner::~hkpDeferredConstraintOwner

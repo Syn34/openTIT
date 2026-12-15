@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkCollisionInput.h"
 #include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
@@ -16,14 +17,12 @@ namespace hk {
 
 // Opaque narrow-phase context types (only passed through).
 struct CollisionConstraintOwner;
-struct CollisionInput;
 struct ProcessCollisionInput;
 struct ProcessCollisionOutput;
 struct ContactPoint;
 struct ContactPointProperties;
 struct ToiProperties;
 struct ConstraintOwner;
-struct LinearCastCollisionInput;
 
 // hkpCdBodyPairCollector: receives overlapping body pairs; m_earlyOut stops the query.
 class CdBodyPairCollector {
@@ -152,6 +151,11 @@ public:
                           CdPointCollector& collector) override;
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                          CdBodyPairCollector& collector) override;
+
+    // The dispatcher's agent-less cast with the transform shape as body B: B's child is
+    // cast along the reversed path against A, and the points are turned back round.
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& castCollector, CdPointCollector* startCollector);
 };
 
 // hkpContactMgr: receives the contact points an agent produces.

@@ -344,6 +344,9 @@ public:
     void entityRemovedCallback(sly::physics::Body* entity);
     static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
 
+    // Two collidables may collide unless either belongs to a disabled entity.
+    bool isCollidableCollisionEnabled(const Collidable& a, const Collidable& b) const;
+
 private:
     Array<sly::physics::Body*> m_disabledEntities;
 };

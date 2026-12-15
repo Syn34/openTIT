@@ -320,6 +320,42 @@ void DefaultBrake::calcBreakingInfo(float deltaTime, const VehicleState& vehicle
 // @func 0x00A010D8 hkpVehicleRayCastWheelCollide::hkpVehicleRayCastWheelCollide
 RayCastWheelCollide::RayCastWheelCollide() = default;
 
+// @func 0x00A01E90 hkpVehicleRayCastWheelCollide::~hkpVehicleRayCastWheelCollide
+RayCastWheelCollide::~RayCastWheelCollide()
+{
+    if (m_phantom)
+        m_phantom->RemoveReference();
+    m_phantom = nullptr;
+}
+
+// @func 0x00A01DBC hkpVehicleRayCastWheelCollide::~hkpVehicleRayCastWheelCollide (deleting)
+void RayCastWheelCollide::destroyAndFree(RayCastWheelCollide* collide)
+{
+    const int size = collide->m_memSizeAndFlags;
+    collide->~RayCastWheelCollide();
+    hk::MemoryRouter::getInstance().heap().blockFree(collide, size);
+}
+
+// NOTE: the console wheel state also holds the cast shape; the port's phantom
+// carries its own shape.
+// @func 0x00A00290 hkpVehicleLinearCastWheelCollide::~hkpVehicleLinearCastWheelCollide
+LinearCastWheelCollide::~LinearCastWheelCollide()
+{
+    for (WheelState& wheel : m_wheelStates) {
+        if (wheel.phantom)
+            wheel.phantom->RemoveReference();
+        wheel.phantom = nullptr;
+    }
+}
+
+// @func 0x00A000C8 hkpVehicleLinearCastWheelCollide::~hkpVehicleLinearCastWheelCollide (deleting)
+void LinearCastWheelCollide::destroyAndFree(LinearCastWheelCollide* collide)
+{
+    const int size = collide->m_memSizeAndFlags;
+    collide->~LinearCastWheelCollide();
+    hk::MemoryRouter::getInstance().heap().blockFree(collide, size);
+}
+
 // @func 0x00A01234 hkpVehicleRayCastWheelCollide::getPhantoms
 void RayCastWheelCollide::getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut)
 {
@@ -416,6 +452,11 @@ float DefaultTransmission::calculatePrimaryTransmissionRatio(float vehicleTopSpe
 
 // @func 0x009FAA38 hkpVehicleManager::~hkpVehicleManager
 // @func 0x009FB358 hkpMultithreadedVehicleManager::~hkpMultithreadedVehicleManager
+// The cast batching managers add nothing that needs destroying (the port's
+// manager does the batching itself):
+// @func 0x009FA2A4 hkpVehicleCastBatchingManager::~hkpVehicleCastBatchingManager
+// @func 0x009FBD78 hkpVehicleLinearCastBatchingManager::~hkpVehicleLinearCastBatchingManager
+// @func 0x009FCF20 hkpVehicleRayCastBatchingManager::~hkpVehicleRayCastBatchingManager
 VehicleManager::~VehicleManager()
 {
     for (VehicleInstance* vehicle : m_registeredVehicles)
@@ -424,6 +465,9 @@ VehicleManager::~VehicleManager()
 }
 
 // @func 0x009FAB20 hkpVehicleManager::~hkpVehicleManager (deleting)
+// @func 0x009FA3F0 hkpVehicleCastBatchingManager::~hkpVehicleCastBatchingManager (deleting)
+// @func 0x009FBDB4 hkpVehicleLinearCastBatchingManager::~hkpVehicleLinearCastBatchingManager (deleting)
+// @func 0x009FCFC8 hkpVehicleRayCastBatchingManager::~hkpVehicleRayCastBatchingManager (deleting)
 void VehicleManager::destroyAndFree(VehicleManager* manager)
 {
     const int size = manager->m_memSizeAndFlags;

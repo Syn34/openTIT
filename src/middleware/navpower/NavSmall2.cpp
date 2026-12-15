@@ -397,13 +397,13 @@ uint32_t BlockUsableSize(const void* p) {
 
 namespace navpower {
 // @func 0x006A5E50 Mover::ForwardSlot10
-bool Mover::ForwardSlot10() { return behaviour_30C->Slot10(); }
+bool Mover::ForwardSlot10() { return behaviours_2F4.active_18->Slot10(); }
 // @func 0x006A5E98 Mover::ForwardSlot11
-void Mover::ForwardSlot11() { behaviour_30C->Slot11(); }
+void Mover::ForwardSlot11() { behaviours_2F4.active_18->Slot11(); }
 // @func 0x006A5EDC Mover::ForwardSlot12
-void Mover::ForwardSlot12() { behaviour_30C->Slot12(); }
+void Mover::ForwardSlot12() { behaviours_2F4.active_18->Slot12(); }
 // @func 0x006A5F20 Mover::ForwardSlot13
-void Mover::ForwardSlot13() { behaviour_30C->Slot13(); }
+void Mover::ForwardSlot13() { behaviours_2F4.active_18->Slot13(); }
 }  // namespace navpower
 
 namespace navpower::small2 {

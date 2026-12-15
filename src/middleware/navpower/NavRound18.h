@@ -125,6 +125,10 @@ struct LockedDefaults {
 };
 void InitLockedDefaults(LockedDefaults* d);
 
+// Default mover tuning (MoverTune), scaled by the current context's unit length. The
+// turn-in-place and the movement groups are set under the system lock.
+void InitMoverTune(replay::MoverTune* tune);
+
 // Movement request block (goal vector, range and speed settings).
 struct MoveRequest {
     uint32_t field_0;

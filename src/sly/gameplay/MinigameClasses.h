@@ -1113,15 +1113,61 @@ void SystemCrackerEndFrame();
 void SystemCrackerRenderViews(agl::AglRenderTarget* view);
 
 // Minigame of vtable 0x00B206A8 (constructor 0x0047C8A0).
+// The level game mode 2 (vtable 0x00B206A8, 0x980 bytes): a minigame of
+// the game itself (no director script) that keeps a 64-point trail behind
+// an entity of the game world (game +0x1070 +0x08) drawn as a camera-facing
+// ribbon with texture 0x70E5F9DF.
 class MinigameB206A8 : public Minigame {
 public:
+    // 0x00787E74: the mode of `game`, created by `owner` (null for a level).
+    MinigameB206A8(SlyGame* game, void* owner);
     ~MinigameB206A8() override;
+    // Slot 9 (0x003E7D78, 15.8 KB): the mode's update. TODO: not ported
+    // (accepts every message).
+    bool OnMessage(const Message& message) override;
+    // Slot 12 (0x003E43B0): draws the trail. TODO: not ported.
+    void Slot12() override;
+    // Slot 20 (0x003E6058) / slot 21 (0x003E6698): start / shut down.
+    // TODO: not ported.
+    void Reset() override;
+    void Slot21() override;
+
+    // One point of the trail (0x20 bytes): its strength (0 or less: unused)
+    // and position.
+    struct TrailPoint {
+        float strength = 0.0f;
+        uint32_t field_04[3] = {};
+        ape::Vec3 position{};
+    };
+    static constexpr int kTrailPoints = 64;
+
+    uint32_t field_38[4] = {};         // +0x38..+0x44
+    void* trailMaterial = nullptr;     // +0x48 sprite material of texture 0x70E5F9DF (made on first draw)
+    TrailPoint trail[kTrailPoints];    // +0x50
+    uint32_t trailHead = 0;            // +0x850 the newest point
+    uint8_t field_854[2] = {1, 1};     // +0x854
+    uint32_t field_858[4] = {};        // +0x858..+0x864
+    uint32_t field_868 = 0;
+    uint32_t field_86C = 0;
+    uint32_t field_870[6] = {};        // +0x870..+0x884
+    uint32_t field_888 = 1;
+    uint8_t field_8A0 = 1;
+    uint8_t field_8A1 = 1;
+    uint32_t field_8A4[8] = {};        // +0x8A4..+0x8C0
+    float field_8F0 = 1.0f;
+    float field_8F4 = 0.6f;
+    float field_8F8 = 1.0f;
+    uint32_t field_8FC[3] = {};        // +0x8FC..+0x904
+    uint8_t field_915 = 0;
     // Slot 11: own copy of the base behaviour (true).
     bool Slot11() override;
     // Slot 17: true unless the byte at +0x917 is set.
     bool AllowsPause(bool forPrompt) override;
     uint8_t field_917 = 0;             // +0x917
+    uint8_t field_918 = 0;
     ape::ApeTArray<void*> field_924;   // +0x924
+    uint8_t field_940 = 0;
+    uint8_t field_941 = 0;
 };
 
 // One enemy of a hacking shooter formation. NOTE: only the fields read by

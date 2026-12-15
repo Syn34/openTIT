@@ -233,6 +233,10 @@ class VehicleInstance;
 class RayCastWheelCollide : public WheelCollide {
 public:
     RayCastWheelCollide();
+    // Drops the wheels' phantom (the console first detaches the reject-chassis
+    // overlap listener from it).
+    ~RayCastWheelCollide() override;
+    static void destroyAndFree(RayCastWheelCollide* collide);
     // The box around every wheel's ray (hard point to ray end), world space.
     void calcWheelsAabb(const VehicleInstance& vehicle, ape::Aabb& aabbOut) const;
     // Fits the phantom around the wheel rays before collision detection.
@@ -255,6 +259,10 @@ public:
     struct WheelState {
         sly::physics::Phantom* phantom = nullptr;
     };
+    LinearCastWheelCollide() = default;
+    // Drops every wheel's phantom.
+    ~LinearCastWheelCollide() override;
+    static void destroyAndFree(LinearCastWheelCollide* collide);
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;

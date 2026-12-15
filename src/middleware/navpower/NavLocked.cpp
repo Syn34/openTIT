@@ -1,5 +1,6 @@
 // NavPower locked API entry points. See NavLocked.h.
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSpaces.h"
 
@@ -226,17 +227,17 @@ void Mover::ApplyClientMotion(const Vec3& worldVel, float rotSpeedDegrees) {
     replay::LogMoverApplyClientMotion(replayId_140, &worldVel, rotSpeedDegrees);
     const Vec3 localVel = small3::TransformByRows(space_10->Rotation(), worldVel);
     if (!activeTune_2F0->clientMotion_FC) return;
-    behaviour_30C->OnClientMotion();
-    turnRate_1B4.target_18 = rotSpeedDegrees * 0.017453292f;
+    behaviours_2F4.active_18->OnClientMotion();
+    agent_138.contact_7C.targetTurnRate_18 = rotSpeedDegrees * 0.017453292f;
     clientVel_490 = localVel;
 }
 
 // @func 0x006A2600 Mover::GetDesiredMotion
 void Mover::GetDesiredMotion(replay::DesiredMotion* out) {
     NavLock lock;
-    const Vec3 localVel = behaviour_30C->DesiredVelocity();
+    const Vec3 localVel = behaviours_2F4.active_18->DesiredVelocity();
     out->desiredVel = small3::TransformByRows(space_10->ToWorldRotation(), localVel);
-    out->desiredRotSpeed = turnRate_1B4.current_10 * 57.29578f;
+    out->desiredRotSpeed = agent_138.contact_7C.scale_10 * 57.29578f;
     desiredVel_484 = localVel;
     replay::LogMoverGetDesiredMotion(replayId_140, out);
 }
@@ -310,6 +311,14 @@ bool Mover::IsBlockedByRepulsor() {
     const bool blocked = IsFast();
     replay::LogMoverIsBlockedByRepulsor(replayId_140, blocked);
     return blocked;
+}
+
+// @func 0x006A3970 Mover::IsWaitingAtLink
+bool Mover::IsWaitingAtLink(r23::LocalLinkSpec* out) {
+    NavLock lock;
+    const bool waiting = GetCustomLinkInfo(out);
+    replay::LogMoverIsWaitingAtLink(replayId_140, waiting);
+    return waiting;
 }
 
 }  // namespace navpower

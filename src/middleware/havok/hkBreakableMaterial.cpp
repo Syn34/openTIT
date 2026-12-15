@@ -1,6 +1,7 @@
 // Breakable materials; see hkBreakableMaterial.h.
 #include "middleware/havok/hkBreakableMaterial.h"
 
+#include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkReferencedObject.h"
 
 namespace hk::breakable {
@@ -40,6 +41,58 @@ SimpleMaterial* SimpleMaterial::duplicate() const
     if (m_properties)
         m_properties->addReference();
     return copy;
+}
+
+// @func 0x00917CC0 hkpBreakableMultiMaterial::InverseMapping::~InverseMapping
+InverseMapping::~InverseMapping() = default;   // both arrays free their storage
+
+// @func 0x00917B78 hkpBreakableMultiMaterial::InverseMapping::~InverseMapping (deleting)
+void InverseMapping::destroyAndFree(InverseMapping* mapping)
+{
+    const int size = mapping->m_memSizeAndFlags;
+    mapping->~InverseMapping();
+    MemoryRouter::getInstance().heap().blockFree(mapping, size);
+}
+
+Material::~Material()
+{
+    if (m_properties)
+        m_properties->removeReference();
+    m_properties = nullptr;
+}
+
+// The shape-specific multi-materials add no members of their own: their
+// destructors are the multi-material's.
+// @func 0x00917A10 hkpBreakableMultiMaterial::~hkpBreakableMultiMaterial
+// @func 0x00918720 hkpStaticCompoundShapeBreakableMaterial::~hkpStaticCompoundShapeBreakableMaterial
+// @func 0x00919520 hkpExtendedMeshShapeBreakableMaterial::~hkpExtendedMeshShapeBreakableMaterial
+// @func 0x00919928 hkpListShapeBreakableMaterial::~hkpListShapeBreakableMaterial
+MultiMaterial::~MultiMaterial()
+{
+    if (m_inverseMapping)
+        m_inverseMapping->removeReference();
+    m_inverseMapping = nullptr;
+    for (int i = m_subMaterials.size() - 1; i >= 0; --i) {
+        if (m_subMaterials[i])
+            m_subMaterials[i]->removeReference();
+        m_subMaterials[i] = nullptr;
+    }
+    m_subMaterials.clearAndDeallocate();
+}
+
+StaticCompoundMaterial::~StaticCompoundMaterial() = default;
+ExtendedMeshMaterial::~ExtendedMeshMaterial() = default;
+ListShapeMaterial::~ListShapeMaterial() = default;
+
+// @func 0x00918548 hkpBreakableMultiMaterial::~hkpBreakableMultiMaterial (deleting)
+// @func 0x00918DB0 hkpStaticCompoundShapeBreakableMaterial::~hkpStaticCompoundShapeBreakableMaterial (deleting)
+// @func 0x00919720 hkpExtendedMeshShapeBreakableMaterial::~hkpExtendedMeshShapeBreakableMaterial (deleting)
+// @func 0x00919E38 hkpListShapeBreakableMaterial::~hkpListShapeBreakableMaterial (deleting)
+void MultiMaterial::destroyAndFree(MultiMaterial* material)
+{
+    const int size = material->m_memSizeAndFlags;
+    material->~MultiMaterial();
+    MemoryRouter::getInstance().heap().blockFree(material, size);
 }
 
 template <typename IndexOf>

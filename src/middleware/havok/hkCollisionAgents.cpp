@@ -100,6 +100,29 @@ void SymmetricTransformAgent::getClosestPoints(const CdBody& a, const CdBody& b,
     childAgent().getClosestPoints(child.body, a, input, flipped);
 }
 
+// @func 0x008DAB60 hkpSymmetricAgent<hkpTransformAgent>::staticLinearCast
+void SymmetricTransformAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                               CdPointCollector& castCollector, CdPointCollector* startCollector)
+{
+    // Casting A along the path against B is casting B along the reversed path against A.
+    LinearCastCollisionInput reversed = input;
+    reversed.m_path = Vector4{} - input.m_path;
+    SymmetricAgentFlipCastCollector flippedCast(input.m_path, castCollector);
+
+    ChildBody child;
+    makeChildBody(b, child);
+    const CollisionDispatcher::LinearCastFunc cast =
+        input.m_dispatcher->getLinearCastFunc(static_cast<const Shape*>(child.body.m_shape)->m_type,
+                                              static_cast<const Shape*>(a.m_shape)->m_type);
+
+    if (startCollector) {
+        SymmetricAgentFlipCollector flippedStart(*startCollector);
+        cast(child.body, a, reversed, flippedCast, &flippedStart);
+    } else {
+        cast(child.body, a, reversed, flippedCast, nullptr);
+    }
+}
+
 // NOTE: the transform agent forwards slots 10-14 unchanged; the slot meanings come from
 // the hkpBvAgent forwarders (input / times+input / 16-bit point ids).
 // @func 0x008D98DC hkpTransformAgent::invalidateTim

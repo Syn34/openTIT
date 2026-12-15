@@ -331,6 +331,9 @@ struct GraphAreaCursor {
 
     // Points the sub-area cursor at the sub-areas of the current area (cleared if none).
     void EnterSubAreas();
+    // Moves to the next area: the next sub-area of the current owner, else the next owner
+    // (static areas first, then dynamic ones), entering its sub-areas when it has some.
+    void Advance();
 };
 
 // Pool-allocated point record kept in an intrusive list (newest first).
@@ -423,6 +426,13 @@ struct BvhPointCursor {
 // NOTE: a runtime-initialised NavPower global (0x011ACDF8 + 0x20); its value is not in the
 // binary. The port starts it at FLT_MAX (unbounded search).
 extern float g_closestAreaSearchRadius;
+// NOTE: runtime-initialised NavPower constant (0x011ACDF8 + 0x18C): minimum cosine for
+// BothEndsBesideLine. The port starts it at 0 (anywhere in the half space).
+extern float g_besideLineMinCosine;
+// True when both ends of `segment` lie beside the line through line[0] -> line[1] on the
+// side of dir x up: the direction from the line to each end (perpendicular to the line)
+// must be within the angle given by g_besideLineMinCosine of that side vector.
+bool BothEndsBesideLine(const Vec3 line[2], const Vec3 segment[2], const Vec3& up);
 // The graph index of plan layer `layer` (null when the layer is out of range).
 SpaceGraphs* GraphsOfLayer(const area::SpaceGraphs& graphs, uint32_t layer);
 

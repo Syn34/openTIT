@@ -371,33 +371,55 @@ public:
     Vector4 m_separatingNormal;               // +0x20
 };
 
-// hkpGskBaseAgent's contact points as kept in its hkpGskCache: up to four, each with
-// the vertex counts of the two features it joins and its contact point id. A
-// potential point waits with the id 0xFFFF until the contact manager commits it; a
-// zombie keeps its id but no longer has features.
-class GskBaseAgentPoints {
+// hkpGskCache: the contact manifold of a convex pair. It keeps up to four contact
+// points and the list of feature vertices they use (the first numVertsA from body A,
+// then numVertsB from body B). Each point names its feature (dimA vertices of A plus
+// dimB of B, at most four in total) by index into that list, and carries the contact
+// point id given to it by the contact manager.
+class GskCache {
 public:
     using ContactPointId = std::uint16_t;
+    using VertexId = std::uint16_t;
+    static constexpr int kMaxPoints = 4;
+    static constexpr int kMaxVertices = 16;
+
+    struct CachePoint {
+        std::uint8_t dimA = 0;
+        std::uint8_t dimB = 0;
+        ContactPointId id = 0;
+        std::uint8_t vertices[4] = {};   // indices into the vertex list
+    };
+
+    // Removes the point at `index` (the last point takes its slot), then drops every
+    // vertex no remaining point uses and renumbers the points' vertex references.
+    void removePoint(int index);
+
+    std::uint8_t m_numVertsA = 0;
+    std::uint8_t m_numVertsB = 0;
+    std::uint8_t m_numContactPoints = 0;
+    CachePoint m_points[kMaxPoints];
+    VertexId m_vertices[kMaxVertices] = {};
+};
+
+// hkpGskBaseAgent's contact points as kept in its hkpGskCache. A potential point
+// waits with the id 0xFFFF until the contact manager commits it; a zombie keeps its
+// id but no longer has features.
+class GskBaseAgentPoints {
+public:
+    using ContactPointId = GskCache::ContactPointId;
     static constexpr ContactPointId kPotentialId = 0xFFFF;
 
     // Gives the pending (potential) point its committed id.
     void commitPotential(ContactPointId newId);
     // Turns the point `id` into a zombie.
     void createZombie(ContactPointId id);
+    // Removes the point `id` (if the cache holds it) and its now unused vertices.
+    void removePoint(ContactPointId id);
 
 private:
-    struct CachePoint {
-        std::uint8_t dimA;
-        std::uint8_t dimB;
-        ContactPointId id;
-        std::uint8_t vertices[4];
-    };
-    CachePoint* findPoint(ContactPointId id);
+    GskCache::CachePoint* findPoint(ContactPointId id);
 
-    std::uint8_t m_cacheHeader[2];        // +0x30 hkpGskCache
-    std::uint8_t m_numContactPoints = 0;  // +0x32
-    std::uint8_t m_pad33 = 0;
-    CachePoint m_points[4];               // +0x34
+    GskCache m_cache;   // +0x30
 };
 
 // ---- constraints ----------------------------------------------------------------------

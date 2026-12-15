@@ -20,61 +20,50 @@
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpaces.h"
-
-namespace navpower::api {
-using navpower::Space;
-struct FollowerList;
-}  // namespace navpower::api
+#include "middleware/navpower/NavMoverTypes.h"
+#include "middleware/navpower/NavRound23.h"
 
 namespace navpower {
 
-// Interface of the mover's behaviour objects (+0x2FC..+0x30C). Only the slots the mover
-// calls are declared; slot numbers are those of the original vtable.
-struct MoverBehaviour {
-    virtual ~MoverBehaviour() = default;
-    virtual small::Vec3 Position() = 0;                            // slot 7
-    virtual bool Slot10() = 0;                                     // NOTE: purpose unknown
-    virtual void Slot11() = 0;                                     // NOTE: purpose unknown
-    virtual void Slot12() = 0;                                     // NOTE: purpose unknown
-    virtual void Slot13() = 0;                                     // NOTE: purpose unknown
-    virtual small::Vec3 DesiredVelocity() = 0;                     // slot 15 (space local)
-    virtual void OnClientMotion() = 0;                             // slot 16
-    virtual bool GetGoal(small3::GoalInfo* out) = 0;               // slot 17
-    virtual void QueryMode(int32_t* out) = 0;                      // slot 18
-    virtual bool IsFast() = 0;                                     // slot 23
-    virtual bool HasLinkInfo() = 0;                                // slot 25 (NOTE: name inferred)
-    virtual void SetCustomLinkPos(const small::Vec3& pos) = 0;     // slot 26
-    virtual void SetCustomLinkRot(const small::Vec4& rot) = 0;     // slot 27
-    virtual bool IsInCustomLink() = 0;                             // slot 29
-    // slot 30: leave custom-link mode through the default jump (speed may be null)
-    virtual void SwapToDefaultJump(const float* initialSpeed) = 0;
+// The last movement request given to the mover (+0x3BC).
+struct MoverGoal {
+    enum Kind : int32_t { kNone = 0, kStop = 2, kMoveInDirection = 3, kTarget = 4 };
+    int32_t kind_0 = kNone;
+    small::Vec3 direction_4{};               // move-in-direction request
+    float speed_10 = 0;
+    bool field_14 = false;
+    refs::RefPtr target_18{nullptr};         // counted reference to the goal object
+    r8::RangeSettings range_1C{};
+    replay::MoveInDirectionSpec moveSpec_38{};
+    small::TripleBytes stop_3B{};            // a: stop immediately, b: stop requested
+    r8::SpeedSettings speed_40{};
+
+    // Makes `object` the goal (kind kTarget) with the given speed settings.
+    void SetTarget(refs::ObjectWithBlock* object, const r8::SpeedSettings& speed);
+    void DropTarget();  // releases target_18
+    // Copies `other`, sharing its goal object reference. NOTE: inlined in the original.
+    void Assign(const MoverGoal& other);
 };
 
-// Client motion source of puppet mode (+0x308).
-struct PuppetBehaviour {
-    virtual ~PuppetBehaviour() = default;
-    virtual small::Vec3 GetPosition() = 0;                     // slot 7
-    virtual void SetPuppetPos(const small::Vec3& pos) = 0;     // slot 22
-    virtual void SetPuppetRot(const small::Vec4& rot) = 0;     // slot 23
+// What a mover is doing, saved so it can be restored on a replacement mover.
+struct MoverGoalState {
+    MoverGoal goal_0{};
+    int32_t facing_4C = 0;
+    small::Vec3 facingPoint_50{};
+    bool frozen_5C = false;
+    bool translationFrozen_5D = false;
+    bool inPuppetMode_5E = false;
 };
 
-// Movement modes stored at +0x2F4.
-enum MoverMode : int32_t {
-    kMoverModeNormal = 0,
-    kMoverModeCustomLink = 3,
-    kMoverModePuppet = 4,
+// Path object a mover follows (held through Mover::pathRef_31C). NOTE: only the user
+// counter (+0x60 -> +4) is modelled.
+struct MoverPath : refs::RefTarget {
+    struct Usage {
+        uint32_t field_0 = 0;
+        int32_t users_4 = 0;  // movers currently following the path
+    };
+    Usage* usage_60 = nullptr;
 };
-
-// Custom link description as the client passes it (world space, handles); the mover keeps
-// one at +0x410.
-struct CustomLinkSpec {
-    refs::ObjectWithBlock* const* object_0 = nullptr;  // handle of the link's user object
-    small::Vec3 start_4{};
-    small::Vec3 end_10{};
-    spaces::Trackable* const* startArea_1C = nullptr;   // area handles (may be null)
-    spaces::Trackable* const* endArea_20 = nullptr;
-};
-namespace r23 { struct LocalLinkSpec; }
 
 struct Mover {
     ~Mover();
@@ -87,18 +76,17 @@ struct Mover {
     replay::MoverTune tune_18{};             // private copy of the client's tune
 
     // ---- agent base (0x138..0x2F4) ---------------------------------------------------
-    const replay::MoverTune* tune_13C = nullptr;  // = &tune_18 (the agent base's view)
+    // The agent part (+0x138..+0x288) as the movement behaviours see it: space, tune,
+    // surface point (+0x148), target pair (+0x19C), surface contact (+0x1B4) and the
+    // optional ground probe (+0x284).
+    r23::BehaviourAgent agent_138{};
     uint32_t replayId_140 = 0;
-    small2::LinkedPosition linked_148{};     // nav graph attachment (area + position)
-    small::Vec3 pos_14C{};                   // current position (space local)
     Mover* self_194 = nullptr;
     r13::LinkTraversal* link_198 = nullptr;  // link being traversed, if any
-    r13::ParamCache* params_19C = nullptr;
     uint32_t flockId_1A0 = 0;
-    struct TurnRate {               // +0x1B4: turning speed (radians per second)
-        float current_10 = 0;       // NOTE: read by 0x0068A8C4
-        float target_18 = 0;        // NOTE: written by 0x0068A8CC
-    } turnRate_1B4;
+    // Facing request handed to the active behaviour (MoverFacing) and its point/direction.
+    int32_t facing_1A4 = kFaceDirectionOfTravel;
+    small::Vec3 facingPoint_1A8{};
     // Follow-the-leader state (reset by StopFollowing).
     float followFrame_288[4] = {0, 0, 1, 0};
     int32_t followSlot_298 = -1;
@@ -116,15 +104,13 @@ struct Mover {
     const replay::MoverTune* activeTune_2F0 = nullptr;  // = &tune_18
 
     // ---- behaviours --------------------------------------------------------------------
-    int32_t mode_2F4 = kMoverModeNormal;
-    small3::TargetListener* listener_2F8 = nullptr;
-    MoverBehaviour* speedPolicy_2FC = nullptr;   // optional "is moving fast" override
-    MoverBehaviour* customLink_300 = nullptr;    // link traversal behaviour (custom-link mode)
-    MoverBehaviour* defaultBehaviour_304 = nullptr;
-    PuppetBehaviour* puppet_308 = nullptr;       // client motion source in puppet mode
-    MoverBehaviour* behaviour_30C = nullptr;     // active behaviour
+    // One behaviour object per mode (walker +0x2F8, move-in-direction +0x2FC, jumping
+    // +0x300, deferring +0x304, puppet +0x308) and the active one (+0x30C).
+    r23::BehaviourSlots behaviours_2F4{};
     char* debugName_310 = nullptr;           // heap copy of the client's debug name
-    uint32_t field_314 = 0, field_318 = 0, field_31C = 0;
+    uint32_t field_314 = 0;
+    refs::RefBlock* linkRef_318 = nullptr;   // NOTE: counted reference dropped when a custom link ends
+    refs::RefBlock* pathRef_31C = nullptr;   // counted reference to the path being followed (MoverPath)
 
     // ---- positions / settings -----------------------------------------------------------
     small::Vec3 startPos_320{}, lastPos_32C{}, prevPos_338{}, field_344{};
@@ -132,22 +118,17 @@ struct Mover {
     small::Vec3 field_354{}, field_360{};
     r8::RangeSettings range_36C{};
     uint64_t flags_388 = 0;  // bit 61 translation frozen, bit 62 frozen; top 4 bits cleared
-    bool field_38C = false;
-    small::Vec3 field_390{};
-    r8::RangeSettings range_39C{};
-    bool field_3B8 = false;
-    uint32_t field_3BC = 0;
-    small::Vec3 field_3C0{};
-    float field_3CC = 0;
-    bool field_3D0 = false;
-    uint32_t field_3D4 = 0;
-    r8::RangeSettings range_3D8{};
-    small::TripleBytes flags_3F4{}, flags_3F7{};
-    r8::SpeedSettings speed_3FC{};
-    bool field_408 = false, field_409 = false;
+    // Arrival watch armed by WatchArrival (cleared when a new goal is given).
+    bool arrivalPending_38C = false;
+    small::Vec3 arrivalGoal_390{};
+    r8::RangeSettings arrivalRange_39C{};
+    bool arrivalForced_3B8 = false;
+    MoverGoal goal_3BC{};
+    // A goal given in custom-link / puppet mode waits until the mode ends.
+    bool goalPendingInCustomLink_408 = false, goalPendingInPuppet_409 = false;
     uint32_t field_40C = 0;
     CustomLinkSpec customLink_410{};
-    small::Vec3 field_434{};
+    small::Vec3 lastGraphPos_434{};  // behaviour position when last (re)attached to the graph
     small::Vec3 velocity_440{};
     float overrideColor_44C[4] = {};
     float rotation_45C[4] = {};              // creation rotation (w, x, y, z)
@@ -178,6 +159,8 @@ struct Mover {
     void SetCustomLinkPos(const small::Vec3& worldPos);
     void SetCustomLinkRot(const small3::QuatWxyz& worldRot);
     bool IsBlockedByRepulsor();
+    // True while a custom link is set up for the mover (see GetCustomLinkInfo).
+    bool IsWaitingAtLink(r23::LocalLinkSpec* out);
     void SwapToDefaultJump(const float* initialSpeed);
     // Turns to face the end of the path, or `worldForward` (may be null) when given.
     void TurnToEnd(const small::Vec3* worldForward);
@@ -197,7 +180,59 @@ struct Mover {
     // The behaviour's desired velocity (world) and turn speed (degrees per second).
     void GetDesiredMotion(replay::DesiredMotion* out);
 
+    // Stops the mover (immediately when the spec says so).
+    void Stop(const replay::StopSpec& spec);
+    void MoveInDirection(const small::Vec3& worldDir, float speed, const replay::MoveInDirectionSpec& spec);
+    void OrientInDirectionOfTravel();
+    void OrientStrictlyInDirectionOfTravel();
+    void OrientTowardsTargetPos(const small::Vec3& worldPos);
+    void OrientInDirection(const small::Vec3& worldDir);
+
     // ---- internal (space-local) operations ----------------------------------------------
+    // Keeps the mover attached to the nav graph. True while it is; otherwise looks for the
+    // closest area of its plan layer and, when the behaviour's position is within ten
+    // system units of it, re-attaches there (surface point, target, contact, ground probe).
+    // Losing the graph is reported once.
+    bool EnsureOnGraph();
+    // Records the stop request; in walker mode the walker stops, in move-in-direction mode
+    // the mover switches to the deferring behaviour where it stands. Custom-link and puppet
+    // modes only note the request. Following stops either way.
+    void ApplyStop(const replay::StopSpec& spec);
+    // Starts (or updates) moving along goal_3BC's direction: from the walker or deferring
+    // behaviour this switches to the move-in-direction behaviour (dropping the path).
+    void ApplyMoveInDirectionGoal();
+    // Records a move-in-direction goal (space-local direction) and, outside custom-link and
+    // puppet modes, starts it; following stops.
+    void ApplyMoveInDirection(const small::Vec3& dir, float speed, const replay::MoveInDirectionSpec& spec);
+    // Stops using the followed path: one user less on it, then the reference is dropped.
+    void ReleasePath();
+    // Whether the mover has arrived: within range.arriveRadius_4 of `goal`, or (walker and
+    // jumping modes) `pathEnd` is closer to `goal` than `arriveDistance`, or (other modes)
+    // the mover is within min(arriveDistance, range.range_0) of it; with checkFacing_A the
+    // facing (field_344 in walker/jumping modes, the contact heading otherwise) must also
+    // be within 0.05 of range.vector_C.
+    // Arms the arrival watch for `goal` unless (without `force`) the mover is already there
+    // (checked from prevPos_338 with a tenth of the system unit as distance).
+    void SaveGoalState(MoverGoalState* out) const;
+    void WatchArrival(const small::Vec3& goal, const r8::RangeSettings& range, bool force);
+    bool IsGoalReached(const small::Vec3& pathEnd, const small::Vec3& goal, const r8::RangeSettings& range,
+                       float arriveDistance) const;
+    // Switches to the deferring behaviour where the mover stands and drops the path.
+    void SwitchToDeferring();
+    // Leaves custom-link mode: the deferring behaviour takes over at the jumping behaviour's
+    // transform on the targeted area; the path and link references are dropped.
+    void LeaveCustomLink();
+    // Leaves custom-link mode straight into the pending move-in-direction goal, starting
+    // from the jumping behaviour's transform (snapped onto the closest area when the target
+    // has none).
+    void LeaveCustomLinkMovingInDirection();
+    // The area the agent stands on (null when off the graph).
+    area::Area* CurrentArea() const;
+    // Space-local facing requests (each first makes sure the mover is on the graph).
+    void ApplyOrientInDirectionOfTravel();
+    void ApplyOrientStrictlyInDirectionOfTravel();
+    void ApplyOrientTowardsTargetPos(const small::Vec3& pos);
+    void ApplyOrientInDirection(const small::Vec3& dir);
     void SetName(const char* name);  // replaces the heap copy of the debug name
     // Puppet mode: hand the client's motion to the puppet behaviour.
     void ApplyPuppetRot(const small::Vec4& rot);

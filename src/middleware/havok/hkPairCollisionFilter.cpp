@@ -588,6 +588,19 @@ void DisableEntityCollisionFilter::entityRemovedCallback(sly::physics::Body* ent
     entity->RemoveEntityListener(listenerKey);
 }
 
+// @func 0x009DB4A8 hkpDisableEntityCollisionFilter::isCollisionEnabled
+bool DisableEntityCollisionFilter::isCollidableCollisionEnabled(const Collidable& a, const Collidable& b) const
+{
+    // Each listed entity embeds its root collidable; a pair is rejected as soon as
+    // either side is the collidable of a listed entity.
+    for (int i = 0; i < m_disabledEntities.size(); ++i) {
+        const void* owner = m_disabledEntities[i];
+        if (ownerEntity(a) == owner || ownerEntity(b) == owner)
+            return false;
+    }
+    return true;
+}
+
 // @func 0x009DB7D0 hkpDisableEntityCollisionFilter::entityRemovedCallback (thunk via entity listener)
 void DisableEntityCollisionFilter::entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity)
 {

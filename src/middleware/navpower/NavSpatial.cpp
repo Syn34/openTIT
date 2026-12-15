@@ -1055,6 +1055,61 @@ void GraphAreaCursor::EnterSubAreas() {
     subIndex_1C = 0;
 }
 
+// @func 0x006176A0 GraphAreaCursor::Advance
+void GraphAreaCursor::Advance() {
+    auto owner = [this]() -> const Area* {
+        if (static_0 < staticEnd_4) return static_0;
+        if (dynamicIndex_10 >= dynamic_C->count_68) return nullptr;
+        return static_cast<const Area*>(dynamic_C->data_64[dynamicIndex_10]);
+    };
+    auto hasSubAreas = [](const Area* a) { return a->subAreas_4 && a->subAreas_4->count_0 != 0; };
+
+    // Still inside the current owner's sub-areas?
+    if (const Area* current = owner(); current && hasSubAreas(current)) {
+        ++subIndex_1C;
+        sub_14 = sub_14->NextSubArea();
+        if (subIndex_1C != subCount_18) return;
+    }
+    // Next owner.
+    if (static_0 < staticEnd_4)
+        static_0 = static_0->NextStatic();
+    else
+        ++dynamicIndex_10;
+    const Area* next = owner();
+    if (!next) return;  // finished
+    const area::AreaList* list = next->subAreas_4;
+    if (list && static_cast<int32_t>(list->count_0) > 0) {
+        sub_14 = list->First();
+        subCount_18 = list->count_0;
+    } else {
+        sub_14 = nullptr;
+        subCount_18 = 0;
+    }
+    subIndex_1C = 0;
+}
+
+float g_besideLineMinCosine = 0.0f;
+
+// @func 0x0061FA90 BothEndsBesideLine
+bool BothEndsBesideLine(const Vec3 line[2], const Vec3 segment[2], const Vec3& up) {
+    auto sub = [](const Vec3& a, const Vec3& b) { return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto normalized = [&](const Vec3& v) {
+        const float len = std::sqrt(dot(v, v));
+        const float inv = len - 1.0842022e-19f >= 0.0f ? 1.0f / len : 0.0f;
+        return Vec3{v.x * inv, v.y * inv, v.z * inv};
+    };
+    const Vec3 dir = normalized(sub(line[1], line[0]));
+    const Vec3 side = normalized({dir.y * up.z - dir.z * up.y, dir.z * up.x - dir.x * up.z, dir.x * up.y - dir.y * up.x});
+    auto beside = [&](const Vec3& p) {
+        Vec3 v = sub(p, line[0]);
+        const float along = dot(dir, v);
+        v = normalized({v.x - dir.x * along, v.y - dir.y * along, v.z - dir.z * along});
+        return dot(side, v) >= g_besideLineMinCosine;
+    };
+    return beside(segment[0]) && beside(segment[1]);
+}
+
 // @func 0x006577C4 AreaBounds
 small2::Box AreaBounds(const Area& area) {
     small2::Box box{{kFar, kFar, kFar}, {-kFar, -kFar, -kFar}};

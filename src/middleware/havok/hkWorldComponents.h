@@ -45,10 +45,32 @@ public:
 // hkpDefaultToiResourceMgr: scratch memory for continuous (TOI) collision handling.
 class DefaultToiResourceMgr : public ReferencedObject {
 public:
+    // hkpToiResources: the solver settings and scratch buffer of one TOI event.
+    struct ToiResources {
+        int numToiSolverIterations;
+        int numForcedToiFinalSolverIterations;
+        int maxNumActiveRigidBodiesInSubspace;
+        int maxNumConstraintsInSubspace;
+        int minPriorityToProcess;
+        int maxNumEntities;
+        void* scratchPad;
+        int scratchPadSize;
+        const std::uint8_t* priorityClassMap;
+        const float* priorityClassRatios;
+    };
+
     DefaultToiResourceMgr();
 
-    std::uint32_t m_defaultPriorityClassMap = 0;
-    int m_scratchPadCapacity;
+    // beginToiAndSetupResources: takes the scratch pad from the thread's solver
+    // allocator (it may come back larger than asked for) and fills in the default
+    // solver limits.
+    int beginToiAndSetupResources(ToiResources& resources);
+    // Returns 0 (HK_SUCCESS).
+    // endToiAndFreeResources: returns the scratch pad.
+    void endToiAndFreeResources(const ToiResources& resources);
+
+    int m_scratchPadSize = 0;   // +0x08 what the last begin actually got
+    int m_scratchPadCapacity;   // +0x0C
 };
 
 // hkpSimpleConstraintContactMgr::Factory / hkpReportContactMgr::Factory: create the

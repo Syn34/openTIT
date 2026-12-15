@@ -98,12 +98,16 @@ struct SpaceRegistry {
     SpaceList spaces_0;
     uint8_t flag_10 = 0;
     uint8_t flag_11 = 0;
-    int32_t field_14 = 1;
+    int32_t nextSpaceId_14 = 1;  // id given to the next space created through the API
     Space* defaultSpace_18 = nullptr;
     small3::SharedRef current_1C{nullptr};  // counted reference to the default space
     uint8_t defaultDisabled_20 = 0;         // the default space was disabled
     small3::SharedRef default_24{nullptr};  // space used when id -1 is asked for
 };
+
+// Public API: creates a new space with the next free id (logged for replay) and returns a
+// counted reference to it.
+refs::RefPtr NewSpace();
 
 // Creates the system's space registry (with its default space).
 void CreateSpaceRegistry();

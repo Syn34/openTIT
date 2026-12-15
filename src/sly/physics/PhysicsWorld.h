@@ -311,6 +311,7 @@ public:
     // @func 0x0091D694 hkpEntity::setFriction
     void SetFriction(float value) { m_friction = value; }
     float Restitution() const { return m_restitution; }
+    // @func 0x0091D69C hkpEntity::setRestitution
     void SetRestitution(float value) { m_restitution = value; }
     float LinearDamping() const { return m_linearDamping; }
     void SetLinearDamping(float value) { m_linearDamping = value; }
@@ -343,6 +344,11 @@ public:
     void AddEntityListener(const void* key, std::unique_ptr<EntityListener> listener);
     void RemoveEntityListener(const void* key);
     void FireContact(ContactPointEvent& event);
+
+    // The constraints of the world that act on this body (hkpEntity's master and
+    // slave constraint lists together), in world order; none outside a world.
+    int NumConstraints() const;
+    Constraint* GetConstraint(int index) const;
 
     // Opaque per-body word the game sets but this world does not use
     // (Havok field +0xA6 of hkpRigidBody).

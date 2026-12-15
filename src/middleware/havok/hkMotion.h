@@ -44,8 +44,20 @@ public:
     // 0 for bodies of infinite mass (inverse mass 0).
     float getMass() const { return m_inertiaAndMassInv.w == 0.0f ? 0.0f : 1.0f / m_inertiaAndMassInv.w; }
 
+    // @func 0x00922910 hkpMotion::setDeactivationClass
+    void setDeactivationClass(int deactivationClass) { m_deactivationClass = std::uint8_t(deactivationClass); }
+
     navpower::r23::MotionState m_motionState;   // +0x10
-    std::uint8_t m_deactivation[0x10] = {};     // +0xB0
+    // The tail of hkMotionState: radius, packed dampings and limits, and the
+    // deactivation class.
+    float m_objectRadius = 0.0f;                // +0xB0
+    std::uint16_t m_linearDamping = 0;          // +0xB4 hkHalf
+    std::uint16_t m_angularDamping = 0;         // +0xB6 hkHalf
+    std::uint16_t m_timeFactor = 0;             // +0xB8 hkHalf
+    std::uint8_t m_maxLinearVelocity = 0;       // +0xBA hkUFloat8
+    std::uint8_t m_maxAngularVelocity = 0;      // +0xBB hkUFloat8
+    std::uint8_t m_deactivationClass = 0;       // +0xBC
+    std::uint8_t m_padBD[3] = {};
     Vec4 m_inertiaAndMassInv{};                 // +0xC0: inverse inertia (body axes), w = 1 / mass
     Vec4 m_linearVelocity{};                    // +0xD0
     Vec4 m_angularVelocity{};                   // +0xE0

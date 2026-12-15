@@ -9,6 +9,7 @@
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkString.h"
 
 namespace hk {
 namespace {
@@ -159,6 +160,7 @@ void destroyHkxWordArrayObject(void* obj) { destroyImage<OwnedArrayImage<std::ui
 void destroyAndFreeHkxWordArrayObject(void* obj) { destroyAndFreeImage<OwnedArrayImage<std::uint32_t, 8>>(obj); }
 
 // @func 0x00855428 hkxAnimatedQuaternion::~hkxAnimatedQuaternion
+// @func 0x00855710 hkxAnimatedVector::~hkxAnimatedVector
 // @func 0x0085BFA0 hkxVertexVectorDataChannel::~hkxVertexVectorDataChannel
 void destroyHkxVectorArrayObject(void* obj) { destroyImage<OwnedArrayImage<Vector4, 8>>(obj); }
 
@@ -166,6 +168,207 @@ void destroyHkxVectorArrayObject(void* obj) { destroyImage<OwnedArrayImage<Vecto
 // @func 0x00855628 hkxAnimatedVector::~hkxAnimatedVector (deleting)
 // @func 0x0085BEB8 hkxVertexVectorDataChannel::~hkxVertexVectorDataChannel (deleting)
 void destroyAndFreeHkxVectorArrayObject(void* obj) { destroyAndFreeImage<OwnedArrayImage<Vector4, 8>>(obj); }
+
+// hkxEnum: its items (a value and a name each).
+namespace {
+struct EnumItemImage {
+    std::int32_t value;
+    StringPtr name;
+};
+struct EnumImage {
+    ObjectHeader header;
+    Array<EnumItemImage> items;   // +0x08
+};
+// hkxSparselyAnimatedString: the strings and the times they start at.
+struct SparselyAnimatedStringImage {
+    ObjectHeader header;
+    Array<StringPtr> strings;     // +0x08
+    Array<float> times;           // +0x14
+};
+} // namespace
+// @func 0x00859A80 hkxEnum::~hkxEnum
+void destroyHkxEnum(void* obj) { destroyImage<EnumImage>(obj); }
+// @func 0x00859CB8 hkxEnum::~hkxEnum (deleting)
+void destroyAndFreeHkxEnum(void* obj) { destroyAndFreeImage<EnumImage>(obj); }
+// @func 0x0085A2D0 hkxSparselyAnimatedString::~hkxSparselyAnimatedString
+void destroySparselyAnimatedString(void* obj) { destroyImage<SparselyAnimatedStringImage>(obj); }
+// @func 0x0085A418 hkxSparselyAnimatedString::~hkxSparselyAnimatedString (deleting)
+void destroyAndFreeSparselyAnimatedString(void* obj) { destroyAndFreeImage<SparselyAnimatedStringImage>(obj); }
+
+// hkxAttributeHolder: attribute groups, each a name and its attributes (a name and a
+// counted value each). The node selection set and the mesh user-channel info build
+// on it.
+namespace {
+struct AttributeImage {
+    StringPtr name;
+    OptionalRef value;
+};
+struct AttributeGroupImage {
+    StringPtr name;
+    Array<AttributeImage> attributes;
+};
+struct AttributeHolderImage {
+    ObjectHeader header;
+    Array<AttributeGroupImage> attributeGroups;   // +0x08
+};
+struct NodeSelectionSetImage : AttributeHolderImage {
+    Array<OptionalRef> selectedNodes;   // +0x14
+    StringPtr name;                     // +0x20
+};
+struct MeshUserChannelInfoImage : AttributeHolderImage {
+    StringPtr name;        // +0x14
+    StringPtr className;   // +0x18
+};
+// hkxMaterialEffect: a name, the effect type and its source data.
+struct MaterialEffectImage {
+    ObjectHeader header;
+    StringPtr name;              // +0x08
+    std::uint32_t type;          // +0x0C
+    Array<std::uint8_t> data;    // +0x10
+};
+// hkxMaterialShader: names of the shader and its entry points, then the code.
+struct MaterialShaderImage {
+    ObjectHeader header;
+    StringPtr name;                  // +0x08
+    std::uint32_t type;              // +0x0C
+    StringPtr vertexEntryName;       // +0x10
+    StringPtr geomEntryName;         // +0x14
+    StringPtr pixelEntryName;        // +0x18
+    Array<std::uint8_t> data;        // +0x1C
+};
+// hkxTextureFile: file name, texture name and original file name.
+struct TextureFileImage {
+    ObjectHeader header;
+    StringPtr filename;           // +0x08
+    StringPtr name;               // +0x0C
+    StringPtr originalFilename;   // +0x10
+};
+// hkxTextureInplace: the image bytes, their name and original file name.
+struct TextureInplaceImage {
+    ObjectHeader header;
+    char fileType[4];             // +0x08
+    Array<std::uint8_t> data;     // +0x0C
+    StringPtr name;               // +0x18
+    StringPtr originalFilename;   // +0x1C
+};
+// hkxSkinBinding: the mesh, the bound node names and their bind poses.
+struct SkinBindingImage {
+    ObjectHeader header;
+    OptionalRef mesh;                 // +0x08
+    Array<StringPtr> nodeNames;       // +0x0C
+    Array<Matrix4> bindPose;          // +0x18
+    // (initSkinTransform follows: plain data)
+};
+} // namespace
+// @func 0x0085EA28 hkxAttributeHolder::~hkxAttributeHolder
+// @func 0x0085E608 hkxAttributeHolder::~hkxAttributeHolder (out-of-line base copy)
+void destroyAttributeHolder(void* obj) { destroyImage<AttributeHolderImage>(obj); }
+// @func 0x0085E7F8 hkxAttributeHolder::~hkxAttributeHolder (deleting)
+void destroyAndFreeAttributeHolder(void* obj) { destroyAndFreeImage<AttributeHolderImage>(obj); }
+// @func 0x008588F8 hkxNodeSelectionSet::~hkxNodeSelectionSet
+void destroyNodeSelectionSet(void* obj) { destroyImage<NodeSelectionSetImage>(obj); }
+// @func 0x00858A28 hkxNodeSelectionSet::~hkxNodeSelectionSet (deleting)
+void destroyAndFreeNodeSelectionSet(void* obj) { destroyAndFreeImage<NodeSelectionSetImage>(obj); }
+// @func 0x00857C94 hkxMesh::UserChannelInfo::~UserChannelInfo
+void destroyMeshUserChannelInfo(void* obj) { destroyImage<MeshUserChannelInfoImage>(obj); }
+// @func 0x00857F10 hkxMesh::UserChannelInfo::~UserChannelInfo (deleting)
+void destroyAndFreeMeshUserChannelInfo(void* obj) { destroyAndFreeImage<MeshUserChannelInfoImage>(obj); }
+// @func 0x008570A0 hkxMaterialEffect::~hkxMaterialEffect
+void destroyMaterialEffect(void* obj) { destroyImage<MaterialEffectImage>(obj); }
+// @func 0x0085714C hkxMaterialEffect::~hkxMaterialEffect (deleting)
+void destroyAndFreeMaterialEffect(void* obj) { destroyAndFreeImage<MaterialEffectImage>(obj); }
+// @func 0x00857750 hkxMaterialShader::~hkxMaterialShader
+void destroyMaterialShader(void* obj) { destroyImage<MaterialShaderImage>(obj); }
+// @func 0x0085782C hkxMaterialShader::~hkxMaterialShader (deleting)
+void destroyAndFreeMaterialShader(void* obj) { destroyAndFreeImage<MaterialShaderImage>(obj); }
+// @func 0x0085A704 hkxTextureFile::~hkxTextureFile
+void destroyTextureFile(void* obj) { destroyImage<TextureFileImage>(obj); }
+// @func 0x0085A650 hkxTextureFile::~hkxTextureFile (deleting)
+void destroyAndFreeTextureFile(void* obj) { destroyAndFreeImage<TextureFileImage>(obj); }
+// @func 0x0085A944 hkxTextureInplace::~hkxTextureInplace
+void destroyTextureInplace(void* obj) { destroyImage<TextureInplaceImage>(obj); }
+// @func 0x0085AA04 hkxTextureInplace::~hkxTextureInplace (deleting)
+void destroyAndFreeTextureInplace(void* obj) { destroyAndFreeImage<TextureInplaceImage>(obj); }
+// @func 0x00858F98 hkxSkinBinding::~hkxSkinBinding
+void destroySkinBinding(void* obj) { destroyImage<SkinBindingImage>(obj); }
+// @func 0x00859100 hkxSkinBinding::~hkxSkinBinding (deleting)
+void destroyAndFreeSkinBinding(void* obj) { destroyAndFreeImage<SkinBindingImage>(obj); }
+
+// hkxMeshSection: vertex buffer, index buffers, material and user channels.
+namespace {
+struct MeshSectionImage {
+    ObjectHeader header;
+    OptionalRef vertexBuffer;            // +0x08
+    Array<OptionalRef> indexBuffers;     // +0x0C
+    OptionalRef material;                // +0x18
+    Array<OptionalRef> userChannels;     // +0x1C
+};
+// hkpShapeInfo: the shape, then its child shape names and transforms.
+struct ShapeInfoImage {
+    ObjectHeader header;
+    OptionalRef shape;                   // +0x08
+    bool isHierarchicalCompound;         // +0x0C
+    bool hkdShapesCollected;
+    Array<StringPtr> childShapeNames;    // +0x10
+    Array<Matrix4> childTransforms;      // +0x1C
+};
+// A list of counted references released explicitly (front to back) by the owner's
+// destructor body; the storage goes with the member.
+struct ReferenceList : Array<const ReferencedObject*> {
+    void releaseAll()
+    {
+        for (int i = 0; i < size(); ++i) {
+            if ((*this)[i])
+                (*this)[i]->removeReference();
+        }
+    }
+};
+// hkpPhysicsData: the world construction info and the physics systems.
+struct PhysicsDataImage {
+    ObjectHeader header;
+    const ReferencedObject* worldCinfo;   // +0x08
+    ReferenceList systems;                // +0x0C
+    ~PhysicsDataImage()
+    {
+        if (worldCinfo)
+            worldCinfo->removeReference();
+        systems.releaseAll();
+    }
+};
+// hkpPhysicsSystem: bodies, constraints, actions and phantoms (released in the
+// order bodies, phantoms, constraints, actions), then its name.
+struct PhysicsSystemImage {
+    ObjectHeader header;
+    ReferenceList rigidBodies;   // +0x08
+    ReferenceList constraints;   // +0x14
+    ReferenceList actions;       // +0x20
+    ReferenceList phantoms;      // +0x2C
+    StringPtr name;              // +0x38
+    ~PhysicsSystemImage()
+    {
+        rigidBodies.releaseAll();
+        phantoms.releaseAll();
+        constraints.releaseAll();
+        actions.releaseAll();
+    }
+};
+} // namespace
+// @func 0x00858150 hkxMeshSection::~hkxMeshSection
+void destroyMeshSection(void* obj) { destroyImage<MeshSectionImage>(obj); }
+// @func 0x00858358 hkxMeshSection::~hkxMeshSection (deleting)
+void destroyAndFreeMeshSection(void* obj) { destroyAndFreeImage<MeshSectionImage>(obj); }
+// @func 0x0087F9E0 hkpShapeInfo::~hkpShapeInfo
+void destroyShapeInfo(void* obj) { destroyImage<ShapeInfoImage>(obj); }
+// @func 0x0087FB48 hkpShapeInfo::~hkpShapeInfo (deleting)
+void destroyAndFreeShapeInfo(void* obj) { destroyAndFreeImage<ShapeInfoImage>(obj); }
+// @func 0x009DF0A8 hkpPhysicsData::~hkpPhysicsData
+void destroyPhysicsData(void* obj) { destroyImage<PhysicsDataImage>(obj); }
+// @func 0x009DEF78 hkpPhysicsData::~hkpPhysicsData (deleting)
+void destroyAndFreePhysicsData(void* obj) { destroyAndFreeImage<PhysicsDataImage>(obj); }
+// @func 0x0092CC88 hkpPhysicsSystem::~hkpPhysicsSystem
+void destroyPhysicsSystem(void* obj) { destroyImage<PhysicsSystemImage>(obj); }
+// @func 0x0092C960 hkpPhysicsSystem::~hkpPhysicsSystem (deleting)
+void destroyAndFreePhysicsSystem(void* obj) { destroyAndFreeImage<PhysicsSystemImage>(obj); }
 
 // @func 0x0085516C hkxAnimatedMatrix::~hkxAnimatedMatrix
 void destroyHkxAnimatedMatrix(void* obj) { destroyImage<OwnedArrayImage<Matrix4, 8>>(obj); }
@@ -790,6 +993,8 @@ struct IndexBufferImage {
     Array<std::uint32_t> field_18;
 };
 } // namespace
+// @func 0x00856AF8 hkxIndexBuffer::~hkxIndexBuffer
+void destroyIndexBuffer(void* obj) { destroyImage<IndexBufferImage>(obj); }
 // @func 0x00856D04 hkxIndexBuffer::~hkxIndexBuffer (deleting)
 void destroyAndFreeIndexBuffer(void* obj) { destroyAndFreeImage<IndexBufferImage>(obj); }
 
@@ -801,6 +1006,8 @@ struct SparselyAnimatedBoolImage {
     Array<std::uint32_t> field_14;
 };
 } // namespace
+// @func 0x008592F0 hkxSparselyAnimatedBool::~hkxSparselyAnimatedBool
+void destroySparselyAnimatedBool(void* obj) { destroyImage<SparselyAnimatedBoolImage>(obj); }
 // @func 0x008594D4 hkxSparselyAnimatedBool::~hkxSparselyAnimatedBool (deleting)
 void destroyAndFreeSparselyAnimatedBool(void* obj) { destroyAndFreeImage<SparselyAnimatedBoolImage>(obj); }
 

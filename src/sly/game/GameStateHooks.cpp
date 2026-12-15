@@ -186,7 +186,8 @@ void TargetingSetFlag921(entity::EntityComponent* targeting)
 uint32_t CharacterDefName(const entity::Entity*) { return 0; }
 int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
 void EntitySetVisible(entity::Entity*, bool) {}
-gameplay::Minigame* CreateLevelMode2(SlyGame&) { return nullptr; }
+// The level mode 2 (0x00787E74): no owner entity.
+gameplay::Minigame* CreateLevelMode2(SlyGame& game) { return new gameplay::MinigameB206A8(&game, nullptr); }
 // The system-cracker level mode (0x0047DD68 / 0x00497600 inline): built from
 // the level's mechanic block (level params +0x1C) with no owner entity.
 gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params)

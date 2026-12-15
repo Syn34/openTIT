@@ -281,6 +281,31 @@ void Body::RemoveEntityListener(const void* key)
                             m_entityListeners.end());
 }
 
+// @func 0x0091A2CC hkpEntity::getNumConstraints
+int Body::NumConstraints() const
+{
+    if (!GetWorld())
+        return 0;
+    const auto& constraints = GetWorld()->Constraints();
+    return int(std::count_if(constraints.begin(), constraints.end(),
+                             [this](const Constraint* c) { return c->Involves(this); }));
+}
+
+// NOTE: the original reads the master list first, then the slave list; the port keeps
+// one world-wide list and picks the index-th constraint that involves this body.
+// @func 0x0091A784 hkpEntity::getConstraint
+// @func 0x0091A7D8 hkpEntity::getConstraint (const)
+Constraint* Body::GetConstraint(int index) const
+{
+    if (!GetWorld())
+        return nullptr;
+    for (Constraint* c : GetWorld()->Constraints()) {
+        if (c->Involves(this) && index-- == 0)
+            return c;
+    }
+    return nullptr;
+}
+
 void Body::FireContact(ContactPointEvent& event)
 {
     // A listener can remove listeners while it runs: call through keys.

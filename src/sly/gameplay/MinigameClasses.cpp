@@ -3404,6 +3404,27 @@ void MinigameB20630::Slot12() {}
 // @func 0x0077ED00 MinigameB20630::Slot16
 bool MinigameB20630::Slot16() { return g_value10854AC <= 0.0f; }
 
+// @func 0x00787E74 MinigameB206A8::MinigameB206A8
+// No director script; flags1C bit 0 is set. NOTE: the array at +0x924
+// starts with a growth step of 4 (the console's +0x92A).
+MinigameB206A8::MinigameB206A8(SlyGame* gameIn, void* ownerIn) : Minigame(gameIn, 0, 0, ownerIn)
+{
+    flags1C |= 1u;
+}
+
+// TODO(0x003E7D78 MinigameB206A8::OnMessage)
+bool MinigameB206A8::OnMessage(const Message& message)
+{
+    (void)message;
+    return true;
+}
+// TODO(0x003E43B0 MinigameB206A8::Slot12)
+void MinigameB206A8::Slot12() {}
+// TODO(0x003E6058 MinigameB206A8::Reset)
+void MinigameB206A8::Reset() {}
+// TODO(0x003E6698 MinigameB206A8::Slot21)
+void MinigameB206A8::Slot21() {}
+
 // @func 0x0077CF7C MinigameB206A8::~MinigameB206A8
 // @func 0x0077ED4C MinigameB206A8::~MinigameB206A8 (deleting)
 MinigameB206A8::~MinigameB206A8() = default;

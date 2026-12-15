@@ -7,10 +7,7 @@
 #include <cstdint>
 
 #include "middleware/havok/hkArray.h"
-
-namespace hk {
-class ReferencedObject;
-}
+#include "middleware/havok/hkReferencedObject.h"
 
 namespace hk::breakable {
 
@@ -65,16 +62,22 @@ struct ExtendedMeshShapeView : ShapeHeader {
     const ShapesSubpart* shapesSubparts;  // +0xC4
 };
 
-// hkpBreakableMaterial: strength plus a type/flags word.
-class Material {
+// hkpBreakableMaterial: strength plus a type/flags word, and an optional
+// reference-counted properties object.
+class Material : public hk::ReferencedObject {
 public:
-    virtual ~Material() = default;
+    Material() = default;
+    Material(const Material&) = delete;
+    Material& operator=(const Material&) = delete;
+    // Drops the reference on the properties.
+    ~Material() override;
 
 protected:
     float m_strength = 0.0f;               // +0x08
     std::uint16_t m_flags = 0;             // +0x0C
     std::uint8_t m_numBitsPerSubpart = 0;  // +0x0E
     std::uint8_t m_typeAndFlags = 0;       // +0x0F (type in the high nibble)
+    hk::ReferencedObject* m_properties = nullptr;   // +0x10
 };
 
 // hkpSimpleBreakableMaterial: one material for the whole body.
@@ -87,24 +90,46 @@ public:
     SimpleMaterial(FinishLoading, bool finishing);
     // A new reference-counted copy.
     SimpleMaterial* duplicate() const;
+};
 
-private:
-    hk::ReferencedObject* m_properties = nullptr;   // +0x10
+// hkpBreakableMultiMaterial::InverseMapping: for each sub-material, the range of
+// sub-shape ids that use it.
+class InverseMapping : public hk::ReferencedObject {
+public:
+    struct Descriptor {
+        std::uint16_t firstSubShapeIndex;
+        std::uint16_t numSubShapes;
+    };
+    ~InverseMapping() override;
+    // Deleting destructor: destroys and returns the object's memory to the heap.
+    static void destroyAndFree(InverseMapping* mapping);
+
+    Array<Descriptor> m_descriptors;     // +0x08
+    Array<std::uint32_t> m_subShapeIds;  // +0x14
 };
 
 // hkpBreakableMultiMaterial: the sub-materials, indexed by the shape's material indices.
 class MultiMaterial : public Material {
+public:
+    // Drops the inverse mapping and every sub-material (last to first).
+    ~MultiMaterial() override;
+    // Deleting destructors of the multi-material and of its shape-specific
+    // subclasses (none of which add members).
+    static void destroyAndFree(MultiMaterial* material);
+
 protected:
     Material* subMaterial(MaterialIndex index) const { return m_subMaterials[index]; }
     // Appends one index per key, found by `indexOf`.
     template <typename IndexOf>
     static void appendIndices(const Array<ShapeKey>& keys, Array<MaterialIndex>& out, IndexOf indexOf);
 
-    Material** m_subMaterials = nullptr;   // +0x14
+    Array<Material*> m_subMaterials;            // +0x14
+    InverseMapping* m_inverseMapping = nullptr; // +0x20
 };
 
 class StaticCompoundMaterial : public MultiMaterial {
 public:
+    ~StaticCompoundMaterial() override;
     // Shape keys of a static compound become instance (sub-shape) ids.
     void convertShapeKeysToSubShapeIds(Array<ShapeKey>& keys) const;
     MaterialIndex getSubShapeMaterialIndex(const StaticCompoundShapeView& shape, std::uint32_t subShapeId) const;
@@ -115,6 +140,7 @@ public:
 
 class ListShapeMaterial : public MultiMaterial {
 public:
+    ~ListShapeMaterial() override;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;
     Material* getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const;
     void getSubShapeMaterialIndices(const ShapeHeader& shape, const Array<ShapeKey>& keys,
@@ -123,6 +149,7 @@ public:
 
 class ExtendedMeshMaterial : public MultiMaterial {
 public:
+    ~ExtendedMeshMaterial() override;
     // Shape keys keep only their subpart bits.
     void convertShapeKeysToSubpartKeys(Array<ShapeKey>& keys) const;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;

@@ -267,6 +267,10 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x00895318 hkpExtendedMeshShape::Subpart::Subpart(hkFinishLoadedObjectFlag)
 // @func 0x00895324 hkpExtendedMeshShape::ShapesSubpart::ShapesSubpart(hkFinishLoadedObjectFlag)
 // @func 0x009179EC hkpBreakableMultiMaterial::hkpBreakableMultiMaterial(hkFinishLoadedObjectFlag)
+// ...and the shape-specific multi-materials built on it, which add nothing:
+// @func 0x00918890 hkpStaticCompoundShapeBreakableMaterial::hkpStaticCompoundShapeBreakableMaterial(hkFinishLoadedObjectFlag)
+// @func 0x00919218 hkpExtendedMeshShapeBreakableMaterial::hkpExtendedMeshShapeBreakableMaterial(hkFinishLoadedObjectFlag)
+// @func 0x00919A98 hkpListShapeBreakableMaterial::hkpListShapeBreakableMaterial(hkFinishLoadedObjectFlag)
 // Filters whose finish constructors only install their vtables:
 // @func 0x009D6D38 hkpGroupCollisionFilter::hkpGroupCollisionFilter(hkFinishLoadedObjectFlag)
 // @func 0x009D5680 hkpConstrainedSystemFilter::hkpConstrainedSystemFilter(hkFinishLoadedObjectFlag)

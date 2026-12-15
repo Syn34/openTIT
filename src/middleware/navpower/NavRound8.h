@@ -222,9 +222,10 @@ struct SwappableHeader {
 
 struct RangeSettings {
     float range_0;
-    uint32_t field_4;
-    uint8_t enabled_8, flag_9, flag_A;
-    Vec3 vector_C;
+    float arriveRadius_4;  // when > 0: being this close to the goal counts as arrived
+    uint8_t enabled_8, flag_9;
+    uint8_t checkFacing_A;  // arriving also needs the facing to match vector_C
+    Vec3 vector_C;          // facing wanted at the goal
     uint8_t flag_18;
     void Init();  // range = 2 * context value, vector = default
 };

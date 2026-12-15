@@ -1,6 +1,8 @@
 // World helper objects; see hkWorldComponents.h.
 #include "middleware/havok/hkWorldComponents.h"
 
+#include "middleware/havok/hkMemory.h"
+
 namespace hk {
 
 // @func 0x009436C8 hkpSimulation::hkpSimulation
@@ -19,6 +21,37 @@ void DefaultWorldMaintenanceMgr::init(Simulation& simulation) const
 
 // @func 0x009C5298 hkpDefaultToiResourceMgr::hkpDefaultToiResourceMgr
 DefaultToiResourceMgr::DefaultToiResourceMgr() : m_scratchPadCapacity(128 * 1024) {}
+
+namespace {
+// Default priority class tables: the class each collidable quality type falls in,
+// and the share of the TOI solver given to each class.
+const std::uint8_t kDefaultPriorityClassMap[8] = {0, 0, 0, 0, 1, 2, 0, 0};
+const float kDefaultPriorityClassRatios[3] = {0.3333f, 0.3333f, 0.3333f};
+} // namespace
+
+// @func 0x009C53D8 hkpDefaultToiResourceMgr::beginToiAndSetupResources
+int DefaultToiResourceMgr::beginToiAndSetupResources(ToiResources& resources)
+{
+    resources.scratchPadSize = m_scratchPadCapacity;
+    m_scratchPadSize = m_scratchPadCapacity;
+    resources.scratchPad = MemoryRouter::getInstance().solver().bufAlloc(m_scratchPadSize);
+
+    resources.numToiSolverIterations = 3;
+    resources.numForcedToiFinalSolverIterations = 1000;
+    resources.maxNumActiveRigidBodiesInSubspace = 1000;
+    resources.maxNumConstraintsInSubspace = 1000;
+    resources.minPriorityToProcess = 3;
+    resources.maxNumEntities = 4;
+    resources.priorityClassMap = kDefaultPriorityClassMap;
+    resources.priorityClassRatios = kDefaultPriorityClassRatios;
+    return 0;
+}
+
+// @func 0x009C52E4 hkpDefaultToiResourceMgr::endToiAndFreeResources
+void DefaultToiResourceMgr::endToiAndFreeResources(const ToiResources& resources)
+{
+    MemoryRouter::getInstance().solver().bufFree(resources.scratchPad, m_scratchPadSize);
+}
 
 // @func 0x00979A04 hkpSimpleConstraintContactMgr::Factory::Factory
 SimpleConstraintContactMgrFactory::SimpleConstraintContactMgrFactory(sly::physics::World* world) : m_world(world) {}

@@ -30,8 +30,9 @@ struct SurfaceContact {
     const SlopeSettings* settings_4;
     uint8_t pad_8[0xC - 0x8];
     float angle_C;           // heading angle (radians) in the area frame
-    float scale_10;
-    uint8_t pad_14[0x1C - 0x14];
+    float scale_10;          // NOTE: the mover reads this as its current turn rate (rad/s)
+    float field_14;
+    float targetTurnRate_18; // turn rate (rad/s) requested by client motion
     small3::Mat44 frame_1C;  // area frame (see BuildAreaFrame)
     uint8_t pad_5C[0x74 - 0x5C];
     small3::QuatWxyz previousRotation_74;
@@ -92,7 +93,7 @@ private:
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavLocked.h"
-#include "middleware/navpower/NavMover.h"
+#include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavReplayRead.h"
@@ -344,8 +345,8 @@ struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     uint8_t flag_24 = 0;
 };
 extern uint32_t g_behaviourCategory;  // NOTE: allocation category at 0x011AE8BC
-struct WalkerBehavior {
-    virtual ~WalkerBehavior() = default;
+struct WalkerBehavior : navpower::MoverBehaviour {
+    ~WalkerBehavior() override = default;
     // `start` carries the start position at +0x30.
     WalkerBehavior(const uint8_t* start, WalkerOwner* owner);
 
@@ -406,8 +407,8 @@ struct BehaviourContext {
     AgentBlock* agent_4;
 };
 // Puppet behaviour (vtable 0x00F2C760, 0x34 bytes): the client drives the mover directly.
-struct PuppetBehavior {
-    virtual ~PuppetBehavior() = default;
+struct PuppetBehavior : navpower::MoverBehaviour {
+    ~PuppetBehavior() override = default;
     BehaviourContext* context_4;
     AgentBlock* agent_8;
     Vec3 position_C;                 // from the start transform
@@ -421,7 +422,7 @@ struct OwnedObject {  // destroyed through vtable slot 1
     virtual void Slot0() {}
     virtual void Destroy() = 0;
 };
-struct JumpingBehavior : small::Base00F2C668 {
+struct JumpingBehavior : small::Base00F2C668, navpower::MoverBehaviour {
     ~JumpingBehavior() override;
     uint8_t* agentState_4;           // agent block + 0x88
     BehaviourContext* context_8;
@@ -830,8 +831,8 @@ struct BehaviourAgent {
 
 // Behaviour holding the agent where it stands (vtable 0x00F2C7D8, 0x6C bytes).
 // NOTE: small3::DeferringBehaviour views the same object.
-struct DeferringBehaviorObject {
-    virtual ~DeferringBehaviorObject() = default;
+struct DeferringBehaviorObject : navpower::MoverBehaviour {
+    ~DeferringBehaviorObject() override = default;
     // Places the agent at the start transform's position on `area` and either probes the
     // ground there or, with `snapToStart`, keeps the start height.
     DeferringBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent, bool snapToStart);
@@ -855,8 +856,8 @@ DeferringBehaviorObject* NewDeferringBehavior(const small3::Mat44& start, area::
                                               BehaviourAgent* agent, bool snapToStart);
 
 // "MoveInDirection" behaviour (vtable 0x00F2C8D8, 0x38 bytes).
-struct MoveInDirectionBehaviorObject {
-    virtual ~MoveInDirectionBehaviorObject() = default;
+struct MoveInDirectionBehaviorObject : navpower::MoverBehaviour {
+    ~MoveInDirectionBehaviorObject() override = default;
     // Places the agent at the start transform's position on `area` and probes the ground.
     MoveInDirectionBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);
 
@@ -881,7 +882,7 @@ struct BehaviourSlots {
     JumpingBehavior* jumping_C = nullptr;
     DeferringBehaviorObject* deferring_10 = nullptr;
     PuppetBehavior* puppet_14 = nullptr;
-    void* active_18 = nullptr;
+    navpower::MoverBehaviour* active_18 = nullptr;
     // Destroys the current behaviour and creates the one for `mode` at `start` (unknown
     // modes leave no behaviour).
     void SetMode(int32_t mode, const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);

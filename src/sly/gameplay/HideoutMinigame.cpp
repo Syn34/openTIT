@@ -5,6 +5,8 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
+#include "ape/core/ApeBitFlags.h"
+#include "sly/game/AudioVoices.h"
 #include "ape/level/ApeGui.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeBase.h"
@@ -12,6 +14,7 @@
 #include "sly/anim/AnimController.h"
 #include "sly/camera/CameraMode.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/ComponentHooks.h"
 #include "sly/entity/Entity.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/GameCamera.h"
@@ -38,7 +41,14 @@
 #include "ape/world/ApeProcAnim.h"
 #include "sly/camera/CameraSettings.h"
 
+#include "sly/camera/CameraModes.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeSceneSetup.h"
+#include "sly/game/ObjectHelpers.h"
+#include "ape/math/ApeMath.h"
 #include <algorithm>
+#include <cmath>
+#include "sly/game/GameMath.h"
 
 namespace sly {
 namespace gameplay {
@@ -1265,8 +1275,8 @@ bool HideoutMinigame::OnMessage(const Message& message)
                 if (costumeTurnTime >= costumeTurnDuration) {
                     costumeTurnTime = 0.0f;
                     costumeTurnDuration = 0.0f;
-                    field_100[0] = 0.0f;   // console global 0x01164AFC
-                    field_100[1] = 0.0f;
+                    field_100 = 0.0f;   // console global 0x01164AFC
+                    costumeSpin = 0.0f;
                 }
                 costumeTurnTime += dt;
             }
@@ -1734,10 +1744,454 @@ bool HideoutMinigame::UpdateJobList()
     return false;
 }
 
-// TODO(0x003C3810 HideoutMinigame::UpdateCharacterView)
-void HideoutMinigame::UpdateCharacterView(float dt) { (void)dt; }
-// TODO(0x003C25C8 HideoutMinigame::UpdateCostumeView)
-bool HideoutMinigame::UpdateCostumeView(float dt) { (void)dt; return false; }
+// @func 0x003C3810 HideoutMinigame::UpdateCharacterView
+void HideoutMinigame::UpdateCharacterView(float dt)
+{
+    constexpr uint32_t kDef_Sly = 0xB69A798Cu;               // Sly's entity definition
+    constexpr uint32_t kCharacter_Sly = 0x00014120u;         // Sly's station name hash
+    constexpr uint32_t kLevel_StartAsSly = 0x46C660F7u;      // NOTE: the level the "start as Sly" prompt is for
+    constexpr uint32_t kNotifyFlag_StartAsSly = 14;          // shown once (PlayerProgress::notifyBits)
+    constexpr uint32_t kState_PromptYes = 0x72BAA908u;       // prompt element states
+    constexpr uint32_t kState_PromptNo = 0x760D227Au;
+    constexpr float kMarkerHalfTime = 0.35f;
+    constexpr float kMarkerDrop = 0.1f;
+    game::JobManager* jobs = game::GetJobManager();
+
+    // The character view object eases towards its target. Over a character
+    // the current stage plays it hides (fading out); the station's marker
+    // shows once it arrived. Otherwise it shows, fading in.
+    characterBlend += dt;
+    if (ape::world::ApeObj* object = BoundObject(script, kVar_CharacterView)) {
+        ape::Matrix34 frame = object->GetLocal();
+        const float t = EaseInOut(std::min(characterBlend * 4.0f, 1.0f));
+        frame.translation = Lerp(characterView.position, characterView.target, t);
+        object->SetLocalTransform(frame);
+        const Station& selected = stations[selectedStation];
+        const bool isGeometry = object->GetType() == ape::world::kObjType_GeomInstance;
+        if (jobs->CurrentStageUsesCharacter(ape::HashNameNoCase(selected.config->field_04))) {
+            object->SetVisible(false, true);
+            if (t >= 1.0f) {
+                object->SetVisible(false, true);
+                if (selected.marker)
+                    selected.marker->SetVisible(true, true);
+            } else {
+                object->SetVisible(true, true);
+            }
+            if (isGeometry)
+                object->VirtualSlot13(uint8_t(int((1.0f - t) * 255.0f)), true);
+        } else {
+            if (isGeometry && object->m_byteA8 < 0xFF)
+                object->VirtualSlot13(uint8_t(int(t * 255.0f)), true);
+            object->SetVisible(true, true);
+        }
+    }
+
+    // The selected station's marker bobs over its point: down by 0.1 over
+    // 0.35 s, then back up.
+    {
+        Station& station = stations[selectedStation];
+        ape::world::ApeObj* point = nullptr;
+        if (station.marker && station.marker->IsVisible())
+            point = ape::world::FindInstance(station.config->field_E0, 0);
+        if (point) {
+            ape::Matrix34 frame = point->GetWorld();
+            const float t = EaseInOut(std::clamp(station.markerTime / kMarkerHalfTime, 0.0f, 1.0f));
+            if (station.markerPhase == 1)
+                frame.translation.y -= (1.0f - t) * kMarkerDrop;
+            else if (station.markerPhase == 0)
+                frame.translation.y -= t * kMarkerDrop;
+            station.marker->SetLocalTransform(frame);
+            if (station.markerTime > kMarkerHalfTime) {
+                station.markerPhase = station.markerPhase == 0 ? 1 : 0;
+                station.markerTime = 0.0f;
+            }
+            station.markerTime += dt;
+        }
+    }
+
+    // Prompt answers. "No" (input 8) closes the prompt and brings the hints
+    // back; "yes" (input 6) acts on it.
+    auto closePrompt = [&](uint32_t state) {
+        if (hud::HudObject* prompt = hud::Find(kHud_Prompt))
+            prompt->SetScriptState(state);
+        hud::ShowByName(kHud_Prompt, false, true, false);
+    };
+    auto showStatus = [] {
+        if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+            status->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTintColor);
+    };
+    auto showSwitchHints = [] {
+        hud::ShowTextByName(0.0f, kHud_Buttons[0], "$HIDEOUT_BUTTON_LEFT", true, false, nullptr, kNoTintColor);
+        hud::ShowTextByName(0.0f, kHud_Buttons[1], "$HIDEOUT_BUTTON_RIGHT", true, false, nullptr, kNoTintColor);
+    };
+    auto showThiefNetTitle = [] {
+        hud::ShowTextByName(0.0f, kHud_ThiefNetTitle, "$BUTTON_TRIANGLE $HIDEOUT_THIEFNET_TITLE", true, false,
+                            nullptr, kNoTintColor);
+    };
+    auto answerNo = [&] {
+        closePrompt(kState_PromptNo);
+        showStatus();
+        showSwitchHints();
+        showThiefNetTitle();
+        promptKind = 0;
+    };
+    // "Yes" to a prompt that sends the hideout on by itself (SwitchViews).
+    auto answerYesAuto = [&](uint32_t flag) {
+        closePrompt(kState_PromptYes);
+        showStatus();
+        showSwitchHints();
+        promptKind = 0;
+        std::fill(std::begin(pressed), std::end(pressed), false);
+        flags618 = (flags618 & ~(kFlag_AutoLeft | kFlag_AutoRight | kFlag_AutoRight2)) | flag;
+    };
+    // The prompt element asks `text` (status and switch hints hide).
+    auto ask = [&](const char* text, int32_t kind) {
+        ShowPrompt(text);
+        promptKind = kind;
+        hud::ShowByName(kHud_Buttons[0], false, true, false);
+        hud::ShowByName(kHud_Buttons[1], false, true, false);
+        hud::ShowByName(kHud_ThiefNetTitle, false, true, false);
+    };
+    auto displayName = [](const StationConfig* cfg) { return cfg->field_86[0] ? cfg->field_86 : cfg->field_04; };
+
+    switch (promptKind) {
+    case 0:
+        if (pressed[kInput_6]) {
+            // X takes the selected character.
+            const Station& station = stations[selectedStation];
+            const StationConfig* cfg = station.config;
+            const uint32_t character = ape::HashNameNoCase(cfg->field_04);
+            ape::ApeBitFlags<uint32_t>& notify = reinterpret_cast<ape::ApeBitFlags<uint32_t>&>(g_game->progress.notifyBits);
+            if (cfg->def != kDef_Sly && jobs->CurrentStageUsesCharacter(kCharacter_Sly) &&
+                g_game->pendingLevelHash == kLevel_StartAsSly && !notify.Test(kNotifyFlag_StartAsSly)) {
+                // Once: Sly has a job here, start as him?
+                notify.Set(kNotifyFlag_StartAsSly, true);
+                ask(ape::TempFormat("%s $HIDEOUT_PROMPT_START_AS_SLY", displayName(cfg)), 5);
+                return;
+            }
+            if (!jobs->CurrentStageUsesCharacter(character)) {
+                if (levelParams->destLevel == 0)
+                    ask(ape::TempFormat("$HIDEOUT_PROMPT_NO_HUB_1 %s $HIDEOUT_PROMPT_NO_HUB_2", displayName(cfg)), 4);
+                else
+                    ask(ape::TempFormat("%s%s $HIDEOUT_PROMPT_JOB_AVAILABLE", cfg->field_45, displayName(cfg)), 1);
+                return;
+            }
+            if (g_mechanicHideoutRestrictSelectionToSly && field_84 == 0 &&
+                ape::StrNCmp(station.entity->def->name, "Sly", 3) != 0)
+                return;
+            audio::PlaySound(hubSound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+            LeaveWithCharacter();
+            return;
+        }
+        break;
+    case 1:   // job available: yes travels
+        if (pressed[kInput_6]) {
+            ShowHint8D2C();
+            LeaveWithCharacter();
+            return;
+        }
+        if (pressed[kInput_8])
+            answerNo();
+        break;
+    case 2:   // ThiefNet: yes opens the laptop page
+        if (pressed[kInput_6]) {
+            closePrompt(kState_PromptYes);
+            promptKind = 0;
+            std::fill(std::begin(pressed), std::end(pressed), false);
+            pressed[kInput_9] = true;
+        } else if (pressed[kInput_8]) {
+            answerNo();
+        }
+        break;
+    case 3:   // replay: to the level board (job page)
+        if (pressed[kInput_6])
+            answerYesAuto(kFlag_AutoRight2);
+        else if (pressed[kInput_8])
+            answerNo();
+        break;
+    case 4:   // time travel / no hub: to the level board (episode page)
+        if (pressed[kInput_6])
+            answerYesAuto(kFlag_AutoRight);
+        else if (pressed[kInput_8])
+            answerNo();
+        break;
+    case 5:   // start as Sly: yes selects Sly's station and takes him
+        if (pressed[kInput_6]) {
+            closePrompt(kState_PromptYes);
+            const uint32_t start = selectedStation;
+            do {
+                if (stations[selectedStation].config->def == kDef_Sly) {
+                    LeaveWithCharacter();
+                    return;
+                }
+                selectedStation = selectedStation + 1 < stations.Count() ? selectedStation + 1 : 0;
+            } while (selectedStation != start);
+            showSwitchHints();
+            showThiefNetTitle();
+            promptKind = 0;
+        } else if (pressed[kInput_8]) {
+            answerNo();
+        }
+        break;
+    case 6:   // arcade unlocked: to the arcade
+        if (pressed[kInput_6])
+            answerYesAuto(kFlag_AutoLeft);
+        else if (pressed[kInput_8])
+            answerNo();
+        break;
+    default:
+        break;
+    }
+
+    // Without a prompt: left / right move to the previous / next station
+    // (during the last started job only to its selectable characters),
+    // triangle turns to the ThiefNet page.
+    const uint32_t from = selectedStation;
+    const int32_t fromPage = int32_t(field_84);
+    if (promptKind != 0 || !(pressed[kInput_2] || pressed[kInput_3] || pressed[kInput_9]))
+        return;
+    if (fromPage == 0) {
+        auto selectable = [&](uint32_t index) {
+            game::Job* job = jobs->currentJob;
+            return !job || job != jobs->LastStartedJob() ||
+                   jobs->HideoutCharacterSelectable(ape::HashNameNoCase(stations[index].config->field_04));
+        };
+        const uint32_t count = stations.Count();
+        if (g_mechanicHideoutThiefNetEnable && pressed[kInput_9]) {
+            field_84 = 1;
+        } else if (pressed[kInput_2]) {
+            do
+                selectedStation = (selectedStation == 0 ? count : selectedStation) - 1;
+            while (!selectable(selectedStation));
+        } else if (pressed[kInput_3]) {
+            do
+                selectedStation = selectedStation + 1 < count ? selectedStation + 1 : 0;
+            while (!selectable(selectedStation));
+        }
+    }
+    if (selectedStation != from || int32_t(field_84) != fromPage)
+        SelectStation(from, selectedStation, fromPage, field_84);
+}
+
+void HideoutMinigame::LeaveWithCharacter()
+{
+    for (uint32_t i = 0; i < stations.Count(); ++i) {
+        if (stations[i].marker)
+            stations[i].marker->SetVisible(false, true);
+    }
+    for (uint32_t var : {kVar_CharacterView, kVar_ArcadeView, kVar_HiddenView, kVar_CostumeView}) {
+        if (ape::world::ApeObj* object = BoundObject(script, var))
+            object->SetVisible(false, true);
+    }
+    SetState(0, 10);
+    SetState(1, 0);
+    ViewChange& change = ChangeData();
+    change.nextView = view;
+    if (field_84 != 0)
+        return;
+    change.scriptState = config->field_0C;
+    game::JobManager* jobs = game::GetJobManager();
+    const uint32_t character = ape::HashNameNoCase(stations[selectedStation].config->field_04);
+    if (jobs->CurrentStageUsesCharacter(character) && jobs->HideoutCharacterFlag09(character)) {
+        change.job = jobs->CurrentStageJobForCharacter(character);
+        change.action = kAction_StartJob;
+    } else {
+        change.action = kAction_Travel;
+    }
+    hud::ShowByName(kHud_Buttons[0], false, true, false);
+    hud::ShowByName(kHud_Buttons[1], false, true, false);
+    hud::ShowByName(kHud_ThiefNetTitle, false, true, false);
+    if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+        status->Show(false, true, false);
+}
+// @func 0x003C25C8 HideoutMinigame::UpdateCostumeView
+bool HideoutMinigame::UpdateCostumeView(float dt)
+{
+    constexpr uint32_t kHud_CostumePanel = 0x9A5E9F1Fu;
+    constexpr uint32_t kScript_Focus = 0xFFD2BF8Au;      // the newly selected cabinet
+    constexpr uint32_t kScript_Examine = 0x24254C10u;    // the cabinet when examined
+    constexpr uint32_t kScript_Release = 0x60844DA3u;    // ... and when let go
+    constexpr float kViewHeight = 2.75f;                 // the view object hovers over the cabinet
+    constexpr float kPi = 3.14159265f;
+    const auto& select = config->costumeSelect;
+    entity::GameCamera* camera = g_game->camera;
+    game::JobManager* jobs = game::GetJobManager();
+    auto playCamera = [&](uint32_t clip) {
+        if (camera)
+            camera->PlayClipByHash(1.0f, 0.0f, 0.0f, clip, 0, false);
+    };
+    auto enterChange = [&] {
+        SetState(0, 10);
+        SetState(1, 0);
+        ChangeData().nextView = view;
+    };
+
+    // The view object eases towards its target, scaling with it.
+    costumeTime += dt;
+    if (ape::world::ApeObj* object = BoundObject(script, kVar_CostumeView)) {
+        if (entity::FindEntity(select.costumes[selectedCostume].instance)) {
+            ape::Matrix34 frame = object->GetLocal();
+            const float t = EaseInOut(std::min(costumeTime / costumeBlend, 1.0f));
+            frame.translation = Lerp(costumeView.position, costumeView.target, t);
+            if (t >= 1.0f) {
+                costumeView.position = costumeView.target;
+                costumeScale = costumeTargetScale;
+            }
+            object->SetLocalTransform(frame);
+            const float scale = costumeScale + (costumeTargetScale - costumeScale) * t;
+            object->SetScale({scale, scale, scale, 0.0f}, true);
+        }
+    }
+
+    // Examining: the right stick turns the costume (with its turning sound).
+    if (costumeMode == 1) {
+        if (entity::Entity* cabinet = entity::FindEntity(select.costumes[selectedCostume].instance)) {
+            CostumeSlot& slot = costumeSlots[selectedCostume];
+            const float stick = FirstAppPlayer().GetAnalog(2);
+            const float input = stick * std::fabs(stick);
+            costumeSpin = ApproachExp(costumeSpin, input, g_mechanicHideoutCostumeRotDampening, dt);
+            if (input != 0.0f) {
+                if (audio::SoundNameHasDef(slot.sound) && slot.voice == 0)
+                    slot.voice = audio::PlaySound(slot.sound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr,
+                                                  nullptr);
+            } else if (slot.voice != 0) {
+                audio::StopVoice(slot.voice, true);
+                slot.voice = 0;
+            }
+            ape::Matrix34 turn;
+            ape::Matrix34RotationY(costumeSpin * kPi * g_mechanicHideoutCostumeRotSpeedController, turn);
+            ape::Matrix34 frame = cabinet->transform;
+            ape::Matrix34MulRotationKeepTranslation(frame, cabinet->transform, turn);
+            ape::Matrix34NormalizeAxes(frame);
+            cabinet->SetTransform(frame);
+            ape::QuatFromMatrix34(slot.rotation, frame);
+        }
+    }
+
+    // Left / right.
+    const uint32_t previous = selectedCostume;
+    if (pressed[kInput_2] || pressed[kInput_3]) {
+        if (costumeMode == 0) {
+            // Cycles through the costumes, skipping to locked ones is refused.
+            uint32_t next = previous;
+            if (pressed[kInput_2])
+                next = previous != 0 ? previous - 1 : (select.count > 0 ? select.count - 1u : 0u);
+            else if (select.count > 0)
+                next = (previous + 1) % select.count;
+            if (jobs->IsJobValueFlagged(select.costumes[next].field_114))
+                selectedCostume = next;
+        } else if (costumeMode == 1) {
+            // While examining: only to a neighbour; the camera follows.
+            uint32_t next = previous;
+            bool left = false;
+            if (pressed[kInput_2] && previous != 0) {
+                next = previous - 1;
+                left = true;
+            } else if (!pressed[kInput_2] && pressed[kInput_3] && previous + 1 < select.count) {
+                next = previous + 1;
+            }
+            if (next != previous && jobs->IsJobValueFlagged(select.costumes[next].field_114)) {
+                CostumeSlot& slot = costumeSlots[previous];
+                if (slot.voice != 0) {
+                    audio::StopVoice(slot.voice, true);
+                    slot.voice = 0;
+                }
+                const LevelParams::CostumeEntry& from = select.costumes[previous];
+                playCamera(left ? from.field_0C : from.field_10);
+                enterChange();
+                ViewChange& change = ChangeData();
+                change.scriptState = 0;
+                change.reenter = true;
+                change.action = kAction_CostumeSelect;
+                selectedCostume = next;
+            }
+        }
+    }
+
+    // A new costume: the panel names it and the view object heads for it.
+    if (selectedCostume != previous) {
+        const LevelParams::CostumeEntry& costume = select.costumes[selectedCostume];
+        if (hud::HudObject* panel = hud::Find(kHud_CostumePanel)) {
+            panel->SetFieldText(costume.uiTitle, 0);
+            panel->SetFieldText(costume.uiDesc, 1);
+        }
+        if (ape::world::ApeObj* object = BoundObject(script, kVar_CostumeView)) {
+            if (entity::Entity* cabinet = entity::FindEntity(costume.instance)) {
+                ape::Vec3 target = cabinet->Position();
+                target.y += kViewHeight;
+                costumeView.target = target;
+                costumeView.position = object->GetLocal().translation;
+                costumeTime = 0.0f;
+                costumeBlend = 0.25f;
+                StartObjectScript(kScript_Focus, components::WorldObjectScriptRef(cabinet->object),
+                                  uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+                costumeSlots[selectedCostume].turning = cabinet;
+            }
+        }
+    }
+
+    const LevelParams::CostumeEntry& costume = select.costumes[selectedCostume];
+    if (pressed[kInput_6]) {
+        // X examines an unlocked costume.
+        if (costumeMode != 0 || !jobs->IsJobValueFlagged(costume.field_114))
+            return true;
+        enterChange();
+        playCamera(costume.field_04);
+        if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+            status->Show(false, true, false);
+        hud::ShowTextByName(-1.0f, kHud_CostumePanel, nullptr, true, false, nullptr, kNoTintColor);
+        if (hud::HudObject* left = hud::Find(kHud_Buttons[0]))
+            left->SetFieldText("$HIDEOUT_BUTTON_BACK", 0);
+        if (hud::HudObject* right = hud::Find(kHud_Buttons[1]))
+            right->SetFieldText("$RSTICK_CIRCLE_ANIM $HIDEOUT_STR_ORBIT", 0);
+        ViewChange& change = ChangeData();
+        change.scriptState = 0;
+        change.action = kAction_CostumeSelect;
+        costumeMode = 1;
+        if (entity::Entity* cabinet = entity::FindEntity(costume.instance)) {
+            StartObjectScript(kScript_Examine, components::WorldObjectScriptRef(cabinet->object),
+                              uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+            CostumeSlot& slot = costumeSlots[selectedCostume];
+            ape::QuatFromMatrix34(slot.targetRotation, cabinet->transform);
+            slot.turning = cabinet;
+        }
+        costumeTargetScale = g_mechanicHideoutCostumeScaleNear;
+        costumeTime = 0.0f;
+        costumeBlend = 0.5f;
+        return true;
+    }
+    if (!pressed[kInput_8] || costumeMode != 1)
+        return false;
+
+    // Back: the costume turns back to its facing (with its sound when it
+    // was turned), the camera returns to the row.
+    CostumeSlot& slot = costumeSlots[selectedCostume];
+    costumeTurnDuration = 0.5f;
+    costumeTargetScale = g_mechanicHideoutCostumeScaleFar;
+    costumeTime = 0.0f;
+    costumeBlend = 0.5f;
+    constexpr float kSame = 1e-5f;
+    const bool turned = std::fabs(slot.rotation.x - slot.targetRotation.x) >= kSame ||
+                        std::fabs(slot.rotation.y - slot.targetRotation.y) >= kSame ||
+                        std::fabs(slot.rotation.z - slot.targetRotation.z) >= kSame ||
+                        std::fabs(slot.rotation.w - slot.targetRotation.w) >= kSame;
+    if (turned && audio::SoundNameHasDef(slot.sound) && slot.voice == 0)
+        slot.voice = audio::PlaySound(slot.sound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+    playCamera(costume.field_08);
+    hud::ShowByName(kHud_CostumePanel, false, true, false);
+    if (hud::HudObject* left = hud::Find(kHud_Buttons[0]))
+        left->SetFieldText("$HIDEOUT_BUTTON_LEFT", 0);
+    if (hud::HudObject* right = hud::Find(kHud_Buttons[1]))
+        right->SetFieldText("$HIDEOUT_BUTTON_RIGHT", 0);
+    if (entity::Entity* cabinet = entity::FindEntity(costume.instance))
+        StartObjectScript(kScript_Release, components::WorldObjectScriptRef(cabinet->object),
+                          uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+    enterChange();
+    ChangeData().scriptState = 0;
+    ChangeData().reenter = true;
+    costumeMode = 0;
+    return true;
+}
 // @func 0x003C1820 HideoutMinigame::UpdateLevelView
 bool HideoutMinigame::UpdateLevelView(float dt)
 {
@@ -1945,8 +2399,450 @@ void HideoutMinigame::UpdateArcadeView(float dt)
         }
     }
 }
-// TODO(0x003BEDA0 HideoutMinigame::UpdateTreasureView)
-bool HideoutMinigame::UpdateTreasureView(float dt) { (void)dt; return false; }
+namespace {
+
+constexpr uint32_t kHud_TreasurePanel = 0x8308308Eu;   // the treasure's title / description
+constexpr uint32_t kObj_TreasureAnchor = 0x3A4506BEu;  // where the held copy goes (in the panel)
+constexpr uint32_t kState_EndScript = 0x00010CBBu;
+
+// Title and description of a treasure (or safe) for the panel.
+// NOTE: on the console the collectible records carry these texts (+0x02 /
+// +0x22 of a treasure record, +0x01 / +0x21 of a safe record); the port's
+// CollectibleRecord does not, so the placeholders the game shows for a
+// record without text are used.
+void TreasureTexts(const entity::Entity* treasure, const char*& title, const char*& desc)
+{
+    (void)game::TreasureRecordOf(treasure);
+    (void)game::SafeRecordOf(treasure);
+    title = "<Title not entered yet>";
+    desc = "<Desc not entered yet>";
+}
+
+// Ends one of the held copy's scripts.
+void EndScript(ape::ApeAnimScriptInstance*& script)
+{
+    if (!script)
+        return;
+    script->SetState(kState_EndScript);
+    script->SetRemoveWhenFinished(true);
+    script = nullptr;
+}
+
+// 0x0077B0D8: the object type is one of the render object types.
+bool IsRenderObject(const ape::world::ApeObj* object)
+{
+    const uint32_t type = object->GetType();
+    return type >= ape::world::kObjType_GeomInstance && type < ape::world::kObjType_EndRenderable;
+}
+
+} // namespace
+
+// @func 0x003BE768 HideoutMinigame::StepTreasureSelection
+void HideoutMinigame::StepTreasureSelection(uint32_t& group, uint32_t& index) const
+{
+    constexpr uint32_t kGroups = Mechanic::kTreasureGroups;
+    constexpr uint32_t kPerGroup = Mechanic::kTreasuresPerGroup;
+    const entity::Entity* current = treasures[treasureGroup][treasureIndex];
+    if (!current)
+        return;
+    const uint32_t startGroup = treasureGroup;
+    const uint32_t startIndex = treasureIndex;
+    // The closest treasure among the slots accepted by `take`.
+    auto nearest = [&](auto take) {
+        float best = 3.402823e38f;
+        const ape::Vec3 from = current->Position();
+        for (uint32_t g = 0; g < kGroups; ++g) {
+            for (uint32_t i = 0; i < kPerGroup; ++i) {
+                const entity::Entity* t = treasures[g][i];
+                if (!t || !take(g, i))
+                    continue;
+                const ape::Vec3 at = t->Position();
+                const float dx = at.x - from.x, dy = at.y - from.y, dz = at.z - from.z;
+                const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (d < best) {
+                    best = d;
+                    group = g;
+                    index = i;
+                }
+            }
+        }
+    };
+    if (pressed[kInput_2]) {          // along the shelf, back
+        if (startIndex == 0)
+            return;
+        for (index = startIndex; index-- > 0;)
+            if (treasures[startGroup][index])
+                return;
+        index = startIndex;
+        nearest([&](uint32_t g, uint32_t i) { return g != startGroup && i < startIndex; });
+    } else if (pressed[kInput_3]) {   // along the shelf, on
+        if (startIndex >= kPerGroup - 1)
+            return;
+        for (index = startIndex + 1; index < kPerGroup; ++index)
+            if (treasures[startGroup][index])
+                return;
+        index = startIndex;
+        nearest([&](uint32_t g, uint32_t i) { return g != startGroup && i > startIndex; });
+    } else if (pressed[kInput_5]) {   // to the next shelf
+        if (startGroup >= kGroups - 1)
+            return;
+        for (group = startGroup + 1; group < kGroups; ++group)
+            if (treasures[group][startIndex])
+                return;
+        group = startGroup;
+        nearest([&](uint32_t g, uint32_t) { return g > startGroup; });
+    } else if (pressed[kInput_4]) {   // to the previous shelf
+        if (startGroup == 0)
+            return;
+        for (group = startGroup; group-- > 0;)
+            if (treasures[group][startIndex])
+                return;
+        group = startGroup;
+        nearest([&](uint32_t g, uint32_t) { return g < startGroup; });
+    }
+}
+
+void HideoutMinigame::MoveTreasureCamera(const entity::Entity* treasure, float duration)
+{
+    entity::GameCamera* camera = g_game->camera;
+    treasureMode = 1;
+    treasureCamFrom = camera->transform.translation;
+    ape::QuatFromMatrix34(treasureCamFromRotation, camera->transform);
+    const float* cameraPos = g_mechanicHideoutTreasureCameraPos.Get();
+    treasureCamTo = {cameraPos[0], cameraPos[1], cameraPos[2], 0.0f};
+    if (treasure) {
+        // Looks at the treasure from the camera point, level with it.
+        const ape::Vec3 at = treasure->Position();
+        treasureCamTo.y = at.y + g_mechanicHideoutTreasureCameraOffset;
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        ape::Vec3 forward;
+        ape::Vec3Sub(forward, at, treasureCamTo);
+        ape::Vec3Normalize(forward);
+        frame.zAxis = forward;
+        ape::Vec3Cross(frame.xAxis, ape::world::kWorldIdentity.yAxis, frame.zAxis);
+        ape::Vec3Cross(frame.yAxis, frame.zAxis, frame.xAxis);
+        ape::Matrix34NormalizeAxes(frame);
+        ape::QuatFromMatrix34(treasureCamToRotation, frame);
+    } else {
+        treasureCamToRotation = treasureCamFromRotation;
+    }
+    treasureCamTime = 0.0f;
+    treasureCamNextMode = 2;
+    treasureCamDuration = duration;
+}
+
+// @func 0x003BEDA0 HideoutMinigame::UpdateTreasureView
+bool HideoutMinigame::UpdateTreasureView(float dt)
+{
+    constexpr uint32_t kScript_HeldIdle = 0x84AA4EEEu;
+    constexpr uint32_t kScript_FlyIn = 0x25F71EBFu;
+    constexpr uint32_t kScript_FlyBack = 0x98ECD0D4u;
+    constexpr uint32_t kScript_Selected = 0x2CA603BBu;   // on the newly selected treasure
+    constexpr uint32_t kScript_ZoomIn = 0xCA5F3A64u;
+    constexpr uint32_t kScript_ZoomOut = 0xF60311A7u;
+    constexpr uint32_t kClip_Selected = 0x9CD94DEFu;
+    constexpr uint32_t kHeldLightGroups = 0xD020u;
+    constexpr float kPi = 3.14159265f;
+    entity::GameCamera* camera = g_game->camera;
+    auto showHints = [](const char* left, const char* right) {
+        if (hud::HudObject* element = hud::Find(kHud_Buttons[0]))
+            element->SetFieldText(left, 0);
+        if (hud::HudObject* element = hud::Find(kHud_Buttons[1]))
+            element->SetFieldText(right, 0);
+    };
+    auto setHiddenViewVisible = [&](bool visible) {
+        if (ape::world::ApeObj* object = BoundObject(script, kVar_HiddenView))
+            object->SetVisible(visible, true);
+    };
+    auto showStatus = [](const char* text, hud::HudObject* linked) {
+        if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+            status->ShowText(-1.0f, text, true, false, linked, kNoTintColor);
+    };
+
+    // The held copy flies between the shelf and the panel's anchor.
+    hud::HudObject* panel = shownTreasure ? hud::Find(kHud_TreasurePanel) : nullptr;
+    ape::world::ApeObj* anchor = panel ? FindInHierarchy(panel->object, kObj_TreasureAnchor) : nullptr;
+    if (anchor && (heldState == 1 || heldState == 3)) {
+        const bool flyingIn = heldState == 1;
+        if (flyingIn)
+            setHiddenViewVisible(false);
+        ape::Vec3 toPosition;
+        ape::Vec4 toRotation;
+        if (flyingIn) {
+            toPosition = anchor->GetWorld().translation;
+            ape::QuatFromMatrix34(toRotation, anchor->GetWorld());
+        } else {
+            toPosition = field_4D0.translation;
+            ape::QuatFromMatrix34(toRotation, field_4D0);
+        }
+        const float t = EaseInOut(std::min(heldTime / g_mechanicHideoutTreasureTransTime, 1.0f));
+        const ape::Vec3 position = Lerp(heldFrom, toPosition, t);
+        ape::Vec4 rotation;
+        ape::QuatSlerp(rotation, heldFromRotation, toRotation, t);
+        const float mult = g_mechanicHideoutTreasureScaleMult;
+        heldCurrentScale = flyingIn ? heldScale + (mult - heldScale) * t : mult + (heldScale - mult) * t;
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, rotation, position);
+        ape::Matrix34NormalizeAxes(frame);
+        shownTreasure->SetLocalTransform(frame);
+        heldTime += dt;
+        if (t >= 1.0f && flyingIn) {
+            heldState = 2;
+            heldTime = 0.0f;
+            heldIdleScript = StartObjectScript(kScript_HeldIdle, components::WorldObjectScriptRef(shownTreasure), 0, true);
+            if (heldIdleScript)
+                heldIdleScript->SetRemoveWhenFinished(false);
+            EndScript(flyInScript);
+        } else if (t >= 1.0f) {
+            // Back on the shelf: the shelf treasure shows again.
+            if (entity::Entity* treasure = treasures[treasureGroup][treasureIndex])
+                treasure->SetVisible(true, true, true, true);
+            heldState = 0;
+            heldTime = 0.0f;
+            if (shownTreasure) {
+                shownTreasure->SetVisible(false, true);
+                shownTreasure->Release();
+                shownTreasure = nullptr;
+            }
+            showHints("$HIDEOUT_BUTTON_BACK", "$HIDEOUT_BUTTON_SELECT");
+            EndScript(flyBackScript);
+            setHiddenViewVisible(true);
+        }
+    } else if (anchor && heldState == 2) {
+        // Held: back or a d-pad move sends it back; else the stick turns it.
+        pendingIndex = treasureIndex;
+        pendingGroup = treasureGroup;
+        StepTreasureSelection(pendingGroup, pendingIndex);
+        const bool moved = pendingIndex != treasureIndex || pendingGroup != treasureGroup;
+        if (pressed[kInput_8] || moved) {
+            if (moved)
+                treasureMovePending = true;
+            heldState = 3;
+            heldTime = 0.0f;
+            heldFrom = shownTreasure->GetLocal().translation;
+            ape::QuatFromMatrix34(heldFromRotation, shownTreasure->GetLocal());
+            EndScript(heldIdleScript);
+            flyBackScript = StartObjectScript(kScript_FlyBack, components::WorldObjectScriptRef(shownTreasure), 0, true);
+            if (flyBackScript)
+                flyBackScript->SetRemoveWhenFinished(false);
+            hud::ShowByName(kHud_TreasurePanel, false, true, false);
+            if (!treasureMovePending && hud::Find(kHud_StatusElement)) {
+                const char* title;
+                const char* desc;
+                TreasureTexts(treasures[treasureGroup][treasureIndex], title, desc);
+                showStatus(title, hud::Find(kHud_TreasurePanel));
+            }
+        } else {
+            const AppPlayer& pad = FirstAppPlayer();
+            const float pitch = pad.GetAnalog(3);
+            const float yaw = pad.GetAnalog(2);
+            float input[2] = {pitch * std::fabs(pitch), yaw * std::fabs(yaw)};
+            if (input[0] == 0.0f && input[1] == 0.0f)
+                input[1] = g_mechanicHideoutTreasureRotSpeedDefault;   // turns slowly by itself
+            for (int axis = 0; axis < 2; ++axis)
+                heldSpin[axis] = ApproachExp(heldSpin[axis], input[axis], g_mechanicHideoutTreasureRotDampening, dt);
+            ape::Matrix34 frame = shownTreasure->GetLocal();
+            const ape::Vec3 at = anchor->GetWorld().translation;
+            ape::Matrix34 turn;
+            ape::Matrix34RotationY(heldSpin[1] * kPi * g_mechanicHideoutTreasureRotSpeedController, turn);
+            ape::Matrix34PostMultiply(frame, turn);
+            ape::Matrix34RotationX(heldSpin[0] * kPi * g_mechanicHideoutTreasureRotSpeedController, turn);
+            ape::Matrix34PostMultiply(frame, turn);
+            frame.translation = at;
+            shownTreasure->SetLocalTransform(frame);
+        }
+    }
+
+    // The hidden view object eases over the selected treasure.
+    treasureView.time += dt;
+    if (ape::world::ApeObj* object = BoundObject(script, kVar_HiddenView);
+        object && treasures[treasureGroup][treasureIndex]) {
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        frame.translation = Lerp(treasureView.position, treasureView.target,
+                                 EaseInOut(std::min(treasureView.time * 4.0f, 1.0f)));
+        object->SetLocalTransform(frame);
+    }
+
+    // While the camera moves, a d-pad move and X are remembered.
+    if (treasureMode == 1 && heldState == 0) {
+        if (!treasureMovePending) {
+            pendingIndex = treasureIndex;
+            pendingGroup = treasureGroup;
+            StepTreasureSelection(pendingGroup, pendingIndex);
+            if (pendingIndex != treasureIndex || pendingGroup != treasureGroup)
+                treasureMovePending = true;
+        }
+        if (!selectLatched)
+            selectLatched = pressed[kInput_6];
+    }
+
+    // Close to a treasure: a d-pad move (or the remembered one) selects the
+    // neighbour and the camera turns to it.
+    if (treasureMode == 2 && heldState == 0) {
+        uint32_t index = treasureMovePending ? pendingIndex : treasureIndex;
+        uint32_t group = treasureMovePending ? pendingGroup : treasureGroup;
+        if (!treasureMovePending)
+            StepTreasureSelection(group, index);
+        if (index != treasureIndex || group != treasureGroup || treasureMovePending) {
+            treasureIndex = index;
+            treasureGroup = group;
+            entity::Entity* treasure = treasures[group][index];
+            if (treasure) {
+                if (ape::world::ApeObj* object = BoundObject(script, kVar_HiddenView)) {
+                    ape::Vec3 at = treasure->Position();
+                    at.y += g_mechanicHideoutTreasureIconOffset;
+                    treasureView.target = at;
+                    treasureView.position = object->GetLocal().translation;
+                    treasureView.time = 0.0f;
+                }
+                StartObjectScript(kScript_Selected, components::WorldObjectScriptRef(treasure->object),
+                                  uint32_t(reinterpret_cast<uintptr_t>(treasure->animController)), true);
+                // NOTE: slot 32 (+0x80) is called with the selected clip; the
+                // port names that slot SetTimeScale.
+                treasure->SetTimeScale(kClip_Selected, true);
+            }
+            MoveTreasureCamera(treasure, g_mechanicHideoutTreasureCameraRotTime);
+            const char* title;
+            const char* desc;
+            TreasureTexts(treasure, title, desc);
+            if (hud::HudObject* element = hud::Find(kHud_TreasurePanel)) {
+                element->SetFieldText(title, 0);
+                element->SetFieldText(desc, 1);
+            }
+            showStatus(title, nullptr);
+        }
+        treasureMovePending = false;
+    }
+
+    // The treasure camera's move.
+    if (treasureMode == 1) {
+        const float t = EaseInOut(std::min(treasureCamTime / treasureCamDuration, 1.0f));
+        ape::Vec4 rotation;
+        ape::QuatSlerp(rotation, treasureCamFromRotation, treasureCamToRotation, t);
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, rotation, Lerp(treasureCamFrom, treasureCamTo, t));
+        ape::Matrix34NormalizeAxes(frame);
+        if (!thiefNetCamera) {
+            thiefNetCamera = new camera::FixedCameraMode(camera, frame, camera->fov, nullptr);
+            camera->PushMode(-1.0f, thiefNetCamera, true);
+        } else {
+            static_cast<camera::FixedCameraMode*>(thiefNetCamera)->SetView(frame);
+        }
+        treasureCamTime += dt;
+        if (t >= 1.0f) {
+            treasureCamTime = 0.0f;
+            treasureMode = treasureCamNextMode;
+            if (treasureMode == 2)
+                setHiddenViewVisible(true);
+        }
+    }
+
+    if (shownTreasure && IsRenderObject(shownTreasure)) {
+        shownTreasure->SetScale({heldCurrentScale, heldCurrentScale, heldCurrentScale, 0.0f}, true);
+        shownTreasure->MarkDirty();
+    }
+
+    const bool selectInput = pressed[kInput_6] || (treasureMovePending && treasureMode != 1) || selectLatched;
+    if (!selectInput) {
+        if (!(pressed[kInput_8] && treasureMode == 2 && heldState == 0))
+            return false;
+        // Back: the camera returns to where it was before the treasure.
+        MoveTreasureCamera(nullptr, g_mechanicHideoutTreasureCameraTransTime);
+        treasureCamTo = field_560.translation;
+        ape::QuatFromMatrix34(treasureCamToRotation, field_560);
+        treasureCamNextMode = 0;
+        setHiddenViewVisible(false);
+        showStatus(game::GetJobManager()->CountJobBits() ? "$HIDEOUT_AREA_TREASURE" : "$HIDEOUT_AREA_NO_TREASURES",
+                   hud::Find(kHud_TreasurePanel));
+        showHints("$HIDEOUT_BUTTON_LEFT", "$HIDEOUT_BUTTON_RIGHT");
+        StartObjectScript(kScript_ZoomOut, nullptr, 0, true);
+        SetState(0, 1);
+        return false;
+    }
+
+    if (treasureMode == 0) {
+        // X: the camera moves to the selected treasure.
+        entity::Entity* treasure = pressed[kInput_6] ? treasures[treasureGroup][treasureIndex] : nullptr;
+        if (!treasure)
+            return true;
+        const char* title;
+        const char* desc;
+        TreasureTexts(treasure, title, desc);
+        if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+            status->ShowTimed(-1.0f, title, false, nullptr, kNoTintColor);
+        field_560 = camera->transform;
+        MoveTreasureCamera(treasure, g_mechanicHideoutTreasureCameraTransTime);
+        showHints("$HIDEOUT_BUTTON_BACK", "$HIDEOUT_BUTTON_SELECT");
+        StartObjectScript(kScript_ZoomIn, nullptr, 0, true);
+        SetState(0, 9);
+        return true;
+    }
+    if (treasureMode != 2 || heldState != 0)
+        return true;
+
+    // Close to a treasure, X: a copy flies from the shelf into the panel.
+    selectLatched = false;
+    if (treasureMovePending) {
+        if (pendingIndex != treasureIndex || pendingGroup != treasureGroup)
+            return true;
+        treasureMovePending = false;
+    }
+    if (hud::HudObject* status = hud::Find(kHud_StatusElement))
+        status->Show(false, true, false);
+    hud::ShowTextByName(-1.0f, kHud_TreasurePanel, nullptr, true, false, nullptr, kNoTintColor);
+    hud::HudObject* treasurePanel = hud::Find(kHud_TreasurePanel);
+    entity::Entity* treasure = treasures[treasureGroup][treasureIndex];
+    ape::world::ApeObj* to = treasurePanel ? FindInHierarchy(treasurePanel->object, kObj_TreasureAnchor) : nullptr;
+    if (to && treasure && treasure->object) {
+        if (shownTreasure)
+            shownTreasure->Release();
+        shownTreasure = treasure->object->Clone(ape::world::kClone_Children | ape::world::kClone_04);
+        if (shownTreasure) {
+            // The copy is drawn by the HUD 3D view; its scale makes up for
+            // the two views' different fields of view.
+            constexpr float kRadToDeg = 57.2958f;
+            const float scale =
+                (g_game->hud3dView->fov * kRadToDeg - g_game->mainView->fov * kRadToDeg) / 100.0f + 1.0f;
+            if (IsRenderObject(shownTreasure)) {
+                auto* render = static_cast<ape::world::ApeRenderObj*>(shownTreasure);
+                render->SetLightGroupMask(kHeldLightGroups);
+                shownTreasure->SetScale({scale, scale, scale, 0.0f}, true);
+                render->m_flags141 |= 0x02;   // dynamic
+            }
+            ape::world::AddToDynamicObjects(shownTreasure, true);
+            // The treasure's frame as seen by the main camera, re-expressed
+            // in the HUD 3D view and pushed back to match the scale.
+            ape::Matrix34 frame = treasure->object->GetLocal();
+            ape::Matrix34PostMultiply(frame, g_game->mainView->view);
+            ape::Matrix34PostMultiply(frame, g_game->hud3dView->camera);
+            const ape::Vec3 eye = g_game->hud3dView->camera.translation;
+            ape::Vec3 offset;
+            ape::Vec3Sub(offset, frame.translation, eye);
+            const float distance = ape::Vec3Length(offset);
+            ape::Vec3 dir = offset;
+            ape::Vec3Normalize(dir);
+            frame.translation = {eye.x + dir.x * distance * scale, eye.y + dir.y * distance * scale,
+                                 eye.z + dir.z * distance * scale, 0.0f};
+            shownTreasure->SetLocalTransform(frame);
+            heldState = 1;
+            field_4D0 = frame;
+            heldFrom = frame.translation;
+            ape::QuatFromMatrix34(heldFromRotation, frame);
+            heldScale = scale;
+            flyInScript = StartObjectScript(kScript_FlyIn, components::WorldObjectScriptRef(shownTreasure), 0, true);
+            if (flyInScript)
+                flyInScript->SetRemoveWhenFinished(false);
+            treasure->SetVisible(false, true, true, true);
+            const char* title;
+            const char* desc;
+            TreasureTexts(treasure, title, desc);
+            treasurePanel->SetFieldText(title, 0);
+            treasurePanel->SetFieldText(desc, 1);
+        }
+    }
+    showHints("$HIDEOUT_BUTTON_BACK", "$RSTICK_CIRCLE_ANIM $HIDEOUT_STR_ORBIT");
+    return true;
+}
 // TODO(0x003C7950 HideoutMinigame::UpdateState6)
 bool HideoutMinigame::UpdateState6(float dt) { (void)dt; return false; }
 // @func 0x003C6EA8 HideoutMinigame::UpdateState7

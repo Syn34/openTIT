@@ -370,6 +370,8 @@ bool PlayMoverApplyClientMotion(RecordReader& r);
 bool PlayMoverGetDesiredMotion(RecordReader& r);
 bool PlayMoverTurnToEnd(RecordReader& r);
 bool PlayMoverSwapToDefaultJump(RecordReader& r);
+bool PlayMoverStop(RecordReader& r);
+bool PlayMoverMoveInDirection(RecordReader& r);
 bool PlayRepulsorSetRadiusData(RecordReader& r);
 bool PlayNavigatorSetTune(RecordReader& r);
 }  // namespace navpower::replay

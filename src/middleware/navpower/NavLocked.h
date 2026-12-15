@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <mutex>
 
-#include "middleware/navpower/NavMover.h"
+#include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavReplaySpecs.h"

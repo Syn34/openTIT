@@ -47,7 +47,7 @@ void QueryHook::Query(uint32_t* out) const {
 namespace navpower {
 // @func 0x006A5DE0 Mover::NotifyTarget
 void Mover::NotifyTarget(void* target) {
-    if (listener_2F8) listener_2F8->SetTarget(target);
+    if (behaviours_2F4.walker_4) behaviours_2F4.walker_4->SetTarget(target);
 }
 }  // namespace navpower
 
@@ -368,7 +368,7 @@ void DeferringBehaviour::QueryMode(int32_t* out) const {
 namespace navpower {
 // @func 0x006A60B0 Mover::IsFast
 bool Mover::IsFast() const {
-    if (speedPolicy_2FC) return speedPolicy_2FC->IsFast();
+    if (behaviours_2F4.moveInDirection_8) return behaviours_2F4.moveInDirection_8->IsFast();
     return speed_2D8 > 2.0f;
 }
 
@@ -376,8 +376,8 @@ static const small::Vec3 kNoGoalPoint{0.0f, 0.0f, 0.0f};  // NOTE: global at 0x0
 
 // @func 0x006A21E8 Mover::SyncTimerWhenOverlapping
 void Mover::SyncTimerWhenOverlapping(Mover& other) {
-    const small::Vec3 a = behaviour_30C->Position();
-    const small::Vec3 b = other.behaviour_30C->Position();
+    const small::Vec3 a = behaviours_2F4.active_18->Position();
+    const small::Vec3 b = other.behaviours_2F4.active_18->Position();
     const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
     auto extent = [](const replay::MoverTune* t) {
@@ -385,7 +385,7 @@ void Mover::SyncTimerWhenOverlapping(Mover& other) {
     };
     if (extent(activeTune_2F0) + extent(other.activeTune_2F0) <= dist) return;
     float shared;
-    if (mode_2F4 == kMoverModeNormal && other.mode_2F4 == kMoverModeNormal)
+    if (behaviours_2F4.mode_0 == kMoverModeNormal && other.behaviours_2F4.mode_0 == kMoverModeNormal)
         shared = std::max(timer_2C8, other.timer_2C8);
     else
         shared = small::GetSystemTimeScale();
@@ -400,7 +400,7 @@ bool Mover::GetGoal(small3::GoalInfo* out) const {
         out->field_4 = 0;
         out->point = kNoGoalPoint;
     }
-    return behaviour_30C ? behaviour_30C->GetGoal(out) : false;
+    return behaviours_2F4.active_18 ? behaviours_2F4.active_18->GetGoal(out) : false;
 }
 }  // namespace navpower
 

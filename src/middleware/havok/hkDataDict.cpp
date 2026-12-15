@@ -244,18 +244,18 @@ void RealArrayView::setAll(const float* values, int n)
 // @func 0x0080FC30 VariableIntArrayImplementation::getUnderlyingStorage
 int VariableIntArray::getUnderlyingStorage(Storage& out) const
 {
-    if (!m_isWide)
-        fillStorage(out, StorageType::Int32, m_ints, m_numInts, sizeof(std::int32_t));
+    if (m_width == kNarrow)
+        fillStorage(out, StorageType::Int32, m_ints.data(), m_ints.size(), sizeof(std::int32_t));
     else
-        fillStorage(out, StorageType::Int64, m_wideInts, m_numWideInts, sizeof(std::int64_t));
+        fillStorage(out, StorageType::Int64, m_wideInts.data(), m_wideInts.size(), sizeof(std::int64_t));
     return kSuccess;
 }
 
 // @func 0x0080FD00 VariableIntArrayImplementation::setInt
 void VariableIntArray::setInt(int index, int value)
 {
-    if (!m_isWide)
-        m_ints[index] = value;
+    if (m_width == kNarrow)
+        m_ints.data()[index] = value;
     else
         setInt64(index, value);
     m_modified = true;
@@ -264,7 +264,27 @@ void VariableIntArray::setInt(int index, int value)
 void VariableIntArray::setInt64(int index, std::int64_t value)
 {
     // Only reached once the array is wide (the 32-to-64-bit widening is not modelled).
-    m_wideInts[index] = value;
+    m_wideInts.data()[index] = value;
+}
+
+// @func 0x008113FC VariableIntArrayImplementation::reserve
+void VariableIntArray::reserve(int n)
+{
+    if (m_width == kNarrow)
+        m_ints.reserve(allocator(), n);
+    else if (m_width == kWide)
+        m_wideInts.reserve(allocator(), n);
+}
+
+// @func 0x00812230 VariableIntArrayImplementation::setSize
+void VariableIntArray::setSize(int n)
+{
+    if (m_width == kNarrow)
+        m_ints.setSize(allocator(), n);
+    else if (m_width == kWide)
+        m_wideInts.setSize(allocator(), n);
+    if (n == 0)
+        m_modified = false;
 }
 
 // --- struct arrays -------------------------------------------------------------------

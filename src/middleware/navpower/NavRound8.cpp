@@ -199,19 +199,19 @@ BufferOwnerF2C2C0::~BufferOwnerF2C2C0() { buffer_4.Release(); }
 namespace navpower {
 // @func 0x006A6408 Mover::ApplyPuppetRot
 void Mover::ApplyPuppetRot(const small::Vec4& rot) {
-    if (mode_2F4 != kMoverModePuppet) {
+    if (behaviours_2F4.mode_0 != kMoverModePuppet) {
         async::ReportError("SetPuppetRot() ignored (called while not in puppet mode)\n");
         return;
     }
-    puppet_308->SetPuppetRot(rot);
+    behaviours_2F4.puppet_14->SetPuppetRot(rot);
 }
 // @func 0x006A6478 Mover::ApplyPuppetPos
 void Mover::ApplyPuppetPos(const small::Vec3& pos) {
-    if (mode_2F4 != kMoverModePuppet) {
+    if (behaviours_2F4.mode_0 != kMoverModePuppet) {
         async::ReportError("SetPuppetPos() ignored (called while not in puppet mode)\n");
         return;
     }
-    puppet_308->SetPuppetPos(pos);
+    behaviours_2F4.puppet_14->SetPuppetPos(pos);
 }
 }  // namespace navpower
 
@@ -235,9 +235,9 @@ void SwappableHeader::ToggleByteOrder() {
 // @func 0x006A2334 RangeSettings::Init
 void RangeSettings::Init() {
     range_0 = small2::GetCurrentContextValue() * 2.0f;
-    field_4 = 0;
+    arriveRadius_4 = 0;
     enabled_8 = 1;
-    flag_9 = flag_A = 0;
+    flag_9 = checkFacing_A = 0;
     flag_18 = 0;
     vector_C = small::g_defaultVector;
 }

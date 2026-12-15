@@ -463,26 +463,70 @@ void GskBaseAgentTim::warpTime(float oldTime, float newTime)
     m_separatingNormal = Vector4{};
 }
 
-GskBaseAgentPoints::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
+GskCache::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
 {
-    for (int i = 0; i < m_numContactPoints; ++i) {
-        if (m_points[i].id == id)
-            return &m_points[i];
+    for (int i = 0; i < m_cache.m_numContactPoints; ++i) {
+        if (m_cache.m_points[i].id == id)
+            return &m_cache.m_points[i];
     }
     return nullptr;
+}
+
+// @func 0x008F2490 hkpGskBaseAgent::removePoint
+void GskBaseAgentPoints::removePoint(ContactPointId id)
+{
+    if (GskCache::CachePoint* point = findPoint(id))
+        m_cache.removePoint(int(point - m_cache.m_points));
+}
+
+// @func 0x009AAE90 hkpGskCache::removePoint
+void GskCache::removePoint(int index)
+{
+    --m_numContactPoints;
+    m_points[index] = m_points[m_numContactPoints];
+
+    // Which vertices do the remaining points still use?
+    bool used[kMaxVertices] = {};
+    for (int p = 0; p < m_numContactPoints; ++p) {
+        const CachePoint& point = m_points[p];
+        const int numVertices = point.dimA + point.dimB;
+        for (int v = 0; v < numVertices && v < 4; ++v)
+            used[point.vertices[v]] = true;
+    }
+
+    // Compact the vertex list, remembering each old vertex's new index. A vertex that
+    // is dropped maps to the index of the next kept one (only its count matters).
+    const int numVertices = m_numVertsA + m_numVertsB;
+    std::uint8_t remap[kMaxVertices + 1] = {};
+    int kept = 0;
+    for (int v = 0; v < numVertices; ++v) {
+        remap[v] = std::uint8_t(kept);
+        if (used[v])
+            m_vertices[kept++] = m_vertices[v];
+    }
+    remap[numVertices] = std::uint8_t(kept);
+
+    const int keptA = remap[m_numVertsA];
+    m_numVertsA = std::uint8_t(keptA);
+    m_numVertsB = std::uint8_t(kept - keptA);
+
+    for (int p = 0; p < m_numContactPoints; ++p) {
+        for (std::uint8_t& vertex : m_points[p].vertices)
+            vertex = remap[vertex & (kMaxVertices - 1)];
+    }
 }
 
 // @func 0x008F22EC hkpGskBaseAgent::commitPotential
 void GskBaseAgentPoints::commitPotential(ContactPointId newId)
 {
-    if (CachePoint* point = findPoint(kPotentialId))
+    if (GskCache::CachePoint* point = findPoint(kPotentialId))
         point->id = newId;
 }
 
 // @func 0x008F2368 hkpGskBaseAgent::createZombie
 void GskBaseAgentPoints::createZombie(ContactPointId id)
 {
-    if (CachePoint* point = findPoint(id)) {
+    if (GskCache::CachePoint* point = findPoint(id)) {
         point->dimA = 0;
         point->dimB = 0;
     }

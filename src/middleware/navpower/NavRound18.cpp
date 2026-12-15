@@ -183,6 +183,81 @@ void InitLockedDefaults(LockedDefaults* d) {
     d->flag_D = false;
 }
 
+// @func 0x006A559C InitMoverTune
+void InitMoverTune(replay::MoverTune* t) {
+    float unit = small2::GetCurrentContextValue();
+    t->autoCreateObstacle_50 = false;
+    t->pathCreation_84 = {true, false, false};
+    t->radius_8 = {unit * 0.25f, unit * 0.05f, unit * 0.05f};
+    t->obstacle_58.affectedLayers = 0xFFFFFFFFu;
+    t->obstacle_58.penalty = 15.0f;
+    t->obstacle_58.blockageFlags = 0xFFFF;
+    t->pad_70[0] = 0;
+    t->cautionSpeedX_30 = 1.0f;
+    t->tightTurnDegrees_34 = 90.0f;
+    t->autoObstacleDelay_54 = 0.5f;
+
+    LockedDefaults jumper;  // JumperTune
+    InitLockedDefaults(&jumper);
+    t->jumpSpeed_88 = jumper.distance_0;
+    t->arcFraction_8C = jumper.factor_4;
+    t->turnBeforeJumpAngle_90 = jumper.angle_8;
+    t->keepSpeedWhenSwapToDefault_94 = jumper.flag_C;
+    t->onlyJumpToEndPoint_95 = jumper.flag_D;
+
+    t->exitPuppetInObstacles_98 = false;
+    t->repulsionConstraintMode_9C = 0;
+    t->probeForGround_A0 = true;
+    t->probeInterval_A4 = 0.25f;
+    t->useCircularApproach_B4 = false;
+    t->preferredTurningRadius_B8 = 0.0f;
+    t->tetherDist_BC = small2::GetCurrentContextValue() * 2.0f;
+    t->returnDelay_C0 = 2.0f;
+    {
+        api::NavLock lock;
+        t->whenMovingAngle_C4 = 110.0f;
+        t->whenStoppedAngle_C8 = 45.0f;
+        t->turnSpeed_CC = 360.0f;
+        t->accelAngle_D0 = 0.0f;
+        t->slideSpinThreshold_D4 = 0.25f;
+        t->enableUTurn_D8 = false;
+    }
+    t->surfaceOrientThreshold_E8 = 60.0f;
+    t->alwaysVerticalOnAutoGen_EC = true;
+    t->surfaceOrientSlerpTime_F0 = 0.5f;
+    InitFollowerTune(&t->follower_100);
+
+    api::NavLock lock;
+    unit = small2::GetCurrentContextValue();
+    t->maxSpeedFraction_4 = 2.0f;
+    t->speed_0 = unit * 2.0f;
+    t->radius_8 = {unit * 0.25f, unit * 0.05f, unit * 0.05f};
+    t->bulk_14 = 1.0f;
+    t->cruiseAcc_18 = unit * 2.0f;
+    t->initialAcc_DC = 0.0f;
+    t->startStopAcc_1C = unit * 5.0f;
+    t->outerCushionAcc_E0 = unit * 3.0f;
+    t->repulsorType_20 = 0;
+    t->innerCushionAcc_E4 = unit * 10.0f;
+    t->flockAcc_24 = unit * 0.2f;
+    t->maxFlockAccDist_28 = unit * 5.0f;
+    t->pathAcc_2C = unit;
+    t->sidestepFraction_F4 = 0.2f;
+    t->ignoreUpsideDownMovers_118 = false;
+    t->backpedalFraction_38 = 1.2f;
+    t->planLayer_3C = 0;
+    t->pathSharingPenalty_40 = 0.0f;
+    t->maxPathSharingPenalty_44 = 0.0f;
+    t->obstacleMode_48 = 0;
+    t->obstacleBlockageFlags_4C = 0xFFFF;
+    t->repulsorBlockageFlags_78 = 0xFFFFFFFFu;
+    t->repulsorIdentityFlags_7C = 0xFFFFFFFFu;
+    t->linkUsageFlags_80 = 0xFFFFFFFFu;
+    t->allowDetour_B0 = false;
+    t->areaUsageFlags_F8 = 0xFFFFFFFFu;
+    t->clientMotion_FC = false;
+}
+
 // @func 0x006A8F6C MoveRequest::Init
 void MoveRequest::Init() {
     vector_4 = small::g_defaultVector;

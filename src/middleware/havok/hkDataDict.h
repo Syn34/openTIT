@@ -220,22 +220,51 @@ private:
     int m_size;
 };
 
+// A Havok array whose buffer belongs to a data world's allocator, growing the way the
+// data-world arrays do (at least doubling).
+template <typename T>
+class WorldElements : public hk::ArrayBase {
+public:
+    T* data() const { return static_cast<T*>(m_data); }
+    void reserve(hk::MemoryAllocator& alloc, int n)
+    {
+        const int cap = capacity();
+        if (cap < n)
+            hk::ArrayBase::reserve(alloc, n > 2 * cap ? n : 2 * cap, int(sizeof(T)));
+    }
+    // Resize to n; new elements are zero.
+    void setSize(hk::MemoryAllocator& alloc, int n)
+    {
+        reserve(alloc, n);
+        for (int i = m_size; i < n; ++i)
+            data()[i] = T{};
+        m_size = n;
+    }
+};
+
 // Integers kept 32 bits wide until a value needs 64 bits.
 class VariableIntArray {
 public:
+    enum Width : int { kNarrow = 0, kWide = 1 };
+
     virtual ~VariableIntArray() = default;
     int getUnderlyingStorage(Storage& out) const;
     void setInt(int index, int value);
     virtual void setInt64(int index, std::int64_t value);
+    // Room for n integers in the storage of the current width.
+    void reserve(int n);
+    // Resize to n (new integers are zero); an emptied array also drops its
+    // modified mark.
+    void setSize(int n);
 
 private:
-    int m_isWide = 0;               // +0x10 non-zero once 64-bit storage is used
-    std::int32_t* m_ints = nullptr; // +0x14
-    int m_numInts = 0;
-    std::uint8_t pad1C[4];
-    std::int64_t* m_wideInts = nullptr;   // +0x20
-    int m_numWideInts = 0;
-    std::uint8_t pad28[4];
+    hk::MemoryAllocator& allocator() const { return *m_world->allocator; }
+
+    std::uint8_t pad04[8];
+    DataWorld* m_world = nullptr;   // +0x0C
+    int m_width = kNarrow;          // +0x10
+    WorldElements<std::int32_t> m_ints;       // +0x14
+    WorldElements<std::int64_t> m_wideInts;   // +0x20
     bool m_modified = false;        // +0x2C
 };
 

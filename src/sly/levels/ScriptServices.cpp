@@ -175,7 +175,13 @@ void EntitySetStatusBits(WorldObject* entity, uint32_t mask, bool set) { (void)e
 void EntitySetOutline(WorldObject* entity, const ape::xml::Color8& color, float thickness) { (void)entity; (void)color; (void)thickness; }
 void ObjectSetOutline(ape::ApeRefCounted* object, const ape::xml::Color8& color, float thickness) { (void)object; (void)color; (void)thickness; }
 void GameWorldSetPlayerEntity(int playerIndex, uint32_t entityDef, bool flag) { (void)playerIndex; (void)entityDef; (void)flag; }
-bool EntityHasClassFlag3(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
+// Inline in the script commands (no address): tests `mask` against the second
+// word of the entity type bitset (Entity +0xC4, type bits 32..63).
+bool EntityHasClassFlag3(const WorldObject* entity, uint32_t mask)
+{
+    const entity::Entity* e = reinterpret_cast<const entity::Entity*>(entity);
+    return e && (e->typeBits[1] & mask) != 0;
+}
 void MountableAttachPlayer(WorldObject* mount, WorldObject* player)
 {
     // Only the mountable interactive props (entity type bit 62) take riders.

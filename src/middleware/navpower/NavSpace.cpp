@@ -9,6 +9,8 @@
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSpaces.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavReplay.h"
 
 namespace navpower {
 
@@ -150,6 +152,18 @@ void SystemStart() {
     CreateSpaceRegistry();
     r23::g_systemComponents->Start();
     if (lock) lock->unlock();
+}
+
+// @func 0x00679608 NewSpace
+refs::RefPtr NewSpace() {
+    api::NavLock lock;
+    SpaceRegistry* registry = reinterpret_cast<spaces::SpaceSystem*>(small::g_navSystem)->state_2C;
+    const int32_t id = registry->nextSpaceId_14++;
+    replay::LogCreateSpace(id);
+    Space* space = CreateSpace(registry->spaces_0, id);
+    refs::RefPtr ref{nullptr};
+    ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(space));  // block at +4
+    return ref;
 }
 
 }  // namespace navpower
