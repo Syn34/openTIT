@@ -3,6 +3,7 @@
 #include "sly/levels/GameServices.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/EntityHooks.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/Upgrades.h"
@@ -63,7 +64,8 @@ void CharacterAttachTo(WorldObject* character, WorldObject* target, const uint32
 void EntitySetAttachMode(WorldObject* entity, int mode) { (void)entity; (void)mode; }
 void CharacterBlendMotion(WorldObject* character, float value, bool flag) { (void)character; (void)value; (void)flag; }
 
-WorldObject* PlayerEntity() { return nullptr; }
+// Player 0's character (inlined g_game->players[0].character read in the original).
+WorldObject* PlayerEntity() { return reinterpret_cast<WorldObject*>(entity::PlayerEntity(0)); }
 WorldObject* GameCamera() { return nullptr; }
 void CameraSetEase(WorldObject* camera, float value) { (void)camera; (void)value; }
 void CameraSetEaseRate(WorldObject* camera, float rate) { (void)camera; (void)rate; }

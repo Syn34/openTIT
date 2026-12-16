@@ -106,6 +106,8 @@ float RotationBetween(const ape::Vec3& a, const ape::Vec3& b, ape::Vec3& axis);
 // Runs one simulation step of a bone chain and writes the bones back into
 // the skeleton (0x00284860).
 void SolveProcAnimJob(ProcAnimJob& job);
+// Hands the chain to the job system (0x00456E48); see ProcAnim.cpp.
+void StartProcAnimJob(ProcAnimJob& job);
 
 // Waits until no procedural animation job is in flight (0x00286300). The
 // port solves on the calling thread, so nothing is ever pending here.

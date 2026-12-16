@@ -104,7 +104,7 @@ void BeginUnfold(UnfoldFrame& f, const Area* first) {
 void CrossEdge(UnfoldFrame& f, const small3::PolygonEdgeRef& edge) {
     const Area* from = reinterpret_cast<const Area*>(edge.polygon);
     const uint32_t i = static_cast<uint32_t>(edge.index);
-    const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(from->Edges()[i].link_0));
+    const Area* next = from->Edges()[i].link_0;
     const Vec3& p0 = from->Corner(i);
     const Vec3& p1 = from->Corner((i + 1) % from->EdgeCount());
     const Vec3 q0 = f.Unfold(p0);
@@ -144,20 +144,18 @@ Area* CopyAreaUnfolded(const Area* area, const Area* prev, Area* prevCopy, const
     area::InitAreaHeader(*copy, f.Unfold(area->center_10), area->radius_1C, edgeCount,
                          (area->ids_30 & 0x80000000u) != 0, (area->flags_28 >> 7) & 0x3FFFF,
                          area->PlanLayer(), area->GraphIndex(), area->includeBits_24, area->NormalVertex());
-    *cursor += 0x38;
-    uint8_t* const nextCopy = *cursor + edgeCount * Area::kEdgeSize;
-    const auto asLink = [](const void* p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); };
+    *cursor += sizeof(Area);
+    const auto* nextCopy = reinterpret_cast<const Area*>(*cursor + edgeCount * sizeof(Area::Edge));
     Area::Edge* out = copy->MutableEdges();
     for (uint32_t i = 0; i < edgeCount; ++i) {
         const Area::Edge& src = area->Edges()[i];
-        out[i].link_0 = 0;
+        out[i].link_0 = nullptr;
         out[i].corner_4 = f.Unfold(src.corner_4);
         out[i].pad_10[0] = 0xFFFF0000u | (src.pad_10[0] & 0xFFFu);
         out[i].pad_10[1] = 0;
-        // NOTE: links keep the original's 32-bit pointer words (see Area::Edge::link_0).
-        if (prev && src.link_0 == asLink(prev)) out[i].link_0 = asLink(prevCopy);
-        if (next && src.link_0 == asLink(next)) out[i].link_0 = asLink(nextCopy);
-        *cursor += Area::kEdgeSize;
+        if (prev && src.link_0 == prev) out[i].link_0 = prevCopy;
+        if (next && src.link_0 == next) out[i].link_0 = nextCopy;
+        *cursor += sizeof(Area::Edge);
     }
     return copy;
 }

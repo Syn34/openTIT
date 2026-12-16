@@ -70,8 +70,18 @@ struct ProcessCollisionOutput {
     };
     // hkpProcessCollisionOutput::PotentialInfo (console +0xCA0, optional).
     struct PotentialInfo {
+        static constexpr int kMaxContacts = 64;
         PotentialContact* firstFreePotentialContact = nullptr;    // +0x00
         ProcessCdPoint** firstFreeRepresentativeContact = nullptr;   // +0x04 one per agent
+        ProcessCdPoint* representativeContacts[kMaxContacts] = {};   // +0x08
+        PotentialContact potentialContacts[kMaxContacts] = {};       // +0x108 (0xC each)
+
+        // Empties both lists.
+        void reset()
+        {
+            firstFreePotentialContact = potentialContacts;
+            firstFreeRepresentativeContact = representativeContacts;
+        }
     };
 
     // hkpProcessCollisionOutput::ToiInfo (console +0xC20): the earliest time of impact
@@ -442,6 +452,11 @@ protected:
 // agent reports, then hands them to the real contact manager.
 class MapPointsToSubShapeContactMgr : public ContactMgr {
 public:
+    MapPointsToSubShapeContactMgr() = default;
+    explicit MapPointsToSubShapeContactMgr(ContactMgr* contactMgr) : m_contactMgr(contactMgr) {}
+    // True once a reported point could not be given to a single child.
+    bool invalidPointHit() const { return m_invalidPointHit; }
+
     // Both forward with each convex-list body replaced by the child its feature lies on.
     ContactPointId addContactPoint(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                                    ProcessCollisionOutput& output, const void* gskCache,

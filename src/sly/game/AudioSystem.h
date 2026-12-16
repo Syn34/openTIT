@@ -703,6 +703,36 @@ int AudioFileSeek(int32_t handle, int64_t offset, int whence);
 int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead);
 int AudioFileClose(int32_t handle);
 
+// Asynchronous stream file callbacks (AudioFileCallbacks.cpp). The library
+// streams from up to kAudioAsyncFiles files at a time (its file index), each
+// with up to kAudioAsyncReads reads in flight (its bitstream index). Every
+// operation is queued on the I/O scheduler with the stream's priority and a
+// deadline in milliseconds, and polled with the matching Is*Complete call.
+constexpr int kAudioAsyncFiles = 36;
+constexpr int kAudioAsyncReads = 16;
+struct AudioAsyncFile;
+// 0 when the open was queued (*file receives the slot), -2 otherwise.
+int AudioAsyncOpen(const char* path, AudioAsyncFile** file, uint32_t deadlineMs, int32_t priority,
+                   int32_t fileIndex);
+// 1 once the open finished (or none is pending), 0 while it runs.
+int AudioAsyncIsOpenComplete(int32_t fileIndex);
+// 0 when the file has no read in flight, -2 otherwise (the oldest one is
+// dropped).
+int AudioAsyncOpenBitstream(int32_t fileIndex);
+// 0 when the read was queued, -4 otherwise.
+int AudioAsyncRead(AudioAsyncFile* file, void* buffer, uint64_t offset, uint64_t size, uint32_t deadlineMs,
+                   int32_t priority, int32_t fileIndex, int32_t readIndex);
+// 1 when the read completed in full (or none is pending), 0 while it runs,
+// -4 after a short read.
+int AudioAsyncIsReadComplete(int32_t fileIndex, int32_t readIndex);
+// Cancels every read of the file; 0.
+int AudioAsyncCloseBitstream(int32_t fileIndex);
+// Drops a pending open and queues the close of the file: 0, or -5 when the
+// close could not be queued.
+int AudioAsyncClose(AudioAsyncFile* file);
+// Installs these callbacks (and the synchronous ones) in the sound library.
+void InstallAudioFileInterface();
+
 // Points the VO stream root at the current voice language.
 void UpdateVoiceOverPath();
 // Opens the audio output and starts the sound library.

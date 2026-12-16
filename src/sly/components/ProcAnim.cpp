@@ -185,8 +185,22 @@ void ProcAnimComponent::Simulate(float dt)
                 (flag30 ? ProcAnimJob::kFlag_Flag30 : 0) |
                 ((skeleton->flags & ape::world::kSkelFlag_HasScale) ? ProcAnimJob::kFlag_HasScale : 0);
     skeleton->Enqueue();
-    SolveProcAnimJob(job);
+    // Proc mode 2 and up hands the chain to the job system.
+    if (g_procAnimProcMode.Get() > 1)
+        StartProcAnimJob(job);
+    else
+        SolveProcAnimJob(job);
     resetPending = false;
+}
+
+// @func 0x00456E48 StartProcAnimJob
+// The console copies the job block into a descriptor for the SPU solver
+// program and counts it in the pending-job word that WaitForProcAnimJobs
+// spins on. The PC solves the chain on the calling thread, so the job is
+// finished when this returns.
+void StartProcAnimJob(ProcAnimJob& job)
+{
+    SolveProcAnimJob(job);
 }
 
 // @func 0x00284528 RotationBetween

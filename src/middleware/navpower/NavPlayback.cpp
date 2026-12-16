@@ -56,7 +56,7 @@ void ReadAreaHandle(RecordReader& r, spaces::AreaRef& out) {
         area = static_cast<const Area*>(graph->dynamicAreas_64.Get(static_cast<int32_t>(index)));
     } else {
         r.ReadU32("StaticAreaOffset", &index, 0);
-        area = reinterpret_cast<const Area*>(graph->areaBase_8 + index);
+        area = area::StaticAreaAt(graph->areaBase_8, index);
     }
 
     bool dynamic = false;

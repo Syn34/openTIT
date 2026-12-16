@@ -188,9 +188,9 @@ bool InsideAllPlanes(const Vec3& p, const Plane* planes, int32_t count, float to
 
 // @func 0x00A796E8 AreaPolygon::ComputeNormal
 Vec3 AreaPolygon::ComputeNormal() const {
-    const uint32_t k = (packed_2C >> 24) & 0x7F;
-    const Vec3& v0 = vertices_3C[0].pos;
-    const Vec3 n = Cross(Sub(vertices_3C[1].pos, v0), Sub(vertices_3C[k].pos, v0));
+    const uint32_t k = (shape_2C >> 24) & 0x7F;
+    const Vec3& v0 = vertices_38[0].position;
+    const Vec3 n = Cross(Sub(vertices_38[1].position, v0), Sub(vertices_38[k].position, v0));
     const float len = std::sqrt(Dot(n, n));
     const float inv = len - 1.0842022e-19f >= 0.0f ? 1.0f / len : 0.0f;
     return {n.x * inv, n.y * inv, n.z * inv};
@@ -198,9 +198,8 @@ Vec3 AreaPolygon::ComputeNormal() const {
 
 // @func 0x00657C34 AreaPolygon::Transform
 void AreaPolygon::Transform(const small3::Mat44& m) {
-    center_10 = small3::TransformPoint(m, center_10);
-    const uint32_t count = vertexCount_28 & 0x7F;
-    for (uint32_t i = 0; i < count; ++i) vertices_3C[i].pos = small3::TransformPoint(m, vertices_3C[i].pos);
+    centre_10 = small3::TransformPoint(m, centre_10);
+    for (int i = 0; i < Count(); ++i) vertices_38[i].position = small3::TransformPoint(m, vertices_38[i].position);
 }
 
 // @func 0x00624E84 ChildChainOwner::Delete
@@ -371,10 +370,10 @@ OwnedBlockArray::~OwnedBlockArray() {
 
 // @func 0x00657A80 AreaPolygon::FarthestVertexFromLine
 int32_t AreaPolygon::FarthestVertexFromLine() const {
-    const int32_t count = static_cast<int32_t>(vertexCount_28 & 0x7F);
+    const int32_t count = Count();
     small::Vec3 points[128];
-    const AreaVertex* vertices = vertices_3C;  // the vertex list runs past the declared array
-    for (int32_t i = 0; i < count; ++i) points[i] = vertices[i].pos;
+    const Vertex* vertices = vertices_38;  // the vertex list runs past the declared array
+    for (int32_t i = 0; i < count; ++i) points[i] = vertices[i].position;
     return FarthestPointFromLine(points, count);
 }
 

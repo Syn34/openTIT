@@ -27,6 +27,7 @@
 #include "sly/components/ProjectorComponent.h"
 #include "sly/objects/Trigger.h"
 #include "sly/objects/WheeledVehicleParts.h"
+#include "sly/game/SlyGame.h"
 
 #include <vector>
 
@@ -88,7 +89,8 @@ void StartEntitySuspendJob()
         return;
     EntitySuspendJobParams params;
     params.camera = GameCameraTransform();
-    Entity* player = PlayerEntity(0);
+    // The local player's character (game world +0x1070 block, +0x08).
+    const Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
     params.player = player ? player->transform : params.camera;
     const float distance = g_suspendDistance < 0.0f ? g_entityCullDistDefault.Get() : g_suspendDistance;
     params.distanceSq = distance * distance;

@@ -16,6 +16,8 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 
+namespace navpower::obstacles { struct Obstacle; }
+
 namespace navpower::spatial {
 
 using small::Vec3;
@@ -456,9 +458,9 @@ struct OwnedRecord {
     void* owner_8;
     uint32_t field_C;
     Vec3 vector_10;
-    uint32_t field_1C;
+    area::Area* subArea_1C;  // sub-area built from the face (BuildSubAreas)
     uint32_t field_20;
-    PodArray<uint32_t> items_24;
+    PodArray<obstacles::Obstacle*> obstacles_24;  // obstacles covering the face
     uint32_t flags_34;  // top two bits cleared on creation
 };
 struct OwnedRecordList {
@@ -487,7 +489,9 @@ struct TrackingRecord {
     uint32_t field_2C;
     uint32_t field_30;
     int32_t id_34;  // -1 on creation
-    uint32_t fields_38[3];
+    uint32_t field_38;
+    uint32_t field_3C;  // low two bits go to the sub-area edge's flags (bits 13..14)
+    area::Area::Edge* areaEdge_40;  // sub-area edge built from this half-edge (BuildSubAreas)
     uint32_t field_44;
     uint32_t flags_48;  // bits 0..2 and 9 kept, bit 9 set
 };

@@ -63,10 +63,8 @@ void ClearVisitStamps(const area::PlanLayer& layer) {
     for (int32_t g = 0; g < layer.graphCount_1C; ++g) {
         const area::Graph* graph = layer.graphs_20[g];
         if (!graph) continue;
-        const auto* begin = reinterpret_cast<const uint8_t*>(graph->staticAreas_14);
-        const uint8_t* end = begin + graph->header_10->staticAreaBytes_8;
-        for (const Area* a = graph->staticAreas_14; reinterpret_cast<const uint8_t*>(a) < end;
-             a = a->NextStatic())
+        const Area* end = graph->StaticAreasEnd();
+        for (const Area* a = graph->staticAreas_14; a && a < end; a = a->NextStatic())
             ClearWithSubAreas(*a);
         for (int32_t i = 0; i < graph->dynamicAreas_64.count_68; ++i)
             ClearWithSubAreas(*static_cast<const Area*>(graph->dynamicAreas_64.data_64[i]));
@@ -128,7 +126,7 @@ void QueueCorridorNeighbours(const Area* area, const Plane& plane, uint16_t stam
                              const spatial::AreaFilter& filter, float halfWidth, AreaQueue& queue) {
     const uint32_t n = area->EdgeCount();
     for (uint32_t i = 0; i < n; ++i) {
-        const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(area->Edges()[i].link_0));
+        const Area* next = area->Edges()[i].link_0;
         if (!next || VisitStamp(*next) == stamp || !CanEnter(*area, *next, filter)) continue;
         const float da = Dot(plane.normal, area->Corner(i)) - plane.offset;
         const float db = Dot(plane.normal, area->Corner((i + 1) % n)) - plane.offset;
@@ -202,7 +200,7 @@ bool StepAcrossPlane(const Area* area, const Plane& plane, uint16_t stamp,
         if (!(da >= 0.0f && db <= 0.0f)) continue;
 
         // Edge i is where the walk leaves this area.
-        const Area* neighbour = reinterpret_cast<const Area*>(static_cast<uintptr_t>(area->Edges()[i].link_0));
+        const Area* neighbour = area->Edges()[i].link_0;
         if (neighbour && (VisitStamp(*neighbour) == stamp || !CanEnter(*area, *neighbour, filter)))
             neighbour = nullptr;
 
@@ -442,7 +440,7 @@ void WalkAlongSurface(const Area* area, const Vec3& start, const Vec3& direction
         const float stepLength = Length(Sub(end, position));
         walk.travelled_18 += stepLength;
         const Area* next =
-            reinterpret_cast<const Area*>(static_cast<uintptr_t>(exit.area->Edges()[exit.edge].link_0));
+            exit.area->Edges()[exit.edge].link_0;
         // Stop at walls, at areas the filter excludes, and when the walk would go straight
         // back into the area it just left.
         if (!next || ExclusionBlocked(*next, filter) || InclusionBlocked(*next, filter) ||
@@ -532,7 +530,7 @@ bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFil
             const Vec3 d = Sub(onEdge, point);
             const float dist2 = Dot(d, d);
             if (dist2 >= best) continue;
-            const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(current->Edges()[i].link_0));
+            const Area* next = current->Edges()[i].link_0;
             if (!next || ExclusionBlocked(*next, filter) || InclusionBlocked(*next, filter)) {
                 best = dist2;
                 clear = false;

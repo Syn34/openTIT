@@ -508,7 +508,9 @@ bool PlayerPlayingScript()
 #include "sly/objects/TypewriterLabel.h"
 #include "ape/level/ApeGuiCreate.h"
 #include "ape/core/ApeString.h"
+#include "ape/file/Fios.h"
 #include "platform/Platform.h"
+#include "sly/game/ContentOverlay.h"
 
 #include <cstdio>
 #include <memory>
@@ -589,15 +591,29 @@ void CheckPreorderUnlock()
         return;
     std::snprintf(g_contentDir, sizeof(g_contentDir), "%s", dir);
     g_contentDirMounted = false;
-    // NOTE: the console mounts the directory through an encrypted-data
-    // reader object (vtable 0x00B21B38) and reads the key through it.
-    char path[256];
-    std::snprintf(path, sizeof(path), "%s/Preorder/UnlockKey.txt.edat", dir);
-    std::unique_ptr<plat::File> file = plat::File::Open(path, plat::File::Mode::Read);
-    if (!file)
+    // The content directory is overlaid at "/" while the key is read.
+    ContentOverlay overlay;
+    overlay.Mount(dir);
+    ape::fios::Scheduler* scheduler = ape::fios::Scheduler::GetDefault();
+    ape::fios::OpAttributes attr;
+    ape::fios::FileHandle* handle = nullptr;
+    ape::fios::Op* open = scheduler->OpenFile(&attr, "/Preorder/UnlockKey.txt.edat", ape::fios::kOpen_Read, &handle);
+    scheduler->WaitOp(open);
+    scheduler->DeleteOp(open);
+    if (!handle) {
+        overlay.Unmount();
         return;
+    }
     char key[129] = {};
-    if (file->Read(key, 128) == 0)
+    ape::fios::Op* read = scheduler->ReadFile(&attr, handle, key, 0, 128);
+    scheduler->WaitOp(read);
+    const uint64_t got = read->FulfilledSize();
+    scheduler->DeleteOp(read);
+    ape::fios::Op* close = scheduler->CloseFile(&attr, handle);
+    scheduler->WaitOp(close);
+    scheduler->DeleteOp(close);
+    overlay.Unmount();
+    if (got == 0)
         return;
     g_preorderUnlocked = std::strstr(key, "Sanzaru thanks you: you rock!") != nullptr;
     plat::Log(plat::LogLevel::Info, "Preorder loot unlock key detected & validated: %s\n",

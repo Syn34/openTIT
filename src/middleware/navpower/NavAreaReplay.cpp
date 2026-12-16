@@ -15,8 +15,7 @@ void WriteAreaLocation(RecordWriter& w, const Graph* graph, const Area* area) {
     if (area->IsAllocated()) {
         w.WriteU32("IndexOfAllocatedArea", static_cast<uint32_t>(graph->dynamicAreas_64.IndexOf(area)), 0);
     } else {
-        const auto offset = reinterpret_cast<const uint8_t*>(area) - graph->areaBase_8;
-        w.WriteU32("StaticAreaOffset", static_cast<uint32_t>(offset), 0);
+        w.WriteU32("StaticAreaOffset", area::StaticAreaOffset(graph->areaBase_8, area), 0);
     }
 }
 

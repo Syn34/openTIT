@@ -1,6 +1,6 @@
 // The stream ("agent3") agents that keep an hkAgent1nMachine track of child agents:
-//  * ListAgent3: the shared create/destroy/TIM functions the list, collection and bv-tree
-//    agent3s register (their agent data is just the 1n track);
+//  * ListAgent3: the shared create/destroy/TIM/filter functions the list, collection and
+//    bv-tree agent3s register (their agent data is just the 1n track);
 //  * ConvexListAgent3: a convex list against another shape. While the bodies are apart it
 //    treats the list as one convex hull and runs the predictive GSK agent on it ("GSK
 //    mode"); once they get close it switches to a 1n track with one agent per child.
@@ -29,6 +29,12 @@ void invalidateTim(AgentEntry* entry, void* data, const CollisionInput& input);
 // The filter changed: drops the child agents whose pair is now disabled.
 void updateFilter(AgentEntry* entry, void* data, const CdBody& a, const CdBody& b, const CollisionInput& input,
                   ContactMgr* mgr, CollisionConstraintOwner& owner);
+// A shape against the enabled children of the list shape of body B.
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+// The same for a track of child pairs of both bodies' containers (collection-collection).
+void updateFilterNm(AgentEntry* entry, void* data, const CdBody& a, const CdBody& b, const CollisionInput& input,
+                    ContactMgr* mgr, CollisionConstraintOwner& owner);
 
 } // namespace ListAgent3
 
@@ -40,10 +46,13 @@ constexpr std::uint8_t kGskModeFlag = 0x20;     // the data is a PredGskAgent3::
 constexpr std::uint8_t kListModePending = 0x40; // cleared on creation (set by process)
 
 struct ListModeData {
-    GskFeatureCache header;   // only flags is meaningful in list mode
-    std::uint32_t pad;
-    Agent1nTrack track;       // +0x10
+    GskFeatureCache header;           // only flags is meaningful in list mode
+    std::int16_t gskRetestCountdown;  // +0x0C steps until the hull is tried again
+    std::uint16_t pad;
+    Agent1nTrack track;               // +0x10
 };
+// Steps between two tries of going back from list mode to GSK mode.
+constexpr std::int16_t kGskRetestInterval = 25;
 
 inline bool inGskMode(const void* data)
 {
@@ -65,9 +74,45 @@ void updateFilter(AgentEntry* entry, void* data, const CdBody& a, const CdBody& 
                   ContactMgr* mgr, CollisionConstraintOwner& owner);
 // GSK mode: the GSK separating normal. List mode: no useful normal (+x, w = -max float).
 void getSeparatingNormal(const Agent3Input& input, AgentEntry* entry, void* data, Vector4& normalOut);
+// One step. GSK mode runs the predictive GSK agent on the whole list (its points mapped to
+// the children); when a point cannot be mapped to one child, or the pair sinks deeper than
+// twice the smaller allowed penetration, the step's output is rolled back and the agent
+// switches to list mode. List mode runs a 1n track over every child and every 25 steps
+// checks whether the hull is clear of A again, switching back to GSK mode if so.
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+// The shape types the agent is registered for. NOTE: names from the registration's use.
+constexpr int kConvexShapeType = 0x17;
+constexpr int kConvexListShapeType = 0x1A;
+// Registers the agent for (convex, convex list) and (convex list, convex list).
+void registerAgent3(CollisionDispatcher& dispatcher);
 // The 1n track of a list-mode agent.
 Agent1nTrack* getAgent1nTrack(AgentEntry* entry, void* data);
 
 } // namespace ConvexListAgent3
+
+namespace BvTreeAgent3 {
+// A shape against a bounding-volume tree (body B): the children whose volumes overlap A's
+// box (in the tree's frame, swept along the relative motion when predictive agents are
+// on) are run through the 1n track. The agent data is ListAgent3::Data.
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+// hkcdShapeType of a bounding-volume tree. NOTE: name from the registration's use.
+constexpr int kBvTreeShapeType = 0x16;
+// Registers the agent for (any shape, bv tree).
+void registerAgent3(CollisionDispatcher& dispatcher);
+} // namespace BvTreeAgent3
+
+namespace CollectionCollectionAgent3 {
+// Shape types of the pairs. NOTE: names assumed from the registrations (0x16 is also the
+// bv tree type above; 0x12 the list).
+constexpr int kCollectionShapeType = 0x16;
+constexpr int kListShapeType = 0x12;
+// Two shape collections: every pair of children whose boxes overlap (in A's frame) is run
+// through an Nm track. The agent data is ListAgent3::Data.
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+void registerAgent3(CollisionDispatcher& dispatcher);
+} // namespace CollectionCollectionAgent3
 
 } // namespace hk

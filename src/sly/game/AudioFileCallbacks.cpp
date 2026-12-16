@@ -1,9 +1,12 @@
 // openTIT - File access callbacks the sound library streams its files with
 // (0x0044C10C-0x0044C374). The console routes them through FIOS; here they
-// sit on plat::File. Handles are small integers, 0 is never used.
+// sit on plat::File. The asynchronous stream callbacks use the PC I/O
+// scheduler (ape/file/Fios.h). Handles are small integers, 0 is never used.
 #include "sly/game/AudioSystem.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/file/Fios.h"
+#include "middleware/audio/SndFile.h"
 #include "platform/Platform.h"
 
 #include <map>
@@ -82,6 +85,203 @@ int AudioFileClose(int32_t handle)
 {
     std::lock_guard<std::mutex> guard(g_filesLock);
     return g_files.erase(handle) ? 0 : kCloseFailed;
+}
+
+// ---------------------------------------------------------------------------
+// Asynchronous stream files (0x0044FF68-0x00450670), queued on the I/O
+// scheduler.
+// ---------------------------------------------------------------------------
+
+// One file the library streams from (0x010B0BC8, 36 records of 0x48 bytes).
+struct AudioAsyncFile {
+    ape::fios::FileHandle* handle = nullptr;             // set when the open completes
+    ape::fios::Op* open = nullptr;                       // pending open
+    ape::fios::Op* reads[kAudioAsyncReads] = {};         // reads in flight
+};
+
+namespace {
+
+AudioAsyncFile g_asyncFiles[kAudioAsyncFiles];
+
+constexpr int kAsyncOpenFailed = -2;
+constexpr int kAsyncReadFailed = -4;
+constexpr int kAsyncCloseFailed = -5;
+
+// The library's stream priorities (-2 .. -8) as scheduler priorities: the
+// two most urgent classes (-3 and -6) first, then -2, everything else last.
+int8_t SchedulerPriority(int32_t streamPriority)
+{
+    switch (static_cast<int8_t>(streamPriority)) {
+    case -2: return 1;
+    case -3: return 5;
+    case -6: return 5;
+    default: return 0;
+    }
+}
+
+ape::fios::OpAttributes StreamAttributes(int32_t priority, uint32_t deadlineMs)
+{
+    ape::fios::OpAttributes attr;
+    attr.priority = SchedulerPriority(priority);
+    attr.deadline = ape::fios::DeadlineIn(deadlineMs);
+    return attr;
+}
+
+void DropOp(ape::fios::Op*& op)
+{
+    ape::fios::Scheduler::GetDefault()->DeleteOp(op);
+    op = nullptr;
+}
+
+AudioAsyncFile* FileSlot(int32_t fileIndex)
+{
+    return (fileIndex >= 0 && fileIndex < kAudioAsyncFiles) ? &g_asyncFiles[fileIndex] : nullptr;
+}
+
+// @func 0x00450624 AudioAsyncCloseDone
+// Completion callback of a close: nobody polls closes, so the operation
+// frees itself.
+int32_t AudioAsyncCloseDone(void*, ape::fios::Op* op, int32_t event)
+{
+    if (event != ape::fios::kOpEvent_Deleted)
+        ape::fios::Scheduler::GetDefault()->DeleteOp(op);
+    return 0;
+}
+
+} // namespace
+
+// @func 0x0044FF68 AudioAsyncOpen
+// A slot that still has an open pending is reset and the call fails.
+int AudioAsyncOpen(const char* path, AudioAsyncFile** file, uint32_t deadlineMs, int32_t priority,
+                   int32_t fileIndex)
+{
+    *file = nullptr;
+    AudioAsyncFile* slot = FileSlot(fileIndex);
+    if (!slot)
+        return kAsyncOpenFailed;
+    if (slot->open) {
+        DropOp(slot->open);
+        return kAsyncOpenFailed;
+    }
+    const ape::fios::OpAttributes attr = StreamAttributes(priority, deadlineMs);
+    slot->open = ape::fios::Scheduler::GetDefault()->OpenFile(&attr, path, ape::fios::kOpen_Read, &slot->handle);
+    if (!slot->open)
+        return kAsyncOpenFailed;
+    *file = slot;
+    return 0;
+}
+
+// @func 0x0045017C AudioAsyncIsOpenComplete
+int AudioAsyncIsOpenComplete(int32_t fileIndex)
+{
+    AudioAsyncFile* slot = FileSlot(fileIndex);
+    if (!slot || !slot->open)
+        return 1;
+    if (!slot->open->IsDone())
+        return 0;
+    DropOp(slot->open);
+    return 1;
+}
+
+// @func 0x00450214 AudioAsyncOpenBitstream
+// NOTE: the console forgets the busy read without deleting it; here it is
+// deleted so that it cannot leak.
+int AudioAsyncOpenBitstream(int32_t fileIndex)
+{
+    AudioAsyncFile* slot = FileSlot(fileIndex);
+    if (!slot)
+        return 0;
+    for (ape::fios::Op*& read : slot->reads) {
+        if (read) {
+            DropOp(read);
+            return kAsyncOpenFailed;
+        }
+    }
+    return 0;
+}
+
+// @func 0x00450280 AudioAsyncRead
+// A read slot that is still busy is reset and the call fails.
+int AudioAsyncRead(AudioAsyncFile* file, void* buffer, uint64_t offset, uint64_t size, uint32_t deadlineMs,
+                   int32_t priority, int32_t fileIndex, int32_t readIndex)
+{
+    AudioAsyncFile* slot = FileSlot(fileIndex);
+    if (!slot || readIndex < 0 || readIndex >= kAudioAsyncReads)
+        return kAsyncReadFailed;
+    ape::fios::Op*& read = slot->reads[readIndex];
+    if (read) {
+        DropOp(read);
+        return kAsyncReadFailed;
+    }
+    const ape::fios::OpAttributes attr = StreamAttributes(priority, deadlineMs);
+    read = ape::fios::Scheduler::GetDefault()->ReadFile(&attr, file ? file->handle : nullptr, buffer, offset, size);
+    return read ? 0 : kAsyncReadFailed;
+}
+
+// @func 0x004504AC AudioAsyncIsReadComplete
+int AudioAsyncIsReadComplete(int32_t fileIndex, int32_t readIndex)
+{
+    AudioAsyncFile* slot = FileSlot(fileIndex);
+    if (!slot || readIndex < 0 || readIndex >= kAudioAsyncReads)
+        return 1;
+    ape::fios::Op*& read = slot->reads[readIndex];
+    if (!read)
+        return 1;
+    if (!read->IsDone())
+        return 0;
+    const bool complete = read->FulfilledSize() == read->RequestedSize();
+    DropOp(read);
+    return complete ? 1 : kAsyncReadFailed;
+}
+
+// @func 0x00450580 AudioAsyncCloseBitstream
+int AudioAsyncCloseBitstream(int32_t fileIndex)
+{
+    if (AudioAsyncFile* slot = FileSlot(fileIndex)) {
+        for (ape::fios::Op*& read : slot->reads)
+            if (read)
+                DropOp(read);
+    }
+    return 0;
+}
+
+// @func 0x00450670 AudioAsyncClose
+int AudioAsyncClose(AudioAsyncFile* file)
+{
+    if (!file)
+        return 0;
+    if (file->open)
+        DropOp(file->open);
+    if (!file->handle)
+        return 0;
+    ape::fios::OpAttributes attr;
+    attr.callback = &AudioAsyncCloseDone;
+    int result = 0;
+    if (!ape::fios::Scheduler::GetDefault()->CloseFile(&attr, file->handle))
+        result = kAsyncCloseFailed;
+    file->handle = nullptr;
+    return result;
+}
+
+// Part of AudioInit (0x00448A4C): the game's file callbacks replace the
+// library's own.
+// NOTE: the PC sound library calls the game directly; the table is kept so
+// the library sees the same interface as on the console.
+void InstallAudioFileInterface()
+{
+    snd::file::FileInterface fi{};
+    fi.open_0 = reinterpret_cast<void*>(&AudioFileOpen);
+    fi.seek_8 = reinterpret_cast<void*>(&AudioFileSeek);
+    fi.read_C = reinterpret_cast<void*>(&AudioFileRead);
+    fi.close_10 = reinterpret_cast<void*>(&AudioFileClose);
+    fi.asyncOpen_14 = reinterpret_cast<void*>(&AudioAsyncOpen);
+    fi.asyncIsOpenComplete_18 = reinterpret_cast<void*>(&AudioAsyncIsOpenComplete);
+    fi.asyncOpenBitstream_1C = reinterpret_cast<void*>(&AudioAsyncOpenBitstream);
+    fi.asyncRead_20 = reinterpret_cast<void*>(&AudioAsyncRead);
+    fi.asyncIsReadComplete_24 = reinterpret_cast<void*>(&AudioAsyncIsReadComplete);
+    fi.asyncCloseBitstream_28 = reinterpret_cast<void*>(&AudioAsyncCloseBitstream);
+    fi.asyncClose_2C = reinterpret_cast<void*>(&AudioAsyncClose);
+    snd::file::SetFileInterface(&fi);
 }
 
 } // namespace audio

@@ -1275,7 +1275,7 @@ void SwapTreeBlockByteOrder(uint8_t* block);
 
 // Converts a serialized area record (header plus its edges, see area::Area) in place
 // between byte orders. The edge count is read once the header has been converted.
-void SwapAreaByteOrder(area::Area* area);
+void SwapAreaByteOrder(area::DiskArea* area);  // on-disk record, before ConvertStaticAreas
 
 // Up vector for standing on `area`: the world reference vector when the settings force it
 // (unless the area overrides that, ids_30 bit 31) or when the area's plane normal is within

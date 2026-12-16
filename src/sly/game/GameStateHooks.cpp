@@ -36,6 +36,8 @@
 #include "sly/components/ProcAnim.h"
 #include "sly/components/RadarComponent.h"
 
+#include "sly/game/PhysicsJobQueue.h"
+
 namespace sly {
 
 void UpdateGadgetsIdle(float) {}
@@ -99,9 +101,13 @@ void WaitForPhysicsStep() { components::WaitForProcAnimJobs(); }
 void ResetEntities(bool unload) { entity::ResetEntityModule(unload); }
 void WorldClearLevelObjects() { ape::world::ClearQuadList(); }
 void ReleaseLevelArrays() { ReleaseLevelEditorPieces(); }
-// The streaming module (0x00341D5C) is not ported; the clip module's
-// shutdown (0x00348BFC) is.
-void AnimStreamingShutdown() { anim::ShutDownAnimModule(); }
+// The physics job queue goes first (0x00341D5C), then the clip module
+// (0x00348BFC).
+void AnimStreamingShutdown()
+{
+    ShutDownPhysicsJobQueue();
+    anim::ShutDownAnimModule();
+}
 // The slot at +0x1281D4 holds the level's physics resource manager; level
 // teardown deletes it and clears the global.
 void AnimStreamerDestroy(void* streamer)
@@ -305,7 +311,7 @@ uint32_t DefaultFrameInterval() { return g_defaultFrameInterval; }
 void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
 
-// TODO(0x00341A78 / 0x003430F8 / 0x003451C0 / 0x00349EAC / 0x0034A8DC): the animation streaming and clip modules' level set-up.
+// NOTE: Havok's per-level memory/base system set-up has no PC counterpart.
 void PhysicsLevelInit() {}
 
 // The report function PhysicsLevelInit hands to Havok's base system
@@ -333,7 +339,8 @@ int32_t CloudUploadGame(const void* data, size_t size) { return sly::CloudUpload
 int32_t CloudDownloadGame(void* out, size_t size) { return sly::CloudDownloadSave(out, size); }
 void ControlTick(entity::Entity*, float) {}
 
-void AnimStreamingLevelInit() {}
+// The level entry step at 0x0047CA88: the physics job queue (0x00341A78).
+void AnimStreamingLevelInit() { SetUpPhysicsJobQueue(); }
 // Level start (0x0047CAA4 in 0x0047C8A0): a 0x70-byte physics resource
 // manager without a world yet, registered as the level's manager (0x00F64C98).
 void* CreateAnimStreamer()

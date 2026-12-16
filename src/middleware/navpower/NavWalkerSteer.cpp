@@ -447,8 +447,7 @@ bool WalkerBehavior::WalkThroughWindow(const Vec3& start, const Vec3& displaceme
         const uint32_t edgeCount = exitArea.EdgeCount();
         const Vec3& edgeStart = exitArea.Corner(static_cast<uint32_t>(exit.edge));
         const Vec3& edgeEnd = exitArea.Corner((static_cast<uint32_t>(exit.edge) + 1) % edgeCount);
-        const area::Area* across = reinterpret_cast<const area::Area*>(
-            static_cast<uintptr_t>(exitArea.Edges()[exit.edge].link_0));  // NOTE: the edge's neighbour (pointer word)
+        const area::Area* across = exitArea.Edges()[exit.edge].link_0;  // the edge's neighbour
         if (first && next && across == next) {
             // A first crossing near either end of the edge.
             const float edgeLength = Length(Minus(edgeEnd, edgeStart));

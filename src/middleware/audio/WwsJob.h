@@ -184,6 +184,19 @@ bool GetSpuModuleInfo(uint32_t index, uint64_t* guid, char* name, size_t nameByt
                       const uint32_t** image);
 void SpuModuleRegistryHook();
 
+// ---- SPU exception report ------------------------------------------------------------
+
+// CellSpursExceptionInfo: faulting SPU thread, next program counter (bit 0 = interrupts
+// enabled), SYS_SPU_EXCEPTION_* cause bits and the cause-specific option word.
+struct SpuExceptionInfo {
+    uint32_t spuThread;
+    uint32_t npc;
+    uint32_t cause;
+    uint64_t option;
+};
+
+void ReportSpuException(SpursHost* spurs, const SpuExceptionInfo& info, JobManager* manager);
+
 // printf used for every job-manager message (0x00719D58).
 void Log(const char* fmt, ...);
 

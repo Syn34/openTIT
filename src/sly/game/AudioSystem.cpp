@@ -1164,6 +1164,7 @@ bool AudioInit()
     s_busData = ape::file::LoadFile("Audio/Sly4.bus", &busSize);
     if (s_busData && !Backend().StartLibrary(s_busData, busSize))
         return false;
+    InstallAudioFileInterface();
 
     Backend().SetStreamRoot(0, ape::TempFormat("%sAudio", ""));
     Backend().SetStreamRoot(1, ape::TempFormat("%sAudio/Stream/Music", ""));

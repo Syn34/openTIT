@@ -131,6 +131,7 @@ struct CollisionDispatcher {
     static constexpr int kMaxAgent3Types = 27;
     Agent3Funcs m_agent3Func[kMaxAgent3Types];                             // +0x19E0, 0x40 each
     bool m_agent3Registered = false;                                       // +0x20D1
+    bool m_midphaseAgent3Registered = false;                               // +0x20D2 collection-collection agent3 present
 
     // Registers a stream agent for the pair and returns its agent3 type. Unless the
     // funcs ask otherwise, a pair of different types also gets a flipped copy for (B, A).

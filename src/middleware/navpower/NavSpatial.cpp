@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavShapeCarve.h"
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
 #include "middleware/navpower/NavMoverTypes.h"
@@ -313,8 +314,7 @@ void FindNearestIn(const AreaTree& tree, const Vec3& p, Query& query) {
         const AreaTreeNode* node = top.node;
 
         if (node->word_0 & 0x80000000u) {
-            const auto* area = reinterpret_cast<const Area*>(query.graph_20->areaBase_8 +
-                                                             (node->word_0 & 0x7FFFFFFFu));
+            const auto* area = area::StaticAreaAt(query.graph_20->areaBase_8, node->word_0 & 0x7FFFFFFFu);
             const area::AreaList* subAreas = area->subAreas_4;
             if (subAreas && subAreas->count_0 != 0) {
                 const Area* sub = subAreas->First();
@@ -483,15 +483,15 @@ void HalfEdgeMesh::CollapseEdge(PointNode* vertex, TrackingRecord* edge) {
 // @func 0x0065B864 OwnedRecordList::Add
 OwnedRecord* OwnedRecordList::Add(void* owner) {
     auto* rec = static_cast<OwnedRecord*>(pool_14->Take());
-    rec->items_24 = PodArray<uint32_t>{};
-    rec->items_24.category = r13::g_wordArrayCategory;
+    rec->obstacles_24 = PodArray<obstacles::Obstacle*>{};
+    rec->obstacles_24.category = r13::g_wordArrayCategory;
     rec->vector_10 = {0.0f, 0.0f, 0.0f};
     rec->next_0 = nullptr;
     rec->prev_4 = nullptr;
     rec->flags_34 &= 0x3FFFFFFFu;
     rec->owner_8 = owner;
     rec->field_C = 0;
-    rec->field_1C = 0;
+    rec->subArea_1C = nullptr;
     rec->field_20 = 0;
     if (head_8) {
         rec->next_0 = head_8;
@@ -507,7 +507,7 @@ void OwnedRecordList::Remove(OwnedRecord* record) {
     if (record->prev_4) record->prev_4->next_0 = record->next_0;
     if (record->next_0) record->next_0->prev_4 = record->prev_4;
     record->flags_34 |= 0x40000000u;
-    record->items_24.Release();
+    record->obstacles_24.Release();
     *reinterpret_cast<void**>(record) = pool_14->freeList_10;  // free-list link in the first word
     pool_14->freeList_10 = record;
 }
@@ -529,7 +529,8 @@ TrackingRecord* TrackingRecordList::Add() {
     rec->prev_14 = nullptr;
     rec->next_18 = nullptr;
     rec->field_2C = 0;
-    for (uint32_t& v : rec->fields_38) v = 0;
+    rec->field_38 = rec->field_3C = 0;
+    rec->areaEdge_40 = nullptr;
     if (head_4) {
         rec->next_0 = head_4;
         head_4->prev_4 = rec;
@@ -1089,7 +1090,7 @@ void CollectGraphsInBox(SpaceGraphs& space, const small2::Box& box, HeapArray<co
 namespace {
 // Edge `i` of `area` stops movement: no neighbour, or one the filter does not allow.
 bool IsBlockingEdge(const Area& area, uint32_t i, const AreaFilter& filter) {
-    const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(area.Edges()[i].link_0));
+    const Area* next = area.Edges()[i].link_0;
     if (!next) return true;
     if (next->IsDynamic()) {
         const uint32_t bits = next->ExcludeBits();
@@ -1213,7 +1214,7 @@ float Component(const Vec3& v, uint32_t axis) { return axis == 0 ? v.x : axis ==
 
 const Area* AreaTreeIterator::OwnerArea() const {
     if (!dynamicPhase_428)
-        return reinterpret_cast<const Area*>(graph_10->areaBase_8 + ((*top_424)->word_0 & 0x7FFFFFFFu));
+        return area::StaticAreaAt(graph_10->areaBase_8, (*top_424)->word_0 & 0x7FFFFFFFu);
     if (subAreas_42C.owner_4 < subAreas_42C.owners_0->count_68)
         return static_cast<const Area*>(subAreas_42C.owners_0->data_64[subAreas_42C.owner_4]);
     return nullptr;
@@ -1529,6 +1530,9 @@ template struct PodArray<r23::NavigatorGoal*>;
 template struct PodArray<r23::PathStep>;
 template struct PodArray<uint32_t>;
 template struct PodArray<r23::WeakProxy*>;
+template struct PodArray<PlaneCrossing*>;
+template struct PodArray<obstacles::Obstacle*>;  // OwnedRecord::obstacles_24  // CutByPlane
+template struct PodArray<CrossingSpan>;
 template struct PodArray<r23::PathLink>;
 template struct PodArray<r23::PathMarker>;
 template struct PodArray<r23::SteeringObstacle>;

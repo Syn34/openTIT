@@ -199,7 +199,8 @@ bool GrowAreaWindow(const spatial::PodArray<const area::Area*>& areas, int32_t c
                     int32_t* outBefore, int32_t* outAfter) {
     constexpr int32_t kMaxBefore = 5, kMaxAfter = 9, kMaxExtra = 14, kMaxBytes = 3000;
     auto recordBytes = [](const area::Area* a) {
-        return static_cast<int32_t>(0x38 + a->EdgeCount() * area::Area::kEdgeSize);
+        // NOTE: the budget (kMaxBytes) is in PS3 record bytes, so measure the PS3 size.
+        return static_cast<int32_t>(sizeof(area::DiskArea) + a->EdgeCount() * sizeof(area::DiskEdge));
     };
     auto adjacent = [](const area::Area* a, const area::Area* b) {
         return reinterpret_cast<const small3::Polygon*>(a)->IndexOfNeighbour(
@@ -430,10 +431,9 @@ bool BuildPathSteps(const Vec3& from, const Vec3& to, const spatial::PodArray<co
         uint32_t flags = 0;
         if (here && previous) {
             const uint32_t n = here->EdgeCount();
-            const auto prevWord = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(previous));
-            if (here->Edges()[(static_cast<uint32_t>(edge.index) + 1) % n].link_0 == prevWord)
+            if (here->Edges()[(static_cast<uint32_t>(edge.index) + 1) % n].link_0 == previous)
                 flags |= kStepPrevAfterEdge;
-            if (here->Edges()[(static_cast<uint32_t>(edge.index) + n - 1) % n].link_0 == prevWord)
+            if (here->Edges()[(static_cast<uint32_t>(edge.index) + n - 1) % n].link_0 == previous)
                 flags |= kStepPrevBeforeEdge;
         }
         if (const LinkHalf* shortcut = FindShortcutLink(here, next, from, to, filter)) {

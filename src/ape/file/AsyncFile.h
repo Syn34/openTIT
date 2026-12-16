@@ -6,9 +6,10 @@
 // right away (the *Sync helpers) or poll it later, and FIOS transparently
 // serves files out of mounted .psarc archives.
 //
-// Here the scheduler is a single background I/O thread that executes
-// requests in submission order against host files (plat::File) or entries of
-// mounted PSARC archives. The request API and its error reporting follow the
+// Here each request is an operation on the PC FIOS scheduler (ape/file/Fios.h):
+// one background I/O thread that serves requests by priority, deadline and
+// submission order against host files (through the scheduler's overlays) or
+// entries of mounted PSARC archives. The request API and its error reporting follow the
 // original; the error codes keep the console's CELL_FIOS values so the
 // engine's code -> name table stays meaningful.
 #pragma once
@@ -65,7 +66,7 @@ using AsyncFileCallback = void (*)(AsyncFileRequest* request);
 struct AsyncFileParams {
     uint32_t flags = 0;
     bool urgent = true;
-    uint64_t deadline = 0;              // NOTE: carried through, unused by the PC scheduler
+    uint64_t deadline = 0;              // fios deadline (plat::GetSystemTimeUsec time; 0 = none)
     AsyncFileCallback callback = nullptr;
     void* userData = nullptr;
 };

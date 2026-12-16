@@ -108,7 +108,7 @@ void ExpandSearchArea(const Area* area, PathSearchJob& job, KeyedMinHeap& open) 
     const uint32_t here = SearchCost(area);
 
     for (uint32_t i = 0; i < area->EdgeCount(); ++i) {
-        const Area* next = WordArea(area->Edges()[i].link_0);
+        const Area* next = area->Edges()[i].link_0;
         if (!next || !MayEnter(area, next, params)) continue;
         const uint32_t g = here + AreaStepCost(&graph, area, next, params, nullptr, job.integerCost_18 != 0);
         if (job.maxCost_3C < g) continue;

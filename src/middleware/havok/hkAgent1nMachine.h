@@ -95,6 +95,7 @@ void agent1nMachineFlipInput(const Agent3ProcessInput& in, Agent3ProcessInput& o
 struct Agent1nFilterUpdate {
     const CdBody* bodyA = nullptr;
     const CdBody* bodyB = nullptr;
+    const ShapeContainer* containerA = nullptr;   // the Nm form only
     const ShapeContainer* containerB = nullptr;
     const CollisionInput* input = nullptr;
     ContactMgr* contactMgr = nullptr;
@@ -106,5 +107,41 @@ struct Agent1nFilterUpdate {
 bool agent1nMachineUpdateEntryFilter(Agent1nEntry& entry, void* agentData, const Agent1nFilterUpdate& update);
 // Runs the filter update over the whole track and repacks it without the dropped entries.
 void agent1nMachineUpdateShapeCollectionFilter(Agent1nTrack& track, const Agent1nFilterUpdate& update);
+// The Nm forms (children of two containers, keyed by shapeKeyA and shapeKeyB).
+bool agentNmMachineUpdateEntryFilter(Agent1nEntry& entry, void* agentData, const Agent1nFilterUpdate& update);
+void agentNmMachineUpdateShapeCollectionFilter(Agent1nTrack& track, const Agent1nFilterUpdate& update);
 
+} // namespace hk
+
+namespace hk {
+// Commits the potential contacts (id 0xFFFF) that the child agents of a convex body
+// against a container left in output.potentialContacts. A potential contact is dropped
+// when another representative contact with nearly the same normal is about as deep;
+// two potential contacts on different children whose normals oppose each other while
+// both penetrate are "conflicts" (the body is wedged between two children): the most
+// opposed pair is resolved together by the union penetration solve, a single leftover
+// conflict loses its contact. Every surviving point gets its id from the contact manager
+// and is committed in its agent; dropped points are removed from the output.
+void agent1nMachineResolvePotentialContacts(const Agent3ProcessInput& input, const ShapeContainer& containerB,
+                                            ProcessCollisionOutput& output);
+} // namespace hk
+
+namespace hk {
+// hkAgent1nMachine_Process: one step of body A against the children of body B's
+// container. `hitList` holds the child keys whose bounding volumes overlap A this step,
+// ascending and ended by ~0 (null: keep and run every existing entry). Entries of keys
+// that left the list are destroyed, new keys get an agent (or a placeholder entry when the
+// collision filter rejects the pair), and every live entry's agent is run; TIM entries skip
+// the run while their separating distance stays beyond the tolerance. When the container
+// welds and the caller collects no potential contacts, the children's potential contacts
+// are gathered locally and resolved at the end.
+void agent1nMachineProcess(Agent1nTrack& track, const Agent3ProcessInput& input, const ShapeContainer& containerB,
+                           const ShapeKey* hitList, ProcessCollisionOutput& output);
+} // namespace hk
+
+namespace hk {
+// hkAgentNmMachine_Process: the same for the children of two containers; `hitPairs` holds
+// {keyA, keyB} pairs ordered by keyB, then keyA, ended by an invalid keyB.
+void agentNmMachineProcess(Agent1nTrack& track, const Agent3ProcessInput& input, const ShapeContainer& containerA,
+                           const ShapeContainer& containerB, const ShapeKey* hitPairs, ProcessCollisionOutput& output);
 } // namespace hk

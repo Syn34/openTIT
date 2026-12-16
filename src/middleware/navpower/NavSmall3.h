@@ -90,18 +90,27 @@ struct ChainOwner {
 // Navigation polygon record: vertex count in the low 7 bits of +0x28, then 24-byte
 // vertex entries from +0x38 holding a neighbour id and an edge flag word.
 // NOTE: same record as small2::EdgeSet, which views the entries from their flag word.
+// Navigation area seen as a polygon: same record as area::Area (PC-native layout, kept in
+// sync by static_asserts in NavArea.h).
 struct Polygon {
     struct Vertex {
-        const Polygon* neighbour;  // 32-bit pointer in the original
+        const Polygon* neighbour;
         Vec3 position;
         uint32_t flags;  // bits 13..14: edge kind
         uint32_t field_14;
     };
-    uint8_t header_0[0x10];
+    void* proxy_0;
+    void* subAreas_4;
+    uint32_t field_8;
+    const void* searchParent_C;
     Vec3 centre_10;
-    uint8_t field_1C[0x0C];
+    float radius_1C;
+    uint32_t pad_20;
+    uint32_t includeBits_24;
     uint32_t header_28;
-    uint8_t field_2C[0x0C];
+    uint32_t shape_2C;
+    uint32_t ids_30;
+    uint32_t layer_34;
     Vertex vertices_38[1];  // NOTE: inline array in the original
     int Count() const { return static_cast<int>(header_28 & 0x7F); }
     int IndexOfNeighbour(const Polygon* other) const;

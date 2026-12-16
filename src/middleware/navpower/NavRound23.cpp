@@ -1566,18 +1566,18 @@ void SwapTreeBlockByteOrder(uint8_t* block) {
 }
 
 // @func 0x006585CC SwapAreaByteOrder
-void SwapAreaByteOrder(area::Area* a) {
-    small3::SwapEndian3x32(reinterpret_cast<uint8_t*>(&a->center_10));
+void SwapAreaByteOrder(area::DiskArea* a) {
+    small3::SwapEndian3x32(reinterpret_cast<uint8_t*>(a->center_10));
     small2::ByteSwap32InPlace(reinterpret_cast<uint8_t*>(&a->radius_1C));
     for (uint32_t* w : {&a->pad_20, &a->includeBits_24, &a->flags_28, &a->shape_2C, &a->ids_30, &a->layer_34})
         small2::ByteSwapWordInPlace(w);
-    // Edge records: link word, corner, two flag words (see area::Area::Edge).
-    auto* edges = const_cast<area::Area::Edge*>(a->Edges());
+    // Edge records: link word, corner, two flag words (see area::DiskEdge).
+    auto* edges = reinterpret_cast<area::DiskEdge*>(a + 1);
     for (uint32_t i = 0; i < a->EdgeCount(); ++i) {
         small2::ByteSwapWordInPlace(&edges[i].link_0);
-        small3::SwapEndian3x32(reinterpret_cast<uint8_t*>(&edges[i].corner_4));
-        small2::ByteSwapWordInPlace(&edges[i].pad_10[0]);
-        small2::ByteSwapWordInPlace(&edges[i].pad_10[1]);
+        small3::SwapEndian3x32(reinterpret_cast<uint8_t*>(edges[i].corner_4));
+        small2::ByteSwapWordInPlace(&edges[i].flags_10[0]);
+        small2::ByteSwapWordInPlace(&edges[i].flags_10[1]);
     }
 }
 
@@ -1856,7 +1856,7 @@ void PushUnique(SurfacePoint::Array& array, const void* value) {
     if (!Contains(array, value)) PushPointer(array, value);
 }
 const area::Area* NeighbourAcross(const area::Area* area, int32_t edge) {
-    return reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(area->Edges()[edge].link_0));
+    return area->Edges()[edge].link_0;
 }
 Vec3 AreaNormal(const area::Area* area) {
     return reinterpret_cast<const r13::AreaPolygon*>(area)->ComputeNormal();
@@ -2187,9 +2187,7 @@ AngleWindow AnglesOfSegment(const Vec3& p, const Vec3& q, const Vec3& origin, co
 // @func 0x006158B8 AssignEdgeCosts
 void AssignEdgeCosts(small3::Polygon& polygon) {
     auto costClass = [](const small3::Polygon& p) {
-        uint32_t shape;
-        std::memcpy(&shape, p.field_2C, sizeof(shape));  // shape word at +0x2C
-        return static_cast<int32_t>((shape >> 20) & 0xF);
+        return static_cast<int32_t>((p.shape_2C >> 20) & 0xF);
     };
     const float scale = 1000.0f / small2::GetCurrentContextValue();
     const int32_t ownClass = costClass(polygon);

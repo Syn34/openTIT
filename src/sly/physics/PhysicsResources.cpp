@@ -26,6 +26,7 @@
 #include "sly/anim/HavokPackfile.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
+#include "middleware/havok/hkAgentRegisterUtil.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeInstances.h"
@@ -415,10 +416,12 @@ ResourceManager::ResourceManager(bool createWorld)
 // NOTE: the console builds an hkpWorld from a fresh hkpWorldCinfo (gravity
 // +0x50, broad-phase border "fix entity", a tuned collision tolerance), a
 // 0x3B0-byte group filter and a fixed ground body; the PC level world is the
-// shared physics::World, so only the gravity applies.
+// shared physics::World, so only the gravity applies. The console's world gets its
+// collision agents here; the port fills the shared Havok-compatible dispatcher.
 // @func 0x00342A30 ResourceManager::CreateWorld
 void ResourceManager::CreateWorld()
 {
+    hk::getDefaultCollisionDispatcher();
     m_world = &EnsureWorld();
     m_world->SetGravity(m_gravity.y);
 }

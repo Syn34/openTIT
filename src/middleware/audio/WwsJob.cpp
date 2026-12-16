@@ -210,6 +210,17 @@ void JobManager::AddJobList(int index, JobList* list) {
 
 // @func 0x007194F4 JobManager::WaitForJobList
 void JobManager::WaitForJobList(int index) {
+    if (spurs_4 == nullptr) {
+        // PC: there are no SPU consumers, so nothing would ever advance the cursors. The
+        // job payloads are SPU programs with no PPU equivalent; retire every queued entry
+        // at once so the caller can reuse the list instead of spinning forever.
+        JobListCursors& cursors = shared_0->cursors_40[index];
+        uint32_t end = ListEnd(shared_0, index);
+        cursors.next_0 = uint16_t(end);
+        cursors.grabbed_2 = uint16_t(end);
+        std::atomic_thread_fence(std::memory_order_release);
+        return;
+    }
     // Wait until every consumer has moved past the end of the list, and the end did not move
     // meanwhile.
     for (;;) {
@@ -461,6 +472,81 @@ bool GetSpuModuleInfo(uint32_t index, uint64_t* guid, char* name, size_t nameByt
     *guid = ModuleGuid(slot.image);
     std::strncpy(name, slot.name, nameBytes);
     return true;
+}
+
+// ---- SPU exception report ------------------------------------------------------------
+
+namespace {
+
+const char* SpuExceptionName(uint32_t cause) {
+    struct Cause { uint32_t bit; const char* name; };
+    static const Cause kCauses[] = {
+        {0x800, "SYS_SPU_EXCEPTION_UNKNOWN_SIGNAL"}, {0x400, "SYS_SPU_EXCEPTION_HALT"},
+        {0x200, "SYS_SPU_EXCEPTION_STOP_BREAK"},     {0x100, "SYS_SPU_EXCEPTION_STOP_CALL"},
+        {0x020, "SYS_SPU_EXCEPTION_MFC_STORAGE"},    {0x010, "SYS_SPU_EXCEPTION_MFC_SEGMENT"},
+        {0x008, "SYS_SPU_EXCEPTION_MFC_FIR"},        {0x004, "SYS_SPU_EXCEPTION_SPU_ERROR"},
+        {0x002, "SYS_SPU_EXCEPTION_DMA_COMMAND"},    {0x001, "SYS_SPU_EXCEPTION_DMA_ALIGNMENT"},
+    };
+    if (cause == 0) return "SYS_SPU_EXCEPTION_NO_VALUE";
+    for (const Cause& c : kCauses)
+        if (cause & c.bit) return c.name;
+    return nullptr;
+}
+
+} // namespace
+
+// @func 0x0071A214 ReportSpuException
+// The original is the SPURS exception handler installed by CreateWorkload: it dumps the
+// faulting SPU's local store around $NPC, the policy-module / job-module headers, the SPURS
+// info, every job list of the manager (cursors and disassembled job headers) and the
+// registered SPU modules. The port never runs SPU code, so there is no local store to read;
+// this version reports the fault and the PPU-visible job manager state in the same layout.
+void ReportSpuException(SpursHost* /*spurs*/, const SpuExceptionInfo& info,
+                        JobManager* manager) {
+    Log("Start of WwsJobExceptionHandlerCallback()\n");
+    uint32_t npc = info.npc & ~1u;
+    if (info.npc & 1)
+        Log("$NPC = 0x%X [Interrupts Enabled]\n", npc);
+    else
+        Log("$NPC = 0x%X\n", npc);
+
+    if (const char* name = SpuExceptionName(info.cause)) {
+        Log("%s:\n", name);
+        if (info.cause & 0x010) Log("MFC_DAR ?= 0x%016llX\n", (unsigned long long)info.option);
+        if (info.cause & 0xF00)
+            Log("SPU_Status ?= 0x%08X_%08X\n", uint32_t(info.option >> 32), uint32_t(info.option));
+    } else {
+        Log("unknown cause(%d), option=0%16llX\n", info.cause, (unsigned long long)info.option);
+    }
+
+    if (manager != nullptr && manager->shared_0 != nullptr) {
+        const JobSharedBlock* shared = manager->shared_0;
+        Log("JobArrayContainer.m_name                           = \"%s\"\n", manager->name_14);
+        for (int list = 0; list < 4; ++list) {
+            const JobListCursors& cursors = shared->cursors_40[list];
+            Log("JobArray[%d].m_numJobsTaken                         = %d\n", list, cursors.grabbed_2);
+            Log("JobArray[%d].m_numJobsInArrayHint                   = %d\n", list,
+                shared->lastEntry_28[list] + 1);
+            const JobEntry* entries = shared->entries_30[list];
+            if (entries == nullptr) continue;
+            Log("All JobHeaders in JobArray[%d]:\n", list);
+            for (uint32_t i = 0; i <= shared->lastEntry_28[list] && entries[i].valid != 0; ++i)
+                Log("JobArray[%d].m_jobHeader[%d]                         = 0x%08X_%08X\n", list,
+                    i, uint32_t(entries[i].header) << 16 | entries[i].valid,
+                    entries[i].descriptor);
+        }
+    }
+
+    Log("All known SPU modules:\n");
+    for (uint32_t i = 0; i < 32; ++i) {
+        uint64_t guid = 0;
+        char name[32];
+        const uint32_t* image = nullptr;
+        if (GetSpuModuleInfo(i, &guid, name, sizeof(name), &image))
+            Log("GUID[0x%08X_%08X] = EA[0x%08X] \"%s\"\n", uint32_t(guid >> 32), uint32_t(guid),
+                uint32_t(reinterpret_cast<uintptr_t>(image)), name);
+    }
+    Log("End of WwsJobExceptionHandlerCallback()\n");
 }
 
 } // namespace snd::wws

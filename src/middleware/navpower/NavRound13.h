@@ -112,20 +112,9 @@ struct Plane {
 };
 bool InsideAllPlanes(const small::Vec3& p, const Plane* planes, int32_t count, float tolerance);
 
-// Nav area polygon: vertices of 0x18 bytes from +0x3C; bits 24..30 of word +0x2C give the
-// index of the third vertex used for the face normal.
-struct AreaVertex {
-    small::Vec3 pos;
-    uint8_t pad_C[0xC];
-};
-struct AreaPolygon {
-    uint8_t pad_0[0x10];
-    small::Vec3 center_10;
-    uint8_t pad_1C[0x28 - 0x1C];
-    uint32_t vertexCount_28;  // low 7 bits
-    uint32_t packed_2C;
-    uint8_t pad_30[0xC];
-    AreaVertex vertices_3C[3];
+// Nav area polygon (same record as area::Area / small3::Polygon); bits 24..30 of shape_2C
+// give the index of the third vertex used for the face normal.
+struct AreaPolygon : small3::Polygon {
     small::Vec3 ComputeNormal() const;  // unit normal of (v1 - v0) x (vk - v0), zero if degenerate
     void Transform(const small3::Mat44& m);  // center and every vertex
     // Index of the vertex farthest from the line through the polygon (FarthestPointFromLine).

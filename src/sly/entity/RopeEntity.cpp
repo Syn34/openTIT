@@ -446,6 +446,15 @@ void StepRopeSolver(RopeEntity::SolverJob& job)
     }
 }
 
+// @func 0x00456F98 StartRopeSolverJob
+// The console sends the job block to the SPU rope solver program (the
+// waiting caller or the queued UpdateTransform picks the result up). The PC
+// runs the same sub step loop on the calling thread.
+void StartRopeSolverJob(RopeEntity::SolverJob& job)
+{
+    StepRopeSolver(job);
+}
+
 // Rider weight added to the nodes either side of a character on the rope.
 constexpr float kRiderMass = 100.0f;
 // Character states that let a rider shake the rope: on a spline (layer 0)
@@ -578,7 +587,11 @@ void RopeEntity::Simulate(float dt)
     job.wind = {ape::FastCos(heading) * strength * job.stepTime, 0.0f, ape::FastSin(heading) * strength * job.stepTime,
                 0.0f};
 
-    StepRopeSolver(job);
+    // Mode 1 solves on the game thread, modes 2 and 3 start the solver job.
+    if ((mode & 3) == 1)
+        StepRopeSolver(job);
+    else
+        StartRopeSolverJob(job);
     if ((mode & 3) == 3)
         g_game->AddCallback(kCallbackList_Transform, reinterpret_cast<void*>(&RopeQueuedUpdateTransform), this, this);
     else

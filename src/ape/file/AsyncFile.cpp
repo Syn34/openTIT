@@ -4,6 +4,7 @@
 #include "ape/core/ApeString.h"
 #include "ape/core/ApeSysUtil.h"
 #include "ape/file/FileStream.h"
+#include "ape/file/Fios.h"
 #include "ape/file/Psarc.h"
 #include "platform/Platform.h"
 
@@ -19,13 +20,17 @@
 namespace ape::file {
 
 // ---------------------------------------------------------------------------
-// Scheduler (stands in for the FIOS scheduler)
+// Scheduler: every command is a FIOS operation (ape/file/Fios.h) on the
+// default scheduler, so engine requests share its priority / deadline order
+// and its I/O thread with the game's direct FIOS users, and opens see the
+// scheduler's overlays.
 // ---------------------------------------------------------------------------
 
 struct AsyncFileOp {
     AsyncFileCmd cmd = kAsyncFileCmd_Invalid;
     AsyncFileRequest* request = nullptr; // for the completion callback
-    bool notify = false;
+    fios::OpAttributes attr;             // priority, deadline, completion callback
+    fios::Op* fiosOp = nullptr;          // null when it ran in place
 
     // Inputs.
     std::string path;
@@ -37,21 +42,14 @@ struct AsyncFileOp {
     uint64_t offset = 0;
     uint64_t* outSize = nullptr;
 
-    // Results.
+    // Results (written on the I/O thread before the op completes).
     std::atomic<bool> done{ false };
     std::atomic<bool> cancelled{ false };
-    bool settled = false;                 // done and callback dispatched (guarded by the scheduler lock)
     uint32_t error = kAsyncFileError_InProgress;
     uint64_t transferred = 0;
 };
 
 namespace {
-
-enum OpEvent : uint8_t {
-    kOpEvent_None      = 0,
-    kOpEvent_Completed = 1,
-    kOpEvent_Deleted   = 2,
-};
 
 void OnRequestComplete(AsyncFileRequest* request);
 
@@ -65,33 +63,33 @@ public:
 
     void Submit(AsyncFileOp* op)
     {
-        if (std::this_thread::get_id() == m_thread.get_id()) {
-            // Issued from a completion callback: run in place, the worker
-            // would otherwise wait on itself.
+        fios::Scheduler* fiosScheduler = fios::Scheduler::GetDefault();
+        if (fiosScheduler->IsIoThread()) {
+            // Issued from a completion callback: run in place, the I/O
+            // thread would otherwise wait on itself.
             Execute(op);
+            if (op->attr.callback)
+                op->attr.callback(op, nullptr, fios::kOpEvent_Completed);
             return;
         }
-        {
-            std::lock_guard<std::mutex> lock(m_lock);
-            m_queue.push_back(op);
-        }
-        m_wake.notify_all();
+        op->fiosOp = fiosScheduler->RunTask(&op->attr, [this, op] { return Execute(op); });
     }
 
     // Waits until the op finished and its completion callback (if any) ran.
     void Wait(AsyncFileOp* op)
     {
-        if (std::this_thread::get_id() == m_thread.get_id() && op->done)
-            return; // waiting on itself from inside its own callback
-        std::unique_lock<std::mutex> lock(m_lock);
-        m_finished.wait(lock, [op] { return op->settled; });
+        fios::Scheduler* fiosScheduler = fios::Scheduler::GetDefault();
+        if (!op->fiosOp || (fiosScheduler->IsIoThread() && op->done))
+            return; // ran in place, or waiting on itself from its own callback
+        fiosScheduler->WaitOp(op->fiosOp);
     }
 
     void Delete(AsyncFileOp* op)
     {
         if (!op->done)
             op->cancelled = true;
-        Wait(op);
+        if (op->fiosOp)
+            fios::Scheduler::GetDefault()->DeleteOp(op->fiosOp);
         delete op;
     }
 
@@ -113,66 +111,21 @@ public:
         return nullptr;
     }
 
+    static int32_t DispatchEvent(void* context, fios::Op* fiosOp, int32_t event);
+
 private:
-    Scheduler() : m_thread([this] { Run(); }) {}
-    ~Scheduler()
+    uint32_t Execute(AsyncFileOp* op)
     {
-        {
-            std::lock_guard<std::mutex> lock(m_lock);
-            m_quit = true;
-        }
-        m_wake.notify_all();
-        m_thread.join();
-    }
-
-    void Run()
-    {
-        for (;;) {
-            AsyncFileOp* op;
-            {
-                std::unique_lock<std::mutex> lock(m_lock);
-                m_wake.wait(lock, [this] { return m_quit || !m_queue.empty(); });
-                if (m_queue.empty())
-                    return;
-                op = m_queue.front();
-                m_queue.pop_front();
-            }
-            Execute(op);
-        }
-    }
-
-    void Execute(AsyncFileOp* op)
-    {
-        uint32_t error = op->cancelled ? kAsyncFileError_Cancelled : Perform(op);
-        {
-            std::lock_guard<std::mutex> lock(m_lock);
-            op->error = error;
-            op->done = true;
-        }
-        // The callback runs before waiters are released, so a waiter cannot
-        // free the request underneath it.
-        if (op->notify)
-            DispatchEvent(op, kOpEvent_Completed);
-        {
-            std::lock_guard<std::mutex> lock(m_lock);
-            op->settled = true;
-        }
-        m_finished.notify_all();
+        const uint32_t error = op->cancelled ? kAsyncFileError_Cancelled : Perform(op);
+        op->error = error;
+        op->done = true;
+        return error;
     }
 
     uint32_t Perform(AsyncFileOp* op);
-    static int DispatchEvent(AsyncFileOp* op, uint8_t event);
-
-    std::mutex m_lock;
-    std::condition_variable m_wake;
-    std::condition_variable m_finished;
-    std::deque<AsyncFileOp*> m_queue;
-    bool m_quit = false;
 
     std::mutex m_archiveLock;
     std::vector<std::unique_ptr<PsarcArchive>> m_archives;
-
-    std::thread m_thread; // last: starts running once everything else exists
 };
 
 uint32_t Scheduler::Perform(AsyncFileOp* op)
@@ -183,7 +136,11 @@ uint32_t Scheduler::Perform(AsyncFileOp* op)
         if (op->openMode == plat::File::Mode::Read)
             stream = OpenFromArchives(op->path.c_str());
         if (!stream)
-            stream = MakeHostStream(plat::File::Open(op->path.c_str(), op->openMode), op->path.c_str());
+            stream = MakeHostStream(
+                op->openMode == plat::File::Mode::Read
+                    ? fios::Scheduler::GetDefault()->Resolve(op->path, fios::kOpen_Read)
+                    : plat::File::Open(op->path.c_str(), op->openMode),
+                op->path.c_str());
         if (!stream)
             return kAsyncFileError_BadPath;
         op->handle->stream = std::move(stream);
@@ -226,14 +183,16 @@ uint32_t Scheduler::Perform(AsyncFileOp* op)
 // Scheduler callback for requests that asked to be notified: forwards the
 // completion to the request (FIOS op callback trampoline).
 // @func 0x0056D068 AsyncFileOpCallback
-int Scheduler::DispatchEvent(AsyncFileOp* op, uint8_t event)
+int32_t Scheduler::DispatchEvent(void* context, fios::Op* fiosOp, int32_t event)
 {
-    if (event == kOpEvent_Completed) {
+    (void)fiosOp;
+    auto* op = static_cast<AsyncFileOp*>(context);
+    if (event == fios::kOpEvent_Completed) {
         op->request->op = op;
         OnRequestComplete(op->request);
         return 0;
     }
-    if (event == kOpEvent_Deleted)
+    if (event == fios::kOpEvent_Deleted)
         return 0;
     return (int)kAsyncFileError_UnknownEvent;
 }
@@ -288,7 +247,15 @@ AsyncFileOp* NewOp(AsyncFileRequest* request, AsyncFileCmd cmd, const AsyncFileP
     AsyncFileOp* op = new AsyncFileOp();
     op->cmd = cmd;
     op->request = request;
-    op->notify = params.callback != nullptr;
+    // NOTE: urgent requests get a raised FIOS priority; the console's exact
+    // priority values are not used by the PC scheduler beyond ordering.
+    op->attr.priority = params.urgent ? 1 : 0;
+    op->attr.deadline = params.deadline;
+    op->attr.opFlags = params.flags;
+    if (params.callback) {
+        op->attr.callback = &Scheduler::DispatchEvent;
+        op->attr.callbackContext = op;
+    }
     return op;
 }
 

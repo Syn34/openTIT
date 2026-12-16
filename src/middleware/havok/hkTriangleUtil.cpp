@@ -2,6 +2,7 @@
 #include "middleware/havok/hkTriangleUtil.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace hk::TriangleUtil {
 
@@ -48,6 +49,21 @@ Vector4 calcBarycentricCoordinates(const Vector4& p, const Vector4& a, const Vec
     weights[e.fromIndex] = 1.0f - t;
     weights[e.toIndex] = t;
     return {weights[0], weights[1], weights[2], 0.0f};
+}
+
+// @func 0x008F07F0 hkcdTriangleUtil::calcEdgeLengthInfo
+void calcEdgeLengthInfo(const Vector4* v, EdgeLengthInfo& out)
+{
+    const Vector4 edge0 = v[2] - v[1];   // opposite vertex 0
+    const Vector4 edge1 = v[0] - v[2];   // opposite vertex 1
+    const Vector4 edge2 = v[1] - v[0];   // opposite vertex 2
+    const float normalLengthSq = edge0.cross(edge1).lengthSquared3();
+    // The console uses the refined vector reciprocal square root on all four at once.
+    out.invEdgeLength[0] = 1.0f / std::sqrt(edge0.lengthSquared3());
+    out.invEdgeLength[1] = 1.0f / std::sqrt(edge1.lengthSquared3());
+    out.invEdgeLength[2] = 1.0f / std::sqrt(edge2.lengthSquared3());
+    out.invDoubleArea = 1.0f / std::sqrt(normalLengthSq);
+    out.doubleArea = out.invDoubleArea * normalLengthSq;
 }
 
 } // namespace hk::TriangleUtil

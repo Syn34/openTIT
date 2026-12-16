@@ -73,7 +73,7 @@ bool HudWheelLocked(const void* wheel);
 // Level unload pieces: the track player is stopped and freed (0x0031FEE8
 // and its arrays), the world's level object list is emptied (0x00579BCC on
 // 0x011930A0), four arrays of 0x010BD588 are released, the animation
-// streaming and clip systems shut down (0x00341D5C, 0x00348BFC; the
+// physics job queue and clip systems shut down (0x00341D5C, 0x00348BFC; the
 // streamer is deleted), the physics level goes (0x007DD478/0x007DD660/
 // 0x007D3C5C) and the wave distortion grid is released (0x00429090).
 void TrackPlayerDestroy(void* player);
@@ -256,7 +256,8 @@ void ControlTick(entity::Entity* character, float dt);
 void PhysicsLevelInit();
 // Havok report callback (0x0049B4DC): ignores the message.
 void HavokReport(const char* message, void* context);
-// The animation streaming module's level start (0x00341A78), the streamer
+// The physics job queue's level start (0x00341A78, PhysicsJobQueue.h; the
+// name is historical), the physics resource manager
 // (0x70 bytes, ctor 0x003430F8; also kept in 0x00F64C98) and its level
 // start (0x003451C0), the clip module's (0x00348B54), and the level's
 // animation (0x00349EAC) and skeleton (0x0034A8DC) files.

@@ -1,6 +1,7 @@
 // openTIT - TODO stubs for the game services used by the script commands #83-#269.
 // Each returns what the original returns for a missing object.
 #include "sly/entity/Entity.h"
+#include "sly/entity/EntityHooks.h"
 #include "sly/levels/ScriptServices.h"
 #include "sly/gameplay/MinigameClasses.h"
 #include "sly/components/SplineFollower.h"
@@ -25,7 +26,8 @@
 namespace sly {
 namespace levels {
 
-WorldObject* PlayerEntityByIndex(int index) { (void)index; return nullptr; }
+// Player block `index`'s character (inlined player block read in the original).
+WorldObject* PlayerEntityByIndex(int index) { return reinterpret_cast<WorldObject*>(entity::PlayerEntity(index)); }
 void PlayerEnableAllButtons(WorldObject* player, bool enable) { (void)player; (void)enable; }
 void PlayerEnableButton(WorldObject* player, uint32_t button, bool enable) { (void)player; (void)button; (void)enable; }
 void PlayerSetControlEnabled(WorldObject* player, bool enable) { (void)player; (void)enable; }

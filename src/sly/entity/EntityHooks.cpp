@@ -18,6 +18,7 @@
 #include "sly/frame/FrameServices.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglResources.h"
+#include "agl/AglRenderTarget.h"
 #include "ape/core/ApeSystem.h"
 #include "ape/sys/ApeCallBuffer.h"
 #include "ape/world/ApeWorldHooks.h"
@@ -264,15 +265,27 @@ void ClearEntityFromTargetTables(Entity*) {}
 // TODO(0x002EF7B8 CullManager::Update)
 void CullManagerUpdate(ape::world::ApeObj*) {}
 
-// TODO: game world +0x128168 camera, position at +0x360.
-ape::Vec3 GameCameraPosition() { return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-ape::Matrix34 GameCameraTransform() { return ape::world::kWorldIdentity; }
+// The game camera: the main view's camera-to-world transform (game world
+// +0x128168, matrix +0x330, position +0x360); the identity without a view.
+ape::Matrix34 GameCameraTransform()
+{
+    const agl::AglRenderTarget* view = g_game ? g_game->mainView : nullptr;
+    return view ? view->camera : ape::world::kWorldIdentity;
+}
+ape::Vec3 GameCameraPosition() { return GameCameraTransform().translation; }
 
 // The game's local player count (byte +0x1D).
 bool IsSinglePlayerMode() { return !g_game || g_game->localPlayerCount == 1; }
 int PlayerCount() { return g_game ? g_game->localPlayerCount : 1; }
-// TODO: game world player blocks (+0x1078, stride 0x20C80).
-Entity* PlayerEntity(int) { return nullptr; }
+// The character of local player block `index` (SlyGame::players[index].character,
+// +0x1070 + index * 0x20C80, character at +8). The original has no function for this:
+// every caller (e.g. PlayerCharacter 0x00734470) inlines the g_game player block read.
+Entity* PlayerEntity(int index)
+{
+    if (!g_game || index < 0 || index >= SlyGame::kMaxPlayers)
+        return nullptr;
+    return g_game->PlayerCharacter(index);
+}
 
 // The "playing animation" handles are animation layers (sly/anim/AnimLayer.h).
 // NOTE: the hook names predate the layer port: AnimSetWeight sets the

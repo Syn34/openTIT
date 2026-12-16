@@ -81,24 +81,94 @@ void HavokFree(void* data, uint32_t bytes)
 namespace sly {
 namespace entity {
 
-// TODO(0x00456918): the suspension selection job; nothing changes state.
-void EntityJobSelectSuspended(const EntitySuspendJobParams&, std::vector<uint16_t>& suspend,
+// The selection jobs. On the console each of these starts an SPU program
+// (0x00456918 .. 0x00456CF0 fill a job descriptor with the parameter block
+// and push it on the engine job chain); the rules below are inferred from
+// the parameter blocks and from how the results are applied
+// (EntityUpdateJobs.cpp). The PC runs them on the calling thread.
+namespace {
+float DistanceSq(const ape::Vec3& a, const ape::Vec3& b)
+{
+    const float dx = a.x - b.x;
+    const float dy = a.y - b.y;
+    const float dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
+// Entities the frame passes run on: alive and not suspended.
+bool RunsThisFrame(const Entity* entity)
+{
+    return entity && entity->IsAlive() && !(entity->flags & kEnt_Suspended);
+}
+} // namespace
+
+// @func 0x00456918 EntityJobSelectSuspended
+// An entity is near when it is within its suspension distance of the camera
+// or of the local player. The distance is the instance's own (+0xD0, already
+// squared; negative for none; NOTE: inferred from its setup) or the level's. Players and entities whose
+// transform is driven by someone else (kEnt_08) always count as near. Far
+// entities that run are suspended, near ones that are suspended resume.
+// NOTE: the job also receives the camera's axes; whether it uses them (a
+// view cone) is not known, only the distances are used here.
+void EntityJobSelectSuspended(const EntitySuspendJobParams& params, std::vector<uint16_t>& suspend,
                               std::vector<uint16_t>& resume)
 {
     suspend.clear();
     resume.clear();
+    const uint32_t count = EntityCount(kList_All);
+    for (uint32_t i = 0; i < count; ++i) {
+        const Entity* entity = EntityAt(kList_All, i);
+        if (!entity || !entity->IsAlive())
+            continue;
+        bool near = (entity->classBits & 1) || (entity->flags & kEnt_08);
+        if (!near) {
+            const float limit = entity->field_D0 >= 0.0f ? entity->field_D0 : params.distanceSq;
+            const ape::Vec3& at = entity->Position();
+            near = DistanceSq(at, params.camera.translation) <= limit ||
+                   DistanceSq(at, params.player.translation) <= limit;
+        }
+        const bool suspended = (entity->flags & kEnt_Suspended) != 0;
+        if (!near && !suspended)
+            suspend.push_back(uint16_t(i));
+        else if (near && suspended)
+            resume.push_back(uint16_t(i));
+    }
 }
-// TODO(0x00456A60): the deletion selection job; nothing is destroyed.
-void EntityJobSelectDead(std::vector<uint16_t>& dead) { dead.clear(); }
-// TODO(0x00456BA8 / 0x00456CF0): the update selection jobs. NOTE: every live
-// entity is selected until the job's filter is known.
+
+// @func 0x00456A60 EntityJobSelectDead
+// Entities that were killed (no longer alive) and that nobody references any
+// more. The list is in ascending index order; the destroyer walks it
+// backwards so its swap-removals do not disturb the indices still to come.
+void EntityJobSelectDead(std::vector<uint16_t>& dead)
+{
+    dead.clear();
+    const uint32_t count = EntityCount(kList_All);
+    for (uint32_t i = 0; i < count; ++i) {
+        const Entity* entity = EntityAt(kList_All, i);
+        if (entity && !entity->IsAlive() && entity->interactionCount <= 0)
+            dead.push_back(uint16_t(i));
+    }
+}
+
+// @func 0x00456BA8 EntityJobSelectForUpdate
 void EntityJobSelectForUpdate(std::vector<Entity*>& out)
 {
-    for (uint32_t i = 0; i < EntityCount(kList_All); ++i)
-        if (Entity* entity = EntityAt(kList_All, i); entity && entity->IsAlive())
+    const uint32_t count = EntityCount(kList_All);
+    for (uint32_t i = 0; i < count; ++i)
+        if (Entity* entity = EntityAt(kList_All, i); RunsThisFrame(entity))
             out.push_back(entity);
 }
-void EntityJobSelectForPostUpdate(std::vector<Entity*>& out) { EntityJobSelectForUpdate(out); }
+
+// @func 0x00456CF0 EntityJobSelectForPostUpdate
+// Same selection, taken again after the update pass (entities killed or
+// suspended during it drop out).
+void EntityJobSelectForPostUpdate(std::vector<Entity*>& out)
+{
+    const uint32_t count = EntityCount(kList_All);
+    for (uint32_t i = 0; i < count; ++i)
+        if (Entity* entity = EntityAt(kList_All, i); RunsThisFrame(entity))
+            out.push_back(entity);
+}
 // The trigger report queue lives in sly/objects/Trigger.cpp.
 void FlushTriggerReports() { objects::FlushTriggerReports(); }
 void EntityPostUpdateDone() { components::FlushDeferredReleases(); }

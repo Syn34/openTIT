@@ -1,6 +1,9 @@
 // The half-edge mesh used when obstacles are carved into a nav graph: set-up, tear-down,
 // face building and the stitching of hole cycles into their outer face.
+#include <algorithm>
+#include <cassert>
 #include <cfloat>
+#include <cmath>
 #include <cstring>
 #include <new>
 #include <vector>
@@ -8,6 +11,8 @@
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavObstacles.h"
+#include "middleware/navpower/NavShapeCarve.h"
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSpatial.h"
 
@@ -89,7 +94,7 @@ void HalfEdgeMesh::Destroy() {
     while (faces_8) {
         OwnedRecord* f = PopToPool(faces_8, facePool_14);
         f->flags_34 |= kFaceRemoved;
-        f->items_24.Release();
+        f->obstacles_24.Release();
         ReturnToPool(f, facePool_14);
     }
     FreePool(facePool_14);
@@ -208,7 +213,7 @@ void HalfEdgeMesh::UnlinkEdgePair(TrackingRecord* edge, PodArray<OwnedRecord*>& 
         if (other->prev_4) other->prev_4->next_0 = other->next_0;
         if (other->next_0) other->next_0->prev_4 = other->prev_4;
         other->flags_34 |= kFaceRemoved;
-        other->items_24.Release();
+        other->obstacles_24.Release();
         ReturnToPool(other, facePool_14);
     } else if (!face && other) {
         SetCycleFace(edge, other);
@@ -842,7 +847,7 @@ namespace {
 constexpr uint32_t kSplitCopiedFlags = 0xFFFFCE00u;
 
 void CopySplitAttributes(TrackingRecord* to, const TrackingRecord* from) {
-    to->fields_38[1] = from->fields_38[1];
+    to->field_3C = from->field_3C;
     to->field_44 = from->field_44;
     to->flags_48 = (to->flags_48 & ~kSplitCopiedFlags) | (from->flags_48 & kSplitCopiedFlags);
     std::memcpy(to->vector_20, from->vector_20, sizeof to->vector_20);
@@ -918,6 +923,378 @@ TrackingRecord* HalfEdgeMesh::ConnectPoints(TrackingRecord* edgeA, TrackingRecor
     toA->field_44 = a->field_44;
     toA->flags_48 = (toA->flags_48 & 0x000FFFFFu) | (region << 20);
     return toA;
+}
+
+// ---- carving a convex shape ------------------------------------------------------------
+
+namespace {
+
+using small::Vec4;
+
+constexpr uint32_t kVertexOnPlaneSide = 0x20000000u;  // in front of the plane being cut
+constexpr uint32_t kVertexOutside = 0x80000000u;      // behind at least one plane
+constexpr uint32_t kEdgeCrossed = 0x40u;              // crossing already recorded
+constexpr uint32_t kEdgeCycleDone = 0x100u;           // cycle already cut
+constexpr uint32_t kEdgeCutBoundary = 0x80000u;       // created by a plane cut (ConnectPoints)
+
+float PlaneDistance(const Vec4& plane, const Vec3& p) {
+    return plane.x * p.x + plane.y * p.y + plane.z * p.z - plane.w;
+}
+
+bool InFront(const TrackingRecord* edge) {
+    return (static_cast<const PointNode*>(edge->head_8)->flags_18 & kVertexOnPlaneSide) != 0;
+}
+
+// Point where the plane cuts the segment from the head of `edge` to the head of the next
+// edge of its cycle.
+Vec3 CrossingPoint(const TrackingRecord* edge, const Vec4& plane) {
+    const Vec3& a = VertexPoint(edge);
+    const Vec3& b = VertexPoint(edge->prev_14);
+    const float da = plane.x * a.x + plane.y * a.y + plane.z * a.z;
+    const float db = plane.x * b.x + plane.y * b.y + plane.z * b.z;
+    Vec3 p = a;
+    if (db - da != 0.0f) {
+        const float t = (plane.w - da) / (db - da);
+        p = Vec3{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+    }
+    return p;
+}
+
+// Next edge (walking the cycle from `from`, exclusive) whose head is in front (`front`) of the
+// plane while the following edge's head is not; null when the walk returns to `from`.
+TrackingRecord* NextTransition(TrackingRecord* from, bool front) {
+    for (TrackingRecord* e = from;;) {
+        if (InFront(e) == front && InFront(e->prev_14) != front) return e;
+        e = e->prev_14;
+        if (e == from) return nullptr;
+    }
+}
+
+// The crossing for `edge`: the one already recorded on its twin (when the edge is flagged
+// crossed), otherwise a new one.
+PlaneCrossing* CrossingFor(TrackingRecord* edge, bool entering, const Vec4& plane, NodePool& pool,
+                           PodArray<PlaneCrossing*>& crossings) {
+    if (edge->flags_48 & kEdgeCrossed)
+        for (int32_t i = 0; i < crossings.count; ++i)
+            if (crossings.data[i]->edge_0->twin_C == edge) return crossings.data[i];
+    auto* c = static_cast<PlaneCrossing*>(pool.Take());
+    c->edge_0 = edge;
+    c->entering_4 = entering ? 1 : 0;
+    c->point_8 = CrossingPoint(edge, plane);
+    c->split_14 = false;
+    crossings.PushBack(c);
+    edge->flags_48 |= kEdgeCrossed;
+    edge->twin_C->flags_48 |= kEdgeCrossed;
+    return c;
+}
+
+// @func 0x00655BE0 CollectPlaneCrossings
+// Walks the face cycle of `start` and pairs every place where it leaves the front side of
+// the plane with the place where it comes back. Crossings shared with the twin cycle are
+// reused, so both sides of an edge are cut at the same point.
+void CollectPlaneCrossings(TrackingRecord* start, const Vec4& plane, NodePool& pool,
+                           PodArray<PlaneCrossing*>& crossings, PodArray<CrossingSpan>& spans) {
+    TrackingRecord* const first = NextTransition(start, true);
+    if (!first) return;  // the plane does not cross this cycle
+    TrackingRecord* leave = first;
+    do {
+        PlaneCrossing* out = CrossingFor(leave, false, plane, pool, crossings);
+        // NOTE: the original reads through a null edge when the cycle never comes back.
+        TrackingRecord* enter = NextTransition(leave, false);
+        PlaneCrossing* in = CrossingFor(enter, true, plane, pool, crossings);
+        spans.PushBack(CrossingSpan{out, in});
+        leave = NextTransition(enter, true);
+    } while (leave && leave != first);
+}
+
+// Half-edges around `v`, starting with its incoming edge: incoming, its twin (outgoing),
+// that twin's cycle neighbour (incoming), ... `fn` returns true to stop.
+template <typename Fn>
+void ForEachEdgeAround(PointNode* v, Fn&& fn) {
+    TrackingRecord* const start = v->edge_14;
+    if (!start) return;
+    TrackingRecord* e = start;
+    bool incoming = true;
+    do {
+        if (fn(e, incoming)) return;
+        e = incoming ? e->twin_C : e->prev_14;
+        incoming = !incoming;
+    } while (e != start);
+}
+
+uint32_t CutPlaneIndex(uint32_t edgeFlags) { return (edgeFlags >> 15) & 0xF; }
+
+// @func 0x00656588 CutByPlane
+// Cuts every face of the mesh by plane `index` of `planes`: classifies the vertices against
+// it (vertices behind it are marked outside the shape), joins each pair of crossings of a
+// face with a new edge (kind = plane index, region `region`), then classifies the new
+// vertices against the earlier planes. False when a new vertex lies on an earlier plane and
+// even its farthest neighbour cannot tell on which side.
+bool CutByPlane(HalfEdgeMesh& mesh, const Vec4* planes, int32_t index, uint32_t region, NodePool& pool) {
+    const Vec4& plane = planes[index];
+    for (PointNode* v = mesh.vertices_0; v; v = v->next_0) {
+        v->flags_18 &= ~kVertexOnPlaneSide;
+        if (PlaneDistance(plane, v->point_8) >= 0.0f)
+            v->flags_18 |= kVertexOnPlaneSide;
+        else
+            v->flags_18 |= kVertexOutside;
+    }
+    for (TrackingRecord* e = mesh.edges_4; e; e = e->next_0) e->flags_48 &= ~(kEdgeCycleDone | kEdgeCrossed);
+
+    auto crossings = MakeArray<PlaneCrossing*>();
+    auto spans = MakeArray<CrossingSpan>();
+    for (TrackingRecord* e = mesh.edges_4; e; e = e->next_0) {
+        if (e->flags_48 & (kEdgeCycleDone | kEdgeNoFace)) continue;
+        CollectPlaneCrossings(e, plane, pool, crossings, spans);
+        TrackingRecord* c = e;
+        do {
+            c->flags_48 |= kEdgeCycleDone;
+            c = c->prev_14;
+        } while (c != e);
+    }
+
+    bool ok = true;
+    auto newVertices = MakeArray<PointNode*>();
+    for (int32_t i = 0; i < spans.count; ++i) {
+        PlaneCrossing* out = spans.data[i].leave;
+        PlaneCrossing* in = spans.data[i].enter;
+        // A crossing recorded from the twin cycle names the twin edge.
+        TrackingRecord* edgeA = out->entering_4 == 0 ? out->edge_0 : out->edge_0->twin_C;
+        TrackingRecord* edgeB = in->entering_4 == 1 ? in->edge_0 : in->edge_0->twin_C;
+        mesh.ConnectPoints(edgeA, edgeB, out->point_8, in->point_8, uint32_t(index), region, &out->split_14,
+                           &in->split_14, newVertices);
+    }
+
+    for (int32_t i = 0; i < newVertices.count; ++i) {
+        PointNode* v = newVertices.data[i];
+        // The earlier plane that cut this vertex's edge, if any, needs no test.
+        int32_t ownPlane = -1;
+        ForEachEdgeAround(v, [&](TrackingRecord* e, bool) {
+            if ((e->flags_48 & kEdgeCutBoundary) && int32_t(CutPlaneIndex(e->flags_48)) != index) {
+                ownPlane = int32_t(CutPlaneIndex(e->flags_48));
+                return true;
+            }
+            return false;
+        });
+        for (int32_t j = 0; j < index; ++j) {
+            if (j == ownPlane) continue;
+            const Vec4& other = planes[j];
+            const float scale = std::fabs(other.w);
+            float distance = PlaneDistance(other, v->point_8);
+            if (scale > 1.0842022e-19f && std::fabs(distance / scale) <= 5.96e-7f) {
+                // On the plane: decide with the neighbour farthest from it.
+                PointNode* farthest = nullptr;
+                float best = 0.0f;
+                ForEachEdgeAround(v, [&](TrackingRecord* e, bool incoming) {
+                    if (incoming) {
+                        auto* n = static_cast<PointNode*>(e->twin_C->head_8);
+                        const float d = std::fabs(PlaneDistance(other, n->point_8));
+                        if (d >= best) {
+                            best = d;
+                            farthest = n;
+                        }
+                    }
+                    return false;
+                });
+                float relative = distance / scale;
+                if (farthest) {
+                    distance = PlaneDistance(other, farthest->point_8);
+                    relative = distance / scale;
+                }
+                if (std::fabs(relative) <= 5.96e-7f) ok = false;
+            }
+            if (distance < 0.0f) v->flags_18 |= kVertexOutside;
+        }
+    }
+
+    for (int32_t i = 0; i < crossings.count; ++i) ReturnToPool(crossings.data[i], &pool);
+    newVertices.Release();
+    spans.Release();
+    crossings.Release();
+    return ok;
+}
+
+float ShortestEdge(const HalfEdgeMesh& mesh, bool onlyAcrossBoundary) {
+    float best = FLT_MAX;
+    for (TrackingRecord* e = mesh.edges_4; e; e = e->next_0) {
+        const auto* a = static_cast<const PointNode*>(e->head_8);
+        const auto* b = static_cast<const PointNode*>(e->twin_C->head_8);
+        if (onlyAcrossBoundary && (a->flags_18 & kVertexOutside) == (b->flags_18 & kVertexOutside)) continue;
+        const float dx = b->point_8.x - a->point_8.x, dy = b->point_8.y - a->point_8.y,
+                    dz = b->point_8.z - a->point_8.z;
+        best = std::min(best, dx * dx + dy * dy + dz * dz);
+    }
+    return std::sqrt(best);
+}
+
+}  // namespace
+
+// @func 0x00656BF4 CarveConvexShape
+int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape) {
+    NodePool pool{};
+    reinterpret_cast<small::RangeRecord*>(&pool)->Init(sizeof(PlaneCrossing), 100, r13::g_wordArrayCategory);
+    Vec4 planes[12];
+    const int32_t count = shape.count_CC;
+    for (int32_t i = 0; i < count; ++i) {
+        planes[i] = shape.points_C[i];
+        planes[i].w -= shape.value_8;
+    }
+    for (int32_t i = 0; i < count; ++i) {
+        if (!CutByPlane(mesh, planes, i, shape.sourceId_0, pool)) {
+            reinterpret_cast<r8::HeapChain*>(&pool)->FreeAll();
+            return 1;
+        }
+    }
+    reinterpret_cast<r8::HeapChain*>(&pool)->FreeAll();
+
+    // A cut that leaves a vertex too close to the shape's boundary is rejected.
+    if (ShortestEdge(mesh, true) < shape.tolerance_4) return 1;
+    auto links = MakeArray<EdgePair>();
+    mesh.CutInsideEdges(links);
+    if (ShortestEdge(mesh, false) < shape.tolerance_4) {
+        links.Release();
+        return 1;
+    }
+    auto added = MakeArray<TrackingRecord*>();
+    mesh.ConnectCycles(links, added);
+    links.Release();
+    mesh.SeparatePinnedStitches(links);
+    mesh.ConnectCycles(links, added);
+    mesh.BuildFaces();
+    const bool failed = mesh.SplitFacesIntoConvex(added);
+    if (!failed) mesh.MergeRedundantEdges(added);
+    added.Release();
+    links.Release();
+    return failed ? 1 : 0;
+}
+
+// @func 0x0065D0DC CarveShapeAnywhere
+int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, r23::ShapeSource& source, float value) {
+    auto* shape = new (r8::Memory().Allocate(sizeof(r23::ShapeSnapshot), r13::g_wordArrayCategory)) r23::ShapeSnapshot;
+    shape->Capture(source, value);
+    int32_t result = TryCarveRegionOnSpu(&mesh, &shape->sourceId_0, nullptr);
+    if (result == kSpuTaskFailed || result == kSpuUnavailable) result = CarveConvexShape(mesh, *shape);
+    r8::Memory().Free(shape);
+    return result;
+}
+
+// ---- sub-areas from a carved mesh ------------------------------------------------------
+
+namespace {
+
+
+// NOTE: allocation category of sub-area lists (0x011AD250), not modelled.
+uint32_t g_subAreaListCategory = 0;
+
+constexpr uint32_t kAreaHasItems = 0x40000000u;
+constexpr uint32_t kAreaBlocked = 0x20000000u;  // NOTE: set for penalty class 15
+constexpr uint32_t kEdgeConstrained = 0x400u;   // TrackingRecord::flags_48
+
+int32_t CycleLength(const TrackingRecord* start) {
+    int32_t n = 0;
+    const TrackingRecord* e = start;
+    do {
+        ++n;
+        e = e->prev_14;
+    } while (e != start);
+    return n;
+}
+
+}  // namespace
+
+// @func 0x0065DA50 BuildSubAreas
+// Records use the native layout (AreaList::RecordBytes).
+area::AreaList* BuildSubAreas(const PodArray<OwnedRecord*>& faces, const area::Area& parent) {
+    size_t bytes = area::AreaList::kRecordsOffset;
+    for (int32_t i = 0; i < faces.count; ++i)
+        bytes += area::AreaList::RecordBytes(
+            uint32_t(CycleLength(static_cast<TrackingRecord*>(faces.data[i]->owner_8))));
+    auto* list = static_cast<area::AreaList*>(r8::Memory().Allocate(uint32_t(bytes), g_subAreaListCategory));
+    list->count_0 = uint32_t(faces.count);
+
+    const uint32_t baseClass = (parent.shape_2C >> 20) & 0xF;
+    auto* cursor = reinterpret_cast<uint8_t*>(list) + area::AreaList::kRecordsOffset;
+    for (int32_t i = 0; i < faces.count; ++i) {
+        OwnedRecord* face = faces.data[i];
+        auto* const first = static_cast<TrackingRecord*>(face->owner_8);
+
+        // Move the face's obstacles in front of the sub-area.
+        auto* items = reinterpret_cast<area::SubAreaPrefix*>(cursor);
+        items->items_0 = face->obstacles_24.data;
+        items->count_4 = face->obstacles_24.count;
+        items->capacity_8 = face->obstacles_24.capacity;
+        face->obstacles_24.data = nullptr;
+        face->obstacles_24.count = face->obstacles_24.capacity = 0;
+        auto* sub = reinterpret_cast<area::Area*>(items + 1);
+
+        Vec3 corners[128];
+        int32_t n = 0;
+        const TrackingRecord* e = first;
+        do {
+            corners[n++] = VertexPoint(e);
+            e = e->prev_14;
+        } while (e != first);
+        const Vec3 center = r23::PolygonCentroid(corners, n);
+        const float radius = MaxDistanceFrom(corners, n, center);
+        const int32_t normalVertex = r13::FarthestPointFromLine(corners, n);
+        area::InitAreaHeader(*sub, center, radius, uint32_t(n), (parent.ids_30 >> 31) != 0, 0x3FFFF, parent.PlanLayer(),
+                             parent.GraphIndex(), parent.includeBits_24, uint32_t(normalVertex));
+        sub->flags_28 |= kAreaHasItems;
+        const uint32_t base = baseClass > 15 ? 15 : (baseClass == 0 ? 1 : baseClass);
+        sub->shape_2C = (sub->shape_2C & ~0x00F00000u) | (base << 20);
+
+        // Penalty class: the largest obstacle penalty (at least 1, at most 15); the
+        // obstacles' blockage bits become the exclusion bits.
+        uint32_t penalty = 1;
+        uint32_t blockage = 0;
+        const auto* obstacleList = static_cast<obstacles::Obstacle* const*>(items->items_0);
+        for (int32_t k = 0; k < items->count_4; ++k) {
+            const obstacles::Obstacle* o = obstacleList[k];
+            penalty = std::max(penalty, uint32_t(int64_t(o->data_20.penalty)));
+            blockage |= o->data_20.blockageFlags;
+        }
+        sub->shape_2C = (sub->shape_2C & ~0x000F0000u) | (std::min(penalty, 15u) << 16);
+        if (penalty > 14) sub->flags_28 |= kAreaBlocked;
+        sub->shape_2C = (sub->shape_2C & 0xFFFF0000u) | (blockage & 0xFFFF);
+        face->subArea_1C = sub;
+
+        area::Area::Edge* edges = sub->MutableEdges();
+        e = first;
+        for (int32_t k = 0; k < n; ++k, e = e->prev_14) {
+            area::Area::Edge& out = edges[k];
+            out.link_0 = nullptr;
+            out.corner_4 = VertexPoint(e);
+            uint32_t bits = 0xFFFF0000u | (e->flags_48 >> 20) | ((e->field_3C & 3) << 13);
+            if (e->flags_48 & kEdgeStitch) bits |= 0x1000;
+            if (e->flags_48 & kEdgeConstrained)
+                bits |= 0x8000;
+            else
+                bits &= ~0x8000u;
+            out.pad_10[0] = bits;
+            out.pad_10[1] = 0;
+            const_cast<TrackingRecord*>(e)->areaEdge_40 = &out;
+        }
+        cursor = reinterpret_cast<uint8_t*>(&edges[n]);
+    }
+    assert(area::CheckRecordLayout(list->First(), list->count_0, true));
+    return list;
+}
+
+// @func 0x0065DFF8 ReplaceSubAreas
+void ReplaceSubAreas(area::AreaList** slot, const area::Area& parent, const PodArray<OwnedRecord*>& faces) {
+    area::AreaList* list = BuildSubAreas(faces, parent);
+    area::FreeSubAreaList(slot);
+    *slot = list;
+}
+
+// @func 0x00657F80 RebuildSubAreas
+void RebuildSubAreas(area::Area& area, const PodArray<OwnedRecord*>& faces) {
+    if (area.proxy_0) area.proxy_0->target_0 = nullptr;
+    area::FreeSubAreaList(&area.subAreas_4);
+    area.proxy_0 = nullptr;
+    area::Area::Edge* edges = area.MutableEdges();
+    for (uint32_t i = 0; i < area.EdgeCount(); ++i) edges[i].link_0 = nullptr;
+    ReplaceSubAreas(&area.subAreas_4, area, faces);
 }
 
 }  // namespace navpower::spatial
