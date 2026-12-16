@@ -25,10 +25,14 @@ struct SemaphoreImpl;
 struct MutexImpl;
 
 struct Semaphore {
+    Semaphore();
+    ~Semaphore();
     std::unique_ptr<SemaphoreImpl> impl;
 };
 
 struct Mutex {
+    Mutex();
+    ~Mutex();
     std::unique_ptr<MutexImpl> impl;
 };
 
@@ -46,12 +50,19 @@ void MutexUnlock(Mutex* mutex);
 // ---- threads -----------------------------------------------------------------
 struct ThreadImpl;
 struct Thread {
+    Thread();
+    ~Thread();
     std::unique_ptr<ThreadImpl> impl;
 };
 
 // Waits for the thread to finish. Returns false on timeout; on success stores the thread's
 // exit code (when exitCode is non-null). The exit code is cached so it can be queried again.
 bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode);
+// Releases the thread handle (a thread still running is detached).
+void ThreadClose(Thread* thread);
+
+// Spin-wait hint for busy loops.
+void SpinPause();
 
 // ---- I/O buffer list ---------------------------------------------------------
 // Collects (buffer, size) pairs for one batched read. Sizes are rounded to 32 bytes and padded

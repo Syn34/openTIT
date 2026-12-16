@@ -4268,6 +4268,128 @@ constexpr uint16_t kTarget_Settle = 0x0800;                     // bit 11: settl
 constexpr float kBodyRestTolerance = 0.0f;
 } // namespace
 
+// @func 0x001FD7D8 TargetableCBase::Interface17CSlot5
+// @func 0x001FDF54 TargetableCBase::Interface17CSlot5 (thunk, +0x17C)
+void TargetableCBase::Interface17CSlot5(const void* event)
+{
+    constexpr uint16_t kTarget_IgnoreContacts = 0x0200;   // bit 9
+    constexpr uint32_t kLayer_Player = 1;                 // NOTE: layer names from use
+    constexpr uint32_t kLayer_NoImpact = 5;
+    constexpr uint32_t kLayer_Trigger = 8;
+    constexpr uint32_t kHitFlag_ScriptOnPlayerTouch = 1u << 19;
+    constexpr uint32_t kHitFlag_SettleOnStatic = 1u << 26;
+    constexpr uint32_t kHitFlag_HurtByAnyEntity = 1u << 28;
+
+    if (targetFlags & kTarget_IgnoreContacts) {
+        ContactEventDisable(event);
+        return;
+    }
+    if (listener)
+        ListenerOnContact(listener, event);
+
+    // Sort the two sides into ours and the other one; the normal is made
+    // to point from our body towards the other.
+    const float speed = -ContactEventProjectedVelocity(event);
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* mine = ContactEventBody(event, 0);
+    void* other = ContactEventBody(event, 1);
+    if (mine != rigidBody) {
+        std::swap(mine, other);
+        normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+    }
+    const uint32_t myLayer = mine ? (RigidBodyFilterInfo(mine) & 0x1Fu) : 0u;
+    const uint32_t otherLayer = other ? (RigidBodyFilterInfo(other) & 0x1Fu) : 0u;
+    const TargetableDefC* d = Def();
+
+    if (!(targetFlags & kTarget_ImpactScriptPlayed) && otherLayer == kLayer_Player &&
+        (d->hitFlags & kHitFlag_ScriptOnPlayerTouch))
+        targetFlags |= kTarget_ImpactScriptPending;
+    if ((targetFlags & kTarget_Inactive) && otherLayer == kLayer_Trigger) {
+        ContactEventDisable(event);
+        return;
+    }
+
+    // Landing on fixed or keyframed ground: a target with the settle flag
+    // stops there (the post-update settles it at the remembered position).
+    const auto trySettle = [&]() {
+        if (!(d->hitFlags & kHitFlag_SettleOnStatic) || (targetFlags & kTarget_Settle) || !other)
+            return;
+        const uint8_t motion = RigidBodyMotionType(other);
+        if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed)
+            return;
+        // NOTE: the console reads the word at +0x1B4 of the body (the
+        // motion's linear velocity y): only a body not moving up settles.
+        if (rigidBody && RigidBodyLinearVelocity(rigidBody).y > 0.0f)
+            return;
+        ContactEventDisable(event);
+        targetFlags |= kTarget_Settle;
+        field_190 = transform.translation;
+    };
+    if (myLayer == kLayer_NoImpact || otherLayer == kLayer_NoImpact) {
+        trySettle();
+        return;
+    }
+
+    EntityHitRecord hit;
+    hit.source = nullptr;
+    hit.reaction = 0;
+    hit.damageBits = 0;
+    hit.flags = EntityHitRecord::kHit_Deferrable;   // category 0: physics impact
+    hit.vec10 = ContactEventPosition(event);
+    const auto setNormal = [&hit](const ape::Vec3& n) {
+        hit.data.collision.normalX = n.x;
+        hit.data.collision.normalUp = n.y;
+        hit.data.collision.normalZ = n.z;
+    };
+    const float myMass = RigidBodyMass(mine);
+    const float otherMass = RigidBodyMass(other);
+    const float totalMass = myMass + otherMass;
+
+    auto* otherOwner = other && RigidBodyOwnerType(other) == kBodyOwner_Entity
+                           ? static_cast<Entity*>(RigidBodyOwner(other)) : nullptr;
+    auto* otherScripted = otherOwner && otherOwner->HasTypeBit(1) ? static_cast<ScriptedEntity*>(otherOwner) : nullptr;
+
+    // Any impact mode (bits 8-9) on either targetable makes the touch count
+    // both ways.
+    bool mutualImpact = ((targetFlags >> 8) & 3u) != 0;
+    if (!mutualImpact && otherScripted && otherScripted->HasTypeBit(5))
+        mutualImpact = ((static_cast<TargetableCBase*>(otherScripted)->targetFlags >> 8) & 3u) != 0;
+
+    bool hurtSelf = mutualImpact;
+    if (otherScripted) {
+        if (otherScripted->HasTypeBit(3)) {
+            const uint8_t motion = rigidBody ? RigidBodyMotionType(rigidBody) : 0;
+            if (motion == kMotionType_Fixed || motion == kMotionType_Keyframed)
+                return;
+        }
+        if (otherScripted->HasTypeBit(7) || otherScripted->HasTypeBit(8)) {
+            ContactEventDisable(event);
+        } else if (mutualImpact) {
+            // The other entity takes our share of the impact.
+            hit.source = this;
+            hit.data.collision.otherCollidable = mine;
+            setNormal({-normal.x, -normal.y, -normal.z, 0.0f});
+            hit.data.collision.speed = std::fabs(totalMass > 0.0f ? speed * myMass / totalMass : speed);
+            otherScripted->OnHitCategory0(hit);
+            if (hit.flags & EntityHitRecord::kHit_Fatal)
+                ContactEventDisable(event);
+        }
+    }
+
+    if (hurtSelf || HasTypeBit(6) || (d->hitFlags & kHitFlag_HurtByAnyEntity)) {
+        hit.flags = EntityHitRecord::kHit_Deferrable;
+        hit.source = otherOwner;
+        hit.data.collision.otherCollidable = other;
+        setNormal(normal);
+        const float share = (totalMass > 0.0f && otherMass > 0.0f) ? otherMass : totalMass;
+        hit.data.collision.speed = std::fabs(totalMass > 0.0f ? speed * share / totalMass : speed);
+        OnHitCategory0(hit);
+        if (hit.flags & EntityHitRecord::kHit_Fatal)
+            ContactEventDisable(event);
+    }
+    trySettle();
+}
+
 // @func 0x001FCAB8 TargetableCBase::PostUpdate
 bool TargetableCBase::PostUpdate(float dt)
 {

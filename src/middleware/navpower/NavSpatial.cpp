@@ -418,12 +418,12 @@ void NodePool::ReserveChunks(int32_t chunks) {
 }
 
 // @func 0x0065B320 PointList::Add
-PointNode* PointList::Add(const Vec3& p, uint32_t value) {
+PointNode* PointList::Add(const Vec3& p, TrackingRecord* edge) {
     auto* node = static_cast<PointNode*>(pool_C->Take());
     node->point_8 = p;
     node->prev_4 = nullptr;
     node->next_0 = nullptr;
-    node->value_14 = value;
+    node->edge_14 = edge;
     node->flags_18 = (node->flags_18 & 0x2000FFFFu) | 0x43FF0000u;
     if (head_0) {
         node->next_0 = head_0;
@@ -431,6 +431,53 @@ PointNode* PointList::Add(const Vec3& p, uint32_t value) {
     }
     head_0 = node;
     return node;
+}
+
+// @func 0x0065B42C HalfEdgeMesh::CollapseEdge
+void HalfEdgeMesh::CollapseEdge(PointNode* vertex, TrackingRecord* edge) {
+    TrackingRecord* twin = edge->twin_C;
+    auto* tail = static_cast<PointNode*>(twin->head_8);
+
+    // Faces that named one of the two half-edges as theirs take the one before it.
+    // NOTE: a face's +8 word is its edge (owner_8 in the OwnedRecord view).
+    for (TrackingRecord* half : {edge, twin})
+        if (half->face_10 && half->face_10->owner_8 == half) half->face_10->owner_8 = half->prev_14;
+
+    // Every edge into the vertex now ends at the tail.
+    TrackingRecord* incoming = vertex->edge_14;
+    do {
+        incoming->head_8 = tail;
+        incoming = incoming->twin_C->prev_14;
+    } while (incoming != vertex->edge_14);
+
+    // The tail's incoming edge must not be the twin that goes away.
+    if (tail->edge_14 == twin) {
+        TrackingRecord* other = twin->next_18->twin_C;
+        if (other == twin) other = twin->prev_14 != edge ? twin->prev_14 : nullptr;
+        tail->edge_14 = other;
+    }
+
+    // Out of the face cycles.
+    for (TrackingRecord* half : {edge, twin}) {
+        half->next_18->prev_14 = half->prev_14;
+        half->prev_14->next_18 = half->next_18;
+    }
+
+    // Out of the mesh, back to the pools.
+    for (TrackingRecord* half : {edge, twin}) {
+        if (edges_4 == half) edges_4 = half->next_0;
+        if (half->prev_4) half->prev_4->next_0 = half->next_0;
+        if (half->next_0) half->next_0->prev_4 = half->prev_4;
+        half->flags_48 |= 0x10u;
+        *reinterpret_cast<void**>(half) = edgePool_10->freeList_10;  // free-list link in the first word
+        edgePool_10->freeList_10 = half;
+    }
+    if (vertices_0 == vertex) vertices_0 = vertex->next_0;
+    if (vertex->prev_4) vertex->prev_4->next_0 = vertex->next_0;
+    if (vertex->next_0) vertex->next_0->prev_4 = vertex->prev_4;
+    vertex->flags_18 |= 0x04000000u;
+    *reinterpret_cast<void**>(vertex) = vertexPool_C->freeList_10;
+    vertexPool_C->freeList_10 = vertex;
 }
 
 // @func 0x0065B864 OwnedRecordList::Add
@@ -1457,6 +1504,7 @@ template struct PodArray<r23::HeadingArc>;
 template struct PodArray<r23::HeadingSample>;
 template struct PodArray<r23::RvoConeRecord>;
 template struct PodArray<r23::RvoProbeRecord>;
+template struct PodArray<small::Vec3>;
 template struct PodArray<PodWords<2>>;
 template struct PodArray<PodWords<3>>;
 template struct PodArray<PodWords<4>>;

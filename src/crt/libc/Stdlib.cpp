@@ -9,6 +9,7 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <new>
 #include <vector>
 
@@ -477,12 +478,17 @@ void RunAtExitHandlers()
 }
 
 // ---------------------------------------------------------------------------
-// Heap front end
+// Heap
 //
-// The console heap is a dlmalloc mspace that hands out 16-byte aligned
-// blocks. On the PC the host allocator does the real work. Blocks carry a
-// small header so that aligned and ordinary allocations can both be released
-// with Free(); memory from these functions must be released with crt::Free.
+// The console heap is a dlmalloc mspace (Dinkumware's malloc_lv2.c) that
+// hands out 16-byte aligned blocks from memory it requests from the OS, under
+// one lightweight mutex. On the PC the host allocator does the chunk
+// bookkeeping; this layer keeps the console's interface: a heap that is
+// created at runtime start and destroyed at shutdown, one lock around every
+// operation, and 16-byte (or larger power-of-two) alignment. Each block
+// carries a small header so that aligned and ordinary allocations can both be
+// released with Free(); memory from these functions must be released with
+// crt::Free.
 // ---------------------------------------------------------------------------
 namespace {
 
@@ -493,6 +499,13 @@ struct BlockHeader {
     size_t size;
 };
 
+// The heap state: its lock and whether it has been set up.
+struct HeapState {
+    std::recursive_mutex* lock = nullptr;
+    bool initialized = false;
+};
+HeapState g_heap;
+
 size_t RoundUpToPowerOfTwo(size_t value)
 {
     size_t result = kMinAlignment;
@@ -501,13 +514,65 @@ size_t RoundUpToPowerOfTwo(size_t value)
     return result;
 }
 
-void* AllocateBlock(size_t alignment, size_t size)
+BlockHeader* HeaderOf(void* ptr)
+{
+    return static_cast<BlockHeader*>(ptr) - 1;
+}
+
+// @func 0x00727214 HeapLockCreate
+// Creates the heap mutex (the console aborts if it cannot).
+void HeapLockCreate()
+{
+    // A process-lifetime mutex: blocks freed by static destructors after
+    // shutdown must still find a valid (if unused) lock.
+    static std::recursive_mutex mutex;
+    g_heap.lock = &mutex;
+}
+
+// @func 0x00727198 HeapLockDestroy
+// @func 0x0072A710 HeapDestroyLock
+void HeapLockDestroy()
+{
+    g_heap.lock = nullptr;
+}
+
+// @func 0x00727470 HeapLock
+// Takes the heap mutex (before the heap exists every operation is single-threaded).
+void HeapLock()
+{
+    if (g_heap.lock)
+        g_heap.lock->lock();
+}
+
+// @func 0x007274B4 HeapUnlock
+// Releases the heap mutex. (The console version first reports heap statistics
+// to an optional memory-tracing callback; the PC has no such hook.)
+void HeapUnlock()
+{
+    if (g_heap.lock)
+        g_heap.lock->unlock();
+}
+
+// @func 0x00727400 HeapInitParams
+// One-time setup of the heap's parameters (the page granularity must be a
+// power of two, which holds trivially for the host heap).
+void HeapInitParams()
+{
+    g_heap.initialized = true;
+}
+
+// @func 0x00728608 HeapAllocate
+// Allocates `size` bytes aligned to `alignment` (rounded up to a power of two,
+// at least 16). Returns null when out of memory.
+void* HeapAllocate(size_t alignment, size_t size)
 {
     alignment = RoundUpToPowerOfTwo(alignment);
     const size_t overhead = alignment + sizeof(BlockHeader);
     if (size > SIZE_MAX - overhead)
         return nullptr;
+    HeapLock();
     void* hostBlock = std::malloc(size + overhead);
+    HeapUnlock();
     if (!hostBlock)
         return nullptr;
     uintptr_t user = (uintptr_t)hostBlock + sizeof(BlockHeader);
@@ -518,26 +583,76 @@ void* AllocateBlock(size_t alignment, size_t size)
     return reinterpret_cast<void*>(user);
 }
 
-BlockHeader* HeaderOf(void* ptr)
+// @func 0x007277D0 HeapRelease
+// Returns a block to the heap; null is ignored.
+void HeapRelease(void* ptr)
 {
-    return static_cast<BlockHeader*>(ptr) - 1;
+    if (!ptr)
+        return;
+    HeapLock();
+    std::free(HeaderOf(ptr)->hostBlock);
+    HeapUnlock();
+}
+
+// @func 0x0072A470 HeapResize
+// Resizes a live block: the contents are preserved up to the smaller of the
+// old and new sizes; on failure the old block is untouched and null returned.
+void* HeapResize(void* ptr, size_t size)
+{
+    BlockHeader* header = HeaderOf(ptr);
+    if (size <= header->size) {
+        header->size = size;   // shrinking in place, as dlmalloc does
+        return ptr;
+    }
+    void* resized = HeapAllocate(kMinAlignment, size);
+    if (!resized)
+        return nullptr;
+    std::memcpy(resized, ptr, header->size);
+    HeapRelease(ptr);
+    return resized;
+}
+
+// @func 0x0072A6E4 HeapReallocate
+// realloc on the heap: a null block is a plain allocation.
+void* HeapReallocate(void* ptr, size_t size)
+{
+    return ptr ? HeapResize(ptr, size) : HeapAllocate(kMinAlignment, size);
 }
 
 } // namespace
+
+// @func 0x0072A744 HeapCreate
+// @func 0x0072A97C HeapInit
+// Creates the C heap at runtime start: its lock and parameters. (The console
+// also warns when the `_malloc_limit` setting is too large to honour.)
+void HeapInit()
+{
+    if (g_heap.initialized)
+        return;
+    HeapLockCreate();
+    HeapInitParams();
+}
+
+// @func 0x0072A958 HeapShutdown
+// Destroys the C heap's lock at runtime shutdown.
+void HeapShutdown()
+{
+    HeapLockDestroy();
+    g_heap.initialized = false;
+}
 
 // @func 0x0072A928 Malloc
 // malloc().
 void* Malloc(size_t size)
 {
-    return AllocateBlock(kMinAlignment, size);
+    return HeapAllocate(kMinAlignment, size);
 }
 
 // @func 0x0072A8FC Free
 // free(): null is ignored.
 void Free(void* ptr)
 {
-    if (ptr)
-        std::free(HeaderOf(ptr)->hostBlock);
+    HeapRelease(ptr);
 }
 
 // @func 0x0072A8C4 Realloc
@@ -545,14 +660,7 @@ void Free(void* ptr)
 // smaller of the old and new sizes; on failure the old block is untouched.
 void* Realloc(void* ptr, size_t size)
 {
-    if (!ptr)
-        return Malloc(size);
-    void* resized = Malloc(size);
-    if (!resized)
-        return nullptr;
-    std::memcpy(resized, ptr, std::min(size, HeaderOf(ptr)->size));
-    Free(ptr);
-    return resized;
+    return HeapReallocate(ptr, size);
 }
 
 // @func 0x0072A88C MemAlign
@@ -560,7 +668,7 @@ void* Realloc(void* ptr, size_t size)
 // are rounded up to a power of two.
 void* MemAlign(size_t alignment, size_t size)
 {
-    return AllocateBlock(alignment, size);
+    return HeapAllocate(alignment, size);
 }
 
 // ---------------------------------------------------------------------------

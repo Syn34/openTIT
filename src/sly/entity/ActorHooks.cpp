@@ -3,6 +3,7 @@
 #include "sly/entity/ActorEntities.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/BallRoll.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/components/ProjectorComponent.h"
 
 #include "sly/entity/Character.h"
@@ -104,11 +105,17 @@ void* CharacterRiddenBody(Entity* character)
     return ball ? static_cast<void*>(ball->contactBody) : nullptr;
 }
 
-// TODO(character proxy support record, inlined in 0x001C37C8)
+// The body the character is standing on, as recorded by the physics
+// component's last support check (PhysicsComponent::CheckSupport). Inlined
+// in 0x001C37C8 / 0x001C12F8 in the original.
 void* CharacterSupportBody(Entity* character)
 {
-    (void)character;
-    return nullptr;
+    if (!character)
+        return nullptr;
+    auto* physics = static_cast<components::PhysicsComponent*>(character->GetComponent00());
+    if (!physics || !physics->hasGround)
+        return nullptr;
+    return physics->groundBody;
 }
 
 // TODO(0x0046426C motion sensor history query)

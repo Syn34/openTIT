@@ -845,7 +845,8 @@ HighlightShape HighlightShapeOf(uint16_t kind)
 }
 
 // Places a highlight emitter at the world frame `frame` under the spline
-// (attaching it the first time) and gives its particles `color` (0x0074B770).
+// (attaching it the first time) and gives its particles `color`.
+// @func 0x0074B770 PlaceHighlightEmitter
 void PlaceHighlightEmitter(ape::world::ApeObj* emitter, ape::world::ApeSplineInstance* spline,
                            const ape::Matrix34& frame, ape::xml::Color8 color)
 {

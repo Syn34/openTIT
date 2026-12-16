@@ -393,7 +393,8 @@ namespace params = sai_params;
 // Movement types of the setting ("MovementType", 0x00F64A28).
 constexpr uint32_t kMovementTypes[2] = {0x152D006Au /* PingPong */, 0x85D98325u /* Linear */};
 
-// The deferred half of the association (0x001D2EA8): the sentry light of
+// @func 0x001D2EA8 CreateSentryLight
+// The deferred half of the association: the sentry light of
 // the setting's definition at the point `objectName` names; the point's
 // first child spline carries the patrol.
 void CreateSentryLight(void* target, uint32_t objectName)

@@ -1043,6 +1043,11 @@ public:
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
+    // +0x17C slot 5 (primary slot 94): a new contact of the body. Turns it
+    // into physics impact hits (category 0) for this entity and, when the
+    // other body belongs to an entity that takes them, for that one too;
+    // also settles the target on static ground (0x001FD7D8).
+    void Interface17CSlot5(const void* event) override;
     void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6: stops listening to the body's contacts.

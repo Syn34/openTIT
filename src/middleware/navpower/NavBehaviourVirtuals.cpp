@@ -36,9 +36,6 @@ void WalkerBehavior::GetTransform(small3::Mat44* out) { agent_4->contact_7C.Tran
 void WalkerBehavior::SetTargetPoint(const Vec3& point, WeakTarget* area) { agent_4->targets_64->SetFirst(point, area); }
 
 
-// TODO(0x0069B4B8 WalkerBehavior::PrepareStep)  steering; still needs 0x68DA1C, 0x691638, 0x691ABC,
-//   0x6923B4, 0x6953D0, 0x695990, 0x6969F8, 0x69A574, 0x6CDC20, 0x6CFC98
-void WalkerBehavior::PrepareStep(float) {}
 
 // ---- deferring ---------------------------------------------------------------------------
 Vec3 DeferringBehaviorObject::Position() { return agent_8->ProbedPosition(); }

@@ -49,6 +49,10 @@ uint64_t AtomicAdd64(volatile uint64_t* dest, uint64_t addend) { return AsAtomic
 // @func 0x007C17D8 RadYieldThread
 void YieldThread() { std::this_thread::yield(); }
 
+// Lowers the hardware thread's priority for a moment inside spin loops on the console.
+// @func 0x007C17F8 RadSpinPause
+void SpinPause() { std::this_thread::yield(); }
+
 // @func 0x007C20F0 RadSleep
 void SleepMs(int32_t ms) {
     if (ms == 0)
@@ -198,6 +202,22 @@ bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode) {
         *exitCode = t.exitCode;
     return true;
 }
+
+// @func 0x007C27B8 RadThreadClose
+void ThreadClose(Thread* thread) {
+    if (!thread || !thread->impl)
+        return;
+    if (thread->impl->thread.joinable())
+        thread->impl->thread.detach();
+    thread->impl.reset();
+}
+
+Semaphore::Semaphore() = default;
+Semaphore::~Semaphore() = default;
+Mutex::Mutex() = default;
+Mutex::~Mutex() = default;
+Thread::Thread() = default;
+Thread::~Thread() { ThreadClose(this); }
 
 // ---- I/O buffer list ---------------------------------------------------------
 

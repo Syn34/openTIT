@@ -116,6 +116,9 @@ int ScanHexDigits(const char* start, const char* s, char** end, int32_t* words, 
 int AtExit(void (*func)());
 void RunAtExitHandlers();
 
+// C heap lifetime (created at runtime start, destroyed at shutdown).
+void HeapInit();
+void HeapShutdown();
 void* Malloc(size_t size);
 void Free(void* ptr);
 void* Realloc(void* ptr, size_t size);

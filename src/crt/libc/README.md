@@ -170,12 +170,14 @@ Behavioural notes:
 Several printf output sinks exist as identical copies in the original (one
 per printf variant); each copy is tagged on the shared C++ function.
 
+Stream bookkeeping: `_Fofind`/`_Fofree`/`_Foprep`/`_Fwprep` (0x0071F978,
+0x0071FA10, 0x0071FAF8, 0x00720544) are AllocStream/FreeStream/OpenStream/
+PrepareStreamWrite in Stdio.cpp, a stream record list over the host FILE.
+
 ## Identified but not reimplemented
 
 | Address | Identity | Why not |
 |---|---|---|
-| 0x0071F978 / 0x0071FA10 / 0x0071FAF8 | `_Fofind` / `_Fofree` / `_Foprep` (allocate, free, open a FILE) | Host `fopen`/`fclose` own FILE objects. |
-| 0x00720544 | `_Fwprep` (prepare stream for writing) | No host equivalent short of writing. |
 | 0x007206E4 | `_Scanf` engine head (also holds the `strtod` worker at 0x00720CAC) | Host `vfscanf`/`vsscanf`/`strtod`. |
 | 0x00724CE4 | `_Putfld` (printf conversion dispatcher) | Host printf. |
 | 0x00725FC0-0x007265F0 | SPU printf server (attach/detach group/thread, init, finalize, service thread) | SPU support, no PC equivalent. |

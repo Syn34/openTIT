@@ -25,6 +25,7 @@
 #include "sly/anim/AnimStream.h"
 #include "sly/anim/HavokPackfile.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeInstances.h"
@@ -32,6 +33,11 @@
 #include "sly/tuning/PhysicsDebugTuning.h"
 
 #include <algorithm>
+#include <memory>
+
+namespace hk {
+GroupFilter* createGameGroupFilter(); // hkGameCollectors.cpp (0x00341E24)
+}
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -653,6 +659,14 @@ void ResourceManager::SetUpLevel(const ape::Vec3& gravity)
     m_gravity.x = gravity.x;
     m_gravity.y = gravity.y;
     m_gravity.z = gravity.z;
+
+    // The game's collision layer table (the hkpGroupFilter installed on the world).
+    {
+        std::unique_ptr<hk::GroupFilter> filter(hk::createGameGroupFilter());
+        for (uint32_t a = 0; a < 32; ++a)
+            for (uint32_t b = a; b < 32; ++b)
+                m_world->EnableLayerPair(a, b, filter->isCollisionEnabled(a, b));
+    }
 
     // Trigger volumes become phantoms, other bodies get their layer.
     for (const std::unique_ptr<PhysicsData>& data : m_data) {

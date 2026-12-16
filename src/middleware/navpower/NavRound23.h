@@ -615,19 +615,25 @@ struct WalkerSettings {
     float cornerColour_64[4];    // box around the funnel corner
     Vec3 up_C4;                  // reference up axis for the braking side test (NOTE: runtime value)
     uint8_t drawTargets_120;
+    // NOTE: runtime switches (0 in the port): steer with reciprocal velocity obstacles (the
+    // blocked headings), sidestep towards a free heading instead of avoiding oncoming
+    // movers, and check the blocked headings by ray casting (debug).
+    uint8_t useVelocityObstacles_174 = 0;
+    uint8_t sidestepToFreeHeading_190 = 0;
+    uint8_t checkVelocityObstacles_1AC = 0;
 };
 extern WalkerSettings g_walkerSettings;
 // NOTE: a debug switch of the NavPower system (system +8 -> +0x10 -> +0x20, byte 5) in the
 // original: draws a line from the walker to each flock mate it is drawn towards.
 extern bool g_drawFlockingLines;
-// A blocked range of headings (radians, relative to the current heading) as the free-heading
-// scan reads it: the free gap before entry i runs from entry i-1's `to_0` to entry i's
-// `from_4` (entries in increasing order).
 // A window of headings {upper, lower} (radians).
 struct AngleWindow {
     float upper;
     float lower;
 };
+// A blocked range of headings (radians, relative to the current heading) as the free-heading
+// scan reads it: the free gap before entry i runs from entry i-1's `to_0` to entry i's
+// `from_4` (entries in increasing order).
 struct HeadingArc {
     float to_0;
     float from_4;
@@ -698,6 +704,7 @@ struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     uint8_t flag_24 = 0;
 };
 extern uint32_t g_behaviourCategory;  // NOTE: allocation category at 0x011AE8BC
+struct SteeringObstacle;
 struct SteeringObstacleList;
 struct WalkerBehavior : navpower::MoverBehaviour {
     // Restores the contact's facing from the agent's request (the walker may have
@@ -723,8 +730,8 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     WalkerSlot slotA_B8, slotB_E0;
     uint8_t flag_10C = 1;
     uint32_t field_108 = 0;
-    void* buffer_110 = nullptr;  // heap block (freed by the destructor)
-    uint32_t field_114 = 0, field_118 = 0, field_11C = 0;
+    spatial::PodArray<SteeringObstacle> obstacles_110;  // gathered by PrepareStep, cleared after it
+    uint32_t field_11C = 0;
     // Walker state: 1 heading for field_30, 2 following the path, 3 arriving, 4 turning to
     // field_88 (NOTE: names inferred from the facing each state sets).
     int32_t state_120 = 0;
@@ -759,11 +766,18 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     spatial::PodArray<HeadingSample> headingSamples_254;  // RVO self-check samples (debug)
     void* buffer_264 = nullptr;  // heap block (freed by the destructor)
     uint8_t cautious_268 = 0;  // an obstacle lies within the stopping distance ahead (CheckCaution)
-    uint8_t block_269[0x17] = {};
+    uint8_t block_269[3] = {};
+    float pathAccel_26C = 0.0f;   // along-path acceleration of the last path-following step
+    Vec3 probeHit_270{0, 0, 0};   // where the stopping-distance probe left the window (world)
+    float probeDistance_27C = 0.0f;
     // The two tangent points of the last approach circle (ApproachPoint): the circle centre
     // is field_228 and its radius field_234.
     Vec3 approachTangentA_280{0, 0, 0}, approachTangentB_28C{0, 0, 0};
-    uint8_t block_298[0x1C] = {};
+    // Debug view of the last circular-approach step (CircularApproachAcceleration): the
+    // inward direction, the turning radius it implies and the walker's position.
+    Vec3 circleInward_298{0, 0, 0};
+    float circleTurnRadius_2A4 = 0.0f;
+    Vec3 circlePosition_2A8{0, 0, 0};
     spatial::PodArray<RvoConeRecord> coneRecords_2B4;    // debug: per obstacle velocity cones
     spatial::PodArray<RvoProbeRecord> probeRecords_2C4;  // debug: RVO self-check probes
     // Enters walker state `state`. With a travel facing request (agent facing_6C 0 or 1) the
@@ -846,6 +860,25 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // stopping distance. Otherwise: the tangent point, from the agent, of the turning circle
     // on the side the agent comes from (remembered in field_228/field_234 and the tangents).
     Vec3 ApproachPoint(const Vec3& goal);
+    // Steering while approaching the goal on a turning circle (circular approach on, the
+    // walker facing-checked range, an approach circle chosen): once the walker's own turning
+    // circle (radius field_234 to the left or right) meets the goal's circle (centre
+    // goal field_3C + side x radius) it starts circling (field_21C = +-1 by the nearer
+    // circle, field_220 its speed then, field_238 the side); while circling, the centripetal
+    // acceleration v^2 / r towards the stored centre field_228 (eased when far off the
+    // circle) plus a correction back onto it. Drifting away from the circle drops the
+    // approach. field_23C gets the nearer circle's squared gap.
+    Vec3 CircularApproachAcceleration();
+    // Steering acceleration towards the target field_30 while following the path: probes
+    // the stopping distance ahead through the window (probeHit_270/probeDistance_27C) and
+    // speeds the turn up near walls (x1..10), near the target (`easeNearTarget`, x1..3) and
+    // for sharp turns (x1..5) unless `steady`. Tight corners within braking distance put the
+    // mover into caution (speed scale tune.cautionSpeedX_30). Facing well away (>= 120
+    // degrees) or nearly stopped, it accelerates straight at the target; otherwise it turns
+    // the velocity (lateral) and closes the gap to top speed (along the velocity, or the
+    // contact's facing for a U-turning walker; no speed-up with `holdSpeed` or `steady`).
+    // Accelerations are limited to what `dt` needs.
+    Vec3 PathFollowingAcceleration(float dt, bool easeNearTarget, bool holdSpeed, bool steady);
     // The next point to steer for: the first funnel corner (refreshed when dirty), replaced
     // by the approach point when it is the goal (with flag_152), or when the second corner is
     // the goal, the first lies inside its turning circle and the tangent point is on the
@@ -1438,6 +1471,26 @@ small3::Mat44 AxisFrame(uint32_t index);
 // (OwnedRecordList view). Returns the new face.
 spatial::OwnedRecord* SplitFace(spatial::TrackingRecordList& mesh, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
                                 HalfEdge** outB);
+
+// Diagonals of a face of the half-edge mesh (vertex positions in PointNode::point_8; the
+// face's edges run through prev_14; `normal` the face's up). Used to cut faces into
+// convex pieces.
+//
+// Whether a diagonal from the head of `corner` to `point` leaves that corner inside the
+// face: at a convex corner (prev/next turn left about `normal`) the point must not lie on
+// the inner side of both corner edges; at a reflex corner it must lie on the inner side of
+// the next edge but not of the previous one.
+bool DiagonalInCorner(const HalfEdge* corner, const Vec3& point, const Vec3& normal);
+// Whether the segment between the heads of `a` and `b` properly crosses an edge of a's face
+// that touches neither of the two vertices.
+bool DiagonalCrossesFace(const HalfEdge* a, const HalfEdge* b, const Vec3& normal);
+// Whether the heads of `a` and `b` can be joined by a diagonal: distinct from a's tail and
+// next vertex, inside both corners and crossing no edge.
+bool IsValidDiagonal(const HalfEdge* a, const HalfEdge* b, const Vec3& normal);
+// A partner for a diagonal from the head of `corner` in a face of at least four edges:
+// starting at the first vertex ahead of the corner along its inward bisector, the first
+// other vertex (not flagged bit 28) a valid diagonal reaches; null when there is none.
+HalfEdge* FindDiagonalPartner(HalfEdge* corner, const Vec3& normal);
 
 // The axis frame of the current context (see AxisFrame), translated by `offset`.
 small3::Mat44 ContextFrame(const Vec3& offset);

@@ -591,7 +591,7 @@ WalkerBehavior::~WalkerBehavior() {
     coneRecords_2B4.Release();
     headingSamples_254.Release();
     blockedHeadings_244.Release();
-    if (buffer_110) r8::Memory().Free(buffer_110);
+    obstacles_110.Release();
     for (WalkerSlot* slot : {&slotB_E0, &slotA_B8}) {
         if (slot->proxy_20) ReleaseWeakProxy(slot->proxy_20);
         slot->proxy_20 = nullptr;
@@ -2330,6 +2330,119 @@ spatial::OwnedRecord* SplitFace(spatial::TrackingRecordList& mesh, HalfEdge* fro
         e = e->prev_14;
     } while (e != *outB);
     return face;
+}
+
+namespace {
+const Vec3& HeadPoint(const HalfEdge* e) { return static_cast<const spatial::PointNode*>(e->head_8)->point_8; }
+// Which side of `normal` the turn a -> b lies on.
+float Turn(const Vec3& a, const Vec3& b, const Vec3& normal) { return Dot(normal, Cross(a, b)); }
+// Whether `edge` is one of the half-edges into or out of `vertex`.
+bool TouchesVertex(const HalfEdge* edge, const spatial::PointNode* vertex) {
+    const HalfEdge* first = vertex->edge_14;
+    if (!first) return false;
+    if (edge == first) return true;
+    const HalfEdge* e = first;
+    bool toTwin = true;
+    for (;;) {
+        e = toTwin ? e->twin_C : e->prev_14;
+        toTwin = !toTwin;
+        if (e == first) return false;
+        if (e == edge) return true;
+    }
+}
+}  // namespace
+
+// @func 0x006639AC DiagonalInCorner
+bool DiagonalInCorner(const HalfEdge* corner, const Vec3& point, const Vec3& normal) {
+    const Vec3& v = HeadPoint(corner);
+    const Vec3& prev = HeadPoint(corner->prev_14);
+    const Vec3& next = HeadPoint(corner->next_18);
+    const Vec3 toNext = Sub(next, v), toPrev = Sub(prev, v), toPoint = Sub(point, v);
+    if (Turn(toNext, toPrev, normal) >= 0.0f) {
+        // Convex corner.
+        if (Turn(toPrev, toPoint, normal) > 0.0f) return true;
+        return Turn(Sub(next, point), Sub(v, point), normal) > 0.0f;
+    }
+    // Reflex corner.
+    if (!(Turn(toNext, toPoint, normal) >= 0.0f)) return false;
+    return !(Turn(Sub(prev, point), Sub(v, point), normal) >= 0.0f);
+}
+
+// @func 0x0066368C DiagonalCrossesFace
+bool DiagonalCrossesFace(const HalfEdge* a, const HalfEdge* b, const Vec3& normal) {
+    const auto* va = static_cast<const spatial::PointNode*>(a->head_8);
+    const auto* vb = static_cast<const spatial::PointNode*>(b->head_8);
+    const Vec3& p = va->point_8;
+    const Vec3& q = vb->point_8;
+    const HalfEdge* edge = a;
+    do {
+        if (!TouchesVertex(edge, va) && !TouchesVertex(edge, vb)) {
+            const Vec3& s0 = HeadPoint(edge);
+            const Vec3& s1 = HeadPoint(edge->twin_C);
+            const Vec3 along = Sub(s1, s0);
+            // p and q on different sides of the edge, and the edge's ends on different sides of pq.
+            const bool pLeft = Turn(Sub(p, s0), along, normal) > 0.0f;
+            const bool qLeft = Turn(along, Sub(q, s0), normal) > 0.0f;
+            if (pLeft != qLeft) {
+                const Vec3 diagonal = Sub(q, p);
+                const bool s0Left = Turn(Sub(s0, p), diagonal, normal) > 0.0f;
+                const bool s1Left = Turn(diagonal, Sub(s1, p), normal) > 0.0f;
+                if (s0Left != s1Left) return true;
+            }
+        }
+        edge = edge->prev_14;
+    } while (edge != a);
+    return false;
+}
+
+// @func 0x00663C4C IsValidDiagonal
+bool IsValidDiagonal(const HalfEdge* a, const HalfEdge* b, const Vec3& normal) {
+    const Vec3& target = HeadPoint(b);
+    auto same = [](const Vec3& u, const Vec3& v) { return u.x == v.x && u.y == v.y && u.z == v.z; };
+    if (same(HeadPoint(a->twin_C), target) || same(HeadPoint(a->next_18), target)) return false;
+    if (!DiagonalInCorner(a, target, normal)) return false;
+    if (!DiagonalInCorner(b, HeadPoint(a), normal)) return false;
+    return !DiagonalCrossesFace(a, b, normal);
+}
+
+// @func 0x00663DE0 FindDiagonalPartner
+HalfEdge* FindDiagonalPartner(HalfEdge* corner, const Vec3& normal) {
+    constexpr uint32_t kNoDiagonal = 0x10000000u;  // vertex flag bit 28
+    HalfEdge* const before = corner->prev_14;
+    if (before == corner || before->prev_14 == corner || before->prev_14->prev_14 == corner) return nullptr;
+    HalfEdge* const after = corner->next_18;
+
+    // The inward bisector at the corner and, across it, the line through the corner.
+    auto unit = [](const Vec3& v) {
+        const float len = std::sqrt(Dot(v, v));
+        const float inv = len - 1.0842022e-19f >= 0.0f ? 1.0f / len : 0.0f;
+        return Vec3{v.x * inv, v.y * inv, v.z * inv};
+    };
+    const Vec3& v = HeadPoint(corner);
+    const Vec3 fromTail = unit(Sub(v, HeadPoint(corner->twin_C)));
+    const Vec3 fromNext = unit(Sub(v, HeadPoint(after)));
+    const Vec3 bisector = {fromTail.x + fromNext.x, fromTail.y + fromNext.y, fromTail.z + fromNext.z};
+    const Vec3 ahead = unit(Cross(normal, bisector));
+    const float level = Dot(ahead, v);
+
+    HalfEdge* start = before->prev_14;
+    while (start != after && !(Dot(ahead, HeadPoint(start)) > level)) start = start->prev_14;
+
+    auto usable = [&](HalfEdge* c) {
+        return !(static_cast<const spatial::PointNode*>(c->head_8)->flags_18 & kNoDiagonal) &&
+               IsValidDiagonal(corner, c, normal);
+    };
+    for (HalfEdge* c = start;;) {
+        if (usable(c)) return c;
+        c = c->prev_14;
+        if (c == after) break;
+    }
+    for (HalfEdge* c = start;;) {
+        if (usable(c)) return c;
+        c = c->next_18;
+        if (c == before) break;
+    }
+    return nullptr;
 }
 
 // @func 0x0067A920 ContextFrame

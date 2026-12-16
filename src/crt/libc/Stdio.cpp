@@ -10,49 +10,138 @@
 #include "crt/libc/Libc.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <new>
+#include <string>
 #include <vector>
 
 namespace crt {
 
 namespace {
 
-// Streams opened through FOpen, so that CloseAllFiles() can find them
-// (the original links every dynamically allocated FILE into a list).
-std::vector<FILE*>& GetOpenStreams()
+// One dynamically opened stream. The original allocates its own FILE
+// structure per stream and links it into a list; here the host owns the FILE
+// and the record keeps what the write-prepare step needs to know.
+struct StreamRecord {
+    FILE* host = nullptr;
+    bool writable = false;   // opened with 'w', 'a' or '+'
+    bool readable = false;   // opened with 'r' or '+'
+    bool lastWasRead = false;
+};
+
+// Streams opened through FOpen, so that CloseAllFiles() can find them.
+std::vector<StreamRecord*>& GetOpenStreams()
 {
-    static std::vector<FILE*> streams;
+    static std::vector<StreamRecord*> streams;
     return streams;
 }
 
-void RegisterStream(FILE* stream)
+StreamRecord* FindStreamRecord(FILE* stream)
 {
-    LockSysLock(kSysLock_Streams);
-    GetOpenStreams().push_back(stream);
-    UnlockSysLock(kSysLock_Streams);
+    for (StreamRecord* record : GetOpenStreams())
+        if (record->host == stream)
+            return record;
+    return nullptr;
 }
 
-void UnregisterStream(FILE* stream)
+void NoteStreamRead(FILE* stream)
 {
     LockSysLock(kSysLock_Streams);
-    std::vector<FILE*>& streams = GetOpenStreams();
-    streams.erase(std::remove(streams.begin(), streams.end(), stream), streams.end());
+    if (StreamRecord* record = FindStreamRecord(stream))
+        record->lastWasRead = true;
     UnlockSysLock(kSysLock_Streams);
 }
 
 } // namespace
+
+// @func 0x0071F978 AllocStream
+// _Fofind: allocates a fresh stream record and links it into the open-stream
+// list. Returns null with errno = ENOMEM when out of memory.
+static StreamRecord* AllocStream()
+{
+    StreamRecord* record = new (std::nothrow) StreamRecord();
+    if (!record) {
+        errno = ENOMEM;
+        return nullptr;
+    }
+    LockSysLock(kSysLock_Streams);
+    GetOpenStreams().push_back(record);
+    UnlockSysLock(kSysLock_Streams);
+    return record;
+}
+
+// @func 0x0071FA10 FreeStream
+// _Fofree: unlinks a stream record from the open-stream list and releases it.
+static void FreeStream(StreamRecord* record)
+{
+    LockSysLock(kSysLock_Streams);
+    std::vector<StreamRecord*>& streams = GetOpenStreams();
+    streams.erase(std::remove(streams.begin(), streams.end(), record), streams.end());
+    UnlockSysLock(kSysLock_Streams);
+    delete record;
+}
+
+// @func 0x0071FAF8 OpenStream
+// _Foprep: opens the file for a freshly allocated record, parsing the mode
+// for its read/write permissions. On failure the record is freed and null
+// is returned.
+static FILE* OpenStream(StreamRecord* record, const char* path, const char* mode)
+{
+    const std::string hostPath = plat::ToHostPath(path);
+    FILE* stream = std::fopen(hostPath.c_str(), mode);
+    if (!stream) {
+        FreeStream(record);
+        return nullptr;
+    }
+    const bool update = std::strchr(mode, '+') != nullptr;
+    record->host = stream;
+    record->readable = mode[0] == 'r' || update;
+    record->writable = mode[0] == 'w' || mode[0] == 'a' || update;
+    return stream;
+}
+
+// @func 0x00720544 PrepareStreamWrite
+// _Fwprep: readies a stream for output. A stream not opened for writing gets
+// its error flag set and -1 is returned. A stream that was last read from is
+// repositioned first (C requires a seek between input and output).
+// Standard streams and streams not opened here are always writable.
+static int PrepareStreamWrite(FILE* stream)
+{
+    if (!stream)
+        return -1;
+    LockSysLock(kSysLock_Streams);
+    StreamRecord* record = FindStreamRecord(stream);
+    bool ok = true;
+    bool switchFromRead = false;
+    if (record) {
+        ok = record->writable;
+        switchFromRead = ok && record->lastWasRead;
+        record->lastWasRead = false;
+    }
+    UnlockSysLock(kSysLock_Streams);
+    if (!ok)
+        return -1;
+    if (switchFromRead && std::fseek(stream, 0, SEEK_CUR) != 0)
+        return -1;
+    return 0;
+}
 
 // @func 0x0071BB1C FOpen
 // fopen(): opens a stream. Game paths are translated to host paths by the
 // platform layer. Modes are the usual "r", "w", "a" with optional '+'/'b'.
 FILE* FOpen(const char* path, const char* mode)
 {
-    const std::string hostPath = plat::ToHostPath(path);
-    FILE* stream = std::fopen(hostPath.c_str(), mode);
-    if (stream)
-        RegisterStream(stream);
-    return stream;
+    if (!path || !mode)
+        return nullptr;
+    StreamRecord* record = AllocStream();
+    if (!record)
+        return nullptr;
+    return OpenStream(record, path, mode);
 }
 
 // @func 0x0071B5B8 FClose
@@ -61,8 +150,13 @@ int FClose(FILE* stream)
 {
     if (!stream)
         return EOF;
-    UnregisterStream(stream);
-    return std::fclose(stream) == 0 ? 0 : EOF;
+    LockSysLock(kSysLock_Streams);
+    StreamRecord* record = FindStreamRecord(stream);
+    UnlockSysLock(kSysLock_Streams);
+    const int result = std::fclose(stream) == 0 ? 0 : EOF;
+    if (record)
+        FreeStream(record);
+    return result;
 }
 
 // @func 0x0071B774 FFlush
@@ -79,14 +173,15 @@ int FFlush(FILE* stream)
 int CloseAllFiles()
 {
     LockSysLock(kSysLock_Streams);
-    std::vector<FILE*> streams;
+    std::vector<StreamRecord*> streams;
     streams.swap(GetOpenStreams());
     UnlockSysLock(kSysLock_Streams);
 
     int result = 0;
-    for (FILE* stream : streams) {
-        if (std::fclose(stream) != 0)
+    for (StreamRecord* record : streams) {
+        if (record->host && std::fclose(record->host) != 0)
             result = EOF;
+        delete record;
     }
     if (std::fflush(stdout) != 0 || std::fflush(stderr) != 0)
         result = EOF;
@@ -97,6 +192,7 @@ int CloseAllFiles()
 // fread(): returns the number of complete elements read.
 size_t FRead(void* dst, size_t size, size_t count, FILE* stream)
 {
+    NoteStreamRead(stream);
     return std::fread(dst, size, count, stream);
 }
 
@@ -105,6 +201,8 @@ size_t FRead(void* dst, size_t size, size_t count, FILE* stream)
 // streams flush on newline, unbuffered streams after every call.
 size_t FWrite(const void* src, size_t size, size_t count, FILE* stream)
 {
+    if (PrepareStreamWrite(stream) != 0)
+        return 0;
     return std::fwrite(src, size, count, stream);
 }
 
@@ -126,6 +224,7 @@ long FTell(FILE* stream)
 // fgetc(): next byte as an unsigned char, or EOF.
 int FGetC(FILE* stream)
 {
+    NoteStreamRead(stream);
     return std::fgetc(stream);
 }
 
@@ -140,6 +239,8 @@ int UngetC(int c, FILE* stream)
 // fputc(): returns the character written, or EOF.
 int FPutC(int c, FILE* stream)
 {
+    if (PrepareStreamWrite(stream) != 0)
+        return EOF;
     return std::fputc(c, stream);
 }
 
@@ -147,6 +248,8 @@ int FPutC(int c, FILE* stream)
 // fputs(): returns 0 on success, EOF on failure.
 int FPutS(const char* s, FILE* stream)
 {
+    if (PrepareStreamWrite(stream) != 0)
+        return EOF;
     return std::fputs(s, stream) >= 0 ? 0 : EOF;
 }
 
@@ -333,35 +436,599 @@ void CopyVaList(va_list& dst, va_list src)
     va_copy(dst, src);
 }
 
+// ---------------------------------------------------------------------------
+// printf engine
+//
+// The console's _Printf parses each conversion into a small record and hands
+// it to _Putfld, which fetches the argument and produces the field text
+// (_Ldtob for floating point). Here each field is rendered by the host
+// snprintf from a rebuilt single-conversion format.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct PrintSpec {
+    char flags[8] = {};    // any of "-+ #0"
+    int width = -1;
+    int precision = -1;
+    char length = 0;       // 'H' hh, 'h', 'l', 'q' ll, 'j', 'z', 't', 'L'
+    char conversion = 0;
+};
+
+// Parses the part of a conversion after '%'; '*' width and precision take
+// their values from the arguments. Advances `fmt`.
+bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
+{
+    size_t flagCount = 0;
+    while (*fmt && std::strchr("-+ #0", *fmt)) {
+        if (flagCount < sizeof(spec.flags) - 1 && !std::strchr(spec.flags, *fmt))
+            spec.flags[flagCount++] = *fmt;
+        ++fmt;
+    }
+    if (*fmt == '*') {
+        spec.width = va_arg(*args, int);
+        if (spec.width < 0) {
+            if (flagCount < sizeof(spec.flags) - 1 && !std::strchr(spec.flags, '-'))
+                spec.flags[flagCount++] = '-';
+            spec.width = -spec.width;
+        }
+        ++fmt;
+    } else if (std::isdigit((unsigned char)*fmt)) {
+        spec.width = 0;
+        while (std::isdigit((unsigned char)*fmt))
+            spec.width = spec.width * 10 + (*fmt++ - '0');
+    }
+    if (*fmt == '.') {
+        ++fmt;
+        spec.precision = 0;
+        if (*fmt == '*') {
+            spec.precision = va_arg(*args, int);
+            ++fmt;
+        } else {
+            while (std::isdigit((unsigned char)*fmt))
+                spec.precision = spec.precision * 10 + (*fmt++ - '0');
+        }
+    }
+    if (*fmt && std::strchr("hjltzL", *fmt)) {
+        spec.length = *fmt++;
+        if (spec.length == 'h' && *fmt == 'h') {
+            spec.length = 'H';
+            ++fmt;
+        } else if (spec.length == 'l' && *fmt == 'l') {
+            spec.length = 'q';
+            ++fmt;
+        }
+    }
+    spec.conversion = *fmt;
+    if (!spec.conversion)
+        return false;
+    ++fmt;
+    return true;
+}
+
+// Rebuilds "%<flags><width>.<precision><length><conversion>" for the host.
+std::string SpecFormat(const PrintSpec& spec, const char* length)
+{
+    std::string out = "%";
+    out += spec.flags;
+    if (spec.width >= 0)
+        out += std::to_string(spec.width);
+    if (spec.precision >= 0)
+        out += "." + std::to_string(spec.precision);
+    out += length;
+    out += spec.conversion;
+    return out;
+}
+
+template <typename T>
+void AppendFormatted(std::string& out, const std::string& format, T value)
+{
+    char small[128];
+    const int n = std::snprintf(small, sizeof small, format.c_str(), value);
+    if (n < 0)
+        return;
+    if ((size_t)n < sizeof small) {
+        out.append(small, (size_t)n);
+        return;
+    }
+    std::vector<char> large((size_t)n + 1);
+    std::snprintf(large.data(), large.size(), format.c_str(), value);
+    out.append(large.data(), (size_t)n);
+}
+
+// @func 0x0072DB70 FormatFloat
+// _Ldtob: renders a floating-point conversion (%e %f %g %a and their capital
+// forms, "inf"/"nan" included) into `out`.
+void FormatFloat(const PrintSpec& spec, long double value, std::string& out)
+{
+    if (spec.length == 'L')
+        AppendFormatted(out, SpecFormat(spec, "L"), value);
+    else
+        AppendFormatted(out, SpecFormat(spec, ""), (double)value);
+}
+
+// @func 0x00724CE4 FormatField
+// _Putfld: fetches the argument of one conversion and renders its field text
+// into `out`. `written` is the count so far (for %n). Returns false for an
+// unknown conversion.
+bool FormatField(const PrintSpec& spec, va_list* args, int written, std::string& out)
+{
+    switch (spec.conversion) {
+    case '%':
+        out += '%';
+        return true;
+    case 'c':
+        AppendFormatted(out, SpecFormat(spec, ""), va_arg(*args, int));
+        return true;
+    case 's': {
+        const char* text = va_arg(*args, const char*);
+        AppendFormatted(out, SpecFormat(spec, ""), text ? text : "(null)");
+        return true;
+    }
+    case 'p':
+        AppendFormatted(out, SpecFormat(spec, ""), va_arg(*args, void*));
+        return true;
+    case 'n':
+        switch (spec.length) {
+        case 'H': *va_arg(*args, signed char*) = (signed char)written; break;
+        case 'h': *va_arg(*args, short*) = (short)written; break;
+        case 'l': *va_arg(*args, long*) = written; break;
+        case 'q': *va_arg(*args, long long*) = written; break;
+        default: *va_arg(*args, int*) = written; break;
+        }
+        return true;
+    case 'd': case 'i': case 'o': case 'u': case 'x': case 'X': {
+        const bool isSigned = spec.conversion == 'd' || spec.conversion == 'i';
+        // Every integer is widened to 64 bits and narrowed back by the length.
+        long long value;
+        switch (spec.length) {
+        case 'q': value = va_arg(*args, long long); break;
+        case 'l': value = va_arg(*args, long); break;
+        case 'j': value = (long long)va_arg(*args, intmax_t); break;
+        case 'z': value = (long long)va_arg(*args, size_t); break;
+        case 't': value = (long long)va_arg(*args, ptrdiff_t); break;
+        default: value = va_arg(*args, int); break;
+        }
+        if (spec.length == 'H')
+            value = isSigned ? (long long)(signed char)value : (long long)(unsigned char)value;
+        else if (spec.length == 'h')
+            value = isSigned ? (long long)(short)value : (long long)(unsigned short)value;
+        else if (!spec.length)
+            value = isSigned ? (long long)(int)value : (long long)(unsigned int)value;
+        else if (spec.length == 'l' && !isSigned)
+            value = (long long)(unsigned long)value;
+        if (isSigned)
+            AppendFormatted(out, SpecFormat(spec, "ll"), value);
+        else
+            AppendFormatted(out, SpecFormat(spec, "ll"), (unsigned long long)value);
+        return true;
+    }
+    case 'a': case 'A': case 'e': case 'E': case 'f': case 'F': case 'g': case 'G':
+        FormatFloat(spec, spec.length == 'L' ? va_arg(*args, long double) : va_arg(*args, double), out);
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
 // @func 0x00724620 FormatToSink
-// _Printf(): formats `fmt` with `args` and passes the text to `sink`.
-// Returns the number of characters produced, or -1 if formatting failed or
-// the sink reported an error.
+// _Printf(): formats `fmt` with `args` and passes the text to `sink`, literal
+// runs as they are and each conversion through FormatField. Returns the number
+// of characters produced, or -1 if formatting failed or the sink reported an
+// error.
 int FormatToSink(PrintSink sink, void* state, const char* fmt, va_list args)
 {
-    char small[512];
-    va_list measure;
-    va_copy(measure, args);
-    const int length = std::vsnprintf(small, sizeof(small), fmt, measure);
-    va_end(measure);
-    if (length < 0)
-        return -1;
-
-    const char* text = small;
-    std::vector<char> large;
-    if ((size_t)length >= sizeof(small)) {
-        large.resize((size_t)length + 1);
-        std::vsnprintf(large.data(), large.size(), fmt, args);
-        text = large.data();
+    va_list ap;
+    va_copy(ap, args);
+    int total = 0;
+    bool ok = true;
+    std::string field;
+    while (ok && *fmt) {
+        const char* literal = fmt;
+        while (*fmt && *fmt != '%')
+            ++fmt;
+        if (fmt != literal) {
+            ok = sink(state, literal, size_t(fmt - literal)) != nullptr;
+            total += int(fmt - literal);
+            continue;
+        }
+        ++fmt;
+        PrintSpec spec;
+        if (!ParsePrintSpec(fmt, &ap, spec)) {
+            ok = false;
+            break;
+        }
+        field.clear();
+        if (!FormatField(spec, &ap, total, field)) {
+            ok = false;
+            break;
+        }
+        if (!field.empty()) {
+            ok = sink(state, field.data(), field.size()) != nullptr;
+            total += int(field.size());
+        }
     }
-    if (length > 0 && !sink(state, text, (size_t)length))
-        return -1;
-    return length;
+    va_end(ap);
+    return ok ? total : -1;
 }
 
 // ---------------------------------------------------------------------------
 // scanf family
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// scanf engine
+//
+// The console's _Scanf: one loop over the format that reads through an input
+// callback (ScanFromStream / ScanFromString), with one field parser per kind
+// of conversion. Numbers are gathered into a text buffer and converted with
+// the C library's strtoX functions, which is how the original works too.
+// ---------------------------------------------------------------------------
+namespace {
+
+using ScanSource = int (*)(void* state, int c, bool get);
+
+// The input side of a scan: reads and pushes back characters and counts how
+// many have been consumed (for %n).
+class ScanInput {
+public:
+    ScanInput(ScanSource source, void* state) : m_source(source), m_state(state) {}
+
+    int Get()
+    {
+        const int c = m_source(m_state, 0, true);
+        if (c == EOF)
+            m_sawEof = true;
+        else
+            ++m_consumed;
+        return c;
+    }
+    void Unget(int c)
+    {
+        if (c == EOF)
+            return;
+        m_source(m_state, c, false);
+        --m_consumed;
+    }
+    // Skips white space; returns false at end of input.
+    bool SkipSpace()
+    {
+        int c;
+        while ((c = Get()) != EOF && std::isspace(c)) {
+        }
+        Unget(c);
+        return c != EOF;
+    }
+    size_t Consumed() const { return m_consumed; }
+    bool SawEof() const { return m_sawEof; }
+
+private:
+    ScanSource m_source;
+    void* m_state;
+    size_t m_consumed = 0;
+    bool m_sawEof = false;
+};
+
+// One parsed conversion specification.
+struct ScanSpec {
+    bool suppress = false;   // '*'
+    size_t width = 0;        // 0 = no limit given
+    char length = 0;         // 'H' hh, 'h', 'l', 'q' ll, 'j', 'z', 't', 'L'
+    char conversion = 0;
+};
+
+constexpr size_t kMaxNumberText = 512;
+
+// Stores an integer result through the next argument, sized by the length modifier.
+void StoreInteger(const ScanSpec& spec, va_list* args, unsigned long long value)
+{
+    switch (spec.length) {
+    case 'H': *va_arg(*args, signed char*) = (signed char)value; break;
+    case 'h': *va_arg(*args, short*) = (short)value; break;
+    case 'l': *va_arg(*args, long*) = (long)value; break;
+    case 'q': *va_arg(*args, long long*) = (long long)value; break;
+    case 'j': *va_arg(*args, intmax_t*) = (intmax_t)value; break;
+    case 'z': *va_arg(*args, size_t*) = (size_t)value; break;
+    case 't': *va_arg(*args, ptrdiff_t*) = (ptrdiff_t)value; break;
+    default: *va_arg(*args, int*) = (int)value; break;
+    }
+}
+
+int DigitValue(int c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'z')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'Z')
+        return c - 'A' + 10;
+    return 99;
+}
+
+// @func 0x0072CD10 ScanInteger
+// _Getint: reads one integer field (%d %i %o %u %x %X %p) and stores it.
+// Returns false if no digits could be read.
+bool ScanInteger(ScanInput& in, const ScanSpec& spec, va_list* args)
+{
+    int base = 10;
+    switch (spec.conversion) {
+    case 'i': base = 0; break;
+    case 'o': base = 8; break;
+    case 'x': case 'X': case 'p': base = 16; break;
+    default: break;
+    }
+    size_t limit = spec.width ? std::min(spec.width, kMaxNumberText - 1) : kMaxNumberText - 1;
+    char text[kMaxNumberText];
+    size_t n = 0;
+    int c = in.Get();
+    if ((c == '+' || c == '-') && n < limit) {
+        text[n++] = (char)c;
+        c = in.Get();
+    }
+    if (c == '0' && n < limit && (base == 0 || base == 16)) {
+        text[n++] = '0';
+        c = in.Get();
+        if ((c == 'x' || c == 'X') && n < limit) {
+            text[n++] = (char)c;
+            c = in.Get();
+            base = 16;
+        } else if (base == 0) {
+            base = 8;
+        }
+    }
+    if (base == 0)
+        base = 10;
+    bool digits = n > 0 && text[n - 1] == '0';
+    while (n < limit && DigitValue(c) < base) {
+        text[n++] = (char)c;
+        digits = true;
+        c = in.Get();
+    }
+    in.Unget(c);
+    if (!digits)
+        return false;
+    text[n] = '\0';
+    if (spec.suppress)
+        return true;
+    if (spec.conversion == 'p') {
+        *va_arg(*args, void**) = (void*)(uintptr_t)std::strtoull(text, nullptr, 16);
+        return true;
+    }
+    const bool isSigned = spec.conversion == 'd' || spec.conversion == 'i';
+    const unsigned long long value = isSigned ? (unsigned long long)std::strtoll(text, nullptr, base)
+                                              : std::strtoull(text, nullptr, base);
+    StoreInteger(spec, args, value);
+    return true;
+}
+
+// @func 0x0072BCF8 ScanFloat
+// _Getfloat: reads one floating-point field (%a %e %f %g, decimal or hex,
+// "inf"/"nan" included) and stores it as float, double or long double.
+bool ScanFloat(ScanInput& in, const ScanSpec& spec, va_list* args)
+{
+    size_t limit = spec.width ? std::min(spec.width, kMaxNumberText - 1) : kMaxNumberText - 1;
+    char text[kMaxNumberText];
+    size_t n = 0;
+    auto take = [&](int& c) {
+        text[n++] = (char)c;
+        c = in.Get();
+    };
+    int c = in.Get();
+    if ((c == '+' || c == '-') && n < limit)
+        take(c);
+
+    bool digits = false;
+    if (std::tolower(c) == 'i' || std::tolower(c) == 'n') {
+        // "inf", "infinity" or "nan": letters only.
+        while (n < limit && std::isalpha(c))
+            take(c);
+        digits = true;
+    } else {
+        bool hex = false;
+        if (c == '0' && n < limit) {
+            take(c);
+            digits = true;
+            if ((c == 'x' || c == 'X') && n < limit) {
+                take(c);
+                hex = true;
+            }
+        }
+        auto isDigit = [&](int ch) { return hex ? std::isxdigit(ch) != 0 : std::isdigit(ch) != 0; };
+        while (n < limit && isDigit(c)) {
+            take(c);
+            digits = true;
+        }
+        if (c == '.' && n < limit) {
+            take(c);
+            while (n < limit && isDigit(c)) {
+                take(c);
+                digits = true;
+            }
+        }
+        const int expChar = hex ? 'p' : 'e';
+        if (digits && std::tolower(c) == expChar && n < limit) {
+            take(c);
+            if ((c == '+' || c == '-') && n < limit)
+                take(c);
+            while (n < limit && std::isdigit(c))
+                take(c);
+        }
+    }
+    in.Unget(c);
+    if (!digits)
+        return false;
+    text[n] = '\0';
+    if (spec.suppress)
+        return true;
+    if (spec.length == 'L')
+        *va_arg(*args, long double*) = std::strtold(text, nullptr);
+    else if (spec.length == 'l')
+        *va_arg(*args, double*) = std::strtod(text, nullptr);
+    else
+        *va_arg(*args, float*) = std::strtof(text, nullptr);
+    return true;
+}
+
+// @func 0x0072D504 ScanString
+// _Getstr: reads a %c, %s or %[...] field. `set`/`setLength` describe the
+// scan set of %[ (without the brackets), `invert` its '^' form. Returns false
+// if nothing matched.
+bool ScanString(ScanInput& in, const ScanSpec& spec, va_list* args, const char* set, size_t setLength,
+                bool invert)
+{
+    char* out = spec.suppress ? nullptr : va_arg(*args, char*);
+    const size_t width = spec.width ? spec.width : (spec.conversion == 'c' ? 1 : SIZE_MAX);
+    size_t count = 0;
+    int c = 0;
+    while (count < width) {
+        c = in.Get();
+        if (c == EOF)
+            break;
+        bool accept;
+        if (spec.conversion == 'c')
+            accept = true;
+        else if (spec.conversion == 's')
+            accept = !std::isspace(c);
+        else
+            accept = ScanSetContains(set, (unsigned char)c, setLength) != invert;
+        if (!accept) {
+            in.Unget(c);
+            break;
+        }
+        if (out)
+            out[count] = (char)c;
+        ++count;
+    }
+    if (count == 0 || (spec.conversion == 'c' && count < width))
+        return false;
+    if (out && spec.conversion != 'c')
+        out[count] = '\0';
+    return true;
+}
+
+// @func 0x0072B8E8 ScanField
+// _Getfld: parses one conversion of the format (after the '%'), reads its
+// field and stores the result. Returns 1 when a value was assigned, 0 for
+// fields that assign nothing (%n, suppressed ones), -1 on a matching failure.
+// `fmt` is advanced past the specification.
+int ScanField(ScanInput& in, const char*& fmt, va_list* args)
+{
+    ScanSpec spec;
+    if (*fmt == '*') {
+        spec.suppress = true;
+        ++fmt;
+    }
+    while (std::isdigit((unsigned char)*fmt))
+        spec.width = spec.width * 10 + size_t(*fmt++ - '0');
+    if (std::strchr("hjltzL", *fmt) && *fmt) {
+        spec.length = *fmt++;
+        if (spec.length == 'h' && *fmt == 'h') {
+            spec.length = 'H';
+            ++fmt;
+        } else if (spec.length == 'l' && *fmt == 'l') {
+            spec.length = 'q';
+            ++fmt;
+        }
+    }
+    spec.conversion = *fmt;
+    if (!spec.conversion)
+        return -1;
+    ++fmt;
+
+    // Every conversion but %c, %n and %[ skips leading white space.
+    if (!std::strchr("cn[", spec.conversion) && !in.SkipSpace())
+        return -1;
+
+    switch (spec.conversion) {
+    case 'n':
+        if (!spec.suppress)
+            StoreInteger(spec, args, in.Consumed());
+        return 0;
+    case '%': {
+        const int c = in.Get();
+        if (c == '%')
+            return 0;
+        in.Unget(c);
+        return -1;
+    }
+    case 'c':
+    case 's':
+        if (!ScanString(in, spec, args, nullptr, 0, false))
+            return -1;
+        return spec.suppress ? 0 : 1;
+    case '[': {
+        bool invert = false;
+        if (*fmt == '^') {
+            invert = true;
+            ++fmt;
+        }
+        const char* set = fmt;
+        if (*fmt == ']')
+            ++fmt;   // a leading ']' is a member
+        while (*fmt && *fmt != ']')
+            ++fmt;
+        const size_t setLength = size_t(fmt - set);
+        if (*fmt == ']')
+            ++fmt;
+        if (!ScanString(in, spec, args, set, setLength, invert))
+            return -1;
+        return spec.suppress ? 0 : 1;
+    }
+    case 'd': case 'i': case 'o': case 'u': case 'x': case 'X': case 'p':
+        if (!ScanInteger(in, spec, args))
+            return -1;
+        return spec.suppress ? 0 : 1;
+    case 'a': case 'A': case 'e': case 'E': case 'f': case 'F': case 'g': case 'G':
+        if (!ScanFloat(in, spec, args))
+            return -1;
+        return spec.suppress ? 0 : 1;
+    default:
+        return -1;
+    }
+}
+
+} // namespace
+
+// @func 0x007206E4 ScanFormatted
+// _Scanf: reads input from `source` as described by `fmt`, storing through
+// `args`. Returns the number of fields assigned, or EOF if the input ended
+// before the first conversion.
+int ScanFormatted(ScanSource source, void* state, const char* fmt, va_list args)
+{
+    ScanInput in(source, state);
+    va_list ap;
+    va_copy(ap, args);
+    int assigned = 0;
+    bool converted = false;
+    while (*fmt) {
+        const unsigned char f = (unsigned char)*fmt;
+        if (std::isspace(f)) {
+            in.SkipSpace();
+            ++fmt;
+            continue;
+        }
+        if (f != '%') {
+            const int c = in.Get();
+            if (c != f) {
+                in.Unget(c);
+                break;
+            }
+            ++fmt;
+            continue;
+        }
+        ++fmt;
+        const int result = ScanField(in, fmt, &ap);
+        if (result < 0)
+            break;
+        converted = true;
+        assigned += result;
+    }
+    va_end(ap);
+    if (!converted && assigned == 0 && in.SawEof())
+        return EOF;
+    return assigned;
+}
 
 // @func 0x0071BD94 FScanf
 // fscanf().
@@ -370,7 +1037,7 @@ int FScanf(FILE* stream, const char* fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
-    const int result = std::vfscanf(stream, fmt, args);
+    const int result = ScanFormatted(ScanFromStream, stream, fmt, args);
     va_end(args);
     return result;
 }
@@ -381,7 +1048,8 @@ int SScanf(const char* src, const char* fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
-    const int result = std::vsscanf(src, fmt, args);
+    const char* cursor = src;
+    const int result = ScanFormatted(ScanFromString, &cursor, fmt, args);
     va_end(args);
     return result;
 }

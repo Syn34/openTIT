@@ -52,6 +52,7 @@ void RuntimeShutdown()
     CloseAllFiles();
     RuntimeHook();
     DestroySysLocks();
+    HeapShutdown();
 }
 
 // @func 0x004FC84C RunFinalizers
@@ -75,6 +76,7 @@ void RunFinalizers()
 [[noreturn]] void RuntimeStart(int argc, char** argv)
 {
     InitSysLocks();
+    HeapInit();
     const int result = sly::SlyMain(argc, argv);
     Exit(result);
 }

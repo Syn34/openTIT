@@ -433,18 +433,20 @@ struct GraphAreaCursor {
 };
 
 // Pool-allocated point record kept in an intrusive list (newest first).
+struct TrackingRecord;
+// A mesh vertex (half-edge mesh below): its position and one half-edge pointing at it.
 struct PointNode {
     PointNode* next_0;
     PointNode* prev_4;
     Vec3 point_8;
-    uint32_t value_14;
-    uint32_t flags_18;  // bit 30 set, bits 16..25 set (0x3FF), low 16 bits kept
+    TrackingRecord* edge_14;  // an incoming half-edge (head_8 == this)
+    uint32_t flags_18;  // bit 30 set, bits 16..25 set (0x3FF), low 16 bits kept; bit 26 = removed
 };
 struct PointList {
     PointNode* head_0;
     uint32_t pad_4[2];
     NodePool* pool_C;
-    PointNode* Add(const Vec3& p, uint32_t value);
+    PointNode* Add(const Vec3& p, TrackingRecord* edge);
 };
 
 // Pool-allocated record list (head at +8, pool at +0x14), newest first.
@@ -495,6 +497,22 @@ struct TrackingRecordList {
     uint32_t pad_8[2];
     NodePool* pool_10;
     TrackingRecord* Add();
+};
+
+// The half-edge mesh the three pooled lists above make up (PointList, TrackingRecordList and
+// OwnedRecordList are views of it): vertices, half-edges and faces, each with its pool.
+struct HalfEdgeMesh {
+    PointNode* vertices_0;
+    TrackingRecord* edges_4;
+    OwnedRecord* faces_8;
+    NodePool* vertexPool_C;
+    NodePool* edgePool_10;
+    NodePool* facePool_14;
+    // Collapses `edge` (whose head is `vertex`) and its twin: the vertex is merged into the
+    // edge's tail (every edge into it now points at the tail), both half-edges leave their
+    // face cycles and faces, and the edges and the vertex are marked removed (edge flag 0x10,
+    // vertex flag bit 26) and returned to their pools.
+    void CollapseEdge(PointNode* vertex, TrackingRecord* edge);
 };
 
 // Axis-aligned bounds of an area's corners (inverted infinite box for no corners).

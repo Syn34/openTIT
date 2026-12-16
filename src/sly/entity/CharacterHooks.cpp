@@ -137,9 +137,14 @@ void MinigameClearCheckpoint()
 }
 Entity* HitSourceOwner(Entity* source, HitOwnerKind kind) { (void)source; (void)kind; return nullptr; }
 bool ThrownBySelf(Entity* thrown, Entity* entity) { (void)thrown; (void)entity; return false; }
-void* HitOtherBody(const EntityHitRecord& hit) { (void)hit; return nullptr; }
+// The port's physics impact records carry the other rigid body itself.
+void* HitOtherBody(const EntityHitRecord& hit) { return const_cast<void*>(hit.data.collision.otherCollidable); }
 bool RigidBodyIsKeyframed(void* body) { return RigidBodyMotionType(body) == kMotionType_Keyframed; }
-uint32_t HitOtherCollisionLayer(const EntityHitRecord& hit) { (void)hit; return 0; }
+uint32_t HitOtherCollisionLayer(const EntityHitRecord& hit)
+{
+    void* body = HitOtherBody(hit);
+    return body ? (RigidBodyFilterInfo(body) & 0x1Fu) : 0u;
+}
 // @func 0x00757BF8 RigidBodyMass
 float RigidBodyMass(void* body)
 {

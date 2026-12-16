@@ -955,12 +955,16 @@ public:
     bool AdvanceTo2(float elapsed, float duration) override;   // only while armed
     bool AdvanceTo3(float elapsed, float duration) override;
     bool AdvanceTo5(float elapsed, float duration) override;   // not while armed
+    // Slot 5: arms while a player rides or stands on the part body or rails
+    // along the target spline, and plays slot 2 (armed) or slot 6 (disarmed)
+    // in response (0x001C12F8).
+    bool PostUpdate(float dt) override;
 
     void* partBody = nullptr;      // 0x22C body of SoundActorB168E0Def::field_190's part, or null
     void* targetSpline = nullptr;  // 0x230 spline named by SoundActorB168E0Def::field_194
     int32_t field_234 = -1;        // 0x234
     float field_238 = 0.0f;        // 0x238 placement value (attribute 0x08C08CA8)
-    uint32_t field_23C = 0;        // 0x23C
+    float lockTimer = 0.0f;        // 0x23C counts down the player's held flag (field_238)
     // Bit 7 reached slot 3, bits 6/5 the placement's flag bits 31/30, bit 4
     // the slot 3 event went out, bit 3 armed, bit 2 the definition names a
     // target (field_194) still to be looked up.
