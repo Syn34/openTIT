@@ -116,6 +116,32 @@ void EntityHitRecord::SetKnockback(Entity* from, uint32_t reactionHash, uint16_t
     data.knock.knockback = knockback;
 }
 
+// @func 0x00757D20 EntityHitRecord::SetBlast
+void EntityHitRecord::SetBlast(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
+                               const ape::Vec3& center, const ape::Vec3& halfExtents, float outerRadius,
+                               float innerRadius, float damage, float force, uint32_t group, uint8_t field38)
+{
+    source = from;
+    reaction = reactionHash;
+    damageBits = bits;
+    flags = uint16_t(2u << 13);
+    if (deferrable)
+        flags |= kHit_Deferrable;
+    if (from && (from->classBits & 1))
+        flags |= kHit_FromPlayer;
+    vec10 = center;
+    data.blast = {};
+    std::memcpy(data.blast.field_20, &halfExtents, sizeof(float) * 3);
+    data.blast.outerRadius = outerRadius;
+    data.blast.innerRadius = innerRadius;
+    data.blast.field_38 = uint32_t(field38) << 24;
+    data.blast.damage = damage;
+    data.blast.force = force;
+    data.blast.pushDirection = {0.0f, 1.0f, 0.0f, 0.0f};
+    data.blast.distance = 0.0f;
+    data.blast.group = group;
+}
+
 // @func 0x0074DAC4 EntityHitRecord::SetImpact
 void EntityHitRecord::SetImpact(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
                                 const ape::Vec3& position, const ape::Vec3& direction, const ape::Vec3& direction2,

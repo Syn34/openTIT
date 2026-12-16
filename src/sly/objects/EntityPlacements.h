@@ -349,6 +349,13 @@ struct RigidEntityB19198InstanceDesc : ScriptedInstanceDesc {
 class RigidEntityB19198Placement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
+    // The run-time placement of a spawned remote: the scripted placement
+    // (default field_DC 100), the physical settings, its user and the three
+    // flags; flag 0x1000 marks the class (0x00761590).
+    RigidEntityB19198Placement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
+                               const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
+                               bool bit30, uint32_t field74, const PhysicalSettings& physical,
+                               entity::Entity* user, bool flag0, bool flag1, bool flag2);
     ~RigidEntityB19198Placement() override;
     // Slot 2 (0x00204AE0): the scripted copy, the physical settings and the
     // three flags.

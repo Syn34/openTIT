@@ -3,7 +3,12 @@
 // itself while being called (its slot becomes null), and the contact lists are
 // compacted afterwards.
 #pragma once
+#include <cstdint>
 #include <vector>
+
+namespace sly::physics {
+class Body;
+} // namespace sly::physics
 
 namespace hk {
 
@@ -44,8 +49,13 @@ public:
     struct ExtendedListeners {
         std::vector<EntityListener*> entityListeners;        // +0x08
     };
+    // Contact callbacks for this entity's pairs are skipped this many steps after each
+    // one delivered (hkpEntity::m_processContactCallbackDelay).
+    std::uint16_t m_processContactCallbackDelay = 0;          // +0xA6
     std::vector<ContactListener*> m_contactListeners;        // +0x200
     ExtendedListeners* m_extendedListeners = nullptr;        // +0x214 (only when used)
+    // The port's body this entity stands for (see hkEntityTargets.h); not on the console.
+    sly::physics::Body* m_body = nullptr;
 };
 
 namespace EntityCallbackUtil {

@@ -6,6 +6,10 @@
 #include <cstdint>
 
 #include "middleware/audio/SndParams.h"
+#include "middleware/audio/SndRound16.h"
+#include "middleware/audio/SndAdsr.h"
+
+namespace snd { struct GrainList; }
 
 namespace snd::hand { struct SoundInstance; }
 namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; }
@@ -85,6 +89,97 @@ void SynthSetVoiceMix(SynthVoiceContext* ctx, float volume, float spreadScale, f
 void SynthSetVoiceParams(SynthVoiceContext* ctx, float volume, float spreadScale, float levelScale, float sendScale,
                          const VoiceMixParams* params, uint32_t flags);
 
+// ---- snd_SynthSetVoiceData ----------------------------------------------------------------
+// Voice data types: 0 SPU ADPCM, 1 PCM16, 2..4 MP3 (the plugin class is picked by the
+// header's format word: 1 -> 2, 2 -> 3, else 4).
+enum VoiceDataType : uint32_t { kVoiceAdpcm = 0, kVoicePcm16 = 1, kVoiceMp3First = 2, kVoiceMp3Last = 4 };
+// Header of MP3 voice data (0x80 bytes, embedded in front of the data when not given).
+struct CompressedVoiceHeader {
+    uint8_t pad_0[0x14];
+    uint32_t channels_14;
+    uint32_t format_18;      // also copied to the plugin block (+0x20)
+    uint32_t field_1C, field_20, field_24;
+    uint32_t pad_28;
+    uint32_t field_2C;
+    uint32_t dataOffset_30;  // from the header to the first frame
+    uint32_t loopWord_34;    // NOTE: copied to +8 and, for looping voices, +0x10
+};
+// Optional tap source: with flag 0x400 its tapCount_80 extra output taps are used.
+struct VoiceTapSource {
+    uint32_t flags_0;
+    uint8_t pad_4[0x80 - 4];
+    uint32_t tapCount_80;
+};
+struct AngleRange {
+    float min_0, max_4;
+    uint32_t pad_8[2];
+};
+// Output stage shared by the voice plugin blocks (sampler +0x70, MP3 +0x7C, separate
+// filter host +0): gains, five filter stages, distortion, tap count, routing flags, four
+// angle ranges and the speaker angles of surround voices.
+struct VoiceOutputParams {
+    uint32_t field_0;
+    float gainA_4, gainB_8;
+    r16::FilterParams filters_C[5];
+    int32_t distortionMode_5C;
+    float distortionA_60, distortionB_64;
+    uint32_t field_68;
+    uint32_t tapCount_6C;
+    uint32_t field_70;
+    uint32_t routing_74;  // bit 0x2, 0x30 (global mode), 0x40 (mono), 0x1000 speaker angles, 0x10000 no surround
+    AngleRange ranges_78[4];
+    uint32_t flag80_B8;   // voice flag 0x80
+    uint32_t field_BC;
+    uint32_t field_C0;
+    float speakerAngles_C4[7];
+};
+// Sampler plugin block (ADPCM / PCM16), 0x12C bytes.
+struct SamplerVoiceParams {
+    int32_t format_0;        // 0 ADPCM, 1 PCM16
+    uint32_t sampleCount_4;
+    int32_t loopStart_8;     // sample index, -1 without loop
+    uint32_t loopEnd_C;
+    uint32_t field_10;
+    uint32_t data_14;        // sound RAM address
+    uint32_t field_18;
+    uint32_t loopData_1C;    // loop address (the data start without a loop)
+    uint32_t size_20;
+    uint32_t field_24;
+    float pitch_28;
+    adsr::Envelope envelope_2C;
+    VoiceOutputParams output_70;  // used up to flag80_B8
+};
+// MP3 plugin block.
+struct Mp3VoiceParams {
+    uint32_t field_0;
+    uint32_t frames_4;       // data address + header data offset
+    uint32_t loopWord_8;
+    uint32_t field_C;
+    uint32_t loopWord_10;    // header loop word for looping voices, else 0
+    uint32_t field_14, field_18, field_1C;
+    uint32_t format_20;
+    uint32_t outputMode_24;  // 6 with pan routing >= 11, else 2
+    uint32_t field_28;
+    uint32_t field_2C;
+    float quality_30;        // 0..1 (from 0..99)
+    float pitch_34;
+    adsr::Envelope envelope_38;
+    VoiceOutputParams output_7C;  // used when the voice has no separate filter host
+};
+extern uint32_t g_voiceDataBase;               // NOTE: 0x011D8910, base of voice data offsets
+extern const void* g_voiceTypeClasses[5];      // NOTE: 0x00F8E890, plugin class per voice type
+extern uint8_t g_voiceRoutingMode;             // NOTE: 0x011D8864, sets routing bits 0x30
+// snd_SynthSetVoiceData: points a voice at its data (`dataOffset`/`size` in voice data
+// memory, `loopAddress` absolute or 0) and fills the plugin parameter blocks for its type:
+// sample counts and loop for ADPCM/PCM16, header words for MP3 (header read from the data
+// when null), default envelope, filters and routing (`voiceFlags` 0x20/0x40/0x80,
+// `surround` with optional `speakerCodes` for multichannel MP3), and connects the voice
+// output to `outputDest` (-1: the master voice). Returns 1, or 0 on bad arguments.
+int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t size, uint32_t type,
+                          const CompressedVoiceHeader* header, uint32_t loopAddress, int8_t quality,
+                          uint32_t voiceFlags, int8_t outputDest, const VoiceTapSource* taps, bool surround,
+                          const uint32_t* speakerCodes);
+
 // snd_SynthGetVoicePlaybackLength: length reported by the voice's sampler module (MP3,
 // MP3 stream or ADPCM by pool type); 0 when the voice was reused or has finished.
 uint32_t SynthGetVoicePlaybackLength(SynthVoiceContext* ctx);
@@ -161,10 +256,10 @@ struct StreamPlayParams {
     uint8_t pad_2E[2];
     float volume_30;
     uint16_t field_34, field_36;
-    uint32_t channelCount_38;     // always 12 here
-    float channelLevels_3C[16];   // 1.0 unless the sound carries a level record (type 3 or 9)
-    uint32_t channelUserData_7C[16];
-    uint8_t pad_BC[0xFC - 0xBC];
+    // Per-channel stream parameters: flags 0x4 | 0x8 (volume and azimuth); volumes are 1.0
+    // unless the sound carries a level record (type 3 or 9); azimuths from the instance's
+    // +0x130 word.
+    r16::ChannelParamSource channels_38;
     uint32_t field_FC;            // 0xDC
     uint32_t field_100;           // 0x3C
     uint8_t pad_104[0x10C - 0x104];
@@ -194,6 +289,11 @@ void ApplyStreamPlayParams(hand::SoundInstance* handler, const StreamPlayParams&
                            const r16::SamplerEnvelope& envelope);
 void ApplyStreamPlayParamsToChildren(hand::SoundInstance* handler, const StreamPlayParams& params,
                                      const r16::SamplerEnvelope& envelope);
+// Rebuilds the play request of the running root stream `handle` from its stream grain (for
+// instance `owner` of grain list `list`) and re-applies it: channel params, then the play
+// params on the stream handler and all its sub-handlers. Ignored for unknown, non-root or
+// stream-less handles.
+void ReapplyStreamGrain(uint32_t handle, hand::SoundInstance* owner, const snd::GrainList* list);
 // Unlinks a voice from the active list, updates group/type counters, releases its synth
 // context (unless `keepContext`) and resets the slot.
 void FreeVoice(int32_t voice, bool keepContext);

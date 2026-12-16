@@ -62,6 +62,9 @@ public:
     bool Freezes() const { return (flags & kReact_Freeze) != 0; }
     // @func 0x0074C364 CombatReaction::UsesAnimVelocity
     bool UsesAnimVelocity() const { return (flags & kReact_AnimVel) != 0; }
+    // The knockback launch (field_50, field_54, knockbackSpeed) as a vector.
+    // @func 0x0074C348 CombatReaction::KnockbackLaunch
+    ape::Vec3 KnockbackLaunch() const { return {field_50, field_54, knockbackSpeed, 0.0f}; }
     // @func 0x0074C37C CombatReaction::UsesAnimRotation
     bool UsesAnimRotation() const { return (flags & kReact_AnimRot) != 0; }
 

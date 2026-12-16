@@ -8,6 +8,10 @@
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
 
+namespace sly::physics {
+class Body;
+} // namespace sly::physics
+
 namespace hk {
 
 class ConstraintInstanceImpl;
@@ -21,6 +25,9 @@ public:
     struct WorldLink* world = nullptr;            // +0x08
     SimulationIsland* simulationIsland = nullptr; // +0xC8
     std::uint8_t motionType = 0;                  // +0xE8 (hkpMotion::MotionType)
+    // The port body this entity stands for (on the console the entity is the body), so
+    // events built from a constraint can name the bodies. Null when not bound.
+    sly::physics::Body* body = nullptr;
     bool isFixed() const { return motionType == kMotionFixed; }
 };
 
@@ -94,6 +101,7 @@ public:
 
     ConstrainedEntity* entityA() const { return m_entities[0]; }
     ConstrainedEntity* entityB() const { return m_entities[1]; }
+    const ReferencedObject* getData() const { return m_data; }
 
 private:
     void* m_owner = nullptr;                       // +0x08

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <new>
 #include <utility>
+#include <vector>
 
 #include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavMover.h"
@@ -402,13 +403,13 @@ TargetPair::TargetPair(navpower::Space* space, uint32_t layer, const replay::Pat
       flag_10D(0),
       pathGraphVersion_110(0) {
     list_98.category = pathAreas_A8.category = pathSteps_B8.category = r13::g_wordArrayCategory;
-    pathLinks_C8.category = list_DC.category = list_F0.category = r13::g_wordArrayCategory;
+    pathLinks_C8.category = markers_DC.category = list_F0.category = r13::g_wordArrayCategory;
 }
 
 // @func 0x00649004 TargetPair::~TargetPair
 TargetPair::~TargetPair() {
     list_F0.Release();
-    list_DC.Release();
+    markers_DC.Release();
     // Path links and steps hold counted link references (dropped last entry first).
     for (int32_t i = pathLinks_C8.count - 1; i >= 0; --i) {
         if (refs::RefBlock* block = pathLinks_C8.data[i].link_0) refs::DropReference(block);
@@ -631,6 +632,53 @@ void WalkerBehavior::BeginArrival() {
     flags_128[1] = 0;
     flag_164 = 1;
     SetState(3);
+}
+
+// @func 0x0068E3BC WalkerBehavior::RefreshFrames
+void WalkerBehavior::RefreshFrames(bool force) {
+    TargetPair* route = agent_4->targets_64;
+    int32_t count = 0;
+    const spatial::PodArray<uint32_t>* path = route->UpdatedAreaPath(&count);
+    const uint32_t pathStamp = route->pathStamp_D8;
+    if (!path) {
+        delete frames_58;
+        frames_58 = nullptr;
+        field_11C = 0;
+        return;
+    }
+    if (!force && field_11C >= pathStamp) return;
+    delete frames_58;
+    // The path keeps 32-bit area words; the frame builder takes an area list.
+    std::vector<const area::Area*> storage;
+    for (int32_t i = 0; i < path->count; ++i)
+        storage.push_back(reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path->data[i])));
+    spatial::PodArray<const area::Area*> areas;
+    areas.data = storage.data();
+    areas.count = path->count;
+    areas.capacity = path->count;
+    frames_58 = new FrameHistory(areas, 0, count - 1);
+    field_11C = pathStamp;
+}
+
+// @func 0x0068E53C WalkerBehavior::Stop
+void WalkerBehavior::Stop(const replay::StopSpec& spec) {
+    RefreshFrames(false);
+    if (spec.stopImmediately) {
+        velocity_14 = {0.0f, 0.0f, 0.0f};
+        flag_124 = 1;
+        const Vec3 here = Position();
+        small3::Mat44 frame;
+        agent_4->contact_7C.TransformAt(here, frame);
+        agent_4->contact_7C.FaceFixedDirection({frame.m[0][0], frame.m[0][1], frame.m[0][2]});
+        SetState(0);
+        return;
+    }
+    if (state_120 == 1 || state_120 == 2) SetState(3);
+    if (spec.stopRequested) {
+        flag_84 = 0;
+        flag_152 = 0;
+        if (state_120 == 4) SetState(3);
+    }
 }
 
 // @func 0x0068EA70 NewWalkerBehavior

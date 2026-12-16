@@ -6,6 +6,10 @@
 
 namespace hk {
 
+struct ModifierLink;
+struct ToiEvent;
+struct WorldListenerLists;
+
 class SimpleConstraintContactMgr {
 public:
     using ContactPointId = std::uint16_t;
@@ -23,6 +27,14 @@ public:
     // The point's hkpContactPointProperties (null for an unused id). They follow the
     // reserved contact points, one record of the atom's property stride per slot.
     void* getContactPointProperties(ContactPointId id);
+
+    // Tells the world's and the entities' contact listeners about a time of impact.
+    // Whether it is then handled: not when a listener disabled the point or the contact
+    // constraint is being ignored (its first modifier is an ignore-constraint atom).
+    bool fireCallbacksForEarliestToi(ToiEvent& toi, float& rotateNormal);
+
+    // The listener lists of the pair's world (the console reaches them through entity A).
+    WorldListenerLists* m_worldListeners = nullptr;
 
 private:
     // hkpSimpleContactConstraintAtom header and its point properties.
@@ -46,6 +58,8 @@ private:
     const std::uint8_t* m_idToSlot = nullptr;   // +0x20 hkpDynamicsCpIdMgr: point id -> atom slot
     std::uint8_t pad24[0x3C - 0x24];
     ContactAtom* m_atom = nullptr;              // +0x3C
+    std::uint8_t pad40[0x54 - 0x40];
+    const ModifierLink* m_constraintModifiers = nullptr;   // +0x54 the contact constraint's modifier chain
 };
 
 } // namespace hk

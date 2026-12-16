@@ -8,6 +8,9 @@
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavArea.h"
 
+namespace navpower::r22 { struct LinkUsage; }
+namespace navpower::r13 { struct CopiedWordArray; }
+namespace navpower::r23 { struct PathCostSample; }
 namespace navpower::r23 {
 
 using small::Vec3;
@@ -164,16 +167,78 @@ struct LinkListener {
     virtual void Slot4() {}
     virtual void Slot5() {}
     virtual void OnLinkHalfRemoved(struct LinkHalf* half) = 0;
+    virtual void Slot7() {}
+    // Slot 8: optional custom area planner consulted by PlanAreaPath when the stamp registry
+    // asks for it; returns its own area path or null to fall back to the A* search.
+    virtual r13::CopiedWordArray* PlanAreaPath(const Vec3& from, const area::Area* start, const Vec3& to,
+                                               const area::Area* goal, const PathCostSample& cost) {
+        return nullptr;
+    }
 };
+// Type object of a custom link (behaviour shared by its links).
+struct LinkType {
+    virtual void Slot0() {}
+    virtual void Slot1() {}
+    virtual void Slot2() {}
+    // Where a mover entering the link at `entry` comes out.
+    virtual Vec3 ExitPoint(const Vec3& entry) const = 0;
+    uint32_t typeBits_2C = 0;  // matched against a search's link type mask
+    // NOTE: used as an additive cost by FindCheapestLinkTo and as a length factor by
+    // FindShortcutLink.
+    float cost_30 = 0.0f;
+    // NOTE: the link object is the same one r22::ReservableLink views (usage record at +0x60).
+    const r22::LinkUsage* usage_60 = nullptr;
+};
+// One end of a custom link, chained (next_28) into the list its area keeps at +8.
 struct LinkHalf {
     virtual void Slot0() {}
     virtual void Destroy() = 0;
-    uint8_t pad_4[0x20 - 0x4];
-    small3::ChainOwner* owner_20;
+    small3::Segment entry_8;      // where the link can be entered
+    small3::ChainOwner* owner_20;  // the area this end lies in
     LinkHalf* partner_24;
-    uint8_t pad_28[0x38 - 0x28];
+    LinkHalf* next_28;
+    uint32_t flags_2C;  // bit 31 enabled, bits 29/30 block it
+    const LinkType* type_30;
+    uint8_t pad_34[0x38 - 0x34];
     int32_t registered_38;
+
+    bool Usable() const { return (flags_2C & 0x80000000u) && !(flags_2C & 0x60000000u); }
 };
+// Planner state read by AreaStepCost (only its per-step base cost).
+struct PathCostGraph {
+    uint8_t pad_0[0x14];
+    uint32_t stepCost_14;  // NOTE: name inferred from its use as an integer base cost
+};
+// Cost of moving from area `from` to the next area `to` of a path (always >= 1 for the
+// float forms). With a custom `link`: the distance between the area centres scaled by the
+// params' weight and the link cost, raised by the link's current users when penalising.
+// Without a link: either the integer form (`integerCost`: the graph's step cost raised by
+// the target's crowding percentage and the area's penalty class) or the centre distance
+// raised by crowding and scaled by the mean traversal class of both areas and the weight.
+// `params` is the converted cost sample (SampleOut: tag = penalise crowding, centi14 =
+// crowding percent, centi18 = cap in percent (0: none), weight = distance scale).
+uint32_t AreaStepCost(const PathCostGraph* graph, const area::Area* from, const area::Area* to,
+                      const small3::SampleOut& params, const LinkType* link, bool integerCost);
+// Runs a path search job on an SPU (SPURS job with the search program); 0 on success, 2
+// when the job could not be run, in which case the caller searches on the PPU.
+// NOTE: the port has no SPUs: the job is always reported as not run.
+struct PathSearchJob;
+int32_t RunPathSearchJobOnSpu(PathSearchJob* job);
+// Area filter extended with the custom link types a search may use.
+struct LinkSearchFilter : spatial::AreaFilter {
+    uint32_t linkTypes_C;
+};
+// Among the usable links starting in `area` and leading into `target` whose type passes the
+// filter, the one with the lowest cost of walking from `from` to its entry (scaled by the
+// area's traversal class, or its penalty class when the filter penalises the area) plus
+// crossing it; null when none.
+const LinkHalf* FindCheapestLinkTo(const area::Area* area, const area::Area* target, const Vec3& from,
+                                   const LinkSearchFilter& filter);
+// The usable link starting in `area` and ending in `target` that makes the trip from -> to
+// shortest (walk to its entry, scaled crossing, walk from its exit), provided it beats the
+// straight distance; null when none does.
+const LinkHalf* FindShortcutLink(const area::Area* area, const area::Area* target, const Vec3& from,
+                                 const Vec3& to, const LinkSearchFilter& filter);
 struct LinkSystem {
     uint8_t pad_0[0x4020];
     LinkListener* listener_4020;
@@ -260,6 +325,11 @@ struct WeakTarget {
     WeakProxy* proxy_0;
 };
 void ReleaseWeakProxy(WeakProxy* proxy);
+// Path area lists (TargetPair::pathAreas_A8): each entry holds its area's weak proxy and
+// counts one user of the area record. Reserve keeps the entries (re-counted into the new
+// storage); PushBack appends a counted copy of `area` (which may live in the list itself).
+void ReservePathAreas(spatial::PodArray<WeakProxy*>& list, int32_t capacity);
+void PushPathArea(spatial::PodArray<WeakProxy*>& list, WeakProxy* const& area);
 WeakProxy* AcquireWeakProxy(WeakTarget* target);  // creates the proxy on first use
 
 // A target point plus the object it belongs to, with the owner's change counter value at
@@ -269,19 +339,35 @@ struct TrackedTarget {
     WeakProxy* object_C;
     uint32_t stamp_10;
 };
+extern uint8_t g_traceRebuilds;  // NOTE: NavPower debug byte at 0x011AD414; reports each replan
 extern uint32_t g_staleTargetStamp;  // NOTE: global at 0x011AD334; forces the next update
 extern float g_targetPairDefault;    // NOTE: 0x011AD338 (word after g_staleTargetStamp)
 extern const uint8_t g_defaultTargetFlags[3];  // NOTE: NavPower global 0x011AD1CC
 // One step of a planned path (0x48 bytes): the link crossed there, counted.
 struct PathStep {
-    uint8_t pad_0[0x28];
-    refs::RefBlock* link_28;
-    uint8_t pad_2C[0x48 - 0x2C];
+    Vec3 entry_0;               // where the step starts
+    Vec3 exit_C;                // where it ends
+    Vec3 normal_18;             // plane normal of the step's area
+    int32_t kind_24;            // NOTE: 1 restarts the unfolded frame (see UnfoldPathStep)
+    refs::RefBlock* link_28;    // link taken by the step (counted), or null
+    uint32_t flags_2C;          // top four bits: step flags (copied when steps shift)
+    Vec3 unfoldedEntry_30;      // entry_0/exit_C laid out in the unfolded path frame
+    Vec3 unfoldedExit_3C;
+};
+// Path step lists (TargetPair::pathSteps_B8): steps hold a counted reference to their link.
+void ReservePathSteps(spatial::PodArray<PathStep>& list, int32_t capacity);
+void PushPathStep(spatial::PodArray<PathStep>& list, const PathStep& step);
+// A point of interest on the planned path, owned by the step `step_18` steps ahead.
+struct PathMarker {
+    Vec3 point_0;
+    Vec3 vector_C;
+    int32_t step_18;
+    uint32_t word_1C;
 };
 // A link taken by the planned path (counted) and a per-link word.
 struct PathLink {
     refs::RefBlock* link_0;
-    uint32_t word_4;
+    int32_t step_4;  // index of the path step the link belongs to
 };
 // Route state of a navigator (+0xB0) or a mover agent (heap, agent +0x64): the two
 // targets (first = own position, second = goal), each resolved onto the plan layer, and
@@ -328,7 +414,7 @@ struct TargetPair {
     spatial::PodArray<PathStep> pathSteps_B8;
     spatial::PodArray<PathLink> pathLinks_C8;
     uint32_t pathStamp_D8;
-    spatial::PodArray<uint32_t> list_DC;  // NOTE: plain words, purpose unknown
+    spatial::PodArray<PathMarker> markers_DC;
     uint32_t field_EC;
     spatial::PodArray<uint32_t> list_F0;  // NOTE: plain words, purpose unknown
     uint32_t field_100;
@@ -355,6 +441,24 @@ struct TargetPair {
     bool ResolveSecond();
     const Vec3* ResolvedSecondPoint();  // the resolved second point, or the default vector
     const void* ResolvedSecondArea();   // the resolved second area, or null
+    // Drops the first path step: the first word of list_98, the first path area, step and
+    // (when it belongs to step 0) link; with `dropMarkers` also the markers of step 0.
+    // Step indices of the remaining links and markers move down by one.
+    void PopFrontStep(bool dropMarkers);
+    // Replans the area path between the resolved areas: clears the path lists, asks the
+    // planner of the searched plan layer for the chain of areas (from the resolved first
+    // point to the resolved second point under pathSpec_14) and stores it in list_98 and
+    // pathAreas_A8. False when the layer or either resolved area is missing or no path exists.
+    bool RebuildAreaPath();
+    // Brings the planned path up to date with the targets: rebuilds it when the graph data,
+    // filter or flags changed, an area or link of the path has gone or the agent left the
+    // path; otherwise trims the step the agent has passed and follows a goal that moved into
+    // the last or second-to-last path area. False when a target is stale or cannot be
+    // resolved, or no path exists.
+    bool UpdatePath();
+    // UpdatePath, then the path areas (list_98) and in *count how many of them lead up to the
+    // first custom link (all when there is none); null (count 0) when there is no path.
+    const spatial::PodArray<uint32_t>* UpdatedAreaPath(int32_t* count);
 private:
     bool CachedPathValid(const area::Area* firstArea, const area::Area* secondArea) const;
     void Set(TrackedTarget& target, const Vec3& point, WeakTarget* object);
@@ -395,6 +499,33 @@ struct Plane {
 // Finds the edge where the area's boundary passes from above the plane to below it and the
 // crossing point on that edge. Gives {null, -1} when there is no such edge or the edge is
 // (nearly) parallel to the plane.
+// Lays step `index` out in the unfolded path frame: each step's points are rotated about the
+// fold between the previous step's area and this step's area so the path reads as one plane.
+// The first step (or one after a kind-1 step) starts a fresh frame with a vertical
+// direction of its own length.
+// Step flag bits (PathStep::flags_2C) of an edge-crossing step.
+constexpr uint32_t kStepPrevAfterEdge = 0x80000000u;   // previous area lies across the next edge
+constexpr uint32_t kStepPrevBeforeEdge = 0x40000000u;  // previous area lies across the previous edge
+constexpr uint32_t kStepExitCornerInner = 0x20000000u;   // the exit corner is surrounded by areas
+constexpr uint32_t kStepEntryCornerInner = 0x10000000u;  // the entry corner is surrounded by areas
+// Turns a chain of areas into path steps: one per crossing (kind 0: the shared edge, entry
+// and exit at its corners; kind 1: a custom link, preferred when FindShortcutLink finds one,
+// and used when two consecutive areas share no edge), then a final kind-2 step at `to`, and
+// lays every step out in the unfolded frame. Link steps also add a PathLink. Fails (steps
+// and links cleared) when two consecutive areas are neither adjacent nor linked.
+struct LinkSearchFilter;
+bool BuildPathSteps(const Vec3& from, const Vec3& to, const spatial::PodArray<const area::Area*>& areas,
+                    const LinkSearchFilter& filter, spatial::PodArray<PathStep>& steps,
+                    spatial::PodArray<PathLink>& links);
+void UnfoldPathStep(int32_t index, const spatial::PodArray<const area::Area*>& areas,
+                    spatial::PodArray<PathStep>& steps);
+// Grows a window of consecutive path areas around `centre`: alternately one area back (at
+// most 5 behind) and one forward towards `target` (at most 9 ahead), only across areas that
+// share an edge, while the window holds at most 14 extra areas and the area records add up to
+// at most 3000 bytes. The counts are written to *outBefore / *outAfter; returns true when the
+// window reaches `target` (or centre is the target).
+bool GrowAreaWindow(const spatial::PodArray<const area::Area*>& areas, int32_t centre, int32_t target,
+                    int32_t* outBefore, int32_t* outAfter);
 void FindPlaneExitEdge(const area::Area& area, const Plane& plane, spatial::AreaEdgeRef* outEdge,
                        Vec3* outPoint);
 
@@ -468,6 +599,13 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // Vtable slot 33: starts the arrival (state 3) with the arrival flags set.
     // NOTE: name inferred from the state it enters.
     void BeginArrival();
+    // Rebuilds the moving frame (frames_58) along the agent's current path up to its first
+    // link when the path changed since the frame was built (or always with `force`); drops
+    // the frame when there is no path. frameStamp is field_11C.
+    void RefreshFrames(bool force);
+    // Vtable slot 24: stops the walker, at once (zero velocity, facing frozen, state 0) or
+    // by arriving (states 1/2 -> 3; a pending final turn is cancelled).
+    void Stop(const replay::StopSpec& spec) override;
 };
 WalkerBehavior* NewWalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
 
@@ -1213,11 +1351,38 @@ void CollectConnected(LinkedNode* start, uint32_t stamp, HeapArray<LinkedNode*>&
 // Braking: an acceleration opposite to the velocity (+0x14, first rotated by the current
 // frame of the frame history at +0x58 when there is one) whose size is the smaller of the
 // configured deceleration (settings->limits->+0x1C) and speed / dt.
+// Unfolded corridor ("frame history") of a walker: a window of up to 15 consecutive path areas
+// around the walker's area, flattened edge by edge into one plane. Each area is copied, in
+// unfolded coordinates, into a 3000-byte workspace (neighbouring copies are linked to each
+// other), and frames_BE8[i] / frames_FA8[i] map unfolded corridor space to world space and
+// back for area i of the window. current_1368 is the window index of the walker's own area.
+extern uint32_t g_corridorRecordCategory;  // NOTE: NavPower global 0x011AD240
+extern uint32_t g_frameHistoryCategory;    // NOTE: NavPower global 0x011AD244
 struct FrameHistory {
-    uint8_t pad_0[0xBE8];
-    small3::Mat44 frames_BE8[15];  // NOTE: the walker places its local points with these
-    small3::Mat44 frames_FA8[15];
-    uint32_t current_1368;
+    static constexpr int kMaxAreas = 15;
+    static constexpr size_t kWorkspaceBytes = 3000;
+
+    // Builds the window around areas[centre] that grows towards areas[target].
+    FrameHistory(const spatial::PodArray<const area::Area*>& areas, int32_t centre, int32_t target);
+    ~FrameHistory();
+    static void* operator new(size_t size);
+    static void operator delete(void* p);
+
+    void Build(const spatial::PodArray<const area::Area*>& areas, int32_t centre, int32_t target);
+
+    alignas(8) uint8_t workspace_0[kWorkspaceBytes];
+    r8::BufferOwnerF2C2C0 records_BB8;  // area copies in the workspace, in window order
+    uint32_t recordCategory_BC8;
+    uint8_t targetOutside_BCC = 0;      // the window could not grow to reach the target
+    r8::BufferOwnerF2C2C0 areas_BD0;    // the original areas of the window
+    uint32_t areaCategory_BE0;
+    uint8_t flag_BE4 = 0;
+    small3::Mat44 frames_BE8[kMaxAreas];  // unfolded -> world
+    small3::Mat44 frames_FA8[kMaxAreas];  // world -> unfolded
+    uint32_t current_1368 = 0;
+    // Cursor over records_BB8 positioned on the walker's area.
+    const r8::BufferOwnerF2C2C0* cursorList_136C = nullptr;
+    int32_t cursorIndex_1370 = -1;
 };
 struct BrakeLimits {
     uint8_t pad_0[0x1C];

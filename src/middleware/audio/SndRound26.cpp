@@ -660,7 +660,7 @@ void Stream::Reset() {
     subStreamSet_6B8.ring_0.Init(8);
     for (SubStream& sub : subStreamSet_6B8.subStreams_10) {
         sub = SubStream{};
-        sub.owner_2B8 = this;
+        sub.desc.stream_2B8 = this;
         sub.field_2DC = 30;
     }
     for (StreamChannel*& c : channels_1DC8) c = nullptr;
@@ -668,8 +668,8 @@ void Stream::Reset() {
     std::memset(pad_1E0C, 0, sizeof(pad_1E0C));
     field_1E4C = 1.0f;
     std::memset(pad_1E50, 0, sizeof(pad_1E50));
-    desc_1E5C = nullptr;
-    std::memset(pad_1E60, 0, sizeof(pad_1E60));
+    desc_1E54 = desc_1E58 = desc_1E5C = desc_1E60 = nullptr;
+    std::memset(pad_1E64, 0, sizeof(pad_1E64));
     state_1E68 = 10;
     std::memset(pad_1E6C, 0, sizeof(pad_1E6C));
     numChannels_1E79 = 0;

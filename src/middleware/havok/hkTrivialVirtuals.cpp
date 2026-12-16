@@ -1427,6 +1427,9 @@ hkpPhantomListener::~hkpPhantomListener() {}
 // @func 0x009CEEA4 hkpPhantomListener::slot3
 void hkpPhantomListener::slot3() {}
 
+// @func 0x009DD82C hkpPhysicsSystemWithContacts::clone
+void* hkpPhysicsSystemWithContacts::clone() const { return nullptr; }
+
 // returns a constant hkBool
 // @func 0x009DD818 hkpPhysicsSystemWithContacts::slot5
 bool hkpPhysicsSystemWithContacts::slot5() const { return true; }

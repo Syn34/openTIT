@@ -1638,7 +1638,7 @@ void CompoundEntity::SetPropState(int32_t state, uint32_t arg)
             if (bodyAction)
                 PhysicsAddAction(bodyAction);
         }
-        field_190[0] = field_190[1] = field_190[2] = 0;
+        stateTime = playTime = field_198 = 0.0f;
         classBits |= 1;
     } else if (state == 4) {
         // NOTE: the console also calls slot 15 here and ignores the result.
@@ -1918,7 +1918,7 @@ void CompoundEntity::OnHitCategory0(EntityHitRecord& hit)
     const float amount = std::min((speed - settings.collisionThreshold) * settings.collisionScale,
                                   settings.collisionMax);
     propdamage::SetFatal(hit, Damage(amount, hit.source, kType_PhysicsImpact));
-    hitHeading = int(HeadingTo(hit.vec10));
+    hitHeading = HeadingTo(hit.vec10);
 }
 
 // @func 0x0016F730 CompoundEntity::OnHitCategory1
@@ -1930,7 +1930,7 @@ void CompoundEntity::OnHitCategory1(EntityHitRecord& hit)
     const PropDamageSettings& settings = DamageSettings();
     propdamage::ApplyImpact(*this, rigidBody, settings, hit);
     if (settings.impactScale > 0.0f)
-        hitHeading = int(HeadingTo(hit.vec10));
+        hitHeading = HeadingTo(hit.vec10);
 }
 
 // @func 0x0016FA70 CompoundEntity::OnHitCategory2
@@ -1939,7 +1939,7 @@ void CompoundEntity::OnHitCategory2(EntityHitRecord& hit)
     const PropDamageSettings& settings = DamageSettings();
     propdamage::ApplyBlast(*this, rigidBody, settings, hit, false);
     if (settings.blastScale > 0.0f)
-        hitHeading = int(HeadingTo(hit.vec10));
+        hitHeading = HeadingTo(hit.vec10);
 }
 
 // @func 0x0016FD78 CompoundEntity::OnHitCategory3
@@ -2007,7 +2007,7 @@ void CompoundEntity::OnHitCategory3(EntityHitRecord& hit)
     propdamage::SetFatal(hit, Damage(hit.data.knock.amount * settings.environmentScale, hit.source,
                                      kType_Environment));
     const ape::Vec3 from{Position().x - hit.vec10.x, Position().y - hit.vec10.y, Position().z - hit.vec10.z, 0.0f};
-    hitHeading = int(HeadingTo(from));
+    hitHeading = HeadingTo(from);
 }
 
 // @func 0x001702C8 CompoundEntity::OnHitCategory4
@@ -2021,7 +2021,7 @@ void CompoundEntity::OnHitCategory4(EntityHitRecord& hit)
     if (scale <= 0.0f)
         return;
     propdamage::SetFatal(hit, Damage(hit.data.projectile.damage * scale, source, hit.reaction));
-    hitHeading = int(HeadingTo(hit.vec10));
+    hitHeading = HeadingTo(hit.vec10);
 }
 
 // @func 0x00175B60 CompoundEntity::SetPartLevel
@@ -3781,8 +3781,7 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
     pulseScale = 1.0f;
     pulseAmplitude = 0.5f;
     pulseFrequency = 4.0f;
-    // NOTE: the console stores the float -1 into this word.
-    hitHeading = -1;
+    hitHeading = -1.0f;
     std::memcpy(flashFade, agl::kColorWhite, sizeof(flashFade));
 
     if (object)
@@ -3793,7 +3792,7 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
     flags |= kEnt_08;
     SetSuspended(false);
     stateFlags |= kState_Busy;
-    field_190[0] = field_190[1] = field_190[2] = 0;
+    stateTime = playTime = field_198 = 0.0f;
 
     // The power-up states, in level order.
     parts[0] = new AlterEgoBentleyState();

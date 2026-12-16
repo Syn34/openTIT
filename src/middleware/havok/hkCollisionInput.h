@@ -3,6 +3,7 @@
 // "has alternate type" masks).
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "middleware/havok/hkMath.h"
 
@@ -16,6 +17,66 @@ struct CollisionInput;
 class CollisionAgent;
 class ContactMgr;
 class CollisionFilter;
+struct ProcessCollisionInput;
+struct ProcessCollisionOutput;
+struct CollisionConstraintOwner;
+struct CollisionDispatcher;
+namespace Agent3Bridge {
+template <typename Input>
+struct Agent3InputT;
+}
+// hkpAgent3Input / hkpAgent3ProcessInput (defined in hkAgent3Bridge.h).
+using Agent3Input = Agent3Bridge::Agent3InputT<CollisionInput>;
+using Agent3ProcessInput = Agent3Bridge::Agent3InputT<ProcessCollisionInput>;
+
+// hkpAgentEntry: the 4-byte header every agent3 stream entry starts with.
+struct AgentEntry {
+    std::uint8_t streamCommand;     // low 3 bits: the command; bit 3: transform flag
+    std::uint8_t agentType;         // index into the dispatcher's agent3 funcs
+    std::int8_t numContactPoints;
+    std::uint8_t size;              // bytes, header included
+};
+
+// hkpCollisionDispatcher::Agent3Funcs: the entry points of one stream agent ("agent3").
+// Every function works on the entry and the agent data that follows it in the stream.
+struct Agent3Funcs {
+    using CreateFunc = void* (*)(const Agent3Input& input, AgentEntry* entry, void* freeMemory);
+    using DestroyFunc = void (*)(AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraintOwner& owner,
+                                 const CollisionDispatcher* dispatcher);
+    using CleanupFunc = void (*)(AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraintOwner& owner);
+    using PointFunc = void (*)(AgentEntry* entry, void* data, std::uint16_t contactPointId);
+    using UpdateFilterFunc = void (*)(AgentEntry* entry, void* data, const CdBody& a, const CdBody& b,
+                                      const CollisionInput& input, CollisionConstraintOwner& owner);
+    using InvalidateTimFunc = void (*)(AgentEntry* entry, void* data, const CollisionInput& input);
+    using WarpTimeFunc = void (*)(AgentEntry* entry, void* data, float oldTime, float newTime,
+                                  const CollisionInput& input);
+    using SepNormalFunc = void (*)(const Agent3Input& input, AgentEntry* entry, void* data, Vector4& normalOut);
+    using ProcessFunc = void* (*)(const Agent3ProcessInput& input, AgentEntry* entry, void* data,
+                                  Vector4* separatingNormal, ProcessCollisionOutput& output);
+
+    // How the registration produced this entry (the dispatcher's own bookkeeping).
+    enum Symmetric : std::int32_t {
+        kNotSymmetric = 0,
+        kHasFlippedCopy = 1,        // registered for (A, B); a flipped copy exists
+        kFlippedCopy = 2,           // registered for (B, A): run with the bodies swapped
+    };
+
+    CreateFunc create = nullptr;                    // +0x00
+    DestroyFunc destroy = nullptr;                  // +0x04
+    CleanupFunc cleanup = nullptr;                  // +0x08
+    PointFunc removePoint = nullptr;                // +0x0C
+    PointFunc commitPotential = nullptr;            // +0x10
+    PointFunc createZombie = nullptr;               // +0x14
+    UpdateFilterFunc updateFilter = nullptr;        // +0x18
+    InvalidateTimFunc invalidateTim = nullptr;      // +0x1C
+    WarpTimeFunc warpTime = nullptr;                // +0x20
+    SepNormalFunc sepNormal = nullptr;              // +0x24
+    ProcessFunc process = nullptr;                  // +0x28
+    bool isPredictive = false;                      // +0x2C
+    bool ignoreSymmetricVersion = false;            // +0x2D register (A, B) only
+    bool reusePreviousEntry = false;                // +0x2E share the last registered entry
+    Symmetric symmetric = kNotSymmetric;            // +0x30 (set by the dispatcher)
+};
 
 struct CollisionDispatcher {
     // A static (agent-less) linear cast of body A along the input's path against B:
@@ -37,6 +98,8 @@ struct CollisionDispatcher {
         GetPenetrationsFunc getPenetrations = nullptr;
         GetClosestPointsFunc getClosestPoints = nullptr;
         LinearCastFunc linearCast = nullptr;
+        bool isFlipped = false;      // +0x10 the agent runs with the bodies swapped (symmetric)
+        bool isPredictive = false;   // +0x11 also usable when predictive agents are asked for
     };
     static constexpr int kMaxAgentTypes = 35;
     static constexpr int kMaxAgent2Types = 160;
@@ -53,12 +116,72 @@ struct CollisionDispatcher {
     static constexpr int kMaxShapeTypes = 64;
 
     std::uint32_t m_hasAlternateType[kMaxShapeTypes] = {};   // +0x110
+    int m_numAgent2Types = 0;                                 // +0x19C
 
     // Agent table: the pair of shape types picks an agent type, which picks the funcs.
     std::uint8_t m_agent2Types[kMaxAgentTypes][kMaxAgentTypes] = {};       // +0x1A0
     // The table used when the input asks for predictive agents.
     std::uint8_t m_agent2TypesPred[kMaxAgentTypes][kMaxAgentTypes] = {};   // +0x660
     AgentFuncs m_agent2Func[kMaxAgent2Types];
+    int m_numAgent3Types = 0;                                              // +0x1034
+    // The agent3 (stream agent) tables; pairs served by an agent2 get the bridge.
+    std::uint8_t m_agent3Types[kMaxAgentTypes][kMaxAgentTypes] = {};       // +0x1040
+    std::uint8_t m_agent3TypesPred[kMaxAgentTypes][kMaxAgentTypes] = {};   // +0x1510
+    static constexpr int kMaxAgent3Types = 27;
+    Agent3Funcs m_agent3Func[kMaxAgent3Types];                             // +0x19E0, 0x40 each
+    bool m_agent3Registered = false;                                       // +0x20D1
+
+    // Registers a stream agent for the pair and returns its agent3 type. Unless the
+    // funcs ask otherwise, a pair of different types also gets a flipped copy for (B, A).
+    int registerAgent3(const Agent3Funcs& funcs, int typeA, int typeB);
+
+    // HK_SHAPE_ALL: a registration for every shape type on that side.
+    static constexpr int kAllShapeTypes = -1;
+    // The agent3 type that forwards to the pair's agent2 (hkAgent3Bridge).
+    static constexpr std::uint8_t kBridgeAgent3Type = 1;
+
+    // "primaryType can also be handled as alternateType" (registerAlternateShapeType).
+    struct ShapeInheritance {
+        int primaryType;
+        int alternateType;
+    };
+    // Who claimed each table cell, kept only for the "would override a more specialized
+    // agent" check: the types the agent was registered with and how far (in alternate
+    // type steps, plus one per ALL side) the cell is from them.
+    struct DebugEntry {
+        std::int8_t typeA;
+        std::int8_t typeB;
+        std::int8_t priority;
+    };
+    using AgentTypeTable = std::uint8_t[kMaxAgentTypes][kMaxAgentTypes];
+    using DebugTable = DebugEntry[kMaxAgentTypes][kMaxAgentTypes];
+
+    // Registers an agent2 for the pair (either side may be kAllShapeTypes): the agent
+    // takes over the pair, every pair of types that have these as alternate types, and
+    // gets the agent3 bridge. Register the agents for alternate types first.
+    void registerCollisionAgent(const AgentFuncs& funcs, int typeA, int typeB);
+    // The same without touching the agent3 tables.
+    void registerCollisionAgent2(const AgentFuncs& funcs, int typeA, int typeB);
+    // Lets `primaryType` be handled by the agents of `alternateType` (and its alternates).
+    void registerAlternateShapeType(int primaryType, int alternateType);
+
+    bool m_agent2Registered = false;   // +0x20D0 set by every registration
+    std::vector<ShapeInheritance> m_shapeInheritance;   // +0x20D4
+    DebugTable* m_debugAgent2Table = nullptr;       // +0x20E0 (null: no checks)
+    DebugTable* m_debugAgent2TablePred = nullptr;   // +0x20E4
+    DebugTable* m_debugAgent3Table = nullptr;       // +0x20E8
+    DebugTable* m_debugAgent3TablePred = nullptr;   // +0x20EC
+
+private:
+    // Puts `agentType` into `table` for (typeA, typeB) and, first, for every pair the
+    // alternate types reach; origA/origB/priority feed the debug check.
+    void internalRegisterCollisionAgent(AgentTypeTable& table, int agentType, int typeA, int typeB, int origA,
+                                        int origB, DebugTable* debugTable, int priority);
+    // Ors alternateType's mask into primaryType's and into everything that uses
+    // primaryType as its alternate.
+    void updateHasAlternateType(int primaryType, int alternateType, int depth);
+
+public:
 
     LinearCastFunc getLinearCastFunc(std::uint8_t typeA, std::uint8_t typeB) const
     {

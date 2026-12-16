@@ -841,17 +841,17 @@ void BuildStreamPlayParams(Instance* s, const GrainList* list, const uint8_t* gr
     out->ownerField13C_114 = s->field_13C;
     std::memcpy(&out->positional_124, &s->positional_168, sizeof(out->positional_124));
 
-    out->channelCount_38 = 12;
+    out->channels_38.flags_0 = 12;
     for (int i = 0; i < 16; ++i) {
-        out->channelLevels_3C[i] = 1.0f;
-        out->channelUserData_7C[i] = s->userData_130;
+        out->channels_38.volume_4[i] = 1.0f;
+        out->channels_38.azimuth_44[i] = s->userData_130;
     }
     if (out->effects_1FC) {
         if (const auto* floats = static_cast<const ChannelLevelFloats*>(FindRecord(out->effects_1FC, 9))) {
-            for (int i = 0; i < 16; ++i) out->channelLevels_3C[i] = FloatLevel(s, floats->levels_8[i]);
+            for (int i = 0; i < 16; ++i) out->channels_38.volume_4[i] = FloatLevel(s, floats->levels_8[i]);
         } else if (const auto* bytes = static_cast<const ChannelLevelBytes*>(FindRecord(out->effects_1FC, 3))) {
             const int count = std::min<int>(bytes->count_A, 16);
-            for (int i = 0; i < 16; ++i) out->channelLevels_3C[i] = i < count ? ParamLevel(s, bytes->levels_C[i]) : 0.0f;
+            for (int i = 0; i < 16; ++i) out->channels_38.volume_4[i] = i < count ? ParamLevel(s, bytes->levels_C[i]) : 0.0f;
         }
     }
 

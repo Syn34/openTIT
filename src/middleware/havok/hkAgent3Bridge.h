@@ -19,12 +19,17 @@ struct AgentEntry {
 template <typename Input>
 struct Agent3InputT {
     const CdBody* bodyA;                   // +0x00
-    std::uint8_t pad04[0x10 - 0x04];
+    std::uint8_t bodyAExtra[0x10 - 0x04];  // per-body data that travels with the body
     const CdBody* bodyB;                   // +0x10
-    std::uint8_t pad14[0x30 - 0x14];
+    std::uint8_t bodyBExtra[0x20 - 0x14];
+    std::uint8_t pad20[0x30 - 0x20];
     const Input* input;                    // +0x30
     std::uint8_t pad34[0x40 - 0x34];
     ContactMgr* contactMgr;                // +0x40
+    std::uint8_t pad44[0x50 - 0x44];
+    Transform aTb;                         // +0x50 body B's frame in body A's
+    std::uint8_t pad90[0xA0 - 0x90];
+    Vector4 linearTimInfo;                 // +0xA0 relative linear motion used by the TIMs
 };
 using Agent3Input = Agent3InputT<CollisionInput>;
 using Agent3ProcessInput = Agent3InputT<ProcessCollisionInput>;
@@ -47,5 +52,9 @@ void warpTime(AgentEntry* entry, BridgeData* data, float oldTime, float newTime,
 void removePoint(AgentEntry* entry, BridgeData* data, ContactPointId id);
 void commitPotential(AgentEntry* entry, BridgeData* data, ContactPointId id);
 void createZombie(AgentEntry* entry, BridgeData* data, ContactPointId id);
+
+// Registers the bridge as the agent3 for every pair of shape types (predictive too) and
+// returns its agent3 type.
+int registerAgent3(CollisionDispatcher& dispatcher);
 
 } // namespace hk::Agent3Bridge

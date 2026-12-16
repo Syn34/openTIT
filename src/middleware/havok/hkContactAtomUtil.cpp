@@ -36,8 +36,9 @@ SimpleContactConstraintAtom* SimpleContactConstraintAtomUtil::allocateAtom(int n
 // @func 0x0097FC70 hkpSimpleContactConstraintData::hkpSimpleContactConstraintData
 SimpleContactConstraintData::SimpleContactConstraintData(void* constraintInstance,
                                                          const ContactBodyView& bodyA,
-                                                         const ContactBodyView& bodyB)
-    : m_constraint(constraintInstance)
+                                                         const ContactBodyView& bodyB,
+                                                         DynamicsContactMgr* contactMgr)
+    : m_constraint(constraintInstance), m_contactMgr(contactMgr)
 {
     m_idMgrA.reserve(8);
     const int userA = bodyA.numUserDatasInContactPointProperties;

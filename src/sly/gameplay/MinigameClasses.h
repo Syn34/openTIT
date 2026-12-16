@@ -1701,6 +1701,9 @@ public:
     uint16_t field_F0 = 0;             // +0xF0
     uint32_t field_FC = 0;             // +0xFC
     HackShooterCheckpoint* checkpoint = nullptr;  // +0x100 where the camera restarts
+    // The level point of the restart checkpoint (null without one).
+    // @func 0x0074D898 MinigameB20748::CheckpointPoint
+    ape::world::ApeObj* CheckpointPoint() const { return checkpoint ? checkpoint->point : nullptr; }
     uint8_t backdropSlot = 0;          // +0x104 desaturation slot of the pause backdrop
     uint8_t field_106 = 0;             // +0x106
 };

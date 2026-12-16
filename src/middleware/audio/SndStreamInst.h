@@ -15,7 +15,10 @@ struct StreamVoice;
 // Asynchronous file player feeding a stream (operations table at +8).
 struct AsyncFilePlayer {
     struct Ops {
-        uint8_t pad_0[0x28];
+        uint8_t pad_0[0x24];
+        // Polls the read of one channel into ring slot `slot`: bytes read (> 0), 0 while
+        // pending, < 0 on failure.
+        int32_t (*isReadComplete_24)(int32_t request, uint32_t player, int32_t channel, int32_t slot);
         // Cancels the read queued for one channel; 0 when nothing was pending.
         int32_t (*cancelRead_28)(int32_t request, uint32_t player, int32_t channel);
         // Closes the player's request stream.
@@ -24,7 +27,12 @@ struct AsyncFilePlayer {
     uint32_t pad_0[2];
     const Ops* ops_8;
     uint32_t id_C;
-    uint8_t pad_10[0x2DC - 0x10];
+    uint8_t pad_10[0x13 - 0x10];
+    uint8_t bytesPerSample_13;
+    uint8_t format_14;  // 1: 16-bit PCM, 6: interleaved MP3
+    uint8_t pad_15[0x190 - 0x15];
+    char name_190[1];   // NOTE: file name, length unknown
+    uint8_t pad_191[0x2DC - 0x191];
     uint8_t state_2DC;  // 0x1F: running, 0x20: stop event sent
 };
 
@@ -103,7 +111,14 @@ int32_t RequestStreamUpdate(hand::SoundInstance* inst, bool force);
 // the player's request stream and resets the voice's stream state.
 void CloseAsyncFilePlayer(StreamVoice* voice, AsyncFilePlayer* player);
 
+// Collects the finished channel reads of the stream whose master voice is `master`: each
+// completed ring slot is fixed up (16-bit PCM byte-swapped when needed, MP3 blocks trimmed to
+// their whole frames) and released to the reader. Returns 0, or the first error.
+int32_t CollectCompletedReads(StreamVoice* master);
+
 extern int32_t g_asyncPlayersClosed;   // NOTE: synth state (0x00F8E958) +0x18
 extern int32_t g_lostChannelReads;     // NOTE: synth state (0x00F8E958) +0x20
+extern int32_t g_completedChannelReads;  // NOTE: synth state (0x00F8E958) +0x28
+extern uint8_t g_swapPcm16;              // NOTE: 0x011D8B08, stream PCM needs byte-swapping
 
 }  // namespace snd::streaminst

@@ -17,6 +17,7 @@ namespace ape::world { class ApeObj; class ApeSplineDef; }
 
 namespace ape::xml { class XmlElement; }
 namespace sly::hud { class HudObject; }
+namespace sly::components { class WeaponComponent; }
 namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct InstanceDescB16088; }
 
 namespace sly {
@@ -381,6 +382,36 @@ public:
     void Interface17CSlot7() override;
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
+
+private:
+    // Parts of Update.
+    void UpdateParts(float dt);
+    void ShowHitIndicator();
+    void TakeDamageLevelLoss();
+    void EnsureAnimController();
+    // State 6 with the body off screen: hurt, rewind (false: the update ends here).
+    bool HandleOffScreen(float dt, bool& result);
+    void RamTouchedBodies();
+    // Right stick: aim (and face) left or right; true while aiming.
+    bool UpdateAim(const ape::Vec3& aim);
+    void PlayMoveAnim(const ape::Vec3& stick, bool aiming);
+    void MoveScreenPos(const ape::Vec3& stick, float dt);
+    void ClampScreenPos();
+    void FlyToScreenPos(float dt);
+    // Where screenPos meets the z = 0 plane seen from the game camera; false
+    // while the camera is below kMinCameraHeight.
+    bool ProjectScreenPos(ape::Vec3& out) const;
+    // PostUpdate parts.
+    void AimFirePoint(components::WeaponComponent& weapon);
+    void PostUpdateFinished();
+    void PostUpdateRewind();
+    void PostUpdateStart();
+    void PostUpdateSpawn(const ape::Vec3& onPlane);
+    void PostUpdatePlay(float dt);
+    void PlaceBodyAtStart();
+    void CreateBody();
+    void FinishBodySetUp();
+    void FindPlayerIndex();
 };
 
 // Definition of the Bentley alter ego entity (vtable 0x00B14590, 0x110
@@ -1762,6 +1793,12 @@ public:
     void PlayPowerUpFx(uint32_t fx);
 
     ~CompoundEntity() override;
+    // Slot 4 (0x00173390): the per-frame update of the hacking shooter ship
+    // (see CompoundUpdate.cpp).
+    bool Update(float dt) override;
+    // Slot 5 (0x00170E90): the weapon's firing point follows aimAngle, then
+    // the ship's state machine (see CompoundUpdate.cpp).
+    bool PostUpdate(float dt) override;
     bool Release(bool kill) override;                 // slot 10
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
     void SetVelocity(const ape::Vec3& velocity) override;    // slot 34
@@ -1814,8 +1851,12 @@ public:
     virtual void DriveTowards(const ape::Vec3& target, float dt);
     void* bodyAction = nullptr;              // 0x188
     int32_t propState = 0;                   // 0x18C 6: body active
-    uint32_t field_190[3] = {};              // 0x190 cleared by state 6
-    int32_t hitHeading = 0;                  // 0x2E0 degrees
+    float stateTime = 0.0f;                  // 0x190 seconds of PostUpdate (cleared by state 6)
+    float playTime = 0.0f;                   // 0x194 seconds played in state 6 (limit: the definition's field_C0)
+    float field_198 = 0.0f;                  // 0x198 2 once the body exists, 0 from state 5. NOTE: not read here
+    // 0x2E0 heading (degrees) of the last hit, -1 once the hit indicator
+    // showed it.
+    float hitHeading = -1.0f;
     const PropDamageSettings& DamageSettings() const;
     // Empty overrides of the +0x17C interface's slots 5 and 6.
     void Interface17CSlot5(const void* event) override;
@@ -1824,10 +1865,15 @@ public:
     // bodies of type bit 10 entities do not collide with the Bentley.
     void OnStep(const void* event) override;
 
-    // Tuning record the minigame hands over (0x003F2BA0). NOTE: only the
-    // speed scale (+0x1C) is read here.
+    // Tuning record the minigame hands over (0x003F2BA0).
     struct Tuning {
-        uint8_t field_00[0x1C];
+        uint8_t field_00[0x0C];
+        // +0x0C/+0x10 speed of the shooter camera with the ship at the
+        // left / right screen bound (interpolated between).
+        float cameraSpeedLeft;
+        float cameraSpeedRight;
+        float screenMin;           // +0x14 bounds of screenPos (x and y)
+        float screenMax;           // +0x18
         float speedScale;          // +0x1C
     };
     // @func 0x00172B78 CompoundEntity::SetTuning
@@ -1842,16 +1888,29 @@ public:
     ape::Matrix34 startTransform{};
     // Fields the constructor sets whose use is not ported yet.
     ape::Vec3 field_1A0{};         // 0x1A0
-    float field_1B0 = 0.2f;        // 0x1B0
-    float field_1B4 = 0.5f;        // 0x1B4
-    uint32_t field_1B8 = 0;        // 0x1B8
-    uint32_t field_1E0[3] = {};    // 0x1E0
-    uint32_t field_240 = 0;        // 0x240
+    // 0x1B0 the steered point on screen (x/y in 0..1, kept within the
+    // tuning's screen bounds); the ship flies to where it projects onto the
+    // z = 0 play plane.
+    ape::Vec3 screenPos{0.2f, 0.5f, 0.0f, 0.0f};
+    ape::Vec3 screenVelocity{};    // 0x1C0 screen units per second from the stick
+    ape::Vec3 field_1D0{};         // 0x1D0 zeroed with screenVelocity. NOTE: not read here
+    ape::Vec3 bodyCenter{};        // 0x1E0 centre of mass of the body (state 6)
+    // 0x240 the second skin-kind component (a weapon) aimed at s_target
+    // while the ship fires; found by PostUpdate state 4.
+    components::WeaponComponent* targetWeapon = nullptr;
     uint32_t pipsPerLevel = 5;     // 0x298 POW pips that make a level
-    uint32_t field_2E4 = 0;        // 0x2E4
-    uint32_t field_2E8 = 0;        // 0x2E8
+    float aimAngle = 0.0f;         // 0x2E4 degrees of the right stick above the horizontal
+    float hitIndicatorTime = 0.0f; // 0x2E8 the hit indicator shows again once this ran out
     uint32_t field_19C = 0;        // 0x19C the instance description's field_C8
-    uint32_t buffFlags = 0;        // 0x290 bit 25: a timed buff is running
+    // Bits of buffFlags.
+    enum BuffFlags : uint32_t {
+        kBuff_HitLastFrame = 1u << 22,  // copy of kBuff_Hit from the previous update
+        kBuff_Hit          = 1u << 23,  // impacts / environment hits this frame
+        kBuff_MinigameOver = 1u << 24,  // see SetMinigameOver
+        kBuff_Shield       = 1u << 25,  // the charge buff (AlterEgoBentleyScriptStateB) runs
+        kBuff_Damaged      = 1u << 26,  // Damage took health since the last update
+    };
+    uint32_t buffFlags = 0;        // 0x290
     uint32_t powPips = 0;          // 0x294 pips shown on the POW meter
     uint32_t partLevel = 0;        // 0x29C also counts the timed buff's charges used
     // Plays the POW script of the part level (0x1F247ABD + level) and shows
@@ -1912,6 +1971,36 @@ public:
     virtual void Slot95();
     // Primary slot 98 / +0x180 slot 6.
     void Interface180Slot6(void* body) override;
+
+private:
+    // Parts of Update.
+    void UpdateParts(float dt);
+    void ShowHitIndicator();
+    void TakeDamageLevelLoss();
+    void EnsureAnimController();
+    // State 6 with the body off screen: hurt, rewind (false: the update ends here).
+    bool HandleOffScreen(float dt, bool& result);
+    void RamTouchedBodies();
+    // Right stick: aim (and face) left or right; true while aiming.
+    bool UpdateAim(const ape::Vec3& aim);
+    void PlayMoveAnim(const ape::Vec3& stick, bool aiming);
+    void MoveScreenPos(const ape::Vec3& stick, float dt);
+    void ClampScreenPos();
+    void FlyToScreenPos(float dt);
+    // Where screenPos meets the z = 0 plane seen from the game camera; false
+    // while the camera is below kMinCameraHeight.
+    bool ProjectScreenPos(ape::Vec3& out) const;
+    // PostUpdate parts.
+    void AimFirePoint(components::WeaponComponent& weapon);
+    void PostUpdateFinished();
+    void PostUpdateRewind();
+    void PostUpdateStart();
+    void PostUpdateSpawn(const ape::Vec3& onPlane);
+    void PostUpdatePlay(float dt);
+    void PlaceBodyAtStart();
+    void CreateBody();
+    void FinishBodySetUp();
+    void FindPlayerIndex();
 };
 
 // Copies a matrix with the w lanes of its four rows cleared. The prop and

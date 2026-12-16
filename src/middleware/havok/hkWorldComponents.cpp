@@ -2,11 +2,32 @@
 #include "middleware/havok/hkWorldComponents.h"
 
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkWorldCallbackUtil.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace hk {
 
 // @func 0x009436C8 hkpSimulation::hkpSimulation
 Simulation::Simulation(sly::physics::World* world) : m_world(world) {}
+
+// @func 0x00943C88 hkpSimulation::advanceTime
+Simulation::StepResult Simulation::advanceTime()
+{
+    constexpr float kNoLimit = -1.0f;
+    if (m_simulateUntilTime != kNoLimit && std::fabs(m_simulateUntilTime - m_currentPsiTime) < m_frameMarkerPsiSnap)
+        m_simulateUntilTime = m_currentPsiTime;
+
+    m_currentTime =
+        m_simulateUntilTime == kNoLimit ? m_currentPsiTime : std::min(m_simulateUntilTime, m_currentPsiTime);
+
+    if (m_simulateUntilTime <= m_currentTime && m_listeners && !m_listeners->worldPostSimulationListeners.empty())
+        WorldCallbackUtil::fireWorldPostSimulationCallback(*m_listeners);
+
+    m_previousStepResult = StepSuccess;
+    return StepSuccess;
+}
 
 // Times stay between 32 and 63 seconds: well inside float precision.
 // @func 0x00942DD0 hkpDefaultWorldMaintenanceMgr::hkpDefaultWorldMaintenanceMgr

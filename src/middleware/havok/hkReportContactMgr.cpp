@@ -1,7 +1,96 @@
 // hkpReportContactMgr; see hkReportContactMgr.h.
 #include "middleware/havok/hkReportContactMgr.h"
 
+#include <algorithm>
+
+#include "middleware/havok/hkEntityTargets.h"
+#include "middleware/havok/hkWorldQueries.h"
+#include "sly/physics/PhysicsWorld.h"
+
 namespace hk {
+
+namespace {
+
+// The entity a root collidable belongs to (the console finds it at the collidable's
+// owner offset): the port's body behind the collidable, through its callback target.
+EntityCallbackTarget* entityOf(const Collidable& collidable)
+{
+    sly::physics::WorldObject* object = worldObjectOf(&collidable);
+    return object ? callbackTargetOf(object->AsBody()) : nullptr;
+}
+
+bool hasContactListeners(const EntityCallbackTarget* entity)
+{
+    return entity && !entity->m_contactListeners.empty();
+}
+
+} // namespace
+
+std::uint16_t ReportContactMgr::callbackDelay(const EntityCallbackTarget* a, const EntityCallbackTarget* b)
+{
+    const std::uint16_t delayA = a ? a->m_processContactCallbackDelay : 0;
+    const std::uint16_t delayB = b ? b->m_processContactCallbackDelay : 0;
+    return std::min(delayA, delayB);
+}
+
+// @func 0x0097DC18 hkpReportContactMgr::Factory::createContactMgr
+ReportContactMgr* ReportContactMgr::create(WorldListenerLists* world, const Collidable& collA, const Collidable& collB)
+{
+    auto* mgr = new ReportContactMgr(world, entityOf(collA), entityOf(collB));
+    mgr->m_skipNextNprocessCallbacks = callbackDelay(mgr->m_entityA, mgr->m_entityB);
+    return mgr;
+}
+
+// @func 0x0097DAB0 hkpReportContactMgr::processContact
+void ReportContactMgr::processContact(const Collidable& collA, const Collidable& collB, ProcessCollisionData& data)
+{
+    // Skip while the countdown runs; when it runs out, report and start it again.
+    if (m_skipNextNprocessCallbacks-- != 0)
+        return;
+    EntityCallbackTarget* entityA = entityOf(collA);
+    EntityCallbackTarget* entityB = entityOf(collB);
+    m_skipNextNprocessCallbacks = callbackDelay(entityA, entityB);
+
+    ContactProcessEvent event;
+    event.m_collidableA = &collA;
+    event.m_collidableB = &collB;
+    event.m_collisionData = &data;
+    event.m_internalContactMgr = this;
+    // No contact constraint, so no point has properties (the array starts all null).
+    WorldCallbackUtil::fireContactProcess(*m_world, event);
+    if (hasContactListeners(entityA))
+        EntityCallbackUtil::fireContactProcess(entityA, event);
+    if (hasContactListeners(entityB))
+        EntityCallbackUtil::fireContactProcess(entityB, event);
+}
+
+void fireToiContactPointCallbacks(WorldListenerLists& world, ToiEvent& toi, float& rotateNormal)
+{
+    ContactPointEvent event{};
+    event.m_source = 2;   // hkpCollisionEvent::SOURCE_WORLD
+    event.m_bodies[0] = bodyOf(toi.m_entities[0]);
+    event.m_bodies[1] = bodyOf(toi.m_entities[1]);
+    event.m_contactMgr = toi.m_contactMgr;
+    event.m_type = ContactPointEvent::TypeToi;
+    event.m_contactPoint = &toi.m_contactPoint;
+    event.m_contactPointProperties = &toi.m_properties;
+    event.m_separatingVelocity = &toi.m_separatingVelocity;
+    event.m_rotateNormal = &rotateNormal;
+    event.m_shapeKeyStorage = &toi.m_extendedUserDatas;
+    WorldCallbackUtil::fireContactPointCallback(world, event);
+
+    for (int side = 0; side < 2; ++side) {
+        event.m_source = side;
+        if (hasContactListeners(toi.m_entities[side]))
+            EntityCallbackUtil::fireContactPointCallback(toi.m_entities[side], event);
+    }
+}
+
+// @func 0x0097D658 hkpReportContactMgr::fireCallbacksForEarliestToi
+void ReportContactMgr::fireCallbacksForEarliestToi(ToiEvent& toi, float& rotateNormal)
+{
+    fireToiContactPointCallbacks(*m_world, toi, rotateNormal);
+}
 
 void ReportContactMgr::fireRemoved(ContactPointRemovedEvent& event)
 {
@@ -9,9 +98,9 @@ void ReportContactMgr::fireRemoved(ContactPointRemovedEvent& event)
     event.m_entityB = m_entityB;
     event.m_internalContactMgr = this;
     WorldCallbackUtil::fireContactPointRemoved(*m_world, event);
-    if (!m_entityA->m_contactListeners.empty())
+    if (hasContactListeners(m_entityA))
         EntityCallbackUtil::fireContactPointRemoved(m_entityA, event);
-    if (!m_entityB->m_contactListeners.empty())
+    if (hasContactListeners(m_entityB))
         EntityCallbackUtil::fireContactPointRemoved(m_entityB, event);
 }
 

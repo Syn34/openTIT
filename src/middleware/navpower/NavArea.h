@@ -46,9 +46,10 @@ struct Area {
     struct Edge {
         uint32_t link_0;
         small::Vec3 corner_4;
-        uint32_t pad_10[2];
+        uint32_t pad_10[2];  // NOTE: [0] low 12 bits are copied into corridor area copies
     };
     const Edge* Edges() const { return reinterpret_cast<const Edge*>(Skip(0x38)); }
+    Edge* MutableEdges() { return reinterpret_cast<Edge*>(reinterpret_cast<uint8_t*>(this) + 0x38); }
     const small::Vec3& Corner(uint32_t i) const { return Edges()[i].corner_4; }
     uint32_t NormalVertex() const { return (shape_2C >> 24) & 0x7F; }
     uint16_t ExcludeBits() const { return static_cast<uint16_t>(shape_2C); }

@@ -199,6 +199,16 @@ void BuildAffine(Mat44& out, const Vec3& x, const Vec3& y, const Vec3& z, const 
     out.m[3][3] = 1.0f;
 }
 
+// @func 0x0066D44C ConcatTransforms
+void ConcatTransforms(Mat44& out, const Mat44& then, const Mat44& first) {
+    Mat44 r;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            r.m[i][j] = first.m[i][0] * then.m[0][j] + first.m[i][1] * then.m[1][j] +
+                        first.m[i][2] * then.m[2][j] + first.m[i][3] * then.m[3][j];
+    out = r;
+}
+
 // @func 0x00615050 SectionCursor::Reset
 void SectionCursor::Reset() {
     items = nullptr;

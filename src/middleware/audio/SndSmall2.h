@@ -45,6 +45,8 @@ struct Context1EE8 {
 };
 void* GetContextSub1EE8();  // null when no context exists (0x00F8EBDC)
 void SetContext(Context1EE8* ctx);
+// Forgets the current context when it is `ctx` (a stream being released).
+void ClearContextIf(const void* ctx);
 
 // Floating-point environment (PPU FPSCR layout for the exception mask bits).
 constexpr uint32_t kFpInvalid = 0x20000000, kFpOverflow = 0x10000000, kFpUnderflow = 0x08000000,

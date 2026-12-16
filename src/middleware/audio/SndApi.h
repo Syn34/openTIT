@@ -53,6 +53,11 @@ uint32_t SetLocalRegister(uint32_t handle, int32_t reg, int8_t value);
 
 // Applies a parameter block to a playing sound tree; the handle, or 0 when stale.
 uint32_t SndSetSoundParams(uint32_t handle, const hand::SoundParams* params);
+// snd_PlaySoundByIndexEx: plays sound `index` of a native block bank with its default
+// volume curve, group and pan, applying `params` (a 0xDC-byte block). Returns the handle,
+// 0 on bad arguments, a foreign bank format or an index out of range.
+uint32_t SndPlaySoundByIndexEx(SoundBank* bank, int16_t index, const hand::SoundParams* params,
+                               uint32_t userData);
 // Sound index of `name` in `bank` (or in any loaded bank when null); *outBank gets the bank.
 // -1 when not found. The Hashed form computes the name's FNV-1 hash itself.
 int32_t FindSoundByName(SoundBank* bank, const char* name, uint32_t hash, SoundBank** outBank);

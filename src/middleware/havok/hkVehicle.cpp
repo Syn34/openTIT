@@ -1,6 +1,7 @@
 // Default vehicle components; see hkVehicle.h.
 #include "middleware/havok/hkVehicle.h"
 #include "middleware/havok/hkMemory.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkWorldQueries.h"
 
@@ -328,6 +329,40 @@ RayCastWheelCollide::~RayCastWheelCollide()
     if (m_phantom)
         m_phantom->RemoveReference();
     m_phantom = nullptr;
+}
+
+// @func 0x009FDB20 hkpVehicleDefaultSuspension::calcSuspension
+void DefaultSuspension::calcSuspension(float /*deltaTime*/, const VehicleInstance& vehicle,
+                                       const CollisionDetectionWheelOutput* cdInfo, float* suspensionForceOut) const
+{
+    const float chassisMass = vehicle.m_chassis->Mass();
+    for (int wheel = 0; wheel < vehicle.m_numWheels; ++wheel) {
+        const CollisionDetectionWheelOutput& out = cdInfo[wheel];
+        if (!out.contactBody) {
+            suspensionForceOut[wheel] = 0.0f;
+            continue;
+        }
+        const WheelSpringParameters& spring = m_wheelSpringParams[wheel];
+        const float compression = vehicle.m_suspensionLengths[wheel] - out.currentSuspensionLength;
+        const float closingSpeed = out.suspensionClosingSpeed;
+        const float damping = closingSpeed < 0.0f ? spring.dampingCompression : spring.dampingRelaxation;
+        const float force = compression * spring.strength * out.suspensionScalingFactor - damping * closingSpeed;
+        suspensionForceOut[wheel] = force * chassisMass;
+    }
+}
+
+// @func 0x00A01C80 hkpVehicleRayCastWheelCollide::clone
+RayCastWheelCollide* RayCastWheelCollide::clone(const sly::physics::Body& chassis,
+                                                const std::vector<sly::physics::Phantom*>& phantoms) const
+{
+    auto* copy = new RayCastWheelCollide();
+    copy->m_phantom = phantoms[0];
+    copy->m_phantom->AddReference();
+    // The console moves the phantom's reject-chassis overlap listener over to the copy;
+    // the port's casts skip the chassis themselves, so only the chassis is recorded.
+    copy->m_wheelCollisionFilterInfo = m_wheelCollisionFilterInfo;
+    copy->m_chassis = &chassis;
+    return copy;
 }
 
 // @func 0x00A01DBC hkpVehicleRayCastWheelCollide::~hkpVehicleRayCastWheelCollide (deleting)
@@ -740,6 +775,86 @@ void WheelCollide::getCollisionOutputWithoutHit(const VehicleInstance& vehicle, 
     out.currentSuspensionLength = length;
     out.suspensionClosingSpeed = 0.0f;
     out.suspensionScalingFactor = 1.0f;
+}
+
+} // namespace hk::vehicle
+
+namespace hk::vehicle {
+
+// @func 0x009EC858 hkpVehicleInstance::updateBeforeCollisionDetection
+void VehicleInstance::updateBeforeCollisionDetection()
+{
+    const ape::Matrix34& chassis = m_chassis->Transform();
+    for (int i = 0; i < m_numWheels; ++i) {
+        WheelInfo& info = m_wheelsInfo[i];
+        info.suspensionDirectionWs = m_suspensionDirectionsCs[i];
+        ape::Matrix34RotateVectorInPlace(info.suspensionDirectionWs, chassis);
+        ape::Matrix34TransformPoint(info.hardPointWs, m_hardpointsCs[i], chassis);
+        const float reach = m_suspensionLengths[i] + m_wheelRadii[i];
+        info.rayEndPointWs = {info.hardPointWs.x + info.suspensionDirectionWs.x * reach,
+                              info.hardPointWs.y + info.suspensionDirectionWs.y * reach,
+                              info.hardPointWs.z + info.suspensionDirectionWs.z * reach, 0.0f};
+    }
+    m_wheelCollide->updateBeforeCollisionDetection(*this);
+}
+
+// @func 0x009EDD60 hkpVehicleInstance::init
+void VehicleInstance::init()
+{
+    // NOTE: the console first runs hkpVehicleData::init on data that is not yet
+    // initialised; the port's VehicleData is filled in complete by its owner.
+
+    // Chassis inertia: each unit factor applies along its chassis axis (yaw, roll,
+    // pitch rows of the chassis orientation), as a diagonal body-space tensor.
+    const float factors[3] = {m_data->chassisUnitInertiaYaw, m_data->chassisUnitInertiaRoll,
+                              m_data->chassisUnitInertiaPitch};
+    float diag[3] = {};
+    for (int row = 0; row < 3; ++row)
+        for (int axis = 0; axis < 3; ++axis)
+            diag[axis] += std::fabs(m_data->chassisOrientation[row][axis]) * factors[row];
+    const float mass = m_chassis->Mass();
+    ape::Matrix34 inertia{};
+    inertia.xAxis.x = diag[0] * mass;
+    inertia.yAxis.y = diag[1] * mass;
+    inertia.zAxis.z = diag[2] * mass;
+    m_chassis->SetMass(mass);
+    m_chassis->SetInertiaLocal(inertia);
+
+    // Wheels: no contact, nothing fixed, no steering.
+    m_numWheels = m_data->numWheels;
+    m_wheelsInfo.assign(m_numWheels, WheelInfo{});
+    m_isFixed.assign(m_numWheels, false);
+    m_wheelsSteeringAngle.assign(m_numWheels, 0.0f);
+
+    // Drivetrain at rest in neutral.
+    m_wheelsTimeSinceMaxPedalInput = 0.0f;
+    m_mainSteeringAngle = 0.0f;
+    m_mainSteeringAngleAssumingNoReduction = 0.0f;
+    m_torque = 0.0f;
+    m_rpm = 0.0f;
+    m_clutchDelayCountdown = 0.0f;
+    m_isReversing = false;
+    m_currentGear = 0;
+    m_delayed = false;
+
+    m_wheelCollide->init(*this);
+    m_wheelCollide->m_alreadyUsed = true;
+}
+
+// @func 0x009EC7E4 hkpVehicleInstance::handleFixedGroundAccum
+void VehicleInstance::handleFixedGroundAccum(const sly::physics::Body* ground, VelocityAccumulator& accum) const
+{
+    (void)ground;
+    accum.type = 1;   // HK_RIGID_BODY
+    accum.context = 0;
+    accum.deactivationClass = 0;
+    accum.linearVelocity = {};
+    accum.angularVelocity = {};
+    accum.invMasses = {};
+    accum.coreFromWorld.xAxis = {1.0f, 0.0f, 0.0f, 0.0f};
+    accum.coreFromWorld.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};
+    accum.coreFromWorld.zAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+    accum.centerOfMassInWorld = {};
 }
 
 } // namespace hk::vehicle

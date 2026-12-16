@@ -9,6 +9,7 @@
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkBroadPhaseBorder.h"
+#include "middleware/havok/hkContactEvents.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkResponseModifier.h"
@@ -32,28 +33,6 @@ enum : std::uint32_t {
     kPropertyCharacterRigidBody = 0x1130,   // also set on a trigger volume's body
     kPropertyCharacterProxy = 0x1300,
     kPropertyTriggerVolume = 0x1310,
-};
-
-// hkpCollisionEvent / hkpContactPointEvent: what a contact listener is told.
-struct CollisionEvent {
-    std::int32_t m_source;                 // index of the body the listener is attached to
-    sly::physics::Body* m_bodies[2];
-    DynamicsContactMgr* m_contactMgr;
-
-    sly::physics::Body* otherBody() const { return m_bodies[1 - m_source]; }
-};
-
-struct ContactPointProperties {
-    static constexpr std::uint8_t kContactIsDisabled = 0x8;
-    std::uint8_t pad0[0xF];
-    std::uint8_t m_flags;   // +0xF
-};
-
-struct ContactPointEvent : CollisionEvent {
-    enum Type : std::int32_t { TypeToi = 0, TypeExpandManifold = 1, TypeManifold = 2 };
-    Type m_type;                                   // +0x10
-    void* m_contactPoint;                          // +0x14
-    ContactPointProperties* m_contactPointProperties;   // +0x18
 };
 
 // hkpTriggerVolume: reports bodies entering and leaving a trigger body.

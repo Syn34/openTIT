@@ -1004,4 +1004,18 @@ void TraceTrajectory(TrajectoryResult& out, const TrajectoryQuery& q)
         BendPreviewAlong(out, q);
 }
 
+// @func 0x00757EC0 QuatToEuler
+void QuatToEuler(const ape::Vec4& q, float& x, float& y, float& z)
+{
+    z = std::asin(2.0f * (q.x * q.y + q.z * q.w));
+    if (std::fabs(z) >= 3.1415927f) {
+        x = 0.0f;
+        const float a = std::atan2(q.x, q.w);
+        y = z >= 0.0f ? a : -a;
+        return;
+    }
+    y = std::atan2(2.0f * (q.y * q.w - q.x * q.z), 1.0f - 2.0f * q.y * q.y - 2.0f * q.z * q.z);
+    x = std::atan2(2.0f * (q.x * q.w - q.y * q.z), 1.0f - 2.0f * q.x * q.x - 2.0f * q.z * q.z);
+}
+
 } // namespace sly

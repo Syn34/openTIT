@@ -176,7 +176,7 @@ void AlterEgoBentleyScriptStateA::Enter(void* owner)
             AttachAnimScript(instance);
             SetAnimScriptKeepAlive(instance, true);
             // NOTE: slot 4 of the state runs once before the first script step.
-            Slot4();
+            Update(owner, 0.0f);
             instance->Update(kScriptStep);
         }
     }
@@ -252,8 +252,8 @@ AlterEgoBentleyStateB::~AlterEgoBentleyStateB() = default;
 // @func 0x0016D40C AlterEgoBentleyStateC::~AlterEgoBentleyStateC (deleting)
 AlterEgoBentleyStateC::~AlterEgoBentleyStateC() = default;
 
-// @func 0x0016D6B0 AlterEgoBentleyStateC::Slot4
-void AlterEgoBentleyStateC::Slot4() {}
+// @func 0x0016D6B0 AlterEgoBentleyStateC::Update
+void AlterEgoBentleyStateC::Update(void*, float) {}
 
 // @func 0x0016D6BC AlterEgoBentleyStateD::~AlterEgoBentleyStateD
 // @func 0x0016D6CC AlterEgoBentleyStateD::~AlterEgoBentleyStateD (deleting)
@@ -281,8 +281,8 @@ AlterEgoBentleyScriptStateB::~AlterEgoBentleyScriptStateB()
     ReleaseScript();
 }
 
-// @func 0x0016EC48 AlterEgoBentleyScriptStateB::Slot4
-void AlterEgoBentleyScriptStateB::Slot4() {}
+// @func 0x0016EC48 AlterEgoBentleyScriptStateB::Update
+void AlterEgoBentleyScriptStateB::Update(void*, float) {}
 
 } // namespace entity
 } // namespace sly

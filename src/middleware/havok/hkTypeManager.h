@@ -34,6 +34,10 @@ public:
         static bool isEqual(const Type* a, const Type* b);
     };
 
+    // Frees the class names the map owns. NOTE: the console also frees its type free
+    // list (+0x50) and the type hash (+0x44), which the port does not model.
+    ~TypeManager();
+
     // The class type registered under `name`, or null.
     Type* getClass(const char* name) const;
     // Registers the class type `oldName` under `newName` instead (the map owns its key

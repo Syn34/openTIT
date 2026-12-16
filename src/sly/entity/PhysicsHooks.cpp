@@ -263,6 +263,14 @@ void RigidBodySetFilterInfo(void* body, uint32_t info)
         b->SetFilterInfo(info);
 }
 
+// @func 0x007616EC RigidBodyStoreFilterInfo
+void RigidBodyStoreFilterInfo(void* body, uint32_t info)
+{
+    // The PC world filters pairs every step: storing the word is enough.
+    if (physics::Body* b = ToBody(body))
+        b->SetFilterInfo(info);
+}
+
 void RigidBodySetWorldGravity(void* body, float gravity)
 {
     if (body) {
@@ -348,12 +356,14 @@ void RigidBodySetMotionType(void* body, uint32_t type)
         b->SetMotionType(physics::MotionType::Dynamic);
 }
 
+// @func 0x0075804C RigidBodyApplyImpulse
 void RigidBodyApplyImpulse(void* body, const ape::Vec3& impulse)
 {
     if (physics::Body* b = ToBody(body))
         b->ApplyLinearImpulse(impulse);
 }
 
+// @func 0x00757C24 RigidBodyApplyForce
 void RigidBodyApplyForce(void* body, float dt, const ape::Vec3& force)
 {
     if (physics::Body* b = ToBody(body))
@@ -364,6 +374,31 @@ void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape:
 {
     if (physics::Body* b = ToBody(body))
         b->ApplyPointImpulse(impulse, point);
+}
+
+// @func 0x007580B4 RigidBodyApplyAngularImpulse
+void RigidBodyApplyAngularImpulse(void* body, const ape::Vec3& impulse)
+{
+    physics::Body* b = ToBody(body);
+    if (!b)
+        return;
+    const float length = std::sqrt(impulse.x * impulse.x + impulse.y * impulse.y + impulse.z * impulse.z);
+    if (length <= 0.0f)
+        return;
+    // The PC body has no angular impulse of its own: a couple (equal and
+    // opposite impulses half a unit either side of the centre of mass)
+    // gives the same turn without moving the body.
+    const ape::Vec3 n{impulse.x / length, impulse.y / length, impulse.z / length, 0.0f};
+    const ape::Vec3 u = std::fabs(n.x) < 0.9f ? ape::Vec3{0.0f, n.z, -n.y, 0.0f} : ape::Vec3{-n.z, 0.0f, n.x, 0.0f};
+    const float ul = std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
+    const ape::Vec3 r{0.5f * u.x / ul, 0.5f * u.y / ul, 0.5f * u.z / ul, 0.0f};
+    // p = |L| (n x u): with arm r = u / 2 on both sides, r x p summed twice is L.
+    const ape::Vec3 un{u.x / ul, u.y / ul, u.z / ul, 0.0f};
+    const ape::Vec3 p{length * (n.y * un.z - n.z * un.y), length * (n.z * un.x - n.x * un.z),
+                      length * (n.x * un.y - n.y * un.x), 0.0f};
+    const ape::Vec3 c = RigidBodyCenterOfMass(body);
+    b->ApplyPointImpulse(p, {c.x + r.x, c.y + r.y, c.z + r.z, 0.0f});
+    b->ApplyPointImpulse({-p.x, -p.y, -p.z, 0.0f}, {c.x - r.x, c.y - r.y, c.z - r.z, 0.0f});
 }
 
 void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity)
@@ -871,6 +906,24 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
     return new physics::Body(info);
 }
 
+void* CompoundShipCreateBody(uint32_t filterInfo, const char* name)
+{
+    constexpr uint8_t kShipQuality = 5;   // NOTE: Havok quality type, meaning not checked
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeSphere(1.0f);
+    info.motionType = physics::MotionType::Dynamic;
+    info.mass = 1.0f;
+    info.restitution = 0.0f;
+    info.linearDamping = 0.0f;
+    info.angularDamping = 0.0f;
+    info.gravityFactor = 0.0f;
+    info.filterInfo = filterInfo;
+    info.qualityType = kShipQuality;
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    return body;
+}
+
 void* CreateSpherePhantom(float radius, uint32_t filterInfo)
 {
     auto* phantom = new physics::Phantom(physics::Shape::MakeSphere(radius), physics::IdentityFrame());
@@ -939,6 +992,7 @@ void RigidBodySetAngularVelocity(void* body, const ape::Vec3& velocity)
         b->SetAngularVelocity(velocity);
 }
 
+// @func 0x00758040 RigidBodyAngularVelocity
 ape::Vec3 RigidBodyAngularVelocity(void* body)
 {
     physics::Body* b = ToBody(body);

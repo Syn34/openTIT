@@ -279,13 +279,7 @@ struct BufferPairF2C740 : EmptyBaseF2C750 {
     ~BufferPairF2C740() override;
     static void operator delete(void* p) { small::FreeNavObject(p); }
 };
-struct TwinBufferOwners {
-    uint8_t pad_0[0xBB8];
-    r8::BufferOwnerF2C2C0 first_BB8{};
-    uint8_t pad[4];
-    r8::BufferOwnerF2C2C0 second_BD0{};
-    ~TwinBufferOwners();
-};
+// (TwinBufferOwners is r23::FrameHistory.)
 
 // True when a resource header (read in the other byte order when `foreignOrder`) carries
 // a supported format version (0x25 or 0x26).

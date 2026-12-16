@@ -87,6 +87,11 @@ struct LaunchAtSpeedQuery {
 // query has no passes) (0x004A2690).
 bool LaunchAtSpeed(const LaunchAtSpeedQuery& query, ape::Vec3& direction, float& flightTime);
 
+// Euler angles (radians) of a unit quaternion: `z` from the asin of
+// 2(xy + zw), `x` and `y` from atan2 (0x00757EC0). NOTE: the console's
+// gimbal-lock branch compares |z| with pi, so it never runs; kept as is.
+void QuatToEuler(const ape::Vec4& q, float& x, float& y, float& z);
+
 // Steps a ballistic flight through the physics world (0x004A3190) and,
 // optionally, lays a skinned preview object (an aim arc) along it.
 struct TrajectoryQuery {

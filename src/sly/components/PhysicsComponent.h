@@ -222,12 +222,15 @@ public:
         float impactDamageVelRatioMin = 0.0f;  // 0x104
     } input;
     bool hasGround = false;                // 0x110 bit 31: the ground fields below are valid
-    // 0x110 bit 27: the ground ends at a ledge, field_180 pointing away from
-    // it (the air state's edge grab). NOTE: the port's ground probe does
-    // not detect ledges yet, so this stays false.
+    // 0x110 bit 30: the support query found support (supported or sliding).
+    bool supportContact = false;
+    // 0x110 bit 28 (0x10000000): CheckSupport found a ledge to grab at the
+    // ground contacts: field_160 the point, ledgeAlong the edge direction,
+    // field_180 pointing away from the ledge's face, ledgeBody its body.
     bool atLedge = false;
-    // 0x110 bit 29. NOTE: meaning unknown; the air state cancels the
-    // combat's attack while it is set. Not set by the port yet.
+    // 0x110 bit 29: sliding (supported on a surface steeper than
+    // GroundSlopeMax, or with zero ground friction); the air state cancels
+    // the combat's attack while it is set.
     bool groundBit29 = false;
     ape::Vec3 groundPoint = {0.0f, 0.0f, 0.0f, 0.0f};    // 0x120
     ape::Vec3 groundNormal = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x130

@@ -1476,6 +1476,7 @@ template struct PodArray<r23::PathStep>;
 template struct PodArray<uint32_t>;
 template struct PodArray<r23::WeakProxy*>;
 template struct PodArray<r23::PathLink>;
+template struct PodArray<r23::PathMarker>;
 template struct PodArray<r23::OwnedObject*>;
 
 }  // namespace navpower::spatial

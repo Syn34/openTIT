@@ -55,6 +55,20 @@ TargetableCPlacement::~TargetableCPlacement() = default;
 // @func 0x00758AB4 TargetableCLinkedPlacement::~TargetableCLinkedPlacement (deleting)
 TargetableCLinkedPlacement::~TargetableCLinkedPlacement() = default;
 
+// @func 0x00761590 RigidEntityB19198Placement::RigidEntityB19198Placement
+RigidEntityB19198Placement::RigidEntityB19198Placement(const char* placementName, EntityDef* ownerDef,
+                                                       ape::world::ApeObj* source,
+                                                       const ape::Matrix34& placementTransform,
+                                                       const ape::Vec3& scale, bool bit31, bool bit30,
+                                                       uint32_t field74, const PhysicalSettings& physical,
+                                                       entity::Entity* user, bool flag0, bool flag1, bool flag2)
+    : ScriptedEntityPlacement(100.0f, placementName, ownerDef, source, placementTransform, scale, bit31, bit30,
+                              field74),
+      settings(physical), field_114(user), field_118{flag0, flag1, flag2}
+{
+    flags |= 0x1000;
+}
+
 // @func 0x00757A9C RigidEntityB19198Placement::~RigidEntityB19198Placement
 // @func 0x00758F1C RigidEntityB19198Placement::~RigidEntityB19198Placement (deleting)
 RigidEntityB19198Placement::~RigidEntityB19198Placement() = default;

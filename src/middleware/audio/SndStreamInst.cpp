@@ -6,6 +6,9 @@
 #include "SndLog.h"
 #include "SndMisc.h"
 #include "SndSmall2.h"
+#include "SndSmall3.h"
+#include "MsRing.h"
+#include "SndRound13.h"
 #include "SndSynth.h"
 
 namespace snd::streaminst {
@@ -76,6 +79,8 @@ namespace snd::streaminst {
 
 int32_t g_asyncPlayersClosed = 0;
 int32_t g_lostChannelReads = 0;
+int32_t g_completedChannelReads = 0;
+uint8_t g_swapPcm16 = 0;
 
 // @func 0x00701090 StreamState::AdvanceState10To11
 void StreamState::AdvanceState10To11() {
@@ -138,6 +143,67 @@ void CloseAsyncFilePlayer(StreamVoice* voice, AsyncFilePlayer* player) {
     state.state_17B0 = 10;
     state.field_17BC = 0;
     state.flag_17C0 = 0;
+}
+
+// @func 0x007013E4 CollectCompletedReads
+int32_t CollectCompletedReads(StreamVoice* master) {
+    static const char* const kFile = "src/common/snd_stream_threading.cpp";
+    StreamState& state = master->state_6B8;
+    if (!state.player_179C) return 0;
+    int32_t result = 0;
+    for (uint32_t ch = 0; ch < state.count_17C1; ++ch) {
+        StreamVoice* channel = state.channels_1710[ch];
+        // The channel's buffer ring at +8, seen as claim ring, entry table and flag table.
+        auto* ring = reinterpret_cast<small3::ClaimRing*>(channel->pad_8);
+        auto* entries = reinterpret_cast<ms::StreamManager*>(channel->pad_8);
+        auto* flags = reinterpret_cast<small2::FlagEntryTable*>(channel->pad_8);
+        result = 0;
+        for (int32_t slot = ring->FirstReadyFromRead(); slot >= 0 && result >= 0; slot = ring->NextReadyAfter(slot)) {
+            AsyncFilePlayer* player = state.player_179C;
+            if (!player) continue;
+            const int32_t read = player->ops_8->isReadComplete_24(state.request_1750, player->id_C, channel->id_4, slot);
+            if (read == 0) continue;  // still in flight
+            ++g_completedChannelReads;
+            if (state.outstanding_17AC != 0) --state.outstanding_17AC;
+            if (read < 0) {
+                ErrorPrintf("%s(%d) : ERROR AsyncIsReadComplete failed on %s\n", kFile, 0x3DD, player->name_190);
+                entries->SetEntryField04(slot, 0);
+                flags->ClearFlagA(slot);
+                result = read;
+                continue;
+            }
+            // NOTE: the entry value holds the slot buffer address (32-bit in the original).
+            auto* data = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(static_cast<uint32_t>(entries->GetEntryValue(slot))));
+            if (player->format_14 == 1 && g_swapPcm16 && player->bytesPerSample_13 == 2) {
+                const uint32_t samples = static_cast<uint32_t>(entries->EntryField04(slot)) / 2;
+                for (uint32_t i = 0; i < samples; ++i) std::swap(data[2 * i], data[2 * i + 1]);
+            }
+            if (player->format_14 == 6) {
+                // Keep only the whole MP3 frames at the start of the block.
+                const int32_t size = entries->EntryField04(slot);
+                if (size == 0) {
+                    ErrorPrintf("%s:%d, ERROR read buffer size is zero!\n", kFile, 0x3C1);
+                    result = -0x68;
+                }
+                int32_t valid = 0;
+                for (int32_t left = size; left != 0;) {
+                    r13::Mp3FrameInfo frame;
+                    if (r13::ParseMp3FrameHeader(data + valid, &frame) != 0) break;
+                    left -= frame.frameBytes_8;
+                    valid += frame.frameBytes_8;
+                }
+                if (valid == 0) {
+                    ErrorPrintf("%s:%d, ERROR interleaved MP3 block sized %d contains no valid data. data[0] = 0x%02X\n",
+                                kFile, 0x3C9, size, data[0]);
+                    result = -0x68;
+                }
+                if (valid != size) entries->SetEntryField04(slot, valid);
+            }
+            flags->ClearFlagA(slot);
+        }
+        if (result < 0) return result;
+    }
+    return result;
 }
 
 }  // namespace snd::streaminst

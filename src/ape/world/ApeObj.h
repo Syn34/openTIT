@@ -165,6 +165,9 @@ public:
 
     // -- accessors -----------------------------------------------------------
     const Matrix34& GetLocal() const { return m_local; }
+    // Translation of the local transform (by reference).
+    // @func 0x0074D8B4 ApeObj::LocalPosition
+    const Vec3& LocalPosition() const { return m_local.translation; }
     // Replaces the local transform (callers mark the object dirty).
     // NOTE: attributed from the field offsets (a matrix copied to 0x10).
     // @func 0x0074CB80 ApeObj::SetLocal
@@ -179,7 +182,8 @@ public:
         MarkDirty();
     }
     // Translation of the world transform (as of the last world update).
-    // @func 0x0074C348 ApeObj::GetWorldPosition
+    // NOTE: port helper; 0x0074C348 (which reads +0x50) is
+    // CombatReaction::KnockbackLaunch, not this.
     Vec3 GetWorldPosition() const
     {
         Vec3 position = m_world.translation;

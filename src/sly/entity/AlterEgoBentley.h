@@ -22,8 +22,11 @@ public:
     // The base versions do nothing.
     virtual void Enter(void* owner);
     virtual void Exit(void* owner);
-    // @func 0x0074F0DC AlterEgoBentleyState::Slot4
-    virtual void Slot4() {}
+    // Slot 4: per-frame update of an entered state (the owner's update runs
+    // it for levels 0..partLevel). The base version (shared by every class)
+    // does nothing.
+    // @func 0x0074F0DC AlterEgoBentleyState::Update
+    virtual void Update(void* owner, float dt) { (void)owner; (void)dt; }
     // Slots 5/6: names of the state (empty in every class).
     // @func 0x0074F0E0 AlterEgoBentleyState::Name
     virtual const char* Name() const { return ""; }
@@ -68,7 +71,7 @@ public:
     const char* Name2() const override { return ""; }
     void Enter(void* owner) override;
     void Exit(void* owner) override;
-    void Slot4() override;
+    void Update(void* owner, float dt) override;
     uint32_t savedLevel = 0;     // +0x04
 };
 // Skin level boost (+3).
@@ -117,7 +120,7 @@ public:
     const char* Name2() const override { return ""; }
     void Enter(void* owner) override;
     void Exit(void* owner) override;
-    void Slot4() override;
+    void Update(void* owner, float dt) override;
     uint32_t count = 0;          // +0x08
 };
 

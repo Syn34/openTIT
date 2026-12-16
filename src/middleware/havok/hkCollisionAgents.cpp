@@ -1,6 +1,7 @@
 // Child-forwarding collision agents and contact managers; see hkCollisionAgents.h.
 #include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
+#include "middleware/havok/hkShapeFinish.h"
 
 namespace hk {
 
@@ -127,6 +128,28 @@ void SymmetricTransformAgent::staticLinearCast(const CdBody& a, const CdBody& b,
 namespace {
 std::uint8_t shapeTypeOf(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
 } // namespace
+
+// @func 0x008DA29C hkpTransformAgent::registerAgent
+void TransformAgent::registerAgent(CollisionDispatcher& dispatcher)
+{
+    const int transform = static_cast<int>(ShapeType::Transform);
+    CollisionDispatcher::AgentFuncs flipped;
+    flipped.create = &SymmetricTransformAgent::create;
+    flipped.getPenetrations = &SymmetricTransformAgent::staticGetPenetrations;
+    flipped.getClosestPoints = &SymmetricTransformAgent::staticGetClosestPoints;
+    flipped.linearCast = &SymmetricTransformAgent::staticLinearCast;
+    flipped.isFlipped = true;
+    flipped.isPredictive = true;
+    dispatcher.registerCollisionAgent(flipped, CollisionDispatcher::kAllShapeTypes, transform);
+
+    CollisionDispatcher::AgentFuncs direct;
+    direct.create = &TransformAgent::create;
+    direct.getPenetrations = &TransformAgent::staticGetPenetrations;
+    direct.getClosestPoints = &TransformAgent::staticGetClosestPoints;
+    direct.linearCast = &TransformAgent::staticLinearCast;
+    direct.isPredictive = true;
+    dispatcher.registerCollisionAgent(direct, transform, CollisionDispatcher::kAllShapeTypes);
+}
 
 // @func 0x008DA0B4 hkpTransformAgent::createTransformAgent
 CollisionAgent* TransformAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
@@ -322,6 +345,28 @@ void BvAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b, cons
     m_boundingVolumeAgent->updateShapeCollectionFilter(boundingVolumeBody(a), b, input, owner);
     if (m_childAgent)
         m_childAgent->updateShapeCollectionFilter(childBody(a), b, input, owner);
+}
+
+// @func 0x008D5EC8 hkpBvAgent::registerAgent
+void BvAgent::registerAgent(CollisionDispatcher& dispatcher)
+{
+    const int bv = static_cast<int>(ShapeType::Bv);
+    CollisionDispatcher::AgentFuncs flipped;
+    flipped.create = &SymmetricBvAgent::create;
+    flipped.getPenetrations = &SymmetricBvAgent::staticGetPenetrations;
+    flipped.getClosestPoints = &SymmetricBvAgent::staticGetClosestPoints;
+    flipped.linearCast = &SymmetricBvAgent::staticLinearCast;
+    flipped.isFlipped = true;
+    flipped.isPredictive = true;
+    dispatcher.registerCollisionAgent(flipped, CollisionDispatcher::kAllShapeTypes, bv);
+
+    CollisionDispatcher::AgentFuncs direct;
+    direct.create = &BvAgent::create;
+    direct.getPenetrations = &BvAgent::staticGetPenetrations;
+    direct.getClosestPoints = &BvAgent::staticGetClosestPoints;
+    direct.linearCast = &BvAgent::staticLinearCast;
+    direct.isPredictive = true;
+    dispatcher.registerCollisionAgent(direct, bv, CollisionDispatcher::kAllShapeTypes);
 }
 
 // @func 0x008D6A04 hkpBvAgent::createShapeBvAgent
@@ -669,7 +714,10 @@ void ShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const Cd
     });
 }
 
+// hkpMultiSphereAgent keeps its per-sphere agents in the same key/agent list and
+// cleans up the same way.
 // @func 0x008C5D78 hkpShapeCollectionAgent::cleanup
+// @func 0x008D2AB0 hkpMultiSphereAgent::cleanup
 void ShapeCollectionAgent::cleanup(CollisionConstraintOwner& owner)
 {
     for (KeyAgentPair& pair : m_agents)
@@ -799,6 +847,8 @@ void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInp
 
 // The symmetric bv-tree agents' queries are these static ones too.
 // @func 0x008C0034 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetPenetrations
+// @func 0x008B593C hkpSymmetricAgent<hkpBvCompressedMeshAgent>::staticGetPenetrations
+// @func 0x008BF28C hkpSymmetricAgent<hkpMoppAgent>::staticGetPenetrations
 // @func 0x008C1028 hkpSymmetricAgent<hkpBvTreeAgent>::getPenetrations
 void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                     CdBodyPairCollector& collector)
@@ -808,6 +858,8 @@ void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const Coll
 }
 
 // @func 0x008C01A8 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetClosestPoints
+// @func 0x008B58E0 hkpSymmetricAgent<hkpBvCompressedMeshAgent>::staticGetClosestPoints
+// @func 0x008BF230 hkpSymmetricAgent<hkpMoppAgent>::staticGetClosestPoints
 // @func 0x008C10DC hkpSymmetricAgent<hkpBvTreeAgent>::getClosestPoints
 void symmetricStaticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                      CdPointCollector& collector)

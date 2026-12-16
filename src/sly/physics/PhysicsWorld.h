@@ -309,6 +309,9 @@ public:
     // An impulse at a world point: linear part plus the turn it gives about
     // the centre of mass (the shape is treated as a solid sphere).
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
+    // An angular impulse (world space) about the centre of mass, with the same
+    // solid-sphere inertia ApplyPointImpulse uses (hkpRigidBody::applyAngularImpulse).
+    void ApplyAngularImpulse(const ape::Vec3& impulse);
     // Velocities that take the body to `position`/`rotation` in 1/invDt seconds
     // (hkpKeyFrameUtility::applyHardKeyFrame).
     void ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt);

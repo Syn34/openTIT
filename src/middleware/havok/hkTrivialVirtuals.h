@@ -728,6 +728,8 @@ struct hkpPhantomListener {
 };
 
 struct hkpPhysicsSystemWithContacts {
+    // clone(): a system with contacts cannot be cloned; returns null.
+    void* clone() const;
     bool slot5() const;
 };
 

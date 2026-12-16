@@ -2,6 +2,7 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsConstraints.h"
 #include "middleware/havok/hkWorldQueries.h"
+#include "middleware/havok/hkEntityTargets.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/tuning/ApeTuning.h"
@@ -161,6 +162,7 @@ Body::~Body()
     auto listeners = std::move(m_entityListeners);
     for (auto& entry : listeners)
         entry.second->BodyDeleted(*this);
+    hk::forgetCallbackTarget(this);
 }
 
 BodyInfo Body::Info() const
@@ -214,6 +216,16 @@ void Body::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
     const float inertia = 0.4f * m_mass * radius * radius;
     const ape::Vec3 arm = VSub(point, CenterOfMass());
     m_angularVelocity = VAdd(m_angularVelocity, Scale(Cross(arm, impulse), 1.0f / inertia));
+}
+
+void Body::ApplyAngularImpulse(const ape::Vec3& impulse)
+{
+    if (!IsDynamic())
+        return;
+    const float radius = std::max(m_shape.BoundingRadius(), 0.1f);
+    const float inertia = 0.4f * m_mass * radius * radius;
+    m_angularVelocity = VAdd(m_angularVelocity, Scale(impulse, 1.0f / inertia));
+    Activate();
 }
 
 void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
@@ -351,6 +363,8 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
 // The port's one Phantom class stands for the console's AABB, shape and simple
 // shape phantoms, whose destructors all end in the base one.
 // @func 0x00929950 hkpPhantom::~hkpPhantom
+// @func 0x009296F8 hkpPhantom::~hkpPhantom (vtable copy)
+// @func 0x00929BA8 hkpPhantom::~hkpPhantom (deleting)
 // @func 0x0092504C hkpAabbPhantom::~hkpAabbPhantom
 // @func 0x00925C00 hkpAabbPhantom::~hkpAabbPhantom (deleting)
 // @func 0x00929E44 hkpShapePhantom::~hkpShapePhantom

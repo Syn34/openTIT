@@ -248,6 +248,12 @@ public:
     virtual void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) = 0;
     virtual void addToWorld(sly::physics::World* world) = 0;
     virtual void removeFromWorld() = 0;
+    // Gets ready for this step's wheel queries (the wheel rays are already in world space).
+    virtual void updateBeforeCollisionDetection(const VehicleInstance& vehicle) { (void)vehicle; }
+    // Sets the collide up for `vehicle` (called once, from VehicleInstance::init).
+    virtual void init(const VehicleInstance& vehicle) { (void)vehicle; }
+
+    bool m_alreadyUsed = false;   // +0x08 set once a vehicle has initialised the collide
 };
 
 class RayCastWheelCollide : public WheelCollide {
@@ -260,7 +266,7 @@ public:
     // The box around every wheel's ray (hard point to ray end), world space.
     void calcWheelsAabb(const VehicleInstance& vehicle, ape::Aabb& aabbOut) const;
     // Fits the phantom around the wheel rays before collision detection.
-    void updateBeforeCollisionDetection(const VehicleInstance& vehicle);
+    void updateBeforeCollisionDetection(const VehicleInstance& vehicle) override;
     // The wheel output for a ray that hit: contact point and normal, the length the
     // suspension is squeezed to, the hit body's friction and how fast the chassis
     // closes on the ground along the suspension.
@@ -269,7 +275,7 @@ public:
                                                  CollisionDetectionWheelOutput& out);
     // Builds the phantom around the vehicle's wheel rays (with the wheel filter word)
     // and remembers the chassis the rays must ignore.
-    void init(const VehicleInstance& vehicle);
+    void init(const VehicleInstance& vehicle) override;
     // One wheel's ray from its hard point to its ray end, against everything but the
     // chassis that the wheel filter word lets through; closest hit.
     void castSingleWheel(const VehicleInstance& vehicle, int wheel, WorldRayCastOutput& output) const;
@@ -278,8 +284,12 @@ public:
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
+    // A collide for a copy of the vehicle: it shares the phantom given (the first of
+    // `phantoms`, as getPhantoms lists them), keeps this one's filter word and ignores
+    // the new chassis.
+    RayCastWheelCollide* clone(const sly::physics::Body& chassis,
+                               const std::vector<sly::physics::Phantom*>& phantoms) const;
 
-    bool m_alreadyUsed = false;
     Type m_type = Type::RayCast;
     std::uint32_t m_wheelCollisionFilterInfo = 0;
     sly::physics::Phantom* m_phantom = nullptr;
@@ -332,7 +342,8 @@ public:
     float frictionEqualizer = 0.0f;              // +0x80
     float normalClippingAngleCos = 0.1f;         // +0x84
     float maxFrictionSolverMassRatio = 30.0f;    // +0x88
-    std::vector<float> wheelRadii;               // +0x8C (wheel params, radius only)
+    std::vector<float> wheelRadii;               // +0x8C (wheel params: radius)
+    std::vector<float> wheelWidths;              // +0x8C (wheel params: width)
     std::vector<std::int8_t> numWheelsPerAxle;   // +0x98
     float chassisFrictionInertiaInvDiag[4] = {}; // +0x180
     bool alreadyInitialised = false;             // +0x190
@@ -349,6 +360,31 @@ public:
     void addToWorld(sly::physics::World* world);
     void removeFromWorld();
 
+    // Puts every wheel's suspension ray into world space for this step (hard point,
+    // direction and ray end, which lies suspension length + wheel radius down the
+    // suspension), then lets the wheel collide prepare its queries.
+    void updateBeforeCollisionDetection();
+
+    // Gets the vehicle ready to drive: gives the chassis the vehicle's inertia (the
+    // unit inertia factors along the chassis axes, scaled by the chassis mass), resets
+    // every wheel's state and the drivetrain state, then initialises the wheel collide.
+    void init();
+
+    // hkpVelocityAccumulator as the vehicle's friction solver uses it for the ground.
+    struct VelocityAccumulator {
+        std::uint8_t type = 0;                 // +0x00 (1: a rigid body)
+        std::uint8_t context = 0;              // +0x01
+        std::uint32_t deactivationClass = 0;   // +0x08
+        ape::Vec3 linearVelocity{};            // +0x10
+        ape::Vec3 angularVelocity{};           // +0x20
+        ape::Vec3 invMasses{};                 // +0x30
+        ape::Matrix34 coreFromWorld{};         // +0x40 rotation rows (translation unused)
+        ape::Vec3 centerOfMassInWorld{};       // +0x70
+    };
+    // The ground accumulator for a wheel standing on a fixed body: at rest, infinitely
+    // heavy, identity frame. `ground` is not looked at.
+    virtual void handleFixedGroundAccum(const sly::physics::Body* ground, VelocityAccumulator& accum) const;
+
     sly::physics::Body* m_chassis = nullptr;
     WheelCollide* m_wheelCollide = nullptr;
     int m_numWheels = 0;   // console: m_data->m_numWheels
@@ -358,15 +394,57 @@ public:
         ape::Vec3 hardPointWs;
         ape::Vec3 rayEndPointWs;
         ape::Vec3 suspensionDirectionWs;
+        ape::Vec3 contactPosition{};      // +0x00 where the wheel touches the ground
+        ape::Vec3 contactNormal{};        // +0x10
+        float skidEnergyDensity = 0.0f;   // +0xCC how hard the tyre is skidding
     };
+    // The vehicle's set-up (console: m_data).
+    const VehicleData* m_data = nullptr;
     // The suspension's rest length per wheel (console: m_suspension->m_wheelParams[i].m_length).
     std::vector<float> m_suspensionLengths;
     // Wheel radius per wheel (console: m_data->m_wheelParams[i].m_radius).
     std::vector<float> m_wheelRadii;
+    // Each wheel's suspension hard point and direction in chassis space (console:
+    // m_suspension->m_wheelParams[i].m_hardpointChassisSpace / m_directionChassisSpace).
+    std::vector<ape::Vec3> m_hardpointsCs;
+    std::vector<ape::Vec3> m_suspensionDirectionsCs;
     // Cosine of the steepest contact normal the suspension still takes fully
     // (console: m_data->m_normalClippingAngleCos).
     float m_normalClippingAngleCos = 0.1f;
     std::vector<WheelInfo> m_wheelsInfo;
+    // Drivetrain state reset by init() (console +0xA0..+0xD4).
+    std::vector<bool> m_isFixed;                       // +0xA0
+    float m_wheelsTimeSinceMaxPedalInput = 0.0f;       // +0xAC
+    float m_torque = 0.0f;                             // +0xB4
+    float m_rpm = 0.0f;                                // +0xB8
+    float m_mainSteeringAngle = 0.0f;                  // +0xBC
+    float m_mainSteeringAngleAssumingNoReduction = 0.0f;   // +0xC0
+    std::vector<float> m_wheelsSteeringAngle;          // +0xC4
+    bool m_isReversing = false;                        // +0xD0
+    std::int8_t m_currentGear = 0;                     // +0xD1
+    bool m_delayed = false;                            // +0xD2
+    float m_clutchDelayCountdown = 0.0f;               // +0xD4
+};
+
+// hkpVehicleDefaultSuspension: a spring and damper on every wheel. The rest lengths
+// are the vehicle's (VehicleInstance::m_suspensionLengths, the hkpVehicleSuspension base
+// part on the console).
+class DefaultSuspension : public ReferencedObject {
+public:
+    // hkpVehicleDefaultSuspension::WheelSpringSuspensionParameters
+    struct WheelSpringParameters {
+        float strength = 0.0f;             // spring constant per unit of mass
+        float dampingCompression = 0.0f;   // damping while the wheel closes on the ground
+        float dampingRelaxation = 0.0f;    // damping while it moves away
+    };
+
+    // The force of each wheel's suspension, scaled by the chassis mass: the squeezed
+    // spring pushes, the damper resists the closing speed; wheels in the air get none.
+    // `deltaTime` is not used.
+    void calcSuspension(float deltaTime, const VehicleInstance& vehicle, const CollisionDetectionWheelOutput* cdInfo,
+                        float* suspensionForceOut) const;
+
+    std::vector<WheelSpringParameters> m_wheelSpringParams;   // +0x14
 };
 
 // The multithreaded vehicle managers batch the wheel queries of all vehicles into one

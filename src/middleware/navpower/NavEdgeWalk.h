@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavArray.h"
@@ -24,9 +25,13 @@ struct StampRegistry {
     uint32_t pad_0;
     const area::PlanLayerTable** tables_4;
     int32_t tableCount_8;
-    uint8_t pad_C[0x18 - 0xC];
+    uint8_t pad_C[0x14 - 0xC];
+    uint8_t customPlanner_14;  // PlanAreaPath asks the link listener first
+    uint8_t pad_15[3];
     uint32_t stamp_18;
     uint8_t stampTaken_1C;
+    uint8_t pad_1D[0x3C - 0x1D];
+    std::FILE* pathLog_3C;  // optional path-planner trace log (null: off)
 };
 StampRegistry* CurrentStampRegistry();
 
@@ -143,6 +148,13 @@ void QueueCorridorNeighbours(const Area* area, const Plane& plane, uint16_t stam
 bool FindCorridorPath(const Vec3& from, const Area* startArea, const Vec3& to,
                       const Area* goalArea, const spatial::AreaFilter& filter,
                       spatial::PodArray<const Area*>* path);
+}  // namespace navpower::edgewalk
+namespace navpower::r13 { struct CopiedWordArray; }
+namespace navpower::edgewalk {
+// FindCorridorPath into a scratch list (room for 20 areas); on success the area chain is
+// returned as a new word array (allocated under r23::g_corridorRecordCategory), else null.
+r13::CopiedWordArray* FindCorridorPathCopy(const Vec3& from, const Area* startArea, const Vec3& to,
+                                           const Area* goalArea, const spatial::AreaFilter& filter);
 
 // Walk mode selector: mode 1 = straight cut, anything else follows the surface.
 struct WalkMode {

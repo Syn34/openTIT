@@ -104,6 +104,9 @@ void SetReadyFlags(bool ready, bool busy) {
 // @func 0x006FEA98 GetContextSub1EE8
 void* GetContextSub1EE8() { return g_context ? &g_context->sub_1EE8 : nullptr; }
 void SetContext(Context1EE8* ctx) { g_context = ctx; }
+void ClearContextIf(const void* ctx) {
+    if (g_context == ctx) g_context = nullptr;
+}
 
 // The C runtime's floating-point environment routines (fegetenv / fesetenv /
 // feraiseexcept). The PPU environment word is the FPSCR; on PC only its rounding field

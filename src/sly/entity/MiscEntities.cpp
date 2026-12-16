@@ -21,6 +21,33 @@
 namespace sly {
 namespace entity {
 
+// @func 0x00761518 RigidEntityB19198::GetStick
+bool RigidEntityB19198::GetStick(StickInfo& out) const
+{
+    out = stick;
+    return (groupBits & kRemote_Stuck) != 0;
+}
+
+// @func 0x00757B58 RigidEntityB19198::SetLinkedA
+void RigidEntityB19198::SetLinkedA(Entity* entity)
+{
+    if (linkedA)
+        linkedA->Release(false);
+    linkedA = entity;
+    if (entity)
+        entity->AddRef();
+}
+
+// @func 0x00757C9C RigidEntityB19198::SetLinkedB
+void RigidEntityB19198::SetLinkedB(Entity* entity)
+{
+    if (linkedB)
+        linkedB->Release(false);
+    linkedB = entity;
+    if (entity)
+        entity->AddRef();
+}
+
 // @func 0x00204B74 RigidEntityB19198::Release
 bool RigidEntityB19198::Release(bool kill)
 {

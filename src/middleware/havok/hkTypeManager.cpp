@@ -43,6 +43,15 @@ TypeManager::Type* TypeManager::getClass(const char* name) const
     return reinterpret_cast<Type*>(m_classMap.getWithDefault(name, 0));
 }
 
+// @func 0x00845678 hkTypeManager::~hkTypeManager
+// @func 0x00845780 hkTypeManager::~hkTypeManager (deleting)
+TypeManager::~TypeManager()
+{
+    for (CachedStringMap::Iterator it = m_classMap.getIterator(); m_classMap.isValid(it); it = m_classMap.getNext(it))
+        String::strFree(const_cast<char*>(m_classMap.getKey(it)));
+    m_classMap.clear();
+}
+
 // @func 0x008458B4 hkTypeManager::renameClass
 void TypeManager::renameClass(const char* oldName, const char* newName)
 {

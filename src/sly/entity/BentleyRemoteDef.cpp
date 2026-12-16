@@ -2,7 +2,21 @@
 // 0x00203380-0x00203E70).
 #include "sly/entity/MiscEntities.h"
 
+#include "sly/components/TargetingComponent.h"
+#include "sly/components/WheelchairComponent.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/game/GameMath.h"
+#include "sly/levels/ai/AIController.h"
+#include "agl/AglParticleProps.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/world/ApeDefTypes.h"
+
+#include <algorithm>
+#include <cmath>
+
 #include "sly/entity/Character.h"
+#include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/entity/GameEntityHooks.h"
@@ -225,7 +239,7 @@ void RigidEntityB19198::OnHitCategory2(EntityHitRecord& hit)
     if (blast.innerRadius < blast.outerRadius && blast.innerRadius < blast.distance)
         falloff = (blast.outerRadius - blast.distance) / (blast.outerRadius - blast.innerRadius);
     const float push = blast.force * g_bRemoteDamageBlastImp * falloff;
-    if (BodyMovable(rigidBody) && !(groupBits & kRemote_NoPush) && push != 0.0f)
+    if (BodyMovable(rigidBody) && !(groupBits & kRemote_Seeking) && push != 0.0f)
         RigidBodyApplyImpulse(rigidBody, Scaled(blast.pushDirection, push));
     const float amount = blast.damage * falloff * g_bRemoteDamageBlastDmg;
     if (amount > 0.0f)
@@ -331,6 +345,369 @@ EntityDef* CreateBentleyRemoteDef(ape::xml::XmlElement* root, ape::xml::XmlEleme
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
     return new BentleyRemoteDef(desc);
+}
+
+
+namespace {
+
+// Remote states (layer 0) and their script states (0x00AD2C78).
+enum RemoteState : uint8_t {
+    kRemote_Idle = 0,
+    kRemote_Armed = 1,      // flying / lying about; pods fly with their user
+    kRemote_Trigger = 2,    // set off: waits for the trigger script (or TriggerTimeMax)
+    kRemote_Explode = 3,
+    kRemote_Gone = 4,       // removed without a blast
+};
+constexpr uint32_t kStateScripts[5] = {0x04B6FB5Bu, 0x0000FE3Cu, 0xEB9EE198u, 0xDCC384C1u, 0x04E8CCF7u};
+// Blast reaction of each bomb remote type (0x00AD2C98).
+constexpr uint32_t kBlastReactions[5] = {0x92686A97u, 0x04B536B7u, 0x2DA0A51Du, 0x76D3D3E6u, 0x91BF3A09u};
+constexpr uint16_t kBlastDamageBits = 0x40;
+constexpr uint32_t kScriptState_Flag25 = 0x00233246u;
+// Pod behaviour (layer 1) of the type 5 remote.
+enum PodState : uint8_t {
+    kPod_Follow = 0,   // flies in formation around the user
+    kPod_Attack = 1,   // hovers near linkedB and fires rockets at it
+};
+constexpr uint8_t kRemoteType_Pod = 5;
+constexpr uint32_t kTypeBit_Remote = 12;   // entity type bit of the remotes
+constexpr uint32_t kComp_Wheelchair = 0x24;
+constexpr float kTwoPi = 6.2831855f;
+constexpr float kDegToRad = 0.017453292f;
+const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};
+const ape::Matrix34 kIdentityFrame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+
+ape::Vec3 V3Add(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
+ape::Vec3 V3Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+ape::Vec3 V3Scale(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+float V3Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+float V3Length(const ape::Vec3& v) { return std::sqrt(V3Dot(v, v)); }
+ape::Vec3 V3Cross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+ape::Vec3 V3Normalized(const ape::Vec3& v)
+{
+    const float l = V3Length(v);
+    return l > 0.0f ? V3Scale(v, 1.0f / l) : v;
+}
+
+bool IsPodRemote(const Entity* e)
+{
+    return e && e->HasTypeBit(kTypeBit_Remote)
+           && static_cast<const BentleyRemoteDef*>(e->def)->remoteType == kRemoteType_Pod;
+}
+
+} // namespace
+
+// Layer-0 state data of a remote (0x20 bytes).
+struct RemoteStateData {
+    EntityDef* projectileDef;           // +0x00 rocket definition (pods)
+    float fireTimer;                    // +0x04 time until the next rocket may fire
+    uint32_t podCount;                  // +0x08 rocket emitters found ("Rocket1", "Rocket2", ...)
+    ape::world::ApeObj* pods[5];        // +0x0C
+};
+
+// @func 0x00204DD0 RigidEntityB19198::OnMessage
+bool RigidEntityB19198::OnMessage(const Message& msg)
+{
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+    if (msg.type == kMsg_Enter) {
+        if (msg.layer == 0 && script && msg.newState < 5)
+            script->SetState(kStateScripts[msg.newState]);
+        return true;
+    }
+    if (msg.type != kMsg_Update)
+        return true;
+
+    if (linkedA && !linkedA->IsAlive())
+        SetLinkedA(nullptr);
+
+    const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
+    switch (GetState(0)) {
+    case kRemote_Armed:
+        return UpdateArmed(msg.dt);
+
+    case kRemote_Trigger: {
+        // The trigger script plays out (at most TriggerTimeMax), then the blast.
+        const bool waiting = TimeInState(0) < float(g_bRemoteTriggerTimeMax) && script
+                             && script->StateNameHash() == kStateScripts[kRemote_Trigger];
+        if (waiting)
+            return true;
+        SetState(0, kRemote_Explode);
+        return false;
+    }
+
+    case kRemote_Explode:
+        if (FramesInState(0) != 0)
+            return true;
+        if (remoteDef->remoteType <= 4)
+            Explode(remoteDef->remoteType);
+        [[fallthrough]];
+    case kRemote_Gone:
+        if (FramesInState(0) != 0)
+            return true;
+        Damage(maxHealth, nullptr, 0);
+        SetVisible(false, true, true, true);
+        SetLinkedB(nullptr);
+        groupBits &= ~(kRemote_Seeking | kRemote_Flag31);
+        return true;
+
+    default:
+        return true;
+    }
+}
+
+// The bomb's blast: the type's reaction and damage over Bomb.Radius with
+// Bomb.Impulse, everything but the push scaled by Bomb.SuperScalar for a
+// user with the power ability; a remote stuck to a scripted entity hits it
+// directly as well.
+void RigidEntityB19198::Explode(uint8_t type)
+{
+    EntityHitRecord blast;
+    const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+    blast.SetBlast(this, kBlastReactions[type], kBlastDamageBits, false, transform.translation, zero,
+                   g_bRemoteBombRadius.At(1), g_bRemoteBombRadius.At(0), float(g_bRemoteBombDamage[type]),
+                   float(g_bRemoteBombImpulse), GetRenderId(), 0);
+    if (linkedA && linkedA->HasTypeBit(3)
+        && static_cast<Character*>(linkedA)->AbilityUsable(kAbility_RemotePower)) {
+        const float scale = float(g_bRemoteBombSuperScalar);
+        blast.data.blast.outerRadius *= scale;
+        blast.data.blast.innerRadius *= scale;
+        blast.data.blast.damage *= scale;
+    }
+    blast.flags |= EntityHitRecord::kHit_FromPlayer;
+    BroadcastBlast(blast);
+    if ((groupBits & kRemote_Stuck) && stick.entity && stick.entity->HasTypeBit(1))
+        static_cast<ScriptedEntity*>(stick.entity)->OnHitCategory2(blast);
+}
+
+// Layer 0 state 1: lifetime, the seeker's pull towards the nearest enemy,
+// and the pod's formation flying and rocket fire.
+bool RigidEntityB19198::UpdateArmed(float dt)
+{
+    auto* data = reinterpret_cast<RemoteStateData*>(StateData(0));
+    auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+    const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
+
+    if (FramesInState(0) == 0) {
+        data->projectileDef = FindEntityDef(remoteDef->projectile);
+        data->podCount = 0;
+        // The rocket emitters are the script's object variables "Rocket1", "Rocket2", ...
+        while (script && data->podCount < 5) {
+            ape::ApeAnimScriptVar* var =
+                script->FindVar(ape::HashNameNoCase(ape::TempFormat("Rocket%d", int(data->podCount + 1))));
+            if (!var || var->GetType() != ape::AnimScriptVarType::Object)
+                break;
+            ape::world::ApeObj* emitter = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+            if (!emitter || emitter->GetType() != ape::world::kObjType_EmitterInstance)
+                break;
+            data->pods[data->podCount++] = emitter;
+        }
+    }
+
+    // Plain remotes go off at the end of their lifetime.
+    if (!(groupBits & kRemote_Flag29) && remoteDef->lifetime >= 0.0f && TimeInState(0) >= remoteDef->lifetime) {
+        SetState(0, kRemote_Trigger);
+        return false;
+    }
+    if (groupBits & kRemote_Flag25) {
+        if (script)
+            script->SetState(kScriptState_Flag25);
+        groupBits &= ~kRemote_Flag25;
+    }
+
+    if (remoteDef->remoteType == kRemoteType_Pod)
+        return UpdatePod(dt, *data);
+
+    if (groupBits & kRemote_Seeking) {
+        const ape::Vec3 at = transform.translation;
+        levels::ai::AIManager* ai = levels::ai::GetAIManager();
+        Entity* enemy = ai ? ai->FindNearestEnemy(float(g_bRemoteSeekRadiusMax), at, false) : nullptr;
+        if (enemy) {
+            const ape::Vec3 target = enemy->HasTypeBit(0) ? enemy->GetAimPoint() : enemy->transform.translation;
+            const ape::Vec3 toTarget = V3Sub(target, at);
+            const float distSq = V3Dot(toTarget, toTarget);
+            if (distSq >= 1e-05f) {
+                // Stronger pull close in: SeekAcceleration.y / d^2 (at most
+                // .y), at least SeekAcceleration.x.
+                const ape::Vec3 dir = V3Scale(toTarget, 1.0f / std::sqrt(distSq));
+                const float accel = ape::MaxOf(g_bRemoteSeekAcceleration.At(0),
+                                               ape::MinOf(1.0f, 1.0f / distSq) * g_bRemoteSeekAcceleration.At(1));
+                RigidBodyApplyForce(rigidBody, dt, V3Scale(dir, accel * RigidBodyMass(rigidBody)));
+            }
+        }
+    }
+    data->fireTimer -= dt;
+    return true;
+}
+
+// The pod (remote type 5): a drone flying with its user that picks a target
+// from the user's targeting list (one not taken by another pod) and hovers
+// near it firing rockets; without a target the pods share a ring around the
+// user. A spring pulls the body to the wanted frame (bobbing by
+// OscFreq/OscMag) and the rocket flames follow the thrust.
+bool RigidEntityB19198::UpdatePod(float dt, RemoteStateData& data)
+{
+    auto* chair = linkedA ? static_cast<components::WheelchairComponent*>(linkedA->GetComponent(kComp_Wheelchair))
+                          : nullptr;
+    if (!chair)
+        return true;   // NOTE: the console assumes a user with a chair
+    const ape::ApeTArray<Entity*>& pods = chair->launched;
+
+    // Bobbing offset in the pod's current rotation.
+    ape::Matrix34 rotation;
+    CopyRotation(rotation, transform);
+    const float t = TimeInState(0);
+    const float* freq = g_bRemoteOscFreq.Get();
+    const float* mag = g_bRemoteOscMag.Get();
+    const ape::Vec3 bob{ape::FastSin(freq[0] * kTwoPi * t) * mag[0], ape::FastSin(freq[1] * kTwoPi * t) * mag[1],
+                        ape::FastSin(freq[2] * kTwoPi * t) * mag[2], 0.0f};
+    ape::Matrix34 wanted;
+    ape::Matrix34FromRotationTranslation(wanted, rotation, bob);
+
+    const uint8_t podState = GetState(1);
+    if (podState == kPod_Follow) {
+        // A target no other pod has taken.
+        auto* targeting = static_cast<components::TargetingComponent*>(EntityComponent01(linkedA));
+        for (Entity* target = targeting ? targeting->NextTarget(0, nullptr) : nullptr; target;
+             target = targeting->NextTarget(0, target)) {
+            if (!target->HasTypeBit(1) || static_cast<ScriptedEntity*>(target)->IsDead())
+                continue;
+            bool taken = false;
+            for (Entity* pod : pods)
+                taken = taken || (IsPodRemote(pod) && static_cast<RigidEntityB19198*>(pod)->linkedB == target);
+            if (!taken) {
+                SetLinkedB(target);
+                SetState(1, kPod_Attack);
+                return false;
+            }
+        }
+
+        // No target: this pod's place on the ring of idle pods.
+        int count = 0;
+        int index = -1;
+        for (Entity* pod : pods) {
+            if (!IsPodRemote(pod) || pod->GetState(0) != kRemote_Armed || pod->GetState(1) != kPod_Follow)
+                continue;
+            if (pod == this)
+                index = count;
+            ++count;
+        }
+        const float* ring = g_bRemotePodOffset.Get();
+        ape::Vec3 point = V3Add(wanted.translation, {0.0f, ring[1], ring[0] + float(count) * ring[2], 0.0f});
+        if (count > 0) {   // NOTE: the console divides without the check
+            ape::Matrix34 turn;
+            ape::Matrix34RotationY(float(index) * kTwoPi / float(count), turn);
+            ape::Matrix34TransformPointInPlace(point, turn);
+        }
+        ape::Matrix34TransformPointInPlace(point, linkedA->transform);
+        wanted.translation = point;
+        wanted.yAxis = kUp;
+        wanted.zAxis = V3Sub(linkedA->transform.translation, point);
+        wanted.xAxis = V3Normalized(V3Cross(kUp, wanted.zAxis));
+        wanted.zAxis = V3Cross(wanted.xAxis, kUp);
+    } else if (podState == kPod_Attack) {
+        if (!linkedB || static_cast<ScriptedEntity*>(linkedB)->IsDead() || !linkedB->IsAlive()) {
+            SetLinkedB(nullptr);
+            SetState(1, kPod_Follow);
+            return false;
+        }
+        const ape::Vec3 aim = linkedB->GetAimPoint();
+        // Frame at the target facing the user.
+        ape::Matrix34 atTarget;
+        ape::Matrix34FromRotationTranslation(atTarget, kIdentityFrame, aim);
+        atTarget.zAxis = V3Sub(linkedA->transform.translation, aim);
+        const float distance = V3Length(atTarget.zAxis);
+        if (distance > g_bRemoteRange.At(0)) {
+            SetLinkedB(nullptr);
+            SetState(1, kPod_Follow);
+            return false;
+        }
+        atTarget.xAxis = V3Normalized(V3Cross(atTarget.yAxis, atTarget.zAxis));
+        atTarget.zAxis = V3Cross(atTarget.xAxis, atTarget.yAxis);
+
+        // Hover PodAttackOffset away from the target (at most 0.8 of the way back).
+        const float back = std::min(distance * 0.8f, g_bRemotePodAttackOffset.At(0));
+        ape::Vec3 point = V3Add(wanted.translation, {0.0f, g_bRemotePodAttackOffset.At(1), back, 0.0f});
+        ape::Matrix34TransformPointInPlace(point, atTarget);
+        wanted.translation = point;
+        wanted.zAxis = V3Sub(aim, point);
+        wanted.xAxis = V3Cross(kUp, wanted.zAxis);
+        wanted.yAxis = V3Cross(wanted.zAxis, wanted.xAxis);
+        ape::Matrix34NormalizeAxes(wanted);
+
+        // Fire when reloaded, in range and facing the target.
+        if (data.projectileDef && data.fireTimer <= 0.0f) {
+            const ape::Vec3 toTarget = V3Sub(aim, transform.translation);
+            const float range = g_bRemoteRange.At(1);
+            if (V3Dot(toTarget, toTarget) <= range * range
+                && ape::AngleFromCosine(V3Dot(transform.zAxis, wanted.zAxis))
+                       <= float(g_bRemoteFireAngleMax) * kDegToRad) {
+                auto* rocketDef = static_cast<PhysicalEntityDef*>(data.projectileDef);
+                ape::Matrix34 muzzle = transform;
+                const float speed = rocketDef->field_DC;   // NOTE: launch speed of the projectile (from this use)
+                const LaunchAtSpeedQuery query(muzzle.translation, {0.0f, 0.0f, 0.0f, 0.0f}, aim,
+                                               linkedB->GetVelocity(), speed, rocketDef->FallAcceleration(), 7,
+                                               false);
+                float flightTime = 0.0f;
+                LaunchAtSpeed(query, muzzle.zAxis, flightTime);
+                muzzle.xAxis = V3Cross(muzzle.yAxis, muzzle.zAxis);
+                muzzle.yAxis = V3Cross(muzzle.zAxis, muzzle.xAxis);
+                ape::Matrix34NormalizeAxes(muzzle);
+                SpawnProjectile(speed, data.projectileDef, linkedA, muzzle, muzzle.zAxis, GetRenderId(), nullptr,
+                                nullptr, true);
+                data.fireTimer = float(g_bRemoteReloadTime);
+            }
+        }
+    }
+
+    // Spring towards the wanted position (PodSpringPos: stiffness, damping,
+    // maximum) ...
+    const float* springPos = g_bRemotePodSpringPos.Get();
+    ape::Vec3 pull = V3Scale(V3Sub(wanted.translation, transform.translation), springPos[0]);
+    float length = V3Length(pull);
+    if (length > springPos[2])
+        pull = V3Scale(pull, springPos[2] / length);
+    const float invDt = 1.0f / dt;
+    pull = V3Sub(pull, V3Scale(RigidBodyLinearVelocity(rigidBody), invDt * springPos[1]));
+
+    // ... and towards the wanted rotation (PodSpringRot; the maximum in
+    // degrees per second).
+    ape::Quat turn;
+    ape::QuatFromMatrix34(turn, wanted);
+    ape::Quat current;
+    ape::QuatFromMatrix34(current, transform);
+    ape::Quat inverse;
+    ape::QuatInverse(inverse, current);
+    ape::QuatMulInPlace(turn, inverse);
+    ape::Vec3 twist{};
+    QuatToEuler(turn, twist.x, twist.y, twist.z);
+    const float* springRot = g_bRemotePodSpringRot.Get();
+    twist = V3Scale(twist, springRot[0]);
+    length = V3Length(twist);
+    const float maxTurn = springRot[2] * kDegToRad;
+    if (length * dt > maxTurn)
+        twist = V3Scale(twist, maxTurn / (length * dt));
+    twist = V3Sub(twist, V3Scale(RigidBodyAngularVelocity(rigidBody), invDt * springRot[1]));
+
+    RigidBodyApplyImpulse(rigidBody, V3Scale(pull, RigidBodyMass(rigidBody) * dt));
+    RigidBodyApplyAngularImpulse(rigidBody, V3Scale(twist, dt));
+
+    // Rocket flames: thrust against gravity along each nozzle, with a
+    // random flicker (RocketRate: flicker, gain, maximum emit rate).
+    const ape::Vec3 thrust = V3Sub(pull, {0.0f, PhysicsWorldGravity(), 0.0f, 0.0f});
+    const float* rate = g_bRemoteRocketRate.Get();
+    for (uint32_t i = 0; i < data.podCount; ++i) {
+        ape::world::ApeObj* emitter = data.pods[i];
+        const ape::Vec3 nozzle = emitter->GetWorld().yAxis;
+        const float value = ape::RandomRange(0.0f, rate[0], ape::g_gameRandom) - V3Dot(thrust, nozzle) * rate[1];
+        const float emitRate = std::max(0.0f, std::min(value, rate[2]));
+        if (auto* emitterDef = static_cast<ape::world::ApeEmitterDef*>(emitter->GetDef()))
+            if (emitterDef->m_particleDef)
+                emitterDef->m_particleDef->emitRate = emitRate;
+    }
+    data.fireTimer -= dt;
+    return true;
 }
 
 } // namespace entity

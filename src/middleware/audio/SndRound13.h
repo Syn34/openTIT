@@ -184,10 +184,9 @@ struct StreamSettings {
     uint32_t words[11];
 };
 // One sub-stream slot of a stream (0x2E0 bytes).
+// Each one is a file descriptor record (stream_2B8 = the owning stream).
 struct SubStream {
-    uint8_t pad_0[0x2B8];
-    struct Stream* owner_2B8;
-    uint8_t pad_2BC[0x2DC - 0x2BC];
+    StreamDesc desc;
     uint8_t field_2DC;  // NOTE: starts at 30
     uint8_t pad_2DD[3];
 };
@@ -214,9 +213,13 @@ struct Stream {
     uint8_t pad_1E0C[0x1E20 - 0x1E0C];
     StreamSettings settings_1E20;   // envelope times (adsr::AdsrTimes)
     float field_1E4C;               // NOTE: starts at 1.0
-    uint8_t pad_1E50[0x1E5C - 0x1E50];
+    uint8_t pad_1E50[0x1E54 - 0x1E50];
+    // File descriptor records the stream holds (each may own a MIDI buffer).
+    StreamDesc* desc_1E54;
+    StreamDesc* desc_1E58;
     StreamDesc* desc_1E5C;
-    uint8_t pad_1E60[0x1E68 - 0x1E60];
+    StreamDesc* desc_1E60;
+    uint8_t pad_1E64[0x1E68 - 0x1E64];
     int32_t state_1E68;  // 10: waiting for the parse of a queued file, then 11
     uint8_t pad_1E6C[0x1E79 - 0x1E6C];
     uint8_t numChannels_1E79;
@@ -258,6 +261,9 @@ struct Stream {
     void Init(const StreamParams& params, uint32_t userData);
     // Clears the stream state (channels, sub-streams, MIDI player, default envelope).
     void Reset();
+    // Frees the MIDI buffers of the stream's descriptors and queued sub-streams, stops
+    // its synced/queued sounds and resets it; returns the last free error (0 when none).
+    int32_t Release();
 };
 // Logs the path and format of the stream a root handler plays.
 void DumpStreamInfo(StreamHandler* handler);

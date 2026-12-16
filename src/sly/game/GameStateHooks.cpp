@@ -4,6 +4,7 @@
 #include "sly/save/SaveGame.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
+#include "sly/components/TargetingComponent.h"
 #include "ape/world/ApeRegions.h"
 #include "agl/AglSceneDraw.h"
 #include "agl/AglParticleEmitter.h"
@@ -165,7 +166,13 @@ bool CharacterDefHasAbility(const entity::Entity* character, uint32_t bit)
 {
     return character->def && character->def->HasBit(bit);
 }
-components::TargetingComponent* CharacterTargetList(entity::Entity*) { return nullptr; }
+// The character's targeting component sits in its third cached component
+// slot, returned by virtual slot 94 (0x00738354 Character::GetComponent194).
+components::TargetingComponent* CharacterTargetList(entity::Entity* character)
+{
+    return static_cast<components::TargetingComponent*>(
+        static_cast<entity::Character*>(character)->GetComponent194());
+}
 bool CharacterInteractEnabled(entity::Entity*) { return false; }
 // Definitions of the interactable entities (type bit 6) keep their
 // interaction switches at +0x1C4.

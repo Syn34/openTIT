@@ -57,6 +57,14 @@ struct EntityHitRecord {
                    const ape::Vec3& direction, const ape::Vec3& direction2, float damage, float push, bool side31,
                    bool side30, const components::CombatAttack* attack);
 
+    // A blast hit (category 2): `source` (marked FromPlayer when it is a
+    // player), reaction, damage bits, optionally deferrable, centre, the
+    // box half extents (zero: a sphere), outer and inner radius, damage,
+    // push strength, the group of the blast's owner and byte +0x38; the
+    // push direction starts as world up (0x00757D20).
+    void SetBlast(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable, const ape::Vec3& center,
+                  const ape::Vec3& halfExtents, float outerRadius, float innerRadius, float damage, float force,
+                  uint32_t group, uint8_t field38);
     // Category (bits 13-15 of the flags). NOTE: the meaning of the
     // categories is not decoded; 3 is the plain knockback hit.
     int Category() const { return flags >> 13; }
@@ -93,15 +101,16 @@ struct EntityHitRecord {
         const void* otherCollidable;     // +0x34 Havok collidable of the other body
     };
     struct Blast {                       // category 2
-        uint32_t field_20[4];
+        uint32_t field_20[4];            // +0x20 box half extents (x, y, z; zero: a sphere)
         float outerRadius;               // +0x30
         float innerRadius;               // +0x34 full damage inside
-        uint32_t field_38;
+        uint32_t field_38;               // +0x38 NOTE: only the top byte is written (SetBlast)
         float damage;                    // +0x3C
         float force;                     // +0x40 push strength
         uint32_t field_44[3];
         ape::Vec3 pushDirection;         // +0x50
         float distance;                  // +0x60 of the receiver from the centre
+        uint32_t group;                  // +0x64 collision group of the blast's owner
     };
     struct Projectile {                  // category 4
         uint32_t field_20[5];

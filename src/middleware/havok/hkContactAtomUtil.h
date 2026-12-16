@@ -9,6 +9,8 @@
 
 namespace hk {
 
+class DynamicsContactMgr;
+
 // hkpSimpleContactConstraintDataInfo
 struct SimpleContactConstraintDataInfo {
     std::uint16_t flags = 0;
@@ -53,7 +55,7 @@ class SimpleContactConstraintData : public ReferencedObject {
 public:
     // Starts with room for 4 points; at most what fits in a 0xD00-byte atom.
     SimpleContactConstraintData(void* constraintInstance, const ContactBodyView& bodyA,
-                                const ContactBodyView& bodyB);
+                                const ContactBodyView& bodyB, DynamicsContactMgr* contactMgr = nullptr);
     // Returns the atom block to the heap.
     ~SimpleContactConstraintData();
 
@@ -62,6 +64,9 @@ public:
     void* m_constraint = nullptr;                    // +0x24
     SimpleContactConstraintAtom* m_atom = nullptr;   // +0x28
     int m_atomSize = 0;                              // +0x2C
+    // The contact manager this data belongs to. On the console the data is a member of
+    // its hkpSimpleConstraintContactMgr (at +0x14), so the manager is found by address.
+    DynamicsContactMgr* m_contactMgr = nullptr;
 };
 
 } // namespace hk

@@ -167,18 +167,32 @@ void ShutdownSampleRegistry(SampleRegistry* reg);
 int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, uint32_t* attrA, uint32_t* attrB, uint32_t* attrC);
 
 // ---- voice pools --------------------------------------------------------------------------
+// Fault report a voice's DSP job leaves for the PPU (flags are set by the SPU side).
+struct VoiceFaultStatus {
+    enum : uint32_t { kBadParameter = 0x20, kOutOfScratchpad = 0x40, kOutOfWorkarea = 0x80, kDeadlineMiss = 0x100 };
+    std::atomic<uint32_t> flags_0;
+    int32_t voiceIndex_4;
+    uint32_t pad_8[2];
+    uint32_t module_10;  // module index << 24 | version << 16 | GUID
+    uint32_t pad_14;
+    uint32_t value_18;   // atom index, allocation size or time base ticks missed
+};
 struct PoolVoice {  // 0x30 bytes
     uint8_t pad_0[0x10];
     uint8_t* params_10;
-    uint32_t pad_14;
+    VoiceFaultStatus* faults_14;
     mod::ModuleVoice* voice_18;
     uint8_t pad_1C[0x14];
 };
-struct VoicePool {
-    mod::ModuleLayout* layout_18;
+struct VoicePool {  // a rack unit's voice pool
+    mod::ModuleLayout* layout_18;  // plugin class (name at +8)
+    char name_1C[0x20];            // NOTE: rack unit name; length unknown
     PoolVoice* voices_90;
     uint32_t count_98;
 };
+// Logs and clears each fault the voice's DSP job reported (bad parameter, scratchpad or
+// work area exhausted, output deadline missed).
+void ReportVoiceFaults(VoicePool* pool, PoolVoice* voice);
 // Clears from every voice of `pool` the instance links that point at voices of `other`.
 void UnlinkPoolVoices(VoicePool* pool, const VoicePool* other);
 

@@ -1,49 +1,47 @@
-// hkpStaticCompoundShape: a bounding-volume tree over a fixed set of shape instances.
-// The port only needs the storage the shape owns so it can be torn down: the instance
-// list (each instance holds a counted reference to its child shape), the per-instance
-// extra info, the table of disabled shape keys and the static AABB tree nodes.
+// hkpStaticCompoundShape: a static shape made of instances of other shapes, each placed
+// by its own transform. A shape key holds the instance index in its top bits (above
+// numBitsForChildShapeKey) and, for instances of container shapes, the child's key
+// in the low bits.
 #pragma once
 #include <cstdint>
+#include <vector>
 
-#include "middleware/havok/hkArray.h"
-#include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
-#include "middleware/havok/hkShapeKeyTable.h"
 
 namespace hk {
 
-class StaticCompoundShape : public ReferencedObject, public ShapeContainer {
+class StaticCompoundShape : public Shape, public ShapeContainer {
 public:
-    // One placed child: a transform (qs, 48 bytes), the child shape and padding.
     struct Instance {
-        float transform[12];
-        const ReferencedObject* shape;
-        std::uint32_t filterInfo;
-        std::uint32_t childFilterInfoMask;
-        std::uint32_t userData;
+        QsTransform transform;                 // +0x00 (flags in the translation's w, +0x0C)
+        std::uint32_t flags = 0;               // bit 0: the instance's filter info is used as is
+        const Shape* shape = nullptr;          // +0x30
+        std::uint32_t filterInfo = 0;          // +0x34
+        std::uint32_t childFilterInfoMask = 0; // +0x38: bits of a child's filter info kept
+        std::uintptr_t userData = 0;           // +0x3C
     };
-    static_assert(sizeof(float) * 12 == 0x30, "shape follows the transform");
+    static constexpr std::uint32_t kFlagUseInstanceFilterOnly = 1u;
 
-    // The static tree stores compressed 6-byte nodes.
-    struct TreeNode {
-        std::uint8_t aabb[5];
-        std::uint8_t hiData;
-    };
+    const ShapeContainer* getContainer() const override { return this; }
 
-    ~StaticCompoundShape() override;
-    // Deleting destructor: tear down and return the object's bytes to the heap.
-    static void destroyAndFree(StaticCompoundShape* shape);
-    // The same two destructors entered through the shape-container interface: step
-    // back from the secondary base to the full object first.
-    static void destroyFromContainer(ShapeContainer* container);
-    static void destroyAndFreeFromContainer(ShapeContainer* container);
+    int getNumChildShapes() const override;
+    ShapeKey getFirstKey() const override;
+    ShapeKey getNextKey(ShapeKey key) const override;
+    std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+    // NOTE: the console hands out the child wrapped with the instance transform; the
+    // port returns the instance's (or its container's) child shape itself.
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
+
+    std::int8_t m_numBitsForChildShapeKey = 0;   // +0x18
+    ShapeKey m_childShapeKeyMask = 0;            // +0x1C
+    std::vector<Instance> m_instances;           // +0x20
 
 private:
-    std::uint8_t m_shapeHeader[0x18 - 0x0C]; // hkpShape / hkpBvTreeShape fields (not used)
-    Array<Instance> m_instances;
-    Array<std::uint16_t> m_instanceExtraInfos;
-    ShapeKeyTable m_disabledLargeShapeKeyTable;
-    Array<TreeNode> m_treeNodes;
+    int instanceOf(ShapeKey key) const { return int(key >> m_numBitsForChildShapeKey); }
+    ShapeKey instanceKey(int index) const { return ShapeKey(index) << m_numBitsForChildShapeKey; }
+    // First key of instance `index` and those after it, kInvalidShapeKey past the end.
+    ShapeKey firstKeyFrom(int index) const;
 };
 
 } // namespace hk

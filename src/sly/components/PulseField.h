@@ -41,9 +41,28 @@ public:
     // and 13) are woken with no velocity, get the body's gravity factor
     // back and are marked (field_270 bit 19); then the lists are emptied.
     void ReleaseAll();
+    // Shared steps of both Update implementations.
+    // Advances the on/off cycle: the owner's anim script goes to `onState`
+    // when a new period starts and to `offState` the frame the field goes
+    // off. Returns false while the field is off (everything is released) or
+    // when the field never cycles (period 0).
+    bool AdvanceCycle(float dt, uint32_t onState, uint32_t offState);
+    // Marks every tracked entity unseen, then re-adds (AddEntity) the living
+    // entities (type bit 1, not type bit 6) whose bodies overlap the box
+    // around the owner (radius sideways and down, radius + 4 up).
+    void CollectEntities(float dt);
+    // Drops entities that were not seen this frame, are dead or no longer
+    // alive; returns, per kept entity, the velocity change that pulls it back
+    // to where it entered (10 * displacement minus its current velocity).
+    void DropStaleEntities(ape::ApeTArray<ape::Vec3>& corrections);
+    // Drops entities that just entered unless a ray 3 m straight down from
+    // them hits the owner (they must be standing on the field's body).
+    void DropUnsupportedEntities();
+    void RemoveEntityAt(uint32_t index);
+
     ape::ApeTArray<entity::Entity*> affected;   // 0x40
     ape::ApeTArray<ape::Vec3> impulses;         // 0x54 NOTE: position when the entity entered
-    ape::ApeTArray<int32_t> states;             // 0x68 2: just entered, 1: seen again. NOTE: names assumed
+    ape::ApeTArray<int32_t> states;             // 0x68 0: not seen this frame, 1: seen again, 2: just entered
     ape::ApeTArray<float> phases;               // 0x7C random 0-5 s
 };
 
@@ -52,7 +71,9 @@ public:
     explicit MagNetComponent(const MagNetComponentDesc* desc);
     ~MagNetComponent() override;
     void OnListenerMessage(const ListenerMessage& msg) override;
-    // TODO(0x002B31F8 MagNetComponent::Update): pulls bodies in range.
+    // Slot 6: while on, holds the entities standing on the net still and
+    // makes them sway around the point where they entered.
+    void Update(float dt) override;
 };
 
 class SpeedBoostComponent : public PulseFieldComponent {
@@ -60,7 +81,9 @@ public:
     explicit SpeedBoostComponent(const SpeedBoostComponentDesc* desc);
     ~SpeedBoostComponent() override;
     void OnListenerMessage(const ListenerMessage& msg) override;
-    // TODO(0x002B5848 SpeedBoostComponent::Update): boosts characters in range.
+    // Slot 6: while on, pushes the entities standing on the pad back
+    // towards the point where they entered.
+    void Update(float dt) override;
 };
 
 } // namespace components

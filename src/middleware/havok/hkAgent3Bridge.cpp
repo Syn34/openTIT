@@ -93,4 +93,48 @@ void createZombie(AgentEntry* entry, BridgeData* data, ContactPointId id)
     data->agent->createZombie(id);
 }
 
+
+
+namespace {
+// The dispatcher stores generic agent3 entry points; these unwrap the bridge's data.
+AgentEntry* bridgeEntry(hk::AgentEntry* entry) { return reinterpret_cast<AgentEntry*>(entry); }
+BridgeData* bridgeData(void* data) { return static_cast<BridgeData*>(data); }
+} // namespace
+
+// @func 0x008847A8 hkAgent3Bridge::registerAgent3
+int registerAgent3(CollisionDispatcher& dispatcher)
+{
+    Agent3Funcs funcs;
+    funcs.create = [](const Agent3Input& input, hk::AgentEntry* entry, void* freeMemory) -> void* {
+        return create(input, bridgeEntry(entry), bridgeData(freeMemory));
+    };
+    funcs.destroy = [](hk::AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraintOwner& owner,
+                       const CollisionDispatcher* d) { destroy(bridgeEntry(entry), bridgeData(data), mgr, owner, d); };
+    funcs.removePoint = [](hk::AgentEntry* entry, void* data, std::uint16_t id) {
+        removePoint(bridgeEntry(entry), bridgeData(data), id);
+    };
+    funcs.commitPotential = [](hk::AgentEntry* entry, void* data, std::uint16_t id) {
+        commitPotential(bridgeEntry(entry), bridgeData(data), id);
+    };
+    funcs.createZombie = [](hk::AgentEntry* entry, void* data, std::uint16_t id) {
+        createZombie(bridgeEntry(entry), bridgeData(data), id);
+    };
+    funcs.updateFilter = [](hk::AgentEntry* entry, void* data, const CdBody& a, const CdBody& b,
+                            const CollisionInput& input, CollisionConstraintOwner& owner) {
+        updateFilter(bridgeEntry(entry), bridgeData(data), a, b, input, owner);
+    };
+    funcs.invalidateTim = [](hk::AgentEntry* entry, void* data, const CollisionInput& input) {
+        invalidateTim(bridgeEntry(entry), bridgeData(data), input);
+    };
+    funcs.warpTime = [](hk::AgentEntry* entry, void* data, float oldTime, float newTime, const CollisionInput& input) {
+        warpTime(bridgeEntry(entry), bridgeData(data), oldTime, newTime, input);
+    };
+    funcs.process = [](const Agent3ProcessInput& input, hk::AgentEntry* entry, void* data, Vector4* normal,
+                       ProcessCollisionOutput& output) -> void* {
+        return process(input, bridgeEntry(entry), bridgeData(data), normal, output);
+    };
+    funcs.isPredictive = true;
+    return dispatcher.registerAgent3(funcs, CollisionDispatcher::kAllShapeTypes, CollisionDispatcher::kAllShapeTypes);
+}
+
 } // namespace hk::Agent3Bridge

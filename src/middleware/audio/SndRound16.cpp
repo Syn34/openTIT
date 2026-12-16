@@ -13,6 +13,7 @@
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndValloc.h"
+#include "platform/Platform.h"
 
 namespace snd::r16 {
 
@@ -314,6 +315,43 @@ struct InstanceLink {
 };
 InstanceLink* Links(const PoolVoice& v) { return reinterpret_cast<InstanceLink*>(v.params_10 + 0x18); }
 }  // namespace
+
+// @func 0x0070F2C0 ReportVoiceFaults
+void ReportVoiceFaults(VoicePool* pool, PoolVoice* voice) {
+    VoiceFaultStatus& st = *voice->faults_14;
+    const char* unit = pool->name_1C;
+    const char* pluginClass = pool->layout_18->name_8;
+    const uint32_t guid = st.module_10 & 0xFFFF;
+    auto clear = [&st](uint32_t bit) { st.flags_0.fetch_and(~bit); };
+    if (st.flags_0.load() & VoiceFaultStatus::kBadParameter) {
+        mod::BrbLog(1, "\tRackUnit:   %s \n\tPluginClass:   %s \n\tReason:   BAD VOICE PARAMETER! \n\tVoice index:   %d \n"
+                  "\tModule index:   %d \n\tModule version:   %d \n\tModule GUID:   0x%04x\n\tAtom index:   %d\n",
+               unit, pluginClass, st.voiceIndex_4, st.module_10 >> 24, (st.module_10 >> 16) & 0xFF, guid,
+               st.value_18);
+        clear(VoiceFaultStatus::kBadParameter);
+    }
+    if (st.flags_0.load() & VoiceFaultStatus::kOutOfScratchpad) {
+        mod::BrbLog(0, "\tRackUnit:   %s \n\tPluginClass:   %s \n\tReason:   OUT OF SCRATCHPAD MEMORY! \n\tVoice index:   %d \n"
+                  "\tModule GUID:   0x%04x\n\tAlloc size:   %d\n",
+               unit, pluginClass, st.voiceIndex_4, guid, st.value_18);
+        clear(VoiceFaultStatus::kOutOfScratchpad);
+    }
+    if (st.flags_0.load() & VoiceFaultStatus::kOutOfWorkarea) {
+        mod::BrbLog(0, "\tRackUnit:   %s \n\tPluginClass:   %s \n\tReason:   OUT OF WORKAREA MEMORY! \n\tVoice index:   %d \n"
+                  "\tModule GUID:   0x%04x\n\tAlloc size:   %d\n",
+               unit, pluginClass, st.voiceIndex_4, guid, st.value_18);
+        clear(VoiceFaultStatus::kOutOfWorkarea);
+    }
+    if (st.flags_0.load() & VoiceFaultStatus::kDeadlineMiss) {
+        const double missedMs = static_cast<double>(st.value_18) * 1000.0 /
+                                static_cast<double>(plat::GetTimeBaseFrequency());
+        mod::BrbLog(1, "\tRackUnit:   %s \n\tPluginClass:   %s \n\tReason:   BRB OUTPUT DRIVER DEADLINE MISS! \n"
+                  "\tVoice index:   %d \n\tModule GUID:   0x%04x\n\tMissed by:   %.3f ms\n",
+               unit, pluginClass, st.voiceIndex_4, guid, missedMs);
+        clear(VoiceFaultStatus::kDeadlineMiss);
+    }
+}
+
 
 // @func 0x0070F100 UnlinkPoolVoices
 void UnlinkPoolVoices(VoicePool* pool, const VoicePool* other) {

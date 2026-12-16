@@ -68,7 +68,9 @@ public:
                                   CdPointCollector& collector) {}
     virtual void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                             CdPointCollector& collector, CdPointCollector* startCollector) {}
-    // NOTE: slot 7 is assumed to be updateShapeCollectionFilter (not yet confirmed).
+    // NOTE: on the console slot 7 is processCollision and slot 9 updateShapeCollectionFilter
+    // (confirmed by the hkAgent3Bridge forwarders); the port's declaration order differs and
+    // does not matter.
     virtual void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                              CollisionConstraintOwner& owner) {}
     // Tells the agent its pair is going away; the agent deletes itself (slot 8).
@@ -106,6 +108,8 @@ public:
     void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                     CdPointCollector& collector, CdPointCollector* startCollector) override;
 
+    // Registers the agent for (transform, any) and, flipped, (any, transform).
+    static void registerAgent(CollisionDispatcher& dispatcher);
     // The dispatcher's create function: the child agent is made right away.
     static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
     // Agent-less versions: the dispatcher's static function for the child's type.
@@ -150,6 +154,8 @@ public:
                                      CollisionConstraintOwner& owner) override;
     void cleanup(CollisionConstraintOwner& owner) override;
 
+    // Registers the agent for (bv, any) and, flipped, (any, bv).
+    static void registerAgent(CollisionDispatcher& dispatcher);
     // The dispatcher's create function: an agent for the bounding volume right away,
     // none for the child yet.
     static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);

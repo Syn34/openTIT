@@ -140,6 +140,7 @@ bool ThrownBySelf(Entity* thrown, Entity* entity) { (void)thrown; (void)entity; 
 void* HitOtherBody(const EntityHitRecord& hit) { (void)hit; return nullptr; }
 bool RigidBodyIsKeyframed(void* body) { return RigidBodyMotionType(body) == kMotionType_Keyframed; }
 uint32_t HitOtherCollisionLayer(const EntityHitRecord& hit) { (void)hit; return 0; }
+// @func 0x00757BF8 RigidBodyMass
 float RigidBodyMass(void* body)
 {
     // hkpRigidBody::getMass (0x00922918): fixed and keyframed bodies have no

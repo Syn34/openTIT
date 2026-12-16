@@ -315,9 +315,6 @@ BufferPairF2C740::~BufferPairF2C740() {
     first_4.Release();
 }
 
-// @func 0x00707120 TwinBufferOwners::~TwinBufferOwners
-// Runs the member destructors (each releases its heap array).
-TwinBufferOwners::~TwinBufferOwners() = default;
 
 // @func 0x00628640 BufferAndBlockF2C138::~BufferAndBlockF2C138  (deleting destructor)
 BufferAndBlockF2C138::~BufferAndBlockF2C138() {

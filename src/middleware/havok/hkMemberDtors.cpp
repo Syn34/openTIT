@@ -480,9 +480,25 @@ void destroyPhysicsData(void* obj) { destroyImage<PhysicsDataImage>(obj); }
 // @func 0x009DEF78 hkpPhysicsData::~hkpPhysicsData (deleting)
 void destroyAndFreePhysicsData(void* obj) { destroyAndFreeImage<PhysicsDataImage>(obj); }
 // @func 0x0092CC88 hkpPhysicsSystem::~hkpPhysicsSystem
+// @func 0x0092CF78 hkpPhysicsSystem::~hkpPhysicsSystem (out-of-line copy called by subclasses)
 void destroyPhysicsSystem(void* obj) { destroyImage<PhysicsSystemImage>(obj); }
 // @func 0x0092C960 hkpPhysicsSystem::~hkpPhysicsSystem (deleting)
 void destroyAndFreePhysicsSystem(void* obj) { destroyAndFreeImage<PhysicsSystemImage>(obj); }
+
+namespace {
+// hkpPhysicsSystemWithContacts: a physics system plus the saved contact agents
+// (hkpSerializedAgentNnEntry references) between its bodies.
+struct PhysicsSystemWithContactsImage : PhysicsSystemImage {
+    std::uint32_t userData;      // +0x3C
+    bool active;                 // +0x40
+    ReferenceList contacts;      // +0x44
+    ~PhysicsSystemWithContactsImage() { contacts.releaseAll(); }
+};
+} // namespace
+// @func 0x009DD840 hkpPhysicsSystemWithContacts::~hkpPhysicsSystemWithContacts
+void destroyPhysicsSystemWithContacts(void* obj) { destroyImage<PhysicsSystemWithContactsImage>(obj); }
+// @func 0x009DD928 hkpPhysicsSystemWithContacts::~hkpPhysicsSystemWithContacts (deleting)
+void destroyAndFreePhysicsSystemWithContacts(void* obj) { destroyAndFreeImage<PhysicsSystemWithContactsImage>(obj); }
 
 namespace {
 // hkpSerializedDisplayMarkerList: the display markers.
@@ -789,6 +805,7 @@ struct FirstPersonGunImage {
 };
 } // namespace
 // @func 0x009E1040 hkpFirstPersonGun::~hkpFirstPersonGun
+// @func 0x009E0BE8 hkpFirstPersonGun::~hkpFirstPersonGun (out-of-line copy called by the gun subclasses)
 void destroyFirstPersonGun(void* obj) { destroyImage<FirstPersonGunImage>(obj); }
 // @func 0x009E0F18 hkpFirstPersonGun::~hkpFirstPersonGun (deleting)
 void destroyAndFreeFirstPersonGun(void* obj) { destroyAndFreeImage<FirstPersonGunImage>(obj); }

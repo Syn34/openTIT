@@ -296,7 +296,8 @@ void Mover::ApplyStop(const replay::StopSpec& spec) {
     if (mode == kMoverModePuppet) goalPendingInPuppet_409 = true;
     if (mode == kMoverModeCustomLink || mode == kMoverModePuppet) return;
 
-    const replay::StopSpec request = spec;  // NOTE: the original copies two bytes (+0x3F7/+0x3F8)
+    replay::StopSpec request = spec;  // the goal's two stop bytes (+0x3F7/+0x3F8)
+    request.stopRequested = goal_3BC.stop_3B.b != 0;
     if (EnsureOnGraph()) {
         if (mode == r23::BehaviourSlots::kWalker) {
             behaviours_2F4.walker_4->Stop(request);

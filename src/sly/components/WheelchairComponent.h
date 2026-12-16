@@ -3,11 +3,11 @@
 // launches (one of six remote entity definitions) and the abilities it
 // blocks while it is busy.
 //
-// The update (0x002BCD90) is not ported.
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
 #include "sly/entity/Entity.h"
+#include "sly/components/Components.h"
 
 #include "ape/memory/ApeTArray.h"
 
@@ -19,6 +19,8 @@ namespace sly {
 namespace entity { class EntityDef; }
 namespace objects { struct PhysicsBody; }
 namespace components {
+
+class AnimComponent;
 
 class WheelchairComponent : public entity::EntityComponent {
 public:
@@ -87,7 +89,33 @@ public:
     // EntityComp.Wheelchair.Remote.BombPocket.AwardNumBombs (0x002BCADC).
     void CountPocketedBomb() const;
 
+    // Slot 6: the arm animations (deploy, out, retract) and weights, the
+    // remote type from the owner's abilities, the remote gadget's modes
+    // (launch, aim or drive, throw, recall), the abilities blocked while
+    // the chair is busy, the remotes' detonation, the shield (bought with
+    // the power meter) and the debug text (0x002BCD90).
+    void Update(float dt) override;
+
+    // Remote modes (bits 15-22 of the flags).
+    enum RemoteMode : uint32_t {
+        kMode_Idle    = 0,   // nothing out: watches the buttons
+        kMode_Spawn   = 1,   // spawn the remote at the arm once the arm is out
+        kMode_Hold    = 2,   // the arm holds the remote (aiming, or the owner drives it)
+        kMode_Throw   = 3,   // throw (or drop) the remote
+        kMode_Cancel  = 4,   // drop the remote in the arm, arm back to idle
+    };
+    // Arm animation states (Arm::state).
+    enum ArmState : uint8_t {
+        kArm_Stowed     = 0,
+        kArm_Deploying  = 1,
+        kArm_Out        = 2,
+        kArm_Retracting = 3,
+    };
+
     uint32_t Mode() const { return (flags >> 15) & 0xFF; }
+    // Step of the current mode (bits 7-14).
+    uint32_t Phase() const { return (flags >> 7) & 0xFF; }
+    void SetPhase(uint32_t phase) { flags = (flags & ~(0xFFu << 7)) | ((phase & 0xFF) << 7); }
     uint32_t RemoteType() const { return (flags >> 23) & 0xFF; }
 
     // Flags (+0x180).
@@ -95,7 +123,11 @@ public:
         kFlag_AbilitiesBlocked = 0x1,   // the chair blocked some of the owner's abilities
         kFlag_ResetWheels      = 0x2,   // wheel hubs restart from identity turned by the camber
         kFlag_WheelsActive     = 0x4,   // UpdatePose rolls the wheels
-        kFlag_UseMask          = 0x78,  // bits 3-6. NOTE: meaning unknown
+        kFlag_TriggerHeld      = 0x08,  // the detonate button is held (triggerTime runs)
+        kFlag_ThrowPressed     = 0x10,  // while driving: the throw button went down
+        kFlag_Quick            = 0x20,  // the remote was picked up / recalled: no throw animation or velocity
+        kFlag_Driven           = 0x40,  // launched without the throw button held: the owner drives the remote
+        kFlag_UseMask          = 0x78,  // bits 3-6
         kFlag_AltWheels        = 0x80000000u,   // second entry of the Wheel.Radius/Camber tuning pairs
     };
 
@@ -142,14 +174,29 @@ public:
     objects::PhysicsBody* body = nullptr;         // +0x140 the chair's rigid body
     ape::ApeAnimScriptInstance* script = nullptr; // +0x144 the chair's animation script
     ape::ApeTArray<entity::Entity*> launched{4};  // +0x148 entities the chair launched
-    uint8_t field_15C[0x14] = {};
+    uint8_t field_15C[0x04] = {};
+    ape::Vec3 throwVelocity{};                    // +0x160 velocity the remote is thrown with
     entity::EntityDef* remoteDef = nullptr;       // +0x170 definition of the chosen remote gadget
     entity::Entity* remote = nullptr;             // +0x174 the remote gadget out now
-    uint32_t field_178 = 0;                       // +0x178
+    float triggerTime = 0.0f;                     // +0x178 how long the detonate button has been held
     float chairBoneZ = 0.0f;                      // +0x17C chair bone's model z at the last post-update
     uint32_t flags = kNoRemote << 23;             // +0x180
-    uint16_t field_184 = 0;                       // +0x184 NOTE: bit 15 cleared by the constructor, role unknown
+    uint16_t field_184 = 0;                       // +0x184 bit 15: the shield is up (kShieldUp)
+    static constexpr uint16_t kShieldUp = 0x8000;
     int16_t chairBone = -1;                       // +0x186
+
+private:
+    // Parts of Update (inline on the console). RunRemoteMode runs one step
+    // of the remote mode and returns true when the (new) mode should run
+    // again this frame; `busy` collects whether the chair blocks abilities.
+    bool RunRemoteMode(const ControlComponent::Input& input, AnimComponent* anim, bool& busy);
+    void SpawnRemote();
+    bool HoldDriven(const ControlComponent::Input& input, AnimComponent* anim, bool& busy);
+    bool HoldAimed(const ControlComponent::Input& input, AnimComponent* anim, bool& busy);
+    void ReachForTarget();
+    void ReleaseRemote();
+    void UpdateShield(float dt);
+    void UpdateDetonation(const ControlComponent::Input& input, float dt);
 };
 
 } // namespace components

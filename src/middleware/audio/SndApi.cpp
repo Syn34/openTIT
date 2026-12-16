@@ -293,6 +293,36 @@ void DropEffectUnlessSticky(hand::SoundInstance* instance, uint32_t kind) {
 }
 }  // namespace
 
+// @func 0x006D5EE0 SndPlaySoundByIndexEx
+uint32_t SndPlaySoundByIndexEx(SoundBank* bank, int16_t index, const hand::SoundParams* params,
+                               uint32_t userData) {
+    if (!bank || index < 0 || !params) {
+        InvalidParameter(0xF48);
+        return 0;  // NOTE: the original carries on unless its abort-on-error flag is clear
+    }
+    if (params->field_0 != 0xDC)  // the block's size member
+        ErrorPrintf("%s(%d) : update to set size member.\n", "src/common/api.cpp", 0xF4E);
+    r8::ApiSynthLock();
+    if (Header(bank)->magic_0 != kBankMagic) {
+        ErrorPrintf("%s(%d) : Unsupported bank format.\n", "src/common/api.cpp", 0xF56);
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    if (index >= Header(bank)->soundCount_16) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    // 12-byte sound entries: volume byte, group, default pan (degrees).
+    const auto* entry = static_cast<const uint8_t*>(BankSoundTable(bank)) + index * 12;
+    const float volume = small3::ControllerCurve(static_cast<int8_t>(entry[0]), 0);
+    int16_t pan;
+    std::memcpy(&pan, entry + 2, sizeof(pan));
+    const uint32_t handle = PlayBankSound(bank, index, static_cast<int8_t>(entry[1]), volume,
+                                          static_cast<uint32_t>(WrapDegrees(pan)), params, userData);
+    r8::ApiSynthUnlock();
+    return handle;
+}
+
 // @func 0x006D612C SndSetSoundParams
 // Applies a parameter block to a playing sound and its children: effects driving the
 // changed parameters are dropped and the matching voice updates are queued. Returns the

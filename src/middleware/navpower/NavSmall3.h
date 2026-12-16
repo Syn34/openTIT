@@ -183,6 +183,8 @@ struct Mat44 {
     float m[4][4];
 };
 void BuildAffine(Mat44& out, const Vec3& x, const Vec3& y, const Vec3& z, const Vec3& t);
+// General 4x4 product for row vectors: out = first * then (apply `first`, then `then`).
+void ConcatTransforms(Mat44& out, const Mat44& then, const Mat44& first);
 
 // Cursor over the payload items of the `index`-th section of a section table.
 struct Section {

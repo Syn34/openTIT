@@ -120,6 +120,14 @@ void* BentleyDefCreateBody(const char* bodyName, float friction, float restituti
 // inertia for `mass`, filter word 6 and quality type 6.
 void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, float friction, float gravityFactor,
                                  float linearDamping, float angularDamping);
+// The Bentley ship's own body (inline in CompoundEntity::PostUpdate
+// 0x00170E90, hkpRigidBody 0x0091E100 from a filled hkpRigidBodyCinfo): a
+// unit sphere (hkpSphereShape 0x0089FE70) of mass 1 with sphere inertia
+// (0x00A03958), no damping, no gravity, restitution 0, quality type 5,
+// filter word `filterInfo`, named `name`.
+// NOTE: the cinfo fields (+0x9C gravity factor, +0xA8 restitution) are
+// mapped from the Havok 2011 layout as best understood.
+void* CompoundShipCreateBody(uint32_t filterInfo, const char* name);
 // Radius of a body's sphere shape (0 for other shapes).
 float RigidBodySphereRadius(void* body);
 // Phantoms (hkpSimpleShapePhantom 0x0092A718 with a sphere shape at the
@@ -196,6 +204,9 @@ void* RigidBodyConstraint(void* body, int index);
 // world (0x00930B70).
 uint32_t RigidBodyFilterInfo(void* body);
 void RigidBodySetFilterInfo(void* body, uint32_t info);
+// Stores the filter word on the body's collidable (+0x24, word +0x08)
+// without re-filtering; used on bodies about to enter a world.
+void RigidBodyStoreFilterInfo(void* body, uint32_t info);
 // Gravity of the game physics world (game world +0x1281D4, float +0x54).
 float PhysicsWorldGravity();
 // Gravity of the physics world a body is in (hkpWorld::setGravity 0x0092D2A8
@@ -241,6 +252,9 @@ void RigidBodyApplyForce(void* body, float dt, const ape::Vec3& force);
 // Wakes the body and applies `impulse` at the world point `point`
 // (hkpMotion::applyPointImpulse, motion slot 22).
 void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape::Vec3& point);
+// Wakes the body and applies an angular impulse (hkpMotion::applyAngularImpulse,
+// motion slot 23).
+void RigidBodyApplyAngularImpulse(void* body, const ape::Vec3& impulse);
 // Wakes the body and sets its linear velocity (motion slot 17).
 void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity);
 // Linear velocity (+0x1B0) and centre of mass (+0x140) of the body's motion.

@@ -15,10 +15,20 @@ class World;
 
 namespace hk {
 
+struct WorldListenerLists;
+
 // hkpSimulation: the single-threaded step driver.
 class Simulation : public ReferencedObject {
 public:
     explicit Simulation(sly::physics::World* world);
+
+    // hkpStepResult
+    enum StepResult : std::uint32_t { StepSuccess = 0 };
+    // Moves the frame time up to the physics time (or to the time the caller asked to
+    // simulate until, when that is earlier; a target within the snap distance of the
+    // physics time is taken as reached). Once the target is reached, the world's
+    // post-simulation listeners are told.
+    StepResult advanceTime();
 
     std::uint32_t m_determinismCheckFrameCounter = 0;
     sly::physics::World* m_world = nullptr;
@@ -28,6 +38,8 @@ public:
     float m_simulateUntilTime = -1.0f;        // no limit
     float m_frameMarkerPsiSnap = 1.0e-4f;
     std::uint32_t m_previousStepResult = 0;   // HK_STEP_RESULT_SUCCESS
+    // The world's listener lists (the console reaches them through its hkpWorld).
+    WorldListenerLists* m_listeners = nullptr;
 };
 
 // hkpDefaultWorldMaintenanceMgr: rebases the simulation clock before float precision

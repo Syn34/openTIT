@@ -1,0 +1,71 @@
+// hkAgent1nMachine: the agent stream used when one body meets the many children of another
+// (a convex shape against a list, a mesh, a bv tree...). Each child pair gets an entry
+// (header + agent3 data) in a track of fixed-size sectors; the machine walks the track and
+// calls the dispatcher's agent3 funcs for each entry.
+#pragma once
+#include <cstdint>
+
+#include "middleware/havok/hkAgent3Bridge.h"
+#include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkCollisionInput.h"
+
+namespace hk {
+
+// hkAgent3::StreamCommand values as they appear in an entry's low command bits.
+// NOTE: commands 2/3/6 carry the agent data right after the 16-byte header; 4/5 are the
+// TIM ("time of impact") variants with a time + separating normal in front of the data.
+enum StreamCommand : std::uint8_t {
+    kStreamNull = 0,             // padding: skip `size` bytes
+    kStreamEnd = 1,              // end of the track
+    kStreamCallFlipped = 2,
+    kStreamCallAgent3 = 3,
+    kStreamCallWithTim = 4,
+    kStreamCallWithTimFlipped = 5,
+    kStreamCall = 6,
+    kStreamTransformFlag = 8,
+};
+
+// hkpAgent1nMachineEntry: the 16-byte header of one child pair's entry.
+struct Agent1nEntry : AgentEntry {
+    std::uint32_t shapeKeyA;     // +0x04 the children this entry is for (-1: none)
+    std::uint32_t shapeKeyB;     // +0x08
+    float timeOfSeparatingNormal; // +0x0C TIM entries only
+};
+
+// hkpAgent1nMachineTimEntry: a TIM entry; the agent data follows the separating normal.
+struct Agent1nTimEntry : Agent1nEntry {
+    Vector4 separatingNormal;    // +0x10
+};
+
+// hkpAgent1nSector: 512 bytes, a byte count followed by the packed entries.
+struct Agent1nSector {
+    static constexpr int kSize = 0x200;
+    std::int32_t bytesAllocated;
+    std::uint8_t pad[12];
+    std::uint8_t data[kSize - 16];
+};
+static_assert(sizeof(Agent1nSector) == Agent1nSector::kSize);
+
+// hkpAgent1nTrack: the sectors of one track, in stream order.
+struct Agent1nTrack {
+    class SectorArray : public Array<Agent1nSector*> {
+    public:
+        // Drops the entries without releasing the storage.
+        void clearKeepStorage() { m_size = 0; }
+    };
+    SectorArray sectors;
+};
+
+// Starts an empty track: one sector holding just the end marker.
+void agent1nMachineCreate(Agent1nTrack& track);
+// Destroys every entry's agent, frees the sectors and the sector array.
+void agent1nMachineDestroy(Agent1nTrack& track, const CollisionDispatcher& dispatcher, ContactMgr* mgr,
+                           CollisionConstraintOwner& owner);
+// Moves the TIM entries' time base from oldTime to newTime and lets each agent do the same.
+void agent1nMachineWarpTime(Agent1nTrack& track, float oldTime, float newTime, const CollisionInput& input);
+// Forgets all TIMs (time -1, zero separating normal) and tells each agent.
+void agent1nMachineInvalidateTim(Agent1nTrack& track, const CollisionInput& input);
+// The input with the two bodies swapped: aTb inverted, the relative linear motion negated.
+void agent1nMachineFlipInput(const Agent3ProcessInput& in, Agent3ProcessInput& out);
+
+} // namespace hk

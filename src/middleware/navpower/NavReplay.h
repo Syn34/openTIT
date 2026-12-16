@@ -134,6 +134,9 @@ struct DesiredMotion {
 };
 struct StopSpec {
     bool stopImmediately;
+    // NOTE: not part of the replayed spec: the mover hands its goal's stop bytes on, the
+    // second of which (always set) tells the walker a stop was requested.
+    bool stopRequested = false;
 };
 struct SpursData {
     const void* spurs;

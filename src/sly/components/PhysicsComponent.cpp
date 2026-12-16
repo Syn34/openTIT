@@ -8,7 +8,9 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/game/GameMath.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/physics/CharacterContacts.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsResources.h"
 #include "sly/physics/PhysicsWorld.h"
 
 #include "ape/math/ApeMatrixOps.h"
@@ -171,29 +173,259 @@ ape::Vec3 GroundVelocityOf(const physics::Body* ground)
 
 } // namespace
 
+namespace {
+
+constexpr float kDegToRad = 0.0174532924f;
+constexpr uint32_t kProp_EdgeGrabAbility = 0x89EEC189u;   // "EdgeGrab": edges of the body can be grabbed
+constexpr uint32_t kProp_NoEdgeGrab = 0xB96D7A4Au;        // the body's edges are never grabbed (tag mode 0)
+constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+constexpr uint16_t kNoAdjacentFace = 0xFFFFu;
+// Contacts with an owner of this entity type do not count towards the ground friction.
+constexpr uint32_t kEntityType_NoGroundFriction = 3;
+
+ape::Vec3 V3Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+ape::Vec3 V3Add(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
+ape::Vec3 V3Scale(const ape::Vec3& a, float s) { return {a.x * s, a.y * s, a.z * s, 0.0f}; }
+float V3Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+ape::Vec3 V3Neg(const ape::Vec3& a) { return {-a.x, -a.y, -a.z, 0.0f}; }
+ape::Vec3 V3Cross(const ape::Vec3& a, const ape::Vec3& b)
+{
+    ape::Vec3 out;
+    ape::Vec3Cross(out, a, b);
+    return out;
+}
+ape::Vec3 V3Normalized(ape::Vec3 v)
+{
+    ape::Vec3Normalize(v);
+    return v;
+}
+
+// Point of the segment [a, b] nearest `p`.
+ape::Vec3 ClosestOnSegment(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& p)
+{
+    const ape::Vec3 ab = V3Sub(b, a);
+    if (V3Dot(ab, V3Sub(b, p)) <= 0.0f)
+        return b;
+    const float along = V3Dot(ab, V3Sub(a, p));
+    if (along >= 0.0f)
+        return a;
+    return V3Sub(a, V3Scale(ab, along / V3Dot(ab, ab)));
+}
+
+// Unit normal of a triangle (corner order as the console builds it).
+ape::Vec3 TriangleNormal(const ape::Vec3 corner[3])
+{
+    return V3Normalized(V3Cross(V3Sub(corner[1], corner[0]), V3Sub(corner[2], corner[1])));
+}
+
+// Whether the ledges of `body` may be grabbed under Entity.Character.EdgeGrab.TagMode:
+// 0 all but bodies marked NoEdgeGrab, 1 only bodies with the EdgeGrab ability,
+// 3 none, anything else all.
+bool EdgeGrabAllowed(const physics::Body& body)
+{
+    switch (g_characterEdgeGrabTagMode.Get()) {
+    case 3:  return false;
+    case 0:  return !body.HasProperty(kProp_NoEdgeGrab);
+    case 1:  return body.HasProperty(kProp_EdgeGrabAbility);
+    default: return true;
+    }
+}
+
+// Edge-grab face of a mesh body for triangle key `key`, null when the body has
+// no edge data or the face no grabbable edges.
+const physics::EdgeFace* FindEdgeFace(const physics::Body& body, uint32_t key)
+{
+    const auto* data = reinterpret_cast<const physics::EdgeData*>(
+        static_cast<uintptr_t>(body.GetProperty(physics::kProp_EdgeData, 0)));
+    if (!data)
+        return nullptr;
+    const auto it = std::lower_bound(data->faces.begin(), data->faces.end(), key,
+                                     [](const physics::EdgeFace& face, uint32_t k) { return face.FaceKey() < k; });
+    if (it == data->faces.end() || it->FaceKey() != (key & 0x1FFFu))
+        return nullptr;
+    return &*it;
+}
+
+} // namespace
+
 // @func 0x0026B670 PhysicsComponent::CheckSupport
-// NOTE: the console runs the character body's contact collector over the
-// last step and takes the support plane from the touched triangles
-// (normals rebuilt from their vertices); the PC character model's support
-// query stands in for it.
+// The character body's support query for this step, then the ground state
+// (+0x110 onwards) taken from it:
+//   * the contacts of the body; in the air (with input flag 0x00800000) only
+//     contacts low under the body count (below size.x * sin(SupportSlopeMax)
+//     and within that radius around the up axis), none left = no support;
+//   * bit 30 (supportContact): supported or sliding; bit 29 (groundBit29):
+//     sliding, a surface steeper than GroundSlopeMax or zero ground friction;
+//     bit 31 (hasGround) with ground point, normal, stick distance and the
+//     ground velocity in the owner's time scale;
+//   * the ground friction (the mean over the contacts, leaving out owners of
+//     entity type 3), ground body and surface material of the contact
+//     nearest the feet;
+//   * with input flag 0x00800000, the ledge for the edge grab (bit 28,
+//     atLedge): the first contact on a body whose ledges may be grabbed
+//     (TagMode) that sits on a mesh triangle with grabbable edges gives the
+//     point of the nearest such edge, the edge direction (ledgeAlong) and
+//     the horizontal direction away from the face (field_180); a contact on
+//     another shape whose normal is no steeper than NormalYCosMax gives the
+//     shape's extent along the contact's horizontal normal. ledgeBody is the
+//     body it belongs to.
+// Returns whether the body has support (supported or sliding).
+// NOTE: the console reads the contacts kept by hkpCharacterRigidBody; the PC
+// rebuilds them (physics::CollectCharacterContacts) and takes the support
+// state from the PC character model. When none of a face's grabbable edges
+// is near enough the console still uses an uninitialised edge; the port
+// takes no ledge from that contact.
 bool PhysicsComponent::CheckSupport(float dt)
 {
     (void)dt;
-    hasGround = false;
-    if (!body || !body->InWorld())
+    groundMaterial = 0;
+    if (!body || !body->InWorld()) {
+        supportContact = false;
+        groundBit29 = false;
+        atLedge = false;
         return false;
+    }
+
     character.SetBody(body);
     const physics::CharacterSupport support = character.CheckSupport();
-    if (!support.supported)
+    int state = support.supported ? 2 : (support.touching ? 1 : 0);   // hkpSurfaceInfo::SupportedState
+
+    std::vector<physics::CharacterContact> contacts;
+    physics::CollectCharacterContacts(*body, character.Settings().up,
+                                      character.Settings().supportDistance + character.Settings().skinWidth,
+                                      contacts);
+
+    const bool edgeGrabChecks = (input.flags & 0x00800000u) != 0;
+    if (edgeGrabChecks && MovementMode() == kPhysMode_Air && state != 0) {
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, rotation, position);
+        const float limit = CollisionSize().x * ape::FastSin(g_physicsSupportSlopeMax.Get() * kDegToRad);
+        contacts.erase(std::remove_if(contacts.begin(), contacts.end(),
+                                      [&](const physics::CharacterContact& c) {
+                                          ape::Vec3 local;
+                                          ape::Matrix34InvTransformPoint(local, c.position, frame);
+                                          return local.y >= limit ||
+                                                 local.x * local.x + local.z * local.z >= limit * limit;
+                                      }),
+                       contacts.end());
+        if (contacts.empty())
+            state = 0;
+    }
+
+    supportContact = state != 0;
+    groundBit29 = state == 1;
+    atLedge = false;
+    if (!supportContact)
         return false;
+
     hasGround = true;
+    groundStickDistance = support.distance;
+    groundPoint = V3Sub(position, V3Scale(kWorldUp, support.distance));
     groundNormal = support.normal;
-    groundBody = support.ground;
-    field_144 = -1;
-    field_148 = support.ground ? support.ground->Friction() : 0.5f;
-    groundPoint = support.point;
-    heightAboveGround = 0.0f;
-    field_150 = GroundVelocityOf(support.ground);
+    const float invTimeScale = 1.0f / timeScale;
+    field_150 = V3Scale(GroundVelocityOf(support.ground), invTimeScale);
+    if (groundNormal.y < ape::FastCos(input.groundSlopeMax * kDegToRad))
+        groundBit29 = true;
+
+    // Ground friction, body and material from the contacts.
+    const ape::Vec3 centre = BodyCenter();
+    const ape::Vec3 feet = V3Sub(centre, V3Scale(supportOffset, CollisionSize().y));
+    float frictionSum = 0.0f;
+    float nearest = FLT_MAX;
+    for (const physics::CharacterContact& contact : contacts) {
+        const entity::Entity* owner = physics::OwnerEntity(contact.other);
+        if (!owner || !owner->HasTypeBit(kEntityType_NoGroundFriction))
+            frictionSum += contact.other->Friction();
+        const ape::Vec3 d = V3Sub(contact.position, feet);
+        const float distSq = V3Dot(d, d);
+        if (distSq < nearest) {
+            nearest = distSq;
+            groundBody = contact.other;
+            groundMaterial = uint32_t(contact.other->GetProperty(kProp_SurfaceMaterial, 0));
+        }
+    }
+    field_148 = contacts.empty() ? 0.0f : frictionSum / float(contacts.size());
+
+    if (edgeGrabChecks) {
+        const float normalYCosMax = g_characterEdgeGrabNormalYCosMax.Get();
+        for (const physics::CharacterContact& contact : contacts) {
+            if (atLedge)
+                break;
+            physics::Body& other = *contact.other;
+            if (other.Friction() == 0.0f || !EdgeGrabAllowed(other))
+                continue;
+            const physics::Shape& shape = other.GetShape();
+            const ape::Matrix34 shapeFrame = physics::ShapeWorldFrame(other);
+            const ape::Vec3 rayFrom = V3Add(contact.position, V3Scale(contact.normal, 0.5f));
+            const ape::Vec3 rayTo = V3Sub(contact.position, V3Scale(contact.normal, 0.5f));
+
+            if (shape.kind == physics::ShapeKind::Mesh) {
+                const int triangle = physics::RayMeshTriangle(shape, shapeFrame, rayFrom, rayTo);
+                if (triangle < 0)
+                    continue;
+                const physics::EdgeFace* face = FindEdgeFace(other, shape.mesh->triangles[size_t(triangle)].key);
+                if (!face)
+                    continue;
+                ape::Vec3 corner[3];
+                physics::MeshTriangleCorners(shape, shapeFrame, size_t(triangle), corner);
+                const ape::Vec3 faceNormal = TriangleNormal(corner);
+
+                int edge = -1;
+                float best = FLT_MAX;
+                ape::Vec3 ledgePoint{};
+                for (int e = 0; e < 3; ++e) {
+                    if (!face->ValidEdge(e))
+                        continue;
+                    const ape::Vec3 q = ClosestOnSegment(corner[e], corner[(e + 1) % 3], contact.position);
+                    const ape::Vec3 d = V3Sub(contact.position, q);
+                    if (V3Dot(d, d) < best) {
+                        best = V3Dot(d, d);
+                        edge = e;
+                        ledgePoint = q;
+                    }
+                }
+                if (edge < 0)
+                    continue;
+                field_160 = ledgePoint;
+                ledgeAlong = V3Normalized(V3Sub(corner[(edge + 1) % 3], corner[edge]));
+                field_180 = V3Normalized(V3Cross(ledgeAlong, kWorldUp));
+                atLedge = true;
+
+                // Point field_180 away from the face: past the neighbouring face's
+                // normal blend, or away from the centre of an open edge's face.
+                const uint16_t adjacent = face->adjacent[edge];
+                const int neighbour = adjacent == kNoAdjacentFace ? -1 : shape.mesh->FindKey(adjacent);
+                if (neighbour >= 0) {
+                    ape::Vec3 other3[3];
+                    physics::MeshTriangleCorners(shape, shapeFrame, size_t(neighbour), other3);
+                    if (V3Dot(field_180, V3Add(faceNormal, TriangleNormal(other3))) < 0.0f)
+                        field_180 = V3Neg(field_180);
+                } else {
+                    const ape::Vec3 centroid = V3Scale(V3Add(V3Add(corner[0], corner[1]), corner[2]), 0.33333334f);
+                    if (V3Dot(field_180, V3Sub(ledgePoint, centroid)) < 0.0f)
+                        field_180 = V3Neg(field_180);
+                }
+            } else {
+                float fraction = 1.0f;
+                ape::Vec3 hitNormal;
+                if (!physics::RayShape(rayFrom, rayTo, shape, other.Transform(), fraction, hitNormal))
+                    continue;
+                if (contact.normal.y > normalYCosMax)
+                    continue;
+                const ape::Vec3 away = V3Normalized({contact.normal.x, 0.0f, contact.normal.z, 0.0f});
+                field_180 = away;
+                const float reach = physics::ShapeMaximumProjection(shape, shapeFrame, away);
+                field_160 = V3Add(contact.position, V3Scale(away, reach - V3Dot(away, contact.position)));
+                ledgeAlong = V3Cross(away, kWorldUp);
+                atLedge = true;
+            }
+            if (atLedge)
+                ledgeBody = &other;
+        }
+    }
+
+    if (field_148 == 0.0f)
+        groundBit29 = true;
     return true;
 }
 

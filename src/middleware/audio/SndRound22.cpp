@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndMisc.h"
@@ -168,3 +169,43 @@ float TanF(float x) { return std::tan(x); }
 float CosF(float x) { return std::cos(x); }
 
 }  // namespace snd::r22
+
+namespace snd::r13 {
+
+namespace {
+// Returns a descriptor's MIDI buffer to the pool (FreeMidiBuffer inlined in the original).
+int32_t ReleaseDescMidiBuffer(StreamDesc* desc) {
+    if (!desc || !desc->midiBuffer_78) return 0;
+    MidiBufferUser holder{};
+    holder.buffer_78 = desc->midiBuffer_78;
+    const int32_t rc = FreeMidiBuffer(&holder);
+    desc->midiBuffer_78 = nullptr;
+    desc->flags_11 &= ~1u;
+    return rc;
+}
+}  // namespace
+
+// @func 0x007017A8 Stream::Release
+int32_t Stream::Release() {
+    int32_t result = 0;
+    for (StreamDesc* desc : {desc_1E54, desc_1E5C, desc_1E58, desc_1E60}) {
+        if (const int32_t rc = ReleaseDescMidiBuffer(desc)) result = rc;
+    }
+    small2::ClearContextIf(this);
+    if (syncedHandle_1EC0 != 0) r26::StopSoundHandle(syncedHandle_1EC0, 1);
+    if (queuedHandle_1E9C != 0) r26::StopSoundHandle(queuedHandle_1E9C, 1);
+
+    // Drain the queued sub-streams (at most all eight slots).
+    int32_t drainError = 0;
+    ms::RingIndex& ring = subStreamSet_6B8.ring_0;
+    for (int remaining = 8; !ring.IsEmpty() && remaining > 0; --remaining) {
+        if (const int32_t rc = ReleaseDescMidiBuffer(&subStreamSet_6B8.subStreams_10[ring.WriteSlot()].desc))
+            drainError = rc;
+        ring.AdvanceWrite();
+    }
+    if (drainError != 0) result = drainError;
+    Reset();
+    return result;
+}
+
+}  // namespace snd::r13

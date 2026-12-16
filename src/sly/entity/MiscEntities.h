@@ -65,6 +65,9 @@ public:
 EntityDef* CreateBentleyRemoteDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                   const EntityDef* parent);
 
+// Layer-0 state data of a remote (BentleyRemoteDef.cpp).
+struct RemoteStateData;
+
 // Bentley's remote gadget (XML class "BentleyRemote"): a scripted entity with
 // one rigid body built from its definition's sphere (vtable 0x00B19198 +
 // 0x00B1932C/0x00B19354; constructor 0x002040A0; spawned by
@@ -75,7 +78,9 @@ public:
     // placement's three flags).
     enum RemoteFlags : uint32_t {
         kRemote_GroupMask = 0x00FFFFFFu,
-        kRemote_NoPush    = 1u << 28,   // blasts do not push the body. NOTE: name from its use
+        kRemote_Flag25    = 1u << 25,   // the script plays state 0x00233246 once (cleared by the update). NOTE: set elsewhere
+        kRemote_Stuck     = 1u << 27,   // the remote stuck to something (see stick)
+        kRemote_Seeking   = 1u << 28,   // flies at the nearest enemy; blasts do not push it
         kRemote_Flag29    = 1u << 29,   // the script's "SEEKER" variable. NOTE: meaning from the name
         kRemote_Flag30    = 1u << 30,
         kRemote_Flag31    = 1u << 31,
@@ -138,12 +143,37 @@ public:
     Entity* linkedA = nullptr;   // +0x188 NOTE: entities held by the object (roles unknown)
     Entity* linkedB = nullptr;   // +0x18C
     uint32_t groupBits = 0;   // +0x190 bits 0-23: collision group, 29-31 RemoteFlags
-    ape::Vec3 field_1A0{};    // +0x1A0
-    ape::Vec4 field_1B0{0.0f, 0.0f, 0.0f, 1.0f};   // +0x1B0 NOTE: initialised from a constant read as the identity rotation
-    uint32_t field_1C0 = 0;   // +0x1C0
-    uint32_t field_1C4 = 0;   // +0x1C4
-    uint32_t field_1C8 = 0;   // +0x1C8
-    int16_t field_1CC = -1;   // +0x1CC
+    // Where the remote stuck to something (0x30-byte record at +0x1A0).
+    struct StickInfo {
+        // Nothing stuck: zero point, identity rotation, no entity, no bone.
+        // @func 0x007614B4 RigidEntityB19198::StickInfo::StickInfo
+        StickInfo() = default;
+        ape::Vec3 point{};                         // +0x00 NOTE: stick point (frame assumed: the stuck entity's)
+        ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10
+        Entity* entity = nullptr;                  // +0x20 entity the remote stuck to
+        uint32_t field_24 = 0;                     // +0x24
+        uint32_t field_28 = 0;                     // +0x28
+        int16_t bone = -1;                         // +0x2C NOTE: bone of the stuck entity (assumed from the -1 default)
+    };
+    // Slot 9: state 0 enters play their script state; updates of state 1
+    // (lifetime, seeking, pods), 2 (trigger), 3 (blast) and 4 (gone)
+    // (0x00204DD0).
+    bool OnMessage(const Message& message) override;
+    // Copies the stick record; true while the remote is stuck
+    // (kRemote_Stuck) (0x00761518).
+    bool GetStick(StickInfo& out) const;
+    // Replaces the user / the target entity, holding a reference to the
+    // new one and dropping the old one (0x00757B58 / 0x00757C9C).
+    void SetLinkedA(Entity* entity);
+    void SetLinkedB(Entity* entity);
+
+    StickInfo stick;          // +0x1A0
+
+private:
+    // Parts of OnMessage (inline on the console).
+    bool UpdateArmed(float dt);
+    bool UpdatePod(float dt, RemoteStateData& data);
+    void Explode(uint8_t type);
 };
 
 // Description of the radar guide definition (registry word 0x80).

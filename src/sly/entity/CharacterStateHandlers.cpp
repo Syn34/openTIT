@@ -13112,6 +13112,10 @@ bool Character::HurtFollowReaction(const StateMessage& msg)
         auto& input = physics->input;
         input.flags = (input.flags & ~kPhysInput_Frozen) | (reaction->Freezes() ? kPhysInput_Frozen : 0u);
         input.field_D8 = reaction->frictionScalar;
+        // An upward launch keeps air friction off as tuned (the same flag is
+        // set again below for every reaction).
+        if (reaction->KnockbackLaunch().y > 0.0f && objects::g_characterReactNoAirFriction.Get())
+            input.flags |= kPhysInput_AnimVelocity;
         if (reaction->UsesAnimVelocity() || reaction->UsesAnimRotation()) {
             const float dt = msg.dt;
             ape::Matrix34 motion = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},

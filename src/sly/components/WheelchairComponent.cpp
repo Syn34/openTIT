@@ -24,6 +24,19 @@
 #include "sly/entity/Awards.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/goals/JobManager.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/GamePlayer.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/Components.h"
+#include "sly/components/TargetingComponent.h"
+#include "sly/entity/MiscEntities.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/objects/EntityPlacements.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/memory/ApeDebugPrim.h"
+#include "ape/sys/ApeGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -718,6 +731,642 @@ void WheelchairComponent::PostUpdate(float dt)
         g_game->AddCallback(0, reinterpret_cast<void*>(&WheelchairComponent::PoseCallback), this, owner);
 }
 
+namespace {
+
+// Buttons (control actions) the chair reads.
+constexpr uint32_t kAction_Drive = 0x11;      // launch the remote and drive it / keep driving
+constexpr uint32_t kAction_Throw = 0x13;      // hold to aim with the arm, release to throw
+constexpr uint32_t kAction_Detonate = 0x1E;   // set the launched remotes off
+
+// Arm clips on kArmLayer.
+constexpr uint32_t kClip_ArmDeploy = 0xCCA71A06u;
+constexpr uint32_t kClip_ArmOut = 0x3F449F4Fu;        // looping
+constexpr uint32_t kClip_ArmRetract = 0x7607E27Eu;
+constexpr uint32_t kClip_ArmAim = 0xBADB9776u;        // looping, while driving
+constexpr uint32_t kClip_ThrowWindup = 0x1135D417u;
+constexpr uint32_t kClip_ThrowWindupDriven = 0x428CE4C5u;
+constexpr uint32_t kClip_ThrowRelease = 0x55A1D3D4u;
+constexpr uint32_t kClip_ThrowReleaseDriven = 0xF9E80142u;
+
+// Bone of the owner the remote is spawned and held at. NOTE: name unknown.
+constexpr uint32_t kBone_RemoteHold = 0x0408E092u;
+
+// Abilities (character ability indices).
+constexpr int kAbility_RemoteType1 = 0x63;    // 0x63-0x67: remote types 1-5 (the last usable one wins)
+constexpr int kAbility_RemoteType5 = 0x67;
+constexpr int kAbility_RemoteTrigger = 0x5C;  // the remotes can be set off (and stick: placement flag 1)
+constexpr int kAbility_RemoteMulti = 0x5D;    // more than one remote out (up to the definition's maxInstances)
+constexpr int kAbility_RemoteFlag2 = 0x61;    // placement flag 2. NOTE: meaning unknown
+constexpr int kAbility_KeepMoves = 0x60;      // abilities 2 and 4 stay usable while the chair is busy
+constexpr int kAbility_Shield = 0x69;
+constexpr int kAbility_HintDrive = 0x3B;      // HUD hint bits (SetAbilityBits3). NOTE: names from their use
+constexpr int kAbility_HintThrow = 0x3C;
+constexpr int kAbility_HintDetonate = 0x3D;
+// Abilities blocked while the chair is busy (the first two only without kAbility_KeepMoves).
+constexpr int kBusyBlockedOptional[] = {0x02, 0x04};
+constexpr int kBusyBlocked[] = {0x03, 0x2E, 0x0F, 0x36};
+
+// Remote type that has no driven launch and stays out while the button is
+// held (type 5). NOTE: its gadget is not named in the executable.
+constexpr uint32_t kRemoteType_Held = 5;
+
+// Character states of the owner. NOTE: names from their use here.
+constexpr uint8_t kState0_Normal = 0x00;
+constexpr uint8_t kState0_Moving = 0x01;
+constexpr uint8_t kState1_Normal = 0x00;
+constexpr uint8_t kState1_DriveRemote = 0x0C;   // the owner steers the remote (see DriveRemoteData)
+constexpr uint8_t kState2_DriveRemote = 0x02;
+// Remote states (layer 0).
+constexpr uint8_t kRemoteState_Thrown = 1;
+constexpr uint8_t kRemoteState_Detonate = 2;
+
+// Layer-1 state data of the owner while it drives a remote.
+struct DriveRemoteData {
+    uint8_t unknown[0x20];
+    ape::Vec3 velocity;           // +0x20 the remote's steering velocity (copied as the throw velocity)
+    uint8_t pad30[4];
+    float speed;                  // +0x34 launch speed
+    entity::Entity* remote;       // +0x38
+    uint8_t pad3C[4];
+    uint32_t flags;               // +0x40 NOTE: the chair sets the top three bits
+};
+
+// Shield script: variable holding the shield object, and its states.
+constexpr uint32_t kShieldVar_Object = 0x91BB1369u;
+constexpr uint32_t kShieldScript_On = 0x0F43E708u;
+constexpr uint32_t kShieldScript_Off = 0xD938F946u;
+// Collision layer of the shield body.
+constexpr uint32_t kShieldLayer = 9;
+
+// Owner class bit 0: the owner is a player character. NOTE: assumed from
+// its use (profile extras and the shield).
+constexpr uint64_t kClass_Player = 0x1;
+// Profile extra whose bit 1 gives the chair its alternative wheels.
+constexpr int kExtra_AltWheels = 3;
+
+constexpr float kAnimSpeed = 1.0f;
+constexpr float kAnimBlend = 0.25f;
+constexpr float kMinDt = 1e-05f;
+const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
+const ape::Vec3 kForward{0.0f, 0.0f, 1.0f, 0.0f};   // console 0x01164B70. NOTE: assumed +z
+const ape::Vec3 kUnitScale{1.0f, 1.0f, 1.0f, 0.0f};
+
+bool PlayArmClip(AnimComponent* anim, uint32_t clip, bool loop)
+{
+    return anim->PlayAnim(kAnimSpeed, kAnimBlend, 0.0f, 0.0f, clip, kArmLayer, loop, -1);
+}
+
+// A target the arm may reach for: a character whose controller (if any)
+// is busy and helpless, or calm and engaged, enough to be grabbed.
+bool ArmCanReach(entity::Entity* target)
+{
+    if (!target->HasTypeBit(3))
+        return false;
+    auto* brain = static_cast<levels::ai::AIController*>(target->listener);
+    if (!brain)
+        return true;
+    if (!brain->IsCalm() && !brain->IsEngaged())
+        return true;
+    return brain->IsHelpless();
+}
+
+} // namespace
+
+// @func 0x002BCD90 WheelchairComponent::Update
+void WheelchairComponent::Update(float dt)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    if (!character->field_17C)
+        return;
+    const auto* input = static_cast<const ControlComponent::Input*>(character->field_17C->DataBlockB());
+    auto* anim = static_cast<AnimComponent*>(owner->GetCharacterComponent());
+
+    // Player chairs show the alternative wheels with the profile extra.
+    if (owner->classBits & kClass_Player) {
+        const uint8_t profile = g_game->players[owner->PlayerSlot()].index;
+        const bool alt = (game::ProfileProgress(profile).extraStates[kExtra_AltWheels] & 0x2) != 0;
+        flags = alt ? (flags | kFlag_AltWheels) : (flags & ~kFlag_AltWheels);
+    }
+
+    // -- arm animation: deploy while an arm is wanted, retract when not.
+    const bool armWanted = arms[0].users > 0 || arms[1].users > 0;
+    auto setArmStates = [this](uint8_t state) {
+        for (Arm& arm : arms)
+            arm.state = state;
+    };
+    switch (arms[0].state) {
+    case kArm_Retracting:
+        if (anim->IsDone(kArmLayer, false))
+            setArmStates(kArm_Stowed);
+        [[fallthrough]];
+    case kArm_Stowed:
+        if (armWanted) {
+            PlayArmClip(anim, kClip_ArmDeploy, false);
+            setArmStates(kArm_Deploying);
+        }
+        break;
+    case kArm_Deploying:
+        if (!armWanted || anim->IsDone(kArmLayer, false)) {
+            PlayArmClip(anim, kClip_ArmOut, true);
+            setArmStates(kArm_Out);
+        }
+        break;
+    case kArm_Out:
+        if (!armWanted) {
+            PlayArmClip(anim, kClip_ArmRetract, false);
+            arms[0].state = kArm_Retracting;
+            arms[1].state = kArm_Retracting;
+        }
+        break;
+    default:
+        break;
+    }
+    // Arm weights ease towards their targets while out, to zero otherwise.
+    for (Arm& arm : arms) {
+        const float target = arm.state == kArm_Out ? arm.targetWeight : 0.0f;
+        arm.weight = ApproachExp(arm.weight, target, float(g_wheelchairArmGainInterp), dt);
+    }
+
+    // -- remote type follows the owner's abilities.
+    uint32_t type = 0;
+    for (int ability = kAbility_RemoteType1; ability <= kAbility_RemoteType5; ++ability)
+        if (character->AbilityUsable(ability))
+            type = uint32_t(ability - kAbility_RemoteType1 + 1);
+    if (type != RemoteType())
+        SetRemoteType(type);
+
+    // Launched remotes that are gone are let go.
+    for (uint32_t i = 0; i < launched.Count(); ++i) {
+        if (!launched[i]->IsAlive()) {
+            launched[i]->Release(false);
+            launched.RemoveAt(i);
+            --i;
+        }
+    }
+
+    if (remoteDef) {
+        // The owner left its normal states: whatever the chair holds is dropped
+        // (a held remote is thrown without a swing).
+        auto ownerFree = [this] {
+            const uint8_t s = owner->GetState(0);
+            return s == kState0_Normal || s == kState0_Moving;
+        };
+        auto abort = [this] {
+            if (Mode() == kMode_Hold) {
+                SetMode(kMode_Throw);
+                flags |= kFlag_Quick;
+            } else {
+                SetMode(kMode_Cancel);
+            }
+        };
+        if (Mode() != kMode_Idle && !ownerFree())
+            abort();
+        else if ((flags & kFlag_Driven) && (Mode() == kMode_Spawn || Mode() == kMode_Hold)
+                 && owner->GetState(0) != kState0_Normal)
+            abort();
+
+        bool busy = false;
+        while (RunRemoteMode(*input, anim, busy)) {
+        }
+
+        if (busy != ((flags & kFlag_AbilitiesBlocked) != 0)) {
+            if (!character->AbilityUsable(kAbility_KeepMoves))
+                for (int ability : kBusyBlockedOptional)
+                    character->SetAbilityBlocked(ability, busy);
+            for (int ability : kBusyBlocked)
+                character->SetAbilityBlocked(ability, busy);
+            flags = busy ? (flags | kFlag_AbilitiesBlocked) : (flags & ~kFlag_AbilitiesBlocked);
+        }
+    }
+
+    UpdateShield(dt);
+    UpdateDetonation(*input, dt);
+
+    if (g_debugDisplayWheelchair.Get()) {
+        static const uint8_t kWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // NOTE: the console colour (0x01164CA0) is set at start-up
+        const char* text = ape::TempFormat("EntityCompWheelchair %s:\nrstate: %d\narm0: %d arm1: %d",
+                                           ape::TempHexString(id), int(Mode()), int(arms[0].users),
+                                           int(arms[1].users));
+        ape::ApeDebug::AddText3D(1.0f, owner->transform.translation, text, kWhite);
+    }
+}
+
+bool WheelchairComponent::RunRemoteMode(const ControlComponent::Input& input, AnimComponent* anim, bool& busy)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    const uint32_t phase = Phase();
+
+    switch (Mode()) {
+    case kMode_Idle: {
+        const uint8_t state0 = owner->GetState(0);
+        if (state0 != kState0_Normal && state0 != kState0_Moving)
+            return false;
+        if (static_cast<const CombatComponent*>(entity::EntityComponent03(owner))->IsAttacking())
+            return false;
+        // Not while a gadget view is open.
+        const auto* gadget = static_cast<const BinocucomComponent*>(entity::EntityGadget(owner));
+        if (gadget && !gadget->IsPutAway())
+            return false;
+        int maxOut = 1;
+        if (character->AbilityUsable(kAbility_RemoteMulti))
+            maxOut = static_cast<const entity::BentleyRemoteDef*>(remoteDef)->maxInstances;
+        if (maxOut >= 0 && int(launched.Count()) >= maxOut)
+            return false;
+
+        const bool standing = owner->GetState(0) == kState0_Normal && owner->GetState(1) == kState1_Normal;
+        bool launch = false;
+        if (!input.IsHeld(kAction_Drive) && input.IsHeld(kAction_Throw)
+            && (!(flags & kFlag_Quick) || input.WentDown(kAction_Throw)))
+            launch = true;   // aim with the arm
+        else if (input.WentDown(kAction_Drive) && standing && RemoteType() != kRemoteType_Held)
+            launch = true;   // drive the remote
+        if (launch) {
+            SetMode(kMode_Spawn);
+            flags = input.IsHeld(kAction_Throw) ? (flags & ~kFlag_Driven) : (flags | kFlag_Driven);
+            return true;
+        }
+        character->SetAbilityBits3(kAbility_HintDrive, 1);
+        if (standing && RemoteType() != kRemoteType_Held)
+            character->SetAbilityBits3(kAbility_HintThrow, 1);
+        return false;
+    }
+
+    case kMode_Spawn:
+        if (!IsArmInState2(1))
+            return false;   // wait for the arm
+        SpawnRemote();
+        return true;
+
+    case kMode_Hold:
+        if (!remote || !remote->IsAlive()) {
+            SetMode(kMode_Cancel);
+            return true;
+        }
+        if (flags & kFlag_Driven)
+            return HoldDriven(input, anim, busy);
+        return HoldAimed(input, anim, busy);
+
+    case kMode_Throw:
+        if (phase == 0) {
+            if (!(flags & kFlag_Quick)) {
+                arms[1].state = kArm_Out;
+                PlayArmClip(anim, (flags & kFlag_Driven) ? kClip_ThrowWindupDriven : kClip_ThrowWindup, false);
+            }
+            SetPhase(1);
+            return true;
+        }
+        if (phase == 1) {
+            if (!remote || !remote->IsAlive()) {
+                SetMode(kMode_Cancel);
+                return true;
+            }
+            if (!(flags & kFlag_Quick) && !anim->IsDone(kArmLayer, false))
+                return false;
+            ReleaseRemote();
+            busy = false;
+            if (!(flags & kFlag_Quick))
+                PlayArmClip(anim, (flags & kFlag_Driven) ? kClip_ThrowReleaseDriven : kClip_ThrowRelease, false);
+            SetPhase(2);
+            return true;
+        }
+        if (phase == 2) {
+            if ((flags & kFlag_Quick) || anim->IsDone(kArmLayer, false) || input.WentDown(kAction_Drive)
+                || input.IsHeld(kAction_Throw)) {
+                PlayArmClip(anim, kClip_ArmOut, true);
+                SetMode(kMode_Idle);
+                return true;
+            }
+        }
+        return false;
+
+    case kMode_Cancel:
+        if (owner->GetState(0) == kState0_Normal && owner->GetState(1) == kState1_DriveRemote)
+            owner->SetState(1, kState1_Normal);
+        SetMode(kMode_Idle);
+        SetArmValue(1, 0.0f, false);
+        if (remote) {
+            remote->Release(false);
+            if (remote->IsAlive()) {
+                remote->SetVisible(false, true, true, true);
+                remote->Release(true);
+            }
+            remote = nullptr;
+        }
+        flags &= ~(kFlag_Driven | kFlag_Quick);
+        busy = false;
+        return false;
+
+    default:
+        return false;
+    }
+}
+
+// Mode 1 once the arm is out: the remote is spawned at the hold bone (named
+// "<owner>_WCR<n>"), held by the owner and, when driven, handed to the
+// owner's drive state.
+void WheelchairComponent::SpawnRemote()
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    const char* name = ape::TempFormat("%s_WCR%02d", owner->GetDebugName(), int(launched.Count()));
+    const ape::Matrix34 at = owner->BoneTransformByName(kBone_RemoteHold, true, true);
+
+    objects::PhysicalSettings physical;
+    objects::RigidEntityB19198Placement placement(name, remoteDef, nullptr, at, kUnitScale, true, false, 0, physical,
+                                                  owner, RemoteType() != kRemoteType_Held,
+                                                  character->AbilityUsable(kAbility_RemoteTrigger),
+                                                  character->AbilityUsable(kAbility_RemoteFlag2));
+    ape::Matrix34NormalizeAxes(placement.transform);
+    remote = remoteDef->Spawn(&placement);
+    remote->AddRef();
+
+    entity::EntityChildLink link(remote);
+    link.partName = kBone_RemoteHold;
+    const float* offset = g_wheelchairRemoteOffset.Get();
+    link.offset = {offset[0], offset[1], offset[2], 0.0f};
+    link.flags = (link.flags & ~entity::kChild_KeepOnDetach) | entity::kChild_RestoreState;
+    owner->AttachChild(link);
+
+    if (flags & kFlag_Driven) {
+        owner->SetState(1, kState1_DriveRemote);
+        if (auto* data = reinterpret_cast<DriveRemoteData*>(owner->StateData(1))) {
+            data->remote = remote;
+            data->flags |= 0xE0000000u;
+            data->speed = Length(throwVelocity);
+        }
+        owner->SetState(2, kState2_DriveRemote);
+    }
+    SetMode(kMode_Hold);
+    flags &= ~(kFlag_ThrowPressed | kFlag_Quick);
+}
+
+// Mode 2 while the owner drives the remote: hold the drive button to keep
+// going; a throw press throws it.
+bool WheelchairComponent::HoldDriven(const ControlComponent::Input& input, AnimComponent* anim, bool& busy)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    if (!input.IsHeld(kAction_Drive) || owner->GetState(0) != kState0_Normal
+        || owner->GetState(1) != kState1_DriveRemote) {
+        SetMode(kMode_Cancel);
+        return true;
+    }
+    if (const auto* data = reinterpret_cast<const DriveRemoteData*>(owner->StateData(1)))
+        throwVelocity = data->velocity;
+    if (input.WentDown(kAction_Throw))
+        flags |= kFlag_ThrowPressed;
+
+    bool again = false;
+    if (Phase() != 0 && (flags & kFlag_ThrowPressed)) {
+        owner->SetState(1, kState1_Normal);
+        SetMode(kMode_Throw);
+        again = true;
+    } else if (Phase() == 0 && IsArmInState2(1)) {
+        PlayArmClip(anim, kClip_ArmAim, true);
+        SetPhase(1);
+    }
+    character->SetAbilityBits3(kAbility_HintThrow, 2);
+    if (!again)
+        busy = true;
+    return again;
+}
+
+// Mode 2 while aiming: the arm reaches for the nearest graspable target in
+// range; a remote that stuck to something is picked up (a bomb counts
+// towards the pocketing trophy); letting go of the throw button throws it.
+bool WheelchairComponent::HoldAimed(const ControlComponent::Input& input, AnimComponent* anim, bool& busy)
+{
+    (void)anim;
+    auto* held = static_cast<entity::RigidEntityB19198*>(remote);
+    entity::RigidEntityB19198::StickInfo stuck;
+    if (held->GetStick(stuck)) {
+        if (stuck.entity) {
+            GameEvent event;
+            InitEvent1D(event, reinterpret_cast<WorldObject*>(stuck.entity));
+            g_game->RecordEvent(0, event);
+            auto* brain = static_cast<levels::ai::AIController*>(stuck.entity->listener);
+            if (brain && brain->IsListedActive())
+                CountPocketedBomb();
+        }
+        SetMode(kMode_Throw);
+        flags |= kFlag_Quick;
+        return true;
+    }
+
+    if (Phase() != 0 && !input.IsHeld(kAction_Throw)) {
+        // Released: throw forwards (a random spread) unless the owner moves.
+        ape::Vec3 velocity = kZero;
+        if (owner->GetState(0) != kState0_Moving) {
+            const float pitch = -ape::RandomRange(g_wheelchairRemoteAngleY.At(0), g_wheelchairRemoteAngleY.At(1),
+                                                  ape::g_gameRandom) * kDegToRad;
+            const float yaw = ape::RandomRange(g_wheelchairRemoteAngleX.At(0), g_wheelchairRemoteAngleX.At(1),
+                                               ape::g_gameRandom) * kDegToRad;
+            ape::Quat q;
+            ape::QuatFromEuler(pitch, yaw, 0.0f, q);
+            ape::Matrix34 spread;
+            ape::Matrix34FromQuat(spread, q, kZero);
+            const float speed = ape::RandomRange(g_wheelchairRemoteVel.At(0), g_wheelchairRemoteVel.At(1),
+                                                 ape::g_gameRandom);
+            velocity = Scale(kForward, speed);
+            ape::Matrix34TransformPointInPlace(velocity, spread);
+            ape::Matrix34RotateVectorInPlace(velocity, owner->transform);
+        }
+        SetMode(kMode_Throw);
+        throwVelocity = velocity;
+        return true;
+    }
+
+    if (IsArmInState2(1))
+        SetPhase(1);
+    ReachForTarget();
+    busy = true;
+    return false;
+}
+
+// The arm reaches for the first acceptable target within
+// Remote.StickDistMax of the aim frame (an inventory's attach point, else
+// the target's aim point); none: the arm relaxes.
+void WheelchairComponent::ReachForTarget()
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    if (Phase() != 0) {
+        if (auto* targeting = static_cast<TargetingComponent*>(character->GetComponent194())) {
+            const ape::Matrix34 frame = targeting->AimFrame();
+            for (entity::Entity* t = targeting->NextTarget(0, nullptr); t; t = targeting->NextTarget(0, t)) {
+                if (!ArmCanReach(t))
+                    continue;
+                ape::Vec3 point;
+                if (auto* inventory = static_cast<InventoryComponent*>(entity::EntityComponent12(t)))
+                    point = inventory->FirstEntryAttachFrame().translation;
+                else
+                    point = t->GetAimPoint();
+                if (Length(Sub(point, frame.translation)) <= float(g_wheelchairRemoteStickDistMax)) {
+                    SetArmTarget(1, point, nullptr, -1);
+                    SetArmValue(1, 1.0f, false);
+                    return;
+                }
+            }
+        }
+    }
+    SetArmValue(1, 0.0f, false);
+}
+
+// Mode 3 phase 1: the remote leaves the owner's hand with the throw
+// velocity and a random spin, joins the launched list and is no longer held.
+void WheelchairComponent::ReleaseRemote()
+{
+    owner->DetachChild(remote);
+    remote->SetState(0, kRemoteState_Thrown);
+    ape::Vec3 velocity = kZero;
+    ape::Vec3 spin = kZero;
+    if (!(flags & kFlag_Quick)) {
+        velocity = throwVelocity;
+        auto randomSpin = [] {
+            return ape::RandomRange(g_wheelchairRemoteAVel.At(0), g_wheelchairRemoteAVel.At(1), ape::g_gameRandom)
+                   * kDegToRad;
+        };
+        spin.x = randomSpin();
+        spin.y = randomSpin();
+        spin.z = randomSpin();
+    }
+    remote->SetVelocity(velocity);
+    static_cast<entity::RigidEntityB19198*>(remote)->SetBodyAngularVelocity(spin);
+    launched.PushBack(remote);
+    remote = nullptr;
+}
+
+// The shield: while a player owner with the shield ability drives a remote,
+// it is raised for Shield.PowerCost[1] of the power meter (at least
+// PowerCost[0] in the meter) and drains PowerCost[2] per second; up, its
+// keyframed sphere follows the owner. Raised and lowered through the shield
+// script and owner class bit 17.
+void WheelchairComponent::UpdateShield(float dt)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    bool up = false;
+    if ((owner->classBits & kClass_Player) && character->AbilityUsable(kAbility_Shield) && Mode() == kMode_Hold
+        && (flags & kFlag_Driven)) {
+        GamePlayer& player = g_game->players[owner->PlayerSlot()];
+        const float* cost = g_wheelchairShieldPowerCost.Get();
+        if (field_184 & kShieldUp) {
+            player.HoldMeter(player.meter - cost[2] * dt);
+            up = player.meter > 0.0f;
+        } else if (player.meter >= cost[0]) {
+            player.HoldMeter(player.meter - cost[1]);
+            up = player.meter > 0.0f;
+        }
+    }
+
+    if (up) {
+        const float* offset = g_wheelchairShieldOffset.Get();
+        const ape::Vec3 shieldOffset{offset[0], offset[1], offset[2], 0.0f};
+        ape::Vec3 center;
+        ape::Matrix34TransformPoint(center, shieldOffset, owner->transform);
+        ape::Matrix34 rotation;
+        CopyRotation(rotation, owner->transform);
+        ape::Matrix34 frame;
+        ape::Matrix34FromRotationTranslation(frame, rotation, center);
+
+        if (!(field_184 & kShieldUp)) {
+            const auto* physics = static_cast<const PhysicsComponent*>(owner->GetComponent00());
+            entity::RigidBodyStoreFilterInfo(body, physics::CalcFilterInfo(kShieldLayer, physics->filterInfo >> 16, 0, 0));
+            objects::BodySetTransform(body, frame);
+            objects::AddBodyToWorld(body);
+            if (script) {
+                ape::ApeAnimScriptVar* var = script->FindVar(kShieldVar_Object);
+                if (var && var->GetType() == ape::AnimScriptVarType::Object) {
+                    if (ape::world::ApeObj* shield = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject()) {
+                        ape::Matrix34 local;
+                        ape::Matrix34FromRotationTranslation(local, kIdentity, shieldOffset);
+                        shield->SetLocalTransform(local);
+                        const float size = float(g_wheelchairShieldRadius) / float(g_wheelchairShieldObjSize);
+                        shield->SetScale({size, size, size, 0.0f}, false);
+                    }
+                }
+                script->SetState(kShieldScript_On);
+            }
+            owner->SetClassBit(kClass_ChairBodyInWorld, true);
+        } else if (dt >= kMinDt) {
+            ape::Quat q;
+            ape::QuatFromMatrix34(q, frame);
+            entity::RigidBodyApplyHardKeyFrame(body, center, {q.x, q.y, q.z, q.w}, 1.0f / dt);
+        }
+    } else if (field_184 & kShieldUp) {
+        if (script)
+            script->SetState(kShieldScript_Off);
+        objects::RemoveBodyFromWorld(body);
+        owner->SetClassBit(kClass_ChairBodyInWorld, false);
+    }
+    field_184 = up ? (field_184 | kShieldUp) : (field_184 & ~kShieldUp);
+}
+
+// Setting the launched remotes off with the detonate button. Remote types
+// 0-4 (with the trigger ability): Remote.Mode 1 sets one off per tap and
+// all of them when held for Remote.TrigTimeMin; otherwise a press sets
+// them all off. Type 5 remotes stay out while the button is held for
+// TrigTimeMin and are set off then; a shorter press releases their
+// targets.
+void WheelchairComponent::UpdateDetonation(const ControlComponent::Input& input, float dt)
+{
+    auto* character = static_cast<entity::Character*>(owner);
+    auto detonateFirst = [this](uint32_t count) {
+        for (uint32_t i = 0; i < count; ++i) {
+            entity::Entity* e = launched[0];
+            e->SetState(0, kRemoteState_Detonate);
+            e->Release(false);
+            launched.RemoveAt(0);
+        }
+    };
+
+    const uint32_t type = RemoteType();
+    if (type < kRemoteType_Held) {
+        if (!character->AbilityUsable(kAbility_RemoteTrigger))
+            return;
+        uint32_t count = 0;
+        if (g_wheelchairRemoteMode.Get() == 1) {
+            if (!input.IsHeld(kAction_Detonate)) {
+                if (flags & kFlag_TriggerHeld) {
+                    count = std::min<uint32_t>(launched.Count(), 1);
+                    flags &= ~kFlag_TriggerHeld;
+                    triggerTime = 0.0f;
+                }
+            } else {
+                triggerTime += dt;
+                flags |= kFlag_TriggerHeld;
+                if (triggerTime >= float(g_wheelchairRemoteTrigTimeMin)) {
+                    count = launched.Count();
+                    triggerTime = 0.0f;
+                }
+            }
+        } else if (input.WentDown(kAction_Detonate)) {
+            count = launched.Count();
+        }
+        detonateFirst(count);
+    } else if (type == kRemoteType_Held) {
+        if (!input.IsHeld(kAction_Detonate)) {
+            if (flags & kFlag_TriggerHeld) {
+                flags &= ~kFlag_TriggerHeld;
+                triggerTime = 0.0f;
+                for (entity::Entity* e : launched)
+                    static_cast<entity::RigidEntityB19198*>(e)->SetLinkedB(nullptr);
+            }
+        } else {
+            triggerTime += dt;
+            flags |= kFlag_TriggerHeld;
+            if (triggerTime >= float(g_wheelchairRemoteTrigTimeMin)) {
+                triggerTime = 0.0f;
+                for (entity::Entity* e : launched) {
+                    e->SetState(0, kRemoteState_Detonate);
+                    e->Release(false);
+                }
+                launched.Clear();
+            }
+        }
+    } else {
+        return;
+    }
+    if (launched.Count() != 0)
+        character->SetAbilityBits3(kAbility_HintDetonate, 1);
+}
+
 // @func 0x002549F8 WheelchairComponent::ResetArms
 void WheelchairComponent::ResetArms(bool releaseLaunched)
 {
@@ -735,7 +1384,7 @@ void WheelchairComponent::ResetArms(bool releaseLaunched)
         LetGo(remote);
         remote = nullptr;
     }
-    field_178 = 0;
+    triggerTime = 0.0f;
     flags &= ~kFlag_UseMask;
     if (flags & kFlag_AbilitiesBlocked) {
         uint8_t* ability = static_cast<entity::Character*>(owner)->abilities.state;

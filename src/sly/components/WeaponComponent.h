@@ -50,6 +50,18 @@ public:
     // request.
     // @func 0x0074DC24 WeaponComponent::SetFireOnce
     void SetFireOnce(bool on) { flags = on ? (flags | kFlag_FireOnce) : (flags & ~uint32_t(kFlag_FireOnce)); }
+    // Sets firing point `point`'s offset and local rotation (radians).
+    // @func 0x0074DA18 WeaponComponent::SetFirePoint
+    void SetFirePoint(uint32_t point, const ape::Vec3& rotation, const ape::Vec3& offset)
+    {
+        WeaponFirePoint& p = points[point];
+        p.rot10.x = rotation.x;
+        p.rot10.y = rotation.y;
+        p.rot10.z = rotation.z;
+        p.offset.x = offset.x;
+        p.offset.y = offset.y;
+        p.offset.z = offset.z;
+    }
     // Aims at a fixed point (kFlag_FireAlways with aimPoint) or, with null,
     // goes back to aiming at the target (0x00755890).
     void SetAimPoint(const ape::Vec3* point);

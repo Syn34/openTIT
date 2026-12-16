@@ -16,6 +16,9 @@
 #include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndRound26.h"
 #include "middleware/audio/SndDucker.h"
+#include "middleware/audio/SndGrains.h"
+#include "middleware/audio/SndRound13.h"
+#include "middleware/audio/SndStreamInst.h"
 #include <cstring>
 
 #include <algorithm>
@@ -890,6 +893,273 @@ void ApplyStreamPlayParamsToChildren(SoundInstance* handler, const StreamPlayPar
         ApplyStreamPlayParams(child, params, envelope);
         if (child->firstChild_22C) ApplyStreamPlayParamsToChildren(child, params, envelope);
     }
+}
+
+// @func 0x006FE8F0 ReapplyStreamGrain
+void ReapplyStreamGrain(uint32_t handle, SoundInstance* owner, const snd::GrainList* list) {
+    r13::StreamHandler* handler = r13::StreamHandlerFromHandle(handle);
+    if (!handler || !handler->topOfTree_245 || !handler->stream_57C) return;
+    r13::Stream* stream = handler->stream_57C;
+    // NOTE: the stream keeps its grain as a 32-bit word (field_1EDC), like the PS3 field.
+    const auto* grain = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(stream->field_1EDC));
+    const auto& envelope = reinterpret_cast<const r16::SamplerEnvelope&>(stream->settings_1E20);
+    StreamPlayParams params;
+    grain::BuildStreamPlayParams(owner, list, grain, &params);
+    // NOTE: the handler is the same object streaminst::StreamInstance views.
+    streaminst::ApplyChannelParamsToStream(reinterpret_cast<streaminst::StreamInstance*>(handler),
+                                           &params.channels_38, stream->numChannels_1E79);
+    ApplyStreamPlayParams(&handler->instance_0, params, envelope);
+    ApplyStreamPlayParamsToChildren(&handler->instance_0, params, envelope);
+}
+
+}  // namespace snd::valloc
+
+namespace snd::valloc {
+
+uint32_t g_voiceDataBase = 0;
+const void* g_voiceTypeClasses[5] = {};
+uint8_t g_voiceRoutingMode = 0;
+
+namespace {
+
+constexpr float kTwoPi = 6.2831855f;
+
+// Defaults of an output stage: gains 1, every filter off ({0, 1, 300 Hz, 2}).
+void ResetOutputStage(VoiceOutputParams& out) {
+    out.field_0 = 0;
+    out.gainA_4 = 1.0f;
+    out.gainB_8 = 1.0f;
+    for (r16::FilterParams& f : out.filters_C) f = {0, 1.0f, 300.0f, 2.0f};
+}
+
+// Routing bits from the voice flags: 0x20 sets bit 2; mono voices get bit 0x40 unless the
+// flags carry 0x40; bits 0x30 follow the global routing mode.
+uint32_t RoutingBits(uint32_t word, uint32_t voiceFlags, bool mono) {
+    word = (voiceFlags & 0x20) ? (word | 2u) : (word & ~2u);
+    word = (mono && !(voiceFlags & 0x40)) ? (word | 0x40u) : (word & ~0x40u);
+    return (word & ~0x30u) | (g_voiceRoutingMode ? 0x30u : 0u);
+}
+
+void ClearRanges(AngleRange (&ranges)[4], float max) {
+    for (AngleRange& r : ranges) r = {0.0f, max, {0, 0}};
+}
+
+mod::ModuleHost* HostOf(HwVoice* voice) { return reinterpret_cast<mod::ModuleHost*>(voice); }
+
+int32_t MarkAllChanged(mod::ModuleHost* host) {
+    small2::AtomicFlags10 flags{host->params_10};
+    return flags.MarkChannels(0);
+}
+
+void* ReserveParams(mod::ModuleHost* host) {
+    void* params = nullptr;
+    if (const int32_t rc = r16::ReserveAllModuleParams(host, &params))
+        std::printf("pv->LockPluginParams(&pparams) failed (returned %i)\n", rc);
+    return params;
+}
+
+void FillSamplerParams(SamplerVoiceParams& p, uint32_t format, uint32_t samples, int32_t loopStart, uint32_t data,
+                       uint32_t loopAddress, uint32_t size, uint32_t tapCount, uint32_t voiceFlags) {
+    p.format_0 = static_cast<int32_t>(format);
+    p.sampleCount_4 = samples;
+    p.loopStart_8 = loopStart;
+    p.loopEnd_C = samples;
+    p.data_14 = data;
+    p.field_10 = 0;
+    p.loopData_1C = loopAddress ? loopAddress : data;
+    p.field_18 = 0;
+    p.size_20 = size;
+    p.field_24 = 0;
+    p.pitch_28 = 1.0f;
+    p.envelope_2C.count_0 = 4;
+    adsr::BuildEnvelopeFromSpu(0x80FF, 0xDFE0, &p.envelope_2C);
+
+    VoiceOutputParams& out = p.output_70;
+    ResetOutputStage(out);
+    out.distortionMode_5C = 0;
+    out.distortionA_60 = 0.0f;
+    out.distortionB_64 = 0.0f;
+    out.tapCount_6C = tapCount;
+    out.field_68 = 0;
+    out.field_70 = 0;
+    out.routing_74 = RoutingBits(0, voiceFlags, true);
+    ClearRanges(out.ranges_78, 0.0f);
+    out.flag80_B8 = (voiceFlags & 0x80) ? 1 : 0;
+}
+
+}  // namespace
+
+// @func 0x006F08F0 snd_SynthSetVoiceData
+int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t size, uint32_t type,
+                          const CompressedVoiceHeader* header, uint32_t loopAddress, int8_t quality,
+                          uint32_t voiceFlags, int8_t outputDest, const VoiceTapSource* taps, bool surround,
+                          const uint32_t* speakerCodes) {
+    if (!ctx || !dataOffset || !size) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", "src\\common\\boomrang\\snd_synth_interface.cpp", 0x997);
+        return 0;
+    }
+    uint32_t data = g_voiceDataBase + dataOffset;
+
+    // Plugin class, sample count and loop start (in samples) by data type.
+    uint32_t pluginType = type;
+    uint32_t samples = 0;
+    int32_t loopStart = -1;
+    if (type == kVoicePcm16) {
+        samples = size / 2;
+        if (loopAddress) loopStart = static_cast<int32_t>(loopAddress - data) / 2;
+    } else if (type == kVoiceAdpcm) {
+        samples = (size >> 4) * 28;  // 16-byte frames of 28 samples
+        if (loopAddress) loopStart = static_cast<int32_t>(loopAddress - data) / 16 * 28;
+    } else if (type >= kVoiceMp3First && type <= kVoiceMp3Last) {
+        if (!header) {
+            // NOTE: the header leads the data in voice data memory.
+            header = reinterpret_cast<const CompressedVoiceHeader*>(static_cast<uintptr_t>(data));
+            size -= 0x80;
+            data += 0x80;
+        }
+        pluginType = header->format_18 == 1 ? 2 : header->format_18 == 2 ? 3 : 4;
+    } else {
+        ErrorPrintf("SCREAM ERROR: THIS SYSTEM ONLY SUPPORTS ADPCM, MP3, AND PCMI16 VOICE DATA! (NOT %d)\n", type);
+        return 0;
+    }
+    if (!g_voiceTypeClasses[pluginType]) {
+        ErrorPrintf("snd_SynthSetVoiceData(): Synth not initialized to play voices of type %d!\n", pluginType);
+        return 0;
+    }
+
+    mod::ModuleHost* host = HostOf(ctx->primary_6C);
+    mod::ModuleHost* filterHost = ctx->secondary_70 ? HostOf(ctx->secondary_70) : nullptr;
+    ctx->pad_28 = voiceFlags;
+
+    // Route the voice output (through its filter host when it has one).
+    if (static_cast<int8_t>(ctx->pad_69) != outputDest) {
+        mod::ModuleHost* out = filterHost ? filterHost : host;
+        if (outputDest == -1) {
+            if (const int32_t rc = r16::ConnectPort(out, 1, reinterpret_cast<uintptr_t>(mod::g_masterHost)))
+                std::printf("pcv->ConnectPort( brbPluginClass::OutputPort, s_masterVoicePrimary ) failed (returned %i)\n", rc);
+        } else if (const int32_t rc = r16::ConnectPort(out, 1, reinterpret_cast<uintptr_t>(mod::g_busHosts[outputDest]))) {
+            std::printf("pcv->ConnectPort( brbPluginClass::OutputPort, s_premasterVoices[voiceOutputDest] ) failed (returned %i)\n", rc);
+        }
+        ctx->pad_69 = static_cast<uint8_t>(outputDest);
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        ctx->sendDest_14[i] = 0;
+        ctx->sendLevel_8[i] = 0.0f;
+    }
+    ctx->extraTaps_2C = (taps && (taps->flags_0 & 0x400)) ? taps->tapCount_80 : 0;
+    const uint32_t tapCount = ctx->extraTaps_2C + 1;
+    for (int i = 0; i < 3; ++i) {
+        ctx->tapPan_30[i] = 0;
+        ctx->tapElevationDeg_3C[i] = 0;
+        ctx->tapLevel_48[i] = 0.0f;
+        ctx->tapSpread_54[i] = 0.0f;
+    }
+
+    if (type < kVoiceMp3First) {
+        auto* p = static_cast<SamplerVoiceParams*>(ReserveParams(host));
+        FillSamplerParams(*p, type, samples, loopStart, data, loopAddress, size, tapCount, voiceFlags);
+        if (const int32_t rc = MarkAllChanged(host))
+            std::printf("pv->UnlockPluginParams( 0L ) failed (returned %i)\n", rc);
+    } else {
+        // Speaker angles of a surround voice, each in [0, 2pi).
+        float angles[8] = {};
+        const float* speakerAngles = nullptr;
+        if (speakerCodes) {
+            for (int i = 0; i < 8; ++i) {
+                float a = r26::PanPositionAngle(speakerCodes[i]);
+                while (a >= kTwoPi) a -= kTwoPi;
+                angles[i] = a;
+            }
+            speakerAngles = angles;
+        }
+
+        auto* p = static_cast<Mp3VoiceParams*>(ReserveParams(host));
+        p->frames_4 = data + header->dataOffset_30;
+        p->field_0 = 0;
+        p->field_C = 0;
+        p->loopWord_8 = header->loopWord_34;
+        p->loopWord_10 = loopAddress ? header->loopWord_34 : 0;
+        p->field_14 = header->field_1C;
+        p->field_18 = header->field_20;
+        p->field_1C = header->field_24;
+        p->field_28 = header->field_2C;
+        p->format_20 = header->format_18;
+        p->outputMode_24 = r26::g_currentPanRouting >= 11 ? 6 : 2;
+        p->field_2C = 0;
+        p->quality_30 = static_cast<float>(std::clamp<int32_t>(quality, 0, 99)) / 100.0f;
+        p->pitch_34 = 1.0f;
+        p->envelope_38.count_0 = 4;
+        adsr::BuildEnvelopeFromSpu(0x80FF, 0xDFE0, &p->envelope_38);
+
+        if (filterHost) {
+            // The output stage lives in the separate filter host.
+            if (const int32_t rc = MarkAllChanged(host))
+                std::printf("pv->UnlockPluginParams( 0L ) failed (returned %i)\n", rc);
+            if (auto* out = static_cast<VoiceOutputParams*>(ReserveParams(filterHost))) {
+                ResetOutputStage(*out);
+                out->field_BC = 0;
+                out->field_C0 = 0xFF;
+                out->distortionMode_5C = 0;
+                out->distortionA_60 = 0.0f;
+                out->distortionB_64 = 0.0f;
+                out->tapCount_6C = 5;
+                out->field_68 = 0;
+                out->field_70 = 1;
+                uint32_t routing = RoutingBits(0, voiceFlags, false);
+                if (!surround) {
+                    routing |= 0x10000;
+                } else {
+                    routing &= ~0x10000u;
+                    if (speakerAngles) {
+                        routing |= 0x1000;
+                        std::copy(speakerAngles, speakerAngles + 7, out->speakerAngles_C4);
+                    }
+                }
+                out->routing_74 = routing;
+                ClearRanges(out->ranges_78, kTwoPi);
+                out->flag80_B8 = (voiceFlags & 0x80) ? 1 : 0;
+                if (const int32_t rc = r16::CommitModuleParams(filterHost, false, 0))
+                    std::printf("psv->UnlockPluginParamsAndKeyOn( false ) failed (returned %i)\n", rc);
+            }
+        } else {
+            VoiceOutputParams& out = p->output_7C;
+            ResetOutputStage(out);
+            const bool multichannel = header->channels_14 > 1;
+            if (multichannel) out.field_C0 = 0xFF;
+            out.field_BC = multichannel ? 0 : 2;
+            out.distortionMode_5C = 0;
+            out.distortionA_60 = 0.0f;
+            out.distortionB_64 = 0.0f;
+            out.field_68 = 0;
+            out.tapCount_6C = multichannel ? header->channels_14 : tapCount;
+            out.field_70 = 0;
+            uint32_t routing = out.routing_74;
+            if (surround && multichannel) {
+                routing = (routing & ~0x10000u) | 0x1000u;
+                if (speakerAngles) {
+                    std::copy(speakerAngles, speakerAngles + 7, out.speakerAngles_C4);
+                } else {
+                    // Default stereo placement: left and right speaker angles only.
+                    for (float& a : out.speakerAngles_C4) a = 0.0f;
+                    out.speakerAngles_C4[1] = r26::PanPositionAngle(0x80000001u);
+                    out.speakerAngles_C4[6] = r26::PanPositionAngle(0x80000002u);
+                }
+            } else {
+                routing = (routing | 0x10000u) & ~0x1000u;
+            }
+            out.routing_74 = RoutingBits(routing, voiceFlags, header->channels_14 == 1);
+            ClearRanges(out.ranges_78, 0.0f);
+            out.flag80_B8 = (voiceFlags & 0x80) ? 1 : 0;
+            if (const int32_t rc = MarkAllChanged(host))
+                std::printf("pv->UnlockPluginParams( 0L ) failed (returned %i)\n", rc);
+        }
+    }
+
+    ctx->submitFrame_64 = small2::GetGlobal11D8D54();
+    SynthSetVoiceParams(ctx, 1.0f, 1.0f, 1.0f, 1.0f, nullptr, voiceFlags);
+    ctx->bufferId_60 = 1;
+    return 1;
 }
 
 }  // namespace snd::valloc

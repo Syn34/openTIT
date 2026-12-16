@@ -1,9 +1,13 @@
 #include "middleware/navpower/NavEdgeWalk.h"
 
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound23.h"
 
 #include <cfloat>
 #include <cmath>
+#include <new>
+#include <vector>
 
 namespace navpower::edgewalk {
 
@@ -479,6 +483,25 @@ void Walk(const Area* area, const Vec3& start, const Vec3& direction, uint32_t /
         WalkStraight(area, start, direction, filter, walk, records, maxLength);
     else
         WalkAlongSurface(area, start, direction, filter, walk, records, maxLength);
+}
+
+// @func 0x0062B1E0 FindCorridorPathCopy
+r13::CopiedWordArray* FindCorridorPathCopy(const Vec3& from, const Area* startArea, const Vec3& to,
+                                           const Area* goalArea, const spatial::AreaFilter& filter) {
+    spatial::PodArray<const Area*> scratch;
+    scratch.category = r13::g_wordArrayCategory;
+    scratch.Reserve(20);
+    r13::CopiedWordArray* result = nullptr;
+    if (FindCorridorPath(from, startArea, to, goalArea, filter, &scratch)) {
+        // NOTE: the word array keeps the original's 32-bit area pointer words.
+        std::vector<uint32_t> words(static_cast<size_t>(scratch.count));
+        for (int32_t i = 0; i < scratch.count; ++i)
+            words[static_cast<size_t>(i)] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(scratch.data[i]));
+        void* storage = r8::Memory().Allocate(sizeof(r13::CopiedWordArray), r23::g_corridorRecordCategory);
+        result = new (storage) r13::CopiedWordArray(r13::WordArray{words.data(), scratch.count});
+    }
+    scratch.Release();
+    return result;
 }
 
 }  // namespace navpower::edgewalk
