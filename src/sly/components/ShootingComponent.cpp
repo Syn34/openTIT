@@ -1865,14 +1865,13 @@ bool ShootingComponent::UpdateSuperShot(float dt)
 
 // -- firing machine -------------------------------------------------------------------
 
+// @func 0x00761790 ShootingComponent::FireMachine::~FireMachine
 // @func 0x0076585C ShootingComponent::FireMachine::~FireMachine (deleting)
-ShootingComponent::FireMachine::~FireMachine()
-{
-    if (target) {
-        target->Release(false);
-        target = nullptr;
-    }
-}
+// Both original destructors (vtable 0x00B1D040 slots 0/1, and the copy inlined
+// in ~ShootingComponent) only tear down the StateMachine base: the shot
+// target reference is not dropped here. NOTE: the game therefore keeps one
+// reference to the last shot target when the component dies; kept as is.
+ShootingComponent::FireMachine::~FireMachine() = default;
 
 // @func 0x002CB8A0 ShootingComponent::FireMachine::OnMessage
 bool ShootingComponent::FireMachine::OnMessage(const Message& message)

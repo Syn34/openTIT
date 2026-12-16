@@ -45,6 +45,44 @@ ConstraintInstanceImpl::~ConstraintInstanceImpl()
         m_data->removeReference();
 }
 
+// @func 0x00966518 hkpWorldConstraintUtil::findModifier
+ModifierLink* ConstraintInstanceImpl::findModifier(std::uint16_t type) const
+{
+    ModifierLink* modifier = m_constraintModifiers;
+    if (!modifier || modifier->type == type)
+        return modifier;
+    for (modifier = modifier->child; modifier->isModifier(); modifier = modifier->child) {
+        if (modifier->type == type)
+            return modifier;
+    }
+    return nullptr;
+}
+
+// @func 0x00966490 hkpWorldConstraintUtil::updateFatherOfMovedAtom
+void ConstraintInstanceImpl::updateFatherOfMovedAtom(const void* oldAtom, void* newAtom, std::uint16_t newSize)
+{
+    auto updateInternal = [&] {
+        if (m_internal) {
+            m_internal->atoms = newAtom;
+            m_internal->atomsSize = newSize;
+        }
+    };
+    if (!m_constraintModifiers) {
+        updateInternal();
+        return;
+    }
+    if (m_constraintModifiers == oldAtom) {
+        m_constraintModifiers = static_cast<ModifierLink*>(newAtom);
+        updateInternal();
+        return;
+    }
+    ModifierLink* father = m_constraintModifiers;
+    while (father->child != oldAtom)
+        father = father->child;
+    father->childSize = newSize;
+    father->child = static_cast<ModifierLink*>(newAtom);
+}
+
 // @func 0x0090AB4C hkpConstraintInstance::entityRemovedCallback
 void ConstraintInstanceImpl::entityRemovedCallback(ConstrainedEntity* entity)
 {

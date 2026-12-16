@@ -231,6 +231,35 @@ bool MoverReachedGoal(Mover* mover) {
     return reached;
 }
 
+// @func 0x006A64E8 Mover::PathDistanceToGoal
+float Mover::PathDistanceToGoal() { return agent_138.targets_64->PathLength(); }
+
+// @func 0x006A3318 MoverCalculatePathDistanceToGoal
+float MoverCalculatePathDistanceToGoal(Mover* mover) {
+    api::NavLock lock;
+    replay::LogMoverCalculatePathDistanceToGoal(mover->replayId_140);
+    return mover->PathDistanceToGoal();
+}
+
+// @func 0x006A515C MoverGotoPos
+void MoverGotoPos(Mover* mover, const small::Vec3* goalPos, const replay::GotoPosSpec* spec, bool forceUpdate) {
+    api::NavLock lock;
+    replay::LogMoverGotoPos(mover->replayId_140, goalPos, spec, forceUpdate);
+    const api::Space* space = mover->space_10;
+    r8::RangeSettings range{};
+    range.range_0 = spec->allowedToStopDist;
+    range.arriveRadius_4 = spec->desiredStopDist;
+    range.enabled_8 = spec->stopAtGoal;
+    range.flag_9 = spec->pushThroughCrowdAtGoal;
+    range.checkFacing_A = spec->orientAtGoalEnable;
+    small::Vec3 dir = small3::TransformByRows(space->Rotation(), spec->orientAtGoalDir);
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    const float inv = length >= 1.0842022e-19f ? 1.0f / length : 0.0f;
+    range.vector_C = {dir.x * inv, dir.y * inv, dir.z * inv};
+    range.flag_18 = 0;
+    mover->ApplyGotoPos(small3::TransformPoint(space->transform_7C, *goalPos), range, forceUpdate);
+}
+
 // @func 0x006A2AC8 DestroyMover
 void DestroyMover(Mover* mover) {
     api::NavLock lock;

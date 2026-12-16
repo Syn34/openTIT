@@ -238,6 +238,14 @@ public:
 class TriSampledHeightFieldBvTreeShape : public SingleChildBvTreeShape {
 public:
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+    // Rays go straight to the height field under the triangle collection.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+
+private:
+    const Shape& heightField() const;
+public:
 
     mutable int m_childSizeForSpu = 0;
 };

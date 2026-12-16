@@ -1,6 +1,7 @@
 #include "middleware/navpower/NavPlayback.h"
 
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavAStar.h"
 #include "middleware/navpower/NavAreaReplay.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
@@ -220,6 +221,114 @@ bool PlayCheckBoxFitOnArea(RecordReader& r) {
     ReadPathSpec(r, spec);
     api::CheckBoxFitOnArea(area, &pos, &rot, &extents, &spec, nullptr);
     area.Clear();
+    return true;
+}
+
+// @func 0x00639AB4 PlayCheckCircleFit
+bool PlayCheckCircleFit(RecordReader& r) {
+    uint32_t spaceId = 0, layer = 0;
+    Vec3 center{};
+    float radius = 0;
+    PathSpec spec = DefaultPathSpec();
+    r.ReadU32("spaceID", &spaceId, 0);
+    r.ReadVec3("centerPos", &center);
+    r.ReadFloat("radius", &radius);
+    r.ReadU32("layer", &layer, 0);
+    ReadPathSpec(r, spec);
+    api::CheckCircleFit(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &center, radius, layer, &spec,
+                        nullptr);
+    return true;
+}
+
+// @func 0x0063D694 PlayCheckCircleFitOnArea
+bool PlayCheckCircleFitOnArea(RecordReader& r) {
+    spaces::AreaRef area;
+    Vec3 center{};
+    float radius = 0;
+    PathSpec spec = DefaultPathSpec();
+    ReadAreaHandle(r, area);
+    r.ReadVec3("centerPos", &center);
+    r.ReadFloat("radius", &radius);
+    ReadPathSpec(r, spec);
+    api::CheckCircleFitOnArea(area, &center, radius, &spec, nullptr);
+    area.Clear();
+    return true;
+}
+
+// @func 0x0063D05C PlayIsStraightLineReachableOnAreas
+bool PlayIsStraightLineReachableOnAreas(RecordReader& r) {
+    spaces::AreaRef startArea, endArea;
+    Vec3 startPos{}, endPos{};
+    PathSpec spec = DefaultPathSpec();
+    r.ReadVec3("startPos", &startPos);
+    ReadAreaHandle(r, startArea);
+    r.ReadVec3("endPos", &endPos);
+    ReadAreaHandle(r, endArea);
+    ReadPathSpec(r, spec);
+    api::IsStraightLineReachableOnAreas(&startPos, startArea, &endPos, endArea, &spec);
+    endArea.Clear();
+    startArea.Clear();
+    return true;
+}
+
+// @func 0x0063D1D8 PlayIsAreaReachableFromArea
+bool PlayIsAreaReachableFromArea(RecordReader& r) {
+    spaces::AreaRef from, to;
+    PathSpec spec = DefaultPathSpec();
+    ReadAreaHandle(r, from);
+    ReadAreaHandle(r, to);
+    ReadPathSpec(r, spec);
+    api::IsAreaReachableFromArea(from, to, &spec);
+    to.Clear();
+    from.Clear();
+    return true;
+}
+
+// @func 0x0063D2D0 PlayGetClosestReachableArea
+bool PlayGetClosestReachableArea(RecordReader& r) {
+    spaces::AreaRef start, result;
+    Vec3 pos{};
+    PathSpec spec = DefaultPathSpec();
+    r.ReadVec3("pos", &pos);
+    ReadAreaHandle(r, start);
+    ReadPathSpec(r, spec);
+    api::GetClosestReachableArea(&result, &pos, start, &spec);
+    result.Clear();
+    start.Clear();
+    return true;
+}
+
+// @func 0x0063CE30 PlayGetClosestReachableAreas
+bool PlayGetClosestReachableAreas(RecordReader& r) {
+    spaces::AreaRef start;
+    Vec3 pos{};
+    float radius = 0;
+    int32_t maxNumAreas = 0;
+    PathSpec spec = DefaultPathSpec();
+    r.ReadVec3("pos", &pos);
+    ReadAreaHandle(r, start);
+    ReadPathSpec(r, spec);
+    r.ReadFloat("radius", &radius);
+    r.ReadInt("maxNumAreas", &maxNumAreas);
+    std::vector<spaces::AreaRef> areas(maxNumAreas > 0 ? size_t(maxNumAreas) : 0);
+    api::GetClosestReachableAreas(&pos, start, &spec, radius, maxNumAreas, areas.data());
+    for (spaces::AreaRef& a : areas) a.Clear();
+    start.Clear();
+    return true;
+}
+
+// @func 0x0063CC70 PlayGetFloodFillAreas
+bool PlayGetFloodFillAreas(RecordReader& r) {
+    spaces::AreaRef start;
+    int32_t maxNumAreas = 0;
+    PathSpec spec = DefaultPathSpec();
+    ReadAreaHandle(r, start);
+    ReadPathSpec(r, spec);
+    r.ReadInt("maxNumAreas", &maxNumAreas);
+    std::vector<spaces::AreaRef> areas(maxNumAreas > 0 ? size_t(maxNumAreas) : 0);
+    api::GetFloodFillAreas(start, &spec, maxNumAreas, areas.data());
+    for (spaces::AreaRef& a : areas) a.Clear();
+    start.Clear();
     return true;
 }
 
@@ -483,6 +592,181 @@ bool CheckBoxFitOnArea(const spaces::AreaRef& areaRef, const Vec3* pos, const re
     const bool fits = spatial::IsBoxClearOfWalls(*graphs, onArea, localRotation, size, filter);
     if (result) result->fits_0 = fits;
     return fits;
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+namespace {
+// Drops the centre onto `area` and looks for a wall within `radius` around it.
+bool CircleFitsOnArea(const area::Space& space, const area::Area* area, const Vec3& local, float radius,
+                      const spatial::AreaFilter& filter, CircleFitResult* result) {
+    const Vec3 onMesh = spatial::ClosestPointOnArea(*area, local, nullptr);
+    Vec3 wall = onMesh;
+    const bool fits = edgewalk::FindNearestWall(area, onMesh, filter, wall, radius);
+    if (result) {
+        result->center_4 = small3::TransformPoint(space.toWorld_3C, onMesh);
+        result->fits_0 = fits;
+        if (!fits) result->wall_10 = small3::TransformPoint(space.toWorld_3C, wall);
+    }
+    return fits;
+}
+void ResetCircleResult(CircleFitResult* result, const Vec3& center) {
+    if (!result) return;
+    result->center_4 = center;
+    result->wall_10 = center;
+    result->fits_0 = 0;
+}
+}  // namespace
+
+// @func 0x0062F4A4 CheckCircleFit
+bool CheckCircleFit(const SharedRef& space, const Vec3* centerPos, float radius, uint32_t layer,
+                    const PathSpec* spec, CircleFitResult* result) {
+    NavLock lock;
+    replay::LogCheckCircleFit(HandleOf(space), centerPos, radius, layer, spec);
+    ResetCircleResult(result, *centerPos);
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj) return false;
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, *centerPos);
+    // The start area is found without the caller's filter; the wall search applies it.
+    const spatial::AreaFilter any{0, 0, 0xFFFFFFFFu};
+    const area::Area* area = spatial::FindClosestAreaInLayer(*spaceObj->PlanLayers(), local, layer, &any);
+    if (!area) return false;
+    return CircleFitsOnArea(*spaceObj, area, local, radius, FilterOf(spec), result);
+}
+
+// @func 0x0062F1F4 CheckCircleFitOnArea
+bool CheckCircleFitOnArea(const spaces::AreaRef& areaRef, const Vec3* centerPos, float radius,
+                          const PathSpec* spec, CircleFitResult* result) {
+    NavLock lock;
+    const area::AreaHandle handle{AreaOf(areaRef), areaRef.space};
+    replay::LogCheckCircleFitOnArea(&handle, centerPos, radius, spec);
+    ResetCircleResult(result, *centerPos);
+    if (!handle.area || !areaRef.space) return false;
+    const Vec3 local = small3::TransformPoint(areaRef.space->transform_7C, *centerPos);
+    return CircleFitsOnArea(*areaRef.space, handle.area, local, radius, FilterOf(spec), result);
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+namespace {
+spatial::RegionFilter RegionFilterOf(const PathSpec* spec) {
+    return {spec->obstacleMode, spec->obstacleBlockageFlags, spec->areaUsageFlags, spec->linkUsageFlags};
+}
+}  // namespace
+
+// NOTE: with profiling enabled the original also times these queries into a profiler slot.
+// @func 0x0062D544 IsStraightLineReachableOnAreas
+bool IsStraightLineReachableOnAreas(const Vec3* startPos, const spaces::AreaRef& startArea, const Vec3* endPos,
+                                    const spaces::AreaRef& endArea, const PathSpec* spec) {
+    NavLock lock;
+    const area::AreaHandle start{AreaOf(startArea), startArea.space};
+    const area::AreaHandle end{AreaOf(endArea), endArea.space};
+    replay::LogIsStraightLineReachableOnAreas(startPos, &start, endPos, &end, spec);
+    if (startArea.space != endArea.space || !start.area || !end.area) return false;
+    const area::Space* spaceObj = startArea.space;
+    const Vec3 from = small3::TransformPoint(spaceObj->transform_7C, *startPos);
+    const Vec3 to = small3::TransformPoint(spaceObj->transform_7C, *endPos);
+    const Vec3 a = spatial::ClosestPointOnArea(*start.area, from, nullptr);
+    const Vec3 b = spatial::ClosestPointOnArea(*end.area, to, nullptr);
+    return edgewalk::FindCorridorPath(a, start.area, b, end.area, FilterOf(spec), nullptr);
+}
+
+// @func 0x006320AC IsAreaReachableFromArea
+bool IsAreaReachableFromArea(const spaces::AreaRef& from, const spaces::AreaRef& to, const PathSpec* spec) {
+    NavLock lock;
+    const area::AreaHandle fromHandle{AreaOf(from), from.space};
+    const area::AreaHandle toHandle{AreaOf(to), to.space};
+    replay::LogIsAreaReachableFromArea(&fromHandle, &toHandle, spec);
+    if (!fromHandle.IsLive() || !toHandle.IsLive() || from.space != to.space || !from.space) return false;
+    const spatial::RegionFilter filter = RegionFilterOf(spec);
+    return spatial::IsAreaReachableFromArea(*from.space->PlanLayers(), fromHandle.area, toHandle.area, &filter);
+}
+
+// @func 0x006308AC GetClosestReachableArea
+void GetClosestReachableArea(spaces::AreaRef* out, const Vec3* pos, const spaces::AreaRef& start,
+                             const PathSpec* spec) {
+    NavLock lock;
+    const area::AreaHandle startHandle{AreaOf(start), start.space};
+    replay::LogGetClosestReachableArea(pos, &startHandle, spec);
+    if (!startHandle.area || !start.space) {
+        async::ReportError("GetClosestReachableAreas called with invalid starting area.  No areas returned.\n");
+        *out = spaces::AreaRef{};
+        return;
+    }
+    const Vec3 local = small3::TransformPoint(start.space->transform_7C, *pos);
+    const spatial::RegionFilter filter = RegionFilterOf(spec);
+    const area::Area* found =
+        spatial::FindClosestReachableArea(*start.space->PlanLayers(), local, startHandle.area, &filter);
+    spaces::AreaRef result;
+    result.Set(start.space, AsTrackable(found));
+    result.space = start.space;
+    out->Assign(result);
+    result.Release();
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+// @func 0x00631CA4 GetClosestReachableAreas
+int32_t GetClosestReachableAreas(const Vec3* pos, const spaces::AreaRef& start, const PathSpec* spec, float radius,
+                                 int32_t maxNumAreas, spaces::AreaRef* outAreas) {
+    NavLock lock;
+    const area::AreaHandle startHandle{AreaOf(start), start.space};
+    replay::LogGetClosestReachableAreas(pos, &startHandle, spec, radius, maxNumAreas);
+    if (!startHandle.area) {
+        async::ReportError("GetClosestReachableAreas called with invalid starting area.  No areas returned.\n");
+        return 0;
+    }
+    if (maxNumAreas <= 0 || !start.space) return 0;
+    const Vec3 local = small3::TransformPoint(start.space->transform_7C, *pos);
+    const spatial::RegionFilter filter = RegionFilterOf(spec);
+    HeapArray<const area::Area*> found;
+    found.category = r13::g_wordArrayCategory;
+    spatial::FindClosestReachableAreasInLayer(*start.space->PlanLayers(), local, *startHandle.area, &filter, radius,
+                                              maxNumAreas, found);
+    for (int32_t i = 0; i < found.count; ++i) outAreas[i].Set(start.space, AsTrackable(found.data[i]));
+    const int32_t count = found.count;
+    if (found.data) r8::Memory().Free(found.data);
+    return count;
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+// @func 0x00631040 GetFloodFillAreas
+int32_t GetFloodFillAreas(const spaces::AreaRef& start, const PathSpec* spec, int32_t maxNumAreas,
+                          spaces::AreaRef* outAreas) {
+    NavLock lock;
+    const area::AreaHandle startHandle{AreaOf(start), start.space};
+    replay::LogGetFloodFillAreas(&startHandle, spec, maxNumAreas);
+    if (!startHandle.area) {
+        async::ReportError("GetFloodFillAreas called with invalid starting area.  No areas returned.\n");
+        return 0;
+    }
+    if (maxNumAreas <= 0) return 0;
+    // The path spec doubles as the search cost sample (same fields in the same order).
+    r23::PathCostSample cost{};
+    cost.sample.w[0] = static_cast<uint32_t>(spec->obstacleMode);
+    cost.sample.w[1] = spec->obstacleBlockageFlags;
+    cost.sample.w[2] = spec->areaUsageFlags;
+    cost.sample.w[3] = spec->linkUsageFlags;
+    cost.sample.tag = spec->usePathSharingPenalty;
+    cost.sample.f14 = spec->pathSharingPenalty;
+    cost.sample.f18 = spec->maxPathSharingPenalty;
+    cost.maxDistance_1C = spec->maxSearchDist;
+    HeapArray<const area::Area*> found;
+    found.category = r13::g_wordArrayCategory;
+    r23::FloodFillAreas(startHandle.area, cost, maxNumAreas, found);
+    for (int32_t i = 0; i < found.count; ++i) outAreas[i].Set(start.space, AsTrackable(found.data[i]));
+    const int32_t count = found.count;
+    if (found.data) r8::Memory().Free(found.data);
+    return count;
 }
 
 }  // namespace navpower::api

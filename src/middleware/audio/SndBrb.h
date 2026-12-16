@@ -77,10 +77,13 @@ struct Proc {
     const ProcVoiceConfig* voices_14;
     uint32_t field_18;
     uint32_t field_1C;
-    uint32_t field_20;
+    prof::ProfileOwner* profile_20;  // profiling state (also DMA'd to the SPUs as 128 bytes)
     wws::AuditManager* audits_24;    // null = the profiler's
-    uint32_t field_28, field_2C, field_30;
-    uint32_t pad_34;
+    void (*frameDone_28)(uint32_t list);  // without profiling: told which list finished
+    // One-shot callback run at the end of a frame once `oneShotDelay_34` frames have passed.
+    void (*oneShot_2C)(void* arg);
+    void* oneShotArg_30;
+    uint32_t oneShotDelay_34;
     prof::ModuleCounterList* buses_38;  // 4 buses
     uint8_t* procContext_3C;         // 256 bytes per voice: two 128-byte halves
     uint8_t* procContextA_40;
@@ -109,10 +112,13 @@ struct Proc {
     // brbProc::Initialize. 0, or -6 when an allocation fails.
     int32_t Initialize(ProcSettings& settings, r16::Allocator* allocator, prof::ModuleCounterList* buses,
                        r16::SampleRegistry* registry, uint32_t codeAddress, const ProcVoiceConfig* voices,
-                       uint32_t globalsAddress, uint32_t field20);
+                       uint32_t globalsAddress, prof::ProfileOwner* profile);
     void Shutdown();
     // Starts a frame on whichever job list is free, flips every module's state ring.
     void BeginFrame(uint32_t arg);
+    // Finishes the frame: waits for the previous job list, runs the frame callbacks, hands
+    // the current list to the job manager and (profiling) books the frame's `elapsed` time.
+    void EndFrame(uint32_t elapsed);
     // brbProc::PrepareRackUnit. The original packed an SPU job descriptor (DMA list of the
     // plugin's code module, its param/state blocks and scratch) into `buffer`, replicated
     // for every voice packet. The port runs plugins on the CPU: the buffer holds a RackJob
@@ -144,6 +150,15 @@ struct RackJob {
     uint32_t packets;              // proc calls per frame
     uint8_t* scratch;              // the rest of the job buffer, for the proc's own use
     uint32_t scratchBytes;
+    // Port: the bus buffers the SPU job DMA'd in and out. Slot 0 is the input bus (unused by
+    // synths), slots 1..4 the output buses, in PluginClass::ports_248 order. Interleaved
+    // float samples; a null buffer is an unconnected port. Filled by the rack before
+    // RunRackUnit.
+    struct Bus {
+        float* samples = nullptr;
+        uint32_t channels = 0;
+        uint32_t frames = 0;
+    } buses[5];
 };
 // Native implementation of a plugin class's DSP proc (stands in for the SPU entry points
 // procA/procB). `frame` is the brbProc frame counter.

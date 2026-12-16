@@ -363,6 +363,16 @@ int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, const uint32_t** 
 }
 
 
+SampleRegistry g_pluginRegistry{};
+
+// @func 0x0070B6E4 SessionRegisterPluginPack
+int32_t SessionRegisterPluginPack(const uint32_t* image, uint32_t bytes, const char* name) {
+    return RegisterPluginPack(&g_pluginRegistry, image, bytes, name);
+}
+
+// @func 0x0070C2FC SessionUnregisterPluginPack
+int32_t SessionUnregisterPluginPack(const uint32_t* image) { return UnregisterPluginPack(&g_pluginRegistry, image); }
+
 // @func 0x00712E50 RegisterPackModule
 bool RegisterPackModule(PluginPackSlot (&packs)[32], const uint32_t* image, const char* name, uint32_t bytes) {
     // Registered as an SPU module only to validate the image.

@@ -44,6 +44,10 @@ void RunPathSearchOnPpu(PathSearchJob& job);
 // new word array of area words start first; null when there is none.
 r13::CopiedWordArray* FindAreaPath(const Vec3& from, const area::Area* start, const Vec3& to,
                                    const area::Area* goal, const PathCostSample& cost, bool integerCost);
+// Dijkstra flood from `start` in order of path cost, appending each area reached to `out`
+// until `limit` areas are collected (or the cost cap of `cost` is hit).
+void FloodFillAreas(const area::Area* start, const PathCostSample& cost, int32_t limit,
+                    HeapArray<const area::Area*>& out);
 // Area path for a mover: with `tryCorridor` a straight corridor is tried first and kept when
 // it only crosses plain areas; otherwise (or when it is dearer than a full search) the
 // search result is used. The layer's link listener may supply its own plan.

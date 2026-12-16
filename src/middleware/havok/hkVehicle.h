@@ -16,6 +16,7 @@ namespace sly::physics {
 class World;
 class Body;
 class Phantom;
+class WorldObject;
 } // namespace sly::physics
 
 namespace hk::vehicle {
@@ -332,9 +333,47 @@ public:
 class LinearCastWheelCollide : public WheelCollide {
 public:
     struct WheelState {
-        sly::physics::Phantom* phantom = nullptr;
+        sly::physics::Phantom* phantom = nullptr;   // box around the wheel's sweep
+        float radius = 0.0f;      // the swept wheel: a cylinder along the spin axis
+        float halfWidth = 0.0f;
+    };
+    // One wheel's sweep result (the closest hit of the console's linear cast output).
+    struct WheelCastResult {
+        bool hit = false;
+        float fraction = 1.0f;    // along the suspension
+        ape::Vec3 position{};
+        ape::Vec3 normal{};
+        sly::physics::Body* body = nullptr;
     };
     LinearCastWheelCollide() = default;
+    // Builds every wheel's cylinder and overlap phantom (with the wheel filter word)
+    // and remembers the chassis the sweeps must ignore.
+    void init(const VehicleInstance& vehicle) override;
+    // Fits each wheel's phantom around the wheel's sweep from hard point to ray end.
+    void updateBeforeCollisionDetection(const VehicleInstance& vehicle) override;
+    // One linear cast command: the wheel swept against one body its phantom overlaps.
+    struct CastCommand {
+        const sly::physics::WorldObject* target = nullptr;
+        WheelCastResult result;   // hit == false when the sweep misses the target
+    };
+    // One command per body overlapping the wheel's phantom (the chassis excluded);
+    // returns how many were written.
+    int buildCastCommands(int wheel, std::vector<CastCommand>& commands) const;
+    // The command whose sweep hit closest, or null when none hit.
+    const WheelCastResult* getClosestCastOutput(int wheel, const std::vector<CastCommand>& commands) const;
+    // Moves `point` onto the plane through the wheel's centre across its spin axis.
+    void projectOntoWheelPlane(const VehicleInstance& vehicle, int wheel, ape::Vec3& point) const;
+    // A collide for a copy of the vehicle: wheel i uses phantoms[i] (as getPhantoms
+    // lists them), the wheel shapes and filter word are kept, the new chassis ignored.
+    LinearCastWheelCollide* clone(const sly::physics::Body& chassis,
+                                  const std::vector<sly::physics::Phantom*>& phantoms) const override;
+    // Sweeps wheel `wheel` down its suspension against what its phantom overlaps.
+    void castSingleWheel(const VehicleInstance& vehicle, int wheel, WheelCastResult& result) const;
+    // The wheel output for a sweep that hit.
+    static void getCollisionOutputFromCastResult(const VehicleInstance& vehicle, int wheel,
+                                                 const WheelCastResult& hit, CollisionDetectionWheelOutput& out);
+    void collideWheels(float deltaTime, const VehicleInstance& vehicle,
+                       CollisionDetectionWheelOutput* outputs) const override;
     // Drops every wheel's phantom.
     ~LinearCastWheelCollide() override;
     static void destroyAndFree(LinearCastWheelCollide* collide);
@@ -349,6 +388,7 @@ public:
 
     std::uint32_t m_wheelCollisionFilterInfo = 0;
     std::vector<WheelState> m_wheelStates;
+    const sly::physics::Body* m_chassis = nullptr;
 };
 
 // hkpVehicleData: the vehicle's static set-up (filled in by the game, then init()ed).

@@ -16,9 +16,19 @@ class WorldObject;
 namespace hk {
 
 // Listener interface bases (no state).
-struct WorldDeletionListener { virtual ~WorldDeletionListener() = default; };
+struct WorldDeletionListener {
+    virtual ~WorldDeletionListener() = default;
+    // hkpWorldDeletionListener::worldRemoveAllCallback: every object is about to be
+    // taken out of the world (default: nothing to do).
+    virtual void worldRemoveAllCallback(sly::physics::World* world) { (void)world; }
+};
 struct PhantomOverlapListener { virtual ~PhantomOverlapListener() = default; };
-struct WorldPostSimulationListener { virtual ~WorldPostSimulationListener() = default; };
+struct WorldPostSimulationListener {
+    virtual ~WorldPostSimulationListener() = default;
+    // hkpWorldPostSimulationListener::inactiveEntityMovedCallback: an entity of a
+    // deactivated island was moved by the user (default: nothing to do).
+    virtual void inactiveEntityMovedCallback(sly::physics::Body* entity) { (void)entity; }
+};
 
 class BroadPhaseBorder : public ReferencedObject,
                          public WorldDeletionListener,

@@ -158,6 +158,33 @@ void fireIslandPostCollideCallback(WorldListenerLists& world, SimulationIsland* 
     fire(world.islandPostCollideListeners, [&](auto* l) { l->stepCallback(island, stepInfo); });
 }
 
+// NOTE (both): the console holds the world's critical-operations lock across the calls
+// and runs the operations the listeners queued afterwards; the port's world applies
+// changes directly.
+// @func 0x009658B8 hkpWorldCallbackUtil::fireIslandActivated
+void fireIslandActivated(WorldListenerLists& world, SimulationIsland* island,
+                         const std::vector<EntityCallbackTarget*>& islandEntities)
+{
+    fire(world.islandActivationListeners, [&](auto* l) { l->islandActivatedCallback(island); });
+    for (EntityCallbackTarget* entity : islandEntities) {
+        if (entity->m_extendedListeners)
+            fire(entity->m_extendedListeners->activationListeners,
+                 [&](auto* l) { l->entityActivatedCallback(entity); });
+    }
+}
+
+// @func 0x00965460 hkpWorldCallbackUtil::fireIslandDeactivated
+void fireIslandDeactivated(WorldListenerLists& world, SimulationIsland* island,
+                           const std::vector<EntityCallbackTarget*>& islandEntities)
+{
+    fire(world.islandActivationListeners, [&](auto* l) { l->islandDeactivatedCallback(island); });
+    for (EntityCallbackTarget* entity : islandEntities) {
+        if (entity->m_extendedListeners)
+            fire(entity->m_extendedListeners->activationListeners,
+                 [&](auto* l) { l->entityDeactivatedCallback(entity); });
+    }
+}
+
 // @func 0x00962720 hkpWorldCallbackUtil::fireContactPointCallback
 void fireContactPointCallback(WorldListenerLists& world, const ContactPointEvent& event)
 {

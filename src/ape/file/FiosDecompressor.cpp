@@ -4,6 +4,7 @@
 #include "ape/file/Inflate.h"
 #include "crt/libc/Libc.h"
 
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -191,6 +192,70 @@ uint32_t EdgeZlibDecompressor::AddElement(const uint8_t* src, uint32_t srcSize, 
     std::memcpy(out, whole.data() + skip, produced);
     return produced;
 }
+
+namespace edgezlib {
+
+// @func 0x0060D9C4 edgeZlibGetInflateQueueSize
+uint32_t InflateQueueSize(uint32_t maxEntries)
+{
+    return (128 + maxEntries * 32) & ~31u;
+}
+
+// @func 0x0060D978 edgeZlibGetInflateTaskContextSaveSize
+// @func 0x0060D980 edgeZlibGetInflateTaskContextSaveSize (copy)
+uint32_t InflateTaskContextSaveSize()
+{
+    return 1024 + 2048;
+}
+
+// @func 0x0060DC8C edgeZlibCreateInflateQueue
+bool InflateQueue::Create(void* buffer, uint32_t bufferSize, uint32_t maxEntries)
+{
+    if (maxEntries == 0 || !buffer || bufferSize != InflateQueueSize(maxEntries))
+        return false;
+    std::memset(buffer, 0, bufferSize);
+    m_maxEntries = maxEntries;
+    return true;
+}
+
+// @func 0x0060D988 edgeZlibShutdownInflateQueue
+void InflateQueue::Shutdown()
+{
+    m_maxEntries = 0;
+}
+
+// @func 0x0060DDF0 edgeZlibCreateInflateTask
+uint32_t InflateQueue::CreateTask()
+{
+    return 0;
+}
+
+// @func 0x0060DA10 edgeZlibAddInflateQueueElement
+bool InflateQueue::AddElement(const uint8_t* src, uint32_t compressedSize, uint8_t* partialOut, uint16_t skipBegin,
+                              uint32_t partialSize, uint16_t skipEnd, std::atomic<int32_t>* workCounter)
+{
+    const uint32_t expected = uint32_t(skipBegin) + partialSize + skipEnd;
+    if (!src || !partialOut || (workCounter && workCounter->load() <= 0))
+        return false;
+    if (compressedSize > expected)
+        std::printf("Warning: Compressed data at address %p is *bigger* than master data (%u > %u).  Pointless?\n",
+                    static_cast<const void*>(src), compressedSize, expected);
+
+    bool ok = true;
+    if (skipBegin == 0 && skipEnd == 0) {
+        ok = file::Inflater::InflateBuffer(src, compressedSize, partialOut, partialSize, false) == partialSize;
+    } else {
+        std::vector<uint8_t> whole(expected);
+        ok = file::Inflater::InflateBuffer(src, compressedSize, whole.data(), whole.size(), false) == expected;
+        if (ok)
+            std::memcpy(partialOut, whole.data() + skipBegin, partialSize);
+    }
+    if (workCounter)
+        workCounter->fetch_sub(1);
+    return ok;
+}
+
+} // namespace edgezlib
 
 namespace {
 EdgeZlibDecompressor* s_archiveDecompressor = nullptr;

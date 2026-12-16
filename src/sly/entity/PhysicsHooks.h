@@ -135,6 +135,7 @@ void* CompoundShipCreateBody(uint32_t filterInfo, const char* name);
 // (0x00A03958), no damping, friction 0.1, restitution 0.4, the given gravity
 // factor and filter word. NOTE: quality type 8 and the cinfo byte 2 at +0xB4
 // are taken over as read; the PC body has no use for them.
+void* AllocateFigureHavokBlock(std::size_t size);
 void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name);
 // Body of a stackable minigame target (TargetableB state 1, 0x001947B0): an
 // upright capsule of `radius` from `bottom` to 4 units above the origin

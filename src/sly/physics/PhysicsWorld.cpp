@@ -1,12 +1,14 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsIslands.h"
 #include "middleware/havok/hkWorldQueries.h"
 #include "middleware/havok/hkEntityTargets.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/tuning/ApeTuning.h"
 #include "sly/game/PhysicsJobQueue.h"
+#include "middleware/havok/hkJobQueue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -570,6 +572,7 @@ World::World()
 
 World::~World()
 {
+    ReleaseIslands(*this);
     while (!m_constraints.empty())
         RemoveConstraint(m_constraints.back());
     while (!m_phantoms.empty())
@@ -861,21 +864,50 @@ void World::Step(float dt)
         body->RemoveReference();
     m_touching = std::move(touching);
 
-    // Sleeping.
+    // Sleeping, island by island (hkpSimulationIsland): each body tracks how long it
+    // has been slow; an island deactivates only when all of its bodies have rested
+    // long enough, and one awake body wakes its whole island.
     for (Body* body : m_bodies) {
         if (!body->IsDynamic() || !body->m_active)
             continue;
         float speedSq = Dot(body->m_linearVelocity, body->m_linearVelocity) +
                         Dot(body->m_angularVelocity, body->m_angularVelocity);
-        if (speedSq < kSleepSpeed * kSleepSpeed) {
+        if (speedSq < kSleepSpeed * kSleepSpeed)
             body->m_sleepTime += dt;
-            if (body->m_sleepTime >= kSleepDelay) {
-                body->m_active = false;
-                body->m_linearVelocity = V(0.0f, 0.0f, 0.0f);
-                body->m_angularVelocity = V(0.0f, 0.0f, 0.0f);
-            }
-        } else {
+        else
             body->m_sleepTime = 0.0f;
+    }
+    {
+        std::vector<IslandEdge> edges(m_touching.begin(), m_touching.end());
+        for (const Constraint* constraint : m_constraints)
+            edges.emplace_back(constraint->BodyA(), constraint->BodyB());
+        IslandManager& islands = IslandsOf(*this);
+        islands.Update(m_bodies, edges);
+        for (const auto& island : islands.Islands()) {
+            bool anyAwake = false;
+            bool allRested = true;
+            for (const Body* body : island->Entities()) {
+                anyAwake = anyAwake || body->m_active;
+                allRested = allRested && (!body->m_active || body->m_sleepTime >= kSleepDelay);
+            }
+            if (anyAwake && !allRested) {
+                // hkpWorldOperationUtil::markIslandActive: the whole island runs.
+                island->SetActive(true);
+                for (Body* body : island->Entities()) {
+                    if (!body->m_active)
+                        body->Activate();
+                }
+            } else if (anyAwake) {
+                // Every body has rested: the island goes to sleep together.
+                island->SetActive(false);
+                for (Body* body : island->Entities()) {
+                    body->m_active = false;
+                    body->m_linearVelocity = V(0.0f, 0.0f, 0.0f);
+                    body->m_angularVelocity = V(0.0f, 0.0f, 0.0f);
+                }
+            } else {
+                island->SetActive(false);
+            }
         }
     }
 
@@ -904,6 +936,9 @@ void World::UnlockCriticalOperations()
 }
 
 // @func 0x0092D5E4 hkpWorld::queueOperation
+// @func 0x00967A18 hkpWorldOperationQueue::queueOperation (the queue the world forwards to;
+// the console copies the operation record and references the objects it names, the port
+// keeps a closure)
 void World::QueueOperation(std::function<void()> operation)
 {
     m_pendingOperations.push_back(std::move(operation));
@@ -1251,17 +1286,67 @@ void World::QueueRayCast(const ape::Vec3& from, const ape::Vec3& to, bool shapeC
 }
 
 // @func 0x0034688C World::RunQueuedRayCasts
-// The console hands the whole batch to the Havok job queue (one
-// collision query job, 64 commands per task) and waits for it.
+// The batch goes to the level's Havok job queue as ray-cast jobs of up to 64
+// commands each, which the job thread pool works off; the call waits for them.
+// Outside a level (no queue) the casts run on the calling thread.
 void World::RunQueuedRayCasts()
 {
-    for (const QueuedRayCast& cast : m_rayQueue) {
-        if (!cast.results || cast.capacity <= 0)
-            continue;
-        for (int i = 0; i < cast.capacity; ++i)
-            cast.results[i] = RayResult{};
-        const int limit = cast.firstHitOnly ? 1 : cast.capacity;
-        CastRayAll(cast.from, cast.to, cast.filterInfo, cast.results, limit);
+    // NOTE: the job type id of hkpRayCastQueryJob is assumed; the port's queue
+    // only needs it to be a free slot.
+    constexpr int kRayCastJobType = 3;
+    constexpr int kCommandsPerJob = 64;
+    struct RayCastJob {
+        const World* world;
+        const QueuedRayCast* commands;
+        int numCommands;
+    };
+    static_assert(sizeof(RayCastJob) <= sizeof(hk::JobQueueEntry::data), "ray cast job too big");
+
+    static constexpr auto runCommands = [](const World& world, const QueuedRayCast* commands, int count) {
+        for (int c = 0; c < count; ++c) {
+            const QueuedRayCast& cast = commands[c];
+            if (!cast.results || cast.capacity <= 0)
+                continue;
+            for (int i = 0; i < cast.capacity; ++i)
+                cast.results[i] = RayResult{};
+            const int limit = cast.firstHitOnly ? 1 : cast.capacity;
+            world.CastRayAll(cast.from, cast.to, cast.filterInfo, cast.results, limit);
+        }
+    };
+
+    hk::JobQueue* queue = sly::GetHavokJobQueue();
+    hk::CpuJobThreadPool* pool = sly::GetHavokJobThreadPool();
+    if (!queue || !pool) {
+        runCommands(*this, m_rayQueue.data(), int(m_rayQueue.size()));
+        m_rayQueue.clear();
+        return;
+    }
+
+    static const hk::JobQueue::ProcessJobFunc kProcessFuncs[] = {
+        [](hk::JobQueue&, hk::JobQueueEntry& entry) {
+            RayCastJob job;
+            std::memcpy(&job, entry.data, sizeof(job));
+            runCommands(*job.world, job.commands, job.numCommands);
+            return hk::JobQueue::JobStatus::GotNextJob;
+        },
+    };
+    hk::JobQueue::JobHandlerFuncs funcs;
+    funcs.numProcessFuncs = 1;
+    funcs.processFuncs = const_cast<hk::JobQueue::ProcessJobFunc*>(kProcessFuncs);
+    queue->registerJobHandler(kRayCastJobType, funcs);
+
+    const int total = int(m_rayQueue.size());
+    for (int first = 0; first < total; first += kCommandsPerJob) {
+        RayCastJob job{ this, m_rayQueue.data() + first, std::min(kCommandsPerJob, total - first) };
+        hk::JobQueueEntry entry{};
+        entry.jobType = std::uint8_t(kRayCastJobType);
+        entry.jobSubType = 0;
+        std::memcpy(entry.data, &job, sizeof(job));
+        queue->addJob(entry, hk::JobQueue::JobPriority::High);
+    }
+    if (total > 0) {
+        pool->processAllJobs(queue);
+        pool->waitForCompletion();
     }
     m_rayQueue.clear();
 }

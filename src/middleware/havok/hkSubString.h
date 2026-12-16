@@ -16,4 +16,14 @@ struct SubString {
 // NOTE: the Havok name of this helper is not recovered.
 int parseInt64(const SubString& text, long long& valueOut);
 
+class StringBuf;
+
+// XML character data helpers of the tagfile XML reader.
+// Whether the slice holds an '&' (an entity that needs decoding).
+bool containsXmlEntity(const SubString& text);
+// Writes the slice to `out` with the entities &amp; &lt; &gt; &quot; &apos; and decimal
+// &#N; (N <= 255) replaced. Returns 0 (HK_SUCCESS), or 1 (HK_FAILURE) at the first
+// entity it cannot decode (out then holds the text before it).
+int decodeXmlEntities(const SubString& text, StringBuf& out);
+
 } // namespace hk

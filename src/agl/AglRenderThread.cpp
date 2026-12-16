@@ -1,6 +1,7 @@
 // openTIT - Agl render thread control.
 #include "ape/memory/ApeDebugPrim.h"
 #include "agl/AglRenderThread.h"
+#include "agl/AglMlaa.h"
 #include "agl/AglRenderQueue.h"
 #include "agl/AglInit.h"
 
@@ -278,6 +279,7 @@ uint32_t GetAglUpdateCount()
 // buffer and IO mapped memory; on the PC the GPU device is closed.
 bool AglPlatformShutdown()
 {
+    GetMlaaHandler().Shutdown();
     gpu::ShutdownDevice();
     return true;
 }
@@ -499,6 +501,11 @@ void FlipDisplayBuffer()
     WaitForPreviousFlip();
 
     gpu::CommandList& cmd = Cmd();
+    if (IsMlaaEnabled()) {
+        // The frame must be drawn before the pass reads it.
+        gpu::Flush(cmd);
+        ApplyMlaaToDisplayBuffer(CurrentDisplayBuffer());
+    }
     cmd.WriteBackEndLabel(kFlipLabel, ++g_display.flipLabelValue);
     if (!cmd.Flip(uint8_t(CurrentDisplayBuffer())))
         return;

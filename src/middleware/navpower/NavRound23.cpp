@@ -2787,6 +2787,30 @@ bool NavigatorGoal::PointAlongPath(const replay::PosAlongPathSpec& spec, TargetP
     return targets_B0.PointAlongPath(spec.distAlongPath, spec.stopAtLink, out);
 }
 
+// @func 0x006C19C4 NavigatorCalculatePathDistanceToGoal
+float NavigatorCalculatePathDistanceToGoal(NavigatorGoal* navigator) {
+    api::NavLock lock;
+    replay::LogNavigatorCalculatePathDistanceToGoal(navigator->replayId_C);
+    return navigator->targets_B0.PathLength();
+}
+
+// @func 0x006C1FC0 NavigatorCalculateNextNCorners
+int32_t NavigatorCalculateNextNCorners(NavigatorGoal* navigator, const replay::CalculateCornersSpec* spec,
+                                       int32_t maxNumCorners, r26::WorldCorner* outCorners) {
+    api::NavLock lock;
+    replay::LogNavigatorCalculateNextNCorners(navigator->replayId_C, spec, maxNumCorners);
+    CornerRequest request{};
+    request.maxCorners_0 = maxNumCorners;
+    request.maxDistance_4 = spec->pathDistThreshold;
+    request.everyAreaBoundary_8 = spec->addCornersAtEveryAreaBoundary;
+    request.includeStart_9 = 0;
+    const spatial::PodArray<r26::LocalCorner>* corners = navigator->targets_B0.NextCorners(request);
+    if (!corners) return 0;
+    for (int32_t i = 0; i < corners->count; ++i)
+        r26::CornerToWorld(&outCorners[i], corners->data[i], *navigator->space_8);
+    return corners->count;
+}
+
 // @func 0x006C174C NavigatorGetPosAlongPath
 // NOTE: with profiling enabled the original also times this call into a profiler slot.
 bool NavigatorGetPosAlongPath(NavigatorGoal* navigator, const replay::PosAlongPathSpec* spec, PosAlongPathResult* out) {

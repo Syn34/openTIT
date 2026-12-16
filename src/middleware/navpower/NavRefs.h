@@ -60,11 +60,14 @@ public:
     RefBlock* block_4;
 };
 
-// Concrete tracked handles; NOTE: purpose unknown, named by vtable.
+// Concrete tracked handles; NOTE: named by vtable. F2C1F8 is the obstacle handle.
 class TrackedHandleF2C1F8 : public TrackedHandle {
 public:
     using TrackedHandle::TrackedHandle;
     ~TrackedHandleF2C1F8() override;
+    // Vtable slot 2: destroys the obstacle when it is still alive; otherwise marks the block
+    // (kind 4) so the destruction is not lost.
+    void DestroyTarget();
 };
 class TrackedHandleF2C458 : public TrackedHandle {
 public:
@@ -74,6 +77,13 @@ public:
     // Vtable slot 2: runs the core system simulation for value_8 seconds.
     void Simulate();
 };
+// Obstacle destruction through its reference block: a created obstacle (block kind 2) is
+// destroyed, one whose creation is still queued (kind 1) is cancelled and marked kind 4.
+void DestroyObstacleRef(RefBlock* block);
+// Same through a handle; while an asynchronous step runs the destruction is deferred.
+void DestroyObstacleHandle(const RefPtr& handle);
+// Link destruction through its reference block (same states as DestroyObstacleRef).
+void DestroyLinkRef(RefBlock* block);
 // New handle on a fresh, empty reference block, carrying `value`.
 TrackedHandleF2C458* NewValueHandle(float value);
 

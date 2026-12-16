@@ -89,6 +89,41 @@ struct TocView {
 // bsearch/qsort order of two digests.
 int CompareDigests(const void* a, const void* b);
 
+// The block-size table that follows the TOC, plus the dearchiver's optional
+// checkpoint index (a u40 file offset for every 32nd block) that bounds the
+// walk over the table.
+struct BlockTableView {
+    const uint8_t* toc = nullptr;        // TOC entries; the size table follows them
+    uint32_t entrySize = 0;
+    uint32_t entryCount = 0;
+    uint32_t blockSize = 0;
+    uint8_t sizeBytes = 2;               // bytes per block-size slot
+    const uint8_t* checkpoints = nullptr; // optional, 5 bytes per 32 blocks
+    bool compressed = true;              // archive compression != none
+
+    static constexpr uint32_t kCheckpointStride = 32;
+
+    const uint8_t* SizeSlot(uint32_t block) const
+    {
+        return toc + size_t(entrySize) * entryCount + size_t(block) * sizeBytes;
+    }
+};
+
+// Where block `blockIndex` of `entry` lives: its stored size, file offset and
+// whether it is a compressed block. False when the entry has no such block.
+struct BlockLocation {
+    uint64_t storedSize = 0;
+    uint64_t fileOffset = 0;
+    bool compressed = false;
+};
+bool LocateBlock(const BlockTableView& table, const TocEntryView& entry, uint32_t blockIndex,
+                 BlockLocation& out);
+
+// Whether bytes [offset, offset+length) of `entry` can be read straight from
+// the archive file (every block covering them is stored uncompressed).
+bool IsRangeStored(const BlockTableView& table, const TocEntryView& entry, uint64_t offset,
+                   uint64_t length);
+
 } // namespace psarc
 
 class PsarcArchive {
@@ -106,6 +141,10 @@ public:
     std::unique_ptr<FileStream> OpenEntry(int index);
 
     size_t EntryCount() const { return m_entries.size(); }
+    // Uncompressed size of entry `index` (0 for a bad index).
+    uint64_t EntrySize(int index) const;
+    // Every named entry: its normalised path (NormalizeArchivePath) and index.
+    std::vector<std::pair<std::string, int>> NamedEntries() const;
     const std::string& Path() const { return m_path; }
 
 private:

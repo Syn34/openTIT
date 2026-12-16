@@ -17,6 +17,11 @@
 #include <thread>
 #include <vector>
 
+namespace hk {
+class JobQueue;
+class CpuJobThreadPool;
+}
+
 namespace sly {
 
 class PhysicsJobQueue {
@@ -49,6 +54,10 @@ private:
 
 // The level's queue (0x00F64C94), null outside levels.
 PhysicsJobQueue* GetPhysicsJobQueue();
+// The level's Havok job queue (0x00F64C94 on the console) and the pool that
+// serves it (0x00F64C90); null outside levels.
+hk::JobQueue* GetHavokJobQueue();
+hk::CpuJobThreadPool* GetHavokJobThreadPool();
 // Level entry: the worker pool and queue (0x00341A78).
 void SetUpPhysicsJobQueue();
 // Level exit: queue and pool go away (0x00341D5C).

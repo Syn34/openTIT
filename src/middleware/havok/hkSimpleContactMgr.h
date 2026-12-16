@@ -3,12 +3,16 @@
 // that atom.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace hk {
 
 struct ModifierLink;
 struct ToiEvent;
 struct WorldListenerLists;
+class EntityCallbackTarget;
+class ConstraintOwner;
+struct ContactPointProperties;
 
 class SimpleConstraintContactMgr {
 public:
@@ -27,11 +31,17 @@ public:
     // The point's hkpContactPointProperties (null for an unused id). They follow the
     // reserved contact points, one record of the atom's property stride per slot.
     void* getContactPointProperties(ContactPointId id);
+    // Appends the id of every contact point in use.
+    void getAllContactPointIds(std::vector<ContactPointId>& idsOut) const;
 
     // Tells the world's and the entities' contact listeners about a time of impact.
     // Whether it is then handled: not when a listener disabled the point or the contact
     // constraint is being ignored (its first modifier is an ignore-constraint atom).
     bool fireCallbacksForEarliestToi(ToiEvent& toi, float& rotateNormal);
+
+    // hkpContactMgr::removeToi: a time-of-impact point (id "TOI") is gone; tells the world's
+    // and both entities' contact listeners.
+    void removeToi(ConstraintOwner& owner, ContactPointProperties& properties);
 
     // The listener lists of the pair's world (the console reaches them through entity A).
     WorldListenerLists* m_worldListeners = nullptr;
@@ -56,10 +66,13 @@ private:
     std::uint8_t pad11[0x20 - 0x11];
     static constexpr std::uint8_t kFreeSlot = 0xFF;
     const std::uint8_t* m_idToSlot = nullptr;   // +0x20 hkpDynamicsCpIdMgr: point id -> atom slot
-    std::uint8_t pad24[0x3C - 0x24];
+    int m_numIds = 0;                           // +0x24 size of the id table
+    std::uint8_t pad28[0x3C - 0x28];
     ContactAtom* m_atom = nullptr;              // +0x3C
     std::uint8_t pad40[0x54 - 0x40];
     const ModifierLink* m_constraintModifiers = nullptr;   // +0x54 the contact constraint's modifier chain
+    EntityCallbackTarget* m_entityA = nullptr;  // +0x58 the contact constraint's entities
+    EntityCallbackTarget* m_entityB = nullptr;  // +0x5C
 };
 
 } // namespace hk

@@ -155,6 +155,82 @@ TocEntryView TocView::FindByPath(const char* path) const
     return FindByDigest(digest.bytes);
 }
 
+// @func 0x0060C9B4 fios::psarc::LocateBlock
+bool LocateBlock(const BlockTableView& table, const TocEntryView& entry, uint32_t blockIndex,
+                 BlockLocation& out)
+{
+    const int32_t first = entry.FirstBlock();
+    if (first == -1) {
+        // No slots in the size table: the entry is stored contiguously.
+        out.compressed = false;
+        out.storedSize = table.blockSize;
+        out.fileOffset = entry.FileOffset() + uint64_t(blockIndex) * table.blockSize;
+        return true;
+    }
+
+    const uint64_t size = entry.UncompressedSize();
+    const uint64_t firstBlock = uint32_t(first);
+    const uint64_t lastBlock = firstBlock + (size ? (size - 1) / table.blockSize : 0);
+    const uint64_t target = firstBlock + blockIndex;
+    // A slot value of 0 means a full block of 2^(8*sizeBytes) bytes.
+    const uint64_t fullBlock = uint64_t(1) << (table.sizeBytes * 8);
+    auto slotSize = [&](uint64_t block) {
+        const uint64_t v = ReadBigEndian(table.SizeSlot(uint32_t(block)), table.sizeBytes);
+        return v ? v : fullBlock;
+    };
+
+    // Start from the nearest checkpoint inside the entry, else the entry start.
+    const uint32_t stride = BlockTableView::kCheckpointStride;
+    uint64_t checkpoint = ((target + stride / 2) / stride) * stride;
+    while (checkpoint > lastBlock)
+        checkpoint -= stride;
+    uint64_t block = firstBlock;
+    uint64_t offset = entry.FileOffset();
+    if (table.checkpoints && firstBlock < checkpoint) {
+        block = checkpoint;
+        offset = ReadBigEndian(table.checkpoints + (checkpoint / stride) * 5, 5);
+    }
+
+    for (; block < target; ++block)
+        offset += slotSize(block);
+    while (block > target)
+        offset -= slotSize(--block);
+
+    const uint64_t stored = ReadBigEndian(table.SizeSlot(uint32_t(target)), table.sizeBytes);
+    if (stored == 0) {
+        out.compressed = false;
+        out.storedSize = fullBlock;
+    } else {
+        // The short tail block may be stored raw: its stored size equals the
+        // remaining uncompressed bytes.
+        out.compressed = !(target == lastBlock && size % table.blockSize == stored);
+        out.storedSize = stored;
+    }
+    out.fileOffset = offset;
+    return true;
+}
+
+// @func 0x0060CCD4 fios::psarc::IsRangeStored
+bool IsRangeStored(const BlockTableView& table, const TocEntryView& entry, uint64_t offset,
+                   uint64_t length)
+{
+    const uint64_t size = entry.UncompressedSize();
+    const uint64_t end = offset + length;
+    if (size < offset || size < end)
+        return false;
+    if (!table.compressed || entry.FirstBlock() == -1)
+        return true;
+
+    const uint64_t firstBlock = offset / table.blockSize;
+    const uint64_t lastBlock = end / table.blockSize - (end % table.blockSize == 0 ? 1 : 0);
+    for (uint64_t block = firstBlock; block <= lastBlock && lastBlock >= firstBlock; ++block) {
+        BlockLocation where;
+        if (!LocateBlock(table, entry, uint32_t(block), where) || where.compressed)
+            return false;
+    }
+    return true;
+}
+
 } // namespace psarc
 
 std::unique_ptr<FileStream> MakeHostStream(std::unique_ptr<plat::File> file, const char* path)
@@ -429,6 +505,16 @@ int PsarcArchive::Find(const char* gamePath) const
 {
     auto it = m_byName.find(NormalizeArchivePath(gamePath));
     return it == m_byName.end() ? -1 : it->second;
+}
+
+uint64_t PsarcArchive::EntrySize(int index) const
+{
+    return index > 0 && index < (int)m_entries.size() ? m_entries[size_t(index)].size : 0;
+}
+
+std::vector<std::pair<std::string, int>> PsarcArchive::NamedEntries() const
+{
+    return { m_byName.begin(), m_byName.end() };
 }
 
 std::unique_ptr<FileStream> PsarcArchive::OpenEntry(int index)

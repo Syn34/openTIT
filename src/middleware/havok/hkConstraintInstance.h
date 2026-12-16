@@ -67,11 +67,14 @@ struct ConstraintBrokenEvent {
 struct ModifierLink {
     std::uint16_t type = 0;
     std::uint16_t modifierAtomSize = 0;   // +0x10: bytes to free
+    std::uint16_t childSize = 0;          // +0x12: bytes of the atoms below
     ModifierLink* child = nullptr;        // +0x14
     bool isModifier() const { return type > 25; }
 };
 
 struct ConstraintInternal {
+    void* atoms = nullptr;                // +0x0C: the first atom the solver runs
+    std::uint16_t atomsSize = 0;          // +0x10
     std::uint8_t priority = 0;            // +0x13
 };
 
@@ -98,6 +101,14 @@ public:
     bool isConstrainedToWorld() const;
     // The island of the non-fixed entity.
     SimulationIsland* getSimulationIsland() const;
+
+    // hkpWorldConstraintUtil::findModifier: the modifier of `type` in this instance's
+    // modifier chain, or null.
+    ModifierLink* findModifier(std::uint16_t type) const;
+    // hkpWorldConstraintUtil::updateFatherOfMovedAtom: whatever pointed at `oldAtom` (the
+    // instance itself, its solver record or the modifier above it) now points at
+    // `newAtom`, of `newSize` bytes.
+    void updateFatherOfMovedAtom(const void* oldAtom, void* newAtom, std::uint16_t newSize);
 
     ConstrainedEntity* entityA() const { return m_entities[0]; }
     ConstrainedEntity* entityB() const { return m_entities[1]; }

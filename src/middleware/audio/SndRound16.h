@@ -193,6 +193,11 @@ int32_t RegisterPluginPack(SampleRegistry* reg, const uint32_t* image, uint32_t 
 // also frees the pack's owned allocations and releases its plugin classes. 0, -7 when the
 // pack is not registered, -8 before init.
 int32_t UnregisterPluginPack(SampleRegistry* reg, const uint32_t* image);
+// The session's plugin registry (brb library globals + 0x280).
+extern SampleRegistry g_pluginRegistry;
+// brb_RegisterPluginPack / brb_UnregisterPluginPack: the same on the session's registry.
+int32_t SessionRegisterPluginPack(const uint32_t* image, uint32_t bytes, const char* name);
+int32_t SessionUnregisterPluginPack(const uint32_t* image);
 // Attributes of the class slot with this SID: pack image, pack bytes and class offset.
 // 0, -1 when unknown, -8 before init.
 int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, const uint32_t** packImage, uint32_t* packBytes,

@@ -44,9 +44,18 @@ public:
 };
 
 // The listener lists an entity carries.
+// hkpEntityActivationListener
+class EntityActivationListener {
+public:
+    virtual ~EntityActivationListener() = default;
+    virtual void entityActivatedCallback(EntityCallbackTarget*) {}
+    virtual void entityDeactivatedCallback(EntityCallbackTarget*) {}
+};
+
 class EntityCallbackTarget {
 public:
     struct ExtendedListeners {
+        std::vector<EntityActivationListener*> activationListeners;   // +0x00
         std::vector<EntityListener*> entityListeners;        // +0x08
     };
     // Contact callbacks for this entity's pairs are skipped this many steps after each

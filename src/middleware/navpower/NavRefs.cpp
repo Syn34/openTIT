@@ -6,6 +6,7 @@
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
 
@@ -108,6 +109,67 @@ void TrackedHandle::operator delete(void* p) { r8::Memory().Free(p); }
 // @func 0x00A6FEAC TrackedHandleF2C1F8::~TrackedHandleF2C1F8
 // @func 0x00A6FDF4 TrackedHandleF2C1F8::~TrackedHandleF2C1F8  (deleting destructor)
 TrackedHandleF2C1F8::~TrackedHandleF2C1F8() = default;
+
+// @func 0x00637A64 TrackedHandleF2C1F8::DestroyTarget
+void TrackedHandleF2C1F8::DestroyTarget() {
+    api::NavLock lock;
+    if (block_4->object_0) {
+        // NOTE: the block's object is the obstacle (same object, separate type models).
+        obstacles::DestroyObstacleApi(static_cast<obstacles::Obstacle*>(static_cast<void*>(block_4->object_0)));
+    } else {
+        block_4->refsAndFlags_4 = (block_4->refsAndFlags_4 & ~0xF0u) | 0x40u;
+    }
+}
+
+namespace {
+constexpr uint32_t kKindQueued = 0x10, kKindCreated = 0x20, kKindCancelled = 0x40;
+void CancelQueuedCreation(RefBlock* block) {
+    api::System().asyncSim_40->CancelPendingCreation(block);
+    block->refsAndFlags_4 = (block->refsAndFlags_4 & ~0xF0u) | kKindCancelled;
+}
+obstacles::Obstacle* ObstacleOf(const RefBlock* block) {
+    // NOTE: the block's object is the obstacle (same object, separate type models).
+    return static_cast<obstacles::Obstacle*>(static_cast<void*>(block->object_0));
+}
+}  // namespace
+
+// @func 0x00637798 DestroyObstacleRef
+void DestroyObstacleRef(RefBlock* block) {
+    api::NavLock lock;
+    if (!block->object_0) return;
+    if (block->KindBits() == kKindCreated)
+        obstacles::DestroyObstacleApi(ObstacleOf(block));
+    else if (block->KindBits() == kKindQueued)
+        CancelQueuedCreation(block);
+}
+
+// @func 0x0060EABC DestroyLinkRef
+void DestroyLinkRef(RefBlock* block) {
+    api::NavLock lock;
+    if (!block->object_0) return;
+    if (block->KindBits() == kKindCreated)
+        api::DestroyLink(static_cast<r23::LinkType*>(static_cast<void*>(block->object_0)));  // NOTE: same object
+    else if (block->KindBits() == kKindQueued)
+        CancelQueuedCreation(block);
+}
+
+// @func 0x00637894 DestroyObstacleHandle
+void DestroyObstacleHandle(const RefPtr& handle) {
+    api::NavLock lock;
+    RefBlock* block = handle.block;
+    if (!block) return;
+    if (block->KindBits() == kKindCreated) {
+        api::AsyncSimulator* async = api::System().asyncSim_40;
+        if (!async->IsSimulating()) {
+            obstacles::DestroyObstacleApi(ObstacleOf(block));
+        } else {
+            void* storage = r8::Memory().Allocate(sizeof(TrackedHandleF2C1F8), r8::g_rangeCategory);
+            async->DeferDestroy(new (storage) TrackedHandleF2C1F8(block));
+        }
+    } else if (block->KindBits() == kKindQueued) {
+        CancelQueuedCreation(block);
+    }
+}
 
 // @func 0x00A76C88 TrackedHandleF2C458::~TrackedHandleF2C458
 // @func 0x00A76C10 TrackedHandleF2C458::~TrackedHandleF2C458  (deleting destructor)

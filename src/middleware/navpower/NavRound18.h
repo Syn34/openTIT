@@ -51,14 +51,6 @@ struct RecordTable {
     void Clear();
 };
 
-// Id list owned by `owner_0`, created with one zero entry.
-struct IdList {
-    void* owner_0;
-    HeapArray<uint32_t> ids_4;
-    uint32_t field_14;
-};
-extern uint32_t g_idListCategory;  // NOTE: NavPower global 0x011AD24C
-IdList* CreateIdList(void* owner);
 
 // Object with a heap array of entries and a scratch buffer (vtable 0x00F2C138).
 class BufferedList : public small::Base00F2C190 {

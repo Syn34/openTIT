@@ -19,13 +19,6 @@ using small::Vec3;
 mem::MemoryManager& Memory();
 
 // Averages a per-frame accumulator over 30-frame windows.
-struct FrameAverage {
-    int32_t frames_A0;
-    uint8_t pad_A4[8];
-    int32_t accumulated_AC;
-    float average_B0;
-    void Tick();
-};
 
 struct OwnerInfo {
     uint8_t pad[0xC];

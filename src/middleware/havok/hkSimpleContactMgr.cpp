@@ -23,6 +23,32 @@ SimpleConstraintContactMgr::ContactPoint* SimpleConstraintContactMgr::getContact
     return &m_atom->points[m_idToSlot[id]];
 }
 
+// @func 0x00979928 hkpSimpleConstraintContactMgr::getAllContactPointIds
+void SimpleConstraintContactMgr::getAllContactPointIds(std::vector<ContactPointId>& idsOut) const
+{
+    for (int id = 0; id < m_numIds; ++id) {
+        if (m_idToSlot[id] != kFreeSlot)
+            idsOut.push_back(ContactPointId(id));
+    }
+}
+
+// @func 0x00979E60 hkpSimpleConstraintContactMgr::removeToi
+void SimpleConstraintContactMgr::removeToi(ConstraintOwner& owner, ContactPointProperties& properties)
+{
+    ContactPointRemovedEvent event;
+    event.m_contactPointProperties = &properties;
+    event.m_entityA = m_entityA;
+    event.m_entityB = m_entityB;
+    event.m_internalContactMgr = this;
+    event.m_constraintOwner = &owner;
+    if (m_worldListeners)
+        WorldCallbackUtil::fireContactPointRemoved(*m_worldListeners, event);
+    for (EntityCallbackTarget* entity : {m_entityA, m_entityB}) {
+        if (entity && !entity->m_contactListeners.empty())
+            EntityCallbackUtil::fireContactPointRemoved(entity, event);
+    }
+}
+
 // @func 0x00979A30 hkpSimpleConstraintContactMgr::getContactPointProperties
 void* SimpleConstraintContactMgr::getContactPointProperties(ContactPointId id)
 {

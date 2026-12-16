@@ -40,6 +40,9 @@ protected:
 // hkpUnaryAction: acts on one body, holding a reference on it.
 class UnaryAction : public Action {
 public:
+    UnaryAction() = default;
+    // Acts on `entity` (referenced when not null).
+    explicit UnaryAction(ReferencedObject* entity, void* userData = nullptr);
     ~UnaryAction() override;
     static void destroyAndFree(UnaryAction* action);
     void getEntities(std::vector<ReferencedObject*>& entitiesOut) override;
@@ -106,10 +109,30 @@ public:
 private:
     sly::physics::Body* m_body = nullptr;
 };
+// hkpMotorAction: spins a body about a body-space axis towards a target spin rate.
+// NOTE: like ReorientAction, the port keeps the body as a counted sly::physics::Body.
 class MotorAction : public UnaryAction {
 public:
+    MotorAction() = default;
+    // `axis` is normalised.
+    MotorAction(sly::physics::Body* body, const Vector4& axis, float spinRate, float gain);
     ~MotorAction() override;
     static void destroyAndFree(MotorAction* action);
+
+    // hkpAction::applyAction: while active, a torque of gain x (spin rate - current spin
+    // about the axis), through the body's inertia, applied over the step.
+    void applyAction(float deltaTime);
+    // hkpAction::clone: a copy acting on the single body in `newEntities` (no phantoms).
+    MotorAction* clone(const std::vector<sly::physics::Body*>& newEntities,
+                       const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    Vector4 m_axis;           // +0x20 body space
+    float m_spinRate = 0.0f;  // +0x30
+    float m_gain = 2.0f;      // +0x34
+    bool m_active = true;     // +0x38
+
+private:
+    sly::physics::Body* m_body = nullptr;
 };
 
 // hkpProjectileGun: a gun that has to reload between shots.

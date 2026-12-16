@@ -209,6 +209,46 @@ r13::CopiedWordArray* FindAreaPath(const Vec3& from, const Area* start, const Ve
     return result;
 }
 
+// @func 0x006433C0 FloodFillAreas
+void FloodFillAreas(const Area* start, const PathCostSample& cost, int32_t limit, HeapArray<const Area*>& out) {
+    if (!start) return;
+    edgewalk::StampRegistry* registry = nullptr;
+    edgewalk::AcquireVisitStamp(&registry);
+    const uint32_t stamp = registry->stamp_18;
+
+    const float scale = 1000.0f / small2::GetCurrentContextValue();
+    uint32_t maxCost = 0xFFFFFFFFu;
+    if (cost.maxDistance_1C > 0.0f && scale * cost.maxDistance_1C < 4294967296.0f)
+        maxCost = static_cast<uint32_t>(scale * cost.maxDistance_1C);
+
+    PathSearchJob job{};
+    job.start_0 = start;
+    job.goal_4 = nullptr;
+    job.goalPosition_8 = start->center_10;
+    job.stamp_14 = stamp;
+    job.integerCost_18 = edgewalk::CurrentStampRegistry()->customPlanner_14 ? 0 : 1;
+    small3::ConvertSample(job.params_1C, cost.sample, scale);
+    job.maxCost_3C = maxCost;
+    job.useHeuristic_40 = 0;  // plain Dijkstra
+
+    KeyedMinHeap open;
+    open.slots.category = small2::g_defaultTag;
+    open.slots.Reserve(100);
+    open.slots.PushBack({nullptr, 0});  // root sentinel: the heap is 1-based
+    open.Push(start, 0);
+    Mutable(start).searchParent_C = nullptr;
+    edgewalk::SetVisitStamp(Mutable(start), static_cast<uint16_t>(stamp));
+    SearchCost(start) = 0;
+
+    while (open.slots.count > 1 && out.count < limit) {
+        const Area* area = PopCheapest(open);
+        out.PushBack(area);
+        ExpandSearchArea(area, job, open);
+    }
+    open.slots.Release();
+    registry->stampTaken_1C = 0;
+}
+
 namespace {
 
 // Total step cost of an area chain (distance costs, no links).

@@ -645,6 +645,21 @@ bool PlayNavigatorSetGoalPos(RecordReader& r) {
     return true;
 }
 
+// @func 0x006C5934 PlayNavigatorSetPos
+bool PlayNavigatorSetPos(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    Vec3 pos{};
+    r.ReadVec3("pos", &pos);
+    spaces::AreaRef area;
+    ReadAreaHandle(r, area);
+    // NOTE: the original calls on with a null navigator when the id is unknown.
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorSetPos(reinterpret_cast<r23::NavigatorGoal*>(nav), pos, &area);
+    area.Clear();
+    return true;
+}
+
 // @func 0x006C5D38 PlayNavigatorSetTune
 bool PlayNavigatorSetTune(RecordReader& r) {
     int32_t id = -1;

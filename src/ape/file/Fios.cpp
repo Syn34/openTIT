@@ -7,6 +7,8 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
@@ -187,6 +189,12 @@ HostMedia::HostMedia(const char* root) : Media("ps3media"), m_root(root ? root :
         m_root.pop_back();
 }
 
+// @func 0x006071E0 fios::ps3media::~ps3media
+// @func 0x00607138 fios::ps3media::~ps3media (deleting)
+// The console closes the media's cached directory handle and tears down its
+// locks; the PC media keeps no directory state, the base class does the rest.
+HostMedia::~HostMedia() = default;
+
 std::unique_ptr<plat::File> HostMedia::Open(const std::string& path, uint32_t openFlags)
 {
     std::string full = m_root;
@@ -197,376 +205,137 @@ std::unique_ptr<plat::File> HostMedia::Open(const std::string& path, uint32_t op
     return plat::File::Open(full.c_str(), mode);
 }
 
+// ---------------------------------------------------------------------------
+// Media requests other than open
+// ---------------------------------------------------------------------------
+
+uint32_t Media::Stat(const std::string& path, StatInfo& out)
+{
+    std::unique_ptr<plat::File> file = Open(path, kOpen_Read);
+    if (!file)
+        return kError_BadPath;
+    out = StatInfo{};
+    out.size = uint64_t(std::max<int64_t>(0, file->Size()));
+    return kError_None;
+}
+
+uint32_t Media::ReadDirEntry(const std::string&, uint32_t, DirEntry&) { return kError_BadPath; }
+uint32_t Media::MakeDirectory(const std::string&) { return kError_BadPath; }
+uint32_t Media::Unlink(const std::string&) { return kError_BadPath; }
+
+uint32_t MediaLayer::Stat(const std::string& path, StatInfo& out)
+{
+    return Lower() ? Lower()->Stat(path, out) : uint32_t(kError_BadPath);
+}
+
+uint32_t MediaLayer::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
+{
+    return Lower() ? Lower()->ReadDirEntry(path, index, out) : uint32_t(kError_BadPath);
+}
+
+uint32_t MediaLayer::MakeDirectory(const std::string& path)
+{
+    return Lower() ? Lower()->MakeDirectory(path) : uint32_t(kError_BadPath);
+}
+
+uint32_t MediaLayer::Unlink(const std::string& path)
+{
+    return Lower() ? Lower()->Unlink(path) : uint32_t(kError_BadPath);
+}
+
 namespace {
 
-// The default media: game paths as the platform layer maps them.
-class PlatformMedia : public Media {
-public:
-    std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override
-    {
-        const plat::File::Mode mode = (openFlags & kOpen_Write) ? plat::File::Mode::Write : plat::File::Mode::Read;
-        return plat::File::Open(path.c_str(), mode);
-    }
-};
-
-struct Overlay {
-    int32_t id;
-    std::string logical;
-    std::string physical;
-    Media* media;
-};
-
-bool HasPrefix(const std::string& path, const std::string& prefix)
+std::string JoinRoot(const std::string& root, const std::string& path)
 {
-    if (prefix.empty() || prefix == "/")
-        return true;
-    if (path.compare(0, prefix.size(), prefix) != 0)
-        return false;
-    return path.size() == prefix.size() || path[prefix.size()] == '/' || prefix.back() == '/';
+    std::string full = root;
+    if (path.empty() || (path.front() != '/' && path.front() != '\\'))
+        full += '/';
+    full += path;
+    return full;
 }
 
 } // namespace
 
-uint64_t FileHandle::Size() const
+uint32_t HostMedia::Stat(const std::string& path, StatInfo& out)
 {
-    return m_file ? uint64_t(std::max<int64_t>(0, m_file->Size())) : 0;
+    return StatHostPath(plat::ToHostPath(JoinRoot(m_root, path).c_str()), out);
+}
+
+uint32_t HostMedia::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
+{
+    return ReadHostDirEntry(plat::ToHostPath(JoinRoot(m_root, path).c_str()), index, out);
+}
+
+uint32_t HostMedia::MakeDirectory(const std::string& path)
+{
+    return CreateHostDirectory(plat::ToHostPath(JoinRoot(m_root, path).c_str()));
+}
+
+uint32_t HostMedia::Unlink(const std::string& path)
+{
+    return UnlinkHostPath(plat::ToHostPath(JoinRoot(m_root, path).c_str()));
 }
 
 // ---------------------------------------------------------------------------
-// Scheduler
+// Host file system helpers shared by the media
 // ---------------------------------------------------------------------------
 
-struct Scheduler::State {
-    std::mutex lock;
-    std::condition_variable wake;      // work queued / shutting down
-    std::condition_variable finished;  // an operation completed
-    std::vector<Op*> queue;
-    Op* running = nullptr;
-    uint64_t nextSequence = 0;
-    bool quit = false;
-    std::thread worker;
-
-    std::mutex overlayLock;
-    std::vector<Overlay> overlays;
-    PlatformMedia defaultMedia;
-    std::shared_ptr<cache::BlockCache> cache;   // replaced only on the I/O thread
-
-};
-
-// @func 0x005FC90C fios::Scheduler::GetDefault
-Scheduler* Scheduler::GetDefault()
+uint32_t StatHostPath(const std::string& hostPath, StatInfo& out)
 {
-    static Scheduler s_scheduler;
-    Scheduler*& slot = GetStatics().schedulers[0];
-    if (!slot)
-        slot = &s_scheduler;
-    return slot;
-}
-
-Scheduler::Scheduler() : m_state(std::make_unique<State>())
-{
-    m_state->worker = std::thread([this] { Run(); });
-}
-
-Scheduler::~Scheduler()
-{
-    {
-        std::lock_guard<std::mutex> guard(m_state->lock);
-        m_state->quit = true;
-        for (Op* op : m_state->queue) {
-            op->m_cancelled = true;
-            op->m_done = true;
-            op->m_error = kError_Cancelled;
-        }
-        m_state->queue.clear();
+    std::error_code ec;
+    const std::filesystem::path fsPath(hostPath);
+    const std::filesystem::file_status status = std::filesystem::status(fsPath, ec);
+    if (ec || !std::filesystem::exists(status))
+        return kError_BadPath;
+    out = StatInfo{};
+    out.isDirectory = std::filesystem::is_directory(status);
+    if (!out.isDirectory)
+        out.size = std::filesystem::file_size(fsPath, ec);
+    const auto writeTime = std::filesystem::last_write_time(fsPath, ec);
+    if (!ec) {
+        // file_time_type's clock has no portable epoch: shift through "now".
+        const auto asSystem = std::chrono::system_clock::now() +
+            std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                writeTime - std::filesystem::file_time_type::clock::now());
+        const auto sinceEpoch = std::chrono::duration_cast<std::chrono::seconds>(asSystem.time_since_epoch());
+        out.modifiedTime = uint64_t(std::max<int64_t>(0, sinceEpoch.count()));
     }
-    m_state->wake.notify_all();
-    if (m_state->worker.joinable())
-        m_state->worker.join();
-}
-
-Op* Scheduler::Submit(Op* op, const OpAttributes* attr)
-{
-    if (attr)
-        op->m_attr = *attr;
-    {
-        std::lock_guard<std::mutex> guard(m_state->lock);
-        op->m_sequence = m_state->nextSequence++;
-        m_state->queue.push_back(op);
-    }
-    m_state->wake.notify_one();
-    return op;
-}
-
-// @func 0x005FEF14 fios::Scheduler::OpenFile
-Op* Scheduler::OpenFile(const OpAttributes* attr, const char* path, uint32_t openFlags, FileHandle** outHandle)
-{
-    Op* op = new Op();
-    op->m_kind = Op::Kind::Open;
-    op->m_path = path ? path : "";
-    op->m_openFlags = openFlags;
-    op->m_outHandle = outHandle;
-    if (outHandle)
-        *outHandle = nullptr;
-    return Submit(op, attr);
-}
-
-// @func 0x00603514 fios::Scheduler::ReadFile
-Op* Scheduler::ReadFile(const OpAttributes* attr, FileHandle* handle, void* dst, uint64_t offset, uint64_t size)
-{
-    Op* op = new Op();
-    op->m_kind = Op::Kind::Read;
-    op->m_handle = handle;
-    op->m_dst = dst;
-    op->m_offset = offset;
-    op->m_requested = size;
-    return Submit(op, attr);
-}
-
-// @func 0x006001D4 fios::Scheduler::CloseFile
-Op* Scheduler::CloseFile(const OpAttributes* attr, FileHandle* handle)
-{
-    Op* op = new Op();
-    op->m_kind = Op::Kind::Close;
-    op->m_handle = handle;
-    return Submit(op, attr);
-}
-
-Op* Scheduler::RunTask(const OpAttributes* attr, std::function<uint32_t()> task)
-{
-    Op* op = new Op();
-    op->m_kind = Op::Kind::Task;
-    op->m_task = std::move(task);
-    return Submit(op, attr);
-}
-
-bool Scheduler::IsIoThread() const
-{
-    return std::this_thread::get_id() == m_state->worker.get_id();
-}
-
-void Scheduler::WaitOp(Op* op)
-{
-    std::unique_lock<std::mutex> guard(m_state->lock);
-    m_state->finished.wait(guard, [op] { return op->m_done; });
-}
-
-// @func 0x005FE784 fios::Scheduler::DeleteOp
-// A queued operation is cancelled; one being served is waited for.
-void Scheduler::DeleteOp(Op* op)
-{
-    if (!op)
-        return;
-    {
-        std::unique_lock<std::mutex> guard(m_state->lock);
-        if (m_state->running == op && std::this_thread::get_id() == m_state->worker.get_id()) {
-            // From the operation's own completion callback: freed once the
-            // callback returns.
-            op->m_deleteRequested = true;
-            return;
-        }
-        auto it = std::find(m_state->queue.begin(), m_state->queue.end(), op);
-        if (it != m_state->queue.end()) {
-            m_state->queue.erase(it);
-            op->m_cancelled = true;
-            op->m_done = true;
-            op->m_error = kError_Cancelled;
-        }
-        m_state->finished.wait(guard, [op] { return op->m_done; });
-    }
-    // A cancelled close still releases its file.
-    if (op->m_kind == Op::Kind::Close && op->m_cancelled)
-        delete op->m_handle;
-    delete op;
-}
-
-// Highest priority first, then the earliest deadline (none = last), then
-// submission order.
-bool Scheduler::ServeBefore(const Op* a, const Op* b)
-{
-    if (a->m_attr.priority != b->m_attr.priority)
-        return a->m_attr.priority > b->m_attr.priority;
-    const uint64_t da = a->m_attr.deadline ? a->m_attr.deadline : UINT64_MAX;
-    const uint64_t db = b->m_attr.deadline ? b->m_attr.deadline : UINT64_MAX;
-    if (da != db)
-        return da < db;
-    return a->m_sequence < b->m_sequence;
-}
-
-void Scheduler::Run()
-{
-    for (;;) {
-        Op* op = nullptr;
-        {
-            std::unique_lock<std::mutex> guard(m_state->lock);
-            m_state->wake.wait(guard, [this] { return m_state->quit || !m_state->queue.empty(); });
-            if (m_state->quit)
-                return;
-            auto best = std::min_element(m_state->queue.begin(), m_state->queue.end(), &Scheduler::ServeBefore);
-            op = *best;
-            m_state->queue.erase(best);
-            m_state->running = op;
-        }
-        Execute(op);
-        if (op->m_attr.callback)
-            op->m_attr.callback(op->m_attr.callbackContext, op, kOpEvent_Completed);
-        bool release = false;
-        {
-            std::lock_guard<std::mutex> guard(m_state->lock);
-            op->m_done = true;
-            m_state->running = nullptr;
-            release = op->m_deleteRequested;
-        }
-        if (release)
-            delete op;
-        m_state->finished.notify_all();
-    }
-}
-
-void Scheduler::Execute(Op* op)
-{
-    if (trace::IsEnabled()) {
-        const int32_t id = int32_t(op->m_sequence);
-        if (op->m_kind == Op::Kind::Read)
-            trace::IoAtOffset(id, trace::PhaseExecute(), op->m_offset,
-                              op->m_handle ? op->m_handle->m_path.c_str() : "");
-        else
-            trace::IoText(id, trace::PhaseExecute(),
-                          op->m_kind == Op::Kind::Open ? op->m_path.c_str()
-                                                       : (op->m_handle ? op->m_handle->m_path.c_str() : ""));
-    }
-    switch (op->m_kind) {
-    case Op::Kind::Open: {
-        std::unique_ptr<plat::File> file = Resolve(op->m_path, op->m_openFlags);
-        if (!file) {
-            op->m_error = kError_BadPath;
-            return;
-        }
-        auto* handle = new FileHandle();
-        handle->m_path = op->m_path;
-        handle->m_file = std::move(file);
-        if (op->m_outHandle)
-            *op->m_outHandle = handle;
-        op->m_error = kError_None;
-        return;
-    }
-    case Op::Kind::Read: {
-        FileHandle* handle = op->m_handle;
-        if (!handle || !handle->m_file) {
-            op->m_error = kError_BadHandle;
-            return;
-        }
-        plat::File* file = handle->m_file.get();
-        auto fill = [file](uint64_t offset, void* dst, size_t length) -> size_t {
-            if (!file->Seek(int64_t(offset), 0))
-                return 0;
-            return file->Read(dst, length);
-        };
-        // Only the I/O thread reads, so the cache cannot change under us.
-        cache::BlockCache* blockCache = m_state->cache.get();
-        const size_t got = blockCache
-            ? blockCache->Read(handle->m_path.c_str(), 0, file->Size(), op->m_offset, op->m_dst, op->m_requested,
-                               uint16_t(op->m_attr.opFlags), fill)
-            : fill(op->m_offset, op->m_dst, size_t(op->m_requested));
-        {
-            std::lock_guard<std::mutex> guard(m_state->lock);
-            op->m_fulfilled = got;
-        }
-        op->m_error = got == op->m_requested ? kError_None : kError_EOF;
-        return;
-    }
-    case Op::Kind::Close:
-        if (!op->m_handle) {
-            op->m_error = kError_BadHandle;
-            return;
-        }
-        delete op->m_handle;
-        op->m_handle = nullptr;
-        op->m_error = kError_None;
-        return;
-    case Op::Kind::Task:
-        op->m_error = op->m_task ? op->m_task() : kError_BadParam;
-        return;
-    }
-}
-
-void Scheduler::SetCache(uint32_t blockSize, int blockCount)
-{
-    // Swapped on the I/O thread so no read is using the old cache.
-    auto replacement = std::shared_ptr<cache::BlockCache>(
-        blockCount > 0 && blockSize > 0 ? new cache::BlockCache(blockSize, blockCount) : nullptr);
-    Op* op = RunTask(nullptr, [this, replacement]() -> uint32_t {
-        m_state->cache = replacement;
-        return kError_None;
-    });
-    WaitOp(op);
-    DeleteOp(op);
-}
-
-std::unique_ptr<plat::File> Scheduler::Resolve(const std::string& path, uint32_t openFlags)
-{
-    {
-        std::lock_guard<std::mutex> guard(m_state->overlayLock);
-        for (auto it = m_state->overlays.rbegin(); it != m_state->overlays.rend(); ++it) {
-            if (!HasPrefix(path, it->logical))
-                continue;
-            std::string rest = path.substr(it->logical == "/" ? 0 : it->logical.size());
-            std::string mapped = it->physical;
-            if (!mapped.empty() && mapped.back() == '/' && !rest.empty() && rest.front() == '/')
-                mapped.pop_back();
-            if (auto file = it->media->Open(mapped + rest, openFlags))
-                return file;
-        }
-    }
-    return m_state->defaultMedia.Open(path, openFlags);
-}
-
-// @func 0x005FC1BC fios::Scheduler::AddOverlay
-uint32_t Scheduler::AddOverlay(const char* logicalPath, Media* media, const char* physicalPath, int32_t* outId)
-{
-    if (!logicalPath || !media || !physicalPath)
-        return kError_BadParam;
-    std::lock_guard<std::mutex> guard(m_state->overlayLock);
-    Overlay overlay{ ++GetStatics().lastOverlayId, logicalPath, physicalPath, media };
-    m_state->overlays.push_back(overlay);
-    if (outId)
-        *outId = overlay.id;
+    out.readOnly = (status.permissions() & std::filesystem::perms::owner_write) == std::filesystem::perms::none;
     return kError_None;
 }
 
-// @func 0x005F98B8 fios::Scheduler::RemoveOverlay
-uint32_t Scheduler::RemoveOverlay(int32_t id)
+uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry& out)
 {
-    std::lock_guard<std::mutex> guard(m_state->overlayLock);
-    auto it = std::find_if(m_state->overlays.begin(), m_state->overlays.end(),
-                           [id](const Overlay& o) { return o.id == id; });
-    if (it == m_state->overlays.end())
-        return kError_BadParam;
-    m_state->overlays.erase(it);
+    std::error_code ec;
+    std::vector<std::filesystem::directory_entry> entries;
+    for (std::filesystem::directory_iterator it(hostPath, ec), end; !ec && it != end; it.increment(ec))
+        entries.push_back(*it);
+    if (ec)
+        return kError_BadPath;
+    // Directory order is not stable on every host; serve entries by name.
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.path() < b.path(); });
+    if (index >= entries.size())
+        return kError_EOF;
+    const auto& entry = entries[index];
+    out = DirEntry{};
+    out.name = entry.path().filename().string();
+    out.isDirectory = entry.is_directory(ec);
+    if (!out.isDirectory)
+        out.size = entry.file_size(ec);
     return kError_None;
 }
 
-// ---------------------------------------------------------------------------
-// Op
-// ---------------------------------------------------------------------------
-
-bool Op::IsDone() const
+uint32_t CreateHostDirectory(const std::string& hostPath)
 {
-    std::lock_guard<std::mutex> guard(Scheduler::GetDefault()->m_state->lock);
-    return m_done;
+    std::error_code ec;
+    std::filesystem::create_directories(hostPath, ec);
+    return ec ? uint32_t(kError_BadPath) : uint32_t(kError_None);
 }
 
-uint32_t Op::Error() const
+uint32_t UnlinkHostPath(const std::string& hostPath)
 {
-    std::lock_guard<std::mutex> guard(Scheduler::GetDefault()->m_state->lock);
-    return m_error;
-}
-
-// @func 0x005F8AF4 fios::Op::GetFulfilledSize
-uint64_t Op::FulfilledSize() const
-{
-    std::lock_guard<std::mutex> guard(Scheduler::GetDefault()->m_state->lock);
-    return m_fulfilled;
+    std::error_code ec;
+    return std::filesystem::remove(hostPath, ec) && !ec ? uint32_t(kError_None) : uint32_t(kError_BadPath);
 }
 
 } // namespace ape::fios

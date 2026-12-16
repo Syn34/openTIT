@@ -778,6 +778,221 @@ void RayCastWheelCollide::collideWheels(float deltaTime, const VehicleInstance& 
     }
 }
 
+// --- linear-cast wheels -------------------------------------------------------------
+
+namespace {
+// The suspension's closing speed and scale for a contact with normal `out.contactNormal`
+// at `out.contactPosition` (shared by both wheel collides).
+void setSuspensionContactSpeed(const VehicleInstance& vehicle, const ape::Vec3& down,
+                               sly::physics::Body* ground, CollisionDetectionWheelOutput& out)
+{
+    const ape::Vec3& n = out.contactNormal;
+    const float denominator = n.x * down.x + n.y * down.y + n.z * down.z;
+    if (denominator >= -vehicle.m_normalClippingAngleCos) {
+        out.suspensionClosingSpeed = 0.0f;
+        out.suspensionScalingFactor = 1.0f / vehicle.m_normalClippingAngleCos;
+        return;
+    }
+    const float inverse = -1.0f / denominator;
+    out.suspensionScalingFactor = inverse;
+    const ape::Vec3 chassisVelocity = vehicle.m_chassis ? pointVelocity(*vehicle.m_chassis, out.contactPosition)
+                                                        : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    const ape::Vec3 groundVelocity = ground ? pointVelocity(*ground, out.contactPosition)
+                                            : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    const float relative = n.x * (groundVelocity.x - chassisVelocity.x) + n.y * (groundVelocity.y - chassisVelocity.y) +
+                           n.z * (groundVelocity.z - chassisVelocity.z);
+    out.suspensionClosingSpeed = relative * inverse;
+}
+
+// The box swept by a wheel of `radius` whose centre runs from `from` to `to`.
+ape::Aabb wheelSweepBox(const ape::Vec3& from, const ape::Vec3& to, float radius)
+{
+    ape::Aabb box;
+    box.min = {std::min(from.x, to.x) - radius, std::min(from.y, to.y) - radius, std::min(from.z, to.z) - radius, 0.0f};
+    box.max = {std::max(from.x, to.x) + radius, std::max(from.y, to.y) + radius, std::max(from.z, to.z) + radius, 0.0f};
+    return box;
+}
+} // namespace
+
+// @func 0x00A00980 hkpVehicleLinearCastWheelCollide::init
+void LinearCastWheelCollide::init(const VehicleInstance& vehicle)
+{
+    m_chassis = vehicle.m_chassis;
+    m_wheelStates.resize(size_t(vehicle.m_numWheels));
+    for (int wheel = 0; wheel < vehicle.m_numWheels; ++wheel) {
+        WheelState& state = m_wheelStates[size_t(wheel)];
+        state.radius = size_t(wheel) < vehicle.m_wheelRadii.size() ? vehicle.m_wheelRadii[size_t(wheel)] : 0.0f;
+        float width = 0.0f;
+        if (vehicle.m_data && size_t(wheel) < vehicle.m_data->wheelParams.size())
+            width = vehicle.m_data->wheelParams[size_t(wheel)].width;
+        state.halfWidth = 0.5f * width;
+        const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[size_t(wheel)];
+        if (!state.phantom) {
+            state.phantom = new sly::physics::Phantom(wheelSweepBox(info.hardPointWs, info.rayEndPointWs, state.radius));
+            state.phantom->SetFilterInfo(m_wheelCollisionFilterInfo);
+        }
+    }
+}
+
+// @func 0x00A004C0 hkpVehicleLinearCastWheelCollide::updateBeforeCollisionDetection
+void LinearCastWheelCollide::updateBeforeCollisionDetection(const VehicleInstance& vehicle)
+{
+    for (int wheel = 0; wheel < vehicle.m_numWheels && size_t(wheel) < m_wheelStates.size(); ++wheel) {
+        const WheelState& state = m_wheelStates[size_t(wheel)];
+        const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[size_t(wheel)];
+        if (state.phantom)
+            state.phantom->SetBox(wheelSweepBox(info.hardPointWs, info.rayEndPointWs, state.radius));
+    }
+}
+
+// @func 0x009FF748 hkpVehicleLinearCastWheelCollide::buildCastCommands (NOTE: name guessed)
+int LinearCastWheelCollide::buildCastCommands(int wheel, std::vector<CastCommand>& commands) const
+{
+    commands.clear();
+    const WheelState& state = m_wheelStates[size_t(wheel)];
+    if (!state.phantom)
+        return 0;
+    for (const sly::physics::WorldObject* object : state.phantom->Overlaps()) {
+        if (object == m_chassis)
+            continue;
+        CastCommand command;
+        command.target = object;
+        commands.push_back(command);
+    }
+    return int(commands.size());
+}
+
+// @func 0x009FF638 hkpVehicleLinearCastWheelCollide::getClosestCastOutput (NOTE: name guessed)
+const LinearCastWheelCollide::WheelCastResult*
+LinearCastWheelCollide::getClosestCastOutput(int wheel, const std::vector<CastCommand>& commands) const
+{
+    (void)wheel;   // the console reads the wheel's command count; the vector carries it
+    const WheelCastResult* closest = nullptr;
+    for (const CastCommand& command : commands)
+        if (command.result.hit && (!closest || command.result.fraction < closest->fraction))
+            closest = &command.result;
+    return closest;
+}
+
+// NOTE: the console keeps a transform per wheel state and zeroes the point's local z
+// in it; the port takes that axis to be the wheel's spin axis through the hard point.
+// @func 0x00A00420 hkpVehicleLinearCastWheelCollide::projectOntoWheelPlane (NOTE: name guessed)
+void LinearCastWheelCollide::projectOntoWheelPlane(const VehicleInstance& vehicle, int wheel, ape::Vec3& point) const
+{
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[size_t(wheel)];
+    const ape::Vec3& axis = info.spinAxisWs;
+    const float lenSq = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z;
+    if (lenSq <= 0.0f)
+        return;
+    const float d = ((point.x - info.hardPointWs.x) * axis.x + (point.y - info.hardPointWs.y) * axis.y +
+                     (point.z - info.hardPointWs.z) * axis.z) / lenSq;
+    point.x -= axis.x * d;
+    point.y -= axis.y * d;
+    point.z -= axis.z * d;
+}
+
+// @func 0x009FFE50 hkpVehicleLinearCastWheelCollide::clone
+LinearCastWheelCollide* LinearCastWheelCollide::clone(const sly::physics::Body& chassis,
+                                                      const std::vector<sly::physics::Phantom*>& phantoms) const
+{
+    auto* copy = new LinearCastWheelCollide();
+    copy->m_wheelCollisionFilterInfo = m_wheelCollisionFilterInfo;
+    copy->m_wheelStates.resize(m_wheelStates.size());
+    for (size_t wheel = 0; wheel < m_wheelStates.size(); ++wheel) {
+        WheelState& state = copy->m_wheelStates[wheel];
+        state.radius = m_wheelStates[wheel].radius;
+        state.halfWidth = m_wheelStates[wheel].halfWidth;
+        if (wheel < phantoms.size() && phantoms[wheel]) {
+            state.phantom = phantoms[wheel];
+            state.phantom->AddReference();
+        }
+    }
+    // The console also moves each phantom's reject-chassis overlap listener to the
+    // copy; the port's sweeps skip the chassis themselves.
+    copy->m_chassis = &chassis;
+    return copy;
+}
+
+// The wheel is a cylinder of the wheel's radius and width around its spin axis; its
+// centre moves from the hard point over the suspension length. One cast command per
+// body the wheel's phantom overlaps; the closest hit wins.
+// @func 0x009FFC70 hkpVehicleLinearCastWheelCollide::castSingleWheel
+void LinearCastWheelCollide::castSingleWheel(const VehicleInstance& vehicle, int wheel, WheelCastResult& result) const
+{
+    result = WheelCastResult{};
+    const WheelState& state = m_wheelStates[size_t(wheel)];
+    const sly::physics::World* world = state.phantom ? state.phantom->GetWorld() : nullptr;
+    if (!world || !vehicle.m_chassis)
+        return;
+    std::vector<CastCommand> commands;
+    if (buildCastCommands(wheel, commands) == 0)
+        return;
+
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[size_t(wheel)];
+    const ape::Vec3& axis = info.spinAxisCs;
+    const ape::Vec3 a{-axis.x * state.halfWidth, -axis.y * state.halfWidth, -axis.z * state.halfWidth, 0.0f};
+    const ape::Vec3 b{axis.x * state.halfWidth, axis.y * state.halfWidth, axis.z * state.halfWidth, 0.0f};
+    const sly::physics::Shape shape = sly::physics::Shape::MakeCylinder(a, b, state.radius);
+
+    ape::Matrix34 frame = vehicle.m_chassis->Transform();
+    frame.translation = info.hardPointWs;
+    const float length = vehicle.m_suspensionLengths[size_t(wheel)];
+    const ape::Vec3& down = info.suspensionDirectionWs;
+    const ape::Vec3 to{info.hardPointWs.x + down.x * length, info.hardPointWs.y + down.y * length,
+                       info.hardPointWs.z + down.z * length, 0.0f};
+
+    std::vector<sly::physics::ShapeCastResult> hits;
+    world->CastShapeAll(shape, frame, to, m_wheelCollisionFilterInfo, vehicle.m_chassis, hits);
+    for (const sly::physics::ShapeCastResult& hit : hits) {   // nearest first
+        sly::physics::Body* body = hit.object ? hit.object->AsBody() : nullptr;
+        if (!body)
+            continue;
+        for (CastCommand& command : commands) {
+            if (command.target != hit.object || command.result.hit)
+                continue;
+            command.result.hit = true;
+            command.result.fraction = hit.fraction;
+            command.result.position = hit.position;
+            command.result.normal = hit.normal;
+            command.result.body = body;
+        }
+    }
+    if (const WheelCastResult* closest = getClosestCastOutput(wheel, commands))
+        result = *closest;
+}
+
+// @func 0x009FFA50 hkpVehicleLinearCastWheelCollide::getCollisionOutputFromCastResult
+void LinearCastWheelCollide::getCollisionOutputFromCastResult(const VehicleInstance& vehicle, int wheel,
+                                                              const WheelCastResult& hit,
+                                                              CollisionDetectionWheelOutput& out)
+{
+    const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[size_t(wheel)];
+    const float length = vehicle.m_suspensionLengths[size_t(wheel)];
+    out.contactPosition = {hit.position.x, hit.position.y, hit.position.z, out.contactPosition.pad};
+    out.currentSuspensionLength = length * hit.fraction;
+    out.contactNormal = {hit.normal.x, hit.normal.y, hit.normal.z, out.currentSuspensionLength};
+    for (std::uint32_t& key : out.contactShapeKeys)
+        key = 0xFFFFFFFFu;
+    out.contactBody = hit.body;
+    out.contactFriction = hit.body ? hit.body->Friction() : 0.0f;
+    setSuspensionContactSpeed(vehicle, info.suspensionDirectionWs, hit.body, out);
+}
+
+// @func 0x009FF0FC hkpVehicleLinearCastWheelCollide::collideWheels
+void LinearCastWheelCollide::collideWheels(float deltaTime, const VehicleInstance& vehicle,
+                                           CollisionDetectionWheelOutput* outputs) const
+{
+    (void)deltaTime;
+    for (int wheel = 0; wheel < vehicle.m_numWheels && size_t(wheel) < m_wheelStates.size(); ++wheel) {
+        WheelCastResult hit;
+        castSingleWheel(vehicle, wheel, hit);
+        if (hit.hit)
+            getCollisionOutputFromCastResult(vehicle, wheel, hit, outputs[wheel]);
+        else
+            getCollisionOutputWithoutHit(vehicle, wheel, outputs[wheel]);
+    }
+}
+
 // --- wheel query batching -----------------------------------------------------------
 
 // @func 0x009FF520 hkpVehicleLinearCastWheelCollide::getTotalNumCommands

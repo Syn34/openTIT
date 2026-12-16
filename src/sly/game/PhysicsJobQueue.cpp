@@ -1,6 +1,8 @@
 // openTIT - The physics job queue and its worker threads. See PhysicsJobQueue.h.
 #include "sly/game/PhysicsJobQueue.h"
 
+#include "middleware/havok/hkJobQueue.h"
+
 #include <algorithm>
 #include <memory>
 
@@ -64,10 +66,14 @@ void PhysicsJobQueue::Run()
 }
 
 namespace {
-std::unique_ptr<PhysicsJobQueue> g_physicsJobs;   // 0x00F64C94 (pool 0x00F64C90)
+std::unique_ptr<PhysicsJobQueue> g_physicsJobs;     // the worker threads
+std::unique_ptr<hk::JobQueue> g_havokJobs;          // 0x00F64C94
+std::unique_ptr<hk::CpuJobThreadPool> g_havokPool;  // 0x00F64C90
 } // namespace
 
 PhysicsJobQueue* GetPhysicsJobQueue() { return g_physicsJobs.get(); }
+hk::JobQueue* GetHavokJobQueue() { return g_havokJobs.get(); }
+hk::CpuJobThreadPool* GetHavokJobThreadPool() { return g_havokPool.get(); }
 
 // @func 0x00341A78 SetUpPhysicsJobQueue
 // One worker per spare hardware thread, at most as many as the console's
@@ -81,12 +87,18 @@ void SetUpPhysicsJobQueue()
     const int hardware = int(std::thread::hardware_concurrency());
     const int workers = std::clamp(hardware - 1, 1, PhysicsJobQueue::kConsoleWorkers);
     g_physicsJobs = std::make_unique<PhysicsJobQueue>(workers);
+    g_havokPool = std::make_unique<hk::CpuJobThreadPool>(workers);
+    g_havokJobs = std::make_unique<hk::JobQueue>();
 }
 
 // @func 0x00341D5C ShutDownPhysicsJobQueue
 // Lets queued jobs finish, then stops the workers.
 void ShutDownPhysicsJobQueue()
 {
+    if (g_havokPool)
+        g_havokPool->waitForCompletion();
+    g_havokJobs.reset();
+    g_havokPool.reset();
     g_physicsJobs.reset();
 }
 

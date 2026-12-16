@@ -379,6 +379,7 @@ extern ReplayIdMap* g_repulsorReplayIds;   // NOTE: system->+8->+0xC->+0x44
 // id (with a null object); the port skips it.
 bool PlayMoverSetDebugName(RecordReader& r);
 bool PlayNavigatorSetDebugName(RecordReader& r);
+bool PlayNavigatorSetPos(RecordReader& r);
 bool PlayMoverApplyClientMotion(RecordReader& r);
 bool PlayMoverGetDesiredMotion(RecordReader& r);
 bool PlayMoverTurnToEnd(RecordReader& r);

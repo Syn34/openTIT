@@ -40,6 +40,8 @@ public:
         --m_externalCount;
         removeReference();
     }
+    // References held by handles outside the data world.
+    int getExternalReferenceCount() const { return m_externalCount; }
 
 private:
     std::uint16_t m_externalCount = 0;   // +0x06

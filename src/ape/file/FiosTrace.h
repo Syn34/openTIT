@@ -35,6 +35,14 @@ void CacheHit(int32_t opId, uint64_t offset, uint64_t length, const char* cacheI
 void CachePrefetchHit(int32_t opId, uint64_t offset, uint64_t length, const char* cacheId, int32_t index);
 void CacheFill(int32_t opId, bool prefetch, uint64_t offset, uint64_t length, const char* cacheId, int32_t index);
 
+// Name of a CELL_FIOS_* error code ("UNKNOWN ERROR" when not a FIOS code).
+const char* ErrorName(uint32_t error);
+// "<phase> op $id, err = $code / NAME  path" once an operation finished.
+void OpCompleted(int32_t opId, uint32_t error, const char* path);
+// "<phase> op $id, KIND  off=..., len=...  path" when an operation enters a
+// scheduler phase. `kind` indexes INIT..LOADPRX; length -1 = to end of file.
+void OpPhase(const char* phase, int32_t opId, uint32_t kind, uint64_t offset, int64_t length, const char* path);
+
 // Names of the two scheduler phases an operation is traced in.
 const char* PhaseExecute();
 const char* PhaseAccept();

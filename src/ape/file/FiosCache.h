@@ -109,11 +109,18 @@ public:
                 uint64_t length, uint16_t opFlags, const FillFunction& fill);
     // Drops every block of `path`.
     void Flush(const char* path);
+    // Drops every block.
+    void FlushAll();
+    // Logs "<name> statistics:" with hits, misses and fills.
+    void PrintStatistics(const char* name) const;
 
     uint64_t Hits() const { return m_hits; }
     uint64_t Misses() const { return m_misses; }
+    uint64_t Fills() const { return m_fills; }
 
 private:
+    // Frees slot `index` (lock held); traced as an eviction for `reason`.
+    void EvictSlot(int index, const char* reason);
     int FindBlock(const uint8_t digest[16], int64_t blockOffset) const;
 
     CacheState m_state;
@@ -123,7 +130,10 @@ private:
     uint64_t m_clock = kSlot_Filling; // use stamps start above the state values
     uint64_t m_hits = 0;
     uint64_t m_misses = 0;
-    std::mutex m_lock;
+    uint64_t m_fills = 0;
+    uint64_t m_hitBytes = 0;
+    uint64_t m_fillBytes = 0;
+    mutable std::mutex m_lock;
 };
 
 } // namespace ape::fios::cache

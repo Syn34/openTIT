@@ -93,24 +93,6 @@ public:
         delete op;
     }
 
-    void AddArchive(std::unique_ptr<PsarcArchive> archive)
-    {
-        std::lock_guard<std::mutex> lock(m_archiveLock);
-        m_archives.push_back(std::move(archive));
-    }
-
-    std::unique_ptr<FileStream> OpenFromArchives(const char* path)
-    {
-        std::lock_guard<std::mutex> lock(m_archiveLock);
-        // Most recently mounted archives take precedence.
-        for (auto it = m_archives.rbegin(); it != m_archives.rend(); ++it) {
-            int index = (*it)->Find(path);
-            if (index >= 0)
-                return (*it)->OpenEntry(index);
-        }
-        return nullptr;
-    }
-
     static int32_t DispatchEvent(void* context, fios::Op* fiosOp, int32_t event);
 
 private:
@@ -124,19 +106,15 @@ private:
 
     uint32_t Perform(AsyncFileOp* op);
 
-    std::mutex m_archiveLock;
-    std::vector<std::unique_ptr<PsarcArchive>> m_archives;
 };
 
 uint32_t Scheduler::Perform(AsyncFileOp* op)
 {
     switch (op->cmd) {
     case kAsyncFileCmd_Open: {
-        std::unique_ptr<FileStream> stream;
-        if (op->openMode == plat::File::Mode::Read)
-            stream = OpenFromArchives(op->path.c_str());
-        if (!stream)
-            stream = MakeHostStream(
+        // Reads resolve through the FIOS media stack: overlays, then the
+        // dearchiver (files inside mounted archives), then the host.
+        std::unique_ptr<FileStream> stream = MakeHostStream(
                 op->openMode == plat::File::Mode::Read
                     ? fios::Scheduler::GetDefault()->Resolve(op->path, fios::kOpen_Read)
                     : plat::File::Open(op->path.c_str(), op->openMode),
@@ -648,8 +626,7 @@ AsyncFileRequest* AsyncPrefetch(const char* path, uint64_t offset, uint64_t byte
 // Opens the archive file on the device. With kAsyncFileFlag_Async the open is
 // polled while the system callbacks keep being pumped (the boot disc may need
 // a system dialog). On PS3 the opened handle is what keeps FIOS's dearchiver
-// mounted; here we additionally parse the archive and register it with the
-// scheduler.
+// mounted; the PC dearchiver layer (ape/file/FiosDearchiver) does the same.
 // @func 0x00571B90 AsyncFileMountArchive
 AsyncFileHandle* MountArchive(const char* path, const AsyncFileParams& params)
 {
@@ -666,12 +643,7 @@ AsyncFileHandle* MountArchive(const char* path, const AsyncFileParams& params)
         DestroyRequest(request);
     }
 
-    if (handle) {
-        std::unique_ptr<PsarcArchive> archive =
-            PsarcArchive::Open(plat::File::Open(path, plat::File::Mode::Read), path);
-        if (archive)
-            Scheduler::Get().AddArchive(std::move(archive));
-    }
+    // Opening the archive through the scheduler's dearchiver mounted it.
     return handle;
 }
 

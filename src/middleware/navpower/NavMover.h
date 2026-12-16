@@ -322,6 +322,8 @@ struct Mover {
     // its own area). Becoming at rest is added to the arrival history when the debug
     // option (or the mover's own flag, field_2B4 bit 1) records it.
     bool UpdateRestState();
+    // Remaining path length to the current goal (the route state's PathLength).
+    float PathDistanceToGoal();
     // How a walking mover stands towards the custom link it is heading for.
     enum LinkApproach : int32_t {
         kLinkNone = 0,          // not walking to a link, or not in reach yet
@@ -365,6 +367,9 @@ void DestroyMover(Mover* mover);
 // Public API (mover ReachedGoal): whether the mover has come to rest at its goal
 // (Mover::UpdateRestState), logged for replay.
 bool MoverReachedGoal(Mover* mover);
+float MoverCalculatePathDistanceToGoal(Mover* mover);
+// Sends the mover to the world position `goalPos` with the stop/orientation options of `spec`.
+void MoverGotoPos(Mover* mover, const small::Vec3* goalPos, const replay::GotoPosSpec* spec, bool forceUpdate);
 // Public API (mover EnableRepulsor): turns the mover's repulsor body on or off.
 void MoverEnableRepulsor(Mover* mover, bool enable);
 

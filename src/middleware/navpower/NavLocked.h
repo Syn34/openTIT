@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
@@ -19,7 +20,8 @@
 #include "middleware/navpower/NavSpace.h"
 #include "middleware/navpower/NavSweepPrune.h"
 
-namespace navpower::replay { struct RadiusData; struct AsyncSimSpec; }
+namespace navpower::replay { struct RadiusData; struct AsyncSimSpec; class Player; }
+namespace navpower::obstacles { struct Obstacle; struct ObstacleSettings; }
 
 namespace navpower::api {
 
@@ -43,12 +45,27 @@ private:
 
 // ---- global settings blocks reached from the system object ---------------------------
 struct PlannerSettings {
+    // Planner modules of every live space (appended by Notify).
+    HeapArray<area::PlanLayerTable*> spaceTables_4{};
+    // NOTE: also the EnableHighQualityPathing flag: switching it rescales every layer's
+    // edge costs.
     // Set: edge costs are not kept up to date (loaded graphs drop them, carving leaves them
     // unknown) and carving an obstacle also refreshes its neighbours' links. NOTE: name guessed.
     bool lazyEdgeCosts_14 = false;
+    // Replay player of planner records (created by Start, deleted through ChildHolder20).
+    replay::Player* replayPlayer_20 = nullptr;
+    uint32_t nextObstacleId_34 = 0;  // replay id of the next obstacle
+    uint32_t field_3C = 0;           // NOTE: cleared by Start; meaning unknown
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
     float navgraphConnectionDist_28 = 0;
+
+    // Module start: creates the planner replay player (registered as the planner record
+    // decoder).
+    void Start();
+    // Component notification for a new space: creates its planner module (module slot 1)
+    // and adds it to spaceTables_4.
+    void Notify(Space* space);
 };
 // Heap array of (replay id, object) pairs kept by a module.
 struct IdObjectMap {
@@ -112,6 +129,13 @@ struct AsyncSimulator {
     virtual ~AsyncSimulator() = default;
     virtual void SimulateAsync(float simTime, const replay::AsyncSimSpec* spec) = 0;  // slot 2
     virtual void EnableAsyncSimulation(bool enable) = 0;                              // slot 6
+    // NOTE: slots 7..9 named from their use by the obstacle destroy API.
+    // Slot 7: true while an asynchronous step is running (objects must not be destroyed).
+    virtual bool IsSimulating() const { return false; }
+    // Slot 8: takes the handle and destroys its object once the running step has finished.
+    virtual void DeferDestroy(refs::TrackedHandle* handle) { delete handle; }
+    // Slot 9: drops a creation still queued for the next step.
+    virtual void CancelPendingCreation(refs::RefBlock* block) { (void)block; }
 };
 // SPU job modules (system +0x44).
 struct SpuModules {
@@ -135,6 +159,19 @@ void RegisterMoverModule();
 
 void EnableAggressiveLinkSnapping(bool enable);
 void EnableMultiNavGraphStreamConnections(bool enable);
+void EnableHighQualityPathing(bool enable);
+// Public link API: moves the link onto the plan layers in `layerMask`.
+void LinkSetLayerMask(r23::LinkType* link, uint32_t layerMask);
+// Public link API: destroys the link (null is ignored).
+void DestroyLink(r23::LinkType* link);
+// Public link API: the link's entry and exit edges in world coordinates. False (edges set
+// to the default vector) when the handle no longer refers to a link.
+bool GetLinkEdges(const refs::RefPtr& link, small::Vec3 entryEdge[2], small::Vec3 exitEdge[2]);
+// Public obstacle API: creates a box obstacle at a world position/rotation in `space` and
+// carves it into the affected plan layers. Null when the space is gone or creation failed.
+obstacles::Obstacle* CreateObstacle(const small3::SharedRef& space, const replay::Vec3* pos,
+                                    const replay::Rotation* rot, const replay::Slot14Value* boxExtents,
+                                    const obstacles::ObstacleSettings* settings);
 void EnableBatchProbeProcessing(bool enable);
 void EnableDistributedSteeringUpdates(bool enable);
 void ForceSnapToNavgraphForCreateAndTeleport(bool enable);

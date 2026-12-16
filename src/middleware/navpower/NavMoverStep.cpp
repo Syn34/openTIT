@@ -373,7 +373,9 @@ void Mover::ResolveObstacles(float dt) {
     behaviours_2F4.active_18->GetTransform(&transform);
     const small3::QuatWxyz q = r23::QuatFromMatrix(transform);
     const replay::Rotation rotation{q.x, q.y, q.z, q.w};
-    const obstacles::ObstacleSettings settings{tune.obstacle_58, tune.pad_70[0]};
+    // NOTE: the tune word after the obstacle data (pad_70[0]) is the debug name pointer on
+    // the PS3; the 32-bit word cannot hold a native pointer, so no name is passed.
+    const obstacles::ObstacleSettings settings{tune.obstacle_58, nullptr};
     refs::RefPtr created = movers->obstacleQueue_24.QueueCreate(position, rotation, extents, settings);
     if (heldObstacle_4A0 != created.block) {
         if (heldObstacle_4A0) refs::DropReference(heldObstacle_4A0);

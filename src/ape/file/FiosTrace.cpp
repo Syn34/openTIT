@@ -5,6 +5,7 @@
 #include "platform/Platform.h"
 
 #include <atomic>
+#include <cstdio>
 
 namespace ape::fios::trace {
 
@@ -133,6 +134,53 @@ void CachePrefetchHit(int32_t opId, uint64_t offset, uint64_t length, const char
 void CacheFill(int32_t opId, bool prefetch, uint64_t offset, uint64_t length, const char* cacheId, int32_t index)
 {
     Cache(opId, prefetch ? "cache-pref-fil" : "cache-fill", offset, length, cacheId, index);
+}
+
+const char* ErrorName(uint32_t error)
+{
+    static const char* const kNames[] = {
+        "CELL_FIOS_ERROR_INPROGRESS", "CELL_FIOS_ERROR_UNKNOWNCALLBACKEVENT", "CELL_FIOS_ERROR_NOTREADY",
+        "CELL_FIOS_ERROR_TIMEOUT", "CELL_FIOS_ERROR_BADPATH", "CELL_FIOS_ERROR_BADHANDLE",
+        "CELL_FIOS_ERROR_BADPARAM", "CELL_FIOS_ERROR_CANCELLED", "CELL_FIOS_ERROR_EOF",
+        "CELL_FIOS_ERROR_NOMEM", "CELL_FIOS_ERROR_BADOFFSET", "CELL_FIOS_ERROR_BADCALLBACK",
+        "CELL_FIOS_ERROR_PLATFORM", "CELL_FIOS_ERROR_ACCESS", "CELL_FIOS_ERROR_DECOMPRESSION",
+        "CELL_FIOS_ERROR_READONLY", "CELL_FIOS_ERROR_NOBLOCK", "CELL_FIOS_ERROR_NOPATH",
+        "CELL_FIOS_ERROR_MEDIAGONE", "CELL_FIOS_ERROR_CANTIMMED",
+    };
+    if (error == 0)
+        return "CELL_FIOS_NOERROR";
+    const uint32_t index = error - 0x80010701u;
+    return index < sizeof(kNames) / sizeof(kNames[0]) ? kNames[index] : "UNKNOWN ERROR";
+}
+
+// @func 0x00605068 fios::trace::OpCompleted
+void OpCompleted(int32_t opId, uint32_t error, const char* path)
+{
+    platform::Log("%09.4f: %14s op $%08X, err = $%08X / %-26s      %s\n", NowSeconds(), "completed", uint32_t(opId),
+                  error, ErrorName(error), (path && *path) ? path : "N/A");
+}
+
+// NOTE: the original body sits inside the 0x00605068 block (entry 0x006053A4).
+void OpPhase(const char* phase, int32_t opId, uint32_t kind, uint64_t offset, int64_t length, const char* path)
+{
+    static const char* const kKinds[] = {
+        "INIT", "INITUNK", "TERM", "MEDIASTATE", "PATH2BLOCKS", "READDIR", "READBLOCKS", "WRITEBLOCKS", "STAT",
+        "OPEN", "READ", "WRITE", "SYNC", "CLOSE", "CREATEDIR", "UNLINK", "RESOLVE", "PREFETCH", "LOADSPU", "LOADPRX",
+    };
+    enum { kReadDir = 5, kRead = 10, kWrite = 11, kPrefetch = 17 };
+    char range[80] = " ";
+    if (kind == kRead || kind == kWrite || kind == kPrefetch) {
+        if (length == -1)
+            std::snprintf(range, sizeof(range), "off=$%016llX, len=max,       ", (unsigned long long)offset);
+        else
+            std::snprintf(range, sizeof(range), "off=$%016llX, len=$%08llX", (unsigned long long)offset,
+                          (unsigned long long)length);
+    } else if (kind == kReadDir) {
+        std::snprintf(range, sizeof(range), "off=$%016llX,                ", (unsigned long long)offset);
+    }
+    const char* kindName = kind < sizeof(kKinds) / sizeof(kKinds[0]) ? kKinds[kind] : "UNKNOWN";
+    platform::Log("%09.4f: %14s op $%08X, %-10s %-39s%s\n", NowSeconds(), Str(phase), uint32_t(opId), kindName, range,
+                  Str(path));
 }
 
 // @func 0x0060563C fios::trace::PhaseExecute

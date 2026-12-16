@@ -15,7 +15,6 @@
 
 namespace navpower::r18 {
 
-uint32_t g_idListCategory = 0;
 
 // @func 0x0065EEF8 GetOrCreateList
 ListHeader* GetOrCreateList(ListHeader** table, int32_t index) {
@@ -80,17 +79,6 @@ void RecordTable::Clear() {
         records[i] = nullptr;
     }
     FreeArray(records_4);
-}
-
-// @func 0x00624DE8 CreateIdList
-IdList* CreateIdList(void* owner) {
-    auto* list = static_cast<IdList*>(r8::Memory().Allocate(sizeof(IdList), g_idListCategory));
-    list->owner_0 = owner;
-    list->ids_4 = HeapArray<uint32_t>{};
-    list->ids_4.category = g_idListCategory;
-    list->field_14 = 0;
-    list->ids_4.PushBack(0u);
-    return list;
 }
 
 // @func 0x0062871C BufferedList::~BufferedList

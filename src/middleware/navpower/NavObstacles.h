@@ -5,7 +5,9 @@
 
 #include <cstdint>
 
+#include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavRefs.h"
+#include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound30.h"
@@ -15,6 +17,7 @@ namespace navpower::obstacles {
 
 using replay::ObstacleData;
 using replay::Rotation;
+using replay::Slot14Value;
 
 // An obstacle registered with a space (polymorphic: deleted through its vtable). Only the
 // fields the carving code reads are modelled.
@@ -28,7 +31,7 @@ struct Obstacle {
     virtual void Slot5() {}
     // Slot 6: the convex shape as outward planes (normal, offset).
     virtual void Planes(const r30::ClipPlane** planes, int32_t* count) const = 0;
-    uint32_t pad_4;
+    refs::RefBlock* block_4 = nullptr;  // handle block (created on demand by RefPtr::InitFromObject)
     area::PlanLayerTable* planner_8;  // planner module of the obstacle's space
     uint32_t id_C;          // 1..0xFFF: slot in the space's obstacle table
     uint32_t replayId_10;
@@ -36,13 +39,31 @@ struct Obstacle {
     Obstacle* next_18;
     uint32_t pad_1C;
     ObstacleData data_20;   // affected layers, penalty, blockage flags, user data
+    const char* name_38 = nullptr;  // caller's debug name (used in error messages)
     uint32_t carvedLayers_40;  // plan layers the obstacle is carved into
+};
+
+// The box obstacle CreateObstacle builds (vtable 0x00F2C0E8, 0x140 bytes): an oriented box
+// in the space's local frame, with its six planes precomputed for carving.
+struct BoxObstacle : Obstacle {
+    small3::Mat44 toWorld_44;    // box frame -> space
+    small3::Mat44 toLocal_84;    // space -> box frame
+    small3::Aabb bounds_C4;      // -half extents .. +half extents
+    r30::ClipPlane planes_DC[6];
+
+    // Decrements the planner's live obstacle count and detaches the handle block
+    // (NOTE: the base destructors 0x00624734 / 0x006261EC, tagged on the
+    // refs::CountedDetachingHolder views).
+    ~BoxObstacle() override;
+    r30::BoundingSphere Bounds() const override;
+    small2::Box BoundingBox() const override;
+    void Planes(const r30::ClipPlane** planes, int32_t* count) const override;
 };
 
 // Settings handed to CreateObstacle: the replay's ObstacleData plus one trailing word.
 struct ObstacleSettings {  // 0x1C bytes
     ObstacleData data;
-    uint32_t extra_18;  // NOTE: copied along, purpose unknown
+    const char* name_18;  // debug name, copied to Obstacle::name_38
 };
 
 // One queued creation request (pool element; ring-linked through next_50 / prev_54).
@@ -62,11 +83,20 @@ struct ObstacleRequest {
 // through Obstacle::prev_14 / next_18).
 // NOTE: only the fields DestroyObstacle uses are modelled; nothing in the port creates it yet.
 struct ObstacleTable {
-    uint32_t pad_0;
-    Obstacle** slots_4;  // [id_C], 0x1000 entries
-    uint32_t pad_8[3];
+    const Space* space_0;
+    HeapArray<Obstacle*> slots_4;  // [id_C]; slot 0 unused, ids 1..0xFFF
     Obstacle* newest_14;
 };
+
+// Creates a box obstacle in the planner and carves it into every affected plan layer
+// (position/rotation in the space's frame). On a carving failure the obstacle is removed
+// again and, for a numerical failure, retried up to five times at slightly jittered
+// positions. Null when the settings are rejected or the obstacle could not be carved.
+// Creates the empty table of `space` (slot 0 is reserved, so ids start at 1).
+ObstacleTable* CreateObstacleTable(const Space* space);
+Obstacle* CreateObstacleInPlanner(area::PlanLayerTable& planner, const small::Vec3& position,
+                                  const small3::QuatWxyz& rotation, const Slot14Value& extents,
+                                  const ObstacleSettings& settings, uint32_t replayId);
 
 // Creation queue of a space's obstacles, kept by the mover module (r23::MoverRegistry
 // +0x24): pooled requests on a ring through a sentinel.

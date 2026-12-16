@@ -11,7 +11,7 @@
 
 namespace navpower { struct Space; }
 namespace navpower::sap { struct Body; }
-namespace navpower::r26 { struct LocalCorner; struct CornerLink; }
+namespace navpower::r26 { struct LocalCorner; struct CornerLink; struct WorldCorner; }
 namespace navpower::spaces { struct Trackable; }
 namespace navpower::edgewalk { struct EdgeRef; }
 namespace navpower::r22 { struct LinkUsage; }
@@ -202,6 +202,10 @@ struct LinkType {
     }
     // Where a mover entering the link at `entry` comes out.
     virtual Vec3 ExitPoint(const Vec3& entry) const = 0;
+    // The link's entry and exit edges (two points each, space coordinates). NOTE: vtable
+    // slots 4/5 of the original; no concrete link type is modelled, so they are empty here.
+    virtual void EntryEdge(Vec3 out[2]) const { out[0] = out[1] = Vec3{}; }
+    virtual void ExitEdge(Vec3 out[2]) const { out[0] = out[1] = Vec3{}; }
     uint32_t field_4 = 0;
     const area::PlanLayerTable* planner_8 = nullptr;  // planner the type belongs to
     spatial::PodArray<LinkHalf*> links_C;  // link halves of this type
@@ -217,6 +221,7 @@ struct LinkType {
     float cost_30 = 0.0f;
     // NOTE: the link object is the same one r22::ReservableLink views (usage record at +0x60).
     const r22::LinkUsage* usage_60 = nullptr;
+    uint32_t replayId_5C = 0;  // id the replay recorder knows the link by
 };
 // One end of a custom link, chained (next_28) into the list its area keeps at +8.
 struct LinkHalf {
@@ -1604,6 +1609,12 @@ struct PosAlongPathResult {
 // navigator's path; false when the path does not reach that far (`out` still holds the
 // point the search stopped at).
 bool NavigatorGetPosAlongPath(NavigatorGoal* navigator, const replay::PosAlongPathSpec* spec, PosAlongPathResult* out);
+// Remaining path length of the navigator's current path.
+float NavigatorCalculatePathDistanceToGoal(NavigatorGoal* navigator);
+// Public API: up to `maxNumCorners` next corners of the navigator's path, in world
+// coordinates. Returns the number written.
+int32_t NavigatorCalculateNextNCorners(NavigatorGoal* navigator, const replay::CalculateCornersSpec* spec,
+                                       int32_t maxNumCorners, r26::WorldCorner* outCorners);
 // Public API (navigator SetGoalPos): world goal position, optionally on `area` (which must
 // be in the navigator's space).
 void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);

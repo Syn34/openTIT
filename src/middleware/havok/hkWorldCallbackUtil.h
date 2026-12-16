@@ -35,6 +35,13 @@ public:
     virtual void worldDeletedCallback(void* world) {}
     virtual void worldRemoveAllCallback(void* world) {}
 };
+// hkpIslandActivationListener
+class IslandActivationListener {
+public:
+    virtual ~IslandActivationListener() = default;
+    virtual void islandActivatedCallback(SimulationIsland* island) {}
+    virtual void islandDeactivatedCallback(SimulationIsland* island) {}
+};
 class WorldPostSimulationListener {
 public:
     virtual ~WorldPostSimulationListener() = default;
@@ -65,6 +72,7 @@ struct WorldListenerLists {
     std::vector<PhantomListener*> phantomListeners;                       // +0x138
     std::vector<ConstraintListener*> constraintListeners;                 // +0x144
     std::vector<WorldDeletionListener*> worldDeletionListeners;           // +0x150
+    std::vector<IslandActivationListener*> islandActivationListeners;     // +0x15C
     std::vector<WorldPostSimulationListener*> worldPostSimulationListeners; // +0x168
     std::vector<WorldStepListener*> worldPostIntegrateListeners;          // +0x174
     std::vector<WorldStepListener*> worldPostCollideListeners;            // +0x180
@@ -112,6 +120,12 @@ void fireWorldPostIntegrateCallback(WorldListenerLists& world, const StepInfo& s
 void fireWorldPostCollideCallback(WorldListenerLists& world, const StepInfo& stepInfo);
 void fireIslandPostIntegrateCallback(WorldListenerLists& world, SimulationIsland* island, const StepInfo& stepInfo);
 void fireIslandPostCollideCallback(WorldListenerLists& world, SimulationIsland* island, const StepInfo& stepInfo);
+// The island's listeners on the world first, then each of its entities' activation
+// listeners.
+void fireIslandActivated(WorldListenerLists& world, SimulationIsland* island,
+                         const std::vector<EntityCallbackTarget*>& islandEntities);
+void fireIslandDeactivated(WorldListenerLists& world, SimulationIsland* island,
+                           const std::vector<EntityCallbackTarget*>& islandEntities);
 void fireContactPointCallback(WorldListenerLists& world, const ContactPointEvent& event);
 void fireCollisionAdded(WorldListenerLists& world, const CollisionEvent& event);
 void fireCollisionRemoved(WorldListenerLists& world, const CollisionEvent& event);

@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace plat { class File; }
 
@@ -39,7 +40,10 @@ enum Error : uint32_t {
     kError_Cancelled  = 0x80010708,
     kError_EOF        = 0x80010709,
     kError_NoMem      = 0x8001070A,
+    kError_BadOffset  = 0x8001070B,
     kError_BadCallback = 0x8001070C,
+    kError_Access     = 0x8001070E,
+    kError_Decompression = 0x8001070F,
     kError_NoPath     = 0x80010712,
 };
 
@@ -80,6 +84,21 @@ void Free(void* memory);
 class Media;
 class Scheduler;
 
+// File / directory information a stat request returns (FIOS stat_t).
+struct StatInfo {
+    uint64_t size = 0;
+    uint64_t modifiedTime = 0;   // seconds since the epoch
+    bool isDirectory = false;
+    bool readOnly = false;
+};
+
+// One directory entry (FIOS direntry_t).
+struct DirEntry {
+    std::string name;
+    uint64_t size = 0;
+    bool isDirectory = false;
+};
+
 // Media event callback (FIOS mediacallback_t): `event` is a media event code,
 // `param` its argument. Returns an error code.
 using MediaCallback = int32_t (*)(void* context, Media* media, uint8_t event, void* param);
@@ -96,6 +115,13 @@ public:
 
     // Opens `path` (relative to the media's root). Null if it does not exist.
     virtual std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) = 0;
+    // The other media requests the scheduler issues (MEDIA_STAT,
+    // MEDIA_GETDIRENTRIES, MEDIA_CREATEDIR, MEDIA_UNLINK). The defaults: stat
+    // by opening the file, everything else kError_BadPath.
+    virtual uint32_t Stat(const std::string& path, StatInfo& out);
+    virtual uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out);
+    virtual uint32_t MakeDirectory(const std::string& path);
+    virtual uint32_t Unlink(const std::string& path);
     // Brings the stack up from the bottom and adds this media to the media
     // list.
     virtual void Mount();
@@ -145,6 +171,10 @@ public:
     MediaLayer(const char* name, Media* lower);
     ~MediaLayer() override;
     std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override;
+    uint32_t Stat(const std::string& path, StatInfo& out) override;
+    uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
+    uint32_t MakeDirectory(const std::string& path) override;
+    uint32_t Unlink(const std::string& path) override;
 };
 
 // Files of the platform file system under a root directory (the console's
@@ -152,27 +182,63 @@ public:
 class HostMedia : public Media {
 public:
     explicit HostMedia(const char* root);
+    ~HostMedia() override;
     std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override;
+    uint32_t Stat(const std::string& path, StatInfo& out) override;
+    uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
+    uint32_t MakeDirectory(const std::string& path) override;
+    uint32_t Unlink(const std::string& path) override;
     const std::string& Root() const { return m_root; }
 
 private:
     std::string m_root;
 };
 
+// Host file system access shared by the media (paths already host paths).
+uint32_t StatHostPath(const std::string& hostPath, StatInfo& out);
+uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry& out);
+uint32_t CreateHostDirectory(const std::string& hostPath);
+uint32_t UnlinkHostPath(const std::string& hostPath);
+
 class FileHandle;
 class Op;
 class Scheduler;
+class OverlayLayer;
+
+// Operation kinds, numbered as the console's op commands (the trace names
+// them INIT..LOADPRX). Task is the PC's own custom operation.
+enum class OpKind : uint8_t {
+    Init, InitUnk, Term, MediaState, PathToBlocks, ReadDir, ReadBlocks, WriteBlocks, Stat, Open, Read, Write,
+    Sync, Close, CreateDir, Unlink, Resolve, Prefetch, LoadSpu, LoadPrx,
+    Task = 0xFF,
+};
+
+// Op flags (OpAttributes::opFlags). Bits outside kOpFlag_ValidMask are
+// rejected with kError_BadParam.
+enum OpFlags : uint32_t {
+    kOpFlag_Immediate   = 0x0001,   // serve without queueing behind other ops
+    kOpFlag_NoCache     = 0x0002,   // bypass the RAM block cache
+    kOpFlag_Overlay     = 0x0080,   // issued by an overlay on behalf of another scheduler
+    kOpFlag_DontPrefetch = 0x0800,
+    kOpFlag_ValidMask   = 0x38FF,
+};
 
 // An open file. Owned by the scheduler from a successful open until its
-// close completes.
+// close completes (FIOS filehandle). Handles are recycled through the
+// scheduler's free list.
 class FileHandle {
 public:
     const std::string& Path() const { return m_path; }
     uint64_t Size() const;
+    uint32_t OpenFlags() const { return m_openFlags; }
+    Scheduler* Owner() const { return m_owner; }
 
 private:
     friend class Scheduler;
     std::string m_path;
+    uint32_t m_openFlags = 0;
+    Scheduler* m_owner = nullptr;
+    bool m_prefetch = false;      // opened by PrefetchFile: closed once its read is done
     std::unique_ptr<plat::File> m_file;
 };
 
@@ -181,6 +247,8 @@ class Op {
 public:
     bool IsDone() const;
     uint32_t Error() const;
+    OpKind Kind() const { return m_kind; }
+    uint32_t Id() const { return m_id; }
     // Bytes asked for by a read (0 for other operations).
     uint64_t RequestedSize() const { return m_requested; }
     // Bytes transferred so far.
@@ -188,35 +256,57 @@ public:
 
 private:
     friend class Scheduler;
-    enum class Kind { Open, Read, Close, Task };
     Op() = default;
+    void Reset();
 
-    Kind m_kind = Kind::Open;
+    OpKind m_kind = OpKind::Open;
+    uint32_t m_id = 0;
     OpAttributes m_attr;
     uint64_t m_sequence = 0;
-    // Open
+    Scheduler* m_scheduler = nullptr;
+    // Path ops (open, stat, readdir, createdir, unlink, resolve, path read/write)
     std::string m_path;
     uint32_t m_openFlags = 0;
     FileHandle** m_outHandle = nullptr;
-    // Read / close
+    // Handle / data ops
     FileHandle* m_handle = nullptr;
     void* m_dst = nullptr;
+    const void* m_src = nullptr;
     uint64_t m_offset = 0;
     uint64_t m_requested = 0;
+    // Results
+    StatInfo* m_outStat = nullptr;
+    DirEntry* m_outEntry = nullptr;
+    std::string* m_outPath = nullptr;
     // Task
     std::function<uint32_t()> m_task;
     // State (guarded by the scheduler lock)
     bool m_done = false;
     bool m_cancelled = false;
+    bool m_cancelRequested = false;
     bool m_deleteRequested = false;   // DeleteOp from inside its own callback
+    bool m_inCallback = false;
+    std::thread::id m_callbackThread;
     uint32_t m_error = kError_InProgress;
     uint64_t m_fulfilled = 0;
+    // Bytes of a queued read already copied from another read of the same
+    // range: at the front and at the end of the request.
+    uint64_t m_sharedFront = 0;
+    uint64_t m_sharedBack = 0;
 };
 
 class Scheduler {
 public:
     // The scheduler every game system uses (created on first use).
     static Scheduler* GetDefault();
+    // Makes `scheduler` the default (null clears the slot, so the next
+    // GetDefault brings up the built-in one).
+    static void SetDefault(Scheduler* scheduler);
+    // The scheduler of `media`'s stack, created on first use
+    // (fios::scheduler::createSchedulerForMedia). Null before FIOSInit.
+    static Scheduler* CreateForMedia(Media* media);
+    // Tears down a scheduler made by CreateForMedia.
+    static void Destroy(Scheduler* scheduler);
 
     ~Scheduler();
 
@@ -227,11 +317,32 @@ public:
     Op* ReadFile(const OpAttributes* attr, FileHandle* handle, void* dst, uint64_t offset, uint64_t size);
     // Queue a close; the handle is gone once the operation completes.
     Op* CloseFile(const OpAttributes* attr, FileHandle* handle);
+    // Path operations: each opens, works on and closes `path` itself.
+    Op* ReadFile(const OpAttributes* attr, const char* path, void* dst, uint64_t offset, uint64_t size);
+    Op* WriteFile(const OpAttributes* attr, const char* path, const void* src, uint64_t offset, uint64_t size);
+    Op* StatFile(const OpAttributes* attr, const char* path, StatInfo* outStat);
+    Op* ReadDirectory(const OpAttributes* attr, const char* path, uint64_t index, DirEntry* outEntry);
+    Op* MakeDirectory(const OpAttributes* attr, const char* path);
+    Op* UnlinkFile(const OpAttributes* attr, const char* path);
+    // Where `path` is served from once overlays are applied ("<media>:<path>").
+    Op* ResolvePath(const OpAttributes* attr, const char* path, std::string* outResolved);
+    // Flushes a handle's pending writes (the PC writes through, so it only
+    // checks the handle).
+    Op* SyncFile(const OpAttributes* attr, FileHandle* handle);
+    // Reads [offset, offset + size) of `path` at the lowest priority so it
+    // is in the block cache when asked for (size 0 = to the end).
+    Op* PrefetchFile(const OpAttributes* attr, const char* path, uint64_t offset, uint64_t size);
     // Waits until `op` is not running any more (cancelling it if it has not
     // started) and frees it.
     void DeleteOp(Op* op);
+    // Asks a queued operation to finish with kError_Cancelled. A close is
+    // only cancelled when `includeClose` is set (the console's cancelOp
+    // leaves closes alone so handles are never leaked).
+    void CancelOp(Op* op, bool includeClose = false);
     // Blocks until `op` is done.
     void WaitOp(Op* op);
+    // Waits for `op`, deletes it and returns its error.
+    uint32_t WaitAndDelete(Op* op);
     // Queues a custom operation: `task` runs on the I/O thread in the same
     // priority / deadline order as file operations and returns the op's
     // error code. Used by the engine's AsyncFile device (ape/file/AsyncFile),
@@ -239,9 +350,17 @@ public:
     Op* RunTask(const OpAttributes* attr, std::function<uint32_t()> task);
     // True on the scheduler's I/O thread (inside an operation or callback).
     bool IsIoThread() const;
+    // No operation allocated and not yet deleted.
+    bool IsIdle() const;
+    // Operations / handles alive now and at most so far.
+    uint32_t ActiveOpCount() const;
+    uint32_t PeakOpCount() const;
+    uint32_t PeakHandleCount() const;
     // Opens `path` the way an open operation does (overlays first, newest
-    // first, then the default media), synchronously.
+    // first, then the scheduler's media), synchronously.
     std::unique_ptr<plat::File> Resolve(const std::string& path, uint32_t openFlags);
+    // The top of this scheduler's media stack.
+    Media* GetMedia() const;
 
     // Puts a RAM block cache of `blockCount` blocks of `blockSize` bytes in
     // front of reads (the console's scheduler cache); 0 blocks removes it.
@@ -254,14 +373,22 @@ public:
     uint32_t AddOverlay(const char* logicalPath, Media* media, const char* physicalPath, int32_t* outId);
     uint32_t RemoveOverlay(int32_t id);
 
-    // Internal state; defined in Fios.cpp.
+    // Internal state; defined in FiosScheduler.cpp.
     struct State;
 
 private:
     friend class Op;
-    Scheduler();
+    explicit Scheduler(Media* media);
     static bool ServeBefore(const Op* a, const Op* b);
-    Op* Submit(Op* op, const OpAttributes* attr);
+    Op* AllocateOp(const OpAttributes* attr);
+    Op* Submit(Op* op);
+    Op* CompleteUnexecuted(Op* op);
+    void Complete(Op* op);
+    void ReleaseOp(Op* op);
+    FileHandle* AllocateHandle(const std::string& path, uint32_t openFlags);
+    void ReleaseHandle(FileHandle* handle);
+    static bool ShareReadData(const Op* source, Op* target);
+    bool HasWork() const;
     void Run();
     void Execute(Op* op);
 

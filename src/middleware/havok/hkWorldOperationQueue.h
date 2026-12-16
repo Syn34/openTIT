@@ -20,6 +20,10 @@ public:
 
     // An empty queue for `world`.
     explicit WorldOperationQueue(void* world);
+    // Frees the three queues' storage.
+    ~WorldOperationQueue();
+    WorldOperationQueue(const WorldOperationQueue&) = delete;
+    WorldOperationQueue& operator=(const WorldOperationQueue&) = delete;
 
 private:
     Array<PendingOperation> m_pending;                 // +0x00

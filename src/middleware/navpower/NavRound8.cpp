@@ -18,16 +18,6 @@ mem::MemoryManager& Memory() {
 }
 
 // NOTE: this item also holds a following TU static initializer.
-// @func 0x00628174 FrameAverage::Tick
-void FrameAverage::Tick() {
-    if (++frames_A0 <= 29) return;
-    float frames = static_cast<float>(frames_A0);
-    frames_A0 = 0;
-    average_B0 = static_cast<float>(accumulated_AC) / frames;
-    accumulated_AC = 0;
-}
-
-// NOTE: this item also holds a following TU static initializer.
 // @func 0x006CA17C OwnerRef::OwnerValue
 uint32_t OwnerRef::OwnerValue() const { return owner_BC->value_C; }
 

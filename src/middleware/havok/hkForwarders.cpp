@@ -432,6 +432,24 @@ int TriSampledHeightFieldBvTreeShape::calcSizeForSpu(const CalcSizeForSpuInput& 
     return kOwnSize;
 }
 
+const Shape& TriSampledHeightFieldBvTreeShape::heightField() const
+{
+    return *static_cast<const TriSampledHeightFieldCollection*>(m_child)->getHeightFieldShape();
+}
+
+// @func 0x008B24FC hkpTriSampledHeightFieldBvTreeShape::castRay
+bool TriSampledHeightFieldBvTreeShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    return heightField().castRay(input, output);
+}
+
+// @func 0x008B247C hkpTriSampledHeightFieldBvTreeShape::castRayWithCollector
+void TriSampledHeightFieldBvTreeShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                                            RayHitCollector& collector) const
+{
+    heightField().castRayWithCollector(input, cdBody, collector);
+}
+
 // @func 0x00897F80 hkpMoppBvTreeShape::getAabb
 // @func 0x008B2588 hkpTriSampledHeightFieldBvTreeShape::getAabb
 void SingleChildBvTreeShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const

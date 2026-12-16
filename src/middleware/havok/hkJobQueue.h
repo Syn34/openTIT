@@ -1,8 +1,17 @@
 // hkJobQueue: the per-job-type handler table. Each job type registers the functions
 // that split a job when it is popped and that react when a job finishes; the queue's
 // own pop/finish hooks look the handler up by the job's type byte and forward.
+//
+// On the console the queue is a lock-protected set of per-priority FIFOs shared by the
+// PPU threads and the SPU job thread pool (SPURS tasks). The port keeps the same
+// interface on the CPU: jobs wait in one FIFO per priority, every thread that calls
+// processAllJobs() pops and runs jobs until the queue is drained, and the "SPU" pool
+// is a set of workers on sly::GetPhysicsJobQueue().
 #pragma once
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 
 namespace hk {
 
@@ -18,6 +27,17 @@ struct JobQueueEntry {
 class JobQueue {
 public:
     static constexpr int kMaxJobTypes = 21;
+    // Passed to a pool's processAllJobs to mean "every job type".
+    static constexpr int kAllJobTypes = kMaxJobTypes;
+
+    enum class JobPriority { High = 0, Low = 1 };
+    enum class JobStatus { GotNextJob = 0, NoJobsAvailable = 1, AllJobsFinished = 2 };
+    // DontWait returns NoJobsAvailable at once; WaitUntilAllJobsFinished blocks until
+    // a job can be handed out or nothing is queued or running any more.
+    enum class WaitStatus { DontWait = 0, WaitUntilAllJobsFinished = 1 };
+
+    // Runs one job; returns what the worker should do next.
+    using ProcessJobFunc = JobStatus (*)(JobQueue& queue, JobQueueEntry& job);
 
     using PopJobFunc = int (*)(JobQueue& queue, void* dynamicData, JobQueueEntry& jobIn, JobQueueEntry& jobOut);
     using FinishJobFunc = int (*)(JobQueue& queue, void* dynamicData, const JobQueueEntry& job, void* addJobOutput);
@@ -30,7 +50,31 @@ public:
         FinishJobFunc finishJobFunc = nullptr;
     };
 
+    JobQueue();
+    ~JobQueue();
+    JobQueue(const JobQueue&) = delete;
+    JobQueue& operator=(const JobQueue&) = delete;
+
     void registerJobHandler(int jobType, JobHandlerFuncs funcs);
+
+    // Queues a job (copied). High priority jobs are handed out first.
+    void addJob(const JobQueueEntry& job, JobPriority priority);
+    // Takes the next job; NoJobsAvailable when every FIFO is empty (or, when waiting,
+    // AllJobsFinished once the queue has drained and no job is running).
+    JobStatus getNextJob(JobQueueEntry& jobOut, WaitStatus wait = WaitStatus::DontWait);
+    // Reports a job taken with getNextJob as done (runs the type's finish hook).
+    void finishJob(const JobQueueEntry& job);
+    // The worker loop's combined calls: finish the job just run, then take the next.
+    JobStatus finishJobAndGetNextJob(const JobQueueEntry& oldJob, JobQueueEntry& jobOut,
+                                     WaitStatus wait = WaitStatus::DontWait);
+    // As above, but also queues a follow-up job first. oldJob may be null.
+    JobStatus finishAddAndGetNextJob(const JobQueueEntry* oldJob, JobPriority priority,
+                                     const JobQueueEntry& jobToAdd, JobQueueEntry& jobOut,
+                                     WaitStatus wait = WaitStatus::DontWait);
+    // Pops and runs jobs on the calling thread until none is left.
+    void processAllJobs();
+    // Jobs queued or running.
+    int numPendingJobs() const;
 
     // The queue-wide hooks: forward to the handler of the job's type.
     static int popJobThroughHandler(JobQueue& queue, void* dynamicData, JobQueueEntry& jobIn, JobQueueEntry& jobOut);
@@ -42,7 +86,31 @@ public:
     static int defaultFinishJob(JobQueue&, void*, const JobQueueEntry&, void*);
 
 private:
-    JobHandlerFuncs m_jobFuncs[kMaxJobTypes];   // +0x5AC
+    JobHandlerFuncs m_jobFuncs[kMaxJobTypes] = {};   // +0x5AC
+    mutable std::mutex m_lock;                       // +0x10 critical section
+    std::condition_variable m_changed;               // the console's per-thread semaphores
+    std::deque<JobQueueEntry> m_queues[2];           // per JobPriority
+    int m_numActiveJobs = 0;
+};
+
+// The SPU job thread pool (hkSpuJobThreadPool) as CPU workers: processAllJobs starts
+// one queue drain per worker on the level's physics job queue, waitForCompletion
+// waits for them. Without a physics job queue the jobs run on the calling thread.
+class CpuJobThreadPool {
+public:
+    explicit CpuJobThreadPool(int numThreads);
+    virtual ~CpuJobThreadPool();
+
+    virtual void processAllJobs(JobQueue* queue, int jobType = JobQueue::kAllJobTypes);
+    virtual void waitForCompletion();
+    bool isProcessing() const { return m_isProcessing; }
+    int getNumThreads() const { return m_numThreads; }
+    void setNumThreads(int numThreads) { m_numThreads = numThreads; }
+
+private:
+    int m_numThreads;              // +0x0C
+    bool m_isProcessing = false;   // +0x10
+    JobQueue* m_queue = nullptr;   // +0x1C
 };
 
 } // namespace hk

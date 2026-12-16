@@ -13,6 +13,7 @@
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsResources.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "middleware/havok/hkReferencedObject.h"
 
 #include <cmath>
 #include <memory>
@@ -915,6 +916,33 @@ void* CompoundShipCreateBody(uint32_t filterInfo, const char* name)
     auto* body = new physics::Body(info);
     body->SetName(name);
     return body;
+}
+
+namespace {
+
+// hkReferencedObject::operator new as TargetableA::OnTargetStateChanged instantiates
+// it twice inline (once for the figure's shape, 0x40 bytes, once for its rigid body,
+// 0x220 bytes): a block from the thread's Havok heap whose m_memSizeAndFlags records
+// the size so the deleting destructor can hand the same amount back.
+struct CountedHavokAllocation : hk::ReferencedObject {
+    static void* New(std::size_t size)
+    {
+        auto* block = static_cast<CountedHavokAllocation*>(allocate(size));
+        block->m_memSizeAndFlags = static_cast<std::uint16_t>(size);
+        return block;
+    }
+};
+
+} // namespace
+
+// @func 0x0074E354 hkReferencedObject::operator new (figure shape copy)
+// @func 0x0074E400 hkReferencedObject::operator new (figure rigid body copy)
+// Reserves the Havok-heap storage the console builds the figure's shape and body in.
+// NOTE: the port builds the figure as a physics::Body (below), so nothing calls this
+// yet; a block from it is released with hk::ReferencedObject::deleteWithTrivialDestructor.
+void* AllocateFigureHavokBlock(std::size_t size)
+{
+    return CountedHavokAllocation::New(size);
 }
 
 void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name)

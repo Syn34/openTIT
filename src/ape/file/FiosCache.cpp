@@ -2,9 +2,11 @@
 #include "ape/file/FiosCache.h"
 
 #include "ape/file/FiosPlatform.h"
+#include "ape/file/FiosTrace.h"
 
 #include <algorithm>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 
 namespace ape::fios::cache {
@@ -139,16 +141,53 @@ int BlockCache::FindBlock(const uint8_t digest[16], int64_t blockOffset) const
     return -1;
 }
 
+// @func 0x005E8E60 fios::cache::evictBlock
+void BlockCache::EvictSlot(int index, const char* reason)
+{
+    BlockSlot& block = m_slots[size_t(index)];
+    if (trace::IsEnabled())
+        trace::CacheEvict(-1, uint64_t(block.fileOffset), m_valid[size_t(index)], "RAM cache", index);
+    (void)reason;
+    block = BlockSlot();
+    m_valid[size_t(index)] = 0;
+}
+
+// @func 0x005E95E0 fios::cache::flushFile
 void BlockCache::Flush(const char* path)
 {
     std::lock_guard<std::mutex> guard(m_lock);
     const platform::Digest digest = platform::PathDigest(path);
     for (size_t i = 0; i < m_slots.size(); ++i) {
-        if (std::memcmp(m_slots[i].digest, digest.bytes, 16) == 0) {
-            m_slots[i] = BlockSlot();
-            m_valid[i] = 0;
-        }
+        if (m_slots[i].useStamp != kSlot_Free && std::memcmp(m_slots[i].digest, digest.bytes, 16) == 0)
+            EvictSlot(int(i), "cache-flushfil");
     }
+}
+
+// @func 0x005E99C0 fios::cache::flush
+// Every block that holds data (free and filling ones are left alone).
+void BlockCache::FlushAll()
+{
+    std::lock_guard<std::mutex> guard(m_lock);
+    for (size_t i = 0; i < m_slots.size(); ++i) {
+        if (m_slots[i].useStamp != kSlot_Free && m_slots[i].useStamp != kSlot_Filling)
+            EvictSlot(int(i), "cache-flush");
+    }
+}
+
+// @func 0x005E9E1C fios::cache::printStatistics
+void BlockCache::PrintStatistics(const char* name) const
+{
+    std::lock_guard<std::mutex> guard(m_lock);
+    char hitText[100];
+    char fillText[100];
+    float value = 0.0f;
+    const char* unit = "";
+    platform::ScaleByteCount(int64_t(m_hitBytes), &value, &unit);
+    std::snprintf(hitText, sizeof(hitText), "%0.1f%s", double(value), unit);
+    platform::ScaleByteCount(int64_t(m_fillBytes), &value, &unit);
+    std::snprintf(fillText, sizeof(fillText), "%0.1f%s", double(value), unit);
+    platform::Log("%s statistics:\n  Cache hits:   %-8lu (%s)\n  Cache misses: %-8lu\n  Cache fills:  %-8lu (%s)\n",
+                  name, (unsigned long)m_hits, hitText, (unsigned long)m_misses, (unsigned long)m_fills, fillText);
 }
 
 size_t BlockCache::Read(const char* path, int64_t modTime, int64_t fileSize, uint64_t offset, void* dst,
@@ -185,7 +224,8 @@ size_t BlockCache::Read(const char* path, int64_t modTime, int64_t fileSize, uin
         BlockSpan span;
         GetBlockSpan(m_state, iop, i, span);
         int slot = FindBlock(digest.bytes, span.blockOffset);
-        if (slot >= 0) {
+        const bool hit = slot >= 0;
+        if (hit) {
             ++m_hits;
         } else {
             ++m_misses;
@@ -204,6 +244,8 @@ size_t BlockCache::Read(const char* path, int64_t modTime, int64_t fileSize, uin
             block.fileSize = std::max<int64_t>(fileSize, 1);
             std::memcpy(block.digest, digest.bytes, 16);
             m_valid[size_t(slot)] = uint32_t(got);
+            ++m_fills;
+            m_fillBytes += got;
         }
         m_slots[size_t(slot)].useStamp = ++m_clock;
         const uint32_t held = m_valid[size_t(slot)];
@@ -211,6 +253,8 @@ size_t BlockCache::Read(const char* path, int64_t modTime, int64_t fileSize, uin
             break;
         const uint32_t n = std::min(span.length, held - span.offsetInBlock);
         std::memcpy(out + copied, m_data.data() + size_t(slot) * m_state.blockSize + span.offsetInBlock, n);
+        if (hit)
+            m_hitBytes += n;
         copied += n;
         if (n < span.length)
             break;   // end of file inside this block

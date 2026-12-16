@@ -1,0 +1,73 @@
+// openTIT - FIOS dearchiver: a media layer that serves the files inside
+// PSARC archives. An archive is mounted when it is opened through the layer
+// (or with MountArchive); afterwards its files are found either under the
+// archive's path without the suffix ("data/level.psarc" -> "data/level/...")
+// or by the game paths the archive stores. Everything else goes to the media
+// below. Decompression is the port's PSARC reader (ape/file/Psarc).
+#pragma once
+
+#include "ape/file/Fios.h"
+
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <vector>
+
+namespace ape::file { class PsarcArchive; }
+
+namespace ape::fios {
+
+class DearchiverLayer : public MediaLayer {
+public:
+    explicit DearchiverLayer(Media* lower);
+    ~DearchiverLayer() override;
+
+    std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override;
+    uint32_t Stat(const std::string& path, StatInfo& out) override;
+    uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
+
+    // Mounts the archive at `path` on the media below (a second mount only
+    // counts a reference). kError_BadPath when it is missing or not a PSARC.
+    uint32_t MountArchive(const std::string& path);
+    // Drops one reference; the archive goes when the last one does.
+    uint32_t UnmountArchive(const std::string& path);
+    size_t MountedCount() const;
+
+    // Archive file suffixes the layer recognises (".psarc" by default).
+    bool HasArchiveSuffix(const std::string& path) const;
+    // Length of `path` without a recognised archive suffix.
+    size_t StripArchiveSuffix(const std::string& path) const;
+
+private:
+    struct Archive {
+        std::string path;                       // as mounted
+        std::string mountPrefix;                // path without the suffix
+        std::unique_ptr<file::PsarcArchive> psarc;
+        int references = 0;
+        int openFiles = 0;
+        std::vector<std::string> pathTable;     // sorted entry paths (lazily built)
+        std::vector<int> pathIndex;             // entry index of each path
+    };
+    struct Location {
+        Archive* archive = nullptr;
+        int entry = -1;
+    };
+
+    Archive* FindArchiveByName(const std::string& path);
+    Location FindFile(const std::string& path);
+    static int ComparePaths(const std::string& a, const std::string& b);
+    static void BuildPathTable(Archive& archive);
+    static const std::string& ManifestPath(const Archive& archive, size_t index);
+    static bool IsDirectChild(const Archive& archive, size_t index, const std::string& directory);
+    void CloseAllArchives();
+    friend class ArchiveEntryFile;
+    void ReleaseFile(Archive* archive);
+
+    mutable std::shared_mutex m_archiveLock;    // "dearchiver_rwlock"
+    std::mutex m_manifestLock;                  // "dearchiver_manifests_lock"
+    std::vector<std::unique_ptr<Archive>> m_archives;
+    std::vector<std::string> m_suffixes{".psarc"};
+};
+
+} // namespace ape::fios

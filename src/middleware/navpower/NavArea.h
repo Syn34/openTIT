@@ -14,6 +14,7 @@
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpace.h"
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavNodePool.h"
 
 namespace navpower::r23 { struct LinkHalf; struct LinkType; }
 namespace navpower::obstacles { struct ObstacleTable; }
@@ -263,15 +264,42 @@ uint32_t StaticAreaOffset(const uint8_t* areaBase, const Area* area);
 // A plan layer is the spatial::SpaceGraphs record (graph slots, agent dimensions, index).
 using PlanLayer = spatial::SpaceGraphs;
 
-// The planner module of a space (Space module slot 1): its 32 plan layers and the custom
-// link types registered with them.
-// NOTE: the module's PreSimulate/Simulate (vtable slots 2/3) are not ported; nothing in the
-// port creates the module yet.
+// The planner module of a space (Space module slot 1, vtable 0x00F2C170, 0xB4 bytes): its
+// 32 plan layers, the custom link types registered with them and the space's obstacles.
+// Created for every new space by PlannerSettings::Notify.
 struct PlanLayerTable : SpaceModule {
+    // Ring of 12-byte nodes on its own pool (planner +0x9C). NOTE: what it queues is not
+    // known yet; the constructor only sets it up.
+    struct PendingRing {
+        struct Node {
+            uint32_t value_0;
+            Node* prev_4;
+            Node* next_8;
+        };
+        spatial::NodePool* pool_0;
+        spatial::NodePool* pool_4;  // same pool
+        Node* sentinel_8;
+        uint32_t count_C;
+    };
+
+    explicit PlanLayerTable(const Space* space);
+    // NOTE: the original destructors (0x0062BEDC / 0x0062BA70) are not ported.
+    ~PlanLayerTable() override = default;
+    // Per-frame bookkeeping: every 30 frames, the average number of obstacles created per
+    // frame.
+    void PreSimulate(float simTime) override;
+    void Simulate(float) override {}
+
     const Space* space_4;
-    PlanLayer* layers_8[32];  // null: layer not created yet
-    spatial::PodArray<r23::LinkType*> linkTypes_88;
-    obstacles::ObstacleTable* obstacles_98;  // the space's obstacles
+    PlanLayer* layers_8[32] = {};  // null: layer not created yet
+    spatial::PodArray<r23::LinkType*> linkTypes_88{};
+    obstacles::ObstacleTable* obstacles_98 = nullptr;  // the space's obstacles
+    PendingRing* pending_9C = nullptr;
+    int32_t frames_A0 = 0;             // frames since the last average
+    uint32_t pad_A4 = 0;
+    int32_t liveObstacles_A8 = 0;      // obstacles currently alive
+    int32_t obstaclesCreated_AC = 0;   // obstacles created since the last average
+    float obstaclesPerFrame_B0 = 0;
 };
 
 using navpower::Space;  // NavSpace.h

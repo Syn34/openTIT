@@ -1,5 +1,6 @@
 // Boomrang racks and plugin classes.
 #include "middleware/audio/SndBrb.h"
+#include "middleware/audio/SndRackProcs.h"
 
 #include <cstring>
 #include <new>
@@ -357,7 +358,8 @@ void ProcFree(r16::Allocator* allocator, T*& block) {
 // @func 0x00713CF8 Proc::Initialize
 int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof::ModuleCounterList* buses,
                          r16::SampleRegistry* registry, uint32_t codeAddress, const ProcVoiceConfig* voices,
-                         uint32_t globalsAddress, uint32_t field20) {
+                         uint32_t globalsAddress, prof::ProfileOwner* profile) {
+    RegisterBuiltInRackProcs();  // port: CPU stand-ins for the embedded SPU plugin procs
     const uint32_t voiceCount = voices->voiceCount_80;
     const uint32_t expectedJobs = static_cast<uint32_t>(static_cast<float>(settings.jobsPerFrame_4) * kJobHeadroom);
     jobsPerVoice_150 = expectedJobs + 2;
@@ -414,7 +416,7 @@ int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof
     const DmaEntry entries[kDmaEntries] = {
         {0xB00, codeAddress},
         {0x80, globalsAddress},
-        {0x80, field20},
+        {0x80, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(profile))},  // NOTE: PS3 address
         {kUserDataBytes, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(userData_158))},  // NOTE: PS3 address
     };
     for (int i = 0; i < kDmaEntries; ++i) dmaList_48[i] = entries[i];
@@ -425,7 +427,7 @@ int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof
     registry_C = registry;
     field_10 = codeAddress;
     voices_14 = voices;
-    field_20 = field20;
+    profile_20 = profile;
     field_18 = globalsAddress;
     jobCapacity_4C = jobsPerVoice_150 * voiceCount;
     procContextA_40 = procContext_3C;
@@ -433,7 +435,8 @@ int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof
     field_154 = 0;
     field_50 = frame_54 = field_58 = field_5C = currentList_60 = 0;
     frameArg_68 = 0;
-    field_2C = field_30 = 0;
+    oneShot_2C = nullptr;
+    oneShotArg_30 = nullptr;
     debugFlags_6C = settings.flags_14 & 6;
     return 0;
 }
@@ -458,9 +461,10 @@ void Proc::Shutdown() {
     registry_C = nullptr;
     field_10 = 0;
     voices_14 = nullptr;
-    field_18 = field_1C = field_20 = 0;
+    field_18 = field_1C = 0;
+    profile_20 = nullptr;
     audits_24 = nullptr;
-    field_28 = 0;
+    frameDone_28 = nullptr;
     procContextA_40 = procContextB_44 = nullptr;
     rackUnits_14C = nullptr;
     jobCapacity_4C = field_50 = frame_54 = field_58 = field_5C = currentList_60 = 0;
@@ -480,6 +484,42 @@ void Proc::BeginFrame(uint32_t arg) {
     field_50 = field_58 = 0;
     for (int bus = 0; bus < 4; ++bus)
         for (prof::ModuleCounter* m = buses_38[bus].first_0; m; m = m->next_4) m->stats_84->Flip();
+}
+
+// @func 0x00714648 Proc::EndFrame
+void Proc::EndFrame(uint32_t elapsed) {
+    const uint32_t previous = currentList_60 ^ 1;
+    while (!manager_100.IsJobListDone(previous)) small2::SleepMicroseconds(1000);
+
+    if (prof::g_traceEnabled)
+        prof::g_profiler.audits_48.SetActiveSet(currentList_60);
+    else if (audits_24)
+        audits_24->SetActiveSet(currentList_60);
+
+    if (oneShot_2C) {
+        if (oneShotDelay_34 != 0) {
+            --oneShotDelay_34;
+        } else {
+            auto* callback = oneShot_2C;
+            void* arg = oneShotArg_30;
+            oneShot_2C = nullptr;
+            oneShotArg_30 = nullptr;
+            // NOTE: also clears word +0x20 of the finished list's processing context.
+            uint8_t* context = previous == 0 ? procContextA_40 : procContextB_44;
+            std::memset(context + 0x20, 0, sizeof(uint32_t));
+            callback(arg);
+        }
+    }
+
+    --shared_80.field_C;
+    shared_80.activeList_8 = static_cast<int32_t>(currentList_60);
+    manager_100.SetReadyCount(1);
+
+    if (prof::g_traceEnabled)
+        prof::ProfileFrame(profile_20, previous, elapsed);
+    else if (frameDone_28)
+        frameDone_28(previous);
+    ++frame_54;
 }
 
 }  // namespace snd::brb

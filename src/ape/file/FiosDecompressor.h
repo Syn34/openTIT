@@ -101,6 +101,42 @@ protected:
                         uint32_t skip) override;
 };
 
+// Edge zlib's inflate queue (edgezlib_inflate_queue.cpp). On the console a
+// SPURS task pulls elements off a lock-free queue and inflates them on an SPU;
+// here AddElement inflates on the calling thread, so an element is finished
+// when the call returns and its work counter has already been decremented.
+namespace edgezlib {
+
+// Bytes of queue storage for `maxEntries` elements (128 + 32 per entry).
+uint32_t InflateQueueSize(uint32_t maxEntries);
+// Context save area an inflate task needs (1 KiB + 2 KiB).
+uint32_t InflateTaskContextSaveSize();
+
+class InflateQueue {
+public:
+    // `buffer` must be InflateQueueSize(maxEntries) bytes (the PC queue keeps
+    // no state in it).
+    bool Create(void* buffer, uint32_t bufferSize, uint32_t maxEntries);
+    void Shutdown();
+    // Inflates `compressedSize` bytes at `src` (raw deflate); of the
+    // inflated data the first `skipBegin` and last `skipEnd` bytes are
+    // dropped and the `partialSize` bytes in between written to
+    // `partialOut`. `workCounter`, when given, is decremented when done.
+    // Returns false for invalid parameters or corrupt data.
+    bool AddElement(const uint8_t* src, uint32_t compressedSize, uint8_t* partialOut, uint16_t skipBegin,
+                    uint32_t partialSize, uint16_t skipEnd, std::atomic<int32_t>* workCounter);
+    // Inflate tasks started for the queue (the console's
+    // edgeZlibCreateInflateTask; there are none on PC).
+    uint32_t CreateTask();
+
+    bool IsCreated() const { return m_maxEntries != 0; }
+
+private:
+    uint32_t m_maxEntries = 0;
+};
+
+} // namespace edgezlib
+
 // The decompressor the archive (PSARC) layer inflates its blocks with; created by
 // the file system set-up (FileSchedulerInit), null before that.
 EdgeZlibDecompressor* ArchiveDecompressor();

@@ -4,6 +4,7 @@
 // port's loader needs are modelled; members are named after their roles.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCachedHashMap.h"
@@ -32,7 +33,7 @@ struct Storage {
 // One member declaration of a class (0x18 bytes on the console).
 struct MemberDecl {
     std::uint32_t name;   // interned name
-    std::uint8_t pad04[0xC];
+    const char* nameString = nullptr;   // the interned string behind `name`
     const Type* type;     // +0x10
     // +0x14 the class's default value (null when there is none): an int64 for byte
     // and int members, a float for reals, the string itself for C strings and the
@@ -68,8 +69,37 @@ struct RefCounted {
     }
 };
 
+// hkDataClass::Cinfo: what a new class is built from.
+struct ClassCinfo {
+    struct Member {
+        const char* name;
+        const Type* type;
+        const void* defaultValue = nullptr;   // as MemberDecl::defaultValue
+    };
+    const char* name = nullptr;
+    int version = 0;
+    const char* parent = nullptr;   // the parent class's name, or null
+    std::vector<Member> members;
+};
+
 class ClassDict {
 public:
+    // A class of `world` built from `cinfo`: the name and member names are interned
+    // in the world's name pool, the parent (looked up by name) is referenced.
+    ClassDict(WorldDict* world, const ClassCinfo& cinfo);
+    // Drops the parent reference and the class's own name.
+    ~ClassDict();
+    ClassDict(const ClassDict&) = delete;
+    ClassDict& operator=(const ClassDict&) = delete;
+
+    const char* getName() const { return m_name; }
+    int getVersion() const { return m_version; }
+    const ClassDict* getParent() const { return m_parent; }
+    int getNumDeclaredMembers() const { return m_numMembers; }
+    int getReferenceCount() const { return m_refCount; }
+    // Index of the own declaration called `name` (interned id), or -1.
+    int findDeclaredMember(std::uint32_t name) const;
+
     // Members of this class and all its parents.
     int getNumMembers() const;
     // Member `index` of this class's own declarations.
@@ -97,14 +127,18 @@ public:
     hk::CachedStringMap& namePool() const;
 
 private:
-    std::uint8_t pad00[8];
-    int m_refCount;              // +0x08
-    WorldDict* m_owner;          // +0x0C
-    std::uint8_t pad10[8];
-    const ClassDict* m_parent;   // +0x18
-    std::uint8_t pad1C[0xC];
-    MemberDecl* m_members;       // +0x28
-    int m_numMembers;            // +0x2C
+    friend class WorldDict;
+    // Points m_members at the storage again after it changed.
+    void syncMembers();
+
+    int m_refCount = 0;                 // +0x08
+    WorldDict* m_owner;                 // +0x0C
+    char* m_name = nullptr;             // +0x10 (a referenced name object on the console)
+    int m_version = 0;                  // +0x14
+    ClassDict* m_parent = nullptr;      // +0x18 referenced
+    std::vector<MemberDecl> m_memberStorage;
+    MemberDecl* m_members = nullptr;    // +0x28
+    int m_numMembers = 0;               // +0x2C
 };
 
 // hkDataObjectDict: an object whose members follow its class. Only members that were
@@ -118,8 +152,16 @@ public:
     ~ObjectDict() override;
 
     const ClassDict* getClass() const { return m_class; }
+    // Swaps the class, moving the reference held on it.
+    void setClass(const ClassDict* cls);
     bool createdDuringPatching() const { return m_createdDuringPatching; }
     void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
+    // Frees / releases every stored value and forgets them (members read as defaults).
+    void releaseAllValues();
+    // Releases and forgets the value stored under the member id `name` (typed `type`).
+    void removeValue(std::uint32_t name, const Type* type);
+    // The value stored under `oldName` is filed under `newName` from now on.
+    void renameValue(std::uint32_t oldName, std::uint32_t newName);
 
     // Member stores (hkDataObjectImpl::assign overloads). Each finds or adds the
     // member's record and drops the value it held before.
@@ -478,6 +520,12 @@ public:
 
     // The column of `member`, added (sized to the array) when there is none yet.
     int findOrAddColumn(const MemberDecl* const& member);
+    // Column access for class edits.
+    int getNumColumns() const { return m_columns.size(); }
+    const MemberDecl* getColumnMember(int column) const { return m_columns[column].member; }
+    void setColumnMember(int column, const MemberDecl* member) { m_columns[column].member = member; }
+    // Drops column `column` and the values it held.
+    void removeColumn(int column);
     // Adds a column for `member` holding `size` elements, filled with the member's
     // default value when the class gives one. Returns the column index, or -1 for a
     // void member.
@@ -562,6 +610,8 @@ private:
 
         // Records `object` as the newest object of its class.
         void trackObject(ObjectDict* object);
+        // Takes `object` out of the chain of `cls` (its slot goes to the free list).
+        void untrackObject(ObjectDict* object, const ClassDict* cls);
     };
 
 public:
@@ -570,6 +620,45 @@ public:
     ObjectDict* newObject(const ClassDict* cls, bool createdDuringPatching);
     // The world's first (top level) object, or null.
     ObjectDict* getContents() const { return m_tracker->firstObject; }
+    // Gives `object` the class `newClass` (versioning changes an object's class) and
+    // files it with the objects of its new class.
+    void castObject(ObjectDict* object, const ClassDict* newClass);
+
+    // Class edits. newClass registers a class built from `cinfo` (the world owns it);
+    // an existing class of that name is returned instead.
+    ClassDict* newClass(const ClassCinfo& cinfo);
+    // Takes every object of `cls` and of the classes derived from it out of the world
+    // (their values are released); objects still held from outside are reported.
+    void removeObjectsOfClass(const ClassDict* cls);
+    // Removes `cls`, the classes derived from it and all their objects.
+    void removeClass(ClassDict* cls);
+
+private:
+    // removeClass's work: derived classes first, then the objects, then the class.
+    void removeClassTree(ClassDict* cls);
+    // The struct arrays tracked for `cls` and the classes derived from it.
+    std::vector<StructArray*> structArraysOf(const ClassDict* cls) const;
+
+public:
+    // The classes whose parent is `cls`.
+    void findDerivedClasses(const ClassDict* cls, std::vector<ClassDict*>& out) const;
+    // Registers `cls` under `newName` (class types follow the class's name).
+    void renameClass(ClassDict* cls, const char* newName);
+    // Appends a member declaration to `cls` (an existing declaration of that name in
+    // `cls` is replaced). Objects read the default until they store a value.
+    void addClassMember(ClassDict* cls, const char* name, const Type* type, const void* defaultValue);
+    // Changes the default of `cls`'s own member `name`.
+    void setClassMemberDefault(ClassDict* cls, const char* name, const void* defaultValue);
+    // Drops `cls`'s own member `name`: the values objects (and struct arrays) of the
+    // class and its derived classes stored for it go too.
+    void removeClassMember(ClassDict* cls, const char* name);
+    // Renames `cls`'s own member `oldName`; stored values follow the new name.
+    void renameClassMember(ClassDict* cls, const char* oldName, const char* newName);
+    // The objects of the class called `name` (and, with includeDerived, of the classes
+    // derived from it), appended to `out`.
+    void findObjectsOfClass(const char* name, bool includeDerived, std::vector<ObjectDict*>& out) const;
+    void findObjectsByBaseClass(const char* name, std::vector<ObjectDict*>& out) const;
+    void findObjectsByExactClass(const char* name, std::vector<ObjectDict*>& out) const;
 
 private:
     friend class ClassDict;

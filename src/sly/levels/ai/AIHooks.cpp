@@ -1,5 +1,7 @@
 // openTIT - Level AI hooks: TODO stubs returning "nothing there".
 #include "sly/levels/ai/AIHooks.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound23.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/entity/Character.h"
 #include "sly/levels/ai/AIProxyPoints.h"
@@ -277,9 +279,18 @@ bool CharacterIsDead(Entity* character)
 void Component12Reset(EntityComponent*, bool) {}
 void EntityClearAnimLookTarget(Entity*) {}
 
-void NavLinkEdges(void*, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2])
+void NavLinkEdges(void* navLink, ape::Vec3 startEdge[2], ape::Vec3 endEdge[2])
 {
-    startEdge[0] = startEdge[1] = endEdge[0] = endEdge[1] = ape::Vec3{};
+    // The jump link stores its NavPower link handle (reference block); 0x0062DB80 reads it.
+    navpower::refs::RefPtr handle{static_cast<navpower::refs::RefBlock*>(navLink)};
+    navpower::small::Vec3 entry[2]{}, exit[2]{};
+    navpower::api::GetLinkEdges(handle, entry, exit);
+    for (int i = 0; i < 2; ++i) {
+        startEdge[i] = ape::Vec3{};
+        startEdge[i].x = entry[i].x; startEdge[i].y = entry[i].y; startEdge[i].z = entry[i].z;
+        endEdge[i] = ape::Vec3{};
+        endEdge[i].x = exit[i].x; endEdge[i].y = exit[i].y; endEdge[i].z = exit[i].z;
+    }
 }
 bool NavPointIsValid(void* point) { return point != nullptr; }
 void NavPointRelease(void*) {}
@@ -295,7 +306,13 @@ void NavAgentSetPosition(NavAgent*, const ape::Vec3&) {}
 void* NavAgentCurrentPoint(NavAgent*) { return nullptr; }
 void NavAgentPathStep(NavAgent*, float, NavPathStep&) {}
 ape::Vec3 NavAgentNextPoint(NavAgent*) { return {}; }
-float NavAgentPathLength(NavAgent*) { return 0.0f; }
+// NOTE: the agent handle is treated as the NavPower navigator (0x006C19C4).
+float NavAgentPathLength(NavAgent* agent)
+{
+    if (!agent) return 0.0f;
+    return navpower::r23::NavigatorCalculatePathDistanceToGoal(
+        reinterpret_cast<navpower::r23::NavigatorGoal*>(agent));
+}
 // @func 0x00734CB8 ProxyPointTransform
 ape::Matrix34 ProxyPointTransform(const AIProxyPoint* point)
 {

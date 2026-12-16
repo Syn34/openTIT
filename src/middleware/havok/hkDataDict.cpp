@@ -5,6 +5,7 @@
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkCachedHashMap.h"
 #include "middleware/havok/hkString.h"
+#include "middleware/havok/hkBaseSystem.h"
 
 #include <cstdio>
 #include <cstring>
@@ -1085,9 +1086,7 @@ void ObjectDict::releaseValue(const Type* type, Value& value)
     }
 }
 
-// @func 0x00816600 hkDataObjectDict::~hkDataObjectDict
-// @func 0x008147C4 hkDataObjectDict::~hkDataObjectDict (deleting)
-ObjectDict::~ObjectDict()
+void ObjectDict::releaseAllValues()
 {
     for (int i = 0; i < m_values.size(); ++i) {
         const MemberDecl* member = m_class ? m_class->findMemberByName(m_values[i].name) : nullptr;
@@ -1095,6 +1094,13 @@ ObjectDict::~ObjectDict()
             releaseValue(member->type, m_values[i].value);
     }
     m_values.clearAndDeallocate();
+}
+
+// @func 0x00816600 hkDataObjectDict::~hkDataObjectDict
+// @func 0x008147C4 hkDataObjectDict::~hkDataObjectDict (deleting)
+ObjectDict::~ObjectDict()
+{
+    releaseAllValues();
     if (m_class)
         const_cast<ClassDict*>(m_class)->removeReference();
     m_class = nullptr;
@@ -1201,6 +1207,52 @@ void WorldDict::Tracker::trackObject(ObjectDict* object)
         firstObject = object;
 }
 
+void WorldDict::Tracker::untrackObject(ObjectDict* object, const ClassDict* cls)
+{
+    hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
+    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
+    int slot = int(std::int64_t(lastObjectOfClass.getWithDefault(classKey, std::uint64_t(-1))));
+    int newer = -1;   // the slot whose `previous` points at `slot`
+    while (slot != -1 && objects[slot].object != object) {
+        newer = slot;
+        slot = objects[slot].previous;
+    }
+    if (slot == -1)
+        return;
+    const int previous = objects[slot].previous;
+    if (newer != -1) {
+        objects[newer].previous = previous;
+    } else if (previous != -1) {
+        lastObjectOfClass.insert(alloc, classKey, std::uint64_t(std::int64_t(previous)));
+    } else {
+        lastObjectOfClass.remove(classKey);
+    }
+    objects[slot] = TrackedObject{nullptr, firstFreeSlot};
+    firstFreeSlot = slot;
+}
+
+void ObjectDict::setClass(const ClassDict* cls)
+{
+    if (cls)
+        const_cast<ClassDict*>(cls)->addReference();
+    if (m_class)
+        const_cast<ClassDict*>(m_class)->removeReference();
+    m_class = cls;
+}
+
+// NOTE: the console keeps a second per-class object list for this (tracker +0x14);
+// the port re-files the object in its one list.
+// @func 0x00814E78 hkDataWorldDict::castObject
+void WorldDict::castObject(ObjectDict* object, const ClassDict* newClass)
+{
+    const ClassDict* oldClass = object->getClass();
+    object->setClass(newClass);
+    if (oldClass)
+        m_tracker->untrackObject(object, oldClass);
+    if (newClass)
+        m_tracker->trackObject(object);
+}
+
 // @func 0x00811134 hkDataWorldDict::newObject
 ObjectDict* WorldDict::newObject(const ClassDict* cls, bool createdDuringPatching)
 {
@@ -1224,10 +1276,367 @@ WorldDict::WorldDict(hk::MemoryAllocator& allocator) : m_tracker(new Tracker()),
 WorldDict::WorldDict() : WorldDict(hk::ContainerHeapAllocator::s_alloc) {}
 
 // NOTE: the objects tracked by the world are owned by their handles; the world only
-// forgets them here.
+// forgets them here. Classes made by newClass belong to the world.
 WorldDict::~WorldDict()
 {
+    hk::Array<ClassDict*> classes;
+    findAllClasses(classes);
+    m_tracker->classesByName->clear();
+    for (int i = 0; i < classes.size(); ++i)
+        delete classes[i];
     delete m_tracker;
+}
+
+// ---------------------------------------------------------------------------
+// Class model
+
+namespace {
+// The pool's copy of `name` (added on first use); pool keys and values are the copy.
+const char* internName(hk::CachedStringMap& pool, const char* name)
+{
+    auto interned = reinterpret_cast<const char*>(pool.getWithDefault(name, 0));
+    if (!interned) {
+        char* copy = hk::String::strDup(name);
+        pool.insert(copy, reinterpret_cast<std::uintptr_t>(copy));
+        interned = copy;
+    }
+    return interned;
+}
+} // namespace
+
+// NOTE: the console member name is the interned string's 32-bit address; the port
+// uses the string's hash as the id (member names of one class are assumed not to
+// collide) and keeps the interned string beside it. Member types are used as given;
+// the console copies them into the world's type manager.
+ClassDict::ClassDict(WorldDict* world, const ClassCinfo& cinfo)
+    : m_owner(world), m_name(hk::String::strDup(cinfo.name)), m_version(cinfo.version)
+{
+    if (cinfo.parent) {
+        m_parent = world->findClass(cinfo.parent);
+        if (m_parent)
+            m_parent->addReference();
+    }
+    hk::CachedStringMap& pool = namePool();
+    m_memberStorage.reserve(cinfo.members.size());
+    for (const ClassCinfo::Member& member : cinfo.members) {
+        MemberDecl decl{};
+        decl.nameString = internName(pool, member.name);
+        decl.name = std::uint32_t(hk::CachedStringMap::hash(decl.nameString));
+        decl.type = member.type;
+        decl.defaultValue = member.defaultValue;
+        m_memberStorage.push_back(decl);
+    }
+    m_members = m_memberStorage.data();
+    m_numMembers = int(m_memberStorage.size());
+}
+
+// @func 0x00813380 hkDataClassDict::~hkDataClassDict
+// @func 0x00814B80 hkDataClassDict::~hkDataClassDict (deleting)
+ClassDict::~ClassDict()
+{
+    if (m_parent)
+        m_parent->removeReference();
+    m_parent = nullptr;
+    hk::String::strFree(m_name);
+    m_name = nullptr;
+    m_members = nullptr;
+    m_numMembers = 0;
+}
+
+// @func 0x008192F8 hkDataWorldDict::newClass
+ClassDict* WorldDict::newClass(const ClassCinfo& cinfo)
+{
+    if (!cinfo.name)
+        return nullptr;
+    if (ClassDict* existing = findClass(cinfo.name))
+        return existing;
+    auto* cls = new ClassDict(this, cinfo);
+    cls->addReference();   // the world's
+    m_tracker->classesByName->insert(cls->getName(), reinterpret_cast<std::uintptr_t>(cls));
+    return cls;
+}
+
+void WorldDict::findDerivedClasses(const ClassDict* cls, std::vector<ClassDict*>& out) const
+{
+    hk::Array<ClassDict*> classes;
+    findAllClasses(classes);
+    for (int i = 0; i < classes.size(); ++i)
+        if (classes[i]->getParent() == cls)
+            out.push_back(classes[i]);
+}
+
+// Derived classes first, then the class's own objects, newest first. An object some
+// handle outside the world still holds stays alive but loses its values and class.
+// @func 0x00816C68 hkDataWorldDict::removeObjectsOfClass (NOTE: name guessed)
+void WorldDict::removeObjectsOfClass(const ClassDict* cls)
+{
+    std::vector<ClassDict*> derived;
+    findDerivedClasses(cls, derived);
+    for (ClassDict* child : derived)
+        removeObjectsOfClass(child);
+
+    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
+    std::vector<ObjectDict*> objects;
+    for (int slot = int(std::int64_t(m_tracker->lastObjectOfClass.getWithDefault(classKey, std::uint64_t(-1))));
+         slot != -1; slot = m_tracker->objects[slot].previous)
+        objects.push_back(m_tracker->objects[slot].object);
+
+    for (ObjectDict* object : objects) {
+        if (object->getExternalReferenceCount() > 0) {
+            char text[512];
+            std::snprintf(text, sizeof(text),
+                          "The object of class %s is about to be removed and all references to it will be "
+                          "invalid.\nHowever, the object is referenced (%d) from outside the world and it will "
+                          "lead to unexpected behavior or crash.",
+                          cls->getName() ? cls->getName() : "", object->getExternalReferenceCount());
+            if (hk::DefaultError* report = hk::BaseSystem::error())
+                report->message(hk::DefaultError::Message::Warning, 0x760D3794, text,
+                                "Data/Dict/hkDataObjectDict.cpp", 0xB87);
+        }
+        m_tracker->untrackObject(object, cls);
+        if (m_tracker->firstObject == object)
+            m_tracker->firstObject = nullptr;
+        object->releaseAllValues();
+        object->setClass(nullptr);
+    }
+}
+
+// NOTE: the console also drops the class type from the world's type manager; the
+// port's world has none.
+// @func 0x0081DEE0 hkDataWorldDict::removeClass
+void WorldDict::removeClass(ClassDict* cls)
+{
+    if (cls)
+        removeClassTree(cls);
+}
+
+// @func 0x00817494 hkDataWorldDict::removeClassTree (NOTE: name guessed; recursive helper)
+void WorldDict::removeClassTree(ClassDict* cls)
+{
+    std::vector<ClassDict*> derived;
+    findDerivedClasses(cls, derived);
+    for (ClassDict* child : derived)
+        removeClassTree(child);
+    removeObjectsOfClass(cls);
+    const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
+    using Set = hk::HashMap<std::uint64_t>;
+    if (auto* arrays = reinterpret_cast<Set*>(std::uintptr_t(m_tracker->structArraysByClass.getWithDefault(key, 0)))) {
+        arrays->clearAndDeallocate(hk::ContainerHeapAllocator::s_alloc);
+        delete arrays;
+    }
+    m_tracker->structArraysByClass.remove(key);
+    m_tracker->classesByName->remove(cls->getName());
+    // NOTE: the console drops the world's reference and lets the count decide; the
+    // port's classes are owned by the world, so the class goes now.
+    delete cls;
+}
+
+
+void ClassDict::syncMembers()
+{
+    m_members = m_memberStorage.data();
+    m_numMembers = int(m_memberStorage.size());
+}
+
+int ClassDict::findDeclaredMember(std::uint32_t name) const
+{
+    for (int i = m_numMembers - 1; i >= 0; --i)
+        if (m_members[i].name == name)
+            return i;
+    return -1;
+}
+
+void ObjectDict::removeValue(std::uint32_t name, const Type* type)
+{
+    for (int i = 0; i < m_values.size(); ++i) {
+        if (m_values[i].name != name)
+            continue;
+        if (type)
+            releaseValue(type, m_values[i].value);
+        m_values.removeAtAndCopy(i, int(sizeof(Record)));
+        return;
+    }
+}
+
+void ObjectDict::renameValue(std::uint32_t oldName, std::uint32_t newName)
+{
+    for (int i = 0; i < m_values.size(); ++i)
+        if (m_values[i].name == oldName)
+            m_values[i].name = newName;
+}
+
+void StructArray::removeColumn(int column)
+{
+    if (m_columns[column].array)
+        m_columns[column].array->removeReference();
+    m_columns.removeAtAndCopy(column, int(sizeof(Column)));
+}
+
+// The class's own struct arrays, then those of the classes derived from it (their
+// structs carry the base class's members too).
+// @func 0x00813E98 hkDataWorldDict::ObjectTracker::findStructArraysOfClass (NOTE: name guessed)
+std::vector<StructArray*> WorldDict::structArraysOf(const ClassDict* cls) const
+{
+    using Set = hk::HashMap<std::uint64_t>;
+    std::vector<StructArray*> out;
+    const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
+    if (const auto* arrays =
+            reinterpret_cast<const Set*>(std::uintptr_t(m_tracker->structArraysByClass.getWithDefault(key, 0)))) {
+        for (int i = 0; i < arrays->capacity(); ++i)
+            if (arrays->slots()[i].key != Set::kEmptyKey)
+                out.push_back(reinterpret_cast<StructArray*>(std::uintptr_t(arrays->slots()[i].key)));
+    }
+    std::vector<ClassDict*> derived;
+    findDerivedClasses(cls, derived);
+    for (const ClassDict* child : derived) {
+        const std::vector<StructArray*> more = structArraysOf(child);
+        out.insert(out.end(), more.begin(), more.end());
+    }
+    return out;
+}
+
+// NOTE: the console also renames the class type in its type manager.
+// @func 0x0081A0A8 hkDataWorldDict::renameClass
+void WorldDict::renameClass(ClassDict* cls, const char* newName)
+{
+    if (!cls || !newName || findClass(newName))
+        return;
+    m_tracker->classesByName->remove(cls->getName());
+    hk::String::strFree(cls->m_name);
+    cls->m_name = hk::String::strDup(newName);
+    m_tracker->classesByName->insert(cls->getName(), reinterpret_cast<std::uintptr_t>(cls));
+}
+
+// Member handles of `cls` move when its declarations grow (as hkArray storage does on
+// the console); struct arrays of the class are re-pointed.
+// @func 0x00819018 hkDataWorldDict::addClassMember
+void WorldDict::addClassMember(ClassDict* cls, const char* name, const Type* type, const void* defaultValue)
+{
+    if (!cls || !name)
+        return;
+    MemberDecl decl{};
+    decl.nameString = internName(m_tracker->names, name);
+    decl.name = std::uint32_t(hk::CachedStringMap::hash(decl.nameString));
+    decl.type = type;
+    decl.defaultValue = defaultValue;
+
+    const MemberDecl* oldBase = cls->m_members;
+    const int existing = cls->findDeclaredMember(decl.name);
+    if (existing >= 0)
+        cls->m_memberStorage[size_t(existing)] = decl;
+    else
+        cls->m_memberStorage.push_back(decl);
+    cls->syncMembers();
+    if (oldBase == cls->m_members)
+        return;
+    for (StructArray* array : structArraysOf(cls))
+        for (int c = 0; c < array->getNumColumns(); ++c) {
+            const MemberDecl* member = array->getColumnMember(c);
+            if (member >= oldBase && member < oldBase + cls->m_numMembers)
+                array->setColumnMember(c, cls->m_members + (member - oldBase));
+        }
+}
+
+// @func 0x00818ED0 hkDataWorldDict::setClassMemberDefault
+void WorldDict::setClassMemberDefault(ClassDict* cls, const char* name, const void* defaultValue)
+{
+    if (!cls || !name)
+        return;
+    const char* interned = internName(m_tracker->names, name);
+    const int index = cls->findDeclaredMember(std::uint32_t(hk::CachedStringMap::hash(interned)));
+    if (index >= 0)
+        cls->m_memberStorage[size_t(index)].defaultValue = defaultValue;
+}
+
+// @func 0x0081D3C8 hkDataWorldDict::renameClassMember
+void WorldDict::renameClassMember(ClassDict* cls, const char* oldName, const char* newName)
+{
+    if (!cls || !oldName || !newName)
+        return;
+    const auto oldId = std::uint32_t(hk::CachedStringMap::hash(internName(m_tracker->names, oldName)));
+    const int index = cls->findDeclaredMember(oldId);
+    if (index < 0)
+        return;
+    MemberDecl& decl = cls->m_memberStorage[size_t(index)];
+    decl.nameString = internName(m_tracker->names, newName);
+    decl.name = std::uint32_t(hk::CachedStringMap::hash(decl.nameString));
+
+    std::vector<ObjectDict*> objects;
+    findObjectsOfClass(cls->getName(), true, objects);
+    for (ObjectDict* object : objects)
+        object->renameValue(oldId, decl.name);
+    // Struct array columns hold the declaration itself, which kept its place.
+}
+
+// @func 0x00818428 hkDataWorldDict::removeClassMember
+void WorldDict::removeClassMember(ClassDict* cls, const char* name)
+{
+    if (!cls || !name)
+        return;
+    const auto id = std::uint32_t(hk::CachedStringMap::hash(internName(m_tracker->names, name)));
+    const int index = cls->findDeclaredMember(id);
+    if (index < 0)
+        return;
+    const Type* type = cls->m_members[index].type;
+
+    std::vector<ObjectDict*> objects;
+    findObjectsOfClass(cls->getName(), true, objects);
+    for (ObjectDict* object : objects)
+        object->removeValue(id, type);
+
+    const MemberDecl* removed = cls->m_members + index;
+    const MemberDecl* oldEnd = cls->m_members + cls->m_numMembers;
+    const std::vector<StructArray*> arrays = structArraysOf(cls);
+    for (StructArray* array : arrays)
+        for (int c = array->getNumColumns() - 1; c >= 0; --c)
+            if (array->getColumnMember(c) == removed)
+                array->removeColumn(c);
+
+    const MemberDecl* oldBase = cls->m_members;
+    cls->m_memberStorage.erase(cls->m_memberStorage.begin() + index);
+    cls->syncMembers();
+    for (StructArray* array : arrays)
+        for (int c = 0; c < array->getNumColumns(); ++c) {
+            const MemberDecl* member = array->getColumnMember(c);
+            if (member < oldBase || member >= oldEnd)
+                continue;
+            std::ptrdiff_t at = member - oldBase;
+            if (member > removed)
+                --at;
+            array->setColumnMember(c, cls->m_members + at);
+        }
+}
+
+// Walks the class's chain of objects (newest first), then, when asked, the classes
+// derived from it.
+// @func 0x00811B60 hkDataWorldDict::ObjectTracker::findObjectsOfClass (NOTE: name guessed)
+void WorldDict::findObjectsOfClass(const char* name, bool includeDerived, std::vector<ObjectDict*>& out) const
+{
+    const ClassDict* cls = name ? findClass(name) : nullptr;
+    if (!cls)
+        return;
+    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
+    for (int slot = int(std::int64_t(m_tracker->lastObjectOfClass.getWithDefault(classKey, std::uint64_t(-1))));
+         slot != -1; slot = m_tracker->objects[slot].previous)
+        out.push_back(m_tracker->objects[slot].object);
+    if (!includeDerived)
+        return;
+    std::vector<ClassDict*> derived;
+    findDerivedClasses(cls, derived);
+    for (const ClassDict* child : derived)
+        findObjectsOfClass(child->getName(), true, out);
+}
+
+// @func 0x0081BD70 hkDataWorldDict::findObjectsByBaseClass
+void WorldDict::findObjectsByBaseClass(const char* name, std::vector<ObjectDict*>& out) const
+{
+    findObjectsOfClass(name, true, out);
+}
+
+// @func 0x0081DBA0 hkDataWorldDict::findObjectsByExactClass
+void WorldDict::findObjectsByExactClass(const char* name, std::vector<ObjectDict*>& out) const
+{
+    findObjectsOfClass(name, false, out);
 }
 
 } // namespace hk::data

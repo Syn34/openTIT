@@ -628,7 +628,7 @@ void DestroyObstacle(area::PlanLayerTable& planner, Obstacle* obstacle) {
     if (table.newest_14 == obstacle) table.newest_14 = obstacle->prev_14;
     if (obstacle->prev_14) obstacle->prev_14->next_18 = obstacle->next_18;
     if (obstacle->next_18) obstacle->next_18->prev_14 = obstacle->prev_14;
-    table.slots_4[obstacle->id_C] = nullptr;
+    table.slots_4.data[obstacle->id_C] = nullptr;
     delete obstacle;  // NOTE: virtual deleting destructor (slot 1) in the original
 }
 

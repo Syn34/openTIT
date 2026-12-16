@@ -1,5 +1,6 @@
 // NavPower locked API entry points. See NavLocked.h.
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavIslands.h"
 #include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSpaces.h"
@@ -26,6 +27,56 @@ void EnableAggressiveLinkSnapping(bool enable) {
     replay::LogEnableAggressiveLinkSnapping(enable);
     // NOTE: the original stores true regardless of the argument.
     System().parts_8->planner_4->aggressiveLinkSnapping_38 = true;
+}
+
+// @func 0x0062CF1C EnableHighQualityPathing
+void EnableHighQualityPathing(bool enable) {
+    NavLock lock;
+    replay::LogEnableHighQualityPathing(enable);
+    PlannerSettings& planner = *System().parts_8->planner_4;
+    if (planner.lazyEdgeCosts_14 != enable) {
+        for (int32_t i = 0; i < planner.spaceTables_4.count; ++i) {
+            for (spatial::SpaceGraphs* layer : planner.spaceTables_4.data[i]->layers_8)
+                if (layer && layer->graphCount_18 != 0) layer->RescaleEdgeCosts(enable);
+        }
+    }
+    planner.lazyEdgeCosts_14 = enable;
+}
+
+// @func 0x0062E3B0 LinkSetLayerMask
+void LinkSetLayerMask(r23::LinkType* link, uint32_t layerMask) {
+    NavLock lock;
+    replay::LogLinkSetLayerMask(link->replayId_5C, layerMask);
+    link->SetLayers(layerMask);
+}
+
+// NOTE: no lock is taken here in the original (the caller holds it).
+// @func 0x00629F20 DestroyLink
+void DestroyLink(r23::LinkType* link) {
+    if (!link) return;
+    replay::LogDestroyLink(link->replayId_5C);
+    islands::DestroyLinkType(*const_cast<area::PlanLayerTable*>(link->planner_8), link);
+}
+
+// @func 0x0062DB80 GetLinkEdges
+bool GetLinkEdges(const refs::RefPtr& link, small::Vec3 entryEdge[2], small::Vec3 exitEdge[2]) {
+    NavLock lock;
+    if (!link.block || !link.block->object_0) {
+        // NOTE: the original fills in the vector at 0x011AD0C8.
+        entryEdge[0] = entryEdge[1] = exitEdge[0] = exitEdge[1] = small::g_defaultVector;
+        return false;
+    }
+    // NOTE: the block's object is the link (same object, separate type models).
+    const auto* type = static_cast<const r23::LinkType*>(static_cast<const void*>(link.block->object_0));
+    small::Vec3 entry[2], exit[2];
+    type->EntryEdge(entry);
+    type->ExitEdge(exit);
+    const small3::Mat44& toWorld = type->planner_8->space_4->toWorld_3C;
+    for (int i = 0; i < 2; ++i) {
+        entryEdge[i] = small3::TransformPoint(toWorld, entry[i]);
+        exitEdge[i] = small3::TransformPoint(toWorld, exit[i]);
+    }
+    return true;
 }
 
 // @func 0x0062CD88 EnableMultiNavGraphStreamConnections

@@ -31,6 +31,14 @@ void Action::freeAction(T* action)
 // @func 0x0090000C hkpAction::~hkpAction (deleting)
 void Action::destroyAndFree(Action* action) { freeAction(action); }
 
+// @func 0x008FFEA0 hkpUnaryAction::hkpUnaryAction
+UnaryAction::UnaryAction(ReferencedObject* entity, void* userData) : m_entity(entity)
+{
+    m_userData = userData;
+    if (m_entity)
+        m_entity->addReference();
+}
+
 // @func 0x008FFF84 hkpUnaryAction::~hkpUnaryAction
 // @func 0x009000A0 hkpUnaryAction::~hkpUnaryAction (base object copy)
 UnaryAction::~UnaryAction() { release(m_entity); }
@@ -152,8 +160,67 @@ ReorientAction::~ReorientAction()
 // @func 0x009CECF8 hkpReorientAction::~hkpReorientAction (deleting)
 void ReorientAction::destroyAndFree(ReorientAction* action) { freeAction(action); }
 
+MotorAction::MotorAction(sly::physics::Body* body, const Vector4& axis, float spinRate, float gain)
+    : m_axis(normalized3(axis)), m_spinRate(spinRate), m_gain(gain), m_body(body)
+{
+    if (m_body)
+        m_body->AddReference();
+}
+
+// @func 0x009E3CBC hkpMotorAction::applyAction
+void MotorAction::applyAction(float deltaTime)
+{
+    if (!m_active || !m_body)
+        return;
+    sly::physics::Body& body = *m_body;
+    const ape::Matrix34& frame = body.Transform();
+    const Vector4 xAxis = toVector4(frame.xAxis), yAxis = toVector4(frame.yAxis), zAxis = toVector4(frame.zAxis);
+    // The spin in body space and the angular acceleration wanted about the axis.
+    const Vector4 spin = toVector4(body.AngularVelocity());
+    const Vector4 localSpin{spin.dot3(xAxis), spin.dot3(yAxis), spin.dot3(zAxis), 0.0f};
+    const Vector4 wanted = m_axis * ((m_spinRate - m_axis.dot3(localSpin)) * m_gain);
+
+    // Through the body-space inertia (stored inverted on some bodies).
+    bool isInverse = false;
+    const ape::Matrix34& inertia = body.InertiaLocal(isInverse);
+    const Vector4 r0 = toVector4(inertia.xAxis), r1 = toVector4(inertia.yAxis), r2 = toVector4(inertia.zAxis);
+    Vector4 localTorque;
+    if (!isInverse) {
+        localTorque = Vector4{r0.dot3(wanted), r1.dot3(wanted), r2.dot3(wanted), 0.0f};
+    } else {
+        // Solve inverse * torque = wanted (Cramer's rule).
+        const float det = r0.dot3(r1.cross(r2));
+        if (det == 0.0f)
+            return;
+        const float invDet = 1.0f / det;
+        localTorque = Vector4{wanted.dot3(r1.cross(r2)), r0.dot3(wanted.cross(r2)), r0.dot3(r1.cross(wanted)), 0.0f} *
+                      invDet;
+    }
+    const Vector4 torque = bodyToWorld(body, localTorque);
+    body.Activate();
+    body.ApplyAngularImpulse(toVec3(torque * deltaTime));
+}
+
+// @func 0x009E3F14 hkpMotorAction::clone
+MotorAction* MotorAction::clone(const std::vector<sly::physics::Body*>& newEntities,
+                                const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    if (newEntities.size() != 1 || !newPhantoms.empty())
+        return nullptr;
+    void* memory = MemoryRouter::getInstance().heap().blockAlloc(int(sizeof(MotorAction)));
+    auto* copy = new (memory) MotorAction(newEntities[0], m_axis, m_spinRate, m_gain);
+    copy->m_memSizeAndFlags = std::uint16_t(sizeof(MotorAction));
+    copy->m_userData = m_userData;
+    copy->m_active = m_active;
+    return copy;
+}
+
 // @func 0x009E3C8C hkpMotorAction::~hkpMotorAction
-MotorAction::~MotorAction() = default;
+MotorAction::~MotorAction()
+{
+    if (m_body)
+        m_body->RemoveReference();
+}
 // @func 0x009E3E90 hkpMotorAction::~hkpMotorAction (deleting)
 void MotorAction::destroyAndFree(MotorAction* action) { freeAction(action); }
 
