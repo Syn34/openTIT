@@ -1,6 +1,7 @@
 // openTIT - PlayStation archive (.psarc) reader and host file streams.
 #include "ape/file/Psarc.h"
 
+#include "ape/file/FiosDecompressor.h"
 #include "ape/file/Inflate.h"
 #include "ape/file/Md5.h"
 #include "platform/Platform.h"
@@ -237,7 +238,21 @@ bool PsarcArchive::DecodeBlock(const Entry& entry, uint32_t block, uint8_t* dst,
         std::memcpy(dst, raw.data(), length);
         return true;
     }
-    const size_t n = Inflater::InflateBuffer(raw.data(), raw.size(), dst, length, true);
+    // Like the console's dearchiver, hand the block to the FIOS decompressor once the
+    // file system is up; inflate directly before that.
+    size_t n = SIZE_MAX;
+    if (fios::EdgeZlibDecompressor* decompressor = fios::ArchiveDecompressor()) {
+        fios::DecompressRequest request;
+        request.src = raw.data();
+        request.srcSize = (uint32_t)raw.size();
+        request.dst = dst;
+        request.dstSize = (uint32_t)length;
+        const int32_t produced = decompressor->Decompress(request);
+        if (produced >= 0)
+            n = (size_t)produced;
+    }
+    if (n != length)
+        n = Inflater::InflateBuffer(raw.data(), raw.size(), dst, length, true);
     if (n == length)
         return true;
     if (stored == length) { // header lookalike that was really stored data

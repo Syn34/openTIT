@@ -113,10 +113,19 @@ SlyGame::SlyGame(uint8_t initialState)
     RegisterLevelLoaders();
     CreateManagers();
 
-    frameRing = new FrameRing;
-    for (agl::AglDrawList*& list : frameRing->lists)
-        list = new agl::AglDrawList(kFrameListBytes, kFrameListVertices, 1, true);
-    frameRing->current = frameRing->lists[0];
+    frameRing = new FrameRing(kFrameListBytes, kFrameListVertices);
+}
+
+SlyGame::FrameRing::FrameRing(size_t bytes, uint32_t vertices)
+{
+    for (agl::AglDrawList*& list : lists)
+        list = new agl::AglDrawList(bytes, vertices, 1, true);
+    current = lists[0];
+}
+
+DialogState::DialogState()
+{
+    speakers.Init(6, nullptr, true);
 }
 
 // The main view (scene, then the post-process overlays), the four split

@@ -622,4 +622,21 @@ bool TargetPair::PointAlongPath(float distance, bool stopAtLink, PathSample& out
     return true;
 }
 
+float g_pathLengthCornerDistance = 3.402823466e+38f;
+
+// @func 0x0064E098 TargetPair::PathLength
+float TargetPair::PathLength() {
+    const CornerRequest request{0x7FFFFFFF, g_pathLengthCornerDistance, 0, 1};
+    const spatial::PodArray<r26::LocalCorner>* corners = NextCorners(request);
+    if (!corners || corners->count <= 1) return 0.0f;
+    float length = 0.0f;
+    for (int32_t i = 1; i < corners->count; ++i) {
+        const Vec3& a = corners->data[i - 1].position_0;
+        const Vec3& b = corners->data[i].position_0;
+        const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        length += std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    return length;
+}
+
 }  // namespace navpower::r23

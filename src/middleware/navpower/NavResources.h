@@ -7,7 +7,9 @@
 
 #include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavRefs.h"
+#include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavRound22.h"
+#include "middleware/navpower/NavSpaces.h"
 
 namespace navpower {
 
@@ -27,5 +29,12 @@ struct ResourceManager {
     // image was rejected (reported).
     LoadedResource* AddResource(void* owner, uint32_t* image, void* user);
 };
+
+// Public API (locked, logged for replay): adds the resource image to `space`, placed at
+// `offset`. Returns the resource record, null when the space is gone or the image was
+// rejected.
+LoadedResource* AddResource(const spaces::SharedRef& space, uint32_t* image, const replay::ResourceOffset* offset);
+// AddResource on the default space (reported when the default space was disabled).
+LoadedResource* AddResourceInDefaultSpace(uint32_t* image, const replay::ResourceOffset* offset);
 
 }  // namespace navpower

@@ -65,6 +65,28 @@ JobChain& GetJobChain()
     return s_chain;
 }
 
+JobChain& GetBackgroundJobChain()
+{
+    static JobChain s_chain;
+    return s_chain;
+}
+
+// The console initialises SPURS here (5 SPUs, the 'SpursJob' workload names) and
+// then the two chains: the main one with priority 8 on five SPUs, the background
+// one with priority 8 on one SPU only. On PC both are plain CPU queues.
+// @func 0x0056D630 InitJobChains
+void InitJobChains()
+{
+    GetJobChain().Init();
+    GetBackgroundJobChain().Init();
+}
+
+void ShutdownJobChains()
+{
+    GetBackgroundJobChain().Shutdown();
+    GetJobChain().Shutdown();
+}
+
 // @func 0x0056E048 JobChain::AllocDescriptor
 void* JobChain::AllocDescriptor()
 {

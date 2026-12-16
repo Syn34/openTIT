@@ -410,4 +410,51 @@ void RegenerateTypeLinks(const area::PlanLayerTable& layers, const spatial::PodA
     RefreshPendingLinkData(layers, pending);
 }
 
+namespace {
+// Destroys every link of `type` on a plan layer of `layers` (bit n = layer n).
+void DestroyTypeLinks(r23::LinkType& type, uint32_t layers) {
+    for (int32_t i = 0; i < type.links_C.count;) {
+        r23::LinkHalf* link = type.links_C.data[i];
+        if (!((1u << link->layer_34->field_4) & layers)) {
+            ++i;
+            continue;
+        }
+        DestroyLinkAndRefreshIslands(link, nullptr);
+        for (int32_t k = i; k + 1 < type.links_C.count; ++k) type.links_C.data[k] = type.links_C.data[k + 1];
+        --type.links_C.count;
+    }
+}
+}  // namespace
+
+// @func 0x00611034 DestroyLinkType
+void DestroyLinkType(area::PlanLayerTable& planner, r23::LinkType* type) {
+    auto& types = planner.linkTypes_88;
+    for (int32_t i = 0; i < types.count; ++i)
+        if (types.data[i] == type) {
+            for (int32_t k = i; k + 1 < types.count; ++k) types.data[k] = types.data[k + 1];
+            --types.count;
+            break;
+        }
+    DestroyTypeLinks(*type, type->layers_20);
+    if (type) {
+        type->~LinkType();
+        r8::Memory().Free(type);  // NOTE: the original deletes through vtable slot 1
+    }
+}
+
 }  // namespace navpower::islands
+
+namespace navpower::r23 {
+
+// @func 0x00612158 LinkType::SetLayers
+void LinkType::SetLayers(uint32_t mask) {
+    const uint32_t kept = layers_20 & mask;
+    islands::DestroyTypeLinks(*this, layers_20 & ~kept);
+    uint32_t added = mask & ~kept;
+    for (int32_t i = 0; i < links_C.count; ++i) added &= ~(1u << links_C.data[i]->layer_34->field_4);
+    for (int bit = 0; bit < 32; ++bit)
+        if ((added & (1u << bit)) && planner_8->layers_8[bit]) GenerateLinks(*planner_8->layers_8[bit], nullptr);
+    layers_20 = mask;
+}
+
+}  // namespace navpower::r23

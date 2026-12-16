@@ -60,6 +60,13 @@ int32_t HavokMemory::GetAllocatedSize(const void* /*block*/, int32_t size) const
     return size;
 }
 
+// The empty hkMemoryAllocator default; the game's Havok container allocators
+// (vtables at 0x00F18A04..0x00F18B14) share the same copy.
+// @func 0x0077037C HavokMemory::ResetPeakMemoryStatistics
+void HavokMemory::ResetPeakMemoryStatistics()
+{
+}
+
 // @func 0x00355080 HavokMemory::Instance
 HavokMemory& HavokMemory::Instance()
 {

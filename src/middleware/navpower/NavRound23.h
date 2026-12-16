@@ -16,6 +16,7 @@ namespace navpower::spaces { struct Trackable; }
 namespace navpower::edgewalk { struct EdgeRef; }
 namespace navpower::r22 { struct LinkUsage; }
 namespace navpower::r13 { struct CopiedWordArray; }
+namespace navpower::r18 { struct LinkNode; }
 namespace navpower::r23 { struct PathCostSample; }
 namespace navpower::r23 {
 
@@ -188,8 +189,10 @@ void InsertDiagonal(spatial::HalfEdgeMesh& list, HalfEdge* from, HalfEdge* to, H
 // Type object of a custom link (behaviour shared by its links).
 struct LinkHalf;
 struct LinkType {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
+    virtual ~LinkType() = default;  // slots 0/1
+    // Changes the plan layers the type has links on: links on layers dropped from `mask` are
+    // destroyed, layers added get their links generated; layers_20 becomes `mask`.
+    void SetLayers(uint32_t mask);
     // Creates this type's links on plan layer `layer` (bit index `layerIndex`); islands the new
     // links join are queued in `pending` (an islands::IslandRefreshList).
     // NOTE: no link type is modelled in the port yet, so the default creates nothing.
@@ -199,6 +202,8 @@ struct LinkType {
     }
     // Where a mover entering the link at `entry` comes out.
     virtual Vec3 ExitPoint(const Vec3& entry) const = 0;
+    uint32_t field_4 = 0;
+    const area::PlanLayerTable* planner_8 = nullptr;  // planner the type belongs to
     spatial::PodArray<LinkHalf*> links_C;  // link halves of this type
     uint32_t layers_20 = 0;  // plan layers (bit n = layer n) the type creates links on
     // NOTE: 1 makes the jump start in its waiting state (the client drives the link).
@@ -224,7 +229,7 @@ struct LinkHalf {
     uint32_t flags_2C;  // bit 31 enabled, bits 29/30 block it
     const LinkType* type_30;
     spatial::SpaceGraphs* layer_34;  // plan-layer record the link was registered in (its search workspace is the link listener)
-    int32_t registered_38;
+    r18::LinkNode* registered_38;  // the search workspace's cache node for this half (null: none)
 
     bool Usable() const { return (flags_2C & 0x80000000u) && !(flags_2C & 0x60000000u); }
 };
@@ -388,6 +393,9 @@ struct TrackedTarget {
     uint32_t stamp_10;
 };
 extern uint8_t g_traceRebuilds;  // NOTE: NavPower debug byte at 0x011AD414; reports each replan
+// NOTE: runtime-initialised NavPower global (0x011AD338): distance limit of the corner path
+// PathLength measures. The port starts it at FLT_MAX.
+extern float g_pathLengthCornerDistance;
 extern uint32_t g_staleTargetStamp;  // NOTE: global at 0x011AD334; forces the next update
 extern float g_targetPairDefault;    // NOTE: 0x011AD338 (word after g_staleTargetStamp)
 extern const uint8_t g_defaultTargetFlags[3];  // NOTE: NavPower global 0x011AD1CC
@@ -539,6 +547,8 @@ struct TargetPair {
     // (markers_DC) when the path changed or they no longer reach far enough, shifts them
     // when only the start moved, and caches the corners per request. Null without a path.
     const spatial::PodArray<r26::LocalCorner>* NextCorners(const CornerRequest& request);
+    // Length of the whole corner path from the agent (0 without one).
+    float PathLength();
     // The point `distance` along the corner path from the agent (direction_1C: of the path
     // segment it lies on). It stops early at a link corner (kind 1) with `stopAtLink`, and
     // at the path's end (kind 2). False when there is no corner path.
@@ -1562,15 +1572,36 @@ struct NavigatorGoal : spaces::NavigatorObject {
     const void* GoalArea();  // resolved goal area, or null
     Vec3 GoalPoint();        // resolved goal point, or the default vector
     bool GoalAreaNormal(Vec3* out);  // plane normal of the goal area; false without one
+    // The point `spec` names along the navigator's path (TargetPair::PointAlongPath).
+    bool PointAlongPath(const replay::PosAlongPathSpec& spec, TargetPair::PathSample& out);
     // Sets the second target (requested at +0x38) and returns with the resolved point
     // stored at +0x2C. NOTE: field names of the navigator body are not modelled.
     void SetTargetPos(const Vec3& pos, WeakTarget* object);
 };
+// Public API (navigator SetPos): moves the navigator to the world position `worldPos`. An area
+// from another space is reported; the area is otherwise only checked, not used.
+void NavigatorSetPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);
+// Public API (navigator EnableRepulsor): creates or destroys the navigator's repulsion body.
+void NavigatorEnableRepulsor(NavigatorGoal* navigator, bool enable);
 // Public API (navigator GetPos): the navigator's resolved position in world space.
 Vec3 NavigatorGetPos(NavigatorGoal* navigator);
 // Public API (navigator GetArea): reference to the navigator's resolved area (empty
 // reference without one), in the navigator's space.
 spaces::AreaRef* NavigatorGetArea(spaces::AreaRef* out, NavigatorGoal* navigator);
+// Where a navigator's path is `spec.distAlongPath` ahead (world space): GetPosAlongPath result.
+struct PosAlongPathResult {
+    Vec3 position_0;
+    int32_t kind_C;            // 0 on the path, 1 at a custom link, 2 at the end
+    spaces::AreaRef area_10;   // area there (not at a link)
+    bool oneWayLink_18;
+    refs::RefPtr link_1C{nullptr};  // user object of the link reached (kind 1)
+    float distance_20;         // path length to the point
+    Vec3 direction_24;
+};
+// Public API (navigator GetPosAlongPath): fills `out` for the point `spec` names on the
+// navigator's path; false when the path does not reach that far (`out` still holds the
+// point the search stopped at).
+bool NavigatorGetPosAlongPath(NavigatorGoal* navigator, const replay::PosAlongPathSpec* spec, PosAlongPathResult* out);
 // Public API (navigator SetGoalPos): world goal position, optionally on `area` (which must
 // be in the navigator's space).
 void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);

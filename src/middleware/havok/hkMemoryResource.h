@@ -5,10 +5,13 @@
 #pragma once
 
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkClass.h"
 #include "middleware/havok/hkString.h"
 
 #include <string>
 #include <vector>
+
+#include "middleware/havok/hkClass.h"
 
 namespace hk {
 
@@ -43,6 +46,17 @@ public:
     void removeExternalLink(const char* memberName);
     void clearExternalLinks();
     const std::vector<ExternalLink>& externalLinks() const { return m_links; }
+
+    // hkResourceHandle::Link: an external link resolved to the member it fills.
+    struct Link {
+        const char* memberName;
+        const char* externalId;
+        ClassMemberAccessor memberAccessor;
+    };
+    // Every external link with its member resolved on the object. The member name may
+    // be a dotted path through struct members; a missing member or a non-struct step
+    // is reported and the link left out.
+    void getExternalLinks(std::vector<Link>& linksOut);
 
 private:
     ReferencedObject* m_object = nullptr;

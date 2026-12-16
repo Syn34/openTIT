@@ -81,6 +81,44 @@ void MemoryResourceHandle::removeExternalLink(const char* memberName)
     }
 }
 
+// @func 0x0080073C hkMemoryResourceHandle::getExternalLinks
+void MemoryResourceHandle::getExternalLinks(std::vector<Link>& linksOut)
+{
+    linksOut.clear();
+    linksOut.reserve(m_links.size());
+    for (const ExternalLink& link : m_links) {
+        // Walk "a.b.c": every step but the last must be a struct member.
+        const Class* klass = getObjectClass();
+        auto* object = reinterpret_cast<std::uint8_t*>(m_object);
+        const char* path = link.memberName.c_str();
+        const ClassMember* member = nullptr;
+        bool ok = klass != nullptr;
+        while (ok) {
+            const char* dot = std::strchr(path, '.');
+            const std::string step = dot ? std::string(path, dot) : std::string(path);
+            member = klass->getMemberByName(step.c_str());
+            if (!member) {
+                std::fprintf(stderr, "hkResourceHandle: Cannot find member : %s\n", step.c_str());
+                ok = false;
+                break;
+            }
+            if (!dot)
+                break;
+            if (member->getType() != ClassMember::TYPE_STRUCT) {
+                std::fprintf(stderr, "hkResourceHandle: Member is not of type struct : %s\n", step.c_str());
+                ok = false;
+                break;
+            }
+            klass = member->getStructClass();
+            object += member->getOffset();
+            path = dot + 1;
+        }
+        if (!ok || !member)
+            continue;
+        linksOut.push_back({link.memberName.c_str(), link.externalId.c_str(), ClassMemberAccessor(object, member)});
+    }
+}
+
 // @func 0x007FF698 hkMemoryResourceHandle::clearExternalLinks
 void MemoryResourceHandle::clearExternalLinks() { m_links.clear(); }
 

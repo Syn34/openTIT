@@ -39,6 +39,9 @@ bool InitOutlines();
 void EnsureRenderSurfacePool();
 // Releases the renderer's global resources (engine shutdown).
 bool AglShutdown();
+// Explicit forms of the unit's static constructor / destructor (draw buckets).
+void InitRenderStatics();
+void ShutdownRenderStatics();
 
 // Pool sizes the start-up read from the engine configuration. The PC
 // resource classes allocate from the heap, so these are informational.

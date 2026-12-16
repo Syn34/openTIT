@@ -62,10 +62,13 @@ struct WorldCallback {
     entity::Entity* owner = nullptr;
 };
 
-// Screen colour fade (+0x128290, initialised by 0x007866CC): blends the
+// Screen colour fade (+0x128290): blends the
 // colour of the "Common.Fade" GUI object (g_fadeObject) from `from` to `to`
 // over `duration` seconds.
 struct ScreenFade {
+    // Starts idle, fading from opaque black.
+    // @func 0x007866CC ScreenFade::ScreenFade
+    ScreenFade() = default;
     // Starts a fade (0x00468C40). Unless `force` is set, a fade to the colour
     // the object already shows (with the visibility the target alpha
     // implies) is applied at once.
@@ -75,7 +78,7 @@ struct ScreenFade {
     // Ends the fade at once and hides the fade object (0x0078749C).
     void Stop();
 
-    ape::xml::Color8 from{0, 0, 0, 0};   // +0x00
+    ape::xml::Color8 from{0, 0, 0, 0xFF};   // +0x00 (the engine's opaque black constant)
     ape::xml::Color8 to{0, 0, 0, 0};     // +0x04
     float duration = 0.0f;               // +0x08
     float elapsed = 0.0f;                // +0x0C
@@ -87,6 +90,9 @@ struct ScreenFade {
 // by 0x00786724, updated by 0x00787070/0x00787190): `value` moves from
 // `from` to `to` over `duration`.
 struct ValueRamp {
+    // Idle; from 1 to 0.25 (both ramps are constructed this way).
+    // @func 0x00786724 ValueRamp::ValueRamp
+    ValueRamp() = default;
     // Starts the ramp (0x0048EF50); without a duration the value jumps to
     // `to`.
     void Start(float fromValue, float toValue, float time, float blend);
@@ -110,6 +116,9 @@ struct ValueRamp {
 // from focusStart to focusEnd or follows the distance of `target` to the
 // camera; the range is blended the same way, the intensity always.
 struct DofAnimation {
+    // Every member starts at its declared default.
+    // @func 0x00786758 DofAnimation::DofAnimation
+    DofAnimation() = default;
     void Update(float dt);   // 0x004697D8
     // Starts an animation (0x0048EF9C).
     void Start(float intensityFrom, float intensityTo, float focusFrom, float focusTo, float rangeFrom,
@@ -159,6 +168,9 @@ struct NoisePulse {
 // main view by `rate` per second until it reaches 0 (effect switched off)
 // or 1. NOTE: nothing in the game shell starts it; +0x128328 is not read.
 struct GodRayFade {
+    // Every member starts at its declared default.
+    // @func 0x007867B0 GodRayFade::GodRayFade
+    GodRayFade() = default;
     float amount = 0.0f;         // +0x00 0..1
     float field_04 = 0.0f;       // +0x04
     float rate = 0.0f;           // +0x08 per second (negative fades out)
@@ -200,6 +212,9 @@ struct DesaturationQueue {
 // Blur animation (+0x1283A8, initialised by 0x007867C8, updated by
 // 0x00468EF8): ramps the blur effect's amount between two values.
 struct BlurAnimation {
+    // Every member starts at its declared default.
+    // @func 0x007867C8 BlurAnimation::BlurAnimation
+    BlurAnimation() = default;
     void Update(float dt);   // 0x00468EF8
     // Starts a ramp (0x00470560).
     void Start(float fromAmount, float toAmount, float time, uint32_t passes, bool disableAtEnd);
@@ -242,6 +257,10 @@ struct DialogSpeakerEntry {
 // counts it up (the monetary collect freeze screen) and the coins fly to the
 // coin counter.
 struct DialogState {
+    // Room for six speakers; everything else cleared.
+    // @func 0x007867FC DialogState::DialogState
+    DialogState();
+
     char text[0x41] = {};                   // +0x00 fields 0/1
     char sound[0x43] = {};                  // +0x41 fields 2/3 (tracker lists). NOTE: name kept from the start code
     ape::ApeTArray<DialogSpeakerEntry> speakers;   // +0x84 six 12-byte entries
@@ -1003,11 +1022,14 @@ public:
     uint8_t field_1285C7 = 0;                   // +0x1285C7
     uint8_t moviesPage = 0;                     // +0x1285C8 movies page: page of eight movies
     uint8_t field_1285C9 = 0;                   // +0x1285C9
-    ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
+    ape::GuiPadInput menuInput{nullptr};        // +0x1285CC the last pad input the GUI got
     // +0x1285E4: the three draw lists the frames rotate through (the
     // current one records the frame's views); +0x1285E8: the call buffers
     // while a render pass is open. Created by the constructor.
     struct FrameRing {
+        // Three draw lists of `bytes` / `vertices`; the first is current.
+        // @func 0x0078691C SlyGame::FrameRing::FrameRing
+        FrameRing(size_t bytes, uint32_t vertices);
         agl::AglDrawList* lists[3] = {};
         agl::AglDrawList* current = nullptr;    // +0x0C
         agl::AglDrawList* previous = nullptr;   // +0x10

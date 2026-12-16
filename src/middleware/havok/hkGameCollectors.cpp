@@ -1,13 +1,17 @@
 // Game-side Havok helper classes the game linked next to its own physics glue
-// (0x00770F08-0x00771CB8): the shared world-listener bundle's destructors, the game's
+// (0x00770F08-0x00771CB8): the no-collide collision filter's destructors, the game's
 // broad-phase border, the foot-placement raycast interface and its closest-hit collector.
 #include "middleware/havok/hkBroadPhaseBorder.h"
+#include "middleware/havok/hkClassRegistry.h"
+#include "middleware/havok/hkCollisionAgents.h"
+#include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkInterfaceDtors.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkReferencedObject.h"
+#include "middleware/havok/hkWorldCinfo.h"
 #include "middleware/havok/hkWorldListeners.h"
 #include "sly/physics/PhysicsWorld.h"
 
@@ -16,82 +20,105 @@
 namespace hk {
 
 // ---------------------------------------------------------------------------
-// GameWorldListener: an hkReferencedObject that also implements four of the world's
-// listener interfaces (bases at +8, +0xC, +0x10, +0x14 on the console). None of the
+// NoCollideCollisionFilter: an hkpCollisionFilter (console vtable 0x00B1F378) whose
+// isCollisionEnabled overloads all reject the pair (see reject_all_filter below). It is
+// an hkReferencedObject plus the four filter interfaces (collidable, shape-collection,
+// ray-shape-collection, ray-collidable; bases at +8, +0xC, +0x10, +0x14). None of the
 // bases own anything, so its destructor only rewinds the vtables; the deleting
 // variant frees the object with its recorded size. The thunks enter through each of
 // the four interface bases.
 namespace {
-struct WorldListenerInterfaceA { virtual ~WorldListenerInterfaceA() = default; };
-struct WorldListenerInterfaceB { virtual ~WorldListenerInterfaceB() = default; };
-struct WorldListenerInterfaceC { virtual ~WorldListenerInterfaceC() = default; };
-struct WorldListenerInterfaceD { virtual ~WorldListenerInterfaceD() = default; };
+// The four filter interfaces (console vtables 0x00B1F228 at +8, 0x00B1F250 at +0xC,
+// 0x00B1F26C at +0x10, 0x00B1F23C at +0x14). Their destructors were emitted next to
+// the listener: each only rewinds the vtable, the deleting one frees through the heap.
+struct FilterInterfaceA { virtual ~FilterInterfaceA(); };
+struct FilterInterfaceB { virtual ~FilterInterfaceB(); };
+struct FilterInterfaceC { virtual ~FilterInterfaceC(); };
+struct FilterInterfaceD { virtual ~FilterInterfaceD(); };
 
-struct GameWorldListener : ReferencedObject,
-                           WorldListenerInterfaceA,
-                           WorldListenerInterfaceB,
-                           WorldListenerInterfaceC,
-                           WorldListenerInterfaceD {
-    static void destroyAndFree(GameWorldListener* listener)
+// @func 0x007703D0 FilterInterfaceA::~FilterInterfaceA
+// @func 0x007703E0 FilterInterfaceA::~FilterInterfaceA (deleting)
+FilterInterfaceA::~FilterInterfaceA() = default;
+// @func 0x00770478 FilterInterfaceB::~FilterInterfaceB
+// @func 0x00770488 FilterInterfaceB::~FilterInterfaceB (deleting)
+FilterInterfaceB::~FilterInterfaceB() = default;
+// @func 0x007704CC FilterInterfaceC::~FilterInterfaceC
+// @func 0x007704DC FilterInterfaceC::~FilterInterfaceC (deleting)
+FilterInterfaceC::~FilterInterfaceC() = default;
+// @func 0x00770424 FilterInterfaceD::~FilterInterfaceD
+// @func 0x00770434 FilterInterfaceD::~FilterInterfaceD (deleting)
+FilterInterfaceD::~FilterInterfaceD() = default;
+
+struct NoCollideCollisionFilter : ReferencedObject,
+                           FilterInterfaceA,
+                           FilterInterfaceB,
+                           FilterInterfaceC,
+                           FilterInterfaceD {
+    ~NoCollideCollisionFilter() override;
+    static void destroyAndFree(NoCollideCollisionFilter* listener)
     {
         ReferencedObject::deleteWithTrivialDestructor(listener);
     }
 };
+
+// @func 0x0076BE3C NoCollideCollisionFilter::~NoCollideCollisionFilter
+// @func 0x0076EAEC NoCollideCollisionFilter::~NoCollideCollisionFilter (copy)
+NoCollideCollisionFilter::~NoCollideCollisionFilter() = default;
 } // namespace
 
-// @func 0x00770F08 GameWorldListener::~GameWorldListener (deleting)
-void deleteGameWorldListener(void* listener)
+// @func 0x00770F08 NoCollideCollisionFilter::~NoCollideCollisionFilter (deleting)
+void deleteNoCollideCollisionFilter(void* listener)
 {
     if (listener)
-        GameWorldListener::destroyAndFree(static_cast<GameWorldListener*>(static_cast<ReferencedObject*>(listener)));
+        NoCollideCollisionFilter::destroyAndFree(static_cast<NoCollideCollisionFilter*>(static_cast<ReferencedObject*>(listener)));
 }
 
-// @func 0x00770FA4 GameWorldListener::~GameWorldListener (deleting, thunk via 4th listener base)
-void deleteGameWorldListenerFromBaseD(void* base)
+// @func 0x00770FA4 NoCollideCollisionFilter::~NoCollideCollisionFilter (deleting, thunk via 4th filter base)
+void deleteNoCollideCollisionFilterFromBaseD(void* base)
 {
-    GameWorldListener::destroyAndFree(static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceD*>(base)));
+    NoCollideCollisionFilter::destroyAndFree(static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceD*>(base)));
 }
 
-// @func 0x00771044 GameWorldListener::~GameWorldListener (deleting, thunk via 3rd listener base)
-void deleteGameWorldListenerFromBaseC(void* base)
+// @func 0x00771044 NoCollideCollisionFilter::~NoCollideCollisionFilter (deleting, thunk via 3rd filter base)
+void deleteNoCollideCollisionFilterFromBaseC(void* base)
 {
-    GameWorldListener::destroyAndFree(static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceC*>(base)));
+    NoCollideCollisionFilter::destroyAndFree(static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceC*>(base)));
 }
 
-// @func 0x007710E4 GameWorldListener::~GameWorldListener (deleting, thunk via 2nd listener base)
-void deleteGameWorldListenerFromBaseB(void* base)
+// @func 0x007710E4 NoCollideCollisionFilter::~NoCollideCollisionFilter (deleting, thunk via 2nd filter base)
+void deleteNoCollideCollisionFilterFromBaseB(void* base)
 {
-    GameWorldListener::destroyAndFree(static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceB*>(base)));
+    NoCollideCollisionFilter::destroyAndFree(static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceB*>(base)));
 }
 
-// @func 0x00771184 GameWorldListener::~GameWorldListener (deleting, thunk via 1st listener base)
-void deleteGameWorldListenerFromBaseA(void* base)
+// @func 0x00771184 NoCollideCollisionFilter::~NoCollideCollisionFilter (deleting, thunk via 1st filter base)
+void deleteNoCollideCollisionFilterFromBaseA(void* base)
 {
-    GameWorldListener::destroyAndFree(static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceA*>(base)));
+    NoCollideCollisionFilter::destroyAndFree(static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceA*>(base)));
 }
 
-// @func 0x00771224 GameWorldListener::~GameWorldListener (thunk via 4th listener base)
-void destroyGameWorldListenerFromBaseD(void* base)
+// @func 0x00771224 NoCollideCollisionFilter::~NoCollideCollisionFilter (thunk via 4th filter base)
+void destroyNoCollideCollisionFilterFromBaseD(void* base)
 {
-    static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceD*>(base))->~GameWorldListener();
+    static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceD*>(base))->~NoCollideCollisionFilter();
 }
 
-// @func 0x0077126C GameWorldListener::~GameWorldListener (thunk via 3rd listener base)
-void destroyGameWorldListenerFromBaseC(void* base)
+// @func 0x0077126C NoCollideCollisionFilter::~NoCollideCollisionFilter (thunk via 3rd filter base)
+void destroyNoCollideCollisionFilterFromBaseC(void* base)
 {
-    static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceC*>(base))->~GameWorldListener();
+    static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceC*>(base))->~NoCollideCollisionFilter();
 }
 
-// @func 0x007712B4 GameWorldListener::~GameWorldListener (thunk via 2nd listener base)
-void destroyGameWorldListenerFromBaseB(void* base)
+// @func 0x007712B4 NoCollideCollisionFilter::~NoCollideCollisionFilter (thunk via 2nd filter base)
+void destroyNoCollideCollisionFilterFromBaseB(void* base)
 {
-    static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceB*>(base))->~GameWorldListener();
+    static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceB*>(base))->~NoCollideCollisionFilter();
 }
 
-// @func 0x007712FC GameWorldListener::~GameWorldListener (thunk via 1st listener base)
-void destroyGameWorldListenerFromBaseA(void* base)
+// @func 0x007712FC NoCollideCollisionFilter::~NoCollideCollisionFilter (thunk via 1st filter base)
+void destroyNoCollideCollisionFilterFromBaseA(void* base)
 {
-    static_cast<GameWorldListener*>(static_cast<WorldListenerInterfaceA*>(base))->~GameWorldListener();
+    static_cast<NoCollideCollisionFilter*>(static_cast<FilterInterfaceA*>(base))->~NoCollideCollisionFilter();
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +195,14 @@ void gameBorderWorldDeletedFromBase(WorldDeletionListener* base, sly::physics::W
 
 // The subclass adds nothing to destroy: its destructors are the base border's,
 // entered from the full object or from one of the three listener bases.
+// The complete-object destructor: rewinds the listener vtables and runs
+// hkpBroadPhaseBorder's destructor.
+// @func 0x0076EB2C GameBroadPhaseBorder::~GameBroadPhaseBorder
+void destroyGameBroadPhaseBorder(BroadPhaseBorder* border)
+{
+    static_cast<GameBroadPhaseBorder*>(border)->~GameBroadPhaseBorder();
+}
+
 // @func 0x0077153C GameBroadPhaseBorder::~GameBroadPhaseBorder (deleting)
 void deleteGameBroadPhaseBorder(BroadPhaseBorder* border)
 {
@@ -307,6 +342,7 @@ constexpr std::uint32_t kAllButLayer0 = 0xFFFFFFFEu;
 
 class GameGroupFilter : public GroupFilter {
 public:
+    ~GameGroupFilter() override;
     GameGroupFilter()
     {
         enableCollisionsUsingBitfield(0xFFFFFFFFu, 0xFFFFFFFFu);
@@ -326,10 +362,233 @@ public:
 };
 } // namespace
 
+// The filter adds no members, so its destructor is hkpGroupFilter's. The console
+// also emitted entries through each of the four filter interface bases (this
+// adjusted by -0x14/-0x10/-0xC/-8), with and without freeing.
+// @func 0x0076EA98 GameGroupFilter::~GameGroupFilter
+// @func 0x007709D8 GameGroupFilter::~GameGroupFilter (deleting)
+// @func 0x00770A78 GameGroupFilter::~GameGroupFilter (deleting, thunk via 4th filter base)
+// @func 0x00770B1C GameGroupFilter::~GameGroupFilter (deleting, thunk via 3rd filter base)
+// @func 0x00770BC0 GameGroupFilter::~GameGroupFilter (deleting, thunk via 2nd filter base)
+// @func 0x00770C64 GameGroupFilter::~GameGroupFilter (deleting, thunk via 1st filter base)
+// @func 0x00770D08 GameGroupFilter::~GameGroupFilter (thunk via 4th filter base)
+// @func 0x00770D64 GameGroupFilter::~GameGroupFilter (thunk via 3rd filter base)
+// @func 0x00770DC0 GameGroupFilter::~GameGroupFilter (thunk via 2nd filter base)
+// @func 0x00770E1C GameGroupFilter::~GameGroupFilter (thunk via 1st filter base)
+GameGroupFilter::~GameGroupFilter() = default;
+
+// A filter-interface default that both hkpGroupFilter and the game's GameGroupFilter
+// share (vtables 0x00B1F2C4 and hkpGroupFilter's): the slot right after the two ray
+// isCollisionEnabled overloads. It reports nothing (0 / null) for every query.
+// NOTE: the slot's Havok name is not recoverable from the binary; it is modelled as
+// the "no extra filter data" query of the ray-collidable filter interface.
+// @func 0x00770684 hkpCollisionFilter::queryExtraFilterData (default)
+int queryExtraFilterDataDefault(const void* /*filter*/)
+{
+    return 0;
+}
+
 // @func 0x00341E24 GameGroupFilter::GameGroupFilter
 GroupFilter* createGameGroupFilter()
 {
     return new GameGroupFilter();
+}
+
+// ---------------------------------------------------------------------------
+// Game-side copies of the collector base classes (vtables 0x00B13C84 / 0x00B13C9C).
+// The game's physics glue derives point and pair collectors from hkpCdPointCollector
+// and hkpCdBodyPairCollector and the compiler emitted the bases' reset() and
+// destructors next to them. Both bases own nothing: reset() re-arms the early-out
+// state and the destructors only rewind the vtable; the deleting variants return the
+// 8-byte object to the Havok heap.
+
+// @func 0x007490C0 hkpCdPointCollector::reset
+void resetPointCollector(CdPointCollector& collector)
+{
+    collector.m_earlyOutDistance = 3.40282e38f;   // HK_REAL_MAX
+}
+
+// @func 0x007490D0 hkpCdPointCollector::~hkpCdPointCollector
+void destroyPointCollector(CdPointCollector& collector)
+{
+    collector.~CdPointCollector();
+}
+
+// @func 0x007490E0 hkpCdPointCollector::~hkpCdPointCollector (deleting)
+void deletePointCollector(CdPointCollector* collector)
+{
+    delete collector;
+}
+
+// @func 0x00749150 hkpCdBodyPairCollector::reset
+void resetBodyPairCollector(CdBodyPairCollector& collector)
+{
+    collector.m_earlyOut = false;
+}
+
+// @func 0x0074915C hkpCdBodyPairCollector::~hkpCdBodyPairCollector
+void destroyBodyPairCollector(CdBodyPairCollector& collector)
+{
+    collector.~CdBodyPairCollector();
+}
+
+// @func 0x0074916C hkpCdBodyPairCollector::~hkpCdBodyPairCollector (deleting)
+void deleteBodyPairCollector(CdBodyPairCollector* collector)
+{
+    delete collector;
+}
+
+// hkpRayHitCollector (game copy, vtable 0x00B0EF40: addRayHit, then the destructor).
+// The game's ray probes (surface angle probe, wheel placement, super-shot aim) build
+// collectors on the stack over this base. Two identical pairs were emitted; the
+// deleting forms free through the engine heap since the game allocates them there.
+// @func 0x007369FC hkpRayHitCollector::~hkpRayHitCollector
+// @func 0x0077035C hkpRayHitCollector::~hkpRayHitCollector (copy)
+void destroyRayHitCollector(RayHitCollector& collector)
+{
+    collector.~RayHitCollector();
+}
+
+// @func 0x00736A0C hkpRayHitCollector::~hkpRayHitCollector (deleting)
+// @func 0x00771CB8 hkpRayHitCollector::~hkpRayHitCollector (deleting, copy)
+void deleteRayHitCollector(RayHitCollector* collector)
+{
+    delete collector;
+}
+
+// The game's PhysicalEntity gravity/steering actions are hkpUnaryActions and report
+// that record as their type.
+// @func 0x00746CEC PhysicalEntityAction::getClassType
+const Class* physicalEntityActionClassType()
+{
+    return &reflect::hkpUnaryActionClass;
+}
+
+// AnyOverlapCollector (vtable 0x00B19E10, used by the sound zone trigger's overlap
+// query): the first reported pair marks a hit and stops the query.
+namespace {
+class AnyOverlapCollector : public CdBodyPairCollector {
+public:
+    ~AnyOverlapCollector() override;
+    void addCdBodyPair(const CdBody& a, const CdBody& b) override;
+
+    bool m_hasHit = false;   // +0x05
+};
+} // namespace
+
+// @func 0x007594F8 AnyOverlapCollector::~AnyOverlapCollector
+// @func 0x00759D38 AnyOverlapCollector::~AnyOverlapCollector (deleting)
+AnyOverlapCollector::~AnyOverlapCollector() = default;
+
+// @func 0x00759D28 AnyOverlapCollector::addCdBodyPair
+void AnyOverlapCollector::addCdBodyPair(const CdBody& /*a*/, const CdBody& /*b*/)
+{
+    m_hasHit = true;
+    m_earlyOut = true;
+}
+
+bool anyBodyPairOverlaps(void (*query)(CdBodyPairCollector& collector, void* context), void* context)
+{
+    AnyOverlapCollector collector;
+    query(collector, context);
+    return collector.m_hasHit;
+}
+
+// ---------------------------------------------------------------------------
+// hkpConstraintData's inline defaults, emitted in the game for its base vtable
+// (0x00F24314): constraint datas without a ball-socket atom have no impulse limit,
+// stabilisation or breach notification.
+namespace constraint_defaults {
+
+// @func 0x00770380 hkpConstraintData::setMaximumLinearImpulse
+void setMaximumLinearImpulse(float /*maxImpulse*/) {}
+
+// @func 0x00770390 hkpConstraintData::getMaximumLinearImpulse
+float getMaximumLinearImpulse() { return 3.40282e38f; }
+
+// @func 0x007703A0 hkpConstraintData::setSolvingMethod
+void setSolvingMethod(int /*method*/) {}
+
+// Both report HK_FAILURE: there is no stabilisation factor to read or write.
+// @func 0x007703A4 hkpConstraintData::getInertiaStabilizationFactor
+Result getInertiaStabilizationFactor(float& /*factorOut*/) { return 1; }
+
+// @func 0x007703AC hkpConstraintData::setInertiaStabilizationFactor
+Result setInertiaStabilizationFactor(float /*factor*/) { return 1; }
+
+// @func 0x007703B4 hkpConstraintData::setBodyToNotify
+void setBodyToNotify(int /*bodyIndex*/) {}
+
+// @func 0x007703B8 hkpConstraintData::getNotifiedBodyIndex
+std::uint8_t getNotifiedBodyIndex() { return 0xFF; }
+
+// @func 0x007703C0 hkpConstraintData::isBuildJacobianCallbackEnabled
+bool isBuildJacobianCallbackEnabled() { return false; }
+
+// @func 0x007703CC hkpConstraintData::buildJacobianCallback
+void buildJacobianCallback() {}
+
+} // namespace constraint_defaults
+
+// ---------------------------------------------------------------------------
+// The object called NoCollideCollisionFilter above has the vtable layout of an
+// hkpCollisionFilter (vtable 0x00B1F378): the four interface bases at +8..+0x14 are
+// the collidable-collidable, shape-collection, ray-shape-collection and
+// ray-collidable filter interfaces. Every one of its isCollisionEnabled overloads
+// answers false, so it is a filter that lets nothing collide. The thunks entering
+// through the interface bases return the same answer.
+namespace reject_all_filter {
+
+// hkpCollisionFilter::init(hkpWorld*): nothing to set up (shared with GameGroupFilter).
+// @func 0x00770520 hkpCollisionFilter::init
+void init(void* /*world*/) {}
+
+// @func 0x00770E90 RejectAllFilter::isCollisionEnabled (collidable, collidable)
+// @func 0x00770E9C RejectAllFilter::isCollisionEnabled (collidable, collidable; thunk)
+bool collidablesCollide() { return false; }
+
+// @func 0x00770EA8 RejectAllFilter::isCollisionEnabled (shape collection child)
+// @func 0x00770EB4 RejectAllFilter::isCollisionEnabled (shape collection child; thunk)
+bool shapeCollectionChildCollides() { return false; }
+
+// @func 0x00770EC0 RejectAllFilter::isCollisionEnabled (shape collection)
+// @func 0x00770ECC RejectAllFilter::isCollisionEnabled (shape collection; thunk)
+bool shapeCollectionCollides() { return false; }
+
+// @func 0x00770ED8 RejectAllFilter::isCollisionEnabled (shape ray cast)
+// @func 0x00770EE4 RejectAllFilter::isCollisionEnabled (shape ray cast; thunk)
+bool shapeRayCastHits() { return false; }
+
+// @func 0x00770EF0 RejectAllFilter::isCollisionEnabled (world ray cast)
+// @func 0x00770EFC RejectAllFilter::isCollisionEnabled (world ray cast; thunk)
+bool worldRayCastHits() { return false; }
+
+} // namespace reject_all_filter
+
+// ---------------------------------------------------------------------------
+// hkpWorldCinfo as the physics resource manager builds it on the stack when it
+// creates the level world (vtable 0x00B1F280). Its destructor, emitted in the game,
+// drops the three reference-counted members (collision filter +0x54, convex list
+// filter +0x58, memory watchdog +0x68) in reverse order.
+class GameWorldCinfo : public ReferencedObject {
+public:
+    ~GameWorldCinfo() override;
+
+    WorldCinfo m_info;
+    ReferencedObject* m_collisionFilter = nullptr;
+    ReferencedObject* m_convexListFilter = nullptr;
+    ReferencedObject* m_memoryWatchDog = nullptr;
+};
+
+// @func 0x00770524 hkpWorldCinfo::~hkpWorldCinfo
+// @func 0x007705B8 hkpWorldCinfo::~hkpWorldCinfo (deleting)
+GameWorldCinfo::~GameWorldCinfo()
+{
+    for (ReferencedObject** member : { &m_memoryWatchDog, &m_convexListFilter, &m_collisionFilter }) {
+        if (*member)
+            (*member)->removeReference();
+        *member = nullptr;
+    }
 }
 
 } // namespace hk

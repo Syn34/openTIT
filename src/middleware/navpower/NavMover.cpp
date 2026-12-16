@@ -161,6 +161,7 @@ void DropWeakHandle(spaces::Trackable* const*& slot) {
 }  // namespace
 
 // @func 0x006AB3C8 Mover::~Mover
+// @func 0x006AB3C0 Mover::~Mover  (thunk: entered through the secondary base at +8)
 // TODO(0x006B0538 Mover::~Mover)  (deleting destructor)
 // Takes the mover out of the space: repulsor off, behaviour destroyed, followers list,
 // trail and helper freed, registry entry and held obstacle dropped, then every counted and
@@ -214,6 +215,21 @@ Mover::~Mover() {
 }
 
 void Mover::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x006A3038 MoverEnableRepulsor
+void MoverEnableRepulsor(Mover* mover, bool enable) {
+    api::NavLock lock;
+    replay::LogMoverEnableRepulsor(mover->replayId_140, enable);
+    mover->EnableRepulsor(enable);
+}
+
+// @func 0x006A3A54 MoverReachedGoal
+bool MoverReachedGoal(Mover* mover) {
+    api::NavLock lock;
+    const bool reached = mover->UpdateRestState();
+    replay::LogMoverReachedGoal(mover->replayId_140, reached);
+    return reached;
+}
 
 // @func 0x006A2AC8 DestroyMover
 void DestroyMover(Mover* mover) {

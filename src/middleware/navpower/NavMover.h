@@ -362,6 +362,11 @@ struct Mover {
 // Locked API entry: logs the destruction for replay and destroys the mover.
 // NOTE: with profiling enabled the original also times this call into a profiler slot.
 void DestroyMover(Mover* mover);
+// Public API (mover ReachedGoal): whether the mover has come to rest at its goal
+// (Mover::UpdateRestState), logged for replay.
+bool MoverReachedGoal(Mover* mover);
+// Public API (mover EnableRepulsor): turns the mover's repulsor body on or off.
+void MoverEnableRepulsor(Mover* mover, bool enable);
 
 // Movement state reported by the active behaviour; 0 when there is no mover, it is not
 // attached to the nav graph (outside puppet mode), was created off the graph, is frozen

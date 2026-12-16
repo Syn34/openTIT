@@ -192,6 +192,9 @@ public:
     bool IsRegistered() const { return m_registered; }
     void SetRegistered() { m_registered = true; }
     uint32_t GetTechniqueCount() const { return m_techniques.Count(); }
+    // Deletes the techniques and gives the array storage back; the class can
+    // be registered again afterwards.
+    void ReleaseTechniques();
     AglTechnique* GetTechnique(uint32_t index) const { return m_techniques[index]; }
 
 protected:
@@ -237,6 +240,10 @@ private:
 bool RegisterShaderClass(AglShaderClass* shaderClass);
 // Registers the built-in classes (the game specific sets can be disabled).
 bool RegisterShaderClasses();
+// Explicit forms of the built-in classes' static constructor / destructor:
+// unregisters every class and releases its techniques.
+void InitShaderClassStatics();
+void ShutdownShaderClassStatics();
 void SetShaderClassSetsDisabled(bool basic, bool sac, bool sly);
 // True when the Sly specific shader classes are switched off (0x010C5ABE).
 bool AreSlyShadersDisabled();

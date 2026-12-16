@@ -3,6 +3,7 @@
 #include <new>
 
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -97,6 +98,23 @@ LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void*
     resources_10.data[resources_10.count++] = record;
     if (reader.blocks_10.data) r8::Memory().Free(reader.blocks_10.data);
     return record;
+}
+
+// @func 0x00677AB8 AddResource
+// @func 0x00677CF8 AddResource
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+LoadedResource* AddResource(const spaces::SharedRef& space, uint32_t* image, const replay::ResourceOffset* offset) {
+    api::NavLock lock;
+    replay::LogAddResource(reinterpret_cast<replay::SpaceHandle>(&space),
+                           reinterpret_cast<const r8::SwappableHeader*>(image), offset);
+    auto* target = const_cast<Space*>(spaces::SpaceOf(space));
+    if (!target) return nullptr;
+    return spaces::System()->resources_54->AddResource(target, image, const_cast<replay::ResourceOffset*>(offset));
+}
+
+// @func 0x00677C7C AddResourceInDefaultSpace
+LoadedResource* AddResourceInDefaultSpace(uint32_t* image, const replay::ResourceOffset* offset) {
+    return AddResource(spaces::DefaultSpaceFor("AddResource"), image, offset);
 }
 
 }  // namespace navpower

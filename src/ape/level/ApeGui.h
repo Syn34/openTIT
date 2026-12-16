@@ -385,6 +385,11 @@ StringTable* GetGuiStringTable();
 // Pad input the game reports to the GUI each frame (filled by the pad
 // filter callback).
 struct GuiPadInput {
+    GuiPadInput() = default;
+    // Starts with no buttons, edges or cursor, for the given filter data.
+    // @func 0x007868A4 GuiPadInput::GuiPadInput
+    explicit GuiPadInput(void* user) : userData(user) {}
+
     void* userData = nullptr;   // +0x00 the filter's user data
     uint32_t buttons = 0;       // +0x04 GuiPadButton bits held
     uint32_t edges = 0;         // +0x08 bits that changed this frame

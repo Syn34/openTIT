@@ -133,6 +133,12 @@ uint32_t TasksetDecompressor::AddElement(const uint8_t*, uint32_t, uint8_t*, uin
     return 0;
 }
 
+// @func 0x007A5350 EdgeZlibDecompressor::EdgeZlibDecompressor
+EdgeZlibDecompressor::EdgeZlibDecompressor()
+{
+    Start();
+}
+
 // @func 0x007A6638 EdgeZlibDecompressor::~EdgeZlibDecompressor
 // @func 0x007A66EC EdgeZlibDecompressor::~EdgeZlibDecompressor (deleting)
 EdgeZlibDecompressor::~EdgeZlibDecompressor()
@@ -184,6 +190,27 @@ uint32_t EdgeZlibDecompressor::AddElement(const uint8_t* src, uint32_t srcSize, 
     const uint32_t produced = uint32_t(n - skip);
     std::memcpy(out, whole.data() + skip, produced);
     return produced;
+}
+
+namespace {
+EdgeZlibDecompressor* s_archiveDecompressor = nullptr;
+} // namespace
+
+EdgeZlibDecompressor* ArchiveDecompressor()
+{
+    return s_archiveDecompressor;
+}
+
+void CreateArchiveDecompressor()
+{
+    if (!s_archiveDecompressor)
+        s_archiveDecompressor = new EdgeZlibDecompressor();
+}
+
+void DestroyArchiveDecompressor()
+{
+    delete s_archiveDecompressor;
+    s_archiveDecompressor = nullptr;
 }
 
 } // namespace ape::fios

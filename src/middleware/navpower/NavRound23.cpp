@@ -16,6 +16,7 @@
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavRound26.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavLocked.h"
@@ -2754,6 +2755,54 @@ Vec3 NavigatorGetPos(NavigatorGoal* navigator) {
     api::NavLock lock;
     replay::LogNavigatorGetPos(navigator->replayId_C);
     return small3::TransformPoint(navigator->space_8->toWorld_3C, navigator->GoalPoint());
+}
+
+// @func 0x006C0BE4 NavigatorSetPos
+void NavigatorSetPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area) {
+    api::NavLock lock;
+    const area::Space* space = navigator->space_8;
+    replay::LogNavigatorSetPos(navigator->replayId_C, &worldPos, reinterpret_cast<const area::AreaHandle*>(area));
+    const void* target = area && area->proxy ? area->proxy->target : nullptr;
+    if (target && area->space != space)
+        async::ReportError("Navigator::SetPos() called with an area from a different space than the navigator is in\n");
+    navigator->SetPos(small3::TransformPoint(space->transform_7C, worldPos));
+}
+
+// @func 0x006C1154 NavigatorEnableRepulsor
+void NavigatorEnableRepulsor(NavigatorGoal* navigator, bool enable) {
+    api::NavLock lock;
+    navigator->SetBodyEnabled(enable);
+    replay::LogNavigatorEnableRepulsor(navigator->replayId_C, enable);
+}
+
+// @func 0x006C293C NavigatorGoal::PointAlongPath
+bool NavigatorGoal::PointAlongPath(const replay::PosAlongPathSpec& spec, TargetPair::PathSample& out) {
+    return targets_B0.PointAlongPath(spec.distAlongPath, spec.stopAtLink, out);
+}
+
+// @func 0x006C174C NavigatorGetPosAlongPath
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+bool NavigatorGetPosAlongPath(NavigatorGoal* navigator, const replay::PosAlongPathSpec* spec, PosAlongPathResult* out) {
+    api::NavLock lock;
+    replay::LogNavigatorGetPosAlongPath(navigator->replayId_C, spec);
+    const area::Space* space = navigator->space_8;
+    TargetPair::PathSample sample{small::g_defaultVector, 0, nullptr, nullptr, 0.0f, small::g_defaultVector};
+    const bool reached = navigator->PointAlongPath(*spec, sample);
+    out->position_0 = small3::TransformPoint(space->toWorld_3C, sample.position_0);
+    out->kind_C = sample.kind_C == 1 ? 1 : (sample.kind_C == 2 ? 2 : 0);
+    out->distance_20 = sample.distance_18;
+    out->oneWayLink_18 = false;
+    out->direction_24 = small3::TransformPoint(space->toWorld_3C, sample.direction_1C);  // NOTE: as a point, as in the original
+    if (out->kind_C != 1) {
+        out->area_10.Set(space, sample.area_10);
+        api::ReleaseHandle(&out->link_1C);
+    } else {
+        const r26::CornerLink* link = sample.link_14;
+        out->link_1C.SetObject(link ? link->object_30 : nullptr);
+        if (link) out->oneWayLink_18 = ((link->flags_2C >> 27) & 3) == 1;
+        out->area_10.Clear();
+    }
+    return reached;
 }
 
 // @func 0x006C0AA4 NavigatorSetGoalPos

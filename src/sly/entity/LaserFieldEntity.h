@@ -17,6 +17,9 @@ namespace entity {
 // Description of laser field definitions (ScriptedEntityDefDesc + 0x48).
 struct LaserFieldDefDesc : ScriptedEntityDefDesc {
     using ScriptedEntityDefDesc::ScriptedEntityDefDesc;
+    // Own vtable 0x00B12034; nothing to release (the deleting form returns
+    // the 0xD0-byte block to the bucket pools).
+    ~LaserFieldDefDesc();
     // The scripted attributes, then the field's own; another laser field as
     // `parent` supplies the defaults (0x000C12A8).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,

@@ -83,8 +83,7 @@ uint64_t GetModuleLoadTimeUsec()
 }
 
 // NOTE: the console version also prints the executable's segment layout and
-// user memory sizes, and brings up SPURS and the two SPU job chains
-// (0x0056D630, not reconstructed: the PC build has no SPUs).
+// user memory sizes; InitJobChains stands in for its SPURS set-up.
 // @func 0x0056D87C PlatformSystemInit
 bool PlatformSystemInit()
 {
@@ -94,7 +93,7 @@ bool PlatformSystemInit()
     for (uint16_t id : kStartupModules)
         LoadSysModule(id);
     g_gameLanguage = GetGameLanguage();
-    GetJobChain().Init();
+    InitJobChains();
     return true;
 }
 
@@ -103,7 +102,7 @@ bool PlatformSystemInit()
 // @func 0x0056DCEC PlatformSystemShutdown
 bool PlatformSystemShutdown()
 {
-    GetJobChain().Shutdown();
+    ShutdownJobChains();
     plat::Log(plat::LogLevel::Info, "## libgplatformGlobals.pSpurs : ApeSpurs SUCCEEDED ##\n");
     for (uint16_t id : kShutdownModules)
         (void)id;   // nothing to unload on PC

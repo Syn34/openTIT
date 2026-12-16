@@ -7,6 +7,7 @@
 #include <cstring>
 #include <limits>
 
+#include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -479,11 +480,13 @@ uint32_t g_searchCategory = 0;
 // @func 0x0064ED6C SearchWorkspace::Init
 void SearchWorkspace::Init(void* owner) {
     owner_4 = owner;
-    first_C = ListHeader{nullptr, 0, 0, g_searchCategory};
-    second_20 = ListHeader{nullptr, 0, 0, g_searchCategory};
-    active_8 = 1;
-    field_1C = 0;
-    for (uint32_t& f : fields_30) f = 0;
+    table_C = ListHeader{nullptr, 0, 0, g_searchCategory};
+    chunks_20 = ListHeader{nullptr, 0, 0, g_searchCategory};
+    cacheDisabled_8 = 1;
+    linkNodes_1C = nullptr;
+    chunkCursor_30[0] = chunkCursor_30[1] = 0;
+    garbageBytes_38 = 0;
+    field_3C = 0;
     static constexpr uint32_t kNodeSizes[3] = {0x28, 0x2C, 0x14};
     static constexpr uint32_t kPerChunk[3] = {200, 500, 1000};
     for (int i = 0; i < 3; ++i) {
@@ -492,6 +495,146 @@ void SearchWorkspace::Init(void* owner) {
         pool->Init(kNodeSizes[i], kPerChunk[i], g_searchCategory);
         pools_44[i] = pool;
     }
+}
+
+// @func 0x0064EF18 SearchWorkspace::~SearchWorkspace
+// @func 0x0064F090 SearchWorkspace::~SearchWorkspace  (deleting destructor)
+SearchWorkspace::~SearchWorkspace() {
+    ClearCache();
+    for (spatial::NodePool*& pool : pools_44) {
+        if (pool) {
+            pool->FreeChunks();
+            r8::Memory().Free(pool);
+        }
+        pool = nullptr;
+    }
+    r8::Memory().Free(chunks_20.data);
+    chunks_20 = ListHeader{nullptr, 0, 0, chunks_20.category};
+    r8::Memory().Free(table_C.data);
+    table_C = ListHeader{nullptr, 0, 0, table_C.category};
+}
+
+void SearchWorkspace::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x0064E1AC SearchWorkspace::ReleaseLinkNode
+void SearchWorkspace::ReleaseLinkNode(LinkNode* node) {
+    node->half_20->registered_38 = nullptr;
+    for (int32_t i = 0; i < node->entries_10.count; ++i) {
+        CacheEntry* entry = node->entries_10.data[i];
+        CacheEnd* end = entry->end_0;
+        if (end->entries_14 == entry) {
+            end->entries_14 = entry->next_8;
+        } else {
+            for (CacheEntry* e = end->entries_14; e; e = e->next_8)
+                if (e->next_8 == entry) {
+                    e->next_8 = entry->next_8;
+                    break;
+                }
+        }
+        entry->next_8 = nullptr;
+        pools_44[2]->Give(entry);
+    }
+    r8::Memory().Free(node->entries_10.data);
+    node->entries_10 = HeapArray<CacheEntry*>{};
+    pools_44[1]->Give(node->ends_8[0]);
+    pools_44[1]->Give(node->ends_8[1]);
+    pools_44[0]->Give(node);
+}
+
+// @func 0x0064E36C SearchWorkspace::ClearCache
+void SearchWorkspace::ClearCache() {
+    while (LinkNode* node = linkNodes_1C) {
+        linkNodes_1C = node->next_0;
+        ReleaseLinkNode(node);
+    }
+    r8::Memory().Free(table_C.data);
+    table_C.data = nullptr;
+    table_C.count = table_C.capacity = 0;
+    garbageBytes_38 = 0;
+    chunkCursor_30[0] = chunkCursor_30[1] = 0;
+    auto** chunks = static_cast<void**>(chunks_20.data);
+    for (int32_t i = 0; i < chunks_20.count; ++i) r8::Memory().Free(chunks[i]);
+    r8::Memory().Free(chunks_20.data);
+    chunks_20.data = nullptr;
+    chunks_20.count = chunks_20.capacity = 0;
+}
+
+// @func 0x0064E880 SearchWorkspace::OnLinkHalfRemoved
+void SearchWorkspace::OnLinkHalfRemoved(r23::LinkHalf* half) {
+    LinkNode* node = half->registered_38;
+    if (!node) return;
+    if (linkNodes_1C == node) linkNodes_1C = node->next_0;
+    if (node->prev_4) node->prev_4->next_0 = node->next_0;
+    if (node->next_0) node->next_0->prev_4 = node->prev_4;
+    ReleaseLinkNode(node);
+}
+
+namespace {
+// Calls `fn` with each record slot an edge's cost word addresses (in the stored order).
+template <typename Fn>
+void ForEachEdgeRecordSlot(uint32_t word, TransitionRecord** table, Fn fn) {
+    const int32_t count = int32_t((word >> 24) & 7);
+    const uint32_t first = word & 0xFFFFFF;
+    const bool forward = (word & 0x10000000u) != 0;
+    for (int32_t k = 0; k < count; ++k) fn(table[first + uint32_t(forward ? k : count - 1 - k)]);
+}
+}  // namespace
+
+// @func 0x0064E8E8 SearchWorkspace::OnAreasReplaced
+void SearchWorkspace::OnAreasReplaced(const spatial::PodArray<area::Area*>& areas,
+                                      const spatial::PodArray<area::Area*>& neighbours) {
+    if (cacheDisabled_8) return;
+    if (chunks_20.count != 0) {
+        const float garbage = float(int32_t(garbageBytes_38)) / float(int32_t(chunks_20.count * 25000)) * 100.0f;
+        if (garbage > 20.0f) {
+            cacheDisabled_8 = 1;
+            return;
+        }
+    }
+    edgewalk::StampRegistry* registry = nullptr;
+    edgewalk::AcquireVisitStamp(&registry);
+    const auto stamp = static_cast<uint16_t>(registry->stamp_18);
+    for (int32_t i = 0; i < areas.count; ++i) edgewalk::SetVisitStamp(*areas.data[i], stamp);
+
+    TransitionRecord** table = Table();
+    // Neighbours: forget the transitions into or out of a replaced area.
+    for (int32_t i = 0; i < neighbours.count; ++i) {
+        area::Area& area = *neighbours.data[i];
+        area::Area::Edge* edges = area.MutableEdges();
+        for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+            area::Area::Edge& edge = edges[e];
+            if (!edge.link_0) continue;
+            ForEachEdgeRecordSlot(edge.pad_10[1], table, [&](TransitionRecord* record) {
+                for (int32_t p = 0; p < record->SlotCount(); ++p) {
+                    TransitionRecord::Slot& slot = record->slots_20[p];
+                    if (!slot.pair) continue;
+                    if (edgewalk::VisitStamp(*slot.pair->from) == stamp || edgewalk::VisitStamp(*slot.pair->to) == stamp)
+                        slot.pair = nullptr;
+                }
+            });
+            if (edgewalk::VisitStamp(*edge.link_0) == stamp) edge.pad_10[1] = kUnknownEdgeCost;
+        }
+    }
+    // The replaced areas' own records become garbage.
+    for (int32_t i = 0; i < areas.count; ++i) {
+        area::Area& area = *areas.data[i];
+        area::Area::Edge* edges = area.MutableEdges();
+        for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+            area::Area::Edge& edge = edges[e];
+            if (!edge.link_0) continue;
+            const int32_t count = int32_t((edge.pad_10[1] >> 24) & 7);
+            const uint32_t first = edge.pad_10[1] & 0xFFFFFF;
+            const bool forward = (edge.pad_10[1] & 0x10000000u) != 0;
+            for (int32_t k = 0; k < count; ++k) {
+                TransitionRecord*& slot = table[first + uint32_t(forward ? k : count - 1 - k)];
+                if (!slot) continue;
+                garbageBytes_38 += slot->Bytes();
+                slot = nullptr;
+            }
+            edge.pad_10[1] = kUnknownEdgeCost;
+        }
+    }
+    registry->stampTaken_1C = 0;
 }
 
 void AssignHeapString(char** slot, const char* name) {

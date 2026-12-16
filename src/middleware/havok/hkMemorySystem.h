@@ -3,6 +3,7 @@
 // model the query and maintenance entry points that forward to the heap allocator.
 #pragma once
 #include <cstdint>
+#include <memory>
 
 #include "middleware/havok/hkSmallVirtuals.h"
 
@@ -49,6 +50,9 @@ public:
     };
 
     virtual ~MemorySystem() = default;
+    // Sets up the main thread: its router (flags bit 0) and the frame's solver buffer
+    // (bit 1). Returns the main thread's router.
+    virtual MemoryRouter* mainInit(const FrameInfo& info, int flags = 3) { (void)info; (void)flags; return nullptr; }
     // Collects the calling thread's caches, then the shared heap.
     virtual void garbageCollectThread(MemoryRouter& router) {}
     virtual void garbageCollectShared() {}
@@ -67,6 +71,25 @@ private:
 
 class FreeListMemorySystem : public MemorySystem {
 public:
+    // m_flags bits.
+    static constexpr std::uint32_t kTempIsStack = 1;     // temp allocations come from the thread's stack
+    static constexpr std::uint32_t kStackUsesSolver = 2; // the stack's slabs come from the solver buffer
+    static constexpr std::uint32_t kThreadCaching = 4;   // each thread's heap is a caching thread memory
+    static constexpr int kMaxThreads = 16;
+
+    // `system` supplies large raw blocks (the solver buffer); `heap` is the shared
+    // heap, `heapExtended` its maintenance interface (may be null).
+    FreeListMemorySystem(MemoryAllocator* system, MemoryAllocator* heap, HeapExtendedInterface* heapExtended,
+                         std::uint32_t flags);
+    ~FreeListMemorySystem() override;
+
+    MemoryRouter* mainInit(const FrameInfo& info, int flags = 3) override;
+    Result mainQuit(int flags = 3) override;
+    // Per-thread set-up: bit 0 attaches a thread-memory slot and the router's
+    // allocators, bit 1 initialises the router's stack allocator.
+    void threadInit(MemoryRouter& router, const char* name, int flags = 3);
+    void threadQuit(MemoryRouter& router, int flags = 3);
+
     Result setHeapSoftLimit(int numBytes);
     int getHeapSoftLimit() const;
     bool heapCanAllocTotal(int numBytes);
@@ -75,13 +98,13 @@ public:
     void garbageCollectShared() override;
     bool solverCanAllocSingleBlock(int numBytes) const;
 
-    // m_flags bit: each thread's heap is a caching allocator (thread memory).
-    static constexpr std::uint32_t kThreadCaching = 4;
-
 private:
+    struct State;
+    MemoryAllocator* m_system = nullptr;
+    MemoryAllocator* m_heap = nullptr;
     HeapExtendedInterface* m_heapExtended = nullptr;
-    small::hkSolverAllocator m_solverAllocator{};
     std::uint32_t m_flags = 0;
+    std::unique_ptr<State> m_state;
 };
 
 // hkMemoryInitUtil: start-up / shut-down helpers for the memory system.
@@ -91,6 +114,11 @@ namespace MemoryInitUtil {
 extern MemorySystem* s_system;
 extern void (*s_onQuit)();
 Result quit();
+// The stock set-up: a large-block heap on `system`, a free-list allocator on top of it
+// and a free-list memory system with per-thread caches; returns the main thread's
+// router. The free-list allocator uses its default size classes (the console's
+// optional cinfo argument is always null in the game).
+MemoryRouter* initDefault(MemoryAllocator* system, const MemorySystem::FrameInfo& frameInfo);
 } // namespace MemoryInitUtil
 
 } // namespace hk

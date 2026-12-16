@@ -1,5 +1,7 @@
 #include "middleware/navpower/NavDebugDraw.h"
 
+#include "middleware/navpower/NavSmall2.h"
+
 namespace navpower::debugdraw {
 
 DebugDrawState* g_debugDraw = nullptr;
@@ -57,6 +59,29 @@ void DrawBox(const small3::Mat44& frame, const small3::Mat44& transform, const s
     for (const auto& e : kEdges) {
         const Vec3 pair[2] = {c[e[0]], c[e[1]]};
         DrawLines(frame, pair, 2, colour);
+    }
+}
+
+Colour g_axisColours[3] = {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}};
+
+// @func 0x00673884 DrawCross
+void DrawCross(const small3::Mat44& frame, const Vec3& centre, float halfSize, const Colour& colour) {
+    for (int axis = 0; axis < 3; ++axis) {
+        Vec3 a = centre, b = centre;
+        (&a.x)[axis] -= halfSize;
+        (&b.x)[axis] += halfSize;
+        const Vec3 line[2] = {a, b};
+        DrawLines(frame, line, 2, colour);
+    }
+}
+
+// @func 0x00673740 DrawAxes
+void DrawAxes(const small3::Mat44& frame, const Vec3& origin) {
+    for (int axis = 0; axis < 3; ++axis) {
+        Vec3 tip = origin;
+        (&tip.x)[axis] += small2::GetCurrentContextValue();
+        const Vec3 line[2] = {origin, tip};
+        DrawLines(frame, line, 2, g_axisColours[axis]);
     }
 }
 

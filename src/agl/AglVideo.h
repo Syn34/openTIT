@@ -148,6 +148,11 @@ void UnbindDisplayTiles();
 bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffers);
 // Texture images of the display surfaces.
 void CreateDisplayImages();
+// Releases 'count' texture images (and the surfaces they own), last first.
+void ReleaseTextureImages(AglTextureImage* images, int count);
+// Explicit forms of the display images' static constructor / destructor.
+void InitVideoStatics();
+void ShutdownVideoStatics();
 void CreateStereoDisplayImages(AglRenderSurface* backBuffer, AglSurface* captureSurface);
 // Texture image of the colour buffer the frame is being drawn into (the
 // eye being drawn in frame packed mode, the resolve image while resolving),

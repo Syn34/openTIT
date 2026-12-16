@@ -203,28 +203,79 @@ bool FloatIsTrack(const Block& block, const QuantizedHeader& h, int slot)
 
 float Dot4(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; }
 
-// Blends frame b into frame a by t: lerp, rotations along the shorter arc and
-// renormalized.
+enum class FloatBlendMode { Normal = 0, Additive = 1, Subtractive = -1 };
+
+void QuatMul(const float* a, const float* b, float* out)
+{
+    const float r[4] = {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+                        a[3] * b[1] + a[1] * b[3] + a[2] * b[0] - a[0] * b[2],
+                        a[3] * b[2] + a[2] * b[3] + a[0] * b[1] - a[1] * b[0],
+                        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+    std::copy(r, r + 4, out);
+}
+
+void Normalize4(float* q)
+{
+    const float length = std::sqrt(Dot4(q, q));
+    if (length > 0.0f)
+        for (int i = 0; i < 4; ++i)
+            q[i] /= length;
+}
+
+// hkaBlender transform blend over `count` transforms (12 scalars each: translation,
+// rotation, scale). Normal mode lerps everything, the rotations along the shorter
+// arc, renormalized when `renormalize` is set. Additive mode adds b's translation
+// scaled by the weight and applies b's rotation / scale weighted from identity on
+// top of a; subtractive mode removes them.
+// NOTE: the console works on four transforms per step with one weight lane each
+// (all equal here); the order of the additive rotation product (a * b) is assumed.
+// @func 0x00A53BF0 hkaBlender::blend (transforms)
+void BlendTransforms(float* out, const float* a, const float* b, float weight, int count, FloatBlendMode mode,
+                     bool renormalize)
+{
+    for (int bone = 0; bone < count; ++bone) {
+        const float* pa = a + size_t(bone) * kScalarsPerBone;
+        const float* pb = b + size_t(bone) * kScalarsPerBone;
+        float* po = out + size_t(bone) * kScalarsPerBone;
+        if (mode == FloatBlendMode::Normal) {
+            const float rotationWeight = Dot4(pa + 4, pb + 4) < 0.0f ? -weight : weight;
+            for (int i = 0; i < kScalarsPerBone; ++i)
+                po[i] = (i >= 4 && i < 8) ? pa[i] * (1.0f - weight) + pb[i] * rotationWeight
+                                          : pa[i] + (pb[i] - pa[i]) * weight;
+            if (renormalize)
+                Normalize4(po + 4);
+            continue;
+        }
+        const float sign = mode == FloatBlendMode::Additive ? 1.0f : -1.0f;
+        // b's rotation weighted from identity (shorter arc), inverted to subtract.
+        const float flip = pb[7] < 0.0f ? -1.0f : 1.0f;
+        float delta[4] = {pb[4] * flip * weight, pb[5] * flip * weight, pb[6] * flip * weight,
+                          1.0f - weight + pb[7] * flip * weight};
+        Normalize4(delta);
+        if (sign < 0.0f)
+            delta[0] = -delta[0], delta[1] = -delta[1], delta[2] = -delta[2];
+        float rotation[4];
+        QuatMul(pa + 4, delta, rotation);
+        Normalize4(rotation);
+        for (int i = 0; i < 4; ++i) {
+            po[i] = pa[i] + sign * pb[i] * weight;
+            const float scale = 1.0f + (pb[8 + i] - 1.0f) * weight;
+            po[8 + i] = sign > 0.0f ? pa[8 + i] * scale : (scale != 0.0f ? pa[8 + i] / scale : pa[8 + i]);
+        }
+        std::copy(rotation, rotation + 4, po + 4);
+    }
+}
+
+// Blends frame b into frame a by t (normal blend, rotations renormalized).
 void BlendPose(float* a, const float* b, int numBones, float t)
 {
-    for (int bone = 0; bone < numBones; ++bone) {
-        float* pa = a + size_t(bone) * kScalarsPerBone;
-        const float* pb = b + size_t(bone) * kScalarsPerBone;
-        const float rotationT = Dot4(pa + 4, pb + 4) < 0.0f ? -t : t;
-        for (int i = 0; i < kScalarsPerBone; ++i)
-            pa[i] = (i >= 4 && i < 8) ? pa[i] * (1.0f - t) + pb[i] * rotationT : pa[i] + (pb[i] - pa[i]) * t;
-        const float length = std::sqrt(Dot4(pa + 4, pa + 4));
-        if (length > 0.0f)
-            for (int i = 4; i < 8; ++i)
-                pa[i] /= length;
-    }
+    BlendTransforms(a, a, b, t, numBones, FloatBlendMode::Normal, true);
 }
 
 // hkaBlender float blend: per value, b blended into a by `weight` (rotations of the
 // transform pose go through BlendPose). Normal mode lerps; additive adds b scaled by
 // the weight; subtractive takes it away. The console reads four weights, one per
 // lane, all equal here.
-enum class FloatBlendMode { Normal = 0, Additive = 1, Subtractive = -1 };
 // @func 0x00A4EBF8 hkaBlender::blend (floats)
 void BlendFloats(float* out, const float* a, const float* b, float weight, int count, FloatBlendMode mode)
 {
@@ -289,6 +340,60 @@ void QuantizedSampleTracks(const HkaAnimation& animation, const HkaSkeleton* ske
                            HkQsTransform* transformsOut, float* floatsOut)
 {
     QuantizedSamplePartialTracks(animation, skeleton, time, ~0u, transformsOut, ~0u, floatsOut);
+}
+
+namespace {
+void SwapRun(std::vector<uint8_t>& data, size_t at, size_t count, size_t width)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const size_t start = at + i * width;
+        if (start + width > data.size())
+            return;
+        std::reverse(data.begin() + std::ptrdiff_t(start), data.begin() + std::ptrdiff_t(start + width));
+    }
+}
+} // namespace
+
+// Flips every multi-byte value of the block: the 16-bit header (its duration as
+// 32 bits), the static / dynamic index lists, the static values (32-bit scalars,
+// 48-bit rotations as three 16-bit words, floats from the next 16-byte boundary),
+// the dynamic offsets and scales (scalars, then floats from the next 16-byte
+// boundary) and every frame's 16-bit samples. The console runs it when the clip's
+// m_endian differs from the machine's and then marks the clip native; the port
+// runs it on clips stored little-endian, so the decoder can read big-endian.
+// @func 0x00A5E7B8 hkaQuantizedAnimation::swapEndian
+void SwapQuantizedEndian(std::vector<uint8_t>& data)
+{
+    if (data.size() < kWeightsOffset)
+        return;
+    SwapRun(data, 0, 4, 2);     // +0x00..+0x07
+    SwapRun(data, 8, 1, 4);     // duration
+    SwapRun(data, 0x0C, 14, 2); // +0x0C..+0x27
+    const Block block(data);
+    auto u16 = [&](size_t at) { return size_t(block.U16(at)); };
+    const size_t staticScalars = u16(0x0C) + u16(0x10);
+    const size_t staticRotations = u16(0x0E);
+    const size_t staticFloats = u16(0x12);
+    const size_t dynamicScalars = u16(0x14) + u16(0x18);
+    const size_t dynamicRotations = u16(0x16);
+    const size_t dynamicFloats = u16(0x1A);
+
+    SwapRun(data, u16(0x1E), staticScalars + staticRotations + staticFloats, 2);
+    SwapRun(data, u16(0x20), dynamicScalars + dynamicRotations + dynamicFloats, 2);
+
+    const size_t staticValues = u16(0x22);
+    SwapRun(data, staticValues, staticScalars, 4);
+    SwapRun(data, staticValues + 4 * staticScalars, 3 * staticRotations, 2);
+    SwapRun(data, staticValues + Align16(4 * staticScalars + 6 * staticRotations), staticFloats, 4);
+
+    for (const size_t table : {u16(0x24), u16(0x26)}) {
+        SwapRun(data, table, dynamicScalars, 4);
+        SwapRun(data, table + Align16(4 * dynamicScalars), dynamicFloats, 4);
+    }
+
+    const size_t samplesPerFrame = dynamicScalars + 3 * dynamicRotations + dynamicFloats;
+    for (size_t frame = 0; frame < u16(0x06); ++frame)
+        SwapRun(data, u16(0x00) + frame * u16(0x1C), samplesPerFrame, 2);
 }
 
 bool DecodeQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton)

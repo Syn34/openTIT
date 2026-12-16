@@ -1,5 +1,6 @@
 // openTIT - Ape engine bring-up.
 #include "ape/core/ApeSystem.h"
+#include "ape/core/ApeStatics.h"
 #include "ape/sys/ApePlatform.h"
 #include "ape/core/ApeThread.h"
 #include "ape/world/ApeWorldInit.h"
@@ -20,6 +21,7 @@ bool SystemInit(uint32_t flags)
     if (flags & kInit_Core) {
         RegisterMainThread();
         InitPlatformStatics();
+        InitApeStatics();
         if (!PlatformSystemInit() || !CoreSystemInit())
             return false;
     }
@@ -61,6 +63,7 @@ bool SystemShutdown()
     if (!(ApeDebug::Shutdown() && world::ShutdownWorld() && agl::AglShutdown() && CoreSystemShutdown() &&
           PlatformSystemShutdown()))
         return false;
+    ShutdownApeStatics();
     ShutdownPlatformStatics();
     return true;
 }

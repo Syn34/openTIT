@@ -12,8 +12,9 @@
 
 namespace navpower::spaces {
 
-namespace {
 SpaceSystem* System() { return reinterpret_cast<SpaceSystem*>(small::g_navSystem); }
+
+namespace {
 // The counted object behind a space reference holds the space as its first member.
 struct SpaceRefObject {
     const area::Space* space;

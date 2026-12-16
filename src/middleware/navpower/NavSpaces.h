@@ -8,6 +8,8 @@
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavSmall3.h"
 
+namespace navpower { struct ResourceManager; }
+
 namespace navpower::spaces {
 
 using small3::SharedRef;
@@ -32,7 +34,10 @@ struct SpaceSystem {
     SpaceState* state_2C;
     uint8_t pad_30[0x50 - 0x30];
     SpaceTable* table_50;
+    navpower::ResourceManager* resources_54;  // NavResources.h
 };
+// The NavPower system object seen through SpaceSystem.
+SpaceSystem* System();
 
 // Space object behind a space reference (null for "no space").
 const area::Space* SpaceOf(const SharedRef& ref);

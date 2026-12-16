@@ -9,6 +9,8 @@ namespace hk::spline {
 
 // Reverses the bytes of one 32-bit value in place.
 void swapEndian32(std::uint8_t* bytes);
+// Byte formats: nothing to swap.
+void swapEndianNone(std::uint8_t* bytes);
 // Reverses the bytes of three consecutive 16-bit values in place.
 void swapEndian16x3(std::uint8_t* bytes);
 // Reverses the bytes of three consecutive 32-bit values in place.

@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+namespace navpower::debugdraw { struct Colour; }
+
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavSpatial.h"
@@ -303,6 +305,8 @@ struct PositionTrail {
     int32_t head_2EE0 = -1;  // newest point, -1 when empty
     int32_t tail_2EE4 = 0;   // oldest point
     void Add(const Vec3& p);
+    // Draws the trail (oldest to newest) as debug lines placed by `frame`.
+    void Draw(const small3::Mat44& frame, const debugdraw::Colour& colour) const;
 };
 
 // Moves `point` onto the closest area of `layer` within `radius` and then a thousandth of

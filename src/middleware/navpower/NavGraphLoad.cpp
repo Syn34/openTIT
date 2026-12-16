@@ -204,10 +204,6 @@ void Graph::RescaleEdgeCosts(bool invalidate) {
     }
 }
 
-// TODO(0x00622740 ConnectToNeighbourGraphs) 5.3 KB: collects the graphs overlapping the new
-// graph's box (grown by the planner's connection distance) and stitches open edges across.
-void ConnectToNeighbourGraphs(Graph& graph) { (void)graph; }
-
 // @func 0x00623C3C AddNavGraph
 Graph* AddNavGraph(spatial::SpaceGraphs& layer, uint8_t* data, const GraphPlacement& placement) {
     layer.indexFrozen_4048 = true;
@@ -277,10 +273,36 @@ Graph* AddNavGraph(spatial::SpaceGraphs& layer, uint8_t* data, const GraphPlacem
     } else {
         graphIndex.unindexed_8.PushBack(graph);
     }
-    if (layer.searchWorkspace_4020) layer.searchWorkspace_4020->active_8 = 1;  // slot 2 (0x0064E1A0)
+    if (layer.searchWorkspace_4020) layer.searchWorkspace_4020->InvalidateCache();
 
     ConnectToNeighbourGraphs(*graph);
     return graph;
+}
+
+}  // namespace navpower::area
+
+namespace navpower::spatial {
+
+// @func 0x0061A0C8 SpaceGraphs::RescaleEdgeCosts
+void SpaceGraphs::RescaleEdgeCosts(bool invalidate) {
+    for (int32_t i = 0; i < slotCount_1C; ++i)
+        if (slots_20[i]) slots_20[i]->RescaleEdgeCosts(invalidate);
+    if (invalidate) searchWorkspace_4020->InvalidateCache();
+}
+
+}  // namespace navpower::spatial
+
+namespace navpower::area {
+
+// @func 0x00627E64 NavGraphResourceHandler
+// Resource loader for nav graph blocks: adds the graphs at the reader's cursor to the space's
+// planner and moves the cursor past them.
+bool NavGraphResourceHandler(void* space, uint32_t key, void* reader, void* placement) {
+    (void)key;
+    auto& blocks = *static_cast<r23::BlockReader*>(reader);
+    auto& planner = *static_cast<PlanLayerTable*>(static_cast<Space*>(space)->Module(kPlannerModule));
+    blocks.cursor_C += AddNavGraphResource(planner, blocks.cursor_C, *static_cast<const GraphPlacement*>(placement));
+    return true;
 }
 
 // @func 0x00623FC8 AddNavGraphResource

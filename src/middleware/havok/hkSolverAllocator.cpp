@@ -10,6 +10,7 @@ namespace hk {
 // @func 0x007FD358 hkSolverAllocator::~hkSolverAllocator (deleting entry, no delete)
 SolverAllocator::~SolverAllocator() = default;
 
+// @func 0x007FD808 hkSolverAllocator::setBuffer
 void SolverAllocator::setBuffer(void* buffer, int numBytes)
 {
     std::lock_guard<std::recursive_mutex> guard(m_lock);

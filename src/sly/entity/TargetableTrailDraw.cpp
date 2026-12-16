@@ -32,12 +32,25 @@ agl::AglDrawList* FrameDrawList()
     return g_game->frameRing->current;
 }
 
+// @func 0x0074E294 CopyColor
+void CopyColor(uint8_t* dst, const Color& color)
+{
+    std::copy(color.begin(), color.end(), dst);
+}
+
+// Colour of the vertex under the write cursor (bytes +0xC).
+// @func 0x0074E2B8 SetVertexColor
+void SetVertexColor(agl::AglDrawVertex* const& cursor, const Color& color)
+{
+    CopyColor(cursor->color, color);
+}
+
 void PutVertex(agl::AglDrawVertex*& out, const ape::Vec3& p, const Color& color, float u, float v)
 {
     out->position[0] = p.x;
     out->position[1] = p.y;
     out->position[2] = p.z;
-    std::copy(color.begin(), color.end(), out->color);
+    SetVertexColor(out, color);
     out->uv[0] = u;
     out->uv[1] = v;
     ++out;

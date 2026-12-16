@@ -465,6 +465,7 @@ bool InitMaterialSystem()
     if (archive == 0)
         return false;
 
+    InitShaderClassStatics();
     RegisterShaderClasses();
     LoadResolveShaders();
     LoadCommonPostProcShaders();
@@ -619,6 +620,39 @@ void CreateSceneBuckets()
     }
 }
 
+// @func 0x0052E164 InitRenderStatics
+// The console's static constructor for this unit builds the draw buckets (with
+// their names), the shadow volume renderer, the occlusion query pool and the
+// stencil shadow group array before main. The port's objects are constructed by
+// C++; this puts the buckets back into their freshly constructed state so a
+// renderer restart starts from the same point.
+void InitRenderStatics()
+{
+    for (const SceneBucketSetup& setup : kSceneBuckets) {
+        AglDrawBucket& bucket = *setup.bucket;
+        bucket.Clear();
+        bucket.m_flags = 0;
+        bucket.m_stencilWriteMask = 0;
+        bucket.m_capacity = 0;
+        bucket.m_peakCount = 0;
+    }
+    g_largestBucketCapacity = 0;
+}
+
+// @func 0x0052DD00 ShutdownRenderStatics
+// The matching static destructor: releases the buckets' item storage (and on the
+// console the shadow renderer's and the arrays' blocks).
+void ShutdownRenderStatics()
+{
+    for (const SceneBucketSetup& setup : kSceneBuckets) {
+        AglDrawBucket& bucket = *setup.bucket;
+        bucket.Clear();
+        std::vector<AglBucketEntry>().swap(bucket.m_items);
+        bucket.m_capacity = 0;
+    }
+    g_largestBucketCapacity = 0;
+}
+
 // @func 0x0050FB5C AglShutdown
 // Releases what AglInit set up, roughly in reverse order: occlusion queries,
 // the outline renderer, the render hook, the stencil shadow quad and caster
@@ -640,6 +674,9 @@ bool AglShutdown()
     ShutdownPostProcBuffers();
     ReleaseFrameScratch();
     g_renderScratchSizes = RenderScratchSizes();
+    ShutdownRenderStatics();
+    ShutdownVideoStatics();
+    ShutdownShaderClassStatics();
     AglPlatformShutdown();
     return true;
 }
@@ -693,6 +730,8 @@ void InitStencilShadows()
 // @func 0x0050F520 AglInit
 bool AglInit()
 {
+    InitRenderStatics();
+    InitVideoStatics();
     if (!InitDisplay())
         return false;
 

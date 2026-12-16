@@ -2,6 +2,8 @@
 #include "middleware/navpower/NavMover.h"
 
 #include <algorithm>
+
+#include "middleware/navpower/NavDebugDraw.h"
 #include <new>
 #include <cmath>
 #include <cstdarg>
@@ -369,6 +371,17 @@ void VelocityFilter::SetDesired(const Vec3& velocity) {
 }
 
 // @func 0x006C2B1C PositionTrail::Add
+// @func 0x006C263C PositionTrail::Draw
+void PositionTrail::Draw(const small3::Mat44& frame, const debugdraw::Colour& colour) const {
+    if (head_2EE0 == -1) return;
+    for (int32_t i = tail_2EE4; i != head_2EE0;) {
+        const int32_t next = (i + 1) % kSize;
+        const Vec3 line[2] = {points_0[i], points_0[next]};
+        debugdraw::DrawLines(frame, line, 2, colour);
+        i = next;
+    }
+}
+
 void PositionTrail::Add(const Vec3& p) {
     int32_t slot;
     if (head_2EE0 == -1) {

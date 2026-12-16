@@ -208,6 +208,10 @@ struct SpaceGraphs {
     r18::SearchWorkspace* searchWorkspace_4020;
     GraphIndex index_4024;
     bool indexFrozen_4048;  // set: queries use the tree as it is
+
+    // Graph::RescaleEdgeCosts for every graph of the layer; with `invalidate` the search
+    // workspace's cache is dropped as well.
+    void RescaleEdgeCosts(bool invalidate);
 };
 
 // ---- region connectivity (reachability) ------------------------------------------------

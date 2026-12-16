@@ -21,8 +21,8 @@ class ScriptedEntity;
 
 struct EntityHitRecord {
     // The console's records are small polymorphic classes (base vtable
-    // 0x00B0DABC, the kinds 0x00B0DACC, 0x00B0DADC, 0x00B12698 and
-    // 0x00B126A8) whose destructors only reset the vtable to the base one;
+    // 0x00B0DABC, the kinds 0x00B0DACC, 0x00B0DADC, 0x00B12698,
+    // 0x00B126A8 and 0x00B0F048) whose destructors only reset the vtable to the base one;
     // the port's single record needs none of them.
     // @func 0x00733D60 EntityHitRecord::~EntityHitRecord
     // @func 0x00737694 EntityHitRecord::~EntityHitRecord (deleting)
@@ -34,6 +34,8 @@ struct EntityHitRecord {
     // @func 0x007473A8 EntityHitRecord::~EntityHitRecord (record 0x00B12698, deleting)
     // @func 0x007469A4 EntityHitRecord::~EntityHitRecord (record 0x00B126A8)
     // @func 0x007473EC EntityHitRecord::~EntityHitRecord (record 0x00B126A8, deleting)
+    // @func 0x00739C4C EntityHitRecord::~EntityHitRecord (blast record 0x00B0F048)
+    // @func 0x0073BD24 EntityHitRecord::~EntityHitRecord (blast record 0x00B0F048, deleting)
     ~EntityHitRecord() = default;
 
     enum Flags : uint16_t {

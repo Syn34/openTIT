@@ -29,6 +29,8 @@ public:
     virtual void GetMemoryStatistics(void* stats) const;
     // Slot 10: blocks are as big as they were asked to be.
     virtual int32_t GetAllocatedSize(const void* block, int32_t size) const;
+    // hkMemoryAllocator::resetPeakMemoryStatistics: nothing to reset.
+    virtual void ResetPeakMemoryStatistics();
 
     // 0x00355080: the router handed to the physics library.
     static HavokMemory& Instance();

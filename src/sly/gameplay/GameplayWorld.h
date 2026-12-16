@@ -487,6 +487,8 @@ void HudLayerShow(HudLayer* layer, bool show);                // 0x00454220 / 0x
 // Sockets for the debug network server (sys_net / cellNetCtl on the console).
 // NOTE: these belong in src/platform once it has a socket layer.
 // ---------------------------------------------------------------------------
+// The default member initialisers are the original's zeroing constructor.
+// @func 0x00742CCC NetAddress::NetAddress
 struct NetAddress {
     uint8_t ip[4] = {};
     uint16_t port = 0;

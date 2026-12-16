@@ -314,25 +314,95 @@ struct EdgeContact {
     small::Vec3 OutwardNormal() const;
 };
 
+// ---- transition cache of the search workspace ------------------------------------------
+// The hierarchical area planner (workspace vtable slot 8, 0x006535F0) caches area-to-area
+// transitions per edge and per custom link. NOTE: the planner that fills the cache is not
+// ported (slot 8 keeps the A* fallback), so in the port the cache stays empty; its upkeep on
+// re-carving and link removal is.
+
+// Cached transitions of one area edge: a block of slots naming {from, to} area pairs, sub-allocated from
+// the workspace's chunks (header 0x20 bytes on the PS3). An edge's cost word (Area::Edge
+// pad_10[1]) addresses its records: bits 0..23 first table slot, bits 24..26 record count,
+// bit 28 set: slots in forward order.
+struct TransitionRecord {
+    uint32_t pad_0[2];
+    uint32_t bits_8;  // bits 17..28: number of slots
+    uint32_t pad_C[5];
+    struct Pair {
+        const area::Area* from;
+        const area::Area* to;
+    };
+    struct Slot {  // 8 bytes on the PS3
+        const Pair* pair;  // null: dropped
+        uint32_t extra;
+    } slots_20[1];
+    int32_t SlotCount() const { return int32_t((bits_8 >> 17) & 0xFFF); }
+    uint32_t Bytes() const { return 0x20 + uint32_t(SlotCount()) * 8; }  // PS3 block size
+};
+constexpr uint32_t kUnknownEdgeCost = 0xFFFFFF;  // cost word: no cost and no records
+
+struct CacheEnd;
+// One cached use of a link end (pool 2, 0x14 bytes); chained per end through next_8.
+struct CacheEntry {
+    CacheEnd* end_0;
+    uint32_t pad_4;
+    CacheEntry* next_8;
+    uint32_t pad_C[2];
+};
+// One end of a cached link (pool 1, 0x2C bytes).
+struct CacheEnd {
+    uint8_t pad_0[0x14];
+    CacheEntry* entries_14;  // chain of the entries that use this end
+    uint8_t pad_18[0x2C - 0x18];
+};
+// Cache node of a custom link half (pool 0, 0x28 bytes), on the workspace's node list.
+struct LinkNode {
+    LinkNode* next_0;
+    LinkNode* prev_4;
+    CacheEnd* ends_8[2];
+    HeapArray<CacheEntry*> entries_10;
+    r23::LinkHalf* half_20;  // the half whose registered_38 is this node
+};
+
 // Search workspace (vtable 0x00F2C248): two arrays and three node pools
 // (0x28-byte nodes x200, 0x2C x500, 0x14 x1000).
-// NOTE: only the link-listener slots are modelled; slot 8 (custom area planner, 0x006535F0)
-// keeps the interface default (no plan, the A* search runs).
+// NOTE: slot 8 (custom area planner, 0x006535F0) keeps the interface default (no plan, the
+// A* search runs).
 struct SearchWorkspace : r23::LinkListener {
     void* owner_4;
-    uint8_t active_8;
-    ListHeader first_C;
-    uint32_t field_1C;
-    ListHeader second_20;
-    uint32_t fields_30[4];
+    uint8_t cacheDisabled_8;     // set: the cache is not maintained (rebuilt from scratch)
+    ListHeader table_C;          // TransitionRecord* slots addressed by the edges
+    LinkNode* linkNodes_1C;
+    ListHeader chunks_20;        // 25000-byte blocks the records are carved from
+    uint32_t chunkCursor_30[2];  // NOTE: current chunk position (not used by the port)
+    uint32_t garbageBytes_38;    // bytes of records dropped since the last rebuild
+    uint32_t field_3C;
     spatial::NodePool* pools_44[3];
 
     void Init(void* owner);
-    // TODO(0x0064E880 SearchWorkspace::OnLinkHalfRemoved) drops the half's search node
-    // (half->registered_38) from the workspace's node list and releases it (0x0064E1AC).
-    void OnLinkHalfRemoved(r23::LinkHalf* half) override { (void)half; }
-    // TODO(0x0064E8E8 SearchWorkspace::OnAreasReplaced) drops search state of the areas.
-    // TODO(0x0065005C SearchWorkspace::OnAreasAdded)
+    // Empties the cache and frees the node pools and the arrays.
+    ~SearchWorkspace() override;
+    // NavPower heap (the deleting destructor frees through it).
+    static void operator delete(void* p);
+    // Releases every link node and record and empties the cache.
+    void ClearCache();
+    // Releases `node`: its entries leave their ends' chains, then entries, ends and node go
+    // back to their pools; the link half forgets it.
+    void ReleaseLinkNode(LinkNode* node);
+    // Slot 6: takes the half's node off the node list and releases it.
+    void OnLinkHalfRemoved(r23::LinkHalf* half) override;
+    // Slot 2 (0x0064E1A0, tagged in NavUtil.h): the cache is no longer maintained.
+    void InvalidateCache() override { cacheDisabled_8 = 1; }
+    // Slot 3: the transitions through the replaced areas are dropped: pairs naming them in
+    // the neighbours' records, and the replaced areas' own records. Once more than a fifth of
+    // the chunk memory is garbage the cache is disabled instead.
+    void OnAreasReplaced(const spatial::PodArray<area::Area*>& areas,
+                         const spatial::PodArray<area::Area*>& neighbours) override;
+    // TODO(0x0065005C SearchWorkspace::OnAreasAdded) needs the record builders 0x0064E4A0 /
+    // 0x0064FB44 (-> 0x0064F708) of the unported planner.
+
+private:
+    TransitionRecord** Table() const { return static_cast<TransitionRecord**>(table_C.data); }
 };
 extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
 

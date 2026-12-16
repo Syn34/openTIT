@@ -81,6 +81,13 @@ private:
 
 // The engine-wide job chain.
 JobChain& GetJobChain();
+// The second, low-priority chain (0x0116B900 on the console) that runs
+// background work on whatever SPU time the main chain leaves free.
+JobChain& GetBackgroundJobChain();
+// Brings both chains up (the console also created SPURS and the Edge zlib
+// taskset there) / takes them down again.
+void InitJobChains();
+void ShutdownJobChains();
 
 // --- CPU jobs ---------------------------------------------------------------
 //

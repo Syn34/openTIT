@@ -24,6 +24,9 @@ public:
     ~SolverAllocator() override;
 
     void setBuffer(void* buffer, int numBytes);
+    void* bufferStart() const { return m_bufferStart; }
+    // Whether the buffer could hold one block of numBytes at all.
+    bool canAllocSingleBlock(int numBytes) const { return m_bufferEnd - m_bufferStart >= numBytes; }
 
     void* blockAlloc(int numBytes) override;
     void blockFree(void* p, int numBytes) override;

@@ -103,8 +103,18 @@ private:
     }
 };
 
-// hkaSplineCompressedAnimation: frames are grouped in blocks that share spline control
-// points; a sample needs its block's bytes and its float-block offset.
+// hkaSplineCompressedAnimation: frames are grouped in blocks; inside a block every
+// degree of freedom is either absent (identity), static (one value) or a B-spline
+// over the block's frames with quantized control points.
+//
+// A block starts with one 4-byte mask per transform track (quantization byte:
+// position bits 0-1, rotation bits 2-5, scale bits 6-7; then the position,
+// rotation and scale type bytes: bits 0-3 static x/y/z/w, bits 4-7 spline x/y/z/w)
+// and one mask byte per float track (bit 0 static, bits 1-2 quantization, bit 4
+// spline). The track data follows at m_maskAndQuantizationSize, each track's
+// position, rotation and scale (then each float track) in turn, 4-byte aligned.
+// A spline is: u16 last control point index, u8 degree, u8 knots[n + degree + 2]
+// (in frames from the block start), then the control points.
 class SplineCompressedAnimation {
 public:
     void getDataChunks(std::uint32_t frame, float delta, DataChunk* chunks, int numChunks) const;
@@ -113,17 +123,77 @@ public:
 
     static constexpr std::uint32_t kObjectSize = 0x84;
 
+    // Rotation formats (rotation quantization of the mask).
+    enum RotationQuantization { kPolar32, kThreeComp40, kThreeComp48, kThreeComp24, kStraight16, kUncompressed };
+
     // Straight-line blend of two keyed 4-vectors: `times` are the keys' times,
     // `values` their values (4 floats each); out = value at time `t`.
     static void interpolateLinear(float t, const float times[2], const float values[2][4], float out[4]);
+    // B-spline value of degree 2 / 3 at `t`: `knots` are the 2*degree knots around
+    // the span (knot span - degree + 1 onwards), `points` its degree + 1 control points.
+    static void evaluateQuadratic(float t, const float knots[4], const float points[3][4], float out[4]);
+    static void evaluateCubic(float t, const float knots[6], const float points[4][4], float out[4]);
+    // Any degree (the console has one routine per degree, picked from a table).
+    static void evaluate(float t, int degree, const float* knots, const float (*points)[4], float out[4]);
 
+    // Unpacks one stored rotation. Multi-byte formats are read in the data's byte
+    // order (bigEndian).
+    static void unpackPolar32(const std::uint8_t* in, bool bigEndian, float out[4]);
+    static void unpackThreeComp40(const std::uint8_t* in, float out[4]);
+    static void unpackThreeComp48(const std::uint8_t* in, bool bigEndian, float out[4]);
+    static void unpackThreeComp24(const std::uint8_t* in, float out[4]);
+    static void unpackStraight16(const std::uint8_t* in, float out[4]);
+    static void unpackUncompressed(const std::uint8_t* in, bool bigEndian, float out[4]);
+    // Bytes and alignment of one stored rotation of a format.
+    static int rotationSize(int quantization);
+    static int rotationAlignment(int quantization);
+
+    // Compressor side: packs a unit quaternion (x, y, z, w) into the format.
+    static void packThreeComp24(const float q[4], std::uint8_t out[3]);
+    static void packStraight16(const float q[4], std::uint8_t out[2]);
+    static void packThreeComp40(const float q[4], std::uint8_t out[5]);
+    static void packThreeComp48(const float q[4], bool bigEndian, std::uint8_t out[6]);
+
+    // The bytes of `block` from `offset` on (hkaSplineCompressedAnimation's block
+    // lookup, behind the library's licence check).
+    const std::uint8_t* blockData(int block, std::uint32_t offset) const;
+
+    // The pose at `time`: transform tracks below maxTransformTracks as hkQsTransforms
+    // (translation, rotation, scale), float tracks below maxFloatTracks.
+    void samplePartialTracks(float time, int maxTransformTracks, QsTransform* transformsOut, int maxFloatTracks,
+                             float* floatsOut) const;
+    // The listed tracks only (negative or out-of-range entries give identity / zero).
+    void sampleIndividualTransformTracks(float time, const std::int16_t* tracks, int numTracks,
+                                         QsTransform* transformsOut) const;
+    void sampleIndividualFloatTracks(float time, const std::int16_t* tracks, int numTracks, float* floatsOut) const;
+
+    float m_duration = 0.0f;                      // +0x0C
+    int m_numTransformTracks = 0;                 // +0x10
+    int m_numFloatTracks = 0;                     // +0x14
+    int m_numFrames = 0;                          // +0x28
     int m_numBlocks = 0;                          // +0x2C
     int m_maxFramesPerBlock = 0;                  // +0x30
+    int m_maskAndQuantizationSize = 0;            // +0x34
+    float m_blockDuration = 0.0f;                 // +0x38
+    float m_blockInverseDuration = 0.0f;          // +0x3C
+    float m_frameDuration = 0.0f;                 // +0x40
     const std::uint32_t* m_blockOffsets = nullptr; // +0x44
     int m_numBlockOffsets = 0;                    // +0x48
     const std::uint32_t* m_floatBlockOffsets = nullptr; // +0x50
+    const std::uint32_t* m_transformOffsets = nullptr;  // +0x5C (per block and track)
+    const std::uint32_t* m_floatOffsets = nullptr;      // +0x68 (per block and float track)
     const std::uint8_t* m_data = nullptr;         // +0x74
     std::uint32_t m_dataSize = 0;                 // +0x78
+    bool m_bigEndian = true;                      // byte order of the block data (+0x80 m_endian)
+
+private:
+    struct Cursor;
+    // Block, frame within the block and the fraction to the next frame for `time`.
+    void locate(float time, int& block, float& localFrame) const;
+    void readVector(Cursor& cursor, std::uint8_t types, int quantization, int numComponents, float localFrame,
+                    const float defaults[4], float out[4]) const;
+    void readRotation(Cursor& cursor, std::uint8_t types, int quantization, float localFrame, float out[4]) const;
+    void readTransformTrack(Cursor& cursor, const std::uint8_t mask[4], float localFrame, QsTransform& out) const;
 };
 
 } // namespace hk::anim

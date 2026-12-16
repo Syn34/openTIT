@@ -21,12 +21,14 @@
 // class name offset triples), exports, imports and the end, all relative to
 // the data start. -1 entries pad the tables.
 //
-// NOTE: tagfiles, spline compressed clips and the decoding of quantized
-// clips are not supported; such clips load with their annotations and data
-// block but no key frames.
+// NOTE: tagfiles are not supported. Spline compressed clips are expanded into
+// key frames here; quantized clips keep their data block for the registration
+// (AnimStream) to decode.
 #include "sly/anim/AnimHavok.h"
+#include "sly/anim/AnimQuantized.h"
 #include "sly/anim/AnimStream.h"
 #include "sly/anim/HavokPackfile.h"
+#include "middleware/havok/hkAnimationSampling.h"
 
 #include <algorithm>
 #include <cstring>
@@ -183,6 +185,8 @@ public:
     void CollectContents();
     HkaSkeleton* BuildSkeleton(const Location& at);
     HkaAnimation* BuildAnimation(const Location& at);
+    std::vector<uint32_t> U32Array(const Location& field) const;
+    void DecodeSplineAnimation(const Location& at, HkaAnimation& animation) const;
     HkaAnimationBinding* BuildBinding(const Location& at);
     HkaAnimationContainer* BuildContainer(const Location& at);
     HkaSkeletonMapper* BuildMapper(const Location& at);
@@ -428,17 +432,98 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
             animation->floatFrames.push_back(F32(At(floatData, uint32_t(i) * 4)));
         if (animation->frameCount == 0 && animation->floatTrackCount > 0)
             animation->frameCount = floatCount / animation->floatTrackCount;
+    } else if (className == "hkaSplineCompressedAnimation") {
+        DecodeSplineAnimation(at, *animation);
     } else if (className == "hkaQuantizedAnimation") {
         // m_data +0x28 (bytes), kept for the registration's fix-up.
         const Location data = ArrayData(At(at, 0x28));
         const int32_t count = ArraySize(At(at, 0x28));
-        if (InSection(data, uint32_t(count)))
+        if (InSection(data, uint32_t(count))) {
             animation->data.assign(Bytes(data), Bytes(data) + count);
+            if (littleEndian)
+                SwapQuantizedEndian(animation->data);
+        }
     }
     HkaAnimation* result = animation.get();
     built[at] = result;
     animations.push_back(std::move(animation));
     return result;
+}
+
+std::vector<uint32_t> HkPackfileResource::U32Array(const Location& field) const
+{
+    std::vector<uint32_t> values;
+    const Location data = ArrayData(field);
+    const int32_t count = ArraySize(field);
+    if (!InSection(data, uint32_t(count) * 4))
+        return values;
+    values.reserve(size_t(count));
+    for (int32_t i = 0; i < count; ++i)
+        values.push_back(U32(At(data, uint32_t(i) * 4)));
+    return values;
+}
+
+// PC: a spline compressed clip is expanded into one key frame per original frame
+// with the middleware's spline sampler (hk::anim::SplineCompressedAnimation), so
+// it plays through the port's key-frame sampler. Fields: m_numFrames +0x28,
+// m_numBlocks +0x2C, m_maxFramesPerBlock +0x30, m_maskAndQuantizationSize +0x34,
+// m_blockDuration +0x38, m_blockInverseDuration +0x3C, m_frameDuration +0x40,
+// m_blockOffsets +0x44, m_floatBlockOffsets +0x50, m_transformOffsets +0x5C,
+// m_floatOffsets +0x68, m_data +0x74 (block bytes in the file's byte order).
+void HkPackfileResource::DecodeSplineAnimation(const Location& at, HkaAnimation& animation) const
+{
+    if (!InSection(at, 0x84))
+        return;
+    const std::vector<uint32_t> blockOffsets = U32Array(At(at, 0x44));
+    const std::vector<uint32_t> floatBlockOffsets = U32Array(At(at, 0x50));
+    const std::vector<uint32_t> transformOffsets = U32Array(At(at, 0x5C));
+    const std::vector<uint32_t> floatOffsets = U32Array(At(at, 0x68));
+    const Location dataAt = ArrayData(At(at, 0x74));
+    const int32_t dataSize = ArraySize(At(at, 0x74));
+    if (blockOffsets.empty() || !InSection(dataAt, uint32_t(dataSize)))
+        return;
+
+    hk::anim::SplineCompressedAnimation spline;
+    spline.m_duration = animation.duration;
+    spline.m_numTransformTracks = animation.transformTrackCount;
+    spline.m_numFloatTracks = animation.floatTrackCount;
+    spline.m_numFrames = I32(At(at, 0x28));
+    spline.m_numBlocks = I32(At(at, 0x2C));
+    spline.m_maxFramesPerBlock = I32(At(at, 0x30));
+    spline.m_maskAndQuantizationSize = I32(At(at, 0x34));
+    spline.m_blockDuration = F32(At(at, 0x38));
+    spline.m_blockInverseDuration = F32(At(at, 0x3C));
+    spline.m_frameDuration = F32(At(at, 0x40));
+    spline.m_blockOffsets = blockOffsets.data();
+    spline.m_numBlockOffsets = int(blockOffsets.size());
+    spline.m_floatBlockOffsets = floatBlockOffsets.empty() ? nullptr : floatBlockOffsets.data();
+    spline.m_transformOffsets = transformOffsets.empty() ? nullptr : transformOffsets.data();
+    spline.m_floatOffsets = floatOffsets.empty() ? nullptr : floatOffsets.data();
+    spline.m_data = Bytes(dataAt);
+    spline.m_dataSize = uint32_t(dataSize);
+    spline.m_bigEndian = !littleEndian;
+    if (spline.m_numFrames <= 0 || spline.m_numBlocks <= 0 || spline.m_numBlocks > int(blockOffsets.size()))
+        return;
+
+    const int32_t frames = spline.m_numFrames;
+    const int32_t transforms = std::max(animation.transformTrackCount, 0);
+    const int32_t floats = std::max(animation.floatTrackCount, 0);
+    animation.frames.resize(size_t(frames) * size_t(transforms));
+    animation.floatFrames.resize(size_t(frames) * size_t(floats));
+    std::vector<hk::QsTransform> pose(static_cast<size_t>(transforms));
+    for (int32_t f = 0; f < frames; ++f) {
+        const float time = frames > 1 ? animation.duration * float(f) / float(frames - 1) : 0.0f;
+        spline.samplePartialTracks(time, transforms, pose.data(), floats,
+                                   floats ? &animation.floatFrames[size_t(f) * size_t(floats)] : nullptr);
+        for (int32_t t = 0; t < transforms; ++t) {
+            const hk::QsTransform& in = pose[size_t(t)];
+            HkQsTransform& out = animation.frames[size_t(f) * size_t(transforms) + size_t(t)];
+            out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
+            out.rotation = {in.rotation.vec.x, in.rotation.vec.y, in.rotation.vec.z, in.rotation.vec.w};
+            out.scale = {in.scale.x, in.scale.y, in.scale.z, 0.0f};
+        }
+    }
+    animation.frameCount = frames;
 }
 
 // hkaAnimationBinding: m_originalSkeletonName +0x08, m_animation +0x0C,

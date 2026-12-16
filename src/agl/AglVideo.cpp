@@ -34,6 +34,10 @@ AglTextureImage g_stereoCaptureImage;    // 0x011646E8
 AglTextureImage g_eyeDepthImages[2];     // 0x011646A8, 0x01164668
 AglTextureImage g_leftEyeImages[2];      // 0x011641F0
 AglTextureImage g_rightEyeImages[2];     // 0x01164258
+// A further array of five texture images right after the eye images; only its
+// static constructor/destructor survive in the video unit (the code that fills
+// it was not attributed yet), so the port keeps it as owned, released storage.
+AglTextureImage g_extraImages[5];        // 0x011642C0
 AglSurface* g_captureSurface = nullptr;      // 0x011647AC
 AglSurface* g_captureView = nullptr;         // 0x011647B0
 AglSurface* g_stereoCaptureView = nullptr;   // 0x011647A8
@@ -459,6 +463,72 @@ void CreateDisplayImages()
 
     SetDisplayImages(out.captureImage, out.stereoCaptureImage);
     SetDepthImages(out.depthImage, out.eyeDepthImages[0], out.eyeDepthImages[1], nullptr);
+}
+
+// Releases an array of texture images, last first: an image that owns its
+// surface gives the surface (tile and memory) back, then the image memory is
+// freed. The console emitted one copy per static image array as its static
+// destructor.
+// @func 0x0054DB44 ReleaseTextureImages (g_colorImages)
+// @func 0x0054DD38 ReleaseTextureImages (g_leftEyeImages)
+// @func 0x0054DF2C ReleaseTextureImages (g_rightEyeImages)
+// @func 0x0054E120 ReleaseTextureImages (g_extraImages)
+void ReleaseTextureImages(AglTextureImage* images, int count)
+{
+    for (int i = count - 1; i >= 0; --i) {
+        AglTextureImage& image = images[i];
+        if (!image.isView && image.surface)
+            SurfaceRelease(&image.surface);
+        image.surface = nullptr;
+        MemBlockFree(&image.mem);
+    }
+}
+
+// @func 0x0054E7D8 InitVideoStatics
+// Explicit form of the static constructor that sets up the display images.
+// NOTE: the console's block is merged with other units' statics (render state
+// shadow 0x010F10A0, shader program maps 0x010F1350/0x010F1368, the thermal
+// post-process object 0x011640F0); the port constructs those as C++ objects.
+void InitVideoStatics()
+{
+    for (AglTextureImage* image : { &g_captureImage, &g_depthImage, &g_stereoCaptureImage })
+        *image = AglTextureImage();
+    for (int i = 0; i < 2; ++i) {
+        g_colorImages[i] = AglTextureImage();
+        g_eyeDepthImages[i] = AglTextureImage();
+        g_leftEyeImages[i] = AglTextureImage();
+        g_rightEyeImages[i] = AglTextureImage();
+    }
+    for (AglTextureImage& image : g_extraImages)
+        image = AglTextureImage();
+    g_captureSurface = g_captureView = g_stereoCaptureView = nullptr;
+}
+
+// @func 0x0054E30C ShutdownVideoStatics
+// Explicit form of the matching static destructor: releases the display image
+// arrays and the capture surface.
+void ShutdownVideoStatics()
+{
+    ReleaseTextureImages(g_extraImages, 5);
+    ReleaseTextureImages(g_rightEyeImages, 2);
+    ReleaseTextureImages(g_leftEyeImages, 2);
+    ReleaseTextureImages(g_eyeDepthImages, 2);
+    ReleaseTextureImages(&g_stereoCaptureImage, 1);
+    ReleaseTextureImages(g_colorImages, 2);
+    ReleaseTextureImages(&g_depthImage, 1);
+    ReleaseTextureImages(&g_captureImage, 1);
+    SurfaceRelease(&g_stereoCaptureView);
+    SurfaceRelease(&g_captureView);
+    SurfaceRelease(&g_captureSurface);
+    g_videoOutput.captureImage = nullptr;
+    g_videoOutput.depthImage = nullptr;
+    g_videoOutput.stereoCaptureImage = nullptr;
+    for (int i = 0; i < 2; ++i) {
+        g_videoOutput.colorImages[i] = nullptr;
+        g_videoOutput.eyeDepthImages[i] = nullptr;
+        g_videoOutput.leftEyeImages[i] = nullptr;
+        g_videoOutput.rightEyeImages[i] = nullptr;
+    }
 }
 
 // @func 0x00533054 CreateStereoDisplayImages

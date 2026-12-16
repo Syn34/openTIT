@@ -1,6 +1,9 @@
 // openTIT - Default bodies of the game world state machine's calls into
 // unported modules (see GameStateHooks.h).
 #include "sly/physics/PhysicsResources.h"
+#include "sly/game/HavokMemory.h"
+#include "middleware/havok/hkBaseSystem.h"
+#include "middleware/havok/hkMemory.h"
 #include "sly/save/SaveGame.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
@@ -118,7 +121,12 @@ void AnimStreamerDestroy(void* streamer)
     delete manager;
 }
 void AnimClipsShutdown() {}
-void PhysicsLevelShutdown() {}
+// Tears down what PhysicsLevelInit set up: the base system, then the memory system.
+void PhysicsLevelShutdown()
+{
+    hk::BaseSystem::quit();
+    hk::MemoryInitUtil::quit();
+}
 void GadgetsLevelSetup() {}
 void GadgetsResetDisplay() {}
 // The wheel's hide flag (the open wheel is always a costume wheel).
@@ -312,7 +320,28 @@ void NotifyGadgetView(bool) {}
 bool DebugForce30Hz() { return false; }
 
 // NOTE: Havok's per-level memory/base system set-up has no PC counterpart.
-void PhysicsLevelInit() {}
+namespace {
+// The game's memory router as the physics library's system allocator.
+class HavokSystemAllocator final : public hk::MemoryAllocator {
+public:
+    void* blockAlloc(int numBytes) override { return HavokMemory::Instance().BlockAlloc(numBytes); }
+    void blockFree(void* p, int numBytes) override { HavokMemory::Instance().BlockFree(p, numBytes); }
+    void getMemoryStatistics(hk::MemoryStatistics&) override {}
+    int getAllocatedSize(const void*, int numBytes) override { return numBytes; }
+};
+} // namespace
+
+// A 1 MB solver buffer, the default memory system on the game's router, and the
+// base system reporting through HavokReport.
+void HavokReport(const char* message, void* context);
+void PhysicsLevelInit()
+{
+    static HavokSystemAllocator systemAllocator;
+    if (hk::BaseSystem::isInitialized())
+        return;
+    hk::MemoryRouter* router = hk::MemoryInitUtil::initDefault(&systemAllocator, hk::MemorySystem::FrameInfo(0x100000));
+    hk::BaseSystem::init(router, HavokReport, nullptr);
+}
 
 // The report function PhysicsLevelInit hands to Havok's base system
 // (descriptor 0x00F39E88): the release build drops every message.

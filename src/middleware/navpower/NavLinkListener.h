@@ -14,7 +14,8 @@ struct PathCostSample;
 
 struct LinkListener {
     virtual ~LinkListener() = default;  // NOTE: slots 0/1 in the original
-    virtual void Slot2() {}
+    // Slot 2: drop any cached search state (edge costs changed).
+    virtual void InvalidateCache() {}
     // Slot 3: `areas` are about to be replaced by re-carved sub-areas (`neighbours`: the areas
     // around them, when collected).
     virtual void OnAreasReplaced(const spatial::PodArray<area::Area*>& areas,

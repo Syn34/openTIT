@@ -1,5 +1,6 @@
 // openTIT - Ape engine core system start-up and shutdown.
 #include "ape/sys/ApeCoreSystem.h"
+#include "ape/file/FiosDecompressor.h"
 
 #include "ape/file/ApeFile.h"
 #include "ape/file/ZipArchive.h"
@@ -78,13 +79,15 @@ int ProfileNameChunkHandler(iff::IffReader* reader, void*)
 
 } // namespace
 
-// The console builds its FIOS stack here (media layer, RAM cache, scheduler
-// and a mounted image of the game data). The PC file layer (plat::File via
-// ape::file) needs no set-up.
+// The console builds its FIOS stack here (media layer, RAM cache, scheduler,
+// the Edge zlib decompressor and the dearchiver over the game data). On PC the
+// media and cache layers are plat::File; only the decompressor the archive
+// reader inflates through is created.
 // @func 0x00570E08 FileSchedulerInit
 bool FileSchedulerInit()
 {
-    return true;
+    fios::CreateArchiveDecompressor();
+    return fios::ArchiveDecompressor() != nullptr;
 }
 
 // @func 0x0055DC18 CoreSystemInit
@@ -121,6 +124,7 @@ bool CoreSystemShutdown()
     PlatformFileSystemShutdown();
     if (!AsyncFileSystemShutdown())
         return false;
+    fios::DestroyArchiveDecompressor();
     DestroyWorkerThreads();
     s_coreRunning = false;
     return true;

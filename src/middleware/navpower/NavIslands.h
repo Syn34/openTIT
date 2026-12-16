@@ -87,6 +87,10 @@ void DestroyLinkAndRefreshIslands(r23::LinkHalf* half, PendingIslandRefresh* pen
 void DestroyTypeLinksOnLayers(const area::PlanLayerTable& layers, const spatial::PodArray<r23::LinkType*>& types,
                               uint32_t layerMask);
 
+// Takes the link type out of the planner: its links on the plan layers it covers are
+// destroyed (island connections refreshed) and the type is deleted.
+void DestroyLinkType(area::PlanLayerTable& planner, r23::LinkType* type);
+
 // For every listed type, lets the type create its links on each plan layer of `layerMask` it
 // covers and has no link on yet, then refreshes the island connections the new links touch.
 void RegenerateTypeLinks(const area::PlanLayerTable& layers, const spatial::PodArray<r23::LinkType*>& types,

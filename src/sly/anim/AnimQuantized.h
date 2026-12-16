@@ -8,6 +8,7 @@
 // and float slots whose weight byte is zero are not tracks of the clip.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace sly::anim {
 
@@ -29,6 +30,10 @@ void QuantizedSampleTracks(const HkaAnimation& animation, const HkaSkeleton* ske
 // Expands every frame of a quantized clip into `frames` / `floatFrames` (and
 // sets frameCount and the track counts), so the clip samples like an
 // uncompressed one. False when the block is not a valid quantized clip.
+// Reverses the byte order of every multi-byte value of a quantized data block
+// (for blocks written little-endian; the decoder reads big-endian).
+void SwapQuantizedEndian(std::vector<uint8_t>& data);
+
 bool DecodeQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton);
 
 } // namespace sly::anim

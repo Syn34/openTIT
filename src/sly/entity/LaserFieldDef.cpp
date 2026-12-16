@@ -26,6 +26,10 @@ void ReadVec3(ape::xml::XmlElement* elem, uint32_t name, ape::Vec3& out, const a
 }
 } // namespace
 
+// @func 0x00744304 LaserFieldDefDesc::~LaserFieldDefDesc
+// @func 0x00744314 LaserFieldDefDesc::~LaserFieldDefDesc (deleting)
+LaserFieldDefDesc::~LaserFieldDefDesc() = default;
+
 // @func 0x000C12A8 LaserFieldDefDesc::Parse
 void LaserFieldDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                               const EntityDef* parent)

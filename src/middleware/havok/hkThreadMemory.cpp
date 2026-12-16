@@ -5,6 +5,38 @@
 
 namespace hk {
 
+namespace {
+// Upper bound of each row (row 0 is unused).
+constexpr int kRowBounds[ThreadMemory::kNumRows] = {0,   16,  32,  48,  64,   96,   128,  160, 192,
+                                                    256, 320, 512, 640, 1024, 2048, 4096, 8192};
+
+int rowForSize(int numBytes)
+{
+    for (int row = 1; row < ThreadMemory::kNumRows; ++row)
+        if (numBytes <= kRowBounds[row])
+            return row;
+    return -1;
+}
+} // namespace
+
+// Every size up to 640 bytes (in 16-byte steps) and up to 8 KB (in 1 KB steps) maps
+// to the smallest row that holds it.
+// @func 0x007F85A0 hkThreadMemory::hkThreadMemory
+ThreadMemory::ThreadMemory()
+{
+    m_smallSizeToRow[0] = 1;
+    for (int i = 1; i <= kMaxSmallBlockSize / 16; ++i) {
+        const int row = rowForSize(i * 16);
+        m_smallSizeToRow[i] = std::int8_t(row);
+        m_rowToSize[row] = i * 16;
+    }
+    for (int i = 1; i <= kMaxCachedBlockSize / 1024; ++i) {
+        const int row = rowForSize(i * 1024);
+        m_largeSizeToRow[i - 1] = row;
+        m_rowToSize[row] = i * 1024;
+    }
+}
+
 // @func 0x007F77F8 hkThreadMemory::~hkThreadMemory
 // @func 0x007F7BD8 hkThreadMemory::~hkThreadMemory (second copy)
 ThreadMemory::~ThreadMemory()

@@ -46,4 +46,12 @@ void DrawLines(const small3::Mat44& frame, const Vec3* points, int32_t pointCoun
 void DrawBox(const small3::Mat44& frame, const small3::Mat44& transform, const small3::Segment& box,
              const Colour& colour);
 
+// Draws three axis-aligned lines of half length `halfSize` crossing at `centre`.
+void DrawCross(const small3::Mat44& frame, const Vec3& centre, float halfSize, const Colour& colour);
+// Draws the x, y and z axes (one unit long, in g_axisColours) from `origin`.
+void DrawAxes(const small3::Mat44& frame, const Vec3& origin);
+// NOTE: runtime-initialised NavPower debug colours (0x011ADB20 + 0xA4 / 0xB4 / 0xC4); the
+// port uses red, green and blue.
+extern Colour g_axisColours[3];
+
 }  // namespace navpower::debugdraw

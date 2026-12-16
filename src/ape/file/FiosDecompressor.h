@@ -84,6 +84,9 @@ private:
 // The Edge zlib decompressor (vtable 0x00B245A4).
 class EdgeZlibDecompressor : public TasksetDecompressor {
 public:
+    // Sets the decompressor up and starts it (the console created the inflate
+    // taskset on the given SPURS instance, or its own when none was given).
+    EdgeZlibDecompressor();
     ~EdgeZlibDecompressor() override;
     // Brings up the inflate taskset and queue (cellSpurs on the console).
     bool Start();
@@ -97,5 +100,11 @@ protected:
     uint32_t AddElement(const uint8_t* src, uint32_t srcSize, uint8_t* out, uint32_t outSize,
                         uint32_t skip) override;
 };
+
+// The decompressor the archive (PSARC) layer inflates its blocks with; created by
+// the file system set-up (FileSchedulerInit), null before that.
+EdgeZlibDecompressor* ArchiveDecompressor();
+void CreateArchiveDecompressor();
+void DestroyArchiveDecompressor();
 
 } // namespace ape::fios

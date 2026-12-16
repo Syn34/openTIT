@@ -16,7 +16,8 @@ public:
     static constexpr int kNumRows = 17;
     static constexpr int kBatchSize = 4;
 
-    ThreadMemory() = default;
+    // No parent yet; the size-class tables are filled with the stock rows.
+    ThreadMemory();
     ~ThreadMemory() override;
 
     // Attaches the parent allocator and the free-list length limit (0 = no caching).

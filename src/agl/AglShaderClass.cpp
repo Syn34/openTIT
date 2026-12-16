@@ -135,6 +135,42 @@ bool RegisterShaderClasses()
     return true;
 }
 
+void AglShaderClass::ReleaseTechniques()
+{
+    for (uint32_t i = 0; i < m_techniques.Count(); ++i)
+        delete m_techniques[i];
+    m_techniques.Clear(true);
+    m_registered = false;
+}
+
+namespace {
+void ResetShaderClasses()
+{
+    for (AglShaderClass* const* list : { GetUnlistedShaderClasses(), GetCoreShaderClasses(), GetBasicShaderClasses(), GetSacShaderClasses(),
+                                          GetSlyShaderClasses() }) {
+        for (; *list; ++list)
+            (*list)->ReleaseTechniques();
+    }
+    Registry().Clear(true);
+}
+} // namespace
+
+// @func 0x005D9810 InitShaderClassStatics
+// The console's static constructor gives each of the 63 built-in classes its name,
+// name hash and an empty technique array (room for two). The port's class objects
+// are built by C++; this returns them to that state.
+void InitShaderClassStatics()
+{
+    ResetShaderClasses();
+}
+
+// @func 0x005D8E50 ShutdownShaderClassStatics
+// The matching static destructor: releases each class's technique array.
+void ShutdownShaderClassStatics()
+{
+    ResetShaderClasses();
+}
+
 // @func 0x004FE990 AglShaderClass::Find
 AglShaderClass* FindShaderClass(uint32_t nameHash)
 {

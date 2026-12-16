@@ -31,6 +31,11 @@ Graph* AddNavGraph(spatial::SpaceGraphs& layer, uint8_t* data, const GraphPlacem
 // resource spans, 0 when its version is not supported.
 uint32_t AddNavGraphResource(PlanLayerTable& planner, uint8_t* resource, const GraphPlacement& placement);
 
+// Resource handler (r22::ResourceHandlerTable::Handler) for nav graph blocks: `space` is the
+// target Space, `reader` the r23::BlockReader positioned at the block, `placement` the
+// GraphPlacement (replay::ResourceOffset) given to AddResource.
+bool NavGraphResourceHandler(void* space, uint32_t key, void* reader, void* placement);
+
 // Joins the edges of a newly added graph to the graphs overlapping its box (within the
 // planner's connection distance).
 void ConnectToNeighbourGraphs(Graph& graph);

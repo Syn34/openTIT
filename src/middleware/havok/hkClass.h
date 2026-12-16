@@ -18,6 +18,7 @@ public:
     };
 
     const char* getName() const { return m_name; }
+    Type getType() const { return Type(m_type); }
     // Byte offset of the member in its object.
     int getOffset() const { return m_offset; }
     const Class* getClass() const;
